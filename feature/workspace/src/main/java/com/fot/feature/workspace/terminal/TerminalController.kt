@@ -43,9 +43,7 @@ import com.fot.core.marketdata.SeriesSnapshot
 import com.fot.core.marketdata.VolumeSemantics
 import com.fot.core.model.Instrument
 import com.fot.core.model.Timeframe
-import com.fot.core.strategy.backtest.BacktestEngine
 import com.fot.core.strategy.backtest.BacktestReport
-import com.fot.core.strategy.backtest.BacktestRequest
 import com.fot.core.strategy.backtest.CostModel
 import com.fot.core.strategy.builder.BuildResult
 import com.fot.core.strategy.builder.StrategyBuilder
@@ -62,9 +60,6 @@ import com.fot.core.strategy.model.TargetRule
 import com.fot.core.strategy.smc.SmcDetector
 import com.fot.core.strategy.smc.SmcEvidence
 import com.fot.core.strategy.walkforward.WalkForwardReport
-import com.fot.core.strategy.walkforward.WalkForwardRequest
-import com.fot.core.strategy.walkforward.WalkForwardRunner
-import com.fot.core.strategy.walkforward.WalkForwardVariant
 import java.io.File
 
 data class UiBacktest(val strategy: StrategyDefinition, val report: BacktestReport, val timeframeLabel: String, val symbol: String)
@@ -692,15 +687,14 @@ class TerminalController(
         runCatching {
             val pane = state.activePane()
             val candles = candlesFor(state.activePaneIndex, pane)
-            val report = BacktestEngine.run(
-                BacktestRequest(
-                    strategy = strategy,
-                    candles = candles,
-                    initialEquity = 100_000.0,
-                    costModel = CostModel(commissionPerTrade = 5.0, slippagePct = 0.02),
-                    timeframe = pane.timeframe(),
-                    warmUpBars = 50,
-                ),
+            val report = SharedBacktestAdapter.runBacktest(
+                strategy = strategy,
+                candles = candles,
+                initialEquity = 100_000.0,
+                costModel = CostModel(commissionPerTrade = 5.0, slippagePct = 0.02),
+                timeframe = pane.timeframe(),
+                warmUpBars = 50,
+                symbol = pane.instrumentId,
             )
             val result = UiBacktest(strategy, report, pane.timeframeLabel, pane.instrumentId)
             backtest = result
@@ -715,17 +709,15 @@ class TerminalController(
         runCatching {
             val pane = state.activePane()
             val candles = candlesFor(state.activePaneIndex, pane)
-            walkForward = WalkForwardRunner.run(
-                WalkForwardRequest(
-                    variants = listOf(WalkForwardVariant("base", strategy)),
-                    candles = candles,
-                    initialEquity = 100_000.0,
-                    costModel = CostModel(commissionPerTrade = 5.0, slippagePct = 0.02),
-                    inSampleBars = 90,
-                    outOfSampleBars = 45,
-                    warmUpBars = 50,
-                    timeframe = pane.timeframe(),
-                ),
+            walkForward = SharedBacktestAdapter.runWalkForward(
+                variants = listOf("base" to strategy),
+                candles = candles,
+                initialEquity = 100_000.0,
+                costModel = CostModel(commissionPerTrade = 5.0, slippagePct = 0.02),
+                inSampleBars = 90,
+                outOfSampleBars = 45,
+                warmUpBars = 50,
+                timeframe = pane.timeframe(),
             )
         }.onFailure { strategyError = "Walk-forward failed: ${it.message ?: it.javaClass.simpleName}" }
     }

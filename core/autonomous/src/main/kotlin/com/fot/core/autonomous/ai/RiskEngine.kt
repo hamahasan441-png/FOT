@@ -22,7 +22,7 @@ data class RiskInput(
     val maxRiskPerTradePct: Double = 1.0,
     val maxDailyLossPct: Double = 2.0,
     val maxDrawdownPct: Double = 10.0,
-    val maxExposurePct: Double = 1_000.0,
+    val maxExposurePct: Double = 100.0,
     val minRiskReward: Double = 1.5,
     val spreadCostEstimate: Double = 0.0,
     val swapCostEstimate: Double = 0.0,
@@ -67,8 +67,37 @@ data class RiskEvaluation(
  * simulated new positions. Every rule and threshold is explicit in [RiskEvaluation.checks].
  */
 object RiskEngine {
-    const val POLICY_VERSION = "fot-risk-engine-2.2.1"
+    const val POLICY_VERSION = "fot-risk-engine-2.2.2"
     private val acceptedFeeds = setOf("SYNTHETIC", "HISTORICAL", "LIVE", "SYNTHETIC_DEMO")
+    private const val EXPOSURE_WARNING_FRACTION = 0.8
+
+    /**
+     * Recommended new-entry quantity when no explicit quantity is requested. The quantity is
+     * capped by the risk-per-trade budget and, when that budget would breach [maxExposurePct],
+     * shrunk to fit below 80% of the exposure limit so the entry remains PASS and leaves
+     * headroom for mark-to-market movement. Explicit requested quantities are never resized.
+     */
+    fun plannedNewEntryQuantity(
+        entry: Double,
+        stopLoss: Double,
+        accountEquity: Double,
+        maxRiskPerTradePct: Double,
+        maxExposurePct: Double,
+        openExposure: Double = 0.0,
+    ): Double? {
+        if (!entry.isFinite() || entry <= 0.0 || !stopLoss.isFinite() || stopLoss <= 0.0 || !accountEquity.isFinite() || accountEquity <= 0.0) return null
+        if (!maxRiskPerTradePct.isFinite() || maxRiskPerTradePct <= 0.0 || maxRiskPerTradePct > 100.0) return null
+        if (!maxExposurePct.isFinite() || maxExposurePct <= 0.0 || !openExposure.isFinite() || openExposure < 0.0) return null
+        val riskPerUnit = abs(entry - stopLoss)
+        if (!riskPerUnit.isFinite() || riskPerUnit <= 0.0) return null
+        val budgetQty = accountEquity * maxRiskPerTradePct / 100.0 / riskPerUnit
+        val limitNotional = accountEquity * maxExposurePct / 100.0
+        val tolerance = 1e-9 * maxOf(1.0, limitNotional)
+        if (openExposure + budgetQty * entry <= limitNotional + tolerance) return budgetQty
+        val capNotional = limitNotional * EXPOSURE_WARNING_FRACTION * (1.0 - 1e-9) - openExposure
+        if (capNotional <= 0.0) return 0.0
+        return minOf(budgetQty, capNotional / entry)
+    }
 
     fun evaluate(input: RiskInput): RiskEvaluation {
         val checks = ArrayList<RiskCheck>()
@@ -151,8 +180,11 @@ object RiskEngine {
             val e = entry!!
             val eq = equity!!
             val budget = eq * riskPct / 100.0
-            riskAmount = budget
-            val rec = budget / riskPerUnit
+            val rawRec = budget / riskPerUnit
+            val rec = if (input.requestedQuantity == null) {
+                plannedNewEntryQuantity(e, stop!!, eq, riskPct, input.maxExposurePct, input.openExposure) ?: rawRec
+            } else rawRec
+            riskAmount = if (input.requestedQuantity == null) rec * riskPerUnit else budget
             recommendedQty = rec
             val qty = input.requestedQuantity ?: rec
             if (!qty.isFinite() || qty <= 0.0) {
@@ -169,9 +201,10 @@ object RiskEngine {
                 val expPct = exposure / eq * 100.0
                 exposurePctValue = expPct
                 if (exposurePolicyValid) {
+                    val warningLimit = input.maxExposurePct * EXPOSURE_WARNING_FRACTION
                     when {
-                        expPct > input.maxExposurePct -> check("MAX_EXPOSURE", RiskState.BLOCKED, "Exposure ${"%.1f".format(expPct)}% of equity exceeds limit ${input.maxExposurePct}%.")
-                        expPct > input.maxExposurePct * 0.8 -> check("MAX_EXPOSURE", RiskState.WARNING, "Exposure ${"%.1f".format(expPct)}% is above 80% of limit ${input.maxExposurePct}%.")
+                        expPct > input.maxExposurePct + 1e-9 * maxOf(1.0, input.maxExposurePct) -> check("MAX_EXPOSURE", RiskState.BLOCKED, "Exposure ${"%.1f".format(expPct)}% of equity exceeds limit ${input.maxExposurePct}%.")
+                        expPct > warningLimit + 1e-9 * maxOf(1.0, warningLimit) -> check("MAX_EXPOSURE", RiskState.WARNING, "Exposure ${"%.1f".format(expPct)}% is above 80% of limit ${input.maxExposurePct}%.")
                         else -> check("MAX_EXPOSURE", RiskState.PASS, "Exposure ${"%.1f".format(expPct)}% of equity is within limit ${input.maxExposurePct}%.")
                     }
                 }

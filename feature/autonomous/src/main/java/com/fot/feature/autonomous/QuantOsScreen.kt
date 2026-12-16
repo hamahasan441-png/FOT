@@ -18,6 +18,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -34,6 +35,10 @@ import com.fot.core.designsystem.components.FotNoticeStrip
 import com.fot.core.designsystem.components.FotTone
 import com.fot.core.designsystem.theme.FotTheme
 import com.fot.feature.workspace.terminal.ChartTerminalScreen
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Quant OS shell: nine main destinations and four coordinated modes (Focus, Workspace, Research,
@@ -50,13 +55,23 @@ fun QuantOsScreen(
 ) {
     val colors = FotTheme.colors
     var busy by remember { mutableStateOf(false) }
-    // Research actions are bounded (240-bar synthetic series, bounded experiment counts) and run
-    // synchronously from the button handler. Background execution is listed as a known limitation.
+    val scope = rememberCoroutineScope()
+    // Bounded research actions execute off the main thread so the chart-first UI can render the
+    // busy indicator and stay responsive. State updates return to the main dispatcher.
     val runAction: (() -> Unit) -> Unit = { action ->
         if (!busy) {
             busy = true
-            runCatching { action() }.onFailure { controller.reportActionError(it) }
-            busy = false
+            scope.launch {
+                try {
+                    withContext(Dispatchers.Default) { action() }
+                } catch (cancel: CancellationException) {
+                    throw cancel
+                } catch (error: Throwable) {
+                    controller.reportActionError(error)
+                } finally {
+                    busy = false
+                }
+            }
         }
     }
 

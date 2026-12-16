@@ -70,7 +70,7 @@ class HardeningRiskTest {
         val pass = RiskEngine.evaluate(base)
         assertEquals(RiskState.PASS, pass.state)
         assertTrue(pass.approvedForSimulatedPaper)
-        assertEquals("fot-risk-engine-2.2.1", pass.policyVersion)
+        assertEquals("fot-risk-engine-2.2.2", pass.policyVersion)
 
         // 50% exposure against a 55% limit is above 80% of the limit -> WARNING, not PASS.
         val warning = RiskEngine.evaluate(base.copy(maxExposurePct = 55.0))
@@ -112,8 +112,9 @@ class HardeningRiskTest {
     @Test fun paper_risk_policy_validates_thresholds_and_defaults_to_strict_warning_handling() {
         val defaults = PaperRiskPolicy()
         assertFalse("WARNING entries must be opt-in", defaults.allowWarningEntries)
-        assertEquals("fot-paper-risk-policy-2.2.1", defaults.version)
-        assertEquals(1_000.0, defaults.maxExposurePct, 1e-9)
+        assertEquals("fot-paper-risk-policy-2.2.2", defaults.version)
+        assertEquals(100.0, defaults.maxExposurePct, 1e-9)
+        assertEquals(100.0, RiskInput().maxExposurePct, 1e-9)
 
         assertThrows(IllegalArgumentException::class.java) { PaperRiskPolicy(maxRiskPerTradePctCap = 0.0) }
         assertThrows(IllegalArgumentException::class.java) { PaperRiskPolicy(maxRiskPerTradePctCap = 101.0) }
@@ -125,5 +126,58 @@ class HardeningRiskTest {
         assertThrows("custom policies cannot claim a different policy version", IllegalArgumentException::class.java) {
             PaperRiskPolicy(version = "fot-paper-risk-policy-1.0.0")
         }
+    }
+
+    @Test fun recommended_quantity_is_capped_to_fit_exposure_policy_while_explicit_quantity_keeps_strict_checks() {
+        val base = validInput().copy(
+            maxExposurePct = RiskInput().maxExposurePct,
+            stopLoss = 99.5,
+            takeProfit = 102.0,
+            requestedQuantity = null,
+        )
+        // Risk-budget size would be 2000 units = 200,000 notional (2000% exposure) under the 100% default.
+        val sized = RiskEngine.evaluate(base)
+        assertEquals(RiskState.PASS, sized.state)
+        assertTrue(sized.recommendedQuantity!! > 0.0)
+        assertTrue(sized.notionalExposure!! <= 100_000.0)
+        assertTrue(sized.exposurePct!! <= 80.0 + 1e-6)
+        assertEquals(sized.recommendedQuantity!! * 0.5, sized.riskAmount!!, 1e-9)
+        assertTrue(sized.riskAmount!! < 1000.0)
+
+        // Explicit requested quantities are not resized: 90% is WARNING, 120% is BLOCKED.
+        val warning = RiskEngine.evaluate(base.copy(requestedQuantity = 900.0))
+        assertEquals(RiskState.WARNING, warning.state)
+        val blocked = RiskEngine.evaluate(base.copy(requestedQuantity = 1200.0))
+        assertEquals(RiskState.BLOCKED, blocked.state)
+    }
+
+    @Test fun new_session_defaults_to_100_percent_exposure_and_legacy_policy_migrates_explicitly() {
+        val base = validInput().copy(
+            maxExposurePct = RiskInput().maxExposurePct,
+            stopLoss = 99.5,
+            takeProfit = 102.0,
+        )
+        val warning = RiskEngine.evaluate(base.copy(requestedQuantity = 900.0))
+        assertEquals(RiskState.WARNING, warning.state)
+        assertFalse("90% exposure is WARNING under the 100% default and is not approved by default", warning.approvedForSimulatedPaper)
+        assertTrue(warning.warnings.any { it.contains("MAX_EXPOSURE") })
+
+        val blocked = RiskEngine.evaluate(base.copy(requestedQuantity = 1_200.0))
+        assertEquals(RiskState.BLOCKED, blocked.state)
+        assertTrue(blocked.reasons.any { it.contains("MAX_EXPOSURE") })
+
+        val legacyDefault = PaperRiskPolicy(maxExposurePct = 1_000.0, version = PaperRiskPolicy.LEGACY_VERSION)
+        val migrated = PaperRiskPolicy.migrate(legacyDefault)
+        assertTrue(migrated.migrated)
+        assertEquals(PaperRiskPolicy.CURRENT_VERSION, migrated.policy.version)
+        assertEquals(100.0, migrated.policy.maxExposurePct, 1e-9)
+        assertTrue(migrated.note!!.contains("1000.0% -> 100.0%"))
+
+        val customLegacy = PaperRiskPolicy(maxExposurePct = 500.0, version = PaperRiskPolicy.LEGACY_VERSION)
+        val preserved = PaperRiskPolicy.migrate(customLegacy)
+        assertTrue(preserved.migrated)
+        assertEquals(PaperRiskPolicy.CURRENT_VERSION, preserved.policy.version)
+        assertEquals(500.0, preserved.policy.maxExposurePct, 1e-9)
+        assertTrue(preserved.note!!.contains("custom thresholds preserved"))
     }
 }

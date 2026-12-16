@@ -35,8 +35,8 @@ data class PaperRiskPolicy(
     val maxRiskPerTradePctCap: Double = 5.0,
     val maxDailyLossPct: Double = 2.0,
     val maxDrawdownPct: Double = 10.0,
-    /** Explicit exposure ceiling in percent of equity. 1000% is the documented P2.2 default for a single-symbol simulated session. */
-    val maxExposurePct: Double = 1_000.0,
+    /** Explicit exposure ceiling in percent of equity. New sessions use a conservative 100% (no leverage) default. */
+    val maxExposurePct: Double = DEFAULT_MAX_EXPOSURE_PCT,
     val minRiskReward: Double = 1.5,
     /** WARNING risk states block new simulated entries unless a caller explicitly opts in. */
     val allowWarningEntries: Boolean = false,
@@ -48,13 +48,51 @@ data class PaperRiskPolicy(
         require(maxDrawdownPct.isFinite() && maxDrawdownPct > 0.0 && maxDrawdownPct <= 100.0) { "maxDrawdownPct must be finite and in (0,100]" }
         require(maxExposurePct.isFinite() && maxExposurePct > 0.0) { "maxExposurePct must be finite and > 0" }
         require(minRiskReward.isFinite() && minRiskReward > 0.0) { "minRiskReward must be finite and > 0" }
-        require(version == CURRENT_VERSION) { "Paper risk policy version must be $CURRENT_VERSION" }
+        require(version == CURRENT_VERSION || version == LEGACY_VERSION) { "Paper risk policy version must be $CURRENT_VERSION (or legacy $LEGACY_VERSION for explicit migration)" }
     }
 
     companion object {
-        const val CURRENT_VERSION = "fot-paper-risk-policy-2.2.1"
+        const val CURRENT_VERSION = "fot-paper-risk-policy-2.2.2"
+        const val LEGACY_VERSION = "fot-paper-risk-policy-2.2.1"
+        const val DEFAULT_MAX_EXPOSURE_PCT = 100.0
+        const val LEGACY_DEFAULT_MAX_EXPOSURE_PCT = 1_000.0
+
+        /** Explicit legacy policy migration. Custom legacy thresholds are preserved; only the old default is tightened. */
+        fun migrate(saved: PaperRiskPolicy?, fallback: PaperRiskPolicy = PaperRiskPolicy()): PolicyMigration {
+            if (saved == null) {
+                val policy = fallback.copy(version = CURRENT_VERSION)
+                return PolicyMigration(
+                    policy = policy,
+                    migrated = true,
+                    note = "Paper risk policy migration: no saved policy (pre-P2.2.1 snapshot) -> $CURRENT_VERSION; maxExposurePct=${policy.maxExposurePct}%, other thresholds preserved.",
+                )
+            }
+            if (saved.version == CURRENT_VERSION) return PolicyMigration(saved, false, null)
+            if (saved.version != LEGACY_VERSION) {
+                return PolicyMigration(saved.copy(version = CURRENT_VERSION), true, "Paper risk policy migration: unknown legacy label -> $CURRENT_VERSION; thresholds preserved.")
+            }
+            val wasLegacyDefault = saved.maxRiskPerTradePctCap == 5.0 &&
+                saved.maxDailyLossPct == 2.0 &&
+                saved.maxDrawdownPct == 10.0 &&
+                saved.maxExposurePct == LEGACY_DEFAULT_MAX_EXPOSURE_PCT &&
+                saved.minRiskReward == 1.5 &&
+                !saved.allowWarningEntries
+            val migratedPolicy = if (wasLegacyDefault) {
+                saved.copy(maxExposurePct = DEFAULT_MAX_EXPOSURE_PCT, version = CURRENT_VERSION)
+            } else {
+                saved.copy(version = CURRENT_VERSION)
+            }
+            val note = if (wasLegacyDefault) {
+                "Paper risk policy migration: $LEGACY_VERSION -> $CURRENT_VERSION; maxExposurePct ${saved.maxExposurePct}% -> ${migratedPolicy.maxExposurePct}% (legacy default migrated to the conservative new-session default); other thresholds preserved."
+            } else {
+                "Paper risk policy migration: $LEGACY_VERSION -> $CURRENT_VERSION; custom thresholds preserved (maxExposurePct=${migratedPolicy.maxExposurePct}%); new-session default was not applied."
+            }
+            return PolicyMigration(migratedPolicy, true, note)
+        }
     }
 }
+
+data class PolicyMigration(val policy: PaperRiskPolicy, val migrated: Boolean, val note: String?)
 
 @Serializable
 enum class PaperDecisionAction { ENTER, WAIT, CANCEL, EXIT, HOLD, AVOID }
@@ -273,6 +311,7 @@ data class PaperCounters(
 @Serializable
 data class PaperEngineSnapshot(
     val schemaVersion: Int = 1,
+    val accountId: String = PaperTradingEngine.LOCAL_ACCOUNT_ID,
     val strategyId: String,
     val strategyVersion: String,
     val templateId: String,
@@ -418,10 +457,11 @@ class PaperTradingEngine(
     val initialEquity: Double = 100_000.0,
     val costs: ExecutionCosts = ExecutionCosts(),
     val positionManagement: PositionManagement = PositionManagement(),
-    val riskPolicy: PaperRiskPolicy = PaperRiskPolicy(),
+    riskPolicy: PaperRiskPolicy = PaperRiskPolicy(),
     startIndex: Int = 0,
     val feedLabel: String = "Synthetic demo feed",
     val dataIsSynthetic: Boolean = true,
+    val accountId: String = LOCAL_ACCOUNT_ID,
     restored: PaperEngineSnapshot? = null,
     private val onSnapshot: ((PaperEngineSnapshot) -> Unit)? = null,
 ) {
@@ -442,6 +482,9 @@ class PaperTradingEngine(
     private val signals: List<StrategySignal> = SharedStrategyEvaluator.evaluateSeries(strategy, candles, true)
     private val regimes: List<String> = RegimeClassifier.classifySeries(candles)
     private val atrCache = HashMap<Int, List<Double?>>()
+    val riskPolicy: PaperRiskPolicy = if (riskPolicy.version == PaperRiskPolicy.LEGACY_VERSION) {
+        PaperRiskPolicy.migrate(riskPolicy).policy
+    } else riskPolicy
     private val riskPct: Double = minOf(riskPolicy.maxRiskPerTradePctCap, strategy.riskRequirements.maxRiskPerTradePercent)
 
     var nextBarIndex: Int = startIndex.coerceIn(0, lastCandleIndex + 1)
@@ -472,24 +515,35 @@ class PaperTradingEngine(
 
     init {
         if (restored != null) {
-            val mismatch = validateRestoredSnapshot(restored)
+            val policyMigration = PaperRiskPolicy.migrate(restored.riskPolicy, riskPolicy)
+            val normalized = if (policyMigration.migrated) restored.copy(riskPolicy = policyMigration.policy) else restored
+            val mismatch = validateRestoredSnapshot(normalized)
             if (mismatch == null) {
-                nextBarIndex = restored.nextBarIndex
-                paused = restored.paused
-                account = restored.account
-                balance = restored.account.balance
-                pendingEntry = restored.pendingEntry
-                pendingExit = restored.pendingExit
-                position = restored.position
-                decisions = ArrayList(restored.decisions)
-                orders = ArrayList(restored.orders)
-                fills = ArrayList(restored.fills)
-                closedTrades = ArrayList(restored.closedTrades)
-                journal = ArrayList(restored.journal)
-                audit = ArrayList(restored.audit)
-                equityCurve = ArrayList(restored.equityCurve)
-                counters = restored.counters
+                nextBarIndex = normalized.nextBarIndex
+                paused = normalized.paused
+                account = normalized.account
+                balance = normalized.account.balance
+                pendingEntry = normalized.pendingEntry
+                pendingExit = normalized.pendingExit
+                position = normalized.position
+                decisions = ArrayList(normalized.decisions)
+                orders = ArrayList(normalized.orders)
+                fills = ArrayList(normalized.fills)
+                closedTrades = ArrayList(normalized.closedTrades)
+                journal = ArrayList(normalized.journal)
+                audit = ArrayList(normalized.audit)
+                equityCurve = ArrayList(normalized.equityCurve)
+                counters = normalized.counters
                 lastProcessedTimeMs = equityCurve.lastOrNull()?.timeMs ?: decisions.lastOrNull()?.timestampMs ?: 0L
+                if (policyMigration.migrated) {
+                    addAudit("MIGRATION", policyMigration.note ?: "Paper risk policy migrated to ${PaperRiskPolicy.CURRENT_VERSION}.", null)
+                }
+                val exposurePct = if (account.equity > 0.0) account.openExposure / account.equity * 100.0 else 0.0
+                if (exposurePct > riskPolicy.maxExposurePct + 1e-9) {
+                    val msg = "Restored session open exposure ${"%.1f".format(exposurePct)}% exceeds paper risk limit ${riskPolicy.maxExposurePct}%. Position and history were not changed. New entries are blocked until exposure is compliant; exits remain allowed."
+                    warnings = warnings + msg
+                    addAudit("MIGRATION", msg, null)
+                }
             } else {
                 warnings = warnings + "Restored paper session rejected ($mismatch); started a fresh simulated session."
             }
@@ -497,6 +551,7 @@ class PaperTradingEngine(
     }
 
     fun snapshot(): PaperEngineSnapshot = PaperEngineSnapshot(
+        accountId = accountId,
         strategyId = strategy.id,
         strategyVersion = strategy.version,
         templateId = templateId,
@@ -658,8 +713,8 @@ class PaperTradingEngine(
             }
         } else if (pos != null && order != null && order.state == PaperOrderState.PARTIALLY_FILLED && pos.remainingUnfilled > pos.intendedQty * 1e-9 && i >= order.dueBarIndex) {
             // Partial fill remainder: re-check total risk and exposure at the bar open using only point-in-time data.
-            val existingExposure = abs(pos.quantity * bar.open)
-            val baseEval = RiskEngine.evaluate(baseRiskInput(pos.direction, bar.open, pos.currentStop, pos.target, requestedQuantity = null, markPrice = bar.open, existingExposure = existingExposure))
+            // Treat the existing position + add-on as one total position; do not count existing exposure twice.
+            val baseEval = RiskEngine.evaluate(baseRiskInput(pos.direction, bar.open, pos.currentStop, pos.target, requestedQuantity = pos.quantity, markPrice = bar.open, existingExposure = 0.0))
             if (baseEval.unknownTreatedAsPass || baseEval.state == RiskState.BLOCKED || baseEval.state == RiskState.UNKNOWN || (baseEval.state == RiskState.WARNING && !riskPolicy.allowWarningEntries)) {
                 cancelOrderInternal(order, "Partial-fill remainder cancelled at bar $i by risk state ${baseEval.state}", order.direction, order.referencePrice, order.stopLoss, order.takeProfit, order.quantity, baseEval, bar)
                 stepDecision = decisions.lastOrNull()
@@ -669,7 +724,7 @@ class PaperTradingEngine(
                 val remainingBudgetQty = (budgetQty - pos.quantity).coerceAtLeast(0.0)
                 val addQty = minOf(pos.remainingUnfilled, remainingBudgetQty, pos.remainingUnfilled * frac)
                 val eval = if (addQty > 0.0) {
-                    RiskEngine.evaluate(baseRiskInput(pos.direction, bar.open, pos.currentStop, pos.target, requestedQuantity = pos.quantity + addQty, markPrice = bar.open, existingExposure = existingExposure))
+                    RiskEngine.evaluate(baseRiskInput(pos.direction, bar.open, pos.currentStop, pos.target, requestedQuantity = pos.quantity + addQty, markPrice = bar.open, existingExposure = 0.0))
                 } else baseEval
                 if (addQty > 0.0 && !eval.unknownTreatedAsPass && eval.state != RiskState.BLOCKED && eval.state != RiskState.UNKNOWN && !(eval.state == RiskState.WARNING && !riskPolicy.allowWarningEntries)) {
                     val fill = addEntryFill(pos, i, bar.open, addQty, frac, "ENTRY_ADD_${pos.direction.name}", order)
@@ -1351,6 +1406,7 @@ class PaperTradingEngine(
 
     private fun validateRestoredSnapshot(s: PaperEngineSnapshot): String? {
         if (s.schemaVersion != 1) return "unsupported schema ${s.schemaVersion}"
+        if (s.accountId != accountId) return "account identity mismatch"
         if (s.strategyId != strategy.id || s.strategyVersion != strategy.version) return "strategy mismatch"
         if (s.symbol != symbol || s.timeframeLabel != timeframeLabel) return "symbol/timeframe mismatch"
         if (s.templateId != templateId || s.templateVersion != templateVersion) return "template mismatch"
@@ -1389,9 +1445,17 @@ class PaperTradingEngine(
         }
         if (s.position == null && a.openExposure != 0.0) return "open exposure without open position"
         s.pendingEntry?.let { o ->
-            if (!o.quantity.isFinite() || o.quantity <= 0.0 || !o.referencePrice.isFinite() || o.referencePrice <= 0.0 || !o.stopLoss.isFinite() || !o.takeProfit.isFinite()) return "invalid pending order"
+            if (o.state != PaperOrderState.PENDING && o.state != PaperOrderState.PARTIALLY_FILLED) return "invalid pending order state"
+            if (o.direction != Direction.LONG && o.direction != Direction.SHORT) return "invalid pending order direction"
+            if (!o.quantity.isFinite() || o.quantity <= 0.0 || !o.filledQuantity.isFinite() || o.filledQuantity < 0.0 || !o.referencePrice.isFinite() || o.referencePrice <= 0.0 || !o.stopLoss.isFinite() || o.stopLoss <= 0.0 || !o.takeProfit.isFinite() || o.takeProfit <= 0.0) return "invalid pending order"
+            val bracketOk = if (o.direction == Direction.LONG) o.stopLoss < o.takeProfit else o.stopLoss > o.takeProfit
+            if (!bracketOk) return "invalid pending order bracket"
         }
-        s.pendingExit?.let { e -> if (e.dueIndex < 0 || e.reason.isBlank()) return "invalid pending exit" }
+        s.pendingExit?.let { e ->
+            if (e.dueIndex < 0 || e.reason.isBlank()) return "invalid pending exit"
+            if (s.position == null) return "pending exit without open position"
+        }
+        if (s.accountId.isBlank()) return "blank account identity"
         return null
     }
 
@@ -1409,7 +1473,18 @@ class PaperTradingEngine(
         val drawdownNow = if (account.highWaterMark > 0.0) ((account.highWaterMark - equityNow) / account.highWaterMark * 100.0).coerceAtLeast(0.0) else 0.0
         val riskPerUnitNow = abs(entry - stop)
         val estQty = if (riskPerUnitNow.isFinite() && riskPerUnitNow > 0.0 && equityNow.isFinite() && equityNow > 0.0) {
-            (equityNow * riskPct / 100.0) / riskPerUnitNow
+            if (requestedQuantity == null) {
+                RiskEngine.plannedNewEntryQuantity(
+                    entry = entry,
+                    stopLoss = stop,
+                    accountEquity = equityNow,
+                    maxRiskPerTradePct = riskPct,
+                    maxExposurePct = riskPolicy.maxExposurePct,
+                    openExposure = existingExposure,
+                ) ?: ((equityNow * riskPct / 100.0) / riskPerUnitNow)
+            } else {
+                (equityNow * riskPct / 100.0) / riskPerUnitNow
+            }
         } else 0.0
         val spreadEstimate = costs.halfSpread * 2.0 * estQty
         val slippageEstimate = entry * (costs.slippagePct / 100.0) * 2.0 * estQty
@@ -1462,7 +1537,7 @@ class PaperTradingEngine(
             equity = eq,
             highWaterMark = hwm,
             dailyPnlPct = dailyPct,
-            maxDrawdownPct = dd,
+            maxDrawdownPct = maxOf(account.maxDrawdownPct, dd),
             openExposure = exposure,
         )
         equityCurve.add(PaperEquityPoint(i, closeTimeMs, eq, balance, eq - balance, dailyPct, dd))
@@ -1595,6 +1670,7 @@ class PaperTradingEngine(
     private fun fmt(v: Double?): String = v?.let { if (it.isNaN() || it.isInfinite()) "n/a" else "%.5f".format(it) } ?: "n/a"
 
     companion object {
+        const val LOCAL_ACCOUNT_ID = "local-paper"
         const val NOTE = "Autonomous PAPER trading simulation only. No real-money trading, brokerage order routing or live execution exists in this build."
     }
 }

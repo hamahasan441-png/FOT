@@ -13,6 +13,8 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.io.File
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 
 data class ChartLayerSpec(val id: String, val label: String, val category: String)
 
@@ -447,6 +449,11 @@ class ChartTemplateRepository(
         private set
     var lastLoadWarning: String? = null
         private set
+    var lastBackupPath: String? = null
+        private set
+    var lastPersistWarning: String? = null
+        private set
+    private var persistBlockedByUnbackedCorrupt = false
 
     init {
         resetBuiltIns()
@@ -462,31 +469,101 @@ class ChartTemplateRepository(
     private fun loadFromFile() {
         val f = file ?: return
         if (!f.exists()) return
-        val decoded = runCatching { json.decodeFromString(TemplateStoreFile.serializer(), f.readText()) }
-            .getOrElse { error ->
-                lastLoadWarning = "Template store unreadable (${error.javaClass.simpleName}); built-in defaults loaded."
-                null
-            } ?: return
+        val raw = runCatching { f.readText() }.getOrNull()
+        if (raw == null) {
+            lastLoadWarning = "Template store unreadable; built-in defaults loaded."
+            backupBeforeOverwrite(f)
+            return
+        }
+        val decoded = runCatching { json.decodeFromString(TemplateStoreFile.serializer(), raw) }
+            .getOrNull()
+        if (decoded == null) {
+            val legacy = runCatching {
+                val migrated = ChartTemplateMigrations.migrate(raw)
+                json.decodeFromString(ChartTemplate.serializer(), migrated)
+            }.getOrNull()
+            if (legacy != null) {
+                val safeId = if (legacy.id.startsWith("builtin.") || legacy.id.startsWith("ai.draft.")) "user.migrated_template" else legacy.id
+                val migrated = legacy.copy(id = safeId, isBuiltIn = false, schemaVersion = ChartTemplateDefaults.CURRENT_SCHEMA_VERSION)
+                if (validate(migrated).isEmpty()) {
+                    templates[migrated.id] = migrated
+                    lastLoadWarning = "Legacy single-template store migrated to schema v${ChartTemplateDefaults.CURRENT_SCHEMA_VERSION}."
+                    return
+                }
+            }
+            lastLoadWarning = "Template store unreadable; built-in defaults loaded."
+            backupBeforeOverwrite(f)
+            return
+        }
         if (decoded.schemaVersion > 1) {
             lastLoadWarning = "Template store schema ${decoded.schemaVersion} is newer than supported; using built-in defaults for unknown entries."
+            backupBeforeOverwrite(f)
         }
-        decoded.templates.forEach { template ->
-            if (validate(template).isEmpty() && !isUnknownFuture(template)) {
-                templates[template.id] = template
+        var skipped = 0
+        decoded.templates.forEach { stored ->
+            val candidate = when {
+                stored.schemaVersion == ChartTemplateDefaults.CURRENT_SCHEMA_VERSION -> stored
+                isUnknownFuture(stored) -> {
+                    skipped++
+                    return@forEach
+                }
+                stored.schemaVersion < ChartTemplateDefaults.CURRENT_SCHEMA_VERSION && stored.schemaVersion >= 0 ->
+                    stored.copy(schemaVersion = ChartTemplateDefaults.CURRENT_SCHEMA_VERSION)
+                else -> {
+                    skipped++
+                    return@forEach
+                }
             }
+            val reservedMismatch = candidate.id.startsWith("builtin.") != candidate.isBuiltIn
+            if (!reservedMismatch && validate(candidate).isEmpty() && !isUnknownFuture(candidate)) {
+                templates[candidate.id] = candidate
+            } else {
+                skipped++
+            }
+        }
+        if (skipped > 0 && decoded.schemaVersion <= 1) {
+            lastLoadWarning = listOfNotNull(lastLoadWarning, "$skipped stored template entry(ies) were invalid or from a newer schema and were skipped.").joinToString(" ")
         }
         if (decoded.defaultTemplateId != null && templates.containsKey(decoded.defaultTemplateId)) {
             defaultTemplateId = decoded.defaultTemplateId
         } else if (templates.isNotEmpty()) {
-            defaultTemplateId = templates.keys.first()
+            defaultTemplateId = templates.values.firstOrNull { it.id == DEFAULT_TEMPLATE_ID }?.id ?: templates.keys.first()
+        }
+    }
+
+    /** Copies the unreadable/unsupported template file before any later write can replace it. */
+    private fun backupBeforeOverwrite(f: File) {
+        if (lastBackupPath != null) return
+        val parent = f.parentFile
+        val base = "${f.name}.corrupt-${System.currentTimeMillis()}"
+        var backup = File(parent, base)
+        var suffix = 1
+        while (backup.exists()) backup = File(parent, "$base-${suffix++}")
+        val ok = runCatching {
+            f.copyTo(backup, overwrite = false)
+            true
+        }.getOrDefault(false)
+        if (ok) {
+            lastBackupPath = backup.absolutePath
+        } else {
+            persistBlockedByUnbackedCorrupt = true
+            lastLoadWarning = listOfNotNull(
+                lastLoadWarning,
+                "Could not back up the unreadable template store; writes are blocked to protect the original file.",
+            ).joinToString(" ")
         }
     }
 
     private fun isUnknownFuture(template: ChartTemplate): Boolean =
-        template.schemaVersion != ChartTemplateDefaults.CURRENT_SCHEMA_VERSION
+        template.schemaVersion > ChartTemplateDefaults.CURRENT_SCHEMA_VERSION
 
     private fun persist(): Boolean {
+        lastPersistWarning = null
         val f = file ?: return true
+        if (persistBlockedByUnbackedCorrupt) {
+            lastPersistWarning = "${f.name} has an unreadable original without a backup; writes are blocked."
+            return false
+        }
         return runCatching {
             f.parentFile?.mkdirs()
             val payload = TemplateStoreFile(
@@ -495,13 +572,18 @@ class ChartTemplateRepository(
                 templates = templates.values.toList(),
             )
             val temp = File(f.parentFile, f.name + ".tmp")
-            temp.writeText(json.encodeToString(TemplateStoreFile.serializer(), payload))
-            if (!temp.renameTo(f)) {
-                f.writeText(temp.readText())
-                temp.delete()
+            try {
+                temp.writeText(json.encodeToString(TemplateStoreFile.serializer(), payload))
+                replaceTemplateFile(temp, f)
+            } finally {
+                if (temp.exists()) temp.delete()
             }
+            lastPersistWarning = null
             true
-        }.getOrDefault(false)
+        }.getOrElse { error ->
+            lastPersistWarning = "${f.name} could not be written (${error.javaClass.simpleName})"
+            false
+        }
     }
 
     fun all(): List<ChartTemplate> = templates.values.toList()
@@ -605,7 +687,7 @@ class ChartTemplateRepository(
         return save(template, allowBuiltInEdit = false)
     }
 
-    fun save(template: ChartTemplate, allowBuiltInEdit: Boolean = true): TemplateOutcome<ChartTemplate> {
+    fun save(template: ChartTemplate, allowBuiltInEdit: Boolean = true, preserveTimestamps: Boolean = false): TemplateOutcome<ChartTemplate> {
         if (template.id.startsWith("ai.draft.")) {
             return TemplateOutcome.Error("RESERVED_ID", "Template id prefix 'ai.draft.' is reserved for isolated AI drafts")
         }
@@ -623,15 +705,23 @@ class ChartTemplateRepository(
                 return TemplateOutcome.Error("BUILTIN_READ_ONLY", "Built-in template ids cannot be reused; duplicate the template instead")
             }
         }
-        val toSave = template.copy(
-            updatedAtEpochMs = clock(),
-            createdAtEpochMs = if (template.createdAtEpochMs == 0L) clock() else template.createdAtEpochMs,
-            schemaVersion = ChartTemplateDefaults.CURRENT_SCHEMA_VERSION,
-        )
+        val toSave = if (preserveTimestamps) {
+            template.copy(schemaVersion = ChartTemplateDefaults.CURRENT_SCHEMA_VERSION)
+        } else {
+            template.copy(
+                updatedAtEpochMs = clock(),
+                createdAtEpochMs = if (template.createdAtEpochMs == 0L) clock() else template.createdAtEpochMs,
+                schemaVersion = ChartTemplateDefaults.CURRENT_SCHEMA_VERSION,
+            )
+        }
         val errors = validate(toSave)
         if (errors.isNotEmpty()) return TemplateOutcome.Error("INVALID_TEMPLATE", errors.joinToString("; "))
+        val previous = templates[toSave.id]
         templates[toSave.id] = toSave
-        persist()
+        if (!persist()) {
+            if (previous == null) templates.remove(toSave.id) else templates[toSave.id] = previous
+            return TemplateOutcome.Error("PERSIST_FAILED", lastPersistWarning ?: "Template could not be saved")
+        }
         return TemplateOutcome.Ok(toSave)
     }
 
@@ -654,8 +744,12 @@ class ChartTemplateRepository(
         )
         val errors = validate(copy)
         if (errors.isNotEmpty()) return TemplateOutcome.Error("INVALID_TEMPLATE", errors.joinToString("; "))
+        val previous = templates[copy.id]
         templates[copy.id] = copy
-        persist()
+        if (!persist()) {
+            if (previous == null) templates.remove(copy.id) else templates[copy.id] = previous
+            return TemplateOutcome.Error("PERSIST_FAILED", lastPersistWarning ?: "Template could not be duplicated")
+        }
         return TemplateOutcome.Ok(copy)
     }
 
@@ -669,18 +763,27 @@ class ChartTemplateRepository(
         val current = templates[id] ?: return TemplateOutcome.Error("NOT_FOUND", "Template '$id' does not exist")
         if (!confirmed) return TemplateOutcome.Error("CONFIRMATION_REQUIRED", "Deleting '${current.name}' requires confirmation")
         if (current.isBuiltIn) return TemplateOutcome.Error("BUILTIN_PROTECTED", "Built-in templates cannot be deleted; edit them or restore defaults")
-        templates.remove(id)
+        val previousDefault = defaultTemplateId
+        val removed = templates.remove(id)!!
         if (defaultTemplateId == id) {
             defaultTemplateId = templates.values.firstOrNull { it.isBuiltIn }?.id ?: templates.keys.firstOrNull() ?: DEFAULT_TEMPLATE_ID
         }
-        persist()
+        if (!persist()) {
+            templates[removed.id] = removed
+            defaultTemplateId = previousDefault
+            return TemplateOutcome.Error("PERSIST_FAILED", lastPersistWarning ?: "Template could not be deleted")
+        }
         return TemplateOutcome.Ok(Unit)
     }
 
     fun setDefault(id: String): TemplateOutcome<Unit> {
         if (!templates.containsKey(id)) return TemplateOutcome.Error("NOT_FOUND", "Template '$id' does not exist")
+        val previous = defaultTemplateId
         defaultTemplateId = id
-        persist()
+        if (!persist()) {
+            defaultTemplateId = previous
+            return TemplateOutcome.Error("PERSIST_FAILED", lastPersistWarning ?: "Default template could not be saved")
+        }
         return TemplateOutcome.Ok(Unit)
     }
 
@@ -690,9 +793,16 @@ class ChartTemplateRepository(
      */
     fun restoreDefaults(): Int {
         val factory = ChartTemplateDefaults.builtIns(clock())
+        val previousTemplates = LinkedHashMap(templates)
+        val previousDefault = defaultTemplateId
         factory.forEach { templates[it.id] = it }
         if (!templates.containsKey(defaultTemplateId)) defaultTemplateId = DEFAULT_TEMPLATE_ID
-        persist()
+        if (!persist()) {
+            templates.clear()
+            templates.putAll(previousTemplates)
+            defaultTemplateId = previousDefault
+            return 0
+        }
         return factory.size
     }
 
@@ -725,14 +835,26 @@ class ChartTemplateRepository(
             createdAtEpochMs = if (decoded.createdAtEpochMs == 0L) now else decoded.createdAtEpochMs,
             updatedAtEpochMs = now,
         )
+        val previous = templates[imported.id]
         templates[imported.id] = imported
-        persist()
+        if (!persist()) {
+            if (previous == null) templates.remove(imported.id) else templates[imported.id] = previous
+            return TemplateOutcome.Error("PERSIST_FAILED", lastPersistWarning ?: "Imported template could not be saved")
+        }
         return TemplateOutcome.Ok(imported)
     }
 
     companion object {
         const val DEFAULT_TEMPLATE_ID = "builtin.clean_price_action"
         private val ID_REGEX = Regex("^[a-z0-9][a-z0-9._-]{2,63}$")
+    }
+}
+
+private fun replaceTemplateFile(temp: File, file: File) {
+    try {
+        Files.move(temp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+    } catch (_: Exception) {
+        Files.move(temp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING)
     }
 }
 

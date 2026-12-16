@@ -129,6 +129,24 @@ class P22UiTest {
     }
 
     @Test
+    fun researchActionRunsOffMainThreadAndCompletesThroughUi() {
+        val (_, c) = controller()
+        c.selectDestination(QuantDestination.AI_INTELLIGENCE)
+        rule.setContent { QuantOsScreen(controller = c, onBack = {}) }
+        rule.waitForIdle()
+        rule.onNodeWithTag("quant_action_observe").performScrollTo().performClick()
+        rule.waitUntil(timeoutMillis = 5_000) { c.orchestrator.latestObservation != null }
+        rule.waitUntil(timeoutMillis = 5_000) {
+            rule.onAllNodesWithText("Observation complete", substring = true).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.waitForIdle()
+        c.selectDestination(QuantDestination.BACKTEST_LAB)
+        rule.waitForIdle()
+        rule.onNodeWithTag("quant_action_run_backtest").performScrollTo().performClick()
+        rule.waitUntil(timeoutMillis = 5_000) { c.latestBacktest != null }
+    }
+
+    @Test
     fun paperTradingCanBePausedAndResumedByUser() {
         val (_, c) = controller()
         c.startOrLoadPaperSession()

@@ -409,6 +409,50 @@ class TerminalControllerTest {
     }
 
     @Test
+    fun terminalBacktestAndWalkForwardUseSharedExecutionKernel() {
+        val c = controller()
+        val pane = c.state.activePane()
+        val strategy = c.strategyById("trend.ma_adx_pullback")!!
+        c.runBacktest(strategy.id)
+        assertNull(c.strategyError)
+        val report = c.backtest!!.report
+        assertEquals(com.fot.core.autonomous.execution.SharedExecutionResult.ENGINE_VERSION, report.engineVersion)
+        val direct = com.fot.core.autonomous.execution.SharedExecutionEngine(
+            strategy = strategy,
+            candles = c.candlesFor(0, pane),
+            symbol = pane.instrumentId,
+            timeframeLabel = pane.timeframeLabel,
+            config = com.fot.core.autonomous.execution.ExecutionConfig(
+                initialEquity = 100_000.0,
+                costs = com.fot.core.autonomous.execution.ExecutionCosts(commissionPerTrade = 5.0, slippagePct = 0.02),
+                warmUpBars = 50,
+                forceCloseAtEnd = true,
+                strategyId = strategy.id,
+                strategyVersion = strategy.version,
+            ),
+            timeframe = pane.timeframe(),
+        ).run()
+        assertEquals(direct.trades.size, report.trades.size)
+        direct.trades.zip(report.trades).forEach { (a, b) ->
+            assertEquals(a.entryIndex, b.entryIndex)
+            assertEquals(a.exitIndex, b.exitIndex)
+            assertEquals(a.entryPrice, b.entryPrice, 1e-12)
+            assertEquals(a.exitPrice, b.exitPrice, 1e-12)
+            assertEquals(a.quantity, b.quantity, 1e-12)
+            assertEquals(a.netPnl, b.netPnl, 1e-9)
+        }
+        c.runWalkForward(strategy.id)
+        assertNull(c.strategyError)
+        val wf = c.walkForward!!
+        assertEquals(com.fot.core.autonomous.execution.SharedExecutionResult.ENGINE_VERSION, wf.engineVersion)
+        assertTrue(wf.windows.isNotEmpty())
+        wf.windows.forEach { w ->
+            w.inSampleReports.values.forEach { assertEquals(direct.engineVersion, it.engineVersion) }
+            w.outOfSampleReport?.let { assertEquals(com.fot.core.autonomous.execution.SharedExecutionResult.ENGINE_VERSION, it.engineVersion) }
+        }
+    }
+
+    @Test
     fun strategyBacktestWalkForwardAndVisualBuilderSaveDraftVersions() {
         val c = controller()
         val catalog = c.strategies()

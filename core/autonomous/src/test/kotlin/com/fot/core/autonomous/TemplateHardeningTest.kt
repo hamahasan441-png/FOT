@@ -114,4 +114,65 @@ class TemplateHardeningTest {
         assertNotNull(os.find(imported.id))
         assertTrue(os.lastLoadWarning == null)
     }
+
+    @Test fun templateOsRecoversUserTemplateFromHistoryAfterTemplateFileCorruption() {
+        val dir = P22TestFixtures.tempDir("fot-template-recovery")
+        val repoFile = File(dir, "chart_templates.json")
+        val osFile = File(dir, "template_os.json")
+        val repo = ChartTemplateRepository(repoFile) { P22TestFixtures.AS_OF }
+        val os = TemplateOsService(repo, osFile) { P22TestFixtures.AS_OF }
+        val created = (os.create("Recover Me", "Personal", "builtin.quant_flow") as TemplateOutcome.Ok).value
+        val edited = os.edit(created.id, "Set 200 bars") { it.copy(chart = it.chart.copy(visibleHistoryBars = 200)) }
+        assertTrue(edited is TemplateOutcome.Ok)
+        val expected = repo.find(created.id)!!
+        val builtInsBefore = repo.builtIns().associateBy { it.id }
+        val corruptText = "corrupt template file"
+        repoFile.writeText(corruptText)
+
+        val repoReloaded = ChartTemplateRepository(repoFile) { P22TestFixtures.AS_OF }
+        assertNotNull(repoReloaded.lastBackupPath)
+        assertTrue(File(repoReloaded.lastBackupPath!!).exists())
+        assertEquals(corruptText, File(repoReloaded.lastBackupPath!!).readText())
+        assertTrue(repoReloaded.userTemplates().isEmpty())
+        val osReloaded = TemplateOsService(repoReloaded, osFile) { P22TestFixtures.AS_OF }
+        assertNotNull(osReloaded.lastLoadWarning)
+        assertTrue(osReloaded.lastLoadWarning!!.contains("Recovered user template"))
+        assertEquals(expected, repoReloaded.find(created.id))
+        assertEquals(200, repoReloaded.find(created.id)!!.chart.visibleHistoryBars)
+        assertEquals(5, repoReloaded.builtIns().size)
+        assertEquals(builtInsBefore.keys, repoReloaded.builtIns().map { it.id }.toSet())
+        builtInsBefore.forEach { (id, builtin) -> assertEquals(builtin, repoReloaded.find(id)) }
+        assertTrue(osReloaded.versions(created.id).isNotEmpty())
+        assertTrue(repoFile.readText().contains("user.recover_me"))
+        dir.deleteRecursively()
+    }
+
+    @Test fun templateOsHistoryWriteFailureRollsBackTemplateEditAndReturnsError() {
+        val dir = P22TestFixtures.tempDir("fot-template-os-writefail")
+        val repoFile = File(dir, "chart_templates.json")
+        val osFile = File(dir, "template_os.json")
+        val repo = ChartTemplateRepository(repoFile) { P22TestFixtures.AS_OF }
+        val os = TemplateOsService(repo, osFile) { P22TestFixtures.AS_OF }
+        val created = (os.create("Stable Personal", "Keep me", "builtin.quant_flow") as TemplateOutcome.Ok).value
+        val before = repo.find(created.id)!!
+        val versionsBefore = os.versions(created.id).size
+
+        // Block the Template OS temporary file path while the template repository remains writable.
+        val tempBlocker = File(dir, "template_os.json.tmp")
+        assertTrue(tempBlocker.mkdirs())
+        assertTrue(File(tempBlocker, "block").createNewFile())
+        val editAttempt = os.edit(created.id, "Should fail") { it.copy(name = "Changed Name") }
+        assertTrue(editAttempt is TemplateOutcome.Error)
+        assertEquals("PERSIST_FAILED", (editAttempt as TemplateOutcome.Error).code)
+        assertEquals(before, repo.find(created.id))
+        assertEquals(versionsBefore, os.versions(created.id).size)
+
+        val deleteAttempt = os.delete(created.id, confirmed = true)
+        assertTrue(deleteAttempt is TemplateOutcome.Error)
+        assertNotNull(repo.find(created.id))
+        assertEquals(before, repo.find(created.id))
+        assertEquals(versionsBefore, os.versions(created.id).size)
+        tempBlocker.deleteRecursively()
+        dir.deleteRecursively()
+    }
 }

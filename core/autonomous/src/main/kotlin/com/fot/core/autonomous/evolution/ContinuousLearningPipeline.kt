@@ -484,6 +484,7 @@ class ContinuousLearningPipeline(
             reproducibleRef = "risk://${RiskEngine.POLICY_VERSION}/${candReport.runId}",
             createdAtEpochMs = now,
             syntheticResearchOnly = series.isSynthetic,
+            policyVersion = RiskEngine.POLICY_VERSION,
         )
         evidenceRefs.add(riskEvidence.refId)
         if (!riskEval.passed) return terminate(true, "Risk review failed: ${riskEval.summary}")

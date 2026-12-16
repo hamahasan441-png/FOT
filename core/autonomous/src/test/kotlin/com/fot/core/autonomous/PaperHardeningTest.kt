@@ -1,5 +1,6 @@
 package com.fot.core.autonomous
 
+import com.fot.core.autonomous.ai.RiskEngine
 import com.fot.core.autonomous.ai.RiskState
 import com.fot.core.autonomous.execution.ExecutionConfig
 import com.fot.core.autonomous.execution.ExecutionCosts
@@ -8,6 +9,7 @@ import com.fot.core.autonomous.execution.SharedExecutionEngine
 import com.fot.core.autonomous.paper.PaperDecisionAction
 import com.fot.core.autonomous.paper.PaperEngineSnapshot
 import com.fot.core.autonomous.paper.PaperOrderState
+import com.fot.core.autonomous.paper.PaperPendingExit
 import com.fot.core.autonomous.paper.PaperRiskPolicy
 import com.fot.core.autonomous.paper.PaperTradingEngine
 import com.fot.core.autonomous.paper.PaperTradingStore
@@ -184,24 +186,208 @@ class PaperHardeningTest {
         assertEquals(e1.fillsSnapshot().map { it.quantity }, e2.fillsSnapshot().map { it.quantity })
     }
 
-    @Test fun partial_fill_remainder_counts_existing_exposure() {
+    @Test fun partial_fill_remainder_within_total_exposure_fills_and_matches_shared_kernel() {
         val candles = partialEntryCandles(P22TestFixtures.candle(8, 106.0, 117.0, 106.0, 116.0, volume = 1_000.0))
+        val costs = partialCosts()
         val e = engine(
             candles = candles,
-            costs = partialCosts(),
+            costs = costs,
             riskPolicy = PaperRiskPolicy(maxExposurePct = 25.0, allowWarningEntries = true),
         )
-        repeat(7) { assertNotNull(e.stepNext()) } // bars 0..6: 50% entry fill
+        repeat(7) { assertNotNull(e.stepNext()) } // bars 0..6: 50% entry fill (10% exposure)
         val posAfter6 = e.snapshot().position
         assertNotNull(posAfter6)
         val halfQty = posAfter6!!.quantity
-        assertNotNull(e.stepNext()) // bar 7: remainder re-check must include existing exposure
+        assertNotNull(e.stepNext()) // bar 7: total 20% exposure is inside the 25% limit
+        val snapAfter7 = e.snapshot()
+        assertEquals(PaperOrderState.FILLED, e.ordersSnapshot().first().state)
+        assertEquals(snapAfter7.position!!.intendedQty, snapAfter7.position!!.quantity, 1e-6)
+        assertTrue(snapAfter7.position!!.quantity > halfQty)
+        assertEquals(2, e.fillsSnapshot().count { it.side == "ENTRY" })
+        assertFalse(e.decisionsSnapshot().any { it.action == PaperDecisionAction.CANCEL })
+        e.runToEnd()
+
+        val sharedResult = shared(candles, costs)
+        assertEquals(1, sharedResult.trades.size)
+        val st = sharedResult.trades.first()
+        val t = e.closedTradesSnapshot().single().trade
+        assertEquals(st.exitReason, t.exitReason)
+        assertEquals(st.exitIndex, t.exitIndex)
+        assertEquals(st.exitPrice, t.exitPrice, 1e-9)
+        assertEquals(st.quantity, t.quantity, 1e-6)
+        assertEquals(st.initialRiskAmount, t.initialRiskAmount, 1e-6)
+        assertEquals(st.netPnl, t.netPnl, 1e-6)
+        assertEquals(st.rMultiple, t.rMultiple, 1e-9)
+    }
+
+    @Test fun partial_fill_remainder_blocked_when_total_exposure_exceeds_limit() {
+        val candles = partialEntryCandles(P22TestFixtures.candle(8, 106.0, 117.0, 106.0, 116.0, volume = 1_000.0))
+        val costs = partialCosts()
+        val source = engine(candles = candles, costs = costs)
+        repeat(7) { assertNotNull(source.stepNext()) }
+        val base = source.snapshot()
+        val halfQty = base.position!!.quantity
+        // Establish the partial-fill snapshot, then restore under a tighter custom legacy policy (15% limit).
+        val policy = PaperRiskPolicy(maxExposurePct = 15.0, allowWarningEntries = true, version = PaperRiskPolicy.LEGACY_VERSION)
+        val e = engine(
+            candles = candles,
+            costs = costs,
+            riskPolicy = PaperRiskPolicy.migrate(policy).policy,
+            restored = base.copy(riskPolicy = policy),
+        )
+        assertNotNull(e.stepNext())
         val snap = e.snapshot()
         assertEquals(PaperOrderState.CANCELLED, e.ordersSnapshot().first().state)
-        assertEquals("existing exposure must block the add-on", halfQty, snap.position!!.quantity, 1e-9)
+        assertEquals("total 20% exposure must exceed the 15% limit", halfQty, snap.position!!.quantity, 1e-9)
         assertEquals(1, e.fillsSnapshot().count { it.side == "ENTRY" })
-        assertTrue(e.decisionsSnapshot().last().action == PaperDecisionAction.CANCEL)
+        assertEquals(PaperDecisionAction.CANCEL, e.decisionsSnapshot().last().action)
         assertEquals(RiskState.BLOCKED, e.decisionsSnapshot().last().riskStatus)
+        assertTrue(e.decisionsSnapshot().last().riskReasons.any { it.contains("MAX_EXPOSURE") })
+    }
+
+    @Test fun partial_fill_remainder_warning_respects_allow_warning_entries() {
+        val candles = partialEntryCandles(P22TestFixtures.candle(8, 106.0, 117.0, 106.0, 116.0, volume = 1_000.0))
+        val costs = partialCosts()
+        val source = engine(candles = candles, costs = costs)
+        repeat(7) { assertNotNull(source.stepNext()) }
+        val base = source.snapshot()
+        // Total 20% exposure against a 22% limit: above 80% of the limit -> WARNING, not BLOCKED.
+        val strictPolicy = PaperRiskPolicy(maxExposurePct = 22.0, allowWarningEntries = false, version = PaperRiskPolicy.LEGACY_VERSION)
+        val strict = engine(
+            candles = candles,
+            costs = costs,
+            riskPolicy = PaperRiskPolicy.migrate(strictPolicy).policy,
+            restored = base.copy(riskPolicy = strictPolicy),
+        )
+        assertNotNull(strict.stepNext())
+        assertEquals(PaperOrderState.CANCELLED, strict.ordersSnapshot().first().state)
+        assertEquals(RiskState.WARNING, strict.decisionsSnapshot().last().riskStatus)
+        assertTrue(strict.decisionsSnapshot().last().riskReasons.any { it.contains("WARNING") })
+        assertEquals(1, strict.fillsSnapshot().count { it.side == "ENTRY" })
+
+        val permissivePolicy = PaperRiskPolicy(maxExposurePct = 22.0, allowWarningEntries = true, version = PaperRiskPolicy.LEGACY_VERSION)
+        val permissive = engine(
+            candles = candles,
+            costs = costs,
+            riskPolicy = PaperRiskPolicy.migrate(permissivePolicy).policy,
+            restored = base.copy(riskPolicy = permissivePolicy),
+        )
+        assertNotNull(permissive.stepNext())
+        assertEquals(PaperOrderState.FILLED, permissive.ordersSnapshot().first().state)
+        assertEquals(2, permissive.fillsSnapshot().count { it.side == "ENTRY" })
+    }
+
+    @Test fun legacy_default_policy_snapshot_migrates_to_100_and_preserves_history() {
+        val candles = flatBars(5) + P22TestFixtures.candle(5, 100.0, 107.0, 100.0, 106.0) +
+            P22TestFixtures.candle(6, 106.0, 107.0, 105.0, 106.0) +
+            P22TestFixtures.candle(7, 106.0, 117.0, 106.0, 116.0)
+        val e = engine(candles = candles)
+        repeat(7) { assertNotNull(e.stepNext()) }
+        val openSnap = e.snapshot()
+        assertNotNull(openSnap.position)
+        val legacy = openSnap.copy(
+            riskPolicy = PaperRiskPolicy(maxExposurePct = 1_000.0, version = PaperRiskPolicy.LEGACY_VERSION),
+        )
+        val restored = engine(candles = candles, restored = legacy)
+        assertTrue(restored.warnings.isEmpty())
+        assertEquals(PaperRiskPolicy.CURRENT_VERSION, restored.riskPolicy.version)
+        assertEquals(100.0, restored.riskPolicy.maxExposurePct, 1e-9)
+        assertEquals(PaperRiskPolicy.CURRENT_VERSION, restored.snapshot().riskPolicy!!.version)
+        assertEquals(openSnap.nextBarIndex, restored.nextBarIndex)
+        assertEquals(openSnap.decisions, restored.decisionsSnapshot())
+        assertEquals(openSnap.position, restored.snapshot().position)
+        assertEquals(openSnap.orders, restored.ordersSnapshot())
+        assertEquals(openSnap.fills, restored.fillsSnapshot())
+        assertEquals(openSnap.journal, restored.journalSnapshot())
+        assertEquals(openSnap.equityCurve, restored.equityCurveSnapshot())
+        val migration = restored.auditSnapshot().last { it.category == "MIGRATION" }
+        assertTrue(migration.message.contains("1000.0% -> 100.0%"))
+    }
+
+    @Test fun custom_legacy_policy_is_preserved_and_audited() {
+        val candles = flatBars(5) + P22TestFixtures.candle(5, 100.0, 107.0, 100.0, 106.0) +
+            P22TestFixtures.candle(6, 106.0, 107.0, 105.0, 106.0) +
+            P22TestFixtures.candle(7, 106.0, 117.0, 106.0, 116.0)
+        val e = engine(candles = candles)
+        repeat(7) { assertNotNull(e.stepNext()) }
+        val legacyPolicy = PaperRiskPolicy(maxExposurePct = 500.0, version = PaperRiskPolicy.LEGACY_VERSION)
+        val migrated = PaperRiskPolicy.migrate(legacyPolicy).policy
+        val restored = engine(
+            candles = candles,
+            riskPolicy = migrated,
+            restored = e.snapshot().copy(riskPolicy = legacyPolicy),
+        )
+        assertTrue(restored.warnings.isEmpty())
+        assertEquals(500.0, restored.riskPolicy.maxExposurePct, 1e-9)
+        assertEquals(PaperRiskPolicy.CURRENT_VERSION, restored.riskPolicy.version)
+        val migration = restored.auditSnapshot().last { it.category == "MIGRATION" }
+        assertTrue(migration.message.contains("custom thresholds preserved"))
+        assertEquals(e.snapshot().position, restored.snapshot().position)
+    }
+
+    @Test fun restored_session_above_policy_warns_preserves_position_and_blocks_pending_remainder() {
+        val candles = partialEntryCandles(P22TestFixtures.candle(8, 106.0, 107.0, 105.0, 106.0, volume = 1_000.0)).toMutableList()
+        candles[7] = P22TestFixtures.candle(7, 106.0, 106.5, 105.8, 106.0, volume = 1_000.0)
+        val costs = partialCosts()
+        val e = engine(candles = candles, costs = costs)
+        repeat(7) { assertNotNull(e.stepNext()) }
+        val base = e.snapshot()
+        val pos = base.position!!
+        val order = base.pendingEntry!!
+        val factor = 12.0
+        val scaledPos = pos.copy(
+            quantity = pos.quantity * factor,
+            intendedQty = pos.intendedQty * factor,
+            remainingUnfilled = pos.remainingUnfilled * factor,
+            riskPerUnit = 0.5,
+            currentStop = 105.5,
+            plannedRiskAmount = pos.quantity * factor * 0.5,
+        )
+        val scaledOrder = order.copy(
+            state = PaperOrderState.PARTIALLY_FILLED,
+            quantity = scaledPos.intendedQty,
+            filledQuantity = scaledPos.quantity,
+        )
+        val scaledExposure = scaledPos.quantity * candles[6].close
+        val legacy = base.copy(
+            riskPolicy = PaperRiskPolicy(maxExposurePct = 1_000.0, version = PaperRiskPolicy.LEGACY_VERSION),
+            position = scaledPos,
+            pendingEntry = scaledOrder,
+            account = base.account.copy(openExposure = scaledExposure),
+        )
+        val restored = engine(candles = candles, costs = costs, restored = legacy)
+        assertTrue(restored.warnings.any { it.contains("exceeds paper risk limit", ignoreCase = true) })
+        assertEquals(scaledPos.quantity, restored.snapshot().position!!.quantity, 1e-9)
+        assertEquals(base.decisions, restored.decisionsSnapshot())
+        assertNotNull(restored.stepNext())
+        val snap = restored.snapshot()
+        assertEquals(PaperOrderState.CANCELLED, restored.ordersSnapshot().first().state)
+        assertEquals(scaledPos.quantity, snap.position!!.quantity, 1e-9)
+        assertEquals(PaperDecisionAction.CANCEL, restored.decisionsSnapshot().last().action)
+        assertEquals(RiskState.BLOCKED, restored.decisionsSnapshot().last().riskStatus)
+        assertTrue(restored.decisionsSnapshot().last().riskReasons.any { it.contains("MAX_EXPOSURE") })
+    }
+
+    @Test fun paper_max_drawdown_tracks_peak_to_trough_and_survives_recovery_and_restore() {
+        val candles = flatBars(5) + P22TestFixtures.candle(5, 100.0, 107.0, 100.0, 106.0) +
+            P22TestFixtures.candle(6, 106.0, 107.0, 105.0, 106.0) +
+            P22TestFixtures.candle(7, 106.0, 108.2, 105.8, 108.0) +
+            P22TestFixtures.candle(8, 108.0, 108.2, 100.8, 100.9) +
+            P22TestFixtures.candle(9, 100.9, 108.2, 100.8, 108.0)
+        val e = engine(candles = candles)
+        e.runToEnd()
+        val summary = e.summary()
+        val curve = e.equityCurveSnapshot()
+        val peak = curve.maxOf { it.equity }
+        val troughAfterPeak = curve.dropWhile { it.equity < peak }.minOf { it.equity }
+        val expectedMaxDd = (peak - troughAfterPeak) / peak * 100.0
+        assertEquals(expectedMaxDd, summary.maxDrawdownPct, 1e-6)
+        assertTrue(summary.maxDrawdownPct > 1.0)
+        val lastPoint = curve.last()
+        assertTrue("current drawdown after recovery is smaller than max drawdown", lastPoint.drawdownPct < summary.maxDrawdownPct)
+
+        val restored = engine(candles = candles, restored = e.snapshot())
+        assertEquals(summary.maxDrawdownPct, restored.summary().maxDrawdownPct, 1e-9)
     }
 
     @Test fun paper_cost_estimates_can_block_an_entry() {
@@ -250,6 +436,12 @@ class PaperHardeningTest {
             "invalid open position" to openSnap.copy(position = openSnap.position!!.copy(quantity = -1.0)),
             "zero quantity open position" to openSnap.copy(position = openSnap.position!!.copy(quantity = 0.0)),
             "invalid pending order" to pendingSnap.copy(pendingEntry = pendingSnap.pendingEntry!!.copy(quantity = 0.0)),
+            "account identity mismatch" to pendingSnap.copy(accountId = "other-account"),
+            "blank account identity" to pendingSnap.copy(accountId = ""),
+            "invalid pending order state" to pendingSnap.copy(pendingEntry = pendingSnap.pendingEntry!!.copy(state = PaperOrderState.FILLED)),
+            "invalid pending order direction" to pendingSnap.copy(pendingEntry = pendingSnap.pendingEntry!!.copy(direction = Direction.NEUTRAL)),
+            "invalid pending order bracket" to pendingSnap.copy(pendingEntry = pendingSnap.pendingEntry!!.copy(stopLoss = 120.0)),
+            "pending exit without open position" to pendingSnap.copy(pendingExit = PaperPendingExit("STOP_LOSS", 7)),
             "balance inconsistent with realized pnl" to pendingSnap.copy(account = pendingSnap.account.copy(balance = pendingSnap.account.balance + 1_000.0)),
             "equity inconsistent with balance and unrealized pnl" to openSnap.copy(account = openSnap.account.copy(equity = openSnap.account.equity + 500.0)),
             "high water mark below equity" to openSnap.copy(account = openSnap.account.copy(highWaterMark = openSnap.account.equity - 1.0)),
