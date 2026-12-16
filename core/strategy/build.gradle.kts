@@ -1,5 +1,6 @@
 plugins {
     alias(libs.plugins.kotlin.jvm)
+    alias(libs.plugins.kotlin.serialization)
 }
 
 java {
@@ -17,6 +18,7 @@ dependencies {
     implementation(project(":core:model"))
     implementation(project(":core:common"))
     implementation(project(":core:indicators"))
+    implementation(libs.kotlinx.serialization.json)
     testImplementation(project(":core:charts"))
     testImplementation(libs.junit)
 }

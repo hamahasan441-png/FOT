@@ -1,5 +1,8 @@
 package com.fot.core.model
 
+import kotlinx.serialization.Serializable
+
+@Serializable
 enum class SignalDecision(val label: String) {
     ENTER("ENTER"),
     WAIT("WAIT"),
@@ -7,6 +10,7 @@ enum class SignalDecision(val label: String) {
     NO_DECISION("NO DECISION"),
 }
 
+@Serializable
 enum class SignalStatus(val label: String) {
     CANDIDATE("Candidate"),
     VALIDATING("Validating"),
@@ -18,6 +22,7 @@ enum class SignalStatus(val label: String) {
     COMPLETED("Completed"),
 }
 
+@Serializable
 enum class Direction(val label: String, val glyph: String) {
     LONG("Long", "▲"),
     SHORT("Short", "▼"),
@@ -25,6 +30,7 @@ enum class Direction(val label: String, val glyph: String) {
 }
 
 /** Risk verdicts are deterministic. UNKNOWN is never treated as PASS. */
+@Serializable
 enum class RiskVerdict(val label: String) {
     PASS("PASS"),
     WARNING("WARNING"),
@@ -33,12 +39,14 @@ enum class RiskVerdict(val label: String) {
 }
 
 /** Venue labels are mandatory on orders, positions, trades, tickets and exports. */
+@Serializable
 enum class Venue(val label: String, val isSimulated: Boolean, val isBroker: Boolean) {
     FOT_VIRTUAL("FOT Virtual — not broker execution", true, false),
     BROKER_DEMO("Broker Demo — not live", true, true),
     BROKER_READ_ONLY("Broker Read-only", false, true),
 }
 
+@Serializable
 enum class EvidenceKind(val label: String) {
     SUPPORT("Supports"),
     CONTRADICT("Contradicts"),
@@ -46,12 +54,14 @@ enum class EvidenceKind(val label: String) {
     INVALIDATION("Invalidation"),
 }
 
+@Serializable
 data class EvidenceItem(
     val label: String,
     val detail: String,
     val kind: EvidenceKind,
 )
 
+@Serializable
 data class SignalSummary(
     val id: String,
     val instrument: Instrument,
@@ -73,6 +83,7 @@ data class SignalSummary(
     val isSynthetic: Boolean = true,
 )
 
+@Serializable
 data class RiskAssessmentRecord(
     val verdict: RiskVerdict,
     val policyVersion: String,
@@ -82,6 +93,7 @@ data class RiskAssessmentRecord(
     val usagePercent: Int? = null,
 )
 
+@Serializable
 data class TradePlanDraft(
     val signalId: String,
     val instrument: Instrument,
@@ -108,6 +120,7 @@ data class TradePlanDraft(
         }
 }
 
+@Serializable
 data class Hypothesis(
     val title: String,
     val scenario: String,
@@ -116,6 +129,7 @@ data class Hypothesis(
     val noTrade: Boolean = false,
 )
 
+@Serializable
 data class AgentRun(
     val role: String,
     val tier: String,
@@ -124,6 +138,7 @@ data class AgentRun(
     val provenance: String,
 )
 
+@Serializable
 data class VirtualAccountSummary(
     val id: String,
     val label: String,
@@ -136,6 +151,7 @@ data class VirtualAccountSummary(
     val isSynthetic: Boolean = true,
 )
 
+@Serializable
 enum class VirtualOrderState(val label: String) {
     DRAFT("Draft"),
     CREATED("Created"),
@@ -150,6 +166,7 @@ enum class VirtualOrderState(val label: String) {
     FAILED("Failed"),
 }
 
+@Serializable
 data class VirtualOrderSummary(
     val id: String,
     val instrument: Instrument,
@@ -164,6 +181,7 @@ data class VirtualOrderSummary(
     val isSynthetic: Boolean = true,
 )
 
+@Serializable
 data class VirtualPositionSummary(
     val id: String,
     val instrument: Instrument,
@@ -178,6 +196,7 @@ data class VirtualPositionSummary(
     val isSynthetic: Boolean = true,
 )
 
+@Serializable
 data class StrategySummary(
     val id: String,
     val name: String,
@@ -190,6 +209,7 @@ data class StrategySummary(
     val conflicted: Boolean = false,
 )
 
+@Serializable
 data class HypothesisRecord(
     val id: String,
     val instrumentSymbol: String,

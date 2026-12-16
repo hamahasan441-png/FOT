@@ -1,0 +1,379 @@
+package com.fot.core.autonomous.execution
+
+import com.fot.core.model.Candle
+import com.fot.core.model.Timeframe
+import com.fot.core.strategy.builder.StrategyValidator
+import com.fot.core.strategy.model.StrategyDefinition
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import java.security.MessageDigest
+import java.util.Locale
+
+@Serializable
+data class MarketSeries(
+    val symbol: String,
+    val timeframe: Timeframe,
+    val candles: List<Candle>,
+    val feedId: String = "synthetic-demo-fixture",
+    val feedLabel: String = "Synthetic demo feed",
+    val isSynthetic: Boolean = true,
+    val volumeSemantics: String = "Synthetic fixture volume (not market volume)",
+    val dataWarnings: List<String> = emptyList(),
+    val regimeByIndex: List<String>? = null,
+)
+
+data class BacktestLabRequest(
+    val strategy: StrategyDefinition,
+    val series: MarketSeries,
+    val initialEquity: Double = 100_000.0,
+    val costs: ExecutionCosts = ExecutionCosts(),
+    val warmUpBars: Int = 50,
+    val startIndex: Int = 0,
+    val endIndex: Int? = null,
+    val riskPerTradePct: Double? = null,
+    val positionManagement: PositionManagement = PositionManagement(),
+    val generatedAtEpochMs: Long = 0L,
+)
+
+@Serializable
+data class ReproducibilityRecord(
+    val runId: String,
+    val configHash: String,
+    val dataFingerprint: String,
+    val engineVersion: String,
+    val strategyId: String,
+    val strategyVersion: String,
+    val symbol: String,
+    val timeframeLabel: String,
+    val feedId: String,
+    val feedLabel: String,
+    val dataIsSynthetic: Boolean,
+    val generatedAtEpochMs: Long,
+    val lookAheadGuard: Boolean = true,
+    val pointInTimeData: Boolean = true,
+    val intrabarAssumption: String = SharedExecutionResult.INTRABAR_NOTE,
+)
+
+@Serializable
+data class BacktestLabReport(
+    val runId: String,
+    val strategyId: String,
+    val strategyVersion: String,
+    val symbol: String,
+    val timeframeLabel: String,
+    val feedLabel: String,
+    val dataIsSynthetic: Boolean,
+    val status: String,
+    val errors: List<String>,
+    val metrics: MetricsSnapshot?,
+    val trades: List<SimulatedTrade>,
+    val equityCurve: List<Double>,
+    val annotations: List<BarAnnotation>,
+    val scenarioAnalysis: Map<String, ScenarioPerformance>,
+    val reproducibility: ReproducibilityRecord?,
+    val warnings: List<String>,
+    val syntheticResearchOnly: Boolean,
+    val lookAheadGuard: Boolean,
+    val note: String,
+    val barsEvaluated: Int = 0,
+    val barsInMarket: Int = 0,
+)
+
+@Serializable
+data class StrategyComparisonRow(
+    val label: String,
+    val strategyId: String,
+    val strategyVersion: String,
+    val status: String,
+    val totalReturnPct: Double?,
+    val netReturnPct: Double?,
+    val maxDrawdownPct: Double?,
+    val profitFactor: Double?,
+    val expectancyR: Double?,
+    val sharpeRatio: Double?,
+    val tradeCount: Int,
+    val robustnessScore: Double?,
+    val runId: String,
+)
+
+/**
+ * Advanced Backtesting Laboratory built on the shared execution kernel. It adds multi-symbol /
+ * multi-timeframe runs, strategy comparison, regime segmentation, bullish/bearish/neutral scenario
+ * analysis, chart annotations, reproducible run hashes and exportable reports.
+ */
+object BacktestLabEngine {
+    const val ENGINE_VERSION = SharedExecutionResult.ENGINE_VERSION
+    const val REPORT_NOTE =
+        "Synthetic research diagnostic from the shared FOT execution kernel. Not a forecast and not evidence of live performance."
+
+    fun run(request: BacktestLabRequest): BacktestLabReport {
+        val strategy = request.strategy
+        val series = request.series
+        val validation = StrategyValidator.validate(strategy)
+        val configHash = hashConfig(request)
+        val dataFingerprint = fingerprintCandles(series.candles)
+        val baseRecord = ReproducibilityRecord(
+            runId = "lab_${configHash.take(12)}",
+            configHash = configHash,
+            dataFingerprint = dataFingerprint,
+            engineVersion = ENGINE_VERSION,
+            strategyId = strategy.id,
+            strategyVersion = strategy.version,
+            symbol = series.symbol,
+            timeframeLabel = series.timeframe.label,
+            feedId = series.feedId,
+            feedLabel = series.feedLabel,
+            dataIsSynthetic = series.isSynthetic,
+            generatedAtEpochMs = request.generatedAtEpochMs,
+        )
+        if (validation.isNotEmpty()) {
+            return failure(request, baseRecord, "INVALID_STRATEGY", validation)
+        }
+        if (series.timeframe !in strategy.supportedTimeframes) {
+            return failure(request, baseRecord, "UNSUPPORTED_TIMEFRAME", listOf("Timeframe ${series.timeframe.label} is not supported by strategy '${strategy.id}'"))
+        }
+        if (series.candles.isEmpty()) {
+            return failure(request, baseRecord, "INSUFFICIENT_DATA", listOf("No candles supplied"))
+        }
+        val regimes = series.regimeByIndex?.takeIf { it.size == series.candles.size } ?: RegimeClassifier.classifySeries(series.candles)
+        val config = ExecutionConfig(
+            initialEquity = request.initialEquity,
+            costs = request.costs,
+            startIndex = request.startIndex,
+            endIndex = request.endIndex,
+            warmUpBars = request.warmUpBars,
+            riskPerTradePct = request.riskPerTradePct,
+            positionManagement = request.positionManagement,
+            strategyId = strategy.id,
+            strategyVersion = strategy.version,
+            entryRegimeByIndex = regimes,
+        )
+        val result = SharedExecutionEngine(
+            strategy = strategy,
+            candles = series.candles,
+            symbol = series.symbol,
+            timeframeLabel = series.timeframe.label,
+            config = config,
+            timeframe = series.timeframe,
+        ).run()
+        if (result.status != ExecutionStatus.OK) {
+            return failure(request, baseRecord, result.status.name, result.errors)
+        }
+        val metrics = MetricsCalculator.compute(
+            initialEquity = request.initialEquity,
+            trades = result.trades,
+            equityCurve = result.equityCurve,
+            barsEvaluated = result.barsEvaluated,
+            barsInMarket = result.barsInMarket,
+            timeframeMinutes = series.timeframe.minutes,
+        )
+        val scenarioAnalysis = buildScenarioAnalysis(result.trades)
+        val warnings = (series.dataWarnings + result.warnings + buildList {
+            if (!series.isSynthetic) add("Non-synthetic historical data supplied by caller; no licensed live market-data provider is configured in this build.")
+            if (metrics.sampleSize < 10) add("Small sample: ${metrics.sampleSize} trades. Treat all metrics as inconclusive.")
+            if (result.trades.any { it.ambiguousIntrabar }) add("At least one trade had stop and target inside the same bar; stop-first assumption applied and flagged.")
+            if (series.volumeSemantics.contains("Synthetic", ignoreCase = true)) add("Volume is synthetic fixture volume, not exchange or broker volume.")
+        }).distinct()
+        return BacktestLabReport(
+            runId = baseRecord.runId,
+            strategyId = strategy.id,
+            strategyVersion = strategy.version,
+            symbol = series.symbol,
+            timeframeLabel = series.timeframe.label,
+            feedLabel = series.feedLabel,
+            dataIsSynthetic = series.isSynthetic,
+            status = "OK",
+            errors = emptyList(),
+            metrics = metrics,
+            trades = result.trades,
+            equityCurve = result.equityCurve,
+            annotations = result.annotations,
+            scenarioAnalysis = scenarioAnalysis,
+            reproducibility = baseRecord,
+            warnings = warnings,
+            syntheticResearchOnly = series.isSynthetic,
+            lookAheadGuard = true,
+            note = REPORT_NOTE,
+            barsEvaluated = result.barsEvaluated,
+            barsInMarket = result.barsInMarket,
+        )
+    }
+
+    /** Compares strategies/variants on the same series and ranks by robustness score (not just win rate). */
+    fun compare(variants: List<Pair<String, BacktestLabRequest>>): List<StrategyComparisonRow> =
+        variants.map { (label, request) ->
+            val report = run(request)
+            val metrics = report.metrics
+            StrategyComparisonRow(
+                label = label,
+                strategyId = report.strategyId,
+                strategyVersion = report.strategyVersion,
+                status = report.status,
+                totalReturnPct = metrics?.totalReturnPct,
+                netReturnPct = metrics?.netReturnPct,
+                maxDrawdownPct = metrics?.maxDrawdownPct,
+                profitFactor = metrics?.profitFactor,
+                expectancyR = metrics?.expectancyR,
+                sharpeRatio = metrics?.sharpeRatio,
+                tradeCount = metrics?.tradeCount ?: 0,
+                robustnessScore = metrics?.let { RiskAdjustedObjective.score(it) },
+                runId = report.runId,
+            )
+        }
+
+    private fun buildScenarioAnalysis(trades: List<SimulatedTrade>): Map<String, ScenarioPerformance> {
+        val descriptions = mapOf(
+            "BULLISH" to "Trades entered in a trending-up regime (ADX >= 20, EMA20 > EMA50, close > EMA20).",
+            "BEARISH" to "Trades entered in a trending-down regime (ADX >= 20, EMA20 < EMA50, close < EMA20).",
+            "NEUTRAL" to "Trades entered in range, transition or unknown regimes.",
+        )
+        return descriptions.mapValues { (scenario, description) ->
+            val list = trades.filter { RegimeClassifier.scenarioFor(it.entryRegime) == scenario }
+            val wins = list.count { it.netPnl > 0.0 }
+            ScenarioPerformance(
+                scenario = scenario,
+                description = description,
+                tradeCount = list.size,
+                netPnl = list.sumOf { it.netPnl },
+                winRatePct = if (list.isEmpty()) null else wins.toDouble() / list.size * 100.0,
+                avgR = if (list.isEmpty()) null else list.sumOf { it.rMultiple } / list.size,
+            )
+        }
+    }
+
+    private fun failure(request: BacktestLabRequest, record: ReproducibilityRecord, status: String, errors: List<String>): BacktestLabReport =
+        BacktestLabReport(
+            runId = record.runId,
+            strategyId = request.strategy.id,
+            strategyVersion = request.strategy.version,
+            symbol = request.series.symbol,
+            timeframeLabel = request.series.timeframe.label,
+            feedLabel = request.series.feedLabel,
+            dataIsSynthetic = request.series.isSynthetic,
+            status = status,
+            errors = errors,
+            metrics = null,
+            trades = emptyList(),
+            equityCurve = if (request.initialEquity > 0.0) listOf(request.initialEquity) else emptyList(),
+            annotations = emptyList(),
+            scenarioAnalysis = emptyMap(),
+            reproducibility = record,
+            warnings = listOf("Backtest did not produce usable results: ${errors.joinToString("; ")}"),
+            syntheticResearchOnly = request.series.isSynthetic,
+            lookAheadGuard = true,
+            note = REPORT_NOTE,
+        )
+
+    fun hashConfig(request: BacktestLabRequest): String {
+        val json = Json { encodeDefaults = true }
+        val strategyJson = json.encodeToString(StrategyDefinition.serializer(), request.strategy)
+        val costs = request.costs
+        val pm = request.positionManagement
+        val canonical = listOf(
+            strategyJson,
+            request.series.symbol,
+            request.series.timeframe.name,
+            request.series.feedId,
+            request.initialEquity.toString(),
+            request.warmUpBars.toString(),
+            request.startIndex.toString(),
+            request.endIndex?.toString() ?: "END",
+            request.riskPerTradePct?.toString() ?: "STRATEGY",
+            listOf(costs.spreadTicks, costs.tickSize, costs.commissionPerUnit, costs.commissionPerTrade, costs.slippagePct, costs.swapPerBar, costs.latencyBars, costs.allowPartialFills, costs.partialFillVolumeThreshold, costs.maxFillFraction).joinToString(","),
+            listOf(pm.breakevenAtR, pm.trailingStopAtrMultiple, pm.trailingStopAtrPeriod, pm.partialExitAtR, pm.partialExitFraction, pm.maxBarsInTrade).joinToString(","),
+        ).joinToString("|")
+        return sha256(canonical)
+    }
+
+    fun fingerprintCandles(candles: List<Candle>): String {
+        val sb = StringBuilder(candles.size * 24)
+        for (c in candles) {
+            sb.append(c.openTimeEpochMs).append(',').append(c.open).append(',').append(c.high).append(',')
+                .append(c.low).append(',').append(c.close).append(',').append(c.volume).append(';')
+        }
+        return sha256(sb.toString())
+    }
+
+    private fun sha256(text: String): String {
+        val digest = MessageDigest.getInstance("SHA-256").digest(text.toByteArray(Charsets.UTF_8))
+        return digest.joinToString("") { "%02x".format(it) }
+    }
+}
+
+/** Risk-adjusted, robustness-oriented ranking objective (does not optimize only win rate or profit). */
+object RiskAdjustedObjective {
+    const val POLICY_VERSION = "fot-wfo-objective-1.0"
+
+    fun score(metrics: MetricsSnapshot?, minTrades: Int = 1, maxDrawdownConstraintPct: Double? = null): Double? {
+        if (metrics == null) return null
+        if (metrics.tradeCount < minTrades) return null
+        if (maxDrawdownConstraintPct != null && metrics.maxDrawdownPct > maxDrawdownConstraintPct) return null
+        val expectancy = metrics.expectancyR ?: return null
+        val profitFactor = (metrics.profitFactor ?: 0.0).coerceAtMost(5.0)
+        val sharpe = (metrics.sharpeRatio ?: 0.0).coerceIn(-5.0, 5.0)
+        val dd = metrics.maxDrawdownPct
+        val ddPenalty = 1.0 / (1.0 + dd / 10.0)
+        val recovery = (metrics.recoveryFactor ?: 0.0).coerceIn(-5.0, 10.0)
+        val sampleConfidence = (metrics.tradeCount / (metrics.tradeCount + 10.0))
+        val raw = (expectancy * 35.0) + (profitFactor * 8.0) + (sharpe * 4.0) + (recovery * 3.0) - (dd * 0.05)
+        return raw * ddPenalty * (0.5 + 0.5 * sampleConfidence)
+    }
+}
+
+object BacktestLabExporter {
+    private val json = Json { encodeDefaults = true; prettyPrint = true }
+
+    fun toJson(report: BacktestLabReport): String = json.encodeToString(BacktestLabReport.serializer(), report)
+
+    fun toMarkdown(report: BacktestLabReport): String = buildString {
+        appendLine("# FOT Backtest Lab Report — ${report.runId}")
+        appendLine()
+        appendLine("- Strategy: `${report.strategyId}` v${report.strategyVersion}")
+        appendLine("- Symbol / timeframe: ${report.symbol} · ${report.timeframeLabel}")
+        appendLine("- Feed: ${report.feedLabel} (${if (report.dataIsSynthetic) "SYNTHETIC DEMO" else "CALLER-SUPPLIED DATA"})")
+        appendLine("- Status: ${report.status}")
+        report.reproducibility?.let {
+            appendLine("- Config hash: `${it.configHash}`")
+            appendLine("- Data fingerprint: `${it.dataFingerprint}`")
+        }
+        appendLine("- Look-ahead guard: ${report.lookAheadGuard}; point-in-time data only")
+        appendLine()
+        appendLine(report.note)
+        appendLine()
+        if (report.metrics == null) {
+            appendLine("Errors: ${report.errors.joinToString("; ")}")
+            return@buildString
+        }
+        val m = report.metrics
+        appendLine("## Metrics")
+        appendLine()
+        appendLine("| Metric | Value |")
+        appendLine("|---|---:|")
+        fun f(v: Double?, digits: Int = 3): String = v?.let { String.format(Locale.US, "%.${digits}f", it) } ?: "n/a"
+        appendLine("| Total return % | ${f(m.totalReturnPct)} |")
+        appendLine("| Net return after costs % | ${f(m.netReturnPct)} |")
+        appendLine("| Win rate % | ${f(m.winRatePct)} |")
+        appendLine("| Loss rate % | ${f(m.lossRatePct)} |")
+        appendLine("| Profit factor | ${f(m.profitFactor)} |")
+        appendLine("| Expectancy (R) | ${f(m.expectancyR)} |")
+        appendLine("| Avg win / avg loss | ${f(m.avgWin)} / ${f(m.avgLoss)} |")
+        appendLine("| Max drawdown % | ${f(m.maxDrawdownPct)} |")
+        appendLine("| Recovery factor | ${f(m.recoveryFactor)} |")
+        appendLine("| Sharpe / Sortino / Calmar | ${f(m.sharpeRatio)} / ${f(m.sortinoRatio)} / ${f(m.calmarRatio)} |")
+        appendLine("| Avg MAE R / MFE R | ${f(m.avgMaeR)} / ${f(m.avgMfeR)} |")
+        appendLine("| Avg duration bars | ${f(m.avgTradeDurationBars, 1)} |")
+        appendLine("| Max consecutive wins / losses | ${m.maxConsecutiveWins} / ${m.maxConsecutiveLosses} |")
+        appendLine("| Exposure % / turnover | ${f(m.exposurePct)} / ${f(m.turnover)} |")
+        appendLine("| Trades | ${m.tradeCount} |")
+        appendLine("| Costs (commission/spread/slippage/swap) | ${f(m.costAttribution.total)} |")
+        appendLine()
+        appendLine("## Limitations")
+        m.limitations.forEach { appendLine("- $it") }
+        if (report.warnings.isNotEmpty()) {
+            appendLine()
+            appendLine("## Warnings")
+            report.warnings.forEach { appendLine("- $it") }
+        }
+    }
+}

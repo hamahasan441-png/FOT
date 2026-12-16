@@ -99,3 +99,24 @@ Phase 2.1 was executed on branch `feat/p2-1-chart-first-quant-terminal` from `ma
 | Phase 2.1 guard scan / artifact verifier | `python3 tools/phase21/scan_phase21.py` · `python3 tools/phase21/verify_artifacts.py` |
 
 **Phase 2.1 summary:** 4 new pure-Kotlin core modules (`:core:indicators` 55 indicators, `:core:strategy` DSL/lifecycle/15-strategy catalog/backtest/walk-forward/SMC/builder, `:core:marketdata` synthetic provider + pipeline + service with strict LIVE-label gating, `:core:intelligence` 17 roles + deterministic local engine + validators); extended `:core:charts` (engine, 15-tool drawing editor, order-flow capabilities, versioned chart templates + session persistence); chart-first Compose Canvas terminal with Focus/Workspace modes, multi-pane layouts, indicators, layers, drawings, replay, table alternative, AI/SMC/order-flow panels, templates manager and visual strategy builder; all 25 canonical P2 screens preserved and reachable. Observed verification: 183 core JVM tests + 139 Android Robolectric tests (0 failures), 12 rendered P2.1 screenshots, debug APKs assemble, lint 0 errors / 29 warnings, guard scans PASS. On-device/emulator tests and on-device benchmarks were **NOT TESTED** (no emulator/device); live data, broker execution, real AI providers, external events and backend are **NOT CONFIGURED** by design.
+
+## Phase 2.2 — Autonomous Quant Intelligence & Strategy Evolution (in review)
+
+Phase 2.2 was executed on branch `feat/p2-2-autonomous-quant-intelligence` from `main` at `967637ae2529bc972bece3e5ed36bddd96bfd3a5`. All 20 D13 decisions remain **UNDECIDED**. Research and simulated paper trading only: no real-money trading, brokerage order execution, live market data, external AI provider or automatic live financial transactions. Synthetic data is never labelled LIVE.
+
+| Phase 2.2 artifact | Location |
+|---|---|
+| Discovery report | [fot-p2.2/00_DISCOVERY_REPORT.md](fot-p2.2/00_DISCOVERY_REPORT.md) |
+| Architecture | [fot-p2.2/01_ARCHITECTURE.md](fot-p2.2/01_ARCHITECTURE.md) |
+| Implementation report | [fot-p2.2/02_IMPLEMENTATION_REPORT.md](fot-p2.2/02_IMPLEMENTATION_REPORT.md) |
+| Backtest and walk-forward | [fot-p2.2/03_BACKTEST_AND_WALK_FORWARD.md](fot-p2.2/03_BACKTEST_AND_WALK_FORWARD.md) |
+| AI learning and failure analysis | [fot-p2.2/04_AI_LEARNING_AND_FAILURE_ANALYSIS.md](fot-p2.2/04_AI_LEARNING_AND_FAILURE_ANALYSIS.md) |
+| Template intelligence | [fot-p2.2/05_TEMPLATE_INTELLIGENCE.md](fot-p2.2/05_TEMPLATE_INTELLIGENCE.md) |
+| Test and verification report | [fot-p2.2/06_TEST_AND_VERIFICATION_REPORT.md](fot-p2.2/06_TEST_AND_VERIFICATION_REPORT.md) |
+| Traceability matrix | [fot-p2.2/07_TRACEABILITY_MATRIX.md](fot-p2.2/07_TRACEABILITY_MATRIX.md) |
+| Known limitations | [fot-p2.2/08_KNOWN_LIMITATIONS.md](fot-p2.2/08_KNOWN_LIMITATIONS.md) |
+| Delivery record (git, PR, CI) | [fot-p2.2/09_DELIVERY_RECORD.md](fot-p2.2/09_DELIVERY_RECORD.md) |
+| Rendered P2.2 screenshots (9 phone + 4 tablet) | [fot-p2.2/visual/](fot-p2.2/visual/) |
+| Phase 2.2 guard scan / artifact verifier | `python3 tools/phase22/scan_phase22.py` · `python3 tools/phase22/verify_artifacts.py` |
+
+**Phase 2.2 summary:** new pure-Kotlin `:core:autonomous` module with shared execution kernel, point-in-time access, replay session, Backtest Lab, walk-forward optimizer, market observer, 11-template hypothesis engine, immutable hashed experiment store, failure/success intelligence, learning store, immutable strategy version store with human-approval promotion gate, continuous learning pipeline, 23 bounded deterministic AI roles, adversarial critic, deterministic risk engine, simulated paper trading engine and Template OS/intelligence; new `:feature:autonomous` Quant OS shell with 9 destinations (Live Chart, AI Intelligence, Backtest Lab, Strategy Lab, Template Studio, Learning Center, Paper Trading, History & Reports, Settings) and 4 modes (Focus, Workspace, Research, AI Command Center) sharing the existing chart state; entry button `terminal_open_quant_os` and route `quant-os`; app version `0.2.2-phase2.2-autonomous-quant`. Observed verification: 402 tests (0 failures; 52 in `:core:autonomous`), 13 rendered P2.2 screenshots, debug APKs assemble, lint 0 errors / 29 warnings, Phase 2/2.1/2.2 guards and artifact verifiers PASS. On-device/emulator tests and performance benchmarks were **NOT TESTED** (no emulator/device); live data, broker execution, external AI provider, genuine order flow, macro/cross-asset feeds and backend are **NOT CONFIGURED** by design.

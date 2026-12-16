@@ -41,6 +41,8 @@ import com.fot.core.fixtures.SyntheticFixtures
 import com.fot.core.model.FotScreen
 import com.fot.core.model.Instrument
 import com.fot.core.model.Timeframe
+import com.fot.feature.autonomous.AutonomousController
+import com.fot.feature.autonomous.QuantOsScreen
 import com.fot.feature.dashboard.DashboardScreen
 import com.fot.feature.intelligence.AiIntelligenceScreen
 import com.fot.feature.intelligence.DecisionReplayScreen
@@ -119,6 +121,11 @@ fun FotApp(
             )
         }
 
+        // P2.2 Quant OS controller: autonomous stores persist under files/fot/p2.2/.
+        val autonomousController = remember {
+            AutonomousController(filesDir = File(appContext.filesDir, "fot"), terminal = terminalController)
+        }
+
         BoxWithConstraints(modifier = Modifier.fillMaxSize().background(FotTheme.colors.canvas).testTag("fot_root")) {
             val windowWidthDp = maxWidth.value.toInt()
             val layoutClass = when (prefs.workspaceLayout) {
@@ -169,6 +176,7 @@ fun FotApp(
                                     controller = terminalController,
                                     onOpenTemplates = { navController.navigate("chart-templates") },
                                     onOpenStrategyBuilder = { navController.navigate("strategy-builder") },
+                                    onOpenQuantOs = { navController.navigate("quant-os") },
                                     onOpenCanonical = { key ->
                                         when (key) {
                                             "trade_plan" -> {
@@ -190,6 +198,14 @@ fun FotApp(
                             }
                             composable("strategy-builder") {
                                 StrategyBuilderScreen(controller = terminalController, onBack = back)
+                            }
+                            composable("quant-os") {
+                                QuantOsScreen(
+                                    controller = autonomousController,
+                                    onBack = back,
+                                    onOpenTemplates = { navController.navigate("chart-templates") },
+                                    onOpenStrategyBuilder = { navController.navigate("strategy-builder") },
+                                )
                             }
                             composable("dashboard") {
                                 DashboardScreen(

@@ -1,0 +1,708 @@
+package com.fot.feature.autonomous
+
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.fot.core.autonomous.ai.AiRoleOutput
+import com.fot.core.autonomous.evolution.LearningSection
+import com.fot.core.autonomous.evolution.PromotionState
+import com.fot.core.autonomous.execution.BacktestLabReport
+import com.fot.core.autonomous.execution.MetricsSnapshot
+import com.fot.core.autonomous.execution.WalkForwardOptimizationReport
+import com.fot.core.autonomous.observer.FeedStatus
+import com.fot.core.autonomous.observer.MarketObserverReport
+import com.fot.core.designsystem.components.FotBadge
+import com.fot.core.designsystem.components.FotButton
+import com.fot.core.designsystem.components.FotButtonSize
+import com.fot.core.designsystem.components.FotButtonVariant
+import com.fot.core.designsystem.components.FotCard
+import com.fot.core.designsystem.components.FotKeyValueRow
+import com.fot.core.designsystem.components.FotNoticeStrip
+import com.fot.core.designsystem.components.FotTag
+import com.fot.core.designsystem.components.FotTone
+import com.fot.core.designsystem.theme.FotTheme
+import java.util.Locale
+
+// ---------------------------------------------------------------------------- shared helpers
+
+internal fun fmt(v: Double?, digits: Int = 2): String =
+    v?.let { if (it.isNaN() || it.isInfinite()) "n/a" else String.format(Locale.US, "%.${digits}f", it) } ?: "n/a"
+
+internal fun fmtPct(v: Double?, digits: Int = 2): String =
+    v?.let { if (it.isNaN() || it.isInfinite()) "n/a" else String.format(Locale.US, "%.${digits}f%%", it) } ?: "n/a"
+
+internal fun feedTone(status: FeedStatus): FotTone = when (status) {
+    FeedStatus.LIVE -> FotTone.BULL
+    FeedStatus.DELAYED -> FotTone.WARNING
+    FeedStatus.HISTORICAL -> FotTone.NEUTRAL
+    FeedStatus.SYNTHETIC -> FotTone.INFO
+    FeedStatus.DISCONNECTED -> FotTone.DANGER
+    FeedStatus.UNKNOWN -> FotTone.UNKNOWN
+}
+
+internal fun stateTone(state: PromotionState): FotTone = when (state) {
+    PromotionState.PROMOTED -> FotTone.BULL
+    PromotionState.HUMAN_APPROVAL -> FotTone.PRIMARY
+    PromotionState.REJECTED, PromotionState.QUARANTINED -> FotTone.DANGER
+    PromotionState.PAPER_FORWARD_TESTED, PromotionState.OUT_OF_SAMPLE_VALIDATED -> FotTone.INFO
+    else -> FotTone.NEUTRAL
+}
+
+@Composable
+internal fun QuantSection(
+    title: String,
+    subtitle: String? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val colors = FotTheme.colors
+    FotCard(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Text(title.uppercase(), style = MaterialTheme.typography.labelSmall, color = colors.primary)
+            if (subtitle != null) {
+                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = colors.textSecondary)
+            }
+            content()
+        }
+    }
+}
+
+@Composable
+internal fun QuantRow(label: String, value: String, tone: Color? = null) {
+    FotKeyValueRow(label = label, value = value, valueColor = tone)
+}
+
+@Composable
+internal fun QuantBullets(lines: List<String>, color: Color = FotTheme.colors.textSecondary) {
+    lines.forEach { line ->
+        Text("• $line", style = MaterialTheme.typography.bodySmall, color = color, fontSize = 10.sp)
+    }
+}
+
+@Composable
+internal fun QuantEmpty(text: String) {
+    Text(text, style = MaterialTheme.typography.bodySmall, color = FotTheme.colors.textMuted)
+}
+
+@Composable
+internal fun QuantActionButton(
+    text: String,
+    tag: String,
+    runAction: (() -> Unit) -> Unit,
+    variant: FotButtonVariant = FotButtonVariant.SECONDARY,
+    action: () -> Unit,
+) {
+    FotButton(
+        text = text,
+        onClick = { runAction(action) },
+        variant = variant,
+        size = FotButtonSize.SMALL,
+        testTag = tag,
+    )
+}
+
+@Composable
+internal fun QuantActionRow(content: @Composable () -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) { content() }
+}
+
+// ---------------------------------------------------------------------------- AI Intelligence
+
+@Composable
+internal fun AiIntelligenceDestination(controller: AutonomousController, runAction: (() -> Unit) -> Unit) {
+    controller.revision
+    val colors = FotTheme.colors
+    val report = controller.orchestrator.latestObservation
+    val snapshot = controller.commandCenter()
+    val outputs = controller.orchestrator.latestRoleOutputs
+    val hypotheses = controller.orchestrator.hypothesisQueue()
+    val counts = controller.learningStore.counts()
+    val versions = controller.versionStore.all()
+    val cycle = controller.orchestrator.latestCycleOutcome
+
+    QuantSection(
+        title = "Market Observer",
+        subtitle = "Deterministic point-in-time observation on the shared chart prefix. Objective calculations are separated from subjective ICT/SMC interpretations.",
+    ) {
+        QuantActionRow {
+            QuantActionButton("Run market observation", "quant_action_observe", runAction, FotButtonVariant.PRIMARY) { controller.observe() }
+            QuantActionButton("Run all 23 AI roles", "quant_action_run_ai_roles", runAction) { controller.runAiRoles() }
+            QuantActionButton("Seed hypothesis queue", "quant_action_seed_hypotheses", runAction) { controller.seedHypotheses() }
+        }
+        if (report == null) {
+            QuantEmpty("No observation yet for the active chart state. Run market observation to analyze the visible candles.")
+        } else {
+            ObservationReportBody(report)
+        }
+    }
+
+    QuantSection(
+        title = "AI Scenarios",
+        subtitle = "Bounded observation summaries only. No calibrated scenario probabilities are computed.",
+    ) {
+        if (snapshot.observationSummary.isEmpty()) QuantEmpty("No observation summary available.") else QuantBullets(snapshot.observationSummary)
+        if (snapshot.missingDataWarnings.isNotEmpty()) {
+            Text("Missing data warnings", color = colors.warning, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+            QuantBullets(snapshot.missingDataWarnings, colors.warning)
+        }
+    }
+
+    QuantSection(
+        title = "23 Bounded AI Roles",
+        subtitle = "Deterministic rule-based roles. External AI provider: ${controller.orchestrator.aiEngine.externalProviderStatus}. No external model is used.",
+    ) {
+        if (outputs.isEmpty()) {
+            QuantEmpty("No role outputs yet. Run all 23 AI roles to execute the bounded deterministic engine with real evidence payloads.")
+        } else {
+            outputs.forEach { output -> RoleOutputBody(output) }
+        }
+    }
+
+    QuantSection(
+        title = "Hypothesis Queue",
+        subtitle = "Pre-registered research questions. Criteria are frozen before validation; results never modify the hypothesis.",
+    ) {
+        if (hypotheses.isEmpty()) {
+            QuantEmpty("No hypotheses queued. Seed the hypothesis queue to create the 11 pre-registered research questions.")
+        } else {
+            hypotheses.forEach { hypothesis ->
+                val result = controller.learningStore.result(hypothesis.id)
+                Column(modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp).testTag("quant_hypothesis_${hypothesis.id}")) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(hypothesis.id, color = colors.primary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                        FotBadge(
+                            text = result?.verdict ?: "QUEUED",
+                            tone = when (result?.verdict) {
+                                "ACCEPTED" -> FotTone.BULL
+                                "REJECTED" -> FotTone.DANGER
+                                "INCONCLUSIVE" -> FotTone.WARNING
+                                else -> FotTone.NEUTRAL
+                            },
+                        )
+                    }
+                    Text(hypothesis.researchQuestion, style = MaterialTheme.typography.bodySmall, color = colors.textPrimary)
+                    Text("Expected: ${hypothesis.expectedMeasurableEffect}", style = MaterialTheme.typography.bodySmall, color = colors.textSecondary, fontSize = 10.sp)
+                    Text("Acceptance: ${hypothesis.acceptanceCriteria.joinToString(" | ")}", style = MaterialTheme.typography.bodySmall, color = colors.textMuted, fontSize = 9.sp)
+                    Text("Rejection: ${hypothesis.rejectionCriteria.joinToString(" | ")}", style = MaterialTheme.typography.bodySmall, color = colors.textMuted, fontSize = 9.sp)
+                    result?.let {
+                        Text("Result: ${it.summary}", style = MaterialTheme.typography.bodySmall, color = colors.textSecondary, fontSize = 10.sp)
+                        Text("Uncertainty: ${it.remainingUncertainty.joinToString(" | ")}", style = MaterialTheme.typography.bodySmall, color = colors.textMuted, fontSize = 9.sp)
+                    }
+                    Spacer(Modifier.height(3.dp))
+                    QuantActionButton("Run experiment", "quant_hypothesis_run_${hypothesis.id}", runAction) { controller.runHypothesis(hypothesis.id) }
+                }
+            }
+        }
+    }
+
+    QuantSection(
+        title = "Learning History",
+        subtitle = "Counts are computed from persisted learning records. No fabricated statistics.",
+    ) {
+        counts.forEach { (section, count) ->
+            QuantRow(section.label, count.toString())
+        }
+        val latest = controller.learningStore.allRecords().takeLast(4).reversed()
+        if (latest.isEmpty()) {
+            QuantEmpty("No learning records yet. Run a hypothesis experiment or a continuous learning cycle.")
+        } else {
+            latest.forEach { record ->
+                Text("${record.section.label}: ${record.title}", style = MaterialTheme.typography.bodySmall, color = colors.textPrimary, fontSize = 10.sp)
+                Text(record.whatWasLearned, style = MaterialTheme.typography.bodySmall, color = colors.textSecondary, fontSize = 9.sp)
+            }
+        }
+    }
+
+    QuantSection(
+        title = "Strategy Evolution",
+        subtitle = "Immutable versions. The autonomous pipeline stops at PAPER_FORWARD_TESTED and never promotes.",
+    ) {
+        if (versions.isEmpty()) QuantEmpty("No strategy versions yet. Run a continuous learning cycle in Strategy Lab.")
+        versions.forEach { v ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(v.versionId, color = colors.textPrimary, fontSize = 10.sp, modifier = Modifier.weight(1f))
+                FotBadge(v.state.name, stateTone(v.state))
+            }
+        }
+        if (snapshot.awaitingHumanApprovalVersions.isNotEmpty()) {
+            Text("Awaiting human approval", color = colors.warning, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+            QuantBullets(snapshot.awaitingHumanApprovalVersions)
+        }
+        if (snapshot.rejectedOrQuarantinedVersions.isNotEmpty()) {
+            Text("Rejected / quarantined", color = colors.danger, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+            QuantBullets(snapshot.rejectedOrQuarantinedVersions)
+        }
+        if (snapshot.promotedVersions.isNotEmpty()) {
+            Text("Promoted by explicit human approval", color = colors.bull, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+            QuantBullets(snapshot.promotedVersions)
+        }
+        cycle?.let {
+            Text("Latest cycle: ${it.cycleId} · ${it.outcome}", style = MaterialTheme.typography.bodySmall, color = colors.textSecondary, fontSize = 10.sp)
+            Text(it.outcomeReason, style = MaterialTheme.typography.bodySmall, color = colors.textMuted, fontSize = 9.sp)
+        }
+    }
+
+    QuantSection(
+        title = "Risk & System Status",
+        subtitle = "Honest capability status. Nothing in this build can place a real order.",
+    ) {
+        snapshot.systemStatus.forEach { (key, value) -> QuantRow(key, value) }
+        Text("Limitations", color = colors.warning, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+        QuantBullets(snapshot.limitations, colors.warning)
+    }
+}
+
+@Composable
+private fun ObservationReportBody(report: MarketObserverReport) {
+    val colors = FotTheme.colors
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        FotBadge("Feed: ${report.feedStatus.name}", feedTone(report.feedStatus), modifier = Modifier.testTag("quant_observation_feed"))
+        FotBadge("Quality: ${report.dataQuality.status}", FotTone.NEUTRAL)
+        FotBadge("Objective: ${report.objectiveCount}", FotTone.INFO)
+        FotBadge("Subjective: ${report.subjectiveCount}", FotTone.WARNING)
+    }
+    QuantRow("Symbol / timeframe", "${report.symbol} · ${report.timeframeLabel}")
+    QuantRow("Feed", report.feedLabel)
+    QuantRow("Synthetic data", report.dataIsSynthetic.toString())
+    QuantRow("Look-ahead guard", report.lookAheadGuard.toString())
+    QuantRow("Generated by", report.generatedBy)
+    if (report.missingDataWarnings.isNotEmpty()) {
+        Text("Missing data warnings", color = colors.warning, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+        QuantBullets(report.missingDataWarnings, colors.warning)
+    }
+    Text(report.interpretiveDisclaimer, style = MaterialTheme.typography.bodySmall, color = colors.textMuted, fontSize = 9.sp)
+    report.observations.take(40).forEach { o ->
+        Column(modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
+            Text(
+                "${o.category.name} · ${o.ruleId} · ${o.polarity.name} · conf=${fmt(o.confidence, 2)} · ${o.objectivity.name}",
+                color = colors.textPrimary,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Text(o.ruleDescription, style = MaterialTheme.typography.bodySmall, color = colors.textSecondary, fontSize = 9.sp)
+            if (o.evidence.isNotEmpty()) QuantBullets(o.evidence)
+            Text("Confirmation: ${o.confirmationState} — ${o.confirmationDetail}", style = MaterialTheme.typography.bodySmall, color = colors.textMuted, fontSize = 9.sp)
+            Text("Invalidation: ${o.invalidationCondition}", style = MaterialTheme.typography.bodySmall, color = colors.textMuted, fontSize = 9.sp)
+            if (o.missingDataWarnings.isNotEmpty()) {
+                Text("Missing: ${o.missingDataWarnings.joinToString(" | ")}", style = MaterialTheme.typography.bodySmall, color = colors.warning, fontSize = 9.sp)
+            }
+            if (o.interpretiveNote.isNotBlank()) {
+                Text(o.interpretiveNote, style = MaterialTheme.typography.bodySmall, color = colors.textMuted, fontSize = 9.sp)
+            }
+        }
+    }
+}
+
+@Composable
+private fun RoleOutputBody(output: AiRoleOutput) {
+    val colors = FotTheme.colors
+    val tone = when (output.status) {
+        "COMPLETED" -> FotTone.BULL
+        "NOT_CONFIGURED" -> FotTone.UNKNOWN
+        "ERROR" -> FotTone.DANGER
+        "DEFERRED_TO_HUMAN_APPROVAL" -> FotTone.WARNING
+        else -> FotTone.NEUTRAL
+    }
+    Column(modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(output.role.title, color = colors.textPrimary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            FotBadge(output.status, tone)
+        }
+        Text(output.summary, style = MaterialTheme.typography.bodySmall, color = colors.textSecondary, fontSize = 9.sp)
+        if (output.confidence != null) {
+            Text("Confidence: ${fmt(output.confidence, 2)} · deterministic=${output.deterministicEngine} · externalModel=${output.usedExternalModel}", style = MaterialTheme.typography.bodySmall, color = colors.textMuted, fontSize = 9.sp)
+        }
+        if (output.errorCode != null) {
+            Text("Error: ${output.errorCode} — ${output.errorMessage.orEmpty()}", style = MaterialTheme.typography.bodySmall, color = colors.warning, fontSize = 9.sp)
+        }
+        if (output.evidenceUsed.isNotEmpty()) {
+            Text("Evidence: ${output.evidenceUsed.joinToString(" | ")}", style = MaterialTheme.typography.bodySmall, color = colors.textMuted, fontSize = 9.sp)
+        }
+        if (output.uncertainty.isNotEmpty()) {
+            Text("Uncertainty: ${output.uncertainty.joinToString(" | ")}", style = MaterialTheme.typography.bodySmall, color = colors.textMuted, fontSize = 9.sp)
+        }
+        if (output.warnings.isNotEmpty()) {
+            Text("Warnings: ${output.warnings.joinToString(" | ")}", style = MaterialTheme.typography.bodySmall, color = colors.warning, fontSize = 9.sp)
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------- Backtest Lab
+
+@Composable
+internal fun BacktestLabDestination(controller: AutonomousController, runAction: (() -> Unit) -> Unit) {
+    controller.revision
+    val colors = FotTheme.colors
+    val series = controller.activeSeries()
+    val report = controller.latestBacktest
+    val comparison = controller.latestComparison
+    val wfo = controller.latestWalkForward
+
+    QuantSection(
+        title = "Backtest Lab",
+        subtitle = "Shared execution kernel with the Live Chart and Replay. Point-in-time data only; no future candles or labels.",
+    ) {
+        QuantRow("Series", "${series.symbol} · ${series.timeframe.label} · ${series.candles.size} bars")
+        QuantRow("Feed", series.feedLabel)
+        QuantRow("Data", if (series.isSynthetic) "SYNTHETIC DEMO (never LIVE)" else "Caller-supplied historical (not live)")
+        QuantRow("Volume semantics", series.volumeSemantics)
+        QuantActionRow {
+            QuantActionButton("Run Backtest Lab", "quant_action_run_backtest", runAction, FotButtonVariant.PRIMARY) { controller.runBacktest() }
+            QuantActionButton("Run Walk-Forward", "quant_action_run_walk_forward", runAction) { controller.runWalkForward() }
+            QuantActionButton("Export Markdown", "quant_action_export_report", runAction) { controller.exportLatestReport() }
+        }
+        if (report == null) {
+            QuantEmpty("No Backtest Lab run yet. Run a backtest to compute metrics, cost attribution, regime performance, scenarios and trade-by-trade evidence.")
+        } else {
+            BacktestReportBody(report)
+        }
+    }
+
+    QuantSection(
+        title = "Strategy Comparison",
+        subtitle = "Risk-adjusted comparison on the same shared series and costs. Not optimized for win rate or total profit alone.",
+    ) {
+        if (comparison.isEmpty()) {
+            QuantEmpty("Run Backtest Lab to compare Base trend, Structure + momentum and ICT liquidity sweep FVG.")
+        } else {
+            comparison.forEach { row ->
+                Column(modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
+                    Text("${row.label} · ${row.strategyId} v${row.strategyVersion}", color = colors.textPrimary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        "status=${row.status} · net=${fmtPct(row.netReturnPct)} · maxDD=${fmtPct(row.maxDrawdownPct)} · PF=${fmt(row.profitFactor)} · expR=${fmt(row.expectancyR, 3)} · Sharpe=${fmt(row.sharpeRatio)} · trades=${row.tradeCount} · robustness=${fmt(row.robustnessScore, 3)}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.textSecondary,
+                        fontSize = 9.sp,
+                    )
+                    Text("runId=${row.runId}", style = MaterialTheme.typography.bodySmall, color = colors.textMuted, fontSize = 9.sp)
+                }
+            }
+        }
+    }
+
+    QuantSection(
+        title = "Walk-Forward Optimization",
+        subtitle = "Training selects parameters; validation is frozen; the independent test window is evaluated once after validation passes. Rolling non-overlapping folds by default.",
+    ) {
+        if (wfo == null) {
+            QuantEmpty("No walk-forward run yet. Run Walk-Forward to evaluate training/validation/test isolation, stability, degradation and Monte Carlo.")
+        } else {
+            WalkForwardBody(wfo)
+        }
+    }
+
+    controller.latestExport?.let { export ->
+        QuantSection(title = "Exported Report (Markdown)", subtitle = "Reproducible Backtest Lab report with config hash and data fingerprint.") {
+            Text(
+                export.take(6000),
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.textSecondary,
+                fontSize = 8.5.sp,
+                fontFamily = FontFamily.Monospace,
+                modifier = Modifier.testTag("quant_export_text"),
+            )
+        }
+    }
+}
+
+@Composable
+private fun BacktestReportBody(report: BacktestLabReport) {
+    val colors = FotTheme.colors
+    QuantRow("Run id", report.runId)
+    QuantRow("Strategy", "${report.strategyId} v${report.strategyVersion}")
+    QuantRow("Status", report.status)
+    QuantRow("Bars evaluated / in market", "${report.barsEvaluated} / ${report.barsInMarket}")
+    QuantRow("Look-ahead guard", report.lookAheadGuard.toString())
+    report.reproducibility?.let { r ->
+        QuantRow("Config hash", r.configHash.take(16))
+        QuantRow("Data fingerprint", r.dataFingerprint.take(16))
+        QuantRow("Engine version", r.engineVersion)
+        QuantRow("Intrabar assumption", r.intrabarAssumption)
+    }
+    if (report.errors.isNotEmpty()) {
+        Text("Errors", color = colors.danger, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+        QuantBullets(report.errors, colors.danger)
+    }
+    if (report.warnings.isNotEmpty()) {
+        Text("Warnings", color = colors.warning, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+        QuantBullets(report.warnings, colors.warning)
+    }
+    report.metrics?.let { m -> MetricsBody(m) }
+    Text("Scenario analysis", color = colors.textPrimary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+    if (report.scenarioAnalysis.isEmpty()) {
+        QuantEmpty("No scenario breakdown available.")
+    } else {
+        report.scenarioAnalysis.values.forEach { s ->
+            Text(
+                "${s.scenario}: trades=${s.tradeCount} · netPnl=${fmt(s.netPnl)} · winRate=${fmtPct(s.winRatePct)} · avgR=${fmt(s.avgR, 3)} — ${s.description}",
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.textSecondary,
+                fontSize = 9.sp,
+            )
+        }
+    }
+    Text("Trade-by-trade inspection (${report.trades.size} trades, showing first 12)", color = colors.textPrimary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+    if (report.trades.isEmpty()) {
+        QuantEmpty("No simulated trades were generated on this series.")
+    } else {
+        report.trades.take(12).forEach { t ->
+            Text(
+                "${t.id} · ${t.direction.name} · bars ${t.entryIndex}→${t.exitIndex} · entry=${fmt(t.entryPrice, 5)} exit=${fmt(t.exitPrice, 5)} · net=${fmt(t.netPnl)} · R=${fmt(t.rMultiple, 3)} · ${t.exitReason} · MAE=${fmt(t.maeR, 2)}R MFE=${fmt(t.mfeR, 2)}R · costs=${fmt(t.totalCosts)} · partial=${t.partialExited} · ambiguous=${t.ambiguousIntrabar}",
+                style = MaterialTheme.typography.bodySmall,
+                color = if (t.netPnl >= 0.0) colors.bull else colors.bear,
+                fontSize = 9.sp,
+            )
+            Text("Entry: ${t.entryReason} · Exit: ${t.exitDetail}", style = MaterialTheme.typography.bodySmall, color = colors.textMuted, fontSize = 8.5.sp)
+        }
+    }
+    Text("Annotations: ${report.annotations.size} chart events (entries, exits, stops, targets, partial exits, stop moves, invalidations).", style = MaterialTheme.typography.bodySmall, color = colors.textMuted, fontSize = 9.sp)
+    Text(report.note, style = MaterialTheme.typography.bodySmall, color = colors.textMuted, fontSize = 9.sp)
+}
+
+@Composable
+private fun MetricsBody(m: MetricsSnapshot) {
+    val colors = FotTheme.colors
+    QuantRow("Total return", fmtPct(m.totalReturnPct))
+    QuantRow("Net return after costs", fmtPct(m.netReturnPct))
+    QuantRow("Win rate / loss rate", "${fmtPct(m.winRatePct)} / ${fmtPct(m.lossRatePct)}")
+    QuantRow("Profit factor", fmt(m.profitFactor, 3))
+    QuantRow("Expectancy (R)", fmt(m.expectancyR, 3))
+    QuantRow("Avg win / avg loss", "${fmt(m.avgWin)} / ${fmt(m.avgLoss)}")
+    QuantRow("Max drawdown", fmtPct(m.maxDrawdownPct))
+    QuantRow("Recovery factor", fmt(m.recoveryFactor, 3))
+    QuantRow("Sharpe / Sortino / Calmar", "${fmt(m.sharpeRatio)} / ${fmt(m.sortinoRatio)} / ${fmt(m.calmarRatio)}")
+    QuantRow("Avg MAE / MFE (R)", "${fmt(m.avgMaeR, 2)} / ${fmt(m.avgMfeR, 2)}")
+    QuantRow("Avg / max duration (bars)", "${fmt(m.avgTradeDurationBars, 1)} / ${m.maxTradeDurationBars ?: "n/a"}")
+    QuantRow("Max consecutive wins / losses", "${m.maxConsecutiveWins} / ${m.maxConsecutiveLosses}")
+    QuantRow("Exposure / turnover", "${fmtPct(m.exposurePct)} / ${fmt(m.turnover, 2)}")
+    QuantRow("Trades / sample size", "${m.tradeCount} / ${m.sampleSize}")
+    QuantRow("Costs: commission / spread / slippage / swap", "${fmt(m.costAttribution.commission)} / ${fmt(m.costAttribution.spread)} / ${fmt(m.costAttribution.slippage)} / ${fmt(m.costAttribution.swap)}")
+    QuantRow("Total costs", fmt(m.costAttribution.total))
+    if (m.regimePerformance.isNotEmpty()) {
+        Text("Regime-specific performance", color = colors.textPrimary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+        m.regimePerformance.values.forEach { r ->
+            Text(
+                "${r.regime}: trades=${r.tradeCount} · net=${fmt(r.netPnl)} · winRate=${fmtPct(r.winRatePct)} · avgR=${fmt(r.avgR, 3)} · totalR=${fmt(r.totalR, 2)}",
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.textSecondary,
+                fontSize = 9.sp,
+            )
+        }
+    }
+    Text("Metric limitations", color = colors.textMuted, fontSize = 9.sp, fontWeight = FontWeight.SemiBold)
+    QuantBullets(m.limitations.take(6), colors.textMuted)
+}
+
+@Composable
+private fun WalkForwardBody(wfo: WalkForwardOptimizationReport) {
+    val colors = FotTheme.colors
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        FotBadge(
+            text = wfo.overallVerdict.name,
+            tone = when (wfo.overallVerdict.name) {
+                "RESEARCH_SUPPORTED" -> FotTone.BULL
+                "REJECTED" -> FotTone.DANGER
+                else -> FotTone.WARNING
+            },
+            modifier = Modifier.testTag("quant_wfo_verdict"),
+        )
+        FotBadge("Recommended ratio: ${wfo.recommendedRatio ?: "none"}", FotTone.NEUTRAL)
+        FotBadge("Synthetic: ${wfo.dataIsSynthetic}", FotTone.INFO)
+    }
+    QuantRow("Variants", wfo.variantLabels.joinToString(", "))
+    QuantRow("Engine version", wfo.engineVersion)
+    QuantRow("Look-ahead guard", wfo.lookAheadGuard.toString())
+    Text(wfo.testIsolationProof, style = MaterialTheme.typography.bodySmall, color = colors.textSecondary, fontSize = 9.sp)
+    QuantBullets(wfo.verdictReasons, colors.textSecondary)
+    wfo.ratioReports.forEach { rr ->
+        Column(modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
+            Text("Ratio ${rr.ratioLabel} · ${rr.verdict.name}", color = colors.textPrimary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+            Text(
+                "windows=${rr.windowCount} · validationPassed=${rr.validationPassedCount} · evaluatedTestWindows=${rr.evaluatedTestWindows} · testTrades=${rr.totalTestTrades} · OOS winRate=${fmtPct(rr.outOfSampleWinRatePct)} · compoundedTestReturn=${fmtPct(rr.compoundedTestReturnPct)} · worstTestDD=${fmtPct(rr.worstTestDrawdownPct)}",
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.textSecondary,
+                fontSize = 9.sp,
+            )
+            rr.aggregateTestMetrics?.let { m ->
+                Text(
+                    "OOS aggregate: net=${fmtPct(m.netReturnPct)} · PF=${fmt(m.profitFactor, 3)} · expR=${fmt(m.expectancyR, 3)} · maxDD=${fmtPct(m.maxDrawdownPct)} · trades=${m.tradeCount}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.textSecondary,
+                    fontSize = 9.sp,
+                )
+            }
+            Text(
+                "Stability=${fmt(rr.diagnostics.selectionStabilityRatio, 2)} · trainSensitivity=${fmt(rr.diagnostics.trainSensitivityRange, 3)} · returnDegradation=${fmtPct(rr.diagnostics.returnDegradationPct)} · drawdownIncrease=${fmtPct(rr.diagnostics.drawdownIncreasePct)} · overfitWarning=${rr.diagnostics.overfitWarning}",
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.textMuted,
+                fontSize = 9.sp,
+            )
+            Text(
+                "Monte Carlo: runs=${rr.monteCarlo.runs} · trades=${rr.monteCarlo.tradeCount} · seed=${rr.monteCarlo.seed} · meanTotalR=${fmt(rr.monteCarlo.meanTotalR, 2)} · p05=${fmt(rr.monteCarlo.p05TotalR, 2)} · p95=${fmt(rr.monteCarlo.p95TotalR, 2)} · P(loss)=${fmtPct(rr.monteCarlo.probabilityOfLoss?.times(100.0))}",
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.textMuted,
+                fontSize = 9.sp,
+            )
+            QuantBullets(rr.verdictReasons, colors.textMuted)
+        }
+    }
+    Text("Walk-forward research is synthetic-only. Out-of-sample support does not prove future performance and never promotes a strategy automatically.", style = MaterialTheme.typography.bodySmall, color = colors.textMuted, fontSize = 9.sp)
+}
+
+// ---------------------------------------------------------------------------- Strategy Lab
+
+@Composable
+internal fun StrategyLabDestination(controller: AutonomousController, runAction: (() -> Unit) -> Unit) {
+    controller.revision
+    val colors = FotTheme.colors
+    val cycle = controller.orchestrator.latestCycleOutcome
+    val experiments = controller.experimentStore.all().reversed()
+    val versions = controller.versionStore.all().reversed()
+
+    QuantSection(
+        title = "Continuous Learning Pipeline",
+        subtitle = "Trade result → success/failure analysis → root cause → new hypothesis → experiment → backtest → walk-forward → out-of-sample → paper forward → critic → accept/reject. The pipeline never promotes.",
+    ) {
+        QuantActionRow {
+            QuantActionButton("Run continuous learning cycle", "quant_action_run_cycle", runAction, FotButtonVariant.PRIMARY) { controller.runResearchCycle() }
+        }
+        if (cycle == null) {
+            QuantEmpty("No learning cycle yet. Run a cycle to analyze real simulated trades from the shared Backtest Lab kernel.")
+        } else {
+            QuantRow("Cycle id", cycle.cycleId)
+            QuantRow("Outcome", cycle.outcome)
+            QuantRow("Outcome reason", cycle.outcomeReason)
+            QuantRow("Base strategy", "${cycle.strategyId} v${cycle.baseStrategyVersion}")
+            QuantRow("Candidate version", cycle.candidateVersionId ?: "none")
+            QuantRow("Candidate state", cycle.candidateState ?: "none")
+            QuantRow("Awaiting human approval", cycle.awaitingHumanApproval.toString())
+            QuantRow("Auto promoted", cycle.autoPromoted.toString())
+            QuantRow("Active version before / after", "${cycle.activeStrategyVersionIdBefore ?: "none"} / ${cycle.activeStrategyVersionIdAfter ?: "none"}")
+            QuantRow("Experiments run / max", "${cycle.experimentsRun} / ${cycle.maxExperiments}")
+            QuantRow("Failure analysis", "${cycle.failureAnalysisId}: ${cycle.failureSummary}")
+            QuantRow("Success analysis", "${cycle.successAnalysisId}: ${cycle.successSummary}")
+            QuantRow("Derived hypothesis", "${cycle.derivedHypothesis.id}: ${cycle.derivedHypothesis.researchQuestion}")
+            cycle.paperForward?.let { pf ->
+                QuantRow("Paper forward", "${pf.verdict} · bars=${pf.barsProcessed} · trades=${pf.tradeCount} · expR=${fmt(pf.expectancyR, 3)} · ${pf.reason}")
+            }
+            if (cycle.experiments.isNotEmpty()) {
+                Text("Cycle experiments", color = colors.textPrimary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                cycle.experiments.forEach { e ->
+                    Text("${e.experimentId} · ${e.verdict} · ${e.summary.take(180)}", style = MaterialTheme.typography.bodySmall, color = colors.textSecondary, fontSize = 9.sp)
+                }
+            }
+            Text("Limitations", color = colors.warning, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+            QuantBullets(cycle.limitations, colors.warning)
+        }
+    }
+
+    QuantSection(
+        title = "Immutable Experiment Records",
+        subtitle = "Append-only, SHA-256 hashed. Hypotheses are never modified after validation.",
+    ) {
+        if (experiments.isEmpty()) {
+            QuantEmpty("No experiments recorded yet. Run a hypothesis experiment or a learning cycle.")
+        } else {
+            experiments.take(10).forEach { e ->
+                Column(modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(e.experimentId, color = colors.textPrimary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                        FotBadge(
+                            e.verdict,
+                            when (e.verdict) {
+                                "ACCEPTED" -> FotTone.BULL
+                                "REJECTED" -> FotTone.DANGER
+                                else -> FotTone.WARNING
+                            },
+                        )
+                    }
+                    Text("Hypothesis: ${e.hypothesisId} · type=${e.experimentType} · ref=${e.reproducibleRef}", style = MaterialTheme.typography.bodySmall, color = colors.textSecondary, fontSize = 9.sp)
+                    Text(e.summary, style = MaterialTheme.typography.bodySmall, color = colors.textSecondary, fontSize = 9.sp)
+                    Text("Hash: ${e.recordHash.take(24)}… · lookAheadGuard=${e.lookAheadGuard} · synthetic=${e.syntheticResearchOnly}", style = MaterialTheme.typography.bodySmall, color = colors.textMuted, fontSize = 9.sp)
+                    if (e.acceptanceChecks.isNotEmpty()) {
+                        Text("Acceptance checks: " + e.acceptanceChecks.joinToString(" | ") { "${it.criterion}=${if (it.passed) "PASS" else "FAIL"} (${it.evidence})" }, style = MaterialTheme.typography.bodySmall, color = colors.textMuted, fontSize = 8.5.sp)
+                    }
+                    if (e.rejectionChecks.isNotEmpty()) {
+                        Text("Rejection checks: " + e.rejectionChecks.joinToString(" | ") { "${it.criterion}=${if (it.passed) "TRIGGERED" else "clear"} (${it.evidence})" }, style = MaterialTheme.typography.bodySmall, color = colors.textMuted, fontSize = 8.5.sp)
+                    }
+                    if (e.limitations.isNotEmpty()) {
+                        Text("Limitations: ${e.limitations.joinToString(" | ")}", style = MaterialTheme.typography.bodySmall, color = colors.textMuted, fontSize = 8.5.sp)
+                    }
+                }
+            }
+        }
+    }
+
+    QuantSection(
+        title = "Strategy Versions & Human Approval",
+        subtitle = "DRAFT → CANDIDATE → BACKTESTED → WALK_FORWARD_VALIDATED → OUT_OF_SAMPLE_VALIDATED → PAPER_FORWARD_TESTED → HUMAN_APPROVAL → PROMOTED. Failed candidates never overwrite accepted strategies.",
+    ) {
+        QuantActionRow {
+            QuantActionButton("Create draft version", "quant_action_create_draft", runAction) { controller.createDraftVersion() }
+        }
+        if (versions.isEmpty()) {
+            QuantEmpty("No strategy versions yet. Run a continuous learning cycle or create a draft version.")
+        } else {
+            versions.forEach { v ->
+                Column(modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(v.versionId, color = colors.textPrimary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                        FotBadge(v.state.name, stateTone(v.state))
+                    }
+                    Text("Reason: ${v.reasonForModification}", style = MaterialTheme.typography.bodySmall, color = colors.textSecondary, fontSize = 9.sp)
+                    Text("Changes: ${v.changeSummary.joinToString(" | ")}", style = MaterialTheme.typography.bodySmall, color = colors.textSecondary, fontSize = 9.sp)
+                    Text("Parent: ${v.parentVersionId ?: "none"} · rollbackReference=${v.rollbackReference ?: "none"} · immutableDefinition=${v.immutableDefinition}", style = MaterialTheme.typography.bodySmall, color = colors.textMuted, fontSize = 9.sp)
+                    if (v.evidence.isNotEmpty()) {
+                        Text("Evidence: " + v.evidence.joinToString(" | ") { "${it.kind}:${if (it.passed) "PASS" else "FAIL"}${it.verdict?.let { vd -> "($vd)" } ?: ""} [${it.refId}]" }, style = MaterialTheme.typography.bodySmall, color = colors.textMuted, fontSize = 8.5.sp)
+                    }
+                    v.approval?.let { a ->
+                        Text("Human approval: approver=${a.approverId} · at=${a.approvedAtEpochMs} · ref=${a.reference}", style = MaterialTheme.typography.bodySmall, color = colors.bull, fontSize = 9.sp)
+                    }
+                    v.rejectionOrQuarantineReason?.let { r ->
+                        Text("Rejected/quarantined: $r", style = MaterialTheme.typography.bodySmall, color = colors.danger, fontSize = 9.sp)
+                    }
+                    Spacer(Modifier.height(3.dp))
+                    QuantActionRow {
+                        when (v.state) {
+                            PromotionState.DRAFT -> QuantActionButton("Submit as candidate", "quant_version_submit_${v.versionId}", runAction) { controller.submitCandidate(v.versionId) }
+                            PromotionState.PAPER_FORWARD_TESTED -> QuantActionButton("Record human approval", "quant_version_approve_${v.versionId}", runAction, FotButtonVariant.PRIMARY) { controller.approveOrPromote(v.versionId) }
+                            PromotionState.HUMAN_APPROVAL -> QuantActionButton("Promote approved version", "quant_version_promote_${v.versionId}", runAction, FotButtonVariant.PRIMARY) { controller.approveOrPromote(v.versionId) }
+                            PromotionState.CANDIDATE, PromotionState.BACKTESTED, PromotionState.WALK_FORWARD_VALIDATED, PromotionState.OUT_OF_SAMPLE_VALIDATED ->
+                                QuantActionButton("Reject candidate", "quant_version_reject_${v.versionId}", runAction, FotButtonVariant.DESTRUCTIVE) { controller.rejectVersion(v.versionId) }
+                            else -> Unit
+                        }
+                    }
+                }
+            }
+        }
+        val rollbacks = controller.versionStore.rollbackHistory()
+        if (rollbacks.isNotEmpty()) {
+            Text("Rollback history", color = colors.textPrimary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+            rollbacks.takeLast(6).reversed().forEach { r ->
+                Text("${r.strategyId}: ${r.fromVersionId ?: "none"} → ${r.toVersionId} · ${r.reason}", style = MaterialTheme.typography.bodySmall, color = colors.textMuted, fontSize = 9.sp)
+            }
+        }
+    }
+}

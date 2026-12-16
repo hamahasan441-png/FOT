@@ -1,0 +1,609 @@
+package com.fot.core.autonomous.execution
+
+import com.fot.core.model.Timeframe
+import com.fot.core.strategy.model.StrategyDefinition
+import kotlinx.serialization.Serializable
+import kotlin.math.sqrt
+import kotlin.random.Random
+
+enum class WindowMode(val label: String) { ROLLING("Rolling"), ANCHORED("Anchored") }
+
+@Serializable
+data class WalkForwardConfig(
+    val mode: WindowMode = WindowMode.ROLLING,
+    /** Total in-sample block (optimization + validation), split by each ratio in [trainValidationRatios]. */
+    val inSampleBars: Int = 120,
+    val testBars: Int = 40,
+    /** Advance per fold. Null = non-overlapping default (inSampleBars + testBars for rolling; testBars for anchored). */
+    val stepBars: Int? = null,
+    val trainValidationRatios: List<Double> = listOf(0.7, 0.75, 0.8),
+    val warmUpBars: Int = 50,
+    val minTrades: Int = 3,
+    val minEvaluatedWindows: Int = 2,
+    val maxDrawdownConstraintPct: Double? = null,
+    val monteCarloRuns: Int = 100,
+    val monteCarloSeed: Long = 20261216L,
+) {
+    init {
+        require(inSampleBars >= 4) { "inSampleBars must be >= 4" }
+        require(testBars >= 2) { "testBars must be >= 2" }
+        require(stepBars == null || stepBars > 0) { "stepBars must be positive" }
+        require(trainValidationRatios.isNotEmpty() && trainValidationRatios.all { it > 0.0 && it < 1.0 }) { "trainValidationRatios must be in (0,1)" }
+        require(warmUpBars >= 0 && minTrades >= 1 && minEvaluatedWindows >= 1) { "invalid WFO thresholds" }
+        require(maxDrawdownConstraintPct == null || maxDrawdownConstraintPct > 0.0) { "drawdown constraint must be positive" }
+        require(monteCarloRuns in 0..2000) { "monteCarloRuns must be in 0..2000" }
+    }
+}
+
+data class WalkForwardVariant(
+    val label: String,
+    val definition: StrategyDefinition,
+    val parameterValues: Map<String, Double> = emptyMap(),
+)
+
+data class FoldPlan(
+    val index: Int,
+    val mode: WindowMode,
+    val ratio: Double,
+    val trainStart: Int,
+    val trainEnd: Int,
+    val validationStart: Int,
+    val validationEnd: Int,
+    val testStart: Int,
+    val testEnd: Int,
+)
+
+/** Builds rolling or anchored walk-forward folds. All indices are inclusive and size-bounded. */
+object WalkForwardPlanner {
+    fun plan(totalBars: Int, config: WalkForwardConfig, ratio: Double): List<FoldPlan> {
+        if (totalBars < 4 || ratio <= 0.0 || ratio >= 1.0) return emptyList()
+        val folds = ArrayList<FoldPlan>()
+        val autoStep = if (config.mode == WindowMode.ROLLING) config.inSampleBars + config.testBars else config.testBars
+        val step = (config.stepBars ?: autoStep).coerceAtLeast(1)
+        var fold = 0
+        while (fold < 10_000) {
+            val blockStart: Int
+            val blockLen: Int
+            if (config.mode == WindowMode.ROLLING) {
+                blockStart = fold * step
+                blockLen = config.inSampleBars
+            } else {
+                blockStart = 0
+                blockLen = config.inSampleBars + fold * step
+            }
+            val blockEnd = blockStart + blockLen - 1
+            val trainLen = kotlin.math.floor(blockLen * ratio).toInt()
+            val validationLen = blockLen - trainLen
+            if (trainLen < 2 || validationLen < 1) break
+            val trainStart = blockStart
+            val trainEnd = trainStart + trainLen - 1
+            val validationStart = trainEnd + 1
+            val validationEnd = blockEnd
+            val testStart = blockEnd + 1
+            val testEnd = testStart + config.testBars - 1
+            if (testEnd > totalBars - 1) break
+            folds.add(
+                FoldPlan(
+                    index = fold,
+                    mode = config.mode,
+                    ratio = ratio,
+                    trainStart = trainStart,
+                    trainEnd = trainEnd,
+                    validationStart = validationStart,
+                    validationEnd = validationEnd,
+                    testStart = testStart,
+                    testEnd = testEnd,
+                ),
+            )
+            fold++
+            if (config.mode == WindowMode.ANCHORED && blockLen + config.testBars >= totalBars) break
+        }
+        return folds
+    }
+}
+
+data class WalkForwardFoldResult(
+    val plan: FoldPlan,
+    val trainReports: Map<String, BacktestLabReport>,
+    val trainScores: Map<String, Double?>,
+    val selectedVariant: String?,
+    val validationReport: BacktestLabReport?,
+    val validationPassed: Boolean,
+    val validationReason: String,
+    val testReport: BacktestLabReport?,
+    val testEvaluations: Int,
+)
+
+@Serializable
+data class ParameterStability(
+    val key: String,
+    val selectedValues: List<Double>,
+    val mean: Double?,
+    val stdDev: Double?,
+    val min: Double?,
+    val max: Double?,
+)
+
+@Serializable
+data class MonteCarloResult(
+    val runs: Int,
+    val tradeCount: Int,
+    val seed: Long,
+    val meanTotalR: Double?,
+    val p05TotalR: Double?,
+    val p50TotalR: Double?,
+    val p95TotalR: Double?,
+    val probabilityOfLoss: Double?,
+    val medianMaxDrawdownR: Double?,
+    val worstMaxDrawdownR: Double?,
+    val note: String,
+)
+
+data class WalkForwardDiagnostics(
+    val selectionCounts: Map<String, Int>,
+    val selectionStabilityRatio: Double?,
+    val parameterStability: List<ParameterStability>,
+    val variantMeanTrainScores: Map<String, Double>,
+    val trainSensitivityRange: Double?,
+    val meanTrainScore: Double?,
+    val meanValidationScore: Double?,
+    val meanTestScore: Double?,
+    val returnDegradationPct: Double?,
+    val drawdownIncreasePct: Double?,
+    val overfitWarning: Boolean,
+    val notes: List<String>,
+)
+
+data class WalkForwardRatioReport(
+    val ratioLabel: String,
+    val ratio: Double,
+    val plans: List<FoldPlan>,
+    val folds: List<WalkForwardFoldResult>,
+    val windowCount: Int,
+    val validationPassedCount: Int,
+    val evaluatedTestWindows: Int,
+    val totalTestTrades: Int,
+    val outOfSampleWinRatePct: Double?,
+    val compoundedTestReturnPct: Double?,
+    val averageTestReturnPct: Double?,
+    val worstTestDrawdownPct: Double?,
+    val evaluationRatePct: Double?,
+    val aggregateTestMetrics: MetricsSnapshot?,
+    val aggregateTestScore: Double?,
+    val oosScenarioAnalysis: Map<String, ScenarioPerformance>,
+    val oosRegimePerformance: Map<String, RegimePerformance>,
+    val diagnostics: WalkForwardDiagnostics,
+    val monteCarlo: MonteCarloResult,
+    val verdict: WalkForwardVerdict,
+    val verdictReasons: List<String>,
+)
+
+@Serializable
+enum class WalkForwardVerdict { RESEARCH_SUPPORTED, REJECTED, INCONCLUSIVE }
+
+data class WalkForwardOptimizationRequest(
+    val variants: List<WalkForwardVariant>,
+    val series: MarketSeries,
+    val config: WalkForwardConfig = WalkForwardConfig(),
+    val initialEquity: Double = 100_000.0,
+    val costs: ExecutionCosts = ExecutionCosts(),
+    val positionManagement: PositionManagement = PositionManagement(),
+    val generatedAtEpochMs: Long = 0L,
+)
+
+data class WalkForwardOptimizationReport(
+    val symbol: String,
+    val timeframeLabel: String,
+    val feedLabel: String,
+    val dataIsSynthetic: Boolean,
+    val variantLabels: List<String>,
+    val config: WalkForwardConfig,
+    val ratioReports: List<WalkForwardRatioReport>,
+    val recommendedRatio: String?,
+    val overallVerdict: WalkForwardVerdict,
+    val verdictReasons: List<String>,
+    val testIsolationProof: String,
+    val syntheticResearchOnly: Boolean,
+    val lookAheadGuard: Boolean = true,
+    val engineVersion: String = "fot-walk-forward-2.2.0",
+)
+
+/**
+ * Genuine walk-forward optimizer:
+ * - For each fold the training slice selects the best variant using a risk-adjusted objective
+ *   (with minimum sample and drawdown constraints).
+ * - The validation slice is evaluated once with the frozen selection; it never chooses a parameter.
+ * - Only after validation passes is the independent test slice evaluated once. The test slice is
+ *   never used for selection, and rolling defaults to non-overlapping folds.
+ * - Results aggregate out-of-sample test windows, measure parameter/selection stability,
+ *   degradation, training-only sensitivity, and run a deterministic Monte Carlo bootstrap.
+ */
+object WalkForwardOptimizer {
+    const val NOTE =
+        "Walk-forward research is synthetic-only. Out-of-sample support does not prove future performance and never promotes a strategy automatically."
+
+    fun run(request: WalkForwardOptimizationRequest): WalkForwardOptimizationReport {
+        val variants = request.variants
+        val series = request.series
+        if (variants.isEmpty()) {
+            return WalkForwardOptimizationReport(
+                symbol = series.symbol,
+                timeframeLabel = series.timeframe.label,
+                feedLabel = series.feedLabel,
+                dataIsSynthetic = series.isSynthetic,
+                variantLabels = emptyList(),
+                config = request.config,
+                ratioReports = emptyList(),
+                recommendedRatio = null,
+                overallVerdict = WalkForwardVerdict.INCONCLUSIVE,
+                verdictReasons = listOf("No strategy variants were supplied."),
+                testIsolationProof = "No test run performed.",
+                syntheticResearchOnly = series.isSynthetic,
+            )
+        }
+        val ratioReports = request.config.trainValidationRatios.map { ratio -> runRatio(request, ratio) }
+        val supported = ratioReports.filter { it.verdict == WalkForwardVerdict.RESEARCH_SUPPORTED }
+        val recommended = supported
+            .filter { it.aggregateTestScore != null }
+            .maxByOrNull { it.aggregateTestScore ?: Double.NEGATIVE_INFINITY }
+            ?.ratioLabel
+        val overall = when {
+            supported.isNotEmpty() -> WalkForwardVerdict.RESEARCH_SUPPORTED
+            ratioReports.isNotEmpty() && ratioReports.all { it.verdict == WalkForwardVerdict.REJECTED } -> WalkForwardVerdict.REJECTED
+            ratioReports.isNotEmpty() && ratioReports.all { it.evaluatedTestWindows == 0 } -> WalkForwardVerdict.INCONCLUSIVE
+            ratioReports.any { it.verdict == WalkForwardVerdict.REJECTED } -> WalkForwardVerdict.REJECTED
+            else -> WalkForwardVerdict.INCONCLUSIVE
+        }
+        val reasons = when (overall) {
+            WalkForwardVerdict.RESEARCH_SUPPORTED -> listOf("At least one train/validation ratio met every out-of-sample acceptance rule across the configured folds. Research-only signal; human review is still required.")
+            WalkForwardVerdict.REJECTED -> listOf("No ratio met the out-of-sample acceptance rules; at least one ratio failed validation or produced negative out-of-sample evidence.")
+            WalkForwardVerdict.INCONCLUSIVE -> listOf("Not enough folds/trades met the minimum sample rules to accept or reject the candidate. More data or a different window configuration is required.")
+        } + NOTE
+        val proof = "Each fold's train [trainStart..trainEnd], validation [validationStart..validationEnd] and test [testStart..testEnd] ranges are strictly ordered and disjoint; selection uses train only; test is evaluated at most once and only after frozen validation. Ratios tested: ${request.config.trainValidationRatios.joinToString()}. Rolling auto-step is non-overlapping (inSampleBars + testBars); anchored mode expands training with all past bars but never with future bars."
+        return WalkForwardOptimizationReport(
+            symbol = series.symbol,
+            timeframeLabel = series.timeframe.label,
+            feedLabel = series.feedLabel,
+            dataIsSynthetic = series.isSynthetic,
+            variantLabels = variants.map { it.label },
+            config = request.config,
+            ratioReports = ratioReports,
+            recommendedRatio = recommended,
+            overallVerdict = overall,
+            verdictReasons = reasons,
+            testIsolationProof = proof,
+            syntheticResearchOnly = series.isSynthetic,
+        )
+    }
+
+    private fun runRatio(request: WalkForwardOptimizationRequest, ratio: Double): WalkForwardRatioReport {
+        val config = request.config
+        val series = request.series
+        val variants = request.variants
+        val ratioLabel = "${(ratio * 100).toInt()}% train / ${100 - (ratio * 100).toInt()}% validation"
+        val plans = WalkForwardPlanner.plan(series.candles.size, config, ratio)
+
+        fun slice(start: Int, end: Int, strategy: StrategyDefinition): BacktestLabReport {
+            val base = BacktestLabRequest(
+                strategy = strategy,
+                series = series,
+                initialEquity = request.initialEquity,
+                costs = request.costs,
+                warmUpBars = config.warmUpBars,
+                startIndex = start,
+                endIndex = end,
+                positionManagement = request.positionManagement,
+                generatedAtEpochMs = request.generatedAtEpochMs,
+            )
+            return BacktestLabEngine.run(base)
+        }
+
+        val folds = ArrayList<WalkForwardFoldResult>()
+        for (plan in plans) {
+            val trainReports = LinkedHashMap<String, BacktestLabReport>()
+            val trainScores = LinkedHashMap<String, Double?>()
+            for (variant in variants) {
+                val report = slice(plan.trainStart, plan.trainEnd, variant.definition)
+                trainReports[variant.label] = report
+                trainScores[variant.label] = RiskAdjustedObjective.score(report.metrics, config.minTrades, config.maxDrawdownConstraintPct)
+            }
+            var selected: WalkForwardVariant? = null
+            var bestScore = Double.NEGATIVE_INFINITY
+            for (variant in variants) {
+                val score = trainScores[variant.label] ?: continue
+                if (score > bestScore) {
+                    bestScore = score
+                    selected = variant
+                }
+            }
+            if (selected == null) {
+                folds.add(
+                    WalkForwardFoldResult(
+                        plan = plan,
+                        trainReports = trainReports,
+                        trainScores = trainScores,
+                        selectedVariant = null,
+                        validationReport = null,
+                        validationPassed = false,
+                        validationReason = "No variant met the training minimum sample ($>=${config.minTrades} trades) and drawdown constraints.",
+                        testReport = null,
+                        testEvaluations = 0,
+                    ),
+                )
+                continue
+            }
+            val validationReport = slice(plan.validationStart, plan.validationEnd, selected.definition)
+            val validationScore = RiskAdjustedObjective.score(validationReport.metrics, config.minTrades, config.maxDrawdownConstraintPct)
+            val validationMetrics = validationReport.metrics
+            val validationPassed = validationReport.status == "OK" && validationScore != null && (validationMetrics?.netProfit ?: 0.0) > 0.0
+            val validationReason = when {
+                validationReport.status != "OK" -> "Validation report status ${validationReport.status}: ${validationReport.errors.joinToString("; ")}"
+                validationScore == null -> "Validation did not meet minimum sample/drawdown constraints (trades=${validationMetrics?.tradeCount ?: 0}, maxDD=${validationMetrics?.maxDrawdownPct ?: 0.0})."
+                (validationMetrics?.netProfit ?: 0.0) <= 0.0 -> "Validation net profit was not positive; candidate was not sent to the independent test slice."
+                else -> "Frozen candidate passed validation; independent test evaluated once."
+            }
+            if (!validationPassed) {
+                folds.add(
+                    WalkForwardFoldResult(
+                        plan = plan,
+                        trainReports = trainReports,
+                        trainScores = trainScores,
+                        selectedVariant = selected.label,
+                        validationReport = validationReport,
+                        validationPassed = false,
+                        validationReason = validationReason,
+                        testReport = null,
+                        testEvaluations = 0,
+                    ),
+                )
+                continue
+            }
+            val testReport = slice(plan.testStart, plan.testEnd, selected.definition)
+            folds.add(
+                WalkForwardFoldResult(
+                    plan = plan,
+                    trainReports = trainReports,
+                    trainScores = trainScores,
+                    selectedVariant = selected.label,
+                    validationReport = validationReport,
+                    validationPassed = true,
+                    validationReason = validationReason,
+                    testReport = testReport,
+                    testEvaluations = 1,
+                ),
+            )
+        }
+
+        val testReports = folds.mapNotNull { it.testReport }
+        val testTrades = testReports.flatMap { it.trades }
+        val testReturns = testReports.mapNotNull { it.metrics?.totalReturnPct }
+        val compounded = if (testReturns.isEmpty()) null else {
+            var growth = 1.0
+            for (r in testReturns) growth *= (1.0 + r / 100.0)
+            (growth - 1.0) * 100.0
+        }
+        val average = if (testReturns.isEmpty()) null else testReturns.average()
+        val winRate = if (testTrades.isEmpty()) null else testTrades.count { it.netPnl > 0.0 }.toDouble() / testTrades.size * 100.0
+        val worstDd = testReports.mapNotNull { it.metrics?.maxDrawdownPct }.maxOrNull()
+        val aggregateTestMetrics = if (testReports.isEmpty()) null else {
+            // Sequential trade-level equity curve for aggregate metrics (research diagnostic).
+            var eq = request.initialEquity
+            val curve = ArrayList<Double>()
+            curve.add(eq)
+            for (t in testTrades) {
+                eq += t.netPnl
+                curve.add(eq)
+            }
+            val totalBars = folds.filter { it.testReport != null }.sumOf { f -> (f.plan.testEnd - f.plan.testStart + 1) }
+            val barsInMarket = testReports.sumOf { it.barsInMarket }
+            MetricsCalculator.compute(
+                initialEquity = request.initialEquity,
+                trades = testTrades,
+                equityCurve = curve,
+                barsEvaluated = totalBars.coerceAtLeast(1),
+                barsInMarket = barsInMarket.coerceAtMost(totalBars),
+                timeframeMinutes = series.timeframe.minutes,
+            )
+        }
+        val aggregateTestScore = RiskAdjustedObjective.score(aggregateTestMetrics, config.minTrades, config.maxDrawdownConstraintPct)
+
+        val scenarioAnalysis = LinkedHashMap<String, ScenarioPerformance>()
+        for (scenario in listOf("BULLISH", "BEARISH", "NEUTRAL")) {
+            val list = testTrades.filter { RegimeClassifier.scenarioFor(it.entryRegime) == scenario }
+            val wins = list.count { it.netPnl > 0.0 }
+            scenarioAnalysis[scenario] = ScenarioPerformance(
+                scenario = scenario,
+                description = when (scenario) {
+                    "BULLISH" -> "Out-of-sample trades entered in a trending-up regime."
+                    "BEARISH" -> "Out-of-sample trades entered in a trending-down regime."
+                    else -> "Out-of-sample trades entered in range, transition or unknown regimes."
+                },
+                tradeCount = list.size,
+                netPnl = list.sumOf { it.netPnl },
+                winRatePct = if (list.isEmpty()) null else wins.toDouble() / list.size * 100.0,
+                avgR = if (list.isEmpty()) null else list.sumOf { it.rMultiple } / list.size,
+            )
+        }
+        val regimePerf = testTrades.groupBy { it.entryRegime }.mapValues { (regime, list) ->
+            RegimePerformance(
+                regime = regime,
+                tradeCount = list.size,
+                netPnl = list.sumOf { it.netPnl },
+                winRatePct = if (list.isEmpty()) null else list.count { it.netPnl > 0.0 }.toDouble() / list.size * 100.0,
+                avgR = if (list.isEmpty()) null else list.sumOf { it.rMultiple } / list.size,
+                totalR = list.sumOf { it.rMultiple },
+            )
+        }
+
+        val diagnostics = buildDiagnostics(folds, variants, config)
+        val monteCarlo = MonteCarloEngine.simulate(testTrades, config.monteCarloRuns, config.monteCarloSeed)
+
+        val reasons = ArrayList<String>()
+        val evaluated = folds.count { it.testReport != null }
+        if (plans.isEmpty()) reasons.add("No valid folds fit inside ${series.candles.size} bars for inSampleBars=${config.inSampleBars}, testBars=${config.testBars}.")
+        if (evaluated < config.minEvaluatedWindows) reasons.add("Only $evaluated test window(s) evaluated; minimum is ${config.minEvaluatedWindows}.")
+        if (testTrades.size < config.minTrades) reasons.add("Only ${testTrades.size} out-of-sample trade(s); minimum is ${config.minTrades}.")
+        if (aggregateTestMetrics != null) {
+            if ((aggregateTestMetrics.netProfit) <= 0.0) reasons.add("Aggregated out-of-sample net profit was not positive.")
+            if (aggregateTestMetrics.profitFactor != null && aggregateTestMetrics.profitFactor <= 1.0) reasons.add("Out-of-sample profit factor was <= 1.0.")
+            if ((aggregateTestMetrics.expectancyR ?: 0.0) <= 0.0) reasons.add("Out-of-sample expectancy R was not positive.")
+            if (config.maxDrawdownConstraintPct != null && aggregateTestMetrics.maxDrawdownPct > config.maxDrawdownConstraintPct) {
+                reasons.add("Out-of-sample max drawdown ${"%.2f".format(aggregateTestMetrics.maxDrawdownPct)}% exceeded constraint ${config.maxDrawdownConstraintPct}%.")
+            }
+        }
+        if (diagnostics.overfitWarning) reasons.add("Overfitting warning: " + diagnostics.notes.joinToString(" "))
+        if (folds.any { it.validationReport != null && !it.validationPassed }) {
+            reasons.add("${folds.count { it.validationReport != null && !it.validationPassed }} fold(s) failed frozen-candidate validation and were not tested.")
+        }
+        val verdict = when {
+            plans.isEmpty() || evaluated == 0 -> WalkForwardVerdict.INCONCLUSIVE
+            reasons.isEmpty() -> WalkForwardVerdict.RESEARCH_SUPPORTED
+            evaluated < config.minEvaluatedWindows || testTrades.size < config.minTrades -> WalkForwardVerdict.INCONCLUSIVE
+            else -> WalkForwardVerdict.REJECTED
+        }
+        if (verdict == WalkForwardVerdict.RESEARCH_SUPPORTED) {
+            reasons.add("Out-of-sample test windows met all configured acceptance rules. Research-only candidate; explicit human review is still required.")
+        }
+        reasons.add(NOTE)
+
+        return WalkForwardRatioReport(
+            ratioLabel = ratioLabel,
+            ratio = ratio,
+            plans = plans,
+            folds = folds,
+            windowCount = plans.size,
+            validationPassedCount = folds.count { it.validationPassed },
+            evaluatedTestWindows = evaluated,
+            totalTestTrades = testTrades.size,
+            outOfSampleWinRatePct = winRate,
+            compoundedTestReturnPct = compounded,
+            averageTestReturnPct = average,
+            worstTestDrawdownPct = worstDd,
+            evaluationRatePct = if (plans.isEmpty()) null else evaluated.toDouble() / plans.size * 100.0,
+            aggregateTestMetrics = aggregateTestMetrics,
+            aggregateTestScore = aggregateTestScore,
+            oosScenarioAnalysis = scenarioAnalysis,
+            oosRegimePerformance = regimePerf,
+            diagnostics = diagnostics,
+            monteCarlo = monteCarlo,
+            verdict = verdict,
+            verdictReasons = reasons,
+        )
+    }
+
+    private fun buildDiagnostics(
+        folds: List<WalkForwardFoldResult>,
+        variants: List<WalkForwardVariant>,
+        config: WalkForwardConfig,
+    ): WalkForwardDiagnostics {
+        val selections = folds.mapNotNull { it.selectedVariant }.groupingBy { it }.eachCount()
+        val totalSelections = selections.values.sum()
+        val stability = if (totalSelections > 0) selections.values.maxOrNull()!!.toDouble() / totalSelections else null
+
+        val paramKeys = variants.flatMap { it.parameterValues.keys }.distinct().sorted()
+        val parameterStability = paramKeys.map { key ->
+            val values = folds.mapNotNull { fold -> fold.selectedVariant?.let { label -> variants.firstOrNull { it.label == label }?.parameterValues?.get(key) } }
+            val mean = if (values.isEmpty()) null else values.average()
+            val sd = if (values.size >= 2 && mean != null) sqrt(values.sumOf { (it - mean) * (it - mean) } / (values.size - 1)) else null
+            ParameterStability(key, values, mean, sd, values.minOrNull(), values.maxOrNull())
+        }
+        val meanTrainScores = LinkedHashMap<String, Double>()
+        for (variant in variants) {
+            val scores = folds.mapNotNull { it.trainScores[variant.label] }
+            if (scores.isNotEmpty()) meanTrainScores[variant.label] = scores.average()
+        }
+        val sensitivity = if (meanTrainScores.size >= 2) (meanTrainScores.values.max() - meanTrainScores.values.min()) else null
+        val selectedTrainScores = folds.mapNotNull { f -> f.selectedVariant?.let { f.trainScores[it] } }
+        val valScores = folds.mapNotNull { f -> f.validationReport?.let { RiskAdjustedObjective.score(it.metrics, config.minTrades, config.maxDrawdownConstraintPct) } }
+        val testScores = folds.mapNotNull { f -> f.testReport?.let { RiskAdjustedObjective.score(it.metrics, 1, null) } }
+        val trainReturns = folds.mapNotNull { f -> f.selectedVariant?.let { f.trainReports[it]?.metrics?.totalReturnPct } }
+        val testReturns = folds.mapNotNull { it.testReport?.metrics?.totalReturnPct }
+        val trainDd = folds.mapNotNull { f -> f.selectedVariant?.let { f.trainReports[it]?.metrics?.maxDrawdownPct } }
+        val testDd = folds.mapNotNull { it.testReport?.metrics?.maxDrawdownPct }
+        val returnDegradation = if (trainReturns.isNotEmpty() && testReturns.isNotEmpty()) trainReturns.average() - testReturns.average() else null
+        val ddIncrease = if (trainDd.isNotEmpty() && testDd.isNotEmpty()) testDd.average() - trainDd.average() else null
+        val notes = ArrayList<String>()
+        if (stability != null && stability < 0.6 && totalSelections >= 2) notes.add("Variant selection was unstable across folds (top choice share ${"%.0f".format(stability * 100)}%).")
+        if (returnDegradation != null && returnDegradation > 5.0) notes.add("Average test return degraded ${"%.2f".format(returnDegradation)} percentage points vs training.")
+        if (ddIncrease != null && ddIncrease > 5.0) notes.add("Average test drawdown increased ${"%.2f".format(ddIncrease)} percentage points vs training.")
+        if (sensitivity != null && sensitivity > 25.0) notes.add("Training objective was highly sensitive to parameters (range ${"%.1f".format(sensitivity)}); treat selection as fragile.")
+        if (testScores.isNotEmpty() && testScores.all { it < 0.0 }) notes.add("Every evaluated test fold had a negative risk-adjusted score.")
+        if (notes.isEmpty() && testScores.isNotEmpty()) notes.add("No overfitting threshold was crossed, but synthetic samples remain small.")
+        val overfit = (stability != null && stability < 0.5 && totalSelections >= 2) || (returnDegradation != null && returnDegradation > 8.0) || (ddIncrease != null && ddIncrease > 8.0) || (testScores.isNotEmpty() && testScores.all { it < 0.0 })
+        return WalkForwardDiagnostics(
+            selectionCounts = selections,
+            selectionStabilityRatio = stability,
+            parameterStability = parameterStability,
+            variantMeanTrainScores = meanTrainScores,
+            trainSensitivityRange = sensitivity,
+            meanTrainScore = if (selectedTrainScores.isEmpty()) null else selectedTrainScores.average(),
+            meanValidationScore = if (valScores.isEmpty()) null else valScores.average(),
+            meanTestScore = if (testScores.isEmpty()) null else testScores.average(),
+            returnDegradationPct = returnDegradation,
+            drawdownIncreasePct = ddIncrease,
+            overfitWarning = overfit && testReturns.isNotEmpty(),
+            notes = notes,
+        )
+    }
+}
+
+/** Deterministic bootstrap Monte Carlo over completed out-of-sample trades (R multiples). */
+object MonteCarloEngine {
+    fun simulate(trades: List<SimulatedTrade>, runs: Int, seed: Long): MonteCarloResult {
+        val sample = trades.map { it.rMultiple }.filter { it.isFinite() }
+        if (sample.isEmpty() || runs <= 0) {
+            return MonteCarloResult(
+                runs = 0,
+                tradeCount = sample.size,
+                seed = seed,
+                meanTotalR = null,
+                p05TotalR = null,
+                p50TotalR = null,
+                p95TotalR = null,
+                probabilityOfLoss = null,
+                medianMaxDrawdownR = null,
+                worstMaxDrawdownR = null,
+                note = "No out-of-sample trades: Monte Carlo bootstrap was not performed.",
+            )
+        }
+        val cappedRuns = runs.coerceIn(1, 2000)
+        val rng = Random(seed)
+        val totals = DoubleArray(cappedRuns)
+        val maxDds = DoubleArray(cappedRuns)
+        var lossRuns = 0
+        for (run in 0 until cappedRuns) {
+            var total = 0.0
+            var peak = 0.0
+            var maxDd = 0.0
+            for (i in sample.indices) {
+                val r = sample[rng.nextInt(sample.size)]
+                total += r
+                if (total > peak) peak = total
+                val dd = peak - total
+                if (dd > maxDd) maxDd = dd
+            }
+            totals[run] = total
+            maxDds[run] = maxDd
+            if (total < 0.0) lossRuns++
+        }
+        totals.sort()
+        maxDds.sort()
+        fun percentile(sorted: DoubleArray, p: Double): Double {
+            val idx = ((sorted.size - 1) * p).toInt().coerceIn(0, sorted.size - 1)
+            return sorted[idx]
+        }
+        return MonteCarloResult(
+            runs = cappedRuns,
+            tradeCount = sample.size,
+            seed = seed,
+            meanTotalR = totals.average(),
+            p05TotalR = percentile(totals, 0.05),
+            p50TotalR = percentile(totals, 0.50),
+            p95TotalR = percentile(totals, 0.95),
+            probabilityOfLoss = lossRuns.toDouble() / cappedRuns,
+            medianMaxDrawdownR = percentile(maxDds, 0.50),
+            worstMaxDrawdownR = maxDds.last(),
+            note = "Bootstrap resampling of out-of-sample trade R multiples with replacement ($cappedRuns runs, seed $seed). Assumes trades are independent; path ordering and regime clustering are not modelled.",
+        )
+    }
+}

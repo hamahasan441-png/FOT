@@ -6,6 +6,7 @@ on:
       - main
       - feat/p2-android-foundation-design-system
       - feat/p2-1-chart-first-quant-terminal
+      - feat/p2-2-autonomous-quant-intelligence
   pull_request:
     branches:
       - main
@@ -19,8 +20,8 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  phase21-verify:
-    name: Phase 2.1 build, tests and visual verification
+  phase22-verify:
+    name: Phase 2.2 build, tests and visual verification
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -64,19 +65,21 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
-      - name: Phase 2 and Phase 2.1 delivery guard scans
+      - name: Phase 2, Phase 2.1 and Phase 2.2 delivery guard scans
         run: |
           python3 tools/phase2/scan_phase2.py
           python3 tools/phase21/scan_phase21.py
+          python3 tools/phase22/scan_phase22.py
           python3 tools/phase2/verify_artifacts.py
           python3 tools/phase21/verify_artifacts.py
+          python3 tools/phase22/verify_artifacts.py
           if [ -f fot-p1/tools/validate_p1.py ]; then python3 fot-p1/tools/validate_p1.py; fi
 
       - name: Build app and chart-spike debug APKs
         run: ./gradlew :app:assembleDebug :spike:chartbench:assembleDebug --console=plain
 
       - name: Unit, Room migration, outbox, API, security, core engine and navigation tests (all modules)
-        run: ./gradlew testDebugUnitTest :core:common:test :core:model:test :core:charts:test :core:indicators:test :core:strategy:test :core:marketdata:test :core:intelligence:test :core:fixtures:test :core:network:test --console=plain
+        run: ./gradlew testDebugUnitTest :core:autonomous:test :core:common:test :core:model:test :core:charts:test :core:indicators:test :core:strategy:test :core:marketdata:test :core:intelligence:test :core:fixtures:test :core:network:test --console=plain
 
       - name: Record rendered screenshots (Roborazzi)
         run: ./gradlew :app:recordRoborazziDebug --tests '*ScreenshotsTest*' --console=plain
@@ -88,7 +91,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v5
         with:
-          name: fot-p2.1-android-artifacts
+          name: fot-p2.2-android-artifacts
           if-no-files-found: warn
           path: |
             app/build/outputs/apk/debug/app-debug.apk
@@ -100,3 +103,4 @@ jobs:
             app/build/reports/lint-results-debug.html
             app/build/outputs/roborazzi/
             fot-p2.1/visual/
+            fot-p2.2/visual/
