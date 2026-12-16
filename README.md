@@ -79,3 +79,23 @@ Phase 2 was executed on branch `feat/p2-android-foundation-design-system` from `
 | CI workflow | [.github/workflows/android-ci.yml](.github/workflows/android-ci.yml) |
 
 **Phase 2 summary:** 17-module Android/Kotlin/Compose foundation; design system with `OBSIDIAN_DARK` and `HIGH_CONTRAST` themes; all 25 canonical screens implemented and rendered as phone screenshots, 10 high-fidelity screens plus shell/extra variants at tablet size; Room v2 + migration harness, DataStore preferences, Keystore-backed install identity with `LOCAL_MOCK` registration adapter (`backend NOT_CONFIGURED`, `.invalid` placeholder, zero calls), idempotent outbox + WorkManager, TLS-only API client, redacted diagnostics; chart renderer spike harness built for Vico 3.2.3, MPAndroidChart v3.1.0 and Lightweight Charts 5.4.0. Synthetic data only; no live market data, broker connectivity, real-money execution, real AI decisioning or conventional login. On-device/emulator tests and on-device chart benchmarks were **not** performed (no emulator/device in the build environment) and are reported as NOT TESTED.
+
+## Phase 2.1 — Chart-First Quant Terminal (in review)
+
+Phase 2.1 was executed on branch `feat/p2-1-chart-first-quant-terminal` from `main` at `ca3d32b`. The app now starts on the chart-first **Focus / Workspace** terminal (no conventional login). All 20 D13 decisions remain **UNDECIDED**. Synthetic/demo data only: no live market data, broker connectivity, real-money execution, real AI decisioning or production backend.
+
+| Phase 2.1 artifact | Location |
+|---|---|
+| Phase 2.1 index and status | [fot-p2.1/README.md](fot-p2.1/README.md) |
+| Implementation report | [fot-p2.1/01_P21_IMPLEMENTATION_REPORT.md](fot-p2.1/01_P21_IMPLEMENTATION_REPORT.md) |
+| Architecture and ADRs | [fot-p2.1/02_ARCHITECTURE_AND_ADRS.md](fot-p2.1/02_ARCHITECTURE_AND_ADRS.md) |
+| Indicators and strategies report | [fot-p2.1/03_INDICATORS_AND_STRATEGIES_REPORT.md](fot-p2.1/03_INDICATORS_AND_STRATEGIES_REPORT.md) |
+| Chart, AI, market data, templates, drawings and order flow report | [fot-p2.1/04_CHART_AI_MARKETDATA_TEMPLATES_REPORT.md](fot-p2.1/04_CHART_AI_MARKETDATA_TEMPLATES_REPORT.md) |
+| Test and verification report | [fot-p2.1/05_TEST_AND_VERIFICATION_REPORT.md](fot-p2.1/05_TEST_AND_VERIFICATION_REPORT.md) |
+| Traceability matrix | [fot-p2.1/06_TRACEABILITY_MATRIX.md](fot-p2.1/06_TRACEABILITY_MATRIX.md) |
+| Known limitations and D13 status | [fot-p2.1/07_KNOWN_LIMITATIONS_AND_DECISIONS.md](fot-p2.1/07_KNOWN_LIMITATIONS_AND_DECISIONS.md) |
+| Delivery record (git, PR, CI) | [fot-p2.1/08_DELIVERY_RECORD.md](fot-p2.1/08_DELIVERY_RECORD.md) |
+| Rendered P2.1 screenshots (8 phone + 4 tablet + shell) | [fot-p2.1/visual/](fot-p2.1/visual/) |
+| Phase 2.1 guard scan / artifact verifier | `python3 tools/phase21/scan_phase21.py` · `python3 tools/phase21/verify_artifacts.py` |
+
+**Phase 2.1 summary:** 4 new pure-Kotlin core modules (`:core:indicators` 55 indicators, `:core:strategy` DSL/lifecycle/15-strategy catalog/backtest/walk-forward/SMC/builder, `:core:marketdata` synthetic provider + pipeline + service with strict LIVE-label gating, `:core:intelligence` 17 roles + deterministic local engine + validators); extended `:core:charts` (engine, 15-tool drawing editor, order-flow capabilities, versioned chart templates + session persistence); chart-first Compose Canvas terminal with Focus/Workspace modes, multi-pane layouts, indicators, layers, drawings, replay, table alternative, AI/SMC/order-flow panels, templates manager and visual strategy builder; all 25 canonical P2 screens preserved and reachable. Observed verification: 183 core JVM tests + 139 Android Robolectric tests (0 failures), 12 rendered P2.1 screenshots, debug APKs assemble, lint 0 errors / 29 warnings, guard scans PASS. On-device/emulator tests and on-device benchmarks were **NOT TESTED** (no emulator/device); live data, broker execution, real AI providers, external events and backend are **NOT CONFIGURED** by design.

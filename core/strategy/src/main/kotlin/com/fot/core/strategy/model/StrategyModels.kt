@@ -1,0 +1,153 @@
+package com.fot.core.strategy.model
+
+import com.fot.core.model.AssetClass
+import com.fot.core.model.Timeframe
+import com.fot.core.strategy.dsl.RuleExpr
+
+/** Strategy families requested by the FOT P2.1 specification. */
+enum class StrategyCategory(val label: String) {
+    TREND_FOLLOWING("Trend following"),
+    MEAN_REVERSION("Mean reversion"),
+    MOMENTUM("Momentum"),
+    BREAKOUT_RANGE("Breakout and range"),
+    MARKET_STRUCTURE("Market structure"),
+    ICT_SMC("ICT / SMC"),
+    STATISTICAL("Statistical and quantitative"),
+}
+
+/**
+ * Strict strategy lifecycle. Forward progression is linear; rejection and archiving are
+ * terminal-ish states. Promotion requires evidence, version, test reports, risk validation,
+ * explicit owner approval and a rollback reference (enforced by StrategyLifecycleController).
+ */
+enum class StrategyLifecycle {
+    DRAFT,
+    CANDIDATE,
+    BACKTEST,
+    WALK_FORWARD,
+    OUT_OF_SAMPLE,
+    PAPER_FORWARD_TEST,
+    HUMAN_APPROVAL,
+    PROMOTED,
+    REJECTED,
+    ARCHIVED,
+}
+
+/** Market data a strategy declares as required. Anything beyond OHLC needs a real feed. */
+enum class MarketDataNeed {
+    OHLC,
+    VOLUME,
+    BID_ASK,
+    TICK,
+    ORDER_BOOK,
+    BENCHMARK_SERIES,
+}
+
+sealed interface StopRule {
+    data class AtrMultiple(val multiplier: Double, val atrPeriod: Int = 14) : StopRule
+    data class Percent(val percent: Double) : StopRule
+}
+
+sealed interface TargetRule {
+    data class RiskReward(val multiple: Double) : TargetRule
+    data class AtrMultiple(val multiplier: Double, val atrPeriod: Int = 14) : TargetRule
+    data class Percent(val percent: Double) : TargetRule
+}
+
+data class RiskRequirements(
+    val maxRiskPerTradePercent: Double = 0.5,
+    val maxOpenPositions: Int = 1,
+    val maxDailyLossPercent: Double = 2.0,
+    val minRiskReward: Double = 1.5,
+)
+
+data class ParameterSpec(
+    val key: String,
+    val label: String,
+    val defaultValue: Double,
+    val min: Double,
+    val max: Double,
+    val step: Double = 1.0,
+    val integerOnly: Boolean = true,
+)
+
+data class IndicatorDependency(
+    val indicatorId: String,
+    val outputKeys: List<String>,
+    val params: Map<String, Double> = emptyMap(),
+)
+
+/** A regime filter is an additional rule expression AND-ed with entry signals during evaluation. */
+data class RegimeFilter(
+    val id: String,
+    val description: String,
+    val rule: RuleExpr,
+)
+
+/** Reference to a stored test report. All reports produced in this phase are synthetic research only. */
+data class TestReportRef(
+    val reportId: String,
+    val kind: String,
+    val generatedAtEpochMs: Long,
+    val summary: String,
+    val syntheticOnly: Boolean = true,
+)
+
+data class RiskValidationRecord(
+    val passed: Boolean,
+    val policyVersion: String,
+    val checkedAtEpochMs: Long,
+    val notes: String,
+)
+
+/** Explicit human owner approval; approval cannot be inferred from tests. */
+data class OwnerApproval(
+    val approverId: String,
+    val approvedAtEpochMs: Long,
+    val reference: String,
+)
+
+/**
+ * Complete, immutable strategy definition. Editing a PROMOTED strategy is forbidden:
+ * [StrategyLifecycleController.forkVersion] creates a new DRAFT version instead.
+ *
+ * `shortEntryRules` is optional; when null the strategy is long-only. When present, the
+ * backtester can open short positions and uses `shortExitRules` / `shortInvalidationRules`
+ * when provided, otherwise the long exit/invalidation rules.
+ */
+data class StrategyDefinition(
+    val id: String,
+    val name: String,
+    val description: String,
+    val version: String,
+    val category: StrategyCategory,
+    val lifecycle: StrategyLifecycle = StrategyLifecycle.DRAFT,
+    val supportedAssetClasses: Set<AssetClass>,
+    val supportedTimeframes: Set<Timeframe>,
+    val requiredMarketData: Set<MarketDataNeed>,
+    val indicatorDependencies: List<IndicatorDependency>,
+    val entryRules: RuleExpr,
+    val exitRules: RuleExpr,
+    val invalidationRules: RuleExpr? = null,
+    val shortEntryRules: RuleExpr? = null,
+    val shortExitRules: RuleExpr? = null,
+    val shortInvalidationRules: RuleExpr? = null,
+    val stopRule: StopRule,
+    val targetRule: TargetRule,
+    val riskRequirements: RiskRequirements,
+    val parameters: List<ParameterSpec> = emptyList(),
+    val regimeAssumptions: List<String>,
+    val regimeFilters: List<RegimeFilter> = emptyList(),
+    val knownWeaknesses: List<String>,
+    val createdAtEpochMs: Long,
+    val parentVersionId: String? = null,
+    val rollbackVersionId: String? = null,
+    val testReports: List<TestReportRef> = emptyList(),
+    val riskValidation: RiskValidationRecord? = null,
+    val ownerApproval: OwnerApproval? = null,
+    val notes: String = "",
+    val syntheticResearchOnly: Boolean = true,
+) {
+    /** A promoted definition is a frozen snapshot; this flag documents that invariant. */
+    val isPromoted: Boolean get() = lifecycle == StrategyLifecycle.PROMOTED
+}

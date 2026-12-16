@@ -45,8 +45,8 @@ import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 
 object FotAppInfo {
-    const val VERSION_NAME = "0.2.0-phase2"
-    const val VERSION_LABEL = "0.2.0-p2-foundation"
+    const val VERSION_NAME = "0.2.1-phase2.1-chart-first"
+    const val VERSION_LABEL = "0.2.1-p2.1-chart-first"
     const val DATA_POSTURE = "DEMO / SYNTHETIC only"
 }
 

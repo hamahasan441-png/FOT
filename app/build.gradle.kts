@@ -15,8 +15,8 @@ android {
         applicationId = "com.fot.app"
         minSdk = 24
         targetSdk = 36
-        versionCode = 2
-        versionName = "0.2.0-phase2"
+        versionCode = 3
+        versionName = "0.2.1-phase2.1-chart-first"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -75,6 +75,10 @@ dependencies {
     implementation(project(":core:common"))
     implementation(project(":core:model"))
     implementation(project(":core:charts"))
+    implementation(project(":core:indicators"))
+    implementation(project(":core:strategy"))
+    implementation(project(":core:marketdata"))
+    implementation(project(":core:intelligence"))
     implementation(project(":core:fixtures"))
     implementation(project(":core:designsystem"))
     implementation(project(":core:database"))

@@ -164,7 +164,7 @@ class PhoneScreenshotsTest {
     }
 
     @Test
-    fun shell_phone_dashboard() = rule.captureFot("shell_phone_dashboard") {
+    fun shell_phone_chart_terminal() = rule.captureFot("shell_phone_chart_terminal") {
         FotApp(uiState = FotUiState())
     }
 }

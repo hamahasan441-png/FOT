@@ -35,7 +35,7 @@ class TabletScreenshotsTest {
     val rule = createComposeRule()
 
     @Test
-    fun tablet_shell_dashboard() = rule.captureFot("tablet_shell_dashboard") { FotApp(uiState = FotUiState()) }
+    fun tablet_shell_chart_terminal() = rule.captureFot("tablet_shell_chart_terminal") { FotApp(uiState = FotUiState()) }
 
     @Test
     fun tablet_scr01_dashboard() = rule.captureFot("tablet_scr01_dashboard") { DashboardScreen() }
