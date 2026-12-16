@@ -1,0 +1,92 @@
+package com.fot.core.autonomous
+
+import com.fot.core.autonomous.template.TemplateOsService
+import com.fot.core.charts.template.ChartTemplate
+import com.fot.core.charts.template.ChartTemplateRepository
+import com.fot.core.charts.template.TemplateOutcome
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+
+class TemplateHardeningTest {
+    private fun repo(): ChartTemplateRepository =
+        ChartTemplateRepository(File(P22TestFixtures.tempDir("fot-template-hardening"), "chart_templates.json")) { P22TestFixtures.AS_OF }
+
+    private fun craftedJson(repo: ChartTemplateRepository, id: String, isBuiltIn: Boolean): String {
+        val base = repo.builtIns().first()
+        val json = Json { encodeDefaults = true }
+        return json.encodeToString(ChartTemplate.serializer(), base.copy(id = id, name = "Crafted $id", isBuiltIn = isBuiltIn))
+    }
+
+    @Test fun imported_template_cannot_become_builtin_or_use_reserved_namespaces() {
+        val repo = repo()
+        val builtInCount = repo.builtIns().size
+        assertEquals(5, builtInCount)
+
+        // Crafted JSON with a non-conflicting builtin-looking id and isBuiltIn=true.
+        val fakeBuiltIn = repo.importTemplate(craftedJson(repo, "builtin.fake", isBuiltIn = true))
+        assertTrue(fakeBuiltIn is TemplateOutcome.Ok)
+        val imported = (fakeBuiltIn as TemplateOutcome.Ok).value
+        assertFalse("imported template must never be built-in", imported.isBuiltIn)
+        assertTrue("builtin namespace must be renamed to user namespace", imported.id.startsWith("user."))
+        assertEquals(builtInCount, repo.builtIns().size)
+        assertTrue(repo.userTemplates().any { it.id == imported.id })
+        // It behaves like a user template: editable and deletable.
+        assertTrue(repo.delete(imported.id, confirmed = true) is TemplateOutcome.Ok)
+
+        // Crafted user id with isBuiltIn=true must also be forced to user.
+        val forcedUser = repo.importTemplate(craftedJson(repo, "user.crafted", isBuiltIn = true))
+        assertTrue(forcedUser is TemplateOutcome.Ok)
+        val user = (forcedUser as TemplateOutcome.Ok).value
+        assertEquals("user.crafted", user.id)
+        assertFalse(user.isBuiltIn)
+        assertEquals(builtInCount, repo.builtIns().size)
+
+        // Reserved AI draft namespace is rejected.
+        val reserved = repo.importTemplate(craftedJson(repo, "ai.draft.evil", isBuiltIn = false))
+        assertTrue(reserved is TemplateOutcome.Error)
+        assertEquals("RESERVED_ID", (reserved as TemplateOutcome.Error).code)
+
+        // save() cannot create a new built-in template.
+        val json = Json { encodeDefaults = true }
+        val base = repo.builtIns().first()
+        val saveAttempt = repo.save(base.copy(id = "builtin.injected", name = "Injected", isBuiltIn = true))
+        assertTrue(saveAttempt is TemplateOutcome.Error)
+        assertEquals("BUILTIN_READ_ONLY", (saveAttempt as TemplateOutcome.Error).code)
+        assertEquals(builtInCount, repo.builtIns().size)
+        assertNotNull(repo.find("builtin.clean_price_action"))
+        assertTrue(json.encodeToString(ChartTemplate.serializer(), base).isNotBlank())
+    }
+
+    @Test fun imported_builtin_looking_template_is_preserved_as_user_template_with_history() {
+        val dir = P22TestFixtures.tempDir("fot-template-os-hardening")
+        val repo = ChartTemplateRepository(File(dir, "chart_templates.json")) { P22TestFixtures.AS_OF }
+        val imported = (repo.importTemplate(craftedJson(repo, "builtin.fake", isBuiltIn = true)) as TemplateOutcome.Ok).value
+        val os = TemplateOsService(repo, File(dir, "template_os.json")) { P22TestFixtures.AS_OF }
+        val userCountBefore = os.userTemplates().size
+        assertTrue(os.userTemplates().any { it.id == imported.id })
+        assertFalse(os.builtIns().any { it.id == imported.id })
+
+        val edited = os.edit(imported.id, "Renamed by user") { it.copy(name = "Renamed by user") }
+        assertTrue(edited is TemplateOutcome.Ok)
+        assertEquals("Renamed by user", os.find(imported.id)!!.name)
+        assertTrue(os.versions(imported.id).isNotEmpty())
+        assertTrue(os.undoLastChange(imported.id) is TemplateOutcome.Ok)
+        assertEquals(imported.name, os.find(imported.id)!!.name)
+
+        // Restoring built-in defaults must not remove or overwrite the imported user template.
+        os.restoreDefaults()
+        assertNotNull(os.find(imported.id))
+        assertEquals(userCountBefore, os.userTemplates().size)
+        assertEquals(5, os.builtIns().size)
+        assertTrue(os.delete(imported.id, confirmed = true) is TemplateOutcome.Ok)
+        assertTrue(os.undoLastChange(imported.id) is TemplateOutcome.Ok)
+        assertNotNull(os.find(imported.id))
+        assertTrue(os.lastLoadWarning == null)
+    }
+}

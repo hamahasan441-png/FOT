@@ -63,3 +63,7 @@ All are stored in `fot-p2.2/visual/`.
 - Performance benchmarks (FPS, startup, memory, CPU, battery, touch latency, large datasets): NOT TESTED. No performance target is claimed as passed.
 - Live market data, brokerage/real-money execution, external AI provider, genuine order-flow feed, macro/external events, cross-asset live feed, backend: NOT CONFIGURED by design.
 - CI run on GitHub: recorded in `09_DELIVERY_RECORD.md` after push.
+
+## P2.2.1 addendum (2026-12-16)
+
+Post-merge hardening verification: 426 tests, 0 failures (24 new tests: 22 in `:core:autonomous`, 2 in `:app`); lint 0 errors / 29 warnings; debug APKs assemble; Phase 2/2.1/2.2 guards and artifact verifiers PASS. New suites: `HardeningRiskTest`, `PaperHardeningTest`, `CrossEngineParityTest`, `HypothesisHardeningTest`, `TemplateHardeningTest`, `P22HardeningControllerTest`. On-device/emulator tests and performance benchmarks remain NOT TESTED. Details: `fot-p2.2.1/01_TEST_AND_VERIFICATION_REPORT.md`.

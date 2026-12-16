@@ -130,7 +130,7 @@ class ContinuousLearningPipeline(
                 trades.joinToString(",") { it.id + ":" + it.entryIndex + ":" + it.exitIndex + ":" + it.netPnl },
         )
         val cycleId = "cycle-${cycleHash.take(12)}"
-        val activeBefore = versionStore.activeVersionId(base.id) ?: versionStore.activeVersionId(base.id)
+        val activeBefore = versionStore.activeVersionId(base.id)
 
         // 1. Failure and success analysis over the supplied simulated trades.
         val failureCtx = FailureTradeContext(
@@ -183,7 +183,8 @@ class ContinuousLearningPipeline(
         val primaryTemplateId = order.first()
         val primaryTemplate = HypothesisTemplates.byId(primaryTemplateId)
             ?: error("Hypothesis template '$primaryTemplateId' is missing")
-        val derivedHypothesis = deriveHypothesis(primaryTemplate, cycleId, cycleHash, now, trades.size, failureByType, successReport.findings.map { it.category })
+        fun frozen(candidate: Hypothesis): Hypothesis = learningStore.hypothesis(candidate.id) ?: candidate
+        val derivedHypothesis = frozen(deriveHypothesis(primaryTemplate, cycleId, cycleHash, now, trades.size, failureByType, successReport.findings.map { it.category }))
 
         val learningIds = ArrayList<String>()
         collectLearning(learningIds, learningStore.enqueueHypothesis(derivedHypothesis))
@@ -203,9 +204,9 @@ class ContinuousLearningPipeline(
         var runs = 0
         for ((index, templateId) in order.take(maxExperiments).withIndex()) {
             val template = HypothesisTemplates.byId(templateId) ?: continue
-            val hypothesis = if (index == 0) derivedHypothesis else deriveHypothesis(
+            val hypothesis = if (index == 0) derivedHypothesis else frozen(deriveHypothesis(
                 template, cycleId, cycleHash + "|followup|$index", now, trades.size, failureByType, successReport.findings.map { it.category },
-            )
+            ))
             if (index > 0) collectLearning(learningIds, learningStore.enqueueHypothesis(hypothesis))
             val runCtx = context.copy(generatedAtEpochMs = now)
             val outcome = hypothesisEngine.runExperiment(hypothesis, runCtx)
@@ -679,7 +680,8 @@ class ContinuousLearningPipeline(
                 reasons.add("trade ${trade.id}: ${eval.reasons.take(2).joinToString("; ")}")
             }
         }
-        val passed = worst == RiskState.PASS || worst == RiskState.WARNING
+        // WARNING is not a pass for the risk gate; the adversarial critic also rejects WARNING risk review.
+        val passed = worst == RiskState.PASS
         val summary = "Deterministic RiskEngine ${RiskEngine.POLICY_VERSION} evaluated ${evaluated.size} of ${trades.size} candidate trade bracket(s) from Backtest Lab: states=${counts.entries.joinToString { "${it.key}=${it.value}" }}; worst=$worst. " +
             (if (reasons.isNotEmpty()) "Blocking/unknown reasons: ${reasons.take(3).joinToString(" | ")}. " else "") +
             "Risk review checks bracket validity, minimum R/R, fixed-fractional position sizing, exposure, daily loss, drawdown, cost ratio and feed status. UNKNOWN is never treated as PASS. Simulated research only."

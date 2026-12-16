@@ -29,9 +29,11 @@ data class ExecutionCosts(
     val maxFillFraction: Double = 1.0,
 ) {
     init {
-        require(spreadTicks >= 0.0 && tickSize > 0.0) { "spread ticks and tick size must be non-negative" }
-        require(slippagePct >= 0.0 && commissionPerUnit >= 0.0 && commissionPerTrade >= 0.0) { "costs must be non-negative" }
-        require(swapPerBar >= 0.0 && latencyBars >= 0) { "swap and latency must be non-negative" }
+        require(spreadTicks.isFinite() && spreadTicks >= 0.0 && tickSize.isFinite() && tickSize > 0.0) { "spread ticks and tick size must be finite and non-negative" }
+        require(slippagePct.isFinite() && slippagePct >= 0.0 && commissionPerUnit.isFinite() && commissionPerUnit >= 0.0 && commissionPerTrade.isFinite() && commissionPerTrade >= 0.0) { "costs must be finite and non-negative" }
+        require(swapPerBar.isFinite() && swapPerBar >= 0.0 && latencyBars >= 0) { "swap and latency must be finite and non-negative" }
+        require(partialFillVolumeThreshold.isFinite() && partialFillVolumeThreshold >= 0.0) { "partial fill threshold must be finite and non-negative" }
+        require(maxFillFraction.isFinite() && maxFillFraction > 0.0 && maxFillFraction <= 1.0) { "max fill fraction must be finite and in (0,1]" }
     }
 
     val halfSpread: Double get() = (spreadTicks * tickSize) / 2.0
@@ -78,10 +80,10 @@ data class PositionManagement(
     val maxBarsInTrade: Int? = null,
 ) {
     init {
-        require(breakevenAtR == null || breakevenAtR > 0.0) { "breakeven R must be positive" }
-        require(trailingStopAtrMultiple == null || trailingStopAtrMultiple > 0.0) { "trailing ATR multiple must be positive" }
-        require(partialExitAtR == null || partialExitAtR > 0.0) { "partial exit R must be positive" }
-        require(partialExitFraction in 0.0..1.0) { "partial exit fraction must be in [0,1]" }
+        require(breakevenAtR == null || (breakevenAtR.isFinite() && breakevenAtR > 0.0)) { "breakeven R must be finite and positive" }
+        require(trailingStopAtrMultiple == null || (trailingStopAtrMultiple.isFinite() && trailingStopAtrMultiple > 0.0)) { "trailing ATR multiple must be finite and positive" }
+        require(partialExitAtR == null || (partialExitAtR.isFinite() && partialExitAtR > 0.0)) { "partial exit R must be finite and positive" }
+        require(partialExitFraction.isFinite() && partialExitFraction in 0.0..1.0) { "partial exit fraction must be finite and in [0,1]" }
         require(maxBarsInTrade == null || maxBarsInTrade > 0) { "max bars in trade must be positive" }
     }
 }

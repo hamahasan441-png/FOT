@@ -698,9 +698,10 @@ class HypothesisEngine(
         val template = HypothesisTemplates.byId(hypothesis.templateId)
             ?: return recordFailure(hypothesis, templateId = hypothesis.templateId, context = context, message = "Unknown hypothesis template '${hypothesis.templateId}'")
         val primaryFp = BacktestLabEngine.fingerprintCandles(context.primarySeries.candles)
-        val experimentId = "${hypothesis.plannedExperimentId}-${primaryFp.take(8)}"
         val configFingerprint = sha256(json.encodeToString(StrategyDefinition.serializer(), ResearchStrategyFactory.baseTrend()) + "|" + primaryFp + "|" + context.costs + "|" + context.wfoConfig)
+        val experimentId = "${hypothesis.plannedExperimentId}-${primaryFp.take(8)}-${configFingerprint.take(8)}"
         val reproducibleRef = "exp://$experimentId?engine=${SharedExecutionResult.ENGINE_VERSION}&config=${configFingerprint.take(16)}&data=${primaryFp.take(16)}"
+        val deterministicCreatedAt = if (hypothesis.createdAtEpochMs > 0L) hypothesis.createdAtEpochMs else if (context.generatedAtEpochMs > 0L) context.generatedAtEpochMs else clock()
         val datasets = buildDatasets(template, context)
 
         val eval = runCatching { evaluate(template, context) }.getOrElse { error ->
@@ -725,7 +726,7 @@ class HypothesisEngine(
             templateId = template.templateId,
             experimentType = "BACKTEST_AND_WALK_FORWARD_${template.kind.name}",
             reproducibleRef = reproducibleRef,
-            createdAtEpochMs = if (context.generatedAtEpochMs > 0L) context.generatedAtEpochMs else clock(),
+            createdAtEpochMs = deterministicCreatedAt,
             datasets = datasets,
             strategyConfigurations = strategyConfigs,
             templateConfigurations = template.templateConfigurations,
@@ -824,7 +825,7 @@ class HypothesisEngine(
             templateId = templateId,
             experimentType = "FAILED_EXPERIMENT",
             reproducibleRef = "exp://$experimentId",
-            createdAtEpochMs = if (context.generatedAtEpochMs > 0L) context.generatedAtEpochMs else clock(),
+            createdAtEpochMs = if (hypothesis.createdAtEpochMs > 0L) hypothesis.createdAtEpochMs else if (context.generatedAtEpochMs > 0L) context.generatedAtEpochMs else clock(),
             datasets = emptyList(),
             strategyConfigurations = emptyList(),
             templateConfigurations = emptyList(),

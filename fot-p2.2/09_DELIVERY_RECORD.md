@@ -43,3 +43,8 @@ Implementation branch: `feat/p2-2-autonomous-quant-intelligence`
 ## 4. Safety statement
 
 No real-money trading, brokerage order execution or automatic live financial transactions exist in this build. Synthetic data is never labelled LIVE. External AI provider is NOT CONFIGURED. All 20 D13 decisions remain UNDECIDED. No credentials or secrets are stored in the repository or APK.
+
+## P2.2.1 addendum (2026-12-16)
+
+- P2.2 PR #4 was merged to `main` at `345c6a36c176e97bbbc50b44d35f283039329eca`; main CI run [49852742473](https://github.com/hamahasan441-png/FOT/actions/runs/49852742473) completed `success`.
+- Post-merge hardening branch: `fix/p2-2-1-integration-hardening`; PR, final commit and CI results are recorded in `fot-p2.2.1/04_DELIVERY_RECORD.md`.

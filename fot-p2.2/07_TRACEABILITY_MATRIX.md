@@ -56,3 +56,7 @@ Legend: **Implemented** = working code; **Tested** = automated test observed pas
 - **Partially implemented**: background execution of research actions (currently synchronous and bounded); tick replay (not available); manual evidence forms in Strategy Lab (pipeline-driven); Template Studio create/edit/duplicate/import/export (in P2.1 editor).
 - **Not configured**: live market data, brokerage/real-money execution, external AI provider, genuine order-flow feed, macro/external events, cross-asset live feed, backend, tick history.
 - **Not tested**: emulator/device tests, performance benchmarks (FPS, startup, memory, CPU, battery, touch latency, large datasets).
+
+## P2.2.1 addendum (2026-12-16)
+
+Added traceability and regression evidence for risk threshold validation, WARNING policy, partial-fill exit parity, point-in-time bar-open sizing, existing exposure and cost estimates, snapshot semantic validation/restart recovery, actual filled-quantity accounting, deterministic experiment/pipeline reruns, frozen-hypothesis enforcement, template import built-in/namespace hardening and cross-engine parity (Backtest Lab, Replay, Shared kernel, Paper Trading). Full matrix: `fot-p2.2.1/02_TRACEABILITY_MATRIX.md`.

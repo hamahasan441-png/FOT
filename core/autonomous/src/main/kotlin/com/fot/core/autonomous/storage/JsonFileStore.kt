@@ -3,6 +3,8 @@ package com.fot.core.autonomous.storage
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.json.Json
 import java.io.File
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 
 /**
  * Small, safe JSON persistence helper used by the P2.2 learning, strategy-version, experiment,
@@ -41,8 +43,9 @@ internal class JsonFileStore<T>(
         parent?.mkdirs()
         val temp = File(parent, file.name + ".tmp")
         temp.writeText(json.encodeToString(serializer, value))
-        if (file.exists()) file.delete()
-        if (!temp.renameTo(file)) {
+        try {
+            replaceFile(temp, file)
+        } catch (_: Exception) {
             file.writeText(temp.readText())
             temp.delete()
         }
@@ -56,12 +59,21 @@ internal class JsonFileStore<T>(
     val persistWarning: String? get() = lastPersistWarning
 }
 
+private fun replaceFile(temp: File, file: File) {
+    try {
+        Files.move(temp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+    } catch (_: Exception) {
+        Files.move(temp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING)
+    }
+}
+
 internal fun atomicWriteText(file: File, text: String): Boolean = runCatching {
     file.parentFile?.mkdirs()
     val temp = File(file.parentFile, file.name + ".tmp")
     temp.writeText(text)
-    if (file.exists()) file.delete()
-    if (!temp.renameTo(file)) {
+    try {
+        replaceFile(temp, file)
+    } catch (_: Exception) {
         file.writeText(temp.readText())
         temp.delete()
     }

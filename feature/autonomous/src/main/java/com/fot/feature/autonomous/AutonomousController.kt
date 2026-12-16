@@ -411,15 +411,20 @@ class AutonomousController(
             val restored = loaded.snapshot?.takeIf {
                 it.symbol == series.symbol && it.timeframeLabel == series.timeframe.label
             }
-            paperEngine = orchestrator.createPaperEngine(
+            val mismatch = loaded.snapshot != null && restored == null
+            val engine = orchestrator.createPaperEngine(
                 strategy = ResearchStrategyFactory.baseTrend(),
                 series = series,
                 restored = restored,
                 onSnapshot = { snapshot -> paperStore.save(snapshot) },
             )
+            paperEngine = engine
             val warning = loaded.warning
+            val restoreWarning = engine.warnings.lastOrNull()
             message = when {
                 warning != null -> "Paper session load warning: $warning. Started a fresh simulated session."
+                restoreWarning != null -> "Paper session load warning: $restoreWarning"
+                mismatch -> "Saved paper session was for ${loaded.snapshot!!.symbol} ${loaded.snapshot!!.timeframeLabel}, not ${series.symbol} ${series.timeframe.label}; started a fresh simulated session."
                 restored != null -> "Restored simulated paper session at bar ${restored.nextBarIndex} (${restored.symbol} ${series.timeframe.label})."
                 else -> "Started a new simulated paper session on ${series.symbol} ${series.timeframe.label}. No real orders are sent."
             }
@@ -516,6 +521,11 @@ class AutonomousController(
 
     // ------------------------------------------------------------------ snapshots / warnings
 
+    fun reportActionError(error: Throwable) {
+        message = "Action failed: ${error.javaClass.simpleName}: ${error.message ?: "unknown error"}"
+        revision++
+    }
+
     fun commandCenter(): CommandCenterSnapshot = orchestrator.commandCenterSnapshot(activeSeries(), nowMs())
 
     fun loadWarnings(): List<String> = listOfNotNull(
@@ -524,6 +534,7 @@ class AutonomousController(
         versionStore.lastLoadWarning,
         templateOs.lastLoadWarning,
         paperStore.lastLoadWarning,
+        paperEngine?.warnings?.lastOrNull(),
         terminal.sessionWarning,
     ).distinct()
 }

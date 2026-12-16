@@ -53,3 +53,10 @@
 ## 8. Decisions
 
 - All 20 D13 decisions remain UNDECIDED. No decision was silently resolved by this phase.
+
+## P2.2.1 addendum (2026-12-16)
+
+- Paper risk policy now defaults to `allowWarningEntries = false`; WARNING entries require explicit opt-in. `maxExposurePct = 1000.0` remains the documented single-symbol simulated default.
+- Paper snapshots now validate template/data source/cost model/position management/risk policy and semantic integrity; mismatched or corrupt snapshots start fresh with a warning. Snapshots written before P2.2.1 restore with current engine assumptions.
+- On-device/emulator tests and performance benchmarks remain NOT TESTED. Live data, brokerage, external AI, order flow, macro, cross-asset and backend remain NOT CONFIGURED.
+- Full updated list: `fot-p2.2.1/03_KNOWN_LIMITATIONS.md`.

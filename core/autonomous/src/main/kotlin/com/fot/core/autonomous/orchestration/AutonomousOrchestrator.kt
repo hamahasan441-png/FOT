@@ -183,7 +183,9 @@ class AutonomousOrchestrator(
         seriesByTimeframe: Map<Timeframe, MarketSeries> = emptyMap(),
         nowMs: Long = 0L,
     ): ExperimentRunOutcome {
-        learningStore.enqueueHypothesis(hypothesis)
+        // A stored hypothesis is frozen: never run an altered definition under the same id.
+        val frozen = learningStore.hypothesis(hypothesis.id) ?: hypothesis
+        learningStore.enqueueHypothesis(frozen)
         val context = HypothesisResearchContext(
             primarySeries = series,
             seriesByTimeframe = seriesByTimeframe,
@@ -192,14 +194,14 @@ class AutonomousOrchestrator(
             wfoConfig = wfoConfig,
             generatedAtEpochMs = nowMs,
         )
-        val outcome = hypothesisEngine.runExperiment(hypothesis, context)
+        val outcome = hypothesisEngine.runExperiment(frozen, context)
         learningStore.recordExperimentOutcome(outcome, nowMs)
         val ctx = FailureTradeContext(
             symbol = series.symbol,
             timeframeLabel = series.timeframe.label,
             candles = series.candles,
             experimentId = outcome.record.experimentId,
-            hypothesisId = hypothesis.id,
+            hypothesisId = frozen.id,
             generatedAtEpochMs = nowMs,
             syntheticResearchOnly = series.isSynthetic,
         )
@@ -215,7 +217,7 @@ class AutonomousOrchestrator(
             ),
         )
         if (bt.trades.isNotEmpty()) {
-            val seriesReport = FailureIntelligence.analyzeBacktestReport(bt, series.candles, experimentId = outcome.record.experimentId, hypothesisId = hypothesis.id, generatedAtEpochMs = nowMs)
+            val seriesReport = FailureIntelligence.analyzeBacktestReport(bt, series.candles, experimentId = outcome.record.experimentId, hypothesisId = frozen.id, generatedAtEpochMs = nowMs)
             learningStore.recordFailureAnalysis(hypothesis.id, seriesReport, nowMs)
             learningStore.recordSuccessAnalysis(
                 com.fot.core.autonomous.research.SuccessIntelligence.analyzeTrades(
@@ -225,7 +227,7 @@ class AutonomousOrchestrator(
                         timeframeLabel = series.timeframe.label,
                         candles = series.candles,
                         experimentId = outcome.record.experimentId,
-                        hypothesisId = hypothesis.id,
+                        hypothesisId = frozen.id,
                         walkForwardVerdict = outcome.record.verdict,
                         oosTestWindows = outcome.record.metrics["candidate.oos.testWindows"]?.toInt(),
                         generatedAtEpochMs = nowMs,
@@ -527,6 +529,7 @@ class AutonomousOrchestrator(
                 "D13 decisions" to "All 20 decisions remain UNDECIDED",
                 "Data used" to if (series.isSynthetic) "SYNTHETIC DEMO FIXTURE (never LIVE)" else "Caller-supplied historical (not live)",
                 "Risk policy" to RiskEngine.POLICY_VERSION,
+                "Paper risk policy" to PaperRiskPolicy.CURRENT_VERSION,
                 "Strategy promotion" to "Requires explicit HUMAN_APPROVAL and promotion confirmation; autonomous pipelines stop at PAPER_FORWARD_TESTED",
             ),
             latestCycleOutcome = latestCycleOutcome?.let { "${it.cycleId}: ${it.outcome} - ${it.outcomeReason.take(200)}" },

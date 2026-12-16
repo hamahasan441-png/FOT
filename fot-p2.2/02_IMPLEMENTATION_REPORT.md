@@ -86,3 +86,7 @@ Base: `main` at `967637ae2529bc972bece3e5ed36bddd96bfd3a5`
 - App version: `0.2.2-phase2.2-autonomous-quant` (versionCode 4).
 - New route: `quant-os`; entry button tag `terminal_open_quant_os`; back button tag `quant_back`.
 - All 25 canonical screens and P2/P2.1 routes remain intact.
+
+## P2.2.1 addendum (2026-12-16)
+
+P2.2 was merged via PR #4 at `345c6a36c176e97bbbc50b44d35f283039329eca`. Post-merge hardening on `fix/p2-2-1-integration-hardening` fixed risk-policy validation and WARNING semantics, paper partial-fill exit scheduling, bar-open point-in-time risk sizing, existing-exposure/cost-estimate checks, snapshot validation and matching, actual filled-quantity accounting, experiment/pipeline rerun idempotency, frozen-hypothesis enforcement, template import built-in/namespace hardening, atomic JSON writes and controller error reporting. See `fot-p2.2.1/00_AUDIT_AND_HARDENING_REPORT.md` for the full defect list and tests.
