@@ -728,6 +728,7 @@ class AiLearningTest {
         assertTrue(snapshot.testReports.isNotEmpty())
         assertNotNull(snapshot.riskValidation)
         assertTrue(snapshot.riskValidation!!.passed)
+        assertEquals(RiskEngine.POLICY_VERSION, snapshot.riskValidation!!.policyVersion)
         assertTrue(store.verifyIntegrity().isEmpty())
 
         // A new candidate that is rejected never replaces the active strategy.

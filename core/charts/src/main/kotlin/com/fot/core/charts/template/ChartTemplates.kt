@@ -606,10 +606,22 @@ class ChartTemplateRepository(
     }
 
     fun save(template: ChartTemplate, allowBuiltInEdit: Boolean = true): TemplateOutcome<ChartTemplate> {
-        if (template.isBuiltIn && !allowBuiltInEdit) return TemplateOutcome.Error("BUILTIN_READ_ONLY", "Built-in templates cannot be overwritten by user templates")
+        if (template.id.startsWith("ai.draft.")) {
+            return TemplateOutcome.Error("RESERVED_ID", "Template id prefix 'ai.draft.' is reserved for isolated AI drafts")
+        }
         val existing = templates[template.id]
-        if (existing?.isBuiltIn == true && !template.isBuiltIn) {
-            return TemplateOutcome.Error("BUILTIN_READ_ONLY", "Built-in template ids cannot be reused; duplicate the template instead")
+        if (template.isBuiltIn) {
+            if (!allowBuiltInEdit) return TemplateOutcome.Error("BUILTIN_READ_ONLY", "Built-in templates cannot be overwritten by user templates")
+            if (existing?.isBuiltIn != true) {
+                return TemplateOutcome.Error("BUILTIN_READ_ONLY", "Only factory built-in templates can be built-in; user templates cannot be promoted")
+            }
+        } else {
+            if (template.id.startsWith("builtin.")) {
+                return TemplateOutcome.Error("BUILTIN_READ_ONLY", "Template ids with prefix 'builtin.' are reserved for factory built-ins")
+            }
+            if (existing?.isBuiltIn == true) {
+                return TemplateOutcome.Error("BUILTIN_READ_ONLY", "Built-in template ids cannot be reused; duplicate the template instead")
+            }
         }
         val toSave = template.copy(
             updatedAtEpochMs = clock(),
@@ -699,12 +711,17 @@ class ChartTemplateRepository(
             .getOrElse { return TemplateOutcome.Error("INVALID_TEMPLATE", "Template JSON does not match schema v${ChartTemplateDefaults.CURRENT_SCHEMA_VERSION}: ${it.message?.take(140)}") }
         val errors = validate(decoded)
         if (errors.isNotEmpty()) return TemplateOutcome.Error("INVALID_TEMPLATE", errors.joinToString("; "))
+        if (decoded.id.startsWith("ai.draft.")) {
+            return TemplateOutcome.Error("RESERVED_ID", "Template id prefix 'ai.draft.' is reserved for isolated AI drafts")
+        }
         val now = clock()
         val conflict = templates.containsKey(decoded.id)
+        val reservedBuiltInId = decoded.id.startsWith("builtin.")
+        val needsNewId = conflict || reservedBuiltInId
         val imported = decoded.copy(
-            id = if (conflict) slugId("user", decoded.name.ifBlank { "imported" }) else decoded.id,
+            id = if (needsNewId) slugId("user", decoded.name.ifBlank { "imported" }) else decoded.id,
             name = if (conflict) "${decoded.name} (imported)" else decoded.name,
-            isBuiltIn = if (conflict) false else decoded.isBuiltIn,
+            isBuiltIn = false,
             createdAtEpochMs = if (decoded.createdAtEpochMs == 0L) now else decoded.createdAtEpochMs,
             updatedAtEpochMs = now,
         )

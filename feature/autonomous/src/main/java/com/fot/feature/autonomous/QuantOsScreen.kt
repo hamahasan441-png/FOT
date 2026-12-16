@@ -55,7 +55,7 @@ fun QuantOsScreen(
     val runAction: (() -> Unit) -> Unit = { action ->
         if (!busy) {
             busy = true
-            runCatching { action() }
+            runCatching { action() }.onFailure { controller.reportActionError(it) }
             busy = false
         }
     }

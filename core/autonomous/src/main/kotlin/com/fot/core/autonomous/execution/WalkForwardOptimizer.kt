@@ -205,7 +205,7 @@ data class WalkForwardOptimizationReport(
     val testIsolationProof: String,
     val syntheticResearchOnly: Boolean,
     val lookAheadGuard: Boolean = true,
-    val engineVersion: String = "fot-walk-forward-2.2.0",
+    val engineVersion: String = "fot-walk-forward-2.2.1",
 )
 
 /**

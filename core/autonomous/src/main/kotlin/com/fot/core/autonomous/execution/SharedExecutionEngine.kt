@@ -91,8 +91,12 @@ class SharedExecutionEngine(
                 listOf("Timeframe ${timeframe.label} is not supported by strategy '${strategy.id}'"),
             )
         }
-        if (candles.isEmpty() || config.initialEquity <= 0.0 || config.warmUpBars < 0 || config.startIndex < 0) {
-            return failure(ExecutionStatus.INSUFFICIENT_DATA, listOf("No candles, non-positive equity, or invalid start/warm-up"))
+        if (candles.isEmpty() || !config.initialEquity.isFinite() || config.initialEquity <= 0.0 || config.warmUpBars < 0 || config.startIndex < 0) {
+            return failure(ExecutionStatus.INSUFFICIENT_DATA, listOf("No candles, non-positive/non-finite equity, or invalid start/warm-up"))
+        }
+        val configuredRiskPct = config.riskPerTradePct
+        if (configuredRiskPct != null && (!configuredRiskPct.isFinite() || configuredRiskPct <= 0.0 || configuredRiskPct > 100.0)) {
+            return failure(ExecutionStatus.INVALID_STRATEGY, listOf("riskPerTradePct must be finite and in (0,100]"))
         }
         val end = (config.endIndex ?: candles.lastIndex).coerceIn(0, candles.lastIndex)
         val start = config.startIndex.coerceIn(0, candles.lastIndex)
@@ -134,7 +138,10 @@ class SharedExecutionEngine(
             )
         }
 
-        val riskPct = (config.riskPerTradePct ?: strategy.riskRequirements.maxRiskPerTradePercent).coerceAtLeast(0.0)
+        val riskPct = config.riskPerTradePct ?: strategy.riskRequirements.maxRiskPerTradePercent
+        if (!riskPct.isFinite() || riskPct <= 0.0 || riskPct > 100.0) {
+            return failure(ExecutionStatus.INVALID_STRATEGY, listOf("Strategy risk per trade must be finite and in (0,100]"))
+        }
         if (management.partialExitAtR != null && management.partialExitFraction <= 0.0) {
             warnings.add("Partial exit R is configured without a positive partialExitFraction; no partial exit will be taken.")
         }
@@ -203,11 +210,15 @@ class SharedExecutionEngine(
             return qty
         }
 
+        fun filledEntryQty(pos: OpenPosition): Double = pos.fills.filter { it.side == "ENTRY" }.sumOf { it.quantity }
+
         fun finalizeTrade(pos: OpenPosition, index: Int, reason: String, exitDetail: String) {
             val swap = pos.swapCost
             val totalCosts = pos.commission + pos.spreadCost + pos.slippageCost + swap
             val net = pos.realizedGross - totalCosts
             equity += net
+            val filledQty = filledEntryQty(pos)
+            val actualRiskAmount = pos.riskPerUnit * filledQty
             val maeR = if (pos.riskPerUnit > 0.0) {
                 if (pos.direction == Direction.LONG) (pos.worstPrice - pos.avgEntryPrice) / pos.riskPerUnit else (pos.avgEntryPrice - pos.bestPrice) / pos.riskPerUnit
             } else null
@@ -232,16 +243,16 @@ class SharedExecutionEngine(
                     initialStopPrice = pos.initialStop,
                     finalStopPrice = pos.stop,
                     targetPrice = pos.target,
-                    quantity = pos.intendedQty,
+                    quantity = filledQty,
                     riskPerUnit = pos.riskPerUnit,
-                    initialRiskAmount = pos.plannedRiskAmount,
+                    initialRiskAmount = actualRiskAmount,
                     grossPnl = pos.realizedGross,
                     commission = pos.commission,
                     spreadCost = pos.spreadCost,
                     slippageCost = pos.slippageCost,
                     swapCost = swap,
                     netPnl = net,
-                    rMultiple = if (pos.plannedRiskAmount > 0.0) net / pos.plannedRiskAmount else 0.0,
+                    rMultiple = if (actualRiskAmount > 0.0) net / actualRiskAmount else 0.0,
                     exitReason = reason,
                     ambiguousIntrabar = pos.ambiguous,
                     intrabarAssumption = SharedExecutionResult.INTRABAR_NOTE,
@@ -611,10 +622,10 @@ class SharedExecutionEngine(
                 quantity = leftover.qty,
                 remainingUnfilled = leftover.remainingUnfilled,
                 riskPerUnit = leftover.riskPerUnit,
-                plannedRiskAmount = leftover.plannedRiskAmount,
+                plannedRiskAmount = leftover.riskPerUnit * filledEntryQty(leftover),
                 currentPrice = endBar.close,
                 unrealizedPnl = grossUnrealized,
-                unrealizedR = if (leftover.plannedRiskAmount > 0.0) grossUnrealized / leftover.plannedRiskAmount else 0.0,
+                unrealizedR = if (leftover.riskPerUnit * filledEntryQty(leftover) > 0.0) grossUnrealized / (leftover.riskPerUnit * filledEntryQty(leftover)) else 0.0,
                 barsHeld = leftover.barsHeld,
                 entryRegime = leftover.entryRegime,
                 partialExitDone = leftover.partialExitDone,
