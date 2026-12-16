@@ -1,0 +1,463 @@
+package com.fot.app
+
+import com.fot.core.charts.drawing.DrawingAnchor
+import com.fot.core.charts.drawing.DrawingTool
+import com.fot.core.charts.engine.ChartMode
+import com.fot.core.charts.engine.ChartPaneLayout
+import com.fot.core.charts.engine.ChartType
+import com.fot.core.charts.orderflow.OrderFlowAvailability
+import com.fot.core.charts.template.ChartLayers
+import com.fot.core.charts.template.TemplateOutcome
+import com.fot.core.fixtures.SyntheticFixtures
+import com.fot.core.intelligence.AiLayer
+import com.fot.core.model.Timeframe
+import com.fot.core.strategy.backtest.BacktestStatus
+import com.fot.feature.workspace.terminal.TerminalController
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36])
+class TerminalControllerTest {
+    @get:Rule
+    val temp = TemporaryFolder()
+
+    private fun controller(dir: java.io.File = temp.newFolder()): TerminalController =
+        TerminalController(filesDir = dir, persist = true)
+
+    @Test
+    fun focusAndWorkspaceModesShareOneChartStateAndRestoreAfterRestart() {
+        val dir = temp.newFolder()
+        val c = controller(dir)
+        assertEquals(ChartMode.FOCUS, c.state.mode)
+        c.updateActivePane(instrumentId = "XAUUSD", timeframeLabel = "4H", chartType = ChartType.HEIKIN_ASHI)
+        c.setLayout(ChartPaneLayout.TWO_HORIZONTAL)
+        c.addIndicator("ema")
+        c.setMode(ChartMode.WORKSPACE)
+        c.setActivePane(0)
+        // Same state object and values across mode switch.
+        assertEquals(ChartMode.WORKSPACE, c.state.mode)
+        assertEquals("XAUUSD", c.state.activePane().instrumentId)
+        assertEquals("4H", c.state.activePane().timeframeLabel)
+        assertEquals(ChartType.HEIKIN_ASHI, c.state.activePane().chartType)
+        assertEquals(ChartPaneLayout.TWO_HORIZONTAL, c.state.layout)
+        assertEquals(listOf("ema"), c.state.activePane().indicators.map { it.indicatorId })
+        c.setMode(ChartMode.FOCUS)
+        assertEquals("XAUUSD", c.state.activePane().instrumentId)
+        assertEquals(listOf("ema"), c.state.activePane().indicators.map { it.indicatorId })
+
+        // Restart: a new controller restores the persisted session.
+        c.setMode(ChartMode.WORKSPACE)
+        val restored = controller(dir)
+        assertEquals(ChartMode.WORKSPACE, restored.state.mode)
+        assertEquals("XAUUSD", restored.state.activePane().instrumentId)
+        assertEquals("4H", restored.state.activePane().timeframeLabel)
+        assertEquals(ChartPaneLayout.TWO_HORIZONTAL, restored.state.layout)
+        assertEquals(listOf("ema"), restored.state.activePane().indicators.map { it.indicatorId })
+    }
+
+    @Test
+    fun syntheticMarketDataNeverClaimsLiveAndIsLabelled() {
+        val c = controller()
+        val pane = c.state.activePane()
+        val snapshot = c.snapshotFor(pane)
+        assertTrue(snapshot.isSynthetic)
+        assertEquals("NOT CONFIGURED", snapshot.liveStatusLabel)
+        assertEquals("SYNTHETIC DEMO FEED", snapshot.statusBadge)
+        assertFalse(snapshot.statusBadge.contains("LIVE", ignoreCase = true))
+        assertTrue(snapshot.candles.isNotEmpty())
+        assertNull("Synthetic provider must not fabricate bid/ask", snapshot.quote)
+        assertTrue(c.snapshotFor(pane.copy(instrumentId = "NAS100")).isSynthetic)
+    }
+
+    @Test
+    fun indicatorsAddConfigureToggleAndRemoveOnActivePane() {
+        val c = controller()
+        c.addIndicator("ema")
+        c.addIndicator("rsi")
+        c.addIndicator("bollinger")
+        val pane = c.state.activePane()
+        assertEquals(listOf("ema", "rsi", "bollinger"), pane.indicators.map { it.indicatorId })
+        val emaResult = c.indicatorResult(pane, pane.indicators.first { it.indicatorId == "ema" })
+        assertNotNull(emaResult)
+        assertTrue(emaResult!!.outputs.isNotEmpty())
+        val rsiResult = c.indicatorResult(pane, pane.indicators.first { it.indicatorId == "rsi" })
+        assertNotNull(rsiResult)
+        assertEquals(240, rsiResult!!.outputs.first().values.size)
+        assertNull("Warm-up values must stay null", rsiResult.outputs.first().values[0])
+
+        c.updateIndicatorParam("rsi", "period", 21.0)
+        assertEquals(21.0, c.state.activePane().indicators.first { it.indicatorId == "rsi" }.params["period"])
+
+        c.toggleIndicatorVisible("rsi")
+        assertFalse(c.state.activePane().indicators.first { it.indicatorId == "rsi" }.visible)
+        c.setIndicatorVisible("rsi", true)
+        assertTrue(c.state.activePane().indicators.first { it.indicatorId == "rsi" }.visible)
+
+        // Indicators are independent per pane.
+        c.setLayout(ChartPaneLayout.TWO_VERTICAL)
+        c.setActivePane(1)
+        c.addIndicator("atr")
+        assertEquals(listOf("atr"), c.state.pane(1)!!.indicators.map { it.indicatorId })
+        assertEquals(3, c.state.pane(0)!!.indicators.size)
+
+        c.setActivePane(0)
+        c.removeIndicator("bollinger")
+        assertEquals(listOf("ema", "rsi"), c.state.activePane().indicators.map { it.indicatorId })
+    }
+
+    @Test
+    fun chartTypeTransformsAreAvailableForEveryChartType() {
+        val c = controller()
+        ChartType.entries.forEach { type ->
+            c.updateActivePane(chartType = type)
+            assertEquals(type, c.state.activePane().chartType)
+        }
+        c.updateActivePane(chartType = ChartType.HEIKIN_ASHI)
+        c.addIndicator("ema")
+        // Heikin-Ashi is flagged provisional by the transform.
+        val transformed = com.fot.core.charts.engine.ChartSeriesTransforms.transform(c.candlesFor(0), ChartType.HEIKIN_ASHI)
+        assertTrue(transformed.isProvisional)
+        assertTrue(transformed.notes.isNotEmpty())
+        val renko = com.fot.core.charts.engine.ChartSeriesTransforms.transform(c.candlesFor(0), ChartType.RENKO)
+        assertTrue(renko.notes.any { it.contains("closing prices") || it.contains("closing") })
+    }
+
+    @Test
+    fun aiAnalysisIsDeterministicStructuredTraceableAndNeverActionable() {
+        val c = controller()
+        val pane = c.state.activePane()
+        val analysis = c.analysisFor(pane)
+        val again = c.analysisFor(pane)
+        assertEquals(analysis.analysisId, again.analysisId)
+        assertEquals(analysis.finalDecision, again.finalDecision)
+        assertTrue(analysis.finalDecision.name == "WAIT" || analysis.finalDecision.name == "NO_DECISION")
+        assertFalse(analysis.actionableForLiveTrading)
+        assertFalse(analysis.provenance.isAiModelOutput)
+        assertTrue(analysis.provenance.isSyntheticInput)
+        assertNull(analysis.confidence.estimatedWinProbability)
+        assertNull(analysis.confidence.modelConfidence)
+        assertTrue(analysis.provenance.providerLabel.contains("deterministic", ignoreCase = true) || analysis.provenance.providerLabel.contains("rules", ignoreCase = true))
+        assertEquals(3, analysis.hypotheses.size)
+        assertEquals(setOf("BULLISH", "BEARISH", "SIDEWAYS_NO_TRADE"), analysis.hypotheses.map { it.kind.name }.toSet())
+        analysis.hypotheses.forEach { scenario ->
+            assertTrue(scenario.thesis.isNotBlank())
+            assertTrue(scenario.invalidation.description.isNotBlank())
+            assertNull("Win probability requires calibration evidence", scenario.estimatedWinProbability)
+        }
+        assertTrue(analysis.roleRuns.size in 1..17)
+        analysis.overlays.forEach { overlay ->
+            assertEquals(analysis.analysisId, overlay.analysisId)
+            assertTrue(overlay.expirationEpochMs > 0)
+        }
+        assertTrue(analysis.riskDecision.hasVetoAuthority)
+
+        // AI overlay layers are off by default and toggle independently.
+        assertFalse(c.aiLayerVisible(AiLayer.SCENARIO_REGIONS))
+        assertFalse(c.aiLayerVisible(AiLayer.KEY_LEVELS))
+        c.toggleLayer(ChartLayers.AI_SCENARIO_REGIONS)
+        assertTrue(c.aiLayerVisible(AiLayer.SCENARIO_REGIONS))
+        assertFalse(c.aiLayerVisible(AiLayer.KEY_LEVELS))
+        c.toggleAiLayer(AiLayer.KEY_LEVELS)
+        assertTrue(c.aiLayerVisible(AiLayer.KEY_LEVELS))
+        c.toggleAiLayer(AiLayer.KEY_LEVELS)
+        assertFalse(c.aiLayerVisible(AiLayer.KEY_LEVELS))
+    }
+
+    @Test
+    fun smcAndOrderFlowAreHonestAboutCapabilitiesAndHeuristicLabels() {
+        val c = controller()
+        val pane = c.state.activePane()
+        val smc = c.smcEvidenceFor(pane)
+        assertTrue("Expected some deterministic SMC structure events", smc.isNotEmpty())
+        smc.forEach { ev ->
+            assertTrue(ev.ruleText.isNotBlank())
+            assertTrue(ev.evidence.isNotEmpty())
+            assertTrue(ev.timeframeNote.isNotBlank())
+            assertTrue(ev.ruleId.isNotBlank())
+        }
+        val flow = c.orderFlowFor(pane)
+        assertNotNull(flow)
+        val caps = flow!!.capabilities.associateBy { it.id }
+        assertEquals(OrderFlowAvailability.AVAILABLE_OHLCV_APPROXIMATION, caps.getValue("volume_profile").availability)
+        assertTrue(caps.getValue("vwap").approximation)
+        assertEquals(OrderFlowAvailability.NOT_AVAILABLE, caps.getValue("delta").availability)
+        assertEquals(OrderFlowAvailability.NOT_AVAILABLE, caps.getValue("footprint").availability)
+        assertEquals(OrderFlowAvailability.NOT_AVAILABLE, caps.getValue("market_depth").availability)
+        assertNotNull(flow.profile)
+        assertNotNull(flow.profile!!.pointOfControl)
+        assertTrue(flow.approximationNote.contains("OHLCV", ignoreCase = true))
+        assertTrue(c.volumeSemanticsLabel(pane).contains("Synthetic fixture volume"))
+        assertTrue(flow.unavailableLayers.contains("Delta"))
+    }
+
+    @Test
+    fun replayHidesFutureDataFromChartIndicatorsAndAnalysis() {
+        val c = controller()
+        val pane = c.state.activePane()
+        val fullCount = c.candlesFor(0, pane).size
+        assertEquals(240, fullCount)
+        val fullAnalysis = c.analysisFor(pane)
+        c.toggleReplay()
+        val replayIndex = c.state.replayIndex
+        assertNotNull(replayIndex)
+        assertTrue(replayIndex!! < fullCount - 1)
+        val replayCount = c.candlesFor(0, pane).size
+        assertEquals(replayIndex + 1, replayCount)
+        assertTrue(c.replayLabel().contains("future bars hidden"))
+        val replayAnalysis = c.analysisFor(pane)
+        assertEquals(replayIndex, replayAnalysis.provenance.candleEndIndex)
+        assertNotEquals(fullAnalysis.provenance.candleEndIndex, replayAnalysis.provenance.candleEndIndex)
+        assertNotEquals(fullAnalysis.analysisId, replayAnalysis.analysisId)
+
+        val before = c.state.replayIndex
+        c.stepReplay(-1)
+        assertTrue(c.state.replayIndex!! < before!!)
+        assertEquals(c.state.replayIndex!! + 1, c.candlesFor(0, pane).size)
+        c.stepReplay(1)
+        assertEquals(before, c.state.replayIndex)
+        c.exitReplay()
+        assertNull(c.state.replayIndex)
+        assertEquals(fullCount, c.candlesFor(0, pane).size)
+    }
+
+    @Test
+    fun drawingsSelectMoveResizeLockUndoRedoPersistAndRespectSharedScope() {
+        val dir = temp.newFolder()
+        val c = controller(dir)
+        val candles = c.candlesFor(0)
+        val a = DrawingAnchor(candles[200].openTimeEpochMs, candles[200].low)
+        val b = DrawingAnchor(candles[215].openTimeEpochMs, candles[215].high)
+        val trend = c.addDrawing(0, DrawingTool.TRENDLINE, listOf(a, b))
+        assertNotNull(trend)
+        assertEquals(1, c.drawingObjects(0).size)
+        assertEquals(trend!!.id, c.state.selectedDrawingId)
+        assertNull("Active tool clears after placement", c.state.activeDrawingTool)
+
+        val originalTime = trend.anchors[0].timeMs
+        val originalPrice = trend.anchors[0].price
+        assertTrue(c.nudgeSelectedDrawing(0, 2, 3))
+        val moved = c.drawingById(0, trend.id)!!
+        assertEquals(originalTime + 2 * c.barMs(), moved.anchors[0].timeMs)
+        assertEquals(originalPrice + 3 * c.priceStep(), moved.anchors[0].price, 1e-12)
+
+        assertTrue(c.nudgeSelectedAnchor(0, 1, -1, 1))
+        val resized = c.drawingById(0, trend.id)!!
+        // The whole drawing moved +3 price steps first; anchor 2 then moves +1 more.
+        assertEquals(b.price + 4 * c.priceStep(), resized.anchors[1].price, 1e-12)
+
+        assertTrue(c.setSelectedDrawingLabel(0, "Entry trend"))
+        assertTrue(c.cycleSelectedDrawingColor(0))
+        assertNotNull(c.drawingById(0, trend.id)!!.style.colorToken)
+
+        assertTrue(c.toggleSelectedLock(0))
+        assertFalse("Locked drawings must not move", c.nudgeSelectedDrawing(0, 1, 0))
+        assertFalse("Locked drawings must not delete", c.deleteSelectedDrawing(0))
+        assertTrue(c.toggleSelectedLock(0))
+
+        assertTrue(c.duplicateSelectedDrawing(0))
+        assertEquals(2, c.drawingObjects(0).size)
+        assertTrue(c.undoDrawing(0))
+        assertEquals(1, c.drawingObjects(0).size)
+        assertTrue(c.redoDrawing(0))
+        assertEquals(2, c.drawingObjects(0).size)
+        c.selectDrawing(0, c.drawingObjects(0).last().id)
+        assertTrue(c.toggleSelectedHidden(0))
+        assertTrue(c.drawingById(0, c.state.selectedDrawingId)!!.hidden)
+        assertTrue(c.deleteSelectedDrawing(0))
+        assertEquals(1, c.drawingObjects(0).size)
+
+        // Persistence across a restart.
+        val restored = controller(dir)
+        assertEquals(1, restored.drawingObjects(0).size)
+        assertEquals(c.drawingObjects(0).first().anchors, restored.drawingObjects(0).first().anchors)
+
+        // Independent drawings per pane when shared drawings are disabled.
+        restored.toggleSharedDrawings()
+        restored.setLayout(ChartPaneLayout.TWO_VERTICAL)
+        restored.setActivePane(1)
+        assertNotEquals(restored.drawingGroupKey(0), restored.drawingGroupKey(1))
+    }
+
+    @Test
+    fun multiChartLinksLayoutCrosshairAndViewportBehave() {
+        val c = controller()
+        c.setLayout(ChartPaneLayout.FOUR)
+        assertEquals(4, c.state.panes.size)
+        c.setActivePane(1)
+        assertTrue(c.state.linkedSymbol)
+        c.updateActivePane(instrumentId = "NAS100")
+        assertEquals(4, c.state.panes.count { it.instrumentId == "NAS100" })
+        c.updateActivePane(timeframeLabel = "15M")
+        assertEquals(4, c.state.panes.count { it.timeframeLabel == "15M" })
+        // Independent chart type does not leak to other panes.
+        c.updateActivePane(chartType = ChartType.LINE)
+        assertEquals(ChartType.LINE, c.state.pane(1)!!.chartType)
+        assertEquals(ChartType.CANDLESTICK, c.state.pane(0)!!.chartType)
+
+        // Linked crosshair synchronizes across panes.
+        c.setCrosshair(1, 42)
+        assertEquals(42, c.crosshairForPane(0))
+        assertEquals(42, c.crosshairForPane(3))
+        // Independent crosshair when the link is off.
+        c.toggleLinkCrosshair()
+        c.setCrosshair(1, 17)
+        assertEquals(17, c.crosshairForPane(1))
+        assertNull(c.crosshairForPane(0))
+        c.toggleLinkCrosshair()
+
+        // Pan / zoom clamp within the series and keep the viewport valid.
+        val pane = c.state.activePane()
+        val total = c.candlesFor(1, pane).size
+        val initial = c.viewportFor(1, pane, total)
+        c.panViewport(1, pane, total, 400)
+        assertEquals(total, c.viewportFor(1, pane, total).firstVisibleIndex + c.viewportFor(1, pane, total).visibleCount)
+        c.panViewport(1, pane, total, -1000)
+        assertEquals(0, c.viewportFor(1, pane, total).firstVisibleIndex)
+        c.zoomViewport(1, pane, total, 0.5)
+        assertTrue(c.viewportFor(1, pane, total).visibleCount < initial.visibleCount)
+        c.resetViewport(1, pane, total)
+        assertEquals(initial.visibleCount, c.viewportFor(1, pane, total).visibleCount)
+
+        // Layout reduction keeps active index valid.
+        c.setActivePane(3)
+        c.setLayout(ChartPaneLayout.TWO_HORIZONTAL)
+        assertEquals(2, c.state.panes.size)
+        assertTrue(c.state.activePaneIndex in c.state.panes.indices)
+    }
+
+    @Test
+    fun layerVisibilityOrderingPersistsInSession() {
+        val dir = temp.newFolder()
+        val c = controller(dir)
+        assertFalse(c.isLayerVisible(ChartLayers.SMC_EVIDENCE))
+        c.toggleLayer(ChartLayers.SMC_EVIDENCE)
+        assertTrue(c.isLayerVisible(ChartLayers.SMC_EVIDENCE))
+        val firstBefore = c.layers.order.first()
+        c.moveLayer(firstBefore, moveUp = false)
+        assertNotEquals(firstBefore, c.layers.order.first())
+        c.adjustPriceStretch(-0.5f)
+        assertEquals(0.5f, c.priceStretch)
+
+        val restored = controller(dir)
+        assertTrue(restored.isLayerVisible(ChartLayers.SMC_EVIDENCE))
+        assertEquals(c.layers.order, restored.layers.order)
+    }
+
+    @Test
+    fun templatesApplySavePersistEditBuiltInsAndRestoreDefaultsWithoutTouchingUserTemplates() {
+        val dir = temp.newFolder()
+        val c = controller(dir)
+        assertEquals("Clean Price Action", c.templateName())
+        val examples = c.templates()
+        assertEquals(5, examples.count { it.isBuiltIn })
+        assertEquals(setOf("Clean Price Action", "ICT Pro", "Quant Flow", "AI Intelligence", "Multi-Timeframe Analysis"), examples.filter { it.isBuiltIn }.map { it.name }.toSet())
+
+        assertTrue(c.applyTemplateById("builtin.ict_pro"))
+        assertEquals("builtin.ict_pro", c.state.templateId)
+        assertEquals(ChartMode.WORKSPACE, c.state.mode)
+        assertTrue(c.isLayerVisible(ChartLayers.SMC_EVIDENCE))
+        assertTrue(c.state.activePane().indicators.isNotEmpty())
+
+        // Edit built-in example (allowed) and persist.
+        val edited = c.templateRepo.update("builtin.ict_pro") { it.copy(description = "Edited built-in description") }
+        assertTrue(edited is TemplateOutcome.Ok)
+        c.notifyTemplatesChanged()
+        assertTrue(c.templateById("builtin.ict_pro")!!.description.contains("Edited"))
+
+        // Save current chart as a user template.
+        c.addIndicator("vwap")
+        val savedOutcome = c.saveCurrentAsTemplate("My Desk Layout", "Saved from chart")
+        assertTrue(savedOutcome is TemplateOutcome.Ok)
+        val saved = (savedOutcome as TemplateOutcome.Ok).value
+        assertFalse(saved.isBuiltIn)
+        assertEquals("vwap", saved.indicators.last().indicatorId)
+        assertTrue(saved.id.startsWith("user."))
+
+        // Export / import round-trip with validation.
+        val exported = c.templateRepo.exportTemplate(saved.id)
+        assertTrue(exported is TemplateOutcome.Ok)
+        val imported = c.templateRepo.importTemplate((exported as TemplateOutcome.Ok).value)
+        assertTrue(imported is TemplateOutcome.Ok)
+        assertTrue(c.templateRepo.importTemplate("{not valid json").let { it is TemplateOutcome.Error })
+
+        // Delete with confirmation guard.
+        assertTrue(c.templateRepo.delete(saved.id, confirmed = false) is TemplateOutcome.Error)
+        assertTrue(c.templateRepo.delete(saved.id, confirmed = true) is TemplateOutcome.Ok)
+        assertNull(c.templateById(saved.id))
+
+        // Restart restores edits and user templates were never overwritten during restoreDefaults.
+        c.saveCurrentAsTemplate("Kept User Template", "Must survive restore")
+        val restored = controller(dir)
+        assertTrue(restored.templateById("builtin.ict_pro")!!.description.contains("Edited"))
+        assertNotNull(restored.templates().firstOrNull { it.name == "Kept User Template" })
+        val restoredCount = restored.templateRepo.restoreDefaults()
+        assertTrue(restoredCount >= 5)
+        restored.notifyTemplatesChanged()
+        assertFalse(restored.templateById("builtin.ict_pro")!!.description.contains("Edited"))
+        assertNotNull("User template must survive restoreDefaults", restored.templates().firstOrNull { it.name == "Kept User Template" })
+    }
+
+    @Test
+    fun strategyBacktestWalkForwardAndVisualBuilderSaveDraftVersions() {
+        val c = controller()
+        val catalog = c.strategies()
+        assertEquals(15, catalog.size)
+        assertTrue(catalog.all { it.syntheticResearchOnly })
+        assertTrue(catalog.all { it.lifecycle == com.fot.core.strategy.model.StrategyLifecycle.DRAFT || it.lifecycle == com.fot.core.strategy.model.StrategyLifecycle.CANDIDATE || it.lifecycle == com.fot.core.strategy.model.StrategyLifecycle.BACKTEST })
+
+        c.selectStrategy("trend.ma_adx_pullback")
+        c.runBacktest("trend.ma_adx_pullback")
+        assertNull(c.strategyError)
+        val result = c.backtest
+        assertNotNull(result)
+        assertEquals(BacktestStatus.OK, result!!.report.status)
+        assertTrue(result.report.lookAheadGuard)
+        assertTrue(result.report.syntheticResearchOnly)
+        assertTrue(result.report.note.isNotBlank())
+        val metrics = result.report.metrics!!
+        assertTrue(metrics.sampleSize > 0)
+        assertEquals(result.report.trades.size, metrics.tradeCount)
+
+        c.runWalkForward("trend.ma_adx_pullback")
+        val wf = c.walkForward
+        assertNotNull(wf)
+        assertTrue(wf!!.windows.isNotEmpty())
+        assertTrue(wf.lookAheadGuard)
+        assertTrue(wf.syntheticResearchOnly)
+
+        // Visual builder: no arbitrary code, typed rule tree, DRAFT + versioned.
+        c.updateBuilderDraft { it.copy(name = "Builder RSI Reversion", indicatorId = "rsi", entryMode = "INDICATOR_BELOW", threshold = 35.0, stopPercent = 2.0, targetRR = 1.5, riskPercent = 0.5) }
+        c.buildCustomStrategyFromDraft()
+        assertEquals(1, c.customStrategies.size)
+        val first = c.customStrategies.first()
+        assertEquals("DRAFT", first.lifecycle.name)
+        assertEquals("1.0.1", first.version)
+        assertTrue(first.id.startsWith("user.builder."))
+        assertTrue(c.builderMessage!!.contains("DRAFT"))
+        assertNotNull(c.backtest)
+        assertEquals(first.id, c.backtest!!.strategy.id)
+
+        c.buildCustomStrategyFromDraft()
+        assertEquals(2, c.customStrategies.size)
+        val second = c.customStrategies.last()
+        assertEquals("1.0.2", second.version)
+        assertEquals(first.id, second.parentVersionId)
+        assertNotEquals(first.id, second.id)
+        assertEquals(3, c.backtestHistory.size) // catalog run + two builder versions
+
+        // Built strategies remain DRAFT; promotion is not reachable in demo.
+        assertTrue(c.customStrategies.all { it.lifecycle.name == "DRAFT" })
+        assertTrue(c.customStrategies.all { it.ownerApproval == null })
+    }
+}

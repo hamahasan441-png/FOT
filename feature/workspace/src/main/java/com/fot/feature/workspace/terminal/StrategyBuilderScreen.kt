@@ -1,0 +1,322 @@
+package com.fot.feature.workspace.terminal
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.fot.core.designsystem.components.FotBadge
+import com.fot.core.designsystem.components.FotButton
+import com.fot.core.designsystem.components.FotButtonSize
+import com.fot.core.designsystem.components.FotButtonVariant
+import com.fot.core.designsystem.components.FotCard
+import com.fot.core.designsystem.components.FotFilterChip
+import com.fot.core.designsystem.components.FotSectionHeader
+import com.fot.core.designsystem.components.FotTextField
+import com.fot.core.designsystem.components.FotTone
+import com.fot.core.designsystem.theme.FotTheme
+import com.fot.core.strategy.model.StrategyCategory
+import com.fot.core.strategy.model.StrategyLifecycle
+import java.util.Locale
+
+/**
+ * Visual strategy builder + research backtest workspace. Rules are composed in the typed strategy
+ * DSL (operands, operators, rule trees); no arbitrary user code is executed. Every saved variant is
+ * a DRAFT version; promotion requires evidence, risk validation, test reports and owner approval.
+ */
+@Composable
+fun StrategyBuilderScreen(
+    controller: TerminalController,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = FotTheme.colors
+    val draft = controller.builderDraft
+    val indicators = controller.builderIndicatorOptions()
+    val selectedIndicator = indicators.firstOrNull { it.id == draft.indicatorId }
+    var showDetail by remember { mutableStateOf(false) }
+    val priceCrossMode = draft.entryMode in setOf("CROSSES_ABOVE", "CROSSES_BELOW", "ABOVE", "BELOW")
+    val thresholdStep = when (draft.indicatorId) {
+        "rsi", "cci", "williams_r" -> 5.0
+        "zscore" -> 0.5
+        "stochastic" -> 5.0
+        else -> 1.0
+    }
+    val ruleModes = controller.builderRuleModes()
+    val modeLabel = ruleModes.firstOrNull { it.first == draft.entryMode }?.second ?: draft.entryMode
+    val selected = controller.selectedStrategy()
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .background(colors.canvas)
+            .verticalScroll(rememberScrollState())
+            .padding(10.dp)
+            .testTag("strategy_builder_screen"),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            FotButton(text = "Back", onClick = onBack, variant = FotButtonVariant.GHOST, size = FotButtonSize.SMALL, testTag = "builder_back")
+            Spacer(Modifier.width(8.dp))
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Strategy Builder", color = colors.textPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                    FotBadge(text = "SYNTHETIC RESEARCH ONLY", tone = FotTone.WARNING)
+                }
+                Text("Typed rule DSL · DRAFT versions · synthetic backtests", color = colors.textMuted, fontSize = 9.5.sp)
+            }
+        }
+
+        TerminalCard(modifier = Modifier.fillMaxWidth().padding(top = 0.dp), padding = 8.dp) {
+            Text("Lifecycle gates", color = colors.textPrimary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+            Text(
+                StrategyLifecycle.entries.joinToString(" → ") { it.name } + "  (plus REJECTED / ARCHIVED retention)",
+                color = colors.textSecondary,
+                fontSize = 8.5.sp,
+                modifier = Modifier.padding(top = 2.dp),
+            )
+            Text(
+                "Promotion requires evidence, immutable version, test report, risk validation, owner approval and rollback capability. In synthetic demo mode the maximum reachable state is DRAFT; promotions are blocked.",
+                color = colors.warning,
+                fontSize = 8.5.sp,
+                modifier = Modifier.padding(top = 2.dp),
+            )
+        }
+
+        // ------------------------------------------------------------ builder form
+        TerminalCard(modifier = Modifier.fillMaxWidth().testTag("builder_form"), padding = 8.dp, borderColor = colors.primary.copy(alpha = 0.4f)) {
+            Text("Visual rule builder", color = colors.textPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            FotTextField(
+                value = draft.name,
+                onValueChange = { value -> controller.updateBuilderDraft { it.copy(name = value.take(48)) } },
+                label = "Strategy name",
+                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                testTag = "builder_name",
+            )
+            Text("Category", color = colors.textMuted, fontSize = 8.5.sp, modifier = Modifier.padding(top = 4.dp))
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                StrategyCategory.entries.forEach { category ->
+                    FotFilterChip(
+                        text = category.name.lowercase().replace('_', ' '),
+                        selected = draft.category == category,
+                        onClick = { controller.updateBuilderDraft { it.copy(category = category) } },
+                        testTag = "builder_category_${category.name}",
+                    )
+                }
+            }
+            Text("Indicator (entry/exit dependency)", color = colors.textMuted, fontSize = 8.5.sp, modifier = Modifier.padding(top = 4.dp))
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                indicators.forEach { meta ->
+                    FotFilterChip(
+                        text = meta.name,
+                        selected = draft.indicatorId == meta.id,
+                        onClick = { controller.updateBuilderDraft { it.copy(indicatorId = meta.id) } },
+                        testTag = "builder_indicator_${meta.id}",
+                    )
+                }
+            }
+            if (selectedIndicator != null) {
+                Text(
+                    "${selectedIndicator.description} Warm-up ${selectedIndicator.warmUpBars} bars · params ${selectedIndicator.params.joinToString { "${it.key}=${it.defaultValue}" }} · outputs ${selectedIndicator.outputs.joinToString { it.key }}",
+                    color = colors.textMuted,
+                    fontSize = 8.5.sp,
+                    modifier = Modifier.padding(top = 2.dp),
+                )
+            }
+            Text("Entry rule (exit uses the inverse condition)", color = colors.textMuted, fontSize = 8.5.sp, modifier = Modifier.padding(top = 4.dp))
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                ruleModes.forEach { (mode, label) ->
+                    FotFilterChip(
+                        text = label.substringBefore(" ("),
+                        selected = draft.entryMode == mode,
+                        onClick = { controller.updateBuilderDraft { it.copy(entryMode = mode) } },
+                        testTag = "builder_mode_$mode",
+                    )
+                }
+            }
+            Text(modeLabel, color = colors.textSecondary, fontSize = 9.sp, modifier = Modifier.padding(top = 2.dp))
+            if (!priceCrossMode) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 2.dp)) {
+                    Text("Threshold: ${"%.2f".format(Locale.US, draft.threshold)}", color = colors.textSecondary, fontSize = 9.5.sp, modifier = Modifier.weight(1f).testTag("builder_threshold_value"))
+                    FotButton(text = "−", onClick = { controller.updateBuilderDraft { it.copy(threshold = it.threshold - thresholdStep) } }, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "builder_threshold_dec")
+                    Spacer(Modifier.width(4.dp))
+                    FotButton(text = "+", onClick = { controller.updateBuilderDraft { it.copy(threshold = it.threshold + thresholdStep) } }, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "builder_threshold_inc")
+                }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 2.dp)) {
+                Text("Stop loss: ${"%.2f".format(Locale.US, draft.stopPercent)}%", color = colors.textSecondary, fontSize = 9.5.sp, modifier = Modifier.weight(1f).testTag("builder_stop_value"))
+                FotButton(text = "−", onClick = { controller.updateBuilderDraft { it.copy(stopPercent = (it.stopPercent - 0.25).coerceAtLeast(0.25)) } }, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "builder_stop_dec")
+                Spacer(Modifier.width(4.dp))
+                FotButton(text = "+", onClick = { controller.updateBuilderDraft { it.copy(stopPercent = it.stopPercent + 0.25) } }, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "builder_stop_inc")
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 2.dp)) {
+                Text("Target: ${"%.2f".format(Locale.US, draft.targetRR)}R reward:risk", color = colors.textSecondary, fontSize = 9.5.sp, modifier = Modifier.weight(1f).testTag("builder_target_value"))
+                FotButton(text = "−", onClick = { controller.updateBuilderDraft { it.copy(targetRR = (it.targetRR - 0.25).coerceAtLeast(0.5)) } }, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "builder_target_dec")
+                Spacer(Modifier.width(4.dp))
+                FotButton(text = "+", onClick = { controller.updateBuilderDraft { it.copy(targetRR = it.targetRR + 0.25) } }, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "builder_target_inc")
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 2.dp)) {
+                Text("Risk per trade: ${"%.2f".format(Locale.US, draft.riskPercent)}% of equity", color = colors.textSecondary, fontSize = 9.5.sp, modifier = Modifier.weight(1f).testTag("builder_risk_value"))
+                FotButton(text = "−", onClick = { controller.updateBuilderDraft { it.copy(riskPercent = (it.riskPercent - 0.1).coerceAtLeast(0.1)) } }, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "builder_risk_dec")
+                Spacer(Modifier.width(4.dp))
+                FotButton(text = "+", onClick = { controller.updateBuilderDraft { it.copy(riskPercent = it.riskPercent + 0.1) } }, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "builder_risk_inc")
+            }
+            if (selectedIndicator != null) {
+                val outputKey = selectedIndicator.outputs.firstOrNull { it.key.contains("hist", ignoreCase = true) }?.key ?: selectedIndicator.outputs.first().key
+                Text(
+                    "Rule tree: entry = ${draft.entryMode}(${if (priceCrossMode) "close" else "${selectedIndicator.id}.$outputKey"}, ${if (priceCrossMode) "${selectedIndicator.id}.$outputKey" else "constant ${draft.threshold}"}) · exit = inverse · timeframe filter = all · regime filter = synthetic research only",
+                    color = colors.textMuted,
+                    fontSize = 8.5.sp,
+                    modifier = Modifier.padding(top = 4.dp).testTag("builder_rule_preview"),
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
+                FotButton(
+                    text = "Save DRAFT version & backtest",
+                    onClick = { controller.buildCustomStrategyFromDraft() },
+                    size = FotButtonSize.SMALL,
+                    testTag = "builder_save_button",
+                )
+                Text("Runs on ${controller.state.activePane().instrumentId} ${controller.state.activePane().timeframeLabel} synthetic candles", color = colors.textMuted, fontSize = 8.5.sp)
+            }
+            controller.builderMessage?.let { message ->
+                Text(message, color = colors.primary, fontSize = 9.sp, modifier = Modifier.padding(top = 3.dp).testTag("builder_message"))
+            }
+        }
+
+        // ------------------------------------------------------------ backtest result
+        controller.strategyError?.let { error -> Text(error, color = colors.warning, fontSize = 9.5.sp, modifier = Modifier.testTag("builder_error")) }
+        val backtest = controller.backtest
+        if (backtest != null) {
+            val report = backtest.report
+            TerminalCard(modifier = Modifier.fillMaxWidth().testTag("builder_backtest_result"), padding = 8.dp) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Backtest · ${backtest.strategy.name} v${backtest.strategy.version}", color = colors.textPrimary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                    FotBadge(text = report.status.name, tone = if (report.status.name == "OK") FotTone.BULL else FotTone.WARNING)
+                }
+                Text("${backtest.symbol} ${backtest.timeframeLabel} · lifecycle ${backtest.strategy.lifecycle.name} · engine ${report.engineVersion} · bars ${report.startIndex + 1}–${report.endIndex + 1} · look-ahead guard ${report.lookAheadGuard}", color = colors.textMuted, fontSize = 8.5.sp)
+                if (report.errors.isNotEmpty()) {
+                    Text(report.errors.joinToString("; "), color = colors.warning, fontSize = 9.sp, modifier = Modifier.padding(top = 2.dp))
+                }
+                report.metrics?.let { m ->
+                    Text(
+                        "Total return ${"%.2f%%".format(Locale.US, m.totalReturnPct)} · Max drawdown ${"%.2f%%".format(Locale.US, m.maxDrawdownPct)} · Win rate ${m.winRatePct?.let { "%.1f%%".format(Locale.US, it) } ?: "n/a"} · Profit factor ${m.profitFactor?.let { "%.2f".format(Locale.US, it) } ?: "n/a"} · Expectancy ${m.expectancyR?.let { "%.2fR".format(Locale.US, it) } ?: "n/a"} · Avg trade ${m.avgTradeR?.let { "%.2fR".format(Locale.US, it) } ?: "n/a"}",
+                        color = colors.textSecondary,
+                        fontSize = 9.sp,
+                        modifier = Modifier.padding(top = 3.dp),
+                    )
+                    Text("Trades ${m.tradeCount} · exposure ${"%.1f%%".format(Locale.US, m.exposurePct)} · sample size ${m.sampleSize} bars · costs: commission 5.0/trade + 0.02% slippage", color = colors.textMuted, fontSize = 8.5.sp)
+                }
+                Text(report.note, color = colors.textMuted, fontSize = 8.5.sp, modifier = Modifier.padding(top = 2.dp))
+                if (report.trades.isNotEmpty()) {
+                    Text("Trades (last ${minOf(5, report.trades.size)})", color = colors.textPrimary, fontSize = 9.5.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 4.dp))
+                    report.trades.takeLast(5).forEach { trade ->
+                        Text(
+                            "${trade.direction.name} entry ${"%.5f".format(Locale.US, trade.entryPrice)} → exit ${"%.5f".format(Locale.US, trade.exitPrice)} · stop ${"%.5f".format(Locale.US, trade.stopPrice)} · target ${"%.5f".format(Locale.US, trade.targetPrice)} · ${"%+.2fR".format(Locale.US, trade.rMultiple)} · ${trade.exitReason}",
+                            color = if (trade.netPnl >= 0) colors.bull else colors.bear,
+                            fontSize = 8.5.sp,
+                        )
+                    }
+                }
+            }
+        }
+
+        // ------------------------------------------------------------ walk-forward
+        val wf = controller.walkForward
+        if (wf != null) {
+            TerminalCard(modifier = Modifier.fillMaxWidth().testTag("builder_walkforward_result"), padding = 8.dp) {
+                Text("Walk-forward analysis", color = colors.textPrimary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                Text(
+                    "${wf.windows.size} rolling windows · evaluated ${wf.aggregate.evaluatedWindows} · OOS trades ${wf.aggregate.totalOutOfSampleTrades} · OOS win rate ${wf.aggregate.outOfSampleWinRatePct?.let { "%.1f%%".format(Locale.US, it) } ?: "n/a"} · compounded OOS return ${wf.aggregate.compoundedOutOfSampleReturnPct?.let { "%.2f%%".format(Locale.US, it) } ?: "n/a"} · worst OOS drawdown ${wf.aggregate.worstOutOfSampleDrawdownPct?.let { "%.2f%%".format(Locale.US, it) } ?: "n/a"}",
+                    color = colors.textSecondary,
+                    fontSize = 9.sp,
+                    modifier = Modifier.padding(top = 2.dp),
+                )
+                Text(wf.aggregate.note, color = colors.textMuted, fontSize = 8.5.sp)
+                Text("Look-ahead guard: ${wf.lookAheadGuard} · engine ${wf.engineVersion} · synthetic research only", color = colors.textMuted, fontSize = 8.5.sp)
+            }
+        }
+
+        // ------------------------------------------------------------ saved versions / catalog
+        FotSectionHeader(title = "Strategies & saved versions (${controller.strategies().size})", eyebrow = "SELECT · BACKTEST · COMPARE")
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            FotButton(text = "Run backtest for ${selected.name.take(22)}", onClick = { controller.runBacktest(selected.id) }, size = FotButtonSize.SMALL, testTag = "builder_run_backtest")
+            FotButton(text = "Walk-forward", onClick = { controller.runWalkForward(selected.id) }, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "builder_run_walkforward")
+            FotButton(text = if (showDetail) "Hide rules" else "Show rules", onClick = { showDetail = !showDetail }, variant = FotButtonVariant.GHOST, size = FotButtonSize.SMALL, testTag = "builder_toggle_detail")
+        }
+        controller.backtestHistory.takeIf { it.size > 1 }?.let { history ->
+            TerminalCard(modifier = Modifier.fillMaxWidth().testTag("builder_compare_card"), padding = 8.dp) {
+                Text("Variant comparison", color = colors.textPrimary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                history.forEach { item ->
+                    val m = item.report.metrics
+                    Text(
+                        "${item.strategy.name} v${item.strategy.version} · ${item.symbol} ${item.timeframeLabel} · ${item.strategy.lifecycle.name} · ${m?.let { "ret ${"%.2f%%".format(Locale.US, it.totalReturnPct)} · DD ${"%.2f%%".format(Locale.US, it.maxDrawdownPct)} · ${it.tradeCount} trades · expectancy ${it.expectancyR?.let { r -> "%.2fR".format(Locale.US, r) } ?: "n/a"}" } ?: item.report.status.name}",
+                        color = colors.textSecondary,
+                        fontSize = 8.5.sp,
+                        modifier = Modifier.padding(vertical = 1.dp),
+                    )
+                }
+            }
+        }
+        controller.strategies().forEach { strategy ->
+            val isSelected = strategy.id == controller.selectedStrategyId
+            FotCard(
+                modifier = Modifier.fillMaxWidth().testTag("builder_strategy_${strategy.id}"),
+                padding = 6.dp,
+                borderColor = if (isSelected) colors.primary.copy(alpha = 0.6f) else null,
+                onClick = {
+                    controller.selectStrategy(strategy.id)
+                    showDetail = true
+                },
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("${strategy.name} · v${strategy.version}", color = colors.textPrimary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            "${strategy.id} · ${strategy.category.name} · parent ${strategy.parentVersionId ?: "—"} · reports ${strategy.testReports.size} · ${if (strategy.syntheticResearchOnly) "synthetic research only" else "non-synthetic" }",
+                            color = colors.textMuted,
+                            fontSize = 8.sp,
+                        )
+                    }
+                    FotBadge(text = strategy.lifecycle.name, tone = if (strategy.lifecycle == StrategyLifecycle.DRAFT) FotTone.INFO else FotTone.NEUTRAL)
+                }
+                if (showDetail && isSelected) {
+                    Text("Entry: ${strategy.entryRules}", color = colors.textSecondary, fontSize = 8.5.sp, modifier = Modifier.padding(top = 2.dp))
+                    Text("Exit: ${strategy.exitRules}", color = colors.textSecondary, fontSize = 8.5.sp)
+                    strategy.invalidationRules?.let { Text("Invalidation: $it", color = colors.textMuted, fontSize = 8.5.sp) }
+                    Text("Stop: ${strategy.stopRule} · Target: ${strategy.targetRule} · Risk: ${strategy.riskRequirements}", color = colors.textMuted, fontSize = 8.5.sp)
+                    Text("Indicators: ${strategy.indicatorDependencies.joinToString { "${it.indicatorId}(${it.params})" }.ifBlank { "none" }} · Data: ${strategy.requiredMarketData.joinToString { it.name }}", color = colors.textMuted, fontSize = 8.5.sp)
+                    Text("Regime assumptions: ${strategy.regimeAssumptions.joinToString("; ").take(180)}", color = colors.textMuted, fontSize = 8.5.sp)
+                    Text("Known weaknesses: ${strategy.knownWeaknesses.joinToString("; ").take(180)}", color = colors.textMuted, fontSize = 8.5.sp)
+                    Text("Owner approval: ${strategy.ownerApproval?.let { "present" } ?: "NOT PRESENT"} · Risk validation: ${strategy.riskValidation?.let { "present" } ?: "NOT PRESENT"} · Promotion guard: owner approval + evidence required (blocked in demo)", color = colors.warning, fontSize = 8.5.sp)
+                }
+                }
+            }
+        }
+        Text(
+            "Backtests and walk-forward runs use deterministic synthetic candles, next-bar-open fills, stop-first intrabar ordering and explicit costs. They are research diagnostics, not evidence of future performance. No strategy is promoted, deployed or connected to a broker.",
+            color = colors.textMuted,
+            fontSize = 8.5.sp,
+        )
+    }
+}

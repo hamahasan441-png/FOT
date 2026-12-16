@@ -15,15 +15,18 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.fot.core.charts.engine.ChartMode
 import com.fot.core.database.preferences.WorkspaceLayoutPreference
 import com.fot.core.designsystem.components.FotBottomBar
 import com.fot.core.designsystem.components.FotNavRail
@@ -64,9 +67,15 @@ import com.fot.feature.virtual.VirtualPositionManagementScreen
 import com.fot.feature.virtual.VirtualTradingScreen
 import com.fot.feature.workspace.ChartScreen
 import com.fot.feature.workspace.WorkspaceScreen
+import com.fot.feature.workspace.terminal.ChartTemplatesScreen
+import com.fot.feature.workspace.terminal.ChartTerminalScreen
+import com.fot.feature.workspace.terminal.StrategyBuilderScreen
+import com.fot.feature.workspace.terminal.TerminalController
+import java.io.File
 
 private val BOTTOM_ROUTES = setOf("dashboard", "workspace", "signals", "virtual", "more")
 private val RAIL_ROUTES = setOf("dashboard", "workspace", "signals", "virtual", "research", "risk", "more")
+private const val TERMINAL_ROUTE = "terminal"
 
 /**
  * Root FOT shell: theme, responsive navigation (bottom bar on compact width, 72dp rail on
@@ -100,6 +109,15 @@ fun FotApp(
 
         val instrument = SyntheticFixtures.instruments.firstOrNull { it.symbol == instrumentSymbol } ?: SyntheticFixtures.defaultInstrument
         val timeframe = Timeframe.entries.firstOrNull { it.label == timeframeLabel } ?: Timeframe.H1
+        val appContext = LocalContext.current.applicationContext
+        // P2.1 chart-first controller: templates, drawings and session persist under files/fot/.
+        val terminalController = remember {
+            TerminalController(
+                filesDir = File(appContext.filesDir, "fot"),
+                initialInstrument = SyntheticFixtures.instruments.firstOrNull { it.id.value == prefs.defaultInstrumentId } ?: SyntheticFixtures.defaultInstrument,
+                initialTimeframe = Timeframe.entries.firstOrNull { it.label == prefs.defaultTimeframe } ?: Timeframe.H1,
+            )
+        }
 
         BoxWithConstraints(modifier = Modifier.fillMaxSize().background(FotTheme.colors.canvas).testTag("fot_root")) {
             val windowWidthDp = maxWidth.value.toInt()
@@ -109,9 +127,10 @@ fun FotApp(
                 WorkspaceLayoutPreference.AUTO -> layoutClassForWidth(windowWidthDp)
             }
             val showRail = layoutClass != FotLayoutClass.COMPACT_PHONE
-            val showBottomBar = !showRail && currentRoute in BOTTOM_ROUTES
+            val showBottomBar = !showRail && (currentRoute in BOTTOM_ROUTES || currentRoute == TERMINAL_ROUTE)
             val selectedRoute = when {
                 currentRoute == null -> null
+                currentRoute == TERMINAL_ROUTE -> "workspace"
                 showRail && currentRoute in RAIL_ROUTES -> currentRoute
                 !showRail && currentRoute in BOTTOM_ROUTES -> currentRoute
                 currentRoute.startsWith("signals") -> "signals"
@@ -120,15 +139,17 @@ fun FotApp(
             }.let { route -> if (showRail && route in BOTTOM_ROUTES && route != "more" && route !in RAIL_ROUTES) null else route }
 
             val navigateTop: (FotTopDestination) -> Unit = { destination ->
+                if (destination == FotTopDestination.WORKSPACE) terminalController.setMode(ChartMode.WORKSPACE)
                 if (destination.route == "more") {
                     // More is a catalogue hub: always land on the hub itself, clearing pushed detail routes.
                     navController.navigate("more") {
-                        popUpTo("dashboard") { inclusive = false }
+                        popUpTo(TERMINAL_ROUTE) { inclusive = false }
                         launchSingleTop = true
                     }
                 } else {
-                    navController.navigate(destination.route) {
-                        popUpTo("dashboard") { saveState = true }
+                    val target = if (destination == FotTopDestination.WORKSPACE) TERMINAL_ROUTE else destination.route
+                    navController.navigate(target) {
+                        popUpTo(TERMINAL_ROUTE) { saveState = true }
                         launchSingleTop = true
                         restoreState = true
                     }
@@ -142,12 +163,41 @@ fun FotApp(
                 }
                 Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
                     Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                        NavHost(navController = navController, startDestination = "dashboard", modifier = Modifier.fillMaxSize()) {
+                        NavHost(navController = navController, startDestination = TERMINAL_ROUTE, modifier = Modifier.fillMaxSize()) {
+                            composable(TERMINAL_ROUTE) {
+                                ChartTerminalScreen(
+                                    controller = terminalController,
+                                    onOpenTemplates = { navController.navigate("chart-templates") },
+                                    onOpenStrategyBuilder = { navController.navigate("strategy-builder") },
+                                    onOpenCanonical = { key ->
+                                        when (key) {
+                                            "trade_plan" -> {
+                                                terminalController.setMode(ChartMode.WORKSPACE)
+                                                navController.navigate("workspace")
+                                            }
+                                            "positions" -> {
+                                                val positionId = SyntheticFixtures.virtualPositions().firstOrNull()?.id ?: return@ChartTerminalScreen
+                                                navController.navigate("virtual/positions/$positionId")
+                                            }
+                                            "risk" -> navController.navigate("risk")
+                                            else -> Unit
+                                        }
+                                    },
+                                )
+                            }
+                            composable("chart-templates") {
+                                ChartTemplatesScreen(controller = terminalController, onBack = back)
+                            }
+                            composable("strategy-builder") {
+                                StrategyBuilderScreen(controller = terminalController, onBack = back)
+                            }
                             composable("dashboard") {
                                 DashboardScreen(
                                     onOpenWorkspace = { selected ->
                                         instrumentSymbol = selected.symbol
-                                        navController.navigate("workspace")
+                                        terminalController.updateActivePane(instrumentId = selected.symbol)
+                                        terminalController.setMode(ChartMode.WORKSPACE)
+                                        navController.navigate(TERMINAL_ROUTE) { launchSingleTop = true }
                                     },
                                     onOpenMarketWatch = { navController.navigate("market-watch") },
                                     onOpenSignals = { navigateTop(FotTopDestination.SIGNALS) },
@@ -193,7 +243,9 @@ fun FotApp(
                                     onBack = back,
                                     onOpenInstrument = { selected ->
                                         instrumentSymbol = selected.symbol
-                                        navController.navigate("chart")
+                                        terminalController.updateActivePane(instrumentId = selected.symbol)
+                                        terminalController.setMode(ChartMode.FOCUS)
+                                        navController.navigate(TERMINAL_ROUTE) { launchSingleTop = true }
                                     },
                                 )
                             }
@@ -210,7 +262,9 @@ fun FotApp(
                                     onBack = back,
                                     onOpenWorkspace = { selected ->
                                         instrumentSymbol = selected.symbol
-                                        navController.navigate("workspace")
+                                        terminalController.updateActivePane(instrumentId = selected.symbol)
+                                        terminalController.setMode(ChartMode.WORKSPACE)
+                                        navController.navigate(TERMINAL_ROUTE) { launchSingleTop = true }
                                     },
                                     onOpenReplay = { navController.navigate("replay") },
                                 )

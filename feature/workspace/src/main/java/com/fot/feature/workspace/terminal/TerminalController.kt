@@ -1,0 +1,846 @@
+package com.fot.feature.workspace.terminal
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import com.fot.core.charts.drawing.DrawingAnchor
+import com.fot.core.charts.drawing.DrawingEditor
+import com.fot.core.charts.drawing.DrawingObject
+import com.fot.core.charts.drawing.DrawingStyle
+import com.fot.core.charts.drawing.DrawingTool
+import com.fot.core.charts.drawing.FileDrawingStore
+import com.fot.core.charts.engine.ChartInteraction
+import com.fot.core.charts.engine.ChartMode
+import com.fot.core.charts.engine.ChartPaneLayout
+import com.fot.core.charts.engine.ChartPaneState
+import com.fot.core.charts.ChartViewport
+import com.fot.core.charts.engine.ChartState
+import com.fot.core.charts.engine.ChartType
+import com.fot.core.charts.engine.IndicatorDisplayConfig
+import com.fot.core.charts.orderflow.OrderFlowAnalytics
+import com.fot.core.charts.orderflow.OrderFlowSnapshot
+import com.fot.core.charts.template.ChartLayers
+import com.fot.core.charts.template.ChartTemplate
+import com.fot.core.charts.template.ChartTemplateDefaults
+import com.fot.core.charts.template.ChartTemplateRepository
+import com.fot.core.charts.template.ChartVisualSettings
+import com.fot.core.charts.template.LayerSettings
+import com.fot.core.charts.template.TemplateOutcome
+import com.fot.core.charts.template.TerminalSession
+import com.fot.core.charts.template.TerminalSessionStore
+import com.fot.core.charts.template.WorkspaceLayoutSettings
+import com.fot.core.fixtures.SyntheticFixtures
+import com.fot.core.indicators.IndicatorInput
+import com.fot.core.indicators.IndicatorMetadata
+import com.fot.core.indicators.IndicatorRegistry
+import com.fot.core.indicators.IndicatorResult
+import com.fot.core.intelligence.AiLayer
+import com.fot.core.intelligence.DeterministicIntelligenceEngine
+import com.fot.core.intelligence.IntelligenceRequest
+import com.fot.core.intelligence.MarketAnalysis
+import com.fot.core.marketdata.MarketDataService
+import com.fot.core.marketdata.SeriesSnapshot
+import com.fot.core.marketdata.VolumeSemantics
+import com.fot.core.model.Instrument
+import com.fot.core.model.Timeframe
+import com.fot.core.strategy.backtest.BacktestEngine
+import com.fot.core.strategy.backtest.BacktestReport
+import com.fot.core.strategy.backtest.BacktestRequest
+import com.fot.core.strategy.backtest.CostModel
+import com.fot.core.strategy.builder.BuildResult
+import com.fot.core.strategy.builder.StrategyBuilder
+import com.fot.core.strategy.catalog.StrategyCatalog
+import com.fot.core.strategy.dsl.Operand
+import com.fot.core.strategy.dsl.RuleExpr
+import com.fot.core.strategy.dsl.RuleOperator
+import com.fot.core.strategy.model.RiskRequirements
+import com.fot.core.strategy.model.StopRule
+import com.fot.core.strategy.model.StrategyCategory
+import com.fot.core.strategy.model.StrategyDefinition
+import com.fot.core.strategy.model.StrategyLifecycle
+import com.fot.core.strategy.model.TargetRule
+import com.fot.core.strategy.smc.SmcDetector
+import com.fot.core.strategy.smc.SmcEvidence
+import com.fot.core.strategy.walkforward.WalkForwardReport
+import com.fot.core.strategy.walkforward.WalkForwardRequest
+import com.fot.core.strategy.walkforward.WalkForwardRunner
+import com.fot.core.strategy.walkforward.WalkForwardVariant
+import java.io.File
+
+data class UiBacktest(val strategy: StrategyDefinition, val report: BacktestReport, val timeframeLabel: String, val symbol: String)
+
+data class BuilderDraft(
+    val name: String = "Custom RSI Reversion",
+    val category: StrategyCategory = StrategyCategory.entries.first(),
+    val indicatorId: String = "rsi",
+    val entryMode: String = "INDICATOR_BELOW",
+    val threshold: Double = 30.0,
+    val stopPercent: Double = 2.0,
+    val targetRR: Double = 1.5,
+    val riskPercent: Double = 0.5,
+)
+
+/**
+ * Shared state holder for the chart-first terminal (Focus + Workspace modes).
+ *
+ * It owns the single [ChartState] used by both modes and wires the P2.1 engines: synthetic
+ * market-data pipeline, indicator registry, deterministic intelligence, SMC detectors, order-flow
+ * capabilities, strategy builder/backtests, template repository, drawings and session persistence.
+ * Production live data, live trading and real AI providers are NOT CONFIGURED in this phase.
+ */
+class TerminalController(
+    filesDir: File,
+    initialInstrument: Instrument = SyntheticFixtures.defaultInstrument,
+    initialTimeframe: Timeframe = Timeframe.H1,
+    initialMode: ChartMode? = null,
+    private val nowMs: () -> Long = { SyntheticFixtures.AS_OF_EPOCH_MS },
+    private val persist: Boolean = true,
+) {
+    val templateRepo: ChartTemplateRepository = ChartTemplateRepository(File(filesDir, "chart_templates.json"), nowMs)
+    val sessionStore: TerminalSessionStore = TerminalSessionStore(File(filesDir, "terminal_session.json"))
+    val drawingStore: FileDrawingStore = FileDrawingStore(File(filesDir, "drawings.json"))
+    val marketData: MarketDataService = MarketDataService()
+    val intelligenceEngine: DeterministicIntelligenceEngine = DeterministicIntelligenceEngine()
+    val sessionWarning: String? get() = sessionStore.lastLoadWarning ?: templateRepo.lastLoadWarning
+
+    private val loadedSession: TerminalSession? = sessionStore.loadSession()
+    private val startTemplate: ChartTemplate = templateRepo.defaultTemplate()
+
+    var state: ChartState by mutableStateOf(computeInitialState(initialInstrument, initialTimeframe, initialMode))
+        private set
+    var layers: LayerSettings by mutableStateOf(loadedSession?.layers ?: startTemplate.layers)
+        private set
+    var workspace: WorkspaceLayoutSettings by mutableStateOf(loadedSession?.workspace ?: startTemplate.workspace)
+        private set
+    var visual: ChartVisualSettings by mutableStateOf(loadedSession?.visual ?: startTemplate.visual)
+        private set
+    var templatesRevision: Int by mutableStateOf(0)
+        private set
+    var drawingsRevision: Int by mutableStateOf(0)
+        private set
+    var priceStretch: Float by mutableStateOf(1f)
+        private set
+    var tableMode: Boolean by mutableStateOf(false)
+
+    // ---- Indicators ----
+    private val indicatorCache = HashMap<String, IndicatorResult?>()
+
+    // ---- Data / analysis caches ----
+    private val snapshotCache = HashMap<String, SeriesSnapshot>()
+    private val analysisCache = HashMap<String, MarketAnalysis>()
+    private val smcCache = HashMap<String, List<SmcEvidence>>()
+    private val orderFlowCache = HashMap<String, OrderFlowSnapshot>()
+
+    // ---- Viewports ----
+    private val viewports = HashMap<String, ChartViewport>()
+    private val viewportTotals = HashMap<String, Int>()
+    private var viewportRevision by mutableStateOf(0)
+    private var independentCrosshair: Pair<Int, Int?>? by mutableStateOf(null)
+
+    // ---- Drawings ----
+    private val editors = HashMap<String, DrawingEditor>()
+    private var customTemplateCounter = 0
+
+    // ---- Strategies ----
+    private val catalogStrategies: List<StrategyDefinition> = StrategyCatalog.examples()
+    var selectedStrategyId: String by mutableStateOf(catalogStrategies.first().id)
+    var backtest: UiBacktest? by mutableStateOf(null)
+        private set
+    var backtestHistory: List<UiBacktest> by mutableStateOf(emptyList())
+        private set
+    var walkForward: WalkForwardReport? by mutableStateOf(null)
+        private set
+    var strategyError: String? by mutableStateOf(null)
+        private set
+    var customStrategies: List<StrategyDefinition> by mutableStateOf(emptyList())
+        private set
+    var builderDraft: BuilderDraft by mutableStateOf(BuilderDraft())
+    var builderMessage: String? by mutableStateOf(null)
+        private set
+    private var builderCounter = 0
+
+    private fun computeInitialState(initialInstrument: Instrument, initialTimeframe: Timeframe, initialMode: ChartMode?): ChartState {
+        val session = loadedSession
+        if (session != null && templateRepo.find(session.state.templateId) != null) {
+            return if (initialMode == null) session.state else session.state.copy(mode = initialMode)
+        }
+        val applied = ChartTemplateDefaults.apply(startTemplate, ChartState())
+        val withSymbol = if (
+            applied.activePane().instrumentId != initialInstrument.id.value ||
+            applied.activePane().timeframeLabel != initialTimeframe.label
+        ) {
+            ChartInteraction.updatePane(
+                applied,
+                applied.activePaneIndex,
+                instrumentId = initialInstrument.id.value,
+                timeframeLabel = initialTimeframe.label,
+            )
+        } else {
+            applied
+        }
+        return if (initialMode == null) withSymbol else withSymbol.copy(mode = initialMode)
+    }
+
+    // ------------------------------------------------------------------ session / state
+
+    private fun persistSession() {
+        if (!persist) return
+        sessionStore.saveSession(
+            TerminalSession(
+                state = state,
+                layers = layers,
+                workspace = workspace,
+                visual = visual,
+                savedAtEpochMs = nowMs(),
+            ),
+        )
+    }
+
+    fun templateName(): String {
+        templatesRevision
+        return templateRepo.find(state.templateId)?.name ?: "Custom (unsaved)"
+    }
+
+    fun setMode(mode: ChartMode) {
+        state = state.copy(mode = mode)
+        workspace = workspace.copy(mode = mode)
+        persistSession()
+    }
+
+    fun setLayout(layout: ChartPaneLayout) {
+        state = ChartInteraction.setLayout(state, layout)
+        independentCrosshair = null
+        persistSession()
+    }
+
+    fun setActivePane(index: Int) {
+        if (index !in state.panes.indices) return
+        state = state.copy(activePaneIndex = index, crosshairIndex = null, crosshairPaneIndex = null, selectedDrawingId = null)
+        independentCrosshair = null
+        persistSession()
+    }
+
+    fun updateActivePane(instrumentId: String? = null, timeframeLabel: String? = null, chartType: ChartType? = null) {
+        state = ChartInteraction.updatePane(
+            state = state,
+            paneIndex = state.activePaneIndex,
+            instrumentId = instrumentId,
+            timeframeLabel = timeframeLabel,
+            chartType = chartType,
+        )
+        independentCrosshair = null
+        persistSession()
+    }
+
+    fun toggleLinkSymbol() { state = state.copy(linkedSymbol = !state.linkedSymbol); persistSession() }
+    fun toggleLinkTimeframe() { state = state.copy(linkedTimeframe = !state.linkedTimeframe); persistSession() }
+    fun toggleLinkCrosshair() { state = state.copy(linkedCrosshair = !state.linkedCrosshair); persistSession() }
+    fun toggleSharedDrawings() { state = state.copy(sharedDrawings = !state.sharedDrawings); persistSession() }
+    fun toggleTableMode() { tableMode = !tableMode }
+
+    fun updateWorkspace(transform: (WorkspaceLayoutSettings) -> WorkspaceLayoutSettings) {
+        workspace = transform(workspace)
+        persistSession()
+    }
+
+    // ------------------------------------------------------------------ viewports / crosshair
+
+    private fun viewportKey(paneIndex: Int, pane: ChartPaneState, total: Int): String =
+        "$paneIndex|${pane.instrumentId}|${pane.timeframeLabel}|${state.replayIndex}|$total"
+
+    fun viewportFor(paneIndex: Int, pane: ChartPaneState, total: Int): ChartViewport {
+        viewportRevision
+        val key = viewportKey(paneIndex, pane, total)
+        val existing = viewports[key]
+        if (existing == null || viewportTotals[key] != total) {
+            val init = ChartInteraction.initialViewport(total, state.visibleBars, state.rightOffsetBars)
+            viewports[key] = init
+            viewportTotals[key] = total
+            return init
+        }
+        return existing
+    }
+
+    fun panViewport(paneIndex: Int, pane: ChartPaneState, total: Int, deltaBars: Int) {
+        val key = viewportKey(paneIndex, pane, total)
+        val current = viewportFor(paneIndex, pane, total)
+        viewports[key] = ChartInteraction.pan(current, total, deltaBars)
+        viewportTotals[key] = total
+        viewportRevision++
+    }
+
+    fun zoomViewport(paneIndex: Int, pane: ChartPaneState, total: Int, factor: Double) {
+        val key = viewportKey(paneIndex, pane, total)
+        val current = viewportFor(paneIndex, pane, total)
+        viewports[key] = ChartInteraction.zoom(current, total, factor)
+        viewportTotals[key] = total
+        viewportRevision++
+    }
+
+    fun resetViewport(paneIndex: Int, pane: ChartPaneState, total: Int) {
+        val key = viewportKey(paneIndex, pane, total)
+        viewports[key] = ChartInteraction.initialViewport(total, state.visibleBars, state.rightOffsetBars)
+        viewportTotals[key] = total
+        viewportRevision++
+    }
+
+    fun adjustPriceStretch(delta: Float) {
+        priceStretch = (priceStretch + delta).coerceIn(0.5f, 3.0f)
+    }
+
+    fun crosshairForPane(paneIndex: Int): Int? =
+        if (state.linkedCrosshair) state.crosshairIndex else independentCrosshair?.takeIf { it.first == paneIndex }?.second
+
+    fun setCrosshair(paneIndex: Int, index: Int?) {
+        if (state.linkedCrosshair) {
+            state = ChartInteraction.updateCrosshair(state, paneIndex, index)
+        } else {
+            independentCrosshair = if (index == null) null else paneIndex to index
+        }
+    }
+
+    // ------------------------------------------------------------------ layers
+
+    fun isLayerVisible(layerId: String): Boolean = layers.visibility[layerId] ?: false
+
+    private fun setLayerVisibility(next: Map<String, Boolean>) {
+        layers = layers.copy(visibility = next)
+        state = state.copy(panes = state.panes.map { it.copy(overlayVisibility = next, showVolume = next[ChartLayers.VOLUME] ?: it.showVolume) })
+        persistSession()
+    }
+
+    fun toggleLayer(layerId: String) {
+        setLayerVisibility(ChartInteraction.toggleOverlay(layers.visibility, layerId))
+    }
+
+    fun moveLayer(layerId: String, moveUp: Boolean) {
+        layers = layers.copy(order = ChartInteraction.reorderSetting(layers.order, layerId, moveUp))
+        persistSession()
+    }
+
+    fun aiLayerVisible(layer: AiLayer): Boolean = isLayerVisible(chartLayerForAi(layer))
+
+    fun toggleAiLayer(layer: AiLayer) = toggleLayer(chartLayerForAi(layer))
+
+    // ------------------------------------------------------------------ replay
+
+    fun replayLabel(): String {
+        val pane = state.activePane()
+        val total = allCandles(pane).size
+        val r = state.replayIndex
+        return if (r == null) "LATEST BAR (SYNTHETIC DEMO) · $total bars" else "REPLAY ${r + 1}/$total · future bars hidden"
+    }
+
+    fun toggleReplay() {
+        val total = allCandles(state.activePane()).size
+        if (state.replayIndex != null) {
+            state = state.copy(replayIndex = null, crosshairIndex = null, crosshairPaneIndex = null)
+        } else {
+            state = state.copy(replayIndex = (total - 1 - 25).coerceAtLeast(0), crosshairIndex = null, crosshairPaneIndex = null)
+        }
+        independentCrosshair = null
+        viewportRevision++
+        persistSession()
+    }
+
+    fun stepReplay(delta: Int) {
+        val total = allCandles(state.activePane()).size
+        val next = ChartInteraction.stepReplay(total, state.replayIndex, delta)
+        state = state.copy(replayIndex = next, crosshairIndex = null, crosshairPaneIndex = null)
+        independentCrosshair = null
+        viewportRevision++
+        persistSession()
+    }
+
+    fun exitReplay() {
+        if (state.replayIndex == null) return
+        state = state.copy(replayIndex = null, crosshairIndex = null, crosshairPaneIndex = null)
+        independentCrosshair = null
+        viewportRevision++
+        persistSession()
+    }
+
+    // ------------------------------------------------------------------ market data
+
+    fun instrumentFor(pane: ChartPaneState): Instrument =
+        SyntheticFixtures.instruments.firstOrNull { it.id.value == pane.instrumentId } ?: SyntheticFixtures.defaultInstrument
+
+    fun snapshotFor(pane: ChartPaneState): SeriesSnapshot {
+        val key = "${pane.instrumentId}|${pane.timeframeLabel}"
+        return snapshotCache.getOrPut(key) { marketData.loadDemoSeries(instrumentFor(pane), pane.timeframe(), count = 240) }
+    }
+
+    fun allCandles(pane: ChartPaneState): List<com.fot.core.model.Candle> = snapshotFor(pane).candles
+
+    fun candlesFor(paneIndex: Int, pane: ChartPaneState = state.panes.getOrElse(paneIndex) { state.activePane() }): List<com.fot.core.model.Candle> {
+        val all = allCandles(pane)
+        val replay = state.replayIndex
+        return if (replay == null) all else ChartInteraction.asOfWindow(all, replay)
+    }
+
+    // ------------------------------------------------------------------ indicators
+
+    fun availableIndicators(): List<IndicatorMetadata> = IndicatorRegistry.all.map { it.metadata }
+
+    fun indicatorMetadata(id: String): IndicatorMetadata? = IndicatorRegistry.get(id)?.metadata
+
+    fun indicatorResult(pane: ChartPaneState, config: IndicatorDisplayConfig): IndicatorResult? {
+        val candles = allCandles(pane)
+        val key = "${pane.instrumentId}|${pane.timeframeLabel}|${candles.size}|${config.indicatorId}|${config.params}"
+        return indicatorCache.getOrPut(key) {
+            runCatching { IndicatorRegistry.compute(config.indicatorId, IndicatorInput(candles, config.params)) }.getOrNull()
+        }
+    }
+
+    private fun activeIndicators(candles: List<com.fot.core.model.Candle>): List<IndicatorDisplayConfig> = state.activePane().indicators
+
+    fun addIndicator(indicatorId: String) {
+        val meta = indicatorMetadata(indicatorId) ?: return
+        val pane = state.activePane()
+        if (pane.indicators.any { it.indicatorId == indicatorId }) {
+            setIndicatorVisible(indicatorId, true)
+            return
+        }
+        val cfg = IndicatorDisplayConfig(
+            indicatorId = indicatorId,
+            label = meta.name,
+            params = meta.params.associate { it.key to it.defaultValue },
+        )
+        updatePaneIndicators(pane.indicators + cfg)
+    }
+
+    fun removeIndicator(indicatorId: String) {
+        updatePaneIndicators(state.activePane().indicators.filterNot { it.indicatorId == indicatorId })
+    }
+
+    fun setIndicatorVisible(indicatorId: String, visible: Boolean) {
+        updatePaneIndicators(state.activePane().indicators.map { if (it.indicatorId == indicatorId) it.copy(visible = visible) else it })
+    }
+
+    fun toggleIndicatorVisible(indicatorId: String) {
+        updatePaneIndicators(state.activePane().indicators.map { if (it.indicatorId == indicatorId) it.copy(visible = !it.visible) else it })
+    }
+
+    fun updateIndicatorParam(indicatorId: String, key: String, value: Double) {
+        val meta = indicatorMetadata(indicatorId) ?: return
+        val spec = meta.params.firstOrNull { it.key == key } ?: return
+        val clamped = value.coerceIn(spec.min, spec.max).let { if (spec.integerOnly) kotlin.math.round(it) else it }
+        updatePaneIndicators(
+            state.activePane().indicators.map { cfg ->
+                if (cfg.indicatorId == indicatorId) cfg.copy(params = cfg.params + (key to clamped)) else cfg
+            },
+        )
+    }
+
+    private fun updatePaneIndicators(next: List<IndicatorDisplayConfig>) {
+        val activeIdx = state.activePaneIndex
+        state = state.copy(
+            panes = state.panes.mapIndexed { index, pane ->
+                if (index == activeIdx) pane.copy(indicators = next) else pane
+            },
+        )
+        persistSession()
+    }
+
+    // ------------------------------------------------------------------ AI / SMC / order flow
+
+    fun analysisFor(pane: ChartPaneState = state.activePane()): MarketAnalysis {
+        val candles = candlesFor(state.panes.indexOf(pane).coerceAtLeast(0), pane)
+        val snapshot = snapshotFor(pane)
+        val key = "${pane.instrumentId}|${pane.timeframeLabel}|${candles.size}|${candles.lastOrNull()?.openTimeEpochMs ?: 0L}"
+        return analysisCache.getOrPut(key) {
+            intelligenceEngine.analyze(
+                IntelligenceRequest(
+                    instrumentSymbol = pane.instrumentId,
+                    timeframeLabel = pane.timeframeLabel,
+                    candles = candles,
+                    timeframeMinutes = pane.timeframe().minutes,
+                    feedId = snapshot.feedIdentity.feedId,
+                    feedSourceLabel = snapshot.sourceLabel,
+                    isSyntheticInput = true,
+                    generatedAtEpochMs = (candles.lastOrNull()?.openTimeEpochMs ?: nowMs()) + pane.timeframe().minutes * 60_000L,
+                ),
+            )
+        }
+    }
+
+    fun smcEvidenceFor(pane: ChartPaneState = state.activePane(), limit: Int = 14): List<SmcEvidence> {
+        val candles = candlesFor(state.panes.indexOf(pane).coerceAtLeast(0), pane)
+        val key = "${pane.instrumentId}|${pane.timeframeLabel}|${candles.size}|${candles.lastOrNull()?.openTimeEpochMs ?: 0L}"
+        val all = smcCache.getOrPut(key) { runCatching { SmcDetector.detectAll(candles) }.getOrDefault(emptyList()) }
+        return all.sortedByDescending { it.toIndex }.take(limit)
+    }
+
+    fun orderFlowFor(pane: ChartPaneState = state.activePane()): OrderFlowSnapshot? {
+        val candles = candlesFor(state.panes.indexOf(pane).coerceAtLeast(0), pane)
+        if (candles.isEmpty()) return null
+        val key = "${pane.instrumentId}|${pane.timeframeLabel}|${candles.size}|${candles.lastOrNull()?.openTimeEpochMs ?: 0L}"
+        return orderFlowCache[key] ?: runCatching { OrderFlowAnalytics.analyze(candles) }.getOrNull()?.also { orderFlowCache[key] = it }
+    }
+
+    fun volumeSemanticsLabel(pane: ChartPaneState = state.activePane()): String = when (snapshotFor(pane).volumeSemantics) {
+        VolumeSemantics.SYNTHETIC_FIXTURE -> "Synthetic fixture volume (not real market volume)"
+        VolumeSemantics.BROKER_TICK -> "Broker tick volume (not centralized exchange volume)"
+        VolumeSemantics.CENTRALIZED_EXCHANGE -> "Centralized exchange volume"
+        VolumeSemantics.UNSUPPORTED -> "Volume not supported by this feed"
+    }
+
+    fun priceStep(pane: ChartPaneState = state.activePane()): Double {
+        val tick = instrumentFor(pane).tickSize
+        return if (tick > 0.0) tick * 10 else 0.0001
+    }
+
+    fun barMs(pane: ChartPaneState = state.activePane()): Long = pane.timeframe().minutes * 60_000L
+
+    // ------------------------------------------------------------------ drawings
+
+    fun drawingGroupKey(paneIndex: Int): String = if (state.sharedDrawings) "shared" else "pane_${paneIndex + 1}"
+
+    private fun editorFor(paneIndex: Int): DrawingEditor {
+        val key = drawingGroupKey(paneIndex)
+        return editors.getOrPut(key) { DrawingEditor(drawingStore.loadGroup(key), clock = nowMs) }
+    }
+
+    fun editor(paneIndex: Int): DrawingEditor = editorFor(paneIndex)
+
+    fun drawingObjects(paneIndex: Int): List<DrawingObject> {
+        drawingsRevision
+        return editorFor(paneIndex).state.objects
+    }
+
+    private fun afterDrawingChange(paneIndex: Int) {
+        val editor = editorFor(paneIndex)
+        if (persist) drawingStore.saveGroup(drawingGroupKey(paneIndex), editor.state.objects)
+        drawingsRevision++
+        state = state.copy(selectedDrawingId = editor.state.selectedId)
+    }
+
+    fun selectDrawing(paneIndex: Int, id: String?) {
+        editorFor(paneIndex).select(id)
+        val selectedId = editorFor(paneIndex).state.selectedId
+        state = state.copy(selectedDrawingId = selectedId)
+        drawingsRevision++
+    }
+
+    fun setDrawingTool(tool: DrawingTool?) {
+        if (tool != null) editorFor(state.activePaneIndex).select(null)
+        state = state.copy(
+            activeDrawingTool = tool?.name,
+            selectedDrawingId = if (tool != null) null else state.selectedDrawingId,
+        )
+        drawingsRevision++
+    }
+
+    fun addDrawing(paneIndex: Int, tool: DrawingTool, anchors: List<DrawingAnchor>): DrawingObject? {
+        val editor = editorFor(paneIndex)
+        val obj = editor.add(tool, anchors, groupKey = drawingGroupKey(paneIndex)) ?: return null
+        editor.select(obj.id)
+        state = state.copy(activeDrawingTool = null, selectedDrawingId = obj.id)
+        afterDrawingChange(paneIndex)
+        return obj
+    }
+
+    fun drawingById(paneIndex: Int, id: String?): DrawingObject? {
+        drawingsRevision
+        if (id == null) return null
+        return editorFor(paneIndex).state.objects.firstOrNull { it.id == id }
+    }
+
+    private fun editSelected(paneIndex: Int, block: (DrawingEditor, String) -> Boolean): Boolean {
+        val editor = editorFor(paneIndex)
+        val id = state.selectedDrawingId ?: return false
+        val changed = block(editor, id)
+        if (changed) afterDrawingChange(paneIndex)
+        return changed
+    }
+
+    fun nudgeSelectedDrawing(paneIndex: Int, deltaBars: Int, deltaPriceSteps: Int): Boolean {
+        val obj = drawingById(paneIndex, state.selectedDrawingId) ?: return false
+        if (obj.locked) return false
+        val pane = state.panes.getOrElse(paneIndex) { state.activePane() }
+        return editSelected(paneIndex) { editor, id ->
+            editor.move(id, deltaBars * barMs(pane), deltaPriceSteps * priceStep(pane))
+        }
+    }
+
+    fun nudgeSelectedAnchor(paneIndex: Int, anchorIndex: Int, deltaBars: Int, deltaPriceSteps: Int): Boolean {
+        val obj = drawingById(paneIndex, state.selectedDrawingId) ?: return false
+        if (obj.locked) return false
+        val anchor = obj.anchors.getOrNull(anchorIndex) ?: return false
+        val pane = state.panes.getOrElse(paneIndex) { state.activePane() }
+        return editSelected(paneIndex) { editor, id ->
+            editor.moveAnchor(
+                id,
+                anchorIndex,
+                DrawingAnchor(anchor.timeMs + deltaBars * barMs(pane), (anchor.price + deltaPriceSteps * priceStep(pane)).coerceAtLeast(1e-9)),
+            )
+        }
+    }
+
+    fun toggleSelectedLock(paneIndex: Int): Boolean = editSelected(paneIndex) { editor, id -> editor.toggleLock(id) }
+
+    fun toggleSelectedHidden(paneIndex: Int): Boolean = editSelected(paneIndex) { editor, id -> editor.toggleHidden(id) }
+
+    fun deleteSelectedDrawing(paneIndex: Int): Boolean = editSelected(paneIndex) { editor, id -> editor.delete(id) }
+
+    fun duplicateSelectedDrawing(paneIndex: Int): Boolean = editSelected(paneIndex) { editor, id ->
+        val copy = editor.duplicate(id) ?: return@editSelected false
+        editor.select(copy.id)
+        true
+    }
+
+    fun undoDrawing(paneIndex: Int): Boolean {
+        val editor = editorFor(paneIndex)
+        val changed = editor.undo()
+        if (changed) afterDrawingChange(paneIndex)
+        return changed
+    }
+
+    fun redoDrawing(paneIndex: Int): Boolean {
+        val editor = editorFor(paneIndex)
+        val changed = editor.redo()
+        if (changed) afterDrawingChange(paneIndex)
+        return changed
+    }
+
+    fun setSelectedDrawingLabel(paneIndex: Int, label: String): Boolean {
+        val obj = drawingById(paneIndex, state.selectedDrawingId) ?: return false
+        if (obj.locked) return false
+        return editSelected(paneIndex) { editor, id -> editor.setLabel(id, label) }
+    }
+
+    fun cycleSelectedDrawingColor(paneIndex: Int): Boolean {
+        val obj = drawingById(paneIndex, state.selectedDrawingId) ?: return false
+        if (obj.locked) return false
+        val tokens = listOf("primary", "info", "warning", "danger", "bull", "bear", "unknown")
+        val next = tokens[(tokens.indexOf(obj.style.colorToken).coerceAtLeast(0) + 1) % tokens.size]
+        return editSelected(paneIndex) { editor, id -> editor.editStyle(id, obj.style.copy(colorToken = next)) }
+    }
+
+    // ------------------------------------------------------------------ templates
+
+    fun templates(): List<ChartTemplate> {
+        templatesRevision
+        return templateRepo.all()
+    }
+
+    fun templateById(id: String): ChartTemplate? {
+        templatesRevision
+        return templateRepo.find(id)
+    }
+
+    fun applyTemplate(template: ChartTemplate) {
+        val applied = ChartTemplateDefaults.apply(template, state)
+        state = if (state.replayIndex != null) applied else applied.copy(replayIndex = null)
+        workspace = template.workspace
+        layers = template.layers
+        visual = template.visual
+        independentCrosshair = null
+        viewports.clear()
+        viewportTotals.clear()
+        viewportRevision++
+        templatesRevision++
+        persistSession()
+    }
+
+    fun applyTemplateById(id: String): Boolean {
+        val template = templateById(id) ?: return false
+        applyTemplate(template)
+        return true
+    }
+
+    fun notifyTemplatesChanged() {
+        templatesRevision++
+        persistSession()
+    }
+
+    fun saveCurrentAsTemplate(name: String, description: String): TemplateOutcome<ChartTemplate> {
+        if (name.isBlank()) return TemplateOutcome.Error("INVALID_NAME", "Template name must not be blank")
+        var id = "user.custom_${++customTemplateCounter}"
+        while (templateRepo.find(id) != null) id = "user.custom_${++customTemplateCounter}"
+        val captured = ChartTemplateDefaults.captureFromState(
+            id = id,
+            name = name.trim(),
+            description = description.trim(),
+            state = state,
+            layers = layers,
+            workspace = workspace.copy(mode = state.mode),
+            visual = visual,
+            nowMs = nowMs(),
+        )
+        val outcome = templateRepo.save(captured.copy(isBuiltIn = false), allowBuiltInEdit = false)
+        if (outcome is TemplateOutcome.Ok) templatesRevision++
+        return outcome
+    }
+
+    // ------------------------------------------------------------------ strategies
+
+    fun strategies(): List<StrategyDefinition> = customStrategies + catalogStrategies
+
+    fun strategyById(id: String): StrategyDefinition? = strategies().firstOrNull { it.id == id }
+
+    fun selectedStrategy(): StrategyDefinition = strategyById(selectedStrategyId) ?: catalogStrategies.first()
+
+    fun selectStrategy(id: String) {
+        if (strategyById(id) != null) selectedStrategyId = id
+    }
+
+    fun runBacktest(strategyId: String = selectedStrategyId) {
+        val strategy = strategyById(strategyId) ?: return
+        selectedStrategyId = strategy.id
+        strategyError = null
+        runCatching {
+            val pane = state.activePane()
+            val candles = candlesFor(state.activePaneIndex, pane)
+            val report = BacktestEngine.run(
+                BacktestRequest(
+                    strategy = strategy,
+                    candles = candles,
+                    initialEquity = 100_000.0,
+                    costModel = CostModel(commissionPerTrade = 5.0, slippagePct = 0.02),
+                    timeframe = pane.timeframe(),
+                    warmUpBars = 50,
+                ),
+            )
+            val result = UiBacktest(strategy, report, pane.timeframeLabel, pane.instrumentId)
+            backtest = result
+            backtestHistory = (listOf(result) + backtestHistory.filterNot { it.strategy.id == strategy.id && it.timeframeLabel == pane.timeframeLabel && it.symbol == pane.instrumentId }).take(6)
+        }.onFailure { strategyError = "Backtest failed: ${it.message ?: it.javaClass.simpleName}" }
+    }
+
+    fun runWalkForward(strategyId: String = selectedStrategyId) {
+        val strategy = strategyById(strategyId) ?: return
+        selectedStrategyId = strategy.id
+        strategyError = null
+        runCatching {
+            val pane = state.activePane()
+            val candles = candlesFor(state.activePaneIndex, pane)
+            walkForward = WalkForwardRunner.run(
+                WalkForwardRequest(
+                    variants = listOf(WalkForwardVariant("base", strategy)),
+                    candles = candles,
+                    initialEquity = 100_000.0,
+                    costModel = CostModel(commissionPerTrade = 5.0, slippagePct = 0.02),
+                    inSampleBars = 90,
+                    outOfSampleBars = 45,
+                    warmUpBars = 50,
+                    timeframe = pane.timeframe(),
+                ),
+            )
+        }.onFailure { strategyError = "Walk-forward failed: ${it.message ?: it.javaClass.simpleName}" }
+    }
+
+    fun updateBuilderDraft(transform: (BuilderDraft) -> BuilderDraft) {
+        builderDraft = transform(builderDraft)
+        builderMessage = null
+    }
+
+    fun builderIndicatorOptions(): List<IndicatorMetadata> =
+        listOf("rsi", "ema", "sma", "zscore", "cci", "roc", "macd", "williams_r", "stochastic", "atr").mapNotNull { indicatorMetadata(it) }
+
+    fun builderRuleModes(): List<Pair<String, String>> = listOf(
+        "INDICATOR_BELOW" to "Indicator below threshold (entry) / above (exit)",
+        "INDICATOR_ABOVE" to "Indicator above threshold (entry) / below (exit)",
+        "CROSSES_ABOVE" to "Price crosses above indicator (entry) / below (exit)",
+        "CROSSES_BELOW" to "Price crosses below indicator (entry) / above (exit)",
+        "ABOVE" to "Price above indicator (entry) / below (exit)",
+        "BELOW" to "Price below indicator (entry) / above (exit)",
+    )
+
+    /** Builds a validated typed strategy from the visual builder, stores it as a DRAFT version and backtests it. */
+    fun buildCustomStrategyFromDraft() {
+        val draft = builderDraft
+        val meta = indicatorMetadata(draft.indicatorId)
+        if (meta == null) {
+            builderMessage = "Select a valid indicator."
+            return
+        }
+        if (draft.name.isBlank()) {
+            builderMessage = "Strategy name is required."
+            return
+        }
+        val params = meta.params.associate { it.key to it.defaultValue }
+        val outputKey = meta.outputs.firstOrNull { it.key.contains("hist", ignoreCase = true) }?.key ?: meta.outputs.first().key
+        val indicatorOperand = Operand.IndicatorValue(draft.indicatorId, outputKey, params)
+        val threshold = Operand.Constant(draft.threshold)
+        val entry: RuleExpr
+        val exit: RuleExpr
+        when (draft.entryMode) {
+            "CROSSES_ABOVE" -> {
+                entry = RuleExpr.Condition(Operand.Close, RuleOperator.CROSSES_ABOVE, indicatorOperand)
+                exit = RuleExpr.Condition(Operand.Close, RuleOperator.CROSSES_BELOW, indicatorOperand)
+            }
+            "CROSSES_BELOW" -> {
+                entry = RuleExpr.Condition(Operand.Close, RuleOperator.CROSSES_BELOW, indicatorOperand)
+                exit = RuleExpr.Condition(Operand.Close, RuleOperator.CROSSES_ABOVE, indicatorOperand)
+            }
+            "ABOVE" -> {
+                entry = RuleExpr.Condition(Operand.Close, RuleOperator.GT, indicatorOperand)
+                exit = RuleExpr.Condition(Operand.Close, RuleOperator.LT, indicatorOperand)
+            }
+            "BELOW" -> {
+                entry = RuleExpr.Condition(Operand.Close, RuleOperator.LT, indicatorOperand)
+                exit = RuleExpr.Condition(Operand.Close, RuleOperator.GT, indicatorOperand)
+            }
+            "INDICATOR_ABOVE" -> {
+                entry = RuleExpr.Condition(indicatorOperand, RuleOperator.GT, threshold)
+                exit = RuleExpr.Condition(indicatorOperand, RuleOperator.LT, threshold)
+            }
+            else -> {
+                entry = RuleExpr.Condition(indicatorOperand, RuleOperator.LT, threshold)
+                exit = RuleExpr.Condition(indicatorOperand, RuleOperator.GT, threshold)
+            }
+        }
+        val slug = draft.name.lowercase().filter { it.isLetterOrDigit() }.take(24).ifBlank { "strategy" }
+        val versionNumber = customStrategies.count { it.name == draft.name.trim() } + 1
+        val id = "user.builder.$slug.v$versionNumber.${++builderCounter}"
+        val previous = customStrategies.lastOrNull { it.name == draft.name.trim() }
+        val lastSelectedPane = state.activePane()
+        val builder = StrategyBuilder
+            .create(id, draft.name.trim(), draft.category)
+            .description("Built with the visual strategy builder (${draft.entryMode} ${meta.name}, synthetic research only).")
+            .version("1.0.$versionNumber")
+            .assetClasses(*com.fot.core.model.AssetClass.entries.toTypedArray())
+            .timeframes(*Timeframe.entries.toTypedArray())
+            .indicator(draft.indicatorId, listOf(outputKey), params)
+            .entry(entry)
+            .exit(exit)
+            .stop(StopRule.Percent(draft.stopPercent.coerceIn(0.1, 20.0)))
+            .target(TargetRule.RiskReward(draft.targetRR.coerceIn(0.5, 10.0)))
+            .risk(
+                RiskRequirements(
+                    maxRiskPerTradePercent = draft.riskPercent.coerceIn(0.1, 5.0),
+                    maxOpenPositions = 1,
+                    maxDailyLossPercent = 2.0,
+                    minRiskReward = 1.2,
+                ),
+            )
+            .regimeAssumption("Rules are evaluated on synthetic research candles only.")
+            .weakness("Visual builder version has no out-of-sample, paper-forward or owner-approval evidence.")
+            .parentVersion(previous?.id)
+            .lifecycle(StrategyLifecycle.DRAFT)
+            .createdAt(nowMs())
+        when (val result = builder.build(nowMs())) {
+            is BuildResult.Invalid -> builderMessage = "Invalid strategy: ${result.errors.joinToString("; ")}"
+            is BuildResult.Success -> {
+                customStrategies = customStrategies + result.strategy
+                selectedStrategyId = result.strategy.id
+                builderMessage = "Saved ${result.strategy.name} v${result.strategy.version} as DRAFT and ran a synthetic backtest on ${lastSelectedPane.instrumentId} ${lastSelectedPane.timeframeLabel}."
+                runBacktest(result.strategy.id)
+            }
+        }
+    }
+}
+
+/** Maps an AI overlay layer to the chart layer toggle that controls it. */
+fun chartLayerForAi(layer: AiLayer): String = when (layer) {
+    AiLayer.SCENARIO_REGIONS -> ChartLayers.AI_SCENARIO_REGIONS
+    AiLayer.ENTRY_ZONES -> ChartLayers.AI_ENTRY_ZONES
+    AiLayer.STOP_LOSS -> ChartLayers.AI_STOP_LOSS
+    AiLayer.TAKE_PROFIT -> ChartLayers.AI_TAKE_PROFIT
+    AiLayer.INVALIDATION -> ChartLayers.AI_INVALIDATION
+    AiLayer.KEY_LEVELS -> ChartLayers.AI_KEY_LEVELS
+    AiLayer.LIQUIDITY_TARGETS -> ChartLayers.AI_LIQUIDITY_TARGETS
+    AiLayer.PATTERNS -> ChartLayers.AI_PATTERNS
+    AiLayer.EVIDENCE_MARKERS, AiLayer.CONFIDENCE -> ChartLayers.AI_EVIDENCE_MARKERS
+}

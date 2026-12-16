@@ -9,6 +9,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import com.fot.core.model.FotScreen
 import org.junit.Assert.assertTrue
@@ -27,10 +28,12 @@ class NavigationAndShellTest {
     val rule = createComposeRule()
 
     @Test
-    fun phoneShellStartsOnDashboardWithNoLoginScreenAndBottomBar() {
+    fun phoneShellStartsOnChartTerminalWithNoLoginScreenAndBottomBar() {
         rule.setContent { FotApp(uiState = FotUiState()) }
         rule.waitForIdle()
-        rule.onNodeWithText("Main Dashboard").assertExists()
+        rule.onNodeWithTag("chart_terminal_screen").assertExists()
+        rule.onNodeWithTag("terminal_chart_pane_0").assertExists()
+        rule.onNodeWithTag("terminal_feed_badge").assertExists()
         rule.onNodeWithTag("bottom_nav_dashboard").assertIsDisplayed()
         rule.onNodeWithTag("bottom_nav_workspace").assertExists()
         rule.onNodeWithTag("bottom_nav_signals").assertExists()
@@ -45,14 +48,15 @@ class NavigationAndShellTest {
     }
 
     @Test
-    fun bottomBarNavigatesToWorkspaceSignalsVirtualAndMore() {
+    fun bottomBarNavigatesToWorkspaceTerminalSignalsVirtualAndMore() {
         rule.setContent { FotApp(uiState = FotUiState()) }
         rule.waitForIdle()
 
         rule.onNodeWithTag("bottom_nav_workspace").performClick()
         rule.waitForIdle()
-        rule.onNodeWithText("Trading Workspace").assertExists()
-        rule.onNodeWithTag("workspace_chart_area").assertExists()
+        rule.onNodeWithTag("chart_terminal_screen").assertExists()
+        rule.onNodeWithTag("terminal_chart_pane_0").assertExists()
+        rule.onNodeWithTag("terminal_mode_workspace").assertExists()
 
         rule.onNodeWithTag("bottom_nav_signals").performClick()
         rule.waitForIdle()
@@ -90,7 +94,7 @@ class NavigationAndShellTest {
     }
 
     @Test
-    fun moreHubOpensWorkspaceAndChartViaCatalogueRows() {
+    fun moreHubOpensPreservedWorkspaceAndChartCanonicalScreens() {
         rule.setContent { FotApp(uiState = FotUiState()) }
         rule.waitForIdle()
         rule.onNodeWithTag("bottom_nav_more").performClick()
@@ -118,20 +122,30 @@ class TabletShellTest {
     val rule = createComposeRule()
 
     @Test
-    fun expandedWidthUsesNavigationRailInsteadOfBottomBar() {
+    fun expandedWidthUsesNavigationRailAndWorkspaceTabOpensChartTerminalWithDockablePanels() {
         rule.setContent { FotApp(uiState = FotUiState()) }
         rule.waitForIdle()
         assertTrue(
             "Bottom bar must be absent at expanded width",
             rule.onAllNodesWithTag("bottom_nav_dashboard").fetchSemanticsNodes().isEmpty(),
         )
-        rule.onNodeWithContentDescription("Research tab").assertExists()
-        rule.onNodeWithContentDescription("Risk tab").assertExists()
-        rule.onNodeWithContentDescription("Workspace tab").performClick()
+        rule.onNodeWithContentDescription("Research tab", substring = true).assertExists()
+        rule.onNodeWithTag("chart_terminal_screen").assertExists()
+        rule.onNodeWithContentDescription("Workspace tab", substring = true).performClick()
         rule.waitForIdle()
-        rule.onNodeWithText("Trading Workspace").assertExists()
-        rule.onNodeWithTag("workspace_watchlist_pane").assertExists()
-        rule.onNodeWithTag("workspace_plan_pane").assertExists()
-        rule.onNodeWithTag("workspace_bottom_pane").assertExists()
+        rule.onNodeWithTag("chart_terminal_screen").assertExists()
+        rule.onNodeWithTag("terminal_chart_pane_0").assertExists()
+
+        rule.onNodeWithTag("workspace_left_panel_WATCHLIST").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithTag("terminal_panel_WATCHLIST").assertExists()
+
+        rule.onNodeWithTag("workspace_right_panel_AI_INTELLIGENCE").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithTag("terminal_panel_AI_INTELLIGENCE").assertExists()
+
+        rule.onNodeWithTag("workspace_bottom_panel_INDICATORS").performScrollTo().performClick()
+        rule.waitForIdle()
+        rule.onNodeWithTag("terminal_panel_INDICATORS").assertExists()
     }
 }

@@ -1,0 +1,229 @@
+package com.fot.core.charts.template
+
+import com.fot.core.charts.engine.ChartMode
+import com.fot.core.charts.engine.ChartPaneLayout
+import com.fot.core.charts.engine.ChartState
+import com.fot.core.charts.engine.ChartType
+import com.fot.core.charts.engine.IndicatorDisplayConfig
+import com.fot.core.charts.engine.PriceScale
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+import java.nio.file.Files
+
+class ChartTemplatesTest {
+    private fun tempFile(): File = File(Files.createTempDirectory("fot-templates").toFile(), "templates.json")
+
+    @Test
+    fun fiveBuiltInExamplesExistAndAreValid() {
+        val repo = ChartTemplateRepository(clock = { 100L })
+        val builtIns = repo.builtIns()
+        assertEquals(5, builtIns.size)
+        assertEquals(
+            listOf("Clean Price Action", "ICT Pro", "Quant Flow", "AI Intelligence", "Multi-Timeframe Analysis"),
+            builtIns.map { it.name },
+        )
+        builtIns.forEach { template ->
+            assertTrue("Template ${template.id} must validate", repo.validate(template).isEmpty())
+            assertTrue(template.isBuiltIn)
+            assertEquals(ChartTemplateDefaults.CURRENT_SCHEMA_VERSION, template.schemaVersion)
+        }
+        assertEquals("builtin.clean_price_action", repo.defaultTemplateId)
+        assertEquals(ChartMode.FOCUS, repo.defaultTemplate().workspace.mode)
+        val ict = repo.find("builtin.ict_pro")!!
+        assertTrue(ict.layers.visibility[ChartLayers.SMC_EVIDENCE] == true)
+        assertTrue(ict.indicators.any { it.indicatorId == "ema" })
+        val mtf = repo.find("builtin.multi_timeframe")!!
+        assertEquals(ChartPaneLayout.TWO_VERTICAL, mtf.chart.layout)
+        assertFalse(mtf.chart.linkTimeframe)
+        assertTrue(mtf.chart.linkSymbol)
+        val quant = repo.find("builtin.quant_flow")!!
+        assertTrue(quant.indicators.any { it.indicatorId == "volume_profile" })
+        val ai = repo.find("builtin.ai_intelligence")!!
+        assertEquals(ChartMode.WORKSPACE, ai.workspace.mode)
+        assertTrue(ai.layers.visibility[ChartLayers.AI_SCENARIO_REGIONS] == true)
+    }
+
+    @Test
+    fun applyTemplateBuildsChartStateAndModeSwitchKeepsSharedState() {
+        val templates = ChartTemplateDefaults.builtIns()
+        val mtf = templates.first { it.id == "builtin.multi_timeframe" }
+        val base = ChartState(replayIndex = 120, visibleBars = 50)
+        val applied = ChartTemplateDefaults.apply(mtf, base)
+        assertEquals(2, applied.panes.size)
+        assertEquals("EURUSD", applied.panes[0].instrumentId)
+        assertEquals("1H", applied.panes[0].timeframeLabel)
+        assertEquals("4H", applied.panes[1].timeframeLabel)
+        assertFalse(applied.linkedTimeframe)
+        assertTrue(applied.linkedSymbol)
+        assertTrue(applied.linkedCrosshair)
+        assertEquals(ChartMode.WORKSPACE, applied.mode)
+        assertEquals("builtin.multi_timeframe", applied.templateId)
+        assertEquals(80, applied.visibleBars)
+        assertEquals(120, applied.replayIndex)
+        assertTrue(applied.panes[0].indicators.isNotEmpty())
+        assertTrue(applied.panes[1].indicators.isEmpty() || applied.panes[1].indicators.all { it.visible })
+
+        // Switching mode must keep panes, indicators, template and replay.
+        val focus = applied.copy(mode = ChartMode.FOCUS)
+        assertEquals(applied.panes, focus.panes)
+        assertEquals(applied.replayIndex, focus.replayIndex)
+        assertEquals(applied.templateId, focus.templateId)
+
+        val ai = templates.first { it.id == "builtin.ai_intelligence" }
+        val aiState = ChartTemplateDefaults.apply(ai)
+        assertEquals(IndicatorDisplayConfig::class, aiState.panes[0].indicators.first()::class)
+        assertTrue(aiState.panes[0].indicators.any { it.indicatorId == "rsi" })
+        assertEquals(ChartPaneLayout.SINGLE, aiState.layout)
+        assertEquals(PriceScale.LINEAR, ai.chart.priceScale)
+
+        // Template edited example: duplicate of built-in is a user template.
+        val repo = ChartTemplateRepository(clock = { 10L })
+        val dup = repo.duplicate("builtin.ict_pro", "My ICT")
+        assertTrue(dup is TemplateOutcome.Ok)
+        val copy = (dup as TemplateOutcome.Ok).value
+        assertFalse(copy.isBuiltIn)
+        assertTrue(copy.id.startsWith("user."))
+        assertEquals("My ICT", copy.name)
+        assertEquals(copy.id, repo.find(copy.id)?.id)
+
+        // Capture current state into a template.
+        val captured = ChartTemplateDefaults.captureFromState(
+            id = "user.captured",
+            name = "Captured",
+            description = "from state",
+            state = applied.copy(mode = ChartMode.FOCUS),
+            workspace = WorkspaceLayoutSettings(mode = ChartMode.FOCUS, rightPanel = "RISK_MONITOR"),
+            layers = LayerSettings(),
+            nowMs = 55L,
+        )
+        assertEquals(ChartPaneLayout.TWO_VERTICAL, captured.chart.layout)
+        assertEquals(listOf("1H", "4H"), captured.chart.multiChartTimeframes)
+        assertEquals(ChartMode.FOCUS, captured.workspace.mode)
+        assertTrue(repo.validate(captured).isEmpty())
+        assertTrue(repo.save(captured) is TemplateOutcome.Ok)
+    }
+
+    @Test
+    fun crudDefaultsPersistenceAndRestoreDefaultsPreserveUserTemplates() {
+        val file = tempFile()
+        var now = 100L
+        val repo = ChartTemplateRepository(file, clock = { now++ })
+        val created = repo.createFrom("Scalping Flow", "Fast chart")
+        assertTrue(created is TemplateOutcome.Ok)
+        val user = (created as TemplateOutcome.Ok).value
+        assertFalse(user.isBuiltIn)
+        assertEquals("Scalping Flow", user.name)
+        assertNotNull(repo.find(user.id))
+
+        assertTrue(repo.rename(user.id, "Scalping Flow v2") is TemplateOutcome.Ok)
+        assertEquals("Scalping Flow v2", repo.find(user.id)!!.name)
+        assertTrue(repo.rename(user.id, "   ") is TemplateOutcome.Error)
+
+        val edited = repo.update(user.id) { it.copy(chart = it.chart.copy(chartType = ChartType.HEIKIN_ASHI, visibleHistoryBars = 50)) }
+        assertTrue(edited is TemplateOutcome.Ok)
+        assertEquals(ChartType.HEIKIN_ASHI, repo.find(user.id)!!.chart.chartType)
+        now += 50L
+        assertTrue(repo.save(user.copy(name = "Stale overwrite attempt", chart = user.chart.copy(chartType = ChartType.LINE), isBuiltIn = false)) is TemplateOutcome.Ok)
+
+        assertTrue(repo.setDefault(user.id) is TemplateOutcome.Ok)
+        assertEquals(user.id, repo.defaultTemplateId)
+        assertTrue(repo.setDefault("missing") is TemplateOutcome.Error)
+
+        // Built-in editing is allowed (they are editable examples) and can be reset.
+        assertTrue(repo.update("builtin.ict_pro") { it.copy(description = "Customised built-in") } is TemplateOutcome.Ok)
+        assertEquals("Customised built-in", repo.find("builtin.ict_pro")!!.description)
+
+        // Delete requires confirmation and protects built-ins.
+        assertTrue(repo.delete(user.id, confirmed = false) is TemplateOutcome.Error)
+        assertTrue(repo.delete("builtin.ict_pro", confirmed = true) is TemplateOutcome.Error)
+        assertTrue(repo.delete(user.id, confirmed = true) is TemplateOutcome.Ok)
+        assertNull(repo.find(user.id))
+        assertEquals("builtin.clean_price_action", repo.defaultTemplateId)
+
+        // Persistence across recreation: create two user templates, edit a built-in, set default.
+        val a = (repo.createFrom("Persisted A", "A") as TemplateOutcome.Ok).value
+        val b = (repo.createFrom("Persisted B", "B") as TemplateOutcome.Ok).value
+        repo.update("builtin.clean_price_action") { it.copy(description = "Edited built-in") }
+        repo.setDefault(a.id)
+        val reopened = ChartTemplateRepository(file, clock = { 999L })
+        assertNotNull(reopened.find(a.id))
+        assertNotNull(reopened.find(b.id))
+        assertEquals(a.id, reopened.defaultTemplateId)
+        assertEquals("Edited built-in", reopened.find("builtin.clean_price_action")!!.description)
+
+        // Restoring defaults resets built-ins and keeps user templates (upgrade-safe).
+        val restored = reopened.restoreDefaults()
+        assertEquals(5, restored)
+        assertFalse(reopened.find("builtin.clean_price_action")!!.description.contains("Edited built-in"))
+        assertEquals(ChartTemplateDefaults.builtIns().first().description, reopened.find("builtin.clean_price_action")!!.description)
+        assertNotNull(reopened.find(a.id))
+        assertNotNull(reopened.find(b.id))
+
+        // Corrupt store falls back to built-ins with a warning.
+        file.writeText("not-json")
+        val corrupt = ChartTemplateRepository(file, clock = { 1L })
+        assertEquals(5, corrupt.builtIns().size)
+        assertNotNull(corrupt.lastLoadWarning)
+
+        file.parentFile?.deleteRecursively()
+    }
+
+    @Test
+    fun exportImportValidationMigrationAndSessionStoreWork() {
+        val repo = ChartTemplateRepository(clock = { 1L })
+        val exported = repo.exportTemplate("builtin.quant_flow")
+        assertTrue(exported is TemplateOutcome.Ok)
+        val json = (exported as TemplateOutcome.Ok).value
+        assertTrue(json.contains("\"schemaVersion\": 1"))
+
+        // Import with a colliding id creates a new user template with "(imported)".
+        val imported = repo.importTemplate(json)
+        assertTrue(imported is TemplateOutcome.Ok)
+        val imp = (imported as TemplateOutcome.Ok).value
+        assertFalse(imp.isBuiltIn)
+        assertTrue(imp.id.startsWith("user."))
+        assertEquals("Quant Flow (imported)", imp.name)
+        assertTrue(repo.validate(imp).isEmpty())
+
+        // Invalid inputs fail with clear errors.
+        assertTrue(repo.importTemplate("{oops") is TemplateOutcome.Error)
+        assertTrue(repo.importTemplate(json.replace("\"schemaVersion\": 1", "\"schemaVersion\": 99")) is TemplateOutcome.Error)
+        assertTrue(repo.importTemplate(json.replace("\"indicatorId\": \"vwap\"", "\"indicatorId\": \"not_a_real_indicator\"")) is TemplateOutcome.Error)
+        assertTrue(repo.importTemplate(json.replace("\"visibleHistoryBars\": 120", "\"visibleHistoryBars\": 5")) is TemplateOutcome.Error)
+        assertTrue(repo.importTemplate(json.replace("\"name\": \"Quant Flow\"", "\"name\": \"\"")).let { it is TemplateOutcome.Error })
+        assertTrue(repo.importTemplate(json.replace("\"linkSymbol\": true", "\"linkSymbol\": \"yes\"")) is TemplateOutcome.Error)
+
+        // Legacy schema v0 migrates.
+        val legacy = """{"id":"legacy.old","name":"Old Template","chartType":"LINE","symbol":"XAUUSD","timeframe":"4H"}"""
+        val migrated = ChartTemplateMigrations.migrate(legacy)
+        assertTrue(migrated.contains("\"schemaVersion\":1"))
+        assertTrue(migrated.contains("\"chartType\":\"LINE\""))
+        val importedLegacy = repo.importTemplate(legacy)
+        assertTrue(importedLegacy is TemplateOutcome.Ok)
+        val old = (importedLegacy as TemplateOutcome.Ok).value
+        assertEquals("Old Template", old.name)
+        assertEquals(ChartType.LINE, old.chart.chartType)
+        assertEquals("XAUUSD", old.chart.defaultSymbol)
+        assertEquals("4H", old.chart.defaultTimeframe)
+
+        // Terminal session state persists and reloads.
+        val dir = Files.createTempDirectory("fot-session").toFile()
+        val sessionFile = File(dir, "session.json")
+        val store = TerminalSessionStore(sessionFile)
+        assertNull(store.load())
+        val state = repo.find("builtin.multi_timeframe")!!.let { ChartTemplateDefaults.apply(it, ChartState(visibleBars = 77)) }
+        assertTrue(store.save(state, 1234L))
+        val loaded = TerminalSessionStore(sessionFile).load()
+        assertEquals(state, loaded)
+        sessionFile.writeText("broken")
+        val broken = TerminalSessionStore(sessionFile)
+        assertNull(broken.load())
+        assertNotNull(broken.lastLoadWarning)
+        dir.deleteRecursively()
+    }
+}
