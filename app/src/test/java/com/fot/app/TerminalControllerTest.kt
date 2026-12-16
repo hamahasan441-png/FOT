@@ -434,13 +434,32 @@ class TerminalControllerTest {
         ).run()
         assertEquals(direct.trades.size, report.trades.size)
         direct.trades.zip(report.trades).forEach { (a, b) ->
+            assertEquals(a.entrySignalIndex, b.entrySignalIndex)
             assertEquals(a.entryIndex, b.entryIndex)
             assertEquals(a.exitIndex, b.exitIndex)
             assertEquals(a.entryPrice, b.entryPrice, 1e-12)
             assertEquals(a.exitPrice, b.exitPrice, 1e-12)
+            assertEquals(a.initialStopPrice, b.stopPrice, 1e-12)
+            assertEquals(a.targetPrice, b.targetPrice, 1e-12)
             assertEquals(a.quantity, b.quantity, 1e-12)
+            assertEquals(a.initialRiskAmount, b.riskAmount, 1e-9)
+            assertEquals(a.commission, b.commission, 1e-9)
             assertEquals(a.netPnl, b.netPnl, 1e-9)
+            assertEquals(a.rMultiple, b.rMultiple, 1e-9)
         }
+        val mapped = report.metrics!!
+        assertEquals(report.trades.size, mapped.tradeCount)
+        assertEquals(direct.barsEvaluated, mapped.sampleSize)
+        assertEquals(
+            direct.barsInMarket.toDouble() / direct.barsEvaluated * 100.0,
+            mapped.exposurePct,
+            1e-9,
+        )
+        assertEquals(
+            (direct.finalEquity - direct.initialEquity) / direct.initialEquity * 100.0,
+            mapped.totalReturnPct,
+            1e-9,
+        )
         c.runWalkForward(strategy.id)
         assertNull(c.strategyError)
         val wf = c.walkForward!!

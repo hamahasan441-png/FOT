@@ -39,6 +39,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Quant OS shell: nine main destinations and four coordinated modes (Focus, Workspace, Research,
@@ -55,11 +56,14 @@ fun QuantOsScreen(
 ) {
     val colors = FotTheme.colors
     var busy by remember { mutableStateOf(false) }
+    val actionInFlight = remember { AtomicBoolean(false) }
     val scope = rememberCoroutineScope()
     // Bounded research actions execute off the main thread so the chart-first UI can render the
-    // busy indicator and stay responsive. State updates return to the main dispatcher.
+    // busy indicator and stay responsive. AutonomousController publishes UI state on the main
+    // thread. Blocking core loops are not cooperatively cancellable; the atomic busy guard
+    // rejects overlapping actions and resets when the running action returns.
     val runAction: (() -> Unit) -> Unit = { action ->
-        if (!busy) {
+        if (actionInFlight.compareAndSet(false, true)) {
             busy = true
             scope.launch {
                 try {
@@ -69,6 +73,7 @@ fun QuantOsScreen(
                 } catch (error: Throwable) {
                     controller.reportActionError(error)
                 } finally {
+                    actionInFlight.set(false)
                     busy = false
                 }
             }

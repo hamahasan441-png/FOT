@@ -1,0 +1,53 @@
+=== COLD START ===
+Starting: Intent { cmp=com.fot.app/.MainActivity }
+Status: ok
+LaunchState: COLD
+Activity: com.fot.app/.MainActivity
+TotalTime: 7812
+WaitTime: 7849
+Complete
+=== MEMINFO ===
+  Native Heap    18456    18380        0        0    20960    24012    19558     1515
+ App Summary
+           Java Heap:    15756                          32712
+         Native Heap:    18380                          20960
+            Graphics:        0                              0
+           TOTAL PSS:   123158            TOTAL RSS:   234560      TOTAL SWAP (KB):        0
+=== GFXINFO ===
+Total frames rendered: 3
+Janky frames: 3 (100.00%)
+50th percentile: 4650ms
+90th percentile: 4950ms
+95th percentile: 4950ms
+99th percentile: 4950ms
+Number Missed Vsync: 3
+Number High input latency: 0
+Number Slow UI thread: 3
+Number Slow bitmap uploads: 1
+Number Slow issue draw commands: 3
+=== INSTALLED APK ===
+path=/data/app/~~AM29_plvSIN4MVcRi0YFGA==/com.fot.app-R4rOT1NyJRryTkQHQWG89Q==/base.apk
+e5b5b5f2eab5b5d6264a55618269d43104d7975d0a9bebbc50c66ed91eca06dc  /tmp/installed_base.apk
+25408650 bytes
+=== TOP ACTIVITY ===
+    mResumedActivity: ActivityRecord{ad7fcee u0 com.fot.app/.MainActivity t14}
+  ResumedActivity: ActivityRecord{ad7fcee u0 com.fot.app/.MainActivity t14}
+Starting: Intent { cmp=com.fot.app/.MainActivity }
+Warning: Activity not started, its current task has been brought to the front
+Status: ok
+LaunchState: HOT
+Activity: com.fot.app/.MainActivity
+WaitTime: 836
+Complete
+=== GFXINFO AFTER INTERACTION ===
+Total frames rendered: 35
+Janky frames: 35 (100.00%)
+50th percentile: 150ms
+90th percentile: 650ms
+95th percentile: 1250ms
+99th percentile: 1250ms
+Number Missed Vsync: 23
+Number High input latency: 0
+Number Slow UI thread: 29
+Number Slow bitmap uploads: 3
+Number Slow issue draw commands: 35

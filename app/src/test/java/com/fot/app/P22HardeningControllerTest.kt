@@ -7,6 +7,7 @@ import com.fot.feature.workspace.terminal.TerminalController
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -14,9 +15,12 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.LooperMode
+import org.robolectric.shadows.ShadowLooper
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
+@LooperMode(LooperMode.Mode.PAUSED)
 class P22HardeningControllerTest {
     @get:Rule
     val temp = TemporaryFolder()
@@ -118,6 +122,99 @@ class P22HardeningControllerTest {
         assertTrue(c2.message.orEmpty().contains("Paper session load warning", ignoreCase = true))
         assertTrue(c2.loadWarnings().any { it.contains("paper", ignoreCase = true) || it.isNotBlank() })
         assertEquals(0, c2.paperEngine!!.nextBarIndex)
+    }
+
+    @Test
+    fun paperStartOrLoadSwitchesSessionWhenChartSymbolOrTimeframeChanges() {
+        val dir = temp.newFolder()
+        val (terminal, c) = pair(dir)
+        c.startOrLoadPaperSession()
+        c.paperStep()
+        val firstNext = c.paperEngine!!.nextBarIndex
+        assertEquals("EURUSD", c.paperEngine!!.snapshot().symbol)
+        assertEquals("1H", c.paperEngine!!.snapshot().timeframeLabel)
+
+        terminal.updateActivePane(instrumentId = "NAS100", timeframeLabel = "4H")
+        c.startOrLoadPaperSession()
+        assertEquals("NAS100", c.paperEngine!!.snapshot().symbol)
+        assertEquals("4H", c.paperEngine!!.snapshot().timeframeLabel)
+        assertTrue(c.message.orEmpty().contains("Switched", ignoreCase = true))
+        c.paperStep()
+        val secondNext = c.paperEngine!!.nextBarIndex
+
+        terminal.updateActivePane(instrumentId = "EURUSD", timeframeLabel = "4H")
+        c.startOrLoadPaperSession()
+        assertEquals("EURUSD", c.paperEngine!!.snapshot().symbol)
+        assertEquals("4H", c.paperEngine!!.snapshot().timeframeLabel)
+        assertEquals(0, c.paperEngine!!.nextBarIndex)
+
+        terminal.updateActivePane(instrumentId = "EURUSD", timeframeLabel = "1H")
+        c.startOrLoadPaperSession()
+        assertEquals("EURUSD", c.paperEngine!!.snapshot().symbol)
+        assertEquals("1H", c.paperEngine!!.snapshot().timeframeLabel)
+        assertEquals(firstNext, c.paperEngine!!.nextBarIndex)
+
+        terminal.updateActivePane(instrumentId = "NAS100", timeframeLabel = "4H")
+        c.startOrLoadPaperSession()
+        assertEquals("NAS100", c.paperEngine!!.snapshot().symbol)
+        assertEquals("4H", c.paperEngine!!.snapshot().timeframeLabel)
+        assertEquals(secondNext, c.paperEngine!!.nextBarIndex)
+    }
+
+    @Test
+    fun paperPersistenceFailureIsReportedAndResetDoesNotClaimSuccess() {
+        val dir = temp.newFolder()
+        val (_, c) = pair(dir)
+        c.startOrLoadPaperSession()
+        c.paperStep()
+        val p22 = dir.resolve("p2.2")
+        val archive = p22.listFiles().orEmpty().first { it.name.startsWith("paper_session_") && it.name != "paper_session.json" }
+        val savedNext = c.paperEngine!!.nextBarIndex
+        // Block the store's temporary file with a non-empty directory so persistence fails deterministically.
+        val blocker = java.io.File(p22, archive.name + ".tmp")
+        assertTrue(blocker.mkdirs())
+        assertTrue(java.io.File(blocker, "block").createNewFile())
+
+        c.paperStep()
+        val afterFailedStep = c.paperEngine!!.nextBarIndex
+        assertTrue(afterFailedStep > savedNext)
+        val stepMessage = c.message.orEmpty()
+        assertTrue("step message must not hide save failure: $stepMessage", stepMessage.contains("could not be saved", ignoreCase = true) || stepMessage.contains("not be saved", ignoreCase = true))
+        assertTrue(c.loadWarnings().any { it.contains("could not be written", ignoreCase = true) || it.contains("not be saved", ignoreCase = true) })
+
+        c.paperReset()
+        assertEquals("failed reset must preserve the old in-memory session", afterFailedStep, c.paperEngine!!.nextBarIndex)
+        assertTrue("failed reset must not claim success: ${c.message}", !c.message.orEmpty().contains("Reset simulated paper session."))
+        assertTrue(c.message.orEmpty().contains("failed", ignoreCase = true) || c.message.orEmpty().contains("not be", ignoreCase = true))
+        val persisted = com.fot.core.autonomous.paper.PaperTradingStore(archive).load()
+        assertNull(persisted.warning)
+        assertEquals(savedNext, persisted.snapshot!!.nextBarIndex)
+
+        blocker.deleteRecursively()
+        c.paperStep()
+        assertEquals(afterFailedStep + 1, c.paperEngine!!.nextBarIndex)
+        assertFalse(c.message.orEmpty().contains("could not be saved", ignoreCase = true))
+    }
+
+    @Test
+    fun controllerPublishesUiStateOnMainThreadWhenCalledFromBackground() {
+        val (_, c) = pair(temp.newFolder())
+        var workerError: Throwable? = null
+        val worker = Thread {
+            try {
+                c.seedHypotheses()
+            } catch (t: Throwable) {
+                workerError = t
+            }
+        }
+        worker.start()
+        worker.join(5_000)
+        assertFalse(worker.isAlive)
+        assertNull("background controller call failed: $workerError", workerError)
+        assertNull("UI state must not be written directly from the background thread", c.message)
+        ShadowLooper.idleMainLooper()
+        assertNotNull(c.message)
+        assertTrue(c.message.orEmpty().contains("Seeded"))
     }
 
     @Test

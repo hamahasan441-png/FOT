@@ -255,6 +255,23 @@ class SecurityFoundationTest {
         assertFalse(file.exists())
     }
 
+    @Test
+    fun file_state_store_write_failure_preserves_existing_metadata() {
+        val file = File(tempFolder.root, "no_backup/fot-install-fail.json")
+        val store = FileInstallIdentityStateStore(file)
+        val first = InstallIdentity("inst_0123456789abcdef0123456789abcdef", "aa".repeat(40), 1_797_292_800_000L, "alias")
+        assertTrue(store.write(first) is FotResult.Success)
+        val blocker = File(tempFolder.root, "no_backup/fot-install-fail.json.tmp")
+        assertTrue(blocker.mkdirs())
+        assertTrue(File(blocker, "block").createNewFile())
+        val second = first.copy(installId = "inst_fedcba9876543210fedcba9876543210")
+        assertTrue(store.write(second) is FotResult.Failure)
+        assertEquals(first, store.read())
+        blocker.deleteRecursively()
+        assertTrue(store.write(second) is FotResult.Success)
+        assertEquals(second, store.read())
+    }
+
     // ---- Registration contract & adapters ----
 
     @Test

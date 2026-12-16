@@ -1,5 +1,7 @@
 package com.fot.feature.autonomous
 
+import android.os.Handler
+import android.os.Looper
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -113,40 +115,68 @@ class AutonomousController(
     var paperEngine: PaperTradingEngine? by mutableStateOf(null)
         private set
 
+    // ------------------------------------------------------------------ main-thread UI state
+
+    private val mainHandler: Handler? by lazy {
+        runCatching { Looper.getMainLooper()?.let { Handler(it) } }.getOrNull()
+    }
+
+    /**
+     * Publishes observable UI state on the Android main thread. Calls made on the main thread apply
+     * synchronously. Calls made from a background worker post to the main looper so Compose state is
+     * never mutated directly by a worker thread. In plain JVM tests without a Looper, apply directly.
+     */
+    private fun publish(block: () -> Unit) {
+        val isMain = runCatching { Looper.myLooper() == Looper.getMainLooper() }.getOrDefault(true)
+        val handler = mainHandler
+        if (isMain || handler == null) block() else handler.post(block)
+    }
+
+    private fun appendPaperSaveWarning(base: String, engine: PaperTradingEngine): String {
+        val engineWarning = engine.lastPersistWarning ?: return base
+        val storeWarning = activePaperStore?.lastPersistWarning
+        val detail = storeWarning?.takeIf { it.isNotBlank() && !engineWarning.contains(it) }?.let { " $it" }.orEmpty()
+        return "$base Warning: $engineWarning$detail"
+    }
+
     // ------------------------------------------------------------------ navigation / modes
 
     /** Forces a recomposition after a background research action completes. */
     fun touch() {
-        revision++
+        publish { revision++ }
     }
 
     fun selectDestination(next: QuantDestination) {
-        destination = next
-        if (next == QuantDestination.TEMPLATE_STUDIO) selectedTemplateId = terminal.state.templateId
-        revision++
+        publish {
+            destination = next
+            if (next == QuantDestination.TEMPLATE_STUDIO) selectedTemplateId = terminal.state.templateId
+            revision++
+        }
     }
 
     fun selectMode(next: QuantMode) {
-        mode = next
-        when (next) {
-            QuantMode.FOCUS -> {
-                terminal.setMode(ChartMode.FOCUS)
-                destination = QuantDestination.LIVE_CHART
+        publish {
+            mode = next
+            when (next) {
+                QuantMode.FOCUS -> {
+                    terminal.setMode(ChartMode.FOCUS)
+                    destination = QuantDestination.LIVE_CHART
+                }
+                QuantMode.WORKSPACE -> {
+                    terminal.setMode(ChartMode.WORKSPACE)
+                    destination = QuantDestination.LIVE_CHART
+                }
+                QuantMode.RESEARCH -> {
+                    terminal.setMode(ChartMode.WORKSPACE)
+                    destination = QuantDestination.BACKTEST_LAB
+                }
+                QuantMode.AI_COMMAND_CENTER -> {
+                    terminal.setMode(ChartMode.WORKSPACE)
+                    destination = QuantDestination.AI_INTELLIGENCE
+                }
             }
-            QuantMode.WORKSPACE -> {
-                terminal.setMode(ChartMode.WORKSPACE)
-                destination = QuantDestination.LIVE_CHART
-            }
-            QuantMode.RESEARCH -> {
-                terminal.setMode(ChartMode.WORKSPACE)
-                destination = QuantDestination.BACKTEST_LAB
-            }
-            QuantMode.AI_COMMAND_CENTER -> {
-                terminal.setMode(ChartMode.WORKSPACE)
-                destination = QuantDestination.AI_INTELLIGENCE
-            }
+            revision++
         }
-        revision++
     }
 
     // ------------------------------------------------------------------ shared market series
@@ -173,27 +203,27 @@ class AutonomousController(
         val series = activeSeries()
         val pane = terminal.state.activePane()
         val report = orchestrator.observeSeries(series, higherTimeframes = higherTimeframes(pane), nowMs = nowMs())
-        message = "Observation complete: ${report.observations.size} observations (${report.objectiveCount} objective, ${report.subjectiveCount} subjective). Feed=${report.feedStatus.name}. Data quality=${report.dataQuality.status}."
-        revision++
+        val msg = "Observation complete: ${report.observations.size} observations (${report.objectiveCount} objective, ${report.subjectiveCount} subjective). Feed=${report.feedStatus.name}. Data quality=${report.dataQuality.status}."
+        publish { message = msg; revision++ }
     }
 
     fun seedHypotheses() {
         val queue = orchestrator.seedHypothesisQueue(nowMs())
-        message = "Seeded ${queue.size} pre-registered hypotheses. Criteria are fixed before results are viewed."
-        revision++
+        val msg = "Seeded ${queue.size} pre-registered hypotheses. Criteria are fixed before results are viewed."
+        publish { message = msg; revision++ }
     }
 
     fun runHypothesis(hypothesisId: String) {
         val hypothesis = orchestrator.hypothesisQueue().firstOrNull { it.id == hypothesisId } ?: return
         val outcome = orchestrator.runHypothesis(hypothesis, activeSeries(), nowMs = nowMs())
-        message = "Experiment ${outcome.record.experimentId}: ${outcome.record.verdict}. ${outcome.record.summary.take(180)}"
-        revision++
+        val msg = "Experiment ${outcome.record.experimentId}: ${outcome.record.verdict}. ${outcome.record.summary.take(180)}"
+        publish { message = msg; revision++ }
     }
 
     fun runResearchCycle(): LearningCycleOutcome {
         val outcome = orchestrator.runResearchCycle(activeSeries(), nowMs = nowMs())
-        message = "Cycle ${outcome.cycleId}: ${outcome.outcome}. ${outcome.outcomeReason.take(200)}"
-        revision++
+        val msg = "Cycle ${outcome.cycleId}: ${outcome.outcome}. ${outcome.outcomeReason.take(200)}"
+        publish { message = msg; revision++ }
         return outcome
     }
 
@@ -205,21 +235,26 @@ class AutonomousController(
         val base = ResearchStrategyFactory.baseTrend()
         val alt = ResearchStrategyFactory.structureMomentumCandidate()
         val ict = ResearchStrategyFactory.ictTemplateCandidate()
-        latestBacktest = BacktestLabEngine.run(BacktestLabRequest(strategy = base, series = series, generatedAtEpochMs = now))
-        latestComparison = BacktestLabEngine.compare(
+        val report = BacktestLabEngine.run(BacktestLabRequest(strategy = base, series = series, generatedAtEpochMs = now))
+        val comparison = BacktestLabEngine.compare(
             listOf(
                 "Base trend" to BacktestLabRequest(strategy = base, series = series, generatedAtEpochMs = now),
                 "Structure + momentum" to BacktestLabRequest(strategy = alt, series = series, generatedAtEpochMs = now),
                 "ICT liquidity sweep FVG" to BacktestLabRequest(strategy = ict, series = series, generatedAtEpochMs = now),
             ),
         )
-        message = "Backtest Lab run ${latestBacktest?.runId}: status=${latestBacktest?.status}, trades=${latestBacktest?.metrics?.tradeCount ?: 0}."
-        revision++
+        val msg = "Backtest Lab run ${report.runId}: status=${report.status}, trades=${report.metrics?.tradeCount ?: 0}."
+        publish {
+            latestBacktest = report
+            latestComparison = comparison
+            message = msg
+            revision++
+        }
     }
 
     fun runWalkForward() {
         val series = activeSeries()
-        latestWalkForward = WalkForwardOptimizer.run(
+        val report = WalkForwardOptimizer.run(
             WalkForwardOptimizationRequest(
                 variants = listOf(
                     WalkForwardVariant("Base trend", ResearchStrategyFactory.baseTrend()),
@@ -231,19 +266,19 @@ class AutonomousController(
                 generatedAtEpochMs = nowMs(),
             ),
         )
-        message = "Walk-forward verdict: ${latestWalkForward?.overallVerdict}. ${latestWalkForward?.verdictReasons?.firstOrNull().orEmpty()}"
-        revision++
+        val msg = "Walk-forward verdict: ${report.overallVerdict}. ${report.verdictReasons?.firstOrNull().orEmpty()}"
+        publish { latestWalkForward = report; message = msg; revision++ }
     }
 
     fun exportLatestReport() {
         val report = latestBacktest
         if (report == null) {
-            message = "Run a Backtest Lab report before exporting."
+            publish { message = "Run a Backtest Lab report before exporting." }
             return
         }
-        latestExport = BacktestLabExporter.toMarkdown(report)
-        message = "Exported markdown report for run ${report.runId}."
-        revision++
+        val markdown = BacktestLabExporter.toMarkdown(report)
+        val msg = "Exported markdown report for run ${report.runId}."
+        publish { latestExport = markdown; message = msg; revision++ }
     }
 
     // ------------------------------------------------------------------ AI roles
@@ -253,80 +288,96 @@ class AutonomousController(
         val completed = outputs.count { it.status == "COMPLETED" }
         val notConfigured = outputs.count { it.status == "NOT_CONFIGURED" }
         val errors = outputs.count { it.status == "ERROR" }
-        message = "Executed ${outputs.size} bounded deterministic roles: $completed completed, $notConfigured not configured, $errors error. External AI provider NOT CONFIGURED."
-        revision++
+        val msg = "Executed ${outputs.size} bounded deterministic roles: $completed completed, $notConfigured not configured, $errors error. External AI provider NOT CONFIGURED."
+        publish { message = msg; revision++ }
     }
 
     // ------------------------------------------------------------------ templates
 
     fun evaluateTemplates() {
         val report = orchestrator.evaluateTemplates(activeSeries(), nowMs = nowMs())
-        message = "Evaluated ${orchestrator.latestTemplateEvaluations.size} templates. Recommended: ${report.recommendedTemplateIds.joinToString().ifBlank { "none" }}."
-        revision++
+        val count = orchestrator.latestTemplateEvaluations.size
+        val msg = "Evaluated $count templates. Recommended: ${report.recommendedTemplateIds.joinToString().ifBlank { "none" }}."
+        publish { message = msg; revision++ }
     }
 
     fun generateDrafts() {
         val drafts = orchestrator.generateAiDrafts(activeSeries(), nowMs = nowMs())
-        message = "Generated ${drafts.size} isolated AI draft(s). Personal templates were not changed."
-        revision++
+        val msg = "Generated ${drafts.size} isolated AI draft(s). Personal templates were not changed."
+        publish { message = msg; revision++ }
     }
 
     fun applyDraft(draftId: String) {
-        when (val result = templateOs.applyAiDraft(draftId, confirmed = true, nowMs = nowMs())) {
-            is TemplateOutcome.Ok -> {
-                terminal.notifyTemplatesChanged()
-                message = "Applied draft as NEW user template '${result.value.name}' (${result.value.id}). Existing templates were not overwritten."
-            }
-            is TemplateOutcome.Error -> message = "Apply failed: ${result.code} — ${result.message}"
+        val result = templateOs.applyAiDraft(draftId, confirmed = true, nowMs = nowMs())
+        val msg = when (result) {
+            is TemplateOutcome.Ok -> "Applied draft as NEW user template '${result.value.name}' (${result.value.id}). Existing templates were not overwritten."
+            is TemplateOutcome.Error -> "Apply failed: ${result.code} — ${result.message}"
         }
-        revision++
+        publish {
+            if (result is TemplateOutcome.Ok) terminal.notifyTemplatesChanged()
+            message = msg
+            revision++
+        }
     }
 
     fun discardDraft(draftId: String) {
-        if (templateOs.discardAiDraft(draftId)) message = "Discarded AI draft $draftId."
-        revision++
+        val discarded = templateOs.discardAiDraft(draftId)
+        publish {
+            if (discarded) message = "Discarded AI draft $draftId."
+            revision++
+        }
     }
 
     fun selectTemplateForHistory(templateId: String) {
-        selectedTemplateId = templateId
-        revision++
+        publish {
+            selectedTemplateId = templateId
+            revision++
+        }
     }
 
     fun applyTemplate(templateId: String) {
-        if (terminal.applyTemplateById(templateId)) {
-            selectedTemplateId = templateId
-            message = "Applied template '$templateId' to the shared chart state."
+        publish {
+            if (terminal.applyTemplateById(templateId)) {
+                selectedTemplateId = templateId
+                message = "Applied template '$templateId' to the shared chart state."
+            }
+            revision++
         }
-        revision++
     }
 
     fun undoTemplate(templateId: String) {
-        when (val result = templateOs.undoLastChange(templateId, nowMs())) {
-            is TemplateOutcome.Ok -> {
-                terminal.notifyTemplatesChanged()
-                message = "Undid last change to '${result.value.name}' (${result.value.id})."
-            }
-            is TemplateOutcome.Error -> message = "Undo failed: ${result.code} — ${result.message}"
+        val result = templateOs.undoLastChange(templateId, nowMs())
+        val msg = when (result) {
+            is TemplateOutcome.Ok -> "Undid last change to '${result.value.name}' (${result.value.id})."
+            is TemplateOutcome.Error -> "Undo failed: ${result.code} — ${result.message}"
         }
-        revision++
+        publish {
+            if (result is TemplateOutcome.Ok) terminal.notifyTemplatesChanged()
+            message = msg
+            revision++
+        }
     }
 
     fun rollbackTemplate(templateId: String, versionId: String) {
-        when (val result = templateOs.rollbackToVersion(templateId, versionId, nowMs())) {
-            is TemplateOutcome.Ok -> {
-                terminal.notifyTemplatesChanged()
-                message = "Rolled back '${result.value.name}' to $versionId."
-            }
-            is TemplateOutcome.Error -> message = "Rollback failed: ${result.code} — ${result.message}"
+        val result = templateOs.rollbackToVersion(templateId, versionId, nowMs())
+        val msg = when (result) {
+            is TemplateOutcome.Ok -> "Rolled back '${result.value.name}' to $versionId."
+            is TemplateOutcome.Error -> "Rollback failed: ${result.code} — ${result.message}"
         }
-        revision++
+        publish {
+            if (result is TemplateOutcome.Ok) terminal.notifyTemplatesChanged()
+            message = msg
+            revision++
+        }
     }
 
     fun restoreBuiltInDefaults() {
         val count = templateOs.restoreDefaults(nowMs())
-        terminal.notifyTemplatesChanged()
-        message = "Restored $count built-in template(s) to factory defaults. User templates were preserved."
-        revision++
+        publish {
+            terminal.notifyTemplatesChanged()
+            message = "Restored $count built-in template(s) to factory defaults. User templates were preserved."
+            revision++
+        }
     }
 
     // ------------------------------------------------------------------ strategy versions
@@ -348,29 +399,29 @@ class AutonomousController(
             parametersNew = mapOf("version" to candidate.version, "strategy" to candidate.id),
             nowMs = nowMs(),
         )
-        message = when (result) {
+        val msg = when (result) {
             is VersionStoreResult.Ok -> "Created immutable DRAFT version ${result.record.versionId}. Submit it as a candidate to run validation evidence."
             is VersionStoreResult.Error -> "Draft creation failed: ${result.code} — ${result.message}"
         }
-        revision++
+        publish { message = msg; revision++ }
     }
 
     fun submitCandidate(versionId: String) {
-        when (val result = versionStore.submitCandidate(versionId, nowMs())) {
-            is VersionStoreResult.Ok -> message = "Submitted $versionId as CANDIDATE. It still needs backtest, walk-forward, out-of-sample, paper-forward, risk and critic evidence before human approval."
-            is VersionStoreResult.Error -> message = "Submit failed: ${result.code} — ${result.message}"
+        val result = versionStore.submitCandidate(versionId, nowMs())
+        val msg = when (result) {
+            is VersionStoreResult.Ok -> "Submitted $versionId as CANDIDATE. It still needs backtest, walk-forward, out-of-sample, paper-forward, risk and critic evidence before human approval."
+            is VersionStoreResult.Error -> "Submit failed: ${result.code} — ${result.message}"
         }
-        revision++
+        publish { message = msg; revision++ }
     }
 
     fun approveOrPromote(versionId: String) {
         val version = versionStore.find(versionId)
         if (version == null) {
-            message = "Version $versionId not found."
-            revision++
+            publish { message = "Version $versionId not found."; revision++ }
             return
         }
-        when (version.state) {
+        val msg = when (version.state) {
             PromotionState.PAPER_FORWARD_TESTED -> {
                 val result = versionStore.submitForHumanApproval(
                     versionId = versionId,
@@ -381,29 +432,30 @@ class AutonomousController(
                     ),
                     nowMs = nowMs(),
                 )
-                message = when (result) {
+                when (result) {
                     is VersionStoreResult.Ok -> "Human approval recorded for $versionId. State=${result.record.state}. Promotion still requires the separate confirmation action."
                     is VersionStoreResult.Error -> "Approval failed: ${result.code} — ${result.message}"
                 }
             }
             PromotionState.HUMAN_APPROVAL -> {
                 val result = versionStore.promoteApprovedVersion(versionId, StrategyVersionStore.PROMOTE_CONFIRMATION, nowMs())
-                message = when (result) {
+                when (result) {
                     is VersionStoreResult.Ok -> "Promoted $versionId to ${result.record.state} after explicit human confirmation. Previous active version is preserved for rollback."
                     is VersionStoreResult.Error -> "Promotion failed: ${result.code} — ${result.message}"
                 }
             }
-            else -> message = "Version $versionId is ${version.state}. Human approval is only available after PAPER_FORWARD_TESTED; the autonomous pipeline never promotes."
+            else -> "Version $versionId is ${version.state}. Human approval is only available after PAPER_FORWARD_TESTED; the autonomous pipeline never promotes."
         }
-        revision++
+        publish { message = msg; revision++ }
     }
 
     fun rejectVersion(versionId: String) {
-        when (val result = versionStore.rejectVersion(versionId, "Rejected by user in Strategy Lab after reviewing evidence", nowMs())) {
-            is VersionStoreResult.Ok -> message = "Rejected $versionId. Active strategy pointer was not changed."
-            is VersionStoreResult.Error -> message = "Reject failed: ${result.code} — ${result.message}"
+        val result = versionStore.rejectVersion(versionId, "Rejected by user in Strategy Lab after reviewing evidence", nowMs())
+        val msg = when (result) {
+            is VersionStoreResult.Ok -> "Rejected $versionId. Active strategy pointer was not changed."
+            is VersionStoreResult.Error -> "Reject failed: ${result.code} — ${result.message}"
         }
-        revision++
+        publish { message = msg; revision++ }
     }
 
     // ------------------------------------------------------------------ paper trading (simulated only)
@@ -425,89 +477,114 @@ class AutonomousController(
     }
 
     fun startOrLoadPaperSession() {
-        if (paperEngine == null) {
-            val series = activeSeries()
-            val archiveStore = paperStoreFor(series.symbol, series.timeframe.label)
-            activePaperStore = archiveStore
-            val archiveLoad = archiveStore.load()
-            val legacyLoad = if (archiveLoad.snapshot == null) paperStore.load() else com.fot.core.autonomous.paper.PaperEngineLoadResult(null, null)
-            val loaded = if (archiveLoad.snapshot != null || archiveLoad.warning != null) archiveLoad else legacyLoad
-            val restored = loaded.snapshot?.takeIf {
-                it.symbol == series.symbol && it.timeframeLabel == series.timeframe.label
+        val series = activeSeries()
+        val current = paperEngine
+        var switchedFrom: String? = null
+        if (current != null) {
+            val currentSnap = current.snapshot()
+            if (currentSnap.symbol == series.symbol && currentSnap.timeframeLabel == series.timeframe.label) {
+                orchestrator.recordPaperSummary(current.summary())
+                publish { revision++ }
+                return
             }
-            val mismatch = loaded.snapshot != null && restored == null
-            val activeTemplate = activeTemplateIdentity()
-            val engineTemplateId = restored?.templateId ?: activeTemplate.first
-            val engineTemplateVersion = restored?.templateVersion ?: activeTemplate.second
-            val migratedPolicy = PaperRiskPolicy.migrate(restored?.riskPolicy, PaperRiskPolicy()).policy
-            val engine = orchestrator.createPaperEngine(
-                strategy = ResearchStrategyFactory.baseTrend(),
-                series = series,
-                templateId = engineTemplateId,
-                templateVersion = engineTemplateVersion,
-                riskPolicy = migratedPolicy,
-                restored = restored,
-                onSnapshot = { snapshot -> archiveStore.save(snapshot) },
-            )
-            paperEngine = engine
-            val warning = loaded.warning
-            val restoreWarning = engine.warnings.lastOrNull()
-            message = when {
-                warning != null -> "Paper session load warning: $warning. Started a fresh simulated session."
-                restoreWarning != null -> "Paper session load warning: $restoreWarning"
-                mismatch -> "Saved paper session was for ${loaded.snapshot!!.symbol} ${loaded.snapshot!!.timeframeLabel}, not ${series.symbol} ${series.timeframe.label}; it was preserved and a fresh simulated session was started."
-                restored != null -> "Restored simulated paper session at bar ${restored.nextBarIndex} (${restored.symbol} ${series.timeframe.label})."
-                else -> "No saved paper session for ${series.symbol} ${series.timeframe.label}; saved sessions are not overwritten. Started a fresh simulated paper session. No real orders are sent."
+            val oldStore = activePaperStore
+            if (oldStore != null && !oldStore.save(currentSnap)) {
+                val warning = oldStore.lastPersistWarning ?: "previous simulated paper session snapshot could not be saved"
+                publish {
+                    message = "Paper session switch failed: previous ${currentSnap.symbol} ${currentSnap.timeframeLabel} session could not be saved. $warning"
+                    revision++
+                }
+                return
             }
+            switchedFrom = "${currentSnap.symbol} ${currentSnap.timeframeLabel}"
         }
-        orchestrator.recordPaperSummary(paperEngine?.summary())
-        revision++
+        val archiveStore = paperStoreFor(series.symbol, series.timeframe.label)
+        val archiveLoad = archiveStore.load()
+        val legacyLoad = if (archiveLoad.snapshot == null) paperStore.load() else com.fot.core.autonomous.paper.PaperEngineLoadResult(null, null)
+        val loaded = if (archiveLoad.snapshot != null || archiveLoad.warning != null) archiveLoad else legacyLoad
+        val restored = loaded.snapshot?.takeIf {
+            it.symbol == series.symbol && it.timeframeLabel == series.timeframe.label
+        }
+        val mismatch = loaded.snapshot != null && restored == null
+        val activeTemplate = activeTemplateIdentity()
+        val engineTemplateId = restored?.templateId ?: activeTemplate.first
+        val engineTemplateVersion = restored?.templateVersion ?: activeTemplate.second
+        val migratedPolicy = PaperRiskPolicy.migrate(restored?.riskPolicy, PaperRiskPolicy()).policy
+        val engine = orchestrator.createPaperEngine(
+            strategy = ResearchStrategyFactory.baseTrend(),
+            series = series,
+            templateId = engineTemplateId,
+            templateVersion = engineTemplateVersion,
+            riskPolicy = migratedPolicy,
+            restored = restored,
+            onSnapshot = { snapshot -> archiveStore.save(snapshot) },
+        )
+        orchestrator.recordPaperSummary(engine.summary())
+        val warning = loaded.warning
+        val restoreWarning = engine.warnings.lastOrNull()
+        val baseMessage = when {
+            warning != null -> "Paper session load warning: $warning. Started a fresh simulated session."
+            restoreWarning != null -> "Paper session load warning: $restoreWarning"
+            mismatch -> "Saved paper session was for ${loaded.snapshot!!.symbol} ${loaded.snapshot!!.timeframeLabel}, not ${series.symbol} ${series.timeframe.label}; it was preserved and a fresh simulated session was started."
+            restored != null -> "Restored simulated paper session at bar ${restored.nextBarIndex} (${restored.symbol} ${series.timeframe.label})."
+            else -> "No saved paper session for ${series.symbol} ${series.timeframe.label}; saved sessions are not overwritten. Started a fresh simulated paper session. No real orders are sent."
+        }
+        val msg = switchedFrom?.let { "Switched from $it. $baseMessage" } ?: baseMessage
+        publish {
+            activePaperStore = archiveStore
+            paperEngine = engine
+            message = msg
+            revision++
+        }
     }
 
     fun paperStep() {
         val engine = paperEngine ?: return
         val step = engine.stepNext()
         orchestrator.recordPaperSummary(engine.summary())
-        message = step?.message ?: if (engine.paused) "Paper trading is paused by user." else "No more bars to process."
-        revision++
+        val base = step?.message ?: if (engine.paused) "Paper trading is paused by user." else "No more bars to process."
+        val msg = appendPaperSaveWarning(base, engine)
+        publish { message = msg; revision++ }
     }
 
     fun paperRunToEnd() {
         val engine = paperEngine ?: return
         val processed = engine.runToEnd(maxBars = 2_000)
-        orchestrator.recordPaperSummary(engine.summary())
-        message = "Processed $processed simulated bar(s). Equity=${"%.2f".format(engine.summary().equity)}. Simulated only."
-        revision++
+        val summary = engine.summary()
+        orchestrator.recordPaperSummary(summary)
+        val base = "Processed $processed simulated bar(s). Equity=${"%.2f".format(summary.equity)}. Simulated only."
+        val msg = appendPaperSaveWarning(base, engine)
+        publish { message = msg; revision++ }
     }
 
     fun paperPause() {
         val engine = paperEngine ?: return
         engine.pause()
         orchestrator.recordPaperSummary(engine.summary())
-        message = "Autonomous paper trading paused by user. No bars are processed while paused."
-        revision++
+        val msg = appendPaperSaveWarning("Autonomous paper trading paused by user. No bars are processed while paused.", engine)
+        publish { message = msg; revision++ }
     }
 
     fun paperResume() {
         val engine = paperEngine ?: return
         engine.resume()
         orchestrator.recordPaperSummary(engine.summary())
-        message = "Autonomous paper trading resumed by user."
-        revision++
+        val msg = appendPaperSaveWarning("Autonomous paper trading resumed by user.", engine)
+        publish { message = msg; revision++ }
     }
 
     fun paperCancelPending() {
         val engine = paperEngine ?: return
         val cancelled = engine.cancelPendingEntry()
         orchestrator.recordPaperSummary(engine.summary())
-        message = if (cancelled != null) "Cancelled pending simulated entry ${cancelled.id}." else "No pending simulated entry to cancel."
-        revision++
+        val base = if (cancelled != null) "Cancelled pending simulated entry ${cancelled.id}." else "No pending simulated entry to cancel."
+        val msg = appendPaperSaveWarning(base, engine)
+        publish { message = msg; revision++ }
     }
 
     fun paperReset() {
         val series = activeSeries()
         val archiveStore = paperStoreFor(series.symbol, series.timeframe.label)
-        activePaperStore = archiveStore
         val activeTemplate = activeTemplateIdentity()
         val fresh = orchestrator.createPaperEngine(
             strategy = ResearchStrategyFactory.baseTrend(),
@@ -517,11 +594,21 @@ class AutonomousController(
             riskPolicy = PaperRiskPolicy(),
             onSnapshot = { snapshot -> archiveStore.save(snapshot) },
         )
-        archiveStore.save(fresh.snapshot())
-        paperEngine = fresh
+        if (!archiveStore.save(fresh.snapshot())) {
+            val warning = archiveStore.lastPersistWarning ?: "paper session snapshot could not be saved"
+            publish {
+                message = "Paper session reset failed: $warning Prior simulated session and persisted file were not overwritten."
+                revision++
+            }
+            return
+        }
         orchestrator.recordPaperSummary(fresh.summary())
-        message = "Reset simulated paper session. All prior simulated records were cleared for this session."
-        revision++
+        publish {
+            activePaperStore = archiveStore
+            paperEngine = fresh
+            message = "Reset simulated paper session. All prior simulated records were cleared for this session."
+            revision++
+        }
     }
 
     fun recordPaperToLearning() {
@@ -529,8 +616,7 @@ class AutonomousController(
         val summary = engine.summary()
         val closed = engine.closedTradesSnapshot()
         if (closed.isEmpty()) {
-            message = "No closed simulated paper trades to record yet."
-            revision++
+            publish { message = "No closed simulated paper trades to record yet."; revision++ }
             return
         }
         val timeframeLabel = engine.snapshot().timeframeLabel
@@ -547,20 +633,20 @@ class AutonomousController(
             ),
             nowMs = nowMs(),
         )
-        message = when (result) {
+        val msg = when (result) {
             is com.fot.core.autonomous.evolution.LearningStoreResult.Ok -> "Recorded paper result in Learning Center (${result.record.id})."
             is com.fot.core.autonomous.evolution.LearningStoreResult.AlreadyExists -> "This paper result was already recorded (${result.record.id})."
             is com.fot.core.autonomous.evolution.LearningStoreResult.Error -> "Could not record paper result: ${result.message}"
             else -> "Paper result recorded."
         }
-        revision++
+        publish { message = msg; revision++ }
     }
 
     // ------------------------------------------------------------------ snapshots / warnings
 
     fun reportActionError(error: Throwable) {
-        message = "Action failed: ${error.javaClass.simpleName}: ${error.message ?: "unknown error"}"
-        revision++
+        val msg = "Action failed: ${error.javaClass.simpleName}: ${error.message ?: "unknown error"}"
+        publish { message = msg; revision++ }
     }
 
     fun commandCenter(): CommandCenterSnapshot = orchestrator.commandCenterSnapshot(activeSeries(), nowMs())
@@ -572,6 +658,8 @@ class AutonomousController(
         templateOs.lastLoadWarning,
         paperStore.lastLoadWarning,
         activePaperStore?.lastLoadWarning,
+        activePaperStore?.lastPersistWarning,
+        paperEngine?.lastPersistWarning,
         paperEngine?.warnings?.lastOrNull(),
         terminal.sessionWarning,
     ).distinct()

@@ -17,6 +17,8 @@ import com.fot.core.model.Candle
 import com.fot.core.model.Direction
 import com.fot.core.model.Timeframe
 import com.fot.core.strategy.model.StrategyDefinition
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -45,7 +47,7 @@ class PaperHardeningTest {
         riskPolicy: PaperRiskPolicy = PaperRiskPolicy(),
         positionManagement: PositionManagement = PositionManagement(),
         restored: PaperEngineSnapshot? = null,
-        onSnapshot: ((PaperEngineSnapshot) -> Unit)? = null,
+        onSnapshot: ((PaperEngineSnapshot) -> Boolean)? = null,
     ): PaperTradingEngine = PaperTradingEngine(
         strategy = strategy,
         candles = candles,
@@ -536,6 +538,59 @@ class PaperHardeningTest {
         assertTrue(e6.fillsSnapshot().isEmpty())
         assertTrue(e6.closedTradesSnapshot().isEmpty())
         assertTrue(e6.decisionsSnapshot().any { it.action == PaperDecisionAction.CANCEL && it.riskPolicyVersion == PaperRiskPolicy.CURRENT_VERSION })
+    }
+
+    @Test fun corrupt_paper_store_is_quarantined_before_overwrite_and_newer_schema_blocks_writes() {
+        val dir = P22TestFixtures.tempDir("fot-paper-store-quarantine")
+        val file = File(dir, "paper_session.json")
+        val valid = engine(candles = flatBars(2)).snapshot()
+        val corruptText = "{not valid json"
+        file.writeText(corruptText)
+
+        val store = PaperTradingStore(file)
+        val loadedCorrupt = store.load()
+        assertNull(loadedCorrupt.snapshot)
+        assertNotNull(loadedCorrupt.warning)
+        assertTrue(loadedCorrupt.warning!!.contains("backed up", ignoreCase = true))
+        val firstBackup = dir.listFiles().orEmpty().single { it.name.startsWith("paper_session.json.corrupt-") }
+        assertEquals(corruptText, firstBackup.readText())
+        // After a successful quarantine backup, a fresh snapshot may be saved without touching the backup.
+        assertTrue(store.save(valid))
+        assertEquals(corruptText, firstBackup.readText())
+        assertEquals(1, PaperTradingStore(file).load().snapshot!!.schemaVersion)
+
+        // A newer, unsupported schema is valid data from a future version: back it up and never overwrite it.
+        val newerText = Json { encodeDefaults = true }.encodeToString(PaperEngineSnapshot.serializer(), valid.copy(schemaVersion = 2))
+        file.writeText(newerText)
+        val newerStore = PaperTradingStore(file)
+        val loadedNewer = newerStore.load()
+        assertNull(loadedNewer.snapshot)
+        assertNotNull(loadedNewer.warning)
+        val backups = dir.listFiles().orEmpty().filter { it.name.startsWith("paper_session.json.corrupt-") }
+        assertEquals(2, backups.size)
+        assertEquals(newerText, backups.first { it.readText() == newerText }.readText())
+        assertFalse(newerStore.save(valid))
+        assertEquals("newer schema file must not be overwritten", newerText, file.readText())
+        assertNotNull(newerStore.lastPersistWarning)
+        assertTrue(newerStore.lastPersistWarning!!.contains("blocked", ignoreCase = true))
+        dir.deleteRecursively()
+    }
+
+    @Test fun new_engine_with_legacy_policy_records_explicit_migration_audit_and_missing_policy_note() {
+        val e = engine(
+            candles = flatBars(2),
+            riskPolicy = PaperRiskPolicy(maxExposurePct = 1_000.0, version = PaperRiskPolicy.LEGACY_VERSION),
+        )
+        assertEquals(100.0, e.riskPolicy.maxExposurePct, 1e-9)
+        val migration = e.auditSnapshot().singleOrNull { it.category == "MIGRATION" }
+        assertNotNull("new legacy-policy engine must record migration audit", migration)
+        assertTrue(migration!!.message.contains("1000.0% -> 100.0%"))
+
+        // A pre-policy snapshot has no saved policy. Its migration audit must name the legacy default and effective value.
+        val restored = engine(candles = flatBars(2), restored = e.snapshot().copy(riskPolicy = null))
+        assertEquals(100.0, restored.riskPolicy.maxExposurePct, 1e-9)
+        val note = restored.auditSnapshot().last { it.category == "MIGRATION" }.message
+        assertTrue("missing-policy audit must mention the legacy 1000% default and effective exposure", note.contains("1000.0%") && note.contains("100.0%"))
     }
 
     @Test fun paper_risk_policy_version_is_recorded_and_restored() {

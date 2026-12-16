@@ -544,6 +544,8 @@ private fun WorkspaceBody(
     val workspace = controller.workspace
     BoxWithConstraints(modifier = modifier) {
         val compact = maxWidth < 640.dp
+        val compactPanelHeight = (maxHeight - 120.dp).coerceIn(0.dp, 210.dp)
+        val showCompactPanel = compactPanelOpen && compactPanelHeight >= 48.dp
         if (compact) {
             Column(Modifier.fillMaxSize()) {
                 Row(
@@ -566,11 +568,11 @@ private fun WorkspaceBody(
                     }
                 }
                 PaneGrid(controller, modifier = Modifier.weight(1f).fillMaxWidth())
-                if (compactPanelOpen) {
+                if (showCompactPanel) {
                     TerminalPanelHost(
                         panelId = compactPanel,
                         controller = controller,
-                        modifier = Modifier.fillMaxWidth().height(210.dp).border(1.dp, colors.borderSubtle, RoundedCornerShape(4.dp)),
+                        modifier = Modifier.fillMaxWidth().height(compactPanelHeight).border(1.dp, colors.borderSubtle, RoundedCornerShape(4.dp)),
                         onClose = { onCompactPanelOpen(false) },
                         onOpenStrategyBuilder = onOpenStrategyBuilder,
                         onOpenCanonical = onOpenCanonical,

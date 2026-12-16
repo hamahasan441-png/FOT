@@ -72,6 +72,20 @@ class NavigationAndShellTest {
     }
 
     @Test
+    fun bottomBarWorkspaceReturnsToTerminalAfterMoreHub() {
+        rule.setContent { FotApp(uiState = FotUiState()) }
+        rule.waitForIdle()
+        rule.onNodeWithTag("bottom_nav_more").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithTag("more_list").assertExists()
+        rule.onNodeWithTag("bottom_nav_workspace").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithTag("chart_terminal_screen").assertExists()
+        rule.onNodeWithTag("terminal_chart_pane_0").assertExists()
+        rule.onNodeWithContentDescription("Workspace tab, selected").assertExists()
+    }
+
+    @Test
     fun moreHubListsAll25CanonicalScreensAndOpensSettings() {
         rule.setContent { FotApp(uiState = FotUiState()) }
         rule.waitForIdle()

@@ -10,6 +10,9 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.io.File
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 
 /**
  * Non-secret installation identity metadata. The private key lives in Android Keystore and is
@@ -47,11 +50,15 @@ class FileInstallIdentityStateStore(private val file: File, private val json: Js
     override fun write(identity: InstallIdentity): FotResult<Unit> = runCatching {
         file.parentFile?.mkdirs()
         val temp = File(file.parentFile, "${file.name}.tmp")
-        temp.writeText(json.encodeToString(identity))
-        if (file.exists()) file.delete()
-        if (!temp.renameTo(file)) {
-            file.writeText(temp.readText())
-            temp.delete()
+        try {
+            temp.writeText(json.encodeToString(identity))
+            try {
+                Files.move(temp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+            } catch (_: AtomicMoveNotSupportedException) {
+                Files.move(temp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            }
+        } finally {
+            if (temp.exists()) temp.delete()
         }
         FotResult.Success(Unit)
     }.getOrElse {

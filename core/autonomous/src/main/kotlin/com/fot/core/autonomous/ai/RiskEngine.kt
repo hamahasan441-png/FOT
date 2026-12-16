@@ -184,13 +184,13 @@ object RiskEngine {
             val rec = if (input.requestedQuantity == null) {
                 plannedNewEntryQuantity(e, stop!!, eq, riskPct, input.maxExposurePct, input.openExposure) ?: rawRec
             } else rawRec
-            riskAmount = if (input.requestedQuantity == null) rec * riskPerUnit else budget
             recommendedQty = rec
             val qty = input.requestedQuantity ?: rec
             if (!qty.isFinite() || qty <= 0.0) {
                 check("POSITION_SIZE", RiskState.BLOCKED, "Quantity must be finite and > 0 (provided=${input.requestedQuantity}).")
             } else {
-                val sizeRisk = qty * riskPerUnit
+                riskAmount = qty * riskPerUnit
+                val sizeRisk = riskAmount!!
                 if (input.requestedQuantity != null && sizeRisk > budget * (1.0 + 1e-9)) {
                     check("MAX_RISK_PER_TRADE", RiskState.BLOCKED, "Requested size risks ${"%.2f".format(sizeRisk)} > budget ${"%.2f".format(budget)} ($riskPct% of equity).")
                 } else {

@@ -261,6 +261,7 @@ fun FotChartPane(
                             }
                         },
                 ) {
+                    if (size.width <= 0f || size.height <= 0f) return@Canvas
                     val subCount = indicatorComputations.count { comp -> comp.result.outputs.any { it.pane == IndicatorPane.SEPARATE_PANE } }.coerceAtMost(3)
                     val built = buildPaneLayout(
                         canvasW = size.width,
@@ -733,6 +734,7 @@ private fun paletteColor(colors: FotColors, index: Int): Color = when (index % 5
 }
 
 private fun DrawScope.drawLabel(text: String, x: Float, y: Float, color: Color, textPx: Float) {
+    if (size.width <= 4f || size.height <= 10f) return
     val paint = Paint().apply {
         this.color = color.toArgb()
         textSize = textPx
@@ -740,7 +742,8 @@ private fun DrawScope.drawLabel(text: String, x: Float, y: Float, color: Color, 
     }
     val textWidth = paint.measureText(text)
     val clampedX = x.coerceIn(2f, (size.width - textWidth - 2f).coerceAtLeast(2f))
-    drawContext.canvas.nativeCanvas.drawText(text, clampedX, y.coerceIn(8f, size.height - 2f), paint)
+    val maxY = (size.height - 2f).coerceAtLeast(8f)
+    drawContext.canvas.nativeCanvas.drawText(text, clampedX, y.coerceIn(8f, maxY), paint)
 }
 
 private fun formatTimeLabel(epochMs: Long, timeframe: Timeframe): String {

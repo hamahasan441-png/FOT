@@ -282,6 +282,67 @@ class ChartTemplatesTest {
     }
 
     @Test
+    fun newerRootSchemaIsBackedUpAndOlderAppCannotOverwriteIt() {
+        val dir = Files.createTempDirectory("fot-templates-newer-root").toFile()
+        val file = File(dir, "templates.json")
+        val repo = ChartTemplateRepository(file) { 100L }
+        val exported = (repo.exportTemplate("builtin.quant_flow") as TemplateOutcome.Ok).value.trim()
+        val newerStore = """{"schemaVersion":2,"defaultTemplateId":"builtin.clean_price_action","templates":[$exported]}"""
+        file.writeText(newerStore)
+
+        val loaded = ChartTemplateRepository(file) { 200L }
+        assertNotNull(loaded.lastLoadWarning)
+        assertTrue(loaded.lastLoadWarning!!.contains("newer", ignoreCase = true))
+        val backupPath = loaded.lastBackupPath
+        assertNotNull("newer schema file must be backed up", backupPath)
+        assertEquals(newerStore, File(backupPath!!).readText())
+        assertEquals("original newer file stays intact until an explicit safe write", newerStore, file.readText())
+
+        val createAttempt = loaded.createFrom("Blocked Older Write")
+        assertTrue(createAttempt is TemplateOutcome.Error)
+        assertEquals("PERSIST_FAILED", (createAttempt as TemplateOutcome.Error).code)
+        assertEquals("older app must not overwrite newer schema", newerStore, file.readText())
+        assertNull(loaded.userTemplates().firstOrNull { it.name == "Blocked Older Write" })
+        dir.deleteRecursively()
+    }
+
+    @Test
+    fun newerTemplateEntryIsBackedUpAndBlocksOlderAppOverwrite() {
+        val dir = Files.createTempDirectory("fot-templates-newer-entry").toFile()
+        val file = File(dir, "templates.json")
+        val repo = ChartTemplateRepository(file) { 100L }
+        val exported = (repo.exportTemplate("builtin.quant_flow") as TemplateOutcome.Ok).value.trim()
+        val futureTemplate = exported.replaceFirst("\"schemaVersion\": 1", "\"schemaVersion\": 2")
+        val storeJson = """{"schemaVersion":1,"defaultTemplateId":"builtin.clean_price_action","templates":[$futureTemplate]}"""
+        file.writeText(storeJson)
+
+        val loaded = ChartTemplateRepository(file) { 200L }
+        assertNotNull(loaded.lastLoadWarning)
+        assertTrue(loaded.lastLoadWarning!!.contains("newer schema", ignoreCase = true))
+        val backupPath = loaded.lastBackupPath
+        assertNotNull("future template entry must be backed up", backupPath)
+        assertEquals(storeJson, File(backupPath!!).readText())
+
+        val createAttempt = loaded.createFrom("Blocked Future Entry Write")
+        assertTrue(createAttempt is TemplateOutcome.Error)
+        assertEquals("PERSIST_FAILED", (createAttempt as TemplateOutcome.Error).code)
+        assertEquals("file with future template entry must not be overwritten", storeJson, file.readText())
+        dir.deleteRecursively()
+    }
+
+    @Test
+    fun oversizedTemplateImportIsRejectedWithoutChangingTheLibrary() {
+        val repo = ChartTemplateRepository(clock = { 100L })
+        val exported = (repo.exportTemplate("builtin.quant_flow") as TemplateOutcome.Ok).value
+        val before = repo.all()
+        val oversized = " ".repeat(300_000) + exported
+        val result = repo.importTemplate(oversized)
+        assertTrue(result is TemplateOutcome.Error)
+        assertEquals("IMPORT_TOO_LARGE", (result as TemplateOutcome.Error).code)
+        assertEquals(before, repo.all())
+    }
+
+    @Test
     fun repositoryWriteFailureReturnsErrorAndRollsBackInMemoryState() {
         val dir = Files.createTempDirectory("fot-templates-writefail").toFile()
         val file = File(dir, "templates.json")

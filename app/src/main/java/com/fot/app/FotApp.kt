@@ -146,16 +146,23 @@ fun FotApp(
             }.let { route -> if (showRail && route in BOTTOM_ROUTES && route != "more" && route !in RAIL_ROUTES) null else route }
 
             val navigateTop: (FotTopDestination) -> Unit = { destination ->
-                if (destination == FotTopDestination.WORKSPACE) terminalController.setMode(ChartMode.WORKSPACE)
-                if (destination.route == "more") {
+                if (destination == FotTopDestination.WORKSPACE) {
+                    terminalController.setMode(ChartMode.WORKSPACE)
+                    // Pop back to the existing terminal entry. Navigating to the same route with
+                    // restoreState=true can restore the saved More stack instead of the chart.
+                    if (navController.currentDestination?.route != TERMINAL_ROUTE &&
+                        !navController.popBackStack(TERMINAL_ROUTE, inclusive = false)
+                    ) {
+                        navController.navigate(TERMINAL_ROUTE) { launchSingleTop = true }
+                    }
+                } else if (destination.route == "more") {
                     // More is a catalogue hub: always land on the hub itself, clearing pushed detail routes.
                     navController.navigate("more") {
                         popUpTo(TERMINAL_ROUTE) { inclusive = false }
                         launchSingleTop = true
                     }
                 } else {
-                    val target = if (destination == FotTopDestination.WORKSPACE) TERMINAL_ROUTE else destination.route
-                    navController.navigate(target) {
+                    navController.navigate(destination.route) {
                         popUpTo(TERMINAL_ROUTE) { saveState = true }
                         launchSingleTop = true
                         restoreState = true
