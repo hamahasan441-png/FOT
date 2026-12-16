@@ -60,6 +60,7 @@ fun ChartTerminalScreen(
     onOpenTemplates: () -> Unit = {},
     onOpenStrategyBuilder: () -> Unit = {},
     onOpenCanonical: (String) -> Unit = {},
+    onOpenQuantOs: (() -> Unit)? = null,
 ) {
     val colors = FotTheme.colors
     val state = controller.state
@@ -297,6 +298,15 @@ fun ChartTerminalScreen(
                     size = FotButtonSize.SMALL,
                     testTag = "terminal_open_builder_top",
                 )
+                if (onOpenQuantOs != null) {
+                    FotButton(
+                        text = "Quant OS",
+                        onClick = onOpenQuantOs,
+                        variant = FotButtonVariant.PRIMARY,
+                        size = FotButtonSize.SMALL,
+                        testTag = "terminal_open_quant_os",
+                    )
+                }
             }
 
             if (state.replayIndex != null) {

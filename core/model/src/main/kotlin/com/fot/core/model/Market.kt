@@ -1,8 +1,12 @@
 package com.fot.core.model
 
+import kotlinx.serialization.Serializable
+
+@Serializable
 @JvmInline
 value class InstrumentId(val value: String)
 
+@Serializable
 enum class AssetClass(val label: String) {
     FX("FX"),
     METAL("Metal"),
@@ -14,6 +18,7 @@ enum class AssetClass(val label: String) {
 }
 
 /** Display timeframes available in Phase 2. This set is not an approved instrument/timeframe universe. */
+@Serializable
 enum class Timeframe(val label: String, val minutes: Int) {
     M1("1m", 1),
     M5("5m", 5),
@@ -24,6 +29,7 @@ enum class Timeframe(val label: String, val minutes: Int) {
     D1("1D", 1440),
 }
 
+@Serializable
 data class Instrument(
     val id: InstrumentId,
     val symbol: String,
@@ -35,6 +41,7 @@ data class Instrument(
     val demoOnly: Boolean = true,
 )
 
+@Serializable
 enum class MarketStatus(val label: String) {
     OPEN("Open"),
     CLOSED("Closed"),
@@ -42,6 +49,7 @@ enum class MarketStatus(val label: String) {
     UNKNOWN("Unknown"),
 }
 
+@Serializable
 enum class DataFreshness(val label: String) {
     FRESH("Fresh"),
     DELAYED("Delayed"),
@@ -51,6 +59,7 @@ enum class DataFreshness(val label: String) {
     UNKNOWN("Unknown"),
 }
 
+@Serializable
 enum class ConnectionState(val label: String) {
     CONNECTED("Connected"),
     RECONNECTING("Reconnecting"),
@@ -62,6 +71,7 @@ enum class ConnectionState(val label: String) {
     SYNTHETIC("Synthetic demo feed"),
 }
 
+@Serializable
 data class Quote(
     val instrumentId: InstrumentId,
     val bid: Double,
@@ -75,6 +85,7 @@ data class Quote(
     val spread: Double get() = ask - bid
 }
 
+@Serializable
 data class Candle(
     val openTimeEpochMs: Long,
     val open: Double,
@@ -84,6 +95,7 @@ data class Candle(
     val volume: Double,
 )
 
+@Serializable
 data class WatchlistRow(
     val instrument: Instrument,
     val quote: Quote,
@@ -92,6 +104,7 @@ data class WatchlistRow(
     val stale: Boolean = quote.freshness != DataFreshness.FRESH,
 )
 
+@Serializable
 data class FeedStatus(
     val feedName: String,
     val connection: ConnectionState,

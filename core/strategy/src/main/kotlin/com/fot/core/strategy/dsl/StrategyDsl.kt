@@ -3,6 +3,7 @@ package com.fot.core.strategy.dsl
 import com.fot.core.indicators.IndicatorInput
 import com.fot.core.indicators.IndicatorRegistry
 import com.fot.core.model.Candle
+import kotlinx.serialization.Serializable
 
 /**
  * Validated internal strategy representation (DSL).
@@ -12,7 +13,9 @@ import com.fot.core.model.Candle
  * restricted to zero (current bar) or positive values (earlier bars), so an
  * expression can never read a future bar.
  */
+@Serializable
 sealed interface Operand {
+@Serializable
     data class IndicatorValue(
         val indicatorId: String,
         val outputKey: String,
@@ -20,14 +23,21 @@ sealed interface Operand {
         val offset: Int = 0,
     ) : Operand
 
+@Serializable
     data object Close : Operand
+@Serializable
     data object Open : Operand
+@Serializable
     data object High : Operand
+@Serializable
     data object Low : Operand
+@Serializable
     data object Volume : Operand
+@Serializable
     data class Constant(val value: Double) : Operand
 }
 
+@Serializable
 enum class RuleOperator {
     GT,
     GTE,
@@ -44,15 +54,20 @@ enum class RuleOperator {
     val isUnary: Boolean get() = !isBinary
 }
 
+@Serializable
 sealed interface RuleExpr {
+@Serializable
     data class Condition(
         val left: Operand,
         val operator: RuleOperator,
         val right: Operand? = null,
     ) : RuleExpr
 
+@Serializable
     data class And(val expressions: List<RuleExpr>) : RuleExpr
+@Serializable
     data class Or(val expressions: List<RuleExpr>) : RuleExpr
+@Serializable
     data class Not(val expression: RuleExpr) : RuleExpr
 }
 

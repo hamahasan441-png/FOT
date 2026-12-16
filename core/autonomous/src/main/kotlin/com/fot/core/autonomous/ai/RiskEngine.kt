@@ -1,0 +1,216 @@
+package com.fot.core.autonomous.ai
+
+import com.fot.core.model.Direction
+import kotlinx.serialization.Serializable
+import kotlin.math.abs
+
+@Serializable
+enum class RiskState { PASS, WARNING, BLOCKED, UNKNOWN }
+
+@Serializable
+data class RiskInput(
+    val symbol: String = "",
+    val direction: Direction = Direction.NEUTRAL,
+    val entry: Double? = null,
+    val stopLoss: Double? = null,
+    val takeProfit: Double? = null,
+    val accountEquity: Double? = null,
+    val requestedQuantity: Double? = null,
+    val openExposure: Double = 0.0,
+    val dailyPnlPct: Double = 0.0,
+    val currentDrawdownPct: Double = 0.0,
+    val maxRiskPerTradePct: Double = 1.0,
+    val maxDailyLossPct: Double = 2.0,
+    val maxDrawdownPct: Double = 10.0,
+    val maxExposurePct: Double = 1_000.0,
+    val minRiskReward: Double = 1.5,
+    val spreadCostEstimate: Double = 0.0,
+    val swapCostEstimate: Double = 0.0,
+    val feedStatus: String = "SYNTHETIC",
+    val dataFresh: Boolean = true,
+)
+
+@Serializable
+data class RiskCheck(
+    val name: String,
+    val status: RiskState,
+    val detail: String,
+)
+
+@Serializable
+data class RiskEvaluation(
+    val state: RiskState,
+    val checks: List<RiskCheck>,
+    val reasons: List<String>,
+    val warnings: List<String>,
+    val riskRewardRatio: Double? = null,
+    val riskAmount: Double? = null,
+    val riskPerUnit: Double? = null,
+    val recommendedQuantity: Double? = null,
+    val notionalExposure: Double? = null,
+    val exposurePct: Double? = null,
+    val policyVersion: String = RiskEngine.POLICY_VERSION,
+    val deterministic: Boolean = true,
+) {
+    /** PASS only when the state is exactly PASS. UNKNOWN is never PASS and never allowed to open a position. */
+    val isPass: Boolean get() = state == RiskState.PASS
+    val approvedForSimulatedPaper: Boolean get() = state == RiskState.PASS || state == RiskState.WARNING
+    val unknownTreatedAsPass: Boolean get() = state == RiskState.UNKNOWN && isPass
+}
+
+/**
+ * Deterministic risk engine shared by paper trading, promotion gates and risk review evidence.
+ * State precedence: BLOCKED > UNKNOWN > WARNING > PASS. UNKNOWN never becomes PASS and blocks
+ * simulated new positions. Every rule and threshold is explicit in [RiskEvaluation.checks].
+ */
+object RiskEngine {
+    const val POLICY_VERSION = "fot-risk-engine-2.2.0"
+    private val acceptedFeeds = setOf("SYNTHETIC", "HISTORICAL", "LIVE", "SYNTHETIC_DEMO")
+
+    fun evaluate(input: RiskInput): RiskEvaluation {
+        val checks = ArrayList<RiskCheck>()
+        fun check(name: String, status: RiskState, detail: String) = checks.add(RiskCheck(name, status, detail))
+
+        // --- Unknown / incomplete critical data ---
+        if (input.symbol.isBlank()) check("SYMBOL", RiskState.UNKNOWN, "Symbol is missing.")
+        if (input.direction == Direction.NEUTRAL) check("DIRECTION", RiskState.UNKNOWN, "Direction is NEUTRAL/unknown.")
+        val entry = input.entry
+        val stop = input.stopLoss
+        val target = input.takeProfit
+        val equity = input.accountEquity
+        if (entry == null || !entry.isFinite() || entry <= 0.0) check("ENTRY", RiskState.UNKNOWN, "Entry price is missing/non-positive/non-finite.")
+        if (stop == null || !stop.isFinite() || stop <= 0.0) check("STOP_LOSS", RiskState.UNKNOWN, "Stop loss is missing/non-positive/non-finite.")
+        if (target == null || !target.isFinite() || target <= 0.0) check("TAKE_PROFIT", RiskState.UNKNOWN, "Take profit is missing/non-positive/non-finite.")
+        if (equity == null || !equity.isFinite() || equity <= 0.0) check("ACCOUNT_EQUITY", RiskState.UNKNOWN, "Account equity is missing/non-positive/non-finite.")
+        val riskPct = input.maxRiskPerTradePct
+        if (!riskPct.isFinite() || riskPct <= 0.0 || riskPct > 100.0) check("RISK_POLICY", RiskState.UNKNOWN, "maxRiskPerTradePct must be in (0,100].")
+        val feed = input.feedStatus.uppercase()
+        if (feed !in acceptedFeeds) {
+            check("FEED_STATUS", RiskState.UNKNOWN, "Feed status '$feed' is not usable for risk evaluation; state is unknown.")
+        } else if (!input.dataFresh) {
+            check("DATA_FRESHNESS", RiskState.UNKNOWN, "Data is flagged not fresh; risk cannot pass on stale/unknown data.")
+        } else if (feed == "SYNTHETIC" || feed == "SYNTHETIC_DEMO") {
+            check("FEED_STATUS", RiskState.PASS, "Synthetic research feed; simulated paper trading only, not live execution.")
+        } else {
+            check("FEED_STATUS", RiskState.PASS, "Feed status $feed accepted with fresh data flag.")
+        }
+        if (input.openExposure < 0.0 || !input.openExposure.isFinite()) check("OPEN_EXPOSURE", RiskState.UNKNOWN, "Open exposure must be finite and >= 0.")
+        if (!input.dailyPnlPct.isFinite() || !input.currentDrawdownPct.isFinite()) check("LOSS_METRICS", RiskState.UNKNOWN, "Daily PnL / drawdown inputs must be finite.")
+
+        val hasCore = entry != null && stop != null && target != null && equity != null &&
+            entry.isFinite() && stop.isFinite() && target.isFinite() && equity.isFinite() && entry > 0.0 && stop > 0.0 && target > 0.0 && equity > 0.0 &&
+            input.direction != Direction.NEUTRAL && riskPct.isFinite() && riskPct > 0.0
+
+        // --- Contract / bracket validity ---
+        val riskPerUnit = if (entry != null && stop != null && entry > 0.0 && stop > 0.0) abs(entry - stop) else null
+        val rr = if (entry != null && stop != null && target != null && riskPerUnit != null && riskPerUnit > 0.0) abs(target - entry) / riskPerUnit else null
+        if (hasCore) {
+            val e = entry!!
+            val s = stop!!
+            val t = target!!
+            val bracketOk = when (input.direction) {
+                Direction.LONG -> s < e && t > e
+                Direction.SHORT -> s > e && t < e
+                else -> false
+            }
+            if (!bracketOk) {
+                check("BRACKET", RiskState.BLOCKED, "Invalid bracket for ${input.direction.name}: entry=$e stop=$s target=$t.")
+            } else if (rr != null && rr + 1e-9 < input.minRiskReward) {
+                check("MIN_RISK_REWARD", RiskState.BLOCKED, "Risk/reward ${"%.3f".format(rr)} is below minimum ${input.minRiskReward}.")
+            } else if (rr != null) {
+                check("RISK_REWARD", RiskState.PASS, "Risk/reward ${"%.3f".format(rr)} meets minimum ${input.minRiskReward}.")
+            }
+        }
+
+        // --- Sizing, risk per trade, exposure ---
+        var riskAmount: Double? = null
+        var recommendedQty: Double? = null
+        var notional: Double? = null
+        var exposurePctValue: Double? = null
+        if (hasCore && riskPerUnit != null && riskPerUnit > 0.0 && riskPct > 0.0 && riskPct <= 100.0) {
+            val e = entry!!
+            val eq = equity!!
+            val budget = eq * riskPct / 100.0
+            riskAmount = budget
+            val rec = budget / riskPerUnit
+            recommendedQty = rec
+            val qty = input.requestedQuantity ?: rec
+            if (!qty.isFinite() || qty <= 0.0) {
+                check("POSITION_SIZE", RiskState.BLOCKED, "Quantity must be finite and > 0 (provided=${input.requestedQuantity}).")
+            } else {
+                val sizeRisk = qty * riskPerUnit
+                if (input.requestedQuantity != null && sizeRisk > budget * (1.0 + 1e-9)) {
+                    check("MAX_RISK_PER_TRADE", RiskState.BLOCKED, "Requested size risks ${"%.2f".format(sizeRisk)} > budget ${"%.2f".format(budget)} ($riskPct% of equity).")
+                } else {
+                    check("MAX_RISK_PER_TRADE", RiskState.PASS, "Risk at stop ${"%.2f".format(sizeRisk)} <= budget ${"%.2f".format(budget)} ($riskPct% of equity).")
+                }
+                notional = qty * e
+                val exposure = input.openExposure + notional!!
+                val expPct = exposure / eq * 100.0
+                exposurePctValue = expPct
+                when {
+                    expPct > input.maxExposurePct -> check("MAX_EXPOSURE", RiskState.BLOCKED, "Exposure ${"%.1f".format(expPct)}% of equity exceeds limit ${input.maxExposurePct}%.")
+                    expPct > input.maxExposurePct * 0.8 -> check("MAX_EXPOSURE", RiskState.WARNING, "Exposure ${"%.1f".format(expPct)}% is above 80% of limit ${input.maxExposurePct}%.")
+                    else -> check("MAX_EXPOSURE", RiskState.PASS, "Exposure ${"%.1f".format(expPct)}% of equity is within limit ${input.maxExposurePct}%.")
+                }
+                // Cost realism relative to expected reward and risk.
+                val expectedReward = target?.let { abs(it - e) * qty } ?: 0.0
+                val costs = input.spreadCostEstimate + input.swapCostEstimate
+                if (costs < 0.0 || !costs.isFinite()) {
+                    check("COST_ESTIMATE", RiskState.UNKNOWN, "Cost estimate must be finite and >= 0.")
+                } else if (costs > 0.0) {
+                    when {
+                        expectedReward > 0.0 && costs >= expectedReward -> check("COST_RATIO", RiskState.BLOCKED, "Estimated costs ${"%.2f".format(costs)} >= expected reward ${"%.2f".format(expectedReward)}.")
+                        expectedReward > 0.0 && costs >= 0.25 * expectedReward -> check("COST_RATIO", RiskState.WARNING, "Estimated costs are ${"%.1f".format(costs / expectedReward * 100.0)}% of expected reward.")
+                        else -> check("COST_RATIO", RiskState.PASS, "Estimated costs are small versus expected reward.")
+                    }
+                } else {
+                    check("COST_RATIO", RiskState.PASS, "No cost estimate supplied; simulation costs are applied by the paper engine.")
+                }
+            }
+        }
+
+        // --- Daily loss and drawdown limits ---
+        val dailyLoss = input.maxDailyLossPct
+        if (!dailyLoss.isFinite() || dailyLoss <= 0.0) {
+            check("DAILY_LOSS_POLICY", RiskState.UNKNOWN, "maxDailyLossPct must be finite and > 0.")
+        } else if (input.dailyPnlPct <= -dailyLoss) {
+            check("MAX_DAILY_LOSS", RiskState.BLOCKED, "Daily PnL ${"%.2f".format(input.dailyPnlPct)}% reached/exceeded limit -$dailyLoss%.")
+        } else if (input.dailyPnlPct <= -0.8 * dailyLoss) {
+            check("MAX_DAILY_LOSS", RiskState.WARNING, "Daily PnL ${"%.2f".format(input.dailyPnlPct)}% is near limit -$dailyLoss%.")
+        } else {
+            check("MAX_DAILY_LOSS", RiskState.PASS, "Daily PnL ${"%.2f".format(input.dailyPnlPct)}% is within limit -$dailyLoss%.")
+        }
+        val maxDd = input.maxDrawdownPct
+        if (!maxDd.isFinite() || maxDd <= 0.0) {
+            check("DRAWDOWN_POLICY", RiskState.UNKNOWN, "maxDrawdownPct must be finite and > 0.")
+        } else if (input.currentDrawdownPct >= maxDd) {
+            check("MAX_DRAWDOWN", RiskState.BLOCKED, "Drawdown ${"%.2f".format(input.currentDrawdownPct)}% reached/exceeded limit $maxDd%.")
+        } else if (input.currentDrawdownPct >= 0.8 * maxDd) {
+            check("MAX_DRAWDOWN", RiskState.WARNING, "Drawdown ${"%.2f".format(input.currentDrawdownPct)}% is near limit $maxDd%.")
+        } else {
+            check("MAX_DRAWDOWN", RiskState.PASS, "Drawdown ${"%.2f".format(input.currentDrawdownPct)}% is within limit $maxDd%.")
+        }
+
+        val state = when {
+            checks.any { it.status == RiskState.BLOCKED } -> RiskState.BLOCKED
+            checks.any { it.status == RiskState.UNKNOWN } -> RiskState.UNKNOWN
+            checks.any { it.status == RiskState.WARNING } -> RiskState.WARNING
+            else -> RiskState.PASS
+        }
+        val reasons = checks.filter { it.status == RiskState.BLOCKED || it.status == RiskState.UNKNOWN }.map { "${it.name}: ${it.detail}" }
+        val warnings = checks.filter { it.status == RiskState.WARNING }.map { "${it.name}: ${it.detail}" }
+        return RiskEvaluation(
+            state = state,
+            checks = checks,
+            reasons = reasons,
+            warnings = warnings,
+            riskRewardRatio = rr,
+            riskAmount = riskAmount,
+            riskPerUnit = riskPerUnit,
+            recommendedQuantity = recommendedQty,
+            notionalExposure = notional,
+            exposurePct = exposurePctValue,
+        )
+    }
+}

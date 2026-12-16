@@ -15,8 +15,8 @@ android {
         applicationId = "com.fot.app"
         minSdk = 24
         targetSdk = 36
-        versionCode = 3
-        versionName = "0.2.1-phase2.1-chart-first"
+        versionCode = 4
+        versionName = "0.2.2-phase2.2-autonomous-quant"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -91,7 +91,9 @@ dependencies {
     implementation(project(":feature:research"))
     implementation(project(":feature:virtual"))
     implementation(project(":feature:settings"))
+    implementation(project(":feature:autonomous"))
 
+    testImplementation(project(":core:autonomous"))
     testImplementation(platform(libs.compose.bom))
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)

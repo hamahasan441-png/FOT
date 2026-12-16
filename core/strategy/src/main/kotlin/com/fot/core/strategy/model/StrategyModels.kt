@@ -3,8 +3,10 @@ package com.fot.core.strategy.model
 import com.fot.core.model.AssetClass
 import com.fot.core.model.Timeframe
 import com.fot.core.strategy.dsl.RuleExpr
+import kotlinx.serialization.Serializable
 
 /** Strategy families requested by the FOT P2.1 specification. */
+@Serializable
 enum class StrategyCategory(val label: String) {
     TREND_FOLLOWING("Trend following"),
     MEAN_REVERSION("Mean reversion"),
@@ -20,6 +22,7 @@ enum class StrategyCategory(val label: String) {
  * terminal-ish states. Promotion requires evidence, version, test reports, risk validation,
  * explicit owner approval and a rollback reference (enforced by StrategyLifecycleController).
  */
+@Serializable
 enum class StrategyLifecycle {
     DRAFT,
     CANDIDATE,
@@ -34,6 +37,7 @@ enum class StrategyLifecycle {
 }
 
 /** Market data a strategy declares as required. Anything beyond OHLC needs a real feed. */
+@Serializable
 enum class MarketDataNeed {
     OHLC,
     VOLUME,
@@ -43,17 +47,25 @@ enum class MarketDataNeed {
     BENCHMARK_SERIES,
 }
 
+@Serializable
 sealed interface StopRule {
+@Serializable
     data class AtrMultiple(val multiplier: Double, val atrPeriod: Int = 14) : StopRule
+@Serializable
     data class Percent(val percent: Double) : StopRule
 }
 
+@Serializable
 sealed interface TargetRule {
+@Serializable
     data class RiskReward(val multiple: Double) : TargetRule
+@Serializable
     data class AtrMultiple(val multiplier: Double, val atrPeriod: Int = 14) : TargetRule
+@Serializable
     data class Percent(val percent: Double) : TargetRule
 }
 
+@Serializable
 data class RiskRequirements(
     val maxRiskPerTradePercent: Double = 0.5,
     val maxOpenPositions: Int = 1,
@@ -61,6 +73,7 @@ data class RiskRequirements(
     val minRiskReward: Double = 1.5,
 )
 
+@Serializable
 data class ParameterSpec(
     val key: String,
     val label: String,
@@ -71,6 +84,7 @@ data class ParameterSpec(
     val integerOnly: Boolean = true,
 )
 
+@Serializable
 data class IndicatorDependency(
     val indicatorId: String,
     val outputKeys: List<String>,
@@ -78,6 +92,7 @@ data class IndicatorDependency(
 )
 
 /** A regime filter is an additional rule expression AND-ed with entry signals during evaluation. */
+@Serializable
 data class RegimeFilter(
     val id: String,
     val description: String,
@@ -85,6 +100,7 @@ data class RegimeFilter(
 )
 
 /** Reference to a stored test report. All reports produced in this phase are synthetic research only. */
+@Serializable
 data class TestReportRef(
     val reportId: String,
     val kind: String,
@@ -93,6 +109,7 @@ data class TestReportRef(
     val syntheticOnly: Boolean = true,
 )
 
+@Serializable
 data class RiskValidationRecord(
     val passed: Boolean,
     val policyVersion: String,
@@ -101,6 +118,7 @@ data class RiskValidationRecord(
 )
 
 /** Explicit human owner approval; approval cannot be inferred from tests. */
+@Serializable
 data class OwnerApproval(
     val approverId: String,
     val approvedAtEpochMs: Long,
@@ -115,6 +133,7 @@ data class OwnerApproval(
  * backtester can open short positions and uses `shortExitRules` / `shortInvalidationRules`
  * when provided, otherwise the long exit/invalidation rules.
  */
+@Serializable
 data class StrategyDefinition(
     val id: String,
     val name: String,
