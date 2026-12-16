@@ -1,0 +1,57 @@
+flowchart TD
+    ROOT["FOT - adaptive quantitative market intelligence<br/>signal provider, virtual trading, not a live bot"]
+
+    ROOT --> HOME["Home / Dashboard"]
+    ROOT --> TRADE["Full Trading Workspace"]
+    ROOT --> SIG["Signals"]
+    ROOT --> INTELL["Intelligence and Strategies"]
+    ROOT --> RESEARCH["Quant Research and Backtesting"]
+    ROOT --> VIRTUAL["Virtual Trading"]
+    ROOT --> CONNECT["Connections and Providers"]
+    ROOT --> LEARN["Learning, Replay and Audit"]
+    ROOT --> SETTINGS["Settings and Alerts"]
+
+    HOME --> SCR01["SCR-01 Main Dashboard"]
+    HOME --> SCR04["SCR-04 Market Watch"]
+    HOME --> SCR23["SCR-23 Notifications and Alerts"]
+
+    TRADE --> SCR02["SCR-02 Full Trading Workspace"]
+    TRADE --> SCR03["SCR-03 Institutional Chart"]
+    TRADE --> SCR04
+    TRADE --> PANEL_INTEL["Region: Intelligence Panel"]
+    TRADE --> PANEL_PLAN["Region: Signal and Trade Planning Panel"]
+    TRADE --> PANEL_BOTTOM["Region: Bottom Workspace"]
+
+    SIG --> SCR05["SCR-05 Signal Center"]
+    SIG --> SCR06["SCR-06 Signal Detail"]
+    SIG --> SCR22["SCR-22 Decision Replay"]
+
+    INTELL --> SCR07["SCR-07 AI Intelligence Center"]
+    INTELL --> SCR08["SCR-08 Strategy Intelligence"]
+    INTELL --> SCR09["SCR-09 Strategy Detail"]
+    INTELL --> SCR22
+
+    RESEARCH --> SCR10["SCR-10 Quant Research"]
+    RESEARCH --> SCR11["SCR-11 Backtesting Workspace"]
+    RESEARCH --> SCR16["SCR-16 Performance Analytics"]
+
+    VIRTUAL --> SCR12["SCR-12 Virtual Trading"]
+    VIRTUAL --> SCR13["SCR-13 Virtual Order Detail"]
+    VIRTUAL --> SCR14["SCR-14 Virtual Position Management"]
+    VIRTUAL --> SCR15["SCR-15 Trade History"]
+    VIRTUAL --> SCR16
+    VIRTUAL --> SCR17["SCR-17 Risk Dashboard"]
+
+    CONNECT --> SCR18["SCR-18 Broker Connections"]
+    CONNECT --> SCR19["SCR-19 AI Provider Management"]
+    CONNECT --> SCR20["SCR-20 Data Provider Management"]
+
+    LEARN --> SCR21["SCR-21 Learning and Memory Center"]
+    LEARN --> SCR22
+    LEARN --> SCR25["SCR-25 Data Backup and Audit Center"]
+
+    SETTINGS --> SCR24["SCR-24 Settings"]
+    SETTINGS --> SCR23
+    SETTINGS --> SCR19
+    SETTINGS --> SCR20
+    SETTINGS --> SCR25

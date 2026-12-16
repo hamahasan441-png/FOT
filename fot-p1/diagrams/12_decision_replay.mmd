@@ -1,0 +1,24 @@
+flowchart LR
+    CUTOFF["Decision cutoff T<br/>as_of_utc = T"]
+    subgraph KNOWN["Visible to the original decision and replay (known_at <= T)"]
+        direction TB
+        D1["Market snapshot and data quality at T"]
+        D2["Regime, hypotheses, agent outputs at T"]
+        D3["Strategy version, risk assessment, final decision"]
+        D4["Signal publication and virtual order events"]
+        D1 --> D2 --> D3 --> D4
+    end
+    BARRIER{"STRICT AS-OF BARRIER<br/>no future rows, no revised bars<br/>no later model outputs"}
+    subgraph LATER["Outcome timeline - shown only after the barrier"]
+        direction TB
+        F1["Trigger / expiry / invalidation and fills"]
+        F2["Trade closure and outcome"]
+        F3["Review and learning"]
+        F1 --> F2 --> F3
+    end
+    REPLAY["Replay UI<br/>step timeline, evidence and counter-evidence,<br/>what FOT knew then vs later outcome"]
+
+    CUTOFF --> KNOWN --> BARRIER
+    BARRIER -->|"replay never crosses"| REPLAY
+    LATER -->|"separate outcome pane"| REPLAY
+    BARRIER -. "blocks" .-> LATER

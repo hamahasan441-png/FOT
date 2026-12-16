@@ -1,0 +1,27 @@
+stateDiagram-v2
+    [*] --> CANDIDATE: decision ENTER / draft created
+    CANDIDATE --> VALIDATING: validation requested
+    VALIDATING --> ACTIVE: confirmed + Risk PASS + published
+    VALIDATING --> CANDIDATE: fixable issue (not published)
+    VALIDATING --> CANCELLED: fails validation / risk BLOCKED or UNKNOWN
+    ACTIVE --> TRIGGERED: entry condition met (linked order)
+    ACTIVE --> EXPIRED: expiry condition met
+    ACTIVE --> INVALIDATED: invalidation condition met
+    ACTIVE --> CANCELLED: withdrawn with reason
+    TRIGGERED --> COMPLETED: evaluation window or trade resolved
+    EXPIRED --> [*]
+    CANCELLED --> [*]
+    INVALIDATED --> [*]
+    COMPLETED --> [*]
+
+    note right of VALIDATING
+        Risk Gate 1: PASS allows publication of a
+        confirmed ENTER when critic rules pass.
+        WARNING needs human acknowledgement.
+        BLOCKED or UNKNOWN never publishes.
+    end note
+    note right of ACTIVE
+        Amendments create a NEW SignalVersion and
+        append-only SignalEvents. Earlier versions
+        remain immutable and replayable.
+    end note

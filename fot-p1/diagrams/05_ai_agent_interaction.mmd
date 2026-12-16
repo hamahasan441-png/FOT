@@ -1,0 +1,37 @@
+flowchart LR
+    INPUT["Sealed market snapshot<br/>plus quality, account, strategy state"]
+
+    subgraph DET["Deterministic and statistical layer (no LLM)"]
+        direction TB
+        ORCH["A01 Chief Intelligence Orchestrator<br/>routing and DAG control"]
+        DET1["Feature and detector library<br/>structure, liquidity, volatility, sessions"]
+        DET2["Market regime classifier<br/>or UNKNOWN"]
+        DET3["Statistical services<br/>calibration, correlations, Monte Carlo"]
+        DET4["Risk Intelligence rule engine<br/>deterministic veto"]
+    end
+
+    subgraph LLM["Selective cloud reasoning (schema-validated, budgeted)"]
+        direction TB
+        AG["A03-A10 specialist reasoning roles<br/>perception, structure, ICT, patterns,<br/>volume, macro, strategy, statistician"]
+        CRITIC["A12 Adversarial Critic<br/>independent falsification"]
+    end
+
+    FINAL["A14 Final Decision Engine<br/>deterministic: ENTER | WAIT | REJECT | INSUFFICIENT_DATA"]
+    PROV["AgentRun and AIRequest records<br/>model, prompt, schema, hashes, costs"]
+
+    INPUT --> ORCH
+    INPUT --> DET1
+    INPUT --> DET2
+    INPUT --> DET3
+    ORCH --> AG
+    DET1 --> ORCH
+    DET2 --> ORCH
+    DET3 --> AG
+    AG --> CRITIC
+    CRITIC --> FINAL
+    ORCH --> FINAL
+    DET4 -->|"Risk gate 1"| FINAL
+    FINAL --> PROV
+    AG --> PROV
+    CRITIC --> PROV
+    DET4 -. "BLOCKED or UNKNOWN is final" .-> FINAL

@@ -1,0 +1,28 @@
+flowchart LR
+    subgraph PHONE["Phone layout (< 600dp, portrait)"]
+        direction TB
+        PH1["Global Header: compact, 2 rows max"]
+        PH2["Main Chart occupies primary viewport"]
+        PH3["Segmented tabs:<br/>Chart | Watch | Intel | Plan | Bottom"]
+        PH4["Intelligence and Planning open as scrollable sheet or full tab"]
+        PH5["Bottom navigation:<br/>Home | Workspace | Signals | Intelligence | More"]
+        PH1 --> PH2 --> PH3 --> PH4
+        PH5 -.-> PH1
+    end
+
+    subgraph TABLET["Tablet / foldable layout (>= 840dp)"]
+        direction TB
+        TH1["Global Header: single row, full instrument and feed context"]
+        TH2["Left: Market Watch"]
+        TH3["Center: Main Chart, large, optional multi-pane"]
+        TH4["Right: Intelligence Panel over Signal and Trade Planning Panel"]
+        TH5["Bottom Workspace tabs: Signals, Orders, Positions, History, Performance, Risk, Events, Audit"]
+        TH6["Navigation rail: Home | Workspace | Signals | Intelligence | More"]
+        TH1 --> TH2
+        TH1 --> TH3
+        TH1 --> TH4
+        TH2 --> TH5
+        TH3 --> TH5
+        TH4 --> TH5
+        TH6 -.-> TH1
+    end

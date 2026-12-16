@@ -1,0 +1,16 @@
+flowchart TB
+    HEADER["Global Header<br/>Instrument | Asset class | Timeframe | Feed | Connection | Freshness | Workspace controls"]
+    subgraph MAIN["Main body - larger screen layout"]
+        direction LR
+        LEFT["Market Watch<br/>watchlists, search, price,<br/>change, spread, status, alerts"]
+        CENTER["Main Chart<br/>candles, drawings, indicators,<br/>signal overlay, virtual orders,<br/>evidence, historical events"]
+        RIGHT["Intelligence Panel<br/>regime, scenarios, evidence,<br/>contradictions, invalidation,<br/>confidence components"]
+        PLAN["Signal and Trade Planning Panel<br/>direction, entry, SL, TP, size,<br/>risk, costs, status, order preview"]
+        RIGHT --- PLAN
+    end
+    BOTTOM["Bottom Workspace tabs<br/>Signals | Virtual Orders | Virtual Positions | History | Performance | Risk | Events | Audit"]
+    HEADER --> MAIN
+    LEFT --> CENTER --> RIGHT
+    MAIN --> BOTTOM
+    NOTE["Phone layout: regions become tabs and sheets.<br/>Header and Chart first; Watch, Intelligence, Planning and Bottom as tabs"]
+    BOTTOM -.-> NOTE
