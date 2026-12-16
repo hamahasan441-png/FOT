@@ -7,9 +7,9 @@
 | Repository | https://github.com/hamahasan441-png/FOT |
 | Base | `main` at P1 merge `de9dbaf` |
 | Branch | `feat/p2-android-foundation-design-system` |
-| Implementation commit SHA | `{{IMPL_SHA}}` |
-| Report / delivery-record commit | `{{FINAL_SHA_NOTE}}` |
-| Pull Request | See `fot-p2/10_DELIVERY_RECORD.md` / final handoff (PR left open for owner review) |
+| Implementation commit SHA | `ac0f9902ca667f9a038fda27e80b8bcf2506b97b` |
+| Report / delivery-record commit | `child of the implementation commit on `feat/p2-android-foundation-design-system` (docs + CI workflow fix); exact SHA in final handoff and on the GitHub branch page` |
+| Pull Request | NOT CREATED programmatically (GitHub API returned HTTP 401 “Requires authentication”; no GitHub auth in environment). Owner can open it at https://github.com/hamahasan441-png/FOT/pull/new/feat/p2-android-foundation-design-system — see `10_DELIVERY_RECORD.md` |
 | Scope boundary | Synthetic/demo data only. No live market data, broker connectivity, real-money execution, real AI decisioning, conventional login, or production backend. All 20 D13 decisions remain UNDECIDED. Phase 3 not started. |
 
 ## 1. What was implemented
@@ -40,7 +40,7 @@
 
 ## 3. Files added / modified (by area)
 
-Totals at commit time: **{{FILE_COUNT}} files changed** ({{NEW_COUNT}} added, 1 modified — `README.md`; `fot-p1/**` untouched). Full list: `git diff --name-status main...feat/p2-android-foundation-design-system` / `git show --stat {{IMPL_SHA}}`.
+Totals at commit time: **207 (implementation commit `ac0f9902ca667f9a038fda27e80b8bcf2506b97b`) files changed** (206 added, 1 modified — `README.md` added, 1 modified — `README.md`; `fot-p1/**` untouched). Full list: `git diff --name-status main...feat/p2-android-foundation-design-system` / `git show --stat ac0f9902ca667f9a038fda27e80b8bcf2506b97b`.
 
 | Area | Added content |
 |---|---|
@@ -118,8 +118,8 @@ All 20 D13 decisions remain **UNDECIDED** (verified by scan against `fot-p1/regi
 
 | Item | Value |
 |---|---|
-| Implementation commit SHA | `{{IMPL_SHA}}` |
-| Report/delivery-record commit | `{{FINAL_SHA_NOTE}}` |
+| Implementation commit SHA | `ac0f9902ca667f9a038fda27e80b8bcf2506b97b` |
+| Report/delivery-record commit | `child of the implementation commit on `feat/p2-android-foundation-design-system` (docs + CI workflow fix); exact SHA in final handoff and on the GitHub branch page` |
 | Branch | `feat/p2-android-foundation-design-system` |
 | Base (`main`) | `de9dbaf` (P1 merge) |
 | PR | Leave open for owner review — URL in `10_DELIVERY_RECORD.md` / final handoff |

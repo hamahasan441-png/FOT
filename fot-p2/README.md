@@ -24,6 +24,7 @@
 | `07_CHART_RENDERER_SPIKE_REPORT.md` | Methodology, environment, raw benchmark status, capability/licence/maintenance analysis, recommendation only (D13-05 UNDECIDED) |
 | `08_TEST_AND_VERIFICATION_REPORT.md` | Exact commands, environment, pass/fail results, limitations, device/emulator status |
 | `09_TRACEABILITY_MATRIX.md` | Phase 2 requirements, D12 acceptance criteria, deliverables → evidence, with honest statuses |
+| `10_DELIVERY_RECORD.md` | Git commits, push, PR status (blocked: no GitHub auth), CI run 1 failure + workflow fix, verification evidence pointer |
 | `visual/screens/phone/` | 29 rendered PNGs: 25 canonical screens + Plan tab of SCR-02 + More hub + phone shell + Settings high-contrast variant |
 | `visual/screens/tablet/` | 14 rendered PNGs: shell + 10 high-fidelity screens + Workspace Intelligence/Plan tabs + Decision Replay + Settings at 1280×800 mdpi |
 | `visual/boards/` | Rendered design boards: brand identity, component library, UI states |
@@ -56,4 +57,4 @@ Rendered screenshots are written to `app/build/outputs/roborazzi/`. The chart be
 | Navigation, responsive shell, UI states, manifest/backup checks | IMPLEMENTED + ROBOLECTRIC TESTED | 15 logic UI tests pass |
 | Chart renderer spike harness (Vico, MPAndroidChart, Lightweight Charts) | BUILT, NOT BENCHMARKED | Harness APK builds; **on-device benchmark metrics = NOT TESTED** (no emulator/device or system image in this environment) |
 | On-device / emulator / instrumentation verification | NOT TESTED | No emulator package, system image or device available; no on-device Keystore/WorkManager/backup run |
-| GitHub push, PR, CI | Recorded in `01_P2_IMPLEMENTATION_REPORT.md` / final handoff | PR left open for owner review |
+| GitHub push, PR, CI | Branch pushed (`ac0f9902`); PR creation blocked (API 401, no auth); CI run 1 failed at SDK setup, workflow fixed in delivery commit | See `10_DELIVERY_RECORD.md` and final handoff; PR left open for owner review |
