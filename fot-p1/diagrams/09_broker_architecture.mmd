@@ -1,0 +1,26 @@
+flowchart LR
+    APP["Android App<br/>no broker secrets"]
+    API["Broker Service (backend)<br/>connection manager, credential vault,<br/>symbol mapping, health, audit"]
+    subgraph PORTS["Provider-neutral ports"]
+        direction TB
+        RO["ReadOnlyBrokerPort<br/>account, symbols, quotes, spreads<br/>NO submit method"]
+        DM["DemoBrokerPort (if approved)<br/>separate module, demo endpoints only,<br/>capability proof required"]
+        LIVE["LiveBrokerPort<br/>DOES NOT EXIST"]
+    end
+    GUARD["ExecutionPolicyGuard<br/>mode allowlist, demo base URL,<br/>capability check, egress allowlist"]
+    BR1["Read-only broker API"]
+    BR2["Broker demo endpoint<br/>designated sandbox account"]
+    BLOCK["Egress DENY<br/>live order hosts"]
+
+    APP -->|"HTTPS install token"| API
+    API --> RO
+    API --> GUARD
+    GUARD -->|"READ_ONLY"| RO
+    GUARD -->|"DEMO only"| DM
+    RO -->|"GET only, view-only scope"| BR1
+    DM -->|"Demo order requests, if approved"| BR2
+    GUARD -. "always denies" .-> BLOCK
+    LIVE -.->|"absent by architecture"| BLOCK
+
+    classDef deny fill:#fde8e8,stroke:#b42318,color:#7a271a,stroke-width:2px,stroke-dasharray: 5 5;
+    class LIVE,BLOCK deny;

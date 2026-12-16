@@ -1,0 +1,32 @@
+stateDiagram-v2
+    [*] --> CREATED
+    CREATED --> VALIDATING
+    VALIDATING --> APPROVED: risk PASS and plan valid
+    VALIDATING --> REJECTED: business rule or risk fail
+    APPROVED --> PENDING: accepted into simulator
+    PENDING --> PARTIALLY_FILLED: partial execution
+    PENDING --> FILLED: full execution
+    PENDING --> EXPIRED: expiry before fill
+    PENDING --> CANCELLED: user or system cancel
+    PENDING --> FAILED: engine or data error
+    PARTIALLY_FILLED --> FILLED: remainder filled
+    PARTIALLY_FILLED --> CANCELLED: remainder cancelled; filled part remains
+    PARTIALLY_FILLED --> EXPIRED: remainder expires; filled part remains
+    FILLED --> POSITION_OPEN: position projection created
+    POSITION_OPEN --> PARTIALLY_CLOSED: partial exit or TP1
+    POSITION_OPEN --> CLOSED: full exit via SL, TP or manual
+    PARTIALLY_CLOSED --> CLOSED: remainder closed
+    REJECTED --> [*]
+    CANCELLED --> [*]
+    EXPIRED --> [*]
+    FAILED --> [*]
+    CLOSED --> [*]
+
+    note right of VALIDATING
+        No order bypasses Gate 2.
+        A duplicate idempotency key returns the existing order.
+    end note
+    note right of POSITION_OPEN
+        If intrabar high/low order is unknown, apply the
+        adverse-first rule (stop-loss first) and flag AMBIGUOUS_INTRABAR.
+    end note

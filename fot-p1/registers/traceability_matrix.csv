@@ -1,0 +1,246 @@
+Requirement ID,Subsystem,Status,Design section(s),Integration(s),Test(s),Roadmap phase,Cross-check
+FND-001,Foundation & Product Scope,CONFIRMED,D01 §1.1-1.3; D03 §3.1,None,T-PROD; AT-19,Phase 1,MAPPED
+FND-002,Foundation & Product Scope,CONFIRMED,D03 §3.3; D14 §14.2,None,T-REG; AT-19,Phases 1-14,MAPPED
+FND-003,Foundation & Product Scope,CONFIRMED,D01 §1.3; D05 §5.8; D10 §10.3,INT-BRK-01..05,T-SEC; T-PROD; AT-19,"Phases 1, 9, 11, 14",MAPPED
+FND-004,Foundation & Product Scope,CONFIRMED,D01 §1.2; D03 §3.3; D08 §8.2-8.3,INT-HIST-01..05; INT-LIVE-01..03,T-CON; AT-01,"Phases 3, 8",MAPPED
+FND-005,Foundation & Product Scope,CONFIRMED,D01 §1.2; D05 §5.1-5.9; D07 §7.4,None,T-REG; AT-19,Phases 1-13,MAPPED
+FND-006,Foundation & Product Scope,CONFIRMED,D03 §3.4; D07 §7.4,None,T-UI; T-PERF,"Phases 2, 4",MAPPED
+FND-007,Foundation & Product Scope,CONFIRMED,D07 §7.4; D10 §10.2,INT-SEC-01; INT-SEC-02,T-SEC; AT-17,"Phases 1, 14",MAPPED
+FND-008,Foundation & Product Scope,CONFIRMED,D02 §2.1; D13 §13.1; D15 §15.1,None,T-REG,Phase 1,MAPPED
+MDE-001,Market Data Engine,CONFIRMED,D03 §3.3; D05 §5.1; D08 §8.2,INT-HIST-01..05,T-INT; T-DQ; AT-01,Phase 3,MAPPED
+MDE-002,Market Data Engine,CONFIRMED,D03 §3.3; D08 §8.3,INT-LIVE-01..03,T-INT; T-DQ; AT-02,Phase 3,MAPPED
+MDE-003,Market Data Engine,CONFIRMED,D05 §5.1; D08 §8.2-8.3,INT-HIST-01; INT-LIVE-03,T-DQ; AT-01,Phase 3,MAPPED
+MDE-004,Market Data Engine,CONFIRMED,D05 §5.1; D06 §6.2,INT-HIST-01; INT-LIVE-01..03,T-DQ; AT-01,Phase 3,MAPPED
+MDE-005,Market Data Engine,CONFIRMED,D05 §5.5; D06 §6.2,INT-LIVE-01..03,T-DQ; AT-01; AT-10,Phase 3,MAPPED
+MDE-006,Market Data Engine,CONFIRMED,D05 §5.1; D06 §6.2,INT-HIST-01..05,T-DQ; AT-01,Phase 3,MAPPED
+MDE-007,Market Data Engine,CONFIRMED,D03 §3.8; D08 §8.1,INT-HIST-01..05; INT-LIVE-01..03,T-CON; T-INT,Phase 3,MAPPED
+MDE-008,Market Data Engine,CONFIRMED,D05 §5.1; D09 §9.5,None,T-DQ; T-UNIT; AT-01,Phase 3,MAPPED
+MDE-009,Market Data Engine,CONFIRMED,D05 §5.1; D09 §9.4; D10 §10.6,None,T-DQ; AT-03,Phase 3,MAPPED
+MDE-010,Market Data Engine,CONFIRMED,D05 §5.1; D09 §9.4-9.5,None,T-DQ; T-UNIT; AT-01,Phase 3,MAPPED
+MDE-011,Market Data Engine,CONFIRMED,D03 §3.9; D10 §10.6,INT-LIVE-01..03,T-REC; AT-02,Phase 3,MAPPED
+MDE-012,Market Data Engine,CONFIRMED,D05 §5.1; D09 §9.2-9.4,INT-HIST-01..05; INT-LIVE-01..03,T-DQ; T-CON; AT-01,Phase 3,MAPPED
+MDE-013,Market Data Engine,CONFIRMED,D06 §6.1; D07 §7.4,None,T-UI; T-DQ; AT-01,Phase 4,MAPPED
+MDE-014,Market Data Engine,CONFIRMED,D05 §5.1; D06 §6.2; D10 §10.6,None,T-DQ; T-UI; T-OFF; AT-01; AT-22,"Phases 3, 4",MAPPED
+MDE-015,Market Data Engine,CONFIRMED,D09 §9.4-9.6; D08 §8.9,INT-PRS-01; INT-PRS-02,T-SYNC; T-REC; AT-24,Phase 3,MAPPED
+MDE-016,Market Data Engine,CONFIRMED,D09 §9.6; D10 §10.6,INT-PRS-01; INT-PRS-02,T-REC; AT-23; AT-24,Phase 3,MAPPED
+MDE-017,Market Data Engine,EXTERNAL DEPENDENCY,D08 §8.2; D13 D13-04,INT-HIST-01,T-CON; T-DQ; AT-01,Phase 3,MAPPED
+MDE-018,Market Data Engine,CONFIRMED,D08 §8.3; D13 D13-03,INT-LIVE-01..03,T-CON; AT-01,Phase 3,MAPPED
+MIE-001,Market Intelligence Engine,CONFIRMED,D05 §5.1-5.2,None,T-QNT; T-REG,Phase 5,MAPPED
+MIE-002,Market Intelligence Engine,CONFIRMED,D05 §5.2,None,T-QNT,Phase 5,MAPPED
+MIE-003,Market Intelligence Engine,CONFIRMED,D05 §5.1-5.2; D06 §6.2,None,T-QNT; AT-07,Phase 5,MAPPED
+MIE-004,Market Intelligence Engine,CONFIRMED,D05 §5.1-5.2,None,T-QNT,Phase 5,MAPPED
+MIE-005,Market Intelligence Engine,CONFIRMED,D05 §5.2; D09 §9.5,None,T-QNT; T-DQ,Phase 5,MAPPED
+MIE-006,Market Intelligence Engine,CONFIRMED,D05 §5.2; D05 §5.11,None,T-BT; AT-21,Phase 5,MAPPED
+MIE-007,Market Intelligence Engine,CONFIRMED,D05 §5.2; D05 §5.10,None,T-QNT; AT-07,Phase 5,MAPPED
+MIE-008,Market Intelligence Engine,CONFIRMED,D05 §5.2; D08 §8.2-8.3,None,T-QNT; AT-01,Phase 5,MAPPED
+MIE-009,Market Intelligence Engine,CONFIRMED,D05 §5.2; D06 §6.2,None,T-DQ; T-AI; AT-01,Phase 5,MAPPED
+MIE-010,Market Intelligence Engine,CONFIRMED,D05 §5.2; D04 §4.2,None,T-QNT; T-ORCH; AT-07,Phase 5,MAPPED
+MIE-011,Market Intelligence Engine,CONFIRMED,D05 §5.1-5.2; D13 D13-14..16,None,T-QNT; T-REG; AT-07,Phase 5,MAPPED
+MIE-012,Market Intelligence Engine,CONFIRMED,D04 §4.4; D05 §5.4,INT-AI-01..06,T-ORCH; T-AI; AT-07,Phase 7,MAPPED
+MIE-013,Market Intelligence Engine,CONFIRMED,D04 §4.3-4.5; D05 §5.4,None,T-ORCH; AT-07,Phase 7,MAPPED
+MIE-014,Market Intelligence Engine,CONFIRMED,D05 §5.10; D04 §4.9,None,T-QNT; T-REG; AT-25,"Phases 5, 13",MAPPED
+MIE-015,Market Intelligence Engine,BLOCKED,"D13 D13-15, D13-16; D15 §15.3",None,T-REG,Phase 5 (blocked),MAPPED
+CHT-001,Chart & Visual Intelligence,CONFIRMED,D06 §6.2,None,T-UI; T-DQ; AT-01,Phase 4,MAPPED
+CHT-002,Chart & Visual Intelligence,CONFIRMED,D06 §6.2,INT-HIST-01; INT-LIVE-01..03,T-UI; T-DQ; AT-01,Phase 4,MAPPED
+CHT-003,Chart & Visual Intelligence,CONFIRMED,D06 §6.2,None,T-UI; T-CON,Phase 4,MAPPED
+CHT-004,Chart & Visual Intelligence,CONFIRMED,D06 §6.2,None,T-UI; T-DQ,Phase 4,MAPPED
+CHT-005,Chart & Visual Intelligence,CONFIRMED,D06 §6.2,None,T-UI; T-OFF; AT-01; AT-22,Phase 4,MAPPED
+CHT-006,Chart & Visual Intelligence,CONFIRMED,D06 §6.2; D09 §9.2,None,T-DQ; T-BT; AT-01,Phase 4,MAPPED
+CHT-007,Chart & Visual Intelligence,CONFIRMED,D06 §6.2; D13 D13-10,None,T-QNT; T-UNIT; T-REG,Phase 4,MAPPED
+CHT-008,Chart & Visual Intelligence,CONFIRMED,D06 §6.2,None,T-UI; T-REC; T-SYNC,Phase 4,MAPPED
+CHT-009,Chart & Visual Intelligence,CONFIRMED,D06 §6.2,None,T-UI; T-UNIT,Phase 4,MAPPED
+CHT-010,Chart & Visual Intelligence,CONFIRMED,D06 §6.2,None,T-QNT; T-UI; AT-07,Phase 5,MAPPED
+CHT-011,Chart & Visual Intelligence,CONFIRMED,D06 §6.2,None,T-QNT; AT-07,Phase 5,MAPPED
+CHT-012,Chart & Visual Intelligence,CONFIRMED,D06 §6.2; D13 D13-14..16,None,T-QNT; T-REG; AT-07,Phase 5,MAPPED
+CHT-013,Chart & Visual Intelligence,CONFIRMED,D06 §6.2,INT-LIVE-03,T-DQ; T-UI; AT-01,Phase 5,MAPPED
+CHT-014,Chart & Visual Intelligence,CONFIRMED,D06 §6.2,None,T-QNT; T-DQ; AT-01,Phase 5,MAPPED
+CHT-015,Chart & Visual Intelligence,CONFIRMED,D06 §6.2; D05 §5.1,None,T-QNT; T-REG,Phase 5,MAPPED
+CHT-016,Chart & Visual Intelligence,CONFIRMED,D06 §6.2,None,T-QNT; T-UI,Phase 5,MAPPED
+CHT-017,Chart & Visual Intelligence,CONFIRMED,D06 §6.2,None,T-QNT; T-UI,Phase 5,MAPPED
+CHT-018,Chart & Visual Intelligence,CONFIRMED,D06 §6.2,INT-HIST-01; INT-LIVE-01..03,T-DQ; T-UI,Phase 5,MAPPED
+CHT-019,Chart & Visual Intelligence,CONFIRMED,D06 §6.2; D04 §4.1,INT-AI-01..06,T-AI; T-UI; AT-08,Phase 7,MAPPED
+CHT-020,Chart & Visual Intelligence,CONFIRMED,D06 §6.2; D04 §4.4,INT-AI-01..06,T-UI; T-ORCH; AT-07,Phase 7,MAPPED
+CHT-021,Chart & Visual Intelligence,CONFIRMED,D06 §6.2; D05 §5.4,None,T-UI; T-REG,Phase 7,MAPPED
+CHT-022,Chart & Visual Intelligence,CONFIRMED,D06 §6.2,None,T-UI; T-REG; AT-25,Phase 6,MAPPED
+CHT-023,Chart & Visual Intelligence,CONFIRMED,D06 §6.2; D11 §11.2,None,T-BT; T-UI; AT-21,Phase 12,MAPPED
+CHT-024,Chart & Visual Intelligence,CONFIRMED,D06 §6.2; D05 §5.12; D10 §10.6,None,T-BT; T-UI; AT-20; AT-21,Phase 13,MAPPED
+CHT-025,Chart & Visual Intelligence,CONFIRMED,D06 §6.2; D05 §5.7,None,T-VO; T-UI; AT-11,Phase 10,MAPPED
+CHT-026,Chart & Visual Intelligence,CONFIRMED,D06 §6.2,None,T-UI; T-VO; AT-12; AT-13; AT-14,Phase 9,MAPPED
+CHT-027,Chart & Visual Intelligence,CONFIRMED,D06 §6.2; D05 §5.7,None,T-VO; T-QNT; AT-11,Phase 10,MAPPED
+CHT-028,Chart & Visual Intelligence,CONFIRMED,D06 §6.2; D05 §5.5,None,T-QNT; T-UI; AT-10,Phase 9,MAPPED
+CHT-029,Chart & Visual Intelligence,CONFIRMED,D06 §6.2; D05 §5.5,None,T-UI; T-VO; AT-10,Phase 10,MAPPED
+CHT-030,Chart & Visual Intelligence,CONFIRMED,D06 §6.2,None,T-UI; T-VO; AT-10,Phase 9,MAPPED
+CHT-031,Chart & Visual Intelligence,CONFIRMED,D06 §6.2; D07 §7.4,None,T-UI; T-PERF,Phase 4,MAPPED
+CHT-032,Chart & Visual Intelligence,CONFIRMED,D06 §6.2; D09 §9.6,INT-PRS-01; INT-PRS-02,T-SYNC; T-REC; AT-22; AT-24,Phase 4,MAPPED
+CHT-033,Chart & Visual Intelligence,CONFIRMED,D06 §6.2; D05 §5.12,None,T-BT; T-REG; AT-04; AT-20,Phase 13,MAPPED
+CHT-034,Chart & Visual Intelligence,CONFIRMED,D06 §6.2; D10 §10.7,INT-PRS-01,T-OFF; AT-22,Phase 14,MAPPED
+CHT-035,Chart & Visual Intelligence,CONFIRMED,D06 §6.2; D09 §9.6,INT-PRS-02,T-SYNC; T-SEC; AT-24,Phase 14,MAPPED
+CHT-036,Chart & Visual Intelligence,CONFIRMED,D06 §6.2; D09 §9.4,None,T-REG; T-UI; AT-25,Phase 14,MAPPED
+CHT-037,Chart & Visual Intelligence,CONFIRMED,D06 §6.1; D04 §4.1,INT-AI-01..06,T-AI; T-UI; AT-08,Phase 7,MAPPED
+CHT-038,Chart & Visual Intelligence,CONFIRMED,D06 §6.1; D03 §3.7,None,T-CON; T-UI,Phase 4,MAPPED
+STR-001,Strategy Intelligence Engine,CONFIRMED,D05 §5.3; D09 §9.2,None,T-UNIT; T-REG; AT-25,Phase 6,MAPPED
+STR-002,Strategy Intelligence Engine,CONFIRMED,D05 §5.3,None,T-QNT; AT-07; AT-25,Phase 6,MAPPED
+STR-003,Strategy Intelligence Engine,CONFIRMED,D05 §5.3; D04 §4.2,None,T-ORCH; T-UI; AT-07,Phase 6,MAPPED
+STR-004,Strategy Intelligence Engine,CONFIRMED,D05 §5.3; D05 §5.11,None,T-BT; T-QNT,"Phases 6, 12",MAPPED
+STR-005,Strategy Intelligence Engine,CONFIRMED,D05 §5.3; D05 §5.10,None,T-REG; AT-25,Phase 6,MAPPED
+STR-006,Strategy Intelligence Engine,CONFIRMED,D05 §5.3-5.4; D04 §4.5,None,T-ORCH; AT-07,Phase 6,MAPPED
+STR-007,Strategy Intelligence Engine,CONFIRMED,"D05 §5.3, §5.9; D13",None,T-REG; AT-25,Phase 6,MAPPED
+STR-008,Strategy Intelligence Engine,CONFIRMED,D05 §5.3,None,T-QNT; T-REG,Phase 6,MAPPED
+STR-009,Strategy Intelligence Engine,CONFIRMED,D05 §5.9; D12,None,T-BT; T-REG; AT-25,"Phases 6, 12, 13",MAPPED
+STR-010,Strategy Intelligence Engine,CONFIRMED,D05 §5.9; D04 §4.2,None,T-ORCH; T-SEC; AT-19; AT-25,Phase 6,MAPPED
+QRE-001,Quant Research Engine,CONFIRMED,D03 §3.6; D05 §5.11,None,T-BT; T-QNT,Phase 12,MAPPED
+QRE-002,Quant Research Engine,CONFIRMED,D05 §5.11,None,T-BT; AT-21,Phase 12,MAPPED
+QRE-003,Quant Research Engine,CONFIRMED,D05 §5.11,None,T-BT; AT-21,Phase 12,MAPPED
+QRE-004,Quant Research Engine,CONFIRMED,D05 §5.11,None,T-QNT; T-BT,Phase 12,MAPPED
+QRE-005,Quant Research Engine,CONFIRMED,D05 §5.11,None,T-QNT; T-BT,Phase 12,MAPPED
+QRE-006,Quant Research Engine,CONFIRMED,D05 §5.11,None,T-QNT; T-BT,Phase 12,MAPPED
+QRE-007,Quant Research Engine,CONFIRMED,"D05 §5.7, §5.11",None,T-BT; T-VO; AT-11,"Phases 10, 12",MAPPED
+QRE-008,Quant Research Engine,CONFIRMED,"D05 §5.7, §5.11",None,T-BT; T-VO; AT-15,"Phases 10, 12",MAPPED
+QRE-009,Quant Research Engine,CONFIRMED,D05 §5.11; D10 §10.6,None,T-BT; AT-21,Phase 12,MAPPED
+QRE-010,Quant Research Engine,CONFIRMED,D05 §5.11; D09 §9.4,None,T-BT; T-DQ,Phase 12,MAPPED
+QRE-011,Quant Research Engine,CONFIRMED,D05 §5.11; D06 §6.1,None,T-BT; T-REG; AT-21,Phase 12,MAPPED
+QRE-012,Quant Research Engine,CONFIRMED,D05 §5.11; D05 §5.9,None,T-BT; AT-25,Phase 12,MAPPED
+QRE-013,Quant Research Engine,CONFIRMED,D05 §5.11-5.12; D09 §9.5,None,T-BT; T-REG; AT-20; AT-21,"Phases 12, 13",MAPPED
+AIC-001,AI Cognitive System,CONFIRMED,D04 §4.1-4.3; D03 §3.3,INT-AI-01..06,T-ORCH; T-AI; AT-07,Phase 7,MAPPED
+AIC-002,AI Cognitive System,CONFIRMED,D04 §4.2,None,T-ORCH; T-REG,Phase 7,MAPPED
+AIC-003,AI Cognitive System,CONFIRMED,D04 §4.1-4.2,INT-AI-01..06,T-ORCH; T-AI; T-PERF,Phase 7,MAPPED
+AIC-004,AI Cognitive System,CONFIRMED,"D04 §4.2, §4.9",None,T-ORCH; T-PERF,Phase 7,MAPPED
+AIC-005,AI Cognitive System,CONFIRMED,D04 §4.6; D08 §8.5,INT-AI-01..06,T-ORCH; T-AI; T-PERF,Phase 7,MAPPED
+AIC-006,AI Cognitive System,CONFIRMED,D04 §4.6,None,T-AI; T-ORCH,Phase 7,MAPPED
+AIC-007,AI Cognitive System,CONFIRMED,"D04 §4.6, §4.8; D03 §3.4",INT-AI-06,T-ORCH; T-PERF; AT-08,Phase 7,MAPPED
+AIC-008,AI Cognitive System,CONFIRMED,D04 §4.8; D10 §10.6,INT-AI-01..05,T-AI; T-PERF; AT-08,Phase 7,MAPPED
+AIC-009,AI Cognitive System,CONFIRMED,"D04 §4.7, §4.10; D10 §10.6",INT-AI-01..06,T-AI; AT-08; AT-09,Phase 7,MAPPED
+AIC-010,AI Cognitive System,CONFIRMED,D04 §4.7; D04 §4.2,INT-AI-01..06,T-AI; T-CON; AT-09,Phase 7,MAPPED
+AIC-011,AI Cognitive System,CONFIRMED,D04 §4.1; D06 §6.1,INT-AI-01..06,T-AI; AT-08,Phase 7,MAPPED
+AIC-012,AI Cognitive System,CONFIRMED,D04 §4.5; D05 §5.4,INT-AI-01..06,T-ORCH; T-AI; AT-07,Phase 7,MAPPED
+AIC-013,AI Cognitive System,CONFIRMED,D04 §4.6; D08 §8.5,INT-AI-01..06,T-CON; T-AI; AT-08,Phase 7,MAPPED
+AIC-014,AI Cognitive System,CONFIRMED,D04 §4.2; D05 §5.5,None,T-VO; AT-10,Phase 7,MAPPED
+DIN-001,Decision Intelligence Engine,CONFIRMED,D04 §4.3; D05 §5.4,None,T-ORCH; T-UNIT; AT-07,Phase 7,MAPPED
+DIN-002,Decision Intelligence Engine,CONFIRMED,D05 §5.4; D05 §5.5.5; D09 §9.2,None,T-CON; T-ORCH; T-UI,"Phases 7, 9",MAPPED
+DIN-003,Decision Intelligence Engine,CONFIRMED,D05 §5.4; D07 §7.5,None,T-UNIT; T-UI; AT-07,Phase 7,MAPPED
+DIN-004,Decision Intelligence Engine,CONFIRMED,D05 §5.4; D05 §5.11,None,T-QNT; T-UI; AT-07,"Phases 7, 12",MAPPED
+DIN-005,Decision Intelligence Engine,CONFIRMED,D04 §4.3; D05 §5.4,INT-AI-01..06,T-ORCH; T-REG; AT-07,Phase 7,MAPPED
+DIN-006,Decision Intelligence Engine,CONFIRMED,D05 §5.12; D09 §9.4,None,T-REG; AT-20; AT-26,Phase 13,MAPPED
+DIN-007,Decision Intelligence Engine,CONFIRMED,D04 §4.3; D05 §5.5,None,T-VO; AT-10,"Phases 7, 9",MAPPED
+DIN-008,Decision Intelligence Engine,CONFIRMED,D04 §4.3-4.5; D05 §5.4,None,T-ORCH; AT-07,Phase 7,MAPPED
+DIN-009,Decision Intelligence Engine,CONFIRMED,D04 §4.5; D05 §5.4,INT-AI-01..06,T-UI; T-ORCH; AT-07,Phase 7,MAPPED
+DIN-010,Decision Intelligence Engine,CONFIRMED,D05 §5.4; D05 §5.5,None,T-DQ; T-ORCH; AT-01,Phase 7,MAPPED
+RSK-001,Risk Intelligence Engine,CONFIRMED,D05 §5.5; D04 §4.2,None,T-UNIT; T-VO; AT-10,Phase 9,MAPPED
+RSK-002,Risk Intelligence Engine,CONFIRMED,D05 §5.5,None,T-VO; AT-10,Phase 9,MAPPED
+RSK-003,Risk Intelligence Engine,CONFIRMED,D05 §5.5,None,T-VO; AT-10,Phase 9,MAPPED
+RSK-004,Risk Intelligence Engine,CONFIRMED,D05 §5.5; D05 §5.7,None,T-UNIT; T-VO; AT-10,Phase 9,MAPPED
+RSK-005,Risk Intelligence Engine,CONFIRMED,"D05 §5.5, §5.7",None,T-VO; AT-10; AT-16,Phase 9,MAPPED
+RSK-006,Risk Intelligence Engine,CONFIRMED,D05 §5.5; D08 §8.2,None,T-VO; AT-10,Phase 9,MAPPED
+RSK-007,Risk Intelligence Engine,CONFIRMED,D05 §5.5; D07 §7.5,None,T-UNIT; T-VO; AT-10,Phase 9,MAPPED
+RSK-008,Risk Intelligence Engine,CONFIRMED,D05 §5.5-5.6; D07 §7.5,None,T-VO; T-UI; AT-10,Phase 9,MAPPED
+RSK-009,Risk Intelligence Engine,CONFIRMED,D05 §5.5; D09 §9.4,None,T-REG; T-VO; AT-10,Phase 9,MAPPED
+RSK-010,Risk Intelligence Engine,CONFIRMED,D05 §5.5-5.7,None,T-VO; AT-10; AT-11,"Phases 9, 10",MAPPED
+RSK-011,Risk Intelligence Engine,CONFIRMED,D10 §10.8; D07 §7.5,None,T-OBS; T-VO; AT-10,Phase 14,MAPPED
+RSK-012,Risk Intelligence Engine,CONFIRMED,D05 §5.5-5.6; D13 D13-20,None,T-VO; T-UI; AT-10,Phase 9,MAPPED
+SIG-001,Signal Provider System,CONFIRMED,D05 §5.6; D06 §6.2,None,T-VO; T-REG; AT-04..AT-06,Phase 8,MAPPED
+SIG-002,Signal Provider System,CONFIRMED,D05 §5.6; D09 §9.2,None,T-UNIT; T-VO; AT-05; AT-06,Phase 8,MAPPED
+SIG-003,Signal Provider System,CONFIRMED,D05 §5.6; D07 §7.5,None,T-UNIT; T-VO; AT-05; AT-06,Phase 8,MAPPED
+SIG-004,Signal Provider System,CONFIRMED,D05 §5.6; D09 §9.4,None,T-REG; AT-04; AT-05,Phase 8,MAPPED
+SIG-005,Signal Provider System,CONFIRMED,"D05 §5.6, §5.12; D09 §9.2",None,T-REG; T-BT; AT-04,"Phases 8, 13",MAPPED
+SIG-006,Signal Provider System,CONFIRMED,D05 §5.6; D06 §6.2,None,T-UI; T-REC; AT-04,Phase 8,MAPPED
+SIG-007,Signal Provider System,CONFIRMED,D05 §5.6; D05 §5.9,None,T-REG; AT-04; AT-25,Phase 8,MAPPED
+SIG-008,Signal Provider System,CONFIRMED,D05 §5.6; D10 §10.6,None,T-VO; AT-16,Phase 8,MAPPED
+SIG-009,Signal Provider System,CONFIRMED,D05 §5.6,None,T-UNIT; T-VO; AT-05; AT-06,Phase 8,MAPPED
+SIG-010,Signal Provider System,CONFIRMED,"D05 §5.6, §5.12",None,T-BT; T-UI; AT-20,"Phases 8, 13",MAPPED
+SIG-011,Signal Provider System,CONFIRMED,D05 §5.6; D08 §8.8,INT-NOT-01; INT-NOT-02,T-INT; T-UI; AT-05,Phase 8,MAPPED
+SIG-012,Signal Provider System,UNDECIDED,D13 D13-12; D08 §8.8,INT-NOT-01; INT-NOT-02,T-UI,Phase 8,MAPPED
+VTE-001,Virtual Trading Engine,CONFIRMED,D05 §5.5.5; D05 §5.7-5.8; D03 §3.3,None,T-VO; AT-11; AT-18,Phase 10,MAPPED
+VTE-002,Virtual Trading Engine,CONFIRMED,D05 §5.7,None,T-VO; AT-11; AT-12,Phase 10,MAPPED
+VTE-003,Virtual Trading Engine,CONFIRMED,D05 §5.7,None,T-VO; AT-12..AT-14,Phase 10,MAPPED
+VTE-004,Virtual Trading Engine,CONFIRMED,D05 §5.7; D08 §8.2,None,T-VO; AT-11; AT-12,Phase 10,MAPPED
+VTE-005,Virtual Trading Engine,CONFIRMED,D05 §5.7; D03 §3.8,None,T-UNIT; T-VO; AT-11,Phase 10,MAPPED
+VTE-006,Virtual Trading Engine,CONFIRMED,D05 §5.7; D09 §9.4,None,T-VO; T-REG; AT-11; AT-15,Phase 10,MAPPED
+VTE-007,Virtual Trading Engine,CONFIRMED,D05 §5.7; D11 §11.3,None,T-VO; AT-15,Phase 10,MAPPED
+VTE-008,Virtual Trading Engine,CONFIRMED,D05 §5.7-5.8; D09 §9.2,None,T-VO; T-UI; AT-18,Phase 10,MAPPED
+VTE-009,Virtual Trading Engine,CONFIRMED,D05 §5.7; D13 D13-19,None,T-VO; T-REG,Phase 10,MAPPED
+VTE-010,Virtual Trading Engine,CONFIRMED,D05 §5.7; D10 §10.6,None,T-VO; AT-16,Phase 10,MAPPED
+VTE-011,Virtual Trading Engine,CONFIRMED,D05 §5.7,None,T-VO; AT-12..AT-14,Phase 10,MAPPED
+VTE-012,Virtual Trading Engine,CONFIRMED,D05 §5.7; D09 §9.2,None,T-VO; T-QNT; AT-11,Phase 10,MAPPED
+VTE-013,Virtual Trading Engine,CONFIRMED,D05 §5.7; D09 §9.4,None,T-VO; T-REG; AT-20,Phase 10,MAPPED
+VTE-014,Virtual Trading Engine,CONFIRMED,D05 §5.7; D10 §10.7,None,T-OFF; T-VO; AT-22,Phase 10,MAPPED
+VTE-015,Virtual Trading Engine,UNDECIDED,"D13 D13-19, D13-20",None,T-VO,Phase 10 (pending),MAPPED
+BRK-001,Broker Integration System,CONFIRMED,D03 §3.8; D08 §8.4; D09 §9.2,INT-BRK-01..05,T-BRK; T-CON,Phase 11,MAPPED
+BRK-002,Broker Integration System,CONFIRMED,D05 §5.8; D07 §7.5; D10 §10.3,INT-BRK-01..05,T-BRK; AT-17; AT-18,Phase 11,MAPPED
+BRK-003,Broker Integration System,CONFIRMED,D08 §8.4; D09 §9.2,INT-BRK-01..05,T-CON; T-BRK; AT-17,Phase 11,MAPPED
+BRK-004,Broker Integration System,CONFIRMED,D05 §5.8; D10 §10.3,INT-BRK-01..05,T-SEC; T-BRK; AT-17,Phase 11,MAPPED
+BRK-005,Broker Integration System,CONFIRMED,D05 §5.8; D10 §10.3,INT-BRK-01..05,T-SEC; T-BRK; AT-18; AT-19,Phase 11,MAPPED
+BRK-006,Broker Integration System,CONFIRMED,"D05 §5.8; D13 D13-01, D13-02",INT-BRK-01..05,T-BRK; AT-17; AT-18,Phase 11,MAPPED
+BRK-007,Broker Integration System,CONFIRMED,D05 §5.8; D10 §10.3; D08 §8.4,INT-BRK-01..05,T-SEC; AT-19,"Phases 1, 11, 14",MAPPED
+BRK-008,Broker Integration System,CONFIRMED,D08 §8.4; D10 §10.6,INT-BRK-01..05,T-BRK; T-REC,Phase 11,MAPPED
+BRK-009,Broker Integration System,CONFIRMED,"D08 §8.2-8.4; D13 D13-03, D13-04",INT-BRK-01..05,T-CON; AT-17,Phase 11,MAPPED
+BRK-010,Broker Integration System,CONFIRMED,D10 §10.2; D03 §3.5,INT-BRK-01..05; INT-SEC-01,T-SEC; AT-17,Phase 11,MAPPED
+MLA-001,"Memory, Learning & Audit",CONFIRMED,D03 §3.3; D05 §5.9; D09 §9.2,INT-PRS-02,T-SYNC; T-REG; AT-24,Phase 13,MAPPED
+MLA-002,"Memory, Learning & Audit",CONFIRMED,D05 §5.9; D09 §9.2,None,T-UNIT; T-REG,Phase 13,MAPPED
+MLA-003,"Memory, Learning & Audit",CONFIRMED,D05 §5.9; D09 §9.2,None,T-UNIT; T-ORCH; AT-04,Phase 13,MAPPED
+MLA-004,"Memory, Learning & Audit",CONFIRMED,D05 §5.9; D04 §4.2,None,T-QNT; T-REG,Phase 13,MAPPED
+MLA-005,"Memory, Learning & Audit",CONFIRMED,D05 §5.9; D09 §9.4; D10 §10.6,None,T-REG; T-SEC; AT-04; AT-20,Phase 13,MAPPED
+MLA-006,"Memory, Learning & Audit",CONFIRMED,D04 §4.7; D09 §9.2,INT-AI-01..06,T-AI; T-REG; AT-26,Phase 7,MAPPED
+MLA-007,"Memory, Learning & Audit",CONFIRMED,D05 §5.9; D04 §4.9,None,T-QNT; T-REG,Phase 13,MAPPED
+MLA-008,"Memory, Learning & Audit",CONFIRMED,D05 §5.9; D09 §9.2,None,T-REG; AT-25,Phase 13,MAPPED
+MLA-009,"Memory, Learning & Audit",CONFIRMED,D05 §5.9; D09 §9.2,None,T-SYNC; T-REG,Phase 13,MAPPED
+MLA-010,"Memory, Learning & Audit",CONFIRMED,"D05 §5.9, §5.11; D09 §9.2",None,T-BT; T-REG,Phase 13,MAPPED
+MLA-011,"Memory, Learning & Audit",CONFIRMED,D10 §10.6; D09 §9.4,None,T-SEC; T-REG; AT-20,Phase 13,MAPPED
+MLA-012,"Memory, Learning & Audit",CONFIRMED,D09 §9.6; D10 §10.9,None,T-SEC; T-SYNC,Phase 14,MAPPED
+UXS-001,Workspace & UX,CONFIRMED,D07 §7.4; D05 §5.1-5.9,None,T-UI; AT-07; AT-11,Phase 4,MAPPED
+UXS-002,Workspace & UX,CONFIRMED,D07 §7.4,None,T-UI; T-PERF,Phase 4,MAPPED
+UXS-003,Workspace & UX,CONFIRMED,D07 §7.4; D07 §7.5,None,T-UI; T-OFF,Phase 2,MAPPED
+UXS-004,Workspace & UX,CONFIRMED,D07 §7.4,None,T-UI; T-PERF,Phase 2,MAPPED
+UXS-005,Workspace & UX,CONFIRMED,D07 §7.5,None,T-UI; T-OFF,Phase 2,MAPPED
+UXS-006,Workspace & UX,CONFIRMED,D07 §7.2; D07 §7.6,None,T-UI; T-REG,Phase 2,MAPPED
+UXS-007,Workspace & UX,CONFIRMED,"D07 §7.1, §7.6",None,T-UI; T-SEC,Phase 2,MAPPED
+UXS-008,Workspace & UX,CONFIRMED,D07 §7.7; D07 §7.4; design artifact,None,T-REG; T-UI,Phase 1-2,MAPPED
+UXS-009,Workspace & UX,CONFIRMED,D07 §7.5-7.6; D10 §10.7,None,T-UI; T-OFF; AT-22,Phase 2,MAPPED
+UXS-010,Workspace & UX,CONFIRMED,D07 §7.4-7.5; D05 §5.5.5; D05 §5.7,None,T-UI; T-VO; AT-11; AT-18,Phase 10,MAPPED
+UXS-011,Workspace & UX,CONFIRMED,D07 §7.6; D06 §6.4,None,T-UI; T-SEC,Phase 2,MAPPED
+UXS-012,Workspace & UX,CONFIRMED,D07 §7.4-7.6; D05 §5.8,None,T-UI; AT-18; AT-19,Phase 4,MAPPED
+PLT-001,Platform & Architecture,CONFIRMED,D03 §3.4; D08 §8.9,INT-PRS-01,T-PERF; T-UI; T-OFF,Phase 2,MAPPED
+PLT-002,Platform & Architecture,CONFIRMED,D03 §3.5; D03 §3.10,None,T-PERF; T-SEC,Phase 1,MAPPED
+PLT-003,Platform & Architecture,CONFIRMED,D03 §3.6; D08 §8.7,INT-QNT-01; INT-QNT-02,T-BT; T-QNT; T-PERF,Phase 1,MAPPED
+PLT-004,Platform & Architecture,CONFIRMED,D03 §3.7; D08 §8.6; D13 D13-05,INT-CHT-01..04,T-PERF; T-UI,Phases 1-2,MAPPED
+PLT-005,Platform & Architecture,CONFIRMED,D03 §3.8; D04 §4.7,None,T-CON; T-INT; T-REG,Phase 1,MAPPED
+PLT-006,Platform & Architecture,CONFIRMED,D03 §3.4; D10 §10.7,INT-PRS-01,T-OFF; T-UI; AT-22,Phase 2,MAPPED
+PLT-007,Platform & Architecture,CONFIRMED,D03 §3.5; D10 §10.2,INT-SEC-01,T-SEC; AT-17,Phase 1,MAPPED
+PLT-008,Platform & Architecture,CONFIRMED,D08 §8.1; D08 §8.5-8.7,None,T-CON; T-SEC,Phase 1,MAPPED
+PLT-009,Platform & Architecture,CONFIRMED,"D08 §8.1, §8.12",None,T-REG,Phase 1,MAPPED
+PLT-010,Platform & Architecture,CONFIRMED,"D03 §3.2, §3.5, §3.10; D12",None,T-OBS; T-PERF,Phase 1,MAPPED
+SRO-001,"Security, Reliability & Operations",CONFIRMED,D10 §10.2; D08 §8.11,INT-SEC-01; INT-SEC-02,T-SEC; AT-17,"Phases 1, 14",MAPPED
+SRO-002,"Security, Reliability & Operations",CONFIRMED,D10 §10.2-10.4,INT-SEC-01; INT-PRS-01,T-SEC; T-REC; AT-23,Phase 14,MAPPED
+SRO-003,"Security, Reliability & Operations",CONFIRMED,D10 §10.3-10.5,INT-SEC-01; INT-SEC-02,T-SEC; T-CON,Phase 14,MAPPED
+SRO-004,"Security, Reliability & Operations",CONFIRMED,D10 §10.4-10.9,INT-OBS-01; INT-OBS-02,T-SEC; T-REC; AT-24,Phase 14,MAPPED
+SRO-005,"Security, Reliability & Operations",CONFIRMED,D10 §10.6; D05 §5.1,None,T-DQ; T-OBS; T-REC; AT-02,"Phases 3, 14",MAPPED
+SRO-006,"Security, Reliability & Operations",CONFIRMED,"D04 §4.8, §4.10; D10 §10.6",INT-AI-01..06,T-AI; T-ORCH; AT-08; AT-09,Phase 14,MAPPED
+SRO-007,"Security, Reliability & Operations",CONFIRMED,D10 §10.6; D08 §8.4,INT-BRK-01..05,T-BRK; T-OBS; AT-17,Phase 11,MAPPED
+SRO-008,"Security, Reliability & Operations",CONFIRMED,D03 §3.4; D10 §10.6,INT-PRS-01,T-REC; T-OFF; AT-23,Phase 14,MAPPED
+SRO-009,"Security, Reliability & Operations",CONFIRMED,D10 §10.6; D09 §9.4,None,T-SYNC; T-REC; AT-16; AT-23,Phase 14,MAPPED
+SRO-010,"Security, Reliability & Operations",CONFIRMED,D09 §9.5; D10 §10.6,None,T-DQ; T-BT; AT-21,Phase 3,MAPPED
+SRO-011,"Security, Reliability & Operations",CONFIRMED,D10 §10.6; D09 §9.6,None,T-REC; AT-23,Phase 14,MAPPED
+SRO-012,"Security, Reliability & Operations",CONFIRMED,D10 §10.7; D07 §7.6,INT-PRS-01,T-OFF; T-UI; AT-22,Phase 14,MAPPED
+SRO-013,"Security, Reliability & Operations",CONFIRMED,D10 §10.8; D07 §7.5,None,T-OBS; T-SEC; AT-10,Phase 14,MAPPED
+SRO-014,"Security, Reliability & Operations",CONFIRMED,D10 §10.9; D07 §7.6,None,T-UI; T-SEC; AT-19,Phase 14,MAPPED
+INT-001,Integration Governance,CONFIRMED,D08 §8.2; D08 §8.12,INT-HIST-01..05,T-CON; AT-01,Phase 3,MAPPED
+INT-002,Integration Governance,CONFIRMED,D08 §8.3; D08 §8.12,INT-LIVE-01..03,T-CON; AT-01; AT-02,Phase 3,MAPPED
+INT-003,Integration Governance,CONFIRMED,D08 §8.4; D08 §8.12,INT-BRK-01..05,T-BRK; AT-17; AT-18,Phase 11,MAPPED
+INT-004,Integration Governance,CONFIRMED,D08 §8.5; D08 §8.12,INT-AI-01..06,T-AI; T-CON; AT-08,Phase 7,MAPPED
+INT-005,Integration Governance,CONFIRMED,D08 §8.12; registers/integration_inventory.csv,All INT-*,T-CON; T-REG,Phase 1,MAPPED
+TST-001,Testing & Acceptance,CONFIRMED,D11 §11.1-11.2,None,All T-*,Phases 2-14,MAPPED
+TST-002,Testing & Acceptance,CONFIRMED,D11 §11.3,None,AT-01..AT-26,Phases 3-14,MAPPED
+TST-003,Testing & Acceptance,CONFIRMED,D11 §11.4-11.5; D14 §14.2,None,All T-*,All phases,MAPPED
+TST-004,Testing & Acceptance,CONFIRMED,"D11 §11.2, §11.4",None,T-REG; AT-04; AT-19; AT-20; AT-25; AT-26,Phase 14,MAPPED
+TST-005,Testing & Acceptance,CONFIRMED,D12 §12.4; D11 §11.5,None,T-REG,All phases,MAPPED
+DAT-001,Data Architecture,CONFIRMED,D09 §9.2; registers/entities.csv,None,T-SYNC; T-REG,Phase 1,MAPPED
+DAT-002,Data Architecture,CONFIRMED,D09 §9.5,None,T-DQ; T-UNIT,Phase 3,MAPPED
+DAT-003,Data Architecture,CONFIRMED,D09 §9.6; D10 §10.6,None,T-SYNC; T-REC; AT-23; AT-24,Phase 14,MAPPED
+DAT-004,Data Architecture,CONFIRMED,D09 §9.4; D05 §5.9,None,T-REG; AT-04; AT-20,Phase 1-13,MAPPED
+DAT-005,Data Architecture,CONFIRMED,D09 §9.4; D04 §4.7,None,T-DQ; T-REG; AT-26,Phase 3-13,MAPPED
+DAT-006,Data Architecture,UNDECIDED,D09 §9.6; D13 D13-18,None,T-SYNC; T-SEC,Phase 14 (pending),MAPPED
+PLT-011,Platform & Architecture,RECOMMENDED,"D03 §3.5, §3.10",INT-PRS-02,T-PERF; T-OBS,Phase 1,MAPPED
+PLT-012,Platform & Architecture,RECOMMENDED,D03 §3.4-3.6; D08 §8.7,INT-QNT-01; INT-QNT-02,T-CON; T-QNT; T-PERF,Phase 1,MAPPED
+CHT-039,Chart & Visual Intelligence,RECOMMENDED,D03 §3.7; D08 §8.6; D13 D13-05,INT-CHT-01..04,T-PERF; T-UI,Phases 1-2,MAPPED
+SRO-015,"Security, Reliability & Operations",RECOMMENDED,D10 §10.2; D03 §3.5,INT-SEC-01; INT-SEC-02,T-SEC; AT-17; AT-23,Phase 1,MAPPED
+PLT-013,Platform & Architecture,ASSUMPTION,D03 §3.2; D10 §10.7,INT-PRS-02,T-OFF; AT-22,Phase 1,MAPPED
+MDE-019,Market Data Engine,ASSUMPTION,D08 §8.2-8.3; D09 §9.5,INT-HIST-01..05; INT-LIVE-01..03,T-CON; T-DQ,Phase 3,MAPPED

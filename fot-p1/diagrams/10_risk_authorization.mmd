@@ -1,0 +1,23 @@
+flowchart TD
+    A["DecisionSnapshot proposes ENTER"] --> G1{"Risk Gate 1<br/>before publication"}
+    B["TradePlan confirmed in UI"] --> G2{"Risk Gate 2<br/>before virtual order"}
+
+    RULES["Deterministic rule engine<br/>risk per trade, daily loss, drawdown,<br/>exposure and correlation, position size,<br/>SL validity, R:R, spread, freshness,<br/>duplicates, conditions, sessions, news,<br/>account simulation limits"]
+
+    G1 --> RULES
+    G2 --> RULES
+    RULES --> PASS["PASS"]
+    RULES --> WARN["WARNING<br/>requires explicit human acknowledgement<br/>no auto-publication"]
+    RULES --> BLOCK["BLOCKED<br/>veto"]
+    RULES --> UNK["UNKNOWN<br/>never treated as PASS"]
+
+    PASS --> P1["Gate 1: eligible for auto-publication if critic passed"]
+    PASS --> P2["Gate 2: order may proceed"]
+    WARN -->|"Gate 1"| H1["User confirms; never automatic"]
+    WARN -->|"Gate 2"| H2["User acknowledges; warning recorded"]
+    BLOCK --> X1["Publication or order stopped"]
+    UNK --> X2["Fail closed until inputs are valid"]
+
+    AI["Any AI agent, UI or adapter"] -. "cannot override" .-> BLOCK
+    AI -. "cannot override" .-> UNK
+    RULES -. "versioned policy pack; immutable assessment" .-> AUD["RiskAssessment audit record"]

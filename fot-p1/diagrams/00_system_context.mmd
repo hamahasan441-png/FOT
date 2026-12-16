@@ -1,0 +1,24 @@
+flowchart LR
+    User["Trader / Analyst<br/>Android phone, tablet, foldable"]
+    Ops["Operator / Ops Console<br/>SSO + MFA, kill switches"]
+
+    subgraph FOT["FOT Platform - no real-money execution"]
+        App["Android App<br/>Compose UI, Room cache, drawings, outbox"]
+        API["Backend API and Modular Services<br/>FastAPI monolith plus isolated workers"]
+        Store[("PostgreSQL plus encrypted object storage")]
+        App -->|"HTTPS JSON, short-lived install token"| API
+        API --> Store
+    end
+
+    User --> App
+    Ops -->|"Audited admin actions"| API
+    API -->|"Allowlisted HTTPS"| MDP["Market Data Providers<br/>historical and live"]
+    API -->|"AI Gateway HTTPS"| AIP["AI Providers<br/>cloud, optional local models"]
+    API -->|"Read-only API; demo-only API if approved"| BRK["Brokers<br/>read-only or demo/paper"]
+    API -->|"Minimal push wake-up if approved"| FCM["Push Notification Service"]
+    NO["DENIED: live order endpoints<br/>live credentials absent and rejected"]:::blocked
+    API -. "egress deny" .-> NO
+
+    classDef blocked fill:#fde8e8,stroke:#b42318,color:#7a271a,stroke-width:2px;
+    classDef broker fill:#fff4e5,stroke:#b54708,color:#7a2e0e;
+    class BRK broker;

@@ -1,0 +1,61 @@
+flowchart LR
+    START["App launch / bootstrap"] --> DASH["SCR-01 Main Dashboard"]
+    DASH --> NAV{"Bottom navigation (phone)<br/>Navigation rail (larger screens)"}
+
+    NAV --> N1["Dashboard"]
+    NAV --> N2["Workspace"]
+    NAV --> N3["Signals"]
+    NAV --> N4["Virtual"]
+    NAV --> N5["More"]
+    NAV --> NRISK["Risk (rail shortcut)"]
+    NAV --> NRES["Research (rail shortcut)"]
+
+    N1 --> SCR04["SCR-04 Market Watch"]
+    N1 --> SCR01
+
+    N2 --> SCR02["SCR-02 Full Trading Workspace"]
+    SCR02 --> SCR03["SCR-03 Institutional Chart"]
+    SCR02 --> SCR04
+    SCR02 --> REVIEW["Human Review dialog / sheet"]
+    REVIEW --> SCR13["SCR-13 Virtual Order Detail"]
+
+    N3 --> SCR05["SCR-05 Signal Center"]
+    SCR05 --> SCR06["SCR-06 Signal Detail"]
+    SCR06 --> SCR07["SCR-07 AI Intelligence Center"]
+    SCR06 --> SCR09["SCR-09 Strategy Detail"]
+    SCR06 --> SCR22["SCR-22 Decision Replay"]
+    SCR06 --> REVIEW
+
+    N4 --> SCR12["SCR-12 Virtual Trading"]
+    SCR12 --> SCR13
+    SCR12 --> SCR14["SCR-14 Virtual Position Management"]
+    SCR12 --> SCR15["SCR-15 Trade History"]
+    SCR12 --> SCR16["SCR-16 Performance Analytics"]
+    SCR12 --> SCR17["SCR-17 Risk Dashboard"]
+    SCR13 --> SCR14
+    SCR14 --> SCR15
+
+    N5 --> SCR08["SCR-08 Strategy Intelligence"]
+    SCR08 --> SCR09
+    SCR09 --> SCR11["SCR-11 Backtesting Workspace"]
+    N5 --> SCR10["SCR-10 Quant Research"]
+    SCR10 --> SCR11
+    N5 --> SCR17
+    N5 --> SCR18["SCR-18 Broker Connections"]
+    N5 --> SCR19["SCR-19 AI Provider Management"]
+    N5 --> SCR20["SCR-20 Data Provider Management"]
+    N5 --> SCR21["SCR-21 Learning and Memory Center"]
+    N5 --> SCR22
+    N5 --> SCR23["SCR-23 Notifications and Alerts"]
+    N5 --> SCR24["SCR-24 Settings"]
+    N5 --> SCR25["SCR-25 Data Backup and Audit Center"]
+
+    NRISK --> SCR17
+    NRES --> SCR10
+    NRES --> SCR11
+
+    SCR24 --> SCR23
+    SCR24 --> SCR19
+    SCR24 --> SCR20
+    SCR24 --> SCR25
+    SCR11 --> SCR16

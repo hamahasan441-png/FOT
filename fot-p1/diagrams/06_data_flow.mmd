@@ -1,0 +1,31 @@
+flowchart LR
+    subgraph EXT["External sources"]
+        P1["Market data providers<br/>historical and live"]
+        P2["AI providers<br/>if enabled"]
+        P3["Broker read-only / demo<br/>if approved"]
+    end
+
+    RAW["RawIngestPayload<br/>immutable hash and received_at"]
+    NORM["Validate and normalize<br/>UTC, sessions, scaling, symbols"]
+    CAN[("Canonical market store<br/>candles, ticks, quotes, snapshots<br/>known_at and revisions")]
+    DQ["DataQualityEvent and score<br/>feed health, stale flags"]
+    INTEL["AnalysisRecord<br/>deterministic features, regime, hypotheses"]
+    AI["AgentRun / AIRequest<br/>validated evidence only"]
+    DEC["DecisionSnapshot and RiskAssessment<br/>Gate 1"]
+    SIG["Signal and SignalVersion<br/>immutable events"]
+    PLAN["TradePlan and Gate 2 risk"]
+    VTE[("Virtual order, execution, position,<br/>trade and ledger events")]
+    MEM[("Memory and audit<br/>replay, reviews, experiments")]
+    OUT["Android read models<br/>Room cache, outbox, notifications"]
+
+    P1 --> RAW --> NORM --> CAN
+    NORM --> DQ --> CAN
+    P3 --> NORM
+    CAN --> INTEL --> AI --> DEC --> SIG --> PLAN --> VTE --> MEM
+    DQ --> DEC
+    P2 --> AI
+    CAN --> OUT
+    SIG --> OUT
+    VTE --> OUT
+    MEM --> OUT
+    OUT -. "user commands revalidated server-side" .-> PLAN

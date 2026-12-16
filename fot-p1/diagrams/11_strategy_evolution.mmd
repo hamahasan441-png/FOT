@@ -1,0 +1,28 @@
+stateDiagram-v2
+    [*] --> PRODUCTION: approved strategy version
+    PRODUCTION --> CANDIDATE: propose change as new immutable version
+    CANDIDATE --> BACKTEST: backtest vs baseline and costs
+    BACKTEST --> WALK_FORWARD: deterministic checks pass
+    BACKTEST --> REJECTED: fails integrity, leakage or criteria
+    WALK_FORWARD --> OUT_OF_SAMPLE: rolling validation passes
+    WALK_FORWARD --> REJECTED: unstable or overfit
+    OUT_OF_SAMPLE --> PAPER_FORWARD: OOS thresholds met
+    OUT_OF_SAMPLE --> REJECTED: no edge or high uncertainty
+    PAPER_FORWARD --> HUMAN_REVIEW: forward results recorded
+    PAPER_FORWARD --> REJECTED: operational or performance failure
+    HUMAN_REVIEW --> PROMOTED: explicit human approval
+    HUMAN_REVIEW --> REJECTED: not approved
+    PROMOTED --> PRODUCTION: atomic promotion event and version pin
+    PRODUCTION --> ROLLED_BACK: deterioration or incident
+    ROLLED_BACK --> PRODUCTION: restore previous approved version
+    REJECTED --> [*]
+
+    note right of CANDIDATE
+        No AI agent or user shortcut edits a
+        production StrategyVersion in place.
+    end note
+    note right of PROMOTED
+        Promotion needs recorded evidence:
+        backtest, walk-forward, OOS, paper/forward,
+        human approval, and a rollback target.
+    end note
