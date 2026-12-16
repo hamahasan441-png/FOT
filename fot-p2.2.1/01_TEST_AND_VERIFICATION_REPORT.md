@@ -27,13 +27,15 @@ Targeted runs:
 - `./gradlew :app:testDebugUnitTest` → 121 tests, 0 failures.
 - `./gradlew :core:charts:test` → PASS.
 
+Independent review follow-up (same branch): an independent audit found four further gaps, fixed test-first: promoted strategy snapshots now use `RiskEngine.POLICY_VERSION` and execution/walk-forward versions are bumped to `2.2.1`; `ChartTemplateRepository.save` rejects user-template promotion and reserved `builtin.*` / `ai.draft.*` ids; snapshot restore validates account identities, high-water mark, daily-start equity, positive position quantity and exposure consistency; experiment fingerprints include candidate strategies, template, engine version, datasets and initial equity, and `PaperRiskPolicy` requires the current version. Targeted runs after these fixes: `:core:autonomous:test` (74 tests), `:app:testDebugUnitTest` (121 tests) and `:core:charts:test` all passed.
+
 ## 2. New regression tests
 
-- `HardeningRiskTest` (5): invalid policy thresholds never PASS; WARNING not approved by default; commission/slippage cost ratio; non-finite cost/position-management rejection; paper risk policy validation and strict default.
-- `PaperHardeningTest` (9): partial stop exit remainder; partial target exit remainder; bar-open equity point-in-time sizing; existing exposure in partial remainder; cost estimates block entry; semantic/mismatched snapshot rejection; restart/pause/cancel/no duplicate events; policy version recorded/restored; invalid candles/equity rejection.
+- `HardeningRiskTest` (5): invalid policy thresholds never PASS; WARNING not approved by default; commission/slippage cost ratio; non-finite cost/position-management rejection; paper risk policy validation, strict default and current-version requirement.
+- `PaperHardeningTest` (9): partial stop exit remainder; partial target exit remainder; bar-open equity point-in-time sizing; existing exposure in partial remainder; cost estimates block entry; semantic/mismatched snapshot rejection including balance/equity/high-water mark/daily-start/exposure/position-quantity invariants; restart/pause/cancel/no duplicate events; policy version recorded/restored; invalid candles/equity rejection; valid pending/open snapshots still restore.
 - `CrossEngineParityTest` (4): Backtest/Replay/Paper economic parity; replay step/seek/prefix vs shared kernel and Backtest Lab; paper future-perturbation point-in-time; replay future-perturbation point-in-time.
-- `HypothesisHardeningTest` (2): experiment rerun idempotency and config-fingerprint id; pipeline rerun idempotency with frozen hypothesis.
-- `TemplateHardeningTest` (2): import cannot become built-in/reserved namespaces; imported built-in-looking template is a preserved user template with history.
+- `HypothesisHardeningTest` (2): experiment rerun idempotency and config-fingerprint id (including costs and initial equity); pipeline rerun idempotency with frozen hypothesis.
+- `TemplateHardeningTest` (2): import/save cannot become built-in or use reserved namespaces; imported built-in-looking template is a preserved user template with history.
 - `P22HardeningControllerTest` (2): paper restore/mismatch reporting; frozen hypothesis enforcement and action error reporting.
 
 ## 3. Guards and artifact verifiers

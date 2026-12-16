@@ -9,6 +9,7 @@ import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -61,6 +62,30 @@ class TemplateHardeningTest {
         assertEquals(builtInCount, repo.builtIns().size)
         assertNotNull(repo.find("builtin.clean_price_action"))
         assertTrue(json.encodeToString(ChartTemplate.serializer(), base).isNotBlank())
+
+        // User templates cannot be promoted to built-in through save().
+        val existingUser = (repo.importTemplate(craftedJson(repo, "user.persisted", isBuiltIn = false)) as TemplateOutcome.Ok).value
+        val promoteAttempt = repo.save(existingUser.copy(isBuiltIn = true))
+        assertTrue(promoteAttempt is TemplateOutcome.Error)
+        assertEquals("BUILTIN_READ_ONLY", (promoteAttempt as TemplateOutcome.Error).code)
+        assertFalse(repo.find("user.persisted")!!.isBuiltIn)
+        assertEquals(builtInCount, repo.builtIns().size)
+
+        // User templates cannot be saved inside the reserved builtin.* or ai.draft.* namespaces.
+        val builtinNamespaceAttempt = repo.save(existingUser.copy(id = "builtin.other_fake"))
+        assertTrue(builtinNamespaceAttempt is TemplateOutcome.Error)
+        assertEquals("BUILTIN_READ_ONLY", (builtinNamespaceAttempt as TemplateOutcome.Error).code)
+        assertNull(repo.find("builtin.other_fake"))
+        val draftNamespaceAttempt = repo.save(existingUser.copy(id = "ai.draft.saved"))
+        assertTrue(draftNamespaceAttempt is TemplateOutcome.Error)
+        assertEquals("RESERVED_ID", (draftNamespaceAttempt as TemplateOutcome.Error).code)
+        assertNull(repo.find("ai.draft.saved"))
+
+        // Legitimate built-in edits still work and stay built-in.
+        val editedBuiltIn = repo.save(repo.find("builtin.clean_price_action")!!.copy(name = "Clean Price Action Edited"))
+        assertTrue(editedBuiltIn is TemplateOutcome.Ok)
+        assertTrue((editedBuiltIn as TemplateOutcome.Ok).value.isBuiltIn)
+        assertEquals(builtInCount, repo.builtIns().size)
     }
 
     @Test fun imported_builtin_looking_template_is_preserved_as_user_template_with_history() {

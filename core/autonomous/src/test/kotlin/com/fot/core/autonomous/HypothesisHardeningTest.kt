@@ -66,6 +66,14 @@ class HypothesisHardeningTest {
         assertNotEquals(first.record.experimentId, changed.record.experimentId)
         assertEquals(2, engine.experimentStore.all().size)
 
+        // Initial equity changes sizing and metrics, so it is part of the experiment configuration fingerprint.
+        val changedEquity = engine.runExperiment(hypothesis, context.copy(initialEquity = 50_000.0, generatedAtEpochMs = laterTime))
+        assertTrue("changed initial equity must append a new record", changedEquity.appendedNewRecord)
+        assertNotEquals(first.record.experimentId, changedEquity.record.experimentId)
+        assertNotEquals(changed.record.experimentId, changedEquity.record.experimentId)
+        assertEquals(3, engine.experimentStore.all().size)
+        assertTrue(first.record.reproducibleRef.contains("engine=fot-shared-execution-2.2.1"))
+
         // LearningStore must accept the identical result on rerun and reject a different result for the same hypothesis.
         val learning = LearningStore()
         assertTrue(learning.enqueueHypothesis(hypothesis) is LearningStoreResult.Ok)

@@ -1,5 +1,6 @@
 package com.fot.core.autonomous.evolution
 
+import com.fot.core.autonomous.ai.RiskEngine
 import com.fot.core.autonomous.storage.JsonFileStore
 import com.fot.core.strategy.builder.StrategyValidator
 import com.fot.core.strategy.model.OwnerApproval
@@ -363,7 +364,7 @@ class StrategyVersionStore(
             ownerApproval = approval,
             rollbackVersionId = rollback,
             testReports = reports,
-            riskValidation = risk?.let { RiskValidationRecord(passed = true, policyVersion = "fot-risk-engine-2.2.0", checkedAtEpochMs = it.createdAtEpochMs, notes = it.summary) },
+            riskValidation = risk?.let { RiskValidationRecord(passed = true, policyVersion = RiskEngine.POLICY_VERSION, checkedAtEpochMs = it.createdAtEpochMs, notes = it.summary) },
         )
     }
 

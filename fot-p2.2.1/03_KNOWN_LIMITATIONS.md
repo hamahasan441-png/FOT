@@ -14,6 +14,7 @@
 - Paper trading is simulated only. Fills, partial fills, costs and P&L are model assumptions, not broker-confirmed.
 - `PaperRiskPolicy` defaults are explicit and versioned, but there is no user-editable risk policy form in the UI. Default `maxExposurePct` is 1000% for a single-symbol simulated research session; callers can set tighter limits.
 - WARNING entries are blocked by default (`allowWarningEntries = false`) and require explicit opt-in.
+- `PaperRiskPolicy.version` must equal the current policy version; custom thresholds are persisted in the snapshot and compared on restore. A custom policy cannot claim an old or arbitrary version label.
 - Paper sessions are bound to symbol/timeframe/strategy/template/data source/cost model/position management/risk policy. A mismatched or semantically corrupt snapshot starts a fresh session with a warning; the old file is not migrated.
 - Snapshots written before P2.2.1 do not contain `riskPolicy`, `costs` or `positionManagement`; they restore with the current engine assumptions.
 

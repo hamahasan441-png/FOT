@@ -9,13 +9,14 @@ Repository: `hamahasan441-png/FOT`
 - P2.2 PR: https://github.com/hamahasan441-png/FOT/pull/4 — merged; no human reviews recorded; one bot comment.
 - Main CI at start: run [49852742473](https://github.com/hamahasan441-png/FOT/actions/runs/49852742473) — `success`.
 - Hardening branch: `fix/p2-2-1-integration-hardening`.
-- Final commit SHA: recorded after commit (see PR).
-- Hardening PR: recorded after PR creation (see PR link in README / final report).
+- Hardening code commit: `21cfc4bff3b967f60cedcf6655e72c0a4e9105ab` (initial P2.2.1 commit); independent-review follow-up commit: recorded in the final update below.
+- Hardening PR: https://github.com/hamahasan441-png/FOT/pull/5 (open, not merged automatically).
 - Merge state: open, not merged automatically.
 
 ## 2. CI
 
-- PR CI run URL and conclusion: recorded after CI completion.
+- PR CI run for `21cfc4b`: [49859917480](https://github.com/hamahasan441-png/FOT/actions/runs/49859917480) — `failure`. Actual cause: test step failed because Robolectric could not fetch `org.robolectric:android-all-instrumented:16-robolectric-13921718-i7` from Maven Central (HTTP 429 rate limit on `repo1.maven.org`); 15 app Robolectric tests failed to initialize before assertions ran. Build APKs and guard steps passed. Not a product-test failure.
+- PR CI run for follow-up hardening commit: recorded after push and CI completion.
 - Local verification: 426 tests, 0 failures; lint 0 errors / 29 warnings; debug APKs assemble; Phase 2/2.1/2.2 guards and artifact verifiers PASS.
 
 ## 3. Artifacts

@@ -606,13 +606,22 @@ class ChartTemplateRepository(
     }
 
     fun save(template: ChartTemplate, allowBuiltInEdit: Boolean = true): TemplateOutcome<ChartTemplate> {
-        if (template.isBuiltIn && !allowBuiltInEdit) return TemplateOutcome.Error("BUILTIN_READ_ONLY", "Built-in templates cannot be overwritten by user templates")
-        val existing = templates[template.id]
-        if (template.isBuiltIn && existing == null) {
-            return TemplateOutcome.Error("BUILTIN_READ_ONLY", "New built-in templates cannot be created through save; built-ins are factory-defined")
+        if (template.id.startsWith("ai.draft.")) {
+            return TemplateOutcome.Error("RESERVED_ID", "Template id prefix 'ai.draft.' is reserved for isolated AI drafts")
         }
-        if (existing?.isBuiltIn == true && !template.isBuiltIn) {
-            return TemplateOutcome.Error("BUILTIN_READ_ONLY", "Built-in template ids cannot be reused; duplicate the template instead")
+        val existing = templates[template.id]
+        if (template.isBuiltIn) {
+            if (!allowBuiltInEdit) return TemplateOutcome.Error("BUILTIN_READ_ONLY", "Built-in templates cannot be overwritten by user templates")
+            if (existing?.isBuiltIn != true) {
+                return TemplateOutcome.Error("BUILTIN_READ_ONLY", "Only factory built-in templates can be built-in; user templates cannot be promoted")
+            }
+        } else {
+            if (template.id.startsWith("builtin.")) {
+                return TemplateOutcome.Error("BUILTIN_READ_ONLY", "Template ids with prefix 'builtin.' are reserved for factory built-ins")
+            }
+            if (existing?.isBuiltIn == true) {
+                return TemplateOutcome.Error("BUILTIN_READ_ONLY", "Built-in template ids cannot be reused; duplicate the template instead")
+            }
         }
         val toSave = template.copy(
             updatedAtEpochMs = clock(),

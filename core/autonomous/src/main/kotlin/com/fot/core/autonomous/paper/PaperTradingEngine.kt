@@ -48,7 +48,7 @@ data class PaperRiskPolicy(
         require(maxDrawdownPct.isFinite() && maxDrawdownPct > 0.0 && maxDrawdownPct <= 100.0) { "maxDrawdownPct must be finite and in (0,100]" }
         require(maxExposurePct.isFinite() && maxExposurePct > 0.0) { "maxExposurePct must be finite and > 0" }
         require(minRiskReward.isFinite() && minRiskReward > 0.0) { "minRiskReward must be finite and > 0" }
-        require(version.isNotBlank()) { "Paper risk policy version must not be blank" }
+        require(version == CURRENT_VERSION) { "Paper risk policy version must be $CURRENT_VERSION" }
     }
 
     companion object {
@@ -1362,9 +1362,14 @@ class PaperTradingEngine(
         if (s.nextBarIndex !in 0..(lastCandleIndex + 1)) return "nextBarIndex out of range"
         if (s.startIndex !in 0..(lastCandleIndex + 1)) return "startIndex out of range"
         val a = s.account
+        fun near(x: Double, y: Double): Boolean = abs(x - y) <= 1e-6 * maxOf(1.0, abs(x), abs(y))
         if (!a.initialEquity.isFinite() || a.initialEquity <= 0.0) return "invalid initial equity"
         if (!a.balance.isFinite() || !a.realizedPnl.isFinite() || !a.unrealizedPnl.isFinite() || !a.equity.isFinite() || !a.highWaterMark.isFinite() || !a.dailyStartEquity.isFinite() || !a.dailyPnlPct.isFinite() || !a.maxDrawdownPct.isFinite() || !a.openExposure.isFinite()) return "non-finite account value"
         if (a.openExposure < 0.0 || a.maxDrawdownPct < 0.0) return "negative account metric"
+        if (a.dailyStartEquity <= 0.0) return "invalid daily start equity"
+        if (!near(a.initialEquity + a.realizedPnl, a.balance)) return "balance inconsistent with realized pnl"
+        if (!near(a.balance + a.unrealizedPnl, a.equity)) return "equity inconsistent with balance and unrealized pnl"
+        if (a.highWaterMark + 1e-6 * maxOf(1.0, abs(a.highWaterMark), abs(a.equity)) < a.equity) return "high water mark below equity"
         if (s.counters.decision < s.decisions.size || s.counters.order < s.orders.size || s.counters.fill < s.fills.size || s.counters.trade < s.closedTrades.size || s.counters.audit < s.audit.size || s.counters.journal < s.journal.size) return "counters behind records"
         if (s.decisions.map { it.id }.toSet().size != s.decisions.size) return "duplicate decision ids"
         if (s.orders.map { it.id }.toSet().size != s.orders.size) return "duplicate order ids"
@@ -1374,8 +1379,15 @@ class PaperTradingEngine(
         if (s.equityCurve.any { !it.equity.isFinite() || !it.balance.isFinite() || !it.unrealizedPnl.isFinite() || !it.dailyPnlPct.isFinite() || !it.drawdownPct.isFinite() }) return "non-finite equity curve"
         if (s.closedTrades.any { !it.trade.netPnl.isFinite() || !it.trade.rMultiple.isFinite() || !it.trade.quantity.isFinite() || it.trade.quantity <= 0.0 }) return "invalid closed trade"
         s.position?.let { p ->
-            if (!p.quantity.isFinite() || p.quantity < 0.0 || !p.entryPrice.isFinite() || p.entryPrice <= 0.0 || !p.currentStop.isFinite() || p.currentStop <= 0.0 || !p.target.isFinite() || p.target <= 0.0 || !p.riskPerUnit.isFinite() || p.riskPerUnit <= 0.0 || !p.remainingUnfilled.isFinite() || p.remainingUnfilled < 0.0) return "invalid open position"
+            if (!p.quantity.isFinite() || p.quantity <= 0.0 || !p.intendedQty.isFinite() || p.intendedQty <= 0.0 || !p.entryPrice.isFinite() || p.entryPrice <= 0.0 || !p.currentStop.isFinite() || p.currentStop <= 0.0 || !p.target.isFinite() || p.target <= 0.0 || !p.riskPerUnit.isFinite() || p.riskPerUnit <= 0.0 || !p.remainingUnfilled.isFinite() || p.remainingUnfilled < 0.0) return "invalid open position"
+            if (p.quantity > p.intendedQty + 1e-6 * maxOf(1.0, p.intendedQty)) return "open position quantity exceeds intended quantity"
+            if (p.remainingUnfilled > p.intendedQty + 1e-6 * maxOf(1.0, p.intendedQty)) return "open position unfilled quantity exceeds intended quantity"
+            if (s.nextBarIndex <= s.startIndex) return "open position without processed bar"
+            val lastClose = s.nextBarIndex.takeIf { it in 1..candles.size }?.let { candles[it - 1].close } ?: return "open position missing mark bar"
+            val expectedExposure = abs(p.quantity * lastClose)
+            if (!expectedExposure.isFinite() || !near(a.openExposure, expectedExposure)) return "open exposure inconsistent with open position"
         }
+        if (s.position == null && a.openExposure != 0.0) return "open exposure without open position"
         s.pendingEntry?.let { o ->
             if (!o.quantity.isFinite() || o.quantity <= 0.0 || !o.referencePrice.isFinite() || o.referencePrice <= 0.0 || !o.stopLoss.isFinite() || !o.takeProfit.isFinite()) return "invalid pending order"
         }

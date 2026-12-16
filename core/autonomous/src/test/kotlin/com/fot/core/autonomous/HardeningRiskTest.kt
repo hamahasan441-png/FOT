@@ -122,5 +122,8 @@ class HardeningRiskTest {
         assertThrows(IllegalArgumentException::class.java) { PaperRiskPolicy(maxExposurePct = Double.POSITIVE_INFINITY) }
         assertThrows(IllegalArgumentException::class.java) { PaperRiskPolicy(minRiskReward = 0.0) }
         assertThrows(IllegalArgumentException::class.java) { PaperRiskPolicy(version = " ") }
+        assertThrows("custom policies cannot claim a different policy version", IllegalArgumentException::class.java) {
+            PaperRiskPolicy(version = "fot-paper-risk-policy-1.0.0")
+        }
     }
 }

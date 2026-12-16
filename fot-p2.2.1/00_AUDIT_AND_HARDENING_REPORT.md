@@ -6,6 +6,7 @@ Canonical starting `main`: `345c6a36c176e97bbbc50b44d35f283039329eca` (merge com
 Hardening branch: `fix/p2-2-1-integration-hardening`.
 P2.2 PR: https://github.com/hamahasan441-png/FOT/pull/4 (merged; no human reviews were recorded; one bot comment only).
 Main CI at start: run [49852742473](https://github.com/hamahasan441-png/FOT/actions/runs/49852742473) = `success`.
+Hardening PR: https://github.com/hamahasan441-png/FOT/pull/5 (open; not auto-merged).
 
 This phase is hardening only. It does not start P2.3, does not add live trading, does not add a live data provider, does not add an external AI provider, and does not resolve any D13 decision. All 20 D13 decisions remain **UNDECIDED**.
 
@@ -44,12 +45,16 @@ This phase is hardening only. It does not start P2.3, does not add live trading,
 | D12 | `JsonFileStore` deleted the old file before renaming the temp file, leaving a crash window with no file. | Atomic `Files.move` with `REPLACE_EXISTING` + `ATOMIC_MOVE` fallback; fallback write retained. | Existing persistence/restart tests (`PaperTradingTest`, `AiLearningTest`, `TemplateOsTest`) |
 | D13 | Paper controller silently discarded a saved session for a different symbol/timeframe without saying so; UI action exceptions were swallowed. | Explicit mismatch/restore warning message; `reportActionError` surfaces failures in the UI message. | `P22HardeningControllerTest.paperSessionRestoresAcrossRestartAndReportsSymbolTimeframeMismatch`, `P22HardeningControllerTest.orchestratorRunsFrozenHypothesisAndReportsActionErrors` |
 | D14 | No cross-engine parity tests for Backtest Lab, Replay, Shared kernel and Paper Trading on identical inputs; no replay/backtest divergence regression for partial-fill exits. | Added parity tests comparing economic trade fields, replay step/seek/prefix consistency, point-in-time replay and paper future-perturbation checks. | `CrossEngineParityTest` (4 tests) |
+| D15 | Promoted strategy snapshots hardcoded `fot-risk-engine-2.2.0`; `SharedExecutionResult.ENGINE_VERSION` and walk-forward report version stayed `2.2.0` after execution accounting changed. | Promoted snapshots use `RiskEngine.POLICY_VERSION`; execution engine version is `fot-shared-execution-2.2.1`; walk-forward report version is `fot-walk-forward-2.2.1`. | `AiLearningTest.strategy_versions_are_immutable_gated_and_only_promoted_by_explicit_human_approval`; `HypothesisHardeningTest.rerunning_same_hypothesis_at_a_later_clock_is_idempotent_and_config_changes_get_new_ids` |
+| D16 | `ChartTemplateRepository.save` still allowed promoting an existing user template to built-in, saving a user template with a `builtin.*` id, or saving a template with a reserved `ai.draft.*` id. | `save` rejects promotion, `builtin.*` user ids and `ai.draft.*` ids with `BUILTIN_READ_ONLY` / `RESERVED_ID`; legitimate edits of factory built-ins still work. | `TemplateHardeningTest.imported_template_cannot_become_builtin_or_use_reserved_namespaces` |
+| D17 | Snapshot validation accepted accounting-inconsistent state (balance/equity/high-water mark/daily-start-equity mismatches), zero-quantity open positions and exposure inconsistent with the open position. | Added account identity checks, positive daily start equity, high-water mark >= equity, positive position quantity within intended quantity, and open-exposure consistency with the last processed close. Valid pending and open snapshots still restore. | `PaperHardeningTest.restore_rejects_semantically_corrupt_or_mismatched_snapshots` |
+| D18 | Hypothesis config fingerprint omitted candidate strategy definitions, initial equity, engine version, multi-timeframe dataset fingerprints and template configuration; `PaperRiskPolicy` accepted any non-blank version label. | Fingerprint now includes all those inputs; `PaperRiskPolicy` requires `version == CURRENT_VERSION`; thresholds remain persisted and compared on restore. | `HypothesisHardeningTest.rerunning_same_hypothesis_at_a_later_clock_is_idempotent_and_config_changes_get_new_ids`; `HardeningRiskTest.paper_risk_policy_validates_thresholds_and_defaults_to_strict_warning_handling` |
 
 ## 3. Risk policy review and justification
 
 - **Default exposure policy (`maxExposurePct = 1000.0`)**: kept as the documented P2.2 default for a single-symbol simulated research session. It is explicit, validated (finite and > 0), versioned, and shown in the Paper Trading UI and snapshot. It is not a live-risk limit and no live execution exists. Callers can set a tighter limit; tests cover 22% and 25% limits.
 - **Warning-entry behavior**: changed from `allowWarningEntries = true` to `false` by default. WARNING is not PASS; a new simulated entry now requires an explicit policy opt-in. The existing opt-in test (`allowWarningEntries = true`) still passes, and the strict test (`false`) blocks entries. `RiskEvaluation.approvedForSimulatedPaper` now returns true only for PASS.
-- **Policy versioning**: `RiskEngine.POLICY_VERSION = "fot-risk-engine-2.2.1"`; `PaperRiskPolicy.CURRENT_VERSION = "fot-paper-risk-policy-2.2.1"`; every `PaperDecision` records `riskPolicyVersion`; snapshots persist the policy.
+- **Policy versioning**: `RiskEngine.POLICY_VERSION = "fot-risk-engine-2.2.1"`; `PaperRiskPolicy.CURRENT_VERSION = "fot-paper-risk-policy-2.2.1"`; every `PaperDecision` records `riskPolicyVersion`; snapshots persist the policy and compare it on restore; promoted snapshots use the shared risk policy constant; execution engine versions are `fot-shared-execution-2.2.1` and `fot-walk-forward-2.2.1`.
 - **Invariants verified**: UNKNOWN never PASS; BLOCKED never opens a simulated position; invalid inputs never silently become safe defaults; thresholds are explicit, validated, versioned and auditable; no safety policy was relaxed.
 
 ## 4. Paper trading reliability
@@ -65,7 +70,7 @@ Verified by tests: account state, equity curve, open positions, pending entry/ex
 
 ## 6. Template preservation
 
-- User templates, built-in defaults, drawings and active configuration are preserved. Imports cannot become built-in; built-in namespace ids are renamed to user namespace; AI draft namespace is reserved and isolated.
+- User templates, built-in defaults, drawings and active configuration are preserved. Imports cannot become built-in; built-in namespace ids are renamed to user namespace; AI draft namespace is reserved and isolated. `save` cannot promote user templates to built-in or place user templates in reserved `builtin.*` / `ai.draft.*` namespaces; factory built-in edits still work.
 - Existing tests cover create/edit/duplicate/delete, import/export, schema migration, history, undo/rollback, AI draft isolation, explicit apply, restart persistence, invalid imports, duplicate IDs and corrupt files. No hard artificial template limit was introduced.
 
 ## 7. Security and honesty audit
@@ -86,4 +91,4 @@ See `03_KNOWN_LIMITATIONS.md`. Key items: no device/emulator/performance testing
 
 ## 10. Verdict
 
-**CONDITIONAL GO** for the P2.2.1 hardening PR: code, unit/integration/screenshot tests, lint, APK builds and all phase guards pass locally; CI on the PR must pass and a human must review and merge. Conditions/limitations: on-device/emulator and performance testing remain NOT TESTED; live data, brokerage, external AI and other external providers remain NOT CONFIGURED by design. No P2.3 work was started.
+**CONDITIONAL GO** for the P2.2.1 hardening PR ([#5](https://github.com/hamahasan441-png/FOT/pull/5)): code, unit/integration/screenshot tests, lint, APK builds and all phase guards pass locally; PR CI must pass and a human must review and merge. Conditions/limitations: on-device/emulator and performance testing remain NOT TESTED; live data, brokerage, external AI and other external providers remain NOT CONFIGURED by design. No P2.3 work was started.

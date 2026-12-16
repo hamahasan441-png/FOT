@@ -47,4 +47,4 @@ No real-money trading, brokerage order execution or automatic live financial tra
 ## P2.2.1 addendum (2026-12-16)
 
 - P2.2 PR #4 was merged to `main` at `345c6a36c176e97bbbc50b44d35f283039329eca`; main CI run [49852742473](https://github.com/hamahasan441-png/FOT/actions/runs/49852742473) completed `success`.
-- Post-merge hardening branch: `fix/p2-2-1-integration-hardening`; PR, final commit and CI results are recorded in `fot-p2.2.1/04_DELIVERY_RECORD.md`.
+- Post-merge hardening branch: `fix/p2-2-1-integration-hardening`; PR [#5](https://github.com/hamahasan441-png/FOT/pull/5) is open; commit and CI results are recorded in `fot-p2.2.1/04_DELIVERY_RECORD.md`.

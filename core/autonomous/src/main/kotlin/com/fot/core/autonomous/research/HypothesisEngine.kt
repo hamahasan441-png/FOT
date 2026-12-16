@@ -698,11 +698,16 @@ class HypothesisEngine(
         val template = HypothesisTemplates.byId(hypothesis.templateId)
             ?: return recordFailure(hypothesis, templateId = hypothesis.templateId, context = context, message = "Unknown hypothesis template '${hypothesis.templateId}'")
         val primaryFp = BacktestLabEngine.fingerprintCandles(context.primarySeries.candles)
-        val configFingerprint = sha256(json.encodeToString(StrategyDefinition.serializer(), ResearchStrategyFactory.baseTrend()) + "|" + primaryFp + "|" + context.costs + "|" + context.wfoConfig)
+        val datasets = buildDatasets(template, context)
+        val strategyMaterial = candidateStrategyMaterial(template)
+        val datasetMaterial = datasets.joinToString("|") { "${it.timeframeLabel}:${it.dataFingerprint}" }
+        val configFingerprint = sha256(
+            SharedExecutionResult.ENGINE_VERSION + "|" + template + "|" + strategyMaterial + "|" + primaryFp + "|" + datasetMaterial + "|" +
+                context.initialEquity + "|" + context.costs + "|" + context.wfoConfig,
+        )
         val experimentId = "${hypothesis.plannedExperimentId}-${primaryFp.take(8)}-${configFingerprint.take(8)}"
         val reproducibleRef = "exp://$experimentId?engine=${SharedExecutionResult.ENGINE_VERSION}&config=${configFingerprint.take(16)}&data=${primaryFp.take(16)}"
         val deterministicCreatedAt = if (hypothesis.createdAtEpochMs > 0L) hypothesis.createdAtEpochMs else if (context.generatedAtEpochMs > 0L) context.generatedAtEpochMs else clock()
-        val datasets = buildDatasets(template, context)
 
         val eval = runCatching { evaluate(template, context) }.getOrElse { error ->
             EvalOutcome(
@@ -775,6 +780,21 @@ class HypothesisEngine(
             syntheticResearchOnly = context.primarySeries.isSynthetic,
         )
         return ExperimentRunOutcome(stored, result, appendedNewRecord = isNew, wasAlreadyRecorded = existed)
+    }
+
+    private fun candidateStrategyMaterial(template: HypothesisTemplate): String {
+        val base = ResearchStrategyFactory.baseTrend()
+        val strategies: List<StrategyDefinition> = when (template.kind) {
+            EvaluationKind.FILTER_COMPARISON -> listOf(base, ResearchStrategyFactory.withFilter(base, template.filterKey))
+            EvaluationKind.STOP_MODEL_COMPARISON -> listOf(base, ResearchStrategyFactory.stopModelCandidate(base))
+            EvaluationKind.POSITION_MANAGEMENT_COMPARISON -> listOf(base)
+            EvaluationKind.TEMPLATE_REGIME_COMPARISON -> listOf(ResearchStrategyFactory.quantTemplateBaseline(), ResearchStrategyFactory.ictTemplateCandidate())
+            EvaluationKind.TIMEFRAME_COMPARISON -> listOf(base)
+            EvaluationKind.WFO_STRATEGY_COMPARISON -> listOf(base, ResearchStrategyFactory.structureMomentumCandidate())
+            EvaluationKind.LOSS_REGIME_DIAGNOSTIC -> listOf(base)
+        }
+        val pm = if (template.kind == EvaluationKind.POSITION_MANAGEMENT_COMPARISON) ResearchStrategyFactory.positionManagementCandidate().toString() else ""
+        return strategies.joinToString("|") { json.encodeToString(StrategyDefinition.serializer(), it) } + "|pm=$pm"
     }
 
     private fun strategyConfigurationLines(template: HypothesisTemplate): List<String> = when (template.kind) {

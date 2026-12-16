@@ -248,7 +248,15 @@ class PaperHardeningTest {
             "next bar out of range" to pendingSnap.copy(nextBarIndex = 999),
             "non-finite account" to pendingSnap.copy(account = pendingSnap.account.copy(equity = Double.NaN)),
             "invalid open position" to openSnap.copy(position = openSnap.position!!.copy(quantity = -1.0)),
+            "zero quantity open position" to openSnap.copy(position = openSnap.position!!.copy(quantity = 0.0)),
             "invalid pending order" to pendingSnap.copy(pendingEntry = pendingSnap.pendingEntry!!.copy(quantity = 0.0)),
+            "balance inconsistent with realized pnl" to pendingSnap.copy(account = pendingSnap.account.copy(balance = pendingSnap.account.balance + 1_000.0)),
+            "equity inconsistent with balance and unrealized pnl" to openSnap.copy(account = openSnap.account.copy(equity = openSnap.account.equity + 500.0)),
+            "high water mark below equity" to openSnap.copy(account = openSnap.account.copy(highWaterMark = openSnap.account.equity - 1.0)),
+            "invalid daily start equity" to pendingSnap.copy(account = pendingSnap.account.copy(dailyStartEquity = 0.0)),
+            "exposure without open position" to pendingSnap.copy(account = pendingSnap.account.copy(openExposure = 100.0)),
+            "open position without exposure" to openSnap.copy(account = openSnap.account.copy(openExposure = 0.0)),
+            "exposure inconsistent with open position" to openSnap.copy(account = openSnap.account.copy(openExposure = openSnap.account.openExposure + 1.0)),
         )
         corrupt.forEach { (label, snap) ->
             val restored = engine(candles = candles, restored = snap)
@@ -266,6 +274,12 @@ class PaperHardeningTest {
         assertEquals(PaperRiskPolicy(), valid.snapshot().riskPolicy)
         assertEquals(P22TestFixtures.zeroCosts(), valid.snapshot().costs)
         assertEquals(PositionManagement(), valid.snapshot().positionManagement)
+
+        val validOpen = engine(candles = candles, restored = openSnap)
+        assertTrue(validOpen.warnings.isEmpty())
+        assertEquals(7, validOpen.nextBarIndex)
+        assertNotNull(validOpen.snapshot().position)
+        assertEquals(openSnap.account, validOpen.snapshot().account)
     }
 
     @Test fun restart_preserves_pause_pending_cancel_and_never_duplicates_events() {
