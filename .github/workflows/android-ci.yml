@@ -1,0 +1,93 @@
+name: Android CI
+
+on:
+  push:
+    branches:
+      - main
+      - feat/p2-android-foundation-design-system
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-ci-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  phase2-verify:
+    name: Phase 2 build, tests and visual verification
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Prepare Android SDK (preinstalled on runner)
+        run: |
+          set -e
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          if [ ! -d "$SDK_ROOT" ]; then
+            echo "Android SDK directory not found at $SDK_ROOT"
+            exit 1
+          fi
+          echo "Android SDK root: $SDK_ROOT"
+          ls "$SDK_ROOT"
+          if [ -z "${ANDROID_HOME:-}" ]; then
+            echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          fi
+          if [ -z "${ANDROID_SDK_ROOT:-}" ]; then
+            echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          fi
+          SDKMANAGER="$(command -v sdkmanager || true)"
+          if [ -z "$SDKMANAGER" ]; then
+            SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          fi
+          echo "sdkmanager: $SDKMANAGER"
+          "$SDKMANAGER" --version
+          (yes | "$SDKMANAGER" --licenses > /dev/null) || true
+          "$SDKMANAGER" "platform-tools" "platforms;android-36" "build-tools;36.0.0"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew
+
+      - name: Phase 2 delivery guard scan
+        run: python3 tools/phase2/scan_phase2.py
+
+      - name: Build app and chart-spike debug APKs
+        run: ./gradlew :app:assembleDebug :spike:chartbench:assembleDebug --console=plain
+
+      - name: Unit, Room migration, outbox, API, security and navigation tests (all modules)
+        run: ./gradlew testDebugUnitTest --console=plain
+
+      - name: Record rendered screenshots (Roborazzi)
+        run: ./gradlew :app:recordRoborazziDebug --tests '*ScreenshotsTest*' --console=plain
+
+      - name: Android lint
+        run: ./gradlew :app:lintDebug --console=plain
+
+      - name: Upload APKs, test reports, lint report and rendered screenshots
+        if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: fot-p2-android-artifacts
+          if-no-files-found: warn
+          path: |
+            app/build/outputs/apk/debug/app-debug.apk
+            spike/chartbench/build/outputs/apk/debug/chartbench-debug.apk
+            app/build/reports/tests/
+            app/build/test-results/
+            app/build/reports/lint-results-debug.html
+            app/build/outputs/roborazzi/

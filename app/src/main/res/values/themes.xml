@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Dark-first launch theme; Compose draws the full UI inside FotTheme. -->
+    <style name="Theme.Fot" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/fot_canvas</item>
+        <item name="android:colorBackground">@color/fot_canvas</item>
+        <item name="android:statusBarColor">@color/fot_canvas</item>
+        <item name="android:navigationBarColor">@color/fot_canvas</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowActionModeOverlay">true</item>
+    </style>
+</resources>

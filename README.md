@@ -56,3 +56,26 @@ Nine editable boards: visual identity, components and states, phone SCR-01, tabl
 ## Next action
 
 The owner must review D01–D15, answer or explicitly defer the 20 D13 decisions, and provide the blocked ICT/pattern definitions. Phase 2 starts only after written approval. See the [handoff](fot-p1/16_P1_HANDOFF_AND_INDEX.md) for the review checklist and the full list of unverified items.
+
+## Phase 2 — Android Foundation and Visual Design System (in review)
+
+Phase 2 was executed on branch `feat/p2-android-foundation-design-system` from `main` at P1 merge `de9dbaf`. The PR is left open for owner review; Phase 3 has **not** been started. All 20 D13 decisions remain **UNDECIDED**.
+
+| Phase 2 artifact | Location |
+|---|---|
+| Phase 2 index and status | [fot-p2/README.md](fot-p2/README.md) |
+| Implementation report (files, decisions, tests, benchmarks, limitations, commit SHA) | [fot-p2/01_P2_IMPLEMENTATION_REPORT.md](fot-p2/01_P2_IMPLEMENTATION_REPORT.md) |
+| Decision impact records (D13-05, D13-08, D13-09, D13-13, baseline, identity, signing) | [fot-p2/02_DECISION_IMPACT_RECORDS.md](fot-p2/02_DECISION_IMPACT_RECORDS.md) |
+| Architecture and ADRs | [fot-p2/03_ARCHITECTURE_AND_ADRS.md](fot-p2/03_ARCHITECTURE_AND_ADRS.md) |
+| Security foundation and threat model | [fot-p2/04_SECURITY_THREAT_MODEL.md](fot-p2/04_SECURITY_THREAT_MODEL.md) |
+| Install identity and registration contract | [fot-p2/05_INSTALL_IDENTITY_AND_REGISTRATION_CONTRACT.md](fot-p2/05_INSTALL_IDENTITY_AND_REGISTRATION_CONTRACT.md) |
+| Design system and 25-screen inventory | [fot-p2/06_DESIGN_SYSTEM_AND_SCREEN_INVENTORY.md](fot-p2/06_DESIGN_SYSTEM_AND_SCREEN_INVENTORY.md) |
+| Chart renderer spike report | [fot-p2/07_CHART_RENDERER_SPIKE_REPORT.md](fot-p2/07_CHART_RENDERER_SPIKE_REPORT.md) |
+| Test and verification report | [fot-p2/08_TEST_AND_VERIFICATION_REPORT.md](fot-p2/08_TEST_AND_VERIFICATION_REPORT.md) |
+| Traceability matrix | [fot-p2/09_TRACEABILITY_MATRIX.md](fot-p2/09_TRACEABILITY_MATRIX.md) |
+| Rendered UI screenshots (all 25 screens, phone + tablet), design boards, brand icons | [fot-p2/visual/](fot-p2/visual/) |
+| Chart spike harness app (not shipped) | [spike/chartbench/](spike/chartbench/) |
+| Phase 2 delivery guard scan | `python3 tools/phase2/scan_phase2.py` |
+| CI workflow | [.github/workflows/android-ci.yml](.github/workflows/android-ci.yml) |
+
+**Phase 2 summary:** 17-module Android/Kotlin/Compose foundation; design system with `OBSIDIAN_DARK` and `HIGH_CONTRAST` themes; all 25 canonical screens implemented and rendered as phone screenshots, 10 high-fidelity screens plus shell/extra variants at tablet size; Room v2 + migration harness, DataStore preferences, Keystore-backed install identity with `LOCAL_MOCK` registration adapter (`backend NOT_CONFIGURED`, `.invalid` placeholder, zero calls), idempotent outbox + WorkManager, TLS-only API client, redacted diagnostics; chart renderer spike harness built for Vico 3.2.3, MPAndroidChart v3.1.0 and Lightweight Charts 5.4.0. Synthetic data only; no live market data, broker connectivity, real-money execution, real AI decisioning or conventional login. On-device/emulator tests and on-device chart benchmarks were **not** performed (no emulator/device in the build environment) and are reported as NOT TESTED.

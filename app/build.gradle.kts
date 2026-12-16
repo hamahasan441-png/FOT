@@ -1,0 +1,100 @@
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+
+plugins {
+    alias(libs.plugins.android.application)
+    alias(libs.plugins.kotlin.android)
+    alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.roborazzi)
+}
+
+android {
+    namespace = "com.fot.app"
+    compileSdk = 36
+
+    defaultConfig {
+        applicationId = "com.fot.app"
+        minSdk = 24
+        targetSdk = 36
+        versionCode = 2
+        versionName = "0.2.0-phase2"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = false
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    buildFeatures {
+        compose = true
+    }
+
+    testOptions {
+        unitTests {
+            isIncludeAndroidResources = true
+            all { it.maxHeapSize = "1024m" }
+        }
+    }
+
+    lint {
+        warningsAsErrors = false
+        abortOnError = true
+    }
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget.set(JvmTarget.JVM_17)
+    }
+}
+
+dependencies {
+    implementation(platform(libs.compose.bom))
+    implementation(libs.androidx.core.ktx)
+    implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.lifecycle.runtime.compose)
+    implementation(libs.androidx.lifecycle.viewmodel.compose)
+    implementation(libs.androidx.lifecycle.viewmodel.ktx)
+    implementation(libs.androidx.navigation.compose)
+    implementation(libs.compose.ui)
+    implementation(libs.compose.ui.tooling.preview)
+    implementation(libs.compose.material3)
+    implementation(libs.kotlinx.coroutines.android)
+    implementation(libs.work.runtime.ktx)
+    implementation(libs.room.runtime)
+    implementation(libs.datastore.preferences)
+    implementation(libs.okhttp)
+    debugImplementation(libs.compose.ui.tooling)
+
+    implementation(project(":core:common"))
+    implementation(project(":core:model"))
+    implementation(project(":core:charts"))
+    implementation(project(":core:fixtures"))
+    implementation(project(":core:designsystem"))
+    implementation(project(":core:database"))
+    implementation(project(":core:network"))
+    implementation(project(":core:security"))
+    implementation(project(":feature:dashboard"))
+    implementation(project(":feature:workspace"))
+    implementation(project(":feature:marketwatch"))
+    implementation(project(":feature:intelligence"))
+    implementation(project(":feature:research"))
+    implementation(project(":feature:virtual"))
+    implementation(project(":feature:settings"))
+
+    testImplementation(platform(libs.compose.bom))
+    testImplementation(libs.junit)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.roborazzi)
+    testImplementation(libs.roborazzi.compose)
+    testImplementation(libs.compose.ui.test.junit4)
+    testImplementation(libs.androidx.test.ext.junit)
+    testImplementation(libs.kotlinx.coroutines.test)
+    debugImplementation(libs.compose.ui.test.manifest)
+}

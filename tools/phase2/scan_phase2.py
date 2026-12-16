@@ -1,0 +1,207 @@
+#!/usr/bin/env python3
+"""Phase 2 delivery guard scan.
+
+Checks:
+  1. Secret patterns absent from production sources, configs and workflows (tests/tools excluded).
+  2. TLS-only URLs in production sources (only https:// and .invalid placeholder URLs).
+  3. No broker/live-trading SDK coordinates in the version catalog.
+  4. P1 decision register untouched in meaning: 20 decisions, all still UNDECIDED.
+  5. Manifest/backup/network-security posture matches the Phase 2 requirements.
+  6. Spike app is offline-only (no INTERNET permission).
+
+Exit code 0 = all checks PASS.
+"""
+from __future__ import annotations
+
+import json
+import re
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+FAILURES: list[str] = []
+PASSES: list[str] = []
+
+
+def ok(name: str, detail: str = "") -> None:
+    PASSES.append(f"{name}{': ' + detail if detail else ''}")
+    print(f"PASS  {name}{' – ' + detail if detail else ''}")
+
+
+def fail(name: str, detail: str) -> None:
+    FAILURES.append(f"{name}: {detail}")
+    print(f"FAIL  {name} – {detail}")
+
+
+def production_files() -> list[Path]:
+    files: list[Path] = []
+    for pattern in [
+        "app/src/main/**/*",
+        "core/*/src/main/**/*",
+        "feature/*/src/main/**/*",
+        "spike/chartbench/src/main/**/*",
+        "gradle/libs.versions.toml",
+        "settings.gradle.kts",
+        "build.gradle.kts",
+        "app/build.gradle.kts",
+        "core/*/build.gradle.kts",
+        "feature/*/build.gradle.kts",
+        "spike/*/build.gradle.kts",
+        ".github/workflows/*.yml",
+    ]:
+        for path in ROOT.glob(pattern):
+            if not path.is_file():
+                continue
+            rel = path.relative_to(ROOT).as_posix()
+            if rel.endswith("lightweight-charts.standalone.production.js"):
+                continue
+            if rel.endswith("THIRD_PARTY_NOTICES.md") or rel.endswith("LICENSE.txt"):
+                continue
+            files.append(path)
+    return files
+
+
+def check_secrets() -> None:
+    patterns = {
+        "stripe-live-key": re.compile(r"sk_live_[A-Za-z0-9]{8,}"),
+        "aws-access-key": re.compile(r"AKIA[0-9A-Z]{16}"),
+        "private-key-block": re.compile(r"-----BEGIN (RSA |EC |DSA |OPENSSH )?PRIVATE KEY-----"),
+        "hardcoded-client-secret": re.compile(r"(?i)client[_-]?secret\s*[:=]\s*[\"'][A-Za-z0-9_\-]{12,}[\"']"),
+        "hardcoded-api-key": re.compile(r"(?i)api[_-]?key\s*[:=]\s*[\"'][A-Za-z0-9_\-]{16,}[\"']"),
+        "google-api-key": re.compile(r"AIza[0-9A-Za-z_\-]{35}"),
+        "github-token": re.compile(r"gh[pousr]_[A-Za-z0-9]{36}"),
+    }
+    hits: list[str] = []
+    for path in production_files():
+        if path.suffix not in {".kt", ".kts", ".xml", ".json", ".properties", ".html", ".js", ".toml", ".yml", ".yaml"}:
+            continue
+        text = path.read_text(errors="ignore")
+        for name, pattern in patterns.items():
+            if pattern.search(text):
+                hits.append(f"{path.relative_to(ROOT).as_posix()} [{name}]")
+    if hits:
+        fail("secret-scan", "; ".join(hits))
+    else:
+        ok("secret-scan", "no key/token/private-key patterns in production sources, resources or workflows")
+
+
+def check_urls() -> None:
+    allowed_hosts = {"backend.not-configured.invalid"}
+    url_re = re.compile(r"https?://[A-Za-z0-9.\-]+(?:/[^\s\"'<>)]*)?")
+    problems: list[str] = []
+    for path in production_files():
+        if path.suffix not in {".kt", ".xml", ".js", ".html"}:
+            continue
+        text = path.read_text(errors="ignore")
+        for match in url_re.finditer(text):
+            url = match.group(0)
+            host = url.split("://", 1)[1].split("/")[0]
+            if host in {"schemas.android.com", "www.apache.org"}:
+                continue  # XML namespaces and licence references, not endpoints
+            if url.startswith("http://"):
+                problems.append(f"{path.relative_to(ROOT).as_posix()} cleartext {url}")
+                continue
+            if host not in allowed_hosts:
+                # Only fail on string literals/actual endpoints; documentation comments are ignored.
+                line_start = text.rfind("\n", 0, match.start()) + 1
+                line = text[line_start:text.find("\n", match.start())]
+                stripped = line.lstrip()
+                if stripped.startswith("*") or stripped.startswith("//") or stripped.startswith("<!--"):
+                    continue
+                problems.append(f"{path.relative_to(ROOT).as_posix()} unexpected endpoint {url}")
+    if problems:
+        fail("tls-and-endpoints", "; ".join(problems))
+    else:
+        ok("tls-and-endpoints", "no cleartext URLs; only the reserved .invalid placeholder endpoint appears in production code")
+
+
+def check_no_broker_dependencies() -> None:
+    forbidden = ["alpaca", "ctrader", "oanda", "binance", "coinbase", "kraken", "ccxt", "ibkr", "interactivebrokers", "ib-gateway"]
+    offenders: list[str] = []
+    for rel in ["gradle/libs.versions.toml", "settings.gradle.kts"]:
+        text = (ROOT / rel).read_text()
+        low = text.lower()
+        for word in forbidden:
+            if word in low:
+                offenders.append(f"{rel}:{word}")
+    for path in list(ROOT.glob("*/build.gradle.kts")) + list(ROOT.glob("core/*/build.gradle.kts")) + list(ROOT.glob("feature/*/build.gradle.kts")) + list(ROOT.glob("spike/*/build.gradle.kts")):
+        low = path.read_text().lower()
+        for word in forbidden:
+            if word in low:
+                offenders.append(f"{path.relative_to(ROOT).as_posix()}:{word}")
+    if offenders:
+        fail("no-live-broker-dependencies", ", ".join(offenders))
+    else:
+        ok("no-live-broker-dependencies", "no broker/live-trading SDK coordinates in Gradle configuration")
+
+
+def check_decisions_undecided() -> None:
+    register = json.loads((ROOT / "fot-p1/registers/decision_register.json").read_text())
+    if len(register) != 20:
+        fail("d13-decisions-undecided", f"expected 20 decisions, found {len(register)}")
+        return
+    not_undecided = [f"{d['id']}={d['status']}" for d in register if d.get("status") != "UNDECIDED"]
+    if not_undecided:
+        fail("d13-decisions-undecided", ", ".join(not_undecided))
+    else:
+        ok("d13-decisions-undecided", "20/20 decisions remain UNDECIDED in fot-p1/registers/decision_register.json")
+
+
+def check_manifest_and_backup() -> None:
+    manifest = (ROOT / "app/src/main/AndroidManifest.xml").read_text()
+    perms = re.findall(r'<uses-permission[^>]*android:name="([^"]+)"', manifest)
+    if perms != ["android.permission.INTERNET"]:
+        fail("manifest-permissions", f"unexpected permissions: {perms}")
+    if 'android:usesCleartextTraffic="false"' not in manifest:
+        fail("manifest-cleartext", "usesCleartextTraffic=false missing")
+    if 'android:allowBackup="true"' not in manifest:
+        fail("manifest-backup", "allowBackup/backup exclusion attributes missing")
+    for attr in ['android:fullBackupContent="@xml/backup_rules"', 'android:dataExtractionRules="@xml/data_extraction_rules"', 'android:networkSecurityConfig="@xml/network_security_config"']:
+        if attr not in manifest:
+            fail("manifest-backup", f"missing {attr}")
+    domains = ["root", "file", "database", "sharedpref", "external"]
+    backup = (ROOT / "app/src/main/res/xml/backup_rules.xml").read_text()
+    extraction = (ROOT / "app/src/main/res/xml/data_extraction_rules.xml").read_text()
+    cloud = extraction.split("<cloud-backup>")[1].split("</cloud-backup>")[0] if "<cloud-backup>" in extraction else ""
+    transfer = extraction.split("<device-transfer>")[1].split("</device-transfer>")[0] if "<device-transfer>" in extraction else ""
+    missing = []
+    for d in domains:
+        ex = f'<exclude domain="{d}" path="." />'
+        if ex not in backup:
+            missing.append(f"backup_rules:{d}")
+        if ex not in cloud:
+            missing.append(f"cloud-backup:{d}")
+        if ex not in transfer:
+            missing.append(f"device-transfer:{d}")
+    if missing:
+        fail("backup-exclusions", ", ".join(missing))
+    net = (ROOT / "app/src/main/res/xml/network_security_config.xml").read_text()
+    if '<base-config cleartextTrafficPermitted="false">' not in net or '<certificates src="system" />' not in net or 'src="user"' in net:
+        fail("network-security-config", "must be TLS-only with system trust anchors")
+    if not missing and 'android:usesCleartextTraffic="false"' in manifest:
+        ok("manifest-backup-network", "INTERNET-only permission, cleartext off, all backup/transfer domains excluded, system trust anchors only")
+
+
+def check_spike_offline() -> None:
+    manifest_path = ROOT / "spike/chartbench/src/main/AndroidManifest.xml"
+    text = manifest_path.read_text()
+    if "uses-permission" in text or "android.permission.INTERNET" in text:
+        fail("spike-offline", "spike manifest must not request any permission")
+    else:
+        ok("spike-offline", "spike manifest requests no permissions (local charts + asset WebView only)")
+
+
+def main() -> int:
+    check_secrets()
+    check_urls()
+    check_no_broker_dependencies()
+    check_decisions_undecided()
+    check_manifest_and_backup()
+    check_spike_offline()
+    print()
+    print(f"RESULT: {'PASS' if not FAILURES else 'FAIL'} ({len(PASSES)} passed, {len(FAILURES)} failed)")
+    return 0 if not FAILURES else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

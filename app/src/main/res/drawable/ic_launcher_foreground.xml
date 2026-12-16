@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- FOT focus-aperture mark: framing brackets, bull/bear candlesticks, focus point. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- focus frame corners -->
+    <path
+        android:pathData="M38,29 L30,29 L30,37 M70,29 L78,29 L78,37 M30,71 L30,79 L38,79 M78,71 L78,79 L70,79"
+        android:strokeColor="#52E0C2"
+        android:strokeWidth="3.2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:fillColor="#00000000" />
+    <!-- bullish candle -->
+    <path
+        android:pathData="M45,38 L45,66"
+        android:strokeColor="#2BD6A4"
+        android:strokeWidth="2.4"
+        android:strokeLineCap="round" />
+    <path
+        android:pathData="M40,45 L50,45 L50,60 L40,60 Z"
+        android:fillColor="#2BD6A4" />
+    <!-- bearish candle -->
+    <path
+        android:pathData="M63,45 L63,72"
+        android:strokeColor="#FF6B7A"
+        android:strokeWidth="2.4"
+        android:strokeLineCap="round" />
+    <path
+        android:pathData="M58,51 L68,51 L68,65 L58,65 Z"
+        android:fillColor="#0E1622"
+        android:strokeColor="#FF6B7A"
+        android:strokeWidth="2.4"
+        android:strokeLineJoin="round" />
+    <!-- focus point -->
+    <path
+        android:pathData="M54,54 m-2.2,0 a2.2,2.2 0 1,0 4.4,0 a2.2,2.2 0 1,0 -4.4,0"
+        android:fillColor="#EAF2FB" />
+</vector>

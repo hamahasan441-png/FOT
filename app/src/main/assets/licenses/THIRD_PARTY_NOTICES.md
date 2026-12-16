@@ -1,0 +1,29 @@
+# FOT — Third-party notices (Phase 2 foundation)
+
+FOT Phase 2 uses only open-source components with permissive licences. No paid, trial or
+commercial-only dependency is included in the app module. Dependency versions are pinned in
+`gradle/libs.versions.toml`; the CI dependency inventory is in `fot-p2/registers/dependency_inventory.md`.
+
+| Component | Version | Licence | Use in Phase 2 |
+|---|---|---|---|
+| Kotlin / kotlinx.coroutines / kotlinx.serialization | 2.2.21 / 1.10.2 / 1.9.0 | Apache-2.0 | Language, coroutines, JSON |
+| Android Gradle Plugin, Gradle | 8.13.2, 8.14.9 | Apache-2.0 | Build tooling (not shipped) |
+| AndroidX Core, Activity, Lifecycle, Navigation | 1.17.0, 1.12.4, 2.9.4, 2.9.6 | Apache-2.0 | App shell, navigation, lifecycle |
+| Jetpack Compose (BOM), Material 3, Material Icons Extended | 2025.12.01 | Apache-2.0 | UI toolkit, design system |
+| Room, DataStore, WorkManager | 2.8.5, 1.2.1, 2.11.2 | Apache-2.0 | Persistence, preferences, outbox worker |
+| OkHttp, Retrofit, okhttp-tls (tests) | 4.12.0, 2.12.0 | Apache-2.0 | TLS-only API client, contract tests |
+| Space Grotesk | variable TTF | SIL Open Font License 1.1 | Display / numeric headings |
+| Inter | variable TTF | SIL Open Font License 1.1 | UI body text |
+| JetBrains Mono | variable TTF | SIL Open Font License 1.1 | Tabular numerics |
+| JUnit 4 | 4.13.2 | Eclipse Public License 1.0 | Unit tests (not shipped) |
+| Robolectric, Roborazzi | 4.16.1, 1.82.0 | MIT, Apache-2.0 | JVM UI tests, screenshots (not shipped) |
+| Vico | 3.2.3 | Apache-2.0 | Chart spike candidate only (spike module, not shipped). Vico 3.4.0 is excluded: its AAR requires compileSdk 37. |
+| MPAndroidChart | 3.1.0 (JitPack) | Apache-2.0 | Chart spike candidate only (spike module, not shipped) |
+| TradingView Lightweight Charts | 5.4.0 | Apache-2.0 | Chart spike candidate only (spike asset, not shipped) |
+
+Font licence texts are bundled in the design-system assets (`core/designsystem/src/main/assets/licenses/`).
+
+Not used: SciChart (commercial licence not purchased, NOT TESTED), any paid market-data SDK,
+any broker SDK, any AI provider SDK, any analytics/crash SDK. All are UNDECIDED or out of scope.
+
+No dependency grants live trading, broker connectivity or market-data ingestion in Phase 2.
