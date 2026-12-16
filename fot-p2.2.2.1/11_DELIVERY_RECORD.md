@@ -36,6 +36,13 @@ The delivery-record commit that adds this file is a follow-up commit on the same
 
 The workflow ran the seven guard/verifier scripts, built both debug APKs, ran all-module unit/Room/API/security/navigation tests, ran Roborazzi screenshot recording and ran Android lint.
 
+| CI target | Commit | Run | Conclusion |
+|---|---|---|---|
+| Code/evidence | `d5c0b12c4fcb9441304df411dadacda8b2ce132d` | `49921393788` — https://github.com/hamahasan441-png/FOT/actions/runs/49921393788 | **success** (2026-12-16T22:37:12Z) |
+| Delivery record | `57266cd890bb2f1a583b8b49a3269dea2c76ac7b` | `49922904256` — https://github.com/hamahasan441-png/FOT/actions/runs/49922904256 | **success** (2026-12-16T22:46:22Z) |
+
+After the delivery-record commit was pushed, PR #7 had 3 commits, 95 changed files, 0 reviews, 0 review comments and 1 bot comment (CodeRabbit). CodeRabbit's check was skipped with "manual review required for this OSS repository"; this is not a human review. A documentation-only commit records these CI results; its SHA and CI result are shown in PR #7 metadata and checks.
+
 ## 3. Relationship to PR #6
 
 - PR #6 remains **open** and its branch `audit/p2-2-2-final-integration-closure` was not overwritten or force-pushed. PR #6 head remains `bf39abff9f984775a1483019c0848ae1ec69974d`.
