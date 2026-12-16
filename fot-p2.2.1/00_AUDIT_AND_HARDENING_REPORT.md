@@ -91,4 +91,4 @@ See `03_KNOWN_LIMITATIONS.md`. Key items: no device/emulator/performance testing
 
 ## 10. Verdict
 
-**CONDITIONAL GO** for the P2.2.1 hardening PR ([#5](https://github.com/hamahasan441-png/FOT/pull/5)): code, unit/integration/screenshot tests, lint, APK builds and all phase guards pass locally; PR CI must pass and a human must review and merge. Conditions/limitations: on-device/emulator and performance testing remain NOT TESTED; live data, brokerage, external AI and other external providers remain NOT CONFIGURED by design. No P2.3 work was started.
+**CONDITIONAL GO** for the P2.2.1 hardening PR ([#5](https://github.com/hamahasan441-png/FOT/pull/5)): code, unit/integration/screenshot tests, lint, APK builds and all phase guards pass locally; PR CI run [49865297217](https://github.com/hamahasan441-png/FOT/actions/runs/49865297217) completed `success` on final code commit `49424c82a11291112d51a0e5fd15b13fe7551828`. A human must still review and merge the PR. Conditions/limitations: on-device/emulator and performance testing remain NOT TESTED; live data, brokerage, external AI and other external providers remain NOT CONFIGURED by design. No P2.3 work was started.

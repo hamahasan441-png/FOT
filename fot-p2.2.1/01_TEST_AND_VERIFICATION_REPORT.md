@@ -74,4 +74,9 @@ Result: **ALL PASS** (Phase 2: 6/6; Phase 2.1: 8/8; Phase 2.2: 7/7; artifact ver
 
 ## 7. CI
 
-Recorded in `04_DELIVERY_RECORD.md` after push and PR creation.
+PR [#5](https://github.com/hamahasan441-png/FOT/pull/5), final code commit `49424c82a11291112d51a0e5fd15b13fe7551828`:
+
+- First CI attempt for initial commit `21cfc4b`: run [49859917480](https://github.com/hamahasan441-png/FOT/actions/runs/49859917480) — `failure`. The test step could not fetch Robolectric artifact `org.robolectric:android-all-instrumented:16-robolectric-13921718-i7` from Maven Central (`repo1.maven.org` returned HTTP 429 rate limit), so 15 app Robolectric tests failed before assertions. APK build and guard steps passed.
+- CI run for final code commit `49424c8`: run [49865297217](https://github.com/hamahasan441-png/FOT/actions/runs/49865297217) — **`success`**. All job steps passed: guards, debug APKs, all-module tests, Roborazzi screenshots, Android lint and artifact upload.
+
+See `04_DELIVERY_RECORD.md` for the follow-up delivery-record commit and links.

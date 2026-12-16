@@ -9,15 +9,17 @@ Repository: `hamahasan441-png/FOT`
 - P2.2 PR: https://github.com/hamahasan441-png/FOT/pull/4 — merged; no human reviews recorded; one bot comment.
 - Main CI at start: run [49852742473](https://github.com/hamahasan441-png/FOT/actions/runs/49852742473) — `success`.
 - Hardening branch: `fix/p2-2-1-integration-hardening`.
-- Hardening code commit: `21cfc4bff3b967f60cedcf6655e72c0a4e9105ab` (initial P2.2.1 commit); independent-review follow-up commit: recorded in the final update below.
-- Hardening PR: https://github.com/hamahasan441-png/FOT/pull/5 (open, not merged automatically).
+- Hardening initial commit: `21cfc4bff3b967f60cedcf6655e72c0a4e9105ab`.
+- Independent-review follow-up code commit: `49424c82a11291112d51a0e5fd15b13fe7551828` (final code commit; 18 files, 132 insertions, 30 deletions; required footer included).
+- Hardening PR: https://github.com/hamahasan441-png/FOT/pull/5 (open, not merged automatically; no human review recorded yet).
 - Merge state: open, not merged automatically.
+- Delivery record follow-up commit: docs-only commit on top of `49424c8`; see branch history and final report.
 
 ## 2. CI
 
 - PR CI run for `21cfc4b`: [49859917480](https://github.com/hamahasan441-png/FOT/actions/runs/49859917480) — `failure`. Actual cause: test step failed because Robolectric could not fetch `org.robolectric:android-all-instrumented:16-robolectric-13921718-i7` from Maven Central (HTTP 429 rate limit on `repo1.maven.org`); 15 app Robolectric tests failed to initialize before assertions ran. Build APKs and guard steps passed. Not a product-test failure.
-- PR CI run for follow-up hardening commit: recorded after push and CI completion.
-- Local verification: 426 tests, 0 failures; lint 0 errors / 29 warnings; debug APKs assemble; Phase 2/2.1/2.2 guards and artifact verifiers PASS.
+- PR CI run for final code commit `49424c8`: [49865297217](https://github.com/hamahasan441-png/FOT/actions/runs/49865297217) — **`success`**. All steps passed: Phase 2/2.1/2.2 guard scans; debug APK builds; unit/Room/outbox/API/security/core/navigation tests (all modules); Roborazzi screenshot recording; Android lint; artifact upload. Job: [153660719955](https://github.com/hamahasan441-png/FOT/actions/runs/49865297217/job/153660719955).
+- Local verification on final code commit: 426 tests, 0 failures, 0 errors, 0 skipped; lint 0 errors / 29 warnings; debug APKs assemble; Phase 2/2.1/2.2 guards and artifact verifiers PASS.
 
 ## 3. Artifacts
 

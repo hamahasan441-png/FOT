@@ -20,6 +20,6 @@
 | Chart-dominant UI; 4 modes; 9 destinations; shared chart state; phone/tablet layouts; empty/loading/error states | `QuantOsScreen`, `QuantScreens*`, `AutonomousController`, `TerminalController` | `P22ControllerTest`, `P22UiTest`, `P22PhoneScreenshotsTest`, `P22TabletScreenshotsTest`, `P22HardeningControllerTest` | PASS (Robolectric); on-device NOT TESTED |
 | Synthetic/historical honesty; no fake ticks/order book/exchange volume; provider identity explicit | `MarketSeries`, `MarketObserver`, `AutonomousOrchestrator`, UI labels | `P22ControllerTest`, `MarketObserverTest`, `tools/phase22/scan_phase22.py` | PASS |
 | No secrets; no live trading; D13 20/20 UNDECIDED | Guard scans and decision register | `tools/phase2/scan_phase2.py`, `tools/phase21/scan_phase21.py`, `tools/phase22/scan_phase22.py`, `fot-p1/tools/validate_p1.py` | PASS |
-| Full unit suite, lint, debug APKs, chart benchmark build | Gradle tasks | See `01_TEST_AND_VERIFICATION_REPORT.md` | PASS |
+| Full unit suite, lint, debug APKs, chart benchmark build | Gradle tasks | See `01_TEST_AND_VERIFICATION_REPORT.md`; local 426 tests, lint 0 errors / 29 warnings; PR CI run [49865297217](https://github.com/hamahasan441-png/FOT/actions/runs/49865297217) `success` | PASS |
 | On-device/emulator tests and performance measurements | Not available | — | NOT TESTED |
 | Live data, broker, external AI, order flow, macro, cross-asset, backend | Not implemented by design | — | NOT CONFIGURED |
