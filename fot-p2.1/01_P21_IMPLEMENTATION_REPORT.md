@@ -8,7 +8,8 @@
 | Base | `main` at `ca3d32bbf31b3c3e949b93e78f3691a1bd3f81e3` (P2 merge) |
 | Branch | `feat/p2-1-chart-first-quant-terminal` |
 | Version | `versionName 0.2.1-phase2.1-chart-first`, `versionCode 3` |
-| Implementation commit | See [08_DELIVERY_RECORD.md](08_DELIVERY_RECORD.md) and the branch page for the exact SHA |
+| Implementation commit | `44cb3398fdd166b1cd1ee713c18c67f4f981b77c` — `feat(p2.1): chart-first quant terminal with core engines and verification` (102 files, +22,578/−37) |
+| Pull Request | #3 — https://github.com/hamahasan441-png/FOT/pull/3 (open, left for owner review) |
 | Scope boundary | Synthetic/demo data only. No live market data, broker connectivity, real-money execution, real AI decisioning, conventional login or production backend. All 20 D13 decisions remain UNDECIDED. P1/P2 content preserved. |
 
 ## 1. What was implemented
