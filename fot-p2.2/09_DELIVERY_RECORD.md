@@ -33,10 +33,12 @@ Implementation branch: `feat/p2-2-autonomous-quant-intelligence`
 
 ## 3. Git and GitHub
 
-- Implementation commit: recorded in the delivery follow-up commit on this branch.
-- Push: `feat/p2-2-autonomous-quant-intelligence` to `origin`.
-- Pull request: opened against `main`; not merged.
-- CI run: monitored after push; result recorded in the follow-up delivery update.
+- Implementation commit: `db656b442dc741937bf8fb44f6ec946ab2907ec4` (`feat(p2.2): autonomous quant intelligence and strategy evolution`).
+- Push: `feat/p2-2-autonomous-quant-intelligence` pushed to `origin`.
+- Pull request: [#4](https://github.com/hamahasan441-png/FOT/pull/4) against `main`; not merged.
+- CI run (pull_request): [49838076534](https://github.com/hamahasan441-png/FOT/actions/runs/49838076534) — `Phase 2.2 build, tests and visual verification` completed with conclusion `success` (guard scans, APK builds, all-module unit tests, Roborazzi screenshot recording, Android lint, artifact upload).
+- CI run (push): [49838018561](https://github.com/hamahasan441-png/FOT/actions/runs/49838018561) for the same commit.
+- Follow-up commit: this delivery update (docs only) on the same branch.
 
 ## 4. Safety statement
 
