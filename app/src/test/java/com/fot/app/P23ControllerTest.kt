@@ -176,35 +176,60 @@ class P23ControllerTest {
     fun paperRequestsAreSimulatedOnlyAndBlockedByDeterministicRiskEngineVeto() {
         val (_, c) = pair(persist = false)
         val facade = c.p23Facade
+        val perms = setOf(ToolPermission.PAPER_REQUEST, ToolPermission.RISK_READ, ToolPermission.MARKET_DATA_READ)
+        // No active simulated paper session: the final V4 gate fails closed to UNKNOWN (never the legacy flat PASS).
+        val noSession = facade.invokeTool(
+            AgentToolCall(
+                toolName = "RequestPaperEntry", agentId = "paper_trading_operator",
+                input = mapOf("symbol" to "EURUSD", "direction" to "LONG", "entry" to "1.10", "stopLoss" to "1.095", "takeProfit" to "1.12"),
+                requestedAtMs = 1_797_292_900_000L,
+            ),
+            ToolExecutionContext(permissions = perms, nowMs = 1_797_292_900_000L, dataSources = setOf("synthetic-demo")),
+        )
+        assertTrue(noSession is ToolResult.Success)
+        val noSessionOut = (noSession as ToolResult.Success).output
+        assertEquals("DENIED_RISK_ENGINE", noSessionOut["decision"])
+        assertEquals("UNKNOWN", noSessionOut["riskState"])
+        assertTrue(noSessionOut["missingEvidence"]!!.contains("account"))
+        assertEquals("true", noSessionOut["simulatedOnly"])
+        assertTrue(facade.acceptedPaperEntryAudits().isEmpty())
+
+        // Start a fresh simulated paper session and step it to the end of the active series.
+        c.startOrLoadPaperSession()
+        c.paperRunToEnd()
+        val session = c.paperEngine!!.summary()
+        // Deterministic flat paper account fields; symbol/strategy/timestamp come from the stepped engine.
+        facade.toolBackend.activePaperSummary = {
+            session.copy(
+                initialEquity = 100_000.0, balance = 100_000.0, equity = 100_000.0,
+                realizedPnl = 0.0, unrealizedPnl = 0.0, equityReturnPct = 0.0,
+                highWaterMark = 100_000.0, maxDrawdownPct = 0.0, dailyPnlPct = 0.0, openExposure = 0.0,
+            )
+        }
         val denied = facade.invokeTool(
             AgentToolCall(
                 toolName = "RequestPaperEntry", agentId = "paper_trading_operator",
                 input = mapOf("symbol" to "EURUSD", "direction" to "LONG", "entry" to "1.10", "stopLoss" to "1.11", "takeProfit" to "1.12"),
                 requestedAtMs = 1_797_292_900_000L,
             ),
-            ToolExecutionContext(
-                permissions = setOf(ToolPermission.PAPER_REQUEST, ToolPermission.RISK_READ, ToolPermission.MARKET_DATA_READ),
-                nowMs = 1_797_292_900_000L, dataSources = setOf("synthetic-demo"),
-            ),
+            ToolExecutionContext(permissions = perms, nowMs = 1_797_292_900_000L, dataSources = setOf("synthetic-demo")),
         )
         assertTrue(denied is ToolResult.Success)
         val output = (denied as ToolResult.Success).output
         assertEquals("DENIED_RISK_ENGINE", output["decision"])
         assertEquals("BLOCKED", output["riskState"])
         assertEquals("true", output["simulatedOnly"])
+        assertTrue(facade.acceptedPaperEntryAudits().isEmpty())
 
         // Disabled user enablement blocks even a risk-valid simulated request.
         c.setP23PaperTradingEnabled(false)
         val disabled = facade.invokeTool(
             AgentToolCall(
                 toolName = "RequestPaperEntry", agentId = "paper_trading_operator",
-                input = mapOf("symbol" to "EURUSD", "direction" to "LONG", "entry" to "1.10", "stopLoss" to "1.095", "takeProfit" to "1.12"),
+                input = mapOf("symbol" to "EURUSD", "direction" to "LONG", "entry" to "1.10", "stopLoss" to "1.095", "takeProfit" to "1.12", "quantity" to "1000"),
                 requestedAtMs = 1_797_292_900_000L,
             ),
-            ToolExecutionContext(
-                permissions = setOf(ToolPermission.PAPER_REQUEST, ToolPermission.RISK_READ, ToolPermission.MARKET_DATA_READ),
-                nowMs = 1_797_292_900_000L, dataSources = setOf("synthetic-demo"),
-            ),
+            ToolExecutionContext(permissions = perms, nowMs = 1_797_292_900_000L, dataSources = setOf("synthetic-demo")),
         )
         assertTrue(disabled is ToolResult.Success)
         val out = (disabled as ToolResult.Success).output
@@ -212,5 +237,6 @@ class P23ControllerTest {
         assertEquals("DENIED_PAPER_TRADING_DISABLED", out["decision"])
         assertEquals("PASS", out["riskState"])
         assertEquals("true", out["simulatedOnly"])
+        assertTrue(facade.acceptedPaperEntryAudits().isEmpty())
     }
 }

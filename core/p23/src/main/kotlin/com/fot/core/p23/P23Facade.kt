@@ -27,6 +27,7 @@ import com.fot.core.p23.agent.ResearchMemoryStore
 import com.fot.core.p23.agent.ResearchRunCard
 import com.fot.core.p23.agent.ToolDescriptor
 import com.fot.core.p23.agent.ToolExecutionContext
+import com.fot.core.p23.agent.ToolExecutionScope
 import com.fot.core.p23.agent.ToolExecutor
 import com.fot.core.p23.agent.ToolResult
 import com.fot.core.p23.ai.AiAuditBuilder
@@ -85,6 +86,10 @@ import com.fot.core.p23.risk.RiskRequest
 import com.fot.core.p23.risk.SimulationRiskContextModel
 import com.fot.core.p23.storage.P23JsonStore
 import com.fot.core.p23.storage.StoreLoadResult
+import com.fot.core.p23.v4.BoundRiskDecision
+import com.fot.core.p23.v4.RiskAuditTrail
+import com.fot.core.p23.v4.RiskDecisionBoundary
+import com.fot.core.p23.v4.RiskEvaluationSnapshot
 import kotlinx.serialization.Serializable
 import java.io.File
 
@@ -276,28 +281,42 @@ class P23Facade(
                 val stop = call.input["stopLoss"]?.toDoubleOrNull() ?: error("stopLoss is invalid")
                 val target = call.input["takeProfit"]?.toDoubleOrNull() ?: error("takeProfit is invalid")
                 val qty = call.input["quantity"]?.toDoubleOrNull()
-                val series = toolBackend.currentSeries()
-                val riskEval = evaluatePaperRisk(symbol, direction, entry, stop, target, qty, series, nowMs())
+                // Authoritative final gate: fresh immutable V4 snapshot resolved at the execution
+                // boundary, immediately before any simulated entry decision is returned.
+                val scope = ToolExecutionScope.current() ?: error("Paper entry requires an active bounded tool execution scope.")
+                scope.requireActive()
+                val decision = finalPaperEntryDecision(symbol, direction, entry, stop, target, qty, nowMs())
+                val riskEval = decision.evaluation
                 val risk = riskEval.risk
+                val audit = decision.audit
+                val effectiveState = if (decision.verifiedBinding) risk.state else RiskState.UNKNOWN
                 val contextFields = mapOf(
                     "contextComplete" to riskEval.contextComplete.toString(),
                     "contextSource" to riskEval.contextSource,
                     "missingEvidence" to riskEval.missingEvidence.joinToString(",").ifBlank { "none" },
                     "assumptions" to riskEval.assumptions.joinToString(" "),
+                    "riskAuditId" to audit.evaluationId,
+                    "riskAuditFingerprint" to audit.contextFingerprint,
+                    "riskAuditPolicyVersion" to audit.policyVersion,
+                    "riskAuditEvaluatedAtMs" to audit.evaluatedAtMs.toString(),
+                    "riskAuditSnapshotBound" to decision.verifiedBinding.toString(),
                 )
-                if (risk.state != RiskState.PASS) {
+                scope.requireActive()
+                if (effectiveState != RiskState.PASS || !decision.allowsSimulatedEntry) {
+                    val reasons = risk.reasons + if (!decision.verifiedBinding) listOf("RISK_AUDIT_BINDING: risk audit snapshot binding verification failed.") else emptyList()
                     mapOf(
                         "decision" to "DENIED_RISK_ENGINE",
-                        "riskState" to risk.state.name,
-                        "reasons" to risk.reasons.joinToString("; "),
+                        "riskState" to effectiveState.name,
+                        "reasons" to reasons.joinToString("; "),
                         "simulatedOnly" to "true",
                     ) + contextFields
                 } else if (!toolBackend.paperTradingEnabled()) {
-                    mapOf("decision" to "DENIED_PAPER_TRADING_DISABLED", "riskState" to risk.state.name, "simulatedOnly" to "true") + contextFields
+                    mapOf("decision" to "DENIED_PAPER_TRADING_DISABLED", "riskState" to effectiveState.name, "simulatedOnly" to "true") + contextFields
                 } else {
+                    scope.mutate { recordAcceptedPaperEntry(audit) }
                     mapOf(
                         "decision" to "SIMULATED_PAPER_REQUEST_ACCEPTED",
-                        "riskState" to risk.state.name,
+                        "riskState" to effectiveState.name,
                         "riskRewardRatio" to (risk.riskRewardRatio?.toString() ?: "null"),
                         "recommendedQuantity" to (risk.recommendedQuantity?.toString() ?: "null"),
                         "simulatedOnly" to "true",
@@ -335,6 +354,44 @@ class P23Facade(
     /** Only public tool entry point: every call passes registry validation, permissions, allowlist, limits, timeout and audit. */
     fun invokeTool(call: AgentToolCall, context: ToolExecutionContext): ToolResult =
         toolRegistry.invoke(call, context, toolExecutor)
+
+    private val acceptedPaperEntryAudits = ArrayList<RiskAuditTrail>()
+
+    /** Audits of accepted simulated paper-entry intents; recorded only after the final bound risk gate allowed them. */
+    @Synchronized
+    fun acceptedPaperEntryAudits(): List<RiskAuditTrail> = acceptedPaperEntryAudits.toList()
+
+    @Synchronized
+    private fun recordAcceptedPaperEntry(audit: RiskAuditTrail) {
+        acceptedPaperEntryAudits.add(audit)
+        while (acceptedPaperEntryAudits.size > 500) acceptedPaperEntryAudits.removeAt(0)
+    }
+
+    /**
+     * Authoritative final paper-entry risk gate. Resolves one fresh immutable V4 risk snapshot at the
+     * exact execution boundary, proves the request symbol matches the active market series, then
+     * evaluates and audits that same snapshot. Missing or mismatched series/context fails closed.
+     */
+    private fun finalPaperEntryDecision(
+        symbol: String,
+        direction: Direction,
+        entry: Double,
+        stopLoss: Double,
+        takeProfit: Double,
+        quantity: Double?,
+        atMs: Long,
+    ): BoundRiskDecision {
+        val series = toolBackend.currentSeries()
+        val seriesIdentityMatches = series != null && series.symbol.equals(symbol, ignoreCase = true)
+        val context = if (seriesIdentityMatches) v4RiskContextFor(symbol, series, atMs) else null
+        val snapshot = RiskEvaluationSnapshot(
+            context = context,
+            request = RiskRequest(symbol, direction, entry, stopLoss, takeProfit, quantity),
+            policy = RiskPolicyConfig(),
+            evaluatedAtMs = atMs,
+        )
+        return RiskDecisionBoundary.evaluate(snapshot)
+    }
 
     init {
         loadConfig()
@@ -403,6 +460,30 @@ class P23Facade(
         return if (provider != null) provider(symbol, series, summary, atMs) else com.fot.core.p23.v4.V4RiskContextResolver.fromPaperSummary(symbol, series, summary, atMs)
     }
 
+    /**
+     * Resolves one fresh V4 risk context and returns the immutable snapshot with its bound evaluation
+     * and Risk Audit. The context provider is called exactly once per snapshot.
+     */
+    fun evaluateV4PaperRiskSnapshot(
+        symbol: String,
+        direction: Direction,
+        entry: Double?,
+        stopLoss: Double?,
+        takeProfit: Double?,
+        requestedQuantity: Double? = null,
+        series: MarketSeries? = null,
+        atMs: Long = nowMs(),
+        policy: RiskPolicyConfig = RiskPolicyConfig(),
+    ): BoundRiskDecision {
+        val snapshot = RiskEvaluationSnapshot(
+            context = v4RiskContextFor(symbol, series, atMs),
+            request = RiskRequest(symbol, direction, entry, stopLoss, takeProfit, requestedQuantity),
+            policy = policy,
+            evaluatedAtMs = atMs,
+        )
+        return RiskDecisionBoundary.evaluate(snapshot)
+    }
+
     /** Evaluates paper risk using the V4 dynamic risk context, never defaulting missing account context to PASS. */
     fun evaluateV4PaperRisk(
         symbol: String,
@@ -414,11 +495,10 @@ class P23Facade(
         series: MarketSeries? = null,
         atMs: Long = nowMs(),
         policy: RiskPolicyConfig = RiskPolicyConfig(),
-    ): RiskContextEvaluation = RiskContextEvaluator.evaluate(
-        context = v4RiskContextFor(symbol, series, atMs),
-        request = RiskRequest(symbol, direction, entry, stopLoss, takeProfit, requestedQuantity),
-        policy = policy,
-    )
+    ): RiskContextEvaluation = evaluateV4PaperRiskSnapshot(
+        symbol = symbol, direction = direction, entry = entry, stopLoss = stopLoss, takeProfit = takeProfit,
+        requestedQuantity = requestedQuantity, series = series, atMs = atMs, policy = policy,
+    ).evaluation
 
     /** Handled tool names in the in-process executor. Everything else is honestly NOT_CONFIGURED. */
     val executorConnectedTools: Set<String> = setOf(

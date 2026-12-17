@@ -373,13 +373,15 @@ class V4IntelligenceCoordinator(
         if (orderBookTool == null) warnings.add("GetOrderBook not invoked for non-synthetic source: no configured complete order-book provider for this feed.")
         val indicatorsTool = callTool("chart_intelligence_analyst", "GetAvailableIndicators", emptyMap(), setOf(feedSource))
 
-        val riskContext: RiskContext? = facade.v4RiskContextFor(series.symbol, series, started)
+        // Early analysis context used only for tick alignment / cost assumptions. The final risk
+        // boundary below resolves its own fresh immutable snapshot.
+        val analysisRiskContext: RiskContext? = facade.v4RiskContextFor(series.symbol, series, started)
         val baseSignals = runCatching { SharedStrategyEvaluator.evaluateSeries(baseStrategy, series.candles) }.getOrNull().orEmpty()
         val lastSignal = baseSignals.lastOrNull()
         val atr = runCatching {
             IndicatorRegistry.compute("atr", IndicatorInput(series.candles, mapOf("period" to 14.0)))?.output("atr")?.lastOrNull()
         }.getOrNull()
-        val tickStep = riskContext?.instrument?.tickSize?.takeIf { it.isFinite() && it > 0.0 }
+        val tickStep = analysisRiskContext?.instrument?.tickSize?.takeIf { it.isFinite() && it > 0.0 }
         fun align(price: Double): Double = if (tickStep != null) RiskContextEvaluator.alignToStep(price, tickStep) else price
         val entryPrice = series.candles.lastOrNull()?.close?.let(::align)
         val direction = when {
@@ -557,7 +559,7 @@ class V4IntelligenceCoordinator(
 
         val firstMs = series.candles.firstOrNull()?.openTimeEpochMs ?: started
         val lastMs = series.candles.lastOrNull()?.openTimeEpochMs ?: started
-        val riskCosts = riskContext?.costModel?.costs
+        val riskCosts = analysisRiskContext?.costModel?.costs
         val baseParams = mapOf(
             "strategy" to baseStrategy.id, "version" to baseStrategy.version,
             "stopRule" to baseStrategy.stopRule.toString(), "targetRule" to baseStrategy.targetRule.toString(),
@@ -578,7 +580,7 @@ class V4IntelligenceCoordinator(
                 spreadTicks = riskCosts?.spreadTicks, tickSize = riskCosts?.tickSize,
                 commissionPerUnit = riskCosts?.commissionPerUnit, commissionPerTrade = riskCosts?.commissionPerTrade,
                 slippagePct = riskCosts?.slippagePct, swapPerBar = riskCosts?.swapPerBar,
-                latencyBars = riskCosts?.latencyBars, source = riskContext?.costModel?.source.orEmpty(),
+                latencyBars = riskCosts?.latencyBars, source = analysisRiskContext?.costModel?.source.orEmpty(),
             ),
             riskLimits = mapOf(
                 "maxRiskPerTradePct" to policy.maxRiskPerTradePct, "maxDailyLossPct" to policy.maxDailyLossPct,
@@ -648,7 +650,7 @@ class V4IntelligenceCoordinator(
         val oosMaxDrawdownPct = recordMetrics["candidate.oos.maxDrawdownPct"]
         val fullExpectancyR = recordMetrics["candidate.expectancyR"] ?: backtest?.metrics?.expectancyR
         val overfitWarning = series.isSynthetic || oosWindows < 1 || oosTrades < 10
-        val costsModelled = experimentSpec.costModel.isComplete() && riskContext?.costModel != null
+        val costsModelled = experimentSpec.costModel.isComplete() && analysisRiskContext?.costModel != null
         val criticProposal = CriticProposal(
             proposalId = legacyHypothesis?.id ?: activeHypothesis?.hypothesisId ?: "no-hypothesis",
             subject = "${baseStrategy.id}@${baseStrategy.version} on ${series.symbol} ${series.timeframe.label}",
@@ -807,22 +809,30 @@ class V4IntelligenceCoordinator(
         val paperReadTool = callTool("risk_analyst", "InspectPaperPosition", mapOf("symbol" to series.symbol))
         if (riskTool is ToolResult.Failure) warnings.add("Risk policy tool failed: ${riskTool.code}.")
         if (paperReadTool is ToolResult.Failure) warnings.add("Paper position tool failed: ${paperReadTool.code}.")
-        val finalRiskEval = facade.evaluateV4PaperRisk(
+        // One immutable point-in-time snapshot resolved at the final risk boundary: evaluation and
+        // Risk Audit consume exactly this context, request, policy and timestamp.
+        val finalRiskDecision = facade.evaluateV4PaperRiskSnapshot(
             symbol = series.symbol, direction = direction ?: Direction.NEUTRAL,
             entry = entryPrice, stopLoss = stop, takeProfit = target,
             series = series, atMs = nowMs(), policy = policy,
         )
-        val riskAudit = RiskAuditBuilder.build(finalRiskEval, riskContext, policy, nowMs())
-        val riskEvaluation = finalRiskEval.risk
-        if (!riskAudit.verifyPrecedence()) warnings.add("Risk audit precedence verification failed; treated as unsafe UNKNOWN.")
-        if (riskContext?.account == null) warnings.add("V4 dynamic risk context has no active simulated paper session account for ${series.symbol}; risk state=${riskEvaluation.state.name} (fail-closed). Risk Run Card context never defaulted to PASS.")
+        val finalRiskEval = finalRiskDecision.evaluation
+        val riskAudit = finalRiskDecision.audit
+        val finalRiskContext = finalRiskDecision.snapshot.context
+        val riskBindingVerified = finalRiskDecision.verifiedBinding && riskAudit.verifyPrecedence()
+        if (!riskBindingVerified) warnings.add("Risk audit snapshot binding/precedence verification failed; treated as unsafe UNKNOWN.")
+        val riskEvaluation = if (riskBindingVerified) finalRiskEval.risk else finalRiskEval.risk.copy(
+            state = RiskState.UNKNOWN,
+            reasons = finalRiskEval.risk.reasons + "RISK_AUDIT_BINDING: risk audit snapshot binding verification failed; fail-closed UNKNOWN.",
+        )
+        if (finalRiskContext?.account == null) warnings.add("V4 dynamic risk context has no active simulated paper session account for ${series.symbol}; risk state=${riskEvaluation.state.name} (fail-closed). Risk Run Card context never defaulted to PASS.")
         limitations.add("Risk context is paper-simulation only; missing/mismatched paper session leaves risk UNKNOWN.")
         limitations.add("No live-money or broker execution exists; only simulated paper requests are possible on exact Risk PASS.")
         evidenceList.add(
             evidence(
                 "risk-1", "Deterministic RiskEngine + V4RiskContextResolver", "${riskEvaluation.policyVersion} / ${V4RiskContextResolver.SOURCE}",
-                lastClosedMs, nowMs(), "point-in-time risk inputs; paper session summary",
-                if (riskContext?.feedStatus == "SYNTHETIC") DataQualityState.SYNTHETIC else quality,
+                lastClosedMs, riskAudit.evaluatedAtMs, "point-in-time risk inputs; paper session summary",
+                if (finalRiskContext?.feedStatus == "SYNTHETIC") DataQualityState.SYNTHETIC else quality,
                 riskAudit.contextSource,
                 "finalState=${riskEvaluation.state.name}; missing=${finalRiskEval.missingEvidence.joinToString(",").ifBlank { "none" }}; blockers=${finalRiskEval.blockers.joinToString("; ").ifBlank { "none" }}; contextComplete=${finalRiskEval.contextComplete}; reasons=${riskEvaluation.reasons.joinToString("; ").take(240)}",
                 "Invalidated on every cycle or any account/context/feed/cost change; precedence BLOCKED > UNKNOWN > WARNING > PASS; AI cannot override.",
@@ -832,7 +842,7 @@ class V4IntelligenceCoordinator(
                     RiskState.UNKNOWN -> EvidenceType.MISSING
                     RiskState.WARNING -> EvidenceType.CONTEXTUAL
                 },
-                listOf("Risk context dynamicPaperAccount=${riskContext?.account != null}; simulationOnly=true; costs are explicit model assumptions."),
+                listOf("Risk context dynamicPaperAccount=${finalRiskContext?.account != null}; simulationOnly=true; costs are explicit model assumptions."),
             ),
         )
 
@@ -971,7 +981,7 @@ class V4IntelligenceCoordinator(
                 summary = "Policy ${policyOutput["policyVersion"] ?: riskEvaluation.policyVersion}; V4 dynamic risk state=${riskEvaluation.state.name}; missing=${finalRiskEval.missingEvidence.joinToString(",").ifBlank { "none" }}; contextComplete=${finalRiskEval.contextComplete}. Risk Engine has final veto; analyst has no override authority.",
                 verdict = riskEvaluation.state.name,
                 metrics = mapOf("riskState" to riskEvaluation.state.name, "policyVersion" to riskEvaluation.policyVersion, "contextComplete" to finalRiskEval.contextComplete.toString(), "paperSummary" to paperOutput["summary"].orEmpty().take(120)),
-                specialistWarnings = riskEvaluation.warnings + if (riskContext?.account == null) listOf("No active matching simulated paper session; account context missing -> UNKNOWN.") else emptyList(),
+                specialistWarnings = riskEvaluation.warnings + if (finalRiskContext?.account == null) listOf("No active matching simulated paper session; account context missing -> UNKNOWN.") else emptyList(),
                 evidenceRefs = listOf("risk-1"), notes = listOf("Risk evaluation is deterministic and authoritative; AI cannot modify or bypass it."),
             ),
             makeSpecialist(
@@ -1104,7 +1114,7 @@ class V4IntelligenceCoordinator(
                 engineVersion = "${SharedExecutionResult.ENGINE_VERSION} / FOT-V4-cycle/1",
                 modelIdentity = "NOT_CONFIGURED (deterministic FOT engines used; external model not authoritative)",
                 configurationHash = configHash,
-                costsAndAssumptions = (riskContext?.costModel?.let { "${it.source}: ${it.costs}" } ?: "Risk cost model missing; no cost assumption applied.") + " | " + finalRiskEval.assumptions.joinToString(" | "),
+                costsAndAssumptions = (finalRiskContext?.costModel?.let { "${it.source}: ${it.costs}" } ?: "Risk cost model missing; no cost assumption applied.") + " | " + finalRiskEval.assumptions.joinToString(" | "),
                 startedAtMs = started,
                 finishedAtMs = finished,
                 resultMetrics = metricsForCard,
@@ -1371,10 +1381,11 @@ class V4IntelligenceCoordinator(
     ): V4CycleReport {
         check(stateMachine.transition(CycleState.ANALYZING, "Data quality failed; analysis replaced by fail-closed abstain"))
         val qualityReport = dataset.qualityReport
-        val baseRiskEval = facade.evaluateV4PaperRisk(series.symbol, Direction.NEUTRAL, null, null, null, series = series, atMs = started)
-        val riskContext: RiskContext? = facade.v4RiskContextFor(series.symbol, series, started)
+        val riskDecision = facade.evaluateV4PaperRiskSnapshot(series.symbol, Direction.NEUTRAL, null, null, null, series = series, atMs = started)
+        val baseRiskEval = riskDecision.evaluation
+        val riskContext: RiskContext? = riskDecision.snapshot.context
         val policy = RiskPolicyConfig()
-        val riskAudit = RiskAuditBuilder.build(baseRiskEval, riskContext, policy, nowMs())
+        val riskAudit = riskDecision.audit
         val riskEvaluation = baseRiskEval.risk
         // Ensure state machine still visits critic/risk/decision states in order before persistence.
         check(stateMachine.transition(CycleState.CRITIC_REVIEW, "Critic not run: data quality gate failed; abstain"))
