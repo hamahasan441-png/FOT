@@ -43,7 +43,7 @@ class PaperTradingTest {
         riskPolicy: PaperRiskPolicy = PaperRiskPolicy(),
         positionManagement: PositionManagement = PositionManagement(),
         startIndex: Int = 0,
-        onSnapshot: ((PaperEngineSnapshot) -> Unit)? = null,
+        onSnapshot: ((PaperEngineSnapshot) -> Boolean)? = null,
         restored: PaperEngineSnapshot? = null,
     ): PaperTradingEngine = PaperTradingEngine(
         strategy = strategy,

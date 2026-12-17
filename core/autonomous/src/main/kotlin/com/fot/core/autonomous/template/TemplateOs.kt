@@ -121,6 +121,9 @@ class TemplateOsService(
         for ((_, snapshot) in candidates) {
             val id = snapshot.templateId
             if (!visited.add(id)) continue
+            // The newest snapshot is the user's latest intent. A DELETE event must be honored so a
+            // deleted template is not resurrected on restart; undoLastChange can still restore it explicitly.
+            if (snapshot.source == "DELETE") continue
             if (id.startsWith("builtin.") || id.startsWith("ai.draft.")) continue
             if (repository.find(id) != null) continue
             val restored = snapshot.template.copy(

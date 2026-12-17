@@ -453,7 +453,7 @@ class ChartTemplateRepository(
         private set
     var lastPersistWarning: String? = null
         private set
-    private var persistBlockedByUnbackedCorrupt = false
+    private var persistBlockedReason: String? = null
 
     init {
         resetBuiltIns()
@@ -495,16 +495,23 @@ class ChartTemplateRepository(
             backupBeforeOverwrite(f)
             return
         }
-        if (decoded.schemaVersion > 1) {
+        val rootSchemaNewer = decoded.schemaVersion > 1
+        if (rootSchemaNewer) {
             lastLoadWarning = "Template store schema ${decoded.schemaVersion} is newer than supported; using built-in defaults for unknown entries."
-            backupBeforeOverwrite(f)
+            val backedUp = backupBeforeOverwrite(f)
+            if (backedUp) {
+                persistBlockedReason = "contains schema ${decoded.schemaVersion} newer than supported schema 1; writes are blocked to protect newer data."
+                lastLoadWarning = listOfNotNull(lastLoadWarning, "Original file backed up to $lastBackupPath.").joinToString(" ")
+            }
         }
         var skipped = 0
+        var futureSkipped = 0
         decoded.templates.forEach { stored ->
             val candidate = when {
                 stored.schemaVersion == ChartTemplateDefaults.CURRENT_SCHEMA_VERSION -> stored
                 isUnknownFuture(stored) -> {
                     skipped++
+                    futureSkipped++
                     return@forEach
                 }
                 stored.schemaVersion < ChartTemplateDefaults.CURRENT_SCHEMA_VERSION && stored.schemaVersion >= 0 ->
@@ -521,8 +528,20 @@ class ChartTemplateRepository(
                 skipped++
             }
         }
-        if (skipped > 0 && decoded.schemaVersion <= 1) {
+        if (skipped > 0 && !rootSchemaNewer) {
             lastLoadWarning = listOfNotNull(lastLoadWarning, "$skipped stored template entry(ies) were invalid or from a newer schema and were skipped.").joinToString(" ")
+            if (futureSkipped > 0) {
+                val backedUp = backupBeforeOverwrite(f)
+                if (backedUp) {
+                    persistBlockedReason = "contains $futureSkipped template entry(ies) from a newer schema; writes are blocked to protect newer data."
+                    lastLoadWarning = listOfNotNull(lastLoadWarning, "Future-schema entries preserved in backup $lastBackupPath.").joinToString(" ")
+                }
+            } else {
+                val backedUp = backupBeforeOverwrite(f)
+                if (backedUp) {
+                    lastLoadWarning = listOfNotNull(lastLoadWarning, "Skipped entries preserved in backup $lastBackupPath.").joinToString(" ")
+                }
+            }
         }
         if (decoded.defaultTemplateId != null && templates.containsKey(decoded.defaultTemplateId)) {
             defaultTemplateId = decoded.defaultTemplateId
@@ -532,8 +551,8 @@ class ChartTemplateRepository(
     }
 
     /** Copies the unreadable/unsupported template file before any later write can replace it. */
-    private fun backupBeforeOverwrite(f: File) {
-        if (lastBackupPath != null) return
+    private fun backupBeforeOverwrite(f: File): Boolean {
+        if (lastBackupPath != null) return true
         val parent = f.parentFile
         val base = "${f.name}.corrupt-${System.currentTimeMillis()}"
         var backup = File(parent, base)
@@ -545,13 +564,14 @@ class ChartTemplateRepository(
         }.getOrDefault(false)
         if (ok) {
             lastBackupPath = backup.absolutePath
-        } else {
-            persistBlockedByUnbackedCorrupt = true
-            lastLoadWarning = listOfNotNull(
-                lastLoadWarning,
-                "Could not back up the unreadable template store; writes are blocked to protect the original file.",
-            ).joinToString(" ")
+            return true
         }
+        persistBlockedReason = "has an unreadable original without a backup; writes are blocked."
+        lastLoadWarning = listOfNotNull(
+            lastLoadWarning,
+            "Could not back up the unreadable template store; writes are blocked to protect the original file.",
+        ).joinToString(" ")
+        return false
     }
 
     private fun isUnknownFuture(template: ChartTemplate): Boolean =
@@ -560,8 +580,9 @@ class ChartTemplateRepository(
     private fun persist(): Boolean {
         lastPersistWarning = null
         val f = file ?: return true
-        if (persistBlockedByUnbackedCorrupt) {
-            lastPersistWarning = "${f.name} has an unreadable original without a backup; writes are blocked."
+        val blocked = persistBlockedReason
+        if (blocked != null) {
+            lastPersistWarning = "${f.name} $blocked"
             return false
         }
         return runCatching {
@@ -815,6 +836,9 @@ class ChartTemplateRepository(
     }
 
     fun importTemplate(jsonText: String): TemplateOutcome<ChartTemplate> {
+        if (jsonText.length > MAX_IMPORT_CHARS) {
+            return TemplateOutcome.Error("IMPORT_TOO_LARGE", "Template JSON is ${jsonText.length} characters; limit is $MAX_IMPORT_CHARS.")
+        }
         val migrated = runCatching { ChartTemplateMigrations.migrate(jsonText) }
             .getOrElse { return TemplateOutcome.Error("INVALID_JSON", it.message ?: "Invalid template JSON") }
         val decoded = runCatching { json.decodeFromString(ChartTemplate.serializer(), migrated) }
@@ -846,6 +870,7 @@ class ChartTemplateRepository(
 
     companion object {
         const val DEFAULT_TEMPLATE_ID = "builtin.clean_price_action"
+        const val MAX_IMPORT_CHARS = 256 * 1024
         private val ID_REGEX = Regex("^[a-z0-9][a-z0-9._-]{2,63}$")
     }
 }

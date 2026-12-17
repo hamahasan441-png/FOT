@@ -459,7 +459,7 @@ class AutonomousOrchestrator(
         riskPolicy: PaperRiskPolicy = PaperRiskPolicy(),
         startIndex: Int = 0,
         restored: PaperEngineSnapshot? = null,
-        onSnapshot: ((PaperEngineSnapshot) -> Unit)? = null,
+        onSnapshot: ((PaperEngineSnapshot) -> Boolean)? = null,
     ): PaperTradingEngine = PaperTradingEngine(
         strategy = strategy,
         candles = series.candles,

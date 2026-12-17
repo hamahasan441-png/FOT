@@ -151,6 +151,17 @@ class HardeningRiskTest {
         assertEquals(RiskState.BLOCKED, blocked.state)
     }
 
+    @Test fun explicit_requested_quantity_reports_actual_risk_amount_not_full_budget() {
+        val pass = RiskEngine.evaluate(validInput().copy(requestedQuantity = 100.0))
+        assertEquals(RiskState.PASS, pass.state)
+        assertEquals(200.0, pass.riskAmount!!, 1e-9)
+
+        val blocked = RiskEngine.evaluate(validInput().copy(requestedQuantity = 600.0))
+        assertEquals(RiskState.BLOCKED, blocked.state)
+        assertEquals(1_200.0, blocked.riskAmount!!, 1e-9)
+        assertTrue(blocked.reasons.any { it.contains("MAX_RISK_PER_TRADE") })
+    }
+
     @Test fun new_session_defaults_to_100_percent_exposure_and_legacy_policy_migrates_explicitly() {
         val base = validInput().copy(
             maxExposurePct = RiskInput().maxExposurePct,

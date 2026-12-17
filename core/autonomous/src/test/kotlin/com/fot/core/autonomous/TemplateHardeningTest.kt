@@ -147,6 +147,29 @@ class TemplateHardeningTest {
         dir.deleteRecursively()
     }
 
+    @Test fun deletedUserTemplateIsNotResurrectedOnRestartAndCanStillBeUndone() {
+        val dir = P22TestFixtures.tempDir("fot-template-delete-restart")
+        val repoFile = File(dir, "chart_templates.json")
+        val osFile = File(dir, "template_os.json")
+        val repo = ChartTemplateRepository(repoFile) { P22TestFixtures.AS_OF }
+        val os = TemplateOsService(repo, osFile) { P22TestFixtures.AS_OF }
+        val created = (os.create("Delete Me Persistently", "User-owned", "builtin.quant_flow") as TemplateOutcome.Ok).value
+        assertTrue(os.edit(created.id, "Edit before delete") { it.copy(description = "Edited") } is TemplateOutcome.Ok)
+        assertTrue(os.delete(created.id, confirmed = true) is TemplateOutcome.Ok)
+        assertNull(repo.find(created.id))
+
+        // A restart must honor the user's delete. History remains available for an explicit undo.
+        val repoReloaded = ChartTemplateRepository(repoFile) { P22TestFixtures.AS_OF }
+        val osReloaded = TemplateOsService(repoReloaded, osFile) { P22TestFixtures.AS_OF }
+        assertNull("deleted template must stay deleted after restart", osReloaded.find(created.id))
+        assertTrue(osReloaded.lastLoadWarning.orEmpty().contains("Recovered user template '${created.id}'").not())
+        assertTrue(osReloaded.versions(created.id).any { it.source == "DELETE" })
+        assertTrue(osReloaded.undoLastChange(created.id) is TemplateOutcome.Ok)
+        assertNotNull(osReloaded.find(created.id))
+        assertTrue(osReloaded.find(created.id)!!.isBuiltIn.not())
+        dir.deleteRecursively()
+    }
+
     @Test fun templateOsHistoryWriteFailureRollsBackTemplateEditAndReturnsError() {
         val dir = P22TestFixtures.tempDir("fot-template-os-writefail")
         val repoFile = File(dir, "chart_templates.json")

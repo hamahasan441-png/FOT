@@ -1,0 +1,666 @@
+{
+  "results": [
+    {
+      "source": {
+        "path": "/tmp/osv-runtime/gradle.lockfile",
+        "type": "lockfile"
+      },
+      "packages": [
+        {
+          "package": {
+            "name": "androidx.activity:activity",
+            "version": "1.12.4",
+            "ecosystem": "Maven",
+            "purl": "pkg:maven/androidx.activity/activity@1.12.4"
+          }
+        },
+        {
+          "package": {
+            "name": "androidx.activity:activity-compose",
+            "version": "1.12.4",
+            "ecosystem": "Maven",
+            "purl": "pkg:maven/androidx.activity/activity-compose@1.12.4"
+          }
+        },
+        {
+          "package": {
+            "name": "androidx.activity:activity-ktx",
+            "version": "1.12.4",
+            "ecosystem": "Maven",
+            "purl": "pkg:maven/androidx.activity/activity-ktx@1.12.4"
+          }
+        },
+        {
+          "package": {
+            "name": "androidx.annotation:annotation-experimental",
+            "version": "1.4.1",
+            "ecosystem": "Maven",
+            "purl": "pkg:maven/androidx.annotation/annotation-experimental@1.4.1"
+          }
+        },
+        {
+          "package": {
+            "name": "androidx.annotation:annotation-jvm",
+            "version": "1.10.0",
+            "ecosystem": "Maven",
+            "purl": "pkg:maven/androidx.annotation/annotation-jvm@1.10.0"
+          }
+        },
+        {
+          "package": {
+            "name": "androidx.arch.core:core-common",
+            "version": "2.2.0",
+            "ecosystem": "Maven",
+            "purl": "pkg:maven/androidx.arch.core/core-common@2.2.0"
+          }
+        },
+        {
+          "package": {
+            "name": "androidx.arch.core:core-runtime",
+            "version": "2.2.0",
+            "ecosystem": "Maven",
+            "purl": "pkg:maven/androidx.arch.core/core-runtime@2.2.0"
+          }
+        },
+        {
+          "package": {
+            "name": "androidx.autofill:autofill",
+            "version": "1.0.0",
+            "ecosystem": "Maven",
+            "purl": "pkg:maven/androidx.autofill/autofill@1.0.0"
+          }
+        },
+        {
+          "package": {
+            "name": "androidx.collection:collection-jvm",
+            "version": "1.5.0",
+            "ecosystem": "Maven",
+            "purl": "pkg:maven/androidx.collection/collection-jvm@1.5.0"
+          }
+        },
+        {
+          "package": {
+            "name": "androidx.collection:collection-ktx",
+            "version": "1.5.0",
+            "ecosystem": "Maven",
+            "purl": "pkg:maven/androidx.collection/collection-ktx@1.5.0"
+          }
+        },
+        {
+          "package": {
+            "name": "androidx.compose.animation:animation-android",
+            "version": "1.11.1",
+            "ecosystem": "Maven",
+            "purl": "pkg:maven/androidx.compose.animation/animation-android@1.11.1"
+          }
+        },
+        {
+          "package": {
+            "name": "androidx.compose.animation:animation-core-android",
+            "version": "1.11.1",
+            "ecosystem": "Maven",
+            "purl": "pkg:maven/androidx.compose.animation/animation-core-android@1.11.1"
+          }
+        },
+        {
+          "package": {
+            "name": "androidx.compose.foundation:foundation-android",
+            "version": "1.11.1",
+            "ecosystem": "Maven",
+            "purl": "pkg:maven/androidx.compose.foundation/foundation-android@1.11.1"
+          }
+        },
+        {
+          "package": {
+            "name": "androidx.compose.foundation:foundation-layout-android",
+            "version": "1.11.1",
+            "ecosystem": "Maven",
+            "purl": "pkg:maven/androidx.compose.foundation/foundation-layout-android@1.11.1"
+          }
+        },
+        {
+          "package": {
+            "name": "androidx.compose.material3:material3-android",
+            "version": "1.4.0",
+            "ecosystem": "Maven",
+            "purl": "pkg:maven/androidx.compose.material3/material3-android@1.4.0"
+          }
+        },
+        {
+          "package": {
+            "name": "androidx.compose.material:material-ripple-android",
+            "version": "1.10.0",
+            "ecosystem": "Maven",
+            "purl": "pkg:maven/androidx.compose.material/material-ripple-android@1.10.0"
+          }
+        },
+        {
+          "package": {
+            "name": "androidx.compose.runtime:runtime-android",
+            "version": "1.11.1",
+            "ecosystem": "Maven",
+            "purl": "pkg:maven/androidx.compose.runtime/runtime-android@1.11.1"
+          }
+        },
+        {
+          "package": {
+            "name": "androidx.compose.runtime:runtime-annotation-android",
+            "version": "1.11.1",
+            "ecosystem": "Maven",
+            "purl": "pkg:maven/androidx.compose.runtime/runtime-annotation-android@1.11.1"
+          }
+        },
+        {
+          "package": {
+            "name": "androidx.compose.runtime:runtime-retain-android",
+            "version": "1.11.1",
+            "ecosystem": "Maven",
+            "purl": "pkg:maven/androidx.compose.runtime/runtime-retain-android@1.11.1"
+          }
+        },
+        {
+          "package": {
+            "name": "androidx.compose.runtime:runtime-saveable-android",
+            "version": "1.11.1",
+            "ecosystem": "Maven",
+            "purl": "pkg:maven/androidx.compose.runtime/runtime-saveable-android@1.11.1"
+          }
+        },
+        {
+          "package": {
+            "name": "androidx.compose.ui:ui-android",
+            "version": "1.11.1",
+            "ecosystem": "Maven",
+            "purl": "pkg:maven/androidx.compose.ui/ui-android@1.11.1"
+          }
+        },
+        {
+          "package": {
+            "name": "androidx.compose.ui:ui-geometry-android",
+            "version": "1.11.1",
+            "ecosystem": "Maven",
+            "purl": "pkg:maven/androidx.compose.ui/ui-geometry-android@1.11.1"
+          }
+        },
+        {
+          "package": {
+            "name": "androidx.compose.ui:ui-graphics-android",
+            "version": "1.11.1",
+            "ecosystem": "Maven",
+            "purl": "pkg:maven/androidx.compose.ui/ui-graphics-android@1.11.1"
+          }
+        },
+        {
+          "package": {
+            "name": "androidx.compose.ui:ui-text-android",
+            "version": "1.11.1",
+            "ecosystem": "Maven",
+            "purl": "pkg:maven/androidx.compose.ui/ui-text-android@1.11.1"
+          }
+        },
+        {
+          "package": {
+            "name": "androidx.compose.ui:ui-tooling-android",
+            "version": "1.11.1",
+            "ecosystem": "Maven",
+            "purl": "pkg:maven/androidx.compose.ui/ui-tooling-android@1.11.1"
+          }
+        },
+        {
+          "package": {
+            "name": "androidx.compose.ui:ui-tooling-data-android",
+            "version": "1.11.1",
+            "ecosystem": "Maven",
+            "purl": "pkg:maven/androidx.compose.ui/ui-tooling-data-android@1.11.1"
+          }
+        },
+        {
+          "package": {
+            "name": "androidx.compose.ui:ui-tooling-preview-android",
+            "version": "1.11.1",
+            "ecosystem": "Maven",
+            "purl": "pkg:maven/androidx.compose.ui/ui-tooling-preview-android@1.11.1"
+          }
+        },
+        {
+          "package": {
+            "name": "androidx.compose.ui:ui-unit-android",
+            "version": "1.11.1",
+            "ecosystem": "Maven",
+            "purl": "pkg:maven/androidx.compose.ui/ui-unit-android@1.11.1"
+          }
+        },
+        {
+          "package": {
+            "name": "androidx.compose.ui:ui-util-android",
+            "version": "1.11.1",
+            "ecosystem": "Maven",
+            "purl": "pkg:maven/androidx.compose.ui/ui-util-android@1.11.1"
+          }
+        },
+        {
+          "package": {
+            "name": "androidx.concurrent:concurrent-futures",
+            "version": "1.1.0",
+            "ecosystem": "Maven",
+            "purl": "pkg:maven/androidx.concurrent/concurrent-futures@1.1.0"
+          }
+        },
+        {
+          "package": {
+            "name": "androidx.core:core",
+            "version": "1.17.0",
+            "ecosystem": "Maven",
+            "purl": "pkg:maven/androidx.core/core@1.17.0"
+          }
+        },
+        {
+          "package": {
+            "name": "androidx.core:core-ktx",
+            "version": "1.17.0",
+            "ecosystem": "Maven",
+            "purl": "pkg:maven/androidx.core/core-ktx@1.17.0"
+          }
+        },
+        {
+          "package": {
+            "name": "androidx.core:core-viewtree",
+            "version": "1.0.0",
+            "ecosystem": "Maven",
+            "purl": "pkg:maven/androidx.core/core-viewtree@1.0.0"
+          }
+        },
+        {
+          "package": {
+            "name": "androidx.customview:customview-poolingcontainer",
+            "version": "1.0.0",
+            "ecosystem": "Maven",
+            "purl": "pkg:maven/androidx.customview/customview-poolingcontainer@1.0.0"
+          }
+        },
+        {
+          "package": {
+            "name": "androidx.documentfile:documentfile",
+            "version": "1.0.0",
+            "ecosystem": "Maven",
+            "purl": "pkg:maven/androidx.documentfile/documentfile@1.0.0"
+          }
+        },
+        {
+          "package": {
+            "name": "androidx.dynamicanimation:dynamicanimation",
+            "version": "1.0.0",
+            "ecosystem": "Maven",
+            "purl": "pkg:maven/androidx.dynamicanimation/dynamicanimation@1.0.0"
+          }
+        },
+        {
+          "package": {
+            "name": "androidx.emoji2:emoji2",
+            "version": "1.4.0",
+            "ecosystem": "Maven",
+            "purl": "pkg:maven/androidx.emoji2/emoji2@1.4.0"
+          }
+        },
+        {
+          "package": {
+            "name": "androidx.graphics:graphics-path",
+            "version": "1.0.1",
+            "ecosystem": "Maven",
+            "purl": "pkg:maven/androidx.graphics/graphics-path@1.0.1"
+          }
+        },
+        {
+          "package": {
+            "name": "androidx.interpolator:interpolator",
+            "version": "1.0.0",
+            "ecosystem": "Maven",
+            "purl": "pkg:maven/androidx.interpolator/interpolator@1.0.0"
+          }
+        },
+        {
+          "package": {
+            "name": "androidx.legacy:legacy-support-core-utils",
+            "version": "1.0.0",
+            "ecosystem": "Maven",
+            "purl": "pkg:maven/androidx.legacy/legacy-support-core-utils@1.0.0"
+          }
+        },
+        {
+          "package": {
+            "name": "androidx.lifecycle:lifecycle-common-java8",
+            "version": "2.9.4",
+            "ecosystem": "Maven",
+            "purl": "pkg:maven/androidx.lifecycle/lifecycle-common-java8@2.9.4"
+          }
+        },
+        {
+          "package": {
+            "name": "androidx.lifecycle:lifecycle-common-jvm",
+            "version": "2.9.4",
+            "ecosystem": "Maven",
+            "purl": "pkg:maven/androidx.lifecycle/lifecycle-common-jvm@2.9.4"
+          }
+        },
+        {
+          "package": {
+            "name": "androidx.lifecycle:lifecycle-livedata",
+            "version": "2.9.4",
+            "ecosystem": "Maven",
+            "purl": "pkg:maven/androidx.lifecycle/lifecycle-livedata@2.9.4"
+          }
+        },
+        {
+          "package": {
+            "name": "androidx.lifecycle:lifecycle-livedata-core",
+            "version": "2.9.4",
+            "ecosystem": "Maven",
+            "purl": "pkg:maven/androidx.lifecycle/lifecycle-livedata-core@2.9.4"
+          }
+        },
+        {
+          "package": {
+            "name": "androidx.lifecycle:lifecycle-livedata-core-ktx",
+            "version": "2.9.4",
+            "ecosystem": "Maven",
+            "purl": "pkg:maven/androidx.lifecycle/lifecycle-livedata-core-ktx@2.9.4"
+          }
+        },
+        {
+          "package": {
+            "name": "androidx.lifecycle:lifecycle-process",
+            "version": "2.9.4",
+            "ecosystem": "Maven",
+            "purl": "pkg:maven/androidx.lifecycle/lifecycle-process@2.9.4"
+          }
+        },
+        {
+          "package": {
+            "name": "androidx.lifecycle:lifecycle-runtime-android",
+            "version": "2.9.4",
+            "ecosystem": "Maven",
+            "purl": "pkg:maven/androidx.lifecycle/lifecycle-runtime-android@2.9.4"
+          }
+        },
+        {
+          "package": {
+            "name": "androidx.lifecycle:lifecycle-runtime-compose-android",
+            "version": "2.9.4",
+            "ecosystem": "Maven",
+            "purl": "pkg:maven/androidx.lifecycle/lifecycle-runtime-compose-android@2.9.4"
+          }
+        },
+        {
+          "package": {
+            "name": "androidx.lifecycle:lifecycle-runtime-ktx-android",
+            "version": "2.9.4",
+            "ecosystem": "Maven",
+            "purl": "pkg:maven/androidx.lifecycle/lifecycle-runtime-ktx-android@2.9.4"
+          }
+        },
+        {
+          "package": {
+            "name": "androidx.lifecycle:lifecycle-viewmodel",
+            "version": "2.9.4",
+            "ecosystem": "Maven",
+            "purl": "pkg:maven/androidx.lifecycle/lifecycle-viewmodel@2.9.4"
+          }
+        },
+        {
+          "package": {
+            "name": "androidx.lifecycle:lifecycle-viewmodel-android",
+            "version": "2.9.4",
+            "ecosystem": "Maven",
+            "purl": "pkg:maven/androidx.lifecycle/lifecycle-viewmodel-android@2.9.4"
+          }
+        },
+        {
+          "package": {
+            "name": "androidx.lifecycle:lifecycle-viewmodel-ktx",
+            "version": "2.9.4",
+            "ecosystem": "Maven",
+            "purl": "pkg:maven/androidx.lifecycle/lifecycle-viewmodel-ktx@2.9.4"
+          }
+        },
+        {
+          "package": {
+            "name": "androidx.lifecycle:lifecycle-viewmodel-savedstate-android",
+            "version": "2.9.4",
+            "ecosystem": "Maven",
+            "purl": "pkg:maven/androidx.lifecycle/lifecycle-viewmodel-savedstate-android@2.9.4"
+          }
+        },
+        {
+          "package": {
+            "name": "androidx.loader:loader",
+            "version": "1.0.0",
+            "ecosystem": "Maven",
+            "purl": "pkg:maven/androidx.loader/loader@1.0.0"
+          }
+        },
+        {
+          "package": {
+            "name": "androidx.localbroadcastmanager:localbroadcastmanager",
+            "version": "1.0.0",
+            "ecosystem": "Maven",
+            "purl": "pkg:maven/androidx.localbroadcastmanager/localbroadcastmanager@1.0.0"
+          }
+        },
+        {
+          "package": {
+            "name": "androidx.navigationevent:navigationevent-android",
+            "version": "1.0.2",
+            "ecosystem": "Maven",
+            "purl": "pkg:maven/androidx.navigationevent/navigationevent-android@1.0.2"
+          }
+        },
+        {
+          "package": {
+            "name": "androidx.navigationevent:navigationevent-compose-android",
+            "version": "1.0.2",
+            "ecosystem": "Maven",
+            "purl": "pkg:maven/androidx.navigationevent/navigationevent-compose-android@1.0.2"
+          }
+        },
+        {
+          "package": {
+            "name": "androidx.print:print",
+            "version": "1.0.0",
+            "ecosystem": "Maven",
+            "purl": "pkg:maven/androidx.print/print@1.0.0"
+          }
+        },
+        {
+          "package": {
+            "name": "androidx.profileinstaller:profileinstaller",
+            "version": "1.4.0",
+            "ecosystem": "Maven",
+            "purl": "pkg:maven/androidx.profileinstaller/profileinstaller@1.4.0"
+          }
+        },
+        {
+          "package": {
+            "name": "androidx.savedstate:savedstate-android",
+            "version": "1.4.0",
+            "ecosystem": "Maven",
+            "purl": "pkg:maven/androidx.savedstate/savedstate-android@1.4.0"
+          }
+        },
+        {
+          "package": {
+            "name": "androidx.savedstate:savedstate-compose-android",
+            "version": "1.4.0",
+            "ecosystem": "Maven",
+            "purl": "pkg:maven/androidx.savedstate/savedstate-compose-android@1.4.0"
+          }
+        },
+        {
+          "package": {
+            "name": "androidx.savedstate:savedstate-ktx",
+            "version": "1.4.0",
+            "ecosystem": "Maven",
+            "purl": "pkg:maven/androidx.savedstate/savedstate-ktx@1.4.0"
+          }
+        },
+        {
+          "package": {
+            "name": "androidx.startup:startup-runtime",
+            "version": "1.1.1",
+            "ecosystem": "Maven",
+            "purl": "pkg:maven/androidx.startup/startup-runtime@1.1.1"
+          }
+        },
+        {
+          "package": {
+            "name": "androidx.tracing:tracing",
+            "version": "1.2.0",
+            "ecosystem": "Maven",
+            "purl": "pkg:maven/androidx.tracing/tracing@1.2.0"
+          }
+        },
+        {
+          "package": {
+            "name": "androidx.transition:transition",
+            "version": "1.6.0",
+            "ecosystem": "Maven",
+            "purl": "pkg:maven/androidx.transition/transition@1.6.0"
+          }
+        },
+        {
+          "package": {
+            "name": "androidx.versionedparcelable:versionedparcelable",
+            "version": "1.1.1",
+            "ecosystem": "Maven",
+            "purl": "pkg:maven/androidx.versionedparcelable/versionedparcelable@1.1.1"
+          }
+        },
+        {
+          "package": {
+            "name": "androidx.window:window",
+            "version": "1.5.0",
+            "ecosystem": "Maven",
+            "purl": "pkg:maven/androidx.window/window@1.5.0"
+          }
+        },
+        {
+          "package": {
+            "name": "androidx.window:window-core-android",
+            "version": "1.5.0",
+            "ecosystem": "Maven",
+            "purl": "pkg:maven/androidx.window/window-core-android@1.5.0"
+          }
+        },
+        {
+          "package": {
+            "name": "com.github.philjay:com.github.PhilJay:MPAndroidChart",
+            "version": "v3.1.0",
+            "ecosystem": "Maven",
+            "purl": "pkg:maven/com.github.philjay/mpandroidchart@v3.1.0"
+          }
+        },
+        {
+          "package": {
+            "name": "com.google.guava:listenablefuture",
+            "version": "1.0",
+            "ecosystem": "Maven",
+            "purl": "pkg:maven/com.google.guava/listenablefuture@1.0"
+          }
+        },
+        {
+          "package": {
+            "name": "com.patrykandpatrick.vico:compose-android",
+            "version": "3.2.3",
+            "ecosystem": "Maven",
+            "purl": "pkg:maven/com.patrykandpatrick.vico/compose-android@3.2.3"
+          }
+        },
+        {
+          "package": {
+            "name": "com.patrykandpatrick.vico:compose-m3-android",
+            "version": "3.2.3",
+            "ecosystem": "Maven",
+            "purl": "pkg:maven/com.patrykandpatrick.vico/compose-m3-android@3.2.3"
+          }
+        },
+        {
+          "package": {
+            "name": "org.jetbrains.compose.ui:ui-backhandler-android",
+            "version": "1.9.1",
+            "ecosystem": "Maven",
+            "purl": "pkg:maven/org.jetbrains.compose.ui/ui-backhandler-android@1.9.1"
+          }
+        },
+        {
+          "package": {
+            "name": "org.jetbrains.compose.ui:ui-backhandler-android-debug",
+            "version": "1.9.1",
+            "ecosystem": "Maven",
+            "purl": "pkg:maven/org.jetbrains.compose.ui/ui-backhandler-android-debug@1.9.1"
+          }
+        },
+        {
+          "package": {
+            "name": "org.jetbrains.kotlin:kotlin-stdlib",
+            "version": "2.3.21",
+            "ecosystem": "Maven",
+            "purl": "pkg:maven/org.jetbrains.kotlin/kotlin-stdlib@2.3.21"
+          }
+        },
+        {
+          "package": {
+            "name": "org.jetbrains.kotlinx:kotlinx-coroutines-android",
+            "version": "1.11.0",
+            "ecosystem": "Maven",
+            "purl": "pkg:maven/org.jetbrains.kotlinx/kotlinx-coroutines-android@1.11.0"
+          }
+        },
+        {
+          "package": {
+            "name": "org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm",
+            "version": "1.11.0",
+            "ecosystem": "Maven",
+            "purl": "pkg:maven/org.jetbrains.kotlinx/kotlinx-coroutines-core-jvm@1.11.0"
+          }
+        },
+        {
+          "package": {
+            "name": "org.jetbrains.kotlinx:kotlinx-serialization-core-jvm",
+            "version": "1.9.0",
+            "ecosystem": "Maven",
+            "purl": "pkg:maven/org.jetbrains.kotlinx/kotlinx-serialization-core-jvm@1.9.0"
+          }
+        },
+        {
+          "package": {
+            "name": "org.jetbrains.kotlinx:kotlinx-serialization-json-jvm",
+            "version": "1.9.0",
+            "ecosystem": "Maven",
+            "purl": "pkg:maven/org.jetbrains.kotlinx/kotlinx-serialization-json-jvm@1.9.0"
+          }
+        },
+        {
+          "package": {
+            "name": "org.jetbrains:annotations",
+            "version": "23.0.0",
+            "ecosystem": "Maven",
+            "purl": "pkg:maven/org.jetbrains/annotations@23.0.0"
+          }
+        },
+        {
+          "package": {
+            "name": "org.jspecify:jspecify",
+            "version": "1.0.0",
+            "ecosystem": "Maven",
+            "purl": "pkg:maven/org.jspecify/jspecify@1.0.0"
+          }
+        }
+      ]
+    }
+  ],
+  "experimental_config": {
+    "licenses": {
+      "summary": false,
+      "allowlist": null
+    }
+  }
+}

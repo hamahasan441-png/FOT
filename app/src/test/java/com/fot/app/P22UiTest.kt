@@ -23,6 +23,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowLooper
 
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -143,7 +144,12 @@ class P22UiTest {
         c.selectDestination(QuantDestination.BACKTEST_LAB)
         rule.waitForIdle()
         rule.onNodeWithTag("quant_action_run_backtest").performScrollTo().performClick()
-        rule.waitUntil(timeoutMillis = 5_000) { c.latestBacktest != null }
+        // waitUntil on a plain field does not pump the Robolectric paused main looper, where the
+        // controller publishes background results. Real Android main looper runs these tasks.
+        rule.waitUntil(timeoutMillis = 5_000) {
+            ShadowLooper.idleMainLooper()
+            c.latestBacktest != null
+        }
     }
 
     @Test
