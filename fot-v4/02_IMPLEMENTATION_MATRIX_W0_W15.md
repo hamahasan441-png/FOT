@@ -1,5 +1,7 @@
 # 02 — Implementation Matrix W0–W15
 
+> **Dated addendum — 2026-12-17T17:30:10Z:** W0–W15 implementation status is preserved below as of W15. Later verified facts: PR #11 merged into `feat/v3-intelligence-evolution` at `cc3924` (not `main`); final V4 head CI runs are `50088779340` and `50088791112` on `dc54f31`; `main` remains `8bc81ce`. Candidate branch `integration/v4-main-hardening` (merge `e4b1414`, hardening commit `3335161`) is local only with candidate-commit CI NOT_TESTED. Current local tests and hardening evidence are in `fot-v4/08` addendum and `fot-v4/12_CURRENT_STATE_ADDENDUM.md`.
+
 Status vocabulary: `COMPLETE` means implemented and verified by tests/guards within the specified synthetic/offline/paper scope. External-provider and physical-device gaps are listed in each row and in `09_LIMITATIONS_AND_UNVERIFIED.md`.
 
 | WP | Status | Files changed / added | Implementation details | Tests / evidence | Remaining limitations |

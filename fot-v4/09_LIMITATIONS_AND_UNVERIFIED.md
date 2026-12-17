@@ -1,5 +1,7 @@
 # 09 — Known Limitations and Unverified Items
 
+> **Dated addendum — 2026-12-17T17:30:10Z (candidate `3335161`):** The limitation stating that legacy `AgentToolRegistry` callers default to allowlist enforcement off is superseded: the default is now `true`, custom/legacy test fixtures opt out explicitly, and the raw facade executor is private behind `invokeTool`. Freshness is now timeframe-aware (3 bars) with 5 s clock-skew tolerance and separate market/account timestamp validation; historical replay/backtest semantics are unchanged. Remaining limitations stand: live provider cadence/heartbeat metadata is not present in `MarketSeries` (a delayed provider must explicitly label itself `DELAYED`; stale `HISTORICAL` timestamps fail closed); external AI/gateway, live Bitfinex/Dukascopy/JForex and real VectorBT parity are NOT_CONFIGURED/NOT_CONNECTED; physical Android device/emulator, release signing/R8, candidate-commit CI and live-provider tests are NOT_TESTED. Details in `fot-v4/12_CURRENT_STATE_ADDENDUM.md`.
+
 ## 1. External integrations (not configured / blocked)
 
 | Capability | Configured? | Connected? | Tested? | Status / limitation |

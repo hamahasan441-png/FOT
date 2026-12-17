@@ -1,5 +1,7 @@
 # 11 — V4 Delivery Record
 
+> **Dated addendum — 2026-12-17T17:30:10Z:** The delivery state below is preserved as historical. Actual PR #11 state verified via GitHub API: merged `2026-12-17T15:42:38Z` into `feat/v3-intelligence-evolution` (`cc3924`), head `feat/v4-agent-intelligence` (`dc54f31`), merge commit `cc392417922dc0827da91b280da35576477eae5f`; PR #10 had already merged V3 into `main` at `8bc81ce437d8d450ff77b49df8372bc132569ac5`, and V4 is not in `main`. Candidate integration branch `integration/v4-main-hardening` has merge commit `e4b1414caeebeb7f19a3d6310ad4625bbfe62850` and hardening code/test commit `3335161a40aac2f000c86754433c00302e6cba05` (docs addendum is the branch tip); it is local, not pushed, not merged into `main`, and candidate CI is NOT_TESTED. Final V4 head CI: push `50088779340` and PR `50088791112` on `dc54f31` success; main `8bc81ce` run `50085726133` success; merge `cc3924` 0 runs. Rollback: revert candidate commits; `main`/original branches untouched; no destructive data migration. Details and local test commands in `fot-v4/12_CURRENT_STATE_ADDENDUM.md`.
+
 ## Branch and commits
 
 - Branch: `feat/v4-agent-intelligence` (created from V3 head `f409868`; base V3 PR #10 remains open review-only against `main`).

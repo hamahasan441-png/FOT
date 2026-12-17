@@ -1,5 +1,7 @@
 # 08 — Test and Regression Evidence (W14)
 
+> **Dated addendum — 2026-12-17T17:30:10Z (candidate commit `3335161a40aac2f000c86754433c00302e6cba05`):** The W14 results below are preserved as historical evidence on the earlier V4 head. Current local candidate results observed on `3335161`: `./gradlew :core:p23:test :core:autonomous:test --console=plain` exited 0 (BUILD SUCCESSFUL 44s): `:core:p23` 14 classes / 88 tests, `:core:autonomous` 12 classes / 89 tests, 0 failures/errors/skipped, including new `RiskFreshnessHardeningTest` 6 tests and updated V4/registry/hardening tests; targeted app tests `./gradlew :app:testDebugUnitTest --tests 'com.fot.app.P23ControllerTest' --tests 'com.fot.app.V4IntelligenceTest' --tests 'com.fot.app.P22ControllerTest' --console=plain` exited 0 (BUILD SUCCESSFUL 2m14s, 14 tests, 0 failures/errors/skipped). Candidate-commit CI is **NOT_TESTED** (not pushed); historical V4 head `dc54f31` CI runs `50088779340` and `50088791112` completed success, and `main` `8bc81ce` run `50085726133` completed success. Full commands, guard results and limitations are in `fot-v4/12_CURRENT_STATE_ADDENDUM.md`.
+
 All results below were actually observed on the cloud Linux JVM environment (JDK 21, Gradle offline cache, Android SDK platform 36). No Android emulator or physical device is available; device testing is **NOT TESTED**.
 
 ## 1. Core module tests

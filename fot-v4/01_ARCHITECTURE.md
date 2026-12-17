@@ -1,5 +1,7 @@
 # 01 — V4 Architecture
 
+> **Dated addendum — 2026-12-17T17:30:10Z (candidate `3335161`):** The bullet below describing `enforceAgentAllowlist` default `false` is historical. The default is now `true`; production callers enable it explicitly, custom/legacy test fixtures opt out explicitly, and `P23Facade.toolExecutor` is private behind `P23Facade.invokeTool(call, context)`. Risk freshness is now timeframe-aware (3 bars) with a 5 s clock-skew tolerance and separate market/account timestamps. See `fot-v4/12_CURRENT_STATE_ADDENDUM.md`.
+
 ## 1. Position in the existing FOT system
 
 V4 is a typed intelligence layer added over the existing FOT Master Trader. It does not create a second application, agent framework, tool registry, memory database, Risk Engine, backtest kernel or Master Trader.

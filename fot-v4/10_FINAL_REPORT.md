@@ -1,5 +1,7 @@
 # 10 — V4 Final Engineering Report
 
+> **Dated addendum — 2026-12-17T17:30:10Z:** This W15 report is preserved as written. Verified current state: PR #11 was merged at `2026-12-17T15:42:38Z` into `feat/v3-intelligence-evolution` (`cc392417922dc0827da91b280da35576477eae5f`), base `f409868`, head `feat/v4-agent-intelligence` `dc54f31`, not into `main`; `main` remains `8bc81ce437d8d450ff77b49df8372bc132569ac5`. V4 is therefore not in `main`; local candidate `integration/v4-main-hardening` merges `cc3924` into `8bc81ce` at `e4b1414` and adds hardening commit `3335161a40aac2f000c86754433c00302e6cba05`. Historical CI runs in this report are superseded by final V4 head runs `50088779340`/`50088791112` on `dc54f31` (success), main run `50085726133` (success), and merge `cc3924` has 0 runs. Candidate-commit CI and physical-device/release verification are NOT_TESTED. Risk freshness, tool UTF-8 byte limits, default allowlist enforcement, doc reconciliation and local candidate test results are recorded in `fot-v4/12_CURRENT_STATE_ADDENDUM.md`; the historical verdict below is unchanged.
+
 ## A. Repository baseline
 
 - Initial commit for V4: `f5a04fb` (W0 discovery recorded on branch `feat/v4-agent-intelligence`, created from V3 head `f409868`; V3 itself started from `main` at `14e14f3`).

@@ -1,5 +1,7 @@
 # 00 — V4 Discovery and Baseline (W0)
 
+> **Dated note — 2026-12-17T17:30:10Z:** This W0 file is the preserved historical baseline. Current canonical state after PR #11 and the integration-hardening mission is in `fot-v4/12_CURRENT_STATE_ADDENDUM.md`: PR #11 merged into `feat/v3-intelligence-evolution` at `cc3924`, `main` remains `8bc81ce`, and candidate branch `integration/v4-main-hardening` contains merge `e4b1414` plus hardening commit `3335161` (not merged into `main`).
+
 Date: 2026-12-17 (UTC). Repository: `hamahasan441-png/FOT`. W0 was completed before any V4 source-code change. This file records what the canonical repository contained and what was observed.
 
 ## 1. Git and pull-request baseline
