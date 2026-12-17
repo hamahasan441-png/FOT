@@ -70,6 +70,14 @@ import com.fot.core.intelligence.ScenarioRegion
 import com.fot.core.model.Candle
 import com.fot.core.model.Direction
 import com.fot.core.model.Timeframe
+import com.fot.core.p23.quant.AggressorSide
+import com.fot.core.p23.quant.ChartCurvePoint
+import com.fot.core.p23.quant.ChartFootprintCell
+import com.fot.core.p23.quant.ChartHeatBand
+import com.fot.core.p23.quant.ChartLevelLine
+import com.fot.core.p23.quant.ChartTradeMarker
+import com.fot.core.p23.quant.InstitutionalChartLayer
+import com.fot.core.p23.quant.InstitutionalOverlayStyle
 import com.fot.core.strategy.smc.SmcEvidence
 import java.util.Locale
 import kotlin.math.abs
@@ -127,6 +135,7 @@ fun FotChartPane(
     paneIndex: Int,
     modifier: Modifier = Modifier,
     showHeader: Boolean = true,
+    institutionalLayer: InstitutionalChartLayer? = null,
 ) {
     val colors = FotTheme.colors
     val state = controller.state
@@ -477,6 +486,11 @@ fun FotChartPane(
                                 }
                             }
                         }
+                    }
+
+                    // P2.3.1 institutional overlays (same chart canvas/geometry; never a second chart engine).
+                    if (institutionalLayer != null && pane.chartType.name != "RENKO") {
+                        drawInstitutionalChartLayer(geometry, plot, institutionalLayer, colors, density, textScale, precision)
                     }
 
                     // Strategy signal markers
@@ -874,6 +888,163 @@ private fun DrawScope.drawPriceSeries(
         val y = geometry.yForPrice(last.close)
         val lineColor = if (last.close >= last.open) bull else bear
         drawLine(lineColor.copy(alpha = 0.7f), Offset(plot.left, y), Offset(plot.right, y), strokeWidth = 1f, pathEffect = dashed())
+    }
+}
+
+private fun parseOverlayColor(hex: String, fallback: Color): Color =
+    runCatching { Color(android.graphics.Color.parseColor(hex)) }.getOrDefault(fallback)
+
+private fun DrawScope.drawInstitutionalChartLayer(
+    geometry: ChartGeometry,
+    plot: ChartPlot,
+    layer: InstitutionalChartLayer,
+    colors: FotColors,
+    density: Float,
+    textScale: Float,
+    precision: Int,
+) {
+    val chart = com.fot.core.designsystem.theme.FotInstitutionalTokens.chart
+    fun style(layerId: String): InstitutionalOverlayStyle? = layer.overlays.firstOrNull { it.layerId == layerId && it.enabled }
+    val labelPx = 8f * density * textScale
+    clipRect(plot.left, plot.top, plot.right, plot.bottom) {
+        // 1. Liquidity heat bands (observed DOM only; nothing drawn when DOM unavailable).
+        style("liquidity_heatmap")?.let { st ->
+            layer.heatBands.forEach { band: ChartHeatBand ->
+                val y = geometry.yForPrice(band.price.toDouble())
+                if (y in plot.top..plot.bottom) {
+                    val width = plot.width * 0.20f * band.depthFraction.toFloat().coerceIn(0.08f, 1f)
+                    val tint = if (band.side == AggressorSide.SELL) chart.heatmapAsk else chart.heatmapBid
+                    val alpha = (st.opacity * (0.12f + 0.38f * band.depthFraction.toFloat())).coerceIn(0f, 0.65f)
+                    drawRect(tint.copy(alpha = alpha), Offset(plot.right - width, y - 2.5f * density), Size(width, 5f * density))
+                }
+            }
+        }
+
+        // 2. Footprint ladder. Approximation cells are visibly marked and never presented as Bid x Ask.
+        style("footprint")?.let { st ->
+            val byBar = layer.footprints.groupBy { it.barIndex }
+            val detailed = geometry.barWidth >= 54f * density
+            for ((barIndex, cells) in byBar) {
+                val x = geometry.xForAbsoluteIndex(barIndex) ?: continue
+                if (x < plot.left - geometry.barWidth || x > plot.right + geometry.barWidth) continue
+                val halfWidth = (geometry.barWidth * 0.46f).coerceIn(6f * density, 42f * density)
+                val cellHeight = if (detailed) 9f * density else 4f * density
+                val maxTotal = cells.maxOfOrNull { it.bidVolume.add(it.askVolume).add(it.delta.abs()).toDouble() }?.coerceAtLeast(1e-9) ?: 1.0
+                cells.forEach { cell: ChartFootprintCell ->
+                    val y = geometry.yForPrice(cell.price.toDouble())
+                    if (y < plot.top - cellHeight || y > plot.bottom + cellHeight) return@forEach
+                    val total = cell.bidVolume.add(cell.askVolume).toDouble()
+                    val weight = (total / maxTotal).toFloat().coerceIn(0.08f, 1f)
+                    val approximation = cell.approximation
+                    val bidColor = if (approximation) chart.grid else chart.footprintBidBg
+                    val askColor = if (approximation) chart.grid else chart.footprintAskBg
+                    drawRect(bidColor.copy(alpha = (st.opacity * (0.25f + 0.55f * weight)).coerceIn(0f, 0.85f)), Offset(x - halfWidth, y - cellHeight / 2f), Size(halfWidth, cellHeight))
+                    drawRect(askColor.copy(alpha = (st.opacity * (0.25f + 0.55f * weight)).coerceIn(0f, 0.85f)), Offset(x, y - cellHeight / 2f), Size(halfWidth, cellHeight))
+                    if (cell.isPoc) {
+                        drawRect(chart.poc.copy(alpha = st.opacity), Offset(x - halfWidth, y - cellHeight / 2f), Size(halfWidth * 2f, cellHeight), style = Stroke(1.2f * density))
+                    }
+                    if (cell.stackedBuy || cell.stackedSell) {
+                        val tint = if (cell.stackedBuy) chart.upCandle else chart.downCandle
+                        drawRect(tint.copy(alpha = st.opacity * 0.8f), Offset(x - 1.5f * density, y - cellHeight / 2f), Size(3f * density, cellHeight))
+                    }
+                    if (detailed && !approximation) {
+                        drawLabel(cell.bidVolume.stripTrailingZeros().toPlainString(), x - halfWidth + 2f * density, y + 3f * density, chart.bid.copy(alpha = 0.95f), 7f * density * textScale)
+                        drawLabel(cell.askVolume.stripTrailingZeros().toPlainString(), x + 2f * density, y + 3f * density, chart.ask.copy(alpha = 0.95f), 7f * density * textScale)
+                    } else if (detailed && approximation) {
+                        drawLabel("approx", x - 14f * density, y + 3f * density, colors.textMuted, 6.5f * density * textScale)
+                    }
+                }
+            }
+        }
+
+        // 3. CVD strip (auto-scaled in a reserved strip) and VWAP on the price scale.
+        style("cvd_vwap")?.let { st ->
+            val vwapColor = parseOverlayColor(st.colorHex, chart.vwap)
+            if (layer.vwap.size >= 2) {
+                val path = Path()
+                var started = false
+                layer.vwap.forEach { point: ChartCurvePoint ->
+                    val x = geometry.xForAbsoluteIndex(point.barIndex) ?: return@forEach
+                    val y = geometry.yForPrice(point.value)
+                    if (y !in plot.top..plot.bottom) return@forEach
+                    if (!started) { path.moveTo(x, y); started = true } else path.lineTo(x, y)
+                }
+                if (started) drawPath(path, vwapColor.copy(alpha = st.opacity), style = Stroke(width = (st.thicknessDp * density).coerceAtLeast(1f), cap = StrokeCap.Round))
+                val last = layer.vwap.lastOrNull { geometry.xForAbsoluteIndex(it.barIndex) != null }
+                if (last != null) {
+                    val x = geometry.xForAbsoluteIndex(last.barIndex)!!
+                    val y = geometry.yForPrice(last.value)
+                    if (y in plot.top..plot.bottom) drawLabel("VWAP", (x - 18f * density).coerceIn(plot.left, plot.right - 30f * density), y - 4f * density, vwapColor.copy(alpha = st.opacity), labelPx)
+                }
+            }
+            if (layer.cvd.size >= 2) {
+                val stripBottom = plot.bottom - 2f * density
+                val stripTop = plot.bottom - plot.height * 0.18f
+                val minV = layer.cvd.minOf { it.value }
+                val maxV = layer.cvd.maxOf { it.value }
+                val span = (maxV - minV).takeIf { it > 1e-12 } ?: 1.0
+                val path = Path()
+                var started = false
+                layer.cvd.forEach { point: ChartCurvePoint ->
+                    val x = geometry.xForAbsoluteIndex(point.barIndex) ?: return@forEach
+                    val norm = ((point.value - minV) / span).coerceIn(0.0, 1.0).toFloat()
+                    val y = stripBottom - norm * (stripBottom - stripTop)
+                    if (!started) { path.moveTo(x, y); started = true } else path.lineTo(x, y)
+                }
+                if (started) drawPath(path, chart.cvd.copy(alpha = st.opacity * 0.9f), style = Stroke(width = (st.thicknessDp * density).coerceAtLeast(1f), cap = StrokeCap.Round))
+                drawLabel("CVD auto-scaled (side-classified flow)", plot.left + 4f * density, stripTop + 8f * density, chart.cvd.copy(alpha = st.opacity * 0.85f), 7f * density * textScale)
+            }
+        }
+
+        // 4. POC/VAH/VAL, HVN/LVN and session levels. Each group follows its own overlay toggle/style.
+        val groupedLevels = layer.levels.groupBy { it.layerId }
+        for ((layerId, lines) in groupedLevels) {
+            val st = style(layerId) ?: continue
+            val color = parseOverlayColor(st.colorHex, if (layerId == "session_levels") chart.sessionLevel else chart.poc)
+            lines.take(28).forEach { line: ChartLevelLine ->
+                val y = geometry.yForPrice(line.price.toDouble())
+                if (y < plot.top || y > plot.bottom) return@forEach
+                val dotted = when (line.kind) { "VAH", "VAL", "HVN", "LVN", "SESSION_HIGH", "SESSION_LOW" -> true; else -> false }
+                val stroke = (if (line.kind == "POC") st.thicknessDp * 1.35f else st.thicknessDp) * density
+                val alpha = (st.opacity * if (dotted) 0.75f else 0.95f).coerceIn(0f, 1f)
+                drawLine(color.copy(alpha = alpha), Offset(plot.left, y), Offset(plot.right, y), strokeWidth = stroke.coerceAtLeast(1f), pathEffect = if (dotted) dashed() else null)
+                val levelText = if (line.kind == "POC" || line.kind == "VAH" || line.kind == "VAL") "${line.source} ${line.kind} ${formatPrice(line.price.toDouble(), precision)}" else "${line.source} ${line.kind} ${formatPrice(line.price.toDouble(), precision)}"
+                drawLabel(levelText.take(24), plot.left + 4f * density, (y - 3f * density).coerceAtLeast(plot.top + 9f * density), color.copy(alpha = alpha), 7.5f * density * textScale)
+            }
+        }
+
+        // 5. Big Trade and market-structure markers.
+        style("big_trade")?.let { st ->
+            layer.markers.filter { it.kind == "BIG_TRADE" }.takeLast(24).forEach { marker: ChartTradeMarker ->
+                val x = geometry.xForAbsoluteIndex(marker.barIndex) ?: return@forEach
+                val y = geometry.yForPrice(marker.price.toDouble())
+                if (y !in plot.top..plot.bottom) return@forEach
+                val color = if (marker.side == AggressorSide.BUY) chart.bigTradeBuy else chart.bigTradeSell
+                val radius = (3.5f + 3f * marker.strength.toFloat().coerceIn(0f, 1f)) * density
+                drawCircle(color.copy(alpha = st.opacity), radius = radius, center = Offset(x, y))
+                drawCircle(color.copy(alpha = st.opacity), radius = radius + 2f * density, center = Offset(x, y), style = Stroke(1f * density))
+                drawLabel(marker.label, (x + radius + 2f * density).coerceAtMost(plot.right - 54f * density), (y - radius).coerceAtLeast(plot.top + 9f * density), color.copy(alpha = st.opacity), labelPx)
+            }
+            layer.markers.filter { it.kind == "FOREX_PROXY" }.takeLast(8).forEach { marker: ChartTradeMarker ->
+                val x = geometry.xForAbsoluteIndex(marker.barIndex) ?: return@forEach
+                val y = geometry.yForPrice(marker.price.toDouble())
+                if (y !in plot.top..plot.bottom) return@forEach
+                val w = 6f * density
+                drawRect(colors.warning.copy(alpha = st.opacity * 0.8f), Offset(x - w / 2f, y - w / 2f), Size(w, w), style = Stroke(1.2f * density))
+                drawLabel("PROXY", (x + w).coerceAtMost(plot.right - 36f * density), y + 3f * density, colors.warning.copy(alpha = st.opacity * 0.9f), 6.8f * density * textScale)
+            }
+        }
+        style("market_structure")?.let { st ->
+            val color = parseOverlayColor(st.colorHex, chart.structure)
+            layer.markers.filter { it.kind == "STRUCTURE" }.takeLast(8).forEach { marker: ChartTradeMarker ->
+                val x = geometry.xForAbsoluteIndex(marker.barIndex) ?: return@forEach
+                if (x !in plot.left..plot.right) return@forEach
+                val y = geometry.yForPrice(marker.price.toDouble()).coerceIn(plot.top + 10f * density, plot.bottom - 4f * density)
+                val tint = if (marker.side == AggressorSide.BUY) chart.upCandle else chart.downCandle
+                drawLine(color.copy(alpha = st.opacity * 0.55f), Offset(x, plot.top), Offset(x, plot.bottom), strokeWidth = 0.7f * density)
+                drawLabel(marker.label.take(26), (x - 16f * density).coerceIn(plot.left, plot.right - 80f * density), y, tint.copy(alpha = st.opacity * 0.9f), 6.8f * density * textScale)
+            }
+        }
     }
 }
 
