@@ -92,6 +92,7 @@ dependencies {
     implementation(project(":feature:virtual"))
     implementation(project(":feature:settings"))
     implementation(project(":feature:autonomous"))
+    implementation(project(":core:p23"))
 
     testImplementation(project(":core:autonomous"))
     testImplementation(platform(libs.compose.bom))

@@ -40,6 +40,7 @@ dependencies {
     implementation(project(":core:marketdata"))
     implementation(project(":core:intelligence"))
     implementation(project(":core:autonomous"))
+    implementation(project(":core:p23"))
     implementation(project(":core:fixtures"))
     implementation(project(":core:designsystem"))
     implementation(project(":feature:workspace"))
