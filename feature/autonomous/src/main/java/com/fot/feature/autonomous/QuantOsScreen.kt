@@ -197,7 +197,7 @@ fun QuantOsScreen(
                     QuantDestination.AI_INTELLIGENCE -> AiIntelligenceDestination(controller, runAction)
                     QuantDestination.BACKTEST_LAB -> BacktestLabDestination(controller, runAction)
                     QuantDestination.STRATEGY_LAB -> StrategyLabDestination(controller, runAction)
-                    QuantDestination.TEMPLATE_STUDIO -> TemplateStudioDestination(controller, runAction, onOpenTemplates)
+                    QuantDestination.TEMPLATE_STUDIO -> TemplateStudioDestination(controller, runAction, onOpenTemplates, onOpenInstitutionalTerminal)
                     QuantDestination.LEARNING_CENTER -> LearningCenterDestination(controller)
                     QuantDestination.PAPER_TRADING -> PaperTradingDestination(controller, runAction)
                     QuantDestination.HISTORY_REPORTS -> HistoryReportsDestination(controller, runAction)

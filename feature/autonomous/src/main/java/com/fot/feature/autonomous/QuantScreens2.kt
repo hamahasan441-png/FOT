@@ -1,5 +1,6 @@
 package com.fot.feature.autonomous
 
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -7,9 +8,15 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -24,10 +31,16 @@ import com.fot.core.designsystem.components.FotBadge
 import com.fot.core.designsystem.components.FotButton
 import com.fot.core.designsystem.components.FotButtonSize
 import com.fot.core.designsystem.components.FotButtonVariant
+import com.fot.core.designsystem.components.FotFilterChip
 import com.fot.core.designsystem.components.FotNoticeStrip
 import com.fot.core.designsystem.components.FotTag
 import com.fot.core.designsystem.components.FotTone
 import com.fot.core.designsystem.theme.FotTheme
+import com.fot.core.p23.v3.TemplateFamily
+import com.fot.core.p23.v3.TemplateFitStatus
+import com.fot.core.p23.v3.TemplateLifecycle
+import com.fot.core.p23.v3.TemplateSource
+import com.fot.core.p23.quant.QuantMarketType
 
 // ---------------------------------------------------------------------------- Template Studio
 
@@ -36,6 +49,7 @@ internal fun TemplateStudioDestination(
     controller: AutonomousController,
     runAction: (() -> Unit) -> Unit,
     onOpenTemplates: () -> Unit,
+    onOpenInstitutionalTerminal: (() -> Unit)? = null,
 ) {
     controller.revision
     val colors = FotTheme.colors
@@ -46,6 +60,8 @@ internal fun TemplateStudioDestination(
     val evaluations = controller.orchestrator.latestTemplateEvaluations
     val recommendations = controller.orchestrator.latestRecommendations
     val drafts = controller.templateOs.aiDrafts()
+
+    V3TemplateRegistrySection(controller, runAction, onOpenInstitutionalTerminal)
 
     QuantSection(
         title = "Template Library",
@@ -581,5 +597,249 @@ internal fun SettingsDestination(controller: AutonomousController, runAction: ((
         subtitle = "Stated plainly so no capability is overstated.",
     ) {
         QuantBullets(snapshot.limitations, colors.warning)
+    }
+}
+
+// ---------------------------------------------------------------------------- V3 Unified Template Studio
+
+@Composable
+private fun V3TemplateRegistrySection(
+    controller: AutonomousController,
+    runAction: (() -> Unit) -> Unit,
+    onOpenInstitutionalTerminal: (() -> Unit)?,
+) {
+    controller.revision
+    val colors = FotTheme.colors
+    val all = controller.unifiedTemplates.all()
+    val filtered = controller.unifiedTemplates.search(controller.v3FamilyFilter, controller.v3MarketFilter)
+    val selected = controller.v3SelectedTemplateId?.let { controller.unifiedTemplates.find(it) }
+    val resolution = controller.v3Resolution
+    val validation = controller.v3Validation
+    val report = controller.v3ResearchReport
+    var importJson by remember { mutableStateOf("") }
+    var exportedJson by remember { mutableStateOf<String?>(null) }
+
+    QuantSection(
+        title = "V3 Unified Template Registry",
+        subtitle = "One catalog over native adapters (legacy ChartTemplate, Template OS drafts, institutional presets). Existing IDs and template persistence are preserved. Resolver is explainable, evidence-gated and never silently applies.",
+    ) {
+        Column(Modifier.fillMaxWidth().testTag("v3_unified_registry"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            QuantRow("Unified entries", "${all.size} total · ${all.count { it.source == TemplateSource.LEGACY_CHART }} legacy · ${all.count { it.source == TemplateSource.INSTITUTIONAL }} institutional · ${all.count { it.isAiDraft }} AI draft(s)")
+            QuantRow("Families", "14 families: ${TemplateFamily.entries.joinToString(", ") { f -> f.label.removeSuffix(" Templates").removeSuffix(" Template") }}")
+            QuantRow("Source of truth", "ChartTemplateRepository + TemplateOsService; V3 archive metadata uses its own file only.")
+            QuantRow("Selected", selected?.let { "${it.name} (${it.id}) · preview only" } ?: "none — select a template below")
+            QuantActionRow {
+                QuantActionButton("Resolve (explainable)", "v3_resolve", runAction, FotButtonVariant.PRIMARY) { controller.resolveV3Templates() }
+                QuantActionButton("Validate selected", "v3_validate", runAction) { controller.validateV3Template() }
+                QuantActionButton("Run V3 research", "v3_run_research", runAction) { controller.runV3Research() }
+            }
+        }
+    }
+
+    QuantSection(
+        title = "V3 Catalog Filters",
+        subtitle = "Family and market filters operate on the canonical registry.",
+    ) {
+        Column(Modifier.fillMaxWidth().testTag("v3_catalog_filters"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                FotFilterChip(text = "All families", selected = controller.v3FamilyFilter == null, onClick = { controller.updateV3FamilyFilter(null) }, testTag = "v3_family_all")
+                TemplateFamily.entries.forEach { family ->
+                    FotFilterChip(
+                        text = family.label.removeSuffix(" Templates").removeSuffix(" Template"),
+                        selected = controller.v3FamilyFilter == family,
+                        onClick = { controller.updateV3FamilyFilter(if (controller.v3FamilyFilter == family) null else family) },
+                        testTag = "v3_family_${family.id}",
+                    )
+                }
+            }
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                FotFilterChip(text = "All markets", selected = controller.v3MarketFilter == null, onClick = { controller.updateV3MarketFilter(null) }, testTag = "v3_market_all")
+                FotFilterChip(text = "Crypto", selected = controller.v3MarketFilter == QuantMarketType.CRYPTO, onClick = { controller.updateV3MarketFilter(if (controller.v3MarketFilter == QuantMarketType.CRYPTO) null else QuantMarketType.CRYPTO) }, testTag = "v3_market_crypto")
+                FotFilterChip(text = "Forex", selected = controller.v3MarketFilter == QuantMarketType.FOREX, onClick = { controller.updateV3MarketFilter(if (controller.v3MarketFilter == QuantMarketType.FOREX) null else QuantMarketType.FOREX) }, testTag = "v3_market_forex")
+            }
+            Text("Showing ${filtered.size} of ${all.size} template(s)", style = MaterialTheme.typography.bodySmall, color = colors.textSecondary, fontSize = 10.sp, modifier = Modifier.testTag("v3_catalog_count"))
+            filtered.forEach { t ->
+                val activeOnChart = controller.terminal.state.templateId == t.id
+                Column(Modifier.fillMaxWidth().padding(vertical = 2.dp).testTag("v3_tpl_${t.id}"), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(t.name, style = MaterialTheme.typography.bodyMedium, color = colors.textPrimary, fontWeight = FontWeight.SemiBold, fontSize = 10.sp, modifier = Modifier.weight(1f))
+                        if (activeOnChart) FotTag("ACTIVE", color = colors.bull)
+                        FotTag(t.lifecycle.name)
+                    }
+                    Text("${t.id} · ${t.family.label} · ${t.source.label} · ${t.version}", style = MaterialTheme.typography.bodySmall, color = colors.textSecondary, fontSize = 9.sp)
+                    Text("markets=${t.marketCompatibility.joinToString { it.name }} · timeframes=${t.timeframeCompatibility.joinToString()} · deps=${t.engineDependencies.size} · params=${t.parameterSchema.size}", style = MaterialTheme.typography.bodySmall, color = colors.textMuted, fontSize = 9.sp)
+                    FotButton(
+                        text = if (controller.v3SelectedTemplateId == t.id) "Selected" else "Select / preview",
+                        onClick = { controller.selectV3Template(t.id) },
+                        variant = if (controller.v3SelectedTemplateId == t.id) FotButtonVariant.PRIMARY else FotButtonVariant.SECONDARY,
+                        size = FotButtonSize.SMALL,
+                        testTag = "v3_select_${t.id}",
+                    )
+                }
+            }
+            if (filtered.isEmpty()) QuantEmpty("No templates match these filters.")
+        }
+    }
+
+    if (selected != null) {
+        val versions = controller.unifiedTemplates.versions(selected.id)
+        QuantSection(
+            title = "V3 Template Preview",
+            subtitle = "Detail, dependencies, compatibility, parameters and validation diagnostics for the selected registry entry.",
+        ) {
+            Column(Modifier.fillMaxWidth().testTag("v3_template_detail"), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                QuantRow("Name / ID", "${selected.name} · ${selected.id}")
+                QuantRow("Family / source", "${selected.family.label} · ${selected.source.label}")
+                QuantRow("Version / schema", "${selected.version} · schema ${selected.schemaVersion}")
+                QuantRow("Lifecycle / ownership", "${selected.lifecycle.name} · builtIn=${selected.builtIn} · userOwned=${selected.userOwned} · AI draft=${selected.isAiDraft}")
+                QuantRow("Active status", if (controller.terminal.state.templateId == selected.id) "ACTIVE on shared chart state" else "INACTIVE on shared chart state (preview only; not applied)")
+                QuantRow("Markets", selected.marketCompatibility.joinToString { it.name })
+                QuantRow("Instruments", selected.instrumentCompatibility)
+                QuantRow("Timeframes", selected.timeframeCompatibility.joinToString())
+                QuantRow("Provenance", selected.provenance)
+                if (selected.description.isNotBlank()) QuantRow("Description", selected.description)
+                Column(Modifier.fillMaxWidth().testTag("v3_dependencies"), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("ENGINE DEPENDENCIES (${selected.engineDependencies.size})", style = MaterialTheme.typography.labelSmall, color = colors.primary)
+                    QuantBullets(selected.engineDependencies)
+                }
+                Column(Modifier.fillMaxWidth().testTag("v3_parameters"), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("PARAMETERS (${selected.parameterSchema.size})", style = MaterialTheme.typography.labelSmall, color = colors.primary)
+                    if (selected.parameterSchema.isEmpty()) QuantEmpty("No tunable parameters exposed for this template.")
+                    selected.parameterSchema.take(12).forEach { p ->
+                        val range = if (p.min != null || p.max != null) " range=${p.min ?: "-"}..${p.max ?: "-"}" else ""
+                        val options = if (p.options.isNotEmpty()) " options=${p.options.joinToString()}" else ""
+                        Text("• ${p.key} [${p.valueType}] default=${p.defaultValue ?: "n/a"}$range${if (p.unit.isNotBlank()) " unit=${p.unit}" else ""}$options — ${p.description}", style = MaterialTheme.typography.bodySmall, color = colors.textSecondary, fontSize = 9.sp)
+                    }
+                    if (selected.parameterSchema.size > 12) QuantEmpty("… ${selected.parameterSchema.size - 12} more parameter(s) in the native template.")
+                }
+                QuantRow("Overlay / strategy config", selected.overlayConfiguration.entries.take(4).joinToString { "${it.key}=${it.value}" } + " · " + selected.strategyConfiguration.entries.take(3).joinToString { "${it.key}=${it.value}" })
+                QuantBullets(selected.dataRequirements + selected.riskConstraints)
+                Column(Modifier.fillMaxWidth().testTag("v3_validation_diagnostics"), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("VALIDATION DIAGNOSTICS", style = MaterialTheme.typography.labelSmall, color = colors.primary)
+                    if (validation == null) {
+                        QuantEmpty("Not validated yet. Tap 'Validate selected'.")
+                    } else if (validation.valid) {
+                        Text("PASS · no blocking errors · warnings=${validation.warnings.size}", color = colors.bull, fontSize = 10.sp)
+                    } else {
+                        Text("FAIL · ${validation.errors.size} error(s)", color = colors.danger, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                        QuantBullets(validation.errors, colors.danger)
+                    }
+                    validation?.warnings?.forEach { w -> Text("warning: $w", color = colors.warning, fontSize = 9.sp) }
+                }
+                QuantActionRow {
+                    if (selected.chartTemplate != null && !selected.isAiDraft) {
+                        QuantActionButton("Confirm activate on shared chart", "v3_activate_confirm", runAction, FotButtonVariant.PRIMARY) { controller.activateV3SelectedTemplate(confirmed = true) }
+                    }
+                    if (selected.institutionalTemplate != null) {
+                        QuantActionButton("Open Institutional Terminal", "v3_open_institutional", runAction) { onOpenInstitutionalTerminal?.invoke() ?: Unit }
+                    }
+                    if (selected.isAiDraft) {
+                        QuantActionButton("Approve draft as new template (confirm)", "v3_draft_approve_confirm", runAction, FotButtonVariant.PRIMARY) { controller.approveV3Draft(selected.id, confirmed = true) }
+                        QuantActionButton("Discard AI draft", "v3_draft_discard", runAction) { controller.discardV3Draft(selected.id) }
+                    }
+                    QuantActionButton("Duplicate as user template", "v3_duplicate", runAction) { controller.duplicateV3SelectedTemplate("${selected.name} Copy") }
+                    QuantActionButton("Compare versions", "v3_compare_versions", runAction) { controller.compareV3SelectedVersions() }
+                    if (versions.size >= 2) {
+                        QuantActionButton("Rollback to previous native version", "v3_rollback_previous", runAction) { controller.rollbackV3SelectedTemplate(versions[1].versionId) }
+                    }
+                    if (selected.lifecycle == TemplateLifecycle.ARCHIVED) {
+                        QuantActionButton("Restore from V3 archive", "v3_restore", runAction) { controller.restoreV3Template(selected.id) }
+                    } else {
+                        QuantActionButton("Archive (V3 metadata only)", "v3_archive", runAction) { controller.archiveV3SelectedTemplate() }
+                    }
+                }
+                QuantRow("Stored native versions", versions.joinToString { "${it.versionId}@${it.createdAtEpochMs}" }.ifBlank { "none" })
+                controller.v3CompareText?.let { Text("Version compare: $it", style = MaterialTheme.typography.bodySmall, color = colors.textSecondary, fontSize = 9.sp, modifier = Modifier.testTag("v3_compare_output")) }
+                if (selected.institutionalTemplate != null) {
+                    QuantEmpty("Institutional presets are read-only catalog entries. Activation happens explicitly in the Institutional Terminal; this preview never changes chart or execution state.")
+                }
+                if (selected.isAiDraft) {
+                    QuantEmpty("AI drafts are isolated from the native template library until explicitly approved. Approval creates a NEW user template and never overwrites existing templates.")
+                }
+                QuantActionRow {
+                    QuantActionButton("Export native JSON", "v3_export", runAction) { exportedJson = controller.exportV3SelectedTemplate() }
+                }
+                exportedJson?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = colors.textSecondary, fontFamily = FontFamily.Monospace, fontSize = 8.sp, modifier = Modifier.testTag("v3_export_output")) }
+            }
+        }
+    }
+
+    QuantSection(
+        title = "V3 Import / Export",
+        subtitle = "Import and export delegate to the native ChartTemplate JSON format and Template OS import/migration. Duplicate IDs are rejected; existing templates are never overwritten.",
+    ) {
+        Column(Modifier.fillMaxWidth().testTag("v3_import_export"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            BasicTextField(
+                value = importJson,
+                onValueChange = { importJson = it },
+                textStyle = MaterialTheme.typography.bodySmall.copy(color = colors.textPrimary, fontSize = 9.sp),
+                modifier = Modifier.fillMaxWidth().padding(4.dp).testTag("v3_import_input"),
+            )
+            QuantActionRow {
+                QuantActionButton("Import JSON", "v3_import", runAction) { controller.importV3Template(importJson) }
+                QuantActionButton("Clear import box", "v3_import_clear", runAction) { importJson = "" }
+            }
+            QuantEmpty("Paste exported native ChartTemplate JSON above. Import creates a migrated user template only when the native validator accepts it.")
+        }
+    }
+
+    QuantSection(
+        title = "V3 Explainable Resolver",
+        subtitle = "Evidence-first fit: missing or small OOS evidence stays UNKNOWN. Fit score is not probability of profit. Nothing is auto-applied.",
+    ) {
+        Column(Modifier.fillMaxWidth().testTag("v3_resolver_panel"), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            if (resolution == null) {
+                QuantEmpty("Not resolved yet. Tap 'Resolve (explainable)' to evaluate the current chart context.")
+            } else {
+                Column(Modifier.fillMaxWidth().testTag("v3_resolution"), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    QuantRow("Recommended", resolution.recommendedTemplateId ?: "UNKNOWN — insufficient evidence")
+                    QuantRow("Counts", "compatible=${resolution.compatibleIds.size} · incompatible=${resolution.incompatibleIds.size} · unknown=${resolution.unknownIds.size}")
+                    QuantRow("Confirmation / auto-apply", "explicitConfirmationRequired=${resolution.explicitConfirmationRequired} · autoApplied=${resolution.autoApplied}")
+                    QuantBullets(resolution.contextSummary)
+                    Text(resolution.note, style = MaterialTheme.typography.bodySmall, color = colors.textSecondary, fontSize = 9.sp)
+                    resolution.recommendations.take(6).forEachIndexed { index, rec ->
+                        val score = rec.suitabilityScore?.let { fmt(it, 3) } ?: "N/A"
+                        val statusTone = when (rec.fitStatus) {
+                            TemplateFitStatus.COMPATIBLE -> colors.bull
+                            TemplateFitStatus.INCOMPATIBLE -> colors.danger
+                            TemplateFitStatus.UNKNOWN -> colors.warning
+                        }
+                        Column(Modifier.fillMaxWidth().testTag("v3_res_${rec.templateId}"), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                            Text("#${index + 1} ${rec.templateId} · ${rec.fitStatus.name} · score=$score", color = statusTone, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                            Text(rec.reasons.take(2).joinToString(" "), style = MaterialTheme.typography.bodySmall, color = colors.textSecondary, fontSize = 9.sp)
+                            if (rec.missingDependencies.isNotEmpty()) Text("missing dependencies: ${rec.missingDependencies.joinToString()}", color = colors.danger, fontSize = 9.sp)
+                            rec.dataLimitations.take(2).forEach { l -> Text("data limitation: $l", color = colors.warning, fontSize = 9.sp) }
+                            rec.confidenceLimitations.take(2).forEach { l -> Text("confidence limitation: $l", color = colors.warning, fontSize = 9.sp) }
+                            rec.parameterRecommendations.take(2).forEach { p ->
+                                Text("param ${p.key}: ${fmt(p.currentValue, 2)} → ${fmt(p.recommendedValue, 2)} [${fmt(p.min, 2)}..${fmt(p.max, 2)}]${if (p.bounded) " bounded" else ""} — ${p.reason}", color = colors.textSecondary, fontSize = 9.sp)
+                            }
+                        }
+                    }
+                    QuantEmpty("Showing top ${minOf(6, resolution.recommendations.size)} of ${resolution.recommendations.size} evaluation(s). Score label: ${resolution.recommendations.firstOrNull()?.scoreLabel ?: "fit suitability only; not probability of profit."}")
+                }
+            }
+        }
+    }
+
+    if (report != null) {
+        QuantSection(
+            title = "V3 Research & Backtest",
+            subtitle = "Runs on existing InstitutionalBacktester/SharedExecutionEngine kernels. Manifest, Monte Carlo and sensitivity stay synthetic-aware and never auto-promote.",
+        ) {
+            Column(Modifier.fillMaxWidth().testTag("v3_research_report"), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                QuantRow("Verdict", report.verdict.name)
+                QuantRow("Experiment / template", "${report.manifest.experimentId} · ${report.manifest.templateId}")
+                QuantRow("Synthetic / point-in-time / look-ahead guard", "${report.manifest.isSynthetic} · ${report.manifest.pointInTime} · ${report.manifest.lookAheadGuard}")
+                QuantRow("Data fingerprint", report.manifest.dataFingerprint.take(24))
+                QuantRow("Config hash", report.manifest.configHash.take(24))
+                QuantRow("Auto promotion", report.autoPromotionApplied.toString())
+                QuantRow("Monte Carlo", "${report.monteCarlo.verdict.name} · median=${fmt(report.monteCarlo.medianFinalReturnPct, 3)}% · note=${report.monteCarlo.note.take(140)}")
+                QuantRow("Sensitivity grid", report.sensitivity.joinToString { p -> "${p.valueAreaPct}: trades=${p.tradeCount}, return=${fmt(p.netReturnPct, 3)}%" }.ifBlank { "none" })
+                QuantRow("Regime segments", report.regimeSegments.joinToString { s -> "${s.label}: trades=${s.tradeCount}, win=${fmt(s.winRatePct, 1)}%" }.ifBlank { "none" })
+                QuantRow("Session segments", report.sessionSegments.joinToString { s -> "${s.label}: trades=${s.tradeCount}, win=${fmt(s.winRatePct, 1)}%" }.ifBlank { "none" })
+                QuantBullets(report.verdictReasons.take(4))
+                Text(report.note, style = MaterialTheme.typography.bodySmall, color = colors.textSecondary, fontSize = 9.sp)
+            }
+        }
     }
 }
