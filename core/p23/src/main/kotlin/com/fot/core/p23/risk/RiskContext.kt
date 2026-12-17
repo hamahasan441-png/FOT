@@ -8,6 +8,7 @@ import com.fot.core.autonomous.ai.RiskState
 import com.fot.core.autonomous.execution.ExecutionCosts
 import com.fot.core.autonomous.execution.MarketSeries
 import com.fot.core.model.Direction
+import com.fot.core.model.Timeframe
 import kotlinx.serialization.Serializable
 import java.math.BigDecimal
 import java.math.RoundingMode
@@ -78,8 +79,35 @@ data class CostModel(
 )
 
 /**
+ * Explicit timeframe-aware freshness policy shared by risk context producers and evaluators.
+ * Market data and paper-account timestamps each get three timeframe bars of grace; a future
+ * timestamp is accepted only inside the clock-skew tolerance and rejected beyond it.
+ */
+data class RiskFreshnessPolicy(
+    val barGraceMultiplier: Long = 3L,
+    val clockSkewToleranceMs: Long = 5_000L,
+) {
+    init {
+        require(barGraceMultiplier > 0L) { "barGraceMultiplier must be positive." }
+        require(clockSkewToleranceMs >= 0L) { "clockSkewToleranceMs must be non-negative." }
+    }
+
+    fun marketDataMaxAgeMs(timeframeMinutes: Int): Long {
+        require(timeframeMinutes > 0) { "timeframeMinutes must be positive." }
+        return timeframeMinutes.toLong() * 60_000L * barGraceMultiplier
+    }
+
+    fun paperAccountMaxAgeMs(timeframeMinutes: Int): Long = marketDataMaxAgeMs(timeframeMinutes)
+
+    companion object {
+        val DEFAULT = RiskFreshnessPolicy()
+    }
+}
+
+/**
  * Complete risk context. Every critical field is nullable so absent information is represented as
  * missing and converted to UNKNOWN by [RiskContextEvaluator], not defaulted to a passing value.
+ * [maxAccountAgeMs] is additive and defaults to null so older serialized contexts fail closed.
  */
 @Serializable
 data class RiskContext(
@@ -93,6 +121,7 @@ data class RiskContext(
     val lastDataAtMs: Long? = null,
     val evaluatedAtMs: Long? = null,
     val maxDataAgeMs: Long? = null,
+    val maxAccountAgeMs: Long? = null,
     val simulationOnly: Boolean = true,
     val assumptions: List<String> = emptyList(),
 )
@@ -158,7 +187,22 @@ object RiskContextEvaluator {
                 if (account.currentDrawdownPct == null || !account.currentDrawdownPct.isFinite() || account.currentDrawdownPct < 0.0) missing.add("account.currentDrawdownPct")
                 if (account.openExposure == null || !account.openExposure.isFinite() || account.openExposure < 0.0) missing.add("account.openExposure")
                 if (account.source.isNullOrBlank()) missing.add("account.source")
-                if (account.asOfMs == null || account.asOfMs <= 0L) missing.add("account.asOfMs")
+                if (account.asOfMs == null || account.asOfMs <= 0L) {
+                    missing.add("account.asOfMs")
+                } else {
+                    val evaluatedAt = context.evaluatedAtMs
+                    if (evaluatedAt != null && evaluatedAt > 0L) {
+                        val skew = RiskFreshnessPolicy.DEFAULT.clockSkewToleranceMs
+                        if (account.asOfMs - evaluatedAt > skew) {
+                            missing.add("account.freshness.futureTimestamp")
+                        } else if (account.asOfMs < evaluatedAt) {
+                            val accountMaxAge = context.maxAccountAgeMs
+                            if (accountMaxAge != null && accountMaxAge > 0L && evaluatedAt - account.asOfMs > accountMaxAge) {
+                                missing.add("account.freshness.stale")
+                            }
+                        }
+                    }
+                }
             }
             val spec = context.instrument
             val specMissing = spec?.missingEvidence().orEmpty()
@@ -205,12 +249,15 @@ object RiskContextEvaluator {
             if (context.lastDataAtMs == null || context.lastDataAtMs <= 0L) missing.add("lastDataAtMs")
             if (context.evaluatedAtMs == null || context.evaluatedAtMs <= 0L) missing.add("evaluatedAtMs")
             if (context.maxDataAgeMs == null || context.maxDataAgeMs <= 0L) missing.add("maxDataAgeMs")
+            if (context.maxAccountAgeMs == null || context.maxAccountAgeMs <= 0L) missing.add("maxAccountAgeMs")
             if (context.lastDataAtMs != null && context.evaluatedAtMs != null && context.lastDataAtMs > 0L && context.evaluatedAtMs > 0L) {
-                if (context.evaluatedAtMs < context.lastDataAtMs) {
+                val skew = RiskFreshnessPolicy.DEFAULT.clockSkewToleranceMs
+                val delta = context.evaluatedAtMs - context.lastDataAtMs
+                if (delta < -skew) {
                     missing.add("freshnessWindow.invalidOrder")
                 }
                 val maxAge = context.maxDataAgeMs
-                if (maxAge != null && maxAge > 0L && context.evaluatedAtMs - context.lastDataAtMs > maxAge) {
+                if (delta > 0L && maxAge != null && maxAge > 0L && delta > maxAge) {
                     missing.add("freshnessWindow.stale")
                 }
             }
@@ -244,9 +291,11 @@ object RiskContextEvaluator {
 
         val resolvedFresh: Boolean = run {
             val declared = context?.dataFresh ?: false
+            val skew = RiskFreshnessPolicy.DEFAULT.clockSkewToleranceMs
             val window = context?.lastDataAtMs != null && context?.evaluatedAtMs != null && context?.maxDataAgeMs != null &&
                 context.lastDataAtMs > 0L && context.evaluatedAtMs > 0L && context.maxDataAgeMs > 0L &&
-                context.evaluatedAtMs >= context.lastDataAtMs && context.evaluatedAtMs - context.lastDataAtMs <= context.maxDataAgeMs
+                context.evaluatedAtMs - context.lastDataAtMs >= -skew &&
+                (context.evaluatedAtMs <= context.lastDataAtMs || context.evaluatedAtMs - context.lastDataAtMs <= context.maxDataAgeMs)
             declared && window
         }
 
@@ -374,7 +423,6 @@ object RiskContextEvaluator {
  */
 object SimulationRiskContextModel {
     private const val SOURCE = "SIMULATION_MODEL"
-    private const val MAX_FRESHNESS_AGE_MS = 3_600_000L
 
     /** Reference simulation contract specs aligned with FOT synthetic fixture instruments. */
     val referenceSpecs: Map<String, InstrumentSpec> = listOf(
@@ -389,9 +437,14 @@ object SimulationRiskContextModel {
     fun contextFor(symbol: String, series: MarketSeries?, nowMs: Long): RiskContext {
         val normalized = symbol.uppercase()
         val spec = specFor(normalized)
+        val policy = RiskFreshnessPolicy.DEFAULT
+        val timeframeMinutes = series?.timeframe?.minutes ?: Timeframe.M1.minutes
+        val maxAge = policy.marketDataMaxAgeMs(timeframeMinutes)
+        val maxAccountAge = policy.paperAccountMaxAgeMs(timeframeMinutes)
         val closedAtMs = series?.candles?.lastOrNull()?.let { it.openTimeEpochMs + series.timeframe.minutes * 60_000L }
-        val maxAge = series?.let { maxOf(MAX_FRESHNESS_AGE_MS, it.timeframe.minutes * 60_000L * 3L) } ?: MAX_FRESHNESS_AGE_MS
-        val windowFresh = closedAtMs != null && nowMs >= closedAtMs && nowMs - closedAtMs <= maxAge
+        val futureBeyondTolerance = closedAtMs != null && closedAtMs - nowMs > policy.clockSkewToleranceMs
+        val withinWindow = closedAtMs != null && (nowMs <= closedAtMs || nowMs - closedAtMs <= maxAge)
+        val windowFresh = nowMs > 0L && closedAtMs != null && closedAtMs > 0L && !futureBeyondTolerance && withinWindow
         val feedStatus = when {
             series == null -> null
             series.isSynthetic -> "SYNTHETIC"
@@ -435,11 +488,12 @@ object SimulationRiskContextModel {
             lastDataAtMs = closedAtMs,
             evaluatedAtMs = nowMs.takeIf { it > 0L },
             maxDataAgeMs = maxAge,
+            maxAccountAgeMs = maxAccountAge,
             simulationOnly = true,
             assumptions = listOf(
                 "SIMULATION_MODEL: explicit paper account equity, flat PnL/drawdown, reference contract spec and cost assumption are simulation inputs.",
                 "Synthetic/historical OHLCV series; not venue execution data.",
-                "Freshness window=$maxAge ms; last closed bar=$closedAtMs.",
+                "Freshness policy: marketDataMaxAgeMs=$maxAge (3 bars × ${timeframeMinutes}m timeframe); paperAccountMaxAgeMs=$maxAccountAge; clockSkewToleranceMs=${policy.clockSkewToleranceMs}; last closed bar=$closedAtMs.",
             ),
         )
     }

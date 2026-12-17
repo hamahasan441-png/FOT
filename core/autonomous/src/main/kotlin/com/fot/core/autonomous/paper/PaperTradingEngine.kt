@@ -377,6 +377,8 @@ data class PaperSessionSummary(
     val auditCount: Int,
     val simulatedOnly: Boolean = true,
     val note: String = PaperTradingEngine.NOTE,
+    /** Additive timestamp of the last processed bar close; null when no bar was processed. */
+    val asOfMs: Long? = null,
 )
 
 data class PaperStepResult(
@@ -1669,6 +1671,7 @@ class PaperTradingEngine(
             expectancyR = if (closed.isEmpty()) null else closed.sumOf { it.rMultiple } / closed.size,
             riskStatesObserved = decisions.groupingBy { it.riskStatus.name }.eachCount(),
             auditCount = audit.size,
+            asOfMs = lastProcessedTimeMs.takeIf { it > 0L },
         )
     }
 

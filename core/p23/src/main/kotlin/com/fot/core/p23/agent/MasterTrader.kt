@@ -38,6 +38,13 @@ import com.fot.core.p23.research.VectorBtAdapter
 import com.fot.core.p23.risk.RiskContextEvaluator
 import com.fot.core.p23.risk.RiskPolicyConfig
 import com.fot.core.p23.risk.RiskRequest
+import com.fot.core.p23.v4.OptimizationCancellation
+import com.fot.core.p23.v4.ResearchLoopBudgets
+import com.fot.core.p23.v4.V4AutonomousResearchLoop
+import com.fot.core.p23.v4.V4CycleReport
+import com.fot.core.p23.v4.V4CycleRequest
+import com.fot.core.p23.v4.V4IntelligenceCoordinator
+import com.fot.core.p23.v4.V4ResearchLoopReport
 import kotlinx.serialization.Serializable
 import kotlin.math.abs
 
@@ -139,6 +146,39 @@ class MasterTraderOrchestrator(
     var latestReport: MasterTraderCycleReport? = null
         private set
 
+    /** V4 coordinator layered over this same Master Trader; no duplicate Master Trader is created. */
+    private val v4Coordinator = V4IntelligenceCoordinator(
+        facade = facade,
+        orchestrator = orchestrator,
+        nowMs = nowMs,
+        paperTradingEnabled = paperTradingEnabled,
+        templateId = templateId,
+        templateVersion = templateVersion,
+        criticGateEnabled = criticGateEnabled,
+    )
+    var latestV4Report: V4CycleReport? = null
+        private set
+    var latestV4LoopReport: V4ResearchLoopReport? = null
+        private set
+
+    /** Runs one V4 institutional intelligence cycle. Real-money execution is prohibited. */
+    fun runV4Cycle(series: MarketSeries, request: V4CycleRequest = V4CycleRequest()): V4CycleReport {
+        val report = v4Coordinator.run(series, request)
+        latestV4Report = report
+        return report
+    }
+
+    /** Runs a bounded autonomous research loop over existing queued hypotheses. No promotion or live order. */
+    fun runV4BoundedResearchLoop(
+        series: MarketSeries,
+        budgets: ResearchLoopBudgets = ResearchLoopBudgets(),
+        cancellation: OptimizationCancellation = OptimizationCancellation(),
+    ): V4ResearchLoopReport {
+        val report = V4AutonomousResearchLoop.run(series, orchestrator, facade, budgets, cancellation, nowMs)
+        latestV4LoopReport = report
+        return report
+    }
+
     fun runCycle(series: MarketSeries, researchQuestion: String? = null): MasterTraderCycleReport {
         val started = nowMs()
         val warnings = ArrayList<String>()
@@ -162,15 +202,19 @@ class MasterTraderOrchestrator(
         }
 
         // Tool call: typed, permission-checked market snapshot (Data Quality Analyst).
-        val snapshotTool = facade.toolRegistry.invoke(
+        val snapshotTool = facade.invokeTool(
             AgentToolCall(
                 toolName = "GetMarketSnapshot",
                 agentId = "data_quality_analyst",
                 input = mapOf("symbol" to series.symbol, "timeframe" to series.timeframe.label),
                 requestedAtMs = started,
             ),
-            ToolExecutionContext(permissions = setOf(ToolPermission.MARKET_DATA_READ), nowMs = started, dataSources = setOf(if (series.isSynthetic) "synthetic-demo" else "historical")),
-            facade.toolExecutor,
+            ToolExecutionContext(
+                permissions = setOf(ToolPermission.MARKET_DATA_READ),
+                nowMs = started,
+                dataSources = setOf(if (series.isSynthetic) "synthetic-demo" else "historical"),
+                enforceAgentAllowlist = true,
+            ),
         )
         toolsInvoked.add("GetMarketSnapshot:${if (snapshotTool is ToolResult.Success) "OK" else "DENIED"}")
 
@@ -371,15 +415,14 @@ class MasterTraderOrchestrator(
         }
 
         // Permission-checked tool calls: risk policy read and (if entering) simulated paper request.
-        val riskTool = facade.toolRegistry.invoke(
+        val riskTool = facade.invokeTool(
             AgentToolCall("InspectRiskPolicy", "risk_analyst", emptyMap(), requestedAtMs = started),
-            ToolExecutionContext(permissions = setOf(ToolPermission.RISK_READ), nowMs = started),
-            facade.toolExecutor,
+            ToolExecutionContext(permissions = setOf(ToolPermission.RISK_READ), nowMs = started, enforceAgentAllowlist = true),
         )
         toolsInvoked.add("InspectRiskPolicy:${if (riskTool is ToolResult.Success) "OK" else "DENIED"}")
         if (action == MasterTraderAction.REQUEST_SIMULATED_PAPER_ENTRY && direction != null && entryPrice != null && stop != null && target != null) {
             val qty = riskEvaluation.recommendedQuantity
-            val entryTool = facade.toolRegistry.invoke(
+            val entryTool = facade.invokeTool(
                 AgentToolCall(
                     toolName = "RequestPaperEntry",
                     agentId = "paper_trading_operator",
@@ -397,8 +440,8 @@ class MasterTraderOrchestrator(
                     permissions = setOf(ToolPermission.PAPER_REQUEST, ToolPermission.RISK_READ, ToolPermission.MARKET_DATA_READ),
                     nowMs = started,
                     dataSources = setOf(if (series.isSynthetic) "synthetic-demo" else "historical"),
+                    enforceAgentAllowlist = true,
                 ),
-                facade.toolExecutor,
             )
             toolsInvoked.add("RequestPaperEntry:${if (entryTool is ToolResult.Success) "OK" else "DENIED"}")
         }
@@ -465,6 +508,10 @@ class MasterTraderOrchestrator(
             ResearchMemoryCategory.REJECTED_HYPOTHESIS -> "Hypothesis ${hypothesis?.id ?: "n/a"} rejected: $experimentSummary"
             ResearchMemoryCategory.INCONCLUSIVE_EXPERIMENT -> "Experiment ${hypothesis?.id ?: "n/a"} is inconclusive (${if (series.isSynthetic) "synthetic data" else "evidence incomplete"}; verdict=$experimentVerdict). $experimentSummary"
             ResearchMemoryCategory.UNTESTED_ASSUMPTION -> "No experiment executed for: $question"
+            ResearchMemoryCategory.FAILED_EXPERIMENT -> "Experiment failed or incomplete for: $question"
+            ResearchMemoryCategory.KNOWN_DATA_LIMITATION -> "Known data limitation for ${series.symbol} ${series.timeframe.label}: ${dataset.qualityReport.issues.joinToString("; ").ifBlank { series.volumeSemantics }}"
+            ResearchMemoryCategory.REGIME_SPECIFIC_FINDING -> "Regime-specific finding (${regimes.lastOrNull() ?: RegimeClassifier.UNKNOWN}) for: $question"
+            ResearchMemoryCategory.STRATEGY_VERSION_HISTORY -> "Strategy version history reference for: $question"
         }
         val memoryResult = facade.recordMemory(
             runId = card.runId,

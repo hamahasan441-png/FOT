@@ -2,7 +2,14 @@ package com.fot.core.p23.agent
 
 import com.fot.core.p23.common.Hashing
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.MapSerializer
+import kotlinx.serialization.builtins.serializer
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import java.io.IOException
+import java.nio.ByteBuffer
+import java.nio.CharBuffer
+import java.nio.charset.CodingErrorAction
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.ExecutionException
@@ -136,6 +143,27 @@ data class ToolExecutionContext(
     val dataSources: Set<String> = emptySet(),
     val cancellation: ToolCancellation? = null,
     val traceId: String? = null,
+    /** Specialist allowlist is enforced by default; legacy/custom test fixtures must opt out explicitly. */
+    val enforceAgentAllowlist: Boolean = true,
+)
+
+enum class ToolCapabilityState { AVAILABLE, CONFIGURED, NOT_CONFIGURED, UNSUPPORTED, DISABLED, DEGRADED, FAILED }
+
+data class ToolCapabilityReport(
+    val name: String,
+    val registered: Boolean,
+    val executorConnected: Boolean,
+    val state: ToolCapabilityState,
+    val detail: String,
+    val requiredPermission: String,
+    val sideEffect: String,
+    val idempotent: Boolean,
+    val timeoutMs: Long,
+    val auditRequired: Boolean,
+    val supportedDataSources: List<String>,
+    val inputFieldsCount: Int,
+    val simulationOnly: Boolean,
+    val failureBehavior: String,
 )
 
 fun interface ToolExecutor {
@@ -164,6 +192,33 @@ class ToolCancellation {
             if (isCancelled && listeners.remove(listener)) runCatching { listener() }
         }
     }
+}
+
+/** Bounded UTF-8 byte counter: never allocates a byte array proportional to the payload. */
+private fun utf8ByteLengthExceeds(text: String, limit: Int): Boolean {
+    if (limit < 0) return true
+    val encoder = Charsets.UTF_8.newEncoder()
+        .onMalformedInput(CodingErrorAction.REPLACE)
+        .onUnmappableCharacter(CodingErrorAction.REPLACE)
+    val input = CharBuffer.wrap(text)
+    val chunk = minOf(limit.toLong() + 1L, 8_192L).coerceAtLeast(1L).toInt()
+    val output = ByteBuffer.allocate(chunk)
+    var total = 0L
+    while (true) {
+        val result = encoder.encode(input, output, true)
+        total += output.position()
+        output.clear()
+        if (total > limit) return true
+        if (result.isUnderflow) break
+    }
+    while (true) {
+        val result = encoder.flush(output)
+        total += output.position()
+        output.clear()
+        if (total > limit) return true
+        if (result.isUnderflow) break
+    }
+    return total > limit
 }
 
 class ToolCancelledException(message: String = "Tool execution was cancelled.") : RuntimeException(message)
@@ -274,6 +329,44 @@ class AgentToolRegistry(
     fun toolsForPermissions(permissions: Set<ToolPermission>): List<ToolDescriptor> =
         registry.filter { it.requiredPermission in permissions }
 
+    /**
+     * Truthful capability report: a registered tool is not reported AVAILABLE unless an executor
+     * is actually connected and the data/source is configured. No fabricated connected status.
+     */
+    fun capabilityReport(
+        executorConnected: Set<String>,
+        disabled: Set<String> = emptySet(),
+        failed: Map<String, String> = emptyMap(),
+        degraded: Map<String, String> = emptyMap(),
+        overrides: Map<String, ToolCapabilityState> = emptyMap(),
+        overrideDetails: Map<String, String> = emptyMap(),
+    ): List<ToolCapabilityReport> = registry.map { d ->
+        val connected = d.name in executorConnected
+        val state = when {
+            d.name in disabled -> ToolCapabilityState.DISABLED
+            failed.containsKey(d.name) -> ToolCapabilityState.FAILED
+            overrides.containsKey(d.name) -> overrides.getValue(d.name)
+            !connected -> ToolCapabilityState.NOT_CONFIGURED
+            degraded.containsKey(d.name) -> ToolCapabilityState.DEGRADED
+            else -> ToolCapabilityState.AVAILABLE
+        }
+        val detail = when (state) {
+            ToolCapabilityState.AVAILABLE -> "Executor connected in this runtime; permissions/input validation/timeouts/audit enforced."
+            ToolCapabilityState.CONFIGURED -> "Configured; not exercised in this runtime."
+            ToolCapabilityState.NOT_CONFIGURED -> overrideDetails[d.name] ?: "Executor or external data source not configured in this runtime; calls fail closed."
+            ToolCapabilityState.UNSUPPORTED -> overrideDetails[d.name] ?: "Capability not supported for the selected source."
+            ToolCapabilityState.DISABLED -> "Disabled by configuration."
+            ToolCapabilityState.DEGRADED -> degraded[d.name] ?: "Executor connected with honest degraded/proxy mode."
+            ToolCapabilityState.FAILED -> failed[d.name] ?: "Last execution failed."
+        }
+        ToolCapabilityReport(
+            name = d.name, registered = true, executorConnected = connected, state = state, detail = detail,
+            requiredPermission = d.requiredPermission.name, sideEffect = d.sideEffect, idempotent = d.idempotent,
+            timeoutMs = d.timeoutMs, auditRequired = d.auditRequired, supportedDataSources = d.supportedDataSources,
+            inputFieldsCount = d.inputFields.size, simulationOnly = d.simulationOnly, failureBehavior = d.failureBehavior,
+        )
+    }
+
     @Synchronized
     fun auditLog(): List<ToolAuditEntry> = audit.toList()
 
@@ -298,8 +391,11 @@ class AgentToolRegistry(
 
     fun invoke(call: AgentToolCall, context: ToolExecutionContext, executor: ToolExecutor): ToolResult {
         val descriptor = byName[call.toolName]
-        val inputString = call.input.toSortedMap().entries.joinToString("|") { "${it.key}=${it.value}" }
-        val inputHash = Hashing.sha256(inputString).take(24)
+        // Canonical JSON of the sorted input map is the exact serialized payload measured and hashed.
+        val serializedInput = runCatching {
+            Json.encodeToString(MapSerializer(String.serializer(), String.serializer()), call.input.toSortedMap())
+        }.getOrNull()
+        val inputHash = Hashing.sha256(serializedInput ?: "UNSERIALIZABLE_INPUT").take(24)
         val at = context.nowMs.takeIf { it > 0L } ?: call.requestedAtMs
         val traceId = context.traceId?.takeIf { it.isNotBlank() }
             ?: "tr-${Hashing.sha256("${call.agentId}|${call.toolName}|$inputHash|$at|${traceSequence.getAndIncrement()}").take(12)}"
@@ -311,10 +407,27 @@ class AgentToolRegistry(
             return ToolResult.Failure(call.toolName, call.agentId, auditId, code, safeMessage, retryable, traceId, category)
         }
         if (descriptor == null) return fail("UNKNOWN_TOOL", "Tool '${call.toolName}' is not registered. LLMs cannot call unregistered capabilities.", category = "VALIDATION")
+        if (context.enforceAgentAllowlist) {
+            val skill = AgentSkills.byId(call.agentId)
+                ?: return fail("UNKNOWN_SPECIALIST", "Agent '${call.agentId}' is not a registered specialist.", category = "AUTHORIZATION")
+            if (call.toolName !in skill.toolNames) {
+                return fail("TOOL_NOT_ALLOWED_FOR_SPECIALIST", "Specialist '${call.agentId}' is not allowed to call '${call.toolName}'.", category = "AUTHORIZATION")
+            }
+            val excessPermissions = context.permissions - skill.permissions
+            if (skill.permissions.intersect(setOf(descriptor.requiredPermission)).isEmpty()) {
+                return fail("PERMISSION_DENIED", "Agent '${call.agentId}' lacks ${descriptor.requiredPermission.name} for ${descriptor.name}.", category = "AUTHORIZATION")
+            }
+            if (excessPermissions.isNotEmpty() && descriptor.requiredPermission !in skill.permissions) {
+                return fail("PERMISSION_DENIED", "Agent '${call.agentId}' requested permission outside its specialist contract.", category = "AUTHORIZATION")
+            }
+        }
         if (descriptor.requiredPermission !in context.permissions) {
             return fail("PERMISSION_DENIED", "Agent '${call.agentId}' lacks ${descriptor.requiredPermission.name} for ${descriptor.name}.", category = "AUTHORIZATION")
         }
-        if (inputString.length > descriptor.resourceLimits.maxInputBytes) {
+        if (serializedInput == null) {
+            return fail("INVALID_INPUT", "Tool input could not be serialized safely.", category = "VALIDATION")
+        }
+        if (utf8ByteLengthExceeds(serializedInput, descriptor.resourceLimits.maxInputBytes)) {
             return fail("RESOURCE_LIMIT_INPUT", "Tool input exceeds ${descriptor.resourceLimits.maxInputBytes} bytes.", category = "RESOURCE_LIMIT")
         }
         val effectiveMaxBars = minOf(descriptor.resourceLimits.maxBars, context.maxBars ?: descriptor.resourceLimits.maxBars)

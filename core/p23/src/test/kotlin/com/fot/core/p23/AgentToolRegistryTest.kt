@@ -66,25 +66,25 @@ class AgentToolRegistryTest {
         assertTrue(unknown is ToolResult.Failure)
         assertEquals("UNKNOWN_TOOL", (unknown as ToolResult.Failure).code)
 
-        val noPerm = registry.invoke(AgentToolCall("RequestPaperEntry", "market_structure_researcher"), ToolExecutionContext(setOf(ToolPermission.MARKET_DATA_READ), nowMs = now), okExecutor)
+        val noPerm = registry.invoke(AgentToolCall("RequestPaperEntry", "paper_trading_operator"), ToolExecutionContext(setOf(ToolPermission.MARKET_DATA_READ), nowMs = now), okExecutor)
         assertTrue(noPerm is ToolResult.Failure)
         assertEquals("PERMISSION_DENIED", (noPerm as ToolResult.Failure).code)
 
-        val missing = registry.invoke(AgentToolCall("GetMarketSnapshot", "quant_researcher", mapOf("symbol" to "EURUSD")), ToolExecutionContext(allPerms, nowMs = now), okExecutor)
+        val missing = registry.invoke(AgentToolCall("GetMarketSnapshot", "data_quality_analyst", mapOf("symbol" to "EURUSD")), ToolExecutionContext(allPerms, nowMs = now), okExecutor)
         assertTrue(missing is ToolResult.Failure)
         assertEquals("INVALID_INPUT", (missing as ToolResult.Failure).code)
         assertTrue((missing as ToolResult.Failure).message.contains("timeframe"))
 
-        val invalidValue = registry.invoke(AgentToolCall("GetMarketSnapshot", "q", mapOf("symbol" to "EURUSD", "timeframe" to "7H")), ToolExecutionContext(allPerms, nowMs = now), okExecutor)
+        val invalidValue = registry.invoke(AgentToolCall("GetMarketSnapshot", "data_quality_analyst", mapOf("symbol" to "EURUSD", "timeframe" to "7H")), ToolExecutionContext(allPerms, nowMs = now), okExecutor)
         assertEquals("INVALID_INPUT", (invalidValue as ToolResult.Failure).code)
 
-        val invalidNum = registry.invoke(AgentToolCall("GetHistoricalCandles", "q", mapOf("symbol" to "EURUSD", "timeframe" to "1H", "limit" to "999999")), ToolExecutionContext(allPerms, nowMs = now), okExecutor)
+        val invalidNum = registry.invoke(AgentToolCall("GetHistoricalCandles", "data_quality_analyst", mapOf("symbol" to "EURUSD", "timeframe" to "1H", "limit" to "999999")), ToolExecutionContext(allPerms, nowMs = now), okExecutor)
         assertEquals("INVALID_INPUT", (invalidNum as ToolResult.Failure).code)
 
-        val tooManyBars = registry.invoke(AgentToolCall("GetHistoricalCandles", "q", mapOf("symbol" to "EURUSD", "timeframe" to "1H", "limit" to "100"), requestedBars = 6000), ToolExecutionContext(allPerms, nowMs = now), okExecutor)
+        val tooManyBars = registry.invoke(AgentToolCall("GetHistoricalCandles", "data_quality_analyst", mapOf("symbol" to "EURUSD", "timeframe" to "1H", "limit" to "100"), requestedBars = 6000), ToolExecutionContext(allPerms, nowMs = now), okExecutor)
         assertEquals("RESOURCE_LIMIT_BARS", (tooManyBars as ToolResult.Failure).code)
 
-        val unknownField = registry.invoke(AgentToolCall("GetMarketSnapshot", "q", mapOf("symbol" to "EURUSD", "timeframe" to "1H", "shell" to "rm -rf /")), ToolExecutionContext(allPerms, nowMs = now), okExecutor)
+        val unknownField = registry.invoke(AgentToolCall("GetMarketSnapshot", "data_quality_analyst", mapOf("symbol" to "EURUSD", "timeframe" to "1H", "shell" to "rm -rf /")), ToolExecutionContext(allPerms, nowMs = now), okExecutor)
         assertEquals("INVALID_INPUT", (unknownField as ToolResult.Failure).code)
 
         val ok = registry.invoke(
@@ -97,7 +97,7 @@ class AgentToolRegistryTest {
         assertTrue(registry.auditLog().isNotEmpty())
         assertEquals("SUCCESS", registry.auditLog().last().outcome)
 
-        val badSource = registry.invoke(AgentToolCall("GetOrderBook", "q", mapOf("symbol" to "BTCUSD")), ToolExecutionContext(setOf(ToolPermission.MARKET_DATA_READ), nowMs = now, dataSources = setOf("dukascopy")), okExecutor)
+        val badSource = registry.invoke(AgentToolCall("GetOrderBook", "data_quality_analyst", mapOf("symbol" to "BTCUSD")), ToolExecutionContext(setOf(ToolPermission.MARKET_DATA_READ), nowMs = now, dataSources = setOf("dukascopy")), okExecutor)
         assertEquals("UNSUPPORTED_DATA_SOURCE", (badSource as ToolResult.Failure).code)
 
         // Timeout and exceptions fail closed with audit entries.
@@ -107,9 +107,9 @@ class AgentToolRegistryTest {
             timeoutMs = 1, resourceLimits = ToolResourceLimits(), failureBehavior = "typed error", supportedDataSources = listOf("synthetic-demo"),
         )
         val tiny = AgentToolRegistry(listOf(fastTimeout))
-        val timedOut = tiny.invoke(AgentToolCall("SlowTestTool", "a", mapOf("x" to "1")), ToolExecutionContext(setOf(ToolPermission.MARKET_DATA_READ), nowMs = now), ToolExecutor { _, _ -> Thread.sleep(8); mapOf("ok" to "1") })
+        val timedOut = tiny.invoke(AgentToolCall("SlowTestTool", "a", mapOf("x" to "1")), ToolExecutionContext(setOf(ToolPermission.MARKET_DATA_READ), nowMs = now, enforceAgentAllowlist = false), ToolExecutor { _, _ -> Thread.sleep(8); mapOf("ok" to "1") })
         assertEquals("TIMEOUT", (timedOut as ToolResult.Failure).code)
-        val failed = tiny.invoke(AgentToolCall("SlowTestTool", "a", mapOf("x" to "1")), ToolExecutionContext(setOf(ToolPermission.MARKET_DATA_READ), nowMs = now), ToolExecutor { _, _ -> throw IllegalStateException("boom") })
+        val failed = tiny.invoke(AgentToolCall("SlowTestTool", "a", mapOf("x" to "1")), ToolExecutionContext(setOf(ToolPermission.MARKET_DATA_READ), nowMs = now, enforceAgentAllowlist = false), ToolExecutor { _, _ -> throw IllegalStateException("boom") })
         assertEquals("TOOL_ERROR", (failed as ToolResult.Failure).code)
         assertEquals(2, tiny.auditLog().size)
     }

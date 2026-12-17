@@ -105,7 +105,25 @@ enum class ResearchMemoryCategory(val label: String) {
     REJECTED_HYPOTHESIS("REJECTED HYPOTHESIS"),
     INCONCLUSIVE_EXPERIMENT("INCONCLUSIVE EXPERIMENT"),
     UNTESTED_ASSUMPTION("UNTESTED ASSUMPTION"),
+    FAILED_EXPERIMENT("FAILED EXPERIMENT"),
+    KNOWN_DATA_LIMITATION("KNOWN DATA LIMITATION"),
+    REGIME_SPECIFIC_FINDING("REGIME-SPECIFIC FINDING"),
+    STRATEGY_VERSION_HISTORY("STRATEGY VERSION HISTORY"),
 }
+
+/** Bounded retrieval query over research memory. Unknown future/similar strings return best matches only. */
+data class MemoryQuery(
+    val text: String? = null,
+    val category: ResearchMemoryCategory? = null,
+    val symbol: String? = null,
+    val timeframe: String? = null,
+    val regime: String? = null,
+    val strategyVersion: String? = null,
+    val verificationState: String? = null,
+    val fromMs: Long? = null,
+    val toMs: Long? = null,
+    val limit: Int = 20,
+)
 
 @Serializable
 data class ResearchMemoryEntry(
@@ -117,7 +135,21 @@ data class ResearchMemoryEntry(
     val limitations: List<String>,
     val uncertaintyNote: String,
     val recordedAtMs: Long,
-)
+    val runCardReferences: List<String> = emptyList(),
+    val datasetFingerprint: String = "",
+    val strategyVersion: String = "",
+    val regime: String = "",
+    val symbol: String = "",
+    val timeframe: String = "",
+    val confidenceSemantics: String = "Scores are uncalibrated diagnostics; not probability of profit.",
+    val qualityState: String = "UNKNOWN",
+    val invalidationConditions: List<String> = emptyList(),
+    val verificationState: String = "",
+) {
+    val memoryId: String get() = id
+    val summary: String get() = statement
+    val createdAtMs: Long get() = recordedAtMs
+}
 
 sealed interface MemoryRecordResult {
     data class Recorded(val entry: ResearchMemoryEntry) : MemoryRecordResult
@@ -201,14 +233,43 @@ class ResearchMemoryStore(
         limitations: List<String> = emptyList(),
         uncertaintyNote: String = "",
         recordedAtMs: Long = nowMs(),
+        runCardReferences: List<String> = emptyList(),
+        datasetFingerprint: String = "",
+        strategyVersion: String = "",
+        regime: String = "",
+        symbol: String = "",
+        timeframe: String = "",
+        confidenceSemantics: String = "Scores are uncalibrated diagnostics; not probability of profit.",
+        qualityState: String = "UNKNOWN",
+        invalidationConditions: List<String> = emptyList(),
+        verificationState: String = "",
     ): MemoryRecordResult {
         if (runId.isBlank() || statement.isBlank()) return MemoryRecordResult.Rejected("INVALID_MEMORY", "runId and statement are required.")
+        val storedCard = runCards.firstOrNull { it.runId == runId }
         if (category == ResearchMemoryCategory.VERIFIED_FINDING) {
-            val card = runCards.firstOrNull { it.runId == runId }
+            val card = storedCard
                 ?: return MemoryRecordResult.Rejected("VERIFIED_WITHOUT_RUN_CARD", "VERIFIED_FINDING requires a stored, hash-verified run card.")
             if (!RunCardBuilder.verify(card)) return MemoryRecordResult.Rejected("RUN_CARD_HASH_MISMATCH", "Run card hash mismatch; cannot record verified finding.")
             if (evidenceRefs.isEmpty() || evidenceRefs.any { it.isBlank() }) return MemoryRecordResult.Rejected("VERIFIED_WITHOUT_EVIDENCE", "VERIFIED_FINDING requires non-empty evidence references.")
             if (card.status != "COMPLETED") return MemoryRecordResult.Rejected("VERIFIED_NON_COMPLETED_RUN", "VERIFIED_FINDING requires a completed run; card status is ${card.status}.")
+        }
+        if (verificationState.equals("VERIFIED_BY_RUN_CARD", ignoreCase = true) && category == ResearchMemoryCategory.FAILED_EXPERIMENT) {
+            return MemoryRecordResult.Rejected("VERIFICATION_STATE_CONFLICT", "A failed experiment cannot be recorded as a verified finding.")
+        }
+        val effectiveRunCardRefs = runCardReferences.ifEmpty {
+            storedCard?.let { listOf("runcard:${it.cardHash}") } ?: emptyList()
+        }
+        val effectiveVerificationState = verificationState.ifBlank {
+            when (category) {
+                ResearchMemoryCategory.VERIFIED_FINDING -> "VERIFIED_BY_RUN_CARD"
+                ResearchMemoryCategory.REJECTED_HYPOTHESIS -> "REJECTED"
+                ResearchMemoryCategory.INCONCLUSIVE_EXPERIMENT -> "INCONCLUSIVE"
+                ResearchMemoryCategory.UNTESTED_ASSUMPTION -> "UNTESTED"
+                ResearchMemoryCategory.FAILED_EXPERIMENT -> "OBSERVED_FAILURE"
+                ResearchMemoryCategory.KNOWN_DATA_LIMITATION -> "KNOWN_LIMITATION"
+                ResearchMemoryCategory.REGIME_SPECIFIC_FINDING -> "REGIME_SCOPED"
+                ResearchMemoryCategory.STRATEGY_VERSION_HISTORY -> "HISTORY_REFERENCE"
+            }
         }
         val entry = ResearchMemoryEntry(
             id = "mem-${entries.size + 1}-${Hashing.sha256("$runId|$category|$statement|$recordedAtMs").take(8)}",
@@ -219,6 +280,16 @@ class ResearchMemoryStore(
             limitations = limitations,
             uncertaintyNote = uncertaintyNote,
             recordedAtMs = recordedAtMs,
+            runCardReferences = effectiveRunCardRefs.distinct(),
+            datasetFingerprint = datasetFingerprint,
+            strategyVersion = strategyVersion,
+            regime = regime,
+            symbol = symbol,
+            timeframe = timeframe,
+            confidenceSemantics = confidenceSemantics,
+            qualityState = qualityState,
+            invalidationConditions = invalidationConditions,
+            verificationState = effectiveVerificationState,
         )
         entries.add(entry)
         if (!persist()) {
@@ -237,6 +308,77 @@ class ResearchMemoryStore(
     fun byCategory(category: ResearchMemoryCategory): List<ResearchMemoryEntry> = entries.filter { it.category == category }
     @Synchronized
     fun counts(): Map<ResearchMemoryCategory, Int> = ResearchMemoryCategory.entries.associateWith { c -> entries.count { it.category == c } }
+    @Synchronized
+    fun findById(memoryId: String): ResearchMemoryEntry? = entries.firstOrNull { it.id == memoryId }
+    @Synchronized
+    fun updateEntry(memoryId: String, transform: (ResearchMemoryEntry) -> ResearchMemoryEntry): ResearchMemoryEntry? {
+        val idx = entries.indexOfFirst { it.id == memoryId }
+        if (idx < 0) return null
+        val previous = entries[idx]
+        val updated = transform(previous)
+        entries[idx] = updated
+        if (!persist()) { entries[idx] = previous; return null }
+        return updated
+    }
+
+    /** Bounded retrieval with structured filters plus lexical similarity when text is supplied. */
+    @Synchronized
+    fun query(query: MemoryQuery): List<ResearchMemoryEntry> {
+        val limit = query.limit.coerceIn(1, 100)
+        val tokens = query.text?.lowercase()?.split(Regex("[^a-z0-9]+"))?.filter { it.length >= 3 }?.toSet().orEmpty()
+        val filtered = entries.filter { e ->
+            (query.category == null || e.category == query.category) &&
+                (query.symbol.isNullOrBlank() || e.symbol.equals(query.symbol, ignoreCase = true)) &&
+                (query.timeframe.isNullOrBlank() || e.timeframe.equals(query.timeframe, ignoreCase = true)) &&
+                (query.regime.isNullOrBlank() || e.regime.contains(query.regime, ignoreCase = true)) &&
+                (query.strategyVersion.isNullOrBlank() || e.strategyVersion.contains(query.strategyVersion, ignoreCase = true)) &&
+                (query.verificationState.isNullOrBlank() || e.verificationState.equals(query.verificationState, ignoreCase = true)) &&
+                (query.fromMs == null || e.recordedAtMs >= query.fromMs) &&
+                (query.toMs == null || e.recordedAtMs <= query.toMs)
+        }
+        val scored = if (tokens.isEmpty()) {
+            filtered.sortedWith(compareByDescending<ResearchMemoryEntry> { it.recordedAtMs }.thenByDescending { it.id })
+        } else {
+            val hay = { e: ResearchMemoryEntry -> listOf(e.statement, e.regime, e.symbol, e.timeframe, e.strategyVersion, e.limitations.joinToString(" "), e.invalidationConditions.joinToString(" ")).joinToString(" ").lowercase() }
+            filtered.map { e ->
+                val h = hay(e)
+                e to tokens.count { h.contains(it) }
+            }.filter { it.second > 0 }
+                .sortedWith(compareByDescending<Pair<ResearchMemoryEntry, Int>> { it.second }.thenByDescending { it.first.recordedAtMs })
+                .map { it.first }
+        }
+        return scored.take(limit)
+    }
+
+    /** Verifies run-card hash, completed status and reference integrity for all entries. */
+    @Synchronized
+    fun verifyIntegrity(): List<String> {
+        val problems = ArrayList<String>()
+        val seenIds = HashSet<String>()
+        entries.forEach { e ->
+            if (!seenIds.add(e.id)) problems.add("Duplicate memory id ${e.id}.")
+            if (e.statement.isBlank()) problems.add("Memory ${e.id} has blank statement.")
+            if (e.category == ResearchMemoryCategory.VERIFIED_FINDING) {
+                val card = runCards.firstOrNull { it.runId == e.runId }
+                if (card == null) problems.add("Memory ${e.id} is VERIFIED_FINDING but run card '${e.runId}' is missing.")
+                else {
+                    if (!RunCardBuilder.verify(card)) problems.add("Memory ${e.id}: run card hash verification failed.")
+                    if (card.status != "COMPLETED") problems.add("Memory ${e.id}: verified finding requires COMPLETED run card, found ${card.status}.")
+                }
+                if (e.evidenceRefs.isEmpty()) problems.add("Memory ${e.id}: verified finding has no evidence references.")
+            }
+            e.runCardReferences.forEach { ref ->
+                val normalized = ref.removePrefix("runcard:")
+                val card = runCards.firstOrNull { it.runId == ref || it.cardHash == normalized || it.runId == normalized }
+                if (card == null) problems.add("Memory ${e.id}: runCardReference '$ref' does not resolve to a stored run card.")
+                else if (!RunCardBuilder.verify(card)) problems.add("Memory ${e.id}: referenced run card hash verification failed.")
+            }
+            if (e.verificationState == "VERIFIED_BY_RUN_CARD" && e.category == ResearchMemoryCategory.FAILED_EXPERIMENT) {
+                problems.add("Memory ${e.id}: FAILED_EXPERIMENT cannot be VERIFIED_BY_RUN_CARD.")
+            }
+        }
+        return problems
+    }
     val persistWarning: String? get() = lastPersistWarning
 }
 
