@@ -44,6 +44,9 @@ class GatewayService(
     private val executionPolicy: ModelExecutionPolicy = ModelExecutionPolicy(),
 ) {
     private val key: String? = apiKey?.trim()?.takeIf { it.isNotBlank() }
+    init {
+        GatewaySsrfGuard.validateOrThrow(baseUrl, allowLoopbackHttp = true)
+    }
     val configured: Boolean get() = key != null
     private val client = OpenRouterClient(baseUrl, key, httpClient, maxRetries, maxEndpointLookups, sleep, clock)
     val registry = ModelCapabilityRegistry()
@@ -109,16 +112,17 @@ class GatewayService(
         val auditId = "gw-" + Hashing.sha256(request.requestId + "|" + now).take(12)
         val noPrivacy = PrivacyApplied(request.privacy.dataCollectionDeny, false, request.privacy.zeroDataRetention, false, false, "No request sent.")
         fun fail(status: AiExecutionStatus, code: String, message: String, modelId: String? = null, httpStatus: Int? = null, retryable: Boolean = false, errorType: String? = null): GatewayExecutePayload {
+            val safeMessage = SecretRedactor.redact(message, listOf(key))
             val result = AiExecutionResult(
                 requestId = request.requestId, taskKind = request.taskKind, modelId = modelId, status = status,
                 auditId = auditId, privacyApplied = noPrivacy,
-                error = AiExecutionError(code, message, errorType, httpStatus, retryable),
+                error = AiExecutionError(code, safeMessage, errorType, httpStatus, retryable),
             )
             auditSink.record(AiAuditBuilder.build(request, modelId, null, status, AiUsage(), auditId, noPrivacy, errorCode = code, httpStatus = httpStatus, nowMs = now))
             return GatewayExecutePayload(
                 status = status.name,
                 result = result,
-                error = GatewayErrorPayload(code, message, errorType, httpStatus, retryable),
+                error = GatewayErrorPayload(code, safeMessage, errorType, httpStatus, retryable),
             )
         }
 

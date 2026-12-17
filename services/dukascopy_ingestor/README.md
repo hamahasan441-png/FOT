@@ -14,3 +14,5 @@ python3 -m unittest discover -s tests -v
 ```
 
 Status: offline decode/ingest IMPLEMENTED and tested; network ingestion BLOCKED by Dukascopy license/EULA; JForex live NOT CONFIGURED (see `fot-p2.3/06_DUKASCOPY_INTEGRATION.md`).
+
+P2.3.1: an isolated read-only JForex adapter gate lives in `core/p23/src/main/kotlin/com/fot/core/p23/marketdata/JForexAdapter.kt`. It is disabled by default, requires the official SDK on the classpath plus explicit license/eligibility confirmation and environment-only credentials, separates historical and streaming gates, exposes no order API, and never represents Forex tick volume as centralized order flow. SDK/runtime connection remains NOT TESTED and live access remains NOT CONFIGURED.

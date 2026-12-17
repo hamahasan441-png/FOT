@@ -71,10 +71,14 @@ def validate_request(req: dict[str, Any]) -> dict[str, Any]:
     out["feesPerTradePct"] = float(req.get("feesPerTradePct", 0.0))
     out["fixedFees"] = float(req.get("fixedFees", 0.0))
     out["slippagePct"] = float(req.get("slippagePct", 0.0))
+    out["commissionPerUnit"] = float(req.get("commissionPerUnit", 0.0) or 0.0)
+    out["halfSpread"] = float(req.get("halfSpread", 0.0) or 0.0)
     if not (out["initialEquity"] > 0 and 0 < out["riskPerTradePct"] <= 100):
         raise RequestError("initialEquity and riskPerTradePct out of bounds")
-    if min(out["feesPerTradePct"], out["fixedFees"], out["slippagePct"]) < 0:
-        raise RequestError("fees and slippage must be non-negative")
+    if not all(math.isfinite(out[k]) for k in ("feesPerTradePct", "fixedFees", "slippagePct", "commissionPerUnit", "halfSpread")):
+        raise RequestError("fees, spread and slippage must be finite")
+    if min(out["feesPerTradePct"], out["fixedFees"], out["slippagePct"], out["commissionPerUnit"], out["halfSpread"]) < 0:
+        raise RequestError("fees, spread and slippage must be non-negative")
     warm = int(req.get("warmUpBars", 0))
     start = int(req.get("startIndex", 0))
     end = req.get("endIndex")
@@ -95,6 +99,23 @@ def validate_request(req: dict[str, Any]) -> dict[str, Any]:
                 raise RequestError(f"{name}[{i}] must be null or a positive number")
     out["stopFractionByBar"] = stop
     out["targetFractionByBar"] = target
+    def _optional_positive_list(name: str) -> list[float | None] | None:
+        raw = req.get(name)
+        if raw is None:
+            return None
+        if not isinstance(raw, list) or len(raw) != n:
+            raise RequestError(f"{name} must be null or a list matching bars length")
+        vals: list[float | None] = []
+        for i, v in enumerate(raw):
+            if v is None:
+                vals.append(None)
+            elif isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(float(v)) or float(v) <= 0:
+                raise RequestError(f"{name}[{i}] must be null or a positive number")
+            else:
+                vals.append(float(v))
+        return vals
+    out["stopDistanceByBar"] = _optional_positive_list("stopDistanceByBar")
+    out["targetDistanceByBar"] = _optional_positive_list("targetDistanceByBar")
     out["strategyId"] = str(req.get("strategyId", ""))
     out["strategyVersion"] = str(req.get("strategyVersion", ""))
     out["symbol"] = str(req.get("symbol", ""))
@@ -120,25 +141,46 @@ def run_mock(req: dict[str, Any]) -> dict[str, Any]:
     slip = req["slippagePct"] / 100.0
     fee_pct = req["feesPerTradePct"] / 100.0
     fixed_fee = req["fixedFees"]
+    commission_per_unit = req.get("commissionPerUnit", 0.0)
+    half_spread = req.get("halfSpread", 0.0)
+    stop_distances = req.get("stopDistanceByBar")
+    target_distances = req.get("targetDistanceByBar")
+    signal_conflicts = 0
+    ignored_signals = 0
+
+    def raw_fill_parts(raw: float, direction: str, is_entry: bool) -> tuple[float, float]:
+        """Return (fill price, spread-adjusted price) matching FOT ExecutionCosts.fillPrice."""
+        pays_adverse = (direction == "long") == is_entry
+        adjusted = raw + half_spread if pays_adverse else raw - half_spread
+        final = adjusted * (1.0 + slip) if pays_adverse else adjusted * (1.0 - slip)
+        return final, adjusted
 
     def fill_price(raw: float, direction: str, is_entry: bool) -> float:
-        pays_slip = (direction == "long") == is_entry
-        return raw * (1.0 + slip) if pays_slip else raw * (1.0 - slip)
+        return raw_fill_parts(raw, direction, is_entry)[0]
 
     def close_position(pos: dict[str, Any], index: int, raw_price: float, reason: str) -> None:
         nonlocal position, equity
         direction = pos["direction"]
-        exit_price = fill_price(raw_price, direction, False)
+        exit_price, adjusted_exit = raw_fill_parts(raw_price, direction, False)
         gross = (exit_price - pos["entry_price"]) * pos["qty"] if direction == "long" else (pos["entry_price"] - exit_price) * pos["qty"]
-        exit_fee = fixed_fee + abs(exit_price * pos["qty"]) * fee_pct
-        net = gross - pos["entry_fee"] - exit_fee
+        exit_fee = fixed_fee + abs(exit_price * pos["qty"]) * fee_pct + commission_per_unit * pos["qty"]
+        exit_slip = abs(exit_price - adjusted_exit) * pos["qty"]
+        exit_spread = abs(adjusted_exit - raw_price) * pos["qty"]
+        total_fee = pos["entry_fee"] + exit_fee
+        total_slip = pos["entry_slippage"] + exit_slip
+        total_spread = pos["entry_spread"] + exit_spread
+        net = gross - total_fee - total_slip - total_spread
         equity += net
         risk_amount = pos["risk_per_unit"] * pos["qty"]
         trades.append({
             "entryIndex": pos["entry_index"], "exitIndex": index, "direction": direction,
             "entryPrice": round(pos["entry_price"], 10), "exitPrice": round(exit_price, 10),
-            "quantity": round(pos["qty"], 10), "fees": round(pos["entry_fee"] + exit_fee, 10),
-            "slippageCost": round(pos["slippage_cost"], 10), "netPnl": round(net, 10),
+            "quantity": round(pos["qty"], 10), "fees": round(total_fee, 10),
+            "slippageCost": round(total_slip, 10), "spreadCost": round(total_spread, 10),
+            "stopPrice": round(pos["stop"], 10), "targetPrice": round(pos["target"], 10),
+            "entrySignalIndex": pos["signal_index"],
+            "ambiguousIntrabar": bool(pos.get("ambiguous", False)),
+            "netPnl": round(net, 10),
             "rMultiple": round(net / risk_amount, 10) if risk_amount > 0 else None, "exitReason": reason,
         })
         position = None
@@ -153,21 +195,32 @@ def run_mock(req: dict[str, Any]) -> dict[str, Any]:
         if position is None and pending_entry is not None and i >= pending_entry["due"]:
             direction = pending_entry["direction"]
             raw = o[i]
-            entry_price = fill_price(raw, direction, True)
-            sf = req["stopFractionByBar"][pending_entry["signal_index"]]
-            tf = req["targetFractionByBar"][pending_entry["signal_index"]]
-            if sf is not None and tf is not None:
-                stop = entry_price * (1 - sf) if direction == "long" else entry_price * (1 + sf)
-                target = entry_price * (1 + tf) if direction == "long" else entry_price * (1 - tf)
+            entry_price, adjusted_entry = raw_fill_parts(raw, direction, True)
+            sig_idx = pending_entry["signal_index"]
+            sf = req["stopFractionByBar"][sig_idx]
+            tf = req["targetFractionByBar"][sig_idx]
+            sd = stop_distances[sig_idx] if stop_distances is not None else None
+            td = target_distances[sig_idx] if target_distances is not None else None
+            if (sd is not None or sf is not None) and (td is not None or tf is not None):
+                if sd is not None:
+                    stop = entry_price - sd if direction == "long" else entry_price + sd
+                else:
+                    stop = entry_price * (1 - sf) if direction == "long" else entry_price * (1 + sf)
+                if td is not None:
+                    target = entry_price + td if direction == "long" else entry_price - td
+                else:
+                    target = entry_price * (1 + tf) if direction == "long" else entry_price * (1 - tf)
                 risk_per_unit = abs(entry_price - stop)
                 qty = equity * risk_pct / risk_per_unit if risk_per_unit > 0 else 0.0
                 if qty > 0:
-                    entry_fee = fixed_fee + abs(entry_price * qty) * fee_pct
-                    slippage_cost = abs(entry_price - raw) * qty
+                    entry_fee = fixed_fee + abs(entry_price * qty) * fee_pct + commission_per_unit * qty
+                    entry_slippage = abs(entry_price - adjusted_entry) * qty
+                    entry_spread = abs(adjusted_entry - raw) * qty
                     position = {
-                        "direction": direction, "entry_index": i, "entry_price": entry_price, "qty": qty,
+                        "direction": direction, "entry_index": i, "signal_index": sig_idx, "entry_price": entry_price, "qty": qty,
                         "stop": stop, "target": target, "risk_per_unit": risk_per_unit,
-                        "entry_fee": entry_fee, "slippage_cost": slippage_cost,
+                        "entry_fee": entry_fee, "entry_slippage": entry_slippage, "entry_spread": entry_spread,
+                        "ambiguous": False,
                     }
             pending_entry = None
         # 3. intrabar stop/target (stop-first when both touched -> conservative, matches FOT)
@@ -176,19 +229,25 @@ def run_mock(req: dict[str, Any]) -> dict[str, Any]:
             direction = position["direction"]
             stop_hit = l[i] <= position["stop"] if direction == "long" else h[i] >= position["stop"]
             target_hit = h[i] >= position["target"] if direction == "long" else l[i] <= position["target"]
+            if stop_hit and target_hit:
+                position["ambiguous"] = True
             if stop_hit:
                 raw_exit = o[i] if (o[i] <= position["stop"] if direction == "long" else o[i] >= position["stop"]) else position["stop"]
                 close_position(position, i, raw_exit, "stop_loss")
             elif target_hit:
                 raw_exit = o[i] if (o[i] >= position["target"] if direction == "long" else o[i] <= position["target"]) else position["target"]
                 close_position(position, i, raw_exit, "take_profit")
-        # 4. close-of-bar signal for next bar
+        # 4. close-of-bar signal for next bar (never executes on bar i close; i+1 due is strict)
         if position is None:
-            if pending_entry is None and i < end:
-                if long_e[i] and not short_e[i] and (req["stopFractionByBar"][i] is not None):
-                    pending_entry = {"direction": "long", "signal_index": i, "due": i + 1}
-                elif short_e[i] and not long_e[i] and (req["stopFractionByBar"][i] is not None):
-                    pending_entry = {"direction": "short", "signal_index": i, "due": i + 1}
+            if i < end:
+                if long_e[i] and short_e[i]:
+                    signal_conflicts += 1
+                elif long_e[i] or short_e[i]:
+                    has_stop = req["stopFractionByBar"][i] is not None or (stop_distances is not None and stop_distances[i] is not None)
+                    if pending_entry is None and has_stop:
+                        pending_entry = {"direction": "long" if long_e[i] else "short", "signal_index": i, "due": i + 1}
+                    else:
+                        ignored_signals += 1
         else:
             if pending_exit is None and i < end:
                 direction = position["direction"]
@@ -201,13 +260,22 @@ def run_mock(req: dict[str, Any]) -> dict[str, Any]:
         else:
             equity_curve.append(equity)
     if position is not None:
-        close_position(position, end, c[end], "end_of_data")
+        close_position(position, end, c[end], "END_OF_DATA")
         if equity_curve:
             equity_curve[-1] = equity
-    return build_response(req, "fot-vectorbt-mock-reference", "1.0.0", trades, equity_curve, bars_in_market, start, end)
+    ambiguities = sum(1 for t in trades if t.get("ambiguousIntrabar"))
+    diag = {
+        "engineMode": "mock_reference",
+        "signalConflictsIgnored": str(signal_conflicts),
+        "duplicateOrPendingSignalsIgnored": str(ignored_signals),
+        "stopFirstAmbiguousTrades": str(ambiguities),
+        "fillTiming": "entry and exit orders fill strictly at a later bar open than their signal bar",
+        "fillModel": "next-bar open with half-spread, slippage, fixed/per-unit commission, stop-first intrabar stop/target",
+    }
+    return build_response(req, "fot-vectorbt-mock-reference", "1.0.0", trades, equity_curve, bars_in_market, start, end, diag)
 
 
-def build_response(req: dict[str, Any], engine: str, engine_version: str, trades: list[dict[str, Any]], equity_curve: list[float], bars_in_market: int, start: int, end: int) -> dict[str, Any]:
+def build_response(req: dict[str, Any], engine: str, engine_version: str, trades: list[dict[str, Any]], equity_curve: list[float], bars_in_market: int, start: int, end: int, diagnostics: dict[str, str] | None = None) -> dict[str, Any]:
     initial = req["initialEquity"]
     final = equity_curve[-1] if equity_curve else initial
     wins = [t for t in trades if t["netPnl"] > 0]
@@ -238,10 +306,12 @@ def build_response(req: dict[str, Any], engine: str, engine_version: str, trades
         "expectancyR": round(sum(r_values) / len(r_values), 10) if r_values else None,
         "sharpeRatio": None,
         "exposurePct": round(bars_in_market / bars_eval * 100.0, 10),
-        "feesTotal": round(sum(t["fees"] for t in trades), 10),
+        "feesTotal": round(sum(t["fees"] + t["slippageCost"] + t.get("spreadCost", 0.0) for t in trades), 10),
         "finalEquity": round(final, 10),
         "limitations": LIMITATIONS,
     }
+    diag = dict(diagnostics or {})
+    diag.setdefault("stopFirstAmbiguousTrades", str(sum(1 for t in trades if t.get("ambiguousIntrabar"))))
     return {
         "protocolVersion": PROTOCOL_VERSION,
         "status": "OK",
@@ -252,6 +322,9 @@ def build_response(req: dict[str, Any], engine: str, engine_version: str, trades
         "trades": trades,
         "warnings": list(LIMITATIONS),
         "errors": [],
+        "parityStatus": "INCONCLUSIVE",
+        "parityNote": "Worker has no FOT shared-execution output to compare against; parity must be demonstrated by FOT's comparator. This worker status is advisory and remains INCONCLUSIVE even for a matching mock reference.",
+        "diagnostics": diag,
     }
 
 

@@ -10,26 +10,31 @@ import (
 // BookState maintains a public order-book snapshot and incremental updates with consistency
 // checks. Partial snapshots are flagged incomplete and never presented as complete depth.
 // Bitfinex public P0/P1/P2/P3 book updates do not expose a monotonic sequence number, so gap
-// detection relies on snapshot presence, crossed-book checks, malformed updates and reconnect
-// resynchronization. This limitation is explicit and no sequence number is fabricated.
+// detection relies on snapshot presence, crossed-book checks, malformed updates, timestamp
+// regression and reconnect resynchronization. This limitation is explicit and no sequence number
+// is fabricated. SyncState is explicit: INITIALIZING -> SYNCHRONIZED -> DESYNCHRONIZED ->
+// RECONNECTING -> SYNCHRONIZED, or STALE when the last book timestamp exceeds the threshold.
 type BookState struct {
-	mu             sync.Mutex
-	canonical      string
-	provider       string
-	precision      string
-	maxLevels      int
-	bids           map[float64]BookLevel
-	asks           map[float64]BookLevel
-	complete       bool
-	lastTsMs       int64
-	lastReceiveMs  int64
-	lastUpdateKey  string
-	duplicates     int
-	invalidUpdates int
-	crossedEvents  int
-	resyncRequired bool
-	quality        QualityFlag
-	issues         []string
+	mu              sync.Mutex
+	canonical       string
+	provider        string
+	precision       string
+	maxLevels       int
+	bids            map[float64]BookLevel
+	asks            map[float64]BookLevel
+	complete        bool
+	lastTsMs        int64
+	lastReceiveMs   int64
+	lastUpdateKey   string
+	duplicates      int
+	invalidUpdates  int
+	crossedEvents   int
+	resyncRequired  bool
+	syncState       BookSyncState
+	resyncCount     int
+	lastResyncCause string
+	quality         QualityFlag
+	issues          []string
 }
 
 func NewBookState(canonical, precision string, maxLevels int) (*BookState, error) {
@@ -48,6 +53,7 @@ func NewBookState(canonical, precision string, maxLevels int) (*BookState, error
 	return &BookState{
 		canonical: m.CanonicalSymbol, provider: m.ProviderSymbol, precision: precision, maxLevels: maxLevels,
 		bids: map[float64]BookLevel{}, asks: map[float64]BookLevel{}, quality: QualityNotConfigured,
+		syncState: BookSyncInitializing,
 	}, nil
 }
 
@@ -61,8 +67,58 @@ func (b *BookState) ResetAfterReconnect(reason string) {
 	b.complete = false
 	b.lastUpdateKey = ""
 	b.resyncRequired = true
+	b.syncState = BookSyncReconnecting
+	b.resyncCount++
+	b.lastResyncCause = reason
 	b.quality = QualityDisconnected
 	b.issues = append(b.issues, "Reset after reconnect: "+reason)
+}
+
+// MarkError records an unrecoverable protocol/subscription error; no depth is valid.
+func (b *BookState) MarkError(reason string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.complete = false
+	b.resyncRequired = true
+	b.syncState = BookSyncError
+	b.lastResyncCause = reason
+	b.quality = QualityInvalid
+	b.issues = append(b.issues, reason)
+}
+
+// MarkDesynchronized marks the book as integrity-failed and requires a fresh snapshot.
+func (b *BookState) MarkDesynchronized(reason string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.markDesyncLocked(reason)
+}
+
+func (b *BookState) markDesyncLocked(reason string) {
+	b.complete = false
+	b.resyncRequired = true
+	b.syncState = BookSyncDesynchronized
+	b.resyncCount++
+	b.lastResyncCause = reason
+	b.quality = QualityInvalid
+	b.issues = append(b.issues, reason)
+}
+
+func (b *BookState) SyncState() BookSyncState {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.syncState
+}
+
+func (b *BookState) ResyncRequired() bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.resyncRequired
+}
+
+func (b *BookState) ResyncCount() int {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.resyncCount
 }
 
 // ApplySnapshot replaces both sides with a full exchange snapshot. Entries are triplets
@@ -99,32 +155,30 @@ func (b *BookState) ApplySnapshot(entries [][3]float64, tsMs, receiveMs int64) Q
 		}
 	}
 	if invalid > 0 || len(b.bids) == 0 || len(b.asks) == 0 {
-		b.complete = false
-		b.resyncRequired = true
-		b.quality = QualityInvalid
+		reason := "Partial/incomplete order-book snapshot (missing bid or ask side); not presented as complete depth."
 		if invalid > 0 {
-			b.issues = append(b.issues, fmt.Sprintf("%d invalid snapshot level(s) ignored.", invalid))
+			reason = fmt.Sprintf("%d invalid snapshot level(s) ignored.", invalid)
 		}
-		if len(b.bids) == 0 || len(b.asks) == 0 {
-			b.issues = append(b.issues, "Partial/incomplete order-book snapshot (missing bid or ask side); not presented as complete depth.")
-		}
+		b.markDesyncLocked(reason)
 		return b.quality
 	}
 	bestBid := b.bestBidLocked()
 	bestAsk := b.bestAskLocked()
 	if bestBid >= bestAsk {
-		b.complete = false
 		b.crossedEvents++
-		b.resyncRequired = true
-		b.quality = QualityInvalid
-		b.issues = append(b.issues, "Crossed book snapshot (best bid >= best ask); resync required.")
+		b.markDesyncLocked("Crossed book snapshot (best bid >= best ask); resync required.")
 		return b.quality
 	}
 	if len(b.bids)+len(b.asks) > b.maxLevels*2 {
 		b.issues = append(b.issues, fmt.Sprintf("Snapshot contains more than %d levels per side; extra levels kept for depth integrity.", b.maxLevels))
 	}
+	if b.resyncRequired || b.syncState != BookSyncInitializing {
+		b.resyncCount++
+		b.lastResyncCause = "fresh snapshot accepted"
+	}
 	b.complete = true
 	b.resyncRequired = false
+	b.syncState = BookSyncSynchronized
 	b.quality = QualityValid
 	return b.quality
 }
@@ -137,17 +191,21 @@ func (b *BookState) ApplyUpdate(price, count, amount float64, tsMs, receiveMs in
 	defer b.mu.Unlock()
 	if !b.complete || b.resyncRequired {
 		b.invalidUpdates++
-		b.quality = QualityInvalid
-		b.issues = append(b.issues, "Book update rejected: no valid complete snapshot loaded (resync required).")
+		if b.syncState == BookSyncSynchronized || b.syncState == BookSyncInitializing {
+			b.markDesyncLocked("Book update rejected: no valid complete snapshot loaded (resync required).")
+		} else {
+			b.issues = append(b.issues, "Book update rejected: no valid complete snapshot loaded (resync required).")
+			b.quality = QualityInvalid
+		}
 		return QualityInvalid
 	}
 	if !finitePositive(price) || math.IsNaN(count) || math.IsInf(count, 0) || count < 0 || math.IsNaN(amount) || math.IsInf(amount, 0) || tsMs <= 0 {
 		b.invalidUpdates++
-		b.issues = append(b.issues, "Malformed book update rejected.")
+		b.markDesyncLocked("Malformed book update rejected; resync required.")
 		return QualityInvalid
 	}
 	if tsMs < b.lastTsMs {
-		b.issues = append(b.issues, "Out-of-order book update timestamp rejected.")
+		b.markDesyncLocked("Out-of-order book update timestamp rejected; resync required.")
 		return QualityClockSkew
 	}
 	key := fmt.Sprintf("%.10g|%.10g|%.10g|%d", price, count, amount, tsMs)
@@ -170,22 +228,17 @@ func (b *BookState) ApplyUpdate(price, count, amount float64, tsMs, receiveMs in
 	}
 	bestBid, bestAsk := b.bestBidLocked(), b.bestAskLocked()
 	if bestBid <= 0 || bestAsk <= 0 {
-		b.complete = false
-		b.resyncRequired = true
 		b.crossedEvents++
-		b.issues = append(b.issues, "Book lost a side after updates; marked incomplete and resync required.")
-		b.quality = QualityInvalid
+		b.markDesyncLocked("Book lost a side after updates; marked incomplete and resync required.")
 		return b.quality
 	}
 	if bestBid >= bestAsk {
-		b.complete = false
-		b.resyncRequired = true
 		b.crossedEvents++
-		b.issues = append(b.issues, "Crossed book after incremental update; marked incomplete and resync required.")
-		b.quality = QualityInvalid
+		b.markDesyncLocked("Crossed book after incremental update; marked incomplete and resync required.")
 		return b.quality
 	}
 	b.quality = QualityValid
+	b.syncState = BookSyncSynchronized
 	return QualityValid
 }
 
@@ -228,6 +281,7 @@ func (b *BookState) Snapshot(nowMs, staleAfterMs int64) OrderBookSnapshot {
 	sort.Slice(bids, func(i, j int) bool { return bids[i].Price > bids[j].Price })
 	sort.Slice(asks, func(i, j int) bool { return asks[i].Price < asks[j].Price })
 	quality := b.quality
+	syncState := b.syncState
 	issues := append([]string(nil), b.issues...)
 	complete := b.complete && !b.resyncRequired && len(bids) > 0 && len(asks) > 0
 	if !complete && quality == QualityValid {
@@ -235,11 +289,18 @@ func (b *BookState) Snapshot(nowMs, staleAfterMs int64) OrderBookSnapshot {
 	}
 	if complete && staleAfterMs > 0 && nowMs > 0 && b.lastTsMs > 0 && nowMs-b.lastTsMs > staleAfterMs {
 		quality = QualityStale
+		syncState = BookSyncStale
 		issues = append(issues, fmt.Sprintf("Order book is stale by %d ms beyond threshold.", nowMs-b.lastTsMs-staleAfterMs))
 	}
-	note := "Derived from Bitfinex public order-book levels. Public P0..P3 updates have no monotonic sequence number; no sequence is fabricated."
+	if !complete && syncState == BookSyncSynchronized {
+		syncState = BookSyncDesynchronized
+	}
+	note := "Derived from Bitfinex public order-book levels. Public P0..P3 updates have no monotonic sequence number; no sequence is fabricated. Gap detection uses snapshot presence, crossed-book checks, malformed/out-of-order updates and reconnect resynchronization."
 	if b.duplicates > 0 {
 		note += fmt.Sprintf(" Duplicate updates ignored: %d.", b.duplicates)
+	}
+	if b.resyncCount > 0 {
+		note += fmt.Sprintf(" Resync events: %d (last cause: %s).", b.resyncCount, b.lastResyncCause)
 	}
 	if !complete {
 		note += " NOT complete depth: partial or resync-required state."
@@ -247,7 +308,8 @@ func (b *BookState) Snapshot(nowMs, staleAfterMs int64) OrderBookSnapshot {
 	return OrderBookSnapshot{
 		CanonicalSymbol: b.canonical, ProviderSymbol: b.provider, Precision: b.precision,
 		Bids: bids, Asks: asks, IsComplete: complete, TimestampMs: b.lastTsMs, ReceiveAtMs: b.lastReceiveMs,
-		Provider: ProviderID, Quality: quality, Issues: issues, Note: note,
+		Provider: ProviderID, Quality: quality, SyncState: syncState, SequenceSupported: false, ResyncCount: b.resyncCount,
+		Issues: issues, Note: note,
 	}
 }
 
