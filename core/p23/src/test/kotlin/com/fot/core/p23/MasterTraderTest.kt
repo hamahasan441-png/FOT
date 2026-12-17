@@ -96,6 +96,8 @@ class MasterTraderTest {
         facade.toolBackend.currentSeries = { series }
         val orchestrator = AutonomousOrchestrator(clock = { now })
         val master = MasterTraderOrchestrator(facade, orchestrator, { now }, paperTradingEnabled = { true }, criticGateEnabled = false)
+        // The final V4 gate requires an active fresh simulated paper session; an invalid bracket on that session is BLOCKED.
+        facade.toolBackend.activePaperSummary = { P23TestFixtures.paperSessionSummary(series, now) }
         // Direct tool request with an invalid bracket must be denied by the deterministic Risk Engine.
         val denied = facade.invokeTool(
             com.fot.core.p23.agent.AgentToolCall(

@@ -2,14 +2,8 @@ package com.fot.core.p23.agent
 
 import com.fot.core.p23.common.Hashing
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.builtins.MapSerializer
-import kotlinx.serialization.builtins.serializer
-import kotlinx.serialization.encodeToString
-import kotlinx.serialization.json.Json
 import java.io.IOException
-import java.nio.ByteBuffer
-import java.nio.CharBuffer
-import java.nio.charset.CodingErrorAction
+import java.security.MessageDigest
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.ExecutionException
@@ -194,31 +188,154 @@ class ToolCancellation {
     }
 }
 
-/** Bounded UTF-8 byte counter: never allocates a byte array proportional to the payload. */
-private fun utf8ByteLengthExceeds(text: String, limit: Int): Boolean {
-    if (limit < 0) return true
-    val encoder = Charsets.UTF_8.newEncoder()
-        .onMalformedInput(CodingErrorAction.REPLACE)
-        .onUnmappableCharacter(CodingErrorAction.REPLACE)
-    val input = CharBuffer.wrap(text)
-    val chunk = minOf(limit.toLong() + 1L, 8_192L).coerceAtLeast(1L).toInt()
-    val output = ByteBuffer.allocate(chunk)
-    var total = 0L
-    while (true) {
-        val result = encoder.encode(input, output, true)
-        total += output.position()
-        output.clear()
-        if (total > limit) return true
-        if (result.isUnderflow) break
+/** Result of bounded canonical JSON encoding of a tool input map. The payload is never retained. */
+internal sealed interface BoundedInputEncoding {
+    data class Accepted(val byteCount: Int, val sha256Hex: String) : BoundedInputEncoding
+    data class Exceeded(val limit: Int, val bytesAccepted: Int, val bytesAttempted: Int) : BoundedInputEncoding
+    data class Invalid(val reason: String) : BoundedInputEncoding
+}
+
+/**
+ * Streaming canonical JSON writer for `Map<String, String>` tool input with a hard UTF-8 byte
+ * limit. Keys are sorted; the emitted bytes match `Json.encodeToString(MapSerializer(String, String),
+ * sortedMap)` byte for byte for accepted inputs. Bytes are counted as they are produced into a
+ * fixed 1 KiB buffer and folded into SHA-256; nothing proportional to the payload is allocated and
+ * encoding aborts at the first byte that would exceed [encodeSortedStringMap]'s `maxBytes`.
+ *
+ * Malformed UTF-16 (unpaired surrogates) is replaced explicitly by `?` (0x3F), matching the JVM
+ * UTF-8 `CharsetEncoder` REPLACE behavior used by the previous String-based path.
+ */
+internal object BoundedCanonicalJson {
+    private const val BUFFER_SIZE = 1_024
+    private val HEX = "0123456789abcdef".toCharArray()
+
+    fun encodeSortedStringMap(input: Map<String, String>, maxBytes: Int): BoundedInputEncoding {
+        if (maxBytes < 0) return BoundedInputEncoding.Exceeded(maxBytes, 0, 1)
+        val sortedKeys = try {
+            input.keys.sorted()
+        } catch (error: Exception) {
+            return BoundedInputEncoding.Invalid("input keys could not be ordered: ${error.javaClass.simpleName}")
+        }
+        val sink = BoundedDigestSink(maxBytes)
+        return try {
+            sink.ascii('{')
+            var first = true
+            for (key in sortedKeys) {
+                if (!first) sink.ascii(',')
+                first = false
+                sink.quoted(key)
+                sink.ascii(':')
+                sink.quoted(input.getValue(key))
+            }
+            sink.ascii('}')
+            BoundedInputEncoding.Accepted(sink.byteCount, sink.digestHex())
+        } catch (limit: InputLimitExceeded) {
+            BoundedInputEncoding.Exceeded(maxBytes, sink.byteCount, sink.byteCount + 1)
+        } catch (error: Exception) {
+            BoundedInputEncoding.Invalid("canonical encoding failed: ${error.javaClass.simpleName}")
+        } finally {
+            sink.clear()
+        }
     }
-    while (true) {
-        val result = encoder.flush(output)
-        total += output.position()
-        output.clear()
-        if (total > limit) return true
-        if (result.isUnderflow) break
+
+    private class InputLimitExceeded : RuntimeException(null, null, false, false)
+
+    private class BoundedDigestSink(private val limit: Int) {
+        private val digest = MessageDigest.getInstance("SHA-256")
+        private val buffer = ByteArray(BUFFER_SIZE)
+        private var buffered = 0
+        var byteCount: Int = 0
+            private set
+
+        fun byte(value: Int) {
+            if (byteCount >= limit) throw InputLimitExceeded()
+            byteCount++
+            buffer[buffered++] = value.toByte()
+            if (buffered == BUFFER_SIZE) flushBuffer()
+        }
+
+        fun ascii(c: Char) = byte(c.code)
+
+        fun quoted(value: String) {
+            ascii('"')
+            var i = 0
+            val n = value.length
+            while (i < n) {
+                val c = value[i]
+                when {
+                    c == '"' -> { ascii('\\'); ascii('"') }
+                    c == '\\' -> { ascii('\\'); ascii('\\') }
+                    c == '\b' -> { ascii('\\'); ascii('b') }
+                    c == '\u000C' -> { ascii('\\'); ascii('f') }
+                    c == '\n' -> { ascii('\\'); ascii('n') }
+                    c == '\r' -> { ascii('\\'); ascii('r') }
+                    c == '\t' -> { ascii('\\'); ascii('t') }
+                    c < ' ' -> {
+                        ascii('\\'); ascii('u'); ascii('0'); ascii('0')
+                        ascii(HEX[(c.code shr 4) and 0xF]); ascii(HEX[c.code and 0xF])
+                    }
+                    c.isHighSurrogate() -> {
+                        if (i + 1 < n && value[i + 1].isLowSurrogate()) {
+                            utf8(Character.toCodePoint(c, value[i + 1]))
+                            i++
+                        } else {
+                            ascii('?') // explicit replacement for an unpaired high surrogate
+                        }
+                    }
+                    c.isLowSurrogate() -> ascii('?') // explicit replacement for an unpaired low surrogate
+                    else -> utf8(c.code)
+                }
+                i++
+            }
+            ascii('"')
+        }
+
+        private fun utf8(codePoint: Int) {
+            when {
+                codePoint < 0x80 -> byte(codePoint)
+                codePoint < 0x800 -> {
+                    byte(0xC0 or (codePoint shr 6))
+                    byte(0x80 or (codePoint and 0x3F))
+                }
+                codePoint < 0x10000 -> {
+                    byte(0xE0 or (codePoint shr 12))
+                    byte(0x80 or ((codePoint shr 6) and 0x3F))
+                    byte(0x80 or (codePoint and 0x3F))
+                }
+                else -> {
+                    byte(0xF0 or (codePoint shr 18))
+                    byte(0x80 or ((codePoint shr 12) and 0x3F))
+                    byte(0x80 or ((codePoint shr 6) and 0x3F))
+                    byte(0x80 or (codePoint and 0x3F))
+                }
+            }
+        }
+
+        fun flushBuffer() {
+            if (buffered > 0) {
+                digest.update(buffer, 0, buffered)
+                buffered = 0
+            }
+        }
+
+        fun digestHex(): String {
+            flushBuffer()
+            val bytes = digest.digest()
+            val chars = CharArray(bytes.size * 2)
+            var index = 0
+            for (b in bytes) {
+                val v = b.toInt() and 0xFF
+                chars[index++] = HEX[v ushr 4]
+                chars[index++] = HEX[v and 0x0F]
+            }
+            return String(chars)
+        }
+
+        fun clear() {
+            buffer.fill(0)
+            buffered = 0
+        }
     }
-    return total > limit
 }
 
 class ToolCancelledException(message: String = "Tool execution was cancelled.") : RuntimeException(message)
@@ -391,14 +508,13 @@ class AgentToolRegistry(
 
     fun invoke(call: AgentToolCall, context: ToolExecutionContext, executor: ToolExecutor): ToolResult {
         val descriptor = byName[call.toolName]
-        // Canonical JSON of the sorted input map is the exact serialized payload measured and hashed.
-        val serializedInput = runCatching {
-            Json.encodeToString(MapSerializer(String.serializer(), String.serializer()), call.input.toSortedMap())
-        }.getOrNull()
-        val inputHash = Hashing.sha256(serializedInput ?: "UNSERIALIZABLE_INPUT").take(24)
         val at = context.nowMs.takeIf { it > 0L } ?: call.requestedAtMs
-        val traceId = context.traceId?.takeIf { it.isNotBlank() }
-            ?: "tr-${Hashing.sha256("${call.agentId}|${call.toolName}|$inputHash|$at|${traceSequence.getAndIncrement()}").take(12)}"
+        val traceSeq = traceSequence.getAndIncrement()
+        // Bounded sentinel hash until canonical input encoding succeeds. Rejected and oversized
+        // payloads never allocate or hash an unbounded intermediate JSON String.
+        var inputHash = Hashing.sha256("INPUT_NOT_ENCODED").take(24)
+        var traceId = context.traceId?.takeIf { it.isNotBlank() }
+            ?: "tr-${Hashing.sha256("${call.agentId}|${call.toolName}|$inputHash|$at|$traceSeq").take(12)}"
         invoked.incrementAndGet()
         fun fail(code: String, message: String, durationMs: Long = 0L, category: String = "TOOL", retryable: Boolean = false, attempt: Int = 1): ToolResult.Failure {
             val safeMessage = redact(message)
@@ -407,6 +523,10 @@ class AgentToolRegistry(
             return ToolResult.Failure(call.toolName, call.agentId, auditId, code, safeMessage, retryable, traceId, category)
         }
         if (descriptor == null) return fail("UNKNOWN_TOOL", "Tool '${call.toolName}' is not registered. LLMs cannot call unregistered capabilities.", category = "VALIDATION")
+        if (context.cancellation?.isCancelled == true) {
+            cancelled.incrementAndGet()
+            return fail("CANCELLED", "Tool ${descriptor.name} was cancelled before execution.", category = "CANCELLATION")
+        }
         if (context.enforceAgentAllowlist) {
             val skill = AgentSkills.byId(call.agentId)
                 ?: return fail("UNKNOWN_SPECIALIST", "Agent '${call.agentId}' is not a registered specialist.", category = "AUTHORIZATION")
@@ -424,12 +544,8 @@ class AgentToolRegistry(
         if (descriptor.requiredPermission !in context.permissions) {
             return fail("PERMISSION_DENIED", "Agent '${call.agentId}' lacks ${descriptor.requiredPermission.name} for ${descriptor.name}.", category = "AUTHORIZATION")
         }
-        if (serializedInput == null) {
-            return fail("INVALID_INPUT", "Tool input could not be serialized safely.", category = "VALIDATION")
-        }
-        if (utf8ByteLengthExceeds(serializedInput, descriptor.resourceLimits.maxInputBytes)) {
-            return fail("RESOURCE_LIMIT_INPUT", "Tool input exceeds ${descriptor.resourceLimits.maxInputBytes} bytes.", category = "RESOURCE_LIMIT")
-        }
+        val validationError = validateInput(descriptor, call.input)
+        if (validationError != null) return fail("INVALID_INPUT", validationError, category = "VALIDATION")
         val effectiveMaxBars = minOf(descriptor.resourceLimits.maxBars, context.maxBars ?: descriptor.resourceLimits.maxBars)
         if (call.requestedBars > effectiveMaxBars) {
             return fail("RESOURCE_LIMIT_BARS", "Requested ${call.requestedBars} bars exceeds limit $effectiveMaxBars.", category = "RESOURCE_LIMIT")
@@ -437,11 +553,27 @@ class AgentToolRegistry(
         if (context.dataSources.isNotEmpty() && descriptor.supportedDataSources.isNotEmpty() && context.dataSources.intersect(descriptor.supportedDataSources.toSet()).isEmpty()) {
             return fail("UNSUPPORTED_DATA_SOURCE", "Tool ${descriptor.name} does not support the selected data sources.", category = "VALIDATION")
         }
-        val validationError = validateInput(descriptor, call.input)
-        if (validationError != null) return fail("INVALID_INPUT", validationError, category = "VALIDATION")
         if (context.cancellation?.isCancelled == true) {
             cancelled.incrementAndGet()
             return fail("CANCELLED", "Tool ${descriptor.name} was cancelled before execution.", category = "CANCELLATION")
+        }
+        // Bounded canonical JSON encoding: UTF-8 bytes are counted as they stream into a fixed
+        // buffer + SHA-256 digest; no full serialized String/ByteArray is ever allocated.
+        when (val encoded = BoundedCanonicalJson.encodeSortedStringMap(call.input, descriptor.resourceLimits.maxInputBytes)) {
+            is BoundedInputEncoding.Exceeded -> {
+                inputHash = Hashing.sha256("RESOURCE_LIMIT_INPUT").take(24)
+                return fail("RESOURCE_LIMIT_INPUT", "Tool input exceeds ${descriptor.resourceLimits.maxInputBytes} bytes.", category = "RESOURCE_LIMIT")
+            }
+            is BoundedInputEncoding.Invalid -> {
+                inputHash = Hashing.sha256("UNSERIALIZABLE_INPUT").take(24)
+                return fail("INVALID_INPUT", "Tool input could not be serialized safely.", category = "VALIDATION")
+            }
+            is BoundedInputEncoding.Accepted -> {
+                inputHash = encoded.sha256Hex.take(24)
+                if (context.traceId.isNullOrBlank()) {
+                    traceId = "tr-${Hashing.sha256("${call.agentId}|${call.toolName}|$inputHash|$at|$traceSeq").take(12)}"
+                }
+            }
         }
 
         val cancellation = context.cancellation ?: ToolCancellation()
