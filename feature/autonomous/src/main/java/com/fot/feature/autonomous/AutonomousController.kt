@@ -36,12 +36,36 @@ import com.fot.core.charts.template.TemplateOutcome
 import com.fot.core.fixtures.SyntheticFixtures
 import com.fot.core.model.InstrumentId
 import com.fot.core.model.Timeframe
+import com.fot.core.autonomous.execution.RegimeClassifier
 import com.fot.core.p23.P23Facade
 import com.fot.core.p23.agent.MasterTraderCycleReport
 import com.fot.core.p23.agent.MasterTraderOrchestrator
 import com.fot.core.p23.ai.RemoteCallResult
 import com.fot.core.p23.marketdata.CrossProviderComparison
+import com.fot.core.p23.marketdata.LegacyMarketDataBridge
 import com.fot.core.p23.marketdata.RoutedResult
+import com.fot.core.p23.quant.AdaptiveProfileConfig
+import com.fot.core.p23.quant.BacktestVariant
+import com.fot.core.p23.quant.FootprintSettingsLibrary
+import com.fot.core.p23.quant.InstitutionalReplayDataset
+import com.fot.core.p23.quant.ProfileConfig
+import com.fot.core.p23.quant.QuantMarketType
+import com.fot.core.p23.quant.QuantTimeframe
+import com.fot.core.p23.quant.SessionCalendar
+import com.fot.core.p23.quant.quantTimeframeFor
+import com.fot.core.p23.v3.EngineVersions
+import com.fot.core.p23.v3.HistoricalValidationEvidence
+import com.fot.core.p23.v3.ResearchEvolution
+import com.fot.core.p23.v3.ResearchEvolutionReport
+import com.fot.core.p23.v3.ResolverContext
+import com.fot.core.p23.v3.StreamStateResolver
+import com.fot.core.p23.v3.TemplateFamily
+import com.fot.core.p23.v3.TemplateIntelligenceResolver
+import com.fot.core.p23.v3.TemplateResolutionReport
+import com.fot.core.p23.v3.TemplateValidationResult
+import com.fot.core.p23.v3.TemplateVersionComparison
+import com.fot.core.p23.v3.UnifiedTemplateRegistry
+import java.math.BigDecimal
 import com.fot.core.strategy.model.OwnerApproval
 import com.fot.feature.workspace.terminal.TerminalController
 import java.io.File
@@ -89,6 +113,13 @@ class AutonomousController(
     val learningStore: LearningStore = LearningStore(if (persist) File(dir, "learning.json") else null, nowMs)
     val versionStore: StrategyVersionStore = StrategyVersionStore(if (persist) File(dir, "strategy_versions.json") else null, nowMs)
     val templateOs: TemplateOsService = TemplateOsService(terminal.templateRepo, if (persist) File(dir, "template_os.json") else null, nowMs)
+    /** V3 unified registry over native adapters; only archive metadata is stored in its own v3/ file. */
+    val unifiedTemplates: UnifiedTemplateRegistry = UnifiedTemplateRegistry(
+        repository = terminal.templateRepo,
+        templateOs = templateOs,
+        metadataFile = if (persist) File(dir, "v3/template_metadata.properties") else null,
+    )
+    val templateResolver: TemplateIntelligenceResolver = TemplateIntelligenceResolver()
     /** Legacy single-session file kept read-only for migration; new/updated sessions use per-symbol/timeframe files. */
     val paperStore: PaperTradingStore = PaperTradingStore(if (persist) File(dir, "paper_session.json") else null)
     private val paperArchiveStores = HashMap<String, PaperTradingStore>()
@@ -164,6 +195,22 @@ class AutonomousController(
     var paperEngine: PaperTradingEngine? by mutableStateOf(null)
         private set
     var latestMasterReport: MasterTraderCycleReport? by mutableStateOf(null)
+        private set
+
+    // V3 Template Studio / resolver state
+    var v3SelectedTemplateId: String? by mutableStateOf(null)
+        private set
+    var v3FamilyFilter: TemplateFamily? by mutableStateOf(null)
+        private set
+    var v3MarketFilter: QuantMarketType? by mutableStateOf(null)
+        private set
+    var v3Resolution: TemplateResolutionReport? by mutableStateOf(null)
+        private set
+    var v3Validation: TemplateValidationResult? by mutableStateOf(null)
+        private set
+    var v3CompareText: String? by mutableStateOf(null)
+        private set
+    var v3ResearchReport: ResearchEvolutionReport? by mutableStateOf(null)
         private set
 
     // ------------------------------------------------------------------ main-thread UI state
@@ -779,6 +826,304 @@ class AutonomousController(
         return cmp
     }
 
+    // ------------------------------------------------------------------ V3 unified template studio / intelligence
+
+    fun selectV3Template(templateId: String?) {
+        publish {
+            v3SelectedTemplateId = templateId
+            v3Validation = templateId?.let { unifiedTemplates.validateId(it) }
+            v3CompareText = null
+            revision++
+        }
+    }
+
+    fun updateV3FamilyFilter(family: TemplateFamily?) {
+        publish { v3FamilyFilter = family; revision++ }
+    }
+
+    fun updateV3MarketFilter(market: QuantMarketType?) {
+        publish { v3MarketFilter = market; revision++ }
+    }
+
+    fun validateV3Template(templateId: String? = null): TemplateValidationResult {
+        val id = templateId ?: v3SelectedTemplateId ?: terminal.state.templateId
+        val result = if (id == null) TemplateValidationResult(false, listOf("No template selected or active in shared chart state.")) else unifiedTemplates.validateId(id)
+        publish {
+            v3Validation = result
+            message = when {
+                id == null -> "V3 validation: no template selected."
+                result.valid -> "V3 validation passed for '$id'."
+                else -> "V3 validation failed for '$id': ${result.errors.joinToString("; ")}"
+            }
+            revision++
+        }
+        return result
+    }
+
+    /** Explainable resolver over the current shared chart context. Never auto-applies; explicit confirmation required. */
+    fun resolveV3Templates(): TemplateResolutionReport {
+        val pane = terminal.state.activePane()
+        val instrument = terminal.instrumentFor(pane)
+        val market = if (instrument.assetClass == com.fot.core.model.AssetClass.CRYPTO) QuantMarketType.CRYPTO else QuantMarketType.FOREX
+        val series = activeSeries()
+        val canonical = LegacyMarketDataBridge.fromMarketSeries(series, nowMs())
+        val stream = StreamStateResolver.fromDataset(canonical)
+        val trend = runCatching { RegimeClassifier.classifySeries(series.candles).lastOrNull() ?: RegimeClassifier.UNKNOWN }.getOrDefault(RegimeClassifier.UNKNOWN)
+        val recent = series.candles.takeLast(20)
+        val avgRangePct = if (recent.isEmpty()) 0.0 else recent.sumOf { c -> if (c.close > 0.0) (c.high - c.low) / c.close else 0.0 } / recent.size * 100.0
+        val volRegime = when {
+            avgRangePct <= 0.0 -> "UNKNOWN"
+            avgRangePct >= 1.0 -> "HIGH"
+            avgRangePct <= 0.25 -> "LOW"
+            else -> "NORMAL"
+        }
+        val evidence = orchestrator.latestTemplateEvaluations.associate { e ->
+            e.templateId to HistoricalValidationEvidence(
+                templateId = e.templateId, oosTrades = e.walkForwardOosTrades, verdict = e.walkForwardVerdict,
+                coverage = 1.0, note = "Existing orchestrator TemplateEvaluation (${e.name}) walk-forward OOS evidence.",
+            )
+        }
+        val selected = v3SelectedTemplateId?.let { unifiedTemplates.find(it) }
+        val context = ResolverContext(
+            market = market,
+            instrument = pane.instrumentId,
+            timeframe = pane.timeframeLabel,
+            session = if (market == QuantMarketType.CRYPTO) "24h UTC" else "London (Europe/London)",
+            volatilityRegime = volRegime,
+            trendRegime = trend,
+            streamState = stream,
+            dataQuality = canonical.quality,
+            availableEngines = EngineVersions.implementedEngines,
+            userSelectedProfile = selected?.strategyConfiguration?.get("profilePreset"),
+            strategyConstraints = emptyMap(),
+            historicalEvidence = evidence,
+        )
+        val report = templateResolver.resolve(unifiedTemplates.all(), context)
+        publish {
+            v3Resolution = report
+            message = if (report.recommendedTemplateId != null) {
+                "V3 resolver recommended '${report.recommendedTemplateId}' (fit score, not probability of profit). Explicit confirmation required; nothing was applied."
+            } else {
+                "V3 resolver: no recommendation (${report.unknownIds.size} UNKNOWN, ${report.incompatibleIds.size} INCOMPATIBLE). Evidence is insufficient or incompatible; nothing was applied."
+            }
+            revision++
+        }
+        return report
+    }
+
+    /** Explicitly activates a legacy/user ChartTemplate on the shared chart state. Never silently applies. */
+    fun activateV3SelectedTemplate(confirmed: Boolean): Boolean {
+        val id = v3SelectedTemplateId ?: return false
+        val template = unifiedTemplates.find(id) ?: return false
+        if (!confirmed) {
+            publish { message = "Activation of '$id' requires explicit confirmation; no template was changed."; revision++ }
+            return false
+        }
+        if (template.isAiDraft) {
+            publish { message = "AI draft '$id' must be approved as a new user template first; drafts are never silently applied."; revision++ }
+            return false
+        }
+        if (template.institutionalTemplate != null) {
+            publish {
+                message = "Institutional template '$id' is a read-only catalog preset. Open the Institutional Terminal to activate it explicitly; shared chart state was not modified."
+                revision++
+            }
+            return false
+        }
+        if (template.chartTemplate != null) {
+            var ok = false
+            publish {
+                ok = terminal.applyTemplateById(id)
+                if (ok) {
+                    selectedTemplateId = id
+                    v3Validation = unifiedTemplates.validateId(id)
+                    message = "Activated '$id' on the shared chart state. Existing templates and paper records were preserved."
+                } else {
+                    message = "Activation failed: '$id' is not in the native ChartTemplate repository."
+                }
+                revision++
+            }
+            return ok
+        }
+        publish { message = "Template '$id' has no activatable native adapter in this runtime."; revision++ }
+        return false
+    }
+
+    fun duplicateV3SelectedTemplate(newName: String): Boolean {
+        val id = v3SelectedTemplateId ?: return false
+        val result = unifiedTemplates.duplicate(id, newName, nowMs())
+        val ok = result is TemplateOutcome.Ok
+        publish {
+            if (result is TemplateOutcome.Ok) {
+                terminal.notifyTemplatesChanged()
+                v3SelectedTemplateId = result.value.id
+                v3Validation = unifiedTemplates.validateId(result.value.id)
+                message = "Duplicated '$id' as new user template '${result.value.name}' (${result.value.id}). Existing templates were not overwritten."
+            } else if (result is TemplateOutcome.Error) {
+                message = "Duplicate failed: ${result.code} — ${result.message}"
+            }
+            revision++
+        }
+        return ok
+    }
+
+    fun exportV3SelectedTemplate(): String? {
+        val id = v3SelectedTemplateId ?: return null
+        val result = unifiedTemplates.exportTemplate(id)
+        publish {
+            message = when (result) {
+                is TemplateOutcome.Ok -> "Exported native ChartTemplate JSON for '$id' (existing export format preserved)."
+                is TemplateOutcome.Error -> "Export failed: ${result.code} — ${result.message}"
+            }
+            revision++
+        }
+        return (result as? TemplateOutcome.Ok)?.value
+    }
+
+    fun importV3Template(json: String): Boolean {
+        val result = unifiedTemplates.importTemplate(json, nowMs())
+        publish {
+            when (result) {
+                is TemplateOutcome.Ok -> {
+                    terminal.notifyTemplatesChanged()
+                    v3SelectedTemplateId = result.value.id
+                    v3Validation = unifiedTemplates.validateId(result.value.id)
+                    message = "Imported template '${result.value.name}' (${result.value.id}) using native Template OS import/migration."
+                }
+                is TemplateOutcome.Error -> message = "Import failed: ${result.code} — ${result.message}"
+            }
+            revision++
+        }
+        return result is TemplateOutcome.Ok
+    }
+
+    fun archiveV3SelectedTemplate(): Boolean {
+        val id = v3SelectedTemplateId ?: return false
+        val ok = unifiedTemplates.archive(id)
+        publish {
+            message = if (ok) "Archived '$id' in V3 metadata only; native template and history preserved (restorable)." else "Archive failed: '$id' not found."
+            revision++
+        }
+        return ok
+    }
+
+    fun restoreV3Template(templateId: String): Boolean {
+        val ok = unifiedTemplates.restore(templateId)
+        publish {
+            message = if (ok) "Restored '$templateId' from V3 archive." else "Restore failed: '$templateId' was not archived."
+            revision++
+        }
+        return ok
+    }
+
+    fun compareV3SelectedVersions(): TemplateVersionComparison? {
+        val id = v3SelectedTemplateId ?: return null
+        val versions = unifiedTemplates.versions(id)
+        if (versions.size < 2) {
+            publish { v3CompareText = null; message = "No earlier stored version to compare for '$id' (native version history has ${versions.size} snapshot(s))."; revision++ }
+            return null
+        }
+        val cmp = unifiedTemplates.compareVersions(id, versions[1].versionId, versions[0].versionId)
+        publish {
+            v3CompareText = cmp?.let { c -> if (c.identical) "${c.fromVersionId} vs ${c.toVersionId}: identical" else "${c.fromVersionId} -> ${c.toVersionId}: ${c.differences.joinToString("; ")}" }
+            message = "Compared ${versions[1].versionId} with ${versions[0].versionId} for '$id'."
+            revision++
+        }
+        return cmp
+    }
+
+    fun approveV3Draft(templateIdOrDraftId: String, confirmed: Boolean): Boolean {
+        val result = unifiedTemplates.approveAiDraft(templateIdOrDraftId, confirmed, nowMs())
+        val ok = result is TemplateOutcome.Ok
+        publish {
+            when (result) {
+                is TemplateOutcome.Ok -> {
+                    terminal.notifyTemplatesChanged()
+                    v3SelectedTemplateId = result.value.id
+                    v3Validation = unifiedTemplates.validateId(result.value.id)
+                    message = "AI draft approved with explicit confirmation as NEW user template '${result.value.name}' (${result.value.id}). Existing templates were not overwritten."
+                }
+                is TemplateOutcome.Error -> message = "AI draft approval failed: ${result.code} — ${result.message}"
+            }
+            revision++
+        }
+        return ok
+    }
+
+    fun discardV3Draft(templateIdOrDraftId: String): Boolean {
+        val ok = unifiedTemplates.discardAiDraft(templateIdOrDraftId)
+        publish {
+            if (ok) message = if (v3SelectedTemplateId == templateIdOrDraftId) { v3SelectedTemplateId = null; "Discarded AI draft '$templateIdOrDraftId'." } else "Discarded AI draft '$templateIdOrDraftId'."
+            revision++
+        }
+        return ok
+    }
+
+    fun rollbackV3SelectedTemplate(versionId: String): Boolean {
+        val id = v3SelectedTemplateId ?: return false
+        val result = unifiedTemplates.rollback(id, versionId, nowMs())
+        val ok = result is TemplateOutcome.Ok
+        publish {
+            when (result) {
+                is TemplateOutcome.Ok -> {
+                    terminal.notifyTemplatesChanged()
+                    v3Validation = unifiedTemplates.validateId(id)
+                    message = "Rolled back '$id' to native version $versionId."
+                }
+                is TemplateOutcome.Error -> message = "Rollback failed: ${result.code} — ${result.message}"
+            }
+            revision++
+        }
+        return ok
+    }
+
+    private fun v3ResearchDataset(): InstitutionalReplayDataset {
+        val pane = terminal.state.activePane()
+        val series = activeSeries()
+        val instrument = terminal.instrumentFor(pane)
+        val market = if (instrument.assetClass == com.fot.core.model.AssetClass.CRYPTO) QuantMarketType.CRYPTO else QuantMarketType.FOREX
+        val tick = BigDecimal.valueOf(instrument.tickSize.coerceAtLeast(0.00001)).stripTrailingZeros().let { if (it.scale() < 0) it.setScale(0) else it }
+        val selected = v3SelectedTemplateId?.let { unifiedTemplates.find(it) }
+        val inst = selected?.institutionalTemplate
+        val profile = inst?.profileConfig ?: ProfileConfig()
+        val adaptive = (inst?.adaptiveConfig ?: AdaptiveProfileConfig(profile = profile)).copy(profile = profile)
+        val footprintSettings = FootprintSettingsLibrary.forMarket(market, tick).copy(allowOhlcvApproximation = true)
+        return InstitutionalReplayDataset(
+            series = series, symbol = pane.instrumentId, marketType = market,
+            quantTimeframe = quantTimeframeFor(pane.timeframe(), QuantTimeframe.H1), tickSize = tick,
+            sessionDefinition = if (market == QuantMarketType.CRYPTO) SessionCalendar.CRYPTO_UTC_24H else SessionCalendar.FOREX_LONDON,
+            profileConfig = profile, adaptiveConfig = adaptive, footprintSettings = footprintSettings,
+            trades = emptyList(), bookSnapshots = emptyList(),
+            dataNotes = listOf(
+                "Shared chart state ${pane.instrumentId} ${pane.timeframeLabel}; synthetic=${series.isSynthetic}; no trade events or order book connected.",
+                "V3 research uses existing InstitutionalBacktester/SharedExecutionEngine kernels; no second backtest engine.",
+            ),
+        )
+    }
+
+    /** Runs V3 research evolution over the active shared chart series and selected template. Never auto-promotes. */
+    fun runV3Research(): ResearchEvolutionReport? {
+        val result = runCatching {
+            val ds = v3ResearchDataset()
+            val templateId = v3SelectedTemplateId ?: terminal.state.templateId ?: "builtin.clean_price_action"
+            val report = ResearchEvolution.run(
+                dataset = ds, variant = BacktestVariant.G_ADAPTIVE_FULL, templateId = templateId,
+                includeWalkForward = false, monteCarloTrials = 60, monteCarloSeed = 42L,
+                sensitivityGrid = listOf(70.0), createdAtMs = nowMs(),
+            )
+            publish {
+                v3ResearchReport = report
+                message = "V3 research ${report.manifest.experimentId}: verdict=${report.verdict}. ${report.verdictReasons.firstOrNull()?.take(160).orEmpty()} No auto-promotion."
+                revision++
+            }
+            report
+        }
+        result.onFailure { error ->
+            publish { message = "V3 research failed: ${error.message ?: error.javaClass.simpleName}"; revision++ }
+        }
+        return result.getOrNull()
+    }
+
     // ------------------------------------------------------------------ snapshots / warnings
 
     fun reportActionError(error: Throwable) {
@@ -793,6 +1138,7 @@ class AutonomousController(
         learningStore.lastLoadWarning,
         versionStore.lastLoadWarning,
         templateOs.lastLoadWarning,
+        unifiedTemplates.lastLoadWarning,
         paperStore.lastLoadWarning,
         activePaperStore?.lastLoadWarning,
         activePaperStore?.lastPersistWarning,
