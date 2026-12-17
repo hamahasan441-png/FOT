@@ -141,7 +141,7 @@ internal fun ResearchDataDestination(controller: AutonomousController, runAction
                 value = gatewayUrl,
                 onValueChange = { gatewayUrl = it },
                 label = "Gateway base URL (HTTPS required; loopback HTTP only for local tests)",
-                placeholder = "https://gateway.example.com",
+                placeholder = "Gateway base URL (HTTPS for remote hosts)",
                 supportingText = "Only the URL is persisted. Never paste an OpenRouter API key into the app.",
                 testTag = "p23_gateway_url_input",
             )
