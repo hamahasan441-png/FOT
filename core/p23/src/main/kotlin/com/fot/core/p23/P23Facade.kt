@@ -74,6 +74,12 @@ import com.fot.core.p23.research.ResearchExecutionResult
 import com.fot.core.p23.research.ParityReport
 import com.fot.core.p23.research.ResearchStatus
 import com.fot.core.p23.research.VectorBtWorkerProvider
+import com.fot.core.p23.risk.RiskContext
+import com.fot.core.p23.risk.RiskContextEvaluation
+import com.fot.core.p23.risk.RiskContextEvaluator
+import com.fot.core.p23.risk.RiskPolicyConfig
+import com.fot.core.p23.risk.RiskRequest
+import com.fot.core.p23.risk.SimulationRiskContextModel
 import com.fot.core.p23.storage.P23JsonStore
 import com.fot.core.p23.storage.StoreLoadResult
 import kotlinx.serialization.Serializable
@@ -92,6 +98,10 @@ class P23ToolBackend {
     var paperPositionSummary: () -> String = { "No simulated paper session loaded." }
     var learningSummary: () -> String = { "No persisted learning records yet." }
     var paperTradingEnabled: () -> Boolean = { true }
+    /** Explicit risk-context provider. Default is the canonical SIMULATION_MODEL; tests/services may inject another provider. */
+    var riskContextProvider: (String, MarketSeries?, Long) -> RiskContext? = { symbol, series, atMs ->
+        SimulationRiskContextModel.contextFor(symbol, series, atMs)
+    }
     val proposedLayers = ArrayList<String>()
     val proposedDrafts = ArrayList<String>()
 }
@@ -260,23 +270,13 @@ class P23Facade(
                 val target = call.input["takeProfit"]?.toDoubleOrNull() ?: error("takeProfit is invalid")
                 val qty = call.input["quantity"]?.toDoubleOrNull()
                 val series = toolBackend.currentSeries()
-                val risk = RiskEngine.evaluate(
-                    RiskInput(
-                        symbol = symbol,
-                        direction = direction,
-                        entry = entry,
-                        stopLoss = stop,
-                        takeProfit = target,
-                        accountEquity = 100_000.0,
-                        requestedQuantity = qty,
-                        maxRiskPerTradePct = 1.0,
-                        maxDailyLossPct = 2.0,
-                        maxDrawdownPct = 10.0,
-                        maxExposurePct = 100.0,
-                        minRiskReward = 1.5,
-                        feedStatus = if (series == null || series.isSynthetic) "SYNTHETIC" else "HISTORICAL",
-                        dataFresh = true,
-                    ),
+                val riskEval = evaluatePaperRisk(symbol, direction, entry, stop, target, qty, series, nowMs())
+                val risk = riskEval.risk
+                val contextFields = mapOf(
+                    "contextComplete" to riskEval.contextComplete.toString(),
+                    "contextSource" to riskEval.contextSource,
+                    "missingEvidence" to riskEval.missingEvidence.joinToString(",").ifBlank { "none" },
+                    "assumptions" to riskEval.assumptions.joinToString(" "),
                 )
                 if (risk.state != RiskState.PASS) {
                     mapOf(
@@ -284,9 +284,9 @@ class P23Facade(
                         "riskState" to risk.state.name,
                         "reasons" to risk.reasons.joinToString("; "),
                         "simulatedOnly" to "true",
-                    )
+                    ) + contextFields
                 } else if (!toolBackend.paperTradingEnabled()) {
-                    mapOf("decision" to "DENIED_PAPER_TRADING_DISABLED", "riskState" to risk.state.name, "simulatedOnly" to "true")
+                    mapOf("decision" to "DENIED_PAPER_TRADING_DISABLED", "riskState" to risk.state.name, "simulatedOnly" to "true") + contextFields
                 } else {
                     mapOf(
                         "decision" to "SIMULATED_PAPER_REQUEST_ACCEPTED",
@@ -295,7 +295,7 @@ class P23Facade(
                         "recommendedQuantity" to (risk.recommendedQuantity?.toString() ?: "null"),
                         "simulatedOnly" to "true",
                         "note" to "Simulated paper intent only. No real-money or broker order exists in FOT.",
-                    )
+                    ) + contextFields
                 }
             }
             "RequestPaperExit" -> mapOf(
@@ -379,6 +379,27 @@ class P23Facade(
         config = config.copy(paperTradingEnabled = enabled)
         return persistConfig()
     }
+
+    // ------------------------------------------------------------------ explicit risk context
+
+    fun riskContextFor(symbol: String, series: MarketSeries?, atMs: Long = nowMs()): RiskContext? =
+        toolBackend.riskContextProvider(symbol, series, atMs)
+
+    fun evaluatePaperRisk(
+        symbol: String,
+        direction: Direction,
+        entry: Double?,
+        stopLoss: Double?,
+        takeProfit: Double?,
+        requestedQuantity: Double? = null,
+        series: MarketSeries? = null,
+        atMs: Long = nowMs(),
+        policy: RiskPolicyConfig = RiskPolicyConfig(),
+    ): RiskContextEvaluation = RiskContextEvaluator.evaluate(
+        context = riskContextFor(symbol, series, atMs),
+        request = RiskRequest(symbol, direction, entry, stopLoss, takeProfit, requestedQuantity),
+        policy = policy,
+    )
 
     fun setPreferredProvider(instrumentId: String, providerId: String, explicit: Boolean = true): Boolean {
         val selected = marketDataRouter.selectProvider(instrumentId, providerId, explicit, "User selected provider in Research & Data")

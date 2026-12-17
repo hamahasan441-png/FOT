@@ -2,6 +2,19 @@ package com.fot.core.p23.agent
 
 import com.fot.core.p23.common.Hashing
 import kotlinx.serialization.Serializable
+import java.io.IOException
+import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.Future
+import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.ThreadFactory
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 
 @Serializable
 enum class ToolPermission {
@@ -56,6 +69,9 @@ data class ToolDescriptor(
     val supportedDataSources: List<String>,
     val simulationOnly: Boolean = true,
     val sideEffect: String = "NONE",
+    /** Only side-effect-free tools are eligible for automatic retry. */
+    val idempotent: Boolean = sideEffect == "NONE",
+    val maxRetries: Int = 0,
 )
 
 @Serializable
@@ -79,12 +95,16 @@ data class ToolAuditEntry(
     val atMs: Long,
     val detail: String,
     val simulationOnly: Boolean = true,
+    val traceId: String = "",
+    val attempt: Int = 1,
+    val errorCategory: String = "",
 )
 
 sealed interface ToolResult {
     val toolName: String
     val agentId: String
     val auditId: String
+    val traceId: String
 
     data class Success(
         override val toolName: String,
@@ -93,6 +113,8 @@ sealed interface ToolResult {
         val output: Map<String, String>,
         val simulationOnly: Boolean = true,
         val sideEffect: String = "NONE",
+        override val traceId: String = "",
+        val attempts: Int = 1,
     ) : ToolResult
 
     data class Failure(
@@ -102,6 +124,8 @@ sealed interface ToolResult {
         val code: String,
         val message: String,
         val retryable: Boolean = false,
+        override val traceId: String = "",
+        val category: String = "TOOL",
     ) : ToolResult
 }
 
@@ -110,11 +134,93 @@ data class ToolExecutionContext(
     val maxBars: Int? = null,
     val nowMs: Long = 0L,
     val dataSources: Set<String> = emptySet(),
+    val cancellation: ToolCancellation? = null,
+    val traceId: String? = null,
 )
 
 fun interface ToolExecutor {
     fun execute(call: AgentToolCall, descriptor: ToolDescriptor): Map<String, String>
 }
+
+/** Cooperative cancellation token shared by the caller and the executing tool. */
+class ToolCancellation {
+    private val cancelled = AtomicBoolean(false)
+    private val listeners = CopyOnWriteArrayList<() -> Unit>()
+
+    val isCancelled: Boolean get() = cancelled.get()
+
+    fun cancel() {
+        if (cancelled.compareAndSet(false, true)) {
+            listeners.forEach { listener -> runCatching { listener() } }
+            listeners.clear()
+        }
+    }
+
+    fun onCancel(listener: () -> Unit) {
+        if (isCancelled) {
+            runCatching { listener() }
+        } else {
+            listeners.add(listener)
+            if (isCancelled && listeners.remove(listener)) runCatching { listener() }
+        }
+    }
+}
+
+class ToolCancelledException(message: String = "Tool execution was cancelled.") : RuntimeException(message)
+
+/** Thrown by an executor to request a bounded retry. Retries occur only for idempotent tools. */
+class ToolRetryableException(message: String) : RuntimeException(message)
+
+/**
+ * Scope visible to the executing tool on its worker thread. Tools must call [requireActive] before
+ * returning and [mutate] before any state change so a late result never commits after timeout or
+ * cancellation. [authorizeMutation] is the non-throwing variant.
+ */
+class ToolExecutionScope internal constructor(
+    val cancellation: ToolCancellation,
+    val sideEffect: String,
+    val traceId: String,
+) {
+    fun requireActive() {
+        if (cancellation.isCancelled || Thread.currentThread().isInterrupted) throw ToolCancelledException()
+    }
+
+    fun authorizeMutation(): Boolean = !cancellation.isCancelled && !Thread.currentThread().isInterrupted
+
+    fun <T> mutate(block: () -> T): T {
+        requireActive()
+        return block()
+    }
+
+    companion object {
+        private val current = ThreadLocal<ToolExecutionScope?>()
+        fun current(): ToolExecutionScope? = current.get()
+        internal fun <T> withScope(scope: ToolExecutionScope, block: () -> T): T {
+            val previous = current.get()
+            current.set(scope)
+            return try {
+                block()
+            } finally {
+                if (previous == null) current.remove() else current.set(previous)
+            }
+        }
+    }
+}
+
+@Serializable
+data class ToolRuntimeStats(
+    val invoked: Long,
+    val succeeded: Long,
+    val failed: Long,
+    val timedOut: Long,
+    val cancelled: Long,
+    val saturated: Long,
+    val retried: Long,
+    val active: Int,
+    val pooledThreads: Int,
+    val queued: Int,
+    val maxObservedDurationMs: Long,
+)
 
 /**
  * Typed, permission-checked, bounded tool registry. Only registered tools can execute; unknown
@@ -123,14 +229,42 @@ fun interface ToolExecutor {
  */
 class AgentToolRegistry(
     private val registry: List<ToolDescriptor> = AgentToolCatalog.all,
-) {
+    maxConcurrency: Int = 4,
+    queueCapacity: Int = 64,
+) : AutoCloseable {
     private val byName: Map<String, ToolDescriptor> = registry.associateBy { it.name }
     private val audit = ArrayList<ToolAuditEntry>()
+    private val workerIds = AtomicInteger(1)
+    private val traceSequence = AtomicLong(1L)
+    private val invoked = AtomicLong(0L)
+    private val succeeded = AtomicLong(0L)
+    private val failed = AtomicLong(0L)
+    private val timedOut = AtomicLong(0L)
+    private val cancelled = AtomicLong(0L)
+    private val saturated = AtomicLong(0L)
+    private val retried = AtomicLong(0L)
+    private val maxObservedDurationMs = AtomicLong(0L)
+
+    /** Bounded worker pool: a fixed thread count plus a bounded queue, never an unbounded cache. */
+    private val pool = ThreadPoolExecutor(
+        maxConcurrency,
+        maxConcurrency,
+        30L,
+        TimeUnit.SECONDS,
+        ArrayBlockingQueue(queueCapacity),
+        ThreadFactory { runnable ->
+            Thread(runnable, "fot-tool-${workerIds.getAndIncrement()}").apply { isDaemon = true }
+        },
+        ThreadPoolExecutor.AbortPolicy(),
+    ).apply { prestartAllCoreThreads() }
 
     init {
+        require(maxConcurrency > 0) { "Tool registry concurrency must be positive." }
+        require(queueCapacity > 0) { "Tool registry queue capacity must be positive." }
         require(byName.size == registry.size) { "Duplicate tool names are not allowed." }
         require(registry.none { it.name.isBlank() }) { "Tool names must not be blank." }
         require(registry.all { it.timeoutMs > 0L && it.resourceLimits.maxInputBytes > 0 }) { "Tool timeouts and limits must be positive." }
+        require(registry.all { it.maxRetries >= 0 }) { "Tool retries must be non-negative." }
     }
 
     fun tools(): List<ToolDescriptor> = registry
@@ -143,56 +277,194 @@ class AgentToolRegistry(
     @Synchronized
     fun auditLog(): List<ToolAuditEntry> = audit.toList()
 
+    fun metrics(): ToolRuntimeStats = ToolRuntimeStats(
+        invoked = invoked.get(),
+        succeeded = succeeded.get(),
+        failed = failed.get(),
+        timedOut = timedOut.get(),
+        cancelled = cancelled.get(),
+        saturated = saturated.get(),
+        retried = retried.get(),
+        active = pool.activeCount,
+        pooledThreads = pool.poolSize,
+        queued = pool.queue.size,
+        maxObservedDurationMs = maxObservedDurationMs.get(),
+    )
+
+    override fun close() {
+        pool.shutdownNow()
+        runCatching { pool.awaitTermination(250L, TimeUnit.MILLISECONDS) }
+    }
+
     fun invoke(call: AgentToolCall, context: ToolExecutionContext, executor: ToolExecutor): ToolResult {
         val descriptor = byName[call.toolName]
         val inputString = call.input.toSortedMap().entries.joinToString("|") { "${it.key}=${it.value}" }
         val inputHash = Hashing.sha256(inputString).take(24)
         val at = context.nowMs.takeIf { it > 0L } ?: call.requestedAtMs
-        fun fail(code: String, message: String): ToolResult.Failure {
-            val auditId = record(call, descriptor, descriptor?.requiredPermission?.name, code, inputHash, 0L, at, message)
-            return ToolResult.Failure(call.toolName, call.agentId, auditId, code, message)
+        val traceId = context.traceId?.takeIf { it.isNotBlank() }
+            ?: "tr-${Hashing.sha256("${call.agentId}|${call.toolName}|$inputHash|$at|${traceSequence.getAndIncrement()}").take(12)}"
+        invoked.incrementAndGet()
+        fun fail(code: String, message: String, durationMs: Long = 0L, category: String = "TOOL", retryable: Boolean = false, attempt: Int = 1): ToolResult.Failure {
+            val safeMessage = redact(message)
+            val auditId = record(call, descriptor, descriptor?.requiredPermission?.name, code, inputHash, durationMs, at, safeMessage, traceId, attempt, category)
+            failed.incrementAndGet()
+            return ToolResult.Failure(call.toolName, call.agentId, auditId, code, safeMessage, retryable, traceId, category)
         }
-        if (descriptor == null) return fail("UNKNOWN_TOOL", "Tool '${call.toolName}' is not registered. LLMs cannot call unregistered capabilities.")
+        if (descriptor == null) return fail("UNKNOWN_TOOL", "Tool '${call.toolName}' is not registered. LLMs cannot call unregistered capabilities.", category = "VALIDATION")
         if (descriptor.requiredPermission !in context.permissions) {
-            return fail("PERMISSION_DENIED", "Agent '${call.agentId}' lacks ${descriptor.requiredPermission.name} for ${descriptor.name}.")
+            return fail("PERMISSION_DENIED", "Agent '${call.agentId}' lacks ${descriptor.requiredPermission.name} for ${descriptor.name}.", category = "AUTHORIZATION")
         }
         if (inputString.length > descriptor.resourceLimits.maxInputBytes) {
-            return fail("RESOURCE_LIMIT_INPUT", "Tool input exceeds ${descriptor.resourceLimits.maxInputBytes} bytes.")
+            return fail("RESOURCE_LIMIT_INPUT", "Tool input exceeds ${descriptor.resourceLimits.maxInputBytes} bytes.", category = "RESOURCE_LIMIT")
         }
         val effectiveMaxBars = minOf(descriptor.resourceLimits.maxBars, context.maxBars ?: descriptor.resourceLimits.maxBars)
         if (call.requestedBars > effectiveMaxBars) {
-            return fail("RESOURCE_LIMIT_BARS", "Requested ${call.requestedBars} bars exceeds limit $effectiveMaxBars.")
+            return fail("RESOURCE_LIMIT_BARS", "Requested ${call.requestedBars} bars exceeds limit $effectiveMaxBars.", category = "RESOURCE_LIMIT")
         }
         if (context.dataSources.isNotEmpty() && descriptor.supportedDataSources.isNotEmpty() && context.dataSources.intersect(descriptor.supportedDataSources.toSet()).isEmpty()) {
-            return fail("UNSUPPORTED_DATA_SOURCE", "Tool ${descriptor.name} does not support the selected data sources.")
+            return fail("UNSUPPORTED_DATA_SOURCE", "Tool ${descriptor.name} does not support the selected data sources.", category = "VALIDATION")
         }
         val validationError = validateInput(descriptor, call.input)
-        if (validationError != null) return fail("INVALID_INPUT", validationError)
-
-        val started = System.nanoTime()
-        val outcome = runCatching { executor.execute(call, descriptor) }
-        val durationMs = (System.nanoTime() - started) / 1_000_000L
-        if (durationMs > descriptor.timeoutMs) {
-            return fail("TIMEOUT", "Tool ${descriptor.name} exceeded bounded timeout ${descriptor.timeoutMs} ms; output discarded.")
+        if (validationError != null) return fail("INVALID_INPUT", validationError, category = "VALIDATION")
+        if (context.cancellation?.isCancelled == true) {
+            cancelled.incrementAndGet()
+            return fail("CANCELLED", "Tool ${descriptor.name} was cancelled before execution.", category = "CANCELLATION")
         }
-        return outcome.fold(
-            onSuccess = { output ->
-                if (output.size > descriptor.resourceLimits.maxRecords) {
-                    return fail("RESOURCE_LIMIT_OUTPUT", "Tool output exceeded ${descriptor.resourceLimits.maxRecords} records.")
+
+        val cancellation = context.cancellation ?: ToolCancellation()
+        val deadlineNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(descriptor.timeoutMs)
+        val started = System.nanoTime()
+        val maxAttempts = 1 + if (descriptor.idempotent && descriptor.sideEffect == "NONE") descriptor.maxRetries else 0
+        var attempt = 1
+        while (true) {
+            val remainingNanos = deadlineNanos - System.nanoTime()
+            if (attempt > 1 && remainingNanos <= 0L) {
+                timedOut.incrementAndGet()
+                val duration = elapsedMs(started)
+                return fail("TIMEOUT", "Tool ${descriptor.name} exceeded bounded timeout ${descriptor.timeoutMs} ms; output discarded.", duration, "TIMEOUT", true, attempt)
+            }
+            if (cancellation.isCancelled) {
+                cancelled.incrementAndGet()
+                return fail("CANCELLED", "Tool ${descriptor.name} was cancelled; output discarded.", elapsedMs(started), "CANCELLATION", false, attempt)
+            }
+            val scope = ToolExecutionScope(cancellation, descriptor.sideEffect, traceId)
+            val future: Future<Map<String, String>> = try {
+                pool.submit<Map<String, String>> {
+                    ToolExecutionScope.withScope(scope) { executor.execute(call, descriptor) }
                 }
-                val auditId = record(call, descriptor, descriptor.requiredPermission.name, "SUCCESS", inputHash, durationMs, at, "sideEffect=${descriptor.sideEffect}")
-                ToolResult.Success(descriptor.name, call.agentId, auditId, output, descriptor.simulationOnly, descriptor.sideEffect)
-            },
-            onFailure = { error ->
-                fail("TOOL_ERROR", "Tool ${descriptor.name} failed: ${error.javaClass.simpleName}: ${error.message ?: "unknown error"}")
-            },
-        )
+            } catch (rejected: RejectedExecutionException) {
+                saturated.incrementAndGet()
+                return fail("SATURATED", "Tool ${descriptor.name} rejected: bounded tool executor is saturated.", elapsedMs(started), "SATURATION", true, attempt)
+            }
+            val outcome = awaitOutcome(future, cancellation, deadlineNanos)
+            when (outcome) {
+                is AwaitOutcome.Completed -> {
+                    val durationMs = elapsedMs(started)
+                    val output = outcome.value
+                    if (cancellation.isCancelled) {
+                        cancelled.incrementAndGet()
+                        return fail("CANCELLED", "Tool ${descriptor.name} was cancelled; output discarded.", durationMs, "CANCELLATION", false, attempt)
+                    }
+                    if (output.size > descriptor.resourceLimits.maxRecords) {
+                        return fail("RESOURCE_LIMIT_OUTPUT", "Tool output exceeded ${descriptor.resourceLimits.maxRecords} records.", durationMs, "RESOURCE_LIMIT", false, attempt)
+                    }
+                    val auditId = record(call, descriptor, descriptor.requiredPermission.name, "SUCCESS", inputHash, durationMs, at, "sideEffect=${descriptor.sideEffect}; attempts=$attempt", traceId, attempt, "")
+                    succeeded.incrementAndGet()
+                    return ToolResult.Success(descriptor.name, call.agentId, auditId, output, descriptor.simulationOnly, descriptor.sideEffect, traceId, attempt)
+                }
+                is AwaitOutcome.TimedOut -> {
+                    // Signal cooperative cancellation before interrupting so a late executor can never
+                    // commit a mutation after the timeout result was returned.
+                    cancellation.cancel()
+                    future.cancel(true)
+                    timedOut.incrementAndGet()
+                    return fail("TIMEOUT", "Tool ${descriptor.name} exceeded bounded timeout ${descriptor.timeoutMs} ms; output discarded.", elapsedMs(started), "TIMEOUT", true, attempt)
+                }
+                is AwaitOutcome.Cancelled -> {
+                    future.cancel(true)
+                    cancelled.incrementAndGet()
+                    return fail("CANCELLED", "Tool ${descriptor.name} was cancelled; output discarded.", elapsedMs(started), "CANCELLATION", false, attempt)
+                }
+                is AwaitOutcome.Failed -> {
+                    val error = outcome.error
+                    val root = (error as? ExecutionException)?.cause ?: error
+                    val durationMs = elapsedMs(started)
+                    if (root is ToolCancelledException || cancellation.isCancelled) {
+                        cancelled.incrementAndGet()
+                        return fail("CANCELLED", "Tool ${descriptor.name} was cancelled: ${root.message ?: "cancelled"}", durationMs, "CANCELLATION", false, attempt)
+                    }
+                    val retryable = descriptor.idempotent && descriptor.sideEffect == "NONE" && root is ToolRetryableException
+                    if (retryable && attempt < maxAttempts && deadlineNanos > System.nanoTime()) {
+                        retried.incrementAndGet()
+                        attempt += 1
+                        val waitMs = minOf(10L, TimeUnit.NANOSECONDS.toMillis(deadlineNanos - System.nanoTime()).coerceAtLeast(0L))
+                        if (waitMs > 0L) {
+                            try {
+                                Thread.sleep(waitMs)
+                            } catch (interrupted: InterruptedException) {
+                                Thread.currentThread().interrupt()
+                                cancelled.incrementAndGet()
+                                return fail("CANCELLED", "Tool ${descriptor.name} retry wait was interrupted.", elapsedMs(started), "CANCELLATION", false, attempt)
+                            }
+                        }
+                        continue
+                    }
+                    if (root is ToolRetryableException || root is IOException) {
+                        return fail("TOOL_ERROR", "Tool ${descriptor.name} failed transiently: ${root.javaClass.simpleName}: ${root.message ?: "unknown error"}", durationMs, "TRANSIENT", retryable && attempt < maxAttempts, attempt)
+                    }
+                    return fail("TOOL_ERROR", "Tool ${descriptor.name} failed: ${root.javaClass.simpleName}: ${root.message ?: "unknown error"}", durationMs, "TOOL", false, attempt)
+                }
+            }
+        }
     }
 
+    private sealed interface AwaitOutcome {
+        data class Completed(val value: Map<String, String>) : AwaitOutcome
+        data object TimedOut : AwaitOutcome
+        data object Cancelled : AwaitOutcome
+        data class Failed(val error: Throwable) : AwaitOutcome
+    }
+
+    private fun awaitOutcome(future: Future<Map<String, String>>, cancellation: ToolCancellation, deadlineNanos: Long): AwaitOutcome {
+        while (true) {
+            if (cancellation.isCancelled) return AwaitOutcome.Cancelled
+            if (future.isDone) {
+                return try {
+                    AwaitOutcome.Completed(future.get())
+                } catch (error: Throwable) {
+                    AwaitOutcome.Failed(error)
+                }
+            }
+            val remainingNanos = deadlineNanos - System.nanoTime()
+            if (remainingNanos <= 0L) return AwaitOutcome.TimedOut
+            val sliceMs = maxOf(1L, minOf(10L, TimeUnit.NANOSECONDS.toMillis(remainingNanos)))
+            try {
+                return AwaitOutcome.Completed(future.get(sliceMs, TimeUnit.MILLISECONDS))
+            } catch (timeout: TimeoutException) {
+                // Poll again to observe cooperative cancellation while waiting.
+            } catch (interrupted: InterruptedException) {
+                Thread.currentThread().interrupt()
+                future.cancel(true)
+                cancellation.cancel()
+                return AwaitOutcome.Cancelled
+            } catch (error: Throwable) {
+                return AwaitOutcome.Failed(error)
+            }
+        }
+    }
+
+    private fun elapsedMs(startedNanos: Long): Long = ((System.nanoTime() - startedNanos) / 1_000_000L).coerceAtLeast(0L)
+
+    private fun redact(message: String): String = message
+        .replace(Regex("(?i)bearer\\s+[A-Za-z0-9._~+/-]+=*"), "Bearer [REDACTED]")
+        .replace(Regex("\\b(sk|api|key|token)[-_][A-Za-z0-9_-]{8,}"), "[REDACTED]")
+        .take(1_000)
+
     @Synchronized
-    private fun record(call: AgentToolCall, descriptor: ToolDescriptor?, permission: String?, result: String, inputHash: String, durationMs: Long, atMs: Long, detail: String): String {
-        val auditId = "ta-${audit.size + 1}-${Hashing.sha256("${call.agentId}|${call.toolName}|$inputHash|$result|$atMs").take(8)}"
-        audit.add(ToolAuditEntry(auditId, call.toolName, call.agentId, permission, result, inputHash, durationMs, atMs, detail, true))
+    private fun record(call: AgentToolCall, descriptor: ToolDescriptor?, permission: String?, result: String, inputHash: String, durationMs: Long, atMs: Long, detail: String, traceId: String, attempt: Int, errorCategory: String): String {
+        maxObservedDurationMs.accumulateAndGet(durationMs) { current, next -> maxOf(current, next) }
+        val auditId = "ta-${audit.size + 1}-${Hashing.sha256("${call.agentId}|${call.toolName}|$inputHash|$result|$atMs|$traceId").take(8)}"
+        audit.add(ToolAuditEntry(auditId, call.toolName, call.agentId, permission, result, inputHash, durationMs, atMs, detail, true, traceId, attempt, errorCategory))
         if (audit.size > 1_000) audit.removeAt(0)
         return auditId
     }

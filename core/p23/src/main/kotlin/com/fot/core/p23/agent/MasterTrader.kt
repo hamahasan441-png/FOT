@@ -23,7 +23,21 @@ import com.fot.core.p23.ai.AiTaskKind
 import com.fot.core.p23.common.Hashing
 import com.fot.core.p23.marketdata.DataQualityState
 import com.fot.core.p23.marketdata.usableForSimulation
+import com.fot.core.p23.quant.AdaptiveProfileConfig
+import com.fot.core.p23.quant.FootprintSettingsLibrary
+import com.fot.core.p23.quant.InstitutionalReplayDataset
+import com.fot.core.p23.quant.InstitutionalReplayEngine
+import com.fot.core.p23.quant.ProfileConfig
+import com.fot.core.p23.quant.QuantMarketType
+import com.fot.core.p23.quant.QuantTimeframe
+import com.fot.core.p23.quant.SessionCalendar
+import com.fot.core.p23.quant.StrategyAction
+import com.fot.core.p23.quant.StrategyDecision
+import com.fot.core.p23.quant.quantTimeframeFor
 import com.fot.core.p23.research.VectorBtAdapter
+import com.fot.core.p23.risk.RiskContextEvaluator
+import com.fot.core.p23.risk.RiskPolicyConfig
+import com.fot.core.p23.risk.RiskRequest
 import kotlinx.serialization.Serializable
 import kotlin.math.abs
 
@@ -58,6 +72,26 @@ enum class MasterTraderAction {
 }
 
 @Serializable
+data class InstitutionalStrategySummary(
+    val decisionId: String,
+    val strategyId: String,
+    val strategyVersion: String,
+    val action: String,
+    val dominantScenario: String,
+    val riskStatus: String,
+    val riskReasons: List<String>,
+    val evidence: List<String>,
+    val counterEvidence: List<String>,
+    val scenarioTitles: List<String>,
+    val invalidation: String,
+    val bigTradeMode: String,
+    val profileConfiguration: String,
+    val dataQuality: String,
+    val confidence: Double,
+    val dataQualityNotes: List<String>,
+)
+
+@Serializable
 data class MasterTraderCycleReport(
     val cycleId: String,
     val startedAtMs: Long,
@@ -84,6 +118,7 @@ data class MasterTraderCycleReport(
     val newHypothesisSuggestions: List<String>,
     val warnings: List<String>,
     val status: String,
+    val institutionalStrategy: InstitutionalStrategySummary? = null,
 )
 
 /**
@@ -151,12 +186,16 @@ class MasterTraderOrchestrator(
         if (!usable) {
             return finishAbstain(series, started, question, dataset, hypothesis, null, null, "Data quality state $quality is not usable for decisions. Unknown or invalid data is never treated as valid.", patternConfidence, dataQualityScore, warnings, toolsInvoked, regimes)
         }
-        val riskInputPlaceholder = RiskInput(
+        val riskContext = facade.riskContextFor(series.symbol, series, started)
+        val baseRisk = facade.evaluatePaperRisk(
             symbol = series.symbol,
-            feedStatus = if (series.isSynthetic) "SYNTHETIC" else "HISTORICAL",
-            dataFresh = true,
-        )
-        val baseRisk = RiskEngine.evaluate(riskInputPlaceholder)
+            direction = Direction.NEUTRAL,
+            entry = null,
+            stopLoss = null,
+            takeProfit = null,
+            series = series,
+            atMs = started,
+        ).risk
 
         // Run one bounded experiment through the existing Hypothesis Engine.
         var experimentVerdict: String? = null
@@ -199,13 +238,49 @@ class MasterTraderOrchestrator(
         )
         val critic = AdversarialCriticEngine.review(criticProposal)
 
+        // P2.3.1 institutional adaptive strategy: Dual-HVN + Footprint/Order Flow + Big Trade +
+        // structure + deterministic Risk Engine. Point-in-time at the last closed bar; no trades or
+        // order-book snapshots exist for OHLCV series, so modes stay honestly unavailable/proxy.
+        val institutionalDecision: StrategyDecision? = runCatching {
+            val upperSymbol = series.symbol.uppercase()
+            val marketType = if (upperSymbol.startsWith("BTC") || upperSymbol.startsWith("ETH")) QuantMarketType.CRYPTO else QuantMarketType.FOREX
+            val tick = riskContext?.instrument?.tickSize?.takeIf { it.isFinite() && it > 0.0 }
+            val tickBd = java.math.BigDecimal.valueOf(tick ?: 0.00001).stripTrailingZeros().let { if (it.scale() < 0) it.setScale(0) else it }
+            val profile = ProfileConfig()
+            val ds = InstitutionalReplayDataset(
+                series = series, symbol = series.symbol, marketType = marketType,
+                quantTimeframe = quantTimeframeFor(series.timeframe, QuantTimeframe.H1), tickSize = tickBd,
+                sessionDefinition = if (marketType == QuantMarketType.CRYPTO) SessionCalendar.CRYPTO_UTC_24H else SessionCalendar.FOREX_LONDON,
+                profileConfig = profile, adaptiveConfig = AdaptiveProfileConfig(profile = profile),
+                footprintSettings = FootprintSettingsLibrary.forMarket(marketType, tickBd),
+                trades = emptyList(), bookSnapshots = emptyList(),
+                dataNotes = listOf("MasterTrader inputs are OHLCV bars only; no trade events or order-book snapshots supplied."),
+            )
+            InstitutionalReplayEngine.replayStep(ds, series.candles.lastIndex.coerceAtLeast(0)).decision
+        }.getOrNull()
+        val institutionalSummary: InstitutionalStrategySummary? = institutionalDecision?.let { d ->
+            InstitutionalStrategySummary(
+                decisionId = d.decisionId, strategyId = d.strategyId, strategyVersion = d.strategyVersion,
+                action = d.action.name, dominantScenario = d.dominantScenario.name, riskStatus = d.riskStatus.name,
+                riskReasons = d.riskReasons, evidence = d.evidence, counterEvidence = d.counterEvidence,
+                scenarioTitles = d.scenarios.map { "${it.outlook.name}: ${it.title}" }, invalidation = d.invalidation,
+                bigTradeMode = d.bigTradeMode.name, profileConfiguration = d.profileConfiguration,
+                dataQuality = d.dataQuality.name, confidence = d.confidence, dataQualityNotes = d.dataQualityNotes,
+            )
+        }
+        if (institutionalDecision == null) warnings.add("Institutional adaptive strategy returned no decision; paper entry is withheld (fail-closed).")
+        else if (institutionalDecision.action != StrategyAction.ENTER_PAPER) warnings.add("Institutional adaptive strategy action is ${institutionalDecision.action.name}; paper entry is withheld.")
+
         // Candidate setup from the shared causal strategy evaluator on the last closed bar.
         val signals = runCatching { SharedStrategyEvaluator.evaluateSeries(baseStrategy, series.candles) }.getOrNull().orEmpty()
         val lastSignal = signals.lastOrNull()
         val atr = runCatching {
             IndicatorRegistry.compute("atr", IndicatorInput(series.candles, mapOf("period" to 14.0)))?.output("atr")?.lastOrNull()
         }.getOrNull()
-        val entryPrice = series.candles.lastOrNull()?.close
+        val rawEntryPrice = series.candles.lastOrNull()?.close
+        val tickStep = riskContext?.instrument?.tickSize?.takeIf { it.isFinite() && it > 0.0 }
+        fun align(price: Double): Double = if (tickStep != null) RiskContextEvaluator.alignToStep(price, tickStep) else price
+        val entryPrice = rawEntryPrice?.let(::align)
         val direction = when {
             lastSignal?.longEntry == true -> Direction.LONG
             lastSignal?.shortEntry == true -> Direction.SHORT
@@ -220,52 +295,35 @@ class MasterTraderOrchestrator(
             else -> 2.0
         }
         val stop = if (direction != null && entryPrice != null && atr != null && atr.isFinite() && atr > 0.0) {
-            if (direction == Direction.LONG) entryPrice - riskMultiplier * atr else entryPrice + riskMultiplier * atr
+            align(if (direction == Direction.LONG) entryPrice - riskMultiplier * atr else entryPrice + riskMultiplier * atr)
         } else null
         val riskPerUnit = if (entryPrice != null && stop != null) abs(entryPrice - stop) else null
         val target = if (direction != null && entryPrice != null && riskPerUnit != null) {
-            if (direction == Direction.LONG) entryPrice + targetMultiple * riskPerUnit else entryPrice - targetMultiple * riskPerUnit
+            align(if (direction == Direction.LONG) entryPrice + targetMultiple * riskPerUnit else entryPrice - targetMultiple * riskPerUnit)
         } else null
 
-        val riskEvaluation: com.fot.core.autonomous.ai.RiskEvaluation
-        val setupQuality: Double?
-        if (direction != null && entryPrice != null && stop != null && target != null) {
-            setupQuality = (if (lastSignal?.regimePass == true) 0.6 else 0.3) + (if (critic.verdict == "PASS" || critic.verdict == "ACCEPTED") 0.2 else 0.0)
-            val costs = ExecutionCosts(spreadTicks = 1.0, tickSize = 0.0001, slippagePct = 0.01)
-            riskEvaluation = RiskEngine.evaluate(
-                RiskInput(
-                    symbol = series.symbol,
-                    direction = direction,
-                    entry = entryPrice,
-                    stopLoss = stop,
-                    takeProfit = target,
-                    accountEquity = 100_000.0,
-                    maxRiskPerTradePct = minOf(baseStrategy.riskRequirements.maxRiskPerTradePercent, 1.0),
-                    maxDailyLossPct = 2.0,
-                    maxDrawdownPct = 10.0,
-                    maxExposurePct = 100.0,
-                    minRiskReward = 1.5,
-                    spreadCostEstimate = costs.halfSpread * (100_000.0 * 0.01 / (riskPerUnit ?: 1.0)),
-                    commissionCostEstimate = costs.commissionPerTrade,
-                    slippageCostEstimate = entryPrice * costs.slippagePct / 100.0 * (100_000.0 * 0.01 / (riskPerUnit ?: 1.0)),
-                    feedStatus = if (series.isSynthetic) "SYNTHETIC" else "HISTORICAL",
-                    dataFresh = true,
-                ),
-            )
-        } else {
-            setupQuality = null
-            riskEvaluation = RiskEngine.evaluate(
-                RiskInput(
-                    symbol = series.symbol,
-                    direction = Direction.NEUTRAL,
-                    feedStatus = if (series.isSynthetic) "SYNTHETIC" else "HISTORICAL",
-                    dataFresh = true,
-                ),
-            )
+        val policy = RiskPolicyConfig().let { base ->
+            base.copy(maxRiskPerTradePct = minOf(baseStrategy.riskRequirements.maxRiskPerTradePercent, base.maxRiskPerTradePct))
         }
+        val riskEval = facade.evaluatePaperRisk(
+            symbol = series.symbol,
+            direction = direction ?: Direction.NEUTRAL,
+            entry = entryPrice,
+            stopLoss = stop,
+            takeProfit = target,
+            series = series,
+            atMs = started,
+            policy = policy,
+        )
+        val riskEvaluation: com.fot.core.autonomous.ai.RiskEvaluation = riskEval.risk
+        val setupQuality: Double? = if (direction != null && entryPrice != null && stop != null && target != null) {
+            (if (lastSignal?.regimePass == true) 0.6 else 0.3) + (if (critic.verdict == "PASS" || critic.verdict == "ACCEPTED") 0.2 else 0.0)
+        } else null
 
         val uncertaintyNotes = buildList {
             add("OHLCV bars only; no tick-level or order-book execution evidence.")
+            if (!riskEval.contextComplete) add("Risk context incomplete/blocked: missing=${riskEval.missingEvidence.joinToString(",")}; blockers=${riskEval.blockers.joinToString(";")}")
+            add("Risk context source: ${riskEval.contextSource}")
             if (series.isSynthetic) add("Synthetic demo fixture data; never live evidence.")
             if (observation == null) add("Market observation unavailable; pattern confidence missing.")
             add("External AI model NOT CONFIGURED; model confidence is not available.")
@@ -297,6 +355,10 @@ class MasterTraderOrchestrator(
             criticGateEnabled && critic.blockingFailures.isNotEmpty() -> {
                 action = MasterTraderAction.WAIT
                 actionReason = "Independent critic has blocking failures; simulated entry withheld. ${critic.blockingFailures.joinToString("; ").take(300)}"
+            }
+            institutionalDecision == null || institutionalDecision.action != StrategyAction.ENTER_PAPER -> {
+                action = MasterTraderAction.WAIT
+                actionReason = "Institutional adaptive strategy gate: ${institutionalDecision?.action?.name ?: "NO_DECISION"}; risk ${institutionalDecision?.riskStatus?.name ?: "UNKNOWN"}. No paper entry without an institutional ENTER_PAPER decision. ${institutionalDecision?.riskReasons?.joinToString("; ")?.take(180).orEmpty()}"
             }
             direction == null || entryPrice == null || stop == null || target == null -> {
                 action = MasterTraderAction.WAIT
@@ -361,6 +423,10 @@ class MasterTraderOrchestrator(
         }
         metricsForCard["risk.state"] = riskEvaluation.state.name
         metricsForCard["action"] = action.name
+        metricsForCard["institutional.action"] = institutionalDecision?.action?.name ?: "ABSTAIN"
+        metricsForCard["institutional.risk"] = institutionalDecision?.riskStatus?.name ?: "UNKNOWN"
+        metricsForCard["institutional.bigTradeMode"] = institutionalDecision?.bigTradeMode?.name ?: "UNAVAILABLE_MODE"
+        metricsForCard["institutional.version"] = institutionalDecision?.strategyVersion ?: "none"
         val card = RunCardBuilder.build(
             RunCardInput(
                 runId = "mt-${Hashing.sha256("${series.symbol}|${series.timeframe.label}|$datasetFingerprint|$configHash|$started").take(12)}",
@@ -374,7 +440,7 @@ class MasterTraderOrchestrator(
                 engineVersion = SharedExecutionResult.ENGINE_VERSION,
                 modelIdentity = "NOT_CONFIGURED (deterministic FOT engines used)",
                 configurationHash = configHash,
-                costsAndAssumptions = "ExecutionCosts(spreadTicks=1.0, tickSize=0.0001, slippagePct=0.01). ${ExecutionCosts().assumptionNote}",
+                costsAndAssumptions = (riskContext?.costModel?.let { "${it.source}: ${it.costs}" } ?: "Risk context cost model missing; no cost assumption applied.") + " | " + riskEval.assumptions.joinToString(" | "),
                 startedAtMs = started,
                 finishedAtMs = finished,
                 resultMetrics = metricsForCard,
@@ -442,6 +508,7 @@ class MasterTraderOrchestrator(
             newHypothesisSuggestions = suggestions,
             warnings = warnings.distinct(),
             status = if (experimentVerdict != null && !qualityReport.stale) "COMPLETED" else "PARTIAL",
+            institutionalStrategy = institutionalSummary,
         )
         latestReport = report
         facade.recordAgentActivity("Master cycle ${report.cycleId}: ${report.action.name} (${report.actionReason.take(120)})")
@@ -464,7 +531,7 @@ class MasterTraderOrchestrator(
         regimes: List<String>,
     ): MasterTraderCycleReport {
         val finished = nowMs()
-        val risk = RiskEngine.evaluate(RiskInput(symbol = series.symbol, feedStatus = if (series.isSynthetic) "SYNTHETIC" else "HISTORICAL", dataFresh = false))
+        val risk = RiskContextEvaluator.evaluate(null, RiskRequest(series.symbol, Direction.NEUTRAL)).risk
         val datasetFingerprint = VectorBtAdapter.datasetFingerprint(series.candles, series.timeframe.minutes)
         val config = VectorBtAdapter.toConfiguration(ResearchStrategyFactory.baseTrend())
         val configHash = VectorBtAdapter.configurationHash(config, datasetFingerprint)
