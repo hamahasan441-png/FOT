@@ -142,6 +142,9 @@ internal fun AiIntelligenceDestination(controller: AutonomousController, runActi
     val versions = controller.versionStore.all()
     val cycle = controller.orchestrator.latestCycleOutcome
 
+    // V4 institutional views stay inside this existing destination; QuantDestination entries remain 10.
+    V4IntelligenceSections(controller, runAction)
+
     QuantSection(
         title = "Market Observer",
         subtitle = "Deterministic point-in-time observation on the shared chart prefix. Objective calculations are separated from subjective ICT/SMC interpretations.",

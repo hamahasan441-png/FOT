@@ -38,6 +38,13 @@ import com.fot.core.p23.research.VectorBtAdapter
 import com.fot.core.p23.risk.RiskContextEvaluator
 import com.fot.core.p23.risk.RiskPolicyConfig
 import com.fot.core.p23.risk.RiskRequest
+import com.fot.core.p23.v4.OptimizationCancellation
+import com.fot.core.p23.v4.ResearchLoopBudgets
+import com.fot.core.p23.v4.V4AutonomousResearchLoop
+import com.fot.core.p23.v4.V4CycleReport
+import com.fot.core.p23.v4.V4CycleRequest
+import com.fot.core.p23.v4.V4IntelligenceCoordinator
+import com.fot.core.p23.v4.V4ResearchLoopReport
 import kotlinx.serialization.Serializable
 import kotlin.math.abs
 
@@ -138,6 +145,39 @@ class MasterTraderOrchestrator(
 ) {
     var latestReport: MasterTraderCycleReport? = null
         private set
+
+    /** V4 coordinator layered over this same Master Trader; no duplicate Master Trader is created. */
+    private val v4Coordinator = V4IntelligenceCoordinator(
+        facade = facade,
+        orchestrator = orchestrator,
+        nowMs = nowMs,
+        paperTradingEnabled = paperTradingEnabled,
+        templateId = templateId,
+        templateVersion = templateVersion,
+        criticGateEnabled = criticGateEnabled,
+    )
+    var latestV4Report: V4CycleReport? = null
+        private set
+    var latestV4LoopReport: V4ResearchLoopReport? = null
+        private set
+
+    /** Runs one V4 institutional intelligence cycle. Real-money execution is prohibited. */
+    fun runV4Cycle(series: MarketSeries, request: V4CycleRequest = V4CycleRequest()): V4CycleReport {
+        val report = v4Coordinator.run(series, request)
+        latestV4Report = report
+        return report
+    }
+
+    /** Runs a bounded autonomous research loop over existing queued hypotheses. No promotion or live order. */
+    fun runV4BoundedResearchLoop(
+        series: MarketSeries,
+        budgets: ResearchLoopBudgets = ResearchLoopBudgets(),
+        cancellation: OptimizationCancellation = OptimizationCancellation(),
+    ): V4ResearchLoopReport {
+        val report = V4AutonomousResearchLoop.run(series, orchestrator, facade, budgets, cancellation, nowMs)
+        latestV4LoopReport = report
+        return report
+    }
 
     fun runCycle(series: MarketSeries, researchQuestion: String? = null): MasterTraderCycleReport {
         val started = nowMs()
@@ -465,6 +505,10 @@ class MasterTraderOrchestrator(
             ResearchMemoryCategory.REJECTED_HYPOTHESIS -> "Hypothesis ${hypothesis?.id ?: "n/a"} rejected: $experimentSummary"
             ResearchMemoryCategory.INCONCLUSIVE_EXPERIMENT -> "Experiment ${hypothesis?.id ?: "n/a"} is inconclusive (${if (series.isSynthetic) "synthetic data" else "evidence incomplete"}; verdict=$experimentVerdict). $experimentSummary"
             ResearchMemoryCategory.UNTESTED_ASSUMPTION -> "No experiment executed for: $question"
+            ResearchMemoryCategory.FAILED_EXPERIMENT -> "Experiment failed or incomplete for: $question"
+            ResearchMemoryCategory.KNOWN_DATA_LIMITATION -> "Known data limitation for ${series.symbol} ${series.timeframe.label}: ${dataset.qualityReport.issues.joinToString("; ").ifBlank { series.volumeSemantics }}"
+            ResearchMemoryCategory.REGIME_SPECIFIC_FINDING -> "Regime-specific finding (${regimes.lastOrNull() ?: RegimeClassifier.UNKNOWN}) for: $question"
+            ResearchMemoryCategory.STRATEGY_VERSION_HISTORY -> "Strategy version history reference for: $question"
         }
         val memoryResult = facade.recordMemory(
             runId = card.runId,

@@ -20,6 +20,7 @@ import com.fot.core.model.Timeframe
 import com.fot.core.p23.agent.AgentToolCall
 import com.fot.core.p23.agent.AgentToolRegistry
 import com.fot.core.p23.agent.MemoryRecordResult
+import com.fot.core.p23.agent.MemoryQuery
 import com.fot.core.p23.agent.ResearchMemoryCategory
 import com.fot.core.p23.agent.ResearchMemoryEntry
 import com.fot.core.p23.agent.ResearchMemoryStore
@@ -98,10 +99,14 @@ class P23ToolBackend {
     var paperPositionSummary: () -> String = { "No simulated paper session loaded." }
     var learningSummary: () -> String = { "No persisted learning records yet." }
     var paperTradingEnabled: () -> Boolean = { true }
+    /** Active simulated paper session summary, when one is loaded. V4 dynamic risk context uses it instead of default flat account fields. */
+    var activePaperSummary: () -> com.fot.core.autonomous.paper.PaperSessionSummary? = { null }
     /** Explicit risk-context provider. Default is the canonical SIMULATION_MODEL; tests/services may inject another provider. */
     var riskContextProvider: (String, MarketSeries?, Long) -> RiskContext? = { symbol, series, atMs ->
         SimulationRiskContextModel.contextFor(symbol, series, atMs)
     }
+    /** V4 strict risk-context provider; defaults to dynamic paper-session context with fail-closed missing inputs. */
+    var v4RiskContextProvider: ((String, MarketSeries?, com.fot.core.autonomous.paper.PaperSessionSummary?, Long) -> RiskContext?)? = null
     val proposedLayers = ArrayList<String>()
     val proposedDrafts = ArrayList<String>()
 }
@@ -384,6 +389,50 @@ class P23Facade(
 
     fun riskContextFor(symbol: String, series: MarketSeries?, atMs: Long = nowMs()): RiskContext? =
         toolBackend.riskContextProvider(symbol, series, atMs)
+
+    /** V4 dynamic risk context: uses the active paper session summary if present; missing critical inputs stay null -> UNKNOWN. */
+    fun v4RiskContextFor(symbol: String, series: MarketSeries?, atMs: Long = nowMs()): RiskContext? {
+        val provider = toolBackend.v4RiskContextProvider
+        val summary = toolBackend.activePaperSummary()
+        return if (provider != null) provider(symbol, series, summary, atMs) else com.fot.core.p23.v4.V4RiskContextResolver.fromPaperSummary(symbol, series, summary, atMs)
+    }
+
+    /** Evaluates paper risk using the V4 dynamic risk context, never defaulting missing account context to PASS. */
+    fun evaluateV4PaperRisk(
+        symbol: String,
+        direction: Direction,
+        entry: Double?,
+        stopLoss: Double?,
+        takeProfit: Double?,
+        requestedQuantity: Double? = null,
+        series: MarketSeries? = null,
+        atMs: Long = nowMs(),
+        policy: RiskPolicyConfig = RiskPolicyConfig(),
+    ): RiskContextEvaluation = RiskContextEvaluator.evaluate(
+        context = v4RiskContextFor(symbol, series, atMs),
+        request = RiskRequest(symbol, direction, entry, stopLoss, takeProfit, requestedQuantity),
+        policy = policy,
+    )
+
+    /** Handled tool names in the in-process executor. Everything else is honestly NOT_CONFIGURED. */
+    val executorConnectedTools: Set<String> = setOf(
+        "GetMarketSnapshot", "GetHistoricalCandles", "InspectSpread", "GetOrderBook", "InspectRiskPolicy",
+        "InspectPaperPosition", "InspectLearningHistory", "CalculateIndicator", "GetAvailableIndicators",
+        "RequestPaperEntry", "RequestPaperExit", "RequestPaperCancellation", "ProposeChartLayer", "ProposeTemplateDraft",
+    )
+
+    /** Truthful V4 tool capability report. Tools whose data source is unconfigured are not labelled AVAILABLE. */
+    fun toolCapabilities(): List<com.fot.core.p23.agent.ToolCapabilityReport> = toolRegistry.capabilityReport(
+        executorConnected = executorConnectedTools,
+        overrides = mapOf(
+            "InspectSpread" to com.fot.core.p23.agent.ToolCapabilityState.NOT_CONFIGURED,
+            "GetOrderBook" to com.fot.core.p23.agent.ToolCapabilityState.NOT_CONFIGURED,
+        ),
+        overrideDetails = mapOf(
+            "InspectSpread" to "No bid/ask provider configured; synthetic demo supplies no spread and Bitfinex/Dukascopy are NOT CONFIGURED/BLOCKED. Never fabricated.",
+            "GetOrderBook" to "No complete order-book provider configured; OTC Forex has no centralized book and Bitfinex public adapter is not connected.",
+        ),
+    )
 
     fun evaluatePaperRisk(
         symbol: String,
@@ -719,10 +768,26 @@ class P23Facade(
         limitations: List<String>,
         uncertaintyNote: String,
         recordedAtMs: Long = nowMs(),
-    ): MemoryRecordResult = memoryStore.record(runId, category, statement, evidenceRefs, limitations, uncertaintyNote, recordedAtMs)
+        runCardReferences: List<String> = emptyList(),
+        datasetFingerprint: String = "",
+        strategyVersion: String = "",
+        regime: String = "",
+        symbol: String = "",
+        timeframe: String = "",
+        qualityState: String = "UNKNOWN",
+        invalidationConditions: List<String> = emptyList(),
+        verificationState: String = "",
+    ): MemoryRecordResult = memoryStore.record(
+        runId, category, statement, evidenceRefs, limitations, uncertaintyNote, recordedAtMs,
+        runCardReferences = runCardReferences, datasetFingerprint = datasetFingerprint,
+        strategyVersion = strategyVersion, regime = regime, symbol = symbol, timeframe = timeframe,
+        qualityState = qualityState, invalidationConditions = invalidationConditions, verificationState = verificationState,
+    )
 
     fun runCards(): List<ResearchRunCard> = memoryStore.cards()
     fun researchMemory(): List<ResearchMemoryEntry> = memoryStore.all()
+    fun queryMemory(query: MemoryQuery): List<ResearchMemoryEntry> = memoryStore.query(query)
+    fun verifyMemoryIntegrity(): List<String> = memoryStore.verifyIntegrity()
     fun memoryCounts(): Map<ResearchMemoryCategory, Int> = memoryStore.counts()
 
     @Synchronized
