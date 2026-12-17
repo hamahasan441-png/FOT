@@ -9,12 +9,11 @@
 
 ## Commits (logical units)
 
-To be filled with commit SHAs after staging/pushing:
-
-1. P2.3.1 corrective hardening: ToolRegistry, RiskContext/MasterTrader, Gateway security, Bitfinex sync, VectorBT parity, JForex gate + tests.
-2. Institutional quant core engines: models, footprint, Big Trade, Dual-HVN, order flow, liquidity/DOM/heatmap/T&S, market structure, adaptive strategy, research/replay/backtest/ablation/walk-forward, templates, performance probe, chart layer + tests.
-3. Institutional design system, controller, terminal screen, chart overlay integration, route entry points, Master Trader institutional summary integration, UI/screenshot tests.
-4. Documentation, screenshots and final delivery record updates.
+1. `6a8e2fd` — P2.3.1 core: institutional quant engines, strategy research and corrective hardening (ToolRegistry, RiskContext/MasterTrader, ResearchContracts, JForex gate + tests).
+2. `ac74f7c` — P2.3.1 services: gateway auth/SSRF/rate limits, Bitfinex book sync and VectorBT parity (+ Dukascopy notes).
+3. `acf1761` — P2.3.1 UI: institutional design system, controller, terminal screen, chart overlay integration, route entries, UI/screenshot tests.
+4. `4b9211a` — P2.3.1 docs: 18 reports, screenshots and delivery record.
+5. Follow-up docs commit: PR link, CI observation and delivery record finalization.
 
 ## Verification evidence (local, actually run)
 
@@ -28,6 +27,6 @@ To be filled with commit SHAs after staging/pushing:
 
 ## PR / CI
 
-- PR: to be opened for review after push (no auto-merge).
-- CI: to be observed after push; this file and PR description will be updated with PR number and CI evidence.
+- PR: https://github.com/hamahasan441-png/FOT/pull/9 — open, ready for review, **auto_merge: null (no auto-merge)**; base `main`, head `feat/p2-3-1-institutional-quant-terminal`; 4 commits, 74 changed files. Delivery record is also included in the PR description.
+- CI: GitHub Actions workflow `android-ci.yml` check **"Phase 2.2 build, tests and visual verification"** run https://github.com/hamahasan441-png/FOT/actions/runs/50028378383 (job 154219441421) started on push `4b9211a`; it was `in_progress` when last polled in this session. Final CI conclusion will be recorded in the PR description/comments after it completes; no passing CI status is claimed yet.
 - Final acceptance: research/paper terminal delivered for review; NOT production-ready; no live connection or profitability claim.
