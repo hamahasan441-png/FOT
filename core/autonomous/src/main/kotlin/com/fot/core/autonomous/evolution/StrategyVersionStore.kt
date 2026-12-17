@@ -69,6 +69,15 @@ data class StrategyVersionRecord(
     val promotedAtEpochMs: Long? = null,
     val rejectionOrQuarantineReason: String? = null,
     val immutableDefinition: Boolean = true,
+    // V4 additive metadata (defaults preserve schema v1 compatibility).
+    val parameterHash: String = "",
+    val logicHash: String = "",
+    val changeDescription: String = "",
+    val experimentReferences: List<String> = emptyList(),
+    val validationStatus: String = "",
+    val approvalStatus: String = "",
+    val archived: Boolean = false,
+    val archivedReason: String? = null,
 )
 
 @Serializable
@@ -187,6 +196,12 @@ class StrategyVersionStore(
             experimentIds = experimentIds,
             createdAtEpochMs = nowMs,
             stateHistory = listOf(StateTransition(PromotionState.DRAFT, PromotionState.DRAFT, "Created immutable draft version", atEpochMs = nowMs)),
+            parameterHash = sha256(parametersNew.toSortedMap().entries.joinToString("|") { "${it.key}=${it.value}" }),
+            logicHash = hashDefinition(sanitized.copy(parameters = emptyList(), name = "", version = "", description = "")),
+            changeDescription = changeSummary.joinToString("; "),
+            experimentReferences = experimentIds,
+            validationStatus = "UNVALIDATED",
+            approvalStatus = "NOT_APPROVED",
         )
         versions[versionId] = record
         if (!persist()) {
@@ -320,6 +335,22 @@ class StrategyVersionStore(
         return VersionStoreResult.Ok(updated)
     }
 
+    /** Archives a non-active version without deleting it or changing active strategy pointers. */
+    fun archiveVersion(versionId: String, reason: String, nowMs: Long = clock()): VersionStoreResult {
+        val v = versions[versionId] ?: return notFound(versionId)
+        if (reason.isBlank()) return VersionStoreResult.Error("REASON_REQUIRED", "Archiving requires a reason")
+        if (activeByStrategy[v.strategyId] == versionId) return VersionStoreResult.Error("ACTIVE_VERSION_PROTECTED", "Active promoted version cannot be archived; rollback to another version first")
+        if (v.archived) return VersionStoreResult.Error("ALREADY_ARCHIVED", "Version $versionId is already archived")
+        val updated = v.copy(
+            archived = true,
+            archivedReason = reason,
+            stateHistory = v.stateHistory + StateTransition(v.state, v.state, "Archived: $reason", atEpochMs = nowMs),
+        )
+        versions[versionId] = updated
+        if (!persist()) { versions[versionId] = v; return VersionStoreResult.Error("PERSIST_FAILED", "Archive state could not be persisted") }
+        return VersionStoreResult.Ok(updated)
+    }
+
     /** Rejects a candidate. The active strategy pointer is never changed. */
     fun rejectVersion(versionId: String, reason: String, nowMs: Long = clock()): VersionStoreResult =
         terminateBeforePromotion(versionId, PromotionState.REJECTED, reason, nowMs)
@@ -379,6 +410,7 @@ class StrategyVersionStore(
         val errors = ArrayList<String>()
         versions.values.forEach { v ->
             if (!verifyDefinitionHash(v)) errors.add("Definition hash mismatch for ${v.versionId}")
+            if (v.archived && activeByStrategy[v.strategyId] == v.versionId) errors.add("Archived version ${v.versionId} cannot be active")
             if (v.state == PromotionState.PROMOTED) {
                 if (v.approval == null) errors.add("Promoted version ${v.versionId} has no owner approval")
                 if (v.promotedAtEpochMs == null) errors.add("Promoted version ${v.versionId} has no promotion timestamp")
@@ -454,6 +486,9 @@ class StrategyVersionStore(
 
     private fun hashDefinition(definition: StrategyDefinition): String =
         MessageDigest.getInstance("SHA-256").digest(json.encodeToString(StrategyDefinition.serializer(), definition).toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
+
+    private fun sha256(text: String): String =
+        MessageDigest.getInstance("SHA-256").digest(text.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
 
     private fun verifyDefinitionHash(record: StrategyVersionRecord): Boolean = hashDefinition(record.definition) == record.definitionHash
 

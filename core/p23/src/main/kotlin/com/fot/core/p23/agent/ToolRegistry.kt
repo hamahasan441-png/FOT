@@ -136,6 +136,27 @@ data class ToolExecutionContext(
     val dataSources: Set<String> = emptySet(),
     val cancellation: ToolCancellation? = null,
     val traceId: String? = null,
+    /** V4 agents can enforce the specialist tool allowlist; existing callers default to unchanged behavior. */
+    val enforceAgentAllowlist: Boolean = false,
+)
+
+enum class ToolCapabilityState { AVAILABLE, CONFIGURED, NOT_CONFIGURED, UNSUPPORTED, DISABLED, DEGRADED, FAILED }
+
+data class ToolCapabilityReport(
+    val name: String,
+    val registered: Boolean,
+    val executorConnected: Boolean,
+    val state: ToolCapabilityState,
+    val detail: String,
+    val requiredPermission: String,
+    val sideEffect: String,
+    val idempotent: Boolean,
+    val timeoutMs: Long,
+    val auditRequired: Boolean,
+    val supportedDataSources: List<String>,
+    val inputFieldsCount: Int,
+    val simulationOnly: Boolean,
+    val failureBehavior: String,
 )
 
 fun interface ToolExecutor {
@@ -274,6 +295,44 @@ class AgentToolRegistry(
     fun toolsForPermissions(permissions: Set<ToolPermission>): List<ToolDescriptor> =
         registry.filter { it.requiredPermission in permissions }
 
+    /**
+     * Truthful capability report: a registered tool is not reported AVAILABLE unless an executor
+     * is actually connected and the data/source is configured. No fabricated connected status.
+     */
+    fun capabilityReport(
+        executorConnected: Set<String>,
+        disabled: Set<String> = emptySet(),
+        failed: Map<String, String> = emptyMap(),
+        degraded: Map<String, String> = emptyMap(),
+        overrides: Map<String, ToolCapabilityState> = emptyMap(),
+        overrideDetails: Map<String, String> = emptyMap(),
+    ): List<ToolCapabilityReport> = registry.map { d ->
+        val connected = d.name in executorConnected
+        val state = when {
+            d.name in disabled -> ToolCapabilityState.DISABLED
+            failed.containsKey(d.name) -> ToolCapabilityState.FAILED
+            overrides.containsKey(d.name) -> overrides.getValue(d.name)
+            !connected -> ToolCapabilityState.NOT_CONFIGURED
+            degraded.containsKey(d.name) -> ToolCapabilityState.DEGRADED
+            else -> ToolCapabilityState.AVAILABLE
+        }
+        val detail = when (state) {
+            ToolCapabilityState.AVAILABLE -> "Executor connected in this runtime; permissions/input validation/timeouts/audit enforced."
+            ToolCapabilityState.CONFIGURED -> "Configured; not exercised in this runtime."
+            ToolCapabilityState.NOT_CONFIGURED -> overrideDetails[d.name] ?: "Executor or external data source not configured in this runtime; calls fail closed."
+            ToolCapabilityState.UNSUPPORTED -> overrideDetails[d.name] ?: "Capability not supported for the selected source."
+            ToolCapabilityState.DISABLED -> "Disabled by configuration."
+            ToolCapabilityState.DEGRADED -> degraded[d.name] ?: "Executor connected with honest degraded/proxy mode."
+            ToolCapabilityState.FAILED -> failed[d.name] ?: "Last execution failed."
+        }
+        ToolCapabilityReport(
+            name = d.name, registered = true, executorConnected = connected, state = state, detail = detail,
+            requiredPermission = d.requiredPermission.name, sideEffect = d.sideEffect, idempotent = d.idempotent,
+            timeoutMs = d.timeoutMs, auditRequired = d.auditRequired, supportedDataSources = d.supportedDataSources,
+            inputFieldsCount = d.inputFields.size, simulationOnly = d.simulationOnly, failureBehavior = d.failureBehavior,
+        )
+    }
+
     @Synchronized
     fun auditLog(): List<ToolAuditEntry> = audit.toList()
 
@@ -311,6 +370,20 @@ class AgentToolRegistry(
             return ToolResult.Failure(call.toolName, call.agentId, auditId, code, safeMessage, retryable, traceId, category)
         }
         if (descriptor == null) return fail("UNKNOWN_TOOL", "Tool '${call.toolName}' is not registered. LLMs cannot call unregistered capabilities.", category = "VALIDATION")
+        if (context.enforceAgentAllowlist) {
+            val skill = AgentSkills.byId(call.agentId)
+                ?: return fail("UNKNOWN_SPECIALIST", "Agent '${call.agentId}' is not a registered specialist.", category = "AUTHORIZATION")
+            if (call.toolName !in skill.toolNames) {
+                return fail("TOOL_NOT_ALLOWED_FOR_SPECIALIST", "Specialist '${call.agentId}' is not allowed to call '${call.toolName}'.", category = "AUTHORIZATION")
+            }
+            val excessPermissions = context.permissions - skill.permissions
+            if (skill.permissions.intersect(setOf(descriptor.requiredPermission)).isEmpty()) {
+                return fail("PERMISSION_DENIED", "Agent '${call.agentId}' lacks ${descriptor.requiredPermission.name} for ${descriptor.name}.", category = "AUTHORIZATION")
+            }
+            if (excessPermissions.isNotEmpty() && descriptor.requiredPermission !in skill.permissions) {
+                return fail("PERMISSION_DENIED", "Agent '${call.agentId}' requested permission outside its specialist contract.", category = "AUTHORIZATION")
+            }
+        }
         if (descriptor.requiredPermission !in context.permissions) {
             return fail("PERMISSION_DENIED", "Agent '${call.agentId}' lacks ${descriptor.requiredPermission.name} for ${descriptor.name}.", category = "AUTHORIZATION")
         }
