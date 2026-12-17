@@ -53,6 +53,8 @@ Parsed JUnit XML for run classes:
 
 `V4IntelligenceTest` includes a real controller cycle, active simulated paper session risk bridge, memory filter query verification, bounded loop, bounded optimizer + immutable draft creation, and the Robolectric Compose test exercising all seven views, cycle action, timeline/trace/specialist filters and Memory Explorer updates. Existing assertions of 10 `QuantDestination` entries and 24 tools remain green.
 
+**Regression found by initial CI and fixed (`ddc75f0`):** initial CI run `50082151111` failed only `P22UiTest.researchActionRunsOffMainThreadAndCompletesThroughUi` (timeout waiting for observation text). The V4 sections placed above Market Observer pushed `quant_action_observe` offscreen; `performScrollTo()` scrolled the nested horizontal `QuantActionRow` instead of the vertical destination scroll, so the touch click missed. Fix: Market Observer's action row uses a wrapping `FlowRow` (no nested horizontal scroll), so `performScrollTo()` reaches the button. The existing test was not modified. Local verification after fix: `./gradlew :app:testDebugUnitTest --tests 'com.fot.app.P22UiTest' --tests 'com.fot.app.V4IntelligenceTest' --offline --console=plain` → exit `0`, `BUILD SUCCESSFUL in 1m 3s`; `P22UiTest` 9 tests (0 failures/errors/skipped, 11.749 s), `V4IntelligenceTest` 2 tests (0 failures/errors/skipped, 17.596 s). Screenshots re-recorded after the fix (exit `0`, `BUILD SUCCESSFUL in 20s`; identical dimensions/sizes). The full all-module CI test step then passed in run `50086009108`.
+
 ## 3. V4 screenshot recording
 
 Command:
@@ -78,10 +80,10 @@ Additional final unit run (non-recording): `./gradlew :app:testDebugUnitTest --t
 - Phase 2.3 scan: PASS (9 passed, 0 failed); Phase 2.3 verifier: PASS.
 - Phase 2.4 (V4) scan `python3 tools/phase24/scan_phase24.py`: PASS (9 passed, 0 failed) — secret scan, no-live-execution, no-duplicate-engines, risk fail-closed, probability/AI honesty, contracts/evolution/memory/tools, required files/docs/visuals, UI/destinations/workflow, no placeholders.
 - Phase 2.4 (V4) verifier `python3 tools/phase24/verify_artifacts.py`: PASS — 12 V4 docs, W0–W15 matrix, A–H report, single verdict, delivery record, screenshots and preserved prior artifacts verified.
-- CI result on pushed branch/PR is recorded in `11_DELIVERY_RECORD.md`.
+- CI result: push run `50086009108` on head `ddc75f0` completed **success** at `2026-12-17T15:24:43Z`; pull-request run `50086017967` on the same head also completed **success** at `2026-12-17T15:23:10Z`. Steps passed: Phase 2/2.1/2.2/2.3/2.4 guard scans and artifact verifiers; Python service tests; Go Bitfinex public adapter tests; debug APK builds; all-module unit/Room/outbox/API/security/core/navigation tests (including `P22UiTest`); Roborazzi screenshot recording; Android lint; artifact upload. Initial run `50082151111` on earlier head `5644deb` failed only in the unit-test step (`P22UiTest` timeout described in section 2); fixed in `ddc75f0`. Details in `11_DELIVERY_RECORD.md`.
 
 ## 5. Not run locally / limitations
 
-- Full all-class `:app:testDebugUnitTest` (all screenshot/branding/navigation/controller classes), `:app:lintDebug`, other service module tests, release build/R8 were not run locally in the V4 turn; the CI workflow executes the full unit/lint/screenshot suite and records status.
+- Full all-module debug unit/UI tests, `:app:lintDebug`, Python/Go service tests and release build/R8 were not run locally in the V4 turn; the full pipeline (guards, service tests, debug APK builds, all-module tests, screenshot recording, lint) ran and passed in CI run `50086009108` / `50086017967`. Release/R8 remains NOT CONFIGURED/NOT TESTED.
 - Physical-device/emulator tests, performance/soak/memory/battery benchmarks, Android instrumentation and live provider tests: **NOT TESTED**.
 - No test counts are estimated; only XML-parsed values above are reported.

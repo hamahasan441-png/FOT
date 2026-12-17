@@ -3,7 +3,7 @@
 ## A. Repository baseline
 
 - Initial commit for V4: `f5a04fb` (W0 discovery recorded on branch `feat/v4-agent-intelligence`, created from V3 head `f409868`; V3 itself started from `main` at `14e14f3`).
-- Branch: `feat/v4-agent-intelligence`. Working tree: all V4 changes committed on this branch (final commit and PR/CI evidence in `11_DELIVERY_RECORD.md`).
+- Branch: `feat/v4-agent-intelligence`. Commits: `f5a04fb` (W0 docs), `3635952` (V4 implementation/UI/tests/guards), `5644deb` (V4 docs), `ddc75f0` (UI layout fix from CI), plus the docs addendum at PR #11 head. Review-only draft PR #11: `https://github.com/hamahasan441-png/FOT/pull/11` (base `feat/v3-intelligence-evolution`, stacked on V3 PR #10; `auto_merge=null`, not merged).
 - Files changed/added (summary; exact `git diff --stat` in delivery record):
   - Core new: `core/p23/src/main/kotlin/com/fot/core/p23/v4/` — `V4Contracts.kt`, `V4Reasoning.kt`, `V4Regime.kt`, `V4Hypothesis.kt`, `V4Market.kt`, `V4Risk.kt`, `V4Experiment.kt`, `V4Evolution.kt`, `V4Ai.kt`, `V4ResearchLoop.kt`, `V4IntelligenceCoordinator.kt`.
   - Core modified: `agent/MasterTrader.kt`, `agent/RunCards.kt`, `agent/ToolRegistry.kt`, `agent/Skills.kt`, `P23Facade.kt`, `v3/IntelligenceCoordinator.kt`, `core/autonomous/.../evolution/StrategyVersionStore.kt`.
@@ -38,9 +38,9 @@ Summary (full table with files, details, tests, evidence and limitations is in `
 | W9 Research memory | COMPLETE | 8 categories, contract fields, bounded query filters, verification guards, integrity, schema compatibility; core + controller + UI tests pass. |
 | W10 AI gateway | COMPLETE (offline path) | Offline-first structured tool-free non-authoritative assist; NOT_CONFIGURED when gateway unconfigured; no fake model/confidence; live configured path NOT TESTED. |
 | W11 Research loop | COMPLETE | Budgets/cancellation/dedup/stop reasons, memory, follow-ups; tests pass; follow-ups not auto-executed. |
-| W12 UI | COMPLETE (Robolectric/Compose; device NOT TESTED) | 7 views inside existing AI_INTELLIGENCE, filters/actions, 10 destinations preserved, screenshots desktop/phone; tests pass. |
+| W12 UI | COMPLETE (Robolectric/Compose; device NOT TESTED) | 7 views inside existing AI_INTELLIGENCE, filters/actions, 10 destinations preserved, screenshots desktop/phone; tests pass. Market Observer row changed to wrapping FlowRow (`ddc75f0`) so existing `P22UiTest` passes unmodified. |
 | W13 Security | COMPLETE with documented risks | F1–F12 review in `04_RISK_AND_SECURITY_AUDIT.md`; cost gate, trace skip, allowlist, memory guards and AI boundary fixed/tested; guards pass. |
-| W14 Regression/validation | COMPLETE locally + CI recorded | Core 78+89 tests pass, targeted app 22 tests pass, screenshots/build/guards pass; exact results in `08_TEST_AND_REGRESSION_EVIDENCE.md` and `11_DELIVERY_RECORD.md`. |
+| W14 Regression/validation | COMPLETE locally + CI passed | Core 78+89 tests pass, targeted app 22 tests + `P22UiTest` 9 tests pass, screenshots/build/guards pass; CI run `50086009108` (push) and `50086017967` (PR) on `ddc75f0` passed guards, service tests, all-module tests, screenshots and lint; details in `08_TEST_AND_REGRESSION_EVIDENCE.md` and `11_DELIVERY_RECORD.md`. |
 | W15 Final audit/delivery | COMPLETE | Docs A–H, guards/verifier, diff/duplicate/live checks, review-only PR/CI evidence and rollback in `11_DELIVERY_RECORD.md`. |
 
 ## D. Test results
@@ -50,7 +50,9 @@ Local observed results (details and timings in `08_TEST_AND_REGRESSION_EVIDENCE.
 - Targeted Android unit/UI: `P23ControllerTest` 5, `P23UiTest` 3, `V3IntelligenceUiTest` 7, `V4IntelligenceTest` 2, `NavigationAndShellTest` 5 → **22 tests, all passed, 0 failed/errors/skipped**; exit 0, BUILD SUCCESSFUL 1m10s.
 - V4 Roborazzi recording: exit 0, BUILD SUCCESSFUL 41s; two PNG screenshots generated and copied to `fot-v4/visual/`. Final non-recording V4 unit run: `V4IntelligenceTest` 2 + `V4ScreenshotsTest` 2 = 4 tests pass, 0 failures/errors/skipped, exit 0, BUILD SUCCESSFUL 2m2s.
 - Debug APK build: `./gradlew :app:assembleDebug --offline --console=plain` → exit 0, BUILD SUCCESSFUL 20s, APK 27,470,663 bytes.
-- Guards/verifiers: Phase 2 scan 6/0 + verify PASS; Phase 2.1 scan 8/0 + verify PASS; Phase 2.2 scan 7/0 + verify PASS; Phase 2.3 scan 9/0 + verify PASS; Phase 2.4 V4 scan 9/0 + verifier PASS (all exit 0). CI result recorded in `11_DELIVERY_RECORD.md` after push.
+- Regression fix verification: `P22UiTest` 9 tests + `V4IntelligenceTest` 2 tests pass, 0 failures/errors/skipped, exit 0, BUILD SUCCESSFUL 1m3s (commit `ddc75f0`); screenshots re-recorded exit 0, BUILD SUCCESSFUL 20s.
+- Guards/verifiers: Phase 2 scan 6/0 + verify PASS; Phase 2.1 scan 8/0 + verify PASS; Phase 2.2 scan 7/0 + verify PASS; Phase 2.3 scan 9/0 + verify PASS; Phase 2.4 V4 scan 9/0 + verifier PASS (all exit 0).
+- CI: initial run `50082151111` on `5644deb` failed only in the all-module test step (`P22UiTest` timeout caused by the new V4 sections moving the observe button offscreen under a nested horizontal scroll). Fixed in `ddc75f0`; local and CI reruns passed. Final code commit CI run `50086009108` (push, success at `2026-12-17T15:24:43Z`) and PR run `50086017967` (success at `2026-12-17T15:23:10Z`) passed guards/verifiers, Python/Go service tests, debug APK builds, all-module unit/UI/Room/outbox/API/security/core/navigation tests, Roborazzi screenshot recording, Android lint and artifact upload. Details in `08_TEST_AND_REGRESSION_EVIDENCE.md` and `11_DELIVERY_RECORD.md`.
 - Device/instrumentation/performance testing: **NOT TESTED** (no emulator/physical device). No test counts invented; all numbers are XML-parsed or command output.
 
 ## E. Integration status
@@ -58,11 +60,11 @@ Local observed results (details and timings in `08_TEST_AND_REGRESSION_EVIDENCE.
 - **IMPLEMENTED**: V4 contracts/reasoning/regime/hypothesis/market provenance/risk audit/experiment validation/evolution gates/bounded optimizer/memory V2/tool allowlist+capabilities/AI offline boundary/research loop/coordinator/controller/7 UI views/V4 guard+verifier+CI wiring.
 - **CONFIGURED**: V4 code paths configured to use existing local deterministic engines/stores; simulated paper session summary bridge configured in controller; V4 guard/verifier configured in CI.
 - **CONNECTED (local runtime only)**: existing local tools/executors (`GetMarketSnapshot`, `InspectRiskPolicy`, etc.), memory/version stores, deterministic engines, Robolectric UI. External providers are NOT CONNECTED.
-- **TESTED**: core modules 78+89 tests, V4 core 18 tests, V4 app 2 tests, targeted regressions 22 tests, screenshots, debug APK build, guards/verifiers, local deterministic repeat cycle and adversarial data abstain.
+- **TESTED**: core modules 78+89 tests, V4 core 18 tests, V4 app 2 tests, targeted regressions 22 tests, `P22UiTest` 9 tests, screenshots, debug APK build, guards/verifiers, local deterministic repeat cycle and adversarial data abstain; CI all-module unit/UI tests, Roborazzi recording and Android lint passed on `ddc75f0`.
 - **PRODUCTION VERIFIED**: none claimed. No production deployment, live market, live broker, real-money path or physical-device verification exists. V4 is research/paper-only.
 - **NOT CONFIGURED**: OpenRouter, deployed AI gateway, live Bitfinex, Dukascopy, JForex, real VectorBT Python parity, R8/release signing, live historical data.
 - **Blocked by policy**: Dukascopy/JForex live paths by license/credentials/network policy; live-money execution prohibited by design.
-- **NOT TESTED**: physical device/emulator UI/touch/accessibility/performance/memory/battery/instrumentation; live provider reconnection; real provider order-flow/order-book data path; configured external AI prompt-injection path; full local lint/all-class suite (CI runs full pipeline).
+- **NOT TESTED**: physical device/emulator UI/touch/accessibility/performance/memory/battery/instrumentation; live provider reconnection; real provider order-flow/order-book data path; configured external AI prompt-injection path; release/R8 build. Full all-module tests and lint were verified in CI (not locally).
 
 ## F. Security report
 
@@ -79,10 +81,10 @@ Full findings table F1–F12 in `04_RISK_AND_SECURITY_AUDIT.md`. Summary:
 - Physical device/emulator UI, touch/accessibility, performance/memory/battery, concurrent experiment saturation, cancellation latency on device: NOT TESTED. V4 UI verified via Robolectric/Compose/Roborazzi only.
 - Calibration pipeline not implemented; estimatedProbability remains null. V4 cycle leaves WFO/OOS/Monte Carlo/sensitivity gate evidence MISSING unless supplied by explicit research runs; no fabricated evidence.
 - Bounded optimizer supports `valueAreaPct` only; research loop follow-ups recorded not auto-executed; specialists sequential; R8/release signing not verified; W0 baseline did not re-run full Android suite.
-- V4 is stacked on open review-only V3 PR #10 and V4 PR; human review/merge required. No auto-merge.
+- V4 is stacked on open review-only V3 PR #10 and V4 draft PR #11; human review/merge required. No auto-merge. CI passed on code head `ddc75f0`; the docs-only addendum commit triggers a final CI run recorded on PR #11.
 
 ## H. Final verdict
 
 **CONDITIONALLY_COMPLETE**
 
-Evidence supporting this verdict: all W0–W15 software work packages are implemented and locally verified — core module tests (78 `:core:p23` including 18 new V4 tests, 89 `:core:autonomous`) pass with 0 failures; targeted Android regression/UI tests (22 tests) pass; Robolectric Compose tests cover the seven views and filters; desktop and phone screenshots were generated; debug APK build passes (27,470,663 bytes), and Phase 2/2.1/2.2/2.3/2.4 guards/verifiers pass locally. The review-only PR CI result is recorded in `08_TEST_AND_REGRESSION_EVIDENCE.md` and `11_DELIVERY_RECORD.md`. The condition is explicit: no live external provider/gateway/Bitfinex/Dukascopy/JForex/VectorBT parity, no physical-device or performance verification, no release/R8 validation, no live order-flow data path exercise, and human review/merge of the stacked V3/V4 PRs remain outside this synthetic/paper-only environment. No production-ready, profitable, live-connected or device-validated claim is made.
+Evidence supporting this verdict: all W0–W15 software work packages are implemented and verified — core module tests (78 `:core:p23` including 18 new V4 tests, 89 `:core:autonomous`) pass with 0 failures; targeted Android regression/UI tests (22 tests) plus `P22UiTest` (9 tests) pass; Robolectric Compose tests cover the seven views and filters; desktop and phone screenshots were generated; debug APK build passes (27,470,663 bytes); Phase 2/2.1/2.2/2.3/2.4 guards/verifiers pass; and review-only PR #11 CI runs `50086009108` (push) and `50086017967` (PR) passed guards, Python/Go service tests, all-module unit/UI tests, Roborazzi recording and Android lint on code head `ddc75f0` (after fixing the one regression found by initial CI run `50082151111`). The condition is explicit: no live external provider/gateway/Bitfinex/Dukascopy/JForex/VectorBT parity, no physical-device or performance verification, no release/R8 validation, no live order-flow data path exercise, and human review/merge of the stacked V3/V4 PRs remain outside this synthetic/paper-only environment. No production-ready, profitable, live-connected or device-validated claim is made.

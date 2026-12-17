@@ -16,7 +16,7 @@
 ## 2. Device, performance and release verification
 
 - **NOT TESTED**: physical Android device or emulator UI rendering, touch targets, accessibility services, animations/frame time, memory usage, CPU, battery-sensitive background work, Compose performance, instrumentation tests, concurrent experiment behavior, cancellation latency on device, thread-pool saturation. All UI evidence is Robolectric/Compose/Roborazzi on JVM/cloud Linux; performance numbers are JVM wall times, not device benchmarks.
-- **NOT RUN locally in V4**: full all-module lint, release build/R8 shrinking/minification (`R8/minify NOT CONFIGURED`), release signing, baseline profiles, soak/stress tests. Debug APK assembly was run locally; CI runs the full unit/lint/screenshot pipeline.
+- **NOT RUN locally in V4**: full all-module lint, release build/R8 shrinking/minification (`R8/minify NOT CONFIGURED`), release signing, baseline profiles, soak/stress tests. Debug APK assembly was run locally; CI runs the full unit/lint/screenshot pipeline and passed on code head `ddc75f0` (run `50086009108`).
 - No performance speedup claims are made. JVM test wall times are recorded only as observed test durations, not device performance evidence.
 
 ## 3. Functional scope limitations
@@ -30,7 +30,7 @@
 - Strategy promotion still requires explicit human approval; autonomous cycles never promote or replace production strategies. No production strategy replacement is performed.
 - V4 views are stacked vertically inside existing AI Intelligence destination (no separate sub-tabs routing); on phone-width, horizontal rows scroll. This preserves existing navigation identities and the 10-destination contract.
 - External AI live prompt-injection testing not done; boundary tested with local adversarial strings only.
-- W0 baseline did not re-run full Android tests; baseline core module XML counts were recorded; prior V3 CI success cited. Local V4 runs covered core tests, V4 tests and targeted regressions; CI runs the complete suite.
+- W0 baseline did not re-run full Android tests; baseline core module XML counts were recorded; prior V3 CI success cited. Local V4 runs covered core tests, V4 tests and targeted regressions; full all-module tests/UI/screenshots/lint passed in CI run `50086009108` / `50086017967` on `ddc75f0` (initial run `50082151111` found the P22UiTest layout regression, fixed in `ddc75f0`).
 
 ## 4. Honesty statements
 

@@ -3,6 +3,7 @@
 ## 1. Navigation and preservation
 
 - No destination was added: `QuantDestination.entries.size == 10` is preserved and asserted in existing `P23ControllerTest` and the new `V4IntelligenceTest`.
+- Existing Market Observer action buttons use a wrapping `FlowRow` (instead of a nested horizontal scroll) so `performScrollTo().performClick()` in existing `P22UiTest` reaches the observe button below the V4 sections; the existing test is unchanged and passes.
 - V4 views are rendered by `V4IntelligenceSections(controller, runAction)` called at the top of existing `AiIntelligenceDestination` in `QuantScreens.kt`. All existing AI Intelligence sections (Market Observer, AI Scenarios, 23 bounded roles, Hypothesis Queue, Learning History, Strategy Evolution) remain below them.
 - FOT design system is used: Obsidian/graphite surfaces, restrained gold/teal accents, `FotCard`/`QuantSection`/`FotKeyValueRow`/`FotBadge`/`FotFilterChip`/`FotButton`, emerald/crimson/slate semantics from `FotTone`. Existing header shows "SYNTHETIC DEMO · NO REAL-MONEY TRADING" and external AI/live data NOT CONFIGURED. No exact standalone `LIVE` text is introduced.
 - State lives in `AutonomousController`: `latestV4Report`, `latestV4LoopReport`, `latestV4OptimizerReport`, timeline/trace/specialist filters, memory filters/search results; all actions are posted through existing `runAction` background execution and `publish` main-thread state updates.
@@ -32,4 +33,5 @@
 - `V4IntelligenceTest.v4SevenViewsExistInsideAiDestinationAndPopulateFromCycle` (Robolectric Compose): checks root, all seven view tags, action buttons, runs the V4 cycle through the UI action, verifies populated command center/decision badge/risk state/confidence dimensions/promotion gates/trace layers 1 and 20/specialist cards/gates/timeline/memory entries, clicks timeline/trace/specialist filters and verifies behavior (RISK/IMPLEMENTED/SKIPPED), updates memory filters and verifies persisted-store results and additional filter rows.
 - `V4ScreenshotsTest` records `v4_command_center_desktop.png` (w1280dp-h800dp-xhdpi) and `v4_command_center_phone.png` (w390dp-h844dp-xhdpi) via Roborazzi; copied to `fot-v4/visual/`. Screenshots were generated from a real `runV4Cycle()` call on the active synthetic EURUSD series.
 - `V4IntelligenceTest.v4ControllerCycleFiltersLoopOptimizerAndDraftNeverPromote` verifies controller state, filters, loop/optimizer/draft integration and 10 destinations.
+- Existing `P22UiTest` (9 tests, including `researchActionRunsOffMainThreadAndCompletesThroughUi`) passes unmodified after the FlowRow layout fix; all-module UI tests and Roborazzi recording passed in CI run `50086009108`.
 - Physical-device visual/touch/accessibility/performance testing: **NOT TESTED** (no emulator/device).
