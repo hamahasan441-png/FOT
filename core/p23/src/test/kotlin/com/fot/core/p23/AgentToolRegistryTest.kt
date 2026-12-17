@@ -25,6 +25,8 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 class AgentToolRegistryTest {
     private val now = 1_797_292_900_000L
@@ -104,11 +106,33 @@ class AgentToolRegistryTest {
         val fastTimeout = ToolDescriptor(
             name = "SlowTestTool", description = "slow", requiredPermission = ToolPermission.MARKET_DATA_READ,
             inputFields = listOf(ToolInputField("x", ToolInputType.STRING)), outputDescription = "x", validationRules = listOf("none"),
-            timeoutMs = 1, resourceLimits = ToolResourceLimits(), failureBehavior = "typed error", supportedDataSources = listOf("synthetic-demo"),
+            timeoutMs = 40, resourceLimits = ToolResourceLimits(), failureBehavior = "typed error", supportedDataSources = listOf("synthetic-demo"),
         )
         val tiny = AgentToolRegistry(listOf(fastTimeout))
-        val timedOut = tiny.invoke(AgentToolCall("SlowTestTool", "a", mapOf("x" to "1")), ToolExecutionContext(setOf(ToolPermission.MARKET_DATA_READ), nowMs = now), ToolExecutor { _, _ -> Thread.sleep(8); mapOf("ok" to "1") })
+        val taskStarted = CountDownLatch(1)
+        val taskInterrupted = CountDownLatch(1)
+        val startedAt = System.nanoTime()
+        val timedOut = tiny.invoke(
+            AgentToolCall("SlowTestTool", "a", mapOf("x" to "1")),
+            ToolExecutionContext(setOf(ToolPermission.MARKET_DATA_READ), nowMs = now),
+            ToolExecutor { _, _ ->
+                taskStarted.countDown()
+                try {
+                    Thread.sleep(5_000)
+                } catch (interrupted: InterruptedException) {
+                    taskInterrupted.countDown()
+                    throw interrupted
+                }
+                mapOf("ok" to "1")
+            },
+        )
+        val callerDurationMs = (System.nanoTime() - startedAt) / 1_000_000L
         assertEquals("TIMEOUT", (timedOut as ToolResult.Failure).code)
+        assertTrue("Tool must have started before the deadline", taskStarted.await(1, TimeUnit.SECONDS))
+        assertTrue("Timed-out tool must receive interruption", taskInterrupted.await(1, TimeUnit.SECONDS))
+        assertTrue("Caller must return close to the configured deadline", callerDurationMs < 1_000L)
+        assertEquals("TIMEOUT", tiny.auditLog().first().outcome)
+        assertTrue(tiny.auditLog().first().durationMs >= 20L)
         val failed = tiny.invoke(AgentToolCall("SlowTestTool", "a", mapOf("x" to "1")), ToolExecutionContext(setOf(ToolPermission.MARKET_DATA_READ), nowMs = now), ToolExecutor { _, _ -> throw IllegalStateException("boom") })
         assertEquals("TOOL_ERROR", (failed as ToolResult.Failure).code)
         assertEquals(2, tiny.auditLog().size)
