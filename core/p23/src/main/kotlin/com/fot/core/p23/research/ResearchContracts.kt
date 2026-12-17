@@ -84,6 +84,9 @@ data class ResearchTrade(
     val netPnl: Double,
     val rMultiple: Double? = null,
     val exitReason: String = "",
+    val spreadCost: Double? = null,
+    val entrySignalIndex: Int? = null,
+    val ambiguousIntrabar: Boolean? = null,
 )
 
 @Serializable
@@ -152,6 +155,9 @@ data class ResearchExecutionResult(
     val warnings: List<String> = emptyList(),
     val errors: List<String> = emptyList(),
     val providerRawSummary: String = "",
+    /** Worker-reported parity status is advisory only; FOT's comparator must demonstrate parity independently. */
+    val parityStatus: ParityStatus? = null,
+    val parityNote: String = "",
 )
 
 @Serializable
@@ -336,6 +342,10 @@ data class VectorBtWorkerRequest(
     val endIndex: Int?,
     val costsNote: String,
     val limitations: List<String>,
+    val commissionPerUnit: Double = 0.0,
+    val halfSpread: Double = 0.0,
+    val stopDistanceByBar: List<Double?>? = null,
+    val targetDistanceByBar: List<Double?>? = null,
 )
 
 @Serializable
@@ -351,6 +361,11 @@ data class VectorBtWorkerTrade(
     val netPnl: Double,
     val rMultiple: Double?,
     val exitReason: String = "",
+    val spreadCost: Double = 0.0,
+    val stopPrice: Double? = null,
+    val targetPrice: Double? = null,
+    val entrySignalIndex: Int? = null,
+    val ambiguousIntrabar: Boolean = false,
 )
 
 @Serializable
@@ -364,6 +379,9 @@ data class VectorBtWorkerResponse(
     val trades: List<VectorBtWorkerTrade> = emptyList(),
     val warnings: List<String> = emptyList(),
     val errors: List<String> = emptyList(),
+    val parityStatus: String? = null,
+    val parityNote: String = "",
+    val diagnostics: Map<String, String> = emptyMap(),
 )
 
 sealed interface WorkerTransportResult {
@@ -394,7 +412,6 @@ object VectorBtTranslator {
         if (pm.breakevenAtR != null) out.add("BREAKEVEN_STOP_MOVE_NOT_REPRESENTED")
         if (pm.trailingStopAtrMultiple != null) out.add("TRAILING_STOP_NOT_REPRESENTED")
         if (pm.maxBarsInTrade != null) out.add("TIME_EXIT_NOT_REPRESENTED")
-        if (costs.spreadTicks > 0.0) out.add("SPREAD_AS_HALF_TICK_COST_REQUIRES_EXPLICIT_MAPPING")
         return out
     }
 
@@ -413,31 +430,41 @@ object VectorBtTranslator {
         val shortEntry = List(n) { i -> signals.getOrNull(i)?.shortEntry == true }
         val shortExit = List(n) { i -> signals.getOrNull(i)?.exitShort == true || signals.getOrNull(i)?.invalidationShort == true }
         val refPrice = candles.firstOrNull()?.close ?: 1.0
+        val parsedStop = parseStop(cfg.stopRuleDescription)
+        val parsedTarget = parseTarget(cfg.targetRuleDescription)
+        val stopDistance = List(n) { i ->
+            when (val rule = parsedStop) {
+                is ParsedStop.Atr -> atrByIndex?.getOrNull(i)?.takeIf { it.isFinite() && it > 0.0 }?.let { rule.multiplier * it }
+                is ParsedStop.Percent -> null // percentage stop depends on the fill price; worker computes from fill
+                null -> null
+            }
+        }
+        val targetDistance = List(n) { i ->
+            when (val rule = parsedTarget) {
+                is ParsedTarget.Atr -> atrByIndex?.getOrNull(i)?.takeIf { it.isFinite() && it > 0.0 }?.let { rule.multiplier * it }
+                is ParsedTarget.RiskReward -> stopDistance[i]?.let { it * rule.multiple }
+                is ParsedTarget.Percent -> null // percentage target depends on the fill price
+                null -> null
+            }
+        }
         val stopFraction = List(n) { i ->
             val price = candles.getOrNull(i)?.close ?: refPrice
-            when (val rule = parseStop(cfg.stopRuleDescription)) {
-                is ParsedStop.Atr -> atrByIndex?.getOrNull(i)?.takeIf { it.isFinite() && it > 0.0 }?.let { rule.multiplier * it / price }
+            when (val rule = parsedStop) {
+                is ParsedStop.Atr -> stopDistance[i]?.let { it / price }
                 is ParsedStop.Percent -> rule.percent / 100.0
                 null -> null
             }
         }
         val targetFraction = List(n) { i ->
             val price = candles.getOrNull(i)?.close ?: refPrice
-            when (val rule = parseTarget(cfg.targetRuleDescription)) {
-                is ParsedTarget.Atr -> atrByIndex?.getOrNull(i)?.takeIf { it.isFinite() && it > 0.0 }?.let { rule.multiplier * it / price }
+            when (val rule = parsedTarget) {
+                is ParsedTarget.Atr -> targetDistance[i]?.let { it / price }
                 is ParsedTarget.Percent -> rule.percent / 100.0
-                is ParsedTarget.RiskReward -> parseStop(cfg.stopRuleDescription)?.let { stop ->
-                    val stopFrac = when (stop) {
-                        is ParsedStop.Atr -> atrByIndex?.getOrNull(i)?.takeIf { it.isFinite() && it > 0.0 }?.let { stop.multiplier * it / price }
-                        is ParsedStop.Percent -> stop.percent / 100.0
-                    }
-                    stopFrac?.let { it * rule.multiple }
-                }
+                is ParsedTarget.RiskReward -> targetDistance[i]?.let { it / price }
                 null -> null
             }
         }
         val costs = cfg.costs
-        val feesPct = costs.slippagePct // VectorBT slippage is modelled separately; commission per unit approximated below.
         return VectorBtWorkerRequest(
             requestId = request.requestId,
             strategyId = cfg.strategyId,
@@ -456,7 +483,7 @@ object VectorBtTranslator {
             shortExitSignals = shortExit,
             initialEquity = cfg.initialEquity,
             riskPerTradePct = cfg.riskPerTradePct,
-            feesPerTradePct = feesPct,
+            feesPerTradePct = 0.0,
             fixedFees = costs.commissionPerTrade,
             slippagePct = costs.slippagePct,
             stopFractionByBar = stopFraction,
@@ -464,8 +491,12 @@ object VectorBtTranslator {
             warmUpBars = cfg.warmUpBars,
             startIndex = cfg.startIndex,
             endIndex = cfg.endIndex,
-            costsNote = "Commission: fixed ${costs.commissionPerTrade} per trade + ${costs.commissionPerUnit} per unit (approximated as percentage ${costs.commissionPerUnit}). Spread: ${costs.halfSpread} half-spread per side when explicitly mapped. Slippage: ${costs.slippagePct}%.",
+            costsNote = "Commission: fixed ${costs.commissionPerTrade} per fill + ${costs.commissionPerUnit} per unit per fill. Half-spread: ${costs.halfSpread} per side (spreadTicks=${costs.spreadTicks}, tickSize=${costs.tickSize}). Slippage: ${costs.slippagePct}% per adverse fill. ATR/RR stops use absolute signal-bar distances so entry fill price changes do not alter risk distance.",
             limitations = describeUnsupported(cfg),
+            commissionPerUnit = costs.commissionPerUnit,
+            halfSpread = costs.halfSpread,
+            stopDistanceByBar = stopDistance.takeIf { parsedStop is ParsedStop.Atr },
+            targetDistanceByBar = targetDistance.takeIf { parsedStop is ParsedStop.Atr || parsedTarget is ParsedTarget.Atr },
         )
     }
 
@@ -555,6 +586,14 @@ class VectorBtWorkerProvider(
         return SupportReport(supported, unsupported, notes)
     }
 
+    private fun parseAdvisoryParity(raw: String?): ParityStatus? = when (raw?.trim()?.uppercase()) {
+        "MATCH" -> ParityStatus.INCONCLUSIVE // worker alone cannot demonstrate parity
+        "MISMATCH" -> ParityStatus.MISMATCH
+        "INCONCLUSIVE" -> ParityStatus.INCONCLUSIVE
+        "UNSUPPORTED" -> ParityStatus.UNSUPPORTED
+        else -> null
+    }
+
     override fun execute(request: ResearchExecutionRequest): ResearchExecutionResult {
         val started = clock()
         val transport = transport
@@ -604,6 +643,9 @@ class VectorBtWorkerProvider(
                         netPnl = t.netPnl,
                         rMultiple = t.rMultiple,
                         exitReason = t.exitReason,
+                        spreadCost = t.spreadCost,
+                        entrySignalIndex = t.entrySignalIndex,
+                        ambiguousIntrabar = t.ambiguousIntrabar,
                     )
                 }
                 val artifactPayload = json.encodeToString(VectorBtWorkerResponse.serializer(), parsed)
@@ -614,7 +656,11 @@ class VectorBtWorkerProvider(
                     contentJson = artifactPayload,
                     byteSize = artifactPayload.toByteArray().size,
                 )
-                val warnings = (parsed.warnings + support.notes + if (request.dataset.isSynthetic) listOf("Synthetic dataset; VectorBT result is not live evidence.") else emptyList()).distinct()
+                val diagnosticsWarnings = parsed.diagnostics.entries.map { (k, v) -> "worker.diagnostic.$k=$v" }
+                val parityWarnings = buildList {
+                    if (!parsed.parityStatus.isNullOrBlank()) add("Worker parityStatus=${parsed.parityStatus}: ${parsed.parityNote.ifBlank { "FOT comparator must still verify parity independently." }}")
+                }
+                val warnings = (parsed.warnings + support.notes + diagnosticsWarnings + parityWarnings + if (request.dataset.isSynthetic) listOf("Synthetic dataset; VectorBT result is not live evidence.") else emptyList()).distinct()
                 val manifest = ResearchRunManifest(
                     runId = "vbt-${Hashing.sha256(request.requestId + configHash).take(12)}",
                     requestId = request.requestId,
@@ -641,7 +687,9 @@ class VectorBtWorkerProvider(
                     trades = trades,
                     artifacts = listOf(artifact),
                     warnings = warnings,
-                    providerRawSummary = "engine=${parsed.engine} ${parsed.engineVersion}; trades=${trades.size}",
+                    providerRawSummary = "engine=${parsed.engine} ${parsed.engineVersion}; trades=${trades.size}; parityStatus=${parsed.parityStatus ?: "NOT_REPORTED"}",
+                    parityStatus = parseAdvisoryParity(parsed.parityStatus),
+                    parityNote = parsed.parityNote.ifBlank { "Worker-reported parity is advisory only; FOT comparator must demonstrate parity." },
                 )
             }
         }
@@ -721,6 +769,16 @@ object VectorBtParityComparator {
             val fR = f.rMultiple
             val rR = r.rMultiple
             if (fR != null && rR != null && !absClose(fR, rR, tolerance.rAbsTolerance)) differences.add(ParityDifference("trade[$i].rMultiple", fR.toString(), rR.toString(), "R multiple differs beyond tolerance"))
+            if (!absClose(f.commission, r.fees, tolerance.pnlAbsTolerance)) differences.add(ParityDifference("trade[$i].fees", f.commission.toString(), r.fees.toString(), "Commission/fees differ beyond tolerance"))
+            if (!absClose(f.slippageCost, r.slippageCost, tolerance.pnlAbsTolerance)) differences.add(ParityDifference("trade[$i].slippageCost", f.slippageCost.toString(), r.slippageCost.toString(), "Slippage cost differs beyond tolerance"))
+            if (r.spreadCost != null && !absClose(f.spreadCost, r.spreadCost, tolerance.pnlAbsTolerance)) differences.add(ParityDifference("trade[$i].spreadCost", f.spreadCost.toString(), r.spreadCost.toString(), "Spread cost differs beyond tolerance"))
+            if (r.stopPrice != null && !relClose(f.initialStopPrice, r.stopPrice, tolerance.priceRelTolerance)) differences.add(ParityDifference("trade[$i].stopPrice", f.initialStopPrice.toString(), r.stopPrice.toString(), "Stop price differs beyond tolerance"))
+            if (r.targetPrice != null && !relClose(f.targetPrice, r.targetPrice, tolerance.priceRelTolerance)) differences.add(ParityDifference("trade[$i].targetPrice", f.targetPrice.toString(), r.targetPrice.toString(), "Target price differs beyond tolerance"))
+            if (r.entrySignalIndex != null) {
+                if (r.entrySignalIndex != f.entrySignalIndex) differences.add(ParityDifference("trade[$i].entrySignalIndex", f.entrySignalIndex.toString(), r.entrySignalIndex.toString(), "Entry signal bar mismatch"))
+                if (r.entryIndex <= r.entrySignalIndex) differences.add(ParityDifference("trade[$i].fillTiming", r.entrySignalIndex.toString(), r.entryIndex.toString(), "Fill must occur strictly after the signal bar (no lookahead)."))
+            }
+            if (r.ambiguousIntrabar != null && r.ambiguousIntrabar != f.ambiguousIntrabar) differences.add(ParityDifference("trade[$i].ambiguousIntrabar", f.ambiguousIntrabar.toString(), r.ambiguousIntrabar.toString(), "Intrabar ambiguity flag differs"))
         }
         val fm = fotReport.metrics
         val rm = research.metrics
@@ -730,14 +788,24 @@ object VectorBtParityComparator {
             compareMetric(differences, "maxDrawdownPct", fm.maxDrawdownPct, rm.maxDrawdownPct, tolerance)
             compareMetric(differences, "profitFactor", fm.profitFactor, rm.profitFactor, tolerance)
             compareMetric(differences, "expectancyR", fm.expectancyR, rm.expectancyR, tolerance)
+            compareMetric(differences, "winRatePct", fm.winRatePct, rm.winRatePct, tolerance)
+            compareMetric(differences, "exposurePct", fm.exposurePct, rm.exposurePct, tolerance)
+            compareMetric(differences, "feesTotal", fm.costAttribution?.total, rm.feesTotal, tolerance)
             if (fm.tradeCount != rm.tradeCount) differences.add(ParityDifference("metrics.tradeCount", fm.tradeCount.toString(), rm.tradeCount.toString(), "Metric trade count differs"))
         }
-        val fields = listOf("entryTime", "exitTime", "direction", "quantity", "entryPrice", "exitPrice", "stopTargetRepresentation", "fees", "slippage", "netPnl", "rMultiple", "maxDrawdown", "tradeCount", "exposure", "returnMetrics")
-        val comparableNews = listOf("Exposure, stop/target and per-trade timestamps are verified from aligned bar indices; unsupported features are excluded before comparison.")
-        return if (differences.isEmpty()) {
-            ParityReport(ParityStatus.MATCH, fotTrades.size, fields, emptyList(), emptyList(), comparableNews)
-        } else {
-            ParityReport(ParityStatus.MISMATCH, fotTrades.size, fields, differences, emptyList(), listOf("Results disagree beyond configured tolerances; parity FAILED. Do not use as trusted promotion evidence."))
+        val fields = listOf("entryTime", "exitTime", "entrySignalIndex", "fillTiming", "direction", "quantity", "entryPrice", "exitPrice", "stopPrice", "targetPrice", "ambiguousIntrabar", "fees", "spreadCost", "slippage", "netPnl", "rMultiple", "maxDrawdown", "tradeCount", "exposure", "returnMetrics", "intrabarAmbiguity")
+        val comparableNews = listOf("Exposure, stop/target, costs (fees/spread/slippage), intrabar ambiguity and per-trade timestamps are verified from aligned bar indices; unsupported features are excluded before comparison.")
+        return when {
+            differences.isNotEmpty() -> ParityReport(ParityStatus.MISMATCH, fotTrades.size, fields, differences, emptyList(), listOf("Results disagree beyond configured tolerances; parity FAILED. Do not use as trusted promotion evidence."))
+            research.parityStatus != null && research.parityStatus != ParityStatus.MATCH -> ParityReport(
+                status = ParityStatus.INCONCLUSIVE,
+                comparedTrades = fotTrades.size,
+                comparedFields = fields,
+                differences = emptyList(),
+                unsupportedFeatures = emptyList(),
+                notes = comparableNews + "Parity is INCONCLUSIVE: ${research.parityNote.ifBlank { "worker-reported status=${research.parityStatus}" }}. Field agreement alone does not establish parity.",
+            )
+            else -> ParityReport(ParityStatus.MATCH, fotTrades.size, fields, emptyList(), emptyList(), comparableNews)
         }
     }
 

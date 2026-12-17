@@ -27,15 +27,17 @@ type WSConfig struct {
 }
 
 type WSHealth struct {
-	Status         QualityFlag `json:"status"`
-	Connected      bool        `json:"connected"`
-	Connections    int         `json:"connections"`
-	Reconnects     int         `json:"reconnects"`
-	LastMessageMs  int64       `json:"lastMessageMs"`
-	LastError      string      `json:"lastError,omitempty"`
-	ActiveChannels int         `json:"activeChannels"`
-	ObservedAtMs   int64       `json:"observedAtMs"`
-	Endpoint       string      `json:"endpoint"`
+	Status         QualityFlag       `json:"status"`
+	Connected      bool              `json:"connected"`
+	Connections    int               `json:"connections"`
+	Reconnects     int               `json:"reconnects"`
+	LastMessageMs  int64             `json:"lastMessageMs"`
+	LastError      string            `json:"lastError,omitempty"`
+	ActiveChannels int               `json:"activeChannels"`
+	ObservedAtMs   int64             `json:"observedAtMs"`
+	Endpoint       string            `json:"endpoint"`
+	BookStates     map[string]string `json:"bookStates,omitempty"`
+	ResyncRequests int               `json:"resyncRequests"`
 }
 
 type StreamEvent struct {
@@ -65,12 +67,14 @@ type wsSubscription struct {
 type WSClient struct {
 	cfg WSConfig
 
-	mu           sync.Mutex
-	subs         []*wsSubscription
-	books        map[int]*BookState
-	candleLastMs map[string]int64
-	tradeSeen    map[int64]bool
-	health       WSHealth
+	mu             sync.Mutex
+	subs           []*wsSubscription
+	books          map[int]*BookState
+	candleLastMs   map[string]int64
+	tradeSeen      map[int64]bool
+	health         WSHealth
+	resyncNeeded   bool
+	forceReconnect bool
 }
 
 func NewWSClient(cfg WSConfig) (*WSClient, error) {
@@ -151,11 +155,29 @@ func (c *WSClient) Health() WSHealth {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	h := c.health
-	h.ObservedAtMs = c.cfg.Now().UnixMilli()
+	nowMs := c.cfg.Now().UnixMilli()
+	h.ObservedAtMs = nowMs
 	h.ActiveChannels = 0
 	for _, s := range c.subs {
 		if s.chanID > 0 {
 			h.ActiveChannels++
+		}
+	}
+	if len(c.books) > 0 {
+		h.BookStates = make(map[string]string, len(c.books))
+		for chanID, book := range c.books {
+			snap := book.Snapshot(nowMs, c.cfg.StaleAfterMs)
+			h.BookStates[fmt.Sprintf("%d", chanID)] = string(snap.SyncState)
+			if h.Connected {
+				switch snap.SyncState {
+				case BookSyncDesynchronized, BookSyncError:
+					h.Status = QualityInvalid
+				case BookSyncStale:
+					if h.Status == QualityValid {
+						h.Status = QualityStale
+					}
+				}
+			}
 		}
 	}
 	return h
@@ -207,6 +229,26 @@ func (c *WSClient) setDisconnected(reason string) {
 	for _, s := range c.subs {
 		s.chanID = 0
 	}
+	for _, b := range c.books {
+		b.ResetAfterReconnect(reason)
+	}
+	c.resyncNeeded = false
+}
+
+func (c *WSClient) markResyncNeeded() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.resyncNeeded = true
+	c.health.ResyncRequests++
+}
+
+func (c *WSClient) consumeResyncRequired() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	needed := c.resyncNeeded || c.forceReconnect
+	c.resyncNeeded = false
+	c.forceReconnect = false
+	return needed
 }
 
 func (c *WSClient) connectAndRead(ctx context.Context) error {
@@ -260,15 +302,25 @@ func (c *WSClient) connectAndRead(ctx context.Context) error {
 
 	_ = conn.SetReadDeadline(time.Now().Add(c.cfg.ReadTimeout))
 	conn.SetPongHandler(func(string) error { return conn.SetReadDeadline(time.Now().Add(c.cfg.ReadTimeout)) })
+	conn.SetPingHandler(func(appData string) error {
+		_ = conn.SetReadDeadline(time.Now().Add(c.cfg.ReadTimeout))
+		return conn.WriteControl(websocket.PongMessage, []byte(appData), time.Now().Add(5*time.Second))
+	})
 	for {
 		msgType, data, err := conn.ReadMessage()
 		if err != nil {
 			return err
 		}
+		// Any text frame (book/trade/ticker/heartbeat) proves liveness. Extend the read deadline so
+		// Bitfinex server heartbeats keep the connection alive.
+		_ = conn.SetReadDeadline(time.Now().Add(c.cfg.ReadTimeout))
 		if msgType != websocket.TextMessage {
 			continue
 		}
 		c.handleMessage(data, c.cfg.Now().UnixMilli())
+		if c.consumeResyncRequired() {
+			return errors.New("book integrity failure or provider maintenance signal: reconnecting for fresh snapshot")
+		}
 	}
 }
 
@@ -412,6 +464,8 @@ func (c *WSClient) handleEventMap(m map[string]interface{}, receiveMs int64) *St
 					b, err := NewBookState(s.canonical, "P0", c.cfg.BookLevels)
 					if err == nil {
 						c.books[chanID] = b
+					} else if existing := c.books[chanID]; existing != nil {
+						existing.MarkError("Book state could not be initialized for subscription: " + err.Error())
 					}
 				}
 				c.mu.Unlock()
@@ -423,14 +477,34 @@ func (c *WSClient) handleEventMap(m map[string]interface{}, receiveMs int64) *St
 	case "error":
 		code, _ := m["code"].(string)
 		msg, _ := m["msg"].(string)
-		return &StreamEvent{Kind: "error", Quality: QualityInvalid, Detail: fmt.Sprintf("Bitfinex WS error code=%s msg=%s", code, msg)}
+		chanID := int(toFloat(m["chanId"]))
+		detail := fmt.Sprintf("Bitfinex WS error code=%s msg=%s", code, msg)
+		c.mu.Lock()
+		if chanID > 0 {
+			if b := c.books[chanID]; b != nil {
+				b.MarkError(detail + " (resync required)")
+			}
+		} else {
+			for _, b := range c.books {
+				if !b.ResyncRequired() {
+					b.MarkError(detail + " (resync required)")
+				}
+			}
+		}
+		c.mu.Unlock()
+		c.markResyncNeeded()
+		return &StreamEvent{Kind: "error", Quality: QualityInvalid, Detail: detail}
 	case "info":
 		code := int(toFloat(m["code"]))
 		msg, _ := m["msg"].(string)
 		quality := QualityValid
 		if code == 20051 || code == 20060 {
-			// Platform maintenance / force reconnect signals. Do not fake health.
+			// Platform maintenance / force reconnect signals. Do not fake health; Run reconnects and
+			// requests fresh snapshots.
 			quality = QualityDisconnected
+			c.mu.Lock()
+			c.forceReconnect = true
+			c.mu.Unlock()
 		}
 		return &StreamEvent{Kind: "info", Quality: quality, Detail: fmt.Sprintf("code=%d msg=%s", code, msg)}
 	case "pong":
@@ -534,7 +608,12 @@ func (c *WSClient) handleBookPayload(sub *wsSubscription, chanID int, payload in
 			}
 			quality := book.ApplySnapshot(entries, receiveMs, receiveMs)
 			if malformed > 0 {
+				reason := fmt.Sprintf("%d malformed snapshot level(s) rejected; resync required.", malformed)
+				book.MarkDesynchronized(reason)
 				quality = QualityInvalid
+			}
+			if quality != QualityValid {
+				c.markResyncNeeded()
 			}
 			snap := book.Snapshot(receiveMs, c.cfg.StaleAfterMs)
 			snap.Issues = append(snap.Issues, "WS book snapshot has no exchange timestamp; TimestampMs is local receive time.")
@@ -547,7 +626,11 @@ func (c *WSClient) handleBookPayload(sub *wsSubscription, chanID int, payload in
 	}
 	// Incremental update: [price, count, amount].
 	if len(arr) < 3 {
-		return []StreamEvent{{Kind: "book_update", CanonicalSymbol: sub.canonical, ChanID: chanID, Quality: QualityInvalid, Detail: "Book update has fewer than 3 fields."}}
+		reason := "Book update has fewer than 3 fields; resync required."
+		book.MarkDesynchronized(reason)
+		c.markResyncNeeded()
+		snap := book.Snapshot(receiveMs, c.cfg.StaleAfterMs)
+		return []StreamEvent{{Kind: "book_update", CanonicalSymbol: sub.canonical, ProviderSymbol: sub.provider, ChanID: chanID, Quality: QualityInvalid, Detail: reason, Book: &snap}}
 	}
 	price, count, amount := toFloat(arr[0]), toFloat(arr[1]), toFloat(arr[2])
 	quality := book.ApplyUpdate(price, count, amount, receiveMs, receiveMs)
@@ -555,6 +638,7 @@ func (c *WSClient) handleBookPayload(sub *wsSubscription, chanID int, payload in
 	case QualityDuplicate:
 		return []StreamEvent{{Kind: "book_update", CanonicalSymbol: sub.canonical, ProviderSymbol: sub.provider, ChanID: chanID, Quality: QualityDuplicate, Detail: "Duplicate book update ignored."}}
 	case QualityInvalid, QualityClockSkew:
+		c.markResyncNeeded()
 		snap := book.Snapshot(receiveMs, c.cfg.StaleAfterMs)
 		return []StreamEvent{{Kind: "book_update", CanonicalSymbol: sub.canonical, ProviderSymbol: sub.provider, ChanID: chanID, Quality: quality, Detail: "Consistency violation; book marked incomplete and resync required.", Book: &snap}}
 	default:

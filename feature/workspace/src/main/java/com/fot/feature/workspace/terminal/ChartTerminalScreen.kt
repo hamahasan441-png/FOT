@@ -61,6 +61,7 @@ fun ChartTerminalScreen(
     onOpenStrategyBuilder: () -> Unit = {},
     onOpenCanonical: (String) -> Unit = {},
     onOpenQuantOs: (() -> Unit)? = null,
+    onOpenInstitutionalTerminal: (() -> Unit)? = null,
 ) {
     val colors = FotTheme.colors
     val state = controller.state
@@ -305,6 +306,15 @@ fun ChartTerminalScreen(
                         variant = FotButtonVariant.PRIMARY,
                         size = FotButtonSize.SMALL,
                         testTag = "terminal_open_quant_os",
+                    )
+                }
+                if (onOpenInstitutionalTerminal != null) {
+                    FotButton(
+                        text = "Institutional",
+                        onClick = onOpenInstitutionalTerminal,
+                        variant = FotButtonVariant.PRIMARY,
+                        size = FotButtonSize.SMALL,
+                        testTag = "terminal_open_institutional",
                     )
                 }
             }

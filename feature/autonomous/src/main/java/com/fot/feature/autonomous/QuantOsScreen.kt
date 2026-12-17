@@ -52,6 +52,7 @@ fun QuantOsScreen(
     onBack: () -> Unit,
     onOpenTemplates: () -> Unit = {},
     onOpenStrategyBuilder: () -> Unit = {},
+    onOpenInstitutionalTerminal: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val colors = FotTheme.colors
@@ -104,6 +105,16 @@ fun QuantOsScreen(
                 Spacer(Modifier.width(6.dp))
                 Text("FOT QUANT OS", color = colors.primary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.weight(1f))
+                if (onOpenInstitutionalTerminal != null) {
+                    FotButton(
+                        text = "Institutional",
+                        onClick = onOpenInstitutionalTerminal,
+                        variant = FotButtonVariant.PRIMARY,
+                        size = FotButtonSize.SMALL,
+                        testTag = "quant_open_institutional",
+                    )
+                    Spacer(Modifier.width(4.dp))
+                }
                 if (busy) {
                     Text("Working…", color = colors.warning, fontSize = 9.sp, modifier = Modifier.testTag("quant_busy"))
                 }

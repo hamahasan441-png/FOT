@@ -39,3 +39,11 @@ Planned design only; no code claims live or SDK connectivity:
 
 - Python tests: 11 pass offline (`cd services/dukascopy_ingestor && python3 -m unittest discover -s tests -v`), covering tick decoding with hour anchor, candle decoding and field order, corrupt BI5, chunk checksum mismatch, chunk resume without re-reading, network license gate with no request, quality rules (gap/duplicate/out-of-order/invalid/crossed spread), CSV normalization and optional Parquet fallback.
 - Statuses: offline BI5 decode/ingest IMPLEMENTED and verified by tests; normalized JSON/CSV IMPLEMENTED; Parquet optional (NOT CONFIGURED without pyarrow); Dukascopy network ingestion BLOCKED by license gate; JForex SDK/live adapter BLOCKED (no SDK/credentials); live connection NOT TESTED.
+
+## 5. P2.3.1 update — isolated JForex adapter gate
+
+- `core/p23/src/main/kotlin/com/fot/core/p23/marketdata/JForexAdapter.kt` adds an isolated, read-only configuration gate for the official JForex SDK. No SDK jar, broker DLL or broker SDK dependency is added to the project; `com.dukascopy.api.IEngine` is probed reflectively and is NOT present.
+- Gates (all default off): `FOT_JFOREX_ENABLED=YES` feature flag, `FOT_DUKASCOPY_LICENSE_CONFIRMED=YES`, `FOT_JFOREX_ACCOUNT_ELIGIBILITY=YES`, SDK present on classpath, and credentials supplied only as environment variables (`FOT_JFOREX_ACCOUNT_ID`, `FOT_JFOREX_PASSWORD`, `FOT_JFOREX_PIN`). Secret values are never returned, logged or persisted; the redacted summary contains booleans and reason strings only.
+- Historical data and live read-only streaming are separate access decisions. Even when all gates pass, status is `CONFIGURED (SDK present; runtime connection NOT TESTED)`; no runtime authentication or subscription is attempted in this phase.
+- No order, execution or account-mutation API exists in the adapter. Forex tick volume is always warned as provider tick activity, not centralized global Forex volume; official authorized access only, no bypass endpoints.
+- `JForexAdapterTest` (4 tests) verifies fail-closed defaults, BLOCKED on missing license, explicit allowed state only with all gates + SDK, missing-SDK NOT CONFIGURED, and secret redaction.

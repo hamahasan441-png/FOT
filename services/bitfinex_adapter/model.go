@@ -136,6 +136,18 @@ type Trade struct {
 	Issues          []string    `json:"issues,omitempty"`
 }
 
+// BookSyncState is the explicit synchronization lifecycle for a public order book.
+type BookSyncState string
+
+const (
+	BookSyncInitializing   BookSyncState = "INITIALIZING"
+	BookSyncSynchronized   BookSyncState = "SYNCHRONIZED"
+	BookSyncStale          BookSyncState = "STALE"
+	BookSyncDesynchronized BookSyncState = "DESYNCHRONIZED"
+	BookSyncReconnecting   BookSyncState = "RECONNECTING"
+	BookSyncError          BookSyncState = "ERROR"
+)
+
 // BookLevel is an order-book price level from the exchange (aggregated by requested precision).
 type BookLevel struct {
 	Price  float64 `json:"price"`
@@ -146,19 +158,22 @@ type BookLevel struct {
 // OrderBookSnapshot is derived from exchange order-book levels only. IsComplete is true only
 // when a full requested snapshot has been received and no consistency violation occurred.
 type OrderBookSnapshot struct {
-	CanonicalSymbol string      `json:"canonicalSymbol"`
-	ProviderSymbol  string      `json:"providerSymbol"`
-	Precision       string      `json:"precision"`
-	Bids            []BookLevel `json:"bids"`
-	Asks            []BookLevel `json:"asks"`
-	IsComplete      bool        `json:"isComplete"`
-	TimestampMs     int64       `json:"timestampMs"`
-	ReceiveAtMs     int64       `json:"receiveAtMs"`
-	Provider        string      `json:"provider"`
-	Historical      bool        `json:"historical"`
-	Quality         QualityFlag `json:"quality"`
-	Issues          []string    `json:"issues,omitempty"`
-	Note            string      `json:"note"`
+	CanonicalSymbol   string        `json:"canonicalSymbol"`
+	ProviderSymbol    string        `json:"providerSymbol"`
+	Precision         string        `json:"precision"`
+	Bids              []BookLevel   `json:"bids"`
+	Asks              []BookLevel   `json:"asks"`
+	IsComplete        bool          `json:"isComplete"`
+	TimestampMs       int64         `json:"timestampMs"`
+	ReceiveAtMs       int64         `json:"receiveAtMs"`
+	Provider          string        `json:"provider"`
+	Historical        bool          `json:"historical"`
+	Quality           QualityFlag   `json:"quality"`
+	SyncState         BookSyncState `json:"syncState"`
+	SequenceSupported bool          `json:"sequenceSupported"`
+	ResyncCount       int           `json:"resyncCount"`
+	Issues            []string      `json:"issues,omitempty"`
+	Note              string        `json:"note"`
 }
 
 type HistoricalRequest struct {

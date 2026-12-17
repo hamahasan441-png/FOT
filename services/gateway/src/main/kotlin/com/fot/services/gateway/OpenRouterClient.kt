@@ -83,7 +83,7 @@ class OpenRouterClient(
         val obj = runCatching { json.parseToJsonElement(text) as? JsonObject }.getOrNull()
         val err = obj?.get("error") as? JsonObject
         val rawMsg = (err?.get("message") as? JsonPrimitive)?.content ?: "OpenRouter HTTP $httpStatus"
-        val message = rawMsg.take(300)
+        val message = SecretRedactor.redact(rawMsg, listOf(apiKey)).take(300)
         val metadata = err?.get("metadata") as? JsonObject
         val errorType = (metadata?.get("error_type") as? JsonPrimitive)?.content
         val code = when (httpStatus) {
@@ -389,6 +389,8 @@ class OpenRouterClient(
             .readTimeout(timeoutMs.coerceIn(100L, 300_000L), TimeUnit.MILLISECONDS)
             .writeTimeout(10, TimeUnit.SECONDS)
             .callTimeout(timeoutMs.coerceIn(100L, 300_000L), TimeUnit.MILLISECONDS)
+            .followRedirects(false)
+            .followSslRedirects(false)
             .build()
     }
 }

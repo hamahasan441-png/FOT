@@ -42,6 +42,8 @@ import com.fot.core.model.FotScreen
 import com.fot.core.model.Instrument
 import com.fot.core.model.Timeframe
 import com.fot.feature.autonomous.AutonomousController
+import com.fot.feature.autonomous.InstitutionalTerminalController
+import com.fot.feature.autonomous.InstitutionalTerminalScreen
 import com.fot.feature.autonomous.QuantOsScreen
 import com.fot.feature.dashboard.DashboardScreen
 import com.fot.feature.intelligence.AiIntelligenceScreen
@@ -125,6 +127,10 @@ fun FotApp(
         val autonomousController = remember {
             AutonomousController(filesDir = File(appContext.filesDir, "fot"), terminal = terminalController)
         }
+        // P2.3.1 institutional terminal preferences persist in their own p2_3_1 file.
+        val institutionalController = remember {
+            InstitutionalTerminalController(filesDir = File(appContext.filesDir, "fot"), terminal = terminalController)
+        }
 
         BoxWithConstraints(modifier = Modifier.fillMaxSize().background(FotTheme.colors.canvas).testTag("fot_root")) {
             val windowWidthDp = maxWidth.value.toInt()
@@ -184,6 +190,7 @@ fun FotApp(
                                     onOpenTemplates = { navController.navigate("chart-templates") },
                                     onOpenStrategyBuilder = { navController.navigate("strategy-builder") },
                                     onOpenQuantOs = { navController.navigate("quant-os") },
+                                    onOpenInstitutionalTerminal = { navController.navigate("institutional-terminal") },
                                     onOpenCanonical = { key ->
                                         when (key) {
                                             "trade_plan" -> {
@@ -212,6 +219,14 @@ fun FotApp(
                                     onBack = back,
                                     onOpenTemplates = { navController.navigate("chart-templates") },
                                     onOpenStrategyBuilder = { navController.navigate("strategy-builder") },
+                                    onOpenInstitutionalTerminal = { navController.navigate("institutional-terminal") },
+                                )
+                            }
+                            composable("institutional-terminal") {
+                                InstitutionalTerminalScreen(
+                                    controller = institutionalController,
+                                    autonomousController = autonomousController,
+                                    onBack = back,
                                 )
                             }
                             composable("dashboard") {

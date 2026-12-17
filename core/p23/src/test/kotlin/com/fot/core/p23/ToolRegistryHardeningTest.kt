@@ -1,0 +1,160 @@
+package com.fot.core.p23
+
+import com.fot.core.p23.agent.AgentToolCall
+import com.fot.core.p23.agent.AgentToolRegistry
+import com.fot.core.p23.agent.ToolCancellation
+import com.fot.core.p23.agent.ToolDescriptor
+import com.fot.core.p23.agent.ToolExecutionContext
+import com.fot.core.p23.agent.ToolExecutionScope
+import com.fot.core.p23.agent.ToolExecutor
+import com.fot.core.p23.agent.ToolInputField
+import com.fot.core.p23.agent.ToolInputType
+import com.fot.core.p23.agent.ToolPermission
+import com.fot.core.p23.agent.ToolResourceLimits
+import com.fot.core.p23.agent.ToolResult
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+
+class ToolRegistryHardeningTest {
+    private val now = 1_797_292_900_000L
+    private val perms = setOf(ToolPermission.MARKET_DATA_READ)
+
+    private fun descriptor(name: String, timeoutMs: Long) = ToolDescriptor(
+        name = name, description = "hardening test tool", requiredPermission = ToolPermission.MARKET_DATA_READ,
+        inputFields = listOf(ToolInputField("x", ToolInputType.STRING, required = false)),
+        outputDescription = "x", validationRules = listOf("none"), timeoutMs = timeoutMs,
+        resourceLimits = ToolResourceLimits(maxInputBytes = 128, maxBars = 10, maxRecords = 10),
+        failureBehavior = "typed error", supportedDataSources = listOf("synthetic-demo"),
+    )
+
+    @Test
+    fun timeoutDiscardsLateResultCancelsTokenAndBlocksMutation() {
+        val cancellation = ToolCancellation()
+        val mutatedAfterTimeout = AtomicBoolean(false)
+        val registry = AgentToolRegistry(listOf(descriptor("SlowMutation", timeoutMs = 30)), maxConcurrency = 2, queueCapacity = 4)
+        val executor = ToolExecutor { _, _ ->
+            val scope = ToolExecutionScope.current()
+            try {
+                Thread.sleep(220)
+            } catch (_: InterruptedException) {
+                // Executor ignores interruption and tries a late mutation anyway.
+            }
+            if (scope?.authorizeMutation() == true) {
+                scope.mutate { mutatedAfterTimeout.set(true) }
+            }
+            mapOf("status" to "OK", "late" to "true")
+        }
+        val started = System.nanoTime()
+        val result = registry.invoke(
+            AgentToolCall("SlowMutation", "tester", requestedAtMs = now),
+            ToolExecutionContext(perms, nowMs = now, cancellation = cancellation),
+            executor,
+        )
+        val elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started)
+        assertTrue(result is ToolResult.Failure)
+        assertEquals("TIMEOUT", (result as ToolResult.Failure).code)
+        assertTrue("timeout should return promptly, was ${elapsedMs}ms", elapsedMs < 200)
+        assertTrue("timeout must cancel cooperative token", cancellation.isCancelled)
+        Thread.sleep(260)
+        assertFalse("late executor must not mutate after timeout", mutatedAfterTimeout.get())
+        val stats = registry.metrics()
+        assertEquals(1, stats.timedOut)
+        assertEquals(0, stats.succeeded)
+        assertEquals(0, stats.active)
+        registry.close()
+    }
+
+    @Test
+    fun callerCancellationStopsWaitingAndDiscardsOutput() {
+        val cancellation = ToolCancellation()
+        val registry = AgentToolRegistry(listOf(descriptor("SlowRead", timeoutMs = 2_000)), maxConcurrency = 2, queueCapacity = 4)
+        val started = CountDownLatch(1)
+        val executor = ToolExecutor { _, _ ->
+            started.countDown()
+            Thread.sleep(400)
+            mapOf("status" to "OK")
+        }
+        val caller = Thread {
+            Thread.sleep(40)
+            cancellation.cancel()
+        }
+        caller.start()
+        val result = registry.invoke(
+            AgentToolCall("SlowRead", "tester", requestedAtMs = now),
+            ToolExecutionContext(perms, nowMs = now, cancellation = cancellation),
+            executor,
+        )
+        caller.join(1_000)
+        assertTrue(result is ToolResult.Failure)
+        assertEquals("CANCELLED", (result as ToolResult.Failure).code)
+        assertEquals(1, registry.metrics().cancelled)
+        assertEquals(0, registry.metrics().succeeded)
+        registry.close()
+    }
+
+    @Test
+    fun boundedExecutorSaturatesExplicitlyAndRecovers() {
+        // 1 worker + 1 queue slot; third concurrent call must fail explicitly as SATURATED, never queue unbounded.
+        val registry = AgentToolRegistry(listOf(descriptor("Blocking", timeoutMs = 1_500)), maxConcurrency = 1, queueCapacity = 1)
+        val release = CountDownLatch(1)
+        val entered = AtomicInteger(0)
+        val executor = ToolExecutor { _, _ ->
+            entered.incrementAndGet()
+            release.await(1_000, TimeUnit.MILLISECONDS)
+            mapOf("status" to "OK")
+        }
+        val results = java.util.Collections.synchronizedList(ArrayList<ToolResult>())
+        val threads = (1..3).map { i ->
+            Thread {
+                results.add(
+                    registry.invoke(
+                        AgentToolCall("Blocking", "tester$i", requestedAtMs = now),
+                        ToolExecutionContext(perms, nowMs = now),
+                        executor,
+                    ),
+                )
+            }.also { it.start() }
+        }
+        // Wait until worker is busy and queue is full.
+        val deadline = System.currentTimeMillis() + 1_000
+        while (results.isEmpty() && System.currentTimeMillis() < deadline) Thread.sleep(10)
+        Thread.sleep(60)
+        release.countDown()
+        threads.forEach { it.join(2_000) }
+        val codes = results.filterIsInstance<ToolResult.Failure>().map { it.code }
+        assertTrue("expected at least one SATURATED failure, got $codes", codes.contains("SATURATED"))
+        assertTrue(registry.metrics().saturated >= 1)
+        assertTrue(registry.metrics().active == 0)
+        // After load drops, executor recovers.
+        val recovered = registry.invoke(
+            AgentToolCall("Blocking", "after", requestedAtMs = now),
+            ToolExecutionContext(perms, nowMs = now),
+            ToolExecutor { _, _ -> mapOf("status" to "OK") },
+        )
+        assertTrue(recovered is ToolResult.Success)
+        registry.close()
+    }
+
+    @Test
+    fun interruptionIsSafeAndCancelledBeforeInvocationNeverExecutes() {
+        val registry = AgentToolRegistry(listOf(descriptor("Fast", timeoutMs = 500)), maxConcurrency = 2, queueCapacity = 2)
+        val cancellation = ToolCancellation()
+        cancellation.cancel()
+        val executed = AtomicBoolean(false)
+        val preCancelled = registry.invoke(
+            AgentToolCall("Fast", "tester", requestedAtMs = now),
+            ToolExecutionContext(perms, nowMs = now, cancellation = cancellation),
+            ToolExecutor { _, _ -> executed.set(true); mapOf("status" to "OK") },
+        )
+        assertTrue(preCancelled is ToolResult.Failure)
+        assertEquals("CANCELLED", (preCancelled as ToolResult.Failure).code)
+        assertFalse(executed.get())
+        registry.close()
+    }
+}
