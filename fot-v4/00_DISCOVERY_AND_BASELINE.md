@@ -72,3 +72,7 @@ Existing local baseline failures: none observed. Full Android unit/UI tests, Rob
 ## 6. Baseline conclusion
 
 W0 is complete: repository baseline, module map, capability map, tests and gaps are recorded before V4 source edits. Implementation will reuse existing engines/stores and add a typed V4 layer over them. No existing working code, templates, user data, public APIs, routes or safety boundaries will be deleted or overwritten.
+
+## 7. Commit provenance note
+
+- The initial W0 discovery document was committed as `f5a04fb` before any V4 source-code change. This provenance note was appended in a later commit for artifact verification; it does not change the recorded baseline or test evidence.
