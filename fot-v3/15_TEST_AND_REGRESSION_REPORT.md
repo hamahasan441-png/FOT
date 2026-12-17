@@ -93,4 +93,4 @@ Covered by `core:p23` 60 tests and V3 tests: data normalization/quality (existin
 - No device/emulator instrumentation tests: **NOT TESTED** (Robolectric screenshots are JVM only).
 - Live feeds/providers, live gateway/OpenRouter, real vectorbt parity: **NOT CONFIGURED / BLOCKED / INCONCLUSIVE / NOT TESTED**.
 - Release build, R8, lint, full all-module Gradle suite, stress/soak/memory tests: **NOT TESTED** in V3 session.
-- PR CI results: see `18_FINAL_DELIVERY_RECORD.md` addendum.
+- PR CI on content commit `2846877`: GitHub Actions run `50050044857` completed **success** at `2026-12-17T12:22:33Z` (includes full configured tests, screenshot recording, lint and guards); a docs-only addendum commit triggers a fresh docs-only CI run. See `18_FINAL_DELIVERY_RECORD.md` addendum.

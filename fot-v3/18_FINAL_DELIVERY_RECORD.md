@@ -8,8 +8,9 @@
 - Code commits:
   - `d5ae520` — V3 core: unified intelligence contracts, template registry, resolver, Profile A/B, structure and research evolution.
   - `f75e58f` — V3 UI: unified Template Studio, explainable resolver panel, explicit activation and research runner.
-- Documentation commit: the commit containing `fot-v3/` (this file) immediately follows `f75e58f`.
-- Final SHA / PR / CI: **pending at first write; see Addendum at the end of this file after push.**
+- Documentation commit: `2846877` — V3 docs: 19 reports and screenshots, immediately follows `f75e58f`.
+- PR: https://github.com/hamahasan441-png/FOT/pull/10 — open for review, **auto_merge: null (no auto-merge)**, base `main`, head `feat/v3-intelligence-evolution`; 36 changed files, 3 commits at CI-verified head `2846877`.
+- CI on `2846877`: GitHub Actions workflow `android-ci.yml`, check `Phase 2.2 build, tests and visual verification`, run [50050044857](https://github.com/hamahasan441-png/FOT/actions/runs/50050044857), job 154293855497 → **completed / success at 2026-12-17T12:22:33Z**. CodeRabbit skipped. This docs addendum is a docs-only follow-up commit that triggers a fresh docs-only CI run on PR #10; `2846877` is the last fully verified content SHA.
 
 ## B. What actually changed
 
@@ -100,4 +101,9 @@ Rationale: V3 core contracts, unified registry/resolver, Profile A/B metadata, c
 
 ## Addendum — PR / CI / final SHAs
 
-_Pending push. This addendum is updated after branch push, PR creation and CI observation._
+- Push: branch `feat/v3-intelligence-evolution` pushed to `origin`; pre-addendum head `2846877` (code `d5ae520`, `f75e58f`; docs `2846877`).
+- PR: https://github.com/hamahasan441-png/FOT/pull/10 — `state=open`, `draft=false`, `merged=false`, **`auto_merge=null`**, base `main` @ `14e14f3`, head `feat/v3-intelligence-evolution`, created `2026-12-17T12:12:44Z`; 36 changed files, additions 4705, deletions 6 at creation.
+- CI (pull_request event, run 37): workflow `Android CI` (`android-ci.yml`), run [50050044857](https://github.com/hamahasan441-png/FOT/actions/runs/50050044857), check `Phase 2.2 build, tests and visual verification`, job 154293855497, head SHA `28468770e2eb28906eb7237426241b4710e1fa73` → **completed, conclusion `success`, completed `2026-12-17T12:22:33Z`**. Job steps included test suites, Roborazzi screenshot recording, Android lint, uploading reports and all configured guards/tests. CodeRabbit check: `completed / skipped` (manual review required for this OSS repository).
+- This addendum commit is docs-only; its push triggers a fresh docs-only CI run on PR #10. Check PR #10 Checks tab for latest docs-only run; no code changed after verified commit `2846877`.
+- External/dependency and device caveats remain as stated in sections F–I and `17_LIMITATIONS_AND_UNVERIFIED_ITEMS.md`; a successful CI run is not proof of live connectivity or physical-device performance.
+- Human review remains required; no auto-merge and no auto-release were performed.

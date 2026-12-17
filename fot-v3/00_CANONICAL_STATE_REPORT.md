@@ -19,7 +19,7 @@ Date of verification: 2026-12-17 (UTC). Repository: `hamahasan441-png/FOT`.
 
 - GitHub Actions workflow `.github/workflows/android-ci.yml` ("Android CI"), post-merge push run `50036134345` on `main` / `14e14f3a82d7f7e63959181c4465dfa1d8083b0e`: `status=completed`, `conclusion=success`, completed `2026-12-17T11:02:09Z`.
 - PR #9 code-commit CI run `50028378383` on `4b9211a`: success (historical P2.3.1 record).
-- V3 branch CI: **not yet run** at this report's first write; see `18_FINAL_DELIVERY_RECORD.md` addendum for the PR/CI evidence after push.
+- V3 branch CI after push: PR #10 check `Phase 2.2 build, tests and visual verification`, run [50050044857](https://github.com/hamahasan441-png/FOT/actions/runs/50050044857) on head `2846877` → **completed / success** at `2026-12-17T12:22:33Z` (CodeRabbit skipped). A docs-only addendum commit follows and triggers a fresh docs-only CI run; see `18_FINAL_DELIVERY_RECORD.md` addendum.
 
 ## 4. Working-tree state
 
