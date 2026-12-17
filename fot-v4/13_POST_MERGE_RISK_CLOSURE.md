@@ -5,7 +5,7 @@ Repository: `https://github.com/hamahasan441-png/FOT`.
 Working branch: `freebuff/fe231914a2119a1df2e35e15`.
 Starting HEAD / `main` HEAD: `fb66eed2745b289f5d9856e1cffc39b33e7f88e4`.
 Working-tree state at phase zero: clean (no pre-existing uncommitted user changes).
-Deliverable state: **uncommitted local diff only** on top of `fb66eed`; no commit or push was made. CI on this candidate diff is **NOT_PROVEN**.
+Deliverable: code/test commit `81f2a0cd8759e49c37b4117f625be4f32c788617` pushed on branch `freebuff/fe231914a2119a1df2e35e15`; PR [#13](https://github.com/hamahasan441-png/FOT/pull/13) open against `main`. PR CI run [50155521972](https://github.com/hamahasan441-png/FOT/actions/runs/50155521972) (event `pull_request`, head `81f2a0cd8759e49c37b4117f625be4f32c788617`) completed `success` on 2026-12-17T21:04:47Z with every workflow step successful; this documentation commit follows that code commit and is verified by the same PR's next CI run.
 This is a dated addendum. Historical files `fot-v4/00`–`12` and earlier phase records are preserved as written; where they disagree with this file, this file governs current state.
 
 ## 1. Canonical repository state (verified via git and GitHub API)
@@ -13,7 +13,7 @@ This is a dated addendum. Historical files `fot-v4/00`–`12` and earlier phase 
 - `main` = `fb66eed2745b289f5d9856e1cffc39b33e7f88e4` (merge of PR #12). Verified from GitHub branch API and local `git rev-parse HEAD`.
 - Branch `feat/v3-intelligence-evolution` = `cc392417922dc0827da91b280da35576477eae5f` (PR #11 merge commit; V4 source head `dc54f31630832171a339a5f9d18d1c42081b9c93`).
 - PR #12: base `8bc81ce437d8d450ff77b49df8372bc132569ac5`, head `adeeb05df4f15eaf24b087145c6c7b9e107795f5`, merge commit `fb66eed2745b289f5d9856e1cffc39b33e7f88e4`. It merged `integration/v4-main-hardening` (V4 plus freshness/byte-limit/allowlist hardening) into `main`.
-- Open pull requests at time of check: **0**.
+- PR [#13](https://github.com/hamahasan441-png/FOT/pull/13): open, base `main` (`fb66eed`), head `freebuff/fe231914a2119a1df2e35e15` (`81f2a0c` code commit, then this docs commit), 13 files. PR CI run [50155521972](https://github.com/hamahasan441-png/FOT/actions/runs/50155521972): `event=pull_request`, `head_sha=81f2a0cd8759e49c37b4117f625be4f32c788617`, job `154664258082` `Phase 2.2 build, tests and visual verification` completed `success` at `2026-12-17T21:04:47Z`; all 15 workflow steps plus post steps succeeded (guard scans/verifiers, Python tests, Go Bitfinex tests, debug APKs, all-module unit tests, Roborazzi screenshots, lint, artifact upload). This confirms the job status context is also emitted on `pull_request` events. Open pull requests before PR #13: 0.
 - `main` workflow run [50124244093](https://github.com/hamahasan441-png/FOT/actions/runs/50124244093): `event=push`, `head_sha=fb66eed2745b289f5d9856e1cffc39b33e7f88e4`, `status=completed`, `conclusion=success`, run number 47, created `2026-12-17T18:17:49Z`, updated `2026-12-17T18:26:33Z`. Single check run `154554224404` named **`Phase 2.2 build, tests and visual verification`** completed `success` at `2026-12-17T18:26:32Z`. The mission lead reports all listed workflow stages completed; this addendum re-verified the run conclusion, head SHA and check-run name/conclusion from the API, not each step log.
 - Branch protection on `main`: disabled. API showed `protected=false`, `protection.enabled=false`, `required_status_checks.enforcement_level="off"`, and zero active rules for the branch. No repository settings were changed.
 - Phase-zero target file SHA-256 prefixes (before this work): `P23Facade.kt` `6137593e`, `ToolRegistry.kt` `00199aec`, `V4IntelligenceCoordinator.kt` `ef1e45d4`, `README.md` `626d0d28`. (`V4Risk.kt` and the test files were changed/created by this work; post-change SHA-256 values are listed in section 9.)
@@ -134,7 +134,7 @@ Environment: Linux cloud VM; Temurin JDK `21.0.13.1+2`; Gradle wrapper 8.14.9; A
 | `python3 tools/phase23/verify_artifacts.py` | 0 | PASS (13 P2.3 docs, README section, tools, preserved prior artifacts and service docs). |
 | `python3 tools/phase24/verify_artifacts.py` | 0 | PASS (12 V4 docs, W0-W15 matrix, A-H final report, single verdict, delivery record, screenshots and preserved prior artifacts). |
 
-All five scan/verifier pairs and the Roborazzi screenshot task were run after README and this file were written (the verifiers observe the updated README/addendum). Go adapter tests were **NOT_TESTED** locally (Go not installed); Go code and the workflow step were not modified. Full CI-equivalent tasks were run as separate local Gradle invocations, not as one single workflow run.
+All five scan/verifier pairs and the Roborazzi screenshot task were run after README and this file were written (the verifiers observe the updated README/addendum). Go adapter tests were **NOT_TESTED** locally (Go not installed); the Go Bitfinex adapter step ran and passed in PR CI run `50155521972`. Full CI-equivalent tasks ran locally as separate Gradle invocations; the remote PR CI run executed the whole workflow in one job and every step succeeded.
 
 Post-change SHA-256 of changed/new files:
 
@@ -171,13 +171,13 @@ No live trading, broker, credential-collection, or real-money capability was int
 
 ## 11. NOT_CONFIGURED / NOT_TESTED / NOT_PROVEN
 
-- **NOT_PROVEN:** CI on this uncommitted candidate diff (no commit/push exists); branch protection remains disabled; PR-event emission of the job status context was not observed in this session (0 open PRs).
+- **NOT_PROVEN:** CI on the documentation commit added after `81f2a0c` (observed in the PR's next CI run, not in this file); branch protection remains disabled (recommendation only). PR-event emission of the job status context is now confirmed by PR #13 run `50155521972`.
 - **NOT_TESTED:** physical Android device/emulator tests; Android instrumentation tests; release build/R8; manual visual review of regenerated Roborazzi screenshots (task ran and passed 73 tests); Go Bitfinex adapter tests locally (Go not installed; unchanged code); full single CI workflow invocation end-to-end; on-device performance/accessibility.
 - **NOT_CONFIGURED:** external AI gateway/OpenRouter, live Bitfinex, live Dukascopy, JForex live, real VectorBT worker transport/parity, broker/live execution. These remain as documented in `fot-v4/09_LIMITATIONS_AND_UNVERIFIED.md` and `fot-p2.3/11_LIMITATIONS_AND_NOT_CONFIGURED.md`.
 
 ## 12. Git status, rollback, next owner action
 
-- Base: `fb66eed2745b289f5d9856e1cffc39b33e7f88e4` on `freebuff/fe231914a2119a1df2e35e15`; **no commit and no push occurred**; no existing branch, tag or remote was modified.
-- Deliverable is a clean reviewable local diff (modified: 4 production files, 3 test files, 1 app test, `README.md`; new: 4 test files, this addendum).
-- Rollback: since nothing is committed or pushed, discard/revert the local working-tree diff (e.g. `git restore` tracked files and remove the new untracked test/addendum files) to return to `main` at `fb66eed`; no data migration or deletion occurred and no live system exists to roll back.
-- **Next owner action:** review the diff; commit and push the branch, open a PR to `main` so the workflow runs on the exact final SHA (confirm all-module unit tests including the Compose suite, lint, Roborazzi and guard scans pass there); then merge and enable the main branch-protection configuration in section 8, requiring exact status check `Phase 2.2 build, tests and visual verification`. If the Compose idle flake reappears in CI, treat it as a test-stability issue to investigate before enforcing the required check.
+- Base: `fb66eed2745b289f5d9856e1cffc39b33e7f88e4` on `freebuff/fe231914a2119a1df2e35e15`; code/test commit `81f2a0cd8759e49c37b4117f625be4f32c788617` pushed, PR #13 open against `main`; `main` and all existing branches/tags were not modified.
+- Deliverable: 13 files in PR #13 (4 production files, 3 core test files, 1 app test, `README.md`, 4 new test files, this addendum); 2,159 insertions, 96 deletions.
+- Rollback: revert commit `81f2a0c` via a new revert commit on the branch/PR or close PR #13; no data migration or deletion occurred and no live system exists to roll back.
+- **Next owner action:** review and merge PR #13 after the docs-commit CI run on the branch head is green; then enable the main branch-protection configuration in section 8, requiring exact status check `Phase 2.2 build, tests and visual verification` (now confirmed on both main push and PR events). If the Compose idle flake reappears in CI, treat it as a test-stability issue to investigate before enforcing the required check.
