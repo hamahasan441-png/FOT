@@ -8,6 +8,18 @@ data class ChartLevelLine(
     val label: String,
     val kind: String,
     val source: String,
+    // V3 level metadata (optional for backward compatibility with existing callers/tests).
+    val profileTag: String? = null,
+    val windowId: String? = null,
+    val windowStartMs: Long? = null,
+    val windowEndMs: Long? = null,
+    val computedAtMs: Long? = null,
+    val profileVersion: Long? = null,
+    val quality: QuantDataQuality? = null,
+    val confidence: Double? = null,
+    val confidenceSemantics: String = "Uncalibrated profile stability/data confidence; not probability of profit.",
+    val invalidationRule: String = "Recalculated point-in-time on each closed bar; superseded when profile window rolls or price closes beyond window boundary.",
+    val sourceData: String = "",
 )
 
 data class ChartFootprintCell(
@@ -88,11 +100,20 @@ object InstitutionalChartLayerBuilder {
         val approximations = ArrayList<String>()
         fun addProfile(p: VolumeProfile?, tag: String, layerId: String) {
             if (p == null) return
-            p.poc?.let { levels.add(ChartLevelLine("poc_value", it, "$tag POC", "POC", tag)) }
-            p.vah?.let { levels.add(ChartLevelLine("poc_value", it, "$tag VAH", "VAH", tag)) }
-            p.valLevel?.let { levels.add(ChartLevelLine("poc_value", it, "$tag VAL", "VAL", tag)) }
-            p.hvn.take(3).forEach { levels.add(ChartLevelLine(layerId, it, "$tag HVN", "HVN", tag)) }
-            p.lvn.take(3).forEach { levels.add(ChartLevelLine(layerId, it, "$tag LVN", "LVN", tag)) }
+            val quality = if (p.approximation) QuantDataQuality.DEGRADED else QuantDataQuality.GOOD
+            val src = p.provenance.map { it.providerId }.distinct().joinToString(",").ifBlank { if (p.approximation) "OHLCV bars (approximation)" else "trade events" }
+            fun line(layer: String, price: BigDecimal, kind: String): ChartLevelLine = ChartLevelLine(
+                layerId = layer, price = price, label = "$tag $kind", kind = kind, source = tag,
+                profileTag = tag, windowId = p.windowId, windowStartMs = p.windowStartMs, windowEndMs = p.windowEndMs,
+                computedAtMs = p.computedAtMs, profileVersion = p.version, quality = quality, confidence = p.confidence,
+                sourceData = "$src; window=${p.windowLabel}",
+                invalidationRule = "Recalculated point-in-time on each closed bar; superseded when window ${p.windowId} rolls/resets or selection changes (profile v${p.version}).",
+            )
+            p.poc?.let { levels.add(line("poc_value", it, "POC")) }
+            p.vah?.let { levels.add(line("poc_value", it, "VAH")) }
+            p.valLevel?.let { levels.add(line("poc_value", it, "VAL")) }
+            p.hvn.take(3).forEach { levels.add(line(layerId, it, "HVN")) }
+            p.lvn.take(3).forEach { levels.add(line(layerId, it, "LVN")) }
             if (p.approximation) approximations.add("$tag volume profile is OHLCV approximation (not trade-by-trade volume).")
         }
         addProfile(a, "A", "dual_hvn")
