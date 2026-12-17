@@ -2,6 +2,15 @@ package com.fot.core.p23.agent
 
 import com.fot.core.p23.common.Hashing
 import kotlinx.serialization.Serializable
+import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.Future
+import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.ThreadFactory
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
+import java.util.concurrent.atomic.AtomicInteger
 
 @Serializable
 enum class ToolPermission {
@@ -148,8 +157,8 @@ class AgentToolRegistry(
         val inputString = call.input.toSortedMap().entries.joinToString("|") { "${it.key}=${it.value}" }
         val inputHash = Hashing.sha256(inputString).take(24)
         val at = context.nowMs.takeIf { it > 0L } ?: call.requestedAtMs
-        fun fail(code: String, message: String): ToolResult.Failure {
-            val auditId = record(call, descriptor, descriptor?.requiredPermission?.name, code, inputHash, 0L, at, message)
+        fun fail(code: String, message: String, durationMs: Long = 0L): ToolResult.Failure {
+            val auditId = record(call, descriptor, descriptor?.requiredPermission?.name, code, inputHash, durationMs, at, message)
             return ToolResult.Failure(call.toolName, call.agentId, auditId, code, message)
         }
         if (descriptor == null) return fail("UNKNOWN_TOOL", "Tool '${call.toolName}' is not registered. LLMs cannot call unregistered capabilities.")
@@ -170,23 +179,35 @@ class AgentToolRegistry(
         if (validationError != null) return fail("INVALID_INPUT", validationError)
 
         val started = System.nanoTime()
-        val outcome = runCatching { executor.execute(call, descriptor) }
-        val durationMs = (System.nanoTime() - started) / 1_000_000L
-        if (durationMs > descriptor.timeoutMs) {
-            return fail("TIMEOUT", "Tool ${descriptor.name} exceeded bounded timeout ${descriptor.timeoutMs} ms; output discarded.")
+        val future: Future<Map<String, String>> = try {
+            TOOL_EXECUTION_POOL.submit<Map<String, String>> { executor.execute(call, descriptor) }
+        } catch (_: RejectedExecutionException) {
+            return fail("TOOL_BUSY", "Tool execution capacity is exhausted; request was rejected before execution.")
         }
-        return outcome.fold(
-            onSuccess = { output ->
-                if (output.size > descriptor.resourceLimits.maxRecords) {
-                    return fail("RESOURCE_LIMIT_OUTPUT", "Tool output exceeded ${descriptor.resourceLimits.maxRecords} records.")
-                }
-                val auditId = record(call, descriptor, descriptor.requiredPermission.name, "SUCCESS", inputHash, durationMs, at, "sideEffect=${descriptor.sideEffect}")
-                ToolResult.Success(descriptor.name, call.agentId, auditId, output, descriptor.simulationOnly, descriptor.sideEffect)
-            },
-            onFailure = { error ->
-                fail("TOOL_ERROR", "Tool ${descriptor.name} failed: ${error.javaClass.simpleName}: ${error.message ?: "unknown error"}")
-            },
-        )
+
+        val output = try {
+            future.get(descriptor.timeoutMs, TimeUnit.MILLISECONDS)
+        } catch (_: TimeoutException) {
+            future.cancel(true)
+            val durationMs = (System.nanoTime() - started) / 1_000_000L
+            return fail("TIMEOUT", "Tool ${descriptor.name} exceeded ${descriptor.timeoutMs} ms; execution was interrupted and output discarded.", durationMs)
+        } catch (_: InterruptedException) {
+            future.cancel(true)
+            Thread.currentThread().interrupt()
+            val durationMs = (System.nanoTime() - started) / 1_000_000L
+            return fail("INTERRUPTED", "Caller was interrupted while waiting for tool ${descriptor.name}; execution was cancelled.", durationMs)
+        } catch (error: ExecutionException) {
+            val durationMs = (System.nanoTime() - started) / 1_000_000L
+            val cause = error.cause ?: error
+            return fail("TOOL_ERROR", "Tool ${descriptor.name} failed: ${cause.javaClass.simpleName}: ${cause.message ?: "unknown error"}", durationMs)
+        }
+
+        val durationMs = (System.nanoTime() - started) / 1_000_000L
+        if (output.size > descriptor.resourceLimits.maxRecords) {
+            return fail("RESOURCE_LIMIT_OUTPUT", "Tool output exceeded ${descriptor.resourceLimits.maxRecords} records.", durationMs)
+        }
+        val auditId = record(call, descriptor, descriptor.requiredPermission.name, "SUCCESS", inputHash, durationMs, at, "sideEffect=${descriptor.sideEffect}")
+        return ToolResult.Success(descriptor.name, call.agentId, auditId, output, descriptor.simulationOnly, descriptor.sideEffect)
     }
 
     @Synchronized
@@ -195,6 +216,26 @@ class AgentToolRegistry(
         audit.add(ToolAuditEntry(auditId, call.toolName, call.agentId, permission, result, inputHash, durationMs, atMs, detail, true))
         if (audit.size > 1_000) audit.removeAt(0)
         return auditId
+    }
+
+    private companion object {
+        private val threadIds = AtomicInteger()
+        /**
+         * A bounded daemon pool ensures tool calls have real wall-clock deadlines without
+         * creating an unbounded number of worker threads. A stuck, interruption-ignoring tool
+         * can consume a slot, but cannot block the caller or grow the process indefinitely.
+         */
+        private val TOOL_EXECUTION_POOL = ThreadPoolExecutor(
+            4,
+            4,
+            0L,
+            TimeUnit.MILLISECONDS,
+            ArrayBlockingQueue(64),
+            ThreadFactory { task ->
+                Thread(task, "fot-agent-tool-${threadIds.incrementAndGet()}").apply { isDaemon = true }
+            },
+            ThreadPoolExecutor.AbortPolicy(),
+        )
     }
 
     private fun validateInput(descriptor: ToolDescriptor, input: Map<String, String>): String? {
