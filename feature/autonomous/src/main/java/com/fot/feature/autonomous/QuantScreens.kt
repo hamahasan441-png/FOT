@@ -4,6 +4,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -130,6 +132,7 @@ internal fun QuantActionRow(content: @Composable () -> Unit) {
 
 // ---------------------------------------------------------------------------- AI Intelligence
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun AiIntelligenceDestination(controller: AutonomousController, runAction: (() -> Unit) -> Unit) {
     controller.revision
@@ -149,7 +152,13 @@ internal fun AiIntelligenceDestination(controller: AutonomousController, runActi
         title = "Market Observer",
         subtitle = "Deterministic point-in-time observation on the shared chart prefix. Objective calculations are separated from subjective ICT/SMC interpretations.",
     ) {
-        QuantActionRow {
+        // Wrapping action row keeps the primary observer action reachable by vertical scroll while
+        // V4 sections sit above it; it avoids a nested horizontal scroll capturing scroll-to actions.
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
             QuantActionButton("Run market observation", "quant_action_observe", runAction, FotButtonVariant.PRIMARY) { controller.observe() }
             QuantActionButton("Run all 23 AI roles", "quant_action_run_ai_roles", runAction) { controller.runAiRoles() }
             QuantActionButton("Seed hypothesis queue", "quant_action_seed_hypotheses", runAction) { controller.seedHypotheses() }
