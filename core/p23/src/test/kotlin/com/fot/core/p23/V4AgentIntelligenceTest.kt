@@ -928,13 +928,21 @@ class V4AgentIntelligenceTest {
             executor,
         )
         assertTrue(allowed is ToolResult.Success)
-        // Default remains unchanged for existing callers.
-        val legacy = registry.invoke(
+        // Default is secure: an unspecified allowlist setting denies a disallowed specialist tool.
+        val defaultDenied = registry.invoke(
             AgentToolCall("RequestPaperEntry", "market_structure_researcher", mapOf("symbol" to "EURUSD", "direction" to "LONG", "entry" to "1.1", "stopLoss" to "1.09", "takeProfit" to "1.12")),
             ToolExecutionContext(permissions = setOf(ToolPermission.PAPER_REQUEST, ToolPermission.RISK_READ, ToolPermission.MARKET_DATA_READ), nowMs = now),
             executor,
         )
-        assertTrue(legacy is ToolResult.Success)
+        assertTrue(defaultDenied is ToolResult.Failure)
+        assertEquals("TOOL_NOT_ALLOWED_FOR_SPECIALIST", (defaultDenied as ToolResult.Failure).code)
+        // Explicit test-only opt-out remains possible for legacy/custom fixtures.
+        val explicitLegacy = registry.invoke(
+            AgentToolCall("RequestPaperEntry", "market_structure_researcher", mapOf("symbol" to "EURUSD", "direction" to "LONG", "entry" to "1.1", "stopLoss" to "1.09", "takeProfit" to "1.12")),
+            ToolExecutionContext(permissions = setOf(ToolPermission.PAPER_REQUEST, ToolPermission.RISK_READ, ToolPermission.MARKET_DATA_READ), nowMs = now, enforceAgentAllowlist = false),
+            executor,
+        )
+        assertTrue(explicitLegacy is ToolResult.Success)
         assertTrue(AgentSkills.all.all { it.inputContract.isNotBlank() && it.outputContract.isNotBlank() && it.timeoutMs > 0 && it.failureBehavior.isNotBlank() && it.auditRequirements.isNotBlank() })
 
         val facade = facade()
@@ -950,6 +958,45 @@ class V4AgentIntelligenceTest {
         assertEquals(ToolCapabilityState.NOT_CONFIGURED, byName.getValue("RunVectorBTResearch").state)
         assertEquals(ToolCapabilityState.NOT_CONFIGURED, byName.getValue("RunBacktest").state)
         assertFalse(byName.getValue("InspectSpread").executorConnected.not() && byName.getValue("InspectSpread").state == ToolCapabilityState.AVAILABLE)
+    }
+
+    @Test
+    fun production_tool_entrypoint_enforces_allowlist_permissions_and_input_validation() {
+        val series = P23TestFixtures.syntheticSeries(count = 80)
+        val facade = facade()
+        facade.toolBackend.currentSeries = { series }
+        val paperPerms = setOf(ToolPermission.PAPER_REQUEST, ToolPermission.RISK_READ, ToolPermission.MARKET_DATA_READ)
+        val denied = facade.invokeTool(
+            AgentToolCall("RequestPaperEntry", "market_structure_researcher", mapOf("symbol" to "EURUSD", "direction" to "LONG", "entry" to "1.1", "stopLoss" to "1.09", "takeProfit" to "1.12")),
+            ToolExecutionContext(permissions = paperPerms, nowMs = now),
+        )
+        assertTrue(denied is ToolResult.Failure)
+        assertEquals("TOOL_NOT_ALLOWED_FOR_SPECIALIST", (denied as ToolResult.Failure).code)
+        val noPermission = facade.invokeTool(
+            AgentToolCall("InspectRiskPolicy", "risk_analyst", emptyMap()),
+            ToolExecutionContext(permissions = emptySet(), nowMs = now),
+        )
+        assertTrue(noPermission is ToolResult.Failure)
+        assertEquals("PERMISSION_DENIED", (noPermission as ToolResult.Failure).code)
+        val unknownModelTool = facade.invokeTool(
+            AgentToolCall("RunShellCommand", "paper_trading_operator", mapOf("cmd" to "rm -rf /")),
+            ToolExecutionContext(permissions = ToolPermission.entries.toSet(), nowMs = now),
+        )
+        assertTrue(unknownModelTool is ToolResult.Failure)
+        assertEquals("UNKNOWN_TOOL", (unknownModelTool as ToolResult.Failure).code)
+        val malformed = facade.invokeTool(
+            AgentToolCall("RequestPaperEntry", "paper_trading_operator", mapOf("symbol" to "EURUSD", "direction" to "LONG", "entry" to "not-a-number")),
+            ToolExecutionContext(permissions = paperPerms, nowMs = now),
+        )
+        assertTrue(malformed is ToolResult.Failure)
+        assertEquals("INVALID_INPUT", (malformed as ToolResult.Failure).code)
+        val allowed = facade.invokeTool(
+            AgentToolCall("InspectRiskPolicy", "risk_analyst", emptyMap()),
+            ToolExecutionContext(permissions = setOf(ToolPermission.RISK_READ), nowMs = now),
+        )
+        assertTrue(allowed is ToolResult.Success)
+        // Raw tool executor is private; only the registry-backed entry point is public.
+        assertTrue(P23Facade::class.java.methods.none { it.name == "getToolExecutor" })
     }
 
     // ------------------------------------------------------------------ W11 bounded research loop

@@ -176,7 +176,7 @@ class P23ControllerTest {
     fun paperRequestsAreSimulatedOnlyAndBlockedByDeterministicRiskEngineVeto() {
         val (_, c) = pair(persist = false)
         val facade = c.p23Facade
-        val denied = facade.toolRegistry.invoke(
+        val denied = facade.invokeTool(
             AgentToolCall(
                 toolName = "RequestPaperEntry", agentId = "paper_trading_operator",
                 input = mapOf("symbol" to "EURUSD", "direction" to "LONG", "entry" to "1.10", "stopLoss" to "1.11", "takeProfit" to "1.12"),
@@ -186,7 +186,6 @@ class P23ControllerTest {
                 permissions = setOf(ToolPermission.PAPER_REQUEST, ToolPermission.RISK_READ, ToolPermission.MARKET_DATA_READ),
                 nowMs = 1_797_292_900_000L, dataSources = setOf("synthetic-demo"),
             ),
-            facade.toolExecutor,
         )
         assertTrue(denied is ToolResult.Success)
         val output = (denied as ToolResult.Success).output
@@ -196,7 +195,7 @@ class P23ControllerTest {
 
         // Disabled user enablement blocks even a risk-valid simulated request.
         c.setP23PaperTradingEnabled(false)
-        val disabled = facade.toolRegistry.invoke(
+        val disabled = facade.invokeTool(
             AgentToolCall(
                 toolName = "RequestPaperEntry", agentId = "paper_trading_operator",
                 input = mapOf("symbol" to "EURUSD", "direction" to "LONG", "entry" to "1.10", "stopLoss" to "1.095", "takeProfit" to "1.12"),
@@ -206,7 +205,6 @@ class P23ControllerTest {
                 permissions = setOf(ToolPermission.PAPER_REQUEST, ToolPermission.RISK_READ, ToolPermission.MARKET_DATA_READ),
                 nowMs = 1_797_292_900_000L, dataSources = setOf("synthetic-demo"),
             ),
-            facade.toolExecutor,
         )
         assertTrue(disabled is ToolResult.Success)
         val out = (disabled as ToolResult.Success).output

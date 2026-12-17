@@ -26,7 +26,9 @@ import com.fot.core.p23.agent.ResearchMemoryEntry
 import com.fot.core.p23.agent.ResearchMemoryStore
 import com.fot.core.p23.agent.ResearchRunCard
 import com.fot.core.p23.agent.ToolDescriptor
+import com.fot.core.p23.agent.ToolExecutionContext
 import com.fot.core.p23.agent.ToolExecutor
+import com.fot.core.p23.agent.ToolResult
 import com.fot.core.p23.ai.AiAuditBuilder
 import com.fot.core.p23.ai.AiExecutionError
 import com.fot.core.p23.ai.AiExecutionRequest
@@ -202,7 +204,7 @@ class P23Facade(
         private set
     private val agentActivityLog = ArrayList<String>()
 
-    val toolExecutor: ToolExecutor = ToolExecutor { call: AgentToolCall, _: ToolDescriptor ->
+    private val toolExecutor: ToolExecutor = ToolExecutor { call: AgentToolCall, _: ToolDescriptor ->
         when (call.toolName) {
             "GetMarketSnapshot" -> {
                 val series = toolBackend.currentSeries() ?: error("No active chart series is available.")
@@ -329,6 +331,10 @@ class P23Facade(
             else -> error("Tool ${call.toolName} has no configured executor in this runtime (external service or research worker not configured).")
         }
     }
+
+    /** Only public tool entry point: every call passes registry validation, permissions, allowlist, limits, timeout and audit. */
+    fun invokeTool(call: AgentToolCall, context: ToolExecutionContext): ToolResult =
+        toolRegistry.invoke(call, context, toolExecutor)
 
     init {
         loadConfig()

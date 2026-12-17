@@ -210,7 +210,7 @@ class V4IntelligenceCoordinator(
         fun callTool(agentId: String, toolName: String, input: Map<String, String> = emptyMap(), dataSources: Set<String> = emptySet()): ToolResult {
             val skill = skillFor(agentId)
             val at = nowMs()
-            val result = facade.toolRegistry.invoke(
+            val result = facade.invokeTool(
                 AgentToolCall(toolName = toolName, agentId = agentId, input = input, requestedAtMs = at),
                 ToolExecutionContext(
                     permissions = skill.permissions,
@@ -218,7 +218,6 @@ class V4IntelligenceCoordinator(
                     dataSources = dataSources,
                     enforceAgentAllowlist = true,
                 ),
-                facade.toolExecutor,
             )
             val audit = facade.toolRegistry.auditLog().lastOrNull { it.auditId == result.auditId }
             val ok = result is ToolResult.Success

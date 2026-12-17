@@ -97,7 +97,7 @@ class MasterTraderTest {
         val orchestrator = AutonomousOrchestrator(clock = { now })
         val master = MasterTraderOrchestrator(facade, orchestrator, { now }, paperTradingEnabled = { true }, criticGateEnabled = false)
         // Direct tool request with an invalid bracket must be denied by the deterministic Risk Engine.
-        val denied = facade.toolRegistry.invoke(
+        val denied = facade.invokeTool(
             com.fot.core.p23.agent.AgentToolCall(
                 "RequestPaperEntry", "paper_trading_operator",
                 mapOf("symbol" to "EURUSD", "direction" to "LONG", "entry" to "1.10", "stopLoss" to "1.11", "takeProfit" to "1.12"),
@@ -107,7 +107,6 @@ class MasterTraderTest {
                 permissions = setOf(com.fot.core.p23.agent.ToolPermission.PAPER_REQUEST, com.fot.core.p23.agent.ToolPermission.RISK_READ, com.fot.core.p23.agent.ToolPermission.MARKET_DATA_READ),
                 nowMs = now, dataSources = setOf("synthetic-demo"),
             ),
-            facade.toolExecutor,
         )
         assertTrue(denied is com.fot.core.p23.agent.ToolResult.Success)
         val output = (denied as com.fot.core.p23.agent.ToolResult.Success).output

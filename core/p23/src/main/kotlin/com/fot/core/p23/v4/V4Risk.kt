@@ -10,6 +10,7 @@ import com.fot.core.p23.risk.CostModel
 import com.fot.core.p23.risk.InstrumentSpec
 import com.fot.core.p23.risk.RiskContext
 import com.fot.core.p23.risk.RiskContextEvaluation
+import com.fot.core.p23.risk.RiskFreshnessPolicy
 import com.fot.core.p23.risk.RiskPolicyConfig
 import com.fot.core.p23.risk.SimulationAccount
 import com.fot.core.p23.risk.SimulationRiskContextModel
@@ -22,7 +23,6 @@ import com.fot.core.p23.risk.SimulationRiskContextModel
  */
 object V4RiskContextResolver {
     const val SOURCE = "V4_DYNAMIC_PAPER_CONTEXT"
-    private const val MAX_FRESHNESS_AGE_MS = 3_600_000L
 
     fun fromPaperSummary(
         symbol: String,
@@ -33,8 +33,11 @@ object V4RiskContextResolver {
         if (series == null) return null
         val normalized = symbol.uppercase()
         val spec: InstrumentSpec? = SimulationRiskContextModel.specFor(normalized)
+        val policy = RiskFreshnessPolicy.DEFAULT
+        val timeframeMinutes = series.timeframe.minutes
+        val maxAge = policy.marketDataMaxAgeMs(timeframeMinutes)
+        val maxAccountAge = policy.paperAccountMaxAgeMs(timeframeMinutes)
         val closedAtMs = series.candles.lastOrNull()?.let { it.openTimeEpochMs + series.timeframe.minutes * 60_000L }
-        val maxAge = maxOf(MAX_FRESHNESS_AGE_MS, series.timeframe.minutes * 60_000L * 3L)
         val matchingSummary = summary?.takeIf {
             it.symbol.equals(symbol, ignoreCase = true) && it.simulatedOnly && it.equity.isFinite() && it.equity > 0.0
         }
@@ -52,7 +55,7 @@ object V4RiskContextResolver {
                 openExposure = s.openExposure.takeIf { it.isFinite() && it >= 0.0 },
                 source = "PAPER_SESSION_ENGINE:${s.symbol}:${s.strategyId}@${s.strategyVersion}",
                 simulationOnly = true,
-                asOfMs = nowMs.takeIf { it > 0L },
+                asOfMs = s.asOfMs?.takeIf { it > 0L },
             )
         }
         val costs = spec?.tickSize?.let { tick ->
@@ -77,14 +80,16 @@ object V4RiskContextResolver {
             series.isSynthetic -> "SYNTHETIC"
             else -> "HISTORICAL"
         }
-        val dataFresh = closedAtMs != null && nowMs >= closedAtMs && nowMs - closedAtMs <= maxAge
+        val futureBeyondTolerance = closedAtMs != null && closedAtMs - nowMs > policy.clockSkewToleranceMs
+        val withinWindow = closedAtMs != null && (nowMs <= closedAtMs || nowMs - closedAtMs <= maxAge)
+        val dataFresh = nowMs > 0L && closedAtMs != null && closedAtMs > 0L && !futureBeyondTolerance && withinWindow
         val assumptions = buildList {
             add("$SOURCE: account fields read from active simulated paper session when present; absent/mismatched session leaves account missing -> UNKNOWN.")
             if (summary == null) add("No active simulated paper session summary supplied; critical account context missing.")
             else if (matchingSummary == null) add("Active paper session is for ${summary.symbol} or invalid; account context for $normalized is missing.")
-            else add("Paper session paused=${matchingSummary.paused}; strategy=${matchingSummary.strategyId}@${matchingSummary.strategyVersion}; currentDrawdownPct derived from highWaterMark/equity; maxDrawdownPct=${matchingSummary.maxDrawdownPct}.")
+            else add("Paper session paused=${matchingSummary.paused}; strategy=${matchingSummary.strategyId}@${matchingSummary.strategyVersion}; account.asOfMs=${matchingSummary.asOfMs}; maxAccountAgeMs=$maxAccountAge; currentDrawdownPct derived from highWaterMark/equity; maxDrawdownPct=${matchingSummary.maxDrawdownPct}.")
             add("Instrument spec uses SIMULATION_MODEL reference contract spec; cost model is explicit simulation assumption, not live venue data.")
-            add("Freshness window=$maxAge ms; last closed bar=$closedAtMs; dataFresh=$dataFresh.")
+            add("Freshness policy: marketDataMaxAgeMs=$maxAge (3 bars × ${timeframeMinutes}m timeframe); paperAccountMaxAgeMs=$maxAccountAge; clockSkewToleranceMs=${policy.clockSkewToleranceMs}; last closed bar=$closedAtMs; dataFresh=$dataFresh.")
             add("Simulation/paper only; no real-money or broker execution exists in FOT.")
         }
         return RiskContext(
@@ -98,6 +103,7 @@ object V4RiskContextResolver {
             lastDataAtMs = closedAtMs,
             evaluatedAtMs = nowMs.takeIf { it > 0L },
             maxDataAgeMs = maxAge,
+            maxAccountAgeMs = maxAccountAge,
             simulationOnly = true,
             assumptions = assumptions,
         )
@@ -148,6 +154,7 @@ object RiskAuditBuilder {
                 context?.symbol, context?.account?.accountId, context?.account?.equity, context?.account?.dailyPnlPct,
                 context?.account?.currentDrawdownPct, context?.account?.openExposure, context?.feedStatus,
                 context?.dataSource, context?.dataFresh, context?.lastDataAtMs, context?.evaluatedAtMs,
+                context?.maxDataAgeMs, context?.maxAccountAgeMs, context?.account?.asOfMs,
                 context?.instrument?.source, context?.costModel?.source, policy.toString(),
             ).joinToString("|"),
         )
@@ -158,8 +165,11 @@ object RiskAuditBuilder {
             add("dailyPnlPct=${context?.account?.dailyPnlPct ?: "missing"}")
             add("currentDrawdownPct=${context?.account?.currentDrawdownPct ?: "missing"}")
             add("openExposure=${context?.account?.openExposure ?: "missing"}")
+            add("accountAsOfMs=${context?.account?.asOfMs ?: "missing"}")
             add("feedStatus=${context?.feedStatus ?: "missing"}")
             add("dataFresh=${context?.dataFresh ?: "missing"}")
+            add("maxDataAgeMs=${context?.maxDataAgeMs ?: "missing"}")
+            add("maxAccountAgeMs=${context?.maxAccountAgeMs ?: "missing"}")
             add("instrumentSource=${context?.instrument?.source ?: "missing"}")
             add("costModelSource=${context?.costModel?.source ?: "missing"}")
             add("policy=$policy")

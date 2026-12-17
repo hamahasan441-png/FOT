@@ -25,13 +25,16 @@ class ToolRegistryHardeningTest {
     private val now = 1_797_292_900_000L
     private val perms = setOf(ToolPermission.MARKET_DATA_READ)
 
-    private fun descriptor(name: String, timeoutMs: Long) = ToolDescriptor(
+    private fun descriptor(name: String, timeoutMs: Long, maxInputBytes: Int = 128, maxInputLength: Int = 512) = ToolDescriptor(
         name = name, description = "hardening test tool", requiredPermission = ToolPermission.MARKET_DATA_READ,
-        inputFields = listOf(ToolInputField("x", ToolInputType.STRING, required = false)),
+        inputFields = listOf(ToolInputField("x", ToolInputType.STRING, required = false, maxLength = maxInputLength)),
         outputDescription = "x", validationRules = listOf("none"), timeoutMs = timeoutMs,
-        resourceLimits = ToolResourceLimits(maxInputBytes = 128, maxBars = 10, maxRecords = 10),
+        resourceLimits = ToolResourceLimits(maxInputBytes = maxInputBytes, maxBars = 10, maxRecords = 10),
         failureBehavior = "typed error", supportedDataSources = listOf("synthetic-demo"),
     )
+
+    private fun customContext(cancellation: ToolCancellation? = null) =
+        ToolExecutionContext(perms, nowMs = now, cancellation = cancellation, enforceAgentAllowlist = false)
 
     @Test
     fun timeoutDiscardsLateResultCancelsTokenAndBlocksMutation() {
@@ -53,7 +56,7 @@ class ToolRegistryHardeningTest {
         val started = System.nanoTime()
         val result = registry.invoke(
             AgentToolCall("SlowMutation", "tester", requestedAtMs = now),
-            ToolExecutionContext(perms, nowMs = now, cancellation = cancellation),
+            customContext(cancellation),
             executor,
         )
         val elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started)
@@ -87,7 +90,7 @@ class ToolRegistryHardeningTest {
         caller.start()
         val result = registry.invoke(
             AgentToolCall("SlowRead", "tester", requestedAtMs = now),
-            ToolExecutionContext(perms, nowMs = now, cancellation = cancellation),
+            customContext(cancellation),
             executor,
         )
         caller.join(1_000)
@@ -115,7 +118,7 @@ class ToolRegistryHardeningTest {
                 results.add(
                     registry.invoke(
                         AgentToolCall("Blocking", "tester$i", requestedAtMs = now),
-                        ToolExecutionContext(perms, nowMs = now),
+                        customContext(),
                         executor,
                     ),
                 )
@@ -134,11 +137,97 @@ class ToolRegistryHardeningTest {
         // After load drops, executor recovers.
         val recovered = registry.invoke(
             AgentToolCall("Blocking", "after", requestedAtMs = now),
-            ToolExecutionContext(perms, nowMs = now),
+            customContext(),
             ToolExecutor { _, _ -> mapOf("status" to "OK") },
         )
         assertTrue(recovered is ToolResult.Success)
         registry.close()
+    }
+
+    @Test
+    fun inputLimitCountsUtf8BytesOfCanonicalJsonAndRejectsBeforeExecution() {
+        val executed = AtomicInteger(0)
+        val executor = ToolExecutor { _, _ -> executed.incrementAndGet(); mapOf("status" to "OK") }
+        fun call(name: String, limit: Int, input: Map<String, String>, maxLength: Int = 1_024): ToolResult {
+            val registry = AgentToolRegistry(listOf(descriptor(name, timeoutMs = 500, maxInputBytes = limit, maxInputLength = maxLength)))
+            return try {
+                registry.invoke(AgentToolCall(name, "tester", input, requestedAtMs = now), customContext(), executor)
+            } finally {
+                registry.close()
+            }
+        }
+
+        // Empty map serializes as {} = 2 bytes.
+        assertTrue(call("EmptyAt", 2, emptyMap()) is ToolResult.Success)
+        assertEquals("RESOURCE_LIMIT_INPUT", (call("EmptyOver", 1, emptyMap()) as ToolResult.Failure).code)
+
+        // ASCII: {"x":"abc"} = 11 bytes.
+        assertTrue(call("AsciiAt", 11, mapOf("x" to "abc")) is ToolResult.Success)
+        assertEquals("RESOURCE_LIMIT_INPUT", (call("AsciiOver", 10, mapOf("x" to "abc")) as ToolResult.Failure).code)
+
+        // Multi-byte UTF-8: é is 2 bytes; 20 chars -> JSON 8 + 40 = 48 bytes, but only 28 UTF-16 chars.
+        val multibyte = "é".repeat(20)
+        assertEquals(28, "{\"x\":\"$multibyte\"}".length)
+        assertEquals("RESOURCE_LIMIT_INPUT", (call("MultiOverBytes", 40, mapOf("x" to multibyte)) as ToolResult.Failure).code)
+        assertEquals("RESOURCE_LIMIT_INPUT", (call("MultiJustUnder", 47, mapOf("x" to multibyte)) as ToolResult.Failure).code)
+        assertTrue(call("MultiExact", 48, mapOf("x" to multibyte)) is ToolResult.Success)
+
+        // Emoji: each is 4 UTF-8 bytes (2 UTF-16 units); 10 emoji -> JSON 48 bytes, 28 UTF-16 chars.
+        val emoji = "😀".repeat(10)
+        assertEquals(28, "{\"x\":\"$emoji\"}".length)
+        assertEquals("RESOURCE_LIMIT_INPUT", (call("EmojiOver", 47, mapOf("x" to emoji)) as ToolResult.Failure).code)
+        assertTrue(call("EmojiExact", 48, mapOf("x" to emoji)) is ToolResult.Success)
+
+        // JSON escaping: a"b\c (5 chars) serializes to 7 JSON bytes + 8 overhead = 15 bytes.
+        val escaped = "a\"b\\c"
+        assertEquals(5, escaped.length)
+        assertEquals("RESOURCE_LIMIT_INPUT", (call("JsonOver", 14, mapOf("x" to escaped)) as ToolResult.Failure).code)
+        assertTrue(call("JsonExact", 15, mapOf("x" to escaped)) is ToolResult.Success)
+
+        // Oversized input is rejected before executor invocation.
+        val before = executed.get()
+        val oversized = call("OverBeforeExec", 16, mapOf("x" to "y".repeat(100)))
+        assertTrue(oversized is ToolResult.Failure)
+        assertEquals("RESOURCE_LIMIT_INPUT", (oversized as ToolResult.Failure).code)
+        assertEquals("RESOURCE_LIMIT", oversized.category)
+        assertEquals(before, executed.get())
+    }
+
+    @Test
+    fun inputLimitDoesNotLeakSensitivePayloadInFailureOrAudit() {
+        val secret = "SECRET_TOKEN_" + "z".repeat(120)
+        val registry = AgentToolRegistry(listOf(descriptor("LeakCheck", timeoutMs = 500, maxInputBytes = 32, maxInputLength = 512)))
+        val result = registry.invoke(
+            AgentToolCall("LeakCheck", "tester", mapOf("x" to secret), requestedAtMs = now),
+            customContext(),
+            ToolExecutor { _, _ -> mapOf("status" to "OK") },
+        )
+        val audit = registry.auditLog()
+        registry.close()
+        assertTrue(result is ToolResult.Failure)
+        val failure = result as ToolResult.Failure
+        assertEquals("RESOURCE_LIMIT_INPUT", failure.code)
+        assertFalse(failure.message.contains(secret))
+        assertFalse(failure.message.contains("SECRET_TOKEN"))
+        assertEquals(1, audit.size)
+        assertEquals("RESOURCE_LIMIT_INPUT", audit.last().outcome)
+        assertFalse(audit.toString().contains("SECRET_TOKEN"))
+    }
+
+    @Test
+    fun malformedUnicodeInputIsHandledSafelyWithoutPayloadLeak() {
+        val malformed = "x\uD800y"
+        val registry = AgentToolRegistry(listOf(descriptor("MalformedUnicode", timeoutMs = 500, maxInputBytes = 64, maxInputLength = 64)))
+        val result = registry.invoke(
+            AgentToolCall("MalformedUnicode", "tester", mapOf("x" to malformed), requestedAtMs = now),
+            customContext(),
+            ToolExecutor { _, _ -> mapOf("status" to "OK") },
+        )
+        val audit = registry.auditLog()
+        registry.close()
+        assertTrue(result is ToolResult.Success || (result is ToolResult.Failure && result.code == "INVALID_INPUT"))
+        assertEquals(1, audit.size)
+        assertFalse(audit.toString().contains(malformed))
     }
 
     @Test
@@ -149,7 +238,7 @@ class ToolRegistryHardeningTest {
         val executed = AtomicBoolean(false)
         val preCancelled = registry.invoke(
             AgentToolCall("Fast", "tester", requestedAtMs = now),
-            ToolExecutionContext(perms, nowMs = now, cancellation = cancellation),
+            customContext(cancellation),
             ToolExecutor { _, _ -> executed.set(true); mapOf("status" to "OK") },
         )
         assertTrue(preCancelled is ToolResult.Failure)

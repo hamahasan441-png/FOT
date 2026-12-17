@@ -202,15 +202,19 @@ class MasterTraderOrchestrator(
         }
 
         // Tool call: typed, permission-checked market snapshot (Data Quality Analyst).
-        val snapshotTool = facade.toolRegistry.invoke(
+        val snapshotTool = facade.invokeTool(
             AgentToolCall(
                 toolName = "GetMarketSnapshot",
                 agentId = "data_quality_analyst",
                 input = mapOf("symbol" to series.symbol, "timeframe" to series.timeframe.label),
                 requestedAtMs = started,
             ),
-            ToolExecutionContext(permissions = setOf(ToolPermission.MARKET_DATA_READ), nowMs = started, dataSources = setOf(if (series.isSynthetic) "synthetic-demo" else "historical")),
-            facade.toolExecutor,
+            ToolExecutionContext(
+                permissions = setOf(ToolPermission.MARKET_DATA_READ),
+                nowMs = started,
+                dataSources = setOf(if (series.isSynthetic) "synthetic-demo" else "historical"),
+                enforceAgentAllowlist = true,
+            ),
         )
         toolsInvoked.add("GetMarketSnapshot:${if (snapshotTool is ToolResult.Success) "OK" else "DENIED"}")
 
@@ -411,15 +415,14 @@ class MasterTraderOrchestrator(
         }
 
         // Permission-checked tool calls: risk policy read and (if entering) simulated paper request.
-        val riskTool = facade.toolRegistry.invoke(
+        val riskTool = facade.invokeTool(
             AgentToolCall("InspectRiskPolicy", "risk_analyst", emptyMap(), requestedAtMs = started),
-            ToolExecutionContext(permissions = setOf(ToolPermission.RISK_READ), nowMs = started),
-            facade.toolExecutor,
+            ToolExecutionContext(permissions = setOf(ToolPermission.RISK_READ), nowMs = started, enforceAgentAllowlist = true),
         )
         toolsInvoked.add("InspectRiskPolicy:${if (riskTool is ToolResult.Success) "OK" else "DENIED"}")
         if (action == MasterTraderAction.REQUEST_SIMULATED_PAPER_ENTRY && direction != null && entryPrice != null && stop != null && target != null) {
             val qty = riskEvaluation.recommendedQuantity
-            val entryTool = facade.toolRegistry.invoke(
+            val entryTool = facade.invokeTool(
                 AgentToolCall(
                     toolName = "RequestPaperEntry",
                     agentId = "paper_trading_operator",
@@ -437,8 +440,8 @@ class MasterTraderOrchestrator(
                     permissions = setOf(ToolPermission.PAPER_REQUEST, ToolPermission.RISK_READ, ToolPermission.MARKET_DATA_READ),
                     nowMs = started,
                     dataSources = setOf(if (series.isSynthetic) "synthetic-demo" else "historical"),
+                    enforceAgentAllowlist = true,
                 ),
-                facade.toolExecutor,
             )
             toolsInvoked.add("RequestPaperEntry:${if (entryTool is ToolResult.Success) "OK" else "DENIED"}")
         }
