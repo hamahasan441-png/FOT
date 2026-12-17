@@ -9,9 +9,9 @@
 | Base SHA | `ad678c6ef0246329771e20c169286623e477367a` (PR #7 merge; post-merge main CI `49982400577` success) |
 | Working branch | `feat/p2-3-quant-ai-market-data-infrastructure` |
 | Branch link | `https://github.com/hamahasan441-png/FOT/tree/feat/p2-3-quant-ai-market-data-infrastructure` |
-| Commit(s) | Pending initial commit at document creation; final SHA(s) recorded after commit below |
-| PR | Pending open against `main`; link recorded after opening. No auto-merge and no human approval claimed |
-| CI | Pending GitHub Actions run after push/PR; result recorded below |
+| Commit(s) | `d23e01c1bee731d6d77d2852647e57dd48333090` (initial implementation) and `474d9e3dd919b633b1fa00ccc09c952147823221` (remove concrete gateway placeholder URL flagged by the Phase 2 guard scan) |
+| PR | [#8](https://github.com/hamahasan441-png/FOT/pull/8) — open against `main`, not merged, no auto-merge, no human approval claimed |
+| CI | Initial PR run `49997570761` failed at guard scans because the Phase 2 scan flagged `https://gateway.example.com` placeholder text in `P23Screens.kt`; fixed in `474d9e3` (placeholder now contains no URL; HTTPS rule remains in supporting text). Fixed code commit runs: PR run [`49997971104`](https://github.com/hamahasan441-png/FOT/actions/runs/49997971104) — **success**; push run [`49997964020`](https://github.com/hamahasan441-png/FOT/actions/runs/49997964020) — **success** |
 
 No force-push was used. No historical commits or files were overwritten. No P2.3.1 or P2.3.2 work was started. All 20 D13 decisions remain UNDECIDED.
 
@@ -86,7 +86,7 @@ Local test results observed:
 - `python3 tools/phase22/scan_phase22.py` — PASS; `python3 tools/phase23/scan_phase23.py` — PASS; `verify_artifacts.py` for phase22 and phase23 — PASS.
 - Data-quality evidence and scenario coverage are detailed in `10_TEST_AND_ACCEPTANCE_EVIDENCE.md`.
 - NOT TESTED: live providers, device/emulator UI, performance/benchmarks, real VectorBT parity acceptance.
-- GitHub CI result: pending at document creation; final result recorded below.
+- GitHub CI on fixed code commit `474d9e3dd919b633b1fa00ccc09c952147823221`: PR run `49997971104` success and push run `49997964020` success. The CI job ran all guard/artifact scans, Python Dukascopy (11) and VectorBT (7) tests, Go Bitfinex tests (11), full Gradle unit/UI tests including `:core:p23:test` (23) and `:services:gateway:test` (10), debug APK builds, Roborazzi screenshots, lint and artifact upload. This delivery-record update is documentation-only and follows that verified code commit.
 
 ## 7. Security findings
 
@@ -113,7 +113,8 @@ See `11_LIMITATIONS_AND_NOT_CONFIGURED.md`: OpenRouter/gateway NOT CONFIGURED, D
 
 ## 11. Finalization log (updated after push/PR/CI)
 
-- Initial commit SHA: pending.
-- PR link: pending.
-- GitHub CI run and result: pending.
+- Initial commit SHA: `d23e01c1bee731d6d77d2852647e57dd48333090`.
+- Guard-scan fix commit: `474d9e3dd919b633b1fa00ccc09c952147823221` (removed a concrete placeholder URL from `P23Screens.kt`; remote HTTPS validation unchanged).
+- PR link: https://github.com/hamahasan441-png/FOT/pull/8 (open, not merged, auto-merge not enabled).
+- GitHub CI runs on `474d9e3`: PR `49997971104` success; push `49997964020` success. Initial run `49997570761` failed at guard scans because of the placeholder URL and was fixed before these runs.
 - Human review/approval: none claimed; merge is owner-only and auto-merge is disabled.

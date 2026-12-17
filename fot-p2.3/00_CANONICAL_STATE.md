@@ -50,3 +50,7 @@ No later `main` commit existed when the branch was created. The base tree was cl
 - VectorBT community edition is optional. Real-mode parity is INCONCLUSIVE; no VectorBT result is trusted for strategy promotion.
 - Device/emulator validation and performance benchmarking were not run in this environment (NOT TESTED).
 - All 20 D13 decisions remain UNDECIDED. Human review and merge of the P2.3 PR are required.
+
+## 5. P2.3 delivery state
+
+P2.3 is delivered for review on branch `feat/p2-3-quant-ai-market-data-infrastructure` via PR [#8](https://github.com/hamahasan441-png/FOT/pull/8) (open, not merged, auto-merge disabled, no human approval claimed). Initial implementation commit `d23e01c1bee731d6d77d2852647e57dd48333090`; guard-scan placeholder fix commit `474d9e3dd919b633b1fa00ccc09c952147823221`. GitHub CI runs on `474d9e3` succeeded: PR run [49997971104](https://github.com/hamahasan441-png/FOT/actions/runs/49997971104) and push run [49997964020](https://github.com/hamahasan441-png/FOT/actions/runs/49997964020). The initial run failed only on the Phase 2 endpoint guard, which flagged a concrete placeholder URL in `P23Screens.kt`; the placeholder was removed and no runtime endpoint rule changed. Full evidence is in `12_DELIVERY_RECORD.md`.
