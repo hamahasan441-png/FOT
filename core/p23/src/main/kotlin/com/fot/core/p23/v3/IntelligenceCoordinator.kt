@@ -41,7 +41,22 @@ data class LayerTrace(
     val detail: String,
     val engineVersion: String? = null,
     val evidenceRefs: List<String> = emptyList(),
-)
+    // V4 additive fields (defaults preserve existing V3 call sites/tests).
+    val layerId: Int = layer.number,
+    val layerName: String = layer.label,
+    val inputReferences: List<String> = emptyList(),
+    val outputReferences: List<String> = emptyList(),
+    val evidence: List<String> = evidenceRefs,
+    val confidenceSemantics: String = "Uncalibrated diagnostics; not probability of profit. Risk state is evaluated separately.",
+    val quality: String = state.name,
+    val timestampMs: Long? = null,
+    val durationMs: Long? = null,
+    val warnings: List<String> = emptyList(),
+    val invalidation: List<String> = emptyList(),
+    val errorDetails: List<String> = emptyList(),
+) {
+    val executionState: String get() = state.name
+}
 
 data class IntelligenceTrace(
     val traceId: String,
@@ -61,6 +76,21 @@ data class IntelligenceTrace(
     val memoryCount: Int?,
     val researchVerdict: String?,
     val note: String,
+    // V4 additive trace links/fields.
+    val inputReferences: List<String> = emptyList(),
+    val outputReferences: List<String> = emptyList(),
+    val warnings: List<String> = emptyList(),
+    val dataSource: String = "",
+    val datasetFingerprint: String? = null,
+    val strategyVersion: String? = null,
+    val configurationHash: String? = null,
+    val runCardReference: String? = null,
+    val toolAuditRefs: List<String> = emptyList(),
+    val memoryReferences: List<String> = emptyList(),
+    val riskEvaluationRef: String? = null,
+    val deterministic: Boolean = true,
+    val startedAtMs: Long = 0L,
+    val durationMs: Long = 0L,
 ) {
     fun layerState(layer: IntelligenceLayer): LayerState? = layers.firstOrNull { it.layer == layer }?.state
     fun layer(layer: IntelligenceLayer): LayerTrace? = layers.firstOrNull { it.layer == layer }
@@ -81,6 +111,23 @@ object IntelligenceCoordinator {
         externalAiConfigured: Boolean = false,
         researchVerdict: String? = null,
         researchEvidence: String? = null,
+        traceIdOverride: String? = null,
+        startedAtMs: Long? = null,
+        finishedAtMs: Long? = null,
+        datasetFingerprint: String? = null,
+        strategyVersion: String? = null,
+        configurationHash: String? = null,
+        runCardReference: String? = null,
+        toolAuditRefs: List<String> = emptyList(),
+        memoryReferences: List<String> = emptyList(),
+        riskEvaluationRef: String? = null,
+        riskAuditState: com.fot.core.autonomous.ai.RiskState? = null,
+        inputReferences: List<String> = emptyList(),
+        outputReferences: List<String> = emptyList(),
+        extraWarnings: List<String> = emptyList(),
+        layerDurationsMs: Map<IntelligenceLayer, Long> = emptyMap(),
+        layerWarnings: Map<IntelligenceLayer, List<String>> = emptyMap(),
+        skippedLayers: Map<IntelligenceLayer, String> = emptyMap(),
     ): IntelligenceTrace {
         val canonical = LegacyMarketDataBridge.fromMarketSeries(dataset.series, step.asOfMs)
         val stream = StreamStateResolver.fromDataset(canonical)
@@ -278,7 +325,7 @@ object IntelligenceCoordinator {
         )
 
         // 14. Risk Engine
-        val risk = decision?.riskStatus
+        val risk = riskAuditState ?: decision?.riskStatus
         layers.add(
             LayerTrace(
                 IntelligenceLayer.RISK_ENGINE,
@@ -289,8 +336,11 @@ object IntelligenceCoordinator {
                     com.fot.core.autonomous.ai.RiskState.WARNING -> LayerState.DEGRADED
                     null -> LayerState.NOT_TESTED
                 },
-                cross.riskDecision,
+                if (riskAuditState != null) {
+                    "V4 risk audit state=${riskAuditState.name}; evaluationRef=${riskEvaluationRef ?: "none"}; strategy decision risk=${decision?.riskStatus?.name ?: "N/A"}; deterministic precedence BLOCKED > UNKNOWN > WARNING > PASS; AI cannot override. ${cross.riskDecision.take(180)}"
+                } else cross.riskDecision,
                 EngineVersions.RISK,
+                listOfNotNull(riskEvaluationRef, decision?.decisionId),
             ),
         )
 
@@ -361,15 +411,45 @@ object IntelligenceCoordinator {
             ),
         )
 
+        val enrichedLayers = layers.map { l ->
+            val warn = layerWarnings[l.layer].orEmpty()
+            val skip = skippedLayers[l.layer]
+            val hasIssue = l.state in setOf(LayerState.BLOCKED, LayerState.UNAVAILABLE, LayerState.NOT_CONFIGURED, LayerState.DEGRADED)
+            val invalidation = when (l.layer) {
+                IntelligenceLayer.RISK_ENGINE -> listOf("Invalidated when account/context/feed/cost inputs change or data becomes stale; Risk Engine re-evaluates every cycle.")
+                IntelligenceLayer.DECISION_INTELLIGENCE -> listOf("Invalidated when supporting structure/profile/order-flow/risk evidence changes or material conflict appears.")
+                IntelligenceLayer.QUANT_RESEARCH -> listOf("Invalidated when dataset fingerprint, strategy version, config hash or costs change.")
+                else -> if (hasIssue) listOf("Layer unavailable/degraded; see detail and warnings. No fabricated replacement.") else emptyList()
+            }
+            l.copy(
+                state = if (skip != null && l.state == LayerState.IMPLEMENTED) LayerState.NOT_TESTED else l.state,
+                detail = if (skip != null) "${l.detail} [SKIPPED/NOT_RUN: $skip]" else l.detail,
+                inputReferences = (l.inputReferences + listOf("symbol=${dataset.symbol}", "timeframe=${dataset.timeframe.label}") + l.evidenceRefs.take(2)).distinct(),
+                outputReferences = l.outputReferences.ifEmpty { l.evidenceRefs.ifEmpty { listOf("layer:${l.layer.name}") } },
+                evidence = l.evidence.ifEmpty { l.evidenceRefs },
+                quality = l.state.name,
+                timestampMs = l.timestampMs ?: step.asOfMs,
+                durationMs = l.durationMs ?: layerDurationsMs[l.layer] ?: 0L,
+                warnings = warn,
+                invalidation = invalidation,
+                errorDetails = if (l.state in setOf(LayerState.BLOCKED, LayerState.UNAVAILABLE, LayerState.NOT_CONFIGURED)) listOf(l.detail) else emptyList(),
+            )
+        }
+        val extraSignature = listOfNotNull(
+            datasetFingerprint, strategyVersion, configurationHash, runCardReference, riskEvaluationRef,
+            riskAuditState?.name, toolAuditRefs.joinToString(), memoryReferences.joinToString(),
+            startedAtMs?.toString(), finishedAtMs?.toString(),
+        ).joinToString("|")
+        val finalHash = if (extraSignature.isBlank()) traceHash else V3Hash.sha256("$signature|$extraSignature")
         return IntelligenceTrace(
-            traceId = "trace-${traceHash.take(12)}",
+            traceId = traceIdOverride ?: "trace-${traceHash.take(12)}",
             asOfMs = step.asOfMs,
             symbol = dataset.symbol,
             timeframe = dataset.timeframe.label,
             market = dataset.marketType.name,
             streamState = stream,
             dataQuality = canonical.quality,
-            layers = layers,
+            layers = enrichedLayers,
             crossEngine = cross,
             profileComparison = profile,
             structure = structure,
@@ -377,6 +457,20 @@ object IntelligenceCoordinator {
             memoryCount = memoryCount,
             researchVerdict = researchVerdict,
             note = "All 20 layers are coordinated over existing engines; synthetic/proxy/unavailable states are reported honestly. Scores are uncalibrated and never probability of profit.",
+            inputReferences = (inputReferences + listOf("symbol=${dataset.symbol}", "timeframe=${dataset.timeframe.label}", "dataset=${datasetFingerprint ?: canonical.provenance.checksumSha256 ?: "unhashed"}")).distinct(),
+            outputReferences = (outputReferences + listOf("runCard=${runCardReference ?: "pending"}", "trace=$finalHash")).distinct(),
+            warnings = (extraWarnings + layerWarnings.values.flatten()).distinct(),
+            dataSource = "${canonical.providerId} · ${canonical.feedId} · ${canonical.provenance.sourceRef}",
+            datasetFingerprint = datasetFingerprint,
+            strategyVersion = strategyVersion,
+            configurationHash = configurationHash,
+            runCardReference = runCardReference,
+            toolAuditRefs = toolAuditRefs,
+            memoryReferences = memoryReferences,
+            riskEvaluationRef = riskEvaluationRef,
+            deterministic = true,
+            startedAtMs = startedAtMs ?: 0L,
+            durationMs = if (startedAtMs != null && finishedAtMs != null) (finishedAtMs - startedAtMs).coerceAtLeast(0L) else 0L,
         )
     }
 }

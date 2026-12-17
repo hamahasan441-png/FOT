@@ -14,6 +14,7 @@ import com.fot.core.autonomous.execution.BacktestLabEngine
 import com.fot.core.autonomous.execution.BacktestLabExporter
 import com.fot.core.autonomous.execution.BacktestLabReport
 import com.fot.core.autonomous.execution.BacktestLabRequest
+import com.fot.core.autonomous.execution.ExecutionCosts
 import com.fot.core.autonomous.execution.MarketSeries
 import com.fot.core.autonomous.execution.StrategyComparisonRow
 import com.fot.core.autonomous.execution.WalkForwardOptimizationReport
@@ -40,6 +41,9 @@ import com.fot.core.autonomous.execution.RegimeClassifier
 import com.fot.core.p23.P23Facade
 import com.fot.core.p23.agent.MasterTraderCycleReport
 import com.fot.core.p23.agent.MasterTraderOrchestrator
+import com.fot.core.p23.agent.MemoryQuery
+import com.fot.core.p23.agent.ResearchMemoryCategory
+import com.fot.core.p23.agent.ResearchMemoryEntry
 import com.fot.core.p23.ai.RemoteCallResult
 import com.fot.core.p23.marketdata.CrossProviderComparison
 import com.fot.core.p23.marketdata.LegacyMarketDataBridge
@@ -65,6 +69,14 @@ import com.fot.core.p23.v3.TemplateResolutionReport
 import com.fot.core.p23.v3.TemplateValidationResult
 import com.fot.core.p23.v3.TemplateVersionComparison
 import com.fot.core.p23.v3.UnifiedTemplateRegistry
+import com.fot.core.p23.v4.ApprovedParameterRange
+import com.fot.core.p23.v4.BoundedOptimizationBudget
+import com.fot.core.p23.v4.BoundedOptimizationReport
+import com.fot.core.p23.v4.BoundedStrategyOptimizer
+import com.fot.core.p23.v4.ResearchLoopBudgets
+import com.fot.core.p23.v4.V4CycleReport
+import com.fot.core.p23.v4.V4CycleRequest
+import com.fot.core.p23.v4.V4ResearchLoopReport
 import java.math.BigDecimal
 import com.fot.core.strategy.model.OwnerApproval
 import com.fot.feature.workspace.terminal.TerminalController
@@ -158,6 +170,8 @@ class AutonomousController(
                 "Simulated paper session ${s.symbol} ${s.strategyId}: decisions=${s.decisionsCount}, orders=${s.ordersCount}, closed=${s.closedTradeCount}, equity=${"%.2f".format(s.equity)}. Simulated only."
             } ?: "No simulated paper session loaded."
         }
+        // V4 risk bridge reads only the active simulated paper session summary; missing session fails closed to UNKNOWN.
+        facade.toolBackend.activePaperSummary = { paperEngine?.summary() }
         facade.toolBackend.learningSummary = {
             "${learningStore.allRecords().size} learning record(s), ${learningStore.allResults().size} stored experiment result(s)."
         }
@@ -195,6 +209,36 @@ class AutonomousController(
     var paperEngine: PaperTradingEngine? by mutableStateOf(null)
         private set
     var latestMasterReport: MasterTraderCycleReport? by mutableStateOf(null)
+        private set
+
+    // V4 Agent Intelligence state (views live inside the existing AI_INTELLIGENCE destination).
+    var latestV4Report: V4CycleReport? by mutableStateOf(null)
+        private set
+    var latestV4LoopReport: V4ResearchLoopReport? by mutableStateOf(null)
+        private set
+    var latestV4OptimizerReport: BoundedOptimizationReport? by mutableStateOf(null)
+        private set
+    var v4TimelineFilter: String by mutableStateOf("ALL")
+        private set
+    var v4TraceFilter: String by mutableStateOf("ALL")
+        private set
+    var v4SpecialistFilter: String by mutableStateOf("ALL")
+        private set
+    var v4MemoryCategoryFilter: String by mutableStateOf("ALL")
+        private set
+    var v4MemorySymbolFilter: String by mutableStateOf("ALL")
+        private set
+    var v4MemoryTimeframeFilter: String by mutableStateOf("ALL")
+        private set
+    var v4MemoryRegimeFilter: String by mutableStateOf("ALL")
+        private set
+    var v4MemoryStrategyFilter: String by mutableStateOf("ALL")
+        private set
+    var v4MemoryVerificationFilter: String by mutableStateOf("ALL")
+        private set
+    var v4MemoryTextFilter: String by mutableStateOf("")
+        private set
+    var v4MemorySearchResult: List<ResearchMemoryEntry> by mutableStateOf(emptyList())
         private set
 
     // V3 Template Studio / resolver state
@@ -787,6 +831,162 @@ class AutonomousController(
             revision++
         }
         return report
+    }
+
+    // ------------------------------------------------------------------ V4 agent intelligence actions & filters
+
+    private fun computeV4MemorySearch(): List<ResearchMemoryEntry> {
+        val category = v4MemoryCategoryFilter.takeIf { it != "ALL" }?.let { runCatching { ResearchMemoryCategory.valueOf(it) }.getOrNull() }
+        fun valueOrNull(filter: String): String? = filter.takeIf { it != "ALL" && it.isNotBlank() }
+        return runCatching {
+            p23Facade.queryMemory(
+                MemoryQuery(
+                    text = v4MemoryTextFilter.trim().ifBlank { null }, category = category,
+                    symbol = valueOrNull(v4MemorySymbolFilter), timeframe = valueOrNull(v4MemoryTimeframeFilter),
+                    regime = valueOrNull(v4MemoryRegimeFilter), strategyVersion = valueOrNull(v4MemoryStrategyFilter),
+                    verificationState = valueOrNull(v4MemoryVerificationFilter), limit = 50,
+                ),
+            )
+        }.getOrDefault(emptyList())
+    }
+
+    /** Runs one V4 institutional cycle over the active shared chart prefix. Never promotes or sends real orders. */
+    fun runV4Cycle(): V4CycleReport? {
+        val result = runCatching {
+            val series = activeSeries()
+            val report = masterTrader.runV4Cycle(
+                series,
+                V4CycleRequest(
+                    researchQuestion = "V4 institutional cycle on ${series.symbol} ${series.timeframe.label} from shared chart prefix; synthetic=${series.isSynthetic}; research/paper only, no live execution.",
+                ),
+            )
+            publish {
+                latestV4Report = report
+                v4MemorySearchResult = computeV4MemorySearch()
+                message = "V4 cycle ${report.cycleId}: ${report.status} · ${report.decision.name} · risk=${report.riskAudit.finalState.name} · critic=${report.criticReport?.verdict?.name ?: "n/a"} · memory=${report.memoryOutcome}. No auto-promotion."
+                revision++
+            }
+            report
+        }
+        result.onFailure { error ->
+            publish { message = "V4 cycle failed: ${error.message ?: error.javaClass.simpleName}"; revision++ }
+        }
+        return result.getOrNull()
+    }
+
+    /** Runs the bounded autonomous research loop over existing queued hypotheses. No promotion or live order. */
+    fun runV4BoundedResearchLoop(
+        budgets: ResearchLoopBudgets = ResearchLoopBudgets(maxCycles = 2, maxExperiments = 1, maxRuntimeMs = 20_000L),
+    ): V4ResearchLoopReport? {
+        val result = runCatching {
+            val report = masterTrader.runV4BoundedResearchLoop(activeSeries(), budgets)
+            publish {
+                latestV4LoopReport = report
+                v4MemorySearchResult = computeV4MemorySearch()
+                message = "V4 bounded research loop ${report.loopId}: ${report.stopReason}; cycles=${report.cyclesExecuted}/${report.budgets.maxCycles}, experiments=${report.experimentsExecuted}/${report.budgets.maxExperiments}, duplicates=${report.duplicateSkipped}. No auto-promotion."
+                revision++
+            }
+            report
+        }
+        result.onFailure { error ->
+            publish { message = "V4 research loop failed: ${error.message ?: error.javaClass.simpleName}"; revision++ }
+        }
+        return result.getOrNull()
+    }
+
+    /** Bounded optimizer over approved valueAreaPct only, over active shared chart dataset; never mutates versions. */
+    fun runV4BoundedOptimizer(): BoundedOptimizationReport? {
+        val result = runCatching {
+            val report = BoundedStrategyOptimizer.run(
+                dataset = v3ResearchDataset(),
+                approvedRanges = listOf(ApprovedParameterRange("valueAreaPct", 68.0, 72.0, 2.0)),
+                costs = ExecutionCosts(spreadTicks = 1.0, tickSize = 0.0001, commissionPerUnit = 0.0, commissionPerTrade = 0.0, slippagePct = 0.01, swapPerBar = 0.0, latencyBars = 0),
+                budget = BoundedOptimizationBudget(maxEvaluations = 2, maxGridCandidates = 2, maxBars = 240, timeoutMs = 20_000L),
+                nowMs = nowMs,
+            )
+            publish {
+                latestV4OptimizerReport = report
+                message = "V4 bounded optimizer: ${report.status}; evaluated=${report.evaluatedCandidates}/${report.totalGridCandidates}, sampled=${report.sampledGridCandidates}. Immutable draft candidate only; no auto-promotion. ${report.errors.firstOrNull().orEmpty()}".trim()
+                revision++
+            }
+            report
+        }
+        result.onFailure { error ->
+            publish { message = "V4 bounded optimizer failed: ${error.message ?: error.javaClass.simpleName}"; revision++ }
+        }
+        return result.getOrNull()
+    }
+
+    /** Creates a NEW immutable DRAFT version from the bounded optimizer best candidate. Never promotes. */
+    fun createV4OptimizerDraft(newVersion: String = ""): VersionStoreResult? {
+        val report = latestV4OptimizerReport
+        if (report == null) {
+            publish { message = "Run the bounded optimizer before creating a draft candidate."; revision++ }
+            return null
+        }
+        val baseStrategyId = ResearchStrategyFactory.baseTrend().id
+        val parent = versionStore.all().firstOrNull { it.strategyId == baseStrategyId && !it.archived }
+        if (parent == null) {
+            publish { message = "No existing base strategy version to parent a draft. Create a baseline version through Strategies/Strategy Lab first; no version was auto-created."; revision++ }
+            return null
+        }
+        val existing = versionStore.all().map { it.versionId }.toSet()
+        val version = if (newVersion.isNotBlank()) newVersion else {
+            var n = 1
+            var candidate = "v4draft-$n"
+            while ("${parent.strategyId}@$candidate" in existing) { n++; candidate = "v4draft-$n" }
+            candidate
+        }
+        val result = BoundedStrategyOptimizer.createDraftCandidate(versionStore, parent, report, version, nowMs())
+        publish {
+            message = when (result) {
+                is VersionStoreResult.Ok -> "Created NEW immutable draft ${result.record.versionId} from ${parent.versionId}; state=${result.record.state}; NOT promoted. Human approval remains required."
+                is VersionStoreResult.Error -> "V4 draft not created: ${result.code} — ${result.message}"
+                else -> "V4 draft request completed."
+            }
+            revision++
+        }
+        return result
+    }
+
+    fun updateV4TimelineFilter(kind: String) {
+        publish { v4TimelineFilter = kind; revision++ }
+    }
+
+    fun updateV4TraceFilter(state: String) {
+        publish { v4TraceFilter = state; revision++ }
+    }
+
+    fun updateV4SpecialistFilter(status: String) {
+        publish { v4SpecialistFilter = status; revision++ }
+    }
+
+    fun updateV4MemoryCategoryFilter(category: String) {
+        publish { v4MemoryCategoryFilter = category; v4MemorySearchResult = computeV4MemorySearch(); revision++ }
+    }
+
+    fun updateV4MemorySymbolFilter(symbol: String) {
+        publish { v4MemorySymbolFilter = symbol; v4MemorySearchResult = computeV4MemorySearch(); revision++ }
+    }
+
+    fun updateV4MemoryTimeframeFilter(timeframe: String) {
+        publish { v4MemoryTimeframeFilter = timeframe; v4MemorySearchResult = computeV4MemorySearch(); revision++ }
+    }
+
+    fun updateV4MemoryRegimeFilter(regime: String) {
+        publish { v4MemoryRegimeFilter = regime; v4MemorySearchResult = computeV4MemorySearch(); revision++ }
+    }
+
+    fun updateV4MemoryStrategyFilter(strategyVersion: String) {
+        publish { v4MemoryStrategyFilter = strategyVersion; v4MemorySearchResult = computeV4MemorySearch(); revision++ }
+    }
+
+    fun updateV4MemoryVerificationFilter(verificationState: String) {
+        publish { v4MemoryVerificationFilter = verificationState; v4MemorySearchResult = computeV4MemorySearch(); revision++ }
+    }
+
+    fun updateV4MemoryTextFilter(text: String) {
+        publish { v4MemoryTextFilter = text; v4MemorySearchResult = computeV4MemorySearch(); revision++ }
     }
 
     fun setP23PaperTradingEnabled(enabled: Boolean): Boolean {

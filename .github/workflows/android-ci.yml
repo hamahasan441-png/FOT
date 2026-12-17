@@ -8,9 +8,11 @@ on:
       - feat/p2-1-chart-first-quant-terminal
       - feat/p2-2-autonomous-quant-intelligence
       - feat/p2-3-quant-ai-market-data-infrastructure
+      - feat/v4-agent-intelligence
   pull_request:
     branches:
       - main
+      - feat/v3-intelligence-evolution
   workflow_dispatch:
 
 permissions:
@@ -72,10 +74,12 @@ jobs:
           python3 tools/phase21/scan_phase21.py
           python3 tools/phase22/scan_phase22.py
           python3 tools/phase23/scan_phase23.py
+          python3 tools/phase24/scan_phase24.py
           python3 tools/phase2/verify_artifacts.py
           python3 tools/phase21/verify_artifacts.py
           python3 tools/phase22/verify_artifacts.py
           python3 tools/phase23/verify_artifacts.py
+          python3 tools/phase24/verify_artifacts.py
           if [ -f fot-p1/tools/validate_p1.py ]; then python3 fot-p1/tools/validate_p1.py; fi
 
       - name: P2.3 Python service tests (Dukascopy BI5 ingestor, VectorBT worker mock mode)
@@ -125,3 +129,4 @@ jobs:
             fot-p2.1/visual/
             fot-p2.2/visual/
             fot-p2.3/
+            fot-v4/
