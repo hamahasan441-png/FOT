@@ -186,7 +186,7 @@ class AiIntelligenceEngine(private val logLimit: Int = 300) {
             riskState == "UNKNOWN" -> "WAIT_UNKNOWN_RISK"
             criticVerdict == "REJECT" -> "WAIT_CRITIC_REJECTED"
             riskState == "PASS" -> "ENTER_SIMULATED_PAPER"
-            riskState == "WARNING" -> "ENTER_SIMULATED_PAPER_WITH_WARNING"
+            riskState == "WARNING" -> "WARNING_REQUIRES_POLICY_OPT_IN"
             else -> "WAIT"
         }
         val summary = "Final Decision Engine (simulation only): $decision. risk_state=$riskState, critic_verdict=$criticVerdict. UNKNOWN risk is never PASS; no real-money or brokerage action is possible."

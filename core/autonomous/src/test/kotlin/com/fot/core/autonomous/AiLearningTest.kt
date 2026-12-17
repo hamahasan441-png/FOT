@@ -354,7 +354,7 @@ class AiLearningTest {
         assertTrue(finalDecision("BLOCKED", "APPROVE").summary.contains("AVOID_BLOCKED"))
         assertTrue(finalDecision("PASS", "REJECT").summary.contains("WAIT_CRITIC_REJECTED"))
         assertTrue(finalDecision("PASS", "APPROVE").summary.contains("ENTER_SIMULATED_PAPER"))
-        assertTrue(finalDecision("WARNING", "APPROVE").summary.contains("ENTER_SIMULATED_PAPER_WITH_WARNING"))
+        assertTrue(finalDecision("WARNING", "APPROVE").summary.contains("WARNING_REQUIRES_POLICY_OPT_IN"))
         assertTrue(finalDecision("PASS", "APPROVE").warnings.any { it.contains("No brokerage order", ignoreCase = true) })
 
         // Logs are bounded and recorded for every execution.
@@ -756,6 +756,54 @@ class AiLearningTest {
         assertNotNull(corrupt.lastLoadWarning)
         assertTrue(corrupt.all().isEmpty())
         assertNull(corrupt.activeVersionId(base.id))
+    }
+
+    @Test fun promoted_snapshot_preserves_evidence_risk_policy_version() {
+        val dir = P22TestFixtures.tempDir()
+        val file = java.io.File(dir, "versions-policy.json")
+        val store = StrategyVersionStore(file) { now }
+        val base = ResearchStrategyFactory.baseTrend()
+        val candidate = base.copy(version = "2.2.2-r04-test")
+        val versionId = (store.createDraftVersion(candidate, "R-04 policy version preservation", listOf("Test policy evidence version"), nowMs = now) as VersionStoreResult.Ok).record.versionId
+        store.submitCandidate(versionId, now)
+        store.recordBacktest(versionId, EvidenceRef("BACKTEST", "bt-r04", "Backtest passed", true, "PASSED", createdAtEpochMs = now), now)
+        store.recordWalkForward(versionId, EvidenceRef("WALK_FORWARD", "wf-r04", "WF supported", true, "RESEARCH_SUPPORTED", createdAtEpochMs = now), now)
+        store.recordOutOfSample(versionId, EvidenceRef("OUT_OF_SAMPLE", "oos-r04", "OOS passed", true, "PASSED", createdAtEpochMs = now), now)
+        store.recordPaperForward(versionId, EvidenceRef("PAPER_FORWARD", "pf-r04", "Paper forward passed", true, "PASSED", createdAtEpochMs = now), now)
+        val riskEvidence = EvidenceRef(
+            kind = "RISK_VALIDATION",
+            refId = "risk-r04",
+            summary = "Risk review produced under 2.2.1 policy",
+            passed = true,
+            verdict = "PASSED",
+            reproducibleRef = "risk://fot-risk-engine-2.2.1/run-r04",
+            createdAtEpochMs = now,
+            policyVersion = "fot-risk-engine-2.2.1",
+        )
+        assertTrue(store.recordRiskReview(versionId, riskEvidence, now) is VersionStoreResult.Ok)
+        store.recordCriticReview(versionId, EvidenceRef("CRITIC_REVIEW", "critic-r04", "Approved", true, "APPROVE", createdAtEpochMs = now), now)
+        store.submitForHumanApproval(versionId, OwnerApproval("owner-r04", now, "R04-APPROVAL"), now)
+        assertTrue(store.promoteApprovedVersion(versionId, StrategyVersionStore.PROMOTE_CONFIRMATION, now) is VersionStoreResult.Ok)
+        val snapshot = store.promotedDefinitionSnapshot(versionId)!!
+        assertEquals("fot-risk-engine-2.2.1", snapshot.riskValidation!!.policyVersion)
+        assertTrue(RiskEngine.POLICY_VERSION != snapshot.riskValidation!!.policyVersion)
+        val reloaded = StrategyVersionStore(file) { now }
+        assertEquals("fot-risk-engine-2.2.1", reloaded.promotedDefinitionSnapshot(versionId)!!.riskValidation!!.policyVersion)
+        assertTrue(reloaded.verifyIntegrity().isEmpty())
+
+        // Legacy evidence without explicit policyVersion parses the version from the risk ref.
+        val legacyVersion = base.copy(version = "2.2.2-r04-legacy")
+        val legacyId = (store.createDraftVersion(legacyVersion, "Legacy evidence ref", listOf("Legacy risk ref"), nowMs = now) as VersionStoreResult.Ok).record.versionId
+        store.submitCandidate(legacyId, now)
+        store.recordBacktest(legacyId, EvidenceRef("BACKTEST", "bt-legacy", "Backtest passed", true, "PASSED", createdAtEpochMs = now), now)
+        store.recordWalkForward(legacyId, EvidenceRef("WALK_FORWARD", "wf-legacy", "WF supported", true, "RESEARCH_SUPPORTED", createdAtEpochMs = now), now)
+        store.recordOutOfSample(legacyId, EvidenceRef("OUT_OF_SAMPLE", "oos-legacy", "OOS passed", true, "PASSED", createdAtEpochMs = now), now)
+        store.recordPaperForward(legacyId, EvidenceRef("PAPER_FORWARD", "pf-legacy", "Paper forward passed", true, "PASSED", createdAtEpochMs = now), now)
+        store.recordRiskReview(legacyId, EvidenceRef("RISK_VALIDATION", "risk-legacy", "Legacy risk", true, "PASSED", reproducibleRef = "risk://fot-risk-engine-2.2.0/run-old", createdAtEpochMs = now), now)
+        store.recordCriticReview(legacyId, EvidenceRef("CRITIC_REVIEW", "critic-legacy", "Approved", true, "APPROVE", createdAtEpochMs = now), now)
+        store.submitForHumanApproval(legacyId, OwnerApproval("owner-legacy", now, "LEGACY-APPROVAL"), now)
+        assertTrue(store.promoteApprovedVersion(legacyId, StrategyVersionStore.PROMOTE_CONFIRMATION, now) is VersionStoreResult.Ok)
+        assertEquals("fot-risk-engine-2.2.0", store.promotedDefinitionSnapshot(legacyId)!!.riskValidation!!.policyVersion)
     }
 
     private fun promoteSeedStrategy(store: StrategyVersionStore, base: StrategyDefinition, version: String = "1.0.0-active-seed"): String {

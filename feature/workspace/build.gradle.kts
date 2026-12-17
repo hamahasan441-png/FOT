@@ -37,6 +37,7 @@ dependencies {
     implementation(project(":core:charts"))
     implementation(project(":core:indicators"))
     implementation(project(":core:strategy"))
+    implementation(project(":core:autonomous"))
     implementation(project(":core:marketdata"))
     implementation(project(":core:intelligence"))
     implementation(project(":core:fixtures"))

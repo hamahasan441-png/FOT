@@ -226,4 +226,104 @@ class ChartTemplatesTest {
         assertNotNull(broken.lastLoadWarning)
         dir.deleteRecursively()
     }
+
+    @Test
+    fun legacyFlatTemplateStoreIsMigratedToUserTemplate() {
+        val dir = Files.createTempDirectory("fot-templates-legacy-store").toFile()
+        val file = File(dir, "templates.json")
+        file.writeText("{\"id\":\"legacy.flat\",\"name\":\"Legacy Flat\",\"chartType\":\"LINE\",\"symbol\":\"XAUUSD\",\"timeframe\":\"4H\"}")
+        val repo = ChartTemplateRepository(file) { 100L }
+        assertNotNull(repo.lastLoadWarning)
+        val migrated = repo.find("legacy.flat")
+        assertNotNull(migrated)
+        assertFalse(migrated!!.isBuiltIn)
+        assertEquals("Legacy Flat", migrated.name)
+        assertEquals("XAUUSD", migrated.chart.defaultSymbol)
+        assertEquals("4H", migrated.chart.defaultTimeframe)
+        assertEquals(5, repo.builtIns().size)
+        assertTrue(repo.createFrom("Second User") is TemplateOutcome.Ok)
+        val reloaded = ChartTemplateRepository(file) { 200L }
+        assertNotNull(reloaded.find("legacy.flat"))
+        assertEquals(2, reloaded.userTemplates().size)
+        dir.deleteRecursively()
+    }
+
+    @Test
+    fun corruptTemplateStoreIsBackedUpBeforeAnyOverwrite() {
+        val dir = Files.createTempDirectory("fot-templates-backup").toFile()
+        val file = File(dir, "templates.json")
+        val repo = ChartTemplateRepository(file) { 100L }
+        val created = repo.createFrom("Keep My Layout", "User layout")
+        assertTrue(created is TemplateOutcome.Ok)
+        val user = (created as TemplateOutcome.Ok).value
+
+        val corruptText = "{ this is not valid template json"
+        file.writeText(corruptText)
+        val reloaded = ChartTemplateRepository(file) { 200L }
+        assertEquals(5, reloaded.builtIns().size)
+        assertTrue(reloaded.userTemplates().isEmpty())
+        assertNotNull(reloaded.lastLoadWarning)
+        val backupPath = reloaded.lastBackupPath
+        assertNotNull("corrupt file must be backed up", backupPath)
+        val backup = File(backupPath!!)
+        assertTrue(backup.exists())
+        assertEquals(corruptText, backup.readText())
+        assertTrue(backup.name.startsWith("templates.json.corrupt-"))
+
+        // The original file is still intact until a later write succeeds.
+        assertEquals(corruptText, file.readText())
+        val newUser = reloaded.createFrom("New Layout")
+        assertTrue(newUser is TemplateOutcome.Ok)
+        assertTrue(backup.exists())
+        assertEquals(corruptText, backup.readText())
+        assertNotNull(reloaded.find((newUser as TemplateOutcome.Ok).value.id))
+        assertNull(reloaded.find(user.id))
+        dir.deleteRecursively()
+    }
+
+    @Test
+    fun repositoryWriteFailureReturnsErrorAndRollsBackInMemoryState() {
+        val dir = Files.createTempDirectory("fot-templates-writefail").toFile()
+        val file = File(dir, "templates.json")
+        val repo = ChartTemplateRepository(file) { 100L }
+        val created = (repo.createFrom("Stable Layout", "Keep me") as TemplateOutcome.Ok).value
+        val before = repo.find(created.id)!!
+        val defaultBefore = repo.defaultTemplateId
+
+        // Block the temporary file path with a non-empty directory so temp write fails deterministically.
+        val tempBlocker = File(dir, "templates.json.tmp")
+        assertTrue(tempBlocker.mkdirs())
+        assertTrue(File(tempBlocker, "block").createNewFile())
+
+        val renameAttempt = repo.rename(created.id, "Should Not Persist")
+        assertTrue(renameAttempt is TemplateOutcome.Error)
+        assertEquals("PERSIST_FAILED", (renameAttempt as TemplateOutcome.Error).code)
+        assertEquals(before, repo.find(created.id))
+
+        val deleteAttempt = repo.delete(created.id, confirmed = true)
+        assertTrue(deleteAttempt is TemplateOutcome.Error)
+        assertEquals("PERSIST_FAILED", (deleteAttempt as TemplateOutcome.Error).code)
+        assertEquals(before, repo.find(created.id))
+
+        val duplicateAttempt = repo.duplicate(created.id, "Duplicate Should Fail")
+        assertTrue(duplicateAttempt is TemplateOutcome.Error)
+        assertEquals(1, repo.userTemplates().size)
+        assertEquals(before, repo.find(created.id))
+
+        val defaultAttempt = repo.setDefault("builtin.quant_flow")
+        assertTrue(defaultAttempt is TemplateOutcome.Error)
+        assertEquals(defaultBefore, repo.defaultTemplateId)
+
+        val restoreCount = repo.restoreDefaults()
+        assertEquals(0, restoreCount)
+        assertEquals(before, repo.find(created.id))
+
+        val exportedJson = (repo.exportTemplate(created.id) as TemplateOutcome.Ok<String>).value
+        val importAttempt = repo.importTemplate(exportedJson)
+        assertTrue(importAttempt is TemplateOutcome.Error)
+        assertEquals(1, repo.userTemplates().size)
+        assertNotNull(repo.lastPersistWarning)
+        tempBlocker.deleteRecursively()
+        dir.deleteRecursively()
+    }
 }

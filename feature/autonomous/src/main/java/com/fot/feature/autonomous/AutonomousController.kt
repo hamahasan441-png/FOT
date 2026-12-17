@@ -21,6 +21,7 @@ import com.fot.core.autonomous.execution.WalkForwardVariant
 import com.fot.core.autonomous.observer.HigherTimeframeSeries
 import com.fot.core.autonomous.orchestration.AutonomousOrchestrator
 import com.fot.core.autonomous.orchestration.CommandCenterSnapshot
+import com.fot.core.autonomous.paper.PaperRiskPolicy
 import com.fot.core.autonomous.paper.PaperTradingEngine
 import com.fot.core.autonomous.paper.PaperTradingStore
 import com.fot.core.autonomous.research.HypothesisEngine
@@ -78,7 +79,10 @@ class AutonomousController(
     val learningStore: LearningStore = LearningStore(if (persist) File(dir, "learning.json") else null, nowMs)
     val versionStore: StrategyVersionStore = StrategyVersionStore(if (persist) File(dir, "strategy_versions.json") else null, nowMs)
     val templateOs: TemplateOsService = TemplateOsService(terminal.templateRepo, if (persist) File(dir, "template_os.json") else null, nowMs)
+    /** Legacy single-session file kept read-only for migration; new/updated sessions use per-symbol/timeframe files. */
     val paperStore: PaperTradingStore = PaperTradingStore(if (persist) File(dir, "paper_session.json") else null)
+    private val paperArchiveStores = HashMap<String, PaperTradingStore>()
+    private var activePaperStore: PaperTradingStore? = null
 
     val orchestrator: AutonomousOrchestrator = AutonomousOrchestrator(
         clock = nowMs,
@@ -404,19 +408,46 @@ class AutonomousController(
 
     // ------------------------------------------------------------------ paper trading (simulated only)
 
+    private fun paperArchiveFile(symbol: String, timeframeLabel: String): File {
+        val safe = (symbol + "_" + timeframeLabel).lowercase().map { if (it.isLetterOrDigit() || it == '.' || it == '-' || it == '_') it else '_' }.joinToString("").take(48)
+        return File(dir, "paper_session_$safe.json")
+    }
+
+    private fun paperStoreFor(symbol: String, timeframeLabel: String): PaperTradingStore =
+        paperArchiveStores.getOrPut(symbol + "|" + timeframeLabel) {
+            PaperTradingStore(if (persist) paperArchiveFile(symbol, timeframeLabel) else null)
+        }
+
+    private fun activeTemplateIdentity(): Pair<String, String> {
+        val id = terminal.state.templateId
+        val version = terminal.templateById(id)?.let { "v${it.schemaVersion}" } ?: "v1"
+        return id to version
+    }
+
     fun startOrLoadPaperSession() {
         if (paperEngine == null) {
             val series = activeSeries()
-            val loaded = paperStore.load()
+            val archiveStore = paperStoreFor(series.symbol, series.timeframe.label)
+            activePaperStore = archiveStore
+            val archiveLoad = archiveStore.load()
+            val legacyLoad = if (archiveLoad.snapshot == null) paperStore.load() else com.fot.core.autonomous.paper.PaperEngineLoadResult(null, null)
+            val loaded = if (archiveLoad.snapshot != null || archiveLoad.warning != null) archiveLoad else legacyLoad
             val restored = loaded.snapshot?.takeIf {
                 it.symbol == series.symbol && it.timeframeLabel == series.timeframe.label
             }
             val mismatch = loaded.snapshot != null && restored == null
+            val activeTemplate = activeTemplateIdentity()
+            val engineTemplateId = restored?.templateId ?: activeTemplate.first
+            val engineTemplateVersion = restored?.templateVersion ?: activeTemplate.second
+            val migratedPolicy = PaperRiskPolicy.migrate(restored?.riskPolicy, PaperRiskPolicy()).policy
             val engine = orchestrator.createPaperEngine(
                 strategy = ResearchStrategyFactory.baseTrend(),
                 series = series,
+                templateId = engineTemplateId,
+                templateVersion = engineTemplateVersion,
+                riskPolicy = migratedPolicy,
                 restored = restored,
-                onSnapshot = { snapshot -> paperStore.save(snapshot) },
+                onSnapshot = { snapshot -> archiveStore.save(snapshot) },
             )
             paperEngine = engine
             val warning = loaded.warning
@@ -424,9 +455,9 @@ class AutonomousController(
             message = when {
                 warning != null -> "Paper session load warning: $warning. Started a fresh simulated session."
                 restoreWarning != null -> "Paper session load warning: $restoreWarning"
-                mismatch -> "Saved paper session was for ${loaded.snapshot!!.symbol} ${loaded.snapshot!!.timeframeLabel}, not ${series.symbol} ${series.timeframe.label}; started a fresh simulated session."
+                mismatch -> "Saved paper session was for ${loaded.snapshot!!.symbol} ${loaded.snapshot!!.timeframeLabel}, not ${series.symbol} ${series.timeframe.label}; it was preserved and a fresh simulated session was started."
                 restored != null -> "Restored simulated paper session at bar ${restored.nextBarIndex} (${restored.symbol} ${series.timeframe.label})."
-                else -> "Started a new simulated paper session on ${series.symbol} ${series.timeframe.label}. No real orders are sent."
+                else -> "No saved paper session for ${series.symbol} ${series.timeframe.label}; saved sessions are not overwritten. Started a fresh simulated paper session. No real orders are sent."
             }
         }
         orchestrator.recordPaperSummary(paperEngine?.summary())
@@ -475,12 +506,18 @@ class AutonomousController(
 
     fun paperReset() {
         val series = activeSeries()
+        val archiveStore = paperStoreFor(series.symbol, series.timeframe.label)
+        activePaperStore = archiveStore
+        val activeTemplate = activeTemplateIdentity()
         val fresh = orchestrator.createPaperEngine(
             strategy = ResearchStrategyFactory.baseTrend(),
             series = series,
-            onSnapshot = { snapshot -> paperStore.save(snapshot) },
+            templateId = activeTemplate.first,
+            templateVersion = activeTemplate.second,
+            riskPolicy = PaperRiskPolicy(),
+            onSnapshot = { snapshot -> archiveStore.save(snapshot) },
         )
-        paperStore.save(fresh.snapshot())
+        archiveStore.save(fresh.snapshot())
         paperEngine = fresh
         orchestrator.recordPaperSummary(fresh.summary())
         message = "Reset simulated paper session. All prior simulated records were cleared for this session."
@@ -534,6 +571,7 @@ class AutonomousController(
         versionStore.lastLoadWarning,
         templateOs.lastLoadWarning,
         paperStore.lastLoadWarning,
+        activePaperStore?.lastLoadWarning,
         paperEngine?.warnings?.lastOrNull(),
         terminal.sessionWarning,
     ).distinct()

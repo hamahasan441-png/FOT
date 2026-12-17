@@ -66,6 +66,61 @@ class P22HardeningControllerTest {
     }
 
     @Test
+    fun paperSessionBindsActiveTemplateAndPreservesArchivePerSymbolTimeframe() {
+        val dir = temp.newFolder()
+        val (terminal, c) = pair(dir)
+        assertTrue(terminal.applyTemplateById("builtin.ict_pro"))
+        terminal.notifyTemplatesChanged()
+        val template = terminal.templateById("builtin.ict_pro")!!
+        val initialPane = terminal.state.activePane()
+        c.startOrLoadPaperSession()
+        val first = c.paperEngine!!
+        assertEquals("builtin.ict_pro", first.snapshot().templateId)
+        assertEquals("v${template.schemaVersion}", first.snapshot().templateVersion)
+        assertTrue(first.riskPolicy.version == PaperRiskPolicy.CURRENT_VERSION)
+        c.paperStep()
+        val originalNextBar = c.paperEngine!!.nextBarIndex
+        assertTrue(originalNextBar > 0)
+
+        // Another symbol/timeframe gets its own fresh session and never overwrites the first archive.
+        terminal.updateActivePane(instrumentId = "NAS100", timeframeLabel = "4H")
+        val c2 = AutonomousController(filesDir = dir, terminal = terminal, persist = true)
+        c2.startOrLoadPaperSession()
+        assertNotNull(c2.paperEngine)
+        assertEquals("NAS100", c2.paperEngine!!.snapshot().symbol)
+        assertEquals(0, c2.paperEngine!!.nextBarIndex)
+        assertEquals("builtin.ict_pro", c2.paperEngine!!.snapshot().templateId)
+        c2.paperStep()
+        val secondNextBar = c2.paperEngine!!.nextBarIndex
+        assertTrue(secondNextBar > 0)
+
+        // Returning to the first symbol/timeframe restores its original position/progress.
+        terminal.updateActivePane(instrumentId = initialPane.instrumentId, timeframeLabel = initialPane.timeframeLabel)
+        val c3 = AutonomousController(filesDir = dir, terminal = terminal, persist = true)
+        c3.startOrLoadPaperSession()
+        assertEquals(originalNextBar, c3.paperEngine!!.nextBarIndex)
+        assertEquals("builtin.ict_pro", c3.paperEngine!!.snapshot().templateId)
+        assertTrue(c3.message.orEmpty().contains("Restored simulated paper session", ignoreCase = true))
+        assertTrue(dir.resolve("p2.2").listFiles().orEmpty().count { it.name.startsWith("paper_session_") && it.name != "paper_session.json" } >= 2)
+    }
+
+    @Test
+    fun corruptPaperArchiveIsReportedAsWarningWithoutCrashingRestore() {
+        val dir = temp.newFolder()
+        val (_, c) = pair(dir)
+        c.startOrLoadPaperSession()
+        c.paperStep()
+        val archive = dir.resolve("p2.2").listFiles().orEmpty().first { it.name.startsWith("paper_session_") && it.name != "paper_session.json" }
+        archive.writeText("{not valid json")
+        val c2 = AutonomousController(filesDir = dir, terminal = c.terminal, persist = true)
+        c2.startOrLoadPaperSession()
+        assertNotNull(c2.paperEngine)
+        assertTrue(c2.message.orEmpty().contains("Paper session load warning", ignoreCase = true))
+        assertTrue(c2.loadWarnings().any { it.contains("paper", ignoreCase = true) || it.isNotBlank() })
+        assertEquals(0, c2.paperEngine!!.nextBarIndex)
+    }
+
+    @Test
     fun orchestratorRunsFrozenHypothesisAndReportsActionErrors() {
         val (_, c) = pair(temp.newFolder())
         c.seedHypotheses()

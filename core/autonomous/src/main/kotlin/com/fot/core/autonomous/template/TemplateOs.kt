@@ -104,10 +104,44 @@ class TemplateOsService(
         lastLoadWarning = store?.lastLoadWarning
         aiDrafts = ArrayList(decoded.aiDrafts)
         history = ArrayList(decoded.history)
+        recoverUserTemplatesFromHistory()
         // Baseline history for existing user templates (idempotent).
         repository.userTemplates().forEach { t ->
             if (history.none { it.templateId == t.id }) {
                 appendSnapshot(t, "Baseline snapshot at Template OS load", "BASELINE", clock())
+            }
+        }
+    }
+
+    /** Restores missing user templates from the newest valid history snapshot without touching built-ins. */
+    private fun recoverUserTemplatesFromHistory() {
+        val candidates = history.mapIndexed { index, snapshot -> index to snapshot }
+            .sortedWith(compareByDescending<Pair<Int, TemplateVersionSnapshot>> { it.second.versionNumber }.thenByDescending { it.first })
+        val visited = HashSet<String>()
+        for ((_, snapshot) in candidates) {
+            val id = snapshot.templateId
+            if (!visited.add(id)) continue
+            if (id.startsWith("builtin.") || id.startsWith("ai.draft.")) continue
+            if (repository.find(id) != null) continue
+            val restored = snapshot.template.copy(
+                id = id,
+                isBuiltIn = false,
+                schemaVersion = ChartTemplateDefaults.CURRENT_SCHEMA_VERSION,
+            )
+            if (repository.validate(restored).isNotEmpty()) continue
+            when (val saved = repository.save(restored, allowBuiltInEdit = false)) {
+                is TemplateOutcome.Ok -> {
+                    lastLoadWarning = listOfNotNull(
+                        lastLoadWarning,
+                        "Recovered user template '$id' from Template OS history version ${snapshot.versionNumber}.",
+                    ).joinToString(" ")
+                }
+                is TemplateOutcome.Error -> {
+                    lastLoadWarning = listOfNotNull(
+                        lastLoadWarning,
+                        "Could not recover user template '$id' from history: ${saved.message}",
+                    ).joinToString(" ")
+                }
             }
         }
     }
@@ -130,7 +164,10 @@ class TemplateOsService(
     fun create(name: String, description: String = "", basedOnId: String? = null, nowMs: Long = 0L): TemplateOutcome<ChartTemplate> {
         val basedOn = basedOnId?.let { repository.find(it) ?: return TemplateOutcome.Error("NOT_FOUND", "Template '$basedOnId' does not exist") }
         val result = repository.createFrom(name = name, description = description, basedOn = basedOn)
-        if (result is TemplateOutcome.Ok) appendSnapshot(result.value, "Created from ${basedOnId ?: repository.defaultTemplateId}", "CREATE", now(nowMs))
+        if (result is TemplateOutcome.Ok && !appendSnapshot(result.value, "Created from ${basedOnId ?: repository.defaultTemplateId}", "CREATE", now(nowMs))) {
+            repository.delete(result.value.id, confirmed = true)
+            return TemplateOutcome.Error("PERSIST_FAILED", lastLoadWarning ?: "Template history could not be persisted")
+        }
         return result
     }
 
@@ -140,19 +177,31 @@ class TemplateOsService(
             return TemplateOutcome.Error("BUILTIN_READ_ONLY", "Built-in template '$id' is preserved; duplicate it to create a user template before editing")
         }
         val result = repository.update(id, transform)
-        if (result is TemplateOutcome.Ok) appendSnapshot(result.value, changeNote.ifBlank { "Edited template" }, "EDIT", now(nowMs))
+        if (result is TemplateOutcome.Ok && !appendSnapshot(result.value, changeNote.ifBlank { "Edited template" }, "EDIT", now(nowMs))) {
+            repository.save(current, allowBuiltInEdit = current.isBuiltIn, preserveTimestamps = true)
+            return TemplateOutcome.Error("PERSIST_FAILED", lastLoadWarning ?: "Template history could not be persisted")
+        }
         return result
     }
 
     fun duplicate(id: String, newName: String, nowMs: Long = 0L): TemplateOutcome<ChartTemplate> {
         val result = repository.duplicate(id, newName)
-        if (result is TemplateOutcome.Ok) appendSnapshot(result.value, "Duplicated from $id", "DUPLICATE", now(nowMs))
+        if (result is TemplateOutcome.Ok && !appendSnapshot(result.value, "Duplicated from $id", "DUPLICATE", now(nowMs))) {
+            repository.delete(result.value.id, confirmed = true)
+            return TemplateOutcome.Error("PERSIST_FAILED", lastLoadWarning ?: "Template history could not be persisted")
+        }
         return result
     }
 
     fun delete(id: String, confirmed: Boolean, nowMs: Long = 0L): TemplateOutcome<Unit> {
+        val current = repository.find(id)
+        val previousDefault = repository.defaultTemplateId
         val result = repository.delete(id, confirmed)
-        if (result is TemplateOutcome.Ok) appendSnapshotEvent(id, "Template deleted by user (history retained; undo can restore it)", "DELETE", now(nowMs))
+        if (result is TemplateOutcome.Ok && !appendSnapshotEvent(id, "Template deleted by user (history retained; undo can restore it)", "DELETE", now(nowMs))) {
+            if (current != null) repository.save(current, allowBuiltInEdit = false, preserveTimestamps = true)
+            repository.setDefault(previousDefault)
+            return TemplateOutcome.Error("PERSIST_FAILED", lastLoadWarning ?: "Template history could not be persisted")
+        }
         return result
     }
 
@@ -160,8 +209,21 @@ class TemplateOsService(
 
     /** Restores built-in factory defaults only; all user templates are preserved. */
     fun restoreDefaults(nowMs: Long = 0L): Int {
+        val previousBuiltIns = repository.builtIns()
+        val previousDefault = repository.defaultTemplateId
         val count = repository.restoreDefaults()
-        repository.builtIns().forEach { appendSnapshotEvent(it.id, "Built-in restored to factory defaults", "RESTORE_DEFAULT", now(nowMs)) }
+        if (count == 0) return 0
+        val historySizeBefore = history.size
+        var allOk = true
+        repository.builtIns().forEach {
+            if (!appendSnapshotEvent(it.id, "Built-in restored to factory defaults", "RESTORE_DEFAULT", now(nowMs))) allOk = false
+        }
+        if (!allOk) {
+            while (history.size > historySizeBefore) history.removeAt(history.lastIndex)
+            previousBuiltIns.forEach { repository.save(it, allowBuiltInEdit = true, preserveTimestamps = true) }
+            repository.setDefault(previousDefault)
+            return 0
+        }
         return count
     }
 
@@ -169,8 +231,9 @@ class TemplateOsService(
 
     fun importTemplate(jsonText: String, nowMs: Long = 0L): TemplateOutcome<ChartTemplate> {
         val result = repository.importTemplate(jsonText)
-        if (result is TemplateOutcome.Ok && !result.value.isBuiltIn) {
-            appendSnapshot(result.value, "Imported from JSON (schema migrated if needed)", "IMPORT", now(nowMs))
+        if (result is TemplateOutcome.Ok && !result.value.isBuiltIn && !appendSnapshot(result.value, "Imported from JSON (schema migrated if needed)", "IMPORT", now(nowMs))) {
+            repository.delete(result.value.id, confirmed = true)
+            return TemplateOutcome.Error("PERSIST_FAILED", lastLoadWarning ?: "Template history could not be persisted")
         }
         return result
     }
@@ -198,6 +261,7 @@ class TemplateOsService(
     }
 
     private fun restoreSnapshot(snapshot: TemplateVersionSnapshot, source: String, note: String, nowMs: Long): TemplateOutcome<ChartTemplate> {
+        val current = repository.find(snapshot.templateId)
         val restored = snapshot.template.copy(
             id = snapshot.templateId,
             isBuiltIn = false,
@@ -206,7 +270,11 @@ class TemplateOsService(
         val errors = repository.validate(restored)
         if (errors.isNotEmpty()) return TemplateOutcome.Error("INVALID_TEMPLATE", "Stored version failed validation: ${errors.joinToString("; ")}")
         val saved = repository.save(restored, allowBuiltInEdit = false)
-        if (saved is TemplateOutcome.Ok) appendSnapshot(saved.value, note, source, now(nowMs))
+        if (saved is TemplateOutcome.Ok && !appendSnapshot(saved.value, note, source, now(nowMs))) {
+            if (current == null) repository.delete(saved.value.id, confirmed = true)
+            else repository.save(current, allowBuiltInEdit = false, preserveTimestamps = true)
+            return TemplateOutcome.Error("PERSIST_FAILED", lastLoadWarning ?: "Template history could not be persisted")
+        }
         return saved
     }
 
@@ -224,7 +292,10 @@ class TemplateOsService(
             return TemplateOutcome.Error("DRAFT_EXISTS", "AI draft '${draft.id}' already exists; drafts are immutable, generate a new draft id")
         }
         if (aiDrafts.none { it.id == draft.id }) aiDrafts.add(draft)
-        lastLoadWarning = if (persist()) lastLoadWarning else "Template OS state could not be persisted."
+        if (!persist()) {
+            aiDrafts.removeAll { it.id == draft.id }
+            return TemplateOutcome.Error("PERSIST_FAILED", lastLoadWarning ?: "AI draft could not be saved")
+        }
         return TemplateOutcome.Ok(draft)
     }
 
@@ -244,52 +315,70 @@ class TemplateOsService(
         )
         if (created is TemplateOutcome.Error) return created
         val result = created as TemplateOutcome.Ok
+        val draftIndex = aiDrafts.indexOfFirst { it.id == draftId }
         val updated = draft.copy(status = "APPLIED", appliedTemplateId = result.value.id)
-        aiDrafts[aiDrafts.indexOfFirst { it.id == draftId }] = updated
-        appendSnapshot(result.value, "Applied from AI draft ${draft.id} with explicit user confirmation", "AI_DRAFT_APPLY", now(nowMs))
-        persist()
+        val historySizeBefore = history.size
+        aiDrafts[draftIndex] = updated
+        val snapshotOk = appendSnapshot(result.value, "Applied from AI draft ${draft.id} with explicit user confirmation", "AI_DRAFT_APPLY", now(nowMs))
+        if (!snapshotOk || !persist()) {
+            while (history.size > historySizeBefore) history.removeAt(history.lastIndex)
+            aiDrafts[draftIndex] = draft
+            repository.delete(result.value.id, confirmed = true)
+            return TemplateOutcome.Error("PERSIST_FAILED", lastLoadWarning ?: "Applied AI draft could not be persisted")
+        }
         return result
     }
 
     fun discardAiDraft(draftId: String): Boolean {
-        val removed = aiDrafts.removeAll { it.id == draftId }
-        if (removed) persist()
-        return removed
+        val index = aiDrafts.indexOfFirst { it.id == draftId }
+        if (index < 0) return false
+        val removed = aiDrafts.removeAt(index)
+        if (!persist()) {
+            aiDrafts.add(index, removed)
+            return false
+        }
+        return true
     }
 
-    private fun appendSnapshot(template: ChartTemplate, note: String, source: String, atMs: Long) {
-        if (template.isBuiltIn) return
+    private fun appendSnapshot(template: ChartTemplate, note: String, source: String, atMs: Long): Boolean {
+        if (template.isBuiltIn) return true
         val existingCount = history.count { it.templateId == template.id }
         val versionNumber = existingCount + 1
-        history.add(
-            TemplateVersionSnapshot(
-                versionId = "${template.id}#v$versionNumber",
-                templateId = template.id,
-                versionNumber = versionNumber,
-                template = template,
-                createdAtEpochMs = atMs,
-                changeNote = note,
-                source = source,
-            ),
+        val snapshot = TemplateVersionSnapshot(
+            versionId = "${template.id}#v$versionNumber",
+            templateId = template.id,
+            versionNumber = versionNumber,
+            template = template,
+            createdAtEpochMs = atMs,
+            changeNote = note,
+            source = source,
         )
-        persist()
+        history.add(snapshot)
+        if (!persist()) {
+            history.remove(snapshot)
+            return false
+        }
+        return true
     }
 
-    private fun appendSnapshotEvent(templateId: String, note: String, source: String, atMs: Long) {
+    private fun appendSnapshotEvent(templateId: String, note: String, source: String, atMs: Long): Boolean {
         val existingCount = history.count { it.templateId == templateId }
-        val template = repository.find(templateId) ?: history.lastOrNull { it.templateId == templateId }?.template ?: return
-        history.add(
-            TemplateVersionSnapshot(
-                versionId = "$templateId#ev${existingCount + 1}",
-                templateId = templateId,
-                versionNumber = existingCount + 1,
-                template = template,
-                createdAtEpochMs = atMs,
-                changeNote = note,
-                source = source,
-            ),
+        val template = repository.find(templateId) ?: history.lastOrNull { it.templateId == templateId }?.template ?: return true
+        val snapshot = TemplateVersionSnapshot(
+            versionId = "$templateId#ev${existingCount + 1}",
+            templateId = templateId,
+            versionNumber = existingCount + 1,
+            template = template,
+            createdAtEpochMs = atMs,
+            changeNote = note,
+            source = source,
         )
-        persist()
+        history.add(snapshot)
+        if (!persist()) {
+            history.remove(snapshot)
+            return false
+        }
+        return true
     }
 
     private fun persist(): Boolean {

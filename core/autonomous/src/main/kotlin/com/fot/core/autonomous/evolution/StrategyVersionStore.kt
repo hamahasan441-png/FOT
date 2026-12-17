@@ -30,6 +30,8 @@ data class EvidenceRef(
     val reproducibleRef: String = "",
     val createdAtEpochMs: Long = 0L,
     val syntheticResearchOnly: Boolean = true,
+    /** Policy version captured when risk validation evidence was produced. */
+    val policyVersion: String? = null,
 )
 
 @Serializable
@@ -364,7 +366,12 @@ class StrategyVersionStore(
             ownerApproval = approval,
             rollbackVersionId = rollback,
             testReports = reports,
-            riskValidation = risk?.let { RiskValidationRecord(passed = true, policyVersion = RiskEngine.POLICY_VERSION, checkedAtEpochMs = it.createdAtEpochMs, notes = it.summary) },
+            riskValidation = risk?.let {
+                val evidencePolicy = it.policyVersion?.takeIf { v -> v.isNotBlank() }
+                    ?: it.reproducibleRef.removePrefix("risk://").substringBefore('/').takeIf { v -> v.startsWith("fot-risk-engine-") }
+                    ?: RiskEngine.POLICY_VERSION
+                RiskValidationRecord(passed = true, policyVersion = evidencePolicy, checkedAtEpochMs = it.createdAtEpochMs, notes = it.summary)
+            },
         )
     }
 
