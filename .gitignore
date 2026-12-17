@@ -26,6 +26,11 @@ captures/
 keystore.properties
 google-services.json
 
+# Python
+__pycache__/
+*.pyc
+.venv/
+
 # Local tool output
 /tmp/
 /tools-output/

@@ -1,0 +1,16 @@
+# FOT Dukascopy historical ingestor (Stage A)
+
+Offline-first BI5 decoder and chunked ingestion pipeline. Standard library only for offline use.
+
+- `bi5.py`: BI5 LZMA decoding for ticks (20-byte records `>IIIff`: hour-offset timeMs, ask, bid, askVol, bidVol; requires `hour_start_ms` anchor for UTC epoch) and candles (24-byte records `>IIIIIf`: timeSec, open, close, low, high, volume). Explicit price scale (100000 FX, 1000 JPY/metals).
+- `ingestor.py`: chunk specs, bounded retries, resume from manifest, SHA-256 checksums, atomic JSON and CSV normalized outputs, optional Parquet output when `pyarrow` is installed (otherwise manifest note `NOT_CONFIGURED`, JSON/CSV remain available), UTC normalization, data-quality manifest (gaps, duplicates, out-of-order, invalid rows).
+- Network sources (`https://`, `s3://`) are hard-gated by `FOT_DUKASCOPY_LICENSE_CONFIRMED=YES` after written license confirmation. No undocumented endpoints are scraped.
+
+Run tests:
+
+```
+cd services/dukascopy_ingestor
+python3 -m unittest discover -s tests -v
+```
+
+Status: offline decode/ingest IMPLEMENTED and tested; network ingestion BLOCKED by Dukascopy license/EULA; JForex live NOT CONFIGURED (see `fot-p2.3/06_DUKASCOPY_INTEGRATION.md`).

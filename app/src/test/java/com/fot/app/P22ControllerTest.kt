@@ -35,9 +35,9 @@ class P22ControllerTest {
     }
 
     @Test
-    fun fourModesShareOneChartStateAndNineDestinationsAreSelectable() {
+    fun fourModesShareOneChartStateAndTenDestinationsAreSelectable() {
         val (terminal, c) = pair(persist = false)
-        assertEquals(9, QuantDestination.entries.size)
+        assertEquals(10, QuantDestination.entries.size)
         assertEquals(4, QuantMode.entries.size)
         assertEquals(QuantDestination.LIVE_CHART, c.destination)
         assertEquals(QuantMode.WORKSPACE, c.mode)

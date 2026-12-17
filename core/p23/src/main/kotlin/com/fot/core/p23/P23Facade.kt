@@ -1,0 +1,735 @@
+package com.fot.core.p23
+
+import com.fot.core.autonomous.ai.RiskEngine
+import com.fot.core.autonomous.ai.RiskInput
+import com.fot.core.autonomous.ai.RiskState
+import com.fot.core.autonomous.execution.BacktestLabEngine
+import com.fot.core.autonomous.execution.BacktestLabReport
+import com.fot.core.autonomous.execution.BacktestLabRequest
+import com.fot.core.autonomous.execution.ExecutionCosts
+import com.fot.core.autonomous.execution.MarketSeries
+import com.fot.core.autonomous.research.ResearchStrategyFactory
+import com.fot.core.common.Secret
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import com.fot.core.indicators.IndicatorInput
+import com.fot.core.indicators.IndicatorRegistry
+import com.fot.core.model.AssetClass
+import com.fot.core.model.Candle
+import com.fot.core.model.Direction
+import com.fot.core.model.Timeframe
+import com.fot.core.p23.agent.AgentToolCall
+import com.fot.core.p23.agent.AgentToolRegistry
+import com.fot.core.p23.agent.MemoryRecordResult
+import com.fot.core.p23.agent.ResearchMemoryCategory
+import com.fot.core.p23.agent.ResearchMemoryEntry
+import com.fot.core.p23.agent.ResearchMemoryStore
+import com.fot.core.p23.agent.ResearchRunCard
+import com.fot.core.p23.agent.ToolDescriptor
+import com.fot.core.p23.agent.ToolExecutor
+import com.fot.core.p23.ai.AiAuditBuilder
+import com.fot.core.p23.ai.AiExecutionError
+import com.fot.core.p23.ai.AiExecutionRequest
+import com.fot.core.p23.ai.AiExecutionResult
+import com.fot.core.p23.ai.AiExecutionStatus
+import com.fot.core.p23.ai.AiGatewayClient
+import com.fot.core.p23.ai.AiUsage
+import com.fot.core.p23.ai.GatewayHealthPayload
+import com.fot.core.p23.ai.InMemoryAiAuditSink
+import com.fot.core.p23.ai.ModelCapability
+import com.fot.core.p23.ai.ModelCapabilityRegistry
+import com.fot.core.p23.ai.ModelExecutionPolicy
+import com.fot.core.p23.ai.ModelRouter
+import com.fot.core.p23.ai.NotConfiguredGatewayClient
+import com.fot.core.p23.ai.P23GatewayHttpClient
+import com.fot.core.p23.ai.PrivacyApplied
+import com.fot.core.p23.ai.ProviderHealthMonitor
+import com.fot.core.p23.ai.RemoteCallResult
+import com.fot.core.p23.ai.RequestBudget
+import com.fot.core.p23.ai.StructuredOutputValidator
+import com.fot.core.p23.ai.StructuredValidation
+import com.fot.core.p23.ai.TokenCostMonitor
+import com.fot.core.p23.common.Hashing
+import com.fot.core.p23.common.IntegrationStatus
+import com.fot.core.p23.common.StatusEvidence
+import com.fot.core.p23.common.StatusRegistry
+import com.fot.core.p23.integrity.IntegrityGuardian
+import com.fot.core.p23.marketdata.CanonicalDataset
+import com.fot.core.p23.marketdata.CrossProviderComparison
+import com.fot.core.p23.marketdata.DataQualityState
+import com.fot.core.p23.marketdata.InstrumentMappingRegistry
+import com.fot.core.p23.marketdata.LegacyMarketDataBridge
+import com.fot.core.p23.marketdata.MarketDataProvider
+import com.fot.core.p23.marketdata.MarketDataRouter
+import com.fot.core.p23.marketdata.ProviderDescriptor
+import com.fot.core.p23.marketdata.ProviderHealth
+import com.fot.core.p23.marketdata.RoutedResult
+import com.fot.core.p23.marketdata.SyntheticLegacyProvider
+import com.fot.core.p23.marketdata.UnconfiguredProvider
+import com.fot.core.p23.research.VectorBtAdapter
+import com.fot.core.p23.research.VectorBtParityComparator
+import com.fot.core.p23.research.VectorBtParityComparator.compare
+import com.fot.core.p23.research.ResearchDataset
+import com.fot.core.p23.research.ResearchExecutionRequest
+import com.fot.core.p23.research.ResearchExecutionResult
+import com.fot.core.p23.research.ParityReport
+import com.fot.core.p23.research.ResearchStatus
+import com.fot.core.p23.research.VectorBtWorkerProvider
+import com.fot.core.p23.storage.P23JsonStore
+import com.fot.core.p23.storage.StoreLoadResult
+import kotlinx.serialization.Serializable
+import java.io.File
+
+@Serializable
+data class P23PersistedConfig(
+    val schemaVersion: Int = 1,
+    val gatewayBaseUrl: String = "",
+    val paperTradingEnabled: Boolean = true,
+    val preferredProviders: Map<String, String> = emptyMap(),
+)
+
+class P23ToolBackend {
+    var currentSeries: () -> MarketSeries? = { null }
+    var paperPositionSummary: () -> String = { "No simulated paper session loaded." }
+    var learningSummary: () -> String = { "No persisted learning records yet." }
+    var paperTradingEnabled: () -> Boolean = { true }
+    val proposedLayers = ArrayList<String>()
+    val proposedDrafts = ArrayList<String>()
+}
+
+/**
+ * P2.3 facade: one coherent integration surface for canonical market data routing, AI gateway
+ * client/budget/audit, VectorBT research adapter, agent tool registry, Run Cards, research
+ * memory, integrity controls and honest integration statuses. All external providers remain
+ * NOT_CONFIGURED/BLOCKED until real configuration and connection evidence exist; nothing in
+ * this class can send a real order.
+ */
+class P23Facade(
+    filesDir: File?,
+    private val nowMs: () -> Long = { System.currentTimeMillis() },
+    private val persist: Boolean = filesDir != null,
+    syntheticSeries: (String, Timeframe, Int) -> List<Candle> = { _, _, _ -> emptyList() },
+    private val gatewayClientFactory: (String, Secret<String>?) -> AiGatewayClient = { url, token -> P23GatewayHttpClient(url, token, clock = nowMs) },
+    val toolBackend: P23ToolBackend = P23ToolBackend(),
+) {
+    private val dir: File = File(filesDir ?: File(System.getProperty("java.io.tmpdir"), "fot-p23-inmemory"), "p2.3").apply { if (persist) mkdirs() }
+    private val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true; encodeDefaults = true }
+
+    private val configStore: P23JsonStore<P23PersistedConfig>? = if (persist && filesDir != null) {
+        P23JsonStore(File(dir, "p23_config.json"), P23PersistedConfig.serializer(), 1, nowMs = nowMs)
+    } else null
+    var config: P23PersistedConfig = P23PersistedConfig()
+        private set
+    val loadWarnings: MutableList<String> = ArrayList()
+
+    val memoryStore: ResearchMemoryStore = ResearchMemoryStore(
+        file = if (persist && filesDir != null) File(dir, "research_memory.json") else null,
+        nowMs = nowMs,
+    )
+    val integrityGuardian: IntegrityGuardian = IntegrityGuardian(quarantineDir = if (persist && filesDir != null) File(dir, "quarantine") else null, nowMs = nowMs)
+
+    val statusRegistry: StatusRegistry = StatusRegistry()
+    val providerHealthMonitor = ProviderHealthMonitor()
+    val modelCapabilities = ModelCapabilityRegistry()
+    val budget = RequestBudget(clock = nowMs)
+    val tokenCostMonitor = TokenCostMonitor(nowMs)
+    val aiAuditSink = InMemoryAiAuditSink()
+
+    private val dukascopyProvider: MarketDataProvider = UnconfiguredProvider(
+        providerId = "dukascopy",
+        descriptor = ProviderDescriptor(
+            providerId = "dukascopy",
+            displayName = "Dukascopy Forex historical/live",
+            assetClasses = setOf(AssetClass.FX, AssetClass.METAL),
+            supportsHistoricalCandles = true,
+            supportsStreaming = true,
+            supportsTicks = true,
+            supportsBidAsk = true,
+            supportsOrderBook = false,
+            volumeSemantics = "Broker tick volume (not centralized exchange volume)",
+            licenseNote = "Dukascopy EULA/licensing requires confirmation; JForex live requires authorized credentials. No scraping.",
+            priority = 20,
+        ),
+        detail = "BLOCKED: Dukascopy network ingestion needs written license confirmation; JForex live needs authorized account. Offline BI5 decoder/ingestor is implemented in services/dukascopy_ingestor.",
+        blocked = true,
+    )
+    private val bitfinexProvider: MarketDataProvider = UnconfiguredProvider(
+        providerId = "bitfinex",
+        descriptor = ProviderDescriptor(
+            providerId = "bitfinex",
+            displayName = "Bitfinex Crypto public market data",
+            assetClasses = setOf(AssetClass.CRYPTO),
+            supportsHistoricalCandles = true,
+            supportsStreaming = true,
+            supportsTicks = true,
+            supportsBidAsk = true,
+            supportsOrderBook = true,
+            volumeSemantics = "Centralized exchange volume (Bitfinex)",
+            licenseNote = "Public market data only; no API credentials required for public endpoints. Adapter code MIT (bitfinex-api-go).",
+            priority = 10,
+        ),
+        detail = "NOT CONFIGURED: Go public market-data adapter is implemented in services/bitfinex_adapter; no live connection has been configured or verified in this runtime.",
+    )
+    val syntheticProvider: MarketDataProvider = SyntheticLegacyProvider(syntheticSeries, nowMs)
+
+    val marketDataRouter: MarketDataRouter = MarketDataRouter(
+        providers = listOf(syntheticProvider, dukascopyProvider, bitfinexProvider),
+        clock = nowMs,
+        allowAutomaticFallback = false,
+    )
+
+    val toolRegistry = AgentToolRegistry()
+
+    private var gatewayClient: AiGatewayClient = NotConfiguredGatewayClient
+    private var gatewayToken: Secret<String>? = null
+    var latestGatewayHealth: GatewayHealthPayload? = null
+        private set
+    var gatewayLastError: String? = null
+        private set
+    private val agentActivityLog = ArrayList<String>()
+
+    val toolExecutor: ToolExecutor = ToolExecutor { call: AgentToolCall, _: ToolDescriptor ->
+        when (call.toolName) {
+            "GetMarketSnapshot" -> {
+                val series = toolBackend.currentSeries() ?: error("No active chart series is available.")
+                val dataset = validateSeries(series, nowMs())
+                mapOf(
+                    "symbol" to series.symbol,
+                    "timeframe" to series.timeframe.label,
+                    "providerId" to dataset.providerId,
+                    "feedId" to dataset.feedId,
+                    "quality" to dataset.quality.label,
+                    "candles" to dataset.candles.size.toString(),
+                    "synthetic" to dataset.isSynthetic.toString(),
+                    "provenance" to dataset.provenance.sourceRef,
+                    "issues" to dataset.qualityReport.issues.joinToString("; ").ifBlank { "none" },
+                )
+            }
+            "GetHistoricalCandles" -> {
+                val series = toolBackend.currentSeries() ?: error("No active chart series is available.")
+                val dataset = validateSeries(series, nowMs())
+                mapOf(
+                    "symbol" to dataset.symbol,
+                    "timeframe" to dataset.timeframe.label,
+                    "providerId" to dataset.providerId,
+                    "quality" to dataset.quality.label,
+                    "candles" to dataset.candles.size.toString(),
+                    "dataFingerprint" to VectorBtAdapter.datasetFingerprint(dataset.candles, dataset.timeframe.minutes),
+                )
+            }
+            "InspectSpread" -> mapOf(
+                "status" to "NOT_CONFIGURED",
+                "detail" to "Synthetic demo provider supplies no bid/ask; spread is never fabricated. Bitfinex/Dukascopy are NOT CONFIGURED/BLOCKED.",
+            )
+            "GetOrderBook" -> mapOf(
+                "status" to "NOT_CONFIGURED",
+                "detail" to "No complete order-book provider is configured. OTC Forex has no centralized order book. Bitfinex public order book adapter is not connected.",
+            )
+            "InspectRiskPolicy" -> mapOf(
+                "policyVersion" to RiskEngine.POLICY_VERSION,
+                "maxRiskPerTradePct" to "1.0 (paper policy default)",
+                "maxDailyLossPct" to "2.0",
+                "maxDrawdownPct" to "10.0",
+                "minRiskReward" to "1.5",
+                "veto" to "Deterministic Risk Engine has final veto; AI cannot modify or bypass it.",
+            )
+            "InspectPaperPosition" -> mapOf("summary" to toolBackend.paperPositionSummary(), "simulatedOnly" to "true")
+            "InspectLearningHistory" -> mapOf("summary" to toolBackend.learningSummary())
+            "CalculateIndicator" -> {
+                val series = toolBackend.currentSeries() ?: error("No active chart series is available.")
+                val indicator = call.input["indicator"]?.lowercase() ?: error("indicator is required")
+                val allowed = setOf("ema", "sma", "rsi", "atr", "adx", "macd", "roc", "donchian", "volatility_percentile")
+                if (indicator !in allowed) error("Indicator '$indicator' is not in the bounded registry list.")
+                val params = call.input["params"]?.split(",")?.mapNotNull { part ->
+                    val kv = part.split("=")
+                    if (kv.size == 2) kv[0].trim() to (kv[1].trim().toDoubleOrNull() ?: return@mapNotNull null) else null
+                }?.toMap().orEmpty()
+                val result = IndicatorRegistry.compute(indicator, IndicatorInput(series.candles, params)) ?: error("Indicator computation failed.")
+                val first = result.outputs.firstOrNull() ?: error("Indicator returned no series.")
+                val values = first.values
+                mapOf("indicator" to indicator, "outputKey" to first.key, "lastValue" to (values.lastOrNull()?.toString() ?: "null"), "warmUpNulls" to values.takeWhile { it == null }.size.toString())
+            }
+            "RequestPaperEntry" -> {
+                val symbol = call.input["symbol"] ?: error("symbol is required")
+                val direction = when (call.input["direction"]) {
+                    "LONG" -> Direction.LONG
+                    "SHORT" -> Direction.SHORT
+                    else -> error("direction must be LONG or SHORT")
+                }
+                val entry = call.input["entry"]?.toDoubleOrNull() ?: error("entry is invalid")
+                val stop = call.input["stopLoss"]?.toDoubleOrNull() ?: error("stopLoss is invalid")
+                val target = call.input["takeProfit"]?.toDoubleOrNull() ?: error("takeProfit is invalid")
+                val qty = call.input["quantity"]?.toDoubleOrNull()
+                val series = toolBackend.currentSeries()
+                val risk = RiskEngine.evaluate(
+                    RiskInput(
+                        symbol = symbol,
+                        direction = direction,
+                        entry = entry,
+                        stopLoss = stop,
+                        takeProfit = target,
+                        accountEquity = 100_000.0,
+                        requestedQuantity = qty,
+                        maxRiskPerTradePct = 1.0,
+                        maxDailyLossPct = 2.0,
+                        maxDrawdownPct = 10.0,
+                        maxExposurePct = 100.0,
+                        minRiskReward = 1.5,
+                        feedStatus = if (series == null || series.isSynthetic) "SYNTHETIC" else "HISTORICAL",
+                        dataFresh = true,
+                    ),
+                )
+                if (risk.state != RiskState.PASS) {
+                    mapOf(
+                        "decision" to "DENIED_RISK_ENGINE",
+                        "riskState" to risk.state.name,
+                        "reasons" to risk.reasons.joinToString("; "),
+                        "simulatedOnly" to "true",
+                    )
+                } else if (!toolBackend.paperTradingEnabled()) {
+                    mapOf("decision" to "DENIED_PAPER_TRADING_DISABLED", "riskState" to risk.state.name, "simulatedOnly" to "true")
+                } else {
+                    mapOf(
+                        "decision" to "SIMULATED_PAPER_REQUEST_ACCEPTED",
+                        "riskState" to risk.state.name,
+                        "riskRewardRatio" to (risk.riskRewardRatio?.toString() ?: "null"),
+                        "recommendedQuantity" to (risk.recommendedQuantity?.toString() ?: "null"),
+                        "simulatedOnly" to "true",
+                        "note" to "Simulated paper intent only. No real-money or broker order exists in FOT.",
+                    )
+                }
+            }
+            "RequestPaperExit" -> mapOf(
+                "status" to "SIMULATION_REQUEST_ONLY",
+                "positionId" to (call.input["positionId"] ?: ""),
+                "simulatedOnly" to "true",
+                "note" to "Simulated exits are executed only by the existing PaperTradingEngine; no real order path exists.",
+            )
+            "RequestPaperCancellation" -> mapOf(
+                "status" to "SIMULATION_REQUEST_ONLY",
+                "orderId" to (call.input["orderId"] ?: ""),
+                "simulatedOnly" to "true",
+                "note" to "Pending simulated entries are cancelled by the existing PaperTradingEngine; no real order path exists.",
+            )
+            "ProposeChartLayer" -> {
+                val layer = "${call.input["layerType"]} · ${call.input["rationale"]}"
+                toolBackend.proposedLayers.add(layer)
+                mapOf("status" to "PROPOSAL_ONLY", "proposal" to layer, "applied" to "false")
+            }
+            "ProposeTemplateDraft" -> {
+                val draft = "${call.input["baseTemplateId"].orEmpty()} · ${call.input["rationale"]}"
+                toolBackend.proposedDrafts.add(draft)
+                mapOf("status" to "PROPOSAL_ONLY", "proposal" to draft, "applied" to "false")
+            }
+            "GetAvailableIndicators" -> mapOf("indicators" to "ema,sma,rsi,atr,adx,macd,roc,donchian,volatility_percentile")
+            else -> error("Tool ${call.toolName} has no configured executor in this runtime (external service or research worker not configured).")
+        }
+    }
+
+    init {
+        loadConfig()
+        seedStatuses()
+        toolBackend.paperTradingEnabled = { config.paperTradingEnabled }
+    }
+
+    private fun loadConfig() {
+        val store = configStore
+        if (store == null) {
+            config = P23PersistedConfig()
+            return
+        }
+        when (val loaded = store.load()) {
+            is StoreLoadResult.Loaded -> config = loaded.value
+            is StoreLoadResult.Empty -> config = P23PersistedConfig()
+            is StoreLoadResult.Corrupt -> {
+                loadWarnings.add("P2.3 config load warning: ${loaded.message}. Quarantine: ${loaded.quarantineFile ?: "none"}. Using safe defaults; original file preserved.")
+                config = P23PersistedConfig()
+            }
+        }
+    }
+
+    private fun persistConfig(): Boolean {
+        val store = configStore ?: return true
+        val ok = store.save(config)
+        store.lastSaveWarning?.let { if (!ok) loadWarnings.add(it) }
+        return ok
+    }
+
+    private fun seedStatuses() {
+        statusRegistry.report(StatusEvidence("core.p23", IntegrationStatus.IMPLEMENTED, "Canonical market-data contracts, router, AI gateway contracts, research adapter, tool registry, Run Cards, research memory and integrity controls are implemented and unit tested with mocks/fixtures.", "core/p23", nowMs()))
+        statusRegistry.report(StatusEvidence("market.data.router", IntegrationStatus.IMPLEMENTED, "Provider priority, explicit selection, recorded switches, cross-provider alignment and quality validation implemented.", "core/p23/MarketDataRouter", nowMs()))
+        statusRegistry.report(StatusEvidence("market.data.synthetic", IntegrationStatus.IMPLEMENTED, "Built-in synthetic demo fixture only. Never labelled live. Volume is synthetic fixture volume.", "synthetic-demo-fixture", nowMs()))
+        statusRegistry.report(StatusEvidence("market.data.dukascopy", IntegrationStatus.BLOCKED, "Network historical/live access requires written license confirmation; no scraping. Offline BI5 decoder/ingestor implemented in services/dukascopy_ingestor.", "fot-p2.3/06_DUKASCOPY_INTEGRATION.md", nowMs()))
+        statusRegistry.report(StatusEvidence("market.data.bitfinex", IntegrationStatus.NOT_CONFIGURED, "Public REST/WS Go adapter implemented in services/bitfinex_adapter with tests; no live connection configured or verified.", "services/bitfinex_adapter", nowMs()))
+        statusRegistry.report(StatusEvidence("jforex.live", IntegrationStatus.BLOCKED, "JForex live requires SDK license/EULA confirmation and authorized credentials; no SDK jar is bundled and no live connection is tested.", "fot-p2.3/06_DUKASCOPY_INTEGRATION.md", nowMs()))
+        statusRegistry.report(StatusEvidence("ai.openrouter", IntegrationStatus.NOT_CONFIGURED, "OpenRouter API key is server-side only. Gateway not configured in this runtime; no model call was made.", "fot-p2.3/05_OPENROUTER_GATEWAY.md", nowMs()))
+        statusRegistry.report(StatusEvidence("ai.gateway", IntegrationStatus.NOT_CONFIGURED, "FOT AI gateway service implemented in services/gateway; no gateway URL is configured in the app.", "services/gateway", nowMs()))
+        statusRegistry.report(StatusEvidence("research.vectorbt.worker", IntegrationStatus.IMPLEMENTED, "Isolated Python worker implemented in services/vectorbt_worker; community VectorBT 1.2.2 optional runtime, mock mode deterministic.", "services/vectorbt_worker", nowMs()))
+        statusRegistry.report(StatusEvidence("research.vectorbt.adapter", IntegrationStatus.NOT_CONFIGURED, "Kotlin VectorBT adapter contracts/translator/parity comparator implemented; no worker process transport configured in this Android runtime.", "core/p23/VectorBtAdapter", nowMs()))
+        statusRegistry.report(StatusEvidence("agent.tool.registry", IntegrationStatus.IMPLEMENTED, "24 typed tools, 9 specialists, permissions, validation, bounds and audit implemented.", "core/p23/AgentToolRegistry", nowMs()))
+        statusRegistry.report(StatusEvidence("integrity.guardian", IntegrationStatus.IMPLEMENTED, "Embedded integrity controls with atomic persistence, quarantine, backups, hash verification and human-authorized rollback. Separate Guardian service not justified.", "core/p23/IntegrityGuardian", nowMs()))
+    }
+
+    // ------------------------------------------------------------------ status / config
+
+    fun statuses(): List<StatusEvidence> = statusRegistry.all()
+    fun status(component: String): StatusEvidence? = statusRegistry.get(component)
+    fun statusLabel(component: String): String = statusRegistry.get(component)?.status?.label ?: "NOT CONFIGURED"
+
+    fun setPaperTradingEnabled(enabled: Boolean): Boolean {
+        config = config.copy(paperTradingEnabled = enabled)
+        return persistConfig()
+    }
+
+    fun setPreferredProvider(instrumentId: String, providerId: String, explicit: Boolean = true): Boolean {
+        val selected = marketDataRouter.selectProvider(instrumentId, providerId, explicit, "User selected provider in Research & Data")
+        if (!selected) return false
+        config = config.copy(preferredProviders = config.preferredProviders + (instrumentId to providerId))
+        persistConfig()
+        return true
+    }
+
+    // ------------------------------------------------------------------ market data
+
+    fun validateSeries(series: MarketSeries, nowMs: Long = nowMs()): CanonicalDataset =
+        LegacyMarketDataBridge.fromMarketSeries(series, nowMs)
+
+    fun providerHealthSnapshot(): List<ProviderHealth> = marketDataRouter.statusSnapshot(nowMs())
+
+    fun fetchHistorical(instrumentId: String, timeframe: Timeframe, limit: Int = 240, providerId: String? = null, explicitUserSelection: Boolean = false): RoutedResult =
+        marketDataRouter.fetchHistorical(instrumentId, timeframe, limit, providerId, explicitUserSelection)
+
+    fun compareProviders(instrumentId: String, timeframe: Timeframe, providerIds: List<String>): CrossProviderComparison =
+        marketDataRouter.compareProviders(instrumentId, timeframe, providerIds)
+
+    // ------------------------------------------------------------------ AI gateway
+
+    val gatewayConfigured: Boolean get() = gatewayClient.configured
+    val gatewayBaseUrl: String get() = gatewayClient.baseUrl
+    val gatewayTokenHeldInMemory: Boolean get() = gatewayToken != null
+
+    fun configureGateway(baseUrl: String, token: String?): String? {
+        val trimmed = baseUrl.trim()
+        if (trimmed.isEmpty()) {
+            gatewayClient = NotConfiguredGatewayClient
+            gatewayToken = null
+            config = config.copy(gatewayBaseUrl = "")
+            persistConfig()
+            statusRegistry.report(StatusEvidence("ai.gateway", IntegrationStatus.NOT_CONFIGURED, "Gateway URL cleared; no gateway configured.", null, nowMs()))
+            statusRegistry.report(StatusEvidence("ai.openrouter", IntegrationStatus.NOT_CONFIGURED, "OpenRouter is reached only through the gateway; no gateway configured.", null, nowMs()))
+            return null
+        }
+        val problem = P23GatewayHttpClient.validateBaseUrl(trimmed)
+        if (problem != null) return problem
+        val secret = token?.takeIf { it.isNotBlank() }?.let { Secret(it) }
+        gatewayClient = gatewayClientFactory(trimmed, secret)
+        gatewayToken = secret
+        config = config.copy(gatewayBaseUrl = trimmed)
+        persistConfig()
+        statusRegistry.report(StatusEvidence("ai.gateway", IntegrationStatus.NOT_TESTED, "Gateway URL configured (${if (trimmed.startsWith("https://")) "HTTPS" else "loopback HTTP"}). Health not verified yet. Gateway token is held in memory only; OpenRouter key stays server-side.", trimmed, nowMs()))
+        return null
+    }
+
+    fun refreshGatewayHealth(): RemoteCallResult<GatewayHealthPayload> {
+        gatewayLastError = null
+        val result = gatewayClient.health()
+        return when (result) {
+            is RemoteCallResult.Success -> {
+                val payload = result.value
+                latestGatewayHealth = payload
+                statusRegistry.report(
+                    StatusEvidence(
+                        component = "ai.gateway",
+                        status = IntegrationStatus.CONNECTED,
+                        detail = "Gateway health endpoint answered over HTTP. ${payload.detail.take(160)}",
+                        evidenceRef = "gateway-health:${payload.serverTimeMs}",
+                        observedAtEpochMs = nowMs(),
+                        liveEvidence = true,
+                    ),
+                )
+                val mapped = mapGatewayReportedStatus(payload.openRouterStatus)
+                statusRegistry.report(
+                    StatusEvidence(
+                        component = "ai.openrouter",
+                        status = mapped,
+                        detail = "Gateway reports OpenRouter status=${payload.openRouterStatus}; modelsCached=${payload.modelsCached}. This is server configuration status, not a successful model call.",
+                        evidenceRef = "gateway-health:${payload.serverTimeMs}",
+                        observedAtEpochMs = nowMs(),
+                        liveEvidence = false,
+                    ),
+                )
+                result
+            }
+            is RemoteCallResult.Failure -> {
+                gatewayLastError = result.message
+                val status = if (result.code == "GATEWAY_NOT_CONFIGURED") IntegrationStatus.NOT_CONFIGURED else IntegrationStatus.UNAVAILABLE
+                statusRegistry.report(StatusEvidence("ai.gateway", status, "Gateway health failed: ${result.code} — ${result.message}", null, nowMs()))
+                if (status == IntegrationStatus.NOT_CONFIGURED) {
+                    statusRegistry.report(StatusEvidence("ai.openrouter", IntegrationStatus.NOT_CONFIGURED, "No gateway configured.", null, nowMs()))
+                }
+                result
+            }
+        }
+    }
+
+    fun refreshModels(): RemoteCallResult<com.fot.core.p23.ai.GatewayModelsPayload> {
+        gatewayLastError = null
+        val result = gatewayClient.listModels()
+        when (result) {
+            is RemoteCallResult.Success -> {
+                val payload = result.value
+                val snapshot = payload.snapshot
+                if (snapshot != null) {
+                    modelCapabilities.update(snapshot)
+                }
+                val mapped = mapGatewayReportedStatus(payload.status)
+                statusRegistry.report(
+                    StatusEvidence(
+                        component = "ai.openrouter",
+                        status = mapped,
+                        detail = if (snapshot != null) "Dynamic model discovery returned ${snapshot.models.size} model(s); capability registry updated." else "Gateway returned no model snapshot (${payload.error?.message ?: payload.status}).",
+                        evidenceRef = "gateway-models:${nowMs()}",
+                        observedAtEpochMs = nowMs(),
+                        liveEvidence = false,
+                    ),
+                )
+            }
+            is RemoteCallResult.Failure -> {
+                gatewayLastError = result.message
+                statusRegistry.report(StatusEvidence("ai.openrouter", IntegrationStatus.UNAVAILABLE, "Model discovery failed: ${result.code} — ${result.message}", null, nowMs()))
+            }
+        }
+        return result
+    }
+
+    fun modelCapabilitiesSnapshot(): List<ModelCapability> = modelCapabilities.all()
+
+    fun executeGateway(request: AiExecutionRequest): AiExecutionResult {
+        val now = nowMs()
+        val auditId = "ai-${Hashing.sha256("${request.requestId}|$now").take(12)}"
+        val notApplied = PrivacyApplied(request.privacy.dataCollectionDeny, false, request.privacy.zeroDataRetention, false, false, "No request sent.")
+        if (!gatewayClient.configured) {
+            val result = AiExecutionResult(
+                requestId = request.requestId,
+                taskKind = request.taskKind,
+                modelId = null,
+                status = AiExecutionStatus.NOT_CONFIGURED,
+                auditId = auditId,
+                privacyApplied = notApplied,
+                error = AiExecutionError("GATEWAY_NOT_CONFIGURED", "No FOT AI gateway URL is configured. OpenRouter key stays server-side; no call was made."),
+            )
+            aiAuditSink.record(AiAuditBuilder.build(request, null, null, AiExecutionStatus.NOT_CONFIGURED, AiUsage(), auditId, notApplied, errorCode = "GATEWAY_NOT_CONFIGURED", nowMs = now))
+            return result
+        }
+        val router = ModelRouter(modelCapabilities, providerHealthMonitor, ModelExecutionPolicy(), clock = nowMs)
+        val promptTokensEstimate = (request.messages.sumOf { it.content.length } / 4).coerceAtLeast(16)
+        val route = router.route(request, estimatedPromptTokens = promptTokensEstimate, nowMs = now)
+        val estimatedCost = route.primary?.estimatedPromptCostUsd
+        val budgetDecision = budget.check(estimatedCost, now)
+        if (!budgetDecision.allowed) {
+            val result = AiExecutionResult(
+                requestId = request.requestId,
+                taskKind = request.taskKind,
+                modelId = route.primary?.modelId,
+                status = AiExecutionStatus.BUDGET_EXCEEDED,
+                auditId = auditId,
+                privacyApplied = notApplied,
+                error = AiExecutionError("BUDGET_EXHAUSTED", budgetDecision.reason),
+            )
+            aiAuditSink.record(AiAuditBuilder.build(request, route.primary?.modelId, null, AiExecutionStatus.BUDGET_EXCEEDED, AiUsage(), auditId, notApplied, errorCode = "BUDGET_EXHAUSTED", nowMs = now))
+            return result
+        }
+        if (!route.routed) {
+            val message = route.reasons.joinToString(" ")
+            val result = AiExecutionResult(
+                requestId = request.requestId,
+                taskKind = request.taskKind,
+                modelId = null,
+                status = AiExecutionStatus.NOT_CONFIGURED,
+                auditId = auditId,
+                privacyApplied = notApplied,
+                warnings = route.excluded.entries.take(5).map { "${it.key}: ${it.value}" },
+                error = AiExecutionError("MODEL_NOT_AVAILABLE", message),
+            )
+            aiAuditSink.record(AiAuditBuilder.build(request, null, null, AiExecutionStatus.NOT_CONFIGURED, AiUsage(), auditId, notApplied, errorCode = "MODEL_NOT_AVAILABLE", nowMs = now))
+            return result
+        }
+        val call = gatewayClient.execute(request)
+        return when (call) {
+            is RemoteCallResult.Failure -> {
+                val status = when (call.code) {
+                    "TIMEOUT" -> AiExecutionStatus.TIMEOUT
+                    "RATE_LIMITED" -> AiExecutionStatus.RATE_LIMITED
+                    "AUTH_FAILED", "UNAUTHORIZED", "HTTP_401", "HTTP_403" -> AiExecutionStatus.AUTH_FAILED
+                    "VALIDATION_FAILED" -> AiExecutionStatus.VALIDATION_FAILED
+                    "BUDGET_EXCEEDED" -> AiExecutionStatus.BUDGET_EXCEEDED
+                    "CANCELLED" -> AiExecutionStatus.CANCELLED
+                    "PROVIDER_NOT_CONFIGURED", "GATEWAY_NOT_CONFIGURED" -> AiExecutionStatus.NOT_CONFIGURED
+                    else -> AiExecutionStatus.ERROR
+                }
+                providerHealthMonitor.recordFailure(route.primary?.modelId ?: "unknown", now, call.code)
+                statusRegistry.report(StatusEvidence("ai.gateway", IntegrationStatus.CONNECTED, "Gateway reachable; last execution failed with ${call.code}.", "audit:$auditId", now, liveEvidence = true))
+                statusRegistry.report(StatusEvidence("ai.openrouter", if (status == AiExecutionStatus.NOT_CONFIGURED) IntegrationStatus.NOT_CONFIGURED else IntegrationStatus.UNAVAILABLE, "Model execution failed: ${call.code} — ${call.message}", "audit:$auditId", now, liveEvidence = false))
+                val result = AiExecutionResult(
+                    requestId = request.requestId,
+                    taskKind = request.taskKind,
+                    modelId = route.primary?.modelId,
+                    status = status,
+                    auditId = auditId,
+                    privacyApplied = notApplied,
+                    error = AiExecutionError(call.code, call.message, call.errorType, call.httpStatus, call.retryable, call.retryAfterMs),
+                )
+                aiAuditSink.record(AiAuditBuilder.build(request, route.primary?.modelId, null, status, AiUsage(), auditId, notApplied, errorCode = call.code, httpStatus = call.httpStatus, nowMs = now))
+                result
+            }
+            is RemoteCallResult.Success -> {
+                val payload = call.value
+                val raw = payload.result
+                if (raw == null) {
+                    val code = payload.error?.code ?: "GATEWAY_ERROR"
+                    val result = AiExecutionResult(request.requestId, request.taskKind, route.primary?.modelId, status = AiExecutionStatus.ERROR, auditId = auditId, privacyApplied = notApplied, error = AiExecutionError(code, payload.error?.message ?: "Gateway returned no result."))
+                    aiAuditSink.record(AiAuditBuilder.build(request, route.primary?.modelId, null, AiExecutionStatus.ERROR, AiUsage(), auditId, notApplied, errorCode = code, nowMs = now))
+                    return result
+                }
+                var finalResult = raw.copy(requestId = request.requestId, auditId = auditId)
+                // Structured-output validation is mandatory before any authorized action.
+                if (request.structuredOutput != null && (finalResult.status == AiExecutionStatus.OK || finalResult.status == AiExecutionStatus.FALLBACK_USED)) {
+                    val candidate = finalResult.structuredJson ?: finalResult.content
+                    when (val validation = StructuredOutputValidator.validate(candidate, request.structuredOutput)) {
+                        is StructuredValidation.Valid -> finalResult = finalResult.copy(structuredJson = validation.json)
+                        is StructuredValidation.Invalid -> finalResult = finalResult.copy(
+                            status = AiExecutionStatus.VALIDATION_FAILED,
+                            error = AiExecutionError("MALFORMED_MODEL_OUTPUT", validation.reasons.joinToString("; ")),
+                        )
+                    }
+                }
+                // Privacy is fail-closed: requested deny/zdr must have been applied and verified.
+                val pa = finalResult.privacyApplied
+                if ((request.privacy.dataCollectionDeny && (!pa.dataCollectionDenyApplied || !pa.verifiedEndpointSupport)) ||
+                    (request.privacy.zeroDataRetention && !pa.zdrApplied)
+                ) {
+                    finalResult = finalResult.copy(
+                        status = AiExecutionStatus.ERROR,
+                        error = AiExecutionError("PRIVACY_NOT_VERIFIED", "Requested privacy settings were not verified on the selected endpoint; result rejected."),
+                    )
+                }
+                val modelCap = finalResult.modelId?.let { modelCapabilities.get(it) }
+                val usage = finalResult.usage
+                val effectiveCost = tokenCostMonitor.computeCost(modelCap, usage) ?: 0.0
+                tokenCostMonitor.record(request.requestId, finalResult.modelId, modelCap, usage, now)
+                budget.record(effectiveCost, now)
+                val ok = finalResult.status == AiExecutionStatus.OK || finalResult.status == AiExecutionStatus.FALLBACK_USED
+                if (ok) providerHealthMonitor.recordSuccess(finalResult.modelId ?: route.primary?.modelId ?: "unknown", now, finalResult.latencyMs)
+                else providerHealthMonitor.recordFailure(finalResult.modelId ?: route.primary?.modelId ?: "unknown", now, finalResult.error?.code ?: finalResult.status.name)
+                aiAuditSink.record(
+                    AiAuditBuilder.build(
+                        request,
+                        finalResult.modelId,
+                        finalResult.endpointProvider,
+                        finalResult.status,
+                        usage,
+                        auditId,
+                        pa,
+                        errorCode = finalResult.error?.code,
+                        latencyMs = finalResult.latencyMs,
+                        nowMs = now,
+                    ),
+                )
+                val loopback = isLoopback(gatewayClient.baseUrl)
+                if (ok) {
+                    if (loopback) {
+                        statusRegistry.report(StatusEvidence("ai.openrouter", IntegrationStatus.NOT_TESTED, "Execution succeeded against a loopback/local gateway (${gatewayClient.baseUrl}). This is not live provider evidence; OpenRouter connection is NOT claimed.", "audit:$auditId", now, liveEvidence = false))
+                    } else {
+                        statusRegistry.report(StatusEvidence("ai.openrouter", IntegrationStatus.CONNECTED, "Actual model execution succeeded through the HTTPS gateway with model ${finalResult.modelId}. Live connection evidence recorded.", "audit:$auditId", now, liveEvidence = true))
+                    }
+                    statusRegistry.report(StatusEvidence("ai.gateway", IntegrationStatus.CONNECTED, "Gateway execution succeeded.", "audit:$auditId", now, liveEvidence = true))
+                } else {
+                    statusRegistry.report(StatusEvidence("ai.openrouter", IntegrationStatus.UNAVAILABLE, "Execution status ${finalResult.status.name}: ${finalResult.error?.message ?: "no detail"}", "audit:$auditId", now, liveEvidence = false))
+                }
+                finalResult
+            }
+        }
+    }
+
+    private fun mapGatewayReportedStatus(raw: String): IntegrationStatus = when (raw.uppercase().replace(' ', '_')) {
+        "CONFIGURED" -> IntegrationStatus.CONFIGURED
+        "NOT_CONFIGURED" -> IntegrationStatus.NOT_CONFIGURED
+        "NOT_TESTED" -> IntegrationStatus.NOT_TESTED
+        "UNAVAILABLE" -> IntegrationStatus.UNAVAILABLE
+        "IMPLEMENTED" -> IntegrationStatus.IMPLEMENTED
+        "OK" -> IntegrationStatus.CONFIGURED
+        else -> IntegrationStatus.NOT_TESTED
+    }
+
+    private fun isLoopback(url: String): Boolean = runCatching {
+        val h = url.toHttpUrlOrNull() ?: return@runCatching false
+        !h.isHttps && (h.host == "localhost" || h.host == "127.0.0.1" || h.host == "::1" || h.host == "[::1]")
+    }.getOrDefault(false)
+
+    fun budgetUsage(): com.fot.core.p23.ai.BudgetUsage = budget.usage(nowMs())
+
+    // ------------------------------------------------------------------ research adapter / parity
+
+    fun vectorBtProvider(signalsProvider: (ResearchExecutionRequest) -> List<com.fot.core.autonomous.execution.StrategySignal>): VectorBtWorkerProvider =
+        VectorBtWorkerProvider(transport = null, providerId = VectorBtAdapter.PROVIDER_ID, providerVersion = "not-configured-runtime", signalsProvider = signalsProvider, clock = nowMs, configured = false)
+
+    fun localBacktestForResearch(series: MarketSeries, nowMs: Long = nowMs()): BacktestLabReport =
+        BacktestLabEngine.run(BacktestLabRequest(strategy = ResearchStrategyFactory.baseTrend(), series = series, generatedAtEpochMs = nowMs))
+
+    fun researchDatasetFor(series: MarketSeries, nowMs: Long = nowMs()): ResearchDataset {
+        val ds = validateSeries(series, nowMs)
+        return VectorBtAdapter.toDataset(series.symbol, series.timeframe, series.candles, ds.providerId, ds.feedId, ds.isSynthetic, ds.quality, "LegacyMarketDataBridge:" + ds.provenance.sourceRef)
+    }
+
+    fun parityReport(fotReport: BacktestLabReport, research: ResearchExecutionResult, unsupportedFeatures: List<String> = VectorBtTranslatorUnsupported.of(research)): ParityReport =
+        VectorBtParityComparator.compare(fotReport, research, unsupportedFeatures = unsupportedFeatures)
+
+    // ------------------------------------------------------------------ run cards / memory / activity
+
+    fun recordRunCard(card: ResearchRunCard): Boolean {
+        if (!integrityGuardian.verifyRunCard(card).passed) return false
+        return memoryStore.recordRunCard(card)
+    }
+
+    fun recordMemory(
+        runId: String,
+        category: ResearchMemoryCategory,
+        statement: String,
+        evidenceRefs: List<String>,
+        limitations: List<String>,
+        uncertaintyNote: String,
+        recordedAtMs: Long = nowMs(),
+    ): MemoryRecordResult = memoryStore.record(runId, category, statement, evidenceRefs, limitations, uncertaintyNote, recordedAtMs)
+
+    fun runCards(): List<ResearchRunCard> = memoryStore.cards()
+    fun researchMemory(): List<ResearchMemoryEntry> = memoryStore.all()
+    fun memoryCounts(): Map<ResearchMemoryCategory, Int> = memoryStore.counts()
+
+    @Synchronized
+    fun recordAgentActivity(line: String) {
+        agentActivityLog.add(line)
+        while (agentActivityLog.size > 200) agentActivityLog.removeAt(0)
+    }
+
+    @Synchronized
+    fun agentActivity(): List<String> = agentActivityLog.toList()
+
+    fun warnings(): List<String> = buildList {
+        addAll(loadWarnings)
+        memoryStore.lastLoadWarning?.let { add(it) }
+        memoryStore.persistWarning?.let { add(it) }
+        gatewayLastError?.let { add("Gateway: $it") }
+    }.distinct()
+}
+
+/** Small helper to extract unsupported features carried in a research result warning text. */
+object VectorBtTranslatorUnsupported {
+    private val known = listOf(
+        "LATENCY_BARS_NOT_REPRESENTED", "SWAP_FINANCING_NOT_REPRESENTED", "PARTIAL_FILLS_NOT_REPRESENTED",
+        "PARTIAL_EXITS_NOT_REPRESENTED", "BREAKEVEN_STOP_MOVE_NOT_REPRESENTED", "TRAILING_STOP_NOT_REPRESENTED",
+        "TIME_EXIT_NOT_REPRESENTED", "SPREAD_AS_HALF_TICK_COST_REQUIRES_EXPLICIT_MAPPING",
+    )
+    fun of(result: ResearchExecutionResult): List<String> {
+        val text = (result.warnings + result.errors + result.manifest.warnings + result.manifest.errors).joinToString(" ")
+        return known.filter { text.contains(it) }
+    }
+}

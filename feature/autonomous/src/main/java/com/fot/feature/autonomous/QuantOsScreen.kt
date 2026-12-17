@@ -42,7 +42,7 @@ import kotlinx.coroutines.withContext
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Quant OS shell: nine main destinations and four coordinated modes (Focus, Workspace, Research,
+ * Quant OS shell: ten main destinations and four coordinated modes (Focus, Workspace, Research,
  * AI Command Center). Every destination reads the same shared chart state from [TerminalController]
  * and the same persisted autonomous stores from [AutonomousController].
  */
@@ -190,6 +190,7 @@ fun QuantOsScreen(
                     QuantDestination.LEARNING_CENTER -> LearningCenterDestination(controller)
                     QuantDestination.PAPER_TRADING -> PaperTradingDestination(controller, runAction)
                     QuantDestination.HISTORY_REPORTS -> HistoryReportsDestination(controller, runAction)
+                    QuantDestination.RESEARCH_DATA -> ResearchDataDestination(controller, runAction)
                     QuantDestination.SETTINGS -> SettingsDestination(controller, runAction)
                     QuantDestination.LIVE_CHART -> Unit
                 }

@@ -34,12 +34,19 @@ import com.fot.core.charts.engine.ChartMode
 import com.fot.core.charts.engine.ChartPaneState
 import com.fot.core.charts.template.TemplateOutcome
 import com.fot.core.fixtures.SyntheticFixtures
+import com.fot.core.model.InstrumentId
 import com.fot.core.model.Timeframe
+import com.fot.core.p23.P23Facade
+import com.fot.core.p23.agent.MasterTraderCycleReport
+import com.fot.core.p23.agent.MasterTraderOrchestrator
+import com.fot.core.p23.ai.RemoteCallResult
+import com.fot.core.p23.marketdata.CrossProviderComparison
+import com.fot.core.p23.marketdata.RoutedResult
 import com.fot.core.strategy.model.OwnerApproval
 import com.fot.feature.workspace.terminal.TerminalController
 import java.io.File
 
-/** The nine main destinations of the Quant OS shell. */
+/** The ten main destinations of the Quant OS shell (P2.3 adds Research & Data). */
 enum class QuantDestination(val label: String, val tag: String) {
     LIVE_CHART("Live Chart", "live_chart"),
     AI_INTELLIGENCE("AI Intelligence", "ai_intelligence"),
@@ -49,6 +56,7 @@ enum class QuantDestination(val label: String, val tag: String) {
     LEARNING_CENTER("Learning Center", "learning_center"),
     PAPER_TRADING("Paper Trading", "paper_trading"),
     HISTORY_REPORTS("History & Reports", "history_reports"),
+    RESEARCH_DATA("Research & Data", "research_data"),
     SETTINGS("Settings", "settings"),
 }
 
@@ -94,6 +102,47 @@ class AutonomousController(
         templateOs = templateOs,
     )
 
+    /** P2.3 integration facade: canonical router, AI gateway client/budget/audit, tools, run cards and research memory. */
+    val p23Facade: P23Facade = P23Facade(
+        filesDir = filesDir,
+        nowMs = nowMs,
+        persist = persist,
+        syntheticSeries = { symbol, timeframe, limit ->
+            val instrument = com.fot.core.fixtures.SyntheticFixtures.instruments.firstOrNull { it.symbol.equals(symbol, ignoreCase = true) }
+                ?: com.fot.core.model.Instrument(
+                    id = InstrumentId(symbol),
+                    symbol = symbol,
+                    displayName = symbol,
+                    assetClass = if (symbol.contains("BTC") || symbol.contains("ETH")) com.fot.core.model.AssetClass.CRYPTO else com.fot.core.model.AssetClass.FX,
+                    quoteCurrency = "USD",
+                    pricePrecision = 2,
+                    tickSize = 0.01,
+                )
+            runCatching { terminal.marketData.loadDemoSeries(instrument, timeframe, limit).candles }.getOrDefault(emptyList())
+        },
+    ).also { facade ->
+        facade.toolBackend.currentSeries = { activeSeries() }
+        facade.toolBackend.paperPositionSummary = {
+            paperEngine?.summary()?.let { s ->
+                "Simulated paper session ${s.symbol} ${s.strategyId}: decisions=${s.decisionsCount}, orders=${s.ordersCount}, closed=${s.closedTradeCount}, equity=${"%.2f".format(s.equity)}. Simulated only."
+            } ?: "No simulated paper session loaded."
+        }
+        facade.toolBackend.learningSummary = {
+            "${learningStore.allRecords().size} learning record(s), ${learningStore.allResults().size} stored experiment result(s)."
+        }
+    }
+
+    /** Autonomous Master Trader: observe, validate, research, critic, separate confidence, deterministic Risk Engine, paper decision, Run Card, memory. */
+    val masterTrader: MasterTraderOrchestrator = MasterTraderOrchestrator(
+        facade = p23Facade,
+        orchestrator = orchestrator,
+        nowMs = nowMs,
+        paperTradingEnabled = { p23Facade.config.paperTradingEnabled },
+        templateId = terminal.state.templateId,
+        templateVersion = "v1",
+        criticGateEnabled = true,
+    )
+
     var revision: Int by mutableStateOf(0)
         private set
     var message: String? by mutableStateOf(null)
@@ -113,6 +162,8 @@ class AutonomousController(
     var latestExport: String? by mutableStateOf(null)
         private set
     var paperEngine: PaperTradingEngine? by mutableStateOf(null)
+        private set
+    var latestMasterReport: MasterTraderCycleReport? by mutableStateOf(null)
         private set
 
     // ------------------------------------------------------------------ main-thread UI state
@@ -642,6 +693,92 @@ class AutonomousController(
         publish { message = msg; revision++ }
     }
 
+    // ------------------------------------------------------------------ P2.3 infrastructure (research & data)
+
+    fun refreshP23GatewayHealth() {
+        val result = p23Facade.refreshGatewayHealth()
+        val msg = when (result) {
+            is RemoteCallResult.Success -> "Gateway health OK: gateway=${result.value.gateway}, OpenRouter=${result.value.openRouterStatus}, modelsCached=${result.value.modelsCached}."
+            is RemoteCallResult.Failure -> "Gateway health failed: ${result.code} — ${result.message}"
+        }
+        publish { message = msg; revision++ }
+    }
+
+    /** Saves the gateway URL; optional gateway token stays in memory only. Returns a validation problem or null. */
+    fun configureP23Gateway(url: String, token: String?): String? {
+        val problem = p23Facade.configureGateway(url, token)
+        publish {
+            message = problem ?: if (url.isBlank()) {
+                "Gateway URL cleared: gateway NOT CONFIGURED. OpenRouter key remains server-side only."
+            } else {
+                "Gateway URL saved. Optional gateway token is held in memory only and is never persisted. OpenRouter key stays server-side."
+            }
+            revision++
+        }
+        return problem
+    }
+
+    fun refreshP23Models() {
+        val result = p23Facade.refreshModels()
+        val msg = when (result) {
+            is RemoteCallResult.Success -> {
+                val snapshot = result.value.snapshot
+                if (snapshot != null) "Model discovery returned ${snapshot.models.size} model(s). ${snapshot.note.take(200)}"
+                else "Model discovery returned ${result.value.status}: ${result.value.error?.message ?: "no model snapshot"}"
+            }
+            is RemoteCallResult.Failure -> "Model discovery failed: ${result.code} — ${result.message}"
+        }
+        publish { message = msg; revision++ }
+    }
+
+    fun runMasterCycle(): MasterTraderCycleReport? {
+        val series = activeSeries()
+        val report = masterTrader.runCycle(series)
+        publish {
+            latestMasterReport = report
+            message = "Master Trader cycle ${report.cycleId}: ${report.status} · ${report.action}. ${report.actionReason.take(160)}"
+            revision++
+        }
+        return report
+    }
+
+    fun setP23PaperTradingEnabled(enabled: Boolean): Boolean {
+        val ok = p23Facade.setPaperTradingEnabled(enabled)
+        val msg = if (ok) "Simulated paper request enablement: ${if (enabled) "ENABLED" else "DISABLED"}. Deterministic Risk Engine veto still applies; no real orders exist."
+        else "Could not persist paper enablement setting. Warning: ${p23Facade.warnings().lastOrNull() ?: "persistence failed"}"
+        publish { message = msg; revision++ }
+        return ok
+    }
+
+    /** Explicit provider selection; only a successful routed fetch is persisted as preferred provider. */
+    fun selectP23DataSource(symbol: String, timeframe: Timeframe, providerId: String): RoutedResult {
+        val result = p23Facade.fetchHistorical(symbol, timeframe, 240, providerId = providerId, explicitUserSelection = true)
+        when (result) {
+            is RoutedResult.Success -> {
+                p23Facade.setPreferredProvider(symbol, result.value.providerId)
+                publish {
+                    val synthetic = result.value.qualityReport.isSynthetic
+                    message = "Data source selected: ${result.value.providerId} · quality=${result.value.qualityReport.quality.label} · candles=${result.value.candles.size} · synthetic=$synthetic.${if (result.value.switched) " Source switch recorded." else ""}"
+                    revision++
+                }
+            }
+            is RoutedResult.Failure -> publish {
+                message = "Data source $providerId: ${result.code} — ${result.message}"
+                revision++
+            }
+        }
+        return result
+    }
+
+    fun compareP23Providers(symbol: String, timeframe: Timeframe, providerIds: List<String>): CrossProviderComparison {
+        val cmp = p23Facade.compareProviders(symbol, timeframe, providerIds)
+        publish {
+            message = "Provider comparison: aligned=${cmp.alignedTimestamps}, compatible=${cmp.compatible}. ${cmp.note}"
+            revision++
+        }
+        return cmp
+    }
+
     // ------------------------------------------------------------------ snapshots / warnings
 
     fun reportActionError(error: Throwable) {
@@ -662,5 +799,5 @@ class AutonomousController(
         paperEngine?.lastPersistWarning,
         paperEngine?.warnings?.lastOrNull(),
         terminal.sessionWarning,
-    ).distinct()
+    ).distinct() + p23Facade.warnings()
 }
