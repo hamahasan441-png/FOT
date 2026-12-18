@@ -49,7 +49,7 @@ fun QuantResearchScreen(
     onOpenBacktesting: () -> Unit = {},
     onRetry: () -> Unit = {},
 ) {
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
     FotStatefulScrollScreen(
         title = "Quant Research",
         subtitle = "Projects, datasets and experiments · no backend",
@@ -136,7 +136,7 @@ fun BacktestingWorkspaceScreen(
     state: FotDataState = FotDataState.CONTENT,
     onBack: (() -> Unit)? = null,
 ) {
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
     var tabIndex by remember { mutableStateOf(0) }
     val tabs = listOf("Equity", "Metrics", "Trades", "Log")
     FotStatefulScrollScreen(
@@ -229,7 +229,7 @@ fun PerformanceAnalyticsScreen(
     onBack: (() -> Unit)? = null,
     onOpenBacktesting: () -> Unit = {},
 ) {
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
     var tabIndex by remember { mutableStateOf(0) }
     val tabs = listOf("Equity", "Breakdown", "Distribution", "Calibration")
     FotStatefulScrollScreen(

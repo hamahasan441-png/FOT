@@ -60,7 +60,7 @@ fun AiIntelligenceScreen(
     onBack: (() -> Unit)? = null,
     onOpenReplay: () -> Unit = {},
 ) {
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
     var tabIndex by remember { mutableStateOf(0) }
     val tabs = listOf("Hypotheses", "Evidence", "Agent runs")
 
@@ -110,7 +110,7 @@ fun AiIntelligenceScreen(
                     Column(verticalArrangement = Arrangement.spacedBy(FotSpacing.xs)) {
                         hypotheses.forEachIndexed { index, h ->
                             FotCard(
-                                background = colors.raised,
+                                background = colors.surfaceRaised,
                                 borderColor = if (h.noTrade) colors.unknown.copy(alpha = 0.45f) else colors.borderSubtle,
                                 padding = FotSpacing.sm,
                                 modifier = Modifier.testTag("ai_hypothesis_$index"),
@@ -198,7 +198,7 @@ fun StrategyIntelligenceScreen(
     onBack: (() -> Unit)? = null,
     onOpenStrategy: (String) -> Unit = {},
 ) {
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
     var tabIndex by remember { mutableStateOf(0) }
     val tabs = listOf("Production", "Candidate", "Disabled")
 
@@ -274,7 +274,7 @@ fun StrategyDetailScreen(
     strategy: StrategySummary = SyntheticFixtures.strategies().first(),
     onBack: (() -> Unit)? = null,
 ) {
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
     var tabIndex by remember { mutableStateOf(0) }
     val tabs = listOf("Overview", "Rules", "Performance", "Versions", "Audit")
 
@@ -321,7 +321,7 @@ fun StrategyDetailScreen(
                         )
                         steps.forEachIndexed { index, (title, detail) ->
                             Row(verticalAlignment = Alignment.Top, modifier = Modifier.padding(vertical = 3.dp)) {
-                                Text("${index + 1}.", style = FotTextStyles.numericSmall, color = colors.primary, modifier = Modifier.width(22.dp))
+                                Text("${index + 1}.", style = FotTextStyles.numericSmall, color = colors.accent, modifier = Modifier.width(22.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(title, style = MaterialTheme.typography.titleSmall, color = colors.textPrimary)
                                     Text(detail, style = MaterialTheme.typography.bodySmall, color = colors.textSecondary)
@@ -401,7 +401,7 @@ fun StrategyDetailScreen(
                             "15 Dec 2026 · Promotion blocked pending Phase 6 / Phase 12",
                         ).forEach { line ->
                             Row(modifier = Modifier.padding(vertical = 2.dp)) {
-                                Text("•", color = colors.primary, style = MaterialTheme.typography.bodySmall)
+                                Text("•", color = colors.accent, style = MaterialTheme.typography.bodySmall)
                                 Spacer(Modifier.width(6.dp))
                                 Text(line, style = MaterialTheme.typography.bodySmall, color = colors.textSecondary)
                             }

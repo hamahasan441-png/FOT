@@ -73,7 +73,7 @@ import com.fot.core.model.ConnectionState
 /** Visual identity board: logo, palette, typography, status semantics. */
 @Composable
 fun BrandBoard() {
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
     Column(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(FotSpacing.md),
         verticalArrangement = Arrangement.spacedBy(FotSpacing.sm),
@@ -91,7 +91,7 @@ fun BrandBoard() {
                 Text("v0.2.0", style = FotTextStyles.numericSmall, color = colors.textSecondary)
             }
         }
-        Text("VISUAL IDENTITY · OBSIDIAN TERMINAL", style = MaterialTheme.typography.labelSmall, color = colors.primary)
+        Text("VISUAL IDENTITY · OBSIDIAN TERMINAL", style = MaterialTheme.typography.labelSmall, color = colors.accent)
         Text(
             "Focus-aperture mark: framing brackets, bullish filled candle, bearish outlined candle and a focus point. Dark-first; high-contrast variant available. No light theme (P1 D07).",
             style = MaterialTheme.typography.bodySmall,
@@ -100,19 +100,19 @@ fun BrandBoard() {
         val swatches = listOf(
             "canvas" to colors.canvas,
             "surface" to colors.surface,
-            "raised" to colors.raised,
-            "overlay" to colors.overlay,
+            "raised" to colors.surfaceRaised,
+            "overlay" to colors.surfaceOverlay,
             "border" to colors.borderStrong,
             "textPrimary" to colors.textPrimary,
             "textSecondary" to colors.textSecondary,
-            "primary" to colors.primary,
-            "onPrimary" to colors.onPrimary,
+            "primary" to colors.accent,
+            "onPrimary" to colors.onAccent,
             "info" to colors.info,
             "warning" to colors.warning,
-            "danger" to colors.danger,
+            "danger" to colors.negative,
             "unknown" to colors.unknown,
-            "bull" to colors.bull,
-            "bear" to colors.bear,
+            "bull" to colors.positive,
+            "bear" to FotTheme.tokens.chart.downCandle,
             "focusRing" to colors.focusRing,
         )
         swatches.chunked(4).forEach { row ->
@@ -135,7 +135,7 @@ fun BrandBoard() {
         }
         FotCard {
             Column {
-                Text("TYPE SCALE", style = MaterialTheme.typography.labelSmall, color = colors.primary)
+                Text("TYPE SCALE", style = MaterialTheme.typography.labelSmall, color = colors.accent)
                 Spacer(Modifier.height(4.dp))
                 Text("Space Grotesk · display", style = MaterialTheme.typography.headlineSmall, color = colors.textPrimary)
                 Text("Inter · body text for analysis, evidence and explanations.", style = MaterialTheme.typography.bodyMedium, color = colors.textPrimary)
@@ -147,7 +147,7 @@ fun BrandBoard() {
         }
         FotCard {
             Column(verticalArrangement = Arrangement.spacedBy(FotSpacing.xs)) {
-                Text("SEMANTIC STATES — colour is never the only cue", style = MaterialTheme.typography.labelSmall, color = colors.primary)
+                Text("SEMANTIC STATES — colour is never the only cue", style = MaterialTheme.typography.labelSmall, color = colors.accent)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                     SignalDecisionBadge(SignalDecision.ENTER)
                     SignalDecisionBadge(SignalDecision.WAIT)
@@ -181,12 +181,12 @@ fun BrandBoard() {
 /** Component library board: actions, inputs, selectors, data display, risk & plan panels. */
 @Composable
 fun ComponentsBoard() {
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
     Column(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(FotSpacing.md),
         verticalArrangement = Arrangement.spacedBy(FotSpacing.sm),
     ) {
-        Text("COMPONENT LIBRARY · SHARED TOKENS", style = MaterialTheme.typography.labelSmall, color = colors.primary)
+        Text("COMPONENT LIBRARY · SHARED TOKENS", style = MaterialTheme.typography.labelSmall, color = colors.accent)
         FotCard {
             Column(verticalArrangement = Arrangement.spacedBy(FotSpacing.xs)) {
                 Text("Buttons", style = MaterialTheme.typography.titleSmall, color = colors.textPrimary)
@@ -268,12 +268,12 @@ fun ComponentsBoard() {
 /** State library board: loading, empty, error, unavailable, stale/offline notices, banners. */
 @Composable
 fun StatesBoard() {
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
     Column(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(FotSpacing.md),
         verticalArrangement = Arrangement.spacedBy(FotSpacing.sm),
     ) {
-        Text("STATE SYSTEM · PHASE 2", style = MaterialTheme.typography.labelSmall, color = colors.primary)
+        Text("STATE SYSTEM · PHASE 2", style = MaterialTheme.typography.labelSmall, color = colors.accent)
         Row(horizontalArrangement = Arrangement.spacedBy(FotSpacing.xs), verticalAlignment = Alignment.CenterVertically) {
             FotBadge("DEMO · SYNTHETIC DATA", FotTone.INFO)
             FotBadge("HIGH CONTRAST READY", FotTone.PRIMARY)

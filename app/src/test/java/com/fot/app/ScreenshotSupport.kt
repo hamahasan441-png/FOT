@@ -36,7 +36,7 @@ internal fun ComposeContentTestRule.captureFot(
 ) {
     setContent {
         FotTheme(appearance = appearance) {
-            Box(modifier = Modifier.fillMaxSize().background(FotTheme.colors.canvas)) {
+            Box(modifier = Modifier.fillMaxSize().background(FotTheme.tokens.colors.canvas)) {
                 content()
             }
         }
@@ -54,7 +54,7 @@ internal fun ComposeContentTestRule.captureFotAfter(
 ) {
     setContent {
         FotTheme(appearance = appearance) {
-            Box(modifier = Modifier.fillMaxSize().background(FotTheme.colors.canvas)) {
+            Box(modifier = Modifier.fillMaxSize().background(FotTheme.tokens.colors.canvas)) {
                 content()
             }
         }

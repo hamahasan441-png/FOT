@@ -61,7 +61,7 @@ fun FotFilterChip(
     modifier: Modifier = Modifier,
     testTag: String? = null,
 ) {
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
     Surface(
         onClick = onClick,
         modifier = modifier
@@ -72,21 +72,21 @@ fun FotFilterChip(
                 stateDescription = if (selected) "Selected" else "Not selected"
             },
         shape = RoundedCornerShape(percent = 50),
-        color = if (selected) colors.primary else colors.surface,
-        border = BorderStroke(1.dp, if (selected) colors.primary else colors.borderStrong),
+        color = if (selected) colors.accent else colors.surface,
+        border = BorderStroke(1.dp, if (selected) colors.accent else colors.borderStrong),
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (selected) {
-                Icon(Icons.Filled.Check, contentDescription = null, tint = colors.onPrimary, modifier = Modifier.size(14.dp))
+                Icon(Icons.Filled.Check, contentDescription = null, tint = colors.onAccent, modifier = Modifier.size(14.dp))
                 Spacer(Modifier.width(4.dp))
             }
             Text(
                 text = text,
                 style = MaterialTheme.typography.labelLarge,
-                color = if (selected) colors.onPrimary else colors.textPrimary,
+                color = if (selected) colors.onAccent else colors.textPrimary,
                 maxLines = 1,
             )
         }
@@ -102,7 +102,7 @@ fun FotSegmentedTabs(
     modifier: Modifier = Modifier,
     testTagPrefix: String = "tab",
 ) {
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
     Column(modifier = modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).selectableGroup(),
@@ -127,7 +127,7 @@ fun FotSegmentedTabs(
                     Text(
                         text = title,
                         style = MaterialTheme.typography.labelLarge,
-                        color = if (selected) colors.primary else colors.textSecondary,
+                        color = if (selected) colors.accent else colors.textSecondary,
                         maxLines = 1,
                     )
                     Spacer(Modifier.height(6.dp))
@@ -142,7 +142,7 @@ fun FotSegmentedTabs(
                         if (selected) {
                             Surface(
                                 modifier = Modifier.fillMaxWidth().height(2.dp),
-                                color = colors.primary,
+                                color = colors.accent,
                                 shape = RoundedCornerShape(1.dp),
                             ) {}
                         }
@@ -165,7 +165,7 @@ fun FotDropdown(
     enabled: Boolean = true,
     testTag: String? = null,
 ) {
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
     var expanded by remember { mutableStateOf(false) }
     Column(modifier = modifier) {
         if (label.isNotEmpty()) {
@@ -182,7 +182,7 @@ fun FotDropdown(
                     .then(if (testTag != null) Modifier.testTag(testTag) else Modifier)
                     .semantics { role = Role.DropdownList },
                 shape = RoundedCornerShape(FotRadii.control),
-                color = if (enabled) colors.surface else colors.raised,
+                color = if (enabled) colors.surface else colors.surfaceRaised,
                 border = BorderStroke(1.dp, if (enabled) colors.borderStrong else colors.borderSubtle),
             ) {
                 Row(
@@ -229,7 +229,7 @@ fun FotInstrumentSelector(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
 ) {
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
     var expanded by remember { mutableStateOf(false) }
     Box(modifier = modifier) {
         Surface(
@@ -290,7 +290,7 @@ fun FotTimeframeSelector(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
 ) {
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
     Row(
         modifier = modifier.horizontalScroll(rememberScrollState()).selectableGroup(),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -306,8 +306,8 @@ fun FotTimeframeSelector(
                     .selectable(selected = isSelected, role = Role.Tab, onClick = { if (enabled) onSelect(tf) })
                     .testTag("timeframe_${tf.label}"),
                 shape = RoundedCornerShape(FotRadii.compact),
-                color = if (isSelected) colors.primary.copy(alpha = 0.16f) else Color.Transparent,
-                border = BorderStroke(1.dp, if (isSelected) colors.primary else colors.borderSubtle),
+                color = if (isSelected) colors.accent.copy(alpha = 0.16f) else Color.Transparent,
+                border = BorderStroke(1.dp, if (isSelected) colors.accent else colors.borderSubtle),
             ) {
                 Box(modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp), contentAlignment = Alignment.Center) {
                     Text(
@@ -315,7 +315,7 @@ fun FotTimeframeSelector(
                         style = FotTextStyles.numericSmall,
                         color = when {
                             !enabled -> colors.textMuted
-                            isSelected -> colors.primary
+                            isSelected -> colors.accent
                             else -> colors.textSecondary
                         },
                     )
@@ -333,10 +333,10 @@ fun FotMarketWatchRow(
     modifier: Modifier = Modifier,
     selected: Boolean = false,
 ) {
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
     val quote = row.quote
     val positive = quote.changePercent >= 0
-    val changeColor = if (positive) colors.bull else colors.bear
+    val changeColor = if (positive) FotTheme.tokens.chart.upCandle else FotTheme.tokens.chart.downCandle
     val changeGlyph = if (positive) "▲" else "▼"
     Surface(
         onClick = onClick,
@@ -352,7 +352,7 @@ fun FotMarketWatchRow(
                     append("Data ${quote.freshness.label}.")
                 }
             },
-        color = if (selected) colors.raised else Color.Transparent,
+        color = if (selected) colors.surfaceRaised else Color.Transparent,
         shape = RoundedCornerShape(FotRadii.control),
     ) {
         Row(
@@ -396,6 +396,6 @@ fun FotFreshnessRow(freshness: DataFreshness, asOf: String, modifier: Modifier =
     Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
         FotFreshnessBadge(freshness)
         Spacer(Modifier.width(FotSpacing.xs))
-        Text(asOf, style = MaterialTheme.typography.labelSmall, color = FotTheme.colors.textSecondary)
+        Text(asOf, style = MaterialTheme.typography.labelSmall, color = FotTheme.tokens.colors.textSecondary)
     }
 }

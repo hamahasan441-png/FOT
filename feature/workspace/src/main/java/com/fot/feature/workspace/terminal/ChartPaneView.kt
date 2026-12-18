@@ -138,7 +138,7 @@ fun FotChartPane(
     showHeader: Boolean = true,
     institutionalLayer: InstitutionalChartLayer? = null,
 ) {
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.legacyColors
     val state = controller.state
     val pane = state.panes.getOrElse(paneIndex) { state.activePane() }
     val allCandles = controller.candlesFor(paneIndex, pane)
@@ -906,7 +906,7 @@ private fun DrawScope.drawInstitutionalChartLayer(
     textScale: Float,
     precision: Int,
 ) {
-    val chart = com.fot.core.designsystem.theme.FotInstitutionalTokens.chart
+    val chart = com.fot.core.designsystem.theme.LegacyInstitutionalTokens.chart
     fun style(layerId: String): InstitutionalOverlayStyle? = layer.overlays.firstOrNull { it.layerId == layerId && it.enabled }
     val labelPx = 8f * density * textScale
     clipRect(plot.left, plot.top, plot.right, plot.bottom) {
@@ -939,8 +939,8 @@ private fun DrawScope.drawInstitutionalChartLayer(
                     val total = cell.bidVolume.add(cell.askVolume).toDouble()
                     val weight = (total / maxTotal).toFloat().coerceIn(0.08f, 1f)
                     val approximation = cell.approximation
-                    val bidColor = if (approximation) chart.grid else chart.footprintBidBg
-                    val askColor = if (approximation) chart.grid else chart.footprintAskBg
+                    val bidColor = if (approximation) chart.grid else chart.footprintBidBackground
+                    val askColor = if (approximation) chart.grid else chart.footprintAskBackground
                     drawRect(bidColor.copy(alpha = (st.opacity * (0.25f + 0.55f * weight)).coerceIn(0f, 0.85f)), Offset(x - halfWidth, y - cellHeight / 2f), Size(halfWidth, cellHeight))
                     drawRect(askColor.copy(alpha = (st.opacity * (0.25f + 0.55f * weight)).coerceIn(0f, 0.85f)), Offset(x, y - cellHeight / 2f), Size(halfWidth, cellHeight))
                     if (cell.isPoc) {
@@ -1192,7 +1192,7 @@ private fun ChartTableAlternative(
     candles: List<Candle>,
     indicators: List<IndicatorComputation>,
 ) {
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.legacyColors
     val precision = controller.instrumentFor(pane).pricePrecision
     val last = candles.takeLast(30)
     val startIndex = candles.size - last.size

@@ -49,7 +49,7 @@ private fun p23StatusTone(status: IntegrationStatus): FotTone = when (status) {
 @Composable
 internal fun ResearchDataDestination(controller: AutonomousController, runAction: (() -> Unit) -> Unit) {
     controller.revision
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
     val facade = controller.p23Facade
     val dataset = runCatching { facade.validateSeries(controller.activeSeries()) }.getOrNull()
     var gatewayUrl by remember { mutableStateOf(facade.config.gatewayBaseUrl) }
@@ -123,7 +123,7 @@ internal fun ResearchDataDestination(controller: AutonomousController, runAction
             providers.forEach { p ->
                 Text(
                     "• ${p.providerId}: ${p.status.label} — ${p.detail.take(180)}",
-                    color = if (p.status == IntegrationStatus.CONNECTED) colors.bull else colors.textSecondary,
+                    color = if (p.status == IntegrationStatus.CONNECTED) colors.positive else colors.textSecondary,
                     fontSize = 8.5.sp,
                 )
             }
@@ -187,7 +187,7 @@ internal fun ResearchDataDestination(controller: AutonomousController, runAction
             facade.latestGatewayHealth?.let { h ->
                 Text("Last gateway health: ${h.gateway} · OpenRouter=${h.openRouterStatus} · models=${h.modelsCached} · ${h.detail.take(180)}", color = colors.textMuted, fontSize = 8.5.sp)
             }
-            facade.gatewayLastError?.let { err -> Text("Gateway error: ${err.take(180)}", color = colors.danger, fontSize = 8.5.sp) }
+            facade.gatewayLastError?.let { err -> Text("Gateway error: ${err.take(180)}", color = colors.negative, fontSize = 8.5.sp) }
         }
 
         QuantSection(
@@ -222,7 +222,7 @@ internal fun ResearchDataDestination(controller: AutonomousController, runAction
                 QuantRow("Critic verdict", report.criticVerdict ?: "not run")
                 Text("Critic: ${report.criticSummary.take(280)}", color = colors.textSecondary, fontSize = 8.5.sp)
                 QuantRow("Risk Engine state", report.risk.state.name)
-                if (report.risk.reasons.isNotEmpty()) QuantBullets(report.risk.reasons.take(5), if (report.risk.state.name == "PASS") colors.textSecondary else colors.danger)
+                if (report.risk.reasons.isNotEmpty()) QuantBullets(report.risk.reasons.take(5), if (report.risk.state.name == "PASS") colors.textSecondary else colors.negative)
                 Text("Confidence dimensions (kept separate, never merged)", color = colors.textPrimary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
                 QuantRow("Model confidence", report.confidence.modelConfidence?.toString() ?: "NOT CONFIGURED / none")
                 QuantRow("Model confidence note", report.confidence.modelConfidenceNote)

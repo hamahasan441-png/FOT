@@ -79,23 +79,23 @@ fun FotButton(
     leadingIcon: ImageVector? = null,
     testTag: String? = null,
 ) {
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
     val active = enabled && !loading
     val contentColor = when (variant) {
-        FotButtonVariant.PRIMARY -> colors.onPrimary
+        FotButtonVariant.PRIMARY -> colors.onAccent
         FotButtonVariant.SECONDARY -> colors.textPrimary
-        FotButtonVariant.GHOST -> colors.primary
-        FotButtonVariant.DESTRUCTIVE -> colors.danger
+        FotButtonVariant.GHOST -> colors.accent
+        FotButtonVariant.DESTRUCTIVE -> colors.negative
     }
     val containerColor = when (variant) {
-        FotButtonVariant.PRIMARY -> colors.primary
-        FotButtonVariant.SECONDARY -> colors.raised
+        FotButtonVariant.PRIMARY -> colors.accent
+        FotButtonVariant.SECONDARY -> colors.surfaceRaised
         FotButtonVariant.GHOST -> Color.Transparent
-        FotButtonVariant.DESTRUCTIVE -> colors.danger.copy(alpha = 0.12f)
+        FotButtonVariant.DESTRUCTIVE -> colors.negative.copy(alpha = 0.12f)
     }
     val disabledContent = colors.textMuted.copy(alpha = 0.75f)
     val disabledContainer = when (variant) {
-        FotButtonVariant.PRIMARY -> colors.raised
+        FotButtonVariant.PRIMARY -> colors.surfaceRaised
         FotButtonVariant.SECONDARY -> colors.surface
         FotButtonVariant.GHOST -> Color.Transparent
         FotButtonVariant.DESTRUCTIVE -> colors.surface
@@ -167,7 +167,7 @@ fun FotButton(
                 1.dp,
                 when {
                     !active -> colors.borderSubtle
-                    variant == FotButtonVariant.DESTRUCTIVE -> colors.danger.copy(alpha = 0.55f)
+                    variant == FotButtonVariant.DESTRUCTIVE -> colors.negative.copy(alpha = 0.55f)
                     else -> colors.borderStrong
                 },
             ),
@@ -204,9 +204,9 @@ fun FotIconButton(
             imageVector = icon,
             contentDescription = contentDescription,
             tint = when {
-                !enabled -> FotTheme.colors.textMuted.copy(alpha = 0.6f)
+                !enabled -> FotTheme.tokens.colors.textMuted.copy(alpha = 0.6f)
                 tint != null -> tint
-                else -> FotTheme.colors.textPrimary
+                else -> FotTheme.tokens.colors.textPrimary
             },
             modifier = Modifier.size(22.dp),
         )
@@ -224,7 +224,7 @@ fun FotCard(
     enabled: Boolean = true,
     content: @Composable () -> Unit,
 ) {
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
     val shape = RoundedCornerShape(FotRadii.card)
     val border = BorderStroke(1.dp, borderColor ?: colors.borderSubtle)
     val bg = background ?: colors.surface
@@ -260,7 +260,7 @@ fun FotSectionHeader(
     eyebrow: String? = null,
     trailing: (@Composable RowScope.() -> Unit)? = null,
 ) {
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
     Row(
         modifier = modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -271,7 +271,7 @@ fun FotSectionHeader(
                 Text(
                     text = eyebrow.uppercase(),
                     style = MaterialTheme.typography.labelSmall,
-                    color = colors.primary,
+                    color = colors.accent,
                 )
                 Spacer(Modifier.height(2.dp))
             }
@@ -303,7 +303,7 @@ fun FotTextField(
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     testTag: String? = null,
 ) {
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
     OutlinedTextField(
         value = value,
         onValueChange = onValueChange,
@@ -328,15 +328,15 @@ fun FotTextField(
             focusedTextColor = colors.textPrimary,
             unfocusedTextColor = colors.textPrimary,
             disabledTextColor = colors.textMuted,
-            focusedBorderColor = colors.primary,
+            focusedBorderColor = colors.accent,
             unfocusedBorderColor = colors.borderStrong,
             disabledBorderColor = colors.borderSubtle,
-            focusedLabelColor = colors.primary,
+            focusedLabelColor = colors.accent,
             unfocusedLabelColor = colors.textSecondary,
-            cursorColor = colors.primary,
-            errorBorderColor = colors.danger,
-            errorLabelColor = colors.danger,
-            errorSupportingTextColor = colors.danger,
+            cursorColor = colors.accent,
+            errorBorderColor = colors.negative,
+            errorLabelColor = colors.negative,
+            errorSupportingTextColor = colors.negative,
             focusedContainerColor = colors.surface,
             unfocusedContainerColor = colors.surface,
             disabledContainerColor = colors.surface,
@@ -354,7 +354,7 @@ fun FotSearchField(
     onClear: (() -> Unit)? = null,
     testTag: String? = null,
 ) {
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
     OutlinedTextField(
         value = value,
         onValueChange = onValueChange,
@@ -377,9 +377,9 @@ fun FotSearchField(
         colors = OutlinedTextFieldDefaults.colors(
             focusedTextColor = colors.textPrimary,
             unfocusedTextColor = colors.textPrimary,
-            focusedBorderColor = colors.primary,
+            focusedBorderColor = colors.accent,
             unfocusedBorderColor = colors.borderSubtle,
-            cursorColor = colors.primary,
+            cursorColor = colors.accent,
             focusedContainerColor = colors.surface,
             unfocusedContainerColor = colors.surface,
         ),
@@ -403,14 +403,14 @@ fun FotKeyValueRow(
         Text(
             text = label,
             style = MaterialTheme.typography.bodySmall,
-            color = FotTheme.colors.textSecondary,
+            color = FotTheme.tokens.colors.textSecondary,
             modifier = Modifier.weight(0.42f),
         )
         Spacer(Modifier.width(FotSpacing.sm))
         Text(
             text = value,
             style = if (mono) FotTextStyles.numericSmall else MaterialTheme.typography.bodySmall,
-            color = valueColor ?: FotTheme.colors.textPrimary,
+            color = valueColor ?: FotTheme.tokens.colors.textPrimary,
             textAlign = TextAlign.End,
             modifier = Modifier.weight(0.58f),
         )
@@ -423,13 +423,13 @@ fun FotTag(text: String, modifier: Modifier = Modifier, color: Color? = null) {
     Surface(
         modifier = modifier,
         shape = RoundedCornerShape(FotRadii.compact),
-        color = FotTheme.colors.raised,
-        border = BorderStroke(1.dp, FotTheme.colors.borderSubtle),
+        color = FotTheme.tokens.colors.surfaceRaised,
+        border = BorderStroke(1.dp, FotTheme.tokens.colors.borderSubtle),
     ) {
         Text(
             text = text,
             style = MaterialTheme.typography.labelSmall,
-            color = color ?: FotTheme.colors.textSecondary,
+            color = color ?: FotTheme.tokens.colors.textSecondary,
             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
         )
     }

@@ -38,8 +38,8 @@ fun FotLogoMark(
     size: Dp = 32.dp,
     framed: Boolean = true,
 ) {
-    val colors = FotTheme.colors
-    val mint = colors.primary
+    val colors = FotTheme.tokens.colors
+    val mint = colors.accent
     val amber = colors.warning
     Canvas(
         modifier = modifier
@@ -85,7 +85,7 @@ fun FotWordmark(
     modifier: Modifier = Modifier,
     showTagline: Boolean = false,
 ) {
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
     Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
         FotLogoMark(size = 30.dp)
         Spacer(Modifier.width(8.dp))

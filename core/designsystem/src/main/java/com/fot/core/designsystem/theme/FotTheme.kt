@@ -6,16 +6,29 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ReadOnlyComposable
-import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 
-val LocalFotColors = staticCompositionLocalOf { FotDarkColors }
-
-/** Access FOT tokens through FotTheme.colors, FotTheme.typography, FotTheme.shapes. */
+/** Access FOT tokens through [FotTheme.tokens] (V5 D01). */
 object FotTheme {
+    /** The one token set for the current subtree (colours, chart, type, space, radius, elevation, motion, layout). */
+    val tokens: FotTokens
+        @Composable @ReadOnlyComposable get() = LocalFotTokens.current
+
+    /** Pre-D01 colour view, read from [LocalFotTokens]. */
+    @Deprecated(
+        "Read colours from FotTheme.tokens.colors (raised → surfaceRaised, overlay → surfaceOverlay, primary → accent, " +
+            "onPrimary → onAccent, danger → negative, bull → positive) or FotTheme.tokens.chart (bear → downCandle, chartGrid → grid).",
+        ReplaceWith("FotTheme.tokens.colors"),
+    )
     val colors: FotColors
-        @Composable @ReadOnlyComposable get() = LocalFotColors.current
+        @Composable @ReadOnlyComposable get() = LocalFotTokens.current.legacyColors
+}
+
+/** Provides [tokens] to [content] without touching the Material theme (used for nested token sets such as the Institutional Terminal). */
+@Composable
+fun FotTokensProvider(tokens: FotTokens, content: @Composable () -> Unit) {
+    CompositionLocalProvider(LocalFotTokens provides tokens, content = content)
 }
 
 @Composable
@@ -23,15 +36,16 @@ fun FotTheme(
     appearance: FotAppearance = FotAppearance.OBSIDIAN_DARK,
     content: @Composable () -> Unit,
 ) {
-    val colors = appearance.colors()
+    val tokens = appearance.tokens()
+    val colors = tokens.colors
     val materialScheme: ColorScheme = androidx.compose.material3.darkColorScheme(
-        primary = colors.primary,
-        onPrimary = colors.onPrimary,
-        primaryContainer = colors.primary.copy(alpha = 0.18f),
+        primary = colors.accent,
+        onPrimary = colors.onAccent,
+        primaryContainer = colors.accentSubtle,
         onPrimaryContainer = colors.textPrimary,
         secondary = colors.info,
         onSecondary = colors.canvas,
-        secondaryContainer = colors.overlay,
+        secondaryContainer = colors.surfaceOverlay,
         onSecondaryContainer = colors.textPrimary,
         tertiary = colors.unknown,
         onTertiary = colors.canvas,
@@ -39,23 +53,23 @@ fun FotTheme(
         onBackground = colors.textPrimary,
         surface = colors.surface,
         onSurface = colors.textPrimary,
-        surfaceVariant = colors.raised,
+        surfaceVariant = colors.surfaceRaised,
         onSurfaceVariant = colors.textSecondary,
         outline = colors.borderSubtle,
         outlineVariant = colors.borderSubtle,
-        error = colors.danger,
+        error = colors.negative,
         onError = Color(0xFF1A0508),
         surfaceContainerLowest = colors.canvas,
         surfaceContainerLow = colors.surface,
         surfaceContainer = colors.surface,
-        surfaceContainerHigh = colors.raised,
-        surfaceContainerHighest = colors.overlay,
+        surfaceContainerHigh = colors.surfaceRaised,
+        surfaceContainerHighest = colors.surfaceOverlay,
         scrim = colors.scrim,
     )
-    CompositionLocalProvider(LocalFotColors provides colors) {
+    CompositionLocalProvider(LocalFotTokens provides tokens) {
         MaterialTheme(
             colorScheme = materialScheme,
-            typography = FotTypography,
+            typography = tokens.type.material,
             shapes = FotShapes,
             content = content,
         )

@@ -85,7 +85,7 @@ fun TerminalPanelHost(
     onOpenStrategyBuilder: () -> Unit = {},
     onOpenCanonical: (String) -> Unit = {},
 ) {
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -139,12 +139,12 @@ fun TerminalPanelHost(
 
 @Composable
 private fun SmallNote(text: String, modifier: Modifier = Modifier) {
-    Text(text, color = FotTheme.colors.textMuted, fontSize = 9.5.sp, modifier = modifier)
+    Text(text, color = FotTheme.tokens.colors.textMuted, fontSize = 9.5.sp, modifier = modifier)
 }
 
 @Composable
 private fun WatchlistPanel(controller: TerminalController) {
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
     SmallNote("Synthetic demo quotes (fixed fixture). Live market feed: NOT CONFIGURED. Tap a row to load it into the active chart pane.")
     SyntheticFixtures.watchlist().forEach { row ->
         val instrument = row.instrument
@@ -152,7 +152,7 @@ private fun WatchlistPanel(controller: TerminalController) {
         FotCard(
             modifier = Modifier.fillMaxWidth().testTag("terminal_watchlist_row_${instrument.id.value}"),
             padding = 8.dp,
-            borderColor = if (selected) colors.primary.copy(alpha = 0.6f) else null,
+            borderColor = if (selected) colors.accent.copy(alpha = 0.6f) else null,
             onClick = { controller.updateActivePane(instrumentId = instrument.id.value) },
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -174,7 +174,7 @@ private fun WatchlistPanel(controller: TerminalController) {
                     )
                     Text(
                         "${if (row.quote.changePercent >= 0) "+" else ""}${String.format(Locale.US, "%.2f", row.quote.changePercent)}%",
-                        color = if (row.quote.changePercent >= 0) colors.bull else colors.bear,
+                        color = if (row.quote.changePercent >= 0) FotTheme.tokens.chart.upCandle else FotTheme.tokens.chart.downCandle,
                         fontSize = 9.sp,
                     )
                 }
@@ -201,7 +201,7 @@ private fun WatchlistPanel(controller: TerminalController) {
 
 @Composable
 private fun IndicatorsPanel(controller: TerminalController) {
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
     val pane = controller.state.activePane()
     val active = pane.indicators
     FotSectionHeader(title = "Active on ${pane.instrumentId} ${pane.timeframeLabel}", eyebrow = "INDICATORS · ${active.size}/55")
@@ -314,7 +314,7 @@ private fun IndicatorsPanel(controller: TerminalController) {
 
 @Composable
 private fun StrategiesPanel(controller: TerminalController, onOpenStrategyBuilder: () -> Unit) {
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
     val strategies = controller.strategies()
     val selected = controller.selectedStrategy()
     SmallNote("15 research examples + builder drafts. Backtests run on synthetic demo candles with costs; synthetic research only — no claim of real performance.")
@@ -414,7 +414,7 @@ private fun StrategiesPanel(controller: TerminalController, onOpenStrategyBuilde
 
 @Composable
 private fun SmcPanel(controller: TerminalController) {
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
     val pane = controller.state.activePane()
     val evidence = controller.smcEvidenceFor(pane)
     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -449,7 +449,7 @@ private fun SmcPanel(controller: TerminalController) {
 
 @Composable
 private fun AiPanel(controller: TerminalController) {
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
     val pane = controller.state.activePane()
     val analysis = controller.analysisFor(pane)
     val prov = analysis.provenance
@@ -543,7 +543,7 @@ private fun AiPanel(controller: TerminalController) {
 
 @Composable
 private fun OrderFlowPanel(controller: TerminalController) {
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
     val pane = controller.state.activePane()
     val snapshot = controller.orderFlowFor(pane)
     if (snapshot == null) {
@@ -593,7 +593,7 @@ private fun OrderFlowPanel(controller: TerminalController) {
 
 @Composable
 private fun TradePlanningPanel(controller: TerminalController, onOpenCanonical: (String) -> Unit) {
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
     val pane = controller.state.activePane()
     val analysis = controller.analysisFor(pane)
     val scenario = analysis.selectedScenarioKind?.let { analysis.scenario(it) }
@@ -604,9 +604,9 @@ private fun TradePlanningPanel(controller: TerminalController, onOpenCanonical: 
         TerminalCard(modifier = Modifier.fillMaxWidth().testTag("terminal_trade_plan_levels"), padding = 8.dp) {
             Text("${scenario.kind.label} · ${scenario.thesis.take(120)}", color = colors.textPrimary, fontSize = 9.5.sp, fontWeight = FontWeight.SemiBold)
             Text("Entry zone: ${scenario.entryZone?.let { "${"%.5f".format(Locale.US, it.lower)}–${"%.5f".format(Locale.US, it.upper)}" } ?: "n/a"}", color = colors.textSecondary, fontSize = 9.sp)
-            Text("Stop loss: ${scenario.stopLoss?.let { "%.5f".format(Locale.US, it) } ?: "n/a"} · Invalidation: ${scenario.invalidation.description}", color = colors.danger, fontSize = 9.sp)
+            Text("Stop loss: ${scenario.stopLoss?.let { "%.5f".format(Locale.US, it) } ?: "n/a"} · Invalidation: ${scenario.invalidation.description}", color = colors.negative, fontSize = 9.sp)
             scenario.takeProfitZones.forEach { zone ->
-                Text("Take profit: ${"%.5f".format(Locale.US, zone.lower)}–${"%.5f".format(Locale.US, zone.upper)}", color = colors.bull, fontSize = 9.sp)
+                Text("Take profit: ${"%.5f".format(Locale.US, zone.lower)}–${"%.5f".format(Locale.US, zone.upper)}", color = colors.positive, fontSize = 9.sp)
             }
             Text("${scenario.riskRewardNote} · Setup quality ${scenario.setupQuality?.let { "%.0f".format(Locale.US, it) } ?: "n/a"} · Directional confidence ${scenario.directionalConfidence?.let { "%.0f".format(Locale.US, it) } ?: "n/a"}", color = colors.textMuted, fontSize = 8.5.sp)
         }
@@ -626,7 +626,7 @@ private fun TradePlanningPanel(controller: TerminalController, onOpenCanonical: 
 
 @Composable
 private fun VirtualPositionsPanel(onOpenCanonical: (String) -> Unit) {
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
     SmallNote("No virtual orders or positions in the chart session. Order placement is not enabled in demo mode; live trading is permanently out of scope.")
     TerminalCard(modifier = Modifier.fillMaxWidth().testTag("terminal_virtual_empty"), padding = 8.dp) {
         Text("Virtual positions", color = colors.textPrimary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
@@ -643,7 +643,7 @@ private fun VirtualPositionsPanel(onOpenCanonical: (String) -> Unit) {
 
 @Composable
 private fun RiskMonitorPanel(controller: TerminalController, onOpenCanonical: (String) -> Unit) {
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
     val pane = controller.state.activePane()
     val analysis = controller.analysisFor(pane)
     val snapshot = controller.snapshotFor(pane)
@@ -665,7 +665,7 @@ private fun RiskMonitorPanel(controller: TerminalController, onOpenCanonical: (S
 
 @Composable
 private fun MarketEventsPanel(controller: TerminalController) {
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
     val pane = controller.state.activePane()
     val snapshot = controller.snapshotFor(pane)
     SmallNote("External economic-calendar / news feed: NOT CONFIGURED. Only local session boundaries from the synthetic timestamp axis are shown; no fake events are generated.")

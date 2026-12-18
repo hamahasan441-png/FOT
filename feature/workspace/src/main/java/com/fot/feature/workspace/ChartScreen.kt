@@ -71,7 +71,7 @@ fun ChartScreen(
     onBack: (() -> Unit)? = null,
     onOpenWorkspace: (Instrument, Timeframe) -> Unit = { _, _ -> },
 ) {
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
     var instrument by remember(initialInstrument) { mutableStateOf(initialInstrument) }
     var timeframe by remember(initialTimeframe) { mutableStateOf(initialTimeframe) }
     var showTable by remember { mutableStateOf(false) }
@@ -242,7 +242,7 @@ fun ChartScreen(
                             FotKeyValueRow("Advanced chart types", "NOT_CONFIGURED · D13-11 UNDECIDED", mono = false)
                             FotKeyValueRow("ICT / SMC overlays", "BLOCKED · D13-15 / D13-16", mono = false)
                             Spacer(Modifier.height(FotSpacing.xs))
-                            Text("Chart text alternative", style = MaterialTheme.typography.labelSmall, color = colors.primary)
+                            Text("Chart text alternative", style = MaterialTheme.typography.labelSmall, color = colors.accent)
                             Spacer(Modifier.height(2.dp))
                             Text(summary, style = MaterialTheme.typography.bodySmall, color = colors.textSecondary, modifier = Modifier.testTag("chart_text_alternative"))
                         }
@@ -269,9 +269,9 @@ fun ChartScreen(
 
 @Composable
 private fun CandleTableScreen(candles: List<com.fot.core.model.Candle>, modifier: Modifier = Modifier) {
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
     Column(modifier = modifier.fillMaxWidth().testTag("chart_table_alternative")) {
-        Text("CHART DATA TABLE · DEMO · TEXT ALTERNATIVE", style = MaterialTheme.typography.labelSmall, color = colors.primary)
+        Text("CHART DATA TABLE · DEMO · TEXT ALTERNATIVE", style = MaterialTheme.typography.labelSmall, color = colors.accent)
         Spacer(Modifier.height(6.dp))
         Row(modifier = Modifier.fillMaxWidth()) {
             listOf("Time (UTC)", "Open", "High", "Low", "Close").forEachIndexed { i, h ->

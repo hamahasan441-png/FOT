@@ -49,7 +49,7 @@ fun StrategyBuilderScreen(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
     val draft = controller.builderDraft
     val indicators = controller.builderIndicatorOptions()
     val selectedIndicator = indicators.firstOrNull { it.id == draft.indicatorId }
@@ -103,7 +103,7 @@ fun StrategyBuilderScreen(
         }
 
         // ------------------------------------------------------------ builder form
-        TerminalCard(modifier = Modifier.fillMaxWidth().testTag("builder_form"), padding = 8.dp, borderColor = colors.primary.copy(alpha = 0.4f)) {
+        TerminalCard(modifier = Modifier.fillMaxWidth().testTag("builder_form"), padding = 8.dp, borderColor = colors.accent.copy(alpha = 0.4f)) {
             Text("Visual rule builder", color = colors.textPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
             FotTextField(
                 value = draft.name,
@@ -199,7 +199,7 @@ fun StrategyBuilderScreen(
                 Text("Runs on ${controller.state.activePane().instrumentId} ${controller.state.activePane().timeframeLabel} synthetic candles", color = colors.textMuted, fontSize = 8.5.sp)
             }
             controller.builderMessage?.let { message ->
-                Text(message, color = colors.primary, fontSize = 9.sp, modifier = Modifier.padding(top = 3.dp).testTag("builder_message"))
+                Text(message, color = colors.accent, fontSize = 9.sp, modifier = Modifier.padding(top = 3.dp).testTag("builder_message"))
             }
         }
 
@@ -232,7 +232,7 @@ fun StrategyBuilderScreen(
                     report.trades.takeLast(5).forEach { trade ->
                         Text(
                             "${trade.direction.name} entry ${"%.5f".format(Locale.US, trade.entryPrice)} → exit ${"%.5f".format(Locale.US, trade.exitPrice)} · stop ${"%.5f".format(Locale.US, trade.stopPrice)} · target ${"%.5f".format(Locale.US, trade.targetPrice)} · ${"%+.2fR".format(Locale.US, trade.rMultiple)} · ${trade.exitReason}",
-                            color = if (trade.netPnl >= 0) colors.bull else colors.bear,
+                            color = if (trade.netPnl >= 0) FotTheme.tokens.chart.upCandle else FotTheme.tokens.chart.downCandle,
                             fontSize = 8.5.sp,
                         )
                     }
@@ -282,7 +282,7 @@ fun StrategyBuilderScreen(
             FotCard(
                 modifier = Modifier.fillMaxWidth().testTag("builder_strategy_${strategy.id}"),
                 padding = 6.dp,
-                borderColor = if (isSelected) colors.primary.copy(alpha = 0.6f) else null,
+                borderColor = if (isSelected) colors.accent.copy(alpha = 0.6f) else null,
                 onClick = {
                     controller.selectStrategy(strategy.id)
                     showDetail = true

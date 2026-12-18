@@ -78,7 +78,7 @@ fun DashboardScreen(
     onOpenVirtual: () -> Unit = {},
     onRefresh: () -> Unit = {},
 ) {
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
     val signals = SyntheticFixtures.signals()
     val watchlist = SyntheticFixtures.watchlist(offline = state == FotDataState.OFFLINE, stale = state == FotDataState.STALE)
     val feed = SyntheticFixtures.feedStatus(
@@ -160,7 +160,7 @@ private fun DashboardContent(
     onOpenRisk: () -> Unit,
     onOpenVirtual: () -> Unit,
 ) {
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
     val activeSignals = signals.filter { it.status == com.fot.core.model.SignalStatus.ACTIVE || it.status == com.fot.core.model.SignalStatus.TRIGGERED }
     val attention = signals.filter { it.risk == com.fot.core.model.RiskVerdict.UNKNOWN || it.risk == com.fot.core.model.RiskVerdict.BLOCKED }
 
@@ -326,7 +326,7 @@ private fun DashboardSummaryColumn(
 
 @Composable
 private fun DashboardSignalCard(signal: SignalSummary, onClick: () -> Unit) {
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
     FotCard(onClick = onClick, modifier = Modifier.testTag("dashboard_signal_${signal.id}")) {
         Column {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -357,7 +357,7 @@ private fun DashboardSignalCard(signal: SignalSummary, onClick: () -> Unit) {
                 FotSparkline(
                     values = SyntheticFixtures.candles(signal.instrument, signal.timeframe, 36).map { it.close },
                     modifier = Modifier.width(72.dp).height(24.dp),
-                    tone = if (signal.direction == com.fot.core.model.Direction.LONG) colors.bull else colors.bear,
+                    tone = if (signal.direction == com.fot.core.model.Direction.LONG) FotTheme.tokens.chart.upCandle else FotTheme.tokens.chart.downCandle,
                 )
             }
         }
@@ -366,7 +366,7 @@ private fun DashboardSignalCard(signal: SignalSummary, onClick: () -> Unit) {
 
 @Composable
 private fun RegimeAndHealth(onOpenRisk: () -> Unit) {
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
     FotCard(modifier = Modifier.testTag("regime_health_card")) {
         Column {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -397,7 +397,7 @@ private fun RegimeAndHealth(onOpenRisk: () -> Unit) {
 
 @Composable
 private fun VirtualExposure(onOpenVirtual: () -> Unit) {
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
     val account = SyntheticFixtures.virtualAccount
     FotCard(onClick = onOpenVirtual, modifier = Modifier.testTag("virtual_exposure_card")) {
         Column {
@@ -456,7 +456,7 @@ private fun QuickActions(onOpenWorkspace: () -> Unit, onOpenSignals: () -> Unit)
         Text(
             "No live trading. No real-money execution path exists.",
             style = MaterialTheme.typography.labelSmall,
-            color = FotTheme.colors.textSecondary,
+            color = FotTheme.tokens.colors.textSecondary,
         )
     }
 }

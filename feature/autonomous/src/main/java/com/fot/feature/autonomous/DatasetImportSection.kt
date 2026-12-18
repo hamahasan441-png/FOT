@@ -42,7 +42,7 @@ import com.fot.core.p23.marketdata.catalog.ImportResult
  */
 @Composable
 internal fun DatasetImportSection(controller: AutonomousController, runAction: (() -> Unit) -> Unit) {
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
     val context = LocalContext.current
     var licence by remember { mutableStateOf<DatasetLicence?>(null) }
     var synthetic by remember { mutableStateOf<Boolean?>(null) }

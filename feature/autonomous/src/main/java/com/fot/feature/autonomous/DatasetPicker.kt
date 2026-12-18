@@ -97,7 +97,7 @@ internal fun DatasetBadges(licence: String, isSynthetic: Boolean, quarantined: B
 
 @Composable
 private fun DatasetSummary(choice: DatasetChoice) {
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
     Text(choice.name, color = colors.textPrimary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
     choice.datasetId?.let { Text(it, color = colors.textMuted, fontSize = 9.sp) }
     Text(
@@ -129,7 +129,7 @@ internal fun DatasetPicker(controller: AutonomousController, runAction: (() -> U
     }
 
     Column(modifier = Modifier.fillMaxWidth().testTag("dataset_picker"), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        Text("Research dataset (Backtest Lab, walk-forward and replay)", color = FotTheme.colors.textSecondary, fontSize = 10.sp)
+        Text("Research dataset (Backtest Lab, walk-forward and replay)", color = FotTheme.tokens.colors.textSecondary, fontSize = 10.sp)
         DatasetSummary(current)
         FotButton(
             text = if (open && !compact) "Close dataset list" else "Change dataset",
@@ -147,14 +147,14 @@ internal fun DatasetPicker(controller: AutonomousController, runAction: (() -> U
         ModalBottomSheet(
             onDismissRequest = { open = false },
             sheetState = sheetState,
-            containerColor = FotTheme.colors.raised,
-            contentColor = FotTheme.colors.textPrimary,
+            containerColor = FotTheme.tokens.colors.surfaceRaised,
+            contentColor = FotTheme.tokens.colors.textPrimary,
         ) {
             Column(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Text("Choose a research dataset", color = FotTheme.colors.primary, style = MaterialTheme.typography.labelSmall)
+                Text("Choose a research dataset", color = FotTheme.tokens.colors.accent, style = MaterialTheme.typography.labelSmall)
                 DatasetChoiceList(choices, current.key, onPick)
             }
         }
@@ -164,7 +164,7 @@ internal fun DatasetPicker(controller: AutonomousController, runAction: (() -> U
 /** The list body used both inline and inside the Compact bottom sheet. */
 @Composable
 fun DatasetChoiceList(choices: List<DatasetChoice>, selectedKey: String, onPick: (DatasetChoice) -> Unit) {
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
     Column(modifier = Modifier.fillMaxWidth().testTag("dataset_choice_list"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         val catalogRows = choices.count { it.key != DatasetChoice.CHART_KEY && it.key != DatasetChoice.SYNTHETIC_KEY }
         choices.forEach { choice -> DatasetChoiceRow(choice, selected = choice.key == selectedKey, onPick = onPick) }
@@ -181,9 +181,9 @@ fun DatasetChoiceList(choices: List<DatasetChoice>, selectedKey: String, onPick:
 
 @Composable
 private fun DatasetChoiceRow(choice: DatasetChoice, selected: Boolean, onPick: (DatasetChoice) -> Unit) {
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
     val content: @Composable ColumnScope.() -> Unit = {
-        if (selected) Text("SELECTED", color = colors.primary, fontSize = 8.5.sp, fontWeight = FontWeight.SemiBold)
+        if (selected) Text("SELECTED", color = colors.accent, fontSize = 8.5.sp, fontWeight = FontWeight.SemiBold)
         DatasetSummary(choice)
     }
     val tag = "dataset_choice_${choice.key}"
@@ -192,7 +192,7 @@ private fun DatasetChoiceRow(choice: DatasetChoice, selected: Boolean, onPick: (
     if (choice.selectable) {
         Surface(
             onClick = { onPick(choice) },
-            color = if (selected) colors.overlay else colors.surface,
+            color = if (selected) colors.surfaceOverlay else colors.surface,
             shape = MaterialTheme.shapes.small,
             modifier = Modifier.fillMaxWidth().testTag(tag).semantics { contentDescription = label },
         ) {
@@ -228,7 +228,7 @@ fun ProvenanceHeader(provenance: DatasetProvenance?) {
 @Composable
 internal fun DatasetReplaySection(controller: AutonomousController, runAction: (() -> Unit) -> Unit) {
     controller.revision
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
     val snap = controller.datasetReplaySnapshot
     QuantSection(
         title = "Dataset Replay",
@@ -250,12 +250,12 @@ internal fun DatasetReplaySection(controller: AutonomousController, runAction: (
             Column(modifier = Modifier.fillMaxWidth().testTag("dataset_replay_state"), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 ProvenanceHeader(controller.datasetReplay?.provenance)
                 QuantRow("Bar", "${snap.currentIndex + 1} of ${snap.totalBars}")
-                QuantRow("Status", snap.status.name, if (snap.status.name == "OK") null else colors.danger)
+                QuantRow("Status", snap.status.name, if (snap.status.name == "OK") null else colors.negative)
                 QuantRow("Signal at this bar", signalLabel(snap.signalAtCurrentBar))
                 QuantRow("Closed simulated trades", snap.trades.size.toString())
                 QuantRow("Open simulated position", snap.openPosition?.let { "${it.direction} from bar ${it.entryIndex + 1}" } ?: "none")
                 QuantRow("Equity (simulated)", fmt(snap.currentEquity))
-                snap.errors.firstOrNull()?.let { Text(it, color = colors.danger, fontSize = 9.sp) }
+                snap.errors.firstOrNull()?.let { Text(it, color = colors.negative, fontSize = 9.sp) }
             }
         }
     }

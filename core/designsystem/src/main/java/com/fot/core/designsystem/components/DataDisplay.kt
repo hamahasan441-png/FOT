@@ -60,7 +60,7 @@ fun FotMetricTile(
     note: String? = null,
     mono: Boolean = true,
 ) {
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
     FotCard(modifier = modifier) {
         Column {
             Text(label.uppercase(), style = MaterialTheme.typography.labelSmall, color = colors.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -94,7 +94,7 @@ fun FotListRow(
     onClick: (() -> Unit)? = null,
     enabled: Boolean = true,
 ) {
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
     val content: @Composable () -> Unit = {
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = FotSpacing.sm, vertical = 10.dp),
@@ -156,10 +156,10 @@ fun FotIntelligenceCard(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(modifier = Modifier.weight(1f)) {
                     if (eyebrow != null) {
-                        Text(eyebrow.uppercase(), style = MaterialTheme.typography.labelSmall, color = FotTheme.colors.primary)
+                        Text(eyebrow.uppercase(), style = MaterialTheme.typography.labelSmall, color = FotTheme.tokens.colors.accent)
                         Spacer(Modifier.height(2.dp))
                     }
-                    Text(title, style = MaterialTheme.typography.titleMedium, color = FotTheme.colors.textPrimary)
+                    Text(title, style = MaterialTheme.typography.titleMedium, color = FotTheme.tokens.colors.textPrimary)
                 }
                 if (trailing != null) trailing()
             }
@@ -175,7 +175,7 @@ fun FotEvidencePanel(
     items: List<EvidenceItem>,
     modifier: Modifier = Modifier,
 ) {
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(FotSpacing.xs)) {
         items.forEach { item ->
             val (tone, icon) = when (item.kind) {
@@ -187,7 +187,7 @@ fun FotEvidencePanel(
             val tint = tone.color()
             Surface(
                 modifier = Modifier.fillMaxWidth().semantics(mergeDescendants = true) {},
-                color = colors.raised,
+                color = colors.surfaceRaised,
                 shape = RoundedCornerShape(FotRadii.control),
                 border = BorderStroke(1.dp, colors.borderSubtle),
             ) {
@@ -215,11 +215,11 @@ fun FotRiskPanel(
     modifier: Modifier = Modifier,
     title: String = "Risk assessment",
 ) {
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
     val borderTone = when (assessment.verdict) {
-        RiskVerdict.PASS -> colors.bull
+        RiskVerdict.PASS -> colors.positive
         RiskVerdict.WARNING -> colors.warning
-        RiskVerdict.BLOCKED -> colors.danger
+        RiskVerdict.BLOCKED -> colors.negative
         RiskVerdict.UNKNOWN -> colors.unknown
     }
     FotCard(modifier = modifier.testTag("risk_panel"), borderColor = borderTone.copy(alpha = 0.45f)) {
@@ -271,7 +271,7 @@ fun FotTradePlanSummary(
     reviewEnabled: Boolean = false,
     reviewDisabledReason: String? = null,
 ) {
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
     val entryColor = colors.textPrimary
     val canReview = reviewEnabled && plan.isValidated && plan.hasValidBracket && plan.dataFresh && onReview != null
     val disabledReason = when {
@@ -290,9 +290,9 @@ fun FotTradePlanSummary(
             }
             Spacer(Modifier.height(FotSpacing.xs))
             FotKeyValueRow("Entry (limit)", FotFormat.price(plan.entry, plan.instrument.pricePrecision), valueColor = entryColor)
-            FotKeyValueRow("Stop loss", FotFormat.price(plan.stopLoss, plan.instrument.pricePrecision), valueColor = colors.danger)
-            FotKeyValueRow("Take profit 1", FotFormat.price(plan.takeProfit1, plan.instrument.pricePrecision), valueColor = colors.bull)
-            FotKeyValueRow("Take profit 2", FotFormat.price(plan.takeProfit2, plan.instrument.pricePrecision), valueColor = colors.bull)
+            FotKeyValueRow("Stop loss", FotFormat.price(plan.stopLoss, plan.instrument.pricePrecision), valueColor = colors.negative)
+            FotKeyValueRow("Take profit 1", FotFormat.price(plan.takeProfit1, plan.instrument.pricePrecision), valueColor = colors.positive)
+            FotKeyValueRow("Take profit 2", FotFormat.price(plan.takeProfit2, plan.instrument.pricePrecision), valueColor = colors.positive)
             FotKeyValueRow("Risk / reward", "${plan.riskReward}R (fixture)")
             FotKeyValueRow("Risk per trade", "${plan.riskPercent}% (fixture)")
             FotKeyValueRow("Indicative size", plan.positionSizeLabel, mono = false)
@@ -321,7 +321,7 @@ fun FotTradePlanSummary(
 /** Virtual account summary with mandatory venue label. */
 @Composable
 fun FotAccountHeader(account: VirtualAccountSummary, modifier: Modifier = Modifier) {
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
     FotCard(modifier = modifier) {
         Column {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -345,7 +345,7 @@ fun FotAccountHeader(account: VirtualAccountSummary, modifier: Modifier = Modifi
 
 @Composable
 fun FotOrderSummary(order: VirtualOrderSummary, modifier: Modifier = Modifier) {
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
     FotCard(modifier = modifier.testTag("order_${order.id}")) {
         Column {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -374,7 +374,7 @@ fun FotOrderSummary(order: VirtualOrderSummary, modifier: Modifier = Modifier) {
 
 @Composable
 fun FotPositionSummary(position: VirtualPositionSummary, modifier: Modifier = Modifier) {
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
     FotCard(modifier = modifier.testTag("position_${position.id}")) {
         Column {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -386,8 +386,8 @@ fun FotPositionSummary(position: VirtualPositionSummary, modifier: Modifier = Mo
                     text = position.pnlLabel,
                     style = FotTextStyles.numeric,
                     color = when (position.pnlIsPositive) {
-                        true -> colors.bull
-                        false -> colors.bear
+                        true -> colors.positive
+                        false -> FotTheme.tokens.chart.downCandle
                         null -> colors.textSecondary
                     },
                 )
@@ -411,7 +411,7 @@ fun FotNotConfiguredCard(
     modifier: Modifier = Modifier,
     icon: ImageVector = Icons.Filled.Info,
 ) {
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
     FotCard(modifier = modifier, borderColor = colors.unknown.copy(alpha = 0.35f)) {
         Row(verticalAlignment = Alignment.Top) {
             Icon(icon, contentDescription = null, tint = colors.unknown, modifier = Modifier.size(18.dp))
@@ -432,12 +432,12 @@ fun FotMeter(
     modifier: Modifier = Modifier,
     tone: FotTone = FotTone.PRIMARY,
 ) {
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
     Box(
         modifier = modifier
             .fillMaxWidth()
             .height(8.dp)
-            .background(colors.raised, RoundedCornerShape(4.dp)),
+            .background(colors.surfaceRaised, RoundedCornerShape(4.dp)),
     ) {
         if (fraction == null) {
             Box(

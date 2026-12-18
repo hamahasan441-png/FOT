@@ -116,7 +116,7 @@ fun WorkspaceScreen(
     onOpenReplay: () -> Unit = {},
     onRefresh: () -> Unit = {},
 ) {
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
     var instrument by remember(initialInstrument) { mutableStateOf(initialInstrument) }
     var timeframe by remember(initialTimeframe) { mutableStateOf(initialTimeframe) }
     var panelTab by remember { mutableStateOf(0) }
@@ -295,7 +295,7 @@ private fun WorkspaceGlobalHeader(
     onTimeframeSelected: (Timeframe) -> Unit,
     onOpenMarketWatch: () -> Unit,
 ) {
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
     val freshness = if (degraded) DataFreshness.STALE else DataFreshness.FRESH
     Column(modifier = Modifier.fillMaxWidth().padding(horizontal = FotSpacing.sm)) {
         if (compact) {
@@ -480,7 +480,7 @@ private fun ExpandedWorkspace(
     onOpenReplay: () -> Unit,
     onOpenSignals: () -> Unit,
 ) {
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
     Row(
         modifier = Modifier.fillMaxSize().padding(horizontal = FotSpacing.xs),
         horizontalArrangement = Arrangement.spacedBy(FotSpacing.xs),
@@ -492,7 +492,7 @@ private fun ExpandedWorkspace(
         ) {
             Column(modifier = Modifier.fillMaxSize()) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("MARKET WATCH", style = MaterialTheme.typography.labelSmall, color = colors.primary, modifier = Modifier.weight(1f))
+                    Text("MARKET WATCH", style = MaterialTheme.typography.labelSmall, color = colors.accent, modifier = Modifier.weight(1f))
                     FotTag("DEMO")
                 }
                 Spacer(Modifier.height(FotSpacing.xs))
@@ -613,11 +613,11 @@ private fun WorkspaceChartArea(
     onExpand: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
     FotCard(modifier = modifier.testTag("workspace_chart_area"), padding = 8.dp) {
         Column(modifier = Modifier.fillMaxWidth()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("MAIN CHART", style = MaterialTheme.typography.labelSmall, color = colors.primary)
+                Text("MAIN CHART", style = MaterialTheme.typography.labelSmall, color = colors.accent)
                 Spacer(Modifier.width(FotSpacing.xs))
                 FotTag("${instrument.symbol} · ${timeframe.label}")
                 Spacer(Modifier.weight(1f))
@@ -660,11 +660,11 @@ private fun WorkspaceChartArea(
 
 @Composable
 private fun CandleTable(candles: List<Candle>, modifier: Modifier = Modifier) {
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
     Column(
-        modifier = modifier.fillMaxWidth().background(colors.raised, RoundedCornerShape(FotRadii.control)).padding(8.dp).testTag("chart_table_alternative"),
+        modifier = modifier.fillMaxWidth().background(colors.surfaceRaised, RoundedCornerShape(FotRadii.control)).padding(8.dp).testTag("chart_table_alternative"),
     ) {
-        Text("CHART DATA TABLE · DEMO · TEXT ALTERNATIVE", style = MaterialTheme.typography.labelSmall, color = colors.primary)
+        Text("CHART DATA TABLE · DEMO · TEXT ALTERNATIVE", style = MaterialTheme.typography.labelSmall, color = colors.accent)
         Spacer(Modifier.height(6.dp))
         Row(modifier = Modifier.fillMaxWidth()) {
             listOf("Time (UTC)", "Open", "High", "Low", "Close").forEachIndexed { i, h ->
@@ -703,7 +703,7 @@ private fun IntelligencePanel(
     onHypothesis: (Int) -> Unit,
     onToggleAgents: () -> Unit,
 ) {
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
     val hypotheses = SyntheticFixtures.hypotheses()
     val selected = hypotheses.getOrElse(hypothesisIndex) { hypotheses.first() }
     val evidence = SyntheticFixtures.evidence("SIG-DEMO-001")
@@ -787,8 +787,8 @@ private fun IntelligencePanel(
 
 @Composable
 private fun HypothesisDetail(h: Hypothesis) {
-    val colors = FotTheme.colors
-    FotCard(background = colors.raised, padding = FotSpacing.sm, borderColor = if (h.noTrade) colors.unknown.copy(alpha = 0.4f) else colors.borderSubtle) {
+    val colors = FotTheme.tokens.colors
+    FotCard(background = colors.surfaceRaised, padding = FotSpacing.sm, borderColor = if (h.noTrade) colors.unknown.copy(alpha = 0.4f) else colors.borderSubtle) {
         Column {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(h.title, style = MaterialTheme.typography.titleSmall, color = colors.textPrimary, modifier = Modifier.weight(1f))
@@ -812,7 +812,7 @@ private fun PlanPanel(
     onOpenSignal: (String) -> Unit,
     onOpenReplay: () -> Unit,
 ) {
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
     FotCard(modifier = Modifier.testTag("plan_signal_header")) {
         Column {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -866,7 +866,7 @@ private fun PlanPanel(
 
 @Composable
 private fun DetailsPanel(instrument: Instrument, timeframe: Timeframe) {
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
     FotCard {
         Column {
             Text("Instrument (demo)", style = MaterialTheme.typography.titleSmall, color = colors.textPrimary)
@@ -898,10 +898,10 @@ private fun DetailsPanel(instrument: Instrument, timeframe: Timeframe) {
 @Composable
 private fun DecisionRow(id: String, title: String, status: String) {
     Row(modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.Top) {
-        Text(id, style = FotTextStyles.numericSmall, color = FotTheme.colors.primary, modifier = Modifier.width(58.dp))
+        Text(id, style = FotTextStyles.numericSmall, color = FotTheme.tokens.colors.accent, modifier = Modifier.width(58.dp))
         Column(modifier = Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodySmall, color = FotTheme.colors.textPrimary)
-            Text(status, style = MaterialTheme.typography.labelSmall, color = FotTheme.colors.textSecondary)
+            Text(title, style = MaterialTheme.typography.bodySmall, color = FotTheme.tokens.colors.textPrimary)
+            Text(status, style = MaterialTheme.typography.labelSmall, color = FotTheme.tokens.colors.textSecondary)
         }
     }
 }
@@ -943,7 +943,7 @@ private fun BottomTabContent(
     onOpenPosition: (String) -> Unit,
     onOpenSignals: () -> Unit,
 ) {
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
     when (bottomTab) {
         0 -> {
             val orders = SyntheticFixtures.virtualOrders()
@@ -973,7 +973,7 @@ private fun BottomTabContent(
                             Text("${pos.instrument.symbol} · ${pos.quantityLabel}", style = MaterialTheme.typography.titleSmall, color = colors.textPrimary)
                             Text("Entry ${pos.entryLabel} · current ${pos.currentLabel}", style = MaterialTheme.typography.labelSmall, color = colors.textSecondary)
                         }
-                        Text(pos.pnlLabel, style = FotTextStyles.numericSmall, color = colors.bull)
+                        Text(pos.pnlLabel, style = FotTextStyles.numericSmall, color = colors.positive)
                     }
                 }
             }
@@ -1006,7 +1006,7 @@ private fun BottomTabContent(
             )
             events.forEach { event ->
                 Row(verticalAlignment = Alignment.Top, modifier = Modifier.padding(vertical = 2.dp)) {
-                    Text("•", style = MaterialTheme.typography.bodySmall, color = colors.primary)
+                    Text("•", style = MaterialTheme.typography.bodySmall, color = colors.accent)
                     Spacer(Modifier.width(6.dp))
                     Text(event, style = MaterialTheme.typography.bodySmall, color = colors.textSecondary)
                 }
