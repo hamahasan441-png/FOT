@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.onRoot
 import com.fot.core.designsystem.theme.FotAppearance
@@ -37,7 +36,7 @@ internal fun ComposeContentTestRule.captureFot(
 ) {
     setContent {
         FotTheme(appearance = appearance) {
-            Box(modifier = Modifier.fillMaxSize().background(FotTheme.colors.canvas).graphicsLayer { translationX = 1f }) {
+            Box(modifier = Modifier.fillMaxSize().background(FotTheme.colors.canvas)) {
                 content()
             }
         }
@@ -55,7 +54,7 @@ internal fun ComposeContentTestRule.captureFotAfter(
 ) {
     setContent {
         FotTheme(appearance = appearance) {
-            Box(modifier = Modifier.fillMaxSize().background(FotTheme.colors.canvas).graphicsLayer { translationX = 1f }) {
+            Box(modifier = Modifier.fillMaxSize().background(FotTheme.colors.canvas)) {
                 content()
             }
         }
