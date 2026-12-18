@@ -70,7 +70,9 @@ Failure behaviour:
 | Migration alone, 10,000 entries in memory (from the parity test) | 213 ms | — |
 
 ## 7. Visual verification
-The V4 memory panel row now shows the tier next to the category: text only, for example `VERIFIED_FINDING · T4 Backtest result · mem-…`, or `no tier`, plus `INVALIDATED` when that applies. Memory IDs and cycle IDs in screenshots are content hashes, so they change wherever the stored entries changed. The baselines are re-recorded on the CI runner (G01 rule) in a separate commit, and this section is updated with that run.
+The V4 memory panel row now shows the tier next to the category: text only, for example `VERIFIED_FINDING · T4 Backtest result · mem-…`, or `no tier`, plus `INVALIDATED` when that applies.
+
+Local `./gradlew :app:verifyRoborazziDebug --tests '*ScreenshotsTest*'` on the R03 head (R02 included): BUILD SUCCESSFUL, 743 matrixed screenshot tests, 0 failures, 2 documented G01 skips. No committed baseline shows a populated memory row, so neither R02 nor R03 changes a baseline and no re-record was needed. The CI run on PR #17 is the authority (G01).
 
 ## 8. Divergences and decisions
 1. **Envelope versus payload version.** `P23JsonStore` treats an older envelope version as corrupt, so the schema bump is made in the payload (`ResearchMemoryFile.schemaVersion`). The envelope stays at version 1. This is documented in `07 §3.4`.

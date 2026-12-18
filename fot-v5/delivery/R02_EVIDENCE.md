@@ -38,6 +38,7 @@ All code is in `core/autonomous/src/main/kotlin/com/fot/core/autonomous/stats/`:
 - Existing tests: none changed. `WalkForwardTest`, `SharedKernelTest` and `V4AgentIntelligenceTest` pass.
 - Full CI unit-test command with `--continue`: BUILD SUCCESSFUL in 11m 7s; JUnit XML totals 1,353 tests, 0 failures, 0 errors, 4 skipped (2 documented G01 skips and 2 opt-in benchmarks, H01 and R02).
 - Guard scans (phase 2 to 2.4): PASS, no scan changed.
+- `verifyRoborazziDebug` (run on the R03 head, which includes R02): 743 matrixed screenshot tests, 0 failures, 2 documented skips. R02 changes no baseline.
 
 ## 5. Known-answer table
 | Method | Reference | Expected | Observed (test) |
