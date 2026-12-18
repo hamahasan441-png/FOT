@@ -1,0 +1,116 @@
+# 05 — Target Information Architecture
+
+Directive §3 lists 30 target workspaces and §4 requires one coherent navigation. The directive also says: *"This is a target architecture, not permission to create duplicate screens. Map each requirement to existing screens and identify genuine gaps first."* This document does that mapping.
+
+## 1. Structural model
+
+```
+App shell (N02)
+├── Global top bar: instrument · timeframe · provenance badge · risk state · search/⌘K · notifications · settings
+├── Primary navigation (6 groups) ── rail on Medium+, bottom bar (5 slots) on Compact
+│   ├── Home ............ Main Dashboard
+│   ├── Trade ........... Unified Terminal (one chart, many workspaces)
+│   ├── Intelligence .... AI Command Center · Specialists · Signals · Decision Replay
+│   ├── Research ........ Research Center · Historical Intelligence · Backtest Lab · Walk-Forward · Monte Carlo · Experiment History · Performance
+│   ├── Strategy ........ Builder · Optimizer · Comparison · Evolution & Versions · Templates
+│   └── Portfolio & Risk  Paper Trading · Portfolio · Risk Management
+├── System (from settings icon and command palette): Data Providers · Integrations · System Health · Notifications · Settings
+└── Global status bar: data feed state · Risk Engine state · paper session · research job queue
+```
+
+Rules:
+
+- **One chart engine, one chart state.** Every chart-bearing workspace in *Trade* is a workspace of the Unified Terminal, not a separate screen. This continues the Institutional Terminal's model and keeps `TerminalController` as the single chart state.
+- **Workspaces are not screens.** Within a group, a workspace switch keeps the group's context (instrument, selected run, selected strategy). Switching groups keeps the global instrument and timeframe.
+- **Research ↔ trade linkage is explicit.** From any research artefact (Run Card, finding, trade), "Show on chart" opens the Unified Terminal in Replay at that point in time. From the chart, "Research this" opens the Research Center prefilled with the instrument, timeframe and visible window.
+- **Provenance is global.** One provenance badge in the top bar and one data line in the status bar replace the repeated badges (V-05). Workspaces show provenance only when it differs from the global state (for example "this footprint is an OHLCV approximation").
+
+### 1.1 Phone (Compact) bottom bar
+
+Five slots: **Home · Trade · Intelligence · Research · More**. *More* opens a sheet with Strategy, Portfolio & Risk and System. Risk is never hidden: the global status bar shows the Risk Engine state on every route, and tapping it opens Risk Management. Final slot choice is owner decision **V5-DEC-02**.
+
+### 1.2 Inside the Unified Terminal
+
+- Wide (Expanded+): workspace strip under the top bar, chart left, resizable analytics panel right (existing Institutional pattern).
+- Medium: workspace strip; analytics panel as a supporting pane that can be swapped with the chart.
+- Compact: chart on top, analytics as a bottom sheet with three detents (peek, half, full). Workspace switching through a workspace selector in the terminal's own header, **not** a second bottom bar (fixes V-09).
+
+## 2. The 30 workspaces mapped to existing surfaces
+
+Disposition: **KEEP** (exists, restyle only) · **MERGE** (several surfaces become one) · **EXTRACT** (exists as a section, becomes its own workspace) · **REBIND** (fixture screen rebuilt on a real engine) · **NEW** (genuine gap).
+
+| # | Target workspace | Group | Existing surfaces | Backing today | Disposition | Package |
+|---|---|---|---|---|---|---|
+| 1 | Main Dashboard | Home | `dashboard` `DashboardScreen.kt` | Fixture | REBIND | W09 |
+| 2 | Trading Focus | Trade | Institutional *Trading Focus*; shell B Focus mode | Real | MERGE | N03 |
+| 3 | Advanced Chart Workspace | Trade | Shell B Workspace mode (multi-pane); P2 `workspace`, `chart` | Real / fixture | KEEP shell B; retire P2 | N03 |
+| 4 | Footprint Terminal | Trade | Institutional *Footprint* | Real engine, synthetic data | KEEP | N03, C02 |
+| 5 | Order Flow Intelligence | Trade | Institutional *Order Flow*; shell B order-flow panel | Real engine | MERGE | N03, C02 |
+| 6 | Volume Profile Workspace | Trade | Institutional *Volume Profile*; V4 *Profile A/B Comparison* | Real | MERGE | N03, C02 |
+| 7 | HVN / Adaptive Dual HVN | Trade | Parts of *Volume Profile* and *Trading Focus*; `DualHvnEngine`; 6 Dual-HVN templates | Real | EXTRACT | C02 |
+| 8 | Big Trade Intelligence | Trade | Institutional *Big Trade* | Real (proxy on FX) | KEEP | N03, C02 |
+| 9 | Liquidity Intelligence | Trade | Institutional *Liquidity* | Real (book UNAVAILABLE) | KEEP | N03, C02 |
+| 10 | AI Command Center | Intelligence | V4 *Agent Command Center*; Quant OS *AI Intelligence*; Institutional *Master Trader*; P2 `intelligence` | Real / fixture | MERGE | W05 |
+| 11 | Specialist Agent Control Center | Intelligence | V4 *Specialist Workspace* section | Real | EXTRACT | W05 |
+| 12 | Quantitative Research Center | Research | P2 `research`; Quant OS *Research & Data*; Quant OS *Research* mode | Fixture / real | REBIND as hub | W01 |
+| 13 | Historical Intelligence Center | Research | — | — | **NEW** | W01 (needs H01, R03) |
+| 14 | Backtesting Laboratory | Research | Quant OS *Backtest Lab*; Institutional *Strategy Research*; V3 *Research & Backtest*; P2 `backtesting` | Real / fixture | MERGE | W02 |
+| 15 | Walk-Forward Research Workspace | Research | WFO section of Backtest Lab; Institutional walk-forward; shell B walk-forward | Real | EXTRACT | W02 |
+| 16 | Monte Carlo Analysis | Research | MC inside WFO report; V3 `ResearchEvolution` MC | Real | EXTRACT (after R01) | W02 |
+| 17 | Strategy Builder | Strategy | `strategy-builder` `StrategyBuilderScreen.kt` | Real DSL | KEEP | W03 |
+| 18 | Strategy Optimizer | Strategy | V4 *Strategy Evolution Studio* bounded optimizer | Real (1 parameter) | EXTRACT | W03, R07 |
+| 19 | Strategy Comparison | Strategy | Backtest Lab *Strategy Comparison* section | Real | EXTRACT | W03 |
+| 20 | Paper Trading Terminal | Portfolio & Risk | Quant OS *Paper Trading*; Institutional *Paper Trading*; P2 `virtual`, order, position, history | Real / fixture | MERGE | W07 |
+| 21 | Portfolio Intelligence | Portfolio & Risk | P2 virtual positions (fixture); paper engine positions | Fixture / real | REBIND on paper data | W07 |
+| 22 | Risk Management Center | Portfolio & Risk | P2 `risk`; V4 risk audit; Institutional `RealRiskDisplay`; Risk Engine | Fixture / real | REBIND | W07 |
+| 23 | Decision Replay | Intelligence | P2 `replay`; shell B replay; Institutional *Replay*; V4 *Trace Explorer* | Fixture / real | MERGE | W06 |
+| 24 | Research and Experiment History | Research | Quant OS *History & Reports*, *Learning Center*, *Strategy Lab* experiments; Run Cards; V4 *Memory Explorer*; P2 `learning` | Real / fixture | MERGE | W04 |
+| 25 | Performance Analytics | Research | P2 `performance`; `MetricsSnapshot` | Fixture / real | REBIND | W04 |
+| 26 | Data Provider Management | System | P2 `data-providers`; Research & Data source section | Fixture / real | MERGE | W08 |
+| 27 | Integration Management | System | P2 `ai-providers`, `brokers`; Research & Data integration status + gateway | Fixture / real | MERGE | W08 |
+| 28 | System Health and Integrity | System | P2 `backup-audit`; Integrity Guardian; persistence warnings | Fixture / real | MERGE | W08 |
+| 29 | Settings and Configuration | System | P2 `settings`; Quant OS *Settings*; Institutional settings dialog | Real (prefs) / status | MERGE | W08 |
+| 30 | Notification and Event Center | System | P2 `alerts`; controller messages; V4 *Activity Timeline* | Fixture / partial | REBIND on an app event stream | W08 |
+
+**Genuine gaps (NEW): 1 of 30.** Historical Intelligence Center. Every other target workspace already exists in some form. The work is consolidation, rebinding and design quality, not greenfield screens.
+
+### 2.1 Existing surfaces outside the 30
+
+| Existing surface | Destination in target IA |
+|---|---|
+| Signal Center / Signal Detail (P2, fixture) | *Intelligence → Signals* view backed by Master Trader decisions (W05) |
+| Strategy Intelligence / Strategy Detail (P2, fixture) | *Strategy → Comparison* and *Evolution & Versions* (W03) |
+| Market Watch (P2, fixture) | Terminal watchlist / instrument selector (N03) |
+| Chart Templates (P2.1) + Template Studio (P2.2/V3) + Institutional template dialog | *Strategy → Templates*, one workspace (W03) |
+| Quant OS modes (Focus / Workspace / Research / AI Command Center) | Removed: replaced by groups. Focus and Workspace become terminal layouts; Research and AI Command Center become groups. |
+| Broker Connections (P2, fixture) | *System → Integrations*, showing brokerage as **PROHIBITED (research and paper only)**, not as "not connected" |
+
+## 3. Route strategy
+
+- **N01** introduces one typed destination catalog, for example `FotDestination(id, group, route, title, deepLink, legacyIds)`. It replaces `FotScreen`, `FotTopDestination`, `QuantDestination` and the Institutional workspace enum as the source of truth. Those enums remain temporarily as deprecated views over the catalog.
+- Every legacy route (`dashboard`, `workspace`, `quant-os`, `institutional-terminal`, `signals/{id}`, …) resolves to its target destination, so deep links, tests and saved state keep working.
+- The 25-screen contract (`NavigationAndShellTest.kt:89-96`) becomes "all 25 legacy screen IDs resolve to a destination". This needs owner approval (**V5-DEC-03**) because earlier phases treated the 25 screens as canonical.
+
+## 4. Global interaction model
+
+| Concern | Target behaviour | Package |
+|---|---|---|
+| Global search and command access | Command palette (`Ctrl/⌘+K`, search icon). Actions: go to any workspace, switch instrument/timeframe, run a backtest on the current chart, open a Run Card by ID, toggle a chart layer, open settings. Fuzzy match; recent items. | N04 |
+| Keyboard | Arrow keys pan, `+`/`-` zoom, `[`/`]` previous/next workspace, `R` replay toggle, `Esc` closes overlays; full focus traversal order on every screen | N04, C01 |
+| Breadcrumbs | Shown in Research and Strategy for drill-downs (Experiment History › Run Card › Trade #12); not in Trade | N02 |
+| Modals and drawers | Dialog for confirmation and short forms only; side sheet (Expanded+) or bottom sheet (Compact) for detail; never stack more than one modal | D03 |
+| Notifications | One event stream (research finished, risk state changed, data-quality degraded, integrity warning). Toasts for transient events; Event Center keeps history; nothing auto-dismisses a risk event | W08 |
+| Saved layouts | Named layouts per group (panel widths, visible layers, workspace order); last layout restored after process death | N05 |
+| Workspace restoration | On launch, restore last group, workspace, instrument, timeframe and replay position | N05 |
+| Research ↔ trading | "Show on chart" and "Research this" actions (§1) | W02, W06, N03 |
+| Demo mode | Fixture data only through an explicit Demo data source chosen in Settings; banner while active; never mixed with real engine output | W08, Q04 |
+
+## 5. What is removed
+
+After certification (Q04) and with owner approval (V5-DEC-03):
+
+- The More hub as the catalogue of "All 25 canonical screens" (`FotApp.kt:386-415`).
+- Quant OS chip shell (`QuantOsScreen.kt`) and its mode row.
+- P2 fixture screens whose functions moved to real workspaces (`DashboardScreen`, `SignalScreens`, `AiAndStrategyScreens`, `RiskLearningReplayScreens`, `MarketWatchScreen`, `ResearchScreens`, `VirtualScreens`, `ProviderScreens`, the old `WorkspaceScreen` / `ChartScreen`). Their engines-free composables can be kept as Demo-mode previews if the owner wants them.
+
+Nothing is removed before its replacement passes its QA matrix.

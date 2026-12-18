@@ -1,0 +1,86 @@
+# 11 — Decisions Required from the Owner
+
+The roadmap (`08`) can start without most of these. Wave 0 (G01, G02, R01, H01) needs no decision. Each entry gives the question, the options, a recommended default, what the decision blocks, and what proceeds without it. A package that depends on an open decision uses the stated default, marks it **PROVISIONAL** in its evidence report, and changes nothing that would be hard to reverse.
+
+The 20 D13 decisions from Phase 1 (`fot-p1/registers/decision_register.json`) remain **UNDECIDED**. This document does not decide them. §2 lists the ones that V5 packages touch and how each package stays neutral.
+
+## 1. New decisions raised by V5
+
+### V5-DEC-01 — Visual identity and palette
+
+- **Question:** Adopt the unified "FOT Obsidian" palette (`06 §1`): obsidian and graphite surfaces, restrained gold accent, orange warning, re-measured muted text, ask and VWAP moved off gold. This replaces both the teal P2 theme and the current Institutional gold theme.
+- **Options:** (a) adopt `06 §1` as specified; (b) adopt with named changes; (c) keep two themes (not recommended: the audit shows they read as two products, V-13).
+- **Recommended default:** (a). All proposed text roles pass WCAG AA (`python3 tools/v5/contrast_check.py`).
+- **Blocks:** D02 (identity migration).
+- **Proceeds without it:** D01 (zero-diff token refactor), D03, D04, D05, and all backend tracks.
+
+### V5-DEC-02 — Information architecture and navigation grouping
+
+- **Question:** Approve the six groups plus System (`05 §1`), the phone bottom bar Home · Trade · Intelligence · Research · More, and the meaning of "large desktop displays": Android large screens and desktop windowing, not a separate desktop application.
+- **Options:** (a) approve `05` as written; (b) approve with a different phone bar; (c) a different grouping.
+- **Recommended default:** (a).
+- **Blocks:** N01 group values (provisional values allowed), N02 (shell).
+- **Proceeds without it:** G, D, C, H and R tracks.
+- **Related:** D13-13 (phone/tablet layout priorities) stays UNDECIDED. V5-DEC-02 fixes only the navigation structure, not which features a phone prioritises.
+
+### V5-DEC-03 — Retire the "25 canonical screens" contract
+
+- **Question:** Earlier phases treated the 25 P2 screens as canonical (`NavigationAndShellTest.kt:89-96`, the More hub, guard scans). V5 consolidates them into 30 workspaces backed by real engines. Approve changing the contract to "all 25 legacy screen IDs still resolve to a destination", with fixture screens retired only after their replacements are certified (Q04).
+- **Options:** (a) approve; (b) keep the 25 screens permanently alongside the 30 workspaces (doubles maintenance; keeps fixture screens in navigation); (c) approve, but keep the fixture screens as Demo-mode previews.
+- **Recommended default:** (c): fixtures survive only behind the explicit Demo data source.
+- **Blocks:** N01 test change (until approved, N01 keeps the old assertion and adds the new one), N03 (dissolving the Quant OS chip shell), Q04 (retirement).
+- **Proceeds without it:** everything else. Legacy routes remain as aliases.
+
+### V5-DEC-04 — Minimum text sizes
+
+- **Question:** Set the minimum UI text at 11sp and chart axis text at 10sp (`06 §2`). Today 407 text sizes are below 11sp (`01 §5.2`), many at 8–9.5sp.
+- **Options:** (a) 11sp UI / 10sp chart axis; (b) 12sp UI / 10sp chart; (c) keep the dense Institutional sizes (not recommended: fails legibility at arm's length and conflicts with A4 at 200%).
+- **Recommended default:** (a). It keeps the terminal dense while meeting legibility.
+- **Blocks:** D02 typography migration.
+- **Proceeds without it:** D01, D03 (components take sizes from tokens, so the value can change later in one place).
+
+### V5-DEC-05 — Device lab and performance budgets
+
+- **Question:** Name the physical reference devices (`10 §2.2`) and accept the proposed performance budgets (`10 §4`).
+- **Options:** (a) four devices as proposed (low-end, mid-range, tablet or foldable, large screen); (b) a cloud device farm (for example Firebase Test Lab) for automated runs plus at least one owned device for manual TalkBack and thermal checks; (c) no devices (Q01 and Q02 stay NOT TESTED; the release gate cannot pass).
+- **Recommended default:** (b) for coverage, with budgets as proposed in `10 §4`.
+- **Blocks:** device rows of Q01 and Q02; therefore Q03 and Q04 certification.
+- **Proceeds without it:** all implementation; JVM and emulator measurements (labelled non-acceptance).
+
+### V5-DEC-06 — Statistical validation thresholds
+
+- **Question:** Accept the default statistical policy (`07 §5`): PBO ≤ 0.2; deflated Sharpe ≥ 0.95; embargo = maximum holding period; minimum trades and folds; stability fragility margin; block-bootstrap run cap 2,000.
+- **Options:** (a) accept defaults; (b) stricter (fewer strategies pass; less overfitting risk); (c) looser (not recommended).
+- **Recommended default:** (a), versioned as `StatPolicy` v1 and shown in every verdict, so a later change is visible and auditable.
+- **Blocks:** nothing technically. R02 ships with PROVISIONAL thresholds. Tier T5 transitions (R03, R04) use them, so findings promoted before the decision carry the provisional policy version.
+- **Proceeds without it:** all R work.
+
+### V5-DEC-07 — Optimizer allowlist governance and human confirmation
+
+- **Question:** (1) Who may add a parameter to the optimizer allowlist (today only `valueAreaPct`, `V4Evolution.kt:437`) and with what evidence? (2) Should promotion and rollback require a typed confirmation phrase in the dialog, or a two-step confirm? Today the code supplies the phrase itself (`AutonomousController.kt:583`), and rollback has no confirmation at all (`02 §6`).
+- **Options for (1):** (a) owner-only, with bounds and rationale recorded in a versioned policy file; (b) owner or a named reviewer.
+- **Options for (2):** (a) typed phrase for promotion and rollback; (b) two-step confirm with consequence text; (c) typed phrase for promotion, two-step confirm for rollback.
+- **Recommended default:** (1a) and (2c).
+- **Blocks:** R07 policy content (the mechanism ships with "owner-only, no change to today's allowlist").
+- **Proceeds without it:** R07 mechanism, W03.
+
+## 2. Phase 1 D13 decisions touched by V5 (all remain UNDECIDED)
+
+| D13 | Title | V5 packages that touch it | How the package stays neutral |
+|---|---|---|---|
+| D13-04 | Historical data providers and coverage | H01, H02, H03 | Only owner-supplied file import; no network source. The Dukascopy licence gate stays closed. |
+| D13-05 | Chart renderer | C01, C02, C03 | Improves the de facto Compose Canvas renderer and records it as de facto. No new renderer or library. |
+| D13-12 | Alert and notification channels | W08 | In-app Event Center only; no push, email or other channel. |
+| D13-13 | Phone/tablet layout priorities | D05, N02 | Window classes and pane models only; feature priority per device is not decided. |
+| D13-17 | Initial supported instrument list | H01, W01 | The catalog accepts any instrument the owner imports; no default list is shipped. |
+| D13-18 | Data retention and backup policy | R03, N05, H01 | Keep everything, which is today's behaviour; no deletion policy is introduced (dataset delete = audited quarantine). |
+| D13-19 | Initial paper-account model | W07 | The existing paper engine defaults are unchanged. |
+| D13-20 | Virtual execution assumptions | W07, R01 | The existing fill and cost assumptions are unchanged; R01 consolidates cost types without changing fills (parity-tested). |
+
+D13 decisions not touched by V5: D13-01, D13-02, D13-03, D13-06, D13-07, D13-08, D13-09, D13-10, D13-11, D13-14, D13-15, D13-16.
+
+## 3. How to record an answer
+
+1. The owner states the decision (in the PR, an issue, or a message to the implementing session).
+2. The implementer records it here as **DECIDED** with the date and the exact wording, and, for D13 items, in `fot-p1/registers/decision_register.json` through the existing register tooling.
+3. Any package that used a PROVISIONAL default is re-checked; a follow-up change is opened if the decision differs from the default.
