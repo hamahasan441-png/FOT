@@ -1,0 +1,206 @@
+# 06 — Unified Design System Specification ("FOT Obsidian")
+
+One token model, one component library, one motion and formatting standard for the whole product. It replaces `FotTheme` (P2, teal) and `FotInstitutionalTokens` (P2.3.1, gold). The visual identity follows the directive (Deep Obsidian and Graphite foundations, restrained premium gold) and keeps the Institutional Terminal's look, which already matches it.
+
+All contrast ratios below were computed with the WCAG 2.x relative-luminance formula by `python3 tools/v5/contrast_check.py` (RESULT: PASS for every unified role; it also prints the failing legacy values). They are measurements of the hex values, not of rendered pixels.
+
+## 1. Colour roles
+
+### 1.1 Surfaces and text (Obsidian, default)
+
+| Role | Hex | Notes / contrast |
+|---|---|---|
+| `canvas` | `#07090C` | Deep Obsidian, app background |
+| `surface` | `#101419` | Graphite, panels |
+| `surfaceRaised` | `#171C22` | Charcoal, cards and table headers |
+| `surfaceOverlay` | `#1E252D` | Menus, sheets, popovers |
+| `chartBackground` | `#080B0F` | Chart plot area |
+| `borderSubtle` | `#252E37` | Decorative dividers only (1.1–1.5:1, not for control boundaries) |
+| `borderStrong` | `#35414D` | Panel edges |
+| `borderControl` | `#66727E` | Input, chip and toggle boundaries: **≥3.15:1** on every surface (WCAG 1.4.11) |
+| `textPrimary` | `#E9EDF2` | 13.2–17.0:1 |
+| `textSecondary` | `#9AA6B2` | 6.2–8.0:1 |
+| `textMuted` | `#8A95A0` | **5.1–6.5:1**. Replaces `mutedGrey #68737E`, which measures 3.2–4.1:1 and fails body-text contrast on every surface |
+| `textDisabled` | `#5E6A77` | Disabled only (exempt), never for information |
+
+### 1.2 Accent and semantics
+
+| Role | Hex | Contrast on surface / overlay | Rule |
+|---|---|---|---|
+| `accent` (FOT Gold) | `#D4AF37` | 8.8 / 7.4 | Brand, selection, primary action, focus ring. **Never used to mean a status.** |
+| `accentPressed` | `#B8962B` | — | Pressed state |
+| `accentSubtle` | `#D4AF37` @ 20% | — | Selected backgrounds |
+| `onAccent` | `#15120A` | 8.9 on gold | Text on gold buttons |
+| `positive` | `#2BB673` | 7.1 / 5.9 | Bullish, PASS, profit |
+| `negative` | `#F0646F` | 6.0 / 5.0 | Bearish, BLOCKED, loss. Replaces `#E0525E`, which falls to 4.1:1 on overlays |
+| `warning` | `#F08A3C` | 7.4 / 6.2 | WARNING, DEGRADED, STALE. **Moved from amber `#E0A43A` (hue 38°) to orange (hue 26°)**: amber is only 8° of hue from gold (46°), so warnings and brand accents read as the same colour (visible in V-05). |
+| `info` | `#6AA8E0` | 7.3 / 6.1 | Informational |
+| `unknown` | `#93A0AD` | 6.9 / 5.8 | UNKNOWN, NOT CONFIGURED, neutral. Replaces slate `#7C8A99` (4.4:1 on overlay) |
+| `synthetic` | `#B99CFF` | 8.2 / 6.8 | Reserved for synthetic/demo provenance markers (inherits P2 `unknown` purple so synthetic data is never mistaken for an ordinary neutral) |
+
+Every semantic colour is always paired with a text label or icon (existing P1 D07 rule, kept).
+
+### 1.3 Chart palette
+
+| Role | Hex | Change from today |
+|---|---|---|
+| `upCandle` / `downCandle` | `positive` / `negative` | One pair everywhere (today two pairs coexist, `01 §5.1`) |
+| `bid` / `ask` | `#3E8ED0` / `#C9A0DC` (5.6 / 9.0 on chart background) | **Ask moves off gold.** Today ask, POC, VWAP and the brand accent are all gold-family, so four meanings share one hue. |
+| `poc` | `accent` | Gold kept for the single most important level |
+| `valueArea` (VAH/VAL) | `#6AA8E0` | |
+| `hvn` / `lvn` | `positive` @ 80% / `warning` @ 80% | |
+| `profileA` / `profileB` | solid / dashed stroke of the same role colour, labelled "A" / "B" | Dual HVN A/B distinguished by stroke, not only by label prefix |
+| `cvd` / `delta` | `#7DD3FC` / positive–negative bars | |
+| `vwap` | `#E8E2D0` (15.2 on chart background) | Off gold |
+| `bigTradeBuy` / `bigTradeSell` | `positive` / `negative`; proxy = hatched | Kept |
+| `session` | `#68737E` dashed | Decorative line, exempt from text contrast |
+| `structure` | `#94A3B8` | |
+| `approximation` | `#5E6A77` cells with "≈" glyph | Approximated footprint visibly different from genuine |
+| `grid` / `crosshair` | `#1B232C` / `#7F8C99` | Kept |
+
+### 1.4 High-contrast variant
+
+Retained for the whole app (today it exists only for `FotTheme`): `textSecondary` → `#D3DEEB`, `textMuted` → `#B4C3D4`, borders +2 steps, chart grid `#24364C`. The Institutional Terminal must honour it after D01.
+
+## 2. Typography
+
+Bundled fonts already in `core/designsystem/src/main/res/font` (`inter.ttf`, `jetbrains_mono.ttf`, `space_grotesk.ttf`): **Inter** (UI), **JetBrains Mono** (numbers, IDs, prices; `tnum`), **Space Grotesk** (display only). The Institutional Terminal must stop using `FontFamily.SansSerif` / `Monospace` (`FotInstitutionalTheme.kt:70-78`).
+
+| Role | Font | Size / line height (sp) | Weight | Use |
+|---|---|---|---|---|
+| `display` | Space Grotesk | 28 / 34 | SemiBold | Dashboard hero numbers only |
+| `title` | Inter | 18 / 24 | SemiBold | Screen / workspace title |
+| `section` | Inter | 13 / 18 | SemiBold, +0.4 tracking, caps | Panel section headers |
+| `body` | Inter | 14 / 20 | Regular | Paragraphs, descriptions |
+| `bodyDense` | Inter | 12 / 16 | Regular | Dense panels, tables |
+| `label` | Inter | 12 / 16 | Medium | Buttons, chips, field labels |
+| `caption` | Inter | 11 / 14 | Medium | Metadata, timestamps (minimum UI text) |
+| `numeric` | JetBrains Mono | 13 / 18 | Medium, `tnum` | Prices, quantities in panels |
+| `numericDense` | JetBrains Mono | 11 / 14 | Regular, `tnum` | Tables, ladders |
+| `numericHero` | JetBrains Mono | 22 / 28 | SemiBold, `tnum` | Metric tiles |
+| `chartAxis` | JetBrains Mono | 10 / 12 | Regular, `tnum` | In-canvas axis and level labels only |
+
+**Minimum size policy (proposed, owner decision V5-DEC-04):** 11 sp for all UI text, 10 sp only for in-canvas chart labels. This removes the 407 literal sizes below 11 sp (`01 §5.2`). Everything is `sp` and scales with system font size; layouts must survive 2.0× (verified by G01 font-scale baselines).
+
+Numeric alignment: numbers in tables and key–value rows are right-aligned in a monospace column; labels left-aligned; **long text values are never right-aligned** (fixes V-11 and V-14). Long values wrap left-aligned under the label on Compact.
+
+## 3. Spacing, radii, elevation
+
+| Token | Value |
+|---|---|
+| Spacing scale | `space0 = 0`, `space1 = 2` (hairline offsets only), `space2 = 4`, `space3 = 8`, `space4 = 12`, `space5 = 16`, `space6 = 24`, `space7 = 32`, `space8 = 48` dp |
+| Row heights | dense 28 dp · default 36 dp · comfortable 44 dp; every row in one panel uses one density (fixes V-07) |
+| Radii | `radiusTight 4` (chips, cells) · `radiusControl 6` (buttons, inputs) · `radiusPanel 8` (panels, cards) · `radiusSheet 16` (sheets, dialogs) |
+| Elevation | none / hairline border / 2 dp (raised) / 6 dp (overlay). Depth comes from surface steps first; shadows only on overlays |
+| Touch target | **48 dp minimum hit area** (Android guideline). Visuals may be smaller (for example 32 dp chips) with the hit area extended via `minimumInteractiveComponentSize` |
+
+## 4. Layout and breakpoints
+
+Window size classes from **window** metrics (Jetpack WindowManager / `currentWindowAdaptiveInfo`), never `Configuration.screenWidthDp` (fixes `InstitutionalTerminalScreen.kt:277`).
+
+| Class | Width (dp) | Navigation | Terminal layout | Research layouts |
+|---|---|---|---|---|
+| Compact | < 600 | Bottom bar (5) | Chart + bottom sheet (3 detents) | Single column; list → detail push |
+| Medium | 600–839 | Rail | Chart + swappable supporting pane | List–detail with collapsible list |
+| Expanded | 840–1199 | Rail | Chart + resizable analytics panel (248–420 dp) | List–detail side by side |
+| Large | 1200–1599 | Rail (labelled) | Chart + analytics + optional second chart | Three panes (list, detail, inspector) |
+| Extra-large | ≥ 1600 | Rail (labelled) | Multi-chart grid + analytics | Three panes with wider detail |
+
+Height classes: when height < 480 dp (phone landscape), the top bar collapses to a single 40 dp row and the status bar hides behind the provenance badge.
+
+`FotBreakpoints` (600/1024/1080) and the ad hoc 640/720/840 checks are replaced by these classes.
+
+## 5. Component library
+
+### 5.1 Consolidation (existing private helpers → shared components)
+
+| Shared component | Replaces |
+|---|---|
+| `FotPanelSection` | Institutional `PanelSection`, Quant `QuantSection` |
+| `FotKeyValueRow` | Institutional `KeyValueRow`, Quant `QuantRow` |
+| `FotNotice` (info / warning / blocked) | `NoticeBox`, `FotNoticeStrip` |
+| `FotButton` (sizes Compact/Default; variants Primary/Secondary/Ghost/Destructive) | `CompactButton`, `QuantActionButton` |
+| `FotIconButton` | `IconMini` |
+| `FotEmptyState` | Institutional `EmptyState`, `QuantEmpty` |
+| `FotDialog`, `FotSheet` | `DialogShell`, ad hoc dialogs |
+| `FotBulletList` | `QuantBullets` |
+
+### 5.2 Missing components to add
+
+| Component | Requirements |
+|---|---|
+| `FotDataTable` | Sticky header, sortable columns, numeric right alignment, row density, row selection, virtualised rows, horizontal scroll with frozen first column on Compact, empty/loading/error states |
+| `FotMetricTile` | Value, unit, delta vs baseline, provenance marker, "not available" state that never shows 0 |
+| `FotProvenanceBadge` | The **single** provenance component: LIVE / DELAYED / HISTORICAL / SYNTHETIC / APPROXIMATED / UNAVAILABLE, with data quality. Used once in the top bar; workspaces add a badge only when they differ from global |
+| `FotRiskStateChip` | PASS / WARNING / UNKNOWN / BLOCKED with precedence shown on tap |
+| `FotStatusBar` | Global footer: feed · risk · paper session · job queue |
+| `FotSplitPane` | Draggable divider, min/max, double-tap reset, keyboard resizable, persisted width |
+| `FotCommandPalette` | Fuzzy search, sections, recent items, keyboard navigation |
+| `FotTabs`, `FotSegmented` | Workspace and view switching |
+| `FotTooltip` | Hover (pointer) and long-press (touch) |
+| `FotToast` | Transient events; risk and integrity events never auto-dismiss |
+| `FotConfirmDialog` | Destructive and approval actions; supports typed-phrase confirmation (existing "RESTORE VERIFIED BACKUP" and promotion phrases) |
+| `FotSkeleton` | Loading placeholder matching final layout; shimmer disabled under Reduce Motion |
+| `FotDecisionCard` | Structured replacement for key–value dumps: decision, reason in plain language, blockers as a list, evidence links, raw details collapsed (fixes V-11) |
+| `FotTimeline` | Run cycles, activity, audit events |
+| `FotDisclosure` | "Technical details" expander for raw identifiers, hashes and enum values |
+
+### 5.3 State matrix (every interactive component)
+
+Default · hover (pointer) · focused (keyboard; 2 dp `accent` ring with 2 dp offset) · pressed · selected · disabled · loading · error. Every data surface also has empty · loading · partial · stale · error · not-configured. G01 captures each state for each component in a component board screenshot.
+
+## 6. Provenance and honesty presentation
+
+The honesty rules stay exactly as strict. Presentation changes from repetition to hierarchy:
+
+1. **Global badge** (top bar): one `FotProvenanceBadge` for the active data source and quality, for example "SYNTHETIC · DEGRADED".
+2. **Global status bar**: "Data: synthetic demo feed · Risk: UNKNOWN · Paper: off · No live trading".
+3. **Local exceptions only**: a workspace shows its own badge only when its data differs from global, for example "Footprint ≈ OHLCV approximation".
+4. **Product-boundary statement** ("Research and simulated paper trading only") appears once in the status bar and in Settings › About, not on every screen.
+
+Guard scans that check for honesty strings (phase 2.2–2.4) must be updated to check the badge and status-bar components rather than repeated literals (part of N02).
+
+## 7. Formatting and copy (D04)
+
+| Kind | Rule | Example |
+|---|---|---|
+| Enum values | Never shown raw. Mapped via a label table; raw value available in `FotDisclosure` | `LIQUIDITY_SWEEP` → "Liquidity sweep" |
+| Prices | Instrument tick size and precision; never truncated | `1.08527` (EURUSD), not `1.0` |
+| Time (axis) | Exchange or session timezone, calendar-aware; day boundary labels show date | `Tue 17 Dec`, `06:00`, `14:30` |
+| Time (records) | ISO date + local time + zone abbreviation; relative time for under 24 h | `2026-12-17 21:04 UTC` |
+| Percentages | One decimal under 10%, none above 100% | `4.2%`, `128%` |
+| Ratios | Two decimals | `PF 1.42` |
+| Missing values | "—" with tooltip reason; never `0`, never `n/a` without reason | — |
+| Identifiers | Shortened to 8 characters with copy action | `lab_e7de07fd…` |
+| Configuration | Structured fields, not concatenated strings | Profile A: "London session · VA 70%" |
+
+## 8. Motion
+
+| Token | Duration | Easing | Use |
+|---|---|---|---|
+| `motionInstant` | 0 ms | — | Price and data updates (never animated) |
+| `motionFast` | 120 ms | standard decelerate | Hover, press, toggle, layer fade |
+| `motionMedium` | 160 ms | emphasized decelerate | Panel expand, sheet, workspace switch |
+| `motionSlow` | 240 ms | emphasized | Group transitions, command palette open |
+| `motionHighlight` | 420 ms | linear fade | Big-trade highlight, then static marker |
+
+Rules: data values never animate between states; no looping animation except a 1 Hz live indicator (off under Reduce Motion); **Reduce Motion = the app preference OR the system animator scale is 0**, read from one `LocalReducedMotion` provider (fixes the split described in `01 §9`).
+
+## 9. Iconography
+
+Material Symbols Rounded, weight 400, optical size 20 (dense) and 24 (default); one icon per meaning across the app (one "layers" icon, one "settings" icon). Status icons accompany status colours. Custom FOT glyphs (footprint, profile, big trade) are drawn on the same 24 dp grid with 2 dp strokes.
+
+## 10. Legacy token mapping (used by D01 aliases)
+
+| Legacy | Unified |
+|---|---|
+| `FotColors.canvas / surface / raised / overlay` | `canvas / surface / surfaceRaised / surfaceOverlay` |
+| `FotColors.primary` (teal) | `accent` (gold) — **visual change lands in D02, not D01** |
+| `FotColors.bull / bear` | `positive / negative` |
+| `FotColors.warning / danger / info / unknown` | `warning / negative / info / unknown` |
+| `FotInstitutionalColors.deepObsidian / graphite / charcoal / raisedCharcoal` | `canvas / surface / surfaceRaised / surfaceOverlay` |
+| `softWhite / coolGrey / mutedGrey` | `textPrimary / textSecondary / textMuted` |
+| `fotGold / emerald / crimson / amber / slate / blue` | `accent / positive / negative / warning / unknown / info` |
+| `InstitutionalTypography.microLabel (8.5 sp)`, `monoTiny (8 sp)` | `caption (11 sp)`, `chartAxis (10 sp, canvas only)` |
+| `FotSpacing.xxs..huge`, `InstitutionalSpacing.xxs..xl` | `space2..space8` |
+| `FotRadii`, `InstitutionalRadii` | `radiusTight / Control / Panel / Sheet` |

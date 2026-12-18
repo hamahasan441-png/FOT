@@ -1,0 +1,123 @@
+# 02 — Historical Intelligence, Learning and Strategy Audit
+
+Scope: directive §1 (Historical Data Intelligence), §2 (Strategy Learning and Adaptive Intelligence). Evidence rules: `00 §2`.
+
+## 1. Verdict
+
+The research *machinery* the directive asks for largely exists, and it is more rigorous than the directive assumes. FOT already has pre-registered hypotheses with frozen criteria, an append-only SHA-256-hashed experiment store, a shared point-in-time execution kernel, walk-forward with isolated test windows, Monte Carlo, a 12-gate promotion policy, immutable strategy versions with human-approval promotion and rollback, hash-verified Run Cards, and a research memory that keeps rejected, inconclusive and untested items separate from verified findings.
+
+Three things stand between that machinery and the directive's goal ("FOT must learn from verified historical evidence"):
+
+1. **There is no real historical data to learn from.** Every experiment runs on synthetic series. The only historical ingestor (Dukascopy) is an offline Python tool whose network path is BLOCKED by licence, and its outputs cannot be loaded into the Kotlin research engines. Existing decision **D13-04 (Historical data providers and coverage) is UNDECIDED**. Until a dataset path exists, every "finding" is a finding about the synthetic generator.
+2. **The validation statistics stop short of overfitting-aware standards.** There is no probability of backtest overfitting (PBO/CSCV), no deflated Sharpe ratio, no multiple-testing accounting, no purging or embargo between walk-forward windows, no block bootstrap, no tail-risk metrics, and no cost/slippage stress sweep.
+3. **Knowledge has no single tiered ledger.** Strategy promotion states, research-memory categories and evidence types are three separate vocabularies. None of them expresses the directive's seven-step ladder from historical observation to production-approved model to live-market observation, or enforces how a claim may move up it.
+
+There is also internal duplication to resolve before extending anything (§5).
+
+## 2. Inventory against directive §1 "Historical Intelligence Engine"
+
+| Directive capability | Status | Evidence | Notes |
+|---|---|---|---|
+| Analyze extensive historical datasets | **BLOCKED** | `fot-v4/09 §1`: Dukascopy BLOCKED; Bitfinex NOT CONFIGURED; `MarketDataContracts.kt:32` defines `DataFeedMode.HISTORICAL` but no provider supplies it | Blocked by D13-04. A user-provided file import path is buildable now (`08` package H01). |
+| Multi-timeframe historical price action | **PARTIAL** | Shared kernel + indicators on synthetic series; `Timeframe` model | Works on any supplied candles; no real candles supplied. |
+| Historical footprint and bid/ask volume | **PARTIAL / BLOCKED** | `FootprintEngine.kt` (717 lines); P2.3.1 reports OHLCV approximation on synthetic data | Engine exists; real trade-level data with aggressor side is absent. FX tick data (bid/ask quotes) cannot produce true footprint, which must be stated per dataset. |
+| Delta and cumulative delta | **PARTIAL** | `OrderFlowAnalytics.kt`, `V4Market.kt` (CVD) | Same data limitation. |
+| HVN / LVN / volume profile behaviour | **PRESENT (engine)** | `DualHvnEngine.kt` (975 lines), Profile A/B (`ProfileABIntelligence.kt`) | Historical *behaviour studies* (for example "how price reacts at HVN over N years") do not exist; only per-run computation. |
+| Liquidity interactions | **PARTIAL** | `LiquidityMarketStructure.kt` (sweeps, structure) | Order book UNAVAILABLE. |
+| Large-trade behaviour | **PARTIAL** | `BigTradeEngine.kt` (adaptive threshold, clustering); FX uses `FOREX_PROXY_MODE` | Proxy on FX by design. |
+| Recurring market structures | **PARTIAL** | `StructureIntelligence.kt`, SMC in `:core:strategy` | Detection per run; no recurrence statistics across history. |
+| Regime transitions | **PARTIAL / DUPLICATED** | Two vocabularies: 5-label causal ADX/EMA classifier (`Metrics.kt:264-293`) and 9-category `RegimeCategoryV4` (`V4Regime.kt:12-14`). Transition handling appears only in `MarketObserver.kt`. | No transition matrix or transition-conditioned performance. |
+| Absorption / exhaustion / failed breakouts | **PARTIAL** | Absorption as hypothesis only ("never confirmed from trades alone", `fot-p2.3.1/11`); `FailureType.FALSE_BREAKOUT` (`FailureIntelligence.kt:17`) | Correctly cautious; no historical frequency or outcome studies. |
+| Compare historical with current conditions | **MISSING** | No similarity or applicability service | Needed as the historical ↔ live interface (`07 §6`). |
+| Statistically meaningful relationships | **PARTIAL** | Hypothesis engine tests pre-registered questions | No discovery screening with false-discovery control. |
+| Patterns that fail under different regimes | **PARTIAL** | `MetricsSnapshot.regimePerformance` (`Metrics.kt:109`); `FailureType.INCORRECT_MARKET_REGIME` | Regime labels come from a single heuristic rule and are "not objective facts" (`Metrics.kt:44`). |
+
+## 3. Backtesting as a learning environment: the 15-step loop
+
+| # | Directive step | Existing component | Status | Gap |
+|---|---|---|---|---|
+| 1 | Generate a testable hypothesis | `HypothesisEngine` (11 templates), `V4Hypothesis` | PRESENT | Two hypothesis models (`core/model` `Hypothesis` and `core/autonomous` `Hypothesis`). |
+| 2 | Select historical datasets | none | **MISSING** | No dataset catalog, manifest or selection; experiments read the current synthetic series. |
+| 3 | Define experiment and evaluation criteria | Frozen criteria, `frozenBeforeValidation = true` (`HypothesisEngine.kt:69`) | PRESENT | — |
+| 4 | Execute the backtest | `SharedExecutionEngine`, `BacktestLab`; `InstitutionalBacktester` delegates to the shared kernel (`InstitutionalResearch.kt:407`) | PRESENT | Kernel convergence is real and parity-tested (`fot-p2.2.1`). |
+| 5 | Analyze winning and losing trades | `FailureIntelligence` (14 failure types, `FailureIntelligence.kt:14-28`), `SuccessIntelligence` | PRESENT | Heuristic attribution; no counterfactual tests. |
+| 6 | Identify conditions behind each outcome | Failure root cause + regime at entry | PARTIAL | Conditions limited to regime label and rule features. |
+| 7 | Compare results across regimes | `regimePerformance` | PARTIAL | Single heuristic classifier; no minimum-sample guard per regime bucket recorded in the gate policy. |
+| 8 | Detect overfitting and data leakage | Look-ahead guard, `PointInTime.kt`, WFO `overfitWarning`, return degradation (`WalkForwardOptimizer.kt:540-545`) | PARTIAL | **No PBO/CSCV, no deflated Sharpe, no multiple-testing count, no purge/embargo** between train/validation/test windows, which are contiguous (`FoldPlan`, `WalkForwardOptimizer.kt:46-56`). |
+| 9 | Walk-forward optimization | `WalkForwardOptimizer` (rolling / anchored, frozen validation, isolated test) | PRESENT / **DUPLICATED** | Also `InstitutionalBacktester.runWalkForward` and legacy `core/strategy/walkforward/WalkForward.kt` (calls legacy `BacktestEngine.run`, lines 131/154). |
+| 10 | Out-of-sample validation | Isolated test windows; `OUT_OF_SAMPLE_VALIDATED` state | PRESENT | — |
+| 11 | Monte Carlo and sensitivity | `MonteCarloEngine` (`WalkForwardOptimizer.kt:551`); `ResearchEvolution.monteCarlo` (`ResearchEvolution.kt:187`); `SensitivityPoint` (`ResearchEvolution.kt:30`) | PARTIAL / **DUPLICATED** | Two MC engines with different units (R-multiples vs %) and result types. Both are IID trade bootstraps; the engine itself notes "path ordering and regime clustering are not modelled" (`WalkForwardOptimizer.kt:606`). Sensitivity covers `valueAreaPct` only. |
+| 12 | Record the experiment and evidence | `ExperimentStore` (append-only, SHA-256, `ExperimentStore.kt:80-92`); Run Cards (`RunCards.kt`) | PRESENT / overlapping | Two record systems; their relationship (one-to-one? one-to-many?) is not specified. |
+| 13 | Compare with existing hypotheses | Research memory query (`RunCards.kt:115`) | PARTIAL | Retrieval only; no structured comparison or contradiction detection. |
+| 14 | Produce a validated research finding | `ResearchMemoryCategory.VERIFIED_FINDING` requires a completed Run Card | PRESENT | Not tiered (§4). |
+| 15 | Propose strategy or model improvements | V4 Evolution bounded optimizer + immutable draft candidates | PARTIAL | Optimizer allowlist approves only `valueAreaPct` (`fot-v4/09 §3`). |
+
+V4's cycle runs one frozen hypothesis plus an audit Backtest Lab run, and its 12-gate readiness report correctly leaves WFO/OOS/MC/sensitivity **MISSING** unless that evidence is supplied (`fot-v4/09 §3`). No orchestrator yet runs the full loop end to end against a selected dataset.
+
+## 4. The learning distinction (directive "Important Learning Distinction")
+
+| Directive tier | Closest existing representation | Gap |
+|---|---|---|
+| Historical observation | `MarketObserverReport` (per run, not persisted as knowledge) | Not a persisted, dataset-bound claim. |
+| Statistical discovery | none | Missing tier. |
+| Research hypothesis | `HypothesisEngine` queue; `UNTESTED_ASSUMPTION` memory category | Exists, separate store. |
+| Backtest result | `ExperimentRecord`, Run Card | Exists. |
+| Out-of-sample validated finding | `VERIFIED_FINDING` / `OUT_OF_SAMPLE_VALIDATED` strategy state | Split between two vocabularies. |
+| Production-approved model | `PromotionState.PROMOTED` via `promoteApprovedVersion(... explicitConfirmation ...)` (`StrategyVersionStore.kt:307`) | Exists for strategies only, not for analytical models or findings. |
+| Live-market observation | none (live data NOT CONFIGURED) | Missing; must exist as a dormant tier with a rule that live observations never upgrade a claim on their own. |
+
+Directive properties: *evidence-based* PRESENT (evidence refs, Run Cards); *reproducible* PRESENT (config hash, data fingerprint, seeds); *versioned* PRESENT for strategies and templates, PARTIAL for findings; *leakage/overfitting-protected* PARTIAL (§3 step 8).
+
+**A pattern discovered in historical data never automatically becomes a trading rule.** This holds today: autonomous pipelines stop at `PAPER_FORWARD_TESTED` and never promote (`QuantScreens.kt:252`). V5 must preserve it.
+
+## 5. Duplication to resolve before extension
+
+| Concept | Implementations | Recommendation (package) |
+|---|---|---|
+| Monte Carlo | `core/autonomous` `MonteCarloEngine` + `MonteCarloResult`; `core/p23/v3` `ResearchEvolution.monteCarlo` + its own `MonteCarloResult` | One engine with a result that carries both R and % views (R01) |
+| Walk-forward | `WalkForwardOptimizer`; `InstitutionalBacktester.runWalkForward` (`InstitutionalResearch.kt:479`); the chart terminal's `SharedBacktestAdapter.runWalkForward` (`feature/workspace/terminal/SharedBacktestAdapter.kt:135`, which runs the shared kernel over legacy `SampleSplitter.rolling` windows and maps results into legacy report types); legacy `core/strategy/walkforward` | `WalkForwardOptimizer` canonical; others delegate or are deprecated (R01) |
+| Regime | 5-label ADX/EMA rule (`Metrics.kt`); `RegimeCategoryV4` | One classifier interface, versioned; both vocabularies mapped (R05) |
+| Hypothesis | `core/model` `Hypothesis` (`Trading.kt:124`); `core/autonomous` `Hypothesis` (`HypothesisEngine.kt:50`); `core/p23/v4` `V4Hypothesis`; `HypothesisStatus` in `core/autonomous` (`HypothesisEngine.kt:43`) and `core/p23/quant` (`OrderFlowAnalytics.kt:68`) | One canonical model; V4 and order-flow hypotheses adapt to it (R01) |
+| Market-data provider / normalizer / quality report | `core/marketdata` and `core/p23/marketdata` each define `MarketDataProvider`, `MarketDataNormalizer`; `DataQualityReport` in `core/marketdata` and `core/autonomous` | `core/p23` canonical contract is the target; P2 types adapt to it (H01) |
+| Cost model | `ExecutionCosts` (`core/autonomous/execution/ExecutionModels.kt:19`, used by the shared kernel and paper engine); `CostModel` (`core/p23/risk/RiskContext.kt:73`); `CostModelV4` (`core/p23/v4/V4Experiment.kt:11`); legacy `CostModel` (`core/strategy/backtest/BacktestEngine.kt:19`) | `ExecutionCosts` canonical (it is what the shared kernel uses); the other three adapt to it (R01) |
+| Dataset type and fingerprint | `CanonicalDataset` (`core/p23/marketdata/MarketDataContracts.kt:174`); `ResearchDataset` (`core/p23/research/ResearchContracts.kt:26`); two fingerprint functions that hash the same candles differently: `BacktestLabEngine.fingerprintCandles` (`BacktestLab.kt:289`, no timeframe, `;` separator) and `VectorBtAdapter.datasetFingerprint` (`ResearchContracts.kt:219`, `tf=` prefix, newline separator) | One dataset manifest that references `CanonicalDataset`; one fingerprint function, with the other kept as a labelled legacy fingerprint so existing experiment records still verify (H01) |
+| Experiment record | `ExperimentStore`; Run Cards | Define the relationship; Run Card references experiment IDs (R03) |
+| Persistence | Room (`plans`, `watchlist`, `local_audit`, `cache_meta`, used only by `:app`), DataStore prefs, JSON file stores under `files/fot/`, a `.properties` file | No engine uses Room. Consolidation is a later decision (D13-18); V5 only requires one schema-versioned repository per domain (N05, R03). |
+
+### 5.1 Data-integrity finding found while re-checking contracts
+
+`CanonicalMarketEvent.candleOrNull()` (`core/p23/marketdata/MarketDataContracts.kt:142-149`) builds a `Candle` with `volume ?: 0.0`. A quote-only or volume-less source therefore produces candles whose volume reads as a real zero. That conflicts with the rule that missing data stays missing. Volume-dependent engines (profile, footprint, big trade) cannot tell "no volume" from "no data". H01 fixes it: the candle carries volume availability and the order-flow engines check it (`07 §2.1` capability honesty).
+
+## 6. Strategy learning and adaptive intelligence (directive §2)
+
+| Directive capability | Status | Evidence / gap |
+|---|---|---|
+| Compare multiple strategy versions | PRESENT | Backtest Lab strategy comparison on the same series and costs (`QuantScreens.kt:396`) |
+| Learn from losing and winning trades | PRESENT | Failure and success intelligence; learning store |
+| Identify conditions where a strategy becomes unreliable | PARTIAL | Regime and failure buckets only |
+| Detect performance degradation | PARTIAL | WFO return degradation between validation and test; **no monitor** comparing paper-forward results against the OOS baseline over time |
+| Measure changes in market regimes | PARTIAL | Regime labels; no change-point detection |
+| Evaluate parameter stability | PARTIAL | WFO training-only sensitivity (`WalkForwardOptimizer.kt:219`); no stability surface |
+| Recommend strategy modifications | PARTIAL | V4 bounded optimizer (one parameter) |
+| Test modifications before approval | PRESENT | 12 promotion gates (`V4Evolution.kt:35-48`) |
+| Maintain version history | PRESENT | Immutable `StrategyVersionStore` |
+| Roll back to a validated version | PARTIAL | `rollbackTo(strategyId, targetVersionId, reason)` (`StrategyVersionStore.kt:363`) and rollback history exist at engine level, but there is **no production caller or UI** (only tests call it), and unlike promotion it takes **no confirmation argument** |
+| No silent modification of production strategy | PRESENT (with a weakness) | Promotion requires `PROMOTE_CONFIRMATION`, and the autonomous loop never promotes. But the only caller passes the constant from code (`AutonomousController.kt:583`), so the phrase guards against other code paths, not against an unconfirmed tap. The human step is a two-step button flow (approve, then promote). R07 replaces the phrase with a confirmation token that only a confirmation dialog can mint, and applies the same rule to rollback. |
+
+### 6.1 Evaluation metrics (directive list)
+
+| Metric | Status | Evidence |
+|---|---|---|
+| Expectancy, Profit Factor, Sharpe, Sortino, Max Drawdown, Recovery Factor, Win Rate, Avg Win / Avg Loss, Exposure | PRESENT | `MetricsSnapshot` (`Metrics.kt:79-111`); Calmar, MAE/MFE, turnover and cost attribution also present |
+| Trade frequency | PARTIAL | `tradeCount`, durations; no per-period frequency |
+| **Tail risk** | **MISSING** | No CVaR / expected shortfall, skew, kurtosis or worst-N statistics (grep for `cvar|expectedShortfall|tailRisk|valueAtRisk` finds none) |
+| **Slippage sensitivity**, **fee sensitivity** | **MISSING** | Costs are explicit assumptions with attribution, but no stress sweep across cost multiples |
+| Performance by market regime | PARTIAL | Single heuristic classifier |
+| Out-of-sample stability | PARTIAL | Per-run OOS; no cross-fold dispersion statistic |
+| Walk-forward consistency | PARTIAL | Mean validation and test scores, degradation; no fold-positivity ratio or walk-forward efficiency |
+
+Annualisation note already recorded in code: Sharpe/Sortino/Calmar use simple bar annualisation without a risk-free rate (`Metrics.kt:117`). V5 keeps that note and adds the deflated Sharpe as a separate figure rather than replacing the raw one.
+
+## 7. Live-intelligence side
+
+Live market data, live order book and external AI are NOT CONFIGURED by design (`fot-v4/09 §1`). The live-intelligence components (Market Observer, Master Trader, V4 coordinator, Risk Engine) run on the synthetic "current" series. The directive's requirement that *historical research creates and validates knowledge, and live intelligence evaluates whether that knowledge applies now* has no interface today. `07 §6` specifies one that works against replayed historical data now and against a live feed later, without code changes on the knowledge side.
