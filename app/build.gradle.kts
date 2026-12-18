@@ -21,8 +21,22 @@ android {
     }
 
     buildTypes {
+        debug {
+            buildConfigField("boolean", "FOT_PERF_TRACING", "true")
+        }
         release {
             isMinifyEnabled = false
+            buildConfigField("boolean", "FOT_PERF_TRACING", "false")
+        }
+        // V5 G02: profileable benchmark variant. Release stays untouched; tracing is enabled here
+        // only for benchmark measurements and is disabled in release (FOT_PERF_TRACING=false).
+        create("benchmark") {
+            initWith(getByName("release"))
+            signingConfig = signingConfigs.getByName("debug")
+            isDebuggable = false
+            isMinifyEnabled = false
+            matchingFallbacks += listOf("release")
+            buildConfigField("boolean", "FOT_PERF_TRACING", "true")
         }
     }
 
@@ -33,6 +47,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     testOptions {
@@ -75,6 +90,8 @@ dependencies {
     implementation(libs.room.runtime)
     implementation(libs.datastore.preferences)
     implementation(libs.okhttp)
+    implementation(libs.androidx.profileinstaller)
+    implementation(libs.androidx.metrics.performance)
     debugImplementation(libs.compose.ui.tooling)
 
     implementation(project(":core:common"))

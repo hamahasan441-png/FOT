@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "status": "RAN",
+  "environment": {
+    "type": "JVM",
+    "label": "JVM — NOT ACCEPTANCE",
+    "emulator": false,
+    "deviceModel": null,
+    "apiLevel": null,
+    "buildType": "JVM",
+    "javaVersion": "21.0.13.1",
+    "javaVendor": "Eclipse Adoptium",
+    "os": "Linux 7.0.0-38-generic",
+    "arch": "amd64",
+    "availableProcessors": 4
+  },
+  "bars": 600,
+  "layer": {"levels": 20, "footprints": 40, "markers": 8, "cvd": 0, "vwap": 600, "heatBands": 0, "approximations": 3},
+  "results": [
+    {"journey": "chart_layer_build_600_bars", "metric": "time_ms", "unit": "ms", "p50": 0.3141, "p90": 0.3655, "p95": 0.4071, "p99": 0.4885, "samples": 30},
+    {"journey": "chart_layer_build_600_bars", "metric": "allocated_bytes", "unit": "bytes", "p50": 95624.0000, "p90": 95624.0000, "p95": 95624.0000, "p99": 95624.0000, "samples": 30},
+    {"journey": "chart_layer_build_600_bars", "metric": "allocation_count", "unit": "objects", "p50": 2832.0000, "p90": 3093.6000, "p95": 3178.8000, "p99": 3246.9600, "samples": 5}
+  ],
+  "notes": [
+    "JVM measurement only; not device, emulator or release-build performance evidence.",
+    "time_ms and allocated_bytes: in-process per-iteration samples (warmup=30, measured=30); allocated_bytes uses com.sun.management.ThreadMXBean.getThreadAllocatedBytes.",
+    "allocation_count: child JVM with -XX:-UseTLAB, JFR ObjectAllocationInNewTLAB + ObjectAllocationOutsideTLAB event count per layer build (iterations=5).",
+    "Report-only: no timing or allocation threshold is enforced here."
+  ]
+}

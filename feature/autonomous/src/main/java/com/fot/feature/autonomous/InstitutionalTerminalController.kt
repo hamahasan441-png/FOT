@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.fot.core.autonomous.execution.MarketSeries
+import com.fot.core.designsystem.perf.FotPerfTrace
 import com.fot.core.model.AssetClass
 import com.fot.core.p23.quant.AblationReport
 import com.fot.core.p23.quant.AdaptiveProfileConfig
@@ -308,7 +309,9 @@ class InstitutionalTerminalController(
         val key = "${pane.instrumentId}|${pane.timeframeLabel}|$idx|$templateId|$revision"
         cachedStep?.takeIf { cachedKey == key }?.let { return it }
         val ds = dataset()
-        val step = InstitutionalReplayEngine.replayStep(ds, idx.coerceIn(0, ds.series.candles.lastIndex.coerceAtLeast(0)))
+        val step = FotPerfTrace.trace("FotReplayStep") {
+            InstitutionalReplayEngine.replayStep(ds, idx.coerceIn(0, ds.series.candles.lastIndex.coerceAtLeast(0)))
+        }
         cachedKey = key
         cachedStep = step
         step.decision?.let { d ->
@@ -328,15 +331,17 @@ class InstitutionalTerminalController(
         val step = replayStep()
         val ds = dataset()
         val bars = ds.quantBars
-        return InstitutionalChartLayerBuilder.build(
-            overlays = overlays,
-            barTimesMs = bars.map { it.openTimeMs },
-            closePrices = bars.map { it.close.toDouble() },
-            barVolumes = bars.map { it.volume.toDouble() },
-            barHighs = bars.map { it.high.toDouble() },
-            barLows = bars.map { it.low.toDouble() },
-            step = step,
-        )
+        return FotPerfTrace.trace("FotChartLayerBuild") {
+            InstitutionalChartLayerBuilder.build(
+                overlays = overlays,
+                barTimesMs = bars.map { it.openTimeMs },
+                closePrices = bars.map { it.close.toDouble() },
+                barVolumes = bars.map { it.volume.toDouble() },
+                barHighs = bars.map { it.high.toDouble() },
+                barLows = bars.map { it.low.toDouble() },
+                step = step,
+            )
+        }
     }
 
     fun runResearchBlocking(): InstitutionalResearchBundle {

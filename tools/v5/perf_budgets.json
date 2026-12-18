@@ -1,0 +1,187 @@
+{
+  "schemaVersion": 1,
+  "source": "fot-v5/10_QA_FRAMEWORK.md §4",
+  "mode": "report-only",
+  "note": "Values from 10 §4. These budgets are binding only for Q02 acceptance on physical devices; the G02 harness compares results in report-only mode and never fails a build. JVM and emulator numbers are NOT ACCEPTANCE.",
+  "deviceClasses": ["mid-range phone", "low-end phone", "tablet / large screen"],
+  "scenarios": [
+    {
+      "id": "chart_pan_zoom_600_bars",
+      "journey": "terminal_pan_zoom",
+      "description": "Chart pan and zoom, 600 bars, all default layers",
+      "budgets": [
+        {
+          "metric": "frameDurationCpuMs",
+          "stat": "P50",
+          "unit": "ms",
+          "max": {"mid-range phone": 8, "low-end phone": 12, "tablet / large screen": 8}
+        },
+        {
+          "metric": "frameDurationCpuMs",
+          "stat": "P90",
+          "unit": "ms",
+          "max": {"mid-range phone": 12, "low-end phone": 16, "tablet / large screen": 12}
+        },
+        {
+          "metric": "frameDurationCpuMs",
+          "stat": "P99",
+          "unit": "ms",
+          "max": {"mid-range phone": 20, "low-end phone": 33, "tablet / large screen": 20}
+        },
+        {
+          "metric": "frameOverrunMs",
+          "stat": "P95",
+          "unit": "ms",
+          "max": {"mid-range phone": 0, "low-end phone": 4, "tablet / large screen": 0}
+        },
+        {
+          "metric": "jankyFramesPct",
+          "stat": "value",
+          "unit": "%",
+          "max": {"mid-range phone": 5, "low-end phone": 10, "tablet / large screen": 5},
+          "note": "JankStats janky-frame percentage; not emitted by Macrobenchmark JSON"
+        }
+      ]
+    },
+    {
+      "id": "frozen_frames",
+      "journey": "*",
+      "description": "Any scenario: frozen frames (> 700 ms)",
+      "budgets": [
+        {
+          "metric": "frozenFrames",
+          "stat": "count",
+          "unit": "frames",
+          "max": {"mid-range phone": 0, "low-end phone": 0, "tablet / large screen": 0}
+        }
+      ]
+    },
+    {
+      "id": "footprint_replay_10m",
+      "journey": "not_measured_by_g02",
+      "description": "Footprint replay, 1x speed, 10 min",
+      "budgets": [
+        {
+          "metric": "frameDurationCpuMs",
+          "stat": "P90",
+          "unit": "ms",
+          "max": {"mid-range phone": 12, "low-end phone": 16, "tablet / large screen": 12}
+        },
+        {
+          "metric": "memoryGrowthPct",
+          "stat": "value",
+          "unit": "%",
+          "max": {"mid-range phone": 10, "low-end phone": 10, "tablet / large screen": 10}
+        }
+      ]
+    },
+    {
+      "id": "cold_start_to_terminal",
+      "journey": "cold_start",
+      "description": "Cold start to terminal",
+      "budgets": [
+        {
+          "metric": "timeToInitialDisplayMs",
+          "stat": "P50",
+          "unit": "ms",
+          "max": {"mid-range phone": 1500, "low-end phone": 2500, "tablet / large screen": 1500},
+          "note": "Budget table: TTID <= 1.5 s / 2.5 s / 1.5 s, compared against P50 in report-only mode"
+        },
+        {
+          "metric": "timeToFullDisplayMs",
+          "stat": "P50",
+          "unit": "ms",
+          "max": {"mid-range phone": 2500, "low-end phone": 4000, "tablet / large screen": 2500},
+          "note": "Budget table: TTFD <= 2.5 s / 4.0 s / 2.5 s; emitted only when the app reports fully drawn"
+        }
+      ]
+    },
+    {
+      "id": "navigation_between_groups",
+      "journey": "workspace_switch",
+      "description": "Navigation between groups: time to first content",
+      "budgets": [
+        {
+          "metric": "timeToFirstContentMs",
+          "stat": "P50",
+          "unit": "ms",
+          "max": {"mid-range phone": 300, "low-end phone": 500, "tablet / large screen": 300},
+          "note": "No time-to-first-content metric is emitted by the G02 workspace-switch journey"
+        }
+      ]
+    },
+    {
+      "id": "open_1m_bar_dataset",
+      "journey": "not_measured_by_g02",
+      "description": "Open 1,000,000-bar dataset on chart: time to first frame",
+      "budgets": [
+        {
+          "metric": "timeToFirstFrameMs",
+          "stat": "P50",
+          "unit": "ms",
+          "max": {"mid-range phone": 2000, "low-end phone": 4000, "tablet / large screen": 2000}
+        }
+      ]
+    },
+    {
+      "id": "peak_memory",
+      "journey": "not_measured_by_g02",
+      "description": "Peak memory, chart + footprint + one research workspace: PSS",
+      "budgets": [
+        {
+          "metric": "peakPssMb",
+          "stat": "value",
+          "unit": "MB",
+          "max": {"mid-range phone": 350, "low-end phone": 250, "tablet / large screen": 450}
+        }
+      ]
+    },
+    {
+      "id": "import_1m_m1_rows",
+      "journey": "not_measured_by_g02",
+      "description": "Import 1,000,000 M1 rows (H01): wall time",
+      "budgets": [
+        {
+          "metric": "importWallTimeS",
+          "stat": "value",
+          "unit": "s",
+          "max": {"mid-range phone": 120, "low-end phone": 240, "tablet / large screen": 120}
+        }
+      ]
+    },
+    {
+      "id": "steady_state_draw",
+      "journey": "not_measured_by_g02",
+      "description": "Steady-state drawing: Paint/String.format allocations per frame in chart draw",
+      "budgets": [
+        {
+          "metric": "allocationsPerFrame",
+          "stat": "count",
+          "unit": "allocations",
+          "max": {"mid-range phone": 0, "low-end phone": 0, "tablet / large screen": 0}
+        }
+      ]
+    },
+    {
+      "id": "ten_min_replay_report_only",
+      "journey": "not_measured_by_g02",
+      "description": "10-min replay: battery drain and thermal status (report only)",
+      "budgets": [
+        {
+          "metric": "batteryDrainPct",
+          "stat": "value",
+          "unit": "%",
+          "max": null,
+          "note": "Report only; no threshold in 10 §4"
+        },
+        {
+          "metric": "thermalStatus",
+          "stat": "value",
+          "unit": "status",
+          "max": null,
+          "note": "Report only; no threshold in 10 §4"
+        }
+      ]
+    }
+  ]
+}

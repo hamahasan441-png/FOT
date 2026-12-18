@@ -57,6 +57,7 @@ import com.fot.core.charts.engine.PriceScale
 import com.fot.core.charts.template.ChartLayers
 import com.fot.core.designsystem.components.FotBadge
 import com.fot.core.designsystem.components.FotTone
+import com.fot.core.designsystem.perf.FotPerfTrace
 import com.fot.core.designsystem.theme.FotColors
 import com.fot.core.designsystem.theme.FotTheme
 import com.fot.core.indicators.IndicatorPane
@@ -271,6 +272,7 @@ fun FotChartPane(
                         },
                 ) {
                     if (size.width <= 0f || size.height <= 0f) return@Canvas
+                    FotPerfTrace.trace("FotChartDraw") {
                     val subCount = indicatorComputations.count { comp -> comp.result.outputs.any { it.pane == IndicatorPane.SEPARATE_PANE } }.coerceAtMost(3)
                     val built = buildPaneLayout(
                         canvasW = size.width,
@@ -284,7 +286,7 @@ fun FotChartPane(
                     drawRect(colors.colorForToken(visual.backgroundColorToken))
                     if (built == null) {
                         drawLabel("Awaiting data", 16f, 30f, colors.textMuted, 12f * density * textScale)
-                        return@Canvas
+                        return@trace
                     }
                     val layout = built.first
                     val geometry = built.second
@@ -633,6 +635,7 @@ fun FotChartPane(
                             colors.warning,
                             8f * density * textScale,
                         )
+                    }
                     }
                 }
             }
