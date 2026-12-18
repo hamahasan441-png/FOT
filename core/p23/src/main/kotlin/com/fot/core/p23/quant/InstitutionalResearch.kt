@@ -9,6 +9,7 @@ import com.fot.core.autonomous.execution.MetricsSnapshot
 import com.fot.core.autonomous.execution.SharedExecutionEngine
 import com.fot.core.autonomous.execution.SimulatedTrade
 import com.fot.core.autonomous.execution.StrategySignal
+import com.fot.core.autonomous.execution.TrainTestFoldPlanner
 import com.fot.core.model.AssetClass
 import com.fot.core.model.Candle
 import com.fot.core.model.Direction
@@ -493,13 +494,14 @@ object InstitutionalBacktester {
                 "Not enough bars (${n}) for train=$trainBars + test=$testBars walk-forward.", listOf("Insufficient data; no OOS claim."), true,
             )
         }
-        var fold = 0
-        var cursor = 1
-        while (cursor + trainBars + testBars <= n) {
-            val trainStart = cursor
-            val trainEnd = trainStart + trainBars
-            val testStart = trainEnd
-            val testEnd = minOf(n, testStart + testBars)
+        // Fold boundaries come from the canonical planner (V5 R01). It returns inclusive indices;
+        // runVariant takes an exclusive range end, hence the +1.
+        for (plan in TrainTestFoldPlanner.rolling(n, trainBars, testBars, stepBars = testBars, firstBar = 1)) {
+            val fold = plan.index
+            val trainStart = plan.trainStart
+            val trainEnd = plan.trainEnd + 1
+            val testStart = plan.testStart
+            val testEnd = plan.testEnd + 1
             var bestTa = valueAreaGrid.first(); var bestTrainReturn = Double.NEGATIVE_INFINITY; var bestTrainTrades = 0
             for (ta in valueAreaGrid) {
                 val p = dataset.profileConfig.copy(valueAreaPct = ta)
@@ -518,8 +520,6 @@ object InstitutionalBacktester {
                     testProfitFactor = testRep.metrics?.profitFactor, status = testRep.status,
                 ),
             )
-            fold++
-            cursor += testBars
         }
         val totalTrades = folds.sumOf { it.testTrades }
         val compounded = if (folds.isEmpty()) null else folds.fold(1.0) { acc, f -> acc * (1.0 + (f.testNetReturnPct ?: 0.0) / 100.0) }.let { (it - 1.0) * 100.0 }

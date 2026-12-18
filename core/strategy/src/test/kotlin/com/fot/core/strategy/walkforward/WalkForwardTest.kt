@@ -1,3 +1,5 @@
+@file:Suppress("DEPRECATION")
+
 package com.fot.core.strategy.walkforward
 
 import com.fot.core.strategy.TestFixtures

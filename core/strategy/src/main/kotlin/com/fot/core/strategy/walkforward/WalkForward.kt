@@ -17,6 +17,10 @@ data class BacktestWindow(
 )
 
 /** Deterministic rolling in-sample / out-of-sample splitter. Indices are inclusive. */
+@Deprecated(
+    "Legacy fold splitter. Fold boundaries are single-sourced in core:autonomous TrainTestFoldPlanner (V5 R01).",
+    ReplaceWith("TrainTestFoldPlanner.rolling(totalBars, inSampleBars, outOfSampleBars, stepBars)", "com.fot.core.autonomous.execution.TrainTestFoldPlanner"),
+)
 object SampleSplitter {
     fun rolling(
         totalBars: Int,
@@ -92,6 +96,10 @@ data class WalkForwardReport(
  * is then evaluated once on the following out-of-sample slice. No parameter is fitted on the
  * out-of-sample slice. Synthetic research only: selection does not prove an edge.
  */
+@Deprecated(
+    "Legacy walk-forward runner. The canonical walk-forward engine is core:autonomous WalkForwardOptimizer (V5 R01).",
+    ReplaceWith("WalkForwardOptimizer.run(request)", "com.fot.core.autonomous.execution.WalkForwardOptimizer"),
+)
 object WalkForwardRunner {
     const val NOTE =
         "Synthetic research only. In-sample variant selection is deterministic and does not prove an out-of-sample edge or future performance."

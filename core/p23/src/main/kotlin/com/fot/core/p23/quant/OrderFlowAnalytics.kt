@@ -65,7 +65,11 @@ data class AggressionSummary(
     val note: String,
 )
 
-enum class HypothesisStatus(val label: String) {
+/**
+ * State of an order-flow pattern hypothesis (sweep, wall, exhaustion). Not the research
+ * hypothesis lifecycle: that is core:autonomous `HypothesisStatus` (renamed in V5 R01 to remove the name collision).
+ */
+enum class FlowHypothesisStatus(val label: String) {
     HYPOTHESIS("Hypothesis - unconfirmed"),
     CONFIRMED("Confirmed by independent evidence"),
     UNKNOWN("Unknown / insufficient data"),
@@ -81,7 +85,7 @@ data class AbsorptionEvent(
     val barStartMs: Long,
     val barEndMs: Long,
     val kind: AggressorSide,
-    val status: HypothesisStatus,
+    val status: FlowHypothesisStatus,
     val activityVolume: BigDecimal,
     val activityPercentile: Double,
     val priceProgressBps: Double,
@@ -110,7 +114,7 @@ data class FlowHypothesis(
     val barStartMs: Long,
     val barEndMs: Long,
     val kind: String,
-    val status: HypothesisStatus,
+    val status: FlowHypothesisStatus,
     val confidence: Double,
     val evidence: List<String>,
     val counterEvidence: List<String>,
@@ -269,7 +273,7 @@ object OrderFlowAnalytics {
                 if (kind == AggressorSide.UNKNOWN) continue
                 val indep = independentAbsorptionEvidence[bar.startMs]
                 val confirmed = indep?.independentBookEvidence == true && indep.reference.isNotBlank()
-                val status = if (confirmed) HypothesisStatus.CONFIRMED else HypothesisStatus.HYPOTHESIS
+                val status = if (confirmed) FlowHypothesisStatus.CONFIRMED else FlowHypothesisStatus.HYPOTHESIS
                 val evidence = ArrayList<String>()
                 evidence.add("Activity volume ${bar.volume.toPlainString()} >= p${config.activityPercentile} threshold ${"%.4f".format(volumeThreshold)} over ${flowBars.size} observations.")
                 evidence.add("Price progress ${"%.3f".format(progressBps)} bps <= threshold ${config.absorptionProgressBps} bps.")
@@ -310,7 +314,7 @@ object OrderFlowAnalytics {
                     val lowerWick = minOf(bar.open, bar.close).subtract(bar.low).toDouble() / range
                     if (upperWick >= 0.5 || lowerWick >= 0.5) {
                         exhaustion.add(
-                            FlowHypothesis(bar.startMs, bar.endMs, if (upperWick >= 0.5) "UPSIDE_EXHAUSTION" else "DOWNSIDE_EXHAUSTION", HypothesisStatus.HYPOTHESIS, 0.4,
+                            FlowHypothesis(bar.startMs, bar.endMs, if (upperWick >= 0.5) "UPSIDE_EXHAUSTION" else "DOWNSIDE_EXHAUSTION", FlowHypothesisStatus.HYPOTHESIS, 0.4,
                                 listOf("High-volume bar (>= p${config.activityPercentile}) with large rejection wick (>= 50% of range).", "Wick rejection can indicate exhaustion, but is a hypothesis without subsequent confirmation."),
                                 listOf("Wick rejection frequently occurs in strong trends without exhaustion."), "Exhaustion hypothesis; unconfirmed."),
                         )
@@ -324,14 +328,14 @@ object OrderFlowAnalytics {
                 val priorLow = flowBars.subList(i - lookback, i).mapNotNull { it.low }.minOrNull()
                 val close = bar.close
                 if (priorHigh != null && bar.high != null && close != null && bar.high > priorHigh && close < priorHigh) {
-                    val h = FlowHypothesis(bar.startMs, bar.endMs, "BUY_SIDE_LIQUIDITY_SWEEP", HypothesisStatus.HYPOTHESIS, 0.5,
+                    val h = FlowHypothesis(bar.startMs, bar.endMs, "BUY_SIDE_LIQUIDITY_SWEEP", FlowHypothesisStatus.HYPOTHESIS, 0.5,
                         listOf("High ${bar.high} swept prior $lookback-bar high $priorHigh and closed back below at $close.", "Price returned inside the prior range; swing failure is descriptive, not proof of institutional intent."),
                         listOf("Sweeps can continue in the breakout direction; no follow-through confirmation is included."), "Liquidity sweep hypothesis; unconfirmed.")
                     sweeps.add(h)
                     failedAuctions.add(h.copy(kind = "FAILED_BREAKOUT_ABOVE", note = "Failed auction/breakout above prior high; hypothesis."))
                 }
                 if (priorLow != null && bar.low != null && close != null && bar.low < priorLow && close > priorLow) {
-                    val h = FlowHypothesis(bar.startMs, bar.endMs, "SELL_SIDE_LIQUIDITY_SWEEP", HypothesisStatus.HYPOTHESIS, 0.5,
+                    val h = FlowHypothesis(bar.startMs, bar.endMs, "SELL_SIDE_LIQUIDITY_SWEEP", FlowHypothesisStatus.HYPOTHESIS, 0.5,
                         listOf("Low ${bar.low} swept prior $lookback-bar low $priorLow and closed back above at $close.", "Price returned inside the prior range; swing failure is descriptive, not proof of institutional intent."),
                         listOf("Sweeps can continue in the breakout direction; no follow-through confirmation is included."), "Liquidity sweep hypothesis; unconfirmed.")
                     sweeps.add(h)
@@ -344,7 +348,7 @@ object OrderFlowAnalytics {
                 val body = bar.close.subtract(bar.open).abs().toDouble()
                 if (body >= config.displacementAtrMultiple * atr) {
                     displacements.add(
-                        FlowHypothesis(bar.startMs, bar.endMs, if (bar.close > bar.open) "BULLISH_DISPLACEMENT" else "BEARISH_DISPLACEMENT", HypothesisStatus.HYPOTHESIS, 0.6,
+                        FlowHypothesis(bar.startMs, bar.endMs, if (bar.close > bar.open) "BULLISH_DISPLACEMENT" else "BEARISH_DISPLACEMENT", FlowHypothesisStatus.HYPOTHESIS, 0.6,
                             listOf("Bar body ${"%.5f".format(body)} >= ${config.displacementAtrMultiple} x prior ATR(14) ${"%.5f".format(atr)}.", "Deterministic candle-body proxy for displacement; not proof of institutional activity."),
                             listOf("News-driven gaps or thin liquidity can produce large bodies."), "Displacement observation (deterministic heuristic)."),
                     )
@@ -359,7 +363,7 @@ object OrderFlowAnalytics {
                     val ratio = recent.divide(baseline, QuantMath.MC).toDouble()
                     if (ratio >= config.volumeAccelerationRatio) {
                         acceleration.add(
-                            FlowHypothesis(flowBars[i - w + 1].startMs, bar.endMs, "VOLUME_ACCELERATION", HypothesisStatus.HYPOTHESIS, 0.55,
+                            FlowHypothesis(flowBars[i - w + 1].startMs, bar.endMs, "VOLUME_ACCELERATION", FlowHypothesisStatus.HYPOTHESIS, 0.55,
                                 listOf("Rolling ${w}-bar volume ${recent.toPlainString()} is ${"%.2f".format(ratio)}x the prior ${w}-bar baseline ${baseline.toPlainString()}."),
                                 listOf("Session opens, rollovers and news can cause volume acceleration without directional edge."), "Volume acceleration observation."),
                         )
@@ -379,7 +383,7 @@ object OrderFlowAnalytics {
                 val large = list.filter { it.quantity >= threshold && threshold > BigDecimal.ZERO }
                 if (large.size >= 3) {
                     clusters.add(
-                        FlowHypothesis(startMs, list.maxOf { it.timestampMs }, "LARGE_TRADE_CLUSTER", HypothesisStatus.HYPOTHESIS, 0.5,
+                        FlowHypothesis(startMs, list.maxOf { it.timestampMs }, "LARGE_TRADE_CLUSTER", FlowHypothesisStatus.HYPOTHESIS, 0.5,
                             listOf("${large.size} trades >= rolling median + 3*MAD threshold ${threshold.toPlainString()} occurred in the same bar."),
                             listOf("Clustering alone does not establish directional intent or absorption."), "Trade clustering observation."),
                     )

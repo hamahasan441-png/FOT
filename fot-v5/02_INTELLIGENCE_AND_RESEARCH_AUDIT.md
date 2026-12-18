@@ -84,6 +84,8 @@ Directive properties: *evidence-based* PRESENT (evidence refs, Run Cards); *repr
 | Experiment record | `ExperimentStore`; Run Cards | Define the relationship; Run Card references experiment IDs (R03) |
 | Persistence | Room (`plans`, `watchlist`, `local_audit`, `cache_meta`, used only by `:app`), DataStore prefs, JSON file stores under `files/fot/`, a `.properties` file | No engine uses Room. Consolidation is a later decision (D13-18); V5 only requires one schema-versioned repository per domain (N05, R03). |
 
+**V5 R01 status (delivered, see `delivery/R01_EVIDENCE.md`):** Monte Carlo — one engine, v3 delegates (DONE). Walk-forward — fold boundaries single-sourced in `TrainTestFoldPlanner`, legacy `core/strategy/walkforward` deprecated; per-fold selection still differs per engine pending owner sign-off (PARTIAL). Hypothesis — canonical model, V4 mapping, order-flow enum renamed `FlowHypothesisStatus` (DONE). Cost model — `ExecutionCosts` canonical with `toExecutionCosts()` on every other type (DONE).
+
 ### 5.1 Data-integrity finding found while re-checking contracts
 
 `CanonicalMarketEvent.candleOrNull()` (`core/p23/marketdata/MarketDataContracts.kt:142-149`) builds a `Candle` with `volume ?: 0.0`. A quote-only or volume-less source therefore produces candles whose volume reads as a real zero. That conflicts with the rule that missing data stays missing. Volume-dependent engines (profile, footprint, big trade) cannot tell "no volume" from "no data". H01 fixes it: the candle carries volume availability and the order-flow engines check it (`07 §2.1` capability honesty).

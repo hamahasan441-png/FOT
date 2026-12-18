@@ -7,7 +7,10 @@ import com.fot.core.p23.quant.InstitutionalReplayDataset
 import com.fot.core.p23.research.VectorBtAdapter
 import com.fot.core.p23.v3.ResearchEvolutionReport
 
-/** Explicit experiment cost model. Missing fields are not defaulted silently in V4 specs. */
+/**
+ * Explicit experiment cost model. Missing fields are not defaulted silently in V4 specs.
+ * Spec wrapper over the canonical [ExecutionCosts] (V5 R01): [toExecutionCosts] is the only path to a fill.
+ */
 data class CostModelV4(
     val spreadTicks: Double?,
     val tickSize: Double?,

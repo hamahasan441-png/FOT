@@ -68,7 +68,11 @@ data class SimulationAccount(
     val asOfMs: Long?,
 )
 
-/** Explicit cost model. The cost source and tick size must match the instrument specification. */
+/**
+ * Explicit cost model. The cost source and tick size must match the instrument specification.
+ * Provenance wrapper around the canonical [ExecutionCosts] (V5 R01): it adds source and as-of
+ * metadata but no cost arithmetic of its own.
+ */
 @Serializable
 data class CostModel(
     val costs: ExecutionCosts,
@@ -76,7 +80,10 @@ data class CostModel(
     val source: String?,
     val asOfMs: Long?,
     val note: String = "",
-)
+) {
+    /** The canonical cost model used for every simulated fill. */
+    fun toExecutionCosts(): ExecutionCosts = costs
+}
 
 /**
  * Explicit timeframe-aware freshness policy shared by risk context producers and evaluators.

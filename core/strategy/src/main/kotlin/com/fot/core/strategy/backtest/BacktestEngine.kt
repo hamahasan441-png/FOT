@@ -15,6 +15,10 @@ import kotlin.math.abs
 /**
  * Transaction cost assumptions. Slippage is applied as adverse price movement on both entry and
  * exit fills; commission is charged twice per round trip (entry and exit).
+ *
+ * Legacy type (V5 R01): the canonical cost model is core:autonomous `ExecutionCosts`; map with
+ * `toExecutionCosts()` from `com.fot.core.autonomous.execution`. Kept for the legacy terminal
+ * report path and its serialized form.
  */
 data class CostModel(
     val commissionPerTrade: Double = 0.0,

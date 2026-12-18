@@ -1,6 +1,8 @@
 package com.fot.core.p23.v3
 
 import com.fot.core.autonomous.execution.ExecutionCosts
+import com.fot.core.autonomous.execution.MonteCarloEngine
+import com.fot.core.autonomous.execution.MonteCarloPolicy
 import com.fot.core.autonomous.execution.SimulatedTrade
 import com.fot.core.p23.quant.BacktestVariant
 import com.fot.core.p23.quant.InstitutionalBacktestReport
@@ -10,7 +12,6 @@ import com.fot.core.p23.quant.InstitutionalWalkForwardReport
 import com.fot.core.p23.quant.QuantProvenance
 import com.fot.core.p23.quant.SessionCalendar
 import kotlin.math.sqrt
-import kotlin.random.Random
 
 enum class ResearchVerdict { PASS, FAIL, INCONCLUSIVE, BLOCKED, INSUFFICIENT_DATA }
 
@@ -104,6 +105,7 @@ object ResearchEvolution {
         wfGrid: List<Double> = listOf(70.0),
         monteCarloTrials: Int = 200,
         monteCarloSeed: Long = 42L,
+        allowExtendedMonteCarloRuns: Boolean = false,
         sensitivityGrid: List<Double> = listOf(66.0, 70.0, 74.0),
         createdAtMs: Long = System.currentTimeMillis(),
     ): ResearchEvolutionReport {
@@ -116,7 +118,7 @@ object ResearchEvolution {
             )
         } else null
 
-        val mc = monteCarlo(base.trades, initialEquity, monteCarloTrials, monteCarloSeed, dataset.isSynthetic)
+        val mc = monteCarlo(base.trades, initialEquity, monteCarloTrials, monteCarloSeed, dataset.isSynthetic, allowExtendedMonteCarloRuns)
 
         val grid = sensitivityGrid.filter { it > 0.0 && it < 100.0 }.take(6)
         val sensitivity = grid.map { ta ->
@@ -184,35 +186,33 @@ object ResearchEvolution {
         )
     }
 
+    /**
+     * Percent-of-equity Monte Carlo for the V3/V4 research report. Delegates to the single
+     * canonical [MonteCarloEngine] (V5 R01); this function only maps the canonical result and
+     * applies the V3 verdict rules. Trials are capped by [MonteCarloPolicy]: minimum 10, maximum
+     * [MonteCarloPolicy.DEFAULT_MAX_RUNS] unless [allowExtendedRuns] opts in to
+     * [MonteCarloPolicy.EXTENDED_MAX_RUNS].
+     */
     fun monteCarlo(
         trades: List<SimulatedTrade>,
         initialEquity: Double,
         trials: Int,
         seed: Long,
         isSynthetic: Boolean,
+        allowExtendedRuns: Boolean = false,
     ): MonteCarloResult {
-        val safeTrials = trials.coerceIn(10, 20_000)
-        if (trades.isEmpty() || initialEquity <= 0.0) {
-            return MonteCarloResult(
+        val safeTrials = MonteCarloPolicy.cap(trials, minRuns = 10, allowExtended = allowExtendedRuns)
+        val canonical = MonteCarloEngine.simulateEquityReturns(trades, initialEquity, safeTrials, seed, minRuns = 10, allowExtendedRuns = allowExtendedRuns)
+            ?: return MonteCarloResult(
                 safeTrials, seed, trades.size, null, null, null, null, ResearchVerdict.INSUFFICIENT_DATA,
 "No closed simulated trades: Monte Carlo cannot be computed (INSUFFICIENT_DATA). No outcome distribution is fabricated; any resampled fraction is a historical sample statistic, not a forecast probability.",
             )
-        }
-        val rng = Random(seed)
-        val pnls = DoubleArray(trades.size) { trades[it].netPnl }
-        val outcomes = DoubleArray(safeTrials) { t ->
-            var sum = 0.0
-            for (i in 0 until trades.size) sum += pnls[rng.nextInt(pnls.size)]
-            sum / initialEquity * 100.0
-        }
-        val sorted = outcomes.sorted()
-        fun pct(q: Double): Double = sorted[((sorted.size - 1) * q).toInt().coerceIn(0, sorted.lastIndex)]
-        val negFraction = sorted.count { it < 0.0 }.toDouble() / sorted.size
+        val p05 = canonical.p05FinalReturnPct ?: Double.NaN
         val insufficient = trades.size < 10
         val verdict = when {
             insufficient -> ResearchVerdict.INSUFFICIENT_DATA
             isSynthetic -> ResearchVerdict.INCONCLUSIVE
-            pct(0.05) > 0.0 -> ResearchVerdict.PASS
+            p05 > 0.0 -> ResearchVerdict.PASS
             else -> ResearchVerdict.FAIL
         }
         val note = buildString {
@@ -224,10 +224,10 @@ object ResearchEvolution {
             trials = safeTrials,
             seed = seed,
             tradeCount = trades.size,
-            medianFinalReturnPct = if (insufficient) null else pct(0.5),
-            p05FinalReturnPct = if (insufficient) null else pct(0.05),
-            p95FinalReturnPct = if (insufficient) null else pct(0.95),
-            negativeReturnSampleFraction = if (insufficient) null else negFraction,
+            medianFinalReturnPct = if (insufficient) null else canonical.medianFinalReturnPct,
+            p05FinalReturnPct = if (insufficient) null else canonical.p05FinalReturnPct,
+            p95FinalReturnPct = if (insufficient) null else canonical.p95FinalReturnPct,
+            negativeReturnSampleFraction = if (insufficient) null else canonical.probabilityOfLoss,
             verdict = verdict,
             note = note,
         )

@@ -222,7 +222,7 @@ data class LiquidityWallHypothesis(
     val side: AggressorSide,
     val averageSize: BigDecimal,
     val persistenceFrames: Int,
-    val status: HypothesisStatus,
+    val status: FlowHypothesisStatus,
     val note: String,
 )
 
@@ -231,7 +231,7 @@ data class LiquiditySweepHypothesis(
     val price: BigDecimal,
     val side: AggressorSide,
     val wallPrice: BigDecimal?,
-    val status: HypothesisStatus,
+    val status: FlowHypothesisStatus,
     val note: String,
 )
 
@@ -330,7 +330,7 @@ object LiquidityHeatmapEngine {
             val last = sizes.takeLast(config.wallMinFrames)
             if (sizes.size >= config.wallMinFrames && last.all { it >= pctThreshold } && pctThreshold > BigDecimal.ZERO) {
                 val avg = sizes.fold(BigDecimal.ZERO) { a, s -> a.add(s) }.divide(BigDecimal(sizes.size), QuantMath.MC)
-                LiquidityWallHypothesis(key.first, key.second, avg, sizes.size, HypothesisStatus.HYPOTHESIS,
+                LiquidityWallHypothesis(key.first, key.second, avg, sizes.size, FlowHypothesisStatus.HYPOTHESIS,
                     "Resting liquidity wall observed across ${sizes.size} frames; wall persistence is descriptive and cancellation/spoofing risk is unknown.")
             } else null
         }.sortedWith(compareByDescending<LiquidityWallHypothesis> { it.averageSize }.thenByDescending { it.persistenceFrames })
@@ -341,7 +341,7 @@ object LiquidityHeatmapEngine {
             for (wall in walls) {
                 val hit = trades.firstOrNull { t -> (wall.side == AggressorSide.BUY && t.price <= wall.price) || (wall.side == AggressorSide.SELL && t.price >= wall.price) }
                 if (hit != null) {
-                    sweeps.add(LiquiditySweepHypothesis(hit.timestampMs, hit.price, wall.side, wall.price, HypothesisStatus.HYPOTHESIS,
+                    sweeps.add(LiquiditySweepHypothesis(hit.timestampMs, hit.price, wall.side, wall.price, FlowHypothesisStatus.HYPOTHESIS,
                         "Observed trade traded through a resting wall price; whether this was a liquidity sweep is a hypothesis, not confirmed intent."))
                 }
             }

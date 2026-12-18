@@ -31,7 +31,7 @@ data class WalkForwardConfig(
         require(trainValidationRatios.isNotEmpty() && trainValidationRatios.all { it > 0.0 && it < 1.0 }) { "trainValidationRatios must be in (0,1)" }
         require(warmUpBars >= 0 && minTrades >= 1 && minEvaluatedWindows >= 1) { "invalid WFO thresholds" }
         require(maxDrawdownConstraintPct == null || maxDrawdownConstraintPct > 0.0) { "drawdown constraint must be positive" }
-        require(monteCarloRuns in 0..2000) { "monteCarloRuns must be in 0..2000" }
+        require(monteCarloRuns in 0..MonteCarloPolicy.DEFAULT_MAX_RUNS) { "monteCarloRuns must be in 0..${MonteCarloPolicy.DEFAULT_MAX_RUNS}" }
     }
 }
 
@@ -102,6 +102,43 @@ object WalkForwardPlanner {
     }
 }
 
+/** One train/test fold with inclusive indices (no validation slice). */
+data class TrainTestFold(
+    val index: Int,
+    val trainStart: Int,
+    val trainEnd: Int,
+    val testStart: Int,
+    val testEnd: Int,
+)
+
+/**
+ * Single source of walk-forward fold boundaries for train/test (two-segment) walk-forwards
+ * (V5 R01). Used by the institutional research engine and the terminal adapter; the full
+ * train/validation/test optimizer uses [WalkForwardPlanner.plan].
+ */
+object TrainTestFoldPlanner {
+    /**
+     * Rolling folds: train `[s, s+trainBars-1]`, test `[s+trainBars, s+trainBars+testBars-1]`,
+     * with `s` starting at [firstBar] and advancing by [stepBars]. A fold is emitted only when
+     * its whole test window fits inside `[0, totalBars-1]`. All indices are inclusive.
+     */
+    fun rolling(totalBars: Int, trainBars: Int, testBars: Int, stepBars: Int = testBars, firstBar: Int = 0): List<TrainTestFold> {
+        require(trainBars > 0 && testBars > 0 && stepBars > 0) { "trainBars, testBars and stepBars must be positive" }
+        require(firstBar >= 0) { "firstBar must be non-negative" }
+        val folds = ArrayList<TrainTestFold>()
+        var start = firstBar
+        while (true) {
+            val trainEnd = start + trainBars - 1
+            val testStart = trainEnd + 1
+            val testEnd = testStart + testBars - 1
+            if (testEnd > totalBars - 1) break
+            folds.add(TrainTestFold(folds.size, start, trainEnd, testStart, testEnd))
+            start += stepBars
+        }
+        return folds
+    }
+}
+
 data class WalkForwardFoldResult(
     val plan: FoldPlan,
     val trainReports: Map<String, BacktestLabReport>,
@@ -133,10 +170,19 @@ data class MonteCarloResult(
     val p05TotalR: Double?,
     val p50TotalR: Double?,
     val p95TotalR: Double?,
+    /**
+     * Share of resampled runs ending negative. Historical resample statistic, not a forecast;
+     * display it with [MonteCarloPolicy.NEGATIVE_SHARE_LABEL]. Field name kept for serialized compatibility.
+     */
     val probabilityOfLoss: Double?,
     val medianMaxDrawdownR: Double?,
     val worstMaxDrawdownR: Double?,
     val note: String,
+    /** Percent-of-equity view (V5 R01); null unless produced by [MonteCarloEngine.simulateEquityReturns]. */
+    val initialEquity: Double? = null,
+    val medianFinalReturnPct: Double? = null,
+    val p05FinalReturnPct: Double? = null,
+    val p95FinalReturnPct: Double? = null,
 )
 
 data class WalkForwardDiagnostics(
@@ -547,8 +593,75 @@ object WalkForwardOptimizer {
     }
 }
 
-/** Deterministic bootstrap Monte Carlo over completed out-of-sample trades (R multiples). */
+/**
+ * Trial-count policy shared by every Monte Carlo caller (V5 R01).
+ *
+ * The default upper bound is [DEFAULT_MAX_RUNS]. [EXTENDED_MAX_RUNS] is a documented
+ * opt-in setting (off by default) kept for the V3/V4 research report, which historically
+ * accepted up to 20,000 trials.
+ */
+object MonteCarloPolicy {
+    const val DEFAULT_MAX_RUNS = 2_000
+    const val EXTENDED_MAX_RUNS = 20_000
+
+    /** Display wording for [MonteCarloResult.probabilityOfLoss]; never "probability of loss". */
+    const val NEGATIVE_SHARE_LABEL = "Share of resampled runs ending negative (historical resample, not a forecast)"
+
+    fun cap(runs: Int, minRuns: Int = 1, allowExtended: Boolean = false): Int =
+        runs.coerceIn(minRuns, if (allowExtended) EXTENDED_MAX_RUNS else DEFAULT_MAX_RUNS)
+}
+
+/** Sorted bootstrap outcome distribution produced by [MonteCarloEngine.bootstrap]. */
+class BootstrapDistribution internal constructor(
+    val runs: Int,
+    val sampleSize: Int,
+    private val sortedTotals: DoubleArray,
+    private val sortedMaxDrawdowns: DoubleArray,
+    val negativeRuns: Int,
+) {
+    val meanTotal: Double get() = sortedTotals.average()
+    val worstMaxDrawdown: Double get() = sortedMaxDrawdowns.last()
+    val negativeShare: Double get() = negativeRuns.toDouble() / runs
+    fun totalAt(p: Double): Double = sortedTotals[index(p)]
+    fun maxDrawdownAt(p: Double): Double = sortedMaxDrawdowns[index(p)]
+    private fun index(p: Double): Int = ((runs - 1) * p).toInt().coerceIn(0, runs - 1)
+}
+
+/**
+ * The single Monte Carlo engine (V5 R01). Every other Monte Carlo entry point delegates here.
+ * Bootstrap resampling with replacement, one `Random(seed)` draw per resampled element.
+ */
 object MonteCarloEngine {
+    /**
+     * Resample [values] with replacement [runs] times; [runs] must already be capped by
+     * [MonteCarloPolicy]. [values] must be non-empty. Values are used exactly as given.
+     */
+    fun bootstrap(values: DoubleArray, runs: Int, seed: Long): BootstrapDistribution {
+        require(values.isNotEmpty()) { "bootstrap needs at least one value" }
+        require(runs > 0) { "runs must be positive" }
+        val rng = Random(seed)
+        val totals = DoubleArray(runs)
+        val maxDds = DoubleArray(runs)
+        var lossRuns = 0
+        for (run in 0 until runs) {
+            var total = 0.0
+            var peak = 0.0
+            var maxDd = 0.0
+            for (i in values.indices) {
+                total += values[rng.nextInt(values.size)]
+                if (total > peak) peak = total
+                val dd = peak - total
+                if (dd > maxDd) maxDd = dd
+            }
+            totals[run] = total
+            maxDds[run] = maxDd
+            if (total < 0.0) lossRuns++
+        }
+        totals.sort()
+        maxDds.sort()
+        return BootstrapDistribution(runs, values.size, totals, maxDds, lossRuns)
+    }
+
     fun simulate(trades: List<SimulatedTrade>, runs: Int, seed: Long): MonteCarloResult {
         val sample = trades.map { it.rMultiple }.filter { it.isFinite() }
         if (sample.isEmpty() || runs <= 0) {
@@ -566,44 +679,56 @@ object MonteCarloEngine {
                 note = "No out-of-sample trades: Monte Carlo bootstrap was not performed.",
             )
         }
-        val cappedRuns = runs.coerceIn(1, 2000)
-        val rng = Random(seed)
-        val totals = DoubleArray(cappedRuns)
-        val maxDds = DoubleArray(cappedRuns)
-        var lossRuns = 0
-        for (run in 0 until cappedRuns) {
-            var total = 0.0
-            var peak = 0.0
-            var maxDd = 0.0
-            for (i in sample.indices) {
-                val r = sample[rng.nextInt(sample.size)]
-                total += r
-                if (total > peak) peak = total
-                val dd = peak - total
-                if (dd > maxDd) maxDd = dd
-            }
-            totals[run] = total
-            maxDds[run] = maxDd
-            if (total < 0.0) lossRuns++
-        }
-        totals.sort()
-        maxDds.sort()
-        fun percentile(sorted: DoubleArray, p: Double): Double {
-            val idx = ((sorted.size - 1) * p).toInt().coerceIn(0, sorted.size - 1)
-            return sorted[idx]
-        }
+        val cappedRuns = MonteCarloPolicy.cap(runs)
+        val dist = bootstrap(sample.toDoubleArray(), cappedRuns, seed)
         return MonteCarloResult(
             runs = cappedRuns,
             tradeCount = sample.size,
             seed = seed,
-            meanTotalR = totals.average(),
-            p05TotalR = percentile(totals, 0.05),
-            p50TotalR = percentile(totals, 0.50),
-            p95TotalR = percentile(totals, 0.95),
-            probabilityOfLoss = lossRuns.toDouble() / cappedRuns,
-            medianMaxDrawdownR = percentile(maxDds, 0.50),
-            worstMaxDrawdownR = maxDds.last(),
+            meanTotalR = dist.meanTotal,
+            p05TotalR = dist.totalAt(0.05),
+            p50TotalR = dist.totalAt(0.50),
+            p95TotalR = dist.totalAt(0.95),
+            probabilityOfLoss = dist.negativeShare,
+            medianMaxDrawdownR = dist.maxDrawdownAt(0.50),
+            worstMaxDrawdownR = dist.worstMaxDrawdown,
             note = "Bootstrap resampling of out-of-sample trade R multiples with replacement ($cappedRuns runs, seed $seed). Assumes trades are independent; path ordering and regime clustering are not modelled.",
+        )
+    }
+
+    /**
+     * Percent-of-equity view: resamples trade net P&L and reports final return as a
+     * percentage of [initialEquity]. R-multiple fields are null in this view.
+     * Returns null when there are no trades or [initialEquity] is not positive.
+     */
+    fun simulateEquityReturns(
+        trades: List<SimulatedTrade>,
+        initialEquity: Double,
+        runs: Int,
+        seed: Long,
+        minRuns: Int = 1,
+        allowExtendedRuns: Boolean = false,
+    ): MonteCarloResult? {
+        if (trades.isEmpty() || initialEquity <= 0.0) return null
+        val cappedRuns = MonteCarloPolicy.cap(runs, minRuns, allowExtendedRuns)
+        val dist = bootstrap(DoubleArray(trades.size) { trades[it].netPnl }, cappedRuns, seed)
+        fun pct(total: Double): Double = total / initialEquity * 100.0
+        return MonteCarloResult(
+            runs = cappedRuns,
+            tradeCount = trades.size,
+            seed = seed,
+            meanTotalR = null,
+            p05TotalR = null,
+            p50TotalR = null,
+            p95TotalR = null,
+            probabilityOfLoss = dist.negativeShare,
+            medianMaxDrawdownR = null,
+            worstMaxDrawdownR = null,
+            note = "Bootstrap resampling of ${trades.size} trade net P&L values with replacement ($cappedRuns runs, seed $seed), as % of initial equity.",
+            initialEquity = initialEquity,
+            medianFinalReturnPct = pct(dist.totalAt(0.5)),
+            p05FinalReturnPct = pct(dist.totalAt(0.05)),
+            p95FinalReturnPct = pct(dist.totalAt(0.95)),
         )
     }
 }

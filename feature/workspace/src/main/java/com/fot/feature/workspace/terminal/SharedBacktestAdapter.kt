@@ -13,8 +13,9 @@ import com.fot.core.strategy.backtest.CostModel
 import com.fot.core.strategy.backtest.PerformanceMetrics
 import com.fot.core.strategy.backtest.TradeRecord
 import com.fot.core.strategy.model.StrategyDefinition
+import com.fot.core.autonomous.execution.TrainTestFoldPlanner
+import com.fot.core.autonomous.execution.toExecutionCosts
 import com.fot.core.strategy.walkforward.BacktestWindow
-import com.fot.core.strategy.walkforward.SampleSplitter
 import com.fot.core.strategy.walkforward.WalkForwardAggregate
 import com.fot.core.strategy.walkforward.WalkForwardReport
 import com.fot.core.strategy.walkforward.WalkForwardWindowResult
@@ -27,10 +28,8 @@ object SharedBacktestAdapter {
     const val REPORT_NOTE: String =
         "Synthetic research diagnostic from the shared FOT execution kernel. Not a forecast and not evidence of live performance."
 
-    fun toExecutionCosts(costModel: CostModel): ExecutionCosts = ExecutionCosts(
-        commissionPerTrade = costModel.commissionPerTrade,
-        slippagePct = costModel.slippagePct,
-    )
+    /** Delegates to the canonical cost mapping in core:autonomous (V5 R01). */
+    fun toExecutionCosts(costModel: CostModel): ExecutionCosts = costModel.toExecutionCosts()
 
     fun runBacktest(
         strategy: StrategyDefinition,
@@ -161,7 +160,9 @@ object SharedBacktestAdapter {
             )
         }
         val step = stepBars ?: outOfSampleBars
-        val windows = SampleSplitter.rolling(candles.size, inSampleBars, outOfSampleBars, step)
+        // Fold boundaries come from the canonical planner (V5 R01); mapped to the legacy window type.
+        val windows = TrainTestFoldPlanner.rolling(candles.size, inSampleBars, outOfSampleBars, step)
+            .map { BacktestWindow(it.index, it.trainStart, it.trainEnd, it.testStart, it.testEnd) }
         val results = ArrayList<WalkForwardWindowResult>()
         val selections = LinkedHashMap<String, Int>()
         val outReports = ArrayList<BacktestReport>()

@@ -103,7 +103,7 @@ import com.fot.core.p23.quant.BigTradeMode
 import com.fot.core.p23.quant.BigTradeResult
 import com.fot.core.p23.quant.DomAnalytics
 import com.fot.core.p23.quant.FootprintResult
-import com.fot.core.p23.quant.HypothesisStatus
+import com.fot.core.p23.quant.FlowHypothesisStatus
 import com.fot.core.p23.quant.InstitutionalOverlayStyle
 import com.fot.core.p23.quant.InstitutionalWalkForwardReport
 import com.fot.core.p23.quant.InstitutionalWorkspace
@@ -910,7 +910,7 @@ private fun OrderFlowPanel(step: ReplayStepReport) {
                 Column(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         FotBadge(ev.kind.name, if (ev.kind == AggressorSide.BUY) FotTone.BULL else if (ev.kind == AggressorSide.SELL) FotTone.BEAR else FotTone.UNKNOWN)
-                        FotBadge(ev.status.name, if (ev.status == HypothesisStatus.CONFIRMED) FotTone.PRIMARY else FotTone.WARNING)
+                        FotBadge(ev.status.name, if (ev.status == FlowHypothesisStatus.CONFIRMED) FotTone.PRIMARY else FotTone.WARNING)
                         InsuText("conf ${fmt(ev.confidence, 2)}", color = T.colors.coolGrey, style = T.type.monoTiny)
                     }
                     InsuText(ev.note, color = T.colors.coolGrey, style = T.type.monoTiny)

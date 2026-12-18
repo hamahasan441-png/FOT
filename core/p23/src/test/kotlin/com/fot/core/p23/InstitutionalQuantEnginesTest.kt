@@ -266,15 +266,15 @@ class InstitutionalQuantEnginesTest {
         val absorb = report.absorptionEvents.singleOrNull { it.barStartMs == absorbTs }
         assertNotNull(absorb)
         assertEquals(AggressorSide.BUY, absorb!!.kind)
-        assertEquals(HypothesisStatus.HYPOTHESIS, absorb.status)
-        assertFalse(absorb.status == HypothesisStatus.CONFIRMED)
+        assertEquals(FlowHypothesisStatus.HYPOTHESIS, absorb.status)
+        assertFalse(absorb.status == FlowHypothesisStatus.CONFIRMED)
         assertTrue(absorb.counterEvidence.any { it.contains("No independent") })
 
         val confirmed = OrderFlowAnalytics.analyze(
             fp, OrderFlowConfig(minObservations = 10, activityPercentile = 80.0, activityZThreshold = 0.5, absorptionProgressBps = 5.0),
             mapOf(absorbTs to AbsorptionIndependentEvidence(true, "book-ref-1", "Bid depth replenished at 100.0 while buys hit asks.")),
         ).absorptionEvents.single { it.barStartMs == absorbTs }
-        assertEquals(HypothesisStatus.CONFIRMED, confirmed.status)
+        assertEquals(FlowHypothesisStatus.CONFIRMED, confirmed.status)
         assertEquals("book-ref-1", confirmed.independentEvidenceRef)
 
         // Unknown aggressor sides are kept separate and classification is degraded, never assigned to buy/sell.
@@ -378,7 +378,7 @@ class InstitutionalQuantEnginesTest {
         assertTrue(heat.frames.all { it.isObservedBookEvent })
         val wall = heat.wallHypotheses.first { it.price.compareTo(BigDecimal("100.0")) == 0 }
         assertEquals(AggressorSide.BUY, wall.side)
-        assertEquals(HypothesisStatus.HYPOTHESIS, wall.status)
+        assertEquals(FlowHypothesisStatus.HYPOTHESIS, wall.status)
         assertTrue(wall.persistenceFrames >= 2)
         assertTrue(heat.sweeps.isNotEmpty())
         assertTrue(heat.changes.isNotEmpty())

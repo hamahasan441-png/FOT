@@ -29,6 +29,7 @@ import com.fot.core.autonomous.evolution.LearningSection
 import com.fot.core.autonomous.evolution.PromotionState
 import com.fot.core.autonomous.execution.BacktestLabReport
 import com.fot.core.autonomous.execution.MetricsSnapshot
+import com.fot.core.autonomous.execution.MonteCarloPolicy
 import com.fot.core.autonomous.execution.WalkForwardOptimizationReport
 import com.fot.core.autonomous.observer.FeedStatus
 import com.fot.core.autonomous.observer.MarketObserverReport
@@ -572,7 +573,7 @@ private fun WalkForwardBody(wfo: WalkForwardOptimizationReport) {
                 fontSize = 9.sp,
             )
             Text(
-                "Monte Carlo: runs=${rr.monteCarlo.runs} · trades=${rr.monteCarlo.tradeCount} · seed=${rr.monteCarlo.seed} · meanTotalR=${fmt(rr.monteCarlo.meanTotalR, 2)} · p05=${fmt(rr.monteCarlo.p05TotalR, 2)} · p95=${fmt(rr.monteCarlo.p95TotalR, 2)} · P(loss)=${fmtPct(rr.monteCarlo.probabilityOfLoss?.times(100.0))}",
+                "Monte Carlo: runs=${rr.monteCarlo.runs} · trades=${rr.monteCarlo.tradeCount} · seed=${rr.monteCarlo.seed} · meanTotalR=${fmt(rr.monteCarlo.meanTotalR, 2)} · p05=${fmt(rr.monteCarlo.p05TotalR, 2)} · p95=${fmt(rr.monteCarlo.p95TotalR, 2)} · ${MonteCarloPolicy.NEGATIVE_SHARE_LABEL}=${fmtPct(rr.monteCarlo.probabilityOfLoss?.times(100.0))}",
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.textMuted,
                 fontSize = 9.sp,
