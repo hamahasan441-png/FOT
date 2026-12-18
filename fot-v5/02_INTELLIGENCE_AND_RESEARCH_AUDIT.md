@@ -18,7 +18,7 @@ There is also internal duplication to resolve before extending anything (§5).
 
 | Directive capability | Status | Evidence | Notes |
 |---|---|---|---|
-| Analyze extensive historical datasets | **BLOCKED** | `fot-v4/09 §1`: Dukascopy BLOCKED; Bitfinex NOT CONFIGURED; `MarketDataContracts.kt:32` defines `DataFeedMode.HISTORICAL` but no provider supplies it | Blocked by D13-04. A user-provided file import path is buildable now (`08` package H01). |
+| Analyze extensive historical datasets | **BLOCKED** | `fot-v4/09 §1`: Dukascopy BLOCKED; Bitfinex NOT CONFIGURED; `MarketDataContracts.kt:32` defines `DataFeedMode.HISTORICAL` but no provider supplies it | Blocked by D13-04 for downloads. **V5 H01 (delivered):** user-provided CSV files now import into a versioned, content-addressed dataset catalog with manifest, licence, fingerprint v2 and quality report (`core/p23/marketdata/catalog/`, `delivery/H01_EVIDENCE.md`). Engines are not yet wired to the catalog (H02). |
 | Multi-timeframe historical price action | **PARTIAL** | Shared kernel + indicators on synthetic series; `Timeframe` model | Works on any supplied candles; no real candles supplied. |
 | Historical footprint and bid/ask volume | **PARTIAL / BLOCKED** | `FootprintEngine.kt` (717 lines); P2.3.1 reports OHLCV approximation on synthetic data | Engine exists; real trade-level data with aggressor side is absent. FX tick data (bid/ask quotes) cannot produce true footprint, which must be stated per dataset. |
 | Delta and cumulative delta | **PARTIAL** | `OrderFlowAnalytics.kt`, `V4Market.kt` (CVD) | Same data limitation. |
@@ -89,6 +89,8 @@ Directive properties: *evidence-based* PRESENT (evidence refs, Run Cards); *repr
 ### 5.1 Data-integrity finding found while re-checking contracts
 
 `CanonicalMarketEvent.candleOrNull()` (`core/p23/marketdata/MarketDataContracts.kt:142-149`) builds a `Candle` with `volume ?: 0.0`. A quote-only or volume-less source therefore produces candles whose volume reads as a real zero. That conflicts with the rule that missing data stays missing. Volume-dependent engines (profile, footprint, big trade) cannot tell "no volume" from "no data". H01 fixes it: the candle carries volume availability and the order-flow engines check it (`07 §2.1` capability honesty).
+
+**V5 H01 status (delivered, see `delivery/H01_EVIDENCE.md`):** `candleProjectionOrNull()` returns the candle plus `volumeAvailable`; `candleOrNull()` keeps the non-null `Candle` (volume set to the named placeholder `VOLUME_ABSENT_PLACEHOLDER`) so the model does not break. `RoutedCandles.volumeAvailable`, `MarketSeries.volumeAvailable` and `VolumeSemantics.ABSENT` carry the fact forward; footprint, big-trade and profile engines skip ABSENT bars and report UNAVAILABLE or a warning instead of computing on zeros. One fingerprint (`DatasetFingerprint.v2`) with both legacy algorithms kept for verification (DONE).
 
 ## 6. Strategy learning and adaptive intelligence (directive §2)
 

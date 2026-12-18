@@ -17,6 +17,7 @@ import com.fot.core.p23.marketdata.DataQualityState
 import com.fot.core.strategy.model.StopRule
 import com.fot.core.strategy.model.StrategyDefinition
 import com.fot.core.strategy.model.TargetRule
+import com.fot.core.autonomous.data.DatasetFingerprint
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -216,15 +217,9 @@ object VectorBtAdapter {
         )
     }
 
-    fun datasetFingerprint(candles: List<Candle>, timeframeMinutes: Int): String {
-        val sb = StringBuilder()
-        sb.append("tf=").append(timeframeMinutes).append('\n')
-        candles.forEach { c ->
-            sb.append(c.openTimeEpochMs).append(',').append(c.open).append(',').append(c.high).append(',')
-                .append(c.low).append(',').append(c.close).append(',').append(c.volume).append('\n')
-        }
-        return Hashing.sha256(sb.toString())
-    }
+    /** Delegates to the single v2 dataset fingerprint (V5 H01); legacy values verify via [DatasetFingerprint.matches]. */
+    fun datasetFingerprint(candles: List<Candle>, timeframeMinutes: Int, volumeAvailable: Boolean = true): String =
+        DatasetFingerprint.v2(candles, timeframeMinutes, volumeAvailable)
 
     fun toConfiguration(
         strategy: StrategyDefinition,

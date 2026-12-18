@@ -145,6 +145,56 @@ class AutonomousController(
         templateOs = templateOs,
     )
 
+    /**
+     * V5 H01 historical dataset catalog (`files/fot/datasets/v1/`). A dataset whose fingerprint an
+     * experiment record cites cannot be quarantined. Null when persistence is disabled.
+     */
+    val datasetCatalog: com.fot.core.p23.marketdata.catalog.FileDatasetCatalog? =
+        if (persist) {
+            com.fot.core.p23.marketdata.catalog.FileDatasetCatalog(
+                root = File(filesDir, "datasets"),
+                isCited = { id -> datasetIsCited(id) },
+            )
+        } else {
+            null
+        }
+
+    /** Latest file-import outcome shown by the Research & Data import entry (V5 H01). */
+    var lastDatasetImport: com.fot.core.p23.marketdata.catalog.ImportResult? by mutableStateOf(null)
+        private set
+
+    private fun datasetIsCited(datasetId: String): Boolean {
+        val fingerprint = datasetCatalog?.get(datasetId)?.fingerprint ?: return false
+        return experimentStore.all().any { record -> record.datasets.any { it.dataFingerprint == fingerprint } }
+    }
+
+    /**
+     * Imports a CSV through the V5 H01 pipeline. Runs on the caller's (background) thread; the
+     * result is published to [lastDatasetImport]. Nothing is registered unless the import succeeds.
+     */
+    fun importDataset(
+        open: () -> java.io.InputStream?,
+        sizeBytes: Long?,
+        request: com.fot.core.p23.marketdata.catalog.CsvImportRequest,
+    ): com.fot.core.p23.marketdata.catalog.ImportResult {
+        val catalog = datasetCatalog
+        val result = if (catalog == null) {
+            com.fot.core.p23.marketdata.catalog.ImportResult.Rejected("STORAGE_DISABLED", "Dataset storage is disabled in this build.")
+        } else {
+            val stream = open()
+            if (stream == null) {
+                com.fot.core.p23.marketdata.catalog.ImportResult.Rejected("NOT_READABLE", "The selected file could not be opened.")
+            } else {
+                stream.use { com.fot.core.p23.marketdata.catalog.CsvDatasetImporter(catalog).import(it, request, sizeBytes) }
+            }
+        }
+        publish {
+            lastDatasetImport = result
+            revision++
+        }
+        return result
+    }
+
     /** P2.3 integration facade: canonical router, AI gateway client/budget/audit, tools, run cards and research memory. */
     val p23Facade: P23Facade = P23Facade(
         filesDir = filesDir,

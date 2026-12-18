@@ -129,6 +129,8 @@ internal fun ResearchDataDestination(controller: AutonomousController, runAction
             }
         }
 
+        DatasetImportSection(controller, runAction)
+
         QuantSection(
             title = "OpenRouter AI gateway",
             subtitle = "OpenRouter key stays server-side in the gateway environment and is never sent to the app. The app stores only the gateway URL; an optional gateway token is held in memory only and is never persisted.",

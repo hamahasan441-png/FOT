@@ -689,6 +689,9 @@ object VolumeProfileEngine {
         version: Long,
         selectionReason: String,
     ): VolumeProfile {
+        val volumeAbsentBars = bars.count { !it.hasRealVolume }
+        @Suppress("NAME_SHADOWING")
+        val bars = if (volumeAbsentBars == 0) bars else bars.filter { it.hasRealVolume }
         val effectiveEnd = min(min(windowEndMs, pointInTimeWindowEnd), nowMs)
         val bucketSize = config.bucketTicks.toLong().let { tickCount ->
             // Bucket width is derived from bar price granularity when buckets are constructed; tick size is passed via provenance-free price step.
@@ -698,6 +701,7 @@ object VolumeProfileEngine {
         // price increment observed if no explicit tick is supplied. ProfileConfig.bucketTicks scales that increment.
         val priceIncrement = inferTickSize(bars, trades)
         val warnings = LinkedHashSet<String>()
+        if (volumeAbsentBars > 0) warnings.add(VOLUME_ABSENT_WARNING)
         val approximation = distribution == VolumeDistributionMethod.OHLCV_UNIFORM_RANGE
         val bucketsMap = java.util.TreeMap<BigDecimal, MutableBucket>()
         val visibleTrades = trades.filter { it.timestampMs in windowStartMs until effectiveEnd }

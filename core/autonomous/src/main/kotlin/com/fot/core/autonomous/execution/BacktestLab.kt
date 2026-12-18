@@ -7,6 +7,7 @@ import com.fot.core.strategy.model.StrategyDefinition
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import com.fot.core.autonomous.data.DatasetFingerprint
 import java.security.MessageDigest
 import java.util.Locale
 
@@ -21,6 +22,13 @@ data class MarketSeries(
     val volumeSemantics: String = "Synthetic fixture volume (not market volume)",
     val dataWarnings: List<String> = emptyList(),
     val regimeByIndex: List<String>? = null,
+    /**
+     * False when the source carried no volume (V5 H01). Candle volumes are then placeholders that
+     * volume-based engines must not compute on. Defaults to true for backward compatibility.
+     */
+    val volumeAvailable: Boolean = true,
+    /** Catalog dataset ID when the series came from an imported dataset (V5 H01). */
+    val datasetId: String? = null,
 )
 
 data class BacktestLabRequest(
@@ -112,7 +120,7 @@ object BacktestLabEngine {
         val series = request.series
         val validation = StrategyValidator.validate(strategy)
         val configHash = hashConfig(request)
-        val dataFingerprint = fingerprintCandles(series.candles)
+        val dataFingerprint = fingerprintSeries(series)
         val baseRecord = ReproducibilityRecord(
             runId = "lab_${configHash.take(12)}",
             configHash = configHash,
@@ -286,14 +294,16 @@ object BacktestLabEngine {
         return sha256(canonical)
     }
 
-    fun fingerprintCandles(candles: List<Candle>): String {
-        val sb = StringBuilder(candles.size * 24)
-        for (c in candles) {
-            sb.append(c.openTimeEpochMs).append(',').append(c.open).append(',').append(c.high).append(',')
-                .append(c.low).append(',').append(c.close).append(',').append(c.volume).append(';')
-        }
-        return sha256(sb.toString())
-    }
+    /**
+     * Dataset fingerprint; delegates to the single v2 algorithm (V5 H01). Pass the timeframe and
+     * volume availability when known so the fingerprint covers them. Pre-V5 values remain
+     * verifiable through [DatasetFingerprint.matches].
+     */
+    fun fingerprintCandles(candles: List<Candle>, timeframeMinutes: Int? = null, volumeAvailable: Boolean = true): String =
+        DatasetFingerprint.v2(candles, timeframeMinutes, volumeAvailable)
+
+    fun fingerprintSeries(series: MarketSeries): String =
+        DatasetFingerprint.v2(series.candles, series.timeframe.minutes, series.volumeAvailable)
 
     private fun sha256(text: String): String {
         val digest = MessageDigest.getInstance("SHA-256").digest(text.toByteArray(Charsets.UTF_8))

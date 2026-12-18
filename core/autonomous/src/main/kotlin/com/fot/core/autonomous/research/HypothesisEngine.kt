@@ -697,7 +697,7 @@ class HypothesisEngine(
     fun runExperiment(hypothesis: Hypothesis, context: HypothesisResearchContext): ExperimentRunOutcome {
         val template = HypothesisTemplates.byId(hypothesis.templateId)
             ?: return recordFailure(hypothesis, templateId = hypothesis.templateId, context = context, message = "Unknown hypothesis template '${hypothesis.templateId}'")
-        val primaryFp = BacktestLabEngine.fingerprintCandles(context.primarySeries.candles)
+        val primaryFp = BacktestLabEngine.fingerprintSeries(context.primarySeries)
         val datasets = buildDatasets(template, context)
         val strategyMaterial = candidateStrategyMaterial(template)
         val datasetMaterial = datasets.joinToString("|") { "${it.timeframeLabel}:${it.dataFingerprint}" }
@@ -820,7 +820,7 @@ class HypothesisEngine(
                 feedLabel = series.feedLabel,
                 isSynthetic = series.isSynthetic,
                 candleCount = series.candles.size,
-                dataFingerprint = BacktestLabEngine.fingerprintCandles(series.candles),
+                dataFingerprint = BacktestLabEngine.fingerprintSeries(series),
             )
             if (out.none { it.symbol == ref.symbol && it.timeframeLabel == ref.timeframeLabel && it.dataFingerprint == ref.dataFingerprint }) out.add(ref)
         }
@@ -966,7 +966,7 @@ class HypothesisEngine(
     ): WalkForwardOptimizationReport {
         val key = sha256(
             label + "|" + json.encodeToString(StrategyDefinition.serializer(), strategy) + "|" +
-                BacktestLabEngine.fingerprintCandles(series.candles) + "|" + pm + "|" + context.costs + "|" + context.wfoConfig + "|" + context.initialEquity,
+                BacktestLabEngine.fingerprintSeries(series) + "|" + pm + "|" + context.costs + "|" + context.wfoConfig + "|" + context.initialEquity,
         )
         wfoCache[key]?.let { return it }
         val report = WalkForwardOptimizer.run(

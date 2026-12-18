@@ -84,6 +84,8 @@ data class RoutedCandles(
     val provenance: DataProvenance,
     val switched: Boolean,
     val switchEvent: SourceSwitchEvent? = null,
+    /** False when any candle event lacked a volume (V5 H01); candle volumes are then placeholders. */
+    val volumeAvailable: Boolean = true,
 )
 
 sealed interface RoutedResult {
@@ -195,7 +197,8 @@ class MarketDataRouter(
             is MarketDataResponse.Failure -> RoutedResult.Failure(response.code, response.message, response.quality)
             is MarketDataResponse.Success -> {
                 if (response.events.isEmpty()) return RoutedResult.Failure("NO_DATA", "Provider returned no data.", response.quality.quality)
-                val candles = response.events.mapNotNull { it.candleOrNull() }
+                val projections = response.events.mapNotNull { it.candleProjectionOrNull() }
+                val candles = projections.map { it.candle }
                 val provenance = response.events.first().provenance
                 RoutedResult.Success(
                     RoutedCandles(
@@ -208,6 +211,7 @@ class MarketDataRouter(
                         provenance = provenance,
                         switched = switched,
                         switchEvent = switchEvent,
+                        volumeAvailable = projections.isNotEmpty() && projections.all { it.volumeAvailable },
                     ),
                 )
             }

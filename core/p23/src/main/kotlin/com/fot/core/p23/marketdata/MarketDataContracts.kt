@@ -139,13 +139,41 @@ data class CanonicalMarketEvent(
 ) {
     val spread: Double? get() = if (bid != null && ask != null) ask - bid else null
 
-    fun candleOrNull(): Candle? {
+    /** True only when the source supplied a volume for this event (V5 H01). */
+    val hasVolume: Boolean get() = volume != null
+
+    /**
+     * OHLC projection plus volume availability (V5 H01). When the source had no volume,
+     * [CandleProjection.volumeAvailable] is false and the candle's volume is the documented
+     * [CandleProjection.VOLUME_ABSENT_PLACEHOLDER], which volume engines must not compute on.
+     */
+    fun candleProjectionOrNull(): CandleProjection? {
         val o = open ?: return null
         val h = high ?: return null
         val l = low ?: return null
         val c = close ?: return null
-        val v = volume ?: 0.0
-        return Candle(openTimeEpochMs = eventTimestampMs, open = o, high = h, low = l, close = c, volume = v)
+        val v = volume
+        return CandleProjection(
+            candle = Candle(openTimeEpochMs = eventTimestampMs, open = o, high = h, low = l, close = c, volume = v ?: CandleProjection.VOLUME_ABSENT_PLACEHOLDER),
+            volumeAvailable = v != null,
+        )
+    }
+
+    /**
+     * OHLC candle for chart and price consumers. A volume-less source yields the placeholder volume;
+     * callers that use volume must call [candleProjectionOrNull] and honour `volumeAvailable`.
+     */
+    fun candleOrNull(): Candle? = candleProjectionOrNull()?.candle
+}
+
+/**
+ * A candle and whether its volume is real. `Candle.volume` is non-null model-wide, so a missing
+ * volume needs a placeholder; this wrapper keeps the absence explicit instead of passing a silent zero.
+ */
+data class CandleProjection(val candle: Candle, val volumeAvailable: Boolean) {
+    companion object {
+        /** Not a measured volume. Present only because `Candle.volume` is non-null. */
+        const val VOLUME_ABSENT_PLACEHOLDER: Double = 0.0
     }
 }
 
