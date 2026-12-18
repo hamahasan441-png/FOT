@@ -1,6 +1,11 @@
 package com.fot.core.p23.integrity
 
+import com.fot.core.p23.agent.ResearchMemoryEntry
 import com.fot.core.p23.agent.ResearchRunCard
+import com.fot.core.p23.agent.knowledge.KnowledgeChain
+import com.fot.core.p23.agent.knowledge.KnowledgeLedger
+import com.fot.core.p23.agent.knowledge.KnowledgeMigration
+import com.fot.core.p23.agent.knowledge.KnowledgeTier
 import com.fot.core.p23.agent.RunCardBuilder
 import com.fot.core.p23.common.Hashing
 import com.fot.core.p23.research.ResearchArtifact
@@ -129,7 +134,17 @@ class IntegrityGuardian(
         return IntegrityCheck(passed, listOf("required_fields", "risk_bounds", "definition_hash"), failures, "Hash match proves version identity only.")
     }
 
-    fun verifyResearchEvidence(runCard: ResearchRunCard, artifacts: List<ResearchArtifact>): IntegrityCheck {
+    /**
+     * Verifies a Run Card, its artifacts and (V5 R03) the knowledge-ledger claims resting on it:
+     * every claim's event chain must be intact, and every ledger move (not the v1 → v2 migration)
+     * into T4 or above must cite both an experiment ID and this Run Card, which is how a ledger entry
+     * ties the append-only experiment record to the Run Card.
+     */
+    fun verifyResearchEvidence(
+        runCard: ResearchRunCard,
+        artifacts: List<ResearchArtifact>,
+        ledgerEntries: List<ResearchMemoryEntry> = emptyList(),
+    ): IntegrityCheck {
         val checks = ArrayList<String>()
         val failures = ArrayList<String>()
         checks.add("run_card")
@@ -137,6 +152,22 @@ class IntegrityGuardian(
         checks.add("artifacts")
         artifacts.forEach { a ->
             if (Hashing.sha256(a.contentJson) != a.sha256) failures.add("Artifact ${a.artifactId} hash mismatch.")
+        }
+        val claims = ledgerEntries.filter { it.runId == runCard.runId }
+        if (claims.isNotEmpty()) {
+            checks.add("knowledge_ledger")
+            claims.forEach { e ->
+                failures.addAll(KnowledgeChain.verify(e.id, e.transitions, e.invalidations, e.observations))
+                e.transitions.filter {
+                    it.actor != KnowledgeMigration.MIGRATION_ACTOR && it.actor != KnowledgeMigration.RECORD_ACTOR &&
+                        it.actor != KnowledgeLedger.PROMOTION_MIRROR_ACTOR && it.toTier.level >= KnowledgeTier.T4_BACKTEST_RESULT.level && it.fromTier != null
+                }.forEach { t ->
+                    val citesExperiment = t.evidenceIds.any { it.startsWith(KnowledgeLedger.EXPERIMENT_PREFIX) } || e.transitions.any { p -> p.sequence < t.sequence && p.evidenceIds.any { it.startsWith(KnowledgeLedger.EXPERIMENT_PREFIX) } }
+                    val citesCard = (t.evidenceIds + e.transitions.filter { it.sequence < t.sequence }.flatMap { it.evidenceIds })
+                        .any { it == "${KnowledgeLedger.RUN_CARD_PREFIX}${runCard.cardHash}" || it == "${KnowledgeLedger.RUN_CARD_PREFIX}${runCard.runId}" }
+                    if (!citesExperiment || !citesCard) failures.add("Claim ${e.id}: move to ${t.toTier.name} does not cite an experiment and this Run Card.")
+                }
+            }
         }
         val expected = runCard.artifactHashesOrEmpty()
         val passed = failures.isEmpty()

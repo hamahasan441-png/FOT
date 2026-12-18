@@ -58,15 +58,15 @@ V4's cycle runs one frozen hypothesis plus an audit Backtest Lab run, and its 12
 
 | Directive tier | Closest existing representation | Gap |
 |---|---|---|
-| Historical observation | `MarketObserverReport` (per run, not persisted as knowledge) | Not a persisted, dataset-bound claim. |
-| Statistical discovery | none | Missing tier. |
-| Research hypothesis | `HypothesisEngine` queue; `UNTESTED_ASSUMPTION` memory category | Exists, separate store. |
-| Backtest result | `ExperimentRecord`, Run Card | Exists. |
-| Out-of-sample validated finding | `VERIFIED_FINDING` / `OUT_OF_SAMPLE_VALIDATED` strategy state | Split between two vocabularies. |
-| Production-approved model | `PromotionState.PROMOTED` via `promoteApprovedVersion(... explicitConfirmation ...)` (`StrategyVersionStore.kt:307`) | Exists for strategies only, not for analytical models or findings. |
-| Live-market observation | none (live data NOT CONFIGURED) | Missing; must exist as a dormant tier with a rule that live observations never upgrade a claim on their own. |
+| Historical observation | `MarketObserverReport` (per run, not persisted as knowledge) | Not a persisted, dataset-bound claim. **V5 R03:** ledger tier T1 (`KnowledgeTier`); engines that write T1 claims arrive with R04. |
+| Statistical discovery | none | Missing tier. **V5 R03:** tier T2 defined; entry needs an R02 trial-registry entry. |
+| Research hypothesis | `HypothesisEngine` queue; `UNTESTED_ASSUMPTION` memory category | Exists, separate store. **V5 R03:** T3; untested assumptions and rejected hypotheses migrate here. |
+| Backtest result | `ExperimentRecord`, Run Card | Exists. **V5 R03:** T4; moving a claim into T4 cites `experiment:` and `runcard:` IDs, checked by `IntegrityGuardian.verifyResearchEvidence`. |
+| Out-of-sample validated finding | `VERIFIED_FINDING` / `OUT_OF_SAMPLE_VALIDATED` strategy state | Split between two vocabularies. **V5 R03:** one ledger tier T5; needs `wfo:` and `r02:` evidence; synthetic or UNKNOWN-licence claims are capped at T4. |
+| Production-approved model | `PromotionState.PROMOTED` via `promoteApprovedVersion(... explicitConfirmation ...)` (`StrategyVersionStore.kt:307`) | Exists for strategies only, not for analytical models or findings. **V5 R03:** T6 is written only by `KnowledgeLedger.mirrorPromotion` from a human-approved PROMOTED record. |
+| Live-market observation | none (live data NOT CONFIGURED) | Missing; must exist as a dormant tier with a rule that live observations never upgrade a claim on their own. **V5 R03:** T7 observations attach to T5/T6 claims without changing the tier; dormant while live data is NOT CONFIGURED. |
 
-Directive properties: *evidence-based* PRESENT (evidence refs, Run Cards); *reproducible* PRESENT (config hash, data fingerprint, seeds); *versioned* PRESENT for strategies and templates, PARTIAL for findings; *leakage/overfitting-protected* PARTIAL (§3 step 8).
+Directive properties: *evidence-based* PRESENT (evidence refs, Run Cards); *reproducible* PRESENT (config hash, data fingerprint, seeds); *versioned* PRESENT for strategies and templates, PARTIAL for findings (V5 R03: findings now carry a hash-chained tier history in research memory schema 2); *leakage/overfitting-protected* PARTIAL (§3 step 8).
 
 **A pattern discovered in historical data never automatically becomes a trading rule.** This holds today: autonomous pipelines stop at `PAPER_FORWARD_TESTED` and never promote (`QuantScreens.kt:252`). V5 must preserve it.
 

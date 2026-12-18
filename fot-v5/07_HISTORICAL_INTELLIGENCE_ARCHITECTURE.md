@@ -97,6 +97,15 @@ Every dataset is immutable once registered. Its manifest is the provenance recor
 
 The ledger is a schema-versioned extension of the existing research memory (`RunCards.kt` memory store), not a new store: add `tier`, `datasetIds`, `transitions[]`, `invalidations[]`. The migration keeps every existing record and logs counts before and after (exit gate: count parity).
 
+### 3.4 As built (V5 R03)
+
+Refinements made while implementing, recorded here so later packages build on them:
+- Evidence ID prefixes: a move into T4 cites `experiment:` and `runcard:` IDs; a move into T5 cites `wfo:` and `r02:` IDs (R02 `StatVerdict` references). `IntegrityGuardian.verifyResearchEvidence` checks the T4 link against the Run Card.
+- A claim is *invalidated* while its latest event is an invalidation. A later transition with new evidence re-opens it; the invalidation stays in the history.
+- Every transition, invalidation and observation is one SHA-256 chained event (`KnowledgeChain`, genesis `GENESIS:<claimId>`). A broken chain puts the ledger on an integrity hold that only a named human reviewer clears; the broken claim itself stays blocked.
+- The legacy `ResearchMemoryStore.record()` path assigns a tier from the category but never above T4; only ledger transitions reach T5.
+- Storage: payload `ResearchMemoryFile.schemaVersion` 2. The file envelope (`P23JsonStore`) stays at version 1, because an older envelope is treated as corrupt. Before migrating, the v1 file is copied to `<name>.v1-before-ledger`.
+
 ## 4. Research Protocol Orchestrator (R04)
 
 One auditable run of the directive's 15 steps. It extends the bounded V4 research loop (`V4ResearchLoop.kt`) instead of creating a parallel loop.

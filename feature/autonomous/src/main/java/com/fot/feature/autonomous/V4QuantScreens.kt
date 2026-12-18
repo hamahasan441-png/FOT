@@ -438,7 +438,7 @@ internal fun V4IntelligenceSections(controller: AutonomousController, runAction:
                     entries.forEachIndexed { index, entry ->
                         Column(Modifier.fillMaxWidth().padding(vertical = 3.dp).testTag("v4_memory_entry_$index")) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text("${entry.category.name} · ${entry.id}", color = colors.textPrimary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                                Text("${entry.category.name} · ${entry.tier?.let { "${it.name.take(2)} ${it.displayName}" } ?: "no tier"}${if (entry.isInvalidated) " · INVALIDATED" else ""} · ${entry.id}", color = colors.textPrimary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                                 FotBadge(entry.verificationState.ifBlank { "UNVERIFIED_METADATA" }, if (entry.verificationState.contains("VERIFIED")) FotTone.BULL else FotTone.NEUTRAL)
                             }
                             Text(entry.statement, style = MaterialTheme.typography.bodySmall, color = colors.textPrimary, fontSize = 9.sp)
