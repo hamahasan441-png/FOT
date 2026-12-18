@@ -7,6 +7,8 @@ Baseline for all evidence below: commit `b61b08d`, 2026-12-18.
 
 ## G01 — Visual Regression Gate
 
+> **Re-baselined 2026-12-18 on main commit `3ed4c25`:** the §5 commands were re-run on the current `main`. Output matched the recorded baseline (3 `captureRoboImage` call sites; qualifiers `w390dp-h844dp-xhdpi`, `w411dp-h659dp-xhdpi`, `w412dp-h915dp-xhdpi` x12, `w1280dp-h800dp-mdpi` x4, `w1280dp-h800dp-xhdpi` x4; CI still recorded only). No changes to sections 3–5 or 17 were needed.
+
 **Track** G · **Depends on** — · **Owner decisions** none · **Size** M
 
 ### 1. Task objective

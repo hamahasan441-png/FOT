@@ -48,6 +48,11 @@ android {
     }
 }
 
+// V5 G01: committed Roborazzi baselines. Compare/diff images stay in build/outputs/roborazzi.
+roborazzi {
+    outputDir.set(file("src/test/screenshots"))
+}
+
 kotlin {
     compilerOptions {
         jvmTarget.set(JvmTarget.JVM_17)

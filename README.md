@@ -166,7 +166,9 @@ PR [#8](https://github.com/hamahasan441-png/FOT/pull/8) targets `main` (open, no
 
 **Current state note (2026-12-18):** PR [#13](https://github.com/hamahasan441-png/FOT/pull/13) has since been merged into `main` (merge commit `b61b08d`). The Phase 2.4 paragraph above, which says "not merged", describes the state on 2026-12-17 and is kept as a historical record.
 
-V5 audits the whole product (four navigation shells, two token systems, research engines, charts, QA) against the Extended Master Directive. It maps the directive's 30 target workspaces onto existing surfaces (29 exist in some form; only the Historical Intelligence Center is new) and defines a 39-package dependency-aware roadmap with one 20-section implementation prompt per package. No product code was changed, and implementation is **not authorized** until the owner approves the roadmap and answers the V5 decisions.
+V5 audits the whole product (four navigation shells, two token systems, research engines, charts, QA) against the Extended Master Directive. It maps the directive's 30 target workspaces onto existing surfaces (29 exist in some form; only the Historical Intelligence Center is new) and defines a 39-package dependency-aware roadmap with one 20-section implementation prompt per package. The audit changed no product code.
+
+**V5 implementation status (2026-12-18):** the owner approved starting Wave 0 and accepted all recommended defaults in `11_DECISIONS_REQUIRED.md` (V5-DEC-01 to 07 are now DECIDED; the 20 D13 decisions remain UNDECIDED). Wave 0 package **G01 (visual regression gate)** is implemented on the review branch: Roborazzi baselines are committed under `app/src/test/screenshots/` (741 PNGs, 17-entry window/font matrix on the terminal, Quant OS and Institutional screenshot tests), CI now runs `verifyRoborazziDebug` instead of recording, failure uploads diff images, and a manual `workflow_dispatch` input `record_baselines=true` records baselines as an artifact without pushing. See [fot-v5/delivery/G01_VISUAL_REGRESSION_GATE.md](fot-v5/delivery/G01_VISUAL_REGRESSION_GATE.md) and the G01 draft PR. No production UI or engine code changed. Later packages start only after G01 is reviewed and merged.
 
 | Document | Link |
 |---|---|
@@ -178,4 +180,5 @@ V5 audits the whole product (four navigation shells, two token systems, research
 | Prompt standard and prompt pack | [fot-v5/09_PROMPT_STANDARD.md](fot-v5/09_PROMPT_STANDARD.md) · [fot-v5/prompts/](fot-v5/prompts/README.md) |
 | QA framework | [fot-v5/10_QA_FRAMEWORK.md](fot-v5/10_QA_FRAMEWORK.md) |
 | Decisions required | [fot-v5/11_DECISIONS_REQUIRED.md](fot-v5/11_DECISIONS_REQUIRED.md) |
+| G01 delivery record (visual regression gate) | [fot-v5/delivery/G01_VISUAL_REGRESSION_GATE.md](fot-v5/delivery/G01_VISUAL_REGRESSION_GATE.md) |
 | Contrast checker | `python3 tools/v5/contrast_check.py` |

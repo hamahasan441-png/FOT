@@ -11,15 +11,21 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
+import org.robolectric.ParameterizedRobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /** Roborazzi screenshots for the V4 views inside the existing AI Intelligence destination. */
-@RunWith(RobolectricTestRunner::class)
+@RunWith(ParameterizedRobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [36], qualifiers = "w1280dp-h800dp-xhdpi")
-class V4ScreenshotsTest {
+@Config(sdk = [36])
+class V4ScreenshotsTest(private val matrixEntry: ScreenshotMatrix.Entry) {
+    companion object {
+        @JvmStatic
+        @ParameterizedRobolectricTestRunner.Parameters(name = "{0}")
+        fun matrix(): List<Array<Any>> = ScreenshotMatrix.parameterRows()
+    }
+
     @get:Rule
     val rule = createComposeRule()
 
@@ -34,6 +40,7 @@ class V4ScreenshotsTest {
 
     @Test
     fun shot_v4CommandCenterDesktop() {
+        matrixEntry.activate()
         val c = controller()
         c.selectDestination(QuantDestination.AI_INTELLIGENCE)
         c.runV4Cycle()
@@ -42,8 +49,8 @@ class V4ScreenshotsTest {
     }
 
     @Test
-    @Config(sdk = [36], qualifiers = "w390dp-h844dp-xhdpi")
     fun shot_v4CommandCenterPhone() {
+        matrixEntry.activate()
         val c = controller()
         c.selectDestination(QuantDestination.AI_INTELLIGENCE)
         c.runV4Cycle()

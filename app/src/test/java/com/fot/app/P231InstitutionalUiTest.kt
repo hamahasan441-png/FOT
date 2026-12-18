@@ -1,6 +1,5 @@
 package com.fot.app
 
-import androidx.compose.runtime.Composable
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -28,10 +27,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.File
-
-private fun shot(rule: androidx.compose.ui.test.junit4.ComposeContentTestRule, name: String, content: @Composable () -> Unit) {
-    rule.captureFot(name) { content() }
-}
 
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -212,43 +207,5 @@ class P231InstitutionalUiTest {
         rule.waitForIdle()
     }
 
-    // ------------------------------------------------------------------ screenshots
-
-    @Composable
-    private fun Screen(c: InstitutionalTerminalController) {
-        FotTheme(appearance = FotAppearance.OBSIDIAN_DARK) { InstitutionalTerminalScreen(c, onBack = {}) }
-    }
-
-    private fun captureWorkspace(ws: InstitutionalWorkspace, name: String) {
-        val c = controller()
-        c.selectWorkspace(ws)
-        shot(rule, name) { Screen(c) }
-    }
-
-    @Test fun shot_desktop_trading_focus() = captureWorkspace(InstitutionalWorkspace.TRADING_FOCUS, "p231_desktop_01_trading_focus")
-    @Test fun shot_desktop_footprint() = captureWorkspace(InstitutionalWorkspace.FOOTPRINT, "p231_desktop_02_footprint")
-    @Test fun shot_desktop_order_flow() = captureWorkspace(InstitutionalWorkspace.ORDER_FLOW, "p231_desktop_03_order_flow")
-    @Test fun shot_desktop_volume_profile() = captureWorkspace(InstitutionalWorkspace.VOLUME_PROFILE, "p231_desktop_04_volume_profile")
-    @Test fun shot_desktop_big_trade() = captureWorkspace(InstitutionalWorkspace.BIG_TRADE, "p231_desktop_05_big_trade")
-    @Test fun shot_desktop_liquidity() = captureWorkspace(InstitutionalWorkspace.LIQUIDITY, "p231_desktop_06_liquidity")
-    @Test fun shot_desktop_master_trader() = captureWorkspace(InstitutionalWorkspace.MASTER_TRADER, "p231_desktop_07_master_trader")
-    @Test fun shot_desktop_research() = captureWorkspace(InstitutionalWorkspace.STRATEGY_RESEARCH, "p231_desktop_08_strategy_research")
-    @Test fun shot_desktop_replay() = captureWorkspace(InstitutionalWorkspace.REPLAY, "p231_desktop_09_replay")
-    @Test fun shot_desktop_paper() = captureWorkspace(InstitutionalWorkspace.PAPER_TRADING, "p231_desktop_10_paper_trading")
-
-    @Test
-    @Config(sdk = [36], qualifiers = "w412dp-h915dp-xhdpi")
-    fun shot_phone_focus() {
-        val c = controller()
-        c.selectWorkspace(InstitutionalWorkspace.TRADING_FOCUS)
-        shot(rule, "p231_phone_01_trading_focus") { Screen(c) }
-    }
-
-    @Test
-    @Config(sdk = [36], qualifiers = "w412dp-h915dp-xhdpi")
-    fun shot_phone_more_sheet() {
-        val c = controller()
-        c.selectWorkspace(InstitutionalWorkspace.FOOTPRINT)
-        shot(rule, "p231_phone_02_footprint") { Screen(c) }
-    }
+    // Screenshots live in P231InstitutionalScreenshotsTest (V5 G01 matrix).
 }

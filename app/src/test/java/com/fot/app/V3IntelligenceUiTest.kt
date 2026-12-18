@@ -268,21 +268,5 @@ class V3IntelligenceUiTest {
         assertTrue(rule.onAllNodesWithText("LIVE", substring = false).fetchSemanticsNodes().isEmpty())
     }
 
-    @Test
-    fun shot_v3TemplateStudioDesktop() {
-        val (_, c) = controller()
-        c.selectDestination(QuantDestination.TEMPLATE_STUDIO)
-        c.selectV3Template("builtin.ict_pro")
-        c.resolveV3Templates()
-        rule.captureFot("v3_template_studio_desktop") { QuantOsScreen(controller = c, onBack = {}) }
-    }
-
-    @Test
-    @Config(sdk = [36], qualifiers = "w390dp-h844dp-xhdpi")
-    fun shot_v3TemplateStudioPhone() {
-        val (_, c) = controller()
-        c.selectDestination(QuantDestination.TEMPLATE_STUDIO)
-        c.selectV3Template("builtin.quant_flow")
-        rule.captureFot("v3_template_studio_phone") { QuantOsScreen(controller = c, onBack = {}) }
-    }
+    // Screenshots live in V3IntelligenceScreenshotsTest (V5 G01 matrix).
 }

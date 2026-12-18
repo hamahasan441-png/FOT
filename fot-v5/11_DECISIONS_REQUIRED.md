@@ -6,8 +6,11 @@ The 20 D13 decisions from Phase 1 (`fot-p1/registers/decision_register.json`) re
 
 ## 1. New decisions raised by V5
 
+> **Owner decision (2026-12-18):** the owner accepted all recommended defaults in this section ("I accept all recommended defaults in 11_DECISIONS_REQUIRED.md"). Each entry below is recorded as **DECIDED** on 2026-12-18 with the recommended default named. Packages that already shipped a PROVISIONAL default (none before 2026-12-18: G01 uses no decision) must now use these values.
+
 ### V5-DEC-01 — Visual identity and palette
 
+- **Status:** **DECIDED** — 2026-12-18. Owner accepted the recommended default: (a) adopt `06 §1` as specified.
 - **Question:** Adopt the unified "FOT Obsidian" palette (`06 §1`): obsidian and graphite surfaces, restrained gold accent, orange warning, re-measured muted text, ask and VWAP moved off gold. This replaces both the teal P2 theme and the current Institutional gold theme.
 - **Options:** (a) adopt `06 §1` as specified; (b) adopt with named changes; (c) keep two themes (not recommended: the audit shows they read as two products, V-13).
 - **Recommended default:** (a). All proposed text roles pass WCAG AA (`python3 tools/v5/contrast_check.py`).
@@ -16,6 +19,7 @@ The 20 D13 decisions from Phase 1 (`fot-p1/registers/decision_register.json`) re
 
 ### V5-DEC-02 — Information architecture and navigation grouping
 
+- **Status:** **DECIDED** — 2026-12-18. Owner accepted the recommended default: (a) approve `05` as written (six groups plus System; phone bar Home · Trade · Intelligence · Research · More; large desktop displays means Android large-screen and desktop windowing, not a separate desktop application).
 - **Question:** Approve the six groups plus System (`05 §1`), the phone bottom bar Home · Trade · Intelligence · Research · More, and the meaning of "large desktop displays": Android large screens and desktop windowing, not a separate desktop application.
 - **Options:** (a) approve `05` as written; (b) approve with a different phone bar; (c) a different grouping.
 - **Recommended default:** (a).
@@ -25,6 +29,7 @@ The 20 D13 decisions from Phase 1 (`fot-p1/registers/decision_register.json`) re
 
 ### V5-DEC-03 — Retire the "25 canonical screens" contract
 
+- **Status:** **DECIDED** — 2026-12-18. Owner accepted the recommended default: (c) approve changing the contract to "all 25 legacy screen IDs still resolve to a destination"; fixture screens survive only behind the explicit Demo data source and are retired only after their replacements are certified (Q04).
 - **Question:** Earlier phases treated the 25 P2 screens as canonical (`NavigationAndShellTest.kt:89-96`, the More hub, guard scans). V5 consolidates them into 30 workspaces backed by real engines. Approve changing the contract to "all 25 legacy screen IDs still resolve to a destination", with fixture screens retired only after their replacements are certified (Q04).
 - **Options:** (a) approve; (b) keep the 25 screens permanently alongside the 30 workspaces (doubles maintenance; keeps fixture screens in navigation); (c) approve, but keep the fixture screens as Demo-mode previews.
 - **Recommended default:** (c): fixtures survive only behind the explicit Demo data source.
@@ -33,6 +38,7 @@ The 20 D13 decisions from Phase 1 (`fot-p1/registers/decision_register.json`) re
 
 ### V5-DEC-04 — Minimum text sizes
 
+- **Status:** **DECIDED** — 2026-12-18. Owner accepted the recommended default: (a) 11sp minimum UI text and 10sp for chart axis text.
 - **Question:** Set the minimum UI text at 11sp and chart axis text at 10sp (`06 §2`). Today 407 text sizes are below 11sp (`01 §5.2`), many at 8–9.5sp.
 - **Options:** (a) 11sp UI / 10sp chart axis; (b) 12sp UI / 10sp chart; (c) keep the dense Institutional sizes (not recommended: fails legibility at arm's length and conflicts with A4 at 200%).
 - **Recommended default:** (a). It keeps the terminal dense while meeting legibility.
@@ -41,6 +47,7 @@ The 20 D13 decisions from Phase 1 (`fot-p1/registers/decision_register.json`) re
 
 ### V5-DEC-05 — Device lab and performance budgets
 
+- **Status:** **DECIDED** — 2026-12-18. Owner accepted the recommended default: (b) a cloud device farm (for example Firebase Test Lab) for automated runs plus at least one owned device for manual TalkBack and thermal checks, with the performance budgets as proposed in `10 §4`.
 - **Question:** Name the physical reference devices (`10 §2.2`) and accept the proposed performance budgets (`10 §4`).
 - **Options:** (a) four devices as proposed (low-end, mid-range, tablet or foldable, large screen); (b) a cloud device farm (for example Firebase Test Lab) for automated runs plus at least one owned device for manual TalkBack and thermal checks; (c) no devices (Q01 and Q02 stay NOT TESTED; the release gate cannot pass).
 - **Recommended default:** (b) for coverage, with budgets as proposed in `10 §4`.
@@ -49,6 +56,7 @@ The 20 D13 decisions from Phase 1 (`fot-p1/registers/decision_register.json`) re
 
 ### V5-DEC-06 — Statistical validation thresholds
 
+- **Status:** **DECIDED** — 2026-12-18. Owner accepted the recommended default: (a) accept the default statistical policy (`07 §5`), versioned as `StatPolicy` v1 and shown in every verdict.
 - **Question:** Accept the default statistical policy (`07 §5`): PBO ≤ 0.2; deflated Sharpe ≥ 0.95; embargo = maximum holding period; minimum trades and folds; stability fragility margin; block-bootstrap run cap 2,000.
 - **Options:** (a) accept defaults; (b) stricter (fewer strategies pass; less overfitting risk); (c) looser (not recommended).
 - **Recommended default:** (a), versioned as `StatPolicy` v1 and shown in every verdict, so a later change is visible and auditable.
@@ -57,6 +65,7 @@ The 20 D13 decisions from Phase 1 (`fot-p1/registers/decision_register.json`) re
 
 ### V5-DEC-07 — Optimizer allowlist governance and human confirmation
 
+- **Status:** **DECIDED** — 2026-12-18. Owner accepted the recommended default: (1a) owner-only additions to the optimizer allowlist, with bounds and rationale recorded in a versioned policy file; (2c) typed confirmation phrase for promotion and two-step confirm with consequence text for rollback.
 - **Question:** (1) Who may add a parameter to the optimizer allowlist (today only `valueAreaPct`, `V4Evolution.kt:437`) and with what evidence? (2) Should promotion and rollback require a typed confirmation phrase in the dialog, or a two-step confirm? Today the code supplies the phrase itself (`AutonomousController.kt:583`), and rollback has no confirmation at all (`02 §6`).
 - **Options for (1):** (a) owner-only, with bounds and rationale recorded in a versioned policy file; (b) owner or a named reviewer.
 - **Options for (2):** (a) typed phrase for promotion and rollback; (b) two-step confirm with consequence text; (c) typed phrase for promotion, two-step confirm for rollback.
