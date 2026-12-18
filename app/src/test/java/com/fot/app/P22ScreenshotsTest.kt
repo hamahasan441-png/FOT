@@ -10,7 +10,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
+import org.robolectric.ParameterizedRobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -31,10 +31,16 @@ private fun AutonomousController.seedPaper() {
     paperRunToEnd()
 }
 
-@RunWith(RobolectricTestRunner::class)
+@RunWith(ParameterizedRobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [36], qualifiers = "w412dp-h915dp-xhdpi")
-class P22PhoneScreenshotsTest {
+@Config(sdk = [36])
+class P22PhoneScreenshotsTest(private val matrixEntry: ScreenshotMatrix.Entry) {
+    companion object {
+        @JvmStatic
+        @ParameterizedRobolectricTestRunner.Parameters(name = "{0}")
+        fun matrix(): List<Array<Any>> = ScreenshotMatrix.parameterRows()
+    }
+
     @get:Rule
     val rule = createComposeRule()
 
@@ -43,6 +49,7 @@ class P22PhoneScreenshotsTest {
 
     @Test
     fun p22_focus_live_chart_phone() {
+        matrixEntry.activate()
         val (_, c) = p22Controller(temp)
         c.selectMode(QuantMode.FOCUS)
         rule.captureFot("p22_focus_live_chart_phone") { QuantOsScreen(controller = c, onBack = {}) }
@@ -50,6 +57,7 @@ class P22PhoneScreenshotsTest {
 
     @Test
     fun p22_ai_intelligence_phone() {
+        matrixEntry.activate()
         val (_, c) = p22Controller(temp)
         c.seedResearch()
         c.selectDestination(QuantDestination.AI_INTELLIGENCE)
@@ -58,6 +66,7 @@ class P22PhoneScreenshotsTest {
 
     @Test
     fun p22_backtest_lab_phone() {
+        matrixEntry.activate()
         val (_, c) = p22Controller(temp)
         c.runBacktest()
         c.runWalkForward()
@@ -68,6 +77,7 @@ class P22PhoneScreenshotsTest {
 
     @Test
     fun p22_strategy_lab_phone() {
+        matrixEntry.activate()
         val (_, c) = p22Controller(temp)
         c.runResearchCycle()
         c.createDraftVersion()
@@ -82,6 +92,7 @@ class P22PhoneScreenshotsTest {
 
     @Test
     fun p22_template_studio_phone() {
+        matrixEntry.activate()
         val (_, c) = p22Controller(temp)
         c.evaluateTemplates()
         c.generateDrafts()
@@ -91,6 +102,7 @@ class P22PhoneScreenshotsTest {
 
     @Test
     fun p22_learning_center_phone() {
+        matrixEntry.activate()
         val (_, c) = p22Controller(temp)
         c.seedHypotheses()
         c.runHypothesis(c.orchestrator.hypothesisQueue().first().id)
@@ -101,6 +113,7 @@ class P22PhoneScreenshotsTest {
 
     @Test
     fun p22_paper_trading_phone() {
+        matrixEntry.activate()
         val (_, c) = p22Controller(temp)
         c.seedPaper()
         c.selectDestination(QuantDestination.PAPER_TRADING)
@@ -109,6 +122,7 @@ class P22PhoneScreenshotsTest {
 
     @Test
     fun p22_history_reports_phone() {
+        matrixEntry.activate()
         val (_, c) = p22Controller(temp)
         c.runBacktest()
         c.exportLatestReport()
@@ -120,6 +134,7 @@ class P22PhoneScreenshotsTest {
 
     @Test
     fun p22_settings_phone() {
+        matrixEntry.activate()
         val (_, c) = p22Controller(temp)
         c.seedPaper()
         c.paperPause()
@@ -128,10 +143,16 @@ class P22PhoneScreenshotsTest {
     }
 }
 
-@RunWith(RobolectricTestRunner::class)
+@RunWith(ParameterizedRobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [36], qualifiers = "w1280dp-h800dp-mdpi")
-class P22TabletScreenshotsTest {
+@Config(sdk = [36])
+class P22TabletScreenshotsTest(private val matrixEntry: ScreenshotMatrix.Entry) {
+    companion object {
+        @JvmStatic
+        @ParameterizedRobolectricTestRunner.Parameters(name = "{0}")
+        fun matrix(): List<Array<Any>> = ScreenshotMatrix.parameterRows()
+    }
+
     @get:Rule
     val rule = createComposeRule()
 
@@ -140,6 +161,7 @@ class P22TabletScreenshotsTest {
 
     @Test
     fun p22_ai_command_center_tablet() {
+        matrixEntry.activate()
         val (_, c) = p22Controller(temp)
         c.seedResearch()
         c.runResearchCycle()
@@ -149,6 +171,7 @@ class P22TabletScreenshotsTest {
 
     @Test
     fun p22_research_backtest_tablet() {
+        matrixEntry.activate()
         val (_, c) = p22Controller(temp)
         c.runBacktest()
         c.runWalkForward()
@@ -158,6 +181,7 @@ class P22TabletScreenshotsTest {
 
     @Test
     fun p22_template_studio_tablet() {
+        matrixEntry.activate()
         val (_, c) = p22Controller(temp)
         c.evaluateTemplates()
         c.generateDrafts()
@@ -167,6 +191,7 @@ class P22TabletScreenshotsTest {
 
     @Test
     fun p22_paper_trading_tablet() {
+        matrixEntry.activate()
         val (_, c) = p22Controller(temp)
         c.seedPaper()
         c.selectDestination(QuantDestination.PAPER_TRADING)

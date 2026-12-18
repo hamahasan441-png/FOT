@@ -9,7 +9,6 @@ import com.fot.core.charts.drawing.DrawingTool
 import com.fot.core.charts.engine.ChartMode
 import com.fot.core.charts.engine.ChartPaneLayout
 import com.fot.core.charts.template.ChartLayers
-import com.fot.core.designsystem.theme.FotTheme
 import com.fot.feature.workspace.terminal.ChartTemplatesScreen
 import com.fot.feature.workspace.terminal.ChartTerminalScreen
 import com.fot.feature.workspace.terminal.StrategyBuilderScreen
@@ -18,7 +17,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
+import org.robolectric.ParameterizedRobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -50,10 +49,16 @@ private fun richController(temp: TemporaryFolder): TerminalController {
     return c
 }
 
-@RunWith(RobolectricTestRunner::class)
+@RunWith(ParameterizedRobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [36], qualifiers = "w412dp-h915dp-xhdpi")
-class P21PhoneScreenshotsTest {
+@Config(sdk = [36])
+class P21PhoneScreenshotsTest(private val matrixEntry: ScreenshotMatrix.Entry) {
+    companion object {
+        @JvmStatic
+        @ParameterizedRobolectricTestRunner.Parameters(name = "{0}")
+        fun matrix(): List<Array<Any>> = ScreenshotMatrix.parameterRows()
+    }
+
     @get:Rule
     val rule = createComposeRule()
 
@@ -62,12 +67,14 @@ class P21PhoneScreenshotsTest {
 
     @Test
     fun p21_focus_phone() {
+        matrixEntry.activate()
         val c = richController(temp)
         rule.captureFot("p21_focus_phone") { ChartTerminalScreen(controller = c) }
     }
 
     @Test
     fun p21_workspace_phone() {
+        matrixEntry.activate()
         val c = richController(temp)
         c.setMode(ChartMode.WORKSPACE)
         c.updateWorkspace { it.copy(rightPanel = "AI_INTELLIGENCE", rightCollapsed = false) }
@@ -76,6 +83,7 @@ class P21PhoneScreenshotsTest {
 
     @Test
     fun p21_focus_ai_panel_phone() {
+        matrixEntry.activate()
         val c = richController(temp)
         rule.captureFotAfter(
             "p21_focus_ai_panel_phone",
@@ -88,6 +96,7 @@ class P21PhoneScreenshotsTest {
 
     @Test
     fun p21_drawing_tools_phone() {
+        matrixEntry.activate()
         val c = richController(temp)
         c.selectDrawing(0, c.drawingObjects(0).first().id)
         rule.captureFotAfter(
@@ -101,6 +110,7 @@ class P21PhoneScreenshotsTest {
 
     @Test
     fun p21_replay_phone() {
+        matrixEntry.activate()
         val c = richController(temp)
         c.toggleReplay()
         rule.captureFot("p21_replay_phone") { ChartTerminalScreen(controller = c) }
@@ -108,6 +118,7 @@ class P21PhoneScreenshotsTest {
 
     @Test
     fun p21_table_phone() {
+        matrixEntry.activate()
         val c = richController(temp)
         c.toggleTableMode()
         rule.captureFot("p21_table_phone") { ChartTerminalScreen(controller = c) }
@@ -115,12 +126,14 @@ class P21PhoneScreenshotsTest {
 
     @Test
     fun p21_templates_phone() {
+        matrixEntry.activate()
         val c = richController(temp)
         rule.captureFot("p21_templates_phone") { ChartTemplatesScreen(controller = c, onBack = {}) }
     }
 
     @Test
     fun p21_strategy_builder_phone() {
+        matrixEntry.activate()
         val c = richController(temp)
         c.selectStrategy("trend.ma_adx_pullback")
         c.runBacktest("trend.ma_adx_pullback")
@@ -129,10 +142,16 @@ class P21PhoneScreenshotsTest {
     }
 }
 
-@RunWith(RobolectricTestRunner::class)
+@RunWith(ParameterizedRobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [36], qualifiers = "w1280dp-h800dp-mdpi")
-class P21TabletScreenshotsTest {
+@Config(sdk = [36])
+class P21TabletScreenshotsTest(private val matrixEntry: ScreenshotMatrix.Entry) {
+    companion object {
+        @JvmStatic
+        @ParameterizedRobolectricTestRunner.Parameters(name = "{0}")
+        fun matrix(): List<Array<Any>> = ScreenshotMatrix.parameterRows()
+    }
+
     @get:Rule
     val rule = createComposeRule()
 
@@ -141,6 +160,8 @@ class P21TabletScreenshotsTest {
 
     @Test
     fun p21_workspace_tablet() {
+        matrixEntry.activate()
+        ScreenshotMatrix.assumeRenderable("p21_workspace_tablet", matrixEntry)
         val c = richController(temp)
         c.setMode(ChartMode.WORKSPACE)
         c.updateWorkspace {
@@ -158,6 +179,7 @@ class P21TabletScreenshotsTest {
 
     @Test
     fun p21_multichart_tablet() {
+        matrixEntry.activate()
         val c = richController(temp)
         c.setMode(ChartMode.WORKSPACE)
         c.updateWorkspace { it.copy(leftCollapsed = true, rightCollapsed = true, bottomCollapsed = true) }
@@ -175,12 +197,14 @@ class P21TabletScreenshotsTest {
 
     @Test
     fun p21_templates_tablet() {
+        matrixEntry.activate()
         val c = richController(temp)
         rule.captureFot("p21_templates_tablet") { ChartTemplatesScreen(controller = c, onBack = {}) }
     }
 
     @Test
     fun p21_strategy_builder_tablet() {
+        matrixEntry.activate()
         val c = richController(temp)
         c.selectStrategy("smc.liquidity_sweep_fvg")
         c.runBacktest("smc.liquidity_sweep_fvg")

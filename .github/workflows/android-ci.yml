@@ -14,6 +14,12 @@ on:
       - main
       - feat/v3-intelligence-evolution
   workflow_dispatch:
+    inputs:
+      record_baselines:
+        description: "Record Roborazzi baselines and upload them as an artifact (no commit or push)"
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -103,8 +109,31 @@ jobs:
       - name: Unit, Room migration, outbox, API, security, core engine and navigation tests (all modules)
         run: ./gradlew testDebugUnitTest :core:autonomous:test :core:p23:test :services:gateway:test :core:common:test :core:model:test :core:charts:test :core:indicators:test :core:strategy:test :core:marketdata:test :core:intelligence:test :core:fixtures:test :core:network:test --console=plain
 
-      - name: Record rendered screenshots (Roborazzi)
+      - name: Verify rendered screenshots (Roborazzi)
+        if: github.event_name != 'workflow_dispatch' || inputs.record_baselines != true
+        run: ./gradlew :app:verifyRoborazziDebug --tests '*ScreenshotsTest*' --console=plain
+
+      - name: Record rendered screenshots (Roborazzi, manual dispatch only)
+        if: github.event_name == 'workflow_dispatch' && inputs.record_baselines == true
         run: ./gradlew :app:recordRoborazziDebug --tests '*ScreenshotsTest*' --console=plain
+
+      - name: Upload Roborazzi diff images
+        if: failure()
+        uses: actions/upload-artifact@v5
+        with:
+          name: fot-roborazzi-diff
+          if-no-files-found: warn
+          path: |
+            app/build/outputs/roborazzi/
+            app/build/reports/roborazzi/
+
+      - name: Upload recorded baselines (manual dispatch only)
+        if: github.event_name == 'workflow_dispatch' && inputs.record_baselines == true
+        uses: actions/upload-artifact@v5
+        with:
+          name: fot-roborazzi-baselines
+          if-no-files-found: warn
+          path: app/src/test/screenshots/
 
       - name: Android lint
         run: ./gradlew :app:lintDebug --console=plain
