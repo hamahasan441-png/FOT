@@ -39,6 +39,10 @@ data class RunCardInput(
     val reproducibilityInfo: String,
     val status: String = "COMPLETED",
     val syntheticResearchOnly: Boolean = true,
+    /** V5 H02 provenance: catalog dataset ID (or `synthetic:<seed>` / `uncataloged:<feed>`), fingerprint version and licence. */
+    val datasetId: String? = null,
+    val fingerprintVersion: Int? = null,
+    val licence: String? = null,
 )
 
 @Serializable
@@ -64,10 +68,15 @@ data class ResearchRunCard(
     val status: String,
     val syntheticResearchOnly: Boolean,
     val cardHash: String,
+    // V5 H02 provenance (null on cards written before H02; null fields are not hashed, so old cards verify).
+    val datasetId: String? = null,
+    val fingerprintVersion: Int? = null,
+    val licence: String? = null,
 )
 
 object RunCardBuilder {
-    private val json = Json { encodeDefaults = true }
+    // explicitNulls = false keeps the hash of cards written before optional fields existed (V5 H02).
+    private val json = Json { encodeDefaults = true; explicitNulls = false }
 
     fun build(input: RunCardInput): ResearchRunCard {
         require(input.runId.isNotBlank()) { "runId must not be blank" }
@@ -96,6 +105,9 @@ object RunCardBuilder {
             status = input.status,
             syntheticResearchOnly = input.syntheticResearchOnly,
             cardHash = "",
+            datasetId = input.datasetId,
+            fingerprintVersion = input.fingerprintVersion,
+            licence = input.licence,
         )
         val hash = Hashing.sha256(json.encodeToString(unsigned.copy(cardHash = "")))
         return unsigned.copy(cardHash = hash)

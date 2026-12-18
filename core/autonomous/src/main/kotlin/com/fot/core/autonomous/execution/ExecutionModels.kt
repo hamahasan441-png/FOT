@@ -89,7 +89,8 @@ data class PositionManagement(
 }
 
 @Serializable
-enum class ExecutionStatus { OK, INSUFFICIENT_DATA, INVALID_STRATEGY, UNSUPPORTED_TIMEFRAME }
+/** LOOK_AHEAD_DETECTED (V5 H02): the signal model read bars after the decision bar; the run is aborted. */
+enum class ExecutionStatus { OK, INSUFFICIENT_DATA, INVALID_STRATEGY, UNSUPPORTED_TIMEFRAME, LOOK_AHEAD_DETECTED }
 
 @Serializable
 enum class AnnotationType { ENTRY, EXIT, STOP_LOSS, TAKE_PROFIT, PARTIAL_EXIT, STOP_MOVED, INVALIDATION, STRATEGY_EVENT, TIME_EXIT }

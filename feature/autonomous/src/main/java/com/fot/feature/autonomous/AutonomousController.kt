@@ -15,6 +15,14 @@ import com.fot.core.autonomous.execution.BacktestLabExporter
 import com.fot.core.autonomous.execution.BacktestLabReport
 import com.fot.core.autonomous.execution.BacktestLabRequest
 import com.fot.core.autonomous.execution.ExecutionCosts
+import com.fot.core.autonomous.execution.DatasetProvenance
+import com.fot.core.autonomous.execution.DatasetResolveResult
+import com.fot.core.autonomous.execution.DatasetSource
+import com.fot.core.autonomous.execution.DatasetSourceResolver
+import com.fot.core.autonomous.execution.ExecutionConfig
+import com.fot.core.autonomous.execution.ReplaySnapshot
+import com.fot.core.autonomous.execution.ReplayStrategySession
+import com.fot.core.autonomous.execution.ResolvedDataset
 import com.fot.core.autonomous.execution.MarketSeries
 import com.fot.core.autonomous.execution.StrategyComparisonRow
 import com.fot.core.autonomous.execution.WalkForwardOptimizationReport
@@ -422,17 +430,23 @@ class AutonomousController(
     // ------------------------------------------------------------------ backtest lab / WFO
 
     fun runBacktest() {
-        val series = activeSeries()
+        val source = selectedDataset
+        val dataset = resolveResearchDataset() ?: return
         val now = nowMs()
         val base = ResearchStrategyFactory.baseTrend()
         val alt = ResearchStrategyFactory.structureMomentumCandidate()
         val ict = ResearchStrategyFactory.ictTemplateCandidate()
-        val report = BacktestLabEngine.run(BacktestLabRequest(strategy = base, series = series, generatedAtEpochMs = now))
+        // The shared chart path keeps its pre-H02 request (the engine derives provenance itself), so
+        // chart-series runs keep their config hashes; a picked dataset carries its resolved provenance.
+        fun request(strategy: com.fot.core.strategy.model.StrategyDefinition): BacktestLabRequest =
+            if (source == null) BacktestLabRequest(strategy = strategy, series = dataset.series, generatedAtEpochMs = now)
+            else BacktestLabRequest.on(dataset, strategy, now)
+        val report = BacktestLabEngine.run(request(base))
         val comparison = BacktestLabEngine.compare(
             listOf(
-                "Base trend" to BacktestLabRequest(strategy = base, series = series, generatedAtEpochMs = now),
-                "Structure + momentum" to BacktestLabRequest(strategy = alt, series = series, generatedAtEpochMs = now),
-                "ICT liquidity sweep FVG" to BacktestLabRequest(strategy = ict, series = series, generatedAtEpochMs = now),
+                "Base trend" to request(base),
+                "Structure + momentum" to request(alt),
+                "ICT liquidity sweep FVG" to request(ict),
             ),
         )
         val msg = "Backtest Lab run ${report.runId}: status=${report.status}, trades=${report.metrics?.tradeCount ?: 0}."
@@ -445,7 +459,8 @@ class AutonomousController(
     }
 
     fun runWalkForward() {
-        val series = activeSeries()
+        val source = selectedDataset
+        val dataset = resolveResearchDataset() ?: return
         val report = WalkForwardOptimizer.run(
             WalkForwardOptimizationRequest(
                 variants = listOf(
@@ -453,13 +468,178 @@ class AutonomousController(
                     WalkForwardVariant("Structure + momentum", ResearchStrategyFactory.structureMomentumCandidate()),
                     WalkForwardVariant("ICT liquidity sweep FVG", ResearchStrategyFactory.ictTemplateCandidate()),
                 ),
-                series = series,
+                series = dataset.series,
                 config = AutonomousOrchestrator.defaultWfoConfig(),
                 generatedAtEpochMs = nowMs(),
+                provenance = if (source == null) null else dataset.provenance,
             ),
         )
         val msg = "Walk-forward verdict: ${report.overallVerdict}. ${report.verdictReasons?.firstOrNull().orEmpty()}"
         publish { latestWalkForward = report; message = msg; revision++ }
+    }
+
+    // ------------------------------------------------------------------ V5 H02 dataset selection
+
+    /**
+     * Research dataset picked for Backtest Lab, walk-forward and dataset replay. Null means the shared
+     * chart series (the behaviour before H02).
+     */
+    var selectedDataset: DatasetSource? by mutableStateOf(null)
+        private set
+
+    fun selectDataset(source: DatasetSource?) {
+        val label = when (source) {
+            null -> "the shared chart series"
+            is DatasetSource.Catalog -> "catalog dataset ${source.datasetId}"
+            is DatasetSource.Synthetic -> "${source.label} (seed ${source.seed})"
+        }
+        publish {
+            selectedDataset = source
+            closeDatasetReplayInternal()
+            message = "Research dataset: $label."
+            revision++
+        }
+    }
+
+    private fun datasetResolver(): DatasetSourceResolver =
+        DatasetSourceResolver(datasetCatalog?.let { com.fot.core.p23.marketdata.catalog.CatalogSeriesProvider(it) })
+
+    /**
+     * Resolves the selected dataset through the single point-in-time access path. An unavailable
+     * source publishes a typed message and returns null: no run starts and nothing falls back to
+     * synthetic data.
+     */
+    fun resolveResearchDataset(): ResolvedDataset? {
+        val source = selectedDataset
+        if (source == null) {
+            val series = activeSeries()
+            return ResolvedDataset(series, DatasetProvenance.fromSeries(series))
+        }
+        return when (val result = datasetResolver().resolve(source)) {
+            is DatasetResolveResult.Resolved -> result.dataset
+            is DatasetResolveResult.Unavailable -> {
+                val msg = "Dataset unavailable (${result.code}): ${result.message} No run was started."
+                publish { message = msg; revision++ }
+                null
+            }
+        }
+    }
+
+    /** Picker rows: the shared chart series, the seeded synthetic demo, catalog entries, then quarantined ones. */
+    fun datasetChoices(): List<DatasetChoice> {
+        val chart = activeSeries()
+        val rows = ArrayList<DatasetChoice>()
+        rows += DatasetChoice(
+            key = DatasetChoice.CHART_KEY,
+            name = "Chart series",
+            instrument = chart.symbol,
+            resolution = chart.timeframe.label,
+            range = "${chart.candles.size} bars" + rangeLabel(chart.candles.firstOrNull()?.openTimeEpochMs, chart.candles.lastOrNull()?.openTimeEpochMs),
+            licence = if (chart.isSynthetic) DatasetProvenance.LICENCE_SYNTHETIC else DatasetProvenance.LICENCE_UNKNOWN,
+            isSynthetic = chart.isSynthetic,
+            source = null,
+        )
+        val demo = SYNTHETIC_DEMO
+        rows += DatasetChoice(
+            key = DatasetChoice.SYNTHETIC_KEY,
+            name = "${demo.label} (seed ${demo.seed})",
+            instrument = demo.symbol,
+            resolution = demo.timeframe.label,
+            range = "${demo.count} bars, reproducible",
+            licence = DatasetProvenance.LICENCE_SYNTHETIC,
+            isSynthetic = true,
+            source = demo,
+        )
+        val catalog = datasetCatalog
+        if (catalog != null) {
+            catalog.list().forEach { m ->
+                val eventLevel = m.resolution.timeframe == null
+                rows += DatasetChoice(
+                    key = m.datasetId,
+                    name = com.fot.core.p23.marketdata.catalog.DatasetAdapters.provenance(m).name,
+                    datasetId = m.datasetId,
+                    instrument = m.instrument,
+                    resolution = m.resolution.label,
+                    range = "${m.recordCount} records" + rangeLabel(m.timeRangeUtc.firstEventMs, m.timeRangeUtc.lastEventMs),
+                    licence = m.licence.name,
+                    isSynthetic = m.isSynthetic,
+                    source = if (eventLevel) null else DatasetSource.Catalog(m.datasetId),
+                    unavailableReason = if (eventLevel) "Quotes or trades only: bar research needs a bar resolution (tick replay is H03)." else null,
+                )
+            }
+            catalog.quarantined().forEach { m ->
+                rows += DatasetChoice(
+                    key = "quarantine:${m.datasetId}",
+                    name = com.fot.core.p23.marketdata.catalog.DatasetAdapters.provenance(m).name,
+                    datasetId = m.datasetId,
+                    instrument = m.instrument,
+                    resolution = m.resolution.label,
+                    range = "${m.recordCount} records" + rangeLabel(m.timeRangeUtc.firstEventMs, m.timeRangeUtc.lastEventMs),
+                    licence = m.licence.name,
+                    isSynthetic = m.isSynthetic,
+                    source = null,
+                    unavailableReason = "Quarantined by the owner; it cannot be used for research.",
+                    quarantined = true,
+                )
+            }
+        }
+        return rows
+    }
+
+    /** The picker row matching [selectedDataset]. */
+    fun selectedDatasetChoice(choices: List<DatasetChoice> = datasetChoices()): DatasetChoice {
+        val key = when (val s = selectedDataset) {
+            null -> DatasetChoice.CHART_KEY
+            is DatasetSource.Synthetic -> DatasetChoice.SYNTHETIC_KEY
+            is DatasetSource.Catalog -> s.datasetId
+        }
+        return choices.firstOrNull { it.key == key && !it.quarantined }
+            ?: choices.firstOrNull { it.quarantined && it.datasetId == key }
+            ?: DatasetChoice.missing(selectedDataset)
+    }
+
+    private fun rangeLabel(fromMs: Long?, toMs: Long?): String {
+        if (fromMs == null || toMs == null) return ""
+        val fmt = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }
+        return " · ${fmt.format(java.util.Date(fromMs))} to ${fmt.format(java.util.Date(toMs))} UTC"
+    }
+
+    // ------------------------------------------------------------------ V5 H02 dataset replay
+
+    /** Bar-by-bar replay of the selected dataset through the shared kernel (prefix only, no future bars). */
+    var datasetReplay: ReplayStrategySession? by mutableStateOf(null)
+        private set
+    var datasetReplaySnapshot: ReplaySnapshot? by mutableStateOf(null)
+        private set
+
+    fun openDatasetReplay() {
+        val dataset = resolveResearchDataset() ?: return
+        val strategy = ResearchStrategyFactory.baseTrend()
+        val session = ReplayStrategySession.fromDataset(
+            strategy = strategy,
+            dataset = dataset,
+            config = ExecutionConfig(strategyId = strategy.id, strategyVersion = strategy.version),
+        )
+        val snapshot = session.snapshot()
+        val msg = "Dataset replay opened on ${dataset.provenance.name} at bar ${snapshot.currentIndex + 1} of ${snapshot.totalBars}."
+        publish { datasetReplay = session; datasetReplaySnapshot = snapshot; message = msg; revision++ }
+    }
+
+    fun stepDatasetReplay(bars: Int) {
+        val session = datasetReplay ?: return
+        val target = (session.currentIndex + bars).coerceIn(session.minIndex, session.snapshot().totalBars - 1)
+        session.seek(target)
+        val snapshot = session.snapshot()
+        publish { datasetReplaySnapshot = snapshot; revision++ }
+    }
+
+    fun closeDatasetReplay() {
+        publish { closeDatasetReplayInternal(); revision++ }
+    }
+
+    private fun closeDatasetReplayInternal() {
+        datasetReplay = null
+        datasetReplaySnapshot = null
     }
 
     fun exportLatestReport() {
@@ -1396,4 +1576,10 @@ class AutonomousController(
         paperEngine?.warnings?.lastOrNull(),
         terminal.sessionWarning,
     ).distinct() + p23Facade.warnings()
+
+    companion object {
+        /** Seeded synthetic demo offered by the dataset picker; reproducible regardless of chart state. */
+        val SYNTHETIC_DEMO: DatasetSource.Synthetic = DatasetSource.Synthetic(seed = 42L, label = "Synthetic demo")
+    }
+
 }

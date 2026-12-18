@@ -42,7 +42,17 @@ data class BacktestLabRequest(
     val riskPerTradePct: Double? = null,
     val positionManagement: PositionManagement = PositionManagement(),
     val generatedAtEpochMs: Long = 0L,
-)
+    /** V5 H02: where [series] came from (catalog or seeded synthetic). Null on the legacy path: derived from the series. */
+    val provenance: DatasetProvenance? = null,
+    /** V5 H02: custom signal model (default: the strategy DSL). Checked for look-ahead by [PointInTimeGuard]. */
+    val signalModel: SignalModel? = null,
+) {
+    companion object {
+        /** A request on a dataset resolved through [DatasetSourceResolver]. */
+        fun on(dataset: ResolvedDataset, strategy: StrategyDefinition, generatedAtEpochMs: Long = 0L): BacktestLabRequest =
+            BacktestLabRequest(strategy = strategy, series = dataset.series, provenance = dataset.provenance, generatedAtEpochMs = generatedAtEpochMs)
+    }
+}
 
 @Serializable
 data class ReproducibilityRecord(
@@ -61,6 +71,10 @@ data class ReproducibilityRecord(
     val lookAheadGuard: Boolean = true,
     val pointInTimeData: Boolean = true,
     val intrabarAssumption: String = SharedExecutionResult.INTRABAR_NOTE,
+    // V5 H02 provenance (null in records written before H02).
+    val datasetId: String? = null,
+    val fingerprintVersion: Int? = null,
+    val licence: String? = null,
 )
 
 @Serializable
@@ -86,6 +100,8 @@ data class BacktestLabReport(
     val note: String,
     val barsEvaluated: Int = 0,
     val barsInMarket: Int = 0,
+    /** V5 H02: dataset provenance (name, ID, licence, fingerprint). Null in reports written before H02. */
+    val provenance: DatasetProvenance? = null,
 )
 
 @Serializable
@@ -121,6 +137,7 @@ object BacktestLabEngine {
         val validation = StrategyValidator.validate(strategy)
         val configHash = hashConfig(request)
         val dataFingerprint = fingerprintSeries(series)
+        val provenance = request.provenance ?: DatasetProvenance.fromSeries(series, dataFingerprint)
         val baseRecord = ReproducibilityRecord(
             runId = "lab_${configHash.take(12)}",
             configHash = configHash,
@@ -134,6 +151,9 @@ object BacktestLabEngine {
             feedLabel = series.feedLabel,
             dataIsSynthetic = series.isSynthetic,
             generatedAtEpochMs = request.generatedAtEpochMs,
+            datasetId = provenance.datasetId,
+            fingerprintVersion = provenance.fingerprintVersion,
+            licence = provenance.licence,
         )
         if (validation.isNotEmpty()) {
             return failure(request, baseRecord, "INVALID_STRATEGY", validation)
@@ -164,6 +184,7 @@ object BacktestLabEngine {
             timeframeLabel = series.timeframe.label,
             config = config,
             timeframe = series.timeframe,
+            signalModel = request.signalModel,
         ).run()
         if (result.status != ExecutionStatus.OK) {
             return failure(request, baseRecord, result.status.name, result.errors)
@@ -205,6 +226,7 @@ object BacktestLabEngine {
             note = REPORT_NOTE,
             barsEvaluated = result.barsEvaluated,
             barsInMarket = result.barsInMarket,
+            provenance = provenance,
         )
     }
 
@@ -271,6 +293,7 @@ object BacktestLabEngine {
             syntheticResearchOnly = request.series.isSynthetic,
             lookAheadGuard = true,
             note = REPORT_NOTE,
+            provenance = request.provenance ?: DatasetProvenance.fromSeries(request.series, record.dataFingerprint),
         )
 
     fun hashConfig(request: BacktestLabRequest): String {
@@ -282,7 +305,8 @@ object BacktestLabEngine {
             strategyJson,
             request.series.symbol,
             request.series.timeframe.name,
-            request.series.feedId,
+            // Catalog datasets share one feed ID, so the dataset ID is part of the config (absent on the legacy path).
+            listOfNotNull(request.series.feedId, request.series.datasetId).joinToString("#"),
             request.initialEquity.toString(),
             request.warmUpBars.toString(),
             request.startIndex.toString(),

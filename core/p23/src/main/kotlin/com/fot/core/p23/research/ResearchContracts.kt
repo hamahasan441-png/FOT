@@ -36,7 +36,13 @@ data class ResearchDataset(
     val quality: DataQualityState,
     val candles: List<Candle>,
     val provenanceNote: String,
-)
+    /** V5 H02: licence label of a catalog dataset; null = not recorded (synthetic or pre-H02). */
+    val licence: String? = null,
+) {
+    /** Licence recorded in manifests: the catalog label, else SYNTHETIC or UNKNOWN. */
+    val licenceLabel: String get() = licence ?: if (isSynthetic) "SYNTHETIC" else "UNKNOWN"
+    val fingerprintVersion: Int get() = if (dataFingerprint.startsWith(DatasetFingerprint.V2_PREFIX)) 2 else 1
+}
 
 @Serializable
 data class ResearchConfiguration(
@@ -144,6 +150,9 @@ data class ResearchRunManifest(
     val warnings: List<String> = emptyList(),
     val errors: List<String> = emptyList(),
     val syntheticResearchOnly: Boolean = true,
+    // V5 H02 provenance (null in manifests written before H02).
+    val fingerprintVersion: Int? = null,
+    val licence: String? = null,
 )
 
 @Serializable
@@ -282,6 +291,8 @@ object VectorBtAdapter {
             providerVersion = providerVersion,
             datasetId = request.dataset.datasetId,
             datasetFingerprint = request.dataset.dataFingerprint,
+            fingerprintVersion = request.dataset.fingerprintVersion,
+            licence = request.dataset.licenceLabel,
             strategyId = request.configuration.strategyId,
             strategyVersion = request.configuration.strategyVersion,
             engineVersion = request.configuration.engineVersion,
@@ -663,6 +674,8 @@ class VectorBtWorkerProvider(
                     providerVersion = parsed.engineVersion.ifBlank { providerVersion },
                     datasetId = request.dataset.datasetId,
                     datasetFingerprint = request.dataset.dataFingerprint,
+                    fingerprintVersion = request.dataset.fingerprintVersion,
+                    licence = request.dataset.licenceLabel,
                     strategyId = request.configuration.strategyId,
                     strategyVersion = request.configuration.strategyVersion,
                     engineVersion = parsed.engineVersion,

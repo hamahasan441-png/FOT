@@ -368,7 +368,6 @@ private fun RoleOutputBody(output: AiRoleOutput) {
 internal fun BacktestLabDestination(controller: AutonomousController, runAction: (() -> Unit) -> Unit) {
     controller.revision
     val colors = FotTheme.colors
-    val series = controller.activeSeries()
     val report = controller.latestBacktest
     val comparison = controller.latestComparison
     val wfo = controller.latestWalkForward
@@ -377,10 +376,7 @@ internal fun BacktestLabDestination(controller: AutonomousController, runAction:
         title = "Backtest Lab",
         subtitle = "Shared execution kernel with the Live Chart and Replay. Point-in-time data only; no future candles or labels.",
     ) {
-        QuantRow("Series", "${series.symbol} · ${series.timeframe.label} · ${series.candles.size} bars")
-        QuantRow("Feed", series.feedLabel)
-        QuantRow("Data", if (series.isSynthetic) "SYNTHETIC DEMO (never LIVE)" else "Caller-supplied historical (not live)")
-        QuantRow("Volume semantics", series.volumeSemantics)
+        DatasetPicker(controller, runAction)
         QuantActionRow {
             QuantActionButton("Run Backtest Lab", "quant_action_run_backtest", runAction, FotButtonVariant.PRIMARY) { controller.runBacktest() }
             QuantActionButton("Run Walk-Forward", "quant_action_run_walk_forward", runAction) { controller.runWalkForward() }
@@ -426,6 +422,8 @@ internal fun BacktestLabDestination(controller: AutonomousController, runAction:
         }
     }
 
+    DatasetReplaySection(controller, runAction)
+
     controller.latestExport?.let { export ->
         QuantSection(title = "Exported Report (Markdown)", subtitle = "Reproducible Backtest Lab report with config hash and data fingerprint.") {
             Text(
@@ -443,6 +441,7 @@ internal fun BacktestLabDestination(controller: AutonomousController, runAction:
 @Composable
 private fun BacktestReportBody(report: BacktestLabReport) {
     val colors = FotTheme.colors
+    ProvenanceHeader(report.provenance)
     QuantRow("Run id", report.runId)
     QuantRow("Strategy", "${report.strategyId} v${report.strategyVersion}")
     QuantRow("Status", report.status)
@@ -544,6 +543,8 @@ private fun WalkForwardBody(wfo: WalkForwardOptimizationReport) {
         FotBadge("Recommended ratio: ${wfo.recommendedRatio ?: "none"}", FotTone.NEUTRAL)
         FotBadge("Synthetic: ${wfo.dataIsSynthetic}", FotTone.INFO)
     }
+    ProvenanceHeader(wfo.provenance)
+    wfo.lookAheadViolation?.let { Text(it, color = colors.danger, fontSize = 9.sp, modifier = Modifier.testTag("quant_wfo_look_ahead")) }
     QuantRow("Variants", wfo.variantLabels.joinToString(", "))
     QuantRow("Engine version", wfo.engineVersion)
     QuantRow("Look-ahead guard", wfo.lookAheadGuard.toString())

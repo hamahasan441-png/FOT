@@ -31,6 +31,11 @@ class SharedExecutionEngine(
     private val config: ExecutionConfig,
     private val timeframe: Timeframe? = null,
     private val signals: List<StrategySignal>? = null,
+    /**
+     * V5 H02: the model that produced (or produces) the signals. When [signals] is null it is the
+     * signal source (default: the strategy DSL); either way [PointInTimeGuard] checks it for look-ahead.
+     */
+    private val signalModel: SignalModel? = null,
 ) {
     private data class PendingEntryOrder(
         val direction: Direction,
@@ -108,7 +113,13 @@ class SharedExecutionEngine(
             return failure(ExecutionStatus.INSUFFICIENT_DATA, listOf("Candle series must be strictly ordered by open time"))
         }
 
-        val signalList = signals ?: SharedStrategyEvaluator.evaluateSeries(strategy, candles, config.applyRegimeRegimeToShorts)
+        val model = signalModel ?: if (signals == null) DslSignalModel(strategy, config.applyRegimeRegimeToShorts) else null
+        val signalList = signals ?: model!!.signals(candles)
+        if (model != null) {
+            PointInTimeGuard.verify(model, candles, evalStart, end, reference = signalList)?.let { violation ->
+                return failure(ExecutionStatus.LOOK_AHEAD_DETECTED, listOf(violation.message))
+            }
+        }
         val costs = config.costs
         val management = config.positionManagement
         val atrCache = HashMap<Int, List<Double?>>()

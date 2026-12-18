@@ -1,5 +1,6 @@
 package com.fot.core.p23.marketdata.catalog
 
+import com.fot.core.model.Candle
 import com.fot.core.model.Timeframe
 import com.fot.core.p23.storage.P23JsonStore
 import com.fot.core.p23.storage.StoreLoadResult
@@ -100,11 +101,25 @@ class FileDatasetCatalog(
 
     override fun get(datasetId: String): DatasetManifest? {
         if (!DatasetManifest.isValidId(datasetId)) return null
-        val file = File(File(baseDir, datasetId), MANIFEST_FILE)
+        return loadManifest(File(File(baseDir, datasetId), MANIFEST_FILE))
+    }
+
+    private fun loadManifest(file: File): DatasetManifest? {
         if (!file.isFile) return null
         val store = P23JsonStore(file, DatasetManifest.serializer(), schemaVersion = DatasetManifest.SCHEMA_VERSION)
         return (store.load() as? StoreLoadResult.Loaded)?.value
     }
+
+    /**
+     * Manifests that were moved to quarantine (newest copy per dataset), for display only (V5 H02
+     * picker). A quarantined dataset never resolves for research.
+     */
+    fun quarantined(): List<DatasetManifest> =
+        quarantineDir.listFiles { f -> f.isDirectory }.orEmpty()
+            .sortedByDescending { it.name }
+            .mapNotNull { loadManifest(File(it, MANIFEST_FILE)) }
+            .distinctBy { it.datasetId }
+            .sortedBy { it.datasetId }
 
     override fun list(): List<DatasetManifest> =
         baseDir.listFiles { f -> f.isDirectory && DatasetManifest.isValidId(f.name) }.orEmpty()
@@ -132,6 +147,47 @@ class FileDatasetCatalog(
         }
         return table
     }
+
+    /**
+     * Bars of a bar-resolution dataset read straight into candles (V5 H02): one pass, one in-memory
+     * copy, no intermediate record table. Rows without OHLC are skipped as in [RecordTable.candles].
+     */
+    fun candles(datasetId: String, expectedRows: Long = 0L): List<Candle>? {
+        if (!DatasetManifest.isValidId(datasetId)) return null
+        val file = File(File(baseDir, datasetId), RECORDS_FILE)
+        if (!file.isFile) return null
+        val out = ArrayList<Candle>(expectedRows.coerceIn(16L, Int.MAX_VALUE.toLong() - 8).toInt())
+        val cut = IntArray(6)
+        file.bufferedReader(Charsets.UTF_8, 1 shl 16).useLines { lines ->
+            lines.drop(1).forEach { line ->
+                if (line.isEmpty()) return@forEach
+                var found = 0
+                var from = 0
+                while (found < 6) {
+                    val at = line.indexOf(',', from)
+                    if (at < 0) break
+                    cut[found++] = at
+                    from = at + 1
+                }
+                if (found < 6) return@forEach
+                fun field(k: Int): String = line.substring(cut[k - 1] + 1, cut[k])
+                val open = field(1)
+                if (open.isEmpty()) return@forEach
+                val volume = field(5)
+                out.add(
+                    Candle(
+                        line.substring(0, cut[0]).toLong(), open.toDouble(), field(2).toDouble(), field(3).toDouble(), field(4).toDouble(),
+                        if (volume.isEmpty()) com.fot.core.p23.marketdata.CandleProjection.VOLUME_ABSENT_PLACEHOLDER else volume.toDouble(),
+                    ),
+                )
+            }
+        }
+        return out
+    }
+
+    /** True when [datasetId] was moved to quarantine (it then no longer resolves). */
+    fun isQuarantined(datasetId: String): Boolean =
+        DatasetManifest.isValidId(datasetId) && quarantineDir.listFiles { f -> f.name.startsWith("$datasetId-") }.orEmpty().isNotEmpty()
 
     override fun quarantine(datasetId: String, reason: String): QuarantineResult = synchronized(lock) {
         if (!DatasetManifest.isValidId(datasetId)) return QuarantineResult.Refused("INVALID_ID", "Dataset id is not valid.")

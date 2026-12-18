@@ -68,6 +68,8 @@ object SharedBacktestAdapter {
             ExecutionStatus.INSUFFICIENT_DATA -> BacktestStatus.INSUFFICIENT_DATA
             ExecutionStatus.INVALID_STRATEGY -> BacktestStatus.INVALID_STRATEGY
             ExecutionStatus.UNSUPPORTED_TIMEFRAME -> BacktestStatus.UNSUPPORTED_TIMEFRAME
+            // The terminal backtest has no look-ahead status; the errors carry LOOK_AHEAD_DETECTED.
+            ExecutionStatus.LOOK_AHEAD_DETECTED -> BacktestStatus.INVALID_STRATEGY
         }
         val trades = result.trades.map { t ->
             TradeRecord(

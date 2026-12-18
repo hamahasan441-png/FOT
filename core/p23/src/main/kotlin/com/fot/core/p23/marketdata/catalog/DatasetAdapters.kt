@@ -1,6 +1,11 @@
 package com.fot.core.p23.marketdata.catalog
 
+import com.fot.core.autonomous.data.DatasetFingerprint
+import com.fot.core.autonomous.execution.CatalogDatasetProvider
+import com.fot.core.autonomous.execution.CatalogLoad
+import com.fot.core.autonomous.execution.DatasetProvenance
 import com.fot.core.autonomous.execution.MarketSeries
+import com.fot.core.model.Candle
 import com.fot.core.p23.marketdata.CanonicalDataset
 import com.fot.core.p23.marketdata.DataFeedMode
 import com.fot.core.p23.marketdata.DataProvenance
@@ -13,7 +18,19 @@ import com.fot.core.p23.research.ResearchDataset
 object DatasetAdapters {
     const val FEED_ID = "catalog-import"
 
-    fun toMarketSeries(manifest: DatasetManifest, records: RecordTable): MarketSeries? {
+    fun toMarketSeries(manifest: DatasetManifest, records: RecordTable): MarketSeries? = toMarketSeries(manifest, records.candles())
+
+    /** Engine provenance for a catalog dataset (V5 H02). Licence is the enum name, so UNKNOWN is detectable. */
+    fun provenance(manifest: DatasetManifest): DatasetProvenance = DatasetProvenance(
+        datasetId = manifest.datasetId,
+        name = "${manifest.instrument} ${manifest.resolution.timeframe?.label ?: "events"} · ${manifest.source}",
+        fingerprintVersion = if (manifest.fingerprint.startsWith(DatasetFingerprint.V2_PREFIX)) 2 else 1,
+        fingerprint = manifest.fingerprint,
+        licence = manifest.licence.name,
+        isSynthetic = manifest.isSynthetic,
+    )
+
+    fun toMarketSeries(manifest: DatasetManifest, candles: List<Candle>): MarketSeries? {
         val timeframe = manifest.resolution.timeframe ?: return null
         val warnings = buildList {
             if (manifest.isSynthetic) add("Synthetic dataset: research mechanics only.")
@@ -24,7 +41,7 @@ object DatasetAdapters {
         return MarketSeries(
             symbol = manifest.instrument,
             timeframe = timeframe,
-            candles = records.candles(),
+            candles = candles,
             feedId = FEED_ID,
             feedLabel = "Imported dataset ${manifest.datasetId} (${manifest.source})",
             isSynthetic = manifest.isSynthetic,
@@ -49,6 +66,7 @@ object DatasetAdapters {
             quality = manifest.qualityReport.quality,
             candles = records.candles(),
             provenanceNote = provenanceNote(manifest),
+            licence = manifest.licence.label,
         )
     }
 
@@ -79,5 +97,26 @@ object DatasetAdapters {
         if (manifest.licenceText.isNotBlank()) append(" (${manifest.licenceText.take(120)})")
         append("; volume ${manifest.volumeSemantics.label}; synthetic=${manifest.isSynthetic}.")
         manifest.licenceWarning?.let { append(" $it.") }
+    }
+}
+
+/**
+ * The catalog as the engines' dataset provider (V5 H02). Missing and quarantined datasets are
+ * reported as such; event-level datasets (no bar resolution) are not bar series.
+ */
+class CatalogSeriesProvider(private val catalog: DatasetCatalog) : CatalogDatasetProvider {
+    override fun load(datasetId: String): CatalogLoad {
+        val manifest = catalog.get(datasetId)
+            ?: return if ((catalog as? FileDatasetCatalog)?.isQuarantined(datasetId) == true) CatalogLoad.Quarantined("moved to quarantine by the owner") else CatalogLoad.Missing
+        if (manifest.resolution.timeframe == null) return CatalogLoad.Unreadable("event-level dataset has no bar resolution (tick replay is H03)")
+        val series = if (catalog is FileDatasetCatalog) {
+            val candles = catalog.candles(datasetId, manifest.recordCount) ?: return CatalogLoad.Unreadable("records file missing")
+            DatasetAdapters.toMarketSeries(manifest, candles)
+        } else {
+            val records = catalog.records(datasetId) ?: return CatalogLoad.Unreadable("records file missing")
+            DatasetAdapters.toMarketSeries(manifest, records)
+        } ?: return CatalogLoad.Unreadable("dataset has no bar resolution")
+        if (series.candles.isEmpty()) return CatalogLoad.Unreadable("dataset has no OHLC bars")
+        return CatalogLoad.Found(series, DatasetAdapters.provenance(manifest))
     }
 }

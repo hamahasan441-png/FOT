@@ -263,6 +263,10 @@ data class WalkForwardOptimizationRequest(
     val familyTrialCount: Int? = null,
     /** False when the trial registry could not be written; DSR is then INCONCLUSIVE. */
     val trialCountVerified: Boolean = true,
+    /** V5 H02: where [series] came from. Null on the legacy path: derived from the series. */
+    val provenance: DatasetProvenance? = null,
+    /** V5 H02: custom signal model used for every variant (default: each variant's DSL). */
+    val signalModel: SignalModel? = null,
 )
 
 data class WalkForwardOptimizationReport(
@@ -282,6 +286,10 @@ data class WalkForwardOptimizationReport(
     val engineVersion: String = "fot-walk-forward-2.2.1",
     /** V5 R02: CSCV over the variants' full-series per-bar returns. */
     val pbo: PboResult? = null,
+    /** V5 H02: dataset provenance. */
+    val provenance: DatasetProvenance? = null,
+    /** V5 H02: set when a variant's signal model read future bars; the run was aborted. */
+    val lookAheadViolation: String? = null,
 )
 
 /**
@@ -317,6 +325,29 @@ object WalkForwardOptimizer {
                 syntheticResearchOnly = series.isSynthetic,
             )
         }
+        val provenance = request.provenance ?: DatasetProvenance.fromSeries(series)
+        // V5 H02: one up-front look-ahead check per variant over the whole series; a violation aborts the run.
+        variants.forEach { variant ->
+            val model = request.signalModel ?: DslSignalModel(variant.definition)
+            PointInTimeGuard.verify(model, series.candles, request.config.warmUpBars, series.candles.lastIndex)?.let { violation ->
+                return WalkForwardOptimizationReport(
+                    symbol = series.symbol,
+                    timeframeLabel = series.timeframe.label,
+                    feedLabel = series.feedLabel,
+                    dataIsSynthetic = series.isSynthetic,
+                    variantLabels = variants.map { it.label },
+                    config = request.config,
+                    ratioReports = emptyList(),
+                    recommendedRatio = null,
+                    overallVerdict = WalkForwardVerdict.INCONCLUSIVE,
+                    verdictReasons = listOf("Run aborted for variant '${variant.label}': ${violation.message}"),
+                    testIsolationProof = "No test run performed: look-ahead detected before any fold ran.",
+                    syntheticResearchOnly = series.isSynthetic,
+                    provenance = provenance,
+                    lookAheadViolation = violation.message,
+                )
+            }
+        }
         val ratioReports = request.config.trainValidationRatios.map { ratio -> runRatio(request, ratio) }
         val supported = ratioReports.filter { it.verdict == WalkForwardVerdict.RESEARCH_SUPPORTED }
         val recommended = supported
@@ -350,6 +381,7 @@ object WalkForwardOptimizer {
             testIsolationProof = proof,
             syntheticResearchOnly = series.isSynthetic,
             pbo = pbo(request),
+            provenance = provenance,
         )
     }
 
@@ -365,6 +397,8 @@ object WalkForwardOptimizer {
                     warmUpBars = request.config.warmUpBars,
                     positionManagement = request.positionManagement,
                     generatedAtEpochMs = request.generatedAtEpochMs,
+                    provenance = request.provenance,
+                    signalModel = request.signalModel,
                 ),
             ).equityCurve
         }
@@ -393,6 +427,8 @@ object WalkForwardOptimizer {
                 endIndex = end,
                 positionManagement = request.positionManagement,
                 generatedAtEpochMs = request.generatedAtEpochMs,
+                provenance = request.provenance,
+                signalModel = request.signalModel,
             )
             return BacktestLabEngine.run(base)
         }
