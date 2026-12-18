@@ -218,8 +218,35 @@ Commands added by roadmap packages (not available at baseline):
 | Command | Added by |
 |---|---|
 | `./gradlew verifyRoborazziDebug` (CI gate) | G01 |
-| `./gradlew :benchmark:connectedBenchmarkAndroidTest` and the report generator | G02 |
+| `./gradlew :core:p23:chartLayerBenchmark` (JVM chart-layer micro-benchmark, 600 bars; report-only, JVM — NOT ACCEPTANCE) | G02 |
+| `./gradlew :benchmark:pixel6Api35BenchmarkAndroidTest` (Gradle Managed Device smoke; EMULATOR — NOT ACCEPTANCE) or `./gradlew :benchmark:connectedBenchmarkAndroidTest` on a connected device | G02 |
+| `python3 tools/v5/perf_report.py` (schema-v1 JSON + Markdown report; report-only budgets from `tools/v5/perf_budgets.json`) | G02 |
+| `./gradlew :benchmark:pixel6Api35BenchmarkAndroidTest -Pandroid.testInstrumentationRunnerArguments.androidx.benchmark.enabledRules=BaselineProfile` (baseline-profile generator on GMD; or `connectedBenchmarkAndroidTest` on a non-GMD device) | G02 |
 | `python3 tools/v5/scan_tokens.py` | G03 |
 | `./gradlew lint` (all modules) | G03 |
 | `./gradlew :app:connectedDebugAndroidTest` (a11y checks on device) | Q01 |
 | `./gradlew testReleaseUnitTest` | Q03 |
+
+G02 performance harness details (report-only; no acceptance threshold is enforced):
+
+```bash
+# JVM chart-layer micro-benchmark at 600 bars — prints time, allocated bytes and allocation count;
+# writes JSON + Markdown to core/p23/build/reports/perf/ (JVM — NOT ACCEPTANCE).
+./gradlew :core:p23:chartLayerBenchmark
+
+# Emulator smoke: Macrobenchmark journeys on the pixel6Api35 Gradle Managed Device
+# (EMULATOR — NOT ACCEPTANCE; CI runs this only via workflow_dispatch run_device_smoke=true).
+./gradlew :benchmark:pixel6Api35BenchmarkAndroidTest -Pandroid.testoptions.manageddevices.emulator.gpu=swiftshader_indirect
+# Or on a connected device/emulator:
+./gradlew :benchmark:connectedBenchmarkAndroidTest
+
+# Baseline-profile generator (rootable AOSP managed device, or a normal connected device/emulator
+# that is not a Gradle Managed Device; AGP's connected task skips GMD-managed emulators):
+./gradlew :benchmark:pixel6Api35BenchmarkAndroidTest -Pandroid.testoptions.manageddevices.emulator.gpu=swiftshader_indirect -Pandroid.testInstrumentationRunnerArguments.androidx.benchmark.enabledRules=BaselineProfile
+
+# Report: reads benchmark/build/outputs/**/*benchmarkData*.json and writes
+# benchmark/build/reports/perf/perf_report.{json,md}; no device output -> NOT RUN, exit 0.
+python3 tools/v5/perf_report.py
+```
+
+Emulator results are labelled **EMULATOR — NOT ACCEPTANCE**; physical-device acceptance remains Q02 and V5-DEC-05. Debug builds log JankStats janky frames to logcat with tag `FotJankStats`. Tracing sections (`FotChartDraw`, `FotChartLayerBuild`, `FotReplayStep`) exist only when `BuildConfig.FOT_PERF_TRACING` is true (debug and benchmark build types; false in release).

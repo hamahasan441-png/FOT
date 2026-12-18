@@ -42,6 +42,7 @@ dependencies {
 
     api(project(":core:model"))
     api(project(":core:charts"))
+    api(libs.androidx.tracing.ktx)
     implementation(project(":core:common"))
 
     testImplementation(libs.junit)

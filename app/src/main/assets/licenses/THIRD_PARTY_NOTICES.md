@@ -17,6 +17,8 @@ commercial-only dependency is included in the app module. Dependency versions ar
 | JetBrains Mono | variable TTF | SIL Open Font License 1.1 | Tabular numerics |
 | JUnit 4 | 4.13.2 | Eclipse Public License 1.0 | Unit tests (not shipped) |
 | Robolectric, Roborazzi | 4.16.1, 1.82.0 | MIT, Apache-2.0 | JVM UI tests, screenshots (not shipped) |
+| AndroidX Benchmark (Macrobenchmark), ProfileInstaller, Metrics Performance (JankStats), Tracing KTX | 1.5.0, 1.4.1, 1.0.0, 1.1.0 | Apache-2.0 | V5 G02 performance harness: Macrobenchmark journeys in `:benchmark` (not shipped), baseline profiles, JankStats (debug only) and debug/benchmark tracing (no release tracing) |
+| AndroidX Test Runner, UI Automator | 1.7.0, 2.4.0 | Apache-2.0 | V5 G02 benchmark journey automation (test only, not shipped) |
 | Vico | 3.2.3 | Apache-2.0 | Chart spike candidate only (spike module, not shipped). Vico 3.4.0 is excluded: its AAR requires compileSdk 37. |
 | MPAndroidChart | 3.1.0 (JitPack) | Apache-2.0 | Chart spike candidate only (spike module, not shipped) |
 | TradingView Lightweight Charts | 5.4.0 | Apache-2.0 | Chart spike candidate only (spike asset, not shipped) |

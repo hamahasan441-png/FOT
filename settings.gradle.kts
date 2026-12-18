@@ -22,6 +22,7 @@ dependencyResolutionManagement {
 rootProject.name = "FOT"
 
 include(":app")
+include(":benchmark")
 
 include(":core:common")
 include(":core:model")

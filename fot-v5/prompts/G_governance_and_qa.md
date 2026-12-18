@@ -94,6 +94,8 @@ Per `09 §5`, plus: matrix table (test × window × font scale), list of layouts
 
 ## G02 — Performance Measurement Harness
 
+> **Re-baselined 2026-12-18 on main commit `cc9b585`:** the §5 commands were re-run on the current `main`. Output matched the recorded baseline: `gradle/libs.versions.toml` has no `benchmark`, `profile` or `tracing` matches, and `feature`/`app` have no `JankStats` or `trace(` Kotlin matches. No changes to sections 3–5 or 17 were needed.
+
 **Track** G · **Depends on** — · **Owner decisions** V5-DEC-05 (device lab) for acceptance runs · **Size** M
 
 ### 1. Task objective

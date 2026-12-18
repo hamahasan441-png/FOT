@@ -1,0 +1,386 @@
+{
+    "context": {
+        "build": {
+            "brand": "Android",
+            "device": "emu64x",
+            "fingerprint": "Android/sdk_phone64_x86_64/emu64x:15/AE3A.240806.019/12368160:userdebug/test-keys",
+            "id": "AE3A.240806.019",
+            "model": "Android SDK built for x86_64",
+            "type": "userdebug",
+            "version": {
+                "codename": "REL",
+                "sdk": 35
+            }
+        },
+        "cpuCoreCount": 2,
+        "cpuLocked": false,
+        "cpuMaxFreqHz": 2000,
+        "memTotalBytes": 2593685504,
+        "sustainedPerformanceModeEnabled": false,
+        "artMainlineVersion": 352090000,
+        "osCodenameAbbreviated": "REL",
+        "compilationMode": "run-from-apk",
+        "payload": {}
+    },
+    "benchmarks": [
+        {
+            "name": "backtestLabRunToResult",
+            "params": {},
+            "className": "com.fot.benchmark.BacktestLabBenchmark",
+            "totalRunTimeNs": 120828913473,
+            "metrics": {
+                "frameCount": {
+                    "minimum": 9.0,
+                    "maximum": 13.0,
+                    "median": 11.0,
+                    "coefficientOfVariation": 0.09582659576267817,
+                    "runs": [
+                        11.0,
+                        9.0,
+                        13.0,
+                        11.0,
+                        10.0,
+                        11.0,
+                        12.0,
+                        11.0,
+                        11.0,
+                        11.0
+                    ]
+                }
+            },
+            "sampledMetrics": {
+                "frameDurationCpuMs": {
+                    "P50": 59.3633715,
+                    "P90": 78.60160030000002,
+                    "P95": 82.54087455000001,
+                    "P99": 86.34295250999999,
+                    "runs": [
+                        [
+                            51.446199,
+                            61.656016,
+                            35.493662,
+                            46.356521,
+                            66.365569,
+                            66.917763,
+                            51.301264,
+                            55.070227,
+                            63.429127,
+                            64.583817,
+                            71.403016
+                        ],
+                        [
+                            53.70069,
+                            75.659253,
+                            25.363697,
+                            52.684513,
+                            82.773255,
+                            73.297038,
+                            80.497125,
+                            44.815378,
+                            59.350691
+                        ],
+                        [
+                            58.996823,
+                            62.965597,
+                            49.864727,
+                            85.851861,
+                            66.984579,
+                            56.967192,
+                            58.094789,
+                            50.840309,
+                            58.66816,
+                            60.297213,
+                            28.296089,
+                            54.372063,
+                            83.130015
+                        ],
+                        [
+                            54.351399,
+                            47.638132,
+                            27.868208,
+                            56.699881,
+                            70.718153,
+                            57.817883,
+                            70.748972,
+                            67.714833,
+                            56.767182,
+                            58.911954,
+                            54.226118
+                        ],
+                        [
+                            79.683549,
+                            33.81518,
+                            44.266434,
+                            76.811608,
+                            86.391522,
+                            65.683182,
+                            80.251942,
+                            86.565804,
+                            79.577779,
+                            68.910355
+                        ],
+                        [
+                            62.023448,
+                            46.187671,
+                            29.725919,
+                            51.475831,
+                            25.052283,
+                            25.048725,
+                            51.559186,
+                            68.113713,
+                            58.723632,
+                            72.862525,
+                            51.384351
+                        ],
+                        [
+                            67.894915,
+                            64.511822,
+                            30.150356,
+                            42.493649,
+                            66.239847,
+                            61.037769,
+                            63.720022,
+                            62.320207,
+                            60.029274,
+                            67.101734,
+                            50.241042,
+                            58.681216
+                        ],
+                        [
+                            83.054542,
+                            63.031471,
+                            35.441777,
+                            67.234403,
+                            66.914893,
+                            63.191088,
+                            58.258792,
+                            66.121236,
+                            60.832763,
+                            51.126194,
+                            43.954397
+                        ],
+                        [
+                            56.542175,
+                            82.256854,
+                            27.162037,
+                            59.376052,
+                            74.763037,
+                            72.782828,
+                            68.456598,
+                            71.785969,
+                            63.059879,
+                            57.129084,
+                            61.319221
+                        ],
+                        [
+                            46.662274,
+                            52.213348,
+                            29.328492,
+                            44.564708,
+                            50.220712,
+                            57.332576,
+                            56.795086,
+                            73.445122,
+                            78.493136,
+                            64.190331,
+                            38.195653
+                        ]
+                    ]
+                },
+                "frameOverrunMs": {
+                    "P50": 59.640840999999995,
+                    "P90": 84.14381370000001,
+                    "P95": 90.55388450000001,
+                    "P99": 101.21433669999998,
+                    "runs": [
+                        [
+                            36.496115,
+                            48.618626,
+                            25.176962,
+                            29.983369,
+                            59.868747,
+                            66.188272,
+                            83.441727,
+                            63.767939,
+                            66.936402,
+                            64.327315,
+                            55.147815
+                        ],
+                        [
+                            57.10154,
+                            62.506725,
+                            27.800733,
+                            36.659722,
+                            76.309005,
+                            102.786041,
+                            90.550359,
+                            101.400517,
+                            44.280677
+                        ],
+                        [
+                            47.419069,
+                            47.198096,
+                            42.224189,
+                            69.503626,
+                            79.388241,
+                            76.997643,
+                            54.378208,
+                            66.511492,
+                            63.174258,
+                            80.977915,
+                            51.207516,
+                            42.156668,
+                            69.697514
+                        ],
+                        [
+                            38.08457,
+                            31.684671,
+                            13.939777,
+                            43.288991,
+                            54.768874,
+                            68.499027,
+                            77.4058,
+                            70.410579,
+                            69.958096,
+                            68.394391,
+                            39.00395
+                        ],
+                        [
+                            68.889981,
+                            50.63328,
+                            35.066529,
+                            60.995725,
+                            88.757284,
+                            84.083453,
+                            87.853167,
+                            95.653505,
+                            99.331847,
+                            52.702642
+                        ],
+                        [
+                            51.679036,
+                            60.40574,
+                            14.67737,
+                            35.169092,
+                            43.433411,
+                            27.296933,
+                            36.577342,
+                            53.996515,
+                            62.182375,
+                            78.810045,
+                            49.646957
+                        ],
+                        [
+                            54.068642,
+                            48.290177,
+                            16.054069,
+                            32.456154,
+                            53.01132,
+                            60.33968,
+                            84.68706,
+                            59.412935,
+                            78.72568,
+                            58.147826,
+                            62.377062,
+                            42.7723
+                        ],
+                        [
+                            68.086603,
+                            48.78886,
+                            20.761906,
+                            51.085223,
+                            64.426151,
+                            82.711544,
+                            65.218748,
+                            65.35733,
+                            76.350214,
+                            69.48286,
+                            31.527692
+                        ],
+                        [
+                            57.159777,
+                            66.14465,
+                            19.35962,
+                            44.878658,
+                            71.757107,
+                            87.160064,
+                            90.556769,
+                            78.15266,
+                            78.461482,
+                            68.869433,
+                            45.70043
+                        ],
+                        [
+                            36.46825,
+                            36.513787,
+                            15.44273,
+                            30.749627,
+                            38.656112,
+                            57.061946,
+                            67.805117,
+                            78.463675,
+                            79.724704,
+                            93.612284,
+                            27.661982
+                        ]
+                    ]
+                }
+            },
+            "warmupIterations": 0,
+            "repeatIterations": 10,
+            "thermalThrottleSleepSeconds": 0,
+            "profilerOutputs": [
+                {
+                    "type": "PerfettoTrace",
+                    "label": "Trace Iteration 0",
+                    "filename": "BacktestLabBenchmark_backtestLabRunToResult_iter000_2026-12-18-10-52-37.perfetto-trace"
+                },
+                {
+                    "type": "PerfettoTrace",
+                    "label": "Trace Iteration 1",
+                    "filename": "BacktestLabBenchmark_backtestLabRunToResult_iter001_2026-12-18-10-52-47.perfetto-trace"
+                },
+                {
+                    "type": "PerfettoTrace",
+                    "label": "Trace Iteration 2",
+                    "filename": "BacktestLabBenchmark_backtestLabRunToResult_iter002_2026-12-18-10-52-59.perfetto-trace"
+                },
+                {
+                    "type": "PerfettoTrace",
+                    "label": "Trace Iteration 3",
+                    "filename": "BacktestLabBenchmark_backtestLabRunToResult_iter003_2026-12-18-10-53-09.perfetto-trace"
+                },
+                {
+                    "type": "PerfettoTrace",
+                    "label": "Trace Iteration 4",
+                    "filename": "BacktestLabBenchmark_backtestLabRunToResult_iter004_2026-12-18-10-53-19.perfetto-trace"
+                },
+                {
+                    "type": "PerfettoTrace",
+                    "label": "Trace Iteration 5",
+                    "filename": "BacktestLabBenchmark_backtestLabRunToResult_iter005_2026-12-18-10-53-31.perfetto-trace"
+                },
+                {
+                    "type": "PerfettoTrace",
+                    "label": "Trace Iteration 6",
+                    "filename": "BacktestLabBenchmark_backtestLabRunToResult_iter006_2026-12-18-10-53-41.perfetto-trace"
+                },
+                {
+                    "type": "PerfettoTrace",
+                    "label": "Trace Iteration 7",
+                    "filename": "BacktestLabBenchmark_backtestLabRunToResult_iter007_2026-12-18-10-53-52.perfetto-trace"
+                },
+                {
+                    "type": "PerfettoTrace",
+                    "label": "Trace Iteration 8",
+                    "filename": "BacktestLabBenchmark_backtestLabRunToResult_iter008_2026-12-18-10-54-03.perfetto-trace"
+                },
+                {
+                    "type": "PerfettoTrace",
+                    "label": "Trace Iteration 9",
+                    "filename": "BacktestLabBenchmark_backtestLabRunToResult_iter009_2026-12-18-10-54-13.perfetto-trace"
+                }
+            ]
+        }
+    ]
+}
