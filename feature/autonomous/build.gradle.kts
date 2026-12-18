@@ -32,6 +32,7 @@ kotlin {
 
 dependencies {
     implementation(platform(libs.compose.bom))
+    implementation(libs.androidx.activity.compose)
     implementation(project(":core:common"))
     implementation(project(":core:model"))
     implementation(project(":core:charts"))

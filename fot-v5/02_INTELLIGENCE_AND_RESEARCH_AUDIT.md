@@ -18,7 +18,7 @@ There is also internal duplication to resolve before extending anything (§5).
 
 | Directive capability | Status | Evidence | Notes |
 |---|---|---|---|
-| Analyze extensive historical datasets | **BLOCKED** | `fot-v4/09 §1`: Dukascopy BLOCKED; Bitfinex NOT CONFIGURED; `MarketDataContracts.kt:32` defines `DataFeedMode.HISTORICAL` but no provider supplies it | Blocked by D13-04. A user-provided file import path is buildable now (`08` package H01). |
+| Analyze extensive historical datasets | **BLOCKED** | `fot-v4/09 §1`: Dukascopy BLOCKED; Bitfinex NOT CONFIGURED; `MarketDataContracts.kt:32` defines `DataFeedMode.HISTORICAL` but no provider supplies it | Blocked by D13-04 for downloads. **V5 H01 (delivered):** user-provided CSV files now import into a versioned, content-addressed dataset catalog with manifest, licence, fingerprint v2 and quality report (`core/p23/marketdata/catalog/`, `delivery/H01_EVIDENCE.md`). Engines are not yet wired to the catalog (H02). |
 | Multi-timeframe historical price action | **PARTIAL** | Shared kernel + indicators on synthetic series; `Timeframe` model | Works on any supplied candles; no real candles supplied. |
 | Historical footprint and bid/ask volume | **PARTIAL / BLOCKED** | `FootprintEngine.kt` (717 lines); P2.3.1 reports OHLCV approximation on synthetic data | Engine exists; real trade-level data with aggressor side is absent. FX tick data (bid/ask quotes) cannot produce true footprint, which must be stated per dataset. |
 | Delta and cumulative delta | **PARTIAL** | `OrderFlowAnalytics.kt`, `V4Market.kt` (CVD) | Same data limitation. |
@@ -37,16 +37,16 @@ There is also internal duplication to resolve before extending anything (§5).
 | # | Directive step | Existing component | Status | Gap |
 |---|---|---|---|---|
 | 1 | Generate a testable hypothesis | `HypothesisEngine` (11 templates), `V4Hypothesis` | PRESENT | Two hypothesis models (`core/model` `Hypothesis` and `core/autonomous` `Hypothesis`). |
-| 2 | Select historical datasets | none | **MISSING** | No dataset catalog, manifest or selection; experiments read the current synthetic series. |
+| 2 | Select historical datasets | none | **MISSING** | No dataset catalog, manifest or selection; experiments read the current synthetic series. **V5 H01 + H02:** an immutable dataset catalog (H01) and one point-in-time access path, `DatasetSource` → `DatasetSourceResolver` (H02). Backtest Lab, walk-forward, Hypothesis engine, Institutional research and Replay take a resolved dataset; every artefact records `datasetId`, fingerprint version, fingerprint, licence and the synthetic flag. A dataset picker (chart series, seeded synthetic demo, catalog entries; quarantined entries shown but not selectable) serves Backtest Lab, walk-forward and dataset replay. A missing or quarantined dataset starts no run and never falls back to synthetic (`07 §2.3`, `delivery/H02_EVIDENCE.md`). |
 | 3 | Define experiment and evaluation criteria | Frozen criteria, `frozenBeforeValidation = true` (`HypothesisEngine.kt:69`) | PRESENT | — |
 | 4 | Execute the backtest | `SharedExecutionEngine`, `BacktestLab`; `InstitutionalBacktester` delegates to the shared kernel (`InstitutionalResearch.kt:407`) | PRESENT | Kernel convergence is real and parity-tested (`fot-p2.2.1`). |
 | 5 | Analyze winning and losing trades | `FailureIntelligence` (14 failure types, `FailureIntelligence.kt:14-28`), `SuccessIntelligence` | PRESENT | Heuristic attribution; no counterfactual tests. |
 | 6 | Identify conditions behind each outcome | Failure root cause + regime at entry | PARTIAL | Conditions limited to regime label and rule features. |
 | 7 | Compare results across regimes | `regimePerformance` | PARTIAL | Single heuristic classifier; no minimum-sample guard per regime bucket recorded in the gate policy. |
-| 8 | Detect overfitting and data leakage | Look-ahead guard, `PointInTime.kt`, WFO `overfitWarning`, return degradation (`WalkForwardOptimizer.kt:540-545`) | PARTIAL | **No PBO/CSCV, no deflated Sharpe, no multiple-testing count, no purge/embargo** between train/validation/test windows, which are contiguous (`FoldPlan`, `WalkForwardOptimizer.kt:46-56`). |
+| 8 | Detect overfitting and data leakage | Look-ahead guard, `PointInTime.kt`, WFO `overfitWarning`, return degradation (`WalkForwardOptimizer.kt:540-545`) | PARTIAL | **No PBO/CSCV, no deflated Sharpe, no multiple-testing count, no purge/embargo** between train/validation/test windows, which are contiguous (`FoldPlan`, `WalkForwardOptimizer.kt:46-56`). **V5 R02:** purge/embargo per fold, CSCV/PBO, deflated Sharpe with an append-only trial registry (`core/autonomous/.../stats/`, `delivery/R02_EVIDENCE.md`). Thresholds PROVISIONAL (V5-DEC-06). |
 | 9 | Walk-forward optimization | `WalkForwardOptimizer` (rolling / anchored, frozen validation, isolated test) | PRESENT / **DUPLICATED** | Also `InstitutionalBacktester.runWalkForward` and legacy `core/strategy/walkforward/WalkForward.kt` (calls legacy `BacktestEngine.run`, lines 131/154). |
 | 10 | Out-of-sample validation | Isolated test windows; `OUT_OF_SAMPLE_VALIDATED` state | PRESENT | — |
-| 11 | Monte Carlo and sensitivity | `MonteCarloEngine` (`WalkForwardOptimizer.kt:551`); `ResearchEvolution.monteCarlo` (`ResearchEvolution.kt:187`); `SensitivityPoint` (`ResearchEvolution.kt:30`) | PARTIAL / **DUPLICATED** | Two MC engines with different units (R-multiples vs %) and result types. Both are IID trade bootstraps; the engine itself notes "path ordering and regime clustering are not modelled" (`WalkForwardOptimizer.kt:606`). Sensitivity covers `valueAreaPct` only. |
+| 11 | Monte Carlo and sensitivity | `MonteCarloEngine` (`WalkForwardOptimizer.kt:551`); `ResearchEvolution.monteCarlo` (`ResearchEvolution.kt:187`); `SensitivityPoint` (`ResearchEvolution.kt:30`) | PARTIAL / **DUPLICATED** | Two MC engines with different units (R-multiples vs %) and result types. Both are IID trade bootstraps; the engine itself notes "path ordering and regime clustering are not modelled" (`WalkForwardOptimizer.kt:606`). Sensitivity covers `valueAreaPct` only. **V5 R02:** stationary block bootstrap (Politis–White block length) reported beside the IID bootstrap; cost and slippage stress; parameter-stability surface. |
 | 12 | Record the experiment and evidence | `ExperimentStore` (append-only, SHA-256, `ExperimentStore.kt:80-92`); Run Cards (`RunCards.kt`) | PRESENT / overlapping | Two record systems; their relationship (one-to-one? one-to-many?) is not specified. |
 | 13 | Compare with existing hypotheses | Research memory query (`RunCards.kt:115`) | PARTIAL | Retrieval only; no structured comparison or contradiction detection. |
 | 14 | Produce a validated research finding | `ResearchMemoryCategory.VERIFIED_FINDING` requires a completed Run Card | PRESENT | Not tiered (§4). |
@@ -58,15 +58,15 @@ V4's cycle runs one frozen hypothesis plus an audit Backtest Lab run, and its 12
 
 | Directive tier | Closest existing representation | Gap |
 |---|---|---|
-| Historical observation | `MarketObserverReport` (per run, not persisted as knowledge) | Not a persisted, dataset-bound claim. |
-| Statistical discovery | none | Missing tier. |
-| Research hypothesis | `HypothesisEngine` queue; `UNTESTED_ASSUMPTION` memory category | Exists, separate store. |
-| Backtest result | `ExperimentRecord`, Run Card | Exists. |
-| Out-of-sample validated finding | `VERIFIED_FINDING` / `OUT_OF_SAMPLE_VALIDATED` strategy state | Split between two vocabularies. |
-| Production-approved model | `PromotionState.PROMOTED` via `promoteApprovedVersion(... explicitConfirmation ...)` (`StrategyVersionStore.kt:307`) | Exists for strategies only, not for analytical models or findings. |
-| Live-market observation | none (live data NOT CONFIGURED) | Missing; must exist as a dormant tier with a rule that live observations never upgrade a claim on their own. |
+| Historical observation | `MarketObserverReport` (per run, not persisted as knowledge) | Not a persisted, dataset-bound claim. **V5 R03:** ledger tier T1 (`KnowledgeTier`); engines that write T1 claims arrive with R04. |
+| Statistical discovery | none | Missing tier. **V5 R03:** tier T2 defined; entry needs an R02 trial-registry entry. |
+| Research hypothesis | `HypothesisEngine` queue; `UNTESTED_ASSUMPTION` memory category | Exists, separate store. **V5 R03:** T3; untested assumptions and rejected hypotheses migrate here. |
+| Backtest result | `ExperimentRecord`, Run Card | Exists. **V5 R03:** T4; moving a claim into T4 cites `experiment:` and `runcard:` IDs, checked by `IntegrityGuardian.verifyResearchEvidence`. |
+| Out-of-sample validated finding | `VERIFIED_FINDING` / `OUT_OF_SAMPLE_VALIDATED` strategy state | Split between two vocabularies. **V5 R03:** one ledger tier T5; needs `wfo:` and `r02:` evidence; synthetic or UNKNOWN-licence claims are capped at T4. |
+| Production-approved model | `PromotionState.PROMOTED` via `promoteApprovedVersion(... explicitConfirmation ...)` (`StrategyVersionStore.kt:307`) | Exists for strategies only, not for analytical models or findings. **V5 R03:** T6 is written only by `KnowledgeLedger.mirrorPromotion` from a human-approved PROMOTED record. |
+| Live-market observation | none (live data NOT CONFIGURED) | Missing; must exist as a dormant tier with a rule that live observations never upgrade a claim on their own. **V5 R03:** T7 observations attach to T5/T6 claims without changing the tier; dormant while live data is NOT CONFIGURED. |
 
-Directive properties: *evidence-based* PRESENT (evidence refs, Run Cards); *reproducible* PRESENT (config hash, data fingerprint, seeds); *versioned* PRESENT for strategies and templates, PARTIAL for findings; *leakage/overfitting-protected* PARTIAL (§3 step 8).
+Directive properties: *evidence-based* PRESENT (evidence refs, Run Cards); *reproducible* PRESENT (config hash, data fingerprint, seeds); *versioned* PRESENT for strategies and templates, PARTIAL for findings (V5 R03: findings now carry a hash-chained tier history in research memory schema 2); *leakage/overfitting-protected* PARTIAL (§3 step 8).
 
 **A pattern discovered in historical data never automatically becomes a trading rule.** This holds today: autonomous pipelines stop at `PAPER_FORWARD_TESTED` and never promote (`QuantScreens.kt:252`). V5 must preserve it.
 
@@ -84,9 +84,13 @@ Directive properties: *evidence-based* PRESENT (evidence refs, Run Cards); *repr
 | Experiment record | `ExperimentStore`; Run Cards | Define the relationship; Run Card references experiment IDs (R03) |
 | Persistence | Room (`plans`, `watchlist`, `local_audit`, `cache_meta`, used only by `:app`), DataStore prefs, JSON file stores under `files/fot/`, a `.properties` file | No engine uses Room. Consolidation is a later decision (D13-18); V5 only requires one schema-versioned repository per domain (N05, R03). |
 
+**V5 R01 status (delivered, see `delivery/R01_EVIDENCE.md`):** Monte Carlo — one engine, v3 delegates (DONE). Walk-forward — fold boundaries single-sourced in `TrainTestFoldPlanner`, legacy `core/strategy/walkforward` deprecated; per-fold selection still differs per engine pending owner sign-off (PARTIAL). Hypothesis — canonical model, V4 mapping, order-flow enum renamed `FlowHypothesisStatus` (DONE). Cost model — `ExecutionCosts` canonical with `toExecutionCosts()` on every other type (DONE).
+
 ### 5.1 Data-integrity finding found while re-checking contracts
 
 `CanonicalMarketEvent.candleOrNull()` (`core/p23/marketdata/MarketDataContracts.kt:142-149`) builds a `Candle` with `volume ?: 0.0`. A quote-only or volume-less source therefore produces candles whose volume reads as a real zero. That conflicts with the rule that missing data stays missing. Volume-dependent engines (profile, footprint, big trade) cannot tell "no volume" from "no data". H01 fixes it: the candle carries volume availability and the order-flow engines check it (`07 §2.1` capability honesty).
+
+**V5 H01 status (delivered, see `delivery/H01_EVIDENCE.md`):** `candleProjectionOrNull()` returns the candle plus `volumeAvailable`; `candleOrNull()` keeps the non-null `Candle` (volume set to the named placeholder `VOLUME_ABSENT_PLACEHOLDER`) so the model does not break. `RoutedCandles.volumeAvailable`, `MarketSeries.volumeAvailable` and `VolumeSemantics.ABSENT` carry the fact forward; footprint, big-trade and profile engines skip ABSENT bars and report UNAVAILABLE or a warning instead of computing on zeros. One fingerprint (`DatasetFingerprint.v2`) with both legacy algorithms kept for verification (DONE).
 
 ## 6. Strategy learning and adaptive intelligence (directive §2)
 
@@ -97,7 +101,7 @@ Directive properties: *evidence-based* PRESENT (evidence refs, Run Cards); *repr
 | Identify conditions where a strategy becomes unreliable | PARTIAL | Regime and failure buckets only |
 | Detect performance degradation | PARTIAL | WFO return degradation between validation and test; **no monitor** comparing paper-forward results against the OOS baseline over time |
 | Measure changes in market regimes | PARTIAL | Regime labels; no change-point detection |
-| Evaluate parameter stability | PARTIAL | WFO training-only sensitivity (`WalkForwardOptimizer.kt:219`); no stability surface |
+| Evaluate parameter stability | PARTIAL | WFO training-only sensitivity (`WalkForwardOptimizer.kt:219`); no stability surface **V5 R02:** neighbourhood surface at ±1/±2 grid steps with a FRAGILE verdict (`ParameterStabilitySurface`); WFO wiring of the grid is R04. |
 | Recommend strategy modifications | PARTIAL | V4 bounded optimizer (one parameter) |
 | Test modifications before approval | PRESENT | 12 promotion gates (`V4Evolution.kt:35-48`) |
 | Maintain version history | PRESENT | Immutable `StrategyVersionStore` |
@@ -110,10 +114,10 @@ Directive properties: *evidence-based* PRESENT (evidence refs, Run Cards); *repr
 |---|---|---|
 | Expectancy, Profit Factor, Sharpe, Sortino, Max Drawdown, Recovery Factor, Win Rate, Avg Win / Avg Loss, Exposure | PRESENT | `MetricsSnapshot` (`Metrics.kt:79-111`); Calmar, MAE/MFE, turnover and cost attribution also present |
 | Trade frequency | PARTIAL | `tradeCount`, durations; no per-period frequency |
-| **Tail risk** | **MISSING** | No CVaR / expected shortfall, skew, kurtosis or worst-N statistics (grep for `cvar|expectedShortfall|tailRisk|valueAtRisk` finds none) |
-| **Slippage sensitivity**, **fee sensitivity** | **MISSING** | Costs are explicit assumptions with attribution, but no stress sweep across cost multiples |
+| **Tail risk** | **MISSING** | No CVaR / expected shortfall, skew, kurtosis or worst-N statistics (grep for `cvar|expectedShortfall|tailRisk|valueAtRisk` finds none) **V5 R02:** DELIVERED: `MetricsSnapshot.tail` (CVaR 95/99 per trade and per period, skew, excess kurtosis, worst-5, Ulcer index, trades per period), null when not computable. |
+| **Slippage sensitivity**, **fee sensitivity** | **MISSING** | Costs are explicit assumptions with attribution, but no stress sweep across cost multiples **V5 R02:** DELIVERED as a function: `CostStress` sweeps costs × {0.5…3} and +{0,1,2,4} ticks and reports the break-even multiple; callers supply the re-run. |
 | Performance by market regime | PARTIAL | Single heuristic classifier |
-| Out-of-sample stability | PARTIAL | Per-run OOS; no cross-fold dispersion statistic |
+| Out-of-sample stability | PARTIAL | Per-run OOS; no cross-fold dispersion statistic **V5 R02:** positive-OOS share, walk-forward efficiency and fold dispersion (`WfoConsistency`) on every WFO ratio report. |
 | Walk-forward consistency | PARTIAL | Mean validation and test scores, degradation; no fold-positivity ratio or walk-forward efficiency |
 
 Annualisation note already recorded in code: Sharpe/Sortino/Calmar use simple bar annualisation without a risk-free rate (`Metrics.kt:117`). V5 keeps that note and adds the deflated Sharpe as a separate figure rather than replacing the raw one.

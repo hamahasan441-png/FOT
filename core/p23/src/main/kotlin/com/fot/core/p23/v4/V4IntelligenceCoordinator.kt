@@ -1,5 +1,7 @@
 package com.fot.core.p23.v4
 
+import com.fot.core.autonomous.data.DatasetFingerprint
+import com.fot.core.autonomous.execution.DatasetProvenance
 import com.fot.core.autonomous.ai.AdversarialCriticEngine
 import com.fot.core.autonomous.ai.CriticProposal
 import com.fot.core.autonomous.ai.RiskState
@@ -1123,6 +1125,9 @@ class V4IntelligenceCoordinator(
                 reproducibilityInfo = "dataset=${datasetFingerprint.take(16)}; config=${configHash.take(16)}; engine=${SharedExecutionResult.ENGINE_VERSION}; experiment=$reproducibleRef; trace=$traceId; riskAudit=${riskAudit.evaluationId}",
                 status = if (backtest != null && backtest.status == "OK" && experimentVerdict != null) "COMPLETED" else "INCOMPLETE",
                 syntheticResearchOnly = series.isSynthetic,
+                datasetId = DatasetProvenance.fromSeries(series, datasetFingerprint).datasetId,
+                fingerprintVersion = if (datasetFingerprint.startsWith(DatasetFingerprint.V2_PREFIX)) 2 else 1,
+                licence = DatasetProvenance.fromSeries(series, datasetFingerprint).licence,
             ),
         )
         val cardStored = facade.recordRunCard(card)
@@ -1495,6 +1500,9 @@ class V4IntelligenceCoordinator(
                 errors = qualityReport.issues, warnings = warnings.toList(),
                 reproducibilityInfo = "dataset=${datasetFingerprint.take(16)}; config=${configHash.take(16)}; status=ABSTAINED_DATA_QUALITY; trace=$traceId",
                 status = "INCOMPLETE", syntheticResearchOnly = series.isSynthetic,
+                datasetId = DatasetProvenance.fromSeries(series, datasetFingerprint).datasetId,
+                fingerprintVersion = if (datasetFingerprint.startsWith(DatasetFingerprint.V2_PREFIX)) 2 else 1,
+                licence = DatasetProvenance.fromSeries(series, datasetFingerprint).licence,
             ),
         )
         val cardStored = facade.recordRunCard(card)

@@ -1,5 +1,6 @@
 package com.fot.core.p23.quant
 
+import com.fot.core.autonomous.execution.SignalModel
 import com.fot.core.autonomous.execution.ExecutionConfig
 import com.fot.core.autonomous.execution.ExecutionCosts
 import com.fot.core.autonomous.execution.ExecutionStatus
@@ -9,6 +10,7 @@ import com.fot.core.autonomous.execution.MetricsSnapshot
 import com.fot.core.autonomous.execution.SharedExecutionEngine
 import com.fot.core.autonomous.execution.SimulatedTrade
 import com.fot.core.autonomous.execution.StrategySignal
+import com.fot.core.autonomous.execution.TrainTestFoldPlanner
 import com.fot.core.model.AssetClass
 import com.fot.core.model.Candle
 import com.fot.core.model.Direction
@@ -336,6 +338,20 @@ object InstitutionalBacktester {
     const val ENGINE_VERSION = "FOT-P2.3.1-institutional-backtest/1"
     private const val MAX_SIGNAL_BARS = 240
 
+    /** Signals the institutional builder produces when the dataset ends after [size] bars (look-ahead check). */
+    private fun prefixSignals(ds: InstitutionalReplayDataset, variant: BacktestVariant, size: Int, effectiveStart: Int, evalEndInclusive: Int): List<StrategySignal> {
+        val candles = ds.series.candles.subList(0, size)
+        val prefix = ds.copy(series = ds.series.copy(candles = candles), quantBarsOverride = ds.quantBars.subList(0, size))
+        val out = MutableList(size) { i -> StrategySignal(index = i, timeMs = candles[i].openTimeEpochMs) }
+        var state: AdaptiveSelectionState? = null
+        for (i in 1..minOf(size - 1, evalEndInclusive)) {
+            val ctx = InstitutionalReplayEngine.buildContext(prefix, i, state)
+            state = ctx.adaptive?.state
+            if (i >= effectiveStart) out[i] = signalFor(variant, prefix, ctx)
+        }
+        return out
+    }
+
     fun runVariant(
         dataset: InstitutionalReplayDataset,
         variant: BacktestVariant,
@@ -345,6 +361,8 @@ object InstitutionalBacktester {
         initialEquity: Double = 100_000.0,
         profileConfigOverride: ProfileConfig? = null,
         adaptiveConfigOverride: AdaptiveProfileConfig? = null,
+        /** V5 H02: replaces the institutional signal builder (research hook); checked for look-ahead like the default. */
+        signalModel: SignalModel? = null,
     ): InstitutionalBacktestReport {
         val ds = if (profileConfigOverride != null || adaptiveConfigOverride != null) {
             dataset.copy(
@@ -371,7 +389,8 @@ object InstitutionalBacktester {
         if (evalEndInclusive <= effectiveStart) {
             warnings.add("Not enough bars after warm-up for trading signals.")
         }
-        val signals = MutableList(candles.size) { i -> StrategySignal(index = i, timeMs = candles[i].openTimeEpochMs) }
+        val signals: MutableList<StrategySignal> = signalModel?.signals(candles)?.toMutableList()
+            ?: MutableList(candles.size) { i -> StrategySignal(index = i, timeMs = candles[i].openTimeEpochMs) }
         var adaptiveState: AdaptiveSelectionState? = null
         var entryDecisions = 0; var waitDecisions = 0; var abstainDecisions = 0; var exitDecisions = 0; var signalCount = 0; var decisionCount = 0
 
@@ -389,7 +408,7 @@ object InstitutionalBacktester {
                     StrategyAction.CANCEL -> Unit
                 }
             }
-            if (i < effectiveStart) continue
+            if (i < effectiveStart || signalModel != null) continue
             val sig = signalFor(variant, ds, ctx)
             signals[i] = sig
             if (sig.longEntry || sig.shortEntry || sig.exitLong || sig.exitShort) signalCount++
@@ -404,10 +423,19 @@ object InstitutionalBacktester {
             initialEquity = initialEquity, costs = costs, startIndex = effectiveStart, endIndex = evalEndInclusive,
             warmUpBars = 0, riskPerTradePct = 1.0, strategyId = definition.id, strategyVersion = definition.version,
         )
+        // V5 H02: the guard re-runs the signal builder on truncated datasets (bars 0..i) and compares bar i.
+        val causalModel = signalModel ?: SignalModel { prefix -> prefixSignals(ds, variant, prefix.size, effectiveStart, evalEndInclusive) }
         val result = SharedExecutionEngine(
             strategy = definition, candles = candles, symbol = ds.symbol, timeframeLabel = ds.timeframe.label,
-            config = config, timeframe = ds.timeframe, signals = signals,
+            config = config, timeframe = ds.timeframe, signals = signals, signalModel = causalModel,
         ).run()
+        if (result.status == ExecutionStatus.LOOK_AHEAD_DETECTED) {
+            return InstitutionalBacktestReport(
+                variant, result.status.name, result.errors, null, emptyList(), emptyList(), 0, 0, 0,
+                listOf("Run aborted: ${result.errors.joinToString("; ")}"), listOf("No trades evaluated: look-ahead detected."),
+                hashConfig(ds, variant, costs), fingerprint(candles), true, true, ds.isSynthetic, dataModeLabel(ds), 0, 0, 0, 0,
+            )
+        }
 
         limitations.add("Shared execution kernel semantics: next-bar entry after close-confirmed signal, explicit costs, stop-first intrabar ambiguity policy.")
         limitations.add("OHLCV backtest signals are confirmed at bar close and filled on the next bar open; no future data enters profiles, structure or decisions.")
@@ -493,13 +521,14 @@ object InstitutionalBacktester {
                 "Not enough bars (${n}) for train=$trainBars + test=$testBars walk-forward.", listOf("Insufficient data; no OOS claim."), true,
             )
         }
-        var fold = 0
-        var cursor = 1
-        while (cursor + trainBars + testBars <= n) {
-            val trainStart = cursor
-            val trainEnd = trainStart + trainBars
-            val testStart = trainEnd
-            val testEnd = minOf(n, testStart + testBars)
+        // Fold boundaries come from the canonical planner (V5 R01). It returns inclusive indices;
+        // runVariant takes an exclusive range end, hence the +1.
+        for (plan in TrainTestFoldPlanner.rolling(n, trainBars, testBars, stepBars = testBars, firstBar = 1)) {
+            val fold = plan.index
+            val trainStart = plan.trainStart
+            val trainEnd = plan.trainEnd + 1
+            val testStart = plan.testStart
+            val testEnd = plan.testEnd + 1
             var bestTa = valueAreaGrid.first(); var bestTrainReturn = Double.NEGATIVE_INFINITY; var bestTrainTrades = 0
             for (ta in valueAreaGrid) {
                 val p = dataset.profileConfig.copy(valueAreaPct = ta)
@@ -518,8 +547,6 @@ object InstitutionalBacktester {
                     testProfitFactor = testRep.metrics?.profitFactor, status = testRep.status,
                 ),
             )
-            fold++
-            cursor += testBars
         }
         val totalTrades = folds.sumOf { it.testTrades }
         val compounded = if (folds.isEmpty()) null else folds.fold(1.0) { acc, f -> acc * (1.0 + (f.testNetReturnPct ?: 0.0) / 100.0) }.let { (it - 1.0) * 100.0 }

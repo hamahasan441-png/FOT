@@ -61,7 +61,7 @@ fun ChartTemplatesScreen(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
     var message by remember { mutableStateOf<String?>(null) }
     var messageIsError by remember { mutableStateOf(false) }
     var editingTemplate by remember { mutableStateOf<ChartTemplate?>(null) }
@@ -192,7 +192,7 @@ fun ChartTemplatesScreen(
         message?.let { text ->
             Text(
                 text,
-                color = if (messageIsError) colors.danger else colors.primary,
+                color = if (messageIsError) colors.negative else colors.accent,
                 fontSize = 9.5.sp,
                 modifier = Modifier.testTag("template_message"),
             )
@@ -235,7 +235,7 @@ fun ChartTemplatesScreen(
             TerminalCard(
                 modifier = Modifier.fillMaxWidth().testTag("template_card_${template.id}"),
                 padding = 8.dp,
-                borderColor = if (isActive) colors.primary.copy(alpha = 0.6f) else null,
+                borderColor = if (isActive) colors.accent.copy(alpha = 0.6f) else null,
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
@@ -412,7 +412,7 @@ private fun TemplateEditor(
     onSaved: (ChartTemplate) -> Unit,
     onError: (TemplateOutcome.Error) -> Unit,
 ) {
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
     var edit by remember(initial.id) { mutableStateOf(initial) }
     var errorText by remember { mutableStateOf<String?>(null) }
     var indicatorsExpanded by remember { mutableStateOf(false) }
@@ -420,7 +420,7 @@ private fun TemplateEditor(
 
     fun update(transform: (ChartTemplate) -> ChartTemplate) { edit = transform(edit) }
 
-    TerminalCard(modifier = Modifier.fillMaxWidth().testTag("template_editor"), padding = 8.dp, borderColor = colors.primary.copy(alpha = 0.5f)) {
+    TerminalCard(modifier = Modifier.fillMaxWidth().testTag("template_editor"), padding = 8.dp, borderColor = colors.accent.copy(alpha = 0.5f)) {
         Text(
             if (isNew) "Create template" else "Edit template",
             color = colors.textPrimary,
@@ -602,7 +602,7 @@ private fun TemplateEditor(
             }
         }
 
-        errorText?.let { Text(it, color = colors.danger, fontSize = 9.sp, modifier = Modifier.padding(top = 4.dp).testTag("template_editor_error")) }
+        errorText?.let { Text(it, color = colors.negative, fontSize = 9.sp, modifier = Modifier.padding(top = 4.dp).testTag("template_editor_error")) }
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 6.dp)) {
             FotButton(
                 text = if (isNew) "Create template" else "Save changes",
@@ -650,7 +650,7 @@ private fun TemplateEditor(
 @Composable
 private fun ChipRow(label: String, content: @Composable () -> Unit) {
     Column(Modifier.padding(top = 3.dp)) {
-        Text(label, color = FotTheme.colors.textMuted, fontSize = 8.5.sp)
+        Text(label, color = FotTheme.tokens.colors.textMuted, fontSize = 8.5.sp)
         Row(
             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(4.dp),

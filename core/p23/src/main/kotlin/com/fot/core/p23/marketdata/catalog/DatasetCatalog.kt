@@ -1,0 +1,253 @@
+package com.fot.core.p23.marketdata.catalog
+
+import com.fot.core.model.Candle
+import com.fot.core.model.Timeframe
+import com.fot.core.p23.storage.P23JsonStore
+import com.fot.core.p23.storage.StoreLoadResult
+import java.io.BufferedWriter
+import java.io.File
+import java.io.FileOutputStream
+import java.io.OutputStreamWriter
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+
+data class DatasetQuery(
+    val instrument: String? = null,
+    val timeframe: Timeframe? = null,
+    val eventLevelOnly: Boolean = false,
+    val coversFromMs: Long? = null,
+    val coversToMs: Long? = null,
+    val requireVolume: Boolean = false,
+    val requireBidAsk: Boolean = false,
+    val requireAggressorSide: Boolean = false,
+)
+
+sealed interface QuarantineResult {
+    data class Quarantined(val location: String) : QuarantineResult
+    data class Refused(val code: String, val message: String) : QuarantineResult
+}
+
+/** Catalog of imported datasets (V5 H01). Datasets are immutable once registered. */
+interface DatasetCatalog {
+    /** Registers atomically. Returns the existing manifest when the datasetId is already present. */
+    fun register(manifest: DatasetManifest, records: RecordTable): RegisterOutcome
+    fun get(datasetId: String): DatasetManifest?
+    fun list(): List<DatasetManifest>
+    fun find(query: DatasetQuery): List<DatasetManifest>
+    fun records(datasetId: String): RecordTable?
+    fun quarantine(datasetId: String, reason: String): QuarantineResult
+}
+
+sealed interface RegisterOutcome {
+    data class Registered(val manifest: DatasetManifest) : RegisterOutcome
+    data class AlreadyPresent(val manifest: DatasetManifest) : RegisterOutcome
+    data class Failed(val code: String, val message: String) : RegisterOutcome
+}
+
+/**
+ * File-backed catalog under `<root>/v1/` (`files/fot/datasets/v1/` on device):
+ * `<datasetId>/manifest.json` (P23JsonStore envelope) and `<datasetId>/records.csv`.
+ * A dataset becomes visible only through one atomic directory rename from a staging folder, so a
+ * crash mid-import never leaves a partial catalog entry; leftover staging folders are removed on
+ * start. Deleting moves a dataset to `quarantine/` and is audited; a cited dataset is never moved.
+ */
+class FileDatasetCatalog(
+    root: File,
+    private val isCited: (String) -> Boolean = { false },
+    private val nowMs: () -> Long = { System.currentTimeMillis() },
+) : DatasetCatalog {
+    val baseDir: File = File(root, LAYOUT_VERSION)
+    private val quarantineDir = File(baseDir, "quarantine")
+    private val auditFile = File(baseDir, "audit.log")
+    private val lock = Any()
+
+    init {
+        baseDir.mkdirs()
+        cleanStaging()
+    }
+
+    /** Removes staging folders left by an interrupted import. Returns how many were removed. */
+    fun cleanStaging(): Int {
+        val leftovers = baseDir.listFiles { f -> f.isDirectory && f.name.startsWith(STAGING_PREFIX) }.orEmpty()
+        leftovers.forEach { it.deleteRecursively() }
+        return leftovers.size
+    }
+
+    override fun register(manifest: DatasetManifest, records: RecordTable): RegisterOutcome = synchronized(lock) {
+        if (!DatasetManifest.isValidId(manifest.datasetId)) return RegisterOutcome.Failed("INVALID_ID", "Dataset id ${manifest.datasetId.take(80)} is not valid.")
+        get(manifest.datasetId)?.let { return RegisterOutcome.AlreadyPresent(it) }
+        val staging = File(baseDir, STAGING_PREFIX + System.nanoTime())
+        try {
+            if (!staging.mkdirs()) return RegisterOutcome.Failed("STORAGE_ERROR", "Could not create a staging folder.")
+            writeRecords(File(staging, RECORDS_FILE), records)
+            val store = P23JsonStore(File(staging, MANIFEST_FILE), DatasetManifest.serializer(), schemaVersion = DatasetManifest.SCHEMA_VERSION)
+            if (!store.save(manifest)) return RegisterOutcome.Failed("STORAGE_ERROR", store.lastSaveWarning ?: "Manifest write failed.")
+            File(staging, MANIFEST_FILE + ".bak1").delete()
+            val target = File(baseDir, manifest.datasetId)
+            try {
+                Files.move(staging.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE)
+            } catch (e: Exception) {
+                get(manifest.datasetId)?.let { return RegisterOutcome.AlreadyPresent(it) }
+                return RegisterOutcome.Failed("STORAGE_ERROR", "Atomic commit failed: ${e.javaClass.simpleName}.")
+            }
+            audit("REGISTER", manifest.datasetId, "records=${manifest.recordCount} rejected=${manifest.rejectedRowCount}")
+            RegisterOutcome.Registered(manifest)
+        } catch (e: Exception) {
+            RegisterOutcome.Failed("STORAGE_ERROR", "Import could not be stored: ${e.javaClass.simpleName}.")
+        } finally {
+            if (staging.exists()) staging.deleteRecursively()
+        }
+    }
+
+    override fun get(datasetId: String): DatasetManifest? {
+        if (!DatasetManifest.isValidId(datasetId)) return null
+        return loadManifest(File(File(baseDir, datasetId), MANIFEST_FILE))
+    }
+
+    private fun loadManifest(file: File): DatasetManifest? {
+        if (!file.isFile) return null
+        val store = P23JsonStore(file, DatasetManifest.serializer(), schemaVersion = DatasetManifest.SCHEMA_VERSION)
+        return (store.load() as? StoreLoadResult.Loaded)?.value
+    }
+
+    /**
+     * Manifests that were moved to quarantine (newest copy per dataset), for display only (V5 H02
+     * picker). A quarantined dataset never resolves for research.
+     */
+    fun quarantined(): List<DatasetManifest> =
+        quarantineDir.listFiles { f -> f.isDirectory }.orEmpty()
+            .sortedByDescending { it.name }
+            .mapNotNull { loadManifest(File(it, MANIFEST_FILE)) }
+            .distinctBy { it.datasetId }
+            .sortedBy { it.datasetId }
+
+    override fun list(): List<DatasetManifest> =
+        baseDir.listFiles { f -> f.isDirectory && DatasetManifest.isValidId(f.name) }.orEmpty()
+            .sortedBy { it.name }
+            .mapNotNull { get(it.name) }
+
+    override fun find(query: DatasetQuery): List<DatasetManifest> = list().filter { m ->
+        (query.instrument == null || m.instrument.equals(query.instrument, ignoreCase = true)) &&
+            (query.timeframe == null || m.resolution.timeframe == query.timeframe) &&
+            (!query.eventLevelOnly || m.resolution.timeframe == null) &&
+            (query.coversFromMs == null || m.timeRangeUtc.firstEventMs <= query.coversFromMs) &&
+            (query.coversToMs == null || m.timeRangeUtc.lastEventMs >= query.coversToMs) &&
+            (!query.requireVolume || m.capabilities.hasVolume) &&
+            (!query.requireBidAsk || m.capabilities.hasBidAskQuotes) &&
+            (!query.requireAggressorSide || m.capabilities.hasAggressorSide)
+    }
+
+    override fun records(datasetId: String): RecordTable? {
+        if (!DatasetManifest.isValidId(datasetId)) return null
+        val file = File(File(baseDir, datasetId), RECORDS_FILE)
+        if (!file.isFile) return null
+        val table = RecordTable()
+        file.bufferedReader(Charsets.UTF_8).useLines { lines ->
+            lines.drop(1).filter { it.isNotEmpty() }.forEach { table.add(parseRecord(it)) }
+        }
+        return table
+    }
+
+    /**
+     * Bars of a bar-resolution dataset read straight into candles (V5 H02): one pass, one in-memory
+     * copy, no intermediate record table. Rows without OHLC are skipped as in [RecordTable.candles].
+     */
+    fun candles(datasetId: String, expectedRows: Long = 0L): List<Candle>? {
+        if (!DatasetManifest.isValidId(datasetId)) return null
+        val file = File(File(baseDir, datasetId), RECORDS_FILE)
+        if (!file.isFile) return null
+        val out = ArrayList<Candle>(expectedRows.coerceIn(16L, Int.MAX_VALUE.toLong() - 8).toInt())
+        val cut = IntArray(6)
+        file.bufferedReader(Charsets.UTF_8, 1 shl 16).useLines { lines ->
+            lines.drop(1).forEach { line ->
+                if (line.isEmpty()) return@forEach
+                var found = 0
+                var from = 0
+                while (found < 6) {
+                    val at = line.indexOf(',', from)
+                    if (at < 0) break
+                    cut[found++] = at
+                    from = at + 1
+                }
+                if (found < 6) return@forEach
+                fun field(k: Int): String = line.substring(cut[k - 1] + 1, cut[k])
+                val open = field(1)
+                if (open.isEmpty()) return@forEach
+                val volume = field(5)
+                out.add(
+                    Candle(
+                        line.substring(0, cut[0]).toLong(), open.toDouble(), field(2).toDouble(), field(3).toDouble(), field(4).toDouble(),
+                        if (volume.isEmpty()) com.fot.core.p23.marketdata.CandleProjection.VOLUME_ABSENT_PLACEHOLDER else volume.toDouble(),
+                    ),
+                )
+            }
+        }
+        return out
+    }
+
+    /** True when [datasetId] was moved to quarantine (it then no longer resolves). */
+    fun isQuarantined(datasetId: String): Boolean =
+        DatasetManifest.isValidId(datasetId) && quarantineDir.listFiles { f -> f.name.startsWith("$datasetId-") }.orEmpty().isNotEmpty()
+
+    override fun quarantine(datasetId: String, reason: String): QuarantineResult = synchronized(lock) {
+        if (!DatasetManifest.isValidId(datasetId)) return QuarantineResult.Refused("INVALID_ID", "Dataset id is not valid.")
+        val dir = File(baseDir, datasetId)
+        if (!dir.isDirectory) return QuarantineResult.Refused("NOT_FOUND", "No dataset $datasetId.")
+        if (isCited(datasetId)) return QuarantineResult.Refused("CITED", "Dataset $datasetId is cited by an experiment and cannot be removed.")
+        quarantineDir.mkdirs()
+        val target = File(quarantineDir, "$datasetId-${nowMs()}")
+        return try {
+            Files.move(dir.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE)
+            audit("QUARANTINE", datasetId, reason.replace('\n', ' ').take(500))
+            QuarantineResult.Quarantined(target.name)
+        } catch (e: Exception) {
+            QuarantineResult.Refused("STORAGE_ERROR", "Quarantine move failed: ${e.javaClass.simpleName}.")
+        }
+    }
+
+    fun auditLines(): List<String> = if (auditFile.isFile) auditFile.readLines(Charsets.UTF_8) else emptyList()
+
+    private fun audit(action: String, datasetId: String, detail: String) {
+        auditFile.appendText("${nowMs()}|$action|$datasetId|$detail\n", Charsets.UTF_8)
+    }
+
+    private fun writeRecords(file: File, records: RecordTable) {
+        FileOutputStream(file).use { fos ->
+            val w = BufferedWriter(OutputStreamWriter(fos, Charsets.UTF_8), 1 shl 16)
+            w.write(RECORDS_HEADER)
+            w.write("\n")
+            val sb = StringBuilder(128)
+            for (i in 0 until records.size) {
+                sb.setLength(0)
+                sb.append(records.timestamp(i))
+                for (c in 0 until RecordTable.COLUMN_COUNT) {
+                    sb.append(',')
+                    records.value(i, c)?.let { sb.append(it.toString()) }
+                }
+                sb.append(',')
+                records.sideAt(i)?.let { sb.append(it) }
+                sb.append('\n')
+                w.write(sb.toString())
+            }
+            w.flush()
+            fos.fd.sync()
+        }
+    }
+
+    private fun parseRecord(line: String): DatasetRecord {
+        val p = line.split(',')
+        fun d(i: Int): Double? = p.getOrNull(i)?.takeIf { it.isNotEmpty() }?.toDouble()
+        return DatasetRecord(
+            timestampMs = p[0].toLong(), open = d(1), high = d(2), low = d(3), close = d(4), volume = d(5),
+            bid = d(6), ask = d(7), price = d(8), size = d(9), side = p.getOrNull(10)?.takeIf { it.isNotEmpty() },
+        )
+    }
+
+    companion object {
+        const val LAYOUT_VERSION = "v1"
+        const val MANIFEST_FILE = "manifest.json"
+        const val RECORDS_FILE = "records.csv"
+        const val RECORDS_HEADER = "t,open,high,low,close,volume,bid,ask,price,size,side"
+        private const val STAGING_PREFIX = ".staging-"
+    }
+}

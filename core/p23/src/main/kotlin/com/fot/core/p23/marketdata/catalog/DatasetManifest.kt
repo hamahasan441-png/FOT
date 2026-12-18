@@ -1,0 +1,128 @@
+package com.fot.core.p23.marketdata.catalog
+
+import com.fot.core.model.AssetClass
+import com.fot.core.model.Timeframe
+import com.fot.core.p23.marketdata.CanonicalEventKind
+import com.fot.core.p23.marketdata.SeriesQualityReport
+import kotlinx.serialization.Serializable
+
+/** Licence assertion recorded with every dataset. Stored as given; never interpreted as a permission. */
+@Serializable
+enum class DatasetLicence(val label: String) {
+    USER_ASSERTED_LICENSED("Licensed (asserted by the owner)"),
+    PUBLIC_TERMS("Public terms"),
+    UNKNOWN("Licence unknown"),
+}
+
+/** What a dataset's volume column means (`07 §2.1`). */
+@Serializable
+enum class DatasetVolumeSemantics(val label: String) {
+    EXCHANGE("Exchange-reported volume"),
+    TICK_COUNT("Tick count (not traded volume)"),
+    SYNTHETIC("Synthetic volume (not market volume)"),
+    UNKNOWN("Volume of unknown meaning"),
+    ABSENT("No volume in source"),
+}
+
+@Serializable
+data class DatasetCapabilities(
+    val hasVolume: Boolean,
+    val hasAggressorSide: Boolean,
+    val hasBookDepth: Boolean,
+    val hasTradeIds: Boolean,
+    val hasBidAskQuotes: Boolean,
+)
+
+/** Bar timeframe, or `null` for event-level (quote or trade) data. */
+@Serializable
+data class DatasetResolution(val timeframe: Timeframe?) {
+    val label: String get() = timeframe?.label ?: "EVENT"
+}
+
+@Serializable
+data class TimeRangeUtc(val firstEventMs: Long, val lastEventMs: Long)
+
+/** One rejected input row; the first [DatasetManifest.MAX_ROW_ERRORS] are kept. */
+@Serializable
+data class RowError(val line: Long, val code: String, val message: String)
+
+/** Provenance read from a Dukascopy `IngestManifest` sidecar, recorded as supplied (not re-verified). */
+@Serializable
+data class SourceManifestInfo(
+    val provider: String,
+    val licenseStatus: String,
+    val status: String,
+    val checksumSha256: String?,
+    val rows: Long,
+    val note: String = "Values copied from the ingestor manifest; the checksum covers the ingestor's normalized records and is not re-verified against this CSV.",
+)
+
+/**
+ * Immutable record of one imported dataset (V5 H01, `07 §2.1`). Content-addressed: the same
+ * normalized records for the same instrument and resolution always get the same [datasetId].
+ */
+@Serializable
+data class DatasetManifest(
+    val datasetId: String,
+    val fingerprint: String,
+    val source: String,
+    val licence: DatasetLicence,
+    val licenceText: String,
+    val instrument: String,
+    val assetClass: AssetClass,
+    val venue: String,
+    val eventKinds: Set<CanonicalEventKind>,
+    val resolution: DatasetResolution,
+    val timeRangeUtc: TimeRangeUtc,
+    val timezoneOfSession: String,
+    val volumeSemantics: DatasetVolumeSemantics,
+    val capabilities: DatasetCapabilities,
+    val qualityReport: SeriesQualityReport,
+    val recordCount: Long,
+    val rejectedRowCount: Long,
+    val rowErrorsSample: List<RowError>,
+    val ignoredColumns: List<String>,
+    val sourceManifest: SourceManifestInfo? = null,
+    val ingestorVersion: String,
+    val importedAtUtc: Long,
+    val isSynthetic: Boolean,
+    val schemaVersion: Int = SCHEMA_VERSION,
+) {
+    /** Visible flag for datasets whose licence is unknown (findings are capped at tier 4 by R03). */
+    val licenceWarning: String?
+        get() = if (licence == DatasetLicence.UNKNOWN) LICENCE_UNKNOWN_FLAG else null
+
+    companion object {
+        const val SCHEMA_VERSION = 1
+        const val MAX_ROW_ERRORS = 100
+        const val INGESTOR_VERSION = "fot-csv-importer-1.0.0"
+        const val LICENCE_UNKNOWN_FLAG = "Licence unknown: findings capped at tier 4"
+        private val ID_PATTERN = Regex("^ds-[0-9a-f]{16,64}$")
+
+        /** Dataset IDs are validated before any file access (no path traversal). */
+        fun isValidId(id: String): Boolean = ID_PATTERN.matches(id)
+    }
+}
+
+/** Result of an import. Failures write nothing to the catalog. */
+sealed interface ImportResult {
+    data class Success(val manifest: DatasetManifest, val deduplicated: Boolean) : ImportResult
+    data class Rejected(val code: String, val message: String, val rowErrors: List<RowError> = emptyList()) : ImportResult
+}
+
+/** One normalized record. Missing fields stay null; nothing is filled in. */
+data class DatasetRecord(
+    val timestampMs: Long,
+    val open: Double? = null,
+    val high: Double? = null,
+    val low: Double? = null,
+    val close: Double? = null,
+    val volume: Double? = null,
+    val bid: Double? = null,
+    val ask: Double? = null,
+    val price: Double? = null,
+    val size: Double? = null,
+    val side: String? = null,
+) {
+    val hasOhlc: Boolean get() = open != null && high != null && low != null && close != null
+}

@@ -98,7 +98,7 @@ private fun V4FilterRow(options: List<String>, selected: String, tagPrefix: Stri
 @Composable
 internal fun V4IntelligenceSections(controller: AutonomousController, runAction: (() -> Unit) -> Unit) {
     controller.revision
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
     val report = controller.latestV4Report
     val loop = controller.latestV4LoopReport
     val optimizer = controller.latestV4OptimizerReport
@@ -120,7 +120,7 @@ internal fun V4IntelligenceSections(controller: AutonomousController, runAction:
                     QuantEmpty("No V4 cycle yet. Run the V4 intelligence cycle to execute observation, validation, 9 specialists, independent critic, deterministic Risk Engine, experiment, Run Card, memory and 20-layer trace.")
                 } else {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Cycle ${report.cycleId}", color = colors.primary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                        Text("Cycle ${report.cycleId}", color = colors.accent, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                         FotBadge(report.decision.name, v4DecisionTone(report.decision), modifier = Modifier.testTag("v4_decision_badge"))
                     }
                     QuantRow("Status / final state", "${report.status} · ${report.finalCycleState.name} · synthetic=${report.isSynthetic} · realMoneyExecution=${report.realMoneyExecution}")
@@ -172,7 +172,7 @@ internal fun V4IntelligenceSections(controller: AutonomousController, runAction:
                     QuantRow("Bounds", "maxRuntimeMs=${loop.budgets.maxRuntimeMs} · cancelled=${loop.cancelled} · timedOut=${loop.timedOut} · autoPromotionApplied=${loop.autoPromotionApplied}")
                     loop.outcomes.take(6).forEach { o ->
                         Text("${o.hypothesisId}: ${o.action} · verdict=${o.verdict ?: "n/a"} · critic=${o.criticVerdict ?: "n/a"} · risk=${o.riskState ?: "n/a"} · ${o.memoryReference ?: "no memory"}", style = MaterialTheme.typography.bodySmall, color = colors.textSecondary, fontSize = 9.sp)
-                        o.error?.let { err -> Text(err, style = MaterialTheme.typography.bodySmall, color = colors.danger, fontSize = 9.sp) }
+                        o.error?.let { err -> Text(err, style = MaterialTheme.typography.bodySmall, color = colors.negative, fontSize = 9.sp) }
                     }
                     if (loop.followUpQuestions.isNotEmpty()) {
                         Text("Follow-up questions (recorded, not auto-executed)", color = colors.textSecondary, fontSize = 9.sp, fontWeight = FontWeight.SemiBold)
@@ -251,7 +251,7 @@ internal fun V4IntelligenceSections(controller: AutonomousController, runAction:
                                 if (layer.evidenceRefs.isNotEmpty()) Text("evidence=${layer.evidenceRefs.joinToString()}", style = MaterialTheme.typography.bodySmall, color = colors.textMuted, fontSize = 8.sp)
                                 if (layer.warnings.isNotEmpty()) QuantBullets(layer.warnings.take(3), colors.warning)
                                 if (layer.invalidation.isNotEmpty()) Text("invalidation=${layer.invalidation.joinToString(" | ")}", style = MaterialTheme.typography.bodySmall, color = colors.textMuted, fontSize = 8.sp)
-                                if (layer.errorDetails.isNotEmpty()) QuantBullets(layer.errorDetails.take(2), colors.danger)
+                                if (layer.errorDetails.isNotEmpty()) QuantBullets(layer.errorDetails.take(2), colors.negative)
                             }
                         }
                     }
@@ -295,7 +295,7 @@ internal fun V4IntelligenceSections(controller: AutonomousController, runAction:
                                 Text("Inputs=${specialist.inputReferences.joinToString().take(160).ifBlank { "none" }} · outputs=${specialist.outputReferences.joinToString().take(120).ifBlank { "none" }}", style = MaterialTheme.typography.bodySmall, color = colors.textMuted, fontSize = 8.sp)
                                 Text("Evidence=${specialist.evidenceRefs.joinToString().ifBlank { "none" }} · audit=${specialist.toolAuditIds.joinToString().ifBlank { "none" }}", style = MaterialTheme.typography.bodySmall, color = colors.textMuted, fontSize = 8.sp)
                                 Text("Started=${specialist.startedAtMs} · completed=${specialist.completedAtMs ?: "n/a"} · durationMs=${specialist.durationMs ?: "n/a"}", style = MaterialTheme.typography.bodySmall, color = colors.textMuted, fontSize = 8.sp)
-                                if (specialist.errorState != null) Text("Error state: ${specialist.errorState}", style = MaterialTheme.typography.bodySmall, color = colors.danger, fontSize = 9.sp)
+                                if (specialist.errorState != null) Text("Error state: ${specialist.errorState}", style = MaterialTheme.typography.bodySmall, color = colors.negative, fontSize = 9.sp)
                                 if (specialist.notes.isNotEmpty()) Text("Notes: ${specialist.notes.joinToString(" | ").take(220)}", style = MaterialTheme.typography.bodySmall, color = colors.textMuted, fontSize = 8.sp)
                             }
                         }
@@ -325,10 +325,10 @@ internal fun V4IntelligenceSections(controller: AutonomousController, runAction:
                         } ?: QuantEmpty("No valid best candidate from bounded optimizer.")
                         optimizer.candidates.forEach { c ->
                             Text("valueAreaPct=${fmt(c.parameterValue)} · ${c.status} · trades=${c.tradeCount ?: "n/a"} · netReturn%=${fmt(c.netReturnPct)} · expectancyR=${fmt(c.expectancyR, 3)} · maxDD%=${fmt(c.maxDrawdownPct)} · PF=${fmt(c.profitFactor)} · objective=${fmt(c.objectiveValue, 3)}", style = MaterialTheme.typography.bodySmall, color = colors.textSecondary, fontSize = 9.sp)
-                            c.error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = colors.danger, fontSize = 8.sp) }
+                            c.error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = colors.negative, fontSize = 8.sp) }
                         }
                         Text(optimizer.note, style = MaterialTheme.typography.bodySmall, color = colors.textMuted, fontSize = 8.sp)
-                        QuantBullets(optimizer.errors, colors.danger)
+                        QuantBullets(optimizer.errors, colors.negative)
                     }
                 } else {
                     QuantEmpty("No bounded optimizer report yet. Optimization accepts approved valueAreaPct only and creates no version until you explicitly request an immutable draft candidate.")
@@ -438,7 +438,7 @@ internal fun V4IntelligenceSections(controller: AutonomousController, runAction:
                     entries.forEachIndexed { index, entry ->
                         Column(Modifier.fillMaxWidth().padding(vertical = 3.dp).testTag("v4_memory_entry_$index")) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text("${entry.category.name} · ${entry.id}", color = colors.textPrimary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                                Text("${entry.category.name} · ${entry.tier?.let { "${it.name.take(2)} ${it.displayName}" } ?: "no tier"}${if (entry.isInvalidated) " · INVALIDATED" else ""} · ${entry.id}", color = colors.textPrimary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                                 FotBadge(entry.verificationState.ifBlank { "UNVERIFIED_METADATA" }, if (entry.verificationState.contains("VERIFIED")) FotTone.BULL else FotTone.NEUTRAL)
                             }
                             Text(entry.statement, style = MaterialTheme.typography.bodySmall, color = colors.textPrimary, fontSize = 9.sp)
@@ -470,7 +470,7 @@ internal fun V4IntelligenceSections(controller: AutonomousController, runAction:
                     QuantRow("Comparison status", market?.let { "V4=${it.profileComparisonStatus.name} · ProfileAB=${snap?.comparison?.status ?: "n/a"}" } ?: "not evaluated")
                     QuantRow("Confluence (uncalibrated diagnostic)", "score=${fmt(flow?.profileConfluenceScore ?: snap?.comparison?.confluenceScore, 3)} · divergencePct=${fmt(flow?.profileDivergencePct)} · valueAreaOverlapPct=${fmt(flow?.profileValueAreaOverlapPct)}")
                     QuantRow("Selected window", snap?.comparison?.selectedWindowId ?: "n/a")
-                    Text("Profile A — ${market?.profileASummary?.take(120) ?: "active/developing"}".take(180), color = colors.primary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Profile A — ${market?.profileASummary?.take(120) ?: "active/developing"}".take(180), color = colors.accent, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
                     val profileA = snap?.profileA
                     val profileB = snap?.profileB
                     if (profileA != null) {
@@ -481,7 +481,7 @@ internal fun V4IntelligenceSections(controller: AutonomousController, runAction:
                     } else {
                         QuantEmpty("Profile A unavailable at this step.")
                     }
-                    Text("Profile B — ${market?.profileBSummary?.take(120) ?: "adaptive composite"}".take(180), color = colors.primary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Profile B — ${market?.profileBSummary?.take(120) ?: "adaptive composite"}".take(180), color = colors.accent, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
                     if (profileB != null) {
                         val p = profileB
                         QuantRow("Profile B levels", "window=${p.windowLabel} · POC=${p.poc} · VAH=${p.vah} · VAL=${p.valLevel} · HVN=${p.hvn.size} · LVN=${p.lvn.size} · volume=${p.totalVolume} · approx=${p.approximation}")

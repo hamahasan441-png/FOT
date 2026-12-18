@@ -1,6 +1,11 @@
 package com.fot.core.autonomous.research
 
 import com.fot.core.autonomous.execution.BacktestLabEngine
+import com.fot.core.autonomous.execution.DatasetProvenance
+import com.fot.core.autonomous.execution.DslSignalModel
+import com.fot.core.autonomous.execution.LookAheadViolation
+import com.fot.core.autonomous.execution.PointInTimeGuard
+import com.fot.core.autonomous.execution.SignalModel
 import com.fot.core.autonomous.execution.BacktestLabExporter
 import com.fot.core.autonomous.execution.BacktestLabReport
 import com.fot.core.autonomous.execution.BacktestLabRequest
@@ -631,6 +636,10 @@ data class HypothesisResearchContext(
         monteCarloSeed = 20261216L,
     ),
     val generatedAtEpochMs: Long = 0L,
+    /** V5 H02: provenance of [primarySeries]. Null on the legacy path: derived from the series. */
+    val primaryProvenance: DatasetProvenance? = null,
+    /** V5 H02: custom signal model for every strategy in the experiment (default: each strategy's DSL). */
+    val signalModel: SignalModel? = null,
 )
 
 data class ExperimentRunOutcome(
@@ -697,7 +706,7 @@ class HypothesisEngine(
     fun runExperiment(hypothesis: Hypothesis, context: HypothesisResearchContext): ExperimentRunOutcome {
         val template = HypothesisTemplates.byId(hypothesis.templateId)
             ?: return recordFailure(hypothesis, templateId = hypothesis.templateId, context = context, message = "Unknown hypothesis template '${hypothesis.templateId}'")
-        val primaryFp = BacktestLabEngine.fingerprintCandles(context.primarySeries.candles)
+        val primaryFp = BacktestLabEngine.fingerprintSeries(context.primarySeries)
         val datasets = buildDatasets(template, context)
         val strategyMaterial = candidateStrategyMaterial(template)
         val datasetMaterial = datasets.joinToString("|") { "${it.timeframeLabel}:${it.dataFingerprint}" }
@@ -708,6 +717,13 @@ class HypothesisEngine(
         val experimentId = "${hypothesis.plannedExperimentId}-${primaryFp.take(8)}-${configFingerprint.take(8)}"
         val reproducibleRef = "exp://$experimentId?engine=${SharedExecutionResult.ENGINE_VERSION}&config=${configFingerprint.take(16)}&data=${primaryFp.take(16)}"
         val deterministicCreatedAt = if (hypothesis.createdAtEpochMs > 0L) hypothesis.createdAtEpochMs else if (context.generatedAtEpochMs > 0L) context.generatedAtEpochMs else clock()
+
+        // V5 H02: check every strategy's signal model for look-ahead before anything runs; abort and record it.
+        for (strategy in candidateStrategies(template)) {
+            val model = context.signalModel ?: DslSignalModel(strategy)
+            val violation = PointInTimeGuard.verify(model, context.primarySeries.candles, 50, context.primarySeries.candles.lastIndex) ?: continue
+            return recordLookAheadAbort(hypothesis, template, context, experimentId, reproducibleRef, deterministicCreatedAt, datasets, strategy, violation)
+        }
 
         val eval = runCatching { evaluate(template, context) }.getOrElse { error ->
             EvalOutcome(
@@ -782,6 +798,82 @@ class HypothesisEngine(
         return ExperimentRunOutcome(stored, result, appendedNewRecord = isNew, wasAlreadyRecorded = existed)
     }
 
+    private fun recordLookAheadAbort(
+        hypothesis: Hypothesis,
+        template: HypothesisTemplate,
+        context: HypothesisResearchContext,
+        experimentId: String,
+        reproducibleRef: String,
+        createdAt: Long,
+        datasets: List<ExperimentDatasetRef>,
+        strategy: StrategyDefinition,
+        violation: LookAheadViolation,
+    ): ExperimentRunOutcome {
+        val message = "Experiment aborted before any run for strategy ${strategy.id} v${strategy.version}: ${violation.message}"
+        val record = ExperimentRecord(
+            experimentId = "$experimentId-lookahead",
+            hypothesisId = hypothesis.id,
+            templateId = template.templateId,
+            experimentType = "ABORTED_${PointInTimeGuard.LOOK_AHEAD_DETECTED}",
+            reproducibleRef = reproducibleRef,
+            createdAtEpochMs = createdAt,
+            datasets = datasets,
+            strategyConfigurations = strategyConfigurationLines(template),
+            templateConfigurations = template.templateConfigurations,
+            baselineComparison = template.baselineComparison,
+            testingMethodology = template.methodology,
+            acceptanceCriteria = template.acceptanceCriteria,
+            rejectionCriteria = template.rejectionCriteria,
+            acceptanceChecks = template.acceptanceCriteria.map { CriterionCheck(it, false, "Not evaluated: look-ahead detected.", "ACCEPTANCE") },
+            rejectionChecks = template.rejectionCriteria.map { CriterionCheck(it, false, "Not evaluated: look-ahead detected.", "REJECTION") },
+            verdict = HypothesisVerdict.INCONCLUSIVE.name,
+            summary = message,
+            metrics = emptyMap(),
+            baselineDetail = "Not evaluated.",
+            candidateDetail = "Not evaluated.",
+            oosDetail = "Not evaluated.",
+            alternativeExplanations = emptyList(),
+            limitations = listOf(message),
+            syntheticResearchOnly = context.primarySeries.isSynthetic,
+        )
+        val append = experimentStore.append(record)
+        val stored = when (append) {
+            is ExperimentAppendResult.Ok -> append.record
+            is ExperimentAppendResult.AlreadyExists -> append.existing
+            is ExperimentAppendResult.Rejected -> record
+        }
+        val result = HypothesisResult(
+            hypothesisId = hypothesis.id,
+            experimentId = stored.experimentId,
+            verdict = HypothesisVerdict.INCONCLUSIVE.name,
+            summary = message,
+            metrics = emptyMap(),
+            acceptanceChecks = stored.acceptanceChecks,
+            rejectionChecks = stored.rejectionChecks,
+            evidenceExperimentIds = listOf(stored.experimentId),
+            alternativeExplanations = emptyList(),
+            limitations = stored.limitations + if (append is ExperimentAppendResult.Rejected) listOf("Experiment store rejected append: ${append.message}") else emptyList(),
+            remainingUncertainty = listOf("No evidence was produced: the signal model read future bars."),
+            reproducibleExperimentRef = reproducibleRef,
+            completedAtEpochMs = stored.createdAtEpochMs,
+            syntheticResearchOnly = context.primarySeries.isSynthetic,
+        )
+        return ExperimentRunOutcome(stored, result, appendedNewRecord = append is ExperimentAppendResult.Ok, wasAlreadyRecorded = append is ExperimentAppendResult.AlreadyExists)
+    }
+
+    private fun candidateStrategies(template: HypothesisTemplate): List<StrategyDefinition> {
+        val base = ResearchStrategyFactory.baseTrend()
+        return when (template.kind) {
+            EvaluationKind.FILTER_COMPARISON -> listOf(base, ResearchStrategyFactory.withFilter(base, template.filterKey))
+            EvaluationKind.STOP_MODEL_COMPARISON -> listOf(base, ResearchStrategyFactory.stopModelCandidate(base))
+            EvaluationKind.POSITION_MANAGEMENT_COMPARISON -> listOf(base)
+            EvaluationKind.TEMPLATE_REGIME_COMPARISON -> listOf(ResearchStrategyFactory.quantTemplateBaseline(), ResearchStrategyFactory.ictTemplateCandidate())
+            EvaluationKind.TIMEFRAME_COMPARISON -> listOf(base)
+            EvaluationKind.WFO_STRATEGY_COMPARISON -> listOf(base, ResearchStrategyFactory.structureMomentumCandidate())
+            EvaluationKind.LOSS_REGIME_DIAGNOSTIC -> listOf(base)
+        }
+    }
+
     private fun candidateStrategyMaterial(template: HypothesisTemplate): String {
         val base = ResearchStrategyFactory.baseTrend()
         val strategies: List<StrategyDefinition> = when (template.kind) {
@@ -820,7 +912,8 @@ class HypothesisEngine(
                 feedLabel = series.feedLabel,
                 isSynthetic = series.isSynthetic,
                 candleCount = series.candles.size,
-                dataFingerprint = BacktestLabEngine.fingerprintCandles(series.candles),
+                dataFingerprint = BacktestLabEngine.fingerprintSeries(series),
+                provenance = if (series === context.primarySeries) context.primaryProvenance else null,
             )
             if (out.none { it.symbol == ref.symbol && it.timeframeLabel == ref.timeframeLabel && it.dataFingerprint == ref.dataFingerprint }) out.add(ref)
         }
@@ -954,6 +1047,8 @@ class HypothesisEngine(
             warmUpBars = 50,
             positionManagement = pm,
             generatedAtEpochMs = context.generatedAtEpochMs,
+            provenance = context.primaryProvenance?.takeIf { series === context.primarySeries },
+            signalModel = context.signalModel,
         ),
     )
 
@@ -966,7 +1061,8 @@ class HypothesisEngine(
     ): WalkForwardOptimizationReport {
         val key = sha256(
             label + "|" + json.encodeToString(StrategyDefinition.serializer(), strategy) + "|" +
-                BacktestLabEngine.fingerprintCandles(series.candles) + "|" + pm + "|" + context.costs + "|" + context.wfoConfig + "|" + context.initialEquity,
+                BacktestLabEngine.fingerprintSeries(series) + "|" + pm + "|" + context.costs + "|" + context.wfoConfig + "|" + context.initialEquity +
+                (context.signalModel?.let { "|model=" + System.identityHashCode(it) } ?: ""),
         )
         wfoCache[key]?.let { return it }
         val report = WalkForwardOptimizer.run(
@@ -978,6 +1074,8 @@ class HypothesisEngine(
                 costs = context.costs,
                 positionManagement = pm,
                 generatedAtEpochMs = context.generatedAtEpochMs,
+                provenance = context.primaryProvenance?.takeIf { series === context.primarySeries },
+                signalModel = context.signalModel,
             ),
         )
         wfoCache[key] = report

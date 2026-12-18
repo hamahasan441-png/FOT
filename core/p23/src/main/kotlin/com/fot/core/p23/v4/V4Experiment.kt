@@ -1,5 +1,6 @@
 package com.fot.core.p23.v4
 
+import com.fot.core.autonomous.data.DatasetFingerprint
 import com.fot.core.autonomous.execution.ExecutionCosts
 import com.fot.core.autonomous.execution.MetricsSnapshot
 import com.fot.core.autonomous.execution.SimulatedTrade
@@ -7,7 +8,10 @@ import com.fot.core.p23.quant.InstitutionalReplayDataset
 import com.fot.core.p23.research.VectorBtAdapter
 import com.fot.core.p23.v3.ResearchEvolutionReport
 
-/** Explicit experiment cost model. Missing fields are not defaulted silently in V4 specs. */
+/**
+ * Explicit experiment cost model. Missing fields are not defaulted silently in V4 specs.
+ * Spec wrapper over the canonical [ExecutionCosts] (V5 R01): [toExecutionCosts] is the only path to a fill.
+ */
 data class CostModelV4(
     val spreadTicks: Double?,
     val tickSize: Double?,
@@ -195,7 +199,9 @@ object V4ExperimentIntelligence {
         if (spec.symbols.isNotEmpty() && spec.symbols.none { it.equals(dataset.symbol, ignoreCase = true) }) errors.add("Experiment symbols ${spec.symbols} do not include dataset symbol ${dataset.symbol}.")
         if (spec.timeframe.isNotBlank() && !spec.timeframe.equals(dataset.timeframe.label, ignoreCase = true)) errors.add("Experiment timeframe '${spec.timeframe}' does not match dataset '${dataset.timeframe.label}'.")
         val actualFingerprint = VectorBtAdapter.datasetFingerprint(dataset.series.candles, dataset.timeframe.minutes)
-        if (requireMatchingFingerprint && spec.datasetFingerprint.isNotBlank() && spec.datasetFingerprint != actualFingerprint) {
+        if (requireMatchingFingerprint && spec.datasetFingerprint.isNotBlank() &&
+            !DatasetFingerprint.matches(spec.datasetFingerprint, dataset.series.candles, dataset.timeframe.minutes)
+        ) {
             errors.add("Dataset fingerprint mismatch: spec=${spec.datasetFingerprint.take(16)} actual=${actualFingerprint.take(16)}. Reproducibility requires the exact dataset.")
         }
         if (spec.costModel.isComplete() && !spec.costModel.hasNonZeroCost()) {

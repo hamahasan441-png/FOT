@@ -672,7 +672,19 @@ object FootprintEngine {
             )
         }
         val cutoff = asOfMs ?: Long.MAX_VALUE
-        val usable = bars.filter { it.openTimeMs <= cutoff }.sortedBy { it.openTimeMs }.takeLast(500)
+        val inWindow = bars.filter { it.openTimeMs <= cutoff }
+        val volumeAbsent = inWindow.count { !it.hasRealVolume }
+        if (inWindow.isNotEmpty() && volumeAbsent == inWindow.size) {
+            return FootprintResult(
+                mode = mode, bars = emptyList(), quality = QuantDataQuality.UNAVAILABLE,
+                approximationUsed = true, unavailableFields = setOf("totalVolume", "bidVolume", "askVolume", "aggressorSide", "delta", "imbalance"),
+                warnings = listOf(VOLUME_ABSENT_WARNING),
+                inputEventCount = bars.size, acceptedEventCount = 0, duplicateCount = 0, outOfOrderCount = 0,
+                lateCount = 0, invalidCount = 0, unknownSideCount = 0, sequenceGapCount = 0,
+                reconnectionEvents = 0, settings = settings, computedAtMs = asOfMs ?: 0L,
+            )
+        }
+        val usable = inWindow.filter { it.hasRealVolume }.sortedBy { it.openTimeMs }.takeLast(500)
         val out = usable.map { b ->
             val lowTick = QuantMath.floorToTick(b.low, settings.tickSize)
             val highTick = ceilToTick(b.high, settings.tickSize)

@@ -75,7 +75,7 @@ fun RiskDashboardScreen(
     onBack: (() -> Unit)? = null,
     onRetry: () -> Unit = {},
 ) {
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
     var tableView by remember { mutableStateOf(false) }
     val cells = listOf(
         RiskCell("EUR/USD", "FX · USD", "$4,860 notional (fixture)", RiskVerdict.PASS),
@@ -243,7 +243,7 @@ fun RiskDashboardScreen(
 
 @Composable
 private fun LimitRow(label: String, detail: String, usage: String, fraction: Float, tone: FotTone) {
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
     Column {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(label, style = MaterialTheme.typography.titleSmall, color = colors.textPrimary, modifier = Modifier.weight(1f))
@@ -259,8 +259,8 @@ private fun LimitRow(label: String, detail: String, usage: String, fraction: Flo
 @Composable
 private fun FeedRow(id: String, text: String, verdict: RiskVerdict) {
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 2.dp)) {
-        Text(id, style = FotTextStyles.numericSmall, color = FotTheme.colors.primary, modifier = Modifier.width(92.dp))
-        Text(text, style = MaterialTheme.typography.bodySmall, color = FotTheme.colors.textSecondary, modifier = Modifier.weight(1f))
+        Text(id, style = FotTextStyles.numericSmall, color = FotTheme.tokens.colors.accent, modifier = Modifier.width(92.dp))
+        Text(text, style = MaterialTheme.typography.bodySmall, color = FotTheme.tokens.colors.textSecondary, modifier = Modifier.weight(1f))
         Spacer(Modifier.width(4.dp))
         RiskVerdictBadge(verdict)
     }
@@ -275,7 +275,7 @@ fun LearningMemoryScreen(
     state: FotDataState = FotDataState.CONTENT,
     onBack: (() -> Unit)? = null,
 ) {
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
     var tabIndex by remember { mutableStateOf(0) }
     val tabs = listOf("Memory", "Experiments", "Decision quality")
 
@@ -351,7 +351,7 @@ fun LearningMemoryScreen(
 
 @Composable
 private fun MemoryRecordCard(title: String, kind: String, provenance: String, support: String) {
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
     FotCard(padding = FotSpacing.sm) {
         Column {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -378,7 +378,7 @@ fun DecisionReplayScreen(
     state: FotDataState = FotDataState.CONTENT,
     onBack: (() -> Unit)? = null,
 ) {
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
     val signal = SyntheticFixtures.signal("SIG-DEMO-001")
     val steps = listOf(
         "00:00 UTC" to "Context snapshot sealed (fixture) — candles, feed freshness, instrument metadata",
@@ -407,7 +407,7 @@ fun DecisionReplayScreen(
         FotCard(modifier = Modifier.testTag("replay_asof_banner")) {
             Column {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("AS-OF CUTOFF", style = MaterialTheme.typography.labelSmall, color = colors.primary)
+                    Text("AS-OF CUTOFF", style = MaterialTheme.typography.labelSmall, color = colors.accent)
                     Spacer(Modifier.weight(1f))
                     FotBadge("INTEGRITY NOT VERIFIED", FotTone.UNKNOWN)
                 }
@@ -435,14 +435,14 @@ fun DecisionReplayScreen(
                     Surface(
                         onClick = { stepIndex = index },
                         modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp).testTag("replay_step_$index"),
-                        color = if (selected) colors.primary.copy(alpha = 0.12f) else Color.Transparent,
+                        color = if (selected) colors.accent.copy(alpha = 0.12f) else Color.Transparent,
                         shape = RoundedCornerShape(FotRadii.control),
-                        border = BorderStroke(1.dp, if (selected) colors.primary.copy(alpha = 0.5f) else colors.borderSubtle),
+                        border = BorderStroke(1.dp, if (selected) colors.accent.copy(alpha = 0.5f) else colors.borderSubtle),
                     ) {
                         Row(modifier = Modifier.padding(FotSpacing.xs), verticalAlignment = Alignment.Top) {
-                            Text("${index + 1}", style = FotTextStyles.numericSmall, color = colors.primary, modifier = Modifier.width(18.dp))
+                            Text("${index + 1}", style = FotTextStyles.numericSmall, color = colors.accent, modifier = Modifier.width(18.dp))
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(time, style = MaterialTheme.typography.labelSmall, color = colors.primary)
+                                Text(time, style = MaterialTheme.typography.labelSmall, color = colors.accent)
                                 Text(detail, style = MaterialTheme.typography.bodySmall, color = if (selected) colors.textPrimary else colors.textSecondary)
                             }
                             if (selected) FotBadge("VIEWING", FotTone.PRIMARY)

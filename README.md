@@ -183,3 +183,5 @@ V5 audits the whole product (four navigation shells, two token systems, research
 | G01 delivery record (visual regression gate) | [fot-v5/delivery/G01_VISUAL_REGRESSION_GATE.md](fot-v5/delivery/G01_VISUAL_REGRESSION_GATE.md) |
 | G02 delivery record and evidence (performance measurement harness) | [fot-v5/delivery/G02_PERFORMANCE_HARNESS.md](fot-v5/delivery/G02_PERFORMANCE_HARNESS.md) · [fot-v5/delivery/evidence/G02/](fot-v5/delivery/evidence/G02/) |
 | Contrast checker | `python3 tools/v5/contrast_check.py` |
+
+**Importing a historical file (V5 H01):** Research → Data → "Import historical file". Choose the licence and data kind (both required, no default), then pick a CSV (timestamp + OHLC, optional volume; or bid/ask quotes; or trades). The import is checked, quality-reported, fingerprinted and stored under the app's private `files/fot/datasets/v1/`. Re-importing the same content returns the existing dataset. See [fot-v5/delivery/H01_EVIDENCE.md](fot-v5/delivery/H01_EVIDENCE.md).

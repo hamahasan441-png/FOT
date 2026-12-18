@@ -75,7 +75,7 @@ fun FotBottomBar(
     onNavigate: (FotTopDestination) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
     val items = listOf(
         FotTopDestination.DASHBOARD,
         FotTopDestination.WORKSPACE,
@@ -112,14 +112,14 @@ fun FotBottomBar(
                     Icon(
                         imageVector = item.icon,
                         contentDescription = null,
-                        tint = if (isSelected) colors.primary else colors.textSecondary,
+                        tint = if (isSelected) colors.accent else colors.textSecondary,
                         modifier = Modifier.size(22.dp),
                     )
                     Spacer(Modifier.height(2.dp))
                     Text(
                         text = item.label,
                         style = MaterialTheme.typography.labelSmall,
-                        color = if (isSelected) colors.primary else colors.textSecondary,
+                        color = if (isSelected) colors.accent else colors.textSecondary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -139,7 +139,7 @@ fun FotNavRail(
     onNavigate: (FotTopDestination) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
     val items = listOf(
         FotTopDestination.DASHBOARD,
         FotTopDestination.WORKSPACE,
@@ -179,7 +179,7 @@ fun FotNavRail(
                         modifier = Modifier
                             .size(width = 40.dp, height = 26.dp)
                             .background(
-                                if (isSelected) colors.primary.copy(alpha = 0.16f) else Color.Transparent,
+                                if (isSelected) colors.accent.copy(alpha = 0.16f) else Color.Transparent,
                                 RoundedCornerShape(percent = 50),
                             ),
                         contentAlignment = Alignment.Center,
@@ -187,7 +187,7 @@ fun FotNavRail(
                         Icon(
                             imageVector = item.icon,
                             contentDescription = null,
-                            tint = if (isSelected) colors.primary else colors.textSecondary,
+                            tint = if (isSelected) colors.accent else colors.textSecondary,
                             modifier = Modifier.size(20.dp),
                         )
                     }
@@ -195,7 +195,7 @@ fun FotNavRail(
                     Text(
                         text = item.label,
                         style = MaterialTheme.typography.labelSmall,
-                        color = if (isSelected) colors.primary else colors.textSecondary,
+                        color = if (isSelected) colors.accent else colors.textSecondary,
                         maxLines = 1,
                     )
                 }
@@ -213,7 +213,7 @@ fun FotScreenHeader(
     onBack: (() -> Unit)? = null,
     actions: (@Composable () -> Unit)? = null,
 ) {
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
     Row(
         modifier = modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -269,7 +269,7 @@ fun FotScreenScaffold(
     statusInset: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
     Column(
         modifier = modifier
             .fillMaxWidth()

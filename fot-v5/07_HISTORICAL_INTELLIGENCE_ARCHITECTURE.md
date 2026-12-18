@@ -70,6 +70,15 @@ Every dataset is immutable once registered. Its manifest is the provenance recor
 - Size bound: streamed import, bounded memory; reject over a configurable maximum with a typed error.
 - No network fetching in H01.
 
+### 2.3 Point-in-time access (as built, V5 H02)
+
+- **One access path.** `DatasetSource` (`core/autonomous/.../execution/DatasetSource.kt`, serializable) is `Catalog(datasetId, fromMs?, toMs?)` or `Synthetic(seed, label, …)`. `DatasetSourceResolver` turns it into a `ResolvedDataset(series, provenance)` or a typed `Unavailable(code, message)`: `INVALID_DATASET_ID`, `INVALID_SOURCE`, `DATASET_UNAVAILABLE`, `DATASET_QUARANTINED`, `RANGE_OUTSIDE_DATASET`, `CATALOG_NOT_CONFIGURED`. Dataset IDs are validated before any file access. A catalog source never falls back to synthetic data.
+- **Catalog bridge.** `CatalogSeriesProvider` (`core/p23/.../catalog/DatasetAdapters.kt`) reads bars with one streaming pass and one in-memory copy (`FileDatasetCatalog.candles`). Event-level datasets are not bar series (tick replay is H03). A ranged source keeps the dataset ID and recomputes the v2 fingerprint over the window.
+- **Provenance.** `DatasetProvenance(datasetId, name, fingerprintVersion, fingerprint, licence, isSynthetic, source)` is recorded by `BacktestLabReport` and its `ReproducibilityRecord`, `WalkForwardOptimizationReport`, `ExperimentDatasetRef` (ExperimentStore schema 2), `ResearchRunManifest`, `ResearchDataset` and Run Cards. All new fields are nullable. Records written before H02 keep their hashes (`explicitNulls = false`) and derive provenance from what they stored (`synthetic:<feedId>` / `uncataloged:<feedId>`).
+- **Look-ahead guard.** `PointInTimeGuard` re-runs the signal model on prefixes `0..i` at sampled bars and compares each decision with the full-series decision. A mismatch aborts the run with `LOOK_AHEAD_DETECTED`. It runs in `SharedExecutionEngine` (and so Backtest Lab and Replay), up front in walk-forward and the Hypothesis engine (which appends an `ABORTED_LOOK_AHEAD_DETECTED` record), and in Institutional research. `FotApplication` enables it only in debug builds.
+- **Legacy path.** Engines still accept a bare `MarketSeries`; they derive provenance from it. Config hashes of runs on the shared chart series are unchanged.
+- **UI.** One dataset picker (`feature/autonomous/DatasetPicker.kt`) serves Backtest Lab, walk-forward and dataset replay: a bottom sheet on Compact widths, inline otherwise. Report headers show dataset name, ID, fingerprint prefix, licence and SYNTHETIC badges.
+
 ## 3. Knowledge Ledger (R03)
 
 ### 3.1 Tiers
@@ -96,6 +105,15 @@ Every dataset is immutable once registered. Its manifest is the provenance recor
 ### 3.3 Storage
 
 The ledger is a schema-versioned extension of the existing research memory (`RunCards.kt` memory store), not a new store: add `tier`, `datasetIds`, `transitions[]`, `invalidations[]`. The migration keeps every existing record and logs counts before and after (exit gate: count parity).
+
+### 3.4 As built (V5 R03)
+
+Refinements made while implementing, recorded here so later packages build on them:
+- Evidence ID prefixes: a move into T4 cites `experiment:` and `runcard:` IDs; a move into T5 cites `wfo:` and `r02:` IDs (R02 `StatVerdict` references). `IntegrityGuardian.verifyResearchEvidence` checks the T4 link against the Run Card.
+- A claim is *invalidated* while its latest event is an invalidation. A later transition with new evidence re-opens it; the invalidation stays in the history.
+- Every transition, invalidation and observation is one SHA-256 chained event (`KnowledgeChain`, genesis `GENESIS:<claimId>`). A broken chain puts the ledger on an integrity hold that only a named human reviewer clears; the broken claim itself stays blocked.
+- The legacy `ResearchMemoryStore.record()` path assigns a tier from the category but never above T4; only ledger transitions reach T5.
+- Storage: payload `ResearchMemoryFile.schemaVersion` 2. The file envelope (`P23JsonStore`) stays at version 1, because an older envelope is treated as corrupt. Before migrating, the v1 file is copied to `<name>.v1-before-ledger`.
 
 ## 4. Research Protocol Orchestrator (R04)
 

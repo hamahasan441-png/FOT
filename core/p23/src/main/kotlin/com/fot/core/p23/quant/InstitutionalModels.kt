@@ -56,7 +56,14 @@ enum class VolumeSemantics(val label: String) {
     OHLCV_BAR_VOLUME("OHLCV bar volume (not trade-by-trade data)"),
     SYNTHETIC_VOLUME("Synthetic fixture volume (not market volume)"),
     UNKNOWN("Unknown volume semantics"),
+    /** The source has no volume; bar volume is a placeholder and must not be used (V5 H01). */
+    ABSENT("No volume in source (unavailable)"),
 }
+
+/** False when the bar's source had no volume (V5 H01): volume engines skip such bars. */
+val QuantBar.hasRealVolume: Boolean get() = provenance.volumeSemantics != VolumeSemantics.ABSENT
+
+const val VOLUME_ABSENT_WARNING = "Source has no volume: volume-based analysis is unavailable for these bars; no volume was assumed."
 
 enum class AggressorSide { BUY, SELL, UNKNOWN }
 

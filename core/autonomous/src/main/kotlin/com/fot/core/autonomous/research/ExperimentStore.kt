@@ -1,5 +1,6 @@
 package com.fot.core.autonomous.research
 
+import com.fot.core.autonomous.execution.DatasetProvenance
 import com.fot.core.autonomous.storage.JsonFileStore
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
@@ -16,7 +17,13 @@ data class ExperimentDatasetRef(
     val isSynthetic: Boolean,
     val candleCount: Int,
     val dataFingerprint: String,
-)
+    /** V5 H02: dataset provenance. Null in records written before H02; see [effectiveProvenance]. */
+    val provenance: DatasetProvenance? = null,
+) {
+    /** Recorded provenance, or for a pre-H02 record the provenance derived from the fields it stored. */
+    val effectiveProvenance: DatasetProvenance
+        get() = provenance ?: DatasetProvenance.legacy(feedId, feedLabel, isSynthetic, dataFingerprint)
+}
 
 @Serializable
 data class CriterionCheck(
@@ -74,9 +81,14 @@ data class HypothesisResult(
     val syntheticResearchOnly: Boolean = true,
 )
 
+/**
+ * Schema 1: records before V5 H02. Schema 2: dataset refs may carry [ExperimentDatasetRef.provenance].
+ * Records are immutable, so a schema-1 file is migrated by reading it as is (its records keep their
+ * hashes) and writing the header as 2 on the next append.
+ */
 @Serializable
 data class ExperimentStoreFile(
-    val schemaVersion: Int = 1,
+    val schemaVersion: Int = ImmutableExperimentStore.SCHEMA_VERSION,
     val appendOnly: Boolean = true,
     val records: List<ExperimentRecord> = emptyList(),
 )
@@ -99,12 +111,17 @@ class ImmutableExperimentStore(
         JsonFileStore(
             file = it,
             serializer = ExperimentStoreFile.serializer(),
-            schemaSupported = { f -> f.schemaVersion == 1 && f.appendOnly },
+            schemaSupported = { f -> f.schemaVersion in 1..SCHEMA_VERSION && f.appendOnly },
             schemaWarning = { f -> "Unsupported experiment store schema ${f.schemaVersion}" },
         )
     }
     private val records = LinkedHashMap<String, ExperimentRecord>()
-    private val json = Json { ignoreUnknownKeys = false; encodeDefaults = true; prettyPrint = false }
+    // explicitNulls = false: optional fields added later (null by default) are left out of the hashed
+    // JSON, so records written before they existed keep verifying (V5 H02).
+    private val json = Json { ignoreUnknownKeys = false; encodeDefaults = true; prettyPrint = false; explicitNulls = false }
+    /** Schema of the file as loaded (1 for a pre-H02 file until the next append rewrites it). */
+    var loadedSchemaVersion: Int = SCHEMA_VERSION
+        private set
     var lastLoadWarning: String? = null
         private set
     var lastPersistWarning: String? = null
@@ -116,6 +133,7 @@ class ImmutableExperimentStore(
     init {
         val decoded = store?.load { ExperimentStoreFile() } ?: ExperimentStoreFile()
         lastLoadWarning = store?.lastLoadWarning
+        loadedSchemaVersion = decoded.schemaVersion
         decoded.records.forEach { rec ->
             if (!verifyRecordHash(rec)) loadedHashIssues++
             records[rec.experimentId] = rec
@@ -176,5 +194,6 @@ class ImmutableExperimentStore(
 
     companion object {
         const val IN_MEMORY = "in-memory"
+        const val SCHEMA_VERSION = 2
     }
 }

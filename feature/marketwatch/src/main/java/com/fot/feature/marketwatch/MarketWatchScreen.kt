@@ -61,7 +61,7 @@ fun MarketWatchScreen(
     onOpenInstrument: (Instrument) -> Unit = {},
     onRefresh: () -> Unit = {},
 ) {
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
     var query by remember { mutableStateOf("") }
     var filter by remember { mutableStateOf("All") }
     val rows = when (state) {
@@ -204,7 +204,7 @@ private fun WatchRow(
     selectedInstrumentId: String?,
     onOpenInstrument: (Instrument) -> Unit,
 ) {
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
     Column {
         FotMarketWatchRow(
             row = row,

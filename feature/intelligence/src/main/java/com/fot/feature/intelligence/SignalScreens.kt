@@ -64,7 +64,7 @@ fun SignalCenterScreen(
     onOpenSignal: (String) -> Unit = {},
     onRetry: () -> Unit = {},
 ) {
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
     var tabIndex by remember { mutableStateOf(0) }
     var query by remember { mutableStateOf("") }
     val tabs = listOf("All", "Active", "Candidates", "Closed")
@@ -124,7 +124,7 @@ fun SignalCenterScreen(
 
 @Composable
 private fun SignalListCard(signal: SignalSummary, onClick: () -> Unit) {
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
     val plan = SyntheticFixtures.planDraft(signal)
     FotCard(onClick = onClick, modifier = Modifier.testTag("signal_card_${signal.id}")) {
         Column {
@@ -173,7 +173,7 @@ fun SignalDetailScreen(
     onOpenWorkspace: (Instrument) -> Unit = {},
     onOpenReplay: () -> Unit = {},
 ) {
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
     val evidence = SyntheticFixtures.evidence(signal.id)
     val assessment = SyntheticFixtures.riskAssessment(signal)
     val plan = SyntheticFixtures.planDraft(signal)
@@ -230,7 +230,7 @@ fun SignalDetailScreen(
 
 @Composable
 private fun SignalHeaderCard(signal: SignalSummary, onOpenWorkspace: (Instrument) -> Unit) {
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
     FotCard(modifier = Modifier.testTag("signal_header")) {
         Column {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -281,7 +281,7 @@ private fun SignalHeaderCard(signal: SignalSummary, onOpenWorkspace: (Instrument
 
 @Composable
 private fun SignalStatusTimeline(signal: SignalSummary) {
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
     val steps = listOf(
         "Candidate" to "Created from a sealed decision snapshot (fixture)",
         "Validating" to "Critic + Gate 1 risk checks (fixture only)",
@@ -294,7 +294,7 @@ private fun SignalStatusTimeline(signal: SignalSummary) {
             Spacer(Modifier.height(FotSpacing.xs))
             steps.forEachIndexed { index, (title, detail) ->
                 Row(verticalAlignment = Alignment.Top, modifier = Modifier.padding(vertical = 4.dp)) {
-                    Text("${index + 1}.", style = FotTextStyles.numericSmall, color = colors.primary, modifier = Modifier.width(22.dp))
+                    Text("${index + 1}.", style = FotTextStyles.numericSmall, color = colors.accent, modifier = Modifier.width(22.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(title, style = MaterialTheme.typography.titleSmall, color = colors.textPrimary)
                         Text(detail, style = MaterialTheme.typography.bodySmall, color = colors.textSecondary)
@@ -308,7 +308,7 @@ private fun SignalStatusTimeline(signal: SignalSummary) {
 
 @Composable
 private fun HypothesesCard(hypotheses: List<com.fot.core.model.Hypothesis>) {
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
     FotCard {
         Column(verticalArrangement = Arrangement.spacedBy(FotSpacing.xs)) {
             Text("Hypotheses & scenarios", style = MaterialTheme.typography.titleMedium, color = colors.textPrimary)
@@ -331,7 +331,7 @@ private fun HypothesesCard(hypotheses: List<com.fot.core.model.Hypothesis>) {
 private fun EvidenceCard(evidence: List<com.fot.core.model.EvidenceItem>) {
     FotCard {
         Column {
-            Text("Evidence & contradictions", style = MaterialTheme.typography.titleMedium, color = FotTheme.colors.textPrimary)
+            Text("Evidence & contradictions", style = MaterialTheme.typography.titleMedium, color = FotTheme.tokens.colors.textPrimary)
             Spacer(Modifier.height(FotSpacing.xs))
             FotEvidencePanel(items = evidence)
         }
@@ -340,7 +340,7 @@ private fun EvidenceCard(evidence: List<com.fot.core.model.EvidenceItem>) {
 
 @Composable
 private fun ConfidenceComponentsCard(signal: SignalSummary) {
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
     FotCard {
         Column {
             Text("Confidence components", style = MaterialTheme.typography.titleMedium, color = colors.textPrimary)
@@ -358,7 +358,7 @@ private fun ConfidenceComponentsCard(signal: SignalSummary) {
 
 @Composable
 private fun VersionHistoryCard(signal: SignalSummary) {
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
     FotCard {
         Column {
             Text("Version history", style = MaterialTheme.typography.titleMedium, color = colors.textPrimary)
@@ -372,7 +372,7 @@ private fun VersionHistoryCard(signal: SignalSummary) {
 
 @Composable
 private fun ReplayLinkCard(signal: SignalSummary, onOpenReplay: () -> Unit) {
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
     FotCard(modifier = Modifier.testTag("replay_link_card")) {
         Column {
             Text("Decision Replay", style = MaterialTheme.typography.titleMedium, color = colors.textPrimary)

@@ -113,9 +113,30 @@ class ReplayStrategySession(
     val chartIndicators: List<String> = strategy.indicatorDependencies.map { it.indicatorId },
     private val feedLabel: String = "Synthetic demo feed",
     private val dataIsSynthetic: Boolean = true,
+    /** V5 H02: custom signal model (default: the strategy DSL); checked once for look-ahead. */
+    signalModel: SignalModel? = null,
+    /** V5 H02: provenance of [candles] when the replay was opened from a [DatasetSource]. */
+    val provenance: DatasetProvenance? = null,
 ) {
     init {
         require(candles.isNotEmpty()) { "Replay requires at least one candle" }
+    }
+
+    companion object {
+        /** Replay over a dataset resolved through [DatasetSourceResolver] (catalog or seeded synthetic). */
+        fun fromDataset(strategy: StrategyDefinition, dataset: ResolvedDataset, config: ExecutionConfig, signalModel: SignalModel? = null): ReplayStrategySession =
+            ReplayStrategySession(
+                strategy = strategy,
+                candles = dataset.series.candles,
+                symbol = dataset.series.symbol,
+                timeframeLabel = dataset.series.timeframe.label,
+                timeframe = dataset.series.timeframe,
+                config = config,
+                feedLabel = dataset.provenance.label,
+                dataIsSynthetic = dataset.provenance.isSynthetic,
+                signalModel = signalModel,
+                provenance = dataset.provenance,
+            )
     }
 
     private val lastIndex = candles.lastIndex
@@ -198,10 +219,19 @@ class ReplayStrategySession(
     fun advanceIfPlaying(): Boolean = if (!isPaused) stepForward() else false
 
     /** Point-in-time evaluation of the strategy at the current bar only (never sees later bars). */
-    fun evaluateCurrentBar(): StrategySignal = SharedStrategyEvaluator.evaluateAt(strategy, candles, currentIndex, effectiveConfig.applyRegimeRegimeToShorts)
+    fun evaluateCurrentBar(): StrategySignal =
+        if (model is DslSignalModel) SharedStrategyEvaluator.evaluateAt(strategy, candles, currentIndex, effectiveConfig.applyRegimeRegimeToShorts)
+        else model.signals(candles.subList(0, currentIndex + 1)).getOrElse(currentIndex) { StrategySignal(currentIndex, candles[currentIndex].openTimeEpochMs) }
+
+    private val model: SignalModel = signalModel ?: DslSignalModel(strategy, config.applyRegimeRegimeToShorts)
+    private val fullSignals: List<StrategySignal> by lazy { model.signals(candles) }
+
+    /** V5 H02: checked once per session (not per step); non-null means every step reports LOOK_AHEAD_DETECTED. */
+    val lookAheadViolation: LookAheadViolation? by lazy { PointInTimeGuard.verify(model, candles, minIndex, lastIndex, fullSignals) }
 
     private fun prefixAt(index: Int): SharedExecutionResult {
         cache[index]?.let { return it }
+        // Signals are computed once on the full series; the kernel then uses bars 0..index only.
         val result = SharedExecutionEngine(
             strategy = strategy,
             candles = candles,
@@ -209,6 +239,8 @@ class ReplayStrategySession(
             timeframeLabel = timeframeLabel,
             config = effectiveConfig.copy(endIndex = index),
             timeframe = timeframe,
+            signals = fullSignals,
+            signalModel = if (lookAheadViolation != null) model else null,
         ).run()
         cache[index] = result
         while (cache.size > cacheLimit) {

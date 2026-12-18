@@ -137,9 +137,11 @@ object BigTradeEngine {
     fun compute(request: BigTradeRequest): BigTradeResult {
         val cutoff = request.asOfMs ?: Long.MAX_VALUE
         val trades = request.trades.filter { it.timestampMs <= cutoff }.sortedWith(compareBy({ it.timestampMs }, { it.sequence ?: Long.MAX_VALUE }, { it.tradeId }))
-        val bars = request.bars.filter { it.closeTimeMs <= cutoff || cutoff == Long.MAX_VALUE }.sortedBy { it.openTimeMs }
-        val computedAt = request.asOfMs ?: (trades.lastOrNull()?.timestampMs ?: bars.lastOrNull()?.closeTimeMs ?: 0L)
+        val barsInWindow = request.bars.filter { it.closeTimeMs <= cutoff || cutoff == Long.MAX_VALUE }.sortedBy { it.openTimeMs }
+        val bars = barsInWindow.filter { it.hasRealVolume }
+        val computedAt = request.asOfMs ?: (trades.lastOrNull()?.timestampMs ?: barsInWindow.lastOrNull()?.closeTimeMs ?: 0L)
         val warnings = LinkedHashSet<String>()
+        if (bars.size < barsInWindow.size) warnings.add(VOLUME_ABSENT_WARNING)
         val provenance = (trades.map { it.provenance } + bars.map { it.provenance }).distinctBy { "${it.providerId}|${it.feedId}" }
 
         // Deduplicate trades and validate provider sequence semantics.

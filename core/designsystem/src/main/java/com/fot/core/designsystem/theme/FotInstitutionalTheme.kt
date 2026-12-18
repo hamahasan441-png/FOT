@@ -112,6 +112,13 @@ object InstitutionalElevation {
 @Immutable
 data class DataQualityVisual(val label: String, val tone: String, val description: String)
 
+/** Pre-D01 static accessor; its values are the source of [LegacyInstitutionalTokens]. */
+@Deprecated(
+    "Read from FotTheme.tokens (or LegacyInstitutionalTokens where no composition is available): " +
+        "deepObsidian → colors.canvas, graphite → colors.surface, fotGold → colors.accent, emerald → colors.positive, " +
+        "crimson → colors.negative, amber → colors.warning, slate → colors.unknown, monoTiny → type.chartAxis.",
+    ReplaceWith("LegacyInstitutionalTokens", "com.fot.core.designsystem.theme.LegacyInstitutionalTokens"),
+)
 object FotInstitutionalTokens {
     val colors: FotInstitutionalColors = FotInstitutionalColors()
     val chart: InstitutionalChartPalette = InstitutionalChartPalette()

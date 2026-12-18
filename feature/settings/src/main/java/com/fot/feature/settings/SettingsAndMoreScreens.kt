@@ -66,7 +66,7 @@ fun SettingsScreen(
     onOpenAlerts: () -> Unit = {},
     onOpenBackupAudit: () -> Unit = {},
 ) {
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
     FotStatefulScrollScreen(
         title = "Settings",
         subtitle = "Appearance, workspace & identity",
@@ -241,7 +241,7 @@ private fun ToggleRow(
     onCheckedChange: (Boolean) -> Unit,
     testTag: String,
 ) {
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
     Row(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(modifier = Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.titleSmall, color = colors.textPrimary)
@@ -255,10 +255,10 @@ private fun ToggleRow(
                 .testTag(testTag)
                 .semantics { contentDescription = "$title: ${if (checked) "on" else "off"}" },
             colors = SwitchDefaults.colors(
-                checkedThumbColor = colors.onPrimary,
-                checkedTrackColor = colors.primary,
+                checkedThumbColor = colors.onAccent,
+                checkedTrackColor = colors.accent,
                 uncheckedThumbColor = colors.textSecondary,
-                uncheckedTrackColor = colors.raised,
+                uncheckedTrackColor = colors.surfaceRaised,
                 uncheckedBorderColor = colors.borderStrong,
             ),
         )
@@ -274,7 +274,7 @@ fun DataBackupAuditScreen(
     state: FotDataState = FotDataState.CONTENT,
     onBack: (() -> Unit)? = null,
 ) {
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
     FotStatefulScrollScreen(
         title = "Data Backup and Audit Center",
         subtitle = "Backup exclusions, integrity & audit trail",
@@ -322,7 +322,7 @@ fun DataBackupAuditScreen(
                     "Screen capture and clipboard exports of sensitive data (D13-14 UNDECIDED)",
                 ).forEach { item ->
                     Row(modifier = Modifier.padding(vertical = 2.dp)) {
-                        Text("•", style = MaterialTheme.typography.bodySmall, color = colors.primary)
+                        Text("•", style = MaterialTheme.typography.bodySmall, color = colors.accent)
                         Spacer(Modifier.width(6.dp))
                         Text(item, style = MaterialTheme.typography.bodySmall, color = colors.textSecondary, modifier = Modifier.weight(1f))
                     }
@@ -394,10 +394,10 @@ fun DataBackupAuditScreen(
 
 @Composable
 private fun AuditRow(time: String, event: String, source: String) {
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
     Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(time, style = MaterialTheme.typography.labelSmall, color = colors.primary)
+            Text(time, style = MaterialTheme.typography.labelSmall, color = colors.accent)
             Spacer(Modifier.weight(1f))
             FotTag(source)
         }
@@ -414,7 +414,7 @@ fun MoreScreen(
     onNavigate: (FotScreen) -> Unit = {},
     currentRoute: String? = null,
 ) {
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
     val groups = FotScreen.entries.groupBy { it.group }
     androidx.compose.foundation.layout.Box(modifier = Modifier.fillMaxWidth()) {
         Column {
@@ -423,7 +423,7 @@ fun MoreScreen(
                 Text(
                     text = group.name.replace('_', ' '),
                     style = MaterialTheme.typography.labelSmall,
-                    color = colors.primary,
+                    color = colors.accent,
                     modifier = Modifier.padding(top = FotSpacing.sm, bottom = 4.dp),
                 )
                 Surface(
@@ -436,14 +436,14 @@ fun MoreScreen(
                         screens.forEach { screen ->
                             Surface(
                                 onClick = { onNavigate(screen) },
-                                color = if (currentRoute == screen.route) colors.raised else androidx.compose.ui.graphics.Color.Transparent,
+                                color = if (currentRoute == screen.route) colors.surfaceRaised else androidx.compose.ui.graphics.Color.Transparent,
                                 modifier = Modifier.fillMaxWidth().testTag("more_screen_${screen.id}"),
                             ) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    Text(screen.id, style = MaterialTheme.typography.labelSmall, color = colors.primary, modifier = Modifier.width(52.dp))
+                                    Text(screen.id, style = MaterialTheme.typography.labelSmall, color = colors.accent, modifier = Modifier.width(52.dp))
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(screen.title, style = MaterialTheme.typography.titleSmall, color = colors.textPrimary)
                                         Text(

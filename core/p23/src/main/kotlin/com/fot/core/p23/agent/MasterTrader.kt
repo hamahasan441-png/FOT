@@ -1,5 +1,7 @@
 package com.fot.core.p23.agent
 
+import com.fot.core.autonomous.data.DatasetFingerprint
+import com.fot.core.autonomous.execution.DatasetProvenance
 import com.fot.core.autonomous.ai.AdversarialCriticEngine
 import com.fot.core.autonomous.ai.CriticProposal
 import com.fot.core.autonomous.ai.RiskEngine
@@ -492,6 +494,9 @@ class MasterTraderOrchestrator(
                 reproducibilityInfo = "dataset=${datasetFingerprint.take(16)}; config=${configHash.take(16)}; engine=${SharedExecutionResult.ENGINE_VERSION}; experiment=$reproducibleRef",
                 status = if (experimentVerdict != null) "COMPLETED" else "INCOMPLETE",
                 syntheticResearchOnly = series.isSynthetic,
+                datasetId = DatasetProvenance.fromSeries(series, datasetFingerprint).datasetId,
+                fingerprintVersion = if (datasetFingerprint.startsWith(DatasetFingerprint.V2_PREFIX)) 2 else 1,
+                licence = DatasetProvenance.fromSeries(series, datasetFingerprint).licence,
             ),
         )
         val cardStored = facade.recordRunCard(card)
@@ -604,6 +609,9 @@ class MasterTraderOrchestrator(
                 reproducibilityInfo = "dataset=${datasetFingerprint.take(16)}; config=${configHash.take(16)}; status=ABSTAINED_DATA_QUALITY",
                 status = "INCOMPLETE",
                 syntheticResearchOnly = series.isSynthetic,
+                datasetId = DatasetProvenance.fromSeries(series, datasetFingerprint).datasetId,
+                fingerprintVersion = if (datasetFingerprint.startsWith(DatasetFingerprint.V2_PREFIX)) 2 else 1,
+                licence = DatasetProvenance.fromSeries(series, datasetFingerprint).licence,
             ),
         )
         val cardStored = facade.recordRunCard(card)

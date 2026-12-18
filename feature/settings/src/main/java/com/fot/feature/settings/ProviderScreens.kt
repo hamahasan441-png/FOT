@@ -53,7 +53,7 @@ fun BrokerConnectionsScreen(
     state: FotDataState = FotDataState.CONTENT,
     onBack: (() -> Unit)? = null,
 ) {
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
     FotStatefulScrollScreen(
         title = "Broker Connections",
         subtitle = "Permitted modes · no broker approved or connected",
@@ -126,7 +126,7 @@ fun BrokerConnectionsScreen(
                 FotKeyValueRow("Data entitlement", "Not configured — broker data is not a shared backbone", mono = false)
                 FotKeyValueRow("Rate limit / health", "UNAVAILABLE", valueColor = colors.textSecondary, mono = false)
                 Spacer(Modifier.height(FotSpacing.xs))
-                Text("Audit log (empty)", style = MaterialTheme.typography.labelSmall, color = colors.primary)
+                Text("Audit log (empty)", style = MaterialTheme.typography.labelSmall, color = colors.accent)
                 Text("No broker consent, link, token or request events exist.", style = MaterialTheme.typography.bodySmall, color = colors.textSecondary)
             }
         }
@@ -145,7 +145,7 @@ private fun ModeCard(
     enabled: Boolean,
     reason: String,
 ) {
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
     FotCard(borderColor = tone.color().copy(alpha = 0.3f)) {
         Column {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -164,7 +164,7 @@ private fun ModeCard(
 
 @Composable
 private fun CapabilityRow(capability: String, virtual: String, readOnly: String, demo: String) {
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
     Column(modifier = Modifier.padding(vertical = 4.dp)) {
         Text(capability, style = MaterialTheme.typography.titleSmall, color = colors.textPrimary)
         Spacer(Modifier.height(2.dp))
@@ -189,7 +189,7 @@ fun AiProviderManagementScreen(
     state: FotDataState = FotDataState.CONTENT,
     onBack: (() -> Unit)? = null,
 ) {
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
     FotStatefulScrollScreen(
         title = "AI Provider Management",
         subtitle = "Approved providers, routing & budgets · none configured",
@@ -261,7 +261,7 @@ fun DataProviderManagementScreen(
     state: FotDataState = FotDataState.CONTENT,
     onBack: (() -> Unit)? = null,
 ) {
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
     var tabIndex by remember { mutableStateOf(0) }
     val tabs = listOf("Feeds", "Coverage", "Quality")
     FotStatefulScrollScreen(
@@ -351,7 +351,7 @@ fun DataProviderManagementScreen(
 
 @Composable
 private fun CoverageRow(asset: String, demo: String, licensed: String) {
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
     Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
         Text(asset, style = MaterialTheme.typography.titleSmall, color = colors.textPrimary)
         Text("Demo: $demo", style = MaterialTheme.typography.bodySmall, color = colors.textSecondary)
@@ -368,7 +368,7 @@ fun NotificationsAlertsScreen(
     state: FotDataState = FotDataState.CONTENT,
     onBack: (() -> Unit)? = null,
 ) {
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
     FotStatefulScrollScreen(
         title = "Notifications and Alerts",
         subtitle = "Alert rules, channels & delivery history · not configured",
@@ -425,7 +425,7 @@ fun NotificationsAlertsScreen(
 
 @Composable
 private fun ChannelRow(name: String, detail: String, status: String, tone: FotTone) {
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
     Row(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.Top) {
         Column(modifier = Modifier.weight(1f)) {
             Text(name, style = MaterialTheme.typography.titleSmall, color = colors.textPrimary)
@@ -441,13 +441,13 @@ private fun AlertRuleRow(title: String, note: String) {
     Surface(
         modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
         shape = RoundedCornerShape(8.dp),
-        color = FotTheme.colors.raised,
-        border = BorderStroke(1.dp, FotTheme.colors.borderSubtle),
+        color = FotTheme.tokens.colors.surfaceRaised,
+        border = BorderStroke(1.dp, FotTheme.tokens.colors.borderSubtle),
     ) {
         Row(modifier = Modifier.padding(FotSpacing.xs), verticalAlignment = Alignment.CenterVertically) {
             Column(modifier = Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.bodyMedium, color = FotTheme.colors.textPrimary)
-                Text(note, style = MaterialTheme.typography.labelSmall, color = FotTheme.colors.textSecondary)
+                Text(title, style = MaterialTheme.typography.bodyMedium, color = FotTheme.tokens.colors.textPrimary)
+                Text(note, style = MaterialTheme.typography.labelSmall, color = FotTheme.tokens.colors.textSecondary)
             }
             FotBadge("DISABLED", FotTone.NEUTRAL)
         }

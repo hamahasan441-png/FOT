@@ -108,7 +108,7 @@ fun FotEmptyState(
     onAction: (() -> Unit)? = null,
     icon: ImageVector = Icons.Filled.Inbox,
 ) {
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
     Column(
         modifier = modifier.fillMaxWidth().padding(FotSpacing.lg).testTag("state_empty"),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -133,15 +133,15 @@ fun FotErrorState(
     referenceId: String = "ref demo-err-001",
     onRetry: (() -> Unit)? = null,
 ) {
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
     FotCard(
         modifier = modifier.testTag("state_error"),
-        borderColor = colors.danger.copy(alpha = 0.45f),
-        background = colors.danger.copy(alpha = 0.06f),
+        borderColor = colors.negative.copy(alpha = 0.45f),
+        background = colors.negative.copy(alpha = 0.06f),
     ) {
         Column {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Filled.Error, contentDescription = null, tint = colors.danger, modifier = Modifier.size(18.dp))
+                Icon(Icons.Filled.Error, contentDescription = null, tint = colors.negative, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(FotSpacing.xs))
                 Text(title, style = MaterialTheme.typography.titleMedium, color = colors.textPrimary)
             }
@@ -163,7 +163,7 @@ fun FotUnavailableState(
     reason: String,
     modifier: Modifier = Modifier,
 ) {
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
     Column(
         modifier = modifier.fillMaxWidth().padding(FotSpacing.lg).testTag("state_unavailable"),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -186,7 +186,7 @@ fun FotSkeleton(
         modifier = modifier
             .height(height)
             .clip(RoundedCornerShape(FotRadii.compact))
-            .background(FotTheme.colors.raised)
+            .background(FotTheme.tokens.colors.surfaceRaised)
             .semantics { contentDescription = "Loading" },
     )
 }
@@ -200,7 +200,7 @@ fun FotSkeletonCard(
 ) {
     FotCard(modifier = modifier.testTag("state_loading")) {
         Column {
-            Text(label.uppercase(), style = MaterialTheme.typography.labelSmall, color = FotTheme.colors.textSecondary)
+            Text(label.uppercase(), style = MaterialTheme.typography.labelSmall, color = FotTheme.tokens.colors.textSecondary)
             Spacer(Modifier.height(FotSpacing.sm))
             repeat(lines) { index ->
                 FotSkeleton(
@@ -227,16 +227,16 @@ fun FotInlineLoading(label: String, modifier: Modifier = Modifier) {
         modifier = modifier.fillMaxWidth().padding(FotSpacing.md).testTag("state_loading"),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = FotTheme.colors.primary)
+        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = FotTheme.tokens.colors.accent)
         Spacer(Modifier.width(FotSpacing.sm))
-        Text(label, style = MaterialTheme.typography.bodySmall, color = FotTheme.colors.textSecondary)
+        Text(label, style = MaterialTheme.typography.bodySmall, color = FotTheme.tokens.colors.textSecondary)
     }
 }
 
 /** Full-area offline placeholder for standalone detail screens. */
 @Composable
 fun FotOfflinePlaceholder(title: String, message: String, modifier: Modifier = Modifier) {
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
     Column(
         modifier = modifier.fillMaxSize().padding(FotSpacing.lg).testTag("state_offline"),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -258,7 +258,7 @@ fun FotWarningBanner(
     actionLabel: String? = null,
     onAction: (() -> Unit)? = null,
 ) {
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
     FotCard(modifier = modifier, background = colors.warning.copy(alpha = 0.08f), borderColor = colors.warning.copy(alpha = 0.4f), padding = FotSpacing.sm) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Filled.Warning, contentDescription = null, tint = colors.warning, modifier = Modifier.size(16.dp))

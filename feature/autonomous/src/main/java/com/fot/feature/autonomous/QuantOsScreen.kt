@@ -55,7 +55,7 @@ fun QuantOsScreen(
     onOpenInstitutionalTerminal: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
     var busy by remember { mutableStateOf(false) }
     val actionInFlight = remember { AtomicBoolean(false) }
     val scope = rememberCoroutineScope()
@@ -103,7 +103,7 @@ fun QuantOsScreen(
                     testTag = "quant_back",
                 )
                 Spacer(Modifier.width(6.dp))
-                Text("FOT QUANT OS", color = colors.primary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                Text("FOT QUANT OS", color = colors.accent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.weight(1f))
                 if (onOpenInstitutionalTerminal != null) {
                     FotButton(
@@ -213,13 +213,13 @@ fun QuantOsScreen(
 /** Compact strip that proves every destination shares the same chart state. */
 @Composable
 private fun SharedChartStrip(controller: AutonomousController) {
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
     val state = controller.terminal.state
     val pane = state.activePane()
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(colors.raised)
+            .background(colors.surfaceRaised)
             .padding(horizontal = 8.dp, vertical = 3.dp)
             .testTag("quant_shared_chart_strip"),
         verticalAlignment = Alignment.CenterVertically,

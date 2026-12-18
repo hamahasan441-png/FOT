@@ -114,6 +114,8 @@ dependencies {
     implementation(project(":feature:virtual"))
     implementation(project(":feature:settings"))
     implementation(project(":feature:autonomous"))
+    // V5 H02: FotApplication switches the point-in-time guard off outside debug builds.
+    implementation(project(":core:autonomous"))
     implementation(project(":core:p23"))
 
     testImplementation(project(":core:autonomous"))

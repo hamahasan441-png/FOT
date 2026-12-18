@@ -109,9 +109,15 @@ class AgentToolRegistryTest {
         val tiny = AgentToolRegistry(listOf(fastTimeout))
         val timedOut = tiny.invoke(AgentToolCall("SlowTestTool", "a", mapOf("x" to "1")), ToolExecutionContext(setOf(ToolPermission.MARKET_DATA_READ), nowMs = now, enforceAgentAllowlist = false), ToolExecutor { _, _ -> Thread.sleep(8); mapOf("ok" to "1") })
         assertEquals("TIMEOUT", (timedOut as ToolResult.Failure).code)
-        val failed = tiny.invoke(AgentToolCall("SlowTestTool", "a", mapOf("x" to "1")), ToolExecutionContext(setOf(ToolPermission.MARKET_DATA_READ), nowMs = now, enforceAgentAllowlist = false), ToolExecutor { _, _ -> throw IllegalStateException("boom") })
+        assertEquals(1, tiny.auditLog().size)
+        // Exception mapping is checked on a registry whose deadline cannot fire first: with a 1 ms
+        // timeout a loaded machine may time out before the worker thread even starts (V5 G02 flake).
+        val roomy = AgentToolRegistry(listOf(fastTimeout.copy(timeoutMs = 10_000)))
+        val failed = roomy.invoke(AgentToolCall("SlowTestTool", "a", mapOf("x" to "1")), ToolExecutionContext(setOf(ToolPermission.MARKET_DATA_READ), nowMs = now, enforceAgentAllowlist = false), ToolExecutor { _, _ -> throw IllegalStateException("boom") })
         assertEquals("TOOL_ERROR", (failed as ToolResult.Failure).code)
-        assertEquals(2, tiny.auditLog().size)
+        assertEquals(1, roomy.auditLog().size)
+        tiny.close()
+        roomy.close()
     }
 
     private fun sampleCard(runId: String = "run-1", status: String = "COMPLETED") = RunCardBuilder.build(

@@ -132,7 +132,7 @@ fun FotApp(
             InstitutionalTerminalController(filesDir = File(appContext.filesDir, "fot"), terminal = terminalController)
         }
 
-        BoxWithConstraints(modifier = Modifier.fillMaxSize().background(FotTheme.colors.canvas).testTag("fot_root")) {
+        BoxWithConstraints(modifier = Modifier.fillMaxSize().background(FotTheme.tokens.colors.canvas).testTag("fot_root")) {
             val windowWidthDp = maxWidth.value.toInt()
             val layoutClass = when (prefs.workspaceLayout) {
                 WorkspaceLayoutPreference.COMPACT -> FotLayoutClass.COMPACT_PHONE

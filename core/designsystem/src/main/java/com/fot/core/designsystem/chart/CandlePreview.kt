@@ -64,7 +64,8 @@ fun FotCandlePreview(
     showCaption: Boolean = true,
     chartHeight: Dp = 220.dp,
 ) {
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
+    val chart = FotTheme.tokens.chart
     val visible = if (series.candles.size > maxBars) series.candles.takeLast(maxBars) else series.candles
     val range = ChartMath.priceRange(visible)
     val priceText = if (range != null) {
@@ -112,7 +113,7 @@ fun FotCandlePreview(
                     // Grid: 4 horizontal lines.
                     for (i in 0..4) {
                         val y = h * i / 4f
-                        drawLine(colors.chartGrid, Offset(0f, y), Offset(w, y), strokeWidth = 1f)
+                        drawLine(chart.grid, Offset(0f, y), Offset(w, y), strokeWidth = 1f)
                     }
 
                     val n = visible.size
@@ -122,7 +123,7 @@ fun FotCandlePreview(
                         val c: Candle = visible[i]
                         val x = step * i + step / 2f
                         val bull = c.close >= c.open
-                        val tone = if (bull) colors.bull else colors.bear
+                        val tone = if (bull) chart.upCandle else chart.downCandle
                         val wickWidth = (step * 0.10f).coerceAtLeast(1f)
                         drawLine(tone, Offset(x, yOf(c.high)), Offset(x, yOf(c.low)), strokeWidth = wickWidth)
                         val top = yOf(maxOf(c.open, c.close))
@@ -153,10 +154,10 @@ fun FotCandlePreview(
                         if (overlay.price in lo..hi) {
                             val tone = when (overlay.kind) {
                                 OverlayKind.ENTRY -> colors.info
-                                OverlayKind.STOP_LOSS -> colors.danger
-                                OverlayKind.TAKE_PROFIT -> colors.bull
+                                OverlayKind.STOP_LOSS -> colors.negative
+                                OverlayKind.TAKE_PROFIT -> colors.positive
                                 OverlayKind.SIGNAL -> colors.unknown
-                                OverlayKind.SESSION -> colors.neutralData
+                                OverlayKind.SESSION -> chart.neutralData
                             }
                             val y = yOf(overlay.price)
                             drawLine(
@@ -221,7 +222,7 @@ fun FotCandlePreview(
 fun FotSparkline(
     values: List<Double>,
     modifier: Modifier = Modifier,
-    tone: Color = FotTheme.colors.primary,
+    tone: Color = FotTheme.tokens.colors.accent,
 ) {
     Canvas(modifier = modifier.semantics { contentDescription = "Sparkline preview (synthetic data)" }) {
         if (values.size < 2) return@Canvas

@@ -1,5 +1,13 @@
 package com.fot.core.p23.agent
 
+import com.fot.core.p23.agent.knowledge.Invalidation
+import com.fot.core.p23.agent.knowledge.KnowledgeChain
+import com.fot.core.p23.agent.knowledge.KnowledgeLedger
+import com.fot.core.p23.agent.knowledge.KnowledgeMigration
+import com.fot.core.p23.agent.knowledge.KnowledgeMigrationReport
+import com.fot.core.p23.agent.knowledge.KnowledgeTier
+import com.fot.core.p23.agent.knowledge.LiveObservation
+import com.fot.core.p23.agent.knowledge.TierTransition
 import com.fot.core.p23.common.Hashing
 import com.fot.core.p23.storage.P23JsonStore
 import com.fot.core.p23.storage.StoreLoadResult
@@ -31,6 +39,10 @@ data class RunCardInput(
     val reproducibilityInfo: String,
     val status: String = "COMPLETED",
     val syntheticResearchOnly: Boolean = true,
+    /** V5 H02 provenance: catalog dataset ID (or `synthetic:<seed>` / `uncataloged:<feed>`), fingerprint version and licence. */
+    val datasetId: String? = null,
+    val fingerprintVersion: Int? = null,
+    val licence: String? = null,
 )
 
 @Serializable
@@ -56,10 +68,15 @@ data class ResearchRunCard(
     val status: String,
     val syntheticResearchOnly: Boolean,
     val cardHash: String,
+    // V5 H02 provenance (null on cards written before H02; null fields are not hashed, so old cards verify).
+    val datasetId: String? = null,
+    val fingerprintVersion: Int? = null,
+    val licence: String? = null,
 )
 
 object RunCardBuilder {
-    private val json = Json { encodeDefaults = true }
+    // explicitNulls = false keeps the hash of cards written before optional fields existed (V5 H02).
+    private val json = Json { encodeDefaults = true; explicitNulls = false }
 
     fun build(input: RunCardInput): ResearchRunCard {
         require(input.runId.isNotBlank()) { "runId must not be blank" }
@@ -88,6 +105,9 @@ object RunCardBuilder {
             status = input.status,
             syntheticResearchOnly = input.syntheticResearchOnly,
             cardHash = "",
+            datasetId = input.datasetId,
+            fingerprintVersion = input.fingerprintVersion,
+            licence = input.licence,
         )
         val hash = Hashing.sha256(json.encodeToString(unsigned.copy(cardHash = "")))
         return unsigned.copy(cardHash = hash)
@@ -145,7 +165,23 @@ data class ResearchMemoryEntry(
     val qualityState: String = "UNKNOWN",
     val invalidationConditions: List<String> = emptyList(),
     val verificationState: String = "",
+    // V5 R03 knowledge-ledger fields. Defaults keep schema-1 payloads decodable.
+    /** Knowledge tier; null = not a tier (data limitation or strategy-version link). */
+    val tier: KnowledgeTier? = null,
+    /** Catalog dataset IDs the claim rests on. */
+    val datasetIds: List<String> = emptyList(),
+    /** Highest tier this claim may reach (T4 for synthetic data or an UNKNOWN licence); null = uncapped. */
+    val licenceCap: KnowledgeTier? = null,
+    val transitions: List<TierTransition> = emptyList(),
+    val invalidations: List<Invalidation> = emptyList(),
+    val observations: List<LiveObservation> = emptyList(),
+    val ledgerNote: String = "",
 ) {
+    /** True when the latest ledger event is an invalidation (a later transition re-opens the claim). */
+    val isInvalidated: Boolean
+        get() = (invalidations.maxOfOrNull { it.sequence } ?: 0) > (transitions.maxOfOrNull { it.sequence } ?: 0)
+    val lastEventHash: String? get() = (transitions.map { it.sequence to it.hash } + invalidations.map { it.sequence to it.hash } + observations.map { it.sequence to it.hash }).maxByOrNull { it.first }?.second
+    val eventCount: Int get() = transitions.size + invalidations.size + observations.size
     val memoryId: String get() = id
     val summary: String get() = statement
     val createdAtMs: Long get() = recordedAtMs
@@ -160,6 +196,8 @@ sealed interface MemoryRecordResult {
 data class ResearchMemoryFile(
     val entries: List<ResearchMemoryEntry> = emptyList(),
     val runCards: List<ResearchRunCard> = emptyList(),
+    /** Payload schema: 1 = pre-ledger file (field absent), 2 = knowledge ledger (V5 R03). */
+    val schemaVersion: Int = 1,
 )
 
 /**
@@ -179,9 +217,45 @@ class ResearchMemoryStore(
     var lastLoadWarning: String? = null
         private set
     private var lastPersistWarning: String? = null
+    /** Payload schema this store writes: stays 1 only when a v1 → v2 migration failed. */
+    private var payloadVersion: Int = KnowledgeMigration.CURRENT_SCHEMA
+    /** Result of the v1 → v2 ledger migration run at load, if one was needed. */
+    var lastMigration: KnowledgeMigrationReport? = null
+        private set
 
     init {
         load()
+    }
+
+    /**
+     * v1 → v2 knowledge-ledger migration. The v1 file is copied aside first and is the only thing
+     * left on disk if the migration or its verification fails; a partial v2 is never written.
+     */
+    private fun migrate(v1: ResearchMemoryFile) {
+        val (migrated, report) = KnowledgeMigration.migrate(v1)
+        lastMigration = report
+        if (!report.ok) {
+            lastLoadWarning = "Knowledge-ledger migration failed (${report.notes.lastOrNull() ?: "count mismatch"}); research memory kept at schema 1."
+            payloadVersion = v1.schemaVersion
+            return
+        }
+        val source = file
+        if (source != null && source.exists()) {
+            val copy = File(source.parentFile, source.name + ".v1-before-ledger")
+            if (!copy.exists() && runCatching { source.copyTo(copy) }.isFailure) {
+                lastLoadWarning = "Could not keep a copy of the schema-1 research memory; migration postponed."
+                payloadVersion = v1.schemaVersion
+                return
+            }
+        }
+        val previous = entries
+        entries = migrated.entries.toMutableList()
+        payloadVersion = KnowledgeMigration.CURRENT_SCHEMA
+        if (!persist()) {
+            entries = previous
+            payloadVersion = v1.schemaVersion
+            lastLoadWarning = "Knowledge-ledger migration could not be saved; schema-1 file left untouched."
+        }
     }
 
     private fun load() {
@@ -190,7 +264,9 @@ class ResearchMemoryStore(
             is StoreLoadResult.Loaded -> {
                 entries = loaded.value.entries.toMutableList()
                 runCards = loaded.value.runCards.toMutableList()
+                payloadVersion = loaded.value.schemaVersion
                 if (loaded.recoveredFromBackup) lastLoadWarning = "Research memory recovered from backup after corrupt primary file."
+                if (loaded.value.schemaVersion < KnowledgeMigration.CURRENT_SCHEMA) migrate(loaded.value)
             }
             is StoreLoadResult.Empty -> Unit
             is StoreLoadResult.Corrupt -> {
@@ -202,7 +278,7 @@ class ResearchMemoryStore(
     @Synchronized
     private fun persist(): Boolean {
         val s = store ?: return true
-        val ok = s.save(ResearchMemoryFile(entries.toList(), runCards.toList()))
+        val ok = s.save(ResearchMemoryFile(entries.toList(), runCards.toList(), payloadVersion))
         lastPersistWarning = s.lastSaveWarning
         return ok
     }
@@ -290,7 +366,7 @@ class ResearchMemoryStore(
             qualityState = qualityState,
             invalidationConditions = invalidationConditions,
             verificationState = effectiveVerificationState,
-        )
+        ).let { KnowledgeMigration.assignInitialTier(it, storedCard, recordedAtMs, capAtBacktest = true) }
         entries.add(entry)
         if (!persist()) {
             entries.remove(entry)
@@ -320,6 +396,18 @@ class ResearchMemoryStore(
         if (!persist()) { entries[idx] = previous; return null }
         return updated
     }
+
+    /** Ledger write path (V5 R03): inserts a fully formed claim; rejected when the id exists. */
+    @Synchronized
+    internal fun insertLedgerEntry(entry: ResearchMemoryEntry): Boolean {
+        if (entries.any { it.id == entry.id }) return false
+        entries.add(entry)
+        if (!persist()) { entries.remove(entry); return false }
+        return true
+    }
+
+    @Synchronized
+    fun nextEntryOrdinal(): Int = entries.size + 1
 
     /** Bounded retrieval with structured filters plus lexical similarity when text is supplied. */
     @Synchronized
@@ -375,6 +463,10 @@ class ResearchMemoryStore(
             }
             if (e.verificationState == "VERIFIED_BY_RUN_CARD" && e.category == ResearchMemoryCategory.FAILED_EXPERIMENT) {
                 problems.add("Memory ${e.id}: FAILED_EXPERIMENT cannot be VERIFIED_BY_RUN_CARD.")
+            }
+            problems.addAll(KnowledgeChain.verify(e.id, e.transitions, e.invalidations, e.observations))
+            if (e.tier == KnowledgeTier.T6_PRODUCTION_APPROVED && e.transitions.lastOrNull { it.toTier == KnowledgeTier.T6_PRODUCTION_APPROVED }?.actor != KnowledgeLedger.PROMOTION_MIRROR_ACTOR) {
+                problems.add("Memory ${e.id}: T6 written outside the promotion mirror.")
             }
         }
         return problems

@@ -1,0 +1,499 @@
+package com.fot.core.p23.marketdata.catalog
+
+import com.fot.core.autonomous.data.DatasetFingerprint
+import com.fot.core.model.AssetClass
+import com.fot.core.model.Timeframe
+import com.fot.core.p23.common.Hashing
+import com.fot.core.p23.marketdata.CanonicalEventKind
+import com.fot.core.p23.marketdata.DataProvenance
+import com.fot.core.p23.marketdata.DataQualityState
+import com.fot.core.p23.marketdata.DataQualityValidator
+import com.fot.core.p23.marketdata.MarketDataNormalizer
+import com.fot.core.p23.marketdata.SeriesQualityReport
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
+import java.io.File
+import java.io.FilterInputStream
+import java.io.InputStream
+import java.io.InputStreamReader
+import java.io.Reader
+import java.time.LocalDateTime
+import java.time.OffsetDateTime
+
+/** Owner-supplied facts about a file. [licence] has no default: the owner must choose one. */
+data class CsvImportRequest(
+    val instrument: String,
+    val assetClass: AssetClass,
+    val venue: String,
+    val source: String,
+    val licence: DatasetLicence,
+    val licenceText: String = "",
+    /** Bar timeframe; required for OHLC files, null for event-level (quote or trade) files. */
+    val timeframe: Timeframe?,
+    val volumeSemantics: DatasetVolumeSemantics = DatasetVolumeSemantics.UNKNOWN,
+    val timezoneOfSession: String = "UTC",
+    val isSynthetic: Boolean,
+    val maxFileBytes: Long = DEFAULT_MAX_FILE_BYTES,
+    val maxRowChars: Int = DEFAULT_MAX_ROW_CHARS,
+) {
+    companion object {
+        const val DEFAULT_MAX_FILE_BYTES: Long = 2L * 1024 * 1024 * 1024
+        const val DEFAULT_MAX_ROW_CHARS: Int = 4 * 1024
+    }
+}
+
+/**
+ * Streaming CSV importer (V5 H01). Pipeline: parse → validate → quality report → fingerprint →
+ * manifest → atomic catalog commit. Input is untrusted: size and row-length limits, no full-file
+ * read, every rejected row is counted (first [DatasetManifest.MAX_ROW_ERRORS] listed), and any
+ * failure returns [ImportResult.Rejected] with nothing written. No network access.
+ */
+class CsvDatasetImporter(
+    private val catalog: DatasetCatalog,
+    private val nowMs: () -> Long = { System.currentTimeMillis() },
+) {
+    /** Imports [file]; reads a Dukascopy `IngestManifest` sidecar (`<name>.manifest.json` or `manifest.json`) if present. */
+    fun importFile(file: File, request: CsvImportRequest): ImportResult {
+        if (!file.isFile) return ImportResult.Rejected("NOT_FOUND", "File not found.")
+        if (file.length() > request.maxFileBytes) return tooLarge(request)
+        val sidecar = listOf(File(file.parentFile, file.nameWithoutExtension + ".manifest.json"), File(file.parentFile, "manifest.json"))
+            .firstOrNull { it.isFile && it.length() < 16L * 1024 * 1024 }?.readText(Charsets.UTF_8)
+        return file.inputStream().use { import(it, request, file.length(), sidecar) }
+    }
+
+    fun import(input: InputStream, request: CsvImportRequest, sizeHintBytes: Long? = null, ingestManifestJson: String? = null): ImportResult {
+        if (sizeHintBytes != null && sizeHintBytes > request.maxFileBytes) return tooLarge(request)
+        if (request.instrument.isBlank() || request.source.isBlank()) return ImportResult.Rejected("MISSING_METADATA", "Instrument and source are required.")
+        val sourceInfo = ingestManifestJson?.let { json ->
+            when (val parsed = parseSourceManifest(json)) {
+                is SidecarParse.Ok -> parsed.info
+                is SidecarParse.Bad -> return ImportResult.Rejected(parsed.code, parsed.message)
+            }
+        }
+        val counting = CountingInputStream(input, request.maxFileBytes)
+        return try {
+            parseAndRegister(InputStreamReader(counting, Charsets.UTF_8), request, sourceInfo)
+        } catch (e: FileTooLargeException) {
+            tooLarge(request)
+        }
+    }
+
+    private fun parseAndRegister(reader: Reader, request: CsvImportRequest, sourceInfo: SourceManifestInfo?): ImportResult {
+        val lines = BoundedLineReader(reader, request.maxRowChars)
+        val headerLine = lines.next() ?: return ImportResult.Rejected("EMPTY_FILE", "The file is empty.")
+        if (headerLine.tooLong) return ImportResult.Rejected("HEADER_TOO_LONG", "Header exceeds ${request.maxRowChars} characters.")
+        val header = headerLine.text.removePrefix("\uFEFF")
+        val delimiter = detectDelimiter(header)
+        val names = splitRow(header, delimiter).map { it.trim().lowercase() }
+        val index = HashMap<String, Int>()
+        val ignored = ArrayList<String>()
+        names.forEachIndexed { i, n ->
+            val key = ALIASES[n]
+            if (key == null || index.containsKey(key)) ignored.add(n.ifBlank { "<blank $i>" }) else index[key] = i
+        }
+        val tsCol = index["timestamp"] ?: return ImportResult.Rejected("MISSING_COLUMNS", "A timestamp column is required.")
+        val ohlcCols = listOf("open", "high", "low", "close").map { index[it] }
+        val hasOhlc = ohlcCols.all { it != null }
+        if (!hasOhlc && ohlcCols.any { it != null }) return ImportResult.Rejected("MISSING_COLUMNS", "Open, high, low and close must all be present or all absent.")
+        val bidCol = index["bid"]
+        val askCol = index["ask"]
+        val hasQuotes = bidCol != null && askCol != null
+        val priceCol = index["price"]
+        val sizeCol = index["size"]
+        val hasTrades = priceCol != null && sizeCol != null
+        if (!hasOhlc && !hasQuotes && !hasTrades) return ImportResult.Rejected("MISSING_COLUMNS", "Need open/high/low/close, bid/ask or price/size columns.")
+        if (hasOhlc && request.timeframe == null) return ImportResult.Rejected("TIMEFRAME_REQUIRED", "A bar timeframe is required for OHLC files.")
+        val volCol = index["volume"]
+        val sideCol = index["side"]
+
+        val table = RecordTable()
+        val rowErrors = ArrayList<RowError>()
+        var rejected = 0L
+        var fileFormat: TsFormat? = null
+        val now = nowMs()
+        val maxTs = now + DAY_MS
+        var lineNo = 1L
+        var dataRows = 0L
+        var allVolume = true
+        var allQuotes = true
+        var allSides = true
+
+        fun reject(code: String, message: String) {
+            rejected++
+            if (rowErrors.size < DatasetManifest.MAX_ROW_ERRORS) rowErrors.add(RowError(lineNo, code, message))
+        }
+
+        while (true) {
+            val line = lines.next() ?: break
+            lineNo++
+            if (line.tooLong) { dataRows++; reject("ROW_TOO_LONG", "Row exceeds ${request.maxRowChars} characters."); continue }
+            if (line.text.isBlank()) continue
+            dataRows++
+            val f = splitRow(line.text, delimiter)
+            if (f.size < names.size) { reject("FIELD_COUNT", "Expected ${names.size} fields, found ${f.size}."); continue }
+            val ts = parseTimestamp(f[tsCol].trim())
+            when (ts) {
+                is TsParse.Bad -> { reject(ts.code, ts.message); continue }
+                is TsParse.Ok -> {
+                    if (fileFormat == null) fileFormat = ts.format
+                    else if (fileFormat != ts.format) {
+                        return ImportResult.Rejected("MIXED_TIMESTAMP_FORMATS", "Line $lineNo uses ${ts.format.label}; earlier rows use ${fileFormat.label}. One format per file.", rowErrors.toList())
+                    }
+                    if (ts.epochMs < MIN_TS_MS || ts.epochMs > maxTs) { reject("TIMESTAMP_OUT_OF_RANGE", "Timestamp must be between 1990-01-01 and now + 1 day."); continue }
+                }
+            }
+            val epochMs = (ts as TsParse.Ok).epochMs
+            fun num(col: Int?): NumParse = if (col == null) NumParse.Absent else parseNumber(f[col])
+
+            var o: Double? = null; var h: Double? = null; var l: Double? = null; var c: Double? = null
+            if (hasOhlc) {
+                val vals = ohlcCols.map { num(it) }
+                if (vals.any { it is NumParse.Bad || it is NumParse.Absent }) { reject("INVALID_PRICE", "Open, high, low and close must be finite numbers."); continue }
+                val (vo, vh, vl, vc) = vals.map { (it as NumParse.Ok).value }
+                if (vo <= 0.0 || vh <= 0.0 || vl <= 0.0 || vc <= 0.0) { reject("NON_POSITIVE_PRICE", "Prices must be positive."); continue }
+                if (vh < vl) { reject("HIGH_BELOW_LOW", "High is below low."); continue }
+                if (vo > vh || vo < vl || vc > vh || vc < vl) { reject("OHLC_OUT_OF_RANGE", "Open and close must lie within [low, high]."); continue }
+                o = vo; h = vh; l = vl; c = vc
+            }
+            var vol: Double? = null
+            when (val v = num(volCol)) {
+                is NumParse.Bad -> { reject("INVALID_VOLUME", "Volume must be a finite number."); continue }
+                is NumParse.Ok -> { if (v.value < 0.0) { reject("NEGATIVE_VOLUME", "Volume is negative."); continue }; vol = v.value }
+                NumParse.Absent -> Unit
+            }
+            var bid: Double? = null; var ask: Double? = null
+            if (hasQuotes) {
+                val b = num(bidCol); val a = num(askCol)
+                if (b is NumParse.Bad || a is NumParse.Bad) { reject("INVALID_QUOTE", "Bid and ask must be finite numbers."); continue }
+                if (b is NumParse.Ok && a is NumParse.Ok) {
+                    if (b.value <= 0.0 || a.value <= 0.0) { reject("NON_POSITIVE_PRICE", "Bid and ask must be positive."); continue }
+                    if (a.value < b.value) { reject("CROSSED_QUOTE", "Ask is below bid."); continue }
+                    bid = b.value; ask = a.value
+                } else if (!hasOhlc && !hasTrades) { reject("INVALID_QUOTE", "Bid and ask are required in a quote file."); continue }
+            }
+            var price: Double? = null; var size: Double? = null
+            if (hasTrades) {
+                val p = num(priceCol); val s = num(sizeCol)
+                if (p is NumParse.Bad || s is NumParse.Bad) { reject("INVALID_TRADE", "Price and size must be finite numbers."); continue }
+                if (p is NumParse.Ok && s is NumParse.Ok) {
+                    if (p.value <= 0.0) { reject("NON_POSITIVE_PRICE", "Trade price must be positive."); continue }
+                    if (s.value < 0.0) { reject("NEGATIVE_VOLUME", "Trade size is negative."); continue }
+                    price = p.value; size = s.value
+                } else if (!hasOhlc && !hasQuotes) { reject("INVALID_TRADE", "Price and size are required in a trade file."); continue }
+            }
+            var side: String? = null
+            if (sideCol != null) {
+                val raw = f[sideCol].trim().trim('"').lowercase()
+                side = when (raw) {
+                    "" -> null
+                    "buy", "b" -> "BUY"
+                    "sell", "s" -> "SELL"
+                    "unknown", "u" -> "UNKNOWN"
+                    else -> { reject("INVALID_SIDE", "Side must be buy, sell or unknown."); continue }
+                }
+            }
+            if (hasOhlc && vol == null) allVolume = false
+            if (bid == null || ask == null) allQuotes = false
+            if (side != "BUY" && side != "SELL") allSides = false
+            table.add(DatasetRecord(epochMs, o, h, l, c, vol, bid, ask, price, size, side))
+        }
+        if (dataRows == 0L) return ImportResult.Rejected("NO_DATA_ROWS", "The file has a header but no data rows.")
+        if (table.size == 0) return ImportResult.Rejected("NO_VALID_ROWS", "No row passed validation ($rejected rejected).", rowErrors.toList())
+
+        val hasVolume = hasOhlc && volCol != null && allVolume && request.volumeSemantics != DatasetVolumeSemantics.ABSENT
+        val capabilities = DatasetCapabilities(
+            hasVolume = hasVolume,
+            hasAggressorSide = sideCol != null && allSides,
+            hasBookDepth = false,
+            hasTradeIds = false,
+            hasBidAskQuotes = hasQuotes && allQuotes,
+        )
+        val eventKinds = buildSet {
+            if (hasOhlc) add(CanonicalEventKind.CANDLE)
+            if (hasQuotes) add(CanonicalEventKind.QUOTE)
+            if (hasTrades) add(CanonicalEventKind.TRADE)
+        }
+        val timeframe = if (hasOhlc) request.timeframe else null
+        val provenance = DataProvenance(
+            providerId = sourceInfo?.provider ?: request.source,
+            feedId = "file-import",
+            providerSymbol = request.instrument,
+            sourceRef = request.source,
+            licenseLabel = request.licence.label + (if (request.licenceText.isBlank()) "" else ": " + request.licenceText.take(200)),
+            fetchedAtEpochMs = now,
+            checksumSha256 = sourceInfo?.checksumSha256,
+            providerVersion = DatasetManifest.INGESTOR_VERSION,
+        )
+        val quality = runCatching { qualityReport(table, timeframe, request.isSynthetic, provenance) }.getOrElse {
+            return ImportResult.Rejected("QUALITY_REPORT_FAILED", "The quality report could not be computed; nothing was imported.")
+        }
+        val withImportIssues = quality.copy(
+            issues = quality.issues + buildList {
+                if (rejected > 0) add("$rejected row(s) rejected during import (first ${rowErrors.size} listed in the manifest).")
+                if (ignored.isNotEmpty()) add("Ignored column(s): ${ignored.joinToString()}.")
+                if (hasOhlc && !hasVolume) add("Source has no usable volume: volume-based engines report UNAVAILABLE.")
+                if (sourceInfo?.status == "PARTIAL") add("Ingestor manifest status is PARTIAL: the source export was incomplete.")
+            },
+        )
+
+        val fingerprint = fingerprint(table, timeframe, hasOhlc, hasQuotes, hasTrades, hasVolume, sideCol != null)
+        val resolution = DatasetResolution(timeframe)
+        val datasetId = "ds-" + Hashing.sha256("$fingerprint|${request.instrument.uppercase()}|${resolution.label}").take(32)
+        catalog.get(datasetId)?.let { return ImportResult.Success(it, deduplicated = true) }
+
+        var first = Long.MAX_VALUE
+        var last = Long.MIN_VALUE
+        for (i in 0 until table.size) { val t = table.timestamp(i); if (t < first) first = t; if (t > last) last = t }
+        val manifest = DatasetManifest(
+            datasetId = datasetId,
+            fingerprint = fingerprint,
+            source = request.source,
+            licence = request.licence,
+            licenceText = request.licenceText,
+            instrument = request.instrument,
+            assetClass = request.assetClass,
+            venue = request.venue,
+            eventKinds = eventKinds,
+            resolution = resolution,
+            timeRangeUtc = TimeRangeUtc(first, last),
+            timezoneOfSession = request.timezoneOfSession,
+            volumeSemantics = if (hasVolume) request.volumeSemantics else DatasetVolumeSemantics.ABSENT,
+            capabilities = capabilities,
+            qualityReport = withImportIssues,
+            recordCount = table.size.toLong(),
+            rejectedRowCount = rejected,
+            rowErrorsSample = rowErrors.toList(),
+            ignoredColumns = ignored.toList(),
+            sourceManifest = sourceInfo,
+            ingestorVersion = DatasetManifest.INGESTOR_VERSION,
+            importedAtUtc = now,
+            isSynthetic = request.isSynthetic,
+        )
+        return when (val outcome = catalog.register(manifest, table)) {
+            is RegisterOutcome.Registered -> ImportResult.Success(outcome.manifest, deduplicated = false)
+            is RegisterOutcome.AlreadyPresent -> ImportResult.Success(outcome.manifest, deduplicated = true)
+            is RegisterOutcome.Failed -> ImportResult.Rejected(outcome.code, outcome.message)
+        }
+    }
+
+    private fun fingerprint(table: RecordTable, timeframe: Timeframe?, hasOhlc: Boolean, hasQuotes: Boolean, hasTrades: Boolean, hasVolume: Boolean, hasSide: Boolean): String {
+        // OHLC-only files hash exactly like DatasetFingerprint.v2 over their candles, so a series
+        // loaded from the catalog reproduces the manifest fingerprint.
+        if (hasOhlc && !hasQuotes && !hasTrades && !hasSide) {
+            val h = DatasetFingerprint.hasher(timeframe?.minutes)
+            val row = arrayOfNulls<Double>(5)
+            for (i in 0 until table.size) {
+                row[0] = table.value(i, RecordTable.OPEN); row[1] = table.value(i, RecordTable.HIGH)
+                row[2] = table.value(i, RecordTable.LOW); row[3] = table.value(i, RecordTable.CLOSE)
+                row[4] = if (hasVolume) table.value(i, RecordTable.VOLUME) else null
+                h.add(table.timestamp(i), row)
+            }
+            return h.finish()
+        }
+        val cols = listOf("open", "high", "low", "close", "volume", "bid", "ask", "price", "size", "side")
+        val h = DatasetFingerprint.hasher(timeframe?.minutes, cols)
+        val row = arrayOfNulls<Double>(cols.size)
+        for (i in 0 until table.size) {
+            for (c in 0 until RecordTable.COLUMN_COUNT) row[c] = table.value(i, c)
+            if (!hasVolume) row[RecordTable.VOLUME] = null
+            row[9] = when (table.sideAt(i)) { "BUY" -> 1.0; "SELL" -> 2.0; "UNKNOWN" -> 3.0; else -> null }
+            h.add(table.timestamp(i), row)
+        }
+        return h.finish()
+    }
+
+    private fun qualityReport(table: RecordTable, timeframe: Timeframe?, isSynthetic: Boolean, provenance: DataProvenance): SeriesQualityReport {
+        if (timeframe != null) {
+            val report = DataQualityValidator.validateSeries(table.candles(), timeframe, nowMs = null, isSynthetic = isSynthetic, provenance = provenance)
+            val conflicts = conflictingDuplicates(table)
+            return if (conflicts > 0) report.copy(issues = report.issues + "$conflicts duplicate timestamp(s) carry conflicting values (DuplicateClassification.CONFLICT).") else report
+        }
+        // Event-level data: ordering and duplicate checks; bar gap detection does not apply.
+        val flags = LinkedHashSet<DataQualityState>()
+        val issues = ArrayList<String>()
+        var duplicates = 0
+        var outOfOrder = 0
+        for (i in 1 until table.size) {
+            val prev = table.timestamp(i - 1)
+            val cur = table.timestamp(i)
+            if (cur == prev && table[i] == table[i - 1]) { duplicates++; flags.add(DataQualityState.DUPLICATE) }
+            if (cur < prev) { outOfOrder++; flags.add(DataQualityState.CLOCK_SKEW) }
+        }
+        if (duplicates > 0) issues.add("$duplicates exact duplicate event(s).")
+        if (outOfOrder > 0) issues.add("$outOfOrder out-of-order event timestamp(s).")
+        issues.add("Event-level data: bar gap detection is not applicable.")
+        if (isSynthetic) flags.add(DataQualityState.SYNTHETIC)
+        val nonSynthetic = flags.filter { it != DataQualityState.SYNTHETIC }
+        val quality = when {
+            nonSynthetic.isEmpty() && isSynthetic -> DataQualityState.SYNTHETIC
+            nonSynthetic.isEmpty() -> DataQualityState.VALID
+            else -> MarketDataNormalizer.aggregate(nonSynthetic)
+        }
+        return SeriesQualityReport(
+            quality = quality, issues = issues, flags = flags.toList(), candleCount = 0,
+            firstEventMs = if (table.size > 0) table.timestamp(0) else null,
+            lastEventMs = if (table.size > 0) table.timestamp(table.size - 1) else null,
+            duplicateCount = duplicates, outOfOrderCount = outOfOrder, gapCount = 0, gaps = emptyList(),
+            invalidValueCount = 0, clockSkewCount = 0, stale = false, delayed = false, provenance = provenance, isSynthetic = isSynthetic,
+        )
+    }
+
+    /** Count of timestamps that appear more than once with different values. */
+    private fun conflictingDuplicates(table: RecordTable): Int {
+        val order = (0 until table.size).sortedBy { table.timestamp(it) }
+        var conflicts = 0
+        var i = 0
+        while (i < order.size) {
+            var j = i + 1
+            var conflict = false
+            while (j < order.size && table.timestamp(order[j]) == table.timestamp(order[i])) {
+                if (table[order[j]] != table[order[i]]) conflict = true
+                j++
+            }
+            if (conflict) conflicts++
+            i = j
+        }
+        return conflicts
+    }
+
+    private fun tooLarge(request: CsvImportRequest) = ImportResult.Rejected("FILE_TOO_LARGE", "File exceeds the ${request.maxFileBytes}-byte limit.")
+
+    private sealed interface SidecarParse {
+        data class Ok(val info: SourceManifestInfo) : SidecarParse
+        data class Bad(val code: String, val message: String) : SidecarParse
+    }
+
+    private fun parseSourceManifest(json: String): SidecarParse {
+        val obj: JsonObject = runCatching { Json.parseToJsonElement(json).jsonObject }.getOrElse {
+            return SidecarParse.Bad("SOURCE_MANIFEST_INVALID", "The ingestor manifest is not valid JSON.")
+        }
+        fun str(k: String): String? = (obj[k] as? JsonPrimitive)?.takeIf { it.isString }?.content
+        val status = str("status") ?: "UNKNOWN"
+        val licence = str("license_status") ?: "UNKNOWN"
+        if (status == "FAILED" || status == "BLOCKED") return SidecarParse.Bad("SOURCE_MANIFEST_NOT_COMPLETED", "The ingestor manifest reports status $status.")
+        if (licence == "BLOCKED") return SidecarParse.Bad("LICENCE_BLOCKED", "The ingestor manifest reports licence status BLOCKED.")
+        val rows = (obj["rows"] as? JsonPrimitive)?.content?.toLongOrNull() ?: 0L
+        return SidecarParse.Ok(SourceManifestInfo(provider = str("provider") ?: "unknown", licenseStatus = licence, status = status, checksumSha256 = str("checksum_sha256"), rows = rows))
+    }
+
+    internal enum class TsFormat(val label: String) { EPOCH_MS("epoch milliseconds"), EPOCH_S("epoch seconds"), ISO_8601("ISO-8601 with offset") }
+
+    private sealed interface TsParse {
+        data class Ok(val epochMs: Long, val format: TsFormat) : TsParse
+        data class Bad(val code: String, val message: String) : TsParse
+    }
+
+    private sealed interface NumParse {
+        data class Ok(val value: Double) : NumParse
+        data object Absent : NumParse
+        data object Bad : NumParse
+    }
+
+    private fun parseNumber(raw: String): NumParse {
+        val s = raw.trim().trim('"')
+        if (s.isEmpty()) return NumParse.Absent
+        val d = s.toDoubleOrNull() ?: return NumParse.Bad
+        return if (d.isFinite()) NumParse.Ok(d) else NumParse.Bad
+    }
+
+    private fun parseTimestamp(raw: String): TsParse {
+        val s = raw.trim('"')
+        if (s.isEmpty()) return TsParse.Bad("TIMESTAMP_MISSING", "Timestamp is empty.")
+        if (INTEGER.matches(s)) {
+            val v = s.toLongOrNull() ?: return TsParse.Bad("TIMESTAMP_INVALID", "Timestamp is out of range.")
+            return if (kotlin.math.abs(v) >= EPOCH_MS_THRESHOLD) TsParse.Ok(v, TsFormat.EPOCH_MS)
+            else if (kotlin.math.abs(v) > Long.MAX_VALUE / 1000) TsParse.Bad("TIMESTAMP_INVALID", "Timestamp is out of range.")
+            else TsParse.Ok(v * 1000L, TsFormat.EPOCH_S)
+        }
+        return try {
+            TsParse.Ok(OffsetDateTime.parse(s).toInstant().toEpochMilli(), TsFormat.ISO_8601)
+        } catch (_: Exception) {
+            val local = runCatching { LocalDateTime.parse(s) }.isSuccess
+            if (local) TsParse.Bad("TIMESTAMP_NO_OFFSET", "ISO-8601 timestamp has no UTC offset; the time zone would be a guess.")
+            else TsParse.Bad("TIMESTAMP_INVALID", "Timestamp is not epoch ms, epoch s or ISO-8601 with offset.")
+        }
+    }
+
+    private fun detectDelimiter(header: String): Char {
+        val counts = listOf(',', ';', '\t').associateWith { d -> header.count { it == d } }
+        return counts.maxByOrNull { it.value }?.takeIf { it.value > 0 }?.key ?: ','
+    }
+
+    private fun splitRow(line: String, delimiter: Char): List<String> = line.split(delimiter).map { it.trim().trim('"') }
+
+    private class FileTooLargeException : RuntimeException()
+
+    private class CountingInputStream(input: InputStream, private val limit: Long) : FilterInputStream(input) {
+        private var count = 0L
+        override fun read(): Int {
+            val b = super.read()
+            if (b >= 0) bump(1)
+            return b
+        }
+        override fun read(b: ByteArray, off: Int, len: Int): Int {
+            val n = super.read(b, off, len)
+            if (n > 0) bump(n.toLong())
+            return n
+        }
+        private fun bump(n: Long) {
+            count += n
+            if (count > limit) throw FileTooLargeException()
+        }
+    }
+
+    internal class Line(val text: String, val tooLong: Boolean)
+
+    /** Reads lines (LF, CRLF or CR) without ever holding more than [maxChars] of one line. */
+    internal class BoundedLineReader(private val reader: Reader, private val maxChars: Int) {
+        private val buf = CharArray(1 shl 16)
+        private var pos = 0
+        private var len = 0
+        private var eof = false
+        private val sb = StringBuilder()
+
+        private fun fill(): Boolean {
+            if (eof) return false
+            len = reader.read(buf)
+            pos = 0
+            if (len <= 0) { eof = true; len = 0; return false }
+            return true
+        }
+
+        fun next(): Line? {
+            sb.setLength(0)
+            var tooLong = false
+            var sawAny = false
+            while (true) {
+                if (pos >= len && !fill()) return if (sawAny) Line(sb.toString(), tooLong) else null
+                val ch = buf[pos++]
+                sawAny = true
+                if (ch == '\n') return Line(sb.toString(), tooLong)
+                if (ch == '\r') {
+                    if (pos >= len) fill()
+                    if (pos < len && buf[pos] == '\n') pos++
+                    return Line(sb.toString(), tooLong)
+                }
+                if (sb.length < maxChars) sb.append(ch) else tooLong = true
+            }
+        }
+    }
+
+    companion object {
+        private const val DAY_MS = 86_400_000L
+        /** 1990-01-01T00:00:00Z. */
+        const val MIN_TS_MS = 631_152_000_000L
+        /** Integers at or above this magnitude are epoch milliseconds (~1973 in ms, ~5138 in s). */
+        private const val EPOCH_MS_THRESHOLD = 100_000_000_000L
+        private val INTEGER = Regex("^-?\\d{1,19}$")
+        private val ALIASES = mapOf(
+            "timestamp" to "timestamp", "time" to "timestamp", "datetime" to "timestamp", "date" to "timestamp", "ts" to "timestamp",
+            "open" to "open", "o" to "open", "high" to "high", "h" to "high", "low" to "low", "l" to "low", "close" to "close", "c" to "close",
+            "volume" to "volume", "vol" to "volume", "v" to "volume",
+            "bid" to "bid", "ask" to "ask",
+            "price" to "price", "size" to "size", "qty" to "size", "quantity" to "size",
+            "side" to "side", "aggressor" to "side", "aggressor_side" to "side",
+        )
+    }
+}

@@ -274,7 +274,7 @@ class ExecutionBacktestTest {
         assertEquals(first.equityCurve, second.equityCurve)
         assertEquals(first.metrics, second.metrics)
         assertNotNull(first.reproducibility)
-        assertEquals(BacktestLabEngine.fingerprintCandles(series.candles), first.reproducibility!!.dataFingerprint)
+        assertEquals(BacktestLabEngine.fingerprintSeries(series), first.reproducibility!!.dataFingerprint)
         assertEquals(BacktestLabEngine.hashConfig(request), first.reproducibility!!.configHash)
         assertTrue(first.lookAheadGuard)
         assertTrue(first.syntheticResearchOnly)

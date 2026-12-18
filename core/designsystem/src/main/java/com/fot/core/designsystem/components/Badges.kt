@@ -58,14 +58,14 @@ enum class FotTone(val label: String) {
 
 @Composable
 fun FotTone.color(): Color = when (this) {
-    FotTone.NEUTRAL -> FotTheme.colors.textSecondary
-    FotTone.PRIMARY -> FotTheme.colors.primary
-    FotTone.INFO -> FotTheme.colors.info
-    FotTone.WARNING -> FotTheme.colors.warning
-    FotTone.DANGER -> FotTheme.colors.danger
-    FotTone.UNKNOWN -> FotTheme.colors.unknown
-    FotTone.BULL -> FotTheme.colors.bull
-    FotTone.BEAR -> FotTheme.colors.bear
+    FotTone.NEUTRAL -> FotTheme.tokens.colors.textSecondary
+    FotTone.PRIMARY -> FotTheme.tokens.colors.accent
+    FotTone.INFO -> FotTheme.tokens.colors.info
+    FotTone.WARNING -> FotTheme.tokens.colors.warning
+    FotTone.DANGER -> FotTheme.tokens.colors.negative
+    FotTone.UNKNOWN -> FotTheme.tokens.colors.unknown
+    FotTone.BULL -> FotTheme.tokens.colors.positive
+    FotTone.BEAR -> FotTheme.tokens.chart.downCandle
 }
 
 /**
@@ -79,7 +79,7 @@ fun FotBadge(
     icon: ImageVector? = null,
     semanticLabel: String? = null,
 ) {
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
     val tint = tone.color()
     Surface(
         modifier = modifier.semantics { if (semanticLabel != null) contentDescription = semanticLabel },
@@ -251,5 +251,5 @@ fun FotNotConfiguredStrip(text: String, modifier: Modifier = Modifier) {
 
 @Composable
 fun FotSuccessIcon(modifier: Modifier = Modifier) {
-    Icon(Icons.Filled.Check, contentDescription = null, tint = FotTheme.colors.bull, modifier = modifier.size(16.dp))
+    Icon(Icons.Filled.Check, contentDescription = null, tint = FotTheme.tokens.colors.positive, modifier = modifier.size(16.dp))
 }

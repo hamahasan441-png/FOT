@@ -204,3 +204,11 @@ Material Symbols Rounded, weight 400, optical size 20 (dense) and 24 (default); 
 | `InstitutionalTypography.microLabel (8.5 sp)`, `monoTiny (8 sp)` | `caption (11 sp)`, `chartAxis (10 sp, canvas only)` |
 | `FotSpacing.xxs..huge`, `InstitutionalSpacing.xxs..xl` | `space2..space8` |
 | `FotRadii`, `InstitutionalRadii` | `radiusTight / Control / Panel / Sheet` |
+
+### 10.1 As built (V5 D01) — implemented
+
+- `FotTokens` (`core/designsystem/.../theme/FotTokens.kt`) groups `colors`, `chart`, `type`, `space`, `radius`, `elevation`, `motion` and `layout`. It is provided by `LocalFotTokens` from `FotTheme` and read through `FotTheme.tokens`. Without a provider the default is `LegacyP2Tokens`.
+- Instances: `LegacyP2Tokens` and `LegacyP2HighContrastTokens` (today's P2 values, selected by `FotAppearance`), `LegacyInstitutionalTokens` (today's Institutional values), and `ObsidianTokens` (the `06` values above, unused until D02). `FotTokensTest` checks each legacy instance field by field against the old constants, and checks `ObsidianTokens` against `tools/v5/contrast_check.py`.
+- Where one legacy value has no unified role, it maps to the nearest role with its value unchanged. In P2, `bear` (`#FF6B7A`) differs from `danger` (`#FF6374`), so `bear` maps to `chart.downCandle` and `danger` to `colors.negative`. Directional P2 text (P&L, change %, signal direction) reads `chart.upCandle` / `chart.downCandle`. D02 collapses the two values.
+- Deprecated accessors kept for one release: `FotTheme.colors`, which returns the `FotColors` view of the current tokens, and `FotInstitutionalTokens`. Every P2 consumer reads `FotTheme.tokens`. The exception is the chart pane (`ChartPaneView.kt`): its drawing helpers take `FotColors`, so it reads `FotTheme.tokens.legacyColors` until C01.
+- The Institutional Terminal reads `LegacyInstitutionalTokens` statically, under the unified role names. It is not provided as a `CompositionLocal` to the terminal subtree, because the shared `FotButton` and `FotBadge` inside the terminal would then switch to institutional colours. D02 makes one value set, after which the provider can wrap the subtree. Until then, high contrast still does not reach the terminal (unchanged from before D01).

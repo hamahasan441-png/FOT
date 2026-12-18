@@ -63,7 +63,7 @@ fun ChartTerminalScreen(
     onOpenQuantOs: (() -> Unit)? = null,
     onOpenInstitutionalTerminal: (() -> Unit)? = null,
 ) {
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
     val state = controller.state
     val pane = state.activePane()
     val snapshot = controller.snapshotFor(pane)
@@ -92,7 +92,7 @@ fun ChartTerminalScreen(
                 verticalArrangement = Arrangement.spacedBy(3.dp),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("FOT", color = colors.primary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    Text("FOT", color = colors.accent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.width(6.dp))
                     FotFilterChip(
                         text = "Focus",
@@ -475,7 +475,7 @@ fun ChartTerminalScreen(
 
 @Composable
 private fun HeaderFact(label: String, value: String, modifier: Modifier = Modifier) {
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
     Text(
         "$label: $value",
         color = colors.textSecondary,
@@ -488,7 +488,7 @@ private fun HeaderFact(label: String, value: String, modifier: Modifier = Modifi
 
 @Composable
 private fun ToolbarDivider() {
-    Box(Modifier.width(1.dp).height(16.dp).background(FotTheme.colors.borderSubtle))
+    Box(Modifier.width(1.dp).height(16.dp).background(FotTheme.tokens.colors.borderSubtle))
 }
 
 private fun syntheticSessionLabel(asOfLabel: String): String {
@@ -550,7 +550,7 @@ private fun WorkspaceBody(
     onOpenStrategyBuilder: () -> Unit,
     onOpenCanonical: (String) -> Unit,
 ) {
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
     val workspace = controller.workspace
     BoxWithConstraints(modifier = modifier) {
         val compact = maxWidth < 640.dp
@@ -695,7 +695,7 @@ private fun WorkspaceBody(
 
 @Composable
 private fun DrawingToolbar(controller: TerminalController, onClose: () -> Unit) {
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
     val paneIndex = controller.state.activePaneIndex
     val selected = controller.drawingById(paneIndex, controller.state.selectedDrawingId)
     var labelDraft by remember(selected?.id) { mutableStateOf(selected?.label ?: "") }

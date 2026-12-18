@@ -17,6 +17,7 @@ import com.fot.core.p23.marketdata.DataQualityState
 import com.fot.core.strategy.model.StopRule
 import com.fot.core.strategy.model.StrategyDefinition
 import com.fot.core.strategy.model.TargetRule
+import com.fot.core.autonomous.data.DatasetFingerprint
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -35,7 +36,13 @@ data class ResearchDataset(
     val quality: DataQualityState,
     val candles: List<Candle>,
     val provenanceNote: String,
-)
+    /** V5 H02: licence label of a catalog dataset; null = not recorded (synthetic or pre-H02). */
+    val licence: String? = null,
+) {
+    /** Licence recorded in manifests: the catalog label, else SYNTHETIC or UNKNOWN. */
+    val licenceLabel: String get() = licence ?: if (isSynthetic) "SYNTHETIC" else "UNKNOWN"
+    val fingerprintVersion: Int get() = if (dataFingerprint.startsWith(DatasetFingerprint.V2_PREFIX)) 2 else 1
+}
 
 @Serializable
 data class ResearchConfiguration(
@@ -143,6 +150,9 @@ data class ResearchRunManifest(
     val warnings: List<String> = emptyList(),
     val errors: List<String> = emptyList(),
     val syntheticResearchOnly: Boolean = true,
+    // V5 H02 provenance (null in manifests written before H02).
+    val fingerprintVersion: Int? = null,
+    val licence: String? = null,
 )
 
 @Serializable
@@ -216,15 +226,9 @@ object VectorBtAdapter {
         )
     }
 
-    fun datasetFingerprint(candles: List<Candle>, timeframeMinutes: Int): String {
-        val sb = StringBuilder()
-        sb.append("tf=").append(timeframeMinutes).append('\n')
-        candles.forEach { c ->
-            sb.append(c.openTimeEpochMs).append(',').append(c.open).append(',').append(c.high).append(',')
-                .append(c.low).append(',').append(c.close).append(',').append(c.volume).append('\n')
-        }
-        return Hashing.sha256(sb.toString())
-    }
+    /** Delegates to the single v2 dataset fingerprint (V5 H01); legacy values verify via [DatasetFingerprint.matches]. */
+    fun datasetFingerprint(candles: List<Candle>, timeframeMinutes: Int, volumeAvailable: Boolean = true): String =
+        DatasetFingerprint.v2(candles, timeframeMinutes, volumeAvailable)
 
     fun toConfiguration(
         strategy: StrategyDefinition,
@@ -287,6 +291,8 @@ object VectorBtAdapter {
             providerVersion = providerVersion,
             datasetId = request.dataset.datasetId,
             datasetFingerprint = request.dataset.dataFingerprint,
+            fingerprintVersion = request.dataset.fingerprintVersion,
+            licence = request.dataset.licenceLabel,
             strategyId = request.configuration.strategyId,
             strategyVersion = request.configuration.strategyVersion,
             engineVersion = request.configuration.engineVersion,
@@ -668,6 +674,8 @@ class VectorBtWorkerProvider(
                     providerVersion = parsed.engineVersion.ifBlank { providerVersion },
                     datasetId = request.dataset.datasetId,
                     datasetFingerprint = request.dataset.dataFingerprint,
+                    fingerprintVersion = request.dataset.fingerprintVersion,
+                    licence = request.dataset.licenceLabel,
                     strategyId = request.configuration.strategyId,
                     strategyVersion = request.configuration.strategyVersion,
                     engineVersion = parsed.engineVersion,

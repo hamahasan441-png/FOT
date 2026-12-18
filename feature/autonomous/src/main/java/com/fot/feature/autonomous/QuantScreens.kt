@@ -29,6 +29,7 @@ import com.fot.core.autonomous.evolution.LearningSection
 import com.fot.core.autonomous.evolution.PromotionState
 import com.fot.core.autonomous.execution.BacktestLabReport
 import com.fot.core.autonomous.execution.MetricsSnapshot
+import com.fot.core.autonomous.execution.MonteCarloPolicy
 import com.fot.core.autonomous.execution.WalkForwardOptimizationReport
 import com.fot.core.autonomous.observer.FeedStatus
 import com.fot.core.autonomous.observer.MarketObserverReport
@@ -75,10 +76,10 @@ internal fun QuantSection(
     subtitle: String? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
     FotCard(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
         Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            Text(title.uppercase(), style = MaterialTheme.typography.labelSmall, color = colors.primary)
+            Text(title.uppercase(), style = MaterialTheme.typography.labelSmall, color = colors.accent)
             if (subtitle != null) {
                 Text(subtitle, style = MaterialTheme.typography.bodySmall, color = colors.textSecondary)
             }
@@ -93,7 +94,7 @@ internal fun QuantRow(label: String, value: String, tone: Color? = null) {
 }
 
 @Composable
-internal fun QuantBullets(lines: List<String>, color: Color = FotTheme.colors.textSecondary) {
+internal fun QuantBullets(lines: List<String>, color: Color = FotTheme.tokens.colors.textSecondary) {
     lines.forEach { line ->
         Text("• $line", style = MaterialTheme.typography.bodySmall, color = color, fontSize = 10.sp)
     }
@@ -101,7 +102,7 @@ internal fun QuantBullets(lines: List<String>, color: Color = FotTheme.colors.te
 
 @Composable
 internal fun QuantEmpty(text: String) {
-    Text(text, style = MaterialTheme.typography.bodySmall, color = FotTheme.colors.textMuted)
+    Text(text, style = MaterialTheme.typography.bodySmall, color = FotTheme.tokens.colors.textMuted)
 }
 
 @Composable
@@ -136,7 +137,7 @@ internal fun QuantActionRow(content: @Composable () -> Unit) {
 @Composable
 internal fun AiIntelligenceDestination(controller: AutonomousController, runAction: (() -> Unit) -> Unit) {
     controller.revision
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
     val report = controller.orchestrator.latestObservation
     val snapshot = controller.commandCenter()
     val outputs = controller.orchestrator.latestRoleOutputs
@@ -203,7 +204,7 @@ internal fun AiIntelligenceDestination(controller: AutonomousController, runActi
                 val result = controller.learningStore.result(hypothesis.id)
                 Column(modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp).testTag("quant_hypothesis_${hypothesis.id}")) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(hypothesis.id, color = colors.primary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                        Text(hypothesis.id, color = colors.accent, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                         FotBadge(
                             text = result?.verdict ?: "QUEUED",
                             tone = when (result?.verdict) {
@@ -263,11 +264,11 @@ internal fun AiIntelligenceDestination(controller: AutonomousController, runActi
             QuantBullets(snapshot.awaitingHumanApprovalVersions)
         }
         if (snapshot.rejectedOrQuarantinedVersions.isNotEmpty()) {
-            Text("Rejected / quarantined", color = colors.danger, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+            Text("Rejected / quarantined", color = colors.negative, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
             QuantBullets(snapshot.rejectedOrQuarantinedVersions)
         }
         if (snapshot.promotedVersions.isNotEmpty()) {
-            Text("Promoted by explicit human approval", color = colors.bull, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+            Text("Promoted by explicit human approval", color = colors.positive, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
             QuantBullets(snapshot.promotedVersions)
         }
         cycle?.let {
@@ -288,7 +289,7 @@ internal fun AiIntelligenceDestination(controller: AutonomousController, runActi
 
 @Composable
 private fun ObservationReportBody(report: MarketObserverReport) {
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         FotBadge("Feed: ${report.feedStatus.name}", feedTone(report.feedStatus), modifier = Modifier.testTag("quant_observation_feed"))
         FotBadge("Quality: ${report.dataQuality.status}", FotTone.NEUTRAL)
@@ -329,7 +330,7 @@ private fun ObservationReportBody(report: MarketObserverReport) {
 
 @Composable
 private fun RoleOutputBody(output: AiRoleOutput) {
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
     val tone = when (output.status) {
         "COMPLETED" -> FotTone.BULL
         "NOT_CONFIGURED" -> FotTone.UNKNOWN
@@ -366,8 +367,7 @@ private fun RoleOutputBody(output: AiRoleOutput) {
 @Composable
 internal fun BacktestLabDestination(controller: AutonomousController, runAction: (() -> Unit) -> Unit) {
     controller.revision
-    val colors = FotTheme.colors
-    val series = controller.activeSeries()
+    val colors = FotTheme.tokens.colors
     val report = controller.latestBacktest
     val comparison = controller.latestComparison
     val wfo = controller.latestWalkForward
@@ -376,10 +376,7 @@ internal fun BacktestLabDestination(controller: AutonomousController, runAction:
         title = "Backtest Lab",
         subtitle = "Shared execution kernel with the Live Chart and Replay. Point-in-time data only; no future candles or labels.",
     ) {
-        QuantRow("Series", "${series.symbol} · ${series.timeframe.label} · ${series.candles.size} bars")
-        QuantRow("Feed", series.feedLabel)
-        QuantRow("Data", if (series.isSynthetic) "SYNTHETIC DEMO (never LIVE)" else "Caller-supplied historical (not live)")
-        QuantRow("Volume semantics", series.volumeSemantics)
+        DatasetPicker(controller, runAction)
         QuantActionRow {
             QuantActionButton("Run Backtest Lab", "quant_action_run_backtest", runAction, FotButtonVariant.PRIMARY) { controller.runBacktest() }
             QuantActionButton("Run Walk-Forward", "quant_action_run_walk_forward", runAction) { controller.runWalkForward() }
@@ -425,6 +422,8 @@ internal fun BacktestLabDestination(controller: AutonomousController, runAction:
         }
     }
 
+    DatasetReplaySection(controller, runAction)
+
     controller.latestExport?.let { export ->
         QuantSection(title = "Exported Report (Markdown)", subtitle = "Reproducible Backtest Lab report with config hash and data fingerprint.") {
             Text(
@@ -441,7 +440,8 @@ internal fun BacktestLabDestination(controller: AutonomousController, runAction:
 
 @Composable
 private fun BacktestReportBody(report: BacktestLabReport) {
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
+    ProvenanceHeader(report.provenance)
     QuantRow("Run id", report.runId)
     QuantRow("Strategy", "${report.strategyId} v${report.strategyVersion}")
     QuantRow("Status", report.status)
@@ -454,8 +454,8 @@ private fun BacktestReportBody(report: BacktestLabReport) {
         QuantRow("Intrabar assumption", r.intrabarAssumption)
     }
     if (report.errors.isNotEmpty()) {
-        Text("Errors", color = colors.danger, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
-        QuantBullets(report.errors, colors.danger)
+        Text("Errors", color = colors.negative, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+        QuantBullets(report.errors, colors.negative)
     }
     if (report.warnings.isNotEmpty()) {
         Text("Warnings", color = colors.warning, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
@@ -483,7 +483,7 @@ private fun BacktestReportBody(report: BacktestLabReport) {
             Text(
                 "${t.id} · ${t.direction.name} · bars ${t.entryIndex}→${t.exitIndex} · entry=${fmt(t.entryPrice, 5)} exit=${fmt(t.exitPrice, 5)} · net=${fmt(t.netPnl)} · R=${fmt(t.rMultiple, 3)} · ${t.exitReason} · MAE=${fmt(t.maeR, 2)}R MFE=${fmt(t.mfeR, 2)}R · costs=${fmt(t.totalCosts)} · partial=${t.partialExited} · ambiguous=${t.ambiguousIntrabar}",
                 style = MaterialTheme.typography.bodySmall,
-                color = if (t.netPnl >= 0.0) colors.bull else colors.bear,
+                color = if (t.netPnl >= 0.0) FotTheme.tokens.chart.upCandle else FotTheme.tokens.chart.downCandle,
                 fontSize = 9.sp,
             )
             Text("Entry: ${t.entryReason} · Exit: ${t.exitDetail}", style = MaterialTheme.typography.bodySmall, color = colors.textMuted, fontSize = 8.5.sp)
@@ -495,7 +495,7 @@ private fun BacktestReportBody(report: BacktestLabReport) {
 
 @Composable
 private fun MetricsBody(m: MetricsSnapshot) {
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
     QuantRow("Total return", fmtPct(m.totalReturnPct))
     QuantRow("Net return after costs", fmtPct(m.netReturnPct))
     QuantRow("Win rate / loss rate", "${fmtPct(m.winRatePct)} / ${fmtPct(m.lossRatePct)}")
@@ -529,7 +529,7 @@ private fun MetricsBody(m: MetricsSnapshot) {
 
 @Composable
 private fun WalkForwardBody(wfo: WalkForwardOptimizationReport) {
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         FotBadge(
             text = wfo.overallVerdict.name,
@@ -543,6 +543,8 @@ private fun WalkForwardBody(wfo: WalkForwardOptimizationReport) {
         FotBadge("Recommended ratio: ${wfo.recommendedRatio ?: "none"}", FotTone.NEUTRAL)
         FotBadge("Synthetic: ${wfo.dataIsSynthetic}", FotTone.INFO)
     }
+    ProvenanceHeader(wfo.provenance)
+    wfo.lookAheadViolation?.let { Text(it, color = colors.negative, fontSize = 9.sp, modifier = Modifier.testTag("quant_wfo_look_ahead")) }
     QuantRow("Variants", wfo.variantLabels.joinToString(", "))
     QuantRow("Engine version", wfo.engineVersion)
     QuantRow("Look-ahead guard", wfo.lookAheadGuard.toString())
@@ -572,7 +574,7 @@ private fun WalkForwardBody(wfo: WalkForwardOptimizationReport) {
                 fontSize = 9.sp,
             )
             Text(
-                "Monte Carlo: runs=${rr.monteCarlo.runs} · trades=${rr.monteCarlo.tradeCount} · seed=${rr.monteCarlo.seed} · meanTotalR=${fmt(rr.monteCarlo.meanTotalR, 2)} · p05=${fmt(rr.monteCarlo.p05TotalR, 2)} · p95=${fmt(rr.monteCarlo.p95TotalR, 2)} · P(loss)=${fmtPct(rr.monteCarlo.probabilityOfLoss?.times(100.0))}",
+                "Monte Carlo: runs=${rr.monteCarlo.runs} · trades=${rr.monteCarlo.tradeCount} · seed=${rr.monteCarlo.seed} · meanTotalR=${fmt(rr.monteCarlo.meanTotalR, 2)} · p05=${fmt(rr.monteCarlo.p05TotalR, 2)} · p95=${fmt(rr.monteCarlo.p95TotalR, 2)} · ${MonteCarloPolicy.NEGATIVE_SHARE_LABEL}=${fmtPct(rr.monteCarlo.probabilityOfLoss?.times(100.0))}",
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.textMuted,
                 fontSize = 9.sp,
@@ -588,7 +590,7 @@ private fun WalkForwardBody(wfo: WalkForwardOptimizationReport) {
 @Composable
 internal fun StrategyLabDestination(controller: AutonomousController, runAction: (() -> Unit) -> Unit) {
     controller.revision
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
     val cycle = controller.orchestrator.latestCycleOutcome
     val experiments = controller.experimentStore.all().reversed()
     val versions = controller.versionStore.all().reversed()
@@ -690,10 +692,10 @@ internal fun StrategyLabDestination(controller: AutonomousController, runAction:
                         Text("Evidence: " + v.evidence.joinToString(" | ") { "${it.kind}:${if (it.passed) "PASS" else "FAIL"}${it.verdict?.let { vd -> "($vd)" } ?: ""} [${it.refId}]" }, style = MaterialTheme.typography.bodySmall, color = colors.textMuted, fontSize = 8.5.sp)
                     }
                     v.approval?.let { a ->
-                        Text("Human approval: approver=${a.approverId} · at=${a.approvedAtEpochMs} · ref=${a.reference}", style = MaterialTheme.typography.bodySmall, color = colors.bull, fontSize = 9.sp)
+                        Text("Human approval: approver=${a.approverId} · at=${a.approvedAtEpochMs} · ref=${a.reference}", style = MaterialTheme.typography.bodySmall, color = colors.positive, fontSize = 9.sp)
                     }
                     v.rejectionOrQuarantineReason?.let { r ->
-                        Text("Rejected/quarantined: $r", style = MaterialTheme.typography.bodySmall, color = colors.danger, fontSize = 9.sp)
+                        Text("Rejected/quarantined: $r", style = MaterialTheme.typography.bodySmall, color = colors.negative, fontSize = 9.sp)
                     }
                     Spacer(Modifier.height(3.dp))
                     QuantActionRow {

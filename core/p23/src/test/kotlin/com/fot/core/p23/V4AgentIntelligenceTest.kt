@@ -628,6 +628,26 @@ class V4AgentIntelligenceTest {
         productionApprovalGranted = false, timestampMs = at,
     )
 
+    @Test
+    fun r02VerdictsAreCitedAsEvidenceWithoutChangingAnyGateStatus() {
+        val verdicts = listOf(
+            com.fot.core.autonomous.stats.StatVerdict("WFO_CONSISTENCY", com.fot.core.autonomous.stats.StatOutcome.FAIL, 0.3, "fot-stat-policy-test", 4, "efficiency low"),
+            com.fot.core.autonomous.stats.StatVerdict("DEFLATED_SHARPE", com.fot.core.autonomous.stats.StatOutcome.INCONCLUSIVE, null, "fot-stat-policy-test", 10, "too few"),
+            com.fot.core.autonomous.stats.StatVerdict("BLOCK_BOOTSTRAP", com.fot.core.autonomous.stats.StatOutcome.PASS, 1.2, "fot-stat-policy-test", 60, "p05 positive"),
+        )
+        for (evidence in listOf(PromotionEvidence(), passingEvidence())) {
+            val without = V4PromotionGateEvaluator.evaluate(evidence, evaluatedAtMs = now)
+            val with = V4PromotionGateEvaluator.evaluate(evidence.copy(statVerdicts = verdicts), evaluatedAtMs = now)
+            assertEquals(without.gates.map { it.gate to it.status }, with.gates.map { it.gate to it.status })
+        }
+        val with = V4PromotionGateEvaluator.evaluate(passingEvidence().copy(statVerdicts = verdicts), evaluatedAtMs = now)
+        val wf = with.gates.single { it.gate == V4PromotionGate.WALK_FORWARD }
+        assertTrue(wf.evidence, wf.evidence.contains("r02:WFO_CONSISTENCY=FAIL@fot-stat-policy-test"))
+        assertTrue(with.gates.single { it.gate == V4PromotionGate.OUT_OF_SAMPLE }.evidence.contains("r02:DEFLATED_SHARPE=INCONCLUSIVE"))
+        assertTrue(with.gates.single { it.gate == V4PromotionGate.MONTE_CARLO }.evidence.contains("r02:BLOCK_BOOTSTRAP=PASS"))
+        assertFalse(with.gates.single { it.gate == V4PromotionGate.DATA_QUALITY }.evidence.contains("r02:"))
+    }
+
     private fun passingEvidence(): PromotionEvidence = PromotionEvidence(
         dataFingerprint = "fp-non-synthetic-1", dataQualityState = DataQualityState.VALID, isSynthetic = false,
         dataProvenance = "provider/venue/EXCHANGE_OHLCV", dataIssues = emptyList(),

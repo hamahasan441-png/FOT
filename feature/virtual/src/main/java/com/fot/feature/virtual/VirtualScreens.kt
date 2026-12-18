@@ -66,7 +66,7 @@ fun VirtualTradingScreen(
     onOpenPosition: (String) -> Unit = {},
     onRetry: () -> Unit = {},
 ) {
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
     var tabIndex by remember { mutableStateOf(0) }
     val tabs = listOf("Positions", "Orders", "History")
 
@@ -156,7 +156,7 @@ fun VirtualOrderDetailScreen(
     order: VirtualOrderSummary = SyntheticFixtures.virtualOrders().first(),
     onBack: (() -> Unit)? = null,
 ) {
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
     val timeline = listOf(
         VirtualOrderState.CREATED,
         VirtualOrderState.VALIDATING,
@@ -213,7 +213,7 @@ fun VirtualOrderDetailScreen(
                     val isCurrent = s == order.state
                     val isPast = index < timeline.indexOf(order.state).coerceAtLeast(0) && timeline.contains(order.state)
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 3.dp)) {
-                        Text("${index + 1}.", style = FotTextStyles.numericSmall, color = colors.primary, modifier = Modifier.width(22.dp))
+                        Text("${index + 1}.", style = FotTextStyles.numericSmall, color = colors.accent, modifier = Modifier.width(22.dp))
                         Text(
                             s.label,
                             style = MaterialTheme.typography.bodyMedium,
@@ -273,7 +273,7 @@ fun VirtualOrderDetailScreen(
                     "15 Dec 2026 · 00:09 UTC · Revalidation pending — never auto-executes",
                 ).forEach { line ->
                     Row(modifier = Modifier.padding(vertical = 2.dp)) {
-                        Text("•", style = MaterialTheme.typography.bodySmall, color = colors.primary)
+                        Text("•", style = MaterialTheme.typography.bodySmall, color = colors.accent)
                         Spacer(Modifier.width(6.dp))
                         Text(line, style = MaterialTheme.typography.bodySmall, color = colors.textSecondary)
                     }
@@ -294,7 +294,7 @@ fun VirtualPositionManagementScreen(
     position: VirtualPositionSummary = SyntheticFixtures.virtualPositions().first(),
     onBack: (() -> Unit)? = null,
 ) {
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
     FotStatefulScrollScreen(
         title = "Virtual Position Management",
         subtitle = "${position.instrument.symbol} · ${position.id} · demo fixture",
@@ -318,7 +318,7 @@ fun VirtualPositionManagementScreen(
                         Text("Current valuation (fixture)", style = MaterialTheme.typography.titleMedium, color = colors.textPrimary)
                         Spacer(Modifier.height(FotSpacing.xs))
                         FotKeyValueRow("Valuation source", "Synthetic demo feed (fixture)", mono = false)
-                        FotKeyValueRow("Unrealised P&L", "${position.pnlLabel} · fixture", valueColor = colors.bull)
+                        FotKeyValueRow("Unrealised P&L", "${position.pnlLabel} · fixture", valueColor = colors.positive)
                         FotKeyValueRow("R multiple", "1.3R (fixture estimate)", mono = false)
                         FotKeyValueRow("Stale price risk", "BTC/USD feed stale in fixture", valueColor = colors.warning, mono = false)
                     }
@@ -361,7 +361,7 @@ fun VirtualPositionManagementScreen(
                             "15 Dec 2026 · 00:10 UTC · Price freshness checked (fixture)",
                         ).forEach { line ->
                             Row(modifier = Modifier.padding(vertical = 2.dp)) {
-                                Text("•", style = MaterialTheme.typography.bodySmall, color = colors.primary)
+                                Text("•", style = MaterialTheme.typography.bodySmall, color = colors.accent)
                                 Spacer(Modifier.width(6.dp))
                                 Text(line, style = MaterialTheme.typography.bodySmall, color = colors.textSecondary)
                             }
@@ -394,7 +394,7 @@ fun TradeHistoryScreen(
     state: FotDataState = FotDataState.CONTENT,
     onBack: (() -> Unit)? = null,
 ) {
-    val colors = FotTheme.colors
+    val colors = FotTheme.tokens.colors
     var filter by remember { mutableStateOf("All") }
     FotStatefulScrollScreen(
         title = "Trade History",
@@ -419,7 +419,7 @@ fun TradeHistoryScreen(
         FotCard(modifier = Modifier.testTag("trade_history_sample")) {
             Column {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("TRD-DEMO-3001", style = FotTextStyles.numericSmall, color = colors.primary, modifier = Modifier.weight(1f))
+                    Text("TRD-DEMO-3001", style = FotTextStyles.numericSmall, color = colors.accent, modifier = Modifier.weight(1f))
                     FotBadge("SAMPLE FIXTURE", FotTone.WARNING)
                 }
                 Spacer(Modifier.height(FotSpacing.xs))
@@ -428,7 +428,7 @@ fun TradeHistoryScreen(
                     Spacer(Modifier.width(FotSpacing.xs))
                     DirectionBadge(com.fot.core.model.Direction.LONG)
                     Spacer(Modifier.weight(1f))
-                    Text("+12.4 pips (fixture)", style = FotTextStyles.numericSmall, color = colors.bull)
+                    Text("+12.4 pips (fixture)", style = FotTextStyles.numericSmall, color = colors.positive)
                 }
                 Spacer(Modifier.height(FotSpacing.xs))
                 FotKeyValueRow("Opened", "14 Dec 2026 · 09:12 UTC (fixture)", mono = false)
