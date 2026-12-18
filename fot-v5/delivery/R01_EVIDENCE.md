@@ -35,7 +35,7 @@
 - Commands: the CI unit-test command from `.github/workflows/android-ci.yml:104` with `--continue`: BUILD SUCCESSFUL in 7m56s; JUnit XML totals 649 tests, 0 failures, 0 errors, 0 skipped. Guard scans `tools/phase2*/scan_phase2*.py`: all PASS.
 
 ## 5. Baseline and environment notes
-- Baseline (clean tree at `4f3db8a`, same command): one failure, `AgentToolRegistryTest.registry_enforces_unknown_tool_permission_validation_limits_timeout_and_audit` (expected `TOOL_ERROR`, got `TIMEOUT`). The test checks exception handling with a 1 ms tool timeout, and on a slow container the timeout fires first. It passed on the R01 run, so it is timing-flaky and was there before R01. Handed to G02 (flake register); the test was not changed.
+- Baseline (clean tree at `4f3db8a`, same command): one failure, `AgentToolRegistryTest.registry_enforces_unknown_tool_permission_validation_limits_timeout_and_audit` (expected `TOOL_ERROR`, got `TIMEOUT`). The test checks exception handling with a 1 ms tool timeout, and on a slow container the timeout fires first. It passed on the R01 run, so it is timing-flaky and was there before R01. Fixed later in `fix(agent): count in-flight tool executions…` (see `H01_EVIDENCE.md §5`).
 - Local environment only (not committed): a Maven Central mirror in `~/.gradle/init.d` and `robolectric.dependency.repo.url`, because Maven Central returned HTTP 429 to this container.
 
 ## 6. Performance (prompt §11)

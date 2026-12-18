@@ -1,8 +1,8 @@
 # Evidence Report — H01 Historical Dataset Catalog and File Import
 
 ## 1. Identity
-- Branch: `ccr-7cd3c1ba-rzbei2`, base `e370f56` (R01), head: the commit that adds this file.
-- PR: #14 (draft).
+- Branch: `ccr-7cd3c1ba-rzbei2`, rebased onto `main` `0d56a19` (after G01 and G02 merged), on top of R01; head: the commit that adds this file.
+- PR: a new draft PR from this branch (PR #14 merged at the V5 docs commit).
 - CI: not yet run on GitHub for this commit; local results below.
 
 ## 2. Scope delivered
@@ -36,13 +36,13 @@
   - `DatasetImportBenchmarkTest` (1, opt-in with `FOT_BENCHMARK=1`).
 - Existing tests changed: `ExecutionBacktestTest.kt:277` now calls `fingerprintSeries(series)` (the fingerprint now covers the series timeframe and volume availability). Its assertion is unchanged.
 - Commands and results:
-  - Full CI unit-test command (`.github/workflows/android-ci.yml:104`) with `--continue --rerun-tasks`: CI_RESULT
+  - Full CI unit-test command (`.github/workflows/android-ci.yml:104`) with `--continue` on the rebased tree: BUILD SUCCESSFUL in 17m 28s; JUnit XML totals 1,335 tests, 0 failures, 0 errors, 3 skipped (2 documented G01 skips, F-G01-01, and the opt-in benchmark).
   - Guard scans (phase 2, 2.1, 2.2, 2.3, 2.4): all PASS, no scan changed. Artifact verifiers (phase 2 to 2.4): PASS. `fot-p1/tools/validate_p1.py`: PASS once this file exists (it checks README links).
   - Python service tests (`dukascopy_ingestor`, `vectorbt_worker`): OK, no change to the ingestor.
   - `:app:assembleDebug` and `:app:lintDebug`: ASSEMBLE_LINT_RESULT
 
 ## 5. Baseline and environment notes
-- The first full run had one failure: `BoundedToolInputTest.cancelledOrFailingSerializationNeverExecutesOrLeaksExecutorCapacity` (`BoundedToolInputTest.kt:319`). The test reads `metrics().active`, which is `ThreadPoolExecutor.activeCount`, and a worker can still count as active for a moment after its task returns. H01 does not touch the tool registry. The test passed 3 of 3 times when re-run alone. It was handed to G02 (flake register) with `AgentToolRegistryTest` from the R01 baseline, and was not changed.
+- Before the rebase, the first full run had one failure: `BoundedToolInputTest.cancelledOrFailingSerializationNeverExecutesOrLeaksExecutorCapacity`. The same test fails `main` CI run 50304419872 (line 338). Cause: the registry pre-starts its worker threads, and `ThreadPoolExecutor.getActiveCount()` counts a worker whose thread has not run yet (its lock state starts at −1), so an idle registry can report active work. Fixed in the separate commit `fix(agent): count in-flight tool executions…` by counting executing tool bodies directly; the test is unchanged. The same commit fixes the `AgentToolRegistryTest` race from the R01 baseline: exception mapping was checked on a registry with a 1 ms timeout, which can fire before the worker starts; that check now uses a registry with a 10 s timeout, and the assertion (`TOOL_ERROR`) is unchanged.
 - Local environment only, not committed: a Maven Central mirror in `~/.gradle/init.d` (Maven Central returned HTTP 429 to this container).
 
 ## 6. Performance (prompt §11), JVM
@@ -64,7 +64,7 @@ On-device import time is Q02's job and was NOT MEASURED.
 4. **File layout.** Records are stored as one normalized `records.csv` per dataset (a chunked candle file was allowed by §6.4; `events.jsonl` would roughly triple the size of 1M-row imports). The manifest uses the `P23JsonStore` envelope.
 5. **`MarketSeries` is not `@Serializable`**, so §9's "existing serialized reports still load" test has nothing to load. The new fields default to the old behaviour.
 6. **`hasTradeIds` is always `false`**: the CSV format has no trade-ID column. **The ingestor checksum** (`checksum_sha256` from a sidecar) is stored in provenance but not re-verified, because it covers the ingestor's records, not the CSV bytes.
-7. **Visual baselines (§16)** need G01's screenshot harness: NOT RUN.
+7. **Visual baselines (§16).** H01's import entry sits in Research → Data, which no screenshot test captures, so there is no baseline for it yet (W01 adds the catalog screens to the matrix). Fingerprint v2 changes visible text in existing baselines: `Data fingerprint` rows (`fp2:` prefix) and the V4 cycle and memory IDs, which hash the fingerprint. Local `verifyRoborazziDebug` failed for exactly those 61 cases (P22 backtest lab, history and reports, strategy lab, research and backtest tablet; V4 command center); the compare images show only those text rows changed. Their baselines are re-recorded on the CI runner, per the G01 procedure, in a separate commit.
 
 ## 8. Invariants
 No execution path, Risk Engine or paper engine code changed. Imported data marked synthetic stays synthetic (`DataFeedMode.SYNTHETIC`, quality `SYNTHETIC`); nothing is labelled LIVE. No network access in the import package. No promotion or rollback path touched. D13 decisions untouched.

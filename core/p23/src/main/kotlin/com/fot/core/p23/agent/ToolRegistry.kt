@@ -417,6 +417,13 @@ class AgentToolRegistry(
     private val retried = AtomicLong(0L)
     private val maxObservedDurationMs = AtomicLong(0L)
 
+    /**
+     * Tool bodies currently executing on a worker. Counted here rather than read from
+     * [ThreadPoolExecutor.getActiveCount], which also counts a pre-started worker whose thread has
+     * not yet run (its lock state starts at -1), so an idle registry could report active work.
+     */
+    private val executing = AtomicInteger(0)
+
     /** Bounded worker pool: a fixed thread count plus a bounded queue, never an unbounded cache. */
     private val pool = ThreadPoolExecutor(
         maxConcurrency,
@@ -495,7 +502,7 @@ class AgentToolRegistry(
         cancelled = cancelled.get(),
         saturated = saturated.get(),
         retried = retried.get(),
-        active = pool.activeCount,
+        active = executing.get(),
         pooledThreads = pool.poolSize,
         queued = pool.queue.size,
         maxObservedDurationMs = maxObservedDurationMs.get(),
@@ -595,7 +602,12 @@ class AgentToolRegistry(
             val scope = ToolExecutionScope(cancellation, descriptor.sideEffect, traceId)
             val future: Future<Map<String, String>> = try {
                 pool.submit<Map<String, String>> {
-                    ToolExecutionScope.withScope(scope) { executor.execute(call, descriptor) }
+                    executing.incrementAndGet()
+                    try {
+                        ToolExecutionScope.withScope(scope) { executor.execute(call, descriptor) }
+                    } finally {
+                        executing.decrementAndGet()
+                    }
                 }
             } catch (rejected: RejectedExecutionException) {
                 saturated.incrementAndGet()
