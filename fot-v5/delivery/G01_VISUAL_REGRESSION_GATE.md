@@ -83,8 +83,8 @@ The three P2 fixture suites are not part of the Institutional, Quant OS or termi
 
 ## 7. Gate self-test (proof run) and final CI run
 
-- Proof run: **(filled from GitHub after push)** — an intentional 1-px rendering change (`graphicsLayer { translationX = 1f }` on the screenshot root in test-only `ScreenshotSupport.kt`) was committed on the branch, CI verify failed, and the diff artifact was uploaded. The change was then reverted in a separate commit.
-- Final green run: **(filled from GitHub after push)**.
+- Proof run: an intentional 1-px rendering change (`graphicsLayer { translationX = 1f }` on the screenshot root in test-only `ScreenshotSupport.kt`) was committed on the branch as `3868065`. GitHub Actions run `50259211508` (run 53, head `3868065`, PR #15) completed with conclusion `failure`: unit tests passed, step `Verify rendered screenshots (Roborazzi)` failed, and step `Upload Roborazzi diff images` succeeded with artifact `fot-roborazzi-diff` (320,231,471 bytes). The change was then reverted in a separate commit.
+- Final green run: recorded in the PR #15 Evidence Report with its run ID and conclusion copied from GitHub.
 - Local verification (same workspace, Linux x86_64, Temurin JDK 21, Android SDK platform 36/build-tools 36): `./gradlew :app:verifyRoborazziDebug --tests '*ScreenshotsTest*'` → **BUILD SUCCESSFUL in 5 m 15 s**; 743 screenshot test cases, 0 failures, 2 skipped (F-G01-01). Local full record run → 3 m 54 s (743 cases, 2 failed before the F-G01-01 skip was added; baselines for the other 741 cases + the two blank outputs removed). These are JVM/Robolectric timings, not device measurements.
 
 ## 8. Layout findings at new matrix sizes (not fixed here; inputs for D/N/C)
@@ -109,8 +109,10 @@ No functional assertion failed at any new size except F-G01-01. All other 741 ca
 
 ## 10. Guard scans and tests
 
-Run on the final commit before push (commands in `10_QA_FRAMEWORK.md` §8):
+Run on the final commit content (commands in `10_QA_FRAMEWORK.md` §8), local Linux x86_64, Temurin JDK 21, Android SDK platform 36/build-tools 36:
 
-- `tools/phase2..24/scan_*.py`, `verify_artifacts.py`, `fot-p1/tools/validate_p1.py`, `tools/v5/contrast_check.py`: see PR Evidence Report.
-- Android unit tests: `./gradlew testDebugUnitTest` (all modules) and screenshot verify: see PR Evidence Report.
-- Device/emulator visual or performance checks: **NOT TESTED** (no device; G01 is a JVM/Robolectric gate, not a device visual acceptance).
+- `tools/phase2..24/scan_*.py`, `verify_artifacts.py`, `fot-p1/tools/validate_p1.py`: all **PASS** (phase2 6/6, phase21 8/8, phase22 7/7, phase23 9/9, phase24 9/9; all artifact verifiers PASS).
+- `python3 tools/v5/contrast_check.py`: **PASS**.
+- `./gradlew :app:verifyRoborazziDebug --tests '*ScreenshotsTest*'`: **BUILD SUCCESSFUL in 5 m 15 s**, 743 cases, 0 failed, 2 skipped (F-G01-01).
+- `./gradlew testDebugUnitTest ...` (the CI unit-test task list): `:app:testDebugUnitTest` passed; `:core:autonomous:test` passed; `:core:p23:test` had one failure in `BoundedToolInputTest.cancelledOrFailingSerializationNeverExecutesOrLeaksExecutorCapacity` (line 338, untouched module; timing-sensitive test) and passed on isolated rerun (`:core:p23:test --tests '*BoundedToolInputTest*'` → BUILD SUCCESSFUL) and full module rerun (`:core:p23:test` → BUILD SUCCESSFUL). Remaining modules (`:services:gateway:test`, `:core:common:test`, `:core:model:test`, `:core:charts:test`, `:core:indicators:test`, `:core:strategy:test`, `:core:marketdata:test`, `:core:intelligence:test`, `:core:fixtures:test`, `:core:network:test`) all passed (BUILD SUCCESSFUL in 1 m 32 s).
+- Android SDK lint/assemble: not run locally beyond compilation of app/unit-test sources; the CI workflow runs `:app:assembleDebug`, `:app:lintDebug` and the full unit-test list. Device/emulator visual or performance checks: **NOT TESTED** (no device; G01 is a JVM/Robolectric gate, not a device visual acceptance).
