@@ -1,5 +1,6 @@
 package com.fot.feature.workspace
 
+import com.fot.core.common.format.TimeFormatter
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -81,10 +82,7 @@ import com.fot.core.model.Hypothesis
 import com.fot.core.model.Instrument
 import com.fot.core.model.SignalSummary
 import com.fot.core.model.Timeframe
-import java.text.SimpleDateFormat
-import java.util.Date
 import java.util.Locale
-import java.util.TimeZone
 
 private val workspaceTimeframes = listOf(Timeframe.M5, Timeframe.M15, Timeframe.M30, Timeframe.H1, Timeframe.H4, Timeframe.D1)
 private val bottomTabs = listOf("Orders", "Positions", "History", "Risk", "Events")
@@ -677,10 +675,15 @@ private fun CandleTable(candles: List<Candle>, modifier: Modifier = Modifier) {
             }
         }
         Spacer(Modifier.height(4.dp))
-        val fmt = remember { SimpleDateFormat("dd HH:mm", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") } }
-        candles.forEach { c ->
+        // V5 D04: axis-mode labels (date on the first row and on each new UTC day, otherwise HH:mm);
+        // replaces SimpleDateFormat("dd HH:mm"), which dropped the month.
+        // Candle carries no timeframe; the bar spacing gives it (daily bars then show dates).
+        val tfMinutes = candles.zipWithNext { a, b -> b.openTimeEpochMs - a.openTimeEpochMs }.filter { it > 0 }.minOrNull()
+            ?.let { (it / 60_000L).toInt().coerceAtLeast(1) } ?: 1
+        candles.forEachIndexed { i, c ->
+            val timeLabel = TimeFormatter.Utc.axis(c.openTimeEpochMs, candles.getOrNull(i - 1)?.openTimeEpochMs, tfMinutes)
             Row(modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
-                Text(fmt.format(Date(c.openTimeEpochMs)), style = FotTextStyles.numericSmall, color = colors.textSecondary, modifier = Modifier.weight(1.4f))
+                Text(timeLabel, style = FotTextStyles.numericSmall, color = colors.textSecondary, modifier = Modifier.weight(1.4f))
                 Text(FotFormat.price(c.open, 5), style = FotTextStyles.numericSmall, color = colors.textPrimary, modifier = Modifier.weight(1f))
                 Text(FotFormat.price(c.high, 5), style = FotTextStyles.numericSmall, color = colors.textPrimary, modifier = Modifier.weight(1f))
                 Text(FotFormat.price(c.low, 5), style = FotTextStyles.numericSmall, color = colors.textPrimary, modifier = Modifier.weight(1f))

@@ -174,6 +174,9 @@ Guard scans that check for honesty strings (phase 2.2–2.4) must be updated to 
 | Identifiers | Shortened to 8 characters with copy action | `lab_e7de07fd…` |
 | Configuration | Structured fields, not concatenated strings | Profile A: "London session · VA 70%" |
 
+### 7.1 As built (V5 D04) — implemented
+`core/common/.../format/Formatters.kt` (pure Kotlin, no Android): `MissingValue`, `PriceFormatter` (precision, tick size, locale grouping, exact `BigDecimal` overload), `QuantityFormatter`, `PercentFormatter`, `RatioFormatter`, `DurationFormatter`, `TimeFormatter` (explicit `ZoneId`, UTC default labelled; `axis`, `crosshair`, `record`, `clock`, `relative`), `EnumLabels` (registry + sentence-case fallback that keeps acronyms; unmapped ids reported once, logged in debug builds by `FotApplication`), `IdFormatter`. Wired: chart axis and crosshair (`formatTimeLabel` removed), chart prices, `FotFormat.price`, the local copies in `QuantScreens`, `InstitutionalTerminalScreen` and the workspace candle table, and every enum display in the Institutional workspace. Still open: the percentage rule is applied where a screen calls `PercentFormatter` without fixed digits (research tables keep their explicit digits); identifier copy action and the "—" tooltip reason (W packages); configuration as structured fields (W packages). Evidence: `delivery/D04_EVIDENCE.md`.
+
 ## 8. Motion
 
 | Token | Duration | Easing | Use |
