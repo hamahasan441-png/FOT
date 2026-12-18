@@ -1,5 +1,19 @@
 package com.fot.core.autonomous.execution
 
+import com.fot.core.autonomous.stats.BlockBootstrap
+import com.fot.core.autonomous.stats.BlockBootstrapResult
+import com.fot.core.autonomous.stats.Cscv
+import com.fot.core.autonomous.stats.DeflatedSharpe
+import com.fot.core.autonomous.stats.DeflatedSharpeResult
+import com.fot.core.autonomous.stats.FoldReturn
+import com.fot.core.autonomous.stats.PboResult
+import com.fot.core.autonomous.stats.PurgeEmbargo
+import com.fot.core.autonomous.stats.PurgedSplits
+import com.fot.core.autonomous.stats.StatPolicy
+import com.fot.core.autonomous.stats.StatVerdict
+import com.fot.core.autonomous.stats.WfoConsistency
+import com.fot.core.autonomous.stats.WfoConsistencyResult
+
 import com.fot.core.model.Timeframe
 import com.fot.core.strategy.model.StrategyDefinition
 import kotlinx.serialization.Serializable
@@ -219,9 +233,17 @@ data class WalkForwardRatioReport(
     val oosScenarioAnalysis: Map<String, ScenarioPerformance>,
     val oosRegimePerformance: Map<String, RegimePerformance>,
     val diagnostics: WalkForwardDiagnostics,
+    /** IID trade bootstrap, kept as the labelled comparison to [stationaryMonteCarlo]. */
     val monteCarlo: MonteCarloResult,
     val verdict: WalkForwardVerdict,
     val verdictReasons: List<String>,
+    /** V5 R02 evidence. None of these change [verdict]; gates cite them. */
+    val purgeEmbargo: PurgeEmbargo? = null,
+    val purgeVerdict: StatVerdict? = null,
+    val consistency: WfoConsistencyResult? = null,
+    /** Default Monte Carlo since R02: stationary block bootstrap of out-of-sample trade R. */
+    val stationaryMonteCarlo: BlockBootstrapResult? = null,
+    val deflatedSharpe: DeflatedSharpeResult? = null,
 )
 
 @Serializable
@@ -235,6 +257,12 @@ data class WalkForwardOptimizationRequest(
     val costs: ExecutionCosts = ExecutionCosts(),
     val positionManagement: PositionManagement = PositionManagement(),
     val generatedAtEpochMs: Long = 0L,
+    /** V5 R02 thresholds (PROVISIONAL until V5-DEC-06). */
+    val statPolicy: StatPolicy = StatPolicy.DEFAULT,
+    /** Configurations tried in this hypothesis family (trial registry); null = variants × ratios of this run. */
+    val familyTrialCount: Int? = null,
+    /** False when the trial registry could not be written; DSR is then INCONCLUSIVE. */
+    val trialCountVerified: Boolean = true,
 )
 
 data class WalkForwardOptimizationReport(
@@ -252,6 +280,8 @@ data class WalkForwardOptimizationReport(
     val syntheticResearchOnly: Boolean,
     val lookAheadGuard: Boolean = true,
     val engineVersion: String = "fot-walk-forward-2.2.1",
+    /** V5 R02: CSCV over the variants' full-series per-bar returns. */
+    val pbo: PboResult? = null,
 )
 
 /**
@@ -319,7 +349,30 @@ object WalkForwardOptimizer {
             verdictReasons = reasons,
             testIsolationProof = proof,
             syntheticResearchOnly = series.isSynthetic,
+            pbo = pbo(request),
         )
+    }
+
+    /** CSCV matrix: per-bar equity returns of every variant over the whole series (V5 R02). */
+    private fun pbo(request: WalkForwardOptimizationRequest): PboResult {
+        val curves = request.variants.map { variant ->
+            BacktestLabEngine.run(
+                BacktestLabRequest(
+                    strategy = variant.definition,
+                    series = request.series,
+                    initialEquity = request.initialEquity,
+                    costs = request.costs,
+                    warmUpBars = request.config.warmUpBars,
+                    positionManagement = request.positionManagement,
+                    generatedAtEpochMs = request.generatedAtEpochMs,
+                ),
+            ).equityCurve
+        }
+        val rows = (curves.minOfOrNull { it.size } ?: 0) - 1
+        val matrix = Array(rows.coerceAtLeast(0)) { r ->
+            DoubleArray(curves.size) { c -> val prev = curves[c][r]; if (prev > 0.0) curves[c][r + 1] / prev - 1.0 else Double.NaN }
+        }
+        return Cscv.pbo(matrix, request.statPolicy)
     }
 
     private fun runRatio(request: WalkForwardOptimizationRequest, ratio: Double): WalkForwardRatioReport {
@@ -344,8 +397,29 @@ object WalkForwardOptimizer {
             return BacktestLabEngine.run(base)
         }
 
+        val policy = request.statPolicy
+        val purgeRule = PurgedSplits.forHolding(request.positionManagement.maxBarsInTrade, policy)
+        val purgedFolds = plans.map { PurgedSplits.apply(it, purgeRule, policy) }
+
         val folds = ArrayList<WalkForwardFoldResult>()
-        for (plan in plans) {
+        for (purgedFold in purgedFolds) {
+            val plan = purgedFold.purged
+            if (!purgedFold.usable) {
+                folds.add(
+                    WalkForwardFoldResult(
+                        plan = plan,
+                        trainReports = emptyMap(),
+                        trainScores = emptyMap(),
+                        selectedVariant = null,
+                        validationReport = null,
+                        validationPassed = false,
+                        validationReason = "INCONCLUSIVE after purge/embargo: ${purgedFold.reason}",
+                        testReport = null,
+                        testEvaluations = 0,
+                    ),
+                )
+                continue
+            }
             val trainReports = LinkedHashMap<String, BacktestLabReport>()
             val trainScores = LinkedHashMap<String, Double?>()
             for (variant in variants) {
@@ -483,6 +557,25 @@ object WalkForwardOptimizer {
 
         val diagnostics = buildDiagnostics(folds, variants, config)
         val monteCarlo = MonteCarloEngine.simulate(testTrades, config.monteCarloRuns, config.monteCarloSeed)
+        val oosR = testTrades.map { it.rMultiple }.filter { it.isFinite() }.toDoubleArray()
+        val stationaryMonteCarlo = BlockBootstrap.run(oosR, config.monteCarloRuns, config.monteCarloSeed, policy)
+        val foldReturns = folds.mapNotNull { f ->
+            val selectedLabel = f.selectedVariant ?: return@mapNotNull null
+            val inSample = f.trainReports[selectedLabel]?.metrics?.netReturnPct ?: return@mapNotNull null
+            val outOfSample = f.testReport?.metrics?.netReturnPct ?: return@mapNotNull null
+            val trainBars = (f.plan.trainEnd - f.plan.trainStart + 1).coerceAtLeast(1)
+            val testBars = (f.plan.testEnd - f.plan.testStart + 1).coerceAtLeast(1)
+            // Per-bar return puts slices of different length on the same footing.
+            FoldReturn(inSample / trainBars, outOfSample / testBars)
+        }
+        val consistency = WfoConsistency.evaluate(foldReturns, policy)
+        val trials = request.familyTrialCount ?: (variants.size * config.trainValidationRatios.size).coerceAtLeast(1)
+        val deflatedSharpe = DeflatedSharpe.evaluate(
+            testTrades.map { it.netPnl / request.initialEquity }.toDoubleArray(),
+            trials = trials,
+            policy = policy,
+            trialCountVerified = request.trialCountVerified,
+        )
 
         val reasons = ArrayList<String>()
         val evaluated = folds.count { it.testReport != null }
@@ -534,6 +627,11 @@ object WalkForwardOptimizer {
             monteCarlo = monteCarlo,
             verdict = verdict,
             verdictReasons = reasons,
+            purgeEmbargo = purgeRule,
+            purgeVerdict = PurgedSplits.verdict(purgedFolds, purgeRule, policy),
+            consistency = consistency,
+            stationaryMonteCarlo = stationaryMonteCarlo,
+            deflatedSharpe = deflatedSharpe,
         )
     }
 

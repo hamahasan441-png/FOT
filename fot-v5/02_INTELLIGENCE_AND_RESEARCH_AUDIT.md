@@ -43,10 +43,10 @@ There is also internal duplication to resolve before extending anything (§5).
 | 5 | Analyze winning and losing trades | `FailureIntelligence` (14 failure types, `FailureIntelligence.kt:14-28`), `SuccessIntelligence` | PRESENT | Heuristic attribution; no counterfactual tests. |
 | 6 | Identify conditions behind each outcome | Failure root cause + regime at entry | PARTIAL | Conditions limited to regime label and rule features. |
 | 7 | Compare results across regimes | `regimePerformance` | PARTIAL | Single heuristic classifier; no minimum-sample guard per regime bucket recorded in the gate policy. |
-| 8 | Detect overfitting and data leakage | Look-ahead guard, `PointInTime.kt`, WFO `overfitWarning`, return degradation (`WalkForwardOptimizer.kt:540-545`) | PARTIAL | **No PBO/CSCV, no deflated Sharpe, no multiple-testing count, no purge/embargo** between train/validation/test windows, which are contiguous (`FoldPlan`, `WalkForwardOptimizer.kt:46-56`). |
+| 8 | Detect overfitting and data leakage | Look-ahead guard, `PointInTime.kt`, WFO `overfitWarning`, return degradation (`WalkForwardOptimizer.kt:540-545`) | PARTIAL | **No PBO/CSCV, no deflated Sharpe, no multiple-testing count, no purge/embargo** between train/validation/test windows, which are contiguous (`FoldPlan`, `WalkForwardOptimizer.kt:46-56`). **V5 R02:** purge/embargo per fold, CSCV/PBO, deflated Sharpe with an append-only trial registry (`core/autonomous/.../stats/`, `delivery/R02_EVIDENCE.md`). Thresholds PROVISIONAL (V5-DEC-06). |
 | 9 | Walk-forward optimization | `WalkForwardOptimizer` (rolling / anchored, frozen validation, isolated test) | PRESENT / **DUPLICATED** | Also `InstitutionalBacktester.runWalkForward` and legacy `core/strategy/walkforward/WalkForward.kt` (calls legacy `BacktestEngine.run`, lines 131/154). |
 | 10 | Out-of-sample validation | Isolated test windows; `OUT_OF_SAMPLE_VALIDATED` state | PRESENT | — |
-| 11 | Monte Carlo and sensitivity | `MonteCarloEngine` (`WalkForwardOptimizer.kt:551`); `ResearchEvolution.monteCarlo` (`ResearchEvolution.kt:187`); `SensitivityPoint` (`ResearchEvolution.kt:30`) | PARTIAL / **DUPLICATED** | Two MC engines with different units (R-multiples vs %) and result types. Both are IID trade bootstraps; the engine itself notes "path ordering and regime clustering are not modelled" (`WalkForwardOptimizer.kt:606`). Sensitivity covers `valueAreaPct` only. |
+| 11 | Monte Carlo and sensitivity | `MonteCarloEngine` (`WalkForwardOptimizer.kt:551`); `ResearchEvolution.monteCarlo` (`ResearchEvolution.kt:187`); `SensitivityPoint` (`ResearchEvolution.kt:30`) | PARTIAL / **DUPLICATED** | Two MC engines with different units (R-multiples vs %) and result types. Both are IID trade bootstraps; the engine itself notes "path ordering and regime clustering are not modelled" (`WalkForwardOptimizer.kt:606`). Sensitivity covers `valueAreaPct` only. **V5 R02:** stationary block bootstrap (Politis–White block length) reported beside the IID bootstrap; cost and slippage stress; parameter-stability surface. |
 | 12 | Record the experiment and evidence | `ExperimentStore` (append-only, SHA-256, `ExperimentStore.kt:80-92`); Run Cards (`RunCards.kt`) | PRESENT / overlapping | Two record systems; their relationship (one-to-one? one-to-many?) is not specified. |
 | 13 | Compare with existing hypotheses | Research memory query (`RunCards.kt:115`) | PARTIAL | Retrieval only; no structured comparison or contradiction detection. |
 | 14 | Produce a validated research finding | `ResearchMemoryCategory.VERIFIED_FINDING` requires a completed Run Card | PRESENT | Not tiered (§4). |
@@ -101,7 +101,7 @@ Directive properties: *evidence-based* PRESENT (evidence refs, Run Cards); *repr
 | Identify conditions where a strategy becomes unreliable | PARTIAL | Regime and failure buckets only |
 | Detect performance degradation | PARTIAL | WFO return degradation between validation and test; **no monitor** comparing paper-forward results against the OOS baseline over time |
 | Measure changes in market regimes | PARTIAL | Regime labels; no change-point detection |
-| Evaluate parameter stability | PARTIAL | WFO training-only sensitivity (`WalkForwardOptimizer.kt:219`); no stability surface |
+| Evaluate parameter stability | PARTIAL | WFO training-only sensitivity (`WalkForwardOptimizer.kt:219`); no stability surface **V5 R02:** neighbourhood surface at ±1/±2 grid steps with a FRAGILE verdict (`ParameterStabilitySurface`); WFO wiring of the grid is R04. |
 | Recommend strategy modifications | PARTIAL | V4 bounded optimizer (one parameter) |
 | Test modifications before approval | PRESENT | 12 promotion gates (`V4Evolution.kt:35-48`) |
 | Maintain version history | PRESENT | Immutable `StrategyVersionStore` |
@@ -114,10 +114,10 @@ Directive properties: *evidence-based* PRESENT (evidence refs, Run Cards); *repr
 |---|---|---|
 | Expectancy, Profit Factor, Sharpe, Sortino, Max Drawdown, Recovery Factor, Win Rate, Avg Win / Avg Loss, Exposure | PRESENT | `MetricsSnapshot` (`Metrics.kt:79-111`); Calmar, MAE/MFE, turnover and cost attribution also present |
 | Trade frequency | PARTIAL | `tradeCount`, durations; no per-period frequency |
-| **Tail risk** | **MISSING** | No CVaR / expected shortfall, skew, kurtosis or worst-N statistics (grep for `cvar|expectedShortfall|tailRisk|valueAtRisk` finds none) |
-| **Slippage sensitivity**, **fee sensitivity** | **MISSING** | Costs are explicit assumptions with attribution, but no stress sweep across cost multiples |
+| **Tail risk** | **MISSING** | No CVaR / expected shortfall, skew, kurtosis or worst-N statistics (grep for `cvar|expectedShortfall|tailRisk|valueAtRisk` finds none) **V5 R02:** DELIVERED: `MetricsSnapshot.tail` (CVaR 95/99 per trade and per period, skew, excess kurtosis, worst-5, Ulcer index, trades per period), null when not computable. |
+| **Slippage sensitivity**, **fee sensitivity** | **MISSING** | Costs are explicit assumptions with attribution, but no stress sweep across cost multiples **V5 R02:** DELIVERED as a function: `CostStress` sweeps costs × {0.5…3} and +{0,1,2,4} ticks and reports the break-even multiple; callers supply the re-run. |
 | Performance by market regime | PARTIAL | Single heuristic classifier |
-| Out-of-sample stability | PARTIAL | Per-run OOS; no cross-fold dispersion statistic |
+| Out-of-sample stability | PARTIAL | Per-run OOS; no cross-fold dispersion statistic **V5 R02:** positive-OOS share, walk-forward efficiency and fold dispersion (`WfoConsistency`) on every WFO ratio report. |
 | Walk-forward consistency | PARTIAL | Mean validation and test scores, degradation; no fold-positivity ratio or walk-forward efficiency |
 
 Annualisation note already recorded in code: Sharpe/Sortino/Calmar use simple bar annualisation without a risk-free rate (`Metrics.kt:117`). V5 keeps that note and adds the deflated Sharpe as a separate figure rather than replacing the raw one.

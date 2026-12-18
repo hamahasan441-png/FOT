@@ -1,6 +1,7 @@
 package com.fot.core.p23.v4
 
 import com.fot.core.autonomous.ai.RiskState
+import com.fot.core.autonomous.stats.StatVerdict
 import com.fot.core.autonomous.evolution.EvidenceRef
 import com.fot.core.autonomous.evolution.PromotionState
 import com.fot.core.autonomous.evolution.StrategyVersionRecord
@@ -48,6 +49,14 @@ enum class V4PromotionGate(val label: String) {
 }
 
 enum class GateStatus { PASS, FAIL, MISSING, BLOCKED }
+
+/** V5 R02: which statistical verdicts each gate cites as evidence (references only; status logic unchanged). */
+val R02_CITATIONS: Map<V4PromotionGate, List<String>> = mapOf(
+    V4PromotionGate.WALK_FORWARD to listOf("WFO_CONSISTENCY", "PURGE_EMBARGO"),
+    V4PromotionGate.OUT_OF_SAMPLE to listOf("DEFLATED_SHARPE", "CSCV_PBO"),
+    V4PromotionGate.SENSITIVITY to listOf("PARAMETER_STABILITY", "COST_STRESS"),
+    V4PromotionGate.MONTE_CARLO to listOf("BLOCK_BOOTSTRAP"),
+)
 
 data class PromotionGateResult(
     val gate: V4PromotionGate,
@@ -98,6 +107,11 @@ data class PromotionEvidence(
     val parentVersionId: String? = null,
     val parameterHash: String = "",
     val logicHash: String = "",
+    /**
+     * V5 R02 statistical verdicts keyed by [StatVerdict.method]. Gates cite them as evidence
+     * references; they never relax a gate (R02 §6.11).
+     */
+    val statVerdicts: List<StatVerdict> = emptyList(),
 ) {
     companion object {
         fun fromReport(
@@ -201,7 +215,10 @@ object V4PromotionGateEvaluator {
     ): PromotionGateReport {
         val gates = ArrayList<PromotionGateResult>()
         fun add(gate: V4PromotionGate, status: GateStatus, evidenceRef: String, detail: String) {
-            gates.add(PromotionGateResult(gate, status, evidenceRef, detail))
+            val cited = R02_CITATIONS[gate].orEmpty().mapNotNull { method -> evidence.statVerdicts.firstOrNull { it.method == method } }
+            val ref = if (cited.isEmpty()) evidenceRef else evidenceRef + cited.joinToString(prefix = "; ", separator = "; ") { "r02:${it.method}=${it.outcome}@${it.policyVersion}" }
+            val text = if (cited.isEmpty()) detail else detail + cited.joinToString(prefix = " R02 evidence: ", separator = " ") { "${it.method} ${it.outcome} (n=${it.sampleSize}): ${it.reason}" }
+            gates.add(PromotionGateResult(gate, status, ref, text))
         }
 
         // 1. Data quality

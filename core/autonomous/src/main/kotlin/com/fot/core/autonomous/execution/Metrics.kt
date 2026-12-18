@@ -108,6 +108,8 @@ data class MetricsSnapshot(
     val costAttribution: CostAttribution,
     val regimePerformance: Map<String, RegimePerformance>,
     val limitations: List<String>,
+    /** V5 R02 tail metrics; null in reports written before R02 and when not computed. */
+    val tail: com.fot.core.autonomous.stats.TailMetricsSnapshot? = null,
 )
 
 object MetricsCalculator {
@@ -255,6 +257,11 @@ object MetricsCalculator {
             costAttribution = costs,
             regimePerformance = byRegime,
             limitations = limitations,
+            tail = com.fot.core.autonomous.stats.TailMetrics.compute(
+                trades.map { it.netPnl }.toDoubleArray(),
+                equityCurve.toDoubleArray(),
+                barsEvaluated,
+            ),
         )
     }
 }
