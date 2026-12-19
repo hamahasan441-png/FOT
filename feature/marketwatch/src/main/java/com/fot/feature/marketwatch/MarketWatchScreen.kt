@@ -1,5 +1,6 @@
 package com.fot.feature.marketwatch
 
+import com.fot.core.designsystem.theme.FotWidthClass
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -156,7 +157,7 @@ fun MarketWatchScreen(
                                 )
                             } else {
                                 BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-                                    val twoColumns = maxWidth >= 640.dp
+                                    val twoColumns = FotWidthClass.forWidth(maxWidth).atLeast(FotWidthClass.MEDIUM)
                                     if (twoColumns) {
                                         val half = (filtered.size + 1) / 2
                                         Row(horizontalArrangement = Arrangement.spacedBy(FotSpacing.sm)) {

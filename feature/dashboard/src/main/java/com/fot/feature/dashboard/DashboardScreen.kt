@@ -1,5 +1,6 @@
 package com.fot.feature.dashboard
 
+import com.fot.core.designsystem.theme.FotWidthClass
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -221,7 +222,7 @@ private fun DashboardContent(
 
     // Summary tiles.
     BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-        val wide = maxWidth >= 840.dp
+        val wide = FotWidthClass.forWidth(maxWidth).atLeast(FotWidthClass.EXPANDED)
         if (wide) {
             Row(horizontalArrangement = Arrangement.spacedBy(FotSpacing.sm)) {
                 DashboardSummaryColumn(

@@ -1,5 +1,6 @@
 package com.fot.feature.workspace
 
+import com.fot.core.designsystem.theme.FotWidthClass
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -122,7 +123,7 @@ fun ChartScreen(
                     FotCard(padding = FotSpacing.sm) {
                         Column {
                             BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-                                val wide = maxWidth >= 720.dp
+                                val wide = FotWidthClass.forWidth(maxWidth).atLeast(FotWidthClass.MEDIUM)
                                 if (wide) {
                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(FotSpacing.xs)) {
                                         FotInstrumentSelector(instrument, SyntheticFixtures.instruments, { instrument = it })
@@ -207,7 +208,7 @@ fun ChartScreen(
 
                     // Main chart or table alternative.
                     BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-                        val chartHeight = if (maxWidth >= 840.dp) 420.dp else 280.dp
+                        val chartHeight = if (FotWidthClass.forWidth(maxWidth).atLeast(FotWidthClass.EXPANDED)) 420.dp else 280.dp
                         if (showTable) {
                             CandleTableScreen(candles = candles.takeLast(10), modifier = Modifier.height(chartHeight))
                         } else {

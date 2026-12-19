@@ -1,5 +1,6 @@
 package com.fot.feature.virtual
 
+import com.fot.core.designsystem.theme.FotWidthClass
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -310,7 +311,7 @@ fun VirtualPositionManagementScreen(
         }
         FotNoticeStrip("Venue: FOT Virtual — not broker execution. No real position exists and no order is protected.", FotTone.WARNING)
         BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-            val wide = maxWidth >= 840.dp
+            val wide = FotWidthClass.forWidth(maxWidth).atLeast(FotWidthClass.EXPANDED)
             val summary: @Composable () -> Unit = {
                 FotPositionSummary(position = position)
                 FotCard {

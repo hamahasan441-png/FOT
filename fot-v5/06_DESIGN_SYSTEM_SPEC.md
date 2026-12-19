@@ -110,6 +110,9 @@ Height classes: when height < 480 dp (phone landscape), the top bar collapses to
 
 `FotBreakpoints` (600/1024/1080) and the ad hoc 640/720/840 checks are replaced by these classes.
 
+### 4.1 As built (V5 D05) — implemented
+`core/designsystem/.../theme/FotWindowClass.kt`: `FotWidthClass` (Compact/Medium/Expanded/Large/Extra-large at 600/840/1200/1600), `FotHeightClass` (Compact/Medium/Expanded at 480/900), `FotWindowClass` measured from `LocalWindowInfo.containerSize` (window metrics; unknown metrics → Compact), `FotWindowClassProvider` at the app root (`FotApp`, re-measured on resize; the D13-13 workspace-layout preference overrides the width class), `currentFotWindowClass()`, and `LocalReducedMotion` = app preference OR system animator scale 0 with `fotReducedMotion()` / `FotMotionTokens.durationMs()`. `core/designsystem/.../layout/FotAdaptiveScaffolds.kt`: `FotListDetailScaffold`, `FotSupportingPaneScaffold`, `FotThreePaneScaffold` (pane visibility per class; supporting pane 280 dp on Medium, 320 dp default, clamped 248–420 dp). Features: no `screenWidthDp` and no numeric `maxWidth` checks remain; pane-width decisions inside `BoxWithConstraints` classify the available width with `FotWidthClass.forWidth` (same breakpoints). The Institutional Terminal uses its side-panel layout from Medium. `FotBreakpoints` / `layoutClassForWidth` remain only for the D13-13 labels and their tests. Height-compact top-bar collapse (`< 480 dp`) and the per-class terminal layouts are W/N package work. Evidence: `delivery/D05_EVIDENCE.md`.
+
 ## 5. Component library
 
 ### 5.1 Consolidation (existing private helpers → shared components)

@@ -1,10 +1,12 @@
 package com.fot.feature.autonomous
 
+import com.fot.core.designsystem.theme.fotReducedMotion
+import com.fot.core.designsystem.theme.currentFotWindowClass
+import com.fot.core.designsystem.theme.FotWidthClass
 import com.fot.core.common.format.EnumLabels
 import com.fot.core.common.format.MissingValue
 import com.fot.core.common.format.PriceFormatter
 import com.fot.core.common.format.TimeFormatter
-import android.provider.Settings
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
@@ -77,7 +79,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -129,9 +130,6 @@ import java.util.Locale
  * terminal (FotButton, FotBadge) must keep the app tokens until D02 unifies the values.
  */
 private val T = LegacyInstitutionalTokens
-
-private fun animationsEnabled(context: android.content.Context): Boolean =
-    runCatching { Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0.05f }.getOrDefault(true)
 
 /** V5 D04: thin wrapper over [PriceFormatter]; missing/invalid values render as "—" (was "N/A"). */
 private fun fmt(value: Double?, digits: Int = 2, suffix: String = ""): String =
@@ -284,9 +282,11 @@ fun InstitutionalTerminalScreen(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    val configuration = LocalConfiguration.current
-    val wide = configuration.screenWidthDp >= 840
-    val motionOn = remember { animationsEnabled(context) }
+    // V5 D05: window class from window metrics (was the configuration screen width, 840 dp); Medium and up
+    // get the side-panel layout, so a 673 dp foldable no longer uses the phone layout.
+    val wide = currentFotWindowClass().width.atLeast(FotWidthClass.MEDIUM)
+    // V5 D05: Reduce Motion = app preference OR system animator scale 0 (was the system scale only).
+    val motionOn = !fotReducedMotion()
     val scope = rememberCoroutineScope()
     val state = controller.terminal.state
     val pane = state.activePane()
@@ -376,7 +376,7 @@ fun InstitutionalTerminalScreen(
                             visible = mobilePanelOpen,
                             modifier = Modifier.weight(1f).fillMaxWidth(),
                             enter = slideInVertically(tween(T.motion.effective(T.motion.mediumMs, motionOn))) { it / 3 } + fadeIn(tween(T.motion.effective(T.motion.mediumMs, motionOn))),
-                            exit = slideOutVertically(tween(T.motion.effective(T.motion.mediumMs, motionOn))) { it / 3 } + fadeOut(tween(80)),
+                            exit = slideOutVertically(tween(T.motion.effective(T.motion.mediumMs, motionOn))) { it / 3 } + fadeOut(tween(T.motion.effective(80, motionOn))),
                         ) {
                             AnalyticsPanel(
                                 controller = controller, step = step, modifier = Modifier.fillMaxSize(),
@@ -690,8 +690,7 @@ private fun AnalyticsPanel(
     onAblationStep: (Int) -> Unit,
     onClose: (() -> Unit)?,
 ) {
-    val context = LocalContext.current
-    val motionOn = remember { animationsEnabled(context) }
+    val motionOn = !fotReducedMotion()
     Column(modifier.background(T.colors.surface).border(1.dp, T.colors.borderSubtle)) {
         Row(Modifier.fillMaxWidth().background(T.colors.surfaceRaised).padding(horizontal = 8.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
             InsuText("${controller.workspace.label.uppercase(Locale.US)} · ANALYTICS", color = T.colors.textPrimary, style = T.type.section.copy(letterSpacing = 0.8.sp), modifier = Modifier.weight(1f))
@@ -703,7 +702,7 @@ private fun AnalyticsPanel(
             targetState = controller.workspace,
             transitionSpec = {
                 (fadeIn(tween(T.motion.effective(T.motion.workspaceTransitionMs, motionOn))) + slideInVertically(tween(T.motion.effective(T.motion.workspaceTransitionMs, motionOn))) { it / 24 })
-                    .togetherWith(fadeOut(tween(70)))
+                    .togetherWith(fadeOut(tween(T.motion.effective(70, motionOn))))
             },
             label = "institutional_workspace_panel",
             modifier = Modifier.weight(1f).fillMaxWidth(),

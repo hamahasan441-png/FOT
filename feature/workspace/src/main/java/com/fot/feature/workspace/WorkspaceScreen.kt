@@ -1,5 +1,6 @@
 package com.fot.feature.workspace
 
+import com.fot.core.designsystem.theme.FotWidthClass
 import com.fot.core.common.format.TimeFormatter
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -152,8 +153,9 @@ fun WorkspaceScreen(
         }
         Spacer(Modifier.height(FotSpacing.xs))
         BoxWithConstraints(modifier = Modifier.fillMaxWidth().weight(1f)) {
-            val compact = maxWidth < 600.dp
-            val isExpanded = maxWidth >= 1024.dp
+            val widthClass = FotWidthClass.forWidth(maxWidth)
+            val compact = widthClass == FotWidthClass.COMPACT
+            val isExpanded = widthClass.atLeast(FotWidthClass.LARGE)
             Column(modifier = Modifier.fillMaxSize()) {
                 WorkspaceGlobalHeader(
                     instrument = instrument,

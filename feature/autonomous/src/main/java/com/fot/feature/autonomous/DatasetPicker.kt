@@ -1,5 +1,6 @@
 package com.fot.feature.autonomous
 
+import com.fot.core.designsystem.theme.currentFotWindowClass
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -21,7 +22,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -121,7 +121,7 @@ internal fun DatasetPicker(controller: AutonomousController, runAction: (() -> U
     controller.revision
     val choices = controller.datasetChoices()
     val current = controller.selectedDatasetChoice(choices)
-    val compact = LocalConfiguration.current.screenWidthDp < 600
+    val compact = currentFotWindowClass().isCompact
     var open by remember { mutableStateOf(false) }
     val onPick: (DatasetChoice) -> Unit = { choice ->
         open = false
