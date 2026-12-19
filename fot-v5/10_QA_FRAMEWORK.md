@@ -15,6 +15,16 @@ This framework defines how every FOT workspace is verified (directive §9) and w
 | Integration | Engines, stores and adapters agree (parity); provenance carried end to end | Parity tests, cross-engine tests | JVM | CI |
 | Regression | Nothing previously passing breaks | Full test suite, guard scans, Roborazzi verify | JVM | CI |
 
+### 1.1 Static checks (V5 G03) — implemented
+
+| Check | Rule | Tool | Gate |
+|---|---|---|---|
+| Design-token bypasses | Per-file counts of literal `.sp`, literal `.dp` (except `0.dp` and the hairline `1.dp`), `Color(0x`, `screenWidthDp` and system fonts in `feature/*/src/main` and `core/designsystem/src/main` outside `theme/`, compared with `tools/v5/token_allowlist.json`. A count that rises or a new file with violations fails, naming the file and the token to use; a count that drops passes and prints the reduction. Comments, strings, tests and generated sources are not counted | `tools/v5/scan_tokens.py` (+ `test_scan_tokens.py`) | CI, every push and PR |
+| Contrast | Obsidian text/background pairs meet `06` ratios | `tools/v5/contrast_check.py` | CI |
+| Android lint | `lintDebug` on every Android module (13); any Error fails; warnings and hints are counted per module | Gradle + `tools/v5/lint_summary.py` | CI |
+
+Initial allowlist (G03): 33 files; 440 `.sp`, 676 `.dp`, 0 `Color(0x`, 0 `screenWidthDp`, 3 system fonts. D02 migrates literals and ratchets the allowlist down.
+
 **Result vocabulary** (same as `00`): PASS (ran, met the criterion), FAIL (ran, did not), NOT RUN (could have run here, did not, with reason), NOT TESTED (cannot be tested in this environment, for example a physical device or a live provider). A row is never PASS by default or by omission.
 
 ## 2. Device and window matrix
@@ -222,8 +232,9 @@ Commands added by roadmap packages (not available at baseline):
 | `./gradlew :benchmark:pixel6Api35BenchmarkAndroidTest` (Gradle Managed Device smoke; EMULATOR — NOT ACCEPTANCE) or `./gradlew :benchmark:connectedBenchmarkAndroidTest` on a connected device | G02 |
 | `python3 tools/v5/perf_report.py` (schema-v1 JSON + Markdown report; report-only budgets from `tools/v5/perf_budgets.json`) | G02 |
 | `./gradlew :benchmark:pixel6Api35BenchmarkAndroidTest -Pandroid.testInstrumentationRunnerArguments.androidx.benchmark.enabledRules=BaselineProfile` (baseline-profile generator on GMD; or `connectedBenchmarkAndroidTest` on a non-GMD device) | G02 |
-| `python3 tools/v5/scan_tokens.py` | G03 |
-| `./gradlew lint` (all modules) | G03 |
+| `python3 tools/v5/scan_tokens.py` (design-token allowlist; `--update` ratchets it down) | G03 |
+| `./gradlew lintDebug --continue` then `python3 tools/v5/lint_summary.py` (every Android module; errors fail, warnings reported) | G03 |
+| `python3 -m unittest discover -s tools/v5 -p 'test_*.py'` (scanner tests) | G03 |
 | `./gradlew :app:connectedDebugAndroidTest` (a11y checks on device) | Q01 |
 | `./gradlew testReleaseUnitTest` | Q03 |
 

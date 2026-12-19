@@ -25,7 +25,6 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -303,7 +302,7 @@ fun InstitutionalTerminalScreen(
     var chartExpanded by remember { mutableStateOf(false) }
     var researchBusy by remember { mutableStateOf(false) }
 
-    BoxWithConstraints(modifier.fillMaxSize().background(T.colors.canvas).testTag("institutional_terminal")) {
+    Box(modifier.fillMaxSize().background(T.colors.canvas).testTag("institutional_terminal")) {
         Column(Modifier.fillMaxSize()) {
             InstitutionalTopBar(
                 controller = controller, step = step, snapshot = snapshot, instrumentSymbol = instrument.symbol,
