@@ -50,7 +50,11 @@ import com.fot.core.designsystem.theme.FotRadii
 import com.fot.core.designsystem.theme.FotSpacing
 import com.fot.core.designsystem.theme.FotTheme
 
-/** Primary navigation destinations. Routes match FotScreen.route for root screens. */
+/**
+ * Primary navigation destinations. Routes match FotScreen.route for root screens.
+ * V5 N01: a legacy view; [destination] resolves each route through the catalog (tested).
+ */
+@Deprecated("V5 N01: navigation entries come from FotDestinations; N02 replaces this enum.")
 enum class FotTopDestination(
     val route: String,
     val label: String,
@@ -63,6 +67,10 @@ enum class FotTopDestination(
     MORE("more", "More", Icons.Filled.MoreVert),
     RISK("risk", "Risk", Icons.Filled.Shield),
     RESEARCH("research", "Research", Icons.Filled.Science),
+    ;
+
+    /** V5 N01: how this entry's route resolves in the destination catalog (More is a hub). */
+    val destination: com.fot.core.model.RouteResolution get() = com.fot.core.model.FotDestinations.resolveRoute(route)
 }
 
 /**

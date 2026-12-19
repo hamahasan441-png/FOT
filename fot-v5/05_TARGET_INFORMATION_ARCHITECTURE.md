@@ -91,6 +91,8 @@ Disposition: **KEEP** (exists, restyle only) · **MERGE** (several surfaces beco
 - Every legacy route (`dashboard`, `workspace`, `quant-os`, `institutional-terminal`, `signals/{id}`, …) resolves to its target destination, so deep links, tests and saved state keep working.
 - The 25-screen contract (`NavigationAndShellTest.kt:89-96`) becomes "all 25 legacy screen IDs resolve to a destination". This needs owner approval (**V5-DEC-03**) because earlier phases treated the 25 screens as canonical.
 
+**V5 N01 status (delivered, see `delivery/N01_EVIDENCE.md`):** the catalog is `core/model/.../FotDestination.kt` (`FotDestinations`: 30 entries in the order of §2, with groups, statuses, routes, `fot://` deep-link patterns, legacy ids, legacy routes and in-shell surfaces). Every one of the 31 NavHost routes resolves (30 to a destination, `more` as a hub), every `SCR-xx` id resolves, and `QuantDestination`, `InstitutionalWorkspace` and `FotTopDestination` resolve through it. `FotScreen`, `FotTopDestination` and `QuantDestination` are marked `@Deprecated`. Status semantics: LIVE_ENGINE = a real engine backs the destination's route (or, if it has none, its host section), even on synthetic data; FIXTURE = fixture screen; PLANNED = nothing exists (only #13). Eighteen destinations have a route today; the twelve without one are sections reached through Quant OS or the Institutional Terminal until N03/W packages give them a route. Navigation behaviour is unchanged. The 25-screen assertion stays as it is because V5-DEC-03 is UNDECIDED; an "all 25 legacy ids resolve" assertion was added next to it.
+
 ## 4. Global interaction model
 
 | Concern | Target behaviour | Package |

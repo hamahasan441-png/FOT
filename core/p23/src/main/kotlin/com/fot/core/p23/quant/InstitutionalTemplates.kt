@@ -14,6 +14,11 @@ enum class InstitutionalWorkspace(val label: String, val tag: String) {
     STRATEGY_RESEARCH("Strategy Research", "research"),
     REPLAY("Replay", "replay"),
     PAPER_TRADING("Paper Trading", "paper"),
+    ;
+
+    /** V5 N01: the target destination this workspace resolves to (surface institutional-terminal#<tag>). */
+    val destination: com.fot.core.model.FotDestination?
+        get() = com.fot.core.model.FotDestinations.forInstitutionalWorkspaceTag(tag)
 }
 
 /** Per-overlay display settings; persisted and resettable without touching existing chart templates. */
