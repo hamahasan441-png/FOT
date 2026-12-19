@@ -80,7 +80,7 @@
     },
     "feature/autonomous/src/main/java/com/fot/feature/autonomous/InstitutionalTerminalScreen.kt": {
       "sp": 3,
-      "dp": 177,
+      "dp": 176,
       "color": 0,
       "screenWidthDp": 0,
       "systemFont": 0
@@ -199,7 +199,7 @@
     },
     "feature/workspace/src/main/java/com/fot/feature/workspace/terminal/ChartPaneView.kt": {
       "sp": 7,
-      "dp": 19,
+      "dp": 18,
       "color": 0,
       "screenWidthDp": 0,
       "systemFont": 0
