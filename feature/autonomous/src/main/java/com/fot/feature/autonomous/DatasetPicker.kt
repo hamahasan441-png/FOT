@@ -269,7 +269,3 @@ private fun signalLabel(signal: com.fot.core.autonomous.execution.StrategySignal
     signal.invalidationLong || signal.invalidationShort -> "invalidation"
     else -> "none"
 }
-
-// V5 G03 proof run: one new literal size that the token scan must reject. Reverted in the next commit.
-@Suppress("unused")
-private val G03ProofLiteralSize = 9.sp
