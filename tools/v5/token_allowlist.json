@@ -65,14 +65,14 @@
       "systemFont": 0
     },
     "feature/autonomous/src/main/java/com/fot/feature/autonomous/DatasetImportSection.kt": {
-      "sp": 4,
+      "sp": 0,
       "dp": 2,
       "color": 0,
       "screenWidthDp": 0,
       "systemFont": 0
     },
     "feature/autonomous/src/main/java/com/fot/feature/autonomous/DatasetPicker.kt": {
-      "sp": 8,
+      "sp": 0,
       "dp": 12,
       "color": 0,
       "screenWidthDp": 0,
@@ -86,35 +86,35 @@
       "systemFont": 0
     },
     "feature/autonomous/src/main/java/com/fot/feature/autonomous/P23Screens.kt": {
-      "sp": 19,
+      "sp": 0,
       "dp": 4,
       "color": 0,
       "screenWidthDp": 0,
       "systemFont": 0
     },
     "feature/autonomous/src/main/java/com/fot/feature/autonomous/QuantOsScreen.kt": {
-      "sp": 6,
+      "sp": 0,
       "dp": 13,
       "color": 0,
       "screenWidthDp": 0,
       "systemFont": 0
     },
     "feature/autonomous/src/main/java/com/fot/feature/autonomous/QuantScreens.kt": {
-      "sp": 74,
+      "sp": 0,
       "dp": 14,
       "color": 0,
       "screenWidthDp": 0,
       "systemFont": 0
     },
     "feature/autonomous/src/main/java/com/fot/feature/autonomous/QuantScreens2.kt": {
-      "sp": 88,
+      "sp": 0,
       "dp": 26,
       "color": 0,
       "screenWidthDp": 0,
       "systemFont": 0
     },
     "feature/autonomous/src/main/java/com/fot/feature/autonomous/V4QuantScreens.kt": {
-      "sp": 67,
+      "sp": 0,
       "dp": 14,
       "color": 0,
       "screenWidthDp": 0,
@@ -198,35 +198,35 @@
       "systemFont": 0
     },
     "feature/workspace/src/main/java/com/fot/feature/workspace/terminal/ChartPaneView.kt": {
-      "sp": 7,
+      "sp": 0,
       "dp": 18,
       "color": 0,
       "screenWidthDp": 0,
       "systemFont": 0
     },
     "feature/workspace/src/main/java/com/fot/feature/workspace/terminal/ChartTemplatesScreen.kt": {
-      "sp": 20,
+      "sp": 0,
       "dp": 32,
       "color": 0,
       "screenWidthDp": 0,
       "systemFont": 0
     },
     "feature/workspace/src/main/java/com/fot/feature/workspace/terminal/ChartTerminalScreen.kt": {
-      "sp": 17,
+      "sp": 0,
       "dp": 52,
       "color": 0,
       "screenWidthDp": 0,
       "systemFont": 0
     },
     "feature/workspace/src/main/java/com/fot/feature/workspace/terminal/StrategyBuilderScreen.kt": {
-      "sp": 44,
+      "sp": 0,
       "dp": 40,
       "color": 0,
       "screenWidthDp": 0,
       "systemFont": 0
     },
     "feature/workspace/src/main/java/com/fot/feature/workspace/terminal/TerminalPanels.kt": {
-      "sp": 81,
+      "sp": 0,
       "dp": 46,
       "color": 0,
       "screenWidthDp": 0,

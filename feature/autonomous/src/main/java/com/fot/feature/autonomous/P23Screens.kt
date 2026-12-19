@@ -22,7 +22,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.fot.core.designsystem.components.FotBadge
 import com.fot.core.designsystem.components.FotButton
 import com.fot.core.designsystem.components.FotButtonSize
@@ -81,11 +80,11 @@ internal fun ResearchDataDestination(controller: AutonomousController, runAction
                 Column(modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp).testTag("p23_status_${evidence.component}")) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         FotBadge(text = evidence.status.label, tone = p23StatusTone(evidence.status))
-                        Text(evidence.component, color = colors.textPrimary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                        Text(evidence.component, color = colors.textPrimary, style = FotTheme.tokens.type.caption, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                     }
-                    Text(evidence.detail, color = colors.textSecondary, fontSize = 8.5.sp)
+                    Text(evidence.detail, color = colors.textSecondary, style = FotTheme.tokens.type.caption)
                     evidence.evidenceRef?.let { ref ->
-                        Text("Evidence: $ref${if (evidence.liveEvidence) " (live evidence)" else " (no live evidence)"}", color = colors.textMuted, fontSize = 8.sp)
+                        Text("Evidence: $ref${if (evidence.liveEvidence) " (live evidence)" else " (no live evidence)"}", color = colors.textMuted, style = FotTheme.tokens.type.caption)
                     }
                 }
             }
@@ -127,7 +126,7 @@ internal fun ResearchDataDestination(controller: AutonomousController, runAction
                 Text(
                     "• ${p.providerId}: ${p.status.label} — ${p.detail.take(180)}",
                     color = if (p.status == IntegrationStatus.CONNECTED) colors.positive else colors.textSecondary,
-                    fontSize = 8.5.sp,
+                    style = FotTheme.tokens.type.caption,
                 )
             }
         }
@@ -176,20 +175,20 @@ internal fun ResearchDataDestination(controller: AutonomousController, runAction
             if (models.isEmpty()) {
                 FotEmptyState(null, "Model capability registry is empty (NOT CONFIGURED). No model IDs are hardcoded; discovery happens dynamically through the gateway.", compact = true)
             } else {
-                Text("Discovered models (${models.size})", color = colors.textPrimary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                Text("Discovered models (${models.size})", color = colors.textPrimary, style = FotTheme.tokens.type.caption, fontWeight = FontWeight.SemiBold)
                 models.take(8).forEach { m ->
                     val tools = if (m.supportsTools) "tools" else "no-tools"
                     val structured = if (m.supportsStructuredOutputs) "structured" else "no-structured"
                     val deny = if (m.endpointSupportsDataCollectionDeny == true) "deny verified" else "deny unverified"
                     val zdr = if (m.endpointSupportsZdr == true) "zdr verified" else "zdr unverified"
                     val price = if (m.promptPricePerToken != null) "\$${"%.8f".format(m.promptPricePerToken)}/token prompt" else "price unknown"
-                    Text("• ${m.modelId} · $tools · $structured · $deny · $zdr · $price", color = colors.textSecondary, fontSize = 8.5.sp)
+                    Text("• ${m.modelId} · $tools · $structured · $deny · $zdr · $price", color = colors.textSecondary, style = FotTheme.tokens.type.caption)
                 }
             }
             facade.latestGatewayHealth?.let { h ->
-                Text("Last gateway health: ${h.gateway} · OpenRouter=${h.openRouterStatus} · models=${h.modelsCached} · ${h.detail.take(180)}", color = colors.textMuted, fontSize = 8.5.sp)
+                Text("Last gateway health: ${h.gateway} · OpenRouter=${h.openRouterStatus} · models=${h.modelsCached} · ${h.detail.take(180)}", color = colors.textMuted, style = FotTheme.tokens.type.caption)
             }
-            facade.gatewayLastError?.let { err -> Text("Gateway error: ${err.take(180)}", color = colors.negative, fontSize = 8.5.sp) }
+            facade.gatewayLastError?.let { err -> Text("Gateway error: ${err.take(180)}", color = colors.negative, style = FotTheme.tokens.type.caption) }
         }
 
         FotPanelSection( style = FotPanelStyle.CARD,
@@ -200,7 +199,7 @@ internal fun ResearchDataDestination(controller: AutonomousController, runAction
                 QuantActionButton("Enable simulated paper", "p23_paper_enable", runAction) { controller.setP23PaperTradingEnabled(true) }
                 QuantActionButton("Disable simulated paper", "p23_paper_disable", runAction) { controller.setP23PaperTradingEnabled(false) }
             }
-            facade.toolBackend.paperPositionSummary().let { Text(it, color = colors.textSecondary, fontSize = 8.5.sp) }
+            facade.toolBackend.paperPositionSummary().let { Text(it, color = colors.textSecondary, style = FotTheme.tokens.type.caption) }
         }
 
         FotPanelSection( style = FotPanelStyle.CARD,
@@ -220,10 +219,10 @@ internal fun ResearchDataDestination(controller: AutonomousController, runAction
                 FotKeyValueRow("Research question", report.researchQuestion)
                 FotKeyValueRow("Experiment verdict", report.experimentVerdict ?: "not run")
                 FotKeyValueRow("Critic verdict", report.criticVerdict ?: "not run")
-                Text("Critic: ${report.criticSummary.take(280)}", color = colors.textSecondary, fontSize = 8.5.sp)
+                Text("Critic: ${report.criticSummary.take(280)}", color = colors.textSecondary, style = FotTheme.tokens.type.caption)
                 FotKeyValueRow("Risk Engine state", report.risk.state.name)
                 if (report.risk.reasons.isNotEmpty()) FotBulletList(report.risk.reasons.take(5), color = if (report.risk.state.name == "PASS") colors.textSecondary else colors.negative)
-                Text("Confidence dimensions (kept separate, never merged)", color = colors.textPrimary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                Text("Confidence dimensions (kept separate, never merged)", color = colors.textPrimary, style = FotTheme.tokens.type.caption, fontWeight = FontWeight.SemiBold)
                 FotKeyValueRow("Model confidence", report.confidence.modelConfidence?.toString() ?: "NOT CONFIGURED / none")
                 FotKeyValueRow("Model confidence note", report.confidence.modelConfidenceNote)
                 FotKeyValueRow("Pattern detection confidence", report.confidence.patternDetectionConfidence?.let { "%.3f".format(it) } ?: "not available")
@@ -235,11 +234,11 @@ internal fun ResearchDataDestination(controller: AutonomousController, runAction
                 if (report.confidence.uncertaintyNotes.isNotEmpty()) FotBulletList(report.confidence.uncertaintyNotes.take(4), color = colors.warning)
                 if (report.toolsInvoked.isNotEmpty()) {
                     val toolsLine = report.toolsInvoked.joinToString(", ")
-                    Text("Tools: $toolsLine", color = colors.textMuted, fontSize = 8.5.sp)
+                    Text("Tools: $toolsLine", color = colors.textMuted, style = FotTheme.tokens.type.caption)
                 }
                 FotKeyValueRow("Memory outcome", report.memoryOutcome)
                 if (report.newHypothesisSuggestions.isNotEmpty()) {
-                    Text("Next research questions", color = colors.textPrimary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Next research questions", color = colors.textPrimary, style = FotTheme.tokens.type.caption, fontWeight = FontWeight.SemiBold)
                     FotBulletList(report.newHypothesisSuggestions.take(3))
                 }
                 if (report.warnings.isNotEmpty()) FotBulletList(report.warnings.take(5), color = colors.warning)
@@ -257,10 +256,10 @@ internal fun ResearchDataDestination(controller: AutonomousController, runAction
             if (cards.isEmpty()) FotEmptyState(null, "No stored Run Cards yet.", compact = true)
             cards.takeLast(5).reversed().forEach { c ->
                 Column(modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
-                    Text("${c.runId} · ${c.status} · ${c.instrument} ${c.timeframe}", color = colors.textPrimary, fontSize = 9.5.sp, fontWeight = FontWeight.SemiBold)
-                    Text("Strategy ${c.strategyVersion} · dataset ${c.datasetFingerprint.take(12)} · data ${c.dataSourceIdentity}", color = colors.textSecondary, fontSize = 8.5.sp)
-                    Text("Engine ${c.engineVersion} · model ${c.modelIdentity} · synthetic research only=${c.syntheticResearchOnly}", color = colors.textSecondary, fontSize = 8.5.sp)
-                    Text("Reproducibility: ${c.reproducibilityInfo.take(180)} · hash verified=${RunCardBuilder.verify(c)}", color = colors.textMuted, fontSize = 8.sp)
+                    Text("${c.runId} · ${c.status} · ${c.instrument} ${c.timeframe}", color = colors.textPrimary, style = FotTheme.tokens.type.caption, fontWeight = FontWeight.SemiBold)
+                    Text("Strategy ${c.strategyVersion} · dataset ${c.datasetFingerprint.take(12)} · data ${c.dataSourceIdentity}", color = colors.textSecondary, style = FotTheme.tokens.type.caption)
+                    Text("Engine ${c.engineVersion} · model ${c.modelIdentity} · synthetic research only=${c.syntheticResearchOnly}", color = colors.textSecondary, style = FotTheme.tokens.type.caption)
+                    Text("Reproducibility: ${c.reproducibilityInfo.take(180)} · hash verified=${RunCardBuilder.verify(c)}", color = colors.textMuted, style = FotTheme.tokens.type.caption)
                 }
             }
         }
@@ -273,7 +272,7 @@ internal fun ResearchDataDestination(controller: AutonomousController, runAction
             val entries = facade.researchMemory()
             if (entries.isEmpty()) FotEmptyState(null, "No research memory recorded yet.", compact = true)
             entries.takeLast(5).reversed().forEach { e ->
-                Text("• [${e.category.label}] ${e.statement.take(180)} (run ${e.runId}; evidence=${e.evidenceRefs.size})", color = colors.textSecondary, fontSize = 8.5.sp)
+                Text("• [${e.category.label}] ${e.statement.take(180)} (run ${e.runId}; evidence=${e.evidenceRefs.size})", color = colors.textSecondary, style = FotTheme.tokens.type.caption)
             }
         }
 
@@ -283,7 +282,7 @@ internal fun ResearchDataDestination(controller: AutonomousController, runAction
             val queue = runCatching { controller.orchestrator.hypothesisQueue() }.getOrDefault(emptyList())
             if (queue.isEmpty()) FotEmptyState(null, "Hypothesis queue is empty. Seed hypotheses from the AI Intelligence destination.", compact = true)
             queue.take(5).forEach { h ->
-                Text("• ${h.id} · ${h.researchQuestion.take(160)}", color = colors.textSecondary, fontSize = 8.5.sp)
+                Text("• ${h.id} · ${h.researchQuestion.take(160)}", color = colors.textSecondary, style = FotTheme.tokens.type.caption)
             }
         }
 

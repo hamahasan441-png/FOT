@@ -31,7 +31,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.fot.core.autonomous.execution.DatasetProvenance
 import com.fot.core.autonomous.execution.DatasetSource
 import com.fot.core.designsystem.components.FotBadge
@@ -102,16 +101,15 @@ internal fun DatasetBadges(licence: String, isSynthetic: Boolean, quarantined: B
 @Composable
 private fun DatasetSummary(choice: DatasetChoice) {
     val colors = FotTheme.tokens.colors
-    Text(choice.name, color = colors.textPrimary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-    choice.datasetId?.let { Text(it, color = colors.textMuted, fontSize = 9.sp) }
+    Text(choice.name, color = colors.textPrimary, style = FotTheme.tokens.type.caption, fontWeight = FontWeight.SemiBold)
+    choice.datasetId?.let { Text(it, color = colors.textMuted, style = FotTheme.tokens.type.caption) }
     Text(
         "${choice.instrument} · ${choice.resolution} · ${choice.range}",
-        style = MaterialTheme.typography.bodySmall,
+        style = FotTheme.tokens.type.caption,
         color = colors.textSecondary,
-        fontSize = 9.5.sp,
     )
     DatasetBadges(choice.licence, choice.isSynthetic, choice.quarantined)
-    choice.unavailableReason?.let { Text(it, color = colors.warning, fontSize = 9.sp) }
+    choice.unavailableReason?.let { Text(it, color = colors.warning, style = FotTheme.tokens.type.caption) }
 }
 
 /**
@@ -133,7 +131,7 @@ internal fun DatasetPicker(controller: AutonomousController, runAction: (() -> U
     }
 
     Column(modifier = Modifier.fillMaxWidth().testTag("dataset_picker"), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        Text("Research dataset (Backtest Lab, walk-forward and replay)", color = FotTheme.tokens.colors.textSecondary, fontSize = 10.sp)
+        Text("Research dataset (Backtest Lab, walk-forward and replay)", color = FotTheme.tokens.colors.textSecondary, style = FotTheme.tokens.type.caption)
         DatasetSummary(current)
         FotButton(
             text = if (open && !compact) "Close dataset list" else "Change dataset",
@@ -176,7 +174,7 @@ fun DatasetChoiceList(choices: List<DatasetChoice>, selectedKey: String, onPick:
             Text(
                 "The catalog is empty. Import a CSV in Research & Data to research on historical data.",
                 color = colors.textMuted,
-                fontSize = 9.5.sp,
+                style = FotTheme.tokens.type.caption,
                 modifier = Modifier.testTag("dataset_catalog_empty"),
             )
         }
@@ -187,7 +185,7 @@ fun DatasetChoiceList(choices: List<DatasetChoice>, selectedKey: String, onPick:
 private fun DatasetChoiceRow(choice: DatasetChoice, selected: Boolean, onPick: (DatasetChoice) -> Unit) {
     val colors = FotTheme.tokens.colors
     val content: @Composable ColumnScope.() -> Unit = {
-        if (selected) Text("SELECTED", color = colors.accent, fontSize = 8.5.sp, fontWeight = FontWeight.SemiBold)
+        if (selected) Text("SELECTED", color = colors.accent, style = FotTheme.tokens.type.caption, fontWeight = FontWeight.SemiBold)
         DatasetSummary(choice)
     }
     val tag = "dataset_choice_${choice.key}"
@@ -258,7 +256,7 @@ internal fun DatasetReplaySection(controller: AutonomousController, runAction: (
                 FotKeyValueRow("Closed simulated trades", snap.trades.size.toString())
                 FotKeyValueRow("Open simulated position", snap.openPosition?.let { "${it.direction} from bar ${it.entryIndex + 1}" } ?: "none")
                 FotKeyValueRow("Equity (simulated)", fmt(snap.currentEquity))
-                snap.errors.firstOrNull()?.let { Text(it, color = colors.negative, fontSize = 9.sp) }
+                snap.errors.firstOrNull()?.let { Text(it, color = colors.negative, style = FotTheme.tokens.type.caption) }
             }
         }
     }

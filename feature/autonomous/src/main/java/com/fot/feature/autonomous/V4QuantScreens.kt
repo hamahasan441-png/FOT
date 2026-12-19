@@ -23,7 +23,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.fot.core.autonomous.ai.RiskState
 import com.fot.core.designsystem.components.FotBadge
 import com.fot.core.designsystem.components.FotButtonVariant
@@ -124,7 +123,7 @@ internal fun V4IntelligenceSections(controller: AutonomousController, runAction:
                     FotEmptyState(null, "No V4 cycle yet. Run the V4 intelligence cycle to execute observation, validation, 9 specialists, independent critic, deterministic Risk Engine, experiment, Run Card, memory and 20-layer trace.", compact = true)
                 } else {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Cycle ${report.cycleId}", color = colors.accent, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                        Text("Cycle ${report.cycleId}", color = colors.accent, style = FotTheme.tokens.type.caption, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                         FotBadge(report.decision.name, v4DecisionTone(report.decision), modifier = Modifier.testTag("v4_decision_badge"))
                     }
                     FotKeyValueRow("Status / final state", "${report.status} · ${report.finalCycleState.name} · synthetic=${report.isSynthetic} · realMoneyExecution=${report.realMoneyExecution}")
@@ -145,7 +144,7 @@ internal fun V4IntelligenceSections(controller: AutonomousController, runAction:
                     FotKeyValueRow("Run Card", "${report.runCard.status} · stored=${report.runCardStored} · ${report.runCardReference}")
                     FotKeyValueRow("Memory", "${report.memoryOutcome} · references=${report.memoryReferences.size}")
 
-                    Text("Separate confidence dimensions — no combined score, no calibrated probability", color = colors.textPrimary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 4.dp))
+                    Text("Separate confidence dimensions — no combined score, no calibrated probability", color = colors.textPrimary, style = FotTheme.tokens.type.caption, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 4.dp))
                     Column(Modifier.fillMaxWidth().testTag("v4_confidence_dimensions")) {
                         FotKeyValueRow("Data quality", fmt(report.confidence.dataQuality))
                         FotKeyValueRow("Regime", fmt(report.confidence.regime))
@@ -159,27 +158,27 @@ internal fun V4IntelligenceSections(controller: AutonomousController, runAction:
                     }
                     FotKeyValueRow("Auto-promotion / real money", "autoPromotionApplied=${report.autoPromotionApplied} · realMoneyExecution=${report.realMoneyExecution}")
                     report.conflictResolution.let { conflict ->
-                        Text("Conflict resolution: ${conflict.resolution} (${conflict.conflictCause})", color = colors.textSecondary, fontSize = 9.sp)
-                        Text(conflict.rationale, style = MaterialTheme.typography.bodySmall, color = colors.textMuted, fontSize = 9.sp)
+                        Text("Conflict resolution: ${conflict.resolution} (${conflict.conflictCause})", color = colors.textSecondary, style = FotTheme.tokens.type.caption)
+                        Text(conflict.rationale, style = FotTheme.tokens.type.caption, color = colors.textMuted)
                     }
                     if (report.warnings.isNotEmpty()) {
-                        Text("Warnings / uncertainty", color = colors.warning, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Warnings / uncertainty", color = colors.warning, style = FotTheme.tokens.type.caption, fontWeight = FontWeight.SemiBold)
                         FotBulletList((report.warnings + report.uncertainty).distinct().take(8), color = colors.warning)
                     }
                 }
             }
             if (loop != null) {
                 Column(Modifier.fillMaxWidth().padding(top = 4.dp).testTag("v4_loop_summary")) {
-                    Text("Bounded autonomous research loop", color = colors.textPrimary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Bounded autonomous research loop", color = colors.textPrimary, style = FotTheme.tokens.type.caption, fontWeight = FontWeight.SemiBold)
                     FotKeyValueRow("Loop id / stop reason", "${loop.loopId} · ${loop.stopReason}")
                     FotKeyValueRow("Cycles / experiments / duplicates", "${loop.cyclesExecuted}/${loop.budgets.maxCycles} · ${loop.experimentsExecuted}/${loop.budgets.maxExperiments} · ${loop.duplicateSkipped}")
                     FotKeyValueRow("Bounds", "maxRuntimeMs=${loop.budgets.maxRuntimeMs} · cancelled=${loop.cancelled} · timedOut=${loop.timedOut} · autoPromotionApplied=${loop.autoPromotionApplied}")
                     loop.outcomes.take(6).forEach { o ->
-                        Text("${o.hypothesisId}: ${o.action} · verdict=${o.verdict ?: "n/a"} · critic=${o.criticVerdict ?: "n/a"} · risk=${o.riskState ?: "n/a"} · ${o.memoryReference ?: "no memory"}", style = MaterialTheme.typography.bodySmall, color = colors.textSecondary, fontSize = 9.sp)
-                        o.error?.let { err -> Text(err, style = MaterialTheme.typography.bodySmall, color = colors.negative, fontSize = 9.sp) }
+                        Text("${o.hypothesisId}: ${o.action} · verdict=${o.verdict ?: "n/a"} · critic=${o.criticVerdict ?: "n/a"} · risk=${o.riskState ?: "n/a"} · ${o.memoryReference ?: "no memory"}", style = FotTheme.tokens.type.caption, color = colors.textSecondary)
+                        o.error?.let { err -> Text(err, style = FotTheme.tokens.type.caption, color = colors.negative) }
                     }
                     if (loop.followUpQuestions.isNotEmpty()) {
-                        Text("Follow-up questions (recorded, not auto-executed)", color = colors.textSecondary, fontSize = 9.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Follow-up questions (recorded, not auto-executed)", color = colors.textSecondary, style = FotTheme.tokens.type.caption, fontWeight = FontWeight.SemiBold)
                         FotBulletList(loop.followUpQuestions, color = colors.textSecondary)
                     }
                     FotBulletList(loop.limitations, color = colors.textMuted)
@@ -211,10 +210,10 @@ internal fun V4IntelligenceSections(controller: AutonomousController, runAction:
                                     else -> FotTone.NEUTRAL
                                 })
                                 Spacer(Modifier.height(2.dp))
-                                Text("  ${event.title}", style = MaterialTheme.typography.bodySmall, color = colors.textPrimary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                                Text("  ${event.title}", style = FotTheme.tokens.type.caption, color = colors.textPrimary, fontWeight = FontWeight.SemiBold)
                             }
-                            Text(event.detail, style = MaterialTheme.typography.bodySmall, color = colors.textSecondary, fontSize = 9.sp)
-                            event.state?.let { Text("state=$it · at=${event.atMs}", style = MaterialTheme.typography.bodySmall, color = colors.textMuted, fontSize = 8.sp) }
+                            Text(event.detail, style = FotTheme.tokens.type.caption, color = colors.textSecondary)
+                            event.state?.let { Text("state=$it · at=${event.atMs}", style = FotTheme.tokens.type.caption, color = colors.textMuted) }
                         }
                     }
                 }
@@ -243,16 +242,16 @@ internal fun V4IntelligenceSections(controller: AutonomousController, runAction:
                         layers.forEach { layer ->
                             Column(Modifier.fillMaxWidth().padding(vertical = 3.dp).testTag("v4_trace_layer_${layer.layer.number}")) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text("${layer.layerId}. ${layer.layerName}", color = colors.textPrimary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                                    Text("${layer.layerId}. ${layer.layerName}", color = colors.textPrimary, style = FotTheme.tokens.type.caption, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                                     FotBadge(layer.state.name, v4LayerTone(layer.state))
                                 }
-                                Text(layer.detail, style = MaterialTheme.typography.bodySmall, color = colors.textSecondary, fontSize = 9.sp)
-                                Text("engine=${layer.engineVersion ?: "n/a"} · timestamp=${layer.timestampMs ?: "n/a"} · durationMs=${layer.durationMs ?: "n/a"} · quality=${layer.quality}", style = MaterialTheme.typography.bodySmall, color = colors.textMuted, fontSize = 8.sp)
-                                Text("inputs=${layer.inputReferences.joinToString().ifBlank { "none" }}", style = MaterialTheme.typography.bodySmall, color = colors.textMuted, fontSize = 8.sp)
-                                Text("outputs=${layer.outputReferences.joinToString().ifBlank { "none" }}", style = MaterialTheme.typography.bodySmall, color = colors.textMuted, fontSize = 8.sp)
-                                if (layer.evidenceRefs.isNotEmpty()) Text("evidence=${layer.evidenceRefs.joinToString()}", style = MaterialTheme.typography.bodySmall, color = colors.textMuted, fontSize = 8.sp)
+                                Text(layer.detail, style = FotTheme.tokens.type.caption, color = colors.textSecondary)
+                                Text("engine=${layer.engineVersion ?: "n/a"} · timestamp=${layer.timestampMs ?: "n/a"} · durationMs=${layer.durationMs ?: "n/a"} · quality=${layer.quality}", style = FotTheme.tokens.type.caption, color = colors.textMuted)
+                                Text("inputs=${layer.inputReferences.joinToString().ifBlank { "none" }}", style = FotTheme.tokens.type.caption, color = colors.textMuted)
+                                Text("outputs=${layer.outputReferences.joinToString().ifBlank { "none" }}", style = FotTheme.tokens.type.caption, color = colors.textMuted)
+                                if (layer.evidenceRefs.isNotEmpty()) Text("evidence=${layer.evidenceRefs.joinToString()}", style = FotTheme.tokens.type.caption, color = colors.textMuted)
                                 if (layer.warnings.isNotEmpty()) FotBulletList(layer.warnings.take(3), color = colors.warning)
-                                if (layer.invalidation.isNotEmpty()) Text("invalidation=${layer.invalidation.joinToString(" | ")}", style = MaterialTheme.typography.bodySmall, color = colors.textMuted, fontSize = 8.sp)
+                                if (layer.invalidation.isNotEmpty()) Text("invalidation=${layer.invalidation.joinToString(" | ")}", style = FotTheme.tokens.type.caption, color = colors.textMuted)
                                 if (layer.errorDetails.isNotEmpty()) FotBulletList(layer.errorDetails.take(2), color = colors.negative)
                             }
                         }
@@ -277,27 +276,27 @@ internal fun V4IntelligenceSections(controller: AutonomousController, runAction:
                         reports.forEach { specialist ->
                             Column(Modifier.fillMaxWidth().padding(vertical = 3.dp).testTag("v4_specialist_card_${specialist.specialistId}")) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text("${specialist.title} (${specialist.specialistId})", color = colors.textPrimary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                                    Text("${specialist.title} (${specialist.specialistId})", color = colors.textPrimary, style = FotTheme.tokens.type.caption, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                                     FotBadge(if (specialist.isIdle) "${specialist.status.name} · IDLE" else specialist.status.name, v4SpecialistTone(specialist.status))
                                 }
-                                Text("Mission: ${specialist.mission}", style = MaterialTheme.typography.bodySmall, color = colors.textSecondary, fontSize = 9.sp)
-                                Text("Task: ${specialist.currentTask ?: "none"} · timeoutMs=${specialist.timeoutMs} · resourceLimits=${specialist.resourceLimits}", style = MaterialTheme.typography.bodySmall, color = colors.textMuted, fontSize = 8.sp)
-                                Text("Permissions=${specialist.toolPermissions.joinToString().ifBlank { "none" }} · tools=${specialist.toolNames.joinToString().ifBlank { "none" }}", style = MaterialTheme.typography.bodySmall, color = colors.textMuted, fontSize = 8.sp)
+                                Text("Mission: ${specialist.mission}", style = FotTheme.tokens.type.caption, color = colors.textSecondary)
+                                Text("Task: ${specialist.currentTask ?: "none"} · timeoutMs=${specialist.timeoutMs} · resourceLimits=${specialist.resourceLimits}", style = FotTheme.tokens.type.caption, color = colors.textMuted)
+                                Text("Permissions=${specialist.toolPermissions.joinToString().ifBlank { "none" }} · tools=${specialist.toolNames.joinToString().ifBlank { "none" }}", style = FotTheme.tokens.type.caption, color = colors.textMuted)
                                 AgentSkills.byId(specialist.specialistId)?.let { skill ->
-                                    Text("Contract in: ${skill.inputContract.take(110)} | out: ${skill.outputContract.take(110)}", style = MaterialTheme.typography.bodySmall, color = colors.textMuted, fontSize = 8.sp)
-                                    Text("Failure: ${skill.failureBehavior.take(80)} | audit: ${skill.auditRequirements.take(80)} | evidence required: ${skill.requiredEvidence.joinToString().take(100)}", style = MaterialTheme.typography.bodySmall, color = colors.textMuted, fontSize = 8.sp)
+                                    Text("Contract in: ${skill.inputContract.take(110)} | out: ${skill.outputContract.take(110)}", style = FotTheme.tokens.type.caption, color = colors.textMuted)
+                                    Text("Failure: ${skill.failureBehavior.take(80)} | audit: ${skill.auditRequirements.take(80)} | evidence required: ${skill.requiredEvidence.joinToString().take(100)}", style = FotTheme.tokens.type.caption, color = colors.textMuted)
                                 }
                                 specialist.output?.let { output ->
-                                    Text("Output: ${output.summary}", style = MaterialTheme.typography.bodySmall, color = colors.textPrimary, fontSize = 9.sp)
-                                    Text("Verdict=${output.verdict ?: "n/a"} · uncalibrated diagnostic; not probability", style = MaterialTheme.typography.bodySmall, color = colors.textMuted, fontSize = 8.sp)
-                                    if (output.metrics.isNotEmpty()) Text("Metrics: ${output.metrics.entries.joinToString { "${it.key}=${it.value}" }.take(220)}", style = MaterialTheme.typography.bodySmall, color = colors.textMuted, fontSize = 8.sp)
+                                    Text("Output: ${output.summary}", style = FotTheme.tokens.type.caption, color = colors.textPrimary)
+                                    Text("Verdict=${output.verdict ?: "n/a"} · uncalibrated diagnostic; not probability", style = FotTheme.tokens.type.caption, color = colors.textMuted)
+                                    if (output.metrics.isNotEmpty()) Text("Metrics: ${output.metrics.entries.joinToString { "${it.key}=${it.value}" }.take(220)}", style = FotTheme.tokens.type.caption, color = colors.textMuted)
                                     if (output.warnings.isNotEmpty()) FotBulletList(output.warnings.take(3), color = colors.warning)
                                 }
-                                Text("Inputs=${specialist.inputReferences.joinToString().take(160).ifBlank { "none" }} · outputs=${specialist.outputReferences.joinToString().take(120).ifBlank { "none" }}", style = MaterialTheme.typography.bodySmall, color = colors.textMuted, fontSize = 8.sp)
-                                Text("Evidence=${specialist.evidenceRefs.joinToString().ifBlank { "none" }} · audit=${specialist.toolAuditIds.joinToString().ifBlank { "none" }}", style = MaterialTheme.typography.bodySmall, color = colors.textMuted, fontSize = 8.sp)
-                                Text("Started=${specialist.startedAtMs} · completed=${specialist.completedAtMs ?: "n/a"} · durationMs=${specialist.durationMs ?: "n/a"}", style = MaterialTheme.typography.bodySmall, color = colors.textMuted, fontSize = 8.sp)
-                                if (specialist.errorState != null) Text("Error state: ${specialist.errorState}", style = MaterialTheme.typography.bodySmall, color = colors.negative, fontSize = 9.sp)
-                                if (specialist.notes.isNotEmpty()) Text("Notes: ${specialist.notes.joinToString(" | ").take(220)}", style = MaterialTheme.typography.bodySmall, color = colors.textMuted, fontSize = 8.sp)
+                                Text("Inputs=${specialist.inputReferences.joinToString().take(160).ifBlank { "none" }} · outputs=${specialist.outputReferences.joinToString().take(120).ifBlank { "none" }}", style = FotTheme.tokens.type.caption, color = colors.textMuted)
+                                Text("Evidence=${specialist.evidenceRefs.joinToString().ifBlank { "none" }} · audit=${specialist.toolAuditIds.joinToString().ifBlank { "none" }}", style = FotTheme.tokens.type.caption, color = colors.textMuted)
+                                Text("Started=${specialist.startedAtMs} · completed=${specialist.completedAtMs ?: "n/a"} · durationMs=${specialist.durationMs ?: "n/a"}", style = FotTheme.tokens.type.caption, color = colors.textMuted)
+                                if (specialist.errorState != null) Text("Error state: ${specialist.errorState}", style = FotTheme.tokens.type.caption, color = colors.negative)
+                                if (specialist.notes.isNotEmpty()) Text("Notes: ${specialist.notes.joinToString(" | ").take(220)}", style = FotTheme.tokens.type.caption, color = colors.textMuted)
                             }
                         }
                     }
@@ -324,10 +323,10 @@ internal fun V4IntelligenceSections(controller: AutonomousController, runAction:
                             FotKeyValueRow("Best candidate (not promoted)", "valueAreaPct=${fmt(best.parameterValue)} · status=${best.status} · trades=${best.tradeCount ?: "n/a"} · expectancyR=${fmt(best.expectancyR, 3)} · maxDD%=${fmt(best.maxDrawdownPct)}")
                         } ?: FotEmptyState(null, "No valid best candidate from bounded optimizer.", compact = true)
                         optimizer.candidates.forEach { c ->
-                            Text("valueAreaPct=${fmt(c.parameterValue)} · ${c.status} · trades=${c.tradeCount ?: "n/a"} · netReturn%=${fmt(c.netReturnPct)} · expectancyR=${fmt(c.expectancyR, 3)} · maxDD%=${fmt(c.maxDrawdownPct)} · PF=${fmt(c.profitFactor)} · objective=${fmt(c.objectiveValue, 3)}", style = MaterialTheme.typography.bodySmall, color = colors.textSecondary, fontSize = 9.sp)
-                            c.error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = colors.negative, fontSize = 8.sp) }
+                            Text("valueAreaPct=${fmt(c.parameterValue)} · ${c.status} · trades=${c.tradeCount ?: "n/a"} · netReturn%=${fmt(c.netReturnPct)} · expectancyR=${fmt(c.expectancyR, 3)} · maxDD%=${fmt(c.maxDrawdownPct)} · PF=${fmt(c.profitFactor)} · objective=${fmt(c.objectiveValue, 3)}", style = FotTheme.tokens.type.caption, color = colors.textSecondary)
+                            c.error?.let { Text(it, style = FotTheme.tokens.type.caption, color = colors.negative) }
                         }
-                        Text(optimizer.note, style = MaterialTheme.typography.bodySmall, color = colors.textMuted, fontSize = 8.sp)
+                        Text(optimizer.note, style = FotTheme.tokens.type.caption, color = colors.textMuted)
                         FotBulletList(optimizer.errors, color = colors.negative)
                     }
                 } else {
@@ -345,14 +344,14 @@ internal fun V4IntelligenceSections(controller: AutonomousController, runAction:
                             gateReport.gates.forEach { gate ->
                                 Row(Modifier.fillMaxWidth().padding(vertical = 2.dp).testTag("v4_gate_${gate.gate.name}"), verticalAlignment = Alignment.CenterVertically) {
                                     Column(Modifier.weight(1f)) {
-                                        Text(gate.gate.label, color = colors.textPrimary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
-                                        Text(gate.detail, style = MaterialTheme.typography.bodySmall, color = colors.textSecondary, fontSize = 9.sp)
-                                        Text("evidence=${gate.evidence}", style = MaterialTheme.typography.bodySmall, color = colors.textMuted, fontSize = 8.sp)
+                                        Text(gate.gate.label, color = colors.textPrimary, style = FotTheme.tokens.type.caption, fontWeight = FontWeight.SemiBold)
+                                        Text(gate.detail, style = FotTheme.tokens.type.caption, color = colors.textSecondary)
+                                        Text("evidence=${gate.evidence}", style = FotTheme.tokens.type.caption, color = colors.textMuted)
                                     }
                                     FotBadge(gate.status.name, v4GateTone(gate.status))
                                 }
                             }
-                            Text(gateReport.note, style = MaterialTheme.typography.bodySmall, color = colors.textMuted, fontSize = 8.sp)
+                            Text(gateReport.note, style = FotTheme.tokens.type.caption, color = colors.textMuted)
                         }
                     }
                     FotKeyValueRow("Backtest results", report.backtest?.let { b ->
@@ -369,22 +368,22 @@ internal fun V4IntelligenceSections(controller: AutonomousController, runAction:
                     FotKeyValueRow("Experiment verdict", "${report.experimentVerdict ?: "NOT_RUN"} · ${report.experimentSummary.take(180)}")
                     if (report.experimentErrors.isNotEmpty()) FotBulletList(report.experimentErrors, color = colors.warning)
                     val versions = controller.versionStore.all().takeLast(8).reversed()
-                    Text("Immutable strategy versions (${controller.versionStore.all().size}) — parent/child, hashes and parameter differences", color = colors.textPrimary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Immutable strategy versions (${controller.versionStore.all().size}) — parent/child, hashes and parameter differences", color = colors.textPrimary, style = FotTheme.tokens.type.caption, fontWeight = FontWeight.SemiBold)
                     if (versions.isEmpty()) {
                         FotEmptyState(null, "No strategy versions yet. Optimizer/cycle never creates or promotes versions silently; an explicit immutable draft request or Strategy Lab flow is required.", compact = true)
                     } else {
                         versions.forEach { v ->
                             val paramDiff = (v.parametersNew.keys + v.parametersPrevious.keys).distinct().filter { v.parametersNew[it] != v.parametersPrevious[it] }.joinToString { key -> "$key: ${v.parametersPrevious[key] ?: "none"} -> ${v.parametersNew[key] ?: "none"}" }
-                            Text("${v.versionId} · state=${v.state.name} · lifecycle=${StrategyLifecycleMapping.fromNative(v).name} · parent=${v.parentVersionId ?: "none"} · paramHash=${v.parameterHash.take(10)} · logicHash=${v.logicHash.take(10)} · archived=${v.archived}${v.archivedReason?.let { " ($it)" } ?: ""}", style = MaterialTheme.typography.bodySmall, color = colors.textSecondary, fontSize = 9.sp)
-                            Text("change=${v.changeDescription.ifBlank { v.changeSummary.joinToString("; ").take(160) }} | parameterDiff=${paramDiff.ifBlank { "none recorded" }} | experiments=${v.experimentReferences.joinToString().ifBlank { "none" }}", style = MaterialTheme.typography.bodySmall, color = colors.textMuted, fontSize = 8.sp)
+                            Text("${v.versionId} · state=${v.state.name} · lifecycle=${StrategyLifecycleMapping.fromNative(v).name} · parent=${v.parentVersionId ?: "none"} · paramHash=${v.parameterHash.take(10)} · logicHash=${v.logicHash.take(10)} · archived=${v.archived}${v.archivedReason?.let { " ($it)" } ?: ""}", style = FotTheme.tokens.type.caption, color = colors.textSecondary)
+                            Text("change=${v.changeDescription.ifBlank { v.changeSummary.joinToString("; ").take(160) }} | parameterDiff=${paramDiff.ifBlank { "none recorded" }} | experiments=${v.experimentReferences.joinToString().ifBlank { "none" }}", style = FotTheme.tokens.type.caption, color = colors.textMuted)
                         }
                     }
                     if (report.hypotheses.isNotEmpty()) {
-                        Text("Pre-registered V4 hypotheses", color = colors.textPrimary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Pre-registered V4 hypotheses", color = colors.textPrimary, style = FotTheme.tokens.type.caption, fontWeight = FontWeight.SemiBold)
                         report.hypotheses.forEach { candidate ->
                             val h = candidate.hypothesis
-                            Text("${h.hypothesisId} · priority=${candidate.priority} (${candidate.priorityReason}) · novelty=${fmt(candidate.noveltyScore, 2)} · duplicate=${h.isDuplicate}${candidate.duplicateOf?.let { " of $it" } ?: ""}", style = MaterialTheme.typography.bodySmall, color = colors.textSecondary, fontSize = 9.sp)
-                            Text("${h.hypothesisStatement.take(200)} | Expected: ${h.expectedBehavior.take(140)} | Invalidate: ${h.invalidationLogic.take(120)}", style = MaterialTheme.typography.bodySmall, color = colors.textMuted, fontSize = 8.sp)
+                            Text("${h.hypothesisId} · priority=${candidate.priority} (${candidate.priorityReason}) · novelty=${fmt(candidate.noveltyScore, 2)} · duplicate=${h.isDuplicate}${candidate.duplicateOf?.let { " of $it" } ?: ""}", style = FotTheme.tokens.type.caption, color = colors.textSecondary)
+                            Text("${h.hypothesisStatement.take(200)} | Expected: ${h.expectedBehavior.take(140)} | Invalidate: ${h.invalidationLogic.take(120)}", style = FotTheme.tokens.type.caption, color = colors.textMuted)
                         }
                     }
                 }
@@ -399,23 +398,23 @@ internal fun V4IntelligenceSections(controller: AutonomousController, runAction:
                 val allMemory = controller.p23Facade.researchMemory()
                 fun memoryOptions(values: List<String>, selected: String): List<String> =
                     (listOf("ALL") + values.filter { it.isNotBlank() }.distinct().sorted().take(8) + listOfNotNull(selected.takeIf { it != "ALL" && it.isNotBlank() })).distinct()
-                Text("Category filter", style = MaterialTheme.typography.bodySmall, color = colors.textSecondary, fontSize = 9.sp)
+                Text("Category filter", style = FotTheme.tokens.type.caption, color = colors.textSecondary)
                 V4FilterRow(listOf("ALL") + ResearchMemoryCategory.entries.map { it.name }, controller.v4MemoryCategoryFilter, "v4_memory_filter") { controller.updateV4MemoryCategoryFilter(it) }
-                Text("Strategy filter", style = MaterialTheme.typography.bodySmall, color = colors.textSecondary, fontSize = 9.sp)
+                Text("Strategy filter", style = FotTheme.tokens.type.caption, color = colors.textSecondary)
                 V4FilterRow(memoryOptions(allMemory.map { it.strategyVersion }, controller.v4MemoryStrategyFilter), controller.v4MemoryStrategyFilter, "v4_memory_strategy_filter") { controller.updateV4MemoryStrategyFilter(it) }
-                Text("Symbol filter", style = MaterialTheme.typography.bodySmall, color = colors.textSecondary, fontSize = 9.sp)
+                Text("Symbol filter", style = FotTheme.tokens.type.caption, color = colors.textSecondary)
                 V4FilterRow(memoryOptions(allMemory.map { it.symbol }, controller.v4MemorySymbolFilter), controller.v4MemorySymbolFilter, "v4_memory_symbol_filter") { controller.updateV4MemorySymbolFilter(it) }
-                Text("Timeframe filter", style = MaterialTheme.typography.bodySmall, color = colors.textSecondary, fontSize = 9.sp)
+                Text("Timeframe filter", style = FotTheme.tokens.type.caption, color = colors.textSecondary)
                 V4FilterRow(memoryOptions(allMemory.map { it.timeframe }, controller.v4MemoryTimeframeFilter), controller.v4MemoryTimeframeFilter, "v4_memory_timeframe_filter") { controller.updateV4MemoryTimeframeFilter(it) }
-                Text("Regime filter", style = MaterialTheme.typography.bodySmall, color = colors.textSecondary, fontSize = 9.sp)
+                Text("Regime filter", style = FotTheme.tokens.type.caption, color = colors.textSecondary)
                 V4FilterRow(memoryOptions(allMemory.map { it.regime }, controller.v4MemoryRegimeFilter), controller.v4MemoryRegimeFilter, "v4_memory_regime_filter") { controller.updateV4MemoryRegimeFilter(it) }
-                Text("Validation state filter", style = MaterialTheme.typography.bodySmall, color = colors.textSecondary, fontSize = 9.sp)
+                Text("Validation state filter", style = FotTheme.tokens.type.caption, color = colors.textSecondary)
                 V4FilterRow(memoryOptions(allMemory.map { it.verificationState }, controller.v4MemoryVerificationFilter), controller.v4MemoryVerificationFilter, "v4_memory_verification_filter") { controller.updateV4MemoryVerificationFilter(it) }
-                Text("Search memory (text filter)", style = MaterialTheme.typography.bodySmall, color = colors.textSecondary, fontSize = 9.sp)
+                Text("Search memory (text filter)", style = FotTheme.tokens.type.caption, color = colors.textSecondary)
                 BasicTextField(
                     value = controller.v4MemoryTextFilter,
                     onValueChange = { controller.updateV4MemoryTextFilter(it.take(80)) },
-                    textStyle = MaterialTheme.typography.bodySmall.copy(color = colors.textPrimary, fontSize = 10.sp),
+                    textStyle = FotTheme.tokens.type.bodyDense.copy(color = colors.textPrimary),
                     modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp).testTag("v4_memory_search_input"),
                 )
                 QuantActionRow {
@@ -437,16 +436,16 @@ internal fun V4IntelligenceSections(controller: AutonomousController, runAction:
                     entries.forEachIndexed { index, entry ->
                         Column(Modifier.fillMaxWidth().padding(vertical = 3.dp).testTag("v4_memory_entry_$index")) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text("${entry.category.name} · ${entry.tier?.let { "${it.name.take(2)} ${it.displayName}" } ?: "no tier"}${if (entry.isInvalidated) " · INVALIDATED" else ""} · ${entry.id}", color = colors.textPrimary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                                Text("${entry.category.name} · ${entry.tier?.let { "${it.name.take(2)} ${it.displayName}" } ?: "no tier"}${if (entry.isInvalidated) " · INVALIDATED" else ""} · ${entry.id}", color = colors.textPrimary, style = FotTheme.tokens.type.caption, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                                 FotBadge(entry.verificationState.ifBlank { "UNVERIFIED_METADATA" }, if (entry.verificationState.contains("VERIFIED")) FotTone.BULL else FotTone.NEUTRAL)
                             }
-                            Text(entry.statement, style = MaterialTheme.typography.bodySmall, color = colors.textPrimary, fontSize = 9.sp)
-                            Text("symbol=${entry.symbol.ifBlank { "n/a" }} · tf=${entry.timeframe.ifBlank { "n/a" }} · regime=${entry.regime.ifBlank { "n/a" }} · strategy=${entry.strategyVersion.ifBlank { "n/a" }} · quality=${entry.qualityState}", style = MaterialTheme.typography.bodySmall, color = colors.textMuted, fontSize = 8.sp)
-                            Text("dataset=${entry.datasetFingerprint.take(16).ifBlank { "n/a" }} · recorded=${entry.recordedAtMs} · verification=${entry.verificationState.ifBlank { "n/a" }}", style = MaterialTheme.typography.bodySmall, color = colors.textMuted, fontSize = 8.sp)
-                            Text("evidence=${entry.evidenceRefs.joinToString().take(180)} · runCards=${entry.runCardReferences.joinToString().take(120).ifBlank { "none" }}", style = MaterialTheme.typography.bodySmall, color = colors.textMuted, fontSize = 8.sp)
-                            if (entry.limitations.isNotEmpty()) Text("limitations=${entry.limitations.joinToString(" | ").take(200)}", style = MaterialTheme.typography.bodySmall, color = colors.warning, fontSize = 8.sp)
-                            if (entry.invalidationConditions.isNotEmpty()) Text("invalidation=${entry.invalidationConditions.joinToString(" | ").take(180)}", style = MaterialTheme.typography.bodySmall, color = colors.textMuted, fontSize = 8.sp)
-                            Text("uncertainty=${entry.uncertaintyNote} · ${entry.confidenceSemantics}", style = MaterialTheme.typography.bodySmall, color = colors.textMuted, fontSize = 8.sp)
+                            Text(entry.statement, style = FotTheme.tokens.type.caption, color = colors.textPrimary)
+                            Text("symbol=${entry.symbol.ifBlank { "n/a" }} · tf=${entry.timeframe.ifBlank { "n/a" }} · regime=${entry.regime.ifBlank { "n/a" }} · strategy=${entry.strategyVersion.ifBlank { "n/a" }} · quality=${entry.qualityState}", style = FotTheme.tokens.type.caption, color = colors.textMuted)
+                            Text("dataset=${entry.datasetFingerprint.take(16).ifBlank { "n/a" }} · recorded=${entry.recordedAtMs} · verification=${entry.verificationState.ifBlank { "n/a" }}", style = FotTheme.tokens.type.caption, color = colors.textMuted)
+                            Text("evidence=${entry.evidenceRefs.joinToString().take(180)} · runCards=${entry.runCardReferences.joinToString().take(120).ifBlank { "none" }}", style = FotTheme.tokens.type.caption, color = colors.textMuted)
+                            if (entry.limitations.isNotEmpty()) Text("limitations=${entry.limitations.joinToString(" | ").take(200)}", style = FotTheme.tokens.type.caption, color = colors.warning)
+                            if (entry.invalidationConditions.isNotEmpty()) Text("invalidation=${entry.invalidationConditions.joinToString(" | ").take(180)}", style = FotTheme.tokens.type.caption, color = colors.textMuted)
+                            Text("uncertainty=${entry.uncertaintyNote} · ${entry.confidenceSemantics}", style = FotTheme.tokens.type.caption, color = colors.textMuted)
                         }
                     }
                 }
@@ -468,29 +467,29 @@ internal fun V4IntelligenceSections(controller: AutonomousController, runAction:
                     FotKeyValueRow("Comparison status", market?.let { "V4=${it.profileComparisonStatus.name} · ProfileAB=${snap?.comparison?.status ?: "n/a"}" } ?: "not evaluated")
                     FotKeyValueRow("Confluence (uncalibrated diagnostic)", "score=${fmt(flow?.profileConfluenceScore ?: snap?.comparison?.confluenceScore, 3)} · divergencePct=${fmt(flow?.profileDivergencePct)} · valueAreaOverlapPct=${fmt(flow?.profileValueAreaOverlapPct)}")
                     FotKeyValueRow("Selected window", snap?.comparison?.selectedWindowId ?: "n/a")
-                    Text("Profile A — ${market?.profileASummary?.take(120) ?: "active/developing"}".take(180), color = colors.accent, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Profile A — ${market?.profileASummary?.take(120) ?: "active/developing"}".take(180), color = colors.accent, style = FotTheme.tokens.type.caption, fontWeight = FontWeight.SemiBold)
                     val profileA = snap?.profileA
                     val profileB = snap?.profileB
                     if (profileA != null) {
                         val p = profileA
                         FotKeyValueRow("Profile A levels", "window=${p.windowLabel} · POC=${p.poc} · VAH=${p.vah} · VAL=${p.valLevel} · HVN=${p.hvn.size} · LVN=${p.lvn.size} · volume=${p.totalVolume} · approx=${p.approximation}")
                         FotKeyValueRow("Profile A metadata", "mode=${p.mode} · valueAreaPct=${fmt(p.valueAreaPct)} · developing=${p.developing} · stability=${fmt(p.stabilityScore, 3)} (uncalibrated)")
-                        if (!p.approximationNote.isNullOrBlank()) Text("Approximation note: ${p.approximationNote}", style = MaterialTheme.typography.bodySmall, color = colors.warning, fontSize = 8.sp)
+                        if (!p.approximationNote.isNullOrBlank()) Text("Approximation note: ${p.approximationNote}", style = FotTheme.tokens.type.caption, color = colors.warning)
                     } else {
                         FotEmptyState(null, "Profile A unavailable at this step.", compact = true)
                     }
-                    Text("Profile B — ${market?.profileBSummary?.take(120) ?: "adaptive composite"}".take(180), color = colors.accent, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Profile B — ${market?.profileBSummary?.take(120) ?: "adaptive composite"}".take(180), color = colors.accent, style = FotTheme.tokens.type.caption, fontWeight = FontWeight.SemiBold)
                     if (profileB != null) {
                         val p = profileB
                         FotKeyValueRow("Profile B levels", "window=${p.windowLabel} · POC=${p.poc} · VAH=${p.vah} · VAL=${p.valLevel} · HVN=${p.hvn.size} · LVN=${p.lvn.size} · volume=${p.totalVolume} · approx=${p.approximation}")
                         FotKeyValueRow("Profile B metadata", "mode=${p.mode} · valueAreaPct=${fmt(p.valueAreaPct)} · developing=${p.developing} · stability=${fmt(p.stabilityScore, 3)} (uncalibrated)")
-                        if (!p.approximationNote.isNullOrBlank()) Text("Approximation note: ${p.approximationNote}", style = MaterialTheme.typography.bodySmall, color = colors.warning, fontSize = 8.sp)
+                        if (!p.approximationNote.isNullOrBlank()) Text("Approximation note: ${p.approximationNote}", style = FotTheme.tokens.type.caption, color = colors.warning)
                     } else {
                         FotEmptyState(null, "Profile B unavailable at this step.", compact = true)
                     }
                     FotKeyValueRow("Levels count", "A=${snap?.levelsA?.size ?: 0} · B=${snap?.levelsB?.size ?: 0}")
                     (snap?.levelsA.orEmpty().take(3) + snap?.levelsB.orEmpty().take(2)).forEach { level ->
-                        Text("${level.profileTag} · ${level.label} · ${level.kind} @ ${level.price} · quality=${level.quality} · confidence=${fmt(level.confidence, 2)} (not probability) · invalidate: ${level.invalidationRule.take(80)}", style = MaterialTheme.typography.bodySmall, color = colors.textMuted, fontSize = 8.sp)
+                        Text("${level.profileTag} · ${level.label} · ${level.kind} @ ${level.price} · quality=${level.quality} · confidence=${fmt(level.confidence, 2)} (not probability) · invalidate: ${level.invalidationRule.take(80)}", style = FotTheme.tokens.type.caption, color = colors.textMuted)
                     }
                     if (!snap?.comparison?.divergenceNotes.isNullOrEmpty()) FotBulletList(snap.comparison.divergenceNotes.take(4), color = colors.textSecondary)
                     if (!snap?.warnings.isNullOrEmpty()) FotBulletList(snap.warnings.take(4), color = colors.warning)

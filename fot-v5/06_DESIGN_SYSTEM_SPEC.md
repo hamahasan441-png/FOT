@@ -229,6 +229,14 @@ Rules: data values never animate between states; no looping animation except a 1
 
 Material Symbols Rounded, weight 400, optical size 20 (dense) and 24 (default); one icon per meaning across the app (one "layers" icon, one "settings" icon). Status icons accompany status colours. Custom FOT glyphs (footprint, profile, big trade) are drawn on the same 24 dp grid with 2 dp strokes.
 
+## 9.1 Identity and typography — as built (V5 D02)
+
+- `FotTheme` provides `ObsidianTokens` (Obsidian dark) or `ObsidianHighContrastTokens` (`§1.4`: text `#FFFFFF` / `#D3DEEB` / `#B4C3D4`, borders two steps stronger, chart grid `#24364C`) to the whole app. The Institutional Terminal reads the app tokens from the composition, so it follows high contrast. `LegacyP2Tokens` and `LegacyInstitutionalTokens` stay only for the D01 equality tests.
+- Every literal `.sp` in `feature/autonomous` and `feature/workspace` was replaced by a type role (≤ 11 sp → `caption`, or `numericDense` for monospaced text; 12 sp → `label`; 13–14 sp → `body`; larger → `title`). The G03 allowlist reaches `sp = 0`.
+- Minimum sizes (V5-DEC-04): no UI role below 11 sp; `chartAxis` (10 sp) is for canvas text only. Shared components and the Institutional Terminal no longer use `chartAxis` for UI text. Every canvas label uses at least `CHART_TEXT_SP = 10` sp, and the chart text scale only enlarges (`1.0–1.6`).
+- No `FontFamily.SansSerif` / `Monospace` in the design system or features; all text uses the bundled Inter, JetBrains Mono and Space Grotesk.
+- Evidence: `delivery/D02_EVIDENCE.md`.
+
 ## 10. Legacy token mapping (used by D01 aliases)
 
 | Legacy | Unified |
@@ -247,7 +255,7 @@ Material Symbols Rounded, weight 400, optical size 20 (dense) and 24 (default); 
 ### 10.1 As built (V5 D01) — implemented
 
 - `FotTokens` (`core/designsystem/.../theme/FotTokens.kt`) groups `colors`, `chart`, `type`, `space`, `radius`, `elevation`, `motion` and `layout`. It is provided by `LocalFotTokens` from `FotTheme` and read through `FotTheme.tokens`. Without a provider the default is `LegacyP2Tokens`.
-- Instances: `LegacyP2Tokens` and `LegacyP2HighContrastTokens` (today's P2 values, selected by `FotAppearance`), `LegacyInstitutionalTokens` (today's Institutional values), and `ObsidianTokens` (the `06` values above, unused until D02). `FotTokensTest` checks each legacy instance field by field against the old constants, and checks `ObsidianTokens` against `tools/v5/contrast_check.py`.
+- Instances: `LegacyP2Tokens` and `LegacyP2HighContrastTokens` (today's P2 values, selected by `FotAppearance`), `LegacyInstitutionalTokens` (today's Institutional values), and `ObsidianTokens` (the `06` values above; provided app-wide since D02). `FotTokensTest` checks each legacy instance field by field against the old constants, and checks `ObsidianTokens` against `tools/v5/contrast_check.py`.
 - Where one legacy value has no unified role, it maps to the nearest role with its value unchanged. In P2, `bear` (`#FF6B7A`) differs from `danger` (`#FF6374`), so `bear` maps to `chart.downCandle` and `danger` to `colors.negative`. Directional P2 text (P&L, change %, signal direction) reads `chart.upCandle` / `chart.downCandle`. D02 collapses the two values.
 - Deprecated accessors kept for one release: `FotTheme.colors`, which returns the `FotColors` view of the current tokens, and `FotInstitutionalTokens`. Every P2 consumer reads `FotTheme.tokens`. The exception is the chart pane (`ChartPaneView.kt`): its drawing helpers take `FotColors`, so it reads `FotTheme.tokens.legacyColors` until C01.
-- The Institutional Terminal reads `LegacyInstitutionalTokens` statically, under the unified role names. It is not provided as a `CompositionLocal` to the terminal subtree, because the shared `FotButton` and `FotBadge` inside the terminal would then switch to institutional colours. D02 makes one value set, after which the provider can wrap the subtree. Until then, high contrast still does not reach the terminal (unchanged from before D01).
+- The Institutional Terminal reads `LegacyInstitutionalTokens` statically, under the unified role names. It is not provided as a `CompositionLocal` to the terminal subtree, because the shared `FotButton` and `FotBadge` inside the terminal would then switch to institutional colours. D02 makes one value set, after which the provider can wrap the subtree. Until then, high contrast still does not reach the terminal (unchanged from before D01). **Superseded by D02 (§9.1):** the terminal now reads the app tokens and follows high contrast.

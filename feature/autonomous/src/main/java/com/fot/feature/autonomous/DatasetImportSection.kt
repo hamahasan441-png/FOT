@@ -23,7 +23,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.fot.core.designsystem.components.FotButton
 import com.fot.core.designsystem.components.FotButtonSize
 import com.fot.core.designsystem.components.FotFilterChip
@@ -83,18 +82,18 @@ internal fun DatasetImportSection(controller: AutonomousController, runAction: (
         title = "Historical datasets (file import)",
         subtitle = "Import a CSV into an immutable, fingerprinted dataset with a licence record and a quality report. Rows are never dropped silently; rejected rows are counted and listed.",) {
         Column(modifier = Modifier.fillMaxWidth().testTag("dataset_import"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("Licence (required)", color = colors.textSecondary, fontSize = 10.sp)
+            Text("Licence (required)", color = colors.textSecondary, style = FotTheme.tokens.type.caption)
             QuantActionRow {
                 DatasetLicence.entries.forEach { l ->
                     FotFilterChip(text = l.label, selected = licence == l, onClick = { licence = l }, testTag = "dataset_licence_${l.name}")
                 }
             }
-            Text("Data kind (required)", color = colors.textSecondary, fontSize = 10.sp)
+            Text("Data kind (required)", color = colors.textSecondary, style = FotTheme.tokens.type.caption)
             QuantActionRow {
                 FotFilterChip(text = "Historical market data", selected = synthetic == false, onClick = { synthetic = false }, testTag = "dataset_kind_market")
                 FotFilterChip(text = "Synthetic test data", selected = synthetic == true, onClick = { synthetic = true }, testTag = "dataset_kind_synthetic")
             }
-            Text("Resolution", color = colors.textSecondary, fontSize = 10.sp)
+            Text("Resolution", color = colors.textSecondary, style = FotTheme.tokens.type.caption)
             QuantActionRow {
                 Timeframe.entries.forEach { tf ->
                     FotFilterChip(text = tf.label, selected = !eventLevel && timeframe == tf, onClick = { eventLevel = false; timeframe = tf }, testTag = "dataset_tf_${tf.name}")
@@ -110,7 +109,7 @@ internal fun DatasetImportSection(controller: AutonomousController, runAction: (
                 size = FotButtonSize.SMALL,
                 testTag = "dataset_choose_file",
             )
-            if (!ready && !importing) Text("Choose a licence and a data kind first.", color = colors.textMuted, fontSize = 9.sp)
+            if (!ready && !importing) Text("Choose a licence and a data kind first.", color = colors.textMuted, style = FotTheme.tokens.type.caption)
             if (importing) FotInlineLoading("Importing and checking quality…")
             when (result) {
                 null -> Unit

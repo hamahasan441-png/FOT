@@ -27,7 +27,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.fot.core.autonomous.evolution.LearningSection
 import com.fot.core.autonomous.paper.PaperTradingEngine
 import com.fot.core.autonomous.template.TemplateEvaluation
@@ -84,12 +83,12 @@ internal fun TemplateStudioDestination(
         templates.forEach { t ->
             Column(modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(t.name, color = colors.textPrimary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                    Text(t.name, color = colors.textPrimary, style = FotTheme.tokens.type.caption, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                     FotTag(if (t.isBuiltIn) "BUILT-IN" else "USER")
                     if (t.id == library.defaultTemplateId) FotTag("DEFAULT", color = colors.accent)
                     if (t.id == controller.terminal.state.templateId) FotTag("ACTIVE", color = colors.positive)
                 }
-                Text("${t.id} · schema v${t.schemaVersion} · ${t.description.take(140)}", style = MaterialTheme.typography.bodySmall, color = colors.textSecondary, fontSize = 9.sp)
+                Text("${t.id} · schema v${t.schemaVersion} · ${t.description.take(140)}", style = FotTheme.tokens.type.caption, color = colors.textSecondary)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                     FotButton(text = "Apply", onClick = { controller.applyTemplate(t.id) }, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "quant_template_apply_${t.id}")
                     FotButton(text = "History", onClick = { controller.selectTemplateForHistory(t.id) }, variant = FotButtonVariant.GHOST, size = FotButtonSize.SMALL, testTag = "quant_template_history_${t.id}")
@@ -107,8 +106,8 @@ internal fun TemplateStudioDestination(
             versions.forEach { v ->
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("${v.versionId} · ${v.source}", color = colors.textPrimary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
-                        Text("${v.changeNote} · at ${v.createdAtEpochMs}", style = MaterialTheme.typography.bodySmall, color = colors.textSecondary, fontSize = 9.sp)
+                        Text("${v.versionId} · ${v.source}", color = colors.textPrimary, style = FotTheme.tokens.type.caption, fontWeight = FontWeight.SemiBold)
+                        Text("${v.changeNote} · at ${v.createdAtEpochMs}", style = FotTheme.tokens.type.caption, color = colors.textSecondary)
                     }
                     FotButton(text = "Rollback", onClick = { controller.rollbackTemplate(selectedId, v.versionId) }, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "quant_template_rollback_${v.versionId}")
                 }
@@ -129,14 +128,13 @@ internal fun TemplateStudioDestination(
             evaluations.forEach { e -> TemplateEvaluationBody(e) }
         }
         recommendations?.let { report ->
-            Text("Recommendations: ${report.recommendedTemplateIds.joinToString().ifBlank { "none" }}", color = colors.accent, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
-            Text(report.note, style = MaterialTheme.typography.bodySmall, color = colors.textMuted, fontSize = 9.sp)
+            Text("Recommendations: ${report.recommendedTemplateIds.joinToString().ifBlank { "none" }}", color = colors.accent, style = FotTheme.tokens.type.caption, fontWeight = FontWeight.SemiBold)
+            Text(report.note, style = FotTheme.tokens.type.caption, color = colors.textMuted)
             report.rows.take(4).forEach { row ->
                 Text(
                     "${row.name} (${row.templateId}) · score=${fmt(row.rankScore, 3)} · ${row.recommendation} · readability=${fmt(row.readabilityScore, 2)} · resources=${fmt(row.resourceUnits, 0)} · wf=${row.walkForwardVerdict} · OOS expR=${fmt(row.walkForwardOosExpectancyR, 3)} · net=${fmtPct(row.netReturnPct)} · maxDD=${fmtPct(row.maxDrawdownPct)} · trades=${row.tradeCount}",
-                    style = MaterialTheme.typography.bodySmall,
+                    style = FotTheme.tokens.type.caption,
                     color = colors.textSecondary,
-                    fontSize = 9.sp,
                 )
             }
         }
@@ -151,16 +149,16 @@ internal fun TemplateStudioDestination(
             drafts.forEach { d ->
                 Column(modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("${d.name} · ${d.id}", color = colors.textPrimary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                        Text("${d.name} · ${d.id}", color = colors.textPrimary, style = FotTheme.tokens.type.caption, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                         FotBadge(d.status, if (d.status == "APPLIED") FotTone.BULL else FotTone.INFO)
                     }
-                    Text(d.rationale, style = MaterialTheme.typography.bodySmall, color = colors.textSecondary, fontSize = 9.sp)
+                    Text(d.rationale, style = FotTheme.tokens.type.caption, color = colors.textSecondary)
                     if (d.evaluationSummary.isNotBlank()) {
-                        Text("Evaluation: ${d.evaluationSummary}", style = MaterialTheme.typography.bodySmall, color = colors.textMuted, fontSize = 9.sp)
+                        Text("Evaluation: ${d.evaluationSummary}", style = FotTheme.tokens.type.caption, color = colors.textMuted)
                     }
-                    Text("Generated by: ${d.generatedBy} · overwritesUserTemplate=${d.overwritesUserTemplate}", style = MaterialTheme.typography.bodySmall, color = colors.textMuted, fontSize = 8.5.sp)
+                    Text("Generated by: ${d.generatedBy} · overwritesUserTemplate=${d.overwritesUserTemplate}", style = FotTheme.tokens.type.caption, color = colors.textMuted)
                     d.appliedTemplateId?.let { applied ->
-                        Text("Applied as new user template: $applied", style = MaterialTheme.typography.bodySmall, color = colors.positive, fontSize = 9.sp)
+                        Text("Applied as new user template: $applied", style = FotTheme.tokens.type.caption, color = colors.positive)
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                         if (d.status != "APPLIED") {
@@ -179,35 +177,32 @@ private fun TemplateEvaluationBody(e: TemplateEvaluation) {
     val colors = FotTheme.tokens.colors
     Column(modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("${e.name} · ${e.templateId}", color = colors.textPrimary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            Text("${e.name} · ${e.templateId}", color = colors.textPrimary, style = FotTheme.tokens.type.caption, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
             FotBadge(e.recommendation, if (e.recommendation.contains("RECOMMEND", ignoreCase = true)) FotTone.BULL else FotTone.NEUTRAL)
         }
         Text(
             "score=${fmt(e.rankScore, 3)} · readability=${fmt(e.readabilityScore, 2)} · resources=${fmt(e.resourceUnits, 0)} · wf=${e.walkForwardVerdict} · OOS windows=${e.walkForwardTestWindows} trades=${e.walkForwardOosTrades} expR=${fmt(e.walkForwardOosExpectancyR, 3)} · overfitWarning=${e.walkForwardOverfitWarning}",
-            style = MaterialTheme.typography.bodySmall,
+            style = FotTheme.tokens.type.caption,
             color = colors.textSecondary,
-            fontSize = 9.sp,
         )
         e.backtest?.let { b ->
             Text(
                 "Backtest: status=${b.status} · trades=${b.tradeCount} · net=${fmt(b.netPnl)} (${fmtPct(b.netReturnPct)}) · expR=${fmt(b.expectancyR, 3)} · PF=${fmt(b.profitFactor, 3)} · maxDD=${fmtPct(b.maxDrawdownPct)} · Sharpe=${fmt(b.sharpeRatio)} · score=${fmt(b.riskAdjustedScore, 3)}",
-                style = MaterialTheme.typography.bodySmall,
+                style = FotTheme.tokens.type.caption,
                 color = colors.textSecondary,
-                fontSize = 9.sp,
             )
         }
         if (e.regimeCompatibility.isNotEmpty()) {
-            Text("Regime compatibility: " + e.regimeCompatibility.entries.joinToString(" | ") { "${it.key}=${it.value}" }, style = MaterialTheme.typography.bodySmall, color = colors.textMuted, fontSize = 8.5.sp)
+            Text("Regime compatibility: " + e.regimeCompatibility.entries.joinToString(" | ") { "${it.key}=${it.value}" }, style = FotTheme.tokens.type.caption, color = colors.textMuted)
         }
         val useful = e.indicatorUsefulness.count { it.useful }
         Text(
             "Indicators: ${e.indicatorUsefulness.size} configured, $useful useful by output coverage · timeframe=${e.templateTimeframeLabel} (matches series=${e.timeframeMatchesEvaluationSeries})",
-            style = MaterialTheme.typography.bodySmall,
+            style = FotTheme.tokens.type.caption,
             color = colors.textMuted,
-            fontSize = 8.5.sp,
         )
         if (e.recommendationReasons.isNotEmpty()) FotBulletList(e.recommendationReasons, color = colors.textSecondary)
-        Text("Limitations: ${e.limitations.joinToString(" | ")}", style = MaterialTheme.typography.bodySmall, color = colors.textMuted, fontSize = 8.5.sp)
+        Text("Limitations: ${e.limitations.joinToString(" | ")}", style = FotTheme.tokens.type.caption, color = colors.textMuted)
     }
 }
 
@@ -238,31 +233,30 @@ internal fun LearningCenterDestination(controller: AutonomousController) {
             } else {
                 records.reversed().forEach { record ->
                     Column(modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp).testTag("quant_learning_${record.id}")) {
-                        Text(record.title, color = colors.textPrimary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
-                        Text("What was learned: ${record.whatWasLearned}", style = MaterialTheme.typography.bodySmall, color = colors.textSecondary, fontSize = 9.sp)
+                        Text(record.title, color = colors.textPrimary, style = FotTheme.tokens.type.caption, fontWeight = FontWeight.SemiBold)
+                        Text("What was learned: ${record.whatWasLearned}", style = FotTheme.tokens.type.caption, color = colors.textSecondary)
                         if (record.evidenceTradeIds.isNotEmpty() || record.evidenceExperimentIds.isNotEmpty() || record.evidenceHypothesisIds.isNotEmpty()) {
                             Text(
                                 "Evidence: trades=${record.evidenceTradeIds.joinToString().ifBlank { "none" }} · experiments=${record.evidenceExperimentIds.joinToString().ifBlank { "none" }} · hypotheses=${record.evidenceHypothesisIds.joinToString().ifBlank { "none" }}",
-                                style = MaterialTheme.typography.bodySmall,
+                                style = FotTheme.tokens.type.caption,
                                 color = colors.textMuted,
-                                fontSize = 8.5.sp,
                             )
                         }
-                        record.marketRegime?.let { Text("Market regime: $it", style = MaterialTheme.typography.bodySmall, color = colors.textMuted, fontSize = 8.5.sp) }
-                        record.cause?.let { Text("Cause: $it", style = MaterialTheme.typography.bodySmall, color = colors.textMuted, fontSize = 8.5.sp) }
+                        record.marketRegime?.let { Text("Market regime: $it", style = FotTheme.tokens.type.caption, color = colors.textMuted) }
+                        record.cause?.let { Text("Cause: $it", style = FotTheme.tokens.type.caption, color = colors.textMuted) }
                         if (record.supportingEvidence.isNotEmpty()) {
-                            Text("Supporting evidence: ${record.supportingEvidence.joinToString(" | ")}", style = MaterialTheme.typography.bodySmall, color = colors.textMuted, fontSize = 8.5.sp)
+                            Text("Supporting evidence: ${record.supportingEvidence.joinToString(" | ")}", style = FotTheme.tokens.type.caption, color = colors.textMuted)
                         }
                         if (record.alternativeExplanations.isNotEmpty()) {
-                            Text("Alternative explanations: ${record.alternativeExplanations.joinToString(" | ")}", style = MaterialTheme.typography.bodySmall, color = colors.warning, fontSize = 8.5.sp)
+                            Text("Alternative explanations: ${record.alternativeExplanations.joinToString(" | ")}", style = FotTheme.tokens.type.caption, color = colors.warning)
                         }
-                        record.whatChangedInStrategy?.let { Text("Strategy change: $it · validated=${record.changeValidated?.toString() ?: "unknown"}", style = MaterialTheme.typography.bodySmall, color = colors.textMuted, fontSize = 8.5.sp) }
+                        record.whatChangedInStrategy?.let { Text("Strategy change: $it · validated=${record.changeValidated?.toString() ?: "unknown"}", style = FotTheme.tokens.type.caption, color = colors.textMuted) }
                         if (record.whatRemainsUncertain.isNotEmpty()) {
-                            Text("Remains uncertain: ${record.whatRemainsUncertain.joinToString(" | ")}", style = MaterialTheme.typography.bodySmall, color = colors.warning, fontSize = 8.5.sp)
+                            Text("Remains uncertain: ${record.whatRemainsUncertain.joinToString(" | ")}", style = FotTheme.tokens.type.caption, color = colors.warning)
                         }
-                        record.strategyVersionId?.let { Text("Strategy version: $it", style = MaterialTheme.typography.bodySmall, color = colors.textMuted, fontSize = 8.5.sp) }
+                        record.strategyVersionId?.let { Text("Strategy version: $it", style = FotTheme.tokens.type.caption, color = colors.textMuted) }
                         if (record.paperTradeIds.isNotEmpty()) {
-                            Text("Paper trades: ${record.paperTradeIds.joinToString()}", style = MaterialTheme.typography.bodySmall, color = colors.textMuted, fontSize = 8.5.sp)
+                            Text("Paper trades: ${record.paperTradeIds.joinToString()}", style = FotTheme.tokens.type.caption, color = colors.textMuted)
                         }
                     }
                 }
@@ -278,9 +272,9 @@ internal fun LearningCenterDestination(controller: AutonomousController) {
         } else {
             results.reversed().forEach { r ->
                 Column(modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
-                    Text("${r.hypothesisId} · ${r.verdict} · ${r.experimentId}", color = colors.textPrimary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
-                    Text(r.summary, style = MaterialTheme.typography.bodySmall, color = colors.textSecondary, fontSize = 9.sp)
-                    Text("Reproducible ref: ${r.reproducibleExperimentRef} · uncertainty: ${r.remainingUncertainty.joinToString(" | ")}", style = MaterialTheme.typography.bodySmall, color = colors.textMuted, fontSize = 8.5.sp)
+                    Text("${r.hypothesisId} · ${r.verdict} · ${r.experimentId}", color = colors.textPrimary, style = FotTheme.tokens.type.caption, fontWeight = FontWeight.SemiBold)
+                    Text(r.summary, style = FotTheme.tokens.type.caption, color = colors.textSecondary)
+                    Text("Reproducible ref: ${r.reproducibleExperimentRef} · uncertainty: ${r.remainingUncertainty.joinToString(" | ")}", style = FotTheme.tokens.type.caption, color = colors.textMuted)
                 }
             }
         }
@@ -349,20 +343,19 @@ private fun PaperSessionBody(engine: PaperTradingEngine, revision: Int) {
     FotKeyValueRow("Risk policy", "cap=${engine.riskPolicy.maxRiskPerTradePctCap}% · maxDailyLoss=${engine.riskPolicy.maxDailyLossPct}% · maxDD=${engine.riskPolicy.maxDrawdownPct}% · maxExposure=${engine.riskPolicy.maxExposurePct}% · minRR=${engine.riskPolicy.minRiskReward} · allowWarning=${engine.riskPolicy.allowWarningEntries}")
 
     snapshot.pendingEntry?.let { order ->
-        Text("Pending simulated entry", color = colors.warning, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+        Text("Pending simulated entry", color = colors.warning, style = FotTheme.tokens.type.caption, fontWeight = FontWeight.SemiBold)
         Text(
             "${order.id} · ${order.direction.name} · qty=${fmt(order.quantity, 4)} · ref=${fmt(order.referencePrice, 5)} · SL=${fmt(order.stopLoss, 5)} · TP=${fmt(order.takeProfit, 5)} · state=${order.state} · dueBar=${order.dueBarIndex} · risk=${order.riskStatusAtDecision} · ${order.reason}",
-            style = MaterialTheme.typography.bodySmall,
+            style = FotTheme.tokens.type.caption,
             color = colors.textSecondary,
-            fontSize = 9.sp,
         )
     }
     snapshot.pendingExit?.let { exit ->
-        Text("Pending simulated exit: ${exit.reason} due at bar ${exit.dueIndex}", style = MaterialTheme.typography.bodySmall, color = colors.warning, fontSize = 9.sp)
+        Text("Pending simulated exit: ${exit.reason} due at bar ${exit.dueIndex}", style = FotTheme.tokens.type.caption, color = colors.warning)
     }
 
     summary.openPosition?.let { pos ->
-        Text("Open simulated position", color = colors.textPrimary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+        Text("Open simulated position", color = colors.textPrimary, style = FotTheme.tokens.type.caption, fontWeight = FontWeight.SemiBold)
         FotKeyValueRow("Position", "${pos.id} · ${pos.symbol} · ${pos.direction.name} · entry bar ${pos.entryIndex} @ ${fmt(pos.entryPrice, 5)}")
         FotKeyValueRow("Stop / target", "initial=${fmt(pos.initialStop, 5)} · current=${fmt(pos.currentStop, 5)} · target=${fmt(pos.target, 5)}")
         FotKeyValueRow("Size / remaining unfilled", "${fmt(pos.quantity, 4)} / ${fmt(pos.remainingUnfilled, 4)} (intended ${fmt(pos.intendedQty, 4)})")
@@ -370,21 +363,21 @@ private fun PaperSessionBody(engine: PaperTradingEngine, revision: Int) {
         FotKeyValueRow("Bars held / partial / breakeven", "${pos.barsHeld} / ${pos.partialExitDone} / ${pos.breakevenDone} · ambiguousIntrabar=${pos.ambiguousIntrabar}")
         FotKeyValueRow("Regime / risk at entry", "${pos.entryRegime} / ${pos.riskStatusAtEntry.name}")
         FotKeyValueRow("Strategy / template", "${pos.strategyId} v${pos.strategyVersion} · ${pos.templateId}@${pos.templateVersion}")
-        Text("Why: ${pos.entryWhy}", style = MaterialTheme.typography.bodySmall, color = colors.textSecondary, fontSize = 9.sp)
-        if (pos.supportingEvidence.isNotEmpty()) Text("Supporting: ${pos.supportingEvidence.joinToString(" | ")}", style = MaterialTheme.typography.bodySmall, color = colors.positive, fontSize = 9.sp)
-        if (pos.counterEvidence.isNotEmpty()) Text("Counter: ${pos.counterEvidence.joinToString(" | ")}", style = MaterialTheme.typography.bodySmall, color = colors.warning, fontSize = 9.sp)
-        Text("Invalidation: ${pos.invalidation}", style = MaterialTheme.typography.bodySmall, color = colors.textMuted, fontSize = 9.sp)
+        Text("Why: ${pos.entryWhy}", style = FotTheme.tokens.type.caption, color = colors.textSecondary)
+        if (pos.supportingEvidence.isNotEmpty()) Text("Supporting: ${pos.supportingEvidence.joinToString(" | ")}", style = FotTheme.tokens.type.caption, color = colors.positive)
+        if (pos.counterEvidence.isNotEmpty()) Text("Counter: ${pos.counterEvidence.joinToString(" | ")}", style = FotTheme.tokens.type.caption, color = colors.warning)
+        Text("Invalidation: ${pos.invalidation}", style = FotTheme.tokens.type.caption, color = colors.textMuted)
     }
 
     val decisions = engine.decisionsSnapshot().takeLast(12).reversed()
-    Text("Decision audit (${engine.decisionsSnapshot().size} total, latest 12)", color = colors.textPrimary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+    Text("Decision audit (${engine.decisionsSnapshot().size} total, latest 12)", color = colors.textPrimary, style = FotTheme.tokens.type.caption, fontWeight = FontWeight.SemiBold)
     if (decisions.isEmpty()) {
         FotEmptyState(null, "No decisions yet. Step or run the session to process simulated bars.", compact = true)
     } else {
         decisions.forEach { d ->
             Column(modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("${d.action.name} · ${d.symbol} ${d.timeframeLabel} · ${d.direction.name}", color = colors.textPrimary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                    Text("${d.action.name} · ${d.symbol} ${d.timeframeLabel} · ${d.direction.name}", color = colors.textPrimary, style = FotTheme.tokens.type.caption, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                     FotBadge(
                         d.riskStatus.name,
                         when (d.riskStatus.name) {
@@ -397,24 +390,23 @@ private fun PaperSessionBody(engine: PaperTradingEngine, revision: Int) {
                 }
                 Text(
                     "entry=${fmt(d.entry, 5)} · SL=${fmt(d.stopLoss, 5)} · TP=${fmt(d.takeProfit, 5)} · size=${fmt(d.positionSize, 4)} · R/R=${fmt(d.riskRewardRatio, 2)} · regime=${d.marketRegime} · ts=${d.decisionTimestampMs}",
-                    style = MaterialTheme.typography.bodySmall,
+                    style = FotTheme.tokens.type.caption,
                     color = colors.textSecondary,
-                    fontSize = 9.sp,
                 )
-                Text("Strategy ${d.strategyId} v${d.strategyVersion} · template ${d.templateId}@${d.templateVersion} · policy ${d.riskPolicyVersion}", style = MaterialTheme.typography.bodySmall, color = colors.textMuted, fontSize = 8.5.sp)
-                Text("Why: ${d.why}", style = MaterialTheme.typography.bodySmall, color = colors.textSecondary, fontSize = 9.sp)
-                if (d.supportingEvidence.isNotEmpty()) Text("Supporting: ${d.supportingEvidence.joinToString(" | ")}", style = MaterialTheme.typography.bodySmall, color = colors.positive, fontSize = 8.5.sp)
-                if (d.counterEvidence.isNotEmpty()) Text("Counter: ${d.counterEvidence.joinToString(" | ")}", style = MaterialTheme.typography.bodySmall, color = colors.warning, fontSize = 8.5.sp)
-                Text("Invalidation: ${d.invalidation}", style = MaterialTheme.typography.bodySmall, color = colors.textMuted, fontSize = 8.5.sp)
+                Text("Strategy ${d.strategyId} v${d.strategyVersion} · template ${d.templateId}@${d.templateVersion} · policy ${d.riskPolicyVersion}", style = FotTheme.tokens.type.caption, color = colors.textMuted)
+                Text("Why: ${d.why}", style = FotTheme.tokens.type.caption, color = colors.textSecondary)
+                if (d.supportingEvidence.isNotEmpty()) Text("Supporting: ${d.supportingEvidence.joinToString(" | ")}", style = FotTheme.tokens.type.caption, color = colors.positive)
+                if (d.counterEvidence.isNotEmpty()) Text("Counter: ${d.counterEvidence.joinToString(" | ")}", style = FotTheme.tokens.type.caption, color = colors.warning)
+                Text("Invalidation: ${d.invalidation}", style = FotTheme.tokens.type.caption, color = colors.textMuted)
                 if (d.riskReasons.isNotEmpty() || d.riskWarnings.isNotEmpty()) {
-                    Text("Risk: ${d.riskReasons.joinToString(" | ")} ${d.riskWarnings.joinToString(" | ")}", style = MaterialTheme.typography.bodySmall, color = colors.textMuted, fontSize = 8.5.sp)
+                    Text("Risk: ${d.riskReasons.joinToString(" | ")} ${d.riskWarnings.joinToString(" | ")}", style = FotTheme.tokens.type.caption, color = colors.textMuted)
                 }
             }
         }
     }
 
     val closed = engine.closedTradesSnapshot().takeLast(8).reversed()
-    Text("Closed simulated trades (${engine.closedTradesSnapshot().size} total, latest 8)", color = colors.textPrimary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+    Text("Closed simulated trades (${engine.closedTradesSnapshot().size} total, latest 8)", color = colors.textPrimary, style = FotTheme.tokens.type.caption, fontWeight = FontWeight.SemiBold)
     if (closed.isEmpty()) {
         FotEmptyState(null, "No closed simulated trades yet.", compact = true)
     } else {
@@ -422,35 +414,33 @@ private fun PaperSessionBody(engine: PaperTradingEngine, revision: Int) {
             val t = c.trade
             Text(
                 "${t.id} · ${t.direction.name} · bars ${t.entryIndex}→${t.exitIndex} · net=${fmt(t.netPnl)} · R=${fmt(t.rMultiple, 3)} · ${t.exitReason} · riskAtEntry=${c.riskStatusAtEntry.name} · template=${c.templateId}@${c.templateVersion} · strategy=${c.strategyId} v${c.strategyVersion}",
-                style = MaterialTheme.typography.bodySmall,
+                style = FotTheme.tokens.type.caption,
                 color = if (t.netPnl >= 0.0) FotTheme.tokens.chart.upCandle else FotTheme.tokens.chart.downCandle,
-                fontSize = 9.sp,
             )
-            Text("Entry: ${c.entryWhy} · Supporting: ${c.supportingEvidence.joinToString(" | ")} · Counter: ${c.counterEvidence.joinToString(" | ")} · Invalidation: ${c.invalidation}", style = MaterialTheme.typography.bodySmall, color = colors.textMuted, fontSize = 8.5.sp)
+            Text("Entry: ${c.entryWhy} · Supporting: ${c.supportingEvidence.joinToString(" | ")} · Counter: ${c.counterEvidence.joinToString(" | ")} · Invalidation: ${c.invalidation}", style = FotTheme.tokens.type.caption, color = colors.textMuted)
         }
     }
 
     val journal = engine.journalSnapshot().takeLast(6).reversed()
-    Text("Trade journal (${engine.journalSnapshot().size} entries)", color = colors.textPrimary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+    Text("Trade journal (${engine.journalSnapshot().size} entries)", color = colors.textPrimary, style = FotTheme.tokens.type.caption, fontWeight = FontWeight.SemiBold)
     if (journal.isEmpty()) {
         FotEmptyState(null, "No journal entries yet.", compact = true)
     } else {
         journal.forEach { j ->
             Text(
                 "${j.id} · ${j.symbol} ${j.direction.name} · entry=${fmt(j.entryPrice, 5)} exit=${fmt(j.exitPrice, 5)} qty=${fmt(j.quantity, 4)} · SL=${fmt(j.stopLoss, 5)} TP=${fmt(j.takeProfit, 5)} · R/R=${fmt(j.riskRewardRatio, 2)} · net=${fmt(j.netPnl)} · R=${fmt(j.rMultiple, 3)} · ${j.exitReason} · regime=${j.marketRegime} · riskAtEntry=${j.riskStatusAtEntry.name} · strategy=${j.strategyVersion} · template=${j.templateVersion}",
-                style = MaterialTheme.typography.bodySmall,
+                style = FotTheme.tokens.type.caption,
                 color = colors.textSecondary,
-                fontSize = 8.5.sp,
             )
         }
     }
 
     val audit = engine.auditSnapshot().takeLast(8).reversed()
-    Text("Audit history (${engine.auditSnapshot().size} entries)", color = colors.textPrimary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+    Text("Audit history (${engine.auditSnapshot().size} entries)", color = colors.textPrimary, style = FotTheme.tokens.type.caption, fontWeight = FontWeight.SemiBold)
     audit.forEach { a ->
-        Text("${a.atMs} · ${a.category} · ${a.message}${a.refId?.let { " [ref=$it]" } ?: ""}", style = MaterialTheme.typography.bodySmall, color = colors.textMuted, fontSize = 8.5.sp)
+        Text("${a.atMs} · ${a.category} · ${a.message}${a.refId?.let { " [ref=$it]" } ?: ""}", style = FotTheme.tokens.type.caption, color = colors.textMuted)
     }
-    Text(PaperTradingEngine.NOTE, style = MaterialTheme.typography.bodySmall, color = colors.textMuted, fontSize = 9.sp)
+    Text(PaperTradingEngine.NOTE, style = FotTheme.tokens.type.caption, color = colors.textMuted)
 }
 
 // ---------------------------------------------------------------------------- History & Reports
@@ -478,36 +468,36 @@ internal fun HistoryReportsDestination(controller: AutonomousController, runActi
             FotKeyValueRow("Data fingerprint", r.reproducibility?.dataFingerprint ?: "n/a")
         } ?: FotEmptyState(null, "No Backtest Lab report yet.", compact = true)
         controller.latestExport?.let { export ->
-            Text(export.take(4000), style = MaterialTheme.typography.bodySmall, color = colors.textSecondary, fontSize = 8.5.sp, fontFamily = JetBrainsMono, modifier = Modifier.testTag("quant_history_export"))
+            Text(export.take(4000), style = FotTheme.tokens.type.numericDense, color = colors.textSecondary, modifier = Modifier.testTag("quant_history_export"))
         }
     }
 
     FotPanelSection( style = FotPanelStyle.CARD,title = "Immutable Experiments (${experiments.size})") {
         if (experiments.isEmpty()) FotEmptyState(null, "No experiments recorded yet.", compact = true)
         experiments.take(12).forEach { e ->
-            Text("${e.experimentId} · ${e.verdict} · hyp=${e.hypothesisId} · hash=${e.recordHash.take(16)}… · ref=${e.reproducibleRef}", style = MaterialTheme.typography.bodySmall, color = colors.textSecondary, fontSize = 9.sp)
-            Text(e.summary, style = MaterialTheme.typography.bodySmall, color = colors.textMuted, fontSize = 8.5.sp)
+            Text("${e.experimentId} · ${e.verdict} · hyp=${e.hypothesisId} · hash=${e.recordHash.take(16)}… · ref=${e.reproducibleRef}", style = FotTheme.tokens.type.caption, color = colors.textSecondary)
+            Text(e.summary, style = FotTheme.tokens.type.caption, color = colors.textMuted)
         }
     }
 
     FotPanelSection( style = FotPanelStyle.CARD,title = "Learning Records (${records.size})") {
         if (records.isEmpty()) FotEmptyState(null, "No learning records yet.", compact = true)
         records.take(12).forEach { r ->
-            Text("${r.section.label} · ${r.title} · at ${r.createdAtEpochMs}", style = MaterialTheme.typography.bodySmall, color = colors.textSecondary, fontSize = 9.sp)
-            Text(r.whatWasLearned, style = MaterialTheme.typography.bodySmall, color = colors.textMuted, fontSize = 8.5.sp)
+            Text("${r.section.label} · ${r.title} · at ${r.createdAtEpochMs}", style = FotTheme.tokens.type.caption, color = colors.textSecondary)
+            Text(r.whatWasLearned, style = FotTheme.tokens.type.caption, color = colors.textMuted)
         }
     }
 
     FotPanelSection( style = FotPanelStyle.CARD,title = "Strategy Version History (${versions.size})") {
         if (versions.isEmpty()) FotEmptyState(null, "No strategy versions yet.", compact = true)
         versions.take(12).forEach { v ->
-            Text("${v.versionId} · ${v.state.name} · created=${v.createdAtEpochMs} · promoted=${v.promotedAtEpochMs ?: "n/a"} · rollbackRef=${v.rollbackReference ?: "none"}", style = MaterialTheme.typography.bodySmall, color = colors.textSecondary, fontSize = 9.sp)
-            Text("Reason: ${v.reasonForModification} · changes: ${v.changeSummary.joinToString(" | ")}", style = MaterialTheme.typography.bodySmall, color = colors.textMuted, fontSize = 8.5.sp)
+            Text("${v.versionId} · ${v.state.name} · created=${v.createdAtEpochMs} · promoted=${v.promotedAtEpochMs ?: "n/a"} · rollbackRef=${v.rollbackReference ?: "none"}", style = FotTheme.tokens.type.caption, color = colors.textSecondary)
+            Text("Reason: ${v.reasonForModification} · changes: ${v.changeSummary.joinToString(" | ")}", style = FotTheme.tokens.type.caption, color = colors.textMuted)
         }
         if (rollbacks.isNotEmpty()) {
-            Text("Rollbacks", color = colors.textPrimary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+            Text("Rollbacks", color = colors.textPrimary, style = FotTheme.tokens.type.caption, fontWeight = FontWeight.SemiBold)
             rollbacks.takeLast(6).reversed().forEach { r ->
-                Text("${r.strategyId}: ${r.fromVersionId ?: "none"} → ${r.toVersionId} · ${r.reason} · at ${r.atEpochMs}", style = MaterialTheme.typography.bodySmall, color = colors.textMuted, fontSize = 8.5.sp)
+                Text("${r.strategyId}: ${r.fromVersionId ?: "none"} → ${r.toVersionId} · ${r.reason} · at ${r.atEpochMs}", style = FotTheme.tokens.type.caption, color = colors.textMuted)
             }
         }
     }
@@ -515,7 +505,7 @@ internal fun HistoryReportsDestination(controller: AutonomousController, runActi
     FotPanelSection( style = FotPanelStyle.CARD,title = "Template History · ${controller.selectedTemplateId} (${templateHistory.size})") {
         if (templateHistory.isEmpty()) FotEmptyState(null, "No stored versions for the selected template.", compact = true)
         templateHistory.take(10).forEach { v ->
-            Text("${v.versionId} · ${v.source} · ${v.changeNote} · at ${v.createdAtEpochMs}", style = MaterialTheme.typography.bodySmall, color = colors.textSecondary, fontSize = 9.sp)
+            Text("${v.versionId} · ${v.source} · ${v.changeNote} · at ${v.createdAtEpochMs}", style = FotTheme.tokens.type.caption, color = colors.textSecondary)
         }
     }
 
@@ -528,7 +518,7 @@ internal fun HistoryReportsDestination(controller: AutonomousController, runActi
             FotKeyValueRow("Equity / realized P&L", "${fmt(summary.equity)} / ${fmt(summary.realizedPnl)}")
             FotKeyValueRow("Closed trades / journal / audit", "${summary.closedTradeCount} / ${engine.journalSnapshot().size} / ${summary.auditCount}")
             engine.journalSnapshot().takeLast(6).reversed().forEach { j ->
-                Text("${j.id} · ${j.symbol} ${j.direction.name} · net=${fmt(j.netPnl)} · R=${fmt(j.rMultiple, 3)} · ${j.exitReason} · ${j.strategyVersion} · ${j.templateVersion}", style = MaterialTheme.typography.bodySmall, color = colors.textMuted, fontSize = 8.5.sp)
+                Text("${j.id} · ${j.symbol} ${j.direction.name} · net=${fmt(j.netPnl)} · R=${fmt(j.rMultiple, 3)} · ${j.exitReason} · ${j.strategyVersion} · ${j.templateVersion}", style = FotTheme.tokens.type.caption, color = colors.textMuted)
             }
         }
     }
@@ -581,7 +571,7 @@ internal fun SettingsDestination(controller: AutonomousController, runAction: ((
         FotKeyValueRow("Paper session", if (engine == null) "not loaded" else "bar ${engine.summary().nextBarIndex}/${engine.summary().totalBars}")
         val warnings = controller.loadWarnings()
         if (warnings.isNotEmpty()) {
-            Text("Load warnings", color = colors.warning, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+            Text("Load warnings", color = colors.warning, style = FotTheme.tokens.type.caption, fontWeight = FontWeight.SemiBold)
             FotBulletList(warnings, color = colors.warning)
         }
     }
@@ -648,17 +638,17 @@ private fun V3TemplateRegistrySection(
                 FotFilterChip(text = "Crypto", selected = controller.v3MarketFilter == QuantMarketType.CRYPTO, onClick = { controller.updateV3MarketFilter(if (controller.v3MarketFilter == QuantMarketType.CRYPTO) null else QuantMarketType.CRYPTO) }, testTag = "v3_market_crypto")
                 FotFilterChip(text = "Forex", selected = controller.v3MarketFilter == QuantMarketType.FOREX, onClick = { controller.updateV3MarketFilter(if (controller.v3MarketFilter == QuantMarketType.FOREX) null else QuantMarketType.FOREX) }, testTag = "v3_market_forex")
             }
-            Text("Showing ${filtered.size} of ${all.size} template(s)", style = MaterialTheme.typography.bodySmall, color = colors.textSecondary, fontSize = 10.sp, modifier = Modifier.testTag("v3_catalog_count"))
+            Text("Showing ${filtered.size} of ${all.size} template(s)", style = FotTheme.tokens.type.caption, color = colors.textSecondary, modifier = Modifier.testTag("v3_catalog_count"))
             filtered.forEach { t ->
                 val activeOnChart = controller.terminal.state.templateId == t.id
                 Column(Modifier.fillMaxWidth().padding(vertical = 2.dp).testTag("v3_tpl_${t.id}"), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(t.name, style = MaterialTheme.typography.bodyMedium, color = colors.textPrimary, fontWeight = FontWeight.SemiBold, fontSize = 10.sp, modifier = Modifier.weight(1f))
+                        Text(t.name, style = FotTheme.tokens.type.caption, color = colors.textPrimary, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                         if (activeOnChart) FotTag("ACTIVE", color = colors.positive)
                         FotTag(t.lifecycle.name)
                     }
-                    Text("${t.id} · ${t.family.label} · ${t.source.label} · ${t.version}", style = MaterialTheme.typography.bodySmall, color = colors.textSecondary, fontSize = 9.sp)
-                    Text("markets=${t.marketCompatibility.joinToString { it.name }} · timeframes=${t.timeframeCompatibility.joinToString()} · deps=${t.engineDependencies.size} · params=${t.parameterSchema.size}", style = MaterialTheme.typography.bodySmall, color = colors.textMuted, fontSize = 9.sp)
+                    Text("${t.id} · ${t.family.label} · ${t.source.label} · ${t.version}", style = FotTheme.tokens.type.caption, color = colors.textSecondary)
+                    Text("markets=${t.marketCompatibility.joinToString { it.name }} · timeframes=${t.timeframeCompatibility.joinToString()} · deps=${t.engineDependencies.size} · params=${t.parameterSchema.size}", style = FotTheme.tokens.type.caption, color = colors.textMuted)
                     FotButton(
                         text = if (controller.v3SelectedTemplateId == t.id) "Selected" else "Select / preview",
                         onClick = { controller.selectV3Template(t.id) },
@@ -698,7 +688,7 @@ private fun V3TemplateRegistrySection(
                     selected.parameterSchema.take(12).forEach { p ->
                         val range = if (p.min != null || p.max != null) " range=${p.min ?: "-"}..${p.max ?: "-"}" else ""
                         val options = if (p.options.isNotEmpty()) " options=${p.options.joinToString()}" else ""
-                        Text("• ${p.key} [${p.valueType}] default=${p.defaultValue ?: "n/a"}$range${if (p.unit.isNotBlank()) " unit=${p.unit}" else ""}$options — ${p.description}", style = MaterialTheme.typography.bodySmall, color = colors.textSecondary, fontSize = 9.sp)
+                        Text("• ${p.key} [${p.valueType}] default=${p.defaultValue ?: "n/a"}$range${if (p.unit.isNotBlank()) " unit=${p.unit}" else ""}$options — ${p.description}", style = FotTheme.tokens.type.caption, color = colors.textSecondary)
                     }
                     if (selected.parameterSchema.size > 12) FotEmptyState(null, "… ${selected.parameterSchema.size - 12} more parameter(s) in the native template.", compact = true)
                 }
@@ -709,12 +699,12 @@ private fun V3TemplateRegistrySection(
                     if (validation == null) {
                         FotEmptyState(null, "Not validated yet. Tap 'Validate selected'.", compact = true)
                     } else if (validation.valid) {
-                        Text("PASS · no blocking errors · warnings=${validation.warnings.size}", color = colors.positive, fontSize = 10.sp)
+                        Text("PASS · no blocking errors · warnings=${validation.warnings.size}", color = colors.positive, style = FotTheme.tokens.type.caption)
                     } else {
-                        Text("FAIL · ${validation.errors.size} error(s)", color = colors.negative, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                        Text("FAIL · ${validation.errors.size} error(s)", color = colors.negative, style = FotTheme.tokens.type.caption, fontWeight = FontWeight.SemiBold)
                         FotBulletList(validation.errors, color = colors.negative)
                     }
-                    validation?.warnings?.forEach { w -> Text("warning: $w", color = colors.warning, fontSize = 9.sp) }
+                    validation?.warnings?.forEach { w -> Text("warning: $w", color = colors.warning, style = FotTheme.tokens.type.caption) }
                 }
                 QuantActionRow {
                     if (selected.chartTemplate != null && !selected.isAiDraft) {
@@ -739,7 +729,7 @@ private fun V3TemplateRegistrySection(
                     }
                 }
                 FotKeyValueRow("Stored native versions", versions.joinToString { "${it.versionId}@${it.createdAtEpochMs}" }.ifBlank { "none" })
-                controller.v3CompareText?.let { Text("Version compare: $it", style = MaterialTheme.typography.bodySmall, color = colors.textSecondary, fontSize = 9.sp, modifier = Modifier.testTag("v3_compare_output")) }
+                controller.v3CompareText?.let { Text("Version compare: $it", style = FotTheme.tokens.type.caption, color = colors.textSecondary, modifier = Modifier.testTag("v3_compare_output")) }
                 if (selected.institutionalTemplate != null) {
                     FotEmptyState(null, "Institutional presets are read-only catalog entries. Activation happens explicitly in the Institutional Terminal; this preview never changes chart or execution state.", compact = true)
                 }
@@ -749,7 +739,7 @@ private fun V3TemplateRegistrySection(
                 QuantActionRow {
                     QuantActionButton("Export native JSON", "v3_export", runAction) { exportedJson = controller.exportV3SelectedTemplate() }
                 }
-                exportedJson?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = colors.textSecondary, fontFamily = JetBrainsMono, fontSize = 8.sp, modifier = Modifier.testTag("v3_export_output")) }
+                exportedJson?.let { Text(it, style = FotTheme.tokens.type.numericDense, color = colors.textSecondary, modifier = Modifier.testTag("v3_export_output")) }
             }
         }
     }
@@ -761,7 +751,7 @@ private fun V3TemplateRegistrySection(
             BasicTextField(
                 value = importJson,
                 onValueChange = { importJson = it },
-                textStyle = MaterialTheme.typography.bodySmall.copy(color = colors.textPrimary, fontSize = 9.sp),
+                textStyle = FotTheme.tokens.type.numericDense.copy(color = colors.textPrimary),
                 modifier = Modifier.fillMaxWidth().padding(4.dp).testTag("v3_import_input"),
             )
             QuantActionRow {
@@ -784,7 +774,7 @@ private fun V3TemplateRegistrySection(
                     FotKeyValueRow("Counts", "compatible=${resolution.compatibleIds.size} · incompatible=${resolution.incompatibleIds.size} · unknown=${resolution.unknownIds.size}")
                     FotKeyValueRow("Confirmation / auto-apply", "explicitConfirmationRequired=${resolution.explicitConfirmationRequired} · autoApplied=${resolution.autoApplied}")
                     FotBulletList(resolution.contextSummary)
-                    Text(resolution.note, style = MaterialTheme.typography.bodySmall, color = colors.textSecondary, fontSize = 9.sp)
+                    Text(resolution.note, style = FotTheme.tokens.type.caption, color = colors.textSecondary)
                     resolution.recommendations.take(6).forEachIndexed { index, rec ->
                         val score = rec.suitabilityScore?.let { fmt(it, 3) } ?: "N/A"
                         val statusTone = when (rec.fitStatus) {
@@ -793,13 +783,13 @@ private fun V3TemplateRegistrySection(
                             TemplateFitStatus.UNKNOWN -> colors.warning
                         }
                         Column(Modifier.fillMaxWidth().testTag("v3_res_${rec.templateId}"), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                            Text("#${index + 1} ${rec.templateId} · ${rec.fitStatus.name} · score=$score", color = statusTone, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
-                            Text(rec.reasons.take(2).joinToString(" "), style = MaterialTheme.typography.bodySmall, color = colors.textSecondary, fontSize = 9.sp)
-                            if (rec.missingDependencies.isNotEmpty()) Text("missing dependencies: ${rec.missingDependencies.joinToString()}", color = colors.negative, fontSize = 9.sp)
-                            rec.dataLimitations.take(2).forEach { l -> Text("data limitation: $l", color = colors.warning, fontSize = 9.sp) }
-                            rec.confidenceLimitations.take(2).forEach { l -> Text("confidence limitation: $l", color = colors.warning, fontSize = 9.sp) }
+                            Text("#${index + 1} ${rec.templateId} · ${rec.fitStatus.name} · score=$score", color = statusTone, style = FotTheme.tokens.type.caption, fontWeight = FontWeight.SemiBold)
+                            Text(rec.reasons.take(2).joinToString(" "), style = FotTheme.tokens.type.caption, color = colors.textSecondary)
+                            if (rec.missingDependencies.isNotEmpty()) Text("missing dependencies: ${rec.missingDependencies.joinToString()}", color = colors.negative, style = FotTheme.tokens.type.caption)
+                            rec.dataLimitations.take(2).forEach { l -> Text("data limitation: $l", color = colors.warning, style = FotTheme.tokens.type.caption) }
+                            rec.confidenceLimitations.take(2).forEach { l -> Text("confidence limitation: $l", color = colors.warning, style = FotTheme.tokens.type.caption) }
                             rec.parameterRecommendations.take(2).forEach { p ->
-                                Text("param ${p.key}: ${fmt(p.currentValue, 2)} → ${fmt(p.recommendedValue, 2)} [${fmt(p.min, 2)}..${fmt(p.max, 2)}]${if (p.bounded) " bounded" else ""} — ${p.reason}", color = colors.textSecondary, fontSize = 9.sp)
+                                Text("param ${p.key}: ${fmt(p.currentValue, 2)} → ${fmt(p.recommendedValue, 2)} [${fmt(p.min, 2)}..${fmt(p.max, 2)}]${if (p.bounded) " bounded" else ""} — ${p.reason}", color = colors.textSecondary, style = FotTheme.tokens.type.caption)
                             }
                         }
                     }
@@ -825,7 +815,7 @@ private fun V3TemplateRegistrySection(
                 FotKeyValueRow("Regime segments", report.regimeSegments.joinToString { s -> "${s.label}: trades=${s.tradeCount}, win=${fmt(s.winRatePct, 1)}%" }.ifBlank { "none" })
                 FotKeyValueRow("Session segments", report.sessionSegments.joinToString { s -> "${s.label}: trades=${s.tradeCount}, win=${fmt(s.winRatePct, 1)}%" }.ifBlank { "none" })
                 FotBulletList(report.verdictReasons.take(4))
-                Text(report.note, style = MaterialTheme.typography.bodySmall, color = colors.textSecondary, fontSize = 9.sp)
+                Text(report.note, style = FotTheme.tokens.type.caption, color = colors.textSecondary)
             }
         }
     }

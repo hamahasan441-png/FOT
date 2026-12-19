@@ -25,7 +25,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.fot.core.designsystem.components.FotBadge
 import com.fot.core.designsystem.components.FotButton
 import com.fot.core.designsystem.components.FotButtonSize
@@ -103,7 +102,7 @@ fun QuantOsScreen(
                     testTag = "quant_back",
                 )
                 Spacer(Modifier.width(6.dp))
-                Text("FOT QUANT OS", color = colors.accent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                Text("FOT QUANT OS", color = colors.accent, style = FotTheme.tokens.type.body, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.weight(1f))
                 if (onOpenInstitutionalTerminal != null) {
                     FotButton(
@@ -116,7 +115,7 @@ fun QuantOsScreen(
                     Spacer(Modifier.width(4.dp))
                 }
                 if (busy) {
-                    Text("Working…", color = colors.warning, fontSize = 9.sp, modifier = Modifier.testTag("quant_busy"))
+                    Text("Working…", color = colors.warning, style = FotTheme.tokens.type.caption, modifier = Modifier.testTag("quant_busy"))
                 }
             }
             Row(
@@ -129,7 +128,7 @@ fun QuantOsScreen(
                     tone = FotTone.INFO,
                     modifier = Modifier.testTag("quant_synthetic_badge"),
                 )
-                Text("External AI: NOT CONFIGURED · Live data: NOT CONFIGURED", color = colors.textMuted, fontSize = 8.5.sp)
+                Text("External AI: NOT CONFIGURED · Live data: NOT CONFIGURED", color = colors.textMuted, style = FotTheme.tokens.type.caption)
             }
             Row(
                 modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -150,7 +149,7 @@ fun QuantOsScreen(
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("Mode", color = colors.textMuted, fontSize = 8.5.sp)
+                Text("Mode", color = colors.textMuted, style = FotTheme.tokens.type.caption)
                 QuantMode.entries.forEach { mode ->
                     FotFilterChip(
                         text = mode.label,
@@ -169,7 +168,7 @@ fun QuantOsScreen(
                 Text(
                     text = msg,
                     color = colors.textSecondary,
-                    fontSize = 9.sp,
+                    style = FotTheme.tokens.type.caption,
                     modifier = Modifier.testTag("quant_message"),
                 )
             }
@@ -228,7 +227,7 @@ private fun SharedChartStrip(controller: AutonomousController) {
         Text(
             text = "Shared chart: ${pane.instrumentId} · ${pane.timeframeLabel} · ${controller.terminal.templateName()} · ${state.replayIndex?.let { "REPLAY ${it + 1}" } ?: "LATEST"} · ${controller.mode.label}",
             color = colors.textSecondary,
-            fontSize = 9.sp,
+            style = FotTheme.tokens.type.caption,
             modifier = Modifier.weight(1f),
         )
         FotButton(
