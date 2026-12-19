@@ -1,5 +1,9 @@
 package com.fot.feature.autonomous
 
+import com.fot.core.designsystem.components.FotEmptyState
+import com.fot.core.designsystem.components.FotKeyValueRow
+import com.fot.core.designsystem.components.FotPanelStyle
+import com.fot.core.designsystem.components.FotPanelSection
 import com.fot.core.designsystem.theme.currentFotWindowClass
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -214,9 +218,9 @@ private fun DatasetChoiceRow(choice: DatasetChoice, selected: Boolean, onPick: (
 fun ProvenanceHeader(provenance: DatasetProvenance?) {
     if (provenance == null) return
     Column(modifier = Modifier.fillMaxWidth().testTag("report_provenance"), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        QuantRow("Dataset", provenance.name)
-        QuantRow("Dataset ID", provenance.datasetId)
-        QuantRow("Fingerprint", "v${provenance.fingerprintVersion} · ${provenance.fingerprintPrefix}")
+        FotKeyValueRow("Dataset", provenance.name)
+        FotKeyValueRow("Dataset ID", provenance.datasetId)
+        FotKeyValueRow("Fingerprint", "v${provenance.fingerprintVersion} · ${provenance.fingerprintPrefix}")
         DatasetBadges(provenance.licence, provenance.isSynthetic)
     }
 }
@@ -230,10 +234,9 @@ internal fun DatasetReplaySection(controller: AutonomousController, runAction: (
     controller.revision
     val colors = FotTheme.tokens.colors
     val snap = controller.datasetReplaySnapshot
-    QuantSection(
+    FotPanelSection( style = FotPanelStyle.CARD,
         title = "Dataset Replay",
-        subtitle = "Steps through the selected research dataset with the Base trend strategy. Only bars up to the current one are evaluated.",
-    ) {
+        subtitle = "Steps through the selected research dataset with the Base trend strategy. Only bars up to the current one are evaluated.",) {
         QuantActionRow {
             if (snap == null) {
                 QuantActionButton("Open replay", "dataset_replay_open", runAction, FotButtonVariant.PRIMARY) { controller.openDatasetReplay() }
@@ -245,16 +248,16 @@ internal fun DatasetReplaySection(controller: AutonomousController, runAction: (
             }
         }
         if (snap == null) {
-            QuantEmpty("No dataset replay open. Choose a dataset above, then open the replay.")
+            FotEmptyState(null, "No dataset replay open. Choose a dataset above, then open the replay.", compact = true)
         } else {
             Column(modifier = Modifier.fillMaxWidth().testTag("dataset_replay_state"), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 ProvenanceHeader(controller.datasetReplay?.provenance)
-                QuantRow("Bar", "${snap.currentIndex + 1} of ${snap.totalBars}")
-                QuantRow("Status", snap.status.name, if (snap.status.name == "OK") null else colors.negative)
-                QuantRow("Signal at this bar", signalLabel(snap.signalAtCurrentBar))
-                QuantRow("Closed simulated trades", snap.trades.size.toString())
-                QuantRow("Open simulated position", snap.openPosition?.let { "${it.direction} from bar ${it.entryIndex + 1}" } ?: "none")
-                QuantRow("Equity (simulated)", fmt(snap.currentEquity))
+                FotKeyValueRow("Bar", "${snap.currentIndex + 1} of ${snap.totalBars}")
+                FotKeyValueRow("Status", snap.status.name, valueColor = if (snap.status.name == "OK") null else colors.negative)
+                FotKeyValueRow("Signal at this bar", signalLabel(snap.signalAtCurrentBar))
+                FotKeyValueRow("Closed simulated trades", snap.trades.size.toString())
+                FotKeyValueRow("Open simulated position", snap.openPosition?.let { "${it.direction} from bar ${it.entryIndex + 1}" } ?: "none")
+                FotKeyValueRow("Equity (simulated)", fmt(snap.currentEquity))
                 snap.errors.firstOrNull()?.let { Text(it, color = colors.negative, fontSize = 9.sp) }
             }
         }

@@ -24,7 +24,7 @@
     },
     "core/designsystem/src/main/java/com/fot/core/designsystem/components/Foundations.kt": {
       "sp": 0,
-      "dp": 15,
+      "dp": 14,
       "color": 0,
       "screenWidthDp": 0,
       "systemFont": 0
@@ -79,8 +79,8 @@
       "systemFont": 0
     },
     "feature/autonomous/src/main/java/com/fot/feature/autonomous/InstitutionalTerminalScreen.kt": {
-      "sp": 3,
-      "dp": 176,
+      "sp": 2,
+      "dp": 157,
       "color": 0,
       "screenWidthDp": 0,
       "systemFont": 0
@@ -100,8 +100,8 @@
       "systemFont": 0
     },
     "feature/autonomous/src/main/java/com/fot/feature/autonomous/QuantScreens.kt": {
-      "sp": 75,
-      "dp": 16,
+      "sp": 74,
+      "dp": 14,
       "color": 0,
       "screenWidthDp": 0,
       "systemFont": 1
@@ -213,7 +213,7 @@
     },
     "feature/workspace/src/main/java/com/fot/feature/workspace/terminal/ChartTerminalScreen.kt": {
       "sp": 17,
-      "dp": 53,
+      "dp": 52,
       "color": 0,
       "screenWidthDp": 0,
       "systemFont": 0
@@ -226,7 +226,7 @@
       "systemFont": 0
     },
     "feature/workspace/src/main/java/com/fot/feature/workspace/terminal/TerminalPanels.kt": {
-      "sp": 82,
+      "sp": 81,
       "dp": 46,
       "color": 0,
       "screenWidthDp": 0,

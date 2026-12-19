@@ -152,6 +152,39 @@ Height classes: when height < 480 dp (phone landscape), the top bar collapses to
 
 Default · hover (pointer) · focused (keyboard; 2 dp `accent` ring with 2 dp offset) · pressed · selected · disabled · loading · error. Every data surface also has empty · loading · partial · stale · error · not-configured. G01 captures each state for each component in a component board screenshot.
 
+### 5.4 Component catalogue — as built (V5 D03)
+
+All in `core/designsystem/src/main/java/com/fot/core/designsystem/components/`. Features import these; no feature module defines its own panel, row, notice, button, empty-state or dialog helper any more. Density is a composition local: `LocalFotDensity` (`COMFORTABLE` default, `DENSE` for the Institutional terminal) changes padding, row layout and glyph size, never hit areas.
+
+| Component | File | Notes / test tags |
+|---|---|---|
+| `FotText`, `FotHairline`, `FotVerticalDivider` | `Panels.kt` | Text with ellipsis and token defaults; 1 dp rules |
+| `FotPanelSection` (`FLAT` / `CARD`) | `Panels.kt` | Replaces Institutional `PanelSection` (FLAT) and Quant `QuantSection` (CARD); title is a heading |
+| `FotNotice` | `Panels.kt` | Replaces `NoticeBox`; tone colour + text |
+| `FotBulletList` | `Panels.kt` | Replaces `QuantBullets` |
+| `FotDisclosure` | `Panels.kt` | 48 dp header, `Role.Button`, state "Expanded/Collapsed"; raw details |
+| `FotKeyValueRow` | `Foundations.kt` | Replaces `KeyValueRow` and `QuantRow`; DENSE = institutional 46/54 layout; long values wrap left-aligned |
+| `FotButton(size = COMPACT, selected)` | `Foundations.kt` | Replaces `CompactButton`; 32 dp visual inside a 48 dp hit area (`minimumInteractiveComponentSize`), selected = accent border + state "Selected" |
+| `FotIconButton` | `Foundations.kt` | Replaces `IconMini`; 48 dp; smaller glyph in DENSE |
+| `FotEmptyState(title?, message, compact)` | `States.kt` | Replaces Institutional `EmptyState` and `QuantEmpty` |
+| `FotDialog` | `Overlays.kt` | Replaces `DialogShell`; throws `FotOverlayStackingException` inside a sheet |
+| `FotSheet` | `Overlays.kt` | Modal bottom sheet; Institutional "More" sheet uses it |
+| `FotConfirmPanel`, `FotConfirmDialog` | `Overlays.kt` | Typed phrase exact and case-sensitive (`FotConfirmPhrase`); tags `<tag>_phrase`, `_cancel`, `_confirm` |
+| `FotTooltip` | `Overlays.kt` | Long-press and accessibility long-click; popup tag `fot_tooltip`. Pointer hover is not implemented |
+| `FotToastQueue`, `FotToastHost` | `Overlays.kt` | One visible + 3 waiting; overflow drops the oldest waiting non-risk toast; risk toasts never time out and are never dropped; live region |
+| `FotDataTable` + `FotTableColumn` | `Collections.kt` | `id, header, numeric, align, width (Fixed/Weight), sortKey, cell, renderer`; LazyColumn; stable sort, nulls last; header tap cycles ascending/descending; empty and error states. Tags `<tag>_header_<id>`, `_row_<i>`, `_empty`, `_error` |
+| `FotProvenanceBadge` | `Collections.kt` | LIVE, DELAYED, HISTORICAL, SYNTHETIC, FIXTURE, APPROXIMATED, DEGRADED, UNKNOWN with an accessible description |
+| `FotRiskStateChip` | `Collections.kt` | PASS / WARNING / BLOCKED / UNKNOWN |
+| `FotStatusBar` | `Collections.kt` | Used by the Institutional terminal footer (`institutional_status_bar`) |
+| `FotSplitPane` | `Collections.kt` | Draggable 48 dp handle with min widths; keyboard and persistence are N05 |
+| `FotTabs` | `Collections.kt` | Selectable group, 48 dp tabs; `FotSegmentedTabs` (`Selectors.kt`) is the segmented control |
+| `FotCommandPalette` + `FotCommandFilter` | `Collections.kt` | UI and ranking only (prefix, word prefix, substring/group); behaviour is N04 |
+| `FotDecisionCard` + `FotDecision` | `Collections.kt` | Decision, plain reason, blockers, evidence links, raw details in a disclosure |
+| `FotTimeline` | `Collections.kt` | Empty state `fot_timeline_empty` |
+| `FotMetricTile`, `FotSkeleton` | `DataDisplay.kt`, `States.kt` | Existed before D03; unchanged |
+
+Kept on purpose as feature-local wrappers (behaviour, not styling): `QuantActionButton`, workspace `HeaderFact`, `ChipRow`, `DecisionRow`, `ResizeHandle`. Evidence: `delivery/D03_EVIDENCE.md`.
+
 ## 6. Provenance and honesty presentation
 
 The honesty rules stay exactly as strict. Presentation changes from repetition to hierarchy:

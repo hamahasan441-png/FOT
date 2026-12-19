@@ -1,6 +1,7 @@
 package com.fot.core.designsystem.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -101,22 +102,29 @@ fun FotStateHost(
 
 @Composable
 fun FotEmptyState(
-    title: String,
+    title: String?,
     message: String,
     modifier: Modifier = Modifier,
     actionLabel: String? = null,
     onAction: (() -> Unit)? = null,
     icon: ImageVector = Icons.Filled.Inbox,
+    compact: Boolean = false,
 ) {
     val colors = FotTheme.tokens.colors
+    if (compact) {
+        FotCompactEmpty(title, message, modifier)
+        return
+    }
     Column(
         modifier = modifier.fillMaxWidth().padding(FotSpacing.lg).testTag("state_empty"),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Icon(icon, contentDescription = null, tint = colors.textSecondary, modifier = Modifier.size(32.dp))
         Spacer(Modifier.height(FotSpacing.sm))
-        Text(title, style = MaterialTheme.typography.titleMedium, color = colors.textPrimary, textAlign = TextAlign.Center)
-        Spacer(Modifier.height(FotSpacing.xxs))
+        if (title != null) {
+            Text(title, style = MaterialTheme.typography.titleMedium, color = colors.textPrimary, textAlign = TextAlign.Center)
+            Spacer(Modifier.height(FotSpacing.xxs))
+        }
         Text(message, style = MaterialTheme.typography.bodySmall, color = colors.textSecondary, textAlign = TextAlign.Center)
         if (actionLabel != null && onAction != null) {
             Spacer(Modifier.height(FotSpacing.md))
@@ -244,8 +252,10 @@ fun FotOfflinePlaceholder(title: String, message: String, modifier: Modifier = M
     ) {
         Icon(Icons.Filled.CloudOff, contentDescription = null, tint = colors.textSecondary, modifier = Modifier.size(32.dp))
         Spacer(Modifier.height(FotSpacing.sm))
-        Text(title, style = MaterialTheme.typography.titleMedium, color = colors.textPrimary, textAlign = TextAlign.Center)
-        Spacer(Modifier.height(FotSpacing.xxs))
+        if (title != null) {
+            Text(title, style = MaterialTheme.typography.titleMedium, color = colors.textPrimary, textAlign = TextAlign.Center)
+            Spacer(Modifier.height(FotSpacing.xxs))
+        }
         Text(message, style = MaterialTheme.typography.bodySmall, color = colors.textSecondary, textAlign = TextAlign.Center)
     }
 }
@@ -321,5 +331,27 @@ fun FotStatefulScrollScreen(
                 content = content,
             )
         }
+    }
+}
+
+/**
+ * V5 D03 compact empty state for panels and lists: without a title it is one muted line (no box,
+ * no `state_empty` tag, so a screen can hold many); with a title it is a small bordered box.
+ */
+@Composable
+private fun FotCompactEmpty(title: String?, message: String, modifier: Modifier) {
+    val tokens = FotTheme.tokens
+    if (title == null) {
+        Text(message, style = MaterialTheme.typography.bodySmall, color = tokens.colors.textMuted, modifier = modifier)
+        return
+    }
+    val shape = RoundedCornerShape(tokens.radius.control)
+    Column(
+        modifier.fillMaxWidth().padding(vertical = tokens.space.space3).clip(shape).background(tokens.colors.surfaceRaised)
+            .border(1.dp, tokens.colors.borderSubtle, shape).padding(tokens.space.space3),
+    ) {
+        Text(title.uppercase(java.util.Locale.US), color = tokens.colors.textSecondary, style = tokens.type.section)
+        Spacer(Modifier.height(tokens.space.space1))
+        Text(message, color = tokens.colors.textMuted, style = tokens.type.label)
     }
 }

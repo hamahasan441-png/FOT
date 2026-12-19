@@ -1,5 +1,6 @@
 package com.fot.feature.workspace.terminal
 
+import com.fot.core.designsystem.components.FotVerticalDivider
 import com.fot.core.designsystem.theme.FotWidthClass
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -201,7 +202,7 @@ fun ChartTerminalScreen(
                         testTag = "terminal_layout_${layout.name}",
                     )
                 }
-                ToolbarDivider()
+                FotVerticalDivider(FotTheme.tokens.space.space5)
                 val activeIndex = state.activePaneIndex
                 val candlesCount = controller.candlesFor(activeIndex, pane).size
                 val visibleCount = controller.viewportFor(activeIndex, pane, candlesCount).visibleCount
@@ -241,7 +242,7 @@ fun ChartTerminalScreen(
                     size = FotButtonSize.SMALL,
                     testTag = "terminal_price_zoom_in",
                 )
-                ToolbarDivider()
+                FotVerticalDivider(FotTheme.tokens.space.space5)
                 FotButton(
                     text = if (state.replayIndex == null) "Replay" else "Exit replay",
                     onClick = { controller.toggleReplay() },
@@ -487,11 +488,6 @@ private fun HeaderFact(label: String, value: String, modifier: Modifier = Modifi
     )
 }
 
-@Composable
-private fun ToolbarDivider() {
-    Box(Modifier.width(1.dp).height(16.dp).background(FotTheme.tokens.colors.borderSubtle))
-}
-
 private fun syntheticSessionLabel(asOfLabel: String): String {
     // Fixture timestamp "15 Dec 2026 · 00:00 UTC" → 00:00 UTC falls in the Asia session window.
     val hour = runCatching {
@@ -610,7 +606,7 @@ private fun WorkspaceBody(
                             testTag = "workspace_left_panel_$id",
                         )
                     }
-                    ToolbarDivider()
+                    FotVerticalDivider(FotTheme.tokens.space.space5)
                     Text("Right", color = colors.textMuted, fontSize = 8.5.sp)
                     listOf("AI_INTELLIGENCE", "INDICATORS", "STRATEGIES", "SMC", "ORDER_FLOW", "TRADE_PLANNING", "VIRTUAL_POSITIONS", "RISK_MONITOR", "MARKET_EVENTS").forEach { id ->
                         FotFilterChip(
@@ -624,7 +620,7 @@ private fun WorkspaceBody(
                             testTag = "workspace_right_panel_$id",
                         )
                     }
-                    ToolbarDivider()
+                    FotVerticalDivider(FotTheme.tokens.space.space5)
                     Text("Bottom", color = colors.textMuted, fontSize = 8.5.sp)
                     listOf("NONE", "INDICATORS", "STRATEGIES", "ORDER_FLOW", "SMC").forEach { id ->
                         FotFilterChip(
@@ -723,7 +719,7 @@ private fun DrawingToolbar(controller: TerminalController, onClose: () -> Unit) 
                     testTag = "terminal_drawing_tool_${tool.name}",
                 )
             }
-            ToolbarDivider()
+            FotVerticalDivider(FotTheme.tokens.space.space5)
             FotButton(text = "Undo", onClick = { controller.undoDrawing(paneIndex) }, variant = FotButtonVariant.GHOST, size = FotButtonSize.SMALL, testTag = "terminal_drawing_undo")
             FotButton(text = "Redo", onClick = { controller.redoDrawing(paneIndex) }, variant = FotButtonVariant.GHOST, size = FotButtonSize.SMALL, testTag = "terminal_drawing_redo")
             FotButton(text = "Close tools", onClick = onClose, variant = FotButtonVariant.GHOST, size = FotButtonSize.SMALL, testTag = "terminal_drawing_close")

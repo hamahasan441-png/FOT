@@ -1,5 +1,10 @@
 package com.fot.feature.autonomous
 
+import com.fot.core.designsystem.components.FotEmptyState
+import com.fot.core.designsystem.components.FotBulletList
+import com.fot.core.designsystem.components.FotKeyValueRow
+import com.fot.core.designsystem.components.FotPanelStyle
+import com.fot.core.designsystem.components.FotPanelSection
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -69,10 +74,9 @@ internal fun ResearchDataDestination(controller: AutonomousController, runAction
             modifier = Modifier.testTag("p23_honesty_strip"),
         )
 
-        QuantSection(
+        FotPanelSection( style = FotPanelStyle.CARD,
             title = "Integration status",
-            subtitle = "Distinct states: IMPLEMENTED, CONFIGURED, CONNECTED, VERIFIED, UNAVAILABLE, NOT CONFIGURED, NOT TESTED, BLOCKED. A configuration value alone never marks a provider CONNECTED.",
-        ) {
+            subtitle = "Distinct states: IMPLEMENTED, CONFIGURED, CONNECTED, VERIFIED, UNAVAILABLE, NOT CONFIGURED, NOT TESTED, BLOCKED. A configuration value alone never marks a provider CONNECTED.",) {
             facade.statuses().forEach { evidence ->
                 Column(modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp).testTag("p23_status_${evidence.component}")) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -87,21 +91,20 @@ internal fun ResearchDataDestination(controller: AutonomousController, runAction
             }
         }
 
-        QuantSection(
+        FotPanelSection( style = FotPanelStyle.CARD,
             title = "Market data sources and quality",
-            subtitle = "One canonical data model; providers are never merged or switched silently. Synthetic demo fixture is not market data.",
-        ) {
+            subtitle = "One canonical data model; providers are never merged or switched silently. Synthetic demo fixture is not market data.",) {
             if (dataset != null) {
-                QuantRow("Active chart series", "${dataset.symbol} · ${dataset.timeframe.label} · ${dataset.candles.size} bars")
-                QuantRow("Provider / feed", "${dataset.providerId} / ${dataset.feedId}")
-                QuantRow("Data quality", dataset.quality.label)
-                QuantRow("Synthetic", dataset.isSynthetic.toString())
-                QuantRow("Provenance", "${dataset.provenance.sourceRef} · ${dataset.provenance.licenseLabel}")
+                FotKeyValueRow("Active chart series", "${dataset.symbol} · ${dataset.timeframe.label} · ${dataset.candles.size} bars")
+                FotKeyValueRow("Provider / feed", "${dataset.providerId} / ${dataset.feedId}")
+                FotKeyValueRow("Data quality", dataset.quality.label)
+                FotKeyValueRow("Synthetic", dataset.isSynthetic.toString())
+                FotKeyValueRow("Provenance", "${dataset.provenance.sourceRef} · ${dataset.provenance.licenseLabel}")
                 if (dataset.qualityReport.issues.isNotEmpty()) {
-                    QuantBullets(dataset.qualityReport.issues.take(5), colors.warning)
+                    FotBulletList(dataset.qualityReport.issues.take(5), color = colors.warning)
                 }
             } else {
-                QuantEmpty("No active chart series available.")
+                FotEmptyState(null, "No active chart series available.", compact = true)
             }
             QuantActionRow {
                 QuantActionButton("Use synthetic demo", "p23_select_synthetic", runAction) {
@@ -131,14 +134,13 @@ internal fun ResearchDataDestination(controller: AutonomousController, runAction
 
         DatasetImportSection(controller, runAction)
 
-        QuantSection(
+        FotPanelSection( style = FotPanelStyle.CARD,
             title = "OpenRouter AI gateway",
-            subtitle = "OpenRouter key stays server-side in the gateway environment and is never sent to the app. The app stores only the gateway URL; an optional gateway token is held in memory only and is never persisted.",
-        ) {
-            QuantRow("Gateway status", facade.statusLabel("ai.gateway"))
-            QuantRow("OpenRouter status", facade.statusLabel("ai.openrouter"))
-            QuantRow("Gateway URL", facade.config.gatewayBaseUrl.ifBlank { "NOT CONFIGURED" })
-            QuantRow("Gateway token in memory", if (facade.gatewayTokenHeldInMemory) "HELD IN MEMORY (not persisted)" else "none")
+            subtitle = "OpenRouter key stays server-side in the gateway environment and is never sent to the app. The app stores only the gateway URL; an optional gateway token is held in memory only and is never persisted.",) {
+            FotKeyValueRow("Gateway status", facade.statusLabel("ai.gateway"))
+            FotKeyValueRow("OpenRouter status", facade.statusLabel("ai.openrouter"))
+            FotKeyValueRow("Gateway URL", facade.config.gatewayBaseUrl.ifBlank { "NOT CONFIGURED" })
+            FotKeyValueRow("Gateway token in memory", if (facade.gatewayTokenHeldInMemory) "HELD IN MEMORY (not persisted)" else "none")
             FotTextField(
                 value = gatewayUrl,
                 onValueChange = { gatewayUrl = it },
@@ -167,12 +169,12 @@ internal fun ResearchDataDestination(controller: AutonomousController, runAction
                 QuantActionButton("Refresh gateway health", "p23_refresh_health", runAction) { controller.refreshP23GatewayHealth() }
                 QuantActionButton("Refresh model registry", "p23_refresh_models", runAction) { controller.refreshP23Models() }
             }
-            QuantRow("Budget requests", "${budget.requestsInWindow}/${budget.maxRequests} in window (remaining ${budget.remainingRequests})")
-            QuantRow("Budget cost", "\$${"%.6f".format(budget.costUsdInWindow)} / \$${"%.6f".format(budget.maxCostUsd)} (remaining \$${"%.6f".format(budget.remainingCostUsd)})")
-            QuantRow("Recorded token cost", "\$${"%.6f".format(facade.tokenCostMonitor.totalCostUsd())} across ${facade.tokenCostMonitor.entries().size} request(s)")
-            QuantRow("Audit entries", facade.aiAuditSink.entries().size.toString())
+            FotKeyValueRow("Budget requests", "${budget.requestsInWindow}/${budget.maxRequests} in window (remaining ${budget.remainingRequests})")
+            FotKeyValueRow("Budget cost", "\$${"%.6f".format(budget.costUsdInWindow)} / \$${"%.6f".format(budget.maxCostUsd)} (remaining \$${"%.6f".format(budget.remainingCostUsd)})")
+            FotKeyValueRow("Recorded token cost", "\$${"%.6f".format(facade.tokenCostMonitor.totalCostUsd())} across ${facade.tokenCostMonitor.entries().size} request(s)")
+            FotKeyValueRow("Audit entries", facade.aiAuditSink.entries().size.toString())
             if (models.isEmpty()) {
-                QuantEmpty("Model capability registry is empty (NOT CONFIGURED). No model IDs are hardcoded; discovery happens dynamically through the gateway.")
+                FotEmptyState(null, "Model capability registry is empty (NOT CONFIGURED). No model IDs are hardcoded; discovery happens dynamically through the gateway.", compact = true)
             } else {
                 Text("Discovered models (${models.size})", color = colors.textPrimary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
                 models.take(8).forEach { m ->
@@ -190,11 +192,10 @@ internal fun ResearchDataDestination(controller: AutonomousController, runAction
             facade.gatewayLastError?.let { err -> Text("Gateway error: ${err.take(180)}", color = colors.negative, fontSize = 8.5.sp) }
         }
 
-        QuantSection(
+        FotPanelSection( style = FotPanelStyle.CARD,
             title = "Paper trading enablement",
-            subtitle = "User retains control. Disabling only blocks new simulated paper requests; the deterministic Risk Engine veto always applies and no real order exists.",
-        ) {
-            QuantRow("Simulated paper requests", if (facade.config.paperTradingEnabled) "ENABLED (simulated only)" else "DISABLED by user")
+            subtitle = "User retains control. Disabling only blocks new simulated paper requests; the deterministic Risk Engine veto always applies and no real order exists.",) {
+            FotKeyValueRow("Simulated paper requests", if (facade.config.paperTradingEnabled) "ENABLED (simulated only)" else "DISABLED by user")
             QuantActionRow {
                 QuantActionButton("Enable simulated paper", "p23_paper_enable", runAction) { controller.setP23PaperTradingEnabled(true) }
                 QuantActionButton("Disable simulated paper", "p23_paper_disable", runAction) { controller.setP23PaperTradingEnabled(false) }
@@ -202,60 +203,58 @@ internal fun ResearchDataDestination(controller: AutonomousController, runAction
             facade.toolBackend.paperPositionSummary().let { Text(it, color = colors.textSecondary, fontSize = 8.5.sp) }
         }
 
-        QuantSection(
+        FotPanelSection( style = FotPanelStyle.CARD,
             title = "Autonomous Master Trader",
-            subtitle = "Observe → validate data → structure/regime → typed tools → hypotheses → experiment → independent critic → separate confidences → deterministic Risk Engine → simulated decision → Run Card → research memory.",
-        ) {
+            subtitle = "Observe → validate data → structure/regime → typed tools → hypotheses → experiment → independent critic → separate confidences → deterministic Risk Engine → simulated decision → Run Card → research memory.",) {
             QuantActionRow {
                 QuantActionButton("Run Master Trader cycle", "p23_run_master_cycle", runAction, FotButtonVariant.PRIMARY) { controller.runMasterCycle() }
             }
             if (report == null) {
-                QuantEmpty("No Master Trader cycle has run in this session yet.")
+                FotEmptyState(null, "No Master Trader cycle has run in this session yet.", compact = true)
             } else {
-                QuantRow("Cycle / status", "${report.cycleId} · ${report.status}")
-                QuantRow("Simulated decision", report.action.name)
-                QuantRow("Reason", report.actionReason)
-                QuantRow("Regime / data quality", "${report.regime} · ${report.dataQuality.label}")
-                QuantRow("Hypothesis", report.hypothesisId ?: "none")
-                QuantRow("Research question", report.researchQuestion)
-                QuantRow("Experiment verdict", report.experimentVerdict ?: "not run")
-                QuantRow("Critic verdict", report.criticVerdict ?: "not run")
+                FotKeyValueRow("Cycle / status", "${report.cycleId} · ${report.status}")
+                FotKeyValueRow("Simulated decision", report.action.name)
+                FotKeyValueRow("Reason", report.actionReason)
+                FotKeyValueRow("Regime / data quality", "${report.regime} · ${report.dataQuality.label}")
+                FotKeyValueRow("Hypothesis", report.hypothesisId ?: "none")
+                FotKeyValueRow("Research question", report.researchQuestion)
+                FotKeyValueRow("Experiment verdict", report.experimentVerdict ?: "not run")
+                FotKeyValueRow("Critic verdict", report.criticVerdict ?: "not run")
                 Text("Critic: ${report.criticSummary.take(280)}", color = colors.textSecondary, fontSize = 8.5.sp)
-                QuantRow("Risk Engine state", report.risk.state.name)
-                if (report.risk.reasons.isNotEmpty()) QuantBullets(report.risk.reasons.take(5), if (report.risk.state.name == "PASS") colors.textSecondary else colors.negative)
+                FotKeyValueRow("Risk Engine state", report.risk.state.name)
+                if (report.risk.reasons.isNotEmpty()) FotBulletList(report.risk.reasons.take(5), color = if (report.risk.state.name == "PASS") colors.textSecondary else colors.negative)
                 Text("Confidence dimensions (kept separate, never merged)", color = colors.textPrimary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
-                QuantRow("Model confidence", report.confidence.modelConfidence?.toString() ?: "NOT CONFIGURED / none")
-                QuantRow("Model confidence note", report.confidence.modelConfidenceNote)
-                QuantRow("Pattern detection confidence", report.confidence.patternDetectionConfidence?.let { "%.3f".format(it) } ?: "not available")
-                QuantRow("Setup quality", report.confidence.setupQuality?.let { "%.3f".format(it) } ?: "not available")
-                QuantRow("Estimated probability", report.confidence.estimatedProbability?.let { "%.3f".format(it) } ?: "not calibrated / none")
-                QuantRow("Data quality score", report.confidence.dataQuality?.let { "%.2f".format(it) } ?: "unavailable")
-                QuantRow("Risk status", report.confidence.riskStatus.name)
-                QuantRow("Combined score", report.confidence.combinedScore?.toString() ?: "intentionally not produced")
-                if (report.confidence.uncertaintyNotes.isNotEmpty()) QuantBullets(report.confidence.uncertaintyNotes.take(4), colors.warning)
+                FotKeyValueRow("Model confidence", report.confidence.modelConfidence?.toString() ?: "NOT CONFIGURED / none")
+                FotKeyValueRow("Model confidence note", report.confidence.modelConfidenceNote)
+                FotKeyValueRow("Pattern detection confidence", report.confidence.patternDetectionConfidence?.let { "%.3f".format(it) } ?: "not available")
+                FotKeyValueRow("Setup quality", report.confidence.setupQuality?.let { "%.3f".format(it) } ?: "not available")
+                FotKeyValueRow("Estimated probability", report.confidence.estimatedProbability?.let { "%.3f".format(it) } ?: "not calibrated / none")
+                FotKeyValueRow("Data quality score", report.confidence.dataQuality?.let { "%.2f".format(it) } ?: "unavailable")
+                FotKeyValueRow("Risk status", report.confidence.riskStatus.name)
+                FotKeyValueRow("Combined score", report.confidence.combinedScore?.toString() ?: "intentionally not produced")
+                if (report.confidence.uncertaintyNotes.isNotEmpty()) FotBulletList(report.confidence.uncertaintyNotes.take(4), color = colors.warning)
                 if (report.toolsInvoked.isNotEmpty()) {
                     val toolsLine = report.toolsInvoked.joinToString(", ")
                     Text("Tools: $toolsLine", color = colors.textMuted, fontSize = 8.5.sp)
                 }
-                QuantRow("Memory outcome", report.memoryOutcome)
+                FotKeyValueRow("Memory outcome", report.memoryOutcome)
                 if (report.newHypothesisSuggestions.isNotEmpty()) {
                     Text("Next research questions", color = colors.textPrimary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
-                    QuantBullets(report.newHypothesisSuggestions.take(3))
+                    FotBulletList(report.newHypothesisSuggestions.take(3))
                 }
-                if (report.warnings.isNotEmpty()) QuantBullets(report.warnings.take(5), colors.warning)
+                if (report.warnings.isNotEmpty()) FotBulletList(report.warnings.take(5), color = colors.warning)
                 val card = report.runCard
-                QuantRow("Run card", "${card.runId} · ${card.status} · hash ${card.cardHash.take(12)} · verified=${RunCardBuilder.verify(card)}")
-                QuantRow("Run card model identity", card.modelIdentity)
-                QuantRow("Run card synthetic research", card.syntheticResearchOnly.toString())
+                FotKeyValueRow("Run card", "${card.runId} · ${card.status} · hash ${card.cardHash.take(12)} · verified=${RunCardBuilder.verify(card)}")
+                FotKeyValueRow("Run card model identity", card.modelIdentity)
+                FotKeyValueRow("Run card synthetic research", card.syntheticResearchOnly.toString())
             }
         }
 
-        QuantSection(
+        FotPanelSection( style = FotPanelStyle.CARD,
             title = "Research Run Cards",
-            subtitle = "Immutable, hash-verified records of every research execution (dataset fingerprint, versions, costs, metrics, reproducibility).",
-        ) {
+            subtitle = "Immutable, hash-verified records of every research execution (dataset fingerprint, versions, costs, metrics, reproducibility).",) {
             val cards = facade.runCards()
-            if (cards.isEmpty()) QuantEmpty("No stored Run Cards yet.")
+            if (cards.isEmpty()) FotEmptyState(null, "No stored Run Cards yet.", compact = true)
             cards.takeLast(5).reversed().forEach { c ->
                 Column(modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
                     Text("${c.runId} · ${c.status} · ${c.instrument} ${c.timeframe}", color = colors.textPrimary, fontSize = 9.5.sp, fontWeight = FontWeight.SemiBold)
@@ -266,40 +265,37 @@ internal fun ResearchDataDestination(controller: AutonomousController, runAction
             }
         }
 
-        QuantSection(
+        FotPanelSection( style = FotPanelStyle.CARD,
             title = "Research memory",
-            subtitle = "Verified findings require a stored completed Run Card and evidence references. Rejected hypotheses, inconclusive experiments and untested assumptions stay distinct.",
-        ) {
+            subtitle = "Verified findings require a stored completed Run Card and evidence references. Rejected hypotheses, inconclusive experiments and untested assumptions stay distinct.",) {
             val counts = facade.memoryCounts()
-            counts.forEach { (category, count) -> QuantRow(category.label, count.toString()) }
+            counts.forEach { (category, count) -> FotKeyValueRow(category.label, count.toString()) }
             val entries = facade.researchMemory()
-            if (entries.isEmpty()) QuantEmpty("No research memory recorded yet.")
+            if (entries.isEmpty()) FotEmptyState(null, "No research memory recorded yet.", compact = true)
             entries.takeLast(5).reversed().forEach { e ->
                 Text("• [${e.category.label}] ${e.statement.take(180)} (run ${e.runId}; evidence=${e.evidenceRefs.size})", color = colors.textSecondary, fontSize = 8.5.sp)
             }
         }
 
-        QuantSection(
+        FotPanelSection( style = FotPanelStyle.CARD,
             title = "Hypothesis queue",
-            subtitle = "Pre-registered questions from the existing Hypothesis Engine. VectorBT results are not trusted promotion evidence until parity and point-in-time tests pass.",
-        ) {
+            subtitle = "Pre-registered questions from the existing Hypothesis Engine. VectorBT results are not trusted promotion evidence until parity and point-in-time tests pass.",) {
             val queue = runCatching { controller.orchestrator.hypothesisQueue() }.getOrDefault(emptyList())
-            if (queue.isEmpty()) QuantEmpty("Hypothesis queue is empty. Seed hypotheses from the AI Intelligence destination.")
+            if (queue.isEmpty()) FotEmptyState(null, "Hypothesis queue is empty. Seed hypotheses from the AI Intelligence destination.", compact = true)
             queue.take(5).forEach { h ->
                 Text("• ${h.id} · ${h.researchQuestion.take(160)}", color = colors.textSecondary, fontSize = 8.5.sp)
             }
         }
 
-        QuantSection(
+        FotPanelSection( style = FotPanelStyle.CARD,
             title = "Integrity and warnings",
-            subtitle = "Embedded Integrity Guardian: atomic writes, backups, quarantine of corrupt files, hash verification and human-authorized rollback (phrase RESTORE VERIFIED BACKUP).",
-        ) {
+            subtitle = "Embedded Integrity Guardian: atomic writes, backups, quarantine of corrupt files, hash verification and human-authorized rollback (phrase RESTORE VERIFIED BACKUP).",) {
             val assessment = facade.integrityGuardian.assessSeparateGuardian()
-            QuantRow("Separate Guardian service justified", assessment.separateGuardianServiceJustified.toString())
-            QuantBullets(assessment.distributedControls.take(8))
-            QuantBullets(assessment.notClaimed.take(3), colors.warning)
-            QuantRow("Load / persistence warnings", warnings.size.toString())
-            if (warnings.isEmpty()) QuantEmpty("No warnings in this session.") else QuantBullets(warnings.take(6), colors.warning)
+            FotKeyValueRow("Separate Guardian service justified", assessment.separateGuardianServiceJustified.toString())
+            FotBulletList(assessment.distributedControls.take(8))
+            FotBulletList(assessment.notClaimed.take(3), color = colors.warning)
+            FotKeyValueRow("Load / persistence warnings", warnings.size.toString())
+            if (warnings.isEmpty()) FotEmptyState(null, "No warnings in this session.", compact = true) else FotBulletList(warnings.take(6), color = colors.warning)
         }
     }
 }

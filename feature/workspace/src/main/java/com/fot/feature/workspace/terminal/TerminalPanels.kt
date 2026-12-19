@@ -1,5 +1,6 @@
 package com.fot.feature.workspace.terminal
 
+import com.fot.core.designsystem.components.FotText
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -138,14 +139,9 @@ fun TerminalPanelHost(
 }
 
 @Composable
-private fun SmallNote(text: String, modifier: Modifier = Modifier) {
-    Text(text, color = FotTheme.tokens.colors.textMuted, fontSize = 9.5.sp, modifier = modifier)
-}
-
-@Composable
 private fun WatchlistPanel(controller: TerminalController) {
     val colors = FotTheme.tokens.colors
-    SmallNote("Synthetic demo quotes (fixed fixture). Live market feed: NOT CONFIGURED. Tap a row to load it into the active chart pane.")
+    FotText("Synthetic demo quotes (fixed fixture). Live market feed: NOT CONFIGURED. Tap a row to load it into the active chart pane.", color = FotTheme.tokens.colors.textMuted, style = FotTheme.tokens.type.caption)
     SyntheticFixtures.watchlist().forEach { row ->
         val instrument = row.instrument
         val selected = controller.state.activePane().instrumentId == instrument.id.value
@@ -206,7 +202,7 @@ private fun IndicatorsPanel(controller: TerminalController) {
     val active = pane.indicators
     FotSectionHeader(title = "Active on ${pane.instrumentId} ${pane.timeframeLabel}", eyebrow = "INDICATORS · ${active.size}/55")
     if (active.isEmpty()) {
-        SmallNote("No indicators on this pane. Add one below. Each indicator exposes its warm-up, calculation version and missing-data behavior.")
+        FotText("No indicators on this pane. Add one below. Each indicator exposes its warm-up, calculation version and missing-data behavior.", color = FotTheme.tokens.colors.textMuted, style = FotTheme.tokens.type.caption)
     }
     active.forEach { cfg ->
         val meta = controller.indicatorMetadata(cfg.indicatorId)
@@ -317,7 +313,7 @@ private fun StrategiesPanel(controller: TerminalController, onOpenStrategyBuilde
     val colors = FotTheme.tokens.colors
     val strategies = controller.strategies()
     val selected = controller.selectedStrategy()
-    SmallNote("15 research examples + builder drafts. Backtests run on synthetic demo candles with costs; synthetic research only — no claim of real performance.")
+    FotText("15 research examples + builder drafts. Backtests run on synthetic demo candles with costs; synthetic research only — no claim of real performance.", color = FotTheme.tokens.colors.textMuted, style = FotTheme.tokens.type.caption)
     Row(
         modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -409,7 +405,7 @@ private fun StrategiesPanel(controller: TerminalController, onOpenStrategyBuilde
         }
     }
     val lifecycleStages = listOf("DRAFT", "CANDIDATE", "BACKTEST", "WALK_FORWARD", "OUT_OF_SAMPLE", "PAPER_FORWARD_TEST", "HUMAN_APPROVAL", "PROMOTED")
-    SmallNote("Lifecycle: ${lifecycleStages.joinToString(" → ")}. Promotion requires evidence, version, test report, risk validation, owner approval and rollback; rejected/archived candidates are retained. No promotion is possible in synthetic demo mode.")
+    FotText("Lifecycle: ${lifecycleStages.joinToString(" → ")}. Promotion requires evidence, version, test report, risk validation, owner approval and rollback; rejected/archived candidates are retained. No promotion is possible in synthetic demo mode.", color = FotTheme.tokens.colors.textMuted, style = FotTheme.tokens.type.caption)
 }
 
 @Composable
@@ -418,7 +414,7 @@ private fun SmcPanel(controller: TerminalController) {
     val pane = controller.state.activePane()
     val evidence = controller.smcEvidenceFor(pane)
     Row(verticalAlignment = Alignment.CenterVertically) {
-        SmallNote("Deterministic rule detectors; heuristic flags are shown. Labels are not objective facts. ${evidence.size} recent events.", modifier = Modifier.weight(1f))
+        FotText("Deterministic rule detectors; heuristic flags are shown. Labels are not objective facts. ${evidence.size} recent events.", modifier = Modifier.weight(1f), color = FotTheme.tokens.colors.textMuted, style = FotTheme.tokens.type.caption)
         FotFilterChip(
             text = "Chart layer",
             selected = controller.isLayerVisible(ChartLayers.SMC_EVIDENCE),
@@ -427,7 +423,7 @@ private fun SmcPanel(controller: TerminalController) {
         )
     }
     if (evidence.isEmpty()) {
-        SmallNote("No ICT/SMC events detected in the current window for ${pane.instrumentId} ${pane.timeframeLabel}.")
+        FotText("No ICT/SMC events detected in the current window for ${pane.instrumentId} ${pane.timeframeLabel}.", color = FotTheme.tokens.colors.textMuted, style = FotTheme.tokens.type.caption)
     }
     evidence.forEach { ev ->
         TerminalCard(modifier = Modifier.fillMaxWidth().testTag("smc_event_${ev.id}"), padding = 8.dp) {
@@ -453,7 +449,7 @@ private fun AiPanel(controller: TerminalController) {
     val pane = controller.state.activePane()
     val analysis = controller.analysisFor(pane)
     val prov = analysis.provenance
-    SmallNote("Deterministic local rules (no AI model, no external provider). Structured output validated before display; Risk Engine keeps veto authority. Not live-actionable.")
+    FotText("Deterministic local rules (no AI model, no external provider). Structured output validated before display; Risk Engine keeps veto authority. Not live-actionable.", color = FotTheme.tokens.colors.textMuted, style = FotTheme.tokens.type.caption)
     TerminalCard(modifier = Modifier.fillMaxWidth().testTag("ai_final_decision_card"), padding = 8.dp, borderColor = colors.borderSubtle) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Final decision", color = colors.textSecondary, fontSize = 9.sp, modifier = Modifier.weight(1f))
@@ -547,10 +543,10 @@ private fun OrderFlowPanel(controller: TerminalController) {
     val pane = controller.state.activePane()
     val snapshot = controller.orderFlowFor(pane)
     if (snapshot == null) {
-        SmallNote("No candles available for order-flow analysis.")
+        FotText("No candles available for order-flow analysis.", color = FotTheme.tokens.colors.textMuted, style = FotTheme.tokens.type.caption)
         return
     }
-    SmallNote(snapshot.approximationNote)
+    FotText(snapshot.approximationNote, color = FotTheme.tokens.colors.textMuted, style = FotTheme.tokens.type.caption)
     FotBadge(text = snapshot.volumeSemanticsLabel, tone = FotTone.WARNING)
     snapshot.profile?.let { profile ->
         TerminalCard(modifier = Modifier.fillMaxWidth().testTag("orderflow_profile_card"), padding = 8.dp) {
@@ -588,7 +584,7 @@ private fun OrderFlowPanel(controller: TerminalController) {
             }
         }
     }
-    SmallNote("Unavailable on this feed: ${snapshot.unavailableLayers.joinToString(", ").ifBlank { "none" }}. OTC FX has no single centralized order book; FOT never fabricates tick, delta or footprint data from OHLC candles.")
+    FotText("Unavailable on this feed: ${snapshot.unavailableLayers.joinToString(", ").ifBlank { "none" }}. OTC FX has no single centralized order book; FOT never fabricates tick, delta or footprint data from OHLC candles.", color = FotTheme.tokens.colors.textMuted, style = FotTheme.tokens.type.caption)
 }
 
 @Composable
@@ -597,9 +593,9 @@ private fun TradePlanningPanel(controller: TerminalController, onOpenCanonical: 
     val pane = controller.state.activePane()
     val analysis = controller.analysisFor(pane)
     val scenario = analysis.selectedScenarioKind?.let { analysis.scenario(it) }
-    SmallNote("Chart-linked planning levels from the latest deterministic analysis. Virtual/paper review only — real order execution is disabled (D13-08 NOT CONFIGURED).")
+    FotText("Chart-linked planning levels from the latest deterministic analysis. Virtual/paper review only — real order execution is disabled (D13-08 NOT CONFIGURED).", color = FotTheme.tokens.colors.textMuted, style = FotTheme.tokens.type.caption)
     if (scenario == null) {
-        SmallNote("No selected long/short scenario: the final decision is ${analysis.finalDecision.name}. Waiting is preferable when evidence is insufficient.")
+        FotText("No selected long/short scenario: the final decision is ${analysis.finalDecision.name}. Waiting is preferable when evidence is insufficient.", color = FotTheme.tokens.colors.textMuted, style = FotTheme.tokens.type.caption)
     } else {
         TerminalCard(modifier = Modifier.fillMaxWidth().testTag("terminal_trade_plan_levels"), padding = 8.dp) {
             Text("${scenario.kind.label} · ${scenario.thesis.take(120)}", color = colors.textPrimary, fontSize = 9.5.sp, fontWeight = FontWeight.SemiBold)
@@ -627,7 +623,7 @@ private fun TradePlanningPanel(controller: TerminalController, onOpenCanonical: 
 @Composable
 private fun VirtualPositionsPanel(onOpenCanonical: (String) -> Unit) {
     val colors = FotTheme.tokens.colors
-    SmallNote("No virtual orders or positions in the chart session. Order placement is not enabled in demo mode; live trading is permanently out of scope.")
+    FotText("No virtual orders or positions in the chart session. Order placement is not enabled in demo mode; live trading is permanently out of scope.", color = FotTheme.tokens.colors.textMuted, style = FotTheme.tokens.type.caption)
     TerminalCard(modifier = Modifier.fillMaxWidth().testTag("terminal_virtual_empty"), padding = 8.dp) {
         Text("Virtual positions", color = colors.textPrimary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
         Text("Use the P2 virtual account screens to review paper orders, positions and history. FOT does not send real broker orders.", color = colors.textSecondary, fontSize = 8.5.sp)
@@ -653,7 +649,7 @@ private fun RiskMonitorPanel(controller: TerminalController, onOpenCanonical: (S
         analysis.riskDecision.reasons.forEach { reason -> Text("• $reason", color = colors.textSecondary, fontSize = 8.5.sp) }
         Text("Data quality ${"%.0f".format(Locale.US, analysis.confidence.dataQuality)}/100 · Feed ${snapshot.sourceLabel} · Volume: ${snapshot.volumeSemantics.label}", color = colors.textMuted, fontSize = 8.5.sp, modifier = Modifier.padding(top = 2.dp))
     }
-    SmallNote("Risk Engine retains veto authority over every signal. No live data or broker connection means risk checks cannot authorize real orders.")
+    FotText("Risk Engine retains veto authority over every signal. No live data or broker connection means risk checks cannot authorize real orders.", color = FotTheme.tokens.colors.textMuted, style = FotTheme.tokens.type.caption)
     FotButton(
         text = "Open risk monitor",
         onClick = { onOpenCanonical("risk") },
@@ -668,7 +664,7 @@ private fun MarketEventsPanel(controller: TerminalController) {
     val colors = FotTheme.tokens.colors
     val pane = controller.state.activePane()
     val snapshot = controller.snapshotFor(pane)
-    SmallNote("External economic-calendar / news feed: NOT CONFIGURED. Only local session boundaries from the synthetic timestamp axis are shown; no fake events are generated.")
+    FotText("External economic-calendar / news feed: NOT CONFIGURED. Only local session boundaries from the synthetic timestamp axis are shown; no fake events are generated.", color = FotTheme.tokens.colors.textMuted, style = FotTheme.tokens.type.caption)
     TerminalCard(modifier = Modifier.fillMaxWidth().testTag("terminal_market_events"), padding = 8.dp) {
         Text("Synthetic session axis (UTC)", color = colors.textPrimary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
         Text("Asia 00:00–08:00 · London 07:00–16:00 · New York 12:00–21:00 (approximate, overlapping). Enable the Sessions layer to shade them on the chart.", color = colors.textSecondary, fontSize = 8.5.sp)

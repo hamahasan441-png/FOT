@@ -18,6 +18,9 @@ object FotSpacing {
     /** Minimum Android touch target. */
     val touchTarget = 48.dp
 
+    /** Glyph size inside a comfortable icon button. */
+    val iconButtonGlyph = 22.dp
+
     /** Workspace reference dimensions (D07 §7.4). */
     val navRailWidth = 72.dp
     val watchlistWidth = 236.dp

@@ -1,5 +1,9 @@
 package com.fot.feature.autonomous
 
+import com.fot.core.designsystem.components.FotBulletList
+import com.fot.core.designsystem.components.FotKeyValueRow
+import com.fot.core.designsystem.components.FotPanelStyle
+import com.fot.core.designsystem.components.FotPanelSection
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -75,10 +79,9 @@ internal fun DatasetImportSection(controller: AutonomousController, runAction: (
         runAction { controller.importDataset({ resolver.openInputStream(uri) }, size, request) }
     }
 
-    QuantSection(
+    FotPanelSection( style = FotPanelStyle.CARD,
         title = "Historical datasets (file import)",
-        subtitle = "Import a CSV into an immutable, fingerprinted dataset with a licence record and a quality report. Rows are never dropped silently; rejected rows are counted and listed.",
-    ) {
+        subtitle = "Import a CSV into an immutable, fingerprinted dataset with a licence record and a quality report. Rows are never dropped silently; rejected rows are counted and listed.",) {
         Column(modifier = Modifier.fillMaxWidth().testTag("dataset_import"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("Licence (required)", color = colors.textSecondary, fontSize = 10.sp)
             QuantActionRow {
@@ -119,16 +122,16 @@ internal fun DatasetImportSection(controller: AutonomousController, runAction: (
                 is ImportResult.Success -> {
                     val m = result.manifest
                     Column(modifier = Modifier.fillMaxWidth().padding(top = 4.dp).testTag("dataset_import_success")) {
-                        if (result.deduplicated) QuantRow("Status", "Already in catalog (same content)") else QuantRow("Status", "Imported")
-                        QuantRow("Dataset", m.datasetId)
-                        QuantRow("Instrument / resolution", "${m.instrument} · ${m.resolution.label}")
-                        QuantRow("Records / rejected", "${m.recordCount} / ${m.rejectedRowCount}")
-                        QuantRow("Quality", m.qualityReport.quality.label)
-                        QuantRow("Volume", m.volumeSemantics.label)
-                        QuantRow("Synthetic", if (m.isSynthetic) "Yes" else "No")
-                        QuantRow("Licence", m.licence.label)
+                        if (result.deduplicated) FotKeyValueRow("Status", "Already in catalog (same content)") else FotKeyValueRow("Status", "Imported")
+                        FotKeyValueRow("Dataset", m.datasetId)
+                        FotKeyValueRow("Instrument / resolution", "${m.instrument} · ${m.resolution.label}")
+                        FotKeyValueRow("Records / rejected", "${m.recordCount} / ${m.rejectedRowCount}")
+                        FotKeyValueRow("Quality", m.qualityReport.quality.label)
+                        FotKeyValueRow("Volume", m.volumeSemantics.label)
+                        FotKeyValueRow("Synthetic", if (m.isSynthetic) "Yes" else "No")
+                        FotKeyValueRow("Licence", m.licence.label)
                         m.licenceWarning?.let { FotNoticeStrip(text = it, tone = FotTone.WARNING, modifier = Modifier.testTag("dataset_licence_warning")) }
-                        if (m.qualityReport.issues.isNotEmpty()) QuantBullets(m.qualityReport.issues.take(6), colors.warning)
+                        if (m.qualityReport.issues.isNotEmpty()) FotBulletList(m.qualityReport.issues.take(6), color = colors.warning)
                     }
                 }
             }

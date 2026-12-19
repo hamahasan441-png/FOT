@@ -1,5 +1,10 @@
 package com.fot.feature.autonomous
 
+import com.fot.core.designsystem.components.FotEmptyState
+import com.fot.core.designsystem.components.FotBulletList
+import com.fot.core.designsystem.components.FotKeyValueRow
+import com.fot.core.designsystem.components.FotPanelStyle
+import com.fot.core.designsystem.components.FotPanelSection
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -106,97 +111,95 @@ internal fun V4IntelligenceSections(controller: AutonomousController, runAction:
     Column(modifier = Modifier.fillMaxWidth().testTag("v4_intelligence_root"), verticalArrangement = Arrangement.spacedBy(2.dp)) {
 
         // ---------------------------------------------------------------- 1. Agent Command Center
-        QuantSection(
+        FotPanelSection( style = FotPanelStyle.CARD,
             title = "V4 Agent Command Center",
-            subtitle = "Institutional autonomous quant intelligence layered over the existing Master Trader, tool registry, memory, Risk Engine and V3 trace. Research/backtest/WFO/OOS/replay/paper only — real-money execution is PROHIBITED. No automatic promotion; no production strategy replacement.",
-        ) {
+            subtitle = "Institutional autonomous quant intelligence layered over the existing Master Trader, tool registry, memory, Risk Engine and V3 trace. Research/backtest/WFO/OOS/replay/paper only — real-money execution is PROHIBITED. No automatic promotion; no production strategy replacement.",) {
             QuantActionRow {
                 QuantActionButton("Run V4 intelligence cycle", "v4_run_cycle", runAction, FotButtonVariant.PRIMARY) { controller.runV4Cycle() }
                 QuantActionButton("Run bounded research loop", "v4_run_research_loop", runAction) { controller.runV4BoundedResearchLoop() }
             }
-            QuantRow("Paper account context", if (controller.paperEngine != null) "Active simulated paper session (${controller.paperEngine?.summary()?.symbol}) available to V4 risk bridge; exact Risk PASS still required." else "No active simulated paper session -> V4 dynamic risk account context missing -> UNKNOWN (fail-closed).")
+            FotKeyValueRow("Paper account context", if (controller.paperEngine != null) "Active simulated paper session (${controller.paperEngine?.summary()?.symbol}) available to V4 risk bridge; exact Risk PASS still required." else "No active simulated paper session -> V4 dynamic risk account context missing -> UNKNOWN (fail-closed).")
             Column(Modifier.fillMaxWidth().padding(top = 3.dp).testTag("v4_command_center")) {
                 if (report == null) {
-                    QuantEmpty("No V4 cycle yet. Run the V4 intelligence cycle to execute observation, validation, 9 specialists, independent critic, deterministic Risk Engine, experiment, Run Card, memory and 20-layer trace.")
+                    FotEmptyState(null, "No V4 cycle yet. Run the V4 intelligence cycle to execute observation, validation, 9 specialists, independent critic, deterministic Risk Engine, experiment, Run Card, memory and 20-layer trace.", compact = true)
                 } else {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("Cycle ${report.cycleId}", color = colors.accent, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                         FotBadge(report.decision.name, v4DecisionTone(report.decision), modifier = Modifier.testTag("v4_decision_badge"))
                     }
-                    QuantRow("Status / final state", "${report.status} · ${report.finalCycleState.name} · synthetic=${report.isSynthetic} · realMoneyExecution=${report.realMoneyExecution}")
-                    QuantRow("Symbol / timeframe / regime", "${report.symbol} ${report.timeframe} · ${report.regime?.primary?.name ?: "UNKNOWN"} · session=${report.marketSession}")
-                    QuantRow("Data source / quality", "${report.dataQuality.name} · ${report.dataSource.take(120)}")
-                    QuantRow("Decision reason", report.decisionReason)
-                    QuantRow("Risk Engine (final authority)", "${report.riskAudit.finalState.name} · allowsSimulatedEntry=${report.riskAudit.allowsSimulatedEntry} · missing=${report.riskAudit.missingInputs.joinToString().ifBlank { "none" }} · context=${report.riskAudit.contextSource}")
+                    FotKeyValueRow("Status / final state", "${report.status} · ${report.finalCycleState.name} · synthetic=${report.isSynthetic} · realMoneyExecution=${report.realMoneyExecution}")
+                    FotKeyValueRow("Symbol / timeframe / regime", "${report.symbol} ${report.timeframe} · ${report.regime?.primary?.name ?: "UNKNOWN"} · session=${report.marketSession}")
+                    FotKeyValueRow("Data source / quality", "${report.dataQuality.name} · ${report.dataSource.take(120)}")
+                    FotKeyValueRow("Decision reason", report.decisionReason)
+                    FotKeyValueRow("Risk Engine (final authority)", "${report.riskAudit.finalState.name} · allowsSimulatedEntry=${report.riskAudit.allowsSimulatedEntry} · missing=${report.riskAudit.missingInputs.joinToString().ifBlank { "none" }} · context=${report.riskAudit.contextSource}")
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("Risk state", style = MaterialTheme.typography.bodySmall, color = colors.textSecondary, modifier = Modifier.weight(1f))
                         FotBadge(report.riskAudit.finalState.name, v4RiskTone(report.riskAudit.finalState), modifier = Modifier.testTag("v4_risk_state"))
                     }
-                    QuantRow("Risk precedence", "BLOCKED > UNKNOWN > WARNING > PASS · verifyPrecedence=${report.riskAudit.verifyPrecedence()} · dynamicPaperAccount=${report.riskAudit.dynamicContextUsed}")
-                    QuantRow("Independent critic", "${report.criticReport?.verdict?.name ?: "n/a"} · deterministic=${report.criticReport?.independentDeterministic} · usedExternalModel=${report.criticReport?.usedExternalModel} · productionApprovalGranted=${report.criticReport?.productionApprovalGranted}")
+                    FotKeyValueRow("Risk precedence", "BLOCKED > UNKNOWN > WARNING > PASS · verifyPrecedence=${report.riskAudit.verifyPrecedence()} · dynamicPaperAccount=${report.riskAudit.dynamicContextUsed}")
+                    FotKeyValueRow("Independent critic", "${report.criticReport?.verdict?.name ?: "n/a"} · deterministic=${report.criticReport?.independentDeterministic} · usedExternalModel=${report.criticReport?.usedExternalModel} · productionApprovalGranted=${report.criticReport?.productionApprovalGranted}")
                     report.criticReport?.let { c ->
-                        QuantBullets(c.missingEvidence.ifEmpty { c.counterEvidence }.take(4), colors.warning)
+                        FotBulletList(c.missingEvidence.ifEmpty { c.counterEvidence }.take(4), color = colors.warning)
                     }
-                    QuantRow("Simulated paper entry", "requested=${report.simulatedPaperEntryRequested} · outcome=${report.paperEntryToolOutcome ?: "none"}")
-                    QuantRow("Run Card", "${report.runCard.status} · stored=${report.runCardStored} · ${report.runCardReference}")
-                    QuantRow("Memory", "${report.memoryOutcome} · references=${report.memoryReferences.size}")
+                    FotKeyValueRow("Simulated paper entry", "requested=${report.simulatedPaperEntryRequested} · outcome=${report.paperEntryToolOutcome ?: "none"}")
+                    FotKeyValueRow("Run Card", "${report.runCard.status} · stored=${report.runCardStored} · ${report.runCardReference}")
+                    FotKeyValueRow("Memory", "${report.memoryOutcome} · references=${report.memoryReferences.size}")
 
                     Text("Separate confidence dimensions — no combined score, no calibrated probability", color = colors.textPrimary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 4.dp))
                     Column(Modifier.fillMaxWidth().testTag("v4_confidence_dimensions")) {
-                        QuantRow("Data quality", fmt(report.confidence.dataQuality))
-                        QuantRow("Regime", fmt(report.confidence.regime))
-                        QuantRow("Pattern detection", fmt(report.confidence.patternDetection))
-                        QuantRow("Setup quality", fmt(report.confidence.setupQuality))
-                        QuantRow("Research evidence strength", report.confidence.researchEvidenceStrength)
-                        QuantRow("Model confidence", report.confidence.modelConfidence?.toString() ?: "null — external AI NOT CONFIGURED / not used")
-                        QuantRow("Estimated probability", report.confidence.estimatedProbability?.toString() ?: "null — ${report.confidence.estimatedProbabilityNote}")
-                        QuantRow("Risk status / data state", "${report.confidence.riskStatus.name} / ${report.confidence.dataQualityState.name}")
-                        QuantRow("Combined score", report.confidence.combinedScore?.toString() ?: "null (dimensions kept separate)")
+                        FotKeyValueRow("Data quality", fmt(report.confidence.dataQuality))
+                        FotKeyValueRow("Regime", fmt(report.confidence.regime))
+                        FotKeyValueRow("Pattern detection", fmt(report.confidence.patternDetection))
+                        FotKeyValueRow("Setup quality", fmt(report.confidence.setupQuality))
+                        FotKeyValueRow("Research evidence strength", report.confidence.researchEvidenceStrength)
+                        FotKeyValueRow("Model confidence", report.confidence.modelConfidence?.toString() ?: "null — external AI NOT CONFIGURED / not used")
+                        FotKeyValueRow("Estimated probability", report.confidence.estimatedProbability?.toString() ?: "null — ${report.confidence.estimatedProbabilityNote}")
+                        FotKeyValueRow("Risk status / data state", "${report.confidence.riskStatus.name} / ${report.confidence.dataQualityState.name}")
+                        FotKeyValueRow("Combined score", report.confidence.combinedScore?.toString() ?: "null (dimensions kept separate)")
                     }
-                    QuantRow("Auto-promotion / real money", "autoPromotionApplied=${report.autoPromotionApplied} · realMoneyExecution=${report.realMoneyExecution}")
+                    FotKeyValueRow("Auto-promotion / real money", "autoPromotionApplied=${report.autoPromotionApplied} · realMoneyExecution=${report.realMoneyExecution}")
                     report.conflictResolution.let { conflict ->
                         Text("Conflict resolution: ${conflict.resolution} (${conflict.conflictCause})", color = colors.textSecondary, fontSize = 9.sp)
                         Text(conflict.rationale, style = MaterialTheme.typography.bodySmall, color = colors.textMuted, fontSize = 9.sp)
                     }
                     if (report.warnings.isNotEmpty()) {
                         Text("Warnings / uncertainty", color = colors.warning, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
-                        QuantBullets((report.warnings + report.uncertainty).distinct().take(8), colors.warning)
+                        FotBulletList((report.warnings + report.uncertainty).distinct().take(8), color = colors.warning)
                     }
                 }
             }
             if (loop != null) {
                 Column(Modifier.fillMaxWidth().padding(top = 4.dp).testTag("v4_loop_summary")) {
                     Text("Bounded autonomous research loop", color = colors.textPrimary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
-                    QuantRow("Loop id / stop reason", "${loop.loopId} · ${loop.stopReason}")
-                    QuantRow("Cycles / experiments / duplicates", "${loop.cyclesExecuted}/${loop.budgets.maxCycles} · ${loop.experimentsExecuted}/${loop.budgets.maxExperiments} · ${loop.duplicateSkipped}")
-                    QuantRow("Bounds", "maxRuntimeMs=${loop.budgets.maxRuntimeMs} · cancelled=${loop.cancelled} · timedOut=${loop.timedOut} · autoPromotionApplied=${loop.autoPromotionApplied}")
+                    FotKeyValueRow("Loop id / stop reason", "${loop.loopId} · ${loop.stopReason}")
+                    FotKeyValueRow("Cycles / experiments / duplicates", "${loop.cyclesExecuted}/${loop.budgets.maxCycles} · ${loop.experimentsExecuted}/${loop.budgets.maxExperiments} · ${loop.duplicateSkipped}")
+                    FotKeyValueRow("Bounds", "maxRuntimeMs=${loop.budgets.maxRuntimeMs} · cancelled=${loop.cancelled} · timedOut=${loop.timedOut} · autoPromotionApplied=${loop.autoPromotionApplied}")
                     loop.outcomes.take(6).forEach { o ->
                         Text("${o.hypothesisId}: ${o.action} · verdict=${o.verdict ?: "n/a"} · critic=${o.criticVerdict ?: "n/a"} · risk=${o.riskState ?: "n/a"} · ${o.memoryReference ?: "no memory"}", style = MaterialTheme.typography.bodySmall, color = colors.textSecondary, fontSize = 9.sp)
                         o.error?.let { err -> Text(err, style = MaterialTheme.typography.bodySmall, color = colors.negative, fontSize = 9.sp) }
                     }
                     if (loop.followUpQuestions.isNotEmpty()) {
                         Text("Follow-up questions (recorded, not auto-executed)", color = colors.textSecondary, fontSize = 9.sp, fontWeight = FontWeight.SemiBold)
-                        QuantBullets(loop.followUpQuestions, colors.textSecondary)
+                        FotBulletList(loop.followUpQuestions, color = colors.textSecondary)
                     }
-                    QuantBullets(loop.limitations, colors.textMuted)
+                    FotBulletList(loop.limitations, color = colors.textMuted)
                 }
             }
         }
 
         // ---------------------------------------------------------------- 2. Activity Timeline
-        QuantSection(
+        FotPanelSection( style = FotPanelStyle.CARD,
             title = "Activity Timeline",
-            subtitle = "Filtered deterministic timeline of cycle states, tool audit calls, critic, Risk Engine, decision and memory. Missing entries stay absent; nothing is fabricated.",
-        ) {
+            subtitle = "Filtered deterministic timeline of cycle states, tool audit calls, critic, Risk Engine, decision and memory. Missing entries stay absent; nothing is fabricated.",) {
             Column(Modifier.fillMaxWidth().testTag("v4_timeline")) {
                 V4FilterRow(listOf("ALL", "STATE", "SPECIALIST", "TOOL", "HYPOTHESIS", "EXPERIMENT", "BACKTEST", "WFO", "CRITIC", "RISK", "DECISION", "MEMORY"), controller.v4TimelineFilter, "v4_timeline_filter") { controller.updateV4TimelineFilter(it) }
                 val events = report?.timeline?.filter { controller.v4TimelineFilter == "ALL" || it.kind == controller.v4TimelineFilter }.orEmpty()
                 if (report == null) {
-                    QuantEmpty("No timeline yet. Run the V4 cycle.")
+                    FotEmptyState(null, "No timeline yet. Run the V4 cycle.", compact = true)
                 } else if (events.isEmpty()) {
-                    QuantEmpty("No timeline events for filter ${controller.v4TimelineFilter}.")
+                    FotEmptyState(null, "No timeline events for filter ${controller.v4TimelineFilter}.", compact = true)
                 } else {
-                    QuantRow("Filtered / total", "${events.size} / ${report.timeline.size}")
+                    FotKeyValueRow("Filtered / total", "${events.size} / ${report.timeline.size}")
                     events.take(80).forEachIndexed { index, event ->
                         Column(Modifier.fillMaxWidth().padding(vertical = 2.dp).testTag("v4_timeline_event_$index")) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -219,24 +222,23 @@ internal fun V4IntelligenceSections(controller: AutonomousController, runAction:
         }
 
         // ---------------------------------------------------------------- 3. Trace Explorer
-        QuantSection(
+        FotPanelSection( style = FotPanelStyle.CARD,
             title = "Trace Explorer",
-            subtitle = "V3 20-layer trace extended with V4 links: run card, risk audit, tools, memory, durations, warnings, skipped layers, invalidation. Engine versions and evidence references are explicit.",
-        ) {
+            subtitle = "V3 20-layer trace extended with V4 links: run card, risk audit, tools, memory, durations, warnings, skipped layers, invalidation. Engine versions and evidence references are explicit.",) {
             Column(Modifier.fillMaxWidth().testTag("v4_trace_explorer")) {
                 V4FilterRow(listOf("ALL", "IMPLEMENTED", "NOT_TESTED", "NOT_CONFIGURED", "DEGRADED", "UNAVAILABLE", "BLOCKED"), controller.v4TraceFilter, "v4_trace_filter") { controller.updateV4TraceFilter(it) }
                 if (report == null) {
-                    QuantEmpty("No trace yet. Run the V4 cycle to build the 20-layer trace.")
+                    FotEmptyState(null, "No trace yet. Run the V4 cycle to build the 20-layer trace.", compact = true)
                 } else {
                     val trace = report.trace
-                    QuantRow("Trace id / engine", "${trace.traceId} · ${trace.engineVersion}")
-                    QuantRow("Layers covered", "${trace.layers.count { it.state != LayerState.NOT_TESTED }}/${trace.layers.size} · allLayersCovered=${trace.allLayersCovered} · filter=${controller.v4TraceFilter}")
-                    QuantRow("Links", "runCard=${trace.runCardReference} · riskAudit=${trace.riskEvaluationRef} · tools=${trace.toolAuditRefs.size} · memory=${trace.memoryReferences.size}")
-                    QuantRow("Confidence semantics", "Uncalibrated diagnostics; not probability of profit. Risk state is separate and authoritative.")
-                    if (trace.warnings.isNotEmpty()) QuantBullets(trace.warnings.take(5), colors.warning)
+                    FotKeyValueRow("Trace id / engine", "${trace.traceId} · ${trace.engineVersion}")
+                    FotKeyValueRow("Layers covered", "${trace.layers.count { it.state != LayerState.NOT_TESTED }}/${trace.layers.size} · allLayersCovered=${trace.allLayersCovered} · filter=${controller.v4TraceFilter}")
+                    FotKeyValueRow("Links", "runCard=${trace.runCardReference} · riskAudit=${trace.riskEvaluationRef} · tools=${trace.toolAuditRefs.size} · memory=${trace.memoryReferences.size}")
+                    FotKeyValueRow("Confidence semantics", "Uncalibrated diagnostics; not probability of profit. Risk state is separate and authoritative.")
+                    if (trace.warnings.isNotEmpty()) FotBulletList(trace.warnings.take(5), color = colors.warning)
                     val layers = trace.layers.filter { controller.v4TraceFilter == "ALL" || it.state.name == controller.v4TraceFilter }
                     if (layers.isEmpty()) {
-                        QuantEmpty("No trace layers with state ${controller.v4TraceFilter}.")
+                        FotEmptyState(null, "No trace layers with state ${controller.v4TraceFilter}.", compact = true)
                     } else {
                         layers.forEach { layer ->
                             Column(Modifier.fillMaxWidth().padding(vertical = 3.dp).testTag("v4_trace_layer_${layer.layer.number}")) {
@@ -249,9 +251,9 @@ internal fun V4IntelligenceSections(controller: AutonomousController, runAction:
                                 Text("inputs=${layer.inputReferences.joinToString().ifBlank { "none" }}", style = MaterialTheme.typography.bodySmall, color = colors.textMuted, fontSize = 8.sp)
                                 Text("outputs=${layer.outputReferences.joinToString().ifBlank { "none" }}", style = MaterialTheme.typography.bodySmall, color = colors.textMuted, fontSize = 8.sp)
                                 if (layer.evidenceRefs.isNotEmpty()) Text("evidence=${layer.evidenceRefs.joinToString()}", style = MaterialTheme.typography.bodySmall, color = colors.textMuted, fontSize = 8.sp)
-                                if (layer.warnings.isNotEmpty()) QuantBullets(layer.warnings.take(3), colors.warning)
+                                if (layer.warnings.isNotEmpty()) FotBulletList(layer.warnings.take(3), color = colors.warning)
                                 if (layer.invalidation.isNotEmpty()) Text("invalidation=${layer.invalidation.joinToString(" | ")}", style = MaterialTheme.typography.bodySmall, color = colors.textMuted, fontSize = 8.sp)
-                                if (layer.errorDetails.isNotEmpty()) QuantBullets(layer.errorDetails.take(2), colors.negative)
+                                if (layer.errorDetails.isNotEmpty()) FotBulletList(layer.errorDetails.take(2), color = colors.negative)
                             }
                         }
                     }
@@ -260,18 +262,17 @@ internal fun V4IntelligenceSections(controller: AutonomousController, runAction:
         }
 
         // ---------------------------------------------------------------- 4. Specialist Workspace
-        QuantSection(
+        FotPanelSection( style = FotPanelStyle.CARD,
             title = "Specialist Workspace",
-            subtitle = "Nine bounded specialists with declared permissions, allowlisted tools, timeout, resource limits and audit requirements. Idle/skipped specialists are never shown as thinking. The independent critic is deterministic and never approves production.",
-        ) {
+            subtitle = "Nine bounded specialists with declared permissions, allowlisted tools, timeout, resource limits and audit requirements. Idle/skipped specialists are never shown as thinking. The independent critic is deterministic and never approves production.",) {
             Column(Modifier.fillMaxWidth().testTag("v4_specialist_workspace")) {
                 V4FilterRow(listOf("ALL", "COMPLETED", "SKIPPED", "FAILED", "NOT_RUN"), controller.v4SpecialistFilter, "v4_specialist_filter") { controller.updateV4SpecialistFilter(it) }
                 if (report == null) {
-                    QuantEmpty("No specialist reports yet. Run the V4 cycle.")
+                    FotEmptyState(null, "No specialist reports yet. Run the V4 cycle.", compact = true)
                 } else {
                     val reports = report.specialistReports.filter { controller.v4SpecialistFilter == "ALL" || it.status.name == controller.v4SpecialistFilter }
                     if (reports.isEmpty()) {
-                        QuantEmpty("No specialist is in state ${controller.v4SpecialistFilter}.")
+                        FotEmptyState(null, "No specialist is in state ${controller.v4SpecialistFilter}.", compact = true)
                     } else {
                         reports.forEach { specialist ->
                             Column(Modifier.fillMaxWidth().padding(vertical = 3.dp).testTag("v4_specialist_card_${specialist.specialistId}")) {
@@ -290,7 +291,7 @@ internal fun V4IntelligenceSections(controller: AutonomousController, runAction:
                                     Text("Output: ${output.summary}", style = MaterialTheme.typography.bodySmall, color = colors.textPrimary, fontSize = 9.sp)
                                     Text("Verdict=${output.verdict ?: "n/a"} · uncalibrated diagnostic; not probability", style = MaterialTheme.typography.bodySmall, color = colors.textMuted, fontSize = 8.sp)
                                     if (output.metrics.isNotEmpty()) Text("Metrics: ${output.metrics.entries.joinToString { "${it.key}=${it.value}" }.take(220)}", style = MaterialTheme.typography.bodySmall, color = colors.textMuted, fontSize = 8.sp)
-                                    if (output.warnings.isNotEmpty()) QuantBullets(output.warnings.take(3), colors.warning)
+                                    if (output.warnings.isNotEmpty()) FotBulletList(output.warnings.take(3), color = colors.warning)
                                 }
                                 Text("Inputs=${specialist.inputReferences.joinToString().take(160).ifBlank { "none" }} · outputs=${specialist.outputReferences.joinToString().take(120).ifBlank { "none" }}", style = MaterialTheme.typography.bodySmall, color = colors.textMuted, fontSize = 8.sp)
                                 Text("Evidence=${specialist.evidenceRefs.joinToString().ifBlank { "none" }} · audit=${specialist.toolAuditIds.joinToString().ifBlank { "none" }}", style = MaterialTheme.typography.bodySmall, color = colors.textMuted, fontSize = 8.sp)
@@ -305,43 +306,42 @@ internal fun V4IntelligenceSections(controller: AutonomousController, runAction:
         }
 
         // ---------------------------------------------------------------- 5. Strategy Evolution Studio
-        QuantSection(
+        FotPanelSection( style = FotPanelStyle.CARD,
             title = "Strategy Evolution Studio",
-            subtitle = "12 explicit promotion gates, sequential evidence lifecycle, bounded optimizer over approved valueAreaPct only, immutable draft candidates. No automatic promotion or production replacement; human approval is mandatory.",
-        ) {
+            subtitle = "12 explicit promotion gates, sequential evidence lifecycle, bounded optimizer over approved valueAreaPct only, immutable draft candidates. No automatic promotion or production replacement; human approval is mandatory.",) {
             Column(Modifier.fillMaxWidth().testTag("v4_strategy_evolution")) {
                 QuantActionRow {
                     QuantActionButton("Run bounded optimizer (valueAreaPct only)", "v4_run_bounded_optimizer", runAction) { controller.runV4BoundedOptimizer() }
                     QuantActionButton("Create immutable draft candidate", "v4_create_optimizer_draft", runAction) { controller.createV4OptimizerDraft() }
                 }
-                QuantRow("Optimizer status", optimizer?.let { "last run: ${it.status} · evaluated=${it.evaluatedCandidates}/${it.totalGridCandidates} · sampled=${it.sampledGridCandidates} · autoPromotionApplied=${it.autoPromotionApplied}" } ?: "not run in this session")
+                FotKeyValueRow("Optimizer status", optimizer?.let { "last run: ${it.status} · evaluated=${it.evaluatedCandidates}/${it.totalGridCandidates} · sampled=${it.sampledGridCandidates} · autoPromotionApplied=${it.autoPromotionApplied}" } ?: "not run in this session")
                 if (optimizer != null) {
                     Column(Modifier.fillMaxWidth().padding(vertical = 3.dp).testTag("v4_bounded_optimizer_report")) {
-                        QuantRow("Note", optimizer.note)
-                        QuantRow("Budget flags", "budgetExhausted=${optimizer.budgetExhausted} · cancelled=${optimizer.cancelled} · timedOut=${optimizer.timedOut} · barsTruncated=${optimizer.barsTruncated} · seed=${optimizer.seed}")
-                        QuantRow("Approved keys / sampled", "${optimizer.approvedParameterKeys.joinToString()} · total=${optimizer.totalGridCandidates} · sampled=${optimizer.sampledGridCandidates}")
+                        FotKeyValueRow("Note", optimizer.note)
+                        FotKeyValueRow("Budget flags", "budgetExhausted=${optimizer.budgetExhausted} · cancelled=${optimizer.cancelled} · timedOut=${optimizer.timedOut} · barsTruncated=${optimizer.barsTruncated} · seed=${optimizer.seed}")
+                        FotKeyValueRow("Approved keys / sampled", "${optimizer.approvedParameterKeys.joinToString()} · total=${optimizer.totalGridCandidates} · sampled=${optimizer.sampledGridCandidates}")
                         optimizer.bestCandidate?.let { best ->
-                            QuantRow("Best candidate (not promoted)", "valueAreaPct=${fmt(best.parameterValue)} · status=${best.status} · trades=${best.tradeCount ?: "n/a"} · expectancyR=${fmt(best.expectancyR, 3)} · maxDD%=${fmt(best.maxDrawdownPct)}")
-                        } ?: QuantEmpty("No valid best candidate from bounded optimizer.")
+                            FotKeyValueRow("Best candidate (not promoted)", "valueAreaPct=${fmt(best.parameterValue)} · status=${best.status} · trades=${best.tradeCount ?: "n/a"} · expectancyR=${fmt(best.expectancyR, 3)} · maxDD%=${fmt(best.maxDrawdownPct)}")
+                        } ?: FotEmptyState(null, "No valid best candidate from bounded optimizer.", compact = true)
                         optimizer.candidates.forEach { c ->
                             Text("valueAreaPct=${fmt(c.parameterValue)} · ${c.status} · trades=${c.tradeCount ?: "n/a"} · netReturn%=${fmt(c.netReturnPct)} · expectancyR=${fmt(c.expectancyR, 3)} · maxDD%=${fmt(c.maxDrawdownPct)} · PF=${fmt(c.profitFactor)} · objective=${fmt(c.objectiveValue, 3)}", style = MaterialTheme.typography.bodySmall, color = colors.textSecondary, fontSize = 9.sp)
                             c.error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = colors.negative, fontSize = 8.sp) }
                         }
                         Text(optimizer.note, style = MaterialTheme.typography.bodySmall, color = colors.textMuted, fontSize = 8.sp)
-                        QuantBullets(optimizer.errors, colors.negative)
+                        FotBulletList(optimizer.errors, color = colors.negative)
                     }
                 } else {
-                    QuantEmpty("No bounded optimizer report yet. Optimization accepts approved valueAreaPct only and creates no version until you explicitly request an immutable draft candidate.")
+                    FotEmptyState(null, "No bounded optimizer report yet. Optimization accepts approved valueAreaPct only and creates no version until you explicitly request an immutable draft candidate.", compact = true)
                 }
 
                 if (report == null) {
-                    QuantEmpty("Run the V4 cycle to evaluate the 12 promotion gates from actual cycle evidence.")
+                    FotEmptyState(null, "Run the V4 cycle to evaluate the 12 promotion gates from actual cycle evidence.", compact = true)
                 } else {
                     report.promotionGateReport?.let { gateReport ->
                         Column(Modifier.fillMaxWidth().padding(top = 4.dp).testTag("v4_promotion_gates")) {
-                            QuantRow("Lifecycle", "current=${gateReport.currentLifecycle.name} · evidenceSupported=${gateReport.evidenceSupportedLifecycle.name} (states cannot be skipped)")
-                            QuantRow("Gates / eligibility", "${gateReport.passedCount}/${gateReport.gates.size} PASS · eligibleForHumanReview=${gateReport.eligibleForHumanReview} · autoPromotionApplied=${gateReport.autoPromotionApplied}")
-                            QuantRow("Production approval", "NOT GRANTED by cycle; explicit human approval required. Critic acceptance is never production approval.")
+                            FotKeyValueRow("Lifecycle", "current=${gateReport.currentLifecycle.name} · evidenceSupported=${gateReport.evidenceSupportedLifecycle.name} (states cannot be skipped)")
+                            FotKeyValueRow("Gates / eligibility", "${gateReport.passedCount}/${gateReport.gates.size} PASS · eligibleForHumanReview=${gateReport.eligibleForHumanReview} · autoPromotionApplied=${gateReport.autoPromotionApplied}")
+                            FotKeyValueRow("Production approval", "NOT GRANTED by cycle; explicit human approval required. Critic acceptance is never production approval.")
                             gateReport.gates.forEach { gate ->
                                 Row(Modifier.fillMaxWidth().padding(vertical = 2.dp).testTag("v4_gate_${gate.gate.name}"), verticalAlignment = Alignment.CenterVertically) {
                                     Column(Modifier.weight(1f)) {
@@ -355,23 +355,23 @@ internal fun V4IntelligenceSections(controller: AutonomousController, runAction:
                             Text(gateReport.note, style = MaterialTheme.typography.bodySmall, color = colors.textMuted, fontSize = 8.sp)
                         }
                     }
-                    QuantRow("Backtest results", report.backtest?.let { b ->
+                    FotKeyValueRow("Backtest results", report.backtest?.let { b ->
                         "status=${b.status} · trades=${b.metrics?.tradeCount ?: "n/a"} · netReturn%=${fmt(b.metrics?.netReturnPct)} · maxDD%=${fmt(b.metrics?.maxDrawdownPct)} · lookAheadGuard=${b.lookAheadGuard} · synthetic=${b.dataIsSynthetic}"
                     } ?: "Backtest audit unavailable; no fabricated values.")
-                    QuantRow("WFO / OOS results", "WFO gate=${report.promotionGateReport?.gate(com.fot.core.p23.v4.V4PromotionGate.WALK_FORWARD)?.status?.name ?: "n/a"} · OOS gate=${report.promotionGateReport?.gate(com.fot.core.p23.v4.V4PromotionGate.OUT_OF_SAMPLE)?.status?.name ?: "n/a"} · ${report.experimentSummary.take(170)}")
-                    QuantRow("Robustness / critic", "critic=${report.criticReport?.verdict?.name ?: "n/a"} · MonteCarlo gate=${report.promotionGateReport?.gate(com.fot.core.p23.v4.V4PromotionGate.MONTE_CARLO)?.status?.name ?: "n/a"} · Sensitivity gate=${report.promotionGateReport?.gate(com.fot.core.p23.v4.V4PromotionGate.SENSITIVITY)?.status?.name ?: "n/a"} · simulated robustness statistics, not future probabilities")
-                    QuantRow("Experiment spec", report.experimentSpec?.let { spec ->
+                    FotKeyValueRow("WFO / OOS results", "WFO gate=${report.promotionGateReport?.gate(com.fot.core.p23.v4.V4PromotionGate.WALK_FORWARD)?.status?.name ?: "n/a"} · OOS gate=${report.promotionGateReport?.gate(com.fot.core.p23.v4.V4PromotionGate.OUT_OF_SAMPLE)?.status?.name ?: "n/a"} · ${report.experimentSummary.take(170)}")
+                    FotKeyValueRow("Robustness / critic", "critic=${report.criticReport?.verdict?.name ?: "n/a"} · MonteCarlo gate=${report.promotionGateReport?.gate(com.fot.core.p23.v4.V4PromotionGate.MONTE_CARLO)?.status?.name ?: "n/a"} · Sensitivity gate=${report.promotionGateReport?.gate(com.fot.core.p23.v4.V4PromotionGate.SENSITIVITY)?.status?.name ?: "n/a"} · simulated robustness statistics, not future probabilities")
+                    FotKeyValueRow("Experiment spec", report.experimentSpec?.let { spec ->
                         "id=${spec.experimentId} · valid=${report.experimentSpecValidation?.valid} · seed=${spec.randomSeed} · MC trials=${spec.monteCarloTrials} · grid=${spec.sensitivityGrid.joinToString()} · costs=${spec.costModel.source.ifBlank { "n/a" }}"
                     } ?: "not created")
                     report.experimentMetrics?.let { m ->
-                        QuantRow("Experiment metrics (null = missing)", "trades=${m.tradeCount ?: "null"} · expectancyR=${fmt(m.expectancyR, 3)} · PF=${fmt(m.profitFactor)} · maxDD%=${fmt(m.maxDrawdownPct)} · netReturn%=${fmt(m.netReturnPct)} · winRate%=${fmt(m.winRatePct)}")
+                        FotKeyValueRow("Experiment metrics (null = missing)", "trades=${m.tradeCount ?: "null"} · expectancyR=${fmt(m.expectancyR, 3)} · PF=${fmt(m.profitFactor)} · maxDD%=${fmt(m.maxDrawdownPct)} · netReturn%=${fmt(m.netReturnPct)} · winRate%=${fmt(m.winRatePct)}")
                     }
-                    QuantRow("Experiment verdict", "${report.experimentVerdict ?: "NOT_RUN"} · ${report.experimentSummary.take(180)}")
-                    if (report.experimentErrors.isNotEmpty()) QuantBullets(report.experimentErrors, colors.warning)
+                    FotKeyValueRow("Experiment verdict", "${report.experimentVerdict ?: "NOT_RUN"} · ${report.experimentSummary.take(180)}")
+                    if (report.experimentErrors.isNotEmpty()) FotBulletList(report.experimentErrors, color = colors.warning)
                     val versions = controller.versionStore.all().takeLast(8).reversed()
                     Text("Immutable strategy versions (${controller.versionStore.all().size}) — parent/child, hashes and parameter differences", color = colors.textPrimary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
                     if (versions.isEmpty()) {
-                        QuantEmpty("No strategy versions yet. Optimizer/cycle never creates or promotes versions silently; an explicit immutable draft request or Strategy Lab flow is required.")
+                        FotEmptyState(null, "No strategy versions yet. Optimizer/cycle never creates or promotes versions silently; an explicit immutable draft request or Strategy Lab flow is required.", compact = true)
                     } else {
                         versions.forEach { v ->
                             val paramDiff = (v.parametersNew.keys + v.parametersPrevious.keys).distinct().filter { v.parametersNew[it] != v.parametersPrevious[it] }.joinToString { key -> "$key: ${v.parametersPrevious[key] ?: "none"} -> ${v.parametersNew[key] ?: "none"}" }
@@ -392,10 +392,9 @@ internal fun V4IntelligenceSections(controller: AutonomousController, runAction:
         }
 
         // ---------------------------------------------------------------- 6. Memory Explorer
-        QuantSection(
+        FotPanelSection( style = FotPanelStyle.CARD,
             title = "Memory Explorer",
-            subtitle = "Persisted research memory schema v1-compatible with V4 categories, filters, verification states and integrity audit. Missing/uncertain information is stored explicitly; scores are never probabilities.",
-        ) {
+            subtitle = "Persisted research memory schema v1-compatible with V4 categories, filters, verification states and integrity audit. Missing/uncertain information is stored explicitly; scores are never probabilities.",) {
             Column(Modifier.fillMaxWidth().testTag("v4_memory_explorer")) {
                 val allMemory = controller.p23Facade.researchMemory()
                 fun memoryOptions(values: List<String>, selected: String): List<String> =
@@ -431,9 +430,9 @@ internal fun V4IntelligenceSections(controller: AutonomousController, runAction:
                     }
                 }
                 val entries = controller.v4MemorySearchResult
-                QuantRow("Stored / matching", "${allMemory.size} stored · ${entries.size} matching · category=${controller.v4MemoryCategoryFilter} · strategy=${controller.v4MemoryStrategyFilter} · symbol=${controller.v4MemorySymbolFilter} · tf=${controller.v4MemoryTimeframeFilter} · regime=${controller.v4MemoryRegimeFilter} · validation=${controller.v4MemoryVerificationFilter} · text='${controller.v4MemoryTextFilter}'")
+                FotKeyValueRow("Stored / matching", "${allMemory.size} stored · ${entries.size} matching · category=${controller.v4MemoryCategoryFilter} · strategy=${controller.v4MemoryStrategyFilter} · symbol=${controller.v4MemorySymbolFilter} · tf=${controller.v4MemoryTimeframeFilter} · regime=${controller.v4MemoryRegimeFilter} · validation=${controller.v4MemoryVerificationFilter} · text='${controller.v4MemoryTextFilter}'")
                 if (entries.isEmpty()) {
-                    QuantEmpty("No memory records match. Run a V4 cycle/loop or adjust category/text filters. (Memory is queried only from the persisted store; no synthetic counts.)")
+                    FotEmptyState(null, "No memory records match. Run a V4 cycle/loop or adjust category/text filters. (Memory is queried only from the persisted store; no synthetic counts.)", compact = true)
                 } else {
                     entries.forEachIndexed { index, entry ->
                         Column(Modifier.fillMaxWidth().padding(vertical = 3.dp).testTag("v4_memory_entry_$index")) {
@@ -455,52 +454,51 @@ internal fun V4IntelligenceSections(controller: AutonomousController, runAction:
         }
 
         // ---------------------------------------------------------------- 7. Profile A/B Comparison
-        QuantSection(
+        FotPanelSection( style = FotPanelStyle.CARD,
             title = "Profile A/B Comparison",
-            subtitle = "Existing Profile A (active/developing) and Profile B (adaptive composite) engines via V3 ProfileABIntelligence. Provenance and approximation notes are shown; synthetic OHLCV profiles are never presented as real order-flow. Uncalibrated diagnostics, not probability.",
-        ) {
+            subtitle = "Existing Profile A (active/developing) and Profile B (adaptive composite) engines via V3 ProfileABIntelligence. Provenance and approximation notes are shown; synthetic OHLCV profiles are never presented as real order-flow. Uncalibrated diagnostics, not probability.",) {
             Column(Modifier.fillMaxWidth().testTag("v4_profile_comparison")) {
                 if (report == null) {
-                    QuantEmpty("No Profile A/B snapshot yet. Run the V4 cycle.")
+                    FotEmptyState(null, "No Profile A/B snapshot yet. Run the V4 cycle.", compact = true)
                 } else {
                     val snap = report.profileSnapshot
                     val market = report.marketContext
                     val flow = report.orderFlowSnapshot
-                    QuantRow("Step / asOf", snap?.let { "step=${it.stepIndex} · asOf=${it.asOfMs} · dataQuality=${it.dataQuality} · stream=${it.streamState}" } ?: "Profile snapshot unavailable (data-quality abstain or replay unavailable)")
-                    QuantRow("Comparison status", market?.let { "V4=${it.profileComparisonStatus.name} · ProfileAB=${snap?.comparison?.status ?: "n/a"}" } ?: "not evaluated")
-                    QuantRow("Confluence (uncalibrated diagnostic)", "score=${fmt(flow?.profileConfluenceScore ?: snap?.comparison?.confluenceScore, 3)} · divergencePct=${fmt(flow?.profileDivergencePct)} · valueAreaOverlapPct=${fmt(flow?.profileValueAreaOverlapPct)}")
-                    QuantRow("Selected window", snap?.comparison?.selectedWindowId ?: "n/a")
+                    FotKeyValueRow("Step / asOf", snap?.let { "step=${it.stepIndex} · asOf=${it.asOfMs} · dataQuality=${it.dataQuality} · stream=${it.streamState}" } ?: "Profile snapshot unavailable (data-quality abstain or replay unavailable)")
+                    FotKeyValueRow("Comparison status", market?.let { "V4=${it.profileComparisonStatus.name} · ProfileAB=${snap?.comparison?.status ?: "n/a"}" } ?: "not evaluated")
+                    FotKeyValueRow("Confluence (uncalibrated diagnostic)", "score=${fmt(flow?.profileConfluenceScore ?: snap?.comparison?.confluenceScore, 3)} · divergencePct=${fmt(flow?.profileDivergencePct)} · valueAreaOverlapPct=${fmt(flow?.profileValueAreaOverlapPct)}")
+                    FotKeyValueRow("Selected window", snap?.comparison?.selectedWindowId ?: "n/a")
                     Text("Profile A — ${market?.profileASummary?.take(120) ?: "active/developing"}".take(180), color = colors.accent, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
                     val profileA = snap?.profileA
                     val profileB = snap?.profileB
                     if (profileA != null) {
                         val p = profileA
-                        QuantRow("Profile A levels", "window=${p.windowLabel} · POC=${p.poc} · VAH=${p.vah} · VAL=${p.valLevel} · HVN=${p.hvn.size} · LVN=${p.lvn.size} · volume=${p.totalVolume} · approx=${p.approximation}")
-                        QuantRow("Profile A metadata", "mode=${p.mode} · valueAreaPct=${fmt(p.valueAreaPct)} · developing=${p.developing} · stability=${fmt(p.stabilityScore, 3)} (uncalibrated)")
+                        FotKeyValueRow("Profile A levels", "window=${p.windowLabel} · POC=${p.poc} · VAH=${p.vah} · VAL=${p.valLevel} · HVN=${p.hvn.size} · LVN=${p.lvn.size} · volume=${p.totalVolume} · approx=${p.approximation}")
+                        FotKeyValueRow("Profile A metadata", "mode=${p.mode} · valueAreaPct=${fmt(p.valueAreaPct)} · developing=${p.developing} · stability=${fmt(p.stabilityScore, 3)} (uncalibrated)")
                         if (!p.approximationNote.isNullOrBlank()) Text("Approximation note: ${p.approximationNote}", style = MaterialTheme.typography.bodySmall, color = colors.warning, fontSize = 8.sp)
                     } else {
-                        QuantEmpty("Profile A unavailable at this step.")
+                        FotEmptyState(null, "Profile A unavailable at this step.", compact = true)
                     }
                     Text("Profile B — ${market?.profileBSummary?.take(120) ?: "adaptive composite"}".take(180), color = colors.accent, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
                     if (profileB != null) {
                         val p = profileB
-                        QuantRow("Profile B levels", "window=${p.windowLabel} · POC=${p.poc} · VAH=${p.vah} · VAL=${p.valLevel} · HVN=${p.hvn.size} · LVN=${p.lvn.size} · volume=${p.totalVolume} · approx=${p.approximation}")
-                        QuantRow("Profile B metadata", "mode=${p.mode} · valueAreaPct=${fmt(p.valueAreaPct)} · developing=${p.developing} · stability=${fmt(p.stabilityScore, 3)} (uncalibrated)")
+                        FotKeyValueRow("Profile B levels", "window=${p.windowLabel} · POC=${p.poc} · VAH=${p.vah} · VAL=${p.valLevel} · HVN=${p.hvn.size} · LVN=${p.lvn.size} · volume=${p.totalVolume} · approx=${p.approximation}")
+                        FotKeyValueRow("Profile B metadata", "mode=${p.mode} · valueAreaPct=${fmt(p.valueAreaPct)} · developing=${p.developing} · stability=${fmt(p.stabilityScore, 3)} (uncalibrated)")
                         if (!p.approximationNote.isNullOrBlank()) Text("Approximation note: ${p.approximationNote}", style = MaterialTheme.typography.bodySmall, color = colors.warning, fontSize = 8.sp)
                     } else {
-                        QuantEmpty("Profile B unavailable at this step.")
+                        FotEmptyState(null, "Profile B unavailable at this step.", compact = true)
                     }
-                    QuantRow("Levels count", "A=${snap?.levelsA?.size ?: 0} · B=${snap?.levelsB?.size ?: 0}")
+                    FotKeyValueRow("Levels count", "A=${snap?.levelsA?.size ?: 0} · B=${snap?.levelsB?.size ?: 0}")
                     (snap?.levelsA.orEmpty().take(3) + snap?.levelsB.orEmpty().take(2)).forEach { level ->
                         Text("${level.profileTag} · ${level.label} · ${level.kind} @ ${level.price} · quality=${level.quality} · confidence=${fmt(level.confidence, 2)} (not probability) · invalidate: ${level.invalidationRule.take(80)}", style = MaterialTheme.typography.bodySmall, color = colors.textMuted, fontSize = 8.sp)
                     }
-                    if (!snap?.comparison?.divergenceNotes.isNullOrEmpty()) QuantBullets(snap.comparison.divergenceNotes.take(4), colors.textSecondary)
-                    if (!snap?.warnings.isNullOrEmpty()) QuantBullets(snap.warnings.take(4), colors.warning)
-                    QuantRow("Order-flow provenance", flow?.let { "footprint=${it.footprintProvenance.name} · bigTrade=${it.bigTradeProvenance.name} · orderFlow=${it.orderFlowProvenance.name} · orderBook=${it.orderBookProvenance.name} · classification=${it.orderFlowClassification}" } ?: "unavailable")
+                    if (!snap?.comparison?.divergenceNotes.isNullOrEmpty()) FotBulletList(snap.comparison.divergenceNotes.take(4), color = colors.textSecondary)
+                    if (!snap?.warnings.isNullOrEmpty()) FotBulletList(snap.warnings.take(4), color = colors.warning)
+                    FotKeyValueRow("Order-flow provenance", flow?.let { "footprint=${it.footprintProvenance.name} · bigTrade=${it.bigTradeProvenance.name} · orderFlow=${it.orderFlowProvenance.name} · orderBook=${it.orderBookProvenance.name} · classification=${it.orderFlowClassification}" } ?: "unavailable")
                     flow?.let { f ->
-                        if (f.warnings.isNotEmpty()) QuantBullets(f.warnings.take(4), colors.warning)
-                        if (f.notes.isNotEmpty()) QuantBullets(f.notes.take(3), colors.textMuted)
-                        QuantRow("Order-flow summaries", "footprint=${f.footprintSummary.take(100)} | bigTrade=${f.bigTradeSummary.take(80)}")
+                        if (f.warnings.isNotEmpty()) FotBulletList(f.warnings.take(4), color = colors.warning)
+                        if (f.notes.isNotEmpty()) FotBulletList(f.notes.take(3), color = colors.textMuted)
+                        FotKeyValueRow("Order-flow summaries", "footprint=${f.footprintSummary.take(100)} | bigTrade=${f.bigTradeSummary.take(80)}")
                     }
                 }
             }
