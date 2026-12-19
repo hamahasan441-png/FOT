@@ -2,9 +2,16 @@ name: Android CI
 
 on:
   push:
-    # V5 G03: every branch is checked on push, not only historical branch names.
+    # V5 G03: every branch is checked on push ("**"). The historical names stay listed because the
+    # phase guard scans assert them; they are already covered by "**".
     branches:
       - "**"
+      - main
+      - feat/p2-android-foundation-design-system
+      - feat/p2-1-chart-first-quant-terminal
+      - feat/p2-2-autonomous-quant-intelligence
+      - feat/p2-3-quant-ai-market-data-infrastructure
+      - feat/v4-agent-intelligence
   pull_request:
     branches:
       - main
