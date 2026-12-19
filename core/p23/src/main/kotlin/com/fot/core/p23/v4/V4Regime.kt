@@ -35,6 +35,8 @@ data class RegimeAssessmentV4(
     val trend: String,
     val volatility: String,
     val note: String,
+    /** V5 R05: the model tag (`id@version`) that produced [primary]. */
+    val regimeModel: String = RegimeIntelligenceV4.MODEL_TAG,
 ) {
     val category: String get() = primary.name
 }
@@ -45,6 +47,11 @@ data class RegimeAssessmentV4(
  */
 object RegimeIntelligenceV4 {
     const val ENGINE_VERSION = "FOT-V4-regime-intelligence/1"
+
+    /** V5 R05 model identity behind the `RegimeModel` interface ([RegimeIntelligenceV4Model]). */
+    const val MODEL_ID = "fot-v4-regime-intelligence"
+    const val MODEL_VERSION = 1
+    const val MODEL_TAG = "$MODEL_ID@$MODEL_VERSION"
 
     fun assess(
         series: MarketSeries,

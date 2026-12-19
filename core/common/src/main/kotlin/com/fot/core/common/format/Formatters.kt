@@ -293,6 +293,18 @@ object EnumLabels {
                 "DEGRADED" to "Degraded",
                 "VERIFIED" to "Verified",
                 "GOOD" to "Good",
+                // V5 R05 canonical regime vocabulary and transition phases.
+                "TRENDING_UP" to "Trending up",
+                "TRENDING_DOWN" to "Trending down",
+                "RANGE" to "Range",
+                "HIGH_VOLATILITY" to "High volatility",
+                "LOW_VOLATILITY" to "Low volatility",
+                "BREAKOUT" to "Breakout",
+                "BREAKDOWN" to "Breakdown",
+                "TRANSITION" to "Transition",
+                "TRANSITIONAL" to "Transitional",
+                "STABLE" to "Stable",
+                "UNKNOWN_REGIME" to "Unknown regime",
             ),
         )
     }

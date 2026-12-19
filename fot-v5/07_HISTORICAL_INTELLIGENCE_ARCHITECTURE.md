@@ -127,7 +127,7 @@ One auditable run of the directive's 15 steps. It extends the bounded V4 researc
 | 4 | Execute | `SharedExecutionEngine` | Trades, equity, metrics | Kernel error |
 | 5 | Trade analysis | Failure / Success intelligence | Attribution table | — |
 | 6 | Conditions | Regime engine + features at entry | Condition table | — |
-| 7 | Regime comparison | Regime-conditional metrics with minimum-sample rule | Regime table | Buckets under minimum are UNKNOWN, not omitted |
+| 7 | Regime comparison | `RegimeModel` (`id@version` recorded), regime-conditional metrics and `RegimeTransitions.evaluate` with the `StatPolicy.minTrades` rule (R05, delivered) | Regime table + `RegimeTransitionMatrix` + `TransitionConditionedEvaluation` | Buckets under minimum show "Insufficient sample (n = …, minimum …)", not omitted and never a metric |
 | 8 | Overfitting and leakage | Look-ahead guard, purged splits, PBO, DSR, trial count | Validity verdict | Leakage detected → abort |
 | 9 | Walk-forward | Canonical `WalkForwardOptimizer` with embargo | Fold results | Too few folds → INCONCLUSIVE |
 | 10 | Out-of-sample | Isolated test windows | OOS metrics | — |
