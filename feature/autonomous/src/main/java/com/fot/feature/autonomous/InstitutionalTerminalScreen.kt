@@ -68,6 +68,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -79,7 +80,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import com.fot.core.designsystem.theme.FotTheme
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -561,55 +564,70 @@ private fun ChartStage(
         val pane = controller.terminal.state.activePane()
         val showInstitutionalGrid = controller.workspace == InstitutionalWorkspace.FOOTPRINT ||
             controller.workspace == InstitutionalWorkspace.ORDER_FLOW || controller.workspace == InstitutionalWorkspace.TRADING_FOCUS
+        val density = LocalDensity.current
+        val space = FotTheme.tokens.space
+        var topBandPx by remember { mutableIntStateOf(0) }
+        var bottomBandPx by remember { mutableIntStateOf(0) }
         if (showInstitutionalGrid && layer != null && controller.overlays.firstOrNull { it.layerId == "footprint" }?.enabled == true) {
-            FootprintLadderOverlay(step, Modifier.align(Alignment.BottomStart).widthIn(max = 210.dp).padding(start = 6.dp, bottom = 24.dp))
+            FootprintLadderOverlay(step, Modifier.align(Alignment.BottomStart).widthIn(max = 210.dp).padding(start = 6.dp, bottom = 24.dp + with(density) { bottomBandPx.toDp() }))
         }
+        // V5 C01: the chip band and the quick-toggle row are reserved bands; the plot and axes sit between them.
         FotChartPane(
             controller = controller.terminal, paneIndex = 0, modifier = Modifier.fillMaxSize(),
             showHeader = false, institutionalLayer = layer,
+            reservedTop = with(density) { topBandPx.toDp() },
+            reservedBottom = with(density) { bottomBandPx.toDp() },
         )
-        // Chart-first status chips (non-blocking, top-left).
         Row(
-            Modifier.align(Alignment.TopStart).padding(6.dp).horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically,
+            Modifier.align(Alignment.TopStart).fillMaxWidth().padding(horizontal = 6.dp, vertical = space.space2)
+                .onSizeChanged { topBandPx = it.height + with(density) { space.space3.roundToPx() } },
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            FotBadge(if (marketType == QuantMarketType.CRYPTO) "CRYPTO · SYNTHETIC" else "FOREX · SYNTHETIC", FotTone.WARNING)
-            FotBadge("DATA ${qualityLabel(quality)}", qualityTone(quality))
-            if (step.footprint?.approximationUsed == true) FotBadge("FOOTPRINT: OHLCV APPROX", FotTone.WARNING, modifier = Modifier.testTag("institutional_footprint_approx_badge"))
-            val activeLayers = controller.overlays.count { it.enabled }
-            FotBadge("$activeLayers LAYERS", FotTone.NEUTRAL)
-            if (controller.terminal.state.activeDrawingTool != null) {
-                FotBadge("Draw: ${EnumLabels.label(controller.terminal.state.activeDrawingTool)}", FotTone.PRIMARY)
-            }
-        }
-        // Right-side chart controls.
-        Column(Modifier.align(Alignment.TopEnd).padding(4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            IconMini(Icons.Filled.Layers, "Overlay settings", onOpenOverlays, tint = T.colors.accent, testTag = "chart_layers_button")
-            Box {
-                IconMini(Icons.Filled.Edit, "Drawing tools", { drawingMenu = true }, tint = if (controller.terminal.state.activeDrawingTool != null) T.colors.accent else T.colors.textSecondary, testTag = "chart_draw_button")
-                DropdownMenu(expanded = drawingMenu, onDismissRequest = { drawingMenu = false }) {
-                    DropdownMenuItem(
-                        text = { InsuText(if (controller.terminal.state.activeDrawingTool == null) "Enable drawing mode (Trendline)" else "Disable drawing mode", style = T.type.label) },
-                        onClick = {
-                            drawingMenu = false
-                            controller.terminal.setDrawingTool(if (controller.terminal.state.activeDrawingTool == null) DrawingTool.TRENDLINE else null)
-                        },
-                    )
-                    listOf(DrawingTool.HORIZONTAL_LINE, DrawingTool.RECTANGLE, DrawingTool.FIBONACCI_RETRACEMENT, DrawingTool.PRICE_ZONE).forEach { tool ->
-                        DropdownMenuItem(
-                            text = { InsuText(tool.label, style = T.type.label) },
-                            onClick = { drawingMenu = false; controller.terminal.setDrawingTool(tool) },
-                        )
-                    }
+            // Chart-first status chips (non-blocking, top-left). Provenance chips scroll, never collapse.
+            Row(
+                Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically,
+            ) {
+                FotBadge(if (marketType == QuantMarketType.CRYPTO) "CRYPTO · SYNTHETIC" else "FOREX · SYNTHETIC", FotTone.WARNING)
+                FotBadge("DATA ${qualityLabel(quality)}", qualityTone(quality))
+                if (step.footprint?.approximationUsed == true) FotBadge("FOOTPRINT: OHLCV APPROX", FotTone.WARNING, modifier = Modifier.testTag("institutional_footprint_approx_badge"))
+                val activeLayers = controller.overlays.count { it.enabled }
+                FotBadge("$activeLayers LAYERS", FotTone.NEUTRAL)
+                if (controller.terminal.state.activeDrawingTool != null) {
+                    FotBadge("Draw: ${EnumLabels.label(controller.terminal.state.activeDrawingTool)}", FotTone.PRIMARY)
                 }
             }
-            IconMini(Icons.Filled.Settings, "Chart settings", onOpenSettings)
-            if (showExpand) IconMini(Icons.Filled.MoreHoriz, if (chartExpanded) "Collapse chart" else "Expand chart", onToggleExpand)
+            // Chart controls share the band (they no longer cover the price axis).
+            Row(horizontalArrangement = Arrangement.spacedBy(space.space1), verticalAlignment = Alignment.CenterVertically) {
+                IconMini(Icons.Filled.Layers, "Overlay settings", onOpenOverlays, tint = T.colors.accent, testTag = "chart_layers_button")
+                Box {
+                    IconMini(Icons.Filled.Edit, "Drawing tools", { drawingMenu = true }, tint = if (controller.terminal.state.activeDrawingTool != null) T.colors.accent else T.colors.textSecondary, testTag = "chart_draw_button")
+                    DropdownMenu(expanded = drawingMenu, onDismissRequest = { drawingMenu = false }) {
+                        DropdownMenuItem(
+                            text = { InsuText(if (controller.terminal.state.activeDrawingTool == null) "Enable drawing mode (Trendline)" else "Disable drawing mode", style = T.type.label) },
+                            onClick = {
+                                drawingMenu = false
+                                controller.terminal.setDrawingTool(if (controller.terminal.state.activeDrawingTool == null) DrawingTool.TRENDLINE else null)
+                            },
+                        )
+                        listOf(DrawingTool.HORIZONTAL_LINE, DrawingTool.RECTANGLE, DrawingTool.FIBONACCI_RETRACEMENT, DrawingTool.PRICE_ZONE).forEach { tool ->
+                            DropdownMenuItem(
+                                text = { InsuText(tool.label, style = T.type.label) },
+                                onClick = { drawingMenu = false; controller.terminal.setDrawingTool(tool) },
+                            )
+                        }
+                    }
+                }
+                IconMini(Icons.Filled.Settings, "Chart settings", onOpenSettings)
+                if (showExpand) IconMini(Icons.Filled.MoreHoriz, if (chartExpanded) "Collapse chart" else "Expand chart", onToggleExpand)
+            }
         }
         // Compact layer quick toggles at bottom-left (max 5 primary layers).
         val primaryLayers = listOf("footprint", "dual_hvn", "poc_value", "big_trade", "cvd_vwap", "liquidity_heatmap", "market_structure")
         Row(
-            Modifier.align(Alignment.BottomStart).padding(start = 6.dp, bottom = 2.dp, end = 60.dp).horizontalScroll(rememberScrollState()),
+            Modifier.align(Alignment.BottomStart).padding(start = 6.dp, bottom = 2.dp, end = 60.dp)
+                .onSizeChanged { bottomBandPx = it.height + with(density) { space.space2.roundToPx() } }
+                .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             primaryLayers.forEach { id ->

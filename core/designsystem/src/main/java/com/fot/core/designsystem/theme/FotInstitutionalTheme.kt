@@ -40,29 +40,36 @@ data class FotInstitutionalColors(
     val blueSoft: Color = Color(0x225B9BD5),
 )
 
+private val InstitutionalColorSource = FotInstitutionalColors()
+
+/**
+ * V5 C01: a deprecated alias of the chart palette. It holds no colour literals: every value comes
+ * from [FotChartPalette] (the `06 §1.3` roles) or the institutional colour roles.
+ */
+@Deprecated("V5 C01: read FotTheme.tokens.chart (FotChartTokens); the chart canvas uses one palette in every shell.")
 @Immutable
 data class InstitutionalChartPalette(
-    val background: Color = Color(0xFF080B0F),
-    val grid: Color = Color(0xFF1B232C),
-    val crosshair: Color = Color(0xFF7F8C99),
-    val upCandle: Color = Color(0xFF2BB673),
-    val downCandle: Color = Color(0xFFE0525E),
-    val bid: Color = Color(0xFF3E8ED0),
-    val ask: Color = Color(0xFFD4AF37),
-    val poc: Color = Color(0xFFD4AF37),
-    val vahVal: Color = Color(0xFF5B9BD5),
-    val hvn: Color = Color(0xCC2BB673),
-    val lvn: Color = Color(0xCCE0A43A),
-    val cvd: Color = Color(0xFF7DD3FC),
-    val vwap: Color = Color(0xFFE2B857),
-    val footprintBidBg: Color = Color(0x332B6FA8),
-    val footprintAskBg: Color = Color(0x33A8862B),
-    val bigTradeBuy: Color = Color(0xFF2BB673),
-    val bigTradeSell: Color = Color(0xFFE0525E),
-    val heatmapBid: Color = Color(0xFF2B6FA8),
-    val heatmapAsk: Color = Color(0xFFA8862B),
-    val sessionLevel: Color = Color(0xFF68737E),
-    val structure: Color = Color(0xFF94A3B8),
+    val background: Color = FotChartPalette.background,
+    val grid: Color = FotChartPalette.grid,
+    val crosshair: Color = FotChartPalette.crosshair,
+    val upCandle: Color = InstitutionalColorSource.emerald,
+    val downCandle: Color = InstitutionalColorSource.crimson,
+    val bid: Color = FotChartPalette.bid,
+    val ask: Color = FotChartPalette.ask,
+    val poc: Color = InstitutionalColorSource.fotGold,
+    val vahVal: Color = FotChartPalette.valueArea,
+    val hvn: Color = InstitutionalColorSource.emerald.copy(alpha = 0.8f),
+    val lvn: Color = InstitutionalColorSource.amber.copy(alpha = 0.8f),
+    val cvd: Color = FotChartPalette.cvd,
+    val vwap: Color = FotChartPalette.vwap,
+    val footprintBidBg: Color = FotChartPalette.bid.copy(alpha = 0.2f),
+    val footprintAskBg: Color = FotChartPalette.ask.copy(alpha = 0.2f),
+    val bigTradeBuy: Color = InstitutionalColorSource.emerald,
+    val bigTradeSell: Color = InstitutionalColorSource.crimson,
+    val heatmapBid: Color = FotChartPalette.bid,
+    val heatmapAsk: Color = FotChartPalette.ask,
+    val sessionLevel: Color = FotChartPalette.sessionLevel,
+    val structure: Color = FotChartPalette.structure,
 )
 
 @Immutable
