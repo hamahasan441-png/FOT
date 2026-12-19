@@ -24,7 +24,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.fot.core.charts.engine.ChartPaneLayout
 import com.fot.core.charts.engine.ChartType
 import com.fot.core.charts.engine.IndicatorDisplayConfig
@@ -100,8 +99,8 @@ fun ChartTemplatesScreen(
             FotButton(text = "Back", onClick = onBack, variant = FotButtonVariant.GHOST, size = FotButtonSize.SMALL, testTag = "templates_back")
             Spacer(Modifier.width(8.dp))
             Column(Modifier.weight(1f)) {
-                Text("Chart Templates", color = colors.textPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                Text("Built-in editable examples, user templates and schema v${ChartTemplateDefaults.CURRENT_SCHEMA_VERSION} migration.", color = colors.textMuted, fontSize = 9.5.sp)
+                Text("Chart Templates", color = colors.textPrimary, style = FotTheme.tokens.type.title, fontWeight = FontWeight.Bold)
+                Text("Built-in editable examples, user templates and schema v${ChartTemplateDefaults.CURRENT_SCHEMA_VERSION} migration.", color = colors.textMuted, style = FotTheme.tokens.type.caption)
             }
             FotButton(
                 text = "New from current chart",
@@ -157,8 +156,8 @@ fun ChartTemplatesScreen(
 
         if (showImport) {
             TerminalCard(modifier = Modifier.fillMaxWidth().testTag("template_import_panel"), padding = 8.dp) {
-                Text("Import template", color = colors.textPrimary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                Text("Paste exported template JSON. Schema validation is applied before anything is saved; incompatible or extra fields are rejected.", color = colors.textMuted, fontSize = 8.5.sp)
+                Text("Import template", color = colors.textPrimary, style = FotTheme.tokens.type.caption, fontWeight = FontWeight.SemiBold)
+                Text("Paste exported template JSON. Schema validation is applied before anything is saved; incompatible or extra fields are rejected.", color = colors.textMuted, style = FotTheme.tokens.type.caption)
                 FotTextField(
                     value = importText,
                     onValueChange = { importText = it },
@@ -193,7 +192,7 @@ fun ChartTemplatesScreen(
             Text(
                 text,
                 color = if (messageIsError) colors.negative else colors.accent,
-                fontSize = 9.5.sp,
+                style = FotTheme.tokens.type.caption,
                 modifier = Modifier.testTag("template_message"),
             )
         }
@@ -227,7 +226,7 @@ fun ChartTemplatesScreen(
         val activeId = controller.state.templateId
         FotSectionHeader(title = "Templates (${templates.size})", eyebrow = "DEFAULT: ${templates.firstOrNull { it.id == defaultId }?.name ?: defaultId}")
         if (templates.isEmpty()) {
-            Text("No templates available. Use Restore default examples.", color = colors.textMuted, fontSize = 10.sp)
+            Text("No templates available. Use Restore default examples.", color = colors.textMuted, style = FotTheme.tokens.type.caption)
         }
         templates.forEach { template ->
             val isActive = template.id == activeId
@@ -239,8 +238,8 @@ fun ChartTemplatesScreen(
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text(template.name, color = colors.textPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                        Text("${template.id} · schema v${template.schemaVersion}", color = colors.textMuted, fontSize = 8.5.sp)
+                        Text(template.name, color = colors.textPrimary, style = FotTheme.tokens.type.label, fontWeight = FontWeight.SemiBold)
+                        Text("${template.id} · schema v${template.schemaVersion}", color = colors.textMuted, style = FotTheme.tokens.type.caption)
                     }
                     if (template.isBuiltIn) FotBadge(text = "BUILT-IN", tone = FotTone.INFO)
                     if (isDefault) {
@@ -252,11 +251,11 @@ fun ChartTemplatesScreen(
                         FotBadge(text = "ACTIVE", tone = FotTone.PRIMARY, modifier = Modifier.testTag("template_active_badge_${template.id}"))
                     }
                 }
-                Text(template.description.ifBlank { "No description" }, color = colors.textSecondary, fontSize = 9.sp, modifier = Modifier.padding(top = 2.dp))
+                Text(template.description.ifBlank { "No description" }, color = colors.textSecondary, style = FotTheme.tokens.type.caption, modifier = Modifier.padding(top = 2.dp))
                 Text(
                     "${template.chart.defaultSymbol} ${template.chart.defaultTimeframe} · ${template.chart.chartType.label} · ${template.chart.layout.label} · ${template.workspace.mode.label} · ${template.indicators.size} indicators · ${template.layers.visibility.count { it.value }} layers on · visible ${template.chart.visibleHistoryBars} bars",
                     color = colors.textMuted,
-                    fontSize = 8.5.sp,
+                    style = FotTheme.tokens.type.caption,
                 )
                 Row(
                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 4.dp),
@@ -331,7 +330,7 @@ fun ChartTemplatesScreen(
                         testTag = "template_delete_${template.id}",
                     )
                     if (template.isBuiltIn) {
-                        Text("Built-in examples cannot be deleted; edit them or restore defaults.", color = colors.textMuted, fontSize = 8.sp)
+                        Text("Built-in examples cannot be deleted; edit them or restore defaults.", color = colors.textMuted, style = FotTheme.tokens.type.caption)
                     }
                 }
                 if (renameId == template.id) {
@@ -361,7 +360,7 @@ fun ChartTemplatesScreen(
                 }
                 if (deleteId == template.id) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 4.dp).testTag("template_delete_confirm_row")) {
-                        Text("Delete '${template.name}'? This cannot be undone.", color = colors.warning, fontSize = 9.sp, modifier = Modifier.weight(1f))
+                        Text("Delete '${template.name}'? This cannot be undone.", color = colors.warning, style = FotTheme.tokens.type.caption, modifier = Modifier.weight(1f))
                         FotButton(
                             text = "Confirm delete",
                             onClick = {
@@ -389,16 +388,16 @@ fun ChartTemplatesScreen(
         if (exported != null) {
             TerminalCard(modifier = Modifier.fillMaxWidth().testTag("template_export_panel"), padding = 8.dp) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Exported template JSON (schema v${ChartTemplateDefaults.CURRENT_SCHEMA_VERSION})", color = colors.textPrimary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                    Text("Exported template JSON (schema v${ChartTemplateDefaults.CURRENT_SCHEMA_VERSION})", color = colors.textPrimary, style = FotTheme.tokens.type.caption, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                     FotButton(text = "Close", onClick = { exportJson = null }, variant = FotButtonVariant.GHOST, size = FotButtonSize.SMALL, testTag = "template_export_close")
                 }
-                Text(exported, color = colors.textSecondary, fontSize = 8.sp, modifier = Modifier.heightIn(max = 160.dp).verticalScroll(rememberScrollState()).testTag("template_export_text"))
+                Text(exported, color = colors.textSecondary, style = FotTheme.tokens.type.caption, modifier = Modifier.heightIn(max = 160.dp).verticalScroll(rememberScrollState()).testTag("template_export_text"))
             }
         }
         Text(
             "Templates persist across restarts in chart_templates.json. Older schema versions are migrated on load; unknown/corrupt files fall back to built-in examples without deleting user templates. ${controller.templateRepo.lastLoadWarning ?: ""}",
             color = colors.textMuted,
-            fontSize = 8.5.sp,
+            style = FotTheme.tokens.type.caption,
         )
     }
 }
@@ -424,7 +423,7 @@ private fun TemplateEditor(
         Text(
             if (isNew) "Create template" else "Edit template",
             color = colors.textPrimary,
-            fontSize = 13.sp,
+            style = FotTheme.tokens.type.body,
             fontWeight = FontWeight.Bold,
         )
         FotTextField(value = edit.name, onValueChange = { value -> update { it.copy(name = value.take(48)) } }, label = "Template name", modifier = Modifier.fillMaxWidth().padding(top = 4.dp), testTag = "template_editor_name")
@@ -505,7 +504,7 @@ private fun TemplateEditor(
         FotSectionHeader(title = "Indicators (${edit.indicators.size})", eyebrow = "INDICATORS")
         edit.indicators.forEach { cfg ->
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(vertical = 1.dp)) {
-                Text("${cfg.indicatorId}${if (cfg.params.isNotEmpty()) " ${cfg.params}" else ""}", color = colors.textSecondary, fontSize = 9.sp, modifier = Modifier.weight(1f))
+                Text("${cfg.indicatorId}${if (cfg.params.isNotEmpty()) " ${cfg.params}" else ""}", color = colors.textSecondary, style = FotTheme.tokens.type.caption, modifier = Modifier.weight(1f))
                 FotFilterChip(
                     text = if (cfg.visible) "Shown" else "Hidden",
                     selected = cfg.visible,
@@ -534,7 +533,7 @@ private fun TemplateEditor(
                 IndicatorRegistry.all.map { it.metadata }.forEach { meta ->
                     val added = edit.indicators.any { it.indicatorId == meta.id }
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                        Text("${meta.name} · ${meta.category.name.lowercase()}", color = colors.textSecondary, fontSize = 8.5.sp, modifier = Modifier.weight(1f))
+                        Text("${meta.name} · ${meta.category.name.lowercase()}", color = colors.textSecondary, style = FotTheme.tokens.type.caption, modifier = Modifier.weight(1f))
                         FotButton(
                             text = if (added) "Added" else "Add",
                             onClick = {
@@ -602,7 +601,7 @@ private fun TemplateEditor(
             }
         }
 
-        errorText?.let { Text(it, color = colors.negative, fontSize = 9.sp, modifier = Modifier.padding(top = 4.dp).testTag("template_editor_error")) }
+        errorText?.let { Text(it, color = colors.negative, style = FotTheme.tokens.type.caption, modifier = Modifier.padding(top = 4.dp).testTag("template_editor_error")) }
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 6.dp)) {
             FotButton(
                 text = if (isNew) "Create template" else "Save changes",
@@ -650,7 +649,7 @@ private fun TemplateEditor(
 @Composable
 private fun ChipRow(label: String, content: @Composable () -> Unit) {
     Column(Modifier.padding(top = 3.dp)) {
-        Text(label, color = FotTheme.tokens.colors.textMuted, fontSize = 8.5.sp)
+        Text(label, color = FotTheme.tokens.colors.textMuted, style = FotTheme.tokens.type.caption)
         Row(
             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(4.dp),

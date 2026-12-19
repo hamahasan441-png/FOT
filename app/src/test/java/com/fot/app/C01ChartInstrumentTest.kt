@@ -77,6 +77,21 @@ class C01ChartInstrumentTest {
         assertTrue("price axis drew no labels", ChartRenderProbe.lastPriceAxisLabels.isNotEmpty())
     }
 
+    /** V5 D02 (`06 §2`, V5-DEC-04): no canvas text below 10sp, even at the smallest chart text scale. */
+    @Test
+    @Config(qualifiers = "w411dp-h891dp-xhdpi")
+    fun canvasTextIsNeverBelow10sp() {
+        val c = controller()
+        val base = c.templates().first()
+        c.applyTemplate(base.copy(visual = base.visual.copy(textScale = 0.8f)))
+        ChartRenderProbe.resetSmallestText()
+        setPane(c, 411, 520)
+        val density = rule.activity.resources.displayMetrics.density
+        val smallest = ChartRenderProbe.smallestTextPx
+        assertTrue("no canvas text drawn", smallest < Float.MAX_VALUE)
+        assertTrue("canvas text ${smallest / density}sp < 10sp", smallest / density >= 9.99f)
+    }
+
     @Test
     @Config(qualifiers = "w360dp-h640dp-xhdpi")
     fun provenanceChipStaysVisibleOnCompact() {

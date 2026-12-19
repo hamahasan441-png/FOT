@@ -55,7 +55,12 @@ internal object ChartText {
         return widths.getOrPut(k) { p.measureText(text) }
     }
 
+    /** Smallest text size drawn since the last [ChartRenderProbe.resetSmallestText] (V5 D02 probe). */
+    @Volatile
+    internal var smallestSizePx: Float = Float.MAX_VALUE
+
     fun draw(canvas: Canvas, text: String, x: Float, baseline: Float, argb: Int, sizePx: Float, bold: Boolean = false) {
+        if (sizePx < smallestSizePx) smallestSizePx = sizePx
         canvas.drawText(text, x, baseline, paint(argb, sizePx, bold))
     }
 
@@ -128,4 +133,11 @@ object ChartRenderProbe {
     val lastTimeAxisLabels: List<String> get() = lastTimeAxis?.ticks?.map { it.label }.orEmpty()
     val lastTimeZoneLabel: String? get() = lastTimeAxis?.zoneLabel
     val lastPriceAxisLabels: List<String> get() = lastPriceAxis?.ticks?.map { it.label }.orEmpty()
+
+    /** Smallest canvas text size in px drawn since [resetSmallestText] (`06 §2`: never below 10sp). */
+    val smallestTextPx: Float get() = ChartText.smallestSizePx
+
+    fun resetSmallestText() {
+        ChartText.smallestSizePx = Float.MAX_VALUE
+    }
 }

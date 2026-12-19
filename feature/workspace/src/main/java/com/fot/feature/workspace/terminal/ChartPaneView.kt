@@ -55,7 +55,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.fot.core.charts.ChartViewport
 import com.fot.core.charts.drawing.DrawingAnchor
 import com.fot.core.charts.drawing.DrawingHit
@@ -162,6 +161,9 @@ private fun fixed(value: Double, decimals: Int): String = PriceFormatter.format(
 private val ChartTime = TimeFormatter.Utc
 
 /** Reserved areas of a pane, in pixels: the price-axis gutter, time-axis gutter and the chip band. */
+/** V5 D02 (`06 §2`, V5-DEC-04): minimum in-canvas text size in sp; every canvas label uses at least this. */
+internal const val CHART_TEXT_SP = 10f
+
 internal data class ChartGutters(val axisWidth: Float, val axisHeight: Float, val topInset: Float, val axisTextPx: Float, val bottomInset: Float = 0f)
 
 /** Per-pane caches for axis ticks: recomputed only when the viewport, size or data change. */
@@ -225,7 +227,8 @@ fun FotChartPane(
     val selectedDrawingId = state.selectedDrawingId
     val activeTool = state.activeDrawingTool?.let { name -> DrawingTool.entries.firstOrNull { it.name == name } }
     val visual = controller.visual
-    val textScale = visual.textScale.coerceIn(0.8f, 1.6f)
+    // V5 D02: the chart text scale only enlarges; canvas text never goes below CHART_TEXT_SP.
+    val textScale = visual.textScale.coerceIn(1f, 1.6f)
     val chartTokens = FotTheme.tokens.chart
     val densityInfo = LocalDensity.current
     val widestPrice = remember(displayCandles, precision, tickSize) {
@@ -236,7 +239,7 @@ fun FotChartPane(
     val reservedTopPx = with(densityInfo) { reservedTop.toPx() }
     val reservedBottomPx = with(densityInfo) { reservedBottom.toPx() }
     val gutters = remember(densityInfo, textScale, widestPrice, showHeader, chipBandPx, reservedTopPx, reservedBottomPx) {
-        val axisPx = 10f * densityInfo.density * densityInfo.fontScale * textScale
+        val axisPx = CHART_TEXT_SP * densityInfo.density * densityInfo.fontScale * textScale
         val widest = ChartText.width(widestPrice + "0", 0xFFFFFFFF.toInt(), axisPx)
         ChartGutters(
             axisWidth = widest + 12f * densityInfo.density,
@@ -471,7 +474,7 @@ fun FotChartPane(
                                 )
                             }
                         }
-                        drawLabel("VOL · ${controller.volumeSemanticsLabel(pane).take(34)}", volumePlot.left + 4f, volumePlot.top + 10f * density, colors.textMuted, 8.5f * density * textScale)
+                        drawLabel("VOL · ${controller.volumeSemanticsLabel(pane).take(34)}", volumePlot.left + 4f, volumePlot.top + 10f * density, colors.textMuted, CHART_TEXT_SP * density * textScale)
                     }
 
                     // Price series
@@ -540,7 +543,7 @@ fun FotChartPane(
                                             val right = x1.coerceIn(left, plot.right)
                                             drawRect(scenarioColor.copy(alpha = 0.10f), Offset(left, min(yTop, yBottom)), Size((right - left).coerceAtLeast(4f), abs(yBottom - yTop).coerceAtLeast(2f)))
                                             drawRect(scenarioColor.copy(alpha = 0.55f), Offset(left, min(yTop, yBottom)), Size((right - left).coerceAtLeast(4f), abs(yBottom - yTop).coerceAtLeast(2f)), style = Stroke(1f, pathEffect = dashed()))
-                                            levelLabels.add("${annotation.scenarioKind.label.take(22)} · ${annotation.confidenceLabel.take(18)}", left + 4f, min(yTop, yBottom) + 12f * density, scenarioColor.toArgb(), 8.5f * density * textScale, LabelKind.OTHER)
+                                            levelLabels.add("${annotation.scenarioKind.label.take(22)} · ${annotation.confidenceLabel.take(18)}", left + 4f, min(yTop, yBottom) + 12f * density, scenarioColor.toArgb(), CHART_TEXT_SP * density * textScale, LabelKind.OTHER)
                                         }
                                     }
                                     is LevelMark -> {
@@ -559,7 +562,7 @@ fun FotChartPane(
                                         val x1 = xForIndexClamped(geometry, annotation.toIndex).coerceIn(x0, plot.right)
                                         drawLine(color, Offset(x0, y), Offset(x1, y), strokeWidth = 1.4f, pathEffect = dashed())
                                         val text = "${EnumLabels.label(annotation.levelKind)} ${formatPrice(annotation.price, precision, tickSize)}"
-                                        val textPx = 8.5f * density * textScale
+                                        val textPx = CHART_TEXT_SP * density * textScale
                                         val kind = when (annotation.levelKind) {
                                             LevelKind.ENTRY, LevelKind.STOP_LOSS, LevelKind.TAKE_PROFIT, LevelKind.INVALIDATION -> LabelKind.POSITION_RISK
                                             LevelKind.SUPPORT, LevelKind.RESISTANCE -> LabelKind.STRUCTURE
@@ -581,7 +584,7 @@ fun FotChartPane(
                                         if (x1 - x0 >= 2f) {
                                             drawRect(color.copy(alpha = 0.08f), Offset(x0, min(yTop, yBottom)), Size(x1 - x0, abs(yBottom - yTop).coerceAtLeast(2f)))
                                             drawRect(color.copy(alpha = 0.6f), Offset(x0, min(yTop, yBottom)), Size(x1 - x0, abs(yBottom - yTop).coerceAtLeast(2f)), style = Stroke(1f, pathEffect = dashed()))
-                                            levelLabels.add("${EnumLabels.label(annotation.patternKind)}${if (annotation.confirmed) "" else " (provisional)"}", x0 + 3f, min(yTop, yBottom) + 11f * density, color.copy(alpha = 0.9f).toArgb(), 8f * density * textScale, LabelKind.STRUCTURE)
+                                            levelLabels.add("${EnumLabels.label(annotation.patternKind)}${if (annotation.confirmed) "" else " (provisional)"}", x0 + 3f, min(yTop, yBottom) + 11f * density, color.copy(alpha = 0.9f).toArgb(), CHART_TEXT_SP * density * textScale, LabelKind.STRUCTURE)
                                         }
                                     }
                                 }
@@ -601,7 +604,7 @@ fun FotChartPane(
                                 if (x1 - x0 >= 1f) {
                                     drawRect(color.copy(alpha = 0.07f), Offset(x0, min(yTop, yBottom)), Size(x1 - x0, abs(yBottom - yTop).coerceAtLeast(2f)))
                                     drawRect(color.copy(alpha = 0.55f), Offset(x0, min(yTop, yBottom)), Size(x1 - x0, abs(yBottom - yTop).coerceAtLeast(2f)), style = Stroke(1f, pathEffect = dashed()))
-                                    levelLabels.add(EnumLabels.label(ev.kind), x0 + 2f, (min(yTop, yBottom) - 3f).coerceAtLeast(plot.top + 10f), color.copy(alpha = 0.9f).toArgb(), 8f * density * textScale, LabelKind.STRUCTURE)
+                                    levelLabels.add(EnumLabels.label(ev.kind), x0 + 2f, (min(yTop, yBottom) - 3f).coerceAtLeast(plot.top + 10f), color.copy(alpha = 0.9f).toArgb(), CHART_TEXT_SP * density * textScale, LabelKind.STRUCTURE)
                                 }
                             }
                         }
@@ -647,14 +650,14 @@ fun FotChartPane(
                                 val y = geometry.yForPrice(level)
                                 if (y in plot.top..plot.bottom) {
                                     drawLine(colors.danger.copy(alpha = 0.85f), Offset(plot.left + plot.width * 0.6f, y), Offset(plot.right, y), strokeWidth = 1.4f, pathEffect = dashed())
-                                    levelLabels.add("Risk stop ${formatPrice(level, precision, tickSize)}", plot.left + plot.width * 0.6f + 2f * density, y - 3f * density, colors.danger.toArgb(), 8f * density * textScale, LabelKind.POSITION_RISK, priority = 1, canShiftY = true)
+                                    levelLabels.add("Risk stop ${formatPrice(level, precision, tickSize)}", plot.left + plot.width * 0.6f + 2f * density, y - 3f * density, colors.danger.toArgb(), CHART_TEXT_SP * density * textScale, LabelKind.POSITION_RISK, priority = 1, canShiftY = true)
                                 }
                             }
                             scenario?.takeProfitZones?.forEach { zone ->
                                 val y = geometry.yForPrice(zone.lower)
                                 if (y in plot.top..plot.bottom) {
                                     drawLine(colors.bull.copy(alpha = 0.85f), Offset(plot.left + plot.width * 0.6f, y), Offset(plot.right, y), strokeWidth = 1.4f, pathEffect = dashed())
-                                    levelLabels.add("Target ${formatPrice(zone.lower, precision, tickSize)}", plot.left + plot.width * 0.6f + 2f * density, y - 3f * density, colors.bull.toArgb(), 8f * density * textScale, LabelKind.POSITION_RISK, canShiftY = true)
+                                    levelLabels.add("Target ${formatPrice(zone.lower, precision, tickSize)}", plot.left + plot.width * 0.6f + 2f * density, y - 3f * density, colors.bull.toArgb(), CHART_TEXT_SP * density * textScale, LabelKind.POSITION_RISK, canShiftY = true)
                                 }
                             }
                         }
@@ -664,7 +667,7 @@ fun FotChartPane(
                     if (controller.isLayerVisible(ChartLayers.DRAWINGS)) {
                         clipRect(plot.left, plot.top, plot.right, plot.bottom) {
                             objects.forEach { obj ->
-                                drawDrawingObject(geometry, mapper, obj, colors, visual.textScale, selected = obj.id == selectedDrawingId, precision = precision, tickSize = tickSize)
+                                drawDrawingObject(geometry, mapper, obj, colors, textScale, selected = obj.id == selectedDrawingId, precision = precision, tickSize = tickSize)
                             }
                             pendingAnchors.forEach { anchor ->
                                 val x = mapper.xForAnchor(anchor.timeMs)
@@ -749,7 +752,7 @@ fun FotChartPane(
                                     subPlot.left + 4f * density,
                                     subPlot.top + 11f * density,
                                     color,
-                                    8.5f * density * textScale,
+                                    CHART_TEXT_SP * density * textScale,
                                 )
                             }
                         }
@@ -762,7 +765,7 @@ fun FotChartPane(
                             plot.left + 4f,
                             plot.top + 2f,
                             colors.warning,
-                            8f * density * textScale,
+                            CHART_TEXT_SP * density * textScale,
                         )
                     }
                     }
@@ -790,13 +793,13 @@ fun FotChartPane(
                         Text(
                             "${pane.instrumentId} · ${pane.timeframeLabel} · ${pane.chartType.label}",
                             color = colors.textPrimary,
-                            fontSize = 10.sp,
+                            style = FotTheme.tokens.type.caption,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
                             modifier = Modifier.testTag("terminal_pane_header_$paneIndex"),
                         )
                         if (paneIndex == state.activePaneIndex) {
-                            Text("  ACTIVE", color = colors.primary, fontSize = 8.sp, fontWeight = FontWeight.Bold)
+                            Text("  ACTIVE", color = colors.primary, style = FotTheme.tokens.type.caption, fontWeight = FontWeight.Bold)
                         }
                     }
                     Spacer(Modifier.weight(0.001f))
@@ -830,13 +833,13 @@ fun FotChartPane(
                     Text(
                         "$idxLabel  O ${formatPrice(crosshairCandle.open, precision, tickSize)}  H ${formatPrice(crosshairCandle.high, precision, tickSize)}  L ${formatPrice(crosshairCandle.low, precision, tickSize)}  C ${formatPrice(crosshairCandle.close, precision, tickSize)}",
                         color = colors.textPrimary,
-                        fontSize = 9.sp,
+                        style = FotTheme.tokens.type.caption,
                     )
                     if (crosshairIndicators.isNotEmpty()) {
                         Text(
                             crosshairIndicators.joinToString("  ·  ") + "  ·  Bid/Ask: not provided by synthetic feed",
                             color = colors.textSecondary,
-                            fontSize = 8.5.sp,
+                            style = FotTheme.tokens.type.caption,
                         )
                     }
                 }
@@ -1172,7 +1175,7 @@ private fun DrawScope.drawInstitutionalChartLayer(
     tickSize: Double?,
 ) {
     fun style(layerId: String): InstitutionalOverlayStyle? = layer.overlays.firstOrNull { it.layerId == layerId && it.enabled }
-    val labelPx = 8f * density * textScale
+    val labelPx = CHART_TEXT_SP * density * textScale
     clipRect(plot.left, plot.top, plot.right, plot.bottom) {
         // 1. Liquidity heat bands (observed DOM only; nothing drawn when DOM unavailable).
         style("liquidity_heatmap")?.let { st ->
@@ -1195,7 +1198,8 @@ private fun DrawScope.drawInstitutionalChartLayer(
                 val x = geometry.xForAbsoluteIndex(barIndex) ?: continue
                 if (x < plot.left - geometry.barWidth || x > plot.right + geometry.barWidth) continue
                 val halfWidth = (geometry.barWidth * 0.46f).coerceIn(6f * density, 42f * density)
-                val cellHeight = if (detailed) 9f * density else 4f * density
+                // V5 D02: detailed cells are tall enough for 10sp volume text.
+                val cellHeight = if (detailed) 12f * density else 4f * density
                 val maxTotal = cells.maxOfOrNull { it.bidVolume.add(it.askVolume).add(it.delta.abs()).toDouble() }?.coerceAtLeast(1e-9) ?: 1.0
                 cells.forEach { cell: ChartFootprintCell ->
                     val y = geometry.yForPrice(cell.price.toDouble())
@@ -1215,10 +1219,10 @@ private fun DrawScope.drawInstitutionalChartLayer(
                         drawRect(tint.copy(alpha = st.opacity * 0.8f), Offset(x - 1.5f * density, y - cellHeight / 2f), Size(3f * density, cellHeight))
                     }
                     if (detailed && !approximation) {
-                        drawLabel(cell.bidVolume.stripTrailingZeros().toPlainString(), x - halfWidth + 2f * density, y + 3f * density, chart.bid.copy(alpha = 0.95f), 7f * density * textScale)
-                        drawLabel(cell.askVolume.stripTrailingZeros().toPlainString(), x + 2f * density, y + 3f * density, chart.ask.copy(alpha = 0.95f), 7f * density * textScale)
+                        drawLabel(cell.bidVolume.stripTrailingZeros().toPlainString(), x - halfWidth + 2f * density, y + 3f * density, chart.bid.copy(alpha = 0.95f), CHART_TEXT_SP * density * textScale)
+                        drawLabel(cell.askVolume.stripTrailingZeros().toPlainString(), x + 2f * density, y + 3f * density, chart.ask.copy(alpha = 0.95f), CHART_TEXT_SP * density * textScale)
                     } else if (detailed && approximation) {
-                        drawLabel("approx", x - 14f * density, y + 3f * density, colors.textMuted, 6.5f * density * textScale)
+                        drawLabel("approx", x - 14f * density, y + 3f * density, colors.textMuted, CHART_TEXT_SP * density * textScale)
                     }
                 }
             }
@@ -1259,7 +1263,7 @@ private fun DrawScope.drawInstitutionalChartLayer(
                     if (!started) { path.moveTo(x, y); started = true } else path.lineTo(x, y)
                 }
                 if (started) drawPath(path, chart.cvd.copy(alpha = st.opacity * 0.9f), style = Stroke(width = (st.thicknessDp * density).coerceAtLeast(1f), cap = StrokeCap.Round))
-                drawLabel("CVD auto-scaled (side-classified flow)", plot.left + 4f * density, stripTop + 8f * density, chart.cvd.copy(alpha = st.opacity * 0.85f), 7f * density * textScale)
+                drawLabel("CVD auto-scaled (side-classified flow)", plot.left + 4f * density, stripTop + 8f * density, chart.cvd.copy(alpha = st.opacity * 0.85f), CHART_TEXT_SP * density * textScale)
             }
         }
 
@@ -1283,7 +1287,7 @@ private fun DrawScope.drawInstitutionalChartLayer(
                     "SESSION_HIGH", "SESSION_LOW" -> LabelKind.SESSION_LEVEL
                     else -> LabelKind.OTHER
                 }
-                labels.add(levelText.take(32), plot.left + 4f * density, y - 3f * density, color.copy(alpha = alpha).toArgb(), 7.5f * density * textScale, kind, canShiftY = true)
+                labels.add(levelText.take(32), plot.left + 4f * density, y - 3f * density, color.copy(alpha = alpha).toArgb(), CHART_TEXT_SP * density * textScale, kind, canShiftY = true)
             }
         }
 
@@ -1305,7 +1309,7 @@ private fun DrawScope.drawInstitutionalChartLayer(
                 if (y !in plot.top..plot.bottom) return@forEach
                 val w = 6f * density
                 drawRect(colors.warning.copy(alpha = st.opacity * 0.8f), Offset(x - w / 2f, y - w / 2f), Size(w, w), style = Stroke(1.2f * density))
-                drawLabel("PROXY", (x + w).coerceAtMost(plot.right - 36f * density), y + 3f * density, colors.warning.copy(alpha = st.opacity * 0.9f), 6.8f * density * textScale)
+                drawLabel("PROXY", (x + w).coerceAtMost(plot.right - 36f * density), y + 3f * density, colors.warning.copy(alpha = st.opacity * 0.9f), CHART_TEXT_SP * density * textScale)
             }
         }
         style("market_structure")?.let { st ->
@@ -1319,7 +1323,7 @@ private fun DrawScope.drawInstitutionalChartLayer(
                 // C01 (V-03): the engine label is "KIND bull @ 1.08527"; show the kind through EnumLabels and the price at tick precision.
                 val kindToken = marker.label.substringBefore(' ').ifBlank { marker.kind }
                 val text = "${EnumLabels.label(kindToken)} ${if (marker.side == AggressorSide.BUY) "bull" else "bear"} ${formatPrice(marker.price.toDouble(), precision, tickSize)}"
-                labels.add(text, x - 16f * density, y, tint.copy(alpha = st.opacity * 0.9f).toArgb(), 6.8f * density * textScale, LabelKind.STRUCTURE, canShiftY = true)
+                labels.add(text, x - 16f * density, y, tint.copy(alpha = st.opacity * 0.9f).toArgb(), CHART_TEXT_SP * density * textScale, LabelKind.STRUCTURE, canShiftY = true)
             }
         }
     }
@@ -1343,7 +1347,7 @@ private fun DrawScope.drawDrawingObject(
     fun pt(anchor: DrawingAnchor): Offset = Offset(mapper.xForAnchor(anchor.timeMs), mapper.yForPrice(anchor.price))
     fun label(text: String, at: Offset, tint: Color = color) {
         if (text.isBlank()) return
-        drawLabel(text, at.x + 4f * density, at.y - 4f * density, tint, 9f * density * textScale)
+        drawLabel(text, at.x + 4f * density, at.y - 4f * density, tint, CHART_TEXT_SP * density * textScale)
     }
     val a = obj.anchors.getOrNull(0)?.let(::pt)
     val b = obj.anchors.getOrNull(1)?.let(::pt)
@@ -1406,7 +1410,7 @@ private fun DrawScope.drawDrawingObject(
                 val price = obj.anchors[0].price + (obj.anchors[1].price - obj.anchors[0].price) * level
                 val y = geometry.yForPrice(price)
                 drawLine(color.copy(alpha = 0.85f), Offset(left, y), Offset(extendRight, y), strokeWidth = 1f)
-                drawLabel("${fixed(level, 3)}  ${formatPrice(price, precision, tickSize)}", left + 3f * density, y - 2f * density, color, 8f * density * textScale)
+                drawLabel("${fixed(level, 3)}  ${formatPrice(price, precision, tickSize)}", left + 3f * density, y - 2f * density, color, CHART_TEXT_SP * density * textScale)
             }
             label(obj.label, Offset(left, min(a.y, b.y)))
         }
@@ -1438,7 +1442,7 @@ private fun DrawScope.drawDrawingObject(
             drawLine(colors.bull, Offset(left, c.y), Offset(rightEdge, c.y), strokeWidth = 1f, pathEffect = dashed())
             val reward = abs(c.y - a.y)
             val risk = abs(b.y - a.y).coerceAtLeast(1f)
-            drawLabel("${if (longSide) "LONG" else "SHORT"} R:R ${fixed((reward / risk).toDouble(), 2)}", left + 4f * density, a.y - 4f * density, colors.textPrimary, 8.5f * density * textScale)
+            drawLabel("${if (longSide) "LONG" else "SHORT"} R:R ${fixed((reward / risk).toDouble(), 2)}", left + 4f * density, a.y - 4f * density, colors.textPrimary, CHART_TEXT_SP * density * textScale)
             label(obj.label, Offset(left, min(riskRectTop, rewardRectTop)))
         }
         DrawingTool.MEASUREMENT -> if (a != null && b != null) {
@@ -1446,7 +1450,7 @@ private fun DrawScope.drawDrawingObject(
             val delta = obj.anchors[1].price - obj.anchors[0].price
             val pct = if (obj.anchors[0].price != 0.0) delta / obj.anchors[0].price * 100.0 else 0.0
             val bars = (obj.anchors[1].timeMs - obj.anchors[0].timeMs) / 3_600_000L
-            drawLabel("Δ ${formatPrice(delta, precision, tickSize)} (${fixed(pct, 2)}%) · ${abs(bars)}h", min(a.x, b.x), min(a.y, b.y) - 6f * density, colors.textPrimary, 8.5f * density * textScale)
+            drawLabel("Δ ${formatPrice(delta, precision, tickSize)} (${fixed(pct, 2)}%) · ${abs(bars)}h", min(a.x, b.x), min(a.y, b.y) - 6f * density, colors.textPrimary, CHART_TEXT_SP * density * textScale)
         }
     }
 
@@ -1478,13 +1482,13 @@ private fun ChartTableAlternative(
         Text(
             "Chart table alternative · ${pane.instrumentId} ${pane.timeframeLabel} · Synthetic demo data (not live)",
             color = colors.textPrimary,
-            fontSize = 11.sp,
+            style = FotTheme.tokens.type.caption,
             fontWeight = FontWeight.SemiBold,
         )
         Text(
             "Time (UTC)   O / H / L / C${if (firstIndicator != null) "   ${firstIndicator.result.name}" else ""}",
             color = colors.textMuted,
-            fontSize = 9.sp,
+            style = FotTheme.tokens.type.caption,
             modifier = Modifier.padding(top = 4.dp, bottom = 2.dp),
         )
         last.forEachIndexed { i, c ->
@@ -1495,7 +1499,7 @@ private fun ChartTableAlternative(
                     "${formatPrice(c.open, precision, tickSize)} / ${formatPrice(c.high, precision, tickSize)} / ${formatPrice(c.low, precision, tickSize)} / ${formatPrice(c.close, precision, tickSize)}" +
                     (if (ind != null) "   ${fixed(ind, 2)}" else ""),
                 color = if (c.close >= c.open) colors.bull else colors.bear,
-                fontSize = 8.8.sp,
+                style = FotTheme.tokens.type.caption,
                 modifier = Modifier.testTag("terminal_table_row_$i"),
             )
         }

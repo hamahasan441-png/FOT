@@ -28,7 +28,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.fot.core.charts.orderflow.OrderFlowAvailability
 import com.fot.core.charts.template.ChartLayers
 import com.fot.core.designsystem.components.FotBadge
@@ -100,7 +99,7 @@ fun TerminalPanelHost(
             Text(
                 panelLabel(panelId),
                 color = colors.textPrimary,
-                fontSize = 12.sp,
+                style = FotTheme.tokens.type.label,
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.weight(1f),
             )
@@ -132,7 +131,7 @@ fun TerminalPanelHost(
                 "VIRTUAL_POSITIONS" -> VirtualPositionsPanel(onOpenCanonical)
                 "RISK_MONITOR" -> RiskMonitorPanel(controller, onOpenCanonical)
                 "MARKET_EVENTS" -> MarketEventsPanel(controller)
-                else -> Text("Panel not available.", color = colors.textMuted, fontSize = 10.sp)
+                else -> Text("Panel not available.", color = colors.textMuted, style = FotTheme.tokens.type.caption)
             }
         }
     }
@@ -153,11 +152,11 @@ private fun WatchlistPanel(controller: TerminalController) {
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text(instrument.symbol, color = colors.textPrimary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    Text(instrument.symbol, color = colors.textPrimary, style = FotTheme.tokens.type.caption, fontWeight = FontWeight.SemiBold)
                     Text(
                         "${instrument.assetClass.label} · ${instrument.displayName}",
                         color = colors.textMuted,
-                        fontSize = 8.5.sp,
+                        style = FotTheme.tokens.type.caption,
                         maxLines = 1,
                     )
                 }
@@ -165,13 +164,13 @@ private fun WatchlistPanel(controller: TerminalController) {
                     Text(
                         String.format(Locale.US, "%.${instrument.pricePrecision}f", row.quote.last),
                         color = colors.textPrimary,
-                        fontSize = 11.sp,
+                        style = FotTheme.tokens.type.caption,
                         fontWeight = FontWeight.SemiBold,
                     )
                     Text(
                         "${if (row.quote.changePercent >= 0) "+" else ""}${String.format(Locale.US, "%.2f", row.quote.changePercent)}%",
                         color = if (row.quote.changePercent >= 0) FotTheme.tokens.chart.upCandle else FotTheme.tokens.chart.downCandle,
-                        fontSize = 9.sp,
+                        style = FotTheme.tokens.type.caption,
                     )
                 }
                 Spacer(Modifier.width(6.dp))
@@ -209,11 +208,11 @@ private fun IndicatorsPanel(controller: TerminalController) {
         TerminalCard(modifier = Modifier.fillMaxWidth().testTag("indicator_active_${cfg.indicatorId}"), padding = 8.dp) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text(cfg.label.ifBlank { meta?.name ?: cfg.indicatorId }, color = colors.textPrimary, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold)
+                    Text(cfg.label.ifBlank { meta?.name ?: cfg.indicatorId }, color = colors.textPrimary, style = FotTheme.tokens.type.caption, fontWeight = FontWeight.SemiBold)
                     Text(
                         "${cfg.indicatorId} · v${meta?.calculationVersion ?: "?"} · warm-up ${meta?.warmUpBars ?: 0} bars",
                         color = colors.textMuted,
-                        fontSize = 8.5.sp,
+                        style = FotTheme.tokens.type.caption,
                     )
                 }
                 FotFilterChip(
@@ -234,7 +233,7 @@ private fun IndicatorsPanel(controller: TerminalController) {
             meta?.params?.forEach { spec ->
                 val value = cfg.params[spec.key] ?: spec.defaultValue
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 2.dp)) {
-                    Text("${spec.label}: ${if (spec.integerOnly) value.toInt().toString() else "%.2f".format(Locale.US, value)}", color = colors.textSecondary, fontSize = 9.5.sp, modifier = Modifier.weight(1f))
+                    Text("${spec.label}: ${if (spec.integerOnly) value.toInt().toString() else "%.2f".format(Locale.US, value)}", color = colors.textSecondary, style = FotTheme.tokens.type.caption, modifier = Modifier.weight(1f))
                     FotButton(
                         text = "−",
                         onClick = { controller.updateIndicatorParam(cfg.indicatorId, spec.key, value - spec.step) },
@@ -253,7 +252,7 @@ private fun IndicatorsPanel(controller: TerminalController) {
                 }
             }
             controller.indicatorResult(pane, cfg)?.warnings?.takeIf { it.isNotEmpty() }?.let { warnings ->
-                Text(warnings.joinToString(" · "), color = colors.warning, fontSize = 8.5.sp, modifier = Modifier.padding(top = 2.dp))
+                Text(warnings.joinToString(" · "), color = colors.warning, style = FotTheme.tokens.type.caption, modifier = Modifier.padding(top = 2.dp))
             }
         }
     }
@@ -292,8 +291,8 @@ private fun IndicatorsPanel(controller: TerminalController) {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(Modifier.weight(1f)) {
-                    Text(meta.name, color = colors.textPrimary, fontSize = 9.5.sp)
-                    Text("${meta.id} · ${meta.category.name.lowercase()} · warm-up ${meta.warmUpBars} · ${meta.pane.name.lowercase().replace('_', ' ')}", color = colors.textMuted, fontSize = 8.sp)
+                    Text(meta.name, color = colors.textPrimary, style = FotTheme.tokens.type.caption)
+                    Text("${meta.id} · ${meta.category.name.lowercase()} · warm-up ${meta.warmUpBars} · ${meta.pane.name.lowercase().replace('_', ' ')}", color = colors.textMuted, style = FotTheme.tokens.type.caption)
                 }
                 FotButton(
                     text = if (added) "Added" else "Add",
@@ -328,10 +327,10 @@ private fun StrategiesPanel(controller: TerminalController, onOpenStrategyBuilde
         }
     }
     TerminalCard(modifier = Modifier.fillMaxWidth().testTag("strategy_selected_card"), padding = 8.dp) {
-        Text("${selected.name} · v${selected.version}", color = colors.textPrimary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-        Text("${selected.category.name} · lifecycle ${selected.lifecycle.name} · ${selected.supportedAssetClasses.joinToString { it.label }} · ${selected.supportedTimeframes.joinToString { it.label }}", color = colors.textSecondary, fontSize = 8.5.sp)
-        Text(selected.description, color = colors.textSecondary, fontSize = 9.sp, modifier = Modifier.padding(top = 2.dp))
-        Text("Weaknesses: ${selected.knownWeaknesses.take(2).joinToString("; ").ifBlank { "documented in catalog" }}", color = colors.textMuted, fontSize = 8.5.sp, modifier = Modifier.padding(top = 2.dp))
+        Text("${selected.name} · v${selected.version}", color = colors.textPrimary, style = FotTheme.tokens.type.caption, fontWeight = FontWeight.SemiBold)
+        Text("${selected.category.name} · lifecycle ${selected.lifecycle.name} · ${selected.supportedAssetClasses.joinToString { it.label }} · ${selected.supportedTimeframes.joinToString { it.label }}", color = colors.textSecondary, style = FotTheme.tokens.type.caption)
+        Text(selected.description, color = colors.textSecondary, style = FotTheme.tokens.type.caption, modifier = Modifier.padding(top = 2.dp))
+        Text("Weaknesses: ${selected.knownWeaknesses.take(2).joinToString("; ").ifBlank { "documented in catalog" }}", color = colors.textMuted, style = FotTheme.tokens.type.caption, modifier = Modifier.padding(top = 2.dp))
     }
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
         FotButton(
@@ -355,13 +354,13 @@ private fun StrategiesPanel(controller: TerminalController, onOpenStrategyBuilde
             testTag = "terminal_open_strategy_builder",
         )
     }
-    controller.strategyError?.let { Text(it, color = colors.warning, fontSize = 9.sp) }
+    controller.strategyError?.let { Text(it, color = colors.warning, style = FotTheme.tokens.type.caption) }
     controller.backtest?.let { result ->
         val report = result.report
         TerminalCard(modifier = Modifier.fillMaxWidth().testTag("terminal_backtest_result"), padding = 8.dp, borderColor = colors.borderSubtle) {
-            Text("Backtest · ${result.strategy.name} · ${result.symbol} ${result.timeframeLabel}", color = colors.textPrimary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
-            Text("Status ${report.status.name} · engine ${report.engineVersion} · look-ahead guard ${if (report.lookAheadGuard) "on" else "off"} · synthetic research only", color = colors.textMuted, fontSize = 8.5.sp)
-            if (report.errors.isNotEmpty()) Text(report.errors.joinToString("; "), color = colors.warning, fontSize = 9.sp)
+            Text("Backtest · ${result.strategy.name} · ${result.symbol} ${result.timeframeLabel}", color = colors.textPrimary, style = FotTheme.tokens.type.caption, fontWeight = FontWeight.SemiBold)
+            Text("Status ${report.status.name} · engine ${report.engineVersion} · look-ahead guard ${if (report.lookAheadGuard) "on" else "off"} · synthetic research only", color = colors.textMuted, style = FotTheme.tokens.type.caption)
+            if (report.errors.isNotEmpty()) Text(report.errors.joinToString("; "), color = colors.warning, style = FotTheme.tokens.type.caption)
             report.metrics?.let { m ->
                 val winRate = m.winRatePct?.let { String.format(Locale.US, "%.1f%%", it) } ?: "n/a"
                 val pf = m.profitFactor?.let { String.format(Locale.US, "%.2f", it) } ?: "n/a"
@@ -369,22 +368,22 @@ private fun StrategiesPanel(controller: TerminalController, onOpenStrategyBuilde
                 Text(
                     "Return ${String.format(Locale.US, "%.2f%%", m.totalReturnPct)} · Max DD ${String.format(Locale.US, "%.2f%%", m.maxDrawdownPct)} · Win rate $winRate (n=${m.tradeCount}) · PF $pf · Expectancy $exp · Sample ${m.sampleSize} bars",
                     color = colors.textSecondary,
-                    fontSize = 9.sp,
+                    style = FotTheme.tokens.type.caption,
                     modifier = Modifier.padding(top = 2.dp),
                 )
             }
-            Text(report.note, color = colors.textMuted, fontSize = 8.5.sp, modifier = Modifier.padding(top = 2.dp))
+            Text(report.note, color = colors.textMuted, style = FotTheme.tokens.type.caption, modifier = Modifier.padding(top = 2.dp))
         }
     }
     controller.walkForward?.let { wf ->
         TerminalCard(modifier = Modifier.fillMaxWidth().testTag("terminal_walkforward_result"), padding = 8.dp) {
-            Text("Walk-forward · ${wf.windows.size} windows · evaluated ${wf.aggregate.evaluatedWindows}", color = colors.textPrimary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+            Text("Walk-forward · ${wf.windows.size} windows · evaluated ${wf.aggregate.evaluatedWindows}", color = colors.textPrimary, style = FotTheme.tokens.type.caption, fontWeight = FontWeight.SemiBold)
             Text(
                 "OOS trades ${wf.aggregate.totalOutOfSampleTrades} · compounded OOS return ${wf.aggregate.compoundedOutOfSampleReturnPct?.let { String.format(Locale.US, "%.2f%%", it) } ?: "n/a"} · worst OOS DD ${wf.aggregate.worstOutOfSampleDrawdownPct?.let { String.format(Locale.US, "%.2f%%", it) } ?: "n/a"}",
                 color = colors.textSecondary,
-                fontSize = 9.sp,
+                style = FotTheme.tokens.type.caption,
             )
-            Text(wf.aggregate.note, color = colors.textMuted, fontSize = 8.5.sp)
+            Text(wf.aggregate.note, color = colors.textMuted, style = FotTheme.tokens.type.caption)
         }
     }
     if (controller.backtestHistory.isNotEmpty()) {
@@ -393,13 +392,13 @@ private fun StrategiesPanel(controller: TerminalController, onOpenStrategyBuilde
             val m = result.report.metrics
             Row(Modifier.fillMaxWidth().padding(vertical = 1.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("${result.strategy.name} v${result.strategy.version}", color = colors.textPrimary, fontSize = 9.sp)
-                    Text("${result.symbol} ${result.timeframeLabel} · ${result.strategy.lifecycle.name} · ${result.report.status.name}", color = colors.textMuted, fontSize = 8.sp)
+                    Text("${result.strategy.name} v${result.strategy.version}", color = colors.textPrimary, style = FotTheme.tokens.type.caption)
+                    Text("${result.symbol} ${result.timeframeLabel} · ${result.strategy.lifecycle.name} · ${result.report.status.name}", color = colors.textMuted, style = FotTheme.tokens.type.caption)
                 }
                 Text(
                     m?.let { "Ret ${String.format(Locale.US, "%.2f%%", it.totalReturnPct)} · ${it.tradeCount} trades" } ?: "no metrics",
                     color = colors.textSecondary,
-                    fontSize = 8.5.sp,
+                    style = FotTheme.tokens.type.caption,
                 )
             }
         }
@@ -428,17 +427,17 @@ private fun SmcPanel(controller: TerminalController) {
     evidence.forEach { ev ->
         TerminalCard(modifier = Modifier.fillMaxWidth().testTag("smc_event_${ev.id}"), padding = 8.dp) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(ev.kind.label, color = colors.textPrimary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                Text(ev.kind.label, color = colors.textPrimary, style = FotTheme.tokens.type.caption, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                 FotBadge(
                     text = "${ev.direction.name} · ${ev.status.name}",
                     tone = if (ev.direction.name == "LONG") FotTone.BULL else FotTone.BEAR,
                 )
             }
-            Text("TF note: ${ev.timeframeNote} · bars ${ev.fromIndex + 1}–${ev.toIndex + 1} · zone ${"%.5f".format(Locale.US, ev.zone.low)}–${"%.5f".format(Locale.US, ev.zone.high)}", color = colors.textSecondary, fontSize = 8.5.sp)
-            Text("Rule ${ev.ruleId}: ${ev.ruleText}", color = colors.textSecondary, fontSize = 8.5.sp, modifier = Modifier.padding(top = 2.dp))
-            Text("Confirmation: ${ev.status.label} · Invalidation: ${ev.invalidationPrice?.let { "%.5f".format(Locale.US, it) } ?: "rule-defined"}", color = colors.textMuted, fontSize = 8.5.sp)
-            ev.evidence.take(3).forEach { line -> Text("• $line", color = colors.textMuted, fontSize = 8.5.sp) }
-            if (ev.isHeuristic) Text("Heuristic detection · subjective: ${ev.subjective}", color = colors.warning, fontSize = 8.sp)
+            Text("TF note: ${ev.timeframeNote} · bars ${ev.fromIndex + 1}–${ev.toIndex + 1} · zone ${"%.5f".format(Locale.US, ev.zone.low)}–${"%.5f".format(Locale.US, ev.zone.high)}", color = colors.textSecondary, style = FotTheme.tokens.type.caption)
+            Text("Rule ${ev.ruleId}: ${ev.ruleText}", color = colors.textSecondary, style = FotTheme.tokens.type.caption, modifier = Modifier.padding(top = 2.dp))
+            Text("Confirmation: ${ev.status.label} · Invalidation: ${ev.invalidationPrice?.let { "%.5f".format(Locale.US, it) } ?: "rule-defined"}", color = colors.textMuted, style = FotTheme.tokens.type.caption)
+            ev.evidence.take(3).forEach { line -> Text("• $line", color = colors.textMuted, style = FotTheme.tokens.type.caption) }
+            if (ev.isHeuristic) Text("Heuristic detection · subjective: ${ev.subjective}", color = colors.warning, style = FotTheme.tokens.type.caption)
         }
     }
 }
@@ -452,33 +451,33 @@ private fun AiPanel(controller: TerminalController) {
     FotText("Deterministic local rules (no AI model, no external provider). Structured output validated before display; Risk Engine keeps veto authority. Not live-actionable.", color = FotTheme.tokens.colors.textMuted, style = FotTheme.tokens.type.caption)
     TerminalCard(modifier = Modifier.fillMaxWidth().testTag("ai_final_decision_card"), padding = 8.dp, borderColor = colors.borderSubtle) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Final decision", color = colors.textSecondary, fontSize = 9.sp, modifier = Modifier.weight(1f))
+            Text("Final decision", color = colors.textSecondary, style = FotTheme.tokens.type.caption, modifier = Modifier.weight(1f))
             FotBadge(text = analysis.finalDecision.name, tone = FotTone.WARNING, modifier = Modifier.testTag("ai_final_decision"))
         }
-        Text(analysis.finalDecisionReason, color = colors.textPrimary, fontSize = 9.5.sp, modifier = Modifier.padding(top = 2.dp))
-        Text("Risk verdict: ${analysis.riskDecision.verdict.name} (policy ${analysis.riskDecision.policyVersion}) · ${analysis.riskDecision.reasons.joinToString("; ").take(160)}", color = colors.textSecondary, fontSize = 8.5.sp, modifier = Modifier.padding(top = 2.dp))
-        Text("Live-actionable: ${analysis.actionableForLiveTrading} · Regime: ${analysis.regime} (${analysis.regimeConfidenceLabel})", color = colors.textMuted, fontSize = 8.5.sp)
+        Text(analysis.finalDecisionReason, color = colors.textPrimary, style = FotTheme.tokens.type.caption, modifier = Modifier.padding(top = 2.dp))
+        Text("Risk verdict: ${analysis.riskDecision.verdict.name} (policy ${analysis.riskDecision.policyVersion}) · ${analysis.riskDecision.reasons.joinToString("; ").take(160)}", color = colors.textSecondary, style = FotTheme.tokens.type.caption, modifier = Modifier.padding(top = 2.dp))
+        Text("Live-actionable: ${analysis.actionableForLiveTrading} · Regime: ${analysis.regime} (${analysis.regimeConfidenceLabel})", color = colors.textMuted, style = FotTheme.tokens.type.caption)
     }
     TerminalCard(modifier = Modifier.fillMaxWidth().testTag("ai_provenance_card"), padding = 8.dp) {
-        Text("Traceability", color = colors.textPrimary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
-        Text("Analysis ID: ${prov.analysisId}", color = colors.textSecondary, fontSize = 8.5.sp)
-        Text("Engine: ${prov.engineId} v${prov.engineVersion} · ${prov.providerLabel}", color = colors.textSecondary, fontSize = 8.5.sp)
-        Text("AI model output: ${prov.isAiModelOutput} · Synthetic input: ${prov.isSyntheticInput} · Feed: ${prov.feedId}", color = colors.textSecondary, fontSize = 8.5.sp)
-        Text("Symbol ${prov.instrumentSymbol} · ${prov.timeframeLabel} · bars ${prov.candleStartIndex + 1}–${prov.candleEndIndex + 1} · generated ${com.fot.core.marketdata.MarketDataService.formatUtc(prov.generatedAtEpochMs)}", color = colors.textMuted, fontSize = 8.5.sp)
+        Text("Traceability", color = colors.textPrimary, style = FotTheme.tokens.type.caption, fontWeight = FontWeight.SemiBold)
+        Text("Analysis ID: ${prov.analysisId}", color = colors.textSecondary, style = FotTheme.tokens.type.caption)
+        Text("Engine: ${prov.engineId} v${prov.engineVersion} · ${prov.providerLabel}", color = colors.textSecondary, style = FotTheme.tokens.type.caption)
+        Text("AI model output: ${prov.isAiModelOutput} · Synthetic input: ${prov.isSyntheticInput} · Feed: ${prov.feedId}", color = colors.textSecondary, style = FotTheme.tokens.type.caption)
+        Text("Symbol ${prov.instrumentSymbol} · ${prov.timeframeLabel} · bars ${prov.candleStartIndex + 1}–${prov.candleEndIndex + 1} · generated ${com.fot.core.marketdata.MarketDataService.formatUtc(prov.generatedAtEpochMs)}", color = colors.textMuted, style = FotTheme.tokens.type.caption)
     }
     TerminalCard(modifier = Modifier.fillMaxWidth().padding(top = 0.dp), padding = 8.dp) {
-        Text("Confidence separation", color = colors.textPrimary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+        Text("Confidence separation", color = colors.textPrimary, style = FotTheme.tokens.type.caption, fontWeight = FontWeight.SemiBold)
         val c = analysis.confidence
         Text(
             "Pattern ${c.patternConfidence?.let { "%.0f".format(Locale.US, it) } ?: "n/a"} · Directional ${c.directionalConfidence?.let { "%.0f".format(Locale.US, it) } ?: "n/a"} · Setup quality ${c.setupQuality?.let { "%.0f".format(Locale.US, it) } ?: "n/a"} · Data quality ${"%.0f".format(Locale.US, c.dataQuality)} · Model confidence ${c.modelConfidence?.let { "%.0f".format(Locale.US, it) } ?: "n/a (no AI model)"}",
             color = colors.textSecondary,
-            fontSize = 8.5.sp,
+            style = FotTheme.tokens.type.caption,
         )
         Text(
             c.estimatedWinProbability?.let { "Win probability ${"%.1f%%".format(Locale.US, it.value * 100)} (n=${it.sampleSize}, interval ${it.lowerBound}–${it.upperBound}, ref ${it.calibrationEvidenceRef})" }
                 ?: "Estimated win probability: not displayed — no calibration evidence. Confidence is not win probability.",
             color = colors.warning,
-            fontSize = 8.5.sp,
+            style = FotTheme.tokens.type.caption,
             modifier = Modifier.testTag("ai_win_probability"),
         )
     }
@@ -486,22 +485,22 @@ private fun AiPanel(controller: TerminalController) {
     analysis.hypotheses.forEach { scenario ->
         TerminalCard(modifier = Modifier.fillMaxWidth().testTag("ai_scenario_${scenario.kind.name}"), padding = 8.dp) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(scenario.kind.label, color = colors.textPrimary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                Text(scenario.kind.label, color = colors.textPrimary, style = FotTheme.tokens.type.caption, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                 if (analysis.selectedScenarioKind == scenario.kind) FotBadge(text = "SELECTED", tone = FotTone.INFO)
                 if (scenario.noTradeRecommended) {
                     Spacer(Modifier.width(4.dp))
                     FotBadge(text = "NO-TRADE", tone = FotTone.WARNING)
                 }
             }
-            Text(scenario.thesis, color = colors.textSecondary, fontSize = 9.sp, modifier = Modifier.padding(top = 2.dp))
-            Text("Supporting ${scenario.supportingEvidenceIds.size} · Contradicting ${scenario.contradictingEvidenceIds.size} · Directional confidence ${scenario.directionalConfidence?.let { "%.0f".format(Locale.US, it) } ?: "n/a"} · Setup quality ${scenario.setupQuality?.let { "%.0f".format(Locale.US, it) } ?: "n/a"}", color = colors.textMuted, fontSize = 8.5.sp)
-            scenario.entryZone?.let { zone -> Text("Entry zone ${"%.5f".format(Locale.US, zone.lower)}–${"%.5f".format(Locale.US, zone.upper)}", color = colors.textSecondary, fontSize = 8.5.sp) }
+            Text(scenario.thesis, color = colors.textSecondary, style = FotTheme.tokens.type.caption, modifier = Modifier.padding(top = 2.dp))
+            Text("Supporting ${scenario.supportingEvidenceIds.size} · Contradicting ${scenario.contradictingEvidenceIds.size} · Directional confidence ${scenario.directionalConfidence?.let { "%.0f".format(Locale.US, it) } ?: "n/a"} · Setup quality ${scenario.setupQuality?.let { "%.0f".format(Locale.US, it) } ?: "n/a"}", color = colors.textMuted, style = FotTheme.tokens.type.caption)
+            scenario.entryZone?.let { zone -> Text("Entry zone ${"%.5f".format(Locale.US, zone.lower)}–${"%.5f".format(Locale.US, zone.upper)}", color = colors.textSecondary, style = FotTheme.tokens.type.caption) }
             if (scenario.stopLoss != null || scenario.takeProfitZones.isNotEmpty()) {
-                Text("Stop ${scenario.stopLoss?.let { "%.5f".format(Locale.US, it) } ?: "n/a"} · Targets ${scenario.takeProfitZones.joinToString { "${"%.5f".format(Locale.US, it.lower)}–${"%.5f".format(Locale.US, it.upper)}" }.ifBlank { "none" }} · ${scenario.riskRewardNote}", color = colors.textSecondary, fontSize = 8.5.sp)
+                Text("Stop ${scenario.stopLoss?.let { "%.5f".format(Locale.US, it) } ?: "n/a"} · Targets ${scenario.takeProfitZones.joinToString { "${"%.5f".format(Locale.US, it.lower)}–${"%.5f".format(Locale.US, it.upper)}" }.ifBlank { "none" }} · ${scenario.riskRewardNote}", color = colors.textSecondary, style = FotTheme.tokens.type.caption)
             }
-            Text("Invalidation: ${scenario.invalidation.description}", color = colors.textMuted, fontSize = 8.5.sp)
+            Text("Invalidation: ${scenario.invalidation.description}", color = colors.textMuted, style = FotTheme.tokens.type.caption)
             if (scenario.triggerConditions.isNotEmpty()) {
-                Text("Triggers: ${scenario.triggerConditions.joinToString("; ")}", color = colors.textMuted, fontSize = 8.5.sp)
+                Text("Triggers: ${scenario.triggerConditions.joinToString("; ")}", color = colors.textMuted, style = FotTheme.tokens.type.caption)
             }
         }
     }
@@ -524,16 +523,16 @@ private fun AiPanel(controller: TerminalController) {
     FotSectionHeader(title = "Evidence (${analysis.evidence.size})", eyebrow = "TRACEABLE CLAIMS")
     analysis.evidence.take(12).forEach { ev ->
         Column(Modifier.fillMaxWidth().padding(vertical = 1.dp)) {
-            Text("[${ev.kind.name}] ${ev.claim.take(150)}", color = colors.textSecondary, fontSize = 8.5.sp)
-            Text("${ev.roleId.name} · candles ${ev.candleIndices.take(4).joinToString(",")} · levels ${ev.priceLevels.take(3).joinToString { "%.5f".format(Locale.US, it) }}", color = colors.textMuted, fontSize = 8.sp)
+            Text("[${ev.kind.name}] ${ev.claim.take(150)}", color = colors.textSecondary, style = FotTheme.tokens.type.caption)
+            Text("${ev.roleId.name} · candles ${ev.candleIndices.take(4).joinToString(",")} · levels ${ev.priceLevels.take(3).joinToString { "%.5f".format(Locale.US, it) }}", color = colors.textMuted, style = FotTheme.tokens.type.caption)
         }
     }
     FotSectionHeader(title = "Role runs (${analysis.roleRuns.size}/17)", eyebrow = "BOUNDED ROLES")
     analysis.roleRuns.forEach { run ->
-        Text("${run.roleId.name}: ${run.status.label}", color = if (run.status.name == "RAN_RULES") colors.textSecondary else colors.warning, fontSize = 8.sp)
+        Text("${run.roleId.name}: ${run.status.label}", color = if (run.status.name == "RAN_RULES") colors.textSecondary else colors.warning, style = FotTheme.tokens.type.caption)
     }
     if (analysis.warnings.isNotEmpty()) {
-        Text("Warnings: ${analysis.warnings.joinToString(" · ").take(200)}", color = colors.warning, fontSize = 8.5.sp, modifier = Modifier.padding(top = 2.dp))
+        Text("Warnings: ${analysis.warnings.joinToString(" · ").take(200)}", color = colors.warning, style = FotTheme.tokens.type.caption, modifier = Modifier.padding(top = 2.dp))
     }
 }
 
@@ -550,15 +549,15 @@ private fun OrderFlowPanel(controller: TerminalController) {
     FotBadge(text = snapshot.volumeSemanticsLabel, tone = FotTone.WARNING)
     snapshot.profile?.let { profile ->
         TerminalCard(modifier = Modifier.fillMaxWidth().testTag("orderflow_profile_card"), padding = 8.dp) {
-            Text("Volume Profile (${profile.bins.size} bins · ${"%.0f%%".format(Locale.US, profile.valueAreaPercent)} value area)", color = colors.textPrimary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
-            Text("POC ${profile.pointOfControl?.let { "%.5f".format(Locale.US, it) } ?: "n/a"} · VAH ${profile.valueAreaHigh?.let { "%.5f".format(Locale.US, it) } ?: "n/a"} · VAL ${profile.valueAreaLow?.let { "%.5f".format(Locale.US, it) } ?: "n/a"} · Total volume ${String.format(Locale.US, "%.0f", profile.totalVolume)}", color = colors.textSecondary, fontSize = 8.5.sp)
-            Text("OHLCV approximation from synthetic fixture volume — not exchange volume, not tick delta.", color = colors.textMuted, fontSize = 8.sp)
+            Text("Volume Profile (${profile.bins.size} bins · ${"%.0f%%".format(Locale.US, profile.valueAreaPercent)} value area)", color = colors.textPrimary, style = FotTheme.tokens.type.caption, fontWeight = FontWeight.SemiBold)
+            Text("POC ${profile.pointOfControl?.let { "%.5f".format(Locale.US, it) } ?: "n/a"} · VAH ${profile.valueAreaHigh?.let { "%.5f".format(Locale.US, it) } ?: "n/a"} · VAL ${profile.valueAreaLow?.let { "%.5f".format(Locale.US, it) } ?: "n/a"} · Total volume ${String.format(Locale.US, "%.0f", profile.totalVolume)}", color = colors.textSecondary, style = FotTheme.tokens.type.caption)
+            Text("OHLCV approximation from synthetic fixture volume — not exchange volume, not tick delta.", color = colors.textMuted, style = FotTheme.tokens.type.caption)
         }
     }
     snapshot.sessions.lastOrNull()?.let { session ->
         TerminalCard(modifier = Modifier.fillMaxWidth(), padding = 8.dp) {
-            Text("Latest session profile · ${session.sessionLabel}", color = colors.textPrimary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
-            Text("POC ${session.profile.pointOfControl?.let { "%.5f".format(Locale.US, it) } ?: "n/a"} · VAH ${session.profile.valueAreaHigh?.let { "%.5f".format(Locale.US, it) } ?: "n/a"} · VAL ${session.profile.valueAreaLow?.let { "%.5f".format(Locale.US, it) } ?: "n/a"} · ${snapshot.sessions.size} sessions computed", color = colors.textSecondary, fontSize = 8.5.sp)
+            Text("Latest session profile · ${session.sessionLabel}", color = colors.textPrimary, style = FotTheme.tokens.type.caption, fontWeight = FontWeight.SemiBold)
+            Text("POC ${session.profile.pointOfControl?.let { "%.5f".format(Locale.US, it) } ?: "n/a"} · VAH ${session.profile.valueAreaHigh?.let { "%.5f".format(Locale.US, it) } ?: "n/a"} · VAL ${session.profile.valueAreaLow?.let { "%.5f".format(Locale.US, it) } ?: "n/a"} · ${snapshot.sessions.size} sessions computed", color = colors.textSecondary, style = FotTheme.tokens.type.caption)
         }
     }
     FotSectionHeader(title = "Capability matrix", eyebrow = "DATA-CAPABILITY HONEST")
@@ -579,8 +578,8 @@ private fun OrderFlowPanel(controller: TerminalController) {
             )
             Spacer(Modifier.width(6.dp))
             Column(Modifier.weight(1f)) {
-                Text(cap.title, color = if (available) colors.textPrimary else colors.textSecondary, fontSize = 9.5.sp)
-                Text(cap.note, color = colors.textMuted, fontSize = 8.sp)
+                Text(cap.title, color = if (available) colors.textPrimary else colors.textSecondary, style = FotTheme.tokens.type.caption)
+                Text(cap.note, color = colors.textMuted, style = FotTheme.tokens.type.caption)
             }
         }
     }
@@ -598,18 +597,18 @@ private fun TradePlanningPanel(controller: TerminalController, onOpenCanonical: 
         FotText("No selected long/short scenario: the final decision is ${analysis.finalDecision.name}. Waiting is preferable when evidence is insufficient.", color = FotTheme.tokens.colors.textMuted, style = FotTheme.tokens.type.caption)
     } else {
         TerminalCard(modifier = Modifier.fillMaxWidth().testTag("terminal_trade_plan_levels"), padding = 8.dp) {
-            Text("${scenario.kind.label} · ${scenario.thesis.take(120)}", color = colors.textPrimary, fontSize = 9.5.sp, fontWeight = FontWeight.SemiBold)
-            Text("Entry zone: ${scenario.entryZone?.let { "${"%.5f".format(Locale.US, it.lower)}–${"%.5f".format(Locale.US, it.upper)}" } ?: "n/a"}", color = colors.textSecondary, fontSize = 9.sp)
-            Text("Stop loss: ${scenario.stopLoss?.let { "%.5f".format(Locale.US, it) } ?: "n/a"} · Invalidation: ${scenario.invalidation.description}", color = colors.negative, fontSize = 9.sp)
+            Text("${scenario.kind.label} · ${scenario.thesis.take(120)}", color = colors.textPrimary, style = FotTheme.tokens.type.caption, fontWeight = FontWeight.SemiBold)
+            Text("Entry zone: ${scenario.entryZone?.let { "${"%.5f".format(Locale.US, it.lower)}–${"%.5f".format(Locale.US, it.upper)}" } ?: "n/a"}", color = colors.textSecondary, style = FotTheme.tokens.type.caption)
+            Text("Stop loss: ${scenario.stopLoss?.let { "%.5f".format(Locale.US, it) } ?: "n/a"} · Invalidation: ${scenario.invalidation.description}", color = colors.negative, style = FotTheme.tokens.type.caption)
             scenario.takeProfitZones.forEach { zone ->
-                Text("Take profit: ${"%.5f".format(Locale.US, zone.lower)}–${"%.5f".format(Locale.US, zone.upper)}", color = colors.positive, fontSize = 9.sp)
+                Text("Take profit: ${"%.5f".format(Locale.US, zone.lower)}–${"%.5f".format(Locale.US, zone.upper)}", color = colors.positive, style = FotTheme.tokens.type.caption)
             }
-            Text("${scenario.riskRewardNote} · Setup quality ${scenario.setupQuality?.let { "%.0f".format(Locale.US, it) } ?: "n/a"} · Directional confidence ${scenario.directionalConfidence?.let { "%.0f".format(Locale.US, it) } ?: "n/a"}", color = colors.textMuted, fontSize = 8.5.sp)
+            Text("${scenario.riskRewardNote} · Setup quality ${scenario.setupQuality?.let { "%.0f".format(Locale.US, it) } ?: "n/a"} · Directional confidence ${scenario.directionalConfidence?.let { "%.0f".format(Locale.US, it) } ?: "n/a"}", color = colors.textMuted, style = FotTheme.tokens.type.caption)
         }
     }
     TerminalCard(modifier = Modifier.fillMaxWidth(), padding = 8.dp) {
-        Text("Risk constraints (defaults)", color = colors.textPrimary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
-        Text("Max risk per trade 0.5% · max open positions 1 · max daily loss 2% · min R:R 1.5. Final approval requires human review; Risk Engine can veto.", color = colors.textSecondary, fontSize = 8.5.sp)
+        Text("Risk constraints (defaults)", color = colors.textPrimary, style = FotTheme.tokens.type.caption, fontWeight = FontWeight.SemiBold)
+        Text("Max risk per trade 0.5% · max open positions 1 · max daily loss 2% · min R:R 1.5. Final approval requires human review; Risk Engine can veto.", color = colors.textSecondary, style = FotTheme.tokens.type.caption)
     }
     FotButton(
         text = "Open P2 Trade Planning screen",
@@ -625,8 +624,8 @@ private fun VirtualPositionsPanel(onOpenCanonical: (String) -> Unit) {
     val colors = FotTheme.tokens.colors
     FotText("No virtual orders or positions in the chart session. Order placement is not enabled in demo mode; live trading is permanently out of scope.", color = FotTheme.tokens.colors.textMuted, style = FotTheme.tokens.type.caption)
     TerminalCard(modifier = Modifier.fillMaxWidth().testTag("terminal_virtual_empty"), padding = 8.dp) {
-        Text("Virtual positions", color = colors.textPrimary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
-        Text("Use the P2 virtual account screens to review paper orders, positions and history. FOT does not send real broker orders.", color = colors.textSecondary, fontSize = 8.5.sp)
+        Text("Virtual positions", color = colors.textPrimary, style = FotTheme.tokens.type.caption, fontWeight = FontWeight.SemiBold)
+        Text("Use the P2 virtual account screens to review paper orders, positions and history. FOT does not send real broker orders.", color = colors.textSecondary, style = FotTheme.tokens.type.caption)
     }
     FotButton(
         text = "Open virtual positions",
@@ -644,10 +643,10 @@ private fun RiskMonitorPanel(controller: TerminalController, onOpenCanonical: (S
     val analysis = controller.analysisFor(pane)
     val snapshot = controller.snapshotFor(pane)
     TerminalCard(modifier = Modifier.fillMaxWidth().testTag("terminal_risk_monitor"), padding = 8.dp) {
-        Text("Risk veto · ${analysis.riskDecision.verdict.name}", color = colors.textPrimary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
-        Text("Veto authority: ${analysis.riskDecision.hasVetoAuthority} · policy ${analysis.riskDecision.policyVersion}", color = colors.textSecondary, fontSize = 8.5.sp)
-        analysis.riskDecision.reasons.forEach { reason -> Text("• $reason", color = colors.textSecondary, fontSize = 8.5.sp) }
-        Text("Data quality ${"%.0f".format(Locale.US, analysis.confidence.dataQuality)}/100 · Feed ${snapshot.sourceLabel} · Volume: ${snapshot.volumeSemantics.label}", color = colors.textMuted, fontSize = 8.5.sp, modifier = Modifier.padding(top = 2.dp))
+        Text("Risk veto · ${analysis.riskDecision.verdict.name}", color = colors.textPrimary, style = FotTheme.tokens.type.caption, fontWeight = FontWeight.SemiBold)
+        Text("Veto authority: ${analysis.riskDecision.hasVetoAuthority} · policy ${analysis.riskDecision.policyVersion}", color = colors.textSecondary, style = FotTheme.tokens.type.caption)
+        analysis.riskDecision.reasons.forEach { reason -> Text("• $reason", color = colors.textSecondary, style = FotTheme.tokens.type.caption) }
+        Text("Data quality ${"%.0f".format(Locale.US, analysis.confidence.dataQuality)}/100 · Feed ${snapshot.sourceLabel} · Volume: ${snapshot.volumeSemantics.label}", color = colors.textMuted, style = FotTheme.tokens.type.caption, modifier = Modifier.padding(top = 2.dp))
     }
     FotText("Risk Engine retains veto authority over every signal. No live data or broker connection means risk checks cannot authorize real orders.", color = FotTheme.tokens.colors.textMuted, style = FotTheme.tokens.type.caption)
     FotButton(
@@ -666,10 +665,10 @@ private fun MarketEventsPanel(controller: TerminalController) {
     val snapshot = controller.snapshotFor(pane)
     FotText("External economic-calendar / news feed: NOT CONFIGURED. Only local session boundaries from the synthetic timestamp axis are shown; no fake events are generated.", color = FotTheme.tokens.colors.textMuted, style = FotTheme.tokens.type.caption)
     TerminalCard(modifier = Modifier.fillMaxWidth().testTag("terminal_market_events"), padding = 8.dp) {
-        Text("Synthetic session axis (UTC)", color = colors.textPrimary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
-        Text("Asia 00:00–08:00 · London 07:00–16:00 · New York 12:00–21:00 (approximate, overlapping). Enable the Sessions layer to shade them on the chart.", color = colors.textSecondary, fontSize = 8.5.sp)
-        Text("Last synthetic candle: ${snapshot.asOfLabel}", color = colors.textMuted, fontSize = 8.5.sp)
-        Text("Trading calendar feed: NOT CONFIGURED · Market events: NOT CONFIGURED", color = colors.warning, fontSize = 8.5.sp, modifier = Modifier.padding(top = 2.dp))
+        Text("Synthetic session axis (UTC)", color = colors.textPrimary, style = FotTheme.tokens.type.caption, fontWeight = FontWeight.SemiBold)
+        Text("Asia 00:00–08:00 · London 07:00–16:00 · New York 12:00–21:00 (approximate, overlapping). Enable the Sessions layer to shade them on the chart.", color = colors.textSecondary, style = FotTheme.tokens.type.caption)
+        Text("Last synthetic candle: ${snapshot.asOfLabel}", color = colors.textMuted, style = FotTheme.tokens.type.caption)
+        Text("Trading calendar feed: NOT CONFIGURED · Market events: NOT CONFIGURED", color = colors.warning, style = FotTheme.tokens.type.caption, modifier = Modifier.padding(top = 2.dp))
     }
     FotFilterChip(
         text = "Session shading layer",
