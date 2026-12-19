@@ -10,9 +10,6 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.io.File
-import java.nio.file.AtomicMoveNotSupportedException
-import java.nio.file.Files
-import java.nio.file.StandardCopyOption
 
 /**
  * Non-secret installation identity metadata. The private key lives in Android Keystore and is
@@ -52,11 +49,10 @@ class FileInstallIdentityStateStore(private val file: File, private val json: Js
         val temp = File(file.parentFile, "${file.name}.tmp")
         try {
             temp.writeText(json.encodeToString(identity))
-            try {
-                Files.move(temp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
-            } catch (_: AtomicMoveNotSupportedException) {
-                Files.move(temp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING)
-            }
+            // V5 G03 (lint NewApi): java.nio.file needs API 26 but minSdk is 24. File.renameTo is the
+            // same atomic rename(2) on Android and replaces the target; the copy fallback mirrors the
+            // old non-atomic fallback for filesystems that refuse the rename.
+            if (!temp.renameTo(file)) temp.copyTo(file, overwrite = true)
         } finally {
             if (temp.exists()) temp.delete()
         }

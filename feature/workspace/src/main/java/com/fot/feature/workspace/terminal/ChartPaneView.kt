@@ -1,6 +1,8 @@
 package com.fot.feature.workspace.terminal
 
 import android.graphics.Paint
+import com.fot.core.common.format.PriceFormatter
+import com.fot.core.common.format.TimeFormatter
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -121,8 +123,12 @@ private data class PaneLayout(
     val axisHeight: Float,
 )
 
+/** V5 D04: delegates to the shared [PriceFormatter] (NaN/∞ render as the em-dash, never "NaN"). */
 private fun formatPrice(price: Double, precision: Int): String =
-    String.format(Locale.US, "%.${precision.coerceIn(0, 6)}f", price)
+    PriceFormatter.format(price, precision.coerceIn(0, 6))
+
+/** V5 D04: one UTC time formatter for the chart axis and crosshair (no instrument/session zone exists yet). */
+private val ChartTime = TimeFormatter.Utc
 
 /**
  * Interactive, renderer-neutral chart pane. The Canvas only draws a [ChartGeometry] built from the
@@ -190,7 +196,7 @@ fun FotChartPane(
     val description = buildString {
         append("Interactive chart, ${pane.instrumentId}, ${pane.timeframeLabel}, ${pane.chartType.label}. ")
         append("Synthetic demo feed, ${snapshot.liveStatusLabel}. ")
-        append("Last close ${lastDisplay?.let { formatPrice(it.close, precision) } ?: "n/a"}. ")
+        append("Last close ${lastDisplay?.let { formatPrice(it.close, precision) } ?: "unavailable"}. ")
         append("${total} bars, showing ${viewport.visibleCount} from index ${viewport.firstVisibleIndex + 1}. ")
         if (crosshairCandle != null) {
             append("Inspector: open ${formatPrice(crosshairCandle.open, precision)}, high ${formatPrice(crosshairCandle.high, precision)}, low ${formatPrice(crosshairCandle.low, precision)}, close ${formatPrice(crosshairCandle.close, precision)}. ")
@@ -332,14 +338,17 @@ fun FotChartPane(
                             }
                         }
                         val vLines = 5
+                        val tfMinutes = pane.timeframe().minutes
+                        var previousLabelEpoch: Long? = null
                         for (i in 0..vLines) {
                             val x = plot.left + plot.width * i / vLines
                             drawLine(gridColor.copy(alpha = 0.35f), Offset(x, plot.top), Offset(x, plot.bottom), strokeWidth = 1f)
                             val idx = geometry.visibleIndexAtX(x) ?: continue
                             val candle = geometry.candles.getOrNull(idx) ?: continue
                             if (visual.showAxes) {
-                                val label = formatTimeLabel(candle.openTimeEpochMs, pane.timeframe())
-                                drawLabel(label, (x - 16f * density).coerceIn(plot.left, plot.right - 44f), plot.bottom + 15f * density, colors.textMuted, 9f * density * textScale)
+                                val label = ChartTime.axis(candle.openTimeEpochMs, previousLabelEpoch, tfMinutes)
+                                previousLabelEpoch = candle.openTimeEpochMs
+                                drawLabel(label, (x - 16f * density).coerceIn(plot.left, plot.right - 56f * density), plot.bottom + 15f * density, colors.textMuted, 9f * density * textScale)
                             }
                         }
                     }
@@ -570,7 +579,7 @@ fun FotChartPane(
                         }
                         val candle = geometry.candleAt(crosshairIndex)
                         if (candle != null) {
-                            drawLabel(formatTimeLabel(candle.openTimeEpochMs, pane.timeframe()), (x - 28f * density).coerceIn(plot.left, plot.right - 60f * density), plot.bottom + 15f * density, colors.textPrimary, 9f * density * textScale)
+                            drawLabel(ChartTime.crosshair(candle.openTimeEpochMs, pane.timeframe().minutes), (x - 28f * density).coerceIn(plot.left, plot.right - 72f * density), plot.bottom + 15f * density, colors.textPrimary, 9f * density * textScale)
                         }
                     }
 
@@ -763,14 +772,6 @@ private fun DrawScope.drawLabel(text: String, x: Float, y: Float, color: Color, 
     drawContext.canvas.nativeCanvas.drawText(text, clampedX, y.coerceIn(8f, maxY), paint)
 }
 
-private fun formatTimeLabel(epochMs: Long, timeframe: Timeframe): String {
-    val totalMinutes = (epochMs / 60_000L)
-    val dayMinutes = ((totalMinutes % 1440L) + 1440L) % 1440L
-    val hh = (dayMinutes / 60).toString().padStart(2, '0')
-    val mm = (dayMinutes % 60).toString().padStart(2, '0')
-    val dayIndex = totalMinutes / 1440L
-    return if (timeframe.minutes >= 1440) "D$dayIndex" else "${dayIndex % 100}d $hh:$mm"
-}
 
 private fun xForIndexClamped(geometry: ChartGeometry, index: Int): Float {
     val rel = index - geometry.firstIndex

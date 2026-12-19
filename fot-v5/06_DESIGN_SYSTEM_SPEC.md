@@ -110,6 +110,9 @@ Height classes: when height < 480 dp (phone landscape), the top bar collapses to
 
 `FotBreakpoints` (600/1024/1080) and the ad hoc 640/720/840 checks are replaced by these classes.
 
+### 4.1 As built (V5 D05) — implemented
+`core/designsystem/.../theme/FotWindowClass.kt`: `FotWidthClass` (Compact/Medium/Expanded/Large/Extra-large at 600/840/1200/1600), `FotHeightClass` (Compact/Medium/Expanded at 480/900), `FotWindowClass` measured from `LocalWindowInfo.containerSize` (window metrics; unknown metrics → Compact), `FotWindowClassProvider` at the app root (`FotApp`, re-measured on resize; the D13-13 workspace-layout preference overrides the width class), `currentFotWindowClass()`, and `LocalReducedMotion` = app preference OR system animator scale 0 with `fotReducedMotion()` / `FotMotionTokens.durationMs()`. `core/designsystem/.../layout/FotAdaptiveScaffolds.kt`: `FotListDetailScaffold`, `FotSupportingPaneScaffold`, `FotThreePaneScaffold` (pane visibility per class; supporting pane 280 dp on Medium, 320 dp default, clamped 248–420 dp). Features: no `screenWidthDp` and no numeric `maxWidth` checks remain; pane-width decisions inside `BoxWithConstraints` classify the available width with `FotWidthClass.forWidth` (same breakpoints). The Institutional Terminal uses its side-panel layout from Medium. `FotBreakpoints` / `layoutClassForWidth` remain only for the D13-13 labels and their tests. Height-compact top-bar collapse (`< 480 dp`) and the per-class terminal layouts are W/N package work. Evidence: `delivery/D05_EVIDENCE.md`.
+
 ## 5. Component library
 
 ### 5.1 Consolidation (existing private helpers → shared components)
@@ -173,6 +176,9 @@ Guard scans that check for honesty strings (phase 2.2–2.4) must be updated to 
 | Missing values | "—" with tooltip reason; never `0`, never `n/a` without reason | — |
 | Identifiers | Shortened to 8 characters with copy action | `lab_e7de07fd…` |
 | Configuration | Structured fields, not concatenated strings | Profile A: "London session · VA 70%" |
+
+### 7.1 As built (V5 D04) — implemented
+`core/common/.../format/Formatters.kt` (pure Kotlin, no Android): `MissingValue`, `PriceFormatter` (precision, tick size, locale grouping, exact `BigDecimal` overload), `QuantityFormatter`, `PercentFormatter`, `RatioFormatter`, `DurationFormatter`, `TimeFormatter` (explicit `ZoneId`, UTC default labelled; `axis`, `crosshair`, `record`, `clock`, `relative`), `EnumLabels` (registry + sentence-case fallback that keeps acronyms; unmapped ids reported once, logged in debug builds by `FotApplication`), `IdFormatter`. Wired: chart axis and crosshair (`formatTimeLabel` removed), chart prices, `FotFormat.price`, the local copies in `QuantScreens`, `InstitutionalTerminalScreen` and the workspace candle table, and every enum display in the Institutional workspace. Still open: the percentage rule is applied where a screen calls `PercentFormatter` without fixed digits (research tables keep their explicit digits); identifier copy action and the "—" tooltip reason (W packages); configuration as structured fields (W packages). Evidence: `delivery/D04_EVIDENCE.md`.
 
 ## 8. Motion
 

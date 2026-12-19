@@ -1,5 +1,6 @@
 package com.fot.feature.intelligence
 
+import com.fot.core.designsystem.theme.FotWidthClass
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -194,7 +195,7 @@ fun SignalDetailScreen(
         }
 
         BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-            val wide = maxWidth >= 840.dp
+            val wide = FotWidthClass.forWidth(maxWidth).atLeast(FotWidthClass.EXPANDED)
             val left: @Composable () -> Unit = {
                 SignalHeaderCard(signal, onOpenWorkspace)
                 SignalStatusTimeline(signal)

@@ -1,5 +1,6 @@
 package com.fot.feature.workspace.terminal
 
+import com.fot.core.designsystem.theme.FotWidthClass
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
@@ -553,7 +554,7 @@ private fun WorkspaceBody(
     val colors = FotTheme.tokens.colors
     val workspace = controller.workspace
     BoxWithConstraints(modifier = modifier) {
-        val compact = maxWidth < 640.dp
+        val compact = FotWidthClass.forWidth(maxWidth) == FotWidthClass.COMPACT
         val compactPanelHeight = (maxHeight - 120.dp).coerceIn(0.dp, 210.dp)
         val showCompactPanel = compactPanelOpen && compactPanelHeight >= 48.dp
         if (compact) {

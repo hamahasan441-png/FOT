@@ -2,7 +2,6 @@ package com.fot.app
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -33,10 +32,11 @@ import com.fot.core.designsystem.components.FotNavRail
 import com.fot.core.designsystem.components.FotScreenScaffold
 import com.fot.core.designsystem.components.FotTopDestination
 import com.fot.core.designsystem.theme.FotAppearance
-import com.fot.core.designsystem.theme.FotLayoutClass
+import com.fot.core.designsystem.theme.FotWidthClass
+import com.fot.core.designsystem.theme.FotWindowClassProvider
+import com.fot.core.designsystem.theme.currentFotWindowClass
 import com.fot.core.designsystem.theme.FotSpacing
 import com.fot.core.designsystem.theme.FotTheme
-import com.fot.core.designsystem.theme.layoutClassForWidth
 import com.fot.core.fixtures.SyntheticFixtures
 import com.fot.core.model.FotScreen
 import com.fot.core.model.Instrument
@@ -132,291 +132,297 @@ fun FotApp(
             InstitutionalTerminalController(filesDir = File(appContext.filesDir, "fot"), terminal = terminalController)
         }
 
-        BoxWithConstraints(modifier = Modifier.fillMaxSize().background(FotTheme.tokens.colors.canvas).testTag("fot_root")) {
-            val windowWidthDp = maxWidth.value.toInt()
-            val layoutClass = when (prefs.workspaceLayout) {
-                WorkspaceLayoutPreference.COMPACT -> FotLayoutClass.COMPACT_PHONE
-                WorkspaceLayoutPreference.EXPANDED -> FotLayoutClass.EXPANDED_TABLET
-                WorkspaceLayoutPreference.AUTO -> layoutClassForWidth(windowWidthDp)
-            }
-            val showRail = layoutClass != FotLayoutClass.COMPACT_PHONE
-            val showBottomBar = !showRail && (currentRoute in BOTTOM_ROUTES || currentRoute == TERMINAL_ROUTE)
-            val selectedRoute = when {
-                currentRoute == null -> null
-                currentRoute == TERMINAL_ROUTE -> "workspace"
-                showRail && currentRoute in RAIL_ROUTES -> currentRoute
-                !showRail && currentRoute in BOTTOM_ROUTES -> currentRoute
-                currentRoute.startsWith("signals") -> "signals"
-                currentRoute.startsWith("virtual") -> "virtual"
-                else -> null
-            }.let { route -> if (showRail && route in BOTTOM_ROUTES && route != "more" && route !in RAIL_ROUTES) null else route }
+        // V5 D05: window size classes and Reduce Motion are provided once, at the root.
+        FotWindowClassProvider(
+            reduceMotionPreference = prefs.reduceMotion,
+            widthOverride = when (prefs.workspaceLayout) {
+                WorkspaceLayoutPreference.COMPACT -> FotWidthClass.COMPACT
+                WorkspaceLayoutPreference.EXPANDED -> FotWidthClass.EXPANDED
+                WorkspaceLayoutPreference.AUTO -> null
+            },
+        ) {
+            Box(modifier = Modifier.fillMaxSize().background(FotTheme.tokens.colors.canvas).testTag("fot_root")) {
+                // V5 D05: one window class from window metrics (the D13-13 override applies to the width class).
+                val windowClass = currentFotWindowClass()
+                val showRail = !windowClass.isCompact
+                val showBottomBar = !showRail && (currentRoute in BOTTOM_ROUTES || currentRoute == TERMINAL_ROUTE)
+                val selectedRoute = when {
+                    currentRoute == null -> null
+                    currentRoute == TERMINAL_ROUTE -> "workspace"
+                    showRail && currentRoute in RAIL_ROUTES -> currentRoute
+                    !showRail && currentRoute in BOTTOM_ROUTES -> currentRoute
+                    currentRoute.startsWith("signals") -> "signals"
+                    currentRoute.startsWith("virtual") -> "virtual"
+                    else -> null
+                }.let { route -> if (showRail && route in BOTTOM_ROUTES && route != "more" && route !in RAIL_ROUTES) null else route }
 
-            val navigateTop: (FotTopDestination) -> Unit = { destination ->
-                if (destination == FotTopDestination.WORKSPACE) {
-                    terminalController.setMode(ChartMode.WORKSPACE)
-                    // Pop back to the existing terminal entry. Navigating to the same route with
-                    // restoreState=true can restore the saved More stack instead of the chart.
-                    if (navController.currentDestination?.route != TERMINAL_ROUTE &&
-                        !navController.popBackStack(TERMINAL_ROUTE, inclusive = false)
-                    ) {
-                        navController.navigate(TERMINAL_ROUTE) { launchSingleTop = true }
-                    }
-                } else if (destination.route == "more") {
-                    // More is a catalogue hub: always land on the hub itself, clearing pushed detail routes.
-                    navController.navigate("more") {
-                        popUpTo(TERMINAL_ROUTE) { inclusive = false }
-                        launchSingleTop = true
-                    }
-                } else {
-                    navController.navigate(destination.route) {
-                        popUpTo(TERMINAL_ROUTE) { saveState = true }
-                        launchSingleTop = true
-                        restoreState = true
+                val navigateTop: (FotTopDestination) -> Unit = { destination ->
+                    if (destination == FotTopDestination.WORKSPACE) {
+                        terminalController.setMode(ChartMode.WORKSPACE)
+                        // Pop back to the existing terminal entry. Navigating to the same route with
+                        // restoreState=true can restore the saved More stack instead of the chart.
+                        if (navController.currentDestination?.route != TERMINAL_ROUTE &&
+                            !navController.popBackStack(TERMINAL_ROUTE, inclusive = false)
+                        ) {
+                            navController.navigate(TERMINAL_ROUTE) { launchSingleTop = true }
+                        }
+                    } else if (destination.route == "more") {
+                        // More is a catalogue hub: always land on the hub itself, clearing pushed detail routes.
+                        navController.navigate("more") {
+                            popUpTo(TERMINAL_ROUTE) { inclusive = false }
+                            launchSingleTop = true
+                        }
+                    } else {
+                        navController.navigate(destination.route) {
+                            popUpTo(TERMINAL_ROUTE) { saveState = true }
+                            launchSingleTop = true
+                            restoreState = true
+                        }
                     }
                 }
-            }
-            val back: () -> Unit = { navController.popBackStack() }
+                val back: () -> Unit = { navController.popBackStack() }
 
-            Row(modifier = Modifier.fillMaxSize()) {
-                if (showRail) {
-                    FotNavRail(selectedRoute = selectedRoute, onNavigate = navigateTop)
-                }
-                Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                    Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                        NavHost(navController = navController, startDestination = TERMINAL_ROUTE, modifier = Modifier.fillMaxSize()) {
-                            composable(TERMINAL_ROUTE) {
-                                ChartTerminalScreen(
-                                    controller = terminalController,
-                                    onOpenTemplates = { navController.navigate("chart-templates") },
-                                    onOpenStrategyBuilder = { navController.navigate("strategy-builder") },
-                                    onOpenQuantOs = { navController.navigate("quant-os") },
-                                    onOpenInstitutionalTerminal = { navController.navigate("institutional-terminal") },
-                                    onOpenCanonical = { key ->
-                                        when (key) {
-                                            "trade_plan" -> {
-                                                terminalController.setMode(ChartMode.WORKSPACE)
-                                                navController.navigate("workspace")
-                                            }
-                                            "positions" -> {
-                                                val positionId = SyntheticFixtures.virtualPositions().firstOrNull()?.id ?: return@ChartTerminalScreen
-                                                navController.navigate("virtual/positions/$positionId")
-                                            }
-                                            "risk" -> navController.navigate("risk")
-                                            else -> Unit
-                                        }
-                                    },
-                                )
-                            }
-                            composable("chart-templates") {
-                                ChartTemplatesScreen(controller = terminalController, onBack = back)
-                            }
-                            composable("strategy-builder") {
-                                StrategyBuilderScreen(controller = terminalController, onBack = back)
-                            }
-                            composable("quant-os") {
-                                QuantOsScreen(
-                                    controller = autonomousController,
-                                    onBack = back,
-                                    onOpenTemplates = { navController.navigate("chart-templates") },
-                                    onOpenStrategyBuilder = { navController.navigate("strategy-builder") },
-                                    onOpenInstitutionalTerminal = { navController.navigate("institutional-terminal") },
-                                )
-                            }
-                            composable("institutional-terminal") {
-                                InstitutionalTerminalScreen(
-                                    controller = institutionalController,
-                                    autonomousController = autonomousController,
-                                    onBack = back,
-                                )
-                            }
-                            composable("dashboard") {
-                                DashboardScreen(
-                                    onOpenWorkspace = { selected ->
-                                        instrumentSymbol = selected.symbol
-                                        terminalController.updateActivePane(instrumentId = selected.symbol)
-                                        terminalController.setMode(ChartMode.WORKSPACE)
-                                        navController.navigate(TERMINAL_ROUTE) { launchSingleTop = true }
-                                    },
-                                    onOpenMarketWatch = { navController.navigate("market-watch") },
-                                    onOpenSignals = { navigateTop(FotTopDestination.SIGNALS) },
-                                    onOpenSignal = { id -> navController.navigate("signals/$id") },
-                                    onOpenRisk = { navController.navigate("risk") },
-                                    onOpenVirtual = { navigateTop(FotTopDestination.VIRTUAL) },
-                                )
-                            }
-                            composable("workspace") {
-                                WorkspaceScreen(
-                                    initialInstrument = instrument,
-                                    initialTimeframe = timeframe,
-                                    showDemoStrip = true,
-                                    onOpenMarketWatch = { navController.navigate("market-watch") },
-                                    onOpenChart = { selected, tf ->
-                                        instrumentSymbol = selected.symbol
-                                        timeframeLabel = tf.label
-                                        navController.navigate("chart")
-                                    },
-                                    onOpenSignal = { id -> navController.navigate("signals/$id") },
-                                    onOpenSignals = { navController.navigate("signals") },
-                                    onOpenRisk = { navController.navigate("risk") },
-                                    onOpenOrder = { id -> navController.navigate("virtual/orders/$id") },
-                                    onOpenPosition = { id -> navController.navigate("virtual/positions/$id") },
-                                    onOpenReplay = { navController.navigate("replay") },
-                                )
-                            }
-                            composable("chart") {
-                                ChartScreen(
-                                    initialInstrument = instrument,
-                                    initialTimeframe = timeframe,
-                                    onBack = back,
-                                    onOpenWorkspace = { selected, tf ->
-                                        instrumentSymbol = selected.symbol
-                                        timeframeLabel = tf.label
-                                        navController.navigate("workspace") { popUpTo("dashboard") }
-                                    },
-                                )
-                            }
-                            composable("market-watch") {
-                                MarketWatchScreen(
-                                    selectedInstrumentId = instrument.id.value,
-                                    onBack = back,
-                                    onOpenInstrument = { selected ->
-                                        instrumentSymbol = selected.symbol
-                                        terminalController.updateActivePane(instrumentId = selected.symbol)
-                                        terminalController.setMode(ChartMode.FOCUS)
-                                        navController.navigate(TERMINAL_ROUTE) { launchSingleTop = true }
-                                    },
-                                )
-                            }
-                            composable("signals") {
-                                SignalCenterScreen(
-                                    onOpenSignal = { id -> navController.navigate("signals/$id") },
-                                )
-                            }
-                            composable("signals/{signalId}") { entry ->
-                                val signalId = entry.arguments?.getString("signalId") ?: "SIG-DEMO-001"
-                                val signal = runCatching { SyntheticFixtures.signal(signalId) }.getOrElse { SyntheticFixtures.signal("SIG-DEMO-001") }
-                                SignalDetailScreen(
-                                    signal = signal,
-                                    onBack = back,
-                                    onOpenWorkspace = { selected ->
-                                        instrumentSymbol = selected.symbol
-                                        terminalController.updateActivePane(instrumentId = selected.symbol)
-                                        terminalController.setMode(ChartMode.WORKSPACE)
-                                        navController.navigate(TERMINAL_ROUTE) { launchSingleTop = true }
-                                    },
-                                    onOpenReplay = { navController.navigate("replay") },
-                                )
-                            }
-                            composable("intelligence") {
-                                AiIntelligenceScreen(
-                                    instrument = instrument,
-                                    onBack = back,
-                                    onOpenReplay = { navController.navigate("replay") },
-                                )
-                            }
-                            composable("strategies") {
-                                StrategyIntelligenceScreen(
-                                    onBack = back,
-                                    onOpenStrategy = { id -> navController.navigate("strategies/$id") },
-                                )
-                            }
-                            composable("strategies/{strategyId}") { entry ->
-                                val strategyId = entry.arguments?.getString("strategyId")
-                                val strategy = SyntheticFixtures.strategies().firstOrNull { it.id == strategyId } ?: SyntheticFixtures.strategies().first()
-                                StrategyDetailScreen(strategy = strategy, onBack = back)
-                            }
-                            composable("research") {
-                                QuantResearchScreen(
-                                    onBack = if (showRail) null else back,
-                                    onOpenBacktesting = { navController.navigate("backtesting") },
-                                )
-                            }
-                            composable("backtesting") {
-                                BacktestingWorkspaceScreen(onBack = back)
-                            }
-                            composable("virtual") {
-                                VirtualTradingScreen(
-                                    onOpenOrder = { id -> navController.navigate("virtual/orders/$id") },
-                                    onOpenPosition = { id -> navController.navigate("virtual/positions/$id") },
-                                )
-                            }
-                            composable("virtual/orders/{orderId}") { entry ->
-                                val orderId = entry.arguments?.getString("orderId")
-                                val order = SyntheticFixtures.virtualOrders().firstOrNull { it.id == orderId } ?: SyntheticFixtures.virtualOrders().first()
-                                VirtualOrderDetailScreen(order = order, onBack = back)
-                            }
-                            composable("virtual/positions/{positionId}") { entry ->
-                                val positionId = entry.arguments?.getString("positionId")
-                                val position = SyntheticFixtures.virtualPositions().firstOrNull { it.id == positionId } ?: SyntheticFixtures.virtualPositions().first()
-                                VirtualPositionManagementScreen(position = position, onBack = back)
-                            }
-                            composable("virtual/history") {
-                                TradeHistoryScreen(onBack = back)
-                            }
-                            composable("performance") {
-                                PerformanceAnalyticsScreen(onBack = back, onOpenBacktesting = { navController.navigate("backtesting") })
-                            }
-                            composable("risk") {
-                                RiskDashboardScreen(onBack = if (showRail) null else back)
-                            }
-                            composable("brokers") { BrokerConnectionsScreen(onBack = back) }
-                            composable("ai-providers") { AiProviderManagementScreen(onBack = back) }
-                            composable("data-providers") { DataProviderManagementScreen(onBack = back) }
-                            composable("learning") { LearningMemoryScreen(onBack = back) }
-                            composable("replay") { DecisionReplayScreen(onBack = back) }
-                            composable("alerts") { NotificationsAlertsScreen(onBack = back) }
-                            composable("settings") {
-                                SettingsScreen(
-                                    appearance = appearance,
-                                    onAppearanceChange = onAppearanceChange,
-                                    reduceMotion = prefs.reduceMotion,
-                                    onReduceMotionChange = onReduceMotionChange,
-                                    workspaceLayout = prefs.workspaceLayout.name,
-                                    onWorkspaceLayoutChange = onWorkspaceLayoutChange,
-                                    defaultInstrument = SyntheticFixtures.instruments.firstOrNull { it.symbol == prefs.defaultInstrumentId } ?: SyntheticFixtures.defaultInstrument,
-                                    onDefaultInstrumentChange = onDefaultInstrumentChange,
-                                    defaultTimeframe = Timeframe.entries.firstOrNull { it.label == prefs.defaultTimeframe } ?: Timeframe.H1,
-                                    onDefaultTimeframeChange = onDefaultTimeframeChange,
-                                    onBack = back,
-                                    onOpenAlerts = { navController.navigate("alerts") },
-                                    onOpenBackupAudit = { navController.navigate("backup-audit") },
-                                )
-                            }
-                            composable("backup-audit") { DataBackupAuditScreen(onBack = back) }
-                            composable("more") {
-                                FotScreenScaffold(
-                                    title = "More",
-                                    subtitle = "All 25 canonical screens · Phase 2 demo build",
-                                ) {
-                                    Column(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .weight(1f)
-                                            .verticalScroll(rememberScrollState())
-                                            .testTag("more_list")
-                                            .padding(horizontal = FotSpacing.md)
-                                            .padding(bottom = FotSpacing.lg),
-                                    ) {
-                                        MoreScreen(
-                                            currentRoute = currentRoute,
-                                            onNavigate = { screen ->
-                                                val target = when (screen) {
-                                                    FotScreen.SIGNAL_DETAIL -> "signals/SIG-DEMO-001"
-                                                    FotScreen.STRATEGY_DETAIL -> "strategies/${SyntheticFixtures.strategies().first().id}"
-                                                    FotScreen.VIRTUAL_ORDER -> "virtual/orders/${SyntheticFixtures.virtualOrders().first().id}"
-                                                    FotScreen.VIRTUAL_POSITION -> "virtual/positions/${SyntheticFixtures.virtualPositions().first().id}"
-                                                    else -> screen.route
+                Row(modifier = Modifier.fillMaxSize()) {
+                    if (showRail) {
+                        FotNavRail(selectedRoute = selectedRoute, onNavigate = navigateTop)
+                    }
+                    Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                            NavHost(navController = navController, startDestination = TERMINAL_ROUTE, modifier = Modifier.fillMaxSize()) {
+                                composable(TERMINAL_ROUTE) {
+                                    ChartTerminalScreen(
+                                        controller = terminalController,
+                                        onOpenTemplates = { navController.navigate("chart-templates") },
+                                        onOpenStrategyBuilder = { navController.navigate("strategy-builder") },
+                                        onOpenQuantOs = { navController.navigate("quant-os") },
+                                        onOpenInstitutionalTerminal = { navController.navigate("institutional-terminal") },
+                                        onOpenCanonical = { key ->
+                                            when (key) {
+                                                "trade_plan" -> {
+                                                    terminalController.setMode(ChartMode.WORKSPACE)
+                                                    navController.navigate("workspace")
                                                 }
-                                                navController.navigate(target)
-                                            },
-                                        )
+                                                "positions" -> {
+                                                    val positionId = SyntheticFixtures.virtualPositions().firstOrNull()?.id ?: return@ChartTerminalScreen
+                                                    navController.navigate("virtual/positions/$positionId")
+                                                }
+                                                "risk" -> navController.navigate("risk")
+                                                else -> Unit
+                                            }
+                                        },
+                                    )
+                                }
+                                composable("chart-templates") {
+                                    ChartTemplatesScreen(controller = terminalController, onBack = back)
+                                }
+                                composable("strategy-builder") {
+                                    StrategyBuilderScreen(controller = terminalController, onBack = back)
+                                }
+                                composable("quant-os") {
+                                    QuantOsScreen(
+                                        controller = autonomousController,
+                                        onBack = back,
+                                        onOpenTemplates = { navController.navigate("chart-templates") },
+                                        onOpenStrategyBuilder = { navController.navigate("strategy-builder") },
+                                        onOpenInstitutionalTerminal = { navController.navigate("institutional-terminal") },
+                                    )
+                                }
+                                composable("institutional-terminal") {
+                                    InstitutionalTerminalScreen(
+                                        controller = institutionalController,
+                                        autonomousController = autonomousController,
+                                        onBack = back,
+                                    )
+                                }
+                                composable("dashboard") {
+                                    DashboardScreen(
+                                        onOpenWorkspace = { selected ->
+                                            instrumentSymbol = selected.symbol
+                                            terminalController.updateActivePane(instrumentId = selected.symbol)
+                                            terminalController.setMode(ChartMode.WORKSPACE)
+                                            navController.navigate(TERMINAL_ROUTE) { launchSingleTop = true }
+                                        },
+                                        onOpenMarketWatch = { navController.navigate("market-watch") },
+                                        onOpenSignals = { navigateTop(FotTopDestination.SIGNALS) },
+                                        onOpenSignal = { id -> navController.navigate("signals/$id") },
+                                        onOpenRisk = { navController.navigate("risk") },
+                                        onOpenVirtual = { navigateTop(FotTopDestination.VIRTUAL) },
+                                    )
+                                }
+                                composable("workspace") {
+                                    WorkspaceScreen(
+                                        initialInstrument = instrument,
+                                        initialTimeframe = timeframe,
+                                        showDemoStrip = true,
+                                        onOpenMarketWatch = { navController.navigate("market-watch") },
+                                        onOpenChart = { selected, tf ->
+                                            instrumentSymbol = selected.symbol
+                                            timeframeLabel = tf.label
+                                            navController.navigate("chart")
+                                        },
+                                        onOpenSignal = { id -> navController.navigate("signals/$id") },
+                                        onOpenSignals = { navController.navigate("signals") },
+                                        onOpenRisk = { navController.navigate("risk") },
+                                        onOpenOrder = { id -> navController.navigate("virtual/orders/$id") },
+                                        onOpenPosition = { id -> navController.navigate("virtual/positions/$id") },
+                                        onOpenReplay = { navController.navigate("replay") },
+                                    )
+                                }
+                                composable("chart") {
+                                    ChartScreen(
+                                        initialInstrument = instrument,
+                                        initialTimeframe = timeframe,
+                                        onBack = back,
+                                        onOpenWorkspace = { selected, tf ->
+                                            instrumentSymbol = selected.symbol
+                                            timeframeLabel = tf.label
+                                            navController.navigate("workspace") { popUpTo("dashboard") }
+                                        },
+                                    )
+                                }
+                                composable("market-watch") {
+                                    MarketWatchScreen(
+                                        selectedInstrumentId = instrument.id.value,
+                                        onBack = back,
+                                        onOpenInstrument = { selected ->
+                                            instrumentSymbol = selected.symbol
+                                            terminalController.updateActivePane(instrumentId = selected.symbol)
+                                            terminalController.setMode(ChartMode.FOCUS)
+                                            navController.navigate(TERMINAL_ROUTE) { launchSingleTop = true }
+                                        },
+                                    )
+                                }
+                                composable("signals") {
+                                    SignalCenterScreen(
+                                        onOpenSignal = { id -> navController.navigate("signals/$id") },
+                                    )
+                                }
+                                composable("signals/{signalId}") { entry ->
+                                    val signalId = entry.arguments?.getString("signalId") ?: "SIG-DEMO-001"
+                                    val signal = runCatching { SyntheticFixtures.signal(signalId) }.getOrElse { SyntheticFixtures.signal("SIG-DEMO-001") }
+                                    SignalDetailScreen(
+                                        signal = signal,
+                                        onBack = back,
+                                        onOpenWorkspace = { selected ->
+                                            instrumentSymbol = selected.symbol
+                                            terminalController.updateActivePane(instrumentId = selected.symbol)
+                                            terminalController.setMode(ChartMode.WORKSPACE)
+                                            navController.navigate(TERMINAL_ROUTE) { launchSingleTop = true }
+                                        },
+                                        onOpenReplay = { navController.navigate("replay") },
+                                    )
+                                }
+                                composable("intelligence") {
+                                    AiIntelligenceScreen(
+                                        instrument = instrument,
+                                        onBack = back,
+                                        onOpenReplay = { navController.navigate("replay") },
+                                    )
+                                }
+                                composable("strategies") {
+                                    StrategyIntelligenceScreen(
+                                        onBack = back,
+                                        onOpenStrategy = { id -> navController.navigate("strategies/$id") },
+                                    )
+                                }
+                                composable("strategies/{strategyId}") { entry ->
+                                    val strategyId = entry.arguments?.getString("strategyId")
+                                    val strategy = SyntheticFixtures.strategies().firstOrNull { it.id == strategyId } ?: SyntheticFixtures.strategies().first()
+                                    StrategyDetailScreen(strategy = strategy, onBack = back)
+                                }
+                                composable("research") {
+                                    QuantResearchScreen(
+                                        onBack = if (showRail) null else back,
+                                        onOpenBacktesting = { navController.navigate("backtesting") },
+                                    )
+                                }
+                                composable("backtesting") {
+                                    BacktestingWorkspaceScreen(onBack = back)
+                                }
+                                composable("virtual") {
+                                    VirtualTradingScreen(
+                                        onOpenOrder = { id -> navController.navigate("virtual/orders/$id") },
+                                        onOpenPosition = { id -> navController.navigate("virtual/positions/$id") },
+                                    )
+                                }
+                                composable("virtual/orders/{orderId}") { entry ->
+                                    val orderId = entry.arguments?.getString("orderId")
+                                    val order = SyntheticFixtures.virtualOrders().firstOrNull { it.id == orderId } ?: SyntheticFixtures.virtualOrders().first()
+                                    VirtualOrderDetailScreen(order = order, onBack = back)
+                                }
+                                composable("virtual/positions/{positionId}") { entry ->
+                                    val positionId = entry.arguments?.getString("positionId")
+                                    val position = SyntheticFixtures.virtualPositions().firstOrNull { it.id == positionId } ?: SyntheticFixtures.virtualPositions().first()
+                                    VirtualPositionManagementScreen(position = position, onBack = back)
+                                }
+                                composable("virtual/history") {
+                                    TradeHistoryScreen(onBack = back)
+                                }
+                                composable("performance") {
+                                    PerformanceAnalyticsScreen(onBack = back, onOpenBacktesting = { navController.navigate("backtesting") })
+                                }
+                                composable("risk") {
+                                    RiskDashboardScreen(onBack = if (showRail) null else back)
+                                }
+                                composable("brokers") { BrokerConnectionsScreen(onBack = back) }
+                                composable("ai-providers") { AiProviderManagementScreen(onBack = back) }
+                                composable("data-providers") { DataProviderManagementScreen(onBack = back) }
+                                composable("learning") { LearningMemoryScreen(onBack = back) }
+                                composable("replay") { DecisionReplayScreen(onBack = back) }
+                                composable("alerts") { NotificationsAlertsScreen(onBack = back) }
+                                composable("settings") {
+                                    SettingsScreen(
+                                        appearance = appearance,
+                                        onAppearanceChange = onAppearanceChange,
+                                        reduceMotion = prefs.reduceMotion,
+                                        onReduceMotionChange = onReduceMotionChange,
+                                        workspaceLayout = prefs.workspaceLayout.name,
+                                        onWorkspaceLayoutChange = onWorkspaceLayoutChange,
+                                        defaultInstrument = SyntheticFixtures.instruments.firstOrNull { it.symbol == prefs.defaultInstrumentId } ?: SyntheticFixtures.defaultInstrument,
+                                        onDefaultInstrumentChange = onDefaultInstrumentChange,
+                                        defaultTimeframe = Timeframe.entries.firstOrNull { it.label == prefs.defaultTimeframe } ?: Timeframe.H1,
+                                        onDefaultTimeframeChange = onDefaultTimeframeChange,
+                                        onBack = back,
+                                        onOpenAlerts = { navController.navigate("alerts") },
+                                        onOpenBackupAudit = { navController.navigate("backup-audit") },
+                                    )
+                                }
+                                composable("backup-audit") { DataBackupAuditScreen(onBack = back) }
+                                composable("more") {
+                                    FotScreenScaffold(
+                                        title = "More",
+                                        subtitle = "All 25 canonical screens · Phase 2 demo build",
+                                    ) {
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .weight(1f)
+                                                .verticalScroll(rememberScrollState())
+                                                .testTag("more_list")
+                                                .padding(horizontal = FotSpacing.md)
+                                                .padding(bottom = FotSpacing.lg),
+                                        ) {
+                                            MoreScreen(
+                                                currentRoute = currentRoute,
+                                                onNavigate = { screen ->
+                                                    val target = when (screen) {
+                                                        FotScreen.SIGNAL_DETAIL -> "signals/SIG-DEMO-001"
+                                                        FotScreen.STRATEGY_DETAIL -> "strategies/${SyntheticFixtures.strategies().first().id}"
+                                                        FotScreen.VIRTUAL_ORDER -> "virtual/orders/${SyntheticFixtures.virtualOrders().first().id}"
+                                                        FotScreen.VIRTUAL_POSITION -> "virtual/positions/${SyntheticFixtures.virtualPositions().first().id}"
+                                                        else -> screen.route
+                                                    }
+                                                    navController.navigate(target)
+                                                },
+                                            )
+                                        }
                                     }
                                 }
                             }
                         }
-                    }
-                    if (showBottomBar) {
-                        FotBottomBar(selectedRoute = selectedRoute, onNavigate = navigateTop)
+                        if (showBottomBar) {
+                            FotBottomBar(selectedRoute = selectedRoute, onNavigate = navigateTop)
+                        }
                     }
                 }
             }

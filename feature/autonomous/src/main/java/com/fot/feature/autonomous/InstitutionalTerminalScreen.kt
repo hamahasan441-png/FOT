@@ -1,6 +1,12 @@
 package com.fot.feature.autonomous
 
-import android.provider.Settings
+import com.fot.core.designsystem.theme.fotReducedMotion
+import com.fot.core.designsystem.theme.currentFotWindowClass
+import com.fot.core.designsystem.theme.FotWidthClass
+import com.fot.core.common.format.EnumLabels
+import com.fot.core.common.format.MissingValue
+import com.fot.core.common.format.PriceFormatter
+import com.fot.core.common.format.TimeFormatter
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
@@ -19,7 +25,6 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -73,7 +78,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -117,10 +121,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.math.BigDecimal
-import java.text.SimpleDateFormat
-import java.util.Date
 import java.util.Locale
-import java.util.TimeZone
 
 /**
  * V5 D01: the terminal reads the Institutional token instance (values unchanged). It is read
@@ -129,14 +130,13 @@ import java.util.TimeZone
  */
 private val T = LegacyInstitutionalTokens
 
-private fun animationsEnabled(context: android.content.Context): Boolean =
-    runCatching { Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0.05f }.getOrDefault(true)
-
+/** V5 D04: thin wrapper over [PriceFormatter]; missing/invalid values render as "—" (was "N/A"). */
 private fun fmt(value: Double?, digits: Int = 2, suffix: String = ""): String =
-    if (value == null || value.isNaN() || value.isInfinite()) "N/A" else String.format(Locale.US, "%.${digits}f%s", value, suffix)
+    if (MissingValue.isInvalid(value)) MissingValue.DASH else PriceFormatter.format(value, digits) + suffix
 
+/** V5 D04: keeps the adaptive scale; scaling and the missing dash come from [PriceFormatter]. */
 private fun fmtBd(value: BigDecimal?, digits: Int = 2): String {
-    if (value == null) return "—"
+    if (value == null) return MissingValue.DASH
     // Price-like values (FX/metals) keep instrument-scale precision; volumes keep the requested scale.
     val adapted = if (digits == 2) {
         val abs = value.abs()
@@ -146,11 +146,14 @@ private fun fmtBd(value: BigDecimal?, digits: Int = 2): String {
             else -> 1
         }
     } else digits.coerceAtLeast(0)
-    return value.setScale(adapted, java.math.RoundingMode.HALF_UP).toPlainString()
+    return PriceFormatter.format(value, adapted)
 }
 
-private fun fmtTime(ms: Long): String =
-    SimpleDateFormat("dd MMM HH:mm:ss", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }.format(Date(ms)) + " UTC"
+/** V5 D04: record-mode time (`2026-12-17 21:04 UTC`, `06 §7`); was `17 Dec 21:04:07 UTC` without a year. */
+private fun fmtTime(ms: Long): String = TimeFormatter.Utc.record(ms)
+
+/** V5 D04: tape/event time with seconds (`21:04:07 UTC`); replaces the old `fmtTime(..).takeLast(12)`. */
+private fun fmtClock(ms: Long): String = TimeFormatter.Utc.clock(ms)
 
 private fun qualityLabel(q: QuantDataQuality?): String = when (q) {
     QuantDataQuality.VERIFIED -> "VERIFIED"
@@ -278,9 +281,11 @@ fun InstitutionalTerminalScreen(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    val configuration = LocalConfiguration.current
-    val wide = configuration.screenWidthDp >= 840
-    val motionOn = remember { animationsEnabled(context) }
+    // V5 D05: window class from window metrics (was the configuration screen width, 840 dp); Medium and up
+    // get the side-panel layout, so a 673 dp foldable no longer uses the phone layout.
+    val wide = currentFotWindowClass().width.atLeast(FotWidthClass.MEDIUM)
+    // V5 D05: Reduce Motion = app preference OR system animator scale 0 (was the system scale only).
+    val motionOn = !fotReducedMotion()
     val scope = rememberCoroutineScope()
     val state = controller.terminal.state
     val pane = state.activePane()
@@ -297,7 +302,7 @@ fun InstitutionalTerminalScreen(
     var chartExpanded by remember { mutableStateOf(false) }
     var researchBusy by remember { mutableStateOf(false) }
 
-    BoxWithConstraints(modifier.fillMaxSize().background(T.colors.canvas).testTag("institutional_terminal")) {
+    Box(modifier.fillMaxSize().background(T.colors.canvas).testTag("institutional_terminal")) {
         Column(Modifier.fillMaxSize()) {
             InstitutionalTopBar(
                 controller = controller, step = step, snapshot = snapshot, instrumentSymbol = instrument.symbol,
@@ -370,7 +375,7 @@ fun InstitutionalTerminalScreen(
                             visible = mobilePanelOpen,
                             modifier = Modifier.weight(1f).fillMaxWidth(),
                             enter = slideInVertically(tween(T.motion.effective(T.motion.mediumMs, motionOn))) { it / 3 } + fadeIn(tween(T.motion.effective(T.motion.mediumMs, motionOn))),
-                            exit = slideOutVertically(tween(T.motion.effective(T.motion.mediumMs, motionOn))) { it / 3 } + fadeOut(tween(80)),
+                            exit = slideOutVertically(tween(T.motion.effective(T.motion.mediumMs, motionOn))) { it / 3 } + fadeOut(tween(T.motion.effective(80, motionOn))),
                         ) {
                             AnalyticsPanel(
                                 controller = controller, step = step, modifier = Modifier.fillMaxSize(),
@@ -461,7 +466,7 @@ private fun InstitutionalTopBar(
                 DropdownMenu(expanded = instrumentMenu, onDismissRequest = { instrumentMenu = false }) {
                     SyntheticFixtures.instruments.forEach { inst ->
                         DropdownMenuItem(
-                            text = { InsuText("${inst.symbol} · ${inst.assetClass.name} · DEMO", style = T.type.label) },
+                            text = { InsuText("${inst.symbol} · ${EnumLabels.label(inst.assetClass)} · DEMO", style = T.type.label) },
                             onClick = {
                                 instrumentMenu = false
                                 controller.terminal.updateActivePane(instrumentId = inst.id.value)
@@ -574,7 +579,7 @@ private fun ChartStage(
             val activeLayers = controller.overlays.count { it.enabled }
             FotBadge("$activeLayers LAYERS", FotTone.NEUTRAL)
             if (controller.terminal.state.activeDrawingTool != null) {
-                FotBadge("DRAW: ${controller.terminal.state.activeDrawingTool}", FotTone.PRIMARY)
+                FotBadge("Draw: ${EnumLabels.label(controller.terminal.state.activeDrawingTool)}", FotTone.PRIMARY)
             }
         }
         // Right-side chart controls.
@@ -684,8 +689,7 @@ private fun AnalyticsPanel(
     onAblationStep: (Int) -> Unit,
     onClose: (() -> Unit)?,
 ) {
-    val context = LocalContext.current
-    val motionOn = remember { animationsEnabled(context) }
+    val motionOn = !fotReducedMotion()
     Column(modifier.background(T.colors.surface).border(1.dp, T.colors.borderSubtle)) {
         Row(Modifier.fillMaxWidth().background(T.colors.surfaceRaised).padding(horizontal = 8.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
             InsuText("${controller.workspace.label.uppercase(Locale.US)} · ANALYTICS", color = T.colors.textPrimary, style = T.type.section.copy(letterSpacing = 0.8.sp), modifier = Modifier.weight(1f))
@@ -697,7 +701,7 @@ private fun AnalyticsPanel(
             targetState = controller.workspace,
             transitionSpec = {
                 (fadeIn(tween(T.motion.effective(T.motion.workspaceTransitionMs, motionOn))) + slideInVertically(tween(T.motion.effective(T.motion.workspaceTransitionMs, motionOn))) { it / 24 })
-                    .togetherWith(fadeOut(tween(70)))
+                    .togetherWith(fadeOut(tween(T.motion.effective(70, motionOn))))
             },
             label = "institutional_workspace_panel",
             modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -733,11 +737,11 @@ private fun DecisionSummary(step: ReplayStepReport, compact: Boolean = false) {
         FotBadge("RISK ${decision.riskStatus.name}", riskTone(decision.riskStatus), modifier = Modifier.testTag("institutional_decision_risk"))
         FotBadge("DQ ${qualityLabel(decision.dataQuality)}", qualityTone(decision.dataQuality))
     }
-    KeyValueRow("Dominant scenario", decision.dominantScenario.name)
+    KeyValueRow("Dominant scenario", EnumLabels.label(decision.dominantScenario))
     KeyValueRow("Confidence", fmt(decision.confidence * 100.0, 0, "%"))
     KeyValueRow("Strategy", decision.strategyVersion)
     KeyValueRow("Profile configuration", decision.profileConfiguration)
-    KeyValueRow("Big Trade mode", decision.bigTradeMode.name)
+    KeyValueRow("Big Trade mode", EnumLabels.label(decision.bigTradeMode))
     KeyValueRow("R:R", fmt(decision.riskRewardRatio, 2))
     KeyValueRow("Data quality", qualityLabel(decision.dataQuality))
     if (!compact) {
@@ -768,7 +772,7 @@ private fun FocusPanel(controller: InstitutionalTerminalController, step: Replay
             KeyValueRow("Selected window", b.windowLabel)
             KeyValueRow("Selection reason", b.selectionReason, mono = false)
             KeyValueRow("Stability / confidence", "${fmt(b.stabilityScore, 2)} / ${fmt(b.confidence, 2)}")
-            KeyValueRow("Transition", b.transition.name)
+            KeyValueRow("Transition", EnumLabels.label(b.transition))
             KeyValueRow("Version", b.version.toString())
             if (ad != null) KeyValueRow("Candidates evaluated", ad.candidates.size.toString())
         }
@@ -804,12 +808,12 @@ private fun FootprintPanel(controller: InstitutionalTerminalController, step: Re
         if (fp == null) {
             NoticeBox("Footprint UNAVAILABLE: no trade events and approximation disabled.", T.colors.negative, testTag = "footprint_unavailable_notice")
         } else {
-            KeyValueRow("Mode", fp.mode.name)
+            KeyValueRow("Mode", EnumLabels.label(fp.mode))
             KeyValueRow("Quality", qualityLabel(fp.quality))
             KeyValueRow("Genuine trade footprint", if (fp.isTrueFootprint) "YES" else "NO — OHLCV APPROXIMATION")
             KeyValueRow("Events input / accepted", "${fp.inputEventCount} / ${fp.acceptedEventCount}")
             KeyValueRow("Duplicate / gap / unknown side", "${fp.duplicateCount} / ${fp.sequenceGapCount} / ${fp.unknownSideCount}")
-            KeyValueRow("Imbalance ratio / method", "${fp.settings.imbalanceRatio} / ${fp.settings.method.name}")
+            KeyValueRow("Imbalance ratio / method", "${fp.settings.imbalanceRatio} / ${EnumLabels.label(fp.settings.method)}")
             if (fp.approximationUsed) {
                 NoticeBox("Displayed ladder is a VOLUME approximation from OHLCV bars, not Bid × Ask. Delta/CVD aggressor flow is UNAVAILABLE.", T.colors.warning, testTag = "footprint_approx_notice")
             }
@@ -861,7 +865,7 @@ private fun FootprintPanel(controller: InstitutionalTerminalController, step: Re
             KeyValueRow("Ratio", s.imbalanceRatio.toPlainString())
             KeyValueRow("Min volume / sample", "${s.minImbalanceVolume.toPlainString()} / ${s.minSampleSize}")
             KeyValueRow("Stacked levels", s.stackedMinLevels.toString())
-            KeyValueRow("Method", s.method.name)
+            KeyValueRow("Method", EnumLabels.label(s.method))
             KeyValueRow("Tick size", fp.settings.tickSize.toPlainString())
             InsuText("Instrument-aware settings; no universal ratio is hard-coded.", color = T.colors.textMuted, style = T.type.chartAxis)
         }
@@ -871,7 +875,7 @@ private fun FootprintPanel(controller: InstitutionalTerminalController, step: Re
         if (ts == null) NoticeBox("Time & Sales UNAVAILABLE — no trade-event stream connected. Rows are never fabricated from candles.", T.colors.unknown, testTag = "time_sales_unavailable_notice")
         else {
             KeyValueRow("Rows / total seen", "${ts.rows.size} / ${ts.totalTradesSeen}")
-            NoticeBox(ts.rows.takeLast(6).joinToString("\n") { "${fmtTime(it.timestampMs).takeLast(12)} ${fmtBd(it.price, 2)} × ${fmtBd(it.quantity, 2)} ${it.side.name}${if (it.isBigTrade) " BIG" else ""}" }, T.colors.textSecondary)
+            NoticeBox(ts.rows.takeLast(6).joinToString("\n") { "${fmtClock(it.timestampMs)} ${fmtBd(it.price, 2)} × ${fmtBd(it.quantity, 2)} ${EnumLabels.label(it.side)}${if (it.isBigTrade) " BIG" else ""}" }, T.colors.textSecondary)
         }
     }
 }
@@ -881,7 +885,7 @@ private fun OrderFlowPanel(step: ReplayStepReport) {
     val of = step.orderFlow
     PanelSection("Order Flow") {
         if (of == null) NoticeBox("Order Flow UNAVAILABLE.", T.colors.unknown) else {
-            KeyValueRow("Classification", of.classification.name, if (of.classification.name == "PROVIDER_VERIFIED") T.colors.positive else T.colors.warning)
+            KeyValueRow("Classification", EnumLabels.label(of.classification), if (of.classification.name == "PROVIDER_VERIFIED") T.colors.positive else T.colors.warning)
             KeyValueRow("Note", of.classificationNote, mono = false)
             KeyValueRow("Proxy", if (of.isProxy) "YES — explicitly labelled" else "NO")
             KeyValueRow("Warnings", of.warnings.firstOrNull() ?: "none", mono = false)
@@ -890,14 +894,14 @@ private fun OrderFlowPanel(step: ReplayStepReport) {
     if (of != null) {
         PanelSection("Delta & CVD") {
             val cvd = of.cvd
-            KeyValueRow("Side classification", cvd.classification.name)
+            KeyValueRow("Side classification", EnumLabels.label(cvd.classification))
             KeyValueRow("Cumulative delta", fmtBd(cvd.cumulativeDelta, 2), if (cvd.cumulativeDelta.signum() >= 0) T.colors.positive else T.colors.negative)
             KeyValueRow("Session delta", fmtBd(cvd.sessionDelta, 2))
             KeyValueRow("Rolling delta", fmtBd(cvd.rollingDelta, 2))
             KeyValueRow("CVD slope", fmt(cvd.slope, 4))
             KeyValueRow("Divergence", cvd.divergence.label)
             KeyValueRow("Price/CVD disagreement", if (cvd.priceCvdDisagreement) "YES" else "NO")
-            KeyValueRow("Reset mode", cvd.config.resetMode.name)
+            KeyValueRow("Reset mode", EnumLabels.label(cvd.config.resetMode))
             if (cvd.classification.name != "PROVIDER_VERIFIED") NoticeBox(cvd.classificationNote, T.colors.warning)
         }
         PanelSection("Aggression") {
@@ -905,7 +909,7 @@ private fun OrderFlowPanel(step: ReplayStepReport) {
             KeyValueRow("Buy / sell volume", "${fmtBd(a.buyVolume, 2)} / ${fmtBd(a.sellVolume, 2)}")
             KeyValueRow("Unknown volume", fmtBd(a.unknownVolume, 2))
             KeyValueRow("Net delta", fmtBd(a.netDelta, 2))
-            KeyValueRow("Dominant side", a.dominantSide.name)
+            KeyValueRow("Dominant side", EnumLabels.label(a.dominantSide))
             KeyValueRow("Buy / sell share", "${fmt(a.buyShare?.times(100.0), 1, "%")} / ${fmt(a.sellShare?.times(100.0), 1, "%")}")
             if (a.unknownVolume.signum() > 0) InsuText("Unknown aggressor side excluded from delta; never classified as BUY or SELL.", color = T.colors.textSecondary, style = T.type.chartAxis)
         }
@@ -914,8 +918,8 @@ private fun OrderFlowPanel(step: ReplayStepReport) {
             of.absorptionEvents.takeLast(4).forEach { ev: AbsorptionEvent ->
                 Column(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        FotBadge(ev.kind.name, if (ev.kind == AggressorSide.BUY) FotTone.BULL else if (ev.kind == AggressorSide.SELL) FotTone.BEAR else FotTone.UNKNOWN)
-                        FotBadge(ev.status.name, if (ev.status == FlowHypothesisStatus.CONFIRMED) FotTone.PRIMARY else FotTone.WARNING)
+                        FotBadge(EnumLabels.label(ev.kind), if (ev.kind == AggressorSide.BUY) FotTone.BULL else if (ev.kind == AggressorSide.SELL) FotTone.BEAR else FotTone.UNKNOWN)
+                        FotBadge(EnumLabels.label(ev.status), if (ev.status == FlowHypothesisStatus.CONFIRMED) FotTone.PRIMARY else FotTone.WARNING)
                         InsuText("conf ${fmt(ev.confidence, 2)}", color = T.colors.textSecondary, style = T.type.chartAxis)
                     }
                     InsuText(ev.note, color = T.colors.textSecondary, style = T.type.chartAxis)
@@ -926,17 +930,17 @@ private fun OrderFlowPanel(step: ReplayStepReport) {
             val items = of.exhaustionEvents + of.failedAuctions + of.liquiditySweeps + of.displacementEvents + of.tradeClusteringEvents + of.volumeAccelerationEvents
             if (items.isEmpty()) InsuText("No flow hypotheses at this bar.", color = T.colors.textMuted, style = T.type.label)
             items.takeLast(6).forEach { h ->
-                KeyValueRow(h.kind, "${h.status.name} · conf ${fmt(h.confidence, 2)}")
+                KeyValueRow(h.kind, "${EnumLabels.label(h.status)} · conf ${fmt(h.confidence, 2)}")
             }
         }
         PanelSection("Big Trade clusters") {
             val bt = step.bigTrade
             if (bt == null) NoticeBox("Big Trade unavailable.", T.colors.unknown) else {
-                KeyValueRow("Mode", bt.mode.name)
+                KeyValueRow("Mode", EnumLabels.label(bt.mode))
                 KeyValueRow("Events / clusters", "${bt.events.size} / ${bt.clusters.size}")
                 if (bt.clusters.isEmpty()) InsuText("No above-threshold clusters on this window.", color = T.colors.textMuted, style = T.type.label)
                 bt.clusters.takeLast(4).forEach { c ->
-                    KeyValueRow("${c.side.name}${if (c.isProxy) " PROXY" else ""}", "${fmtBd(c.netDelta, 2)} · ${c.interpretation.label} · strength ${fmt(c.strength, 2)}")
+                    KeyValueRow("${EnumLabels.label(c.side)}${if (c.isProxy) " PROXY" else ""}", "${fmtBd(c.netDelta, 2)} · ${c.interpretation.label} · strength ${fmt(c.strength, 2)}")
                 }
             }
         }
@@ -967,7 +971,7 @@ private fun OrderFlowPanel(step: ReplayStepReport) {
 
 @Composable
 private fun DomTable(dom: DomAnalytics) {
-    KeyValueRow("Venue / sync", "${dom.venue} · ${dom.syncState.name}")
+    KeyValueRow("Venue / sync", "${dom.venue} · ${EnumLabels.label(dom.syncState)}")
     KeyValueRow("Best bid / ask", "${fmtBd(dom.bestBid, 2)} / ${fmtBd(dom.bestAsk, 2)}")
     KeyValueRow("Spread / bps", "${fmtBd(dom.spread, 2)} / ${fmt(dom.spreadBps, 2)}")
     KeyValueRow("Depth imbalance", fmt(dom.depthImbalance, 2))
@@ -1025,7 +1029,7 @@ private fun VolumeProfilePanel(step: ReplayStepReport) {
             KeyValueRow("Stability / confidence", "${fmt(b.stabilityScore, 2)} / ${fmt(b.confidence, 2)}")
             KeyValueRow("Previous selection", b.previousSelectionId ?: "none")
             KeyValueRow("Proposed selection", b.proposedSelectionId ?: "none")
-            KeyValueRow("Transition / hysteresis", b.transition.name)
+            KeyValueRow("Transition / hysteresis", EnumLabels.label(b.transition))
             KeyValueRow("Locked / manual", "${b.locked} / ${b.manualOverride}")
             KeyValueRow("Version", b.version.toString())
             KeyValueRow("POC / VAH / VAL", "${fmtBd(b.poc, 2)} / ${fmtBd(b.vah, 2)} / ${fmtBd(b.valLevel, 2)}")
@@ -1033,7 +1037,7 @@ private fun VolumeProfilePanel(step: ReplayStepReport) {
             KeyValueRow("LVN", b.lvn.take(4).joinToString(", ") { fmtBd(it, 2) }.ifBlank { "—" }, T.colors.warning)
             if (adaptive != null) {
                 KeyValueRow("Audit entries", adaptive.state.audit.size.toString())
-                KeyValueRow("Candidates", adaptive.candidates.joinToString(", ") { "${it.kind.name}:${fmt(it.score, 2)}" })
+                KeyValueRow("Candidates", adaptive.candidates.joinToString(", ") { "${EnumLabels.label(it.kind)}:${fmt(it.score, 2)}" })
                 if (adaptive.warnings.isNotEmpty()) NoticeBox(adaptive.warnings.first(), T.colors.warning)
             }
         }
@@ -1093,7 +1097,7 @@ private fun BigTradePanel(step: ReplayStepReport) {
         KeyValueRow("Proxy used", if (bt.proxyUsed) "YES — explicitly labelled" else "NO")
         KeyValueRow("Confidence", fmt(bt.confidence, 2))
         bt.warnings.take(2).forEach { NoticeBox(it, when (bt.mode) { BigTradeMode.VERIFIED_TRADE_MODE -> T.colors.warning; else -> T.colors.warning }) }
-        InsuText("Mode policy: VERIFIED_TRADE_MODE needs provider-verified trade events; FOREX_PROXY_MODE labels uncollapsed bar/tick pressure as proxy; UNAVAILABLE_MODE fabricates nothing.", color = T.colors.textMuted, style = T.type.chartAxis)
+        InsuText("Mode policy: Verified trade mode needs provider-verified trade events; Forex proxy mode labels uncollapsed bar/tick pressure as proxy; Unavailable mode fabricates nothing.", color = T.colors.textMuted, style = T.type.chartAxis)
     }
     if (bt != null) {
         PanelSection("Threshold model") {
@@ -1106,7 +1110,7 @@ private fun BigTradePanel(step: ReplayStepReport) {
                 KeyValueRow("Threshold", fmtBd(th.threshold, 3), T.colors.accent)
                 KeyValueRow("Method", "${th.thresholdMethod} · vol ${th.volatilityRegime}", mono = false)
                 KeyValueRow("Symbol / venue / session", "${th.symbol} / ${th.venue} / ${th.session}", mono = false)
-                KeyValueRow("Timeframe / market", "${th.timeframe.label} / ${th.marketType.name}")
+                KeyValueRow("Timeframe / market", "${th.timeframe.label} / ${EnumLabels.label(th.marketType)}")
             }
         }
         PanelSection("Metrics") {
@@ -1125,7 +1129,7 @@ private fun BigTradePanel(step: ReplayStepReport) {
             bt.clusters.takeLast(10).reversed().forEach { c ->
                 Column(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        FotBadge(c.side.name + if (c.isProxy) " PROXY" else "", if (c.isProxy) FotTone.WARNING else if (c.side == AggressorSide.BUY) FotTone.BULL else FotTone.BEAR)
+                        FotBadge(EnumLabels.label(c.side) + if (c.isProxy) " PROXY" else "", if (c.isProxy) FotTone.WARNING else if (c.side == AggressorSide.BUY) FotTone.BULL else FotTone.BEAR)
                         InsuText("${fmtTime(c.startMs)} · ${c.tradeCount} trades", color = T.colors.textSecondary, style = T.type.chartAxis, modifier = Modifier.weight(1f))
                     }
                     InsuText("net ${fmtBd(c.netDelta, 2)} · disp ${fmtBd(c.priceDisplacement, 2)} · impact ${fmt(c.priceImpactBps, 2)} bps", style = T.type.chartAxis)
@@ -1138,7 +1142,7 @@ private fun BigTradePanel(step: ReplayStepReport) {
         PanelSection("Events feed", "BOUNDED") {
             if (bt.events.isEmpty()) InsuText("No verified individual Big Trade events.", color = T.colors.textMuted, style = T.type.label)
             bt.events.takeLast(10).reversed().forEach { e ->
-                KeyValueRow("${e.side.name}${if (e.sideEstimated) " (EST)" else ""} ${fmtTime(e.timestampMs).takeLast(12)}", "${fmtBd(e.price, 2)} × ${fmtBd(e.quantity, 3)} · ${fmtBd(e.thresholdMultiple, 1)}× threshold")
+                KeyValueRow("${EnumLabels.label(e.side)}${if (e.sideEstimated) " (EST)" else ""} ${fmtClock(e.timestampMs)}", "${fmtBd(e.price, 2)} × ${fmtBd(e.quantity, 3)} · ${fmtBd(e.thresholdMultiple, 1)}× threshold")
             }
         }
     }
@@ -1151,11 +1155,11 @@ private fun LiquidityPanel(step: ReplayStepReport) {
         if (dom == null || !dom.available) {
             EmptyState("DOM UNAVAILABLE", dom?.reason ?: "No synchronized observed order book. Missing depth is never fabricated or reconstructed from candles.")
             if (dom != null) {
-                KeyValueRow("Sync state", dom.syncState.name, T.colors.warning)
+                KeyValueRow("Sync state", EnumLabels.label(dom.syncState), T.colors.warning)
                 KeyValueRow("Staleness", dom.stalenessMs?.let { "$it ms" } ?: "UNKNOWN")
             }
         } else {
-            KeyValueRow("Sync state", dom.syncState.name, T.colors.positive)
+            KeyValueRow("Sync state", EnumLabels.label(dom.syncState), T.colors.positive)
             KeyValueRow("Observed book", if (dom.isObservedBook) "YES" else "NO")
             KeyValueRow("Stale", if (dom.isStale) "YES" else "NO")
             DomTable(dom)
@@ -1172,7 +1176,7 @@ private fun LiquidityPanel(step: ReplayStepReport) {
             KeyValueRow("Additions/cancellations", heat.changes.size.toString())
             KeyValueRow("Sweep hypotheses", heat.sweeps.size.toString())
             heat.wallHypotheses.takeLast(6).reversed().forEach { w ->
-                KeyValueRow("Wall ${fmtBd(w.price, 2)}", "${w.side.name} · avg size ${fmtBd(w.averageSize, 2)} · ${w.persistenceFrames} frames · ${w.status.name}")
+                KeyValueRow("Wall ${fmtBd(w.price, 2)}", "${EnumLabels.label(w.side)} · avg size ${fmtBd(w.averageSize, 2)} · ${w.persistenceFrames} frames · ${EnumLabels.label(w.status)}")
             }
             NoticeBox("Wall labels are derived hypotheses from observed book snapshots, not confirmed intent.", T.colors.textSecondary)
         }
@@ -1181,8 +1185,8 @@ private fun LiquidityPanel(step: ReplayStepReport) {
         val sweeps = step.orderFlow?.liquiditySweeps.orEmpty()
         val structSweeps = step.structure.liquiditySweeps
         if (sweeps.isEmpty() && structSweeps.isEmpty()) EmptyState("No sweep events", "Liquidity sweep hypotheses require trade/flow events; no event is fabricated from synthetic OHLCV alone.")
-        sweeps.takeLast(5).forEach { h -> KeyValueRow("Flow sweep", "${h.status.name} · conf ${fmt(h.confidence, 2)}") }
-        structSweeps.takeLast(5).forEach { s -> KeyValueRow("Structure sweep", "${s.kind} @ ${fmtBd(s.price, 2)} · ${s.note.take(60)}") }
+        sweeps.takeLast(5).forEach { h -> KeyValueRow("Flow sweep", "${EnumLabels.label(h.status)} · conf ${fmt(h.confidence, 2)}") }
+        structSweeps.takeLast(5).forEach { s -> KeyValueRow("Structure sweep", "${EnumLabels.label(s.kind)} @ ${fmtBd(s.price, 2)} · ${s.note.take(60)}") }
     }
     PanelSection("Time & Sales", "FILTER · SEARCH · PAUSE · AUTO-SCROLL") {
         val ts = step.timeSales
@@ -1195,7 +1199,7 @@ private fun LiquidityPanel(step: ReplayStepReport) {
     }
     PanelSection("Market structure", "REUSES SMC DETECTOR · NO REPAINT") {
         val s = step.structure
-        KeyValueRow("Bias", s.bias.name, if (s.bias.name.contains("BULL")) T.colors.positive else if (s.bias.name.contains("BEAR")) T.colors.negative else T.colors.unknown)
+        KeyValueRow("Bias", EnumLabels.label(s.bias), if (s.bias.name.contains("BULL")) T.colors.positive else if (s.bias.name.contains("BEAR")) T.colors.negative else T.colors.unknown)
         KeyValueRow("HH / HL / LH / LL", "${s.hh.size} / ${s.hl.size} / ${s.lh.size} / ${s.ll.size}")
         KeyValueRow("BOS / CHoCH / MSS", "${s.bos.size} / ${s.choch.size} / ${s.mss.size}")
         KeyValueRow("Breakout / failed / reclaim", "${s.breakouts.size} / ${s.failedBreakouts.size} / ${s.reclaims.size}")
@@ -1219,7 +1223,7 @@ private fun MasterTraderPanel(controller: InstitutionalTerminalController, step:
         if (decision == null) {
             NoticeBox("Strategy ABSTAIN: no decision for this bar.", T.colors.unknown)
         } else {
-            KeyValueRow("Dominant scenario", decision.dominantScenario.name)
+            KeyValueRow("Dominant scenario", EnumLabels.label(decision.dominantScenario))
             KeyValueRow("Confidence", fmt(decision.confidence, 2) + " (pattern/setup evidence, not probability)")
             decision.scenarios.forEach { sc ->
                 Column(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
@@ -1245,8 +1249,8 @@ private fun MasterTraderPanel(controller: InstitutionalTerminalController, step:
         }
         PanelSection("Risk verdict & paper decision") {
             RealRiskDisplay(decision)
-            KeyValueRow("Action", decision.action.name, if (decision.action.name == "ENTER_PAPER") T.colors.positive else T.colors.textSecondary)
-            KeyValueRow("Risk status", decision.riskStatus.name, if (decision.riskStatus == RiskState.PASS) T.colors.positive else T.colors.negative)
+            KeyValueRow("Action", EnumLabels.label(decision.action), if (decision.action.name == "ENTER_PAPER") T.colors.positive else T.colors.textSecondary)
+            KeyValueRow("Risk status", EnumLabels.label(decision.riskStatus), if (decision.riskStatus == RiskState.PASS) T.colors.positive else T.colors.negative)
             if (decision.riskReasons.isNotEmpty()) decision.riskReasons.forEach { InsuText("• $it", color = T.colors.textSecondary, style = T.type.chartAxis) }
             KeyValueRow("Invalidation", decision.invalidation, T.colors.warning, mono = false)
             KeyValueRow("Strategy status", "${decision.strategyVersionLabel} · ${decision.strategyVersion}")
@@ -1276,10 +1280,10 @@ private fun MasterTraderPanel(controller: InstitutionalTerminalController, step:
             } else {
                 KeyValueRow("Cycle", report.cycleId.take(16))
                 KeyValueRow("Status", report.status, mono = false)
-                KeyValueRow("Action", report.action.name)
-                KeyValueRow("Risk", "${report.risk.state.name} · ${report.risk.reasons.firstOrNull() ?: "deterministic evaluation"}", mono = false)
+                KeyValueRow("Action", EnumLabels.label(report.action))
+                KeyValueRow("Risk", "${EnumLabels.label(report.risk.state)} · ${report.risk.reasons.firstOrNull() ?: "deterministic evaluation"}", mono = false)
                 KeyValueRow("Regime", report.regime)
-                KeyValueRow("Data quality", "${report.dataQuality.name}${if (report.simulatedOnly) " · SIMULATED ONLY" else ""}")
+                KeyValueRow("Data quality", "${EnumLabels.label(report.dataQuality)}${if (report.simulatedOnly) " · SIMULATED ONLY" else ""}")
                 report.institutionalStrategy?.let { inst ->
                     KeyValueRow("Institutional action", "${inst.action} · risk ${inst.riskStatus}", if (inst.action == "ENTER_PAPER") T.colors.positive else T.colors.textSecondary)
                     KeyValueRow("Institutional scenario", inst.dominantScenario)
@@ -1307,7 +1311,7 @@ private fun RealRiskDisplay(decision: StrategyDecision) {
     if (p == null) {
         InsuText("No paper proposal. Checks: ${decision.riskChecks.joinToString("; ").take(220)}", color = T.colors.textSecondary, style = T.type.chartAxis)
     } else {
-        KeyValueRow("Proposal", "${p.direction.name} entry ${fmtBd(p.entry, 2)} stop ${fmtBd(p.stopLoss, 2)} target ${fmtBd(p.takeProfit, 2)}")
+        KeyValueRow("Proposal", "${EnumLabels.label(p.direction)} entry ${fmtBd(p.entry, 2)} stop ${fmtBd(p.stopLoss, 2)} target ${fmtBd(p.takeProfit, 2)}")
         KeyValueRow("R:R", fmt(decision.riskRewardRatio, 2))
         KeyValueRow("Risk checks", decision.riskChecks.joinToString("; ").take(220), mono = false)
     }
@@ -1331,7 +1335,7 @@ private fun StrategyResearchPanel(
         val tpl = controller.currentTemplate()
         KeyValueRow("Template", tpl.name, mono = false)
         KeyValueRow("Profile preset", tpl.profilePreset)
-        KeyValueRow("Market", controller.currentMarketType().name)
+        KeyValueRow("Market", EnumLabels.label(controller.currentMarketType()))
         KeyValueRow("Execution mode", tpl.executionMode, mono = false)
         KeyValueRow("Research status", controller.researchStatus, mono = false)
         InsuText("Walk-forward, out-of-sample and A–G ablation use the shared execution engine and point-in-time data. Synthetic fixtures are INCONCLUSIVE for edge claims.", color = T.colors.textSecondary, style = T.type.chartAxis)
@@ -1364,7 +1368,7 @@ private fun StrategyResearchPanel(
                 InsuText(fmt(row.maxDrawdownPct, 2), style = T.type.chartAxis, modifier = Modifier.width(42.dp))
                 InsuText(fmt(row.profitFactor, 2), style = T.type.chartAxis, modifier = Modifier.width(38.dp))
             }
-            InsuText("${row.variant.label} · ${row.status} · ${row.note}", color = T.colors.textMuted, style = T.type.chartAxis, modifier = Modifier.padding(bottom = 3.dp))
+            InsuText("${row.variant.label} · ${EnumLabels.label(row.status)} · ${row.note}", color = T.colors.textMuted, style = T.type.chartAxis, modifier = Modifier.padding(bottom = 3.dp))
         }
         bundle.ablation.warnings.forEach { NoticeBox(it, T.colors.warning) }
     }
@@ -1441,11 +1445,11 @@ private fun ReplayPanel(controller: InstitutionalTerminalController, step: Repla
         KeyValueRow("Profile A POC", fmtBd(step.profileA?.poc, 2))
         KeyValueRow("Profile B POC", fmtBd(step.profileB?.poc, 2))
         val fpForMode = step.footprint
-        KeyValueRow("Footprint", when { fpForMode == null -> "UNAVAILABLE"; fpForMode.approximationUsed -> "OHLCV APPROX (labelled)"; else -> "GENUINE TRADE EVENTS" })
-        KeyValueRow("Big Trade", step.bigTrade?.mode?.name ?: "UNAVAILABLE")
-        KeyValueRow("Order flow classification", step.orderFlow?.classification?.name ?: "UNAVAILABLE")
+        KeyValueRow("Footprint", when { fpForMode == null -> "Unavailable"; fpForMode.approximationUsed -> "OHLCV APPROX (labelled)"; else -> "GENUINE TRADE EVENTS" })
+        KeyValueRow("Big Trade", (step.bigTrade?.mode?.let { EnumLabels.label(it) } ?: "Unavailable"))
+        KeyValueRow("Order flow classification", (step.orderFlow?.classification?.let { EnumLabels.label(it) } ?: "Unavailable"))
         KeyValueRow("DOM / Heatmap", "${if (step.dom?.available == true) "OBSERVED" else "UNAVAILABLE"} / ${if (step.heatmap?.historyAvailable == true) "CAPTURED" else "UNAVAILABLE"}")
-        KeyValueRow("Decision", "${step.decision?.action?.name ?: "ABSTAIN"} · risk ${step.decision?.riskStatus?.name ?: "UNKNOWN"}")
+        KeyValueRow("Decision", "${(step.decision?.action?.let { EnumLabels.label(it) } ?: "Abstain")} · risk ${(step.decision?.riskStatus?.let { EnumLabels.label(it) } ?: "Unknown")}")
     }
 }
 
@@ -1454,11 +1458,11 @@ private fun PaperTradingPanel(controller: InstitutionalTerminalController, step:
     val decision = step.decision
     val canRequest = decision != null && decision.action.name == "ENTER_PAPER" && decision.riskStatus == RiskState.PASS && decision.riskProposal != null
     PanelSection("Paper trading", "RESEARCH & PAPER ONLY · NO LIVE BROKER") {
-        NoticeBox("No live-money trading exists in FOT. Paper entry requests require strategy action ENTER_PAPER and deterministic Risk Engine PASS. Existing paper-trading engine remains the execution source of truth.", T.colors.info)
+        NoticeBox("No live-money trading exists in FOT. Paper entry requests require the strategy action Enter paper and a deterministic Risk Engine Pass. Existing paper-trading engine remains the execution source of truth.", T.colors.info)
         DecisionSummary(step, compact = true)
         Spacer(Modifier.height(6.dp))
         FotButton(
-            text = if (canRequest) "Request simulated paper entry" else "Paper entry unavailable (${decision?.action?.name ?: "ABSTAIN"} / risk ${decision?.riskStatus?.name ?: "UNKNOWN"})",
+            text = if (canRequest) "Request simulated paper entry" else "Paper entry unavailable (${(decision?.action?.let { EnumLabels.label(it) } ?: "Abstain")} / risk ${(decision?.riskStatus?.let { EnumLabels.label(it) } ?: "Unknown")})",
             onClick = { controller.requestPaperTicket(decision) },
             enabled = canRequest, modifier = Modifier.fillMaxWidth(), testTag = "institutional_request_paper_ticket",
         )
@@ -1469,14 +1473,14 @@ private fun PaperTradingPanel(controller: InstitutionalTerminalController, step:
     PanelSection("Risk engine checks") {
         if (decision == null) InsuText("No decision.", color = T.colors.textMuted, style = T.type.label)
         else {
-            KeyValueRow("Risk verdict", decision.riskStatus.name, if (decision.riskStatus == RiskState.PASS) T.colors.positive else T.colors.negative)
+            KeyValueRow("Risk verdict", EnumLabels.label(decision.riskStatus), if (decision.riskStatus == RiskState.PASS) T.colors.positive else T.colors.negative)
             decision.riskChecks.take(10).forEach { InsuText("• $it", color = T.colors.textSecondary, style = T.type.chartAxis) }
             decision.riskReasons.take(5).forEach { InsuText("! $it", color = T.colors.warning, style = T.type.chartAxis) }
             RealRiskDisplay(decision)
         }
     }
     PanelSection("Simulated paper tickets", "${controller.paperTickets.size} logged") {
-        if (controller.paperTickets.isEmpty()) EmptyState("No paper tickets", "Only ENTER_PAPER + Risk PASS decisions can log a simulated ticket; nothing is sent to a broker.")
+        if (controller.paperTickets.isEmpty()) EmptyState("No paper tickets", "Only Enter paper + Risk Pass decisions can log a simulated ticket; nothing is sent to a broker.")
         controller.paperTickets.forEach { t ->
             Column(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -1709,12 +1713,12 @@ private fun TemplateDialog(controller: InstitutionalTerminalController, onDismis
                 Column(Modifier.padding(9.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                         InsuText(tpl.name, style = T.type.label, color = if (selected) T.colors.accent else T.colors.textPrimary, modifier = Modifier.weight(1f))
-                        FotBadge(tpl.market.name, if (tpl.market == QuantMarketType.CRYPTO) FotTone.INFO else FotTone.NEUTRAL)
+                        FotBadge(EnumLabels.label(tpl.market), if (tpl.market == QuantMarketType.CRYPTO) FotTone.INFO else FotTone.NEUTRAL)
                         FotBadge(tpl.profilePreset, FotTone.NEUTRAL)
                     }
                     Spacer(Modifier.height(2.dp))
                     InsuText(tpl.description, color = T.colors.textSecondary, style = T.type.chartAxis)
-                    InsuText("Session: ${tpl.sessionDefinition.name} · Expected Big Trade: ${tpl.expectedBigTradeMode.name} · ${tpl.executionMode}", color = T.colors.textMuted, style = T.type.chartAxis)
+                    InsuText("Session: ${tpl.sessionDefinition.name} · Expected Big Trade: ${EnumLabels.label(tpl.expectedBigTradeMode)} · ${tpl.executionMode}", color = T.colors.textMuted, style = T.type.chartAxis)
                     tpl.notes.take(1).forEach { InsuText("• $it", color = T.colors.textMuted, style = T.type.chartAxis) }
                 }
             }
@@ -1759,7 +1763,7 @@ private fun TerminalSettingsDialog(controller: InstitutionalTerminalController, 
         Spacer(Modifier.height(8.dp))
         Hairline()
         InsuText("PERSISTENCE & SAFETY", color = T.colors.accent, style = T.type.caption, modifier = Modifier.padding(top = 6.dp, bottom = 3.dp))
-        KeyValueRow("Workspace persisted", controller.workspace.name)
+        KeyValueRow("Workspace persisted", EnumLabels.label(controller.workspace))
         KeyValueRow("Template persisted", controller.templateId, mono = false)
         KeyValueRow("Custom overlays", if (controller.isUsingSavedOverrides()) "YES — preserved across template switches" else "NO — template defaults", mono = false)
         KeyValueRow("Config file", "p2_3_1/institutional_terminal.properties (own file only)", mono = false)

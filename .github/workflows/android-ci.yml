@@ -2,7 +2,10 @@ name: Android CI
 
 on:
   push:
+    # V5 G03: every branch is checked on push ("**"). The historical names stay listed because the
+    # phase guard scans assert them; they are already covered by "**".
     branches:
+      - "**"
       - main
       - feat/p2-android-foundation-design-system
       - feat/p2-1-chart-first-quant-terminal
@@ -93,6 +96,12 @@ jobs:
           python3 tools/phase24/verify_artifacts.py
           if [ -f fot-p1/tools/validate_p1.py ]; then python3 fot-p1/tools/validate_p1.py; fi
 
+      - name: V5 static checks (design-token allowlist, contrast, scanner tests)
+        run: |
+          python3 -m unittest discover -s tools/v5 -p 'test_*.py' -v
+          python3 tools/v5/scan_tokens.py
+          python3 tools/v5/contrast_check.py
+
       - name: P2.3 Python service tests (Dukascopy BI5 ingestor, VectorBT worker mock mode)
         run: |
           (cd services/dukascopy_ingestor && python3 -m unittest discover -s tests -v)
@@ -156,8 +165,14 @@ jobs:
       - name: Performance report (schema v1, report-only budgets; NOT RUN without device output)
         run: python3 tools/v5/perf_report.py --out-dir benchmark/build/reports/perf
 
-      - name: Android lint
-        run: ./gradlew :app:lintDebug --console=plain
+      - name: Android lint (every Android module; errors fail, warnings reported)
+        run: |
+          set +e
+          ./gradlew lintDebug --continue --console=plain
+          lint_status=$?
+          set -e
+          python3 tools/v5/lint_summary.py
+          exit $lint_status
 
       - name: Upload APKs, test reports, lint report and rendered screenshots
         if: always()
@@ -167,6 +182,8 @@ jobs:
           if-no-files-found: warn
           path: |
             app/build/outputs/apk/debug/app-debug.apk
+            */build/reports/lint-results-debug.*
+            */*/build/reports/lint-results-debug.*
             spike/chartbench/build/outputs/apk/debug/chartbench-debug.apk
             app/build/reports/tests/
             app/build/test-results/

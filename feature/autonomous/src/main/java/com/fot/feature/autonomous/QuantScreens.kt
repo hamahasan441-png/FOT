@@ -43,15 +43,21 @@ import com.fot.core.designsystem.components.FotNoticeStrip
 import com.fot.core.designsystem.components.FotTag
 import com.fot.core.designsystem.components.FotTone
 import com.fot.core.designsystem.theme.FotTheme
+import com.fot.core.common.format.PercentFormatter
+import com.fot.core.common.format.PriceFormatter
 import java.util.Locale
 
 // ---------------------------------------------------------------------------- shared helpers
 
-internal fun fmt(v: Double?, digits: Int = 2): String =
-    v?.let { if (it.isNaN() || it.isInfinite()) "n/a" else String.format(Locale.US, "%.${digits}f", it) } ?: "n/a"
+/**
+ * V5 D04: thin wrapper over the shared formatting layer. Explicit digits are kept; a missing or
+ * invalid value now renders as "—" (was "n/a"). New code should call [PriceFormatter] /
+ * [PercentFormatter] directly.
+ */
+internal fun fmt(v: Double?, digits: Int = 2): String = PriceFormatter.format(v, digits)
 
-internal fun fmtPct(v: Double?, digits: Int = 2): String =
-    v?.let { if (it.isNaN() || it.isInfinite()) "n/a" else String.format(Locale.US, "%.${digits}f%%", it) } ?: "n/a"
+/** V5 D04: thin wrapper; see [fmt]. Missing values render as "—" (was "n/a"). */
+internal fun fmtPct(v: Double?, digits: Int = 2): String = PercentFormatter.format(v, digits)
 
 internal fun feedTone(status: FeedStatus): FotTone = when (status) {
     FeedStatus.LIVE -> FotTone.BULL
