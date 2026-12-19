@@ -1,7 +1,6 @@
 package com.fot.feature.autonomous
 
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.staticCompositionLocalOf
 import com.fot.core.designsystem.components.FotDensity
 import com.fot.core.designsystem.components.FotDialog
 import com.fot.core.designsystem.components.FotEmptyState
@@ -83,6 +82,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -116,7 +116,7 @@ import com.fot.core.designsystem.components.FotButton
 import com.fot.core.designsystem.components.FotButtonSize
 import com.fot.core.designsystem.components.FotButtonVariant
 import com.fot.core.designsystem.components.FotTone
-import com.fot.core.designsystem.theme.LegacyInstitutionalTokens
+import com.fot.core.designsystem.theme.FotTokens
 import com.fot.core.fixtures.SyntheticFixtures
 import com.fot.core.model.Timeframe
 import com.fot.core.p23.quant.AbsorptionEvent
@@ -143,11 +143,11 @@ import java.math.BigDecimal
 import java.util.Locale
 
 /**
- * V5 D01: the terminal reads the Institutional token instance (values unchanged). It is read
- * statically rather than provided to the subtree, because the shared components inside the
- * terminal (FotButton, FotBadge) must keep the app tokens until D02 unifies the values.
+ * V5 D02: the terminal renders from the app tokens (FOT Obsidian, or its high-contrast variant),
+ * read from the composition like every other screen.
  */
-private val T = LegacyInstitutionalTokens
+private val T: FotTokens
+    @Composable @ReadOnlyComposable get() = LocalFotTokens.current
 
 /** V5 D04: thin wrapper over [PriceFormatter]; missing/invalid values render as "—" (was "N/A"). */
 private fun fmt(value: Double?, digits: Int = 2, suffix: String = ""): String =
@@ -205,8 +205,10 @@ private fun riskTone(risk: RiskState?): FotTone = when (risk) {
     else -> FotTone.UNKNOWN
 }
 
-private val InstitutionalRadiiControl = T.radius.control
-private val InstitutionalRadiiPanel = T.radius.panel
+private val InstitutionalRadiiControl: Dp
+    @Composable @ReadOnlyComposable get() = T.radius.control
+private val InstitutionalRadiiPanel: Dp
+    @Composable @ReadOnlyComposable get() = T.radius.panel
 
 /**
  * FOT P2.3.1 institutional terminal screen. It is chart-first: the existing [FotChartPane]
@@ -221,20 +223,12 @@ fun InstitutionalTerminalScreen(
     autonomousController: AutonomousController? = null,
     modifier: Modifier = Modifier,
 ) {
-    // V5 D03: the terminal's panels use the shared components with the institutional token set and
-    // dense density; the chart pane keeps the app tokens (restored in ChartStage).
-    val appTokens = LocalFotTokens.current
-    CompositionLocalProvider(
-        LocalFotTokens provides LegacyInstitutionalTokens,
-        LocalFotDensity provides FotDensity.DENSE,
-        LocalAppTokens provides appTokens,
-    ) {
+    // V5 D03/D02: the terminal's panels use the shared components at dense density with the app
+    // tokens; the chart pane uses comfortable density (restored in ChartStage).
+    CompositionLocalProvider(LocalFotDensity provides FotDensity.DENSE) {
         InstitutionalTerminalContent(controller, onBack, autonomousController, modifier)
     }
 }
-
-/** The app-level tokens, for the chart pane inside the institutional token scope. */
-private val LocalAppTokens = staticCompositionLocalOf { LegacyInstitutionalTokens }
 
 @Composable
 private fun InstitutionalTerminalContent(
@@ -413,8 +407,8 @@ private fun InstitutionalTopBar(
         ) {
             FotIconButton(Icons.Filled.ArrowBack, "Back to FOT terminal", onBack, testTag = "institutional_back")
             Column(Modifier.padding(start = 2.dp, end = 4.dp)) {
-                FotText("FOT", color = T.colors.accent, style = T.type.section.copy(fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp))
-                if (wide) FotText("INSTITUTIONAL", color = T.colors.textSecondary, style = T.type.chartAxis)
+                FotText("FOT", color = T.colors.accent, style = T.type.section.copy(fontWeight = FontWeight.Bold))
+                if (wide) FotText("INSTITUTIONAL", color = T.colors.textSecondary, style = T.type.numericDense)
             }
             Box {
                 Surface(
@@ -498,7 +492,7 @@ private fun WorkspaceStrip(controller: InstitutionalTerminalController) {
                 testTag = "institutional_ws_${ws.tag}", size = FotButtonSize.COMPACT)
         }
         Spacer(Modifier.width(4.dp))
-        FotText("PAPER / RESEARCH ONLY · NO LIVE ORDERS", color = T.colors.textMuted, style = T.type.chartAxis, maxLines = 1)
+        FotText("PAPER / RESEARCH ONLY · NO LIVE ORDERS", color = T.colors.textMuted, style = T.type.numericDense, maxLines = 1)
     }
     FotHairline()
 }
@@ -531,7 +525,7 @@ private fun ChartStage(
             FootprintLadderOverlay(step, Modifier.align(Alignment.BottomStart).widthIn(max = 210.dp).padding(start = 6.dp, bottom = 24.dp + with(density) { bottomBandPx.toDp() }))
         }
         // V5 C01: the chip band and the quick-toggle row are reserved bands; the plot and axes sit between them.
-        CompositionLocalProvider(LocalFotTokens provides LocalAppTokens.current, LocalFotDensity provides FotDensity.COMFORTABLE) {
+        CompositionLocalProvider(LocalFotDensity provides FotDensity.COMFORTABLE) {
             FotChartPane(
                 controller = controller.terminal, paneIndex = 0, modifier = Modifier.fillMaxSize(),
                 showHeader = false, institutionalLayer = layer,
@@ -599,7 +593,7 @@ private fun ChartStage(
                     shape = RoundedCornerShape(3.dp), border = BorderStroke(1.dp, if (style.enabled) T.colors.accent.copy(alpha = 0.6f) else T.colors.borderSubtle),
                     modifier = Modifier.testTag("quick_layer_$id"),
                 ) {
-                    FotText(shortLayerLabel(id), color = if (style.enabled) T.colors.accent else T.colors.textMuted, style = T.type.chartAxis, modifier = Modifier.padding(horizontal = 5.dp, vertical = 3.dp))
+                    FotText(shortLayerLabel(id), color = if (style.enabled) T.colors.accent else T.colors.textMuted, style = T.type.numericDense, modifier = Modifier.padding(horizontal = 5.dp, vertical = 3.dp))
                 }
             }
         }
@@ -622,16 +616,16 @@ private fun FootprintLadderOverlay(step: ReplayStepReport, modifier: Modifier = 
     val fp = step.footprint ?: return
     val bar = fp.bars.lastOrNull() ?: return
     Column(modifier.clip(RoundedCornerShape(InstitutionalRadiiControl)).background(T.colors.surface.copy(alpha = 0.86f)).border(1.dp, T.colors.borderSubtle, RoundedCornerShape(InstitutionalRadiiControl)).padding(6.dp)) {
-        FotText(if (bar.approximation) "VOLUME LADDER · OHLCV APPROX" else "FOOTPRINT · BID × ASK", color = T.colors.accent, style = T.type.chartAxis)
+        FotText(if (bar.approximation) "VOLUME LADDER · OHLCV APPROX" else "FOOTPRINT · BID × ASK", color = T.colors.accent, style = T.type.numericDense)
         Spacer(Modifier.height(3.dp))
         bar.levels.takeLast(7).reversed().forEach { lvl ->
             Row(Modifier.fillMaxWidth().background(if (lvl.isPoc) T.colors.accentSubtle else Color.Transparent).padding(vertical = 1.dp), verticalAlignment = Alignment.CenterVertically) {
-                FotText(fmtBd(lvl.bidVolume, 1), color = T.chart.bid, style = T.type.chartAxis, modifier = Modifier.weight(1f))
-                FotText(fmtBd(lvl.price, 2), color = if (lvl.isPoc) T.colors.accent else T.colors.textPrimary, style = T.type.chartAxis, modifier = Modifier.width(56.dp))
-                FotText(fmtBd(lvl.askVolume, 1), color = T.chart.ask, style = T.type.chartAxis, modifier = Modifier.weight(1f))
+                FotText(fmtBd(lvl.bidVolume, 1), color = T.chart.bid, style = T.type.numericDense, modifier = Modifier.weight(1f))
+                FotText(fmtBd(lvl.price, 2), color = if (lvl.isPoc) T.colors.accent else T.colors.textPrimary, style = T.type.numericDense, modifier = Modifier.width(56.dp))
+                FotText(fmtBd(lvl.askVolume, 1), color = T.chart.ask, style = T.type.numericDense, modifier = Modifier.weight(1f))
             }
         }
-        if (bar.approximation) FotText("Not genuine Bid × Ask / delta", color = T.colors.warning, style = T.type.chartAxis)
+        if (bar.approximation) FotText("Not genuine Bid × Ask / delta", color = T.colors.warning, style = T.type.numericDense)
     }
 }
 
@@ -671,16 +665,17 @@ private fun AnalyticsPanel(
     val motionOn = !fotReducedMotion()
     Column(modifier.background(T.colors.surface).border(1.dp, T.colors.borderSubtle)) {
         Row(Modifier.fillMaxWidth().background(T.colors.surfaceRaised).padding(horizontal = 8.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
-            FotText("${controller.workspace.label.uppercase(Locale.US)} · ANALYTICS", color = T.colors.textPrimary, style = T.type.section.copy(letterSpacing = 0.8.sp), modifier = Modifier.weight(1f))
+            FotText("${controller.workspace.label.uppercase(Locale.US)} · ANALYTICS", color = T.colors.textPrimary, style = T.type.section, modifier = Modifier.weight(1f))
             FotBadge("SIMULATED / RESEARCH", FotTone.WARNING)
             if (onClose != null) FotIconButton(Icons.Filled.MoreHoriz, "Collapse panel", onClose, modifier = Modifier.size(30.dp))
         }
         FotHairline()
+        val motion = T.motion
         AnimatedContent(
             targetState = controller.workspace,
             transitionSpec = {
-                (fadeIn(tween(T.motion.effective(T.motion.workspaceTransitionMs, motionOn))) + slideInVertically(tween(T.motion.effective(T.motion.workspaceTransitionMs, motionOn))) { it / 24 })
-                    .togetherWith(fadeOut(tween(T.motion.effective(70, motionOn))))
+                (fadeIn(tween(motion.effective(motion.workspaceTransitionMs, motionOn))) + slideInVertically(tween(motion.effective(motion.workspaceTransitionMs, motionOn))) { it / 24 })
+                    .togetherWith(fadeOut(tween(motion.effective(70, motionOn))))
             },
             label = "institutional_workspace_panel",
             modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -739,7 +734,7 @@ private fun FocusPanel(controller: InstitutionalTerminalController, step: Replay
             FotKeyValueRow("HVN / LVN", "${a.hvn.size} / ${a.lvn.size}")
             FotKeyValueRow("Session H / L", "${fmtBd(a.sessionHigh, 2)} / ${fmtBd(a.sessionLow, 2)}")
             FotKeyValueRow("Window", a.windowLabel)
-            if (a.approximation) FotText("OHLCV volume approximation · not trade-by-trade volume", color = T.colors.warning, style = T.type.chartAxis)
+            if (a.approximation) FotText("OHLCV volume approximation · not trade-by-trade volume", color = T.colors.warning, style = T.type.numericDense)
         }
     }
     FotPanelSection("Profile B · Adaptive Reference") {
@@ -766,7 +761,7 @@ private fun FocusPanel(controller: InstitutionalTerminalController, step: Replay
 @Composable
 private fun OverlayToggleRow(controller: InstitutionalTerminalController, style: InstitutionalOverlayStyle) {
     Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(8.dp).clip(RoundedCornerShape(2.dp)).background(parseHex(style.colorHex)))
+        Box(Modifier.size(8.dp).clip(RoundedCornerShape(2.dp)).background(parseHex(style.colorHex, T.colors.accent)))
         Spacer(Modifier.width(6.dp))
         FotText(style.label, style = T.type.label, modifier = Modifier.weight(1f), maxLines = 1)
         Surface(
@@ -775,7 +770,7 @@ private fun OverlayToggleRow(controller: InstitutionalTerminalController, style:
             border = BorderStroke(1.dp, if (style.enabled) T.colors.accent else T.colors.borderStrong),
             modifier = Modifier.testTag("overlay_toggle_${style.layerId}"),
         ) {
-            FotText(if (style.enabled) "ON" else "OFF", color = if (style.enabled) T.colors.accent else T.colors.textMuted, style = T.type.chartAxis, modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp))
+            FotText(if (style.enabled) "ON" else "OFF", color = if (style.enabled) T.colors.accent else T.colors.textMuted, style = T.type.numericDense, modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp))
         }
     }
 }
@@ -810,7 +805,7 @@ private fun FootprintPanel(controller: InstitutionalTerminalController, step: Re
             FotKeyValueRow("POC", fmtBd(bar.pocPrice, 2), valueColor = T.colors.accent)
             FotKeyValueRow("Trades / levels", "${bar.tradeCount} / ${bar.levels.size}")
             FotKeyValueRow("Imbalances / stacked", "${bar.imbalances.size} / ${bar.stackedImbalances.size}")
-            if (bar.approximation) FotText("Delta and imbalances disabled for OHLCV approximation.", color = T.colors.warning, style = T.type.chartAxis)
+            if (bar.approximation) FotText("Delta and imbalances disabled for OHLCV approximation.", color = T.colors.warning, style = T.type.numericDense)
         }
     }
     FotPanelSection("Compact footprint ladder") {
@@ -818,22 +813,22 @@ private fun FootprintPanel(controller: InstitutionalTerminalController, step: Re
             FotEmptyState("No footprint data", "Connect a trade-event feed for genuine Bid × Ask cells.", compact = true)
         } else {
             Row(Modifier.fillMaxWidth().padding(bottom = 2.dp)) {
-                FotText("BID", color = T.chart.bid, style = T.type.chartAxis, modifier = Modifier.weight(1f))
-                FotText("PRICE", color = T.colors.textSecondary, style = T.type.chartAxis, modifier = Modifier.width(64.dp))
-                FotText("ASK", color = T.chart.ask, style = T.type.chartAxis, modifier = Modifier.weight(1f))
-                FotText("FLAGS", color = T.colors.textSecondary, style = T.type.chartAxis, modifier = Modifier.width(42.dp))
+                FotText("BID", color = T.chart.bid, style = T.type.numericDense, modifier = Modifier.weight(1f))
+                FotText("PRICE", color = T.colors.textSecondary, style = T.type.numericDense, modifier = Modifier.width(64.dp))
+                FotText("ASK", color = T.chart.ask, style = T.type.numericDense, modifier = Modifier.weight(1f))
+                FotText("FLAGS", color = T.colors.textSecondary, style = T.type.numericDense, modifier = Modifier.width(42.dp))
             }
             bar.levels.takeLast(12).reversed().forEach { lvl ->
                 Row(Modifier.fillMaxWidth().background(if (lvl.isPoc) T.colors.accentSubtle else Color.Transparent).padding(vertical = 1.5.dp)) {
-                    FotText(if (bar.approximation) "—" else fmtBd(lvl.bidVolume, 1), color = if (bar.approximation) T.colors.textMuted else T.chart.bid, style = T.type.chartAxis, modifier = Modifier.weight(1f))
-                    FotText(fmtBd(lvl.price, 2), color = if (lvl.isPoc) T.colors.accent else T.colors.textPrimary, style = T.type.chartAxis, modifier = Modifier.width(64.dp))
-                    FotText(if (bar.approximation) fmtBd(lvl.totalVolume, 1) else fmtBd(lvl.askVolume, 1), color = if (bar.approximation) T.colors.textSecondary else T.chart.ask, style = T.type.chartAxis, modifier = Modifier.weight(1f))
+                    FotText(if (bar.approximation) "—" else fmtBd(lvl.bidVolume, 1), color = if (bar.approximation) T.colors.textMuted else T.chart.bid, style = T.type.numericDense, modifier = Modifier.weight(1f))
+                    FotText(fmtBd(lvl.price, 2), color = if (lvl.isPoc) T.colors.accent else T.colors.textPrimary, style = T.type.numericDense, modifier = Modifier.width(64.dp))
+                    FotText(if (bar.approximation) fmtBd(lvl.totalVolume, 1) else fmtBd(lvl.askVolume, 1), color = if (bar.approximation) T.colors.textSecondary else T.chart.ask, style = T.type.numericDense, modifier = Modifier.weight(1f))
                     val flags = buildString {
                         if (lvl.isPoc) append("POC ")
                         if (lvl.stackedBuy) append("SB ")
                         if (lvl.stackedSell) append("SS ")
                     }.trim()
-                    FotText(flags, color = T.colors.accent, style = T.type.chartAxis, modifier = Modifier.width(42.dp), maxLines = 1)
+                    FotText(flags, color = T.colors.accent, style = T.type.numericDense, modifier = Modifier.width(42.dp), maxLines = 1)
                 }
             }
         }
@@ -846,7 +841,7 @@ private fun FootprintPanel(controller: InstitutionalTerminalController, step: Re
             FotKeyValueRow("Stacked levels", s.stackedMinLevels.toString())
             FotKeyValueRow("Method", EnumLabels.label(s.method))
             FotKeyValueRow("Tick size", fp.settings.tickSize.toPlainString())
-            FotText("Instrument-aware settings; no universal ratio is hard-coded.", color = T.colors.textMuted, style = T.type.chartAxis)
+            FotText("Instrument-aware settings; no universal ratio is hard-coded.", color = T.colors.textMuted, style = T.type.numericDense)
         }
     }
     FotPanelSection("Time & Sales", trailing = "BOUNDED BUFFER") {
@@ -890,7 +885,7 @@ private fun OrderFlowPanel(step: ReplayStepReport) {
             FotKeyValueRow("Net delta", fmtBd(a.netDelta, 2))
             FotKeyValueRow("Dominant side", EnumLabels.label(a.dominantSide))
             FotKeyValueRow("Buy / sell share", "${fmt(a.buyShare?.times(100.0), 1, "%")} / ${fmt(a.sellShare?.times(100.0), 1, "%")}")
-            if (a.unknownVolume.signum() > 0) FotText("Unknown aggressor side excluded from delta; never classified as BUY or SELL.", color = T.colors.textSecondary, style = T.type.chartAxis)
+            if (a.unknownVolume.signum() > 0) FotText("Unknown aggressor side excluded from delta; never classified as BUY or SELL.", color = T.colors.textSecondary, style = T.type.numericDense)
         }
         FotPanelSection("Absorption hypotheses", trailing = "NEVER CONFIRMED FROM TRADES ALONE") {
             if (of.absorptionEvents.isEmpty()) FotText("No absorption hypothesis at this bar.", color = T.colors.textMuted, style = T.type.label)
@@ -899,9 +894,9 @@ private fun OrderFlowPanel(step: ReplayStepReport) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         FotBadge(EnumLabels.label(ev.kind), if (ev.kind == AggressorSide.BUY) FotTone.BULL else if (ev.kind == AggressorSide.SELL) FotTone.BEAR else FotTone.UNKNOWN)
                         FotBadge(EnumLabels.label(ev.status), if (ev.status == FlowHypothesisStatus.CONFIRMED) FotTone.PRIMARY else FotTone.WARNING)
-                        FotText("conf ${fmt(ev.confidence, 2)}", color = T.colors.textSecondary, style = T.type.chartAxis)
+                        FotText("conf ${fmt(ev.confidence, 2)}", color = T.colors.textSecondary, style = T.type.numericDense)
                     }
-                    FotText(ev.note, color = T.colors.textSecondary, style = T.type.chartAxis)
+                    FotText(ev.note, color = T.colors.textSecondary, style = T.type.numericDense)
                 }
             }
         }
@@ -969,12 +964,12 @@ private fun DomTable(dom: DomAnalytics) {
 @Composable
 private fun DepthBar(price: String, size: Double, max: Double, tint: Color, side: String) {
     Row(Modifier.fillMaxWidth().padding(vertical = 1.dp), verticalAlignment = Alignment.CenterVertically) {
-        FotText(side, color = tint, style = T.type.chartAxis, modifier = Modifier.width(24.dp))
-        FotText(price, style = T.type.chartAxis, modifier = Modifier.width(62.dp))
+        FotText(side, color = tint, style = T.type.numericDense, modifier = Modifier.width(24.dp))
+        FotText(price, style = T.type.numericDense, modifier = Modifier.width(62.dp))
         Box(Modifier.weight(1f).height(6.dp).background(T.colors.surfaceRaised)) {
             Box(Modifier.fillMaxWidth((size / max).toFloat().coerceIn(0.03f, 1f)).fillMaxHeight().background(tint.copy(alpha = 0.55f)))
         }
-        FotText(String.format(Locale.US, "%.2f", size), style = T.type.chartAxis, modifier = Modifier.width(46.dp).padding(start = 4.dp))
+        FotText(String.format(Locale.US, "%.2f", size), style = T.type.numericDense, modifier = Modifier.width(46.dp).padding(start = 4.dp))
     }
 }
 
@@ -996,7 +991,7 @@ private fun VolumeProfilePanel(step: ReplayStepReport) {
             FotKeyValueRow("Migration", "${a.migration.direction} · POC shift ${fmtBd(a.migration.pocShift, 2)}")
             FotKeyValueRow("Value state", a.migration.valueState.label)
             FotKeyValueRow("Total volume", fmtBd(a.totalVolume, 2))
-            FotText(a.approximationNote ?: "Profile computed from trade events or OHLCV with explicit provenance.", color = if (a.approximation) T.colors.warning else T.colors.textSecondary, style = T.type.chartAxis)
+            FotText(a.approximationNote ?: "Profile computed from trade events or OHLCV with explicit provenance.", color = if (a.approximation) T.colors.warning else T.colors.textSecondary, style = T.type.numericDense)
         }
     }
     FotPanelSection("Profile B · Adaptive composite / reference") {
@@ -1034,7 +1029,7 @@ private fun VolumeProfilePanel(step: ReplayStepReport) {
             FotKeyValueRow("Migration agreement", fmt(c.migrationAgreementScore, 2))
             FotKeyValueRow("Structural confluence", "${c.structuralConfluence} · ${c.structuralBias}")
             FotKeyValueRow("Parameters", c.parameters.entries.joinToString("; ") { "${it.key}=${it.value}" }.take(200), mono = false)
-            if (c.notes.isNotEmpty()) FotText(c.notes.joinToString(" "), color = T.colors.textMuted, style = T.type.chartAxis)
+            if (c.notes.isNotEmpty()) FotText(c.notes.joinToString(" "), color = T.colors.textMuted, style = T.type.numericDense)
         }
     }
     if (a != null) {
@@ -1044,7 +1039,7 @@ private fun VolumeProfilePanel(step: ReplayStepReport) {
             a.buckets.sortedByDescending { it.mid }.take(16).forEach { bucket ->
                 val isPoc = poc != null && bucket.priceLow <= poc && bucket.priceHigh >= poc
                 Row(Modifier.fillMaxWidth().padding(vertical = 1.dp), verticalAlignment = Alignment.CenterVertically) {
-                    FotText(fmtBd(bucket.mid, 2), style = T.type.chartAxis, modifier = Modifier.width(58.dp), color = if (isPoc) T.colors.accent else T.colors.textPrimary)
+                    FotText(fmtBd(bucket.mid, 2), style = T.type.numericDense, modifier = Modifier.width(58.dp), color = if (isPoc) T.colors.accent else T.colors.textPrimary)
                     Box(Modifier.weight(1f).height(5.dp).background(T.colors.surfaceRaised)) {
                         Box(Modifier.fillMaxWidth((bucket.volume.toDouble() / maxVol).toFloat().coerceIn(0.02f, 1f)).fillMaxHeight().background(if (isPoc) T.colors.accent else T.colors.unknown))
                     }
@@ -1076,7 +1071,7 @@ private fun BigTradePanel(step: ReplayStepReport) {
         FotKeyValueRow("Proxy used", if (bt.proxyUsed) "YES — explicitly labelled" else "NO")
         FotKeyValueRow("Confidence", fmt(bt.confidence, 2))
         bt.warnings.take(2).forEach { FotNotice(it, tone = when (bt.mode) { BigTradeMode.VERIFIED_TRADE_MODE -> T.colors.warning; else -> T.colors.warning }) }
-        FotText("Mode policy: Verified trade mode needs provider-verified trade events; Forex proxy mode labels uncollapsed bar/tick pressure as proxy; Unavailable mode fabricates nothing.", color = T.colors.textMuted, style = T.type.chartAxis)
+        FotText("Mode policy: Verified trade mode needs provider-verified trade events; Forex proxy mode labels uncollapsed bar/tick pressure as proxy; Unavailable mode fabricates nothing.", color = T.colors.textMuted, style = T.type.numericDense)
     }
     if (bt != null) {
         FotPanelSection("Threshold model") {
@@ -1109,11 +1104,11 @@ private fun BigTradePanel(step: ReplayStepReport) {
                 Column(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         FotBadge(EnumLabels.label(c.side) + if (c.isProxy) " PROXY" else "", if (c.isProxy) FotTone.WARNING else if (c.side == AggressorSide.BUY) FotTone.BULL else FotTone.BEAR)
-                        FotText("${fmtTime(c.startMs)} · ${c.tradeCount} trades", color = T.colors.textSecondary, style = T.type.chartAxis, modifier = Modifier.weight(1f))
+                        FotText("${fmtTime(c.startMs)} · ${c.tradeCount} trades", color = T.colors.textSecondary, style = T.type.numericDense, modifier = Modifier.weight(1f))
                     }
-                    FotText("net ${fmtBd(c.netDelta, 2)} · disp ${fmtBd(c.priceDisplacement, 2)} · impact ${fmt(c.priceImpactBps, 2)} bps", style = T.type.chartAxis)
-                    FotText("${c.interpretation.label} · strength ${fmt(c.strength, 2)} · conf ${fmt(c.confidence, 2)}", color = if (c.interpretation.name == "NORMAL") T.colors.textSecondary else T.colors.warning, style = T.type.chartAxis)
-                    FotText(c.interpretationNote, color = T.colors.textMuted, style = T.type.chartAxis)
+                    FotText("net ${fmtBd(c.netDelta, 2)} · disp ${fmtBd(c.priceDisplacement, 2)} · impact ${fmt(c.priceImpactBps, 2)} bps", style = T.type.numericDense)
+                    FotText("${c.interpretation.label} · strength ${fmt(c.strength, 2)} · conf ${fmt(c.confidence, 2)}", color = if (c.interpretation.name == "NORMAL") T.colors.textSecondary else T.colors.warning, style = T.type.numericDense)
+                    FotText(c.interpretationNote, color = T.colors.textMuted, style = T.type.numericDense)
                 }
                 if (c != bt.clusters.takeLast(10).reversed().last()) FotHairline()
             }
@@ -1173,7 +1168,7 @@ private fun LiquidityPanel(step: ReplayStepReport) {
         else {
             FotKeyValueRow("Buffered / filtered", "${ts.totalBuffered} / ${ts.filteredOut}")
             FotKeyValueRow("Paused / auto-scroll", "${ts.paused} / ${ts.autoScroll}")
-            FotText(ts.note, color = T.colors.textMuted, style = T.type.chartAxis)
+            FotText(ts.note, color = T.colors.textMuted, style = T.type.numericDense)
         }
     }
     FotPanelSection("Market structure", trailing = "REUSES SMC DETECTOR · NO REPAINT") {
@@ -1185,7 +1180,7 @@ private fun LiquidityPanel(step: ReplayStepReport) {
         FotKeyValueRow("Displacement / sweeps", "${s.displacement.size} / ${s.liquiditySweeps.size}")
         FotKeyValueRow("Multi-timeframe", s.multiTimeframeAlignment, mono = false)
         FotKeyValueRow("HTF confirmation", s.higherTimeframeConfirmation, mono = false)
-        FotText(s.note, color = T.colors.textMuted, style = T.type.chartAxis)
+        FotText(s.note, color = T.colors.textMuted, style = T.type.numericDense)
     }
 }
 
@@ -1211,8 +1206,8 @@ private fun MasterTraderPanel(controller: InstitutionalTerminalController, step:
                         if (sc.active) FotBadge("ACTIVE", FotTone.PRIMARY)
                         FotText(sc.title, style = T.type.label, modifier = Modifier.weight(1f), maxLines = 2)
                     }
-                    FotText("Conditions: ${sc.conditions.joinToString("; ").take(240)}", color = T.colors.textSecondary, style = T.type.chartAxis)
-                    FotText("Invalidation: ${sc.invalidation}", color = T.colors.warning, style = T.type.chartAxis)
+                    FotText("Conditions: ${sc.conditions.joinToString("; ").take(240)}", color = T.colors.textSecondary, style = T.type.numericDense)
+                    FotText("Invalidation: ${sc.invalidation}", color = T.colors.warning, style = T.type.numericDense)
                 }
             }
         }
@@ -1220,17 +1215,17 @@ private fun MasterTraderPanel(controller: InstitutionalTerminalController, step:
     if (decision != null) {
         FotPanelSection("Evidence") {
             if (decision.evidence.isEmpty()) FotText("No supporting evidence passed all required gates.", color = T.colors.textMuted, style = T.type.label)
-            decision.evidence.take(8).forEach { FotText("+ $it", color = T.colors.textPrimary, style = T.type.chartAxis, modifier = Modifier.padding(vertical = 1.dp)) }
+            decision.evidence.take(8).forEach { FotText("+ $it", color = T.colors.textPrimary, style = T.type.numericDense, modifier = Modifier.padding(vertical = 1.dp)) }
         }
         FotPanelSection("Counter-evidence & critique") {
             if (decision.counterEvidence.isEmpty()) FotText("No counter-evidence recorded.", color = T.colors.textMuted, style = T.type.label)
-            decision.counterEvidence.take(8).forEach { FotText("− $it", color = T.colors.warning, style = T.type.chartAxis, modifier = Modifier.padding(vertical = 1.dp)) }
+            decision.counterEvidence.take(8).forEach { FotText("− $it", color = T.colors.warning, style = T.type.numericDense, modifier = Modifier.padding(vertical = 1.dp)) }
         }
         FotPanelSection("Risk verdict & paper decision") {
             RealRiskDisplay(decision)
             FotKeyValueRow("Action", EnumLabels.label(decision.action), valueColor = if (decision.action.name == "ENTER_PAPER") T.colors.positive else T.colors.textSecondary)
             FotKeyValueRow("Risk status", EnumLabels.label(decision.riskStatus), valueColor = if (decision.riskStatus == RiskState.PASS) T.colors.positive else T.colors.negative)
-            if (decision.riskReasons.isNotEmpty()) decision.riskReasons.forEach { FotText("• $it", color = T.colors.textSecondary, style = T.type.chartAxis) }
+            if (decision.riskReasons.isNotEmpty()) decision.riskReasons.forEach { FotText("• $it", color = T.colors.textSecondary, style = T.type.numericDense) }
             FotKeyValueRow("Invalidation", decision.invalidation, valueColor = T.colors.warning, mono = false)
             FotKeyValueRow("Strategy status", "${decision.strategyVersionLabel} · ${decision.strategyVersion}")
         }
@@ -1269,9 +1264,9 @@ private fun MasterTraderPanel(controller: InstitutionalTerminalController, step:
                     FotKeyValueRow("Strategy version", inst.strategyVersion)
                     FotKeyValueRow("Big Trade mode", inst.bigTradeMode)
                     FotKeyValueRow("Profile configuration", inst.profileConfiguration, mono = false)
-                    FotText("Evidence: ${inst.evidence.take(3).joinToString("; ").take(220).ifBlank { "none" }}", color = T.colors.textSecondary, style = T.type.chartAxis)
-                    FotText("Counter-evidence: ${inst.counterEvidence.take(3).joinToString("; ").take(220).ifBlank { "none" }}", color = T.colors.warning, style = T.type.chartAxis)
-                    FotText("Invalidation: ${inst.invalidation}", color = T.colors.warning, style = T.type.chartAxis)
+                    FotText("Evidence: ${inst.evidence.take(3).joinToString("; ").take(220).ifBlank { "none" }}", color = T.colors.textSecondary, style = T.type.numericDense)
+                    FotText("Counter-evidence: ${inst.counterEvidence.take(3).joinToString("; ").take(220).ifBlank { "none" }}", color = T.colors.warning, style = T.type.numericDense)
+                    FotText("Invalidation: ${inst.invalidation}", color = T.colors.warning, style = T.type.numericDense)
                 }
                 report.warnings.take(3).forEach { FotNotice(it, tone = T.colors.warning) }
             }
@@ -1288,7 +1283,7 @@ private fun MasterTraderPanel(controller: InstitutionalTerminalController, step:
 private fun RealRiskDisplay(decision: StrategyDecision) {
     val p = decision.riskProposal
     if (p == null) {
-        FotText("No paper proposal. Checks: ${decision.riskChecks.joinToString("; ").take(220)}", color = T.colors.textSecondary, style = T.type.chartAxis)
+        FotText("No paper proposal. Checks: ${decision.riskChecks.joinToString("; ").take(220)}", color = T.colors.textSecondary, style = T.type.numericDense)
     } else {
         FotKeyValueRow("Proposal", "${EnumLabels.label(p.direction)} entry ${fmtBd(p.entry, 2)} stop ${fmtBd(p.stopLoss, 2)} target ${fmtBd(p.takeProfit, 2)}")
         FotKeyValueRow("R:R", fmt(decision.riskRewardRatio, 2))
@@ -1299,7 +1294,7 @@ private fun RealRiskDisplay(decision: StrategyDecision) {
 @Composable
 private fun designDecision(decision: StrategyDecision?) {
     // Reserved slot to keep composition stable if decision becomes null; nothing is fabricated.
-    if (decision == null) FotText("ABSTAIN — no model guess presented as market fact.", color = T.colors.unknown, style = T.type.chartAxis)
+    if (decision == null) FotText("ABSTAIN — no model guess presented as market fact.", color = T.colors.unknown, style = T.type.numericDense)
 }
 
 @Composable
@@ -1317,7 +1312,7 @@ private fun StrategyResearchPanel(
         FotKeyValueRow("Market", EnumLabels.label(controller.currentMarketType()))
         FotKeyValueRow("Execution mode", tpl.executionMode, mono = false)
         FotKeyValueRow("Research status", controller.researchStatus, mono = false)
-        FotText("Walk-forward, out-of-sample and A–G ablation use the shared execution engine and point-in-time data. Synthetic fixtures are INCONCLUSIVE for edge claims.", color = T.colors.textSecondary, style = T.type.chartAxis)
+        FotText("Walk-forward, out-of-sample and A–G ablation use the shared execution engine and point-in-time data. Synthetic fixtures are INCONCLUSIVE for edge claims.", color = T.colors.textSecondary, style = T.type.numericDense)
         Spacer(Modifier.height(6.dp))
         FotButton(
             text = if (researchBusy) "Running ablation + walk-forward..." else "Run A–G ablation + walk-forward",
@@ -1333,21 +1328,21 @@ private fun StrategyResearchPanel(
         FotText(bundle.ablation.verdictNote, color = if (bundle.ablation.verdict == "INCONCLUSIVE") T.colors.warning else T.colors.textSecondary, style = T.type.label)
         Spacer(Modifier.height(4.dp))
         Row(Modifier.fillMaxWidth().padding(bottom = 2.dp)) {
-            FotText("VAR", style = T.type.chartAxis, color = T.colors.textSecondary, modifier = Modifier.width(28.dp))
-            FotText("N", style = T.type.chartAxis, color = T.colors.textSecondary, modifier = Modifier.width(26.dp))
-            FotText("NET %", style = T.type.chartAxis, color = T.colors.textSecondary, modifier = Modifier.weight(1f))
-            FotText("DD %", style = T.type.chartAxis, color = T.colors.textSecondary, modifier = Modifier.width(42.dp))
-            FotText("PF", style = T.type.chartAxis, color = T.colors.textSecondary, modifier = Modifier.width(38.dp))
+            FotText("VAR", style = T.type.numericDense, color = T.colors.textSecondary, modifier = Modifier.width(28.dp))
+            FotText("N", style = T.type.numericDense, color = T.colors.textSecondary, modifier = Modifier.width(26.dp))
+            FotText("NET %", style = T.type.numericDense, color = T.colors.textSecondary, modifier = Modifier.weight(1f))
+            FotText("DD %", style = T.type.numericDense, color = T.colors.textSecondary, modifier = Modifier.width(42.dp))
+            FotText("PF", style = T.type.numericDense, color = T.colors.textSecondary, modifier = Modifier.width(38.dp))
         }
         bundle.ablation.rows.forEach { row ->
             Row(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
-                FotText(row.variant.code, style = T.type.chartAxis, color = T.colors.accent, modifier = Modifier.width(28.dp))
-                FotText(row.tradeCount.toString(), style = T.type.chartAxis, modifier = Modifier.width(26.dp))
-                FotText(fmt(row.netReturnPct, 2), style = T.type.chartAxis, modifier = Modifier.weight(1f), color = if ((row.netReturnPct ?: 0.0) >= 0) T.colors.positive else T.colors.negative)
-                FotText(fmt(row.maxDrawdownPct, 2), style = T.type.chartAxis, modifier = Modifier.width(42.dp))
-                FotText(fmt(row.profitFactor, 2), style = T.type.chartAxis, modifier = Modifier.width(38.dp))
+                FotText(row.variant.code, style = T.type.numericDense, color = T.colors.accent, modifier = Modifier.width(28.dp))
+                FotText(row.tradeCount.toString(), style = T.type.numericDense, modifier = Modifier.width(26.dp))
+                FotText(fmt(row.netReturnPct, 2), style = T.type.numericDense, modifier = Modifier.weight(1f), color = if ((row.netReturnPct ?: 0.0) >= 0) T.colors.positive else T.colors.negative)
+                FotText(fmt(row.maxDrawdownPct, 2), style = T.type.numericDense, modifier = Modifier.width(42.dp))
+                FotText(fmt(row.profitFactor, 2), style = T.type.numericDense, modifier = Modifier.width(38.dp))
             }
-            FotText("${row.variant.label} · ${EnumLabels.label(row.status)} · ${row.note}", color = T.colors.textMuted, style = T.type.chartAxis, modifier = Modifier.padding(bottom = 3.dp))
+            FotText("${row.variant.label} · ${EnumLabels.label(row.status)} · ${row.note}", color = T.colors.textMuted, style = T.type.numericDense, modifier = Modifier.padding(bottom = 3.dp))
         }
         bundle.ablation.warnings.forEach { FotNotice(it, tone = T.colors.warning) }
     }
@@ -1361,7 +1356,7 @@ private fun StrategyResearchPanel(
         wf.folds.take(6).forEach { f ->
             FotKeyValueRow("Fold ${f.fold}", "TA ${fmt(f.selectedValueAreaPct, 0, "%")} · train ${f.trainTrades} · test ${f.testTrades} · ret ${fmt(f.testNetReturnPct, 2, "%")} · DD ${fmt(f.testMaxDrawdownPct, 2, "%")}")
         }
-        wf.limitations.take(2).forEach { FotText("• $it", color = T.colors.textMuted, style = T.type.chartAxis) }
+        wf.limitations.take(2).forEach { FotText("• $it", color = T.colors.textMuted, style = T.type.numericDense) }
     }
     FotPanelSection("Adaptive full strategy backtest", trailing = bundle.adaptiveBacktest.status) {
         val r = bundle.adaptiveBacktest
@@ -1378,17 +1373,17 @@ private fun StrategyResearchPanel(
             FotKeyValueRow("Net return / DD", "${fmt(m.netReturnPct, 2, "%")} / ${fmt(m.maxDrawdownPct, 2, "%")}")
             FotKeyValueRow("Profit factor / expectancy R", "${fmt(m.profitFactor, 2)} / ${fmt(m.expectancyR, 2)}")
         }
-        r.limitations.take(2).forEach { FotText("• $it", color = T.colors.textMuted, style = T.type.chartAxis) }
+        r.limitations.take(2).forEach { FotText("• $it", color = T.colors.textMuted, style = T.type.numericDense) }
         r.warnings.take(2).forEach { FotNotice(it, tone = T.colors.warning) }
     }
     FotPanelSection("Performance probe", trailing = "JVM SYNTHETIC BENCHMARK") {
         val perf = bundle.performance
         perf.measurements.forEach { m ->
             FotKeyValueRow(m.name, "${m.elapsedMs.let { String.format(Locale.US, "%.2f", it) }} ms · ${String.format(Locale.US, "%.0f", m.operationsPerSecond)} ops/s")
-            FotText(m.note, color = T.colors.textMuted, style = T.type.chartAxis)
+            FotText(m.note, color = T.colors.textMuted, style = T.type.numericDense)
         }
-        FotText(perf.disclaimer, color = T.colors.warning, style = T.type.chartAxis)
-        FotText("Bounded structures: ${perf.boundedStructures.joinToString(", ")}", color = T.colors.textMuted, style = T.type.chartAxis)
+        FotText(perf.disclaimer, color = T.colors.warning, style = T.type.numericDense)
+        FotText("Bounded structures: ${perf.boundedStructures.joinToString(", ")}", color = T.colors.textMuted, style = T.type.numericDense)
     }
 }
 
@@ -1406,7 +1401,7 @@ private fun ReplayPanel(controller: InstitutionalTerminalController, step: Repla
             FotIconButton(Icons.Filled.PlayArrow, "Step forward one bar", { controller.terminal.stepReplay(1) }, tint = T.colors.accent, testTag = "replay_step_forward")
             FotIconButton(Icons.Filled.SkipNext, "Step forward five bars", { controller.terminal.stepReplay(5) }, testTag = "replay_step_forward_5")
         }
-        FotText("Replay uses the shared TerminalController viewport and hides future bars. Every engine call receives only data at or before the replay bar.", color = T.colors.textSecondary, style = T.type.chartAxis)
+        FotText("Replay uses the shared TerminalController viewport and hides future bars. Every engine call receives only data at or before the replay bar.", color = T.colors.textSecondary, style = T.type.numericDense)
     }
     FotPanelSection("Look-ahead & repaint guards") {
         FotKeyValueRow("Look-ahead guard", if (step.lookAheadGuard) "ENFORCED" else "CHECK FAILED", valueColor = if (step.lookAheadGuard) T.colors.positive else T.colors.negative)
@@ -1415,10 +1410,10 @@ private fun ReplayPanel(controller: InstitutionalTerminalController, step: Repla
         FotKeyValueRow("Adaptive selection", step.adaptiveProfile?.profile?.windowLabel ?: "unavailable")
         FotKeyValueRow("Structure as-of index", step.structure.asOfIndex.toString())
         FotKeyValueRow("Market structure bars", step.structure.barCount.toString())
-        FotText("No future-data leakage: Profile B uses only completed prior windows before ${fmtTime(step.asOfMs)}; structure annotations use confirmed-at indices only.", color = T.colors.textMuted, style = T.type.chartAxis)
+        FotText("No future-data leakage: Profile B uses only completed prior windows before ${fmtTime(step.asOfMs)}; structure annotations use confirmed-at indices only.", color = T.colors.textMuted, style = T.type.numericDense)
     }
     FotPanelSection("Data modes & provenance") {
-        step.dataModeNotes.forEach { note -> FotText("• $note", color = T.colors.textSecondary, style = T.type.chartAxis, modifier = Modifier.padding(vertical = 1.dp)) }
+        step.dataModeNotes.forEach { note -> FotText("• $note", color = T.colors.textSecondary, style = T.type.numericDense, modifier = Modifier.padding(vertical = 1.dp)) }
     }
     FotPanelSection("Replay reconstruction") {
         FotKeyValueRow("Profile A POC", fmtBd(step.profileA?.poc, 2))
@@ -1453,8 +1448,8 @@ private fun PaperTradingPanel(controller: InstitutionalTerminalController, step:
         if (decision == null) FotText("No decision.", color = T.colors.textMuted, style = T.type.label)
         else {
             FotKeyValueRow("Risk verdict", EnumLabels.label(decision.riskStatus), valueColor = if (decision.riskStatus == RiskState.PASS) T.colors.positive else T.colors.negative)
-            decision.riskChecks.take(10).forEach { FotText("• $it", color = T.colors.textSecondary, style = T.type.chartAxis) }
-            decision.riskReasons.take(5).forEach { FotText("! $it", color = T.colors.warning, style = T.type.chartAxis) }
+            decision.riskChecks.take(10).forEach { FotText("• $it", color = T.colors.textSecondary, style = T.type.numericDense) }
+            decision.riskReasons.take(5).forEach { FotText("! $it", color = T.colors.warning, style = T.type.numericDense) }
             RealRiskDisplay(decision)
         }
     }
@@ -1465,10 +1460,10 @@ private fun PaperTradingPanel(controller: InstitutionalTerminalController, step:
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                     FotBadge(t.side, if (t.side == "LONG") FotTone.BULL else FotTone.BEAR)
                     FotText("${t.id} · ${t.symbol}", style = T.type.label, modifier = Modifier.weight(1f))
-                    FotText("NO BROKER ORDER", color = T.colors.warning, style = T.type.chartAxis)
+                    FotText("NO BROKER ORDER", color = T.colors.warning, style = T.type.numericDense)
                 }
-                FotText("entry ${t.entryPrice} · stop ${t.stopPrice} · target ${t.targetPrice} · qty ${t.quantity} · ${fmtTime(t.openedAtMs)}", color = T.colors.textSecondary, style = T.type.chartAxis)
-                FotText(t.status, color = T.colors.textMuted, style = T.type.chartAxis)
+                FotText("entry ${t.entryPrice} · stop ${t.stopPrice} · target ${t.targetPrice} · qty ${t.quantity} · ${fmtTime(t.openedAtMs)}", color = T.colors.textSecondary, style = T.type.numericDense)
+                FotText(t.status, color = T.colors.textMuted, style = T.type.numericDense)
             }
             FotHairline()
         }
@@ -1569,7 +1564,7 @@ private fun WorkspaceDialog(controller: InstitutionalTerminalController, onDismi
             ) {
                 Row(Modifier.padding(horizontal = 9.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     FotText(ws.label, style = T.type.label, color = if (controller.workspace == ws) T.colors.accent else T.colors.textPrimary, modifier = Modifier.weight(1f))
-                    FotText(if (controller.workspace == ws) "ACTIVE" else ws.tag.uppercase(Locale.US), style = T.type.chartAxis, color = T.colors.textMuted)
+                    FotText(if (controller.workspace == ws) "ACTIVE" else ws.tag.uppercase(Locale.US), style = T.type.numericDense, color = T.colors.textMuted)
                 }
             }
         }
@@ -1581,12 +1576,12 @@ private fun OverlaySettingsDialog(controller: InstitutionalTerminalController, o
     var expandedLayer by remember { mutableStateOf<String?>(null) }
     var presetName by remember { mutableStateOf("") }
     FotDialog("Overlays & presets", onDismiss) {
-        FotText("Per-layer enable, opacity, colour, thickness, presets, reset and persistence. Saved in the institutional preferences file only; existing chart templates are untouched.", color = T.colors.textSecondary, style = T.type.chartAxis)
+        FotText("Per-layer enable, opacity, colour, thickness, presets, reset and persistence. Saved in the institutional preferences file only; existing chart templates are untouched.", color = T.colors.textSecondary, style = T.type.numericDense)
         Spacer(Modifier.height(6.dp))
         controller.overlays.forEach { style ->
             Column(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(9.dp).clip(RoundedCornerShape(2.dp)).background(parseHex(style.colorHex)))
+                    Box(Modifier.size(9.dp).clip(RoundedCornerShape(2.dp)).background(parseHex(style.colorHex, T.colors.accent)))
                     Spacer(Modifier.width(6.dp))
                     Surface(onClick = { expandedLayer = if (expandedLayer == style.layerId) null else style.layerId }, color = Color.Transparent, modifier = Modifier.weight(1f).testTag("overlay_row_${style.layerId}")) {
                         FotText(style.label, style = T.type.label, modifier = Modifier.padding(vertical = 5.dp))
@@ -1597,18 +1592,18 @@ private fun OverlaySettingsDialog(controller: InstitutionalTerminalController, o
                 }
                 if (expandedLayer == style.layerId) {
                     Column(Modifier.fillMaxWidth().padding(start = 15.dp, top = 2.dp, bottom = 4.dp).clip(RoundedCornerShape(InstitutionalRadiiControl)).background(T.colors.surfaceRaised).padding(7.dp)) {
-                        FotText("Opacity ${String.format(Locale.US, "%.2f", style.opacity)}", style = T.type.chartAxis, color = T.colors.textSecondary)
+                        FotText("Opacity ${String.format(Locale.US, "%.2f", style.opacity)}", style = T.type.numericDense, color = T.colors.textSecondary)
                         Slider(
                             value = style.opacity, onValueChange = { v -> controller.updateOverlay(style.layerId) { it.copy(opacity = v) } },
                             valueRange = 0.05f..1f, modifier = Modifier.height(28.dp).testTag("overlay_opacity_${style.layerId}"),
                         )
-                        FotText("Colour preset", style = T.type.chartAxis, color = T.colors.textSecondary)
+                        FotText("Colour preset", style = T.type.numericDense, color = T.colors.textSecondary)
                         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 3.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             listOf("default", "high-contrast", "fot-gold", "emerald", "crimson", "slate").forEach { p ->
                                 FotButton(p, { controller.setOverlayPreset(style.layerId, p) }, selected = style.presetId == p, testTag = "overlay_colour_${style.layerId}_$p", size = FotButtonSize.COMPACT)
                             }
                         }
-                        FotText("Thickness ${String.format(Locale.US, "%.1f", style.thicknessDp)} dp", style = T.type.chartAxis, color = T.colors.textSecondary)
+                        FotText("Thickness ${String.format(Locale.US, "%.1f", style.thicknessDp)} dp", style = T.type.numericDense, color = T.colors.textSecondary)
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                             FotButton("−", { controller.updateOverlay(style.layerId) { it.copy(thicknessDp = it.thicknessDp - 0.5f) } }, testTag = "overlay_thin_${style.layerId}", size = FotButtonSize.COMPACT)
                             FotButton("+", { controller.updateOverlay(style.layerId) { it.copy(thicknessDp = it.thicknessDp + 0.5f) } }, testTag = "overlay_thick_${style.layerId}", size = FotButtonSize.COMPACT)
@@ -1617,7 +1612,7 @@ private fun OverlaySettingsDialog(controller: InstitutionalTerminalController, o
                         }
                         if (style.settings.isNotEmpty()) {
                             Spacer(Modifier.height(3.dp))
-                            FotText(style.settings.entries.joinToString(" · ") { "${it.key}=${it.value}" }.take(220), color = T.colors.textMuted, style = T.type.chartAxis)
+                            FotText(style.settings.entries.joinToString(" · ") { "${it.key}=${it.value}" }.take(220), color = T.colors.textMuted, style = T.type.numericDense)
                         }
                     }
                 }
@@ -1631,7 +1626,7 @@ private fun OverlaySettingsDialog(controller: InstitutionalTerminalController, o
                 value = presetName, onValueChange = { if (it.length <= 28) presetName = it },
                 singleLine = true, modifier = Modifier.weight(1f).testTag("overlay_preset_name"),
                 textStyle = T.type.label.copy(color = T.colors.textPrimary),
-                label = { FotText("Preset name", style = T.type.chartAxis, color = T.colors.textSecondary) },
+                label = { FotText("Preset name", style = T.type.numericDense, color = T.colors.textSecondary) },
             )
             FotButton("SAVE", {
                 if (controller.savePreset(presetName)) presetName = ""
@@ -1656,7 +1651,7 @@ private fun OverlaySettingsDialog(controller: InstitutionalTerminalController, o
 @Composable
 private fun TemplateDialog(controller: InstitutionalTerminalController, onDismiss: () -> Unit) {
     FotDialog("Adaptive Dual-HVN + Big Trade Pro · templates", onDismiss) {
-        FotText("Six P2.3.1 templates (Crypto, Forex, Proxy, Conservative, Balanced, Research). Applying preserves your customised overlay styles and never modifies existing FOT chart templates or saved layouts.", color = T.colors.textSecondary, style = T.type.chartAxis)
+        FotText("Six P2.3.1 templates (Crypto, Forex, Proxy, Conservative, Balanced, Research). Applying preserves your customised overlay styles and never modifies existing FOT chart templates or saved layouts.", color = T.colors.textSecondary, style = T.type.numericDense)
         Spacer(Modifier.height(6.dp))
         controller.templates().forEach { tpl ->
             val selected = tpl.id == controller.templateId
@@ -1673,14 +1668,14 @@ private fun TemplateDialog(controller: InstitutionalTerminalController, onDismis
                         FotBadge(tpl.profilePreset, FotTone.NEUTRAL)
                     }
                     Spacer(Modifier.height(2.dp))
-                    FotText(tpl.description, color = T.colors.textSecondary, style = T.type.chartAxis)
-                    FotText("Session: ${tpl.sessionDefinition.name} · Expected Big Trade: ${EnumLabels.label(tpl.expectedBigTradeMode)} · ${tpl.executionMode}", color = T.colors.textMuted, style = T.type.chartAxis)
-                    tpl.notes.take(1).forEach { FotText("• $it", color = T.colors.textMuted, style = T.type.chartAxis) }
+                    FotText(tpl.description, color = T.colors.textSecondary, style = T.type.numericDense)
+                    FotText("Session: ${tpl.sessionDefinition.name} · Expected Big Trade: ${EnumLabels.label(tpl.expectedBigTradeMode)} · ${tpl.executionMode}", color = T.colors.textMuted, style = T.type.numericDense)
+                    tpl.notes.take(1).forEach { FotText("• $it", color = T.colors.textMuted, style = T.type.numericDense) }
                 }
             }
         }
         Spacer(Modifier.height(6.dp))
-        FotText("Active template uses the live instrument selected in the top bar for market type/symbol; profile and overlay settings come from the template. User overlay customisations are preserved.", color = T.colors.textMuted, style = T.type.chartAxis)
+        FotText("Active template uses the live instrument selected in the top bar for market type/symbol; profile and overlay settings come from the template. User overlay customisations are preserved.", color = T.colors.textMuted, style = T.type.numericDense)
     }
 }
 
@@ -1723,7 +1718,7 @@ private fun TerminalSettingsDialog(controller: InstitutionalTerminalController, 
         FotKeyValueRow("Template persisted", controller.templateId, mono = false)
         FotKeyValueRow("Custom overlays", if (controller.isUsingSavedOverrides()) "YES — preserved across template switches" else "NO — template defaults", mono = false)
         FotKeyValueRow("Config file", "p2_3_1/institutional_terminal.properties (own file only)", mono = false)
-        FotText("Existing chart templates, layouts, signals, and paper history are never overwritten. Reduced-motion is respected through the system animator duration scale.", color = T.colors.textMuted, style = T.type.chartAxis)
+        FotText("Existing chart templates, layouts, signals, and paper history are never overwritten. Reduced-motion is respected through the system animator duration scale.", color = T.colors.textMuted, style = T.type.numericDense)
         Spacer(Modifier.height(6.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             FotButton("RESET ALL OVERLAYS", { controller.resetAllOverlays() }, testTag = "settings_reset_overlays", size = FotButtonSize.COMPACT)
@@ -1731,4 +1726,4 @@ private fun TerminalSettingsDialog(controller: InstitutionalTerminalController, 
     }
 }
 
-private fun parseHex(hex: String): Color = runCatching { Color(android.graphics.Color.parseColor(hex)) }.getOrDefault(T.colors.accent)
+private fun parseHex(hex: String, fallback: Color): Color = runCatching { Color(android.graphics.Color.parseColor(hex)) }.getOrDefault(fallback)

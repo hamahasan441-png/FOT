@@ -3,7 +3,6 @@ package com.fot.core.designsystem.theme
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -74,15 +73,15 @@ data class InstitutionalChartPalette(
 
 @Immutable
 data class InstitutionalTypography(
-    val screenTitle: TextStyle = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.SemiBold, fontSize = 18.sp, lineHeight = 22.sp, letterSpacing = 0.1.sp),
-    val sectionTitle: TextStyle = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, lineHeight = 16.sp, letterSpacing = 0.4.sp),
-    val body: TextStyle = TextStyle(fontFamily = FontFamily.SansSerif, fontSize = 11.sp, lineHeight = 15.sp),
-    val compactLabel: TextStyle = TextStyle(fontFamily = FontFamily.SansSerif, fontSize = 9.5.sp, lineHeight = 12.sp, letterSpacing = 0.2.sp),
-    val microLabel: TextStyle = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Medium, fontSize = 8.5.sp, lineHeight = 11.sp, letterSpacing = 0.3.sp),
-    val priceMono: TextStyle = TextStyle(fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Medium, fontSize = 12.sp, lineHeight = 15.sp, fontFeatureSettings = "tnum"),
-    val priceMonoCompact: TextStyle = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 10.sp, lineHeight = 13.sp, fontFeatureSettings = "tnum"),
-    val metricMono: TextStyle = TextStyle(fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, lineHeight = 18.sp, fontFeatureSettings = "tnum"),
-    val monoTiny: TextStyle = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 8.sp, lineHeight = 10.sp, fontFeatureSettings = "tnum"),
+    val screenTitle: TextStyle = TextStyle(fontFamily = Inter, fontWeight = FontWeight.SemiBold, fontSize = 18.sp, lineHeight = 22.sp, letterSpacing = 0.1.sp),
+    val sectionTitle: TextStyle = TextStyle(fontFamily = Inter, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, lineHeight = 16.sp, letterSpacing = 0.4.sp),
+    val body: TextStyle = TextStyle(fontFamily = Inter, fontSize = 11.sp, lineHeight = 15.sp),
+    val compactLabel: TextStyle = TextStyle(fontFamily = Inter, fontSize = 9.5.sp, lineHeight = 12.sp, letterSpacing = 0.2.sp),
+    val microLabel: TextStyle = TextStyle(fontFamily = Inter, fontWeight = FontWeight.Medium, fontSize = 8.5.sp, lineHeight = 11.sp, letterSpacing = 0.3.sp),
+    val priceMono: TextStyle = TextStyle(fontFamily = JetBrainsMono, fontWeight = FontWeight.Medium, fontSize = 12.sp, lineHeight = 15.sp, fontFeatureSettings = "tnum"),
+    val priceMonoCompact: TextStyle = TextStyle(fontFamily = JetBrainsMono, fontSize = 10.sp, lineHeight = 13.sp, fontFeatureSettings = "tnum"),
+    val metricMono: TextStyle = TextStyle(fontFamily = JetBrainsMono, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, lineHeight = 18.sp, fontFeatureSettings = "tnum"),
+    val monoTiny: TextStyle = TextStyle(fontFamily = JetBrainsMono, fontSize = 8.sp, lineHeight = 10.sp, fontFeatureSettings = "tnum"),
 )
 
 /** Compact institutional spacing; keeps the chart dominant and side panels dense but readable. */

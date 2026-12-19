@@ -293,7 +293,7 @@ fun FotStatusBar(items: List<FotStatusItem>, modifier: Modifier = Modifier, test
             FotText(
                 item.text,
                 color = item.tone.color(),
-                style = tokens.type.chartAxis,
+                style = tokens.type.numericDense,
                 maxLines = 1,
                 modifier = if (item.fill) Modifier.weight(1f) else Modifier,
             )
@@ -445,7 +445,7 @@ fun FotCommandPalette(
                             FotText(item.title, style = tokens.type.body)
                             if (item.group.isNotEmpty()) FotText(item.group, color = tokens.colors.textMuted, style = tokens.type.caption)
                         }
-                        if (item.shortcut != null) FotText(item.shortcut, color = tokens.colors.textSecondary, style = tokens.type.chartAxis)
+                        if (item.shortcut != null) FotText(item.shortcut, color = tokens.colors.textSecondary, style = tokens.type.numericDense)
                     }
                 }
             }
@@ -513,7 +513,7 @@ fun FotTimeline(events: List<FotTimelineEvent>, modifier: Modifier = Modifier, e
                 Box(Modifier.padding(top = tokens.space.space2).size(tokens.space.space3).clip(CircleShape).background(e.tone.color()))
                 Spacer(Modifier.width(tokens.space.space3))
                 Column(Modifier.weight(1f)) {
-                    FotText(e.timeLabel, color = tokens.colors.textMuted, style = tokens.type.chartAxis)
+                    FotText(e.timeLabel, color = tokens.colors.textMuted, style = tokens.type.numericDense)
                     FotText(e.title, style = tokens.type.label)
                     if (e.detail != null) FotText(e.detail, color = tokens.colors.textSecondary, style = tokens.type.caption)
                 }

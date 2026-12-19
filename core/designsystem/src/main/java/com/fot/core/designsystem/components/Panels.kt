@@ -122,7 +122,7 @@ fun FotPanelSection(
                         style = tokens.type.caption,
                         modifier = Modifier.weight(1f).semantics { heading() },
                     )
-                    if (trailing != null) FotText(trailing, color = tokens.colors.textMuted, style = tokens.type.chartAxis)
+                    if (trailing != null) FotText(trailing, color = tokens.colors.textMuted, style = tokens.type.numericDense)
                 }
                 if (subtitle != null) FotText(subtitle, color = tokens.colors.textSecondary, style = tokens.type.label)
                 Spacer(Modifier.height(space.space1))

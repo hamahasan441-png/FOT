@@ -4,7 +4,6 @@ package com.fot.core.designsystem
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
-import com.fot.core.designsystem.theme.FotAppearance
 import com.fot.core.designsystem.theme.FotBreakpoints
 import com.fot.core.designsystem.theme.FotDarkColors
 import com.fot.core.designsystem.theme.FotHighContrastColors
@@ -17,8 +16,8 @@ import com.fot.core.designsystem.theme.FotTypography
 import com.fot.core.designsystem.theme.LegacyInstitutionalTokens
 import com.fot.core.designsystem.theme.LegacyP2HighContrastTokens
 import com.fot.core.designsystem.theme.LegacyP2Tokens
+import com.fot.core.designsystem.theme.ObsidianHighContrastTokens
 import com.fot.core.designsystem.theme.ObsidianTokens
-import com.fot.core.designsystem.theme.tokens
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -32,8 +31,7 @@ class FotTokensTest {
     fun legacyP2ColorsRoundTripToTheOldPalettesExactly() {
         assertEquals(FotDarkColors, LegacyP2Tokens.legacyColors)
         assertEquals(FotHighContrastColors, LegacyP2HighContrastTokens.legacyColors)
-        assertSame(LegacyP2Tokens, FotAppearance.OBSIDIAN_DARK.tokens())
-        assertSame(LegacyP2HighContrastTokens, FotAppearance.HIGH_CONTRAST.tokens())
+        // V5 D02: FotAppearance now maps to the Obsidian instances (asserted in D02ThemeTest).
     }
 
     @Test
@@ -255,7 +253,7 @@ class FotTokensTest {
 
     @Test
     fun everyInstanceIsDistinctAndNamed() {
-        val all: List<FotTokens> = listOf(LegacyP2Tokens, LegacyP2HighContrastTokens, LegacyInstitutionalTokens, ObsidianTokens)
+        val all: List<FotTokens> = listOf(LegacyP2Tokens, LegacyP2HighContrastTokens, LegacyInstitutionalTokens, ObsidianTokens, ObsidianHighContrastTokens)
         assertEquals(all.size, all.map { it.name }.toSet().size)
     }
 

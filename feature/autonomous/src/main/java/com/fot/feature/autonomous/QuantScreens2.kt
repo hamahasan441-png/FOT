@@ -25,7 +25,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -40,6 +39,7 @@ import com.fot.core.designsystem.components.FotFilterChip
 import com.fot.core.designsystem.components.FotNoticeStrip
 import com.fot.core.designsystem.components.FotTag
 import com.fot.core.designsystem.components.FotTone
+import com.fot.core.designsystem.theme.JetBrainsMono
 import com.fot.core.designsystem.theme.FotTheme
 import com.fot.core.p23.v3.TemplateFamily
 import com.fot.core.p23.v3.TemplateFitStatus
@@ -478,7 +478,7 @@ internal fun HistoryReportsDestination(controller: AutonomousController, runActi
             FotKeyValueRow("Data fingerprint", r.reproducibility?.dataFingerprint ?: "n/a")
         } ?: FotEmptyState(null, "No Backtest Lab report yet.", compact = true)
         controller.latestExport?.let { export ->
-            Text(export.take(4000), style = MaterialTheme.typography.bodySmall, color = colors.textSecondary, fontSize = 8.5.sp, fontFamily = FontFamily.Monospace, modifier = Modifier.testTag("quant_history_export"))
+            Text(export.take(4000), style = MaterialTheme.typography.bodySmall, color = colors.textSecondary, fontSize = 8.5.sp, fontFamily = JetBrainsMono, modifier = Modifier.testTag("quant_history_export"))
         }
     }
 
@@ -749,7 +749,7 @@ private fun V3TemplateRegistrySection(
                 QuantActionRow {
                     QuantActionButton("Export native JSON", "v3_export", runAction) { exportedJson = controller.exportV3SelectedTemplate() }
                 }
-                exportedJson?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = colors.textSecondary, fontFamily = FontFamily.Monospace, fontSize = 8.sp, modifier = Modifier.testTag("v3_export_output")) }
+                exportedJson?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = colors.textSecondary, fontFamily = JetBrainsMono, fontSize = 8.sp, modifier = Modifier.testTag("v3_export_output")) }
             }
         }
     }

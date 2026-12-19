@@ -79,7 +79,7 @@
       "systemFont": 0
     },
     "feature/autonomous/src/main/java/com/fot/feature/autonomous/InstitutionalTerminalScreen.kt": {
-      "sp": 2,
+      "sp": 0,
       "dp": 157,
       "color": 0,
       "screenWidthDp": 0,
@@ -104,14 +104,14 @@
       "dp": 14,
       "color": 0,
       "screenWidthDp": 0,
-      "systemFont": 1
+      "systemFont": 0
     },
     "feature/autonomous/src/main/java/com/fot/feature/autonomous/QuantScreens2.kt": {
       "sp": 88,
       "dp": 26,
       "color": 0,
       "screenWidthDp": 0,
-      "systemFont": 2
+      "systemFont": 0
     },
     "feature/autonomous/src/main/java/com/fot/feature/autonomous/V4QuantScreens.kt": {
       "sp": 67,
