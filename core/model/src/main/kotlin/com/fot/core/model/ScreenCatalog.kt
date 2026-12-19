@@ -14,7 +14,11 @@ enum class ScreenGroup(val label: String) {
  * Canonical inventory of the 25 screens from fot-p1/registers/screens.csv.
  * IDs, titles and order must not drift from the P1 register.
  * P2 screenshots are captured for every entry and validated by tools/phase2/validate_phase2.py.
+ *
+ * V5 N01: a legacy view. The target IA is [FotDestinations]; every id here resolves to a
+ * destination through [destination] (tested).
  */
+@Deprecated("V5 N01: legacy screen inventory; navigate by FotDestinations (each id resolves via FotDestinations.forLegacyId).")
 enum class FotScreen(
     val id: String,
     val title: String,
@@ -50,6 +54,9 @@ enum class FotScreen(
 
     /** Extra labels that must appear in the screen when data is synthetic. */
     val syntheticNotice: String get() = FotLabels.SYNTHETIC_DATA
+
+    /** V5 N01: the target destination this legacy screen resolves to. */
+    val destination: FotDestination get() = requireNotNull(FotDestinations.forLegacyId(id)) { "FotScreen $id has no destination" }
 
     companion object {
         fun byId(id: String): FotScreen? = entries.firstOrNull { it.id == id }

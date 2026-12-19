@@ -8,6 +8,11 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import com.fot.core.autonomous.data.DatasetFingerprint
+import com.fot.core.autonomous.regime.AdxEmaRegimeModel
+import com.fot.core.autonomous.regime.RegimeLabel
+import com.fot.core.autonomous.regime.RegimeTransitionMatrix
+import com.fot.core.autonomous.regime.RegimeTransitions
+import com.fot.core.autonomous.regime.TransitionConditionedEvaluation
 import java.security.MessageDigest
 import java.util.Locale
 
@@ -29,6 +34,12 @@ data class MarketSeries(
     val volumeAvailable: Boolean = true,
     /** Catalog dataset ID when the series came from an imported dataset (V5 H01). */
     val datasetId: String? = null,
+    /**
+     * V5 R05: `modelId@version` of the model that produced [regimeByIndex]. Null when no labels are
+     * supplied (Backtest Lab then classifies with the default model) or when a caller's labels have
+     * no recorded model.
+     */
+    val regimeModel: String? = null,
 )
 
 data class BacktestLabRequest(
@@ -102,6 +113,12 @@ data class BacktestLabReport(
     val barsInMarket: Int = 0,
     /** V5 H02: dataset provenance (name, ID, licence, fingerprint). Null in reports written before H02. */
     val provenance: DatasetProvenance? = null,
+    /** V5 R05: `modelId@version` behind every regime label in this report; null before R05. */
+    val regimeModel: String? = null,
+    /** V5 R05: historical regime transition frequencies on this series (not a forecast). */
+    val regimeTransitions: RegimeTransitionMatrix? = null,
+    /** V5 R05: trades entered just after a regime change versus in a stable regime (minimum-sample rule applied). */
+    val transitionConditioned: TransitionConditionedEvaluation? = null,
 )
 
 @Serializable
@@ -128,6 +145,9 @@ data class StrategyComparisonRow(
  */
 object BacktestLabEngine {
     const val ENGINE_VERSION = SharedExecutionResult.ENGINE_VERSION
+    /** V5 R05: tag recorded when a caller supplies regime labels without naming their model. */
+    const val UNRECORDED_REGIME_MODEL = "unrecorded"
+
     const val REPORT_NOTE =
         "Synthetic research diagnostic from the shared FOT execution kernel. Not a forecast and not evidence of live performance."
 
@@ -164,7 +184,11 @@ object BacktestLabEngine {
         if (series.candles.isEmpty()) {
             return failure(request, baseRecord, "INSUFFICIENT_DATA", listOf("No candles supplied"))
         }
-        val regimes = series.regimeByIndex?.takeIf { it.size == series.candles.size } ?: RegimeClassifier.classifySeries(series.candles)
+        // V5 R05: labels come from the caller (with their recorded model) or the default model.
+        val suppliedRegimes = series.regimeByIndex?.takeIf { it.size == series.candles.size }
+        val regimes = suppliedRegimes ?: AdxEmaRegimeModel.classifyNative(series.candles)
+        val regimeModelTag = if (suppliedRegimes != null) series.regimeModel ?: UNRECORDED_REGIME_MODEL else AdxEmaRegimeModel.tag
+        val regimeLabels = regimes.map(RegimeLabel::fromId)
         val config = ExecutionConfig(
             initialEquity = request.initialEquity,
             costs = request.costs,
@@ -227,6 +251,9 @@ object BacktestLabEngine {
             barsEvaluated = result.barsEvaluated,
             barsInMarket = result.barsInMarket,
             provenance = provenance,
+            regimeModel = regimeModelTag,
+            regimeTransitions = RegimeTransitions.matrix(regimeLabels, regimeModelTag, series.datasetId),
+            transitionConditioned = RegimeTransitions.evaluate(result.trades, regimeLabels, regimeModelTag),
         )
     }
 

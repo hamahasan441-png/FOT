@@ -86,6 +86,20 @@ Directive properties: *evidence-based* PRESENT (evidence refs, Run Cards); *repr
 
 **V5 R01 status (delivered, see `delivery/R01_EVIDENCE.md`):** Monte Carlo — one engine, v3 delegates (DONE). Walk-forward — fold boundaries single-sourced in `TrainTestFoldPlanner`, legacy `core/strategy/walkforward` deprecated; per-fold selection still differs per engine pending owner sign-off (PARTIAL). Hypothesis — canonical model, V4 mapping, order-flow enum renamed `FlowHypothesisStatus` (DONE). Cost model — `ExecutionCosts` canonical with `toExecutionCosts()` on every other type (DONE).
 
+**V5 R05 status (delivered, see `delivery/R05_EVIDENCE.md`):** Regime — one `RegimeModel` interface (`core/autonomous/regime/RegimeModel.kt`: `id`, `version`, `vocabulary`, causal `classify(candles, index)`, `classifyAll`, `tag = id@version`). Both classifiers implement it with unchanged outputs (parity tests): `AdxEmaRegimeModel` (`fot-adx-ema@1`, the default) and `RegimeIntelligenceV4Model` (`fot-v4-regime-intelligence@1`, in `core/p23` because the dependency runs p23 → autonomous). The canonical vocabulary `RegimeLabel` is `RegimeCategoryV4`'s nine values. Native → canonical mapping:
+
+| Native label | `fot-adx-ema@1` (ADX/EMA, `RegimeClassifier`) | `fot-v4-regime-intelligence@1` (`RegimeCategoryV4`) |
+|---|---|---|
+| `TRENDING_UP` | `TRENDING_UP` | `TRENDING_UP` |
+| `TRENDING_DOWN` | `TRENDING_DOWN` | `TRENDING_DOWN` |
+| `RANGE` | `RANGE` | `RANGE` |
+| `TRANSITION` (ADX 18–20, or ADX ≥ 20 without EMA/close alignment: the hysteresis band, unchanged) | `TRANSITION` | `TRANSITION` |
+| `HIGH_VOLATILITY` / `LOW_VOLATILITY` (ATR vs 100-bar median ≥ 1.5 / ≤ 0.6) | — (never emitted) | same name |
+| `BREAKOUT` / `BREAKDOWN` (close beyond the prior 19-bar extreme on a bar ≥ 1.35× average range) | — (never emitted) | same name |
+| `UNKNOWN` (warm-up, indicator failure, unrecognised stored id) | `UNKNOWN` | `UNKNOWN` |
+
+V4's non-trend labels appear only where the ADX/EMA trend is `UNKNOWN` (first ~49 bars of a series), because `assessCandles` checks the trend first; this precedence is unchanged. Backtest Lab reports now carry `regimeModel`, a `RegimeTransitionMatrix` (historical counts, not a forecast) and a `TransitionConditionedEvaluation` (trades entered ≤ 5 bars after a change vs. stable, PROVISIONAL window) with the R02 minimum-sample rule (`StatPolicy.minTrades`). Open: `SuccessIntelligence` keeps its own ≥ 2-trade regime threshold, and `TemplateOs.regimeCompatibility` and the walk-forward scenario field still use native strings (`R05_EVIDENCE.md §8`).
+
 ### 5.1 Data-integrity finding found while re-checking contracts
 
 `CanonicalMarketEvent.candleOrNull()` (`core/p23/marketdata/MarketDataContracts.kt:142-149`) builds a `Candle` with `volume ?: 0.0`. A quote-only or volume-less source therefore produces candles whose volume reads as a real zero. That conflicts with the rule that missing data stays missing. Volume-dependent engines (profile, footprint, big trade) cannot tell "no volume" from "no data". H01 fixes it: the candle carries volume availability and the order-flow engines check it (`07 §2.1` capability honesty).

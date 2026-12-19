@@ -220,6 +220,7 @@ class MarketObserver(private val historyLimit: Int = 64) {
             Objectivity.OBJECTIVE_CALCULATION,
             listOf(
                 "regime=$regime",
+                "regimeModel=${com.fot.core.autonomous.regime.AdxEmaRegimeModel.tag}",
                 "ADX14=${fmt(adxSeries.getOrNull(lastIndex))}",
                 "EMA20=${fmt(ema20.getOrNull(lastIndex))}",
                 "EMA50=${fmt(ema50.getOrNull(lastIndex))}",

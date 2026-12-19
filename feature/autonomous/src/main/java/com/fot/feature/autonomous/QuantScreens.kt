@@ -33,6 +33,10 @@ import com.fot.core.autonomous.execution.MonteCarloPolicy
 import com.fot.core.autonomous.execution.WalkForwardOptimizationReport
 import com.fot.core.autonomous.observer.FeedStatus
 import com.fot.core.autonomous.observer.MarketObserverReport
+import com.fot.core.autonomous.regime.RegimePhase
+import com.fot.core.autonomous.regime.RegimeSampleRule
+import com.fot.core.autonomous.regime.RegimeTransitionMatrix
+import com.fot.core.autonomous.regime.TransitionConditionedEvaluation
 import com.fot.core.designsystem.components.FotBadge
 import com.fot.core.designsystem.components.FotButton
 import com.fot.core.designsystem.components.FotButtonSize
@@ -43,6 +47,8 @@ import com.fot.core.designsystem.components.FotNoticeStrip
 import com.fot.core.designsystem.components.FotTag
 import com.fot.core.designsystem.components.FotTone
 import com.fot.core.designsystem.theme.FotTheme
+import com.fot.core.common.format.EnumLabels
+import com.fot.core.common.format.MissingValue
 import com.fot.core.common.format.PercentFormatter
 import com.fot.core.common.format.PriceFormatter
 import java.util.Locale
@@ -467,7 +473,8 @@ private fun BacktestReportBody(report: BacktestLabReport) {
         Text("Warnings", color = colors.warning, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
         QuantBullets(report.warnings, colors.warning)
     }
-    report.metrics?.let { m -> MetricsBody(m) }
+    report.metrics?.let { m -> MetricsBody(m, report.regimeModel) }
+    report.transitionConditioned?.let { TransitionConditionedBody(it, report.regimeTransitions) }
     Text("Scenario analysis", color = colors.textPrimary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
     if (report.scenarioAnalysis.isEmpty()) {
         QuantEmpty("No scenario breakdown available.")
@@ -500,7 +507,7 @@ private fun BacktestReportBody(report: BacktestLabReport) {
 }
 
 @Composable
-private fun MetricsBody(m: MetricsSnapshot) {
+private fun MetricsBody(m: MetricsSnapshot, regimeModel: String?) {
     val colors = FotTheme.tokens.colors
     QuantRow("Total return", fmtPct(m.totalReturnPct))
     QuantRow("Net return after costs", fmtPct(m.netReturnPct))
@@ -520,9 +527,10 @@ private fun MetricsBody(m: MetricsSnapshot) {
     QuantRow("Total costs", fmt(m.costAttribution.total))
     if (m.regimePerformance.isNotEmpty()) {
         Text("Regime-specific performance", color = colors.textPrimary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+        QuantRow("Regime model", regimeModel ?: MissingValue.DASH)
         m.regimePerformance.values.forEach { r ->
             Text(
-                "${r.regime}: trades=${r.tradeCount} · net=${fmt(r.netPnl)} · winRate=${fmtPct(r.winRatePct)} · avgR=${fmt(r.avgR, 3)} · totalR=${fmt(r.totalR, 2)}",
+                "${EnumLabels.label(r.regime)}: ${RegimeSampleRule.summary(r)}",
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.textSecondary,
                 fontSize = 9.sp,
@@ -531,6 +539,22 @@ private fun MetricsBody(m: MetricsSnapshot) {
     }
     Text("Metric limitations", color = colors.textMuted, fontSize = 9.sp, fontWeight = FontWeight.SemiBold)
     QuantBullets(m.limitations.take(6), colors.textMuted)
+}
+
+/** V5 R05: trades entered within N bars of a regime change vs. in a stable regime (minimum-sample rule applied). */
+@Composable
+private fun TransitionConditionedBody(e: TransitionConditionedEvaluation, matrix: RegimeTransitionMatrix?) {
+    val colors = FotTheme.tokens.colors
+    Text("Regime transitions", style = FotTheme.tokens.type.section, color = colors.textPrimary)
+    QuantRow("Regime model", e.regimeModel)
+    matrix?.let { QuantRow("Regime changes / unknown bars", "${it.regimeChanges} / ${it.unknownBars} of ${it.bars}") }
+    listOf(e.transitional, e.stable, e.unknownRegime).forEach { b ->
+        QuantRow(
+            if (b.bucket == RegimePhase.TRANSITIONAL.name) "${EnumLabels.label(b.bucket)} (≤ ${e.windowBars} bars after a change)" else EnumLabels.label(b.bucket),
+            b.display,
+        )
+    }
+    Text(e.semantics, style = FotTheme.tokens.type.caption, color = colors.textMuted)
 }
 
 @Composable

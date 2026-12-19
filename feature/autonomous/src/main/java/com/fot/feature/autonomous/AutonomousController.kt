@@ -90,7 +90,11 @@ import com.fot.core.strategy.model.OwnerApproval
 import com.fot.feature.workspace.terminal.TerminalController
 import java.io.File
 
-/** The ten main destinations of the Quant OS shell (P2.3 adds Research & Data). */
+/**
+ * The ten main destinations of the Quant OS shell (P2.3 adds Research & Data).
+ * V5 N01: a legacy view; each section resolves to a target destination via [destination] (tested).
+ */
+@Deprecated("V5 N01: Quant OS sections map to FotDestinations (surface quant-os#<tag>); the shell is replaced by groups in N02/N03.")
 enum class QuantDestination(val label: String, val tag: String) {
     LIVE_CHART("Live Chart", "live_chart"),
     AI_INTELLIGENCE("AI Intelligence", "ai_intelligence"),
@@ -102,6 +106,11 @@ enum class QuantDestination(val label: String, val tag: String) {
     HISTORY_REPORTS("History & Reports", "history_reports"),
     RESEARCH_DATA("Research & Data", "research_data"),
     SETTINGS("Settings", "settings"),
+    ;
+
+    /** V5 N01: the target destination this section resolves to. */
+    val destination: com.fot.core.model.FotDestination?
+        get() = com.fot.core.model.FotDestinations.forQuantDestinationTag(tag)
 }
 
 /** The four coordinated modes. All modes share the same chart state through [TerminalController]. */
