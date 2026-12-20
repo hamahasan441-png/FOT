@@ -27,6 +27,8 @@ data class ClaimDraft(
     val regime: String = "",
     val strategyVersion: String = "",
     val limitations: List<String> = emptyList(),
+    /** Context range the evidence covers (V5 R06); null = not recorded, so applicability treats it as out of distribution. */
+    val evidenceContext: ClaimEvidenceContext? = null,
 )
 
 data class LedgerQuery(
@@ -73,7 +75,7 @@ class KnowledgeLedger(private val store: ResearchMemoryStore, private val nowMs:
             id = id, runId = claim.runId, category = claim.category, statement = claim.statement, evidenceRefs = evidenceIds,
             limitations = claim.limitations, uncertaintyNote = "", recordedAtMs = at, symbol = claim.symbol, timeframe = claim.timeframe,
             regime = claim.regime, strategyVersion = claim.strategyVersion, datasetIds = claim.datasetIds, licenceCap = cap,
-            ledgerNote = capNote(claim),
+            ledgerNote = capNote(claim), evidenceContext = claim.evidenceContext,
         )
         val entry = appendTransition(base, null, tier, evidenceIds, actor, at, "Recorded at ${tier.displayName}.")
         return if (store.insertLedgerEntry(entry)) LedgerResult.Accepted(entry) else LedgerResult.Rejected("PERSIST_FAILED", "Claim could not be stored.")
@@ -114,7 +116,31 @@ class KnowledgeLedger(private val store: ResearchMemoryStore, private val nowMs:
         return save(claimId, entry.copy(invalidations = entry.invalidations + inv))
     }
 
-    fun attachObservation(claimId: String, text: String, supports: Boolean, evidenceIds: List<String>): LedgerResult {
+    fun attachObservation(claimId: String, text: String, supports: Boolean, evidenceIds: List<String>): LedgerResult =
+        appendObservation(claimId, text, supports, null, null, evidenceIds, nowMs())
+
+    /**
+     * V5 R06: an observation with an explicit outcome and the market context it was made in. A
+     * NEUTRAL observation is stored with `supports = false` and is not counted as a contradiction.
+     */
+    fun attachObservation(
+        claimId: String,
+        text: String,
+        outcome: ObservationOutcome,
+        context: MarketContextFingerprint,
+        evidenceIds: List<String>,
+        atMs: Long = nowMs(),
+    ): LedgerResult = appendObservation(claimId, text, outcome == ObservationOutcome.SUPPORTS, outcome, context, evidenceIds, atMs)
+
+    private fun appendObservation(
+        claimId: String,
+        text: String,
+        supports: Boolean,
+        outcome: ObservationOutcome?,
+        context: MarketContextFingerprint?,
+        evidenceIds: List<String>,
+        atMs: Long,
+    ): LedgerResult {
         integrityHold?.let { return LedgerResult.Rejected(INTEGRITY_FAILED, it) }
         val entry = store.findById(claimId) ?: return LedgerResult.Rejected("UNKNOWN_CLAIM", "No claim $claimId.")
         chainProblem(entry)?.let { return it }
@@ -123,7 +149,10 @@ class KnowledgeLedger(private val store: ResearchMemoryStore, private val nowMs:
             return LedgerResult.Rejected(OBSERVATION_REQUIRES_T5, "Live observations attach to T5 or T6 claims only.")
         }
         if (text.isBlank() || evidenceIds.isEmpty()) return LedgerResult.Rejected(EVIDENCE_REQUIRED, "An observation states what was seen and cites evidence.")
-        val draft = LiveObservation(entry.eventCount + 1, text, supports, evidenceIds, nowMs(), entry.lastEventHash ?: KnowledgeChain.genesis(claimId), "")
+        val draft = LiveObservation(
+            entry.eventCount + 1, text, supports, evidenceIds, atMs, entry.lastEventHash ?: KnowledgeChain.genesis(claimId), "",
+            outcome = outcome, context = context, contextHash = context?.canonicalHash().orEmpty(),
+        )
         val obs = draft.copy(hash = KnowledgeChain.observationHash(claimId, draft))
         // Tier is deliberately unchanged: T7 never upgrades (or downgrades) a claim.
         return save(claimId, entry.copy(observations = entry.observations + obs))

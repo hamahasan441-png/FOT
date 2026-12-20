@@ -139,3 +139,11 @@ Annualisation note already recorded in code: Sharpe/Sortino/Calmar use simple ba
 ## 7. Live-intelligence side
 
 Live market data, live order book and external AI are NOT CONFIGURED by design (`fot-v4/09 §1`). The live-intelligence components (Market Observer, Master Trader, V4 coordinator, Risk Engine) run on the synthetic "current" series. The directive's requirement that *historical research creates and validates knowledge, and live intelligence evaluates whether that knowledge applies now* has no interface today. `07 §6` specifies one that works against replayed historical data now and against a live feed later, without code changes on the knowledge side.
+
+**As built (V5 R06).** `core/p23/agent/knowledge/Applicability.kt` provides that interface:
+- `KnowledgeApplicabilityService` returns T4–T6 claims ranked by "context similarity". This is a documented weighted match over instrument, timeframe, regime, volatility percentile and session. It is not a probability.
+- Each result carries an out-of-distribution flag and its reasons. A claim with no recorded evidence range is flagged out of distribution, because the range cannot be checked.
+- `recordObservation` appends T7 evidence to a T5/T6 claim and never changes its tier. Contradictions that reach the policy threshold and outnumber supports raise `REVALIDATION_SUGGESTED`, a derived flag for R07.
+- The Master Trader cites applicable knowledge after its Risk Engine verdict and action are fixed, so a test can show both are identical with or without knowledge.
+- Replay works today on `feedMode = HISTORICAL` or `SYNTHETIC`. `STREAMING` needs no code change on the knowledge side.
+- Evidence: `fot-v5/delivery/R06_EVIDENCE.md`.

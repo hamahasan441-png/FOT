@@ -193,6 +193,13 @@ Rules:
 - Out-of-distribution contexts are shown as such in the UI; the Master Trader may cite applicable knowledge as evidence but the Risk Engine decision is unchanged by it.
 - No similarity score is presented as a probability of profit.
 
+**As built (V5 R06).** The names follow the sketch, with these deviations:
+- `MarketContextFingerprint` adds `assetClass` and `regimeModel`.
+- Claims gain `ClaimEvidenceContext`: instrument, asset class, timeframe, per-regime sample counts, volatility-percentile interval and sessions. R04 writes it.
+- `LiveObservation` gains `outcome` (SUPPORTS / CONTRADICTS / NEUTRAL), `context` and `contextHash`. These fields bump research-memory schema 2 → 3; the migration is additive, so entries and hashes are unchanged.
+- The service also exposes `reviewFlag(claimId)`.
+- The similarity weights are instrument 0.30, timeframe 0.15, regime 0.30, volatility 0.15 and session 0.10 (table in `ContextSimilarity`). Policy `fot-applicability-1` sets the contradiction threshold at 3.
+
 ## 7. Adaptive strategy intelligence (R07)
 
 | Capability | Design |
