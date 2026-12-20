@@ -12,6 +12,10 @@ import com.fot.core.p23.agent.ResearchMemoryCategory
 import com.fot.core.p23.common.Hashing
 import com.fot.core.p23.risk.RiskPolicyConfig
 import com.fot.core.p23.research.VectorBtAdapter
+import com.fot.core.p23.v4.protocol.ProtocolRunOptions
+import com.fot.core.p23.v4.protocol.ResearchDossier
+import com.fot.core.p23.v4.protocol.ResearchProtocol
+import com.fot.core.p23.v4.protocol.ResearchProtocolSpec
 
 data class ResearchLoopBudgets(
     val maxCycles: Int = 3,
@@ -72,6 +76,17 @@ data class V4ResearchLoopReport(
  */
 object V4AutonomousResearchLoop {
     const val VERSION = "FOT-V4-research-loop/1"
+
+    /**
+     * V5 R04: one full 15-step research-protocol run over a selected dataset, under this loop's
+     * budgets (sanitized runtime cap; `maxExperiments = 0` stops before the experiment is defined).
+     */
+    fun runProtocol(
+        protocol: ResearchProtocol,
+        spec: ResearchProtocolSpec,
+        budgets: ResearchLoopBudgets = ResearchLoopBudgets(),
+        cancellation: OptimizationCancellation = OptimizationCancellation(),
+    ): ResearchDossier = protocol.run(spec, budgets, ProtocolRunOptions(cancellation = cancellation))
 
     fun run(
         series: MarketSeries,

@@ -54,6 +54,8 @@ There is also internal duplication to resolve before extending anything (§5).
 
 V4's cycle runs one frozen hypothesis plus an audit Backtest Lab run, and its 12-gate readiness report correctly leaves WFO/OOS/MC/sensitivity **MISSING** unless that evidence is supplied (`fot-v4/09 §3`). No orchestrator yet runs the full loop end to end against a selected dataset.
 
+**As built (V5 R04):** `ResearchProtocol` (`core/p23/.../v4/protocol/ResearchProtocol.kt`) now runs all 15 rows above end to end against one selected dataset, inside the V4 loop budgets (`ResearchLoopBudgets`: runtime and experiment caps). Each step commits a hashed record (`ProtocolStepRecord`) to a schema-1 run store before the next step starts. A halted run resumes by re-executing steps and proving each recomputed record hash equals the committed one; a mismatch aborts with `RESUME_MISMATCH`. Stop conditions are wired as listed in `07 §4`: criteria not frozen (1), capability mismatch (2), spec invalid or zero experiment budget (3), kernel error (4), leakage (8, abort), persistence failure (12, abort, no tier change). Step 14 records the claim at T4 and proposes T5 only when every gate passes and the claim is uncapped; synthetic data or an unknown licence caps it at T4. Step 15 creates a draft version only. The result is a `ResearchDossier` (JSON schema `fot-v5/schemas/research_dossier_v1.schema.json`, Markdown export `DossierExporter`). The committed example (`delivery/examples/R04_example_dossier.md`) shows the loop on a synthetic fixture: walk-forward INCONCLUSIVE, finding held at T4. Evidence: `delivery/R04_EVIDENCE.md`.
+
 ## 4. The learning distinction (directive "Important Learning Distinction")
 
 | Directive tier | Closest existing representation | Gap |
