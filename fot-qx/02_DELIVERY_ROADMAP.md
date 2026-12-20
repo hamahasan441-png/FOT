@@ -1,5 +1,7 @@
 # FOT QX — Implementation Roadmap / Delivery Gates
 
+> **QX v2 revision:** the authoritative 67-role specification is [03_BRAIN_REGISTRY_67.md](03_BRAIN_REGISTRY_67.md), [brain_registry_v2.json](brain_registry_v2.json), [04_PRODUCT_UI_DATA_SPEC.md](04_PRODUCT_UI_DATA_SPEC.md), and [05_EXECUTION_BACKLOG_V2.md](05_EXECUTION_BACKLOG_V2.md). One Master + 66 specialist roles. This earlier document describes functional groupings and is retained for engineering context. QX-00 initial audit is in progress; no runtime delivery is implied.
+
 **Status: planning only; no runtime source changed by this proposal.**
 Designed as an extension of [V5 roadmap](../fot-v5/08_MASTER_ROADMAP.md), [V5 evidence](../fot-v5/delivery/) and [brain blueprint](01_BRAIN_ARCHITECTURE_BLUEPRINT.md). Owner-selected providers/models remain owner-controlled. Avoid duplicate work already completed in V5.
 
