@@ -41,6 +41,8 @@ data class ChartDrawing(
     val anchorTimeMs: Long,
     val price: Double,
     val locked: Boolean = false,
+    /** V5 C03: optional research link; the persisted form is [com.fot.core.charts.drawing.DrawingObject.evidenceRef]. */
+    val evidenceRef: com.fot.core.charts.drawing.EvidenceRef? = null,
 )
 
 data class ChartViewport(

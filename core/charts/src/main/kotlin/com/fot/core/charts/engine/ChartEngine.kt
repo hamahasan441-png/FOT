@@ -369,6 +369,8 @@ class ChartTimePriceMapper(
 object ChartInteraction {
     const val MIN_VISIBLE_BARS = 12
     const val MAX_VISIBLE_BARS = 600
+    /** V5 C03: zoom-out limit when a level-of-detail pyramid is available for the dataset. */
+    const val MAX_LOD_VISIBLE_BARS = 5_000_000
     const val DEFAULT_VISIBLE_BARS = 90
 
     fun initialViewport(total: Int, visibleBars: Int = DEFAULT_VISIBLE_BARS, rightOffsetBars: Int = 0): ChartViewport {
@@ -386,10 +388,12 @@ object ChartInteraction {
     }
 
     /** factor > 1 shows more bars (zoom out); factor < 1 shows fewer bars (zoom in). */
-    fun zoom(viewport: ChartViewport, total: Int, factor: Double, anchorIndex: Int? = null): ChartViewport {
+    fun zoom(viewport: ChartViewport, total: Int, factor: Double, anchorIndex: Int? = null, maxVisibleBars: Int = MAX_VISIBLE_BARS): ChartViewport {
         if (total <= 0) return ChartViewport(0, 0)
         val clamped = viewport.clamp(total)
-        val target = (clamped.visibleCount * factor).toInt().coerceIn(MIN_VISIBLE_BARS, MAX_VISIBLE_BARS).coerceAtMost(total)
+        // V5 C03: callers pass MAX_LOD_VISIBLE_BARS only when a LOD pyramid exists; otherwise the exact-bar cap applies.
+        val cap = maxVisibleBars.coerceIn(MAX_VISIBLE_BARS, MAX_LOD_VISIBLE_BARS)
+        val target = (clamped.visibleCount * factor).toInt().coerceIn(MIN_VISIBLE_BARS, cap).coerceAtMost(total)
         val anchor = (anchorIndex ?: (clamped.firstVisibleIndex + target / 2)).coerceIn(0, total - 1)
         val anchorOffset = if (clamped.visibleCount > 0) {
             (anchor - clamped.firstVisibleIndex).toDouble() / clamped.visibleCount

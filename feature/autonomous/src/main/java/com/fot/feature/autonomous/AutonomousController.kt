@@ -88,6 +88,16 @@ import com.fot.core.p23.v4.V4ResearchLoopReport
 import java.math.BigDecimal
 import com.fot.core.strategy.model.OwnerApproval
 import com.fot.feature.workspace.terminal.TerminalController
+import com.fot.core.autonomous.evolution.ConfirmationPurpose
+import com.fot.core.autonomous.evolution.DegradationState
+import com.fot.core.autonomous.evolution.HumanConfirmation
+import com.fot.core.autonomous.evolution.StrategyReviewSignals
+import com.fot.core.autonomous.evolution.StrategySignal
+import com.fot.core.p23.v4.V4ReviewCandidateFactory
+import com.fot.feature.workspace.terminal.PaperChartOverlay
+import com.fot.feature.workspace.terminal.ResearchEvidenceResolver
+import com.fot.feature.workspace.terminal.TradeOverlayAdapters
+import com.fot.core.charts.overlay.TradeSource
 import java.io.File
 
 /**
@@ -275,6 +285,26 @@ class AutonomousController(
         private set
     var paperEngine: PaperTradingEngine? by mutableStateOf(null)
         private set
+
+    init {
+        // V5 C03: the chart reads research items for annotation evidence and the paper engine's position and
+        // trades for its overlays. Both are read-only suppliers over the existing stores and engine output.
+        terminal.evidenceResolver = ResearchEvidenceResolver(
+            runCards = { p23Facade.runCards() },
+            experiments = { experimentStore.all() },
+            hypotheses = { orchestrator.hypothesisQueue() },
+            ledgerClaim = { id -> p23Facade.memoryStore.findById(id) },
+        )
+        terminal.paperOverlaySource = { symbol, timeframeLabel ->
+            paperEngine?.snapshot()?.takeIf { it.symbol == symbol && it.timeframeLabel == timeframeLabel }?.let { snap ->
+                PaperChartOverlay(
+                    position = snap.position?.let { TradeOverlayAdapters.position(it) },
+                    openTrade = snap.position?.let { TradeOverlayAdapters.openPaperTrade(it) },
+                    closedTrades = snap.closedTrades.map { TradeOverlayAdapters.fromSimulated(it.trade, TradeSource.PAPER) },
+                )
+            }
+        }
+    }
     var latestMasterReport: MasterTraderCycleReport? by mutableStateOf(null)
         private set
 
@@ -834,13 +864,103 @@ class AutonomousController(
                 }
             }
             PromotionState.HUMAN_APPROVAL -> {
-                val result = versionStore.promoteApprovedVersion(versionId, StrategyVersionStore.PROMOTE_CONFIRMATION, nowMs())
-                when (result) {
-                    is VersionStoreResult.Ok -> "Promoted $versionId to ${result.record.state} after explicit human confirmation. Previous active version is preserved for rollback."
-                    is VersionStoreResult.Error -> "Promotion failed: ${result.code} — ${result.message}"
-                }
+                // V5 R07: promotion needs a HumanConfirmation from the confirmation dialog; this only opens it.
+                pendingConfirmation = PendingConfirmation(
+                    purpose = ConfirmationPurpose.PROMOTE,
+                    strategyId = version.strategyId,
+                    targetVersionId = versionId,
+                    consequence = "Promoting makes $versionId the active version of ${version.strategyId}" +
+                        (versionStore.activeVersionId(version.strategyId)?.let { " in place of $it (kept for rollback)" } ?: "") +
+                        ". Research and simulated paper trading only; no live order is placed.",
+                )
+                "Confirm the promotion of $versionId in the confirmation panel. Nothing changes until you type the phrase."
             }
             else -> "Version $versionId is ${version.state}. Human approval is only available after PAPER_FORWARD_TESTED; the autonomous pipeline never promotes."
+        }
+        publish { message = msg; revision++ }
+    }
+
+    // ------------------------------------------------------------------ V5 R07 human confirmation, rollback, review
+
+    /** The promotion or rollback awaiting a person in the confirmation panel. Never persisted: process death cancels it. */
+    var pendingConfirmation: PendingConfirmation? by mutableStateOf(null)
+        private set
+
+    /** Last governance error (promotion or rollback refused); the active version is unchanged when set. */
+    var lastGovernanceError: String? by mutableStateOf(null)
+        private set
+
+    fun cancelConfirmation() {
+        pendingConfirmation = null
+    }
+
+    /** The controller clock, for timestamps the confirmation panel records. */
+    fun clockMs(): Long = nowMs()
+
+    /** Called by the confirmation panel with the token it issued. */
+    fun promoteConfirmed(versionId: String, confirmation: HumanConfirmation) {
+        val result = versionStore.promoteApprovedVersion(versionId, confirmation, nowMs())
+        val msg = when (result) {
+            is VersionStoreResult.Ok -> { lastGovernanceError = null; "Promoted $versionId after explicit human confirmation by ${confirmation.actorLabel}. Previous active version is preserved for rollback." }
+            is VersionStoreResult.Error -> "Promotion failed: ${result.code} — ${result.message}. Active version unchanged.".also { lastGovernanceError = it }
+        }
+        pendingConfirmation = null
+        publish { message = msg; revision++ }
+    }
+
+    /** Opens the rollback panel for [targetVersionId]. Warnings (a target invalidated in the ledger) are shown there. */
+    fun requestRollback(targetVersionId: String) {
+        val target = versionStore.find(targetVersionId) ?: run { publish { message = "Version $targetVersionId not found."; revision++ }; return }
+        val active = versionStore.activeVersionId(target.strategyId)
+        if (active == targetVersionId) { publish { message = "$targetVersionId is already the active version."; revision++ }; return }
+        val warnings = p23Facade.memoryStore.all()
+            .filter { it.strategyVersion.isNotBlank() && it.strategyVersion == target.strategyVersion && it.invalidations.isNotEmpty() }
+            .map { "Ledger claim ${it.id} about this version is invalidated: ${it.invalidations.last().reason}" }
+        pendingConfirmation = PendingConfirmation(
+            purpose = ConfirmationPurpose.ROLLBACK,
+            strategyId = target.strategyId,
+            targetVersionId = targetVersionId,
+            consequence = "Rolling back makes $targetVersionId the active version of ${target.strategyId}" +
+                (active?.let { " and stops using $it" } ?: "") + ". Versions are not deleted; the change is recorded with your reason.",
+            warnings = warnings,
+        )
+    }
+
+    /** Called by the confirmation panel after the two-step confirm, with the required reason. */
+    fun rollbackConfirmed(targetVersionId: String, reason: String, confirmation: HumanConfirmation) {
+        val pending = pendingConfirmation
+        val strategyId = versionStore.find(targetVersionId)?.strategyId ?: pending?.strategyId.orEmpty()
+        val result = versionStore.rollbackTo(strategyId, targetVersionId, reason, confirmation, nowMs(), warnings = pending?.warnings.orEmpty())
+        val msg = when (result) {
+            is VersionStoreResult.Ok -> { lastGovernanceError = null; "Rolled back $strategyId to $targetVersionId (confirmed by ${confirmation.actorLabel}): $reason" }
+            is VersionStoreResult.Error -> "Rollback failed: ${result.code} — ${result.message}. Active version unchanged.".also { lastGovernanceError = it }
+        }
+        pendingConfirmation = null
+        publish { message = msg; revision++ }
+    }
+
+    /** Paper-forward R-multiples and the latest regime label of [strategyId], from the paper engine only. */
+    fun paperForwardFor(strategyId: String): Pair<List<Double>, String?> {
+        val snap = paperEngine?.snapshot() ?: return emptyList<Double>() to null
+        if (snap.strategyId != strategyId) return emptyList<Double>() to null
+        return snap.closedTrades.map { it.trade.rMultiple } to snap.decisions.lastOrNull()?.marketRegime
+    }
+
+    /** Review signals for a version (degradation, unfamiliar regime, fragile parameters). Reads only. */
+    fun reviewSignals(versionId: String): Pair<DegradationState, List<StrategySignal>>? {
+        val v = versionStore.find(versionId) ?: return null
+        val (paperR, regime) = paperForwardFor(v.strategyId)
+        return StrategyReviewSignals.evaluate(v, paperR, regime)
+    }
+
+    /** "Start review": creates a DRAFT candidate from the signals. The active version is not touched. */
+    fun startReview(versionId: String) {
+        val v = versionStore.find(versionId) ?: return
+        val signals = reviewSignals(versionId)?.second.orEmpty()
+        val newVersion = "${v.strategyVersion}-review-${versionStore.versionsForStrategy(v.strategyId).size + 1}"
+        val msg = when (val r = V4ReviewCandidateFactory.startReview(versionStore, v, signals, newVersion, nowMs())) {
+            is VersionStoreResult.Ok -> "Review draft ${r.record.versionId} created from ${signals.joinToString { it.flag.label }}. It must pass the research protocol, all 12 gates and human approval; the active version is unchanged."
+            is VersionStoreResult.Error -> "Review not started: ${r.code} — ${r.message}"
         }
         publish { message = msg; revision++ }
     }
@@ -1607,3 +1727,12 @@ class AutonomousController(
     }
 
 }
+
+/** V5 R07: a promotion or rollback waiting for a person. [consequence] is shown verbatim in the panel. */
+data class PendingConfirmation(
+    val purpose: ConfirmationPurpose,
+    val strategyId: String,
+    val targetVersionId: String,
+    val consequence: String,
+    val warnings: List<String> = emptyList(),
+)

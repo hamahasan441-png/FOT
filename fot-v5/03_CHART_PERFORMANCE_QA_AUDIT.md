@@ -13,7 +13,7 @@ Scope: directive §5 (charts and data visualisation, performance), §9 (master Q
 | Directive item | Status | Evidence / gap |
 |---|---|---|
 | Candlestick rendering | PRESENT | Candles, OHLC, line types in shell B; correctness of intrabar wick drawing verified by screenshot only |
-| Multi-timeframe charts | PARTIAL | Multi-pane layouts (shell B Workspace); no higher-timeframe overlay on a lower-timeframe pane |
+| Multi-timeframe charts | PRESENT | Multi-pane layouts (shell B Workspace). **V5 C03:** higher-timeframe overlay on a lower-timeframe pane (`core/charts/htf/HigherTimeframe.kt`, layer `htf_overlay`, off by default), aggregated from the same series and point-in-time: the developing HTF bar shows data up to the current bar only. Daily periods follow local midnight, so DST is handled. |
 | Footprint charts | PARTIAL | Footprint cells drawn in canvas, capped at 10 bars × 12 levels (genuine) or 4 levels (approximation) (`fot-p2.3.1/13`); "approx" cells greyed. Data is synthetic/approximated (`02 §2`). **V5 H03:** historical tick, trade and quote datasets now replay into the footprint engine with a per-layer quality (GENUINE / INFERRED / APPROXIMATED / UNAVAILABLE) for C02's legend. The engine side is done; the chart replay UI follows in W06. **V5 C02:** each layer now carries that quality state on the chart model. Approximated cells use the `approximation` role with a "≈" glyph, and the legend gives the reason. |
 | Bid/Ask volume | PARTIAL | Footprint ladder panel; data limitation as above |
 | Delta and cumulative delta | PRESENT (synthetic data) | **V5 C02:** delta histogram and CVD line panes below the price plot. Each pane has its own axis and zero line (`PaneAxis`, `FlowPaneLayout`) and can be toggled. Pane height is adjustable within 8–24% of the canvas and, since N05, persists in the layout store (`flowPane.<layerId>`). The CVD strip that shared the price plot is gone. |
@@ -25,9 +25,9 @@ Scope: directive §5 (charts and data visualisation, performance), §9 (master Q
 | Market-structure overlays | PRESENT | BOS / sweep markers, capped at 8 (labels show raw enums, V-03) |
 | Session boundaries | PARTIAL | Session levels and labels; session shading colours exist in `FotColors` only |
 | Historical replay | PRESENT | Replay index, step ±1/±5, point-in-time guard |
-| Research annotations | **MISSING** | Drawing tools exist (15-tool editor), but no annotation linked to a Run Card, hypothesis or finding |
-| Strategy entries and exits | PARTIAL | Backtest trades listed in panels; no consistent entry/exit/stop/target marker spec on the chart across shells |
-| Risk and position overlays | PARTIAL | Risk overlays in shell B; Institutional paper ticket has no chart overlay |
+| Research annotations | PRESENT | **V5 C03:** a drawing can carry `evidenceRef` (Run Card, experiment, hypothesis or ledger claim) bound to the dataset id and fingerprint. It opens a read-only detail in a sheet (Compact) or side panel (Expanded); a missing item shows "Reference not found", a re-imported dataset shows "Dataset changed". Drawings store schema 2, with a v1 migration and `.v1-bak` copy. |
+| Strategy entries and exits | PRESENT | **V5 C03:** one `TradeOverlaySpec` (`core/charts/overlay`) for backtest, replay and paper: entry, exit, partial exit, stop, trailing stop and target glyphs, and a bracket shaded by outcome (`06 §1.3`). The backtest trade list and the chart bracket highlight each other. |
+| Risk and position overlays | PRESENT (paper engine) | Risk overlays in shell B. **V5 C03:** open paper position overlay: entry line, size label, stop and target from the Risk Engine decision, unrealized R from the engine's risk per unit. It reads engine output only. The Institutional paper ticket is not yet drawn (W06). |
 
 **Time axis (S1):** `formatTimeLabel` produces `97d 06:00`-style labels: day index since epoch modulo 100 plus UTC clock (`ChartPaneView.kt:763-770`). Every chart in every shell inherits this.
 
@@ -69,7 +69,7 @@ The de facto renderer is a single Compose `Canvas` in `FotChartPane`, shared by 
 | Emulator frame timing (API 30, SwiftShader, 2 vCPU): 35/35 frames janky, p50 150 ms, p90 650 ms | Measured; explicitly **not acceptance-grade** | `fot-p2.2.2.1/07` |
 | Paper snapshot persistence: about 7.8 s for 239 bars on emulator (full JSON per bar) | Measured on emulator | `fot-p2.2.2.1/07` (DEV-02) |
 | Physical-device frame time, jank, memory, CPU, GPU, battery, thermal | **NOT TESTED** | `fot-v4/09 §2` |
-| Large historical dataset performance | **NOT TESTED** (no historical datasets exist) | — |
+| Large historical dataset performance | **NOT TESTED** on device. **V5 C03 (JVM):** LOD pyramid for 1,000,000 bars built in 172.7 ms, 0.333 × the raw bar array; zoom level switching reuses the cached pyramid | `delivery/C03_EVIDENCE.md` |
 | Scroll, zoom and panel-resize responsiveness | **NOT TESTED** on device | — |
 | Low-resource device behaviour | **NOT TESTED** | — |
 | Release build (R8/minify), baseline profiles | **NOT CONFIGURED** (`R8/minify NOT CONFIGURED`, `fot-v4/09 §2`); no `androidx.benchmark`, baseline-profile or JankStats dependency in `gradle/libs.versions.toml` | — |

@@ -57,6 +57,7 @@ Every semantic colour is always paired with a text label or icon (existing P1 D0
 | `structure` | `#94A3B8` | |
 | `approximation` | `#5E6A77` cells with "≈" glyph | Approximated footprint visibly different from genuine |
 | `grid` / `crosshair` | `#1B232C` / `#7F8C99` | Kept |
+| Trade overlay (V5 C03, as built) | entry ▲ long / ▼ short in `positive` / `negative`; exit ● and partial exit ◆ in `structure`; stop dashed and trailing stop dotted in `danger`; target dashed in `positive`; bracket shaded WIN `positive`, LOSS `negative`, BREAKEVEN `structure`, OPEN `info` | One spec (`TradeOverlaySpec`) for backtest, replay and paper; the source is not an input |
 
 **Layer quality states (V5 C02, as built).** Every order-flow layer has one quality state: GENUINE, INFERRED, APPROXIMATED or UNAVAILABLE (`LayerQuality` in `core/charts/legend`). The state comes from engine flags and dataset provenance only. Synthetic input is capped at APPROXIMATED and is never GENUINE.
 - GENUINE: full colour.

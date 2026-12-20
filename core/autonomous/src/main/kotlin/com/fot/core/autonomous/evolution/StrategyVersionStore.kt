@@ -1,6 +1,7 @@
 package com.fot.core.autonomous.evolution
 
 import com.fot.core.autonomous.ai.RiskEngine
+import com.fot.core.autonomous.stats.ParameterSurfaceResult
 import com.fot.core.autonomous.storage.JsonFileStore
 import com.fot.core.strategy.builder.StrategyValidator
 import com.fot.core.strategy.model.OwnerApproval
@@ -78,7 +79,33 @@ data class StrategyVersionRecord(
     val approvalStatus: String = "",
     val archived: Boolean = false,
     val archivedReason: String? = null,
+    // V5 R07 (schema 2): research baseline used by the degradation monitor, the R02 stability surface
+    // reviewed at promotion (gate SENSITIVITY), and every human confirmation that acted on this version.
+    val oosBaseline: OosBaseline? = null,
+    val stabilitySurface: ParameterSurfaceResult? = null,
+    val confirmations: List<ConfirmationRecord> = emptyList(),
 )
+
+/**
+ * V5 R07: the out-of-sample R-multiple distribution recorded with a version (R04 protocol output). The
+ * degradation monitor compares paper-forward trades against it; [regimeTradeCounts] feeds the
+ * unfamiliar-regime flag.
+ */
+@Serializable
+data class OosBaseline(
+    val rMultiples: List<Double>,
+    val sourceRef: String,
+    val regimeTradeCounts: Map<String, Int> = emptyMap(),
+    val recordedAtEpochMs: Long = 0L,
+) {
+    val tradeCount: Int get() = rMultiples.size
+    val mean: Double get() = if (rMultiples.isEmpty()) Double.NaN else rMultiples.average()
+    val stdDev: Double get() {
+        if (rMultiples.size < 2) return Double.NaN
+        val m = mean
+        return kotlin.math.sqrt(rMultiples.sumOf { (it - m) * (it - m) } / (rMultiples.size - 1))
+    }
+}
 
 @Serializable
 data class RollbackRecord(
@@ -87,11 +114,16 @@ data class RollbackRecord(
     val toVersionId: String,
     val reason: String,
     val atEpochMs: Long,
+    /** V5 R07: the human confirmation that authorised this rollback (absent in schema-1 records). */
+    val confirmation: ConfirmationRecord? = null,
+    /** V5 R07: warnings shown and accepted in the dialog, for example a target invalidated in the ledger. */
+    val warnings: List<String> = emptyList(),
 )
 
+/** Schema 2 (V5 R07) adds version research metadata and confirmation records; schema 1 loads unchanged. */
 @Serializable
 data class StrategyVersionStoreFile(
-    val schemaVersion: Int = 1,
+    val schemaVersion: Int = StrategyVersionStore.SCHEMA_VERSION,
     val versions: List<StrategyVersionRecord> = emptyList(),
     val activeByStrategy: Map<String, String> = emptyMap(),
     val rollbacks: List<RollbackRecord> = emptyList(),
@@ -111,8 +143,9 @@ sealed interface VersionStoreResult {
  *   OUT_OF_SAMPLE_VALIDATED -> PAPER_FORWARD_TESTED -> HUMAN_APPROVAL -> PROMOTED.
  * - HUMAN_APPROVAL needs explicit [OwnerApproval] fields plus passed evidence for backtest,
  *   walk-forward, out-of-sample, paper-forward, risk review and critic review.
- * - [promoteApprovedVersion] requires the exact explicit confirmation phrase and a recorded
- *   human approval; no automatic or AI path can promote.
+ * - [promoteApprovedVersion] and [rollbackTo] require a recorded human approval (promotion) and a
+ *   [HumanConfirmation] issued only by the confirmation dialog (V5 R07); no automatic or AI path can
+ *   obtain one, so none can promote or roll back.
  * - A rejected/quarantined candidate never changes the active strategy pointer.
  */
 class StrategyVersionStore(
@@ -123,7 +156,7 @@ class StrategyVersionStore(
         JsonFileStore(
             file = it,
             serializer = StrategyVersionStoreFile.serializer(),
-            schemaSupported = { f -> f.schemaVersion == 1 },
+            schemaSupported = { f -> f.schemaVersion in 1..SCHEMA_VERSION },
             schemaWarning = { f -> "Unsupported strategy version store schema ${f.schemaVersion}" },
         )
     }
@@ -131,6 +164,9 @@ class StrategyVersionStore(
     private val versions = LinkedHashMap<String, StrategyVersionRecord>()
     private val activeByStrategy = LinkedHashMap<String, String>()
     private val rollbacks = ArrayList<RollbackRecord>()
+    private val consumedTokens = HashSet<String>()
+    private val legacyFile: File? = file
+    private var loadedSchema: Int = SCHEMA_VERSION
     var lastLoadWarning: String? = null
         private set
     var lastPersistWarning: String? = null
@@ -147,6 +183,9 @@ class StrategyVersionStore(
             if (v != null && v.strategyId == sid && v.state == PromotionState.PROMOTED) activeByStrategy[sid] = vid else lastLoadWarning = "Active pointer for $sid referenced invalid version $vid; ignored."
         }
         rollbacks.addAll(decoded.rollbacks)
+        loadedSchema = decoded.schemaVersion
+        versions.values.forEach { v -> v.confirmations.forEach { consumedTokens += it.tokenId } }
+        rollbacks.forEach { r -> r.confirmation?.let { consumedTokens += it.tokenId } }
     }
 
     fun all(): List<StrategyVersionRecord> = versions.values.toList()
@@ -301,14 +340,43 @@ class StrategyVersionStore(
     }
 
     /**
-     * HUMAN_APPROVAL -> PROMOTED. Requires a recorded human approval and the exact explicit
-     * confirmation phrase [PROMOTE_CONFIRMATION]. Never called by autonomous pipelines.
+     * HUMAN_APPROVAL -> PROMOTED. Requires a recorded human approval and a [HumanConfirmation] issued by the
+     * confirmation dialog for this version (purpose PROMOTE, single use). Never called by autonomous pipelines.
      */
+    @Synchronized
+    fun promoteApprovedVersion(versionId: String, confirmation: HumanConfirmation, nowMs: Long = clock()): VersionStoreResult {
+        checkToken(confirmation, ConfirmationPurpose.PROMOTE, versionId)?.let { return it }
+        val result = promoteInternal(versionId, confirmation.record(), nowMs)
+        if (result is VersionStoreResult.Ok) consumedTokens += confirmation.tokenId
+        return result
+    }
+
+    /**
+     * Deprecated code-supplied phrase path (pre-R07). Kept only so older tests compile; production code
+     * cannot call it without opting in to [LegacyPhraseConfirmation], which a source scan forbids.
+     */
+    @Deprecated("Pass a HumanConfirmation issued by the confirmation dialog (V5 R07).")
+    @LegacyPhraseConfirmation
+    @Synchronized
     fun promoteApprovedVersion(versionId: String, explicitConfirmation: String, nowMs: Long = clock()): VersionStoreResult {
+        if (versions[versionId] != null && versions[versionId]?.state == PromotionState.HUMAN_APPROVAL && versions[versionId]?.approval != null &&
+            explicitConfirmation != PROMOTE_CONFIRMATION
+        ) return VersionStoreResult.Error("CONFIRMATION_REQUIRED", "Promotion requires the exact confirmation phrase '$PROMOTE_CONFIRMATION'")
+        return promoteInternal(versionId, null, nowMs)
+    }
+
+    private fun checkToken(token: HumanConfirmation, purpose: ConfirmationPurpose, versionId: String): VersionStoreResult.Error? = when {
+        token.purpose != purpose -> VersionStoreResult.Error("CONFIRMATION_PURPOSE_MISMATCH", "This confirmation was given for ${token.purpose}, not $purpose")
+        token.targetVersionId != versionId -> VersionStoreResult.Error("CONFIRMATION_TARGET_MISMATCH", "This confirmation names ${token.targetVersionId}, not $versionId")
+        token.tokenId in consumedTokens -> VersionStoreResult.Error("CONFIRMATION_REUSED", "Each confirmation acts once; confirm again in the dialog")
+        else -> null
+    }
+
+    private fun promoteInternal(versionId: String, confirmation: ConfirmationRecord?, nowMs: Long): VersionStoreResult {
         val v = versions[versionId] ?: return notFound(versionId)
         if (v.state != PromotionState.HUMAN_APPROVAL) return VersionStoreResult.Error("INVALID_STATE", "Promotion requires HUMAN_APPROVAL, current is ${v.state}")
         val approval = v.approval ?: return VersionStoreResult.Error("APPROVAL_REQUIRED", "Promotion requires explicit owner approval")
-        if (explicitConfirmation != PROMOTE_CONFIRMATION) return VersionStoreResult.Error("CONFIRMATION_REQUIRED", "Promotion requires the exact confirmation phrase '$PROMOTE_CONFIRMATION'")
+        if (v.archived) return VersionStoreResult.Error("ARCHIVED", "Archived version $versionId cannot be promoted")
         if (approval.approverId.isBlank() || approval.reference.isBlank() || approval.approvedAtEpochMs <= 0L) return VersionStoreResult.Error("APPROVAL_INVALID", "Recorded approval is incomplete")
         val previousActive = activeByStrategy[v.strategyId]
         val rollbackRef = v.rollbackReference ?: previousActive ?: v.parentVersionId ?: versionId
@@ -318,11 +386,13 @@ class StrategyVersionStore(
                 return VersionStoreResult.Error("ACTIVE_STATE_INVALID", "Current active version $previousActive is not in PROMOTED state")
             }
         }
+        val by = confirmation?.let { " confirmed by ${it.actorLabel}" }.orEmpty()
         val updated = v.copy(
             state = PromotionState.PROMOTED,
             promotedAtEpochMs = nowMs,
             rollbackReference = rollbackRef,
-            stateHistory = v.stateHistory + StateTransition(PromotionState.HUMAN_APPROVAL, PromotionState.PROMOTED, "Promoted after explicit human approval ${approval.reference}", "HUMAN_APPROVAL", approval.reference, nowMs),
+            stateHistory = v.stateHistory + StateTransition(PromotionState.HUMAN_APPROVAL, PromotionState.PROMOTED, "Promoted after explicit human approval ${approval.reference}$by", "HUMAN_APPROVAL", approval.reference, nowMs),
+            confirmations = v.confirmations + listOfNotNull(confirmation),
         )
         val oldActive = activeByStrategy[v.strategyId]
         versions[versionId] = updated
@@ -332,6 +402,26 @@ class StrategyVersionStore(
             if (oldActive == null) activeByStrategy.remove(v.strategyId) else activeByStrategy[v.strategyId] = oldActive
             return VersionStoreResult.Error("PERSIST_FAILED", "Promotion could not be persisted")
         }
+        return VersionStoreResult.Ok(updated)
+    }
+
+    /**
+     * V5 R07: records the research baseline and stability surface with a version, once. The definition is
+     * untouched; a later call for the same field is refused so the evidence cannot be swapped afterwards.
+     */
+    @Synchronized
+    fun attachResearchMetadata(versionId: String, oosBaseline: OosBaseline?, stabilitySurface: ParameterSurfaceResult?, nowMs: Long = clock()): VersionStoreResult {
+        val v = versions[versionId] ?: return notFound(versionId)
+        if (oosBaseline != null && v.oosBaseline != null) return VersionStoreResult.Error("BASELINE_ALREADY_SET", "The OOS baseline of $versionId is already recorded")
+        if (stabilitySurface != null && v.stabilitySurface != null) return VersionStoreResult.Error("SURFACE_ALREADY_SET", "The stability surface of $versionId is already recorded")
+        if (oosBaseline != null && (oosBaseline.rMultiples.isEmpty() || oosBaseline.rMultiples.any { !it.isFinite() })) return VersionStoreResult.Error("BASELINE_INVALID", "OOS baseline needs finite R-multiples")
+        val updated = v.copy(
+            oosBaseline = oosBaseline ?: v.oosBaseline,
+            stabilitySurface = stabilitySurface ?: v.stabilitySurface,
+            stateHistory = v.stateHistory + StateTransition(v.state, v.state, "Research metadata recorded" + (oosBaseline?.let { " (OOS baseline ${it.tradeCount} trades from ${it.sourceRef})" } ?: "") + (stabilitySurface?.let { " (stability ${if (it.fragile == true) "FRAGILE" else it.verdict.outcome.name})" } ?: ""), atEpochMs = nowMs),
+        )
+        versions[versionId] = updated
+        if (!persist()) { versions[versionId] = v; return VersionStoreResult.Error("PERSIST_FAILED", "Research metadata could not be persisted") }
         return VersionStoreResult.Ok(updated)
     }
 
@@ -359,23 +449,38 @@ class StrategyVersionStore(
     fun quarantineVersion(versionId: String, reason: String, nowMs: Long = clock()): VersionStoreResult =
         terminateBeforePromotion(versionId, PromotionState.QUARANTINED, reason, nowMs)
 
-    /** Safe rollback to a previously promoted version; only the active pointer changes and is audited. */
-    fun rollbackTo(strategyId: String, targetVersionId: String, reason: String, nowMs: Long = clock()): VersionStoreResult {
+    /**
+     * Rollback to a previously promoted version; only the active pointer changes and is audited. Requires a
+     * reason and a [HumanConfirmation] (purpose ROLLBACK, two-step confirm) for this target. [warnings] that
+     * the dialog showed and the person accepted (for example a target invalidated in the ledger) are recorded.
+     */
+    @Synchronized
+    fun rollbackTo(
+        strategyId: String,
+        targetVersionId: String,
+        reason: String,
+        confirmation: HumanConfirmation,
+        nowMs: Long = clock(),
+        warnings: List<String> = emptyList(),
+    ): VersionStoreResult {
         if (reason.isBlank()) return VersionStoreResult.Error("REASON_REQUIRED", "Rollback requires a reason")
+        checkToken(confirmation, ConfirmationPurpose.ROLLBACK, targetVersionId)?.let { return it }
         val target = versions[targetVersionId] ?: return notFound(targetVersionId)
         if (target.strategyId != strategyId) return VersionStoreResult.Error("STRATEGY_MISMATCH", "Target version belongs to ${target.strategyId}, not $strategyId")
         if (target.state != PromotionState.PROMOTED) return VersionStoreResult.Error("TARGET_NOT_PROMOTED", "Rollback target must be an approved PROMOTED version")
+        if (target.archived) return VersionStoreResult.Error("TARGET_ARCHIVED", "Archived version $targetVersionId cannot become active")
         val current = activeByStrategy[strategyId]
         if (current == targetVersionId) return VersionStoreResult.Error("ALREADY_ACTIVE", "Version $targetVersionId is already active")
         val priorActive = current
         activeByStrategy[strategyId] = targetVersionId
-        val rb = RollbackRecord(strategyId, priorActive, targetVersionId, reason, nowMs)
+        val rb = RollbackRecord(strategyId, priorActive, targetVersionId, reason, nowMs, confirmation.record(), warnings)
         rollbacks.add(rb)
         if (!persist()) {
             rollbacks.remove(rb)
             if (priorActive == null) activeByStrategy.remove(strategyId) else activeByStrategy[strategyId] = priorActive
             return VersionStoreResult.Error("PERSIST_FAILED", "Rollback could not be persisted")
         }
+        consumedTokens += confirmation.tokenId
         return VersionStoreResult.Ok(target)
     }
 
@@ -494,12 +599,24 @@ class StrategyVersionStore(
 
     private fun persist(): Boolean {
         val s = store ?: return true
+        // V5 R07 migration: keep the schema-1 file as `.v1-bak` before the first schema-2 write.
+        if (loadedSchema < SCHEMA_VERSION) {
+            val f = legacyFile
+            if (f != null && f.exists()) {
+                val backup = File(f.parentFile, f.name + LEGACY_BACKUP_SUFFIX)
+                if (!backup.exists()) runCatching { f.copyTo(backup) }
+            }
+            loadedSchema = SCHEMA_VERSION
+        }
         val ok = s.save(StrategyVersionStoreFile(versions = versions.values.toList(), activeByStrategy = activeByStrategy.toMap(), rollbacks = rollbacks.toList()))
         lastPersistWarning = s.persistWarning
         return ok
     }
 
     companion object {
+        /** Deprecated (V5 R07): only the [LegacyPhraseConfirmation] path still accepts it. */
         const val PROMOTE_CONFIRMATION = "PROMOTE_APPROVED_VERSION"
+        const val SCHEMA_VERSION = 2
+        const val LEGACY_BACKUP_SUFFIX = ".v1-bak"
     }
 }

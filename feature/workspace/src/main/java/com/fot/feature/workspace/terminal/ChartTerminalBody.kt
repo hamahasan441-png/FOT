@@ -40,8 +40,14 @@ import com.fot.core.designsystem.components.FotFilterChip
 import com.fot.core.designsystem.components.FotTextField
 import com.fot.core.designsystem.theme.FotTheme
 
+/** The chart panes; V5 C03 adds the evidence side panel or sheet and the evidence link prompt around them. */
 @Composable
 internal fun PaneGrid(controller: TerminalController, modifier: Modifier = Modifier) {
+    EvidenceHost(controller, modifier) { inner -> PaneGridCharts(controller, inner) }
+}
+
+@Composable
+private fun PaneGridCharts(controller: TerminalController, modifier: Modifier = Modifier) {
     val state = controller.state
     when (state.layout) {
         ChartPaneLayout.SINGLE -> FotChartPane(controller, 0, modifier = modifier.testTag("terminal_chart_grid_1"))
@@ -308,6 +314,13 @@ internal fun DrawingToolbar(controller: TerminalController, onClose: () -> Unit)
                 FotButton(text = "Colour", onClick = { controller.cycleSelectedDrawingColor(paneIndex) }, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "drawing_cycle_colour", enabled = !selected.locked)
                 FotButton(text = "Duplicate", onClick = { controller.duplicateSelectedDrawing(paneIndex) }, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "drawing_duplicate")
                 FotButton(text = "Delete", onClick = { controller.deleteSelectedDrawing(paneIndex) }, variant = FotButtonVariant.DESTRUCTIVE, size = FotButtonSize.SMALL, testTag = "drawing_delete", enabled = !selected.locked)
+                // V5 C03: research evidence on an annotation (Run Card, experiment, hypothesis or ledger claim).
+                if (selected.evidenceRef != null) {
+                    FotButton(text = "Open evidence", onClick = { controller.openEvidence(paneIndex, selected.id) }, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "drawing_open_evidence")
+                    FotButton(text = "Unlink", onClick = { controller.unlinkEvidence(paneIndex, selected.id) }, variant = FotButtonVariant.GHOST, size = FotButtonSize.SMALL, testTag = "drawing_unlink_evidence", enabled = !selected.locked)
+                } else {
+                    FotButton(text = "Link evidence", onClick = { controller.evidenceLinkDrawingId = selected.id }, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "drawing_link_evidence", enabled = !selected.locked)
+                }
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 FotTextField(

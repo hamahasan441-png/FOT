@@ -1,3 +1,8 @@
+// V5 R07: these tests predate HumanConfirmation and keep exercising the deprecated code-supplied phrase
+// path (still accepted only behind the LegacyPhraseConfirmation opt-in, which production code may not use).
+@file:OptIn(com.fot.core.autonomous.evolution.LegacyPhraseConfirmation::class)
+@file:Suppress("DEPRECATION")
+
 package com.fot.core.autonomous
 
 import com.fot.core.autonomous.ai.AdversarialCriticEngine

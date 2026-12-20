@@ -3,6 +3,18 @@ package com.fot.feature.workspace.terminal
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.fot.core.autonomous.data.DatasetFingerprint
+import com.fot.core.charts.drawing.EvidenceKind
+import com.fot.core.charts.drawing.EvidenceRef
+import com.fot.core.charts.drawing.EvidenceResolution
+import com.fot.core.charts.drawing.EvidenceResolver
+import com.fot.core.charts.htf.HigherTimeframe
+import com.fot.core.charts.htf.HtfBar
+import com.fot.core.charts.lod.LodBuildResult
+import com.fot.core.charts.lod.LodCache
+import com.fot.core.charts.overlay.PositionOverlay
+import com.fot.core.charts.overlay.TradeOverlay
+import com.fot.core.charts.overlay.TradeOverlaySpec
 import com.fot.core.charts.drawing.DrawingAnchor
 import com.fot.core.charts.drawing.DrawingEditor
 import com.fot.core.charts.drawing.DrawingObject
@@ -64,6 +76,13 @@ import com.fot.core.model.layout.LayoutParticipant
 import com.fot.core.model.layout.LayoutStore
 import com.fot.core.model.shell.FotNavGroup
 import java.io.File
+
+/** V5 C03: paper engine output for the chart: the open position (Risk Engine levels), its bracket and closed trades. */
+data class PaperChartOverlay(
+    val position: PositionOverlay?,
+    val openTrade: TradeOverlay?,
+    val closedTrades: List<TradeOverlay>,
+)
 
 data class UiBacktest(val strategy: StrategyDefinition, val report: BacktestReport, val timeframeLabel: String, val symbol: String)
 
@@ -330,7 +349,16 @@ class TerminalController(
     fun zoomViewport(paneIndex: Int, pane: ChartPaneState, total: Int, factor: Double) {
         val key = viewportKey(paneIndex, pane, total)
         val current = viewportFor(paneIndex, pane, total)
-        viewports[key] = ChartInteraction.zoom(current, total, factor)
+        // V5 C03: beyond the exact-bar cap only when the dataset has a level-of-detail pyramid.
+        val maxVisible = if (total > ChartInteraction.MAX_VISIBLE_BARS && factor > 1.0) {
+            when (val lod = lodFor(pane, candlesFor(paneIndex, pane))) {
+                is LodBuildResult.Ok -> { lodNotice = null; ChartInteraction.MAX_LOD_VISIBLE_BARS }
+                is LodBuildResult.Failed -> { lodNotice = lod.notice; ChartInteraction.MAX_VISIBLE_BARS }
+            }
+        } else {
+            ChartInteraction.MAX_VISIBLE_BARS.coerceAtLeast(current.visibleCount)
+        }
+        viewports[key] = ChartInteraction.zoom(current, total, factor, maxVisibleBars = maxVisible)
         viewportTotals[key] = total
         viewportRevision++
     }
@@ -434,6 +462,146 @@ class TerminalController(
         val all = allCandles(pane)
         val replay = state.replayIndex
         return if (replay == null) all else ChartInteraction.asOfWindow(all, replay)
+    }
+
+    // ------------------------------------------------------------------ V5 C03 research and trading overlays
+
+    /** Trade selected in the trade list or on the chart; the list row and the chart bracket highlight together. */
+    var selectedTradeId: String? by mutableStateOf(null)
+
+    /** Read-only research lookup for annotation evidence. Wired by the Quant OS controller; NONE until then. */
+    var evidenceResolver: EvidenceResolver = EvidenceResolver.NONE
+
+    /** Paper engine output for a symbol and timeframe. Wired by the Quant OS controller; reads only. */
+    var paperOverlaySource: (symbol: String, timeframeLabel: String) -> PaperChartOverlay? = { _, _ -> null }
+
+    /** The evidence sheet or side panel, when open. */
+    var evidenceOpen: EvidenceResolution? by mutableStateOf(null)
+
+    /** Drawing whose evidence link prompt is open. */
+    var evidenceLinkDrawingId: String? by mutableStateOf(null)
+
+    /** Shown when a level-of-detail build failed and zoom fell back to the exact-bar cap. */
+    var lodNotice: String? by mutableStateOf(null)
+
+    private val lodCache = LodCache()
+    private val fingerprintCache = HashMap<String, String>()
+    private val htfCache = HashMap<String, List<HtfBar>>()
+
+    fun backtestTradeOverlays(pane: ChartPaneState): List<TradeOverlay> =
+        backtest?.takeIf { it.symbol == pane.instrumentId && it.timeframeLabel == pane.timeframeLabel }
+            ?.report?.trades.orEmpty().map { TradeOverlayAdapters.fromBacktest(it) }
+
+    fun paperOverlay(pane: ChartPaneState): PaperChartOverlay? =
+        runCatching { paperOverlaySource(pane.instrumentId, pane.timeframeLabel) }.getOrNull()
+
+    /** Every trade overlay shown on [pane]: backtest trades, then paper trades. */
+    fun tradeOverlays(pane: ChartPaneState): List<TradeOverlay> {
+        val paper = paperOverlay(pane)
+        return backtestTradeOverlays(pane) + paper?.closedTrades.orEmpty() + listOfNotNull(paper?.openTrade)
+    }
+
+    fun selectTrade(tradeId: String?) {
+        selectedTradeId = tradeId
+    }
+
+    /** Chart tap: selects the trade whose bracket spans the tapped bar time, if any. Returns the selected id. */
+    fun selectTradeAt(pane: ChartPaneState, timeMs: Long): String? {
+        val trades = tradeOverlays(pane)
+        if (trades.isEmpty()) return null
+        val last = allCandles(pane).lastOrNull()?.openTimeEpochMs ?: timeMs
+        val hit = TradeOverlaySpec.tradeAt(trades, timeMs, last) ?: return null
+        selectedTradeId = hit.tradeId
+        return hit.tradeId
+    }
+
+    fun datasetIdFor(pane: ChartPaneState): String = "${pane.instrumentId}|${pane.timeframeLabel}|${snapshotFor(pane).feedIdentity.feedId}"
+
+    /**
+     * Fingerprint (DatasetFingerprint v2) of [pane]'s series up to [anchorTimeMs], excluding the developing
+     * last bar. Appending bars does not change it; re-importing different history does.
+     */
+    fun fingerprintUpTo(pane: ChartPaneState, anchorTimeMs: Long): String? {
+        val all = allCandles(pane)
+        if (all.isEmpty()) return null
+        val key = "${datasetIdFor(pane)}|$anchorTimeMs|${all.size}|${all.first().openTimeEpochMs}"
+        return fingerprintCache.getOrPut(key) {
+            val closed = all.subList(0, all.size - 1).filter { it.openTimeEpochMs <= anchorTimeMs }
+            DatasetFingerprint.v2(closed, pane.timeframe().minutes)
+        }
+    }
+
+    private fun currentFingerprintFor(ref: EvidenceRef, obj: DrawingObject): String? {
+        val pane = state.panes.firstOrNull { datasetIdFor(it) == ref.datasetId } ?: return null
+        val anchor = obj.anchors.minOfOrNull { it.timeMs } ?: return null
+        return fingerprintUpTo(pane, anchor)
+    }
+
+    /**
+     * Links [drawingId] to a research item. The item must exist. The link records the pane's dataset ID and
+     * the fingerprint of the series up to the drawing's first anchor. Returns an error message, or null on success.
+     */
+    fun linkEvidence(paneIndex: Int, drawingId: String, kind: EvidenceKind, id: String): String? {
+        val obj = drawingById(paneIndex, drawingId) ?: return "Drawing not found."
+        if (obj.locked) return "Unlock the drawing before linking evidence."
+        val trimmed = id.trim()
+        val candidate = EvidenceRef(kind, trimmed)
+        if (EvidenceRef.validate(candidate).isNotEmpty()) return "Enter a valid ${kind.label.lowercase()} ID."
+        if (runCatching { evidenceResolver.resolve(kind, trimmed) }.getOrNull() == null) {
+            return "${EvidenceResolution.REFERENCE_NOT_FOUND}: no ${kind.label.lowercase()} with ID $trimmed."
+        }
+        val pane = state.panes.getOrElse(paneIndex) { state.activePane() }
+        val anchor = obj.anchors.minOfOrNull { it.timeMs } ?: return "Drawing has no anchor."
+        val ref = candidate.copy(datasetId = datasetIdFor(pane), datasetFingerprint = fingerprintUpTo(pane, anchor))
+        val editor = editorFor(paneIndex)
+        if (!editor.setEvidence(drawingId, ref)) return "Could not link evidence."
+        afterDrawingChange(paneIndex)
+        evidenceLinkDrawingId = null
+        return null
+    }
+
+    fun unlinkEvidence(paneIndex: Int, drawingId: String): Boolean {
+        val obj = drawingById(paneIndex, drawingId) ?: return false
+        if (obj.locked || obj.evidenceRef == null) return false
+        val changed = editorFor(paneIndex).setEvidence(drawingId, null)
+        if (changed) afterDrawingChange(paneIndex)
+        return changed
+    }
+
+    /** Opens the evidence of [drawingId]. A missing item opens the sheet with "Reference not found"; it never throws. */
+    fun openEvidence(paneIndex: Int, drawingId: String): EvidenceResolution? {
+        val obj = drawingById(paneIndex, drawingId) ?: return null
+        val ref = obj.evidenceRef ?: return null
+        val resolution = EvidenceResolution.resolve(ref, evidenceResolver, currentFingerprintFor(ref, obj))
+        evidenceOpen = resolution
+        return resolution
+    }
+
+    fun closeEvidence() {
+        evidenceOpen = null
+    }
+
+    /** Higher-timeframe bars for [candles] (already as-of the replay index), point-in-time correct. */
+    fun htfBars(pane: ChartPaneState, candles: List<com.fot.core.model.Candle>): List<HtfBar> {
+        val baseMinutes = pane.timeframe().minutes
+        val htf = HigherTimeframe.defaultFor(baseMinutes) ?: return emptyList()
+        if (candles.isEmpty()) return emptyList()
+        val key = "${datasetIdFor(pane)}|$htf|${candles.size}|${candles.last().openTimeEpochMs}|${candles.last().close}"
+        if (htfCache.size > 16) htfCache.clear()
+        return htfCache.getOrPut(key) {
+            HigherTimeframe.aggregate(candles, baseMinutes * 60_000L, htf * 60_000L, asOfIndex = candles.lastIndex)
+        }
+    }
+
+    fun htfLabel(pane: ChartPaneState): String? = HigherTimeframe.defaultFor(pane.timeframe().minutes)?.let { HigherTimeframe.label(it) }
+
+    /** The level-of-detail pyramid for [pane]'s full series, keyed by its dataset fingerprint. */
+    fun lodFor(pane: ChartPaneState, series: List<com.fot.core.model.Candle> = candlesFor(state.panes.indexOf(pane).coerceAtLeast(0), pane)): LodBuildResult {
+        // Built over the displayed series (as-of the replay index), so no bucket ever holds a future bar.
+        val all = series
+        val fpKey = "lod|${datasetIdFor(pane)}|${all.size}|${all.firstOrNull()?.openTimeEpochMs}|${all.lastOrNull()?.openTimeEpochMs}"
+        val fingerprint = fingerprintCache.getOrPut(fpKey) { DatasetFingerprint.v2(all, pane.timeframe().minutes) }
+        return lodCache.getOrBuild(fingerprint) { all }
     }
 
     // ------------------------------------------------------------------ indicators

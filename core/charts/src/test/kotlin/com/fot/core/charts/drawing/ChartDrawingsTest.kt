@@ -200,7 +200,10 @@ class ChartDrawingsTest {
 
         // Invalid JSON, unsupported schema and invalid anchors are rejected without partial writes.
         assertTrue(store.importGroup("XAUUSD|4H", "{not json") is DrawingImportResult.Error)
-        assertTrue(store.importGroup("XAUUSD|4H", exported.replace("\"schemaVersion\":1", "\"schemaVersion\":9")) is DrawingImportResult.Error)
+        // V5 C03: exports now carry schema 2 (DrawingFile.SCHEMA_VERSION), so the unsupported-version probe
+        // replaces the current version string instead of the old literal 1; the assertion itself is unchanged.
+        assertTrue(exported.contains("\"schemaVersion\":${DrawingFile.SCHEMA_VERSION}"))
+        assertTrue(store.importGroup("XAUUSD|4H", exported.replace("\"schemaVersion\":${DrawingFile.SCHEMA_VERSION}", "\"schemaVersion\":9")) is DrawingImportResult.Error)
         val bad = exported.replace("\"price\":101.5", "\"price\":-3.0")
         assertTrue(store.importGroup("XAUUSD|4H", bad) is DrawingImportResult.Error)
         assertEquals(listOf(obj), store.loadGroup("XAUUSD|4H"))

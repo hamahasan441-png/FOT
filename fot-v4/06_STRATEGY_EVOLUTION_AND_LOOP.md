@@ -30,6 +30,7 @@ Statuses: `PASS`, `FAIL`, `MISSING`, `BLOCKED`. Any missing/failing gate prevent
 ## 3. Bounded optimizer
 
 - `BoundedStrategyOptimizer.run` accepts only approved parameter ranges from a fixed allowlist (`valueAreaPct` currently); any other key returns `REJECTED_UNAPPROVED_PARAMETER` with 0 evaluations.
+  - **V5 R07 change:** the allowlist now comes from the versioned policy file `core/p23/src/main/resources/policy/optimizer_allowlist.json` (bounds, step, rationale, approvedBy, approvedAt). The error names `PARAMETER_NOT_ALLOWED`; ranges outside the policy bounds are `REJECTED_INVALID_SPEC`; an unreadable policy is `REJECTED_POLICY_UNAVAILABLE`.
 - Budget: `maxEvaluations`, `maxGridCandidates`, `maxBars` (dataset truncated to 240 bars max), `timeoutMs`; deterministic seed; `OptimizationCancellation` with atomic flag checked before/after candidates.
 - Explicit cost model required (null/invalid → `REJECTED_INVALID_SPEC`); uses existing `InstitutionalBacktester`/SharedExecutionEngine kernel; no second backtest engine.
 - Report includes total/sampled/evaluated grid candidates, per-candidate status/metrics/objective, best candidate, parameters/config hashes, status (`COMPLETED_BOUNDED`, `CANCELLED`, `TIMED_OUT`, rejection statuses), budget flags, `autoPromotionApplied=false`, errors.
@@ -42,3 +43,8 @@ Statuses: `PASS`, `FAIL`, `MISSING`, `BLOCKED`. Any missing/failing gate prevent
 - Each iteration checks cancellation, runtime, cycle and experiment budgets; skips duplicate hypotheses already seen in loop or present in persisted `LearningStore`; runs existing HypothesisEngine experiment; evaluates deterministic critic and paper-safety risk context; records memory in truthful category; collects bounded follow-up questions.
 - Structured stop reasons: `QUEUE_EXHAUSTED`, `NO_HYPOTHESES`, `EXPERIMENT_BUDGET_ZERO`, `MAX_CYCLES_REACHED`, `MAX_EXPERIMENTS_REACHED`, `TIME_BUDGET_REACHED`, `CANCELLED`, `MAX_CONSECUTIVE_FAILURES_REACHED`. Report includes loop id, timestamps, budgets, counts, outcomes, follow-up questions, memory refs, integrity problems, limitations, `autoPromotionApplied=false`, `realMoneyExecution=false`.
 - Tests: 1-cycle fresh loop runs 1 experiment, writes memory; second loop skips duplicate with 0 experiments; pre-cancelled loop stops immediately; injected-clock time budget stops before experiment; MasterTrader delegation updates `latestV4LoopReport`; controller loop bounded, no versions created. Limitations: follow-up questions are not auto-executed (pre-registration preserved); sequential execution (no concurrency) keeps deterministic bounded behavior.
+
+
+## V5 R07 — confirmation change
+
+Promotion and rollback in `StrategyVersionStore` now require a `HumanConfirmation` token instead of the `PROMOTE_CONFIRMATION` string. Only the Strategy Lab confirmation panel can issue one: promotion after the typed phrase `PROMOTE`, rollback after a required reason and a two-step confirm. The token is single-use and bound to its target version. The string overload is deprecated and kept for tests only. See `fot-v5/delivery/R07_EVIDENCE.md`.
