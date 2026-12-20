@@ -135,6 +135,7 @@ import com.fot.core.p23.quant.QuantMarketType
 import com.fot.core.p23.quant.ReplayStepReport
 import com.fot.core.p23.quant.ScenarioOutlook
 import com.fot.core.p23.quant.StrategyDecision
+import com.fot.feature.workspace.terminal.FotChartLegend
 import com.fot.feature.workspace.terminal.FotChartPane
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -531,6 +532,7 @@ private fun ChartStage(
                 showHeader = false, institutionalLayer = layer,
                 reservedTop = with(density) { topBandPx.toDp() },
                 reservedBottom = with(density) { bottomBandPx.toDp() },
+                flowPaneFractions = controller.flowPaneFractions,
             )
         }
         Row(
@@ -578,7 +580,7 @@ private fun ChartStage(
             }
         }
         // Compact layer quick toggles at bottom-left (max 5 primary layers).
-        val primaryLayers = listOf("footprint", "dual_hvn", "poc_value", "big_trade", "cvd_vwap", "liquidity_heatmap", "market_structure")
+        val primaryLayers = listOf("footprint", "dual_hvn", "poc_value", "big_trade", "cvd_vwap", "delta_pane", "cvd_pane", "liquidity_heatmap", "market_structure")
         Row(
             Modifier.align(Alignment.BottomStart).padding(start = 6.dp, bottom = 2.dp, end = 60.dp)
                 .onSizeChanged { bottomBandPx = it.height + with(density) { space.space2.roundToPx() } }
@@ -605,7 +607,9 @@ private fun shortLayerLabel(id: String): String = when (id) {
     "dual_hvn" -> "HVN"
     "poc_value" -> "POC"
     "big_trade" -> "BIG"
-    "cvd_vwap" -> "CVD"
+    "cvd_vwap" -> "VWAP"
+    "delta_pane" -> "Δ"
+    "cvd_pane" -> "CVD"
     "liquidity_heatmap" -> "HEAT"
     "market_structure" -> "STRUCT"
     else -> id.take(5).uppercase(Locale.US)
@@ -681,6 +685,14 @@ private fun AnalyticsPanel(
             modifier = Modifier.weight(1f).fillMaxWidth(),
         ) { ws ->
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                // V5 C02: legend of every active order-flow layer with its data-quality state.
+                controller.chartLayer()?.let { chartLayer ->
+                    FotChartLegend(
+                        entries = chartLayer.legend(),
+                        modifier = Modifier.padding(horizontal = T.space.space3),
+                        onPaneResize = controller::resizeFlowPane,
+                    )
+                }
                 when (ws) {
                     InstitutionalWorkspace.TRADING_FOCUS -> FocusPanel(controller, step)
                     InstitutionalWorkspace.FOOTPRINT -> FootprintPanel(controller, step)

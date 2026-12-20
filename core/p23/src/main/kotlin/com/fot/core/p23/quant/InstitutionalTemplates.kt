@@ -68,7 +68,10 @@ object InstitutionalTemplates {
         InstitutionalOverlayStyle("big_trade", "Big Trade markers", true, 0.9f, "#F59E0B", 2.0f, mapOf("mode" to if (market == QuantMarketType.CRYPTO) "VERIFIED_TRADE_MODE" else "FOREX_PROXY_MODE")),
         InstitutionalOverlayStyle("liquidity_heatmap", "Liquidity heatmap", false, 0.55f, "#3B82F6", 1.0f, mapOf("requiresCapturedBookEvents" to "true")),
         InstitutionalOverlayStyle("market_structure", "Market structure", true, 0.9f, "#94A3B8", 1.2f, mapOf("structures" to "HH,HL,LH,LL,BOS,CHoCH,MSS")),
-        InstitutionalOverlayStyle("cvd_vwap", "CVD / VWAP", true, 0.8f, "#22C55E", 1.2f, mapOf("cvdReset" to "SESSION_UTC")),
+        // V5 C02: CVD and delta moved to their own panes with independent axes; cvd_vwap now draws VWAP only.
+        InstitutionalOverlayStyle("cvd_vwap", "VWAP", true, 0.8f, "#22C55E", 1.2f, mapOf("cvdReset" to "SESSION_UTC")),
+        InstitutionalOverlayStyle("delta_pane", "Delta histogram pane", false, 0.85f, "#22C55E", 1.0f, mapOf("pane" to "separate")),
+        InstitutionalOverlayStyle("cvd_pane", "CVD pane", true, 0.9f, "#22C55E", 1.4f, mapOf("pane" to "separate", "cvdReset" to "SESSION_UTC")),
         InstitutionalOverlayStyle("poc_value", "POC / VAH / VAL", true, 0.85f, "#D4AF37", 1.4f, mapOf("showLabels" to "true", "labelSide" to "right")),
         InstitutionalOverlayStyle("session_levels", "Session levels", true, 0.6f, "#64748B", 1.0f, mapOf("levels" to "HIGH,LOW,OPEN,MID")),
         InstitutionalOverlayStyle("drawings", "Custom drawing tools", true, 1f, "#E6EDF3", 1.5f, mapOf("tools" to "TRENDLINE,RAY,HORIZONTAL,VERTICAL,RECTANGLE,FIBONACCI")),

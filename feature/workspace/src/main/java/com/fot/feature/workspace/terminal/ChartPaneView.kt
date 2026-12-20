@@ -76,6 +76,12 @@ import com.fot.core.charts.engine.ChartTimePriceMapper
 import com.fot.core.charts.engine.IndicatorDisplayConfig
 import com.fot.core.charts.engine.PriceScale
 import com.fot.core.charts.template.ChartLayers
+import com.fot.core.charts.legend.ChartLegend
+import com.fot.core.charts.legend.LayerQuality
+import com.fot.core.charts.legend.LayerStroke
+import com.fot.core.charts.orderflow.FlowPaneLayout
+import com.fot.core.charts.orderflow.FlowPaneSpec
+import com.fot.core.charts.orderflow.PaneAxis
 import com.fot.core.designsystem.components.FotBadge
 import com.fot.core.designsystem.components.FotTone
 import com.fot.core.designsystem.perf.FotPerfTrace
@@ -142,6 +148,8 @@ private data class PaneLayout(
     val subConfigs: List<IndicatorComputation>,
     val axisWidth: Float,
     val axisHeight: Float,
+    /** V5 C02: order-flow panes (delta, CVD) below the price plot, each with its own axis. */
+    val flowPlots: List<Pair<String, ChartPlot>> = emptyList(),
 )
 
 /**
@@ -207,6 +215,7 @@ fun FotChartPane(
     institutionalLayer: InstitutionalChartLayer? = null,
     reservedTop: Dp = 0.dp,
     reservedBottom: Dp = 0.dp,
+    flowPaneFractions: Map<String, Float> = emptyMap(),
 ) {
     val colors = FotTheme.tokens.legacyColors
     val state = controller.state
@@ -251,6 +260,14 @@ fun FotChartPane(
     }
     val axisCache = remember(paneIndex) { AxisCache() }
     val levelLabels = remember(paneIndex) { ChartLabelBatch() }
+    // V5 C02: delta / CVD panes follow their overlay toggles; heights are clamped to the token limits.
+    val flowSpecs = remember(institutionalLayer, flowPaneFractions) {
+        if (institutionalLayer == null || pane.chartType.name == "RENKO") {
+            emptyList()
+        } else {
+            institutionalLayer.flowPanes().map { id -> FlowPaneSpec(id, FlowPaneLayout.clampFraction(flowPaneFractions[id] ?: FlowPaneLayout.DEFAULT_FRACTION)) }
+        }
+    }
     val keyboardInput = currentFotWindowClass().width.atLeast(FotWidthClass.MEDIUM)
 
     val indicatorComputations: List<IndicatorComputation> =
@@ -325,6 +342,7 @@ fun FotChartPane(
                                     showVolume = controller.isLayerVisible(ChartLayers.VOLUME) && pane.showVolume && pane.chartType.name != "RENKO",
                                     padding = 0.05 * controller.priceStretch,
                                     gutters = gutters,
+                                    flowSpecs = flowSpecs,
                                 )?.second ?: return@detectTapGestures
                                 val absIndex = geometry.absoluteIndexAtX(tap.x)
                                 val tool = activeTool
@@ -405,6 +423,7 @@ fun FotChartPane(
                         showVolume = controller.isLayerVisible(ChartLayers.VOLUME) && pane.showVolume && pane.chartType.name != "RENKO",
                         padding = 0.05 * controller.priceStretch,
                         gutters = gutters,
+                        flowSpecs = flowSpecs,
                     )
                     drawRect(colors.colorForToken(visual.backgroundColorToken))
                     if (built == null) {
@@ -613,6 +632,7 @@ fun FotChartPane(
                     // P2.3.1 institutional overlays (same chart canvas/geometry; never a second chart engine).
                     if (institutionalLayer != null && pane.chartType.name != "RENKO") {
                         drawInstitutionalChartLayer(geometry, plot, institutionalLayer, colors, chartTokens, levelLabels, density, textScale, precision, tickSize)
+                        drawFlowPanes(geometry, layout.flowPlots, institutionalLayer, colors, chartTokens, density, textScale)
                     }
 
                     // Strategy signal markers
@@ -857,6 +877,7 @@ private fun buildPaneLayout(
     showVolume: Boolean,
     padding: Double,
     gutters: ChartGutters,
+    flowSpecs: List<FlowPaneSpec> = emptyList(),
 ): Pair<PaneLayout, ChartGeometry>? {
     val axisWidth = gutters.axisWidth
     val axisHeight = gutters.axisHeight
@@ -864,8 +885,12 @@ private fun buildPaneLayout(
     val bottom = (canvasH - axisHeight - gutters.bottomInset).coerceAtLeast(80f)
     val subHeight = if (subCount > 0) ((canvasH * 0.20f).coerceAtLeast(44f).coerceAtMost(canvasH * 0.26f)) else 0f
     val volumeHeight = if (showVolume) (canvasH * 0.11f).coerceAtLeast(26f).coerceAtMost(56f) else 0f
-    val priceBottom = (bottom - subCount * subHeight - volumeHeight - 2f).coerceAtLeast(48f)
-    val pricePlot = ChartPlot(left = 2f, top = gutters.topInset, right = right, bottom = priceBottom.coerceAtLeast(gutters.topInset + 24f))
+    val stackBottom = (bottom - subCount * subHeight - volumeHeight - 2f).coerceAtLeast(48f)
+    val split = FlowPaneLayout.split(2f, right, gutters.topInset, stackBottom, canvasH, flowSpecs)
+    val flowPlots = flowSpecs.map { it.id }.zip(split.second)
+    // Volume and indicator panes stay below the flow panes, at their original positions.
+    val priceBottom = stackBottom
+    val pricePlot = ChartPlot(left = 2f, top = gutters.topInset, right = right, bottom = split.first.coerceAtLeast(gutters.topInset + 24f))
     val base = ChartGeometry.build(displayCandles, viewport, pricePlot, PriceScale.LINEAR, paddingFraction = padding) ?: return null
     val geometry = ChartGeometry(base.plot, base.candles, base.firstIndex, base.priceLow, base.priceHigh, base.barWidth, PriceScale.LINEAR)
     val volumePlot = if (showVolume) ChartPlot(2f, priceBottom + 2f, right, priceBottom + 2f + volumeHeight) else null
@@ -881,11 +906,15 @@ private fun buildPaneLayout(
         subConfigs = emptyList(),
         axisWidth = axisWidth,
         axisHeight = axisHeight,
+        flowPlots = flowPlots,
     )
     return layout to geometry
 }
 
 private fun dashed(): PathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 6f), 0f)
+
+/** V5 C02: INFERRED layers draw dotted (06 §1.3). */
+private fun dotted(): PathEffect = PathEffect.dashPathEffect(floatArrayOf(2f, 4f), 0f)
 
 private fun paletteColor(colors: FotColors, index: Int): Color = when (index % 5) {
     0 -> colors.primary
@@ -1174,7 +1203,10 @@ private fun DrawScope.drawInstitutionalChartLayer(
     precision: Int,
     tickSize: Double?,
 ) {
-    fun style(layerId: String): InstitutionalOverlayStyle? = layer.overlays.firstOrNull { it.layerId == layerId && it.enabled }
+    // V5 C02: an UNAVAILABLE layer is hidden (the legend says why); layers built without quality states draw as before.
+    fun style(layerId: String): InstitutionalOverlayStyle? =
+        layer.overlays.firstOrNull { it.layerId == layerId && it.enabled }?.takeIf { layer.qualities.isEmpty() || layer.quality(layerId).drawn }
+    fun inferred(layerId: String): Boolean = layer.qualities.isNotEmpty() && layer.quality(layerId).quality == LayerQuality.INFERRED
     val labelPx = CHART_TEXT_SP * density * textScale
     clipRect(plot.left, plot.top, plot.right, plot.bottom) {
         // 1. Liquidity heat bands (observed DOM only; nothing drawn when DOM unavailable).
@@ -1185,7 +1217,11 @@ private fun DrawScope.drawInstitutionalChartLayer(
                     val width = plot.width * 0.20f * band.depthFraction.toFloat().coerceIn(0.08f, 1f)
                     val tint = if (band.side == AggressorSide.SELL) chart.heatmapAsk else chart.heatmapBid
                     val alpha = (st.opacity * (0.12f + 0.38f * band.depthFraction.toFloat())).coerceIn(0f, 0.65f)
-                    drawRect(tint.copy(alpha = alpha), Offset(plot.right - width, y - 2.5f * density), Size(width, 5f * density))
+                    if (inferred("liquidity_heatmap")) {
+                        drawRect(tint.copy(alpha = (alpha * 1.6f).coerceAtMost(0.9f)), Offset(plot.right - width, y - 2.5f * density), Size(width, 5f * density), style = Stroke(1f * density, pathEffect = dotted()))
+                    } else {
+                        drawRect(tint.copy(alpha = alpha), Offset(plot.right - width, y - 2.5f * density), Size(width, 5f * density))
+                    }
                 }
             }
         }
@@ -1207,8 +1243,9 @@ private fun DrawScope.drawInstitutionalChartLayer(
                     val total = cell.bidVolume.add(cell.askVolume).toDouble()
                     val weight = (total / maxTotal).toFloat().coerceIn(0.08f, 1f)
                     val approximation = cell.approximation
-                    val bidColor = if (approximation) chart.grid else chart.footprintBidBackground
-                    val askColor = if (approximation) chart.grid else chart.footprintAskBackground
+                    // V5 C02: approximated cells use the approximation role (reduced chroma) plus the "≈" glyph.
+                    val bidColor = if (approximation) chart.approximation else chart.footprintBidBackground
+                    val askColor = if (approximation) chart.approximation else chart.footprintAskBackground
                     drawRect(bidColor.copy(alpha = (st.opacity * (0.25f + 0.55f * weight)).coerceIn(0f, 0.85f)), Offset(x - halfWidth, y - cellHeight / 2f), Size(halfWidth, cellHeight))
                     drawRect(askColor.copy(alpha = (st.opacity * (0.25f + 0.55f * weight)).coerceIn(0f, 0.85f)), Offset(x, y - cellHeight / 2f), Size(halfWidth, cellHeight))
                     if (cell.isPoc) {
@@ -1222,15 +1259,17 @@ private fun DrawScope.drawInstitutionalChartLayer(
                         drawLabel(cell.bidVolume.stripTrailingZeros().toPlainString(), x - halfWidth + 2f * density, y + 3f * density, chart.bid.copy(alpha = 0.95f), CHART_TEXT_SP * density * textScale)
                         drawLabel(cell.askVolume.stripTrailingZeros().toPlainString(), x + 2f * density, y + 3f * density, chart.ask.copy(alpha = 0.95f), CHART_TEXT_SP * density * textScale)
                     } else if (detailed && approximation) {
-                        drawLabel("approx", x - 14f * density, y + 3f * density, colors.textMuted, CHART_TEXT_SP * density * textScale)
+                        drawLabel(ChartLegend.APPROX_GLYPH, x - 3f * density, y + 3f * density, colors.textMuted, CHART_TEXT_SP * density * textScale)
                     }
                 }
             }
         }
 
-        // 3. CVD strip (auto-scaled in a reserved strip) and VWAP on the price scale.
+        // 3. VWAP on the price scale. V5 C02: CVD and delta draw in their own panes (drawFlowPanes).
         style("cvd_vwap")?.let { st ->
-            val vwapColor = parseOverlayColor(st.colorHex, chart.vwap)
+            // VWAP is a bar approximation (typical price × bar volume): reduced chroma plus "≈" in its label.
+            val approxVwap = layer.qualities.isNotEmpty() && layer.quality("cvd_vwap").quality == LayerQuality.APPROXIMATED
+            val vwapColor = parseOverlayColor(st.colorHex, chart.vwap).let { if (approxVwap) it.copy(alpha = it.alpha * 0.75f) else it }
             if (layer.vwap.size >= 2) {
                 val path = Path()
                 var started = false
@@ -1245,25 +1284,8 @@ private fun DrawScope.drawInstitutionalChartLayer(
                 if (last != null) {
                     val x = geometry.xForAbsoluteIndex(last.barIndex)!!
                     val y = geometry.yForPrice(last.value)
-                    if (y in plot.top..plot.bottom) labels.add("VWAP", x - 18f * density, y - 4f * density, vwapColor.copy(alpha = st.opacity).toArgb(), labelPx, LabelKind.SESSION_LEVEL, canShiftY = true)
+                    if (y in plot.top..plot.bottom) labels.add(if (approxVwap) "VWAP ${ChartLegend.APPROX_GLYPH}" else "VWAP", x - 18f * density, y - 4f * density, vwapColor.copy(alpha = st.opacity).toArgb(), labelPx, LabelKind.SESSION_LEVEL, canShiftY = true)
                 }
-            }
-            if (layer.cvd.size >= 2) {
-                val stripBottom = plot.bottom - 2f * density
-                val stripTop = plot.bottom - plot.height * 0.18f
-                val minV = layer.cvd.minOf { it.value }
-                val maxV = layer.cvd.maxOf { it.value }
-                val span = (maxV - minV).takeIf { it > 1e-12 } ?: 1.0
-                val path = Path()
-                var started = false
-                layer.cvd.forEach { point: ChartCurvePoint ->
-                    val x = geometry.xForAbsoluteIndex(point.barIndex) ?: return@forEach
-                    val norm = ((point.value - minV) / span).coerceIn(0.0, 1.0).toFloat()
-                    val y = stripBottom - norm * (stripBottom - stripTop)
-                    if (!started) { path.moveTo(x, y); started = true } else path.lineTo(x, y)
-                }
-                if (started) drawPath(path, chart.cvd.copy(alpha = st.opacity * 0.9f), style = Stroke(width = (st.thicknessDp * density).coerceAtLeast(1f), cap = StrokeCap.Round))
-                drawLabel("CVD auto-scaled (side-classified flow)", plot.left + 4f * density, stripTop + 8f * density, chart.cvd.copy(alpha = st.opacity * 0.85f), CHART_TEXT_SP * density * textScale)
             }
         }
 
@@ -1275,10 +1297,19 @@ private fun DrawScope.drawInstitutionalChartLayer(
             lines.take(28).forEach { line: ChartLevelLine ->
                 val y = geometry.yForPrice(line.price.toDouble())
                 if (y < plot.top || y > plot.bottom) return@forEach
-                val dotted = when (line.kind) { "VAH", "VAL", "HVN", "LVN", "SESSION_HIGH", "SESSION_LOW" -> true; else -> false }
+                // V5 C02 grammar: the stroke comes from the model (profile A SOLID, profile B DASHED), session
+                // levels are dashed, INFERRED layers dotted; secondary kinds (VA, HVN/LVN) draw lighter, not dashed.
+                val secondary = when (line.kind) { "VAH", "VAL", "HVN", "LVN" -> true; else -> false }
+                val effect = when {
+                    inferred(layerId) -> dotted()
+                    layerId == "session_levels" -> dashed()
+                    line.stroke == LayerStroke.DASHED -> dashed()
+                    line.stroke == LayerStroke.DOTTED -> dotted()
+                    else -> null
+                }
                 val stroke = (if (line.kind == "POC") st.thicknessDp * 1.35f else st.thicknessDp) * density
-                val alpha = (st.opacity * if (dotted) 0.75f else 0.95f).coerceIn(0f, 1f)
-                drawLine(color.copy(alpha = alpha), Offset(plot.left, y), Offset(plot.right, y), strokeWidth = stroke.coerceAtLeast(1f), pathEffect = if (dotted) dashed() else null)
+                val alpha = (st.opacity * if (secondary) 0.75f else 0.95f).coerceIn(0f, 1f)
+                drawLine(color.copy(alpha = alpha), Offset(plot.left, y), Offset(plot.right, y), strokeWidth = stroke.coerceAtLeast(1f), pathEffect = effect)
                 val levelText = "${line.source} ${EnumLabels.label(line.kind)} ${formatPrice(line.price.toDouble(), precision, tickSize)}"
                 val kind = when (line.kind) {
                     "POC" -> LabelKind.POC
@@ -1309,6 +1340,10 @@ private fun DrawScope.drawInstitutionalChartLayer(
                 if (y !in plot.top..plot.bottom) return@forEach
                 val w = 6f * density
                 drawRect(colors.warning.copy(alpha = st.opacity * 0.8f), Offset(x - w / 2f, y - w / 2f), Size(w, w), style = Stroke(1.2f * density))
+                // V5 C02: proxy markers are hatched so they never read as verified big trades.
+                drawLine(colors.warning.copy(alpha = st.opacity * 0.7f), Offset(x - w / 2f, y + w / 2f), Offset(x + w / 2f, y - w / 2f), strokeWidth = 1f * density)
+                drawLine(colors.warning.copy(alpha = st.opacity * 0.7f), Offset(x - w / 2f, y), Offset(x, y - w / 2f), strokeWidth = 1f * density)
+                drawLine(colors.warning.copy(alpha = st.opacity * 0.7f), Offset(x, y + w / 2f), Offset(x + w / 2f, y), strokeWidth = 1f * density)
                 drawLabel("PROXY", (x + w).coerceAtMost(plot.right - 36f * density), y + 3f * density, colors.warning.copy(alpha = st.opacity * 0.9f), CHART_TEXT_SP * density * textScale)
             }
         }
@@ -1326,6 +1361,79 @@ private fun DrawScope.drawInstitutionalChartLayer(
                 labels.add(text, x - 16f * density, y, tint.copy(alpha = st.opacity * 0.9f).toArgb(), CHART_TEXT_SP * density * textScale, LabelKind.STRUCTURE, canShiftY = true)
             }
         }
+    }
+}
+
+/**
+ * V5 C02: delta histogram and CVD line, each in its own pane with its own axis and zero line
+ * ([PaneAxis]); never scaled against price or against each other. Quality states follow 06 §1.3.
+ */
+private fun DrawScope.drawFlowPanes(
+    geometry: ChartGeometry,
+    plots: List<Pair<String, ChartPlot>>,
+    layer: InstitutionalChartLayer,
+    colors: FotColors,
+    chart: FotChartTokens,
+    density: Float,
+    textScale: Float,
+) {
+    val textPx = CHART_TEXT_SP * density * textScale
+    for ((id, plot) in plots) {
+        val state = layer.quality(id)
+        val st = layer.style(id)
+        val opacity = st?.opacity ?: 0.9f
+        drawRect(colors.raised.copy(alpha = 0.35f), Offset(plot.left, plot.top), Size(plot.width, plot.height))
+        drawRect(colors.borderSubtle, Offset(plot.left, plot.top), Size(plot.width, plot.height), style = Stroke(1f))
+        val title = if (id == FlowPaneLayout.DELTA) "Delta" else "CVD"
+        val glyph = state.glyph?.let { " $it" } ?: ""
+        if (!state.drawn) {
+            drawLabel("$title · ${state.quality.label}: ${state.reason}".take(90), plot.left + 4f * density, plot.top + 11f * density, colors.textMuted, textPx)
+            continue
+        }
+        val points = (if (id == FlowPaneLayout.DELTA) layer.delta else layer.cvd).filter { geometry.xForAbsoluteIndex(it.barIndex) != null }
+        if (points.isEmpty()) {
+            drawLabel("$title$glyph · no points in view", plot.left + 4f * density, plot.top + 11f * density, colors.textMuted, textPx)
+            continue
+        }
+        val axis = if (id == FlowPaneLayout.DELTA) PaneAxis.symmetric(points.map { it.value }) else PaneAxis.including0(points.map { it.value })
+        val approx = state.quality == LayerQuality.APPROXIMATED
+        val dottedStroke = state.quality == LayerQuality.INFERRED
+        val chroma = if (approx) 0.55f else 1f
+        clipRect(plot.left, plot.top, plot.right, plot.bottom) {
+            axis.zeroY(plot)?.let { zy ->
+                drawLine(colors.textMuted.copy(alpha = 0.5f), Offset(plot.left, zy), Offset(plot.right, zy), strokeWidth = 1f)
+            }
+            if (id == FlowPaneLayout.DELTA) {
+                val zero = axis.zeroY(plot) ?: plot.bottom
+                val w = (geometry.barWidth * 0.7f).coerceAtLeast(1f)
+                for (p in points) {
+                    val x = geometry.xForAbsoluteIndex(p.barIndex) ?: continue
+                    val y = axis.y(p.value, plot)
+                    val tint = (if (p.value >= 0.0) chart.upCandle else chart.downCandle).let { if (approx) chart.approximation else it }
+                    val top = minOf(y, zero)
+                    val h = abs(zero - y).coerceAtLeast(1f)
+                    if (dottedStroke) {
+                        drawRect(tint.copy(alpha = opacity * 0.9f), Offset(x - w / 2f, top), Size(w, h), style = Stroke(1f * density, pathEffect = dotted()))
+                    } else {
+                        drawRect(tint.copy(alpha = opacity * chroma), Offset(x - w / 2f, top), Size(w, h))
+                    }
+                }
+            } else {
+                val path = Path()
+                var started = false
+                for (p in points) {
+                    val x = geometry.xForAbsoluteIndex(p.barIndex) ?: continue
+                    val y = axis.y(p.value, plot)
+                    if (!started) { path.moveTo(x, y); started = true } else path.lineTo(x, y)
+                }
+                val color = (st?.colorHex?.let { parseOverlayColor(it, chart.cvd) } ?: chart.cvd).copy(alpha = opacity * chroma)
+                drawPath(path, color, style = Stroke(width = ((st?.thicknessDp ?: 1.4f) * density).coerceAtLeast(1f), cap = StrokeCap.Round, pathEffect = if (dottedStroke) dotted() else null))
+            }
+        }
+        // Own axis: range labels in the right gutter, title with the quality state.
+        drawLabel(fixed(axis.high, 0), plot.right + 3f * density, plot.top + textPx, colors.textSecondary, textPx)
+        drawLabel(fixed(axis.low, 0), plot.right + 3f * density, plot.bottom - 2f * density, colors.textSecondary, textPx)
+        drawLabel("$title$glyph · ${state.quality.label}", plot.left + 4f * density, plot.top + 11f * density, colors.textSecondary, textPx)
     }
 }
 

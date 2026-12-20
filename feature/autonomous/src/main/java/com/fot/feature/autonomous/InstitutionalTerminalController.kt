@@ -90,6 +90,18 @@ class InstitutionalTerminalController(
         private set
     var rightPanelWidthDp: Float by mutableStateOf(316f)
         private set
+
+    /**
+     * V5 C02: delta / CVD pane heights as a fraction of the chart canvas, clamped to the token limits.
+     * Held in memory only; persistence belongs to N05.
+     */
+    var flowPaneFractions: Map<String, Float> by mutableStateOf(emptyMap())
+        private set
+
+    fun resizeFlowPane(layerId: String, step: Float) {
+        val current = flowPaneFractions[layerId] ?: com.fot.core.charts.orderflow.FlowPaneLayout.DEFAULT_FRACTION
+        flowPaneFractions = flowPaneFractions + (layerId to com.fot.core.charts.orderflow.FlowPaneLayout.clampFraction(current + step))
+    }
     var rightPanelCollapsed: Boolean by mutableStateOf(false)
         private set
     var revision by mutableStateOf(0)
@@ -340,6 +352,7 @@ class InstitutionalTerminalController(
                 barHighs = bars.map { it.high.toDouble() },
                 barLows = bars.map { it.low.toDouble() },
                 step = step,
+                syntheticInput = ds.isSynthetic,
             )
         }
     }

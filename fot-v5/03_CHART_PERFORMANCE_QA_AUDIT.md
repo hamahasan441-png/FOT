@@ -14,13 +14,13 @@ Scope: directive §5 (charts and data visualisation, performance), §9 (master Q
 |---|---|---|
 | Candlestick rendering | PRESENT | Candles, OHLC, line types in shell B; correctness of intrabar wick drawing verified by screenshot only |
 | Multi-timeframe charts | PARTIAL | Multi-pane layouts (shell B Workspace); no higher-timeframe overlay on a lower-timeframe pane |
-| Footprint charts | PARTIAL | Footprint cells drawn in canvas, capped at 10 bars × 12 levels (genuine) or 4 levels (approximation) (`fot-p2.3.1/13`); "approx" cells greyed. Data is synthetic/approximated (`02 §2`). **V5 H03:** historical tick, trade and quote datasets now replay into the footprint engine with a per-layer quality (GENUINE / INFERRED / APPROXIMATED / UNAVAILABLE) for C02's legend. The engine side is done; the chart replay UI follows in W06. |
+| Footprint charts | PARTIAL | Footprint cells drawn in canvas, capped at 10 bars × 12 levels (genuine) or 4 levels (approximation) (`fot-p2.3.1/13`); "approx" cells greyed. Data is synthetic/approximated (`02 §2`). **V5 H03:** historical tick, trade and quote datasets now replay into the footprint engine with a per-layer quality (GENUINE / INFERRED / APPROXIMATED / UNAVAILABLE) for C02's legend. The engine side is done; the chart replay UI follows in W06. **V5 C02:** each layer now carries that quality state on the chart model. Approximated cells use the `approximation` role with a "≈" glyph, and the legend gives the reason. |
 | Bid/Ask volume | PARTIAL | Footprint ladder panel; data limitation as above |
-| Delta and cumulative delta | PARTIAL | Auto-scaled CVD strip + VWAP; no dedicated delta pane with its own axis |
+| Delta and cumulative delta | PRESENT (synthetic data) | **V5 C02:** delta histogram and CVD line panes below the price plot. Each pane has its own axis and zero line (`PaneAxis`, `FlowPaneLayout`) and can be toggled. Pane height is adjustable within 8–24% of the canvas and held in memory until N05. The CVD strip that shared the price plot is gone. |
 | Volume profile | PRESENT | POC/VAH/VAL/HVN/LVN levels and histogram |
 | HVN / LVN visualisation | PRESENT | Labels collide (V-02) |
-| Adaptive Dual HVN | PARTIAL | Profile A/B values in panels and levels on chart; no visual distinction between A and B beyond the label prefix |
-| Liquidity levels | PARTIAL | DOM heat bands only when book snapshots exist (they never do today); sweep markers |
+| Adaptive Dual HVN | PRESENT | **V5 C02:** profile A is drawn solid and profile B dashed (`ChartLevelLine.stroke`), so they differ in grayscale. Each profile has its own legend row and quality state. |
+| Liquidity levels | PARTIAL | DOM heat bands only when book snapshots exist (they never do today); sweep markers. **V5 C02:** without book data the layer is UNAVAILABLE, and the legend gives the reason. |
 | Large-trade markers | PRESENT | Diamonds and hatched PROXY markers |
 | Market-structure overlays | PRESENT | BOS / sweep markers, capped at 8 (labels show raw enums, V-03) |
 | Session boundaries | PARTIAL | Session levels and labels; session shading colours exist in `FotColors` only |

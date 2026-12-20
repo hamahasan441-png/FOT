@@ -58,6 +58,14 @@ Every semantic colour is always paired with a text label or icon (existing P1 D0
 | `approximation` | `#5E6A77` cells with "≈" glyph | Approximated footprint visibly different from genuine |
 | `grid` / `crosshair` | `#1B232C` / `#7F8C99` | Kept |
 
+**Layer quality states (V5 C02, as built).** Every order-flow layer has one quality state: GENUINE, INFERRED, APPROXIMATED or UNAVAILABLE (`LayerQuality` in `core/charts/legend`). The state comes from engine flags and dataset provenance only. Synthetic input is capped at APPROXIMATED and is never GENUINE.
+- GENUINE: full colour.
+- APPROXIMATED: the `approximation` role or reduced chroma, plus "≈".
+- INFERRED: dotted.
+- UNAVAILABLE: hidden, and the legend says why.
+
+`FotChartLegend` shows each active layer's swatch, drawn in the layer's own stroke, with its name, state and reason. It is a `FotDisclosure` on Medium and wider and opens in a `FotSheet` on Compact. Session levels stay dashed, so a dashed level is either profile B or a session line. The level label ("B …" or "SESSION …") tells the two apart.
+
 ### 1.4 High-contrast variant
 
 Retained for the whole app (today it exists only for `FotTheme`): `textSecondary` → `#D3DEEB`, `textMuted` → `#B4C3D4`, borders +2 steps, chart grid `#24364C`. The Institutional Terminal must honour it after D01.
