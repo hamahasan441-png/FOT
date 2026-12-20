@@ -1,6 +1,6 @@
 # 05 — Execution backlog and start plan (QX v2)
 
-This is the detailed delivery contract for the proposed 67-brain registry. Read 03, 04, the original 01/02 documents and existing V5 roadmap. No duplicate engines. Status on this branch: **QX-00 STARTED, partial inventory delivered; QX-01..11 NOT STARTED**. Main pinned to 5247b18f49f80fdde0851d0fa1968abc5f71b78b. PR #25 remains draft; reconcile before C03/R07-dependent work. This document does not approve provider entitlements or resolve undecided D13 decisions.
+This is the detailed delivery contract for the proposed 67-brain registry. Read 03, 04, the original 01/02 documents and existing V5 roadmap. No duplicate engines. Status on this branch: **QX-00 partial inventory; QX-01 opt-in initial source slice and QX-02 fixed-model boundary started, both unverified; QX-03..11 NOT STARTED**. Main pinned to 5247b18f49f80fdde0851d0fa1968abc5f71b78b. PR #25 remains draft; reconcile before C03/R07-dependent work. This document does not approve provider entitlements or resolve undecided D13 decisions.
 
 ## 1. Delivery order and gates
 
@@ -91,4 +91,4 @@ Every package PR: exact base SHA, changed files, existing reused APIs, migration
 
 ## 5. Start task for Claude Code
 
-See [06_CLAUDE_START_PROMPT.md](06_CLAUDE_START_PROMPT.md). The QX-00 initial audit and registry are already committed in this planning PR; the next engineering work is to verify the matrix and implement only the minimal QX-01 spike after QX-00 gate. Work incrementally on a separate feature branch, not directly on main.
+See [06_CLAUDE_START_PROMPT.md](06_CLAUDE_START_PROMPT.md). The QX-00 initial audit and registry are committed; a narrow opt-in QX-01 spike and QX-02 boundary have been written at the owner's request while the full QX-00 gate remains incomplete. See [runtime evidence](QX-01_INITIAL_RUNTIME_EVIDENCE.md). Verify build, full audit and parity before further integration. Work incrementally on a separate feature branch, not directly on main.
