@@ -9,6 +9,8 @@ Read the current main branch, existing fot-v5/08_MASTER_ROADMAP.md, fot-v5/11_DE
 
 Target: FOT QX Android standalone, one Master Brain + 66 specialist logical roles, eight functional domains, seven conceptual layers, four work modes and four primary interaction surfaces. Preserve existing V5 features/navigation and owner decisions. Live analysis and autonomous strategy discovery, not real-money execution.
 
+MANDATORY PRE-FLIGHT: Read fot-qx/07_PRESERVATION_AND_INTELLIGENCE_GATES.md. Run tools/qx/check_preservation.py against the reviewed baseline on the planning branch. For later implementation PRs explicitly review allowed modified paths; do not delete baseline files. Preserve legacy behavior, schemas, routes and artifacts; demonstrate baseline-vs-candidate measurements and regression parity before claiming improved intelligence.
+
 PHASE A — COMPLETE QX-00 FIRST
 1. Pin exact main SHA and actual build/test environment. Inventory every B00..B66 role: exact implementation symbols, data and capability requirements, caller/UI wiring, tests, limitations, duplicate engines and evidence status. Existing path matches are not completion. Find missing direct candidates by source inspection. Document all discrepancies against the proposed registry.
 2. Reconcile existing V5 evidence and PRs. Record unresolved provider/licence/entitlement, direct Android BYO AI, no-silent-model-fallback, device/signing and retention decisions.
