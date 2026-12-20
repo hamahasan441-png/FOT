@@ -59,12 +59,16 @@ class P231InstitutionalUiTest {
         assertEquals(0.42f, footprint.opacity, 0.0001f)
         assertEquals("#2BB673", footprint.colorHex)
         assertTrue(c.isUsingSavedOverrides())
-        // Own file only under p2_3_1.
-        val own = File(dir, "p2_3_1/institutional_terminal.properties")
+        // V5 N05: the settings now live in the one layout store (its `institutional` section) instead of the
+        // P2.3.1 own properties file; still nothing else is written (no chart/terminal/quant files are touched).
+        val own = com.fot.core.model.layout.LayoutStore.fileIn(dir)
         assertTrue(own.isFile)
-        assertEquals(listOf("p2_3_1"), dir.list()!!.toList())
+        assertEquals(listOf("layout"), dir.list()!!.toList())
+        assertFalse(File(dir, "p2_3_1/institutional_terminal.properties").exists())
 
         // Restart: workspace, template, overlay customisation and user preset survive.
+        // V5 N05: drop the per-process store so the restart reads disk.
+        com.fot.core.model.layout.LayoutStore.dropSharedInstances()
         val restored = controller(dir, persist = true)
         assertEquals(InstitutionalWorkspace.FOOTPRINT, restored.workspace)
         assertEquals("adaptive-dual-hvn-big-trade-pro-forex-full", restored.templateId)

@@ -40,7 +40,7 @@ Five slots: **Home · Trade · Intelligence · Research · More**. *More* opens 
   - Its twelve workspaces (`UnifiedTerminalWorkspace`) are Trading Focus, Advanced Chart, Footprint, Order Flow, Volume Profile, Dual HVN, Big Trade, Liquidity and Replay, plus Master Trader, Strategy Research and Paper Trading. The last three move to their groups in W05, W02 and W07.
   - Advanced Chart is the shell B multi-pane chart terminal. Every other workspace is the institutional surface in unified mode.
 - **State ownership.** `TerminalController` owns the chart state. `InstitutionalTerminalController` owns the workspace and overlay state, including the active unified workspace.
-- **Persistence.** The active workspace persists in `p2_3_1/institutional_terminal.properties`:
+- **Persistence.** The active workspace persists in `p2_3_1/institutional_terminal.properties` (V5 N05 moved it into the layout store's `institutional` section, schema 3):
   - schema 2 adds `unifiedWorkspace`;
   - a schema 1 file loads unchanged and migrates on the next save;
   - an unreadable file or invalid values fall back to defaults, with a dismissible notice.
@@ -124,15 +124,25 @@ Disposition: **KEEP** (exists, restyle only) · **MERGE** (several surfaces beco
 
 | Concern | Target behaviour | Package |
 |---|---|---|
-| Global search and command access | Command palette (`Ctrl/⌘+K`, search icon). Actions: go to any workspace, switch instrument/timeframe, run a backtest on the current chart, open a Run Card by ID, toggle a chart layer, open settings. Fuzzy match; recent items. | N04 |
+| Global search and command access | Command palette (`Ctrl/⌘+K`, search icon). Actions: go to any workspace, switch instrument/timeframe, run a backtest on the current chart, open a Run Card by ID, toggle a chart layer, open settings, open the layouts of the group on screen (N05). Fuzzy match; recent items. | N04, N05 |
 | Keyboard | Arrow keys pan, `+`/`-` zoom, `[`/`]` previous/next workspace, `R` replay toggle, `Esc` closes overlays; full focus traversal order on every screen | N04, C01 |
 | Breadcrumbs | Shown in Research and Strategy for drill-downs (Experiment History › Run Card › Trade #12); not in Trade | N02 |
 | Modals and drawers | Dialog for confirmation and short forms only; side sheet (Expanded+) or bottom sheet (Compact) for detail; never stack more than one modal | D03 |
 | Notifications | One event stream (research finished, risk state changed, data-quality degraded, integrity warning). Toasts for transient events; Event Center keeps history; nothing auto-dismisses a risk event | W08 |
-| Saved layouts | Named layouts per group (panel widths, visible layers, workspace order); last layout restored after process death | N05 |
-| Workspace restoration | On launch, restore last group, workspace, instrument, timeframe and replay position | N05 |
+| Saved layouts | Named layouts per group (panel widths, visible layers, workspace order); last layout restored after process death | N05 (delivered, see below) |
+| Workspace restoration | On launch, restore last group, workspace, instrument, timeframe and replay position | N05 (delivered, see below) |
 | Research ↔ trading | "Show on chart" and "Research this" actions (§1) | W02, W06, N03 |
 | Demo mode | Fixture data only through an explicit Demo data source chosen in Settings; banner while active; never mixed with real engine output | W08, Q04 |
+
+**V5 N05 status (delivered, see `delivery/N05_EVIDENCE.md`):**
+- **One layout store.** `core/model/.../layout/LayoutStore.kt` writes `files/fot/layout/layout_store.json` (schema 1): the last route and group, one section per owner (`terminal`, `institutional`), named layouts per group and a migration log.
+  - Writes are atomic and keep the previous file as `.bak`.
+  - A damaged or oversized file is quarantined to `layout/quarantine/`, then `.bak` is tried, then defaults are used, with a toast.
+  - A file from a newer schema is never overwritten; layouts are read-only until that version is back.
+- **Migration.** `p2_3_1/institutional_terminal.properties` and `terminal_session.json` are imported once (logged, preset count recorded) and kept as `*.migrated-bak`.
+- **Restoration.** Launch reopens the last route (catalog routes of their own and the More hub; anything else opens the terminal). The terminal restores its unified workspace, instruments, timeframes, panels, replay position and flow-pane heights.
+- **Layout menu.** A layout icon in the shell top bar, for the group on screen (no extra chrome row, so the N02 chrome budgets hold): apply a named layout, "Save current layout…" (asks before replacing a name) and "Reset layout" (asks first). Presets, paper tickets and research results are never part of a layout.
+- Groups with no adjustable layout yet save and restore their route only; their W packages add participants.
 
 ### 4.1 Keyboard shortcuts (V5 N04, as built)
 

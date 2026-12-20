@@ -6,6 +6,8 @@ import androidx.compose.runtime.setValue
 import com.fot.core.autonomous.execution.MarketSeries
 import com.fot.core.designsystem.perf.FotPerfTrace
 import com.fot.core.model.AssetClass
+import com.fot.core.model.layout.LayoutParticipant
+import com.fot.core.model.layout.LayoutStore
 import com.fot.core.p23.quant.AdaptiveProfileConfig
 import com.fot.core.p23.quant.BacktestVariant
 import com.fot.core.p23.quant.BigTradeMode
@@ -34,9 +36,10 @@ import java.math.BigDecimal
 import java.util.Properties
 
 /**
- * State holder for the P2.3.1 institutional terminal. It only persists its own file under
- * `p2_3_1/institutional_terminal.properties`; it never touches existing chart/terminal/quant
- * layouts, templates, signals or paper history. All visual state is derived from shared FOT
+ * State holder for the P2.3.1 institutional terminal. V5 N05: its settings live in the
+ * `institutional` section of the shared [LayoutStore]; the old
+ * `p2_3_1/institutional_terminal.properties` is imported once and kept as a `.migrated-bak` backup.
+ * It never touches existing chart/terminal/quant templates, signals or paper history. All visual state is derived from shared FOT
  * engines and deterministic synthetic demo fixtures, so nothing is presented as live data.
  */
 class InstitutionalTerminalController(
@@ -44,10 +47,10 @@ class InstitutionalTerminalController(
     val terminal: TerminalController,
     private val nowMs: () -> Long = { System.currentTimeMillis() },
     private val persist: Boolean = true,
+    private val layoutStore: LayoutStore? = if (persist) LayoutStore.shared(LayoutStore.fileIn(filesDir)) else null,
 ) {
     private val dir = File(filesDir, "p2_3_1")
     private val storeFile = File(dir, "institutional_terminal.properties")
-    private val savedProps = Properties()
     private val savedOverrides = LinkedHashMap<String, SavedStyle>()
     private val presets = LinkedHashMap<String, Map<String, SavedStyle>>()
 
@@ -80,7 +83,7 @@ class InstitutionalTerminalController(
 
     /**
      * V5 C02: delta / CVD pane heights as a fraction of the chart canvas, clamped to the token limits.
-     * Held in memory only; persistence belongs to N05.
+     * V5 N05: persisted as `flowPane.<layerId>` (schema 3).
      */
     var flowPaneFractions: Map<String, Float> by mutableStateOf(emptyMap())
         private set
@@ -88,6 +91,7 @@ class InstitutionalTerminalController(
     fun resizeFlowPane(layerId: String, step: Float) {
         val current = flowPaneFractions[layerId] ?: com.fot.core.charts.orderflow.FlowPaneLayout.DEFAULT_FRACTION
         flowPaneFractions = flowPaneFractions + (layerId to com.fot.core.charts.orderflow.FlowPaneLayout.clampFraction(current + step))
+        save()
     }
     var rightPanelCollapsed: Boolean by mutableStateOf(false)
         private set
@@ -108,13 +112,20 @@ class InstitutionalTerminalController(
 
     init {
         load()
+        layoutStore?.register(layoutParticipant())
     }
 
     companion object {
         const val DEFAULT_TEMPLATE_ID = "adaptive-dual-hvn-big-trade-pro-forex-full"
 
-        /** V5 N03: 1 = P2.3.1 (no unified key); 2 = adds `unifiedWorkspace`. */
-        const val SCHEMA_VERSION = 2
+        /** V5 N03: 1 = P2.3.1 (no unified key); 2 = adds `unifiedWorkspace`; 3 (V5 N05) = adds `flowPane.<layerId>`. */
+        const val SCHEMA_VERSION = 3
+
+        /** V5 N05: this controller's section in the layout store. */
+        const val LAYOUT_OWNER = "institutional"
+
+        /** Keys that are user data, not layout: a named layout or "Reset layout" never changes them. */
+        private fun isDataKey(key: String) = key == "presetNames" || key.startsWith("preset.") || key == "paperTicketCount" || key.startsWith("ticket.")
 
         // In the companion: load() runs from init, before later member initialisers.
         private val HEX = Regex("^#[0-9A-Fa-f]{6}$")
@@ -426,10 +437,31 @@ class InstitutionalTerminalController(
 
     private fun load() {
         if (!persist) return
-        val readFailed = runCatching {
-            if (storeFile.isFile) storeFile.inputStream().use { savedProps.load(it) }
-        }.isFailure
-        if (readFailed) savedProps.clear() // V5 N03: an unreadable file is not half-applied.
+        val store = layoutStore
+        val section = store?.section(LAYOUT_OWNER)
+        val savedProps = Properties()
+        var readFailed = false
+        if (section != null) {
+            section.forEach { (k, v) -> savedProps.setProperty(k, v) }
+        } else {
+            readFailed = runCatching {
+                if (storeFile.isFile) storeFile.inputStream().use { savedProps.load(it) }
+            }.isFailure
+            if (readFailed) savedProps.clear() // V5 N03: an unreadable file is not half-applied.
+            // V5 N05: one-time import of the legacy file; the file is kept as `.migrated-bak`.
+            if (!readFailed && store != null && storeFile.isFile) {
+                val presetCount = savedProps.getProperty("presetNames")?.split('\u001F')?.count { it.isNotBlank() } ?: 0
+                store.migrateLegacy(LAYOUT_OWNER, storeFile, savedProps.toStringMap(), presetCount)
+            }
+        }
+        loadFrom(savedProps, readFailed)
+    }
+
+    private fun Properties.toStringMap(): Map<String, String> = stringPropertyNames().sorted().associateWith { getProperty(it) }
+
+    private fun loadFrom(savedProps: Properties, readFailed: Boolean) {
+        savedOverrides.clear()
+        presets.clear()
         // V5 N03: values present but unusable fall back to defaults and are reported in [loadNotice].
         val invalid = LinkedHashSet<String>() // a layer appears in several templates; report each key once
         fun validate(key: String, ok: (String) -> Boolean) {
@@ -456,6 +488,11 @@ class InstitutionalTerminalController(
         }
         rightPanelWidthDp = savedProps.getProperty("rightPanelWidthDp")?.toFloatOrNull()?.takeIf { it.isFinite() }?.coerceIn(248f, 420f) ?: 316f
         rightPanelCollapsed = savedProps.getProperty("rightPanelCollapsed")?.toBooleanStrictOrNull() ?: false
+        // V5 N05 (schema 3): flow pane heights, clamped to the token limits.
+        flowPaneFractions = savedProps.stringPropertyNames().filter { it.startsWith("flowPane.") }.mapNotNull { key ->
+            val v = savedProps.getProperty(key).toFloatOrNull()?.takeIf { it.isFinite() }
+            if (v == null) { invalid += key; null } else key.removePrefix("flowPane.") to com.fot.core.charts.orderflow.FlowPaneLayout.clampFraction(v)
+        }.toMap()
         catalog.forEach { tpl ->
             tpl.overlays.forEach { style ->
                 val prefix = "overlay.${style.layerId}."
@@ -510,6 +547,7 @@ class InstitutionalTerminalController(
                 decisionId = savedProps.getProperty(p + "decisionId") ?: "-", openedAtMs = savedProps.getProperty(p + "openedAtMs")?.toLongOrNull() ?: 0L,
             )
         }
+        invalidateCache()
         loadNotice = when {
             readFailed -> "Terminal preferences could not be read. Defaults are in use; your next change saves a new file."
             invalid.isNotEmpty() -> "${invalid.size} saved terminal setting(s) were invalid and reset to defaults: " +
@@ -525,57 +563,75 @@ class InstitutionalTerminalController(
 
     private fun save() {
         if (!persist) return
-        runCatching {
-            dir.mkdirs()
-            val p = Properties()
-            p.setProperty("schemaVersion", SCHEMA_VERSION.toString())
-            p.setProperty("workspace", workspace.name)
-            p.setProperty("unifiedWorkspace", unifiedWorkspace.name)
-            p.setProperty("templateId", templateId)
-            p.setProperty("rightPanelWidthDp", rightPanelWidthDp.toString())
-            p.setProperty("rightPanelCollapsed", rightPanelCollapsed.toString())
-            overlays.forEach { s ->
-                val prefix = "overlay.${s.layerId}."
-                if (s.layerId in savedOverrides) {
-                    p.setProperty(prefix + "enabled", s.enabled.toString())
-                    p.setProperty(prefix + "opacity", s.opacity.toString())
-                    p.setProperty(prefix + "colorHex", s.colorHex)
-                    p.setProperty(prefix + "thicknessDp", s.thicknessDp.toString())
-                    p.setProperty(prefix + "presetId", s.presetId)
-                }
-            }
-            p.setProperty("presetNames", presets.keys.joinToString("\u001F"))
-            presets.forEach { (name, map) ->
-                p.setProperty("preset.$name.ids", map.keys.joinToString("\u001F"))
-                map.forEach { (id, s) ->
-                    val prefix = "preset.$name.$id."
-                    p.setProperty(prefix + "enabled", s.enabled.toString())
-                    p.setProperty(prefix + "opacity", s.opacity.toString())
-                    p.setProperty(prefix + "colorHex", s.colorHex)
-                    p.setProperty(prefix + "thicknessDp", s.thicknessDp.toString())
-                    p.setProperty(prefix + "presetId", s.presetId)
-                }
-            }
-            p.setProperty("paperTicketCount", paperTickets.size.toString())
-            paperTickets.forEachIndexed { i, t ->
-                val prefix = "ticket.$i."
-                p.setProperty(prefix + "id", t.id)
-                p.setProperty(prefix + "symbol", t.symbol)
-                p.setProperty(prefix + "side", t.side)
-                p.setProperty(prefix + "entry", t.entryPrice)
-                p.setProperty(prefix + "stop", t.stopPrice)
-                p.setProperty(prefix + "target", t.targetPrice)
-                p.setProperty(prefix + "qty", t.quantity)
-                p.setProperty(prefix + "decisionId", t.decisionId)
-                p.setProperty(prefix + "openedAtMs", t.openedAtMs.toString())
-            }
-            val tmp = File(dir, "institutional_terminal.properties.tmp")
-            tmp.outputStream().use { p.store(it, "FOT P2.3.1 institutional terminal preferences (own file; existing configs untouched)") }
-            if (!tmp.renameTo(storeFile)) {
-                storeFile.outputStream().use { p.store(it, "FOT P2.3.1 institutional terminal preferences") }
-                tmp.delete()
+        // V5 N05: one section of the shared layout store (atomic, backed up); no store means no persistence.
+        layoutStore?.putSection(LAYOUT_OWNER, toProperties().toStringMap())
+    }
+
+    private fun toProperties(): Properties {
+        val p = Properties()
+        p.setProperty("schemaVersion", SCHEMA_VERSION.toString())
+        p.setProperty("workspace", workspace.name)
+        p.setProperty("unifiedWorkspace", unifiedWorkspace.name)
+        p.setProperty("templateId", templateId)
+        p.setProperty("rightPanelWidthDp", rightPanelWidthDp.toString())
+        p.setProperty("rightPanelCollapsed", rightPanelCollapsed.toString())
+        overlays.forEach { s ->
+            val prefix = "overlay.${s.layerId}."
+            if (s.layerId in savedOverrides) {
+                p.setProperty(prefix + "enabled", s.enabled.toString())
+                p.setProperty(prefix + "opacity", s.opacity.toString())
+                p.setProperty(prefix + "colorHex", s.colorHex)
+                p.setProperty(prefix + "thicknessDp", s.thicknessDp.toString())
+                p.setProperty(prefix + "presetId", s.presetId)
             }
         }
+        p.setProperty("presetNames", presets.keys.joinToString("\u001F"))
+        presets.forEach { (name, map) ->
+            p.setProperty("preset.$name.ids", map.keys.joinToString("\u001F"))
+            map.forEach { (id, s) ->
+                val prefix = "preset.$name.$id."
+                p.setProperty(prefix + "enabled", s.enabled.toString())
+                p.setProperty(prefix + "opacity", s.opacity.toString())
+                p.setProperty(prefix + "colorHex", s.colorHex)
+                p.setProperty(prefix + "thicknessDp", s.thicknessDp.toString())
+                p.setProperty(prefix + "presetId", s.presetId)
+            }
+        }
+        p.setProperty("paperTicketCount", paperTickets.size.toString())
+        paperTickets.forEachIndexed { i, t ->
+            val prefix = "ticket.$i."
+            p.setProperty(prefix + "id", t.id)
+            p.setProperty(prefix + "symbol", t.symbol)
+            p.setProperty(prefix + "side", t.side)
+            p.setProperty(prefix + "entry", t.entryPrice)
+            p.setProperty(prefix + "stop", t.stopPrice)
+            p.setProperty(prefix + "target", t.targetPrice)
+            p.setProperty(prefix + "qty", t.quantity)
+            p.setProperty(prefix + "decisionId", t.decisionId)
+            p.setProperty(prefix + "openedAtMs", t.openedAtMs.toString())
+        }
+        flowPaneFractions.forEach { (layerId, f) -> p.setProperty("flowPane.$layerId", f.toString()) }
+        return p
+    }
+
+    /**
+     * V5 N05: named layouts and "Reset layout" for the Trade group. A layout holds the workspace,
+     * template, panel and overlay keys; presets and paper tickets are user data and are always kept.
+     */
+    private fun layoutParticipant() = object : LayoutParticipant {
+        override val owner = LAYOUT_OWNER
+        override val group = com.fot.core.model.shell.FotNavGroup.TRADE.name
+        override fun capture(): Map<String, String> = toProperties().toStringMap().filterKeys { !isDataKey(it) }
+        override fun apply(values: Map<String, String>) = replaceLayout(values.filterKeys { !isDataKey(it) })
+        override fun reset() = replaceLayout(mapOf("schemaVersion" to SCHEMA_VERSION.toString()))
+    }
+
+    private fun replaceLayout(layout: Map<String, String>) {
+        val p = Properties()
+        toProperties().toStringMap().filterKeys(::isDataKey).forEach { (k, v) -> p.setProperty(k, v) }
+        layout.forEach { (k, v) -> p.setProperty(k, v) }
+        loadFrom(p, readFailed = false)
+        save()
     }
 
     /** Test/diagnostics hook: expected big-trade mode for the active instrument, never fabricated. */

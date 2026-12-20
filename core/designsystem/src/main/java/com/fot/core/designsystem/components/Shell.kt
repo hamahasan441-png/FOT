@@ -85,6 +85,8 @@ fun FotTopBar(
     notificationCount: String = "",
     onNotifications: (() -> Unit)? = null,
     onSettings: (() -> Unit)? = null,
+    // V5 N05: the active group's layout menu, shown before search (one icon; no extra chrome row).
+    layoutMenu: (@Composable () -> Unit)? = null,
 ) {
     val t = FotTheme.tokens
     Surface(modifier = modifier.fillMaxWidth(), color = t.colors.surface) {
@@ -109,6 +111,7 @@ fun FotTopBar(
                     contentAlignment = Alignment.Center,
                 ) { FotRiskStateChip(risk) }
                 Spacer(Modifier.weight(1f))
+                layoutMenu?.invoke()
                 FotIconButton(Icons.Filled.Search, "Search commands and workspaces (Ctrl+K)", onSearch, tint = t.colors.textSecondary, testTag = "fot_top_bar_search")
                 if (!compact && onNotifications != null) {
                     Box {

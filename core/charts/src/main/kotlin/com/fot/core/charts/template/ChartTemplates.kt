@@ -896,16 +896,37 @@ data class TerminalSession(
     val savedAtEpochMs: Long = 0L,
 )
 
-/** Persists the last chart state (symbol, timeframe, layout, indicators, mode) across restarts. */
-class TerminalSessionStore(private val file: File) {
+/**
+ * Persists the last chart state (symbol, timeframe, layout, indicators, mode, replay position)
+ * across restarts. V5 N05: the text can live in any backend ([read]/[write]); the app keeps it in
+ * the `terminal` section of the layout store, and the [File] constructor keeps the P2.1 file format.
+ */
+class TerminalSessionStore(private val read: () -> String?, private val write: (String) -> Boolean) {
+    constructor(file: File) : this(
+        read = { if (file.exists()) file.readText() else null },
+        write = { text ->
+            file.parentFile?.mkdirs()
+            val temp = File(file.parentFile, file.name + ".tmp")
+            temp.writeText(text)
+            if (!temp.renameTo(file)) {
+                file.writeText(temp.readText())
+                temp.delete()
+            }
+            true
+        },
+    )
+
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true; prettyPrint = false }
     var lastLoadWarning: String? = null
         private set
 
     fun loadSession(): TerminalSession? {
-        if (!file.exists()) return null
+        val text = runCatching { read() }.getOrElse { error ->
+            lastLoadWarning = "Terminal session unreadable (${error.javaClass.simpleName}); defaults used."
+            return null
+        } ?: return null
         return runCatching {
-            val decoded = json.decodeFromString(TerminalSession.serializer(), file.readText())
+            val decoded = json.decodeFromString(TerminalSession.serializer(), text)
             if (decoded.schemaVersion > 1) {
                 lastLoadWarning = "Terminal session schema ${decoded.schemaVersion} unsupported; defaults used."
                 null
@@ -922,14 +943,7 @@ class TerminalSessionStore(private val file: File) {
 
     fun save(state: ChartState, nowMs: Long = 0L): Boolean = saveSession(TerminalSession(state = state, savedAtEpochMs = nowMs))
 
-    fun saveSession(session: TerminalSession): Boolean = runCatching {
-        file.parentFile?.mkdirs()
-        val temp = File(file.parentFile, file.name + ".tmp")
-        temp.writeText(json.encodeToString(TerminalSession.serializer(), session.copy(schemaVersion = 1)))
-        if (!temp.renameTo(file)) {
-            file.writeText(temp.readText())
-            temp.delete()
-        }
-        true
-    }.getOrDefault(false)
+    fun encode(session: TerminalSession): String = json.encodeToString(TerminalSession.serializer(), session.copy(schemaVersion = 1))
+
+    fun saveSession(session: TerminalSession): Boolean = runCatching { write(encode(session)) }.getOrDefault(false)
 }

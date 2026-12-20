@@ -8,6 +8,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -185,12 +186,21 @@ internal fun WorkspaceBody(
                         testTag = "workspace_panel_width_toggle",
                     )
                 }
-                Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                    if (!workspace.leftCollapsed && workspace.leftPanel != "NONE") {
+                // V5 N05: a layout saved on a wider window keeps the chart at least CHART_MIN_DP wide here.
+                BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                val showLeft = !workspace.leftCollapsed && workspace.leftPanel != "NONE"
+                val showRight = !workspace.rightCollapsed && workspace.rightPanel != "NONE"
+                val (leftDp, rightDp) = fitSidePanels(
+                    availableDp = maxWidth.value.toInt(),
+                    leftDp = if (showLeft) workspace.leftWidthDp else 0,
+                    rightDp = if (showRight) workspace.rightWidthDp else 0,
+                )
+                Row(modifier = Modifier.fillMaxSize()) {
+                    if (showLeft) {
                         TerminalPanelHost(
                             panelId = workspace.leftPanel,
                             controller = controller,
-                            modifier = Modifier.width(workspace.leftWidthDp.dp).fillMaxHeight(),
+                            modifier = Modifier.width(leftDp.dp).fillMaxHeight(),
                             onClose = { controller.updateWorkspace { it.copy(leftCollapsed = true) } },
                             onOpenStrategyBuilder = onOpenStrategyBuilder,
                             onOpenCanonical = onOpenCanonical,
@@ -198,17 +208,18 @@ internal fun WorkspaceBody(
                         Box(Modifier.width(1.dp).fillMaxHeight().background(colors.borderSubtle))
                     }
                     PaneGrid(controller, modifier = Modifier.weight(1f).fillMaxHeight())
-                    if (!workspace.rightCollapsed && workspace.rightPanel != "NONE") {
+                    if (showRight) {
                         Box(Modifier.width(1.dp).fillMaxHeight().background(colors.borderSubtle))
                         TerminalPanelHost(
                             panelId = workspace.rightPanel,
                             controller = controller,
-                            modifier = Modifier.width(workspace.rightWidthDp.dp).fillMaxHeight(),
+                            modifier = Modifier.width(rightDp.dp).fillMaxHeight(),
                             onClose = { controller.updateWorkspace { it.copy(rightCollapsed = true) } },
                             onOpenStrategyBuilder = onOpenStrategyBuilder,
                             onOpenCanonical = onOpenCanonical,
                         )
                     }
+                }
                 }
                 if (!workspace.bottomCollapsed && workspace.bottomPanel != "NONE") {
                     Box(Modifier.fillMaxWidth().height(1.dp).background(colors.borderSubtle))
@@ -320,4 +331,19 @@ internal fun DrawingToolbar(controller: TerminalController, onClose: () -> Unit)
             Text("Tap a drawing on the chart to select, move, resize, style, lock, hide, duplicate or delete it. Drawings are saved per group and restored on restart.", color = colors.textMuted, style = FotTheme.tokens.type.caption)
         }
     }
+}
+
+/** V5 N05: the minimum chart width kept between side panels when a layout is restored on a narrower window. */
+const val CHART_MIN_DP = 320
+
+/**
+ * V5 N05: fits the saved side-panel widths into [availableDp], shrinking both in proportion so the
+ * chart keeps [CHART_MIN_DP]. Widths that already fit are returned unchanged.
+ */
+fun fitSidePanels(availableDp: Int, leftDp: Int, rightDp: Int, chartMinDp: Int = CHART_MIN_DP): Pair<Int, Int> {
+    val total = leftDp + rightDp
+    if (total == 0 || total + chartMinDp <= availableDp) return leftDp to rightDp
+    val budget = (availableDp - chartMinDp).coerceAtLeast(0)
+    val left = (leftDp.toLong() * budget / total).toInt()
+    return left to (budget - left).coerceAtMost(rightDp)
 }
