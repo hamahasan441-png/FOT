@@ -238,6 +238,21 @@ class TerminalController(
         persistSession()
     }
 
+    /**
+     * V5 N03: the Compact workspace panel (was local UI state in the chart terminal), hoisted so Market Watch
+     * can open the watchlist. In memory only, like before.
+     */
+    var compactPanel: String by mutableStateOf("AI_INTELLIGENCE")
+    var compactPanelOpen: Boolean by mutableStateOf(true)
+
+    /** V5 N03: Market Watch is the terminal watchlist panel: workspace mode with the watchlist open. */
+    fun openWatchlist() {
+        setMode(ChartMode.WORKSPACE)
+        updateWorkspace { it.copy(leftPanel = "WATCHLIST", leftCollapsed = false) }
+        compactPanel = "WATCHLIST"
+        compactPanelOpen = true
+    }
+
     // ------------------------------------------------------------------ viewports / crosshair
 
     private fun viewportKey(paneIndex: Int, pane: ChartPaneState, total: Int): String =

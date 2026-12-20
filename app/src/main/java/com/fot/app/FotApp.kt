@@ -70,7 +70,9 @@ import com.fot.core.model.Instrument
 import com.fot.core.model.Timeframe
 import com.fot.feature.autonomous.AutonomousController
 import com.fot.feature.autonomous.InstitutionalTerminalController
-import com.fot.feature.autonomous.InstitutionalTerminalScreen
+import com.fot.feature.autonomous.QuantDestination
+import com.fot.feature.autonomous.UnifiedTerminalScreen
+import com.fot.feature.autonomous.UnifiedTerminalWorkspace
 import com.fot.feature.autonomous.QuantOsScreen
 import com.fot.feature.dashboard.DashboardScreen
 import com.fot.feature.intelligence.AiIntelligenceScreen
@@ -81,7 +83,6 @@ import com.fot.feature.intelligence.SignalCenterScreen
 import com.fot.feature.intelligence.SignalDetailScreen
 import com.fot.feature.intelligence.StrategyDetailScreen
 import com.fot.feature.intelligence.StrategyIntelligenceScreen
-import com.fot.feature.marketwatch.MarketWatchScreen
 import com.fot.feature.research.BacktestingWorkspaceScreen
 import com.fot.feature.research.PerformanceAnalyticsScreen
 import com.fot.feature.research.QuantResearchScreen
@@ -96,8 +97,6 @@ import com.fot.feature.virtual.TradeHistoryScreen
 import com.fot.feature.virtual.VirtualOrderDetailScreen
 import com.fot.feature.virtual.VirtualPositionManagementScreen
 import com.fot.feature.virtual.VirtualTradingScreen
-import com.fot.feature.workspace.ChartScreen
-import com.fot.feature.workspace.WorkspaceScreen
 import com.fot.feature.workspace.terminal.ChartTemplatesScreen
 import com.fot.feature.workspace.terminal.ChartTerminalScreen
 import com.fot.feature.workspace.terminal.StrategyBuilderScreen
@@ -234,6 +233,19 @@ fun FotApp(
                     }
                 }
                 val openRoute: (String) -> Unit = { route -> navController.navigate(route) { launchSingleTop = true } }
+                // V5 N03: legacy terminal routes and `terminal/<workspace>` select a unified workspace, then land on
+                // the one terminal route (reusing its back-stack entry, like the Trade group does).
+                val goTerminal: () -> Unit = {
+                    if (!navController.popBackStack(TERMINAL_ROUTE, inclusive = false)) {
+                        navController.navigate(TERMINAL_ROUTE) { launchSingleTop = true }
+                    }
+                }
+                val terminalRedirect: @Composable (() -> Unit) -> Unit = { select ->
+                    LaunchedEffect(Unit) {
+                        select()
+                        goTerminal()
+                    }
+                }
 
                 // V5 N04: typed command execution. Routes come from the catalog, never from typed text.
                 // Returns null on success or the reason it failed (the palette then stays open).
@@ -243,7 +255,11 @@ fun FotApp(
                         val route = destination?.route
                         when {
                             destination == null || route == null || '{' in route -> "${command.title}: no route yet"
-                            route == TERMINAL_ROUTE -> { navigateTop(FotTopDestination.WORKSPACE); null }
+                            route == TERMINAL_ROUTE -> {
+                                institutionalController.selectUnifiedWorkspace(UnifiedTerminalWorkspace.ADVANCED_CHART)
+                                navigateTop(FotTopDestination.WORKSPACE)
+                                null
+                            }
                             else -> { navController.navigate(route) { launchSingleTop = true }; null }
                         }
                     }
@@ -304,28 +320,40 @@ fun FotApp(
                         FotBreadcrumbs(FotNavGroups.breadcrumbs(currentRoute), onNavigate = openRoute)
                         Box(modifier = Modifier.weight(1f).fillMaxWidth().testTag("fot_shell_content")) {
                             NavHost(navController = navController, startDestination = TERMINAL_ROUTE, modifier = Modifier.fillMaxSize()) {
+                                // V5 N03: the one Unified Terminal route. Advanced Chart is the shell B chart terminal.
                                 composable(TERMINAL_ROUTE) {
-                                    ChartTerminalScreen(
-                                        controller = terminalController,
-                                        onOpenTemplates = { navController.navigate("chart-templates") },
-                                        onOpenStrategyBuilder = { navController.navigate("strategy-builder") },
-                                        onOpenQuantOs = { navController.navigate("quant-os") },
-                                        onOpenInstitutionalTerminal = { navController.navigate("institutional-terminal") },
-                                        onOpenCanonical = { key ->
-                                            when (key) {
-                                                "trade_plan" -> {
-                                                    terminalController.setMode(ChartMode.WORKSPACE)
-                                                    navController.navigate("workspace")
-                                                }
-                                                "positions" -> {
-                                                    val positionId = SyntheticFixtures.virtualPositions().firstOrNull()?.id ?: return@ChartTerminalScreen
-                                                    navController.navigate("virtual/positions/$positionId")
-                                                }
-                                                "risk" -> navController.navigate("risk")
-                                                else -> Unit
-                                            }
+                                    UnifiedTerminalScreen(
+                                        controller = institutionalController,
+                                        autonomousController = autonomousController,
+                                        advancedChart = { selector ->
+                                            ChartTerminalScreen(
+                                                controller = terminalController,
+                                                onOpenTemplates = { navController.navigate("chart-templates") },
+                                                onOpenStrategyBuilder = { navController.navigate("strategy-builder") },
+                                                onOpenQuantOs = { navController.navigate("quant-os") },
+                                                onOpenInstitutionalTerminal = { institutionalController.selectUnifiedWorkspace(UnifiedTerminalWorkspace.TRADING_FOCUS) },
+                                                onOpenCanonical = { key ->
+                                                    when (key) {
+                                                        "positions" -> {
+                                                            val positionId = SyntheticFixtures.virtualPositions().firstOrNull()?.id ?: return@ChartTerminalScreen
+                                                            navController.navigate("virtual/positions/$positionId")
+                                                        }
+                                                        "risk" -> navController.navigate("risk")
+                                                        else -> Unit
+                                                    }
+                                                },
+                                                workspaceSelector = selector,
+                                            )
                                         },
                                     )
+                                }
+                                composable("terminal/{workspace}") { entry ->
+                                    val tag = entry.arguments?.getString("workspace")
+                                    terminalRedirect {
+                                        val ws = UnifiedTerminalWorkspace.byTag(tag)
+                                        if (ws != null) institutionalController.selectUnifiedWorkspace(ws)
+                                        else toasts.show("Unknown terminal workspace; opened the terminal.", FotTone.WARNING)
+                                    }
                                 }
                                 composable("chart-templates") {
                                     ChartTemplatesScreen(controller = terminalController, onBack = back)
@@ -343,11 +371,24 @@ fun FotApp(
                                         shellHosted = true,
                                     )
                                 }
+                                // V5 N03: legacy alias of Trading Focus; keeps the last institutional workspace if one is active.
                                 composable("institutional-terminal") {
-                                    InstitutionalTerminalScreen(
-                                        controller = institutionalController,
-                                        autonomousController = autonomousController,
+                                    terminalRedirect {
+                                        if (institutionalController.unifiedWorkspace.institutional == null) {
+                                            institutionalController.selectUnifiedWorkspace(UnifiedTerminalWorkspace.forInstitutional(institutionalController.workspace))
+                                        }
+                                    }
+                                }
+                                // V5 N03: `quant-os/<section>` opens that Quant OS section (resolves to its group destination).
+                                composable("quant-os/{section}") { entry ->
+                                    val section = QuantDestination.entries.firstOrNull { it.tag == entry.arguments?.getString("section") }
+                                    LaunchedEffect(section) { section?.let(autonomousController::selectDestination) }
+                                    QuantOsScreen(
+                                        controller = autonomousController,
                                         onBack = back,
+                                        onOpenTemplates = { navController.navigate("chart-templates") },
+                                        onOpenStrategyBuilder = { navController.navigate("strategy-builder") },
+                                        onOpenInstitutionalTerminal = { navController.navigate("institutional-terminal") },
                                         shellHosted = true,
                                     )
                                 }
@@ -366,48 +407,25 @@ fun FotApp(
                                         onOpenVirtual = { navigateTop(FotTopDestination.VIRTUAL) },
                                     )
                                 }
+                                // V5 N03: the P2 workspace and chart screens are retired; their routes open Advanced Chart.
                                 composable("workspace") {
-                                    WorkspaceScreen(
-                                        initialInstrument = instrument,
-                                        initialTimeframe = timeframe,
-                                        showDemoStrip = true,
-                                        onOpenMarketWatch = { navController.navigate("market-watch") },
-                                        onOpenChart = { selected, tf ->
-                                            instrumentSymbol = selected.symbol
-                                            timeframeLabel = tf.label
-                                            navController.navigate("chart")
-                                        },
-                                        onOpenSignal = { id -> navController.navigate("signals/$id") },
-                                        onOpenSignals = { navController.navigate("signals") },
-                                        onOpenRisk = { navController.navigate("risk") },
-                                        onOpenOrder = { id -> navController.navigate("virtual/orders/$id") },
-                                        onOpenPosition = { id -> navController.navigate("virtual/positions/$id") },
-                                        onOpenReplay = { navController.navigate("replay") },
-                                    )
+                                    terminalRedirect {
+                                        institutionalController.selectUnifiedWorkspace(UnifiedTerminalWorkspace.ADVANCED_CHART)
+                                        terminalController.setMode(ChartMode.WORKSPACE)
+                                    }
                                 }
                                 composable("chart") {
-                                    ChartScreen(
-                                        initialInstrument = instrument,
-                                        initialTimeframe = timeframe,
-                                        onBack = back,
-                                        onOpenWorkspace = { selected, tf ->
-                                            instrumentSymbol = selected.symbol
-                                            timeframeLabel = tf.label
-                                            navController.navigate("workspace") { popUpTo("dashboard") }
-                                        },
-                                    )
+                                    terminalRedirect {
+                                        institutionalController.selectUnifiedWorkspace(UnifiedTerminalWorkspace.ADVANCED_CHART)
+                                        terminalController.setMode(ChartMode.FOCUS)
+                                    }
                                 }
+                                // V5 N03: Market Watch is the terminal watchlist panel.
                                 composable("market-watch") {
-                                    MarketWatchScreen(
-                                        selectedInstrumentId = instrument.id.value,
-                                        onBack = back,
-                                        onOpenInstrument = { selected ->
-                                            instrumentSymbol = selected.symbol
-                                            terminalController.updateActivePane(instrumentId = selected.symbol)
-                                            terminalController.setMode(ChartMode.FOCUS)
-                                            navController.navigate(TERMINAL_ROUTE) { launchSingleTop = true }
-                                        },
-                                    )
+                                    terminalRedirect {
+                                        institutionalController.selectUnifiedWorkspace(UnifiedTerminalWorkspace.ADVANCED_CHART)
+                                        terminalController.openWatchlist()
+                                    }
                                 }
                                 composable("signals") {
                                     SignalCenterScreen(

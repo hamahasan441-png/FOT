@@ -134,14 +134,21 @@ class NavigationAndShellTest {
         rule.onNodeWithTag("more_list").performScrollToNode(hasTestTag("more_screen_SCR-02"))
         rule.onNodeWithTag("more_screen_SCR-02").performClick()
         rule.waitForIdle()
-        rule.onNodeWithTag("workspace_chart_area").assertExists()
+        // V5 N03 (§6.5): the P2 `workspace` route opens the Unified Terminal's Advanced Chart, so this
+        // asserts the chart terminal (was the retired P2 `workspace_chart_area`). P2 WorkspaceScreen keeps its
+        // own smoke test in AccessibilityAndStatesTest.
+        rule.onNodeWithTag("unified_terminal_advanced").assertExists()
+        rule.onNodeWithTag("chart_terminal_screen").assertExists()
 
         rule.onNodeWithTag("bottom_nav_more").performClick()
         rule.waitForIdle()
         rule.onNodeWithTag("more_list").performScrollToNode(hasTestTag("more_screen_SCR-03"))
         rule.onNodeWithTag("more_screen_SCR-03").performClick()
         rule.waitForIdle()
-        rule.onNodeWithText("Institutional Chart").assertExists()
+        // V5 N03 (§6.5): the P2 `chart` route opens Advanced Chart in Focus mode (was the retired P2 ChartScreen,
+        // "Institutional Chart").
+        rule.onNodeWithTag("unified_terminal_advanced").assertExists()
+        rule.onNodeWithTag("terminal_mode_focus").assertExists()
     }
 }
 

@@ -78,9 +78,44 @@
       "screenWidthDp": 0,
       "systemFont": 0
     },
+    "feature/autonomous/src/main/java/com/fot/feature/autonomous/InstitutionalAnalyticsPanels.kt": {
+      "sp": 0,
+      "dp": 27,
+      "color": 0,
+      "screenWidthDp": 0,
+      "systemFont": 0
+    },
+    "feature/autonomous/src/main/java/com/fot/feature/autonomous/InstitutionalChartStage.kt": {
+      "sp": 0,
+      "dp": 17,
+      "color": 0,
+      "screenWidthDp": 0,
+      "systemFont": 0
+    },
+    "feature/autonomous/src/main/java/com/fot/feature/autonomous/InstitutionalMarketPanels.kt": {
+      "sp": 0,
+      "dp": 6,
+      "color": 0,
+      "screenWidthDp": 0,
+      "systemFont": 0
+    },
+    "feature/autonomous/src/main/java/com/fot/feature/autonomous/InstitutionalResearchPanels.kt": {
+      "sp": 0,
+      "dp": 20,
+      "color": 0,
+      "screenWidthDp": 0,
+      "systemFont": 0
+    },
+    "feature/autonomous/src/main/java/com/fot/feature/autonomous/InstitutionalTerminalChrome.kt": {
+      "sp": 0,
+      "dp": 60,
+      "color": 0,
+      "screenWidthDp": 0,
+      "systemFont": 0
+    },
     "feature/autonomous/src/main/java/com/fot/feature/autonomous/InstitutionalTerminalScreen.kt": {
       "sp": 0,
-      "dp": 157,
+      "dp": 21,
       "color": 0,
       "screenWidthDp": 0,
       "systemFont": 0
@@ -211,9 +246,16 @@
       "screenWidthDp": 0,
       "systemFont": 0
     },
+    "feature/workspace/src/main/java/com/fot/feature/workspace/terminal/ChartTerminalBody.kt": {
+      "sp": 0,
+      "dp": 24,
+      "color": 0,
+      "screenWidthDp": 0,
+      "systemFont": 0
+    },
     "feature/workspace/src/main/java/com/fot/feature/workspace/terminal/ChartTerminalScreen.kt": {
       "sp": 0,
-      "dp": 52,
+      "dp": 28,
       "color": 0,
       "screenWidthDp": 0,
       "systemFont": 0
@@ -227,7 +269,14 @@
     },
     "feature/workspace/src/main/java/com/fot/feature/workspace/terminal/TerminalPanels.kt": {
       "sp": 0,
-      "dp": 46,
+      "dp": 26,
+      "color": 0,
+      "screenWidthDp": 0,
+      "systemFont": 0
+    },
+    "feature/workspace/src/main/java/com/fot/feature/workspace/terminal/TerminalPanelsExtra.kt": {
+      "sp": 0,
+      "dp": 20,
       "color": 0,
       "screenWidthDp": 0,
       "systemFont": 0

@@ -30,13 +30,20 @@ class N01DestinationRegistryTest {
 
     @Test fun every_nav_host_route_resolves_to_a_destination_or_the_more_hub() {
         val routes = navHostRoutes()
-        assertEquals("NavHost declares 31 routes (05 §3 / N01 acceptance 2)", 31, routes.size)
+        // V5 N03: two route templates were added, `terminal/{workspace}` (Unified Terminal workspaces) and
+        // `quant-os/{section}`, so the NavHost declares 33 routes (was 31).
+        assertEquals("NavHost declares 33 routes (05 §3 / N01 acceptance 2, plus the two N03 templates)", 33, routes.size)
         assertEquals(routes.size, routes.toSet().size)
         routes.forEach { route ->
             val res = FotDestinations.resolveRoute(route)
             assertTrue("$route -> $res", res is RouteResolution.Resolved || res is RouteResolution.Hub)
         }
-        assertEquals(FotDestinations.knownRoutes, routes.toSet())
+        // V5 N03: the catalog's `terminal/<workspace>` destination routes are served by the NavHost's
+        // `terminal/{workspace}` template rather than declared one by one; every other route is declared as is.
+        val workspaceRoutes = FotDestinations.knownRoutes.filter { it.startsWith(FotDestinations.TERMINAL_WORKSPACE_PREFIX) && '{' !in it }.toSet()
+        assertEquals(7, workspaceRoutes.size)
+        assertTrue("terminal/{workspace}" in routes)
+        assertEquals(FotDestinations.knownRoutes - workspaceRoutes, routes.toSet())
     }
 
     @Test fun all_25_legacy_screen_ids_resolve() {

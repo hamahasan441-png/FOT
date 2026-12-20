@@ -106,7 +106,9 @@ class N04CommandPaletteTest {
             rule.onNodeWithTag("fot_command_search").performTextReplacement(d.title)
             rule.onNodeWithTag("fot_command_go:${d.id}").performClick()
             rule.waitForIdle()
-            assertEquals("palette reaches ${d.id}", d.route, route())
+            // V5 N03: `terminal/<workspace>` routes select the workspace and land on the one terminal route.
+            val expected = if (d.route!!.startsWith(FotDestinations.TERMINAL_WORKSPACE_PREFIX)) "terminal" else d.route
+            assertEquals("palette reaches ${d.id}", expected, route())
         }
     }
 
