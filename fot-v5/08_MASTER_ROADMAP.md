@@ -18,7 +18,7 @@ Legend: **Deps** = packages that must be merged first. **Gate** = owner decision
 
 | ID | Package | Deps | Gate | Size |
 |---|---|---|---|---|
-| G01 | Visual regression gate: Roborazzi *verify* in CI with committed baselines; device-matrix qualifiers (360, 412, landscape, 673 foldable, 840, 1280, 1920 windows; 1.0/1.3/2.0 font scale) | — | — | M |
+| G01 | (**Retired 2026-12-20, V5-DEC-08**: the owner had the screenshot tests and baselines removed.) Visual regression gate: Roborazzi *verify* in CI with committed baselines; device-matrix qualifiers (360, 412, landscape, 673 foldable, 840, 1280, 1920 windows; 1.0/1.3/2.0 font scale) | — | — | M |
 | G02 | Performance harness: `:benchmark` Macrobenchmark module, JankStats in debug, baseline-profile generator, chart frame-time and memory probes; emulator results labelled non-acceptance | — | V5-DEC-05 for device runs | M |
 | G03 | Static enforcement: lint on all modules; design-token guard (no new literal `.sp`, `Color(0x`, `screenWidthDp` in `feature/*`) with a shrinking allowlist baseline; CI triggers for all branches | D01 | — | S |
 

@@ -73,6 +73,15 @@ The 20 D13 decisions from Phase 1 (`fot-p1/registers/decision_register.json`) re
 - **Blocks:** R07 policy content (the mechanism ships with "owner-only, no change to today's allowlist").
 - **Proceeds without it:** R07 mechanism, W03.
 
+### V5-DEC-08 — Screenshot tests
+
+- **Status:** **DECIDED** — 2026-12-20. Owner instruction: no screenshot work, and remove the screenshot tests ("i dont want screnschot remove this test").
+- **Effect:**
+  - Removed the Roborazzi screenshot tests (`*ScreenshotsTest.kt`, `ScreenshotMatrix.kt`, `ScreenshotSupport.kt`), the 809 committed baselines under `app/src/test/screenshots/`, the Roborazzi Gradle plugin and dependencies, and the CI verify/record steps and the `record_baselines` dispatch input.
+  - The G01 visual-regression gate (`08`, `10 §1`, `10 §2.1`) is therefore retired. Visual acceptance items in later prompts ("baselines", "before/after") are not produced.
+  - Behaviour, layout and accessibility stay covered by the Robolectric UI tests (semantics, test tags, measured chrome).
+  - The documentation images under `fot-p2*/visual`, `fot-v3`/`fot-v4` `visual/` that the phase scans check are kept; they are not tests.
+
 ## 2. Phase 1 D13 decisions touched by V5 (all remain UNDECIDED)
 
 | D13 | Title | V5 packages that touch it | How the package stays neutral |

@@ -129,7 +129,7 @@ The split moves code only; it changes no behaviour.
 - **Lint:** `lintDebug` on `feature:autonomous`, `feature:workspace` and `app` gave 0 errors. The lint summary is unchanged at 0 errors, 38 warnings, 23 hints.
 
 ## 5. Visual evidence
-At the owner's instruction (no screenshot work), the per-workspace baselines at Compact, Medium, Expanded and Large, and the V-04 and V-09 before/after images, were not produced. Existing G01 baselines that show the terminal route can change: the terminal now carries the strip or selector, and the P2 routes open the terminal. Those are re-recorded by the CI `record_baselines` run when CI shows a diff, and committed separately.
+At the owner's instruction, no screenshot work was done: no per-workspace baselines and no V-04/V-09 before/after images. The owner then had the Roborazzi screenshot tests and their baselines removed altogether (V5-DEC-08). On this PR the only failing CI step had been "Verify rendered screenshots (Roborazzi)", which failed because the terminal route now looks different. That step no longer exists.
 
 ## 6. Performance evidence
 - **Not measured.** The G02 terminal journey (prompt §11) was not run in this container (§8.4).
@@ -164,7 +164,7 @@ All PASS:
 6. **Retired P2 screens.**
    - The P2 `WorkspaceScreen`, `ChartScreen` and `MarketWatchScreen` composables remain in their modules, with their own tests, but no route opens them.
    - The "Open P2 Trade Planning screen" button was removed from the terminal's Trade Planning panel, because its target route now reopens the panel itself.
-7. **No baselines or before/after images** (§5).
+7. **No baselines or before/after images** (§5). The screenshot tests were removed at the owner's request (V5-DEC-08).
 
 ## 9. Honesty statement
 - No live execution, broker or network path was added. The paper-ticket gate is unchanged.

@@ -57,7 +57,7 @@ REQUIRED_FILES = [
     f"{FEATURE}/V4QuantScreens.kt",
     V4_TEST,
     "app/src/test/java/com/fot/app/V4IntelligenceTest.kt",
-    "app/src/test/java/com/fot/app/V4ScreenshotsTest.kt",
+    # V5: V4ScreenshotsTest.kt was removed with every Roborazzi screenshot test at the owner's request (2026-12-20).
     "tools/phase24/scan_phase24.py",
     "tools/phase24/verify_artifacts.py",
 ]
