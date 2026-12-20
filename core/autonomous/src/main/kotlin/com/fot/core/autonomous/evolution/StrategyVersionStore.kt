@@ -188,15 +188,25 @@ class StrategyVersionStore(
         rollbacks.forEach { r -> r.confirmation?.let { consumedTokens += it.tokenId } }
     }
 
+    // V5 R07: promote and rollback run on a background dispatcher while the UI reads; every public read and
+    // write takes the store lock so a reader never sees a new active pointer without its rollback record.
+    @Synchronized
     fun all(): List<StrategyVersionRecord> = versions.values.toList()
+    @Synchronized
     fun find(versionId: String): StrategyVersionRecord? = versions[versionId]
+    @Synchronized
     fun versionsForStrategy(strategyId: String): List<StrategyVersionRecord> = versions.values.filter { it.strategyId == strategyId }
+    @Synchronized
     fun activeVersion(strategyId: String): StrategyVersionRecord? = activeByStrategy[strategyId]?.let { versions[it] }
+    @Synchronized
     fun activeVersionId(strategyId: String): String? = activeByStrategy[strategyId]
+    @Synchronized
     fun rollbackHistory(): List<RollbackRecord> = rollbacks.toList()
+    @Synchronized
     fun promotedVersions(): List<StrategyVersionRecord> = versions.values.filter { it.state == PromotionState.PROMOTED }
 
     /** Creates a new immutable DRAFT version. Existing version ids can never be overwritten. */
+    @Synchronized
     fun createDraftVersion(
         definition: StrategyDefinition,
         reasonForModification: String,
@@ -251,6 +261,7 @@ class StrategyVersionStore(
     }
 
     /** DRAFT -> CANDIDATE. */
+    @Synchronized
     fun submitCandidate(versionId: String, nowMs: Long = clock()): VersionStoreResult {
         val v = versions[versionId] ?: return notFound(versionId)
         if (v.state != PromotionState.DRAFT) return VersionStoreResult.Error("INVALID_STATE", "submitCandidate requires DRAFT, current is ${v.state}")
@@ -258,22 +269,27 @@ class StrategyVersionStore(
     }
 
     /** CANDIDATE -> BACKTESTED with a passed BACKTEST evidence reference. */
+    @Synchronized
     fun recordBacktest(versionId: String, evidence: EvidenceRef, nowMs: Long = clock()): VersionStoreResult =
         recordStageEvidence(versionId, PromotionState.CANDIDATE, PromotionState.BACKTESTED, evidence, "BACKTEST", acceptableVerdicts = null, nowMs)
 
     /** BACKTESTED -> WALK_FORWARD_VALIDATED with a research-supported walk-forward evidence reference. */
+    @Synchronized
     fun recordWalkForward(versionId: String, evidence: EvidenceRef, nowMs: Long = clock()): VersionStoreResult =
         recordStageEvidence(versionId, PromotionState.BACKTESTED, PromotionState.WALK_FORWARD_VALIDATED, evidence, "WALK_FORWARD", acceptableVerdicts = setOf("RESEARCH_SUPPORTED"), nowMs)
 
     /** WALK_FORWARD_VALIDATED -> OUT_OF_SAMPLE_VALIDATED with passed OOS evidence. */
+    @Synchronized
     fun recordOutOfSample(versionId: String, evidence: EvidenceRef, nowMs: Long = clock()): VersionStoreResult =
         recordStageEvidence(versionId, PromotionState.WALK_FORWARD_VALIDATED, PromotionState.OUT_OF_SAMPLE_VALIDATED, evidence, "OUT_OF_SAMPLE", acceptableVerdicts = setOf("PASSED", "RESEARCH_SUPPORTED"), nowMs)
 
     /** OUT_OF_SAMPLE_VALIDATED -> PAPER_FORWARD_TESTED with passed simulated paper-forward evidence. */
+    @Synchronized
     fun recordPaperForward(versionId: String, evidence: EvidenceRef, nowMs: Long = clock()): VersionStoreResult =
         recordStageEvidence(versionId, PromotionState.OUT_OF_SAMPLE_VALIDATED, PromotionState.PAPER_FORWARD_TESTED, evidence, "PAPER_FORWARD", acceptableVerdicts = setOf("PASSED"), nowMs)
 
     /** Adds passed deterministic risk-review evidence; state stays PAPER_FORWARD_TESTED. */
+    @Synchronized
     fun recordRiskReview(versionId: String, evidence: EvidenceRef, nowMs: Long = clock()): VersionStoreResult {
         val v = versions[versionId] ?: return notFound(versionId)
         if (v.state != PromotionState.PAPER_FORWARD_TESTED) return VersionStoreResult.Error("INVALID_STATE", "Risk review requires PAPER_FORWARD_TESTED, current is ${v.state}")
@@ -293,6 +309,7 @@ class StrategyVersionStore(
     }
 
     /** Adds passed adversarial critic evidence; state stays PAPER_FORWARD_TESTED. A rejected critic blocks approval. */
+    @Synchronized
     fun recordCriticReview(versionId: String, evidence: EvidenceRef, nowMs: Long = clock()): VersionStoreResult {
         val v = versions[versionId] ?: return notFound(versionId)
         if (v.state != PromotionState.PAPER_FORWARD_TESTED) return VersionStoreResult.Error("INVALID_STATE", "Critic review requires PAPER_FORWARD_TESTED, current is ${v.state}")
@@ -317,6 +334,7 @@ class StrategyVersionStore(
      * BACKTEST, WALK_FORWARD, OUT_OF_SAMPLE, PAPER_FORWARD, RISK_VALIDATION and CRITIC_REVIEW evidence.
      * This records approval only; it does not promote.
      */
+    @Synchronized
     fun submitForHumanApproval(versionId: String, approval: OwnerApproval, nowMs: Long = clock()): VersionStoreResult {
         val v = versions[versionId] ?: return notFound(versionId)
         if (v.state != PromotionState.PAPER_FORWARD_TESTED) return VersionStoreResult.Error("INVALID_STATE", "Human approval requires PAPER_FORWARD_TESTED, current is ${v.state}")
@@ -426,6 +444,7 @@ class StrategyVersionStore(
     }
 
     /** Archives a non-active version without deleting it or changing active strategy pointers. */
+    @Synchronized
     fun archiveVersion(versionId: String, reason: String, nowMs: Long = clock()): VersionStoreResult {
         val v = versions[versionId] ?: return notFound(versionId)
         if (reason.isBlank()) return VersionStoreResult.Error("REASON_REQUIRED", "Archiving requires a reason")
@@ -442,10 +461,12 @@ class StrategyVersionStore(
     }
 
     /** Rejects a candidate. The active strategy pointer is never changed. */
+    @Synchronized
     fun rejectVersion(versionId: String, reason: String, nowMs: Long = clock()): VersionStoreResult =
         terminateBeforePromotion(versionId, PromotionState.REJECTED, reason, nowMs)
 
     /** Quarantines a candidate that failed validation. The active strategy pointer is never changed. */
+    @Synchronized
     fun quarantineVersion(versionId: String, reason: String, nowMs: Long = clock()): VersionStoreResult =
         terminateBeforePromotion(versionId, PromotionState.QUARANTINED, reason, nowMs)
 
@@ -488,6 +509,7 @@ class StrategyVersionStore(
      * Builds a PROMOTED strategy definition snapshot from the recorded evidence and approval.
      * It passes [StrategyValidator.canPromote] checks; the original definition is never mutated.
      */
+    @Synchronized
     fun promotedDefinitionSnapshot(versionId: String): StrategyDefinition? {
         val v = versions[versionId] ?: return null
         if (v.state != PromotionState.PROMOTED) return null
@@ -511,6 +533,7 @@ class StrategyVersionStore(
         )
     }
 
+    @Synchronized
     fun verifyIntegrity(): List<String> {
         val errors = ArrayList<String>()
         versions.values.forEach { v ->

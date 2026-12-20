@@ -131,6 +131,8 @@ Lint: `lintDebug` was re-run on `app`, `feature:workspace` and `feature:autonomo
 5. **No OOS baseline is written automatically.** `attachResearchMetadata` exists and is tested, but no R04 run writes it yet. Until it does, the monitor shows INACTIVE with "No OOS baseline" for every version, as the prompt requires.
 6. **Policy thresholds are provisional.** `fot-degradation-policy-0.1-PROVISIONAL` values are defaults, not calibrated.
 
+7. **CI caught a read race; the store is now fully synchronized.** The first PR run failed `R07GovernanceUiTest` once: the test read the rollback history while the background action was still between setting the active pointer and appending the record, because the store's readers took no lock. Every public read and write of `StrategyVersionStore` is now `@Synchronized` (the lock is re-entrant), so a reader sees both changes or neither. The test also waits for the whole action. Re-run here: core:autonomous, the R07 suites and the P22 suites 206/0, and `R07GovernanceUiTest` three times in a row 3/0.
+
 ## 9. Honesty statement
 - No automatic strategy change of any kind: the monitor only reports, and a review creates a draft.
 - Promotion and rollback need a person: a typed phrase or two confirmed steps, a single-use token bound to the target, and a reason for rollback.

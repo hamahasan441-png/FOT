@@ -117,7 +117,9 @@ class R07GovernanceUiTest {
         // Step one alone changes nothing.
         assertEquals(v2, c.versionStore.activeVersionId(strategyId))
         tap("governance_rollback_confirm")
-        rule.waitUntil(5_000) { c.versionStore.activeVersionId(strategyId) == v1 }
+        // The confirm runs on a background dispatcher; wait for the whole action (store write, then the
+        // controller clearing the pending confirmation) before reading its results.
+        rule.waitUntil(5_000) { c.versionStore.activeVersionId(strategyId) == v1 && c.pendingConfirmation == null }
 
         val record = c.versionStore.rollbackHistory().last()
         assertEquals(v1, record.toVersionId)
@@ -155,7 +157,7 @@ class R07GovernanceUiTest {
         rule.waitUntil(5_000) { exists("governance_confirm_panel") }
         rule.onNodeWithTag("governance_phrase").performTextInput("PROMOTE")
         rule.onNodeWithTag("governance_promote_confirm").assertIsEnabled(); tap("governance_promote_confirm")
-        rule.waitUntil(5_000) { c.versionStore.activeVersionId(strategyId) == id }
+        rule.waitUntil(5_000) { c.versionStore.activeVersionId(strategyId) == id && c.pendingConfirmation == null }
         val confirmation = c.versionStore.find(id)!!.confirmations.single()
         assertEquals(ConfirmationPurpose.PROMOTE, confirmation.purpose)
         assertEquals("local-user", confirmation.actorLabel)
