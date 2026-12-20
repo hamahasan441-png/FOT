@@ -23,6 +23,8 @@ sealed interface FotCommandAction {
     data class OpenRunCard(val runId: String) : FotCommandAction
     data object OpenSettings : FotCommandAction
     data object ShowShortcuts : FotCommandAction
+    /** V5 N05: open the layout menu (save, apply, reset) of the group on screen. */
+    data object OpenLayouts : FotCommandAction
 }
 
 data class FotCommand(
@@ -123,6 +125,7 @@ object FotCommandCatalog {
         }
         out.add(FotCommand("action:backtest", "Run backtest on current chart", "Research", FotCommandAction.RunBacktest, keywords = listOf("simulate", "test", "research")))
         out.add(FotCommand("action:settings", "Open settings", "System", FotCommandAction.OpenSettings, keywords = listOf("preferences", "configuration")))
+        out.add(FotCommand("action:layouts", "Layouts: save, apply or reset", "System", FotCommandAction.OpenLayouts, keywords = listOf("layout", "workspace", "save", "reset", "restore")))
         out.add(FotCommand("action:shortcuts", "Show keyboard shortcuts", "System", FotCommandAction.ShowShortcuts, keywords = listOf("keys", "help"), shortcut = FotShortcuts.SHORTCUTS))
         return out
     }

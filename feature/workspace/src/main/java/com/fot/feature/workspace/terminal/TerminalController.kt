@@ -60,6 +60,9 @@ import com.fot.core.strategy.model.TargetRule
 import com.fot.core.strategy.smc.SmcDetector
 import com.fot.core.strategy.smc.SmcEvidence
 import com.fot.core.strategy.walkforward.WalkForwardReport
+import com.fot.core.model.layout.LayoutParticipant
+import com.fot.core.model.layout.LayoutStore
+import com.fot.core.model.shell.FotNavGroup
 import java.io.File
 
 data class UiBacktest(val strategy: StrategyDefinition, val report: BacktestReport, val timeframeLabel: String, val symbol: String)
@@ -90,15 +93,28 @@ class TerminalController(
     initialMode: ChartMode? = null,
     private val nowMs: () -> Long = { SyntheticFixtures.AS_OF_EPOCH_MS },
     private val persist: Boolean = true,
+    private val layoutStore: LayoutStore? = if (persist) LayoutStore.shared(LayoutStore.fileIn(filesDir)) else null,
 ) {
     val templateRepo: ChartTemplateRepository = ChartTemplateRepository(File(filesDir, "chart_templates.json"), nowMs)
-    val sessionStore: TerminalSessionStore = TerminalSessionStore(File(filesDir, "terminal_session.json"))
+    // V5 N05: the session lives in the layout store's `terminal` section; `terminal_session.json` is imported once.
+    val sessionStore: TerminalSessionStore = terminalSessionStore(filesDir, layoutStore)
     val drawingStore: FileDrawingStore = FileDrawingStore(File(filesDir, "drawings.json"))
     val marketData: MarketDataService = MarketDataService()
     val intelligenceEngine: DeterministicIntelligenceEngine = DeterministicIntelligenceEngine()
-    val sessionWarning: String? get() = sessionStore.lastLoadWarning ?: templateRepo.lastLoadWarning
+    val sessionWarning: String? get() = sessionStore.lastLoadWarning ?: restoreWarning ?: templateRepo.lastLoadWarning
 
-    private val loadedSession: TerminalSession? = sessionStore.loadSession()
+    /** V5 N05: set when a restored session named an instrument this build does not have (it falls back to the default). */
+    var restoreWarning: String? = null
+        private set
+
+    private val loadedSession: TerminalSession? = sessionStore.loadSession()?.let { restored ->
+        val known = SyntheticFixtures.instruments.map { it.id.value }.toSet()
+        val missing = restored.state.panes.map { it.instrumentId }.filter { it !in known }.distinct()
+        if (missing.isEmpty()) restored else {
+            restoreWarning = "Saved instrument ${missing.joinToString()} is not available; ${initialInstrument.symbol} is shown instead."
+            restored.copy(state = restored.state.copy(panes = restored.state.panes.map { if (it.instrumentId in known) it else it.copy(instrumentId = initialInstrument.id.value) }))
+        }
+    }?.let { it.copy(workspace = it.workspace?.let(::clampWorkspace)) }
     private val startTemplate: ChartTemplate = templateRepo.defaultTemplate()
 
     var state: ChartState by mutableStateOf(computeInitialState(initialInstrument, initialTimeframe, initialMode))
@@ -176,19 +192,51 @@ class TerminalController(
         return if (initialMode == null) withSymbol else withSymbol.copy(mode = initialMode)
     }
 
+    init {
+        layoutStore?.register(layoutParticipant())
+    }
+
+    /**
+     * V5 N05: named layouts and "Reset layout" for the Trade group. A layout is the whole terminal
+     * session (panes, instruments, timeframes, layers, panels, replay position). Reset applies the
+     * default template and keeps the active instrument and timeframe.
+     */
+    private fun layoutParticipant() = object : LayoutParticipant {
+        override val owner = TERMINAL_LAYOUT_OWNER
+        override val group = FotNavGroup.TRADE.name
+        override fun capture(): Map<String, String> = mapOf(TERMINAL_SESSION_KEY to sessionStore.encode(currentSession()))
+        override fun apply(values: Map<String, String>) {
+            val text = values[TERMINAL_SESSION_KEY] ?: return
+            val session = TerminalSessionStore(read = { text }, write = { false }).loadSession() ?: return
+            state = session.state
+            session.layers?.let { layers = it }
+            session.workspace?.let { workspace = clampWorkspace(it) }
+            session.visual?.let { visual = it }
+            clearViewState()
+            persistSession()
+        }
+        override fun reset() {
+            val pane = state.activePane()
+            applyTemplate(templateRepo.defaultTemplate())
+            updateActivePane(instrumentId = pane.instrumentId, timeframeLabel = pane.timeframeLabel)
+        }
+    }
+
+    private fun clearViewState() {
+        independentCrosshair = null
+        viewports.clear()
+        viewportTotals.clear()
+        viewportRevision++
+        templatesRevision++
+    }
+
+    private fun currentSession() = TerminalSession(state = state, layers = layers, workspace = workspace, visual = visual, savedAtEpochMs = nowMs())
+
     // ------------------------------------------------------------------ session / state
 
     private fun persistSession() {
         if (!persist) return
-        sessionStore.saveSession(
-            TerminalSession(
-                state = state,
-                layers = layers,
-                workspace = workspace,
-                visual = visual,
-                savedAtEpochMs = nowMs(),
-            ),
-        )
+        sessionStore.saveSession(currentSession())
     }
 
     fun templateName(): String {
@@ -645,11 +693,7 @@ class TerminalController(
         workspace = template.workspace
         layers = template.layers
         visual = template.visual
-        independentCrosshair = null
-        viewports.clear()
-        viewportTotals.clear()
-        viewportRevision++
-        templatesRevision++
+        clearViewState()
         persistSession()
     }
 
@@ -850,4 +894,36 @@ fun chartLayerForAi(layer: AiLayer): String = when (layer) {
     AiLayer.LIQUIDITY_TARGETS -> ChartLayers.AI_LIQUIDITY_TARGETS
     AiLayer.PATTERNS -> ChartLayers.AI_PATTERNS
     AiLayer.EVIDENCE_MARKERS, AiLayer.CONFIDENCE -> ChartLayers.AI_EVIDENCE_MARKERS
+}
+
+/** V5 N05: the terminal's section in the layout store, and its one key. */
+const val TERMINAL_LAYOUT_OWNER = "terminal"
+const val TERMINAL_SESSION_KEY = "session"
+
+/** V5 N05: saved panel widths are clamped on restore, so a damaged or hand-edited value cannot squeeze the chart. */
+internal fun clampWorkspace(w: WorkspaceLayoutSettings): WorkspaceLayoutSettings =
+    w.copy(leftWidthDp = w.leftWidthDp.coerceIn(SIDE_PANEL_MIN_DP, LEFT_PANEL_MAX_DP), rightWidthDp = w.rightWidthDp.coerceIn(SIDE_PANEL_MIN_DP, RIGHT_PANEL_MAX_DP))
+
+internal const val SIDE_PANEL_MIN_DP = 160
+internal const val LEFT_PANEL_MAX_DP = 420
+internal const val RIGHT_PANEL_MAX_DP = 520
+
+/**
+ * V5 N05: the session store for [filesDir]. With a layout store, the P2.1 `terminal_session.json` is
+ * imported once into the `terminal` section (the file is kept as `.migrated-bak`); without one (no
+ * persistence) the P2.1 file is read as before.
+ */
+internal fun terminalSessionStore(filesDir: File, store: LayoutStore?): TerminalSessionStore {
+    val legacy = File(filesDir, "terminal_session.json")
+    if (store == null) return TerminalSessionStore(legacy)
+    if (store.section(TERMINAL_LAYOUT_OWNER) == null && legacy.isFile && legacy.length() <= LayoutStore.MAX_VALUE_CHARS) {
+        runCatching { legacy.readText() }.getOrNull()?.let { text ->
+            store.migrateLegacy(TERMINAL_LAYOUT_OWNER, legacy, mapOf(TERMINAL_SESSION_KEY to text), presets = 0)
+        }
+    }
+    return TerminalSessionStore(
+        // A read-only store (newer schema on disk) falls back to the P2.1 file if it is still there.
+        read = { store.section(TERMINAL_LAYOUT_OWNER)?.get(TERMINAL_SESSION_KEY) ?: legacy.takeIf { it.isFile }?.readText() },
+        write = { text -> store.putSection(TERMINAL_LAYOUT_OWNER, mapOf(TERMINAL_SESSION_KEY to text)) },
+    )
 }

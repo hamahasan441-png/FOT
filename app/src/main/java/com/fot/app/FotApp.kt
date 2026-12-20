@@ -42,6 +42,8 @@ import com.fot.core.designsystem.components.FotToastHost
 import com.fot.core.designsystem.components.FotToastQueue
 import com.fot.core.designsystem.components.FotTone
 import com.fot.core.model.FotDestinations
+import com.fot.core.model.RouteResolution
+import com.fot.core.model.layout.LayoutStore
 import com.fot.core.model.command.FotCommand
 import com.fot.core.model.command.FotCommandAction
 import com.fot.core.model.command.FotCommandCatalog
@@ -105,6 +107,31 @@ import java.io.File
 
 private const val TERMINAL_ROUTE = "terminal"
 
+/** V5 N05: routes that only redirect to the terminal; they are never recorded as the last route. */
+private val REDIRECT_ROUTES = setOf("terminal/{workspace}", "institutional-terminal", "workspace", "chart", "market-watch")
+
+/** V5 N05: fills a route template's `{name}` placeholders from the back-stack entry's arguments. */
+internal fun concreteRoute(template: String?, args: android.os.Bundle?): String? {
+    if (template == null || '{' !in template) return template
+    var missing = false
+    val filled = Regex("\\{([^}]+)\\}").replace(template) { m -> args?.getString(m.groupValues[1]) ?: run { missing = true; "" } }
+    return if (missing) null else filled
+}
+
+/**
+ * V5 N05: a saved route is restored only when the catalog knows it (a destination, an alias the
+ * graph serves, or the More hub) and it is not a terminal redirect. Anything else, including an
+ * unknown route from an older or newer build, opens the terminal as before.
+ */
+internal fun isRestorableRoute(route: String?): Boolean {
+    if (route == null || route == TERMINAL_ROUTE || '{' in route || route in REDIRECT_ROUTES) return false
+    if (route.startsWith(FotDestinations.TERMINAL_WORKSPACE_PREFIX)) return false
+    return when (FotDestinations.resolveRoute(route)) {
+        is RouteResolution.Resolved, is RouteResolution.Hub -> true
+        else -> false
+    }
+}
+
 /**
  * Root FOT shell: theme, responsive navigation (bottom bar on compact width, 72dp rail on
  * medium/expanded), and all 25 canonical screens plus the More hub. Device priority (D13-13)
@@ -128,6 +155,8 @@ fun FotApp(
     FotTheme(appearance = appearance) {
         val backStackEntry by navController.currentBackStackEntryAsState()
         val currentRoute = backStackEntry?.destination?.route
+        // V5 N05: the route with its arguments filled in (`signals/SIG-1`, not `signals/{signalId}`).
+        val concreteRoute = backStackEntry?.let { entry -> concreteRoute(entry.destination.route, entry.arguments) }
         val prefs = uiState.preferences
 
         var instrumentSymbol by rememberSaveable { mutableStateOf(prefs.defaultInstrumentId) }
@@ -138,10 +167,13 @@ fun FotApp(
         val instrument = SyntheticFixtures.instruments.firstOrNull { it.symbol == instrumentSymbol } ?: SyntheticFixtures.defaultInstrument
         val timeframe = Timeframe.entries.firstOrNull { it.label == timeframeLabel } ?: Timeframe.H1
         val appContext = LocalContext.current.applicationContext
-        // P2.1 chart-first controller: templates, drawings and session persist under files/fot/.
+        // V5 N05: the one layout store (files/fot/layout/layout_store.json), shared by the shell and both terminals.
+        val layoutStore = remember { LayoutStore.shared(LayoutStore.fileIn(File(appContext.filesDir, "fot"))) }
+        // P2.1 chart-first controller: templates and drawings persist under files/fot/; the session in the layout store.
         val terminalController = remember {
             TerminalController(
                 filesDir = File(appContext.filesDir, "fot"),
+                layoutStore = layoutStore,
                 initialInstrument = SyntheticFixtures.instruments.firstOrNull { it.id.value == prefs.defaultInstrumentId } ?: SyntheticFixtures.defaultInstrument,
                 initialTimeframe = Timeframe.entries.firstOrNull { it.label == prefs.defaultTimeframe } ?: Timeframe.H1,
             )
@@ -153,7 +185,7 @@ fun FotApp(
         }
         // P2.3.1 institutional terminal preferences persist in their own p2_3_1 file.
         val institutionalController = remember {
-            InstitutionalTerminalController(filesDir = File(appContext.filesDir, "fot"), terminal = terminalController)
+            InstitutionalTerminalController(filesDir = File(appContext.filesDir, "fot"), terminal = terminalController, layoutStore = layoutStore)
         }
 
         // V5 N04: command palette, shortcuts sheet and recents (bounded to 20, files/fot/command_recents.txt).
@@ -247,6 +279,19 @@ fun FotApp(
                     }
                 }
 
+                // V5 N05: one layout menu state for the top-bar icon (Medium+), the palette command (every width)
+                // and the prompts drawn at the root.
+                val layoutMenuState = remember { LayoutMenuState() }
+                val layoutContext = FotNavGroups.groupFor(currentRoute)?.takeIf { it != FotNavGroup.MORE }?.let { group ->
+                    LayoutMenuContext(
+                        store = layoutStore,
+                        group = group,
+                        currentRoute = concreteRoute,
+                        onNavigate = { route -> if (route == TERMINAL_ROUTE) goTerminal() else openRoute(route) },
+                        onMessage = { text, tone -> toasts.show(text, tone) },
+                    )
+                }
+
                 // V5 N04: typed command execution. Routes come from the catalog, never from typed text.
                 // Returns null on success or the reason it failed (the palette then stays open).
                 fun executeCommand(command: FotCommand): String? = when (val action = command.action) {
@@ -301,6 +346,7 @@ fun FotApp(
                     }
                     FotCommandAction.OpenSettings -> { navController.navigate("settings") { launchSingleTop = true }; null }
                     FotCommandAction.ShowShortcuts -> { commandCenter.openShortcuts(); null }
+                    FotCommandAction.OpenLayouts -> if (layoutContext == null) "This page has no layouts" else { layoutMenuState.open = true; null }
                 }
 
                 Column(modifier = Modifier.fillMaxSize()) {
@@ -311,6 +357,9 @@ fun FotApp(
                     onSearch = commandCenter::openPalette,
                     onNotifications = { openRoute("alerts") },
                     onSettings = { openRoute("settings") },
+                    // V5 N05: the layout menu of the group on screen (none for More and unknown routes). Medium+ only:
+                    // the Compact top bar has no room for another icon (N02 chrome budget), so Compact opens it from the palette.
+                    layoutMenu = if (showRail) layoutContext?.let { ctx -> { LayoutMenu(layoutMenuState, ctx, showTrigger = true) } } else null,
                 )
                 Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
                     if (showRail) {
@@ -319,6 +368,10 @@ fun FotApp(
                     Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
                         FotBreadcrumbs(FotNavGroups.breadcrumbs(currentRoute), onNavigate = openRoute)
                         Box(modifier = Modifier.weight(1f).fillMaxWidth().testTag("fot_shell_content")) {
+                            // V5 N05: Compact anchors the palette-opened layout menu at the content's top end.
+                            if (!showRail && layoutContext != null) {
+                                Box(Modifier.align(Alignment.TopEnd)) { LayoutMenu(layoutMenuState, layoutContext, showTrigger = false) }
+                            }
                             NavHost(navController = navController, startDestination = TERMINAL_ROUTE, modifier = Modifier.fillMaxSize()) {
                                 // V5 N03: the one Unified Terminal route. Advanced Chart is the shell B chart terminal.
                                 composable(TERMINAL_ROUTE) {
@@ -565,6 +618,34 @@ fun FotApp(
                         }
                     }
                 }
+                // V5 N05: restore the last route once per launch (after the graph is set), then record each route.
+                var layoutRestored by rememberSaveable { mutableStateOf(false) }
+                LaunchedEffect(Unit) {
+                    if (!layoutRestored) {
+                        layoutRestored = true
+                        val last = layoutStore.session().route
+                        if (isRestorableRoute(last) && navController.currentDestination?.route == TERMINAL_ROUTE) {
+                            // A catalog route the graph does not serve stays on the terminal instead of failing.
+                            runCatching {
+                                navController.navigate(last!!) {
+                                    popUpTo(TERMINAL_ROUTE) { inclusive = false }
+                                    launchSingleTop = true
+                                }
+                            }
+                        }
+                    }
+                }
+                LaunchedEffect(concreteRoute, layoutRestored) {
+                    if (layoutRestored && concreteRoute != null && currentRoute !in REDIRECT_ROUTES) {
+                        layoutStore.updateSession(concreteRoute, FotNavGroups.groupFor(concreteRoute)?.name)
+                    }
+                }
+                layoutStore.notice?.let { notice ->
+                    LaunchedEffect(notice) {
+                        toasts.show(notice, FotTone.WARNING)
+                        layoutStore.dismissNotice()
+                    }
+                }
                 ShellStatusBar(source = shellStatus, compact = !showRail, onRisk = { openRoute("risk") })
                 if (!showRail) {
                     ShellBottomBar(source = shellStatus, selected = selectedGroup, onSelect = navigateGroup)
@@ -576,6 +657,7 @@ fun FotApp(
                     execute = ::executeCommand,
                     onFailure = { reason -> toasts.show(reason, FotTone.WARNING) },
                 )
+                LayoutPrompts(layoutMenuState, layoutContext)
                 FotToastHost(toasts, Modifier.align(Alignment.BottomCenter))
                 LaunchedEffect(Unit) { runCatching { rootFocus.requestFocus() } }
             }
@@ -594,6 +676,7 @@ private fun ShellTopBar(
     onSearch: () -> Unit,
     onNotifications: () -> Unit,
     onSettings: () -> Unit,
+    layoutMenu: (@Composable () -> Unit)? = null,
 ) {
     val status = source.status.value
     FotTopBar(
@@ -607,6 +690,7 @@ private fun ShellTopBar(
         notificationCount = ShellStatusText.count(status.notifications),
         onNotifications = onNotifications,
         onSettings = onSettings,
+        layoutMenu = layoutMenu,
     )
 }
 

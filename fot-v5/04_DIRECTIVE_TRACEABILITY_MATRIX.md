@@ -86,7 +86,7 @@ Rows marked "Invariant" are already true and must stay true. Packages carry them
 | Global search / command palette | MISSING | — | N04 |
 | Keyboard shortcuts | MISSING | Touch gestures only (`03 §3`) | N04, C01 |
 | Breadcrumbs for drill-down | MISSING | — | N02 |
-| Saved layouts and workspace restoration | PARTIAL | Scattered properties files (`InstitutionalTerminalController.kt:412`) | N05 |
+| Saved layouts and workspace restoration | PRESENT (N05) | One layout store (`core/model/.../layout/LayoutStore.kt`); legacy files migrated once | N05 |
 | Single provenance and status system | DUPLICATED | Five badges on one screen (V-05) | N02 |
 | Research ↔ trading context actions | MISSING | — | W02, N03 |
 

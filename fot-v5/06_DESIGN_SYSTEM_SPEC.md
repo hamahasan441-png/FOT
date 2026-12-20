@@ -184,7 +184,7 @@ All in `core/designsystem/src/main/java/com/fot/core/designsystem/components/`. 
 | `FotProvenanceBadge` | `Collections.kt` | LIVE, DELAYED, HISTORICAL, SYNTHETIC, FIXTURE, APPROXIMATED, DEGRADED, UNKNOWN with an accessible description |
 | `FotRiskStateChip` | `Collections.kt` | PASS / WARNING / BLOCKED / UNKNOWN |
 | `FotStatusBar` | `Collections.kt` | Used by the Institutional terminal footer (`institutional_status_bar`) |
-| `FotSplitPane` | `Collections.kt` | Draggable 48 dp handle with min widths; keyboard and persistence are N05 |
+| `FotSplitPane` | `Collections.kt` | Draggable 48 dp handle with min widths; keyboard is N05 follow-up. N05 persists terminal panel widths through the layout store (no screen hosts `FotSplitPane` yet) |
 | `FotTabs` | `Collections.kt` | Selectable group, 48 dp tabs; `FotSegmentedTabs` (`Selectors.kt`) is the segmented control |
 | `FotCommandPalette` + `FotCommandFilter` | `Collections.kt` | UI and ranking only (prefix, word prefix, substring/group); behaviour is N04 |
 | `FotDecisionCard` + `FotDecision` | `Collections.kt` | Decision, plain reason, blockers, evidence links, raw details in a disclosure |

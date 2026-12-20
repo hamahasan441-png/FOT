@@ -35,7 +35,12 @@ class N03UnifiedTerminalControllerTest {
         store(dir).writeText(text)
     }
 
-    private fun readStore(dir: File) = Properties().apply { store(dir).inputStream().use { load(it) } }
+    // V5 N05: saved settings are read back from the layout store's `institutional` section (a fresh instance
+    // reads disk); the legacy file written by writeStore() is imported once and kept as `.migrated-bak`.
+    private fun readStore(dir: File) = Properties().apply {
+        com.fot.core.model.layout.LayoutStore(com.fot.core.model.layout.LayoutStore.fileIn(dir))
+            .section(InstitutionalTerminalController.LAYOUT_OWNER)!!.forEach { (k, v) -> setProperty(k, v) }
+    }
 
     /** The exact key set P2.3.1 (schema 1) writes, as a fixture of the current format. */
     private val v1Fixture = """
@@ -91,7 +96,9 @@ class N03UnifiedTerminalControllerTest {
 
         c.selectUnifiedWorkspace(UnifiedTerminalWorkspace.BIG_TRADE)
         val saved = readStore(dir)
-        assertEquals("2", saved.getProperty("schemaVersion"))
+        // V5 N05: the current schema is 3 (adds `flowPane.<layerId>`); a v1 file still migrates on the next save.
+        assertEquals(InstitutionalTerminalController.SCHEMA_VERSION.toString(), saved.getProperty("schemaVersion"))
+        assertEquals("3", saved.getProperty("schemaVersion"))
         assertEquals("BIG_TRADE", saved.getProperty("unifiedWorkspace"))
         assertEquals("BIG_TRADE", saved.getProperty("workspace"))
         // Every v1 key except the two that changed is written back unchanged.
