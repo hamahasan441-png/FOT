@@ -107,6 +107,24 @@ Disposition: **KEEP** (exists, restyle only) · **MERGE** (several surfaces beco
 | Research ↔ trading | "Show on chart" and "Research this" actions (§1) | W02, W06, N03 |
 | Demo mode | Fixture data only through an explicit Demo data source chosen in Settings; banner while active; never mixed with real engine output | W08, Q04 |
 
+### 4.1 Keyboard shortcuts (V5 N04, as built)
+
+The source of truth is `FotShortcuts.all` in `core/model/.../command/FotCommands.kt`. The shortcuts sheet (`?`) and this table list the same entries.
+
+| Keys | Action | Where it works | Handled by |
+|---|---|---|---|
+| `Ctrl+K` / `⌘+K` | Open or close the command palette | Everywhere, including inside text fields | `FotApp` root, preview pass (`CommandKeys.isPaletteKey`) |
+| `?` (`Shift+/`) | Show keyboard shortcuts | Everywhere except while typing in a text field (the field takes the key) | `FotApp` root, bubbling pass |
+| `Esc` | Close the palette, sheet or dialog | Palette search field, sheets | `CommandPaletteHost`, `FotSheet` |
+| `↑` `↓` `Enter` | Move through and run palette results | Palette search field | `CommandPaletteHost` |
+| `←` `→` | Pan the chart | A focused chart pane | `ChartPaneView` (C01) |
+| `+` `−` | Zoom the chart | A focused chart pane | `ChartPaneView` (C01) |
+| `Home` / `End` | Jump to the first / latest bar | A focused chart pane | `ChartPaneView` (C01) |
+| `[` `]` | Previous / next workspace (wraps) | Institutional Terminal | `institutionalShortcut` |
+| `R` | Toggle replay | Institutional Terminal | `institutionalShortcut` |
+
+Single-key shortcuts ignore `Ctrl`, `⌘` and `Alt`, and never fire while a text field has focus, because the field consumes the key first. Touch entry points to the palette: the search button at the end of the navigation rail (Medium and wider) and "Search commands and workspaces" in the More hub (Compact). The top-bar search button arrives with N02. Delivery record: `delivery/N04_EVIDENCE.md`.
+
 ## 5. What is removed
 
 After certification (Q04) and with owner approval (V5-DEC-03):

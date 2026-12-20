@@ -355,6 +355,21 @@ class AutonomousController(
         publish { revision++ }
     }
 
+    /** V5 N04: the Run Card opened from the command palette, shown first in Research & Data. */
+    var focusedRunCardId: String? by mutableStateOf(null)
+        private set
+
+    /**
+     * Opens a stored Run Card by ID (V5 N04). The ID is matched against stored cards only; an
+     * unknown ID changes nothing and returns false.
+     */
+    fun openRunCard(runId: String): Boolean {
+        if (p23Facade.runCards().none { it.runId == runId }) return false
+        focusedRunCardId = runId
+        selectDestination(QuantDestination.RESEARCH_DATA)
+        return true
+    }
+
     fun selectDestination(next: QuantDestination) {
         publish {
             destination = next

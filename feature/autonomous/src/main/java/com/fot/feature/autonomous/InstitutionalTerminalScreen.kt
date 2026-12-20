@@ -91,6 +91,15 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.focusable
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -259,8 +268,19 @@ private fun InstitutionalTerminalContent(
     var mobilePanelOpen by remember { mutableStateOf(true) }
     var chartExpanded by remember { mutableStateOf(false) }
     var researchBusy by remember { mutableStateOf(false) }
+    // V5 N04: the terminal takes focus so its shortcuts work without first tapping the chart.
+    val terminalFocus = remember { androidx.compose.ui.focus.FocusRequester() }
 
-    Box(modifier.fillMaxSize().background(T.colors.canvas).testTag("institutional_terminal")) {
+    Box(
+        modifier.fillMaxSize().background(T.colors.canvas)
+            // V5 N04 (05 §4): "[" / "]" previous / next workspace, "R" replay toggle. Bubbling pass, so a
+            // focused text field keeps these characters.
+            .onKeyEvent { ev -> institutionalShortcut(ev, controller) }
+            .focusRequester(terminalFocus)
+            .focusable()
+            .testTag("institutional_terminal"),
+    ) {
+        LaunchedEffect(Unit) { runCatching { terminalFocus.requestFocus() } }
         Column(Modifier.fillMaxSize()) {
             InstitutionalTopBar(
                 controller = controller, step = step, snapshot = snapshot, instrumentSymbol = instrument.symbol,
@@ -1739,3 +1759,18 @@ private fun TerminalSettingsDialog(controller: InstitutionalTerminalController, 
 }
 
 private fun parseHex(hex: String, fallback: Color): Color = runCatching { Color(android.graphics.Color.parseColor(hex)) }.getOrDefault(fallback)
+
+/** V5 N04 terminal shortcuts; returns true when [ev] was one. */
+internal fun institutionalShortcut(ev: androidx.compose.ui.input.key.KeyEvent, controller: InstitutionalTerminalController): Boolean {
+    if (ev.type != androidx.compose.ui.input.key.KeyEventType.KeyDown) return false
+    if (ev.isCtrlPressed || ev.isMetaPressed || ev.isAltPressed) return false
+    val all = InstitutionalWorkspace.entries
+    val i = all.indexOf(controller.workspace).coerceAtLeast(0)
+    when (ev.key) {
+        androidx.compose.ui.input.key.Key.LeftBracket -> controller.selectWorkspace(all[(i - 1).mod(all.size)])
+        androidx.compose.ui.input.key.Key.RightBracket -> controller.selectWorkspace(all[(i + 1).mod(all.size)])
+        androidx.compose.ui.input.key.Key.R -> controller.terminal.toggleReplay()
+        else -> return false
+    }
+    return true
+}

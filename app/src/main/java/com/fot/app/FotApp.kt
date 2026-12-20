@@ -17,7 +17,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.foundation.focusable
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.navigation.NavHostController
@@ -25,7 +31,20 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.fot.app.command.CommandCenter
+import com.fot.app.command.CommandKeys
+import com.fot.app.command.CommandPaletteHost
 import com.fot.core.charts.engine.ChartMode
+import com.fot.core.charts.template.ChartLayers
+import com.fot.core.designsystem.components.FotButton
+import com.fot.core.designsystem.components.FotButtonVariant
+import com.fot.core.designsystem.components.FotToastHost
+import com.fot.core.designsystem.components.FotToastQueue
+import com.fot.core.designsystem.components.FotTone
+import com.fot.core.model.FotDestinations
+import com.fot.core.model.command.FotCommand
+import com.fot.core.model.command.FotCommandAction
+import com.fot.core.model.command.FotCommandCatalog
 import com.fot.core.database.preferences.WorkspaceLayoutPreference
 import com.fot.core.designsystem.components.FotBottomBar
 import com.fot.core.designsystem.components.FotNavRail
@@ -132,6 +151,18 @@ fun FotApp(
             InstitutionalTerminalController(filesDir = File(appContext.filesDir, "fot"), terminal = terminalController)
         }
 
+        // V5 N04: command palette, shortcuts sheet and recents (bounded to 20, files/fot/command_recents.txt).
+        val commandCenter = remember { CommandCenter(File(appContext.filesDir, "fot/command_recents.txt")) }
+        val toasts = remember { FotToastQueue() }
+        val commands = remember {
+            FotCommandCatalog.build(
+                instruments = SyntheticFixtures.instruments.map { it.symbol },
+                timeframes = Timeframe.entries.map { it.label },
+                chartLayers = ChartLayers.all.map { FotCommandCatalog.LayerRef(it.id, it.label) },
+            )
+        }
+        val rootFocus = remember { FocusRequester() }
+
         // V5 D05: window size classes and Reduce Motion are provided once, at the root.
         FotWindowClassProvider(
             reduceMotionPreference = prefs.reduceMotion,
@@ -141,7 +172,17 @@ fun FotApp(
                 WorkspaceLayoutPreference.AUTO -> null
             },
         ) {
-            Box(modifier = Modifier.fillMaxSize().background(FotTheme.tokens.colors.canvas).testTag("fot_root")) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(FotTheme.tokens.colors.canvas)
+                    // V5 N04: Ctrl/⌘+K from any focus (preview pass); "?" only when no text field takes it (bubbling pass).
+                    .onPreviewKeyEvent { ev -> if (CommandKeys.isPaletteKey(ev)) { commandCenter.togglePalette(); true } else false }
+                    .onKeyEvent { ev -> if (CommandKeys.isShortcutsKey(ev)) { commandCenter.openShortcuts(); true } else false }
+                    .focusRequester(rootFocus)
+                    .focusable()
+                    .testTag("fot_root"),
+            ) {
                 // V5 D05: one window class from window metrics (the D13-13 override applies to the width class).
                 val windowClass = currentFotWindowClass()
                 val showRail = !windowClass.isCompact
@@ -182,9 +223,61 @@ fun FotApp(
                 }
                 val back: () -> Unit = { navController.popBackStack() }
 
+                // V5 N04: typed command execution. Routes come from the catalog, never from typed text.
+                // Returns null on success or the reason it failed (the palette then stays open).
+                fun executeCommand(command: FotCommand): String? = when (val action = command.action) {
+                    is FotCommandAction.Navigate -> {
+                        val destination = FotDestinations.byId(action.destinationId)
+                        val route = destination?.route
+                        when {
+                            destination == null || route == null || '{' in route -> "${command.title}: no route yet"
+                            route == TERMINAL_ROUTE -> { navigateTop(FotTopDestination.WORKSPACE); null }
+                            else -> { navController.navigate(route) { launchSingleTop = true }; null }
+                        }
+                    }
+                    is FotCommandAction.SetInstrument -> {
+                        val target = SyntheticFixtures.instruments.firstOrNull { it.symbol == action.symbol }
+                        if (target == null) {
+                            "Unknown instrument ${action.symbol}"
+                        } else {
+                            instrumentSymbol = target.symbol
+                            terminalController.updateActivePane(instrumentId = target.id.value)
+                            null
+                        }
+                    }
+                    is FotCommandAction.SetTimeframe -> {
+                        if (Timeframe.entries.none { it.label == action.label }) {
+                            "Unknown timeframe ${action.label}"
+                        } else {
+                            timeframeLabel = action.label
+                            terminalController.updateActivePane(timeframeLabel = action.label)
+                            null
+                        }
+                    }
+                    is FotCommandAction.ToggleChartLayer -> { terminalController.toggleLayer(action.layerId); null }
+                    FotCommandAction.RunBacktest -> {
+                        terminalController.runBacktest()
+                        terminalController.strategyError ?: run {
+                            navigateTop(FotTopDestination.WORKSPACE)
+                            toasts.show("Simulated backtest finished on the current chart (research only).", FotTone.INFO)
+                            null
+                        }
+                    }
+                    is FotCommandAction.OpenRunCard -> {
+                        if (autonomousController.openRunCard(action.runId)) {
+                            navController.navigate("quant-os") { launchSingleTop = true }
+                            null
+                        } else {
+                            "No stored Run Card with ID ${action.runId}"
+                        }
+                    }
+                    FotCommandAction.OpenSettings -> { navController.navigate("settings") { launchSingleTop = true }; null }
+                    FotCommandAction.ShowShortcuts -> { commandCenter.openShortcuts(); null }
+                }
+
                 Row(modifier = Modifier.fillMaxSize()) {
                     if (showRail) {
-                        FotNavRail(selectedRoute = selectedRoute, onNavigate = navigateTop)
+                        FotNavRail(selectedRoute = selectedRoute, onNavigate = navigateTop, onSearch = commandCenter::openPalette)
                     }
                     Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
                         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
@@ -402,6 +495,14 @@ fun FotApp(
                                                 .padding(horizontal = FotSpacing.md)
                                                 .padding(bottom = FotSpacing.lg),
                                         ) {
+                                            // V5 N04: touch entry to the command palette (the rail has its own on Medium+).
+                                            FotButton(
+                                                text = "Search commands and workspaces",
+                                                onClick = commandCenter::openPalette,
+                                                variant = FotButtonVariant.SECONDARY,
+                                                testTag = "more_search_commands",
+                                                modifier = Modifier.fillMaxWidth(),
+                                            )
                                             MoreScreen(
                                                 currentRoute = currentRoute,
                                                 onNavigate = { screen ->
@@ -425,6 +526,14 @@ fun FotApp(
                         }
                     }
                 }
+                CommandPaletteHost(
+                    center = commandCenter,
+                    commands = commands,
+                    execute = ::executeCommand,
+                    onFailure = { reason -> toasts.show(reason, FotTone.WARNING) },
+                )
+                FotToastHost(toasts, Modifier.align(Alignment.BottomCenter))
+                LaunchedEffect(Unit) { runCatching { rootFocus.requestFocus() } }
             }
         }
     }

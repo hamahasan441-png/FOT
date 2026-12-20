@@ -21,6 +21,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.Dashboard
@@ -146,6 +147,8 @@ fun FotNavRail(
     selectedRoute: String?,
     onNavigate: (FotTopDestination) -> Unit,
     modifier: Modifier = Modifier,
+    /** V5 N04: when set, a search item at the end of the rail opens the command palette. */
+    onSearch: (() -> Unit)? = null,
 ) {
     val colors = FotTheme.tokens.colors
     val items = listOf(
@@ -207,6 +210,15 @@ fun FotNavRail(
                         maxLines = 1,
                     )
                 }
+            }
+            if (onSearch != null) {
+                FotIconButton(
+                    icon = Icons.Filled.Search,
+                    contentDescription = "Search commands and workspaces (Ctrl+K)",
+                    onClick = onSearch,
+                    tint = colors.textSecondary,
+                    testTag = "rail_search",
+                )
             }
         }
     }
