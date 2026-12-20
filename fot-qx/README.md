@@ -10,6 +10,10 @@ The user wants a chart-first Android app with a conversational Master Brain; man
 
 **کورتە:** ئەم بەڵگەنامانە پلانی FOT QX ـن. مێشکەکان بە سیستەمی یەکگرتوو کار دەکەن، داتای ڕاستەقینە لە خەمڵاندن جیا دەکرێتەوە، ستراتیژییەکان بە بەڵگە تاقی دەکرێنەوە و هەموو قۆناغەکان لە Android پاشەکەوت دەبن.
 
+## Mandatory preservation and quality gate
+
+Read [07 — Preservation and intelligence gates](07_PRESERVATION_AND_INTELLIGENCE_GATES.md) before any changes. Run the additive [source-preservation guard](../tools/qx/check_preservation.py) on the reviewed baseline. Do not equate preservation with behavioral parity: existing and new tests must also pass.
+
 ## Current plan revision — 67 logical roles (v2)
 
 The 67-role catalogue and expanded specifications below are authoritative for the QX target. One Master + 66 specialist roles; eight domain groupings and seven conceptual layers. QX-00 has started with a preliminary inventory, not completed. Earlier 01/02 are retained as foundational context. The exact historical 1–52 names were not available verbatim; 03 reconciles their recovered capabilities into stable IDs.
