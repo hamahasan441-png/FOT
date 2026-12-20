@@ -168,6 +168,11 @@ data class FotLayoutTokens(
     val intelligencePanelWidth: Dp = 360.dp,
     val globalHeaderHeight: Dp = 56.dp,
     val topBarHeight: Dp = 42.dp,
+    /** V5 N02: global shell bars. Chrome budget (`N02 §8`): Compact ≤ 15%, Expanded ≤ 10% of the viewport height. */
+    val shellTopBarHeight: Dp = 48.dp,
+    val shellStatusBarCompactHeight: Dp = 16.dp,
+    val shellStatusBarHeight: Dp = 24.dp,
+    val shellBottomBarHeight: Dp = 56.dp,
     val workspaceStripHeight: Dp = 36.dp,
     val panelMinWidth: Dp = 260.dp,
     val panelDefaultWidth: Dp = 316.dp,

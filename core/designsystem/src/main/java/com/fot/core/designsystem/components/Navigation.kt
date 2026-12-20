@@ -21,6 +21,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.Dashboard
@@ -77,6 +78,7 @@ enum class FotTopDestination(
  * Phone bottom navigation: Dashboard, Workspace, Signals, Virtual, More.
  * Icon + label always; selected state is announced.
  */
+@Deprecated("V5 N02: the app shell uses FotGroupBottomBar (Shell.kt).")
 @Composable
 fun FotBottomBar(
     selectedRoute: String?,
@@ -141,11 +143,14 @@ fun FotBottomBar(
  * Tablet/foldable navigation rail, 72dp wide with icon + label. Shows Risk and Research
  * when the width allows, matching D07 §7.2.
  */
+@Deprecated("V5 N02: the app shell uses FotGroupNavRail (Shell.kt).")
 @Composable
 fun FotNavRail(
     selectedRoute: String?,
     onNavigate: (FotTopDestination) -> Unit,
     modifier: Modifier = Modifier,
+    /** V5 N04: when set, a search item at the end of the rail opens the command palette. */
+    onSearch: (() -> Unit)? = null,
 ) {
     val colors = FotTheme.tokens.colors
     val items = listOf(
@@ -207,6 +212,15 @@ fun FotNavRail(
                         maxLines = 1,
                     )
                 }
+            }
+            if (onSearch != null) {
+                FotIconButton(
+                    icon = Icons.Filled.Search,
+                    contentDescription = "Search commands and workspaces (Ctrl+K)",
+                    onClick = onSearch,
+                    tint = colors.textSecondary,
+                    testTag = "rail_search",
+                )
             }
         }
     }

@@ -254,7 +254,10 @@ internal fun ResearchDataDestination(controller: AutonomousController, runAction
             subtitle = "Immutable, hash-verified records of every research execution (dataset fingerprint, versions, costs, metrics, reproducibility).",) {
             val cards = facade.runCards()
             if (cards.isEmpty()) FotEmptyState(null, "No stored Run Cards yet.", compact = true)
-            cards.takeLast(5).reversed().forEach { c ->
+            // V5 N04: a card opened from the command palette is listed first and marked.
+            val focused = controller.focusedRunCardId?.let { id -> cards.firstOrNull { it.runId == id } }
+            if (focused != null) Text("Opened from the command palette", color = colors.accent, style = FotTheme.tokens.type.caption, modifier = Modifier.testTag("run_card_focused"))
+            (listOfNotNull(focused) + cards.takeLast(5).reversed().filter { it.runId != focused?.runId }).forEach { c ->
                 Column(modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
                     Text("${c.runId} · ${c.status} · ${c.instrument} ${c.timeframe}", color = colors.textPrimary, style = FotTheme.tokens.type.caption, fontWeight = FontWeight.SemiBold)
                     Text("Strategy ${c.strategyVersion} · dataset ${c.datasetFingerprint.take(12)} · data ${c.dataSourceIdentity}", color = colors.textSecondary, style = FotTheme.tokens.type.caption)

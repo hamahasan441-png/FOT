@@ -51,6 +51,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
@@ -390,7 +391,15 @@ fun FotTabs(
 
 // ------------------------------------------------------------------ command palette (UI only)
 
-data class FotCommandItem(val id: String, val title: String, val group: String = "", val shortcut: String? = null)
+data class FotCommandItem(
+    val id: String,
+    val title: String,
+    val group: String = "",
+    val shortcut: String? = null,
+    /** V5 N04: a disabled item stays listed with its [status] and cannot be run. */
+    val enabled: Boolean = true,
+    val status: String? = null,
+)
 
 /** Ranking for the palette: title prefix > word prefix > substring; case-insensitive; stable. */
 object FotCommandFilter {
@@ -410,7 +419,13 @@ object FotCommandFilter {
     }
 }
 
-/** Command palette surface: search field and result list. Behaviour (shortcuts, routing) is N04. */
+/**
+ * Command palette surface: search field and result list.
+ *
+ * V5 N04: with [preRanked] the caller has already ranked [items] (the app's fuzzy ranker), so no
+ * filtering happens here. [highlightedIndex] marks the keyboard selection; [searchModifier] lets the
+ * caller attach focus and key handling to the search field.
+ */
 @Composable
 fun FotCommandPalette(
     query: String,
@@ -418,9 +433,13 @@ fun FotCommandPalette(
     items: List<FotCommandItem>,
     onSelect: (FotCommandItem) -> Unit,
     modifier: Modifier = Modifier,
+    preRanked: Boolean = false,
+    highlightedIndex: Int = -1,
+    searchModifier: Modifier = Modifier,
+    listState: LazyListState = rememberLazyListState(),
 ) {
     val tokens = FotTheme.tokens
-    val results = FotCommandFilter.filter(items, query)
+    val results = if (preRanked) items else FotCommandFilter.filter(items, query)
     Surface(
         modifier = modifier.fillMaxWidth().testTag("fot_command_palette"),
         color = tokens.colors.surfaceOverlay,
@@ -428,22 +447,29 @@ fun FotCommandPalette(
         shape = RoundedCornerShape(tokens.radius.sheet),
     ) {
         Column(Modifier.padding(tokens.space.space3)) {
-            FotSearchField(value = query, onValueChange = onQueryChange, placeholder = "Search commands and workspaces")
+            FotSearchField(value = query, onValueChange = onQueryChange, placeholder = "Search commands and workspaces", modifier = searchModifier, testTag = "fot_command_search")
             if (results.isEmpty()) {
                 FotText("No matching command.", color = tokens.colors.textMuted, modifier = Modifier.padding(tokens.space.space3).testTag("fot_command_empty"))
             }
-            LazyColumn(Modifier.fillMaxWidth().heightIn(max = tokens.layout.intelligencePanelWidth)) {
-                itemsIndexed(results, key = { _, it -> it.id }) { _, item ->
+            LazyColumn(Modifier.fillMaxWidth().heightIn(max = tokens.layout.intelligencePanelWidth), state = listState) {
+                itemsIndexed(results, key = { _, it -> it.id }) { index, item ->
+                    val highlighted = index == highlightedIndex
                     Row(
                         Modifier.fillMaxWidth().heightIn(min = FotSpacing.touchTarget)
-                            .clickable(role = Role.Button) { onSelect(item) }
+                            .background(if (highlighted) tokens.colors.accentSubtle else Color.Transparent)
+                            .clickable(enabled = item.enabled, role = Role.Button) { onSelect(item) }
+                            .semantics {
+                                if (!item.enabled) stateDescription = item.status ?: "Unavailable"
+                                if (highlighted) selected = true
+                            }
                             .padding(horizontal = tokens.space.space2)
                             .testTag("fot_command_${item.id}"),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(Modifier.weight(1f)) {
-                            FotText(item.title, style = tokens.type.body)
-                            if (item.group.isNotEmpty()) FotText(item.group, color = tokens.colors.textMuted, style = tokens.type.caption)
+                            FotText(item.title, style = tokens.type.body, color = if (item.enabled) tokens.colors.textPrimary else tokens.colors.textDisabled, maxLines = 2)
+                            val meta = listOfNotNull(item.group.takeIf { it.isNotEmpty() }, item.status?.takeIf { !item.enabled }).joinToString(" · ")
+                            if (meta.isNotEmpty()) FotText(meta, color = tokens.colors.textMuted, style = tokens.type.caption, maxLines = 1)
                         }
                         if (item.shortcut != null) FotText(item.shortcut, color = tokens.colors.textSecondary, style = tokens.type.numericDense)
                     }

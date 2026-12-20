@@ -17,7 +17,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.foundation.focusable
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.navigation.NavHostController
@@ -25,10 +31,31 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.fot.app.command.CommandCenter
+import com.fot.app.command.CommandKeys
+import com.fot.app.command.CommandPaletteHost
 import com.fot.core.charts.engine.ChartMode
+import com.fot.core.charts.template.ChartLayers
+import com.fot.core.designsystem.components.FotButton
+import com.fot.core.designsystem.components.FotButtonVariant
+import com.fot.core.designsystem.components.FotToastHost
+import com.fot.core.designsystem.components.FotToastQueue
+import com.fot.core.designsystem.components.FotTone
+import com.fot.core.model.FotDestinations
+import com.fot.core.model.command.FotCommand
+import com.fot.core.model.command.FotCommandAction
+import com.fot.core.model.command.FotCommandCatalog
 import com.fot.core.database.preferences.WorkspaceLayoutPreference
-import com.fot.core.designsystem.components.FotBottomBar
-import com.fot.core.designsystem.components.FotNavRail
+import com.fot.app.shell.ShellPresentation
+import com.fot.app.shell.ShellStatusSource
+import com.fot.core.designsystem.components.FotBreadcrumbs
+import com.fot.core.designsystem.components.FotGlobalStatusBar
+import com.fot.core.designsystem.components.FotGroupBottomBar
+import com.fot.core.designsystem.components.FotGroupNavRail
+import com.fot.core.designsystem.components.FotTopBar
+import com.fot.core.model.shell.FotNavGroup
+import com.fot.core.model.shell.FotNavGroups
+import com.fot.core.model.shell.ShellStatusText
 import com.fot.core.designsystem.components.FotScreenScaffold
 import com.fot.core.designsystem.components.FotTopDestination
 import com.fot.core.designsystem.theme.FotAppearance
@@ -77,8 +104,6 @@ import com.fot.feature.workspace.terminal.StrategyBuilderScreen
 import com.fot.feature.workspace.terminal.TerminalController
 import java.io.File
 
-private val BOTTOM_ROUTES = setOf("dashboard", "workspace", "signals", "virtual", "more")
-private val RAIL_ROUTES = setOf("dashboard", "workspace", "signals", "virtual", "research", "risk", "more")
 private const val TERMINAL_ROUTE = "terminal"
 
 /**
@@ -132,6 +157,20 @@ fun FotApp(
             InstitutionalTerminalController(filesDir = File(appContext.filesDir, "fot"), terminal = terminalController)
         }
 
+        // V5 N04: command palette, shortcuts sheet and recents (bounded to 20, files/fot/command_recents.txt).
+        val commandCenter = remember { CommandCenter(File(appContext.filesDir, "fot/command_recents.txt")) }
+        val toasts = remember { FotToastQueue() }
+        val commands = remember {
+            FotCommandCatalog.build(
+                instruments = SyntheticFixtures.instruments.map { it.symbol },
+                timeframes = Timeframe.entries.map { it.label },
+                chartLayers = ChartLayers.all.map { FotCommandCatalog.LayerRef(it.id, it.label) },
+            )
+        }
+        val rootFocus = remember { FocusRequester() }
+        // V5 N02: one read-only status for the global top bar and status bar.
+        val shellStatus = remember { ShellStatusSource(terminalController, autonomousController) }
+
         // V5 D05: window size classes and Reduce Motion are provided once, at the root.
         FotWindowClassProvider(
             reduceMotionPreference = prefs.reduceMotion,
@@ -141,20 +180,22 @@ fun FotApp(
                 WorkspaceLayoutPreference.AUTO -> null
             },
         ) {
-            Box(modifier = Modifier.fillMaxSize().background(FotTheme.tokens.colors.canvas).testTag("fot_root")) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(FotTheme.tokens.colors.canvas)
+                    // V5 N04: Ctrl/⌘+K from any focus (preview pass); "?" only when no text field takes it (bubbling pass).
+                    .onPreviewKeyEvent { ev -> if (CommandKeys.isPaletteKey(ev)) { commandCenter.togglePalette(); true } else false }
+                    .onKeyEvent { ev -> if (CommandKeys.isShortcutsKey(ev)) { commandCenter.openShortcuts(); true } else false }
+                    .focusRequester(rootFocus)
+                    .focusable()
+                    .testTag("fot_root"),
+            ) {
                 // V5 D05: one window class from window metrics (the D13-13 override applies to the width class).
                 val windowClass = currentFotWindowClass()
                 val showRail = !windowClass.isCompact
-                val showBottomBar = !showRail && (currentRoute in BOTTOM_ROUTES || currentRoute == TERMINAL_ROUTE)
-                val selectedRoute = when {
-                    currentRoute == null -> null
-                    currentRoute == TERMINAL_ROUTE -> "workspace"
-                    showRail && currentRoute in RAIL_ROUTES -> currentRoute
-                    !showRail && currentRoute in BOTTOM_ROUTES -> currentRoute
-                    currentRoute.startsWith("signals") -> "signals"
-                    currentRoute.startsWith("virtual") -> "virtual"
-                    else -> null
-                }.let { route -> if (showRail && route in BOTTOM_ROUTES && route != "more" && route !in RAIL_ROUTES) null else route }
+                // V5 N02: one primary navigation on every route, by group (05 §1, V5-DEC-02).
+                val selectedGroup = FotNavGroups.selectedFor(currentRoute, compact = !showRail)
 
                 val navigateTop: (FotTopDestination) -> Unit = { destination ->
                     if (destination == FotTopDestination.WORKSPACE) {
@@ -181,13 +222,87 @@ fun FotApp(
                     }
                 }
                 val back: () -> Unit = { navController.popBackStack() }
+                val navigateGroup: (FotNavGroup) -> Unit = { group ->
+                    when (group) {
+                        FotNavGroup.TRADE -> navigateTop(FotTopDestination.WORKSPACE)
+                        FotNavGroup.MORE -> navigateTop(FotTopDestination.MORE)
+                        else -> navController.navigate(group.landingRoute) {
+                            popUpTo(TERMINAL_ROUTE) { saveState = true }
+                            launchSingleTop = true
+                            restoreState = true
+                        }
+                    }
+                }
+                val openRoute: (String) -> Unit = { route -> navController.navigate(route) { launchSingleTop = true } }
 
-                Row(modifier = Modifier.fillMaxSize()) {
+                // V5 N04: typed command execution. Routes come from the catalog, never from typed text.
+                // Returns null on success or the reason it failed (the palette then stays open).
+                fun executeCommand(command: FotCommand): String? = when (val action = command.action) {
+                    is FotCommandAction.Navigate -> {
+                        val destination = FotDestinations.byId(action.destinationId)
+                        val route = destination?.route
+                        when {
+                            destination == null || route == null || '{' in route -> "${command.title}: no route yet"
+                            route == TERMINAL_ROUTE -> { navigateTop(FotTopDestination.WORKSPACE); null }
+                            else -> { navController.navigate(route) { launchSingleTop = true }; null }
+                        }
+                    }
+                    is FotCommandAction.SetInstrument -> {
+                        val target = SyntheticFixtures.instruments.firstOrNull { it.symbol == action.symbol }
+                        if (target == null) {
+                            "Unknown instrument ${action.symbol}"
+                        } else {
+                            instrumentSymbol = target.symbol
+                            terminalController.updateActivePane(instrumentId = target.id.value)
+                            null
+                        }
+                    }
+                    is FotCommandAction.SetTimeframe -> {
+                        if (Timeframe.entries.none { it.label == action.label }) {
+                            "Unknown timeframe ${action.label}"
+                        } else {
+                            timeframeLabel = action.label
+                            terminalController.updateActivePane(timeframeLabel = action.label)
+                            null
+                        }
+                    }
+                    is FotCommandAction.ToggleChartLayer -> { terminalController.toggleLayer(action.layerId); null }
+                    FotCommandAction.RunBacktest -> {
+                        terminalController.runBacktest()
+                        terminalController.strategyError ?: run {
+                            navigateTop(FotTopDestination.WORKSPACE)
+                            toasts.show("Simulated backtest finished on the current chart (research only).", FotTone.INFO)
+                            null
+                        }
+                    }
+                    is FotCommandAction.OpenRunCard -> {
+                        if (autonomousController.openRunCard(action.runId)) {
+                            navController.navigate("quant-os") { launchSingleTop = true }
+                            null
+                        } else {
+                            "No stored Run Card with ID ${action.runId}"
+                        }
+                    }
+                    FotCommandAction.OpenSettings -> { navController.navigate("settings") { launchSingleTop = true }; null }
+                    FotCommandAction.ShowShortcuts -> { commandCenter.openShortcuts(); null }
+                }
+
+                Column(modifier = Modifier.fillMaxSize()) {
+                ShellTopBar(
+                    source = shellStatus,
+                    compact = !showRail,
+                    onRisk = { openRoute("risk") },
+                    onSearch = commandCenter::openPalette,
+                    onNotifications = { openRoute("alerts") },
+                    onSettings = { openRoute("settings") },
+                )
+                Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
                     if (showRail) {
-                        FotNavRail(selectedRoute = selectedRoute, onNavigate = navigateTop)
+                        FotGroupNavRail(items = FotNavGroups.rail, selected = selectedGroup, onSelect = navigateGroup, onSearch = commandCenter::openPalette)
                     }
                     Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                        FotBreadcrumbs(FotNavGroups.breadcrumbs(currentRoute), onNavigate = openRoute)
+                        Box(modifier = Modifier.weight(1f).fillMaxWidth().testTag("fot_shell_content")) {
                             NavHost(navController = navController, startDestination = TERMINAL_ROUTE, modifier = Modifier.fillMaxSize()) {
                                 composable(TERMINAL_ROUTE) {
                                     ChartTerminalScreen(
@@ -225,6 +340,7 @@ fun FotApp(
                                         onOpenTemplates = { navController.navigate("chart-templates") },
                                         onOpenStrategyBuilder = { navController.navigate("strategy-builder") },
                                         onOpenInstitutionalTerminal = { navController.navigate("institutional-terminal") },
+                                        shellHosted = true,
                                     )
                                 }
                                 composable("institutional-terminal") {
@@ -232,6 +348,7 @@ fun FotApp(
                                         controller = institutionalController,
                                         autonomousController = autonomousController,
                                         onBack = back,
+                                        shellHosted = true,
                                     )
                                 }
                                 composable("dashboard") {
@@ -402,6 +519,14 @@ fun FotApp(
                                                 .padding(horizontal = FotSpacing.md)
                                                 .padding(bottom = FotSpacing.lg),
                                         ) {
+                                            // V5 N04: touch entry to the command palette (the rail has its own on Medium+).
+                                            FotButton(
+                                                text = "Search commands and workspaces",
+                                                onClick = commandCenter::openPalette,
+                                                variant = FotButtonVariant.SECONDARY,
+                                                testTag = "more_search_commands",
+                                                modifier = Modifier.fillMaxWidth(),
+                                            )
                                             MoreScreen(
                                                 currentRoute = currentRoute,
                                                 onNavigate = { screen ->
@@ -420,12 +545,70 @@ fun FotApp(
                                 }
                             }
                         }
-                        if (showBottomBar) {
-                            FotBottomBar(selectedRoute = selectedRoute, onNavigate = navigateTop)
-                        }
                     }
                 }
+                ShellStatusBar(source = shellStatus, compact = !showRail, onRisk = { openRoute("risk") })
+                if (!showRail) {
+                    ShellBottomBar(source = shellStatus, selected = selectedGroup, onSelect = navigateGroup)
+                }
+                }
+                CommandPaletteHost(
+                    center = commandCenter,
+                    commands = commands,
+                    execute = ::executeCommand,
+                    onFailure = { reason -> toasts.show(reason, FotTone.WARNING) },
+                )
+                FotToastHost(toasts, Modifier.align(Alignment.BottomCenter))
+                LaunchedEffect(Unit) { runCatching { rootFocus.requestFocus() } }
             }
         }
     }
+}
+
+// ------------------------------------------------------------------ V5 N02 shell bars
+// Each bar reads the status itself, so a status change recomposes only the bar (prompt §11).
+
+@Composable
+private fun ShellTopBar(
+    source: ShellStatusSource,
+    compact: Boolean,
+    onRisk: () -> Unit,
+    onSearch: () -> Unit,
+    onNotifications: () -> Unit,
+    onSettings: () -> Unit,
+) {
+    val status = source.status.value
+    FotTopBar(
+        // Compact shows the symbol only; the timeframe stays on the chart and in the palette.
+        instrumentLabel = if (compact) status.instrument ?: "No instrument" else ShellStatusText.instrument(status),
+        provenance = ShellPresentation.provenance(status.provenance),
+        risk = ShellPresentation.risk(status.riskState),
+        onRisk = onRisk,
+        onSearch = onSearch,
+        compact = compact,
+        notificationCount = ShellStatusText.count(status.notifications),
+        onNotifications = onNotifications,
+        onSettings = onSettings,
+    )
+}
+
+@Composable
+private fun ShellStatusBar(source: ShellStatusSource, compact: Boolean, onRisk: () -> Unit) {
+    val status = source.status.value
+    FotGlobalStatusBar(
+        dataText = ShellStatusText.data(status),
+        dataTone = ShellPresentation.dataTone(status),
+        riskText = ShellStatusText.risk(status),
+        riskTone = ShellPresentation.risk(status.riskState).tone,
+        paperText = ShellStatusText.paper(status),
+        jobsText = ShellStatusText.jobs(status),
+        onRisk = onRisk,
+        compact = compact,
+    )
+}
+
+@Composable
+private fun ShellBottomBar(source: ShellStatusSource, selected: FotNavGroup?, onSelect: (FotNavGroup) -> Unit) {
+    val status = source.status.value
+    FotGroupBottomBar(items = FotNavGroups.bottom, selected = selected, onSelect = onSelect, moreCount = ShellStatusText.count(status.notifications))
 }

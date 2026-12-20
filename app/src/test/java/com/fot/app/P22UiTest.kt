@@ -12,6 +12,7 @@ import com.fot.feature.autonomous.AutonomousController
 import com.fot.feature.autonomous.QuantDestination
 import com.fot.feature.autonomous.QuantMode
 import com.fot.feature.autonomous.QuantOsScreen
+import com.fot.core.designsystem.theme.FotTheme
 import com.fot.feature.workspace.terminal.TerminalController
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -48,7 +49,12 @@ class P22UiTest {
         rule.onNodeWithTag("terminal_open_quant_os").performScrollTo().performClick()
         rule.waitForIdle()
         rule.onNodeWithTag("quant_os_screen").assertExists()
-        rule.onNodeWithTag("quant_synthetic_badge").assertExists()
+        // V5 N02: inside the app shell the one provenance badge is the shell's (SYNTHETIC, never LIVE);
+        // Quant OS keeps its strip for the exceptions the shell does not show. The standalone badge is
+        // asserted in standaloneQuantOsKeepsItsSyntheticBadgeAndFullHonestyStrip below.
+        rule.onNodeWithTag("fot_shell_provenance").assertExists()
+        rule.onNodeWithTag("fot_provenance_synthetic", useUnmergedTree = true).assertExists()
+        rule.onNodeWithTag("fot_provenance_live", useUnmergedTree = true).assertDoesNotExist()
         rule.onNodeWithTag("quant_honesty_strip").assertExists()
         QuantDestination.entries.forEach { destination ->
             rule.onNodeWithTag("quant_dest_${destination.tag}").assertExists()
@@ -62,6 +68,16 @@ class P22UiTest {
         rule.waitForIdle()
         rule.onNodeWithTag("quant_os_screen").assertDoesNotExist()
         rule.onNodeWithTag("chart_terminal_screen").assertExists()
+    }
+
+    @Test
+    fun standaloneQuantOsKeepsItsSyntheticBadgeAndFullHonestyStrip() {
+        val (_, c) = controller()
+        rule.setContent { FotTheme { QuantOsScreen(controller = c, onBack = {}) } }
+        rule.waitForIdle()
+        rule.onNodeWithTag("quant_synthetic_badge").assertExists()
+        rule.onNodeWithTag("quant_honesty_strip").assertExists()
+        rule.onNodeWithText("Live market data NOT CONFIGURED", substring = true).assertExists()
     }
 
     @Test

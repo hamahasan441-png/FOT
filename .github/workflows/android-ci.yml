@@ -96,11 +96,12 @@ jobs:
           python3 tools/phase24/verify_artifacts.py
           if [ -f fot-p1/tools/validate_p1.py ]; then python3 fot-p1/tools/validate_p1.py; fi
 
-      - name: V5 static checks (design-token allowlist, contrast, scanner tests)
+      - name: V5 static checks (design-token allowlist, contrast, app-shell guard, scanner tests)
         run: |
           python3 -m unittest discover -s tools/v5 -p 'test_*.py' -v
           python3 tools/v5/scan_tokens.py
           python3 tools/v5/contrast_check.py
+          python3 tools/v5/scan_shell.py
 
       - name: P2.3 Python service tests (Dukascopy BI5 ingestor, VectorBT worker mock mode)
         run: |

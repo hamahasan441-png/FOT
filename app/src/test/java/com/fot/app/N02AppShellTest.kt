@@ -1,0 +1,231 @@
+package com.fot.app
+
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.navigation.NavHostController
+import androidx.navigation.compose.rememberNavController
+import com.fot.core.fixtures.SyntheticFixtures
+import com.fot.core.model.FotDestinations
+import com.fot.core.model.shell.FotNavGroups
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/** Shared helpers for the V5 N02 shell tests. */
+internal object ShellTestSupport {
+    fun tagPrefix(prefix: String) = SemanticsMatcher("testTag starts with $prefix") {
+        it.config.getOrNull(SemanticsProperties.TestTag)?.startsWith(prefix) == true
+    }
+
+    /** Every route the catalog knows, with sample values for parameterised ones. */
+    fun concreteRoutes(): List<String> = FotDestinations.knownRoutes.map { r ->
+        when (r) {
+            "signals/{signalId}" -> "signals/SIG-DEMO-001"
+            "strategies/{strategyId}" -> "strategies/${SyntheticFixtures.strategies().first().id}"
+            "virtual/orders/{orderId}" -> "virtual/orders/${SyntheticFixtures.virtualOrders().first().id}"
+            "virtual/positions/{positionId}" -> "virtual/positions/${SyntheticFixtures.virtualPositions().first().id}"
+            else -> r
+        }
+    }.sorted()
+}
+
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [36], qualifiers = "w360dp-h800dp-xhdpi")
+class N02AppShellPhoneTest {
+    @get:Rule
+    val rule = createComposeRule()
+    private lateinit var nav: NavHostController
+
+    private fun launch() {
+        rule.setContent {
+            nav = rememberNavController()
+            FotApp(uiState = FotUiState(), navController = nav)
+        }
+        rule.waitForIdle()
+    }
+
+    private fun count(tag: String) = rule.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().size
+
+    @Test
+    fun bottomBarHasExactlyTheFiveGroupSlots() {
+        launch()
+        val tags = rule.onAllNodes(ShellTestSupport.tagPrefix("bottom_nav_")).fetchSemanticsNodes()
+            .map { it.config[SemanticsProperties.TestTag] }
+        assertEquals(FotNavGroups.bottom.map { "bottom_nav_${it.key}" }, tags)
+        assertEquals(5, tags.size)
+    }
+
+    /** Prompt §7 and acceptance 1–2: one badge, one status bar, one bottom bar on every catalog route. */
+    @Test
+    fun everyCatalogRouteShowsOneProvenanceBadgeOneStatusBarAndOneBottomBar() {
+        launch()
+        val routes = ShellTestSupport.concreteRoutes()
+        assertTrue("routes: $routes", routes.size >= 30)
+        for (route in routes) {
+            rule.runOnIdle { nav.navigate(route) { launchSingleTop = true } }
+            rule.waitForIdle()
+            assertEquals("$route: provenance badges in the shell", 1, count("fot_shell_provenance"))
+            assertEquals("$route: global status bars", 1, count("fot_global_status"))
+            assertEquals("$route: bottom bars", 1, count("fot_bottom_bar"))
+            assertEquals("$route: synthetic data is labelled SYNTHETIC", 1, count("fot_provenance_synthetic"))
+            assertEquals("$route: nothing claims LIVE", 0, count("fot_provenance_live"))
+            assertTrue("$route: no second (terminal) bottom bar", rule.onAllNodes(ShellTestSupport.tagPrefix("mobile_ws_"), useUnmergedTree = true).fetchSemanticsNodes().isEmpty())
+        }
+    }
+
+    @Test
+    fun riskIsUnknownOnStartAndTappingItOpensRiskManagement() {
+        launch()
+        rule.onNodeWithTag("fot_shell_risk").assertIsDisplayed()
+        assertEquals(1, count("fot_risk_unknown"))
+        rule.onNodeWithTag("fot_shell_risk").performClick()
+        rule.waitForIdle()
+        assertEquals("risk", rule.runOnIdle { nav.currentDestination?.route })
+    }
+
+    /** Prompt §8 and acceptance 3: chrome (global top bar + status bar + bottom bar) ≤ 15% on Compact. */
+    @Test
+    fun compactChromeIsWithinFifteenPercentOfTheViewport() {
+        launch()
+        val root = rule.onNodeWithTag("fot_root").fetchSemanticsNode().boundsInRoot.height
+        val content = rule.onNodeWithTag("fot_shell_content").fetchSemanticsNode().boundsInRoot.height
+        val share = (root - content) / root
+        println("N02 chrome Compact 360x800: %.1f of %.1f px = %.1f%%".format(root - content, root, share * 100))
+        listOf("fot_top_bar", "fot_top_bar_instrument", "fot_shell_provenance", "fot_shell_risk", "fot_top_bar_search", "fot_global_status", "fot_bottom_bar").forEach { t ->
+            println("N02 bar $t ${rule.onNodeWithTag(t).fetchSemanticsNode().boundsInRoot}")
+        }
+        assertTrue("chrome ${share * 100}%", share <= 0.15f + 1e-3f)
+    }
+
+    @Test
+    fun institutionalTerminalInTheShellUsesAHeaderWorkspaceSelectorNotASecondBottomBar() {
+        launch()
+        rule.runOnIdle { nav.navigate("institutional-terminal") }
+        rule.waitForIdle()
+        assertEquals(1, count("fot_bottom_bar"))
+        rule.onNodeWithTag("institutional_workspace_selector").assertExists()
+        assertEquals(0, count("institutional_feed_status"))
+        assertEquals(0, count("institutional_quality"))
+    }
+
+    @Test
+    fun researchDrillDownsShowBreadcrumbsThatNavigateBack() {
+        launch()
+        rule.runOnIdle { nav.navigate("backtesting") }
+        rule.waitForIdle()
+        rule.onNodeWithTag("fot_breadcrumbs").assertExists()
+        rule.onNodeWithTag("fot_breadcrumb_0", useUnmergedTree = true).performClick()
+        rule.waitForIdle()
+        assertEquals("research", rule.runOnIdle { nav.currentDestination?.route })
+        assertEquals(0, count("fot_breadcrumbs"))
+    }
+}
+
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [36], qualifiers = "w1280dp-h800dp-mdpi")
+class N02AppShellExpandedTest {
+    @get:Rule
+    val rule = createComposeRule()
+    private lateinit var nav: NavHostController
+
+    private fun launch() {
+        rule.setContent {
+            nav = rememberNavController()
+            FotApp(uiState = FotUiState(), navController = nav)
+        }
+        rule.waitForIdle()
+    }
+
+    @Test
+    fun railShowsTheSixGroupsAndMoreAndTheTopBarHasNotificationsAndSettings() {
+        launch()
+        val tags = rule.onAllNodes(ShellTestSupport.tagPrefix("rail_nav_")).fetchSemanticsNodes().map { it.config[SemanticsProperties.TestTag] }
+        assertEquals(FotNavGroups.rail.map { "rail_nav_${it.key}" }, tags)
+        assertTrue(rule.onAllNodesWithTag("fot_bottom_bar").fetchSemanticsNodes().isEmpty())
+        rule.onNodeWithTag("fot_top_bar_notifications").assertIsDisplayed()
+        rule.onNodeWithTag("fot_top_bar_settings").performClick()
+        rule.waitForIdle()
+        assertEquals("settings", rule.runOnIdle { nav.currentDestination?.route })
+        rule.onNodeWithTag("rail_nav_portfolio").performClick()
+        rule.waitForIdle()
+        assertEquals("virtual", rule.runOnIdle { nav.currentDestination?.route })
+    }
+
+    @Test
+    fun expandedChromeIsWithinTenPercentOfTheViewport() {
+        launch()
+        val root = rule.onNodeWithTag("fot_root").fetchSemanticsNode().boundsInRoot.height
+        val content = rule.onNodeWithTag("fot_shell_content").fetchSemanticsNode().boundsInRoot.height
+        val share = (root - content) / root
+        println("N02 chrome Expanded 1280x800: %.1f of %.1f px = %.1f%%".format(root - content, root, share * 100))
+        assertTrue("chrome ${share * 100}%", share <= 0.10f + 1e-3f)
+    }
+
+    @Test
+    fun everyCatalogRouteShowsOneProvenanceBadgeAndOneStatusBarOnExpanded() {
+        launch()
+        for (route in ShellTestSupport.concreteRoutes()) {
+            rule.runOnIdle { nav.navigate(route) { launchSingleTop = true } }
+            rule.waitForIdle()
+            assertEquals("$route: badges", 1, rule.onAllNodesWithTag("fot_shell_provenance", useUnmergedTree = true).fetchSemanticsNodes().size)
+            assertEquals("$route: status bars", 1, rule.onAllNodesWithTag("fot_global_status", useUnmergedTree = true).fetchSemanticsNodes().size)
+        }
+    }
+}
+
+/** Edge cases (prompt §13): landscape phone and 2.0× font keep every shell item visible. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [36], qualifiers = "w800dp-h360dp-xhdpi")
+class N02AppShellLandscapePhoneTest {
+    @get:Rule
+    val rule = createComposeRule()
+
+    @Test
+    fun landscapePhoneKeepsBadgeRiskSearchAndContent() {
+        rule.setContent { FotApp(uiState = FotUiState()) }
+        rule.waitForIdle()
+        rule.onNodeWithTag("fot_shell_provenance").assertIsDisplayed()
+        rule.onNodeWithTag("fot_shell_risk").assertIsDisplayed()
+        rule.onNodeWithTag("fot_top_bar_search").assertIsDisplayed()
+        rule.onNodeWithTag("fot_global_status").assertIsDisplayed()
+        val content = rule.onNodeWithTag("fot_shell_content").fetchSemanticsNode().boundsInRoot.height
+        val root = rule.onNodeWithTag("fot_root").fetchSemanticsNode().boundsInRoot.height
+        println("N02 chrome landscape phone 800x360: %.1f%%".format((root - content) / root * 100))
+        assertTrue("content keeps most of the height", content / root >= 0.7f)
+    }
+}
+
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [36], qualifiers = "w360dp-h800dp-xhdpi", fontScale = 2.0f)
+class N02AppShellLargeFontTest {
+    @get:Rule
+    val rule = createComposeRule()
+
+    @Test
+    fun twoTimesFontWrapsTheTopBarInsteadOfClippingIt() {
+        rule.setContent { FotApp(uiState = FotUiState()) }
+        rule.waitForIdle()
+        rule.onNodeWithTag("fot_shell_provenance").assertIsDisplayed()
+        rule.onNodeWithTag("fot_shell_risk").assertIsDisplayed()
+        rule.onNodeWithTag("fot_top_bar_search").assertIsDisplayed()
+        rule.onNodeWithTag("bottom_nav_more").assertIsDisplayed()
+        val search = rule.onNodeWithTag("fot_top_bar_search").fetchSemanticsNode().boundsInRoot
+        val root = rule.onNodeWithTag("fot_root").fetchSemanticsNode().boundsInRoot
+        assertTrue("search stays on screen: $search in $root", search.right <= root.right + 0.5f)
+    }
+}

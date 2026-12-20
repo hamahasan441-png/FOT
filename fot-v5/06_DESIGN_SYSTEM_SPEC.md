@@ -58,6 +58,14 @@ Every semantic colour is always paired with a text label or icon (existing P1 D0
 | `approximation` | `#5E6A77` cells with "≈" glyph | Approximated footprint visibly different from genuine |
 | `grid` / `crosshair` | `#1B232C` / `#7F8C99` | Kept |
 
+**Layer quality states (V5 C02, as built).** Every order-flow layer has one quality state: GENUINE, INFERRED, APPROXIMATED or UNAVAILABLE (`LayerQuality` in `core/charts/legend`). The state comes from engine flags and dataset provenance only. Synthetic input is capped at APPROXIMATED and is never GENUINE.
+- GENUINE: full colour.
+- APPROXIMATED: the `approximation` role or reduced chroma, plus "≈".
+- INFERRED: dotted.
+- UNAVAILABLE: hidden, and the legend says why.
+
+`FotChartLegend` shows each active layer's swatch, drawn in the layer's own stroke, with its name, state and reason. It is a `FotDisclosure` on Medium and wider and opens in a `FotSheet` on Compact. Session levels stay dashed, so a dashed level is either profile B or a session line. The level label ("B …" or "SESSION …") tells the two apart.
+
 ### 1.4 High-contrast variant
 
 Retained for the whole app (today it exists only for `FotTheme`): `textSecondary` → `#D3DEEB`, `textMuted` → `#B4C3D4`, borders +2 steps, chart grid `#24364C`. The Institutional Terminal must honour it after D01.
@@ -195,6 +203,16 @@ The honesty rules stay exactly as strict. Presentation changes from repetition t
 4. **Product-boundary statement** ("Research and simulated paper trading only") appears once in the status bar and in Settings › About, not on every screen.
 
 Guard scans that check for honesty strings (phase 2.2–2.4) must be updated to check the badge and status-bar components rather than repeated literals (part of N02).
+
+**V5 N02 status (delivered, see `delivery/N02_EVIDENCE.md`):**
+1. **Global badge.** `FotTopBar` (`core/designsystem/.../components/Shell.kt`) renders one `FotProvenanceBadge` and one `FotRiskStateChip` on every route. Their values come from `ShellStatus` (`core/model/.../shell/FotShell.kt`). `ShellProvenancePolicy` never turns a SYNTHETIC or FIXTURE source into LIVE or DELAYED, and a LIVE claim without a verified streaming feed shows UNKNOWN.
+2. **Global status bar.** `FotGlobalStatusBar` shows the data line ("DATA Synthetic demo feed · Demo feed · GOOD · NO LIVE TRADING"), the Risk Engine state, the paper session (simulated) and research jobs. Its risk item opens Risk Management.
+3. **Local exceptions.** Inside the shell:
+   - the Institutional Terminal drops its feed and quality badges and its own status bar, and keeps local exceptions such as "FOOTPRINT: OHLCV APPROX";
+   - Quant OS drops its synthetic badge row, and its strip keeps only what the shell does not show (external AI NOT CONFIGURED, no brokerage).
+   - Standalone, outside the shell, both screens keep their earlier presentation, which the older phase tests and scans still check.
+4. **Product boundary.** The statement is not yet moved to Settings › About; the status bar's "NO LIVE TRADING" carries it on every route.
+5. **Guard scan.** NEW `tools/v5/scan_shell.py` checks components on every route rather than strings per screen. The phase 2.2–2.4 string scans were left unchanged, so no rule was weakened. Its change log is in `delivery/N02_EVIDENCE.md` §7.
 
 ## 7. Formatting and copy (D04)
 

@@ -91,6 +91,15 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.focusable
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -135,6 +144,7 @@ import com.fot.core.p23.quant.QuantMarketType
 import com.fot.core.p23.quant.ReplayStepReport
 import com.fot.core.p23.quant.ScenarioOutlook
 import com.fot.core.p23.quant.StrategyDecision
+import com.fot.feature.workspace.terminal.FotChartLegend
 import com.fot.feature.workspace.terminal.FotChartPane
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -222,11 +232,18 @@ fun InstitutionalTerminalScreen(
     onBack: () -> Unit,
     autonomousController: AutonomousController? = null,
     modifier: Modifier = Modifier,
+    /**
+     * V5 N02: true inside the app shell. The shell's top bar carries the one provenance badge and
+     * its status bar the data line, so the terminal drops its own feed/quality badges and status
+     * bar; on Compact the shell's bottom bar is the only bottom bar, so workspace switching moves
+     * to a selector in the terminal header (V-09). False keeps the standalone layout.
+     */
+    shellHosted: Boolean = false,
 ) {
     // V5 D03/D02: the terminal's panels use the shared components at dense density with the app
     // tokens; the chart pane uses comfortable density (restored in ChartStage).
     CompositionLocalProvider(LocalFotDensity provides FotDensity.DENSE) {
-        InstitutionalTerminalContent(controller, onBack, autonomousController, modifier)
+        InstitutionalTerminalContent(controller, onBack, autonomousController, modifier, shellHosted)
     }
 }
 
@@ -236,6 +253,7 @@ private fun InstitutionalTerminalContent(
     onBack: () -> Unit,
     autonomousController: AutonomousController?,
     modifier: Modifier,
+    shellHosted: Boolean,
 ) {
     val context = LocalContext.current
     // V5 D05: window class from window metrics (was the configuration screen width, 840 dp); Medium and up
@@ -258,15 +276,26 @@ private fun InstitutionalTerminalContent(
     var mobilePanelOpen by remember { mutableStateOf(true) }
     var chartExpanded by remember { mutableStateOf(false) }
     var researchBusy by remember { mutableStateOf(false) }
+    // V5 N04: the terminal takes focus so its shortcuts work without first tapping the chart.
+    val terminalFocus = remember { androidx.compose.ui.focus.FocusRequester() }
 
-    Box(modifier.fillMaxSize().background(T.colors.canvas).testTag("institutional_terminal")) {
+    Box(
+        modifier.fillMaxSize().background(T.colors.canvas)
+            // V5 N04 (05 §4): "[" / "]" previous / next workspace, "R" replay toggle. Bubbling pass, so a
+            // focused text field keeps these characters.
+            .onKeyEvent { ev -> institutionalShortcut(ev, controller) }
+            .focusRequester(terminalFocus)
+            .focusable()
+            .testTag("institutional_terminal"),
+    ) {
+        LaunchedEffect(Unit) { runCatching { terminalFocus.requestFocus() } }
         Column(Modifier.fillMaxSize()) {
             InstitutionalTopBar(
                 controller = controller, step = step, snapshot = snapshot, instrumentSymbol = instrument.symbol,
                 marketType = marketType, quality = quality, sessionLabel = controller.dataset().sessionDefinition.name,
                 onBack = onBack, onOpenWorkspaces = { if (wide) dialog = "workspaces" else mobileMoreSheet = true },
                 onOpenOverlays = { dialog = "overlays" }, onOpenTemplates = { dialog = "templates" },
-                onOpenSettings = { dialog = "settings" }, wide = wide,
+                onOpenSettings = { dialog = "settings" }, wide = wide, shellHosted = shellHosted,
             )
             if (wide) {
                 WorkspaceStrip(controller = controller)
@@ -356,12 +385,14 @@ private fun InstitutionalTerminalContent(
                         }
                     }
                 }
-                MobileBottomNav(
-                    controller = controller, onMore = { mobileMoreSheet = true },
-                    onToggleChart = { chartExpanded = !chartExpanded }, chartExpanded = chartExpanded,
-                )
+                if (!shellHosted) {
+                    MobileBottomNav(
+                        controller = controller, onMore = { mobileMoreSheet = true },
+                        onToggleChart = { chartExpanded = !chartExpanded }, chartExpanded = chartExpanded,
+                    )
+                }
             }
-            if (wide) BottomStatusBar(controller = controller, step = step, snapshot = snapshot, quality = quality)
+            if (wide && !shellHosted) BottomStatusBar(controller = controller, step = step, snapshot = snapshot, quality = quality)
         }
     }
 
@@ -396,7 +427,11 @@ private fun InstitutionalTopBar(
     onOpenTemplates: () -> Unit,
     onOpenSettings: () -> Unit,
     wide: Boolean,
+    shellHosted: Boolean = false,
 ) {
+    // V5 N02: inside the shell on Compact the header drops the brand, market and templates items
+    // (templates stay in the More sheet) to make room for the workspace selector.
+    val hostedCompact = shellHosted && !wide
     var instrumentMenu by remember { mutableStateOf(false) }
     var timeframeMenu by remember { mutableStateOf(false) }
     val pane = controller.terminal.state.activePane()
@@ -406,9 +441,11 @@ private fun InstitutionalTopBar(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             FotIconButton(Icons.Filled.ArrowBack, "Back to FOT terminal", onBack, testTag = "institutional_back")
-            Column(Modifier.padding(start = 2.dp, end = 4.dp)) {
-                FotText("FOT", color = T.colors.accent, style = T.type.section.copy(fontWeight = FontWeight.Bold))
-                if (wide) FotText("INSTITUTIONAL", color = T.colors.textSecondary, style = T.type.numericDense)
+            if (!hostedCompact) {
+                Column(Modifier.padding(start = 2.dp, end = 4.dp)) {
+                    FotText("FOT", color = T.colors.accent, style = T.type.section.copy(fontWeight = FontWeight.Bold))
+                    if (wide) FotText("INSTITUTIONAL", color = T.colors.textSecondary, style = T.type.numericDense)
+                }
             }
             Box {
                 Surface(
@@ -432,9 +469,11 @@ private fun InstitutionalTopBar(
                     }
                 }
             }
-            Spacer(Modifier.width(4.dp))
-            FotBadge(if (marketType == QuantMarketType.CRYPTO) "CRYPTO" else "FOREX", if (marketType == QuantMarketType.CRYPTO) FotTone.INFO else FotTone.NEUTRAL)
-            Spacer(Modifier.width(4.dp))
+            Spacer(Modifier.width(T.space.space2))
+            if (!hostedCompact) {
+                FotBadge(if (marketType == QuantMarketType.CRYPTO) "CRYPTO" else "FOREX", if (marketType == QuantMarketType.CRYPTO) FotTone.INFO else FotTone.NEUTRAL)
+                Spacer(Modifier.width(T.space.space2))
+            }
             Box {
                 Surface(
                     onClick = { timeframeMenu = true }, color = T.colors.surfaceRaised, shape = RoundedCornerShape(InstitutionalRadiiControl),
@@ -458,20 +497,22 @@ private fun InstitutionalTopBar(
                 }
             }
             if (wide) {
-                Spacer(Modifier.width(6.dp))
-                FotBadge(if (snapshot.isSynthetic) "SYNTHETIC DEMO · NOT LIVE" else snapshot.statusBadge, FotTone.WARNING, modifier = Modifier.testTag("institutional_feed_status"))
-                Spacer(Modifier.width(4.dp))
-                FotBadge("DATA ${qualityLabel(quality)}", qualityTone(quality), modifier = Modifier.testTag("institutional_quality"))
-                Spacer(Modifier.width(4.dp))
+                Spacer(Modifier.width(T.space.space2))
+                if (!shellHosted) {
+                    FotBadge(if (snapshot.isSynthetic) "SYNTHETIC DEMO · NOT LIVE" else snapshot.statusBadge, FotTone.WARNING, modifier = Modifier.testTag("institutional_feed_status"))
+                    Spacer(Modifier.width(T.space.space2))
+                    FotBadge("DATA ${qualityLabel(quality)}", qualityTone(quality), modifier = Modifier.testTag("institutional_quality"))
+                    Spacer(Modifier.width(T.space.space2))
+                }
                 FotText("SESSION ${sessionLabel.replace('_', ' ')}", color = T.colors.textSecondary, style = T.type.caption, maxLines = 1)
             }
             Spacer(Modifier.weight(1f))
-            if (wide) {
+            if (wide || hostedCompact) {
                 FotButton("${controller.workspace.label} ▾", onOpenWorkspaces, testTag = "institutional_workspace_selector", size = FotButtonSize.COMPACT)
-                Spacer(Modifier.width(4.dp))
+                Spacer(Modifier.width(T.space.space2))
             }
             FotIconButton(Icons.Filled.Layers, "Overlay settings", onOpenOverlays, testTag = "institutional_overlays_button", tint = T.colors.accent)
-            FotIconButton(Icons.Filled.Tune, "Templates", onOpenTemplates, testTag = "institutional_templates_button")
+            if (!hostedCompact) FotIconButton(Icons.Filled.Tune, "Templates", onOpenTemplates, testTag = "institutional_templates_button")
             FotIconButton(Icons.Filled.Settings, "Terminal settings", onOpenSettings, testTag = "institutional_settings_button")
             if (wide) FotIconButton(if (controller.rightPanelCollapsed) Icons.Filled.Tune else Icons.Filled.MoreHoriz, "Toggle side panel", { controller.toggleRightPanel() }, testTag = "institutional_panel_toggle")
         }
@@ -531,6 +572,7 @@ private fun ChartStage(
                 showHeader = false, institutionalLayer = layer,
                 reservedTop = with(density) { topBandPx.toDp() },
                 reservedBottom = with(density) { bottomBandPx.toDp() },
+                flowPaneFractions = controller.flowPaneFractions,
             )
         }
         Row(
@@ -578,7 +620,7 @@ private fun ChartStage(
             }
         }
         // Compact layer quick toggles at bottom-left (max 5 primary layers).
-        val primaryLayers = listOf("footprint", "dual_hvn", "poc_value", "big_trade", "cvd_vwap", "liquidity_heatmap", "market_structure")
+        val primaryLayers = listOf("footprint", "dual_hvn", "poc_value", "big_trade", "cvd_vwap", "delta_pane", "cvd_pane", "liquidity_heatmap", "market_structure")
         Row(
             Modifier.align(Alignment.BottomStart).padding(start = 6.dp, bottom = 2.dp, end = 60.dp)
                 .onSizeChanged { bottomBandPx = it.height + with(density) { space.space2.roundToPx() } }
@@ -605,7 +647,9 @@ private fun shortLayerLabel(id: String): String = when (id) {
     "dual_hvn" -> "HVN"
     "poc_value" -> "POC"
     "big_trade" -> "BIG"
-    "cvd_vwap" -> "CVD"
+    "cvd_vwap" -> "VWAP"
+    "delta_pane" -> "Δ"
+    "cvd_pane" -> "CVD"
     "liquidity_heatmap" -> "HEAT"
     "market_structure" -> "STRUCT"
     else -> id.take(5).uppercase(Locale.US)
@@ -681,6 +725,14 @@ private fun AnalyticsPanel(
             modifier = Modifier.weight(1f).fillMaxWidth(),
         ) { ws ->
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                // V5 C02: legend of every active order-flow layer with its data-quality state.
+                controller.chartLayer()?.let { chartLayer ->
+                    FotChartLegend(
+                        entries = chartLayer.legend(),
+                        modifier = Modifier.padding(horizontal = T.space.space3),
+                        onPaneResize = controller::resizeFlowPane,
+                    )
+                }
                 when (ws) {
                     InstitutionalWorkspace.TRADING_FOCUS -> FocusPanel(controller, step)
                     InstitutionalWorkspace.FOOTPRINT -> FootprintPanel(controller, step)
@@ -1727,3 +1779,18 @@ private fun TerminalSettingsDialog(controller: InstitutionalTerminalController, 
 }
 
 private fun parseHex(hex: String, fallback: Color): Color = runCatching { Color(android.graphics.Color.parseColor(hex)) }.getOrDefault(fallback)
+
+/** V5 N04 terminal shortcuts; returns true when [ev] was one. */
+internal fun institutionalShortcut(ev: androidx.compose.ui.input.key.KeyEvent, controller: InstitutionalTerminalController): Boolean {
+    if (ev.type != androidx.compose.ui.input.key.KeyEventType.KeyDown) return false
+    if (ev.isCtrlPressed || ev.isMetaPressed || ev.isAltPressed) return false
+    val all = InstitutionalWorkspace.entries
+    val i = all.indexOf(controller.workspace).coerceAtLeast(0)
+    when (ev.key) {
+        androidx.compose.ui.input.key.Key.LeftBracket -> controller.selectWorkspace(all[(i - 1).mod(all.size)])
+        androidx.compose.ui.input.key.Key.RightBracket -> controller.selectWorkspace(all[(i + 1).mod(all.size)])
+        androidx.compose.ui.input.key.Key.R -> controller.terminal.toggleReplay()
+        else -> return false
+    }
+    return true
+}
