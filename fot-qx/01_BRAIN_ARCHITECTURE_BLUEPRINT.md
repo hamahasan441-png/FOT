@@ -1,5 +1,7 @@
 # FOT QX — Brain Architecture Blueprint
 
+> **QX v2 revision:** the authoritative 67-role specification is [03_BRAIN_REGISTRY_67.md](03_BRAIN_REGISTRY_67.md), [brain_registry_v2.json](brain_registry_v2.json), [04_PRODUCT_UI_DATA_SPEC.md](04_PRODUCT_UI_DATA_SPEC.md), and [05_EXECUTION_BACKLOG_V2.md](05_EXECUTION_BACKLOG_V2.md). One Master + 66 specialist roles. This earlier document describes functional groupings and is retained for engineering context. QX-00 initial audit is in progress; no runtime delivery is implied.
+
 **Status: Proposed design, not proof of implementation.** Derived from the user-shared FOT conversation dated 2026-12-20 and mapped against the FOT repository. The system has **one Master Brain + eight logical intelligence domains**. A domain is **not necessarily a separate LLM or network call**: deterministic Kotlin engines do most calculations; selected AI models explain, critique and propose bounded experiments.
 
 ## 1. System graph
