@@ -34,10 +34,13 @@ class NavigationAndShellTest {
         rule.onNodeWithTag("chart_terminal_screen").assertExists()
         rule.onNodeWithTag("terminal_chart_pane_0").assertExists()
         rule.onNodeWithTag("terminal_feed_badge").assertExists()
-        rule.onNodeWithTag("bottom_nav_dashboard").assertIsDisplayed()
-        rule.onNodeWithTag("bottom_nav_workspace").assertExists()
-        rule.onNodeWithTag("bottom_nav_signals").assertExists()
-        rule.onNodeWithTag("bottom_nav_virtual").assertExists()
+        // V5 N02 (V5-DEC-02 decided (a)): the phone bar is Home · Trade · Intelligence · Research · More.
+        // It replaced Dashboard · Workspace · Signals · Virtual · More; Signals now belongs to
+        // Intelligence and Virtual (Paper Trading) to Portfolio & Risk, reached through More.
+        rule.onNodeWithTag("bottom_nav_home").assertIsDisplayed()
+        rule.onNodeWithTag("bottom_nav_trade").assertExists()
+        rule.onNodeWithTag("bottom_nav_intelligence").assertExists()
+        rule.onNodeWithTag("bottom_nav_research").assertExists()
         rule.onNodeWithTag("bottom_nav_more").assertExists()
         listOf("Sign in", "Log in", "Create account", "Forgot password").forEach { forbidden ->
             assertTrue(
@@ -52,23 +55,37 @@ class NavigationAndShellTest {
         rule.setContent { FotApp(uiState = FotUiState()) }
         rule.waitForIdle()
 
-        rule.onNodeWithTag("bottom_nav_workspace").performClick()
+        // V5 N02: Workspace became Trade (same terminal route and behaviour).
+        rule.onNodeWithTag("bottom_nav_trade").performClick()
         rule.waitForIdle()
         rule.onNodeWithTag("chart_terminal_screen").assertExists()
         rule.onNodeWithTag("terminal_chart_pane_0").assertExists()
         rule.onNodeWithTag("terminal_mode_workspace").assertExists()
 
-        rule.onNodeWithTag("bottom_nav_signals").performClick()
+        // V5 N02: Intelligence lands on the AI Command Center; Signals is reached from the More hub.
+        rule.onNodeWithTag("bottom_nav_intelligence").performClick()
         rule.waitForIdle()
-        rule.onNodeWithText("Signal Center").assertExists()
+        rule.onNodeWithText("AI Intelligence Center").assertExists()
 
-        rule.onNodeWithTag("bottom_nav_virtual").performClick()
+        rule.onNodeWithTag("bottom_nav_research").performClick()
         rule.waitForIdle()
-        rule.onNodeWithText("Virtual Trading").assertExists()
+        rule.onNodeWithText("Quant Research").assertExists()
 
         rule.onNodeWithTag("bottom_nav_more").performClick()
         rule.waitForIdle()
         rule.onNodeWithTag("more_list").assertExists()
+        rule.onNodeWithTag("more_list").performScrollToNode(hasTestTag("more_screen_SCR-05"))
+        rule.onNodeWithTag("more_screen_SCR-05").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("Signal Center").assertExists()
+
+        // V5 N02: Virtual (Paper Trading) is in Portfolio & Risk, reached through More on a phone.
+        rule.onNodeWithTag("bottom_nav_more").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithTag("more_list").performScrollToNode(hasTestTag("more_screen_SCR-12"))
+        rule.onNodeWithTag("more_screen_SCR-12").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("Virtual Trading").assertExists()
     }
 
     @Test
@@ -78,11 +95,11 @@ class NavigationAndShellTest {
         rule.onNodeWithTag("bottom_nav_more").performClick()
         rule.waitForIdle()
         rule.onNodeWithTag("more_list").assertExists()
-        rule.onNodeWithTag("bottom_nav_workspace").performClick()
+        rule.onNodeWithTag("bottom_nav_trade").performClick() // V5 N02: Workspace became Trade
         rule.waitForIdle()
         rule.onNodeWithTag("chart_terminal_screen").assertExists()
         rule.onNodeWithTag("terminal_chart_pane_0").assertExists()
-        rule.onNodeWithContentDescription("Workspace tab, selected").assertExists()
+        rule.onNodeWithContentDescription("Trade tab, selected").assertExists()
     }
 
     @Test
@@ -141,11 +158,12 @@ class TabletShellTest {
         rule.waitForIdle()
         assertTrue(
             "Bottom bar must be absent at expanded width",
-            rule.onAllNodesWithTag("bottom_nav_dashboard").fetchSemanticsNodes().isEmpty(),
+            // V5 N02: the bar is tagged as a whole; its items were renamed (see the phone tests).
+            rule.onAllNodesWithTag("fot_bottom_bar").fetchSemanticsNodes().isEmpty(),
         )
-        rule.onNodeWithContentDescription("Research tab", substring = true).assertExists()
+        rule.onNodeWithTag("rail_nav_research").assertExists()
         rule.onNodeWithTag("chart_terminal_screen").assertExists()
-        rule.onNodeWithContentDescription("Workspace tab", substring = true).performClick()
+        rule.onNodeWithTag("rail_nav_trade").performClick() // V5 N02: Workspace became Trade
         rule.waitForIdle()
         rule.onNodeWithTag("chart_terminal_screen").assertExists()
         rule.onNodeWithTag("terminal_chart_pane_0").assertExists()

@@ -93,6 +93,17 @@ Disposition: **KEEP** (exists, restyle only) · **MERGE** (several surfaces beco
 
 **V5 N01 status (delivered, see `delivery/N01_EVIDENCE.md`):** the catalog is `core/model/.../FotDestination.kt` (`FotDestinations`: 30 entries in the order of §2, with groups, statuses, routes, `fot://` deep-link patterns, legacy ids, legacy routes and in-shell surfaces). Every one of the 31 NavHost routes resolves (30 to a destination, `more` as a hub), every `SCR-xx` id resolves, and `QuantDestination`, `InstitutionalWorkspace` and `FotTopDestination` resolve through it. `FotScreen`, `FotTopDestination` and `QuantDestination` are marked `@Deprecated`. Status semantics: LIVE_ENGINE = a real engine backs the destination's route (or, if it has none, its host section), even on synthetic data; FIXTURE = fixture screen; PLANNED = nothing exists (only #13). Eighteen destinations have a route today; the twelve without one are sections reached through Quant OS or the Institutional Terminal until N03/W packages give them a route. Navigation behaviour is unchanged. The 25-screen assertion stays as it is because V5-DEC-03 is UNDECIDED; an "all 25 legacy ids resolve" assertion was added next to it.
 
+**V5 N02 status (delivered, see `delivery/N02_EVIDENCE.md`):**
+- **One shell on every route.** `FotApp` hosts the only `NavHost` between `FotTopBar` and `FotGlobalStatusBar`, so every route shows exactly one provenance badge and one status bar.
+- **Top bar contents.** It shows the instrument, provenance, Risk Engine state and search. On Medium and wider it also shows notifications and settings. On Compact those two are in More, and the notification count moves to the More slot.
+- **Primary navigation by group (`FotNavGroups`, V5-DEC-02 (a)):**
+  - Compact: bottom bar Home · Trade · Intelligence · Research · More, on every route.
+  - Medium+: rail with the six groups, then More, then search.
+  - More stays on the rail so that every destination remains reachable until N03 and the W packages give groups their own workspace switchers. System destinations are reached from the top bar, the palette and More.
+- **Phone bottom bars.** A phone never shows two. Inside the shell, the Institutional Terminal's six-item workspace bar is replaced by a workspace selector in its header (V-09).
+- **Breadcrumbs.** Research and Strategy drill-downs show breadcrumbs (`FotBreadcrumbs`).
+- **Chrome** (global bars only, measured in Robolectric): Compact 360×800 120 of 800 dp (15.0%); Expanded 1280×800 72 of 800 dp (9.0%).
+
 ## 4. Global interaction model
 
 | Concern | Target behaviour | Package |

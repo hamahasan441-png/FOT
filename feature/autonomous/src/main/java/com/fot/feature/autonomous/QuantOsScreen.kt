@@ -53,6 +53,12 @@ fun QuantOsScreen(
     onOpenStrategyBuilder: () -> Unit = {},
     onOpenInstitutionalTerminal: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
+    /**
+     * V5 N02: true inside the app shell, whose top bar carries the one provenance badge and whose
+     * status bar carries the data line. The header then keeps only the local exceptions the
+     * shell does not show: external AI and the no-brokerage boundary.
+     */
+    shellHosted: Boolean = false,
 ) {
     val colors = FotTheme.tokens.colors
     var busy by remember { mutableStateOf(false) }
@@ -118,17 +124,19 @@ fun QuantOsScreen(
                     Text("Working…", color = colors.warning, style = FotTheme.tokens.type.caption, modifier = Modifier.testTag("quant_busy"))
                 }
             }
-            Row(
-                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                FotBadge(
-                    text = "SYNTHETIC DEMO · NO REAL-MONEY TRADING",
-                    tone = FotTone.INFO,
-                    modifier = Modifier.testTag("quant_synthetic_badge"),
-                )
-                Text("External AI: NOT CONFIGURED · Live data: NOT CONFIGURED", color = colors.textMuted, style = FotTheme.tokens.type.caption)
+            if (!shellHosted) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    FotBadge(
+                        text = "SYNTHETIC DEMO · NO REAL-MONEY TRADING",
+                        tone = FotTone.INFO,
+                        modifier = Modifier.testTag("quant_synthetic_badge"),
+                    )
+                    Text("External AI: NOT CONFIGURED · Live data: NOT CONFIGURED", color = colors.textMuted, style = FotTheme.tokens.type.caption)
+                }
             }
             Row(
                 modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -160,7 +168,11 @@ fun QuantOsScreen(
                 }
             }
             FotNoticeStrip(
-                text = "Research and simulated paper trading only. External AI provider NOT CONFIGURED. Live market data NOT CONFIGURED. No brokerage or real-money execution.",
+                text = if (shellHosted) {
+                    "External AI provider NOT CONFIGURED. No brokerage or real-money execution."
+                } else {
+                    "Research and simulated paper trading only. External AI provider NOT CONFIGURED. Live market data NOT CONFIGURED. No brokerage or real-money execution."
+                },
                 tone = FotTone.INFO,
                 modifier = Modifier.testTag("quant_honesty_strip"),
             )

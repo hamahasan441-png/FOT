@@ -232,11 +232,18 @@ fun InstitutionalTerminalScreen(
     onBack: () -> Unit,
     autonomousController: AutonomousController? = null,
     modifier: Modifier = Modifier,
+    /**
+     * V5 N02: true inside the app shell. The shell's top bar carries the one provenance badge and
+     * its status bar the data line, so the terminal drops its own feed/quality badges and status
+     * bar; on Compact the shell's bottom bar is the only bottom bar, so workspace switching moves
+     * to a selector in the terminal header (V-09). False keeps the standalone layout.
+     */
+    shellHosted: Boolean = false,
 ) {
     // V5 D03/D02: the terminal's panels use the shared components at dense density with the app
     // tokens; the chart pane uses comfortable density (restored in ChartStage).
     CompositionLocalProvider(LocalFotDensity provides FotDensity.DENSE) {
-        InstitutionalTerminalContent(controller, onBack, autonomousController, modifier)
+        InstitutionalTerminalContent(controller, onBack, autonomousController, modifier, shellHosted)
     }
 }
 
@@ -246,6 +253,7 @@ private fun InstitutionalTerminalContent(
     onBack: () -> Unit,
     autonomousController: AutonomousController?,
     modifier: Modifier,
+    shellHosted: Boolean,
 ) {
     val context = LocalContext.current
     // V5 D05: window class from window metrics (was the configuration screen width, 840 dp); Medium and up
@@ -287,7 +295,7 @@ private fun InstitutionalTerminalContent(
                 marketType = marketType, quality = quality, sessionLabel = controller.dataset().sessionDefinition.name,
                 onBack = onBack, onOpenWorkspaces = { if (wide) dialog = "workspaces" else mobileMoreSheet = true },
                 onOpenOverlays = { dialog = "overlays" }, onOpenTemplates = { dialog = "templates" },
-                onOpenSettings = { dialog = "settings" }, wide = wide,
+                onOpenSettings = { dialog = "settings" }, wide = wide, shellHosted = shellHosted,
             )
             if (wide) {
                 WorkspaceStrip(controller = controller)
@@ -377,12 +385,14 @@ private fun InstitutionalTerminalContent(
                         }
                     }
                 }
-                MobileBottomNav(
-                    controller = controller, onMore = { mobileMoreSheet = true },
-                    onToggleChart = { chartExpanded = !chartExpanded }, chartExpanded = chartExpanded,
-                )
+                if (!shellHosted) {
+                    MobileBottomNav(
+                        controller = controller, onMore = { mobileMoreSheet = true },
+                        onToggleChart = { chartExpanded = !chartExpanded }, chartExpanded = chartExpanded,
+                    )
+                }
             }
-            if (wide) BottomStatusBar(controller = controller, step = step, snapshot = snapshot, quality = quality)
+            if (wide && !shellHosted) BottomStatusBar(controller = controller, step = step, snapshot = snapshot, quality = quality)
         }
     }
 
@@ -417,7 +427,11 @@ private fun InstitutionalTopBar(
     onOpenTemplates: () -> Unit,
     onOpenSettings: () -> Unit,
     wide: Boolean,
+    shellHosted: Boolean = false,
 ) {
+    // V5 N02: inside the shell on Compact the header drops the brand, market and templates items
+    // (templates stay in the More sheet) to make room for the workspace selector.
+    val hostedCompact = shellHosted && !wide
     var instrumentMenu by remember { mutableStateOf(false) }
     var timeframeMenu by remember { mutableStateOf(false) }
     val pane = controller.terminal.state.activePane()
@@ -427,9 +441,11 @@ private fun InstitutionalTopBar(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             FotIconButton(Icons.Filled.ArrowBack, "Back to FOT terminal", onBack, testTag = "institutional_back")
-            Column(Modifier.padding(start = 2.dp, end = 4.dp)) {
-                FotText("FOT", color = T.colors.accent, style = T.type.section.copy(fontWeight = FontWeight.Bold))
-                if (wide) FotText("INSTITUTIONAL", color = T.colors.textSecondary, style = T.type.numericDense)
+            if (!hostedCompact) {
+                Column(Modifier.padding(start = 2.dp, end = 4.dp)) {
+                    FotText("FOT", color = T.colors.accent, style = T.type.section.copy(fontWeight = FontWeight.Bold))
+                    if (wide) FotText("INSTITUTIONAL", color = T.colors.textSecondary, style = T.type.numericDense)
+                }
             }
             Box {
                 Surface(
@@ -453,9 +469,11 @@ private fun InstitutionalTopBar(
                     }
                 }
             }
-            Spacer(Modifier.width(4.dp))
-            FotBadge(if (marketType == QuantMarketType.CRYPTO) "CRYPTO" else "FOREX", if (marketType == QuantMarketType.CRYPTO) FotTone.INFO else FotTone.NEUTRAL)
-            Spacer(Modifier.width(4.dp))
+            Spacer(Modifier.width(T.space.space2))
+            if (!hostedCompact) {
+                FotBadge(if (marketType == QuantMarketType.CRYPTO) "CRYPTO" else "FOREX", if (marketType == QuantMarketType.CRYPTO) FotTone.INFO else FotTone.NEUTRAL)
+                Spacer(Modifier.width(T.space.space2))
+            }
             Box {
                 Surface(
                     onClick = { timeframeMenu = true }, color = T.colors.surfaceRaised, shape = RoundedCornerShape(InstitutionalRadiiControl),
@@ -479,20 +497,22 @@ private fun InstitutionalTopBar(
                 }
             }
             if (wide) {
-                Spacer(Modifier.width(6.dp))
-                FotBadge(if (snapshot.isSynthetic) "SYNTHETIC DEMO · NOT LIVE" else snapshot.statusBadge, FotTone.WARNING, modifier = Modifier.testTag("institutional_feed_status"))
-                Spacer(Modifier.width(4.dp))
-                FotBadge("DATA ${qualityLabel(quality)}", qualityTone(quality), modifier = Modifier.testTag("institutional_quality"))
-                Spacer(Modifier.width(4.dp))
+                Spacer(Modifier.width(T.space.space2))
+                if (!shellHosted) {
+                    FotBadge(if (snapshot.isSynthetic) "SYNTHETIC DEMO · NOT LIVE" else snapshot.statusBadge, FotTone.WARNING, modifier = Modifier.testTag("institutional_feed_status"))
+                    Spacer(Modifier.width(T.space.space2))
+                    FotBadge("DATA ${qualityLabel(quality)}", qualityTone(quality), modifier = Modifier.testTag("institutional_quality"))
+                    Spacer(Modifier.width(T.space.space2))
+                }
                 FotText("SESSION ${sessionLabel.replace('_', ' ')}", color = T.colors.textSecondary, style = T.type.caption, maxLines = 1)
             }
             Spacer(Modifier.weight(1f))
-            if (wide) {
+            if (wide || hostedCompact) {
                 FotButton("${controller.workspace.label} ▾", onOpenWorkspaces, testTag = "institutional_workspace_selector", size = FotButtonSize.COMPACT)
-                Spacer(Modifier.width(4.dp))
+                Spacer(Modifier.width(T.space.space2))
             }
             FotIconButton(Icons.Filled.Layers, "Overlay settings", onOpenOverlays, testTag = "institutional_overlays_button", tint = T.colors.accent)
-            FotIconButton(Icons.Filled.Tune, "Templates", onOpenTemplates, testTag = "institutional_templates_button")
+            if (!hostedCompact) FotIconButton(Icons.Filled.Tune, "Templates", onOpenTemplates, testTag = "institutional_templates_button")
             FotIconButton(Icons.Filled.Settings, "Terminal settings", onOpenSettings, testTag = "institutional_settings_button")
             if (wide) FotIconButton(if (controller.rightPanelCollapsed) Icons.Filled.Tune else Icons.Filled.MoreHoriz, "Toggle side panel", { controller.toggleRightPanel() }, testTag = "institutional_panel_toggle")
         }

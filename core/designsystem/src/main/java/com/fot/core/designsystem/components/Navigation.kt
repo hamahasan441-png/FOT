@@ -78,6 +78,7 @@ enum class FotTopDestination(
  * Phone bottom navigation: Dashboard, Workspace, Signals, Virtual, More.
  * Icon + label always; selected state is announced.
  */
+@Deprecated("V5 N02: the app shell uses FotGroupBottomBar (Shell.kt).")
 @Composable
 fun FotBottomBar(
     selectedRoute: String?,
@@ -142,6 +143,7 @@ fun FotBottomBar(
  * Tablet/foldable navigation rail, 72dp wide with icon + label. Shows Risk and Research
  * when the width allows, matching D07 §7.2.
  */
+@Deprecated("V5 N02: the app shell uses FotGroupNavRail (Shell.kt).")
 @Composable
 fun FotNavRail(
     selectedRoute: String?,
