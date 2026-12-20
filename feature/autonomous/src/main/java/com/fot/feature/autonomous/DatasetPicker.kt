@@ -1,5 +1,9 @@
 package com.fot.feature.autonomous
 
+import com.fot.core.designsystem.components.FotEmptyState
+import com.fot.core.designsystem.components.FotKeyValueRow
+import com.fot.core.designsystem.components.FotPanelStyle
+import com.fot.core.designsystem.components.FotPanelSection
 import com.fot.core.designsystem.theme.currentFotWindowClass
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -27,7 +31,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.fot.core.autonomous.execution.DatasetProvenance
 import com.fot.core.autonomous.execution.DatasetSource
 import com.fot.core.designsystem.components.FotBadge
@@ -98,16 +101,15 @@ internal fun DatasetBadges(licence: String, isSynthetic: Boolean, quarantined: B
 @Composable
 private fun DatasetSummary(choice: DatasetChoice) {
     val colors = FotTheme.tokens.colors
-    Text(choice.name, color = colors.textPrimary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-    choice.datasetId?.let { Text(it, color = colors.textMuted, fontSize = 9.sp) }
+    Text(choice.name, color = colors.textPrimary, style = FotTheme.tokens.type.caption, fontWeight = FontWeight.SemiBold)
+    choice.datasetId?.let { Text(it, color = colors.textMuted, style = FotTheme.tokens.type.caption) }
     Text(
         "${choice.instrument} · ${choice.resolution} · ${choice.range}",
-        style = MaterialTheme.typography.bodySmall,
+        style = FotTheme.tokens.type.caption,
         color = colors.textSecondary,
-        fontSize = 9.5.sp,
     )
     DatasetBadges(choice.licence, choice.isSynthetic, choice.quarantined)
-    choice.unavailableReason?.let { Text(it, color = colors.warning, fontSize = 9.sp) }
+    choice.unavailableReason?.let { Text(it, color = colors.warning, style = FotTheme.tokens.type.caption) }
 }
 
 /**
@@ -129,7 +131,7 @@ internal fun DatasetPicker(controller: AutonomousController, runAction: (() -> U
     }
 
     Column(modifier = Modifier.fillMaxWidth().testTag("dataset_picker"), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        Text("Research dataset (Backtest Lab, walk-forward and replay)", color = FotTheme.tokens.colors.textSecondary, fontSize = 10.sp)
+        Text("Research dataset (Backtest Lab, walk-forward and replay)", color = FotTheme.tokens.colors.textSecondary, style = FotTheme.tokens.type.caption)
         DatasetSummary(current)
         FotButton(
             text = if (open && !compact) "Close dataset list" else "Change dataset",
@@ -172,7 +174,7 @@ fun DatasetChoiceList(choices: List<DatasetChoice>, selectedKey: String, onPick:
             Text(
                 "The catalog is empty. Import a CSV in Research & Data to research on historical data.",
                 color = colors.textMuted,
-                fontSize = 9.5.sp,
+                style = FotTheme.tokens.type.caption,
                 modifier = Modifier.testTag("dataset_catalog_empty"),
             )
         }
@@ -183,7 +185,7 @@ fun DatasetChoiceList(choices: List<DatasetChoice>, selectedKey: String, onPick:
 private fun DatasetChoiceRow(choice: DatasetChoice, selected: Boolean, onPick: (DatasetChoice) -> Unit) {
     val colors = FotTheme.tokens.colors
     val content: @Composable ColumnScope.() -> Unit = {
-        if (selected) Text("SELECTED", color = colors.accent, fontSize = 8.5.sp, fontWeight = FontWeight.SemiBold)
+        if (selected) Text("SELECTED", color = colors.accent, style = FotTheme.tokens.type.caption, fontWeight = FontWeight.SemiBold)
         DatasetSummary(choice)
     }
     val tag = "dataset_choice_${choice.key}"
@@ -214,9 +216,9 @@ private fun DatasetChoiceRow(choice: DatasetChoice, selected: Boolean, onPick: (
 fun ProvenanceHeader(provenance: DatasetProvenance?) {
     if (provenance == null) return
     Column(modifier = Modifier.fillMaxWidth().testTag("report_provenance"), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        QuantRow("Dataset", provenance.name)
-        QuantRow("Dataset ID", provenance.datasetId)
-        QuantRow("Fingerprint", "v${provenance.fingerprintVersion} · ${provenance.fingerprintPrefix}")
+        FotKeyValueRow("Dataset", provenance.name)
+        FotKeyValueRow("Dataset ID", provenance.datasetId)
+        FotKeyValueRow("Fingerprint", "v${provenance.fingerprintVersion} · ${provenance.fingerprintPrefix}")
         DatasetBadges(provenance.licence, provenance.isSynthetic)
     }
 }
@@ -230,10 +232,9 @@ internal fun DatasetReplaySection(controller: AutonomousController, runAction: (
     controller.revision
     val colors = FotTheme.tokens.colors
     val snap = controller.datasetReplaySnapshot
-    QuantSection(
+    FotPanelSection( style = FotPanelStyle.CARD,
         title = "Dataset Replay",
-        subtitle = "Steps through the selected research dataset with the Base trend strategy. Only bars up to the current one are evaluated.",
-    ) {
+        subtitle = "Steps through the selected research dataset with the Base trend strategy. Only bars up to the current one are evaluated.",) {
         QuantActionRow {
             if (snap == null) {
                 QuantActionButton("Open replay", "dataset_replay_open", runAction, FotButtonVariant.PRIMARY) { controller.openDatasetReplay() }
@@ -245,17 +246,17 @@ internal fun DatasetReplaySection(controller: AutonomousController, runAction: (
             }
         }
         if (snap == null) {
-            QuantEmpty("No dataset replay open. Choose a dataset above, then open the replay.")
+            FotEmptyState(null, "No dataset replay open. Choose a dataset above, then open the replay.", compact = true)
         } else {
             Column(modifier = Modifier.fillMaxWidth().testTag("dataset_replay_state"), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 ProvenanceHeader(controller.datasetReplay?.provenance)
-                QuantRow("Bar", "${snap.currentIndex + 1} of ${snap.totalBars}")
-                QuantRow("Status", snap.status.name, if (snap.status.name == "OK") null else colors.negative)
-                QuantRow("Signal at this bar", signalLabel(snap.signalAtCurrentBar))
-                QuantRow("Closed simulated trades", snap.trades.size.toString())
-                QuantRow("Open simulated position", snap.openPosition?.let { "${it.direction} from bar ${it.entryIndex + 1}" } ?: "none")
-                QuantRow("Equity (simulated)", fmt(snap.currentEquity))
-                snap.errors.firstOrNull()?.let { Text(it, color = colors.negative, fontSize = 9.sp) }
+                FotKeyValueRow("Bar", "${snap.currentIndex + 1} of ${snap.totalBars}")
+                FotKeyValueRow("Status", snap.status.name, valueColor = if (snap.status.name == "OK") null else colors.negative)
+                FotKeyValueRow("Signal at this bar", signalLabel(snap.signalAtCurrentBar))
+                FotKeyValueRow("Closed simulated trades", snap.trades.size.toString())
+                FotKeyValueRow("Open simulated position", snap.openPosition?.let { "${it.direction} from bar ${it.entryIndex + 1}" } ?: "none")
+                FotKeyValueRow("Equity (simulated)", fmt(snap.currentEquity))
+                snap.errors.firstOrNull()?.let { Text(it, color = colors.negative, style = FotTheme.tokens.type.caption) }
             }
         }
     }

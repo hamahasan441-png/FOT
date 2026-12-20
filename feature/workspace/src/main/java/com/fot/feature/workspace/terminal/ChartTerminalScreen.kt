@@ -1,5 +1,6 @@
 package com.fot.feature.workspace.terminal
 
+import com.fot.core.designsystem.components.FotVerticalDivider
 import com.fot.core.designsystem.theme.FotWidthClass
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -31,7 +32,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.fot.core.charts.drawing.DrawingTool
 import com.fot.core.charts.engine.ChartMode
 import com.fot.core.charts.engine.ChartPaneLayout
@@ -93,7 +93,7 @@ fun ChartTerminalScreen(
                 verticalArrangement = Arrangement.spacedBy(3.dp),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("FOT", color = colors.accent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    Text("FOT", color = colors.accent, style = FotTheme.tokens.type.body, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.width(6.dp))
                     FotFilterChip(
                         text = "Focus",
@@ -173,7 +173,7 @@ fun ChartTerminalScreen(
                     HeaderFact("Live data", snapshot.liveStatusLabel, modifier = Modifier.testTag("terminal_live_status"))
                 }
                 controller.sessionWarning?.let { warning ->
-                    Text(warning, color = colors.warning, fontSize = 8.5.sp, modifier = Modifier.testTag("terminal_session_warning"))
+                    Text(warning, color = colors.warning, style = FotTheme.tokens.type.caption, modifier = Modifier.testTag("terminal_session_warning"))
                 }
             }
 
@@ -201,7 +201,7 @@ fun ChartTerminalScreen(
                         testTag = "terminal_layout_${layout.name}",
                     )
                 }
-                ToolbarDivider()
+                FotVerticalDivider(FotTheme.tokens.space.space5)
                 val activeIndex = state.activePaneIndex
                 val candlesCount = controller.candlesFor(activeIndex, pane).size
                 val visibleCount = controller.viewportFor(activeIndex, pane, candlesCount).visibleCount
@@ -212,7 +212,7 @@ fun ChartTerminalScreen(
                     size = FotButtonSize.SMALL,
                     testTag = "terminal_zoom_out",
                 )
-                Text("$visibleCount bars", color = colors.textMuted, fontSize = 8.5.sp, modifier = Modifier.testTag("terminal_visible_bars"))
+                Text("$visibleCount bars", color = colors.textMuted, style = FotTheme.tokens.type.caption, modifier = Modifier.testTag("terminal_visible_bars"))
                 FotButton(
                     text = "+",
                     onClick = { controller.zoomViewport(activeIndex, pane, candlesCount, 0.8) },
@@ -241,7 +241,7 @@ fun ChartTerminalScreen(
                     size = FotButtonSize.SMALL,
                     testTag = "terminal_price_zoom_in",
                 )
-                ToolbarDivider()
+                FotVerticalDivider(FotTheme.tokens.space.space5)
                 FotButton(
                     text = if (state.replayIndex == null) "Replay" else "Exit replay",
                     onClick = { controller.toggleReplay() },
@@ -324,7 +324,7 @@ fun ChartTerminalScreen(
                 Text(
                     controller.replayLabel(),
                     color = colors.warning,
-                    fontSize = 9.sp,
+                    style = FotTheme.tokens.type.caption,
                     modifier = Modifier
                         .fillMaxWidth()
                         .background(colors.warning.copy(alpha = 0.10f))
@@ -337,7 +337,7 @@ fun ChartTerminalScreen(
                 modifier = Modifier.fillMaxWidth().background(colors.surface).padding(horizontal = 8.dp, vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("Immersive chart · ${pane.instrumentId} ${pane.timeframeLabel} · SYNTHETIC DEMO", color = colors.textSecondary, fontSize = 9.sp, modifier = Modifier.weight(1f))
+                Text("Immersive chart · ${pane.instrumentId} ${pane.timeframeLabel} · SYNTHETIC DEMO", color = colors.textSecondary, style = FotTheme.tokens.type.caption, modifier = Modifier.weight(1f))
                 FotButton(
                     text = "Exit immersive",
                     onClick = { immersive = false },
@@ -358,7 +358,7 @@ fun ChartTerminalScreen(
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("Chart", color = colors.textMuted, fontSize = 8.5.sp)
+                Text("Chart", color = colors.textMuted, style = FotTheme.tokens.type.caption)
                 ChartType.entries.forEach { type ->
                     FotFilterChip(
                         text = type.label,
@@ -380,7 +380,7 @@ fun ChartTerminalScreen(
                     .testTag("terminal_layers_panel"),
                 verticalArrangement = Arrangement.spacedBy(3.dp),
             ) {
-                Text("Chart layers · toggle visibility and reorder (top → bottom)", color = colors.textSecondary, fontSize = 9.sp, fontWeight = FontWeight.SemiBold)
+                Text("Chart layers · toggle visibility and reorder (top → bottom)", color = colors.textSecondary, style = FotTheme.tokens.type.caption, fontWeight = FontWeight.SemiBold)
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -436,7 +436,7 @@ fun ChartTerminalScreen(
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text("Panels", color = colors.textMuted, fontSize = 8.5.sp)
+                        Text("Panels", color = colors.textMuted, style = FotTheme.tokens.type.caption)
                         listOf("WATCHLIST", "INDICATORS", "STRATEGIES", "SMC", "AI_INTELLIGENCE", "ORDER_FLOW", "TRADE_PLANNING", "RISK_MONITOR").forEach { id ->
                             FotFilterChip(
                                 text = panelLabel(id),
@@ -480,16 +480,11 @@ private fun HeaderFact(label: String, value: String, modifier: Modifier = Modifi
     Text(
         "$label: $value",
         color = colors.textSecondary,
-        fontSize = 8.5.sp,
+        style = FotTheme.tokens.type.caption,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
         modifier = modifier,
     )
-}
-
-@Composable
-private fun ToolbarDivider() {
-    Box(Modifier.width(1.dp).height(16.dp).background(FotTheme.tokens.colors.borderSubtle))
 }
 
 private fun syntheticSessionLabel(asOfLabel: String): String {
@@ -597,7 +592,7 @@ private fun WorkspaceBody(
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text("Left", color = colors.textMuted, fontSize = 8.5.sp)
+                    Text("Left", color = colors.textMuted, style = FotTheme.tokens.type.caption)
                     listOf("WATCHLIST", "INDICATORS", "STRATEGIES", "SMC").forEach { id ->
                         FotFilterChip(
                             text = panelLabel(id),
@@ -610,8 +605,8 @@ private fun WorkspaceBody(
                             testTag = "workspace_left_panel_$id",
                         )
                     }
-                    ToolbarDivider()
-                    Text("Right", color = colors.textMuted, fontSize = 8.5.sp)
+                    FotVerticalDivider(FotTheme.tokens.space.space5)
+                    Text("Right", color = colors.textMuted, style = FotTheme.tokens.type.caption)
                     listOf("AI_INTELLIGENCE", "INDICATORS", "STRATEGIES", "SMC", "ORDER_FLOW", "TRADE_PLANNING", "VIRTUAL_POSITIONS", "RISK_MONITOR", "MARKET_EVENTS").forEach { id ->
                         FotFilterChip(
                             text = panelLabel(id).take(16),
@@ -624,8 +619,8 @@ private fun WorkspaceBody(
                             testTag = "workspace_right_panel_$id",
                         )
                     }
-                    ToolbarDivider()
-                    Text("Bottom", color = colors.textMuted, fontSize = 8.5.sp)
+                    FotVerticalDivider(FotTheme.tokens.space.space5)
+                    Text("Bottom", color = colors.textMuted, style = FotTheme.tokens.type.caption)
                     listOf("NONE", "INDICATORS", "STRATEGIES", "ORDER_FLOW", "SMC").forEach { id ->
                         FotFilterChip(
                             text = panelLabel(id),
@@ -714,7 +709,7 @@ private fun DrawingToolbar(controller: TerminalController, onClose: () -> Unit) 
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("Draw", color = colors.textSecondary, fontSize = 9.sp, fontWeight = FontWeight.SemiBold)
+            Text("Draw", color = colors.textSecondary, style = FotTheme.tokens.type.caption, fontWeight = FontWeight.SemiBold)
             DrawingTool.entries.forEach { tool ->
                 FotFilterChip(
                     text = tool.label,
@@ -723,7 +718,7 @@ private fun DrawingToolbar(controller: TerminalController, onClose: () -> Unit) 
                     testTag = "terminal_drawing_tool_${tool.name}",
                 )
             }
-            ToolbarDivider()
+            FotVerticalDivider(FotTheme.tokens.space.space5)
             FotButton(text = "Undo", onClick = { controller.undoDrawing(paneIndex) }, variant = FotButtonVariant.GHOST, size = FotButtonSize.SMALL, testTag = "terminal_drawing_undo")
             FotButton(text = "Redo", onClick = { controller.redoDrawing(paneIndex) }, variant = FotButtonVariant.GHOST, size = FotButtonSize.SMALL, testTag = "terminal_drawing_redo")
             FotButton(text = "Close tools", onClick = onClose, variant = FotButtonVariant.GHOST, size = FotButtonSize.SMALL, testTag = "terminal_drawing_close")
@@ -733,7 +728,7 @@ private fun DrawingToolbar(controller: TerminalController, onClose: () -> Unit) 
             Text(
                 "Tap the chart to place ${tool.requiredAnchors} anchor(s) for ${tool.label}. Anchors are stored as UTC time + price and stay fixed while zooming or scrolling.",
                 color = colors.warning,
-                fontSize = 8.5.sp,
+                style = FotTheme.tokens.type.caption,
                 modifier = Modifier.testTag("terminal_drawing_hint"),
             )
         }
@@ -741,7 +736,7 @@ private fun DrawingToolbar(controller: TerminalController, onClose: () -> Unit) 
             Text(
                 "Selected: ${selected.tool.label} · anchors ${selected.anchors.size} · ${if (selected.locked) "LOCKED" else "editable"}${if (selected.hidden) " · hidden" else ""}",
                 color = colors.textPrimary,
-                fontSize = 9.sp,
+                style = FotTheme.tokens.type.caption,
                 modifier = Modifier.testTag("terminal_drawing_selected"),
             )
             Row(
@@ -754,7 +749,7 @@ private fun DrawingToolbar(controller: TerminalController, onClose: () -> Unit) 
                 FotButton(text = "price ↑", onClick = { controller.nudgeSelectedDrawing(paneIndex, 0, 1) }, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "drawing_move_up", enabled = !selected.locked)
                 FotButton(text = "price ↓", onClick = { controller.nudgeSelectedDrawing(paneIndex, 0, -1) }, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "drawing_move_down", enabled = !selected.locked)
                 if (selected.anchors.size > 1) {
-                    Text("Resize anchor 2:", color = colors.textMuted, fontSize = 8.5.sp)
+                    Text("Resize anchor 2:", color = colors.textMuted, style = FotTheme.tokens.type.caption)
                     FotButton(text = "−time", onClick = { controller.nudgeSelectedAnchor(paneIndex, 1, -1, 0) }, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "drawing_resize_time_dec", enabled = !selected.locked)
                     FotButton(text = "+time", onClick = { controller.nudgeSelectedAnchor(paneIndex, 1, 1, 0) }, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "drawing_resize_time_inc", enabled = !selected.locked)
                     FotButton(text = "−price", onClick = { controller.nudgeSelectedAnchor(paneIndex, 1, 0, -1) }, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "drawing_resize_price_dec", enabled = !selected.locked)
@@ -785,7 +780,7 @@ private fun DrawingToolbar(controller: TerminalController, onClose: () -> Unit) 
                 )
             }
         } else {
-            Text("Tap a drawing on the chart to select, move, resize, style, lock, hide, duplicate or delete it. Drawings are saved per group and restored on restart.", color = colors.textMuted, fontSize = 8.5.sp)
+            Text("Tap a drawing on the chart to select, move, resize, style, lock, hide, duplicate or delete it. Drawings are saved per group and restored on restart.", color = colors.textMuted, style = FotTheme.tokens.type.caption)
         }
     }
 }

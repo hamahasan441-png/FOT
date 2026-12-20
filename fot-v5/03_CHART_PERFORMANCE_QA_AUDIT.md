@@ -43,6 +43,23 @@ Scope: directive §5 (charts and data visualisation, performance), §9 (master Q
 | Gestures | `detectTransformGestures` for pan/zoom (`ChartPaneView.kt:261-263`); drawing-tool gestures separate | Functional; mouse wheel, trackpad and keyboard zoom are not handled (desktop) |
 | Accessibility | Pane has a `contentDescription` semantics block; a table alternative exists in shell B | Good basis; Institutional Terminal has no table alternative |
 
+### 3.1 V5 C01 status (renderer correctness)
+
+| Finding | Status after C01 | Evidence |
+|---|---|---|
+| V-01 day-index time labels (`97d 06:00`) | FIXED | `TimeAxisTicks` (`core/charts/.../layout/AxisTicks.kt`): fixed calendar ladder over bar open times, `Fri 21:00` / `Mon 00:00`, `Dec 15` at day zoom; "UTC" in the axis corner. `C01ChartInstrumentTest.timeAxisNeverShowsDayIndexLabelsAndNamesItsZone`, `AxisTicksTest` (weekend, DST, year boundary) |
+| V-02 overprinted level labels | FIXED | `LabelLayout.place` (priority: last price > crosshair > position/risk > POC > VAH/VAL > HVN/LVN > session > structure > other). Price axis, time axis and in-plot level labels go through it. `LabelLayoutTest` property test (1,500 random cases, no intersections) |
+| V-03 raw enums and truncated prices | FIXED | Enum labels through `EnumLabels.label`; prices through `PriceFormatter` with `Instrument.tickSize` (axis ticks are multiples of the tick); the identical-branch ternary is removed |
+| V-04 axis under toolbars and chips | FIXED | Reserved gutters (`ChartGutters`) sized from the 10sp axis text; shell B's header chips and shell D's status chips and controls sit in one band above the plot, which starts below it; shell D's layer toggles get a reserved band below the time axis; the provenance chip is never hidden (`provenanceChipStaysVisibleOnCompact`) |
+| Paint per label per frame | FIXED | `ChartText` caches one Paint per style and measured widths (LRU); `panningCreatesNoPaint` and a source guard (no `Paint()`, no `String.format` in `ChartPaneView.kt`) |
+| Two palettes in one canvas | PARTIAL | One `FotChartPalette`; `FotTokens.chart` and the deprecated `InstitutionalChartPalette` both read it; the shared pane draws overlays from `FotTheme.tokens.chart`. Ask, VWAP and POC no longer share a hue. Shell D's own panels keep `LegacyInstitutionalTokens` until D02 |
+| No wheel / keyboard input | FIXED (Medium+) | Wheel zoom and ←/→, +/−, Home/End on Medium and wider windows (`keyboardPansAndZoomsOnExpandedWindows`) |
+| No `drawWithCache` for static layers | OPEN | Axis ticks are cached per viewport (`AxisCache`); grid, profile and session shading still draw every frame. Deferred to C02 with the G02 frame probe |
+
+### 3.2 Renderer decision record (D13-05)
+
+The de facto renderer is a single Compose `Canvas` in `FotChartPane`, shared by shell B and shell D. C01 improves it in place and adds no renderer. **D13-05 stays UNDECIDED**: this record states what is used today, not an owner decision.
+
 ## 4. Performance evidence
 
 | Measurement | Status | Source |

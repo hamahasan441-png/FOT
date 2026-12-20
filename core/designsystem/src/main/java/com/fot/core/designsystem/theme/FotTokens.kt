@@ -14,9 +14,9 @@ import androidx.compose.ui.unit.sp
  * V5 D01 — one token model for the whole app (`fot-v5/06 §1–§4, §8, §10`).
  *
  * Every colour, type style, spacing, radius, elevation, motion and breakpoint value is read through
- * [FotTokens], provided by [LocalFotTokens]. D01 changes structure only: [LegacyP2Tokens] and
- * [LegacyInstitutionalTokens] reproduce today's values exactly. [ObsidianTokens] holds the unified
- * `06` values and stays unused until D02.
+ * [FotTokens], provided by [LocalFotTokens]. Since V5 D02 the whole app, the Institutional Terminal
+ * included, renders from [ObsidianTokens] (or [ObsidianHighContrastTokens]). [LegacyP2Tokens] and
+ * [LegacyInstitutionalTokens] keep the pre-D02 values for the D01 equality tests only.
  */
 
 /** Colour roles (`06 §1.1–§1.2`). Semantic colours are always paired with a text label or an icon. */
@@ -224,8 +224,8 @@ data class FotTokens(
     }
 }
 
-/** Defaults to [LegacyP2Tokens] so previews and tests outside `FotTheme` never crash. */
-val LocalFotTokens = staticCompositionLocalOf { LegacyP2Tokens }
+/** Defaults to [ObsidianTokens] so previews and tests outside `FotTheme` never crash. */
+val LocalFotTokens = staticCompositionLocalOf { ObsidianTokens }
 
 // ------------------------------------------------------------------------------------------------
 // Legacy P2 instance (from FotColors, FotTypography, FotTextStyles, FotSpacing, FotRadii)
@@ -290,23 +290,24 @@ private fun p2Tokens(name: String, c: FotColors): FotTokens = FotTokens(
         upCandle = c.bull,
         downCandle = c.bear,
         neutralData = c.neutralData,
-        bid = c.info,
-        ask = c.warning,
+        // V5 C01: order-flow roles follow the `06 §1.3` palette (ask and VWAP off gold; POC keeps the accent).
+        bid = FotChartPalette.bid,
+        ask = FotChartPalette.ask,
         poc = c.primary,
-        valueArea = c.info,
-        hvn = c.bull,
-        lvn = c.warning,
-        cvd = c.info,
-        vwap = c.warning,
-        footprintBidBackground = c.info.copy(alpha = 0.2f),
-        footprintAskBackground = c.warning.copy(alpha = 0.2f),
+        valueArea = FotChartPalette.valueArea,
+        hvn = c.bull.copy(alpha = 0.8f),
+        lvn = c.warning.copy(alpha = 0.8f),
+        cvd = FotChartPalette.cvd,
+        vwap = FotChartPalette.vwap,
+        footprintBidBackground = FotChartPalette.bid.copy(alpha = 0.2f),
+        footprintAskBackground = FotChartPalette.ask.copy(alpha = 0.2f),
         bigTradeBuy = c.bull,
         bigTradeSell = c.bear,
-        heatmapBid = c.info,
-        heatmapAsk = c.warning,
-        sessionLevel = c.textMuted,
-        structure = c.textSecondary,
-        approximation = c.textMuted,
+        heatmapBid = FotChartPalette.bid,
+        heatmapAsk = FotChartPalette.ask,
+        sessionLevel = FotChartPalette.sessionLevel,
+        structure = FotChartPalette.structure,
+        approximation = FotChartPalette.approximation,
         sessionAsia = c.sessionAsia,
         sessionLondon = c.sessionLondon,
         sessionNewYork = c.sessionNewYork,
@@ -322,11 +323,6 @@ val LegacyP2Tokens: FotTokens = p2Tokens("legacy-p2", FotDarkColors)
 
 /** Today's P2 high-contrast values (`FotHighContrastColors`), unchanged. */
 val LegacyP2HighContrastTokens: FotTokens = p2Tokens("legacy-p2-high-contrast", FotHighContrastColors)
-
-fun FotAppearance.tokens(): FotTokens = when (this) {
-    FotAppearance.OBSIDIAN_DARK -> LegacyP2Tokens
-    FotAppearance.HIGH_CONTRAST -> LegacyP2HighContrastTokens
-}
 
 // ------------------------------------------------------------------------------------------------
 // Legacy Institutional Terminal instance (from FotInstitutionalTokens), unchanged values
@@ -423,7 +419,7 @@ val LegacyInstitutionalTokens: FotTokens = FotTokens(
 )
 
 // ------------------------------------------------------------------------------------------------
-// Unified Obsidian instance (`06` values) — unused until D02
+// Unified Obsidian instance (`06` values) — provided app-wide since V5 D02
 // ------------------------------------------------------------------------------------------------
 
 private val ObsidianType = FotTypeTokens(
@@ -449,7 +445,7 @@ private val ObsidianInfo = Color(0xFF6AA8E0)
 private val ObsidianUnknown = Color(0xFF93A0AD)
 private val ObsidianAccent = Color(0xFFD4AF37)
 
-/** The unified `06 §1` Obsidian values. Not provided anywhere until D02 switches the app to it. */
+/** The unified `06 §1` Obsidian values, provided app-wide by `FotTheme` (V5 D02). */
 val ObsidianTokens: FotTokens = FotTokens(
     name = "obsidian",
     colors = FotColorTokens(
@@ -483,29 +479,29 @@ val ObsidianTokens: FotTokens = FotTokens(
         scrim = Color(0xB3000000),
     ),
     chart = FotChartTokens(
-        background = Color(0xFF080B0F),
-        grid = Color(0xFF1B232C),
-        crosshair = Color(0xFF7F8C99),
+        background = FotChartPalette.background,
+        grid = FotChartPalette.grid,
+        crosshair = FotChartPalette.crosshair,
         upCandle = ObsidianPositive,
         downCandle = ObsidianNegative,
         neutralData = Color(0xFF9AA6B2),
-        bid = Color(0xFF3E8ED0),
-        ask = Color(0xFFC9A0DC),
+        bid = FotChartPalette.bid,
+        ask = FotChartPalette.ask,
         poc = ObsidianAccent,
-        valueArea = ObsidianInfo,
+        valueArea = FotChartPalette.valueArea,
         hvn = ObsidianPositive.copy(alpha = 0.8f),
         lvn = ObsidianWarning.copy(alpha = 0.8f),
-        cvd = Color(0xFF7DD3FC),
-        vwap = Color(0xFFE8E2D0),
-        footprintBidBackground = Color(0xFF3E8ED0).copy(alpha = 0.2f),
-        footprintAskBackground = Color(0xFFC9A0DC).copy(alpha = 0.2f),
+        cvd = FotChartPalette.cvd,
+        vwap = FotChartPalette.vwap,
+        footprintBidBackground = FotChartPalette.bid.copy(alpha = 0.2f),
+        footprintAskBackground = FotChartPalette.ask.copy(alpha = 0.2f),
         bigTradeBuy = ObsidianPositive,
         bigTradeSell = ObsidianNegative,
-        heatmapBid = Color(0xFF3E8ED0),
-        heatmapAsk = Color(0xFFC9A0DC),
-        sessionLevel = Color(0xFF68737E),
-        structure = Color(0xFF94A3B8),
-        approximation = Color(0xFF5E6A77),
+        heatmapBid = FotChartPalette.bid,
+        heatmapAsk = FotChartPalette.ask,
+        sessionLevel = FotChartPalette.sessionLevel,
+        structure = FotChartPalette.structure,
+        approximation = FotChartPalette.approximation,
         sessionAsia = Color(0x331E3A4A),
         sessionLondon = Color(0x332A4D5C),
         sessionNewYork = Color(0x3331425E),
@@ -516,3 +512,32 @@ val ObsidianTokens: FotTokens = FotTokens(
     motion = FotMotionTokens(workspaceTransitionMs = 160, profileUpdateMs = 160),
     layout = FotLayoutTokens(mediumMinDp = 600, expandedMinDp = 840, workspaceExpandedMinDp = 1200),
 )
+
+/**
+ * High-contrast Obsidian (`06 §1.4`): same roles, brighter secondary and muted text, borders two steps
+ * stronger, a stronger chart grid and crosshair. Applied to the whole app, the Institutional Terminal
+ * included.
+ */
+val ObsidianHighContrastTokens: FotTokens = ObsidianTokens.copy(
+    name = "obsidian-high-contrast",
+    colors = ObsidianTokens.colors.copy(
+        canvas = Color(0xFF020306),
+        textPrimary = Color(0xFFFFFFFF),
+        textSecondary = Color(0xFFD3DEEB),
+        textMuted = Color(0xFFB4C3D4),
+        textDisabled = Color(0xFF8A95A0),
+        borderSubtle = Color(0xFF4E5A66),
+        borderStrong = Color(0xFF7F8C99),
+        borderControl = Color(0xFFA3AEB9),
+        scrim = Color(0xCC000000),
+    ),
+    chart = ObsidianTokens.chart.copy(
+        grid = Color(0xFF24364C),
+        crosshair = Color(0xFFEAF2FB),
+    ),
+)
+
+fun FotAppearance.tokens(): FotTokens = when (this) {
+    FotAppearance.OBSIDIAN_DARK -> ObsidianTokens
+    FotAppearance.HIGH_CONTRAST -> ObsidianHighContrastTokens
+}

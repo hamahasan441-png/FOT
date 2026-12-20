@@ -152,6 +152,39 @@ Height classes: when height < 480 dp (phone landscape), the top bar collapses to
 
 Default · hover (pointer) · focused (keyboard; 2 dp `accent` ring with 2 dp offset) · pressed · selected · disabled · loading · error. Every data surface also has empty · loading · partial · stale · error · not-configured. G01 captures each state for each component in a component board screenshot.
 
+### 5.4 Component catalogue — as built (V5 D03)
+
+All in `core/designsystem/src/main/java/com/fot/core/designsystem/components/`. Features import these; no feature module defines its own panel, row, notice, button, empty-state or dialog helper any more. Density is a composition local: `LocalFotDensity` (`COMFORTABLE` default, `DENSE` for the Institutional terminal) changes padding, row layout and glyph size, never hit areas.
+
+| Component | File | Notes / test tags |
+|---|---|---|
+| `FotText`, `FotHairline`, `FotVerticalDivider` | `Panels.kt` | Text with ellipsis and token defaults; 1 dp rules |
+| `FotPanelSection` (`FLAT` / `CARD`) | `Panels.kt` | Replaces Institutional `PanelSection` (FLAT) and Quant `QuantSection` (CARD); title is a heading |
+| `FotNotice` | `Panels.kt` | Replaces `NoticeBox`; tone colour + text |
+| `FotBulletList` | `Panels.kt` | Replaces `QuantBullets` |
+| `FotDisclosure` | `Panels.kt` | 48 dp header, `Role.Button`, state "Expanded/Collapsed"; raw details |
+| `FotKeyValueRow` | `Foundations.kt` | Replaces `KeyValueRow` and `QuantRow`; DENSE = institutional 46/54 layout; long values wrap left-aligned |
+| `FotButton(size = COMPACT, selected)` | `Foundations.kt` | Replaces `CompactButton`; 32 dp visual inside a 48 dp hit area (`minimumInteractiveComponentSize`), selected = accent border + state "Selected" |
+| `FotIconButton` | `Foundations.kt` | Replaces `IconMini`; 48 dp; smaller glyph in DENSE |
+| `FotEmptyState(title?, message, compact)` | `States.kt` | Replaces Institutional `EmptyState` and `QuantEmpty` |
+| `FotDialog` | `Overlays.kt` | Replaces `DialogShell`; throws `FotOverlayStackingException` inside a sheet |
+| `FotSheet` | `Overlays.kt` | Modal bottom sheet; Institutional "More" sheet uses it |
+| `FotConfirmPanel`, `FotConfirmDialog` | `Overlays.kt` | Typed phrase exact and case-sensitive (`FotConfirmPhrase`); tags `<tag>_phrase`, `_cancel`, `_confirm` |
+| `FotTooltip` | `Overlays.kt` | Long-press and accessibility long-click; popup tag `fot_tooltip`. Pointer hover is not implemented |
+| `FotToastQueue`, `FotToastHost` | `Overlays.kt` | One visible + 3 waiting; overflow drops the oldest waiting non-risk toast; risk toasts never time out and are never dropped; live region |
+| `FotDataTable` + `FotTableColumn` | `Collections.kt` | `id, header, numeric, align, width (Fixed/Weight), sortKey, cell, renderer`; LazyColumn; stable sort, nulls last; header tap cycles ascending/descending; empty and error states. Tags `<tag>_header_<id>`, `_row_<i>`, `_empty`, `_error` |
+| `FotProvenanceBadge` | `Collections.kt` | LIVE, DELAYED, HISTORICAL, SYNTHETIC, FIXTURE, APPROXIMATED, DEGRADED, UNKNOWN with an accessible description |
+| `FotRiskStateChip` | `Collections.kt` | PASS / WARNING / BLOCKED / UNKNOWN |
+| `FotStatusBar` | `Collections.kt` | Used by the Institutional terminal footer (`institutional_status_bar`) |
+| `FotSplitPane` | `Collections.kt` | Draggable 48 dp handle with min widths; keyboard and persistence are N05 |
+| `FotTabs` | `Collections.kt` | Selectable group, 48 dp tabs; `FotSegmentedTabs` (`Selectors.kt`) is the segmented control |
+| `FotCommandPalette` + `FotCommandFilter` | `Collections.kt` | UI and ranking only (prefix, word prefix, substring/group); behaviour is N04 |
+| `FotDecisionCard` + `FotDecision` | `Collections.kt` | Decision, plain reason, blockers, evidence links, raw details in a disclosure |
+| `FotTimeline` | `Collections.kt` | Empty state `fot_timeline_empty` |
+| `FotMetricTile`, `FotSkeleton` | `DataDisplay.kt`, `States.kt` | Existed before D03; unchanged |
+
+Kept on purpose as feature-local wrappers (behaviour, not styling): `QuantActionButton`, workspace `HeaderFact`, `ChipRow`, `DecisionRow`, `ResizeHandle`. Evidence: `delivery/D03_EVIDENCE.md`.
+
 ## 6. Provenance and honesty presentation
 
 The honesty rules stay exactly as strict. Presentation changes from repetition to hierarchy:
@@ -196,6 +229,14 @@ Rules: data values never animate between states; no looping animation except a 1
 
 Material Symbols Rounded, weight 400, optical size 20 (dense) and 24 (default); one icon per meaning across the app (one "layers" icon, one "settings" icon). Status icons accompany status colours. Custom FOT glyphs (footprint, profile, big trade) are drawn on the same 24 dp grid with 2 dp strokes.
 
+## 9.1 Identity and typography — as built (V5 D02)
+
+- `FotTheme` provides `ObsidianTokens` (Obsidian dark) or `ObsidianHighContrastTokens` (`§1.4`: text `#FFFFFF` / `#D3DEEB` / `#B4C3D4`, borders two steps stronger, chart grid `#24364C`) to the whole app. The Institutional Terminal reads the app tokens from the composition, so it follows high contrast. `LegacyP2Tokens` and `LegacyInstitutionalTokens` stay only for the D01 equality tests.
+- Every literal `.sp` in `feature/autonomous` and `feature/workspace` was replaced by a type role (≤ 11 sp → `caption`, or `numericDense` for monospaced text; 12 sp → `label`; 13–14 sp → `body`; larger → `title`). The G03 allowlist reaches `sp = 0`.
+- Minimum sizes (V5-DEC-04): no UI role below 11 sp; `chartAxis` (10 sp) is for canvas text only. Shared components and the Institutional Terminal no longer use `chartAxis` for UI text. Every canvas label uses at least `CHART_TEXT_SP = 10` sp, and the chart text scale only enlarges (`1.0–1.6`).
+- No `FontFamily.SansSerif` / `Monospace` in the design system or features; all text uses the bundled Inter, JetBrains Mono and Space Grotesk.
+- Evidence: `delivery/D02_EVIDENCE.md`.
+
 ## 10. Legacy token mapping (used by D01 aliases)
 
 | Legacy | Unified |
@@ -214,7 +255,7 @@ Material Symbols Rounded, weight 400, optical size 20 (dense) and 24 (default); 
 ### 10.1 As built (V5 D01) — implemented
 
 - `FotTokens` (`core/designsystem/.../theme/FotTokens.kt`) groups `colors`, `chart`, `type`, `space`, `radius`, `elevation`, `motion` and `layout`. It is provided by `LocalFotTokens` from `FotTheme` and read through `FotTheme.tokens`. Without a provider the default is `LegacyP2Tokens`.
-- Instances: `LegacyP2Tokens` and `LegacyP2HighContrastTokens` (today's P2 values, selected by `FotAppearance`), `LegacyInstitutionalTokens` (today's Institutional values), and `ObsidianTokens` (the `06` values above, unused until D02). `FotTokensTest` checks each legacy instance field by field against the old constants, and checks `ObsidianTokens` against `tools/v5/contrast_check.py`.
+- Instances: `LegacyP2Tokens` and `LegacyP2HighContrastTokens` (today's P2 values, selected by `FotAppearance`), `LegacyInstitutionalTokens` (today's Institutional values), and `ObsidianTokens` (the `06` values above; provided app-wide since D02). `FotTokensTest` checks each legacy instance field by field against the old constants, and checks `ObsidianTokens` against `tools/v5/contrast_check.py`.
 - Where one legacy value has no unified role, it maps to the nearest role with its value unchanged. In P2, `bear` (`#FF6B7A`) differs from `danger` (`#FF6374`), so `bear` maps to `chart.downCandle` and `danger` to `colors.negative`. Directional P2 text (P&L, change %, signal direction) reads `chart.upCandle` / `chart.downCandle`. D02 collapses the two values.
 - Deprecated accessors kept for one release: `FotTheme.colors`, which returns the `FotColors` view of the current tokens, and `FotInstitutionalTokens`. Every P2 consumer reads `FotTheme.tokens`. The exception is the chart pane (`ChartPaneView.kt`): its drawing helpers take `FotColors`, so it reads `FotTheme.tokens.legacyColors` until C01.
-- The Institutional Terminal reads `LegacyInstitutionalTokens` statically, under the unified role names. It is not provided as a `CompositionLocal` to the terminal subtree, because the shared `FotButton` and `FotBadge` inside the terminal would then switch to institutional colours. D02 makes one value set, after which the provider can wrap the subtree. Until then, high contrast still does not reach the terminal (unchanged from before D01).
+- The Institutional Terminal reads `LegacyInstitutionalTokens` statically, under the unified role names. It is not provided as a `CompositionLocal` to the terminal subtree, because the shared `FotButton` and `FotBadge` inside the terminal would then switch to institutional colours. D02 makes one value set, after which the provider can wrap the subtree. Until then, high contrast still does not reach the terminal (unchanged from before D01). **Superseded by D02 (§9.1):** the terminal now reads the app tokens and follows high contrast.

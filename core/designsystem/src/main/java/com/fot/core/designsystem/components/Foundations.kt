@@ -31,6 +31,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -61,6 +62,12 @@ enum class FotButtonSize(val height: Dp, val horizontalPadding: Dp) {
     SMALL(40.dp, 12.dp),
     MEDIUM(48.dp, 16.dp),
     LARGE(56.dp, 20.dp),
+
+    /**
+     * Dense toolbars and panels (V5 D03): a 32 dp visual, a 48 dp touch target
+     * (`minimumInteractiveComponentSize`), and a [FotButton] `selected` state.
+     */
+    COMPACT(FotSpacing.xl, FotSpacing.xs),
 }
 
 /**
@@ -78,7 +85,12 @@ fun FotButton(
     loading: Boolean = false,
     leadingIcon: ImageVector? = null,
     testTag: String? = null,
+    selected: Boolean = false,
 ) {
+    if (size == FotButtonSize.COMPACT) {
+        FotCompactButtonImpl(text, onClick, modifier, variant, enabled && !loading, selected, testTag)
+        return
+    }
     val colors = FotTheme.tokens.colors
     val active = enabled && !loading
     val contentColor = when (variant) {
@@ -182,6 +194,58 @@ fun FotButton(
     }
 }
 
+@Composable
+private fun FotCompactButtonImpl(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier,
+    variant: FotButtonVariant,
+    enabled: Boolean,
+    selected: Boolean,
+    testTag: String?,
+) {
+    val tokens = FotTheme.tokens
+    val colors = tokens.colors
+    val shape = RoundedCornerShape(tokens.radius.control)
+    val container = when {
+        selected -> colors.accentSubtle
+        variant == FotButtonVariant.PRIMARY -> colors.accent
+        variant == FotButtonVariant.DESTRUCTIVE -> colors.negative.copy(alpha = 0.12f)
+        else -> colors.surfaceOverlay
+    }
+    val border = when {
+        selected -> colors.accent
+        variant == FotButtonVariant.DESTRUCTIVE -> colors.negative.copy(alpha = 0.55f)
+        else -> colors.borderStrong
+    }
+    val content = when {
+        !enabled -> colors.textMuted
+        selected -> colors.accent
+        variant == FotButtonVariant.PRIMARY -> colors.onAccent
+        variant == FotButtonVariant.DESTRUCTIVE -> colors.negative
+        else -> colors.textPrimary
+    }
+    Surface(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier
+            .then(if (testTag != null) Modifier.testTag(testTag) else Modifier)
+            .minimumInteractiveComponentSize()
+            .heightIn(min = FotButtonSize.COMPACT.height)
+            .semantics {
+                role = Role.Button
+                if (selected) stateDescription = "Selected"
+            },
+        shape = shape,
+        color = container,
+        border = BorderStroke(1.dp, border),
+    ) {
+        Box(Modifier.padding(horizontal = FotButtonSize.COMPACT.horizontalPadding, vertical = tokens.space.space2), contentAlignment = Alignment.Center) {
+            Text(text, color = content, style = tokens.type.caption, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
 /** Icon-only action. Always needs a contentDescription; destructive actions must not be icon-only. */
 @Composable
 fun FotIconButton(
@@ -208,7 +272,7 @@ fun FotIconButton(
                 tint != null -> tint
                 else -> FotTheme.tokens.colors.textPrimary
             },
-            modifier = Modifier.size(22.dp),
+            modifier = Modifier.size(if (LocalFotDensity.current == FotDensity.DENSE) FotTheme.tokens.space.space5 else FotSpacing.iconButtonGlyph),
         )
     }
 }
@@ -386,7 +450,10 @@ fun FotSearchField(
     )
 }
 
-/** Compact label/value row with monospaced values for prices, limits and IDs. */
+/**
+ * Label/value row with monospaced values for prices, limits and IDs. Under [FotDensity.DENSE] the
+ * row is tighter and the value is start-aligned so long values wrap under each other.
+ */
 @Composable
 fun FotKeyValueRow(
     label: String,
@@ -395,6 +462,14 @@ fun FotKeyValueRow(
     valueColor: Color? = null,
     mono: Boolean = true,
 ) {
+    val tokens = FotTheme.tokens
+    if (LocalFotDensity.current == FotDensity.DENSE) {
+        Row(modifier.fillMaxWidth().padding(vertical = tokens.space.space1), verticalAlignment = Alignment.Top) {
+            Text(label, color = tokens.colors.textSecondary, style = tokens.type.label, modifier = Modifier.weight(0.46f))
+            Text(value, color = valueColor ?: tokens.colors.textPrimary, style = if (mono) tokens.type.numericDense else tokens.type.label, modifier = Modifier.weight(0.54f))
+        }
+        return
+    }
     Row(
         modifier = modifier.fillMaxWidth().padding(vertical = 3.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -403,14 +478,14 @@ fun FotKeyValueRow(
         Text(
             text = label,
             style = MaterialTheme.typography.bodySmall,
-            color = FotTheme.tokens.colors.textSecondary,
+            color = tokens.colors.textSecondary,
             modifier = Modifier.weight(0.42f),
         )
         Spacer(Modifier.width(FotSpacing.sm))
         Text(
             text = value,
             style = if (mono) FotTextStyles.numericSmall else MaterialTheme.typography.bodySmall,
-            color = valueColor ?: FotTheme.tokens.colors.textPrimary,
+            color = valueColor ?: tokens.colors.textPrimary,
             textAlign = TextAlign.End,
             modifier = Modifier.weight(0.58f),
         )

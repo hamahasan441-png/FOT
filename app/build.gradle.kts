@@ -43,6 +43,8 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
+        // V5 C01: java.time (chart axis, D04 formatters, DualHvnEngine) on minSdk 24 needs library desugaring.
+        isCoreLibraryDesugaringEnabled = true
     }
 
     buildFeatures {
@@ -75,6 +77,7 @@ kotlin {
 }
 
 dependencies {
+    coreLibraryDesugaring(libs.desugar.jdk.libs)
     implementation(platform(libs.compose.bom))
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)

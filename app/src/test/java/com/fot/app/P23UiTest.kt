@@ -21,6 +21,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.assertIsEnabled
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -90,7 +93,10 @@ class P23UiTest {
         rule.waitForIdle()
         rule.onNodeWithTag("p23_gateway_url_input").performScrollTo().performTextClearance()
         rule.onNodeWithTag("p23_gateway_url_input").performTextInput("https://gateway.example.test")
-        rule.onNodeWithTag("p23_configure_gateway").performScrollTo().performClick()
+        // V5 D02: with 11sp text the button sits just below the viewport. While the URL field keeps
+        // focus, Robolectric's semantic scroll (performScrollTo) is cancelled by the field's
+        // bring-into-view, so the button's own click action is invoked; a touch swipe scrolls fine.
+        rule.onNodeWithTag("p23_configure_gateway").assertIsEnabled().performSemanticsAction(SemanticsActions.OnClick)
         rule.waitUntil(timeoutMillis = 10_000) {
             ShadowLooper.idleMainLooper()
             c.p23Facade.gatewayConfigured && rule.onAllNodesWithTag("quant_busy").fetchSemanticsNodes().isEmpty()

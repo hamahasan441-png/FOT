@@ -3,7 +3,6 @@ package com.fot.core.designsystem.theme
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -40,42 +39,49 @@ data class FotInstitutionalColors(
     val blueSoft: Color = Color(0x225B9BD5),
 )
 
+private val InstitutionalColorSource = FotInstitutionalColors()
+
+/**
+ * V5 C01: a deprecated alias of the chart palette. It holds no colour literals: every value comes
+ * from [FotChartPalette] (the `06 §1.3` roles) or the institutional colour roles.
+ */
+@Deprecated("V5 C01: read FotTheme.tokens.chart (FotChartTokens); the chart canvas uses one palette in every shell.")
 @Immutable
 data class InstitutionalChartPalette(
-    val background: Color = Color(0xFF080B0F),
-    val grid: Color = Color(0xFF1B232C),
-    val crosshair: Color = Color(0xFF7F8C99),
-    val upCandle: Color = Color(0xFF2BB673),
-    val downCandle: Color = Color(0xFFE0525E),
-    val bid: Color = Color(0xFF3E8ED0),
-    val ask: Color = Color(0xFFD4AF37),
-    val poc: Color = Color(0xFFD4AF37),
-    val vahVal: Color = Color(0xFF5B9BD5),
-    val hvn: Color = Color(0xCC2BB673),
-    val lvn: Color = Color(0xCCE0A43A),
-    val cvd: Color = Color(0xFF7DD3FC),
-    val vwap: Color = Color(0xFFE2B857),
-    val footprintBidBg: Color = Color(0x332B6FA8),
-    val footprintAskBg: Color = Color(0x33A8862B),
-    val bigTradeBuy: Color = Color(0xFF2BB673),
-    val bigTradeSell: Color = Color(0xFFE0525E),
-    val heatmapBid: Color = Color(0xFF2B6FA8),
-    val heatmapAsk: Color = Color(0xFFA8862B),
-    val sessionLevel: Color = Color(0xFF68737E),
-    val structure: Color = Color(0xFF94A3B8),
+    val background: Color = FotChartPalette.background,
+    val grid: Color = FotChartPalette.grid,
+    val crosshair: Color = FotChartPalette.crosshair,
+    val upCandle: Color = InstitutionalColorSource.emerald,
+    val downCandle: Color = InstitutionalColorSource.crimson,
+    val bid: Color = FotChartPalette.bid,
+    val ask: Color = FotChartPalette.ask,
+    val poc: Color = InstitutionalColorSource.fotGold,
+    val vahVal: Color = FotChartPalette.valueArea,
+    val hvn: Color = InstitutionalColorSource.emerald.copy(alpha = 0.8f),
+    val lvn: Color = InstitutionalColorSource.amber.copy(alpha = 0.8f),
+    val cvd: Color = FotChartPalette.cvd,
+    val vwap: Color = FotChartPalette.vwap,
+    val footprintBidBg: Color = FotChartPalette.bid.copy(alpha = 0.2f),
+    val footprintAskBg: Color = FotChartPalette.ask.copy(alpha = 0.2f),
+    val bigTradeBuy: Color = InstitutionalColorSource.emerald,
+    val bigTradeSell: Color = InstitutionalColorSource.crimson,
+    val heatmapBid: Color = FotChartPalette.bid,
+    val heatmapAsk: Color = FotChartPalette.ask,
+    val sessionLevel: Color = FotChartPalette.sessionLevel,
+    val structure: Color = FotChartPalette.structure,
 )
 
 @Immutable
 data class InstitutionalTypography(
-    val screenTitle: TextStyle = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.SemiBold, fontSize = 18.sp, lineHeight = 22.sp, letterSpacing = 0.1.sp),
-    val sectionTitle: TextStyle = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, lineHeight = 16.sp, letterSpacing = 0.4.sp),
-    val body: TextStyle = TextStyle(fontFamily = FontFamily.SansSerif, fontSize = 11.sp, lineHeight = 15.sp),
-    val compactLabel: TextStyle = TextStyle(fontFamily = FontFamily.SansSerif, fontSize = 9.5.sp, lineHeight = 12.sp, letterSpacing = 0.2.sp),
-    val microLabel: TextStyle = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Medium, fontSize = 8.5.sp, lineHeight = 11.sp, letterSpacing = 0.3.sp),
-    val priceMono: TextStyle = TextStyle(fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Medium, fontSize = 12.sp, lineHeight = 15.sp, fontFeatureSettings = "tnum"),
-    val priceMonoCompact: TextStyle = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 10.sp, lineHeight = 13.sp, fontFeatureSettings = "tnum"),
-    val metricMono: TextStyle = TextStyle(fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, lineHeight = 18.sp, fontFeatureSettings = "tnum"),
-    val monoTiny: TextStyle = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 8.sp, lineHeight = 10.sp, fontFeatureSettings = "tnum"),
+    val screenTitle: TextStyle = TextStyle(fontFamily = Inter, fontWeight = FontWeight.SemiBold, fontSize = 18.sp, lineHeight = 22.sp, letterSpacing = 0.1.sp),
+    val sectionTitle: TextStyle = TextStyle(fontFamily = Inter, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, lineHeight = 16.sp, letterSpacing = 0.4.sp),
+    val body: TextStyle = TextStyle(fontFamily = Inter, fontSize = 11.sp, lineHeight = 15.sp),
+    val compactLabel: TextStyle = TextStyle(fontFamily = Inter, fontSize = 9.5.sp, lineHeight = 12.sp, letterSpacing = 0.2.sp),
+    val microLabel: TextStyle = TextStyle(fontFamily = Inter, fontWeight = FontWeight.Medium, fontSize = 8.5.sp, lineHeight = 11.sp, letterSpacing = 0.3.sp),
+    val priceMono: TextStyle = TextStyle(fontFamily = JetBrainsMono, fontWeight = FontWeight.Medium, fontSize = 12.sp, lineHeight = 15.sp, fontFeatureSettings = "tnum"),
+    val priceMonoCompact: TextStyle = TextStyle(fontFamily = JetBrainsMono, fontSize = 10.sp, lineHeight = 13.sp, fontFeatureSettings = "tnum"),
+    val metricMono: TextStyle = TextStyle(fontFamily = JetBrainsMono, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, lineHeight = 18.sp, fontFeatureSettings = "tnum"),
+    val monoTiny: TextStyle = TextStyle(fontFamily = JetBrainsMono, fontSize = 8.sp, lineHeight = 10.sp, fontFeatureSettings = "tnum"),
 )
 
 /** Compact institutional spacing; keeps the chart dominant and side panels dense but readable. */
