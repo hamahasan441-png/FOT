@@ -33,12 +33,13 @@
       "evidenceStatus": "CANDIDATE_REUSE_UNVERIFIED",
       "package": "QX-04",
       "acceptance": "Conflicting or missing evidence must produce WAIT; deterministic risk veto cannot be bypassed",
-      "dependencies": [
-        "All available registered specialists",
-        "Data Integrity",
-        "Risk Guardian"
+      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials.",
+      "controlPlane": "MASTER_ORCHESTRATION",
+      "requiredEvidenceRoles": [
+        "B64",
+        "B56"
       ],
-      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials."
+      "invocationNotes": "Schedule eligible roles with a per-run DAG; risk guardian and provenance gates are mandatory for simulated decisions."
     },
     {
       "id": "B01",
@@ -55,11 +56,12 @@
       "evidenceStatus": "CANDIDATE_REUSE_UNVERIFIED",
       "package": "QX-05",
       "acceptance": "Prefix invariance and closed-bar signals",
-      "dependencies": [
-        "Data Integrity",
-        "Master Brain"
+      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials.",
+      "controlPlane": "INVOKED_BY_MASTER",
+      "requiredEvidenceRoles": [
+        "B64"
       ],
-      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials."
+      "invocationNotes": "RequiredEvidenceRoles are baseline evidence inputs, not reciprocal invocation edges. Declare additional task-specific inputs during QX-01."
     },
     {
       "id": "B02",
@@ -77,11 +79,12 @@
       "evidenceStatus": "CANDIDATE_REUSE_UNVERIFIED",
       "package": "QX-05",
       "acceptance": "Swing confirmation never backdates actionable signal",
-      "dependencies": [
-        "Data Integrity",
-        "Master Brain"
+      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials.",
+      "controlPlane": "INVOKED_BY_MASTER",
+      "requiredEvidenceRoles": [
+        "B64"
       ],
-      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials."
+      "invocationNotes": "RequiredEvidenceRoles are baseline evidence inputs, not reciprocal invocation edges. Declare additional task-specific inputs during QX-01."
     },
     {
       "id": "B03",
@@ -99,11 +102,12 @@
       "evidenceStatus": "CANDIDATE_REUSE_UNVERIFIED",
       "package": "QX-05",
       "acceptance": "Known level fixtures; no future touches",
-      "dependencies": [
-        "Data Integrity",
-        "Master Brain"
+      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials.",
+      "controlPlane": "INVOKED_BY_MASTER",
+      "requiredEvidenceRoles": [
+        "B64"
       ],
-      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials."
+      "invocationNotes": "RequiredEvidenceRoles are baseline evidence inputs, not reciprocal invocation edges. Declare additional task-specific inputs during QX-01."
     },
     {
       "id": "B04",
@@ -120,11 +124,12 @@
       "evidenceStatus": "CANDIDATE_REUSE_UNVERIFIED",
       "package": "QX-05",
       "acceptance": "Zones invalidated only by observed events",
-      "dependencies": [
-        "Data Integrity",
-        "Master Brain"
+      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials.",
+      "controlPlane": "INVOKED_BY_MASTER",
+      "requiredEvidenceRoles": [
+        "B64"
       ],
-      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials."
+      "invocationNotes": "RequiredEvidenceRoles are baseline evidence inputs, not reciprocal invocation edges. Declare additional task-specific inputs during QX-01."
     },
     {
       "id": "B05",
@@ -141,11 +146,12 @@
       "evidenceStatus": "CANDIDATE_REUSE_UNVERIFIED",
       "package": "QX-05",
       "acceptance": "Quote-only does not imply actual resting orders",
-      "dependencies": [
-        "Data Integrity",
-        "Master Brain"
+      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials.",
+      "controlPlane": "INVOKED_BY_MASTER",
+      "requiredEvidenceRoles": [
+        "B64"
       ],
-      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials."
+      "invocationNotes": "RequiredEvidenceRoles are baseline evidence inputs, not reciprocal invocation edges. Declare additional task-specific inputs during QX-01."
     },
     {
       "id": "B06",
@@ -162,11 +168,12 @@
       "evidenceStatus": "CANDIDATE_REUSE_UNVERIFIED",
       "package": "QX-05",
       "acceptance": "No unfinished higher-timeframe leakage; DST boundary test",
-      "dependencies": [
-        "Data Integrity",
-        "Master Brain"
+      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials.",
+      "controlPlane": "INVOKED_BY_MASTER",
+      "requiredEvidenceRoles": [
+        "B64"
       ],
-      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials."
+      "invocationNotes": "RequiredEvidenceRoles are baseline evidence inputs, not reciprocal invocation edges. Declare additional task-specific inputs during QX-01."
     },
     {
       "id": "B07",
@@ -184,11 +191,12 @@
       "evidenceStatus": "CANDIDATE_REUSE_UNVERIFIED",
       "package": "QX-05",
       "acceptance": "Causal transition classification and unknown handling",
-      "dependencies": [
-        "Data Integrity",
-        "Master Brain"
+      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials.",
+      "controlPlane": "INVOKED_BY_MASTER",
+      "requiredEvidenceRoles": [
+        "B64"
       ],
-      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials."
+      "invocationNotes": "RequiredEvidenceRoles are baseline evidence inputs, not reciprocal invocation edges. Declare additional task-specific inputs during QX-01."
     },
     {
       "id": "B08",
@@ -206,11 +214,12 @@
       "evidenceStatus": "CANDIDATE_REUSE_UNVERIFIED",
       "package": "QX-10",
       "acceptance": "Compare to simple OOS forecast baseline",
-      "dependencies": [
-        "Data Integrity",
-        "Master Brain"
+      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials.",
+      "controlPlane": "INVOKED_BY_MASTER",
+      "requiredEvidenceRoles": [
+        "B64"
       ],
-      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials."
+      "invocationNotes": "RequiredEvidenceRoles are baseline evidence inputs, not reciprocal invocation edges. Declare additional task-specific inputs during QX-01."
     },
     {
       "id": "B09",
@@ -227,11 +236,12 @@
       "evidenceStatus": "CANDIDATE_REUSE_UNVERIFIED",
       "package": "QX-05",
       "acceptance": "DST/holiday/missing calendar handling",
-      "dependencies": [
-        "Data Integrity",
-        "Master Brain"
+      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials.",
+      "controlPlane": "INVOKED_BY_MASTER",
+      "requiredEvidenceRoles": [
+        "B64"
       ],
-      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials."
+      "invocationNotes": "RequiredEvidenceRoles are baseline evidence inputs, not reciprocal invocation edges. Declare additional task-specific inputs during QX-01."
     },
     {
       "id": "B10",
@@ -246,11 +256,12 @@
       "evidenceStatus": "NO_DIRECT_CANDIDATE_IN_INITIAL_INVENTORY",
       "package": "QX-10",
       "acceptance": "No retrospectively revised data as past-known; unavailable if absent",
-      "dependencies": [
-        "Data Integrity",
-        "Master Brain"
+      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials.",
+      "controlPlane": "INVOKED_BY_MASTER",
+      "requiredEvidenceRoles": [
+        "B64"
       ],
-      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials."
+      "invocationNotes": "RequiredEvidenceRoles are baseline evidence inputs, not reciprocal invocation edges. Declare additional task-specific inputs during QX-01."
     },
     {
       "id": "B11",
@@ -265,11 +276,12 @@
       "evidenceStatus": "NO_DIRECT_CANDIDATE_IN_INITIAL_INVENTORY",
       "package": "QX-10",
       "acceptance": "No fabricated buyer/seller share or market-wide inference",
-      "dependencies": [
-        "Data Integrity",
-        "Master Brain"
+      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials.",
+      "controlPlane": "INVOKED_BY_MASTER",
+      "requiredEvidenceRoles": [
+        "B64"
       ],
-      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials."
+      "invocationNotes": "RequiredEvidenceRoles are baseline evidence inputs, not reciprocal invocation edges. Declare additional task-specific inputs during QX-01."
     },
     {
       "id": "B12",
@@ -287,11 +299,12 @@
       "evidenceStatus": "CANDIDATE_REUSE_UNVERIFIED",
       "package": "QX-10",
       "acceptance": "Alignment tests; avoid spurious and future-known signals",
-      "dependencies": [
-        "Data Integrity",
-        "Master Brain"
+      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials.",
+      "controlPlane": "INVOKED_BY_MASTER",
+      "requiredEvidenceRoles": [
+        "B64"
       ],
-      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials."
+      "invocationNotes": "RequiredEvidenceRoles are baseline evidence inputs, not reciprocal invocation edges. Declare additional task-specific inputs during QX-01."
     },
     {
       "id": "B13",
@@ -308,11 +321,12 @@
       "evidenceStatus": "CANDIDATE_REUSE_UNVERIFIED",
       "package": "QX-05",
       "acceptance": "OHLC/quote-only never labeled genuine",
-      "dependencies": [
-        "Data Integrity",
-        "Master Brain"
+      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials.",
+      "controlPlane": "INVOKED_BY_MASTER",
+      "requiredEvidenceRoles": [
+        "B64"
       ],
-      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials."
+      "invocationNotes": "RequiredEvidenceRoles are baseline evidence inputs, not reciprocal invocation edges. Declare additional task-specific inputs during QX-01."
     },
     {
       "id": "B14",
@@ -330,11 +344,12 @@
       "evidenceStatus": "CANDIDATE_REUSE_UNVERIFIED",
       "package": "QX-05",
       "acceptance": "Exact signed sum, reconnect and session reset",
-      "dependencies": [
-        "Data Integrity",
-        "Master Brain"
+      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials.",
+      "controlPlane": "INVOKED_BY_MASTER",
+      "requiredEvidenceRoles": [
+        "B64"
       ],
-      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials."
+      "invocationNotes": "RequiredEvidenceRoles are baseline evidence inputs, not reciprocal invocation edges. Declare additional task-specific inputs during QX-01."
     },
     {
       "id": "B15",
@@ -351,11 +366,12 @@
       "evidenceStatus": "CANDIDATE_REUSE_UNVERIFIED",
       "package": "QX-05",
       "acceptance": "Venue/size semantics and adaptive threshold parity",
-      "dependencies": [
-        "Data Integrity",
-        "Master Brain"
+      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials.",
+      "controlPlane": "INVOKED_BY_MASTER",
+      "requiredEvidenceRoles": [
+        "B64"
       ],
-      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials."
+      "invocationNotes": "RequiredEvidenceRoles are baseline evidence inputs, not reciprocal invocation edges. Declare additional task-specific inputs during QX-01."
     },
     {
       "id": "B16",
@@ -372,11 +388,12 @@
       "evidenceStatus": "CANDIDATE_REUSE_UNVERIFIED",
       "package": "QX-05",
       "acceptance": "Conservation and deterministic window isolation",
-      "dependencies": [
-        "Data Integrity",
-        "Master Brain"
+      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials.",
+      "controlPlane": "INVOKED_BY_MASTER",
+      "requiredEvidenceRoles": [
+        "B64"
       ],
-      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials."
+      "invocationNotes": "RequiredEvidenceRoles are baseline evidence inputs, not reciprocal invocation edges. Declare additional task-specific inputs during QX-01."
     },
     {
       "id": "B17",
@@ -394,11 +411,12 @@
       "evidenceStatus": "CANDIDATE_REUSE_UNVERIFIED",
       "package": "QX-05",
       "acceptance": "Volume conservation; approximation label for bar allocation",
-      "dependencies": [
-        "Data Integrity",
-        "Master Brain"
+      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials.",
+      "controlPlane": "INVOKED_BY_MASTER",
+      "requiredEvidenceRoles": [
+        "B64"
       ],
-      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials."
+      "invocationNotes": "RequiredEvidenceRoles are baseline evidence inputs, not reciprocal invocation edges. Declare additional task-specific inputs during QX-01."
     },
     {
       "id": "B18",
@@ -416,11 +434,12 @@
       "evidenceStatus": "CANDIDATE_REUSE_UNVERIFIED",
       "package": "QX-05",
       "acceptance": "Dropped update invalidates book; no inferred genuine depth",
-      "dependencies": [
-        "Data Integrity",
-        "Master Brain"
+      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials.",
+      "controlPlane": "INVOKED_BY_MASTER",
+      "requiredEvidenceRoles": [
+        "B64"
       ],
-      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials."
+      "invocationNotes": "RequiredEvidenceRoles are baseline evidence inputs, not reciprocal invocation edges. Declare additional task-specific inputs during QX-01."
     },
     {
       "id": "B19",
@@ -437,11 +456,12 @@
       "evidenceStatus": "CANDIDATE_REUSE_UNVERIFIED",
       "package": "QX-05",
       "acceptance": "Distinguish observed executions from inferred absorption",
-      "dependencies": [
-        "Data Integrity",
-        "Master Brain"
+      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials.",
+      "controlPlane": "INVOKED_BY_MASTER",
+      "requiredEvidenceRoles": [
+        "B64"
       ],
-      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials."
+      "invocationNotes": "RequiredEvidenceRoles are baseline evidence inputs, not reciprocal invocation edges. Declare additional task-specific inputs during QX-01."
     },
     {
       "id": "B20",
@@ -459,11 +479,12 @@
       "evidenceStatus": "CANDIDATE_REUSE_UNVERIFIED",
       "package": "QX-05",
       "acceptance": "Independent counterexamples and minimum samples",
-      "dependencies": [
-        "Data Integrity",
-        "Master Brain"
+      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials.",
+      "controlPlane": "INVOKED_BY_MASTER",
+      "requiredEvidenceRoles": [
+        "B64"
       ],
-      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials."
+      "invocationNotes": "RequiredEvidenceRoles are baseline evidence inputs, not reciprocal invocation edges. Declare additional task-specific inputs during QX-01."
     },
     {
       "id": "B21",
@@ -481,11 +502,12 @@
       "evidenceStatus": "CANDIDATE_REUSE_UNVERIFIED",
       "package": "QX-05",
       "acceptance": "Zero denominator and sparse book tests",
-      "dependencies": [
-        "Data Integrity",
-        "Master Brain"
+      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials.",
+      "controlPlane": "INVOKED_BY_MASTER",
+      "requiredEvidenceRoles": [
+        "B64"
       ],
-      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials."
+      "invocationNotes": "RequiredEvidenceRoles are baseline evidence inputs, not reciprocal invocation edges. Declare additional task-specific inputs during QX-01."
     },
     {
       "id": "B22",
@@ -503,11 +525,12 @@
       "evidenceStatus": "CANDIDATE_REUSE_UNVERIFIED",
       "package": "QX-05",
       "acceptance": "Batch/event replay parity; cancellation only on supported feed",
-      "dependencies": [
-        "Data Integrity",
-        "Master Brain"
+      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials.",
+      "controlPlane": "INVOKED_BY_MASTER",
+      "requiredEvidenceRoles": [
+        "B64"
       ],
-      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials."
+      "invocationNotes": "RequiredEvidenceRoles are baseline evidence inputs, not reciprocal invocation edges. Declare additional task-specific inputs during QX-01."
     },
     {
       "id": "B23",
@@ -525,11 +548,12 @@
       "evidenceStatus": "CANDIDATE_REUSE_UNVERIFIED",
       "package": "QX-08",
       "acceptance": "Minimum sample and multiple-test policy",
-      "dependencies": [
-        "Data Integrity",
-        "Master Brain"
+      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials.",
+      "controlPlane": "INVOKED_BY_MASTER",
+      "requiredEvidenceRoles": [
+        "B64"
       ],
-      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials."
+      "invocationNotes": "RequiredEvidenceRoles are baseline evidence inputs, not reciprocal invocation edges. Declare additional task-specific inputs during QX-01."
     },
     {
       "id": "B24",
@@ -544,11 +568,12 @@
       "evidenceStatus": "NO_DIRECT_CANDIDATE_IN_INITIAL_INVENTORY",
       "package": "QX-10",
       "acceptance": "Calibration on held-out data; sensitivity to priors",
-      "dependencies": [
-        "Data Integrity",
-        "Master Brain"
+      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials.",
+      "controlPlane": "INVOKED_BY_MASTER",
+      "requiredEvidenceRoles": [
+        "B64"
       ],
-      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials."
+      "invocationNotes": "RequiredEvidenceRoles are baseline evidence inputs, not reciprocal invocation edges. Declare additional task-specific inputs during QX-01."
     },
     {
       "id": "B25",
@@ -563,11 +588,12 @@
       "evidenceStatus": "NO_DIRECT_CANDIDATE_IN_INITIAL_INVENTORY",
       "package": "QX-10",
       "acceptance": "Never equate correlation with causality; negative controls",
-      "dependencies": [
-        "Data Integrity",
-        "Master Brain"
+      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials.",
+      "controlPlane": "INVOKED_BY_MASTER",
+      "requiredEvidenceRoles": [
+        "B64"
       ],
-      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials."
+      "invocationNotes": "RequiredEvidenceRoles are baseline evidence inputs, not reciprocal invocation edges. Declare additional task-specific inputs during QX-01."
     },
     {
       "id": "B26",
@@ -582,11 +608,12 @@
       "evidenceStatus": "NO_DIRECT_CANDIDATE_IN_INITIAL_INVENTORY",
       "package": "QX-10",
       "acceptance": "Placebo and confounder sensitivity checks",
-      "dependencies": [
-        "Data Integrity",
-        "Master Brain"
+      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials.",
+      "controlPlane": "INVOKED_BY_MASTER",
+      "requiredEvidenceRoles": [
+        "B64"
       ],
-      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials."
+      "invocationNotes": "RequiredEvidenceRoles are baseline evidence inputs, not reciprocal invocation edges. Declare additional task-specific inputs during QX-01."
     },
     {
       "id": "B27",
@@ -601,11 +628,12 @@
       "evidenceStatus": "NO_DIRECT_CANDIDATE_IN_INITIAL_INVENTORY",
       "package": "QX-10",
       "acceptance": "Walk-forward prediction vs naive baseline; no uncalibrated success %",
-      "dependencies": [
-        "Data Integrity",
-        "Master Brain"
+      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials.",
+      "controlPlane": "INVOKED_BY_MASTER",
+      "requiredEvidenceRoles": [
+        "B64"
       ],
-      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials."
+      "invocationNotes": "RequiredEvidenceRoles are baseline evidence inputs, not reciprocal invocation edges. Declare additional task-specific inputs during QX-01."
     },
     {
       "id": "B28",
@@ -620,11 +648,12 @@
       "evidenceStatus": "NO_DIRECT_CANDIDATE_IN_INITIAL_INVENTORY",
       "package": "QX-10",
       "acceptance": "Attribution stability under correlated inputs",
-      "dependencies": [
-        "Data Integrity",
-        "Master Brain"
+      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials.",
+      "controlPlane": "INVOKED_BY_MASTER",
+      "requiredEvidenceRoles": [
+        "B64"
       ],
-      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials."
+      "invocationNotes": "RequiredEvidenceRoles are baseline evidence inputs, not reciprocal invocation edges. Declare additional task-specific inputs during QX-01."
     },
     {
       "id": "B29",
@@ -642,11 +671,12 @@
       "evidenceStatus": "CANDIDATE_REUSE_UNVERIFIED",
       "package": "QX-10",
       "acceptance": "Synthetic shift injection; no future observations",
-      "dependencies": [
-        "Data Integrity",
-        "Master Brain"
+      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials.",
+      "controlPlane": "INVOKED_BY_MASTER",
+      "requiredEvidenceRoles": [
+        "B64"
       ],
-      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials."
+      "invocationNotes": "RequiredEvidenceRoles are baseline evidence inputs, not reciprocal invocation edges. Declare additional task-specific inputs during QX-01."
     },
     {
       "id": "B30",
@@ -661,11 +691,12 @@
       "evidenceStatus": "NO_DIRECT_CANDIDATE_IN_INITIAL_INVENTORY",
       "package": "QX-10",
       "acceptance": "Reject arbitrary code; compare OOS to simple baseline",
-      "dependencies": [
-        "Data Integrity",
-        "Master Brain"
+      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials.",
+      "controlPlane": "INVOKED_BY_MASTER",
+      "requiredEvidenceRoles": [
+        "B64"
       ],
-      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials."
+      "invocationNotes": "RequiredEvidenceRoles are baseline evidence inputs, not reciprocal invocation edges. Declare additional task-specific inputs during QX-01."
     },
     {
       "id": "B31",
@@ -680,11 +711,12 @@
       "evidenceStatus": "NO_DIRECT_CANDIDATE_IN_INITIAL_INVENTORY",
       "package": "QX-10",
       "acceptance": "Estimator bias checks; never sample final holdout",
-      "dependencies": [
-        "Data Integrity",
-        "Master Brain"
+      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials.",
+      "controlPlane": "INVOKED_BY_MASTER",
+      "requiredEvidenceRoles": [
+        "B64"
       ],
-      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials."
+      "invocationNotes": "RequiredEvidenceRoles are baseline evidence inputs, not reciprocal invocation edges. Declare additional task-specific inputs during QX-01."
     },
     {
       "id": "B32",
@@ -701,11 +733,12 @@
       "evidenceStatus": "CANDIDATE_REUSE_UNVERIFIED",
       "package": "QX-07",
       "acceptance": "Pre-register before observing validation",
-      "dependencies": [
-        "Data Integrity",
-        "Master Brain"
+      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials.",
+      "controlPlane": "INVOKED_BY_MASTER",
+      "requiredEvidenceRoles": [
+        "B64"
       ],
-      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials."
+      "invocationNotes": "RequiredEvidenceRoles are baseline evidence inputs, not reciprocal invocation edges. Declare additional task-specific inputs during QX-01."
     },
     {
       "id": "B33",
@@ -724,11 +757,12 @@
       "evidenceStatus": "CANDIDATE_REUSE_UNVERIFIED",
       "package": "QX-07",
       "acceptance": "No arbitrary code and no unapproved promotion",
-      "dependencies": [
-        "Data Integrity",
-        "Master Brain"
+      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials.",
+      "controlPlane": "INVOKED_BY_MASTER",
+      "requiredEvidenceRoles": [
+        "B64"
       ],
-      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials."
+      "invocationNotes": "RequiredEvidenceRoles are baseline evidence inputs, not reciprocal invocation edges. Declare additional task-specific inputs during QX-01."
     },
     {
       "id": "B34",
@@ -743,11 +777,12 @@
       "evidenceStatus": "NO_DIRECT_CANDIDATE_IN_INITIAL_INVENTORY",
       "package": "QX-07",
       "acceptance": "Bounded schema; prefix invariance; no repaint",
-      "dependencies": [
-        "Data Integrity",
-        "Master Brain"
+      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials.",
+      "controlPlane": "INVOKED_BY_MASTER",
+      "requiredEvidenceRoles": [
+        "B64"
       ],
-      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials."
+      "invocationNotes": "RequiredEvidenceRoles are baseline evidence inputs, not reciprocal invocation edges. Declare additional task-specific inputs during QX-01."
     },
     {
       "id": "B35",
@@ -765,11 +800,12 @@
       "evidenceStatus": "CANDIDATE_REUSE_UNVERIFIED",
       "package": "QX-07",
       "acceptance": "Unavailable layers never fabricate readings",
-      "dependencies": [
-        "Data Integrity",
-        "Master Brain"
+      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials.",
+      "controlPlane": "INVOKED_BY_MASTER",
+      "requiredEvidenceRoles": [
+        "B64"
       ],
-      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials."
+      "invocationNotes": "RequiredEvidenceRoles are baseline evidence inputs, not reciprocal invocation edges. Declare additional task-specific inputs during QX-01."
     },
     {
       "id": "B36",
@@ -787,11 +823,12 @@
       "evidenceStatus": "CANDIDATE_REUSE_UNVERIFIED",
       "package": "QX-07",
       "acceptance": "All trials logged; only approved bounded parameters",
-      "dependencies": [
-        "Data Integrity",
-        "Master Brain"
+      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials.",
+      "controlPlane": "INVOKED_BY_MASTER",
+      "requiredEvidenceRoles": [
+        "B64"
       ],
-      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials."
+      "invocationNotes": "RequiredEvidenceRoles are baseline evidence inputs, not reciprocal invocation edges. Declare additional task-specific inputs during QX-01."
     },
     {
       "id": "B37",
@@ -809,11 +846,12 @@
       "evidenceStatus": "CANDIDATE_REUSE_UNVERIFIED",
       "package": "QX-07",
       "acceptance": "Original strategy immutable; approval required",
-      "dependencies": [
-        "Data Integrity",
-        "Master Brain"
+      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials.",
+      "controlPlane": "INVOKED_BY_MASTER",
+      "requiredEvidenceRoles": [
+        "B64"
       ],
-      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials."
+      "invocationNotes": "RequiredEvidenceRoles are baseline evidence inputs, not reciprocal invocation edges. Declare additional task-specific inputs during QX-01."
     },
     {
       "id": "B38",
@@ -830,11 +868,12 @@
       "evidenceStatus": "CANDIDATE_REUSE_UNVERIFIED",
       "package": "QX-07",
       "acceptance": "Composite validated from scratch; no double counting",
-      "dependencies": [
-        "Data Integrity",
-        "Master Brain"
+      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials.",
+      "controlPlane": "INVOKED_BY_MASTER",
+      "requiredEvidenceRoles": [
+        "B64"
       ],
-      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials."
+      "invocationNotes": "RequiredEvidenceRoles are baseline evidence inputs, not reciprocal invocation edges. Declare additional task-specific inputs during QX-01."
     },
     {
       "id": "B39",
@@ -852,11 +891,12 @@
       "evidenceStatus": "CANDIDATE_REUSE_UNVERIFIED",
       "package": "QX-07",
       "acceptance": "Holdout isolation and no cross-asset guarantee",
-      "dependencies": [
-        "Data Integrity",
-        "Master Brain"
+      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials.",
+      "controlPlane": "INVOKED_BY_MASTER",
+      "requiredEvidenceRoles": [
+        "B64"
       ],
-      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials."
+      "invocationNotes": "RequiredEvidenceRoles are baseline evidence inputs, not reciprocal invocation edges. Declare additional task-specific inputs during QX-01."
     },
     {
       "id": "B40",
@@ -874,11 +914,12 @@
       "evidenceStatus": "CANDIDATE_REUSE_UNVERIFIED",
       "package": "QX-04",
       "acceptance": "Budget enforcement; cancellation; idempotent scheduling",
-      "dependencies": [
-        "Data Integrity",
-        "Master Brain"
+      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials.",
+      "controlPlane": "INVOKED_BY_MASTER",
+      "requiredEvidenceRoles": [
+        "B64"
       ],
-      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials."
+      "invocationNotes": "RequiredEvidenceRoles are baseline evidence inputs, not reciprocal invocation edges. Declare additional task-specific inputs during QX-01."
     },
     {
       "id": "B41",
@@ -895,11 +936,12 @@
       "evidenceStatus": "CANDIDATE_REUSE_UNVERIFIED",
       "package": "QX-07",
       "acceptance": "No repeated rejected trial without new evidence",
-      "dependencies": [
-        "Data Integrity",
-        "Master Brain"
+      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials.",
+      "controlPlane": "INVOKED_BY_MASTER",
+      "requiredEvidenceRoles": [
+        "B64"
       ],
-      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials."
+      "invocationNotes": "RequiredEvidenceRoles are baseline evidence inputs, not reciprocal invocation edges. Declare additional task-specific inputs during QX-01."
     },
     {
       "id": "B42",
@@ -917,11 +959,12 @@
       "evidenceStatus": "CANDIDATE_REUSE_UNVERIFIED",
       "package": "QX-08",
       "acceptance": "Parity and deterministic replay",
-      "dependencies": [
-        "Data Integrity",
-        "Master Brain"
+      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials.",
+      "controlPlane": "INVOKED_BY_MASTER",
+      "requiredEvidenceRoles": [
+        "B64"
       ],
-      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials."
+      "invocationNotes": "RequiredEvidenceRoles are baseline evidence inputs, not reciprocal invocation edges. Declare additional task-specific inputs during QX-01."
     },
     {
       "id": "B43",
@@ -939,11 +982,12 @@
       "evidenceStatus": "CANDIDATE_REUSE_UNVERIFIED",
       "package": "QX-08",
       "acceptance": "Chronological folds; embargo and no overlapping labels",
-      "dependencies": [
-        "Data Integrity",
-        "Master Brain"
+      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials.",
+      "controlPlane": "INVOKED_BY_MASTER",
+      "requiredEvidenceRoles": [
+        "B64"
       ],
-      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials."
+      "invocationNotes": "RequiredEvidenceRoles are baseline evidence inputs, not reciprocal invocation edges. Declare additional task-specific inputs during QX-01."
     },
     {
       "id": "B44",
@@ -961,11 +1005,12 @@
       "evidenceStatus": "CANDIDATE_REUSE_UNVERIFIED",
       "package": "QX-08",
       "acceptance": "Overlap rejection and causal boundaries",
-      "dependencies": [
-        "Data Integrity",
-        "Master Brain"
+      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials.",
+      "controlPlane": "INVOKED_BY_MASTER",
+      "requiredEvidenceRoles": [
+        "B64"
       ],
-      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials."
+      "invocationNotes": "RequiredEvidenceRoles are baseline evidence inputs, not reciprocal invocation edges. Declare additional task-specific inputs during QX-01."
     },
     {
       "id": "B45",
@@ -984,11 +1029,12 @@
       "evidenceStatus": "CANDIDATE_REUSE_UNVERIFIED",
       "package": "QX-08",
       "acceptance": "All attempts counted; known reference fixtures",
-      "dependencies": [
-        "Data Integrity",
-        "Master Brain"
+      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials.",
+      "controlPlane": "INVOKED_BY_MASTER",
+      "requiredEvidenceRoles": [
+        "B64"
       ],
-      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials."
+      "invocationNotes": "RequiredEvidenceRoles are baseline evidence inputs, not reciprocal invocation edges. Declare additional task-specific inputs during QX-01."
     },
     {
       "id": "B46",
@@ -1007,11 +1053,12 @@
       "evidenceStatus": "CANDIDATE_REUSE_UNVERIFIED",
       "package": "QX-08",
       "acceptance": "Seeded runs; clustered risk and costs",
-      "dependencies": [
-        "Data Integrity",
-        "Master Brain"
+      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials.",
+      "controlPlane": "INVOKED_BY_MASTER",
+      "requiredEvidenceRoles": [
+        "B64"
       ],
-      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials."
+      "invocationNotes": "RequiredEvidenceRoles are baseline evidence inputs, not reciprocal invocation edges. Declare additional task-specific inputs during QX-01."
     },
     {
       "id": "B47",
@@ -1029,11 +1076,12 @@
       "evidenceStatus": "CANDIDATE_REUSE_UNVERIFIED",
       "package": "QX-08",
       "acceptance": "Known false claims rejected; cannot waive deterministic gates",
-      "dependencies": [
-        "Data Integrity",
-        "Master Brain"
+      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials.",
+      "controlPlane": "INVOKED_BY_MASTER",
+      "requiredEvidenceRoles": [
+        "B64"
       ],
-      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials."
+      "invocationNotes": "RequiredEvidenceRoles are baseline evidence inputs, not reciprocal invocation edges. Declare additional task-specific inputs during QX-01."
     },
     {
       "id": "B48",
@@ -1051,11 +1099,12 @@
       "evidenceStatus": "CANDIDATE_REUSE_UNVERIFIED",
       "package": "QX-08",
       "acceptance": "Training cannot read final holdout; opening invalidates reuse",
-      "dependencies": [
-        "Data Integrity",
-        "Master Brain"
+      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials.",
+      "controlPlane": "INVOKED_BY_MASTER",
+      "requiredEvidenceRoles": [
+        "B64"
       ],
-      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials."
+      "invocationNotes": "RequiredEvidenceRoles are baseline evidence inputs, not reciprocal invocation edges. Declare additional task-specific inputs during QX-01."
     },
     {
       "id": "B49",
@@ -1070,11 +1119,12 @@
       "evidenceStatus": "NO_DIRECT_CANDIDATE_IN_INITIAL_INVENTORY",
       "package": "QX-10",
       "acceptance": "No probability of profit without verified calibration",
-      "dependencies": [
-        "Data Integrity",
-        "Master Brain"
+      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials.",
+      "controlPlane": "INVOKED_BY_MASTER",
+      "requiredEvidenceRoles": [
+        "B64"
       ],
-      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials."
+      "invocationNotes": "RequiredEvidenceRoles are baseline evidence inputs, not reciprocal invocation edges. Declare additional task-specific inputs during QX-01."
     },
     {
       "id": "B50",
@@ -1093,11 +1143,12 @@
       "evidenceStatus": "CANDIDATE_REUSE_UNVERIFIED",
       "package": "QX-08",
       "acceptance": "Same frozen inputs produce same deterministic outputs",
-      "dependencies": [
-        "Data Integrity",
-        "Master Brain"
+      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials.",
+      "controlPlane": "INVOKED_BY_MASTER",
+      "requiredEvidenceRoles": [
+        "B64"
       ],
-      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials."
+      "invocationNotes": "RequiredEvidenceRoles are baseline evidence inputs, not reciprocal invocation edges. Declare additional task-specific inputs during QX-01."
     },
     {
       "id": "B51",
@@ -1115,11 +1166,12 @@
       "evidenceStatus": "CANDIDATE_REUSE_UNVERIFIED",
       "package": "QX-08",
       "acceptance": "Zero stop, invalid data and limits fail closed",
-      "dependencies": [
-        "Data Integrity",
-        "Master Brain"
+      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials.",
+      "controlPlane": "INVOKED_BY_MASTER",
+      "requiredEvidenceRoles": [
+        "B64"
       ],
-      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials."
+      "invocationNotes": "RequiredEvidenceRoles are baseline evidence inputs, not reciprocal invocation edges. Declare additional task-specific inputs during QX-01."
     },
     {
       "id": "B52",
@@ -1137,11 +1189,12 @@
       "evidenceStatus": "CANDIDATE_REUSE_UNVERIFIED",
       "package": "QX-08",
       "acceptance": "Conservative fill tests; no actual order submission",
-      "dependencies": [
-        "Data Integrity",
-        "Master Brain"
+      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials.",
+      "controlPlane": "INVOKED_BY_MASTER",
+      "requiredEvidenceRoles": [
+        "B64"
       ],
-      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials."
+      "invocationNotes": "RequiredEvidenceRoles are baseline evidence inputs, not reciprocal invocation edges. Declare additional task-specific inputs during QX-01."
     },
     {
       "id": "B53",
@@ -1159,11 +1212,12 @@
       "evidenceStatus": "CANDIDATE_REUSE_UNVERIFIED",
       "package": "QX-08",
       "acceptance": "Widen spreads and delay entries; costs never omitted",
-      "dependencies": [
-        "Data Integrity",
-        "Master Brain"
+      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials.",
+      "controlPlane": "INVOKED_BY_MASTER",
+      "requiredEvidenceRoles": [
+        "B64"
       ],
-      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials."
+      "invocationNotes": "RequiredEvidenceRoles are baseline evidence inputs, not reciprocal invocation edges. Declare additional task-specific inputs during QX-01."
     },
     {
       "id": "B54",
@@ -1181,11 +1235,12 @@
       "evidenceStatus": "CANDIDATE_REUSE_UNVERIFIED",
       "package": "QX-08",
       "acceptance": "Exact underwater and risk-of-ruin assumptions",
-      "dependencies": [
-        "Data Integrity",
-        "Master Brain"
+      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials.",
+      "controlPlane": "INVOKED_BY_MASTER",
+      "requiredEvidenceRoles": [
+        "B64"
       ],
-      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials."
+      "invocationNotes": "RequiredEvidenceRoles are baseline evidence inputs, not reciprocal invocation edges. Declare additional task-specific inputs during QX-01."
     },
     {
       "id": "B55",
@@ -1202,11 +1257,12 @@
       "evidenceStatus": "CANDIDATE_REUSE_UNVERIFIED",
       "package": "QX-10",
       "acceptance": "No look-ahead; concentration and correlation stress",
-      "dependencies": [
-        "Data Integrity",
-        "Master Brain"
+      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials.",
+      "controlPlane": "INVOKED_BY_MASTER",
+      "requiredEvidenceRoles": [
+        "B64"
       ],
-      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials."
+      "invocationNotes": "RequiredEvidenceRoles are baseline evidence inputs, not reciprocal invocation edges. Declare additional task-specific inputs during QX-01."
     },
     {
       "id": "B56",
@@ -1225,11 +1281,12 @@
       "evidenceStatus": "CANDIDATE_REUSE_UNVERIFIED",
       "package": "QX-04",
       "acceptance": "Any non-PASS blocks simulated entry; no bypass by LLM",
-      "dependencies": [
-        "Data Integrity",
-        "Master Brain"
+      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials.",
+      "controlPlane": "INVOKED_BY_MASTER",
+      "requiredEvidenceRoles": [
+        "B64"
       ],
-      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials."
+      "invocationNotes": "RequiredEvidenceRoles are baseline evidence inputs, not reciprocal invocation edges. Declare additional task-specific inputs during QX-01."
     },
     {
       "id": "B57",
@@ -1247,11 +1304,12 @@
       "evidenceStatus": "CANDIDATE_REUSE_UNVERIFIED",
       "package": "QX-09",
       "acceptance": "Immutable parent, audit and rollback lineage",
-      "dependencies": [
-        "Data Integrity",
-        "Master Brain"
+      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials.",
+      "controlPlane": "INVOKED_BY_MASTER",
+      "requiredEvidenceRoles": [
+        "B64"
       ],
-      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials."
+      "invocationNotes": "RequiredEvidenceRoles are baseline evidence inputs, not reciprocal invocation edges. Declare additional task-specific inputs during QX-01."
     },
     {
       "id": "B58",
@@ -1270,11 +1328,12 @@
       "evidenceStatus": "CANDIDATE_REUSE_UNVERIFIED",
       "package": "QX-09",
       "acceptance": "Never turn failed trial into verified finding",
-      "dependencies": [
-        "Data Integrity",
-        "Master Brain"
+      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials.",
+      "controlPlane": "INVOKED_BY_MASTER",
+      "requiredEvidenceRoles": [
+        "B64"
       ],
-      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials."
+      "invocationNotes": "RequiredEvidenceRoles are baseline evidence inputs, not reciprocal invocation edges. Declare additional task-specific inputs during QX-01."
     },
     {
       "id": "B59",
@@ -1292,11 +1351,12 @@
       "evidenceStatus": "CANDIDATE_REUSE_UNVERIFIED",
       "package": "QX-09",
       "acceptance": "As-of retrieval excludes future and OOD conditions",
-      "dependencies": [
-        "Data Integrity",
-        "Master Brain"
+      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials.",
+      "controlPlane": "INVOKED_BY_MASTER",
+      "requiredEvidenceRoles": [
+        "B64"
       ],
-      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials."
+      "invocationNotes": "RequiredEvidenceRoles are baseline evidence inputs, not reciprocal invocation edges. Declare additional task-specific inputs during QX-01."
     },
     {
       "id": "B60",
@@ -1315,11 +1375,12 @@
       "evidenceStatus": "CANDIDATE_REUSE_UNVERIFIED",
       "package": "QX-09",
       "acceptance": "Corruption detection and no overwritten history",
-      "dependencies": [
-        "Data Integrity",
-        "Master Brain"
+      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials.",
+      "controlPlane": "INVOKED_BY_MASTER",
+      "requiredEvidenceRoles": [
+        "B64"
       ],
-      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials."
+      "invocationNotes": "RequiredEvidenceRoles are baseline evidence inputs, not reciprocal invocation edges. Declare additional task-specific inputs during QX-01."
     },
     {
       "id": "B61",
@@ -1337,11 +1398,12 @@
       "evidenceStatus": "CANDIDATE_REUSE_UNVERIFIED",
       "package": "QX-09",
       "acceptance": "No autonomous strategy promotion; reconcile open PR #25",
-      "dependencies": [
-        "Data Integrity",
-        "Master Brain"
+      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials.",
+      "controlPlane": "INVOKED_BY_MASTER",
+      "requiredEvidenceRoles": [
+        "B64"
       ],
-      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials."
+      "invocationNotes": "RequiredEvidenceRoles are baseline evidence inputs, not reciprocal invocation edges. Declare additional task-specific inputs during QX-01."
     },
     {
       "id": "B62",
@@ -1360,11 +1422,12 @@
       "evidenceStatus": "CANDIDATE_REUSE_UNVERIFIED",
       "package": "QX-02",
       "acceptance": "No synthetic fallback; real endpoint tests only when configured",
-      "dependencies": [
-        "Data Integrity",
-        "Master Brain"
+      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials.",
+      "controlPlane": "INVOKED_BY_MASTER",
+      "requiredEvidenceRoles": [
+        "B64"
       ],
-      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials."
+      "invocationNotes": "RequiredEvidenceRoles are baseline evidence inputs, not reciprocal invocation edges. Declare additional task-specific inputs during QX-01."
     },
     {
       "id": "B63",
@@ -1383,11 +1446,12 @@
       "evidenceStatus": "CANDIDATE_REUSE_UNVERIFIED",
       "package": "QX-02",
       "acceptance": "Fallback default OFF; no silent switching",
-      "dependencies": [
-        "Data Integrity",
-        "Master Brain"
+      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials.",
+      "controlPlane": "INVOKED_BY_MASTER",
+      "requiredEvidenceRoles": [
+        "B64"
       ],
-      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials."
+      "invocationNotes": "RequiredEvidenceRoles are baseline evidence inputs, not reciprocal invocation edges. Declare additional task-specific inputs during QX-01."
     },
     {
       "id": "B64",
@@ -1406,11 +1470,10 @@
       "evidenceStatus": "CANDIDATE_REUSE_UNVERIFIED",
       "package": "QX-03",
       "acceptance": "Bad data quarantined; missing rights and sequence gaps labeled",
-      "dependencies": [
-        "Data Integrity",
-        "Master Brain"
-      ],
-      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials."
+      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials.",
+      "controlPlane": "INVOKED_BY_MASTER",
+      "requiredEvidenceRoles": [],
+      "invocationNotes": "RequiredEvidenceRoles are baseline evidence inputs, not reciprocal invocation edges. Declare additional task-specific inputs during QX-01."
     },
     {
       "id": "B65",
@@ -1428,11 +1491,12 @@
       "evidenceStatus": "CANDIDATE_REUSE_UNVERIFIED",
       "package": "QX-09",
       "acceptance": "Kill/restart resumes committed step; layout store not research store",
-      "dependencies": [
-        "Data Integrity",
-        "Master Brain"
+      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials.",
+      "controlPlane": "INVOKED_BY_MASTER",
+      "requiredEvidenceRoles": [
+        "B64"
       ],
-      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials."
+      "invocationNotes": "RequiredEvidenceRoles are baseline evidence inputs, not reciprocal invocation edges. Declare additional task-specific inputs during QX-01."
     },
     {
       "id": "B66",
@@ -1450,11 +1514,12 @@
       "evidenceStatus": "CANDIDATE_REUSE_UNVERIFIED",
       "package": "QX-11",
       "acceptance": "Never overrides risk/holdout; no fake competence score",
-      "dependencies": [
-        "Data Integrity",
-        "Master Brain"
+      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials.",
+      "controlPlane": "INVOKED_BY_MASTER",
+      "requiredEvidenceRoles": [
+        "B64"
       ],
-      "memory": "Store run ID, source fingerprint, method/version, result status, evidence/limitations; AI calls also store provider/model ID and usage, never credentials."
+      "invocationNotes": "RequiredEvidenceRoles are baseline evidence inputs, not reciprocal invocation edges. Declare additional task-specific inputs during QX-01."
     }
   ]
 }
