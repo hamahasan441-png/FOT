@@ -1,6 +1,6 @@
 # FOT QX — Autonomous Quantitative Intelligence System
 
-**Status:** DESIGN PROPOSAL / NOT IMPLEMENTED. **Date:** 2026-12-20 (UTC). **Scope:** Android-standalone, research and paper-trading only. **Base:** `main` at the time this documentation branch was created.
+**Status:** PARTIAL IMPLEMENTATION STARTED / BUILD AND DEVICE VERIFICATION PENDING. **Date:** 2026-12-20 (UTC). **Scope:** Android-standalone, research and paper-trading only. **Base:** `main` at the time this documentation branch was created.
 
 ## Source and owner intent
 
@@ -53,6 +53,6 @@ This is **an additive architecture and integration plan**, not a rewrite or a cl
 9. Respect owner decision **V5-DEC-08**: do not reintroduce screenshot tests or baselines. Continue unit, integration, semantics, instrumentation and performance tests.
 10. No completed-percentage claims without a verified requirement-to-code-to-test matrix and real device evidence.
 
-## Implementation ownership
+## Initial runtime implementation
 
-This docs branch proposes work only; it modifies **no production code**. Implement later in small, testable feature branches/PRs. The user can approve or revise the scope before development.
+See [QX-01 initial runtime evidence](QX-01_INITIAL_RUNTIME_EVIDENCE.md). At the owner's request, an opt-in core/UI slice and a fixed-model gateway boundary were added to this draft branch. The full QX-00 audit and QX-01/QX-02 exit gates remain incomplete. No merge or release; verify CI and device tests before approving further runtime delivery.
