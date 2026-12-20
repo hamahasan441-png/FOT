@@ -6,23 +6,19 @@ import androidx.compose.runtime.setValue
 import com.fot.core.autonomous.execution.MarketSeries
 import com.fot.core.designsystem.perf.FotPerfTrace
 import com.fot.core.model.AssetClass
-import com.fot.core.p23.quant.AblationReport
 import com.fot.core.p23.quant.AdaptiveProfileConfig
 import com.fot.core.p23.quant.BacktestVariant
 import com.fot.core.p23.quant.BigTradeMode
 import com.fot.core.p23.quant.FootprintSettingsLibrary
-import com.fot.core.p23.quant.InstitutionalBacktestReport
 import com.fot.core.p23.quant.InstitutionalBacktester
 import com.fot.core.p23.quant.InstitutionalChartLayer
 import com.fot.core.p23.quant.InstitutionalChartLayerBuilder
 import com.fot.core.p23.quant.InstitutionalOverlayStyle
 import com.fot.core.p23.quant.InstitutionalPerformanceProbe
-import com.fot.core.p23.quant.InstitutionalPerformanceReport
 import com.fot.core.p23.quant.InstitutionalReplayDataset
 import com.fot.core.p23.quant.InstitutionalReplayEngine
 import com.fot.core.p23.quant.InstitutionalTemplate
 import com.fot.core.p23.quant.InstitutionalTemplates
-import com.fot.core.p23.quant.InstitutionalWalkForwardReport
 import com.fot.core.p23.quant.InstitutionalWorkspace
 import com.fot.core.p23.quant.ProfileConfig
 import com.fot.core.p23.quant.QuantMarketType
@@ -36,29 +32,6 @@ import com.fot.feature.workspace.terminal.TerminalController
 import java.io.File
 import java.math.BigDecimal
 import java.util.Properties
-
-data class InstitutionalResearchBundle(
-    val ablation: AblationReport,
-    val walkForward: InstitutionalWalkForwardReport,
-    val adaptiveBacktest: InstitutionalBacktestReport,
-    val performance: InstitutionalPerformanceReport,
-    val datasetNotes: List<String>,
-    val computedAtMs: Long,
-)
-
-data class InstitutionalPaperTicket(
-    val id: String,
-    val symbol: String,
-    val side: String,
-    val entryPrice: String,
-    val stopPrice: String,
-    val targetPrice: String,
-    val quantity: String,
-    val decisionId: String,
-    val openedAtMs: Long,
-    val status: String = "PAPER REQUEST LOGGED (SIMULATED; existing paper engine handles execution)",
-    val brokerSent: Boolean = false,
-)
 
 /**
  * State holder for the P2.3.1 institutional terminal. It only persists its own file under
@@ -81,6 +54,20 @@ class InstitutionalTerminalController(
     private data class SavedStyle(val enabled: Boolean, val opacity: Float, val colorHex: String, val thicknessDp: Float, val presetId: String, val settings: Map<String, String>)
 
     var workspace: InstitutionalWorkspace by mutableStateOf(InstitutionalWorkspace.TRADING_FOCUS)
+        private set
+
+    /**
+     * V5 N03: the active Unified Terminal workspace. Persisted as `unifiedWorkspace` (schema 2); a v1 file
+     * has no such key and migrates to [UnifiedTerminalWorkspace.DEFAULT] with its other keys kept.
+     */
+    var unifiedWorkspace: UnifiedTerminalWorkspace by mutableStateOf(UnifiedTerminalWorkspace.DEFAULT)
+        private set
+
+    /**
+     * V5 N03 (failure behaviour): set when the preferences file could not be read or held invalid values.
+     * Those values fall back to defaults; the terminal shows this once until dismissed. Never persisted.
+     */
+    var loadNotice: String? by mutableStateOf(null)
         private set
     var templateId: String by mutableStateOf(DEFAULT_TEMPLATE_ID)
         private set
@@ -125,6 +112,12 @@ class InstitutionalTerminalController(
 
     companion object {
         const val DEFAULT_TEMPLATE_ID = "adaptive-dual-hvn-big-trade-pro-forex-full"
+
+        /** V5 N03: 1 = P2.3.1 (no unified key); 2 = adds `unifiedWorkspace`. */
+        const val SCHEMA_VERSION = 2
+
+        // In the companion: load() runs from init, before later member initialisers.
+        private val HEX = Regex("^#[0-9A-Fa-f]{6}$")
     }
 
     fun templates(): List<InstitutionalTemplate> = InstitutionalTemplates.catalog()
@@ -134,7 +127,20 @@ class InstitutionalTerminalController(
 
     fun selectWorkspace(next: InstitutionalWorkspace) {
         workspace = next
+        // V5 N03: an institutional selection is also the unified selection (Dual HVN stays if it maps here).
+        if (unifiedWorkspace.institutional != next) unifiedWorkspace = UnifiedTerminalWorkspace.forInstitutional(next)
         save()
+    }
+
+    /** V5 N03: select a Unified Terminal workspace; its analytics workspace follows (Advanced Chart keeps it). */
+    fun selectUnifiedWorkspace(next: UnifiedTerminalWorkspace) {
+        unifiedWorkspace = next
+        next.institutional?.let { workspace = it }
+        save()
+    }
+
+    fun dismissLoadNotice() {
+        loadNotice = null
     }
 
     /**
@@ -420,26 +426,50 @@ class InstitutionalTerminalController(
 
     private fun load() {
         if (!persist) return
-        runCatching {
+        val readFailed = runCatching {
             if (storeFile.isFile) storeFile.inputStream().use { savedProps.load(it) }
+        }.isFailure
+        if (readFailed) savedProps.clear() // V5 N03: an unreadable file is not half-applied.
+        // V5 N03: values present but unusable fall back to defaults and are reported in [loadNotice].
+        val invalid = LinkedHashSet<String>() // a layer appears in several templates; report each key once
+        fun validate(key: String, ok: (String) -> Boolean) {
+            val v = savedProps.getProperty(key) ?: return
+            if (!ok(v)) invalid += key
         }
+        validate("templateId") { id -> templates().any { it.id == id } }
+        validate("workspace") { name -> InstitutionalWorkspace.entries.any { it.name == name } }
+        validate("rightPanelWidthDp") { it.toFloatOrNull()?.isFinite() == true }
+        validate("rightPanelCollapsed") { it.toBooleanStrictOrNull() != null }
+        val version = savedProps.getProperty("schemaVersion")
         val catalog = templates()
         val loadedTemplate = catalog.firstOrNull { it.id == savedProps.getProperty("templateId") }
             ?: catalog.firstOrNull { it.id == DEFAULT_TEMPLATE_ID } ?: catalog.first()
         templateId = loadedTemplate.id
         workspace = InstitutionalWorkspace.entries.firstOrNull { it.name == savedProps.getProperty("workspace") } ?: InstitutionalWorkspace.TRADING_FOCUS
-        rightPanelWidthDp = savedProps.getProperty("rightPanelWidthDp")?.toFloatOrNull()?.coerceIn(248f, 420f) ?: 316f
+        // V5 N03 migration: v1 (or no version) has no unified key → the default, which keeps the pre-N03 landing.
+        unifiedWorkspace = when (version) {
+            null, "1" -> UnifiedTerminalWorkspace.DEFAULT
+            else -> {
+                validate("unifiedWorkspace") { UnifiedTerminalWorkspace.byName(it) != null }
+                UnifiedTerminalWorkspace.byName(savedProps.getProperty("unifiedWorkspace")) ?: UnifiedTerminalWorkspace.DEFAULT
+            }
+        }
+        rightPanelWidthDp = savedProps.getProperty("rightPanelWidthDp")?.toFloatOrNull()?.takeIf { it.isFinite() }?.coerceIn(248f, 420f) ?: 316f
         rightPanelCollapsed = savedProps.getProperty("rightPanelCollapsed")?.toBooleanStrictOrNull() ?: false
         catalog.forEach { tpl ->
             tpl.overlays.forEach { style ->
                 val prefix = "overlay.${style.layerId}."
+                validate(prefix + "enabled") { it.toBooleanStrictOrNull() != null }
                 val enabled = savedProps.getProperty(prefix + "enabled")?.toBooleanStrictOrNull()
                 if (enabled != null) {
+                    validate(prefix + "opacity") { it.toFloatOrNull()?.isFinite() == true }
+                    validate(prefix + "colorHex") { HEX.matches(it) }
+                    validate(prefix + "thicknessDp") { it.toFloatOrNull()?.isFinite() == true }
                     val saved = SavedStyle(
                         enabled = enabled,
-                        opacity = savedProps.getProperty(prefix + "opacity")?.toFloatOrNull()?.coerceIn(0f, 1f) ?: style.opacity,
+                        opacity = savedProps.getProperty(prefix + "opacity")?.toFloatOrNull()?.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: style.opacity,
                         colorHex = validHexOr(savedProps.getProperty(prefix + "colorHex"), style.colorHex),
-                        thicknessDp = savedProps.getProperty(prefix + "thicknessDp")?.toFloatOrNull()?.coerceIn(0.2f, 6f) ?: style.thicknessDp,
+                        thicknessDp = savedProps.getProperty(prefix + "thicknessDp")?.toFloatOrNull()?.takeIf { it.isFinite() }?.coerceIn(0.2f, 6f) ?: style.thicknessDp,
                         presetId = savedProps.getProperty(prefix + "presetId") ?: "custom",
                         settings = emptyMap(),
                     )
@@ -480,18 +510,27 @@ class InstitutionalTerminalController(
                 decisionId = savedProps.getProperty(p + "decisionId") ?: "-", openedAtMs = savedProps.getProperty(p + "openedAtMs")?.toLongOrNull() ?: 0L,
             )
         }
+        loadNotice = when {
+            readFailed -> "Terminal preferences could not be read. Defaults are in use; your next change saves a new file."
+            invalid.isNotEmpty() -> "${invalid.size} saved terminal setting(s) were invalid and reset to defaults: " +
+                invalid.take(3).joinToString(", ") + (if (invalid.size > 3) ", …" else "") + "."
+            version != null && version.toIntOrNull()?.let { it in 1..SCHEMA_VERSION } != true ->
+                "Terminal preferences have an unknown version ($version). Known settings were read; others use defaults."
+            else -> null
+        }
     }
 
     private fun validHexOr(value: String?, fallback: String): String =
-        value?.takeIf { Regex("^#[0-9A-Fa-f]{6}$").matches(it) } ?: fallback
+        value?.takeIf { HEX.matches(it) } ?: fallback
 
     private fun save() {
         if (!persist) return
         runCatching {
             dir.mkdirs()
             val p = Properties()
-            p.setProperty("schemaVersion", "1")
+            p.setProperty("schemaVersion", SCHEMA_VERSION.toString())
             p.setProperty("workspace", workspace.name)
+            p.setProperty("unifiedWorkspace", unifiedWorkspace.name)
             p.setProperty("templateId", templateId)
             p.setProperty("rightPanelWidthDp", rightPanelWidthDp.toString())
             p.setProperty("rightPanelCollapsed", rightPanelCollapsed.toString())

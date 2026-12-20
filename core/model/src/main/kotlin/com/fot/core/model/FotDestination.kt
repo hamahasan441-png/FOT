@@ -6,6 +6,10 @@ package com.fot.core.model
  * `FotTopDestination`, `QuantDestination` and `InstitutionalWorkspace` remain as deprecated views
  * that resolve through it. This package changes no navigation behaviour: every destination's
  * [FotDestination.route] is the route that opens it today.
+ *
+ * V5 N03: the Trade workspaces are views of one Unified Terminal. Each has a `terminal/<tag>` route
+ * that selects the workspace and lands on `terminal`; `institutional-terminal` is a legacy alias of
+ * Trading Focus, and `quant-os/<section>` resolves to the destination of that Quant OS section.
  */
 
 /** The seven target groups (`05 §2`; group names are V5-DEC-02, PROVISIONAL). */
@@ -99,23 +103,31 @@ object FotDestinations {
     private const val QUANT = "quant-os#"
     private const val INST = "institutional-terminal#"
 
+    /** V5 N03: Unified Terminal workspace routes are `terminal/<UnifiedTerminalWorkspace.tag>`. */
+    const val TERMINAL_WORKSPACE_PREFIX = "terminal/"
+    private const val TERMINAL = TERMINAL_WORKSPACE_PREFIX
+
+    /** V5 N03: `quant-os/<QuantDestination.tag>` opens that Quant OS section and resolves to its destination. */
+    const val QUANT_SECTION_PREFIX = "quant-os/"
+
     val all: List<FotDestination> = listOf(
         d(1, "main-dashboard", DestinationGroup.HOME, "Main Dashboard", "dashboard", DestinationStatus.FIXTURE, legacyIds = listOf("SCR-01")),
         d(
-            2, "trading-focus", DestinationGroup.TRADE, "Trading Focus", "institutional-terminal", DestinationStatus.LIVE_ENGINE,
-            legacySurfaces = listOf("${INST}focus"), note = "Institutional Terminal opens on Trading Focus; shell B Focus mode is a layout of the chart terminal.",
+            2, "trading-focus", DestinationGroup.TRADE, "Trading Focus", "${TERMINAL}focus", DestinationStatus.LIVE_ENGINE,
+            legacyRoutes = listOf("institutional-terminal"),
+            legacySurfaces = listOf("${INST}focus"), note = "Unified Terminal workspace (N03); shell B Focus mode stays a layout of Advanced Chart.",
         ),
         d(
             3, "advanced-chart-workspace", DestinationGroup.TRADE, "Advanced Chart Workspace", "terminal", DestinationStatus.LIVE_ENGINE,
-            legacyIds = listOf("SCR-02", "SCR-03", "SCR-04"), legacyRoutes = listOf("workspace", "chart", "market-watch", "quant-os"),
-            legacySurfaces = listOf("${QUANT}live_chart"), note = "Shell B chart terminal. P2 workspace/chart/market-watch screens are legacy aliases (market watch becomes the terminal watchlist).",
+            legacyIds = listOf("SCR-02", "SCR-03", "SCR-04"), legacyRoutes = listOf("workspace", "chart", "market-watch", "quant-os", "${TERMINAL}{workspace}"),
+            legacySurfaces = listOf("${QUANT}live_chart"), note = "Unified Terminal Advanced Chart (shell B chart terminal). P2 workspace/chart/market-watch routes open it (market watch opens its watchlist panel, N03).",
         ),
-        d(4, "footprint-terminal", DestinationGroup.TRADE, "Footprint Terminal", null, DestinationStatus.LIVE_ENGINE, legacySurfaces = listOf("${INST}footprint"), note = "Today a workspace inside the Institutional Terminal (real engine, synthetic data)."),
-        d(5, "order-flow-intelligence", DestinationGroup.TRADE, "Order Flow Intelligence", null, DestinationStatus.LIVE_ENGINE, legacySurfaces = listOf("${INST}orderflow"), note = "Today a workspace inside the Institutional Terminal plus the shell B order-flow panel."),
-        d(6, "volume-profile-workspace", DestinationGroup.TRADE, "Volume Profile Workspace", null, DestinationStatus.LIVE_ENGINE, legacySurfaces = listOf("${INST}profile"), note = "Today a workspace inside the Institutional Terminal; V4 Profile A/B comparison."),
-        d(7, "adaptive-dual-hvn", DestinationGroup.TRADE, "HVN / Adaptive Dual HVN", null, DestinationStatus.LIVE_ENGINE, note = "Today part of Volume Profile and Trading Focus (DualHvnEngine, 6 Dual-HVN templates)."),
-        d(8, "big-trade-intelligence", DestinationGroup.TRADE, "Big Trade Intelligence", null, DestinationStatus.LIVE_ENGINE, legacySurfaces = listOf("${INST}bigtrade"), note = "Today a workspace inside the Institutional Terminal (proxy on FX)."),
-        d(9, "liquidity-intelligence", DestinationGroup.TRADE, "Liquidity Intelligence", null, DestinationStatus.LIVE_ENGINE, legacySurfaces = listOf("${INST}liquidity"), note = "Today a workspace inside the Institutional Terminal (book UNAVAILABLE)."),
+        d(4, "footprint-terminal", DestinationGroup.TRADE, "Footprint Terminal", "${TERMINAL}footprint", DestinationStatus.LIVE_ENGINE, legacySurfaces = listOf("${INST}footprint"), note = "Unified Terminal workspace (N03; real engine, synthetic data)."),
+        d(5, "order-flow-intelligence", DestinationGroup.TRADE, "Order Flow Intelligence", "${TERMINAL}orderflow", DestinationStatus.LIVE_ENGINE, legacySurfaces = listOf("${INST}orderflow"), note = "Unified Terminal workspace (N03); the shell B order-flow panel stays in Advanced Chart."),
+        d(6, "volume-profile-workspace", DestinationGroup.TRADE, "Volume Profile Workspace", "${TERMINAL}profile", DestinationStatus.LIVE_ENGINE, legacySurfaces = listOf("${INST}profile"), note = "Unified Terminal workspace (N03); Profile A/B comparison."),
+        d(7, "adaptive-dual-hvn", DestinationGroup.TRADE, "HVN / Adaptive Dual HVN", "${TERMINAL}dualhvn", DestinationStatus.LIVE_ENGINE, note = "Unified Terminal workspace (N03): the dual-HVN view of the Volume Profile data (DualHvnEngine, 6 Dual-HVN templates)."),
+        d(8, "big-trade-intelligence", DestinationGroup.TRADE, "Big Trade Intelligence", "${TERMINAL}bigtrade", DestinationStatus.LIVE_ENGINE, legacySurfaces = listOf("${INST}bigtrade"), note = "Unified Terminal workspace (N03; proxy on FX)."),
+        d(9, "liquidity-intelligence", DestinationGroup.TRADE, "Liquidity Intelligence", "${TERMINAL}liquidity", DestinationStatus.LIVE_ENGINE, legacySurfaces = listOf("${INST}liquidity"), note = "Unified Terminal workspace (N03; book UNAVAILABLE)."),
         d(
             10, "ai-command-center", DestinationGroup.INTELLIGENCE, "AI Command Center", "intelligence", DestinationStatus.FIXTURE,
             legacyIds = listOf("SCR-07", "SCR-05", "SCR-06"), legacyRoutes = listOf("signals", "signals/{signalId}"),
@@ -206,7 +218,7 @@ object FotDestinations {
     fun forInstitutionalWorkspaceTag(tag: String): FotDestination? = forSurface("institutional-terminal#$tag")
 
     /** Every route this catalog knows: destination routes, legacy aliases and hubs. */
-    val knownRoutes: Set<String> get() = exactRoutes.keys + templateRoutes.values.map { it.first } + HUB_ROUTES
+    val knownRoutes: Set<String> get() = exactRoutes.keys + templateRoutes.values.map { it.first } + HUB_ROUTES + "${QUANT_SECTION_PREFIX}{section}"
 
     /**
      * Resolves a concrete route (`signals/SIG-1`) or a template (`signals/{signalId}`). O(1): one
@@ -217,6 +229,13 @@ object FotDestinations {
         if (r.isEmpty()) return fallback(route.orEmpty(), "No route given; opened Home.")
         if (r in HUB_ROUTES) return RouteResolution.Hub(r)
         exactRoutes[r]?.let { (dst, legacy) -> return RouteResolution.Resolved(dst, r, emptyMap(), legacy) }
+        if (r.startsWith(QUANT_SECTION_PREFIX)) {
+            val tag = r.removePrefix(QUANT_SECTION_PREFIX)
+            if (tag == "{section}") return RouteResolution.Resolved(byIdMap.getValue("advanced-chart-workspace"), r, emptyMap(), true)
+            val dst = if (PARAM_PATTERN.matches(tag)) forQuantDestinationTag(tag) else null
+            return if (dst != null) RouteResolution.Resolved(dst, r, mapOf("section" to tag), true)
+            else fallback(r, "Unknown Quant OS section in '$r'; opened Home.")
+        }
         val slash = r.lastIndexOf('/')
         if (slash <= 0) return fallback(r, "Unknown destination '$r'; opened Home.")
         val prefix = r.substring(0, slash + 1)

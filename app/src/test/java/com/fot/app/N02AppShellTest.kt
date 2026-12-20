@@ -35,6 +35,9 @@ internal object ShellTestSupport {
             "strategies/{strategyId}" -> "strategies/${SyntheticFixtures.strategies().first().id}"
             "virtual/orders/{orderId}" -> "virtual/orders/${SyntheticFixtures.virtualOrders().first().id}"
             "virtual/positions/{positionId}" -> "virtual/positions/${SyntheticFixtures.virtualPositions().first().id}"
+            // V5 N03: the catalog now also knows `quant-os/<section>`.
+            "quant-os/{section}" -> "quant-os/backtest_lab"
+            "terminal/{workspace}" -> "terminal/replay"
             else -> r
         }
     }.sorted()
@@ -115,7 +118,10 @@ class N02AppShellPhoneTest {
         rule.runOnIdle { nav.navigate("institutional-terminal") }
         rule.waitForIdle()
         assertEquals(1, count("fot_bottom_bar"))
-        rule.onNodeWithTag("institutional_workspace_selector").assertExists()
+        // V5 N03: the route now opens the Unified Terminal (Trading Focus), whose selector lists every unified
+        // workspace; it replaced the institutional-only selector in the same header slot.
+        rule.onNodeWithTag("unified_workspace_selector").assertExists()
+        assertEquals(0, count("institutional_workspace_selector"))
         assertEquals(0, count("institutional_feed_status"))
         assertEquals(0, count("institutional_quality"))
     }

@@ -35,6 +35,22 @@ Five slots: **Home · Trade · Intelligence · Research · More**. *More* opens 
 - Medium: workspace strip; analytics panel as a supporting pane that can be swapped with the chart.
 - Compact: chart on top, analytics as a bottom sheet with three detents (peek, half, full). Workspace switching through a workspace selector in the terminal's own header, **not** a second bottom bar (fixes V-09).
 
+**V5 N03 status (delivered, see `delivery/N03_EVIDENCE.md`):**
+- **One terminal route.** `terminal` hosts `UnifiedTerminalScreen` (`feature/autonomous`).
+  - Its twelve workspaces (`UnifiedTerminalWorkspace`) are Trading Focus, Advanced Chart, Footprint, Order Flow, Volume Profile, Dual HVN, Big Trade, Liquidity and Replay, plus Master Trader, Strategy Research and Paper Trading. The last three move to their groups in W05, W02 and W07.
+  - Advanced Chart is the shell B multi-pane chart terminal. Every other workspace is the institutional surface in unified mode.
+- **State ownership.** `TerminalController` owns the chart state. `InstitutionalTerminalController` owns the workspace and overlay state, including the active unified workspace.
+- **Persistence.** The active workspace persists in `p2_3_1/institutional_terminal.properties`:
+  - schema 2 adds `unifiedWorkspace`;
+  - a schema 1 file loads unchanged and migrates on the next save;
+  - an unreadable file or invalid values fall back to defaults, with a dismissible notice.
+- **Layout by width.** Medium and wider: one workspace strip on top. Compact: a selector in the workspace's own header, so the app's bottom bar is the only bottom bar.
+- **Routes.**
+  - `institutional-terminal`, `workspace`, `chart` and `market-watch` select a workspace and land on `terminal`. Market Watch opens the watchlist panel.
+  - Each Trade destination has a `terminal/<workspace>` route (deep link `fot://terminal/<workspace>`).
+  - `quant-os/<section>` opens that Quant OS section and resolves to its group's destination.
+- **Not yet built:** the three-detent sheet and the `FotSplitPane` analytics. The existing collapsible panel (Compact) and resizable side panel (Medium+) are kept; see the evidence report, §8.
+
 ## 2. The 30 workspaces mapped to existing surfaces
 
 Disposition: **KEEP** (exists, restyle only) · **MERGE** (several surfaces become one) · **EXTRACT** (exists as a section, becomes its own workspace) · **REBIND** (fixture screen rebuilt on a real engine) · **NEW** (genuine gap).
@@ -131,8 +147,8 @@ The source of truth is `FotShortcuts.all` in `core/model/.../command/FotCommands
 | `←` `→` | Pan the chart | A focused chart pane | `ChartPaneView` (C01) |
 | `+` `−` | Zoom the chart | A focused chart pane | `ChartPaneView` (C01) |
 | `Home` / `End` | Jump to the first / latest bar | A focused chart pane | `ChartPaneView` (C01) |
-| `[` `]` | Previous / next workspace (wraps) | Institutional Terminal | `institutionalShortcut` |
-| `R` | Toggle replay | Institutional Terminal | `institutionalShortcut` |
+| `[` `]` | Previous / next workspace (wraps) | Unified Terminal (N03; the standalone Institutional Terminal keeps its own) | `unifiedTerminalShortcut` (`institutionalShortcut` standalone) |
+| `R` | Toggle replay | Unified Terminal (and standalone Institutional Terminal) | `unifiedTerminalShortcut` (`institutionalShortcut` standalone) |
 
 Single-key shortcuts ignore `Ctrl`, `⌘` and `Alt`, and never fire while a text field has focus, because the field consumes the key first. Touch entry points to the palette: the search button at the end of the navigation rail (Medium and wider) and "Search commands and workspaces" in the More hub (Compact). The top-bar search button arrives with N02. Delivery record: `delivery/N04_EVIDENCE.md`.
 

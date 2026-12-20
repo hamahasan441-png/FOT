@@ -7,7 +7,7 @@ This framework defines how every FOT workspace is verified (directive §9) and w
 | Type (directive §9) | What is checked | Tool | Environment | Gate |
 |---|---|---|---|---|
 | Functional | Primary task works; state transitions; controller ↔ engine wiring | JUnit, Robolectric Compose tests | JVM | CI, every PR |
-| Visual | Rendered pixels match approved baselines in every state | Roborazzi record/verify (G01) | JVM (Robolectric native graphics) on the CI runner image | CI verify fails on diff beyond threshold |
+| Visual (**retired 2026-12-20, V5-DEC-08**: screenshot tests removed at the owner's request) | Rendered pixels match approved baselines in every state | Roborazzi record/verify (G01) | JVM (Robolectric native graphics) on the CI runner image | CI verify fails on diff beyond threshold |
 | Responsive | Layout per window class; no clipping, overlap or overflow; correct pane model | Roborazzi matrix (§2) + bounds assertions | JVM | CI |
 | Accessibility | §5 criteria | Semantics-tree tests, `AccessibilityChecks` (device), `tools/v5/contrast_check.py`, manual TalkBack | JVM + device | CI (automated); Q01 (manual) |
 | Performance | §4 budgets | Macrobenchmark, JankStats, allocation probes (G02) | JVM / emulator (informational), **physical device (acceptance)** | Q02 |

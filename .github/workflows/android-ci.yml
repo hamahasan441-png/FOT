@@ -18,11 +18,6 @@ on:
       - feat/v3-intelligence-evolution
   workflow_dispatch:
     inputs:
-      record_baselines:
-        description: "Record Roborazzi baselines and upload them as an artifact (no commit or push)"
-        required: false
-        default: false
-        type: boolean
       run_device_smoke:
         description: "Run Gradle Managed Device Macrobenchmark + Baseline Profile smoke (EMULATOR — NOT ACCEPTANCE)"
         required: false
@@ -127,31 +122,8 @@ jobs:
       - name: JVM chart-layer micro-benchmark (report-only, JVM — NOT ACCEPTANCE)
         run: ./gradlew :core:p23:chartLayerBenchmark --console=plain
 
-      - name: Verify rendered screenshots (Roborazzi)
-        if: github.event_name != 'workflow_dispatch' || inputs.record_baselines != true
-        run: ./gradlew :app:verifyRoborazziDebug --tests '*ScreenshotsTest*' --console=plain
-
-      - name: Record rendered screenshots (Roborazzi, manual dispatch only)
-        if: github.event_name == 'workflow_dispatch' && inputs.record_baselines == true
-        run: ./gradlew :app:recordRoborazziDebug --tests '*ScreenshotsTest*' --console=plain
-
-      - name: Upload Roborazzi diff images
-        if: failure()
-        uses: actions/upload-artifact@v5
-        with:
-          name: fot-roborazzi-diff
-          if-no-files-found: warn
-          path: |
-            app/build/outputs/roborazzi/
-            app/build/reports/roborazzi/
-
-      - name: Upload recorded baselines (manual dispatch only)
-        if: github.event_name == 'workflow_dispatch' && inputs.record_baselines == true
-        uses: actions/upload-artifact@v5
-        with:
-          name: fot-roborazzi-baselines
-          if-no-files-found: warn
-          path: app/src/test/screenshots/
+      # V5: the Roborazzi screenshot tests and their baselines were removed at the owner's request
+      # (2026-12-20). There is no screenshot verify or record step.
 
       - name: Device smoke — Macrobenchmark on Gradle Managed Device (EMULATOR — NOT ACCEPTANCE)
         if: github.event_name == 'workflow_dispatch' && inputs.run_device_smoke == true
@@ -175,7 +147,7 @@ jobs:
           python3 tools/v5/lint_summary.py
           exit $lint_status
 
-      - name: Upload APKs, test reports, lint report and rendered screenshots
+      - name: Upload APKs, test reports and lint report
         if: always()
         uses: actions/upload-artifact@v5
         with:
@@ -193,7 +165,6 @@ jobs:
             services/gateway/build/reports/tests/
             services/gateway/build/test-results/
             app/build/reports/lint-results-debug.html
-            app/build/outputs/roborazzi/
             core/p23/build/reports/perf/
             benchmark/build/reports/perf/
             benchmark/build/outputs/managed_device_android_test_additional_output/

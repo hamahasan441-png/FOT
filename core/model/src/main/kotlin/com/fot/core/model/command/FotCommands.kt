@@ -43,7 +43,7 @@ data class FotShortcut(val keys: String, val description: String, val scope: Str
 object FotShortcuts {
     const val SCOPE_GLOBAL = "Everywhere"
     const val SCOPE_CHART = "Focused chart"
-    const val SCOPE_TERMINAL = "Institutional Terminal"
+    const val SCOPE_TERMINAL = "Unified Terminal" // V5 N03 (was "Institutional Terminal")
 
     const val PALETTE = "Ctrl/⌘ K"
     const val SHORTCUTS = "?"
