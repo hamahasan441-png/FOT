@@ -139,6 +139,18 @@ One auditable run of the directive's 15 steps. It extends the bounded V4 researc
 
 **Research Dossier:** the human-readable and machine-verifiable result. It holds every artefact ID, hash and verdict, the reasons for each stop or downgrade, and a plain-language summary. Rendered in W02/W04, exportable as Markdown (existing export path).
 
+**As built (V5 R04).** `ResearchProtocol.run(spec, budgets, options)` in `core/p23/.../v4/protocol/`:
+
+- **Identity.** `runId = "r04-" + specHash[0..16]`. The spec hash covers the frozen hypothesis, dataset source, strategy, variant grid, split plan, costs, seed, statistical policy, required capabilities, `generatedAtMs` and the signal model. Every artefact uses `generatedAtMs`, so the same spec on the same dataset reproduces every step hash.
+- **Step records.** `ProtocolStepRecord(step, name, status DONE|STOPPED|SKIPPED_WITH_REASON|INCONCLUSIVE, artefactIds, hashes, reason, recordHash)`, committed to `ProtocolRunStore` (P23JsonStore, schema 1) before the next step. Deviation from the prompt: a dedicated store, because `ExperimentStore` holds only `ExperimentRecord`s.
+- **Resume.** Steps are re-executed (side effects are idempotent: experiment `AlreadyExists`, Run Card dedup by hash, existing claim for the run reused, existing draft version found) and each recomputed record hash must equal the stored one.
+- **Budgets.** The runtime cap is checked before each step (INCOMPLETE, resumable). `maxExperiments = 0` stops at step 3.
+- **Catalog datasets.** Removed or quarantined after selection → `DATASET_QUARANTINED` stop.
+- **Capabilities.** `DatasetCapability` (VOLUME, AGGRESSOR_SIDE, BOOK_DEPTH, TRADE_IDS, BID_ASK_QUOTES) maps from the manifest; a synthetic source has VOLUME only.
+- **Leakage.** A look-ahead refusal at step 4 is INCONCLUSIVE there and aborts at step 8. A disabled guard (release builds) is INCONCLUSIVE with a downgrade, never a PASS.
+- **Gates for T5.** LOOK_AHEAD, PBO, DEFLATED_SHARPE, PURGE_EMBARGO, WFO_CONSISTENCY, BLOCK_BOOTSTRAP and COST_STRESS must all PASS; the experiment verdict must be ACCEPTED; there must be no contradiction and no cap. T6 is never written by the protocol (source guard in `ResearchProtocolTest`).
+- **Not built.** No UI or agent-tool entry point yet: the UI needs screenshot baselines (W02/W04) and a tool changes the registry count. Both are deferred to the workspace packages.
+
 ## 5. Statistical validation suite (R02)
 
 | Method | Purpose | Default parameters (policy, V5-DEC-06) | Verdict semantics |
@@ -192,6 +204,13 @@ Rules:
 - Works today against replayed historical data (`feedMode = HISTORICAL`), so it can be tested without live data, and against a live feed later with no change on the knowledge side.
 - Out-of-distribution contexts are shown as such in the UI; the Master Trader may cite applicable knowledge as evidence but the Risk Engine decision is unchanged by it.
 - No similarity score is presented as a probability of profit.
+
+**As built (V5 R06).** The names follow the sketch, with these deviations:
+- `MarketContextFingerprint` adds `assetClass` and `regimeModel`.
+- Claims gain `ClaimEvidenceContext`: instrument, asset class, timeframe, per-regime sample counts, volatility-percentile interval and sessions. R04 writes it.
+- `LiveObservation` gains `outcome` (SUPPORTS / CONTRADICTS / NEUTRAL), `context` and `contextHash`. These fields bump research-memory schema 2 → 3; the migration is additive, so entries and hashes are unchanged.
+- The service also exposes `reviewFlag(claimId)`.
+- The similarity weights are instrument 0.30, timeframe 0.15, regime 0.30, volatility 0.15 and session 0.10 (table in `ContextSimilarity`). Policy `fot-applicability-1` sets the contradiction threshold at 3.
 
 ## 7. Adaptive strategy intelligence (R07)
 

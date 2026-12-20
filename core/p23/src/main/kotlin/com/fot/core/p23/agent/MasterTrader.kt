@@ -12,6 +12,10 @@ import com.fot.core.autonomous.execution.BacktestLabRequest
 import com.fot.core.autonomous.execution.ExecutionCosts
 import com.fot.core.autonomous.execution.MarketSeries
 import com.fot.core.autonomous.execution.RegimeClassifier
+import com.fot.core.model.AssetClass
+import com.fot.core.p23.agent.knowledge.ContextSimilarity
+import com.fot.core.p23.agent.knowledge.KnowledgeApplicabilityService
+import com.fot.core.p23.agent.knowledge.MarketContextFingerprints
 import com.fot.core.autonomous.execution.SharedExecutionResult
 import com.fot.core.autonomous.execution.SharedStrategyEvaluator
 import com.fot.core.autonomous.orchestration.AutonomousOrchestrator
@@ -128,6 +132,13 @@ data class MasterTraderCycleReport(
     val warnings: List<String>,
     val status: String,
     val institutionalStrategy: InstitutionalStrategySummary? = null,
+    /**
+     * V5 R06: applicable historical knowledge cited as evidence, ranked by context similarity (not
+     * a probability). Queried after the Risk Engine verdict and action are fixed; it changes neither.
+     */
+    val knowledgeCitations: List<String> = emptyList(),
+    /** NOT_CONNECTED, NONE_APPLICABLE, CITED or UNAVAILABLE (service failure). */
+    val knowledgeStatus: String = "NOT_CONNECTED",
 )
 
 /**
@@ -144,6 +155,8 @@ class MasterTraderOrchestrator(
     private val templateId: String = "builtin.quant_flow",
     private val templateVersion: String = "v1",
     private val criticGateEnabled: Boolean = true,
+    /** V5 R06: optional knowledge applicability service; null = not connected. */
+    private val knowledge: KnowledgeApplicabilityService? = null,
 ) {
     var latestReport: MasterTraderCycleReport? = null
         private set
@@ -416,6 +429,10 @@ class MasterTraderOrchestrator(
             }
         }
 
+        // V5 R06: cite applicable knowledge. Runs after the verdict and action are fixed, so it
+        // cannot influence them; a service failure leaves the cycle running with "knowledge unavailable".
+        val (knowledgeStatus, knowledgeCitations) = citeKnowledge(series, quality, riskContext?.instrument?.assetClass?.let { a -> AssetClass.entries.firstOrNull { it.name.equals(a, true) || it.label.equals(a, true) } }, warnings)
+
         // Permission-checked tool calls: risk policy read and (if entering) simulated paper request.
         val riskTool = facade.invokeTool(
             AgentToolCall("InspectRiskPolicy", "risk_analyst", emptyMap(), requestedAtMs = started),
@@ -561,10 +578,34 @@ class MasterTraderOrchestrator(
             warnings = warnings.distinct(),
             status = if (experimentVerdict != null && !qualityReport.stale) "COMPLETED" else "PARTIAL",
             institutionalStrategy = institutionalSummary,
+            knowledgeCitations = knowledgeCitations,
+            knowledgeStatus = knowledgeStatus,
         )
         latestReport = report
         facade.recordAgentActivity("Master cycle ${report.cycleId}: ${report.action.name} (${report.actionReason.take(120)})")
         return report
+    }
+
+    private fun citeKnowledge(series: MarketSeries, quality: DataQualityState, assetClass: AssetClass?, warnings: MutableList<String>): Pair<String, List<String>> {
+        val service = knowledge ?: return "NOT_CONNECTED" to emptyList()
+        val found = runCatching {
+            val context = MarketContextFingerprints.forBar(series, series.candles.lastIndex, quality, assetClass ?: AssetClass.UNKNOWN)
+            service.applicable(context, limit = 3)
+        }.getOrElse {
+            warnings.add("Knowledge applicability unavailable: ${it.message ?: it::class.simpleName}.")
+            return "UNAVAILABLE" to emptyList()
+        }
+        if (found.isEmpty()) return "NONE_APPLICABLE" to emptyList()
+        return "CITED" to found.map { k ->
+            val flags = listOfNotNull(
+                if (k.outOfDistribution) "OUT OF DISTRIBUTION" else null,
+                if (k.syntheticContext) "synthetic context" else null,
+                if (k.dataQualityFlagged) "data quality flagged" else null,
+                if (k.revalidationSuggested) "revalidation suggested" else null,
+            )
+            "${k.claimId} (${k.tier.name}) ${ContextSimilarity.LABEL} ${"%.2f".format(java.util.Locale.ROOT, k.similarity)}" +
+                (if (flags.isEmpty()) "" else " [${flags.joinToString()}]") + ": ${k.statement.take(160)}"
+        }
     }
 
     private fun finishAbstain(

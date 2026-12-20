@@ -1,5 +1,6 @@
 package com.fot.core.p23.agent
 
+import com.fot.core.p23.agent.knowledge.ClaimEvidenceContext
 import com.fot.core.p23.agent.knowledge.Invalidation
 import com.fot.core.p23.agent.knowledge.KnowledgeChain
 import com.fot.core.p23.agent.knowledge.KnowledgeLedger
@@ -176,6 +177,8 @@ data class ResearchMemoryEntry(
     val invalidations: List<Invalidation> = emptyList(),
     val observations: List<LiveObservation> = emptyList(),
     val ledgerNote: String = "",
+    /** V5 R06 (schema 3): the context range the claim's evidence covers; null = not recorded. */
+    val evidenceContext: ClaimEvidenceContext? = null,
 ) {
     /** True when the latest ledger event is an invalidation (a later transition re-opens the claim). */
     val isInvalidated: Boolean
@@ -196,7 +199,10 @@ sealed interface MemoryRecordResult {
 data class ResearchMemoryFile(
     val entries: List<ResearchMemoryEntry> = emptyList(),
     val runCards: List<ResearchRunCard> = emptyList(),
-    /** Payload schema: 1 = pre-ledger file (field absent), 2 = knowledge ledger (V5 R03). */
+    /**
+     * Payload schema: 1 = pre-ledger file (field absent), 2 = knowledge ledger (V5 R03),
+     * 3 = claim evidence context and observation outcome/context (V5 R06, additive).
+     */
     val schemaVersion: Int = 1,
 )
 
@@ -228,22 +234,24 @@ class ResearchMemoryStore(
     }
 
     /**
-     * v1 → v2 knowledge-ledger migration. The v1 file is copied aside first and is the only thing
-     * left on disk if the migration or its verification fails; a partial v2 is never written.
+     * v1 → v3 knowledge-ledger migration (v2 → v3 is additive and leaves entries unchanged). The
+     * old file is copied aside first and is the only thing left on disk if the migration or its
+     * verification fails; a partial new file is never written.
      */
     private fun migrate(v1: ResearchMemoryFile) {
         val (migrated, report) = KnowledgeMigration.migrate(v1)
         lastMigration = report
         if (!report.ok) {
-            lastLoadWarning = "Knowledge-ledger migration failed (${report.notes.lastOrNull() ?: "count mismatch"}); research memory kept at schema 1."
+            lastLoadWarning = "Knowledge-ledger migration failed (${report.notes.lastOrNull() ?: "count mismatch"}); research memory kept at schema ${v1.schemaVersion}."
             payloadVersion = v1.schemaVersion
             return
         }
         val source = file
         if (source != null && source.exists()) {
-            val copy = File(source.parentFile, source.name + ".v1-before-ledger")
+            val suffix = if (v1.schemaVersion <= 1) ".v1-before-ledger" else ".v${v1.schemaVersion}-before-v${KnowledgeMigration.CURRENT_SCHEMA}"
+            val copy = File(source.parentFile, source.name + suffix)
             if (!copy.exists() && runCatching { source.copyTo(copy) }.isFailure) {
-                lastLoadWarning = "Could not keep a copy of the schema-1 research memory; migration postponed."
+                lastLoadWarning = "Could not keep a copy of the schema-${v1.schemaVersion} research memory; migration postponed."
                 payloadVersion = v1.schemaVersion
                 return
             }
@@ -254,7 +262,7 @@ class ResearchMemoryStore(
         if (!persist()) {
             entries = previous
             payloadVersion = v1.schemaVersion
-            lastLoadWarning = "Knowledge-ledger migration could not be saved; schema-1 file left untouched."
+            lastLoadWarning = "Knowledge-ledger migration could not be saved; schema-${v1.schemaVersion} file left untouched."
         }
     }
 

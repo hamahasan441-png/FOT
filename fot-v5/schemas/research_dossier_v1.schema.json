@@ -1,0 +1,113 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fot.local/schemas/research_dossier_v1.schema.json",
+  "title": "FOT Research Dossier v1 (V5 R04)",
+  "description": "Output of one 15-step research-protocol run. Simulated research only; never a promotion, never a probability of profit.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "format", "runId", "specHash", "protocolVersion", "status", "hypothesisId", "researchQuestion",
+    "strategyVersion", "policyVersion", "seed", "dataset", "licenceCap", "summary", "steps", "verdicts", "stopReasons",
+    "downgradeReasons", "regimeTable", "attribution", "comparison", "experimentId", "runCardHash", "claimId", "tierOutcome",
+    "draftVersionId", "limitations", "noPromotion", "simulatedOnly", "dossierHash"],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "format": { "const": "fot-research-dossier" },
+    "runId": { "type": "string" },
+    "specHash": { "type": "string" },
+    "protocolVersion": { "type": "string" },
+    "status": { "enum": ["COMPLETE", "INCOMPLETE", "ABORTED"] },
+    "hypothesisId": { "type": "string" },
+    "researchQuestion": { "type": "string" },
+    "strategyVersion": { "type": "string" },
+    "policyVersion": { "type": "string" },
+    "seed": { "type": "integer" },
+    "dataset": {
+      "type": ["object", "null"],
+      "required": ["datasetId", "name", "fingerprintVersion", "fingerprint", "licence", "isSynthetic"],
+      "properties": {
+        "datasetId": { "type": "string" },
+        "name": { "type": "string" },
+        "fingerprintVersion": { "type": "integer" },
+        "fingerprint": { "type": "string" },
+        "licence": { "type": "string" },
+        "isSynthetic": { "type": "boolean" }
+      }
+    },
+    "licenceCap": { "type": ["string", "null"], "not": { "const": "T6_PRODUCTION_APPROVED" } },
+    "summary": { "type": "string" },
+    "steps": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["step", "name", "status", "artefactIds", "hashes", "reason", "recordHash"],
+        "properties": {
+          "step": { "type": "integer", "minimum": 1 },
+          "name": { "type": "string" },
+          "status": { "enum": ["DONE", "STOPPED", "SKIPPED_WITH_REASON", "INCONCLUSIVE"] },
+          "artefactIds": { "type": "array", "items": { "type": "string" } },
+          "hashes": { "type": "array", "items": { "type": "string" } },
+          "reason": { "type": "string" },
+          "recordHash": { "type": "string" }
+        }
+      }
+    },
+    "verdicts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["step", "name", "outcome", "value", "policyVersion", "sampleSize", "reason"],
+        "properties": {
+          "step": { "type": "integer", "minimum": 1 },
+          "name": { "type": "string" },
+          "outcome": { "type": "string" },
+          "value": { "type": ["number", "null"] },
+          "policyVersion": { "type": "string" },
+          "sampleSize": { "type": ["integer", "null"] },
+          "reason": { "type": "string" }
+        }
+      }
+    },
+    "stopReasons": { "type": "array", "items": { "type": "string" } },
+    "downgradeReasons": { "type": "array", "items": { "type": "string" } },
+    "regimeTable": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["regime", "trades", "avgR", "note"],
+        "properties": {
+          "regime": { "type": "string" },
+          "trades": { "type": "integer" },
+          "avgR": { "type": ["number", "null"] },
+          "note": { "type": "string" }
+        }
+      }
+    },
+    "attribution": { "type": "object", "additionalProperties": { "type": "integer" } },
+    "comparison": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["claimId", "tier", "statement", "relation"],
+        "properties": {
+          "claimId": { "type": "string" },
+          "tier": { "type": ["string", "null"] },
+          "statement": { "type": "string" },
+          "relation": { "enum": ["SUPPORTS", "CONTRADICTS", "RELATED", "INVALIDATED"] }
+        }
+      }
+    },
+    "experimentId": { "type": ["string", "null"] },
+    "runCardHash": { "type": ["string", "null"] },
+    "claimId": { "type": ["string", "null"] },
+    "tierOutcome": { "type": ["string", "null"], "not": { "const": "T6_PRODUCTION_APPROVED" } },
+    "draftVersionId": { "type": ["string", "null"] },
+    "limitations": { "type": "array", "items": { "type": "string" } },
+    "noPromotion": { "const": true },
+    "simulatedOnly": { "const": true },
+    "dossierHash": { "type": "string" }
+  }
+}

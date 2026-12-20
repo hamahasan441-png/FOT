@@ -199,6 +199,15 @@ class IncrementalProfileAccumulator(
 
     fun bucketCount(): Int = buckets.size
 
+    /** V5 H03: an independent deep copy (replay checkpoints). Bounded by [maxBucketCount]. */
+    fun copy(): IncrementalProfileAccumulator = IncrementalProfileAccumulator(config, tick, maxBucketCount).also { c ->
+        buckets.forEach { (k, b) -> c.buckets[k] = MutableBucket(b.volume, b.count) }
+        c.barCount = barCount
+        c.totalVolume = totalVolume
+        c.sessionHigh = sessionHigh
+        c.sessionLow = sessionLow
+    }
+
     fun snapshot(): VolumeProfile {
         val entries = buckets.entries.toList()
         val pocKey = entries.maxWithOrNull(compareBy<Map.Entry<BigDecimal, MutableBucket>> { it.value.volume }.thenByDescending { it.key })?.key

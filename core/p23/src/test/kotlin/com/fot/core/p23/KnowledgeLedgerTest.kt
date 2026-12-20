@@ -108,7 +108,7 @@ class KnowledgeLedgerTest {
         val report = requireNotNull(store.lastMigration)
         assertTrue(report.notes.joinToString(), report.ok)
         assertEquals(1, report.fromVersion)
-        assertEquals(2, report.toVersion)
+        assertEquals(KnowledgeMigration.CURRENT_SCHEMA, report.toVersion)
         assertEquals(report.countsBefore, report.countsAfter)
         assertEquals(10, store.all().size)
         val tiers = store.all().associate { it.id to it.tier }
@@ -133,7 +133,7 @@ class KnowledgeLedgerTest {
         assertTrue(store.verifyIntegrity().joinToString(), store.verifyIntegrity().isEmpty())
         // The v1 file is kept byte-for-byte; a reload reads v2 and does not migrate again.
         assertTrue(original.contentEquals(File(dir, "research_memory.json.v1-before-ledger").readBytes()))
-        assertTrue(file.readText().contains("\"schemaVersion\":2"))
+        assertTrue(file.readText().contains("\"schemaVersion\":${KnowledgeMigration.CURRENT_SCHEMA}"))
         val reloaded = ResearchMemoryStore(file, { now + 1 })
         assertNull(reloaded.lastMigration)
         assertEquals(store.all(), reloaded.all())
@@ -155,7 +155,7 @@ class KnowledgeLedgerTest {
         assertTrue(report.ok)
         assertEquals(report.countsBefore, report.countsAfter)
         assertEquals(entries.map { it.id }, v2.entries.map { it.id })
-        assertEquals(2, v2.schemaVersion)
+        assertEquals(KnowledgeMigration.CURRENT_SCHEMA, v2.schemaVersion)
         val noTier = cats.filter { it == ResearchMemoryCategory.KNOWN_DATA_LIMITATION || it == ResearchMemoryCategory.STRATEGY_VERSION_HISTORY }
         assertEquals(entries.count { it.category in noTier }, report.tierCounts["NO_TIER"])
         assertEquals(entries.size, report.tierCounts.values.sum())

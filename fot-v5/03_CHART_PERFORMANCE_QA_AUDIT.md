@@ -14,7 +14,7 @@ Scope: directive §5 (charts and data visualisation, performance), §9 (master Q
 |---|---|---|
 | Candlestick rendering | PRESENT | Candles, OHLC, line types in shell B; correctness of intrabar wick drawing verified by screenshot only |
 | Multi-timeframe charts | PARTIAL | Multi-pane layouts (shell B Workspace); no higher-timeframe overlay on a lower-timeframe pane |
-| Footprint charts | PARTIAL | Footprint cells drawn in canvas, capped at 10 bars × 12 levels (genuine) or 4 levels (approximation) (`fot-p2.3.1/13`); "approx" cells greyed. Data is synthetic/approximated (`02 §2`). |
+| Footprint charts | PARTIAL | Footprint cells drawn in canvas, capped at 10 bars × 12 levels (genuine) or 4 levels (approximation) (`fot-p2.3.1/13`); "approx" cells greyed. Data is synthetic/approximated (`02 §2`). **V5 H03:** historical tick, trade and quote datasets now replay into the footprint engine with a per-layer quality (GENUINE / INFERRED / APPROXIMATED / UNAVAILABLE) for C02's legend. The engine side is done; the chart replay UI follows in W06. |
 | Bid/Ask volume | PARTIAL | Footprint ladder panel; data limitation as above |
 | Delta and cumulative delta | PARTIAL | Auto-scaled CVD strip + VWAP; no dedicated delta pane with its own axis |
 | Volume profile | PRESENT | POC/VAH/VAL/HVN/LVN levels and histogram |
@@ -65,6 +65,7 @@ The de facto renderer is a single Compose `Canvas` in `FotChartPane`, shared by 
 | Measurement | Status | Source |
 |---|---|---|
 | Engine throughput (JVM, synthetic): footprint 138k events/s, big trade 218k events/s, incremental profile 1.3k updates/s | Measured on JVM, **not device** | `fot-p2.3.1/13` |
+| H03 event replay (JVM, synthetic): footprint + profile sinks 1.16M events/s replayed, 270k events/s including the final engine outputs; seek on 10M events (profile sink, 201 checkpoints) median 15.6 ms, max 31.8 ms | Measured on JVM, **not device** | `delivery/H03_EVIDENCE.md` |
 | Emulator frame timing (API 30, SwiftShader, 2 vCPU): 35/35 frames janky, p50 150 ms, p90 650 ms | Measured; explicitly **not acceptance-grade** | `fot-p2.2.2.1/07` |
 | Paper snapshot persistence: about 7.8 s for 239 bars on emulator (full JSON per bar) | Measured on emulator | `fot-p2.2.2.1/07` (DEV-02) |
 | Physical-device frame time, jank, memory, CPU, GPU, battery, thermal | **NOT TESTED** | `fot-v4/09 §2` |

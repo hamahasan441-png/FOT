@@ -49,7 +49,11 @@ data class Invalidation(
     val hash: String,
 )
 
-/** T7 live observation attached to a T5/T6 claim as supporting or contradicting evidence. */
+/**
+ * T7 live observation attached to a T5/T6 claim as supporting, contradicting or neutral evidence.
+ * Schema 3 (V5 R06) adds [outcome], [context] and [contextHash]; schema-2 observations have
+ * `outcome = null` and read their outcome from [supports].
+ */
 @Serializable
 data class LiveObservation(
     val sequence: Int,
@@ -59,7 +63,13 @@ data class LiveObservation(
     val atMs: Long,
     val prevHash: String,
     val hash: String,
-)
+    val outcome: ObservationOutcome? = null,
+    val context: MarketContextFingerprint? = null,
+    val contextHash: String = "",
+) {
+    val effectiveOutcome: ObservationOutcome
+        get() = outcome ?: if (supports) ObservationOutcome.SUPPORTS else ObservationOutcome.CONTRADICTS
+}
 
 /**
  * Tamper evidence for ledger events, following the `ExperimentStore` SHA-256 chain pattern: each
@@ -79,8 +89,12 @@ object KnowledgeChain {
         listOf("I", claimId, i.sequence, i.reason, i.evidenceIds.joinToString(","), i.atMs, i.prevHash).joinToString("|"),
     )
 
+    /** Schema-2 observations hash exactly as before; schema-3 fields are appended only when present. */
     fun observationHash(claimId: String, o: LiveObservation): String = Hashing.sha256(
-        listOf("O", claimId, o.sequence, o.text, o.supports, o.evidenceIds.joinToString(","), o.atMs, o.prevHash).joinToString("|"),
+        (
+            listOf("O", claimId, o.sequence, o.text, o.supports, o.evidenceIds.joinToString(","), o.atMs, o.prevHash) +
+                (if (o.outcome != null) listOf(o.outcome.name, o.contextHash) else emptyList())
+            ).joinToString("|"),
     )
 
     private data class Event(val sequence: Int, val prevHash: String, val hash: String, val expected: String)

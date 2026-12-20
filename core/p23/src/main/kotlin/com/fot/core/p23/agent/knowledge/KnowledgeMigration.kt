@@ -18,7 +18,8 @@ data class KnowledgeMigrationReport(
 )
 
 /**
- * Research memory schema 1 → 2 (knowledge ledger), per `fot-v5/07 §3.2` rule 6:
+ * Research memory schema 1 → 2 (knowledge ledger), per `fot-v5/07 §3.2` rule 6 (a v1 file goes
+ * straight to [CURRENT_SCHEMA]; schema 2 → 3 is additive and changes no entry):
  * - UNTESTED_ASSUMPTION → T3; REJECTED_HYPOTHESIS → T3 (outcome REJECTED kept in verificationState);
  * - INCONCLUSIVE_EXPERIMENT, FAILED_EXPERIMENT → T4 (outcome kept);
  * - VERIFIED_FINDING, REGIME_SPECIFIC_FINDING → T5 only if their Run Card is stored, verifies,
@@ -28,7 +29,8 @@ data class KnowledgeMigrationReport(
  * Every entry is kept; counts per category must match before and after, or the migration fails.
  */
 object KnowledgeMigration {
-    const val CURRENT_SCHEMA = 2
+    /** 3 (V5 R06) adds claim evidence context and observation outcome/context, all optional. */
+    const val CURRENT_SCHEMA = 3
     const val MIGRATION_ACTOR = "migration-v1-v2"
     const val RECORD_ACTOR = "research-memory-record"
 
@@ -82,6 +84,13 @@ object KnowledgeMigration {
     fun migrate(v1: ResearchMemoryFile): Pair<ResearchMemoryFile, KnowledgeMigrationReport> {
         val notes = ArrayList<String>()
         val before = ResearchMemoryCategory.entries.associateWith { c -> v1.entries.count { it.category == c } }
+        if (v1.schemaVersion >= 2) {
+            // v2 → v3 is additive (new optional fields); every entry and every hash stays as it is.
+            notes.add("Schema ${v1.schemaVersion} → $CURRENT_SCHEMA: additive fields only; entries unchanged.")
+            val tiers = v1.entries.groupingBy { it.tier?.name ?: "NO_TIER" }.eachCount()
+            val report = KnowledgeMigrationReport(v1.schemaVersion, CURRENT_SCHEMA, before, before, tiers, notes, ok = true)
+            return v1.copy(schemaVersion = CURRENT_SCHEMA) to report
+        }
         val duplicateIds = v1.entries.groupingBy { it.id }.eachCount().filterValues { it > 1 }.keys
         if (duplicateIds.isNotEmpty()) notes.add("Duplicate ids kept as-is: ${duplicateIds.joinToString()}.")
         val migrated = v1.entries.map { e ->
