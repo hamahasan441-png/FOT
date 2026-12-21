@@ -8,6 +8,7 @@ import com.fot.core.autonomous.execution.ExecutionCosts
 import com.fot.core.designsystem.components.*
 import com.fot.core.designsystem.theme.FotTheme
 import com.fot.core.p23.qx.*
+import com.fot.core.p23.ai.RemoteCallResult
 import com.fot.core.p23.v4.OptimizationCancellation
 import com.fot.core.p23.v4.protocol.ProtocolRunOptions
 import com.fot.core.p23.v4.protocol.ResearchDossier
@@ -40,6 +41,10 @@ internal fun QxFrozenResearchPanel(controller: AutonomousController) {
     val selected = controller.selectedDataset as? DatasetSource.Catalog
     var model by remember { mutableStateOf("") }
     var goal by remember { mutableStateOf("") }
+    var publicCatalog by remember { mutableStateOf<QxPublicCatalogSnapshot?>(null) }
+    var catalogFilter by remember { mutableStateOf("") }
+    var catalogMessage by remember { mutableStateOf("") }
+    val catalogClient = remember { QxPublicModelCatalog() }
     var aiDraft by remember { mutableStateOf<QxAiDraft?>(null) }
     var batchId by remember { mutableStateOf("") }
     var batchIds by remember { mutableStateOf<List<String>>(emptyList()) }
@@ -61,6 +66,47 @@ internal fun QxFrozenResearchPanel(controller: AutonomousController) {
                     enabled = !running, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL)
             }
             FotNotice("Optional AI discovery sends the instrument, timeframe and your research question to the configured AI gateway; no candles are sent. Drafts are untested.", tone = colors.info)
+            FotNotice("Public OpenRouter model metadata only. Refresh sends no credentials, research question or market data. Actual AI generation still uses the configured gateway; catalog availability does not establish access, endpoint privacy or a spending limit.", tone = colors.info)
+            FotButton("Refresh public model catalog", onClick = {
+                if (!running) {
+                    running = true
+                    publicCatalog = null
+                    catalogMessage = "Fetching public metadata."
+                    scope.launch {
+                        try {
+                            when (val result = withContext(Dispatchers.IO) { catalogClient.fetch() }) {
+                                is RemoteCallResult.Success -> {
+                                    publicCatalog = result.value
+                                    catalogMessage = "Public catalog loaded."
+                                }
+                                is RemoteCallResult.Failure -> catalogMessage = result.message
+                            }
+                        } catch (e: CancellationException) { throw e }
+                        catch (_: Exception) { catalogMessage = "Catalog unavailable." }
+                        finally { running = false }
+                    }
+                }
+            }, enabled = !running, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL,
+                testTag = "qx_refresh_public_models")
+            if (catalogMessage.isNotBlank()) FotNotice(catalogMessage, tone = colors.info)
+            publicCatalog?.let { catalog ->
+                FotKeyValueRow("Public models", catalog.models.size.toString())
+                FotKeyValueRow("Fetched UTC ms", catalog.fetchedAtMs.toString())
+                FotTextField(catalogFilter, { catalogFilter = it.take(100) }, "Filter model name or ID", enabled = !running)
+                val matches = catalog.models.filter {
+                    it.id.contains(catalogFilter, ignoreCase = true) || it.name.contains(catalogFilter, ignoreCase = true)
+                }
+                FotKeyValueRow("Matching models", "${matches.size} (showing up to 8)", mono = false)
+                matches.take(8).forEach { record ->
+                    FotKeyValueRow(record.name, record.id, mono = false)
+                    FotKeyValueRow("Context tokens", if (record.contextLength > 0) record.contextLength.toString() else "Unknown")
+                    FotKeyValueRow("Listed USD/token (input/output)", "${record.promptPricePerToken ?: "Unknown"} / ${record.completionPricePerToken ?: "Unknown"}", mono = false)
+                    FotKeyValueRow("Structured output advertised",
+                        if ("structured_outputs" in record.supportedParameters) "Yes (metadata only)" else "Not advertised", mono = false)
+                    FotButton("Select exact model", onClick = { model = record.id; aiDraft = null },
+                        enabled = !running, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL)
+                }
+            }
             FotTextField(model, { model = it; aiDraft = null }, "Exact AI model ID", enabled = !running)
             FotTextField(goal, { goal = it; aiDraft = null }, "Research question (8–1000 characters)", enabled = !running)
             FotButton("Generate AI strategy draft", onClick = {
