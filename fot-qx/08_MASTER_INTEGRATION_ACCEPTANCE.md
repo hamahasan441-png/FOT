@@ -43,7 +43,7 @@ The owner requires these 20 engineering perspectives for every change. They are 
 |---|---|---|
 | QX-00 | preliminary inventory and integration | full 67-role source/test/UI audit, independent review |
 | QX-01 | 67 registry IDs, 9 market/decision core adapters on this branch | other roles, actual end-to-end routing, regression/device checks |
-| QX-02 | exact model selection via existing gateway | direct Android provider and secret integration; authorized real connection |
+| QX-02 | exact model selection via existing gateway and read-only public model catalog | direct authenticated Android inference, owner-approved credential architecture, endpoint privacy and budget checks |
 | QX-03 | selected historical catalog and integrity checks | calendar-aware gaps, full-year processing, provider rights, verified live |
 | QX-04 | deterministic master evidence consistency boundary, preview and research controllers | full Master chat, multi-source evidence arbitration, task DAG |
 | QX-05 | closed-bar market evidence, SNR, sweep, regime, fixed UTC session | remaining market/flow adapters, real trades and book feeds |
@@ -62,3 +62,10 @@ Never label the entire plan complete, live data verified, or a strategy profitab
 - Existing analysis panel displays the reviewed verdict, audit state, requested available roles, unwired roles and directional evidence group count. All directional observations from the same closed OHLC window count as at most one group, not independent votes. Rejected role content is not displayed as accepted evidence.
 - B09 Temporal & Session is connected to the existing MarketObserver fixed UTC session observation. This is a descriptive heuristic, not a DST-aware exchange calendar or seasonal prediction. Nine source-wired adapters, 58 not yet wired to this registry. No other brain is marked complete.
 - Four new master audit tests authored and existing role-count tests adjusted. CI/device results for this revision pending. No new external provider calls, order authorization, route replacement or automatic promotion. Full Master conversation and cross-source orchestration remain pending.
+
+## QX-02 follow-up — direct public model catalog
+
+- Added bounded HTTPS-only public OpenRouter model metadata fetch at the fixed /api/v1/models endpoint (documented public catalog). No credential, market data, prompt or completion is sent. No redirects, retries, arbitrary URL or automatic routing. Explicit user refresh and exact model selection in the existing Research panel. Displays source-listed context, per-token price and structured-output metadata. Duplicate and ambiguous model IDs and dynamic OpenRouter router aliases excluded. Missing prices remain unknown, not zero.
+- Public metadata does not verify authenticated access, account balance, actual endpoint privacy, final price or successful inference. It is not injected into the existing gateway capability registry; does not bypass gateway model/risk/privacy/budget gates. Existing gateway and all legacy behavior retained. Four parser/contract tests authored; no real provider inference or Android device verification.
+- Existing D13-06/07/08 register and earlier security specifications prohibit provider credentials in the APK and require owner decisions. The user's standalone target implies eventual user-entered BYO credentials, not shipped secrets. The direct credential and inference path still needs an explicit reconciled policy decision, Keystore storage and no-backup handling, exact provider selection, real endpoint privacy verification and bounded budget before activation. No weakening of existing controls in this revision.
+- Official API reference: https://openrouter.ai/docs/quickstart ; https://openrouter.ai/collections ; https://openrouter.ai/blog/insights/zero-data-retention/ .
