@@ -46,12 +46,17 @@ object QxHistoricalInput {
         val cutoff = asOfMs ?: lastOpen + step
         if (cutoff < step) return QxDatasetInput.Unavailable("Invalid analysis cutoff.")
         // Check the whole time axis; do not silently sort, deduplicate or conceal chronology errors.
-        if (series.candles.any { it.openTimeEpochMs <= 0L } ||
-            series.candles.zipWithNext().any { (a, b) -> b.openTimeEpochMs <= a.openTimeEpochMs }) {
-            return QxDatasetInput.Unavailable("Dataset chronology is invalid.")
+        var previous = 0L
+        var end = 0
+        for ((index, candle) in series.candles.withIndex()) {
+            if (candle.openTimeEpochMs <= previous) {
+                return QxDatasetInput.Unavailable("Dataset chronology is invalid.")
+            }
+            previous = candle.openTimeEpochMs
+            if (previous <= cutoff - step) end = index + 1
         }
-        val window = series.candles.asSequence().takeWhile { it.openTimeEpochMs <= cutoff - step }
-            .toList().takeLast(QxAnalysisEngine.MAX_VISIBLE_BARS).toList()
+        val start = (end - QxAnalysisEngine.MAX_VISIBLE_BARS).coerceAtLeast(0)
+        val window = series.candles.subList(start, end).toList()
         if (window.size < 6) return QxDatasetInput.Unavailable("Fewer than six closed bars at the selected cutoff.")
         val fingerprint = DatasetFingerprint.v2(window, series.timeframe.minutes, series.volumeAvailable)
         return QxDatasetInput.Ready(
