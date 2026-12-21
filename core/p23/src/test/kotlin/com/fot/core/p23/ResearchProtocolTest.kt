@@ -124,6 +124,16 @@ class ResearchProtocolTest {
     private val budgets = ResearchLoopBudgets(maxRuntimeMs = 600_000)
 
     @Test
+    fun pinnedDatasetFingerprintMismatchStopsBeforeExperimentExecution() {
+        val e = env()
+        val d = e.protocol.run(spec(e.datasetId).copy(expectedDatasetFingerprint = "wrong-fingerprint"), budgets)
+        assertEquals(ProtocolRunStatus.ABORTED, d.status)
+        assertTrue(d.steps.any { it.step == 2 && it.reason.contains("DATASET_FINGERPRINT_MISMATCH") })
+        assertTrue(d.steps.none { it.step >= 3 })
+        assertEquals(0, e.experiments.count())
+    }
+
+    @Test
     fun endToEndOnTheCommittedSyntheticDatasetRecordsAllFifteenStepsAndCapsAtT4() {
         val e = env()
         val d = e.protocol.run(spec(e.datasetId), budgets)
