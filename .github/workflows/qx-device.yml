@@ -30,6 +30,7 @@ jobs:
           set -euo pipefail
           sudo setfacl -m "u:$(id -un):rw" /dev/kvm
           sdk="$ANDROID_HOME"
+          export PATH="$sdk/platform-tools:$PATH"
           image="system-images;android-35;google_apis;x86_64"
           "$sdk/cmdline-tools/latest/bin/sdkmanager" "emulator" "platform-tools" "$image"
           echo no | "$sdk/cmdline-tools/latest/bin/avdmanager" create avd --name qx_test --package "$image"

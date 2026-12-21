@@ -10,6 +10,7 @@ import com.fot.core.autonomous.execution.DatasetResolveResult
 import com.fot.core.autonomous.execution.DatasetSource
 import com.fot.core.autonomous.execution.DatasetSourceResolver
 import com.fot.core.autonomous.execution.ExecutionCosts
+import com.fot.core.autonomous.execution.PositionManagement
 import com.fot.core.autonomous.execution.PointInTimeGuard
 import com.fot.core.autonomous.execution.ResolvedDataset
 import com.fot.core.autonomous.execution.RiskAdjustedObjective
@@ -105,7 +106,10 @@ data class ResearchProtocolSpec(
     val minBars: Int = 300,
     /** Optional exact fingerprint of the selected research range. Legacy specs keep their original hash. */
     val expectedDatasetFingerprint: String? = null,
+    val maxHoldingBars: Int? = null,
 ) {
+    init { require(maxHoldingBars == null || maxHoldingBars > 0) }
+
     val allVariants: List<WalkForwardVariant>
         get() = if (variants.any { it.definition.id == strategy.id && it.definition.version == strategy.version }) variants
         else listOf(WalkForwardVariant("${strategy.id}@${strategy.version}", strategy)) + variants
@@ -128,6 +132,7 @@ data class ResearchProtocolSpec(
             minBars,
         ).let { parts -> expectedDatasetFingerprint?.let { parts + "expectedDatasetFingerprint=$it" } ?: parts }
             .let { parts -> if (hypothesis.templateId == "qx-ai-recipe-v1") parts + "qx-candidate-attribution/1" else parts }
+            .let { parts -> maxHoldingBars?.let { parts + "holding-bars/v1=$it" } ?: parts }
             .joinToString("\n"),
     )
 
@@ -203,7 +208,7 @@ class ResearchProtocol(
     private val resolver = DatasetSourceResolver(catalog?.let(::CatalogSeriesProvider))
 
     /** Mutable state handed from step to step inside one run. */
-    private class Ctx(val spec: ResearchProtocolSpec, val specHash: String, val runId: String) {
+    private class Ctx(val spec: ResearchProtocolSpec, val specHash: String, val runId: String, val interrupted: () -> Boolean) {
         var dataset: ResolvedDataset? = null
         var licenceCap: KnowledgeTier? = null
         var backtest: BacktestLabReport? = null
@@ -243,7 +248,9 @@ class ResearchProtocol(
         val started = nowMs()
         val specHash = spec.hash()
         val runId = "r04-${specHash.take(16)}"
-        val ctx = Ctx(spec, specHash, runId)
+        val ctx = Ctx(spec, specHash, runId) {
+            options.cancellation.isCancelled || nowMs() - started > b.maxRuntimeMs
+        }
         val stored = runs.get(runId)
         val steps = ArrayList<ProtocolStepRecord>()
         var status = ProtocolRunStatus.COMPLETE
@@ -260,6 +267,11 @@ class ResearchProtocol(
             }
             val result = runCatching { execute(step, ctx, b) }.getOrElse { e ->
                 StepResult(ProtocolStepStatus.STOPPED, emptyList(), emptyList(), "ENGINE_FAILURE: ${e::class.simpleName}: ${e.message ?: "no message"}")
+            }
+            if (step == 9 && spec.maxHoldingBars != null && ctx.interrupted()) {
+                ctx.stopReasons += "Stopped before committing paired evaluation. Resume from the previous completed step."
+                status = ProtocolRunStatus.INCOMPLETE
+                break
             }
             val rec = ProtocolStepRecord(step, def, result.status, result.artefactIds, result.hashes, result.reason).withHash()
             val previous = stored?.steps?.firstOrNull { it.step == step }
@@ -387,7 +399,7 @@ class ResearchProtocol(
     // ---- 4 Execute ----------------------------------------------------------------------------
     private fun request(c: Ctx, strategy: StrategyDefinition = c.spec.strategy, costs: ExecutionCosts = c.spec.costs): BacktestLabRequest {
         val d = c.dataset!!
-        return BacktestLabRequest(strategy = strategy, series = d.series, costs = costs, warmUpBars = c.spec.splitPlan.warmUpBars,
+        return BacktestLabRequest(positionManagement = PositionManagement(maxBarsInTrade = c.spec.maxHoldingBars), strategy = strategy, series = d.series, costs = costs, warmUpBars = c.spec.splitPlan.warmUpBars,
             generatedAtEpochMs = c.spec.generatedAtMs, provenance = d.provenance, signalModel = c.spec.signalModel)
     }
 
@@ -461,6 +473,7 @@ class ResearchProtocol(
         val trialCount = trials?.let { reg -> c.spec.allVariants.map { v -> reg.record(c.spec.strategy.id, c.spec.hypothesis.id, Hashing.sha256(JSON.encodeToString(StrategyDefinition.serializer(), v.definition))) }.lastOrNull() }
         val wfo = WalkForwardOptimizer.run(
             WalkForwardOptimizationRequest(
+                positionManagement = PositionManagement(maxBarsInTrade = c.spec.maxHoldingBars),
                 variants = c.spec.allVariants, series = d.series, config = c.spec.splitPlan, costs = c.spec.costs, generatedAtEpochMs = c.spec.generatedAtMs,
                 statPolicy = c.spec.statPolicy, familyTrialCount = trialCount?.trials, trialCountVerified = trialCount?.verified ?: true,
                 provenance = d.provenance, signalModel = c.spec.signalModel,
@@ -502,14 +515,49 @@ class ResearchProtocol(
         if (qxCandidate) c.verdicts += DossierVerdict(9, "CANDIDATE_BASELINE_COMPARISON",
             StatOutcome.INCONCLUSIVE.name, null, "qx-candidate-attribution/1", null,
             "Mixed-variant WFO is not a matched, fixed-candidate versus baseline OOS comparison.")
+        val matched = if (qxCandidate && c.spec.maxHoldingBars != null) fixedPair(c) else null
+        matched?.let { c.verdicts += it }
         val summary = wfo.ratioReports.joinToString(";") { r ->
             r.ratioLabel + ":" + r.folds.joinToString(",") { f -> "${f.plan.index}/${f.selectedVariant}/${f.validationPassed}/${f.testReport?.trades?.size ?: -1}/${fmt(f.testReport?.metrics?.netReturnPct, 6)}" }
         } + "|" + wfo.overallVerdict + (if (qxCandidate) "|qx-candidate-attribution/1" else "")
-        val hash = Hashing.sha256(summary)
+        val hash = Hashing.sha256(if (matched == null) summary else summary + JSON.encodeToString(DossierVerdict.serializer(), matched))
         val tooFew = (best?.evaluatedTestWindows ?: 0) < c.spec.splitPlan.minEvaluatedWindows
         val status = if (tooFew || wfo.overallVerdict == WalkForwardVerdict.INCONCLUSIVE) ProtocolStepStatus.INCONCLUSIVE else ProtocolStepStatus.DONE
         return StepResult(status, listOf("wfo:${hash.take(16)}"), listOf(hash),
             "Verdict ${wfo.overallVerdict}; ratio ${best?.ratioLabel ?: "none"}; ${best?.evaluatedTestWindows ?: 0} of ${best?.windowCount ?: 0} test windows evaluated" + if (tooFew) " (too few folds)." else ".")
+    }
+
+    private fun fixedPair(c: Ctx): DossierVerdict {
+        fun result(reason: String, delta: Double? = null, pairs: Int = 0) =
+            DossierVerdict(9, "FIXED_PAIR_NET_RETURN_PP", if (delta == null) "INCONCLUSIVE" else "RECORDED",
+                delta, "paired-fold-net-return/1", pairs, reason)
+        val spec = c.spec
+        val baseline = spec.variants.singleOrNull { it.label == "baseline" }?.definition
+            ?: return result("Frozen baseline unavailable.")
+        val candidate = spec.variants.singleOrNull { it.label == "candidate" }?.definition
+        if (candidate == null || candidate != spec.strategy || spec.signalModel != null || !c.guardRan)
+            return result("Need fixed DSL strategies and a completed point-in-time check.")
+        val folds = c.wfo?.ratioReports?.singleOrNull()?.folds ?: return result("One frozen split ratio required.")
+        if (folds.size < spec.splitPlan.minEvaluatedWindows || folds.any { it.trainReports.isEmpty() } ||
+            folds.zipWithNext().any { (a, b) -> a.plan.testEnd >= b.plan.testStart })
+            return result("Need complete usable, disjoint purged test windows.")
+        val base = request(c)
+        var sum = 0.0
+        for (fold in folds) {
+            if (c.interrupted()) return result("Paired evaluation interrupted.")
+            fun score(strategy: StrategyDefinition): Double? {
+                val report = BacktestLabEngine.run(base.copy(strategy = strategy,
+                    startIndex = fold.plan.testStart, endIndex = fold.plan.testEnd))
+                return report.metrics?.netReturnPct?.takeIf { report.status == "OK" && it.isFinite() }
+            }
+            val left = score(baseline) ?: return result("Baseline missing at fold " + fold.plan.index)
+            val right = score(candidate) ?: return result("Candidate missing at fold " + fold.plan.index)
+            sum += right - left
+        }
+        val mean = sum / folds.size
+        return if (mean.isFinite()) result("Mean candidate minus baseline net return in percentage points on all " +
+            folds.size + " development test windows: " + fmt(mean, 6) + ". Descriptive paired result.", mean, folds.size)
+        else result("Non-finite paired return.")
     }
 
     // ---- 10 Out-of-sample ---------------------------------------------------------------------
@@ -578,7 +626,8 @@ class ResearchProtocol(
             else -> "INCONCLUSIVE"
         }
         if (c.spec.hypothesis.templateId == "qx-ai-recipe-v1" && !c.passed("CANDIDATE_BASELINE_COMPARISON"))
-            c.downgradeReasons += "AI recipe outcome is inconclusive until matched candidate-versus-baseline OOS evidence exists."
+            c.downgradeReasons += if (c.spec.maxHoldingBars == null) "AI recipe outcome is inconclusive until matched candidate-versus-baseline OOS evidence exists."
+            else "Paired returns are descriptive. Candidate-specific net expectancy and uncertainty still require validation."
         val m = c.backtest?.metrics
         val metrics = linkedMapOf<String, Double>()
         m?.let { metrics["fullPeriod.trades"] = it.tradeCount.toDouble(); it.expectancyR?.let { v -> metrics["fullPeriod.expectancyR"] = v }; metrics["fullPeriod.netReturnPct"] = it.netReturnPct; metrics["fullPeriod.maxDrawdownPct"] = it.maxDrawdownPct }

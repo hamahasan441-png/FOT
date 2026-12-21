@@ -182,6 +182,21 @@ class ResearchProtocolTest {
     }
 
     @Test
+    fun identicalFixedStrategiesHaveZeroPairedDifferenceAndKeepResearchGate() {
+        val e = env()
+        val original = spec(e.datasetId)
+        val fixed = original.copy(hypothesis = original.hypothesis.copy(templateId = "qx-ai-recipe-v1"),
+            variants = listOf(WalkForwardVariant("baseline", base), WalkForwardVariant("candidate", base)),
+            maxHoldingBars = 12)
+        val dossier = e.protocol.run(fixed, budgets)
+        val paired = dossier.verdicts.single { it.name == "FIXED_PAIR_NET_RETURN_PP" }
+        assertEquals(paired.reason, "RECORDED", paired.outcome)
+        assertEquals(0.0, paired.value!!, 0.0)
+        assertTrue(paired.sampleSize!! >= 2)
+        assertEquals("INCONCLUSIVE", e.experiments.find(dossier.experimentId!!)!!.verdict)
+    }
+
+    @Test
     fun capabilityMismatchStopsAtStepTwoWithAStatedReason() {
         val e = env()
         val d = e.protocol.run(spec(e.datasetId, required = setOf(DatasetCapability.BOOK_DEPTH)), budgets)
