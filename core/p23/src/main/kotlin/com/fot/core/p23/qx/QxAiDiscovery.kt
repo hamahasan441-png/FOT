@@ -109,7 +109,8 @@ object QxAiDiscovery {
             requestId = requestId, taskKind = AiTaskKind.QUANT_RESEARCH_SUPPORT,
             messages = listOf(AiMessage("system", """
                 Propose one untested long-only OHLC research recipe as JSON with exactly the nine schema fields.
-                family: EMA_CROSS, EMA_RSI_CONFIRM or RSI_REVERSION. EMA periods 5..40 and 20..150, fast < slow.
+                Exact keys: family, fastPeriod, slowPeriod, rsiPeriod, rsiThreshold, atrMultiple, targetR, hypothesis, alternative.
+                family: EMA_CROSS, EMA_RSI_CONFIRM or RSI_REVERSION. Integer EMA periods 5..40 and 20..150, fast < slow.
                 RSI period 5..30; threshold 45..65 for EMA_RSI_CONFIRM, 20..40 for RSI_REVERSION.
                 For EMA_CROSS use RSI period 14 threshold 50. For RSI_REVERSION use EMA periods 20 and 50.
                 atrMultiple 0.8..3; targetR 1.5..3; both multiples of 0.1. hypothesis 40..600 characters, alternative 20..400.

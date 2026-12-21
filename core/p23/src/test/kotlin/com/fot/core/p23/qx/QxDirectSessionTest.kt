@@ -45,6 +45,7 @@ class QxDirectSessionTest {
     @Test fun oneConsentOnePostAndOnlyBoundedRecipeLeavesDevice() {
         val s = session()
         val q = s.quote()
+        assertTrue(q.prompt.contains("fastPeriod, slowPeriod, rsiPeriod, rsiThreshold"))
         assertEquals(0, reads)
         assertTrue(s.send(q, false) is QxDiscoveryResult.Blocked)
         assertEquals(0, reads)

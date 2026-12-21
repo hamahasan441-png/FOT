@@ -2,6 +2,8 @@ package com.fot.feature.autonomous
 
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
+import com.fot.core.designsystem.components.FotTextField
+import com.fot.core.p23.qx.QxEvidenceQuery
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -168,10 +170,22 @@ internal fun QxAnalysisPreviewPanel(controller: AutonomousController) {
             audited.issues.forEach { FotNotice(it, tone = colors.warning) }
             if (audited.state == QxMasterAuditState.REJECTED) return@let
             FotKeyValueRow("Visible fingerprint", result.visibleFingerprint?.take(20) ?: "Unavailable")
-            result.results.forEach { role ->
+            var question by remember(audited) { mutableStateOf("") }
+            var topic by remember(audited) { mutableStateOf("why") }
+            FotTextField(question, { question = it.take(80) }, "Local topic or role ID", enabled = !running)
+            FotNotice("Ask about this snapshot only · why / بۆچی · levels / ئاستەکان · trend / ئاڕاستە · risk / مەترسی · flow / دەڵتا · data / داتا", tone = colors.info)
+            FotButton("Inspect evidence", onClick = { topic = question.trim() }, enabled = question.isNotBlank() && !running,
+                variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "qx_evidence_query")
+            FotButton(if (topic == "all") "Show decision" else "Show all evidence",
+                onClick = { topic = if (topic == "all") "why" else "all" }, enabled = !running,
+                variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL)
+            val answer = remember(audited, topic) { QxEvidenceQuery.ask(audited, topic) }
+            FotKeyValueRow("Snapshot topic", topic, mono = false)
+            answer.notes.forEach { FotNotice(it, tone = colors.warning) }
+            answer.roles.forEach { role ->
                 FotKeyValueRow(role.roleId + " " + (QxBrainRegistry.get(role.roleId)?.name ?: "Unknown"),
                     "${role.status.name} · ${role.direction.name}", mono = false)
-                role.evidence.take(4).forEach { FotNotice(it, tone = colors.info) }
+                role.evidence.forEach { FotNotice(it, tone = colors.info) }
                 role.limitations.firstOrNull()?.let { FotNotice(it, tone = colors.info) }
             }
             result.reasons.forEach { FotNotice(it, tone = colors.info) }

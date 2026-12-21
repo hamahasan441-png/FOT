@@ -20,12 +20,13 @@ internal interface QxDirectHttp {
 internal class QxHttpFailure(val status: Int) : IOException()
 
 /** One session per explicit preview. Metadata requests never carry credentials. */
-internal class QxOpenRouterHttp : QxDirectHttp {
+internal class QxOpenRouterHttp(client: OkHttpClient = sharedClient) : QxDirectHttp {
+    private val transport = client.newBuilder()
+        .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false).build()
     companion object {
         private const val ZDR = "https://openrouter.ai/api/v1/endpoints/zdr"
         private const val CHAT = "https://openrouter.ai/api/v1/chat/completions"
-        private val client = OkHttpClient.Builder()
-            .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false)
+        private val sharedClient = OkHttpClient.Builder()
             .connectTimeout(10, TimeUnit.SECONDS).callTimeout(30, TimeUnit.SECONDS).build()
     }
     private val current = AtomicReference<Call?>()
@@ -37,7 +38,7 @@ internal class QxOpenRouterHttp : QxDirectHttp {
     }
 
     private fun exchange(request: Request, limit: Long): String {
-        val call = client.newCall(request)
+        val call = transport.newCall(request)
         check(current.compareAndSet(null, call))
         try {
             check(!cancelled.get())

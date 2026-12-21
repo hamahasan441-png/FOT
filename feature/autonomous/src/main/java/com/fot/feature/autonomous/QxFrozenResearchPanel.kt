@@ -195,10 +195,10 @@ internal fun QxFrozenResearchPanel(controller: AutonomousController) {
             FotKeyValueRow("Saved plans", ids.size.toString())
             FotNotice("Select a saved plan ID. Existing protocol steps are recomputed and verified on resume; exact-step continuation is not implemented.", tone = colors.info)
             ids.take(10).forEach { id ->
-                FotButton("Plan " + id.take(12), onClick = { planId = id }, enabled = !running,
+                FotButton("Plan " + id.take(12), onClick = { planId = id; dossier = null }, enabled = !running,
                     variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL)
             }
-            FotTextField(planId, { planId = it }, "Frozen plan ID", enabled = !running)
+            FotTextField(planId, { planId = it; dossier = null }, "Frozen plan ID", enabled = !running)
             FotButton(if (running) "Working..." else "Run / verify and resume", onClick = {
                 if (!running && planId.isNotBlank()) {
                     val id = planId
@@ -290,6 +290,16 @@ internal fun QxFrozenResearchPanel(controller: AutonomousController) {
                     FotKeyValueRow("Attempt ${a.index}", a.state.name)
                     a.draft?.let { FotKeyValueRow("Recipe", it.recipe.family.name + " " + it.recipe.configurationKey().take(12)) }
                     a.dossierId?.let { FotKeyValueRow("Dossier", it) }
+                    a.outcomeLabels.forEach { label ->
+                        FotKeyValueRow(label.substringBefore('='), label.substringAfter('='), mono = false)
+                    }
+                    a.planId?.let { frozen ->
+                        FotButton("Select plan for verification", onClick = {
+                            planId = frozen
+                            dossier = null
+                            status = "Selected attempt " + a.index + ". Run the frozen plan to verify."
+                        }, enabled = !running, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL)
+                    }
                     a.duplicateOfBatchId?.let { FotKeyValueRow("Duplicate of", it.take(12) + " / attempt " + a.duplicateOfAttempt) }
                     if (a.reason.isNotBlank()) FotNotice(a.reason, tone = colors.info)
                 }
@@ -322,7 +332,15 @@ internal fun QxFrozenResearchPanel(controller: AutonomousController) {
                 FotKeyValueRow("Status", d.status.name)
                 FotKeyValueRow("Recorded steps", d.steps.size.toString() + " / 15")
                 d.steps.forEach { step -> FotKeyValueRow("${step.step}. ${step.name}", step.status.name, mono = false) }
+                FotKeyValueRow("Frozen specification", d.specHash.take(16))
+                FotNotice(d.summary, tone = colors.info)
+                d.verdicts.forEach { verdict ->
+                    FotKeyValueRow(verdict.name, verdict.outcome, mono = false)
+                    if (verdict.outcome != "PASS" && verdict.reason.isNotBlank())
+                        FotNotice(verdict.reason.take(400), tone = colors.warning)
+                }
                 d.stopReasons.forEach { FotNotice(it, tone = colors.warning) }
+                d.downgradeReasons.forEach { FotNotice(it, tone = colors.warning) }
                 FotNotice("Development evidence only. No final holdout certification or auto-promotion.", tone = colors.info)
             }
         }

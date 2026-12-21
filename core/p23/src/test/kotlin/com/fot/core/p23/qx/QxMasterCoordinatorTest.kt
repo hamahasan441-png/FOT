@@ -32,6 +32,19 @@ class QxMasterCoordinatorTest {
         assertEquals(9, basic.notRequestedRoles.size)
     }
 
+    @Test fun localQuestionsStayInsideTheReviewedSnapshot() {
+        val q = request()
+        val r = QxMasterCoordinator.analyze(q)
+        val levels = QxEvidenceQuery.ask(r, "ئاستەکان؟")
+        assertEquals(listOf("B03", "B04", "B05"), levels.roles.map { it.roleId })
+        assertTrue(levels.roles.all { it.visibleFingerprint == r.report.visibleFingerprint })
+        assertEquals(listOf("B06"), QxEvidenceQuery.ask(r, "b06").roles.map { it.roleId })
+        assertTrue(QxEvidenceQuery.ask(r, "flow").roles.isEmpty())
+        assertTrue(QxEvidenceQuery.ask(r, "place an order").roles.isEmpty())
+        val invalid = QxMasterCoordinator.review(q, r.report.copy(visibleBars = 5))
+        assertTrue(QxEvidenceQuery.ask(invalid, "all").roles.isEmpty())
+    }
+
     @Test fun staleDuplicateMissingAndMismatchedRoleEvidenceRejected() {
         val q = request()
         val r = QxAnalysisEngine.analyze(q)

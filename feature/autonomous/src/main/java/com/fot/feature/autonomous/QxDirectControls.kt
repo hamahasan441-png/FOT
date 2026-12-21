@@ -39,6 +39,13 @@ internal fun QxDirectSettings() {
         }, enabled = !busy, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL)
         if (expanded) {
             var password by remember { mutableStateOf("") }
+            var reserved by remember { mutableStateOf("Checking…") }
+            LaunchedEffect(context) {
+                reserved = withContext(Dispatchers.IO) {
+                    ledger(context).total()?.toPlainString() ?: "Unavailable"
+                }
+            }
+            FotKeyValueRow("Cumulative reservations (USD)", reserved)
             FotNotice("Stored encrypted on this device with Android Keystore. Saving sends nothing. Confirm each direct request in Frozen research. Removing the key preserves reservations.", tone = colors.info)
             OutlinedTextField(value = password, onValueChange = { if (it.length <= 512) password = it },
                 modifier = Modifier.fillMaxWidth().testTag("qx_private_key"), singleLine = true,
