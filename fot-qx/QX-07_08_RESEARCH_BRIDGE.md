@@ -12,3 +12,11 @@ Base main: 58fdf6a61459f02f473f16aec5b5f9a2596719a5. PR #26 merged. PR #28 remai
 
 ## Remaining
 Complete CI and audit, connect UI and canonical persistent protocol store without colliding with PR #25, add user hypothesis and validated DSL generation, actual source/fee validation, independent final holdout and full research acceptance. No broker orders or profit guarantee.
+
+## Follow-up — CI repair and Android research controls
+
+- Previous PR #29 run 50731298900 built APKs but failed at app:testDebugUnitTest: 41 tests, 31 failures with Robolectric MavenArtifactFetcher/HttpURLConnection. PR #25 showed the same failure class. This indicates dependency retrieval, not proof of all application tests passing. The exact upstream HTTP cause is not established by the available log.
+- Configure Robolectric runtime SDK repository to the canonical Maven Central endpoint (https://repo.maven.apache.org/maven2), retain TLS/checksums; add Gradle --continue to the existing all-module test step so independent test tasks still run. No skipped tests, no screenshot test restoration. Latest repair requires fresh CI.
+- QxFrozenPlanStore persists immutable request + specification/dataset fingerprints in separate integrity-checked files, restores via re-preparation and rejects data/config mismatch. Existing protocol step records, experiment store, research memory and strategy versions remain authoritative. One additional test covers reopening/rejection.
+- Android opt-in frozen research panel in V4 Intelligence uses explicit catalog selection, dates (UTC epoch ms), cost inputs and two existing ideas. Freeze/save, select stored hash, run/verify-resume and cooperative pause at next protocol boundary; shows returned step results. Controller uses existing experiment, memory, strategy version and catalog stores, plus the protocol's native step and trial stores. No auto-promotion or real orders.
+- Limitations: no exact-step continuation (protocol reconstructs/re-verifies prior steps), no guaranteed background work or live intermediate progress, no final holdout certification, no AI-generated strategies, no real device validation. The new UI and latest tests are authored, not yet certified. Stored plans are local to the app. No registry wiring count increased. No merge performed.
