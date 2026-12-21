@@ -169,7 +169,7 @@ internal fun QxFrozenResearchPanel(controller: AutonomousController) {
             }, enabled = !running && planId.isNotBlank(), loading = running,
                 variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, modifier = Modifier.fillMaxWidth(),
                 testTag = "qx_run_frozen_plan")
-            FotNotice("Autonomous batch: reuse the bounds and costs above. Up to 3 AI requests, including rejected or duplicate proposals. Prior recipe parameters and development outcome labels may be sent to the configured model; no raw candles. No final-holdout access or automatic promotion.", tone = colors.info)
+            FotNotice("Autonomous batch: reuse the bounds and costs above. Up to 3 AI requests, including rejected or duplicate proposals. Prior recipe parameters and development outcome labels from this and matching earlier batches may be sent to the configured model; no raw candles. No final-holdout access or automatic promotion.", tone = colors.info)
             FotTextField(attemptLimit, { attemptLimit = it }, "Maximum AI attempts (1–3)", enabled = !running)
             FotButton("Freeze autonomous batch", onClick = {
                 val selection = selected
@@ -240,6 +240,7 @@ internal fun QxFrozenResearchPanel(controller: AutonomousController) {
                     FotKeyValueRow("Attempt ${a.index}", a.state.name)
                     a.draft?.let { FotKeyValueRow("Recipe", it.recipe.family.name + " " + it.recipe.configurationKey().take(12)) }
                     a.dossierId?.let { FotKeyValueRow("Dossier", it) }
+                    a.duplicateOfBatchId?.let { FotKeyValueRow("Duplicate of", it.take(12) + " / attempt " + a.duplicateOfAttempt) }
                     if (a.reason.isNotBlank()) FotNotice(a.reason, tone = colors.info)
                 }
             }
