@@ -571,6 +571,37 @@ class AutonomousController(
         )
     }
 
+    fun proposeQxDraft(selection: DatasetSource.Catalog, model: String, goal: String): com.fot.core.p23.qx.QxDiscoveryResult {
+        val manifest = datasetCatalog?.get(selection.datasetId)
+            ?: return com.fot.core.p23.qx.QxDiscoveryResult.Blocked("Catalog dataset unavailable.")
+        val timeframe = manifest.resolution.timeframe
+            ?: return com.fot.core.p23.qx.QxDiscoveryResult.Blocked("A bar timeframe is required.")
+        if (manifest.isSynthetic || manifest.licence.name == "UNKNOWN")
+            return com.fot.core.p23.qx.QxDiscoveryResult.Blocked("Non-synthetic dataset with declared licence required.")
+        return com.fot.core.p23.qx.QxAiDiscovery.propose(selection.datasetId, manifest.instrument, timeframe,
+            model, goal, "qx-ai-" + java.util.UUID.randomUUID(), p23Facade::executeGateway)
+    }
+
+    private val qxDiscoveryLoop by lazy {
+        qxPlanStore?.let { store ->
+            com.fot.core.p23.qx.QxDiscoveryLoop(File(dir, "qx-discovery-batches"), qxBridge, store,
+                propose = { request, model, goal -> proposeQxDraft(request.selection, model, goal) },
+                runPlan = { id, token -> runQxFrozenPlan(id, com.fot.core.p23.v4.protocol.ProtocolRunOptions(cancellation = token)) })
+        }
+    }
+
+    fun qxBatchIds(): List<String> = qxDiscoveryLoop?.ids().orEmpty()
+
+    @Synchronized fun createQxBatch(request: com.fot.core.p23.qx.QxResearchRequest, model: String, question: String, maxAttempts: Int): com.fot.core.p23.qx.QxBatchResult =
+        qxDiscoveryLoop?.create(request, model, question, maxAttempts)
+            ?: com.fot.core.p23.qx.QxBatchResult.Blocked("Persistent discovery storage unavailable.")
+
+    @Synchronized fun loadQxBatch(id: String): com.fot.core.p23.qx.QxBatchResult =
+        qxDiscoveryLoop?.load(id) ?: com.fot.core.p23.qx.QxBatchResult.Blocked("Persistent discovery storage unavailable.")
+
+    @Synchronized fun runQxBatch(id: String, token: com.fot.core.p23.v4.OptimizationCancellation): com.fot.core.p23.qx.QxBatchResult =
+        qxDiscoveryLoop?.run(id, token) ?: com.fot.core.p23.qx.QxBatchResult.Blocked("Persistent discovery storage unavailable.")
+
     fun qxFrozenPlanIds(): List<String> = qxPlanStore?.ids().orEmpty()
 
     @Synchronized fun freezeQxPlan(request: com.fot.core.p23.qx.QxResearchRequest): com.fot.core.p23.qx.QxPlanResult =
