@@ -25,8 +25,7 @@ import com.fot.core.p23.marketdata.catalog.CatalogSeriesProvider
 import com.fot.core.p23.qx.QxDatasetInput
 import com.fot.core.p23.qx.QxHistoricalInput
 import com.fot.core.p23.qx.QxAnalysisEngine
-import com.fot.core.p23.qx.QxMasterReview
-import com.fot.core.p23.qx.QxMasterCoordinator
+import com.fot.core.p23.qx.QxSnapshotStudy
 import com.fot.core.p23.qx.QxMasterAuditState
 import com.fot.core.p23.qx.QxAnalysisRequest
 import com.fot.core.p23.qx.QxBrainRegistry
@@ -44,7 +43,7 @@ internal fun QxAnalysisPreviewPanel(controller: AutonomousController) {
     val scope = rememberCoroutineScope()
     val colors = FotTheme.tokens.colors
     var running by remember { mutableStateOf(false) }
-    var review by remember { mutableStateOf<QxMasterReview?>(null) }
+    var snapshot by remember { mutableStateOf<QxSnapshotStudy?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var parentInfo by remember { mutableStateOf<String?>(null) }
     val selection = controller.selectedDataset as? DatasetSource.Catalog
@@ -58,7 +57,7 @@ internal fun QxAnalysisPreviewPanel(controller: AutonomousController) {
             onClick = {
                 if (!running) {
                     running = true
-                    review = null
+                    snapshot = null
                     error = null
                     parentInfo = null
                     scope.launch {
@@ -83,7 +82,7 @@ internal fun QxAnalysisPreviewPanel(controller: AutonomousController) {
                                 candles = bars,
                                 extendedMarketEvidence = true,
                             )
-                            review = withContext(Dispatchers.Default) { QxMasterCoordinator.analyze(request) }
+                            snapshot = withContext(Dispatchers.Default) { QxSnapshotStudy.inspect(request) }
                         } catch (cancelled: CancellationException) {
                             throw cancelled
                         } catch (_: Exception) {
@@ -108,7 +107,7 @@ internal fun QxAnalysisPreviewPanel(controller: AutonomousController) {
                 val selected = selection
                 if (!running && selected != null) {
                     running = true
-                    review = null
+                    snapshot = null
                     error = null
                     parentInfo = null
                     scope.launch {
@@ -134,7 +133,7 @@ internal fun QxAnalysisPreviewPanel(controller: AutonomousController) {
                                 is QxDatasetInput.Ready -> {
                                     parentInfo = "Parent fp " + prepared.parentFingerprint.take(20) +
                                         " · " + prepared.analysedBars + " / " + prepared.parentBars + " bars"
-                                    review = withContext(Dispatchers.Default) { QxMasterCoordinator.analyze(prepared.request) }
+                                    snapshot = withContext(Dispatchers.Default) { QxSnapshotStudy.inspect(prepared.request) }
                                 }
                             }
                         } catch (cancelled: CancellationException) {
@@ -156,7 +155,9 @@ internal fun QxAnalysisPreviewPanel(controller: AutonomousController) {
         )
         error?.let { FotNotice(it, tone = colors.warning) }
         parentInfo?.let { FotKeyValueRow("Catalog provenance", it, mono = false) }
-        review?.let { audited ->
+        QxFactorLibrary(snapshot)
+        snapshot?.let { study ->
+            val audited = study.review
             val result = audited.report
             FotKeyValueRow("Analysis snapshot", "${result.symbol} ${result.timeframe.label} · UTC ms ${result.asOfMs}", mono = false)
             FotKeyValueRow("Source / quality", "${result.source.kind.name} / ${result.quality?.name ?: "UNAVAILABLE"}", mono = false)
@@ -173,7 +174,7 @@ internal fun QxAnalysisPreviewPanel(controller: AutonomousController) {
             var question by remember(audited) { mutableStateOf("") }
             var topic by remember(audited) { mutableStateOf("why") }
             FotTextField(question, { question = it.take(80) }, "Local topic or role ID", enabled = !running)
-            FotNotice("Ask about this snapshot only · why / بۆچی · levels / ئاستەکان · trend / ئاڕاستە · risk / مەترسی · flow / دەڵتا · data / داتا", tone = colors.info)
+            FotNotice("Ask about this snapshot only · why / بۆچی · levels / ئاستەکان · trend / ئاڕاستە · risk / مەترسی · flow / دەڵتا · data / داتا · support sweeps / سویپی سەپۆرت", tone = colors.info)
             FotButton("Inspect evidence", onClick = { topic = question.trim() }, enabled = question.isNotBlank() && !running,
                 variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "qx_evidence_query")
             FotButton(if (topic == "all") "Show decision" else "Show all evidence",
@@ -181,6 +182,7 @@ internal fun QxAnalysisPreviewPanel(controller: AutonomousController) {
                 variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL)
             val answer = remember(audited, topic) { QxEvidenceQuery.ask(audited, topic) }
             FotKeyValueRow("Snapshot topic", topic, mono = false)
+            if (study.bars.isNotEmpty()) QxSupportSweepPanel(study, answer.supportSweepStudy)
             answer.notes.forEach { FotNotice(it, tone = colors.warning) }
             answer.roles.forEach { role ->
                 FotKeyValueRow(role.roleId + " " + (QxBrainRegistry.get(role.roleId)?.name ?: "Unknown"),
