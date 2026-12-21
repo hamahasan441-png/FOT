@@ -494,9 +494,15 @@ class ResearchProtocol(
         val best = c.best
         c.verdicts += DossierVerdict(9, "WALK_FORWARD", wfo.overallVerdict.name, best?.evaluatedTestWindows?.toDouble(), c.spec.statPolicy.version, best?.windowCount, wfo.verdictReasons.joinToString("; ").take(400))
         c.verdict(9, best?.consistency?.verdict, "WFO_CONSISTENCY", "Walk-forward consistency not computed.")
+        // Mixed-variant WFO measures the selection procedure, not the fixed candidate.
+        // Do not attribute a baseline-selected fold's outcome to an AI recipe.
+        val qxCandidate = c.spec.hypothesis.templateId == "qx-ai-recipe-v1"
+        if (qxCandidate) c.verdicts += DossierVerdict(9, "CANDIDATE_BASELINE_COMPARISON",
+            StatOutcome.INCONCLUSIVE.name, null, "qx-candidate-attribution/1", null,
+            "Mixed-variant WFO is not a matched, fixed-candidate versus baseline OOS comparison.")
         val summary = wfo.ratioReports.joinToString(";") { r ->
             r.ratioLabel + ":" + r.folds.joinToString(",") { f -> "${f.plan.index}/${f.selectedVariant}/${f.validationPassed}/${f.testReport?.trades?.size ?: -1}/${fmt(f.testReport?.metrics?.netReturnPct, 6)}" }
-        } + "|" + wfo.overallVerdict
+        } + "|" + wfo.overallVerdict + if (qxCandidate) "|qx-candidate-attribution/1" else ""
         val hash = Hashing.sha256(summary)
         val tooFew = (best?.evaluatedTestWindows ?: 0) < c.spec.splitPlan.minEvaluatedWindows
         val status = if (tooFew || wfo.overallVerdict == WalkForwardVerdict.INCONCLUSIVE) ProtocolStepStatus.INCONCLUSIVE else ProtocolStepStatus.DONE
@@ -563,10 +569,14 @@ class ResearchProtocol(
         val gates = listOf("LOOK_AHEAD", "PBO", "DEFLATED_SHARPE", "PURGE_EMBARGO", "WFO_CONSISTENCY", "BLOCK_BOOTSTRAP", "COST_STRESS")
         val wfoVerdict = c.wfo?.overallVerdict
         c.experimentVerdict = when {
+            c.spec.hypothesis.templateId == "qx-ai-recipe-v1" &&
+                !c.passed("CANDIDATE_BASELINE_COMPARISON") -> "INCONCLUSIVE"
             wfoVerdict == WalkForwardVerdict.REJECTED -> "REJECTED"
             wfoVerdict == WalkForwardVerdict.RESEARCH_SUPPORTED && gates.all(c::passed) -> "ACCEPTED"
             else -> "INCONCLUSIVE"
         }
+        if (c.spec.hypothesis.templateId == "qx-ai-recipe-v1" && !c.passed("CANDIDATE_BASELINE_COMPARISON"))
+            c.downgradeReasons += "AI recipe outcome is inconclusive until matched candidate-versus-baseline OOS evidence exists."
         val m = c.backtest?.metrics
         val metrics = linkedMapOf<String, Double>()
         m?.let { metrics["fullPeriod.trades"] = it.tradeCount.toDouble(); it.expectancyR?.let { v -> metrics["fullPeriod.expectancyR"] = v }; metrics["fullPeriod.netReturnPct"] = it.netReturnPct; metrics["fullPeriod.maxDrawdownPct"] = it.maxDrawdownPct }
