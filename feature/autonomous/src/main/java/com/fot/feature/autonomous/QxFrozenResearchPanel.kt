@@ -8,6 +8,7 @@ import com.fot.core.autonomous.execution.ExecutionCosts
 import com.fot.core.designsystem.components.*
 import com.fot.core.designsystem.theme.FotTheme
 import com.fot.core.p23.qx.*
+import com.fot.core.p23.v4.OptimizationCancellation
 import com.fot.core.p23.v4.protocol.ProtocolRunOptions
 import com.fot.core.p23.v4.protocol.ResearchDossier
 import kotlinx.coroutines.CancellationException
@@ -34,6 +35,8 @@ internal fun QxFrozenResearchPanel(controller: AutonomousController) {
     var ids by remember { mutableStateOf<List<String>>(emptyList()) }
     var status by remember { mutableStateOf("") }
     var dossier by remember { mutableStateOf<ResearchDossier?>(null) }
+    var cancellation by remember { mutableStateOf<OptimizationCancellation?>(null) }
+    DisposableEffect(Unit) { onDispose { cancellation?.cancel() } }
     val selected = controller.selectedDataset as? DatasetSource.Catalog
     FotPanelSection("QX · Frozen research", trailing = "DEVELOPMENT ONLY") {
         FotButton(if (expanded) "Hide research controls" else "Open research controls", onClick = {
@@ -106,18 +109,24 @@ internal fun QxFrozenResearchPanel(controller: AutonomousController) {
                     running = true
                     status = "Running frozen development protocol."
                     dossier = null
+                    val token = OptimizationCancellation()
+                    cancellation = token
                     scope.launch {
                         try {
-                            dossier = withContext(Dispatchers.Default) { controller.runQxFrozenPlan(id, ProtocolRunOptions()) }
+                            dossier = withContext(Dispatchers.Default) { controller.runQxFrozenPlan(id, ProtocolRunOptions(cancellation = token)) }
                             status = "Protocol returned: " + dossier?.status?.name
                         } catch (e: CancellationException) { throw e }
                         catch (e: Exception) { status = e.message ?: "Protocol failed." }
-                        finally { running = false }
+                        finally { running = false; cancellation = null }
                     }
                 }
             }, enabled = !running && planId.isNotBlank(), loading = running,
                 variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, modifier = Modifier.fillMaxWidth(),
                 testTag = "qx_run_frozen_plan")
+            if (cancellation != null) FotButton("Request pause at next step boundary", onClick = {
+                cancellation?.cancel()
+                status = "Pause requested; current step may still be running."
+            }, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "qx_pause_research")
             if (status.isNotBlank()) FotNotice(status, tone = colors.info)
             dossier?.let { d ->
                 FotKeyValueRow("Run", d.runId)
