@@ -117,7 +117,7 @@ jobs:
         run: ./gradlew :app:assembleDebug :app:assembleBenchmark :benchmark:assembleBenchmark :spike:chartbench:assembleDebug --console=plain
 
       - name: Unit, Room migration, outbox, API, security, core engine and navigation tests (all modules)
-        run: ./gradlew testDebugUnitTest :core:autonomous:test :core:p23:test :services:gateway:test :core:common:test :core:model:test :core:charts:test :core:indicators:test :core:strategy:test :core:marketdata:test :core:intelligence:test :core:fixtures:test :core:network:test --console=plain
+        run: ./gradlew testDebugUnitTest :core:autonomous:test :core:p23:test :services:gateway:test :core:common:test :core:model:test :core:charts:test :core:indicators:test :core:strategy:test :core:marketdata:test :core:intelligence:test :core:fixtures:test :core:network:test --continue --console=plain
 
       - name: JVM chart-layer micro-benchmark (report-only, JVM — NOT ACCEPTANCE)
         run: ./gradlew :core:p23:chartLayerBenchmark --console=plain
