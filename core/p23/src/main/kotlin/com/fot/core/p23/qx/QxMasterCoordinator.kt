@@ -33,9 +33,13 @@ object QxMasterCoordinator {
     private val baseRoles = setOf("B00", "B01", "B02", "B56", "B64")
 
     fun analyze(request: QxAnalysisRequest): QxMasterReview =
-        review(request, QxAnalysisEngine.analyze(request))
+        audit(request, QxAnalysisEngine.analyze(request), replay = false)
 
-    fun review(request: QxAnalysisRequest, report: QxAnalysisReport): QxMasterReview {
+    /** Imported evidence must agree with local computation, including risk and all role payloads. */
+    fun review(request: QxAnalysisRequest, report: QxAnalysisReport): QxMasterReview =
+        audit(request, report, replay = true)
+
+    private fun audit(request: QxAnalysisRequest, report: QxAnalysisReport, replay: Boolean): QxMasterReview {
         val registry = QxBrainRegistry.all()
         val expected = QxBrainRegistry.requiredClosure(baseRoles +
             if (request.extendedMarketEvidence) QxMarketEvidence.roleIds else emptyList()).map { it.id }
@@ -98,6 +102,8 @@ object QxMasterCoordinator {
                     it.status == QxRoleStatus.AVAILABLE && it.direction != Direction.NEUTRAL && it.direction != desired })
                 issues += "Directional evidence conflicts with candidate."
         }
+        if (replay && issues.isEmpty() && report != QxAnalysisEngine.analyze(request))
+            issues += "Submitted evidence or risk differs from deterministic replay."
         val state = when {
             issues.isNotEmpty() -> QxMasterAuditState.REJECTED
             report.verdict == QxVerdict.NO_DATA -> QxMasterAuditState.DATA_BLOCKED

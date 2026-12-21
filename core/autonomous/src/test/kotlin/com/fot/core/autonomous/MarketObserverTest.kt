@@ -22,6 +22,24 @@ class MarketObserverTest {
     private val series = P22TestFixtures.series(Timeframe.H1, 240)
     private val lastCloseMs = series.candles.last().openTimeEpochMs + 3_600_000L
 
+    @Test fun volatilityAndVolumeUseThePriorTwentyBarsExcludingTheCurrentBar() {
+        val bars = series.candles.mapIndexed { i, c ->
+            c.copy(volume = when {
+                i == series.candles.lastIndex -> 151.0
+                i < series.candles.lastIndex - 20 -> 10000.0
+                else -> 100.0
+            })
+        }
+        fun observe(genuine: Boolean) = MarketObserver().observe(ObserverRequest(
+            "EURUSD", Timeframe.H1, bars, nowEpochMs = lastCloseMs,
+            feedCapabilities = FeedCapabilities(genuineVolume = genuine))).observations
+        val observations = observe(true)
+        assertTrue(observations.any { it.ruleId == "VOLUME_SPIKE" })
+        assertTrue(observations.any { it.category == ObservationCategory.VOLATILITY &&
+            it.confirmationState == ConfirmationState.CONFIRMED })
+        assertFalse(observe(false).any { it.ruleId == "VOLUME_SPIKE" })
+    }
+
     @Test fun observe_synthetic_series_never_reports_live_and_every_observation_has_required_fields() {
         val observer = MarketObserver()
         val report = observer.observe(ObserverRequest(symbol = "EURUSD", timeframe = Timeframe.H1, candles = series.candles, nowEpochMs = lastCloseMs))

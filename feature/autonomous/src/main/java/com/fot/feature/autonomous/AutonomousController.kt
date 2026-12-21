@@ -571,6 +571,13 @@ class AutonomousController(
         )
     }
 
+    internal fun directIdea(selection: DatasetSource.Catalog, model: String, goal: String): com.fot.core.p23.qx.QxDirectIdea? {
+        val manifest = datasetCatalog?.get(selection.datasetId) ?: return null
+        val timeframe = manifest.resolution.timeframe ?: return null
+        if (manifest.isSynthetic || manifest.licence.name == "UNKNOWN") return null
+        return com.fot.core.p23.qx.QxDirectIdea(selection.datasetId, manifest.instrument, timeframe, model, goal)
+    }
+
     fun proposeQxDraft(selection: DatasetSource.Catalog, model: String, goal: String): com.fot.core.p23.qx.QxDiscoveryResult {
         val manifest = datasetCatalog?.get(selection.datasetId)
             ?: return com.fot.core.p23.qx.QxDiscoveryResult.Blocked("Catalog dataset unavailable.")
@@ -601,6 +608,9 @@ class AutonomousController(
 
     @Synchronized fun runQxBatch(id: String, token: com.fot.core.p23.v4.OptimizationCancellation): com.fot.core.p23.qx.QxBatchResult =
         qxDiscoveryLoop?.run(id, token) ?: com.fot.core.p23.qx.QxBatchResult.Blocked("Persistent discovery storage unavailable.")
+
+    @Synchronized fun qxDevelopmentLimit(datasetId: String): Long? =
+        if (persist) qxPlanStore?.developmentLimit(datasetId) else Long.MAX_VALUE
 
     fun qxFrozenPlanIds(): List<String> = qxPlanStore?.ids().orEmpty()
 

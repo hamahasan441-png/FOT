@@ -18,7 +18,7 @@ import com.fot.core.p23.marketdata.DataQualityValidator
  * strategy promotion, or claim of calibrated success probability exists here.
  */
 object QxAnalysisEngine {
-    const val VERSION = "fot-qx-analysis/3"
+    const val VERSION = "fot-qx-analysis/4"
     const val MAX_VISIBLE_BARS = 4096
     const val MAX_INPUT_BARS = 8192
     private const val MIN_VISIBLE_BARS = 6
@@ -69,6 +69,9 @@ object QxAnalysisEngine {
         count = visible.size
         if (count < MIN_VISIBLE_BARS) return noData("Insufficient closed candles.")
         if (count > MAX_VISIBLE_BARS) return noData("Closed window exceeds $MAX_VISIBLE_BARS bars; select a smaller analysis window.")
+        if (visible.any { it.openTimeEpochMs <= 0L } ||
+            visible.zipWithNext().any { (a, b) -> b.openTimeEpochMs - a.openTimeEpochMs != step })
+            return noData("Closed bars are missing, duplicated or off cadence. No exchange calendar supplied.")
         val synthetic = r.source.kind == QxSourceKind.SYNTHETIC_DEMO
         // Candle.volume is non-null, but an absent-volume source must not hash an invented value.
         val closed = if (r.source.volumeAvailable) visible.toList() else visible.map { it.copy(volume = 0.0) }
@@ -138,6 +141,10 @@ object QxAnalysisEngine {
         if (!structureAvailable || price == Direction.NEUTRAL || bias == Direction.NEUTRAL ||
             price != bias || plan.direction != price) {
             return finish(QxVerdict.WAIT, listOf("Price, confirmed structure and hypothetical plan do not agree or are unavailable."), risk)
+        }
+        if (r.extendedMarketEvidence && outputs.any { it.roleId == "B06" &&
+                it.evidence.any { field -> field.startsWith("MTF_DIVERGENCE_") } }) {
+            return finish(QxVerdict.WAIT, listOf("Closed higher-timeframe evidence conflicts with the base trend."), risk)
         }
         if (r.extendedMarketEvidence && outputs.any { it.roleId in QxMarketEvidence.roleIds &&
                 it.status == QxRoleStatus.AVAILABLE && it.direction != Direction.NEUTRAL && it.direction != price }) {

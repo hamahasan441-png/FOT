@@ -262,6 +262,62 @@ class QxResearchBridgeTest {
         } finally { dir.deleteRecursively() }
     }
 
+    @Test fun backupAloneCannotReplayAPotentiallyChargedRequest() {
+        val dir = java.nio.file.Files.createTempDirectory("qx-primary-loss").toFile()
+        try {
+            val b = bridge()
+            var calls = 0
+            val journals = dir.resolve("batches")
+            val loop = QxDiscoveryLoop(journals, b, QxFrozenPlanStore(dir.resolve("plans"), b),
+                propose = { _, _, _ -> calls++; error("must not dispatch") },
+                runPlan = { _, _ -> error("must not run") })
+            val created = loop.create(request(), "user/model", "Test recovery after restart", 1) as QxBatchResult.Saved
+            val id = created.batch.id
+            assertTrue(journals.resolve("$id.json").renameTo(journals.resolve("$id.json.bak1")))
+            assertTrue(id in loop.ids())
+            assertTrue(loop.run(id, com.fot.core.p23.v4.OptimizationCancellation()) is QxBatchResult.Blocked)
+            assertEquals(0, calls)
+        } finally { dir.deleteRecursively() }
+    }
+
+    @Test fun validEnvelopeWithInvalidAttemptBudgetCannotDispatch() {
+        val dir = java.nio.file.Files.createTempDirectory("qx-journal-budget").toFile()
+        try {
+            val b = bridge()
+            val journals = dir.resolve("batches")
+            val loop = QxDiscoveryLoop(journals, b, QxFrozenPlanStore(dir.resolve("plans"), b),
+                propose = { _, _, _ -> error("must not dispatch") },
+                runPlan = { _, _ -> error("must not run") })
+            val batch = (loop.create(request(), "user/model", "Test guarded recovery", 2) as QxBatchResult.Saved).batch
+            val storage = com.fot.core.p23.storage.P23JsonStore(journals.resolve(batch.id + ".json"),
+                QxDiscoveryBatch.serializer())
+            assertTrue(storage.save(batch.copy(maxAttempts = 20)))
+            assertTrue(loop.load(batch.id) is QxBatchResult.Blocked)
+        } finally { dir.deleteRecursively() }
+    }
+
+    @Test fun earlierFrozenBoundarySurvivesRestartAndCannotBeMovedForwardByChangingCosts() {
+        val dir = java.nio.file.Files.createTempDirectory("qx-reserved").toFile()
+        try {
+            val b = bridge()
+            val plans = dir.resolve("plans")
+            val r = request()
+            val saved = QxFrozenPlanStore(plans, b).freeze(r) as QxPlanResult.Saved
+            val reopened = QxFrozenPlanStore(plans, b)
+            assertEquals(r.reservedFromMs, reopened.developmentLimit("fixture"))
+            assertEquals(Long.MAX_VALUE, reopened.developmentLimit("other"))
+            val expanded = r.copy(selection = source.copy(toMs = start + 810 * step),
+                reservedFromMs = start + 811 * step, costs = r.costs.copy(spreadTicks = 5.0))
+            assertTrue(reopened.freeze(expanded) is QxPlanResult.Blocked)
+            val loop = QxDiscoveryLoop(dir.resolve("batches"), b, reopened,
+                propose = { _, _, _ -> error("no request") }, runPlan = { _, _ -> error("no run") })
+            assertTrue(loop.create(expanded, "user/model", "Test reserved data", 1) is QxBatchResult.Blocked)
+            plans.resolve(saved.plan.specHash + ".json").writeText("broken")
+            assertNull(reopened.developmentLimit("fixture"))
+            assertTrue(reopened.freeze(expanded) is QxPlanResult.Blocked)
+        } finally { dir.deleteRecursively() }
+    }
+
     @Test fun fingerprintAndReservedBoundaryAffectFrozenSpecHash() {
         val a = bridge().prepare(request()) as QxResearchPreparation.Ready
         val b = bridge().prepare(request().copy(reservedFromMs = start + 801 * step)) as QxResearchPreparation.Ready

@@ -45,7 +45,7 @@ internal fun QxFrozenResearchPanel(controller: AutonomousController) {
     var catalogFilter by remember { mutableStateOf("") }
     var catalogMessage by remember { mutableStateOf("") }
     val catalogClient = remember { QxPublicModelCatalog() }
-    var aiDraft by remember { mutableStateOf<QxAiDraft?>(null) }
+    var aiDraft by remember(selected) { mutableStateOf<QxAiDraft?>(null) }
     var batchId by remember { mutableStateOf("") }
     var batchIds by remember { mutableStateOf<List<String>>(emptyList()) }
     var batch by remember { mutableStateOf<QxDiscoveryBatch?>(null) }
@@ -59,14 +59,14 @@ internal fun QxFrozenResearchPanel(controller: AutonomousController) {
             }
         }, enabled = !running, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL)
         if (expanded) {
-            FotNotice("Choose a historical catalog dataset in Research & Data. Freeze explicit UTC epoch-millisecond bounds and assumed costs. The reserved range is excluded, not certified unseen. No profit guarantee.", tone = colors.info)
+            FotNotice("Choose a historical catalog dataset in Research & Data. Freeze explicit UTC epoch-millisecond bounds and assumed costs. Saving a plan locks its reserved range against later QX development on this catalog ID. Prior access and other app views are not covered. No profit guarantee.", tone = colors.info)
             FotKeyValueRow("Dataset", selected?.datasetId ?: "No catalog selection", mono = false)
             QxResearchIdea.entries.forEach { option ->
                 FotButton((if (aiDraft == null && idea == option) "Selected: " else "") + option.name, onClick = { idea = option; aiDraft = null },
                     enabled = !running, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL)
             }
             FotNotice("Optional AI discovery sends the instrument, timeframe and your research question to the configured AI gateway; no candles are sent. Drafts are untested.", tone = colors.info)
-            FotNotice("Public OpenRouter model metadata only. Refresh sends no credentials, research question or market data. Actual AI generation still uses the configured gateway; catalog availability does not establish access, endpoint privacy or a spending limit.", tone = colors.info)
+            FotNotice("Public OpenRouter model metadata only. Refresh sends no credentials, research question or market data. Choose the gateway or review a separate direct request below. The public catalog cannot confirm access or prices for your account.", tone = colors.info)
             FotButton("Refresh public model catalog", onClick = {
                 if (!running) {
                     running = true
@@ -109,7 +109,11 @@ internal fun QxFrozenResearchPanel(controller: AutonomousController) {
             }
             FotTextField(model, { model = it; aiDraft = null }, "Exact AI model ID", enabled = !running)
             FotTextField(goal, { goal = it; aiDraft = null }, "Research question (8–1000 characters)", enabled = !running)
-            FotButton("Generate AI strategy draft", onClick = {
+            key(selected, model, goal) {
+                QxDirectResearch(controller, selected, model, goal, running,
+                    setRunning = { running = it }, setDraft = { aiDraft = it; status = "" })
+            }
+            FotButton("Generate via gateway", onClick = {
                 val selection = selected
                 if (!running && selection != null) {
                     val m = model.trim()
@@ -191,10 +195,10 @@ internal fun QxFrozenResearchPanel(controller: AutonomousController) {
             FotKeyValueRow("Saved plans", ids.size.toString())
             FotNotice("Select a saved plan ID. Existing protocol steps are recomputed and verified on resume; exact-step continuation is not implemented.", tone = colors.info)
             ids.take(10).forEach { id ->
-                FotButton("Plan " + id.take(12), onClick = { planId = id }, enabled = !running,
+                FotButton("Plan " + id.take(12), onClick = { planId = id; dossier = null }, enabled = !running,
                     variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL)
             }
-            FotTextField(planId, { planId = it }, "Frozen plan ID", enabled = !running)
+            FotTextField(planId, { planId = it; dossier = null }, "Frozen plan ID", enabled = !running)
             FotButton(if (running) "Working..." else "Run / verify and resume", onClick = {
                 if (!running && planId.isNotBlank()) {
                     val id = planId
@@ -215,7 +219,7 @@ internal fun QxFrozenResearchPanel(controller: AutonomousController) {
             }, enabled = !running && planId.isNotBlank(), loading = running,
                 variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, modifier = Modifier.fillMaxWidth(),
                 testTag = "qx_run_frozen_plan")
-            FotNotice("Autonomous batch: reuse the bounds and costs above. Up to 3 AI requests, including rejected or duplicate proposals. Prior recipe parameters and development outcome labels from this and matching earlier batches may be sent to the configured model; no raw candles. COMPLETE means the protocol ended, not that the strategy passed. No final-holdout access or automatic promotion.", tone = colors.info)
+            FotNotice("Gateway-only autonomous batch: reuse the bounds and costs above. Up to 3 AI requests, including rejected or duplicate proposals. Prior recipe parameters and development outcome labels from this and matching earlier batches may be sent to the configured model; no raw candles. COMPLETE means the protocol ended, not that the strategy passed. No final-holdout access or automatic promotion.", tone = colors.info)
             FotTextField(attemptLimit, { attemptLimit = it }, "Maximum AI attempts (1–3)", enabled = !running)
             FotButton("Freeze autonomous batch", onClick = {
                 val selection = selected
@@ -286,6 +290,16 @@ internal fun QxFrozenResearchPanel(controller: AutonomousController) {
                     FotKeyValueRow("Attempt ${a.index}", a.state.name)
                     a.draft?.let { FotKeyValueRow("Recipe", it.recipe.family.name + " " + it.recipe.configurationKey().take(12)) }
                     a.dossierId?.let { FotKeyValueRow("Dossier", it) }
+                    a.outcomeLabels.forEach { label ->
+                        FotKeyValueRow(label.substringBefore('='), label.substringAfter('='), mono = false)
+                    }
+                    a.planId?.let { frozen ->
+                        FotButton("Select plan for verification", onClick = {
+                            planId = frozen
+                            dossier = null
+                            status = "Selected attempt " + a.index + ". Run the frozen plan to verify."
+                        }, enabled = !running, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL)
+                    }
                     a.duplicateOfBatchId?.let { FotKeyValueRow("Duplicate of", it.take(12) + " / attempt " + a.duplicateOfAttempt) }
                     if (a.reason.isNotBlank()) FotNotice(a.reason, tone = colors.info)
                 }
@@ -318,7 +332,15 @@ internal fun QxFrozenResearchPanel(controller: AutonomousController) {
                 FotKeyValueRow("Status", d.status.name)
                 FotKeyValueRow("Recorded steps", d.steps.size.toString() + " / 15")
                 d.steps.forEach { step -> FotKeyValueRow("${step.step}. ${step.name}", step.status.name, mono = false) }
+                FotKeyValueRow("Frozen specification", d.specHash.take(16))
+                FotNotice(d.summary, tone = colors.info)
+                d.verdicts.forEach { verdict ->
+                    FotKeyValueRow(verdict.name, verdict.outcome, mono = false)
+                    if (verdict.outcome != "PASS" && verdict.reason.isNotBlank())
+                        FotNotice(verdict.reason.take(400), tone = colors.warning)
+                }
                 d.stopReasons.forEach { FotNotice(it, tone = colors.warning) }
+                d.downgradeReasons.forEach { FotNotice(it, tone = colors.warning) }
                 FotNotice("Development evidence only. No final holdout certification or auto-promotion.", tone = colors.info)
             }
         }

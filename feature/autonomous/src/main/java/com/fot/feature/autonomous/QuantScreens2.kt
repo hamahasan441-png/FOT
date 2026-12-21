@@ -540,9 +540,10 @@ internal fun SettingsDestination(controller: AutonomousController, runAction: ((
     val snapshot = controller.commandCenter()
     val engine = controller.paperEngine
 
+    QxDirectSettings()
     FotPanelSection( style = FotPanelStyle.CARD,
         title = "System Status & Honesty",
-        subtitle = "Capabilities are reported exactly as configured. No live data, external AI provider, brokerage or real-money execution exists in this build.",) {
+        subtitle = "Capabilities are reported exactly as configured. Direct AI requires separate confirmation in QX research. No brokerage or real-money execution.",) {
         snapshot.systemStatus.forEach { (key, value) -> FotKeyValueRow(key, value) }
         FotKeyValueRow("Feed status", "${snapshot.feedStatus.name} · ${snapshot.feedLabel}")
         FotKeyValueRow("Data is synthetic", snapshot.dataIsSynthetic.toString())

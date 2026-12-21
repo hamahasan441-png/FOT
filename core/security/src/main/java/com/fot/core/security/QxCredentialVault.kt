@@ -15,7 +15,14 @@ class QxCredentialVault(context: Context) {
     private val aad = "FOT/QX02/OpenRouter/v1".toByteArray(Charsets.UTF_8)
     private val json = Json
 
-    @Synchronized fun save(secret: ByteArray): Boolean {
+    private companion object { val lock = Any() }
+
+    // Settings and research can create separate vault instances over the same file and key.
+    fun save(secret: ByteArray): Boolean = synchronized(lock) { saveLocked(secret) }
+    fun read(): ByteArray? = synchronized(lock) { readLocked() }
+    fun clear(): Boolean = synchronized(lock) { clearLocked() }
+
+    private fun saveLocked(secret: ByteArray): Boolean {
         try {
             if (secret.size !in 16..512 || secret.any { it.toInt() !in 33..126 }) return false
             val sealed = (cipher.encrypt(secret, aad) as? FotResult.Success)?.value ?: return false
@@ -29,7 +36,7 @@ class QxCredentialVault(context: Context) {
     }
 
     /** Caller owns the returned bytes and must wipe them after use. */
-    @Synchronized fun read(): ByteArray? = try {
+    private fun readLocked(): ByteArray? = try {
         if (!cipher.hasKey()) null else file.openRead().use { input ->
             val bytes = ByteArray(4097)
             var size = 0
@@ -45,7 +52,7 @@ class QxCredentialVault(context: Context) {
         }
     } catch (_: Exception) { null }
 
-    @Synchronized fun clear(): Boolean {
+    private fun clearLocked(): Boolean {
         val destroyed = cipher.destroyKey() is FotResult.Success
         file.delete()
         return destroyed && !file.baseFile.exists()

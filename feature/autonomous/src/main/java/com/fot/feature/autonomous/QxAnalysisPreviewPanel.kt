@@ -2,6 +2,8 @@ package com.fot.feature.autonomous
 
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
+import com.fot.core.designsystem.components.FotTextField
+import com.fot.core.p23.qx.QxEvidenceQuery
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -50,7 +52,7 @@ internal fun QxAnalysisPreviewPanel(controller: AutonomousController) {
         val registry = QxBrainRegistry.all()
         FotKeyValueRow("Logical roles", registry.size.toString())
         FotKeyValueRow("Core adapters", registry.count { it.wiring == QxWiring.CORE_ADAPTER }.toString() + " / " + registry.size)
-        FotNotice("QX evidence: up to 4,096 closed bars per window. Chart demo/replay or an explicitly selected historical catalog dataset. No live-feed verification, AI calls, execution or forecast probability.", tone = colors.info)
+        FotNotice("QX evidence: up to 4,096 closed bars per window. Chart demo/replay or an explicitly selected historical catalog dataset. Historical previews stop at the earliest QX plan reservation for that catalog ID. No live-feed verification, AI calls, execution or forecast probability.", tone = colors.info)
         FotButton(
             text = if (running) "Analyzing..." else "Analyze visible chart",
             onClick = {
@@ -116,7 +118,15 @@ internal fun QxAnalysisPreviewPanel(controller: AutonomousController) {
                                 val resolver = DatasetSourceResolver(controller.datasetCatalog?.let { CatalogSeriesProvider(it) })
                                 when (val resolved = resolver.resolve(selected)) {
                                     is DatasetResolveResult.Unavailable -> QxDatasetInput.Unavailable(resolved.code + ": " + resolved.message)
-                                    is DatasetResolveResult.Resolved -> QxHistoricalInput.prepare(selected, resolved.dataset)
+                                    is DatasetResolveResult.Resolved -> {
+                                        val cutoff = controller.qxDevelopmentLimit(selected.datasetId)
+                                            ?: return@withContext QxDatasetInput.Unavailable("Cannot verify frozen research history.")
+                                        val series = resolved.dataset.series
+                                        val last = series.candles.lastOrNull()?.openTimeEpochMs
+                                            ?: return@withContext QxDatasetInput.Unavailable("Dataset is empty.")
+                                        val end = last + series.timeframe.minutes * 60_000L
+                                        QxHistoricalInput.prepare(selected, resolved.dataset, minOf(end, cutoff))
+                                    }
                                 }
                             }
                             when (prepared) {
@@ -160,10 +170,22 @@ internal fun QxAnalysisPreviewPanel(controller: AutonomousController) {
             audited.issues.forEach { FotNotice(it, tone = colors.warning) }
             if (audited.state == QxMasterAuditState.REJECTED) return@let
             FotKeyValueRow("Visible fingerprint", result.visibleFingerprint?.take(20) ?: "Unavailable")
-            result.results.forEach { role ->
+            var question by remember(audited) { mutableStateOf("") }
+            var topic by remember(audited) { mutableStateOf("why") }
+            FotTextField(question, { question = it.take(80) }, "Local topic or role ID", enabled = !running)
+            FotNotice("Ask about this snapshot only · why / بۆچی · levels / ئاستەکان · trend / ئاڕاستە · risk / مەترسی · flow / دەڵتا · data / داتا", tone = colors.info)
+            FotButton("Inspect evidence", onClick = { topic = question.trim() }, enabled = question.isNotBlank() && !running,
+                variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "qx_evidence_query")
+            FotButton(if (topic == "all") "Show decision" else "Show all evidence",
+                onClick = { topic = if (topic == "all") "why" else "all" }, enabled = !running,
+                variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL)
+            val answer = remember(audited, topic) { QxEvidenceQuery.ask(audited, topic) }
+            FotKeyValueRow("Snapshot topic", topic, mono = false)
+            answer.notes.forEach { FotNotice(it, tone = colors.warning) }
+            answer.roles.forEach { role ->
                 FotKeyValueRow(role.roleId + " " + (QxBrainRegistry.get(role.roleId)?.name ?: "Unknown"),
                     "${role.status.name} · ${role.direction.name}", mono = false)
-                role.evidence.take(4).forEach { FotNotice(it, tone = colors.info) }
+                role.evidence.forEach { FotNotice(it, tone = colors.info) }
                 role.limitations.firstOrNull()?.let { FotNotice(it, tone = colors.info) }
             }
             result.reasons.forEach { FotNotice(it, tone = colors.info) }

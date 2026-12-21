@@ -54,7 +54,7 @@ class QxAiDiscoveryTest {
     }
 
     @Test fun offGridStopOrTargetRejectedAsFakeNovelty() {
-        for (bad in listOf(recipe.copy(atrMultiple = 1.50001), recipe.copy(targetR = 2.05))) {
+        for (bad in listOf(recipe.copy(atrMultiple = 1.50001), recipe.copy(targetR = 2.05), recipe.copy(atrMultiple = 1.500000000001))) {
             val raw = Json.encodeToString(QxStrategyRecipe.serializer(), bad)
             assertTrue(propose { response(it, raw) } is QxDiscoveryResult.Blocked)
         }

@@ -138,7 +138,7 @@ data class MarketObserverReport(
     val subjectiveCount: Int,
     val objectiveCount: Int,
     val interpretiveDisclaimer: String = "ICT/SMC observations are rule-based subjective interpretations, not indisputable market facts. Objective calculations are deterministic from visible data only.",
-    val generatedBy: String = "fot-deterministic-market-observer-2.2.0",
+    val generatedBy: String = "fot-deterministic-market-observer-2.2.1",
     val externalAiUsed: Boolean = false,
     val lookAheadGuard: Boolean = true,
 )
@@ -431,7 +431,7 @@ class MarketObserver(private val historyLimit: Int = 64) {
 
         // 7. Volatility expansion / contraction.
         if (atr != null) {
-            val prior = (lastIndex - 20 downTo lastIndex - 1).mapNotNull { atrSeries.getOrNull(it) }.filter { it.isFinite() && it > 0.0 }
+            val prior = (lastIndex - 20 until lastIndex).mapNotNull { atrSeries.getOrNull(it) }.filter { it.isFinite() && it > 0.0 }
             if (prior.size >= 10) {
                 val avg = prior.average()
                 val ratio = atr / avg
@@ -522,7 +522,7 @@ class MarketObserver(private val historyLimit: Int = 64) {
         // 9. Volume & order flow honesty.
         val volSma = indicator(candles, "sma", mapOf("period" to 20.0), "sma")
         if (request.feedCapabilities.genuineVolume && last.volume.isFinite() && last.volume > 0.0) {
-            val avgVol = (lastIndex - 20 downTo lastIndex - 1).mapNotNull { candles.getOrNull(it)?.volume }.filter { it > 0.0 }
+            val avgVol = (lastIndex - 20 until lastIndex).mapNotNull { candles.getOrNull(it)?.volume }.filter { it > 0.0 }
             if (avgVol.size >= 10) {
                 val mean = avgVol.average()
                 val ratio = last.volume / mean

@@ -107,6 +107,12 @@ def check_urls() -> None:
                     "core/p23/src/main/kotlin/com/fot/core/p23/qx/QxPublicModelCatalog.kt"
                     and url == "https://openrouter.ai/api/v1/models"):
                 continue
+            # Direct research uses one public ZDR index and one authenticated completion path.
+            if (path.relative_to(ROOT).as_posix() ==
+                    "core/p23/src/main/kotlin/com/fot/core/p23/qx/QxOpenRouterHttp.kt"
+                    and url in {"https://openrouter.ai/api/v1/endpoints/zdr",
+                                "https://openrouter.ai/api/v1/chat/completions"}):
+                continue
             if host not in allowed_hosts:
                 # Only fail on string literals/actual endpoints; documentation comments are ignored.
                 line_start = text.rfind("\n", 0, match.start()) + 1
@@ -118,7 +124,7 @@ def check_urls() -> None:
     if problems:
         fail("tls-and-endpoints", "; ".join(problems))
     else:
-        ok("tls-and-endpoints", "no cleartext URLs; only the reserved placeholder and exact QX public metadata endpoint are allowed")
+        ok("tls-and-endpoints", "no cleartext URLs; only the reserved placeholder and exact QX catalog, ZDR and completion endpoints are allowed")
 
 
 def check_no_broker_dependencies() -> None:

@@ -1,0 +1,141 @@
+package com.fot.core.p23.qx
+
+import com.fot.core.model.Timeframe
+import java.math.BigDecimal
+import kotlinx.serialization.json.*
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+class QxDirectSessionTest {
+    @get:Rule val folder = TemporaryFolder()
+    private val ledger by lazy { QxBudgetLedger(folder.root.resolve("budget")) }
+    private val idea = QxDirectIdea("local-id", "XAUUSD", Timeframe.M5, "vendor/model", "Test trend after costs")
+    private val route = QxRoute("vendor/model-2026", "vendor/us", "Vendor", BigDecimal("0.000001"), BigDecimal("0.000002"))
+    private val recipe = QxStrategyRecipe(QxRecipeFamily.EMA_CROSS, 10, 50, 14, 50, 1.5, 2.0,
+        "An upward crossover may predict continuation after costs.", "Momentum may disappear outside trends.")
+    private val message = JsonPrimitive(Json.encodeToString(QxStrategyRecipe.serializer(), recipe))
+    private val response = """{"provider":"Vendor","model":"vendor/model","usage":{"cost":0.001,"prompt_tokens":420,"completion_tokens":120},"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":$message}}]}"""
+    private val keyBytes = ByteArray(32) { 65 }
+    private var reads = 0
+    private var posts = 0
+    private var now = 0L
+    private var result = response
+    private var payload = ""
+    private var next = listOf(route)
+    private var failure = false
+    private var admit = true
+    private var missing = false
+    private val http = object : QxDirectHttp {
+        override fun routes(model: String) = next
+        override fun complete(key: ByteArray, payload: String): String {
+            posts++
+            assertTrue(ledger.total()!! > BigDecimal.ZERO)
+            assertEquals(65, key.first().toInt())
+            this@QxDirectSessionTest.payload = payload
+            if (failure) error("private-provider-error")
+            return result
+        }
+        override fun cancel() = Unit
+    }
+    private fun session() = QxDirectSession(ledger, { reads++; if (missing) null else keyBytes }, http, { admit }, { now })
+    private fun QxDirectSession.quote() = (preview(idea, "0.01") as QxPreview.Ready).choices.single()
+
+    @Test fun oneConsentOnePostAndOnlyBoundedRecipeLeavesDevice() {
+        val s = session()
+        val q = s.quote()
+        assertTrue(q.prompt.contains("fastPeriod, slowPeriod, rsiPeriod, rsiThreshold"))
+        assertEquals(0, reads)
+        assertTrue(s.send(q, false) is QxDiscoveryResult.Blocked)
+        assertEquals(0, reads)
+        val draft = (s.send(q, true) as QxDiscoveryResult.Proposed).draft
+        assertEquals(idea.datasetId, draft.datasetId)
+        assertEquals(recipe, draft.recipe)
+        assertEquals(0, BigDecimal("0.009792").compareTo(ledger.total()))
+        assertTrue(keyBytes.all { it.toInt() == 0 })
+        assertTrue(s.send(q, true) is QxDiscoveryResult.Blocked)
+        assertEquals(1, posts)
+        assertFalse(payload.contains("local-id"))
+        val wire = Json.parseToJsonElement(payload).jsonObject
+        assertEquals("vendor/model", wire.getValue("model").jsonPrimitive.content)
+        val p = wire.getValue("provider").jsonObject
+        assertEquals("vendor/us", p.getValue("only").jsonArray.single().jsonPrimitive.content)
+        assertEquals(JsonPrimitive(true), p["zdr"])
+        assertEquals(JsonPrimitive(false), p["allow_fallbacks"])
+        assertEquals(JsonPrimitive("deny"), p["data_collection"])
+        assertEquals(JsonPrimitive("1"), p.getValue("max_price").jsonObject["prompt"])
+        assertTrue(session().preview(idea, "0.01") is QxPreview.Blocked)
+    }
+
+    @Test fun lostResponseIsRedactedAndNeverRefundedOrRetried() {
+        failure = true
+        val s = session()
+        val q = s.quote()
+        val blocked = s.send(q, true) as QxDiscoveryResult.Blocked
+        assertFalse(blocked.reason.contains("private-provider-error"))
+        assertTrue(s.send(q, true) is QxDiscoveryResult.Blocked)
+        assertTrue(keyBytes.all { it.toInt() == 0 })
+        assertEquals(1, posts)
+        assertEquals(q.reservedUsd, QxBudgetLedger(folder.root.resolve("budget")).total())
+    }
+
+    @Test fun quoteCannotCrossSessionsOrSurviveCancellationOrExpiry() {
+        val a = session()
+        val b = session()
+        val qa = a.quote()
+        val qb = b.quote()
+        assertTrue(a.send(qb, true) is QxDiscoveryResult.Blocked)
+        a.cancel()
+        assertTrue(a.send(qa, true) is QxDiscoveryResult.Blocked)
+        now = 121_000_000_000L
+        assertTrue(b.send(qb, true) is QxDiscoveryResult.Blocked)
+        assertEquals(0, reads)
+        assertEquals(0, posts)
+    }
+
+    @Test fun changedPriceRateLimitMissingCredentialAndCorruptionBlockDispatch() {
+        val s = session()
+        val q = s.quote()
+        next = listOf(route.copy(input = BigDecimal("0.000002")))
+        assertTrue(s.send(q, true) is QxDiscoveryResult.Blocked)
+        next = listOf(route)
+        admit = false
+        session().let { assertTrue(it.send(it.quote(), true) is QxDiscoveryResult.Blocked) }
+        assertEquals(0, reads)
+        admit = true
+        missing = true
+        session().let { assertTrue(it.send(it.quote(), true) is QxDiscoveryResult.Blocked) }
+        missing = false
+        val last = session()
+        val prior = last.quote()
+        folder.root.resolve("budget").writeText("incomplete")
+        assertTrue(last.send(prior, true) is QxDiscoveryResult.Blocked)
+        assertTrue(session().preview(idea, "1") is QxPreview.Blocked)
+        assertEquals(0, posts)
+    }
+
+    @Test fun mismatchesTruncationToolsAndUnverifiedUsageAreRejected() {
+        for (invalid in listOf(response.replace("Vendor", "Other"), response.replace("vendor/model", "vendor/alias"),
+            response.replace("stop", "length"), response.replace("120", "900"),
+            response.replace("0.001", "0.25"), response.replace("assistant", "user"),
+            response.replace("\"role\"", "\"tool_calls\":[],\"role\""), "{}")) {
+            assertTrue(runCatching { QxDirectRequestContract.decode(idea.model, route.provider, invalid, BigDecimal("0.01")) }.isFailure)
+        }
+    }
+
+    @Test fun endpointMetadataBindsCanonicalSlugAndRequiresExplicitPrivacyAndKnownPrice() {
+        val c = QxDirectRequestContract
+        val models = """{"data":[{"id":"vendor/model","canonical_slug":"vendor/model-2026","architecture":{"output_modalities":["text"]}}]}"""
+        assertEquals(route.canonical, c.canonical(models, idea.model))
+        val row = """{"model_id":"vendor/model","provider_name":"Vendor","tag":"vendor/us","status":0,"service_tier":null,"context_length":10000,"max_prompt_tokens":null,"max_completion_tokens":1000,"safety_retention":false,"supported_parameters":["response_format","max_tokens"],"pricing":{"prompt":"0.000001","completion":"0.000002"}}"""
+        fun routes(rows: String) = c.routes("""{"data":[$rows]}""", idea.model, route.canonical)
+        assertEquals(listOf(route), routes(row))
+        for (bad in listOf("$row,$row", row.replace("false", "true"), row.replace("safety_retention", "unknown"),
+            row.replace("0.000001", "-1"), row.replace("completion\"", "extra\""),
+            row.replace("response_format", "tools"), row.replace("10000", "100"),
+            row.replace("vendor/model", "vendor/other"))) assertTrue(routes(bad).isEmpty())
+        assertFalse(c.exact("openrouter/auto"))
+        assertFalse(c.exact("vendor/model:online"))
+    }
+}

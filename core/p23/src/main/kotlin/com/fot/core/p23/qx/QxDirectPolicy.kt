@@ -26,8 +26,13 @@ object QxDirectPolicy {
         data class Blocked(val reason: String) : Decision
     }
     fun check(r: Request): Decision {
+        if (!r.explicitConsent) return Decision.Blocked("Explicit consent required")
+        return estimate(r)
+    }
+
+    internal fun estimate(r: Request): Decision {
         fun deny(reason: String) = Decision.Blocked(reason)
-        if (!r.explicitConsent || !r.endpointPrivacyVerified) return deny("Consent or endpoint privacy missing")
+        if (!r.endpointPrivacyVerified) return deny("Endpoint privacy missing")
         if (!Regex("^[A-Za-z0-9._-]+/[A-Za-z0-9._:-]+$").matches(r.model) ||
             r.model.startsWith("openrouter/") || r.model.length > 200) return deny("Exact model required")
         if (r.publicText.isBlank() || r.publicText.length > 4096 ||
