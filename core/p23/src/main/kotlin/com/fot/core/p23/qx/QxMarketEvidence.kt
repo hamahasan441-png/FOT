@@ -14,7 +14,7 @@ import com.fot.core.model.Direction
 
 /** Reuse the confirmed swing, liquidity observation and regime engines; no extra AI call. */
 internal object QxMarketEvidence {
-    val roleIds = listOf("B03", "B05", "B07")
+    val roleIds = listOf("B03", "B05", "B07", "B09")
 
     fun analyze(request: QxAnalysisRequest, closed: List<Candle>, structure: StructureAnalysis,
                 fingerprint: String?): List<QxRoleResult> {
@@ -65,6 +65,14 @@ internal object QxMarketEvidence {
         val regimeResult = result("B07", if (regime == RegimeLabel.UNKNOWN) QxRoleStatus.UNAVAILABLE else QxRoleStatus.AVAILABLE,
             AdxEmaRegimeModel.tag, listOf("current=${regime.name}", "previous=${previous.name}"), regimeDirection,
             listOf("Rule-based regime classification, not a calibrated forecast."))
-        return listOf(snr, sweep, regimeResult)
+        val session = observer.observations.firstOrNull {
+            it.ruleId.startsWith("UTC_SESSION_") && it.confirmationState == ConfirmationState.CONFIRMED &&
+                it.timestampMs <= request.asOfMs
+        }
+        val temporal = result("B09", if (session == null) QxRoleStatus.UNAVAILABLE else QxRoleStatus.AVAILABLE,
+            observer.generatedBy, session?.let { observation -> observation.evidence.ifEmpty { listOf(observation.ruleId) } }
+                ?: listOf("No confirmed UTC session observation."),
+            limits = listOf("Fixed UTC session heuristic; not a DST-aware exchange calendar or seasonal forecast."))
+        return listOf(snr, sweep, regimeResult, temporal)
     }
 }

@@ -23,7 +23,9 @@ import com.fot.core.p23.marketdata.catalog.CatalogSeriesProvider
 import com.fot.core.p23.qx.QxDatasetInput
 import com.fot.core.p23.qx.QxHistoricalInput
 import com.fot.core.p23.qx.QxAnalysisEngine
-import com.fot.core.p23.qx.QxAnalysisReport
+import com.fot.core.p23.qx.QxMasterReview
+import com.fot.core.p23.qx.QxMasterCoordinator
+import com.fot.core.p23.qx.QxMasterAuditState
 import com.fot.core.p23.qx.QxAnalysisRequest
 import com.fot.core.p23.qx.QxBrainRegistry
 import com.fot.core.p23.qx.QxSource
@@ -40,7 +42,7 @@ internal fun QxAnalysisPreviewPanel(controller: AutonomousController) {
     val scope = rememberCoroutineScope()
     val colors = FotTheme.tokens.colors
     var running by remember { mutableStateOf(false) }
-    var report by remember { mutableStateOf<QxAnalysisReport?>(null) }
+    var review by remember { mutableStateOf<QxMasterReview?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var parentInfo by remember { mutableStateOf<String?>(null) }
     val selection = controller.selectedDataset as? DatasetSource.Catalog
@@ -54,7 +56,7 @@ internal fun QxAnalysisPreviewPanel(controller: AutonomousController) {
             onClick = {
                 if (!running) {
                     running = true
-                    report = null
+                    review = null
                     error = null
                     parentInfo = null
                     scope.launch {
@@ -79,7 +81,7 @@ internal fun QxAnalysisPreviewPanel(controller: AutonomousController) {
                                 candles = bars,
                                 extendedMarketEvidence = true,
                             )
-                            report = withContext(Dispatchers.Default) { QxAnalysisEngine.analyze(request) }
+                            review = withContext(Dispatchers.Default) { QxMasterCoordinator.analyze(request) }
                         } catch (cancelled: CancellationException) {
                             throw cancelled
                         } catch (_: Exception) {
@@ -104,7 +106,7 @@ internal fun QxAnalysisPreviewPanel(controller: AutonomousController) {
                 val selected = selection
                 if (!running && selected != null) {
                     running = true
-                    report = null
+                    review = null
                     error = null
                     parentInfo = null
                     scope.launch {
@@ -122,7 +124,7 @@ internal fun QxAnalysisPreviewPanel(controller: AutonomousController) {
                                 is QxDatasetInput.Ready -> {
                                     parentInfo = "Parent fp " + prepared.parentFingerprint.take(20) +
                                         " · " + prepared.analysedBars + " / " + prepared.parentBars + " bars"
-                                    report = withContext(Dispatchers.Default) { QxAnalysisEngine.analyze(prepared.request) }
+                                    review = withContext(Dispatchers.Default) { QxMasterCoordinator.analyze(prepared.request) }
                                 }
                             }
                         } catch (cancelled: CancellationException) {
@@ -144,11 +146,19 @@ internal fun QxAnalysisPreviewPanel(controller: AutonomousController) {
         )
         error?.let { FotNotice(it, tone = colors.warning) }
         parentInfo?.let { FotKeyValueRow("Catalog provenance", it, mono = false) }
-        report?.let { result ->
+        review?.let { audited ->
+            val result = audited.report
             FotKeyValueRow("Analysis snapshot", "${result.symbol} ${result.timeframe.label} · UTC ms ${result.asOfMs}", mono = false)
             FotKeyValueRow("Source / quality", "${result.source.kind.name} / ${result.quality?.name ?: "UNAVAILABLE"}", mono = false)
             FotKeyValueRow("Closed bars", result.visibleBars.toString())
-            FotKeyValueRow("Decision", result.verdict.name)
+            FotKeyValueRow("Master decision", audited.effectiveVerdict.name)
+            FotKeyValueRow("Evidence audit", audited.state.name)
+            FotKeyValueRow("Requested roles available", "${audited.availableRoles.size} / ${audited.expectedRoles.size}")
+            FotKeyValueRow("Unwired roles", audited.notWiredRoles.size.toString())
+            FotKeyValueRow("Directional evidence groups", audited.directionalEvidenceGroups.toString())
+            FotNotice("Shared OHLC observations are not independent votes. A consistent audit is not a forecast or provider certification.", tone = colors.info)
+            audited.issues.forEach { FotNotice(it, tone = colors.warning) }
+            if (audited.state == QxMasterAuditState.REJECTED) return@let
             FotKeyValueRow("Visible fingerprint", result.visibleFingerprint?.take(20) ?: "Unavailable")
             result.results.forEach { role ->
                 FotKeyValueRow(role.roleId + " " + (QxBrainRegistry.get(role.roleId)?.name ?: "Unknown"),
