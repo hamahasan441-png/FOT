@@ -27,7 +27,7 @@ class QxAnalysisEngineTest {
         val roles = QxBrainRegistry.all()
         assertEquals(67, roles.size)
         assertEquals(67, roles.map { it.id }.toSet().size)
-        assertEquals(5, roles.count { it.wiring == QxWiring.CORE_ADAPTER })
+        assertEquals(8, roles.count { it.wiring == QxWiring.CORE_ADAPTER })
         assertEquals(listOf("B64", "B56", "B00"), QxBrainRegistry.requiredClosure(setOf("B00")).map { it.id })
         assertNull(QxBrainRegistry.get("B99"))
     }
