@@ -4,6 +4,7 @@ import com.fot.core.autonomous.execution.BacktestLabEngine
 import com.fot.core.autonomous.execution.BacktestLabExporter
 import com.fot.core.autonomous.execution.BacktestLabReport
 import com.fot.core.autonomous.execution.BacktestLabRequest
+import com.fot.core.autonomous.data.DatasetFingerprint
 import com.fot.core.autonomous.execution.DatasetProvenance
 import com.fot.core.autonomous.execution.DatasetResolveResult
 import com.fot.core.autonomous.execution.DatasetSource
@@ -331,7 +332,9 @@ class ResearchProtocol(
             is DatasetResolveResult.Resolved -> r.dataset
         }
         val p = resolved.provenance
-        if (c.spec.expectedDatasetFingerprint != null && p.fingerprint != c.spec.expectedDatasetFingerprint) {
+        if (c.spec.expectedDatasetFingerprint != null && (p.fingerprint != c.spec.expectedDatasetFingerprint ||
+            p.fingerprintVersion != 2 || DatasetFingerprint.v2(resolved.series.candles,
+                resolved.series.timeframe.minutes, resolved.series.volumeAvailable) != c.spec.expectedDatasetFingerprint)) {
             return StepResult(ProtocolStepStatus.STOPPED, listOf(p.datasetId), listOf(p.fingerprint),
                 "DATASET_FINGERPRINT_MISMATCH: selected research data changed; do not resume or execute this frozen specification.")
         }
