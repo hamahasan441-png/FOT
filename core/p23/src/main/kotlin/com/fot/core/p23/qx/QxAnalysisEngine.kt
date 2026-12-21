@@ -18,7 +18,7 @@ import com.fot.core.p23.marketdata.DataQualityValidator
  * strategy promotion, or claim of calibrated success probability exists here.
  */
 object QxAnalysisEngine {
-    const val VERSION = "fot-qx-analysis/2"
+    const val VERSION = "fot-qx-analysis/3"
     const val MAX_VISIBLE_BARS = 4096
     const val MAX_INPUT_BARS = 8192
     private const val MIN_VISIBLE_BARS = 6
