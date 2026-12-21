@@ -92,7 +92,20 @@ object QxAiDiscovery {
         if (model.isBlank() || model != model.trim() || model.length > 200 ||
             goal.length !in 8..1000 || datasetId.isBlank() || symbol.isBlank() || requestId.isBlank())
             return blocked("Select an exact model, dataset and bounded research question.")
-        val request = AiExecutionRequest(
+        val request = buildRequest(symbol, timeframe, model, goal, requestId)
+        val response = execute(request)
+        if (response.status != AiExecutionStatus.OK || response.modelId != model ||
+            response.requestId != requestId || response.taskKind != request.taskKind ||
+            response.fallbackChain.isNotEmpty() || response.auditId.isBlank())
+            return blocked("Selected AI model did not return a matching successful response: " + response.status.name)
+        if (!response.privacyApplied.dataCollectionDenyApplied || !response.privacyApplied.zdrApplied ||
+            !response.privacyApplied.verifiedEndpointSupport) return blocked("Requested privacy could not be verified.")
+        val raw = response.structuredJson ?: response.content ?: return blocked("No structured proposal.")
+        return parseDraft(datasetId, symbol, timeframe, model, response.auditId, raw)
+    }
+
+    internal fun buildRequest(symbol: String, timeframe: Timeframe, model: String, goal: String, requestId: String) =
+        AiExecutionRequest(
             requestId = requestId, taskKind = AiTaskKind.QUANT_RESEARCH_SUPPORT,
             messages = listOf(AiMessage("system", """
                 Propose one untested long-only OHLC research recipe as JSON with exactly the nine schema fields.
@@ -112,14 +125,10 @@ object QxAiDiscovery {
             privacy = PrivacyPolicy(dataCollectionDeny = true, zeroDataRetention = true, allowFallbacks = false),
             timeoutMs = 30_000L, modelOverride = model,
         )
-        val response = execute(request)
-        if (response.status != AiExecutionStatus.OK || response.modelId != model ||
-            response.requestId != requestId || response.taskKind != request.taskKind ||
-            response.fallbackChain.isNotEmpty() || response.auditId.isBlank())
-            return blocked("Selected AI model did not return a matching successful response: " + response.status.name)
-        if (!response.privacyApplied.dataCollectionDenyApplied || !response.privacyApplied.zdrApplied ||
-            !response.privacyApplied.verifiedEndpointSupport) return blocked("Requested privacy could not be verified.")
-        val raw = response.structuredJson ?: response.content ?: return blocked("No structured proposal.")
+
+    internal fun parseDraft(datasetId: String, symbol: String, timeframe: Timeframe,
+                            model: String, auditId: String, raw: String): QxDiscoveryResult {
+        fun blocked(reason: String) = QxDiscoveryResult.Blocked(reason)
         if (raw.length > 4000) return blocked("Proposal exceeds size limit.")
         val recipe = runCatching {
             val obj = json.parseToJsonElement(raw) as? JsonObject ?: error("Expected object")
@@ -134,9 +143,11 @@ object QxAiDiscovery {
         val errors = recipe.errors()
         if (errors.isNotEmpty()) return blocked(errors.joinToString("; "))
         // New proposals only: a near-identical decimal (1.5 vs 1.50001) must not count as a novel recipe.
-        if (!onGrid(recipe.atrMultiple) || !onGrid(recipe.targetR))
+        if (!onGrid(recipe.atrMultiple) || !onGrid(recipe.targetR) ||
+            recipe.atrMultiple != kotlin.math.round(recipe.atrMultiple * 10) / 10 ||
+            recipe.targetR != kotlin.math.round(recipe.targetR * 10) / 10)
             return blocked("atrMultiple and targetR must be multiples of 0.1.")
-        return QxDiscoveryResult.Proposed(QxAiDraft(datasetId, symbol, timeframe, model, response.auditId, recipe))
+        return QxDiscoveryResult.Proposed(QxAiDraft(datasetId, symbol, timeframe, model, auditId, recipe))
     }
 }
 

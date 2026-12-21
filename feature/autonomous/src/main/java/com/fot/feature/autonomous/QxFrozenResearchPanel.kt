@@ -45,7 +45,7 @@ internal fun QxFrozenResearchPanel(controller: AutonomousController) {
     var catalogFilter by remember { mutableStateOf("") }
     var catalogMessage by remember { mutableStateOf("") }
     val catalogClient = remember { QxPublicModelCatalog() }
-    var aiDraft by remember { mutableStateOf<QxAiDraft?>(null) }
+    var aiDraft by remember(selected) { mutableStateOf<QxAiDraft?>(null) }
     var batchId by remember { mutableStateOf("") }
     var batchIds by remember { mutableStateOf<List<String>>(emptyList()) }
     var batch by remember { mutableStateOf<QxDiscoveryBatch?>(null) }
@@ -66,7 +66,7 @@ internal fun QxFrozenResearchPanel(controller: AutonomousController) {
                     enabled = !running, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL)
             }
             FotNotice("Optional AI discovery sends the instrument, timeframe and your research question to the configured AI gateway; no candles are sent. Drafts are untested.", tone = colors.info)
-            FotNotice("Public OpenRouter model metadata only. Refresh sends no credentials, research question or market data. Actual AI generation still uses the configured gateway; catalog availability does not establish access, endpoint privacy or a spending limit.", tone = colors.info)
+            FotNotice("Public OpenRouter model metadata only. Refresh sends no credentials, research question or market data. Choose the gateway or review a separate direct request below. The public catalog cannot confirm access or prices for your account.", tone = colors.info)
             FotButton("Refresh public model catalog", onClick = {
                 if (!running) {
                     running = true
@@ -109,7 +109,11 @@ internal fun QxFrozenResearchPanel(controller: AutonomousController) {
             }
             FotTextField(model, { model = it; aiDraft = null }, "Exact AI model ID", enabled = !running)
             FotTextField(goal, { goal = it; aiDraft = null }, "Research question (8–1000 characters)", enabled = !running)
-            FotButton("Generate AI strategy draft", onClick = {
+            key(selected, model, goal) {
+                QxDirectResearch(controller, selected, model, goal, running,
+                    setRunning = { running = it }, setDraft = { aiDraft = it; status = "" })
+            }
+            FotButton("Generate via gateway", onClick = {
                 val selection = selected
                 if (!running && selection != null) {
                     val m = model.trim()
@@ -215,7 +219,7 @@ internal fun QxFrozenResearchPanel(controller: AutonomousController) {
             }, enabled = !running && planId.isNotBlank(), loading = running,
                 variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, modifier = Modifier.fillMaxWidth(),
                 testTag = "qx_run_frozen_plan")
-            FotNotice("Autonomous batch: reuse the bounds and costs above. Up to 3 AI requests, including rejected or duplicate proposals. Prior recipe parameters and development outcome labels from this and matching earlier batches may be sent to the configured model; no raw candles. COMPLETE means the protocol ended, not that the strategy passed. No final-holdout access or automatic promotion.", tone = colors.info)
+            FotNotice("Gateway-only autonomous batch: reuse the bounds and costs above. Up to 3 AI requests, including rejected or duplicate proposals. Prior recipe parameters and development outcome labels from this and matching earlier batches may be sent to the configured model; no raw candles. COMPLETE means the protocol ended, not that the strategy passed. No final-holdout access or automatic promotion.", tone = colors.info)
             FotTextField(attemptLimit, { attemptLimit = it }, "Maximum AI attempts (1–3)", enabled = !running)
             FotButton("Freeze autonomous batch", onClick = {
                 val selection = selected

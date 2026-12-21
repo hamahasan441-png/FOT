@@ -145,7 +145,7 @@ internal fun ResearchDataDestination(controller: AutonomousController, runAction
                 onValueChange = { gatewayUrl = it },
                 label = "Gateway base URL (HTTPS required; loopback HTTP only for local tests)",
                 placeholder = "Gateway base URL (HTTPS for remote hosts)",
-                supportingText = "Only the URL is persisted. Never paste an OpenRouter API key into the app.",
+                supportingText = "Only the URL is persisted. Never paste a provider key in the gateway fields. For direct research use QX Settings.",
                 testTag = "p23_gateway_url_input",
             )
             FotTextField(

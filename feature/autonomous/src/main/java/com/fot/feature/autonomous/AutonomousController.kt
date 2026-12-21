@@ -571,6 +571,13 @@ class AutonomousController(
         )
     }
 
+    internal fun directIdea(selection: DatasetSource.Catalog, model: String, goal: String): com.fot.core.p23.qx.QxDirectIdea? {
+        val manifest = datasetCatalog?.get(selection.datasetId) ?: return null
+        val timeframe = manifest.resolution.timeframe ?: return null
+        if (manifest.isSynthetic || manifest.licence.name == "UNKNOWN") return null
+        return com.fot.core.p23.qx.QxDirectIdea(selection.datasetId, manifest.instrument, timeframe, model, goal)
+    }
+
     fun proposeQxDraft(selection: DatasetSource.Catalog, model: String, goal: String): com.fot.core.p23.qx.QxDiscoveryResult {
         val manifest = datasetCatalog?.get(selection.datasetId)
             ?: return com.fot.core.p23.qx.QxDiscoveryResult.Blocked("Catalog dataset unavailable.")
