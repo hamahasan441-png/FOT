@@ -1,6 +1,7 @@
 package com.fot.core.p23.qx
 
 import com.fot.core.autonomous.ai.RiskState
+import com.fot.core.autonomous.data.DatasetFingerprint
 import com.fot.core.model.Direction
 import kotlinx.serialization.Serializable
 
@@ -58,6 +59,25 @@ object QxMasterCoordinator {
             request.expectedVisibleFingerprint?.let { it != report.visibleFingerprint } == true ||
             byRole[QxBrainRegistry.DATA]?.status != QxRoleStatus.AVAILABLE))
             issues += "Data integrity evidence is missing or inconsistent."
+        // Do not trust a fingerprint merely because every result repeats it.
+        // Recompute the same bounded closed prefix from the request itself.
+        if (report.verdict != QxVerdict.NO_DATA) {
+            val step = request.timeframe.minutes * 60_000L
+            if (request.asOfMs < step || request.candles.size > QxAnalysisEngine.MAX_INPUT_BARS) {
+                issues += "Analysis input is outside supported bounds."
+            } else {
+                val visible = request.candles.filter { it.openTimeEpochMs <= request.asOfMs - step }
+                if (visible.size !in 6..QxAnalysisEngine.MAX_VISIBLE_BARS) {
+                    issues += "Closed input window is outside supported bounds."
+                } else {
+                    val closed = if (request.source.volumeAvailable) visible else visible.map { it.copy(volume = 0.0) }
+                    val actual = DatasetFingerprint.v2(closed, request.timeframe.minutes, request.source.volumeAvailable)
+                    if (actual != report.visibleFingerprint || closed.size != report.visibleBars ||
+                        closed.last().openTimeEpochMs + step != report.lastClosedAtMs)
+                        issues += "Report fingerprint, bar count or final closed time does not match request."
+                }
+            }
+        }
         if (report.verdict != QxVerdict.NO_DATA && request.source.kind == QxSourceKind.UNVERIFIED_LIVE)
             issues += "Unverified live input cannot produce an accepted analysis."
         val candidate = report.verdict == QxVerdict.BUY_CANDIDATE || report.verdict == QxVerdict.SELL_CANDIDATE
