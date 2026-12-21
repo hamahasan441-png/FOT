@@ -102,6 +102,8 @@ data class ResearchProtocolSpec(
     /** Custom signal model for every variant (null = each variant's DSL); recorded by class name. */
     val signalModel: SignalModel? = null,
     val minBars: Int = 300,
+    /** Optional exact fingerprint of the selected research range. Legacy specs keep their original hash. */
+    val expectedDatasetFingerprint: String? = null,
 ) {
     val allVariants: List<WalkForwardVariant>
         get() = if (variants.any { it.definition.id == strategy.id && it.definition.version == strategy.version }) variants
@@ -123,7 +125,7 @@ data class ResearchProtocolSpec(
             generatedAtMs,
             signalModel?.let { it::class.java.name } ?: "dsl",
             minBars,
-        ).joinToString("\n"),
+        ).let { parts -> expectedDatasetFingerprint?.let { parts + "expectedDatasetFingerprint=$it" } ?: parts }.joinToString("\n"),
     )
 
     companion object {
@@ -329,6 +331,10 @@ class ResearchProtocol(
             is DatasetResolveResult.Resolved -> r.dataset
         }
         val p = resolved.provenance
+        if (c.spec.expectedDatasetFingerprint != null && p.fingerprint != c.spec.expectedDatasetFingerprint) {
+            return StepResult(ProtocolStepStatus.STOPPED, listOf(p.datasetId), listOf(p.fingerprint),
+                "DATASET_FINGERPRINT_MISMATCH: selected research data changed; do not resume or execute this frozen specification.")
+        }
         val have = capabilitiesOf(c.spec.dataset)
         val missing = c.spec.requiredCapabilities - have
         if (missing.isNotEmpty()) {
