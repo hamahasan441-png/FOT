@@ -117,7 +117,14 @@ jobs:
         id: build_apks
         run: |
           df -h
-          ./gradlew :app:assembleDebug :app:assembleBenchmark :benchmark:assembleBenchmark :spike:chartbench:assembleDebug --continue --stacktrace --console=plain
+          free -h
+          # Packaging previously exhausted the 1536 MiB Gradle heap.
+          # CI-only override; retain all APK targets and fail if any target fails.
+          ./gradlew --stop
+          ./gradlew -Dorg.gradle.jvmargs="-Xmx4096m -XX:MaxMetaspaceSize=1024m -Dfile.encoding=UTF-8" --max-workers=1 :app:assembleDebug :app:assembleBenchmark :benchmark:assembleBenchmark :spike:chartbench:assembleDebug --continue --stacktrace --console=plain
+      - name: Release packaging daemon memory
+        if: ${{ !cancelled() && (steps.build_apks.outcome == 'success' || steps.build_apks.outcome == 'failure') }}
+        run: ./gradlew --stop
 
       - name: APK packaging diagnostics (on build failure)
         if: ${{ !cancelled() && steps.build_apks.outcome == 'failure' }}
