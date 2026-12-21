@@ -28,7 +28,7 @@ class QxHistoricalMarketEvidenceTest {
         return ResolvedDataset(series, provenance)
     }
 
-    @Test fun historicalSelectionProducesBoundedFingerprintAndEightResults() {
+    @Test fun historicalSelectionProducesBoundedFingerprintAndNineResults() {
         val d = dataset(4200)
         val input = QxHistoricalInput.prepare(selected, d) as QxDatasetInput.Ready
         assertEquals(4200, input.parentBars)
@@ -39,7 +39,7 @@ class QxHistoricalMarketEvidenceTest {
         val report = QxAnalysisEngine.analyze(input.request)
         assertEquals(QxVerdict.RESEARCH_ONLY, report.verdict)
         assertEquals(input.request.expectedVisibleFingerprint, report.visibleFingerprint)
-        assertEquals(setOf("B00","B01","B02","B03","B05","B07","B56","B64"), report.results.map { it.roleId }.toSet())
+        assertEquals(setOf("B00","B01","B02","B03","B05","B07","B09","B56","B64"), report.results.map { it.roleId }.toSet())
         assertFalse(report.orderExecutionAuthorized)
         assertFalse(report.providerVerified)
     }
@@ -72,8 +72,8 @@ class QxHistoricalMarketEvidenceTest {
         val input = QxHistoricalInput.prepare(selected, dataset()) as QxDatasetInput.Ready
         val report = QxAnalysisEngine.analyze(input.request.copy(expectedVisibleFingerprint = "bad"))
         assertEquals(QxVerdict.NO_DATA, report.verdict)
-        assertEquals(8, report.results.size)
-        assertTrue(report.results.filter { it.roleId in setOf("B03","B05","B07") }.all { it.status == QxRoleStatus.UNAVAILABLE })
+        assertEquals(9, report.results.size)
+        assertTrue(report.results.filter { it.roleId in setOf("B03","B05","B07","B09") }.all { it.status == QxRoleStatus.UNAVAILABLE })
     }
 
     @Test fun gapIsNotSilentlyRepaired() {
