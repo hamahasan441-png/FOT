@@ -27,6 +27,18 @@ class QxResearchBridgeTest {
         AssetClass.METAL, ExecutionCosts(spreadTicks = 2.0, tickSize = 0.01, slippagePct = 0.01),
         reservedFromMs = start + 800 * step, frozenAtMs = start + 901 * step)
 
+    @Test fun timeExitIsFrozenAndCannotSilentlyChangeOnResume() {
+        val b = bridge()
+        fun spec(bars: Int?) = (b.prepare(request().copy(maxHoldingBars = bars)) as QxResearchPreparation.Ready).spec
+        val legacy = spec(null)
+        val bounded = spec(12)
+        assertEquals(12, bounded.maxHoldingBars)
+        assertNotEquals(legacy.hash(), bounded.hash())
+        assertNotEquals(bounded.hash(), spec(13).hash())
+        assertEquals(legacy.hash(), bounded.copy(maxHoldingBars = null).hash())
+        assertTrue(b.prepare(request().copy(maxHoldingBars = 0)) is QxResearchPreparation.Blocked)
+    }
+
     @Test fun freezesTwoExistingStrategiesOnExplicitDevelopmentWindow() {
         val r = request()
         val a = bridge().prepare(r) as QxResearchPreparation.Ready

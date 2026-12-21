@@ -1,5 +1,6 @@
 package com.fot.core.p23.qx
 
+import kotlinx.serialization.json.*
 import okhttp3.Call
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -25,6 +26,7 @@ internal class QxOpenRouterHttp(client: OkHttpClient = sharedClient) : QxDirectH
         .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false).build()
     companion object {
         private const val ZDR = "https://openrouter.ai/api/v1/endpoints/zdr"
+        private const val KEY_INFO = "https://openrouter.ai/api/v1/key"
         private const val CHAT = "https://openrouter.ai/api/v1/chat/completions"
         private val sharedClient = OkHttpClient.Builder()
             .connectTimeout(10, TimeUnit.SECONDS).callTimeout(30, TimeUnit.SECONDS).build()
@@ -62,6 +64,27 @@ internal class QxOpenRouterHttp(client: OkHttpClient = sharedClient) : QxDirectH
         return QxDirectRequestContract.routes(read(ZDR), model, canonical)
     }
 
+    fun checkSavedKey(key: ByteArray): QxKeyStatus {
+        return try {
+            require(key.size in 16..512 && key.all { it.toInt() in 33..126 })
+            val request = Request.Builder().url(KEY_INFO).get()
+                .header("Accept", "application/json").header("Cache-Control", "no-store")
+                .header("Authorization", "Bearer " + String(key, Charsets.US_ASCII)).build()
+            val root = Json.parseToJsonElement(exchange(request, 32_768L)).jsonObject
+            val data = root["data"] as? JsonObject
+            val tier = data?.get("is_free_tier")
+            if ("error" !in root && (tier == JsonPrimitive(false) || tier == JsonPrimitive(true)))
+                QxKeyStatus.ACCEPTED else QxKeyStatus.UNAVAILABLE
+        } catch (e: QxHttpFailure) {
+            when (e.status) {
+                401, 403 -> QxKeyStatus.DENIED
+                429 -> QxKeyStatus.RATE_LIMITED
+                else -> QxKeyStatus.UNAVAILABLE
+            }
+        } catch (_: Exception) { QxKeyStatus.UNAVAILABLE }
+        finally { key.fill(0) }
+    }
+
     override fun complete(key: ByteArray, payload: String): String {
         val body = object : RequestBody() {
             override fun contentType() = "application/json; charset=utf-8".toMediaType()
@@ -72,3 +95,8 @@ internal class QxOpenRouterHttp(client: OkHttpClient = sharedClient) : QxDirectH
             .header("Authorization", "Bearer " + String(key, Charsets.US_ASCII)).build(), 262_144L)
     }
 }
+
+enum class QxKeyStatus { ACCEPTED, DENIED, RATE_LIMITED, UNAVAILABLE }
+
+/** Consumes and clears the credential bytes. Only call after the user selects the key check. */
+fun checkQxSavedKey(key: ByteArray): QxKeyStatus = QxOpenRouterHttp().checkSavedKey(key)

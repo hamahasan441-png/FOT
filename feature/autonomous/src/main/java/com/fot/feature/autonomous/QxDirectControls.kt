@@ -72,6 +72,28 @@ internal fun QxDirectSettings() {
             }
             FotButton("Save or replace key", onClick = { manage(false) }, enabled = !busy && password.length in 16..512,
                 variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "qx_key_save")
+            FotButton("Check saved key with OpenRouter", onClick = {
+                if (busy) return@FotButton
+                busy = true
+                message = "Checking the stored credential…"
+                scope.launch {
+                    try {
+                        message = withContext(Dispatchers.IO) {
+                            val key = QxCredentialVault(context).read()
+                                ?: return@withContext "No readable key. Save your personal key first."
+                            when (checkQxSavedKey(key)) {
+                                QxKeyStatus.ACCEPTED -> "OpenRouter accepted the stored key. No model request was sent."
+                                QxKeyStatus.DENIED -> "OpenRouter denied access for this key."
+                                QxKeyStatus.RATE_LIMITED -> "OpenRouter limited the check. Try again later."
+                                QxKeyStatus.UNAVAILABLE -> "Key status unavailable."
+                            }
+                        }
+                    } catch (e: CancellationException) { throw e }
+                    catch (_: Exception) { message = "Key status unavailable." }
+                    finally { busy = false }
+                }
+            }, enabled = !busy && password.isEmpty(), variant = FotButtonVariant.SECONDARY,
+                size = FotButtonSize.SMALL, testTag = "qx_key_check")
             FotButton("Remove stored key", onClick = { manage(true) }, enabled = !busy,
                 variant = FotButtonVariant.DESTRUCTIVE, size = FotButtonSize.SMALL, testTag = "qx_key_remove")
             if (message.isNotBlank()) FotNotice(message, tone = colors.info)

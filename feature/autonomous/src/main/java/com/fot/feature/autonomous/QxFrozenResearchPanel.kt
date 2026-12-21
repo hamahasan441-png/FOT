@@ -32,6 +32,7 @@ internal fun QxFrozenResearchPanel(controller: AutonomousController) {
     var spread by remember { mutableStateOf("") }
     var slippage by remember { mutableStateOf("") }
     var fee by remember { mutableStateOf("") }
+    var holding by remember { mutableStateOf("") }
     var planId by remember { mutableStateOf("") }
     var ids by remember { mutableStateOf<List<String>>(emptyList()) }
     var status by remember { mutableStateOf("") }
@@ -146,6 +147,7 @@ internal fun QxFrozenResearchPanel(controller: AutonomousController) {
             FotTextField(from, { from = it }, "Development start (UTC ms)", enabled = !running)
             FotTextField(to, { to = it }, "Last development bar open (UTC ms)", enabled = !running)
             FotTextField(reserved, { reserved = it }, "Reserved start (UTC ms)", enabled = !running)
+            FotTextField(holding, { holding = it.take(3) }, "Optional time exit in bars (1–60)", enabled = !running)
             FotTextField(tick, { tick = it }, "Tick size", enabled = !running)
             FotTextField(spread, { spread = it }, "Spread (ticks)", enabled = !running)
             FotTextField(slippage, { slippage = it }, "Slippage (%)", enabled = !running)
@@ -162,8 +164,12 @@ internal fun QxFrozenResearchPanel(controller: AutonomousController) {
                     val sp = spread.toDoubleOrNull()
                     val sl = slippage.toDoubleOrNull()
                     val cm = fee.toDoubleOrNull()
+                    val horizon = holding.toIntOrNull()
+                    val invalidHorizon = holding.isNotBlank() && (horizon == null || horizon !in 1..60)
                     if (chosenDraft != null && chosenDraft.datasetId != selection.datasetId) {
                         status = "AI draft belongs to another dataset; discard or regenerate."
+                    } else if (invalidHorizon) {
+                        status = "Time exit must be 1–60 bars."
                     } else if (f == null || t == null || h == null || ts == null || sp == null || sl == null || cm == null) {
                         status = "Enter all bounds and cost assumptions."
                     } else {
@@ -176,7 +182,7 @@ internal fun QxFrozenResearchPanel(controller: AutonomousController) {
                                     controller.freezeQxPlan(QxResearchRequest(
                                         selection.copy(fromMs = f, toMs = t), chosen, manifest.assetClass,
                                         ExecutionCosts(tickSize = ts, spreadTicks = sp, slippagePct = sl, commissionPerTrade = cm),
-                                        h, System.currentTimeMillis(), aiDraft = chosenDraft))
+                                        h, System.currentTimeMillis(), aiDraft = chosenDraft, maxHoldingBars = horizon))
                                 }
                                 when (result) {
                                     is QxPlanResult.Saved -> { planId = result.plan.specHash; status = "Frozen plan saved." }
@@ -230,11 +236,13 @@ internal fun QxFrozenResearchPanel(controller: AutonomousController) {
                 val sp = spread.toDoubleOrNull()
                 val sl = slippage.toDoubleOrNull()
                 val cm = fee.toDoubleOrNull()
+                val horizon = holding.toIntOrNull()
+                val invalidHorizon = holding.isNotBlank() && (horizon == null || horizon !in 1..60)
                 val limit = attemptLimit.toIntOrNull()
                 val m = model.trim()
                 val q = goal.trim()
                 val chosen = idea
-                if (selection == null || f == null || t == null || h == null || ts == null ||
+                if (invalidHorizon || selection == null || f == null || t == null || h == null || ts == null ||
                     sp == null || sl == null || cm == null || limit == null || limit !in 1..3 ||
                     m.isBlank() || q.length !in 8..600) {
                     status = "Select dataset, bounds, costs, model, research question (8–600 characters) and 1–3 attempts."
@@ -247,7 +255,7 @@ internal fun QxFrozenResearchPanel(controller: AutonomousController) {
                                 val manifest = checkNotNull(controller.datasetCatalog?.get(selection.datasetId))
                                 controller.createQxBatch(QxResearchRequest(selection.copy(fromMs = f, toMs = t),
                                     chosen, manifest.assetClass, ExecutionCosts(tickSize = ts, spreadTicks = sp,
-                                        slippagePct = sl, commissionPerTrade = cm), h, System.currentTimeMillis()),
+                                        slippagePct = sl, commissionPerTrade = cm), h, System.currentTimeMillis(), maxHoldingBars = horizon),
                                     m, q, limit)
                             }
                             when (result) {

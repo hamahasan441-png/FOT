@@ -40,6 +40,26 @@ class QxOpenRouterHttpTest {
         assertTrue(seen.last().body!!.isOneShot())
     }
 
+    @Test fun keyInspectionIsBoundedAndDiscardsBothCredentialAndProviderDetails() {
+        fun check(code: Int, body: String, expected: QxKeyStatus) {
+            val secret = ByteArray(32) { 70 }
+            val client = transport(code) { body }
+            assertEquals(expected, client.checkSavedKey(secret))
+            assertTrue(secret.all { it.toInt() == 0 })
+            val req = seen.last()
+            assertEquals("GET", req.method)
+            assertEquals("/api/v1/key", req.url.encodedPath)
+            assertEquals("openrouter.ai", req.url.host)
+            assertNull(req.body)
+            assertEquals("Bearer " + "F".repeat(32), req.header("Authorization"))
+        }
+        check(200, """{"data":{"is_free_tier":false,"label":"private"}}""", QxKeyStatus.ACCEPTED)
+        check(200, """{"data":{"is_free_tier":"true"}}""", QxKeyStatus.UNAVAILABLE)
+        check(200, "x".repeat(32769), QxKeyStatus.UNAVAILABLE)
+        check(401, "private provider message", QxKeyStatus.DENIED)
+        check(429, "private provider message", QxKeyStatus.RATE_LIMITED)
+    }
+
     @Test fun cancellationOversizeAndRedirectDoNotYieldContent() {
         val key = ByteArray(32) { 65 }
         val cancelled = transport { "{}" }

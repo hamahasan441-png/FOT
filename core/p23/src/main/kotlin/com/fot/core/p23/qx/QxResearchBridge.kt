@@ -34,6 +34,7 @@ data class QxResearchRequest(
     val frozenAtMs: Long,
     val seed: Long = 20261221L,
     val aiDraft: QxAiDraft? = null,
+    val maxHoldingBars: Int? = null,
 )
 
 sealed interface QxResearchPreparation {
@@ -65,6 +66,8 @@ class QxResearchBridge(private val resolver: DatasetSourceResolver) {
             return blocked("Invalid development range, reserved boundary or freeze time.")
         }
         if (request.assetClass == AssetClass.UNKNOWN) return blocked("Select the instrument asset class.")
+        if (request.maxHoldingBars != null && request.maxHoldingBars !in 1..60)
+            return blocked("Holding horizon must be 1–60 closed bars.")
         val costs = request.costs
         if (costs.spreadTicks == 0.0 && costs.slippagePct == 0.0 &&
             costs.commissionPerTrade == 0.0 && costs.commissionPerUnit == 0.0 && costs.swapPerBar == 0.0) {
@@ -151,7 +154,7 @@ class QxResearchBridge(private val resolver: DatasetSourceResolver) {
             strategy = candidate, variants = listOf(WalkForwardVariant("baseline", base),
                 WalkForwardVariant("candidate", candidate)),
             splitPlan = config, costs = costs, seed = request.seed, assetClass = request.assetClass,
-            generatedAtMs = request.frozenAtMs, minBars = MIN_BARS, expectedDatasetFingerprint = fingerprint)
+            maxHoldingBars = request.maxHoldingBars, generatedAtMs = request.frozenAtMs, minBars = MIN_BARS, expectedDatasetFingerprint = fingerprint)
         return QxResearchPreparation.Ready(spec, fingerprint, bars.size, request.reservedFromMs)
     }
 
