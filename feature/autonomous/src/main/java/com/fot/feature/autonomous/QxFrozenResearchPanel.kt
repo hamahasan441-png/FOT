@@ -164,8 +164,8 @@ internal fun QxFrozenResearchPanel(controller: AutonomousController) {
                     val sp = spread.toDoubleOrNull()
                     val sl = slippage.toDoubleOrNull()
                     val cm = fee.toDoubleOrNull()
-                val horizon = holding.toIntOrNull()
-                val invalidHorizon = holding.isNotBlank() && (horizon == null || horizon !in 1..60)
+                    val horizon = holding.toIntOrNull()
+                    val invalidHorizon = holding.isNotBlank() && (horizon == null || horizon !in 1..60)
                     if (chosenDraft != null && chosenDraft.datasetId != selection.datasetId) {
                         status = "AI draft belongs to another dataset; discard or regenerate."
                     } else if (invalidHorizon) {

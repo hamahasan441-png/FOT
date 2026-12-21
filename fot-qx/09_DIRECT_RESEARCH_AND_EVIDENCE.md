@@ -26,3 +26,9 @@ References for integration review include [routing preferences](https://openrout
 | 19–20 QA and delivery | QxDirectSessionTest and QxOpenRouterHttpTest use fakes without DNS. MarketObserverTest, QxHistoricalMarketEvidenceTest, QxResearchBridgeTest and QxMasterCoordinatorTest cover regressions. Use Android CI for compilation, unit tests and packaging. | Independent review, real data, signed release and device tests are separate gates. |
 
 14 of 67 registry roles have core adapters in this change. A connected adapter can still report unavailable when evidence is missing. The other 53 retain their original unconnected status. No release or profitability claim.
+
+## Vibe-Trading planning in QX
+
+The [upstream strategy workflow](https://github.com/HKUDS/Vibe-Trading/blob/main/agent/src/skills/strategy-generate/SKILL.md) informs the sequence from an idea to a testable result. FOT implements this sequence with its own Android components. The shared QX draft request asks the selected model for a closed-bar premise, a competing explanation and a baseline outcome that would weaken it. The user can inspect the hypothesis and alternative in Frozen research before saving a plan. These are instructions to the model. The local schema checks shape and bounds and cannot establish the scientific quality of free text.
+
+The local plan binds the catalog data, date range, cost assumptions and optional time exit. Where eligible, the protocol records a paired development comparison and links the dossier to the frozen specification. A failed or inconclusive result remains visible. This integration does not install the upstream runtime or add a provider. Full natural-language task planning, a sealed final holdout and real-device acceptance are still open.
