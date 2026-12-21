@@ -38,6 +38,9 @@ internal fun QxFrozenResearchPanel(controller: AutonomousController) {
     var cancellation by remember { mutableStateOf<OptimizationCancellation?>(null) }
     DisposableEffect(Unit) { onDispose { cancellation?.cancel() } }
     val selected = controller.selectedDataset as? DatasetSource.Catalog
+    var model by remember { mutableStateOf("") }
+    var goal by remember { mutableStateOf("") }
+    var aiDraft by remember { mutableStateOf<QxAiDraft?>(null) }
     FotPanelSection("QX · Frozen research", trailing = "DEVELOPMENT ONLY") {
         FotButton(if (expanded) "Hide research controls" else "Open research controls", onClick = {
             expanded = !expanded
@@ -47,8 +50,41 @@ internal fun QxFrozenResearchPanel(controller: AutonomousController) {
             FotNotice("Choose a historical catalog dataset in Research & Data. Freeze explicit UTC epoch-millisecond bounds and assumed costs. The reserved range is excluded, not certified unseen. No profit guarantee.", tone = colors.info)
             FotKeyValueRow("Dataset", selected?.datasetId ?: "No catalog selection", mono = false)
             QxResearchIdea.entries.forEach { option ->
-                FotButton((if (idea == option) "Selected: " else "") + option.name, onClick = { idea = option },
+                FotButton((if (aiDraft == null && idea == option) "Selected: " else "") + option.name, onClick = { idea = option; aiDraft = null },
                     enabled = !running, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL)
+            }
+            FotNotice("Optional AI discovery sends the instrument, timeframe and your research question to the configured AI gateway; no candles are sent. Drafts are untested.", tone = colors.info)
+            FotTextField(model, { model = it; aiDraft = null }, "Exact AI model ID", enabled = !running)
+            FotTextField(goal, { goal = it; aiDraft = null }, "Research question (8–1000 characters)", enabled = !running)
+            FotButton("Generate AI strategy draft", onClick = {
+                val selection = selected
+                if (!running && selection != null) {
+                    val m = model.trim()
+                    val g = goal.trim()
+                    running = true
+                    aiDraft = null
+                    status = "Requesting an advisory strategy recipe."
+                    scope.launch {
+                        try {
+                            when (val result = withContext(Dispatchers.IO) { controller.proposeQxDraft(selection, m, g) }) {
+                                is QxDiscoveryResult.Proposed -> { aiDraft = result.draft; status = "Draft received; freeze before testing." }
+                                is QxDiscoveryResult.Blocked -> status = result.reason
+                            }
+                        } catch (e: CancellationException) { throw e }
+                        catch (_: Exception) { status = "AI proposal failed; no draft accepted." }
+                        finally { running = false }
+                    }
+                }
+            }, enabled = !running && selected != null && model.isNotBlank() && goal.trim().length in 8..1000,
+                variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "qx_generate_ai_recipe")
+            aiDraft?.let { draft ->
+                FotKeyValueRow("AI candidate", draft.recipe.family.name)
+                FotKeyValueRow("Model", draft.modelId, mono = false)
+                FotKeyValueRow("Parameters", "EMA ${draft.recipe.fastPeriod}/${draft.recipe.slowPeriod}; RSI ${draft.recipe.rsiPeriod}/${draft.recipe.rsiThreshold}; ATR ${draft.recipe.atrMultiple}; target ${draft.recipe.targetR}R", mono = false)
+                FotNotice(draft.recipe.hypothesis, tone = colors.info)
+                FotNotice("Alternative: " + draft.recipe.alternative, tone = colors.warning)
+                FotButton("Discard AI draft", onClick = { aiDraft = null }, enabled = !running,
+                    variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL)
             }
             FotTextField(from, { from = it }, "Development start (UTC ms)", enabled = !running)
             FotTextField(to, { to = it }, "Last development bar open (UTC ms)", enabled = !running)
@@ -61,6 +97,7 @@ internal fun QxFrozenResearchPanel(controller: AutonomousController) {
                 val selection = selected
                 if (!running && selection != null) {
                     val chosen = idea
+                    val chosenDraft = aiDraft
                     val f = from.toLongOrNull()
                     val t = to.toLongOrNull()
                     val h = reserved.toLongOrNull()
@@ -68,7 +105,9 @@ internal fun QxFrozenResearchPanel(controller: AutonomousController) {
                     val sp = spread.toDoubleOrNull()
                     val sl = slippage.toDoubleOrNull()
                     val cm = fee.toDoubleOrNull()
-                    if (f == null || t == null || h == null || ts == null || sp == null || sl == null || cm == null) {
+                    if (chosenDraft != null && chosenDraft.datasetId != selection.datasetId) {
+                        status = "AI draft belongs to another dataset; discard or regenerate."
+                    } else if (f == null || t == null || h == null || ts == null || sp == null || sl == null || cm == null) {
                         status = "Enter all bounds and cost assumptions."
                     } else {
                         running = true
@@ -80,7 +119,7 @@ internal fun QxFrozenResearchPanel(controller: AutonomousController) {
                                     controller.freezeQxPlan(QxResearchRequest(
                                         selection.copy(fromMs = f, toMs = t), chosen, manifest.assetClass,
                                         ExecutionCosts(tickSize = ts, spreadTicks = sp, slippagePct = sl, commissionPerTrade = cm),
-                                        h, System.currentTimeMillis()))
+                                        h, System.currentTimeMillis(), aiDraft = chosenDraft))
                                 }
                                 when (result) {
                                     is QxPlanResult.Saved -> { planId = result.plan.specHash; status = "Frozen plan saved." }
