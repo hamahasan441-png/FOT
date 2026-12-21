@@ -114,10 +114,21 @@ jobs:
         run: go test ./...
 
       - name: Build app, benchmark and chart-spike APKs
-        run: ./gradlew :app:assembleDebug :app:assembleBenchmark :benchmark:assembleBenchmark :spike:chartbench:assembleDebug --console=plain
+        id: build_apks
+        run: |
+          df -h
+          ./gradlew :app:assembleDebug :app:assembleBenchmark :benchmark:assembleBenchmark :spike:chartbench:assembleDebug --continue --stacktrace --console=plain
+
+      - name: APK packaging diagnostics (on build failure)
+        if: ${{ !cancelled() && steps.build_apks.outcome == 'failure' }}
+        run: |
+          df -h
+          free -h
+          du -sh app/build benchmark/build spike/chartbench/build 2>/dev/null || true
 
       - name: Unit, Room migration, outbox, API, security, core engine and navigation tests (all modules)
-        run: ./gradlew testDebugUnitTest :core:autonomous:test :core:p23:test :services:gateway:test :core:common:test :core:model:test :core:charts:test :core:indicators:test :core:strategy:test :core:marketdata:test :core:intelligence:test :core:fixtures:test :core:network:test --continue --console=plain
+        if: ${{ !cancelled() && (steps.build_apks.outcome == 'success' || steps.build_apks.outcome == 'failure') }}
+        run: ./gradlew testDebugUnitTest :core:autonomous:test :core:p23:test :services:gateway:test :core:common:test :core:model:test :core:charts:test :core:indicators:test :core:strategy:test :core:marketdata:test :core:intelligence:test :core:fixtures:test :core:network:test --continue --stacktrace --console=plain
 
       - name: JVM chart-layer micro-benchmark (report-only, JVM — NOT ACCEPTANCE)
         run: ./gradlew :core:p23:chartLayerBenchmark --console=plain
