@@ -39,6 +39,8 @@ data class QxAnalysisRequest(
     val expectedVisibleFingerprint: String? = null,
     /** Explicit hypothetical trade for risk review. Never an executable order. */
     val hypotheticalPlan: RiskInput? = null,
+    /** Opt-in extended descriptive market evidence; never a trade authorization. */
+    val extendedMarketEvidence: Boolean = false,
 )
 
 @Serializable
