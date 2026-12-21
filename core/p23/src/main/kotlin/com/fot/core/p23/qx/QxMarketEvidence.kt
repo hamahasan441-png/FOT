@@ -70,7 +70,7 @@ internal object QxMarketEvidence {
                 it.timestampMs <= request.asOfMs
         }
         val temporal = result("B09", if (session == null) QxRoleStatus.UNAVAILABLE else QxRoleStatus.AVAILABLE,
-            observer.generatedBy, session?.evidence?.ifEmpty { listOf(session.ruleId) }
+            observer.generatedBy, session?.let { observation -> observation.evidence.ifEmpty { listOf(observation.ruleId) } }
                 ?: listOf("No confirmed UTC session observation."),
             limits = listOf("Fixed UTC session heuristic; not a DST-aware exchange calendar or seasonal forecast."))
         return listOf(snr, sweep, regimeResult, temporal)
