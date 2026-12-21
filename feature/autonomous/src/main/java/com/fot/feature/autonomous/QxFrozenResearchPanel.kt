@@ -169,7 +169,7 @@ internal fun QxFrozenResearchPanel(controller: AutonomousController) {
             }, enabled = !running && planId.isNotBlank(), loading = running,
                 variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, modifier = Modifier.fillMaxWidth(),
                 testTag = "qx_run_frozen_plan")
-            FotNotice("Autonomous batch: reuse the bounds and costs above. Up to 3 AI requests, including rejected or duplicate proposals. Prior recipe parameters and development outcome labels may be sent to the configured model; no raw candles. No final-holdout access or automatic promotion.", tone = colors.info)
+            FotNotice("Autonomous batch: reuse the bounds and costs above. Up to 3 AI requests, including rejected or duplicate proposals. Prior recipe parameters and development outcome labels from matching saved batches may be sent to the configured model; no raw candles. COMPLETE means the protocol ended, not that the strategy passed. No final-holdout access or automatic promotion.", tone = colors.info)
             FotTextField(attemptLimit, { attemptLimit = it }, "Maximum AI attempts (1–3)", enabled = !running)
             FotButton("Freeze autonomous batch", onClick = {
                 val selection = selected
