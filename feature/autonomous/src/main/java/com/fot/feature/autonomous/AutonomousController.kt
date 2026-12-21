@@ -525,6 +525,36 @@ class AutonomousController(
         }
     }
 
+    // QX uses the existing experiment, memory, strategy version and catalog stores.
+    private val qxBridge by lazy { com.fot.core.p23.qx.QxResearchBridge(datasetResolver()) }
+    private val qxPlanStore by lazy {
+        if (persist) com.fot.core.p23.qx.QxFrozenPlanStore(File(dir, "qx-frozen-plans"), qxBridge) else null
+    }
+    private val qxProtocol by lazy {
+        com.fot.core.p23.v4.protocol.ResearchProtocol(
+            experiments = experimentStore, memory = p23Facade.memoryStore,
+            runs = com.fot.core.p23.v4.protocol.ProtocolRunStore(if (persist) File(dir, "qx-protocol-runs.json") else null),
+            catalog = datasetCatalog,
+            ledger = com.fot.core.p23.agent.knowledge.KnowledgeLedger(p23Facade.memoryStore),
+            versions = versionStore,
+            trials = if (persist) com.fot.core.autonomous.stats.TrialRegistry(File(dir, "qx-trials/registry.jsonl")) else null,
+        )
+    }
+
+    fun qxFrozenPlanIds(): List<String> = qxPlanStore?.ids().orEmpty()
+
+    @Synchronized fun freezeQxPlan(request: com.fot.core.p23.qx.QxResearchRequest): com.fot.core.p23.qx.QxPlanResult =
+        qxPlanStore?.freeze(request) ?: com.fot.core.p23.qx.QxPlanResult.Blocked("Persistent research storage is not available.")
+
+    @Synchronized fun runQxFrozenPlan(id: String, options: com.fot.core.p23.v4.protocol.ProtocolRunOptions): com.fot.core.p23.v4.protocol.ResearchDossier {
+        val store = checkNotNull(qxPlanStore) { "Persistent research storage is not available." }
+        return when (val restored = store.restore(id)) {
+            is com.fot.core.p23.qx.QxPlanResult.Ready -> qxBridge.run(restored.prepared, qxProtocol, options)
+            is com.fot.core.p23.qx.QxPlanResult.Blocked -> error(restored.reason)
+            is com.fot.core.p23.qx.QxPlanResult.Saved -> error("Unexpected plan state.")
+        }
+    }
+
     private fun datasetResolver(): DatasetSourceResolver =
         DatasetSourceResolver(datasetCatalog?.let { com.fot.core.p23.marketdata.catalog.CatalogSeriesProvider(it) })
 

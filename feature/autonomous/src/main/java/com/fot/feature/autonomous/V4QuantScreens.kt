@@ -110,6 +110,7 @@ internal fun V4IntelligenceSections(controller: AutonomousController, runAction:
     Column(modifier = Modifier.fillMaxWidth().testTag("v4_intelligence_root"), verticalArrangement = Arrangement.spacedBy(2.dp)) {
 
         QxAnalysisPreviewPanel(controller)
+        QxFrozenResearchPanel(controller)
 
         // ---------------------------------------------------------------- 1. Agent Command Center
         FotPanelSection( style = FotPanelStyle.CARD,

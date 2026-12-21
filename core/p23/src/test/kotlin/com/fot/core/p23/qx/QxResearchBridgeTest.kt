@@ -1,0 +1,86 @@
+package com.fot.core.p23.qx
+
+import com.fot.core.autonomous.data.DatasetFingerprint
+import com.fot.core.autonomous.execution.*
+import com.fot.core.model.AssetClass
+import com.fot.core.model.Candle
+import com.fot.core.model.Timeframe
+import org.junit.Assert.*
+import org.junit.Test
+
+class QxResearchBridgeTest {
+    private val start = 1_800_000_000_000L
+    private val step = 300_000L
+    private val bars = (0 until 900).map { i ->
+        val price = 100.0 + i * 0.1
+        Candle(start + i * step, price, price + 1, price - 1, price + 0.2, 0.0)
+    }
+    private val source = DatasetSource.Catalog("fixture", start, start + 799 * step)
+    private fun bridge(synthetic: Boolean = false, licence: String = "TEST_FIXTURE") : QxResearchBridge {
+        val series = MarketSeries("XAUUSD", Timeframe.M5, bars, isSynthetic = synthetic,
+            volumeAvailable = false, datasetId = "fixture")
+        val p = DatasetProvenance("fixture", "Historical test fixture", 2,
+            DatasetFingerprint.v2(bars, 5, false), licence, synthetic)
+        return QxResearchBridge(DatasetSourceResolver(CatalogDatasetProvider { CatalogLoad.Found(series, p) }))
+    }
+    private fun request() = QxResearchRequest(source, QxResearchIdea.ATR_STOP_COMPARISON,
+        AssetClass.METAL, ExecutionCosts(spreadTicks = 2.0, tickSize = 0.01, slippagePct = 0.01),
+        reservedFromMs = start + 800 * step, frozenAtMs = start + 901 * step)
+
+    @Test fun freezesTwoExistingStrategiesOnExplicitDevelopmentWindow() {
+        val r = request()
+        val a = bridge().prepare(r) as QxResearchPreparation.Ready
+        val b = bridge().prepare(r) as QxResearchPreparation.Ready
+        assertEquals(800, a.developmentBars)
+        assertEquals(source, a.spec.dataset)
+        assertEquals(2, a.spec.allVariants.size)
+        assertEquals(a.datasetFingerprint, a.spec.expectedDatasetFingerprint)
+        assertEquals(DatasetFingerprint.v2(bars.take(800), 5, false), a.datasetFingerprint)
+        assertTrue(a.spec.hypothesis.frozenBeforeValidation)
+        assertEquals(a.spec.hash(), b.spec.hash())
+        val alternative = bridge().prepare(r.copy(idea = QxResearchIdea.STRUCTURE_MOMENTUM_COMPARISON)) as QxResearchPreparation.Ready
+        assertNotEquals(a.spec.hash(), alternative.spec.hash())
+        assertNotEquals(a.spec.strategy.id, alternative.spec.strategy.id)
+    }
+
+    @Test fun rejectsUnboundedOverlappingAndTooShortRanges() {
+        val r = request()
+        for (invalid in listOf(
+            r.copy(selection = source.copy(toMs = null)),
+            r.copy(reservedFromMs = start + 799 * step + 1),
+            r.copy(selection = source.copy(toMs = start + 100 * step)),
+            r.copy(assetClass = AssetClass.UNKNOWN),
+            r.copy(costs = ExecutionCosts(slippagePct = 0.0)),
+        )) assertTrue(bridge().prepare(invalid) is QxResearchPreparation.Blocked)
+    }
+
+    @Test fun missingSyntheticAndUnknownLicenceDoNotProduceResearchSpec() {
+        val missing = QxResearchBridge(DatasetSourceResolver(CatalogDatasetProvider { CatalogLoad.Missing }))
+        assertTrue(missing.prepare(request()) is QxResearchPreparation.Blocked)
+        assertTrue(bridge(synthetic = true).prepare(request()) is QxResearchPreparation.Blocked)
+        assertTrue(bridge(licence = "UNKNOWN").prepare(request()) is QxResearchPreparation.Blocked)
+    }
+
+    @Test fun frozenPlanSurvivesReopeningAndRejectsChangedSource() {
+        val dir = java.nio.file.Files.createTempDirectory("qx-frozen-test").toFile()
+        try {
+            val store = QxFrozenPlanStore(dir, bridge())
+            val saved = store.freeze(request()) as QxPlanResult.Saved
+            assertEquals(listOf(saved.plan.specHash), store.ids())
+            assertEquals(saved.plan, (store.freeze(request()) as QxPlanResult.Saved).plan)
+            val reopened = QxFrozenPlanStore(dir, bridge())
+            val restored = reopened.restore(saved.plan.specHash) as QxPlanResult.Ready
+            assertEquals(saved.plan.specHash, restored.prepared.spec.hash())
+            assertTrue(QxFrozenPlanStore(dir, bridge(licence = "UNKNOWN")).restore(saved.plan.specHash) is QxPlanResult.Blocked)
+            assertTrue(reopened.restore("../outside") is QxPlanResult.Blocked)
+        } finally { dir.deleteRecursively() }
+    }
+
+    @Test fun fingerprintAndReservedBoundaryAffectFrozenSpecHash() {
+        val a = bridge().prepare(request()) as QxResearchPreparation.Ready
+        val b = bridge().prepare(request().copy(reservedFromMs = start + 801 * step)) as QxResearchPreparation.Ready
+        assertNotEquals(a.spec.hash(), b.spec.hash())
+        assertNotEquals(a.spec.hash(), a.spec.copy(expectedDatasetFingerprint = "different").hash())
+        assertNotEquals(a.spec.hash(), a.spec.copy(expectedDatasetFingerprint = null).hash())
+    }
+}
