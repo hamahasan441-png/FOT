@@ -56,3 +56,7 @@ This is **an additive architecture and integration plan**, not a rewrite or a cl
 ## Initial runtime implementation
 
 See [QX-01 initial runtime evidence](QX-01_INITIAL_RUNTIME_EVIDENCE.md). At the owner's request, an opt-in core/UI slice and a fixed-model gateway boundary were added to this draft branch. The full QX-00 audit and QX-01/QX-02 exit gates remain incomplete. No merge or release; verify CI and device tests before approving further runtime delivery.
+
+## Consolidated master integration
+
+See [08 — Master integration and acceptance](08_MASTER_INTEGRATION_ACCEPTANCE.md) for the current integrated branch scope, twenty engineering responsibilities and package-specific remaining gates. Earlier delivery documents are historical snapshots, not current completion claims.
