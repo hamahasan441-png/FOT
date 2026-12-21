@@ -66,6 +66,11 @@ class QxDiscoveryLoop(
         }.distinct().sorted()
     }
 
+    private fun hasEligibleRecipe(attempt: QxBatchAttempt): Boolean =
+        attempt.draft != null && attempt.state in setOf(QxAttemptState.PROPOSED,
+            QxAttemptState.FROZEN, QxAttemptState.RUNNING, QxAttemptState.PAUSED,
+            QxAttemptState.COMPLETE, QxAttemptState.ABORTED)
+
     private fun sameResearchScope(a: QxDiscoveryBatch, b: QxDiscoveryBatch): Boolean =
         a.datasetFingerprint == b.datasetFingerprint &&
             a.request.copy(frozenAtMs = b.request.frozenAtMs) == b.request
@@ -144,7 +149,7 @@ class QxDiscoveryLoop(
                 var a = batch.attempts.lastOrNull()
                 if (a == null || a.state in QxDiscoveryBatch.TERMINAL) {
                     val feedback = (history + batch.attempts).asReversed()
-                        .filter { it.draft != null && it.state != QxAttemptState.DUPLICATE }
+                        .filter(::hasEligibleRecipe)
                         .distinctBy { it.draft?.recipe?.configurationKey() }
                         .take(4).mapNotNull { past ->
                         val r = past.draft?.recipe ?: return@mapNotNull null
@@ -170,7 +175,7 @@ class QxDiscoveryLoop(
                                 update(pending.copy(state = QxAttemptState.REJECTED, draft = draft, reason = "Proposal identity or recipe invalid."))
                                 return result("Invalid proposal recorded.")
                             }
-                            if ((history + batch.attempts.dropLast(1)).any { it.draft?.recipe?.configurationKey() == draft.recipe.configurationKey() }) {
+                            if ((history + batch.attempts.dropLast(1)).any { hasEligibleRecipe(it) && it.draft?.recipe?.configurationKey() == draft.recipe.configurationKey() }) {
                                 update(pending.copy(state = QxAttemptState.DUPLICATE, draft = draft, reason = "Exact recipe already proposed under matching research assumptions."))
                                 continue
                             }
