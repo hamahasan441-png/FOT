@@ -1,0 +1,57 @@
+name: QX Android persistence
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/qx-device.yml"
+      - "core/security/**"
+      - "core/p23/src/main/kotlin/com/fot/core/p23/qx/**"
+      - "feature/autonomous/src/main/java/com/fot/feature/autonomous/QxDirectControls.kt"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  restart:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@v6
+      - name: Build isolated instrumentation APK
+        run: bash gradlew :core:security:assembleDebugAndroidTest --console=plain
+      - name: Run both phases on the same Android installation
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo setfacl -m "u:$(id -un):rw" /dev/kvm
+          sdk="$ANDROID_HOME"
+          image="system-images;android-35;google_apis;x86_64"
+          "$sdk/cmdline-tools/latest/bin/sdkmanager" "emulator" "platform-tools" "$image"
+          echo no | "$sdk/cmdline-tools/latest/bin/avdmanager" create avd --name qx_test --package "$image"
+          "$sdk/emulator/emulator" -avd qx_test -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          trap 'adb emu kill || true' EXIT
+          timeout 300 adb wait-for-device
+          timeout 300 bash -c 'until adb shell getprop sys.boot_completed | tr -d "\r" | grep -qx 1; do sleep 2; done'
+          adb install core/security/build/outputs/apk/androidTest/debug/security-debug-androidTest.apk
+          package=com.fot.qx.devicecheck
+          for phase in prepare verify; do
+            adb shell am instrument -w -r -e class com.fot.core.security.QxDevicePersistenceTest -e phase "$phase" "$package/androidx.test.runner.AndroidJUnitRunner" | tee "$RUNNER_TEMP/$phase.txt"
+            grep -Fq 'OK (1 test)' "$RUNNER_TEMP/$phase.txt"
+            if [[ "$phase" == prepare ]]; then
+              adb shell am force-stop "$package"
+              if adb shell pidof "$package"; then exit 1; fi
+            fi
+          done
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: qx-device-restart-evidence
+          path: |
+            ${{ runner.temp }}/emulator.log
+            ${{ runner.temp }}/prepare.txt
+            ${{ runner.temp }}/verify.txt

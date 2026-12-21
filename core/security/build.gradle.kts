@@ -12,6 +12,8 @@ android {
 
     defaultConfig {
         minSdk = 24
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        testApplicationId = "com.fot.qx.devicecheck"
     }
 
     compileOptions {
@@ -38,6 +40,9 @@ dependencies {
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.kotlinx.serialization.json)
 
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.androidx.test.ext.junit)
+    androidTestImplementation(project(":core:p23"))
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
 }
