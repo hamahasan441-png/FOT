@@ -18,7 +18,7 @@ import com.fot.core.p23.marketdata.DataQualityValidator
  * strategy promotion, or claim of calibrated success probability exists here.
  */
 object QxAnalysisEngine {
-    const val VERSION = "fot-qx-analysis/1"
+    const val VERSION = "fot-qx-analysis/2"
     const val MAX_VISIBLE_BARS = 4096
     const val MAX_INPUT_BARS = 8192
     private const val MIN_VISIBLE_BARS = 6
@@ -48,7 +48,8 @@ object QxAnalysisEngine {
         }
         fun noData(reason: String): QxAnalysisReport {
             record(QxBrainRegistry.DATA, QxRoleStatus.BLOCKED, "DataQualityValidator+qx/1", listOf(reason))
-            for (id in listOf(QxBrainRegistry.PRICE_ACTION, QxBrainRegistry.STRUCTURE, QxBrainRegistry.RISK)) {
+            for (id in listOf(QxBrainRegistry.PRICE_ACTION, QxBrainRegistry.STRUCTURE, QxBrainRegistry.RISK) +
+                if (r.extendedMarketEvidence) QxMarketEvidence.roleIds else emptyList()) {
                 record(id, QxRoleStatus.UNAVAILABLE, VERSION, listOf("Blocked by data integrity gate."))
             }
             return finish(QxVerdict.NO_DATA, listOf(reason))
@@ -111,6 +112,10 @@ object QxAnalysisEngine {
                 "events=${structure.events.size}"), if (structureAvailable) bias else Direction.NEUTRAL,
             listOf("Structure and candle body share the same source; do not count them as independent evidence."))
 
+        if (r.extendedMarketEvidence) {
+            outputs.addAll(QxMarketEvidence.analyze(r, closed, structure, fingerprint))
+        }
+
         val plan = r.hypotheticalPlan
         if (plan == null) {
             record(QxBrainRegistry.RISK, QxRoleStatus.UNAVAILABLE, RiskEngine.POLICY_VERSION, listOf("No hypothetical trade supplied."))
@@ -133,6 +138,10 @@ object QxAnalysisEngine {
         if (!structureAvailable || price == Direction.NEUTRAL || bias == Direction.NEUTRAL ||
             price != bias || plan.direction != price) {
             return finish(QxVerdict.WAIT, listOf("Price, confirmed structure and hypothetical plan do not agree or are unavailable."), risk)
+        }
+        if (r.extendedMarketEvidence && outputs.any { it.roleId in QxMarketEvidence.roleIds &&
+                it.status == QxRoleStatus.AVAILABLE && it.direction != Direction.NEUTRAL && it.direction != price }) {
+            return finish(QxVerdict.WAIT, listOf("Extended market evidence contradicts the hypothetical direction."), risk)
         }
         return finish(if (price == Direction.LONG) QxVerdict.BUY_CANDIDATE else QxVerdict.SELL_CANDIDATE,
             listOf("Descriptive closed-bar observations agree with the hypothetical plan; risk review PASS.",
