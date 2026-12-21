@@ -571,6 +571,17 @@ class AutonomousController(
         )
     }
 
+    fun proposeQxDraft(selection: DatasetSource.Catalog, model: String, goal: String): com.fot.core.p23.qx.QxDiscoveryResult {
+        val manifest = datasetCatalog?.get(selection.datasetId)
+            ?: return com.fot.core.p23.qx.QxDiscoveryResult.Blocked("Catalog dataset unavailable.")
+        val timeframe = manifest.resolution.timeframe
+            ?: return com.fot.core.p23.qx.QxDiscoveryResult.Blocked("A bar timeframe is required.")
+        if (manifest.isSynthetic || manifest.licence.name == "UNKNOWN")
+            return com.fot.core.p23.qx.QxDiscoveryResult.Blocked("Non-synthetic dataset with declared licence required.")
+        return com.fot.core.p23.qx.QxAiDiscovery.propose(selection.datasetId, manifest.instrument, timeframe,
+            model, goal, "qx-ai-" + java.util.UUID.randomUUID(), p23Facade::executeGateway)
+    }
+
     fun qxFrozenPlanIds(): List<String> = qxPlanStore?.ids().orEmpty()
 
     @Synchronized fun freezeQxPlan(request: com.fot.core.p23.qx.QxResearchRequest): com.fot.core.p23.qx.QxPlanResult =

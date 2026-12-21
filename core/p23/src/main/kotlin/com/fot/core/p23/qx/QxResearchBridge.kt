@@ -33,6 +33,7 @@ data class QxResearchRequest(
     val reservedFromMs: Long,
     val frozenAtMs: Long,
     val seed: Long = 20261221L,
+    val aiDraft: QxAiDraft? = null,
 )
 
 sealed interface QxResearchPreparation {
@@ -100,13 +101,13 @@ class QxResearchBridge(private val resolver: DatasetSourceResolver) {
         val fingerprint = DatasetFingerprint.v2(bars, series.timeframe.minutes, series.volumeAvailable)
         if (p.fingerprintVersion != 2 || p.fingerprint != fingerprint) return blocked("Dataset fingerprint mismatch.")
         val base = ResearchStrategyFactory.baseTrend()
-        val (templateId, candidate) = when (request.idea) {
+        val (templateId, seedCandidate) = when (request.idea) {
             QxResearchIdea.ATR_STOP_COMPARISON -> "stop_loss_model_expectancy" to ResearchStrategyFactory.stopModelCandidate(base)
             QxResearchIdea.STRUCTURE_MOMENTUM_COMPARISON -> "structure_momentum_oos" to ResearchStrategyFactory.structureMomentumCandidate()
         }
         val template = checkNotNull(HypothesisTemplates.byId(templateId))
         val seedHypothesis = HypothesisTemplates.toHypothesis(template, request.frozenAtMs)
-        val h = seedHypothesis.copy(
+        val seed = seedHypothesis.copy(
             requiredDatasets = listOf("Explicit catalog OHLC development window; source-declared licence; no order-flow claim"),
             limitations = seedHypothesis.limitations + listOf(
                 "Rule-based seed, not a novel AI discovery.",
@@ -114,6 +115,33 @@ class QxResearchBridge(private val resolver: DatasetSourceResolver) {
                 "Source authenticity and costs are not independently verified.",
             ),
             syntheticResearchOnly = false,
+        )
+        val draft = request.aiDraft
+        if (draft != null && (draft.datasetId != p.datasetId || draft.symbol != series.symbol ||
+                draft.timeframe != series.timeframe)) return blocked("AI draft belongs to another dataset, instrument or timeframe.")
+        val candidate = if (draft == null) seedCandidate else {
+            if (request.assetClass !in base.supportedAssetClasses || series.timeframe !in base.supportedTimeframes)
+                return blocked("Baseline does not support this instrument class or timeframe.")
+            runCatching { QxRecipeCompiler.compile(draft, request.assetClass, request.frozenAtMs) }
+                .getOrElse { return blocked("AI recipe rejected: " + (it.message ?: "invalid recipe")) }
+        }
+        val h = if (draft == null) seed else seed.copy(
+            id = "qx-ai-" + com.fot.core.p23.common.Hashing.sha256(p.datasetId + "|" + draft.recipe.family.name).take(16),
+            templateId = "qx-ai-recipe-v1",
+            researchQuestion = "Does the proposed ${draft.recipe.family.name} recipe improve cost-adjusted expectancy versus baseline?",
+            proposedExplanation = draft.recipe.hypothesis,
+            expectedMeasurableEffect = "Higher out-of-sample expectancy after explicit costs versus baseline; not a forecast.",
+            strategyConfigurations = listOf(candidate.id + "@" + candidate.version),
+            templateConfigurations = listOf("model=" + draft.modelId, "audit=" + draft.auditId, "recipeKey=" + draft.recipe.configurationKey()),
+            baselineComparison = base.id + "@" + base.version,
+            testingMethodology = "Frozen candidate versus baseline through existing research protocol; development range only.",
+            acceptanceCriteria = listOf("Positive cost-adjusted out-of-sample expectancy exceeding baseline; all scientific gates apply."),
+            rejectionCriteria = listOf("Non-positive expectancy, failure to improve on baseline, or invalid scientific evidence."),
+            limitations = seed.limitations.filterNot { it == "Rule-based seed, not a novel AI discovery." } + listOf(
+                "AI hypothesis is untested; no historical candles were sent to the model.",
+                "Alternative explanation: " + draft.recipe.alternative,
+                "Bounded long-only recipe; final holdout and cross-run novelty not certified.",
+            ),
         )
         val config = WalkForwardConfig(inSampleBars = 300, testBars = 100,
             trainValidationRatios = listOf(0.7), minEvaluatedWindows = 2,

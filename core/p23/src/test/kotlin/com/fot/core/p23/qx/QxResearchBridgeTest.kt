@@ -76,6 +76,25 @@ class QxResearchBridgeTest {
         } finally { dir.deleteRecursively() }
     }
 
+    @Test fun aiDraftFreezesAndRestoresWithDatasetIdentity() {
+        val recipe = QxStrategyRecipe(QxRecipeFamily.EMA_CROSS, 12, 40, 14, 50, 1.5, 2.0,
+            "An EMA crossover may improve cost-adjusted expectancy over the baseline.",
+            "Trend conditions may explain the apparent effect.")
+        val draft = QxAiDraft("fixture", "XAUUSD", Timeframe.M5, "user/model", "fixture-audit", recipe)
+        val r = request().copy(aiDraft = draft)
+        val a = bridge().prepare(r) as QxResearchPreparation.Ready
+        assertEquals("qx.ai.ema_cross", a.spec.strategy.id)
+        assertEquals("qx-ai-recipe-v1", a.spec.hypothesis.templateId)
+        assertEquals(a.datasetFingerprint, a.spec.expectedDatasetFingerprint)
+        assertTrue(bridge().prepare(r.copy(aiDraft = draft.copy(datasetId = "other"))) is QxResearchPreparation.Blocked)
+        val dir = java.nio.file.Files.createTempDirectory("qx-ai-frozen").toFile()
+        try {
+            val saved = QxFrozenPlanStore(dir, bridge()).freeze(r) as QxPlanResult.Saved
+            val restored = QxFrozenPlanStore(dir, bridge()).restore(saved.plan.specHash) as QxPlanResult.Ready
+            assertEquals(a.spec.hash(), restored.prepared.spec.hash())
+        } finally { dir.deleteRecursively() }
+    }
+
     @Test fun fingerprintAndReservedBoundaryAffectFrozenSpecHash() {
         val a = bridge().prepare(request()) as QxResearchPreparation.Ready
         val b = bridge().prepare(request().copy(reservedFromMs = start + 801 * step)) as QxResearchPreparation.Ready
