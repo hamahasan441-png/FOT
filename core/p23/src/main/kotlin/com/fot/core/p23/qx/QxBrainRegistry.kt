@@ -40,7 +40,7 @@ object QxBrainRegistry {
         QxBrainSpec("B06", "Multi-Timeframe", QxDomain.MARKET, QxExecution.DETERMINISTIC, QxWiring.NOT_WIRED_TO_QX, listOf("B64")),
         QxBrainSpec("B07", "Regime & Transition", QxDomain.MARKET, QxExecution.DETERMINISTIC, QxWiring.CORE_ADAPTER, listOf("B64")),
         QxBrainSpec("B08", "Volatility Forecast", QxDomain.MARKET, QxExecution.DETERMINISTIC, QxWiring.NOT_WIRED_TO_QX, listOf("B64")),
-        QxBrainSpec("B09", "Temporal & Session", QxDomain.MARKET, QxExecution.DETERMINISTIC, QxWiring.NOT_WIRED_TO_QX, listOf("B64")),
+        QxBrainSpec("B09", "Temporal & Session", QxDomain.MARKET, QxExecution.DETERMINISTIC, QxWiring.CORE_ADAPTER, listOf("B64")),
         QxBrainSpec("B10", "Macro & News", QxDomain.MARKET, QxExecution.AI_ASSISTED, QxWiring.NOT_WIRED_TO_QX, listOf("B64")),
         QxBrainSpec("B11", "Sentiment & Positioning", QxDomain.MARKET, QxExecution.AI_ASSISTED, QxWiring.NOT_WIRED_TO_QX, listOf("B64")),
         QxBrainSpec("B12", "Cross-Market & Lead-Lag", QxDomain.MARKET, QxExecution.DETERMINISTIC, QxWiring.NOT_WIRED_TO_QX, listOf("B64")),
