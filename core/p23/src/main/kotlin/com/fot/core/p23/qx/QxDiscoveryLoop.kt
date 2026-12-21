@@ -185,8 +185,11 @@ class QxDiscoveryLoop(
                     ProtocolRunStatus.INCOMPLETE -> QxAttemptState.PAUSED
                 }
                 // Only outcome labels, not arbitrary source text or raw candle data, enter the next prompt.
-                val labels = dossier.verdicts.filter { it.outcome in setOf("PASS", "FAIL", "INCONCLUSIVE") }
-                    .map { it.outcome }.take(12)
+                val allowedChecks = setOf("LOOK_AHEAD", "PBO", "DEFLATED_SHARPE", "PURGE_EMBARGO",
+                    "WALK_FORWARD", "WFO_CONSISTENCY", "BLOCK_BOOTSTRAP", "PARAMETER_STABILITY", "COST_STRESS")
+                val labels = dossier.verdicts.filter { it.name in allowedChecks && it.outcome in setOf("PASS", "FAIL", "INCONCLUSIVE") }
+                    .sortedBy { when (it.outcome) { "FAIL" -> 0; "INCONCLUSIVE" -> 1; else -> 2 } }
+                    .map { it.name + "=" + it.outcome }.distinct().take(12)
                 update(attempt.copy(state = state, dossierId = dossier.runId, outcomeLabels = labels,
                     reason = dossier.status.name))
                 if (state == QxAttemptState.PAUSED) return result("Protocol incomplete; frozen plan can be verified and resumed.")
