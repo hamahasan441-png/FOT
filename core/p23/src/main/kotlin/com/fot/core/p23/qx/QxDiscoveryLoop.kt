@@ -58,9 +58,20 @@ class QxDiscoveryLoop(
 ) {
     private val validId = Regex("^[a-f0-9-]{36}$")
     private fun store(id: String) = P23JsonStore(File(directory, "$id.json"), QxDiscoveryBatch.serializer())
-    @Synchronized fun ids(): List<String> = directory.listFiles().orEmpty()
-        .filter { it.isFile && validId.matches(it.nameWithoutExtension) && it.extension == "json" }
-        .map { it.nameWithoutExtension }.sorted()
+    /** Include recovery artefacts so a damaged batch remains visible for review. */
+    @Synchronized fun ids(): List<String> {
+        val files = directory.listFiles().orEmpty().toList() +
+            File(directory, "quarantine").listFiles().orEmpty().toList()
+        return files.filter { it.isFile }.mapNotNull { file ->
+            val id = file.name.substringBefore(".json", "")
+            id.takeIf { validId.matches(it) && file.name.startsWith("$id.json") }
+        }.distinct().sorted()
+    }
+
+    private fun eligible(attempt: QxBatchAttempt): Boolean =
+        attempt.draft?.recipe?.errors()?.isEmpty() == true && attempt.state in setOf(
+            QxAttemptState.PROPOSED, QxAttemptState.FROZEN, QxAttemptState.RUNNING,
+            QxAttemptState.PAUSED, QxAttemptState.COMPLETE, QxAttemptState.ABORTED)
 
     @Synchronized fun create(request: QxResearchRequest, model: String, question: String,
                              maxAttempts: Int): QxBatchResult {
@@ -112,7 +123,7 @@ class QxDiscoveryLoop(
             val loaded = load(id)
             if (loaded !is QxBatchResult.Saved) return null
             if (sameScope(batch, loaded.batch)) {
-                loaded.batch.attempts.filter { a -> a.draft?.let { d -> d.recipe.errors().isEmpty() &&
+                loaded.batch.attempts.filter { a -> eligible(a) && a.draft?.let { d -> d.recipe.errors().isEmpty() &&
                     d.datasetId == batch.request.selection.datasetId } == true }
                     .forEach { prior += Prior(id, it) }
             }
@@ -151,7 +162,8 @@ class QxDiscoveryLoop(
                 var a = batch.attempts.lastOrNull()
                 if (a == null || a.state in QxDiscoveryBatch.TERMINAL) {
                     val feedback = (batch.attempts + pastBatches.map { it.attempt })
-                        .filter { it.state != QxAttemptState.DUPLICATE }
+                        .filter(::eligible)
+                        .distinctBy { it.draft?.recipe?.configurationKey() }
                         .sortedByDescending { a -> a.outcomeLabels.any { it.endsWith("=FAIL") } }
                         .mapNotNull { past ->
                         val r = past.draft?.recipe ?: return@mapNotNull null
@@ -179,7 +191,7 @@ class QxDiscoveryLoop(
                             }
                             val key = draft.recipe.configurationKey()
                             val duplicate = (batch.attempts.dropLast(1).map { Prior(batch.id, it) } + pastBatches)
-                                .firstOrNull { it.attempt.draft?.recipe?.configurationKey() == key }
+                                .firstOrNull { eligible(it.attempt) && it.attempt.draft?.recipe?.configurationKey() == key }
                             if (duplicate != null) {
                                 update(pending.copy(state = QxAttemptState.DUPLICATE, draft = draft,
                                     reason = "Exact recipe already proposed for the same research scope.",

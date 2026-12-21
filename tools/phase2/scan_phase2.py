@@ -101,6 +101,12 @@ def check_urls() -> None:
             if url.startswith("http://"):
                 problems.append(f"{path.relative_to(ROOT).as_posix()} cleartext {url}")
                 continue
+            # QX-02: owner-requested public, credential-free model metadata only.
+            # Do not allow this host globally, other paths, or any cleartext URL.
+            if (path.relative_to(ROOT).as_posix() ==
+                    "core/p23/src/main/kotlin/com/fot/core/p23/qx/QxPublicModelCatalog.kt"
+                    and url == "https://openrouter.ai/api/v1/models"):
+                continue
             if host not in allowed_hosts:
                 # Only fail on string literals/actual endpoints; documentation comments are ignored.
                 line_start = text.rfind("\n", 0, match.start()) + 1
@@ -112,7 +118,7 @@ def check_urls() -> None:
     if problems:
         fail("tls-and-endpoints", "; ".join(problems))
     else:
-        ok("tls-and-endpoints", "no cleartext URLs; only the reserved .invalid placeholder endpoint appears in production code")
+        ok("tls-and-endpoints", "no cleartext URLs; only the reserved placeholder and exact QX public metadata endpoint are allowed")
 
 
 def check_no_broker_dependencies() -> None:
