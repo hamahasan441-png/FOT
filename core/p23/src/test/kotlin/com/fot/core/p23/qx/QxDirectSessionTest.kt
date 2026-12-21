@@ -127,13 +127,13 @@ class QxDirectSessionTest {
         val c = QxDirectRequestContract
         val models = """{"data":[{"id":"vendor/model","canonical_slug":"vendor/model-2026","architecture":{"output_modalities":["text"]}}]}"""
         assertEquals(route.canonical, c.canonical(models, idea.model))
-        val row = """{"model_id":"vendor/model-2026","provider_name":"Vendor","tag":"vendor/us","status":0,"service_tier":null,"context_length":10000,"max_prompt_tokens":null,"max_completion_tokens":1000,"safety_retention":false,"supported_parameters":["response_format","max_tokens"],"pricing":{"prompt":"0.000001","completion":"0.000002"}}"""
-        fun routes(rows: String) = c.routes("""{"data":[$rows]}""", route.canonical)
+        val row = """{"model_id":"vendor/model","provider_name":"Vendor","tag":"vendor/us","status":0,"service_tier":null,"context_length":10000,"max_prompt_tokens":null,"max_completion_tokens":1000,"safety_retention":false,"supported_parameters":["response_format","max_tokens"],"pricing":{"prompt":"0.000001","completion":"0.000002"}}"""
+        fun routes(rows: String) = c.routes("""{"data":[$rows]}""", idea.model, route.canonical)
         assertEquals(listOf(route), routes(row))
         for (bad in listOf("$row,$row", row.replace("false", "true"), row.replace("safety_retention", "unknown"),
             row.replace("0.000001", "-1"), row.replace("completion\"", "extra\""),
             row.replace("response_format", "tools"), row.replace("10000", "100"),
-            row.replace("vendor/model-2026", "vendor/other"))) assertTrue(routes(bad).isEmpty())
+            row.replace("vendor/model", "vendor/other"))) assertTrue(routes(bad).isEmpty())
         assertFalse(c.exact("openrouter/auto"))
         assertFalse(c.exact("vendor/model:online"))
     }

@@ -22,14 +22,14 @@ class QxMasterCoordinatorTest {
         val r = QxMasterCoordinator.analyze(request())
         assertEquals(QxMasterAuditState.CONSISTENT, r.state)
         assertEquals(QxVerdict.RESEARCH_ONLY, r.effectiveVerdict)
-        assertEquals(9, r.expectedRoles.size)
-        assertEquals(58, r.notWiredRoles.size)
+        assertEquals(14, r.expectedRoles.size)
+        assertEquals(53, r.notWiredRoles.size)
         assertTrue(r.directionalEvidenceGroups <= 1)
         assertTrue(r.report.results.any { it.roleId == "B09" })
         assertFalse(r.orderExecutionAuthorized)
         val basic = QxMasterCoordinator.analyze(request(false))
         assertEquals(5, basic.expectedRoles.size)
-        assertEquals(4, basic.notRequestedRoles.size)
+        assertEquals(9, basic.notRequestedRoles.size)
     }
 
     @Test fun staleDuplicateMissingAndMismatchedRoleEvidenceRejected() {
@@ -41,6 +41,7 @@ class QxMasterCoordinatorTest {
             r.copy(results = r.results.drop(1)),
             r.copy(results = listOf(first.copy(asOfMs = q.asOfMs - step)) + r.results.drop(1)),
             r.copy(results = listOf(first.copy(visibleFingerprint = "different")) + r.results.drop(1)),
+            r.copy(results = listOf(first.copy(evidence = listOf("invented evidence"))) + r.results.drop(1)),
             r.copy(symbol = "OTHER"),
             r.copy(methodVersion = "unsupported"),
         )) {

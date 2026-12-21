@@ -78,6 +78,7 @@ class QxDiscoveryLoop(
         if (request.aiDraft != null || model.isBlank() || model != model.trim() || model.length > 200 ||
             question.length !in 8..600 || maxAttempts !in 1..3)
             return QxBatchResult.Blocked("Invalid discovery inputs; select 1–3 attempts and an exact model.")
+        if (!plans.permits(request)) return QxBatchResult.Blocked("Check the existing reserved boundary and plan history.")
         val prepared = bridge.prepare(request)
         if (prepared !is QxResearchPreparation.Ready)
             return QxBatchResult.Blocked((prepared as QxResearchPreparation.Blocked).reason)
@@ -90,17 +91,47 @@ class QxDiscoveryLoop(
     /** Refuse uncertain recovered history: a backup might predate a charged external request. */
     @Synchronized fun load(id: String): QxBatchResult {
         if (!validId.matches(id)) return QxBatchResult.Blocked("Invalid batch ID.")
+        // A missing primary can make the generic JSON store return its backup as a normal load.
+        // For billable work even an intact backup can predate an already dispatched request.
+        if (!store(id).file.isFile) return QxBatchResult.Blocked("Primary journal missing. Review recovery before resuming.")
         val quarantine = File(directory, "quarantine")
         if (quarantine.listFiles().orEmpty().any { it.name.startsWith("$id.json.") })
             return QxBatchResult.Blocked("Batch recovery requires review; no automatic replay.")
         return when (val loaded = store(id).load()) {
-            is StoreLoadResult.Loaded -> if (loaded.recoveredFromBackup || loaded.value.id != id)
+            is StoreLoadResult.Loaded -> if (loaded.recoveredFromBackup || loaded.value.id != id || !validJournal(loaded.value))
                 QxBatchResult.Blocked("Batch backup/identity requires review; no automatic replay.")
             else QxBatchResult.Saved(loaded.value, "Loaded batch.")
             is StoreLoadResult.Empty -> QxBatchResult.Blocked("Batch not found.")
             is StoreLoadResult.Corrupt -> QxBatchResult.Blocked("Batch is corrupt; no automatic replay.")
         }
     }
+
+    private fun validJournal(batch: QxDiscoveryBatch): Boolean {
+        if (batch.maxAttempts !in 1..3 || batch.attempts.size > batch.maxAttempts ||
+            batch.request.aiDraft != null || batch.question.length !in 8..600 || batch.model.isBlank() ||
+            batch.model != batch.model.trim() || batch.model.length > 200) return false
+        return batch.attempts.withIndex().all { (i, attempt) ->
+            val draft = attempt.draft
+            val validDraft = draft != null && draft.modelId == batch.model &&
+                draft.datasetId == batch.request.selection.datasetId && draft.auditId.isNotBlank() &&
+                draft.recipe.errors().isEmpty()
+            val validPlan = attempt.planId?.matches(Regex("[a-f0-9]{64}")) == true
+            attempt.index == i + 1 &&
+                (i == batch.attempts.lastIndex || attempt.state in QxDiscoveryBatch.TERMINAL) &&
+                attempt.outcomeLabels.size <= 12 && attempt.outcomeLabels.all {
+                    it.substringBefore('=') in allowedChecks && it.substringAfter('=') in setOf("PASS", "FAIL", "INCONCLUSIVE")
+                } && when (attempt.state) {
+                    QxAttemptState.REQUESTING, QxAttemptState.INTERRUPTED -> draft == null && attempt.planId == null
+                    QxAttemptState.PROPOSED, QxAttemptState.DUPLICATE -> validDraft && attempt.planId == null
+                    QxAttemptState.REJECTED -> attempt.planId == null
+                    QxAttemptState.FROZEN, QxAttemptState.RUNNING, QxAttemptState.PAUSED,
+                    QxAttemptState.COMPLETE, QxAttemptState.ABORTED -> validDraft && validPlan
+                }
+        }
+    }
+
+    private val allowedChecks = setOf("LOOK_AHEAD", "PBO", "DEFLATED_SHARPE", "PURGE_EMBARGO",
+        "WALK_FORWARD", "WFO_CONSISTENCY", "BLOCK_BOOTSTRAP", "PARAMETER_STABILITY", "COST_STRESS")
 
     private data class Prior(val batchId: String, val attempt: QxBatchAttempt)
 
@@ -147,6 +178,7 @@ class QxDiscoveryLoop(
             if (batch.attempts.lastOrNull()?.index == attempt.index) batch.attempts.dropLast(1) + attempt
             else batch.attempts + attempt))
         fun result(note: String) = QxBatchResult.Saved(batch, note)
+        if (!plans.permits(batch.request)) return QxBatchResult.Blocked("Check the existing reserved boundary and plan history.")
         val prepared = bridge.prepare(batch.request)
         if (prepared !is QxResearchPreparation.Ready || prepared.datasetFingerprint != batch.datasetFingerprint)
             return QxBatchResult.Blocked("Frozen development data changed or is unavailable.")
@@ -228,6 +260,10 @@ class QxDiscoveryLoop(
                 val restored = plans.restore(planId)
                 if (restored !is QxPlanResult.Ready || restored.prepared.datasetFingerprint != batch.datasetFingerprint)
                     return QxBatchResult.Blocked("Frozen plan is no longer reproducible.")
+                val expected = bridge.prepare(batch.request.copy(aiDraft = checkNotNull(attempt.draft)))
+                if (expected !is QxResearchPreparation.Ready || expected.spec.hash() != planId ||
+                    expected.datasetFingerprint != batch.datasetFingerprint)
+                    return QxBatchResult.Blocked("Frozen plan does not match the recorded batch attempt.")
                 update(attempt.copy(state = QxAttemptState.RUNNING))
                 val dossier = runPlan(planId, cancellation)
                 if (dossier.specHash != planId || !dossier.simulatedOnly || !dossier.noPromotion)
@@ -238,8 +274,6 @@ class QxDiscoveryLoop(
                     ProtocolRunStatus.INCOMPLETE -> QxAttemptState.PAUSED
                 }
                 // Only outcome labels, not arbitrary source text or raw candle data, enter the next prompt.
-                val allowedChecks = setOf("LOOK_AHEAD", "PBO", "DEFLATED_SHARPE", "PURGE_EMBARGO",
-                    "WALK_FORWARD", "WFO_CONSISTENCY", "BLOCK_BOOTSTRAP", "PARAMETER_STABILITY", "COST_STRESS")
                 val labels = dossier.verdicts.filter { it.name in allowedChecks && it.outcome in setOf("PASS", "FAIL", "INCONCLUSIVE") }
                     .sortedBy { when (it.outcome) { "FAIL" -> 0; "INCONCLUSIVE" -> 1; else -> 2 } }
                     .map { it.name + "=" + it.outcome }.distinct().take(12)

@@ -28,7 +28,7 @@ class QxHistoricalMarketEvidenceTest {
         return ResolvedDataset(series, provenance)
     }
 
-    @Test fun historicalSelectionProducesBoundedFingerprintAndNineResults() {
+    @Test fun historicalSelectionProducesBoundedFingerprintAndFourteenResults() {
         val d = dataset(4200)
         val input = QxHistoricalInput.prepare(selected, d) as QxDatasetInput.Ready
         assertEquals(4200, input.parentBars)
@@ -39,7 +39,7 @@ class QxHistoricalMarketEvidenceTest {
         val report = QxAnalysisEngine.analyze(input.request)
         assertEquals(QxVerdict.RESEARCH_ONLY, report.verdict)
         assertEquals(input.request.expectedVisibleFingerprint, report.visibleFingerprint)
-        assertEquals(setOf("B00","B01","B02","B03","B05","B07","B09","B56","B64"), report.results.map { it.roleId }.toSet())
+        assertEquals(setOf("B00","B01","B02","B03","B04","B05","B06","B07","B08","B09","B23","B29","B56","B64"), report.results.map { it.roleId }.toSet())
         assertFalse(report.orderExecutionAuthorized)
         assertFalse(report.providerVerified)
     }
@@ -72,8 +72,36 @@ class QxHistoricalMarketEvidenceTest {
         val input = QxHistoricalInput.prepare(selected, dataset()) as QxDatasetInput.Ready
         val report = QxAnalysisEngine.analyze(input.request.copy(expectedVisibleFingerprint = "bad"))
         assertEquals(QxVerdict.NO_DATA, report.verdict)
-        assertEquals(9, report.results.size)
-        assertTrue(report.results.filter { it.roleId in setOf("B03","B05","B07","B09") }.all { it.status == QxRoleStatus.UNAVAILABLE })
+        assertEquals(14, report.results.size)
+        assertTrue(report.results.filter { it.roleId in QxMarketEvidence.roleIds }.all { it.status == QxRoleStatus.UNAVAILABLE })
+    }
+
+    @Test fun higherTimeframeDropsPartialLeadingAndTrailingBucketsAndRejectsInternalHoles() {
+        val bars = dataset(700).series.candles
+        val h = QxMarketEvidence.higher(Timeframe.M5, bars.drop(1)).single()
+        assertEquals(Timeframe.H1, h.timeframe)
+        assertEquals(57, h.candles.size)
+        assertEquals(start + 12 * step, h.candles.first().openTimeEpochMs)
+        assertEquals(bars[695].close, h.candles.last().close, 0.0)
+        assertTrue(QxMarketEvidence.higher(Timeframe.M5, bars.filterIndexed { i, _ -> i != 25 }).isEmpty())
+        val input = QxHistoricalInput.prepare(selected, dataset(700)) as QxDatasetInput.Ready
+        val report = QxAnalysisEngine.analyze(input.request)
+        for (role in listOf("B06", "B08", "B23", "B29"))
+            assertEquals(QxRoleStatus.AVAILABLE, report.results.single { it.roleId == role }.status)
+    }
+
+    @Test fun anomalyReferenceExcludesTestObservationAndHandlesFlatHistory() {
+        val bars = dataset(65).series.candles
+        assertNull(QxReturnEvidence.measure(bars.drop(1)))
+        val stats = QxReturnEvidence.measure(bars)!!
+        val shock = QxReturnEvidence.measure(bars.dropLast(1) + bars.last().copy(close = 150.0))!!
+        assertEquals(stats.median, shock.median, 0.0)
+        assertEquals(stats.mad, shock.mad, 0.0)
+        assertTrue(shock.sigma > stats.sigma)
+        val flat = QxReturnEvidence.measure(bars.map { it.copy(close = 100.0) })!!
+        assertNull(flat.robustZ)
+        assertEquals(0.0, flat.blockError, 0.0)
+        assertEquals(0.0, flat.sigma, 0.0)
     }
 
     @Test fun gapIsNotSilentlyRepaired() {

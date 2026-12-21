@@ -59,7 +59,7 @@ internal fun QxFrozenResearchPanel(controller: AutonomousController) {
             }
         }, enabled = !running, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL)
         if (expanded) {
-            FotNotice("Choose a historical catalog dataset in Research & Data. Freeze explicit UTC epoch-millisecond bounds and assumed costs. The reserved range is excluded, not certified unseen. No profit guarantee.", tone = colors.info)
+            FotNotice("Choose a historical catalog dataset in Research & Data. Freeze explicit UTC epoch-millisecond bounds and assumed costs. Saving a plan locks its reserved range against later QX development on this catalog ID. Prior access and other app views are not covered. No profit guarantee.", tone = colors.info)
             FotKeyValueRow("Dataset", selected?.datasetId ?: "No catalog selection", mono = false)
             QxResearchIdea.entries.forEach { option ->
                 FotButton((if (aiDraft == null && idea == option) "Selected: " else "") + option.name, onClick = { idea = option; aiDraft = null },

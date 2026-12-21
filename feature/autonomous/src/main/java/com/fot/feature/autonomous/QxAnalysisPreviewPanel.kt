@@ -50,7 +50,7 @@ internal fun QxAnalysisPreviewPanel(controller: AutonomousController) {
         val registry = QxBrainRegistry.all()
         FotKeyValueRow("Logical roles", registry.size.toString())
         FotKeyValueRow("Core adapters", registry.count { it.wiring == QxWiring.CORE_ADAPTER }.toString() + " / " + registry.size)
-        FotNotice("QX evidence: up to 4,096 closed bars per window. Chart demo/replay or an explicitly selected historical catalog dataset. No live-feed verification, AI calls, execution or forecast probability.", tone = colors.info)
+        FotNotice("QX evidence: up to 4,096 closed bars per window. Chart demo/replay or an explicitly selected historical catalog dataset. Historical previews stop at the earliest QX plan reservation for that catalog ID. No live-feed verification, AI calls, execution or forecast probability.", tone = colors.info)
         FotButton(
             text = if (running) "Analyzing..." else "Analyze visible chart",
             onClick = {
@@ -116,7 +116,15 @@ internal fun QxAnalysisPreviewPanel(controller: AutonomousController) {
                                 val resolver = DatasetSourceResolver(controller.datasetCatalog?.let { CatalogSeriesProvider(it) })
                                 when (val resolved = resolver.resolve(selected)) {
                                     is DatasetResolveResult.Unavailable -> QxDatasetInput.Unavailable(resolved.code + ": " + resolved.message)
-                                    is DatasetResolveResult.Resolved -> QxHistoricalInput.prepare(selected, resolved.dataset)
+                                    is DatasetResolveResult.Resolved -> {
+                                        val cutoff = controller.qxDevelopmentLimit(selected.datasetId)
+                                            ?: return@withContext QxDatasetInput.Unavailable("Cannot verify frozen research history.")
+                                        val series = resolved.dataset.series
+                                        val last = series.candles.lastOrNull()?.openTimeEpochMs
+                                            ?: return@withContext QxDatasetInput.Unavailable("Dataset is empty.")
+                                        val end = last + series.timeframe.minutes * 60_000L
+                                        QxHistoricalInput.prepare(selected, resolved.dataset, minOf(end, cutoff))
+                                    }
                                 }
                             }
                             when (prepared) {

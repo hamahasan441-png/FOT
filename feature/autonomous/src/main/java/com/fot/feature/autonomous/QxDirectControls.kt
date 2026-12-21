@@ -86,7 +86,7 @@ internal fun QxDirectResearch(controller: AutonomousController, selected: Datase
     var active by remember { mutableStateOf(false) }
     DisposableEffect(Unit) { onDispose { session?.cancel() } }
 
-    fun run(action: suspend () -> Unit) {
+    fun runDirect(action: suspend () -> Unit) {
         if (running || active) return
         setRunning(true)
         active = true
@@ -109,7 +109,7 @@ internal fun QxDirectResearch(controller: AutonomousController, selected: Datase
     }, "Lifetime reservation cap (USD)", enabled = !running)
     FotButton("Review direct endpoints", onClick = {
         val selection = selected ?: return@FotButton
-        run {
+        runDirect {
             choices = emptyList()
             quote = null
             session?.cancel()
@@ -141,7 +141,7 @@ internal fun QxDirectResearch(controller: AutonomousController, selected: Datase
         FotNotice(approved.prompt, tone = colors.info)
         FotButton("Consent and send once", onClick = {
             val current = session ?: return@FotButton
-            run {
+            runDirect {
                 choices = emptyList()
                 quote = null
                 setDraft(null)

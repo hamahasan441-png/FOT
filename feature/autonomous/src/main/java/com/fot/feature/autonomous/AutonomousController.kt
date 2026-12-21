@@ -609,6 +609,9 @@ class AutonomousController(
     @Synchronized fun runQxBatch(id: String, token: com.fot.core.p23.v4.OptimizationCancellation): com.fot.core.p23.qx.QxBatchResult =
         qxDiscoveryLoop?.run(id, token) ?: com.fot.core.p23.qx.QxBatchResult.Blocked("Persistent discovery storage unavailable.")
 
+    @Synchronized fun qxDevelopmentLimit(datasetId: String): Long? =
+        if (persist) qxPlanStore?.developmentLimit(datasetId) else Long.MAX_VALUE
+
     fun qxFrozenPlanIds(): List<String> = qxPlanStore?.ids().orEmpty()
 
     @Synchronized fun freezeQxPlan(request: com.fot.core.p23.qx.QxResearchRequest): com.fot.core.p23.qx.QxPlanResult =

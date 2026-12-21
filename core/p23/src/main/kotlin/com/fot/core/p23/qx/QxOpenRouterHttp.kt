@@ -58,7 +58,7 @@ internal class QxOpenRouterHttp : QxDirectHttp {
         fun read(url: String) = exchange(Request.Builder().url(url)
             .header("Accept", "application/json").header("Cache-Control", "no-cache").get().build(), 8_388_608L)
         val canonical = QxDirectRequestContract.canonical(read(QxPublicModelCatalog.ENDPOINT), model)
-        return QxDirectRequestContract.routes(read(ZDR), canonical)
+        return QxDirectRequestContract.routes(read(ZDR), model, canonical)
     }
 
     override fun complete(key: ByteArray, payload: String): String {

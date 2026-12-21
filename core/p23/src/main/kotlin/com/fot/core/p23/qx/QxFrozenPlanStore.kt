@@ -23,7 +23,35 @@ class QxFrozenPlanStore(private val directory: File, private val bridge: QxResea
         .filter { it.isFile && it.name.endsWith(".json") && idPattern.matches(it.nameWithoutExtension) }
         .map { it.nameWithoutExtension }.sorted()
 
+    /** Earliest cutoff in this installation's immutable QX plans, scoped to the catalog ID.
+     * Missing or recovered history must not silently expand the development window.
+     */
+    @Synchronized fun developmentLimit(datasetId: String): Long? {
+        if (!directory.exists()) return Long.MAX_VALUE
+        val files = directory.listFiles() ?: return null
+        val quarantine = File(directory, "quarantine")
+        if (quarantine.exists() && quarantine.listFiles()?.isEmpty() != true) return null
+        var limit = Long.MAX_VALUE
+        for (file in files) {
+            if (!file.name.contains(".json")) continue
+            val id = file.name.substringBefore(".json")
+            if (!idPattern.matches(id) || !file.isFile || file.name != "$id.json") return null
+            val loaded = store(id).load()
+            if (loaded !is StoreLoadResult.Loaded) return null
+            val record = loaded.value
+            if (loaded.recoveredFromBackup || record.specHash != id || record.request.reservedFromMs <= 0L) return null
+            if (record.request.selection.datasetId == datasetId) limit = minOf(limit, record.request.reservedFromMs)
+        }
+        return limit
+    }
+
+    internal fun permits(request: QxResearchRequest): Boolean {
+        val limit = developmentLimit(request.selection.datasetId) ?: return false
+        return request.reservedFromMs <= limit
+    }
+
     @Synchronized fun freeze(request: QxResearchRequest): QxPlanResult {
+        if (!permits(request)) return QxPlanResult.Blocked("Earlier reserved boundary or unreadable frozen history.")
         val prepared = when (val p = bridge.prepare(request)) {
             is QxResearchPreparation.Blocked -> return QxPlanResult.Blocked(p.reason)
             is QxResearchPreparation.Ready -> p
@@ -49,6 +77,10 @@ class QxFrozenPlanStore(private val directory: File, private val bridge: QxResea
             is StoreLoadResult.Empty -> return QxPlanResult.Blocked("Frozen plan not found.")
         }
         if (record.specHash != id) return QxPlanResult.Blocked("Plan identity mismatch.")
+        val limit = developmentLimit(record.request.selection.datasetId)
+            ?: return QxPlanResult.Blocked("Cannot verify reserved history.")
+        if (record.request.reservedFromMs > limit)
+            return QxPlanResult.Blocked("An earlier reserved boundary now protects this dataset.")
         return when (val rebuilt = bridge.prepare(record.request)) {
             is QxResearchPreparation.Blocked -> QxPlanResult.Blocked(rebuilt.reason)
             is QxResearchPreparation.Ready -> if (rebuilt.spec.hash() != id ||

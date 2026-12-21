@@ -35,15 +35,20 @@ internal object QxDirectRequestContract {
         return row.string("canonical_slug").also { require(exact(it)) }
     }
 
-    fun routes(zdr: String, canonical: String): List<QxRoute> {
+    fun routes(zdr: String, model: String, canonical: String): List<QxRoute> {
+        require(exact(model) && exact(canonical))
         val data = Json.parseToJsonElement(zdr).jsonObject.getValue("data").jsonArray
         require(data.size <= 20_000)
-        val groups = data.map { it.jsonObject }.filter { it.string("model_id") == canonical }
+        // The ZDR feed uses the public model ID. Bind the catalog revision separately
+        // so an alias retargeted between preview and consent invalidates the quote.
+        val groups = data.map { it.jsonObject }.filter { it.string("model_id") == model }
             .groupBy { it.string("tag") }
         return groups.mapNotNull { (tag, rows) ->
             val row = rows.singleOrNull() ?: return@mapNotNull null
             runCatching {
                 require(tag.length <= 120 && Regex("[a-z0-9_-]+(/[a-z0-9._-]+)*").matches(tag))
+                // A bare provider slug can also select its qualified sub-endpoints.
+                require(groups.keys.none { it.startsWith("$tag/") })
                 require(row["safety_retention"] == JsonPrimitive(false) && row["status"] == JsonPrimitive(0))
                 require(row["service_tier"] == JsonNull)
                 val params = row.getValue("supported_parameters").jsonArray.map { it.jsonPrimitive.content }
