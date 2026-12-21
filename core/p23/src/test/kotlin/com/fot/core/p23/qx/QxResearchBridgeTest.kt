@@ -61,6 +61,21 @@ class QxResearchBridgeTest {
         assertTrue(bridge(licence = "UNKNOWN").prepare(request()) is QxResearchPreparation.Blocked)
     }
 
+    @Test fun frozenPlanSurvivesReopeningAndRejectsChangedSource() {
+        val dir = java.nio.file.Files.createTempDirectory("qx-frozen-test").toFile()
+        try {
+            val store = QxFrozenPlanStore(dir, bridge())
+            val saved = store.freeze(request()) as QxPlanResult.Saved
+            assertEquals(listOf(saved.plan.specHash), store.ids())
+            assertEquals(saved.plan, (store.freeze(request()) as QxPlanResult.Saved).plan)
+            val reopened = QxFrozenPlanStore(dir, bridge())
+            val restored = reopened.restore(saved.plan.specHash) as QxPlanResult.Ready
+            assertEquals(saved.plan.specHash, restored.prepared.spec.hash())
+            assertTrue(QxFrozenPlanStore(dir, bridge(licence = "UNKNOWN")).restore(saved.plan.specHash) is QxPlanResult.Blocked)
+            assertTrue(reopened.restore("../outside") is QxPlanResult.Blocked)
+        } finally { dir.deleteRecursively() }
+    }
+
     @Test fun fingerprintAndReservedBoundaryAffectFrozenSpecHash() {
         val a = bridge().prepare(request()) as QxResearchPreparation.Ready
         val b = bridge().prepare(request().copy(reservedFromMs = start + 801 * step)) as QxResearchPreparation.Ready
