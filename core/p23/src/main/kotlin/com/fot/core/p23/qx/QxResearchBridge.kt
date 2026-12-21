@@ -12,6 +12,7 @@ import com.fot.core.autonomous.execution.WalkForwardVariant
 import com.fot.core.autonomous.research.HypothesisTemplates
 import com.fot.core.autonomous.research.ResearchStrategyFactory
 import com.fot.core.model.AssetClass
+import kotlinx.serialization.Serializable
 import com.fot.core.p23.v4.ResearchLoopBudgets
 import com.fot.core.p23.v4.protocol.ProtocolRunOptions
 import com.fot.core.p23.v4.protocol.ResearchDossier
@@ -19,8 +20,10 @@ import com.fot.core.p23.v4.protocol.ResearchProtocol
 import com.fot.core.p23.v4.protocol.ResearchProtocolSpec
 
 /** First bounded research bridge: existing, named rule-based hypotheses, not AI-invented strategies. */
+@Serializable
 enum class QxResearchIdea { ATR_STOP_COMPARISON, STRUCTURE_MOMENTUM_COMPARISON }
 
+@Serializable
 data class QxResearchRequest(
     val selection: DatasetSource.Catalog,
     val idea: QxResearchIdea,
@@ -33,7 +36,7 @@ data class QxResearchRequest(
 )
 
 sealed interface QxResearchPreparation {
-    data class Ready internal constructor(
+    class Ready internal constructor(
         val spec: ResearchProtocolSpec,
         val datasetFingerprint: String,
         val developmentBars: Int,
