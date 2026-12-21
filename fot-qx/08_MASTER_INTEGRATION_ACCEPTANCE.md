@@ -42,11 +42,11 @@ The owner requires these 20 engineering perspectives for every change. They are 
 | Package | Source status | Required remaining acceptance |
 |---|---|---|
 | QX-00 | preliminary inventory and integration | full 67-role source/test/UI audit, independent review |
-| QX-01 | 67 registry IDs, 8 market/decision core adapters on this branch | other roles, actual end-to-end routing, regression/device checks |
+| QX-01 | 67 registry IDs, 9 market/decision core adapters on this branch | other roles, actual end-to-end routing, regression/device checks |
 | QX-02 | exact model selection via existing gateway | direct Android provider and secret integration; authorized real connection |
 | QX-03 | selected historical catalog and integrity checks | calendar-aware gaps, full-year processing, provider rights, verified live |
-| QX-04 | deterministic preview and research controllers | full Master chat, evidence arbitration, task DAG |
-| QX-05 | closed-bar market evidence, SNR, sweep, regime | remaining market/flow adapters, real trades and book feeds |
+| QX-04 | deterministic master evidence consistency boundary, preview and research controllers | full Master chat, multi-source evidence arbitration, task DAG |
+| QX-05 | closed-bar market evidence, SNR, sweep, regime, fixed UTC session | remaining market/flow adapters, real trades and book feeds |
 | QX-06 | existing V5 chart/overlays preserved | QX unified chart evidence commands and device UX |
 | QX-07 | bounded 3-family AI recipes, sequential 1–3 attempts | wider validated grammar, indicator/formula/template generation, evolution |
 | QX-08 | shared protocol, frozen range, scientific gate | candidate-specific matched OOS, protected final holdout, all-trial correction |
@@ -55,3 +55,10 @@ The owner requires these 20 engineering perspectives for every change. They are 
 | QX-11 | existing CI retained | fresh integrated CI, actual provider/data/physical-device testing and signed release |
 
 Never label the entire plan complete, live data verified, or a strategy profitable based on source presence or CI alone. Existing V5 decisions remain authoritative; preserve no-real-order policy and no screenshot tests. Only the owner approves promotion/release. 
+
+## QX-04/05 follow-up — master evidence boundary
+
+- Added `QxMasterCoordinator`, which invokes the existing canonical analysis engine and checks report identity, role scope against the registry dependency closure, duplicate/missing roles, method/schema, common evidence time/fingerprint, required data availability and deterministic risk/directional agreement. Rejected consistency checks give WAIT; blocked data remains NO_DATA. This is a local consistency check, not independent source authentication, calibrated forecast, or full task DAG.
+- Existing analysis panel displays the reviewed verdict, audit state, requested available roles, unwired roles and directional evidence group count. All directional observations from the same closed OHLC window count as at most one group, not independent votes. Rejected role content is not displayed as accepted evidence.
+- B09 Temporal & Session is connected to the existing MarketObserver fixed UTC session observation. This is a descriptive heuristic, not a DST-aware exchange calendar or seasonal prediction. Nine source-wired adapters, 58 not yet wired to this registry. No other brain is marked complete.
+- Four new master audit tests authored and existing role-count tests adjusted. CI/device results for this revision pending. No new external provider calls, order authorization, route replacement or automatic promotion. Full Master conversation and cross-source orchestration remain pending.
