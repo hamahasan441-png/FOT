@@ -170,6 +170,18 @@ class ResearchProtocolTest {
     }
 
     @Test
+    fun mixedVariantWfoCannotEstablishAiCandidateSuperiority() {
+        val e = env()
+        val baseSpec = spec(e.datasetId)
+        val d = e.protocol.run(baseSpec.copy(hypothesis = baseSpec.hypothesis.copy(templateId = "qx-ai-recipe-v1")), budgets)
+        assertEquals(d.stopReasons.joinToString(), ProtocolRunStatus.COMPLETE, d.status)
+        assertTrue(d.verdicts.any { it.name == "CANDIDATE_BASELINE_COMPARISON" && it.outcome == "INCONCLUSIVE" })
+        assertEquals("INCONCLUSIVE", e.experiments.find(d.experimentId!!)!!.verdict)
+        assertTrue(d.downgradeReasons.any { it.contains("matched candidate-versus-baseline") })
+        assertTrue(d.noPromotion)
+    }
+
+    @Test
     fun capabilityMismatchStopsAtStepTwoWithAStatedReason() {
         val e = env()
         val d = e.protocol.run(spec(e.datasetId, required = setOf(DatasetCapability.BOOK_DEPTH)), budgets)
