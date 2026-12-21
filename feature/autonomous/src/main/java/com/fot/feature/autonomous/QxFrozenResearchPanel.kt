@@ -38,17 +38,60 @@ internal fun QxFrozenResearchPanel(controller: AutonomousController) {
     var cancellation by remember { mutableStateOf<OptimizationCancellation?>(null) }
     DisposableEffect(Unit) { onDispose { cancellation?.cancel() } }
     val selected = controller.selectedDataset as? DatasetSource.Catalog
+    var model by remember { mutableStateOf("") }
+    var goal by remember { mutableStateOf("") }
+    var aiDraft by remember { mutableStateOf<QxAiDraft?>(null) }
+    var batchId by remember { mutableStateOf("") }
+    var batchIds by remember { mutableStateOf<List<String>>(emptyList()) }
+    var batch by remember { mutableStateOf<QxDiscoveryBatch?>(null) }
+    var attemptLimit by remember { mutableStateOf("3") }
     FotPanelSection("QX · Frozen research", trailing = "DEVELOPMENT ONLY") {
         FotButton(if (expanded) "Hide research controls" else "Open research controls", onClick = {
             expanded = !expanded
-            if (expanded) scope.launch { ids = withContext(Dispatchers.IO) { controller.qxFrozenPlanIds() } }
+            if (expanded) scope.launch {
+                ids = withContext(Dispatchers.IO) { controller.qxFrozenPlanIds() }
+                batchIds = withContext(Dispatchers.IO) { controller.qxBatchIds() }
+            }
         }, enabled = !running, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL)
         if (expanded) {
             FotNotice("Choose a historical catalog dataset in Research & Data. Freeze explicit UTC epoch-millisecond bounds and assumed costs. The reserved range is excluded, not certified unseen. No profit guarantee.", tone = colors.info)
             FotKeyValueRow("Dataset", selected?.datasetId ?: "No catalog selection", mono = false)
             QxResearchIdea.entries.forEach { option ->
-                FotButton((if (idea == option) "Selected: " else "") + option.name, onClick = { idea = option },
+                FotButton((if (aiDraft == null && idea == option) "Selected: " else "") + option.name, onClick = { idea = option; aiDraft = null },
                     enabled = !running, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL)
+            }
+            FotNotice("Optional AI discovery sends the instrument, timeframe and your research question to the configured AI gateway; no candles are sent. Drafts are untested.", tone = colors.info)
+            FotTextField(model, { model = it; aiDraft = null }, "Exact AI model ID", enabled = !running)
+            FotTextField(goal, { goal = it; aiDraft = null }, "Research question (8–1000 characters)", enabled = !running)
+            FotButton("Generate AI strategy draft", onClick = {
+                val selection = selected
+                if (!running && selection != null) {
+                    val m = model.trim()
+                    val g = goal.trim()
+                    running = true
+                    aiDraft = null
+                    status = "Requesting an advisory strategy recipe."
+                    scope.launch {
+                        try {
+                            when (val result = withContext(Dispatchers.IO) { controller.proposeQxDraft(selection, m, g) }) {
+                                is QxDiscoveryResult.Proposed -> { aiDraft = result.draft; status = "Draft received; freeze before testing." }
+                                is QxDiscoveryResult.Blocked -> status = result.reason
+                            }
+                        } catch (e: CancellationException) { throw e }
+                        catch (_: Exception) { status = "AI proposal failed; no draft accepted." }
+                        finally { running = false }
+                    }
+                }
+            }, enabled = !running && selected != null && model.isNotBlank() && goal.trim().length in 8..1000,
+                variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "qx_generate_ai_recipe")
+            aiDraft?.let { draft ->
+                FotKeyValueRow("AI candidate", draft.recipe.family.name)
+                FotKeyValueRow("Model", draft.modelId, mono = false)
+                FotKeyValueRow("Parameters", "EMA ${draft.recipe.fastPeriod}/${draft.recipe.slowPeriod}; RSI ${draft.recipe.rsiPeriod}/${draft.recipe.rsiThreshold}; ATR ${draft.recipe.atrMultiple}; target ${draft.recipe.targetR}R", mono = false)
+                FotNotice(draft.recipe.hypothesis, tone = colors.info)
+                FotNotice("Alternative: " + draft.recipe.alternative, tone = colors.warning)
+                FotButton("Discard AI draft", onClick = { aiDraft = null }, enabled = !running,
+                    variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL)
             }
             FotTextField(from, { from = it }, "Development start (UTC ms)", enabled = !running)
             FotTextField(to, { to = it }, "Last development bar open (UTC ms)", enabled = !running)
@@ -61,6 +104,7 @@ internal fun QxFrozenResearchPanel(controller: AutonomousController) {
                 val selection = selected
                 if (!running && selection != null) {
                     val chosen = idea
+                    val chosenDraft = aiDraft
                     val f = from.toLongOrNull()
                     val t = to.toLongOrNull()
                     val h = reserved.toLongOrNull()
@@ -68,7 +112,9 @@ internal fun QxFrozenResearchPanel(controller: AutonomousController) {
                     val sp = spread.toDoubleOrNull()
                     val sl = slippage.toDoubleOrNull()
                     val cm = fee.toDoubleOrNull()
-                    if (f == null || t == null || h == null || ts == null || sp == null || sl == null || cm == null) {
+                    if (chosenDraft != null && chosenDraft.datasetId != selection.datasetId) {
+                        status = "AI draft belongs to another dataset; discard or regenerate."
+                    } else if (f == null || t == null || h == null || ts == null || sp == null || sl == null || cm == null) {
                         status = "Enter all bounds and cost assumptions."
                     } else {
                         running = true
@@ -80,7 +126,7 @@ internal fun QxFrozenResearchPanel(controller: AutonomousController) {
                                     controller.freezeQxPlan(QxResearchRequest(
                                         selection.copy(fromMs = f, toMs = t), chosen, manifest.assetClass,
                                         ExecutionCosts(tickSize = ts, spreadTicks = sp, slippagePct = sl, commissionPerTrade = cm),
-                                        h, System.currentTimeMillis()))
+                                        h, System.currentTimeMillis(), aiDraft = chosenDraft))
                                 }
                                 when (result) {
                                     is QxPlanResult.Saved -> { planId = result.plan.specHash; status = "Frozen plan saved." }
@@ -123,6 +169,98 @@ internal fun QxFrozenResearchPanel(controller: AutonomousController) {
             }, enabled = !running && planId.isNotBlank(), loading = running,
                 variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, modifier = Modifier.fillMaxWidth(),
                 testTag = "qx_run_frozen_plan")
+            FotNotice("Autonomous batch: reuse the bounds and costs above. Up to 3 AI requests, including rejected or duplicate proposals. Prior recipe parameters and development outcome labels may be sent to the configured model; no raw candles. No final-holdout access or automatic promotion.", tone = colors.info)
+            FotTextField(attemptLimit, { attemptLimit = it }, "Maximum AI attempts (1–3)", enabled = !running)
+            FotButton("Freeze autonomous batch", onClick = {
+                val selection = selected
+                val f = from.toLongOrNull()
+                val t = to.toLongOrNull()
+                val h = reserved.toLongOrNull()
+                val ts = tick.toDoubleOrNull()
+                val sp = spread.toDoubleOrNull()
+                val sl = slippage.toDoubleOrNull()
+                val cm = fee.toDoubleOrNull()
+                val limit = attemptLimit.toIntOrNull()
+                val m = model.trim()
+                val q = goal.trim()
+                val chosen = idea
+                if (selection == null || f == null || t == null || h == null || ts == null ||
+                    sp == null || sl == null || cm == null || limit == null || limit !in 1..3 ||
+                    m.isBlank() || q.length !in 8..600) {
+                    status = "Select dataset, bounds, costs, model, research question (8–600 characters) and 1–3 attempts."
+                } else if (!running) {
+                    running = true
+                    batch = null
+                    scope.launch {
+                        try {
+                            val result = withContext(Dispatchers.IO) {
+                                val manifest = checkNotNull(controller.datasetCatalog?.get(selection.datasetId))
+                                controller.createQxBatch(QxResearchRequest(selection.copy(fromMs = f, toMs = t),
+                                    chosen, manifest.assetClass, ExecutionCosts(tickSize = ts, spreadTicks = sp,
+                                        slippagePct = sl, commissionPerTrade = cm), h, System.currentTimeMillis()),
+                                    m, q, limit)
+                            }
+                            when (result) {
+                                is QxBatchResult.Saved -> { batch = result.batch; batchId = result.batch.id; status = result.note }
+                                is QxBatchResult.Blocked -> status = result.reason
+                            }
+                            batchIds = withContext(Dispatchers.IO) { controller.qxBatchIds() }
+                        } catch (e: CancellationException) { throw e }
+                        catch (_: Exception) { status = "Batch preparation failed." }
+                        finally { running = false }
+                    }
+                }
+            }, enabled = !running && selected != null, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL,
+                testTag = "qx_freeze_batch")
+            FotKeyValueRow("Saved discovery batches", batchIds.size.toString())
+            batchIds.take(10).forEach { id ->
+                FotButton("Batch " + id.take(12), onClick = { batchId = id; batch = null },
+                    enabled = !running, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL)
+            }
+            FotTextField(batchId, { batchId = it; batch = null }, "Batch ID", enabled = !running)
+            FotButton("Load batch journal", onClick = {
+                val id = batchId
+                running = true
+                scope.launch {
+                    try {
+                        when (val result = withContext(Dispatchers.IO) { controller.loadQxBatch(id) }) {
+                            is QxBatchResult.Saved -> { batch = result.batch; status = result.note }
+                            is QxBatchResult.Blocked -> { batch = null; status = result.reason }
+                        }
+                    } catch (e: CancellationException) { throw e }
+                    catch (_: Exception) { status = "Journal load failed." }
+                    finally { running = false }
+                }
+            }, enabled = !running && batchId.isNotBlank(), variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL)
+            batch?.let { b ->
+                FotKeyValueRow("Frozen model", b.model, mono = false)
+                FotKeyValueRow("Attempts", "${b.attempts.size} / ${b.maxAttempts}")
+                FotKeyValueRow("Batch status", if (b.finished) "FINISHED" else "RESUMABLE")
+                b.attempts.forEach { a ->
+                    FotKeyValueRow("Attempt ${a.index}", a.state.name)
+                    a.draft?.let { FotKeyValueRow("Recipe", it.recipe.family.name + " " + it.recipe.configurationKey().take(12)) }
+                    a.dossierId?.let { FotKeyValueRow("Dossier", it) }
+                    if (a.reason.isNotBlank()) FotNotice(a.reason, tone = colors.info)
+                }
+            }
+            FotButton("Run / resume autonomous batch", onClick = {
+                val id = batchId
+                val token = OptimizationCancellation()
+                cancellation = token
+                running = true
+                status = "Running bounded discovery; journal saved between actions."
+                scope.launch {
+                    try {
+                        when (val result = withContext(Dispatchers.IO) { controller.runQxBatch(id, token) }) {
+                            is QxBatchResult.Saved -> { batch = result.batch; status = result.note }
+                            is QxBatchResult.Blocked -> { batch = null; status = result.reason }
+                        }
+                    } catch (e: CancellationException) { throw e }
+                    catch (_: Exception) { status = "Batch interrupted; reload journal." }
+                    finally { running = false; cancellation = null }
+                }
+            }, enabled = !running && batch?.id == batchId && batch?.finished == false,
+                variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "qx_run_batch")
             if (cancellation != null) FotButton("Request pause at next step boundary", onClick = {
                 cancellation?.cancel()
                 status = "Pause requested; current step may still be running."
