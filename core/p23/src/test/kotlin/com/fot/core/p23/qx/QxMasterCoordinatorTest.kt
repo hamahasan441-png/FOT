@@ -51,6 +51,19 @@ class QxMasterCoordinatorTest {
         }
     }
 
+    @Test fun matchingButForgedFingerprintsAndCountsAreRejected() {
+        val q = request()
+        val r = QxAnalysisEngine.analyze(q)
+        val forged = r.copy(visibleFingerprint = "forged",
+            results = r.results.map { it.copy(visibleFingerprint = "forged") })
+        for (tampered in listOf(forged, r.copy(visibleBars = r.visibleBars - 1),
+            r.copy(lastClosedAtMs = q.asOfMs - step))) {
+            val review = QxMasterCoordinator.review(q, tampered)
+            assertEquals(QxMasterAuditState.REJECTED, review.state)
+            assertEquals(QxVerdict.WAIT, review.effectiveVerdict)
+        }
+    }
+
     @Test fun candidateWithoutRiskCannotPassMasterBoundary() {
         val q = request()
         val forged = QxAnalysisEngine.analyze(q).copy(verdict = QxVerdict.BUY_CANDIDATE)
