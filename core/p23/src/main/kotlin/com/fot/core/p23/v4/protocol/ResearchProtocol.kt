@@ -126,7 +126,9 @@ data class ResearchProtocolSpec(
             generatedAtMs,
             signalModel?.let { it::class.java.name } ?: "dsl",
             minBars,
-        ).let { parts -> expectedDatasetFingerprint?.let { parts + "expectedDatasetFingerprint=$it" } ?: parts }.joinToString("\n"),
+        ).let { parts -> expectedDatasetFingerprint?.let { parts + "expectedDatasetFingerprint=$it" } ?: parts }
+            .let { parts -> if (hypothesis.templateId == "qx-ai-recipe-v1") parts + "qx-candidate-attribution/1" else parts }
+            .joinToString("\n"),
     )
 
     companion object {
@@ -502,7 +504,7 @@ class ResearchProtocol(
             "Mixed-variant WFO is not a matched, fixed-candidate versus baseline OOS comparison.")
         val summary = wfo.ratioReports.joinToString(";") { r ->
             r.ratioLabel + ":" + r.folds.joinToString(",") { f -> "${f.plan.index}/${f.selectedVariant}/${f.validationPassed}/${f.testReport?.trades?.size ?: -1}/${fmt(f.testReport?.metrics?.netReturnPct, 6)}" }
-        } + "|" + wfo.overallVerdict + if (qxCandidate) "|qx-candidate-attribution/1" else ""
+        } + "|" + wfo.overallVerdict + (if (qxCandidate) "|qx-candidate-attribution/1" else "")
         val hash = Hashing.sha256(summary)
         val tooFew = (best?.evaluatedTestWindows ?: 0) < c.spec.splitPlan.minEvaluatedWindows
         val status = if (tooFew || wfo.overallVerdict == WalkForwardVerdict.INCONCLUSIVE) ProtocolStepStatus.INCONCLUSIVE else ProtocolStepStatus.DONE
