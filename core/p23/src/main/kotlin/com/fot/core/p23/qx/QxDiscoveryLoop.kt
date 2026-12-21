@@ -20,6 +20,8 @@ data class QxBatchAttempt(
     val dossierId: String? = null,
     val outcomeLabels: List<String> = emptyList(),
     val reason: String = "",
+    val duplicateOfBatchId: String? = null,
+    val duplicateOfAttempt: Int? = null,
 )
 
 @Serializable
@@ -89,6 +91,35 @@ class QxDiscoveryLoop(
         }
     }
 
+    private data class Prior(val batchId: String, val attempt: QxBatchAttempt)
+
+    // Exact scope: same data, range, execution costs, seed and research settings.
+    // A changed model, question or freeze time does not make the same recipe a new experiment.
+    private fun sameScope(a: QxDiscoveryBatch, b: QxDiscoveryBatch): Boolean =
+        a.datasetFingerprint == b.datasetFingerprint &&
+            a.request.copy(frozenAtMs = 0L) == b.request.copy(frozenAtMs = 0L)
+
+    private fun history(batch: QxDiscoveryBatch): List<Prior>? {
+        if (File(directory, "quarantine").listFiles().orEmpty().any { it.name.contains(".json.") }) return null
+        val files = directory.listFiles() ?: return null
+        val known = files.filter { it.isFile && it.name.matches(Regex("^[a-f0-9-]{36}\\.json(?:\\.bak[12])?$")) }
+            .map { it.name.substringBefore(".json") }.distinct().sorted()
+        // Explicit mobile storage budget; never quietly omit older records.
+        if (known.size > 256) return null
+        val prior = ArrayList<Prior>()
+        for (id in known) {
+            if (id == batch.id) continue
+            val loaded = load(id)
+            if (loaded !is QxBatchResult.Saved) return null
+            if (sameScope(batch, loaded.batch)) {
+                loaded.batch.attempts.filter { a -> a.draft?.let { d -> d.recipe.errors().isEmpty() &&
+                    d.datasetId == batch.request.selection.datasetId } == true }
+                    .forEach { prior += Prior(id, it) }
+            }
+        }
+        return prior
+    }
+
     /** Runs sequentially, at most three external requests in a batch including rejected/duplicate requests.
      * Pause is cooperative; a previously requested but unrecorded external response is never retried.
      */
@@ -114,10 +145,15 @@ class QxDiscoveryLoop(
                 update(last.copy(state = QxAttemptState.INTERRUPTED, reason = "External response uncertain; request counted and not retried."))
                 return result("Interrupted external request recorded. Explicitly resume remaining attempts.")
             }
+            val pastBatches = if (batch.finished || cancellation.isCancelled) emptyList() else history(batch)
+                ?: return QxBatchResult.Blocked("Cross-batch memory unavailable or exceeds 256 journals; no new model call made.")
             while (!batch.finished && !cancellation.isCancelled) {
                 var a = batch.attempts.lastOrNull()
                 if (a == null || a.state in QxDiscoveryBatch.TERMINAL) {
-                    val feedback = batch.attempts.mapNotNull { past ->
+                    val feedback = (batch.attempts + pastBatches.map { it.attempt })
+                        .filter { it.state != QxAttemptState.DUPLICATE }
+                        .sortedByDescending { a -> a.outcomeLabels.any { it.endsWith("=FAIL") } }
+                        .mapNotNull { past ->
                         val r = past.draft?.recipe ?: return@mapNotNull null
                         "Prior ${r.family.name} EMA=${r.fastPeriod}/${r.slowPeriod} RSI=${r.rsiPeriod}/${r.rsiThreshold} ATR=${r.atrMultiple} R=${r.targetR}: ${past.state.name}; ${past.outcomeLabels.take(3).joinToString(",")}"
                     }.joinToString("\n").take(380)
@@ -141,8 +177,13 @@ class QxDiscoveryLoop(
                                 update(pending.copy(state = QxAttemptState.REJECTED, draft = draft, reason = "Proposal identity or recipe invalid."))
                                 return result("Invalid proposal recorded.")
                             }
-                            if (batch.attempts.dropLast(1).any { it.draft?.recipe?.configurationKey() == draft.recipe.configurationKey() }) {
-                                update(pending.copy(state = QxAttemptState.DUPLICATE, draft = draft, reason = "Exact recipe already proposed in this batch."))
+                            val key = draft.recipe.configurationKey()
+                            val duplicate = (batch.attempts.dropLast(1).map { Prior(batch.id, it) } + pastBatches)
+                                .firstOrNull { it.attempt.draft?.recipe?.configurationKey() == key }
+                            if (duplicate != null) {
+                                update(pending.copy(state = QxAttemptState.DUPLICATE, draft = draft,
+                                    reason = "Exact recipe already proposed for the same research scope.",
+                                    duplicateOfBatchId = duplicate.batchId, duplicateOfAttempt = duplicate.attempt.index))
                                 continue
                             }
                             a = pending.copy(state = QxAttemptState.PROPOSED, draft = draft)
