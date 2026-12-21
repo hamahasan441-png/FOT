@@ -14,6 +14,19 @@ class QxDirectPolicyTest {
         assertTrue(QxDirectPolicy.check(request.copy(inputUsdPerToken = null)) is QxDirectPolicy.Decision.Blocked)
         assertTrue(QxDirectPolicy.check(request.copy(remainingUsd = BigDecimal("0.001"))) is QxDirectPolicy.Decision.Blocked)
     }
+    @Test fun rejectsUnderstatedInputTokenBound() {
+        val text = "ذهب XAUUSD " + "a".repeat(500)
+        val minimum = QxDirectPolicy.minimumInputTokens(text)
+        assertEquals(text.toByteArray(Charsets.UTF_8).size + QxDirectPolicy.MESSAGE_OVERHEAD_TOKENS, minimum)
+        assertTrue(QxDirectPolicy.check(request.copy(publicText = text, inputTokenUpperBound = 1))
+            is QxDirectPolicy.Decision.Blocked)
+        assertTrue(QxDirectPolicy.check(request.copy(publicText = text, inputTokenUpperBound = minimum - 1))
+            is QxDirectPolicy.Decision.Blocked)
+        val allowed = QxDirectPolicy.check(request.copy(publicText = text, inputTokenUpperBound = minimum))
+            as QxDirectPolicy.Decision.Allowed
+        val expected = BigDecimal("0.00001").multiply(BigDecimal(minimum)).add(BigDecimal("0.002"))
+        assertEquals(0, allowed.estimatedUpperUsd.compareTo(expected))
+    }
     @Test fun rejectsMissingConsentPrivacyAndAlias() {
         listOf(request.copy(explicitConsent = false), request.copy(endpointPrivacyVerified = false),
             request.copy(model = "openrouter/auto")).forEach {

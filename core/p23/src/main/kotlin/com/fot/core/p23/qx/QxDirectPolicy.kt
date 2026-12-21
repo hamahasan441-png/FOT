@@ -4,6 +4,12 @@ import java.math.BigDecimal
 
 /** Preflight only: estimates are not a provider-enforced spending cap. */
 object QxDirectPolicy {
+    /** Role and template tokens a chat request adds around the public text. */
+    const val MESSAGE_OVERHEAD_TOKENS = 32
+
+    fun minimumInputTokens(publicText: String): Int =
+        publicText.toByteArray(Charsets.UTF_8).size + MESSAGE_OVERHEAD_TOKENS
+
     data class Request(
         val model: String,
         val publicText: String,
@@ -27,6 +33,10 @@ object QxDirectPolicy {
         if (r.publicText.isBlank() || r.publicText.length > 4096 ||
             r.inputTokenUpperBound !in 1..16384 || r.maxOutputTokens !in 1..2048)
             return deny("Request bounds exceeded")
+        // Do not trust a caller-declared input bound below what the text itself can cost.
+        // Byte-level tokenizers emit at most one token per UTF-8 byte; add chat-template overhead.
+        if (r.inputTokenUpperBound < minimumInputTokens(r.publicText))
+            return deny("Input token bound below conservative minimum")
         val input = r.inputUsdPerToken ?: return deny("Unknown input price")
         val output = r.outputUsdPerToken ?: return deny("Unknown output price")
         if (input.signum() < 0 || output.signum() < 0 || r.remainingUsd.signum() <= 0)

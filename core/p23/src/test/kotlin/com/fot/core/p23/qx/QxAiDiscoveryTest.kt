@@ -53,6 +53,16 @@ class QxAiDiscoveryTest {
         }
     }
 
+    @Test fun offGridStopOrTargetRejectedAsFakeNovelty() {
+        for (bad in listOf(recipe.copy(atrMultiple = 1.50001), recipe.copy(targetR = 2.05))) {
+            val raw = Json.encodeToString(QxStrategyRecipe.serializer(), bad)
+            assertTrue(propose { response(it, raw) } is QxDiscoveryResult.Blocked)
+        }
+        val onGrid = Json.encodeToString(QxStrategyRecipe.serializer(), recipe.copy(atrMultiple = 2.3, targetR = 2.9))
+        assertTrue(propose { response(it, onGrid) } is QxDiscoveryResult.Proposed)
+        assertTrue(QxAiDiscovery.onGrid(0.8) && QxAiDiscovery.onGrid(3.0) && !QxAiDiscovery.onGrid(Double.NaN))
+    }
+
     @Test fun noSilentModelChangeOrUnverifiedPrivacy() {
         assertTrue(propose { response(it, model = "other/model") } is QxDiscoveryResult.Blocked)
         assertTrue(propose { response(it, fallback = listOf("other/model")) } is QxDiscoveryResult.Blocked)

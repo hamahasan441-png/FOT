@@ -82,6 +82,9 @@ object QxAiDiscovery {
         "alternative" to StructuredFieldType.STRING)
     private val json = Json { ignoreUnknownKeys = false; isLenient = false }
 
+    internal fun onGrid(value: Double): Boolean =
+        value.isFinite() && kotlin.math.abs(value * 10.0 - kotlin.math.round(value * 10.0)) < 1e-9
+
     /** Existing facade supplies budget, routing, audit and privacy policy. No raw candles sent. */
     fun propose(datasetId: String, symbol: String, timeframe: Timeframe, model: String, goal: String,
                 requestId: String, execute: (AiExecutionRequest) -> AiExecutionResult): QxDiscoveryResult {
@@ -96,7 +99,7 @@ object QxAiDiscovery {
                 family: EMA_CROSS, EMA_RSI_CONFIRM or RSI_REVERSION. EMA periods 5..40 and 20..150, fast < slow.
                 RSI period 5..30; threshold 45..65 for EMA_RSI_CONFIRM, 20..40 for RSI_REVERSION.
                 For EMA_CROSS use RSI period 14 threshold 50. For RSI_REVERSION use EMA periods 20 and 50.
-                atrMultiple 0.8..3; targetR 1.5..3. hypothesis 40..600 characters, alternative 20..400.
+                atrMultiple 0.8..3; targetR 1.5..3; both multiples of 0.1. hypothesis 40..600 characters, alternative 20..400.
                 EMA entry is fast crossing above slow, optionally RSI above threshold. Exit opposite crossover.
                 RSI reversion enters on crossing above threshold, exits on crossing below 50.
                 No data was provided: propose falsifiable hypotheses, never claim historical evidence or profit.
@@ -130,6 +133,9 @@ object QxAiDiscovery {
         }.getOrElse { return blocked("Invalid structured strategy recipe.") }
         val errors = recipe.errors()
         if (errors.isNotEmpty()) return blocked(errors.joinToString("; "))
+        // New proposals only: a near-identical decimal (1.5 vs 1.50001) must not count as a novel recipe.
+        if (!onGrid(recipe.atrMultiple) || !onGrid(recipe.targetR))
+            return blocked("atrMultiple and targetR must be multiples of 0.1.")
         return QxDiscoveryResult.Proposed(QxAiDraft(datasetId, symbol, timeframe, model, response.auditId, recipe))
     }
 }
