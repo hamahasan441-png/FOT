@@ -85,7 +85,7 @@ class QxResearchBridge(private val resolver: DatasetSourceResolver) {
         var previous = 0L
         for (bar in bars) {
             val time = bar.openTimeEpochMs
-            if (time < from || time > to || time <= previous || time > Long.MAX_VALUE - step ||
+            if (time < from || time > to || time <= previous || (previous > 0L && time - previous < step) || time > Long.MAX_VALUE - step ||
                 time + step > request.reservedFromMs) return blocked("Invalid chronology or candle crosses the reserved boundary.")
             if (!listOf(bar.open, bar.high, bar.low, bar.close).all { it.isFinite() && it > 0.0 } ||
                 bar.high < maxOf(bar.open, bar.close, bar.low) || bar.low > minOf(bar.open, bar.close) ||
@@ -107,7 +107,7 @@ class QxResearchBridge(private val resolver: DatasetSourceResolver) {
             requiredDatasets = listOf("Explicit catalog OHLC development window; source-declared licence; no order-flow claim"),
             limitations = seedHypothesis.limitations + listOf(
                 "Rule-based seed, not a novel AI discovery.",
-                "Reserved boundary is excluded from this protocol; prior access and final holdout isolation are not certified.",
+                "Reserved boundary ${request.reservedFromMs} is excluded from this protocol; prior access and final holdout isolation are not certified.",
                 "Source authenticity and costs are not independently verified.",
             ),
             syntheticResearchOnly = false,
