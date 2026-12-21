@@ -173,6 +173,50 @@ class QxResearchBridgeTest {
         } finally { dir.deleteRecursively() }
     }
 
+    @Test fun discoveryMemorySurvivesNewBatchAndAllowsChangedPremise() {
+        val dir = java.nio.file.Files.createTempDirectory("qx-cross-batch").toFile()
+        try {
+            val b = bridge()
+            var runs = 0
+            var latestGoal = ""
+            fun open() = QxDiscoveryLoop(java.io.File(dir, "batches"), b,
+                QxFrozenPlanStore(java.io.File(dir, "plans"), b),
+                propose = { _, _, goal -> latestGoal = goal; QxDiscoveryResult.Proposed(batchDraft()) },
+                runPlan = { id, _ -> runs++; batchDossier(id, com.fot.core.p23.v4.protocol.ProtocolRunStatus.COMPLETE) })
+            val first = open().create(request(), "user/model", "Compare cost-adjusted strategies", 1) as QxBatchResult.Saved
+            open().run(first.batch.id, com.fot.core.p23.v4.OptimizationCancellation())
+            assertEquals(1, runs)
+            val second = open().create(request().copy(frozenAtMs = request().frozenAtMs + 1),
+                "user/model", "Find another robust trading hypothesis", 1) as QxBatchResult.Saved
+            val result = open().run(second.batch.id, com.fot.core.p23.v4.OptimizationCancellation()) as QxBatchResult.Saved
+            assertEquals(QxAttemptState.DUPLICATE, result.batch.attempts.single().state)
+            assertEquals(first.batch.id, result.batch.attempts.single().duplicateOfBatchId)
+            assertEquals(1, runs)
+            assertTrue(latestGoal.contains("EMA_CROSS"))
+            val changed = open().create(request().copy(costs = request().costs.copy(spreadTicks = 3.0)),
+                "user/model", "Compare under changed transaction costs", 1) as QxBatchResult.Saved
+            open().run(changed.batch.id, com.fot.core.p23.v4.OptimizationCancellation())
+            assertEquals(2, runs)
+        } finally { dir.deleteRecursively() }
+    }
+
+    @Test fun corruptCrossBatchMemoryBlocksBeforeExternalCall() {
+        val dir = java.nio.file.Files.createTempDirectory("qx-cross-batch-corrupt").toFile()
+        try {
+            val b = bridge()
+            val journals = java.io.File(dir, "batches")
+            var calls = 0
+            val loop = QxDiscoveryLoop(journals, b, QxFrozenPlanStore(java.io.File(dir, "plans"), b),
+                propose = { _, _, _ -> calls++; QxDiscoveryResult.Proposed(batchDraft()) },
+                runPlan = { _, _ -> error("must not run") })
+            val first = loop.create(request(), "user/model", "Compare cost-adjusted strategies", 1) as QxBatchResult.Saved
+            val second = loop.create(request(), "user/model", "Compare cost-adjusted strategies", 1) as QxBatchResult.Saved
+            java.io.File(journals, first.batch.id + ".json").writeText("corrupted")
+            assertTrue(loop.run(second.batch.id, com.fot.core.p23.v4.OptimizationCancellation()) is QxBatchResult.Blocked)
+            assertEquals(0, calls)
+        } finally { dir.deleteRecursively() }
+    }
+
     @Test fun fingerprintAndReservedBoundaryAffectFrozenSpecHash() {
         val a = bridge().prepare(request()) as QxResearchPreparation.Ready
         val b = bridge().prepare(request().copy(reservedFromMs = start + 801 * step)) as QxResearchPreparation.Ready
