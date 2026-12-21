@@ -2,6 +2,8 @@ package com.fot.core.p23.v4
 
 import com.fot.core.autonomous.ai.RiskState
 import com.fot.core.autonomous.stats.StatVerdict
+import com.fot.core.autonomous.stats.ParameterSurfaceResult
+import com.fot.core.autonomous.evolution.StrategySignal
 import com.fot.core.autonomous.evolution.EvidenceRef
 import com.fot.core.autonomous.evolution.PromotionState
 import com.fot.core.autonomous.evolution.StrategyVersionRecord
@@ -98,6 +100,8 @@ data class PromotionEvidence(
     val oosEvidencePassed: Boolean? = null,
     val maxDrawdownPct: Double? = null,
     val sensitivity: List<SensitivityPoint> = emptyList(),
+    /** V5 R07: the R02 parameter-stability surface recorded with the version, reviewed on gate SENSITIVITY. */
+    val stabilitySurface: ParameterSurfaceResult? = null,
     val monteCarlo: MonteCarloResult? = null,
     val critic: CriticReportV4? = null,
     val riskAudit: RiskAuditTrail? = null,
@@ -283,7 +287,10 @@ object V4PromotionGateEvaluator {
         // 8. Sensitivity
         val evaluatedSensitivity = evidence.sensitivity.filter { it.status == "OK" && it.netReturnPct != null && it.tradeCount > 0 }
         val positiveSensitivity = evaluatedSensitivity.count { (it.netReturnPct ?: 0.0) > 0.0 }
+        val fragile = evidence.stabilitySurface?.takeIf { it.fragile == true }
         when {
+            // V5 R07: a FRAGILE stability surface (R02) is an evidence item on this gate and fails it.
+            fragile != null -> add(V4PromotionGate.SENSITIVITY, GateStatus.FAIL, "stability=FRAGILE excess=${fragile.relativeExcess?.let { "%.3f".format(it) } ?: "n/a"}", fragile.verdict.reason)
             evidence.sensitivity.isEmpty() -> add(V4PromotionGate.SENSITIVITY, GateStatus.MISSING, "sensitivity", "No parameter sensitivity results supplied.")
             evaluatedSensitivity.size < policy.minSensitivityPoints || positiveSensitivity < policy.minPositiveSensitivityPoints ->
                 add(V4PromotionGate.SENSITIVITY, GateStatus.FAIL, "sensitivity=${evaluatedSensitivity.size}", "Evaluated points=${evaluatedSensitivity.size}/${policy.minSensitivityPoints}; positive points=$positiveSensitivity (min ${policy.minPositiveSensitivityPoints}). Neighborhood not robust enough.")
@@ -442,16 +449,19 @@ data class BoundedOptimizationReport(
     val autoPromotionApplied: Boolean = false,
     val note: String,
     val errors: List<String> = emptyList(),
+    /** V5 R07: optimizer allowlist policy version the request was checked against. */
+    val policyVersion: String = "",
 )
 
 /**
  * Bounded deterministic optimizer over the existing InstitutionalBacktester kernel. It only
- * optimizes explicitly approved parameters (currently valueAreaPct), caps grid/evaluation/bars/
- * time, checks cancellation, and never promotes or mutates strategy versions.
+ * optimizes parameters listed in the versioned optimizer policy ([OptimizerPolicy], V5 R07; today
+ * only valueAreaPct), within the policy bounds, caps grid/evaluation/bars/time, checks
+ * cancellation, and never promotes or mutates strategy versions.
  */
 object BoundedStrategyOptimizer {
     const val VERSION = "FOT-V4-bounded-optimizer/1"
-    private val allowedKeys = setOf("valueAreaPct")
+    const val PARAMETER_NOT_ALLOWED = "PARAMETER_NOT_ALLOWED"
 
     fun run(
         dataset: InstitutionalReplayDataset,
@@ -463,9 +473,11 @@ object BoundedStrategyOptimizer {
         budget: BoundedOptimizationBudget = BoundedOptimizationBudget(),
         cancellation: OptimizationCancellation = OptimizationCancellation(),
         nowMs: () -> Long = { System.currentTimeMillis() },
+        policyLoad: OptimizerPolicy.LoadResult = OptimizerPolicy.bundled(),
     ): BoundedOptimizationReport {
         val started = nowMs()
         val errors = ArrayList<String>()
+        val policy = (policyLoad as? OptimizerPolicy.LoadResult.Ok)?.policy
         fun failure(status: String, note: String): BoundedOptimizationReport = BoundedOptimizationReport(
             optimizerVersion = VERSION, symbol = dataset.symbol, variant = variant,
             approvedParameterKeys = approvedRanges.map { it.key }, totalGridCandidates = 0, sampledGridCandidates = 0,
@@ -474,15 +486,28 @@ object BoundedStrategyOptimizer {
             configHash = Hashing.sha256("${VERSION}|${dataset.symbol}|${variant.name}|$approvedRanges").take(16),
             status = status, cancelled = cancellation.isCancelled, timedOut = false, budgetExhausted = false,
             barsTruncated = false, autoPromotionApplied = false, note = note, errors = errors,
+            policyVersion = policy?.policyVersion.orEmpty(),
         )
         if (approvedRanges.isEmpty()) {
             errors.add("NO_APPROVED_PARAMETERS: optimization requires explicit approved parameter ranges.")
             return failure("REJECTED_INVALID_SPEC", "No approved parameter ranges supplied.")
         }
-        val invalidKeys = approvedRanges.filter { it.key !in allowedKeys }
+        if (policy == null) {
+            errors.add("POLICY_UNAVAILABLE: ${(policyLoad as OptimizerPolicy.LoadResult.Invalid).reason}")
+            return failure("REJECTED_POLICY_UNAVAILABLE", "Optimizer policy could not be loaded; nothing is optimized.")
+        }
+        val invalidKeys = approvedRanges.filter { policy.entry(it.key) == null }
         if (invalidKeys.isNotEmpty()) {
-            errors.add("UNAPPROVED_PARAMETER: ${invalidKeys.joinToString { it.key }} not in approved allowlist $allowedKeys.")
+            errors.add("$PARAMETER_NOT_ALLOWED (UNAPPROVED_PARAMETER): ${invalidKeys.joinToString { it.key }} not in optimizer policy ${policy.policyVersion} allowlist ${policy.keys}.")
             return failure("REJECTED_UNAPPROVED_PARAMETER", "Optimizer refuses unapproved parameters; no evaluation run.")
+        }
+        val outOfBounds = approvedRanges.filter { r ->
+            val e = policy.entry(r.key)!!
+            r.min < e.min || r.max > e.max || r.step < e.step
+        }
+        if (outOfBounds.isNotEmpty()) {
+            errors.add("PARAMETER_OUT_OF_POLICY_BOUNDS: ${outOfBounds.joinToString { r -> val e = policy.entry(r.key)!!; "${r.key} [${r.min}, ${r.max}] step ${r.step} outside policy [${e.min}, ${e.max}] step >= ${e.step}" }}.")
+            return failure("REJECTED_INVALID_SPEC", "Requested range is outside the owner-approved policy bounds.")
         }
         val range = approvedRanges.firstOrNull { it.key == "valueAreaPct" }
         if (range == null || !range.min.isFinite() || !range.max.isFinite() || !range.step.isFinite() || range.step <= 0.0 ||
@@ -639,4 +664,38 @@ object V4StrategyEvolutionProposalFactory {
     fun logicHash(record: StrategyVersionRecord): String = Hashing.sha256(json.encodeToString(record.definition.copy(parameters = emptyList(), name = "", version = "", description = "")))
     fun proposalSummary(record: StrategyVersionRecord, propositionNote: String): String =
         "${record.strategyId}@${record.strategyVersion} parent=${record.parentVersionId ?: "none"} parameterHash=${record.parameterHash.take(12)} logicHash=${record.logicHash.take(12)} state=${record.state} lifecycle=${StrategyLifecycleMapping.fromNative(record)} immutable=${record.immutableDefinition}. $propositionNote"
+}
+
+/**
+ * V5 R07: turns review signals (degradation, unfamiliar regime, fragile parameters) into a NEW immutable
+ * DRAFT candidate. The candidate then goes through the R04 protocol, the 12 gates and a human decision;
+ * nothing here advances it past DRAFT, edits the parent or touches the active version.
+ */
+object V4ReviewCandidateFactory {
+    fun startReview(
+        store: StrategyVersionStore,
+        parent: StrategyVersionRecord,
+        signals: List<StrategySignal>,
+        newVersion: String,
+        nowMs: Long,
+    ): VersionStoreResult {
+        if (signals.isEmpty()) return VersionStoreResult.Error("NO_SIGNAL", "A review starts only from a recorded signal.")
+        if (newVersion.isBlank() || newVersion == parent.strategyVersion) {
+            return VersionStoreResult.Error("NEW_VERSION_REQUIRED", "Review candidate requires a new, distinct version string.")
+        }
+        if (store.find("${parent.strategyId}@$newVersion") != null) {
+            return VersionStoreResult.Error("VERSION_EXISTS_IMMUTABLE", "Version ${parent.strategyId}@$newVersion already exists.")
+        }
+        return store.createDraftVersion(
+            definition = parent.definition.copy(version = newVersion, name = "${parent.name} · review draft"),
+            reasonForModification = "Review started from ${signals.joinToString { it.flag.name }} on ${parent.versionId}; not promoted.",
+            changeSummary = signals.map { "${it.flag.label}: ${it.evidence}" } + listOf(
+                "Draft only; requires the R04 research protocol, all 12 promotion gates and explicit human approval",
+            ),
+            parametersPrevious = parent.parametersNew,
+            parametersNew = parent.parametersNew,
+            parentVersionId = parent.versionId,
+            nowMs = nowMs,
+        )
+    }
 }

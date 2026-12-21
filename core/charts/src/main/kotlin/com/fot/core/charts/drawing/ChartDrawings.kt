@@ -54,6 +54,8 @@ data class DrawingObject(
     val fibLevels: List<Double> = defaultFibLevels(tool),
     val createdAtEpochMs: Long = 0L,
     val updatedAtEpochMs: Long = 0L,
+    /** V5 C03: optional link to a Run Card, experiment, hypothesis or ledger claim (schema 2; absent in schema 1). */
+    val evidenceRef: EvidenceRef? = null,
 ) {
     companion object {
         fun defaultFibLevels(tool: DrawingTool): List<Double> = when (tool) {
@@ -87,6 +89,7 @@ object DrawingValidator {
         if (!obj.style.fillAlpha.isFinite() || obj.style.fillAlpha !in 0f..1f) errors += "fillAlpha must be within 0..1"
         if (!obj.style.fontSizeSp.isFinite() || obj.style.fontSizeSp !in 6f..48f) errors += "fontSizeSp must be within 6..48"
         if (obj.label.length > MAX_LABEL_LENGTH) errors += "Label exceeds $MAX_LABEL_LENGTH characters"
+        obj.evidenceRef?.let { errors += EvidenceRef.validate(it) }
         if ((obj.tool == DrawingTool.FIBONACCI_RETRACEMENT || obj.tool == DrawingTool.FIBONACCI_EXTENSION || obj.tool == DrawingTool.FIBONACCI_FAN)) {
             if (obj.fibLevels.isEmpty() || obj.fibLevels.any { !it.isFinite() } || obj.fibLevels.zipWithNext().any { (a, b) -> b < a }) {
                 errors += "Fibonacci levels must be finite and ascending"
@@ -207,6 +210,8 @@ class DrawingEditor(
 
     fun editStyle(id: String, style: DrawingStyle): Boolean = replace(id) { it.copy(style = style) }
     fun setLabel(id: String, label: String): Boolean = replace(id) { it.copy(label = label.take(DrawingValidator.MAX_LABEL_LENGTH)) }
+    /** V5 C03: link (or with null, unlink) a research item; validated like every other edit. */
+    fun setEvidence(id: String, ref: EvidenceRef?): Boolean = replace(id) { it.copy(evidenceRef = ref) }
     fun setFibLevels(id: String, levels: List<Double>): Boolean = replace(id) { it.copy(fibLevels = levels) }
     fun toggleHidden(id: String): Boolean = replace(id) { it.copy(hidden = !it.hidden) }
     fun toggleLock(id: String): Boolean = if (state.objects.firstOrNull { it.id == id }?.locked == true) {
@@ -425,11 +430,21 @@ object DrawingMath {
 data class DrawingMeasurement(val deltaPrice: Double, val changePercent: Double, val durationMs: Long, val bars: Int?)
 data class PositionRiskReward(val riskPerUnit: Double, val rewardPerUnit: Double, val riskRewardRatio: Double)
 
+/**
+ * Drawings file. Schema 2 (V5 C03) adds the optional [DrawingObject.evidenceRef]. Schema 1 files load
+ * unchanged (the field defaults to null); the first write after loading one keeps a copy of the
+ * schema-1 file as `<name>.v1-bak` and writes schema 2.
+ */
 @Serializable
 data class DrawingFile(
-    val schemaVersion: Int = 1,
+    val schemaVersion: Int = SCHEMA_VERSION,
     val groups: Map<String, List<DrawingObject>> = emptyMap(),
-)
+) {
+    companion object {
+        const val SCHEMA_VERSION = 2
+        val READABLE_VERSIONS: IntRange = 1..SCHEMA_VERSION
+    }
+}
 
 sealed interface DrawingImportResult {
     data class Ok(val objects: List<DrawingObject>) : DrawingImportResult
@@ -438,6 +453,10 @@ sealed interface DrawingImportResult {
 
 /** JSON persistence for drawing objects, keyed by group (e.g. symbol|timeframe|shared). */
 class FileDrawingStore(private val file: File) {
+    companion object {
+        const val LEGACY_BACKUP_SUFFIX = ".v1-bak"
+    }
+
     private val json = Json { ignoreUnknownKeys = false; encodeDefaults = true; prettyPrint = false }
     var lastLoadWarning: String? = null
         private set
@@ -446,7 +465,7 @@ class FileDrawingStore(private val file: File) {
         if (!file.exists()) return DrawingFile()
         return runCatching {
             val decoded = json.decodeFromString(DrawingFile.serializer(), file.readText())
-            if (decoded.schemaVersion > 1) throw IllegalArgumentException("Unsupported drawing schema version ${decoded.schemaVersion}")
+            if (decoded.schemaVersion !in DrawingFile.READABLE_VERSIONS) throw IllegalArgumentException("Unsupported drawing schema version ${decoded.schemaVersion}")
             decoded
         }.getOrElse { error ->
             lastLoadWarning = "Drawing store unreadable (${error.javaClass.simpleName}); no drawings loaded."
@@ -456,14 +475,27 @@ class FileDrawingStore(private val file: File) {
 
     private fun writeFile(data: DrawingFile): Boolean = runCatching {
         file.parentFile?.mkdirs()
+        keepLegacyCopy()
         val temp = File(file.parentFile, file.name + ".tmp")
-        temp.writeText(json.encodeToString(DrawingFile.serializer(), data))
+        temp.writeText(json.encodeToString(DrawingFile.serializer(), data.copy(schemaVersion = DrawingFile.SCHEMA_VERSION)))
         if (!temp.renameTo(file)) {
             file.writeText(temp.readText())
             temp.delete()
         }
         true
     }.getOrDefault(false)
+
+    /** V5 C03 migration: before the first schema-2 write over a schema-1 file, keep the original as `.v1-bak`. */
+    private fun keepLegacyCopy() {
+        if (!file.exists()) return
+        val version = runCatching { json.decodeFromString(DrawingFile.serializer(), file.readText()).schemaVersion }.getOrNull() ?: return
+        if (version >= DrawingFile.SCHEMA_VERSION) return
+        val backup = File(file.parentFile, file.name + LEGACY_BACKUP_SUFFIX)
+        if (!backup.exists()) file.copyTo(backup)
+    }
+
+    /** Schema version of the file on disk, or null when there is no readable file. */
+    fun storedSchemaVersion(): Int? = if (!file.exists()) null else runCatching { json.decodeFromString(DrawingFile.serializer(), file.readText()).schemaVersion }.getOrNull()
 
     fun loadGroups(): Map<String, List<DrawingObject>> = readFile().groups
     fun loadGroup(groupKey: String): List<DrawingObject> = readFile().groups[groupKey].orEmpty()
@@ -488,7 +520,7 @@ class FileDrawingStore(private val file: File) {
     fun importGroup(groupKey: String, jsonText: String): DrawingImportResult {
         val decoded = runCatching { json.decodeFromString(DrawingFile.serializer(), jsonText) }
             .getOrElse { return DrawingImportResult.Error(listOf("Invalid drawing JSON: ${it.message?.take(160) ?: it.javaClass.simpleName}")) }
-        if (decoded.schemaVersion != 1) return DrawingImportResult.Error(listOf("Unsupported drawing schema version ${decoded.schemaVersion}"))
+        if (decoded.schemaVersion !in DrawingFile.READABLE_VERSIONS) return DrawingImportResult.Error(listOf("Unsupported drawing schema version ${decoded.schemaVersion}"))
         val objects = decoded.groups[groupKey] ?: decoded.groups.values.flatten()
         val errors = objects.flatMap { DrawingValidator.validate(it) }
         if (objects.map { it.id }.distinct().size != objects.size) return DrawingImportResult.Error(errors + "Duplicate drawing ids")

@@ -368,6 +368,10 @@ private fun StrategiesPanel(controller: TerminalController, onOpenStrategyBuilde
                 )
             }
             Text(report.note, color = colors.textMuted, style = FotTheme.tokens.type.caption, modifier = Modifier.padding(top = 2.dp))
+            // V5 C03: trade list linked to the chart brackets (selection highlights both).
+            val pane = controller.state.activePane()
+            val overlays = controller.tradeOverlays(pane)
+            if (overlays.isNotEmpty()) TradeOverlayList(controller, overlays, Modifier.padding(top = FotTheme.tokens.space.space2))
         }
     }
     controller.walkForward?.let { wf ->

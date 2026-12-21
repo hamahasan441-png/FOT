@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "policyVersion": "fot-optimizer-allowlist-1",
+  "note": "V5 R07 / V5-DEC-07: the bounded optimizer may only tune the parameters listed here. Adding or widening an entry needs owner approval (approvedBy, approvedAt) in a new policyVersion.",
+  "parameters": [
+    {
+      "parameter": "valueAreaPct",
+      "min": 1.0,
+      "max": 99.0,
+      "step": 0.5,
+      "rationale": "Volume-profile value-area percentage. Same single parameter the optimizer allowed before R07; bounds codify the earlier 0 < min <= max < 100 check, step is the smallest grid step accepted.",
+      "approvedBy": "owner (V5-DEC-07 default allowlist)",
+      "approvedAt": "2026-12-20"
+    }
+  ]
+}

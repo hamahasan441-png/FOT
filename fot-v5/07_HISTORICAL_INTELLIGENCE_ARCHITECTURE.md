@@ -225,6 +225,12 @@ Rules:
 
 **No optimisation process silently modifies a production strategy.** This is already enforced (immutable versions, human-approval promotion). R07 adds tests asserting that no R07 code path can call `promoteApprovedVersion` or `rollbackTo` without a human-confirmation argument.
 
+**As built (V5 R07, `delivery/R07_EVIDENCE.md`):**
+- Monitor: lower CUSUM, k = 0.5 σ and h = 4.0 σ of the OOS baseline, at least 30 baseline and 5 paper trades (policy `fot-degradation-policy-0.1-PROVISIONAL`). INACTIVE with a reason otherwise. O(1), 7.9 ns per update on JVM.
+- Flags: DEGRADATION_SUSPECTED, REGIME_UNFAMILIAR (fewer than 10 OOS trades in the current regime), FRAGILE_PARAMETERS. "Start review" creates a DRAFT child version; the steps are recorded in the version history (a KnowledgeLedger entry per step is not written yet).
+- `HumanConfirmation`: private constructor, factory behind a `@RequiresOptIn(ERROR)` marker that only the confirmation panel opts into; not serializable; single use; bound to purpose and target. Version store schema 2 records `ConfirmationRecord`s.
+- Optimizer policy: `policy/optimizer_allowlist.json`, schema 1, `valueAreaPct` only.
+
 ## 8. Invariants carried into every R and H package
 
 - Point-in-time access only; any future data reaching a decision fails the run.

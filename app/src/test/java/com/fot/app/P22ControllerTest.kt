@@ -1,5 +1,9 @@
+@file:OptIn(com.fot.core.autonomous.evolution.ConfirmationDialogOnly::class)
+
 package com.fot.app
 
+import com.fot.core.autonomous.evolution.ConfirmationPurpose
+import com.fot.core.autonomous.evolution.HumanConfirmation
 import com.fot.core.autonomous.evolution.LearningSection
 import com.fot.core.autonomous.evolution.PromotionState
 import com.fot.core.autonomous.execution.WalkForwardVerdict
@@ -147,7 +151,13 @@ class P22ControllerTest {
                 c.approveOrPromote(candidateId)
                 assertEquals(PromotionState.HUMAN_APPROVAL, c.versionStore.find(candidateId)!!.state)
                 assertNull("Approval alone must not promote", c.versionStore.activeVersionId(outcome.strategyId))
+                // V5 R07 (V5-DEC-07): the second click no longer promotes; it opens the human confirmation
+                // dialog. Promotion happens only with the token the dialog issues after "PROMOTE" is typed.
                 c.approveOrPromote(candidateId)
+                assertEquals(PromotionState.HUMAN_APPROVAL, c.versionStore.find(candidateId)!!.state)
+                assertEquals(candidateId, c.pendingConfirmation?.targetVersionId)
+                val token = HumanConfirmation.issue(ConfirmationPurpose.PROMOTE, candidateId, "local-user", "PROMOTE", 1, c.clockMs())!!
+                c.promoteConfirmed(candidateId, token)
                 assertEquals(PromotionState.PROMOTED, c.versionStore.find(candidateId)!!.state)
                 assertEquals(candidateId, c.versionStore.activeVersionId(outcome.strategyId))
                 assertNotNull(c.versionStore.find(candidateId)!!.approval)

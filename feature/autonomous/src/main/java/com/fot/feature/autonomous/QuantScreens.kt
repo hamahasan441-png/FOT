@@ -1,5 +1,6 @@
 package com.fot.feature.autonomous
 
+import com.fot.core.designsystem.components.FotNotice
 import com.fot.core.designsystem.components.FotEmptyState
 import com.fot.core.designsystem.components.FotBulletList
 import com.fot.core.designsystem.components.FotPanelStyle
@@ -647,6 +648,17 @@ internal fun StrategyLabDestination(controller: AutonomousController, runAction:
     FotPanelSection( style = FotPanelStyle.CARD,
         title = "Strategy Versions & Human Approval",
         subtitle = "DRAFT → CANDIDATE → BACKTESTED → WALK_FORWARD_VALIDATED → OUT_OF_SAMPLE_VALIDATED → PAPER_FORWARD_TESTED → HUMAN_APPROVAL → PROMOTED. Failed candidates never overwrite accepted strategies.",) {
+        // V5 R07: promotion and rollback happen only through this confirmation panel.
+        controller.pendingConfirmation?.let { pending ->
+            HumanConfirmationPanel(
+                pending = pending,
+                nowMs = controller::clockMs,
+                onPromote = { token -> runAction { controller.promoteConfirmed(pending.targetVersionId, token) } },
+                onRollback = { reason, token -> runAction { controller.rollbackConfirmed(pending.targetVersionId, reason, token) } },
+                onCancel = { controller.cancelConfirmation() },
+            )
+        }
+        controller.lastGovernanceError?.let { FotNotice(it, testTag = "governance_error") }
         QuantActionRow {
             QuantActionButton("Create draft version", "quant_action_create_draft", runAction) { controller.createDraftVersion() }
         }
@@ -671,6 +683,8 @@ internal fun StrategyLabDestination(controller: AutonomousController, runAction:
                     v.rejectionOrQuarantineReason?.let { r ->
                         Text("Rejected/quarantined: $r", style = FotTheme.tokens.type.caption, color = colors.negative)
                     }
+                    val isActive = controller.versionStore.activeVersionId(v.strategyId) == v.versionId
+                    if (isActive) StrategyReviewNotice(controller, v.versionId, runAction)
                     Spacer(Modifier.height(3.dp))
                     QuantActionRow {
                         when (v.state) {
@@ -679,6 +693,10 @@ internal fun StrategyLabDestination(controller: AutonomousController, runAction:
                             PromotionState.HUMAN_APPROVAL -> QuantActionButton("Promote approved version", "quant_version_promote_${v.versionId}", runAction, FotButtonVariant.PRIMARY) { controller.approveOrPromote(v.versionId) }
                             PromotionState.CANDIDATE, PromotionState.BACKTESTED, PromotionState.WALK_FORWARD_VALIDATED, PromotionState.OUT_OF_SAMPLE_VALIDATED ->
                                 QuantActionButton("Reject candidate", "quant_version_reject_${v.versionId}", runAction, FotButtonVariant.DESTRUCTIVE) { controller.rejectVersion(v.versionId) }
+                            // V5 R07: rollback entry; target, required reason and a two-step confirm follow in the panel.
+                            PromotionState.PROMOTED -> if (!isActive && !v.archived) {
+                                QuantActionButton("Roll back to this version", "quant_version_rollback_${v.versionId}", runAction, FotButtonVariant.DESTRUCTIVE) { controller.requestRollback(v.versionId) }
+                            }
                             else -> Unit
                         }
                     }
@@ -689,7 +707,31 @@ internal fun StrategyLabDestination(controller: AutonomousController, runAction:
         if (rollbacks.isNotEmpty()) {
             Text("Rollback history", color = colors.textPrimary, style = FotTheme.tokens.type.caption, fontWeight = FontWeight.SemiBold)
             rollbacks.takeLast(6).reversed().forEach { r ->
-                Text("${r.strategyId}: ${r.fromVersionId ?: "none"} → ${r.toVersionId} · ${r.reason}", style = FotTheme.tokens.type.caption, color = colors.textMuted)
+                Text("${r.strategyId}: ${r.fromVersionId ?: "none"} → ${r.toVersionId} · ${r.reason}${r.confirmation?.let { c -> " · confirmed by ${c.actorLabel}" } ?: ""}", style = FotTheme.tokens.type.caption, color = colors.textMuted)
+            }
+        }
+    }
+}
+
+/**
+ * V5 R07: degradation, unfamiliar-regime and fragile-parameter flags for the active version, with their
+ * evidence. "Start review" creates a draft candidate; the active version is never changed here.
+ */
+@Composable
+internal fun StrategyReviewNotice(controller: AutonomousController, versionId: String, runAction: (() -> Unit) -> Unit) {
+    val (state, signals) = controller.reviewSignals(versionId) ?: return
+    val colors = FotTheme.tokens.colors
+    Column(Modifier.fillMaxWidth().testTag("strategy_review_$versionId")) {
+        Text(
+            "Monitor ${state.status.name}: ${state.reason}",
+            style = FotTheme.tokens.type.caption,
+            color = if (state.status == com.fot.core.autonomous.evolution.MonitorStatus.INACTIVE) colors.textMuted else colors.textSecondary,
+            modifier = Modifier.testTag("strategy_monitor_status_$versionId"),
+        )
+        signals.forEach { sig -> FotNotice("${sig.flag.label}: ${sig.evidence}", testTag = "strategy_flag_${sig.flag.name}") }
+        if (signals.isNotEmpty()) {
+            QuantActionRow {
+                QuantActionButton("Start review", "strategy_start_review_$versionId", runAction) { controller.startReview(versionId) }
             }
         }
     }

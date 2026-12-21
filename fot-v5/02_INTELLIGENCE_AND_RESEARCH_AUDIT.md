@@ -115,14 +115,14 @@ V4's non-trend labels appear only where the ADX/EMA trend is `UNKNOWN` (first ~4
 | Compare multiple strategy versions | PRESENT | Backtest Lab strategy comparison on the same series and costs (`QuantScreens.kt:396`) |
 | Learn from losing and winning trades | PRESENT | Failure and success intelligence; learning store |
 | Identify conditions where a strategy becomes unreliable | PARTIAL | Regime and failure buckets only |
-| Detect performance degradation | PARTIAL | WFO return degradation between validation and test; **no monitor** comparing paper-forward results against the OOS baseline over time |
-| Measure changes in market regimes | PARTIAL | Regime labels; no change-point detection |
-| Evaluate parameter stability | PARTIAL | WFO training-only sensitivity (`WalkForwardOptimizer.kt:219`); no stability surface **V5 R02:** neighbourhood surface at ±1/±2 grid steps with a FRAGILE verdict (`ParameterStabilitySurface`); WFO wiring of the grid is R04. |
-| Recommend strategy modifications | PARTIAL | V4 bounded optimizer (one parameter) |
+| Detect performance degradation | PRESENT (needs a baseline) | WFO return degradation between validation and test. **V5 R07:** `DegradationMonitor`: lower CUSUM on paper-forward R-multiples against the version's OOS baseline (policy `fot-degradation-policy-0.1-PROVISIONAL`). It emits DEGRADATION_SUSPECTED with evidence, never acts, and is INACTIVE with a reason when there is no baseline. No R04 run writes the baseline yet. |
+| Measure changes in market regimes | PARTIAL | Regime labels; no change-point detection **V5 R07:** REGIME_UNFAMILIAR when the current regime has fewer OOS trades than the policy minimum. |
+| Evaluate parameter stability | PARTIAL | WFO training-only sensitivity (`WalkForwardOptimizer.kt:219`); no stability surface **V5 R02:** neighbourhood surface at ±1/±2 grid steps with a FRAGILE verdict (`ParameterStabilitySurface`); WFO wiring of the grid is R04. **V5 R07:** the surface is stored with each version; FRAGILE fails gate SENSITIVITY and raises a review flag. |
+| Recommend strategy modifications | PRESENT | V4 bounded optimizer (one parameter). **V5 R07:** the allowlist is a versioned policy file (`policy/optimizer_allowlist.json`, `valueAreaPct` only, owner-approved additions per V5-DEC-07); other keys fail with PARAMETER_NOT_ALLOWED. A review flag creates a DRAFT candidate that must pass the protocol, 12 gates and human approval. |
 | Test modifications before approval | PRESENT | 12 promotion gates (`V4Evolution.kt:35-48`) |
 | Maintain version history | PRESENT | Immutable `StrategyVersionStore` |
-| Roll back to a validated version | PARTIAL | `rollbackTo(strategyId, targetVersionId, reason)` (`StrategyVersionStore.kt:363`) and rollback history exist at engine level, but there is **no production caller or UI** (only tests call it), and unlike promotion it takes **no confirmation argument** |
-| No silent modification of production strategy | PRESENT (with a weakness) | Promotion requires `PROMOTE_CONFIRMATION`, and the autonomous loop never promotes. But the only caller passes the constant from code (`AutonomousController.kt:583`), so the phrase guards against other code paths, not against an unconfirmed tap. The human step is a two-step button flow (approve, then promote). R07 replaces the phrase with a confirmation token that only a confirmation dialog can mint, and applies the same rule to rollback. |
+| Roll back to a validated version | PRESENT | **V5 R07:** Strategy Lab "Roll back to this version": required reason, consequence text and a two-step confirm. `rollbackTo` requires a `HumanConfirmation`; the record keeps reason, confirmation and ledger warnings. |
+| No silent modification of production strategy | PRESENT | **V5 R07:** `promoteApprovedVersion` and `rollbackTo` require a single-use `HumanConfirmation` bound to the target. Only the confirmation panel can issue one (opt-in marker at ERROR level; source-scan test); promotion needs the typed phrase `PROMOTE`. The `PROMOTE_CONFIRMATION` string overload is deprecated and test-only. |
 
 ### 6.1 Evaluation metrics (directive list)
 

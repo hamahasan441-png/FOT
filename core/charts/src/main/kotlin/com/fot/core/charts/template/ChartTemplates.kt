@@ -39,6 +39,8 @@ object ChartLayers {
     const val DRAWINGS = "drawings"
     const val ORDERS_POSITIONS = "orders_positions"
     const val MARKET_EVENTS = "market_events"
+    /** V5 C03: higher-timeframe candles aggregated from the same dataset, point-in-time correct. */
+    const val HTF_OVERLAY = "htf_overlay"
 
     val all: List<ChartLayerSpec> = listOf(
         ChartLayerSpec(CANDLES, "Price series", "Chart"),
@@ -61,6 +63,7 @@ object ChartLayers {
         ChartLayerSpec(DRAWINGS, "Drawings", "Chart"),
         ChartLayerSpec(ORDERS_POSITIONS, "Virtual orders / positions", "Virtual"),
         ChartLayerSpec(MARKET_EVENTS, "Market events", "Events"),
+        ChartLayerSpec(HTF_OVERLAY, "Higher-timeframe overlay", "Analysis"),
     )
 
     val ids: List<String> = all.map { it.id }
@@ -78,7 +81,7 @@ object ChartLayers {
     )
 
     fun defaultVisibility(): Map<String, Boolean> = ids.associateWith { id ->
-        id !in setOf(VOLUME, SESSIONS, SMC_EVIDENCE, STRATEGY_SIGNALS, RISK_OVERLAYS, ORDERS_POSITIONS, MARKET_EVENTS) &&
+        id !in setOf(VOLUME, SESSIONS, SMC_EVIDENCE, STRATEGY_SIGNALS, RISK_OVERLAYS, ORDERS_POSITIONS, MARKET_EVENTS, HTF_OVERLAY) &&
             !id.startsWith("ai_")
     }
 }
