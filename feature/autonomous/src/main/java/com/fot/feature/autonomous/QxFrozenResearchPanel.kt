@@ -367,6 +367,7 @@ internal fun QxFrozenResearchPanel(controller: AutonomousController, factorTest:
                 d.stopReasons.forEach { FotNotice(it, tone = colors.warning) }
                 d.downgradeReasons.forEach { FotNotice(it, tone = colors.warning) }
                 RunReplaySection(controller, d.specHash, onOpenChart)
+                CandidateStep(controller, d.specHash)
                 FotNotice("Development evidence only. No final holdout certification or auto-promotion.", tone = colors.info)
             }
         }

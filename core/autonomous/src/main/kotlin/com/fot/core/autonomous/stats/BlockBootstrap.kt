@@ -103,6 +103,16 @@ object BlockBootstrap {
         return out
     }
 
+    /** The range of the mean that leaves out the share [tail] of the resamples at each end, or null when there are too few values. */
+    fun meanRange(values: DoubleArray, tail: Double, runs: Int, seed: Long, policy: StatPolicy = StatPolicy.DEFAULT): Pair<Double, Double>? {
+        require(tail > 0.0 && tail < 0.5 && runs > 0)
+        if (values.size < policy.minTrades || !StatMath.allFinite(values)) return null
+        val block = optimalMeanBlockLength(values)
+        val random = Random(seed)
+        val means = DoubleArray(runs) { resample(values, block, random).average() }.also { it.sort() }
+        return StatMath.quantileSorted(means, tail) to StatMath.quantileSorted(means, 1 - tail)
+    }
+
     fun run(
         values: DoubleArray,
         runs: Int,

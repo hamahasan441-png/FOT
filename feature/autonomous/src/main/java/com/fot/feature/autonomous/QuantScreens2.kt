@@ -212,6 +212,8 @@ internal fun LearningCenterDestination(controller: AutonomousController) {
     val sections = controller.learningStore.sectionsSnapshot()
     val results = controller.learningStore.allResults()
 
+    RuleFamilySection(controller)
+
     FotPanelSection( style = FotPanelStyle.CARD,
         title = "Learning Center",
         subtitle = "Real persisted learning records only. Counts are computed from stored records; no fabricated learning counts or success statistics.",) {

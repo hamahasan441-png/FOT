@@ -40,10 +40,10 @@ class MatchedReturns(val candidate: DoubleArray, val baseline: DoubleArray) {
         private const val RUNS = 2_000
 
         /** Net return of each window in percent, and the trades of the whole run. */
-        internal class Windows(val returns: DoubleArray, val trades: Int)
+        class Windows(val returns: DoubleArray, val trades: List<SimulatedTrade>, val netReturnPct: Double)
 
         /** The strategy runs once from [from] to [to] (inclusive bars); the equity is cut into [windows] equal parts. */
-        internal fun returns(request: BacktestLabRequest, from: Int, to: Int, windows: Int): Windows? {
+        fun returns(request: BacktestLabRequest, from: Int, to: Int, windows: Int): Windows? {
             if (windows < 1) return null
             val report = BacktestLabEngine.run(request.copy(startIndex = from, endIndex = to))
             val equity = report.equityCurve
@@ -52,7 +52,7 @@ class MatchedReturns(val candidate: DoubleArray, val baseline: DoubleArray) {
                 val start = if (w == 0) request.initialEquity else equity[(equity.size.toLong() * w / windows).toInt() - 1]
                 (equity[(equity.size.toLong() * (w + 1) / windows).toInt() - 1] / start - 1) * 100
             }
-            return if (list.all { it.isFinite() }) Windows(list, report.trades.size) else null
+            return if (list.all { it.isFinite() }) Windows(list, report.trades, (equity.last() / request.initialEquity - 1) * 100) else null
         }
 
         fun measure(candidate: BacktestLabRequest, baseline: BacktestLabRequest, from: Int, to: Int, windows: Int): MatchedReturns? {

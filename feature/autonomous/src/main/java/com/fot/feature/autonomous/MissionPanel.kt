@@ -161,11 +161,7 @@ private fun MissionView(controller: AutonomousController, m: ResearchMission, as
     }
     m.holdout?.takeIf { it.outcome != HoldoutOutcome.OPENED }?.let { h ->
         Text("Rule ${h.candidate} on untouched bars", style = type.label, color = colors.textSecondary)
-        val largest = listOfNotNull(h.netReturnPct, h.baselineReturnPct, h.holdReturnPct).maxOfOrNull { kotlin.math.abs(it) }?.coerceAtLeast(1e-9) ?: 1.0
-        listOf("Rule" to h.netReturnPct, "Simple trend rule" to h.baselineReturnPct, "Holding" to h.holdReturnPct).forEach { (name, value) ->
-            FotKeyValueRow(name, value?.let { String.format(Locale.ROOT, "%+.1f %%", it) } ?: "No result")
-            FotMeter(((value ?: 0.0).let { kotlin.math.abs(it) } / largest).toFloat(), tone = if ((value ?: 0.0) >= 0) FotTone.BULL else FotTone.DANGER)
-        }
+        ReturnBars(listOf("Rule" to h.netReturnPct, "Simple trend rule" to h.baselineReturnPct, "Holding" to h.holdReturnPct))
     }
     m.candidates.forEach { Rule(controller, it, onOpenChart) }
     var steps by remember(m.id) { mutableStateOf(false) }
@@ -206,6 +202,6 @@ private fun Rule(controller: AutonomousController, c: MissionCandidate, onOpenCh
             FotMeter(passed / c.checks.size.toFloat(), tone = tone)
         }
         (if (c.why.isEmpty()) listOf(c.note).filter { it.isNotEmpty() } else c.why.take(3)).forEach { Text(it, style = type.caption, color = colors.textMuted) }
-        c.planId?.takeIf { c.state == CandidateState.TESTED }?.let { RunReplaySection(controller, it, onOpenChart) }
+        c.planId?.takeIf { c.state == CandidateState.TESTED }?.let { RunReplaySection(controller, it, onOpenChart); CandidateStep(controller, it) }
     }
 }

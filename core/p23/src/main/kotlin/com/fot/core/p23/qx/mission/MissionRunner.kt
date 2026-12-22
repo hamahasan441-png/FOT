@@ -248,15 +248,7 @@ class MissionRunner(
                 listOfNotNull(problem.ifEmpty { null }, if (times.size > kept.size) "The oldest ${times.size - kept.size} bars are not used, because a test holds at most ${QxResearchBridge.MAX_BARS}." else null))
         }
 
-        /** Close of the last bar of this instrument that a claim, a plan or a mission has read. */
-        private fun seenUntil(d: DatasetManifest): Long? {
-            val same = catalog.list().filter { ResearchGoal.plain(it.instrument) == ResearchGoal.plain(d.instrument) }.mapTo(HashSet()) { it.datasetId } + d.datasetId
-            val claims = memory.all().filter { ResearchGoal.plain(it.symbol) == ResearchGoal.plain(d.instrument) || it.datasetIds.any(same::contains) }.mapNotNull { it.evidenceContext?.dataToMs }
-            val frozen = (plans.all() ?: return null).filter { it.request.selection.datasetId in same }.mapNotNull { it.request.selection.toMs }
-            val missions = (store.all() ?: return null).filter { it.id != m.id && it.data != null && ResearchGoal.plain(it.data.instrument) == ResearchGoal.plain(d.instrument) }
-                .map { maxOf(it.data!!.developmentToMs, it.holdout?.toMs ?: 0L) }
-            return (claims + frozen + missions).maxOrNull() ?: 0L
-        }
+        private fun seenUntil(d: DatasetManifest): Long? = SeenData(catalog, memory, plans, store).until(d.instrument, d.datasetId, exceptMission = m.id)
 
         private fun series(from: Long, to: Long): MarketSeries = when (val got = CatalogSeriesProvider(catalog).loadRange(data.datasetId, from, to)) {
             is CatalogLoad.Found -> got.series

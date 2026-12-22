@@ -1,0 +1,89 @@
+package com.fot.core.p23.qx.mission
+
+import com.fot.core.autonomous.execution.DatasetSourceResolver
+import com.fot.core.autonomous.research.ImmutableExperimentStore
+import com.fot.core.autonomous.stats.TrialRegistry
+import com.fot.core.model.AssetClass
+import com.fot.core.model.Timeframe
+import com.fot.core.p23.agent.ResearchMemoryStore
+import com.fot.core.p23.agent.knowledge.KnowledgeLedger
+import com.fot.core.p23.agent.knowledge.KnowledgeSearchResult
+import com.fot.core.p23.marketdata.catalog.CatalogSeriesProvider
+import com.fot.core.p23.marketdata.catalog.CsvDatasetImporter
+import com.fot.core.p23.marketdata.catalog.CsvImportRequest
+import com.fot.core.p23.marketdata.catalog.DatasetLicence
+import com.fot.core.p23.marketdata.catalog.DatasetVolumeSemantics
+import com.fot.core.p23.marketdata.catalog.FileDatasetCatalog
+import com.fot.core.p23.marketdata.catalog.ImportResult
+import com.fot.core.p23.marketdata.catalog.InstrumentType
+import com.fot.core.p23.qx.QxDiscoveryResult
+import com.fot.core.p23.qx.QxFrozenPlanStore
+import com.fot.core.p23.qx.QxPlanResult
+import com.fot.core.p23.qx.QxResearchBridge
+import com.fot.core.p23.v4.OptimizationCancellation
+import com.fot.core.p23.v4.protocol.ProtocolRunOptions
+import com.fot.core.p23.v4.protocol.ProtocolRunStore
+import com.fot.core.p23.v4.protocol.ResearchProtocol
+import org.junit.Test
+import java.io.File
+import java.util.Random
+
+/** One installation. [open] again reads the same files, as after a restart. */
+internal class TestPhone(val dir: File) {
+    val catalog = FileDatasetCatalog(File(dir, "catalog"))
+    val missions = MissionStore(File(dir, "missions"))
+    val bridge = QxResearchBridge(DatasetSourceResolver(CatalogSeriesProvider(catalog)))
+    val plans = QxFrozenPlanStore(File(dir, "plans"), bridge, missions::developmentLimit)
+    val memory = ResearchMemoryStore(File(dir, "memory.json")) { NOW }
+    val experiments = ImmutableExperimentStore(File(dir, "experiments.json"))
+    val trials = TrialRegistry(File(dir, "trials.jsonl")) { 1L }
+    val protocol = ResearchProtocol(experiments, memory, ProtocolRunStore(File(dir, "runs.json")), catalog, KnowledgeLedger(memory) { NOW }, trials = trials)
+    var plansRun = 0
+    var asked = ArrayList<String>()
+    var answer: () -> QxDiscoveryResult = { QxDiscoveryResult.Blocked("no model") }
+    val runner = MissionRunner(missions, catalog, bridge, plans, experiments, memory, trials, { KnowledgeSearchResult(emptyList(), 0, emptyMap()) },
+        runPlan = { id, token -> plansRun++; bridge.run((plans.restore(id) as QxPlanResult.Ready).prepared, protocol, ProtocolRunOptions(cancellation = token)) },
+        propose = { _, _, goal -> asked += goal; answer() }, nowMs = { NOW })
+
+    fun open() = TestPhone(dir)
+
+    /**
+     * Test prices that return to 1000 by the share [pull] of the distance. After [calmFrom] they do not return
+     * any more. With [falls] they lose about half of their value from there on, so supports break.
+     */
+    fun import(bars: Int, pull: Double, seed: Long, calmFrom: Int = bars, synthetic: Boolean = false, name: String = "XAUUSD", falls: Boolean = false): String {
+        val random = Random(seed)
+        var price = 1_000.0
+        val text = StringBuilder("timestamp,open,high,low,close,volume\n")
+        for (i in 0 until bars) {
+            val open = price
+            var high = price
+            var low = price
+            repeat(12) {
+                val noise = 0.5 * random.nextGaussian()
+                price += when {
+                    i < calmFrom -> noise - pull * (price - 1_000.0)
+                    falls -> price / 1_000 * (noise - 0.0025)
+                    else -> noise
+                }
+                high = maxOf(high, price)
+                low = minOf(low, price)
+            }
+            text.append("${start + i * step},$open,$high,$low,$price,100\n")
+        }
+        val request = CsvImportRequest(instrument = name, assetClass = AssetClass.METAL, venue = "T", source = "test", licence = DatasetLicence.PUBLIC_TERMS, timeframe = Timeframe.M5,
+            volumeSemantics = if (synthetic) DatasetVolumeSemantics.SYNTHETIC else DatasetVolumeSemantics.TICK_COUNT, isSynthetic = synthetic, instrumentType = InstrumentType.CFD)
+        return CsvDatasetImporter(catalog).import(text.toString().byteInputStream(), request).let { it as? ImportResult.Success ?: throw AssertionError("$it") }.manifest.datasetId
+    }
+
+    fun create(text: String, budget: MissionBudget = MissionBudget(maxCandidates = 1), model: String = "") =
+        runner.create(text, budget, model).let { it as? MissionRunner.Created.Saved ?: throw AssertionError("$it") }.mission
+
+    fun run(id: String, token: OptimizationCancellation = OptimizationCancellation(), changed: (ResearchMission) -> Unit = {}) = runner.run(id, token, changed)!!
+
+    companion object {
+        const val NOW = 1_900_000_000_000L
+        const val step = 300_000L
+        const val start = 1_600_000_000_000L - 1_600_000_000_000L % step
+    }
+}

@@ -1,31 +1,8 @@
 package com.fot.core.p23.qx.mission
 
-import com.fot.core.autonomous.execution.DatasetSourceResolver
-import com.fot.core.autonomous.research.ImmutableExperimentStore
-import com.fot.core.autonomous.stats.TrialRegistry
-import com.fot.core.model.AssetClass
-import com.fot.core.model.Timeframe
 import com.fot.core.p23.agent.ResearchMemoryCategory
-import com.fot.core.p23.agent.ResearchMemoryStore
-import com.fot.core.p23.agent.knowledge.KnowledgeLedger
-import com.fot.core.p23.agent.knowledge.KnowledgeSearchResult
-import com.fot.core.p23.marketdata.catalog.CatalogSeriesProvider
-import com.fot.core.p23.marketdata.catalog.CsvDatasetImporter
-import com.fot.core.p23.marketdata.catalog.CsvImportRequest
-import com.fot.core.p23.marketdata.catalog.DatasetLicence
-import com.fot.core.p23.marketdata.catalog.DatasetVolumeSemantics
-import com.fot.core.p23.marketdata.catalog.FileDatasetCatalog
-import com.fot.core.p23.marketdata.catalog.ImportResult
-import com.fot.core.p23.marketdata.catalog.InstrumentType
-import com.fot.core.p23.qx.QxDiscoveryResult
-import com.fot.core.p23.qx.QxFrozenPlanStore
 import com.fot.core.p23.qx.QxLevelResearch
-import com.fot.core.p23.qx.QxPlanResult
-import com.fot.core.p23.qx.QxResearchBridge
 import com.fot.core.p23.v4.OptimizationCancellation
-import com.fot.core.p23.v4.protocol.ProtocolRunOptions
-import com.fot.core.p23.v4.protocol.ProtocolRunStore
-import com.fot.core.p23.v4.protocol.ResearchProtocol
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -35,59 +12,16 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
-import java.util.Random
 
 class MissionRunnerTest {
     @get:Rule val tmp = TemporaryFolder()
-    private val step = 300_000L
-    private val start = 1_600_000_000_000L - 1_600_000_000_000L % step
+    private val step = TestPhone.step
 
-    /** One installation. [open] again reads the same files, as after a restart. */
-    private inner class Phone(val dir: File = tmp.newFolder()) {
-        val catalog = FileDatasetCatalog(File(dir, "catalog"))
-        val missions = MissionStore(File(dir, "missions"))
-        val bridge = QxResearchBridge(DatasetSourceResolver(CatalogSeriesProvider(catalog)))
-        val plans = QxFrozenPlanStore(File(dir, "plans"), bridge, missions::developmentLimit)
-        val memory = ResearchMemoryStore(File(dir, "memory.json")) { NOW }
-        val experiments = ImmutableExperimentStore(File(dir, "experiments.json"))
-        val trials = TrialRegistry(File(dir, "trials.jsonl")) { 1L }
-        val protocol = ResearchProtocol(experiments, memory, ProtocolRunStore(File(dir, "runs.json")), catalog, KnowledgeLedger(memory) { NOW }, trials = trials)
-        var plansRun = 0
-        var asked = ArrayList<String>()
-        var answer: () -> QxDiscoveryResult = { QxDiscoveryResult.Blocked("no model") }
-        val runner = MissionRunner(missions, catalog, bridge, plans, experiments, memory, trials, { KnowledgeSearchResult(emptyList(), 0, emptyMap()) },
-            runPlan = { id, token -> plansRun++; bridge.run((plans.restore(id) as QxPlanResult.Ready).prepared, protocol, ProtocolRunOptions(cancellation = token)) },
-            propose = { _, _, goal -> asked += goal; answer() }, nowMs = { NOW })
-
-        fun open() = Phone(dir)
-
-        /** Test prices that return to 1000 by the share [pull] of the distance. After [calmFrom] they do not return any more. */
-        fun import(bars: Int, pull: Double, seed: Long, calmFrom: Int = bars, synthetic: Boolean = false, name: String = "XAUUSD"): String {
-            val random = Random(seed)
-            var price = 1_000.0
-            val text = StringBuilder("timestamp,open,high,low,close,volume\n")
-            for (i in 0 until bars) {
-                val open = price
-                var high = price
-                var low = price
-                repeat(12) { price += 0.5 * random.nextGaussian() - (if (i < calmFrom) pull else 0.0) * (price - 1_000.0); high = maxOf(high, price); low = minOf(low, price) }
-                text.append("${start + i * step},$open,$high,$low,$price,100\n")
-            }
-            val request = CsvImportRequest(instrument = name, assetClass = AssetClass.METAL, venue = "T", source = "test", licence = DatasetLicence.PUBLIC_TERMS, timeframe = Timeframe.M5,
-                volumeSemantics = if (synthetic) DatasetVolumeSemantics.SYNTHETIC else DatasetVolumeSemantics.TICK_COUNT, isSynthetic = synthetic, instrumentType = InstrumentType.CFD)
-            return CsvDatasetImporter(catalog).import(text.toString().byteInputStream(), request).let { it as? ImportResult.Success ?: throw AssertionError("$it") }.manifest.datasetId
-        }
-
-        fun create(text: String = GOAL, budget: MissionBudget = MissionBudget(maxCandidates = 1), model: String = "") =
-            runner.create(text, budget, model).let { it as? MissionRunner.Created.Saved ?: throw AssertionError("$it") }.mission
-
-        fun run(id: String, token: OptimizationCancellation = OptimizationCancellation(), changed: (ResearchMission) -> Unit = {}) = runner.run(id, token, changed)!!
-    }
-
+    private fun phone() = TestPhone(tmp.newFolder())
     private fun describe(m: ResearchMission) = "${m.state} ${m.message}\n${m.report}"
 
     @Test fun aRealEffectIsFoundTestedAndConfirmedOnUntouchedBars() {
-        val phone = Phone()
+        val phone = phone()
         phone.import(75_000, pull = 0.01, seed = 1)
         val m = phone.run(phone.create(LEVELS).id)
         assertEquals(describe(m), MissionState.COMPLETE, m.state)
@@ -109,7 +43,7 @@ class MissionRunnerTest {
     }
 
     @Test fun pricesWithoutMemoryLeaveTheLastBarsUntouched() {
-        val phone = Phone()
+        val phone = phone()
         val id = phone.import(9_000, pull = 0.0, seed = 3)
         val m = phone.run(phone.create("Gold M5: find any rule that works", MissionBudget(maxCandidates = 6)).id)
         assertEquals(describe(m), MissionState.COMPLETE, m.state)
@@ -126,8 +60,8 @@ class MissionRunnerTest {
     }
 
     @Test fun aStoppedMissionGoesOnAfterARestartWithTheSameResult() {
-        val whole = Phone().let { p -> p.import(6_000, 0.003, 5); p.run(p.create(LEVELS, MissionBudget(maxCandidates = 2)).id) }
-        val phone = Phone()
+        val whole = phone().let { p -> p.import(6_000, 0.003, 5); p.run(p.create(LEVELS, MissionBudget(maxCandidates = 2)).id) }
+        val phone = phone()
         phone.import(6_000, 0.003, 5)
         val id = phone.create(LEVELS, MissionBudget(maxCandidates = 2)).id
         var stops = 0
@@ -148,8 +82,8 @@ class MissionRunnerTest {
     }
 
     @Test fun missingDataIsNamedAndTheMissionContinuesWhenItIsThere() {
-        val phone = Phone()
-        val id = phone.create().id
+        val phone = phone()
+        val id = phone.create(GOAL).id
         val waiting = phone.run(id)
         assertEquals(MissionState.NEEDS_DATA, waiting.state)
         assertTrue(waiting.message, waiting.message.contains("gold 5m with 365 days"))
@@ -167,7 +101,7 @@ class MissionRunnerTest {
     }
 
     @Test fun aLostAnswerOfTheModelCountsAndIsNotAskedAgain() {
-        val phone = Phone()
+        val phone = phone()
         phone.import(6_000, 0.0, 7)
         val m = phone.create("Gold M5 support levels", MissionBudget(maxCandidates = 1, aiProposals = 2), "vendor/model")
         phone.answer = { throw OutOfMemoryError("killed") }
@@ -183,12 +117,12 @@ class MissionRunnerTest {
     }
 
     @Test fun refusesWhatItCannotKeep() {
-        val phone = Phone()
+        val phone = phone()
         assertTrue(phone.runner.create("short", MissionBudget()) is MissionRunner.Created.Refused)
         assertTrue(phone.runner.create(GOAL, MissionBudget(maxCandidates = 50)) is MissionRunner.Created.Refused)
         assertTrue(phone.runner.create(GOAL, MissionBudget(aiProposals = 1)) is MissionRunner.Created.Refused)
         assertEquals(MissionState.NEEDS_ANSWER, phone.run(phone.create("Find a rule that works").id).state)
-        val cancelled = phone.create()
+        val cancelled = phone.create(GOAL)
         assertEquals(MissionState.CANCELLED, phone.runner.cancel(cancelled.id)!!.state)
         assertEquals(MissionState.CANCELLED, phone.run(cancelled.id).state)
         // A damaged mission may reserve data, so nothing new starts and no data is released.
@@ -203,7 +137,6 @@ class MissionRunnerTest {
     }
 
     private companion object {
-        const val NOW = 1_900_000_000_000L
         const val LEVELS = "Research Gold M5 and discover why support levels break or reverse."
         const val GOAL = "Research one year of Gold M5 data, discover why support levels break or reverse, and develop a robust strategy."
     }

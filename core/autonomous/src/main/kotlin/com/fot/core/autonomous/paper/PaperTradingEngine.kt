@@ -1794,6 +1794,7 @@ object PaperForwardEvaluator {
         riskPolicy: PaperRiskPolicy = PaperRiskPolicy(),
         templateId: String = "builtin.quant_flow",
         templateVersion: String = "v1",
+        maxBars: Int = 2_000,
     ): PaperForwardResult {
         val last = series.candles.lastIndex
         val start = startIndex.coerceIn(1, max(1, last))
@@ -1814,7 +1815,7 @@ object PaperForwardEvaluator {
             dataIsSynthetic = series.isSynthetic,
         )
         engine.resume()
-        val processed = engine.runToEnd(maxBars = 2_000)
+        val processed = engine.runToEnd(maxBars = maxBars)
         val summary = engine.summary()
         val closed = engine.closedTradesSnapshot().map { it.trade }
         val blockedOrUnknown = engine.decisionsSnapshot().count { it.riskStatus == RiskState.BLOCKED || it.riskStatus == RiskState.UNKNOWN }

@@ -69,7 +69,7 @@ object RuleParts {
             val rest = MatchedReturns.returns(changed, from, to, windows) ?: return null
             val difference = DoubleArray(windows) { complete.returns[it] - rest.returns[it] }
             val range = BlockBootstrap.run(difference, RUNS, seed, policy)
-            RulePartEffect(part, complete.trades, rest.trades, difference.average(), range.p05Total?.div(windows), range.p95Total?.div(windows))
+            RulePartEffect(part, complete.trades.size, rest.trades.size, difference.average(), range.p05Total?.div(windows), range.p95Total?.div(windows))
         }
     }
 }

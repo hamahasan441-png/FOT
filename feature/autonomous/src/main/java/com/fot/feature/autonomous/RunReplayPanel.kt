@@ -39,7 +39,9 @@ import com.fot.core.designsystem.components.FotButtonSize
 import com.fot.core.designsystem.components.FotButtonVariant
 import com.fot.core.designsystem.components.FotFilterChip
 import com.fot.core.designsystem.components.FotKeyValueRow
+import com.fot.core.designsystem.components.FotMeter
 import com.fot.core.designsystem.components.FotNotice
+import com.fot.core.designsystem.components.FotTone
 import com.fot.core.designsystem.theme.FotTheme
 import com.fot.core.p23.agent.knowledge.KnowledgePack
 import com.fot.core.p23.qx.QxReplayWindow
@@ -169,16 +171,34 @@ private fun Parts(parts: List<RulePartEffect>) {
         Column(Modifier.fillMaxWidth().testTag("replay_part")) {
             Text("$word: ${p.part}", style = tokens.type.body, color = colors.textPrimary)
             Text("${percent(p.mean)} ($range) · ${p.trades} trades with it, ${p.tradesWithout} without", style = tokens.type.caption, color = colors.textSecondary)
-            Canvas(Modifier.fillMaxWidth().height(tokens.space.space5).semantics { contentDescription = "$word: ${percent(p.mean)}, $range" }) {
-                val middle = size.height / 2
-                fun x(v: Double) = (size.width * (0.5 + 0.48 * v / widest)).toFloat()
-                drawLine(colors.borderControl, Offset(x(0.0), 0f), Offset(x(0.0), size.height), 1.dp.toPx())
-                if (p.low != null && p.high != null) drawLine(colors.accentPressed, Offset(x(p.low!!), middle), Offset(x(p.high!!), middle), tokens.space.space1.toPx(), StrokeCap.Round)
-                drawCircle(colors.accentPressed, tokens.space.space2.toPx(), Offset(x(p.mean), middle))
-            }
+            RangeBar(p.mean, p.low, p.high, widest, "$word: ${percent(p.mean)}, $range")
         }
     }
     Text("Each part was taken away once and the rule was tested again on the same windows. The line is the 90 % range, and the upright line is zero. Nothing is chosen with this: a shorter rule is a new rule and needs its own test.", style = tokens.type.caption, color = colors.textMuted)
 }
 
-private fun percent(x: Double) = String.format(Locale.ROOT, "%+.2f %%", if (abs(x) < 0.005) 0.0 else x)
+/** A mean and its range on a scale from -[widest] to [widest]. The upright line is zero. */
+@Composable
+internal fun RangeBar(mean: Double, low: Double?, high: Double?, widest: Double, description: String) {
+    val tokens = FotTheme.tokens
+    val colors = tokens.colors
+    Canvas(Modifier.fillMaxWidth().height(tokens.space.space5).semantics { contentDescription = description }) {
+        val middle = size.height / 2
+        fun x(v: Double) = (size.width * (0.5 + 0.48 * v / widest)).toFloat()
+        drawLine(colors.borderControl, Offset(x(0.0), 0f), Offset(x(0.0), size.height), 1.dp.toPx())
+        if (low != null && high != null) drawLine(colors.accentPressed, Offset(x(low), middle), Offset(x(high), middle), tokens.space.space1.toPx(), StrokeCap.Round)
+        drawCircle(colors.accentPressed, tokens.space.space2.toPx(), Offset(x(mean), middle))
+    }
+}
+
+/** Returns in percent under each other, on one scale. */
+@Composable
+internal fun ReturnBars(returns: List<Pair<String, Double?>>) {
+    val largest = returns.maxOfOrNull { abs(it.second ?: 0.0) }?.coerceAtLeast(1e-9) ?: return
+    returns.forEach { (name, value) ->
+        FotKeyValueRow(name, value?.let { String.format(Locale.ROOT, "%+.1f %%", it) } ?: "No result")
+        FotMeter((abs(value ?: 0.0) / largest).toFloat(), tone = if ((value ?: 0.0) >= 0) FotTone.BULL else FotTone.DANGER)
+    }
+}
+
+internal fun percent(x: Double) = String.format(Locale.ROOT, "%+.2f %%", if (abs(x) < 0.005) 0.0 else x)

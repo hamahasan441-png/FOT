@@ -3,8 +3,6 @@ package com.fot.core.autonomous.evolution
 import com.fot.core.autonomous.ai.AdversarialCriticEngine
 import com.fot.core.autonomous.ai.CriticProposal
 import com.fot.core.autonomous.ai.RiskEngine
-import com.fot.core.autonomous.ai.RiskInput
-import com.fot.core.autonomous.ai.RiskState
 import com.fot.core.autonomous.execution.BacktestLabEngine
 import com.fot.core.autonomous.execution.BacktestLabRequest
 import com.fot.core.autonomous.execution.ExecutionCosts
@@ -474,7 +472,7 @@ class ContinuousLearningPipeline(
         failTransition(versionStore.recordPaperForward(versionId, paperEvidence, now), "PAPER_FORWARD")?.let { return it }
 
         // 9. Deterministic RISK_VALIDATION gate over real candidate backtest trades.
-        val riskEval = riskReview(candReport.trades, context, candidate, series)
+        val riskEval = CandidateRiskReview.review(candReport.trades, context.initialEquity, candidate, context.wfoConfig.maxDrawdownConstraintPct ?: 100.0, series.isSynthetic)
         val riskEvidence = EvidenceRef(
             kind = "RISK_VALIDATION",
             refId = "risk-${cycleId}-${candReport.runId}",
@@ -631,61 +629,6 @@ class ContinuousLearningPipeline(
             com.fot.core.autonomous.research.EvaluationKind.TIMEFRAME_COMPARISON,
             com.fot.core.autonomous.research.EvaluationKind.LOSS_REGIME_DIAGNOSTIC -> null
         }
-    }
-
-    private data class RiskReviewOutcome(val passed: Boolean, val state: RiskState, val summary: String)
-
-    private fun riskReview(
-        trades: List<SimulatedTrade>,
-        context: HypothesisResearchContext,
-        candidate: StrategyDefinition,
-        series: MarketSeries,
-    ): RiskReviewOutcome {
-        if (trades.isEmpty()) {
-            return RiskReviewOutcome(false, RiskState.UNKNOWN, "Risk review could not evaluate any candidate trade; state UNKNOWN (never PASS).")
-        }
-        val evaluated = trades.take(25)
-        val counts = LinkedHashMap<String, Int>()
-        var worst = RiskState.PASS
-        val reasons = ArrayList<String>()
-        for (trade in evaluated) {
-            val eval = RiskEngine.evaluate(
-                RiskInput(
-                    symbol = trade.symbol,
-                    direction = trade.direction,
-                    entry = trade.entryPrice,
-                    stopLoss = trade.initialStopPrice,
-                    takeProfit = trade.targetPrice,
-                    accountEquity = context.initialEquity,
-                    requestedQuantity = null,
-                    openExposure = 0.0,
-                    dailyPnlPct = 0.0,
-                    currentDrawdownPct = 0.0,
-                    maxRiskPerTradePct = candidate.riskRequirements.maxRiskPerTradePercent,
-                    maxDailyLossPct = candidate.riskRequirements.maxDailyLossPercent,
-                    maxDrawdownPct = context.wfoConfig.maxDrawdownConstraintPct ?: 100.0,
-                    minRiskReward = candidate.riskRequirements.minRiskReward,
-                    feedStatus = if (series.isSynthetic) "SYNTHETIC" else "HISTORICAL",
-                    dataFresh = true,
-                ),
-            )
-            counts[eval.state.name] = (counts[eval.state.name] ?: 0) + 1
-            worst = when {
-                worst == RiskState.BLOCKED || eval.state == RiskState.BLOCKED -> RiskState.BLOCKED
-                worst == RiskState.UNKNOWN || eval.state == RiskState.UNKNOWN -> RiskState.UNKNOWN
-                worst == RiskState.WARNING || eval.state == RiskState.WARNING -> RiskState.WARNING
-                else -> RiskState.PASS
-            }
-            if (eval.state == RiskState.BLOCKED || eval.state == RiskState.UNKNOWN) {
-                reasons.add("trade ${trade.id}: ${eval.reasons.take(2).joinToString("; ")}")
-            }
-        }
-        // WARNING is not a pass for the risk gate; the adversarial critic also rejects WARNING risk review.
-        val passed = worst == RiskState.PASS
-        val summary = "Deterministic RiskEngine ${RiskEngine.POLICY_VERSION} evaluated ${evaluated.size} of ${trades.size} candidate trade bracket(s) from Backtest Lab: states=${counts.entries.joinToString { "${it.key}=${it.value}" }}; worst=$worst. " +
-            (if (reasons.isNotEmpty()) "Blocking/unknown reasons: ${reasons.take(3).joinToString(" | ")}. " else "") +
-            "Risk review checks bracket validity, minimum R/R, fixed-fractional position sizing, exposure, daily loss, drawdown, cost ratio and feed status. UNKNOWN is never treated as PASS. Simulated research only."
-        return RiskReviewOutcome(passed, worst, summary)
     }
 
     private fun paperForwardStartIndex(size: Int, context: HypothesisResearchContext): Int {

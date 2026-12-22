@@ -26,6 +26,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.fot.core.autonomous.ai.AiRoleOutput
 import com.fot.core.autonomous.evolution.PromotionState
+import com.fot.core.autonomous.evolution.StrategyVersionRecord
 import com.fot.core.autonomous.execution.BacktestLabReport
 import com.fot.core.autonomous.execution.MetricsSnapshot
 import com.fot.core.autonomous.execution.MonteCarloPolicy
@@ -47,6 +48,7 @@ import com.fot.core.common.format.EnumLabels
 import com.fot.core.common.format.MissingValue
 import com.fot.core.common.format.PercentFormatter
 import com.fot.core.common.format.PriceFormatter
+import com.fot.core.p23.qx.evolution.StrategyEvolution
 
 // ---------------------------------------------------------------------------- shared helpers
 
@@ -521,7 +523,21 @@ internal fun StrategyLabDestination(controller: AutonomousController, runAction:
     val colors = FotTheme.tokens.colors
     val cycle = controller.orchestrator.latestCycleOutcome
     val experiments = controller.experimentStore.all().reversed()
-    val versions = controller.versionStore.all().reversed()
+    // The versions of tested rules have their own section.
+    val versions = controller.versionStore.all().filterNot(StrategyEvolution::isRule).reversed()
+
+    // V5 R07: promotion and rollback happen only through this confirmation panel.
+    controller.pendingConfirmation?.let { pending ->
+        HumanConfirmationPanel(
+            pending = pending,
+            nowMs = controller::clockMs,
+            onPromote = { token -> runAction { controller.promoteConfirmed(pending.targetVersionId, token) } },
+            onRollback = { reason, token -> runAction { controller.rollbackConfirmed(pending.targetVersionId, reason, token) } },
+            onCancel = { controller.cancelConfirmation() },
+        )
+    }
+    controller.lastGovernanceError?.let { FotNotice(it, testTag = "governance_error") }
+    RuleMarketsSection(controller, runAction)
 
     FotPanelSection( style = FotPanelStyle.CARD,
         title = "Continuous Learning Pipeline",
@@ -598,17 +614,6 @@ internal fun StrategyLabDestination(controller: AutonomousController, runAction:
     FotPanelSection( style = FotPanelStyle.CARD,
         title = "Strategy Versions & Human Approval",
         subtitle = "DRAFT → CANDIDATE → BACKTESTED → WALK_FORWARD_VALIDATED → OUT_OF_SAMPLE_VALIDATED → PAPER_FORWARD_TESTED → HUMAN_APPROVAL → PROMOTED. Failed candidates never overwrite accepted strategies.",) {
-        // V5 R07: promotion and rollback happen only through this confirmation panel.
-        controller.pendingConfirmation?.let { pending ->
-            HumanConfirmationPanel(
-                pending = pending,
-                nowMs = controller::clockMs,
-                onPromote = { token -> runAction { controller.promoteConfirmed(pending.targetVersionId, token) } },
-                onRollback = { reason, token -> runAction { controller.rollbackConfirmed(pending.targetVersionId, reason, token) } },
-                onCancel = { controller.cancelConfirmation() },
-            )
-        }
-        controller.lastGovernanceError?.let { FotNotice(it, testTag = "governance_error") }
         QuantActionRow {
             QuantActionButton("Create draft version", "quant_action_create_draft", runAction) { controller.createDraftVersion() }
         }
@@ -636,20 +641,7 @@ internal fun StrategyLabDestination(controller: AutonomousController, runAction:
                     val isActive = controller.versionStore.activeVersionId(v.strategyId) == v.versionId
                     if (isActive) StrategyReviewNotice(controller, v.versionId, runAction)
                     Spacer(Modifier.height(3.dp))
-                    QuantActionRow {
-                        when (v.state) {
-                            PromotionState.DRAFT -> QuantActionButton("Submit as candidate", "quant_version_submit_${v.versionId}", runAction) { controller.submitCandidate(v.versionId) }
-                            PromotionState.PAPER_FORWARD_TESTED -> QuantActionButton("Record human approval", "quant_version_approve_${v.versionId}", runAction, FotButtonVariant.PRIMARY) { controller.approveOrPromote(v.versionId) }
-                            PromotionState.HUMAN_APPROVAL -> QuantActionButton("Promote approved version", "quant_version_promote_${v.versionId}", runAction, FotButtonVariant.PRIMARY) { controller.approveOrPromote(v.versionId) }
-                            PromotionState.CANDIDATE, PromotionState.BACKTESTED, PromotionState.WALK_FORWARD_VALIDATED, PromotionState.OUT_OF_SAMPLE_VALIDATED ->
-                                QuantActionButton("Reject candidate", "quant_version_reject_${v.versionId}", runAction, FotButtonVariant.DESTRUCTIVE) { controller.rejectVersion(v.versionId) }
-                            // V5 R07: rollback entry; target, required reason and a two-step confirm follow in the panel.
-                            PromotionState.PROMOTED -> if (!isActive && !v.archived) {
-                                QuantActionButton("Roll back to this version", "quant_version_rollback_${v.versionId}", runAction, FotButtonVariant.DESTRUCTIVE) { controller.requestRollback(v.versionId) }
-                            }
-                            else -> Unit
-                        }
-                    }
+                    VersionActions(controller, v, runAction)
                 }
             }
         }
@@ -659,6 +651,27 @@ internal fun StrategyLabDestination(controller: AutonomousController, runAction:
             rollbacks.takeLast(6).reversed().forEach { r ->
                 Text("${r.strategyId}: ${r.fromVersionId ?: "none"} → ${r.toVersionId} · ${r.reason}${r.confirmation?.let { c -> " · confirmed by ${c.actorLabel}" } ?: ""}", style = FotTheme.tokens.type.caption, color = colors.textMuted)
             }
+        }
+    }
+}
+
+/** What the owner can do with a version now. Approving and promoting need the confirmation panel. */
+@Composable
+internal fun VersionActions(controller: AutonomousController, v: StrategyVersionRecord, runAction: (() -> Unit) -> Unit, more: @Composable () -> Unit = {}) {
+    val isActive = controller.versionStore.activeVersionId(v.strategyId) == v.versionId
+    QuantActionRow {
+        more()
+        when (v.state) {
+            PromotionState.DRAFT -> QuantActionButton("Submit as candidate", "quant_version_submit_${v.versionId}", runAction) { controller.submitCandidate(v.versionId) }
+            PromotionState.PAPER_FORWARD_TESTED -> QuantActionButton("Record human approval", "quant_version_approve_${v.versionId}", runAction, FotButtonVariant.PRIMARY) { controller.approveOrPromote(v.versionId) }
+            PromotionState.HUMAN_APPROVAL -> QuantActionButton("Promote approved version", "quant_version_promote_${v.versionId}", runAction, FotButtonVariant.PRIMARY) { controller.approveOrPromote(v.versionId) }
+            PromotionState.CANDIDATE, PromotionState.BACKTESTED, PromotionState.WALK_FORWARD_VALIDATED, PromotionState.OUT_OF_SAMPLE_VALIDATED ->
+                QuantActionButton("Reject candidate", "quant_version_reject_${v.versionId}", runAction, FotButtonVariant.DESTRUCTIVE) { controller.rejectVersion(v.versionId) }
+            // V5 R07: rollback entry; target, required reason and a two-step confirm follow in the panel.
+            PromotionState.PROMOTED -> if (!isActive && !v.archived) {
+                QuantActionButton("Roll back to this version", "quant_version_rollback_${v.versionId}", runAction, FotButtonVariant.DESTRUCTIVE) { controller.requestRollback(v.versionId) }
+            }
+            else -> Unit
         }
     }
 }

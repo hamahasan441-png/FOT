@@ -8,6 +8,7 @@ import androidx.compose.runtime.setValue
 import com.fot.core.autonomous.evolution.LearningCycleOutcome
 import com.fot.core.autonomous.evolution.LearningStore
 import com.fot.core.autonomous.evolution.PromotionState
+import com.fot.core.autonomous.evolution.StrategyVersionRecord
 import com.fot.core.autonomous.evolution.StrategyVersionStore
 import com.fot.core.autonomous.evolution.VersionStoreResult
 import com.fot.core.autonomous.execution.BacktestLabEngine
@@ -360,7 +361,7 @@ class AutonomousController(
     )
 
     var revision: Int by mutableStateOf(0)
-        private set
+        internal set
     var message: String? by mutableStateOf(null)
         private set
     var destination: QuantDestination by mutableStateOf(QuantDestination.AI_INTELLIGENCE)
@@ -545,6 +546,13 @@ class AutonomousController(
 
     /** The research run whose trades are open. */
     val replays: RunReplays by lazy { RunReplays(this) }
+    val rules: RuleVersions by lazy {
+        val catalog = datasetCatalog
+        val plans = qxPlanStore
+        val tests = com.fot.core.p23.qx.evolution.ForwardTestStore(File(dir, "forward-tests"))
+        RuleVersions(this, tests, if (catalog == null || plans == null) null else com.fot.core.p23.qx.evolution.StrategyEvolution(
+            versionStore, plans, qxBridge, experimentStore, missionStore, p23Facade.memoryStore, catalog, tests, nowMs))
+    }
 
     /** What the bars of the chart are and where they come from. */
     private fun chartProvenance(series: MarketSeries): DatasetProvenance =
@@ -1307,17 +1315,18 @@ class AutonomousController(
         publish { message = msg; revision++ }
     }
 
-    /** Paper-forward R-multiples and the latest regime label of [strategyId], from the paper engine only. */
-    fun paperForwardFor(strategyId: String): Pair<List<Double>, String?> {
-        val snap = paperEngine?.snapshot() ?: return emptyList<Double>() to null
-        if (snap.strategyId != strategyId) return emptyList<Double>() to null
-        return snap.closedTrades.map { it.trade.rMultiple } to snap.decisions.lastOrNull()?.marketRegime
+    /** The R-multiples of [version] on bars after its approval, and the latest regime label: from the paper session that trades it, or from its last test on new bars. */
+    private fun forwardOf(version: StrategyVersionRecord): Pair<List<Double>, String?> {
+        val snap = paperEngine?.snapshot()?.takeIf { it.strategyId == version.strategyId && it.strategyVersion == version.strategyVersion }
+        if (snap != null && snap.closedTrades.isNotEmpty()) return snap.closedTrades.map { it.trade.rMultiple } to snap.decisions.lastOrNull()?.marketRegime
+        val test = rules.tests.lastOrNull { it.versionId == version.versionId }
+        return test?.rMultiples.orEmpty() to snap?.decisions?.lastOrNull()?.marketRegime
     }
 
     /** Review signals for a version (degradation, unfamiliar regime, fragile parameters). Reads only. */
     fun reviewSignals(versionId: String): Pair<DegradationState, List<StrategySignal>>? {
         val v = versionStore.find(versionId) ?: return null
-        val (paperR, regime) = paperForwardFor(v.strategyId)
+        val (paperR, regime) = forwardOf(v)
         return StrategyReviewSignals.evaluate(v, paperR, regime)
     }
 
@@ -1399,10 +1408,13 @@ class AutonomousController(
         else -> null
     }
 
-    private fun newPaperEngine(series: MarketSeries, live: LiveSeriesId?, store: PaperTradingStore, restored: PaperEngineSnapshot? = null): PaperTradingEngine {
+    /** A saved session goes on with its own rule. A new one trades [version], or the simple trend rule. */
+    private fun newPaperEngine(series: MarketSeries, live: LiveSeriesId?, store: PaperTradingStore, restored: PaperEngineSnapshot? = null, version: StrategyVersionRecord? = null): PaperTradingEngine {
         val template = activeTemplateIdentity()
+        val rule = version ?: restored?.let { versionStore.find("${it.strategyId}@${it.strategyVersion}") }?.takeIf(com.fot.core.p23.qx.evolution.StrategyEvolution::isRule)
         return orchestrator.createPaperEngine(
-            strategy = ResearchStrategyFactory.baseTrend(),
+            strategy = rule?.definition ?: ResearchStrategyFactory.baseTrend(),
+            positionManagement = rule?.let(com.fot.core.p23.qx.evolution.StrategyEvolution::management) ?: com.fot.core.autonomous.execution.PositionManagement(),
             series = series,
             templateId = restored?.templateId ?: template.first,
             templateVersion = restored?.templateVersion ?: template.second,
@@ -1584,13 +1596,31 @@ class AutonomousController(
         say(appendPaperSaveWarning(base, engine))
     }
 
-    fun paperReset() = synchronized(paperLock) {
+    /** The saved session on the active live chart that a session with another rule would end, or null. */
+    fun paperSessionToEnd(): PaperEngineSnapshot? {
+        val live = activeLiveSeries() ?: return null
+        return paperStoreFor(activeSeries().symbol, live.timeframe.label).load().snapshot?.takeIf { it.closedTrades.isNotEmpty() || it.position != null }
+    }
+
+    /** Why [version] cannot be traded on paper on the active chart, or null. */
+    fun paperProblem(version: StrategyVersionRecord): String? {
+        val live = activeLiveSeries()
+        return when {
+            live == null -> "Paper trading of this rule needs its market as a live chart. Open it in Chart first."
+            !com.fot.core.p23.qx.evolution.StrategyEvolution.fits(version, live.instrument.symbol, live.timeframe) -> "The chart shows ${live.instrument.symbol} ${live.timeframe.label}. This rule was made for another market or bar length."
+            !com.fot.core.p23.qx.evolution.StrategyEvolution.testable(version) -> "This version is not in use and not a candidate."
+            else -> paperObstacle(activeSeries(), live)
+        }
+    }
+
+    /** Starts a new session on the active chart. The old one on this series ends. With [version] it trades that rule. */
+    fun paperReset(version: StrategyVersionRecord? = null) = synchronized(paperLock) {
         val shown = activeSeries()
         val live = activeLiveSeries()
-        paperObstacle(shown, live)?.let { say(it); return }
+        (if (version != null) paperProblem(version) else paperObstacle(shown, live))?.let { say(it); return }
         val series = if (live == null) shown else shown.copy(candles = shown.candles.takeLast(PAPER_WARM_UP_BARS))
         val archiveStore = paperStoreFor(series.symbol, series.timeframe.label)
-        val fresh = newPaperEngine(series, live, archiveStore)
+        val fresh = newPaperEngine(series, live, archiveStore, version = version)
         if (!archiveStore.save(fresh.snapshot())) {
             val warning = archiveStore.lastPersistWarning ?: "paper session snapshot could not be saved"
             say("Paper session reset failed: $warning Prior simulated session and persisted file were not overwritten.")
@@ -1598,7 +1628,7 @@ class AutonomousController(
         }
         val barsLost = live != null && !paperBars.replace(paperBarKey(live), series.candles)
         val warning = if (barsLost) " Its candles could not be saved, so it will not survive a restart." else ""
-        usePaperEngine(fresh, live, archiveStore, "Reset simulated paper session. All prior simulated records were cleared for this session.$warning")
+        usePaperEngine(fresh, live, archiveStore, if (version != null) "A new simulated paper session trades ${version.name} from the next candle on. No order leaves the phone.$warning" else "Reset simulated paper session. All prior simulated records were cleared for this session.$warning")
     }
 
     fun recordPaperToLearning() {

@@ -9,6 +9,8 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import com.fot.app.shell.ShellStatusSource
+import com.fot.core.autonomous.evolution.EvidenceRef
+import com.fot.core.autonomous.evolution.VersionStoreResult
 import com.fot.core.designsystem.theme.FotTheme
 import com.fot.core.marketdata.MarketConnectionState
 import com.fot.core.model.AssetClass
@@ -23,6 +25,7 @@ import com.fot.core.p23.marketdata.fetch.FetchResponse
 import com.fot.core.p23.marketdata.live.BinanceSpotProvider
 import com.fot.core.p23.marketdata.live.LiveFeedSettings
 import com.fot.core.p23.marketdata.live.LiveMarketFeed
+import com.fot.core.p23.qx.evolution.StrategyEvolution
 import com.fot.feature.autonomous.AutonomousController
 import com.fot.feature.autonomous.InstitutionalTerminalController
 import com.fot.feature.autonomous.QuantDestination
@@ -244,6 +247,47 @@ class LiveDataTest {
         val times = restored.equityCurveSnapshot().map { it.timeMs }
         assertTrue(times.zipWithNext().all { (a, b) -> b - a == hour })
         assertEquals(now / hour * hour, times.last())
+    }
+
+    /** A version as the research makes it, stored without the research. */
+    private fun ruleVersion(c: AutonomousController, timeframe: Timeframe): String {
+        val base = com.fot.core.autonomous.research.ResearchStrategyFactory.baseTrend()
+        val definition = base.copy(id = StrategyEvolution.strategyId("BTC/USDT", timeframe), version = "abc", name = "BTCUSDT rule", supportedTimeframes = setOf(timeframe))
+        val id = (c.versionStore.createDraftVersion(definition, "test", listOf("test"), parametersNew = mapOf(StrategyEvolution.PLAN to "plan", "maxBarsInTrade" to "7"), nowMs = 1) as VersionStoreResult.Ok).record.versionId
+        fun evidence(kind: String, verdict: String) = EvidenceRef(kind, "test", "test", passed = true, verdict = verdict)
+        c.versionStore.submitCandidate(id, 1)
+        c.versionStore.recordBacktest(id, evidence("BACKTEST", "PASSED"), 1)
+        assertTrue(c.versionStore.recordWalkForward(id, evidence("WALK_FORWARD", "RESEARCH_SUPPORTED"), 1) is VersionStoreResult.Ok)
+        return id
+    }
+
+    @Test
+    fun aCandidateTradesTheLiveCandlesOnPaperAlsoAfterARestart() {
+        val dir = temp.newFolder()
+        val (t, c) = app(dir)
+        t.updateLiveSettings(on)
+        t.updateActivePane(instrumentId = "BTCUSDT", timeframeLabel = "1H")
+        candlesArrive(c, t)
+        val other = c.versionStore.find(ruleVersion(c, Timeframe.H4))!!
+        c.paperReset(other)
+        assertNull("a rule for other bars does not start", c.paperEngine)
+        val version = c.versionStore.find(ruleVersion(c, Timeframe.H1))!!
+        assertNull(c.paperProblem(version))
+        c.paperReset(version)
+        val first = c.paperEngine!!.snapshot()
+        assertEquals("abc" to 7, first.strategyVersion to first.positionManagement!!.maxBarsInTrade)
+        now += hour
+        candlesArrive(c, t)
+        until("the next candle") { c.paperEngine!!.nextBarIndex == first.nextBarIndex + 1 }
+
+        now += hour
+        val (t2, c2) = app(dir)
+        candlesArrive(c2, t2)
+        until("the saved session") { c2.paperEngine != null }
+        val again = c2.paperEngine!!.snapshot()
+        assertEquals("the same rule goes on", version.strategyId to "abc", again.strategyId to again.strategyVersion)
+        assertEquals(first.startIndex, again.startIndex)
+        assertEquals(first.nextBarIndex + 2, again.nextBarIndex)
     }
 
     @Test
