@@ -1,6 +1,6 @@
 # Phase 07 increment — specialist tools that run on real engines
 
-Status: connected in the app. The registry had 26 typed tools (29 now: `SearchKnowledge`, see `PHASE06_KNOWLEDGE.md`, `StudyPriceLevels`, see `PHASE08_LEVEL_STUDY.md`, and `ForecastLevel`, see `PHASE10_VERSIONS.md`). Before this change, ten of them were
+Status: connected in the app. The registry had 26 typed tools (31 now: `SearchKnowledge`, see `PHASE06_KNOWLEDGE.md`, `StudyPriceLevels`, see `PHASE08_LEVEL_STUDY.md`, `ForecastLevel`, see `PHASE10_VERSIONS.md`, and `StudyFormula` and `SearchFormulas`, see `PHASE07_CAPABILITIES.md`). Before this change, ten of them were
 descriptions without an executor.
 
 | Tool | Engine it calls | Role that uses it |

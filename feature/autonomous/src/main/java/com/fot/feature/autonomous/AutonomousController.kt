@@ -562,6 +562,7 @@ class AutonomousController(
             com.fot.core.p23.qx.mission.SeenData(catalog, p23Facade.memoryStore, plans, missionStore)::until, p23Facade.memoryStore, nowMs)
     }
     val models: LevelModelVersions by lazy { LevelModelVersions(this, levelModels) }
+    val formulas: FormulaResearch by lazy { FormulaResearch(this) { datasetCatalog?.let { com.fot.core.p23.qx.QxFormulaDiscovery(it, qxTrials, ::qxDevelopmentLimit) } } }
 
     /** What the level model in use says about [series], whose bars must be closed. */
     internal fun levelForecast(series: MarketSeries): com.fot.core.p23.qx.evolution.LevelAnswer =
@@ -573,6 +574,7 @@ class AutonomousController(
         replays.working != null -> "The trades of a rule are being computed."
         rules.working != null -> "A rule is being tested."
         models.working != null -> "A level model is being tested."
+        formulas.working != null -> "A formula search is running."
         else -> null
     }
 

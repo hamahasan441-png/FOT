@@ -1,6 +1,5 @@
 package com.fot.core.p23.qx
 
-import com.fot.core.autonomous.execution.CatalogLoad
 import com.fot.core.autonomous.execution.MarketSeries
 import com.fot.core.autonomous.stats.TrialCount
 import com.fot.core.autonomous.stats.TrialRegistry
@@ -10,11 +9,8 @@ import com.fot.core.p23.agent.knowledge.ClaimEvidenceContext
 import com.fot.core.p23.agent.knowledge.KnowledgeLedger
 import com.fot.core.p23.agent.knowledge.KnowledgeSubject
 import com.fot.core.p23.common.Hashing
-import com.fot.core.p23.marketdata.catalog.CatalogSeriesProvider
 import com.fot.core.p23.marketdata.catalog.ChartDatasets
-import com.fot.core.p23.marketdata.catalog.DatasetVolumeSemantics
 import com.fot.core.p23.marketdata.catalog.FileDatasetCatalog
-import com.fot.core.p23.quant.factor.FactorMarket
 import com.fot.core.p23.quant.level.LevelFeatureResult
 import com.fot.core.p23.quant.level.LevelShare
 import com.fot.core.p23.quant.level.LevelStudy
@@ -38,16 +34,12 @@ class QxLevelResearch(
     }
 
     fun run(datasetId: String): Result {
-        val manifest = catalog.get(datasetId) ?: return Result.Unavailable("The selected dataset is not in the catalog.")
-        val timeframe = manifest.resolution.timeframe ?: return Result.Unavailable("The selected dataset has no bars.")
-        FactorMarket.blocked(manifest)?.let { return Result.Unavailable(it) }
-        val limit = developmentLimit(datasetId) ?: return Result.Unavailable("Cannot verify frozen research history.")
-        val step = timeframe.minutes * 60_000L
-        val end = minOf(manifest.timeRangeUtc.lastEventMs, if (limit == Long.MAX_VALUE) limit else limit - step)
-        val loaded = CatalogSeriesProvider(catalog).loadRange(datasetId, null, end) as? CatalogLoad.Found ?: return Result.Unavailable("The records of the dataset cannot be read.")
-        val series = loaded.series.copy(candles = loaded.series.candles.takeLast(MAX_BARS))
-        val volume = manifest.capabilities.hasVolume && manifest.volumeSemantics == DatasetVolumeSemantics.EXCHANGE
-        val study = when (val outcome = LevelStudy.run(series, ChartDatasets.assumedCosts(manifest), volume)) {
+        val bars = when (val b = StudyBars.load(catalog, datasetId, MAX_BARS, developmentLimit)) {
+            is StudyBars.Unavailable -> return Result.Unavailable(b.reason)
+            is StudyBars.Ready -> b
+        }
+        val series = bars.series
+        val study = when (val outcome = LevelStudy.run(series, ChartDatasets.assumedCosts(bars.manifest), bars.tradedVolume)) {
             is LevelStudyOutcome.Unavailable -> return Result.Unavailable(outcome.reason)
             is LevelStudyOutcome.Done -> outcome.result
         }

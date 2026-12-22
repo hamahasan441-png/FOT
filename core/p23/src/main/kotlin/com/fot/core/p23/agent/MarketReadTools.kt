@@ -35,7 +35,13 @@ import com.fot.core.p23.marketdata.live.BinanceSpotProvider
 import com.fot.core.p23.quant.level.LevelStudy
 import com.fot.core.p23.quant.level.LevelStudyOutcome
 import com.fot.core.p23.qx.evolution.LevelAnswer
+import com.fot.core.p23.qx.QxFormulaDiscovery
 import com.fot.core.p23.qx.QxLevelResearch
+import com.fot.core.p23.quant.factor.FormulaOrigin
+import com.fot.core.p23.quant.factor.FormulaSearch
+import com.fot.core.p23.quant.factor.FormulaSearchResult
+import com.fot.core.p23.quant.factor.FoundFormula
+import com.fot.core.p23.quant.factor.TimingStudy
 import com.fot.core.p23.qx.QxReturnEvidence
 import com.fot.core.strategy.catalog.StrategyCatalog
 import com.fot.core.strategy.model.MarketDataNeed
@@ -57,6 +63,7 @@ internal class MarketReadTools(
         val names = setOf(
             "GetMarketStructure", "InspectLiquidity", "InspectVolatility", "CompareTimeframes", "CalculateIndicator",
             "CalculateFactor", "RunBacktest", "RunWalkForward", "RunReplay", "StudyPriceLevels", "ForecastLevel",
+            "StudyFormula", "SearchFormulas",
         )
         const val SCORE_BARS = 60
 
@@ -98,6 +105,12 @@ internal class MarketReadTools(
             "RunReplay" -> replay(strategy(input), costs(input), input["bars"]?.toInt() ?: 500)
             "StudyPriceLevels" -> levels(costs(input))
             "ForecastLevel" -> forecast()
+            "StudyFormula" -> formula { study ->
+                val expression = readable(input.getValue("formula"))
+                if (expression.lookback > TimingStudy.MAX_LOOKBACK) error("The formula reaches back more than ${TimingStudy.MAX_LOOKBACK} bars.")
+                FormulaSearchResult(listOfNotNull(study.examine(expression)?.let { FoundFormula(it, FormulaOrigin.WRITTEN, emptyList()) }), listOf(expression.signalFingerprint), 0, false)
+            }
+            "SearchFormulas" -> formula { FormulaSearch(it).run(input["limit"]?.toInt() ?: 100) }
             else -> error("Tool ${call.toolName} is not a market tool.")
         }
     }
@@ -181,21 +194,40 @@ internal class MarketReadTools(
             if (usesVolume) mapOf("volumeSemantics" to series.volumeSemantics) else emptyMap()
     }
 
-    private fun factor(formula: String): Map<String, String> {
-        val known = FactorLibrary.find(formula)
-        val expression = known?.expression ?: FactorExpression.parse(formula)
+    /** A formula that the chart can compute. */
+    private fun readable(formula: String): FactorExpression {
+        val expression = FactorLibrary.find(formula)?.expression ?: FactorExpression.parse(formula)
         if (expression.crossSectional) error("The formula compares several instruments. The chart shows one.")
         if (FactorField.VWAP in expression.fields) error("The formula needs the traded value of every bar, which the chart does not have.")
-        val traded = series.hasTradedVolume
-        if (FactorField.VOLUME in expression.fields && !traded) error("The formula needs exchange-reported volume, which this series does not have.")
+        if (FactorField.VOLUME in expression.fields && !series.hasTradedVolume) error("The formula needs exchange-reported volume, which this series does not have.")
+        return expression
+    }
+
+    private fun formula(search: (TimingStudy) -> FormulaSearchResult): Map<String, String> {
+        val data = researchSeries(20_000)
+        val study = TimingStudy.of(data, series.hasTradedVolume)
+            ?: return span(data.candles) + mapOf("status" to "INSUFFICIENT_DATA", "answer" to "The study needs ${TimingStudy.MIN_BARS} closed bars, and ${data.candles.size} may be read.")
+        val result = search(study)
+        fun number(x: Double) = String.format(java.util.Locale.ROOT, "%+.3f", x)
+        return span(data.candles) + mapOf("status" to "OK", "answer" to QxFormulaDiscovery.answer(result), "formulasTried" to result.tried.size.toString(),
+            "found" to result.found.joinToString("\n") { f ->
+                val r = f.result
+                (if (r.holds(result.found.size)) "HELD: " else "NOT HELD: ") + QxFormulaDiscovery.line(r) + " Left when held equal: " + r.heldEqual.joinToString { "${it.name.lowercase()} ${number(it.left.mean)}" } +
+                    ". In regimes: " + r.regimes.joinToString { "${it.name.lowercase().replace('_', ' ')} ${number(it.ic.mean)}" }.ifBlank { "too few periods" } + "."
+            }.ifBlank { "none" },
+            "note" to "Rank correlation of the 60-bar score with the move of the next ${TimingStudy.HORIZON} bars. No costs, not counted as a trial, and no backtest.")
+    }
+
+    private fun factor(formula: String): Map<String, String> {
+        val expression = readable(formula)
         val bars = window(2_000)
-        val values = FactorEngine.evaluate(expression, FactorPanel.of(series.symbol, bars, tradedVolume = traded)).single()
+        val values = FactorEngine.evaluate(expression, FactorPanel.of(series.symbol, bars, tradedVolume = series.hasTradedVolume)).single()
         val last = values.last()
         val recent = values.takeLast(SCORE_BARS)
         val mean = recent.average()
         val deviation = sqrt(recent.sumOf { (it - mean) * (it - mean) } / (recent.size - 1).coerceAtLeast(1))
         val score = ((last - mean) / deviation).takeIf { recent.size == SCORE_BARS && it.isFinite() }
-        return span(bars) + mapOf("factor" to (known?.id ?: "formula"), "formula" to expression.text,
+        return span(bars) + mapOf("factor" to (FactorLibrary.find(formula)?.id ?: "formula"), "formula" to expression.text,
             "lastValue" to if (last.isFinite()) last.toString() else "undefined",
             "scoreOver${SCORE_BARS}Bars" to (score?.toString() ?: "undefined"),
             "undefinedBars" to values.count { !it.isFinite() }.toString(),

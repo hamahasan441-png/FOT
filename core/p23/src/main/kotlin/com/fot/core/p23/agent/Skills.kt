@@ -45,7 +45,7 @@ object AgentSkills {
             title = "Quant Researcher",
             role = "Frame measurable, pre-registered hypotheses and evaluate reproducible experiments.",
             responsibility = "Run frozen hypotheses through the existing Hypothesis Engine and compare baseline vs candidate with OOS evidence.",
-            toolNames = listOf("GetHistoricalCandles", "RunBacktest", "RunVectorBTResearch", "RunWalkForward", "EvaluateHypothesis", "InspectLearningHistory", "SearchKnowledge", "FindFactors", "CalculateFactor", "StudyPriceLevels"),
+            toolNames = listOf("GetHistoricalCandles", "RunBacktest", "RunVectorBTResearch", "RunWalkForward", "EvaluateHypothesis", "InspectLearningHistory", "SearchKnowledge", "FindFactors", "CalculateFactor", "StudyPriceLevels", "StudyFormula", "SearchFormulas"),
             permissions = setOf(ToolPermission.INDICATOR_READ, ToolPermission.MARKET_DATA_HISTORICAL, ToolPermission.RESEARCH_EXECUTE, ToolPermission.VECTORBT_RESEARCH, ToolPermission.LEARNING_READ),
             requiredEvidence = listOf("dataset fingerprint", "configuration hash", "acceptance and rejection criteria", "out-of-sample result"),
             externalModelTaskKind = AiTaskKind.QUANT_RESEARCH_SUPPORT,

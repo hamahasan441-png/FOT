@@ -156,6 +156,7 @@ internal fun SpecialistsDestination(controller: AutonomousController) {
     controller.revision
     val outputs = controller.orchestrator.latestRoleOutputs
 
+    SpecialistPanel()
     V4SpecialistSections(controller)
 
     FotPanelSection( style = FotPanelStyle.CARD,

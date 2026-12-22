@@ -46,7 +46,7 @@ internal fun QxAnalysisPreviewPanel(controller: AutonomousController, onFactorTe
     FotPanelSection("FOT QX · Evidence Preview", trailing = "RESEARCH ONLY") {
         val registry = QxBrainRegistry.all()
         FotKeyValueRow("Logical roles", registry.size.toString())
-        FotKeyValueRow("Core adapters", registry.count { it.wiring == QxWiring.CORE_ADAPTER }.toString() + " / " + registry.size)
+        FotKeyValueRow("Roles that read the chart", registry.count { it.wiring == QxWiring.CORE_ADAPTER }.toString() + " / " + registry.size)
         FotNotice("QX evidence: up to 4,096 closed bars per window. The bars of the chart (demo, imported or finished candles of the exchange), or a selected catalog dataset. Historical previews stop at the earliest QX plan reservation for that catalog ID. No AI calls, execution or forecast probability.", tone = colors.info)
         FotButton(
             text = if (running) "Analyzing..." else "Analyze visible chart",
@@ -135,6 +135,7 @@ internal fun QxAnalysisPreviewPanel(controller: AutonomousController, onFactorTe
         parentInfo?.let { FotKeyValueRow("Catalog provenance", it, mono = false) }
         QxFactorLibrary(snapshot)
         FactorMarketPanel(selection?.datasetId, onFactorTest, controller::compareFactors)
+        FormulaPanel(controller.formulas, selection?.datasetId, onFactorTest)
         LevelStudyPanel(selection?.datasetId, onFactorTest, controller::studyLevels)
         snapshot?.let { study ->
             val audited = study.review
@@ -145,7 +146,7 @@ internal fun QxAnalysisPreviewPanel(controller: AutonomousController, onFactorTe
             FotKeyValueRow("Master decision", audited.effectiveVerdict.name)
             FotKeyValueRow("Evidence audit", audited.state.name)
             FotKeyValueRow("Requested roles available", "${audited.availableRoles.size} / ${audited.expectedRoles.size}")
-            FotKeyValueRow("Unwired roles", audited.notWiredRoles.size.toString())
+            FotKeyValueRow("Roles that work elsewhere", audited.notWiredRoles.size.toString())
             FotKeyValueRow("Directional evidence groups", audited.directionalEvidenceGroups.toString())
             FotNotice("Shared OHLC observations are not independent votes. A consistent audit is not a forecast or provider certification.", tone = colors.info)
             audited.issues.forEach { FotNotice(it, tone = colors.warning) }

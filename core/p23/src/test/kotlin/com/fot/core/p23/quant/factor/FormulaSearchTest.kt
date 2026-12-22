@@ -1,0 +1,88 @@
+package com.fot.core.p23.quant.factor
+
+import com.fot.core.autonomous.execution.MarketSeries
+import com.fot.core.indicators.factor.FactorExpression
+import com.fot.core.indicators.factor.FactorField
+import com.fot.core.indicators.factor.FactorLibrary
+import com.fot.core.model.Candle
+import com.fot.core.model.Timeframe
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.util.Random
+import kotlin.math.abs
+
+class FormulaSearchTest {
+    /** Test prices, 12 moves in every bar. [pull] draws the price back to its slow average; 0 is a price without memory. */
+    private fun series(seed: Long, bars: Int, pull: Double = 0.0): MarketSeries {
+        val random = Random(seed)
+        var price = 1_000.0
+        var slow = price
+        return MarketSeries("TEST", Timeframe.M5, List(bars) { i ->
+            val open = price
+            var high = price
+            var low = price
+            repeat(12) { price += 0.3 * random.nextGaussian() - pull * (price - slow); high = maxOf(high, price); low = minOf(low, price) }
+            slow += (price - slow) / 30
+            Candle(1_600_000_000_000L + i * 300_000L, open, high, low, price, 100.0)
+        }, isSynthetic = false, volumeAvailable = true)
+    }
+
+    private fun study(s: MarketSeries) = TimingStudy.of(s, tradedVolume = false)!!
+
+    @Test fun aWrittenFormulaIsTheSameFormula() {
+        FactorLibrary.all().forEach { f ->
+            val again = FactorExpression.parse(f.expression.root.text())
+            assertEquals(f.id, f.expression.root, again.root)
+        }
+    }
+
+    @Test fun aRealEffectIsFoundAndNotTheTrendOnly() {
+        val s = study(series(1, 20_000, pull = 0.01))
+        val r = FormulaSearch(s, seed = 1).run(budget = 200)
+        assertTrue("${r.tried.size}", r.tried.size in 100..200 && r.tried.toSet().size == r.tried.size)
+        val best = r.held.first().result
+        assertTrue("${best.expression.text} ${best.first} ${best.later} ${best.shiftedP}", abs(best.later.mean) > 0.1 && best.shiftedP <= 0.001)
+        val means = best.groups.map { it.mean }
+        assertEquals("the groups follow the direction of the formula", best.low, means.first() > means.last())
+        assertTrue("new formulas were made", r.generations > 0)
+        assertEquals("the same search gives the same answer", r.found.map { it.result.expression.text }, FormulaSearch(study(series(1, 20_000, pull = 0.01)), seed = 1).run(budget = 200).found.map { it.result.expression.text })
+    }
+
+    @Test fun aPriceWithoutMemoryRarelyGivesAFormula() {
+        val held = (1L..12L).map { FormulaSearch(study(series(100 + it, 10_000)), seed = it).run(budget = 60).held.size }
+        assertTrue("$held", held.count { it > 0 } <= 2)
+    }
+
+    @Test fun anEffectOfAKnownCauseIsNamed() {
+        val s = study(series(1, 20_000, pull = 0.01))
+        // The last 60 bars explain a return to the average, so this formula says nothing beyond the trend.
+        val copy = s.examine(FactorExpression.parse("close / delay(close, 60)"))!!
+        assertTrue("${copy.later}", copy.later.pValue < 0.001 && copy.low)
+        assertEquals("The trend", copy.heldEqual.first { it.name == "The trend" }.name)
+        assertTrue("${copy.heldEqual}", copy.explainedBy != null)
+    }
+
+    @Test fun aScoreReadsNothingAfterItsBar() {
+        val full = series(5, 9_000)
+        val part = full.copy(candles = full.candles.take(7_000))
+        val e = FactorExpression.parse("ts_rank(delta(close, 5), 20) * std(close, 10)")
+        val known = study(part).score(e)
+        assertEquals(known.toList(), study(full).score(e).take(known.size))
+    }
+
+    @Test fun limitsHold() {
+        assertNull("too short", TimingStudy.of(series(1, 2_000), false))
+        val s = study(series(2, 8_000))
+        val r = FormulaSearch(s, maxText = 80, seed = 3).run(budget = 120)
+        assertTrue(r.tried.size <= 120)
+        r.found.forEach { f ->
+            assertTrue(f.result.expression.text, f.result.expression.text.length <= 72 && f.result.expression.lookback <= TimingStudy.MAX_LOOKBACK)
+            assertTrue(FactorField.VOLUME !in f.result.expression.fields && !f.result.expression.crossSectional)
+        }
+        var calls = 0
+        val stopped = FormulaSearch(s).run(budget = 120, cancelled = { ++calls > 30 })
+        assertTrue(stopped.cancelled && stopped.found.isEmpty() && stopped.tried.size < 120)
+    }
+}

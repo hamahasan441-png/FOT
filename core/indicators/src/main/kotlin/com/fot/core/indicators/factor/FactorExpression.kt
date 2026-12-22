@@ -58,6 +58,16 @@ sealed interface FactorNode {
     data class Call(val operator: FactorOperator, val inputs: List<FactorNode>, val constants: List<Double> = emptyList()) : FactorNode {
         val window: Int get() = constants[0].toInt()
     }
+
+    /** The formula in its language. Parsing it gives the same tree. */
+    fun text(): String = when (this) {
+        is Number -> number(value)
+        is Field -> field.text
+        is Binary -> "(${left.text()} $symbol ${right.text()})"
+        is Call -> "${operator.text}(${(inputs.map { it.text() } + constants.map(::number)).joinToString(", ")})"
+    }
+
+    private fun number(x: Double) = if (x % 1.0 == 0.0 && abs(x) < 1e15) x.toLong().toString() else x.toString().replace("E", "e")
 }
 
 class FactorSyntaxException(message: String) : IllegalArgumentException(message)

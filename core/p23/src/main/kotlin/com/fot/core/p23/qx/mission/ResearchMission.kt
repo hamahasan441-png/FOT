@@ -97,6 +97,10 @@ data class MissionCandidate(
     val claimId: String? = null,
     val dossierHash: String = "",
     val note: String = "",
+    /** The chance that the entries beat random ones, from earlier tests on this phone; null when these predict nothing. */
+    val chance: Double? = null,
+    /** The plan on another market that this rule was taken from without a change, or empty. */
+    val fromPlan: String = "",
 ) {
     fun passed(check: String) = checks.any { it.name == check && it.outcome == "PASS" }
 }

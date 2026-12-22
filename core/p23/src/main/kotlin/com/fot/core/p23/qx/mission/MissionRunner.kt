@@ -29,8 +29,10 @@ import com.fot.core.p23.marketdata.catalog.DatasetManifest
 import com.fot.core.p23.marketdata.catalog.FileDatasetCatalog
 import com.fot.core.p23.quant.factor.FactorMarket
 import com.fot.core.p23.qx.QxAiDraft
+import com.fot.core.p23.qx.QxBrainRegistry
 import com.fot.core.p23.qx.QxDiscoveryResult
 import com.fot.core.p23.qx.QxFactorComparison
+import com.fot.core.p23.qx.QxFormulaDiscovery
 import com.fot.core.p23.qx.QxFrozenPlanStore
 import com.fot.core.p23.qx.QxLevelResearch
 import com.fot.core.p23.qx.QxPlanResult
@@ -38,6 +40,7 @@ import com.fot.core.p23.qx.QxRecipeFamily
 import com.fot.core.p23.qx.QxResearchBridge
 import com.fot.core.p23.qx.QxResearchIdea
 import com.fot.core.p23.qx.QxResearchRequest
+import com.fot.core.p23.qx.QxSpecialists
 import com.fot.core.p23.qx.QxStrategyRecipe
 import com.fot.core.p23.qx.StudyClaims
 import com.fot.core.p23.v4.OptimizationCancellation
@@ -169,6 +172,7 @@ class MissionRunner(
             return Result("Research ${g.topics.joinToString { it.label.lowercase() }}" + (if (g.market.isEmpty()) "" else " of ${g.market}") + ".", listOfNotNull(
                 g.timeframe?.let { "Timeframe: ${it.label}" } ?: "The instruction names no timeframe.",
                 g.days?.let { "History: $it days" } ?: "The instruction names no length of history, so all of it is used.",
+                "Specialists: " + QxSpecialists.forMission(g.topics, m.budget.aiProposals > 0).let { ids -> "${ids.size} of ${QxSpecialists.all.size}. " + ids.joinToString { id -> QxBrainRegistry.get(id)!!.name } } + ".",
             ))
         }
 
@@ -292,10 +296,10 @@ class MissionRunner(
                 found.hits.map { "${it.origin.label}: ${it.title.ifBlank { it.text }.take(160)} (${it.evidence})" })
         }
 
-        private fun add(origin: String, draft: QxAiDraft, refines: Int? = null, note: String = ""): Boolean {
+        private fun add(origin: String, draft: QxAiDraft, refines: Int? = null, note: String = "", fromPlan: String = ""): Boolean {
             val key = draft.recipe.configurationKey()
             if (draft.recipe.errors().isNotEmpty() || m.candidates.any { it.draft.recipe.configurationKey() == key }) return false
-            save(m.copy(candidates = m.candidates + MissionCandidate(m.candidates.size + 1, origin, draft, refines, note = note)))
+            save(m.copy(candidates = m.candidates + MissionCandidate(m.candidates.size + 1, origin, draft, refines, note = note, fromPlan = fromPlan)))
             return true
         }
 
@@ -333,6 +337,21 @@ class MissionRunner(
                         held.take(MAX_FROM_STUDY).forEach { s -> QxFactorComparison.test(r.market, r.screen, s)?.let { add("Factor comparison: ${s.id}", it.draft) } }
                     }
                 }
+                pausePoint()
+                val discovery = QxFormulaDiscovery(catalog, trials, ::limit)
+                when (val r = discovery.run(data.datasetId, cancelled = { token.isCancelled })) {
+                    is QxFormulaDiscovery.Result.Unavailable -> facts += "Formulas: ${r.reason}"
+                    is QxFormulaDiscovery.Result.Done -> {
+                        if (r.search.cancelled) pausePoint()
+                        studies++
+                        discovery.remember(r, KnowledgeLedger(memory, nowMs), memory)
+                        facts += QxFormulaDiscovery.answer(r.search)
+                        // An effect that a simpler cause explains comes last.
+                        val held = r.search.held.sortedBy { it.result.explainedBy != null }.take(MAX_FROM_STUDY)
+                        facts += held.map { QxFormulaDiscovery.line(it.result) }
+                        held.forEach { f -> QxFormulaDiscovery.test(r, f)?.let { add("Formula search: ${f.origin.label.lowercase()}", it.draft) } }
+                    }
+                }
             }
             return Result(if (studies == 0) "No study could run for these topics." else if (studies == 1) "One study is done." else "$studies studies are done.", facts)
         }
@@ -350,6 +369,8 @@ class MissionRunner(
             }
             if (MissionTopic.REVERSION in m.goal.topics)
                 add("Known rule", plain(QxRecipeFamily.RSI_REVERSION, 30, "After a fast fall more sellers are done than usual, and the price returns part of the way.", "A fast fall goes on as often as it returns."))
+            val tests = EarlierResearch(plans, experiments, store).tests()
+            if (tests == null) facts += "Earlier tests cannot be read, so nothing was taken from them." else transfer(tests, facts)
             while (m.aiRequests < m.budget.aiProposals) {
                 pausePoint()
                 if (overTime) { facts += "No time is left for more AI proposals."; break }
@@ -365,7 +386,35 @@ class MissionRunner(
                 }
             }
             if (m.candidates.isEmpty()) return Result("The studies gave no rule to test.", facts)
+            if (tests != null) rank(tests, facts)
             return Result("${rules(m.candidates.size)} can be tested.", facts + m.candidates.map { "${it.number}. ${it.draft.recipe.summary()}" })
+        }
+
+        /** A rule that passed on another market is tested here as it is. That asks whether it is more than a fit to one market. */
+        private fun transfer(tests: List<TestedRule>, facts: MutableList<String>) {
+            val found = EarlierResearch(plans, experiments, store).transfers(tests, data.instrument) { draft.timeframe == data.timeframe && topic(draft.recipe.family) in m.goal.topics }
+            for (t in found.take(MAX_TRANSFERS)) {
+                val from = "${t.draft.symbol} ${t.draft.timeframe.label}"
+                val draft = QxAiDraft(data.datasetId, data.instrument, data.timeframe, SOURCE, "mission:${m.id}", t.draft.recipe.copy(
+                    hypothesis = "This rule passed every test on $from. It uses something that is also true for ${data.instrument}.", alternative = "The rule fits only the market where it was found."))
+                if (add("Passed on $from", draft, fromPlan = t.planId)) facts += "A rule that passed on $from is tested here without a change."
+            }
+        }
+
+        private fun topic(family: QxRecipeFamily) = when (family) {
+            QxRecipeFamily.EMA_CROSS, QxRecipeFamily.EMA_RSI_CONFIRM -> MissionTopic.TREND
+            QxRecipeFamily.RSI_REVERSION -> MissionTopic.REVERSION
+            QxRecipeFamily.FACTOR_SCORE -> MissionTopic.FACTORS
+            QxRecipeFamily.LEVEL_BOUNCE -> MissionTopic.LEVELS
+        }
+
+        /** Saved with the rules, so the results of this mission do not change the order after a restart. */
+        private fun rank(tests: List<TestedRule>, facts: MutableList<String>) {
+            val record = ResearchRecord(tests)
+            val c = record.check ?: return
+            facts += String.format(Locale.ROOT, "On %d earlier tests the record of this phone had a log loss of %.3f, and the plain average %.3f. ", c.tests, c.loss, c.lossAverage) +
+                if (record.useful) "It decides which rule is tested first." else "It does not decide the order."
+            if (record.useful) save(m.copy(candidates = m.candidates.map { it.copy(chance = record.chance(TestedRule("", it.draft, data.assetClass, 0L, "", false).kind)) }))
         }
 
         private fun range() = DatasetSource.Catalog(data.datasetId, data.fromMs, data.developmentToMs)
@@ -373,10 +422,13 @@ class MissionRunner(
         private fun request(draft: QxAiDraft) = QxResearchRequest(range(), QxResearchIdea.ATR_STOP_COMPARISON, data.assetClass, data.costs,
             reservedFromMs = data.holdoutFromMs, frozenAtMs = nowMs(), aiDraft = draft, design = QxResearchBridge.CURRENT_DESIGN)
 
-        /** The proposals that were paid for, then the first rule of every source, then the second one of every source, and so on. */
+        /**
+         * The proposals that were paid for, then the first rule of every source, then the second one of every source, and so on.
+         * When earlier tests can tell which rules do better, those come first.
+         */
         private fun waiting(): List<MissionCandidate> {
             val place = m.candidates.groupBy { it.origin.substringBefore(':') }.flatMap { (origin, rules) -> rules.mapIndexed { i, c -> c.number to if (origin == "AI proposal") -1 else i } }.toMap()
-            return m.candidates.filter { it.state == CandidateState.WAITING }.sortedWith(compareBy({ place.getValue(it.number) }, { it.number }))
+            return m.candidates.filter { it.state == CandidateState.WAITING }.sortedWith(compareBy({ if (place.getValue(it.number) < 0) 0 else 1 }, { -(it.chance ?: 0.0) }, { place.getValue(it.number) }, { it.number }))
         }
         private val tested get() = m.candidates.count { it.state == CandidateState.TESTED || it.state == CandidateState.NOT_VALID }
 
@@ -531,6 +583,10 @@ class MissionRunner(
                 if (t.isNotEmpty()) stored += claims.add("Mission on $where: ${rules(t.size)} tested, ${m.accepted.size} passed every test. " + t.joinToString(" ") { "${it.draft.recipe.summary()}: ${it.verdict.lowercase()}." }.take(900),
                     if (m.accepted.isEmpty()) ResearchMemoryCategory.REJECTED_HYPOTHESIS else ResearchMemoryCategory.INCONCLUSIVE_EXPERIMENT, if (m.accepted.isEmpty()) KnowledgeSubject.NEGATIVE else KnowledgeSubject.STRATEGY)
             }
+            for (c in m.candidates.filter { it.fromPlan.isNotEmpty() && it.state == CandidateState.TESTED }) stored += claims.add(
+                "${c.draft.recipe.summary()}: ${c.origin.replaceFirstChar(Char::lowercase)}, and without a change on $where the result is ${c.verdict.lowercase()}.",
+                when (c.verdict) { "ACCEPTED" -> ResearchMemoryCategory.UNTESTED_ASSUMPTION; "REJECTED" -> ResearchMemoryCategory.REJECTED_HYPOTHESIS; else -> ResearchMemoryCategory.INCONCLUSIVE_EXPERIMENT },
+                if (c.verdict == "REJECTED") KnowledgeSubject.NEGATIVE else KnowledgeSubject.STRATEGY, "transfer:${c.fromPlan.take(12)}")
             return Result(if (stored == 0) "There was no result to save." else "The result is saved, also when it is negative.", facts + "Tests with a saved result of their own: ${m.candidates.count { it.claimId != null }}")
         }
 
@@ -548,6 +604,7 @@ class MissionRunner(
         const val MIN_HOLDOUT_BARS = 400
         private const val HOLDOUT_WINDOWS = 40
         private const val MAX_FROM_STUDY = 3
+        private const val MAX_TRANSFERS = 2
         private const val MAX_REJECTED = 0.05
         private const val MAX_MISSING = 0.2
         private const val DAY = 86_400_000L
