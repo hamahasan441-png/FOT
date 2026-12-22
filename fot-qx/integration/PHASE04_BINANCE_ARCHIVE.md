@@ -51,4 +51,4 @@ in contracts.
 - The trade count in the files is not stored.
 - Taker buy volume is stored per bar, but no order-flow engine reads it yet.
 - Dated futures, trades and order-book files.
-- Months that are not over yet, and live data.
+- Months that are not over yet. Live candles are a separate source, see `PHASE04_LIVE_DATA.md`.

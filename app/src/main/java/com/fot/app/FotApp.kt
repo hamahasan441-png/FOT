@@ -191,9 +191,11 @@ fun FotApp(
         // V5 N04: command palette, shortcuts sheet and recents (bounded to 20, files/fot/command_recents.txt).
         val commandCenter = remember { CommandCenter(File(appContext.filesDir, "fot/command_recents.txt")) }
         val toasts = remember { FotToastQueue() }
-        val commands = remember {
+        LiveFeedEffect(autonomousController.live, terminalController)
+        val symbols = terminalController.instruments.map { it.symbol }
+        val commands = remember(symbols) {
             FotCommandCatalog.build(
-                instruments = SyntheticFixtures.instruments.map { it.symbol },
+                instruments = symbols,
                 timeframes = Timeframe.entries.map { it.label },
                 chartLayers = ChartLayers.all.map { FotCommandCatalog.LayerRef(it.id, it.label) },
             )
@@ -309,7 +311,7 @@ fun FotApp(
                         }
                     }
                     is FotCommandAction.SetInstrument -> {
-                        val target = SyntheticFixtures.instruments.firstOrNull { it.symbol == action.symbol }
+                        val target = terminalController.instruments.firstOrNull { it.symbol == action.symbol }
                         if (target == null) {
                             "Unknown instrument ${action.symbol}"
                         } else {

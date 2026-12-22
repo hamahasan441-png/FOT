@@ -337,9 +337,9 @@ private fun InstitutionalTopBar(
                     }
                 }
                 DropdownMenu(expanded = instrumentMenu, onDismissRequest = { instrumentMenu = false }) {
-                    SyntheticFixtures.instruments.forEach { inst ->
+                    controller.terminal.instruments.forEach { inst ->
                         DropdownMenuItem(
-                            text = { FotText("${inst.symbol} · ${EnumLabels.label(inst.assetClass)} · DEMO", style = T.type.label) },
+                            text = { FotText("${inst.symbol} · ${EnumLabels.label(inst.assetClass)} · ${if (inst.demoOnly) "DEMO" else "BINANCE"}", style = T.type.label) },
                             onClick = {
                                 instrumentMenu = false
                                 controller.terminal.updateActivePane(instrumentId = inst.id.value)
@@ -378,7 +378,7 @@ private fun InstitutionalTopBar(
             if (wide) {
                 Spacer(Modifier.width(T.space.space2))
                 if (!shellHosted) {
-                    FotBadge(if (snapshot.isSynthetic) "SYNTHETIC DEMO · NOT LIVE" else snapshot.statusBadge, FotTone.WARNING, modifier = Modifier.testTag("institutional_feed_status"))
+                    FotBadge(if (snapshot.isSynthetic) "SYNTHETIC DEMO · NOT LIVE" else controller.terminal.feedBadge(controller.terminal.state.activePane()), FotTone.WARNING, modifier = Modifier.testTag("institutional_feed_status"))
                     Spacer(Modifier.width(T.space.space2))
                     FotBadge("DATA ${qualityLabel(quality)}", qualityTone(quality), modifier = Modifier.testTag("institutional_quality"))
                     Spacer(Modifier.width(T.space.space2))

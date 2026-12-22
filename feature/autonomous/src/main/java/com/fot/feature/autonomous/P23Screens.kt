@@ -131,6 +131,7 @@ internal fun ResearchDataDestination(controller: AutonomousController, runAction
             }
         }
 
+        LiveDataSection(controller)
         ArchiveDownloadSection(controller)
         DatasetImportSection(controller, runAction)
 

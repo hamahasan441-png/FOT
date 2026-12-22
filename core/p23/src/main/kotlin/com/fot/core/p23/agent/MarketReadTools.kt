@@ -51,6 +51,8 @@ internal class MarketReadTools(
             "CalculateFactor", "RunBacktest", "RunWalkForward",
         )
         const val SCORE_BARS = 60
+        /** What an imported dataset and a live feed call volume that the venue executed. */
+        private val EXCHANGE_VOLUME = setOf(DatasetVolumeSemantics.EXCHANGE.label, com.fot.core.marketdata.VolumeSemantics.CENTRALIZED_EXCHANGE.label)
 
         fun findFactors(input: Map<String, String>): Map<String, String> {
             val words = input["query"].orEmpty().lowercase().split(' ').filter { it.isNotBlank() }
@@ -175,7 +177,7 @@ internal class MarketReadTools(
         val expression = known?.expression ?: FactorExpression.parse(formula)
         if (expression.crossSectional) error("The formula compares several instruments. The chart shows one.")
         if (FactorField.VWAP in expression.fields) error("The formula needs the traded value of every bar, which the chart does not have.")
-        val traded = series.volumeAvailable && series.volumeSemantics == DatasetVolumeSemantics.EXCHANGE.label
+        val traded = series.volumeAvailable && !series.isSynthetic && series.volumeSemantics in EXCHANGE_VOLUME
         if (FactorField.VOLUME in expression.fields && !traded) error("The formula needs exchange-reported volume, which this series does not have.")
         val bars = window(2_000)
         val values = FactorEngine.evaluate(expression, FactorPanel.of(series.symbol, bars, tradedVolume = traded)).single()

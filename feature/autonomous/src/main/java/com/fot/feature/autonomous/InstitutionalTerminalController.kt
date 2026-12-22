@@ -309,10 +309,10 @@ class InstitutionalTerminalController(
             feedLabel = snapshot.feedIdentity.displayName,
             isSynthetic = snapshot.isSynthetic,
             volumeSemantics = snapshot.volumeSemantics.label,
-            dataWarnings = listOf("Deterministic synthetic demo fixture; no trade-event or order-book feed is connected."),
+            dataWarnings = listOf(if (snapshot.isSynthetic) "Deterministic synthetic demo fixture; no trade-event or order-book feed is connected." else "Finished candles only; no trade-event or order-book feed is connected."),
         )
         val notes = listOf(
-            "Data source: ${snapshot.feedIdentity.displayName} (${snapshot.feedIdentity.sourceKind.name}); isSynthetic=${snapshot.isSynthetic}. Not exchange data.",
+            "Data source: ${snapshot.feedIdentity.displayName} (${snapshot.feedIdentity.sourceKind.name}); isSynthetic=${snapshot.isSynthetic}. ${if (snapshot.isSynthetic) "Not exchange data." else "Candles and volume of this one exchange."}",
             "No trade events connected: footprint uses clearly labelled OHLCV volume approximation; no Bid x Ask, delta or aggressor claim.",
             if (market == QuantMarketType.FOREX) "Forex: tick/bar volume is provider volume, not centralized global Forex volume. Big Trade mode is FOREX_PROXY_MODE."
             else "Crypto: Big Trade mode is UNAVAILABLE_MODE without provider-verified trade stream; no synthetic big-trade events are invented.",
@@ -336,7 +336,8 @@ class InstitutionalTerminalController(
     fun replayStep(): ReplayStepReport {
         val pane = terminal.state.activePane()
         val idx = effectiveIndex()
-        val key = "${pane.instrumentId}|${pane.timeframeLabel}|$idx|$templateId|$revision"
+        val lastBar = terminal.snapshotFor(pane).candles.getOrNull(idx)?.openTimeEpochMs
+        val key = "${pane.instrumentId}|${pane.timeframeLabel}|$idx|$lastBar|$templateId|$revision"
         cachedStep?.takeIf { cachedKey == key }?.let { return it }
         val ds = dataset()
         val step = FotPerfTrace.trace("FotReplayStep") {

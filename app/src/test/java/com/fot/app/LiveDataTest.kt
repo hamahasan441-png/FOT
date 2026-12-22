@@ -1,0 +1,239 @@
+package com.fot.app
+
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTextInput
+import com.fot.app.shell.ShellStatusSource
+import com.fot.core.designsystem.theme.FotTheme
+import com.fot.core.marketdata.MarketConnectionState
+import com.fot.core.model.AssetClass
+import com.fot.core.model.Instrument
+import com.fot.core.model.InstrumentId
+import com.fot.core.model.Timeframe
+import com.fot.core.model.shell.ShellProvenance
+import com.fot.core.p23.agent.AgentToolCall
+import com.fot.core.p23.agent.ToolResult
+import com.fot.core.p23.marketdata.fetch.DownloadTransport
+import com.fot.core.p23.marketdata.fetch.FetchResponse
+import com.fot.core.p23.marketdata.live.BinanceSpotProvider
+import com.fot.core.p23.marketdata.live.LiveFeedSettings
+import com.fot.core.p23.marketdata.live.LiveMarketFeed
+import com.fot.feature.autonomous.AutonomousController
+import com.fot.feature.autonomous.InstitutionalTerminalController
+import com.fot.feature.autonomous.QuantDestination
+import com.fot.feature.autonomous.QuantOsScreen
+import com.fot.feature.workspace.terminal.ChartTerminalScreen
+import com.fot.feature.workspace.terminal.TerminalController
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowLooper
+import java.io.File
+import kotlin.math.sin
+
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [36], qualifiers = "w412dp-h915dp-xhdpi")
+class LiveDataTest {
+    @get:Rule val rule = createComposeRule()
+    @get:Rule val temp = TemporaryFolder()
+
+    private val btc = Instrument(InstrumentId("BTCUSDT"), "BTCUSDT", "BTC/USDT, Binance spot", AssetClass.CRYPTO, "USDT", 2, 0.01, demoOnly = false)
+    private val on = LiveFeedSettings(termsAccepted = true, enabled = true, instruments = listOf(btc))
+    private val hour = 3_600_000L
+    /** Test time of the exchange: the middle of an hour, 30 days after the fixed time of the demo. */
+    private var now = 1_797_292_800_000L + 30 * 24 * hour + hour / 2
+
+    /** The documented answers for any symbol, as they are at [clock]. */
+    private fun exchange(clock: () -> Long) = DownloadTransport { r ->
+        assertTrue(r.url, r.url.startsWith("https://data-api.binance.vision/api/v3/"))
+        val query = r.url.substringAfter('?', "").split('&').filter { '=' in it }.associate { it.substringBefore('=') to it.substringAfter('=') }
+        val body = when (r.url.substringBefore('?').substringAfterLast('/')) {
+            "time" -> """{"serverTime":${clock()}}"""
+            "exchangeInfo" -> """{"symbols":[{"symbol":"${query["symbol"]}","status":"TRADING","baseAsset":"BTC","quoteAsset":"USDT","filters":[{"filterType":"PRICE_FILTER","tickSize":"0.01000000"}]}]}"""
+            else -> {
+                val bar = if (query["interval"] == "1h") hour else 4 * hour
+                val running = clock() / bar * bar
+                val first = query["startTime"]?.toLong() ?: (running - (query.getValue("limit").toInt() - 1) * bar)
+                generateSequence(first) { it + bar }.takeWhile { it <= running }.joinToString(",", "[", "]") { t ->
+                    val p = 50_000 + 900 * sin(t / hour / 9.0) + 400 * sin(t / hour / 31.0)
+                    val q = 50_000 + 900 * sin((t / hour + 1) / 9.0) + 400 * sin((t / hour + 1) / 31.0)
+                    """[$t,"$p","${maxOf(p, q) + 60}","${minOf(p, q) - 60}","$q","${20 + t / hour % 7}",${t + bar - 1},"1",10,"1","1","0"]"""
+                }
+            }
+        }
+        FetchResponse(200, null, null, null, body.byteInputStream())
+    }
+
+    private fun terminal(dir: File) = TerminalController(filesDir = dir, wallClockMs = { now })
+
+    private fun TerminalController.receive() {
+        val feed = LiveMarketFeed(BinanceSpotProvider(exchange { now }) { now }, { now }, historyBars = 300)
+        publishLive(feed.step(liveWanted()).updates, feed.clockOffsetMs)
+    }
+
+    private fun everyAction(t: TerminalController, c: AutonomousController, i: InstitutionalTerminalController) {
+        val pane = t.state.activePane()
+        t.analysisFor(pane); t.smcEvidenceFor(pane); t.orderFlowFor(pane); t.lodFor(pane); t.fingerprintUpTo(pane, now)
+        t.availableIndicators().forEach { t.addIndicator(it.id) }
+        t.state.activePane().indicators.forEach { t.indicatorResult(t.state.activePane(), it) }
+        t.runBacktest(); t.runWalkForward()
+        i.replayStep(); i.chartLayer(); i.currentMarketType()
+        c.datasetChoices(); c.commandCenter(); c.observe(); c.runMasterCycle(); c.runV4Cycle(); c.runBacktest(); c.runAiRoles(); c.evaluateTemplates()
+        c.resolveV3Templates(); c.startOrLoadPaperSession(); c.paperReset()
+        ShellStatusSource(t, c).compute()
+    }
+
+    @Test
+    fun aLivePaneWithoutDataStaysEmptyAndNothingFallsBackToDemoBars() {
+        val dir = temp.newFolder()
+        val t = terminal(dir)
+        assertTrue(t.updateLiveSettings(on.copy(enabled = false)))
+        t.updateActivePane(instrumentId = "BTCUSDT", timeframeLabel = "1H")
+        assertEquals(MarketConnectionState.DISCONNECTED, t.snapshotFor(t.state.activePane()).connectionState)
+        assertTrue(t.liveWanted().isEmpty())
+        t.updateLiveSettings(on)
+        assertEquals(MarketConnectionState.CONNECTING, t.snapshotFor(t.state.activePane()).connectionState)
+        val c = AutonomousController(filesDir = dir, terminal = t)
+        everyAction(t, c, InstitutionalTerminalController(filesDir = dir, terminal = t))
+        assertTrue(c.activeSeries().candles.isEmpty())
+        assertFalse(c.activeSeries().isSynthetic)
+        assertTrue(t.candlesFor(0).isEmpty())
+        assertNull(c.paperEngine)
+        assertEquals(ShellProvenance.UNKNOWN, ShellStatusSource(t, c).compute().provenance)
+        t.toggleReplay()
+        t.stepReplay(1)
+        everyAction(t, c, InstitutionalTerminalController(filesDir = dir, terminal = t))
+    }
+
+    @Test
+    fun realBarsReachTheChartAndTheResearchRolesWithTheClockOfTheExchange() {
+        val dir = temp.newFolder()
+        val t = terminal(dir)
+        t.updateLiveSettings(on)
+        t.updateActivePane(instrumentId = "BTCUSDT", timeframeLabel = "1H")
+        t.receive()
+        val c = AutonomousController(filesDir = dir, terminal = t)
+        val series = c.activeSeries()
+        assertEquals(299, series.candles.size)
+        assertFalse(series.isSynthetic)
+        assertEquals(now / hour * hour - hour, series.candles.last().openTimeEpochMs)
+        assertEquals("LIVE", t.feedBadge(t.state.activePane()))
+        assertEquals(now, t.marketNowMs())
+        assertEquals(ShellProvenance.LIVE, ShellStatusSource(t, c).compute().provenance)
+        assertFalse(t.analysisFor().provenance.isSyntheticInput)
+
+        c.observe()
+        val observed = c.orchestrator.latestObservation!!
+        assertTrue(observed.dataQuality.warnings.none { "volume" in it.lowercase() })
+
+        val cycle = c.runV4Cycle()!!
+        assertTrue(cycle.observations.toString(), cycle.observations.isNotEmpty())
+        everyAction(t, c, InstitutionalTerminalController(filesDir = dir, terminal = t))
+
+        // A new bar changes the indicator, although an old one with the same number of bars was computed.
+        t.addIndicator("ema")
+        val ema = t.state.activePane().indicators.first { it.indicatorId == "ema" }
+        val before = t.indicatorResult(t.state.activePane(), ema)!!.outputs.first().values.last()
+        now += hour
+        t.receive()
+        assertEquals(299, t.candlesFor(0).size)
+        assertTrue(before != t.indicatorResult(t.state.activePane(), ema)!!.outputs.first().values.last())
+    }
+
+    @Test
+    fun aReplayOfRealBarsIsNotCalledLiveAndDoesNotMoveIntoTheFuture() {
+        val dir = temp.newFolder()
+        val t = terminal(dir)
+        t.updateLiveSettings(on)
+        t.updateActivePane(instrumentId = "BTCUSDT", timeframeLabel = "1H")
+        t.receive()
+        t.toggleReplay()
+        val visible = t.candlesFor(0)
+        assertEquals("REPLAY OF REAL DATA", t.feedBadge(t.state.activePane()))
+        now += 5 * hour
+        t.receive() // a fresh feed starts five hours later than the one the replay counts from
+        assertEquals(visible, t.candlesFor(0))
+        t.exitReplay()
+        t.receive()
+        assertEquals(now / hour * hour - hour, t.candlesFor(0).last().openTimeEpochMs)
+    }
+
+    @Test
+    fun theChoicesSurviveARestartAndARemovedSymbolLeavesThePane() {
+        val dir = temp.newFolder()
+        val t = terminal(dir)
+        t.updateLiveSettings(on)
+        t.updateActivePane(instrumentId = "BTCUSDT", timeframeLabel = "1H")
+        val again = terminal(dir)
+        assertEquals("BTCUSDT", again.state.activePane().instrumentId)
+        assertNull(again.restoreWarning)
+        assertEquals(on, again.liveSettings)
+        again.updateLiveSettings(on.copy(instruments = emptyList()))
+        assertTrue(again.snapshotFor(again.state.activePane()).isSynthetic)
+        assertEquals("EURUSD", again.state.activePane().instrumentId)
+    }
+
+    @Test
+    fun theOwnerAcceptsTheTermsAddsASymbolAndSeesItLive() {
+        val dir = temp.newFolder()
+        val requests = java.util.concurrent.atomic.AtomicInteger()
+        val served = exchange { System.currentTimeMillis() }
+        val t = TerminalController(filesDir = dir)
+        val c = AutonomousController(filesDir = dir, terminal = t, liveTransport = { DownloadTransport { requests.incrementAndGet(); served.execute(it) } })
+        c.selectDestination(QuantDestination.RESEARCH_DATA)
+        rule.setContent {
+            QuantOsScreen(controller = c, onBack = {})
+            LiveFeedEffect(c.live, t)
+        }
+        rule.waitForIdle()
+        fun click(tag: String) { rule.onNodeWithTag(tag).performSemanticsAction(SemanticsActions.OnClick); rule.waitForIdle() }
+        rule.onNodeWithTag("live_enabled").assertDoesNotExist()
+        click("live_terms")
+        assertEquals("nothing is requested before live data is on", 0, requests.get())
+        click("live_enabled")
+        rule.onNodeWithTag("live_symbol").performScrollTo().performTextInput("btcusdt")
+        click("live_add")
+        rule.waitUntil(timeoutMillis = 20_000) { ShadowLooper.idleMainLooper(); t.liveSettings.instruments.isNotEmpty() }
+        rule.waitForIdle()
+        click("live_open_BTCUSDT")
+        rule.waitUntil(timeoutMillis = 20_000) { ShadowLooper.idleMainLooper(); t.candlesFor(0).isNotEmpty() }
+        rule.waitForIdle()
+        assertTrue(rule.onAllNodesWithText("Connected, 499 finished candles", substring = true).fetchSemanticsNodes().isNotEmpty())
+        click("live_enabled")
+        rule.waitUntil(timeoutMillis = 20_000) { ShadowLooper.idleMainLooper(); t.snapshotFor(t.state.activePane()).connectionState == MarketConnectionState.DISCONNECTED }
+        assertFalse(t.feedBadge(t.state.activePane()) == "LIVE")
+        assertTrue(rule.onAllNodesWithTag("live_problem").fetchSemanticsNodes().isEmpty())
+    }
+
+    @Test
+    fun theChartScreenDrawsAnEmptyLivePaneAndThenTheBars() {
+        val dir = temp.newFolder()
+        val t = terminal(dir)
+        t.updateLiveSettings(on)
+        t.updateActivePane(instrumentId = "BTCUSDT", timeframeLabel = "1H")
+        rule.setContent { FotTheme { ChartTerminalScreen(controller = t) } }
+        rule.waitForIdle()
+        rule.onNodeWithTag("terminal_symbol_BTCUSDT").assertExists()
+        assertTrue(rule.onAllNodesWithText("SYNTHETIC", substring = true).fetchSemanticsNodes().isEmpty())
+        rule.runOnIdle { t.receive() }
+        rule.waitForIdle()
+        assertTrue(rule.onAllNodesWithText("LIVE").fetchSemanticsNodes().isNotEmpty())
+        rule.runOnIdle { t.toggleTableMode() }
+        rule.waitForIdle()
+        assertTrue(rule.onAllNodesWithText("Synthetic", substring = true).fetchSemanticsNodes().isEmpty())
+    }
+}

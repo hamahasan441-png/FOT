@@ -30,6 +30,28 @@ data class SeriesSnapshot(
     /** LIVE only when the feed identity, freshness and connection all allow it. */
     val statusBadge: String
         get() = feedIdentity.badgeFor(quality?.freshness ?: DataFreshness.UNKNOWN, connectionState)
+
+    companion object {
+        /** The snapshot of one pipeline update. No feed so far reports bid and ask, so `quote` stays null. */
+        fun of(update: PipelineUpdate, liveStatusLabel: String): SeriesSnapshot {
+            val last = update.snapshot.lastOrNull()
+            val badge = update.feed.badgeFor(update.quality.freshness, update.connectionState)
+            return SeriesSnapshot(
+                feedIdentity = update.feed,
+                instrumentId = update.key.instrumentId,
+                timeframe = update.key.timeframe,
+                candles = update.snapshot,
+                quote = null,
+                quality = update.quality,
+                connectionState = update.connectionState,
+                liveStatusLabel = liveStatusLabel,
+                sourceLabel = "$badge · ${update.quality.freshnessLabel}",
+                asOfLabel = if (last != null) MarketDataService.formatUtc(last.openTimeEpochMs) else "No data",
+                isSynthetic = update.feed.isSynthetic,
+                volumeSemantics = update.quality.volumeSemantics,
+            )
+        }
+    }
 }
 
 /**
@@ -59,7 +81,7 @@ class MarketDataService(
     /** Loads the synthetic demo series (the only configured feed). Explicitly labelled DEMO. */
     fun loadDemoSeries(instrument: Instrument, timeframe: Timeframe, count: Int = 240): SeriesSnapshot {
         val update = pipeline.loadHistory(instrument, timeframe, count)
-        return toSnapshot(update, instrument.id, timeframe)
+        return SeriesSnapshot.of(update, LiveDataRequirements.STATUS)
     }
 
     /** Alias that works for whichever configured feed is active; live remains NOT CONFIGURED. */
@@ -67,7 +89,7 @@ class MarketDataService(
 
     fun refresh(instrument: Instrument, timeframe: Timeframe, count: Int = 240): SeriesSnapshot {
         val update = pipeline.refresh(instrument, timeframe, count)
-        return toSnapshot(update, instrument.id, timeframe)
+        return SeriesSnapshot.of(update, LiveDataRequirements.STATUS)
     }
 
     /**
@@ -94,25 +116,6 @@ class MarketDataService(
             asOfEpochMs = raw.providerTimestampMs,
             freshness = freshness,
             isSynthetic = feed.isSynthetic,
-        )
-    }
-
-    private fun toSnapshot(update: PipelineUpdate, instrumentId: InstrumentId, timeframe: Timeframe): SeriesSnapshot {
-        val last = update.snapshot.lastOrNull()
-        val badge = update.feed.badgeFor(update.quality.freshness, update.connectionState)
-        return SeriesSnapshot(
-            feedIdentity = update.feed,
-            instrumentId = instrumentId,
-            timeframe = timeframe,
-            candles = update.snapshot,
-            quote = null, // synthetic provider has no bid/ask capability; never fabricate one
-            quality = update.quality,
-            connectionState = update.connectionState,
-            liveStatusLabel = LiveDataRequirements.STATUS,
-            sourceLabel = "$badge · ${update.quality.freshnessLabel}",
-            asOfLabel = if (last != null) formatUtc(last.openTimeEpochMs) else "No data",
-            isSynthetic = update.feed.isSynthetic,
-            volumeSemantics = update.quality.volumeSemantics,
         )
     }
 

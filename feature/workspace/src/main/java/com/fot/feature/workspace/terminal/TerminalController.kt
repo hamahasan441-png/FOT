@@ -42,6 +42,12 @@ import com.fot.core.charts.template.TerminalSession
 import com.fot.core.charts.template.TerminalSessionStore
 import com.fot.core.charts.template.WorkspaceLayoutSettings
 import com.fot.core.fixtures.SyntheticFixtures
+import com.fot.core.marketdata.MarketConnectionState
+import com.fot.core.p23.marketdata.live.BinanceSpotProvider
+import com.fot.core.p23.marketdata.live.LiveFeedSettings
+import com.fot.core.p23.marketdata.live.LiveFeedStore
+import com.fot.core.p23.marketdata.live.LiveSeriesId
+import com.fot.core.p23.marketdata.live.LiveSeriesState
 import com.fot.core.indicators.IndicatorInput
 import com.fot.core.indicators.IndicatorMetadata
 import com.fot.core.indicators.IndicatorRegistry
@@ -113,7 +119,22 @@ class TerminalController(
     private val nowMs: () -> Long = { SyntheticFixtures.AS_OF_EPOCH_MS },
     private val persist: Boolean = true,
     private val layoutStore: LayoutStore? = if (persist) LayoutStore.shared(LayoutStore.fileIn(filesDir)) else null,
+    /** The clock of the phone. Only live data uses it; the demo has its own fixed time. */
+    private val wallClockMs: () -> Long = { System.currentTimeMillis() },
 ) {
+    private val liveStore = LiveFeedStore(if (persist) File(filesDir, LiveFeedStore.FILE_NAME) else null)
+
+    /** The owner's live-data choices. The Quant OS controller changes them and runs the feed. */
+    var liveSettings: LiveFeedSettings by mutableStateOf(liveStore.load())
+        private set
+
+    /** Newest state of each live series by instrument and timeframe. Bars in it are finished. */
+    private var liveStates: Map<String, LiveSeriesState> by mutableStateOf(emptyMap())
+    private var liveClockOffsetMs = 0L
+
+    /** Every instrument a pane can show: the demo ones, then the live ones the owner added. */
+    val instruments: List<Instrument> get() = SyntheticFixtures.instruments + liveSettings.instruments
+
     val templateRepo: ChartTemplateRepository = ChartTemplateRepository(File(filesDir, "chart_templates.json"), nowMs)
     // V5 N05: the session lives in the layout store's `terminal` section; `terminal_session.json` is imported once.
     val sessionStore: TerminalSessionStore = terminalSessionStore(filesDir, layoutStore)
@@ -127,7 +148,7 @@ class TerminalController(
         private set
 
     private val loadedSession: TerminalSession? = sessionStore.loadSession()?.let { restored ->
-        val known = SyntheticFixtures.instruments.map { it.id.value }.toSet()
+        val known = instruments.map { it.id.value }.toSet()
         val missing = restored.state.panes.map { it.instrumentId }.filter { it !in known }.distinct()
         if (missing.isEmpty()) restored else {
             restoreWarning = "Saved instrument ${missing.joinToString()} is not available; ${initialInstrument.symbol} is shown instead."
@@ -153,13 +174,20 @@ class TerminalController(
     var tableMode: Boolean by mutableStateOf(false)
 
     // ---- Indicators ----
-    private val indicatorCache = HashMap<String, IndicatorResult?>()
+    private val indicatorCache = boundedCache<IndicatorResult?>(64)
 
     // ---- Data / analysis caches ----
     private val snapshotCache = HashMap<String, SeriesSnapshot>()
-    private val analysisCache = HashMap<String, MarketAnalysis>()
-    private val smcCache = HashMap<String, List<SmcEvidence>>()
-    private val orderFlowCache = HashMap<String, OrderFlowSnapshot>()
+    private val analysisCache = boundedCache<MarketAnalysis>(32)
+    private val smcCache = boundedCache<List<SmcEvidence>>(32)
+    private val orderFlowCache = boundedCache<OrderFlowSnapshot>(32)
+
+    /** A live series gets a new key with every bar, so the oldest entries have to go. */
+    private fun <V> boundedCache(max: Int): MutableMap<String, V> = java.util.Collections.synchronizedMap(
+        object : LinkedHashMap<String, V>() {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, V>) = size > max
+        },
+    )
 
     // ---- Viewports ----
     private val viewports = HashMap<String, ChartViewport>()
@@ -449,11 +477,82 @@ class TerminalController(
     // ------------------------------------------------------------------ market data
 
     fun instrumentFor(pane: ChartPaneState): Instrument =
-        SyntheticFixtures.instruments.firstOrNull { it.id.value == pane.instrumentId } ?: SyntheticFixtures.defaultInstrument
+        instruments.firstOrNull { it.id.value == pane.instrumentId } ?: SyntheticFixtures.defaultInstrument
 
     fun snapshotFor(pane: ChartPaneState): SeriesSnapshot {
         val key = "${pane.instrumentId}|${pane.timeframeLabel}"
-        return snapshotCache.getOrPut(key) { marketData.loadDemoSeries(instrumentFor(pane), pane.timeframe(), count = 240) }
+        val instrument = instrumentFor(pane)
+        // A live pane without data stays empty. It never shows demo bars instead.
+        if (!instrument.demoOnly) return liveStates[key]?.snapshot ?: emptyLiveSnapshot(instrument, pane)
+        return snapshotCache.getOrPut(key) { marketData.loadDemoSeries(instrument, pane.timeframe(), count = 240) }
+    }
+
+    // ------------------------------------------------------------------ live data
+
+    fun isLive(pane: ChartPaneState = state.activePane()): Boolean = !instrumentFor(pane).demoOnly
+
+    fun liveStateFor(pane: ChartPaneState): LiveSeriesState? = liveStates["${pane.instrumentId}|${pane.timeframeLabel}"]
+
+    /** The live series the visible panes need; empty while live data is off. */
+    fun liveWanted(): Set<LiveSeriesId> =
+        if (!liveSettings.active) emptySet() else state.panes.map { LiveSeriesId(instrumentFor(it), it.timeframe()) }.filterTo(LinkedHashSet()) { !it.instrument.demoOnly }
+
+    /** Stores the owner's choices. A pane that shows a removed instrument returns to the default one. */
+    fun updateLiveSettings(next: LiveFeedSettings): Boolean {
+        if (!liveStore.save(next)) return false
+        liveSettings = next
+        val known = instruments.map { it.id.value }.toSet()
+        if (state.panes.any { it.instrumentId !in known }) {
+            state = state.copy(panes = state.panes.map { if (it.instrumentId in known) it else it.copy(instrumentId = SyntheticFixtures.defaultInstrument.id.value) }, replayIndex = null)
+            independentCrosshair = null
+            viewportRevision++
+            persistSession()
+        }
+        liveStates = liveStates.filterKeys { it.substringBefore('|') in known }
+        return true
+    }
+
+    /** Takes new states from the live feed; [clockOffsetMs] is exchange time minus phone time. */
+    fun publishLive(states: List<LiveSeriesState>, clockOffsetMs: Long?) {
+        clockOffsetMs?.let { liveClockOffsetMs = it }
+        val known = liveSettings.instruments.map { it.id }.toSet()
+        val next = LinkedHashMap(liveStates)
+        for (s in states) {
+            if (s.id.instrument.id !in known) continue
+            val key = "${s.id.instrument.id.value}|${s.id.timeframe.label}"
+            val held = next[key]?.snapshot?.candles?.firstOrNull()?.openTimeEpochMs
+            // Replay counts bars from the first one. A series that starts elsewhere would move it into the future.
+            if (state.replayIndex != null && held != null && s.snapshot.candles.firstOrNull()?.openTimeEpochMs != held) continue
+            next[key] = s
+        }
+        liveStates = next
+    }
+
+    /** Exchange time while the active pane is live, else the fixed time of the demo. */
+    fun marketNowMs(): Long = if (isLive()) wallClockMs() + liveClockOffsetMs else nowMs()
+
+    /** What the chart may call its data. A replay is never live. */
+    fun feedBadge(pane: ChartPaneState): String {
+        val snapshot = snapshotFor(pane)
+        return if (state.replayIndex != null && !snapshot.isSynthetic) "REPLAY OF REAL DATA" else snapshot.statusBadge
+    }
+
+    private fun emptyLiveSnapshot(instrument: Instrument, pane: ChartPaneState): SeriesSnapshot {
+        val connection = if (liveSettings.active) MarketConnectionState.CONNECTING else MarketConnectionState.DISCONNECTED
+        return SeriesSnapshot(
+            feedIdentity = BinanceSpotProvider.IDENTITY,
+            instrumentId = instrument.id,
+            timeframe = pane.timeframe(),
+            candles = emptyList(),
+            quote = null,
+            quality = null,
+            connectionState = connection,
+            liveStatusLabel = connection.label,
+            sourceLabel = if (liveSettings.active) "${instrument.displayName}: waiting for the first bars" else "${instrument.displayName}: live data is switched off",
+            asOfLabel = "No data",
+            isSynthetic = false,
+            volumeSemantics = VolumeSemantics.CENTRALIZED_EXCHANGE,
+        )
     }
 
     fun allCandles(pane: ChartPaneState): List<com.fot.core.model.Candle> = snapshotFor(pane).candles
@@ -485,7 +584,7 @@ class TerminalController(
     var lodNotice: String? by mutableStateOf(null)
 
     private val lodCache = LodCache()
-    private val fingerprintCache = HashMap<String, String>()
+    private val fingerprintCache = boundedCache<String>(256)
     private val htfCache = HashMap<String, List<HtfBar>>()
 
     fun backtestTradeOverlays(pane: ChartPaneState): List<TradeOverlay> =
@@ -612,7 +711,7 @@ class TerminalController(
 
     fun indicatorResult(pane: ChartPaneState, config: IndicatorDisplayConfig): IndicatorResult? {
         val candles = allCandles(pane)
-        val key = "${pane.instrumentId}|${pane.timeframeLabel}|${candles.size}|${config.indicatorId}|${config.params}"
+        val key = "${pane.instrumentId}|${pane.timeframeLabel}|${candles.size}|${candles.lastOrNull()?.openTimeEpochMs}|${config.indicatorId}|${config.params}"
         return indicatorCache.getOrPut(key) {
             runCatching { IndicatorRegistry.compute(config.indicatorId, IndicatorInput(candles, config.params)) }.getOrNull()
         }
@@ -683,7 +782,7 @@ class TerminalController(
                     timeframeMinutes = pane.timeframe().minutes,
                     feedId = snapshot.feedIdentity.feedId,
                     feedSourceLabel = snapshot.sourceLabel,
-                    isSyntheticInput = true,
+                    isSyntheticInput = snapshot.isSynthetic,
                     generatedAtEpochMs = (candles.lastOrNull()?.openTimeEpochMs ?: nowMs()) + pane.timeframe().minutes * 60_000L,
                 ),
             )
@@ -888,7 +987,7 @@ class TerminalController(
             layers = layers,
             workspace = workspace.copy(mode = state.mode),
             visual = visual,
-            nowMs = nowMs(),
+            nowMs = marketNowMs(),
         )
         val outcome = templateRepo.save(captured.copy(isBuiltIn = false), allowBuiltInEdit = false)
         if (outcome is TemplateOutcome.Ok) templatesRevision++

@@ -137,7 +137,7 @@ internal fun OrderFlowPanel(controller: TerminalController) {
         TerminalCard(modifier = Modifier.fillMaxWidth().testTag("orderflow_profile_card"), padding = 8.dp) {
             Text("Volume Profile (${profile.bins.size} bins · ${"%.0f%%".format(Locale.US, profile.valueAreaPercent)} value area)", color = colors.textPrimary, style = FotTheme.tokens.type.caption, fontWeight = FontWeight.SemiBold)
             Text("POC ${profile.pointOfControl?.let { "%.5f".format(Locale.US, it) } ?: "n/a"} · VAH ${profile.valueAreaHigh?.let { "%.5f".format(Locale.US, it) } ?: "n/a"} · VAL ${profile.valueAreaLow?.let { "%.5f".format(Locale.US, it) } ?: "n/a"} · Total volume ${String.format(Locale.US, "%.0f", profile.totalVolume)}", color = colors.textSecondary, style = FotTheme.tokens.type.caption)
-            Text("OHLCV approximation from synthetic fixture volume — not exchange volume, not tick delta.", color = colors.textMuted, style = FotTheme.tokens.type.caption)
+            Text(if (controller.isLive()) "Approximation from the volume of whole candles. It is not built from single trades." else "OHLCV approximation from synthetic fixture volume — not exchange volume, not tick delta.", color = colors.textMuted, style = FotTheme.tokens.type.caption)
         }
     }
     snapshot.sessions.lastOrNull()?.let { session ->
@@ -244,11 +244,11 @@ internal fun MarketEventsPanel(controller: TerminalController) {
     val colors = FotTheme.tokens.colors
     val pane = controller.state.activePane()
     val snapshot = controller.snapshotFor(pane)
-    FotText("External economic-calendar / news feed: NOT CONFIGURED. Only local session boundaries from the synthetic timestamp axis are shown; no fake events are generated.", color = FotTheme.tokens.colors.textMuted, style = FotTheme.tokens.type.caption)
+    FotText("External economic-calendar / news feed: NOT CONFIGURED. Only local session boundaries are shown; no fake events are generated.", color = FotTheme.tokens.colors.textMuted, style = FotTheme.tokens.type.caption)
     TerminalCard(modifier = Modifier.fillMaxWidth().testTag("terminal_market_events"), padding = 8.dp) {
-        Text("Synthetic session axis (UTC)", color = colors.textPrimary, style = FotTheme.tokens.type.caption, fontWeight = FontWeight.SemiBold)
+        Text(if (snapshot.isSynthetic) "Synthetic session axis (UTC)" else "Sessions (UTC)", color = colors.textPrimary, style = FotTheme.tokens.type.caption, fontWeight = FontWeight.SemiBold)
         Text("Asia 00:00–08:00 · London 07:00–16:00 · New York 12:00–21:00 (approximate, overlapping). Enable the Sessions layer to shade them on the chart.", color = colors.textSecondary, style = FotTheme.tokens.type.caption)
-        Text("Last synthetic candle: ${snapshot.asOfLabel}", color = colors.textMuted, style = FotTheme.tokens.type.caption)
+        Text("${if (snapshot.isSynthetic) "Last synthetic candle" else "Last finished candle"}: ${snapshot.asOfLabel}", color = colors.textMuted, style = FotTheme.tokens.type.caption)
         Text("Trading calendar feed: NOT CONFIGURED · Market events: NOT CONFIGURED", color = colors.warning, style = FotTheme.tokens.type.caption, modifier = Modifier.padding(top = 2.dp))
     }
     FotFilterChip(

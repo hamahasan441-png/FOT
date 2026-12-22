@@ -125,7 +125,7 @@ fun ChartTerminalScreen(
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    SyntheticFixtures.instruments.forEach { inst ->
+                    controller.instruments.forEach { inst ->
                         FotFilterChip(
                             text = inst.symbol,
                             selected = pane.instrumentId == inst.id.value,
@@ -149,8 +149,8 @@ fun ChartTerminalScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     FotBadge(
-                        text = snapshot.statusBadge,
-                        tone = FotTone.WARNING,
+                        text = controller.feedBadge(pane),
+                        tone = if (snapshot.isSynthetic || snapshot.quality?.liveLabelAllowed != true) FotTone.WARNING else FotTone.NEUTRAL,
                         modifier = Modifier.testTag("terminal_feed_badge"),
                     )
                     HeaderFact("Asset", "${instrument.assetClass.label} · ${instrument.displayName}")
@@ -166,7 +166,7 @@ fun ChartTerminalScreen(
                         if (quote != null) String.format(java.util.Locale.US, "%.5f", quote.ask - quote.bid) else "n/a — feed has no bid/ask",
                         modifier = Modifier.testTag("terminal_spread"),
                     )
-                    HeaderFact("Session", syntheticSessionLabel(snapshot.asOfLabel), modifier = Modifier.testTag("terminal_session"))
+                    HeaderFact("Session", sessionLabel(snapshot.asOfLabel, snapshot.isSynthetic), modifier = Modifier.testTag("terminal_session"))
                     HeaderFact("Live data", snapshot.liveStatusLabel, modifier = Modifier.testTag("terminal_live_status"))
                 }
                 controller.sessionWarning?.let { warning ->
@@ -334,7 +334,7 @@ fun ChartTerminalScreen(
                 modifier = Modifier.fillMaxWidth().background(colors.surface).padding(horizontal = 8.dp, vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("Immersive chart · ${pane.instrumentId} ${pane.timeframeLabel} · SYNTHETIC DEMO", color = colors.textSecondary, style = FotTheme.tokens.type.caption, modifier = Modifier.weight(1f))
+                Text("Immersive chart · ${pane.instrumentId} ${pane.timeframeLabel} · ${if (snapshot.isSynthetic) "SYNTHETIC DEMO" else controller.feedBadge(pane)}", color = colors.textSecondary, style = FotTheme.tokens.type.caption, modifier = Modifier.weight(1f))
                 FotButton(
                     text = "Exit immersive",
                     onClick = { immersive = false },
@@ -484,7 +484,7 @@ private fun HeaderFact(label: String, value: String, modifier: Modifier = Modifi
     )
 }
 
-private fun syntheticSessionLabel(asOfLabel: String): String {
+private fun sessionLabel(asOfLabel: String, synthetic: Boolean): String {
     // Fixture timestamp "15 Dec 2026 · 00:00 UTC" → 00:00 UTC falls in the Asia session window.
     val hour = runCatching {
         val regex = Regex("(\\d{2}):(\\d{2}) UTC")
@@ -496,5 +496,5 @@ private fun syntheticSessionLabel(asOfLabel: String): String {
         in 12..20 -> "New York"
         else -> "Off-hours"
     }
-    return "$session · synthetic 24h"
+    return if (synthetic) "$session · synthetic 24h" else session
 }

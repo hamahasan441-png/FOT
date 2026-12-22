@@ -65,6 +65,7 @@ class SyntheticMarketDataProvider(private val clock: FotClock = FixedClock) : Ma
         if (request.limit <= 0) {
             return ProviderResult.Failure("INVALID_REQUEST", "limit must be positive")
         }
+        if (!request.instrument.demoOnly) return refuseRealInstrument(request.instrument)
         val capped = request.limit.coerceAtMost(MAX_BARS)
         val stepMs = request.timeframe.minutes * 60_000L
         val asOf = request.asOfEpochMs
@@ -83,6 +84,7 @@ class SyntheticMarketDataProvider(private val clock: FotClock = FixedClock) : Ma
         if (request.limit <= 0) {
             return ProviderResult.Failure("INVALID_REQUEST", "limit must be positive")
         }
+        if (!request.instrument.demoOnly) return refuseRealInstrument(request.instrument)
         val series = generateSeries(request.instrument, request.timeframe, 2)
         val last = series.last()
         val stepMs = request.timeframe.minutes * 60_000L
@@ -95,6 +97,10 @@ class SyntheticMarketDataProvider(private val clock: FotClock = FixedClock) : Ma
         )
         return ProviderResult.Success(listOf(event))
     }
+
+    /** An instrument of a real feed never gets generated bars, whatever state that feed is in. */
+    private fun refuseRealInstrument(instrument: Instrument) =
+        ProviderResult.Failure("NOT_A_DEMO_INSTRUMENT", "${instrument.symbol} comes from a real feed. No demo bars are generated for it.")
 
     /** Synthetic simulated update only; documented label must travel with it. */
     val updateLabel: String = "Synthetic simulated bar (deterministic fixture replay, not live market data)"

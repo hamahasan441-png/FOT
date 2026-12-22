@@ -90,6 +90,8 @@ data class HistoryRequest(
     val timeframe: Timeframe,
     val limit: Int = 240,
     val asOfEpochMs: Long? = null,
+    /** Only bars that open at or after this time. A live feed uses it to ask for the bars it does not have yet. */
+    val sinceEpochMs: Long? = null,
 )
 
 /** Port result. Failures are explicit values; providers do not throw across the port. */
@@ -100,6 +102,8 @@ sealed interface ProviderResult<out T> {
         val message: String,
         val isTransient: Boolean = false,
         val missingRequirement: String? = null,
+        /** Wait the provider asked for before the next request, when it gave one. */
+        val retryAfterMs: Long? = null,
     ) : ProviderResult<Nothing>
 }
 

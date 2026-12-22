@@ -30,6 +30,7 @@ import com.fot.core.autonomous.execution.WalkForwardOptimizationRequest
 import com.fot.core.autonomous.execution.WalkForwardOptimizer
 import com.fot.core.autonomous.execution.WalkForwardVariant
 import com.fot.core.autonomous.observer.HigherTimeframeSeries
+import com.fot.core.autonomous.observer.TimeframeAggregator
 import com.fot.core.autonomous.orchestration.AutonomousOrchestrator
 import com.fot.core.autonomous.orchestration.CommandCenterSnapshot
 import com.fot.core.autonomous.paper.PaperRiskPolicy
@@ -143,10 +144,12 @@ enum class QuantMode(val label: String, val tag: String) {
 class AutonomousController(
     filesDir: File,
     val terminal: TerminalController,
-    private val nowMs: () -> Long = { SyntheticFixtures.AS_OF_EPOCH_MS },
+    private val nowMs: () -> Long = { terminal.marketNowMs() },
     private val persist: Boolean = true,
     /** Transport of the dataset archive download; created only when the owner starts one. */
     private val archiveTransport: () -> com.fot.core.p23.marketdata.fetch.DownloadTransport = { com.fot.core.p23.marketdata.fetch.OkHttpDownloadTransport() },
+    /** Transport of the live feed; created only when the owner uses live data. */
+    liveTransport: () -> com.fot.core.p23.marketdata.fetch.DownloadTransport = { com.fot.core.p23.marketdata.fetch.OkHttpDownloadTransport() },
 ) {
     private val dir: File = File(filesDir, "p2.2").apply { if (persist) mkdirs() }
 
@@ -191,6 +194,9 @@ class AutonomousController(
     /** Latest file-import outcome shown by the Research & Data import entry (V5 H01). */
     var lastDatasetImport: com.fot.core.p23.marketdata.catalog.ImportResult? by mutableStateOf(null)
         private set
+
+    /** Live candles for the chart and the research roles. Off until the owner switches it on. */
+    val live: LiveFeedController = LiveFeedController(terminal, liveTransport, ::publish)
 
     private val archiveDir = File(filesDir, "archive-download")
     private val archiveCancelled = java.util.concurrent.atomic.AtomicBoolean(false)
@@ -290,7 +296,8 @@ class AutonomousController(
         nowMs = nowMs,
         persist = persist,
         syntheticSeries = { symbol, timeframe, limit ->
-            val instrument = com.fot.core.fixtures.SyntheticFixtures.instruments.firstOrNull { it.symbol.equals(symbol, ignoreCase = true) }
+            // A real instrument is refused by the demo feed, so this source stays empty for it.
+            val instrument = terminal.instruments.firstOrNull { it.symbol.equals(symbol, ignoreCase = true) }
                 ?: com.fot.core.model.Instrument(
                     id = InstrumentId(symbol),
                     symbol = symbol,
@@ -508,19 +515,18 @@ class AutonomousController(
         return if (visible.size == snapshot.candles.size) base else base.copy(candles = visible)
     }
 
-    private fun higherTimeframes(pane: ChartPaneState): List<HigherTimeframeSeries> {
-        val current = pane.timeframe()
-        val higher = Timeframe.entries.firstOrNull { it.minutes > current.minutes } ?: return emptyList()
-        val snapshot = terminal.marketData.loadDemoSeries(terminal.instrumentFor(pane), higher, count = 240)
-        return listOf(HigherTimeframeSeries(higher.label, higher, snapshot.candles))
+    /** The next timeframe, built from the bars the chart shows. In a replay it ends where the replay is. */
+    private fun higherTimeframes(series: MarketSeries): List<HigherTimeframeSeries> {
+        val higher = Timeframe.entries.firstOrNull { it.minutes > series.timeframe.minutes } ?: return emptyList()
+        val bars = TimeframeAggregator.aggregate(series.candles, series.timeframe, higher)
+        return if (bars.isEmpty()) emptyList() else listOf(HigherTimeframeSeries(higher.label, higher, bars))
     }
 
     // ------------------------------------------------------------------ observer / hypotheses
 
     fun observe() {
         val series = activeSeries()
-        val pane = terminal.state.activePane()
-        val report = orchestrator.observeSeries(series, higherTimeframes = higherTimeframes(pane), nowMs = nowMs())
+        val report = orchestrator.observeSeries(series, higherTimeframes = higherTimeframes(series), nowMs = nowMs())
         val msg = "Observation complete: ${report.observations.size} observations (${report.objectiveCount} objective, ${report.subjectiveCount} subjective). Feed=${report.feedStatus.name}. Data quality=${report.dataQuality.status}."
         publish { message = msg; revision++ }
     }
@@ -1139,6 +1145,7 @@ class AutonomousController(
 
     fun startOrLoadPaperSession() {
         val series = activeSeries()
+        if (!hasBarsForPaper(series)) return
         val current = paperEngine
         var switchedFrom: String? = null
         if (current != null) {
@@ -1243,8 +1250,16 @@ class AutonomousController(
         publish { message = msg; revision++ }
     }
 
+    /** A live chart can still be empty. A paper session needs bars to start on. */
+    private fun hasBarsForPaper(series: MarketSeries): Boolean {
+        if (series.candles.isNotEmpty()) return true
+        publish { message = "There are no finished candles for ${series.symbol} ${series.timeframe.label} yet. No paper session was started."; revision++ }
+        return false
+    }
+
     fun paperReset() {
         val series = activeSeries()
+        if (!hasBarsForPaper(series)) return
         val archiveStore = paperStoreFor(series.symbol, series.timeframe.label)
         val activeTemplate = activeTemplateIdentity()
         val fresh = orchestrator.createPaperEngine(

@@ -53,6 +53,7 @@ import com.fot.core.autonomous.template.TemplateRecommendationReport
 import com.fot.core.indicators.IndicatorInput
 import com.fot.core.indicators.IndicatorRegistry
 import com.fot.core.marketdata.SeriesSnapshot
+import com.fot.core.marketdata.VolumeSemantics
 import com.fot.core.model.Timeframe
 import com.fot.core.strategy.model.StrategyDefinition
 import kotlinx.serialization.Serializable
@@ -125,7 +126,7 @@ class AutonomousOrchestrator(
         feedId = snapshot.feedIdentity.feedId,
         feedLabel = "${snapshot.feedIdentity.displayName} (${snapshot.sourceLabel})",
         isSynthetic = snapshot.isSynthetic,
-        volumeSemantics = snapshot.volumeSemantics.label + " - not exchange volume",
+        volumeSemantics = snapshot.volumeSemantics.label + if (snapshot.volumeSemantics == VolumeSemantics.CENTRALIZED_EXCHANGE) "" else " - not exchange volume",
         dataWarnings = buildList {
             if (snapshot.isSynthetic) add("Synthetic demo fixture data. Never labelled LIVE; no live market-data provider is configured.")
             snapshot.quality?.issues?.let { addAll(it.take(6)) }
@@ -147,11 +148,11 @@ class AutonomousOrchestrator(
                 feedCapabilities = FeedCapabilities(
                     feedId = series.feedId,
                     feedLabel = series.feedLabel,
-                    genuineVolume = false,
+                    genuineVolume = !series.isSynthetic && series.volumeAvailable && series.volumeSemantics == VolumeSemantics.CENTRALIZED_EXCHANGE.label,
                     bidAsk = false,
                     tickData = false,
                     orderBook = false,
-                    providerNote = if (series.isSynthetic) "Synthetic OHLCV fixture. No live, broker, tick or order-book provider is configured." else "Caller-supplied historical OHLCV. No live provider configured.",
+                    providerNote = if (series.isSynthetic) "Synthetic OHLCV fixture. No live, broker, tick or order-book provider is configured." else "Finished OHLCV bars from ${series.feedLabel}. No tick, quote or order-book data.",
                 ),
                 feedStatus = if (series.isSynthetic) FeedStatus.SYNTHETIC else FeedStatus.HISTORICAL,
                 higherTimeframes = higherTimeframes,
