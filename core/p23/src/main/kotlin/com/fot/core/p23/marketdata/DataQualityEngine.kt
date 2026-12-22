@@ -142,8 +142,9 @@ object DataQualityValidator {
         isSynthetic: Boolean = false,
         provenance: DataProvenance? = null,
         firstReceiveTimestampMs: Long? = null,
+        expectedClosure: ((Long) -> Boolean)? = null,
     ): SeriesQualityReport = validateSeries(
-        ListCandleReader(candles), timeframe, nowMs, staleAfterMs, delayedAfterMs, isSynthetic, provenance, firstReceiveTimestampMs,
+        ListCandleReader(candles), timeframe, nowMs, staleAfterMs, delayedAfterMs, isSynthetic, provenance, firstReceiveTimestampMs, expectedClosure,
     )
 
     /**
@@ -159,6 +160,7 @@ object DataQualityValidator {
         isSynthetic: Boolean = false,
         provenance: DataProvenance? = null,
         firstReceiveTimestampMs: Long? = null,
+        expectedClosure: ((Long) -> Boolean)? = null,
     ): SeriesQualityReport {
         val flags = LinkedHashSet<DataQualityState>()
         val issues = ArrayList<String>()
@@ -168,6 +170,7 @@ object DataQualityValidator {
         var outOfOrder = 0
         var invalidValues = 0
         var clockSkew = 0
+        var expectedClosureBars = 0
         val count = candles.size
 
         if (count == 0) {
@@ -199,8 +202,21 @@ object DataQualityValidator {
                         val missing = (delta / tfMs) - 1
                         // Only flag gaps when timestamps are aligned multiples of the timeframe.
                         if (delta > tfMs && (prevTs % tfMs == 0L) && (ts % tfMs == 0L) && missing >= 1) {
-                            gaps.add(SeriesGap(prevTs + tfMs, ts, missing.toInt()))
-                            flags.add(DataQualityState.GAP_DETECTED)
+                            var unexpected = missing
+                            if (expectedClosure != null) {
+                                var closed = 0L
+                                var k = 1L
+                                while (k <= missing) {
+                                    if (expectedClosure(prevTs + k * tfMs)) closed++
+                                    k++
+                                }
+                                expectedClosureBars += closed.toInt()
+                                unexpected -= closed
+                            }
+                            if (unexpected >= 1) {
+                                gaps.add(SeriesGap(prevTs + tfMs, ts, unexpected.toInt()))
+                                flags.add(DataQualityState.GAP_DETECTED)
+                            }
                         }
                     }
                 }
@@ -214,6 +230,7 @@ object DataQualityValidator {
         }
         if (duplicates > 0) issues.add("$duplicates duplicate timestamp(s).")
         if (gaps.isNotEmpty()) issues.add("${gaps.size} gap segment(s) detected.")
+        if (expectedClosureBars > 0) issues.add("$expectedClosureBars missing bar(s) fall in the expected market closure and are not counted as gaps.")
 
         val first = if (count > 0) candles.timestampAt(0) else null
         val last = if (count > 0) candles.timestampAt(count - 1) else null
@@ -263,6 +280,7 @@ object DataQualityValidator {
             provenance = provenance,
             isSynthetic = isSynthetic,
             maxAgeMs = if (nowMs != null && last != null) nowMs - last else null,
+            expectedClosureBars = expectedClosureBars,
         )
     }
 

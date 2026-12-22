@@ -9,6 +9,7 @@ import com.fot.core.p23.marketdata.DataProvenance
 import com.fot.core.p23.marketdata.DataQualityState
 import com.fot.core.p23.marketdata.DataQualityValidator
 import com.fot.core.p23.marketdata.MarketDataNormalizer
+import com.fot.core.p23.marketdata.MarketSessions
 import com.fot.core.p23.marketdata.SeriesQualityReport
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -43,6 +44,8 @@ data class CsvImportRequest(
      * its own checksum; a malformed value is ignored, never stored as a checksum.
      */
     val sourceChecksumSha256: String? = null,
+    /** Instrument kind (Phase 04). Futures-exchange venues require [InstrumentType.FUTURES]. */
+    val instrumentType: InstrumentType = InstrumentType.UNKNOWN,
 ) {
     companion object {
         const val DEFAULT_MAX_FILE_BYTES: Long = 2L * 1024 * 1024 * 1024
@@ -71,7 +74,10 @@ class CsvDatasetImporter(
 
     fun import(input: InputStream, request: CsvImportRequest, sizeHintBytes: Long? = null, ingestManifestJson: String? = null): ImportResult {
         if (sizeHintBytes != null && sizeHintBytes > request.maxFileBytes) return tooLarge(request)
-        if (request.instrument.isBlank() || request.source.isBlank()) return ImportResult.Rejected("MISSING_METADATA", "Instrument and source are required.")
+        when (val check = DatasetSemanticsGuard.validateRequest(request)) {
+            is DatasetSemanticsGuard.Check.Rejected -> return ImportResult.Rejected(check.code, check.message)
+            DatasetSemanticsGuard.Check.Ok -> Unit
+        }
         val sourceInfo = ingestManifestJson?.let { json ->
             when (val parsed = parseSourceManifest(json)) {
                 is SidecarParse.Ok -> parsed.info
@@ -232,7 +238,7 @@ class CsvDatasetImporter(
             checksumSha256 = sourceInfo?.checksumSha256 ?: request.sourceChecksumSha256?.trim()?.lowercase()?.takeIf { SHA256_HEX.matches(it) },
             providerVersion = DatasetManifest.INGESTOR_VERSION,
         )
-        val quality = runCatching { qualityReport(table, timeframe, request.isSynthetic, provenance) }.getOrElse {
+        val quality = runCatching { qualityReport(table, timeframe, request, provenance) }.getOrElse {
             return ImportResult.Rejected("QUALITY_REPORT_FAILED", "The quality report could not be computed; nothing was imported.")
         }
         val withImportIssues = quality.copy(
@@ -246,7 +252,10 @@ class CsvDatasetImporter(
 
         val fingerprint = fingerprint(table, timeframe, hasOhlc, hasQuotes, hasTrades, hasVolume, sideCol != null)
         val resolution = DatasetResolution(timeframe)
-        val datasetId = "ds-" + Hashing.sha256("$fingerprint|${request.instrument.uppercase()}|${resolution.label}").take(32)
+        // Instrument identity is part of the ID, so identical candles for spot gold and COMEX gold
+        // futures (or two venues) never collapse into one deduplicated dataset.
+        val identity = "${request.instrument.trim().uppercase()}|${request.assetClass.name}|${request.venue.trim().uppercase()}|${request.instrumentType.name}|${resolution.label}"
+        val datasetId = "ds-" + Hashing.sha256("$fingerprint|$identity").take(32)
         catalog.get(datasetId)?.let { return ImportResult.Success(it, deduplicated = true) }
 
         var first = Long.MAX_VALUE
@@ -276,6 +285,7 @@ class CsvDatasetImporter(
             ingestorVersion = DatasetManifest.INGESTOR_VERSION,
             importedAtUtc = now,
             isSynthetic = request.isSynthetic,
+            instrumentType = request.instrumentType,
         )
         return when (val outcome = catalog.register(manifest, table)) {
             is RegisterOutcome.Registered -> ImportResult.Success(outcome.manifest, deduplicated = false)
@@ -310,10 +320,16 @@ class CsvDatasetImporter(
         return h.finish()
     }
 
-    private fun qualityReport(table: RecordTable, timeframe: Timeframe?, isSynthetic: Boolean, provenance: DataProvenance): SeriesQualityReport {
+    private fun qualityReport(table: RecordTable, timeframe: Timeframe?, request: CsvImportRequest, provenance: DataProvenance): SeriesQualityReport {
+        val isSynthetic = request.isSynthetic
         if (timeframe != null) {
+            // Spot FX trades 24x5: missing bars inside the Friday-17:00 to Sunday-17:00 New York
+            // closure are reported as expected closures, not as data gaps. Futures and synthetic
+            // series keep the plain gap rule.
+            val expectedClosure: ((Long) -> Boolean)? =
+                if (!isSynthetic && request.assetClass == AssetClass.FX && request.instrumentType != InstrumentType.FUTURES) MarketSessions::isFxWeekendClosure else null
             // Validate through the indexed reader: no List<Candle> is materialised for large imports.
-            val report = DataQualityValidator.validateSeries(table.candleReader(), timeframe, nowMs = null, isSynthetic = isSynthetic, provenance = provenance)
+            val report = DataQualityValidator.validateSeries(table.candleReader(), timeframe, nowMs = null, isSynthetic = isSynthetic, provenance = provenance, expectedClosure = expectedClosure)
             val conflicts = conflictingDuplicates(table)
             return if (conflicts > 0) report.copy(issues = report.issues + "$conflicts duplicate timestamp(s) carry conflicting values (DuplicateClassification.CONFLICT).") else report
         }

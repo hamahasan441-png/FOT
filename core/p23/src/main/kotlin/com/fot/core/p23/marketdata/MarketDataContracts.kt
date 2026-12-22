@@ -256,4 +256,6 @@ data class SeriesQualityReport(
     val provenance: DataProvenance? = null,
     val isSynthetic: Boolean = false,
     val maxAgeMs: Long? = null,
+    /** Missing bar slots that fall in an expected market closure and are not counted as gaps. */
+    val expectedClosureBars: Int = 0,
 )

@@ -1,8 +1,8 @@
 {
     "schemaVersion": 1,
     "format": "fot-research-dossier",
-    "runId": "r04-6fecf68f4fca2bc0",
-    "specHash": "6fecf68f4fca2bc01bdc9cbedd3801128805d50e95e68826ec742aad7339cfbd",
+    "runId": "r04-bbc30f6c2e9a0526",
+    "specHash": "bbc30f6c2e9a0526f2c32c3fec1f8219e2425a4ca478d9a822a0b40f996b132f",
     "protocolVersion": "fot-research-protocol-1",
     "status": "COMPLETE",
     "hypothesisId": "hyp-stop-loss-model-expectancy-v1",
@@ -11,7 +11,7 @@
     "policyVersion": "fot-stat-policy-0.1-PROVISIONAL",
     "seed": 20261220,
     "dataset": {
-        "datasetId": "ds-0ef1f68449c5288ecffbfdd3c70317b1",
+        "datasetId": "ds-ff2eee73e2def098ff866103aeab8d9e",
         "name": "EURUSD 1H · fot-r04-fixture",
         "fingerprintVersion": 2,
         "fingerprint": "fp2:3f245a17601e00a703819c4bb19d3040180ad9cdc228d54c13d0e9379f5392c8",
@@ -19,13 +19,13 @@
         "isSynthetic": true,
         "source": {
             "type": "catalog",
-            "datasetId": "ds-0ef1f68449c5288ecffbfdd3c70317b1",
+            "datasetId": "ds-ff2eee73e2def098ff866103aeab8d9e",
             "fromMs": null,
             "toMs": null
         }
     },
     "licenceCap": "T4_BACKTEST_RESULT",
-    "summary": "Hypothesis hyp-stop-loss-model-expectancy-v1 (\"Does a wider ATR stop-loss model improve expectancy?\") on EURUSD 1H · fot-r04-fixture · ds-0ef1f68449c5288ecffbfdd3c70317b1 · licence PUBLIC_TERMS · fp fp2:3f245a17601e · SYNTHETIC. All 15 steps recorded. Full period: 28 trades. Walk-forward: INCONCLUSIVE. 2 of 10 verdicts PASS. Finding held at T4_BACKTEST_RESULT (capped at T4_BACKTEST_RESULT). Simulated research only; no promotion; no statistic here is a probability of profit.",
+    "summary": "Hypothesis hyp-stop-loss-model-expectancy-v1 (\"Does a wider ATR stop-loss model improve expectancy?\") on EURUSD 1H · fot-r04-fixture · ds-ff2eee73e2def098ff866103aeab8d9e · licence PUBLIC_TERMS · fp fp2:3f245a17601e · SYNTHETIC. All 15 steps recorded. Full period: 28 trades. Walk-forward: INCONCLUSIVE. 2 of 10 verdicts PASS. Finding held at T4_BACKTEST_RESULT (capped at T4_BACKTEST_RESULT). Simulated research only; no promotion; no statistic here is a probability of profit.",
     "steps": [
         {
             "step": 1,
@@ -45,56 +45,56 @@
             "name": "Dataset selection",
             "status": "DONE",
             "artefactIds": [
-                "ds-0ef1f68449c5288ecffbfdd3c70317b1",
+                "ds-ff2eee73e2def098ff866103aeab8d9e",
                 "split:c6507a5f7da1c8a6"
             ],
             "hashes": [
                 "fp2:3f245a17601e00a703819c4bb19d3040180ad9cdc228d54c13d0e9379f5392c8",
                 "c6507a5f7da1c8a670bfa5d9460e73142c4f367f4bf0add72992c526ef0ff9eb"
             ],
-            "reason": "Dataset EURUSD 1H · fot-r04-fixture · ds-0ef1f68449c5288ecffbfdd3c70317b1 · licence PUBLIC_TERMS · fp fp2:3f245a17601e · SYNTHETIC; 1200 bars; 3 planned folds; capabilities VOLUME.",
-            "recordHash": "1ac493b2c426526ce526b976b6cd2a27e31fcfd0c63a982d3d0e3c9ba8ad5bc9"
+            "reason": "Dataset EURUSD 1H · fot-r04-fixture · ds-ff2eee73e2def098ff866103aeab8d9e · licence PUBLIC_TERMS · fp fp2:3f245a17601e · SYNTHETIC; 1200 bars; 3 planned folds; capabilities VOLUME.",
+            "recordHash": "b8b8e2fdf875c9090f0bc80a040be4b987536245f4c565cef66af82f0b774a75"
         },
         {
             "step": 3,
             "name": "Experiment definition",
             "status": "DONE",
             "artefactIds": [
-                "r04-exp-6fecf68f4fca2bc0"
+                "r04-exp-bbc30f6c2e9a0526"
             ],
             "hashes": [
-                "6fecf68f4fca2bc01bdc9cbedd3801128805d50e95e68826ec742aad7339cfbd"
+                "bbc30f6c2e9a0526f2c32c3fec1f8219e2425a4ca478d9a822a0b40f996b132f"
             ],
-            "reason": "Experiment spec 6fecf68f4fca2bc0: 4 configuration(s), seed 20261220, policy fot-stat-policy-0.1-PROVISIONAL.",
-            "recordHash": "fb1d494809952e8cdf4ba55504772f647f2faba3734d517c155ab4bf23c3a399"
+            "reason": "Experiment spec bbc30f6c2e9a0526: 4 configuration(s), seed 20261220, policy fot-stat-policy-0.1-PROVISIONAL.",
+            "recordHash": "c391a9c0da1766ed1dce8acd95a42ec0d31e776dadbdfd8d26faea7363be7071"
         },
         {
             "step": 4,
             "name": "Execute",
             "status": "DONE",
             "artefactIds": [
-                "lab_4fdd57983b1f"
+                "lab_b23a4926964f"
             ],
             "hashes": [
-                "bfee01a419dde1ff24160750c8b634a13e54b48ff2569cabf1a2a5d4ffa61f1f"
+                "fe02284a06b6bae9e58e938b01251e6a6f98839bfb95e7c5c166c066c82d9958"
             ],
             "reason": "Executed; 28 closed trades, net -3.64%, expectancy -0.262 R.",
-            "recordHash": "096ad5b9d936249a88d764fd254684bb1382f3ea6f62167b0b48ef1765a82030"
+            "recordHash": "d4f1ed365a172885815f8e085d1fa8f41b8074b069c6342c2083792cea8d73bb"
         },
         {
             "step": 5,
             "name": "Trade analysis",
             "status": "DONE",
             "artefactIds": [
-                "fail-series-lab_4fdd57983b1f",
-                "succ-report-r04-exp-6fecf68f4fca2bc0"
+                "fail-series-lab_b23a4926964f",
+                "succ-report-r04-exp-bbc30f6c2e9a0526"
             ],
             "hashes": [
-                "74d7d87fb8ebef521f5c682319bc2d43b31b6fb963f7d77bf1c8155e004cd23a",
-                "0bf8b2b95ba2a56edddc064f9af8af9e2122a8012fcc7507ce3a9846578b52df"
+                "fbf67686450fea08b9736a16ac4018b7970658d61f4d11bd16aa676d822420e4",
+                "41a2e9c703b93a1760f9cde195281005338d59698ec389b91680014b88c3120a"
             ],
             "reason": "65 failure finding(s), 3 success pattern(s); root cause: Evidence-supported contributing factor(s): Excessive Costs, Excessive Costs, Excessive Costs, Excessive Costs, Excessive",
-            "recordHash": "a577058df707d07836e44eee9183ce0fe5b33d076a5797d7a22a26c05572919f"
+            "recordHash": "2e4587298f99f3e2ea2530f987bbd76518271a96fd8cf0e7e988be385089bca3"
         },
         {
             "step": 6,
@@ -179,15 +179,15 @@
             "name": "Record",
             "status": "DONE",
             "artefactIds": [
-                "r04-exp-6fecf68f4fca2bc0",
-                "runcard:b99fe65a369815ac42a8c34525551530da3bfa2060c6f3a1404e6c23eba268cd"
+                "r04-exp-bbc30f6c2e9a0526",
+                "runcard:e41d58b633ff268c4bac0e99e560408f3f7a394088e70ea71a0db64042ce8834"
             ],
             "hashes": [
-                "6b18dd5bf3ce6b4034bfa70e02c7af7ea13b8d0bc9fa941c79e6b632fb5b6eb2",
-                "b99fe65a369815ac42a8c34525551530da3bfa2060c6f3a1404e6c23eba268cd"
+                "71dfd8cfc06a1353abb21479b6fa11e5976f413261b7b1e394833a2c99dbfef1",
+                "e41d58b633ff268c4bac0e99e560408f3f7a394088e70ea71a0db64042ce8834"
             ],
-            "reason": "Experiment r04-exp-6fecf68f4fca2bc0 (INCONCLUSIVE) and its Run Card stored.",
-            "recordHash": "069956377e82b331f84a42925425e99a357a44c67c70ed476e292e6d5f3dfc40"
+            "reason": "Experiment r04-exp-bbc30f6c2e9a0526 (INCONCLUSIVE) and its Run Card stored.",
+            "recordHash": "923bfea75c419922f10f0586c330ba57b51e47780c2c0366164355e0d9a05ad8"
         },
         {
             "step": 13,
@@ -205,26 +205,26 @@
             "name": "Finding",
             "status": "DONE",
             "artefactIds": [
-                "claim-content:131285e9e16ac038"
+                "claim-content:00138349fa97fe53"
             ],
             "hashes": [
-                "131285e9e16ac038f26e36134a04bdf3112395d2e1e43d72867e3bffc5a50228"
+                "00138349fa97fe539948f086d4164872fc6ea1f63e70836200426b7df7e73910"
             ],
             "reason": "Claim recorded at Backtest result (experiment verdict INCONCLUSIVE; gates not met: DEFLATED_SHARPE, PURGE_EMBARGO, WFO_CONSISTENCY, BLOCK_BOOTSTRAP, COST_STRESS; capped at T4_BACKTEST_RESULT).",
-            "recordHash": "7fedf27fa0452ec6fcb889a5bc437cba0aceccf56b98bd1bf7f25773e9af3e94"
+            "recordHash": "f76942c2d31daa7e2889e9666b67cdbdf59e839fc91f1b30bb77ae455c4a5f41"
         },
         {
             "step": 15,
             "name": "Improvement proposal",
             "status": "DONE",
             "artefactIds": [
-                "research.base.trend_pullback@1.0.0-r04-6fecf68f"
+                "research.base.trend_pullback@1.0.0-r04-bbc30f6c"
             ],
             "hashes": [
-                "03e3329526a9c5ea86f378fb67bc3fc61574067f39db15364db584343f75597c"
+                "d21901e1f182e3b38f2479f5611d74dec6b1c2e12381617e219063c714896c74"
             ],
-            "reason": "Draft candidate research.base.trend_pullback@1.0.0-r04-6fecf68f (state DRAFT; never promoted by the protocol): Investigate DATA_QUALITY_FAILURE (28 finding(s)). Investigate OVERTRADING (18 finding(s)). Investigate BAD_ENTRY (7 finding(s)). Address PARAMETER_STABILITY failure: FRAGILE: chosen point beats its neighbourhood median by more than 0.25 (relative).",
-            "recordHash": "f9d06dfccc9c93562747e9eabbc7ffbb4fb701f0cfe9f8eb9e0ec74154ab7e8d"
+            "reason": "Draft candidate research.base.trend_pullback@1.0.0-r04-bbc30f6c (state DRAFT; never promoted by the protocol): Investigate DATA_QUALITY_FAILURE (28 finding(s)). Investigate OVERTRADING (18 finding(s)). Investigate BAD_ENTRY (7 finding(s)). Address PARAMETER_STABILITY failure: FRAGILE: chosen point beats its neighbourhood median by more than 0.25 (relative).",
+            "recordHash": "0b02b5f8e5a98a890523d85ec65b07f238cfa20c094f9a57b4ac09808ff86920"
         }
     ],
     "verdicts": [
@@ -357,11 +357,11 @@
         "success:EXIT_LOGIC": 1
     },
     "comparison": [],
-    "experimentId": "r04-exp-6fecf68f4fca2bc0",
-    "runCardHash": "b99fe65a369815ac42a8c34525551530da3bfa2060c6f3a1404e6c23eba268cd",
-    "claimId": "kl-1-ecc39313c7",
+    "experimentId": "r04-exp-bbc30f6c2e9a0526",
+    "runCardHash": "e41d58b633ff268c4bac0e99e560408f3f7a394088e70ea71a0db64042ce8834",
+    "claimId": "kl-1-44361234c8",
     "tierOutcome": "T4_BACKTEST_RESULT",
-    "draftVersionId": "research.base.trend_pullback@1.0.0-r04-6fecf68f",
+    "draftVersionId": "research.base.trend_pullback@1.0.0-r04-bbc30f6c",
     "limitations": [
         "Synthetic deterministic OHLC data only; no live market-data, broker, macro or order-flow provider is configured.",
         "Single synthetic dataset, small sample; no statistical significance test or multiple-testing correction is claimed.",
@@ -372,5 +372,5 @@
     ],
     "noPromotion": true,
     "simulatedOnly": true,
-    "dossierHash": "af897a32b4ae94a4baf00ab6cdac45e70759f0517808c08472e073ba19fe492f"
+    "dossierHash": "f250ac7ac524c15733855181e8e5abf930978e57581037e8e1804a310c6f35c5"
 }

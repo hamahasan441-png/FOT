@@ -98,7 +98,8 @@ has 4. The Android feature module still compiles against the updated `core:p23`.
 - No live HTTPS server was contacted. `OkHttpDownloadTransport` was only checked for its
   URL guard; its streaming path is the same `FetchResponse` shape the fake transport returns.
 - No instrumentation or physical-device test.
+- Follow-up increment (see [PHASE04_SEMANTICS_SESSIONS.md](PHASE04_SEMANTICS_SESSIONS.md))
+  adds the instrument/venue/volume semantics guard and the DST-aware FX weekend closure rule.
 - Phase 04 still needs: canonical events with availability time and source revision,
-  instrument/venue semantics guards (for example gold spot versus futures, FX quote volume
-  versus exchange volume), timezone/DST and session handling, rate-limit/stale-feed handling
-  for live adapters, and connecting these components to the UI and research routes.
+  holiday and exchange session calendars, rate-limit/stale-feed handling for live adapters,
+  and connecting these components to the UI and research routes.

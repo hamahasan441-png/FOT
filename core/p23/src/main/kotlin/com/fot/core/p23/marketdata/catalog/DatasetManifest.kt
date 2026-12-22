@@ -14,6 +14,19 @@ enum class DatasetLicence(val label: String) {
     UNKNOWN("Licence unknown"),
 }
 
+/** What kind of instrument a dataset holds. Spot gold and COMEX gold futures are different instruments. */
+@Serializable
+enum class InstrumentType(val label: String) {
+    SPOT("Spot"),
+    FUTURES("Futures"),
+    CFD("CFD"),
+    PERPETUAL("Perpetual"),
+    INDEX("Index"),
+    EQUITY("Equity"),
+    SYNTHETIC("Synthetic"),
+    UNKNOWN("Unknown"),
+}
+
 /** What a dataset's volume column means (`07 §2.1`). */
 @Serializable
 enum class DatasetVolumeSemantics(val label: String) {
@@ -87,6 +100,8 @@ data class DatasetManifest(
     val importedAtUtc: Long,
     val isSynthetic: Boolean,
     val schemaVersion: Int = SCHEMA_VERSION,
+    /** Added in Phase 04 with a default so existing manifests decode unchanged. */
+    val instrumentType: InstrumentType = InstrumentType.UNKNOWN,
 ) {
     /** Visible flag for datasets whose licence is unknown (findings are capped at tier 4 by R03). */
     val licenceWarning: String?
