@@ -12,6 +12,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.fot.core.designsystem.components.*
 import com.fot.core.designsystem.theme.FotTheme
+import com.fot.core.p23.qx.QxFactorStudy
 import com.fot.core.p23.qx.QxPriceFactors
 import com.fot.core.p23.qx.QxBarFactor
 import com.fot.core.p23.qx.QxSnapshotStudy
@@ -99,6 +100,22 @@ internal fun QxFactorLibrary(study: QxSnapshotStudy?) {
                 QxPriceFactors.value(selected.id, study.bars)?.let(::number) ?: "Undefined or insufficient history")
             FotKeyValueRow("Source / close UTC ms", "${report.source.kind.name} / ${report.lastClosedAtMs}", mono = false)
             FotNotice("Single-instrument measurement on the selected timeframe. Upstream daily equity benchmarks do not transfer to this chart.", tone = colors.info)
+            var evaluate by remember(study, selected.id) { mutableStateOf(false) }
+            FotButton(if (evaluate) "Hide forward-return study" else "Compare factor with subsequent returns",
+                onClick = { evaluate = !evaluate }, size = FotButtonSize.SMALL, variant = FotButtonVariant.SECONDARY)
+            if (evaluate) {
+                val summary by produceState<QxFactorStudy.Result?>(null, study, selected.id) {
+                    value = withContext(Dispatchers.Default) { QxFactorStudy.evaluate(selected.id, study) }
+                }
+                val result = summary
+                if (result == null) {
+                    FotNotice("Calculating closed-bar observations.", tone = colors.info)
+                } else {
+                    FotKeyValueRow("Paired samples · +3 bars", result.pairs.toString())
+                    FotKeyValueRow("Spearman rank correlation", result.correlation?.let(::number) ?: "Unavailable")
+                    FotNotice(result.detail, tone = colors.info)
+                }
+            }
         }
     }
 }
@@ -133,7 +150,8 @@ internal fun QxSupportSweepPanel(study: QxSnapshotStudy, requested: Boolean) {
     val max = maxOf(event.poolPrice, view.maxOf { it.high })
     val verticalRange = max - min
     if (verticalRange <= 0.0 || !verticalRange.isFinite()) return
-    Canvas(Modifier.fillMaxWidth().height(104.dp).semantics {
+    val space = FotTheme.tokens.space
+    Canvas(Modifier.fillMaxWidth().height(space.space8 * 2).semantics {
         contentDescription = "Latest closed-bar support sweep at $closeTime UTC ms. Horizontal line is the confirmed swing low. Dot marks the reclaim close."
     }) {
         val step = size.width / view.size
@@ -144,7 +162,7 @@ internal fun QxSupportSweepPanel(study: QxSnapshotStudy, requested: Boolean) {
             drawLine(colors.info, Offset(x, y(candle.high)), Offset(x, y(candle.low)), 1.dp.toPx())
             drawLine(colors.info, Offset(x - step * 0.24f, y(candle.open)), Offset(x, y(candle.open)), 1.dp.toPx())
             drawLine(colors.info, Offset(x, y(candle.close)), Offset(x + step * 0.24f, y(candle.close)), 1.dp.toPx())
-            if (index + start == event.barIndex) drawCircle(colors.warning, 3.dp.toPx(), Offset(x, y(candle.close)))
+            if (index + start == event.barIndex) drawCircle(colors.warning, space.space2.toPx(), Offset(x, y(candle.close)))
         }
     }
 }

@@ -21,3 +21,8 @@ Rebuild the bundled catalog with `python tools/qx/import_vibe_catalog.py PATH_TO
 ## Support-sweep study
 
 The local study uses closed bars and the most recent prior confirmed swing low from StructureAnalyzer. It counts a breach below the low followed by a close back above it on the same bar. The event plot shows at most eight preceding and six subsequent closed bars. Each horizon excludes events whose outcomes are still outside the visible window. The displayed mean is an overlapping, gross close-to-close statistic without a control group, fees or significance test. It is not a forecast or a strategy backtest. The existing frozen-research route remains the path for a registered strategy comparison.
+
+
+## Single-instrument factor evaluation
+
+In Alpha Zoo, select a locally calculated factor after analyzing a chart or catalog dataset. Compare it with the subsequent three-bar close return on the same reviewed snapshot. The evaluator takes the most recent 256 candidate intervals on a stride of three from the start of the visible window. Each score is computed on its own closed prefix. Unavailable scores and incomplete outcomes are excluded. At least 20 usable pairs and varying ranks on both sides are required. The screen reports average-tie Spearman correlation and observation count. This is exploratory time-series evidence, separate from the upstream cross-sectional benchmark and the frozen strategy protocol.

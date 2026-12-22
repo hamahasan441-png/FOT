@@ -117,6 +117,25 @@ class QxMasterCoordinatorTest {
         assertNull(QxPriceFactors.value("qlib158_vma5", bars))
     }
 
+    @Test fun forwardRankStudyUsesClosedIntervalsAndAverageRanksForTies() {
+        val offsets = listOf(0, 1, 2, 1, -1, 0, 2, -1)
+        val candles = (0 until 170).map { i ->
+            val o = 100.0 + i % 7
+            val c = o + offsets[i % offsets.size]
+            Candle(start + i * step, o, maxOf(o, c) + 1, minOf(o, c) - 1, c, 0.0)
+        }
+        val q = request().copy(candles = candles, asOfMs = start + 160 * step)
+        fun run(r: QxAnalysisRequest) = QxFactorStudy.evaluate("qlib158_kmid", QxSnapshotStudy.inspect(r))
+        val observed = run(q)
+        assertEquals(53, observed.pairs)
+        // Independent pandas average-rank correlation on the same tied observations.
+        assertEquals(-0.33007110276534185, observed.correlation!!, 1e-12)
+        assertEquals(observed, run(q.copy(candles = candles.take(160))))
+        assertNull(run(q.copy(asOfMs = start + 20 * step)).correlation)
+        assertNull(run(q.copy(candles = candles.map { it.copy(open = it.close) })).correlation)
+        assertEquals(0, run(q.copy(expectedVisibleFingerprint = "bad")).pairs)
+    }
+
     @Test fun staleDuplicateMissingAndMismatchedRoleEvidenceRejected() {
         val q = request()
         val r = QxAnalysisEngine.analyze(q)
