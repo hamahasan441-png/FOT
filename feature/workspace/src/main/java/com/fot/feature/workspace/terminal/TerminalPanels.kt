@@ -35,6 +35,7 @@ import com.fot.core.designsystem.components.FotButtonVariant
 import com.fot.core.designsystem.components.FotCard
 import com.fot.core.designsystem.components.FotFilterChip
 import com.fot.core.designsystem.components.FotSectionHeader
+import com.fot.core.designsystem.components.FotTextField
 import com.fot.core.designsystem.components.FotTone
 import com.fot.core.designsystem.theme.FotTheme
 import com.fot.core.fixtures.SyntheticFixtures
@@ -189,6 +190,8 @@ private fun WatchlistPanel(controller: TerminalController) {
     }
 }
 
+private const val FORMULA_CHARS = 300
+
 @Composable
 private fun IndicatorsPanel(controller: TerminalController) {
     val colors = FotTheme.tokens.colors
@@ -199,7 +202,7 @@ private fun IndicatorsPanel(controller: TerminalController) {
         FotText("No indicators on this pane. Add one below. Each indicator exposes its warm-up, calculation version and missing-data behavior.", color = FotTheme.tokens.colors.textMuted, style = FotTheme.tokens.type.caption)
     }
     active.forEach { cfg ->
-        val meta = controller.indicatorMetadata(cfg.indicatorId)
+        val meta = remember(cfg.indicatorId, cfg.formula) { controller.metadataOf(cfg) }
         TerminalCard(modifier = Modifier.fillMaxWidth().testTag("indicator_active_${cfg.indicatorId}"), padding = 8.dp) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
@@ -265,6 +268,12 @@ private fun IndicatorsPanel(controller: TerminalController) {
         )
     }
     if (showLibrary) {
+        var formula by remember { mutableStateOf("") }
+        var problem by remember { mutableStateOf<String?>(null) }
+        FotTextField(formula, { formula = it.take(FORMULA_CHARS); problem = null }, "Your own formula, such as close / mean(close, 20)",
+            errorText = problem, testTag = "indicator_formula")
+        FotButton("Draw this formula", onClick = { problem = controller.addFormula(formula); if (problem == null) formula = "" }, enabled = formula.isNotBlank(),
+            variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "indicator_formula_add")
         Row(
             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(4.dp),

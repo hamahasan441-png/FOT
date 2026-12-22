@@ -1,5 +1,6 @@
 package com.fot.app
 
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -8,6 +9,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import com.fot.core.charts.engine.ChartMode
 import com.fot.feature.autonomous.AutonomousController
 import com.fot.feature.autonomous.QuantDestination
@@ -206,6 +208,11 @@ class P22UiTest {
         rule.waitForIdle()
         rule.onNodeWithTag("quant_content_backtest_lab").assertExists()
         rule.onNodeWithTag("quant_wfo_verdict").assertExists()
+        // The charts are first, and the numbers of the run are under them.
+        listOf("capital_chart", "result_chart", "comparison_chart", "walk_forward_chart", "fold_0").forEach { rule.onNodeWithTag(it).assertExists() }
+        assertEquals(0, rule.onAllNodesWithText("Config hash", substring = true).fetchSemanticsNodes().size)
+        rule.onNodeWithTag("backtest_details").performSemanticsAction(SemanticsActions.OnClick)
+        rule.waitForIdle()
         assertTrue(rule.onAllNodesWithText("Config hash", substring = true).fetchSemanticsNodes().isNotEmpty())
         assertTrue(rule.onAllNodesWithText("Look-ahead guard", substring = true).fetchSemanticsNodes().isNotEmpty())
         assertTrue(rule.onAllNodesWithText("Walk-Forward Optimization", substring = true, ignoreCase = true).fetchSemanticsNodes().isNotEmpty())

@@ -545,7 +545,7 @@ fun FotChartPane(
                     if (indicatorComputations.isNotEmpty()) {
                         clipRect(plot.left, plot.top, plot.right, plot.bottom) {
                             indicatorComputations.forEach { comp ->
-                                val meta = controller.indicatorMetadata(comp.config.indicatorId)
+                                val meta = if (comp.config.formula == null) controller.indicatorMetadata(comp.config.indicatorId) else null
                                 comp.result.outputs.forEachIndexed { outIdx, output ->
                                     val isOverlay = output.pane == IndicatorPane.OVERLAY && (meta?.pane == IndicatorPane.OVERLAY || comp.result.outputs.any { it.pane == IndicatorPane.OVERLAY })
                                     if (!isOverlay) return@forEachIndexed

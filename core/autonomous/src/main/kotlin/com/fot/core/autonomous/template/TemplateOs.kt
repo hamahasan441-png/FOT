@@ -23,7 +23,6 @@ import com.fot.core.charts.template.LayerSettings
 import com.fot.core.charts.template.TemplateOutcome
 import com.fot.core.charts.template.WorkspaceLayoutSettings
 import com.fot.core.indicators.IndicatorInput
-import com.fot.core.indicators.IndicatorRegistry
 import com.fot.core.strategy.model.StrategyDefinition
 import kotlinx.serialization.Serializable
 import java.io.File
@@ -717,11 +716,11 @@ object TemplateIntelligenceEngine {
     }
 
     private fun assessIndicator(cfg: IndicatorDisplayConfig, series: MarketSeries): IndicatorUsefulness {
-        val indicator = IndicatorRegistry.get(cfg.indicatorId)
+        val indicator = cfg.indicator()
         if (indicator == null) {
             return IndicatorUsefulness(cfg.indicatorId, cfg.label.ifBlank { cfg.indicatorId }, cfg.pane, cfg.visible, false, 0, 0.0, null, 0.0, false, "Unknown indicator id; not usable.")
         }
-        val computed = runCatching { IndicatorRegistry.compute(cfg.indicatorId, IndicatorInput(series.candles, cfg.params)) }.getOrNull()
+        val computed = runCatching { indicator.calculate(IndicatorInput(series.candles, cfg.params)) }.getOrNull()
         if (computed == null) {
             return IndicatorUsefulness(cfg.indicatorId, cfg.label.ifBlank { indicator.metadata.name }, cfg.pane, cfg.visible, true, 0, 0.0, indicator.metadata.warmUpBars, series.candles.size.toDouble() * 0.5, false, "Indicator did not return a result on this series.")
         }

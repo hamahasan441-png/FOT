@@ -6,6 +6,7 @@ import com.fot.core.indicators.factor.FactorExpression
 import com.fot.core.indicators.factor.FactorField
 import com.fot.core.indicators.factor.FactorLibrary
 import com.fot.core.indicators.factor.FactorSyntaxException
+import com.fot.core.indicators.factor.FormulaIndicator
 import com.fot.core.model.AssetClass
 import com.fot.core.model.Timeframe
 import com.fot.core.p23.agent.knowledge.KnowledgeBrief
@@ -53,7 +54,7 @@ data class QxStrategyRecipe(
     val readsVolume: Boolean get() = formula.isNotEmpty() && FactorField.VOLUME in expression().fields
 
     /** Distance of the formula from its recent mean, in standard deviations. */
-    internal fun scoreText(): String = expression().text.let { "(($it) - mean($it, $scoreBars)) / std($it, $scoreBars)" }
+    internal fun scoreText(): String = FormulaIndicator.scoreText(expression().text, scoreBars)
 
     private fun factorErrors(): List<String> = buildList {
         val score = family == QxRecipeFamily.FACTOR_SCORE

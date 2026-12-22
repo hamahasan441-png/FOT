@@ -336,6 +336,7 @@ private fun PaperSessionBody(engine: PaperTradingEngine, revision: Int) {
     FotKeyValueRow("Realized / unrealized P&L", "${fmt(summary.realizedPnl)} / ${fmt(summary.unrealizedPnl)}")
     FotKeyValueRow("Equity return", fmtPct(summary.equityReturnPct))
     FotKeyValueRow("Max drawdown / daily P&L", "${fmtPct(summary.maxDrawdownPct)} / ${fmtPct(summary.dailyPnlPct)}")
+    if (snapshot.equityCurve.size > 1) CapitalChart(remember(revision) { snapshot.equityCurve.map { it.equity } })
     FotKeyValueRow("Open exposure", fmt(summary.openExposure))
     FotKeyValueRow("Decisions", "total=${summary.decisionsCount} · enter=${summary.enterDecisions} · wait=${summary.waitDecisions} · avoid=${summary.avoidDecisions} · cancel=${summary.cancelDecisions} · exit=${summary.exitDecisions}")
     FotKeyValueRow("Orders / fills / closed trades", "${summary.ordersCount} / ${summary.fillsCount} / ${summary.closedTradeCount}")
@@ -545,6 +546,7 @@ internal fun SettingsDestination(controller: AutonomousController, runAction: ((
     QxDirectSettings()
     MasterAiSettingsSection(controller.chat)
     GatewaySection(controller, runAction)
+    LiveDataSection(controller)
     PaperEnablementSection(controller, runAction)
     FotPanelSection( style = FotPanelStyle.CARD,
         title = "System Status & Honesty",

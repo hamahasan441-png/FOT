@@ -117,6 +117,28 @@ class TerminalControllerTest {
     }
 
     @Test
+    fun aFormulaIsDrawnLikeAnIndicatorAndSurvivesARestart() {
+        val dir = temp.newFolder()
+        val c = controller(dir)
+        assertNotNull("a wrong formula says why", c.addFormula("rank(close)"))
+        assertTrue(c.state.activePane().indicators.isEmpty())
+        assertNull(c.addFormula("close / mean(close, 20)"))
+        assertNull("the same formula is drawn once", c.addFormula("close/mean(close,20)"))
+        val line = c.state.activePane().indicators.single()
+        c.updateIndicatorParam(line.indicatorId, "score_bars", 0.0)
+
+        val back = controller(dir)
+        val pane = back.state.activePane()
+        val saved = pane.indicators.single()
+        assertEquals("close / mean(close, 20)", saved.formula)
+        val values = back.indicatorResult(pane, saved)!!.outputs.single().values
+        val closes = back.candlesFor(0, pane).map { it.close }
+        assertEquals(closes.last() / closes.takeLast(20).average(), values.last()!!, 1e-9)
+        back.removeIndicator(saved.indicatorId)
+        assertTrue(back.state.activePane().indicators.isEmpty())
+    }
+
+    @Test
     fun chartTypeTransformsAreAvailableForEveryChartType() {
         val c = controller()
         ChartType.entries.forEach { type ->

@@ -1,6 +1,9 @@
 package com.fot.core.charts.engine
 
 import com.fot.core.charts.ChartViewport
+import com.fot.core.indicators.Indicator
+import com.fot.core.indicators.IndicatorRegistry
+import com.fot.core.indicators.factor.FormulaIndicator
 import com.fot.core.model.Candle
 import com.fot.core.model.Timeframe
 import kotlinx.serialization.Serializable
@@ -150,7 +153,16 @@ data class IndicatorDisplayConfig(
     val lineWidth: Float = 1.5f,
     val visible: Boolean = true,
     val displayOptions: Map<String, String> = emptyMap(),
-)
+) {
+    /** The formula that this line shows, or null for an indicator of the registry. */
+    val formula: String? get() = displayOptions[FormulaIndicator.OPTION]
+
+    /** The calculation behind this line, or null when it is unknown or its formula is not valid. */
+    fun indicator(tradedVolume: Boolean = false): Indicator? = formula.let { text ->
+        if (text == null) IndicatorRegistry.get(indicatorId)
+        else runCatching { FormulaIndicator.of(text, tradedVolume) }.getOrNull()?.takeIf { it.metadata.id == indicatorId }
+    }
+}
 
 @Serializable
 data class ChartPaneState(

@@ -464,6 +464,9 @@ class AutonomousController(
      * synchronously. Calls made from a background worker post to the main looper so Compose state is
      * never mutated directly by a worker thread. In plain JVM tests without a Looper, apply directly.
      */
+    /** Lets an open Memory screen read the store again after a study wrote to it. */
+    internal fun memoryChanged() = publish { revision++ }
+
     internal fun publish(block: () -> Unit) {
         val isMain = runCatching { Looper.myLooper() == Looper.getMainLooper() }.getOrDefault(true)
         val handler = mainHandler
@@ -706,6 +709,11 @@ class AutonomousController(
     /** Shows a bar dataset of the catalog in the active chart pane. Reads a file. */
     fun showDatasetOnChart(datasetId: String) = loadChartDataset(datasetId, open = true)
 
+    /** Shows a dataset with [formula] as a line under it. Reads the file on another thread. */
+    fun showFormulaOnChart(datasetId: String, formula: String) {
+        worker.execute { loadChartDataset(datasetId, open = true) { terminal.addFormula(formula)?.let { message = it } } }
+    }
+
     /** Puts one test window of a research run on the chart, on another thread. */
     fun openRunWindow(run: com.fot.core.p23.qx.QxRunReplay, number: Int) { worker.execute { showRunOnChart(run, number) } }
 
@@ -915,6 +923,7 @@ class AutonomousController(
         // A result that cannot be stored is still shown.
         if (result is com.fot.core.p23.qx.QxFactorComparison.Result.Done) runCatching {
             comparison.remember(result, com.fot.core.p23.agent.knowledge.KnowledgeLedger(p23Facade.memoryStore), p23Facade.memoryStore)
+            memoryChanged()
         }
         return result
     }
@@ -926,6 +935,7 @@ class AutonomousController(
         if (result is com.fot.core.p23.qx.QxLevelResearch.Result.Done) runCatching {
             research.remember(result, com.fot.core.p23.agent.knowledge.KnowledgeLedger(p23Facade.memoryStore), p23Facade.memoryStore)
             levelModels?.learn(result)
+            memoryChanged()
         }
         return result
     }

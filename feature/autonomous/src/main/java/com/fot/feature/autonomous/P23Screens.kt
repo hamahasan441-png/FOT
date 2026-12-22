@@ -293,25 +293,6 @@ internal fun RunCardsSection(controller: AutonomousController) {
     }
 }
 
-/** Findings, rejections and assumptions, counted apart. */
-@Composable
-internal fun ResearchMemorySection(controller: AutonomousController) {
-    controller.revision
-    val colors = FotTheme.tokens.colors
-    val facade = controller.p23Facade
-    FotPanelSection( style = FotPanelStyle.CARD,
-        title = "Research memory",
-        subtitle = "Verified findings require a stored completed Run Card and evidence references. Rejected hypotheses, inconclusive experiments and untested assumptions stay distinct.",) {
-        val counts = facade.memoryCounts()
-        counts.forEach { (category, count) -> FotKeyValueRow(category.label, count.toString()) }
-        val entries = facade.researchMemory()
-        if (entries.isEmpty()) FotEmptyState(null, "No research memory recorded yet.", compact = true)
-        entries.takeLast(5).reversed().forEach { e ->
-            Text("• [${e.category.label}] ${e.statement.take(180)} (run ${e.runId}; evidence=${e.evidenceRefs.size})", color = colors.textSecondary, style = FotTheme.tokens.type.caption)
-        }
-    }
-}
-
 /** How the stores protect themselves, and what they reported in this session. */
 @Composable
 internal fun IntegritySection(controller: AutonomousController) {

@@ -55,6 +55,8 @@ import com.fot.core.indicators.IndicatorInput
 import com.fot.core.indicators.IndicatorMetadata
 import com.fot.core.indicators.IndicatorRegistry
 import com.fot.core.indicators.IndicatorResult
+import com.fot.core.indicators.factor.FactorSyntaxException
+import com.fot.core.indicators.factor.FormulaIndicator
 import com.fot.core.intelligence.AiLayer
 import com.fot.core.intelligence.DeterministicIntelligenceEngine
 import com.fot.core.intelligence.IntelligenceRequest
@@ -104,6 +106,8 @@ data class BuilderDraft(
     val targetRR: Double = 1.5,
     val riskPercent: Double = 0.5,
 )
+
+private const val MAX_FORMULA_LABEL = 40
 
 /**
  * Shared state holder for the chart-first terminal (Focus + Workspace modes).
@@ -836,11 +840,16 @@ class TerminalController(
 
     fun indicatorMetadata(id: String): IndicatorMetadata? = IndicatorRegistry.get(id)?.metadata
 
+    /** Like [indicatorMetadata], also for a line that shows a formula. */
+    fun metadataOf(config: IndicatorDisplayConfig): IndicatorMetadata? = config.indicator()?.metadata
+
+    private fun hasTradedVolume(pane: ChartPaneState) = snapshotFor(pane).volumeSemantics == VolumeSemantics.CENTRALIZED_EXCHANGE
+
     fun indicatorResult(pane: ChartPaneState, config: IndicatorDisplayConfig): IndicatorResult? {
         val candles = allCandles(pane)
         val key = "${pane.instrumentId}|${pane.timeframeLabel}|${candles.size}|${candles.lastOrNull()?.openTimeEpochMs}|${config.indicatorId}|${config.params}"
         return indicatorCache.getOrPut(key) {
-            runCatching { IndicatorRegistry.compute(config.indicatorId, IndicatorInput(candles, config.params)) }.getOrNull()
+            runCatching { config.indicator(hasTradedVolume(pane))?.calculate(IndicatorInput(candles, config.params)) }.getOrNull()
         }
     }
 
@@ -861,6 +870,16 @@ class TerminalController(
         updatePaneIndicators(pane.indicators + cfg)
     }
 
+    /** Draws [text] under the active pane. Returns why that is not possible, or null. */
+    fun addFormula(text: String): String? {
+        val meta = try { FormulaIndicator.of(text).metadata } catch (e: FactorSyntaxException) { return e.message ?: "The formula is not valid." }
+        val pane = state.activePane()
+        if (pane.indicators.any { it.indicatorId == meta.id }) { setIndicatorVisible(meta.id, true); return null }
+        updatePaneIndicators(pane.indicators + IndicatorDisplayConfig(indicatorId = meta.id, label = meta.name.let { if (it.length > MAX_FORMULA_LABEL) it.take(MAX_FORMULA_LABEL) + "…" else it },
+            params = meta.params.associate { it.key to it.defaultValue }, displayOptions = mapOf(FormulaIndicator.OPTION to meta.name)))
+        return null
+    }
+
     fun removeIndicator(indicatorId: String) {
         updatePaneIndicators(state.activePane().indicators.filterNot { it.indicatorId == indicatorId })
     }
@@ -874,7 +893,7 @@ class TerminalController(
     }
 
     fun updateIndicatorParam(indicatorId: String, key: String, value: Double) {
-        val meta = indicatorMetadata(indicatorId) ?: return
+        val meta = state.activePane().indicators.firstOrNull { it.indicatorId == indicatorId }?.let(::metadataOf) ?: return
         val spec = meta.params.firstOrNull { it.key == key } ?: return
         val clamped = value.coerceIn(spec.min, spec.max).let { if (spec.integerOnly) kotlin.math.round(it) else it }
         updatePaneIndicators(

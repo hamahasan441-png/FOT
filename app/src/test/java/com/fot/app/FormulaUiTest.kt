@@ -64,6 +64,13 @@ class FormulaUiTest {
         rule.waitForIdle()
         rule.onNode(hasText("score(60) of", substring = true)).assertExists()
 
+        click("formula_chart_0")
+        waitUntil { c.terminal.state.activePane().indicators.any { it.formula != null } }
+        val pane = c.terminal.state.activePane()
+        val line = pane.indicators.single { it.formula != null }
+        assertTrue(line.formula in c.formulas.result!!.second.search.found.map { it.result.expression.text })
+        assertTrue("the chart has its values", c.terminal.indicatorResult(pane, line)!!.outputs.single().values.takeLast(100).all { it != null })
+
         rule.onNodeWithTag("formula_text").performTextInput("close / delay(close, 30)")
         click("formula_examine")
         waitUntil { c.formulas.working == null && c.formulas.result?.second?.search?.found?.size == 1 }

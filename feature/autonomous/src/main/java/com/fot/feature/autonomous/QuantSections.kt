@@ -32,7 +32,7 @@ import com.fot.core.p23.qx.QxFactorTest
 internal fun DiscoveryDestination(controller: AutonomousController, runAction: (() -> Unit) -> Unit, onOpenChart: () -> Unit) {
     var factorTest by remember { mutableStateOf<QxFactorTest?>(null) }
     MissionPanel(controller, onOpenChart)
-    QxAnalysisPreviewPanel(controller) { factorTest = it }
+    QxAnalysisPreviewPanel(controller, { factorTest = it }, onOpenChart)
     QxFrozenResearchPanel(controller, factorTest, onOpenChart)
     HypothesisQueueSection(controller, runAction)
 }
@@ -65,8 +65,8 @@ internal fun SavedResearchDestination(controller: AutonomousController) {
             }
         }
     }
+    FindingsPanel(controller)
     RunCardsSection(controller)
-    ResearchMemorySection(controller)
 }
 
 /** Master AI › Risk: the last verdicts of the Risk Engine, with what it did not know. */

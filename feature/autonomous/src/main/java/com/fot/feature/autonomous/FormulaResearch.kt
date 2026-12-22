@@ -42,6 +42,7 @@ class FormulaResearch internal constructor(private val controller: AutonomousCon
                     val memory = controller.p23Facade.memoryStore
                     val saved = runCatching { d.remember(got, KnowledgeLedger(memory), memory) }.isSuccess
                     controller.publish { result = datasetId to got }
+                    controller.memoryChanged()
                     QxFormulaDiscovery.answer(got.search) + if (saved) "" else " The answer could not be saved in Memory."
                 }
             }

@@ -36,10 +36,11 @@ import kotlin.math.sqrt
 
 /**
  * Looks for formulas that time one imported instrument, or asks the same questions about a written one.
- * Research only. [onTest] receives an untested recipe for the walk-forward protocol.
+ * Research only. [onTest] receives an untested recipe for the
+ * walk-forward protocol, and [onChart] a formula to draw.
  */
 @Composable
-internal fun FormulaPanel(formulas: FormulaResearch, datasetId: String?, onTest: (QxFactorTest) -> Unit) {
+internal fun FormulaPanel(formulas: FormulaResearch, datasetId: String?, onTest: (QxFactorTest) -> Unit, onChart: (String) -> Unit) {
     val colors = FotTheme.tokens.colors
     var written by remember { mutableStateOf("") }
     val busy = formulas.working != null
@@ -61,13 +62,13 @@ internal fun FormulaPanel(formulas: FormulaResearch, datasetId: String?, onTest:
     val done = formulas.result?.takeIf { it.first == datasetId }?.second ?: return
     done.trials?.takeIf { !it.verified }?.let { FotNotice("The trial count could not be saved. A later test will be inconclusive.", tone = colors.warning) }
     val shown = done.search.found.sortedWith(compareByDescending<FoundFormula> { it.result.holds(done.search.found.size) }.thenBy { it.result.explainedBy != null })
-    shown.forEachIndexed { i, f -> Found(done, f, i, onTest) }
+    shown.forEachIndexed { i, f -> Found(done, f, i, onTest, onChart) }
 }
 
 private object QxFormulaText { const val MAX = 300 }
 
 @Composable
-private fun Found(done: QxFormulaDiscovery.Result.Done, found: FoundFormula, place: Int, onTest: (QxFactorTest) -> Unit) {
+private fun Found(done: QxFormulaDiscovery.Result.Done, found: FoundFormula, place: Int, onTest: (QxFactorTest) -> Unit, onChart: (String) -> Unit) {
     val tokens = FotTheme.tokens
     val colors = tokens.colors
     val r = found.result
@@ -89,8 +90,9 @@ private fun Found(done: QxFormulaDiscovery.Result.Done, found: FoundFormula, pla
         FotKeyValueRow("Shifted copies as strong", String.format(Locale.ROOT, "%.1f %%", r.shiftedP * 100))
         FotKeyValueRow("Origin", found.origin.label + if (found.parents.isEmpty()) "" else " from ${found.parents.joinToString(" and ")}", mono = false)
         val test = remember(found) { QxFormulaDiscovery.test(done, found) }
-        if (test != null) QuantActionRow {
-            FotButton("Test as a rule on ${test.draft.symbol}", onClick = { chosen = true; onTest(test) }, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "formula_test_$place")
+        QuantActionRow {
+            FotButton("Draw it on the chart", onClick = { onChart(r.expression.text) }, variant = FotButtonVariant.GHOST, size = FotButtonSize.SMALL, testTag = "formula_chart_$place")
+            if (test != null) FotButton("Test as a rule on ${test.draft.symbol}", onClick = { chosen = true; onTest(test) }, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "formula_test_$place")
         }
         if (chosen) FotNotice("The rule is in the Frozen research form below. Enter your costs, then save the plan.", tone = colors.info)
     }
