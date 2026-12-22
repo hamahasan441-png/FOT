@@ -93,8 +93,8 @@ has 4. The Android feature module still compiles against the updated `core:p23`.
 
 ## Limits and remaining Phase 04 work
 
-- No Compose screen or controller calls `ResumableDownloader` yet; the existing import UI
-  still imports only a file chosen on the device.
+- The Binance archive download uses `ResumableDownloader`, `BoundedZipExtractor` and the feed call
+  policy since a later increment (see [PHASE04_BINANCE_ARCHIVE.md](PHASE04_BINANCE_ARCHIVE.md)).
 - No live HTTPS server was contacted. `OkHttpDownloadTransport` was only checked for its
   URL guard; its streaming path is the same `FetchResponse` shape the fake transport returns.
 - No instrumentation or physical-device test.

@@ -13,6 +13,8 @@ import com.fot.core.p23.ai.AiMessage
 import com.fot.core.p23.ai.AiTaskKind
 import com.fot.core.p23.ai.AiExecutionRequest
 import com.fot.core.p23.ai.PrivacyPolicy
+import com.fot.core.p23.marketdata.fetch.DownloadTransport
+import com.fot.core.p23.marketdata.fetch.FetchResponse
 import com.fot.feature.autonomous.AutonomousController
 import com.fot.feature.autonomous.QuantDestination
 import com.fot.feature.autonomous.QuantOsScreen
@@ -22,6 +24,8 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.assertIsEnabled
 import org.junit.Rule
@@ -108,6 +112,67 @@ class P23UiTest {
         assertTrue(c.message!!.contains("memory only"))
         assertTrue(rule.onAllNodesWithText("NOT CONFIGURED", substring = true).fetchSemanticsNodes().isNotEmpty())
         assertTrue(rule.onAllNodesWithText("LIVE", substring = false).fetchSemanticsNodes().isEmpty())
+    }
+
+    @Test
+    fun archiveDownloadNeedsTheTermsThenSavesADatasetTheOwnerCanSee() {
+        val dir = temp.newFolder()
+        val month = java.time.YearMonth.of(2024, 2)
+        val start = month.atDay(1).atStartOfDay(java.time.ZoneOffset.UTC).toInstant().toEpochMilli()
+        val rows = (0 until 29 * 24).joinToString("\n") { i ->
+            val open = start + i * 3_600_000L
+            "$open,100,102,99,101,5,${open + 3_599_999},500,7,2,200,0"
+        }
+        val zip = java.io.ByteArrayOutputStream().also { out ->
+            java.util.zip.ZipOutputStream(out).use { it.putNextEntry(java.util.zip.ZipEntry("BTCUSDT-1h-2024-02.csv")); it.write(rows.toByteArray()); it.closeEntry() }
+        }.toByteArray()
+        val served = mapOf("zip" to zip, "CHECKSUM" to "${com.fot.core.p23.common.Hashing.sha256(zip)}  BTCUSDT-1h-2024-02.zip".toByteArray())
+        val transport = DownloadTransport { r ->
+            assertTrue(r.url.startsWith("https://data.binance.vision/data/spot/monthly/klines/BTCUSDT/1h/"))
+            FetchResponse(200, null, null, null, served.getValue(r.url.substringAfterLast('.')).inputStream())
+        }
+        val c = AutonomousController(filesDir = dir, terminal = TerminalController(filesDir = dir, persist = false), archiveTransport = { transport })
+        fun settle() = rule.waitUntil(timeoutMillis = 20_000) { ShadowLooper.idleMainLooper(); c.archiveProgress == null }
+        c.selectDestination(QuantDestination.RESEARCH_DATA)
+        rule.setContent { QuantOsScreen(controller = c, onBack = {}) }
+        rule.waitForIdle()
+        fun click(tag: String) = rule.onNodeWithTag(tag).performSemanticsAction(SemanticsActions.OnClick)
+        rule.onNodeWithTag("archive_from").performScrollTo().performTextInput("2024-02")
+        rule.onNodeWithTag("archive_to").performScrollTo().performTextInput("2024-02")
+        click("archive_start")
+        settle()
+        rule.waitForIdle()
+        assertTrue(rule.onAllNodesWithText("Accept the Binance Vision dataset terms", substring = true).fetchSemanticsNodes().isNotEmpty())
+        assertTrue(c.datasetCatalog!!.list().isEmpty())
+        click("archive_terms")
+        rule.waitForIdle()
+        click("archive_start")
+        settle()
+        rule.waitForIdle()
+        assertTrue(rule.onAllNodesWithText("Saved 696 candles from 1 month(s).", substring = true).fetchSemanticsNodes().isNotEmpty())
+        val saved = c.datasetCatalog!!.list().single()
+        assertEquals("BTCUSDT", saved.instrument)
+        assertFalse(saved.isSynthetic)
+        rule.onNodeWithTag("archive_unfinished").assertDoesNotExist()
+    }
+
+    @Test
+    fun datasetImportAsksForTheAssetClassOfAnUnknownSymbolInsteadOfAssumingFx() {
+        val c = controller()
+        c.selectDestination(QuantDestination.RESEARCH_DATA)
+        rule.setContent { QuantOsScreen(controller = c, onBack = {}) }
+        rule.waitForIdle()
+        fun selected(tag: String) = rule.onNodeWithTag(tag).fetchSemanticsNode().config.getOrNull(SemanticsProperties.StateDescription) == "Selected"
+        fun type(text: String) { rule.onNodeWithTag("dataset_instrument").performTextClearance(); rule.onNodeWithTag("dataset_instrument").performTextInput(text); rule.waitForIdle() }
+        type("XAUUSD")
+        assertTrue(selected("dataset_asset_METAL"))
+        assertFalse(selected("dataset_asset_FX"))
+        type("MYDATA")
+        assertTrue(rule.onAllNodesWithText("Choose its asset class", substring = true).fetchSemanticsNodes().isNotEmpty())
+        rule.onNodeWithTag("dataset_asset_INDEX").performSemanticsAction(SemanticsActions.OnClick)
+        rule.waitForIdle()
+        assertTrue(selected("dataset_asset_INDEX"))
+        assertTrue(rule.onAllNodesWithText("Choose its asset class", substring = true).fetchSemanticsNodes().isEmpty())
     }
 
     @Test

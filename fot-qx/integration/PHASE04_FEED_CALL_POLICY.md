@@ -61,6 +61,8 @@ Commands and results in this workspace:
 
 ## Remaining Phase 04 work
 
+- The rate limit and the retry policy are used by the Binance archive download (see
+  [PHASE04_BINANCE_ARCHIVE.md](PHASE04_BINANCE_ARCHIVE.md)). The stale-feed rule has no caller yet.
 - `JForexAdapter` and the gateway providers do not call these policies yet; no live provider
   request, reconnect loop or streaming stale-feed handling exists.
 - An explicit exchange calendar (sessions, holidays, early closes) was added for gap

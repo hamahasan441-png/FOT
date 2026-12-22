@@ -114,6 +114,12 @@ def check_urls() -> None:
                                 "https://openrouter.ai/api/v1/key",
                                 "https://openrouter.ai/api/v1/chat/completions"}):
                 continue
+            # Owner-requested, credential-free market history: one public archive and a link to its terms.
+            if (path.relative_to(ROOT).as_posix() ==
+                    "core/p23/src/main/kotlin/com/fot/core/p23/marketdata/fetch/BinanceArchive.kt"
+                    and url in {"https://data.binance.vision",
+                                "https://github.com/binance/binance-public-data/blob/master/TERMS_AND_CONDITIONS.md"}):
+                continue
             if host not in allowed_hosts:
                 # Only fail on string literals/actual endpoints; documentation comments are ignored.
                 line_start = text.rfind("\n", 0, match.start()) + 1
@@ -125,7 +131,7 @@ def check_urls() -> None:
     if problems:
         fail("tls-and-endpoints", "; ".join(problems))
     else:
-        ok("tls-and-endpoints", "no cleartext URLs; only the reserved placeholder and exact QX catalog, ZDR, key information and completion endpoints are allowed")
+        ok("tls-and-endpoints", "no cleartext URLs; only the reserved placeholder, the exact QX catalog, ZDR, key information and completion endpoints and the public Binance archive are allowed")
 
 
 def check_no_broker_dependencies() -> None:
