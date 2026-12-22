@@ -488794,9 +488794,9 @@
    "module": "fot-qx",
    "classification": "data_or_fixture",
    "scope": "repository artefact",
-   "bytes": 26183687,
+   "bytes": 26298352,
    "lines": null,
-   "sha256": "38af56446059634194d00eb56c8002dfbe3386897613d8a21f97165897bc4924"
+   "sha256": "163edb49b12c55a9c6a3994c01d660d05b12f37a63fc604b6ae0cccfa35982ac"
   },
   {
    "path": "fot-qx/integration/PHASE02_UPSTREAM_METADATA.json",
@@ -488821,9 +488821,9 @@
    "module": "fot-qx",
    "classification": "documentation",
    "scope": "repository artefact",
-   "bytes": 4768,
+   "bytes": 4756,
    "lines": 87,
-   "sha256": "e82adbd18e4c6fab595ee045593f95ede4dba2f82056b90ac7af97056ccce177"
+   "sha256": "7145ca940db08eb98e6c23ef31e08736d1b107ffaabfa567db3a3f13f5ce88b7"
   },
   {
    "path": "fot-qx/integration/PHASE04_DOWNLOAD_CONTRACTS.md",
