@@ -5,7 +5,10 @@ on:
       - ".github/workflows/qx-device.yml"
       - "core/security/**"
       - "core/p23/src/main/kotlin/com/fot/core/p23/qx/**"
-      - "feature/autonomous/src/main/java/com/fot/feature/autonomous/QxDirectControls.kt"
+      - "feature/autonomous/src/main/java/com/fot/feature/autonomous/Qx*.kt"
+      - "feature/autonomous/src/main/assets/qx/**"
+      - "feature/autonomous/src/androidTest/**"
+      - "feature/autonomous/build.gradle.kts"
   workflow_dispatch:
 
 permissions:
@@ -23,7 +26,7 @@ jobs:
           java-version: "21"
       - uses: gradle/actions/setup-gradle@v6
       - name: Build isolated instrumentation APK
-        run: bash gradlew :core:security:assembleDebugAndroidTest --console=plain
+        run: bash gradlew :core:security:assembleDebugAndroidTest :feature:autonomous:assembleDebugAndroidTest --console=plain
       - name: Run both phases on the same Android installation
         shell: bash
         run: |
@@ -57,6 +60,9 @@ jobs:
               if adb shell pidof "$package"; then exit 1; fi
             fi
           done
+          adb install feature/autonomous/build/outputs/apk/androidTest/debug/autonomous-debug-androidTest.apk
+          adb shell am instrument -w -r -e class com.fot.feature.autonomous.QxFactorLibraryDeviceTest com.fot.qx.zoocheck/androidx.test.runner.AndroidJUnitRunner | tee "$RUNNER_TEMP/zoo.txt"
+          grep -Fq 'OK (1 test)' "$RUNNER_TEMP/zoo.txt"
       - uses: actions/upload-artifact@v5
         if: always()
         with:
@@ -65,3 +71,4 @@ jobs:
             ${{ runner.temp }}/emulator.log
             ${{ runner.temp }}/prepare.txt
             ${{ runner.temp }}/verify.txt
+            ${{ runner.temp }}/zoo.txt

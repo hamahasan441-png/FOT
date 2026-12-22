@@ -7,6 +7,7 @@ import com.fot.core.autonomous.execution.MarketSeries
 import com.fot.core.autonomous.execution.ResolvedDataset
 import com.fot.core.model.Candle
 import com.fot.core.model.Timeframe
+import com.fot.core.p23.marketdata.catalog.DatasetVolumeSemantics
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -42,6 +43,30 @@ class QxHistoricalMarketEvidenceTest {
         assertEquals(setOf("B00","B01","B02","B03","B04","B05","B06","B07","B08","B09","B23","B29","B56","B64"), report.results.map { it.roleId }.toSet())
         assertFalse(report.orderExecutionAuthorized)
         assertFalse(report.providerVerified)
+    }
+
+    @Test fun exchangeVolumeMeasurementsAndForwardStudyRequireExplicitCatalogSemantics() {
+        val d = dataset(volume = true)
+        val bars = d.series.candles.mapIndexed { i, b -> b.copy(volume = 10.0 + i % 11) }
+        val semantics = DatasetVolumeSemantics.entries
+        for (kind in semantics) {
+            val series = d.series.copy(candles = bars, volumeSemantics = kind.label)
+            val linked = d.copy(series = series, provenance = d.provenance.copy(fingerprint = DatasetFingerprint.v2(bars, 5, true)))
+            val prepared = QxHistoricalInput.prepare(selected, linked, start + 140 * step) as QxDatasetInput.Ready
+            val study = QxSnapshotStudy.inspect(prepared)
+            assertEquals(140, study.bars.size)
+            val id = "qlib158_vma5"
+            if (kind == DatasetVolumeSemantics.EXCHANGE) {
+                assertEquals(QxVolumeFactors.value(id, bars.take(140)), study.factorValue(id))
+                assertNotNull(study.factorValue(id))
+                assertTrue(QxFactorStudy.evaluate(id, study).pairs >= 20)
+            } else {
+                assertNull(study.factorValue(id))
+                assertEquals(0, QxFactorStudy.evaluate(id, study).pairs)
+            }
+            assertNull(QxSnapshotStudy.inspect(prepared.request).factorValue(id))
+            assertNotNull(study.factorValue("qlib158_kmid"))
+        }
     }
 
     @Test fun asOfCutoffExcludesOpenAndFutureBars() {

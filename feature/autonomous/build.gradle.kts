@@ -12,6 +12,8 @@ android {
 
     defaultConfig {
         minSdk = 24
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        testApplicationId = "com.fot.qx.zoocheck"
     }
 
     compileOptions {
@@ -46,5 +48,9 @@ dependencies {
     implementation(project(":core:fixtures"))
     implementation(project(":core:designsystem"))
     implementation(project(":feature:workspace"))
+    androidTestImplementation(platform(libs.compose.bom))
+    androidTestImplementation(libs.compose.ui.test.junit4)
+    androidTestImplementation(libs.androidx.test.runner)
+    debugImplementation(libs.compose.ui.test.manifest)
     testImplementation(libs.junit)
 }
