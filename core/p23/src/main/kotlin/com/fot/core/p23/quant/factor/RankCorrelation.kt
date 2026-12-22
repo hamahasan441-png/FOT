@@ -23,7 +23,8 @@ object RankCorrelation {
         return if (xx == 0.0 || yy == 0.0) null else (xy / sqrt(xx * yy)).coerceIn(-1.0, 1.0)
     }
 
-    private fun ranks(values: DoubleArray): DoubleArray {
+    /** Ranks from 0; equal values share their mean rank. */
+    internal fun ranks(values: DoubleArray): DoubleArray {
         val order = values.indices.sortedBy { values[it] }
         val ranks = DoubleArray(order.size)
         var start = 0

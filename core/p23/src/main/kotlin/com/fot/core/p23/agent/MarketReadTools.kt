@@ -32,6 +32,9 @@ import com.fot.core.model.Candle
 import com.fot.core.model.Timeframe
 import com.fot.core.p23.marketdata.catalog.DatasetVolumeSemantics
 import com.fot.core.p23.marketdata.live.BinanceSpotProvider
+import com.fot.core.p23.quant.level.LevelStudy
+import com.fot.core.p23.quant.level.LevelStudyOutcome
+import com.fot.core.p23.qx.QxLevelResearch
 import com.fot.core.p23.qx.QxReturnEvidence
 import com.fot.core.strategy.catalog.StrategyCatalog
 import com.fot.core.strategy.model.MarketDataNeed
@@ -51,7 +54,7 @@ internal class MarketReadTools(
     companion object {
         val names = setOf(
             "GetMarketStructure", "InspectLiquidity", "InspectVolatility", "CompareTimeframes", "CalculateIndicator",
-            "CalculateFactor", "RunBacktest", "RunWalkForward", "RunReplay",
+            "CalculateFactor", "RunBacktest", "RunWalkForward", "RunReplay", "StudyPriceLevels",
         )
         const val SCORE_BARS = 60
         /** What an imported dataset and a live feed call volume that the venue executed. */
@@ -77,6 +80,8 @@ internal class MarketReadTools(
 
     private fun window(maxBars: Int): List<Candle> = closed.takeLast(maxBars).ifEmpty { error("The visible series has no closed bar.") }
 
+    private val exchangeVolume: Boolean get() = series.volumeAvailable && !series.isSynthetic && series.volumeSemantics in EXCHANGE_VOLUME
+
     private fun span(bars: List<Candle>) = mapOf("bars" to bars.size.toString(), "asOfMs" to (bars.last().openTimeEpochMs + step).toString())
 
     fun run(call: AgentToolCall): Map<String, String> {
@@ -93,6 +98,7 @@ internal class MarketReadTools(
             "RunBacktest" -> backtest(strategy(input), costs(input), input["maxBars"]?.toInt() ?: 5_000)
             "RunWalkForward" -> walkForward(strategy(input), costs(input))
             "RunReplay" -> replay(strategy(input), costs(input), input["bars"]?.toInt() ?: 500)
+            "StudyPriceLevels" -> levels(costs(input))
             else -> error("Tool ${call.toolName} is not a market tool.")
         }
     }
@@ -181,7 +187,7 @@ internal class MarketReadTools(
         val expression = known?.expression ?: FactorExpression.parse(formula)
         if (expression.crossSectional) error("The formula compares several instruments. The chart shows one.")
         if (FactorField.VWAP in expression.fields) error("The formula needs the traded value of every bar, which the chart does not have.")
-        val traded = series.volumeAvailable && !series.isSynthetic && series.volumeSemantics in EXCHANGE_VOLUME
+        val traded = exchangeVolume
         if (FactorField.VOLUME in expression.fields && !traded) error("The formula needs exchange-reported volume, which this series does not have.")
         val bars = window(2_000)
         val values = FactorEngine.evaluate(expression, FactorPanel.of(series.symbol, bars, tradedVolume = traded)).single()
@@ -232,6 +238,18 @@ internal class MarketReadTools(
             "profitFactor" to (m.profitFactor?.toString() ?: "undefined"), "expectancyR" to (m.expectancyR?.toString() ?: "undefined"),
             "slippagePct" to costs.slippagePct.toString(), "commissionPct" to costs.commissionPct.toString(),
             "note" to "In-sample result on one series. It cannot support a promotion.")
+    }
+
+    private fun levels(costs: ExecutionCosts): Map<String, String> {
+        val data = researchSeries(5_000)
+        val study = when (val outcome = LevelStudy.run(data, costs, exchangeVolume)) {
+            is LevelStudyOutcome.Unavailable -> return span(data.candles) + mapOf("status" to "INSUFFICIENT_DATA", "answer" to outcome.reason)
+            is LevelStudyOutcome.Done -> outcome.result
+        }
+        return span(data.candles) + mapOf("status" to "OK", "answer" to QxLevelResearch.answer(study), "visits" to study.tests.size.toString(),
+            "hypothesesTried" to study.tried.size.toString(), "heldFeatures" to study.held.joinToString(" ") { QxLevelResearch.line(it) }.ifBlank { "none" },
+            "model" to QxLevelResearch.modelLine(study), "costsNeed" to "${QxLevelResearch.percent(study.costShare)} more reversals than chance",
+            "note" to "Chance follows from the distance between the close and the level. This run is not counted as a trial and is no backtest.")
     }
 
     /** The state after the last bar. A backtest closes an open position there; a replay keeps it open. */

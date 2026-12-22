@@ -775,6 +775,16 @@ class AutonomousController(
         return result
     }
 
+    /** Asks why price levels break or reverse on this dataset, before every reserved holdout, and stores the answer. */
+    fun studyLevels(datasetId: String): com.fot.core.p23.qx.QxLevelResearch.Result {
+        val research = com.fot.core.p23.qx.QxLevelResearch(datasetCatalog ?: return com.fot.core.p23.qx.QxLevelResearch.Result.Unavailable("Catalog dataset unavailable."), qxTrials, ::qxDevelopmentLimit)
+        val result = research.run(datasetId)
+        if (result is com.fot.core.p23.qx.QxLevelResearch.Result.Done) runCatching {
+            research.remember(result, com.fot.core.p23.agent.knowledge.KnowledgeLedger(p23Facade.memoryStore), p23Facade.memoryStore)
+        }
+        return result
+    }
+
     fun qxFrozenPlanIds(): List<String> = qxPlanStore?.ids().orEmpty()
 
     @Synchronized fun freezeQxPlan(request: com.fot.core.p23.qx.QxResearchRequest): com.fot.core.p23.qx.QxPlanResult =

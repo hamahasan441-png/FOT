@@ -7,12 +7,9 @@ import com.fot.core.model.AssetClass
 import com.fot.core.model.Timeframe
 import com.fot.core.p23.agent.ResearchMemoryCategory
 import com.fot.core.p23.agent.ResearchMemoryStore
-import com.fot.core.p23.agent.knowledge.ClaimDraft
 import com.fot.core.p23.agent.knowledge.ClaimEvidenceContext
 import com.fot.core.p23.agent.knowledge.KnowledgeLedger
 import com.fot.core.p23.agent.knowledge.KnowledgeSubject
-import com.fot.core.p23.agent.knowledge.KnowledgeTier
-import com.fot.core.p23.agent.knowledge.LedgerResult
 import com.fot.core.p23.common.Hashing
 import com.fot.core.p23.marketdata.catalog.FileDatasetCatalog
 import com.fot.core.p23.quant.factor.CrossSectionalStudy
@@ -71,12 +68,10 @@ class QxFactorComparison(
         val where = "${names.size} instruments (${names.take(6).joinToString()}${if (names.size > 6) ", …" else ""}), $timeframe"
         val context = ClaimEvidenceContext(instrument = "", assetClass = catalog.get(market.datasetIds.first())?.assetClass ?: AssetClass.UNKNOWN,
             timeframe = timeframe, sampleUnit = "periods", dataToMs = end)
-        fun claim(statement: String, category: ResearchMemoryCategory, subject: KnowledgeSubject, factor: String?): Int {
-            val draft = ClaimDraft(runId = runId, statement = statement, category = category, datasetIds = market.datasetIds, synthetic = false, licenceUnknown = false,
-                timeframe = timeframe, strategyVersion = factor?.let { "factor:$it" }.orEmpty(), evidenceContext = context, subject = subject,
-                limitations = listOf("No costs are deducted.", "An order between instruments is not the timing of one instrument."))
-            return if (ledger.record(draft, KnowledgeTier.T2_STATISTICAL_DISCOVERY, listOf(runId, "signals-tried:${screen.signalsTried}"), ACTOR) is LedgerResult.Accepted) 1 else 0
-        }
+        val claims = StudyClaims(ledger, runId, "factor-comparison", market.datasetIds, "", context, screen.signalsTried,
+            listOf("No costs are deducted.", "An order between instruments is not the timing of one instrument."))
+        fun claim(statement: String, category: ResearchMemoryCategory, subject: KnowledgeSubject, factor: String?) =
+            claims.add(statement, category, subject, factor?.let { "factor:$it" }.orEmpty())
         fun ic(x: RankIc) = String.format(Locale.ROOT, "%.3f (t %.1f)", x.mean, x.tStat)
         val (held, failed) = screen.scores.partition { it.holds }
         var stored = held.take(MAX_CLAIMS).sumOf { s ->
@@ -98,7 +93,6 @@ class QxFactorComparison(
     }
 
     companion object {
-        private const val ACTOR = "factor-comparison"
         private const val MAX_CLAIMS = 10
         const val SOURCE = "local/factor-comparison"
         private val FAMILY = QxRecipeFamily.FACTOR_SCORE

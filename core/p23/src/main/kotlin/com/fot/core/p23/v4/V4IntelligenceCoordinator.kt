@@ -292,6 +292,7 @@ class V4IntelligenceCoordinator(
         val structureTool = observe("GetMarketStructure")
         val liquidityTool = observe("InspectLiquidity")
         val volatilityTool = observe("InspectVolatility")
+        val levelTool = callTool("quant_researcher", "StudyPriceLevels", market + ("slippagePct" to "0.02"), setOf(feedSource))
         val higherFrames = Timeframe.entries.filter { it.minutes > series.timeframe.minutes && it.minutes % series.timeframe.minutes == 0 }.take(2)
         val higherTool = if (higherFrames.isEmpty()) null
             else observe("CompareTimeframes", mapOf("symbol" to series.symbol, "timeframes" to higherFrames.joinToString(",") { it.label }))
@@ -969,7 +970,7 @@ class V4IntelligenceCoordinator(
             makeSpecialist(
                 "quant_researcher",
                 if (experimentVerdict != null) SpecialistStatus.COMPLETED else SpecialistStatus.FAILED,
-                summary = "Hypothesis ${legacyHypothesis?.id ?: "none"}: verdict=${experimentVerdict ?: "NOT_RUN"}. $experimentSummary",
+                summary = "Hypothesis ${legacyHypothesis?.id ?: "none"}: verdict=${experimentVerdict ?: "NOT_RUN"}. $experimentSummary Price levels: ${(levelTool as? ToolResult.Success)?.output?.get("answer") ?: "not studied"}",
                 verdict = experimentVerdict,
                 metrics = mapOf("specValid" to experimentSpecValidation.valid.toString(), "trades" to (backtest?.metrics?.tradeCount ?: 0).toString(), "reproducibleRef" to reproducibleRef),
                 specialistWarnings = experimentErrors + if (dataset.isSynthetic) listOf("Synthetic data: research mechanics only.") else emptyList(),

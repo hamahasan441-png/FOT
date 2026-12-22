@@ -91,7 +91,8 @@ sealed interface FactorMarket {
             return Ready(FactorPanel(chosen.map { it.instrument }, times.size, columns), chosen.map { it.datasetId }, times, barMs)
         }
 
-        private fun blocked(m: DatasetManifest): String? = when {
+        /** Why a dataset is not evidence about a market, or null. */
+        internal fun blocked(m: DatasetManifest): String? = when {
             m.isSynthetic -> "Synthetic data cannot be compared as market data."
             m.licence == DatasetLicence.UNKNOWN -> "The dataset has no declared licence."
             (m.availability?.maxLagMs ?: 0L) > 0L -> "The bars of this dataset were published after their close."

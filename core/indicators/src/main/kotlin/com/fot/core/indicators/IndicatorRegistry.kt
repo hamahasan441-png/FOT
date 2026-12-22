@@ -9,6 +9,7 @@ object IndicatorRegistry {
         // Trend
         SmaIndicator, EmaIndicator, WmaIndicator, VwmaIndicator, HmaIndicator, DemaIndicator,
         TemaIndicator, KamaIndicator, SupertrendIndicator, IchimokuIndicator, PsarIndicator, AdxIndicator,
+        SwingLevelsIndicator, LevelVisitIndicator,
         // Momentum
         RsiIndicator, StochasticIndicator, StochRsiIndicator, MacdIndicator, CciIndicator, RocIndicator,
         MomentumIndicator, WilliamsRIndicator, AwesomeOscillatorIndicator, TrixIndicator, MfiIndicator,

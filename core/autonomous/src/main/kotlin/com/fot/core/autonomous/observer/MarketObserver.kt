@@ -2,6 +2,7 @@ package com.fot.core.autonomous.observer
 
 import com.fot.core.indicators.IndicatorInput
 import com.fot.core.indicators.IndicatorRegistry
+import com.fot.core.indicators.SwingLevels
 import com.fot.core.model.Candle
 import com.fot.core.model.Direction
 import com.fot.core.model.Timeframe
@@ -858,28 +859,8 @@ data class StructureAnalysis(
 )
 
 object StructureAnalyzer {
-    fun detectSwings(candles: List<Candle>, left: Int = 2, right: Int = 2): List<SwingPoint> {
-        val n = candles.size
-        if (n < left + right + 1) return emptyList()
-        val result = ArrayList<SwingPoint>()
-        for (i in left until n - right) {
-            val h = candles[i].high
-            val l = candles[i].low
-            var isHigh = true
-            var isLow = true
-            for (j in i - left..i - 1) {
-                if (candles[j].high >= h) isHigh = false
-                if (candles[j].low <= l) isLow = false
-            }
-            for (j in i + 1..i + right) {
-                if (candles[j].high > h) isHigh = false
-                if (candles[j].low < l) isLow = false
-            }
-            if (isHigh) result.add(SwingPoint(i, h, true, i + right))
-            if (isLow) result.add(SwingPoint(i, l, false, i + right))
-        }
-        return result
-    }
+    fun detectSwings(candles: List<Candle>, left: Int = 2, right: Int = 2): List<SwingPoint> =
+        SwingLevels.pivots(candles, left, right).map { SwingPoint(it.index, it.price, it.isHigh, it.confirmedAt) }
 
     fun analyze(candles: List<Candle>, lookback: Int = 120): StructureAnalysis {
         val n = candles.size

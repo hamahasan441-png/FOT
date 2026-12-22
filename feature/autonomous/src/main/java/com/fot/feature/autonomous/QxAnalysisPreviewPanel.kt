@@ -157,6 +157,7 @@ internal fun QxAnalysisPreviewPanel(controller: AutonomousController, onFactorTe
         parentInfo?.let { FotKeyValueRow("Catalog provenance", it, mono = false) }
         QxFactorLibrary(snapshot)
         FactorMarketPanel(selection?.datasetId, onFactorTest, controller::compareFactors)
+        LevelStudyPanel(selection?.datasetId, onFactorTest, controller::studyLevels)
         snapshot?.let { study ->
             val audited = study.review
             val result = audited.report

@@ -58,7 +58,7 @@ internal fun QxFrozenResearchPanel(controller: AutonomousController, factorTest:
         from = factorTest.fromMs.toString()
         to = factorTest.toMs.toString()
         reserved = factorTest.reservedFromMs.toString()
-        status = "Factor recipe ready. The compared range is filled in; only later bars can give an independent check."
+        status = "Recipe ready. The compared range is filled in; only later bars can give an independent check."
         ids = withContext(Dispatchers.IO) { controller.qxFrozenPlanIds() }
         batchIds = withContext(Dispatchers.IO) { controller.qxBatchIds() }
     }
@@ -148,7 +148,7 @@ internal fun QxFrozenResearchPanel(controller: AutonomousController, factorTest:
                 variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "qx_generate_ai_recipe")
             aiDraft?.let { draft ->
                 if (draft.comparedSignals > 0) {
-                    FotKeyValueRow("Factor candidate", "Chosen from ${draft.comparedSignals} compared signals", mono = false)
+                    FotKeyValueRow("Study candidate", "Chosen from ${draft.comparedSignals} compared signals", mono = false)
                 } else {
                     FotKeyValueRow("AI candidate", draft.recipe.family.name)
                     FotKeyValueRow("Model", draft.modelId, mono = false)

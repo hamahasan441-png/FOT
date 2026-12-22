@@ -13,6 +13,7 @@ import kotlin.math.abs
 class IndicatorQualityTest {
     private val requiredIds = listOf(
         "sma", "ema", "wma", "vwma", "hma", "dema", "tema", "kama", "supertrend", "ichimoku", "psar", "adx",
+        "swing_levels", "level_visit",
         "rsi", "stochastic", "stoch_rsi", "macd", "cci", "roc", "momentum", "williams_r",
         "awesome_oscillator", "trix", "mfi",
         "atr", "bollinger", "keltner", "donchian", "historical_volatility", "realized_volatility",
