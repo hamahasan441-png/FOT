@@ -81,10 +81,14 @@ class ChartEngineTest {
         assertTrue(z.visibleCount < v0.visibleCount)
 
         val series = candles(30)
-        assertEquals(series, ChartInteraction.asOfWindow(series, null))
-        assertEquals(series.take(11), ChartInteraction.asOfWindow(series, 10))
-        assertEquals(emptyList<Candle>(), ChartInteraction.asOfWindow(series, -1))
-        assertEquals(series, ChartInteraction.asOfWindow(series, 999))
+        val step = series[1].openTimeEpochMs - series[0].openTimeEpochMs
+        assertEquals(series, ChartInteraction.asOfWindow(series, step, null))
+        assertEquals(series.take(11), ChartInteraction.asOfWindow(series, step, series[10].openTimeEpochMs + step))
+        assertEquals("a candle that still runs is not shown", series.take(10), ChartInteraction.asOfWindow(series, step, series[10].openTimeEpochMs + step - 1))
+        assertEquals(emptyList<Candle>(), ChartInteraction.asOfWindow(series, step, series[0].openTimeEpochMs))
+        assertEquals(series, ChartInteraction.asOfWindow(series, step, Long.MAX_VALUE))
+        val gap = series.take(5) + series.drop(9)
+        assertEquals("after a gap the last candle before it is known", 5, ChartInteraction.endedBy(gap, step, series[8].openTimeEpochMs))
         assertNull(ChartInteraction.stepReplay(30, 29, 1))
         assertEquals(28, ChartInteraction.stepReplay(30, 27, 1))
         assertEquals(19, ChartInteraction.stepReplay(30, null, -10)) // from head 29 back 10 bars

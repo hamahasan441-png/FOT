@@ -54,7 +54,7 @@ class N05LayoutMigrationTest {
         a.terminal.updateWorkspace { it.copy(leftCollapsed = false, leftWidthDp = 300, rightWidthDp = 400) }
         a.terminal.toggleReplay()
         a.terminal.stepReplay(-7)
-        val replay = a.terminal.state.replayIndex
+        val replay = a.terminal.replayIndex
         assertNotNull(replay)
         a.institutional.selectUnifiedWorkspace(UnifiedTerminalWorkspace.FOOTPRINT)
         a.institutional.updateRightPanelWidthDp(352f)
@@ -65,7 +65,7 @@ class N05LayoutMigrationTest {
         assertTrue("a new instance read disk", b.store !== a.store)
         assertEquals(instrument.id.value, b.terminal.state.activePane().instrumentId)
         assertEquals(Timeframe.M15.label, b.terminal.state.activePane().timeframeLabel)
-        assertEquals(replay, b.terminal.state.replayIndex)
+        assertEquals(replay, b.terminal.replayIndex)
         assertEquals(300, b.terminal.workspace.leftWidthDp)
         assertEquals(400, b.terminal.workspace.rightWidthDp)
         assertFalse(b.terminal.workspace.leftCollapsed)

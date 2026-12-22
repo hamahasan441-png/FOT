@@ -38,9 +38,7 @@ import com.fot.core.designsystem.components.FotSectionHeader
 import com.fot.core.designsystem.components.FotTextField
 import com.fot.core.designsystem.components.FotTone
 import com.fot.core.designsystem.theme.FotTheme
-import com.fot.core.fixtures.SyntheticFixtures
 import com.fot.core.indicators.IndicatorCategory
-import com.fot.core.model.DataFreshness
 import java.util.Locale
 
 val TERMINAL_PANEL_LABELS: Map<String, String> = mapOf(
@@ -128,63 +126,6 @@ fun TerminalPanelHost(
                 "RISK_MONITOR" -> RiskMonitorPanel(controller, onOpenCanonical)
                 "MARKET_EVENTS" -> MarketEventsPanel(controller)
                 else -> Text("Panel not available.", color = colors.textMuted, style = FotTheme.tokens.type.caption)
-            }
-        }
-    }
-}
-
-@Composable
-private fun WatchlistPanel(controller: TerminalController) {
-    val colors = FotTheme.tokens.colors
-    FotText("Synthetic demo quotes (fixed fixture). Live market feed: NOT CONFIGURED. Tap a row to load it into the active chart pane.", color = FotTheme.tokens.colors.textMuted, style = FotTheme.tokens.type.caption)
-    SyntheticFixtures.watchlist().forEach { row ->
-        val instrument = row.instrument
-        val selected = controller.state.activePane().instrumentId == instrument.id.value
-        FotCard(
-            modifier = Modifier.fillMaxWidth().testTag("terminal_watchlist_row_${instrument.id.value}"),
-            padding = 8.dp,
-            borderColor = if (selected) colors.accent.copy(alpha = 0.6f) else null,
-            onClick = { controller.updateActivePane(instrumentId = instrument.id.value) },
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(instrument.symbol, color = colors.textPrimary, style = FotTheme.tokens.type.caption, fontWeight = FontWeight.SemiBold)
-                    Text(
-                        "${instrument.assetClass.label} · ${instrument.displayName}",
-                        color = colors.textMuted,
-                        style = FotTheme.tokens.type.caption,
-                        maxLines = 1,
-                    )
-                }
-                Column(horizontalAlignment = Alignment.End) {
-                    Text(
-                        String.format(Locale.US, "%.${instrument.pricePrecision}f", row.quote.last),
-                        color = colors.textPrimary,
-                        style = FotTheme.tokens.type.caption,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    Text(
-                        "${if (row.quote.changePercent >= 0) "+" else ""}${String.format(Locale.US, "%.2f", row.quote.changePercent)}%",
-                        color = if (row.quote.changePercent >= 0) FotTheme.tokens.chart.upCandle else FotTheme.tokens.chart.downCandle,
-                        style = FotTheme.tokens.type.caption,
-                    )
-                }
-                Spacer(Modifier.width(6.dp))
-                FotBadge(
-                    text = when (row.quote.freshness) {
-                        DataFreshness.FRESH -> "SYNTH"
-                        DataFreshness.DELAYED -> "DELAYED"
-                        DataFreshness.STALE -> "STALE"
-                        DataFreshness.UNAVAILABLE -> "N/A"
-                        else -> "UNK"
-                    },
-                    tone = when (row.quote.freshness) {
-                        DataFreshness.FRESH -> FotTone.INFO
-                        DataFreshness.DELAYED -> FotTone.WARNING
-                        DataFreshness.STALE -> FotTone.WARNING
-                        else -> FotTone.UNKNOWN
-                    },
-                )
             }
         }
     }

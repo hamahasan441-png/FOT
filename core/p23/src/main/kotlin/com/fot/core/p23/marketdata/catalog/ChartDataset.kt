@@ -33,6 +33,9 @@ class ChartDataset internal constructor(
     val limitMs: Long,
     /** The last bar that was asked for, or null for the newest one. */
     val untilMs: Long?,
+    /** Open times of the first and the last bar of the whole dataset that the chart may show. It holds a part of them. */
+    val firstMs: Long,
+    val lastMs: Long,
     private val base: SeriesSnapshot,
     private val provenance: DatasetProvenance,
 ) {
@@ -97,7 +100,8 @@ object ChartDatasets {
         val timeframe = manifest.resolution.timeframe ?: return no("NO_BARS", "The dataset has single events and no bars.")
         val limit = developmentLimit(datasetId) ?: return no("RESERVE_UNKNOWN", "It cannot be checked which bars are reserved for a frozen plan, so the chart shows none.")
         val step = timeframe.minutes * 60_000L
-        val end = minOf(manifest.timeRangeUtc.lastEventMs, if (limit == Long.MAX_VALUE) limit else limit - step, untilMs ?: Long.MAX_VALUE)
+        val last = minOf(manifest.timeRangeUtc.lastEventMs, if (limit == Long.MAX_VALUE) limit else limit - step)
+        val end = minOf(last, untilMs ?: Long.MAX_VALUE)
         // A market with short sessions has far fewer bars than its clock time allows.
         val load = CatalogSeriesProvider(catalog).loadRange(datasetId, end - MAX_BARS * 8L * step, end)
         val found = when (load) {
@@ -126,7 +130,7 @@ object ChartDatasets {
             },
         )
         val instrument = Instrument(InstrumentId(id), manifest.instrument, name, manifest.assetClass, "", decimals, BigDecimal.ONE.movePointLeft(decimals).toDouble(), demoOnly = false)
-        return ProviderResult.Success(ChartDataset(instrument, found.series.copy(candles = bars), assumedCosts(manifest), limit, untilMs, snapshot, found.provenance))
+        return ProviderResult.Success(ChartDataset(instrument, found.series.copy(candles = bars), assumedCosts(manifest), limit, untilMs, manifest.timeRangeUtc.firstEventMs, last, snapshot, found.provenance))
     }
 
     internal fun asOf(bars: List<Candle>) = bars.lastOrNull()?.let { MarketDataService.formatUtc(it.openTimeEpochMs) } ?: "No data"

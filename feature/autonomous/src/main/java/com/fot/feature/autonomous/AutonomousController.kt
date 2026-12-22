@@ -409,6 +409,9 @@ class AutonomousController(
                 )
             }
         }
+        terminal.datasetPart = { id, asOfMs ->
+            worker.execute { loadChartDataset(id, open = false, untilMs = asOfMs?.let { chartPartEnd(id, it) }) { asOfMs?.let(terminal::replayUntil) } }
+        }
     }
     var latestMasterReport: MasterTraderCycleReport? by mutableStateOf(null)
         private set
@@ -731,6 +734,13 @@ class AutonomousController(
         }
     }
 
+    /** The last bar to load for a replay that starts at [asOfMs], or null when the newest bars include it. */
+    private fun chartPartEnd(datasetId: String, asOfMs: Long): Long? {
+        val manifest = datasetCatalog?.get(datasetId) ?: return null
+        val barMs = (manifest.resolution.timeframe ?: return null).minutes * 60_000L
+        return (asOfMs + ChartDatasets.MAX_BARS / 2 * barMs).takeIf { it < manifest.timeRangeUtc.lastEventMs }
+    }
+
     private fun loadChartDataset(datasetId: String, open: Boolean, untilMs: Long? = null, shown: () -> Unit = {}) {
         val catalog = datasetCatalog
         val got = if (catalog == null) ProviderResult.Failure("NO_CATALOG", "No dataset catalog is available.")
@@ -757,7 +767,7 @@ class AutonomousController(
     private fun refreshChartDatasets() {
         val opened = terminal.openedDatasets().associateBy { it.datasetId }
         (terminal.datasetsWanted() + opened.keys).filter { opened[it]?.limitMs.let { limit -> limit == null || limit != qxDevelopmentLimit(it) } }
-            .forEach { loadChartDataset(it, open = false, untilMs = opened[it]?.untilMs) }
+            .forEach { id -> loadChartDataset(id, open = false, untilMs = opened[id].let { if (it != null) it.untilMs else terminal.state.replayAsOfMs?.let { asOf -> chartPartEnd(id, asOf) } }) }
     }
 
     // QX uses the existing experiment, memory, strategy version and catalog stores.
@@ -1487,7 +1497,7 @@ class AutonomousController(
         // A live chart can still be empty.
         terminal.isDataset() -> "This chart shows an imported dataset, which does not go on. Use the Backtest Lab or the replay for it; paper trading needs live or demo candles."
         series.candles.isEmpty() -> "There are no finished candles for ${series.symbol} ${series.timeframe.label} yet. No paper session was started."
-        live != null && terminal.state.replayIndex != null -> "Leave the replay first. A paper session on live candles starts now, not in the past."
+        live != null && terminal.state.replayAsOfMs != null -> "Leave the replay first. A paper session on live candles starts now, not in the past."
         else -> null
     }
 
@@ -1613,7 +1623,7 @@ class AutonomousController(
             if (state.snapshot.candles.isEmpty()) continue
             when {
                 paperFollows == state.id -> worker.execute { continuePaper(state) }
-                paperSession == null && activeLiveSeries() == state.id && terminal.state.replayIndex == null && paperContinued.add(state.id) -> worker.execute {
+                paperSession == null && activeLiveSeries() == state.id && terminal.state.replayAsOfMs == null && paperContinued.add(state.id) -> worker.execute {
                     val saved = paperStoreFor(state.id.instrument.id.value, state.id.timeframe.label).load().snapshot
                     if (saved != null && !saved.dataIsSynthetic && !saved.paused && paperSession == null) startOrLoadPaperSession()
                 }

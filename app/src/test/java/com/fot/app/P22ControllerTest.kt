@@ -308,7 +308,7 @@ class P22ControllerTest {
         val (terminal, c) = pair(persist = false)
         assertEquals(240, c.activeSeries().candles.size)
         terminal.toggleReplay()
-        val replayIndex = terminal.state.replayIndex
+        val replayIndex = terminal.replayIndex
         assertNotNull(replayIndex)
         val series = c.activeSeries()
         assertEquals(replayIndex!! + 1, series.candles.size)

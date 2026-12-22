@@ -67,6 +67,7 @@ fun ChartTerminalScreen(
     val snapshot = controller.snapshotFor(pane)
     val instrument = controller.instrumentFor(pane)
     var showLayers by remember { mutableStateOf(false) }
+    var choosingTime by remember { mutableStateOf(false) }
     var showDrawingTools by remember { mutableStateOf(false) }
     var focusPanel by remember { mutableStateOf<String?>(null) }
     var immersive by remember { mutableStateOf(false) }
@@ -241,13 +242,20 @@ fun ChartTerminalScreen(
                 )
                 FotVerticalDivider(FotTheme.tokens.space.space5)
                 FotButton(
-                    text = if (state.replayIndex == null) "Replay" else "Exit replay",
+                    text = if (state.replayAsOfMs == null) "Replay" else "Exit replay",
                     onClick = { controller.toggleReplay() },
-                    variant = if (state.replayIndex == null) FotButtonVariant.SECONDARY else FotButtonVariant.PRIMARY,
+                    variant = if (state.replayAsOfMs == null) FotButtonVariant.SECONDARY else FotButtonVariant.PRIMARY,
                     size = FotButtonSize.SMALL,
                     testTag = "terminal_replay_toggle",
                 )
-                if (state.replayIndex != null) {
+                FotButton(
+                    text = "Go to time",
+                    onClick = { choosingTime = true },
+                    variant = FotButtonVariant.SECONDARY,
+                    size = FotButtonSize.SMALL,
+                    testTag = "terminal_replay_at",
+                )
+                if (state.replayAsOfMs != null) {
                     FotButton(
                         text = "◀",
                         onClick = { controller.stepReplay(-1) },
@@ -318,7 +326,8 @@ fun ChartTerminalScreen(
                 }
             }
 
-            if (state.replayIndex != null) {
+            if (choosingTime) ReplayTimeDialog(controller) { choosingTime = false }
+            if (state.replayAsOfMs != null) {
                 Text(
                     controller.replayLabel(),
                     color = colors.warning,

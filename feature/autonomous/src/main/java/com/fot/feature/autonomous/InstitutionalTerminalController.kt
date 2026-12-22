@@ -332,7 +332,7 @@ class InstitutionalTerminalController(
     fun effectiveIndex(): Int {
         val pane = terminal.state.activePane()
         val total = terminal.snapshotFor(pane).candles.size
-        return (terminal.state.replayIndex ?: (total - 1)).coerceIn(0, (total - 1).coerceAtLeast(0))
+        return (terminal.replayIndex ?: (total - 1)).coerceIn(0, (total - 1).coerceAtLeast(0))
     }
 
     fun replayStep(): ReplayStepReport {

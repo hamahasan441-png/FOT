@@ -223,10 +223,10 @@ class N04CommandPaletteTest {
         rule.runOnIdle { assertNotEquals(start, c.workspace) }
         rule.onNodeWithTag("institutional_terminal").performKeyInput { pressKey(Key.LeftBracket) }
         rule.runOnIdle { assertEquals(start, c.workspace) }
-        assertNull(c.terminal.state.replayIndex)
+        assertNull(c.terminal.replayIndex)
         rule.onNodeWithTag("institutional_terminal").performKeyInput { pressKey(Key.R) }
-        rule.runOnIdle { assertNotNull(c.terminal.state.replayIndex) }
+        rule.runOnIdle { assertNotNull(c.terminal.replayIndex) }
         rule.onNodeWithTag("institutional_terminal").performKeyInput { pressKey(Key.R) }
-        rule.runOnIdle { assertNull(c.terminal.state.replayIndex) }
+        rule.runOnIdle { assertNull(c.terminal.replayIndex) }
     }
 }

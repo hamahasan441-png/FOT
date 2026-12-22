@@ -198,7 +198,11 @@ data class ChartState(
     val activePaneIndex: Int = 0,
     val crosshairIndex: Int? = null,
     val crosshairPaneIndex: Int? = null,
-    val replayIndex: Int? = null,
+    /**
+     * The point in time of a replay, or null. Every pane shows only the candles that had ended by then,
+     * whatever its instrument and timeframe.
+     */
+    val replayAsOfMs: Long? = null,
     val selectedDrawingId: String? = null,
     val activeDrawingTool: String? = null,
     val renkoBoxSize: Double? = null,
@@ -402,12 +406,13 @@ object ChartInteraction {
         return ChartViewport(first, target).clamp(total)
     }
 
-    /** Replay/as-of window: returns only candles up to replayIndex when replay is active. */
-    fun asOfWindow(candles: List<Candle>, replayIndex: Int?): List<Candle> {
-        if (replayIndex == null) return candles
-        val count = (replayIndex + 1).coerceIn(0, candles.size)
-        return candles.take(count)
-    }
+    /** How many of [candles], each [barMs] long, had ended at [asOfMs]. */
+    fun endedBy(candles: List<Candle>, barMs: Long, asOfMs: Long): Int =
+        candles.binarySearchBy(asOfMs - barMs) { it.openTimeEpochMs }.let { if (it >= 0) it + 1 else -it - 1 }
+
+    /** What a replay shows: the candles that had ended at [asOfMs], or all of them without a replay. */
+    fun asOfWindow(candles: List<Candle>, barMs: Long, asOfMs: Long?): List<Candle> =
+        if (asOfMs == null) candles else candles.take(endedBy(candles, barMs, asOfMs))
 
     fun stepReplay(total: Int, replayIndex: Int?, delta: Int, rightOffsetBar: Int = 0): Int? {
         if (total <= 0) return null

@@ -136,13 +136,13 @@ class TerminalUiTest {
         rule.onNodeWithTag("terminal_chart_pane_0").assertExists()
 
         scrollClick("terminal_replay_toggle")
-        assertNotNull(c.state.replayIndex)
+        assertNotNull(c.replayIndex)
         rule.onNodeWithTag("terminal_replay_banner").assertExists()
-        val replayBefore = c.state.replayIndex!!
+        val replayBefore = c.replayIndex!!
         scrollClick("terminal_replay_back")
-        assertTrue(c.state.replayIndex!! < replayBefore)
+        assertTrue(c.replayIndex!! < replayBefore)
         scrollClick("terminal_replay_toggle")
-        assertNull(c.state.replayIndex)
+        assertNull(c.replayIndex)
 
         val pane = c.state.activePane()
         val total = c.candlesFor(0, pane).size

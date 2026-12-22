@@ -45,10 +45,10 @@ private const val BAR_EVERY_MS = 350L
 fun ResearchRunStrip(controller: TerminalController, view: ResearchRunView) {
     val tokens = FotTheme.tokens
     val w = view.window
-    val replaying = controller.state.replayIndex != null
+    val replaying = controller.state.replayAsOfMs != null
     var playing by remember(view) { mutableStateOf(false) }
     LaunchedEffect(playing) {
-        while (playing && controller.state.replayIndex != null) { delay(BAR_EVERY_MS); if (playing) controller.stepReplay(1) }
+        while (playing && controller.state.replayAsOfMs != null) { delay(BAR_EVERY_MS); if (playing) controller.stepReplay(1) }
         playing = false
     }
     val number = view.trades.indexOfFirst { it.tradeId == controller.selectedTradeId }

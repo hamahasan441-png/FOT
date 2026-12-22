@@ -197,7 +197,7 @@ class H02DatasetControllerTest {
         val plan = c.freezeQxPlan(QxResearchRequest(DatasetSource.Catalog(id, H02_T0, H02_T0 + 799 * H02_HOUR), QxResearchIdea.ATR_STOP_COMPARISON,
             AssetClass.FX, ExecutionCosts(spreadTicks = 1.0, tickSize = 0.0001, slippagePct = 0.01), reservedFromMs = reserved, frozenAtMs = H02_T0 + 2_000 * H02_HOUR))
         assertTrue("$plan", plan is QxPlanResult.Saved)
-        assertNull("other bars end the replay", t.state.replayIndex)
+        assertNull("other bars end the replay", t.replayIndex)
         val limit = c.qxDevelopmentLimit(id)!!
         assertTrue(limit <= reserved)
         assertTrue(c.activeSeries().candles.all { it.openTimeEpochMs + H02_HOUR <= limit })

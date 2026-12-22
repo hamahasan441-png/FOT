@@ -109,13 +109,16 @@ data class BuilderDraft(
 
 private const val MAX_FORMULA_LABEL = 40
 
+/** A jump to a time shows at least this many earlier bars when the dataset has them. */
+private const val CONTEXT_BARS = 300
+
 /**
  * Shared state holder for the chart-first terminal (Focus + Workspace modes).
  *
- * It owns the single [ChartState] used by both modes and wires the P2.1 engines: synthetic
- * market-data pipeline, indicator registry, deterministic intelligence, SMC detectors, order-flow
+ * It owns the single [ChartState] used by both modes and wires the P2.1 engines: demo, live and imported
+ * candles, indicator registry, deterministic intelligence, SMC detectors, order-flow
  * capabilities, strategy builder/backtests, template repository, drawings and session persistence.
- * Production live data, live trading and real AI providers are NOT CONFIGURED in this phase.
+ * It places no orders.
  */
 class TerminalController(
     filesDir: File,
@@ -362,7 +365,7 @@ class TerminalController(
     // ------------------------------------------------------------------ viewports / crosshair
 
     private fun viewportKey(paneIndex: Int, pane: ChartPaneState, total: Int): String =
-        "$paneIndex|${pane.instrumentId}|${pane.timeframeLabel}|${state.replayIndex}|$total"
+        "$paneIndex|${pane.instrumentId}|${pane.timeframeLabel}|${state.replayAsOfMs}|$total"
 
     fun viewportFor(paneIndex: Int, pane: ChartPaneState, total: Int): ChartViewport {
         viewportRevision
@@ -449,41 +452,73 @@ class TerminalController(
 
     // ------------------------------------------------------------------ replay
 
+    /** The last bar of the active pane that a replay shows, -1 when none had ended by then, null without a replay. */
+    val replayIndex: Int?
+        get() = state.replayAsOfMs?.let { asOf -> state.activePane().let { ChartInteraction.endedBy(allCandles(it), barMs(it), asOf) - 1 } }
+
+    /**
+     * Shows an imported dataset around a time, or its newest bars for null. The chart holds only a part of a long
+     * dataset. Wired by the research workspace, which reads the file.
+     */
+    var datasetPart: ((datasetId: String, asOfMs: Long?) -> Unit)? = null
+
     fun replayLabel(): String {
-        val pane = state.activePane()
-        val total = allCandles(pane).size
-        val r = state.replayIndex
-        return if (r == null) "LATEST BAR · $total bars" else "REPLAY ${r + 1}/$total · future bars hidden"
+        val total = allCandles(state.activePane()).size
+        val shown = replayIndex ?: return "LATEST BAR · $total bars"
+        return "REPLAY ${shown + 1}/$total · ${MarketDataService.formatUtc(state.replayAsOfMs!!)} · future bars hidden"
+    }
+
+    private fun replayTo(asOfMs: Long?) {
+        state = state.copy(replayAsOfMs = asOfMs, crosshairIndex = null, crosshairPaneIndex = null)
+        independentCrosshair = null
+        viewportRevision++
+        persistSession()
     }
 
     fun toggleReplay() {
-        val total = allCandles(state.activePane()).size
-        if (state.replayIndex != null) {
-            state = state.copy(replayIndex = null, crosshairIndex = null, crosshairPaneIndex = null)
+        val pane = state.activePane()
+        if (state.replayAsOfMs != null) {
+            replayTo(null)
+            // A jump to a time put an older part of the dataset on the chart.
+            val dataset = datasetFor(pane)
+            if (dataset?.untilMs != null && researchRunOn(pane) == null) datasetPart?.invoke(dataset.datasetId, null)
         } else {
-            state = state.copy(replayIndex = (total - 1 - 25).coerceAtLeast(0), crosshairIndex = null, crosshairPaneIndex = null)
+            val bars = allCandles(pane)
+            if (bars.isNotEmpty()) replayTo(bars[(bars.size - 1 - 25).coerceAtLeast(0)].openTimeEpochMs + barMs(pane))
         }
-        independentCrosshair = null
-        viewportRevision++
-        persistSession()
     }
 
     fun stepReplay(delta: Int) {
-        val total = allCandles(state.activePane()).size
-        val next = ChartInteraction.stepReplay(total, state.replayIndex, delta)
-        state = state.copy(replayIndex = next, crosshairIndex = null, crosshairPaneIndex = null)
+        val pane = state.activePane()
+        val bars = allCandles(pane)
+        replayTo(ChartInteraction.stepReplay(bars.size, replayIndex, delta)?.let { bars[it].openTimeEpochMs + barMs(pane) })
         followRunTrade()
-        independentCrosshair = null
-        viewportRevision++
-        persistSession()
     }
 
     fun exitReplay() {
-        if (state.replayIndex == null) return
-        state = state.copy(replayIndex = null, crosshairIndex = null, crosshairPaneIndex = null)
-        independentCrosshair = null
-        viewportRevision++
-        persistSession()
+        if (state.replayAsOfMs != null) replayTo(null)
+    }
+
+    /**
+     * Goes back to [text], a UTC time such as 2026-05-01 12:30. The panes then show what had ended by that time.
+     * Returns why this is not possible, or null.
+     */
+    fun replayAt(text: String): String? {
+        val time = MarketDataService.parseUtc(text) ?: return "Write a time in UTC, for example 2026-05-01 or 2026-05-01 12:30."
+        val pane = state.activePane()
+        val bars = allCandles(pane)
+        if (bars.isEmpty()) return "This chart has no candles yet."
+        val ended = ChartInteraction.endedBy(bars, barMs(pane), time)
+        val dataset = datasetFor(pane)
+        val first = dataset?.firstMs ?: bars.first().openTimeEpochMs
+        val last = dataset?.lastMs ?: bars.last().openTimeEpochMs
+        if (time < first + barMs(pane)) return "The first candle here ended at ${MarketDataService.formatUtc(first + barMs(pane))}."
+        if (time >= last + barMs(pane)) return "The last candle here ended at ${MarketDataService.formatUtc(last + barMs(pane))}. Choose an earlier time."
+        // Enough bars before the time for the indicators, and at least one after it.
+        val part = datasetPart
+        if (dataset != null && part != null && (ended == bars.size || (ended < CONTEXT_BARS && bars.first().openTimeEpochMs > first))) part(dataset.datasetId, time)
+        else replayTo(time)
+        return null
     }
 
     // ------------------------------------------------------------------ market data
@@ -507,9 +542,30 @@ class TerminalController(
 
     fun liveStateFor(pane: ChartPaneState): LiveSeriesState? = liveStates["${pane.instrumentId}|${pane.timeframeLabel}"]
 
-    /** The live series the visible panes need; empty while live data is off. */
-    fun liveWanted(): Set<LiveSeriesId> =
-        if (!liveSettings.active) emptySet() else state.panes.filter(::isLive).mapTo(LinkedHashSet()) { LiveSeriesId(instrumentFor(it), it.timeframe()) }
+    /** True while the watchlist is on the screen. The feed then also follows one hour candles of every live symbol. */
+    var watchlistShown: Boolean by mutableStateOf(false)
+
+    /** The live series the visible panes and the watchlist need; empty while live data is off. */
+    fun liveWanted(): Set<LiveSeriesId> = if (!liveSettings.active) emptySet() else buildSet {
+        state.panes.filter(::isLive).forEach { add(LiveSeriesId(instrumentFor(it), it.timeframe())) }
+        if (watchlistShown) liveSettings.instruments.forEach { add(LiveSeriesId(it, Timeframe.H1)) }
+    }
+
+    /** A live symbol in the watchlist. [price] is the newest one, [dayChangePct] compares it with 24 hours before the last finished hour. */
+    class WatchedPrice(val price: Double?, val dayChangePct: Double?, val status: String, val live: Boolean, val problem: String?)
+
+    /** Null when nothing is known about [instrument] yet. */
+    fun watchedPrice(instrument: Instrument): WatchedPrice? {
+        val series = liveStates.filterKeys { it.substringBefore('|') == instrument.id.value }.values
+        val newest = series.minByOrNull { it.id.timeframe.minutes } ?: return null
+        // A price from after the replay time would show the future.
+        if (state.replayAsOfMs != null) return WatchedPrice(null, null, "REPLAY", false, null)
+        val price = newest.lastPrice ?: newest.snapshot.candles.lastOrNull()?.close
+        val hours = series.firstOrNull { it.id.timeframe == Timeframe.H1 }?.snapshot?.candles.orEmpty()
+        val dayAgo = hours.lastOrNull()?.let { last -> hours.firstOrNull { it.openTimeEpochMs == last.openTimeEpochMs - 23 * 3_600_000L } }
+        val change = if (price != null && dayAgo != null) (price / dayAgo.open - 1) * 100 else null
+        return WatchedPrice(price, change, newest.snapshot.statusBadge, newest.snapshot.isLive, newest.problem)
+    }
 
     /** Stores the owner's choices. A pane that shows a removed instrument returns to the default one. */
     fun updateLiveSettings(next: LiveFeedSettings): Boolean {
@@ -524,7 +580,7 @@ class TerminalController(
     /** Panes that match return to the default demo instrument. */
     private fun leavePanes(match: (ChartPaneState) -> Boolean) {
         if (state.panes.none(match)) return
-        state = state.copy(panes = state.panes.map { if (match(it)) it.copy(instrumentId = SyntheticFixtures.defaultInstrument.id.value) else it }, replayIndex = null)
+        state = state.copy(panes = state.panes.map { if (match(it)) it.copy(instrumentId = SyntheticFixtures.defaultInstrument.id.value) else it }, replayAsOfMs = null)
         independentCrosshair = null
         viewportRevision++
         persistSession()
@@ -547,10 +603,11 @@ class TerminalController(
     /** Gives the panes the bars of [dataset]; with [open] the active pane changes to it. Bars of datasets that no pane shows are let go. */
     fun publishDataset(dataset: ChartDataset, open: Boolean) {
         val id = dataset.instrument.id.value
-        val before = datasets[id]
-        // Replay counts bars from the first one, so other bars end it.
-        if (open || (before != null && before.series.candles != dataset.series.candles && state.panes.any { it.instrumentId == id })) exitReplay()
         datasets = datasets + (id to dataset)
+        // A replay goes on when the new bars reach past its time.
+        val asOf = state.replayAsOfMs
+        val pane = state.activePane()
+        if (open || (asOf != null && pane.instrumentId == id && ChartInteraction.endedBy(allCandles(pane), barMs(pane), asOf) !in 1 until allCandles(pane).size)) exitReplay()
         if (open) updateActivePane(instrumentId = id, timeframeLabel = dataset.series.timeframe.label)
         datasets = datasets.filterKeys { key -> state.panes.any { it.instrumentId == key } }
     }
@@ -571,8 +628,8 @@ class TerminalController(
             if (s.id.instrument.id !in known) continue
             val key = "${s.id.instrument.id.value}|${s.id.timeframe.label}"
             val held = next[key]?.snapshot?.candles?.firstOrNull()?.openTimeEpochMs
-            // Replay counts bars from the first one. A series that starts elsewhere would move it into the future.
-            if (state.replayIndex != null && held != null && s.snapshot.candles.firstOrNull()?.openTimeEpochMs != held) continue
+            // A series that started again begins later. During a replay the pane keeps the candles it has.
+            if (state.replayAsOfMs != null && held != null && s.snapshot.candles.firstOrNull()?.openTimeEpochMs != held) continue
             next[key] = s
         }
         liveStates = next
@@ -589,7 +646,7 @@ class TerminalController(
     fun feedBadge(pane: ChartPaneState): String {
         val snapshot = snapshotFor(pane)
         return when {
-            state.replayIndex == null || snapshot.isSynthetic -> snapshot.statusBadge
+            state.replayAsOfMs == null || snapshot.isSynthetic -> snapshot.statusBadge
             isDataset(pane) -> "REPLAY OF IMPORTED HISTORY"
             else -> "REPLAY OF REAL DATA"
         }
@@ -616,9 +673,7 @@ class TerminalController(
     fun allCandles(pane: ChartPaneState): List<com.fot.core.model.Candle> = snapshotFor(pane).candles
 
     fun candlesFor(paneIndex: Int, pane: ChartPaneState = state.panes.getOrElse(paneIndex) { state.activePane() }): List<com.fot.core.model.Candle> {
-        val all = allCandles(pane)
-        val replay = state.replayIndex
-        return if (replay == null) all else ChartInteraction.asOfWindow(all, replay)
+        return ChartInteraction.asOfWindow(allCandles(pane), barMs(pane), state.replayAsOfMs)
     }
 
     // ------------------------------------------------------------------ V5 C03 research and trading overlays
@@ -657,7 +712,7 @@ class TerminalController(
         val paper = paperOverlay(pane)
         val run = researchRunOn(pane)
         val others = backtestTradeOverlays(pane) + paper?.closedTrades.orEmpty() + listOfNotNull(paper?.openTrade)
-        if (state.replayIndex == null) return run?.trades.orEmpty() + others
+        if (state.replayAsOfMs == null) return run?.trades.orEmpty() + others
         val last = candlesFor(state.panes.indexOf(pane).coerceAtLeast(0), pane).lastOrNull()?.openTimeEpochMs ?: return emptyList()
         // The last bar of the pane is complete, and it can hold several bars of the run.
         val runBar = run?.let { last + barMs(pane) - it.barMs } ?: last
@@ -696,7 +751,7 @@ class TerminalController(
         val next = (if (now >= 0) now + step else if (step >= 0) 0 else view.trades.lastIndex).coerceIn(view.trades.indices)
         selectedTradeId = view.trades[next].tradeId
         val entry = view.trades[next].entry.timeMs
-        if (state.replayIndex != null) replayUntil(entry) else lookAt(entry)
+        if (state.replayAsOfMs != null) replayUntil(entry) else lookAt(entry)
     }
 
     /** Selects the trade that a replay has just reached. */
@@ -707,14 +762,9 @@ class TerminalController(
         if (reached > view.trades.indexOfFirst { it.tradeId == selectedTradeId }) selectedTradeId = view.trades[reached].tradeId
     }
 
-    /** Hides every bar from [timeMs] on. */
+    /** Hides every bar that had not ended at [timeMs]. */
     fun replayUntil(timeMs: Long) {
-        val bars = allCandles(state.activePane())
-        if (bars.isEmpty()) return
-        state = state.copy(replayIndex = (barAt(bars, timeMs) - 1).coerceAtLeast(0), crosshairIndex = null, crosshairPaneIndex = null)
-        independentCrosshair = null
-        viewportRevision++
-        persistSession()
+        if (allCandles(state.activePane()).isNotEmpty()) replayTo(timeMs)
     }
 
     /** Moves the active pane so that the bar at [timeMs] is in the middle. */
@@ -811,7 +861,7 @@ class TerminalController(
         evidenceOpen = null
     }
 
-    /** Higher-timeframe bars for [candles] (already as-of the replay index), point-in-time correct. */
+    /** Higher-timeframe bars for [candles] (already as-of the replay time), point-in-time correct. */
     fun htfBars(pane: ChartPaneState, candles: List<com.fot.core.model.Candle>): List<HtfBar> {
         val baseMinutes = pane.timeframe().minutes
         val htf = HigherTimeframe.defaultFor(baseMinutes) ?: return emptyList()
@@ -827,7 +877,7 @@ class TerminalController(
 
     /** The level-of-detail pyramid for [pane]'s full series, keyed by its dataset fingerprint. */
     fun lodFor(pane: ChartPaneState, series: List<com.fot.core.model.Candle> = candlesFor(state.panes.indexOf(pane).coerceAtLeast(0), pane)): LodBuildResult {
-        // Built over the displayed series (as-of the replay index), so no bucket ever holds a future bar.
+        // Built over the displayed series (as-of the replay time), so no bucket ever holds a future bar.
         val all = series
         val fpKey = "lod|${datasetIdFor(pane)}|${all.size}|${all.firstOrNull()?.openTimeEpochMs}|${all.lastOrNull()?.openTimeEpochMs}"
         val fingerprint = fingerprintCache.getOrPut(fpKey) { DatasetFingerprint.v2(all, pane.timeframe().minutes) }
@@ -1103,7 +1153,7 @@ class TerminalController(
 
     fun applyTemplate(template: ChartTemplate) {
         val applied = ChartTemplateDefaults.apply(template, state)
-        state = if (state.replayIndex != null) applied else applied.copy(replayIndex = null)
+        state = applied
         workspace = template.workspace
         layers = template.layers
         visual = template.visual

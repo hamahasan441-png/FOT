@@ -45,7 +45,7 @@ class ShellStatusSource(
             else -> ShellDataSource.UNKNOWN
         }
         val feedMode = when {
-            state.replayIndex != null -> ShellFeedMode.REPLAY
+            state.replayAsOfMs != null -> ShellFeedMode.REPLAY
             source == ShellDataSource.SYNTHETIC -> ShellFeedMode.DEMO
             snap.connectionState == MarketConnectionState.CONNECTED -> ShellFeedMode.STREAMING
             else -> ShellFeedMode.NOT_CONNECTED

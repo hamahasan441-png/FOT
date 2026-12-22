@@ -31,6 +31,8 @@ data class SeriesSnapshot(
     val statusBadge: String
         get() = feedIdentity.badgeFor(quality?.freshness ?: DataFreshness.UNKNOWN, connectionState)
 
+    val isLive: Boolean get() = feedIdentity.liveLabelAllowed(quality?.freshness ?: DataFreshness.UNKNOWN, connectionState)
+
     companion object {
         /** The snapshot of one pipeline update. No feed so far reports bid and ask, so `quote` stays null. */
         fun of(update: PipelineUpdate, liveStatusLabel: String): SeriesSnapshot {
@@ -55,8 +57,8 @@ data class SeriesSnapshot(
 }
 
 /**
- * Facade for the market-data foundation. Production live data is NOT CONFIGURED: the only
- * loadable feed is the deterministic synthetic DEMO provider. No bid/ask is fabricated because
+ * Facade for the market-data foundation. It loads the deterministic synthetic DEMO provider only; live
+ * candles come from the pipelines of the live feed. No bid/ask is fabricated because
  * that provider declares bidAsk=false, so `SeriesSnapshot.quote` is null.
  */
 class MarketDataService(
@@ -120,6 +122,16 @@ class MarketDataService(
     }
 
     companion object {
+        /** Reads "2026-05-01" or "2026-05-01 12:30" as UTC. Null for anything else. */
+        fun parseUtc(text: String): Long? {
+            val clean = text.trim().removeSuffix("UTC").trim()
+            if (!Regex("[0-9]{4}-[0-9]{2}-[0-9]{2}( [0-9]{2}:[0-9]{2})?").matches(clean)) return null
+            val format = SimpleDateFormat(if (' ' in clean) "yyyy-MM-dd HH:mm" else "yyyy-MM-dd", Locale.US)
+            format.timeZone = TimeZone.getTimeZone("UTC")
+            format.isLenient = false
+            return runCatching { format.parse(clean)?.time }.getOrNull()
+        }
+
         fun formatUtc(epochMs: Long): String {
             val format = SimpleDateFormat("yyyy-MM-dd HH:mm 'UTC'", Locale.US)
             format.timeZone = TimeZone.getTimeZone("UTC")

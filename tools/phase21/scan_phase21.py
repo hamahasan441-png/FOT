@@ -191,7 +191,8 @@ def check_modules_and_ui() -> None:
 
 def check_synthetic_labels() -> None:
     screen = (ROOT / f"{TERMINAL_DIR}/ChartTerminalScreen.kt").read_text()
-    panels = (ROOT / f"{TERMINAL_DIR}/TerminalPanels.kt").read_text()
+    watchlist = (ROOT / f"{TERMINAL_DIR}/WatchlistPanel.kt").read_text()
+    panels = watchlist + "".join((ROOT / f"{TERMINAL_DIR}/{name}.kt").read_text() for name in ("TerminalPanels", "TerminalPanelsExtra"))
     feed = (ROOT / "core/marketdata/src/main/kotlin/com/fot/core/marketdata/FeedModels.kt").read_text()
     problems: list[str] = []
     if "terminal_feed_badge" not in screen or ("statusBadge" not in screen and "feedBadge" not in screen):
@@ -200,6 +201,8 @@ def check_synthetic_labels() -> None:
         problems.append("chart terminal does not label synthetic/demo mode")
     if "NOT CONFIGURED" not in panels:
         problems.append("panels do not show NOT CONFIGURED for unavailable integrations")
+    if '"DEMO"' not in watchlist or "made up" not in watchlist:
+        problems.append("the watchlist does not label made-up prices")
     if re.search(r'"LIVE"', screen) or re.search(r'"LIVE"', panels):
         problems.append("hardcoded LIVE label in terminal UI")
     if '"SYNTHETIC DEMO FEED"' not in feed or '"NOT CONFIGURED"' not in feed:

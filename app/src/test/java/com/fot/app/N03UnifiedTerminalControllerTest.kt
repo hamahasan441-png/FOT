@@ -195,10 +195,10 @@ class N03UnifiedTerminalControllerTest {
         val c = controller(dir, terminal)
         terminal.toggleReplay()
         terminal.stepReplay(-5)
-        val index = terminal.state.replayIndex
+        val index = terminal.replayIndex
         assertNotNull("replay is active", index)
         UnifiedTerminalWorkspace.entries.forEach { c.selectUnifiedWorkspace(it) }
-        assertEquals(index, terminal.state.replayIndex)
+        assertEquals(index, terminal.replayIndex)
     }
 
     private fun assertNotNullNotice(c: InstitutionalTerminalController): String {

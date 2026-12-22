@@ -231,7 +231,7 @@ class TerminalControllerTest {
         assertEquals(240, fullCount)
         val fullAnalysis = c.analysisFor(pane)
         c.toggleReplay()
-        val replayIndex = c.state.replayIndex
+        val replayIndex = c.replayIndex
         assertNotNull(replayIndex)
         assertTrue(replayIndex!! < fullCount - 1)
         val replayCount = c.candlesFor(0, pane).size
@@ -242,14 +242,14 @@ class TerminalControllerTest {
         assertNotEquals(fullAnalysis.provenance.candleEndIndex, replayAnalysis.provenance.candleEndIndex)
         assertNotEquals(fullAnalysis.analysisId, replayAnalysis.analysisId)
 
-        val before = c.state.replayIndex
+        val before = c.replayIndex
         c.stepReplay(-1)
-        assertTrue(c.state.replayIndex!! < before!!)
-        assertEquals(c.state.replayIndex!! + 1, c.candlesFor(0, pane).size)
+        assertTrue(c.replayIndex!! < before!!)
+        assertEquals(c.replayIndex!! + 1, c.candlesFor(0, pane).size)
         c.stepReplay(1)
-        assertEquals(before, c.state.replayIndex)
+        assertEquals(before, c.replayIndex)
         c.exitReplay()
-        assertNull(c.state.replayIndex)
+        assertNull(c.replayIndex)
         assertEquals(fullCount, c.candlesFor(0, pane).size)
     }
 

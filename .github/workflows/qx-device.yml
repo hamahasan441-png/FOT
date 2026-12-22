@@ -73,6 +73,9 @@ jobs:
             grep -Fq 'OK (1 test)' "$RUNNER_TEMP/mission-$phase.txt"
             adb shell am force-stop com.fot.qx.zoocheck
           done
+          # Their windows must not cover the app.
+          adb uninstall com.fot.qx.zoocheck
+          adb uninstall com.fot.qx.devicecheck
           bash tools/device/app_start.sh app/build/outputs/apk/debug/app-debug.apk | tee "$RUNNER_TEMP/app-start.txt"
       - uses: actions/upload-artifact@v5
         if: always()
