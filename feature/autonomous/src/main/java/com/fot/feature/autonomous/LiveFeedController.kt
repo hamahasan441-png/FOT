@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.fot.core.marketdata.ProviderResult
+import com.fot.core.model.Candle
 import com.fot.core.p23.marketdata.fetch.DownloadTransport
 import com.fot.core.p23.marketdata.live.BinanceSpotProvider
 import com.fot.core.p23.marketdata.live.LiveFeedRunner
@@ -11,6 +12,7 @@ import com.fot.core.p23.marketdata.live.LiveFeedSettings
 import com.fot.core.p23.marketdata.live.LiveFeedStore
 import com.fot.core.p23.marketdata.live.LiveMarketFeed
 import com.fot.core.p23.marketdata.live.LiveSeriesId
+import com.fot.core.p23.marketdata.live.LiveSeriesState
 import com.fot.feature.workspace.terminal.TerminalController
 import kotlin.concurrent.thread
 
@@ -22,12 +24,22 @@ class LiveFeedController internal constructor(
     private val terminal: TerminalController,
     transport: () -> DownloadTransport,
     private val publish: (() -> Unit) -> Unit,
+    /** Called on the main thread after new states reached the charts. */
+    private val onStates: (List<LiveSeriesState>) -> Unit = {},
 ) {
     private val provider by lazy { BinanceSpotProvider(transport()) }
     private val runner by lazy {
         val feed = LiveMarketFeed(provider)
-        LiveFeedRunner(feed) { states -> publish { terminal.publishLive(states, feed.clockOffsetMs) } }
+        LiveFeedRunner(feed) { states ->
+            publish { received(states, feed.clockOffsetMs) }
+        }
     }
+    /** Hands new states to the charts first and then to everything that follows them. Main thread. */
+    fun received(states: List<LiveSeriesState>, clockOffsetMs: Long?) {
+        terminal.publishLive(states, clockOffsetMs)
+        onStates(states)
+    }
+
     private var visible = false
     private var started = false
 
@@ -74,6 +86,11 @@ class LiveFeedController internal constructor(
             }
         }
     }
+
+    /** The finished bars of [id] from [sinceMs] on. Waits for the exchange, so never call it on the main thread. */
+    internal fun barsSince(id: LiveSeriesId, sinceMs: Long, maxBars: Int): ProviderResult<List<Candle>> =
+        if (settings.active) provider.barsSince(id.instrument, id.timeframe, sinceMs, maxBars)
+        else ProviderResult.Failure("LIVE_DATA_OFF", "Live data is switched off.")
 
     /** Shows [symbol] in the active chart pane. */
     fun openOnChart(symbol: String) {

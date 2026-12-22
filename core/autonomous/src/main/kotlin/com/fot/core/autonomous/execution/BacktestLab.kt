@@ -167,7 +167,7 @@ object BacktestLabEngine {
     const val UNRECORDED_REGIME_MODEL = "unrecorded"
 
     const val REPORT_NOTE =
-        "Synthetic research diagnostic from the shared FOT execution kernel. Not a forecast and not evidence of live performance."
+        "Research diagnostic from the shared FOT execution kernel. Not a forecast and not evidence of live performance."
 
     fun run(request: BacktestLabRequest): BacktestLabReport {
         val strategy = request.strategy
@@ -362,6 +362,7 @@ object BacktestLabEngine {
             listOf(pm.breakevenAtR, pm.trailingStopAtrMultiple, pm.trailingStopAtrPeriod, pm.partialExitAtR, pm.partialExitFraction, pm.maxBarsInTrade).joinToString(","),
             // Present only when the series is published late, so hashes of every other run are unchanged.
             request.series.publicationLagBars.takeIf { it > 0 }?.let { "publicationLagBars=$it" },
+            costs.commissionPct.takeIf { it > 0.0 }?.let { "commissionPct=$it" },
         ).filterNotNull().joinToString("|")
         return sha256(canonical)
     }

@@ -56,7 +56,7 @@ object AgentSkills {
             title = "Strategy Researcher",
             role = "Propose bounded strategy variants with explicit parent version and weaknesses.",
             responsibility = "Use existing Strategy Lab/version mechanisms to draft candidates; no direct strategy mutation.",
-            toolNames = listOf("GetHistoricalCandles", "RunBacktest", "RunWalkForward", "CompareTemplates", "InspectLearningHistory"),
+            toolNames = listOf("GetHistoricalCandles", "RunBacktest", "RunWalkForward", "RunReplay", "CompareTemplates", "InspectLearningHistory"),
             permissions = setOf(ToolPermission.MARKET_DATA_HISTORICAL, ToolPermission.RESEARCH_EXECUTE, ToolPermission.LEARNING_READ, ToolPermission.TEMPLATE_READ),
             requiredEvidence = listOf("parent strategy version", "backtest and walk-forward evidence", "known weaknesses"),
             notes = "Candidate creation flows through existing version store and human approval.",

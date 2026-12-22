@@ -67,6 +67,7 @@ class SharedExecutionEngine(
         var intendedQty: Double,
         var remainingUnfilled: Double,
         var avgEntryPrice: Double,
+        /** Result of the closed part at fill prices, so after spread and slippage. */
         var realizedGross: Double = 0.0,
         var commission: Double = 0.0,
         var spreadCost: Double = 0.0,
@@ -196,7 +197,7 @@ class SharedExecutionEngine(
             val qty = requestedQty.coerceAtMost(pos.remainingUnfilled.coerceAtLeast(0.0)).coerceAtLeast(0.0)
             if (qty <= 0.0) return 0.0
             val bd = costs.priceBreakdown(rawPrice, pos.direction, isEntry = true, quantity = qty)
-            val commission = costs.commission(qty)
+            val commission = costs.commission(qty, bd.price)
             val newQty = pos.qty + qty
             pos.avgEntryPrice = if (newQty > 0.0) (pos.avgEntryPrice * pos.qty + bd.price * qty) / newQty else bd.price
             pos.qty = newQty
@@ -225,8 +226,7 @@ class SharedExecutionEngine(
 
         fun finalizeTrade(pos: OpenPosition, index: Int, reason: String, exitDetail: String) {
             val swap = pos.swapCost
-            val totalCosts = pos.commission + pos.spreadCost + pos.slippageCost + swap
-            val net = pos.realizedGross - totalCosts
+            val net = pos.realizedGross - pos.commission - swap
             equity += net
             val filledQty = filledEntryQty(pos)
             val actualRiskAmount = pos.riskPerUnit * filledQty
@@ -257,7 +257,7 @@ class SharedExecutionEngine(
                     quantity = filledQty,
                     riskPerUnit = pos.riskPerUnit,
                     initialRiskAmount = actualRiskAmount,
-                    grossPnl = pos.realizedGross,
+                    grossPnl = pos.realizedGross + pos.spreadCost + pos.slippageCost,
                     commission = pos.commission,
                     spreadCost = pos.spreadCost,
                     slippageCost = pos.slippageCost,
@@ -299,7 +299,7 @@ class SharedExecutionEngine(
             val qtyToClose = (pos.qty * fraction.coerceIn(1e-9, 1.0)).coerceAtMost(pos.qty)
             if (qtyToClose <= 0.0) return false
             val bd = costs.priceBreakdown(rawPrice, pos.direction, isEntry = false, quantity = qtyToClose)
-            val commission = costs.commission(qtyToClose)
+            val commission = costs.commission(qtyToClose, bd.price)
             val gross = if (pos.direction == Direction.LONG) {
                 (bd.price - pos.avgEntryPrice) * qtyToClose
             } else {
@@ -584,7 +584,8 @@ class SharedExecutionEngine(
             // 5. Mark-to-market equity curve at bar close.
             val open = position
             val unrealized = open?.let { p ->
-                if (p.direction == Direction.LONG) (bar.close - p.avgEntryPrice) * p.qty else (p.avgEntryPrice - bar.close) * p.qty
+                val openPart = if (p.direction == Direction.LONG) (bar.close - p.avgEntryPrice) * p.qty else (p.avgEntryPrice - bar.close) * p.qty
+                openPart + p.realizedGross - p.commission - p.swapCost
             } ?: 0.0
             finalEquityForCurve = equity + unrealized
             equityCurve.add(finalEquityForCurve)

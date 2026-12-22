@@ -29,6 +29,7 @@ object CostStress {
         spreadTicks = base.spreadTicks * multiple + 2.0 * extraTicks,
         commissionPerUnit = base.commissionPerUnit * multiple,
         commissionPerTrade = base.commissionPerTrade * multiple,
+        commissionPct = base.commissionPct * multiple,
         slippagePct = base.slippagePct * multiple,
         swapPerBar = base.swapPerBar * multiple,
     )

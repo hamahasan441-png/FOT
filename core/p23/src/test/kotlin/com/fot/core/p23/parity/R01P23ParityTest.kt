@@ -83,7 +83,7 @@ class R01P23ParityTest {
             for (price in listOf(1.0835, 100.0, 64_000.0)) for (dir in listOf(Direction.LONG, Direction.SHORT)) for (entry in listOf(true, false)) {
                 assertEquals(canonical.fillPrice(price, dir, entry), c.fillPrice(price, dir, entry), 0.0)
             }
-            assertEquals(canonical.commission(12.0), c.commission(12.0), 0.0)
+            assertEquals(canonical.commission(12.0, 100.0), c.commission(12.0, 100.0), 0.0)
         }
         assertNull(v4.copy(tickSize = null).toExecutionCosts())
     }

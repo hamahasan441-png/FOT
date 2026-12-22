@@ -179,7 +179,7 @@ class AutonomousOrchestrator(
         hypothesis: Hypothesis,
         series: MarketSeries,
         initialEquity: Double = 100_000.0,
-        costs: ExecutionCosts = ExecutionCosts(spreadTicks = 1.0, tickSize = 0.0001, slippagePct = 0.01),
+        costs: ExecutionCosts = DEMO_COSTS,
         wfoConfig: WalkForwardConfig = defaultWfoConfig(),
         seriesByTimeframe: Map<Timeframe, MarketSeries> = emptyMap(),
         nowMs: Long = 0L,
@@ -249,7 +249,7 @@ class AutonomousOrchestrator(
         templateVersion: String = "v1",
         maxExperiments: Int = 1,
         initialEquity: Double = 100_000.0,
-        costs: ExecutionCosts = ExecutionCosts(spreadTicks = 1.0, tickSize = 0.0001, slippagePct = 0.01),
+        costs: ExecutionCosts = DEMO_COSTS,
         wfoConfig: WalkForwardConfig = defaultWfoConfig(),
         nowMs: Long = 0L,
     ): LearningCycleOutcome {
@@ -455,12 +455,13 @@ class AutonomousOrchestrator(
         templateId: String = "builtin.quant_flow",
         templateVersion: String = "v1",
         initialEquity: Double = 100_000.0,
-        costs: ExecutionCosts = ExecutionCosts(spreadTicks = 1.0, tickSize = 0.0001, slippagePct = 0.01),
+        costs: ExecutionCosts = DEMO_COSTS,
         positionManagement: PositionManagement = PositionManagement(),
         riskPolicy: PaperRiskPolicy = PaperRiskPolicy(),
         startIndex: Int = 0,
         restored: PaperEngineSnapshot? = null,
         onSnapshot: ((PaperEngineSnapshot) -> Boolean)? = null,
+        openEnded: Boolean = false,
     ): PaperTradingEngine = PaperTradingEngine(
         strategy = strategy,
         candles = series.candles,
@@ -478,6 +479,7 @@ class AutonomousOrchestrator(
         dataIsSynthetic = series.isSynthetic,
         restored = restored,
         onSnapshot = onSnapshot,
+        openEnded = openEnded,
     )
 
     fun recordPaperSummary(summary: PaperSessionSummary?) {
@@ -543,6 +545,9 @@ class AutonomousOrchestrator(
     }
 
     companion object {
+        /** Cost assumption of the built-in demo instruments. */
+        val DEMO_COSTS = ExecutionCosts(spreadTicks = 1.0, tickSize = 0.0001, slippagePct = 0.01)
+
         fun defaultWfoConfig(): WalkForwardConfig = WalkForwardConfig(
             inSampleBars = 120,
             testBars = 40,

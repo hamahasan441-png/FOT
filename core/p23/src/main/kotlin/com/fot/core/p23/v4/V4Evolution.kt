@@ -251,10 +251,9 @@ object V4PromotionGateEvaluator {
 
         // 4. Realistic costs
         val cost = evidence.costs
-        val costSum = cost?.let { listOf(it.spreadTicks, it.commissionPerUnit, it.commissionPerTrade, it.slippagePct, it.swapPerBar).sum() } ?: 0.0
         when {
             !evidence.costsExplicit || cost == null -> add(V4PromotionGate.REALISTIC_COSTS, GateStatus.MISSING, "costs", "Realistic cost model not explicitly supplied. Costs are never assumed to pass.")
-            !costValid(cost) || costSum <= 0.0 -> add(V4PromotionGate.REALISTIC_COSTS, GateStatus.FAIL, "costs", "Cost model invalid or all-zero; require finite non-negative components with tickSize>0 and at least one non-zero cost.")
+            !costValid(cost) || !cost.isCostly -> add(V4PromotionGate.REALISTIC_COSTS, GateStatus.FAIL, "costs", "Cost model invalid or all-zero; require finite non-negative components with tickSize>0 and at least one non-zero cost.")
             else -> add(V4PromotionGate.REALISTIC_COSTS, GateStatus.PASS, "costs:${Hashing.sha256(cost.toString()).take(10)}", "Explicit non-zero cost model supplied; still model assumptions, not broker fills.")
         }
 
@@ -369,7 +368,7 @@ object V4PromotionGateEvaluator {
     }
 
     private fun costValid(c: ExecutionCosts): Boolean = listOf(
-        c.spreadTicks, c.tickSize, c.commissionPerUnit, c.commissionPerTrade, c.slippagePct, c.swapPerBar,
+        c.spreadTicks, c.tickSize, c.commissionPerUnit, c.commissionPerTrade, c.commissionPct, c.slippagePct, c.swapPerBar,
     ).all { it.isFinite() && it >= 0.0 } && c.tickSize > 0.0 && c.latencyBars >= 0
 }
 

@@ -8,7 +8,6 @@ import com.fot.core.autonomous.ai.RiskState
 import com.fot.core.autonomous.execution.BacktestLabEngine
 import com.fot.core.autonomous.execution.BacktestLabReport
 import com.fot.core.autonomous.execution.BacktestLabRequest
-import com.fot.core.autonomous.execution.ExecutionCosts
 import com.fot.core.autonomous.execution.MarketSeries
 import com.fot.core.autonomous.execution.RegimeClassifier
 import com.fot.core.autonomous.execution.SharedExecutionResult
@@ -599,6 +598,7 @@ class V4IntelligenceCoordinator(
                 commissionPerUnit = riskCosts?.commissionPerUnit, commissionPerTrade = riskCosts?.commissionPerTrade,
                 slippagePct = riskCosts?.slippagePct, swapPerBar = riskCosts?.swapPerBar,
                 latencyBars = riskCosts?.latencyBars, source = analysisRiskContext?.costModel?.source.orEmpty(),
+                commissionPct = riskCosts?.commissionPct ?: 0.0,
             ),
             riskLimits = mapOf(
                 "maxRiskPerTradePct" to policy.maxRiskPerTradePct, "maxDailyLossPct" to policy.maxDailyLossPct,
@@ -1334,13 +1334,7 @@ class V4IntelligenceCoordinator(
                 pointInTimeData = replayStep?.lookAheadGuard == true,
                 sampleSize = backtest?.metrics?.sampleSize ?: experimentMetrics.tradeCount,
                 costsExplicit = experimentSpecValidation.valid && experimentSpec.costModel.isComplete(),
-                costs = riskCosts?.let { c ->
-                    ExecutionCosts(
-                        spreadTicks = c.spreadTicks, tickSize = c.tickSize, commissionPerUnit = c.commissionPerUnit,
-                        commissionPerTrade = c.commissionPerTrade, slippagePct = c.slippagePct, swapPerBar = c.swapPerBar,
-                        latencyBars = c.latencyBars,
-                    )
-                },
+                costs = riskCosts,
                 walkForwardVerdict = null, pointInTimeOos = false, oosTradeCount = null, oosEvidencePassed = null,
                 maxDrawdownPct = experimentMetrics.maxDrawdownPct ?: backtest?.metrics?.maxDrawdownPct,
                 sensitivity = emptyList(), monteCarlo = null, critic = criticReport, riskAudit = riskAudit,

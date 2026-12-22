@@ -10,6 +10,10 @@ import com.fot.core.autonomous.execution.WalkForwardVerdict
 import com.fot.core.autonomous.observer.FeedStatus
 import com.fot.core.charts.template.TemplateOutcome
 import com.fot.core.charts.engine.ChartMode
+import com.fot.core.p23.agent.AgentSkills
+import com.fot.core.p23.agent.AgentToolCall
+import com.fot.core.p23.agent.ToolExecutionContext
+import com.fot.core.p23.agent.ToolResult
 import com.fot.feature.autonomous.AutonomousController
 import com.fot.feature.autonomous.QuantDestination
 import com.fot.feature.autonomous.QuantMode
@@ -37,6 +41,9 @@ class P22ControllerTest {
         val terminal = TerminalController(filesDir = dir, persist = persist)
         return terminal to AutonomousController(filesDir = dir, terminal = terminal, persist = persist)
     }
+
+    private fun tool(c: AutonomousController, agent: String, name: String, input: Map<String, String>): Map<String, String> =
+        (c.p23Facade.invokeTool(AgentToolCall(name, agent, input), ToolExecutionContext(AgentSkills.byId(agent)!!.permissions, enforceAgentAllowlist = true)) as ToolResult.Success).output
 
     @Test
     fun fourModesShareOneChartStateAndTenDestinationsAreSelectable() {
@@ -111,6 +118,12 @@ class P22ControllerTest {
         assertTrue(c.learningStore.allRecords().isNotEmpty())
         assertTrue(c.learningStore.allResults().isNotEmpty())
 
+        // The research role runs the same stored hypotheses, and its attempt is recorded too.
+        val byTool = tool(c, "quant_researcher", "EvaluateHypothesis", mapOf("hypothesisId" to queue[1].id))
+        assertEquals(c.experimentStore.all().last().experimentId, byTool["experimentId"])
+        assertEquals(queue[1].id, c.experimentStore.all().last().hypothesisId)
+        assertEquals(2, c.experimentStore.count())
+
         c.runAiRoles()
         val outputs = c.orchestrator.latestRoleOutputs
         assertEquals(23, outputs.size)
@@ -121,7 +134,7 @@ class P22ControllerTest {
 
         // Restart: experiments, learning records and hypotheses persist.
         val (_, restored) = pair(dir)
-        assertEquals(1, restored.experimentStore.all().size)
+        assertEquals(c.experimentStore.all().map { it.experimentId }, restored.experimentStore.all().map { it.experimentId })
         assertEquals(record.recordHash, restored.experimentStore.all().first().recordHash)
         assertEquals(11, restored.orchestrator.hypothesisQueue().size)
         assertTrue(restored.learningStore.allRecords().isNotEmpty())
@@ -183,6 +196,10 @@ class P22ControllerTest {
         assertNotNull(recommendation)
         assertTrue(recommendation!!.rows.isNotEmpty())
         assertTrue(c.orchestrator.latestTemplateEvaluations.all { it.lookAheadGuardForEvaluation() })
+        val shown = c.activeSeries()
+        val compared = tool(c, "strategy_researcher", "CompareTemplates", mapOf("symbol" to shown.symbol, "timeframe" to shown.timeframe.label))
+        assertEquals(c.orchestrator.latestTemplateEvaluations.maxOf { it.rankScore }.toString(),
+            compared.getValue("rows").substringAfter("score=").substringBefore(";"))
 
         c.generateDrafts()
         val drafts = c.templateOs.aiDrafts()

@@ -33,6 +33,8 @@ import com.fot.core.autonomous.observer.HigherTimeframeSeries
 import com.fot.core.autonomous.observer.TimeframeAggregator
 import com.fot.core.autonomous.orchestration.AutonomousOrchestrator
 import com.fot.core.autonomous.orchestration.CommandCenterSnapshot
+import com.fot.core.autonomous.paper.PaperBarStore
+import com.fot.core.autonomous.paper.PaperEngineSnapshot
 import com.fot.core.autonomous.paper.PaperRiskPolicy
 import com.fot.core.autonomous.paper.PaperTradingEngine
 import com.fot.core.autonomous.paper.PaperTradingStore
@@ -44,6 +46,10 @@ import com.fot.core.charts.engine.ChartMode
 import com.fot.core.charts.engine.ChartPaneState
 import com.fot.core.charts.template.TemplateOutcome
 import com.fot.core.fixtures.SyntheticFixtures
+import com.fot.core.marketdata.ProviderResult
+import com.fot.core.marketdata.SeriesKey
+import com.fot.core.model.AssetClass
+import com.fot.core.model.Candle
 import com.fot.core.model.InstrumentId
 import com.fot.core.model.Timeframe
 import com.fot.core.autonomous.execution.RegimeClassifier
@@ -57,6 +63,9 @@ import com.fot.core.p23.ai.RemoteCallResult
 import com.fot.core.p23.marketdata.CrossProviderComparison
 import com.fot.core.p23.marketdata.LegacyMarketDataBridge
 import com.fot.core.p23.marketdata.RoutedResult
+import com.fot.core.p23.marketdata.live.BinanceSpotProvider
+import com.fot.core.p23.marketdata.live.LiveSeriesId
+import com.fot.core.p23.marketdata.live.LiveSeriesState
 import com.fot.core.p23.quant.AdaptiveProfileConfig
 import com.fot.core.p23.quant.BacktestVariant
 import com.fot.core.p23.quant.FootprintSettingsLibrary
@@ -196,7 +205,7 @@ class AutonomousController(
         private set
 
     /** Live candles for the chart and the research roles. Off until the owner switches it on. */
-    val live: LiveFeedController = LiveFeedController(terminal, liveTransport, ::publish)
+    val live: LiveFeedController = LiveFeedController(terminal, liveTransport, ::publish, ::followPaper)
 
     private val archiveDir = File(filesDir, "archive-download")
     private val archiveCancelled = java.util.concurrent.atomic.AtomicBoolean(false)
@@ -320,6 +329,11 @@ class AutonomousController(
         }
         // V4 risk bridge reads only the active simulated paper session summary; missing session fails closed to UNKNOWN.
         facade.toolBackend.activePaperSummary = { paperEngine?.summary() }
+        facade.toolBackend.evaluateHypothesis = { id ->
+            val hypothesis = orchestrator.hypothesisQueue().firstOrNull { it.id == id } ?: error("No stored hypothesis has the ID '$id'.")
+            orchestrator.runHypothesis(hypothesis, activeSeries(), costs = chartCosts(), nowMs = nowMs())
+        }
+        facade.toolBackend.templateEvaluations = { orchestrator.latestTemplateEvaluations }
         facade.toolBackend.learningSummary = {
             "${learningStore.allRecords().size} learning record(s), ${learningStore.allResults().size} stored experiment result(s)."
         }
@@ -539,19 +553,30 @@ class AutonomousController(
 
     fun runHypothesis(hypothesisId: String) {
         val hypothesis = orchestrator.hypothesisQueue().firstOrNull { it.id == hypothesisId } ?: return
-        val outcome = orchestrator.runHypothesis(hypothesis, activeSeries(), nowMs = nowMs())
+        val outcome = orchestrator.runHypothesis(hypothesis, activeSeries(), costs = chartCosts(), nowMs = nowMs())
         val msg = "Experiment ${outcome.record.experimentId}: ${outcome.record.verdict}. ${outcome.record.summary.take(180)}"
         publish { message = msg; revision++ }
     }
 
     fun runResearchCycle(): LearningCycleOutcome {
-        val outcome = orchestrator.runResearchCycle(activeSeries(), nowMs = nowMs())
+        val outcome = orchestrator.runResearchCycle(activeSeries(), costs = chartCosts(), nowMs = nowMs())
         val msg = "Cycle ${outcome.cycleId}: ${outcome.outcome}. ${outcome.outcomeReason.take(200)}"
         publish { message = msg; revision++ }
         return outcome
     }
 
     // ------------------------------------------------------------------ backtest lab / WFO
+
+    /** What a simulated trade on the chart costs. A live instrument pays the fee and the price step of its exchange. */
+    private fun chartCosts(): ExecutionCosts =
+        activeLiveSeries()?.let { BinanceSpotProvider.assumedCosts(it.instrument) } ?: AutonomousOrchestrator.DEMO_COSTS
+
+    private fun runCosts(source: DatasetSource?): ExecutionCosts = when {
+        source == null && terminal.isLive() -> chartCosts()
+        source is DatasetSource.Catalog && datasetCatalog?.get(source.datasetId)?.assetClass == AssetClass.CRYPTO ->
+            ExecutionCosts(commissionPct = BinanceSpotProvider.ASSUMED_FEE_PCT)
+        else -> ExecutionCosts()
+    }
 
     fun runBacktest() {
         val source = selectedDataset
@@ -563,8 +588,8 @@ class AutonomousController(
         // The shared chart path keeps its pre-H02 request (the engine derives provenance itself), so
         // chart-series runs keep their config hashes; a picked dataset carries its resolved provenance.
         fun request(strategy: com.fot.core.strategy.model.StrategyDefinition): BacktestLabRequest =
-            if (source == null) BacktestLabRequest(strategy = strategy, series = dataset.series, generatedAtEpochMs = now)
-            else BacktestLabRequest.on(dataset, strategy, now)
+            (if (source == null) BacktestLabRequest(strategy = strategy, series = dataset.series, generatedAtEpochMs = now)
+            else BacktestLabRequest.on(dataset, strategy, now)).copy(costs = runCosts(source))
         val report = BacktestLabEngine.run(request(base))
         val comparison = BacktestLabEngine.compare(
             listOf(
@@ -594,6 +619,7 @@ class AutonomousController(
                 ),
                 series = dataset.series,
                 config = AutonomousOrchestrator.defaultWfoConfig(),
+                costs = runCosts(source),
                 generatedAtEpochMs = nowMs(),
                 provenance = if (source == null) null else dataset.provenance,
             ),
@@ -1143,10 +1169,73 @@ class AutonomousController(
         return id to version
     }
 
-    fun startOrLoadPaperSession() {
+    /** Paper actions come from the screen and, on live candles, from the feed. One at a time. */
+    private val paperLock = Any()
+    /** The session as the paper actions see it; [paperEngine] shows the same one on the screen. */
+    @Volatile private var paperSession: PaperTradingEngine? = null
+    /** The live series the session follows, or null for a session on a fixed set of bars. */
+    @Volatile private var paperFollows: LiveSeriesId? = null
+    private val paperBars = PaperBarStore(if (persist) File(dir, "paper_bars") else null)
+    private val paperWorker by lazy {
+        java.util.concurrent.Executors.newSingleThreadExecutor { task -> Thread(task, "fot-paper").apply { isDaemon = true } }
+    }
+    private val paperContinued = HashSet<LiveSeriesId>()
+    /** The last thing said about new candles, so that a problem is not repeated every minute. */
+    private var paperNote: String? = null
+
+    private fun paperBarKey(id: LiveSeriesId) = SeriesKey(BinanceSpotProvider.FEED_ID, id.instrument.id, id.timeframe)
+
+    /** The live series of the active pane, or null when it shows demo data. */
+    private fun activeLiveSeries(): LiveSeriesId? {
+        val pane = terminal.state.activePane()
+        if (!terminal.isLive(pane)) return null
+        return terminal.instruments.firstOrNull { it.id.value == pane.instrumentId }?.let { LiveSeriesId(it, pane.timeframe()) }
+    }
+
+    private fun say(text: String) = publish { message = text; revision++ }
+
+    /** Why no paper session can start on [series] now, or null. */
+    private fun paperObstacle(series: MarketSeries, live: LiveSeriesId?): String? = when {
+        // A live chart can still be empty.
+        series.candles.isEmpty() -> "There are no finished candles for ${series.symbol} ${series.timeframe.label} yet. No paper session was started."
+        live != null && terminal.state.replayIndex != null -> "Leave the replay first. A paper session on live candles starts now, not in the past."
+        else -> null
+    }
+
+    private fun newPaperEngine(series: MarketSeries, live: LiveSeriesId?, store: PaperTradingStore, restored: PaperEngineSnapshot? = null): PaperTradingEngine {
+        val template = activeTemplateIdentity()
+        return orchestrator.createPaperEngine(
+            strategy = ResearchStrategyFactory.baseTrend(),
+            series = series,
+            templateId = restored?.templateId ?: template.first,
+            templateVersion = restored?.templateVersion ?: template.second,
+            costs = live?.let { BinanceSpotProvider.assumedCosts(it.instrument) } ?: AutonomousOrchestrator.DEMO_COSTS,
+            riskPolicy = PaperRiskPolicy.migrate(restored?.riskPolicy, PaperRiskPolicy()).policy,
+            // On live candles the known bars only warm the indicators up. The first bar traded is the next one.
+            startIndex = restored?.startIndex ?: if (live == null) 0 else series.candles.size,
+            restored = restored,
+            onSnapshot = { snapshot -> store.save(snapshot) },
+            openEnded = live != null,
+        )
+    }
+
+    private fun usePaperEngine(engine: PaperTradingEngine, live: LiveSeriesId?, store: PaperTradingStore, text: String) {
+        paperSession = engine
+        paperFollows = live
+        orchestrator.recordPaperSummary(engine.summary())
+        publish {
+            activePaperStore = store
+            paperEngine = engine
+            message = text
+            revision++
+        }
+    }
+
+    fun startOrLoadPaperSession() = synchronized(paperLock) {
         val series = activeSeries()
-        if (!hasBarsForPaper(series)) return
-        val current = paperEngine
+        val live = activeLiveSeries()
+        paperObstacle(series, live)?.let { say(it); return }
+        val current = paperSession
         var switchedFrom: String? = null
         if (current != null) {
             val currentSnap = current.snapshot()
@@ -1158,10 +1247,7 @@ class AutonomousController(
             val oldStore = activePaperStore
             if (oldStore != null && !oldStore.save(currentSnap)) {
                 val warning = oldStore.lastPersistWarning ?: "previous simulated paper session snapshot could not be saved"
-                publish {
-                    message = "Paper session switch failed: previous ${currentSnap.symbol} ${currentSnap.timeframeLabel} session could not be saved. $warning"
-                    revision++
-                }
+                say("Paper session switch failed: previous ${currentSnap.symbol} ${currentSnap.timeframeLabel} session could not be saved. $warning")
                 return
             }
             switchedFrom = "${currentSnap.symbol} ${currentSnap.timeframeLabel}"
@@ -1174,117 +1260,148 @@ class AutonomousController(
             it.symbol == series.symbol && it.timeframeLabel == series.timeframe.label
         }
         val mismatch = loaded.snapshot != null && restored == null
-        val activeTemplate = activeTemplateIdentity()
-        val engineTemplateId = restored?.templateId ?: activeTemplate.first
-        val engineTemplateVersion = restored?.templateVersion ?: activeTemplate.second
-        val migratedPolicy = PaperRiskPolicy.migrate(restored?.riskPolicy, PaperRiskPolicy()).policy
-        val engine = orchestrator.createPaperEngine(
-            strategy = ResearchStrategyFactory.baseTrend(),
-            series = series,
-            templateId = engineTemplateId,
-            templateVersion = engineTemplateVersion,
-            riskPolicy = migratedPolicy,
-            restored = restored,
-            onSnapshot = { snapshot -> archiveStore.save(snapshot) },
-        )
-        orchestrator.recordPaperSummary(engine.summary())
-        val warning = loaded.warning
+        val ownBars = if (live != null && restored != null) paperBars.bars(paperBarKey(live)) else emptyList()
+        var engine = newPaperEngine(if (ownBars.isEmpty()) series else series.copy(candles = ownBars), live, archiveStore, restored)
         val restoreWarning = engine.warnings.lastOrNull()
+        var follow = ""
+        if (live != null) {
+            if (restored == null || engine.restoreRejected) {
+                val start = series.copy(candles = series.candles.takeLast(PAPER_WARM_UP_BARS))
+                engine = newPaperEngine(start, live, archiveStore)
+                follow = if (saveLiveStart(engine, live, archiveStore, start.candles)) " It follows the live candles and trades from the next one on."
+                else " It follows the live candles, but it could not be saved and will not survive a restart."
+            } else {
+                follow = feedPaper(engine, live, series.candles)?.let { " $it" }.orEmpty()
+            }
+        }
+        val warning = loaded.warning
         val baseMessage = when {
             warning != null -> "Paper session load warning: $warning. Started a fresh simulated session."
             restoreWarning != null -> "Paper session load warning: $restoreWarning"
             mismatch -> "Saved paper session was for ${loaded.snapshot!!.symbol} ${loaded.snapshot!!.timeframeLabel}, not ${series.symbol} ${series.timeframe.label}; it was preserved and a fresh simulated session was started."
             restored != null -> "Restored simulated paper session at bar ${restored.nextBarIndex} (${restored.symbol} ${series.timeframe.label})."
             else -> "No saved paper session for ${series.symbol} ${series.timeframe.label}; saved sessions are not overwritten. Started a fresh simulated paper session. No real orders are sent."
+        } + follow
+        usePaperEngine(engine, live, archiveStore, switchedFrom?.let { "Switched from $it. $baseMessage" } ?: baseMessage)
+    }
+
+    private fun saveLiveStart(engine: PaperTradingEngine, live: LiveSeriesId, store: PaperTradingStore, bars: List<Candle>): Boolean =
+        store.save(engine.snapshot()) && paperBars.replace(paperBarKey(live), bars)
+
+    /**
+     * Gives a live session the finished bars it does not have yet and processes them in order.
+     * [shown] are the bars of the feed; when they start too late, the bars between are requested.
+     * Returns what the owner should know, or null.
+     */
+    private fun feedPaper(engine: PaperTradingEngine, live: LiveSeriesId, shown: List<Candle>): String? {
+        val next = engine.lastBarTimeMs + live.timeframe.minutes * 60_000L
+        var fresh = shown.filter { it.openTimeEpochMs >= next }
+        if (fresh.isEmpty()) return null
+        val room = PaperBarStore.MAX_BARS - engine.barCount
+        val full = "The session has reached its limit of ${PaperBarStore.MAX_BARS} candles and takes no new ones. Reset it to start a new session."
+        if (fresh.first().openTimeEpochMs != next) {
+            fresh = when (val got = this.live.barsSince(live, next, maxOf(room, 0))) {
+                is ProviderResult.Success -> got.value
+                is ProviderResult.Failure -> return if (got.code == BinanceSpotProvider.TOO_MANY_BARS) full else "Candles are missing since the session was saved: ${got.message}"
+            }
         }
-        val msg = switchedFrom?.let { "Switched from $it. $baseMessage" } ?: baseMessage
-        publish {
-            activePaperStore = archiveStore
-            paperEngine = engine
-            message = msg
-            revision++
+        if (fresh.size > room) return full
+        val saved = paperBars.add(paperBarKey(live), engine.append(fresh))
+        val processed = engine.runToEnd()
+        return when {
+            !saved -> "The new candles could not be saved, so the session cannot go on after a restart."
+            engine.paused -> null
+            else -> "Processed $processed new candle(s)."
         }
     }
 
-    fun paperStep() {
-        val engine = paperEngine ?: return
+    /** New live candles: the session on this series goes on, also one that was saved before a restart. */
+    private fun followPaper(states: List<LiveSeriesState>) {
+        for (state in states) {
+            if (state.snapshot.candles.isEmpty()) continue
+            when {
+                paperFollows == state.id -> paperWorker.execute { continuePaper(state) }
+                paperSession == null && activeLiveSeries() == state.id && terminal.state.replayIndex == null && paperContinued.add(state.id) -> paperWorker.execute {
+                    val saved = paperStoreFor(state.id.instrument.id.value, state.id.timeframe.label).load().snapshot
+                    if (saved != null && !saved.dataIsSynthetic && !saved.paused && paperSession == null) startOrLoadPaperSession()
+                }
+            }
+        }
+    }
+
+    private fun continuePaper(state: LiveSeriesState) = synchronized(paperLock) {
+        val engine = paperSession ?: return
+        if (paperFollows != state.id) return
+        val before = engine.nextBarIndex
+        val text = runCatching { feedPaper(engine, state.id, state.snapshot.candles) }
+            .getOrElse { "Paper trading could not use the new candles: ${it.message ?: it.javaClass.simpleName}" }
+        val processed = engine.nextBarIndex != before
+        if (processed) orchestrator.recordPaperSummary(engine.summary())
+        val said = text == paperNote && !processed
+        paperNote = text
+        if (text != null && !said) publish { message = appendPaperSaveWarning("${state.id.instrument.symbol} paper session: $text", engine); revision++ }
+    }
+
+    fun paperStep() = synchronized(paperLock) {
+        val engine = paperSession ?: return
         val step = engine.stepNext()
         orchestrator.recordPaperSummary(engine.summary())
-        val base = step?.message ?: if (engine.paused) "Paper trading is paused by user." else "No more bars to process."
-        val msg = appendPaperSaveWarning(base, engine)
-        publish { message = msg; revision++ }
+        val base = step?.message ?: when {
+            engine.paused -> "Paper trading is paused by user."
+            paperFollows != null -> "Every finished candle is processed. The session waits for the next one."
+            else -> "No more bars to process."
+        }
+        say(appendPaperSaveWarning(base, engine))
     }
 
-    fun paperRunToEnd() {
-        val engine = paperEngine ?: return
+    fun paperRunToEnd() = synchronized(paperLock) {
+        val engine = paperSession ?: return
         val processed = engine.runToEnd(maxBars = 2_000)
         val summary = engine.summary()
         orchestrator.recordPaperSummary(summary)
-        val base = "Processed $processed simulated bar(s). Equity=${"%.2f".format(summary.equity)}. Simulated only."
-        val msg = appendPaperSaveWarning(base, engine)
-        publish { message = msg; revision++ }
+        say(appendPaperSaveWarning("Processed $processed simulated bar(s). Equity=${"%.2f".format(summary.equity)}. Simulated only.", engine))
     }
 
-    fun paperPause() {
-        val engine = paperEngine ?: return
+    fun paperPause() = synchronized(paperLock) {
+        val engine = paperSession ?: return
         engine.pause()
         orchestrator.recordPaperSummary(engine.summary())
-        val msg = appendPaperSaveWarning("Autonomous paper trading paused by user. No bars are processed while paused.", engine)
-        publish { message = msg; revision++ }
+        say(appendPaperSaveWarning("Autonomous paper trading paused by user. No bars are processed while paused.", engine))
     }
 
-    fun paperResume() {
-        val engine = paperEngine ?: return
+    fun paperResume() = synchronized(paperLock) {
+        val engine = paperSession ?: return
         engine.resume()
+        // A live session goes on by itself, so it first processes what came in during the pause.
+        val processed = if (paperFollows != null) engine.runToEnd() else 0
         orchestrator.recordPaperSummary(engine.summary())
-        val msg = appendPaperSaveWarning("Autonomous paper trading resumed by user.", engine)
-        publish { message = msg; revision++ }
+        val caughtUp = if (processed > 0) " Processed $processed candle(s) that came in meanwhile." else ""
+        say(appendPaperSaveWarning("Autonomous paper trading resumed by user.$caughtUp", engine))
     }
 
-    fun paperCancelPending() {
-        val engine = paperEngine ?: return
+    fun paperCancelPending() = synchronized(paperLock) {
+        val engine = paperSession ?: return
         val cancelled = engine.cancelPendingEntry()
         orchestrator.recordPaperSummary(engine.summary())
         val base = if (cancelled != null) "Cancelled pending simulated entry ${cancelled.id}." else "No pending simulated entry to cancel."
-        val msg = appendPaperSaveWarning(base, engine)
-        publish { message = msg; revision++ }
+        say(appendPaperSaveWarning(base, engine))
     }
 
-    /** A live chart can still be empty. A paper session needs bars to start on. */
-    private fun hasBarsForPaper(series: MarketSeries): Boolean {
-        if (series.candles.isNotEmpty()) return true
-        publish { message = "There are no finished candles for ${series.symbol} ${series.timeframe.label} yet. No paper session was started."; revision++ }
-        return false
-    }
-
-    fun paperReset() {
-        val series = activeSeries()
-        if (!hasBarsForPaper(series)) return
+    fun paperReset() = synchronized(paperLock) {
+        val shown = activeSeries()
+        val live = activeLiveSeries()
+        paperObstacle(shown, live)?.let { say(it); return }
+        val series = if (live == null) shown else shown.copy(candles = shown.candles.takeLast(PAPER_WARM_UP_BARS))
         val archiveStore = paperStoreFor(series.symbol, series.timeframe.label)
-        val activeTemplate = activeTemplateIdentity()
-        val fresh = orchestrator.createPaperEngine(
-            strategy = ResearchStrategyFactory.baseTrend(),
-            series = series,
-            templateId = activeTemplate.first,
-            templateVersion = activeTemplate.second,
-            riskPolicy = PaperRiskPolicy(),
-            onSnapshot = { snapshot -> archiveStore.save(snapshot) },
-        )
+        val fresh = newPaperEngine(series, live, archiveStore)
         if (!archiveStore.save(fresh.snapshot())) {
             val warning = archiveStore.lastPersistWarning ?: "paper session snapshot could not be saved"
-            publish {
-                message = "Paper session reset failed: $warning Prior simulated session and persisted file were not overwritten."
-                revision++
-            }
+            say("Paper session reset failed: $warning Prior simulated session and persisted file were not overwritten.")
             return
         }
-        orchestrator.recordPaperSummary(fresh.summary())
-        publish {
-            activePaperStore = archiveStore
-            paperEngine = fresh
-            message = "Reset simulated paper session. All prior simulated records were cleared for this session."
-            revision++
-        }
+        val barsLost = live != null && !paperBars.replace(paperBarKey(live), series.candles)
+        val warning = if (barsLost) " Its candles could not be saved, so it will not survive a restart." else ""
+        usePaperEngine(fresh, live, archiveStore, "Reset simulated paper session. All prior simulated records were cleared for this session.$warning")
     }
 
     fun recordPaperToLearning() {
@@ -1295,16 +1412,19 @@ class AutonomousController(
             publish { message = "No closed simulated paper trades to record yet."; revision++ }
             return
         }
-        val timeframeLabel = engine.snapshot().timeframeLabel
+        val session = engine.snapshot()
+        val timeframeLabel = session.timeframeLabel
+        val data = if (session.dataIsSynthetic) "Synthetic deterministic OHLC data only; no live market data or broker execution."
+        else "Finished candles of ${session.feedLabel}; the fills are simulated and no order reached an exchange."
         val resultId = "paper-${summary.symbol}-$timeframeLabel-${closed.size}-${summary.nextBarIndex}"
         val result = learningStore.recordPaperResult(
             resultId = resultId,
             title = "Simulated paper-forward session ${summary.symbol} $timeframeLabel",
-            whatWasLearned = "Simulated paper session processed ${summary.nextBarIndex - 1} bars with ${closed.size} closed trade(s), netPnl=${"%.2f".format(summary.realizedPnl)}, expectancyR=${summary.expectancyR?.let { "%.3f".format(it) } ?: "n/a"}, winRate=${summary.winRatePct?.let { "%.1f%%".format(it) } ?: "n/a"}. Synthetic simulation only.",
+            whatWasLearned = "Simulated paper session processed ${session.nextBarIndex - session.startIndex} bars with ${closed.size} closed trade(s), netPnl=${"%.2f".format(summary.realizedPnl)}, expectancyR=${summary.expectancyR?.let { "%.3f".format(it) } ?: "n/a"}, winRate=${summary.winRatePct?.let { "%.1f%%".format(it) } ?: "n/a"}. Simulation only.",
             paperTradeIds = closed.map { it.trade.id },
             paperJournalRefs = engine.journalSnapshot().map { it.id },
             whatRemainsUncertain = listOf(
-                "Synthetic deterministic OHLC data only; no live market data or broker execution.",
+                data,
                 "Paper-forward results are not proof of future performance and never promote a strategy automatically.",
             ),
             nowMs = nowMs(),
@@ -1434,7 +1554,7 @@ class AutonomousController(
             val report = BoundedStrategyOptimizer.run(
                 dataset = v3ResearchDataset(),
                 approvedRanges = listOf(ApprovedParameterRange("valueAreaPct", 68.0, 72.0, 2.0)),
-                costs = ExecutionCosts(spreadTicks = 1.0, tickSize = 0.0001, commissionPerUnit = 0.0, commissionPerTrade = 0.0, slippagePct = 0.01, swapPerBar = 0.0, latencyBars = 0),
+                costs = chartCosts(),
                 budget = BoundedOptimizationBudget(maxEvaluations = 2, maxGridCandidates = 2, maxBars = 240, timeoutMs = 20_000L),
                 nowMs = nowMs,
             )
@@ -1884,6 +2004,9 @@ class AutonomousController(
     companion object {
         /** Seeded synthetic demo offered by the dataset picker; reproducible regardless of chart state. */
         val SYNTHETIC_DEMO: DatasetSource.Synthetic = DatasetSource.Synthetic(seed = 42L, label = "Synthetic demo")
+
+        /** Bars before the first traded one of a live paper session, for the indicators. */
+        private const val PAPER_WARM_UP_BARS = 500
     }
 
 }

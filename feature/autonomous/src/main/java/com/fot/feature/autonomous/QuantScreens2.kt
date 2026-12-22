@@ -293,7 +293,9 @@ internal fun PaperTradingDestination(controller: AutonomousController, runAction
         title = "Autonomous Paper Trading (Simulated Only)",
         subtitle = "No real-money execution and no brokerage order submission. The user can pause autonomous paper trading at any time.",) {
         FotNoticeStrip(
-            text = "SIMULATED PAPER TRADING ONLY. Orders, fills, P&L and equity are simulated on synthetic data. UNKNOWN risk is never treated as PASS.",
+            text = "SIMULATED PAPER TRADING ONLY. Orders, fills, P&L and equity are simulated" +
+                (if (engine?.dataIsSynthetic == false) " on real candles, with assumed costs" else " on synthetic data") +
+                ". UNKNOWN risk is never treated as PASS.",
             tone = FotTone.WARNING,
             modifier = Modifier.testTag("quant_paper_notice"),
         )
@@ -329,7 +331,7 @@ private fun PaperSessionBody(engine: PaperTradingEngine, revision: Int) {
     FotKeyValueRow("Status", if (summary.paused) "PAUSED BY USER" else "RUNNING (simulated)", valueColor = if (summary.paused) colors.warning else colors.positive)
     FotKeyValueRow("Symbol / timeframe", "${summary.symbol} · ${snapshot.timeframeLabel}")
     FotKeyValueRow("Strategy / template", "${summary.strategyId} v${summary.strategyVersion} · ${summary.templateId}@${summary.templateVersion}")
-    FotKeyValueRow("Progress", "bar ${summary.nextBarIndex} / ${summary.totalBars}")
+    FotKeyValueRow("Progress", "bar ${summary.nextBarIndex} / ${summary.totalBars}" + if (engine.caughtUp && !snapshot.dataIsSynthetic) " · waits for the next candle" else "")
     FotKeyValueRow("Equity / balance", "${fmt(summary.equity)} / ${fmt(summary.balance)}")
     FotKeyValueRow("Realized / unrealized P&L", "${fmt(summary.realizedPnl)} / ${fmt(summary.unrealizedPnl)}")
     FotKeyValueRow("Equity return", fmtPct(summary.equityReturnPct))

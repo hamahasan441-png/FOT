@@ -33,7 +33,7 @@ class CostModelParityTest {
     fun roundTripCommissionMatchesLegacyEngine() {
         for (m in models) for (qty in listOf(0.0, 1.0, 12.5, 1_000.0)) {
             val canonical = m.toExecutionCosts()
-            assertEquals(2.0 * m.commissionPerTrade, canonical.commission(qty) * 2.0, 0.0)
+            assertEquals(2.0 * m.commissionPerTrade, canonical.commission(qty, 100.0) * 2.0, 0.0)
         }
     }
 
@@ -43,6 +43,7 @@ class CostModelParityTest {
         assertEquals(0.0, c.spreadTicks, 0.0)
         assertEquals(0.0, c.commissionPerUnit, 0.0)
         assertEquals(0.0, c.swapPerBar, 0.0)
+        assertEquals(0.0, c.commissionPct, 0.0)
         assertEquals(0, c.latencyBars)
     }
 

@@ -8,7 +8,10 @@ import com.fot.core.autonomous.execution.BacktestLabReport
 import com.fot.core.autonomous.execution.BacktestLabRequest
 import com.fot.core.autonomous.execution.ExecutionCosts
 import com.fot.core.autonomous.execution.MarketSeries
+import com.fot.core.autonomous.research.CriterionCheck
+import com.fot.core.autonomous.research.ExperimentRunOutcome
 import com.fot.core.autonomous.research.ResearchStrategyFactory
+import com.fot.core.autonomous.template.TemplateEvaluation
 import com.fot.core.common.Secret
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import com.fot.core.indicators.IndicatorRegistry
@@ -108,6 +111,10 @@ class P23ToolBackend {
     var paperTradingEnabled: () -> Boolean = { true }
     /** First time that research on a catalog dataset must not read; null when that cannot be checked. */
     var developmentLimit: (String) -> Long? = { Long.MAX_VALUE }
+    /** Runs a stored hypothesis on the visible series and records the attempt; null when no hypothesis store is connected. */
+    var evaluateHypothesis: ((String) -> ExperimentRunOutcome)? = null
+    /** Template evaluations that were run earlier. Reading them runs nothing. */
+    var templateEvaluations: () -> List<TemplateEvaluation> = { emptyList() }
     /** Active simulated paper session summary, when one is loaded. V4 dynamic risk context uses it instead of default flat account fields. */
     var activePaperSummary: () -> com.fot.core.autonomous.paper.PaperSessionSummary? = { null }
     /** Explicit risk-context provider. Default is the canonical SIMULATION_MODEL; tests/services may inject another provider. */
@@ -260,6 +267,8 @@ class P23Facade(
             "InspectLearningHistory" -> mapOf("summary" to toolBackend.learningSummary())
             in MarketReadTools.names -> MarketReadTools(toolBackend.currentSeries() ?: error("No active chart series is available."), nowMs(),
                 toolBackend.developmentLimit).run(call)
+            "EvaluateHypothesis" -> evaluateHypothesis(call.input.getValue("hypothesisId"))
+            "CompareTemplates" -> compareTemplates(call.input.getValue("symbol"), call.input.getValue("timeframe"))
             "FindFactors" -> MarketReadTools.findFactors(call.input)
             "RequestPaperEntry" -> {
                 val symbol = call.input["symbol"] ?: error("symbol is required")
@@ -340,6 +349,26 @@ class P23Facade(
             "GetAvailableIndicators" -> mapOf("indicators" to IndicatorRegistry.ids().joinToString(","))
             else -> error("Tool ${call.toolName} has no configured executor in this runtime (external service or research worker not configured).")
         }
+    }
+
+    private fun evaluateHypothesis(id: String): Map<String, String> {
+        val run = toolBackend.evaluateHypothesis ?: error("No hypothesis store is connected.")
+        val outcome = (ToolExecutionScope.current() ?: error("A hypothesis run needs an active tool execution scope.")).mutate { run(id) }
+        val r = outcome.result
+        fun checks(list: List<CriterionCheck>) = list.joinToString("\n") { "${if (it.passed) "PASS" else "FAIL"} ${it.criterion}: ${it.evidence}".take(300) }.ifBlank { "none" }
+        return mapOf("hypothesisId" to r.hypothesisId, "experimentId" to r.experimentId, "verdict" to r.verdict, "summary" to r.summary.take(600),
+            "acceptance" to checks(r.acceptanceChecks), "rejection" to checks(r.rejectionChecks),
+            "alreadyRecorded" to outcome.wasAlreadyRecorded.toString(), "synthetic" to r.syntheticResearchOnly.toString(),
+            "limitations" to r.limitations.joinToString("; ").take(600), "reproducibleRef" to r.reproducibleExperimentRef)
+    }
+
+    private fun compareTemplates(symbol: String, timeframe: String): Map<String, String> {
+        val rows = toolBackend.templateEvaluations().filter { it.symbol.equals(symbol, true) && it.timeframeLabel == timeframe }
+            .associateBy { it.templateId }.values.sortedByDescending { it.rankScore }
+        if (rows.isEmpty()) return mapOf("status" to "NO_EVALUATION", "detail" to "No template was evaluated on $symbol $timeframe yet.")
+        return mapOf("status" to "OK", "templates" to rows.size.toString(), "evaluatedAtMs" to rows.maxOf { it.generatedAtEpochMs }.toString(),
+            "rows" to rows.take(20).joinToString("\n") { "${it.templateId}: score=${it.rankScore}; ${it.recommendation}; walk-forward ${it.walkForwardVerdict}; readability=${it.readabilityScore}" },
+            "note" to TemplateEvaluation.EVALUATION_LIMITATIONS.first())
     }
 
     /** Only public tool entry point: every call passes registry validation, permissions, allowlist, limits, timeout and audit. */

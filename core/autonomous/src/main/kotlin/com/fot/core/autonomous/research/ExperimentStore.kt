@@ -140,12 +140,12 @@ class ImmutableExperimentStore(
         }
     }
 
-    fun all(): List<ExperimentRecord> = records.values.toList()
-    fun find(id: String): ExperimentRecord? = records[id]
-    fun count(): Int = records.size
+    @Synchronized fun all(): List<ExperimentRecord> = records.values.toList()
+    @Synchronized fun find(id: String): ExperimentRecord? = records[id]
+    @Synchronized fun count(): Int = records.size
 
     /** Appends a new record. Duplicate ids are refused and the existing immutable record is returned. */
-    fun append(record: ExperimentRecord): ExperimentAppendResult {
+    @Synchronized fun append(record: ExperimentRecord): ExperimentAppendResult {
         if (record.experimentId.isBlank() || record.hypothesisId.isBlank()) {
             return ExperimentAppendResult.Rejected("Experiment id and hypothesis id are required")
         }
@@ -172,7 +172,7 @@ class ImmutableExperimentStore(
 
     fun verify(record: ExperimentRecord): Boolean = verifyRecordHash(record)
 
-    fun verifyAll(): Boolean = records.values.all { verifyRecordHash(it) }
+    @Synchronized fun verifyAll(): Boolean = records.values.all { verifyRecordHash(it) }
 
     private fun persist(): Boolean {
         val s = store ?: return true

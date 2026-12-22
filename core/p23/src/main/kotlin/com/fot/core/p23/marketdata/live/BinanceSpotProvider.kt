@@ -1,5 +1,6 @@
 package com.fot.core.p23.marketdata.live
 
+import com.fot.core.autonomous.execution.ExecutionCosts
 import com.fot.core.marketdata.DataSourceKind
 import com.fot.core.marketdata.FeedIdentity
 import com.fot.core.marketdata.HistoryRequest
@@ -12,6 +13,7 @@ import com.fot.core.model.AssetClass
 import com.fot.core.model.Candle
 import com.fot.core.model.Instrument
 import com.fot.core.model.InstrumentId
+import com.fot.core.model.Timeframe
 import com.fot.core.p23.marketdata.fetch.BinanceArchive
 import com.fot.core.p23.marketdata.fetch.DownloadTransport
 import com.fot.core.p23.marketdata.fetch.FeedRetryPolicy
@@ -139,6 +141,24 @@ class BinanceSpotProvider(
         }
     }
 
+    /** Every finished bar from [sinceMs] on, oldest first, or a failure when there are more than [maxBars]. */
+    fun barsSince(instrument: Instrument, timeframe: Timeframe, sinceMs: Long, maxBars: Int): ProviderResult<List<Candle>> {
+        if (clockOffsetMs == null) (syncClock() as? ProviderResult.Failure)?.let { return it }
+        val out = ArrayList<Candle>()
+        var from = sinceMs
+        while (true) {
+            val page = when (val got = bars(HistoryRequest(instrument, timeframe, limit = MAX_LIMIT, sinceEpochMs = from))) {
+                is ProviderResult.Failure -> return got
+                is ProviderResult.Success -> got.value
+            }
+            out += page.closed
+            if (out.size > maxBars) return ProviderResult.Failure(TOO_MANY_BARS, "More than $maxBars candles are missing.")
+            // The running bar, or nothing at all, is the end of what there is.
+            if (page.open != null || page.closed.isEmpty()) return ProviderResult.Success(out)
+            from = page.closed.last().openTimeEpochMs + timeframe.minutes * 60_000L
+        }
+    }
+
     override fun loadHistory(request: HistoryRequest): ProviderResult<List<Candle>> = when (val got = bars(request)) {
         is ProviderResult.Failure -> got
         is ProviderResult.Success -> ProviderResult.Success(got.value.closed)
@@ -219,6 +239,7 @@ class BinanceSpotProvider(
         const val NETWORK_ERROR = "NETWORK_ERROR"
         const val RATE_LIMITED = "RATE_LIMITED"
         const val NOT_OFFERED = "NOT_OFFERED"
+        const val TOO_MANY_BARS = "TOO_MANY_BARS"
         const val MAX_LIMIT = 1_000
         const val SYMBOL_HELP = "Use the exchange symbol in capital letters without separators, for example BTCUSDT."
 
@@ -232,6 +253,13 @@ class BinanceSpotProvider(
         const val SETTLE_MS = 1_000L
 
         val SYMBOL = Regex("[A-Z0-9]{2,20}")
+
+        /** The regular spot fee before any discount, in percent of the traded value of each fill. */
+        const val ASSUMED_FEE_PCT = 0.1
+
+        /** What a trade is assumed to cost: the fee, a spread of one price step and 0.02 % slippage. Not observed fills. */
+        fun assumedCosts(instrument: Instrument) =
+            ExecutionCosts(spreadTicks = 1.0, tickSize = instrument.tickSize, slippagePct = 0.02, commissionPct = ASSUMED_FEE_PCT)
 
         val IDENTITY = FeedIdentity(
             feedId = FEED_ID,

@@ -493,8 +493,7 @@ class ContinuousLearningPipeline(
         // 10. Independent ADVERSARIAL CRITIC review.
         val degradation = if (fullExp != null && oosExp != null) fullExp - oosExp else null
         val overfitWarning = !wfSupported || (degradation != null && degradation > 0.10)
-        val costsModelled = context.costs.spreadTicks > 0.0 || context.costs.slippagePct > 0.0 ||
-            context.costs.commissionPerTrade > 0.0 || context.costs.commissionPerUnit > 0.0 || context.costs.swapPerBar > 0.0
+        val costsModelled = context.costs.isCostly
         val proposal = CriticProposal(
             proposalId = "learn-${cycleId}-${candidate.id.replace('.', '-')}",
             subject = "Candidate ${candidate.id} v${candidate.version} from hypothesis ${derivedHypothesis.id}",

@@ -25,7 +25,7 @@
         }
     },
     "licenceCap": "T4_BACKTEST_RESULT",
-    "summary": "Hypothesis hyp-stop-loss-model-expectancy-v1 (\"Does a wider ATR stop-loss model improve expectancy?\") on EURUSD 1H · fot-r04-fixture · ds-ff2eee73e2def098ff866103aeab8d9e · licence PUBLIC_TERMS · fp fp2:3f245a17601e · SYNTHETIC. All 15 steps recorded. Full period: 28 trades. Walk-forward: INCONCLUSIVE. 2 of 10 verdicts PASS. Finding held at T4_BACKTEST_RESULT (capped at T4_BACKTEST_RESULT). Simulated research only; no promotion; no statistic here is a probability of profit.",
+    "summary": "Hypothesis hyp-stop-loss-model-expectancy-v1 (\"Does a wider ATR stop-loss model improve expectancy?\") on EURUSD 1H · fot-r04-fixture · ds-ff2eee73e2def098ff866103aeab8d9e · licence PUBLIC_TERMS · fp fp2:3f245a17601e · SYNTHETIC. All 15 steps recorded. Full period: 28 trades. Walk-forward: INCONCLUSIVE. 1 of 10 verdicts PASS. Finding held at T4_BACKTEST_RESULT (capped at T4_BACKTEST_RESULT). Simulated research only; no promotion; no statistic here is a probability of profit.",
     "steps": [
         {
             "step": 1,
@@ -76,10 +76,10 @@
                 "lab_b23a4926964f"
             ],
             "hashes": [
-                "fe02284a06b6bae9e58e938b01251e6a6f98839bfb95e7c5c166c066c82d9958"
+                "1176ccf618f04bb017274a31c2f5d7f123bb02ae6fd389b700b9b6ddc78580e4"
             ],
-            "reason": "Executed; 28 closed trades, net -3.64%, expectancy -0.262 R.",
-            "recordHash": "d4f1ed365a172885815f8e085d1fa8f41b8074b069c6342c2083792cea8d73bb"
+            "reason": "Executed; 28 closed trades, net -0.90%, expectancy -0.061 R.",
+            "recordHash": "3365aede3a15193d2a8af1fab0f124068b89fe946f1d83551bd4d38dff2dbaf9"
         },
         {
             "step": 5,
@@ -90,11 +90,11 @@
                 "succ-report-r04-exp-bbc30f6c2e9a0526"
             ],
             "hashes": [
-                "fbf67686450fea08b9736a16ac4018b7970658d61f4d11bd16aa676d822420e4",
-                "41a2e9c703b93a1760f9cde195281005338d59698ec389b91680014b88c3120a"
+                "1ff590c42e69eee72dfd607ec3611f0d4ed4e42870e5c7f9362482a7835bb7a6",
+                "b641e7ff5f380465d33cdf66f3456689320b68f31e80e1712021f9b76f3611fe"
             ],
-            "reason": "65 failure finding(s), 3 success pattern(s); root cause: Evidence-supported contributing factor(s): Excessive Costs, Excessive Costs, Excessive Costs, Excessive Costs, Excessive",
-            "recordHash": "2e4587298f99f3e2ea2530f987bbd76518271a96fd8cf0e7e988be385089bca3"
+            "reason": "70 failure finding(s), 3 success pattern(s); root cause: Evidence-supported contributing factor(s): Excessive Costs, Excessive Costs, Excessive Costs, Excessive Costs, Excessive",
+            "recordHash": "701d748e946c77f6d632209edc3223aa15d452983cbc8d93011a7c577b4c5db0"
         },
         {
             "step": 6,
@@ -127,52 +127,52 @@
             "name": "Overfitting and leakage",
             "status": "DONE",
             "artefactIds": [
-                "validity:d0a989b1758de4ba"
+                "validity:d016788329ebf8a0"
             ],
             "hashes": [
-                "d0a989b1758de4ba584859367b9d215a0c456d076f496771380254bd8f15aa95"
+                "d016788329ebf8a07674becd611eb0ed394ddb27d2ef944b0416c9140f0c5f4a"
             ],
-            "reason": "LOOK_AHEAD PASS; PBO PASS; DEFLATED_SHARPE INCONCLUSIVE; PURGE_EMBARGO INCONCLUSIVE; TRIAL_COUNT RECORDED",
-            "recordHash": "5cde0ac2d909d547fb4e24258a35d225a597e09c0c6e66a84e32fe95861a6190"
+            "reason": "LOOK_AHEAD PASS; PBO FAIL; DEFLATED_SHARPE INCONCLUSIVE; PURGE_EMBARGO INCONCLUSIVE; TRIAL_COUNT RECORDED",
+            "recordHash": "85061528d4d26ce02ff7deaf6c108310e09817e0fab55ea9d69ef4e210e00b9a"
         },
         {
             "step": 9,
             "name": "Walk-forward",
             "status": "INCONCLUSIVE",
             "artefactIds": [
-                "wfo:96a9f31a49444a0d"
+                "wfo:1620312f550dafab"
             ],
             "hashes": [
-                "96a9f31a49444a0d13176b78370ff40bf68f50afb03c0077b6beb1be1d8308cf"
+                "1620312f550dafabdf30303dd0f33dee6341c7f54045fec1572b9e4e72fa114d"
             ],
             "reason": "Verdict INCONCLUSIVE; ratio 70% train / 30% validation; 1 of 3 test windows evaluated (too few folds).",
-            "recordHash": "a9fb3365751121571bae895b52cefd8d861ba0f0b3ff8979a25740f030ec14a6"
+            "recordHash": "0d2cfb3087bc75e4fae299557fd36e81486fc3fbe758d1bbeb7b917ec25ab55e"
         },
         {
             "step": 10,
             "name": "Out-of-sample",
             "status": "DONE",
             "artefactIds": [
-                "oos:be8ae2c18a5ed026"
+                "oos:40756ae5c663989f"
             ],
             "hashes": [
-                "be8ae2c18a5ed026d7fdc136d615c054ec0bed2e6aa8d0ebb618940a9c6a2c48"
+                "40756ae5c663989f7b2b5482bfe3059f9f5d6d602ddc67f78c497d30d3b88bc2"
             ],
-            "reason": "OOS 6 trades, expectancy -0.271 R, compounded -0.82%, worst drawdown 1.31%.",
-            "recordHash": "70f7ba247b1a371abf5a506025be049aeed611808c6d5ab53c05b9d21d4ad1bb"
+            "reason": "OOS 6 trades, expectancy -0.124 R, compounded -0.38%, worst drawdown 1.08%.",
+            "recordHash": "211dc59fd6633546827b0a15af6423ee90b46a9b37c9fb09cbd8ffd2fafc2421"
         },
         {
             "step": 11,
             "name": "Monte Carlo and sensitivity",
             "status": "DONE",
             "artefactIds": [
-                "robustness:8069358cc48145fb"
+                "robustness:12e53945c9d7001f"
             ],
             "hashes": [
-                "8069358cc48145fbcf67e21f629f026d540b4863cfff4c27a9ad44838ded2f11"
+                "12e53945c9d7001ffef0e766297caaf658e24b59ff9987e1c82b689019c29cfd"
             ],
             "reason": "BLOCK_BOOTSTRAP INCONCLUSIVE; PARAMETER_STABILITY FAIL; COST_STRESS INCONCLUSIVE",
-            "recordHash": "64b95060ef383de65bd1a02f77aaa4febf9b61b86d23d3efbb95d243bfef6630"
+            "recordHash": "81719a9d98f3e35552765c376c92268c41ef6ba066411a86ffa89a36c35a76ef"
         },
         {
             "step": 12,
@@ -180,14 +180,14 @@
             "status": "DONE",
             "artefactIds": [
                 "r04-exp-bbc30f6c2e9a0526",
-                "runcard:e41d58b633ff268c4bac0e99e560408f3f7a394088e70ea71a0db64042ce8834"
+                "runcard:d803783f755674b20a091fca00c9acbb04f1cc9f9b3ee6284380d73bb841a4f8"
             ],
             "hashes": [
-                "71dfd8cfc06a1353abb21479b6fa11e5976f413261b7b1e394833a2c99dbfef1",
-                "e41d58b633ff268c4bac0e99e560408f3f7a394088e70ea71a0db64042ce8834"
+                "b98cd94b8d13cee578854a9e6b45c0702a69f8fd30debedfbb54c9cca323cc53",
+                "d803783f755674b20a091fca00c9acbb04f1cc9f9b3ee6284380d73bb841a4f8"
             ],
             "reason": "Experiment r04-exp-bbc30f6c2e9a0526 (INCONCLUSIVE) and its Run Card stored.",
-            "recordHash": "923bfea75c419922f10f0586c330ba57b51e47780c2c0366164355e0d9a05ad8"
+            "recordHash": "452f30427946a09b77ff96d40e012fbea7efc57c2eb09c8f0173263c09b0beb7"
         },
         {
             "step": 13,
@@ -205,13 +205,13 @@
             "name": "Finding",
             "status": "DONE",
             "artefactIds": [
-                "claim-content:00138349fa97fe53"
+                "claim-content:602c0fa5b72ce17f"
             ],
             "hashes": [
-                "00138349fa97fe539948f086d4164872fc6ea1f63e70836200426b7df7e73910"
+                "602c0fa5b72ce17f48fbd4477b0834cfd5bac7e2ee2490be7d082d3d4d82a0f7"
             ],
-            "reason": "Claim recorded at Backtest result (experiment verdict INCONCLUSIVE; gates not met: DEFLATED_SHARPE, PURGE_EMBARGO, WFO_CONSISTENCY, BLOCK_BOOTSTRAP, COST_STRESS; capped at T4_BACKTEST_RESULT).",
-            "recordHash": "f76942c2d31daa7e2889e9666b67cdbdf59e839fc91f1b30bb77ae455c4a5f41"
+            "reason": "Claim recorded at Backtest result (experiment verdict INCONCLUSIVE; gates not met: PBO, DEFLATED_SHARPE, PURGE_EMBARGO, WFO_CONSISTENCY, BLOCK_BOOTSTRAP, COST_STRESS; capped at T4_BACKTEST_RESULT).",
+            "recordHash": "88d57ec97dc93bc131d63d40d3c734e5cc6eb71d06d83123cb1f76b0efbadee2"
         },
         {
             "step": 15,
@@ -223,8 +223,8 @@
             "hashes": [
                 "d21901e1f182e3b38f2479f5611d74dec6b1c2e12381617e219063c714896c74"
             ],
-            "reason": "Draft candidate research.base.trend_pullback@1.0.0-r04-bbc30f6c (state DRAFT; never promoted by the protocol): Investigate DATA_QUALITY_FAILURE (28 finding(s)). Investigate OVERTRADING (18 finding(s)). Investigate BAD_ENTRY (7 finding(s)). Address PARAMETER_STABILITY failure: FRAGILE: chosen point beats its neighbourhood median by more than 0.25 (relative).",
-            "recordHash": "0b02b5f8e5a98a890523d85ec65b07f238cfa20c094f9a57b4ac09808ff86920"
+            "reason": "Draft candidate research.base.trend_pullback@1.0.0-r04-bbc30f6c (state DRAFT; never promoted by the protocol): Investigate DATA_QUALITY_FAILURE (28 finding(s)). Investigate OVERTRADING (18 finding(s)). Investigate EXCESSIVE_COSTS (10 finding(s)). Address PBO failure: Probability of backtest overfitting above 0.2 over 12870 splits: the in-sample winner often ranks at or below median out Address PARAMETER_STABILITY failure: FRAGILE: chosen point beats its neighbourhood median by more than 0.25 (relative).",
+            "recordHash": "28a722c95b1561d292e345b689e9e4b8abe10de12c2aadb4c1e247ecbe16ca2e"
         }
     ],
     "verdicts": [
@@ -240,17 +240,17 @@
         {
             "step": 8,
             "name": "PBO",
-            "outcome": "PASS",
-            "value": 0.13465423465423465,
+            "outcome": "FAIL",
+            "value": 0.21561771561771562,
             "policyVersion": "fot-stat-policy-0.1-PROVISIONAL",
             "sampleSize": 1149,
-            "reason": "Probability of backtest overfitting ≤ 0.2 over 12870 splits."
+            "reason": "Probability of backtest overfitting above 0.2 over 12870 splits: the in-sample winner often ranks at or below median out-of-sample."
         },
         {
             "step": 8,
             "name": "DEFLATED_SHARPE",
             "outcome": "INCONCLUSIVE",
-            "value": 0.09629571301549589,
+            "value": 0.12837925381812437,
             "policyVersion": "fot-stat-policy-0.1-PROVISIONAL",
             "sampleSize": 6,
             "reason": "Fewer than 30 observations."
@@ -304,7 +304,7 @@
             "step": 11,
             "name": "PARAMETER_STABILITY",
             "outcome": "FAIL",
-            "value": 0.34644473546076077,
+            "value": 3.125087377792071,
             "policyVersion": "fot-stat-policy-0.1-PROVISIONAL",
             "sampleSize": 2,
             "reason": "FRAGILE: chosen point beats its neighbourhood median by more than 0.25 (relative)."
@@ -313,7 +313,7 @@
             "step": 11,
             "name": "COST_STRESS",
             "outcome": "INCONCLUSIVE",
-            "value": null,
+            "value": 0.5,
             "policyVersion": "fot-stat-policy-0.1-PROVISIONAL",
             "sampleSize": 28,
             "reason": "Fewer than 30 trades."
@@ -322,7 +322,7 @@
     "stopReasons": [],
     "downgradeReasons": [
         "Synthetic dataset: any finding is capped at T4.",
-        "Finding stays at T4_BACKTEST_RESULT: experiment verdict INCONCLUSIVE; gates not met: DEFLATED_SHARPE, PURGE_EMBARGO, WFO_CONSISTENCY, BLOCK_BOOTSTRAP, COST_STRESS; capped at T4_BACKTEST_RESULT."
+        "Finding stays at T4_BACKTEST_RESULT: experiment verdict INCONCLUSIVE; gates not met: PBO, DEFLATED_SHARPE, PURGE_EMBARGO, WFO_CONSISTENCY, BLOCK_BOOTSTRAP, COST_STRESS; capped at T4_BACKTEST_RESULT."
     ],
     "regimeTable": [
         {
@@ -348,7 +348,7 @@
         "failure:BAD_ENTRY": 7,
         "failure:DATA_QUALITY_FAILURE": 28,
         "failure:DELAYED_EXIT": 3,
-        "failure:EXCESSIVE_COSTS": 5,
+        "failure:EXCESSIVE_COSTS": 10,
         "failure:OVERTRADING": 18,
         "failure:POOR_STOP_PLACEMENT": 2,
         "failure:PREMATURE_EXIT": 2,
@@ -358,7 +358,7 @@
     },
     "comparison": [],
     "experimentId": "r04-exp-bbc30f6c2e9a0526",
-    "runCardHash": "e41d58b633ff268c4bac0e99e560408f3f7a394088e70ea71a0db64042ce8834",
+    "runCardHash": "d803783f755674b20a091fca00c9acbb04f1cc9f9b3ee6284380d73bb841a4f8",
     "claimId": "kl-1-44361234c8",
     "tierOutcome": "T4_BACKTEST_RESULT",
     "draftVersionId": "research.base.trend_pullback@1.0.0-r04-bbc30f6c",
@@ -372,5 +372,5 @@
     ],
     "noPromotion": true,
     "simulatedOnly": true,
-    "dossierHash": "f250ac7ac524c15733855181e8e5abf930978e57581037e8e1804a310c6f35c5"
+    "dossierHash": "ac6847979e646968cf9de6bd410f774b5e812ebee9b8e5ccbaf445e96459b89f"
 }

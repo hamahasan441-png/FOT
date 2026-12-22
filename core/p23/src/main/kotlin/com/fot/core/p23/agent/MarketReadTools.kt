@@ -2,8 +2,10 @@ package com.fot.core.p23.agent
 
 import com.fot.core.autonomous.execution.BacktestLabEngine
 import com.fot.core.autonomous.execution.BacktestLabRequest
+import com.fot.core.autonomous.execution.ExecutionConfig
 import com.fot.core.autonomous.execution.ExecutionCosts
 import com.fot.core.autonomous.execution.MarketSeries
+import com.fot.core.autonomous.execution.ReplayStrategySession
 import com.fot.core.autonomous.execution.WalkForwardConfig
 import com.fot.core.autonomous.execution.WalkForwardOptimizationRequest
 import com.fot.core.autonomous.execution.WalkForwardOptimizer
@@ -29,6 +31,7 @@ import com.fot.core.indicators.factor.FactorPanel
 import com.fot.core.model.Candle
 import com.fot.core.model.Timeframe
 import com.fot.core.p23.marketdata.catalog.DatasetVolumeSemantics
+import com.fot.core.p23.marketdata.live.BinanceSpotProvider
 import com.fot.core.p23.qx.QxReturnEvidence
 import com.fot.core.strategy.catalog.StrategyCatalog
 import com.fot.core.strategy.model.MarketDataNeed
@@ -48,7 +51,7 @@ internal class MarketReadTools(
     companion object {
         val names = setOf(
             "GetMarketStructure", "InspectLiquidity", "InspectVolatility", "CompareTimeframes", "CalculateIndicator",
-            "CalculateFactor", "RunBacktest", "RunWalkForward",
+            "CalculateFactor", "RunBacktest", "RunWalkForward", "RunReplay",
         )
         const val SCORE_BARS = 60
         /** What an imported dataset and a live feed call volume that the venue executed. */
@@ -89,6 +92,7 @@ internal class MarketReadTools(
             "CalculateFactor" -> factor(input.getValue("formula").trim())
             "RunBacktest" -> backtest(strategy(input), costs(input), input["maxBars"]?.toInt() ?: 5_000)
             "RunWalkForward" -> walkForward(strategy(input), costs(input))
+            "RunReplay" -> replay(strategy(input), costs(input), input["bars"]?.toInt() ?: 500)
             else -> error("Tool ${call.toolName} is not a market tool.")
         }
     }
@@ -203,7 +207,11 @@ internal class MarketReadTools(
         return found
     }
 
-    private fun costs(input: Map<String, String>) = ExecutionCosts(slippagePct = input.getValue("slippagePct").toDouble())
+    private fun costs(input: Map<String, String>) = ExecutionCosts(
+        slippagePct = input.getValue("slippagePct").toDouble(),
+        commissionPct = input["commissionPct"]?.toDouble()
+            ?: if (series.feedId == BinanceSpotProvider.FEED_ID) BinanceSpotProvider.ASSUMED_FEE_PCT else 0.0,
+    )
 
     /** Closed bars before a reserved holdout of the same dataset. */
     private fun researchSeries(maxBars: Int): MarketSeries {
@@ -222,8 +230,27 @@ internal class MarketReadTools(
             "dataFingerprint" to report.reproducibility?.dataFingerprint.orEmpty(), "trades" to report.trades.size.toString(),
             "netReturnPct" to m.netReturnPct.toString(), "maxDrawdownPct" to m.maxDrawdownPct.toString(),
             "profitFactor" to (m.profitFactor?.toString() ?: "undefined"), "expectancyR" to (m.expectancyR?.toString() ?: "undefined"),
-            "slippagePct" to costs.slippagePct.toString(),
+            "slippagePct" to costs.slippagePct.toString(), "commissionPct" to costs.commissionPct.toString(),
             "note" to "In-sample result on one series. It cannot support a promotion.")
+    }
+
+    /** The state after the last bar. A backtest closes an open position there; a replay keeps it open. */
+    private fun replay(strategy: StrategyDefinition, costs: ExecutionCosts, bars: Int): Map<String, String> {
+        val data = researchSeries(bars)
+        val session = ReplayStrategySession(strategy, data.candles, data.symbol, data.timeframe.label, data.timeframe,
+            ExecutionConfig(costs = costs, strategyId = strategy.id, strategyVersion = strategy.version),
+            feedLabel = data.feedLabel, dataIsSynthetic = data.isSynthetic)
+        session.seekToEnd()
+        val s = session.snapshot()
+        if (s.errors.isNotEmpty()) error("The replay did not finish: ${s.errors.joinToString("; ")}")
+        val signal = s.signalAtCurrentBar
+        return span(data.candles) + mapOf("strategy" to "${strategy.id}@${strategy.version}", "status" to s.status.name,
+            "entrySignal" to when { signal?.longEntry == true -> "LONG"; signal?.shortEntry == true -> "SHORT"; else -> "none" },
+            "openPosition" to (s.openPosition?.let { "${it.direction.name}; entry=${it.entryPrice}; stop=${it.currentStopPrice}; target=${it.targetPrice}; enteredAtMs=${it.entryTimeMs}" } ?: "none"),
+            "closedTrades" to s.trades.size.toString(), "equity" to s.currentEquity.toString(),
+            "lastEvents" to s.timeline.takeLast(5).joinToString("\n") { "${it.timeMs} ${it.category}: ${it.detail}" }.ifBlank { "none" },
+            "slippagePct" to costs.slippagePct.toString(), "commissionPct" to costs.commissionPct.toString(),
+            "note" to "Simulated state of one strategy. An order decided on the last bar would fill at the next open.")
     }
 
     private fun walkForward(strategy: StrategyDefinition, costs: ExecutionCosts): Map<String, String> {
@@ -240,7 +267,7 @@ internal class MarketReadTools(
             "windows" to (best?.windowCount ?: 0).toString(), "testedWindows" to (best?.evaluatedTestWindows ?: 0).toString(),
             "testTrades" to (best?.totalTestTrades ?: 0).toString(),
             "compoundedTestReturnPct" to (best?.compoundedTestReturnPct?.toString() ?: "undefined"),
-            "slippagePct" to costs.slippagePct.toString(), "isolation" to report.testIsolationProof.take(300),
+            "slippagePct" to costs.slippagePct.toString(), "commissionPct" to costs.commissionPct.toString(), "isolation" to report.testIsolationProof.take(300),
             "note" to "Exploratory. A decision needs a plan saved in Frozen research.")
     }
 }

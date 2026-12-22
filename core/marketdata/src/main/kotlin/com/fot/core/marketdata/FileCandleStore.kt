@@ -28,6 +28,10 @@ class FileCandleStore(private val directory: File) : TimeSeriesRepository {
     var lastLoadError: String? = null
         private set
 
+    /** How many writes failed since the store was opened. The bars of a failed write are in memory only. */
+    var writeFailures: Int = 0
+        private set
+
     init {
         recoverInterruptedWrites()
         load()
@@ -134,10 +138,12 @@ class FileCandleStore(private val directory: File) : TimeSeriesRepository {
             syncToDisk(temp)
             if (!atomicReplace(temp, target)) {
                 lastLoadError = "ATOMIC_REPLACE_FAILED"
+                writeFailures++
                 runCatching { temp.delete() }
             }
         } catch (e: Exception) {
             lastLoadError = e.javaClass.simpleName
+            writeFailures++
             runCatching { temp.delete() }
         }
     }

@@ -129,4 +129,36 @@ class MarketReadToolsTest {
         f.toolBackend.developmentLimit = { null }
         assertTrue(f.refused("strategy_researcher", "RunWalkForward", request).contains("Cannot verify"))
     }
+
+    @Test fun aReplayGivesTheStateAfterTheLastClosedBar() {
+        val s = series()
+        val f = facade(s)
+        val known = f.refused("strategy_researcher", "RunReplay", market + mapOf("strategyId" to "none", "slippagePct" to "0.02"))
+            .substringAfter("Known: ").substringBefore(",").trimEnd('.')
+        val request = market + mapOf("strategyId" to known, "slippagePct" to "0.02", "commissionPct" to "0.1", "bars" to "800")
+        val replay = f.ok("strategy_researcher", "RunReplay", request)
+        assertEquals("800", replay["bars"])
+        assertEquals((s.candles.last().openTimeEpochMs + hour).toString(), replay["asOfMs"])
+        val events = replay.getValue("lastEvents")
+        assertTrue(events, events == "none" || events.lines().all { it.substringBefore(' ').toLong() <= s.candles.last().openTimeEpochMs })
+
+        // The same bars in the backtest: it closes the open position on the last bar, the replay does not.
+        val test = f.ok("strategy_researcher", "RunBacktest", request - "bars" + ("maxBars" to "800"))
+        val open = if (replay["openPosition"] == "none") 0 else 1
+        assertEquals(test.getValue("trades").toInt(), replay.getValue("closedTrades").toInt() + open)
+        assertTrue(f.refused("strategy_researcher", "RunReplay", request - "slippagePct").contains("slippagePct"))
+    }
+
+    @Test fun aHypothesisRunsOnlyThroughAConnectedStore() {
+        val f = facade(series())
+        val request = mapOf("hypothesisId" to "h-1")
+        assertTrue(f.refused("quant_researcher", "EvaluateHypothesis", request).contains("No hypothesis store"))
+        f.toolBackend.evaluateHypothesis = { error("No stored hypothesis has the ID '$it'.") }
+        assertTrue(f.refused("quant_researcher", "EvaluateHypothesis", request).contains("'h-1'"))
+    }
+
+    @Test fun templateComparisonReadsOnlyEarlierEvaluations() {
+        val f = facade(series())
+        assertEquals("NO_EVALUATION", f.ok("strategy_researcher", "CompareTemplates")["status"])
+    }
 }

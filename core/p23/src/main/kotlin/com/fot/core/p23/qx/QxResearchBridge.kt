@@ -74,8 +74,7 @@ class QxResearchBridge(private val resolver: DatasetSourceResolver) {
         if (request.maxHoldingBars != null && request.maxHoldingBars !in 1..60)
             return blocked("Holding horizon must be 1–60 closed bars.")
         val costs = request.costs
-        if (costs.spreadTicks == 0.0 && costs.slippagePct == 0.0 &&
-            costs.commissionPerTrade == 0.0 && costs.commissionPerUnit == 0.0 && costs.swapPerBar == 0.0) {
+        if (!costs.isCostly) {
             return blocked("An explicit non-zero friction assumption is required.")
         }
         val dataset = when (val resolved = resolver.resolve(request.selection)) {

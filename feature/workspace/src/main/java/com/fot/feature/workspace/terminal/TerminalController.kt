@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.fot.core.autonomous.data.DatasetFingerprint
+import com.fot.core.autonomous.execution.ExecutionCosts
 import com.fot.core.charts.drawing.EvidenceKind
 import com.fot.core.charts.drawing.EvidenceRef
 import com.fot.core.charts.drawing.EvidenceResolution
@@ -62,7 +63,6 @@ import com.fot.core.marketdata.VolumeSemantics
 import com.fot.core.model.Instrument
 import com.fot.core.model.Timeframe
 import com.fot.core.strategy.backtest.BacktestReport
-import com.fot.core.strategy.backtest.CostModel
 import com.fot.core.strategy.builder.BuildResult
 import com.fot.core.strategy.builder.StrategyBuilder
 import com.fot.core.strategy.catalog.StrategyCatalog
@@ -1006,6 +1006,10 @@ class TerminalController(
         if (strategyById(id) != null) selectedStrategyId = id
     }
 
+    /** A live instrument pays the fee and the price step of its exchange, a demo instrument a fixed amount. */
+    private fun simulationCosts(pane: ChartPaneState): ExecutionCosts =
+        if (isLive(pane)) BinanceSpotProvider.assumedCosts(instrumentFor(pane)) else ExecutionCosts(commissionPerTrade = 5.0, slippagePct = 0.02)
+
     fun runBacktest(strategyId: String = selectedStrategyId) {
         val strategy = strategyById(strategyId) ?: return
         selectedStrategyId = strategy.id
@@ -1017,7 +1021,7 @@ class TerminalController(
                 strategy = strategy,
                 candles = candles,
                 initialEquity = 100_000.0,
-                costModel = CostModel(commissionPerTrade = 5.0, slippagePct = 0.02),
+                costs = simulationCosts(pane),
                 timeframe = pane.timeframe(),
                 warmUpBars = 50,
                 symbol = pane.instrumentId,
@@ -1039,7 +1043,7 @@ class TerminalController(
                 variants = listOf("base" to strategy),
                 candles = candles,
                 initialEquity = 100_000.0,
-                costModel = CostModel(commissionPerTrade = 5.0, slippagePct = 0.02),
+                costs = simulationCosts(pane),
                 inSampleBars = 90,
                 outOfSampleBars = 45,
                 warmUpBars = 50,

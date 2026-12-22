@@ -144,6 +144,7 @@ object ResearchEvolution {
             "swapPerBar" to costs.swapPerBar,
             "latencyBars" to costs.latencyBars.toDouble(),
         )
+        if (costs.commissionPct > 0.0) costsMap["commissionPct"] = costs.commissionPct
         val signature = listOf(
             VERSION, variant.name, dataset.symbol, dataset.marketType.name, dataset.timeframe.label,
             dataset.sessionDefinition.id, dataset.isSynthetic.toString(), base.configHash, base.dataFingerprint,

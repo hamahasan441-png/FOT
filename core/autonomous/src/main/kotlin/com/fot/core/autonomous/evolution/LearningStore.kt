@@ -96,19 +96,19 @@ class LearningStore(
         decoded.hypothesisResults.forEach { results[it.hypothesisId] = it }
     }
 
-    fun allRecords(): List<LearningRecord> = records.values.toList()
-    fun bySection(section: LearningSection): List<LearningRecord> = records.values.filter { it.section == section }
-    fun counts(): Map<LearningSection, Int> = LearningSection.entries.associateWith { s -> records.values.count { it.section == s } }
-    fun count(section: LearningSection): Int = records.values.count { it.section == section }
-    fun find(recordId: String): LearningRecord? = records[recordId]
-    fun allHypotheses(): List<Hypothesis> = hypotheses.values.toList()
-    fun hypothesis(id: String): Hypothesis? = hypotheses[id]
-    fun result(hypothesisId: String): HypothesisResult? = results[hypothesisId]
-    fun allResults(): List<HypothesisResult> = results.values.toList()
-    fun sectionsSnapshot(): Map<LearningSection, List<LearningRecord>> = LearningSection.entries.associateWith { bySection(it) }
+    @Synchronized fun allRecords(): List<LearningRecord> = records.values.toList()
+    @Synchronized fun bySection(section: LearningSection): List<LearningRecord> = records.values.filter { it.section == section }
+    @Synchronized fun counts(): Map<LearningSection, Int> = LearningSection.entries.associateWith { s -> records.values.count { it.section == s } }
+    @Synchronized fun count(section: LearningSection): Int = records.values.count { it.section == section }
+    @Synchronized fun find(recordId: String): LearningRecord? = records[recordId]
+    @Synchronized fun allHypotheses(): List<Hypothesis> = hypotheses.values.toList()
+    @Synchronized fun hypothesis(id: String): Hypothesis? = hypotheses[id]
+    @Synchronized fun result(hypothesisId: String): HypothesisResult? = results[hypothesisId]
+    @Synchronized fun allResults(): List<HypothesisResult> = results.values.toList()
+    @Synchronized fun sectionsSnapshot(): Map<LearningSection, List<LearningRecord>> = LearningSection.entries.associateWith { bySection(it) }
 
     /** Appends an immutable learning record. Existing ids are never overwritten. */
-    fun add(record: LearningRecord): LearningStoreResult {
+    @Synchronized fun add(record: LearningRecord): LearningStoreResult {
         records[record.id]?.let { return LearningStoreResult.AlreadyExists(it) }
         if (record.id.isBlank() || record.title.isBlank() || record.whatWasLearned.isBlank()) {
             return LearningStoreResult.Error("INVALID_RECORD", "Learning record needs id, title and whatWasLearned")
@@ -123,7 +123,7 @@ class LearningStore(
     }
 
     /** Saves a hypothesis definition. Once saved, an identical id with different content is rejected. */
-    fun saveHypothesis(hypothesis: Hypothesis): LearningStoreResult? {
+    @Synchronized fun saveHypothesis(hypothesis: Hypothesis): LearningStoreResult? {
         val existing = hypotheses[hypothesis.id]
         if (existing != null) {
             return if (existing == hypothesis) null else LearningStoreResult.Error("HYPOTHESIS_IMMUTABLE", "Hypothesis ${hypothesis.id} already exists with different content; hypotheses cannot be changed after creation/validation")
@@ -137,7 +137,7 @@ class LearningStore(
     }
 
     /** Saves the single result for a frozen hypothesis. Existing different results are rejected. */
-    fun saveResult(result: HypothesisResult): LearningStoreResult {
+    @Synchronized fun saveResult(result: HypothesisResult): LearningStoreResult {
         val hyp = hypotheses[result.hypothesisId]
             ?: return LearningStoreResult.Error("HYPOTHESIS_NOT_FOUND", "Hypothesis ${result.hypothesisId} is not stored; save the frozen hypothesis before results")
         val existing = results[result.hypothesisId]
@@ -153,7 +153,7 @@ class LearningStore(
     }
 
     /** Adds a queued hypothesis to the persisted queue (definition + Hypothesis Queue learning record). */
-    fun enqueueHypothesis(hypothesis: Hypothesis, note: String = "Hypothesis generated from a pre-registered research question template. Criteria are fixed before results are viewed."): LearningStoreResult {
+    @Synchronized fun enqueueHypothesis(hypothesis: Hypothesis, note: String = "Hypothesis generated from a pre-registered research question template. Criteria are fixed before results are viewed."): LearningStoreResult {
         val err = saveHypothesis(hypothesis)
         if (err != null) return err
         return add(
@@ -173,7 +173,7 @@ class LearningStore(
         )
     }
 
-    fun recordActiveResearch(hypothesisId: String, title: String, note: String, nowMs: Long = clock()): LearningStoreResult = add(
+    @Synchronized fun recordActiveResearch(hypothesisId: String, title: String, note: String, nowMs: Long = clock()): LearningStoreResult = add(
         LearningRecord(
             id = "learn.active.$hypothesisId",
             section = LearningSection.ACTIVE_RESEARCH,
@@ -187,7 +187,7 @@ class LearningStore(
         ),
     )
 
-    fun recordExperimentOutcome(outcome: ExperimentRunOutcome, nowMs: Long = clock()): List<LearningStoreResult> {
+    @Synchronized fun recordExperimentOutcome(outcome: ExperimentRunOutcome, nowMs: Long = clock()): List<LearningStoreResult> {
         val out = ArrayList<LearningStoreResult>()
         val result = outcome.result
         val record = outcome.record
@@ -280,7 +280,7 @@ class LearningStore(
         return out
     }
 
-    fun recordFailureAnalysis(hypothesisId: String?, report: FailureAnalysisReport, nowMs: Long = clock()): List<LearningStoreResult> {
+    @Synchronized fun recordFailureAnalysis(hypothesisId: String?, report: FailureAnalysisReport, nowMs: Long = clock()): List<LearningStoreResult> {
         val out = ArrayList<LearningStoreResult>()
         out.add(
             add(
@@ -328,7 +328,7 @@ class LearningStore(
         return out
     }
 
-    fun recordSuccessAnalysis(report: SuccessAnalysisReport, nowMs: Long = clock()): LearningStoreResult? {
+    @Synchronized fun recordSuccessAnalysis(report: SuccessAnalysisReport, nowMs: Long = clock()): LearningStoreResult? {
         if (report.findings.isEmpty()) return null
         return add(
             LearningRecord(
@@ -349,7 +349,7 @@ class LearningStore(
         )
     }
 
-    fun recordPaperResult(
+    @Synchronized fun recordPaperResult(
         resultId: String,
         title: String,
         whatWasLearned: String,
@@ -374,7 +374,7 @@ class LearningStore(
         ),
     )
 
-    fun recordStrategyVersion(record: StrategyVersionRecord, nowMs: Long = clock()): List<LearningStoreResult> {
+    @Synchronized fun recordStrategyVersion(record: StrategyVersionRecord, nowMs: Long = clock()): List<LearningStoreResult> {
         val out = ArrayList<LearningStoreResult>()
         val changes = record.changeSummary.joinToString("; ")
         out.add(

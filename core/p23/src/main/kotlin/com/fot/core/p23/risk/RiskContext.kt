@@ -241,6 +241,7 @@ object RiskContextEvaluator {
                     "tickSize" to costs.tickSize,
                     "commissionPerUnit" to costs.commissionPerUnit,
                     "commissionPerTrade" to costs.commissionPerTrade,
+                    "commissionPct" to costs.commissionPct,
                     "slippagePct" to costs.slippagePct,
                     "swapPerBar" to costs.swapPerBar,
                 )
@@ -339,7 +340,7 @@ object RiskContextEvaluator {
             // commission per trade and per unit on both fills, and one bar of explicit swap/funding.
             spreadCost = costs!!.halfSpread * plannedQty!! * 2.0
             slippageCost = entry!! * (costs.slippagePct / 100.0) * plannedQty!! * 2.0
-            commissionCost = (costs.commissionPerTrade + costs.commissionPerUnit * plannedQty!!) * 2.0
+            commissionCost = costs.commission(plannedQty!!, entry) * 2.0
             swapCost = costs.swapPerBar * plannedQty!!
         } else {
             spreadCost = Double.NaN

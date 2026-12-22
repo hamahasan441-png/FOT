@@ -155,6 +155,29 @@ class ExecutionBacktestTest {
         assertTrue(result.finalEquity == 100_000.0 + t.netPnl)
     }
 
+    @Test fun spread_and_slippage_are_paid_once() {
+        val costs = P22TestFixtures.zeroCosts().copy(spreadTicks = 100.0, tickSize = 0.001, slippagePct = 0.1, commissionPerTrade = 3.0)
+        val t = run(costs = costs).trades.single()
+        // The money that moved: what the fills cost and brought in, and the commission.
+        val cash = t.fills.sumOf { (if (it.side == "EXIT") 1 else -1) * it.price * it.quantity - it.commission }
+        assertEquals(cash, t.netPnl, 1e-6)
+        // Bought at the open of 106 and sold at the target: the result of the bars before every cost.
+        assertEquals((t.targetPrice - 106.0) * t.quantity, t.grossPnl, 1e-6)
+        assertEquals(t.grossPnl - t.totalCosts, t.netPnl, 1e-6)
+    }
+
+    @Test fun the_equity_curve_keeps_the_part_of_a_position_that_is_closed() {
+        val pm = PositionManagement(partialExitAtR = 1.0, partialExitFraction = 0.5)
+        val costs = P22TestFixtures.zeroCosts().copy(commissionPerTrade = 3.0)
+        val candles = baseCandles().take(3) + P22TestFixtures.candle(3, 110.0, 111.0, 109.0, 110.0)
+        val r = run(candles, costs, pm, forceCloseAtEnd = false)
+        val open = r.openPosition!!
+        assertTrue(open.partialExitDone)
+        val half = open.quantity
+        val partialPrice = open.entryPrice + open.riskPerUnit
+        assertEquals(100_000.0 + (partialPrice - open.entryPrice) * half + (110.0 - open.entryPrice) * half - 6.0, r.equityCurve.last(), 1e-6)
+    }
+
     @Test fun latency_delays_entry_fill_to_the_expected_bar() {
         val costs = P22TestFixtures.zeroCosts().copy(latencyBars = 1)
         val candles = listOf(

@@ -55,5 +55,6 @@ chart. The phone asks the exchange directly; there is no server, no account and 
 
 - Streaming over a socket: new candles come by request, a few seconds after they end.
 - Trades, quotes, order book, futures and any market that is not on Binance spot.
+- Paper trading on these candles is described in `PHASE10_LIVE_PAPER_TRADING.md`.
 - Live candles are not saved as a dataset. For research on longer history use the archive download.
 - FX, metals, indices and stocks have no live source. They need a licensed provider and the owner's choice.

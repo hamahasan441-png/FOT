@@ -187,6 +187,89 @@ class LiveDataTest {
         assertEquals("EURUSD", again.state.activePane().instrumentId)
     }
 
+    /** Runs a live app until [done]: the feed asks this test's exchange, and paper trading follows it. */
+    private fun app(dir: File, t: TerminalController = terminal(dir)): Pair<TerminalController, AutonomousController> =
+        t to AutonomousController(filesDir = dir, terminal = t, liveTransport = { exchange { now } })
+
+    private fun until(what: String, done: () -> Boolean) {
+        val end = System.nanoTime() + 20_000_000_000L
+        while (!done()) {
+            assertTrue("timed out: $what", System.nanoTime() < end)
+            ShadowLooper.idleMainLooper()
+            Thread.sleep(10)
+        }
+    }
+
+    private fun candlesArrive(c: AutonomousController, t: TerminalController) {
+        val feed = LiveMarketFeed(BinanceSpotProvider(exchange { now }) { now }, { now }, historyBars = 100)
+        c.live.received(feed.step(t.liveWanted()).updates, feed.clockOffsetMs)
+    }
+
+    @Test
+    fun paperTradingFollowsTheLiveCandlesAndGoesOnAfterARestart() {
+        val dir = temp.newFolder()
+        val (t, c) = app(dir)
+        t.updateLiveSettings(on)
+        t.updateActivePane(instrumentId = "BTCUSDT", timeframeLabel = "1H")
+        candlesArrive(c, t)
+        c.startOrLoadPaperSession()
+        val engine = c.paperEngine!!
+        val start = engine.nextBarIndex
+        assertEquals("known candles only warm the indicators up", engine.barCount, start)
+        assertFalse(engine.dataIsSynthetic)
+        assertEquals(0.1, engine.costs.commissionPct, 0.0)
+        now += hour
+        candlesArrive(c, t)
+        until("the next candle") { engine.nextBarIndex == start + 1 }
+
+        // Paused: the candles wait, and are processed in order when the owner goes on.
+        c.paperPause()
+        now += 2 * hour
+        candlesArrive(c, t)
+        until("two more candles") { engine.barCount == start + 3 }
+        assertEquals(start + 1, engine.nextBarIndex)
+        c.paperResume()
+        assertEquals(start + 3, engine.nextBarIndex)
+
+        // Closed for ten days, longer than the feed looks back: the candles between are requested.
+        now += 240 * hour
+        val (t2, c2) = app(dir)
+        assertNull(c2.paperEngine)
+        candlesArrive(c2, t2)
+        until("the saved session") { c2.paperEngine != null }
+        val restored = c2.paperEngine!!
+        assertEquals(start + 243, restored.nextBarIndex)
+        assertEquals(start, restored.snapshot().startIndex)
+        assertEquals(engine.equityCurveSnapshot(), restored.equityCurveSnapshot().take(3))
+        val times = restored.equityCurveSnapshot().map { it.timeMs }
+        assertTrue(times.zipWithNext().all { (a, b) -> b - a == hour })
+        assertEquals(now / hour * hour, times.last())
+    }
+
+    @Test
+    fun aBacktestOnTheLiveChartPaysTheFeeOfTheExchange() {
+        val (t, c) = app(temp.newFolder())
+        t.updateLiveSettings(on)
+        t.updateActivePane(instrumentId = "BTCUSDT", timeframeLabel = "1H")
+        candlesArrive(c, t)
+        val trades = t.strategies().flatMap { t.runBacktest(it.id); t.backtest?.report?.trades.orEmpty() }
+        assertTrue(trades.isNotEmpty())
+        for (trade in trades) assertEquals(0.001 * trade.quantity * (trade.entryPrice + trade.exitPrice), trade.commission, 1e-6)
+    }
+
+    @Test
+    fun aPaperSessionOnRealCandlesDoesNotStartInAReplay() {
+        val dir = temp.newFolder()
+        val (t, c) = app(dir)
+        t.updateLiveSettings(on)
+        t.updateActivePane(instrumentId = "BTCUSDT", timeframeLabel = "1H")
+        candlesArrive(c, t)
+        t.toggleReplay()
+        c.startOrLoadPaperSession()
+        assertNull(c.paperEngine)
+        assertTrue(c.message!!, "Leave the replay" in c.message!!)
+    }
+
     @Test
     fun theOwnerAcceptsTheTermsAddsASymbolAndSeesItLive() {
         val dir = temp.newFolder()
