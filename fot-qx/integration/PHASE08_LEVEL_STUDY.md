@@ -61,8 +61,8 @@ stop and a target. It exits when that support breaks. The AI can propose it as w
 
 - No study on real market data has been run in this environment. The numbers above are random prices.
 - The rule only buys. Results for support and resistance are counted together in the hypothesis.
-- The study reads up to 150,000 bars. The research protocol tests the last 20,000 of them, about ten
-  weeks of five-minute bars. One year of M5 in the protocol is not possible yet.
+- The study reads up to 150,000 bars. The research protocol tests the last 120,000 of them, which is
+  more than one year of five-minute bars. See `PHASE09_VALIDATION_DESIGN.md`.
 - The study looks at a bar at a time. It does not know in which order the high and low came.
 - The tool in the Master AI cycle reads up to 5,000 bars of the visible series and does not count
   trials.

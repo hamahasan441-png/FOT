@@ -36,6 +36,8 @@ class SharedExecutionEngine(
      * signal source (default: the strategy DSL); either way [PointInTimeGuard] checks it for look-ahead.
      */
     private val signalModel: SignalModel? = null,
+    /** ATR by period over all [candles], when the caller already has it. */
+    private val atrOf: ((Int) -> List<Double?>)? = null,
 ) {
     private data class PendingEntryOrder(
         val direction: Direction,
@@ -110,7 +112,7 @@ class SharedExecutionEngine(
         if (evalStart >= end) {
             return failure(ExecutionStatus.INSUFFICIENT_DATA, listOf("Not enough bars after warm-up (need at least 2 evaluable bars)"))
         }
-        if (candles.zipWithNext().any { (a, b) -> b.openTimeEpochMs <= a.openTimeEpochMs }) {
+        if ((1 until candles.size).any { candles[it].openTimeEpochMs <= candles[it - 1].openTimeEpochMs }) {
             return failure(ExecutionStatus.INSUFFICIENT_DATA, listOf("Candle series must be strictly ordered by open time"))
         }
 
@@ -124,7 +126,7 @@ class SharedExecutionEngine(
         val costs = config.costs
         val management = config.positionManagement
         val atrCache = HashMap<Int, List<Double?>>()
-        fun atrSeries(period: Int): List<Double?> = atrCache.getOrPut(period) {
+        fun atrSeries(period: Int): List<Double?> = atrOf?.invoke(period) ?: atrCache.getOrPut(period) {
             IndicatorRegistry.compute("atr", IndicatorInput(candles = candles, params = mapOf("period" to period.toDouble())))?.output("atr")
                 ?: List(candles.size) { null }
         }

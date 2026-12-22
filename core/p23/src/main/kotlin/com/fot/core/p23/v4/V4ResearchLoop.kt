@@ -27,7 +27,7 @@ data class ResearchLoopBudgets(
     fun sanitized(): ResearchLoopBudgets = copy(
         maxCycles = maxCycles.coerceIn(1, 20),
         maxExperiments = maxExperiments.coerceIn(0, 20),
-        maxRuntimeMs = maxRuntimeMs.coerceIn(100L, 300_000L),
+        maxRuntimeMs = maxRuntimeMs.coerceIn(100L, 1_800_000L),
         maxConsecutiveFailures = maxConsecutiveFailures.coerceIn(1, 10),
         maxFollowUps = maxFollowUps.coerceIn(0, 20),
     )

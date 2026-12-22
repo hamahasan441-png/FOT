@@ -560,7 +560,7 @@ private fun WalkForwardBody(wfo: WalkForwardOptimizationReport) {
             FotBulletList(rr.verdictReasons, color = colors.textMuted)
         }
     }
-    Text("Walk-forward research is synthetic-only. Out-of-sample support does not prove future performance and never promotes a strategy automatically.", style = FotTheme.tokens.type.caption, color = colors.textMuted)
+    Text("Out-of-sample support does not prove future performance and never promotes a strategy automatically.", style = FotTheme.tokens.type.caption, color = colors.textMuted)
 }
 
 // ---------------------------------------------------------------------------- Strategy Lab

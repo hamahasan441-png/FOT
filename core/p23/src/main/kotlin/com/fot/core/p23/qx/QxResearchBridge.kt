@@ -19,6 +19,9 @@ import com.fot.core.p23.v4.protocol.ProtocolRunOptions
 import com.fot.core.p23.v4.protocol.ResearchDossier
 import com.fot.core.p23.v4.protocol.ResearchProtocol
 import com.fot.core.p23.v4.protocol.ResearchProtocolSpec
+import com.fot.core.strategy.model.StopRule
+import com.fot.core.strategy.model.StrategyDefinition
+import com.fot.core.strategy.model.TargetRule
 
 /** First bounded research bridge: existing, named rule-based hypotheses, not AI-invented strategies. */
 @Serializable
@@ -36,6 +39,8 @@ data class QxResearchRequest(
     val seed: Long = 20261221L,
     val aiDraft: QxAiDraft? = null,
     val maxHoldingBars: Int? = null,
+    /** See [ResearchProtocolSpec.design]. Plans saved before design 2 have no value and keep design 1. */
+    val design: Int = 1,
 )
 
 sealed interface QxResearchPreparation {
@@ -56,7 +61,24 @@ sealed interface QxResearchPreparation {
 class QxResearchBridge(private val resolver: DatasetSourceResolver) {
     companion object {
         const val MIN_BARS = 800
-        const val MAX_BARS = 20_000
+        /** Design 2: more than one year of five-minute bars around the clock. */
+        const val MAX_BARS = 120_000
+        const val MAX_BARS_DESIGN_1 = 20_000
+        const val CURRENT_DESIGN = 2
+        /** Design 2 always has a time exit. Without one, no gap between training and test bars is long enough. */
+        const val DEFAULT_HOLDING_BARS = 60
+        private const val MAX_RUNTIME_MS = 1_800_000L
+        private val GRID = listOf(0.8, 1.0, 1.25)
+
+        /** Stop and target around those of [strategy]. */
+        private fun stabilityGrid(strategy: StrategyDefinition): List<WalkForwardVariant> {
+            val stop = strategy.stopRule as? StopRule.AtrMultiple ?: return emptyList()
+            val target = strategy.targetRule as? TargetRule.RiskReward ?: return emptyList()
+            return GRID.flatMap { s -> GRID.map { t ->
+                WalkForwardVariant("stop x$s target x$t", strategy.copy(stopRule = stop.copy(multiplier = stop.multiplier * s), targetRule = target.copy(multiple = target.multiple * t)),
+                    mapOf("stop" to stop.multiplier * s, "target" to target.multiple * t))
+            } }
+        }
 
         /** Together with the strategy ID this names the family whose trials are counted. */
         fun hypothesisId(datasetId: String, family: QxRecipeFamily): String =
@@ -71,6 +93,7 @@ class QxResearchBridge(private val resolver: DatasetSourceResolver) {
             return blocked("Invalid development range, reserved boundary or freeze time.")
         }
         if (request.assetClass == AssetClass.UNKNOWN) return blocked("Select the instrument asset class.")
+        if (request.design !in 1..CURRENT_DESIGN) return blocked("This plan needs a newer version of the app.")
         if (request.maxHoldingBars != null && request.maxHoldingBars !in 1..60)
             return blocked("Holding horizon must be 1–60 closed bars.")
         val costs = request.costs
@@ -91,7 +114,8 @@ class QxResearchBridge(private val resolver: DatasetSourceResolver) {
             return blocked("This bridge requires a non-synthetic catalog dataset with a declared licence.")
         }
         val bars = series.candles
-        if (bars.size !in MIN_BARS..MAX_BARS) return blocked("Development window must contain $MIN_BARS..$MAX_BARS bars.")
+        val maxBars = if (request.design == 1) MAX_BARS_DESIGN_1 else MAX_BARS
+        if (bars.size !in MIN_BARS..maxBars) return blocked("Development window must contain $MIN_BARS..$maxBars bars.")
         val step = series.timeframe.minutes * 60_000L
         var previous = 0L
         for (bar in bars) {
@@ -155,15 +179,20 @@ class QxResearchBridge(private val resolver: DatasetSourceResolver) {
                 "Bounded long-only recipe; final holdout and cross-run novelty not certified.",
             ),
         )
-        val config = WalkForwardConfig(inSampleBars = 300, testBars = 100,
+        val test = maxOf(100, bars.size / 50)
+        val config = if (request.design == 1) WalkForwardConfig(inSampleBars = 300, testBars = 100,
             trainValidationRatios = listOf(0.7), minEvaluatedWindows = 2,
             monteCarloRuns = 50, monteCarloSeed = request.seed)
+        // Every bar after the first training block belongs to exactly one test window.
+        else WalkForwardConfig(inSampleBars = 3 * test, testBars = test, stepBars = test, trainValidationRatios = listOf(0.7),
+            minEvaluatedWindows = 3, monteCarloRuns = 1_000, monteCarloSeed = request.seed)
         if (WalkForwardPlanner.plan(bars.size, config, 0.7).size < 2) return blocked("Insufficient planned walk-forward folds.")
         val spec = ResearchProtocolSpec(hypothesis = h, dataset = request.selection,
             strategy = candidate, variants = listOf(WalkForwardVariant("baseline", base),
                 WalkForwardVariant("candidate", candidate)),
             splitPlan = config, costs = costs, seed = request.seed, assetClass = request.assetClass,
-            maxHoldingBars = request.maxHoldingBars, generatedAtMs = request.frozenAtMs, minBars = MIN_BARS, expectedDatasetFingerprint = fingerprint)
+            maxHoldingBars = request.maxHoldingBars ?: DEFAULT_HOLDING_BARS.takeIf { request.design >= 2 }, generatedAtMs = request.frozenAtMs, minBars = MIN_BARS, expectedDatasetFingerprint = fingerprint,
+            design = request.design, stabilityGrid = if (request.design == 1) emptyList() else stabilityGrid(candidate))
         return QxResearchPreparation.Ready(spec, fingerprint, bars.size, request.reservedFromMs)
     }
 
@@ -171,5 +200,5 @@ class QxResearchBridge(private val resolver: DatasetSourceResolver) {
     fun run(prepared: QxResearchPreparation.Ready, protocol: ResearchProtocol,
             options: ProtocolRunOptions = ProtocolRunOptions()): ResearchDossier =
         protocol.run(prepared.spec, ResearchLoopBudgets(maxCycles = 1, maxExperiments = 1,
-            maxRuntimeMs = 120_000L), options)
+            maxRuntimeMs = if (prepared.spec.design == 1) 120_000L else MAX_RUNTIME_MS), options)
 }

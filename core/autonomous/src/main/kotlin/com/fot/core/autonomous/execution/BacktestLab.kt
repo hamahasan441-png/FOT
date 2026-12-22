@@ -75,7 +75,11 @@ data class BacktestLabRequest(
     val provenance: DatasetProvenance? = null,
     /** V5 H02: custom signal model (default: the strategy DSL). Checked for look-ahead by [PointInTimeGuard]. */
     val signalModel: SignalModel? = null,
+    /** Shared work for many runs on the same [series]. It never changes a result, so it is not part of the config hash. */
+    val workspace: SeriesWorkspace? = null,
 ) {
+    init { require(workspace == null || workspace.series === series) { "The workspace belongs to another series." } }
+
     companion object {
         /** A request on a dataset resolved through [DatasetSourceResolver]. */
         fun on(dataset: ResolvedDataset, strategy: StrategyDefinition, generatedAtEpochMs: Long = 0L): BacktestLabRequest =
@@ -174,7 +178,8 @@ object BacktestLabEngine {
         val series = request.series
         val validation = StrategyValidator.validate(strategy)
         val configHash = hashConfig(request)
-        val dataFingerprint = fingerprintSeries(series)
+        val work = request.workspace
+        val dataFingerprint = work?.fingerprint ?: fingerprintSeries(series)
         val provenance = request.provenance ?: DatasetProvenance.fromSeries(series, dataFingerprint)
         val baseRecord = ReproducibilityRecord(
             runId = "lab_${configHash.take(12)}",
@@ -204,9 +209,9 @@ object BacktestLabEngine {
         }
         // V5 R05: labels come from the caller (with their recorded model) or the default model.
         val suppliedRegimes = series.regimeByIndex?.takeIf { it.size == series.candles.size }
-        val regimes = suppliedRegimes ?: AdxEmaRegimeModel.classifyNative(series.candles)
+        val regimes = suppliedRegimes ?: work?.regimes ?: AdxEmaRegimeModel.classifyNative(series.candles)
         val regimeModelTag = if (suppliedRegimes != null) series.regimeModel ?: UNRECORDED_REGIME_MODEL else AdxEmaRegimeModel.tag
-        val regimeLabels = regimes.map(RegimeLabel::fromId)
+        val regimeLabels = work?.regimeLabels ?: regimes.map(RegimeLabel::fromId)
         val config = ExecutionConfig(
             initialEquity = request.initialEquity,
             costs = series.withPublicationLag(request.costs),
@@ -219,6 +224,8 @@ object BacktestLabEngine {
             strategyVersion = strategy.version,
             entryRegimeByIndex = regimes,
         )
+        val signals = work?.signals(request)
+        signals?.second?.let { return failure(request, baseRecord, ExecutionStatus.LOOK_AHEAD_DETECTED.name, listOf(it.message)) }
         val result = SharedExecutionEngine(
             strategy = strategy,
             candles = series.candles,
@@ -226,7 +233,9 @@ object BacktestLabEngine {
             timeframeLabel = series.timeframe.label,
             config = config,
             timeframe = series.timeframe,
-            signalModel = request.signalModel,
+            signals = signals?.first,
+            signalModel = if (signals == null) request.signalModel else null,
+            atrOf = work?.let { it::atr },
         ).run()
         if (result.status != ExecutionStatus.OK) {
             return failure(request, baseRecord, result.status.name, result.errors)
@@ -271,7 +280,7 @@ object BacktestLabEngine {
             barsInMarket = result.barsInMarket,
             provenance = provenance,
             regimeModel = regimeModelTag,
-            regimeTransitions = RegimeTransitions.matrix(regimeLabels, regimeModelTag, series.datasetId),
+            regimeTransitions = work?.regimeTransitions ?: RegimeTransitions.matrix(regimeLabels, regimeModelTag, series.datasetId),
             transitionConditioned = RegimeTransitions.evaluate(result.trades, regimeLabels, regimeModelTag),
         )
     }

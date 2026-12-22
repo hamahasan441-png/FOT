@@ -1,6 +1,7 @@
 package com.fot.app
 
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
@@ -200,7 +201,9 @@ class V4IntelligenceTest {
             "v4_run_cycle", "v4_run_research_loop", "v4_run_bounded_optimizer", "v4_create_optimizer_draft",
         ).forEach { tag -> rule.onNodeWithTag(tag).assertExists() }
 
-        rule.onNodeWithTag("v4_run_cycle").performScrollTo().performClick()
+        // The button stands in a row that scrolls sideways, so the page itself is scrolled by the panel below it.
+        rule.onNodeWithTag("v4_command_center").performScrollTo()
+        rule.onNodeWithTag("v4_run_cycle").assertIsDisplayed().performClick()
         rule.waitUntil(timeoutMillis = 20_000) {
             ShadowLooper.idleMainLooper()
             c.latestV4Report != null
