@@ -11,13 +11,30 @@ object QxEvidenceQuery {
         listOf("source", "data", "داتا") to listOf("B64", "B09"),
     )
 
-    class Answer(val roles: List<QxRoleResult>, val notes: List<String>)
+    class Answer(val roles: List<QxRoleResult>, val notes: List<String>, val supportSweepStudy: Boolean = false)
+
+    private val sweepQuestions = setOf("support sweep", "support sweeps", "what happened after support sweeps",
+        "سویپی سەپۆرت", "دوای سویپی سەپۆرت چی ڕوویدا", "دوای سویپی سەپۆرت چی ڕوودەدات")
+
+    private fun isSweepQuery(review: QxMasterReview, query: String): Boolean {
+        val symbol = review.report.symbol.lowercase()
+        val timeframe = review.report.timeframe.name.lowercase()
+        val scopes = if (symbol == "xauusd") listOf(symbol, "gold", "گۆڵد") else listOf(symbol)
+        val prefixes = listOf("", "on ", "لە ")
+        return query in sweepQuestions || scopes.any { asset ->
+            prefixes.any { prefix -> sweepQuestions.any { question ->
+                query == "$question $prefix$asset $timeframe"
+            } }
+        }
+    }
 
     fun ask(review: QxMasterReview, question: String): Answer {
         if (review.state == QxMasterAuditState.REJECTED)
             return Answer(emptyList(), listOf("Evidence rejected. Run a fresh analysis."))
         val query = question.trim().lowercase().trimEnd('?', '؟')
+        val sweep = isSweepQuery(review, query)
         val ids = when {
+            sweep -> listOf("B64", "B03", "B05")
             query == "all" || query == "هەموو" -> review.expectedRoles
             QxBrainRegistry.get(query.uppercase()) != null -> listOf(query.uppercase())
             else -> topics.entries.firstOrNull { query in it.key }?.value
@@ -35,6 +52,6 @@ object QxEvidenceQuery {
             notes += "OHLC cannot identify aggressor trades, size at bid or ask, or order book updates."
         if (review.state == QxMasterAuditState.DATA_BLOCKED)
             notes += review.report.reasons
-        return Answer(rows, notes.distinct())
+        return Answer(rows, notes.distinct(), sweep && review.state == QxMasterAuditState.CONSISTENT)
     }
 }

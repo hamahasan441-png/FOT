@@ -1,0 +1,2 @@
+Source: HKUDS/Vibe-Trading at ec6b67afcb0d5fd0f18d05ad55aadd3632888b2c.
+FOT extracted declarative factor metadata and independently implemented the price-only Qlib158 numerical methods in Kotlin for Android. Microsoft Qlib attribution and the Vibe-Trading distribution notices accompany this file.
