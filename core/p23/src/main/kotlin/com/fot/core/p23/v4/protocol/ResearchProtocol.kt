@@ -408,17 +408,14 @@ class ResearchProtocol(
         if (b.maxExperiments < 1) return StepResult(ProtocolStepStatus.STOPPED, emptyList(), listOf(c.specHash), "EXPERIMENT_BUDGET_ZERO: the V4 loop budget allows no experiment.")
         val invalid = (c.spec.allVariants + c.spec.stabilityGrid).mapNotNull { v -> StrategyValidator.validate(v.definition).takeIf { it.isNotEmpty() }?.let { "${v.label}: ${it.joinToString("; ")}" } }
         if (invalid.isNotEmpty()) return StepResult(ProtocolStepStatus.STOPPED, emptyList(), listOf(c.specHash), "SPEC_INVALID: ${invalid.joinToString(" | ").take(400)}")
-        c.experimentId = "r04-exp-${c.specHash.take(16)}"
+        c.experimentId = experimentId(c.specHash)
         return StepResult(ProtocolStepStatus.DONE, listOf(c.experimentId!!), listOf(c.specHash),
             "Experiment spec ${c.specHash.take(16)}: ${c.spec.allVariants.size} configuration(s), seed ${c.spec.seed}, policy ${c.spec.statPolicy.version}.")
     }
 
     // ---- 4 Execute ----------------------------------------------------------------------------
-    private fun request(c: Ctx, strategy: StrategyDefinition = c.spec.strategy, costs: ExecutionCosts = c.spec.costs): BacktestLabRequest {
-        val d = c.dataset!!
-        return BacktestLabRequest(positionManagement = PositionManagement(maxBarsInTrade = c.spec.maxHoldingBars), strategy = strategy, series = d.series, costs = costs, warmUpBars = c.spec.splitPlan.warmUpBars,
-            generatedAtEpochMs = c.spec.generatedAtMs, provenance = d.provenance, signalModel = c.spec.signalModel, workspace = c.work)
-    }
+    private fun request(c: Ctx, strategy: StrategyDefinition = c.spec.strategy, costs: ExecutionCosts = c.spec.costs): BacktestLabRequest =
+        backtestRequest(c.spec, c.dataset!!, c.work, strategy, costs)
 
     private fun stepExecute(c: Ctx): StepResult {
         val report = BacktestLabEngine.run(request(c))
@@ -489,17 +486,8 @@ class ResearchProtocol(
         c.lookAheadAtExecution?.let { return StepResult(ProtocolStepStatus.STOPPED, listOf("leakage"), emptyList(), "LEAKAGE_DETECTED: $it") }
         val trialCount = trials?.let { reg -> c.spec.allVariants.map { v -> reg.record(c.spec.strategy.id, c.spec.hypothesis.id, Hashing.sha256(JSON.encodeToString(StrategyDefinition.serializer(), v.definition))) }.lastOrNull() }
         val fixed = c.spec.design >= 2
-        val candidate = c.spec.allVariants.first { it.definition == c.spec.strategy }
-        val wfo = WalkForwardOptimizer.run(
-            WalkForwardOptimizationRequest(
-                positionManagement = PositionManagement(maxBarsInTrade = c.spec.maxHoldingBars),
-                variants = if (fixed) listOf(candidate) else c.spec.allVariants, comparison = if (fixed) c.spec.allVariants - candidate else emptyList(),
-                minValidationShare = if (fixed) c.spec.statPolicy.minPositiveFoldShare else null, workspace = c.work,
-                series = d.series, config = c.spec.splitPlan, costs = c.spec.costs, generatedAtEpochMs = c.spec.generatedAtMs,
-                statPolicy = c.spec.statPolicy, familyTrialCount = trialCount?.trials ?: c.spec.allVariants.size.takeIf { fixed }, trialCountVerified = trialCount?.verified ?: true,
-                provenance = d.provenance, signalModel = c.spec.signalModel,
-            ),
-        )
+        val wfo = WalkForwardOptimizer.run(walkForwardRequest(c.spec, d, c.work).copy(
+            familyTrialCount = trialCount?.trials ?: c.spec.allVariants.size.takeIf { fixed }, trialCountVerified = trialCount?.verified ?: true))
         // The optimizer runs the point-in-time guard once per configuration over the whole series before any fold.
         wfo.lookAheadViolation?.let { return StepResult(ProtocolStepStatus.STOPPED, listOf("leakage"), emptyList(), "LEAKAGE_DETECTED: $it") }
         if (PointInTimeGuard.enabled || fixed) {
@@ -875,6 +863,28 @@ class ResearchProtocol(
             "Overfitting and leakage", "Walk-forward", "Out-of-sample", "Monte Carlo and sensitivity", "Record", "Compare", "Finding", "Improvement proposal",
         )
         private val JSON = Json { encodeDefaults = true; explicitNulls = true }
+
+        /** The experiment that a run of the specification [specHash] writes. */
+        fun experimentId(specHash: String) = "r04-exp-${specHash.take(16)}"
+
+        /** How a run tests one strategy. A later look at its trades uses the same request. */
+        internal fun backtestRequest(spec: ResearchProtocolSpec, d: ResolvedDataset, work: SeriesWorkspace, strategy: StrategyDefinition = spec.strategy, costs: ExecutionCosts = spec.costs) =
+            BacktestLabRequest(positionManagement = PositionManagement(maxBarsInTrade = spec.maxHoldingBars), strategy = strategy, series = d.series, costs = costs, warmUpBars = spec.splitPlan.warmUpBars,
+                generatedAtEpochMs = spec.generatedAtMs, provenance = d.provenance, signalModel = spec.signalModel, workspace = work)
+
+        /** The walk-forward of a run without its trial count, which changes only the deflated Sharpe ratio. */
+        internal fun walkForwardRequest(spec: ResearchProtocolSpec, d: ResolvedDataset, work: SeriesWorkspace): WalkForwardOptimizationRequest {
+            val fixed = spec.design >= 2
+            val candidate = spec.allVariants.first { it.definition == spec.strategy }
+            return WalkForwardOptimizationRequest(
+                positionManagement = PositionManagement(maxBarsInTrade = spec.maxHoldingBars),
+                variants = if (fixed) listOf(candidate) else spec.allVariants, comparison = if (fixed) spec.allVariants - candidate else emptyList(),
+                minValidationShare = if (fixed) spec.statPolicy.minPositiveFoldShare else null, workspace = work,
+                series = d.series, config = spec.splitPlan, costs = spec.costs, generatedAtEpochMs = spec.generatedAtMs,
+                statPolicy = spec.statPolicy, provenance = d.provenance, signalModel = spec.signalModel,
+            )
+        }
+
         private fun fmt(v: Double?, d: Int = 2): String = v?.let { String.format(java.util.Locale.ROOT, "%.${d}f", it) } ?: "n/a"
     }
 }

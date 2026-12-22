@@ -346,6 +346,8 @@ fun ChartTerminalScreen(
             }
         }
 
+        controller.researchRunOn(pane)?.let { ResearchRunStrip(controller, it) }
+
         // ---------------------------------------------------------------- chart type chips
         if (!immersive) {
             Row(

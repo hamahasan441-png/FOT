@@ -39,19 +39,26 @@ class MatchedReturns(val candidate: DoubleArray, val baseline: DoubleArray) {
         const val METHOD = "CANDIDATE_BASELINE_COMPARISON"
         private const val RUNS = 2_000
 
-        /** Both strategies run once from [from] to [to] (inclusive bars); the equity is cut into [windows] equal parts. */
-        fun measure(candidate: BacktestLabRequest, baseline: BacktestLabRequest, from: Int, to: Int, windows: Int): MatchedReturns? {
+        /** Net return of each window in percent, and the trades of the whole run. */
+        internal class Windows(val returns: DoubleArray, val trades: Int)
+
+        /** The strategy runs once from [from] to [to] (inclusive bars); the equity is cut into [windows] equal parts. */
+        internal fun returns(request: BacktestLabRequest, from: Int, to: Int, windows: Int): Windows? {
             if (windows < 1) return null
-            fun returns(request: BacktestLabRequest): DoubleArray? {
-                val report = BacktestLabEngine.run(request.copy(startIndex = from, endIndex = to))
-                val equity = report.equityCurve
-                if (report.status != "OK" || equity.size < windows) return null
-                return DoubleArray(windows) { w ->
-                    val start = if (w == 0) request.initialEquity else equity[(equity.size.toLong() * w / windows).toInt() - 1]
-                    (equity[(equity.size.toLong() * (w + 1) / windows).toInt() - 1] / start - 1) * 100
-                }.takeIf { r -> r.all { it.isFinite() } }
+            val report = BacktestLabEngine.run(request.copy(startIndex = from, endIndex = to))
+            val equity = report.equityCurve
+            if (report.status != "OK" || equity.size < windows) return null
+            val list = DoubleArray(windows) { w ->
+                val start = if (w == 0) request.initialEquity else equity[(equity.size.toLong() * w / windows).toInt() - 1]
+                (equity[(equity.size.toLong() * (w + 1) / windows).toInt() - 1] / start - 1) * 100
             }
-            return MatchedReturns(returns(candidate) ?: return null, returns(baseline) ?: return null)
+            return if (list.all { it.isFinite() }) Windows(list, report.trades.size) else null
+        }
+
+        fun measure(candidate: BacktestLabRequest, baseline: BacktestLabRequest, from: Int, to: Int, windows: Int): MatchedReturns? {
+            val own = returns(candidate, from, to, windows) ?: return null
+            val other = returns(baseline, from, to, windows) ?: return null
+            return MatchedReturns(own.returns, other.returns)
         }
     }
 }

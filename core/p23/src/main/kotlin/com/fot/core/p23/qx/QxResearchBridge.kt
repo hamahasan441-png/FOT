@@ -201,4 +201,11 @@ class QxResearchBridge(private val resolver: DatasetSourceResolver) {
             options: ProtocolRunOptions = ProtocolRunOptions()): ResearchDossier =
         protocol.run(prepared.spec, ResearchLoopBudgets(maxCycles = 1, maxExperiments = 1,
             maxRuntimeMs = if (prepared.spec.design == 1) 120_000L else MAX_RUNTIME_MS), options)
+
+    /** Tests the plan again to show its trades. It writes nothing, and it reads no reserved bar. */
+    fun replay(prepared: QxResearchPreparation.Ready, stored: com.fot.core.autonomous.research.ExperimentRecord?, interrupted: () -> Boolean = { false }): QxReplayResult =
+        when (val found = resolver.resolve(prepared.spec.dataset)) {
+            is DatasetResolveResult.Unavailable -> QxReplayResult.Unavailable(found.message)
+            is DatasetResolveResult.Resolved -> QxRunReplay.of(prepared, found.dataset, stored, interrupted)
+        }
 }

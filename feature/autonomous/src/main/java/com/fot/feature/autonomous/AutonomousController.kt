@@ -543,6 +543,9 @@ class AutonomousController(
     /** The conversation with Master AI. */
     val chat: MasterAiChat by lazy { MasterAiChat(this, com.fot.core.p23.qx.chat.ConversationStore(if (persist) dir else null, nowMs), nowMs) }
 
+    /** The research run whose trades are open. */
+    val replays: RunReplays by lazy { RunReplays(this) }
+
     /** What the bars of the chart are and where they come from. */
     private fun chartProvenance(series: MarketSeries): DatasetProvenance =
         terminal.datasetFor()?.provenanceOf(series.candles, series.timeframe) ?: DatasetProvenance.fromSeries(series)
@@ -671,16 +674,28 @@ class AutonomousController(
     /** Shows a bar dataset of the catalog in the active chart pane. Reads a file. */
     fun showDatasetOnChart(datasetId: String) = loadChartDataset(datasetId, open = true)
 
-    private fun loadChartDataset(datasetId: String, open: Boolean) {
+    /** Puts one test window of a research run on the chart, on another thread. */
+    fun openRunWindow(run: com.fot.core.p23.qx.QxRunReplay, number: Int) { worker.execute { showRunOnChart(run, number) } }
+
+    private fun showRunOnChart(run: com.fot.core.p23.qx.QxRunReplay, number: Int) {
+        val window = run.windows.getOrNull(number - 1) ?: return
+        loadChartDataset(run.datasetId, open = true, untilMs = window.toMs) {
+            terminal.showResearchRun(com.fot.feature.workspace.terminal.ResearchRunView(run, window,
+                openWindow = { next -> openRunWindow(run, next) }, close = { worker.execute { showDatasetOnChart(run.datasetId) } }))
+        }
+    }
+
+    private fun loadChartDataset(datasetId: String, open: Boolean, untilMs: Long? = null, shown: () -> Unit = {}) {
         val catalog = datasetCatalog
         val got = if (catalog == null) ProviderResult.Failure("NO_CATALOG", "No dataset catalog is available.")
-        else runCatching { ChartDatasets.load(catalog, datasetId, ::qxDevelopmentLimit) }
+        else runCatching { ChartDatasets.load(catalog, datasetId, untilMs, ::qxDevelopmentLimit) }
             .getOrElse { ProviderResult.Failure("UNREADABLE", "The dataset cannot be read: ${it.message ?: it.javaClass.simpleName}") }
         publish {
             when (got) {
                 is ProviderResult.Success -> {
                     terminal.publishDataset(got.value, open)
                     if (open) message = "The chart shows ${got.value.instrument.displayName}." + if (got.value.reserved) " Bars that a frozen plan reserved are not shown." else ""
+                    shown()
                 }
                 is ProviderResult.Failure -> {
                     // A pane keeps no bars that may no longer be shown.
@@ -696,7 +711,7 @@ class AutonomousController(
     private fun refreshChartDatasets() {
         val opened = terminal.openedDatasets().associateBy { it.datasetId }
         (terminal.datasetsWanted() + opened.keys).filter { opened[it]?.limitMs.let { limit -> limit == null || limit != qxDevelopmentLimit(it) } }
-            .forEach { loadChartDataset(it, open = false) }
+            .forEach { loadChartDataset(it, open = false, untilMs = opened[it]?.untilMs) }
     }
 
     // QX uses the existing experiment, memory, strategy version and catalog stores.
@@ -898,6 +913,15 @@ class AutonomousController(
             is com.fot.core.p23.qx.QxPlanResult.Saved -> error("Unexpected plan state.")
         }
     }
+
+    /** Tests a frozen plan again to show its trades. Nothing is written. Takes seconds for a year of bars. */
+    internal fun replayQxPlan(id: String, interrupted: () -> Boolean): com.fot.core.p23.qx.QxReplayResult =
+        when (val restored = qxPlanStore?.restore(id)) {
+            is com.fot.core.p23.qx.QxPlanResult.Ready ->
+                qxBridge.replay(restored.prepared, experimentStore.find(com.fot.core.p23.v4.protocol.ResearchProtocol.experimentId(id)), interrupted)
+            is com.fot.core.p23.qx.QxPlanResult.Blocked -> com.fot.core.p23.qx.QxReplayResult.Unavailable(restored.reason)
+            else -> com.fot.core.p23.qx.QxReplayResult.Unavailable("The plan is not available.")
+        }
 
     private fun datasetResolver(): DatasetSourceResolver =
         DatasetSourceResolver(datasetCatalog?.let { com.fot.core.p23.marketdata.catalog.CatalogSeriesProvider(it) })

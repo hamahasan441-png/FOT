@@ -212,4 +212,22 @@ class ChartEngineTest {
         assertEquals(ChartMode.WORKSPACE, decoded.state.mode)
         assertEquals(4, decoded.state.panes.size)
     }
+
+    @Test
+    fun aClosedMarketDoesNotMoveWhatIsDrawnAfterIt() {
+        val bar = 300_000L
+        // Two days without bars between the 30th and the 31st bar.
+        val bars = List(60) { i -> Candle(1_600_000_000_000L + i * bar + if (i < 30) 0L else 48 * 3_600_000L, 1.0, 2.0, 0.5, 1.5, 1.0) }
+        val plot = ChartPlot(0f, 0f, 600f, 100f)
+        val mapper = ChartTimePriceMapper(ChartGeometry.build(bars, ChartViewport(0, 60), plot)!!, bar)
+        bars.forEachIndexed { i, c ->
+            assertEquals((i + 0.5f) * 10f, mapper.xForTime(c.openTimeEpochMs), 0.02f)
+            assertEquals(c.openTimeEpochMs, mapper.timeForX(mapper.xForTime(c.openTimeEpochMs)), 2_000L)
+        }
+        assertEquals("a time without bars is between its neighbours", 305f, mapper.xForTime(bars[29].openTimeEpochMs + 24 * 3_600_000L), 0.02f)
+        assertEquals(615f, mapper.xForTime(bars.last().openTimeEpochMs + 2 * bar), 0.02f)
+        assertEquals(-15f, mapper.xForTime(bars.first().openTimeEpochMs - 2 * bar), 0.02f)
+    }
+
+    private fun assertEquals(expected: Long, actual: Long, delta: Long) = org.junit.Assert.assertTrue("$expected but was $actual", kotlin.math.abs(expected - actual) <= delta)
 }

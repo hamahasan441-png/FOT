@@ -77,6 +77,15 @@ class ChartDatasetTest {
         assertEquals("DATASET_UNAVAILABLE", (show("ds-0000000000000000") as ProviderResult.Failure).code)
     }
 
+    @Test fun anEarlierPartCanBeShownButNoReservedBar() {
+        val id = import(300)
+        val part = (ChartDatasets.load(catalog, id, start + 99 * hour) { Long.MAX_VALUE } as ProviderResult.Success).value
+        assertEquals(100, part.series.candles.size)
+        assertTrue(part.at(Timeframe.H1).sourceLabel.contains("until"))
+        val reserved = (ChartDatasets.load(catalog, id, start + 250 * hour) { start + 200 * hour } as ProviderResult.Success).value
+        assertEquals(200, reserved.series.candles.size)
+    }
+
     @Test fun aLongDatasetShowsItsNewestBars() {
         val d = shown(import(ChartDatasets.MAX_BARS + 50))
         assertEquals(ChartDatasets.MAX_BARS, d.series.candles.size)

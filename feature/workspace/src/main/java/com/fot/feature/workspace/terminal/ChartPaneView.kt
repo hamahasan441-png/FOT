@@ -689,6 +689,15 @@ fun FotChartPane(
                         }
                     }
 
+                    // The bars before this line trained and checked the rule; the trades after it are the test.
+                    controller.researchRunOn(pane)?.let { view ->
+                        val x = mapper.xForTime(view.window.fromMs) - geometry.barWidth / 2f
+                        if (pane.chartType.name != "RENKO" && x in plot.left..plot.right && allCandles.isNotEmpty() && allCandles.last().openTimeEpochMs >= view.window.fromMs) {
+                            drawLine(colors.info, Offset(x, plot.top), Offset(x, plot.bottom), strokeWidth = 1.2f * density, pathEffect = dashed())
+                            drawLabel("Test window ${view.window.number}", x + 4f * density, plot.top + 14f * density, colors.info, CHART_TEXT_SP * density * textScale)
+                        }
+                    }
+
                     // V5 C03: open paper position. Entry, stop and target come from the paper engine and the Risk
                     // Engine decision that admitted it; unrealized R uses the engine's planned risk per unit.
                     val position = paperChart?.position

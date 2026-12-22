@@ -103,6 +103,33 @@ class QxValidationDesignTest {
         assertEquals(b.run(prepared, lab.protocol()).steps.map { it.recordHash }, resumed.steps.map { it.recordHash })
     }
 
+    @Test fun aReplayShowsTheTradesOfTheStoredTest() {
+        val lab = Lab(12_000, pull = 0.003, seed = 1)
+        val prepared = lab.prepared
+        val experiments = ImmutableExperimentStore(null)
+        val dossier = lab.bridge.run(prepared, ResearchProtocol(experiments, ResearchMemoryStore(null) { start }, ProtocolRunStore(), lab.catalog))
+        assertEquals(ProtocolRunStatus.COMPLETE, dossier.status)
+        val stored = experiments.find(ResearchProtocol.experimentId(prepared.spec.hash()))
+        fun replay(with: com.fot.core.autonomous.research.ExperimentRecord?) = (lab.bridge.replay(prepared, with) as QxReplayResult.Ready).replay
+        val r = replay(stored)
+        assertEquals(true, r.sameAsStored)
+        assertEquals(stored!!.metrics.getValue("oos.trades").toInt(), r.windows.filter { it.counted }.sumOf { it.trades.size })
+        assertEquals("a stored test with other trades is not hidden", false, replay(stored.copy(metrics = stored.metrics + ("oos.trades" to 1.0))).sameAsStored)
+        assertEquals(null, replay(null).sameAsStored)
+
+        assertTrue("$r", r.trades > 30 && r.windows.size > 30)
+        r.windows.zipWithNext().forEach { (a, b) -> assertEquals("no bar is left out or used twice", a.toMs + step, b.fromMs) }
+        r.windows.forEach { w ->
+            assertTrue(w.trainFromMs < w.fromMs && w.toMs < prepared.reservedFromMs)
+            assertTrue(w.trades.all { it.entryTimeMs >= w.fromMs && it.exitTimeMs <= w.toMs })
+            assertEquals("the shown trades are the shown return", w.returnPct, w.trades.sumOf { it.netPnl } / 100_000.0 * 100, 1e-6)
+        }
+        assertEquals(listOf("Exit: close below Support and resistance levels support", "Target", "Exit after 60 bars").size, r.parts!!.size)
+        assertEquals(r.parts, replay(null).parts)
+        assertTrue(r.rule.joinToString(), r.rule.any { it.first == "Stop" && it.second == "1.5 x ATR(14)" })
+        assertTrue(lab.bridge.replay(prepared, null) { true } is QxReplayResult.Unavailable)
+    }
+
     @Test fun savedPlansKeepTheirDesign() {
         val lab = Lab(900, 0.0, 1)
         val b = lab.bridge

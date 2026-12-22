@@ -449,7 +449,7 @@ class TerminalController(
         val pane = state.activePane()
         val total = allCandles(pane).size
         val r = state.replayIndex
-        return if (r == null) "LATEST BAR (SYNTHETIC DEMO) · $total bars" else "REPLAY ${r + 1}/$total · future bars hidden"
+        return if (r == null) "LATEST BAR · $total bars" else "REPLAY ${r + 1}/$total · future bars hidden"
     }
 
     fun toggleReplay() {
@@ -468,6 +468,7 @@ class TerminalController(
         val total = allCandles(state.activePane()).size
         val next = ChartInteraction.stepReplay(total, state.replayIndex, delta)
         state = state.copy(replayIndex = next, crosshairIndex = null, crosshairPaneIndex = null)
+        followRunTrade()
         independentCrosshair = null
         viewportRevision++
         persistSession()
@@ -647,11 +648,84 @@ class TerminalController(
     fun paperOverlay(pane: ChartPaneState): PaperChartOverlay? =
         runCatching { paperOverlaySource(pane.instrumentId, pane.timeframeLabel) }.getOrNull()
 
-    /** Every trade overlay shown on [pane]: backtest trades, then paper trades. */
+    /** Every trade overlay shown on [pane]: a research run, backtest trades, then paper trades. A replay hides what comes later. */
     fun tradeOverlays(pane: ChartPaneState): List<TradeOverlay> {
         val paper = paperOverlay(pane)
-        return backtestTradeOverlays(pane) + paper?.closedTrades.orEmpty() + listOfNotNull(paper?.openTrade)
+        val run = researchRunOn(pane)
+        val others = backtestTradeOverlays(pane) + paper?.closedTrades.orEmpty() + listOfNotNull(paper?.openTrade)
+        if (state.replayIndex == null) return run?.trades.orEmpty() + others
+        val last = candlesFor(state.panes.indexOf(pane).coerceAtLeast(0), pane).lastOrNull()?.openTimeEpochMs ?: return emptyList()
+        // The last bar of the pane is complete, and it can hold several bars of the run.
+        val runBar = run?.let { last + barMs(pane) - it.barMs } ?: last
+        return run?.trades.orEmpty().mapNotNull { it.asOf(runBar) } + others.mapNotNull { it.asOf(last) }
     }
+
+    // ------------------------------------------------------------------ a research run on the chart
+
+    private var run: ResearchRunView? by mutableStateOf(null)
+
+    /** The research run whose bars [pane] shows, or null. */
+    fun researchRunOn(pane: ChartPaneState = state.activePane()): ResearchRunView? =
+        run?.takeIf { it.run.datasetId == ChartDatasets.datasetId(pane.instrumentId) && datasetFor(pane)?.untilMs == it.window.toMs }
+
+    /** Shows the trades of one test window. The bars until the end of the window must be on the chart. */
+    fun showResearchRun(view: ResearchRunView) {
+        run = view
+        selectedTradeId = null
+        if (!isLayerVisible(ChartLayers.STRATEGY_SIGNALS)) toggleLayer(ChartLayers.STRATEGY_SIGNALS)
+        if (view.trades.isEmpty()) lookAt(view.window.fromMs) else selectRunTrade(1)
+    }
+
+    fun closeResearchRun() {
+        val closed = run ?: return
+        run = null
+        selectedTradeId = null
+        exitReplay()
+        closed.close()
+    }
+
+    /** Goes [step] trades on. During a replay the chart stops at the bar before the entry, so the trade is still unknown. */
+    fun selectRunTrade(step: Int) {
+        val view = researchRunOn() ?: return
+        if (view.trades.isEmpty()) return
+        val now = view.trades.indexOfFirst { it.tradeId == selectedTradeId }
+        val next = (if (now >= 0) now + step else if (step >= 0) 0 else view.trades.lastIndex).coerceIn(view.trades.indices)
+        selectedTradeId = view.trades[next].tradeId
+        val entry = view.trades[next].entry.timeMs
+        if (state.replayIndex != null) replayUntil(entry) else lookAt(entry)
+    }
+
+    /** Selects the trade that a replay has just reached. */
+    private fun followRunTrade() {
+        val view = researchRunOn() ?: return
+        val known = tradeOverlays(state.activePane()).mapTo(HashSet()) { it.tradeId }
+        val reached = view.trades.indexOfLast { it.tradeId in known }
+        if (reached > view.trades.indexOfFirst { it.tradeId == selectedTradeId }) selectedTradeId = view.trades[reached].tradeId
+    }
+
+    /** Hides every bar from [timeMs] on. */
+    fun replayUntil(timeMs: Long) {
+        val bars = allCandles(state.activePane())
+        if (bars.isEmpty()) return
+        state = state.copy(replayIndex = (barAt(bars, timeMs) - 1).coerceAtLeast(0), crosshairIndex = null, crosshairPaneIndex = null)
+        independentCrosshair = null
+        viewportRevision++
+        persistSession()
+    }
+
+    /** Moves the active pane so that the bar at [timeMs] is in the middle. */
+    private fun lookAt(timeMs: Long) {
+        val index = state.activePaneIndex
+        val pane = state.activePane()
+        val bars = candlesFor(index, pane)
+        if (bars.isEmpty()) return
+        val now = viewportFor(index, pane, bars.size)
+        viewports[viewportKey(index, pane, bars.size)] = now.copy(firstVisibleIndex = (barAt(bars, timeMs) - now.visibleCount / 2).coerceIn(0, (bars.size - now.visibleCount).coerceAtLeast(0)))
+        viewportRevision++
+    }
+
+    private fun barAt(bars: List<com.fot.core.model.Candle>, timeMs: Long): Int =
+        bars.binarySearchBy(timeMs) { it.openTimeEpochMs }.let { if (it >= 0) it else (-it - 2).coerceAtLeast(0) }
 
     fun selectTrade(tradeId: String?) {
         selectedTradeId = tradeId

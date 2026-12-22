@@ -323,41 +323,27 @@ class ChartTimePriceMapper(
     private val geometry: ChartGeometry,
     private val barIntervalMs: Long,
 ) {
+    /** The drawn bars; the first one is at [ChartGeometry.firstIndex]. */
     private val candles: List<Candle> = geometry.candles
-    private val firstTime = candles.firstOrNull()?.openTimeEpochMs
 
-    fun xForTime(timeMs: Long): Float {
-        if (candles.isEmpty() || firstTime == null || barIntervalMs <= 0L) return geometry.plot.left
-        val firstVisible = geometry.firstIndex
-        val baseTime = measuredFirstTime(firstVisible)
-        val absolute = firstVisible + (timeMs - baseTime).toDouble() / barIntervalMs.toDouble()
-        val relative = absolute - geometry.firstIndex
-        return geometry.xForRelative(relative.toFloat())
-    }
+    fun xForTime(timeMs: Long): Float =
+        if (candles.isEmpty() || barIntervalMs <= 0L) geometry.plot.left else geometry.xForRelative(barsAfterFirst(timeMs).toFloat())
+
+    fun xForAnchor(anchorTimeMs: Long): Float = xForTime(anchorTimeMs)
 
     fun timeForX(x: Float): Long {
-        if (candles.isEmpty() || firstTime == null || barIntervalMs <= 0L) return 0L
+        if (candles.isEmpty() || barIntervalMs <= 0L) return 0L
         val rel = (x - geometry.plot.left) / geometry.barWidth - 0.5
-        val absolute = geometry.firstIndex + rel
-        val baseTime = measuredFirstTime(geometry.firstIndex)
-        return baseTime + (absolute - geometry.firstIndex).toDouble().times(barIntervalMs).toLong()
+        val bar = kotlin.math.floor(rel).toInt().coerceIn(0, candles.lastIndex)
+        return candles[bar].openTimeEpochMs + ((rel - bar) * barIntervalMs).toLong()
     }
 
-    private fun measuredFirstTime(absoluteIndex: Int): Long {
-        val local = candles.getOrNull(absoluteIndex - geometry.firstIndex)?.openTimeEpochMs
-        if (local != null) return local
-        val first = candles.first().openTimeEpochMs
-        if (absoluteIndex == geometry.firstIndex) return first
-        // The rendered window may have shifted; the caller's geometry firstIndex is aligned with candles[0].
-        return first + (absoluteIndex - geometry.firstIndex).toLong() * barIntervalMs
-    }
-
-    fun xForAnchor(anchorTimeMs: Long): Float {
-        // geometry.candles[0] corresponds to geometry.firstIndex; use that candle's timestamp as the reference.
-        val base = candles.first().openTimeEpochMs
-        val absolute = geometry.firstIndex + (anchorTimeMs - base).toDouble() / barIntervalMs.toDouble()
-        val relative = absolute - geometry.firstIndex
-        return geometry.xForRelative(relative.toFloat())
+    /** The place of [timeMs] in bars. A market that closes has fewer bars than its clock time allows, so bars are counted, not hours. */
+    private fun barsAfterFirst(timeMs: Long): Double {
+        val found = candles.binarySearchBy(timeMs) { it.openTimeEpochMs }
+        val bar = (if (found >= 0) found else -found - 2).coerceIn(0, candles.lastIndex)
+        val rest = (timeMs - candles[bar].openTimeEpochMs).toDouble() / barIntervalMs
+        return bar + if (bar < candles.lastIndex) rest.coerceAtMost(1.0) else rest
     }
 
     fun yForPrice(price: Double): Float = geometry.yForPrice(price)

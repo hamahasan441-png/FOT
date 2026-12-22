@@ -19,7 +19,7 @@ import kotlinx.coroutines.withContext
 
 /** Explicit opt-in development research. No final-holdout or live-order control. */
 @Composable
-internal fun QxFrozenResearchPanel(controller: AutonomousController, factorTest: QxFactorTest?) {
+internal fun QxFrozenResearchPanel(controller: AutonomousController, factorTest: QxFactorTest?, onOpenChart: () -> Unit) {
     val scope = rememberCoroutineScope()
     val colors = FotTheme.tokens.colors
     var expanded by remember { mutableStateOf(false) }
@@ -366,6 +366,7 @@ internal fun QxFrozenResearchPanel(controller: AutonomousController, factorTest:
                 }
                 d.stopReasons.forEach { FotNotice(it, tone = colors.warning) }
                 d.downgradeReasons.forEach { FotNotice(it, tone = colors.warning) }
+                RunReplaySection(controller, d.specHash, onOpenChart)
                 FotNotice("Development evidence only. No final holdout certification or auto-promotion.", tone = colors.info)
             }
         }

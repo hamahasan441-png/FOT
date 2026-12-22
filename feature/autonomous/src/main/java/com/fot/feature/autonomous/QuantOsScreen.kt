@@ -123,7 +123,7 @@ fun QuantOsScreen(
                 }
                 QuantDestination.SPECIALISTS -> SpecialistsDestination(controller)
                 QuantDestination.RISK -> RiskDestination(controller)
-                QuantDestination.DISCOVERY -> DiscoveryDestination(controller, runAction)
+                QuantDestination.DISCOVERY -> DiscoveryDestination(controller, runAction, onOpenChart)
                 QuantDestination.BACKTEST_LAB -> BacktestLabDestination(controller, runAction)
                 QuantDestination.STRATEGY_LAB -> {
                     StrategyLabDestination(controller, runAction)

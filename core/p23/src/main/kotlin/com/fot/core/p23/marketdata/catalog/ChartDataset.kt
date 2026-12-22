@@ -31,6 +31,8 @@ class ChartDataset internal constructor(
     val costs: ExecutionCosts,
     /** First time that the chart must not show. */
     val limitMs: Long,
+    /** The last bar that was asked for, or null for the newest one. */
+    val untilMs: Long?,
     private val base: SeriesSnapshot,
     private val provenance: DatasetProvenance,
 ) {
@@ -85,14 +87,17 @@ object ChartDatasets {
         commissionPct = if (manifest.assetClass == AssetClass.CRYPTO) BinanceSpotProvider.ASSUMED_FEE_PCT else 0.0,
     )
 
-    /** [developmentLimit] gives the first reserved time of a dataset, or null when that cannot be checked. Reads a file. */
-    fun load(catalog: DatasetCatalog, datasetId: String, developmentLimit: (String) -> Long?): ProviderResult<ChartDataset> {
+    /**
+     * [developmentLimit] gives the first reserved time of a dataset, or null when that cannot be checked. With [untilMs]
+     * the chart gets the bars until this open time. Reads a file.
+     */
+    fun load(catalog: DatasetCatalog, datasetId: String, untilMs: Long? = null, developmentLimit: (String) -> Long?): ProviderResult<ChartDataset> {
         fun no(code: String, message: String) = ProviderResult.Failure(code, message)
         val manifest = catalog.get(datasetId) ?: return no("DATASET_UNAVAILABLE", "Dataset $datasetId is not in the catalog.")
         val timeframe = manifest.resolution.timeframe ?: return no("NO_BARS", "The dataset has single events and no bars.")
         val limit = developmentLimit(datasetId) ?: return no("RESERVE_UNKNOWN", "It cannot be checked which bars are reserved for a frozen plan, so the chart shows none.")
         val step = timeframe.minutes * 60_000L
-        val end = minOf(manifest.timeRangeUtc.lastEventMs, if (limit == Long.MAX_VALUE) limit else limit - step)
+        val end = minOf(manifest.timeRangeUtc.lastEventMs, if (limit == Long.MAX_VALUE) limit else limit - step, untilMs ?: Long.MAX_VALUE)
         // A market with short sessions has far fewer bars than its clock time allows.
         val load = CatalogSeriesProvider(catalog).loadRange(datasetId, end - MAX_BARS * 8L * step, end)
         val found = when (load) {
@@ -102,7 +107,7 @@ object ChartDatasets {
             else -> return no("DATASET_UNAVAILABLE", "Dataset $datasetId is not in the catalog.")
         }
         val bars = found.series.candles.takeLast(MAX_BARS)
-        if (bars.isEmpty()) return no("RESERVED", "All bars of this dataset are reserved for a frozen plan.")
+        if (bars.isEmpty()) return no("RESERVED", if (untilMs == null) "All bars of this dataset are reserved for a frozen plan." else "The dataset has no bars there.")
         // The manifest has no price step, so it is read from the prices.
         val decimals = bars.takeLast(500).flatMap { listOf(it.open, it.close) }.maxOf { BigDecimal.valueOf(it).stripTrailingZeros().scale() }.coerceIn(0, 8)
         val id = instrumentId(datasetId)
@@ -110,7 +115,7 @@ object ChartDatasets {
         val snapshot = SeriesSnapshot(
             feedIdentity = identity(name, manifest.licence.label, manifest.isSynthetic), instrumentId = InstrumentId(id), timeframe = timeframe, candles = bars,
             quote = null, quality = null, connectionState = MarketConnectionState.DISCONNECTED, liveStatusLabel = "History",
-            sourceLabel = "Imported dataset $datasetId" + if (limit != Long.MAX_VALUE) ", without the bars reserved for a frozen plan" else "",
+            sourceLabel = "Imported dataset $datasetId" + (if (untilMs != null) ", until ${asOf(bars)}" else "") + if (limit != Long.MAX_VALUE) ", without the bars reserved for a frozen plan" else "",
             asOfLabel = asOf(bars), isSynthetic = manifest.isSynthetic,
             volumeSemantics = when (manifest.volumeSemantics) {
                 DatasetVolumeSemantics.EXCHANGE -> VolumeSemantics.CENTRALIZED_EXCHANGE
@@ -121,7 +126,7 @@ object ChartDatasets {
             },
         )
         val instrument = Instrument(InstrumentId(id), manifest.instrument, name, manifest.assetClass, "", decimals, BigDecimal.ONE.movePointLeft(decimals).toDouble(), demoOnly = false)
-        return ProviderResult.Success(ChartDataset(instrument, found.series.copy(candles = bars), assumedCosts(manifest), limit, snapshot, found.provenance))
+        return ProviderResult.Success(ChartDataset(instrument, found.series.copy(candles = bars), assumedCosts(manifest), limit, untilMs, snapshot, found.provenance))
     }
 
     internal fun asOf(bars: List<Candle>) = bars.lastOrNull()?.let { MarketDataService.formatUtc(it.openTimeEpochMs) } ?: "No data"

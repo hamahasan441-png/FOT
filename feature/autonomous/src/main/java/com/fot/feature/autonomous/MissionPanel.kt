@@ -52,7 +52,7 @@ typealias MissionModel = (idea: QxDirectIdea, cap: String) -> QxDiscoveryResult
  * mission that the system stopped can be continued. Research only: nothing is traded or approved.
  */
 @Composable
-internal fun MissionPanel(controller: AutonomousController) {
+internal fun MissionPanel(controller: AutonomousController, onOpenChart: () -> Unit) {
     val space = FotTheme.tokens.space
     val context = LocalContext.current.applicationContext
     val ask = remember(context) { directConnection(context).mission }
@@ -61,7 +61,7 @@ internal fun MissionPanel(controller: AutonomousController) {
         subtitle = "Write what to find out. FOT looks for the data, studies it, tests rules and keeps the last part of the data for one final test.") {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(space.space3)) {
             val shown = controller.mission
-            if (shown == null) NewMission(controller, ask) else MissionView(controller, shown, ask)
+            if (shown == null) NewMission(controller, ask) else MissionView(controller, shown, ask, onOpenChart)
             val others = controller.missions.filter { it.id != shown?.id }
             if (others.isNotEmpty()) Text("Earlier missions", style = FotTheme.tokens.type.label, color = FotTheme.tokens.colors.textSecondary)
             others.take(MAX_LISTED).forEach { m ->
@@ -123,7 +123,7 @@ private fun Choice(label: String, options: List<Int>, chosen: Int, tag: String, 
 }
 
 @Composable
-private fun MissionView(controller: AutonomousController, m: ResearchMission, ask: MissionModel) {
+private fun MissionView(controller: AutonomousController, m: ResearchMission, ask: MissionModel, onOpenChart: () -> Unit) {
     val colors = FotTheme.tokens.colors
     val type = FotTheme.tokens.type
     val running = controller.missionRunning
@@ -167,7 +167,7 @@ private fun MissionView(controller: AutonomousController, m: ResearchMission, as
             FotMeter(((value ?: 0.0).let { kotlin.math.abs(it) } / largest).toFloat(), tone = if ((value ?: 0.0) >= 0) FotTone.BULL else FotTone.DANGER)
         }
     }
-    m.candidates.forEach { Rule(it) }
+    m.candidates.forEach { Rule(controller, it, onOpenChart) }
     var steps by remember(m.id) { mutableStateOf(false) }
     var report by remember(m.id) { mutableStateOf(false) }
     QuantActionRow {
@@ -186,7 +186,7 @@ private fun MissionView(controller: AutonomousController, m: ResearchMission, as
 }
 
 @Composable
-private fun Rule(c: MissionCandidate) {
+private fun Rule(controller: AutonomousController, c: MissionCandidate, onOpenChart: () -> Unit) {
     val colors = FotTheme.tokens.colors
     val type = FotTheme.tokens.type
     Column(Modifier.fillMaxWidth().testTag("mission_rule_${c.number}"), verticalArrangement = Arrangement.spacedBy(FotTheme.tokens.space.space1)) {
@@ -206,5 +206,6 @@ private fun Rule(c: MissionCandidate) {
             FotMeter(passed / c.checks.size.toFloat(), tone = tone)
         }
         (if (c.why.isEmpty()) listOf(c.note).filter { it.isNotEmpty() } else c.why.take(3)).forEach { Text(it, style = type.caption, color = colors.textMuted) }
+        c.planId?.takeIf { c.state == CandidateState.TESTED }?.let { RunReplaySection(controller, it, onOpenChart) }
     }
 }
