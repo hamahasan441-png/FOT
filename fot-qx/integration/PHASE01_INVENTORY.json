@@ -153,9 +153,9 @@
    "module": ".github",
    "classification": "config_or_build",
    "scope": "repository artefact",
-   "bytes": 8501,
-   "lines": 195,
-   "sha256": "8b9c4627989f51dd5a239301fbb50e5d67f9e7377055fd5ddf030d3a33ff626b"
+   "bytes": 8326,
+   "lines": 190,
+   "sha256": "d553ad9b862a289a71c61f05643eb838d1fb5c0846c849fbc08708f67d8419ac"
   },
   {
    "path": ".github/workflows/qx-device.yml",
@@ -493036,9 +493036,9 @@
    "module": "fot-qx",
    "classification": "data_or_fixture",
    "scope": "repository artefact",
-   "bytes": 26446863,
+   "bytes": 26572999,
    "lines": null,
-   "sha256": "54b47dbae8751f7de3d76c28e486ecc28f871d5ff6fca9f97b3d8a3dd1905010"
+   "sha256": "ac4889416ede88f7e8ae7ddbc1da3123d1d8d2da852ac49912ae19acaf1bacec"
   },
   {
    "path": "fot-qx/integration/PHASE02_UPSTREAM_METADATA.json",

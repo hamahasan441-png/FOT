@@ -27,11 +27,6 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: android-ci-${{ github.ref }}
-  # A new push replaces an older run on the same branch, so the latest commit is checked first.
-  cancel-in-progress: true
-
 jobs:
   phase22-verify:
     name: Phase 2.2 build, tests and visual verification
