@@ -81,6 +81,7 @@ module still compiles. No existing test needed a change.
   replay passes it to replay events (see
   [PHASE04_AVAILABILITY_COLUMN.md](PHASE04_AVAILABILITY_COLUMN.md)).
 - No holiday or exchange session calendar; no intraday break handling.
-- No live adapter rate limits, reconnects or stale-feed policy.
+- A pure feed call policy exists for rate limits, reconnects and stale feeds (see
+  [PHASE04_FEED_CALL_POLICY.md](PHASE04_FEED_CALL_POLICY.md)); no live adapter uses it yet.
 - No corporate-action adjustment status on datasets.
 - No device or instrumentation test.

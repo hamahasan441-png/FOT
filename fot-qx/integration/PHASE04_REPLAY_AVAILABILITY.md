@@ -65,6 +65,7 @@ Commands and results in this workspace:
   Rows without a value still have `availableAtMs = null`.
 - No UI control to set `asOfMs` or to show replay identity metadata.
 - No holiday or exchange session calendar; no intraday break handling.
-- No live adapter rate limits, reconnects or stale-feed policy.
+- A pure feed call policy exists for rate limits, reconnects and stale feeds (see
+  [PHASE04_FEED_CALL_POLICY.md](PHASE04_FEED_CALL_POLICY.md)); no live adapter uses it yet.
 - No corporate-action adjustment status on datasets.
 - No device or instrumentation test.

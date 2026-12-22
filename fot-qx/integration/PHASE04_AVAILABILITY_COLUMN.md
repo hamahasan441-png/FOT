@@ -66,8 +66,9 @@ Commands and results in this workspace:
 
 ## Remaining Phase 04 work
 
-- No provider adapter change; live and streaming adapters still have no rate-limit,
-  reconnect or stale-feed policy.
+- No provider adapter change. A pure feed call policy for rate limits, retry backoff and
+  stale-feed freshness exists (see [PHASE04_FEED_CALL_POLICY.md](PHASE04_FEED_CALL_POLICY.md)),
+  but no live or streaming adapter calls it yet.
 - No import screen field for availability (CSV column only).
 - No holiday or exchange session calendar; no intraday break handling.
 - No corporate-action adjustment status on datasets.

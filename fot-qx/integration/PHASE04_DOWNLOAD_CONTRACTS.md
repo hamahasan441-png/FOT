@@ -100,6 +100,9 @@ has 4. The Android feature module still compiles against the updated `core:p23`.
 - No instrumentation or physical-device test.
 - Follow-up increment (see [PHASE04_SEMANTICS_SESSIONS.md](PHASE04_SEMANTICS_SESSIONS.md))
   adds the instrument/venue/volume semantics guard and the DST-aware FX weekend closure rule.
-- Phase 04 still needs: canonical events with availability time and source revision,
-  holiday and exchange session calendars, rate-limit/stale-feed handling for live adapters,
-  and connecting these components to the UI and research routes.
+- Later Phase 04 increments added canonical availability time and source revision
+  ([PHASE04_AVAILABILITY_PROVENANCE.md](PHASE04_AVAILABILITY_PROVENANCE.md)), import screen
+  fields ([PHASE04_IMPORT_UI_FIELDS.md](PHASE04_IMPORT_UI_FIELDS.md)) and a pure feed call
+  policy for rate limits and stale feeds ([PHASE04_FEED_CALL_POLICY.md](PHASE04_FEED_CALL_POLICY.md)).
+- Phase 04 still needs: holiday and exchange session calendars, connecting the feed policy
+  to live adapters, and corporate-action adjustment status.

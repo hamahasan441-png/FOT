@@ -90,7 +90,9 @@ passes again. In the diff only IDs and hashes changed; the dataset fingerprint
   increment (see [PHASE04_IMPORT_UI_FIELDS.md](PHASE04_IMPORT_UI_FIELDS.md)); it was not
   viewed on a device. There is still no automatic instrument-type guess.
 - No holiday calendar, exchange session hours or intraday break handling.
-- No live or streaming adapter rate-limit, reconnect or stale-feed handling.
+- A pure feed call policy exists for rate limits, reconnects and stale feeds (see
+  [PHASE04_FEED_CALL_POLICY.md](PHASE04_FEED_CALL_POLICY.md)); no live or streaming adapter
+  uses it yet.
 - Follow-up increment (see [PHASE04_AVAILABILITY_PROVENANCE.md](PHASE04_AVAILABILITY_PROVENANCE.md))
   adds canonical event availability time and source revision, with catalog provenance.
 - No device or instrumentation test.
