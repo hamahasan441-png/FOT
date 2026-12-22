@@ -157,6 +157,8 @@ data class QuantBar(
     val volume: BigDecimal,
     val instrument: String,
     val provenance: QuantProvenance,
+    /** The part of [volume] that buyers took, when the exchange states it. */
+    val boughtVolume: BigDecimal? = null,
 ) {
     init {
         require(open > BigDecimal.ZERO && high > BigDecimal.ZERO && low > BigDecimal.ZERO && close > BigDecimal.ZERO) {

@@ -127,7 +127,8 @@ class RecordTable(initialCapacity: Int = 1024) {
             val o = raw(i, OPEN)
             if (o.isNaN()) continue
             val v = raw(i, VOLUME)
-            out.add(Candle(t[i], o, raw(i, HIGH), raw(i, LOW), raw(i, CLOSE), if (v.isNaN()) com.fot.core.p23.marketdata.CandleProjection.VOLUME_ABSENT_PLACEHOLDER else v))
+            out.add(Candle(t[i], o, raw(i, HIGH), raw(i, LOW), raw(i, CLOSE), if (v.isNaN()) com.fot.core.p23.marketdata.CandleProjection.VOLUME_ABSENT_PLACEHOLDER else v,
+                value(i, TURNOVER), value(i, TAKER_BUY_VOLUME)))
         }
         return out
     }

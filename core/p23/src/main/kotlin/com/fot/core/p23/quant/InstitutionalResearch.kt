@@ -15,6 +15,7 @@ import com.fot.core.model.AssetClass
 import com.fot.core.model.Candle
 import com.fot.core.model.Direction
 import com.fot.core.model.Timeframe
+import com.fot.core.model.asOneBar
 import com.fot.core.p23.risk.SimulationRiskContextModel
 import com.fot.core.strategy.dsl.RuleOperator
 import com.fot.core.strategy.dsl.Rules
@@ -76,7 +77,7 @@ fun barsFromSeries(series: MarketSeries, symbol: String): List<QuantBar> {
             openTimeMs = c.openTimeEpochMs, closeTimeMs = c.openTimeEpochMs + tfMs,
             open = BigDecimal.valueOf(c.open), high = BigDecimal.valueOf(c.high), low = BigDecimal.valueOf(c.low),
             close = BigDecimal.valueOf(c.close), volume = BigDecimal.valueOf(c.volume),
-            instrument = symbol, provenance = provenance,
+            instrument = symbol, provenance = provenance, boughtVolume = c.boughtVolume?.let(BigDecimal::valueOf),
         )
     }
 }
@@ -230,6 +231,7 @@ object InstitutionalReplayEngine {
         val fp = ctx.footprint
         when {
             fp == null -> add("Footprint: UNAVAILABLE.")
+            fp.barSidesStated -> add("Footprint: OHLCV approximation (not genuine Bid x Ask); delta/CVD from the buy volume that the exchange states for every bar.")
             fp.approximationUsed -> add("Footprint: OHLCV approximation (not genuine Bid x Ask); delta/CVD unavailable.")
             else -> add("Footprint: genuine trade-event aggregation from ${fp.acceptedEventCount} event(s), quality ${fp.quality.label}.")
         }
@@ -323,12 +325,7 @@ object InstitutionalReplayEngine {
         if (prefix.size < factor * 4) return null
         val completeGroups = prefix.size / factor
         val htfCandles = (0 until completeGroups).map { g ->
-            val group = prefix.subList(g * factor, (g + 1) * factor)
-            Candle(
-                openTimeEpochMs = group.first().openTimeEpochMs,
-                open = group.first().open, high = group.maxOf { it.high }, low = group.minOf { it.low },
-                close = group.last().close, volume = group.sumOf { it.volume },
-            )
+            prefix.subList(g * factor, (g + 1) * factor).asOneBar()
         }
         return MarketStructureAdapter.snapshot(htfCandles, symbol, "HTF x$factor ($lowerLabel)", asOfIndex = htfCandles.lastIndex)
     }
@@ -389,7 +386,7 @@ internal class SignalTimeline(private val ds: InstitutionalReplayDataset, privat
 }
 
 object InstitutionalBacktester {
-    const val ENGINE_VERSION = "FOT-P2.3.1-institutional-backtest/1"
+    const val ENGINE_VERSION = "FOT-P2.3.1-institutional-backtest/2"
     private const val MAX_SIGNAL_BARS = 240
 
     /** Signals the institutional builder produces when the dataset ends after [size] bars (look-ahead check). */

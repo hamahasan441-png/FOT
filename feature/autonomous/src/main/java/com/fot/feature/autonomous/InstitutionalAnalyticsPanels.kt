@@ -218,7 +218,8 @@ private fun FootprintPanel(controller: InstitutionalTerminalController, step: Re
             FotKeyValueRow("Duplicate / gap / unknown side", "${fp.duplicateCount} / ${fp.sequenceGapCount} / ${fp.unknownSideCount}")
             FotKeyValueRow("Imbalance ratio / method", "${fp.settings.imbalanceRatio} / ${EnumLabels.label(fp.settings.method)}")
             if (fp.approximationUsed) {
-                FotNotice("Displayed ladder is a VOLUME approximation from OHLCV bars, not Bid × Ask. Delta/CVD aggressor flow is UNAVAILABLE.", tone = T.colors.warning, testTag = "footprint_approx_notice")
+                FotNotice("Displayed ladder is a VOLUME approximation from OHLCV bars, not Bid × Ask. " +
+                    if (fp.barSidesStated) "Delta and CVD use the buy volume that the exchange states for every bar." else "Delta/CVD aggressor flow is UNAVAILABLE.", tone = T.colors.warning, testTag = "footprint_approx_notice")
             }
             if (fp.warnings.isNotEmpty()) FotNotice(fp.warnings.first(), tone = T.colors.warning)
         }
@@ -234,7 +235,7 @@ private fun FootprintPanel(controller: InstitutionalTerminalController, step: Re
             FotKeyValueRow("POC", fmtBd(bar.pocPrice, 2), valueColor = T.colors.accent)
             FotKeyValueRow("Trades / levels", "${bar.tradeCount} / ${bar.levels.size}")
             FotKeyValueRow("Imbalances / stacked", "${bar.imbalances.size} / ${bar.stackedImbalances.size}")
-            if (bar.approximation) FotText("Delta and imbalances disabled for OHLCV approximation.", color = T.colors.warning, style = T.type.numericDense)
+            if (bar.approximation) FotText(if (bar.sidesStated) "Imbalances need the volume at every price." else "Delta and imbalances disabled for OHLCV approximation.", color = T.colors.warning, style = T.type.numericDense)
         }
     }
     FotPanelSection("Compact footprint ladder") {

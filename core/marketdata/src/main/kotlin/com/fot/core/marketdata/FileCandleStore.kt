@@ -97,7 +97,7 @@ class FileCandleStore(private val directory: File) : TimeSeriesRepository {
         val symbol = headerAndValues[1]
         val timeframeName = headerAndValues[2]
         val values = headerAndValues[3].split(",")
-        if (feedId.isBlank() || symbol.isBlank() || values.size != 6) return null
+        if (feedId.isBlank() || symbol.isBlank() || values.size != PLAIN && values.size != DETAILED) return null
         val timeframe = Timeframe.entries.firstOrNull { it.name == timeframeName } ?: return null
         return try {
             val openTime = values[0].toLong()
@@ -110,7 +110,8 @@ class FileCandleStore(private val directory: File) : TimeSeriesRepository {
             if (openTime <= 0L || open <= 0.0 || high <= 0.0 || low <= 0.0 || close <= 0.0 || volume < 0.0) return null
             if (high < maxOf(open, close) || low > minOf(open, close) || high < low) return null
             val key = SeriesKey(feedId, InstrumentId(symbol), timeframe)
-            key to Candle(openTime, open, high, low, close, volume)
+            fun detail(index: Int) = values.getOrNull(index)?.takeIf { it.isNotEmpty() }?.toDouble()?.takeIf { it.isFinite() && it >= 0.0 }
+            key to Candle(openTime, open, high, low, close, volume, detail(PLAIN), detail(PLAIN + 1))
         } catch (e: NumberFormatException) {
             null
         }
@@ -118,7 +119,9 @@ class FileCandleStore(private val directory: File) : TimeSeriesRepository {
 
     private fun encodeLine(key: SeriesKey, candle: Candle): String =
         "${key.feedId}|${key.instrumentId.value}|${key.timeframe.name}|" +
-            "${candle.openTimeEpochMs},${candle.open},${candle.high},${candle.low},${candle.close},${candle.volume}"
+            "${candle.openTimeEpochMs},${candle.open},${candle.high},${candle.low},${candle.close},${candle.volume}" +
+            // Only bars that have a detail get the longer row, so other files stay as they were.
+            if (candle.tradedValue == null && candle.boughtVolume == null) "" else ",${candle.tradedValue ?: ""},${candle.boughtVolume ?: ""}"
 
     private fun fileName(key: SeriesKey): String =
         "${safe(key.feedId)}__${safe(key.instrumentId.value)}__${key.timeframe.name}.csv"
@@ -254,6 +257,9 @@ class FileCandleStore(private val directory: File) : TimeSeriesRepository {
     override fun keys(): List<SeriesKey> = synchronized(lock) { data.keys.toList() }
 
     private companion object {
+        /** Values of a row without and with the two trade details of a bar. */
+        const val PLAIN = 6
+        const val DETAILED = 8
         const val TMP_SUFFIX = ".tmp"
         const val BAK_SUFFIX = ".bak"
     }

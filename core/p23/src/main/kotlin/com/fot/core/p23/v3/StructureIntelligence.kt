@@ -1,6 +1,7 @@
 package com.fot.core.p23.v3
 
 import com.fot.core.model.Candle
+import com.fot.core.model.asOneBar
 import com.fot.core.p23.quant.MarketStructureAdapter
 import com.fot.core.p23.quant.MarketStructureSnapshot
 import com.fot.core.p23.quant.QuantDataQuality
@@ -127,15 +128,7 @@ object StructureIntelligence {
         val groups = prefix.size / factor
         val htfCandles = if (groups > 0) {
             (0 until groups).map { g ->
-                val group = prefix.subList(g * factor, (g + 1) * factor)
-                Candle(
-                    openTimeEpochMs = group.first().openTimeEpochMs,
-                    open = group.first().open,
-                    high = group.maxOf { it.high },
-                    low = group.minOf { it.low },
-                    close = group.last().close,
-                    volume = group.sumOf { it.volume },
-                )
+                prefix.subList(g * factor, (g + 1) * factor).asOneBar()
             }
         } else emptyList()
         val htfUsable = prefix.size >= factor * 4 && htfCandles.isNotEmpty()

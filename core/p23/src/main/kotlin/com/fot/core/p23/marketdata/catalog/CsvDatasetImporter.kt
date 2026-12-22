@@ -259,7 +259,7 @@ class CsvDatasetImporter(
                     return null
                 }
                 turnover = detail(turnoverCol) { DatasetTradeDetail.turnoverFits(it, vol, l!!, h!!) }
-                takerBuy = detail(takerBuyCol) { it <= vol * (1 + 1e-9) }
+                takerBuy = detail(takerBuyCol) { DatasetTradeDetail.boughtFits(it, vol) }
             }
             if (hasOhlc && vol == null) allVolume = false
             if (bid == null || ask == null) allQuotes = false

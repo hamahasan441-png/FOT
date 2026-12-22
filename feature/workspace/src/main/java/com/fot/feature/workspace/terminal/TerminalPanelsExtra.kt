@@ -140,6 +140,13 @@ internal fun OrderFlowPanel(controller: TerminalController) {
             Text(if (controller.isLive() || controller.isDataset()) "Approximation from the volume of whole candles. It is not built from single trades." else "OHLCV approximation from synthetic fixture volume — not exchange volume, not tick delta.", color = colors.textMuted, style = FotTheme.tokens.type.caption)
         }
     }
+    snapshot.delta?.let { delta ->
+        TerminalCard(modifier = Modifier.fillMaxWidth().testTag("orderflow_delta_card")) {
+            Text("Buyers against sellers", color = colors.textPrimary, style = FotTheme.tokens.type.caption, fontWeight = FontWeight.SemiBold)
+            Text("Last candle ${"%+,.2f".format(Locale.US, delta.last)} · last ${delta.bars} candles ${"%+,.2f".format(Locale.US, delta.sum)}", color = if (delta.sum >= 0) colors.positive else colors.negative, style = FotTheme.tokens.type.caption)
+            Text("Buy volume as the exchange states it, not estimated. Add the indicator Volume Delta to see it under the chart.", color = colors.textMuted, style = FotTheme.tokens.type.caption)
+        }
+    }
     snapshot.sessions.lastOrNull()?.let { session ->
         TerminalCard(modifier = Modifier.fillMaxWidth(), padding = 8.dp) {
             Text("Latest session profile · ${session.sessionLabel}", color = colors.textPrimary, style = FotTheme.tokens.type.caption, fontWeight = FontWeight.SemiBold)
@@ -148,15 +155,17 @@ internal fun OrderFlowPanel(controller: TerminalController) {
     }
     FotSectionHeader(title = "Capability matrix", eyebrow = "DATA-CAPABILITY HONEST")
     snapshot.capabilities.forEach { cap ->
-        val available = cap.availability == OrderFlowAvailability.AVAILABLE_OHLCV_APPROXIMATION
+        val available = cap.availability == OrderFlowAvailability.AVAILABLE || cap.availability == OrderFlowAvailability.AVAILABLE_OHLCV_APPROXIMATION
         Row(Modifier.fillMaxWidth().padding(vertical = 1.dp).testTag("orderflow_capability_${cap.id}"), verticalAlignment = Alignment.Top) {
             FotBadge(
                 text = when (cap.availability) {
+                    OrderFlowAvailability.AVAILABLE -> "AVAILABLE"
                     OrderFlowAvailability.AVAILABLE_OHLCV_APPROXIMATION -> "APPROX"
                     OrderFlowAvailability.NOT_CONFIGURED -> "NOT CONFIGURED"
                     OrderFlowAvailability.NOT_AVAILABLE -> "NOT AVAILABLE"
                 },
                 tone = when (cap.availability) {
+                    OrderFlowAvailability.AVAILABLE -> FotTone.PRIMARY
                     OrderFlowAvailability.AVAILABLE_OHLCV_APPROXIMATION -> FotTone.INFO
                     OrderFlowAvailability.NOT_CONFIGURED -> FotTone.WARNING
                     OrderFlowAvailability.NOT_AVAILABLE -> FotTone.NEUTRAL

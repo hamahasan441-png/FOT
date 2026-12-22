@@ -6,6 +6,7 @@ import com.fot.core.indicators.SwingLevels
 import com.fot.core.model.Candle
 import com.fot.core.model.Direction
 import com.fot.core.model.Timeframe
+import com.fot.core.model.asOneBar
 import kotlinx.serialization.Serializable
 import java.time.Instant
 import java.time.ZoneOffset
@@ -1232,18 +1233,7 @@ object TimeframeAggregator {
         val out = ArrayList<Candle>()
         for ((bucket, list) in buckets) {
             if (bucket + tgtMs > lastCompleteClose) continue // drop incomplete bucket
-            val first = list.first()
-            val last = list.last()
-            out.add(
-                Candle(
-                    openTimeEpochMs = bucket,
-                    open = first.open,
-                    high = list.maxOf { it.high },
-                    low = list.minOf { it.low },
-                    close = last.close,
-                    volume = list.sumOf { it.volume },
-                ),
-            )
+            out.add(list.asOneBar(bucket))
         }
         return out
     }

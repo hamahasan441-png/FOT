@@ -17,7 +17,7 @@ object IndicatorRegistry {
         AtrIndicator, BollingerIndicator, KeltnerIndicator, DonchianIndicator, HistoricalVolatilityIndicator,
         RealizedVolatilityIndicator, VolatilityPercentileIndicator, StdDevBandsIndicator, ChoppinessIndicator,
         // Volume
-        VolumeIndicator, VolumeSmaIndicator, ObvIndicator, AdLineIndicator, CmfIndicator, VwapIndicator,
+        VolumeIndicator, VolumeSmaIndicator, VolumeDeltaIndicator, ObvIndicator, AdLineIndicator, CmfIndicator, VwapIndicator,
         AnchoredVwapIndicator, VolumeProfileIndicator, FixedRangeVolumeProfileIndicator, SessionVolumeProfileIndicator,
         // Statistical
         ZScoreIndicator, RollingMeanIndicator, RollingStdDevIndicator, RollingCorrelationIndicator,

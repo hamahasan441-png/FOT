@@ -19,13 +19,7 @@ sealed interface FactorMarket {
         val openTimes: LongArray,
         val barMs: Long,
     ) : FactorMarket {
-        fun blockReason(factor: Factor): String? = when {
-            FactorField.VOLUME in factor.expression.fields && FactorField.VOLUME !in panel.fields ->
-                "Requires exchange-reported volume in every dataset."
-            FactorField.VWAP in factor.expression.fields && FactorField.VWAP !in panel.fields ->
-                "Requires the traded value of every bar in every dataset."
-            else -> null
-        }
+        fun blockReason(factor: Factor): String? = factor.expression.missing(panel.fields)?.let { "Requires $it in every dataset." }
     }
 
     data class Unavailable(val reason: String) : FactorMarket
@@ -79,16 +73,26 @@ sealed interface FactorMarket {
                 put(FactorField.HIGH, column { t, i -> t.value(i, RecordTable.HIGH) })
                 put(FactorField.LOW, column { t, i -> t.value(i, RecordTable.LOW) })
                 put(FactorField.CLOSE, column { t, i -> t.value(i, RecordTable.CLOSE) })
-                if (chosen.all { it.capabilities.hasVolume && it.volumeSemantics == DatasetVolumeSemantics.EXCHANGE }) {
-                    put(FactorField.VOLUME, column { t, i -> t.value(i, RecordTable.VOLUME) })
-                    if (chosen.all { (it.tradeDetail?.rowsWithTurnover ?: 0L) > 0L }) put(FactorField.VWAP, column { t, i ->
-                        val volume = t.value(i, RecordTable.VOLUME)
-                        val turnover = t.value(i, RecordTable.TURNOVER)
-                        if (volume == null || turnover == null || volume <= 0.0) null else turnover / volume
-                    })
-                }
+                val given = chosen.map(::fields).reduce { a, b -> a intersect b }
+                if (FactorField.VOLUME in given) put(FactorField.VOLUME, column { t, i -> t.value(i, RecordTable.VOLUME) })
+                if (FactorField.VWAP in given) put(FactorField.VWAP, column { t, i ->
+                    val volume = t.value(i, RecordTable.VOLUME)
+                    val turnover = t.value(i, RecordTable.TURNOVER)
+                    if (volume == null || turnover == null || volume <= 0.0) null else turnover / volume
+                })
+                if (FactorField.BOUGHT in given) put(FactorField.BOUGHT, column { t, i -> t.value(i, RecordTable.TAKER_BUY_VOLUME) })
             }
             return Ready(FactorPanel(chosen.map { it.instrument }, times.size, columns), chosen.map { it.datasetId }, times, barMs)
+        }
+
+        /** What a formula can read from the bars of [m]. */
+        internal fun fields(m: DatasetManifest): Set<FactorField> = buildSet {
+            add(FactorField.OPEN); add(FactorField.HIGH); add(FactorField.LOW); add(FactorField.CLOSE)
+            if (!m.capabilities.hasVolume || m.volumeSemantics != DatasetVolumeSemantics.EXCHANGE) return@buildSet
+            add(FactorField.VOLUME)
+            val detail = m.tradeDetail ?: return@buildSet
+            if (FactorPanel.enough(detail.rowsWithTurnover, m.recordCount)) add(FactorField.VWAP)
+            if (FactorPanel.enough(detail.rowsWithTakerBuyVolume, m.recordCount)) add(FactorField.BOUGHT)
         }
 
         /** Why a dataset is not evidence about a market, or null. */

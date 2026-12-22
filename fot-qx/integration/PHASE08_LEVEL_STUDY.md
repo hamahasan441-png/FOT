@@ -26,8 +26,8 @@ A bar that visits a level often closes some distance away from it, so it starts 
 the distance of the close from the level and `d` the distance of the targets. Every number is compared
 with this, never with 50 %.
 
-- Ten features: approach, trend, close inside the bar, volatility, bar range, volume (exchange volume
-  only), how far the bar went through the level, earlier visits, age, and round numbers.
+- Ten features, or twelve when the data states the buy volume: approach, trend, close inside the bar,
+  volatility, bar range, volume (exchange volume only), buyers in the bar and before it, how far the bar went through the level, earlier visits, age, and round numbers.
 - First 70 % of the visits, then the later 30 %. The first part is corrected for all hypotheses
   (Bonferroni). The later part must agree.
 - A logistic model that starts from the chance and has a fixed penalty. It is trained on the past only,

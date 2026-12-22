@@ -223,7 +223,7 @@ object IntelligenceCoordinator {
                 },
                 when {
                     fp == null -> "Footprint UNAVAILABLE."
-                    fp.approximationUsed -> "OHLCV approximation only (not Bid x Ask); delta/aggressor unavailable; quality=${fp.quality.label}."
+                    fp.approximationUsed -> "OHLCV approximation only (not Bid x Ask); ${if (fp.barSidesStated) "delta stated by the exchange for whole bars" else "delta/aggressor unavailable"}; quality=${fp.quality.label}."
                     else -> "Genuine trade-event footprint bars=${fp.bars.size}; accepted=${fp.acceptedEventCount}; quality=${fp.quality.label}; duplicates=${fp.duplicateCount}; gaps=${fp.sequenceGapCount}."
                 },
                 EngineVersions.FOOTPRINT,

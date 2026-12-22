@@ -22,7 +22,7 @@ class FormulaIndicator private constructor(private val expression: FactorExpress
         params = listOf(p(SCORE_BARS, "Compared with the last bars (0 shows the value)", DEFAULT_BARS.toDouble(), 0.0, 120.0, 20.0)),
         outputs = listOf(outSpec("value", "Formula", IndicatorPane.SEPARATE_PANE)),
         pane = IndicatorPane.SEPARATE_PANE, warmUpBars = expression.lookback + DEFAULT_BARS - 1,
-        missingDataBehavior = "Null while a window is incomplete, when a division by zero occurs, or when the market has no traded volume and the formula needs it.",
+        missingDataBehavior = "Null while a window is incomplete, when a division by zero occurs, or when the market does not give a value that the formula needs.",
     )
 
     override fun warmUp(params: Map<String, Double>): Int = expression.lookback + maxOf(0, bars(metadata.sanitizedParams(params)) - 1)
@@ -30,11 +30,13 @@ class FormulaIndicator private constructor(private val expression: FactorExpress
     override fun calculate(input: IndicatorInput): IndicatorResult {
         val params = metadata.sanitizedParams(input.params)
         val n = input.candles.size
-        if (expression.fields.any { it.needsTradedVolume } && !tradedVolume)
-            return rawResult(metadata, params, n, listOf("value" to DoubleArray(n) { Double.NaN }), warnings = listOf("This formula needs traded volume, and this market gives none."))
+        val panel = FactorPanel.of("", input.candles, tradedVolume)
+        expression.missing(panel.fields)?.let {
+            return rawResult(metadata, params, n, listOf("value" to DoubleArray(n) { Double.NaN }), warnings = listOf("This formula needs $it, which this market does not give."))
+        }
         val bars = bars(params)
         val shown = if (bars == 0) expression else FactorExpression.parse(scoreText(expression.text, bars))
-        return rawResult(metadata, params, n, listOf("value" to FactorEngine.evaluate(shown, FactorPanel.of("", input.candles, tradedVolume)).single()))
+        return rawResult(metadata, params, n, listOf("value" to FactorEngine.evaluate(shown, panel).single()))
     }
 
     private fun bars(params: Map<String, Double>) = params.getValue(SCORE_BARS).toInt().let { if (it < 20) 0 else it }
@@ -55,7 +57,6 @@ class FormulaIndicator private constructor(private val expression: FactorExpress
         fun of(text: String, tradedVolume: Boolean = false): FormulaIndicator {
             val expression = FactorExpression.parse(text)
             if (expression.crossSectional) throw FactorSyntaxException("The formula compares several instruments, and a chart shows one.")
-            if (FactorField.VWAP in expression.fields) throw FactorSyntaxException("The formula needs the traded value of every bar.")
             FactorExpression.parse(scoreText(expression.text, 120))
             return FormulaIndicator(expression, tradedVolume)
         }

@@ -51,7 +51,8 @@ data class QxStrategyRecipe(
     /** The parsed formula; throws [FactorSyntaxException] when it is not valid. */
     fun expression(): FactorExpression = FactorLibrary.find(formula.trim())?.expression ?: FactorExpression.parse(formula)
 
-    val readsVolume: Boolean get() = formula.isNotEmpty() && FactorField.VOLUME in expression().fields
+    /** What the formula reads from every bar. */
+    val reads: Set<FactorField> get() = if (formula.isEmpty()) emptySet() else expression().fields
 
     /** Distance of the formula from its recent mean, in standard deviations. */
     internal fun scoreText(): String = FormulaIndicator.scoreText(expression().text, scoreBars)
@@ -68,7 +69,6 @@ data class QxStrategyRecipe(
         if (formula.length > MAX_FORMULA) { add("The formula is longer than $MAX_FORMULA characters."); return@buildList }
         val parsed = try { expression() } catch (e: FactorSyntaxException) { add("Invalid formula: ${e.message}"); return@buildList }
         if (parsed.crossSectional) add("The formula compares several instruments.")
-        if (FactorField.VWAP in parsed.fields) add("The formula needs the traded value of every bar.")
         if (parsed.lookback > MAX_REACH) add("The formula reaches back more than $MAX_REACH bars.")
         if (score && isEmpty()) try { FactorExpression.parse(scoreText()) } catch (e: FactorSyntaxException) { add("Formula too large: ${e.message}") }
     }
@@ -201,7 +201,8 @@ object QxAiDiscovery {
                 FACTOR_SCORE: EMA 20 and 50, RSI 14 and 50 (unused). scoreBars 20..120, entryScore 0.5..3 in steps of 0.1.
                 It enters when formula rises above its scoreBars mean by entryScore standard deviations and exits below the mean.
                 Use -1 * (...) when low values should be bought. formula: max 300 characters, max 120 bars back, closed bars only.
-                Fields: open high low close volume. Volume works only with exchange-reported volume.
+                Fields: open high low close volume vwap bought. volume needs exchange-reported volume. vwap needs the traded value of every bar.
+                bought is the part of volume that buyers took from the order book, so 2 * bought - volume is the volume delta. A dataset without these values refuses the formula.
                 Operators: + - * / < <= abs(x) sign(x) log(x) max(x,y) min(x,y) pow(x,y) if(c,x,y); with a fixed whole number n:
                 delay(x,n) delta(x,n) mean(x,n) sum(x,n) decay(x,n) slope(x,n) rsqr(x,n) std(x,n) skew(x,n)
                 ts_max(x,n) ts_min(x,n) ts_argmax(x,n) ts_argmin(x,n) ts_rank(x,n) corr(x,y,n) cov(x,y,n).
@@ -300,7 +301,7 @@ object QxRecipeCompiler {
                 else -> StrategyCategory.TREND_FOLLOWING
             },
             lifecycle = StrategyLifecycle.DRAFT, supportedAssetClasses = setOf(asset),
-            supportedTimeframes = setOf(draft.timeframe), requiredMarketData = setOfNotNull(MarketDataNeed.OHLC, MarketDataNeed.VOLUME.takeIf { r.readsVolume }),
+            supportedTimeframes = setOf(draft.timeframe), requiredMarketData = setOf(MarketDataNeed.OHLC) + MarketDataNeed.of(r.reads),
             indicatorDependencies = deps, entryRules = entry, exitRules = exit, invalidationRules = null,
             shortEntryRules = null, shortExitRules = null, shortInvalidationRules = null,
             stopRule = StopRule.AtrMultiple(r.atrMultiple, 14), targetRule = TargetRule.RiskReward(r.targetR),

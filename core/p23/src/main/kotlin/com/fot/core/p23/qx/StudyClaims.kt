@@ -2,6 +2,7 @@ package com.fot.core.p23.qx
 
 import com.fot.core.autonomous.execution.CatalogLoad
 import com.fot.core.autonomous.execution.MarketSeries
+import com.fot.core.indicators.factor.FactorField
 import com.fot.core.p23.agent.ResearchMemoryCategory
 import com.fot.core.p23.agent.knowledge.ClaimDraft
 import com.fot.core.p23.agent.knowledge.ClaimEvidenceContext
@@ -11,7 +12,6 @@ import com.fot.core.p23.agent.knowledge.KnowledgeTier
 import com.fot.core.p23.agent.knowledge.LedgerResult
 import com.fot.core.p23.marketdata.catalog.CatalogSeriesProvider
 import com.fot.core.p23.marketdata.catalog.DatasetManifest
-import com.fot.core.p23.marketdata.catalog.DatasetVolumeSemantics
 import com.fot.core.p23.marketdata.catalog.FileDatasetCatalog
 import com.fot.core.p23.quant.factor.FactorMarket
 
@@ -49,7 +49,7 @@ internal sealed interface StudyBars {
             val end = minOf(manifest.timeRangeUtc.lastEventMs, if (limit == Long.MAX_VALUE) limit else limit - timeframe.minutes * 60_000L)
             val loaded = CatalogSeriesProvider(catalog).loadRange(datasetId, null, end) as? CatalogLoad.Found ?: return Unavailable("The records of the dataset cannot be read.")
             return Ready(manifest, loaded.series.copy(candles = loaded.series.candles.takeLast(maxBars)),
-                manifest.capabilities.hasVolume && manifest.volumeSemantics == DatasetVolumeSemantics.EXCHANGE)
+                FactorField.VOLUME in FactorMarket.fields(manifest))
         }
     }
 }

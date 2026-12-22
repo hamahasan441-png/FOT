@@ -37,10 +37,15 @@ enum class LevelFeature(
     VOLATILITY("Range of 14 bars against 100 bars", "mean(high - low, 14) / mean(high - low, 100)"),
     BAR_RANGE("Range of the visiting bar", "(high - low) / mean(high - low, 14)"),
     VOLUME("Volume against 20 bars", "volume / mean(volume, 20)"),
+    BUYERS("Buyers against sellers in the visiting bar, for the level", "(2 * bought - volume) / mean(volume, 20)", true),
+    BUYERS_BEFORE("Buyers against sellers in the last 5 bars, for the level", "sum(2 * bought - volume, 5) / sum(volume, 5)", true),
     PIERCE("How far the bar went through the level"),
     VISITS("Earlier visits to the level"),
     AGE("Age of the level"),
-    ROUND_NUMBER("Distance of the level from a round number"),
+    ROUND_NUMBER("Distance of the level from a round number");
+
+    /** What the feature reads from every bar. */
+    val reads: Set<FactorField> by lazy { formula?.let { FactorExpression.parse(it).fields }.orEmpty() }
 }
 
 /** One visit with its outcome. Tests do not overlap in time. */
@@ -134,18 +139,17 @@ object LevelStudy {
     private const val FOLDS = 5
     private const val SEED = 20_260_601L
 
-    /** The features that a series with or without traded volume has, in the order of every value array. */
-    fun features(exchangeVolume: Boolean): List<LevelFeature> = LevelFeature.entries.filter { it != LevelFeature.VOLUME || exchangeVolume }
+    /** The features of bars that give [fields], in the order of every value array. */
+    fun features(fields: Set<FactorField>): List<LevelFeature> = LevelFeature.entries.filter { fields.containsAll(it.reads) }
 
     private fun range(bars: List<Candle>) = IndicatorRegistry.compute("atr", IndicatorInput(bars, mapOf("period" to 14.0)))!!.output("atr")!!
 
-    /** Every visit with an outcome. Each one uses only bars up to its own bar for its values. */
-    fun visits(series: MarketSeries, exchangeVolume: Boolean): LevelVisits {
+    /** Every visit with an outcome. Each one uses only bars up to its own bar for its values. The bars must give what [features] read. */
+    fun visits(series: MarketSeries, features: List<LevelFeature>): LevelVisits {
         val bars = series.candles
         val atr = range(bars)
-        val features = features(exchangeVolume)
         var pending: OpenLevelVisit? = null
-        val panel = FactorPanel.of(series.symbol, bars, exchangeVolume)
+        val panel = FactorPanel.of(series.symbol, bars, tradedVolume = features.any { FactorField.VOLUME in it.reads })
         val formulas = features.map { f -> f.formula?.let { FactorEngine.evaluate(FactorExpression.parse(it), panel).single() } }
         val leftOut = LinkedHashMap<String, Int>()
         val tests = ArrayList<LevelTest>()
@@ -208,8 +212,8 @@ object LevelStudy {
     }
 
     fun run(series: MarketSeries, costs: ExecutionCosts, exchangeVolume: Boolean): LevelStudyOutcome {
-        val features = features(exchangeVolume)
-        val found = visits(series, exchangeVolume)
+        val features = features(FactorPanel.fields(series.candles, exchangeVolume))
+        val found = visits(series, features)
         val tests = found.tests
         if (tests.size < MIN_TESTS) return LevelStudyOutcome.Unavailable("Only ${tests.size} visits to levels have a clear outcome. The study needs $MIN_TESTS, so import a longer history.")
 

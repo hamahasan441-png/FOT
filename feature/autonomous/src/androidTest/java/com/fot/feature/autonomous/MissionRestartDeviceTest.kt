@@ -93,13 +93,16 @@ class MissionRestartDeviceTest {
         val m = missions.all()!!.single()
         assertEquals("${m.message}\n${m.report}", MissionState.COMPLETE, m.state)
         assertEquals("no step was done twice", MissionStep.entries, m.log.map { it.step })
-        assertEquals("the same frozen plan", before.candidates.single().planId, m.candidates.first().planId)
-        assertTrue(m.report, m.candidates.first().verdict.isNotEmpty())
+        // The mission can know more rules than its budget tests. Only the one in test has a frozen plan.
+        val plan = before.candidates.mapNotNull { it.planId }.single()
+        val tested = m.candidates.filter { it.planId != null }.single()
+        assertEquals("the same frozen plan", plan, tested.planId)
+        assertTrue(m.report, tested.verdict.isNotEmpty())
         say("rest_of_mission_ms", (System.nanoTime() - t) / 1_000_000)
         say("allocated_mb", (Debug.getRuntimeStat("art.gc.bytes-allocated").toLong() - allocated) / 1_000_000)
         say("garbage_collections", "${Debug.getRuntimeStat("art.gc.gc-count")} blocking ${Debug.getRuntimeStat("art.gc.blocking-gc-count")}")
         say("largest_heap_mb", Runtime.getRuntime().maxMemory() / 1_000_000)
-        say("result", "${m.candidates.first().verdict} ${m.candidates.first().trades} trades, holdout ${m.holdout?.outcome}")
+        say("result", "${tested.verdict} ${tested.trades} trades, holdout ${m.holdout?.outcome}")
         dir.deleteRecursively()
     }
 

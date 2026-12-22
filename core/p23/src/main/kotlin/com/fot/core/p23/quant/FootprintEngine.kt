@@ -150,6 +150,11 @@ data class FootprintBar(
     val stackedImbalances: List<StackedImbalance>,
     val provenance: List<QuantProvenance>,
     val warnings: List<String>,
+    /** The exchange states how much of the bar buyers and sellers took. The split over prices may still be unknown. */
+    val sidesStated: Boolean = false,
+    /** Range of the bar when [levels] do not reach over all of it. */
+    val high: BigDecimal? = null,
+    val low: BigDecimal? = null,
 )
 
 data class FootprintResult(
@@ -175,6 +180,9 @@ data class FootprintResult(
     /** Why [isTrueFootprint] is false, or null when it is true. */
     val trueFootprintReason: String? = null,
 ) {
+    /** Buy and sell volume of every bar is stated by the exchange, although it is not known at which price it traded. */
+    val barSidesStated: Boolean get() = approximationUsed && bars.isNotEmpty() && bars.all { it.sidesStated }
+
     /** Mode-specific display values; price is always retained to preserve the ladder. */
     fun primaryValue(level: FootprintLevel, displayMode: FootprintMode = mode): BigDecimal = when (displayMode) {
         FootprintMode.BID_ASK, FootprintMode.SESSION, FootprintMode.HISTORICAL -> level.totalVolume
@@ -732,22 +740,27 @@ object FootprintEngine {
                 )
             }
             val worst = if (steps > displaySteps) listOf("Bar range spans $steps ticks; display capped at $displaySteps levels and volume distribution is approximate.") else emptyList()
+            val bought = b.boughtVolume?.min(b.volume)
+            val sold = bought?.let { b.volume.subtract(it) }
             FootprintBar(
                 startMs = b.openTimeMs, endMs = b.closeTimeMs, instrument = b.instrument, timeframeLabel = "OHLCV",
                 levels = levels, pocPrice = levels.firstOrNull()?.price, totalVolume = b.volume,
-                bidVolume = BigDecimal.ZERO, askVolume = BigDecimal.ZERO, unknownVolume = b.volume,
-                delta = BigDecimal.ZERO, tradeCount = 0, lastTradePrice = b.close, approximation = true,
-                approximationNote = "OHLCV approximation: volume spread uniformly across bar range. Not Bid x Ask footprint; aggressor-side fields unavailable.",
+                bidVolume = sold ?: BigDecimal.ZERO, askVolume = bought ?: BigDecimal.ZERO, unknownVolume = if (bought == null) b.volume else BigDecimal.ZERO,
+                delta = if (bought == null) BigDecimal.ZERO else bought.subtract(sold), tradeCount = 0, lastTradePrice = b.close, approximation = true,
+                approximationNote = "OHLCV approximation: volume spread uniformly across bar range. Not Bid x Ask footprint; " +
+                    if (bought == null) "aggressor-side fields unavailable." else "the exchange states buy and sell volume for the whole bar only.",
                 settings = settings, imbalances = emptyList(), stackedImbalances = emptyList(),
-                provenance = listOf(b.provenance), warnings = worst,
+                provenance = listOf(b.provenance), warnings = worst, sidesStated = bought != null, high = b.high, low = b.low,
             )
         }
+        val stated = out.isNotEmpty() && out.all { it.sidesStated }
         return FootprintResult(
             mode = mode, bars = out,
             quality = if (out.isEmpty()) QuantDataQuality.UNAVAILABLE else QuantDataQuality.DEGRADED,
             approximationUsed = true,
-            unavailableFields = setOf("bidVolume", "askVolume", "aggressorSide", "delta", "imbalance", "tradeCount"),
-            warnings = listOf("OHLCV approximation only: not genuine footprint data. Bid x Ask, delta and imbalances are unavailable."),
+            unavailableFields = if (stated) setOf("imbalance", "tradeCount") else setOf("bidVolume", "askVolume", "aggressorSide", "delta", "imbalance", "tradeCount"),
+            warnings = listOf(if (stated) "OHLCV approximation only: not genuine footprint data. Buy and sell volume are known for whole bars; the split over prices and imbalances are unavailable."
+                else "OHLCV approximation only: not genuine footprint data. Bid x Ask, delta and imbalances are unavailable."),
             inputEventCount = bars.size, acceptedEventCount = out.size, duplicateCount = 0, outOfOrderCount = 0,
             lateCount = 0, invalidCount = 0, unknownSideCount = 0, sequenceGapCount = 0, reconnectionEvents = 0,
             settings = settings, computedAtMs = asOfMs ?: (out.lastOrNull()?.endMs ?: 0L),

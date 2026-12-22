@@ -179,6 +179,8 @@ internal class MarketReadTools(
         if (DataRequirement.BENCHMARK in meta.dataRequirements) error("Indicator '$id' needs a second instrument.")
         val usesVolume = DataRequirement.VOLUME in meta.dataRequirements
         if (usesVolume && !series.volumeAvailable) error("Indicator '$id' needs volume, which this series does not have.")
+        if (DataRequirement.BUY_VOLUME in meta.dataRequirements && FactorField.BOUGHT !in series.formulaFields)
+            error("Indicator '$id' needs ${FactorField.BOUGHT.need}, which this series does not have.")
         val values = params?.split(",")?.filter { it.isNotBlank() }?.associate { part ->
             val key = part.substringBefore("=").trim()
             if (meta.params.none { it.key == key }) error("Indicator '$id' has no parameter '$key'.")
@@ -198,8 +200,7 @@ internal class MarketReadTools(
     private fun readable(formula: String): FactorExpression {
         val expression = FactorLibrary.find(formula)?.expression ?: FactorExpression.parse(formula)
         if (expression.crossSectional) error("The formula compares several instruments. The chart shows one.")
-        if (FactorField.VWAP in expression.fields) error("The formula needs the traded value of every bar, which the chart does not have.")
-        if (FactorField.VOLUME in expression.fields && !series.hasTradedVolume) error("The formula needs exchange-reported volume, which this series does not have.")
+        expression.missing(series.formulaFields)?.let { error("The formula needs $it, which this series does not have.") }
         return expression
     }
 
@@ -336,3 +337,6 @@ internal class MarketReadTools(
 private val EXCHANGE_VOLUME = setOf(DatasetVolumeSemantics.EXCHANGE.label, com.fot.core.marketdata.VolumeSemantics.CENTRALIZED_EXCHANGE.label)
 
 internal val MarketSeries.hasTradedVolume: Boolean get() = volumeAvailable && !isSynthetic && volumeSemantics in EXCHANGE_VOLUME
+
+/** What a formula can read from the bars of this series. */
+internal val MarketSeries.formulaFields: Set<FactorField> get() = FactorPanel.fields(candles, hasTradedVolume)

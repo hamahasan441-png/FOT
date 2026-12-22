@@ -3,7 +3,6 @@ package com.fot.core.strategy.builder
 import com.fot.core.indicators.DataRequirement
 import com.fot.core.indicators.IndicatorRegistry
 import com.fot.core.indicators.factor.FactorExpression
-import com.fot.core.indicators.factor.FactorField
 import com.fot.core.indicators.factor.FactorSyntaxException
 import com.fot.core.strategy.dsl.Operand
 import com.fot.core.strategy.dsl.RuleExpr
@@ -58,9 +57,8 @@ object StrategyValidator {
                     return@forEach
                 }
                 if (expression.crossSectional) errors.add("$label: a formula that compares instruments cannot be used on one chart")
-                if (FactorField.VWAP in expression.fields) errors.add("$label: candles do not carry the traded value that vwap needs")
-                if (FactorField.VOLUME in expression.fields && MarketDataNeed.VOLUME !in strategy.requiredMarketData) {
-                    errors.add("$label: a formula reads volume; declare MarketDataNeed.VOLUME")
+                (MarketDataNeed.of(expression.fields) - strategy.requiredMarketData).forEach {
+                    errors.add("$label: a formula reads ${it.name.lowercase()}; declare MarketDataNeed.$it")
                 }
             }
         }
@@ -101,6 +99,9 @@ object StrategyValidator {
             val metadata = indicator.metadata
             if (DataRequirement.VOLUME in metadata.dataRequirements && MarketDataNeed.VOLUME !in strategy.requiredMarketData) {
                 errors.add("Indicator '${operand.indicatorId}' requires volume data; declare MarketDataNeed.VOLUME")
+            }
+            if (DataRequirement.BUY_VOLUME in metadata.dataRequirements && MarketDataNeed.BUY_VOLUME !in strategy.requiredMarketData) {
+                errors.add("Indicator '${operand.indicatorId}' requires buy volume; declare MarketDataNeed.BUY_VOLUME")
             }
             if (DataRequirement.BENCHMARK in metadata.dataRequirements && MarketDataNeed.BENCHMARK_SERIES !in strategy.requiredMarketData) {
                 errors.add("Indicator '${operand.indicatorId}' requires benchmark data; declare MarketDataNeed.BENCHMARK_SERIES")

@@ -11,7 +11,7 @@ import java.util.Random
 import kotlin.math.abs
 
 /** How a formula was made from the ones before it. */
-enum class FormulaOrigin(val label: String) { LIBRARY("Library"), CHANGED("Changed"), CROSSED("Crossed"), FUSED("Fused"), WRITTEN("Written") }
+enum class FormulaOrigin(val label: String) { LIBRARY("Library"), CHANGED("Changed"), CROSSED("Crossed"), FUSED("Fused"), WRITTEN("Written"), ORDER_FLOW("Order flow") }
 
 /** One formula that passed the search part, with what it was made from. */
 class FoundFormula(val result: TimingResult, val origin: FormulaOrigin, val parents: List<String>)
@@ -42,6 +42,8 @@ class FormulaSearch(private val study: TimingStudy, private val maxText: Int = 3
         // A third of the budget at least is left for new formulas.
         val library = FactorLibrary.all().map { it.expression }.filter(::usable).distinctBy { it.signalFingerprint }
         val start = budget * 2 / 3
+        // The library has no formula about buyers and sellers, so these few start that direction.
+        for (text in ORDER_FLOW) { if (stopped()) break; attempt(FactorExpression.parse(text), FormulaOrigin.ORDER_FLOW, emptyList()) }
         // Spread over the families of the library when it is larger than its share.
         val chosen = if (library.size <= start) library else List(start) { library[(it.toLong() * library.size / start).toInt()] }
         for (e in chosen) { if (stopped()) break; attempt(e, FormulaOrigin.LIBRARY, emptyList()) }
@@ -71,7 +73,7 @@ class FormulaSearch(private val study: TimingStudy, private val maxText: Int = 3
     }
 
     private fun usable(e: FactorExpression) = !e.crossSectional && !e.recursive && e.lookback <= maxLookback && e.text.length <= maxText - "-1 * ()".length &&
-        FactorField.VWAP !in e.fields && (study.tradedVolume || FactorField.VOLUME !in e.fields)
+        e.missing(study.fields) == null
 
     /** The weaker half of the earlier part decides, so an effect of one period only does not lead the search. */
     private fun measure(e: FactorExpression, origin: FormulaOrigin, parents: List<String>): Tried? {
@@ -123,7 +125,7 @@ class FormulaSearch(private val study: TimingStudy, private val maxText: Int = 3
     private fun change(root: FactorNode): FactorNode {
         val part = any(nodes(root))
         return replace(root, part, when (part) {
-            is FactorNode.Field -> FactorNode.Field(any(FactorField.entries.filter { it != FactorField.VWAP && it != part.field && (it != FactorField.VOLUME || study.tradedVolume) }))
+            is FactorNode.Field -> FactorNode.Field(any(FactorField.entries.filter { it != part.field && it in study.fields }))
             is FactorNode.Number -> FactorNode.Number(part.value * any(listOf(0.5, 2.0, -1.0)))
             is FactorNode.Binary -> if (random.nextBoolean()) wrap(part) else part.copy(symbol = any(if (part.symbol.startsWith("<")) listOf("<", "<=") else listOf("+", "-", "*", "/")))
             is FactorNode.Call -> when {
@@ -161,6 +163,8 @@ class FormulaSearch(private val study: TimingStudy, private val maxText: Int = 3
         private const val MAX_SIMILAR = 0.7
         /** Every part of a formula must earn this much of the t value. */
         private const val SIZE_COST = 0.03
+        /** Share of buyers in one bar, over 5 and 60 bars, and how the price follows it. */
+        private val ORDER_FLOW = listOf("bought / volume", "sum(bought, 5) / sum(volume, 5)", "sum(bought, 60) / sum(volume, 60)", "corr(close - open, bought / volume, 20)")
         private val WINDOWS = listOf(3, 5, 8, 12, 20, 30, 40, 60, 90)
         private val WRAPS = listOf(FactorOperator.MEAN, FactorOperator.DELTA, FactorOperator.TS_RANK, FactorOperator.STD, FactorOperator.SLOPE, FactorOperator.DECAY)
     }

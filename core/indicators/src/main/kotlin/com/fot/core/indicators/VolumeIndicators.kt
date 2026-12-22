@@ -37,6 +37,28 @@ internal object VolumeSmaIndicator : ParamIndicator() {
     }
 }
 
+internal object VolumeDeltaIndicator : ParamIndicator() {
+    override val metadata = IndicatorMetadata(
+        id = "volume_delta", name = "Volume Delta", category = IndicatorCategory.VOLUME,
+        description = "Volume that buyers took from the order book minus volume that sellers took, for one bar and as a sum over the last bars.",
+        params = listOf(p("period", "Bars in the sum", 60.0, 2.0, 500.0)),
+        outputs = listOf(outSpec("delta", "Delta", IndicatorPane.SEPARATE_PANE), outSpec("delta_sum", "Delta sum", IndicatorPane.SEPARATE_PANE)),
+        pane = IndicatorPane.SEPARATE_PANE, warmUpBars = 0,
+        missingDataBehavior = "Null where the source does not state the buy volume. It is never estimated from prices.",
+        dataRequirements = setOf(DataRequirement.OHLC, DataRequirement.VOLUME, DataRequirement.BUY_VOLUME),
+        volumeSemanticsNote = VOLUME_SEMANTICS_NOTE,
+    )
+    override fun warmUpFor(params: Map<String, Double>) = 0
+    override fun calculate(input: IndicatorInput): IndicatorResult {
+        val params = metadata.sanitizedParams(input.params)
+        val period = params.getValue("period").toInt()
+        val delta = DoubleArray(input.candles.size) { input.candles[it].volumeDelta ?: Double.NaN }
+        val sum = Num.sma(delta, period).let { mean -> DoubleArray(mean.size) { mean[it] * period } }
+        val warnings = if (delta.isNotEmpty() && delta.all { it.isNaN() }) listOf("This market does not state how much of the volume buyers took.") else emptyList()
+        return rawResult(metadata, params, input.candles.size, listOf("delta" to delta, "delta_sum" to sum), warnings = warnings)
+    }
+}
+
 internal object ObvIndicator : ParamIndicator() {
     override val metadata = IndicatorMetadata(
         id = "obv", name = "On-Balance Volume", category = IndicatorCategory.VOLUME,

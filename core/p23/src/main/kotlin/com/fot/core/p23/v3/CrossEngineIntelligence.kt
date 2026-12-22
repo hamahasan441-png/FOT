@@ -62,7 +62,8 @@ object CrossEngineAggregator {
 
         step.footprint?.let { fp ->
             if (fp.approximationUsed) {
-                missing.add("Genuine Bid x Ask footprint missing: OHLCV volume approximation only; verified delta/aggressor flow is unavailable.")
+                missing.add("Genuine Bid x Ask footprint missing: OHLCV volume approximation only; " +
+                    if (fp.barSidesStated) "buy and sell volume are known for whole bars, not by price." else "verified delta/aggressor flow is unavailable.")
             } else {
                 supporting.add("Footprint genuine trade-event bars=${fp.bars.size}, quality=${fp.quality.label}, accepted=${fp.acceptedEventCount}, duplicates=${fp.duplicateCount}, invalid=${fp.invalidCount}, gaps=${fp.sequenceGapCount}.")
             }

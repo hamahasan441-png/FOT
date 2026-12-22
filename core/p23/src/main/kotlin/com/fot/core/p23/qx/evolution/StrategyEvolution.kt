@@ -157,7 +157,7 @@ class StrategyEvolution(
             maxOf(read, before.lastOrNull { it.versionId == version.versionId && it.outcome == ForwardOutcome.BETTER }?.let { it.toMs + draft.timeframe.minutes * 60_000L } ?: 0L)
         }
         val from = maxOf(known(v) ?: return no("It is not known which data this version has seen."), rival?.let { known(it) ?: return no("It is not known which data the approved version has seen.") } ?: 0L)
-        val data = NewBars(catalog, plans::developmentLimit).after(draft.symbol, draft.timeframe, from, WARM_UP, ForwardVerdict.WINDOWS, MarketDataNeed.VOLUME in v.definition.requiredMarketData || rival?.definition?.requiredMarketData.orEmpty().contains(MarketDataNeed.VOLUME))
+        val data = NewBars(catalog, plans::developmentLimit).after(draft.symbol, draft.timeframe, from, WARM_UP, ForwardVerdict.WINDOWS, MarketDataNeed.fields(v.definition.requiredMarketData + rival?.definition?.requiredMarketData.orEmpty()))
             ?: return no("There are no new bars of ${draft.symbol} ${draft.timeframe.label} after ${MarketDataService.formatUtc(from)}. Import a newer history of this market. Bars that a plan or a mission keeps for its last test are not used.")
         val s = data.series
         val first = data.first

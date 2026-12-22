@@ -9,7 +9,7 @@ enum class IndicatorCategory { TREND, MOMENTUM, VOLATILITY, VOLUME, STATISTICAL 
 enum class IndicatorPane { OVERLAY, SEPARATE_PANE }
 
 /** Market-data inputs an indicator needs. Missing requirements yield all-null series plus a warning. */
-enum class DataRequirement { OHLC, VOLUME, BENCHMARK }
+enum class DataRequirement { OHLC, VOLUME, BENCHMARK, BUY_VOLUME }
 
 data class IndicatorParam(
     val key: String,

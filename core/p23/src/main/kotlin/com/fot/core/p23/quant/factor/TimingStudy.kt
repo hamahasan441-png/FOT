@@ -51,7 +51,8 @@ class TimingResult(
  */
 class TimingStudy private constructor(private val series: MarketSeries, private val panel: FactorPanel, private val at: IntArray, private val move: DoubleArray, private val percent: DoubleArray, private val range: DoubleArray, private val cut: Int) {
     val samples: Int get() = at.size
-    val tradedVolume: Boolean get() = FactorField.VOLUME in panel.fields
+    /** What a formula can read here. */
+    val fields: Set<FactorField> get() = panel.fields
 
     /** The score at every sample; NaN where it is not defined. */
     fun score(expression: FactorExpression): DoubleArray {

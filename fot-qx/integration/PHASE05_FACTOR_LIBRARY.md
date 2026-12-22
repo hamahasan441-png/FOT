@@ -70,7 +70,8 @@ independent. A factor that passes is a hypothesis for the frozen research protoc
 ## Formulas in strategies and AI proposals (Phase 08 increment)
 
 The strategy rule language has a new operand, `Operand.Formula`. The validator refuses formulas that
-do not parse, compare instruments, need VWAP, or read volume that the strategy does not declare.
+do not parse, compare instruments, or read volume, traded value or buy volume that the strategy does
+not declare.
 
 Master AI can propose a fourth recipe family, `FACTOR_SCORE`: a formula, the number of bars its value
 is compared with, and the score at which the rule enters. It exits when the score falls below zero.

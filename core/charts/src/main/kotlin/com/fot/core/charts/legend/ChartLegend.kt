@@ -75,6 +75,7 @@ object ChartLegend {
 
     /** Maps the shell-B [OrderFlowCapability] onto the shared quality vocabulary. */
     fun fromCapability(capability: OrderFlowCapability): LayerQualityState = when (capability.availability) {
+        OrderFlowAvailability.AVAILABLE -> LayerQualityState.genuine(capability.note)
         OrderFlowAvailability.AVAILABLE_OHLCV_APPROXIMATION ->
             if (capability.approximation) LayerQualityState.approximated(capability.note) else LayerQualityState.genuine(capability.note)
         OrderFlowAvailability.NOT_AVAILABLE -> LayerQualityState.unavailable(capability.note)

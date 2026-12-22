@@ -4,7 +4,6 @@ import com.fot.core.autonomous.execution.MarketSeries
 import com.fot.core.autonomous.stats.TrialCount
 import com.fot.core.autonomous.stats.TrialRegistry
 import com.fot.core.indicators.factor.FactorExpression
-import com.fot.core.indicators.factor.FactorField
 import com.fot.core.indicators.factor.FactorLibrary
 import com.fot.core.indicators.factor.FactorSyntaxException
 import com.fot.core.p23.agent.ResearchMemoryCategory
@@ -50,19 +49,18 @@ class QxFormulaDiscovery(
         val expression = try { FactorLibrary.find(formula.trim())?.expression ?: FactorExpression.parse(formula) } catch (e: FactorSyntaxException) { return Result.Unavailable("Invalid formula: ${e.message}") }
         val reason = when {
             expression.crossSectional -> "The formula compares several instruments. This study looks at one."
-            FactorField.VWAP in expression.fields -> "The formula needs the traded value of every bar."
             expression.lookback > TimingStudy.MAX_LOOKBACK -> "The formula reaches back more than ${TimingStudy.MAX_LOOKBACK} bars."
             else -> null
         }
         if (reason != null) return Result.Unavailable(reason)
-        var missing = false
+        var missing: String? = null
         val result = with(datasetId) { _, study ->
-            missing = FactorField.VOLUME in expression.fields && !study.tradedVolume
-            val r = if (missing) null else study.examine(expression)
-            FormulaSearchResult(listOfNotNull(r?.let { FoundFormula(it, FormulaOrigin.WRITTEN, emptyList()) }), if (missing) emptyList() else listOf(expression.signalFingerprint), 0, false)
+            missing = expression.missing(study.fields)
+            val r = if (missing != null) null else study.examine(expression)
+            FormulaSearchResult(listOfNotNull(r?.let { FoundFormula(it, FormulaOrigin.WRITTEN, emptyList()) }), if (missing != null) emptyList() else listOf(expression.signalFingerprint), 0, false)
         }
         return when {
-            missing -> Result.Unavailable("The formula needs exchange-reported volume, which this dataset does not have.")
+            missing != null -> Result.Unavailable("The formula needs $missing, which this dataset does not have.")
             result is Result.Done && result.search.found.isEmpty() -> Result.Unavailable("The formula has the same or no value on most bars, so nothing can be measured.")
             else -> result
         }

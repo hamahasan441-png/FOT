@@ -39,12 +39,12 @@ class FormulaIndicatorTest {
 
     @Test fun aFormulaWithoutItsVolumeStaysEmptyAndSaysWhy() {
         val none = line("volume / mean(volume, 20)", 0.0)
-        assertTrue(none.output("value")!!.all { it == null } && none.warnings.single().contains("traded volume"))
+        assertTrue(none.output("value")!!.all { it == null } && none.warnings.single().contains("exchange-reported volume"))
         assertNotNull(line("volume / mean(volume, 20)", 0.0, volume = true).output("value")!!.last())
     }
 
     @Test fun whatAChartCannotDrawIsRefused() {
-        for (text in listOf("rank(close)", "vwap - close", "close +", "7", "x(close)")) assertThrows(text, FactorSyntaxException::class.java) { FormulaIndicator.of(text) }
+        for (text in listOf("rank(close)", "close +", "7", "x(close)")) assertThrows(text, FactorSyntaxException::class.java) { FormulaIndicator.of(text) }
         assertEquals("the same calculation has one name", FormulaIndicator.of("close + open").metadata.id, FormulaIndicator.of("open + close").metadata.id)
     }
 }

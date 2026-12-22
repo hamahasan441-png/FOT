@@ -2,6 +2,7 @@ package com.fot.core.strategy.dsl
 
 import com.fot.core.model.Candle
 import com.fot.core.strategy.TestFixtures
+import com.fot.core.strategy.model.MarketDataNeed
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -99,8 +100,20 @@ class RuleEvaluatorTest {
         assertTrue(errors("delta(close, 2)").isEmpty())
         assertTrue(errors("delta(close, -2)").any { it.contains("invalid formula") })
         assertTrue(errors("rank(close)").any { it.contains("compares instruments") })
-        assertTrue(errors("vwap - close").any { it.contains("traded value") })
+        assertTrue(errors("vwap - close").any { it.contains("declare MarketDataNeed.TRADED_VALUE") })
         assertTrue(errors("mean(volume, 5)").any { it.contains("declare MarketDataNeed.VOLUME") })
+    }
+
+    @Test
+    fun aRuleOnBuyVolumeDeclaresItAndGivesNoSignalWithoutIt() {
+        val buyers = RuleExpr.Condition(Operand.Formula("2 * bought - volume"), RuleOperator.GT, Operand.Constant(0.0))
+        fun errors(vararg needs: MarketDataNeed) = com.fot.core.strategy.builder.StrategyValidator.validate(TestFixtures.simpleStrategy().copy(entryRules = buyers, requiredMarketData = setOf(MarketDataNeed.OHLC, *needs)))
+        assertTrue(errors(MarketDataNeed.VOLUME).single().contains("declare MarketDataNeed.BUY_VOLUME"))
+        assertTrue(errors(MarketDataNeed.VOLUME, MarketDataNeed.BUY_VOLUME).isEmpty())
+        val bars = listOf(10.0, 11.0, 13.0).mapIndexed { i, c -> candle(c).copy(openTimeEpochMs = i * 60_000L, volume = 10.0, boughtVolume = 4.0 + i) }
+        assertEquals(listOf(false, false, true), RuleEvaluator.evaluate(buyers, bars))
+        val without = RuleExpr.Condition(Operand.Formula("2 * bought - volume"), RuleOperator.LT, Operand.Constant(1e9))
+        assertEquals(listOf(false, false, false), RuleEvaluator.evaluate(without, bars.map { it.copy(boughtVolume = null) }))
     }
 
     @Test

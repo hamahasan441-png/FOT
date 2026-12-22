@@ -160,6 +160,9 @@ object OrderFlowAnalytics {
         if (bars.isEmpty()) {
             classification = SideClassificationLabel.UNAVAILABLE
             classificationNote = "No footprint bars supplied; delta/CVD are unavailable."
+        } else if (footprint.barSidesStated) {
+            classification = SideClassificationLabel.PROVIDER_VERIFIED
+            classificationNote = "The exchange states how much of each bar's volume buyers took from the order book. The split over prices inside a bar is not known."
         } else if (footprint.approximationUsed) {
             classification = SideClassificationLabel.UNAVAILABLE
             classificationNote = "OHLCV approximation has no aggressor-side data; buy/sell delta, CVD and aggression are UNAVAILABLE."
@@ -170,7 +173,8 @@ object OrderFlowAnalytics {
             classification = SideClassificationLabel.ESTIMATED
             classificationNote = "${footprint.unknownSideCount} trade(s) have UNKNOWN aggressor side; unknown volume is kept separate, delta confidence is reduced, and side classification is not fully verified."
         }
-        if (footprint.approximationUsed) {
+        val sidesUnknown = footprint.approximationUsed && !footprint.barSidesStated
+        if (sidesUnknown) {
             warnings.add("Footprint is an OHLCV approximation; order-flow delta/CVD are not computed and not shown as real.")
         }
         if (footprint.bars.any { b -> b.provenance.any { it.volumeSemantics == VolumeSemantics.BROKER_TICK_VOLUME } }) {
@@ -180,7 +184,7 @@ object OrderFlowAnalytics {
         val finalClassification = if (estimatedSides && classification == SideClassificationLabel.PROVIDER_VERIFIED) SideClassificationLabel.ESTIMATED else classification
         val finalNote = if (estimatedSides) "$classificationNote Some sides are estimated; classification labelled ESTIMATED and confidence reduced." else classificationNote
 
-        if (footprint.approximationUsed || bars.isEmpty()) {
+        if (sidesUnknown || bars.isEmpty()) {
             val emptyCvd = CvdAnalysis(
                 config.cvd, finalClassification, finalNote, emptyList(), BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO,
                 0.0, "No side-classified flow available; slope not computed.", DivergenceKind.NONE, null, false, warnings.toList(),
@@ -246,8 +250,8 @@ object OrderFlowAnalytics {
         val flowBars = bars.mapIndexed { i, b ->
             val open = if (i > 0) bars[i - 1].lastTradePrice ?: b.lastTradePrice ?: b.pocPrice else b.pocPrice
             val close = b.lastTradePrice ?: b.pocPrice
-            val high = b.levels.maxOfOrNull { it.price } ?: close
-            val low = b.levels.minOfOrNull { it.price } ?: close
+            val high = b.high ?: b.levels.maxOfOrNull { it.price } ?: close
+            val low = b.low ?: b.levels.minOfOrNull { it.price } ?: close
             FlowBar(b.startMs, b.endMs, open, high, low, close, b.totalVolume, b.delta, b.bidVolume, b.askVolume)
         }
         val volumes = flowBars.map { it.volume }

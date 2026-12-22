@@ -181,7 +181,10 @@ class FileDatasetCatalog(
         val out = ArrayList<Candle>(if (ranged) 256 else expectedRows.coerceIn(16L, Int.MAX_VALUE.toLong() - 8).toInt())
         val cut = IntArray(6)
         file.bufferedReader(Charsets.UTF_8, 1 shl 16).useLines { lines ->
-            lines.drop(1).forEach { line ->
+            val rows = lines.iterator()
+            // The two trade details are the last columns of the files that have them.
+            val detailed = rows.hasNext() && rows.next().endsWith(TRADE_DETAIL_HEADER)
+            rows.forEach { line ->
                 if (line.isEmpty()) return@forEach
                 val first = line.indexOf(',')
                 if (first <= 0) return@forEach
@@ -202,10 +205,14 @@ class FileDatasetCatalog(
                 val open = field(1)
                 if (open.isEmpty()) return@forEach
                 val volume = field(5)
+                val lastCut = if (detailed) line.lastIndexOf(',') else -1
+                val valueCut = if (detailed) line.lastIndexOf(',', lastCut - 1) else -1
                 out.add(
                     Candle(
                         ts, open.toDouble(), field(2).toDouble(), field(3).toDouble(), field(4).toDouble(),
                         if (volume.isEmpty()) com.fot.core.p23.marketdata.CandleProjection.VOLUME_ABSENT_PLACEHOLDER else volume.toDouble(),
+                        if (detailed && lastCut > valueCut + 1) line.substring(valueCut + 1, lastCut).toDouble() else null,
+                        if (detailed && lastCut < line.length - 1) line.substring(lastCut + 1).toDouble() else null,
                     ),
                 )
             }

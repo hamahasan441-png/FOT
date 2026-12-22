@@ -43,6 +43,8 @@ class LiveMarketFeedTest {
         @Volatile var answer: ((FetchRequest) -> FetchResponse?) = { null }
         /** Minutes the exchange has no bar for. */
         val absent = HashSet<Long>()
+        /** Bars whose trade details contradict them. */
+        val contradicting = HashSet<Long>()
         val urls = ArrayList<String>()
 
         fun phone() = now + phoneAheadMs
@@ -69,7 +71,8 @@ class LiveMarketFeedTest {
             return opens.filter { it !in absent }.joinToString(",", "[", "]") { t ->
                 // The running bar has another close than the finished one will have.
                 val close = if (t == running) price(t) + 0.5 else price(t)
-                """[$t,"${price(t)}","${price(t) + 1}","${price(t) - 1}","$close","12.5",${t + bar - 1},"1250.0",42,"6.0","600.0","0"]"""
+                val (value, bought) = if (t in contradicting) 1.0 to 13.0 else 12.5 * price(t) to 6.0
+                """[$t,"${price(t)}","${price(t) + 1}","${price(t) - 1}","$close","12.5",${t + bar - 1},"$value",42,"$bought","600.0","0"]"""
             }
         }
     }
@@ -97,6 +100,22 @@ class LiveMarketFeedTest {
         assertEquals("LIVE", state.snapshot.statusBadge)
         assertTrue(state.snapshot.quality!!.issues.toString(), state.snapshot.quality!!.issues.isEmpty())
         assertNull(state.problem)
+    }
+
+    @Test
+    fun `bars carry the traded value and the buy volume unless they contradict the bar`() {
+        val bad = exchange.now / minute * minute - 3 * minute
+        exchange.contradicting += bad
+        val bars = step().updates.single().snapshot.candles
+        assertTrue(bars.any { it.openTimeEpochMs == bad })
+        for (b in bars) if (b.openTimeEpochMs == bad) {
+            assertNull(b.tradedValue)
+            assertNull(b.boughtVolume)
+            assertEquals(12.5, b.volume, 0.0)
+        } else {
+            assertEquals(12.5 * exchange.price(b.openTimeEpochMs), b.tradedValue!!, 0.0)
+            assertEquals(-0.5, b.volumeDelta!!, 0.0)
+        }
     }
 
     @Test

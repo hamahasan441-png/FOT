@@ -14,6 +14,7 @@ import com.fot.core.model.Candle
 import com.fot.core.model.Instrument
 import com.fot.core.model.InstrumentId
 import com.fot.core.model.Timeframe
+import com.fot.core.p23.marketdata.catalog.DatasetTradeDetail
 import com.fot.core.p23.marketdata.fetch.BinanceArchive
 import com.fot.core.p23.marketdata.fetch.DownloadTransport
 import com.fot.core.p23.marketdata.fetch.FeedRetryPolicy
@@ -182,7 +183,12 @@ class BinanceSpotProvider(
     private fun candle(row: JsonArray): Candle {
         fun number(index: Int): Double = row[index].jsonPrimitive.content.toDouble().also { require(it.isFinite()) }
         require(row.size >= MIN_COLUMNS)
-        return Candle(row[0].jsonPrimitive.content.toLong(), number(1), number(2), number(3), number(4), number(5))
+        val low = number(3)
+        val volume = number(5)
+        // A detail that contradicts its bar is left out, as in an import.
+        return Candle(row[0].jsonPrimitive.content.toLong(), number(1), number(2), low, number(4), volume,
+            tradedValue = number(7).takeIf { DatasetTradeDetail.turnoverFits(it, volume, low, number(2)) },
+            boughtVolume = number(9).takeIf { DatasetTradeDetail.boughtFits(it, volume) })
     }
 
     private fun get(url: String): ProviderResult<JsonElement> = try {

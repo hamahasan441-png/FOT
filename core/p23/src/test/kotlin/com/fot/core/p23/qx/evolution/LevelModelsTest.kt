@@ -2,6 +2,7 @@ package com.fot.core.p23.qx.evolution
 
 import com.fot.core.autonomous.execution.CatalogLoad
 import com.fot.core.autonomous.execution.MarketSeries
+import com.fot.core.indicators.factor.FactorPanel
 import com.fot.core.model.Timeframe
 import com.fot.core.p23.agent.ResearchMemoryCategory
 import com.fot.core.p23.agent.knowledge.KnowledgeSubject
@@ -79,12 +80,13 @@ class LevelModelsTest {
 
         // Every bar of the chart gives the same answer when later bars are missing.
         val all = series(longer)
-        val visit = LevelStudy.visits(all, false).tests.last()
+        val plain = LevelStudy.features(FactorPanel.fields(all.candles, tradedVolume = false))
+        val visit = LevelStudy.visits(all, plain).tests.last()
         val then = all.copy(candles = all.candles.subList(0, visit.index + 1))
         val forecast = open().forecast(then) as LevelAnswer.Open
         assertEquals(0, forecast.barsAgo)
         assertEquals(visit.level, forecast.level, 0.0)
-        assertEquals(LevelModel.of(one.model, LevelStudy.features(false))!!.probability(visit), forecast.probability, 1e-6)
+        assertEquals(LevelModel.of(one.model, plain)!!.probability(visit), forecast.probability, 1e-6)
         assertEquals(1, forecast.model.number)
         val chart = QxSnapshotStudy.inspect(QxAnalysisRequest("levels", "XAUUSD", Timeframe.M5, then.candles.last().openTimeEpochMs + TestPhone.step,
             QxSource("fixture", "test", QxSourceKind.DECLARED_HISTORICAL, "test"), then.candles.takeLast(2_000), extendedMarketEvidence = true))

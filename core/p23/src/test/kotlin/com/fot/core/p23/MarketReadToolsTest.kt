@@ -89,7 +89,11 @@ class MarketReadToolsTest {
         assertTrue(indicator("indicator" to "atr", "params" to "length=3").contains("no parameter 'length'"))
         assertTrue(factor("mean(volume, 5)").contains("exchange-reported volume"))
         assertTrue(factor("rank(close)").contains("several instruments"))
-        assertTrue(factor("vwap - close").contains("traded value"))
+        assertTrue(factor("vwap - close").contains("exchange-reported volume"))
+        val plain = facade(series(volume = true))
+        assertTrue(plain.refused("quant_researcher", "CalculateFactor", market + ("formula" to "vwap - close")).contains("traded value"))
+        assertTrue(plain.refused("quant_researcher", "CalculateFactor", market + ("formula" to "bought / volume")).contains("buyers took"))
+        assertTrue(plain.refused("chart_intelligence_analyst", "CalculateIndicator", market + ("indicator" to "volume_delta")).contains("buyers took"))
         assertTrue(factor("delay(close, -1)").isNotBlank())
         assertTrue(facade(series(bars = 1), start).refused("market_structure_researcher", "GetMarketStructure", market).contains("no closed bar"))
     }

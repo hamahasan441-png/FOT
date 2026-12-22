@@ -9,7 +9,7 @@ import com.fot.core.model.AssetClass
 import com.fot.core.model.Timeframe
 import com.fot.core.p23.agent.ResearchMemoryCategory
 import com.fot.core.p23.agent.ResearchMemoryStore
-import com.fot.core.p23.agent.hasTradedVolume
+import com.fot.core.p23.agent.formulaFields
 import com.fot.core.p23.agent.knowledge.ClaimEvidenceContext
 import com.fot.core.p23.agent.knowledge.KnowledgeLedger
 import com.fot.core.p23.agent.knowledge.KnowledgeSubject
@@ -162,16 +162,16 @@ class LevelModels(directory: File, private val catalog: DatasetCatalog, private 
         val state = state() ?: return no(DAMAGED)
         val v = state.versions.firstOrNull { it.id == modelId } ?: return no("This model is not on this phone.")
         if (!v.better) return no("This model did not beat chance inside its own study, so it is not tested on new bars.")
-        val rival = state.inUse(v.symbol, v.timeframe)?.takeIf { it.id != modelId && it.exchangeVolume == v.exchangeVolume }
+        val rival = state.inUse(v.symbol, v.timeframe)?.takeIf { it.id != modelId && it.model.features == v.model.features }
         fun known(x: LevelModelVersion) = maxOf(x.knownToMs, state.tests.lastOrNull { it.modelId == x.id && it.outcome == ForwardOutcome.BETTER }?.let { it.toMs + x.timeframe.minutes * 60_000L } ?: 0L)
         val from = maxOf(known(v), rival?.let(::known) ?: 0L)
-        val data = NewBars(catalog, developmentLimit).after(v.symbol, v.timeframe, from, WARM_UP, 1, v.exchangeVolume)
+        val features = features(v) ?: return no(OTHER_VERSION)
+        val data = NewBars(catalog, developmentLimit).after(v.symbol, v.timeframe, from, WARM_UP, 1, features.flatMapTo(HashSet()) { it.reads })
             ?: return no("There are no new bars of ${v.symbol} ${v.timeframe.label} after ${MarketDataService.formatUtc(from)}. Import a newer history of this market.")
-        val features = LevelStudy.features(v.exchangeVolume)
         val models = listOf(v.model to features, v.average to emptyList()) + listOfNotNull(rival?.let { it.model to features })
-        val (own, average) = models.map { (p, f) -> LevelModel.of(p, f) ?: return no("This model was made by another version of the app.") }.let { it[0] to it[1] }
+        val (own, average) = models.map { (p, f) -> LevelModel.of(p, f) ?: return no(OTHER_VERSION) }.let { it[0] to it[1] }
         val other = rival?.let { LevelModel.of(it.model, features) }
-        val visits = LevelStudy.visits(data.series, v.exchangeVolume).tests.filter { it.index >= data.first }
+        val visits = LevelStudy.visits(data.series, features).tests.filter { it.index >= data.first }
         val mine = state.tests.filter { it.modelId == modelId }.takeLastWhile { it.outcome != ForwardOutcome.BETTER }
         val fresh = visits.size - (mine.lastOrNull()?.takeIf { it.fromMs >= from }?.visits ?: 0)
         if (fresh < MIN_VISITS) return no("There are $fresh new visits to levels" + (if (mine.isEmpty()) "" else " since the last test") + ". A test needs $MIN_VISITS.")
@@ -231,16 +231,24 @@ class LevelModels(directory: File, private val catalog: DatasetCatalog, private 
         val state = state() ?: return no(DAMAGED)
         val v = state.inUse(series.symbol, series.timeframe) ?: return no("No level model is in use for ${series.symbol} ${series.timeframe.label}.")
         val test = state.test(v.id)?.takeIf { state.usable(v.id) } ?: return no("Model ${v.number} failed its last test on new bars.")
-        if (v.exchangeVolume && !series.hasTradedVolume) return no("Model ${v.number} needs traded volume, which this chart does not have.")
-        val model = LevelModel.of(v.model, LevelStudy.features(v.exchangeVolume)) ?: return no("Model ${v.number} was made by another version of the app.")
+        val features = features(v) ?: return no(OTHER_VERSION)
+        val given = series.formulaFields
+        features.flatMap { it.reads }.firstOrNull { it !in given }?.let { return no("Model ${v.number} needs ${it.need}, which this chart does not have.") }
+        val model = LevelModel.of(v.model, features) ?: return no(OTHER_VERSION)
         val bars = series.candles.takeLast(FORECAST_BARS)
-        val open = LevelStudy.visits(series.copy(candles = bars), v.exchangeVolume).open ?: return no("No visited level is open now.")
+        val open = LevelStudy.visits(series.copy(candles = bars), features).open ?: return no("No visited level is open now.")
         return LevelAnswer.Open(open.support, open.level, bars.lastIndex - open.index, open.chance, model.probability(open), v, test)
     }
 
     companion object {
         const val MIN_VISITS = 60
         private const val DAMAGED = "A saved model record cannot be read, so no model is trained, tested or used."
+        private const val OTHER_VERSION = "This model was made by another version of the app."
+
+        /** The features that the model was fitted on, or null when this version does not know one of them. */
+        private fun features(v: LevelModelVersion): List<LevelFeature>? =
+            v.model.features.map { name -> LevelFeature.entries.firstOrNull { it.name == name } ?: return null }
+
         /** A level counts for 500 bars, and the features look back 100. */
         private const val WARM_UP = 700
         private const val FORECAST_BARS = 2_000

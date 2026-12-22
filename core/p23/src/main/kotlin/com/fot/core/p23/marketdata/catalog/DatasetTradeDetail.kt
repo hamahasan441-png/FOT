@@ -28,6 +28,8 @@ data class DatasetTradeDetail(
             if (volume == 0.0) turnover == 0.0
             else turnover / volume in low * (1 - RANGE_TOLERANCE)..high * (1 + RANGE_TOLERANCE)
 
+        fun boughtFits(bought: Double, volume: Double): Boolean = bought in 0.0..volume * (1 + 1e-9)
+
         fun of(table: RecordTable, dropped: Long): DatasetTradeDetail? {
             if (!table.hasTradeDetail) return null
             val digest = MessageDigest.getInstance("SHA-256")
