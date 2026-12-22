@@ -1,6 +1,7 @@
 package com.fot.core.p23.quant.replay
 
 import com.fot.core.p23.marketdata.catalog.DatasetManifest
+import com.fot.core.p23.marketdata.catalog.InstrumentType
 import com.fot.core.p23.marketdata.catalog.RecordTable
 import com.fot.core.p23.quant.AggressorSide
 
@@ -12,11 +13,15 @@ import com.fot.core.p23.quant.AggressorSide
  * the background, so pausing freezes every output.
  */
 
-/** One historical event. Ordering: timestamp, then [sequence], then [eventId]. */
+/**
+ * One historical event. Ordering: timestamp, then [sequence], then [eventId]. [availableAtMs] is the
+ * earliest time the event could be known to a decision (Phase 04); null when the source gives none.
+ */
 sealed interface ReplayEvent {
     val timestampMs: Long
     val sequence: Long
     val eventId: String
+    val availableAtMs: Long? get() = null
 }
 
 /** A trade print. [side] is null when the dataset has no aggressor side; [size] may be 0 (skipped by sinks). */
@@ -27,6 +32,7 @@ data class ReplayTrade(
     val price: Double,
     val size: Double?,
     val side: AggressorSide?,
+    override val availableAtMs: Long? = null,
 ) : ReplayEvent
 
 data class ReplayQuote(
@@ -35,6 +41,7 @@ data class ReplayQuote(
     override val eventId: String,
     val bid: Double,
     val ask: Double,
+    override val availableAtMs: Long? = null,
 ) : ReplayEvent
 
 /** A complete order-book snapshot (price, size) per side. [bookSequence] going backwards is a sequence reset. */
@@ -45,6 +52,7 @@ data class ReplayBook(
     val bids: List<Pair<Double, Double>>,
     val asks: List<Pair<Double, Double>>,
     val bookSequence: Long? = null,
+    override val availableAtMs: Long? = null,
 ) : ReplayEvent
 
 /** What the stream actually contains; the gate decides engine quality from this alone. */
@@ -58,7 +66,7 @@ data class ReplayCapabilities(
     val hasVolume: Boolean,
 )
 
-/** Identity carried into engine outputs. */
+/** Identity carried into engine outputs. The last two fields were added in Phase 04 with defaults. */
 data class ReplayIdentity(
     val instrument: String,
     val venue: String,
@@ -66,6 +74,8 @@ data class ReplayIdentity(
     val datasetId: String,
     val isSynthetic: Boolean,
     val licenceLabel: String,
+    val instrumentType: InstrumentType = InstrumentType.UNKNOWN,
+    val sourceRevision: String? = null,
 )
 
 /** Random-access, ordered event source. Implementations must be immutable. */
@@ -117,11 +127,11 @@ class CatalogEventSource private constructor(private val table: RecordTable, ove
         val price = table.value(index, RecordTable.PRICE)
         if (price != null) {
             val side = when (table.sideAt(index)) { "BUY" -> AggressorSide.BUY; "SELL" -> AggressorSide.SELL; "UNKNOWN" -> AggressorSide.UNKNOWN; else -> null }
-            return ReplayTrade(ts, index.toLong(), id, price, table.value(index, RecordTable.SIZE), side)
+            return ReplayTrade(ts, index.toLong(), id, price, table.value(index, RecordTable.SIZE), side, availableAtMs = table.availableAt(index))
         }
         val bid = table.value(index, RecordTable.BID)
         val ask = table.value(index, RecordTable.ASK)
-        if (bid != null && ask != null) return ReplayQuote(ts, index.toLong(), id, bid, ask)
+        if (bid != null && ask != null) return ReplayQuote(ts, index.toLong(), id, bid, ask, availableAtMs = table.availableAt(index))
         throw CorruptEventException(index, "Row $index is neither a trade (price) nor a quote (bid and ask).")
     }
 
@@ -147,7 +157,10 @@ class CatalogEventSource private constructor(private val table: RecordTable, ove
                 hasBookDepth = false,
                 hasVolume = manifest.capabilities.hasVolume || (trades > 0 && sized == trades),
             )
-            val identity = ReplayIdentity(manifest.instrument, manifest.venue, manifest.sourceManifest?.provider ?: manifest.source, manifest.datasetId, manifest.isSynthetic, manifest.licence.label)
+            val identity = ReplayIdentity(
+                manifest.instrument, manifest.venue, manifest.sourceManifest?.provider ?: manifest.source, manifest.datasetId, manifest.isSynthetic, manifest.licence.label,
+                instrumentType = manifest.instrumentType, sourceRevision = manifest.sourceRevision,
+            )
             return Result.success(CatalogEventSource(table, identity, caps))
         }
     }
@@ -231,12 +244,18 @@ data class GatedOutput<T>(val decision: CapabilityDecision, val value: T?)
  * when more than [maxCheckpoints] exist, every second one is dropped and the interval doubles, so
  * memory stays bounded and coverage stays even. Seek restores the nearest checkpoint at or before
  * the target and applies forward, so it never replays from the start once a checkpoint covers it.
+ *
+ * Phase 04: when [asOfMs] is set, the replay is point-in-time. An event is applied only when its
+ * `availableAtMs` (or its event time when the source gives no availability) is at or before
+ * [asOfMs]. The replay stops before the first event that is not yet available; that is a knowledge
+ * horizon, not an error. With `asOfMs = null` (the default) all events apply as before.
  */
 class EventReplayer(
     val source: ReplayEventSource,
     sinks: List<EngineSink<*>>,
     checkpointEvery: Int = 10_000,
     private val maxCheckpoints: Int = 256,
+    val asOfMs: Long? = null,
 ) {
     private class Checkpoint(val position: Int, val lastTs: Long, val snapshots: List<SinkSnapshot?>)
 
@@ -368,6 +387,11 @@ class EventReplayer(
             } catch (e: CorruptEventException) {
                 stopWith(ReplayError.Corrupt(position, e.message ?: "corrupt event")); return applied
             }
+            val availableAt = event.availableAtMs
+            if (availableAt != null && availableAt < ts) {
+                stopWith(ReplayError.Corrupt(position, "Event ${event.eventId} has an availability time ($availableAt ms) before its event time ($ts ms).")); return applied
+            }
+            if (asOfMs != null && (availableAt ?: ts) > asOfMs) return applied
             if (!valid(event)) { stopWith(ReplayError.Corrupt(position, "Event ${event.eventId} has a non-finite or non-positive price.")); return applied }
             for (i in sinks.indices) {
                 if (failures[i] != null || gated[i].quality == ReplayLayerQuality.UNAVAILABLE) continue

@@ -15,6 +15,7 @@ class RecordTable(initialCapacity: Int = 1024) {
     private var t = LongArray(initialCapacity)
     private val cols = Array(COLUMN_COUNT) { DoubleArray(initialCapacity) }
     private var side = ByteArray(initialCapacity)
+    private var avail = LongArray(initialCapacity) { NO_AVAILABILITY }
     private var missingOpen = false
 
     fun add(r: DatasetRecord) {
@@ -24,24 +25,26 @@ class RecordTable(initialCapacity: Int = 1024) {
         for (i in 0 until COLUMN_COUNT) cols[i][size] = values[i] ?: Double.NaN
         if (r.open == null) missingOpen = true
         side[size] = when (r.side) { "BUY" -> 1; "SELL" -> 2; "UNKNOWN" -> 3; else -> 0 }
+        avail[size] = r.availableAtMs ?: NO_AVAILABILITY
         size++
     }
 
     fun timestamp(i: Int): Long = t[i]
     fun value(i: Int, column: Int): Double? = cols[column][i].takeUnless { it.isNaN() }
     fun sideAt(i: Int): String? = when (side[i].toInt()) { 1 -> "BUY"; 2 -> "SELL"; 3 -> "UNKNOWN"; else -> null }
+    fun availableAt(i: Int): Long? = avail[i].takeUnless { it == NO_AVAILABILITY }
 
     operator fun get(i: Int): DatasetRecord = DatasetRecord(
         timestampMs = t[i], open = value(i, OPEN), high = value(i, HIGH), low = value(i, LOW), close = value(i, CLOSE),
         volume = value(i, VOLUME), bid = value(i, BID), ask = value(i, ASK), price = value(i, PRICE), size = value(i, SIZE),
-        side = sideAt(i),
+        side = sideAt(i), availableAtMs = availableAt(i),
     )
 
     fun toRecords(): List<DatasetRecord> = List(size) { get(it) }
 
     /** True when rows [a] and [b] hold identical values in every column (same rule as [DatasetRecord] equality). */
     fun sameValues(a: Int, b: Int): Boolean {
-        if (side[a] != side[b]) return false
+        if (side[a] != side[b] || avail[a] != avail[b]) return false
         for (c in 0 until COLUMN_COUNT) {
             val x = cols[c][a]
             val y = cols[c][b]
@@ -99,6 +102,7 @@ class RecordTable(initialCapacity: Int = 1024) {
         t = t.copyOf(cap)
         for (i in 0 until COLUMN_COUNT) cols[i] = cols[i].copyOf(cap)
         side = side.copyOf(cap)
+        avail = avail.copyOf(cap)
     }
 
     companion object {
@@ -112,6 +116,7 @@ class RecordTable(initialCapacity: Int = 1024) {
         const val PRICE = 7
         const val SIZE = 8
         const val COLUMN_COUNT = 9
+        private const val NO_AVAILABILITY = Long.MIN_VALUE
 
         fun of(records: List<DatasetRecord>): RecordTable = RecordTable(maxOf(records.size, 1)).also { tbl -> records.forEach(tbl::add) }
     }
