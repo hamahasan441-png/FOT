@@ -114,7 +114,7 @@ internal fun ResearchDataDestination(controller: AutonomousController, runAction
                 }
                 QuantActionButton("Request Bitfinex data", "p23_select_bitfinex", runAction) {
                     val series = controller.activeSeries()
-                    val crypto = if (series.symbol.contains("BTC") || series.symbol.contains("ETH")) series.symbol else "BTCUSD"
+                    val crypto = if (com.fot.core.model.InstrumentClassifier.classify(series.symbol) == com.fot.core.model.AssetClass.CRYPTO) series.symbol else "BTCUSD"
                     controller.selectP23DataSource(crypto, series.timeframe, "bitfinex")
                 }
                 QuantActionButton("Compare providers", "p23_compare_providers", runAction) {
@@ -131,6 +131,7 @@ internal fun ResearchDataDestination(controller: AutonomousController, runAction
             }
         }
 
+        ArchiveDownloadSection(controller)
         DatasetImportSection(controller, runAction)
 
         FotPanelSection( style = FotPanelStyle.CARD,

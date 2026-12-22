@@ -6,45 +6,79 @@ import com.fot.core.p23.marketdata.CandleReader
 
 /**
  * Columnar, primitive storage for imported records (bounded memory for million-row imports).
- * Absent values are stored as NaN internally and always surface as `null`; a stored NaN is never
+ * A column takes memory only once a row has a value for it, so an OHLCV import does not pay for the
+ * quote and trade columns. Absent values are stored as NaN internally and always surface as `null`; a stored NaN is never
  * a real value because the importer rejects non-finite input.
  */
 class RecordTable(initialCapacity: Int = 1024) {
     var size: Int = 0
         private set
     private var t = LongArray(initialCapacity)
-    private val cols = Array(COLUMN_COUNT) { DoubleArray(initialCapacity) }
-    private var side = ByteArray(initialCapacity)
+    private val cols = arrayOfNulls<DoubleArray>(COLUMN_COUNT)
+    private var side: ByteArray? = null
+    private var avail: LongArray? = null
     private var missingOpen = false
+
+    /** True when at least one row states an availability time. */
+    val hasAvailability: Boolean get() = avail != null
+
+    /** Heap bytes held by the allocated columns. */
+    val allocatedBytes: Long get() =
+        t.size * (8L + cols.count { it != null } * 8L + (if (side != null) 1L else 0L) + (if (avail != null) 8L else 0L))
+
+    /** Heap bytes the table holds once one more row is added. */
+    fun bytesForNextRow(): Long = if (size < t.size) allocatedBytes else allocatedBytes / t.size * grown(size + 1)
 
     fun add(r: DatasetRecord) {
         ensure(size + 1)
         t[size] = r.timestampMs
-        val values = arrayOf(r.open, r.high, r.low, r.close, r.volume, r.bid, r.ask, r.price, r.size)
-        for (i in 0 until COLUMN_COUNT) cols[i][size] = values[i] ?: Double.NaN
+        put(OPEN, r.open); put(HIGH, r.high); put(LOW, r.low); put(CLOSE, r.close); put(VOLUME, r.volume)
+        put(BID, r.bid); put(ASK, r.ask); put(PRICE, r.price); put(SIZE, r.size)
         if (r.open == null) missingOpen = true
-        side[size] = when (r.side) { "BUY" -> 1; "SELL" -> 2; "UNKNOWN" -> 3; else -> 0 }
+        val s: Byte = when (r.side) { "BUY" -> 1; "SELL" -> 2; "UNKNOWN" -> 3; else -> 0 }
+        if (s != NO_SIDE) (side ?: ByteArray(t.size).also { side = it })[size] = s
+        val available = r.availableAtMs
+        if (available != null) (avail ?: LongArray(t.size) { NO_AVAILABILITY }.also { avail = it })[size] = available
         size++
     }
 
+    private fun put(column: Int, value: Double?) {
+        if (value == null) return
+        (cols[column] ?: DoubleArray(t.size) { Double.NaN }.also { cols[column] = it })[size] = value
+    }
+
+    private fun raw(i: Int, column: Int): Double {
+        val c = cols[column] ?: return Double.NaN
+        return c[i]
+    }
+
     fun timestamp(i: Int): Long = t[i]
-    fun value(i: Int, column: Int): Double? = cols[column][i].takeUnless { it.isNaN() }
-    fun sideAt(i: Int): String? = when (side[i].toInt()) { 1 -> "BUY"; 2 -> "SELL"; 3 -> "UNKNOWN"; else -> null }
+    fun value(i: Int, column: Int): Double? = raw(i, column).takeUnless { it.isNaN() }
+    fun sideAt(i: Int): String? {
+        val s = side ?: return null
+        return when (s[i].toInt()) { 1 -> "BUY"; 2 -> "SELL"; 3 -> "UNKNOWN"; else -> null }
+    }
+    fun availableAt(i: Int): Long? {
+        val a = avail ?: return null
+        return a[i].takeUnless { it == NO_AVAILABILITY }
+    }
 
     operator fun get(i: Int): DatasetRecord = DatasetRecord(
         timestampMs = t[i], open = value(i, OPEN), high = value(i, HIGH), low = value(i, LOW), close = value(i, CLOSE),
         volume = value(i, VOLUME), bid = value(i, BID), ask = value(i, ASK), price = value(i, PRICE), size = value(i, SIZE),
-        side = sideAt(i),
+        side = sideAt(i), availableAtMs = availableAt(i),
     )
 
     fun toRecords(): List<DatasetRecord> = List(size) { get(it) }
 
     /** True when rows [a] and [b] hold identical values in every column (same rule as [DatasetRecord] equality). */
     fun sameValues(a: Int, b: Int): Boolean {
-        if (side[a] != side[b]) return false
-        for (c in 0 until COLUMN_COUNT) {
-            val x = cols[c][a]
-            val y = cols[c][b]
+        side?.let { if (it[a] != it[b]) return false }
+        avail?.let { if (it[a] != it[b]) return false }
+        for (column in cols) {
+            if (column == null) continue
+            val x = column[a]
+            val y = column[b]
             if (x.isNaN() && y.isNaN()) continue
             if (x.toRawBits() != y.toRawBits()) return false
         }
@@ -60,22 +94,22 @@ class RecordTable(initialCapacity: Int = 1024) {
         val self = this
         val rows: IntArray? = if (!missingOpen) null else {
             var count = 0
-            for (i in 0 until size) if (!cols[OPEN][i].isNaN()) count++
+            for (i in 0 until size) if (!raw(i, OPEN).isNaN()) count++
             val picked = IntArray(count)
             var k = 0
-            for (i in 0 until size) if (!cols[OPEN][i].isNaN()) picked[k++] = i
+            for (i in 0 until size) if (!raw(i, OPEN).isNaN()) picked[k++] = i
             picked
         }
         return object : CandleReader {
             override val size: Int = rows?.size ?: self.size
             private fun row(i: Int): Int = rows?.get(i) ?: i
             override fun timestampAt(i: Int): Long = self.t[row(i)]
-            override fun openAt(i: Int): Double = self.cols[OPEN][row(i)]
-            override fun highAt(i: Int): Double = self.cols[HIGH][row(i)]
-            override fun lowAt(i: Int): Double = self.cols[LOW][row(i)]
-            override fun closeAt(i: Int): Double = self.cols[CLOSE][row(i)]
+            override fun openAt(i: Int): Double = self.raw(row(i), OPEN)
+            override fun highAt(i: Int): Double = self.raw(row(i), HIGH)
+            override fun lowAt(i: Int): Double = self.raw(row(i), LOW)
+            override fun closeAt(i: Int): Double = self.raw(row(i), CLOSE)
             override fun volumeAt(i: Int): Double {
-                val v = self.cols[VOLUME][row(i)]
+                val v = self.raw(row(i), VOLUME)
                 return if (v.isNaN()) CandleProjection.VOLUME_ABSENT_PLACEHOLDER else v
             }
         }
@@ -85,21 +119,26 @@ class RecordTable(initialCapacity: Int = 1024) {
     fun candles(): List<Candle> {
         val out = ArrayList<Candle>(size)
         for (i in 0 until size) {
-            val o = cols[OPEN][i]
+            val o = raw(i, OPEN)
             if (o.isNaN()) continue
-            val v = cols[VOLUME][i]
-            out.add(Candle(t[i], o, cols[HIGH][i], cols[LOW][i], cols[CLOSE][i], if (v.isNaN()) com.fot.core.p23.marketdata.CandleProjection.VOLUME_ABSENT_PLACEHOLDER else v))
+            val v = raw(i, VOLUME)
+            out.add(Candle(t[i], o, raw(i, HIGH), raw(i, LOW), raw(i, CLOSE), if (v.isNaN()) com.fot.core.p23.marketdata.CandleProjection.VOLUME_ABSENT_PLACEHOLDER else v))
         }
         return out
     }
 
     private fun ensure(n: Int) {
         if (n <= t.size) return
-        val cap = maxOf(n, t.size * 2)
+        val old = t.size
+        val cap = grown(n)
         t = t.copyOf(cap)
-        for (i in 0 until COLUMN_COUNT) cols[i] = cols[i].copyOf(cap)
-        side = side.copyOf(cap)
+        for (i in 0 until COLUMN_COUNT) cols[i] = cols[i]?.copyOf(cap)?.also { it.fill(Double.NaN, old, cap) }
+        side = side?.copyOf(cap)
+        avail = avail?.copyOf(cap)?.also { it.fill(NO_AVAILABILITY, old, cap) }
     }
+
+    /** Capacity after growing to hold [n] rows: half again, so a large table does not double its heap. */
+    private fun grown(n: Int): Int = maxOf(n, t.size + (t.size shr 1))
 
     companion object {
         const val OPEN = 0
@@ -112,6 +151,8 @@ class RecordTable(initialCapacity: Int = 1024) {
         const val PRICE = 7
         const val SIZE = 8
         const val COLUMN_COUNT = 9
+        private const val NO_AVAILABILITY = Long.MIN_VALUE
+        private const val NO_SIDE: Byte = 0
 
         fun of(records: List<DatasetRecord>): RecordTable = RecordTable(maxOf(records.size, 1)).also { tbl -> records.forEach(tbl::add) }
     }

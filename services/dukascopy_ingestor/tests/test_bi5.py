@@ -72,6 +72,13 @@ class Bi5DecodeTest(unittest.TestCase):
         unanchored = decode_ticks(compress(struct.pack(">IIIff", 5, 110000, 110000, 1.0, 1.0)))
         self.assertEqual(5, unanchored[0].timestamp_ms)
 
+    def test_nonfinite_inputs_and_ticks_outside_the_source_hour_are_rejected(self):
+        for offset, volume, scale in [(3_600_000, 1, 1000), (1, float("inf"), 1000), (1, 1, float("nan"))]:
+            with self.subTest(offset=offset, volume=volume, scale=scale), self.assertRaises(Bi5Error):
+                decode_ticks(compress(TICK_STRUCT.pack(offset, 10, 9, volume, 1)), scale)
+        with self.assertRaises(Bi5Error):
+            decode_candles(compress(CANDLE_STRUCT.pack(10, 10, 10, 9, 11, float("inf"))))
+
     def test_iso_utc_normalization(self):
         self.assertEqual("1970-01-01T00:00:01.000Z", iso_utc(1000))
 

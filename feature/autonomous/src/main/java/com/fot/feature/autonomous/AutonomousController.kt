@@ -145,6 +145,8 @@ class AutonomousController(
     val terminal: TerminalController,
     private val nowMs: () -> Long = { SyntheticFixtures.AS_OF_EPOCH_MS },
     private val persist: Boolean = true,
+    /** Transport of the dataset archive download; created only when the owner starts one. */
+    private val archiveTransport: () -> com.fot.core.p23.marketdata.fetch.DownloadTransport = { com.fot.core.p23.marketdata.fetch.OkHttpDownloadTransport() },
 ) {
     private val dir: File = File(filesDir, "p2.2").apply { if (persist) mkdirs() }
 
@@ -190,6 +192,66 @@ class AutonomousController(
     var lastDatasetImport: com.fot.core.p23.marketdata.catalog.ImportResult? by mutableStateOf(null)
         private set
 
+    private val archiveDir = File(filesDir, "archive-download")
+    private val archiveCancelled = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val archiveRunning = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    /** Progress of a running archive download, or null. */
+    var archiveProgress: com.fot.core.p23.marketdata.fetch.BinanceArchiveProgress? by mutableStateOf(null)
+        private set
+    var lastArchiveOutcome: com.fot.core.p23.marketdata.fetch.BinanceArchiveOutcome? by mutableStateOf(null)
+        private set
+
+    /** The download that was cancelled, failed or killed with the app; its verified months are kept. */
+    var unfinishedArchive: com.fot.core.p23.marketdata.fetch.BinanceArchiveRequest? by mutableStateOf(archive()?.unfinished())
+        private set
+
+    private fun archive(transport: com.fot.core.p23.marketdata.fetch.DownloadTransport? = null): com.fot.core.p23.marketdata.fetch.BinanceArchive? {
+        val catalog = datasetCatalog ?: return null
+        val unused = com.fot.core.p23.marketdata.fetch.DownloadTransport { throw java.io.IOException("No transport.") }
+        return com.fot.core.p23.marketdata.fetch.BinanceArchive(archiveDir, catalog, transport ?: unused)
+    }
+
+    /**
+     * Downloads and imports [request] on its own thread, so other work stays available and leaving the
+     * screen does not stop it. One download runs at a time; false when one is running already.
+     */
+    fun startArchiveDownload(request: com.fot.core.p23.marketdata.fetch.BinanceArchiveRequest): Boolean {
+        if (!archiveRunning.compareAndSet(false, true)) return false
+        archiveCancelled.set(false)
+        archiveProgress = com.fot.core.p23.marketdata.fetch.BinanceArchiveProgress(0, 0, "Starting")
+        lastArchiveOutcome = null
+        kotlin.concurrent.thread(name = "fot-archive", isDaemon = true) {
+            val outcome = runCatching {
+                archive(archiveTransport())?.run(request, archiveCancelled::get) { p -> publish { if (archiveRunning.get()) archiveProgress = p } }
+                    ?: com.fot.core.p23.marketdata.fetch.BinanceArchiveOutcome.Failed("STORAGE_DISABLED", "Dataset storage is disabled in this build.", resumable = false)
+            }.getOrElse {
+                com.fot.core.p23.marketdata.fetch.BinanceArchiveOutcome.Failed("DOWNLOAD_FAILED", "The download stopped: ${it.javaClass.simpleName}.", resumable = true)
+            }
+            val unfinished = archive()?.unfinished()
+            archiveRunning.set(false)
+            publish {
+                archiveProgress = null
+                lastArchiveOutcome = outcome
+                unfinishedArchive = unfinished
+                if (outcome is com.fot.core.p23.marketdata.fetch.BinanceArchiveOutcome.Imported) lastDatasetImport = outcome.result
+                revision++
+            }
+        }
+        return true
+    }
+
+    /** Stops the running download at the next block. The files already received are kept. */
+    fun cancelArchiveDownload() = archiveCancelled.set(true)
+
+    /** Deletes the kept files of an unfinished download. Ignored while one is running. */
+    fun discardArchiveDownload() {
+        if (archiveRunning.get()) return
+        archive()?.discard()
+        unfinishedArchive = null
+        lastArchiveOutcome = null
+    }
+
     private fun datasetIsCited(datasetId: String): Boolean {
         val fingerprint = datasetCatalog?.get(datasetId)?.fingerprint ?: return false
         return experimentStore.all().any { record -> record.datasets.any { it.dataFingerprint == fingerprint } }
@@ -233,7 +295,7 @@ class AutonomousController(
                     id = InstrumentId(symbol),
                     symbol = symbol,
                     displayName = symbol,
-                    assetClass = if (symbol.contains("BTC") || symbol.contains("ETH")) com.fot.core.model.AssetClass.CRYPTO else com.fot.core.model.AssetClass.FX,
+                    assetClass = com.fot.core.model.InstrumentClassifier.classify(symbol),
                     quoteCurrency = "USD",
                     pricePrecision = 2,
                     tickSize = 0.01,

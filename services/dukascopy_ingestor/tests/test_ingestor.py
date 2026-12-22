@@ -106,17 +106,68 @@ class IngestTest(unittest.TestCase):
             self.assertEqual("COMPLETED", first.chunks[0].status)
             self.assertEqual("FAILED", first.chunks[1].status)
             self.assertIn("c1", first.resume["completed_chunk_ids"])
+            (root / "c2.bi5").write_bytes(candle_bi5(hour_rows(2, 2)))
+            specs = [ChunkSpec("c1", "local://c1.bi5"), ChunkSpec("c2", "local://c2.bi5")]
+            clean = run_ingest("EURUSD", "1H", specs, 100000.0, root / "clean.json", source_dir=root,
+                               normalized_output_path=root / "clean-rows.json", normalized_csv_path=root / "clean.csv")
             # Remove c1; resume must reuse the completed chunk from manifest, not fail on missing file.
             (root / "c1.bi5").unlink()
-            (root / "c2.bi5").write_bytes(candle_bi5(hour_rows(2, 2)))
-            second = run_ingest("EURUSD", "1H", [ChunkSpec("c1", "local://c1.bi5"), ChunkSpec("c2", "local://c2.bi5")], 100000.0, manifest_path, source_dir=root, clock_ms=2)
+            second = run_ingest("EURUSD", "1H", specs, 100000.0, manifest_path, source_dir=root, clock_ms=2,
+                                normalized_output_path=root / "rows.json", normalized_csv_path=root / "rows.csv")
             self.assertEqual("COMPLETED", second.status)
             self.assertEqual("COMPLETED", second.chunks[0].status)
             self.assertEqual(first.chunks[0].sha256, second.chunks[0].sha256)
             self.assertEqual("COMPLETED", second.chunks[1].status)
-            # Resumed chunks are reused from manifest without re-reading; only newly decoded rows feed this run's quality summary.
+            self.assertEqual(clean.quality, second.quality)
+            self.assertEqual(clean.checksum_sha256, second.checksum_sha256)
+            self.assertEqual((root / "clean-rows.json").read_bytes(), (root / "rows.json").read_bytes())
+            self.assertEqual((root / "clean.csv").read_bytes(), (root / "rows.csv").read_bytes())
+            (root / "c2.bi5").unlink()
+            repeated = run_ingest("EURUSD", "1H", specs, 100000.0, manifest_path, source_dir=root)
+            self.assertEqual(clean.checksum_sha256, repeated.checksum_sha256)
             self.assertEqual("VALID", second.quality.status)
-            self.assertEqual(2, second.rows)
+            self.assertEqual(4, second.rows)
+
+    def test_missing_or_corrupt_resume_payload_requires_matching_source_bytes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source = root / "bars.bi5"
+            source.write_bytes(candle_bi5(hour_rows()))
+            args = ("EURUSD", "1H", [ChunkSpec("c1", "local://bars.bi5")], 100000, root / "m.json")
+            first = run_ingest(*args, source_dir=root)
+            cached = root / "m.json.chunks" / first.chunks[0].sha256
+            cached.unlink()  # A manifest written before chunk caching also has no payload.
+            restored = run_ingest(*args, source_dir=root)
+            self.assertEqual(first.checksum_sha256, restored.checksum_sha256)
+            cached.write_bytes(b"damaged")
+            source.write_bytes(candle_bi5(hour_rows(3)))
+            failed = run_ingest(*args, source_dir=root)
+            self.assertEqual("FAILED", failed.status)
+            self.assertEqual("checksum mismatch", failed.chunks[0].error)
+            self.assertEqual("FAILED", run_ingest(*args, source_dir=root).status)
+
+    def test_input_order_is_checked_before_normalized_output_is_sorted(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "bars.bi5").write_bytes(candle_bi5(list(reversed(hour_rows()))))
+            result = run_ingest("EURUSD", "1H", [ChunkSpec("c1", "local://bars.bi5")], 100000,
+                                root / "m.json", source_dir=root)
+            self.assertEqual("FAILED", result.status)
+            self.assertEqual(2, result.quality.out_of_order_count)
+
+    def test_tick_cli_requires_utc_hour_for_normalization(self):
+        from dukascopy_ingestor.__main__ import main
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            payload = struct.pack(">IIIff", 500, 110002, 110000, 1, 2)
+            (root / "ticks.bi5").write_bytes(lzma.compress(payload, format=lzma.FORMAT_ALONE))
+            args = ["--instrument", "EURUSD", "--timeframe", "tick", "--price-scale", "100000",
+                    "--source-dir", str(root), "--manifest", str(root / "m.json"), "--output", str(root / "rows.json")]
+            spec = "t|local://ticks.bi5|tick"
+            self.assertEqual(1, main(args + ["--spec", spec]))
+            self.assertFalse((root / "rows.json").exists())
+            self.assertEqual(0, main(args + ["--spec", spec + "||1699999200000"]))
+            self.assertEqual(1699999200500, json.loads((root / "rows.json").read_text())["rows"][0]["event_time_ms"])
 
     def test_corrupt_bi5_and_checksum_mismatch_fail_without_partial_manifest_claim(self):
         with tempfile.TemporaryDirectory() as tmp:

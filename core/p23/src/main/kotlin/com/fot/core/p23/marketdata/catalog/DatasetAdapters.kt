@@ -34,10 +34,12 @@ object DatasetAdapters {
 
     fun toMarketSeries(manifest: DatasetManifest, candles: List<Candle>): MarketSeries? {
         val timeframe = manifest.resolution.timeframe ?: return null
+        val lagMs = manifest.availability?.maxLagMs ?: 0L
         val warnings = buildList {
             if (manifest.isSynthetic) add("Synthetic dataset: research mechanics only.")
             manifest.licenceWarning?.let { add(it) }
             if (!manifest.capabilities.hasVolume) add("Source has no volume: volume-based engines are unavailable.")
+            if (lagMs > 0) add("Bars were published up to $lagMs ms after their close: decisions are delayed by that long.")
             if (manifest.qualityReport.issues.isNotEmpty()) add("Quality: ${manifest.qualityReport.quality.name}; ${manifest.qualityReport.issues.size} issue(s) in the dataset report.")
         }
         return MarketSeries(
@@ -51,11 +53,17 @@ object DatasetAdapters {
             dataWarnings = warnings,
             volumeAvailable = manifest.capabilities.hasVolume,
             datasetId = manifest.datasetId,
+            publicationLagMs = lagMs,
         )
     }
 
+    /**
+     * Null for event-level data, and for bars published after their close: a [ResearchDataset] goes to
+     * workers that decide at the bar close and have no way to delay the decision.
+     */
     fun toResearchDataset(manifest: DatasetManifest, records: RecordTable): ResearchDataset? {
         val timeframe = manifest.resolution.timeframe ?: return null
+        if ((manifest.availability?.maxLagMs ?: 0L) > 0L) return null
         return ResearchDataset(
             datasetId = manifest.datasetId,
             symbol = manifest.instrument,
@@ -76,7 +84,7 @@ object DatasetAdapters {
         val timeframe = manifest.resolution.timeframe ?: return null
         val provenance = manifest.qualityReport.provenance ?: DataProvenance(
             providerId = manifest.source, feedId = FEED_ID, providerSymbol = manifest.instrument, sourceRef = manifest.source,
-            licenseLabel = manifest.licence.label, fetchedAtEpochMs = manifest.importedAtUtc,
+            licenseLabel = manifest.licence.label, fetchedAtEpochMs = manifest.importedAtUtc, sourceRevision = manifest.sourceRevision,
         )
         return CanonicalDataset(
             datasetId = manifest.datasetId,
@@ -97,6 +105,8 @@ object DatasetAdapters {
     fun provenanceNote(manifest: DatasetManifest): String = buildString {
         append("Dataset ${manifest.datasetId} fingerprint ${manifest.fingerprint.take(20)}; source ${manifest.source}; licence ${manifest.licence.label}")
         if (manifest.licenceText.isNotBlank()) append(" (${manifest.licenceText.take(120)})")
+        manifest.sourceRevision?.let { append("; source revision ${it.take(80)}") }
+        if (manifest.corporateActionAdjustment != CorporateActionAdjustment.UNKNOWN) append("; corporate actions: ${manifest.corporateActionAdjustment.label}")
         append("; volume ${manifest.volumeSemantics.label}; synthetic=${manifest.isSynthetic}.")
         manifest.licenceWarning?.let { append(" $it.") }
     }

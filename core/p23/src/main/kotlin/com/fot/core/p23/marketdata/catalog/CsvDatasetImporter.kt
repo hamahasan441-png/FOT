@@ -8,7 +8,10 @@ import com.fot.core.p23.marketdata.CanonicalEventKind
 import com.fot.core.p23.marketdata.DataProvenance
 import com.fot.core.p23.marketdata.DataQualityState
 import com.fot.core.p23.marketdata.DataQualityValidator
+import com.fot.core.p23.marketdata.ExchangeCalendar
+import com.fot.core.p23.marketdata.ExpectedClosureRule
 import com.fot.core.p23.marketdata.MarketDataNormalizer
+import com.fot.core.p23.marketdata.MarketSessions
 import com.fot.core.p23.marketdata.SeriesQualityReport
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -43,10 +46,30 @@ data class CsvImportRequest(
      * its own checksum; a malformed value is ignored, never stored as a checksum.
      */
     val sourceChecksumSha256: String? = null,
+    /** Instrument kind (Phase 04). Futures-exchange venues require [InstrumentType.FUTURES]. */
+    val instrumentType: InstrumentType = InstrumentType.UNKNOWN,
+    /** Source revision (file revision, upstream commit, export id); stored as provenance when valid. */
+    val sourceRevision: String? = null,
+    /** Corporate-action treatment (Phase 04). Equity data must state ADJUSTED or UNADJUSTED. */
+    val corporateActionAdjustment: CorporateActionAdjustment = CorporateActionAdjustment.UNKNOWN,
+    /**
+     * Explicit exchange session calendar for gap detection (Phase 04). When set, missing bars in
+     * holidays and non-trading hours are expected closures, not gaps. Null keeps the FX-only
+     * weekend rule. The calendar time zone must match [timezoneOfSession].
+     */
+    val sessionCalendar: ExchangeCalendar? = null,
+    /**
+     * Heap budget for the parsed rows. The rows are held in memory until the atomic commit, so a file
+     * that does not fit is refused with a typed error instead of running the app out of memory.
+     */
+    val maxTableBytes: Long = defaultMaxTableBytes(),
 ) {
     companion object {
         const val DEFAULT_MAX_FILE_BYTES: Long = 2L * 1024 * 1024 * 1024
         const val DEFAULT_MAX_ROW_CHARS: Int = 4 * 1024
+
+        /** Half of the largest heap this process may use. */
+        fun defaultMaxTableBytes(): Long = Runtime.getRuntime().maxMemory() / 2
     }
 }
 
@@ -71,7 +94,10 @@ class CsvDatasetImporter(
 
     fun import(input: InputStream, request: CsvImportRequest, sizeHintBytes: Long? = null, ingestManifestJson: String? = null): ImportResult {
         if (sizeHintBytes != null && sizeHintBytes > request.maxFileBytes) return tooLarge(request)
-        if (request.instrument.isBlank() || request.source.isBlank()) return ImportResult.Rejected("MISSING_METADATA", "Instrument and source are required.")
+        when (val check = DatasetSemanticsGuard.validateRequest(request)) {
+            is DatasetSemanticsGuard.Check.Rejected -> return ImportResult.Rejected(check.code, check.message)
+            DatasetSemanticsGuard.Check.Ok -> Unit
+        }
         val sourceInfo = ingestManifestJson?.let { json ->
             when (val parsed = parseSourceManifest(json)) {
                 is SidecarParse.Ok -> parsed.info
@@ -113,6 +139,7 @@ class CsvDatasetImporter(
         if (hasOhlc && request.timeframe == null) return ImportResult.Rejected("TIMEFRAME_REQUIRED", "A bar timeframe is required for OHLC files.")
         val volCol = index["volume"]
         val sideCol = index["side"]
+        val availCol = index["available"]
 
         val table = RecordTable()
         val rowErrors = ArrayList<RowError>()
@@ -120,6 +147,7 @@ class CsvDatasetImporter(
         var fileFormat: TsFormat? = null
         val now = nowMs()
         val maxTs = now + DAY_MS
+        val barMs = if (hasOhlc) request.timeframe!!.minutes * 60_000L else 0L
         var lineNo = 1L
         var dataRows = 0L
         var allVolume = true
@@ -200,10 +228,28 @@ class CsvDatasetImporter(
                     else -> { reject("INVALID_SIDE", "Side must be buy, sell or unknown."); continue }
                 }
             }
+            var availableAt: Long? = null
+            if (availCol != null) {
+                val rawAvail = f[availCol].trim().trim('"')
+                if (rawAvail.isNotEmpty()) {
+                    when (val parsed = parseTimestamp(rawAvail)) {
+                        is TsParse.Bad -> { reject("INVALID_AVAILABILITY", "Availability time is not epoch ms, epoch s or ISO-8601 with offset."); continue }
+                        is TsParse.Ok -> {
+                            if (parsed.epochMs < epochMs) { reject("AVAILABILITY_BEFORE_EVENT", "Availability time is earlier than the event time."); continue }
+                            // Timestamps are bar opens. The final values of a bar cannot be known before it closes.
+                            if (parsed.epochMs < epochMs + barMs - BAR_CLOSE_TOLERANCE_MS) { reject("AVAILABILITY_BEFORE_BAR_CLOSE", "Availability time is earlier than the close of the bar (open time plus timeframe)."); continue }
+                            availableAt = parsed.epochMs
+                        }
+                    }
+                }
+            }
             if (hasOhlc && vol == null) allVolume = false
             if (bid == null || ask == null) allQuotes = false
             if (side != "BUY" && side != "SELL") allSides = false
-            table.add(DatasetRecord(epochMs, o, h, l, c, vol, bid, ask, price, size, side))
+            if (table.bytesForNextRow() > request.maxTableBytes) {
+                return ImportResult.Rejected("TOO_LARGE_FOR_MEMORY", "The file needs more than ${request.maxTableBytes / (1024 * 1024)} MB of memory after ${table.size} rows. Split it into shorter date ranges and import each one.", rowErrors.toList())
+            }
+            table.add(DatasetRecord(epochMs, o, h, l, c, vol, bid, ask, price, size, side, availableAt))
         }
         if (dataRows == 0L) return ImportResult.Rejected("NO_DATA_ROWS", "The file has a header but no data rows.")
         if (table.size == 0) return ImportResult.Rejected("NO_VALID_ROWS", "No row passed validation ($rejected rejected).", rowErrors.toList())
@@ -222,6 +268,7 @@ class CsvDatasetImporter(
             if (hasTrades) add(CanonicalEventKind.TRADE)
         }
         val timeframe = if (hasOhlc) request.timeframe else null
+        val sourceRevision = request.sourceRevision?.trim()
         val provenance = DataProvenance(
             providerId = sourceInfo?.provider ?: request.source,
             feedId = "file-import",
@@ -231,23 +278,40 @@ class CsvDatasetImporter(
             fetchedAtEpochMs = now,
             checksumSha256 = sourceInfo?.checksumSha256 ?: request.sourceChecksumSha256?.trim()?.lowercase()?.takeIf { SHA256_HEX.matches(it) },
             providerVersion = DatasetManifest.INGESTOR_VERSION,
+            sourceRevision = sourceRevision,
         )
-        val quality = runCatching { qualityReport(table, timeframe, request.isSynthetic, provenance) }.getOrElse {
+        val quality = runCatching { qualityReport(table, timeframe, request, provenance) }.getOrElse {
             return ImportResult.Rejected("QUALITY_REPORT_FAILED", "The quality report could not be computed; nothing was imported.")
         }
+        val availability = DatasetAvailability.of(table, barMs)
         val withImportIssues = quality.copy(
             issues = quality.issues + buildList {
                 if (rejected > 0) add("$rejected row(s) rejected during import (first ${rowErrors.size} listed in the manifest).")
                 if (ignored.isNotEmpty()) add("Ignored column(s): ${ignored.joinToString()}.")
                 if (hasOhlc && !hasVolume) add("Source has no usable volume: volume-based engines report UNAVAILABLE.")
                 if (sourceInfo?.status == "PARTIAL") add("Ingestor manifest status is PARTIAL: the source export was incomplete.")
+                if (!request.isSynthetic && (request.assetClass == AssetClass.EQUITY || request.instrumentType == InstrumentType.EQUITY) && request.corporateActionAdjustment == CorporateActionAdjustment.UNADJUSTED) {
+                    add("Prices are unadjusted for corporate actions: a split or dividend can look like a price jump.")
+                }
+                if (availability != null) {
+                    if (availability.rowsUnknown > 0) add("${availability.rowsUnknown} of ${table.size} row(s) state no availability time: a point-in-time replay withholds them unless told to assume their event time.")
+                    if (hasOhlc && availability.maxLagMs > 0) add("Bars became available up to ${availability.maxLagMs} ms after their close: engines delay every decision on this dataset by that long.")
+                }
+                val calendar = request.sessionCalendar
+                if (calendar != null && timeframe != null && !request.isSynthetic) {
+                    add("Session calendar '${calendar.id.take(60)}' applied: missing bars in holidays and non-trading hours are expected closures, not gaps (holiday source: ${calendar.holidaySource.take(60)}).")
+                }
             },
         )
 
         val fingerprint = fingerprint(table, timeframe, hasOhlc, hasQuotes, hasTrades, hasVolume, sideCol != null)
         val resolution = DatasetResolution(timeframe)
-        val datasetId = "ds-" + Hashing.sha256("$fingerprint|${request.instrument.uppercase()}|${resolution.label}").take(32)
-        catalog.get(datasetId)?.let { return ImportResult.Success(it, deduplicated = true) }
+        // Instrument identity is part of the ID, so identical candles for spot gold and COMEX gold
+        // futures (or two venues) never collapse into one deduplicated dataset.
+        val identity = "${idPart(request.instrument)}|${request.assetClass.name}|${idPart(request.venue)}|${request.instrumentType.name}|${resolution.label}"
+        // The same prices known at other times are other point-in-time data. Only datasets that state
+        // availability get the extra part, so every earlier dataset ID stays the same.
+        val datasetId = "ds-" + Hashing.sha256("$fingerprint|$identity" + (availability?.let { "|${it.fingerprint}" } ?: "")).take(32)
 
         var first = Long.MAX_VALUE
         var last = Long.MIN_VALUE
@@ -276,13 +340,51 @@ class CsvDatasetImporter(
             ingestorVersion = DatasetManifest.INGESTOR_VERSION,
             importedAtUtc = now,
             isSynthetic = request.isSynthetic,
+            instrumentType = request.instrumentType,
+            sourceRevision = sourceRevision,
+            corporateActionAdjustment = request.corporateActionAdjustment,
+            sessionCalendar = request.sessionCalendar?.info(),
+            availability = availability,
         )
-        return when (val outcome = catalog.register(manifest, table)) {
+        return when (val outcome = catalog.get(datasetId)?.let { RegisterOutcome.AlreadyPresent(it) } ?: catalog.register(manifest, table)) {
             is RegisterOutcome.Registered -> ImportResult.Success(outcome.manifest, deduplicated = false)
-            is RegisterOutcome.AlreadyPresent -> ImportResult.Success(outcome.manifest, deduplicated = true)
+            is RegisterOutcome.AlreadyPresent -> alreadyPresent(outcome.manifest, manifest)
             is RegisterOutcome.Failed -> ImportResult.Rejected(outcome.code, outcome.message)
         }
     }
+
+    /**
+     * The content is already in the catalog. The stored manifest stays as it is; what the new import
+     * states differently is reported and audited. Real and synthetic claims about the same records
+     * cannot both be true, so that conflict is refused.
+     */
+    private fun alreadyPresent(stored: DatasetManifest, offered: DatasetManifest): ImportResult {
+        if (stored.isSynthetic != offered.isSynthetic) {
+            return ImportResult.Rejected(
+                "SYNTHETIC_STATUS_CONFLICT",
+                "The same records are already in the catalog as ${if (stored.isSynthetic) "synthetic" else "historical market"} data (${stored.datasetId}). Quarantine that dataset first if it was declared wrongly.",
+            )
+        }
+        val differences = provenanceDifferences(stored, offered)
+        catalog.recordProvenanceDifferences(stored.datasetId, differences)
+        return ImportResult.Success(stored, deduplicated = true, provenanceDifferences = differences)
+    }
+
+    private fun provenanceDifferences(stored: DatasetManifest, offered: DatasetManifest): List<ProvenanceDifference> = buildList {
+        fun compare(field: String, a: Any?, b: Any?) { if (a != b) add(ProvenanceDifference(field, a?.toString() ?: "not stated", b?.toString() ?: "not stated")) }
+        compare("source", stored.source, offered.source)
+        compare("source revision", stored.sourceRevision, offered.sourceRevision)
+        compare("licence", stored.licence, offered.licence)
+        compare("licence text", stored.licenceText, offered.licenceText)
+        compare("volume meaning", stored.volumeSemantics, offered.volumeSemantics)
+        compare("corporate actions", stored.corporateActionAdjustment, offered.corporateActionAdjustment)
+        compare("session timezone", stored.timezoneOfSession, offered.timezoneOfSession)
+        compare("session calendar", stored.sessionCalendar, offered.sessionCalendar)
+        compare("source checksum", stored.qualityReport.provenance?.checksumSha256, offered.qualityReport.provenance?.checksumSha256)
+    }
+
+    /** One part of the identity string. The separator is escaped so two different names cannot read the same. */
+    private fun idPart(text: String): String = text.trim().uppercase().replace("%", "%25").replace("|", "%7C")
 
     private fun fingerprint(table: RecordTable, timeframe: Timeframe?, hasOhlc: Boolean, hasQuotes: Boolean, hasTrades: Boolean, hasVolume: Boolean, hasSide: Boolean): String {
         // OHLC-only files hash exactly like DatasetFingerprint.v2 over their candles, so a series
@@ -310,10 +412,23 @@ class CsvDatasetImporter(
         return h.finish()
     }
 
-    private fun qualityReport(table: RecordTable, timeframe: Timeframe?, isSynthetic: Boolean, provenance: DataProvenance): SeriesQualityReport {
+    private fun qualityReport(table: RecordTable, timeframe: Timeframe?, request: CsvImportRequest, provenance: DataProvenance): SeriesQualityReport {
+        val isSynthetic = request.isSynthetic
         if (timeframe != null) {
+            // An explicit exchange calendar (sessions, holidays, early closes) defines expected
+            // closures. Without one, spot FX and spot metals trade 24x5: missing bars inside the Friday-17:00 to
+            // Sunday-17:00 New York closure are reported as expected closures, not as data gaps.
+            // Futures and synthetic series keep the plain gap rule when no calendar is given.
+            val calendar = request.sessionCalendar
+            val expectedClosure: ExpectedClosureRule? = when {
+                isSynthetic -> null
+                calendar != null -> calendar
+                // Spot metals trade the same 24x5 week as spot FX.
+                (request.assetClass == AssetClass.FX || request.assetClass == AssetClass.METAL) && request.instrumentType != InstrumentType.FUTURES -> MarketSessions.FX_WEEKEND
+                else -> null
+            }
             // Validate through the indexed reader: no List<Candle> is materialised for large imports.
-            val report = DataQualityValidator.validateSeries(table.candleReader(), timeframe, nowMs = null, isSynthetic = isSynthetic, provenance = provenance)
+            val report = DataQualityValidator.validateSeries(table.candleReader(), timeframe, nowMs = null, isSynthetic = isSynthetic, provenance = provenance, expectedClosure = expectedClosure)
             val conflicts = conflictingDuplicates(table)
             return if (conflicts > 0) report.copy(issues = report.issues + "$conflicts duplicate timestamp(s) carry conflicting values (DuplicateClassification.CONFLICT).") else report
         }
@@ -532,6 +647,8 @@ class CsvDatasetImporter(
 
     companion object {
         private const val DAY_MS = 86_400_000L
+        /** Some exports write the close as the last instant inside the bar (for example 09:59:59.999). */
+        private const val BAR_CLOSE_TOLERANCE_MS = 1_000L
         /** 1990-01-01T00:00:00Z. */
         const val MIN_TS_MS = 631_152_000_000L
         /** Integers at or above this magnitude are epoch milliseconds (~1973 in ms, ~5138 in s). */
@@ -545,6 +662,7 @@ class CsvDatasetImporter(
             "bid" to "bid", "ask" to "ask",
             "price" to "price", "size" to "size", "qty" to "size", "quantity" to "size",
             "side" to "side", "aggressor" to "side", "aggressor_side" to "side",
+            "available_at" to "available", "availableat" to "available", "availability" to "available",
         )
     }
 }

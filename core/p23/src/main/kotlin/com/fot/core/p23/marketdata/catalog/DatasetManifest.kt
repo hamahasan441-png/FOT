@@ -14,6 +14,32 @@ enum class DatasetLicence(val label: String) {
     UNKNOWN("Licence unknown"),
 }
 
+/** What kind of instrument a dataset holds. Spot gold and COMEX gold futures are different instruments. */
+@Serializable
+enum class InstrumentType(val label: String) {
+    SPOT("Spot"),
+    FUTURES("Futures"),
+    CFD("CFD"),
+    PERPETUAL("Perpetual"),
+    INDEX("Index"),
+    EQUITY("Equity"),
+    SYNTHETIC("Synthetic"),
+    UNKNOWN("Unknown"),
+}
+
+/**
+ * Corporate-action treatment of price data (Phase 04). Splits and dividends change the raw price;
+ * a backtest must know whether the series was adjusted. NOT_APPLICABLE means the instrument has no
+ * corporate actions (for example spot FX or crypto).
+ */
+@Serializable
+enum class CorporateActionAdjustment(val label: String) {
+    NOT_APPLICABLE("Not applicable (no corporate actions)"),
+    UNADJUSTED("Unadjusted prices"),
+    ADJUSTED("Adjusted prices"),
+    UNKNOWN("Adjustment status unknown"),
+}
+
 /** What a dataset's volume column means (`07 §2.1`). */
 @Serializable
 enum class DatasetVolumeSemantics(val label: String) {
@@ -57,6 +83,26 @@ data class SourceManifestInfo(
     val note: String = "Values copied from the ingestor manifest; the checksum covers the ingestor's normalized records and is not re-verified against this CSV.",
 )
 
+/** One session window in a recorded session calendar (minutes from exchange-local midnight). */
+@Serializable
+data class SessionWindowInfo(val openMinute: Int, val closeMinute: Int)
+
+/** An early-close day recorded with a dataset's session calendar (`date` is ISO-8601 local date). */
+@Serializable
+data class SessionCalendarEarlyClose(val date: String, val sessions: List<SessionWindowInfo>)
+
+/** Summary of the explicit exchange calendar that shaped a dataset's gap report (Phase 04). */
+@Serializable
+data class SessionCalendarInfo(
+    val id: String,
+    val timeZone: String,
+    val sessions: List<SessionWindowInfo>,
+    val tradingDays: List<String>,
+    val holidaySource: String,
+    val holidays: List<String> = emptyList(),
+    val earlyCloses: List<SessionCalendarEarlyClose> = emptyList(),
+)
+
 /**
  * Immutable record of one imported dataset (V5 H01, `07 §2.1`). Content-addressed: the same
  * normalized records for the same instrument and resolution always get the same [datasetId].
@@ -87,6 +133,16 @@ data class DatasetManifest(
     val importedAtUtc: Long,
     val isSynthetic: Boolean,
     val schemaVersion: Int = SCHEMA_VERSION,
+    /** Added in Phase 04 with a default so existing manifests decode unchanged. */
+    val instrumentType: InstrumentType = InstrumentType.UNKNOWN,
+    /** Source revision supplied by the owner (file revision, upstream commit, export id); null when unknown. */
+    val sourceRevision: String? = null,
+    /** Corporate-action treatment of the prices (Phase 04); additive field with a default. */
+    val corporateActionAdjustment: CorporateActionAdjustment = CorporateActionAdjustment.UNKNOWN,
+    /** Explicit exchange session calendar used for gap detection, or null when none was applied. */
+    val sessionCalendar: SessionCalendarInfo? = null,
+    /** When the records could be known; null when the source states no availability time. */
+    val availability: DatasetAvailability? = null,
 ) {
     /** Visible flag for datasets whose licence is unknown (findings are capped at tier 4 by R03). */
     val licenceWarning: String?
@@ -106,7 +162,16 @@ data class DatasetManifest(
 
 /** Result of an import. Failures write nothing to the catalog. */
 sealed interface ImportResult {
-    data class Success(val manifest: DatasetManifest, val deduplicated: Boolean) : ImportResult
+    /**
+     * [provenanceDifferences] is non-empty only when [deduplicated]: the stored dataset keeps its first
+     * provenance, and every fact the new import states differently is listed here and in the catalog
+     * audit log, so a second source revision is never absorbed silently.
+     */
+    data class Success(
+        val manifest: DatasetManifest,
+        val deduplicated: Boolean,
+        val provenanceDifferences: List<ProvenanceDifference> = emptyList(),
+    ) : ImportResult
     data class Rejected(val code: String, val message: String, val rowErrors: List<RowError> = emptyList()) : ImportResult
 }
 
@@ -123,6 +188,8 @@ data class DatasetRecord(
     val price: Double? = null,
     val size: Double? = null,
     val side: String? = null,
+    /** Earliest time the record could be known to a decision (Phase 04); null when the source gives none. */
+    val availableAtMs: Long? = null,
 ) {
     val hasOhlc: Boolean get() = open != null && high != null && low != null && close != null
 }
