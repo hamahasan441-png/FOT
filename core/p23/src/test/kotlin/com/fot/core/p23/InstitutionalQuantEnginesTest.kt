@@ -70,7 +70,9 @@ class InstitutionalQuantEnginesTest {
         )
         val result = FootprintEngine.compute(events, settings, QuantTimeframe.M1, FootprintMode.BID_ASK)
         assertFalse(result.approximationUsed)
-        assertTrue(result.isTrueFootprint)
+        // Phase 03 repair: fixture trades are synthetic and include an UNKNOWN side, so this is not a true footprint.
+        assertFalse(result.isTrueFootprint)
+        assertEquals(FootprintEngine.TRUE_FOOTPRINT_SYNTHETIC, result.trueFootprintReason)
         assertEquals(1, result.bars.size)
         assertEquals(2, result.duplicateCount)
         assertEquals(1, result.invalidCount)

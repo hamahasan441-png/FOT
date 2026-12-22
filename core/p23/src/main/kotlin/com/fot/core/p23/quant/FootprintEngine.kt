@@ -170,6 +170,10 @@ data class FootprintResult(
     val reconnectionEvents: Int,
     val settings: FootprintSettings,
     val computedAtMs: Long,
+    /** True only when at least one accepted trade, no synthetic event, and every accepted event has a provider-verified side. */
+    val trueFootprint: Boolean = false,
+    /** Why [isTrueFootprint] is false, or null when it is true. */
+    val trueFootprintReason: String? = null,
 ) {
     /** Mode-specific display values; price is always retained to preserve the ladder. */
     fun primaryValue(level: FootprintLevel, displayMode: FootprintMode = mode): BigDecimal = when (displayMode) {
@@ -180,7 +184,12 @@ data class FootprintResult(
         FootprintMode.COMBINED -> level.delta
     }
 
-    val isTrueFootprint: Boolean get() = !approximationUsed
+    /**
+     * Genuine footprint status. OHLCV approximation is not a footprint, an empty result has no
+     * footprint, synthetic fixtures are not market data, and inferred/estimated aggressor sides
+     * (or unknown sides) are not a true bid x ask split.
+     */
+    val isTrueFootprint: Boolean get() = trueFootprint
 }
 
 /**
@@ -209,9 +218,12 @@ object FootprintEngine {
                 inputEventCount = events.size, acceptedEventCount = 0, duplicateCount = 0, outOfOrderCount = 0,
                 lateCount = 0, invalidCount = 0, unknownSideCount = 0, sequenceGapCount = 0,
                 reconnectionEvents = 0, settings = settings, computedAtMs = asOfMs ?: 0L,
+                trueFootprint = false, trueFootprintReason = TRUE_FOOTPRINT_INVALID_INTERVAL,
             )
         }
         val cutoff = asOfMs ?: Long.MAX_VALUE
+        var acceptedSynthetic = false
+        var acceptedEstimatedSide = 0
         val seenIds = HashSet<String>()
         val seenSequences = HashMap<String, MutableSet<Long>>()
         var duplicates = 0
@@ -275,6 +287,9 @@ object FootprintEngine {
                 warnings.add("Rejected trade ${event.tradeId}: price ${event.price} is not on tick ${settings.tickSize}.")
                 continue
             }
+            if (event.provenance.isSynthetic) acceptedSynthetic = true
+            val inferredSide = event.estimatedSide || event.classificationMethod == TradeClassificationMethod.ESTIMATED_UP_TICK || event.classificationMethod == TradeClassificationMethod.ESTIMATED_QUOTE_RULE
+            if (inferredSide) acceptedEstimatedSide++
             if (event.aggressorSide == AggressorSide.UNKNOWN) unknownSide++
             val barStart = Math.floorDiv(event.timestampMs, barMs) * barMs
             val barEnd = barStart + barMs
@@ -295,6 +310,17 @@ object FootprintEngine {
             else -> QuantDataQuality.GOOD
         }
         if (unknownSide > 0) warnings.add("$unknownSide trade(s) had UNKNOWN aggressor side and were excluded from bid/ask delta (kept as unknown volume).")
+        val trueFootprintReason = when {
+            accepted == 0 -> TRUE_FOOTPRINT_NO_TRADES
+            acceptedSynthetic -> TRUE_FOOTPRINT_SYNTHETIC
+            acceptedEstimatedSide > 0 -> TRUE_FOOTPRINT_INFERRED_SIDE
+            unknownSide > 0 -> TRUE_FOOTPRINT_UNKNOWN_SIDE
+            else -> null
+        }
+        val trueFootprint = trueFootprintReason == null
+        if (!trueFootprint && accepted > 0) {
+            warnings.add("Not a true executed-trade footprint ($trueFootprintReason): bid/ask split is not provider-verified market data.")
+        }
         return FootprintResult(
             mode = mode,
             bars = withImbalances,
@@ -313,6 +339,8 @@ object FootprintEngine {
             reconnectionEvents = reconnections,
             settings = settings,
             computedAtMs = cutoff.takeIf { it != Long.MAX_VALUE } ?: (rawBars.lastOrNull()?.endMs ?: 0L),
+            trueFootprint = trueFootprint,
+            trueFootprintReason = trueFootprintReason,
         )
     }
 
@@ -669,6 +697,7 @@ object FootprintEngine {
                 inputEventCount = bars.size, acceptedEventCount = 0, duplicateCount = 0, outOfOrderCount = 0,
                 lateCount = 0, invalidCount = 0, unknownSideCount = 0, sequenceGapCount = 0,
                 reconnectionEvents = 0, settings = settings, computedAtMs = asOfMs ?: 0L,
+                trueFootprint = false, trueFootprintReason = TRUE_FOOTPRINT_APPROXIMATION,
             )
         }
         val cutoff = asOfMs ?: Long.MAX_VALUE
@@ -682,6 +711,7 @@ object FootprintEngine {
                 inputEventCount = bars.size, acceptedEventCount = 0, duplicateCount = 0, outOfOrderCount = 0,
                 lateCount = 0, invalidCount = 0, unknownSideCount = 0, sequenceGapCount = 0,
                 reconnectionEvents = 0, settings = settings, computedAtMs = asOfMs ?: 0L,
+                trueFootprint = false, trueFootprintReason = TRUE_FOOTPRINT_APPROXIMATION,
             )
         }
         val usable = inWindow.filter { it.hasRealVolume }.sortedBy { it.openTimeMs }.takeLast(500)
@@ -721,8 +751,16 @@ object FootprintEngine {
             inputEventCount = bars.size, acceptedEventCount = out.size, duplicateCount = 0, outOfOrderCount = 0,
             lateCount = 0, invalidCount = 0, unknownSideCount = 0, sequenceGapCount = 0, reconnectionEvents = 0,
             settings = settings, computedAtMs = asOfMs ?: (out.lastOrNull()?.endMs ?: 0L),
+            trueFootprint = false, trueFootprintReason = TRUE_FOOTPRINT_APPROXIMATION,
         )
     }
+
+    const val TRUE_FOOTPRINT_APPROXIMATION = "OHLCV_APPROXIMATION"
+    const val TRUE_FOOTPRINT_NO_TRADES = "NO_ACCEPTED_TRADES"
+    const val TRUE_FOOTPRINT_SYNTHETIC = "SYNTHETIC_DATA"
+    const val TRUE_FOOTPRINT_INFERRED_SIDE = "INFERRED_SIDE"
+    const val TRUE_FOOTPRINT_UNKNOWN_SIDE = "UNKNOWN_SIDE"
+    const val TRUE_FOOTPRINT_INVALID_INTERVAL = "INVALID_INTERVAL"
 }
 
 private fun ceilToTick(value: BigDecimal, tick: BigDecimal): BigDecimal =

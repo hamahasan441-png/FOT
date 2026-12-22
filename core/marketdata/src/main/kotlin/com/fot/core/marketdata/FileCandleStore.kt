@@ -4,15 +4,21 @@ import com.fot.core.model.Candle
 import com.fot.core.model.InstrumentId
 import com.fot.core.model.Timeframe
 import java.io.File
+import java.io.FileOutputStream
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.util.TreeMap
 
 /**
  * Plain-file candle persistence. One CSV file per series, truncated-field safe:
  * `feedId|symbol|timeframe|openTimeMs,open,high,low,close,volume`.
  *
- * Corrupt lines are skipped and counted; the store never throws on bad rows. Writes use a temp
- * file followed by rename. App files live under the app's private files directory and stay
- * excluded from cloud backup by the existing backup rules.
+ * Corrupt lines are skipped and counted; the store never throws on bad rows. Writes go to a temp
+ * file that is synced and then replaces the target in one atomic rename, so the previous file
+ * stays intact until the new one is complete. An interrupted write is recovered on the next load
+ * (a complete `.csv.bak` is restored, a partial `.csv.tmp` is removed). App files live under the
+ * app's private files directory and stay excluded from cloud backup by the existing backup rules.
  */
 class FileCandleStore(private val directory: File) : TimeSeriesRepository {
     private val lock = Any()
@@ -23,7 +29,32 @@ class FileCandleStore(private val directory: File) : TimeSeriesRepository {
         private set
 
     init {
+        recoverInterruptedWrites()
         load()
+    }
+
+    /** Restores a backed-up target left by an interrupted swap and discards partial temp files. */
+    private fun recoverInterruptedWrites() {
+        try {
+            if (!directory.exists()) directory.mkdirs()
+            directory.listFiles { file -> file.isFile && file.name.endsWith(BAK_SUFFIX) }?.forEach { backup ->
+                val target = File(directory, backup.name.removeSuffix(BAK_SUFFIX))
+                try {
+                    if (!target.exists()) {
+                        if (!backup.renameTo(target)) lastLoadError = "BACKUP_RESTORE_FAILED"
+                    } else {
+                        backup.delete()
+                    }
+                } catch (e: Exception) {
+                    lastLoadError = e.javaClass.simpleName
+                }
+            }
+            directory.listFiles { file -> file.isFile && file.name.endsWith(TMP_SUFFIX) }?.forEach { temp ->
+                runCatching { temp.delete() }
+            }
+        } catch (e: Exception) {
+            lastLoadError = e.javaClass.simpleName
+        }
     }
 
     private fun load() {
@@ -95,18 +126,69 @@ class FileCandleStore(private val directory: File) : TimeSeriesRepository {
 
     private fun persist(key: SeriesKey) {
         val series = data[key] ?: return
+        val target = File(directory, fileName(key))
+        val temp = File(directory, fileName(key) + TMP_SUFFIX)
         try {
             if (!directory.exists()) directory.mkdirs()
-            val target = File(directory, fileName(key))
-            val temp = File(directory, fileName(key) + ".tmp")
             temp.writeText(series.values.joinToString("\n") { encodeLine(key, it) } + "\n")
-            if (target.exists()) target.delete()
-            if (!temp.renameTo(target)) {
-                target.writeText(temp.readText())
-                temp.delete()
+            syncToDisk(temp)
+            if (!atomicReplace(temp, target)) {
+                lastLoadError = "ATOMIC_REPLACE_FAILED"
+                runCatching { temp.delete() }
             }
         } catch (e: Exception) {
             lastLoadError = e.javaClass.simpleName
+            runCatching { temp.delete() }
+        }
+    }
+
+    private fun syncToDisk(file: File) {
+        try {
+            FileOutputStream(file, true).use { it.fd.sync() }
+        } catch (_: Exception) {
+            // Durability hint only; the atomic rename below still prevents partial files.
+        }
+    }
+
+    /**
+     * Replaces [target] with [temp] without ever leaving [target] half-written. The old target is
+     * never deleted first: POSIX rename replaces it in one step. Only if an atomic move is not
+     * supported does the fallback move the old target aside and restore it when the swap fails.
+     */
+    private fun atomicReplace(temp: File, target: File): Boolean {
+        try {
+            Files.move(temp.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+            return true
+        } catch (_: AtomicMoveNotSupportedException) {
+            // Fall through to a replace move.
+        } catch (_: LinkageError) {
+            // Old Android runtime without java.nio.file: use the rename fallback below.
+        } catch (_: Exception) {
+            // Fall through to the replace move.
+        }
+        try {
+            Files.move(temp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            return true
+        } catch (_: LinkageError) {
+            // Fall through to the rename fallback below.
+        } catch (_: Exception) {
+            // Fall through to the rename fallback below.
+        }
+        val backup = File(directory, target.name + BAK_SUFFIX)
+        return try {
+            if (backup.exists() && !backup.delete()) return false
+            val hadTarget = target.exists()
+            if (hadTarget && !target.renameTo(backup)) return false
+            if (temp.renameTo(target)) {
+                if (hadTarget) backup.delete()
+                true
+            } else {
+                if (hadTarget) backup.renameTo(target)
+                false
+            }
+        } catch (_: Exception) {
+            if (!target.exists() && backup.exists()) backup.renameTo(target)
+            false
         }
     }
 
@@ -127,8 +209,19 @@ class FileCandleStore(private val directory: File) : TimeSeriesRepository {
 
     override fun query(key: SeriesKey, limit: Int?): List<Candle> = synchronized(lock) {
         val series = data[key] ?: return emptyList()
-        val all = series.values.toList()
-        if (limit == null) all else if (limit <= 0) emptyList() else all.takeLast(limit)
+        when {
+            limit == null -> series.values.toList()
+            limit <= 0 -> emptyList()
+            limit >= series.size -> series.values.toList()
+            else -> {
+                // Walk the tail in descending order and copy only `limit` entries, never the full series.
+                val out = ArrayList<Candle>(limit)
+                val iterator = series.descendingMap().values.iterator()
+                while (iterator.hasNext() && out.size < limit) out.add(iterator.next())
+                out.reverse()
+                out
+            }
+        }
     }
 
     override fun latest(key: SeriesKey): Candle? = synchronized(lock) { data[key]?.lastEntry()?.value }
@@ -153,4 +246,9 @@ class FileCandleStore(private val directory: File) : TimeSeriesRepository {
     }
 
     override fun keys(): List<SeriesKey> = synchronized(lock) { data.keys.toList() }
+
+    private companion object {
+        const val TMP_SUFFIX = ".tmp"
+        const val BAK_SUFFIX = ".bak"
+    }
 }

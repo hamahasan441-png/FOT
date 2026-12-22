@@ -306,7 +306,8 @@ class CsvDatasetImporter(
 
     private fun qualityReport(table: RecordTable, timeframe: Timeframe?, isSynthetic: Boolean, provenance: DataProvenance): SeriesQualityReport {
         if (timeframe != null) {
-            val report = DataQualityValidator.validateSeries(table.candles(), timeframe, nowMs = null, isSynthetic = isSynthetic, provenance = provenance)
+            // Validate through the indexed reader: no List<Candle> is materialised for large imports.
+            val report = DataQualityValidator.validateSeries(table.candleReader(), timeframe, nowMs = null, isSynthetic = isSynthetic, provenance = provenance)
             val conflicts = conflictingDuplicates(table)
             return if (conflicts > 0) report.copy(issues = report.issues + "$conflicts duplicate timestamp(s) carry conflicting values (DuplicateClassification.CONFLICT).") else report
         }
@@ -340,22 +341,65 @@ class CsvDatasetImporter(
         )
     }
 
-    /** Count of timestamps that appear more than once with different values. */
+    /**
+     * Count of timestamps that appear more than once with different values. Uses a primitive
+     * index merge sort and column-wise comparison: no boxed index list, selector keys or
+     * per-row record objects (a 1M-row import needs two IntArrays instead of tens of MB of boxes).
+     */
     private fun conflictingDuplicates(table: RecordTable): Int {
-        val order = (0 until table.size).sortedBy { table.timestamp(it) }
+        val n = table.size
+        if (n < 2) return 0
+        // Fast path: time-ordered input (the normal export) needs no index sort and no extra arrays.
+        var ordered = true
+        var previous = table.timestamp(0)
+        for (i in 1 until n) {
+            val ts = table.timestamp(i)
+            if (ts < previous) { ordered = false; break }
+            previous = ts
+        }
+        if (ordered) return countConflicts(table, null)
+        val order = IntArray(n) { it }
+        val buffer = IntArray(n)
+        mergeSortByTimestamp(table, order, buffer, 0, n)
+        return countConflicts(table, order)
+    }
+
+    private fun countConflicts(table: RecordTable, order: IntArray?): Int {
+        val n = table.size
         var conflicts = 0
         var i = 0
-        while (i < order.size) {
+        while (i < n) {
             var j = i + 1
             var conflict = false
-            while (j < order.size && table.timestamp(order[j]) == table.timestamp(order[i])) {
-                if (table[order[j]] != table[order[i]]) conflict = true
+            val rowI = order?.get(i) ?: i
+            val ts = table.timestamp(rowI)
+            while (j < n) {
+                val rowJ = order?.get(j) ?: j
+                if (table.timestamp(rowJ) != ts) break
+                if (!table.sameValues(rowJ, rowI)) conflict = true
                 j++
             }
             if (conflict) conflicts++
             i = j
         }
         return conflicts
+    }
+
+    private fun mergeSortByTimestamp(table: RecordTable, order: IntArray, buffer: IntArray, lo: Int, hi: Int) {
+        if (hi - lo < 2) return
+        val mid = (lo + hi) ushr 1
+        mergeSortByTimestamp(table, order, buffer, lo, mid)
+        mergeSortByTimestamp(table, order, buffer, mid, hi)
+        if (table.timestamp(order[mid - 1]) <= table.timestamp(order[mid])) return
+        var i = lo
+        var j = mid
+        var k = lo
+        while (i < mid && j < hi) {
+            if (table.timestamp(order[i]) <= table.timestamp(order[j])) buffer[k++] = order[i++] else buffer[k++] = order[j++]
+        }
+        while (i < mid) buffer[k++] = order[i++]
+        while (j < hi) buffer[k++] = order[j++]
+        System.arraycopy(buffer, lo, order, lo, hi - lo)
     }
 
     private fun tooLarge(request: CsvImportRequest) = ImportResult.Rejected("FILE_TOO_LARGE", "File exceeds the ${request.maxFileBytes}-byte limit.")

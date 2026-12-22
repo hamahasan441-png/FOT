@@ -151,18 +151,28 @@ class FileDatasetCatalog(
     /**
      * Bars of a bar-resolution dataset read straight into candles (V5 H02): one pass, one in-memory
      * copy, no intermediate record table. Rows without OHLC are skipped as in [RecordTable.candles].
+     * When [fromMs] and/or [toMs] are set, only rows with `fromMs <= openTime <= toMs` are parsed
+     * and turned into candles; out-of-range rows are skipped after reading their timestamp.
      */
-    fun candles(datasetId: String, expectedRows: Long = 0L): List<Candle>? {
+    fun candles(datasetId: String, expectedRows: Long = 0L, fromMs: Long? = null, toMs: Long? = null): List<Candle>? {
         if (!DatasetManifest.isValidId(datasetId)) return null
         val file = File(File(baseDir, datasetId), RECORDS_FILE)
         if (!file.isFile) return null
-        val out = ArrayList<Candle>(expectedRows.coerceIn(16L, Int.MAX_VALUE.toLong() - 8).toInt())
+        val ranged = fromMs != null || toMs != null
+        // A range usually covers a small part of the dataset: grow on demand instead of trusting recordCount.
+        val out = ArrayList<Candle>(if (ranged) 256 else expectedRows.coerceIn(16L, Int.MAX_VALUE.toLong() - 8).toInt())
         val cut = IntArray(6)
         file.bufferedReader(Charsets.UTF_8, 1 shl 16).useLines { lines ->
             lines.drop(1).forEach { line ->
                 if (line.isEmpty()) return@forEach
-                var found = 0
-                var from = 0
+                val first = line.indexOf(',')
+                if (first <= 0) return@forEach
+                val ts = line.substring(0, first).toLongOrNull() ?: return@forEach
+                if (fromMs != null && ts < fromMs) return@forEach
+                if (toMs != null && ts > toMs) return@forEach
+                var found = 1
+                cut[0] = first
+                var from = first + 1
                 while (found < 6) {
                     val at = line.indexOf(',', from)
                     if (at < 0) break
@@ -176,7 +186,7 @@ class FileDatasetCatalog(
                 val volume = field(5)
                 out.add(
                     Candle(
-                        line.substring(0, cut[0]).toLong(), open.toDouble(), field(2).toDouble(), field(3).toDouble(), field(4).toDouble(),
+                        ts, open.toDouble(), field(2).toDouble(), field(3).toDouble(), field(4).toDouble(),
                         if (volume.isEmpty()) com.fot.core.p23.marketdata.CandleProjection.VOLUME_ABSENT_PLACEHOLDER else volume.toDouble(),
                     ),
                 )
