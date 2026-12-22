@@ -2,7 +2,7 @@
 
 Usage:
   python -m dukascopy_ingestor --instrument EURUSD --timeframe 1H --price-scale 100000 \
-      --spec chunkId=local://path/to/file.bi5:kind:candle [--spec ...] --manifest out/manifest.json \
+      --spec 'chunkId|local://path/to/file.bi5|candle' [--spec ...] --manifest out/manifest.json \
       [--output out/normalized.json] [--csv-output out/normalized.csv] [--parquet-output out/normalized.parquet] [--source-dir dir]
 """
 from __future__ import annotations
@@ -17,14 +17,18 @@ from .ingestor import ChunkSpec, run_ingest
 
 def _parse_spec(text: str) -> ChunkSpec:
     parts = text.split("|")
-    if len(parts) < 2:
-        raise argparse.ArgumentTypeError("spec must be chunk_id|source[|kind[|expected_sha256]]")
+    if not 2 <= len(parts) <= 5:
+        raise argparse.ArgumentTypeError("spec must be chunk_id|source[|kind[|expected_sha256[|hour_start_ms]]]")
     chunk_id, source = parts[0], parts[1]
     kind = parts[2] if len(parts) > 2 and parts[2] else "candle"
     expected = parts[3] if len(parts) > 3 and parts[3] else None
     if kind not in ("candle", "tick"):
         raise argparse.ArgumentTypeError("kind must be 'candle' or 'tick'")
-    return ChunkSpec(chunk_id=chunk_id, source=source, kind=kind, expected_sha256=expected)
+    try:
+        anchor = int(parts[4]) if len(parts) == 5 else None
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError("hour_start_ms must be an integer") from exc
+    return ChunkSpec(chunk_id=chunk_id, source=source, kind=kind, expected_sha256=expected, hour_start_ms=anchor)
 
 
 def main(argv: list[str] | None = None) -> int:
