@@ -50,7 +50,9 @@ Commands and results in this workspace:
 
 ## Remaining Phase 04 work
 
-- No replay event or `ReplayIdentity` fields for availability time and source revision yet.
+- Replay events and `ReplayIdentity` gained availability time and source revision in a later
+  increment (see [PHASE04_REPLAY_AVAILABILITY.md](PHASE04_REPLAY_AVAILABILITY.md)); no UI
+  control for them yet.
 - No holiday or exchange session calendar; no intraday break handling.
 - No live adapter rate limits, reconnects or stale-feed policy.
 - No corporate-action adjustment status on datasets.

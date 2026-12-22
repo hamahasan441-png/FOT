@@ -64,7 +64,10 @@ object ReplayConversions {
         capturedAtMs = 0L,
         quality = if (identity.isSynthetic) QuantDataQuality.DEGRADED else QuantDataQuality.GOOD,
         licenseLabel = identity.licenceLabel,
-        notes = listOf("Historical replay of ${identity.datasetId}."),
+        notes = buildList {
+            add("Historical replay of ${identity.datasetId}.")
+            identity.sourceRevision?.let { add("Source revision: $it.") }
+        },
     )
 
     /** Tick rule: up-tick BUY, down-tick SELL, zero-tick keeps the previous side; the first trade is UNKNOWN. */
