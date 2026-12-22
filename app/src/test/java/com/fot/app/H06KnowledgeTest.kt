@@ -74,9 +74,9 @@ class H06KnowledgeTest {
     @Test
     fun theScreenSearchesAndShowsSourceAndLimits() {
         val c = controller(temp.newFolder(), persist = false)
-        c.selectDestination(QuantDestination.AI_INTELLIGENCE)
+        c.selectDestination(QuantDestination.KNOWLEDGE)
         c.importKnowledgePack { pack(1, "Wide quasar stops.").byteInputStream() }
-        rule.setContent { QuantOsScreen(controller = c, onBack = {}) }
+        rule.setContent { QuantOsScreen(controller = c) }
         assertNull(c.knowledgeResult)
         rule.onNodeWithTag("knowledge_pack_fot-core").assertExists()
         rule.onNodeWithTag("knowledge_import").assertExists()

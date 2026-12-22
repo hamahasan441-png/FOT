@@ -104,93 +104,10 @@ fun SettingsScreen(
             }
         }
 
-        // Appearance.
-        FotCard(modifier = Modifier.testTag("settings_appearance_card")) {
-            Column {
-                Text("Appearance", style = MaterialTheme.typography.titleMedium, color = colors.textPrimary)
-                Spacer(Modifier.height(FotSpacing.xs))
-                Text("Dark-first quantitative terminal. Contrast pairs are verified against WCAG AA in design-system tests.", style = MaterialTheme.typography.bodySmall, color = colors.textSecondary)
-                Spacer(Modifier.height(FotSpacing.xs))
-                Row(horizontalArrangement = Arrangement.spacedBy(FotSpacing.xs)) {
-                    FotAppearance.entries.forEach { option ->
-                        FotFilterChip(
-                            text = option.label,
-                            selected = appearance == option,
-                            onClick = { onAppearanceChange(option) },
-                            modifier = Modifier.weight(1f),
-                            testTag = "appearance_${option.name}",
-                        )
-                    }
-                }
-                Spacer(Modifier.height(FotSpacing.xs))
-                Text(
-                    if (appearance == FotAppearance.HIGH_CONTRAST) {
-                        "High contrast is active: stronger borders, pure primary text and added status glyphs. Charts keep bull/bear fill and outline encoding."
-                    } else {
-                        "Obsidian Terminal (dark) is active. A light theme is not part of the approved P1 visual direction (D07) and is not offered."
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.textSecondary,
-                )
-                Spacer(Modifier.height(FotSpacing.xs))
-                ToggleRow(
-                    title = "Reduce motion",
-                    detail = "Disables non-essential transitions and animated loading shimmer. Essential state changes stay instant and visible.",
-                    checked = reduceMotion,
-                    onCheckedChange = onReduceMotionChange,
-                    testTag = "settings_reduce_motion",
-                )
-                Spacer(Modifier.height(FotSpacing.xs))
-                FotKeyValueRow("Text size", "Follows Android system font scale (no app-only override)", mono = false)
-                FotKeyValueRow("Touch targets", "48dp minimum on all interactive controls", mono = false)
-                FotKeyValueRow("Colour meaning", "Always paired with text and icon glyphs", mono = false)
-            }
-        }
-
-        // Workspace defaults.
-        FotCard(modifier = Modifier.testTag("settings_workspace_card")) {
-            Column {
-                Text("Workspace defaults", style = MaterialTheme.typography.titleMedium, color = colors.textPrimary)
-                Spacer(Modifier.height(FotSpacing.xs))
-                Text("Layout preference", style = MaterialTheme.typography.labelSmall, color = colors.textSecondary)
-                Spacer(Modifier.height(4.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(FotSpacing.xs)) {
-                    listOf("AUTO" to "Auto", "COMPACT" to "Phone", "EXPANDED" to "Wide").forEach { (value, label) ->
-                        FotFilterChip(
-                            text = label,
-                            selected = workspaceLayout == value,
-                            onClick = { onWorkspaceLayoutChange(value) },
-                            modifier = Modifier.weight(1f),
-                            testTag = "layout_pref_$value",
-                        )
-                    }
-                }
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    "AUTO follows the window size class (phone <600dp, medium 600-839dp, expanded ≥840dp). Phone and Wide override it for review only. D13-13 device priority is UNDECIDED; no device class is locked.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.textSecondary,
-                )
-                Spacer(Modifier.height(FotSpacing.sm))
-                Text("Default instrument", style = MaterialTheme.typography.labelSmall, color = colors.textSecondary)
-                Spacer(Modifier.height(4.dp))
-                FotInstrumentSelector(
-                    selected = defaultInstrument,
-                    instruments = SyntheticFixtures.instruments,
-                    onSelect = onDefaultInstrumentChange,
-                )
-                Spacer(Modifier.height(FotSpacing.xs))
-                Text("Default timeframe", style = MaterialTheme.typography.labelSmall, color = colors.textSecondary)
-                Spacer(Modifier.height(4.dp))
-                FotTimeframeSelector(
-                    timeframes = Timeframe.entries,
-                    selected = defaultTimeframe,
-                    onSelect = onDefaultTimeframeChange,
-                )
-                Spacer(Modifier.height(FotSpacing.xs))
-                Text("Defaults apply to Dashboard and when Workspace opens with no prior selection.", style = MaterialTheme.typography.bodySmall, color = colors.textSecondary)
-            }
-        }
+        PreferencesSections(
+            appearance, onAppearanceChange, reduceMotion, onReduceMotionChange, workspaceLayout, onWorkspaceLayoutChange,
+            defaultInstrument, onDefaultInstrumentChange, defaultTimeframe, onDefaultTimeframeChange,
+        )
 
         // Storage boundary.
         FotCard(modifier = Modifier.testTag("settings_storage_boundary")) {
@@ -230,6 +147,110 @@ fun SettingsScreen(
             }
         }
         Text("Settings change local preferences only. No secret can be entered on this screen.", style = MaterialTheme.typography.labelSmall, color = colors.textSecondary)
+    }
+}
+
+/** The preferences of this device: appearance, motion, layout and what the chart opens with. No secret is stored here. */
+@Composable
+fun PreferencesSections(
+    appearance: FotAppearance,
+    onAppearanceChange: (FotAppearance) -> Unit,
+    reduceMotion: Boolean,
+    onReduceMotionChange: (Boolean) -> Unit,
+    workspaceLayout: String,
+    onWorkspaceLayoutChange: (String) -> Unit,
+    defaultInstrument: Instrument,
+    onDefaultInstrumentChange: (Instrument) -> Unit,
+    defaultTimeframe: Timeframe,
+    onDefaultTimeframeChange: (Timeframe) -> Unit,
+) {
+    val colors = FotTheme.tokens.colors
+    // Appearance.
+    FotCard(modifier = Modifier.testTag("settings_appearance_card")) {
+        Column {
+            Text("Appearance", style = MaterialTheme.typography.titleMedium, color = colors.textPrimary)
+            Spacer(Modifier.height(FotSpacing.xs))
+            Text("Dark-first quantitative terminal. Contrast pairs are verified against WCAG AA in design-system tests.", style = MaterialTheme.typography.bodySmall, color = colors.textSecondary)
+            Spacer(Modifier.height(FotSpacing.xs))
+            Row(horizontalArrangement = Arrangement.spacedBy(FotSpacing.xs)) {
+                FotAppearance.entries.forEach { option ->
+                    FotFilterChip(
+                        text = option.label,
+                        selected = appearance == option,
+                        onClick = { onAppearanceChange(option) },
+                        modifier = Modifier.weight(1f),
+                        testTag = "appearance_${option.name}",
+                    )
+                }
+            }
+            Spacer(Modifier.height(FotSpacing.xs))
+            Text(
+                if (appearance == FotAppearance.HIGH_CONTRAST) {
+                    "High contrast is active: stronger borders, pure primary text and added status glyphs. Charts keep bull/bear fill and outline encoding."
+                } else {
+                    "Obsidian Terminal (dark) is active. A light theme is not part of the approved P1 visual direction (D07) and is not offered."
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.textSecondary,
+            )
+            Spacer(Modifier.height(FotSpacing.xs))
+            ToggleRow(
+                title = "Reduce motion",
+                detail = "Disables non-essential transitions and animated loading shimmer. Essential state changes stay instant and visible.",
+                checked = reduceMotion,
+                onCheckedChange = onReduceMotionChange,
+                testTag = "settings_reduce_motion",
+            )
+            Spacer(Modifier.height(FotSpacing.xs))
+            FotKeyValueRow("Text size", "Follows Android system font scale (no app-only override)", mono = false)
+            FotKeyValueRow("Touch targets", "48dp minimum on all interactive controls", mono = false)
+            FotKeyValueRow("Colour meaning", "Always paired with text and icon glyphs", mono = false)
+        }
+    }
+
+    // Workspace defaults.
+    FotCard(modifier = Modifier.testTag("settings_workspace_card")) {
+        Column {
+            Text("Workspace defaults", style = MaterialTheme.typography.titleMedium, color = colors.textPrimary)
+            Spacer(Modifier.height(FotSpacing.xs))
+            Text("Layout preference", style = MaterialTheme.typography.labelSmall, color = colors.textSecondary)
+            Spacer(Modifier.height(4.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(FotSpacing.xs)) {
+                listOf("AUTO" to "Auto", "COMPACT" to "Phone", "EXPANDED" to "Wide").forEach { (value, label) ->
+                    FotFilterChip(
+                        text = label,
+                        selected = workspaceLayout == value,
+                        onClick = { onWorkspaceLayoutChange(value) },
+                        modifier = Modifier.weight(1f),
+                        testTag = "layout_pref_$value",
+                    )
+                }
+            }
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "AUTO follows the window size class (phone <600dp, medium 600-839dp, expanded ≥840dp). Phone and Wide override it for review only. D13-13 device priority is UNDECIDED; no device class is locked.",
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.textSecondary,
+            )
+            Spacer(Modifier.height(FotSpacing.sm))
+            Text("Default instrument", style = MaterialTheme.typography.labelSmall, color = colors.textSecondary)
+            Spacer(Modifier.height(4.dp))
+            FotInstrumentSelector(
+                selected = defaultInstrument,
+                instruments = SyntheticFixtures.instruments,
+                onSelect = onDefaultInstrumentChange,
+            )
+            Spacer(Modifier.height(FotSpacing.xs))
+            Text("Default timeframe", style = MaterialTheme.typography.labelSmall, color = colors.textSecondary)
+            Spacer(Modifier.height(4.dp))
+            FotTimeframeSelector(
+                timeframes = Timeframe.entries,
+                selected = defaultTimeframe,
+                onSelect = onDefaultTimeframeChange,
+            )
+            Spacer(Modifier.height(FotSpacing.xs))
+            Text("The chart opens with these when no earlier session is saved.", style = MaterialTheme.typography.bodySmall, color = colors.textSecondary)
+        }
     }
 }
 

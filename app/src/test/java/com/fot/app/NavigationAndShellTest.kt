@@ -1,5 +1,6 @@
 package com.fot.app
 
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -12,6 +13,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import com.fot.core.model.FotScreen
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -34,14 +36,8 @@ class NavigationAndShellTest {
         rule.onNodeWithTag("chart_terminal_screen").assertExists()
         rule.onNodeWithTag("terminal_chart_pane_0").assertExists()
         rule.onNodeWithTag("terminal_feed_badge").assertExists()
-        // V5 N02 (V5-DEC-02 decided (a)): the phone bar is Home · Trade · Intelligence · Research · More.
-        // It replaced Dashboard · Workspace · Signals · Virtual · More; Signals now belongs to
-        // Intelligence and Virtual (Paper Trading) to Portfolio & Risk, reached through More.
-        rule.onNodeWithTag("bottom_nav_home").assertIsDisplayed()
-        rule.onNodeWithTag("bottom_nav_trade").assertExists()
-        rule.onNodeWithTag("bottom_nav_intelligence").assertExists()
-        rule.onNodeWithTag("bottom_nav_research").assertExists()
-        rule.onNodeWithTag("bottom_nav_more").assertExists()
+        // Phase 11: Chart, Master AI, Research and Memory. They replaced Home, Trade, Intelligence, Research and More.
+        listOf("chart", "master-ai", "research", "memory").forEach { rule.onNodeWithTag("bottom_nav_$it").assertIsDisplayed() }
         listOf("Sign in", "Log in", "Create account", "Forgot password").forEach { forbidden ->
             assertTrue(
                 "No conventional login UI is allowed: found '$forbidden'",
@@ -51,104 +47,34 @@ class NavigationAndShellTest {
     }
 
     @Test
-    fun bottomBarNavigatesToWorkspaceTerminalSignalsVirtualAndMore() {
+    fun bottomBarOpensTheFourScreensAndNoneShowsExampleData() {
         rule.setContent { FotApp(uiState = FotUiState()) }
         rule.waitForIdle()
-
-        // V5 N02: Workspace became Trade (same terminal route and behaviour).
-        rule.onNodeWithTag("bottom_nav_trade").performClick()
-        rule.waitForIdle()
-        rule.onNodeWithTag("chart_terminal_screen").assertExists()
-        rule.onNodeWithTag("terminal_chart_pane_0").assertExists()
-        rule.onNodeWithTag("terminal_mode_workspace").assertExists()
-
-        // V5 N02: Intelligence lands on the AI Command Center; Signals is reached from the More hub.
-        rule.onNodeWithTag("bottom_nav_intelligence").performClick()
-        rule.waitForIdle()
-        rule.onNodeWithText("AI Intelligence Center").assertExists()
-
-        rule.onNodeWithTag("bottom_nav_research").performClick()
-        rule.waitForIdle()
-        rule.onNodeWithText("Quant Research").assertExists()
-
-        rule.onNodeWithTag("bottom_nav_more").performClick()
-        rule.waitForIdle()
-        rule.onNodeWithTag("more_list").assertExists()
-        rule.onNodeWithTag("more_list").performScrollToNode(hasTestTag("more_screen_SCR-05"))
-        rule.onNodeWithTag("more_screen_SCR-05").performClick()
-        rule.waitForIdle()
-        rule.onNodeWithText("Signal Center").assertExists()
-
-        // V5 N02: Virtual (Paper Trading) is in Portfolio & Risk, reached through More on a phone.
-        rule.onNodeWithTag("bottom_nav_more").performClick()
-        rule.waitForIdle()
-        rule.onNodeWithTag("more_list").performScrollToNode(hasTestTag("more_screen_SCR-12"))
-        rule.onNodeWithTag("more_screen_SCR-12").performClick()
-        rule.waitForIdle()
-        rule.onNodeWithText("Virtual Trading").assertExists()
-    }
-
-    @Test
-    fun bottomBarWorkspaceReturnsToTerminalAfterMoreHub() {
-        rule.setContent { FotApp(uiState = FotUiState()) }
-        rule.waitForIdle()
-        rule.onNodeWithTag("bottom_nav_more").performClick()
-        rule.waitForIdle()
-        rule.onNodeWithTag("more_list").assertExists()
-        rule.onNodeWithTag("bottom_nav_trade").performClick() // V5 N02: Workspace became Trade
-        rule.waitForIdle()
-        rule.onNodeWithTag("chart_terminal_screen").assertExists()
-        rule.onNodeWithTag("terminal_chart_pane_0").assertExists()
-        rule.onNodeWithContentDescription("Trade tab, selected").assertExists()
-    }
-
-    @Test
-    fun moreHubListsAll25CanonicalScreensAndOpensSettings() {
-        rule.setContent { FotApp(uiState = FotUiState()) }
-        rule.waitForIdle()
-        rule.onNodeWithTag("bottom_nav_more").performClick()
-        rule.waitForIdle()
-
-        val entries = FotScreen.entries
-        assertTrue("Canonical catalogue must contain 25 screens", entries.size == 25)
-        entries.forEach { screen ->
-            rule.onNodeWithTag("more_screen_${screen.id}", useUnmergedTree = true).assertExists()
+        for ((key, panel) in listOf("master-ai" to "v4_command_center", "research" to "mission_panel", "memory" to "knowledge_panel")) {
+            rule.onNodeWithTag("bottom_nav_$key").performClick()
+            rule.waitForIdle()
+            rule.onNodeWithTag("quant_sections_$key").assertIsDisplayed()
+            rule.onNodeWithTag(panel).assertExists()
         }
-
-        rule.onNodeWithTag("more_list").performScrollToNode(hasTestTag("more_screen_SCR-24"))
+        rule.onNodeWithTag("bottom_nav_chart").performClick()
         rule.waitForIdle()
-        rule.onNodeWithTag("more_screen_SCR-24").performClick()
-        rule.waitForIdle()
-        rule.onNodeWithText("Settings").assertExists()
-        rule.onNodeWithTag("settings_identity_card").assertExists()
-        rule.onNodeWithTag("settings_appearance_card").assertExists()
+        rule.onNodeWithTag("chart_terminal_screen").assertExists()
+        rule.onNodeWithTag("terminal_chart_pane_0").assertExists()
+        rule.onNodeWithContentDescription("Chart tab, selected").assertExists()
     }
 
     @Test
-    fun moreHubOpensPreservedWorkspaceAndChartCanonicalScreens() {
+    fun theChartReturnsAsItWasLeft() {
         rule.setContent { FotApp(uiState = FotUiState()) }
         rule.waitForIdle()
-        rule.onNodeWithTag("bottom_nav_more").performClick()
+        rule.onNodeWithTag("terminal_mode_focus").performClick()
         rule.waitForIdle()
-
-        rule.onNodeWithTag("more_list").performScrollToNode(hasTestTag("more_screen_SCR-02"))
-        rule.onNodeWithTag("more_screen_SCR-02").performClick()
+        val before = rule.onNodeWithTag("terminal_mode_focus").fetchSemanticsNode().config
+        rule.onNodeWithTag("bottom_nav_memory").performClick()
         rule.waitForIdle()
-        // V5 N03 (§6.5): the P2 `workspace` route opens the Unified Terminal's Advanced Chart, so this
-        // asserts the chart terminal (was the retired P2 `workspace_chart_area`). P2 WorkspaceScreen keeps its
-        // own smoke test in AccessibilityAndStatesTest.
-        rule.onNodeWithTag("unified_terminal_advanced").assertExists()
-        rule.onNodeWithTag("chart_terminal_screen").assertExists()
-
-        rule.onNodeWithTag("bottom_nav_more").performClick()
+        rule.onNodeWithTag("quant_open_chart").performClick()
         rule.waitForIdle()
-        rule.onNodeWithTag("more_list").performScrollToNode(hasTestTag("more_screen_SCR-03"))
-        rule.onNodeWithTag("more_screen_SCR-03").performClick()
-        rule.waitForIdle()
-        // V5 N03 (§6.5): the P2 `chart` route opens Advanced Chart in Focus mode (was the retired P2 ChartScreen,
-        // "Institutional Chart").
-        rule.onNodeWithTag("unified_terminal_advanced").assertExists()
-        rule.onNodeWithTag("terminal_mode_focus").assertExists()
+        assertEquals(before.getOrElse(SemanticsProperties.StateDescription) { "" }, rule.onNodeWithTag("terminal_mode_focus").fetchSemanticsNode().config.getOrElse(SemanticsProperties.StateDescription) { "" })
     }
 }
 
@@ -170,11 +96,14 @@ class TabletShellTest {
         )
         rule.onNodeWithTag("rail_nav_research").assertExists()
         rule.onNodeWithTag("chart_terminal_screen").assertExists()
-        rule.onNodeWithTag("rail_nav_trade").performClick() // V5 N02: Workspace became Trade
+        rule.onNodeWithTag("rail_nav_chart").performClick()
         rule.waitForIdle()
         rule.onNodeWithTag("chart_terminal_screen").assertExists()
         rule.onNodeWithTag("terminal_chart_pane_0").assertExists()
 
+        // The Chart tab keeps the mode that was on; the side panels belong to Workspace mode.
+        rule.onNodeWithTag("terminal_mode_workspace").performClick()
+        rule.waitForIdle()
         rule.onNodeWithTag("workspace_left_panel_WATCHLIST").performClick()
         rule.waitForIdle()
         rule.onNodeWithTag("terminal_panel_WATCHLIST").assertExists()

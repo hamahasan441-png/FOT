@@ -58,8 +58,8 @@ class LevelStudyUiTest {
         val dir = temp.newFolder()
         val c = AutonomousController(filesDir = dir, terminal = TerminalController(filesDir = dir, persist = false), persist = true)
         if (bars != null) c.selectDataset(DatasetSource.Catalog(import(c, bars)))
-        c.selectDestination(QuantDestination.AI_INTELLIGENCE)
-        rule.setContent { QuantOsScreen(controller = c, onBack = {}) }
+        c.selectDestination(QuantDestination.DISCOVERY)
+        rule.setContent { QuantOsScreen(controller = c) }
         rule.waitForIdle()
         return c
     }

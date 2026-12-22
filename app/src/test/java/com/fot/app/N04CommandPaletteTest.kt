@@ -72,7 +72,7 @@ class N04CommandPaletteTest {
         rule.waitForIdle()
     }
 
-    private fun route(): String? = rule.runOnIdle { nav.currentDestination?.route }
+    private fun route(): String? = rule.runOnIdle { ShellTestSupport.shown(nav) }
 
     @Test
     fun ctrlKOpensPaletteEnterRunsTheHighlightedCommandAndEscCloses() {
@@ -88,7 +88,7 @@ class N04CommandPaletteTest {
         rule.onNodeWithTag("fot_command_search").performTextReplacement("Backtesting Lab")
         rule.onNodeWithTag("fot_command_search").performKeyInput { pressKey(Key.Enter) }
         rule.waitForIdle()
-        assertEquals("backtesting", route())
+        assertEquals("research/backtest_lab", route())
         rule.onNodeWithTag("fot_command_palette").assertDoesNotExist()
 
         ctrlK()
@@ -108,7 +108,13 @@ class N04CommandPaletteTest {
             rule.waitForIdle()
             // V5 N03: `terminal/<workspace>` routes select the workspace and land on the one terminal route.
             val expected = if (d.route!!.startsWith(FotDestinations.TERMINAL_WORKSPACE_PREFIX)) "terminal" else d.route
-            assertEquals("palette reaches ${d.id}", expected, route())
+            if (d.route == "settings") {
+                rule.onNodeWithTag("settings_panel").assertExists()
+                rule.onNodeWithTag("settings_close").performClick()
+                rule.waitForIdle()
+            } else {
+                assertEquals("palette reaches ${d.id}", expected, route())
+            }
         }
     }
 
@@ -151,7 +157,9 @@ class N04CommandPaletteTest {
         rule.onNodeWithTag("fot_command_search").performTextReplacement("Open settings")
         rule.onNodeWithTag("fot_command_action:settings").performClick()
         rule.waitForIdle()
-        assertEquals("settings", route())
+        rule.onNodeWithTag("settings_panel").assertExists()
+        rule.onNodeWithTag("settings_close").performClick()
+        rule.waitForIdle()
         ctrlK()
         // Empty query: the command just run is first.
         val first = rule.onAllNodesWithTag("fot_command_action:settings").fetchSemanticsNodes()

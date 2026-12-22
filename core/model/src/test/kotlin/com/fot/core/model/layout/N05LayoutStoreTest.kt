@@ -213,4 +213,20 @@ class N05LayoutStoreTest {
         assertTrue(s.updateSession(null, null))
         assertEquals(before.second, file.readText())
     }
+
+    /** Phase 11: a layout that was saved under a group of the earlier navigation stays usable. */
+    @Test
+    fun layoutsOfTheEarlierGroupsMoveToTheScreenThatShowsThemNow() {
+        val old = store()
+        val extra = mapOf("shell" to mapOf("route" to "x"))
+        for ((group, name) in listOf("TRADE" to "Desk", "HOME" to "Desk", "INTELLIGENCE" to "AI", "STRATEGY" to "Lab", "PORTFOLIO_RISK" to "Lab", "RESEARCH" to "Lab")) {
+            assertEquals(LayoutSaveResult.SAVED, old.saveLayout(group, name, overwrite = false, extra = extra))
+        }
+        val now = store()
+        assertEquals(listOf("Desk", "Desk 2"), now.layouts("TRADE").map { it.name })
+        assertEquals(listOf("AI"), now.layouts("MASTER_AI").map { it.name })
+        assertEquals(listOf("Lab", "Lab 2", "Lab 3"), now.layouts("RESEARCH").map { it.name })
+        assertTrue(now.layouts("HOME").isEmpty())
+        assertEquals("nothing is lost", 6, listOf("TRADE", "MASTER_AI", "RESEARCH", "MEMORY").sumOf { now.layouts(it).size })
+    }
 }

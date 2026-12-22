@@ -625,7 +625,7 @@ class InstitutionalTerminalController(
      */
     private fun layoutParticipant() = object : LayoutParticipant {
         override val owner = LAYOUT_OWNER
-        override val group = com.fot.core.model.shell.FotNavGroup.TRADE.name
+        override val group = com.fot.core.model.shell.FotNavGroup.CHART.layoutKey
         override fun capture(): Map<String, String> = toProperties().toStringMap().filterKeys { !isDataKey(it) }
         override fun apply(values: Map<String, String>) = replaceLayout(values.filterKeys { !isDataKey(it) })
         override fun reset() = replaceLayout(mapOf("schemaVersion" to SCHEMA_VERSION.toString()))

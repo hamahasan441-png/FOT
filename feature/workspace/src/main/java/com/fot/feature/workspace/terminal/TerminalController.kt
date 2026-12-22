@@ -257,7 +257,7 @@ class TerminalController(
      */
     private fun layoutParticipant() = object : LayoutParticipant {
         override val owner = TERMINAL_LAYOUT_OWNER
-        override val group = FotNavGroup.TRADE.name
+        override val group = FotNavGroup.CHART.layoutKey
         override fun capture(): Map<String, String> = mapOf(TERMINAL_SESSION_KEY to sessionStore.encode(currentSession()))
         override fun apply(values: Map<String, String>) {
             val text = values[TERMINAL_SESSION_KEY] ?: return

@@ -79,7 +79,7 @@ class R07GovernanceUiTest {
 
     private fun show(c: AutonomousController) {
         c.selectDestination(QuantDestination.STRATEGY_LAB)
-        rule.setContent { QuantOsScreen(controller = c, onBack = {}) }
+        rule.setContent { QuantOsScreen(controller = c) }
         rule.waitForIdle()
     }
 

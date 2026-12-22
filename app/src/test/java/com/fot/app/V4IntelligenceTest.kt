@@ -53,7 +53,6 @@ class V4IntelligenceTest {
     @Test
     fun v4ControllerCycleFiltersLoopOptimizerAndDraftNeverPromote() {
         val (_, c) = controller()
-        assertEquals(10, QuantDestination.entries.size)
         assertNotNull(c.masterTrader)
         assertTrue(c.latestV4Report == null)
 
@@ -182,24 +181,24 @@ class V4IntelligenceTest {
         assertTrue(optController.message!!.contains("NOT promoted"))
         // Cycle/loop/optimizer never promote or replace production strategy.
         assertFalse(optController.p23Facade.config.paperTradingEnabled.not() && false)
-        assertEquals(10, QuantDestination.entries.size)
     }
 
     @Test
-    fun v4SevenViewsExistInsideAiDestinationAndPopulateFromCycle() {
+    fun theV4ViewsStandOnTheirScreensAndPopulateFromCycle() {
         val (_, c) = controller()
         c.selectDestination(QuantDestination.AI_INTELLIGENCE)
-        rule.setContent { QuantOsScreen(controller = c, onBack = {}) }
+        rule.setContent { QuantOsScreen(controller = c) }
         rule.waitForIdle()
 
-        // Existing destination and V4 internal views exist inside the same screen.
-        assertEquals(QuantDestination.AI_INTELLIGENCE, c.destination)
-        rule.onNodeWithTag("quant_content_ai_intelligence").assertExists()
-        listOf(
-            "v4_intelligence_root", "v4_command_center", "v4_timeline", "v4_trace_explorer",
-            "v4_specialist_workspace", "v4_strategy_evolution", "v4_memory_explorer", "v4_profile_comparison",
-            "v4_run_cycle", "v4_run_research_loop", "v4_run_bounded_optimizer", "v4_create_optimizer_draft",
-        ).forEach { tag -> rule.onNodeWithTag(tag).assertExists() }
+        fun open(section: QuantDestination) { rule.runOnIdle { c.selectDestination(section) }; rule.waitForIdle() }
+        // Phase 11: the seven views stand on the screen that they belong to.
+        val views = mapOf(
+            QuantDestination.SPECIALISTS to listOf("v4_timeline", "v4_trace_explorer", "v4_specialist_workspace", "v4_profile_comparison"),
+            QuantDestination.STRATEGY_LAB to listOf("v4_strategy_evolution", "v4_run_bounded_optimizer", "v4_create_optimizer_draft"),
+            QuantDestination.KNOWLEDGE to listOf("v4_memory_explorer"),
+            QuantDestination.AI_INTELLIGENCE to listOf("v4_intelligence_root", "v4_command_center", "v4_run_cycle", "v4_run_research_loop"),
+        )
+        views.forEach { (section, tags) -> open(section); tags.forEach { tag -> rule.onNodeWithTag(tag).assertExists() } }
 
         // The button stands in a row that scrolls sideways, so the page itself is scrolled by the panel below it.
         rule.onNodeWithTag("v4_command_center").performScrollTo()
@@ -215,15 +214,18 @@ class V4IntelligenceTest {
         rule.onNodeWithTag("v4_decision_badge").assertExists()
         rule.onNodeWithTag("v4_risk_state").assertExists()
         rule.onNodeWithTag("v4_confidence_dimensions").assertExists()
+        open(QuantDestination.STRATEGY_LAB)
         rule.onNodeWithTag("v4_promotion_gates").assertExists()
+        rule.onNodeWithTag("v4_gate_HUMAN_APPROVAL").assertExists()
+        open(QuantDestination.KNOWLEDGE)
+        assertTrue(rule.onAllNodesWithTag("v4_memory_entry_0").fetchSemanticsNodes().isNotEmpty())
+        open(QuantDestination.SPECIALISTS)
         rule.onNodeWithTag("v4_trace_layer_1").assertExists()
         rule.onNodeWithTag("v4_trace_layer_20").assertExists()
         rule.onNodeWithTag("v4_specialist_card_independent_critic").assertExists()
         rule.onNodeWithTag("v4_specialist_card_paper_trading_operator").assertExists()
-        rule.onNodeWithTag("v4_gate_HUMAN_APPROVAL").assertExists()
         rule.onNodeWithTag("v4_profile_comparison").assertExists()
         rule.onNodeWithTag("v4_timeline_event_0").assertExists()
-        assertTrue(rule.onAllNodesWithTag("v4_memory_entry_0").fetchSemanticsNodes().isNotEmpty())
 
         // Timeline filter is clickable and updates state; UI then shows only RISK events.
         rule.onNodeWithTag("v4_timeline_filter_RISK").performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
@@ -249,6 +251,7 @@ class V4IntelligenceTest {
         assertTrue(rule.onAllNodesWithTag("v4_specialist_card_independent_critic").fetchSemanticsNodes().isEmpty())
 
         // Memory Explorer reflects persisted-store query state driven by controller filters.
+        open(QuantDestination.KNOWLEDGE)
         c.updateV4MemoryCategoryFilter("KNOWN_DATA_LIMITATION")
         c.updateV4MemoryTextFilter("V4 cycle")
         rule.waitForIdle()

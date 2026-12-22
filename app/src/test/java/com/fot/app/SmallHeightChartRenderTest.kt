@@ -11,8 +11,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.dp
 import com.fot.core.charts.engine.ChartMode
 import com.fot.core.designsystem.theme.FotTheme
-import com.fot.feature.autonomous.AutonomousController
-import com.fot.feature.autonomous.QuantOsScreen
+import com.fot.feature.workspace.terminal.ChartTerminalScreen
 import com.fot.feature.workspace.terminal.FotChartPane
 import com.fot.feature.workspace.terminal.TerminalController
 import org.junit.Assert.assertTrue
@@ -58,23 +57,19 @@ class SmallHeightChartRenderTest {
     }
 
     @Test
-    fun quantOsWorkspaceModeOnShortPhoneKeepsChartHeightAndDrawsWithoutCrash() {
-        val dir = temp.newFolder()
-        val terminal = TerminalController(filesDir = dir, persist = false)
-        val controller = AutonomousController(filesDir = dir, terminal = terminal, persist = false)
+    fun theChartScreenOnAShortPhoneKeepsChartHeightAndDrawsWithoutCrash() {
+        val terminal = TerminalController(filesDir = temp.newFolder(), persist = false)
         terminal.setMode(ChartMode.WORKSPACE)
         rule.setContent {
             FotTheme {
-                Box(Modifier.size(411.dp, 659.dp)) {
-                    QuantOsScreen(controller = controller, onBack = {})
-                }
+                // What the shell leaves of a 659 dp phone.
+                Box(Modifier.size(411.dp, 540.dp)) { ChartTerminalScreen(controller = terminal) }
             }
         }
         rule.waitForIdle()
         val paneHeight = rule.onNodeWithTag("terminal_chart_pane_0").fetchSemanticsNode().boundsInRoot.height
         assertTrue("Chart pane must stay visible on a short phone", paneHeight > 0f)
         drawDecorView()
-        rule.onNodeWithTag("quant_os_screen").assertExists()
         rule.onNodeWithTag("chart_terminal_screen").assertExists()
     }
 }

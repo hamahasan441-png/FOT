@@ -27,8 +27,6 @@ import com.fot.feature.workspace.terminal.TerminalController
 class ShellStatusSource(
     private val terminal: TerminalController,
     private val autonomous: AutonomousController,
-    /** No event stream exists before W08; the count is 0 until then. */
-    private val notifications: () -> Int = { 0 },
 ) {
     val status: State<ShellStatus> = derivedStateOf { runCatching { compute() }.getOrDefault(ShellStatus.UNKNOWN) }
 
@@ -77,8 +75,7 @@ class ShellStatusSource(
             feedMode = feedMode,
             riskState = risk,
             paperSession = paperSession,
-            jobs = 0,
-            notifications = notifications(),
+            jobs = if (autonomous.missionRunning) 1 else 0,
             instrument = pane.instrumentId,
             timeframe = pane.timeframeLabel,
             sourceLabel = quality?.sourceKind?.label ?: snap.sourceLabel,

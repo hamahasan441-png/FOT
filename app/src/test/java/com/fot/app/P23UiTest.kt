@@ -1,5 +1,10 @@
 package com.fot.app
 
+import com.fot.core.designsystem.theme.FotTheme
+import androidx.compose.ui.Modifier
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.Column
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -18,6 +23,7 @@ import com.fot.core.p23.marketdata.fetch.FetchResponse
 import com.fot.feature.autonomous.AutonomousController
 import com.fot.feature.autonomous.QuantDestination
 import com.fot.feature.autonomous.QuantOsScreen
+import com.fot.feature.autonomous.QuantSettingsSections
 import com.fot.feature.workspace.terminal.TerminalController
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -57,18 +63,16 @@ class P23UiTest {
     fun researchDataDestinationShowsHonestStatusesAndNoExactLiveLabel() {
         val c = controller()
         c.selectDestination(QuantDestination.RESEARCH_DATA)
-        rule.setContent { QuantOsScreen(controller = c, onBack = {}) }
+        rule.setContent { QuantOsScreen(controller = c) }
         rule.waitForIdle()
         rule.onNodeWithTag("quant_content_research_data").assertExists()
         rule.onNodeWithTag("p23_research_data").assertExists()
         rule.onNodeWithTag("p23_honesty_strip").assertExists()
         rule.onNodeWithTag("p23_status_market.data.dukascopy").assertExists()
         rule.onNodeWithTag("p23_status_ai.openrouter").assertExists()
-        rule.onNodeWithTag("p23_run_master_cycle").assertExists()
-        rule.onNodeWithTag("p23_refresh_health").assertExists()
-        rule.onNodeWithTag("p23_refresh_models").assertExists()
-        rule.onNodeWithTag("p23_gateway_url_input").assertExists()
-        rule.onNodeWithTag("p23_gateway_token_input").assertExists()
+        // Phase 11: the gateway moved to the Settings panel and the Master Trader to the Master AI screen.
+        rule.onNodeWithTag("p23_gateway_url_input").assertDoesNotExist()
+        rule.onNodeWithTag("p23_run_master_cycle").assertDoesNotExist()
         assertTrue(rule.onAllNodesWithText("BLOCKED", substring = true).fetchSemanticsNodes().isNotEmpty())
         assertTrue(rule.onAllNodesWithText("NOT CONFIGURED", substring = true).fetchSemanticsNodes().isNotEmpty())
         assertTrue(rule.onAllNodesWithText("IMPLEMENTED", substring = true).fetchSemanticsNodes().isNotEmpty())
@@ -79,9 +83,9 @@ class P23UiTest {
     @Test
     fun gatewayConfigurationFromUiRejectsInsecureRemoteUrlAndKeepsTokenOutOfPersistence() {
         val c = controller()
-        c.selectDestination(QuantDestination.RESEARCH_DATA)
-        rule.setContent { QuantOsScreen(controller = c, onBack = {}) }
+        rule.setContent { FotTheme { Column(Modifier.verticalScroll(rememberScrollState())) { QuantSettingsSections(c) } } }
         rule.waitForIdle()
+        for (tag in listOf("p23_refresh_health", "p23_refresh_models", "p23_paper_enable", "p23_paper_disable", "quant_settings_pause")) rule.onNodeWithTag(tag).assertExists()
         rule.onNodeWithTag("p23_gateway_url_input").performScrollTo().performTextInput("http://example.com")
         rule.onNodeWithTag("p23_gateway_token_input").performScrollTo().performTextInput("tok-ui-1")
         rule.onNodeWithTag("p23_configure_gateway").performScrollTo().performClick()
@@ -134,7 +138,7 @@ class P23UiTest {
         val c = AutonomousController(filesDir = dir, terminal = TerminalController(filesDir = dir, persist = false), archiveTransport = { transport })
         fun settle() = rule.waitUntil(timeoutMillis = 20_000) { ShadowLooper.idleMainLooper(); c.archiveProgress == null }
         c.selectDestination(QuantDestination.RESEARCH_DATA)
-        rule.setContent { QuantOsScreen(controller = c, onBack = {}) }
+        rule.setContent { QuantOsScreen(controller = c) }
         rule.waitForIdle()
         fun click(tag: String) = rule.onNodeWithTag(tag).performSemanticsAction(SemanticsActions.OnClick)
         rule.onNodeWithTag("archive_from").performScrollTo().performTextInput("2024-02")
@@ -160,7 +164,7 @@ class P23UiTest {
     fun datasetImportAsksForTheAssetClassOfAnUnknownSymbolInsteadOfAssumingFx() {
         val c = controller()
         c.selectDestination(QuantDestination.RESEARCH_DATA)
-        rule.setContent { QuantOsScreen(controller = c, onBack = {}) }
+        rule.setContent { QuantOsScreen(controller = c) }
         rule.waitForIdle()
         fun selected(tag: String) = rule.onNodeWithTag(tag).fetchSemanticsNode().config.getOrNull(SemanticsProperties.StateDescription) == "Selected"
         fun type(text: String) { rule.onNodeWithTag("dataset_instrument").performTextClearance(); rule.onNodeWithTag("dataset_instrument").performTextInput(text); rule.waitForIdle() }
@@ -178,9 +182,9 @@ class P23UiTest {
     @Test
     fun masterTraderReportIsRenderedWithSeparateConfidenceAndRiskVeto() {
         val c = controller()
-        c.selectDestination(QuantDestination.RESEARCH_DATA)
+        c.selectDestination(QuantDestination.AI_INTELLIGENCE)
         c.runMasterCycle()
-        rule.setContent { QuantOsScreen(controller = c, onBack = {}) }
+        rule.setContent { QuantOsScreen(controller = c) }
         rule.waitForIdle()
         val report = c.latestMasterReport
         assertNotNull(report)
@@ -192,5 +196,34 @@ class P23UiTest {
         assertTrue(rule.onAllNodesWithText("intentionally not produced", substring = true).fetchSemanticsNodes().isNotEmpty())
         assertTrue(rule.onAllNodesWithText("Risk Engine state", substring = true).fetchSemanticsNodes().isNotEmpty())
         assertTrue(rule.onAllNodesWithText("LIVE", substring = false).fetchSemanticsNodes().isEmpty())
+    }
+
+    @Test
+    fun aStoredRunCardOpensInSavedResearch() {
+        val c = controller()
+        c.runMasterCycle()
+        val card = c.p23Facade.runCards().last()
+        assertTrue(c.openRunCard(card.runId))
+        assertEquals(QuantDestination.SAVED_RESEARCH, c.destination)
+        rule.setContent { QuantOsScreen(controller = c) }
+        rule.waitForIdle()
+        rule.onNodeWithTag("run_card_focused").assertExists()
+        assertTrue(rule.onAllNodesWithText(card.runId, substring = true).fetchSemanticsNodes().isNotEmpty())
+        assertFalse("an unknown card changes nothing", c.openRunCard("nope"))
+    }
+
+    @Test
+    fun theRiskSectionShowsWhatTheLastCycleDidNotKnow() {
+        val c = controller()
+        c.runV4Cycle()
+        val audit = c.latestV4Report!!.riskAudit
+        c.selectDestination(QuantDestination.RISK)
+        rule.setContent { QuantOsScreen(controller = c) }
+        rule.waitForIdle()
+        rule.onNodeWithTag("risk_cycle").assertExists()
+        assertTrue(rule.onAllNodesWithText(audit.finalState.name).fetchSemanticsNodes().isNotEmpty())
+        assertTrue("a cycle without a paper session misses inputs", audit.missingInputs.isNotEmpty())
+        assertTrue(rule.onAllNodesWithText(audit.missingInputs.first(), substring = true).fetchSemanticsNodes().isNotEmpty())
+        assertTrue(rule.onAllNodesWithText("Nothing was checked yet", substring = true).fetchSemanticsNodes().isNotEmpty())
     }
 }

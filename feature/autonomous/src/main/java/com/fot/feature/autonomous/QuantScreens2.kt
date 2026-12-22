@@ -9,9 +9,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
@@ -38,7 +36,6 @@ import com.fot.core.designsystem.components.FotFilterChip
 import com.fot.core.designsystem.components.FotNoticeStrip
 import com.fot.core.designsystem.components.FotTag
 import com.fot.core.designsystem.components.FotTone
-import com.fot.core.designsystem.theme.JetBrainsMono
 import com.fot.core.designsystem.theme.FotTheme
 import com.fot.core.p23.v3.TemplateFamily
 import com.fot.core.p23.v3.TemplateFitStatus
@@ -543,6 +540,8 @@ internal fun SettingsDestination(controller: AutonomousController, runAction: ((
     val engine = controller.paperEngine
 
     QxDirectSettings()
+    GatewaySection(controller, runAction)
+    PaperEnablementSection(controller, runAction)
     FotPanelSection( style = FotPanelStyle.CARD,
         title = "System Status & Honesty",
         subtitle = "Capabilities are reported exactly as configured. Direct AI requires separate confirmation in QX research. No brokerage or real-money execution.",) {
@@ -578,6 +577,8 @@ internal fun SettingsDestination(controller: AutonomousController, runAction: ((
             FotBulletList(warnings, color = colors.warning)
         }
     }
+
+    IntegritySection(controller)
 
     FotPanelSection( style = FotPanelStyle.CARD,
         title = "Known Limitations",

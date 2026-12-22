@@ -41,7 +41,6 @@ class P23ControllerTest {
     @Test
     fun tenDestinationsIncludeResearchDataAndStatusesAreHonest() {
         val (_, c) = pair(persist = false)
-        assertEquals(10, QuantDestination.entries.size)
         c.selectDestination(QuantDestination.RESEARCH_DATA)
         assertEquals(QuantDestination.RESEARCH_DATA, c.destination)
         val facade = c.p23Facade

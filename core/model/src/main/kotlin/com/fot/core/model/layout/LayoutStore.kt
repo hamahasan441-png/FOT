@@ -243,7 +243,20 @@ class LayoutStore(
         if (version < 1) return Read.Bad("schema $version")
         val decoded = runCatching { json.decodeFromJsonElement(LayoutDocument.serializer(), obj) }.getOrElse { return Read.Bad("unexpected shape") }
         if (decoded.sections.values.any { !sectionWithinBounds(it) } || decoded.layouts.size > MAX_LAYOUTS_TOTAL) return Read.Bad("out of bounds")
-        return Read.Ok(decoded)
+        return Read.Ok(decoded.copy(layouts = currentGroups(decoded.layouts)))
+    }
+
+    /** Layouts saved under a group of the earlier navigation move to the screen that shows it now. A name that is taken gets a number. */
+    private fun currentGroups(layouts: List<NamedLayout>): List<NamedLayout> {
+        if (layouts.none { it.group in EARLIER_GROUPS }) return layouts
+        val moved = layouts.filter { it.group !in EARLIER_GROUPS }.toMutableList()
+        layouts.filter { it.group in EARLIER_GROUPS }.forEach { old ->
+            val group = EARLIER_GROUPS.getValue(old.group)
+            val name = generateSequence(1) { it + 1 }.map { n -> if (n == 1) old.name else "${old.name.take(MAX_NAME_CHARS - 4)} $n" }
+                .first { candidate -> moved.none { it.group == group && it.name == candidate } }
+            moved += old.copy(group = group, name = name)
+        }
+        return moved
     }
 
     private fun quarantine(f: File, reason: String) {
@@ -258,6 +271,8 @@ class LayoutStore(
 
     companion object {
         const val SCHEMA_VERSION = 1
+
+        private val EARLIER_GROUPS = mapOf("HOME" to "TRADE", "INTELLIGENCE" to "MASTER_AI", "STRATEGY" to "RESEARCH", "PORTFOLIO_RISK" to "RESEARCH")
         const val FILE_NAME = "layout/layout_store.json"
         const val MIGRATED_SUFFIX = ".migrated-bak"
         const val DEFAULT_MAX_BYTES: Long = 2L * 1024 * 1024

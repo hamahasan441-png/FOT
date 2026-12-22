@@ -59,8 +59,8 @@ class MissionUiTest {
     }
 
     private fun show(c: AutonomousController) {
-        c.selectDestination(QuantDestination.AI_INTELLIGENCE)
-        rule.setContent { QuantOsScreen(controller = c, onBack = {}) }
+        c.selectDestination(QuantDestination.DISCOVERY)
+        rule.setContent { QuantOsScreen(controller = c) }
         rule.waitForIdle()
     }
 

@@ -271,13 +271,17 @@ def check_ui_and_workflow() -> None:
     if not enum_match:
         problems.append("QuantDestination enum not found")
     else:
-        entries = re.findall(r"^\s*[A-Z_]+\(\"", enum_match.group(1), re.M)
-        if len(entries) != 10:
-            problems.append(f"QuantDestination must remain 10 entries, found {len(entries)}")
+        # Phase 11 replaced the ten destinations by sections of the Master AI, Research and Memory screens.
+        entries = re.findall(r"^\s*[A-Z_]+\(\"[^\"]+\", \"([a-z_]+)\", FotNavGroup\.([A-Z_]+)\)", enum_match.group(1), re.M)
+        if {hub for _, hub in entries} != {"MASTER_AI", "RESEARCH", "MEMORY"}:
+            problems.append(f"every section must stand on Master AI, Research or Memory, found {entries}")
+        missing = {"ai_intelligence", "backtest_lab", "strategy_lab", "template_studio", "learning_center", "paper_trading", "history_reports", "research_data"} - {tag for tag, _ in entries}
+        if missing:
+            problems.append(f"sections lost: {sorted(missing)}")
     for token in ["tools/phase24/scan_phase24.py", "tools/phase24/verify_artifacts.py", ":core:p23:test", "fot-v4/"]:
         if token not in workflow:
             problems.append(f"CI workflow missing {token}")
-    (fail if problems else ok)("ui-destinations-workflow", "; ".join(problems) if problems else "7 V4 views inside existing AI_INTELLIGENCE destination, 10 destinations preserved, CI wired")
+    (fail if problems else ok)("ui-destinations-workflow", "; ".join(problems) if problems else "V4 views stand on the screens they belong to, no section lost, CI wired")
 
 
 def check_no_placeholders() -> None:

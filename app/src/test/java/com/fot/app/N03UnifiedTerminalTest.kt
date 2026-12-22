@@ -96,7 +96,7 @@ class N03UnifiedTerminalPhoneTest {
         rule.onNodeWithTag("bottom_nav_research").performClick()
         rule.waitForIdle()
         assertEquals(0, count("unified_terminal"))
-        rule.onNodeWithTag("bottom_nav_trade").performClick()
+        rule.onNodeWithTag("bottom_nav_chart").performClick()
         rule.waitForIdle()
         rule.onNodeWithTag("unified_terminal_bigtrade").assertExists()
     }
@@ -121,7 +121,7 @@ class N03UnifiedTerminalPhoneTest {
     fun aQuantOsSectionRouteOpensThatSection() {
         launch()
         go("quant-os/backtest_lab")
-        assertEquals("quant-os/{section}", route())
+        assertEquals("research/{section}", route())
         rule.onNodeWithTag("quant_os_screen").assertExists()
         val selected = rule.onNodeWithTag("quant_dest_backtest_lab").fetchSemanticsNode().config
         assertEquals("Selected", selected.getOrElse(SemanticsProperties.StateDescription) { "" })

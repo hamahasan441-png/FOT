@@ -279,7 +279,7 @@ class LiveDataTest {
         val c = AutonomousController(filesDir = dir, terminal = t, liveTransport = { DownloadTransport { requests.incrementAndGet(); served.execute(it) } })
         c.selectDestination(QuantDestination.RESEARCH_DATA)
         rule.setContent {
-            QuantOsScreen(controller = c, onBack = {})
+            QuantOsScreen(controller = c)
             LiveFeedEffect(c.live, t)
         }
         rule.waitForIdle()

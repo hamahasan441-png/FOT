@@ -6,71 +6,47 @@ import com.fot.core.model.FotDestinations
 import com.fot.core.model.RouteResolution
 
 /**
- * V5 N02: primary navigation by group (`05 §1`, V5-DEC-02 decided (a)). The rail shows the six
- * groups plus More (the catalogue hub, so every destination stays reachable until N03/W packages
- * give groups their own workspace switchers); the phone bar shows Home · Trade · Intelligence ·
- * Research · More, and More holds Strategy, Portfolio & Risk and System.
+ * The four main screens (Phase 11). The phone bar and the rail show exactly these. Settings is a
+ * panel over the screen that is open, so it is no item here.
  */
-enum class FotNavGroup(val key: String, val label: String, val landingRoute: String, val group: DestinationGroup?) {
-    HOME("home", "Home", "dashboard", DestinationGroup.HOME),
-    TRADE("trade", "Trade", "terminal", DestinationGroup.TRADE),
-    INTELLIGENCE("intelligence", "Intelligence", "intelligence", DestinationGroup.INTELLIGENCE),
-    RESEARCH("research", "Research", "research", DestinationGroup.RESEARCH),
-    STRATEGY("strategy", "Strategy", "strategy-builder", DestinationGroup.STRATEGY),
-    PORTFOLIO_RISK("portfolio", "Portfolio & Risk", "virtual", DestinationGroup.PORTFOLIO_RISK),
-    MORE("more", "More", "more", null),
+enum class FotNavGroup(
+    val key: String, val label: String, val landingRoute: String, val group: DestinationGroup,
+    /** Name under which saved layouts and the last session are stored. The chart keeps the name of earlier versions. */
+    val layoutKey: String,
+) {
+    CHART("chart", "Chart", "terminal", DestinationGroup.CHART, "TRADE"),
+    MASTER_AI("master-ai", "Master AI", "master-ai/ai_intelligence", DestinationGroup.MASTER_AI, "MASTER_AI"),
+    RESEARCH("research", "Research", "research/discovery", DestinationGroup.RESEARCH, "RESEARCH"),
+    MEMORY("memory", "Memory", "memory/knowledge", DestinationGroup.MEMORY, "MEMORY"),
 }
 
 object FotNavGroups {
-    /** Medium and wider: the six groups, then More. */
-    val rail: List<FotNavGroup> = listOf(
-        FotNavGroup.HOME, FotNavGroup.TRADE, FotNavGroup.INTELLIGENCE, FotNavGroup.RESEARCH,
-        FotNavGroup.STRATEGY, FotNavGroup.PORTFOLIO_RISK, FotNavGroup.MORE,
-    )
+    /** The same four items on every width. */
+    val items: List<FotNavGroup> = FotNavGroup.entries
 
-    /** Compact: five slots (`05 §1.1`). */
-    val bottom: List<FotNavGroup> = listOf(FotNavGroup.HOME, FotNavGroup.TRADE, FotNavGroup.INTELLIGENCE, FotNavGroup.RESEARCH, FotNavGroup.MORE)
+    private val byGroup: Map<DestinationGroup, FotNavGroup> = FotNavGroup.entries.associateBy { it.group }
 
-    private val byGroup: Map<DestinationGroup, FotNavGroup> = FotNavGroup.entries.mapNotNull { g -> g.group?.let { it to g } }.toMap()
-
-    /** The catalog destination a route belongs to, or null for hubs and unknown routes. */
+    /** The catalog destination a route belongs to, or null for unknown routes. */
     fun destinationFor(route: String?): FotDestination? = when (val r = FotDestinations.resolveRoute(route)) {
         is RouteResolution.Resolved -> r.destination
         else -> null
     }
 
-    /**
-     * The nav group a route belongs to. System destinations and the More hub belong to More: on
-     * the rail they have no group of their own; System is reached from the top bar and the palette.
-     */
-    fun groupFor(route: String?): FotNavGroup? {
-        if (route == null) return null
-        if (route == FotNavGroup.MORE.landingRoute) return FotNavGroup.MORE
-        val destination = destinationFor(route) ?: return null
-        return byGroup[destination.group] ?: FotNavGroup.MORE
-    }
-
-    /** The highlighted item for a route: on Compact, groups that are not in the bar highlight More. */
-    fun selectedFor(route: String?, compact: Boolean): FotNavGroup? {
-        val g = groupFor(route) ?: return null
-        val items = if (compact) bottom else rail
-        return if (g in items) g else FotNavGroup.MORE
-    }
+    /** The main screen a route belongs to, or null for the Settings panel and unknown routes. */
+    fun groupFor(route: String?): FotNavGroup? = destinationFor(route)?.let { byGroup[it.group] }
 
     /**
-     * Breadcrumbs for drill-downs in Research and Strategy (`05 §4`): group › destination › detail.
-     * Empty on a group's landing route and outside those two groups.
+     * Breadcrumbs for the pages that stand outside the sections of a screen (the strategy builder and
+     * the chart templates): screen › page. Empty everywhere else, because the sections have their own row.
      */
     fun breadcrumbs(route: String?): List<FotBreadcrumb> {
         val destination = destinationFor(route) ?: return emptyList()
         val group = byGroup[destination.group] ?: return emptyList()
-        if (group != FotNavGroup.RESEARCH && group != FotNavGroup.STRATEGY) return emptyList()
-        if (route == group.landingRoute) return emptyList()
-        val crumbs = mutableListOf(FotBreadcrumb(group.label, group.landingRoute), FotBreadcrumb(destination.title, destination.route?.takeIf { '{' !in it }))
-        val detail = route?.substringAfterLast('/', "")?.takeIf { route.contains('/') && it.isNotBlank() && !it.startsWith("{") }
-        if (detail != null) crumbs += FotBreadcrumb(detail, null)
-        return crumbs.mapIndexed { i, c -> if (i == crumbs.lastIndex) c.copy(route = null) else c }
+        if (group == FotNavGroup.CHART || route.orEmpty().substringBefore('/') in SECTION_SCREENS) return emptyList()
+        return listOf(FotBreadcrumb(group.label, group.landingRoute), FotBreadcrumb(destination.title, null))
     }
+
+    private val SECTION_SCREENS = FotDestinations.SECTION_PREFIXES.keys.map { it.removeSuffix("/") }.toSet()
 }
 
 /** One breadcrumb; [route] is null for the current (last) crumb. */
@@ -104,7 +80,6 @@ data class ShellStatus(
     val riskState: ShellRiskState = ShellRiskState.UNKNOWN,
     val paperSession: ShellPaperSession = ShellPaperSession.UNKNOWN,
     val jobs: Int = 0,
-    val notifications: Int = 0,
     val instrument: String? = null,
     val timeframe: String? = null,
     val sourceLabel: String? = null,
@@ -134,16 +109,8 @@ object ShellProvenancePolicy {
     }
 }
 
-/** Text for the global status bar and the notification badge; pure so it is unit-tested. */
+/** Text for the global status bar; pure so it is unit-tested. */
 object ShellStatusText {
-    const val MAX_COUNT = 99
-
-    fun count(n: Int): String = when {
-        n <= 0 -> ""
-        n > MAX_COUNT -> "$MAX_COUNT+"
-        else -> n.toString()
-    }
-
     fun data(s: ShellStatus): String = buildString {
         append("DATA ")
         append(s.sourceLabel ?: s.provenance.name)
@@ -158,7 +125,7 @@ object ShellStatusText {
 
     fun paper(s: ShellStatus): String = "PAPER ${s.paperSession.label} (simulated)"
 
-    fun jobs(s: ShellStatus): String = if (s.jobs > 0) "JOBS ${count(s.jobs)}" else "JOBS idle"
+    fun jobs(s: ShellStatus): String = if (s.jobs > 0) "JOBS ${s.jobs}" else "JOBS idle"
 
     fun instrument(s: ShellStatus): String = listOfNotNull(s.instrument ?: "No instrument", s.timeframe).joinToString(" · ")
 }

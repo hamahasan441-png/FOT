@@ -42,10 +42,7 @@ import com.fot.core.autonomous.research.HypothesisEngine
 import com.fot.core.autonomous.research.ImmutableExperimentStore
 import com.fot.core.autonomous.research.ResearchStrategyFactory
 import com.fot.core.autonomous.template.TemplateOsService
-import com.fot.core.charts.engine.ChartMode
-import com.fot.core.charts.engine.ChartPaneState
 import com.fot.core.charts.template.TemplateOutcome
-import com.fot.core.fixtures.SyntheticFixtures
 import com.fot.core.marketdata.ProviderResult
 import com.fot.core.marketdata.SeriesKey
 import com.fot.core.model.Candle
@@ -118,37 +115,39 @@ import com.fot.core.p23.agent.knowledge.KnowledgeQuery
 import com.fot.core.p23.agent.knowledge.KnowledgeSearchResult
 import com.fot.core.p23.agent.knowledge.KnowledgeSubject
 import com.fot.core.p23.marketdata.catalog.DatasetManifest
+import com.fot.core.model.shell.FotNavGroup
 import java.io.File
 
 /**
- * The ten main destinations of the Quant OS shell (P2.3 adds Research & Data).
- * V5 N01: a legacy view; each section resolves to a target destination via [destination] (tested).
+ * The sections of the Master AI, Research and Memory screens. The chart is a screen of its own and the
+ * settings are a panel, so neither is a section. Each section resolves to its catalog entry through [destination].
  */
-@Deprecated("V5 N01: Quant OS sections map to FotDestinations (surface quant-os#<tag>); the shell is replaced by groups in N02/N03.")
-enum class QuantDestination(val label: String, val tag: String) {
-    LIVE_CHART("Live Chart", "live_chart"),
-    AI_INTELLIGENCE("AI Intelligence", "ai_intelligence"),
-    BACKTEST_LAB("Backtest Lab", "backtest_lab"),
-    STRATEGY_LAB("Strategy Lab", "strategy_lab"),
-    TEMPLATE_STUDIO("Template Studio", "template_studio"),
-    LEARNING_CENTER("Learning Center", "learning_center"),
-    PAPER_TRADING("Paper Trading", "paper_trading"),
-    HISTORY_REPORTS("History & Reports", "history_reports"),
-    RESEARCH_DATA("Research & Data", "research_data"),
-    SETTINGS("Settings", "settings"),
+enum class QuantDestination(val label: String, val tag: String, val hub: FotNavGroup) {
+    AI_INTELLIGENCE("Command Center", "ai_intelligence", FotNavGroup.MASTER_AI),
+    SPECIALISTS("Specialists", "specialists", FotNavGroup.MASTER_AI),
+    RISK("Risk", "risk", FotNavGroup.MASTER_AI),
+    DISCOVERY("Discovery", "discovery", FotNavGroup.RESEARCH),
+    BACKTEST_LAB("Backtest Lab", "backtest_lab", FotNavGroup.RESEARCH),
+    STRATEGY_LAB("Strategy Lab", "strategy_lab", FotNavGroup.RESEARCH),
+    TEMPLATE_STUDIO("Template Studio", "template_studio", FotNavGroup.RESEARCH),
+    PAPER_TRADING("Paper Trading", "paper_trading", FotNavGroup.RESEARCH),
+    RESEARCH_DATA("Data", "research_data", FotNavGroup.RESEARCH),
+    KNOWLEDGE("Knowledge", "knowledge", FotNavGroup.MEMORY),
+    SAVED_RESEARCH("Saved Research", "saved_research", FotNavGroup.MEMORY),
+    HISTORY_REPORTS("History", "history_reports", FotNavGroup.MEMORY),
+    LEARNING_CENTER("Learning", "learning_center", FotNavGroup.MEMORY),
     ;
 
-    /** V5 N01: the target destination this section resolves to. */
     val destination: com.fot.core.model.FotDestination?
         get() = com.fot.core.model.FotDestinations.forQuantDestinationTag(tag)
-}
 
-/** The four coordinated modes. All modes share the same chart state through [TerminalController]. */
-enum class QuantMode(val label: String, val tag: String) {
-    FOCUS("Focus", "focus"),
-    WORKSPACE("Workspace", "workspace"),
-    RESEARCH("Research", "research"),
-    AI_COMMAND_CENTER("AI Command Center", "ai_command_center"),
+    /** The route of this section, for example `research/discovery`. */
+    val route: String get() = "${hub.key}/$tag"
+
+    companion object {
+        /** The section a route shows, or null when the route is no section of these screens. */
+        fun forRoute(route: String?): QuantDestination? = entries.firstOrNull { it.route == route }
+    }
 }
 
 /**
@@ -364,10 +363,13 @@ class AutonomousController(
         private set
     var message: String? by mutableStateOf(null)
         private set
-    var destination: QuantDestination by mutableStateOf(QuantDestination.LIVE_CHART)
+    var destination: QuantDestination by mutableStateOf(QuantDestination.AI_INTELLIGENCE)
         private set
-    var mode: QuantMode by mutableStateOf(QuantMode.WORKSPACE)
-        private set
+
+    /** The section that was open last on each screen, so that a screen opens where it was left. */
+    private val lastSections = mutableMapOf<FotNavGroup, QuantDestination>()
+
+    fun lastSection(hub: FotNavGroup): QuantDestination = lastSections[hub] ?: QuantDestination.entries.first { it.hub == hub }
     var selectedTemplateId: String by mutableStateOf(terminal.state.templateId)
         private set
     var latestBacktest: BacktestLabReport? by mutableStateOf(null)
@@ -473,7 +475,7 @@ class AutonomousController(
         return "$base Warning: $engineWarning$detail"
     }
 
-    // ------------------------------------------------------------------ navigation / modes
+    // ------------------------------------------------------------------ navigation
 
     /** Forces a recomposition after a background research action completes. */
     fun touch() {
@@ -491,39 +493,15 @@ class AutonomousController(
     fun openRunCard(runId: String): Boolean {
         if (p23Facade.runCards().none { it.runId == runId }) return false
         focusedRunCardId = runId
-        selectDestination(QuantDestination.RESEARCH_DATA)
+        selectDestination(QuantDestination.SAVED_RESEARCH)
         return true
     }
 
     fun selectDestination(next: QuantDestination) {
         publish {
             destination = next
+            lastSections[next.hub] = next
             if (next == QuantDestination.TEMPLATE_STUDIO) selectedTemplateId = terminal.state.templateId
-            revision++
-        }
-    }
-
-    fun selectMode(next: QuantMode) {
-        publish {
-            mode = next
-            when (next) {
-                QuantMode.FOCUS -> {
-                    terminal.setMode(ChartMode.FOCUS)
-                    destination = QuantDestination.LIVE_CHART
-                }
-                QuantMode.WORKSPACE -> {
-                    terminal.setMode(ChartMode.WORKSPACE)
-                    destination = QuantDestination.LIVE_CHART
-                }
-                QuantMode.RESEARCH -> {
-                    terminal.setMode(ChartMode.WORKSPACE)
-                    destination = QuantDestination.BACKTEST_LAB
-                }
-                QuantMode.AI_COMMAND_CENTER -> {
-                    terminal.setMode(ChartMode.WORKSPACE)
-                    destination = QuantDestination.AI_INTELLIGENCE
-                }
-            }
             revision++
         }
     }

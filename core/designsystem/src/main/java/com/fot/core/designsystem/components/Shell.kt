@@ -22,16 +22,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AccountTree
-import androidx.compose.material.icons.filled.Dashboard
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.Science
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.ShowChart
+import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
@@ -56,19 +52,15 @@ import com.fot.core.model.shell.FotNavGroup
 
 val FotNavGroup.icon: ImageVector
     get() = when (this) {
-        FotNavGroup.HOME -> Icons.Filled.Dashboard
-        FotNavGroup.TRADE -> Icons.Filled.ShowChart
-        FotNavGroup.INTELLIGENCE -> Icons.Filled.Psychology
+        FotNavGroup.CHART -> Icons.Filled.ShowChart
+        FotNavGroup.MASTER_AI -> Icons.Filled.Psychology
         FotNavGroup.RESEARCH -> Icons.Filled.Science
-        FotNavGroup.STRATEGY -> Icons.Filled.AccountTree
-        FotNavGroup.PORTFOLIO_RISK -> Icons.Filled.Shield
-        FotNavGroup.MORE -> Icons.Filled.MoreVert
+        FotNavGroup.MEMORY -> Icons.Filled.Storage
     }
 
 /**
  * Global top bar (prompt §6.1). Always shows the instrument line, the one provenance badge, the
- * Risk Engine state and the search entry; notifications and settings join on Medium and wider
- * (on Compact they live in More, and the notification count moves to the More slot).
+ * Risk Engine state, the search entry and the button of the Settings panel.
  * Items wrap onto a second line at large font scales instead of being clipped.
  */
 @OptIn(ExperimentalLayoutApi::class)
@@ -82,8 +74,6 @@ fun FotTopBar(
     modifier: Modifier = Modifier,
     provenanceDetail: String? = null,
     compact: Boolean = false,
-    notificationCount: String = "",
-    onNotifications: (() -> Unit)? = null,
     onSettings: (() -> Unit)? = null,
     // V5 N05: the active group's layout menu, shown before search (one icon; no extra chrome row).
     layoutMenu: (@Composable () -> Unit)? = null,
@@ -109,39 +99,19 @@ fun FotTopBar(
                     Modifier.clickable(role = Role.Button, onClickLabel = "Open Risk Management") { onRisk() }
                         .heightIn(min = t.layout.shellTopBarHeight).testTag("fot_shell_risk"),
                     contentAlignment = Alignment.Center,
-                ) { FotRiskStateChip(risk) }
+                ) {
+                    // Compact: the icon and the state only, so that all items fit on one line. The status bar spells it out.
+                    FotRiskStateChip(risk, label = if (compact) risk.label.removePrefix("RISK ") else null)
+                }
                 Spacer(Modifier.weight(1f))
                 layoutMenu?.invoke()
                 FotIconButton(Icons.Filled.Search, "Search commands and workspaces (Ctrl+K)", onSearch, tint = t.colors.textSecondary, testTag = "fot_top_bar_search")
-                if (!compact && onNotifications != null) {
-                    Box {
-                        FotIconButton(
-                            Icons.Filled.Notifications,
-                            if (notificationCount.isEmpty()) "Notifications" else "Notifications, $notificationCount new",
-                            onNotifications, tint = t.colors.textSecondary, testTag = "fot_top_bar_notifications",
-                        )
-                        if (notificationCount.isNotEmpty()) FotCountBadge(notificationCount, Modifier.align(Alignment.TopEnd))
-                    }
-                }
-                if (!compact && onSettings != null) {
+                if (onSettings != null) {
                     FotIconButton(Icons.Filled.Settings, "Settings", onSettings, tint = t.colors.textSecondary, testTag = "fot_top_bar_settings")
                 }
             }
         }
     }
-}
-
-/** Small count chip ("7", "99+") for icons and nav items. */
-@Composable
-fun FotCountBadge(text: String, modifier: Modifier = Modifier) {
-    val t = FotTheme.tokens
-    FotText(
-        text,
-        style = t.type.numericDense,
-        color = t.colors.onAccent,
-        maxLines = 1,
-        modifier = modifier.background(t.colors.accent, RoundedCornerShape(percent = 50)).padding(horizontal = t.space.space2).testTag("fot_count_badge"),
-    )
 }
 
 /**
@@ -182,14 +152,13 @@ fun FotGlobalStatusBar(
     }
 }
 
-/** Phone primary navigation: exactly the five slots of `05 §1.1`. */
+/** Phone primary navigation: the four main screens. */
 @Composable
 fun FotGroupBottomBar(
     items: List<FotNavGroup>,
     selected: FotNavGroup?,
     onSelect: (FotNavGroup) -> Unit,
     modifier: Modifier = Modifier,
-    moreCount: String = "",
 ) {
     val t = FotTheme.tokens
     Surface(modifier = modifier.fillMaxWidth().testTag("fot_bottom_bar"), color = t.colors.surface) {
@@ -200,7 +169,6 @@ fun FotGroupBottomBar(
                         item = item,
                         isSelected = item == selected,
                         onSelect = onSelect,
-                        count = if (item == FotNavGroup.MORE) moreCount else "",
                         modifier = Modifier.weight(1f).heightIn(min = t.layout.shellBottomBarHeight).testTag("bottom_nav_${item.key}"),
                     )
                 }
@@ -209,7 +177,7 @@ fun FotGroupBottomBar(
     }
 }
 
-/** Medium and wider primary navigation: the six groups, More, then the search entry. */
+/** Medium and wider primary navigation: the four main screens, then the search entry. */
 @Composable
 fun FotGroupNavRail(
     items: List<FotNavGroup>,
@@ -230,7 +198,6 @@ fun FotGroupNavRail(
                     item = item,
                     isSelected = item == selected,
                     onSelect = onSelect,
-                    count = "",
                     modifier = Modifier.fillMaxWidth().heightIn(min = t.layout.shellBottomBarHeight).testTag("rail_nav_${item.key}"),
                 )
             }
@@ -240,7 +207,7 @@ fun FotGroupNavRail(
 }
 
 @Composable
-private fun NavGroupItem(item: FotNavGroup, isSelected: Boolean, onSelect: (FotNavGroup) -> Unit, count: String, modifier: Modifier) {
+private fun NavGroupItem(item: FotNavGroup, isSelected: Boolean, onSelect: (FotNavGroup) -> Unit, modifier: Modifier) {
     val t = FotTheme.tokens
     val tint = if (isSelected) t.colors.accent else t.colors.textSecondary
     Column(
@@ -249,19 +216,16 @@ private fun NavGroupItem(item: FotNavGroup, isSelected: Boolean, onSelect: (FotN
             .semantics {
                 role = Role.Tab
                 selected = isSelected
-                contentDescription = "${item.label} tab${if (isSelected) ", selected" else ""}${if (count.isNotEmpty()) ", $count new notifications" else ""}"
+                contentDescription = "${item.label} tab${if (isSelected) ", selected" else ""}"
             },
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Box {
-            Box(
-                Modifier.background(if (isSelected) t.colors.accentSubtle else t.colors.surface, RoundedCornerShape(percent = 50))
-                    .padding(horizontal = t.space.space3, vertical = t.space.space1),
-                contentAlignment = Alignment.Center,
-            ) { Icon(item.icon, contentDescription = null, tint = tint, modifier = Modifier.size(t.space.space5 + t.space.space1)) }
-            if (count.isNotEmpty()) FotCountBadge(count, Modifier.align(Alignment.TopEnd))
-        }
+        Box(
+            Modifier.background(if (isSelected) t.colors.accentSubtle else t.colors.surface, RoundedCornerShape(percent = 50))
+                .padding(horizontal = t.space.space3, vertical = t.space.space1),
+            contentAlignment = Alignment.Center,
+        ) { Icon(item.icon, contentDescription = null, tint = tint, modifier = Modifier.size(t.space.space5 + t.space.space1)) }
         FotText(item.label, style = t.type.caption, color = tint, maxLines = 1)
     }
 }

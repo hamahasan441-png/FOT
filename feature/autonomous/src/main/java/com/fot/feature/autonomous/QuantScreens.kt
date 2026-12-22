@@ -8,7 +8,6 @@ import com.fot.core.designsystem.components.FotPanelSection
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -16,19 +15,16 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.fot.core.autonomous.ai.AiRoleOutput
-import com.fot.core.autonomous.evolution.LearningSection
 import com.fot.core.autonomous.evolution.PromotionState
 import com.fot.core.autonomous.execution.BacktestLabReport
 import com.fot.core.autonomous.execution.MetricsSnapshot
@@ -44,18 +40,13 @@ import com.fot.core.designsystem.components.FotBadge
 import com.fot.core.designsystem.components.FotButton
 import com.fot.core.designsystem.components.FotButtonSize
 import com.fot.core.designsystem.components.FotButtonVariant
-import com.fot.core.designsystem.components.FotCard
 import com.fot.core.designsystem.components.FotKeyValueRow
-import com.fot.core.designsystem.components.FotNoticeStrip
-import com.fot.core.designsystem.components.FotTag
 import com.fot.core.designsystem.components.FotTone
-import com.fot.core.designsystem.theme.JetBrainsMono
 import com.fot.core.designsystem.theme.FotTheme
 import com.fot.core.common.format.EnumLabels
 import com.fot.core.common.format.MissingValue
 import com.fot.core.common.format.PercentFormatter
 import com.fot.core.common.format.PriceFormatter
-import java.util.Locale
 
 // ---------------------------------------------------------------------------- shared helpers
 
@@ -121,14 +112,9 @@ internal fun AiIntelligenceDestination(controller: AutonomousController, runActi
     val colors = FotTheme.tokens.colors
     val report = controller.orchestrator.latestObservation
     val snapshot = controller.commandCenter()
-    val outputs = controller.orchestrator.latestRoleOutputs
-    val hypotheses = controller.orchestrator.hypothesisQueue()
-    val counts = controller.learningStore.counts()
-    val versions = controller.versionStore.all()
-    val cycle = controller.orchestrator.latestCycleOutcome
 
-    // V4 institutional views stay inside this existing destination; QuantDestination entries remain 10.
     V4IntelligenceSections(controller, runAction)
+    MasterTraderSection(controller, runAction)
 
     FotPanelSection( style = FotPanelStyle.CARD,
         title = "Market Observer",
@@ -160,6 +146,15 @@ internal fun AiIntelligenceDestination(controller: AutonomousController, runActi
             FotBulletList(snapshot.missingDataWarnings, color = colors.warning)
         }
     }
+}
+
+/** What the specialists and the bounded roles reported. */
+@Composable
+internal fun SpecialistsDestination(controller: AutonomousController) {
+    controller.revision
+    val outputs = controller.orchestrator.latestRoleOutputs
+
+    V4SpecialistSections(controller)
 
     FotPanelSection( style = FotPanelStyle.CARD,
         title = "23 Bounded AI Roles",
@@ -170,6 +165,14 @@ internal fun AiIntelligenceDestination(controller: AutonomousController, runActi
             outputs.forEach { output -> RoleOutputBody(output) }
         }
     }
+}
+
+/** The questions that wait for an experiment, and the result of each. */
+@Composable
+internal fun HypothesisQueueSection(controller: AutonomousController, runAction: (() -> Unit) -> Unit) {
+    controller.revision
+    val colors = FotTheme.tokens.colors
+    val hypotheses = controller.orchestrator.hypothesisQueue()
 
     FotPanelSection( style = FotPanelStyle.CARD,
         title = "Hypothesis Queue",
@@ -205,59 +208,6 @@ internal fun AiIntelligenceDestination(controller: AutonomousController, runActi
                 }
             }
         }
-    }
-
-    FotPanelSection( style = FotPanelStyle.CARD,
-        title = "Learning History",
-        subtitle = "Counts are computed from persisted learning records. No fabricated statistics.",) {
-        counts.forEach { (section, count) ->
-            FotKeyValueRow(section.label, count.toString())
-        }
-        val latest = controller.learningStore.allRecords().takeLast(4).reversed()
-        if (latest.isEmpty()) {
-            FotEmptyState(null, "No learning records yet. Run a hypothesis experiment or a continuous learning cycle.", compact = true)
-        } else {
-            latest.forEach { record ->
-                Text("${record.section.label}: ${record.title}", style = FotTheme.tokens.type.caption, color = colors.textPrimary)
-                Text(record.whatWasLearned, style = FotTheme.tokens.type.caption, color = colors.textSecondary)
-            }
-        }
-    }
-
-    FotPanelSection( style = FotPanelStyle.CARD,
-        title = "Strategy Evolution",
-        subtitle = "Immutable versions. The autonomous pipeline stops at PAPER_FORWARD_TESTED and never promotes.",) {
-        if (versions.isEmpty()) FotEmptyState(null, "No strategy versions yet. Run a continuous learning cycle in Strategy Lab.", compact = true)
-        versions.forEach { v ->
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(v.versionId, color = colors.textPrimary, style = FotTheme.tokens.type.caption, modifier = Modifier.weight(1f))
-                FotBadge(v.state.name, stateTone(v.state))
-            }
-        }
-        if (snapshot.awaitingHumanApprovalVersions.isNotEmpty()) {
-            Text("Awaiting human approval", color = colors.warning, style = FotTheme.tokens.type.caption, fontWeight = FontWeight.SemiBold)
-            FotBulletList(snapshot.awaitingHumanApprovalVersions)
-        }
-        if (snapshot.rejectedOrQuarantinedVersions.isNotEmpty()) {
-            Text("Rejected / quarantined", color = colors.negative, style = FotTheme.tokens.type.caption, fontWeight = FontWeight.SemiBold)
-            FotBulletList(snapshot.rejectedOrQuarantinedVersions)
-        }
-        if (snapshot.promotedVersions.isNotEmpty()) {
-            Text("Promoted by explicit human approval", color = colors.positive, style = FotTheme.tokens.type.caption, fontWeight = FontWeight.SemiBold)
-            FotBulletList(snapshot.promotedVersions)
-        }
-        cycle?.let {
-            Text("Latest cycle: ${it.cycleId} · ${it.outcome}", style = FotTheme.tokens.type.caption, color = colors.textSecondary)
-            Text(it.outcomeReason, style = FotTheme.tokens.type.caption, color = colors.textMuted)
-        }
-    }
-
-    FotPanelSection( style = FotPanelStyle.CARD,
-        title = "Risk & System Status",
-        subtitle = "Honest capability status. Nothing in this build can place a real order.",) {
-        snapshot.systemStatus.forEach { (key, value) -> FotKeyValueRow(key, value) }
-        Text("Limitations", color = colors.warning, style = FotTheme.tokens.type.caption, fontWeight = FontWeight.SemiBold)
-        FotBulletList(snapshot.limitations, color = colors.warning)
     }
 }
 
