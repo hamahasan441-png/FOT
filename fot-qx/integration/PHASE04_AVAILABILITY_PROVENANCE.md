@@ -80,7 +80,9 @@ module still compiles. No existing test needed a change.
   row order. CSV import and the catalog now store a per-row availability time, and catalog
   replay passes it to replay events (see
   [PHASE04_AVAILABILITY_COLUMN.md](PHASE04_AVAILABILITY_COLUMN.md)).
-- No holiday or exchange session calendar; no intraday break handling.
+- An explicit exchange calendar (sessions, holidays, early closes) was added for gap
+  detection later (see [PHASE04_EXCHANGE_CALENDAR.md](PHASE04_EXCHANGE_CALENDAR.md));
+  intraday break handling is still not covered.
 - A pure feed call policy exists for rate limits, reconnects and stale feeds (see
   [PHASE04_FEED_CALL_POLICY.md](PHASE04_FEED_CALL_POLICY.md)); no live adapter uses it yet.
 - Corporate-action adjustment status was added in a later increment (see

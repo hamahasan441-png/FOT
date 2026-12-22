@@ -8,6 +8,7 @@ import com.fot.core.p23.marketdata.CanonicalEventKind
 import com.fot.core.p23.marketdata.DataProvenance
 import com.fot.core.p23.marketdata.DataQualityState
 import com.fot.core.p23.marketdata.DataQualityValidator
+import com.fot.core.p23.marketdata.ExchangeCalendar
 import com.fot.core.p23.marketdata.MarketDataNormalizer
 import com.fot.core.p23.marketdata.MarketSessions
 import com.fot.core.p23.marketdata.SeriesQualityReport
@@ -50,6 +51,12 @@ data class CsvImportRequest(
     val sourceRevision: String? = null,
     /** Corporate-action treatment (Phase 04). Equity data must state ADJUSTED or UNADJUSTED. */
     val corporateActionAdjustment: CorporateActionAdjustment = CorporateActionAdjustment.UNKNOWN,
+    /**
+     * Explicit exchange session calendar for gap detection (Phase 04). When set, missing bars in
+     * holidays and non-trading hours are expected closures, not gaps. Null keeps the FX-only
+     * weekend rule. The calendar time zone must match [timezoneOfSession].
+     */
+    val sessionCalendar: ExchangeCalendar? = null,
 ) {
     companion object {
         const val DEFAULT_MAX_FILE_BYTES: Long = 2L * 1024 * 1024 * 1024
@@ -270,6 +277,10 @@ class CsvDatasetImporter(
                 if (!request.isSynthetic && (request.assetClass == AssetClass.EQUITY || request.instrumentType == InstrumentType.EQUITY) && request.corporateActionAdjustment == CorporateActionAdjustment.UNADJUSTED) {
                     add("Prices are unadjusted for corporate actions: a split or dividend can look like a price jump.")
                 }
+                val calendar = request.sessionCalendar
+                if (calendar != null && timeframe != null && !request.isSynthetic) {
+                    add("Session calendar '${calendar.id.take(60)}' applied: missing bars in holidays and non-trading hours are expected closures, not gaps (holiday source: ${calendar.holidaySource.take(60)}).")
+                }
             },
         )
 
@@ -311,6 +322,7 @@ class CsvDatasetImporter(
             instrumentType = request.instrumentType,
             sourceRevision = sourceRevision,
             corporateActionAdjustment = request.corporateActionAdjustment,
+            sessionCalendar = request.sessionCalendar?.info(),
         )
         return when (val outcome = catalog.register(manifest, table)) {
             is RegisterOutcome.Registered -> ImportResult.Success(outcome.manifest, deduplicated = false)
@@ -348,11 +360,17 @@ class CsvDatasetImporter(
     private fun qualityReport(table: RecordTable, timeframe: Timeframe?, request: CsvImportRequest, provenance: DataProvenance): SeriesQualityReport {
         val isSynthetic = request.isSynthetic
         if (timeframe != null) {
-            // Spot FX trades 24x5: missing bars inside the Friday-17:00 to Sunday-17:00 New York
-            // closure are reported as expected closures, not as data gaps. Futures and synthetic
-            // series keep the plain gap rule.
-            val expectedClosure: ((Long) -> Boolean)? =
-                if (!isSynthetic && request.assetClass == AssetClass.FX && request.instrumentType != InstrumentType.FUTURES) MarketSessions::isFxWeekendClosure else null
+            // An explicit exchange calendar (sessions, holidays, early closes) defines expected
+            // closures. Without one, spot FX trades 24x5: missing bars inside the Friday-17:00 to
+            // Sunday-17:00 New York closure are reported as expected closures, not as data gaps.
+            // Futures and synthetic series keep the plain gap rule when no calendar is given.
+            val calendar = request.sessionCalendar
+            val expectedClosure: ((Long) -> Boolean)? = when {
+                isSynthetic -> null
+                calendar != null -> calendar::isExpectedClosure
+                request.assetClass == AssetClass.FX && request.instrumentType != InstrumentType.FUTURES -> MarketSessions::isFxWeekendClosure
+                else -> null
+            }
             // Validate through the indexed reader: no List<Candle> is materialised for large imports.
             val report = DataQualityValidator.validateSeries(table.candleReader(), timeframe, nowMs = null, isSynthetic = isSynthetic, provenance = provenance, expectedClosure = expectedClosure)
             val conflicts = conflictingDuplicates(table)

@@ -33,6 +33,7 @@ import com.fot.core.designsystem.components.FotTone
 import com.fot.core.designsystem.theme.FotTheme
 import com.fot.core.model.AssetClass
 import com.fot.core.model.Timeframe
+import com.fot.core.p23.marketdata.catalog.CorporateActionAdjustment
 import com.fot.core.p23.marketdata.catalog.CsvImportRequest
 import com.fot.core.p23.marketdata.catalog.DatasetLicence
 import com.fot.core.p23.marketdata.catalog.DatasetVolumeSemantics
@@ -54,12 +55,17 @@ internal fun buildDatasetImportRequest(
     timeframe: Timeframe,
     instrumentType: InstrumentType,
     sourceRevision: String,
+    corporateActionAdjustment: CorporateActionAdjustment = CorporateActionAdjustment.UNKNOWN,
 ): CsvImportRequest {
     val symbol = instrument.trim().uppercase()
     val revision = sourceRevision.trim()
     return CsvImportRequest(
         instrument = symbol,
-        assetClass = if (symbol.contains("BTC") || symbol.contains("ETH")) AssetClass.CRYPTO else AssetClass.FX,
+        assetClass = when {
+            instrumentType == InstrumentType.EQUITY -> AssetClass.EQUITY
+            symbol.contains("BTC") || symbol.contains("ETH") -> AssetClass.CRYPTO
+            else -> AssetClass.FX
+        },
         venue = venue.trim(),
         source = source,
         licence = licence,
@@ -68,6 +74,7 @@ internal fun buildDatasetImportRequest(
         isSynthetic = isSynthetic,
         instrumentType = instrumentType,
         sourceRevision = revision.ifEmpty { null },
+        corporateActionAdjustment = corporateActionAdjustment,
     )
 }
 
@@ -87,6 +94,7 @@ internal fun DatasetImportSection(controller: AutonomousController, runAction: (
     var instrument by remember { mutableStateOf(controller.activeSeries().symbol) }
     var venue by remember { mutableStateOf("file") }
     var instrumentType by remember { mutableStateOf(InstrumentType.UNKNOWN) }
+    var corporateActionAdjustment by remember { mutableStateOf(CorporateActionAdjustment.UNKNOWN) }
     var sourceRevision by remember { mutableStateOf("") }
     var importing by remember { mutableStateOf(false) }
     val result = controller.lastDatasetImport
@@ -110,6 +118,7 @@ internal fun DatasetImportSection(controller: AutonomousController, runAction: (
             timeframe = timeframe,
             instrumentType = instrumentType,
             sourceRevision = sourceRevision,
+            corporateActionAdjustment = corporateActionAdjustment,
         )
         importing = true
         runAction { controller.importDataset({ resolver.openInputStream(uri) }, size, request) }
@@ -144,10 +153,23 @@ internal fun DatasetImportSection(controller: AutonomousController, runAction: (
                 }
             }
             if (instrumentType == InstrumentType.FUTURES) Text("Futures: declare the exchange venue (for a futures-exchange venue the guard requires FUTURES) and bar data for a contract, not spot. Exchange volume is allowed only for futures.", color = colors.textMuted, style = FotTheme.tokens.type.caption)
+            Text("Corporate-action adjustment", color = colors.textSecondary, style = FotTheme.tokens.type.caption)
+            QuantActionRow {
+                CorporateActionAdjustment.entries.forEach { a ->
+                    FotFilterChip(text = a.label, selected = corporateActionAdjustment == a, onClick = { corporateActionAdjustment = a }, testTag = "dataset_corporate_action_${a.name}")
+                }
+            }
+            if (corporateActionAdjustment == CorporateActionAdjustment.UNKNOWN && instrumentType == InstrumentType.EQUITY) Text("Equity data must state Adjusted prices or Unadjusted prices. The import is blocked until one is chosen.", color = colors.textMuted, style = FotTheme.tokens.type.caption)
             FotTextField(value = instrument, onValueChange = { instrument = it.take(24) }, label = "Instrument", modifier = Modifier.fillMaxWidth().testTag("dataset_instrument"))
             FotTextField(value = venue, onValueChange = { venue = it.take(40) }, label = "Venue", modifier = Modifier.fillMaxWidth().testTag("dataset_venue"))
             FotTextField(value = sourceRevision, onValueChange = { sourceRevision = it.take(128) }, label = "Source revision (optional)", modifier = Modifier.fillMaxWidth().testTag("dataset_source_revision"))
-            val ready = licence != null && synthetic != null && instrument.isNotBlank() && venue.isNotBlank() && !importing
+            val realTreatment = corporateActionAdjustment == CorporateActionAdjustment.ADJUSTED || corporateActionAdjustment == CorporateActionAdjustment.UNADJUSTED
+            val adjustmentOk = when {
+                synthetic == true -> !realTreatment
+                synthetic == false && instrumentType == InstrumentType.EQUITY -> realTreatment
+                else -> true
+            }
+            val ready = licence != null && synthetic != null && instrument.isNotBlank() && venue.isNotBlank() && adjustmentOk && !importing
             FotButton(
                 text = "Choose CSV file",
                 onClick = { launcher.launch(arrayOf("text/csv", "text/comma-separated-values", "text/plain", "application/octet-stream")) },
@@ -155,7 +177,15 @@ internal fun DatasetImportSection(controller: AutonomousController, runAction: (
                 size = FotButtonSize.SMALL,
                 testTag = "dataset_choose_file",
             )
-            if (!ready && !importing) Text("Enter an instrument and a venue, and choose a licence and a data kind first.", color = colors.textMuted, style = FotTheme.tokens.type.caption)
+            if (!ready && !importing) Text(
+                when {
+                    synthetic == true && !adjustmentOk -> "Synthetic data has no corporate actions: choose Not applicable or Adjustment status unknown."
+                    synthetic == false && instrumentType == InstrumentType.EQUITY && !adjustmentOk -> "Equity imports must state Adjusted prices or Unadjusted prices for corporate actions."
+                    else -> "Enter an instrument and a venue, and choose a licence and a data kind first."
+                },
+                color = colors.textMuted,
+                style = FotTheme.tokens.type.caption,
+            )
             if (importing) FotInlineLoading("Importing and checking quality…")
             when (result) {
                 null -> Unit
@@ -172,6 +202,7 @@ internal fun DatasetImportSection(controller: AutonomousController, runAction: (
                         FotKeyValueRow("Instrument / resolution", "${m.instrument} · ${m.resolution.label}")
                         FotKeyValueRow("Instrument type / venue", "${m.instrumentType.label} · ${m.venue}")
                         m.sourceRevision?.let { FotKeyValueRow("Source revision", it) }
+                        if (m.corporateActionAdjustment != CorporateActionAdjustment.UNKNOWN) FotKeyValueRow("Corporate actions", m.corporateActionAdjustment.label)
                         FotKeyValueRow("Records / rejected", "${m.recordCount} / ${m.rejectedRowCount}")
                         FotKeyValueRow("Quality", m.qualityReport.quality.label)
                         FotKeyValueRow("Volume", m.volumeSemantics.label)

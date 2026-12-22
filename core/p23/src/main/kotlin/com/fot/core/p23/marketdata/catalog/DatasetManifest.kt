@@ -83,6 +83,26 @@ data class SourceManifestInfo(
     val note: String = "Values copied from the ingestor manifest; the checksum covers the ingestor's normalized records and is not re-verified against this CSV.",
 )
 
+/** One session window in a recorded session calendar (minutes from exchange-local midnight). */
+@Serializable
+data class SessionWindowInfo(val openMinute: Int, val closeMinute: Int)
+
+/** An early-close day recorded with a dataset's session calendar (`date` is ISO-8601 local date). */
+@Serializable
+data class SessionCalendarEarlyClose(val date: String, val sessions: List<SessionWindowInfo>)
+
+/** Summary of the explicit exchange calendar that shaped a dataset's gap report (Phase 04). */
+@Serializable
+data class SessionCalendarInfo(
+    val id: String,
+    val timeZone: String,
+    val sessions: List<SessionWindowInfo>,
+    val tradingDays: List<String>,
+    val holidaySource: String,
+    val holidays: List<String> = emptyList(),
+    val earlyCloses: List<SessionCalendarEarlyClose> = emptyList(),
+)
+
 /**
  * Immutable record of one imported dataset (V5 H01, `07 §2.1`). Content-addressed: the same
  * normalized records for the same instrument and resolution always get the same [datasetId].
@@ -119,6 +139,8 @@ data class DatasetManifest(
     val sourceRevision: String? = null,
     /** Corporate-action treatment of the prices (Phase 04); additive field with a default. */
     val corporateActionAdjustment: CorporateActionAdjustment = CorporateActionAdjustment.UNKNOWN,
+    /** Explicit exchange session calendar used for gap detection, or null when none was applied. */
+    val sessionCalendar: SessionCalendarInfo? = null,
 ) {
     /** Visible flag for datasets whose licence is unknown (findings are capped at tier 4 by R03). */
     val licenceWarning: String?

@@ -23,6 +23,8 @@ object DatasetSemanticsGuard {
     const val SYNTHETIC_VOLUME_ON_REAL_DATA = "SYNTHETIC_VOLUME_ON_REAL_DATA"
     const val SYNTHETIC_CORPORATE_ACTION_STATUS = "SYNTHETIC_CORPORATE_ACTION_STATUS"
     const val CORPORATE_ACTION_STATUS_REQUIRED = "CORPORATE_ACTION_STATUS_REQUIRED"
+    const val CALENDAR_TIMEZONE_MISMATCH = "CALENDAR_TIMEZONE_MISMATCH"
+    const val SYNTHETIC_SESSION_CALENDAR = "SYNTHETIC_SESSION_CALENDAR"
 
     /**
      * Venue names (or first tokens of a venue name, for example "CME Globex") that are futures
@@ -80,6 +82,18 @@ object DatasetSemanticsGuard {
                 CORPORATE_ACTION_STATUS_REQUIRED,
                 "Equity datasets must declare corporateActionAdjustment = ADJUSTED or UNADJUSTED; UNKNOWN and NOT_APPLICABLE are not accepted.",
             )
+        }
+        request.sessionCalendar?.let { calendar ->
+            if (request.isSynthetic) {
+                return Check.Rejected(SYNTHETIC_SESSION_CALENDAR, "Synthetic data has no exchange session; a session calendar applies to real data only.")
+            }
+            val declared = runCatching { ZoneId.of(request.timezoneOfSession.trim()) }.getOrNull()
+            if (declared == null || declared.normalized() != calendar.timeZone.normalized()) {
+                return Check.Rejected(
+                    CALENDAR_TIMEZONE_MISMATCH,
+                    "sessionCalendar time zone '${calendar.timeZone.id}' must match timezoneOfSession '${request.timezoneOfSession}'. Declare the exchange time zone.",
+                )
+            }
         }
         val spotLike = request.assetClass == AssetClass.FX || request.assetClass == AssetClass.METAL
         if (spotLike && request.instrumentType != InstrumentType.FUTURES && request.volumeSemantics == DatasetVolumeSemantics.EXCHANGE) {

@@ -53,9 +53,13 @@ Commands and results in this workspace:
 - Replay events and `ReplayIdentity` gained availability time and source revision in a later
   increment (see [PHASE04_REPLAY_AVAILABILITY.md](PHASE04_REPLAY_AVAILABILITY.md)); no UI
   control for them yet.
-- No holiday or exchange session calendar; no intraday break handling.
+- An explicit exchange calendar (sessions, holidays, early closes) was added for gap
+  detection later (see [PHASE04_EXCHANGE_CALENDAR.md](PHASE04_EXCHANGE_CALENDAR.md));
+  intraday break handling is still not covered. The screen also gained a corporate-action
+  status field later (see [PHASE04_CORPORATE_ACTIONS.md](PHASE04_CORPORATE_ACTIONS.md)).
 - A pure feed call policy exists for rate limits, reconnects and stale feeds (see
   [PHASE04_FEED_CALL_POLICY.md](PHASE04_FEED_CALL_POLICY.md)); no live adapter uses it yet.
 - Corporate-action adjustment status was added in a later increment (see
-  [PHASE04_CORPORATE_ACTIONS.md](PHASE04_CORPORATE_ACTIONS.md)); the screen has no field for it.
+  [PHASE04_CORPORATE_ACTIONS.md](PHASE04_CORPORATE_ACTIONS.md)); the screen now has a field
+  for it and maps `EQUITY` to `AssetClass.EQUITY`.
 - No device or instrumentation test; the screen was not viewed.

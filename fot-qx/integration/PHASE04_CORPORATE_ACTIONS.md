@@ -66,8 +66,10 @@ Commands and results in this workspace:
 
 - No corporate-action adjustment calculation (split/dividend factors, ex-dates); the
   status is a declaration only.
-- No import screen field for the status; the screen imports as `FX` or `CRYPTO` only, so
-  it cannot import an equity dataset yet.
-- No holiday or exchange session calendar; no intraday break handling.
+- The import screen gained a corporate-action status field and the builder now sets
+  `AssetClass.EQUITY` for `InstrumentType.EQUITY` (not viewed on a device).
+- An explicit exchange calendar (sessions, holidays, early closes) was added for gap
+  detection (see [PHASE04_EXCHANGE_CALENDAR.md](PHASE04_EXCHANGE_CALENDAR.md)); intraday
+  break handling is still not covered.
 - No live adapter calls the feed call policy yet.
 - No device or instrumentation test.

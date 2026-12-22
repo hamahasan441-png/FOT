@@ -8,7 +8,8 @@ import java.time.ZoneId
  * Market session rules used for data-quality classification (Phase 04).
  *
  * Only rules that can be stated without a licensed exchange calendar are included. Holidays and
- * intraday broker rollover breaks are NOT covered; a gap inside normal trading hours stays a gap.
+ * intraday broker rollover breaks are NOT covered here; an explicit [ExchangeCalendar] with
+ * caller-supplied sessions, holidays and early closes can be passed to the importer instead.
  */
 object MarketSessions {
     const val FX_WEEKEND_CLOSURE_LABEL = "FX weekend closure (Fri 17:00 to Sun 17:00 America/New_York)"

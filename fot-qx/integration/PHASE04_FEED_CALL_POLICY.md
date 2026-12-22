@@ -63,7 +63,9 @@ Commands and results in this workspace:
 
 - `JForexAdapter` and the gateway providers do not call these policies yet; no live provider
   request, reconnect loop or streaming stale-feed handling exists.
-- No holiday or exchange session calendar; no intraday break handling.
+- An explicit exchange calendar (sessions, holidays, early closes) was added for gap
+  detection later (see [PHASE04_EXCHANGE_CALENDAR.md](PHASE04_EXCHANGE_CALENDAR.md));
+  intraday break handling is still not covered.
 - Corporate-action adjustment status was added in a later increment (see
   [PHASE04_CORPORATE_ACTIONS.md](PHASE04_CORPORATE_ACTIONS.md)).
 - No device or instrumentation test.

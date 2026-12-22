@@ -89,7 +89,9 @@ passes again. In the diff only IDs and hashes changed; the dataset fingerprint
 - The import screen gained venue, instrument type and source revision fields in a later
   increment (see [PHASE04_IMPORT_UI_FIELDS.md](PHASE04_IMPORT_UI_FIELDS.md)); it was not
   viewed on a device. There is still no automatic instrument-type guess.
-- No holiday calendar, exchange session hours or intraday break handling.
+- An explicit exchange calendar (sessions, holidays, early closes) was added for gap
+  detection later (see [PHASE04_EXCHANGE_CALENDAR.md](PHASE04_EXCHANGE_CALENDAR.md)); no
+  holiday list is bundled and intraday break handling is still not covered.
 - A pure feed call policy exists for rate limits, reconnects and stale feeds (see
   [PHASE04_FEED_CALL_POLICY.md](PHASE04_FEED_CALL_POLICY.md)); no live or streaming adapter
   uses it yet.

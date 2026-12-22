@@ -64,7 +64,9 @@ Commands and results in this workspace:
   in a later increment (see [PHASE04_AVAILABILITY_COLUMN.md](PHASE04_AVAILABILITY_COLUMN.md)).
   Rows without a value still have `availableAtMs = null`.
 - No UI control to set `asOfMs` or to show replay identity metadata.
-- No holiday or exchange session calendar; no intraday break handling.
+- An explicit exchange calendar (sessions, holidays, early closes) was added for gap
+  detection later (see [PHASE04_EXCHANGE_CALENDAR.md](PHASE04_EXCHANGE_CALENDAR.md));
+  intraday break handling is still not covered.
 - A pure feed call policy exists for rate limits, reconnects and stale feeds (see
   [PHASE04_FEED_CALL_POLICY.md](PHASE04_FEED_CALL_POLICY.md)); no live adapter uses it yet.
 - Corporate-action adjustment status was added in a later increment (see

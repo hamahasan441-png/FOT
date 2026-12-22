@@ -2,6 +2,7 @@ package com.fot.feature.autonomous
 
 import com.fot.core.model.AssetClass
 import com.fot.core.model.Timeframe
+import com.fot.core.p23.marketdata.catalog.CorporateActionAdjustment
 import com.fot.core.p23.marketdata.catalog.CsvImportRequest
 import com.fot.core.p23.marketdata.catalog.DatasetLicence
 import com.fot.core.p23.marketdata.catalog.DatasetSemanticsGuard
@@ -22,6 +23,7 @@ class DatasetImportRequestTest {
         timeframe: Timeframe = Timeframe.M15,
         instrumentType: InstrumentType = InstrumentType.FUTURES,
         sourceRevision: String = "",
+        corporateActionAdjustment: CorporateActionAdjustment = CorporateActionAdjustment.UNKNOWN,
     ) = buildDatasetImportRequest(
         instrument = instrument,
         venue = venue,
@@ -32,6 +34,7 @@ class DatasetImportRequestTest {
         timeframe = timeframe,
         instrumentType = instrumentType,
         sourceRevision = sourceRevision,
+        corporateActionAdjustment = corporateActionAdjustment,
     )
 
     @Test
@@ -62,6 +65,33 @@ class DatasetImportRequestTest {
         assertEquals(DatasetVolumeSemantics.SYNTHETIC, r.volumeSemantics)
         assertEquals(InstrumentType.UNKNOWN, r.instrumentType)
         assertEquals(DatasetSemanticsGuard.Check.Ok, DatasetSemanticsGuard.validateRequest(r))
+    }
+
+    @Test
+    fun equityTypeSetsEquityAssetClassAndRequiresExplicitAdjustment() {
+        val missing = request(instrument = " aapl ", venue = "file", instrumentType = InstrumentType.EQUITY)
+        assertEquals("AAPL", missing.instrument)
+        assertEquals(AssetClass.EQUITY, missing.assetClass)
+        assertEquals(InstrumentType.EQUITY, missing.instrumentType)
+        assertEquals(CorporateActionAdjustment.UNKNOWN, missing.corporateActionAdjustment)
+        assertEquals(
+            DatasetSemanticsGuard.CORPORATE_ACTION_STATUS_REQUIRED,
+            (DatasetSemanticsGuard.validateRequest(missing) as DatasetSemanticsGuard.Check.Rejected).code,
+        )
+        for (status in listOf(CorporateActionAdjustment.ADJUSTED, CorporateActionAdjustment.UNADJUSTED)) {
+            val r = request(instrument = "AAPL", venue = "file", instrumentType = InstrumentType.EQUITY, corporateActionAdjustment = status)
+            assertEquals(status, r.corporateActionAdjustment)
+            assertEquals(AssetClass.EQUITY, r.assetClass)
+            assertEquals(DatasetSemanticsGuard.Check.Ok, DatasetSemanticsGuard.validateRequest(r))
+        }
+        // Synthetic data cannot claim a real corporate-action treatment.
+        val syntheticAdjusted = request(instrument = "AAPL", venue = "file", isSynthetic = true, instrumentType = InstrumentType.EQUITY, corporateActionAdjustment = CorporateActionAdjustment.ADJUSTED)
+        assertEquals(
+            DatasetSemanticsGuard.SYNTHETIC_CORPORATE_ACTION_STATUS,
+            (DatasetSemanticsGuard.validateRequest(syntheticAdjusted) as DatasetSemanticsGuard.Check.Rejected).code,
+        )
+        val syntheticNotApplicable = request(instrument = "AAPL", venue = "file", isSynthetic = true, instrumentType = InstrumentType.EQUITY, corporateActionAdjustment = CorporateActionAdjustment.NOT_APPLICABLE)
+        assertEquals(DatasetSemanticsGuard.Check.Ok, DatasetSemanticsGuard.validateRequest(syntheticNotApplicable))
     }
 
     @Test

@@ -70,7 +70,9 @@ Commands and results in this workspace:
   stale-feed freshness exists (see [PHASE04_FEED_CALL_POLICY.md](PHASE04_FEED_CALL_POLICY.md)),
   but no live or streaming adapter calls it yet.
 - No import screen field for availability (CSV column only).
-- No holiday or exchange session calendar; no intraday break handling.
+- An explicit exchange calendar (sessions, holidays, early closes) was added for gap
+  detection later (see [PHASE04_EXCHANGE_CALENDAR.md](PHASE04_EXCHANGE_CALENDAR.md));
+  intraday break handling is still not covered.
 - Corporate-action adjustment status was added in a later increment (see
   [PHASE04_CORPORATE_ACTIONS.md](PHASE04_CORPORATE_ACTIONS.md)); there is no UI field for it yet.
 - No device or instrumentation test.
