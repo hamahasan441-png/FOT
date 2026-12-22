@@ -10,6 +10,7 @@ import hashlib
 import io
 import json
 import os
+import re
 import tempfile
 from dataclasses import dataclass, field, asdict
 from pathlib import Path
@@ -64,6 +65,7 @@ class ChunkResult:
     error: str | None = None
     first_event_ms: int | None = None
     last_event_ms: int | None = None
+    expected_sha256: str | None = None  # Preserve the pin across failed source reloads.
 
 
 @dataclass
@@ -100,18 +102,22 @@ class IngestManifest:
         return asdict(self)
 
 
-def atomic_write_text(path: Path, text: str) -> None:
+def atomic_write_bytes(path: Path, data: bytes) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp_name = tempfile.mkstemp(dir=str(path.parent), prefix=path.name + ".tmp-")
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            fh.write(text)
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(data)
             fh.flush()
             os.fsync(fh.fileno())
         os.replace(tmp_name, path)
     finally:
         if os.path.exists(tmp_name):
             os.unlink(tmp_name)
+
+
+def atomic_write_text(path: Path, text: str) -> None:
+    atomic_write_bytes(path, text.encode("utf-8"))
 
 
 def atomic_write_json(path: Path, payload: dict) -> None:
@@ -178,7 +184,6 @@ def analyze_quality(records: list[dict], timeframe_ms: int | None, expected_star
     issues: list[str] = []
     gaps: list[dict] = []
     duplicates = 0
-    out_of_order = 0
     invalid = 0
     timestamps: list[int] = []
     for rec in records:
@@ -198,12 +203,13 @@ def analyze_quality(records: list[dict], timeframe_ms: int | None, expected_star
                 continue
         timestamps.append(ts)
     prev: int | None = None
+    out_of_order = sum(ts < timestamps[i - 1] for i, ts in enumerate(timestamps) if i)
+    if out_of_order:
+        timestamps.sort()  # Count actual gaps and duplicates even in a rejected input stream.
     for ts in timestamps:
         if prev is not None:
             if ts == prev:
                 duplicates += 1
-            elif ts < prev:
-                out_of_order += 1
             elif timeframe_ms and key == "open_time_ms":
                 delta = ts - prev
                 if delta > timeframe_ms and delta % timeframe_ms == 0 and prev % timeframe_ms == 0 and ts % timeframe_ms == 0:
@@ -293,18 +299,22 @@ def run_ingest(
     import time
 
     now_ms = clock_ms if clock_ms is not None else int(time.time() * 1000)
+    if not specs or len({spec.chunk_id for spec in specs}) != len(specs):
+        raise ValueError("Provide at least one chunk and use distinct chunk IDs")
     if len(specs) > MAX_CHUNKS:
         raise ValueError(f"Too many chunks ({len(specs)} > {MAX_CHUNKS})")
     # Resume from an existing manifest without overwriting completed work.
-    completed: dict[str, ChunkResult] = {}
+    previous_chunks: dict[str, ChunkResult] = {}
     if manifest_path.exists():
         try:
             previous = json.loads(manifest_path.read_text(encoding="utf-8"))
-            for c in previous.get("chunks", []):
-                if c.get("status") == "COMPLETED":
-                    completed[c["chunk_id"]] = ChunkResult(**c)
-        except Exception:
-            completed = {}
+            same_series = (previous.get("instrument"), previous.get("timeframe"), previous.get("price_scale")) == (
+                instrument, timeframe, price_scale
+            )
+            if same_series:
+                previous_chunks = {c["chunk_id"]: ChunkResult(**c) for c in previous.get("chunks", [])}
+        except (ValueError, KeyError, TypeError):
+            previous_chunks = {}
 
     has_network = any(s.source.startswith(("https://", "s3://")) for s in specs)
     license_status = "OFFLINE_NO_NETWORK"
@@ -322,17 +332,28 @@ def run_ingest(
 
     records: list[dict] = []
     results: list[ChunkResult] = []
-    chunk_checksums: list[str] = []
+    cache_dir = manifest_path.with_name(manifest_path.name + ".chunks")
     kind_timeframe_ms: int | None = None
     for spec in specs:
-        if spec.chunk_id in completed:
-            res = completed[spec.chunk_id]
-            results.append(res)
-            chunk_checksums.append(f"{spec.chunk_id}:{res.sha256}")
-            continue
+        previous_chunk = previous_chunks.get(spec.chunk_id)
+        expected = spec.expected_sha256
+        if previous_chunk and previous_chunk.source == spec.source:
+            previous_pin = previous_chunk.sha256 if previous_chunk.status == "COMPLETED" else previous_chunk.expected_sha256
+            expected = expected or previous_pin
         attempts = 0
         last_error: str | None = None
         data: bytes | None = None
+        from_cache = False
+        if expected and re.fullmatch(r"[a-f0-9]{64}", expected):
+            cached = cache_dir / expected
+            try:
+                with cached.open("rb") as stream:
+                    payload = stream.read(MAX_CHUNK_BYTES + 1)
+                if len(payload) <= MAX_CHUNK_BYTES and hashlib.sha256(payload).hexdigest() == expected:
+                    data = payload
+                    from_cache = True
+            except FileNotFoundError:
+                pass  # Legacy manifests and evicted cache entries reload from the source.
         loader = _source_loader(spec, source_dir, license_env)
         while attempts < max_attempts and data is None:
             attempts += 1
@@ -347,26 +368,29 @@ def run_ingest(
             except Exception as exc:  # bounded retries for transient errors
                 last_error = f"{type(exc).__name__}: {exc}"
         if data is None:
-            results.append(ChunkResult(chunk_id=spec.chunk_id, source=spec.source, sha256="", bytes=0, rows=0, status="FAILED", attempts=attempts, error=last_error))
+            results.append(ChunkResult(chunk_id=spec.chunk_id, source=spec.source, sha256="", bytes=0, rows=0, status="FAILED", attempts=attempts, error=last_error, expected_sha256=expected))
             break
         sha = hashlib.sha256(data).hexdigest()
-        if spec.expected_sha256 and sha != spec.expected_sha256:
-            results.append(ChunkResult(chunk_id=spec.chunk_id, source=spec.source, sha256=sha, bytes=len(data), rows=0, status="FAILED", attempts=attempts, error="checksum mismatch"))
+        if expected and sha != expected:
+            results.append(ChunkResult(chunk_id=spec.chunk_id, source=spec.source, sha256=sha, bytes=len(data), rows=0, status="FAILED", attempts=attempts, error="checksum mismatch", expected_sha256=expected))
             break
         try:
             if spec.kind == "tick":
+                if spec.hour_start_ms is None or spec.hour_start_ms % 3_600_000 != 0:
+                    raise Bi5Error("Tick normalization requires a UTC hour-start epoch in milliseconds")
                 parsed = ticks_to_records(decode_ticks(data, price_scale, hour_start_ms=spec.hour_start_ms))
             else:
                 candles = decode_candles(data, price_scale)
                 parsed = candles_to_records(candles)
         except Bi5Error as exc:
-            results.append(ChunkResult(chunk_id=spec.chunk_id, source=spec.source, sha256=sha, bytes=len(data), rows=0, status="FAILED", attempts=attempts, error=f"corrupt BI5: {exc}"))
+            results.append(ChunkResult(chunk_id=spec.chunk_id, source=spec.source, sha256=sha, bytes=len(data), rows=0, status="FAILED", attempts=attempts, error=f"corrupt BI5: {exc}", expected_sha256=expected))
             break
         first_ms = parsed[0]["event_time_ms"] if spec.kind == "tick" and parsed else parsed[0]["open_time_ms"] if parsed else None
         last_ms = parsed[-1]["event_time_ms"] if spec.kind == "tick" and parsed else parsed[-1]["open_time_ms"] if parsed else None
         res = ChunkResult(chunk_id=spec.chunk_id, source=spec.source, sha256=sha, bytes=len(data), rows=len(parsed), status="COMPLETED", attempts=attempts, first_event_ms=first_ms, last_event_ms=last_ms)
         results.append(res)
-        chunk_checksums.append(f"{spec.chunk_id}:{sha}")
+        if not from_cache:
+            atomic_write_bytes(cache_dir / sha, data)
         records.extend(parsed)
 
     if timeframe.endswith("m"):
@@ -396,7 +420,7 @@ def run_ingest(
 
     # Duplicate and ordering diagnostics on the merged stream (no silent removal).
     sorted_records = sorted(records, key=lambda r: r.get("open_time_ms", r.get("event_time_ms", 0)))
-    quality = analyze_quality(sorted_records, kind_timeframe_ms if any("open_time_ms" in r for r in sorted_records) else None)
+    quality = analyze_quality(records, kind_timeframe_ms if any("open_time_ms" in r for r in records) else None)
     rows_checksum = _stable_checksum(sorted_records)
     output_notes: list[str] = []
     if normalized_output_path is not None:

@@ -6,6 +6,13 @@ Offline-first BI5 decoder and chunked ingestion pipeline. Standard library only 
 - `ingestor.py`: chunk specs, bounded retries, resume from manifest, SHA-256 checksums, atomic JSON and CSV normalized outputs, optional Parquet output when `pyarrow` is installed (otherwise manifest note `NOT_CONFIGURED`, JSON/CSV remain available), UTC normalization, data-quality manifest (gaps, duplicates, out-of-order, invalid rows).
 - Network sources (`https://`, `s3://`) are hard-gated by `FOT_DUKASCOPY_LICENSE_CONFIRMED=YES` after written license confirmation. No undocumented endpoints are scraped.
 
+A completed chunk is replayed from verified BI5 bytes stored beside its manifest in
+`<manifest>.chunks/`. Keep that directory with the manifest for offline resume. If a
+checkpoint is missing or damaged, the original source must match the recorded checksum.
+The row count, quality report and exports cover the complete requested series on every run.
+For UTC-normalized ticks, pass the source hour as the fifth spec field, for example
+`--spec 'h1|local://ticks.bi5|tick||1699999200000'`.
+
 Run tests:
 
 ```

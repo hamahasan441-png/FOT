@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import datetime as _dt
 import lzma
+import math
 import struct
 from dataclasses import dataclass, asdict
 from typing import Iterable
@@ -67,7 +68,7 @@ def decode_ticks(data: bytes, price_scale: float = 100000.0, hour_start_ms: int 
     hour start via ``hour_start_ms`` to normalize timestamps to epoch milliseconds. Without an
     anchor the raw offset is kept and flagged through ``timestamp_is_offset`` in records.
     """
-    if price_scale <= 0:
+    if not math.isfinite(price_scale) or price_scale <= 0:
         raise Bi5Error("price_scale must be positive")
     if hour_start_ms is not None and hour_start_ms <= 0:
         raise Bi5Error("hour_start_ms must be a positive epoch-millisecond value")
@@ -77,9 +78,9 @@ def decode_ticks(data: bytes, price_scale: float = 100000.0, hour_start_ms: int 
     ticks: list[Tick] = []
     for offset in range(0, len(raw), TICK_SIZE):
         time_ms, ask_raw, bid_raw, ask_vol, bid_vol = TICK_STRUCT.unpack_from(raw, offset)
-        if time_ms < 0 or (hour_start_ms is None and time_ms <= 0) or ask_raw <= 0 or bid_raw <= 0:
+        if time_ms >= 3_600_000 or (hour_start_ms is None and time_ms <= 0) or ask_raw <= 0 or bid_raw <= 0:
             raise Bi5Error(f"Invalid tick value at record {offset // TICK_SIZE}")
-        if ask_vol != ask_vol or bid_vol != bid_vol or ask_vol < 0 or bid_vol < 0:
+        if not math.isfinite(ask_vol) or not math.isfinite(bid_vol) or ask_vol < 0 or bid_vol < 0:
             raise Bi5Error(f"Invalid tick volume at record {offset // TICK_SIZE}")
         ask = ask_raw / price_scale
         bid = bid_raw / price_scale
@@ -91,7 +92,7 @@ def decode_ticks(data: bytes, price_scale: float = 100000.0, hour_start_ms: int 
 
 
 def decode_candles(data: bytes, price_scale: float = 100000.0) -> list[Candle]:
-    if price_scale <= 0:
+    if not math.isfinite(price_scale) or price_scale <= 0:
         raise Bi5Error("price_scale must be positive")
     raw = _decompress(data)
     if len(raw) == 0 or len(raw) % CANDLE_SIZE != 0:
@@ -101,7 +102,7 @@ def decode_candles(data: bytes, price_scale: float = 100000.0) -> list[Candle]:
         time_s, open_raw, close_raw, low_raw, high_raw, volume = CANDLE_STRUCT.unpack_from(raw, offset)
         if time_s <= 0 or min(open_raw, close_raw, low_raw, high_raw) <= 0:
             raise Bi5Error(f"Invalid candle value at record {offset // CANDLE_SIZE}")
-        if not (volume == volume) or volume < 0:
+        if not math.isfinite(volume) or volume < 0:
             raise Bi5Error(f"Invalid candle volume at record {offset // CANDLE_SIZE}")
         o, c, l, h = (open_raw / price_scale, close_raw / price_scale, low_raw / price_scale, high_raw / price_scale)
         if h < max(o, c, l) or l > min(o, c, h):
