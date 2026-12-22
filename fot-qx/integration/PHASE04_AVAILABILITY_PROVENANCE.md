@@ -83,5 +83,6 @@ module still compiles. No existing test needed a change.
 - No holiday or exchange session calendar; no intraday break handling.
 - A pure feed call policy exists for rate limits, reconnects and stale feeds (see
   [PHASE04_FEED_CALL_POLICY.md](PHASE04_FEED_CALL_POLICY.md)); no live adapter uses it yet.
-- No corporate-action adjustment status on datasets.
+- Corporate-action adjustment status was added in a later increment (see
+  [PHASE04_CORPORATE_ACTIONS.md](PHASE04_CORPORATE_ACTIONS.md)).
 - No device or instrumentation test.

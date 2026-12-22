@@ -48,6 +48,8 @@ data class CsvImportRequest(
     val instrumentType: InstrumentType = InstrumentType.UNKNOWN,
     /** Source revision (file revision, upstream commit, export id); stored as provenance when valid. */
     val sourceRevision: String? = null,
+    /** Corporate-action treatment (Phase 04). Equity data must state ADJUSTED or UNADJUSTED. */
+    val corporateActionAdjustment: CorporateActionAdjustment = CorporateActionAdjustment.UNKNOWN,
 ) {
     companion object {
         const val DEFAULT_MAX_FILE_BYTES: Long = 2L * 1024 * 1024 * 1024
@@ -265,6 +267,9 @@ class CsvDatasetImporter(
                 if (ignored.isNotEmpty()) add("Ignored column(s): ${ignored.joinToString()}.")
                 if (hasOhlc && !hasVolume) add("Source has no usable volume: volume-based engines report UNAVAILABLE.")
                 if (sourceInfo?.status == "PARTIAL") add("Ingestor manifest status is PARTIAL: the source export was incomplete.")
+                if (!request.isSynthetic && (request.assetClass == AssetClass.EQUITY || request.instrumentType == InstrumentType.EQUITY) && request.corporateActionAdjustment == CorporateActionAdjustment.UNADJUSTED) {
+                    add("Prices are unadjusted for corporate actions: a split or dividend can look like a price jump.")
+                }
             },
         )
 
@@ -305,6 +310,7 @@ class CsvDatasetImporter(
             isSynthetic = request.isSynthetic,
             instrumentType = request.instrumentType,
             sourceRevision = sourceRevision,
+            corporateActionAdjustment = request.corporateActionAdjustment,
         )
         return when (val outcome = catalog.register(manifest, table)) {
             is RegisterOutcome.Registered -> ImportResult.Success(outcome.manifest, deduplicated = false)

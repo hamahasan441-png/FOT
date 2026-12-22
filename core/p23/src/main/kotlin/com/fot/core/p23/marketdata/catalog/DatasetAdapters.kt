@@ -98,6 +98,7 @@ object DatasetAdapters {
         append("Dataset ${manifest.datasetId} fingerprint ${manifest.fingerprint.take(20)}; source ${manifest.source}; licence ${manifest.licence.label}")
         if (manifest.licenceText.isNotBlank()) append(" (${manifest.licenceText.take(120)})")
         manifest.sourceRevision?.let { append("; source revision ${it.take(80)}") }
+        if (manifest.corporateActionAdjustment != CorporateActionAdjustment.UNKNOWN) append("; corporate actions: ${manifest.corporateActionAdjustment.label}")
         append("; volume ${manifest.volumeSemantics.label}; synthetic=${manifest.isSynthetic}.")
         manifest.licenceWarning?.let { append(" $it.") }
     }

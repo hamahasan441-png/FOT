@@ -104,5 +104,6 @@ has 4. The Android feature module still compiles against the updated `core:p23`.
   ([PHASE04_AVAILABILITY_PROVENANCE.md](PHASE04_AVAILABILITY_PROVENANCE.md)), import screen
   fields ([PHASE04_IMPORT_UI_FIELDS.md](PHASE04_IMPORT_UI_FIELDS.md)) and a pure feed call
   policy for rate limits and stale feeds ([PHASE04_FEED_CALL_POLICY.md](PHASE04_FEED_CALL_POLICY.md)).
-- Phase 04 still needs: holiday and exchange session calendars, connecting the feed policy
-  to live adapters, and corporate-action adjustment status.
+- Phase 04 still needs: holiday and exchange session calendars and connecting the feed
+  policy to live adapters. Corporate-action adjustment status was added in
+  [PHASE04_CORPORATE_ACTIONS.md](PHASE04_CORPORATE_ACTIONS.md).

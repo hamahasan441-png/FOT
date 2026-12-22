@@ -71,5 +71,6 @@ Commands and results in this workspace:
   but no live or streaming adapter calls it yet.
 - No import screen field for availability (CSV column only).
 - No holiday or exchange session calendar; no intraday break handling.
-- No corporate-action adjustment status on datasets.
+- Corporate-action adjustment status was added in a later increment (see
+  [PHASE04_CORPORATE_ACTIONS.md](PHASE04_CORPORATE_ACTIONS.md)); there is no UI field for it yet.
 - No device or instrumentation test.

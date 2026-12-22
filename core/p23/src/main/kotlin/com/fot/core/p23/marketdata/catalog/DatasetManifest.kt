@@ -27,6 +27,19 @@ enum class InstrumentType(val label: String) {
     UNKNOWN("Unknown"),
 }
 
+/**
+ * Corporate-action treatment of price data (Phase 04). Splits and dividends change the raw price;
+ * a backtest must know whether the series was adjusted. NOT_APPLICABLE means the instrument has no
+ * corporate actions (for example spot FX or crypto).
+ */
+@Serializable
+enum class CorporateActionAdjustment(val label: String) {
+    NOT_APPLICABLE("Not applicable (no corporate actions)"),
+    UNADJUSTED("Unadjusted prices"),
+    ADJUSTED("Adjusted prices"),
+    UNKNOWN("Adjustment status unknown"),
+}
+
 /** What a dataset's volume column means (`07 §2.1`). */
 @Serializable
 enum class DatasetVolumeSemantics(val label: String) {
@@ -104,6 +117,8 @@ data class DatasetManifest(
     val instrumentType: InstrumentType = InstrumentType.UNKNOWN,
     /** Source revision supplied by the owner (file revision, upstream commit, export id); null when unknown. */
     val sourceRevision: String? = null,
+    /** Corporate-action treatment of the prices (Phase 04); additive field with a default. */
+    val corporateActionAdjustment: CorporateActionAdjustment = CorporateActionAdjustment.UNKNOWN,
 ) {
     /** Visible flag for datasets whose licence is unknown (findings are capped at tier 4 by R03). */
     val licenceWarning: String?

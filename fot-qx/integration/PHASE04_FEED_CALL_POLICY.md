@@ -64,5 +64,6 @@ Commands and results in this workspace:
 - `JForexAdapter` and the gateway providers do not call these policies yet; no live provider
   request, reconnect loop or streaming stale-feed handling exists.
 - No holiday or exchange session calendar; no intraday break handling.
-- No corporate-action adjustment status on datasets.
+- Corporate-action adjustment status was added in a later increment (see
+  [PHASE04_CORPORATE_ACTIONS.md](PHASE04_CORPORATE_ACTIONS.md)).
 - No device or instrumentation test.

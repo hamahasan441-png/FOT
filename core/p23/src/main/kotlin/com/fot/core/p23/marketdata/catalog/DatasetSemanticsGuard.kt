@@ -21,6 +21,8 @@ object DatasetSemanticsGuard {
     const val SPOT_EXCHANGE_VOLUME = "SPOT_EXCHANGE_VOLUME"
     const val SYNTHETIC_EXCHANGE_VOLUME = "SYNTHETIC_EXCHANGE_VOLUME"
     const val SYNTHETIC_VOLUME_ON_REAL_DATA = "SYNTHETIC_VOLUME_ON_REAL_DATA"
+    const val SYNTHETIC_CORPORATE_ACTION_STATUS = "SYNTHETIC_CORPORATE_ACTION_STATUS"
+    const val CORPORATE_ACTION_STATUS_REQUIRED = "CORPORATE_ACTION_STATUS_REQUIRED"
 
     /**
      * Venue names (or first tokens of a venue name, for example "CME Globex") that are futures
@@ -67,6 +69,17 @@ object DatasetSemanticsGuard {
         }
         if (!request.isSynthetic && request.volumeSemantics == DatasetVolumeSemantics.SYNTHETIC) {
             return Check.Rejected(SYNTHETIC_VOLUME_ON_REAL_DATA, "A non-synthetic dataset cannot claim synthetic volume.")
+        }
+        val realTreatment = request.corporateActionAdjustment == CorporateActionAdjustment.ADJUSTED || request.corporateActionAdjustment == CorporateActionAdjustment.UNADJUSTED
+        if (request.isSynthetic && realTreatment) {
+            return Check.Rejected(SYNTHETIC_CORPORATE_ACTION_STATUS, "Synthetic data has no corporate actions; use NOT_APPLICABLE or UNKNOWN.")
+        }
+        val equityLike = request.assetClass == AssetClass.EQUITY || request.instrumentType == InstrumentType.EQUITY
+        if (!request.isSynthetic && equityLike && !realTreatment) {
+            return Check.Rejected(
+                CORPORATE_ACTION_STATUS_REQUIRED,
+                "Equity datasets must declare corporateActionAdjustment = ADJUSTED or UNADJUSTED; UNKNOWN and NOT_APPLICABLE are not accepted.",
+            )
         }
         val spotLike = request.assetClass == AssetClass.FX || request.assetClass == AssetClass.METAL
         if (spotLike && request.instrumentType != InstrumentType.FUTURES && request.volumeSemantics == DatasetVolumeSemantics.EXCHANGE) {
