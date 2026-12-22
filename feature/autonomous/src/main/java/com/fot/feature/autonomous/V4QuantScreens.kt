@@ -113,6 +113,7 @@ internal fun V4IntelligenceSections(controller: AutonomousController, runAction:
 
     Column(modifier = Modifier.fillMaxWidth().testTag("v4_intelligence_root"), verticalArrangement = Arrangement.spacedBy(2.dp)) {
 
+        MissionPanel(controller)
         var factorTest by remember { mutableStateOf<com.fot.core.p23.qx.QxFactorTest?>(null) }
         QxAnalysisPreviewPanel(controller) { factorTest = it }
         QxFrozenResearchPanel(controller, factorTest)

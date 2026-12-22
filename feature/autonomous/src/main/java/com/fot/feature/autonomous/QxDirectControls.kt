@@ -22,7 +22,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private fun ledger(context: Context) =
+internal fun qxBudgetLedger(context: Context) =
     QxBudgetLedger(File(context.noBackupFilesDir, "qx-direct-reservations.v1"))
 
 @Composable
@@ -42,7 +42,7 @@ internal fun QxDirectSettings() {
             var reserved by remember { mutableStateOf("Checking…") }
             LaunchedEffect(context) {
                 reserved = withContext(Dispatchers.IO) {
-                    ledger(context).total()?.toPlainString() ?: "Unavailable"
+                    qxBudgetLedger(context).total()?.toPlainString() ?: "Unavailable"
                 }
             }
             FotKeyValueRow("Cumulative reservations (USD)", reserved)
@@ -142,7 +142,7 @@ internal fun QxDirectResearch(controller: AutonomousController, selected: Datase
             choices = emptyList()
             quote = null
             session?.cancel()
-            val next = QxDirectSession(ledger(context)) { QxCredentialVault(context).read() }
+            val next = QxDirectSession(qxBudgetLedger(context)) { QxCredentialVault(context).read() }
             session = next
             val limit = cap
             val result = withContext(Dispatchers.IO) {

@@ -62,6 +62,10 @@ import com.fot.core.p23.ai.RemoteCallResult
 import com.fot.core.p23.marketdata.CrossProviderComparison
 import com.fot.core.p23.marketdata.LegacyMarketDataBridge
 import com.fot.core.p23.marketdata.RoutedResult
+import com.fot.core.p23.qx.mission.MissionBudget
+import com.fot.core.p23.qx.mission.MissionRunner
+import com.fot.core.p23.qx.mission.MissionStore
+import com.fot.core.p23.qx.mission.ResearchMission
 import com.fot.core.p23.marketdata.catalog.ChartDatasets
 import com.fot.core.p23.marketdata.live.BinanceSpotProvider
 import com.fot.core.p23.marketdata.live.LiveSeriesId
@@ -695,7 +699,7 @@ class AutonomousController(
     // QX uses the existing experiment, memory, strategy version and catalog stores.
     private val qxBridge by lazy { com.fot.core.p23.qx.QxResearchBridge(datasetResolver()) }
     private val qxPlanStore by lazy {
-        if (persist) com.fot.core.p23.qx.QxFrozenPlanStore(File(dir, "qx-frozen-plans"), qxBridge) else null
+        if (persist) com.fot.core.p23.qx.QxFrozenPlanStore(File(dir, "qx-frozen-plans"), qxBridge, missionStore::developmentLimit) else null
     }
     private val qxTrials by lazy {
         if (persist) com.fot.core.autonomous.stats.TrialRegistry(File(dir, "qx-trials/registry.jsonl")) else null
@@ -711,11 +715,100 @@ class AutonomousController(
         )
     }
 
-    internal fun directIdea(selection: DatasetSource.Catalog, model: String, goal: String): com.fot.core.p23.qx.QxDirectIdea? {
+    // ------------------------------------------------------------------ research missions
+
+    private val missionStore by lazy { MissionStore(File(dir, "qx-missions")) }
+    /** Set while a mission runs. One mission runs at a time, and leaving the screen does not stop it. */
+    private val missionToken = java.util.concurrent.atomic.AtomicReference<com.fot.core.p23.v4.OptimizationCancellation?>(null)
+    @Volatile private var missionModel: MissionModel? = null
+    private val missionRunner by lazy {
+        val catalog = datasetCatalog
+        val plans = qxPlanStore
+        if (catalog == null || plans == null) null else MissionRunner(missionStore, catalog, qxBridge, plans, experimentStore, p23Facade.memoryStore, qxTrials,
+            knowledge = p23Facade.knowledge::search,
+            runPlan = { id, token -> runQxFrozenPlan(id, com.fot.core.p23.v4.protocol.ProtocolRunOptions(cancellation = token)) },
+            propose = { m, range, goal ->
+                val direct = missionModel
+                if (m.budget.aiCapUsd.isEmpty() || direct == null) proposeQxDraft(range, m.model, goal, m.goal.text)
+                else directIdea(range, m.model, goal, m.goal.text)?.let { direct(it, m.budget.aiCapUsd) } ?: com.fot.core.p23.qx.QxDiscoveryResult.Blocked("The dataset cannot be used.")
+            })
+    }
+
+    var mission: ResearchMission? by mutableStateOf(null)
+        private set
+    var missions: List<ResearchMission> by mutableStateOf(emptyList())
+        private set
+    var missionRunning: Boolean by mutableStateOf(false)
+        private set
+
+    /** Reads the saved missions on another thread and shows the newest one that is not finished. */
+    fun loadMissions() {
+        if (!persist) return
+        worker.execute {
+            val all = missionStore.all()
+            publish {
+                missions = all.orEmpty()
+                if (all == null) message = "A saved research mission cannot be read. It may reserve data, so no new mission starts."
+                if (mission == null) mission = missions.firstOrNull { !it.state.finished }
+            }
+        }
+    }
+
+    fun showMission(id: String?) {
+        if (!missionRunning) mission = missions.firstOrNull { it.id == id }
+    }
+
+    /** Saves and starts a mission. Returns why it cannot start, or null. */
+    internal fun createMission(text: String, budget: MissionBudget, model: String, datasetId: String, ask: MissionModel): String? {
+        val runner = missionRunner ?: return "Research needs storage, which this session does not have."
+        return when (val made = runner.create(text, budget, model, datasetId)) {
+            is MissionRunner.Created.Refused -> made.reason
+            is MissionRunner.Created.Saved -> { mission = made.mission; continueMission(made.mission.id, ask); null }
+        }
+    }
+
+    internal fun continueMission(id: String, ask: MissionModel, acceptShorter: Boolean = false, datasetId: String = "") {
+        val runner = missionRunner ?: return
+        val token = com.fot.core.p23.v4.OptimizationCancellation()
+        if (!missionToken.compareAndSet(null, token)) return
+        missionModel = ask
+        missionRunning = true
+        kotlin.concurrent.thread(name = "fot-mission", isDaemon = true) {
+            val end = runCatching {
+                if (acceptShorter || datasetId.isNotEmpty()) runner.answer(id, acceptShorter, datasetId)
+                runner.run(id, token) { now -> publish { mission = now } }
+            }
+            missionToken.set(null)
+            val all = missionStore.all()
+            publish {
+                missionRunning = false
+                end.getOrNull()?.let { mission = it }
+                end.exceptionOrNull()?.let { message = "The mission stopped: ${it.message ?: it.javaClass.simpleName}" }
+                missions = all.orEmpty()
+                revision++
+            }
+            refreshChartDatasets()
+        }
+    }
+
+    /** The mission stops at the next safe point and can go on later. */
+    fun pauseMission() { missionToken.get()?.cancel() }
+
+    fun cancelMission(id: String) {
+        val runner = missionRunner ?: return
+        if (missionRunning) return
+        worker.execute {
+            val m = runCatching { runner.cancel(id) }.getOrNull()
+            val all = missionStore.all()
+            publish { if (m != null) mission = m; missions = all.orEmpty(); revision++ }
+        }
+    }
+
+    internal fun directIdea(selection: DatasetSource.Catalog, model: String, goal: String, topic: String = goal): com.fot.core.p23.qx.QxDirectIdea? {
         val manifest = datasetCatalog?.get(selection.datasetId) ?: return null
         val timeframe = manifest.resolution.timeframe ?: return null
         if (manifest.isSynthetic || manifest.licence.name == "UNKNOWN") return null
-        return com.fot.core.p23.qx.QxDirectIdea(selection.datasetId, manifest.instrument, timeframe, model, goal, knowledgeFor(selection, manifest, goal))
+        return com.fot.core.p23.qx.QxDirectIdea(selection.datasetId, manifest.instrument, timeframe, model, goal, knowledgeFor(selection, manifest, topic))
     }
 
     /** Background for a proposal: only what was known before the end of the data that the research may read. */
@@ -759,7 +852,8 @@ class AutonomousController(
     @Synchronized fun runQxBatch(id: String, token: com.fot.core.p23.v4.OptimizationCancellation): com.fot.core.p23.qx.QxBatchResult =
         (qxDiscoveryLoop?.run(id, token) ?: com.fot.core.p23.qx.QxBatchResult.Blocked("Persistent discovery storage unavailable.")).also { refreshChartDatasets() }
 
-    @Synchronized fun qxDevelopmentLimit(datasetId: String): Long? =
+    /** Not locked by a running test: the chart asks this too. */
+    fun qxDevelopmentLimit(datasetId: String): Long? =
         if (persist) qxPlanStore?.developmentLimit(datasetId) else Long.MAX_VALUE
 
     /** Compares the factors on this dataset and comparable ones, before every reserved holdout. */
@@ -790,9 +884,12 @@ class AutonomousController(
     @Synchronized fun freezeQxPlan(request: com.fot.core.p23.qx.QxResearchRequest): com.fot.core.p23.qx.QxPlanResult =
         (qxPlanStore?.freeze(request) ?: com.fot.core.p23.qx.QxPlanResult.Blocked("Persistent research storage is not available.")).also { refreshChartDatasets() }
 
-    @Synchronized fun runQxFrozenPlan(id: String, options: com.fot.core.p23.v4.protocol.ProtocolRunOptions): com.fot.core.p23.v4.protocol.ResearchDossier {
+    private val qxProtocolLock = Any()
+
+    /** One test at a time, whoever started it. */
+    fun runQxFrozenPlan(id: String, options: com.fot.core.p23.v4.protocol.ProtocolRunOptions): com.fot.core.p23.v4.protocol.ResearchDossier = synchronized(qxProtocolLock) {
         val store = checkNotNull(qxPlanStore) { "Persistent research storage is not available." }
-        return when (val restored = store.restore(id)) {
+        when (val restored = store.restore(id)) {
             is com.fot.core.p23.qx.QxPlanResult.Ready -> qxBridge.run(restored.prepared, qxProtocol, options)
             is com.fot.core.p23.qx.QxPlanResult.Blocked -> error(restored.reason)
             is com.fot.core.p23.qx.QxPlanResult.Saved -> error("Unexpected plan state.")

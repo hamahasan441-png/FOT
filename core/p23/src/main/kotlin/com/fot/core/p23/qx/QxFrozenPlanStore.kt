@@ -16,7 +16,12 @@ sealed interface QxPlanResult {
 }
 
 /** One file per spec hash, no replacement of prior plans. Re-preparation is mandatory on resume. */
-class QxFrozenPlanStore(private val directory: File, private val bridge: QxResearchBridge) {
+class QxFrozenPlanStore(
+    private val directory: File,
+    private val bridge: QxResearchBridge,
+    /** First time that something else reserves in a dataset, or null when that cannot be checked. */
+    private val otherLimit: (String) -> Long? = { Long.MAX_VALUE },
+) {
     private val idPattern = Regex("^[a-f0-9]{64}$")
     private fun store(id: String) = P23JsonStore(File(directory, "$id.json"), QxFrozenPlan.serializer())
     @Synchronized fun ids(): List<String> = directory.listFiles().orEmpty()
@@ -26,12 +31,23 @@ class QxFrozenPlanStore(private val directory: File, private val bridge: QxResea
     /** Earliest cutoff in this installation's immutable QX plans, scoped to the catalog ID.
      * Missing or recovered history must not silently expand the development window.
      */
-    @Synchronized fun developmentLimit(datasetId: String): Long? {
-        if (!directory.exists()) return Long.MAX_VALUE
+    fun developmentLimit(datasetId: String): Long? {
+        val other = otherLimit(datasetId) ?: return null
+        return ownLimit(datasetId)?.let { minOf(it, other) }
+    }
+
+    @Synchronized private fun ownLimit(datasetId: String): Long? {
+        val records = all() ?: return null
+        return records.filter { it.request.selection.datasetId == datasetId }.minOfOrNull { it.request.reservedFromMs } ?: Long.MAX_VALUE
+    }
+
+    /** Every plan, or null when one is missing, damaged or only an older copy. */
+    @Synchronized fun all(): List<QxFrozenPlan>? {
+        if (!directory.exists()) return emptyList()
         val files = directory.listFiles() ?: return null
         val quarantine = File(directory, "quarantine")
         if (quarantine.exists() && quarantine.listFiles()?.isEmpty() != true) return null
-        var limit = Long.MAX_VALUE
+        val records = ArrayList<QxFrozenPlan>()
         for (file in files) {
             if (!file.name.contains(".json")) continue
             val id = file.name.substringBefore(".json")
@@ -40,9 +56,9 @@ class QxFrozenPlanStore(private val directory: File, private val bridge: QxResea
             if (loaded !is StoreLoadResult.Loaded) return null
             val record = loaded.value
             if (loaded.recoveredFromBackup || record.specHash != id || record.request.reservedFromMs <= 0L) return null
-            if (record.request.selection.datasetId == datasetId) limit = minOf(limit, record.request.reservedFromMs)
+            records += record
         }
-        return limit
+        return records.sortedBy { it.specHash }
     }
 
     internal fun permits(request: QxResearchRequest): Boolean {

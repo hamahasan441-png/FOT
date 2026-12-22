@@ -1,0 +1,113 @@
+package com.fot.core.p23.qx.mission
+
+import com.fot.core.model.AssetClass
+import com.fot.core.model.InstrumentClassifier
+import com.fot.core.model.Timeframe
+import kotlinx.serialization.Serializable
+
+/** What a mission looks at. Every topic has its own studies and rules. */
+@Serializable
+enum class MissionTopic(val label: String) {
+    LEVELS("Support and resistance"), TREND("Trend"), REVERSION("Return to the mean"), FACTORS("Factors")
+}
+
+/** The instruction of the owner, as far as FOT can read it without a model. Nothing is guessed. */
+@Serializable
+data class ResearchGoal(
+    val text: String,
+    /** The name that the owner used, such as "gold", or empty. */
+    val market: String = "",
+    /** Symbols that mean this market. A longer symbol such as XAUUSD matches the beginning XAU. */
+    val symbols: List<String> = emptyList(),
+    val timeframe: Timeframe? = null,
+    /** Length of history in days, or null when the text names none. */
+    val days: Int? = null,
+    val topics: List<MissionTopic> = MissionTopic.entries,
+) {
+    fun matches(instrument: String): Boolean {
+        val name = plain(instrument.substringAfterLast(':'))
+        return symbols.any { s -> name == s || (name.startsWith(s) && InstrumentClassifier.classify(name) != AssetClass.UNKNOWN) }
+    }
+
+    companion object {
+        const val MAX_TEXT = 600
+        private val names: Map<String, List<String>> = buildMap {
+            listOf("gold", "زێڕ", "زێر", "ئاڵتوون").forEach { put(it, listOf("XAU", "GOLD")) }
+            listOf("silver", "زیو").forEach { put(it, listOf("XAG", "SILVER")) }
+            listOf("platinum", "پلاتین").forEach { put(it, listOf("XPT", "PLATINUM")) }
+            put("copper", listOf("XCU", "COPPER"))
+            listOf("bitcoin", "بیتکۆین").forEach { put(it, listOf("BTC", "XBT")) }
+            listOf("ethereum", "ئیسریۆم").forEach { put(it, listOf("ETH")) }
+        }
+        private val topicWords = mapOf(
+            MissionTopic.LEVELS to listOf("support", "resistance", "level", "s/r", "ئاست", "پشتگیری", "بەرگری"),
+            MissionTopic.TREND to listOf("trend", "momentum", "moving average", "ڕەوت", "ترێند"),
+            MissionTopic.REVERSION to listOf("reversion", "revert", "oversold", "overbought", "گەڕانەوە بۆ ناوەند"),
+            MissionTopic.FACTORS to listOf("factor", "formula", "alpha", "فاکتەر", "فۆرمول"),
+        )
+        private const val MINUTE = "(?:m|min|minutes?|خولەکی?)"
+        private const val HOUR = "(?:h|hours?|کاتژمێری?|سەعاتی?)"
+        private const val COUNT = "(\\d+|a|an|one|two|three|four|six|nine|twelve|last|past|یەک|دوو|سێ|چوار|شەش|نۆ|دوانزە)"
+        private val counts = mapOf("a" to 1, "an" to 1, "one" to 1, "last" to 1, "past" to 1, "two" to 2, "three" to 3, "four" to 4, "six" to 6, "nine" to 9, "twelve" to 12,
+            "یەک" to 1, "دوو" to 2, "سێ" to 3, "چوار" to 4, "شەش" to 6, "نۆ" to 9, "دوانزە" to 12)
+        private val units = listOf("(?:years?|ساڵی?)" to 365, "(?:months?|مانگی?)" to 30, "(?:weeks?|هەفتەی?)" to 7, "(?:days?|ڕۆژی?)" to 1)
+        private const val START = "(?<![\\p{L}\\p{N}])"
+        private const val END = "(?![\\p{L}\\p{N}])"
+
+        internal fun plain(symbol: String) = symbol.uppercase().filter { it.isLetterOrDigit() }
+
+        /** [known] are the instruments of the catalog: their exact names are understood too. */
+        fun parse(text: String, known: Collection<String> = emptyList()): ResearchGoal {
+            val clean = digits(text.trim())
+            val lower = clean.lowercase()
+            val (market, symbols) = market(clean, lower, known)
+            val topics = topicWords.filterValues { words -> words.any { it in lower } }.keys.toList()
+            return ResearchGoal(text.trim().take(MAX_TEXT), market, symbols, timeframe(lower), days(lower), topics.ifEmpty { MissionTopic.entries })
+        }
+
+        /** Arabic and Persian digits as 0–9. */
+        private fun digits(s: String) = s.map { c -> if (c.isDigit()) Character.digit(c, 10).digitToChar() else c }.joinToString("")
+
+        private fun market(text: String, lower: String, known: Collection<String>): Pair<String, List<String>> {
+            val tokens = Regex("[\\p{L}\\p{N}][\\p{L}\\p{N}/:._-]*").findAll(text).map { it.value.trimEnd('.', ':', '-', '_', '/') }.toList()
+            // An exact name comes first: "gold XAUUSD" means that symbol.
+            for (t in tokens) {
+                val name = plain(t.substringAfterLast(':'))
+                if (name.length >= 3 && (known.any { plain(it) == name } || (InstrumentClassifier.classify(t) != AssetClass.UNKNOWN && names.keys.none { it == t.lowercase() } &&
+                        // Short words of a sentence can be names of coins: near, link, dot.
+                        (name.length >= 6 || t == t.uppercase())))) return t to listOf(name)
+            }
+            val word = names.keys.mapNotNull { n -> Regex(START + Regex.escape(n) + if (n[0] < '\u0080') END else "").find(lower)?.let { n to it.range.first } }.minByOrNull { it.second }?.first ?: return "" to emptyList()
+            return word to names.getValue(word)
+        }
+
+        private fun timeframe(lower: String): Timeframe? {
+            fun of(minutes: Int) = Timeframe.entries.firstOrNull { it.minutes == minutes }
+            Regex("$START([mhd])(\\d{1,2})$END").find(lower)?.let { m ->
+                val n = m.groupValues[2].toInt()
+                of(when (m.groupValues[1]) { "m" -> n; "h" -> n * 60; else -> n * 1440 })?.let { return it }
+            }
+            Regex("$START(\\d{1,2})[ -]?$MINUTE$END").find(lower)?.let { m -> of(m.groupValues[1].toInt())?.let { return it } }
+            Regex("$START(\\d{1,2})[ -]?$HOUR$END").find(lower)?.let { m -> of(m.groupValues[1].toInt() * 60)?.let { return it } }
+            return when {
+                Regex("$START(?:hourly|1d|daily|ڕۆژانە)$END").find(lower) == null -> null
+                "hourly" in lower -> Timeframe.H1
+                else -> Timeframe.D1
+            }
+        }
+
+        private fun days(lower: String): Int? {
+            for ((unit, days) in units) {
+                Regex("$START$COUNT[ -]?$unit$END").find(lower)?.let { m ->
+                    val n = m.groupValues[1].let { it.toIntOrNull() ?: counts.getValue(it) }
+                    return (n.toLong() * days).takeIf { it in 1..3_650 }?.toInt()
+                }
+            }
+            return when {
+                Regex("${START}ساڵێک").find(lower) != null -> 365
+                Regex("${START}مانگێک").find(lower) != null -> 30
+                else -> null
+            }
+        }
+    }
+}
