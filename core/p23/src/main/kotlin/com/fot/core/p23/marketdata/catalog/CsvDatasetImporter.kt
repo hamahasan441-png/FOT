@@ -121,6 +121,7 @@ class CsvDatasetImporter(
         if (hasOhlc && request.timeframe == null) return ImportResult.Rejected("TIMEFRAME_REQUIRED", "A bar timeframe is required for OHLC files.")
         val volCol = index["volume"]
         val sideCol = index["side"]
+        val availCol = index["available"]
 
         val table = RecordTable()
         val rowErrors = ArrayList<RowError>()
@@ -208,10 +209,23 @@ class CsvDatasetImporter(
                     else -> { reject("INVALID_SIDE", "Side must be buy, sell or unknown."); continue }
                 }
             }
+            var availableAt: Long? = null
+            if (availCol != null) {
+                val rawAvail = f[availCol].trim().trim('"')
+                if (rawAvail.isNotEmpty()) {
+                    when (val parsed = parseTimestamp(rawAvail)) {
+                        is TsParse.Bad -> { reject("INVALID_AVAILABILITY", "Availability time is not epoch ms, epoch s or ISO-8601 with offset."); continue }
+                        is TsParse.Ok -> {
+                            if (parsed.epochMs < epochMs) { reject("AVAILABILITY_BEFORE_EVENT", "Availability time is earlier than the event time."); continue }
+                            availableAt = parsed.epochMs
+                        }
+                    }
+                }
+            }
             if (hasOhlc && vol == null) allVolume = false
             if (bid == null || ask == null) allQuotes = false
             if (side != "BUY" && side != "SELL") allSides = false
-            table.add(DatasetRecord(epochMs, o, h, l, c, vol, bid, ask, price, size, side))
+            table.add(DatasetRecord(epochMs, o, h, l, c, vol, bid, ask, price, size, side, availableAt))
         }
         if (dataRows == 0L) return ImportResult.Rejected("NO_DATA_ROWS", "The file has a header but no data rows.")
         if (table.size == 0) return ImportResult.Rejected("NO_VALID_ROWS", "No row passed validation ($rejected rejected).", rowErrors.toList())
@@ -566,6 +580,7 @@ class CsvDatasetImporter(
             "bid" to "bid", "ask" to "ask",
             "price" to "price", "size" to "size", "qty" to "size", "quantity" to "size",
             "side" to "side", "aggressor" to "side", "aggressor_side" to "side",
+            "available_at" to "available", "availableat" to "available", "availability" to "available",
         )
     }
 }

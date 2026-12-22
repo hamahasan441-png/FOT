@@ -140,6 +140,8 @@ data class DatasetRecord(
     val price: Double? = null,
     val size: Double? = null,
     val side: String? = null,
+    /** Earliest time the record could be known to a decision (Phase 04); null when the source gives none. */
+    val availableAtMs: Long? = null,
 ) {
     val hasOhlc: Boolean get() = open != null && high != null && low != null && close != null
 }

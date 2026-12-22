@@ -75,9 +75,11 @@ module still compiles. No existing test needed a change.
 - The import screen now sends `sourceRevision` and `instrumentType` (see
   [PHASE04_IMPORT_UI_FIELDS.md](PHASE04_IMPORT_UI_FIELDS.md)); it was not viewed on a device.
 - Replay events and `ReplayIdentity` gained availability time, `instrumentType` and
-  `sourceRevision` in a later increment (see
+  `sourceRevision` in later increments (see
   [PHASE04_REPLAY_AVAILABILITY.md](PHASE04_REPLAY_AVAILABILITY.md)). Catalog replay still uses
-  row order, and catalog events have no availability time.
+  row order. The CSV import and catalog can now store a per-row availability time (see
+  [PHASE04_AVAILABILITY_COLUMN.md](PHASE04_AVAILABILITY_COLUMN.md)); the catalog does not
+  parse an availability column yet.
 - No holiday or exchange session calendar; no intraday break handling.
 - No live adapter rate limits, reconnects or stale-feed policy.
 - No corporate-action adjustment status on datasets.

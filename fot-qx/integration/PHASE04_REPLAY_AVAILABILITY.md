@@ -60,8 +60,9 @@ Commands and results in this workspace:
 
 ## Remaining Phase 04 work
 
-- No availability-time column in CSV import or the catalog record file yet; replay events
-  from the catalog always have `availableAtMs = null`.
+- The CSV import and the catalog record file gained an optional availability-time column
+  in a later increment (see [PHASE04_AVAILABILITY_COLUMN.md](PHASE04_AVAILABILITY_COLUMN.md)).
+  Rows without a value still have `availableAtMs = null`.
 - No UI control to set `asOfMs` or to show replay identity metadata.
 - No holiday or exchange session calendar; no intraday break handling.
 - No live adapter rate limits, reconnects or stale-feed policy.

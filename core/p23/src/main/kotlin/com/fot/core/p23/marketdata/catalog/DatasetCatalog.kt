@@ -236,6 +236,8 @@ class FileDatasetCatalog(
                 }
                 sb.append(',')
                 records.sideAt(i)?.let { sb.append(it) }
+                sb.append(',')
+                records.availableAt(i)?.let { sb.append(it) }
                 sb.append('\n')
                 w.write(sb.toString())
             }
@@ -250,6 +252,7 @@ class FileDatasetCatalog(
         return DatasetRecord(
             timestampMs = p[0].toLong(), open = d(1), high = d(2), low = d(3), close = d(4), volume = d(5),
             bid = d(6), ask = d(7), price = d(8), size = d(9), side = p.getOrNull(10)?.takeIf { it.isNotEmpty() },
+            availableAtMs = p.getOrNull(11)?.takeIf { it.isNotEmpty() }?.toLongOrNull(),
         )
     }
 
@@ -257,7 +260,7 @@ class FileDatasetCatalog(
         const val LAYOUT_VERSION = "v1"
         const val MANIFEST_FILE = "manifest.json"
         const val RECORDS_FILE = "records.csv"
-        const val RECORDS_HEADER = "t,open,high,low,close,volume,bid,ask,price,size,side"
+        const val RECORDS_HEADER = "t,open,high,low,close,volume,bid,ask,price,size,side,available_at"
         private const val STAGING_PREFIX = ".staging-"
     }
 }

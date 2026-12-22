@@ -127,11 +127,11 @@ class CatalogEventSource private constructor(private val table: RecordTable, ove
         val price = table.value(index, RecordTable.PRICE)
         if (price != null) {
             val side = when (table.sideAt(index)) { "BUY" -> AggressorSide.BUY; "SELL" -> AggressorSide.SELL; "UNKNOWN" -> AggressorSide.UNKNOWN; else -> null }
-            return ReplayTrade(ts, index.toLong(), id, price, table.value(index, RecordTable.SIZE), side)
+            return ReplayTrade(ts, index.toLong(), id, price, table.value(index, RecordTable.SIZE), side, availableAtMs = table.availableAt(index))
         }
         val bid = table.value(index, RecordTable.BID)
         val ask = table.value(index, RecordTable.ASK)
-        if (bid != null && ask != null) return ReplayQuote(ts, index.toLong(), id, bid, ask)
+        if (bid != null && ask != null) return ReplayQuote(ts, index.toLong(), id, bid, ask, availableAtMs = table.availableAt(index))
         throw CorruptEventException(index, "Row $index is neither a trade (price) nor a quote (bid and ask).")
     }
 
