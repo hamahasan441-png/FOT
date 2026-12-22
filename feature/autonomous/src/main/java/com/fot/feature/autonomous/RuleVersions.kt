@@ -8,7 +8,6 @@ import com.fot.core.p23.qx.evolution.ForwardTest
 import com.fot.core.p23.qx.evolution.ForwardTestStore
 import com.fot.core.p23.qx.evolution.StrategyEvolution
 import com.fot.core.p23.qx.evolution.StrategyNode
-import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
 
 /** The tested rules of this phone, the versions that were made from them, and their tests on new bars. */
@@ -18,15 +17,13 @@ class RuleVersions internal constructor(private val controller: AutonomousContro
         private set
     var tests: List<ForwardTest> by mutableStateOf(emptyList())
         private set
+    private val job = ResearchJob(controller, "fot-rules")
     /** The plan or version that is worked on now. */
-    var working: String? by mutableStateOf(null)
-        private set
+    val working: String? get() = job.working
     /** What happened to a plan or version last. */
-    var note: Pair<String, String>? by mutableStateOf(null)
-        private set
+    val note: Pair<String, String>? get() = job.note
     var problem: String? by mutableStateOf(null)
         private set
-    private val asked = AtomicReference<Any?>(null)
 
     val versions: List<StrategyVersionRecord> get() = controller.versionStore.all().filter(StrategyEvolution::isRule)
 
@@ -55,32 +52,17 @@ class RuleVersions internal constructor(private val controller: AutonomousContro
 
     fun test(versionId: String) = work(versionId) { stop -> evolution!!.forwardTest(versionId, stop) }
 
-    private fun work(id: String, job: (() -> Boolean) -> StrategyEvolution.Result) {
-        if (working != null) return
-        note = when {
-            evolution == null -> id to "Research needs storage, which this session does not have."
-            // Both need the whole history in memory.
-            controller.missionRunning || controller.replays.working != null -> id to "Another research is running. Try again when it is finished or paused."
-            else -> null
-        }
-        if (note != null) return
-        val token = Any()
-        asked.set(token)
-        working = id
-        thread(name = "fot-rules", isDaemon = true) {
-            val got = runCatching { job { asked.get() !== token } }.getOrElse { StrategyEvolution.Result.Refused(it.message ?: it.javaClass.simpleName) }
+    private fun work(id: String, step: (() -> Boolean) -> StrategyEvolution.Result) {
+        if (evolution == null) return job.refuse(id, "Research needs storage, which this session does not have.")
+        job.run(id) { stop ->
+            val got = step(stop)
             read()
-            controller.publish {
-                working = null
-                note = id to when (got) {
-                    is StrategyEvolution.Result.Done -> got.text
-                    is StrategyEvolution.Result.Refused -> got.reason
-                }
-                controller.revision++
+            when (got) {
+                is StrategyEvolution.Result.Done -> got.text
+                is StrategyEvolution.Result.Refused -> got.reason
             }
         }
     }
 
-    /** Stops at the next safe point. A result that is already saved stays. */
-    fun stop() = asked.set(null)
+    fun stop() = job.stop()
 }

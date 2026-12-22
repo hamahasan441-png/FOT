@@ -13,7 +13,6 @@ import com.fot.core.p23.qx.mission.MissionBudget
 import com.fot.core.p23.qx.mission.TestPhone
 import com.fot.core.strategy.model.OwnerApproval
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -27,7 +26,7 @@ class StrategyEvolutionTest {
 
     private inner class Lab(val phone: TestPhone) {
         val versions = StrategyVersionStore(File(phone.dir, "versions.json")) { TestPhone.NOW }
-        val tests = ForwardTestStore(File(phone.dir, "forward"))
+        val tests = forwardTests(File(phone.dir, "forward"))
         val evolution = StrategyEvolution(versions, phone.plans, phone.bridge, phone.experiments, phone.missions, phone.memory, phone.catalog, tests) { TestPhone.NOW }
 
         fun admit(planId: String) = evolution.admit(planId).let { it as? StrategyEvolution.Result.Done ?: throw AssertionError("$it") }.version
@@ -143,15 +142,14 @@ class StrategyEvolutionTest {
 
     @Test fun aSavedTestCannotBeChangedOrLostUnnoticed() {
         val dir = tmp.newFolder()
-        val store = ForwardTestStore(dir)
+        val store = forwardTests(dir)
         val t = ForwardTest(strategyId = "s", versionId = "s@1", opponentId = "", look = 1, datasetId = "d", fingerprint = "f", fromMs = 1, toMs = 2, bars = 2, rMultiples = listOf(1.0), regimes = emptyMap(),
-            returnPct = 1.0, opponentPct = 0.0, holdPct = 0.0, mean = 0.5, low = 0.0, high = 1.0, difference = 0.5, differenceLow = 0.0, differenceHigh = 1.0, outcome = ForwardOutcome.UNDECIDED, reason = "", paper = PaperRun(1, 1.0, 0.0, 0, true, ""), atMs = 1).signed()
-        assertTrue(store.add(t))
-        assertFalse(store.add(t))
-        assertEquals(listOf(t), ForwardTestStore(dir).all())
+            returnPct = 1.0, opponentPct = 0.0, holdPct = 0.0, mean = 0.5, low = 0.0, high = 1.0, difference = 0.5, differenceLow = 0.0, differenceHigh = 1.0, outcome = ForwardOutcome.UNDECIDED, reason = "", paper = PaperRun(1, 1.0, 0.0, 0, true, ""), atMs = 1).let(store::add)!!
+        assertNull("written once", store.add(t))
+        assertEquals(listOf(t), forwardTests(dir).all())
         val file = File(dir, "${t.id}.json")
         file.writeText(file.readText().replace("UNDECIDED", "BETTER"))
-        assertNull(ForwardTestStore(dir).all())
+        assertNull(forwardTests(dir).all())
     }
 
     private companion object {

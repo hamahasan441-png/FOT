@@ -331,6 +331,7 @@ class AutonomousController(
     ).also { facade ->
         facade.toolBackend.currentSeries = { activeSeries() }
         // Tools run on their own thread; this must not take the lock of the controller.
+        facade.toolBackend.levelForecast = ::levelForecast
         facade.toolBackend.developmentLimit = { id -> if (persist) qxPlanStore?.developmentLimit(id) else Long.MAX_VALUE }
         facade.toolBackend.paperPositionSummary = {
             paperEngine?.summary()?.let { s ->
@@ -549,9 +550,30 @@ class AutonomousController(
     val rules: RuleVersions by lazy {
         val catalog = datasetCatalog
         val plans = qxPlanStore
-        val tests = com.fot.core.p23.qx.evolution.ForwardTestStore(File(dir, "forward-tests"))
+        val tests = com.fot.core.p23.qx.evolution.forwardTests(File(dir, "forward-tests"))
         RuleVersions(this, tests, if (catalog == null || plans == null) null else com.fot.core.p23.qx.evolution.StrategyEvolution(
             versionStore, plans, qxBridge, experimentStore, missionStore, p23Facade.memoryStore, catalog, tests, nowMs))
+    }
+
+    private val levelModels: com.fot.core.p23.qx.evolution.LevelModels? by lazy {
+        val catalog = datasetCatalog
+        val plans = qxPlanStore
+        if (catalog == null || plans == null) null else com.fot.core.p23.qx.evolution.LevelModels(File(dir, "level-models"), catalog, ::qxDevelopmentLimit,
+            com.fot.core.p23.qx.mission.SeenData(catalog, p23Facade.memoryStore, plans, missionStore)::until, p23Facade.memoryStore, nowMs)
+    }
+    val models: LevelModelVersions by lazy { LevelModelVersions(this, levelModels) }
+
+    /** What the level model in use says about [series], whose bars must be closed. */
+    internal fun levelForecast(series: MarketSeries): com.fot.core.p23.qx.evolution.LevelAnswer =
+        levelModels?.forecast(series) ?: com.fot.core.p23.qx.evolution.LevelAnswer.None("Level models need storage, which this session does not have.")
+
+    /** The research that has the history in memory now, or null. */
+    internal fun researchRunning(): String? = when {
+        missionRunning -> "A research mission is running."
+        replays.working != null -> "The trades of a rule are being computed."
+        rules.working != null -> "A rule is being tested."
+        models.working != null -> "A level model is being tested."
+        else -> null
     }
 
     /** What the bars of the chart are and where they come from. */
@@ -757,7 +779,7 @@ class AutonomousController(
                 val direct = missionModel
                 if (m.budget.aiCapUsd.isEmpty() || direct == null) proposeQxDraft(range, m.model, goal, m.goal.text)
                 else directIdea(range, m.model, goal, m.goal.text)?.let { direct(it, m.budget.aiCapUsd) } ?: com.fot.core.p23.qx.QxDiscoveryResult.Blocked("The dataset cannot be used.")
-            })
+            }, learn = { levelModels?.learn(it) })
     }
 
     var mission: ResearchMission? by mutableStateOf(null)
@@ -901,6 +923,7 @@ class AutonomousController(
         val result = research.run(datasetId)
         if (result is com.fot.core.p23.qx.QxLevelResearch.Result.Done) runCatching {
             research.remember(result, com.fot.core.p23.agent.knowledge.KnowledgeLedger(p23Facade.memoryStore), p23Facade.memoryStore)
+            levelModels?.learn(result)
         }
         return result
     }

@@ -2,11 +2,8 @@ package com.fot.core.p23.qx.evolution
 
 import com.fot.core.autonomous.stats.BlockBootstrap
 import com.fot.core.autonomous.stats.StatPolicy
-import com.fot.core.p23.common.Hashing
-import com.fot.core.p23.storage.P23JsonStore
-import com.fot.core.p23.storage.StoreLoadResult
+import com.fot.core.p23.quant.MarketChange
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.Json
 import java.io.File
 import java.util.Locale
 
@@ -20,8 +17,7 @@ data class PaperRun(val trades: Int, val returnPct: Double, val maxDrawdownPct: 
 /** One rule against another one on bars that no research had read. It is written once and never changed. */
 @Serializable
 data class ForwardTest(
-    /** Hash of everything else. */
-    val id: String = "",
+    override val id: String = "",
     val strategyId: String,
     val versionId: String,
     /** The approved version of that time, or empty for the simple trend rule. */
@@ -50,35 +46,19 @@ data class ForwardTest(
     val outcome: ForwardOutcome,
     val reason: String,
     val paper: PaperRun,
-    val atMs: Long,
-) {
+    override val atMs: Long,
+    /** The new bars against the bars that the rule was tested on. */
+    val market: List<MarketChange> = emptyList(),
+) : Sealed<ForwardTest> {
     val trades: Int get() = rMultiples.size
-
-    internal fun signed() = copy(id = hash())
-    internal fun hash() = Hashing.sha256(Json.encodeToString(serializer(), copy(id = "")))
+    override val order: Long get() = toMs
+    override fun withId(id: String) = copy(id = id)
 }
 
-/** One file for each test. */
-class ForwardTestStore(private val directory: File) {
-    private val idPattern = Regex("^[a-f0-9]{64}$")
-    private fun store(id: String) = P23JsonStore(File(directory, "$id.json"), ForwardTest.serializer())
+/** The forward tests of this phone. */
+typealias ForwardTestStore = SealedRecords<ForwardTest>
 
-    /** All tests in the order they were made, or null when one is missing, damaged or changed. */
-    @Synchronized fun all(): List<ForwardTest>? {
-        if (!directory.exists()) return emptyList()
-        if (File(directory, "quarantine").listFiles().orEmpty().isNotEmpty()) return null
-        val ids = (directory.listFiles() ?: return null).filter { it.isFile }.map { it.name.substringBefore(".json") }.filter(idPattern::matches).distinct()
-        return ids.map { id ->
-            val loaded = store(id).load() as? StoreLoadResult.Loaded ?: return null
-            loaded.value.takeIf { it.id == id && it.hash() == id } ?: return null
-        }.sortedWith(compareBy<ForwardTest> { it.atMs }.thenBy { it.look }.thenBy { it.id })
-    }
-
-    @Synchronized internal fun add(test: ForwardTest): Boolean {
-        check(test.id == test.hash())
-        return !store(test.id).file.exists() && store(test.id).save(test)
-    }
-}
+fun forwardTests(directory: File) = ForwardTestStore(directory, ForwardTest.serializer())
 
 /**
  * The verdict of a forward test. The same bars are looked at again when more are there, so every look may be

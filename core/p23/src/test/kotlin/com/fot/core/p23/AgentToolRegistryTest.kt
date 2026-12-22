@@ -30,16 +30,16 @@ class AgentToolRegistryTest {
     private val now = 1_797_292_900_000L
 
     @Test
-    fun catalog_has_28_typed_tools_nine_specialists_and_no_unrestricted_capability() {
+    fun catalog_has_29_typed_tools_nine_specialists_and_no_unrestricted_capability() {
         val tools = AgentToolCatalog.all
-        assertEquals(28, tools.size)
-        assertEquals(28, tools.map { it.name }.toSet().size)
+        assertEquals(29, tools.size)
+        assertEquals(29, tools.map { it.name }.toSet().size)
         val expected = listOf(
             "GetMarketSnapshot", "GetHistoricalCandles", "GetMarketStructure", "GetAvailableIndicators", "CalculateIndicator",
             "InspectLiquidity", "InspectVolatility", "CompareTimeframes", "InspectSpread", "GetOrderBook", "RunBacktest",
             "RunVectorBTResearch", "RunWalkForward", "RunReplay", "EvaluateHypothesis", "InspectPaperPosition", "RequestPaperEntry",
             "RequestPaperExit", "RequestPaperCancellation", "InspectRiskPolicy", "CompareTemplates", "ProposeChartLayer",
-            "ProposeTemplateDraft", "InspectLearningHistory", "FindFactors", "CalculateFactor", "SearchKnowledge", "StudyPriceLevels",
+            "ProposeTemplateDraft", "InspectLearningHistory", "FindFactors", "CalculateFactor", "SearchKnowledge", "StudyPriceLevels", "ForecastLevel",
         )
         assertEquals(expected.toSet(), tools.map { it.name }.toSet())
         assertTrue(tools.all { it.timeoutMs > 0 && it.resourceLimits.maxInputBytes > 0 && it.resourceLimits.maxBars > 0 && it.auditRequired })

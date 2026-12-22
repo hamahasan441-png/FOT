@@ -10,6 +10,7 @@ import com.fot.core.p23.qx.QxRoleResult
 import com.fot.core.p23.qx.QxRoleStatus
 import com.fot.core.p23.qx.QxSnapshotStudy
 import com.fot.core.p23.qx.QxSourceKind
+import com.fot.core.p23.qx.evolution.LevelAnswer
 import com.fot.core.p23.qx.mission.MissionBudget
 import com.fot.core.p23.qx.mission.MissionReport
 import com.fot.core.p23.qx.mission.MissionState
@@ -33,7 +34,8 @@ enum class ChatLanguage {
 
 /**
  * Writes answers from results that FOT calculated or stored. Every sentence with a value has its
- * evidence line. No model is involved, and nothing is said about what a price will do.
+ * evidence line. No language model is involved. A probability is told only when it comes from a model
+ * that the owner chose after it did better than chance on new bars.
  */
 class ChatAnswers(private val language: ChatLanguage) {
     class Draft(val text: String, val source: String = "", val evidence: List<ChatEvidence> = emptyList(), val warnings: List<String> = emptyList(), val actions: List<ChatAction> = emptyList(), val missionId: String = "")
@@ -42,7 +44,7 @@ class ChatAnswers(private val language: ChatLanguage) {
 
     // ------------------------------------------------------------------ chart
 
-    fun chart(study: QxSnapshotStudy, topic: ChartTopic, knowledge: KnowledgeSearchResult? = null, share: (KnowledgeHit) -> String = { "" }): Draft {
+    fun chart(study: QxSnapshotStudy, topic: ChartTopic, knowledge: KnowledgeSearchResult? = null, forecast: LevelAnswer? = null, share: (KnowledgeHit) -> String = { "" }): Draft {
         val review = study.review
         val report = review.report
         val kind = when (report.source.kind) {
@@ -95,7 +97,22 @@ class ChatAnswers(private val language: ChatLanguage) {
         val extra = ArrayList<ChatEvidence>()
         when (topic) {
             ChartTopic.TREND -> trend()
-            ChartTopic.LEVELS -> { levels(); part("B02") { r -> say("The swing structure is ${side(r.direction)}.", "پێکهاتەی سوینگەکان ${side(r.direction)}.") } }
+            ChartTopic.LEVELS -> {
+                levels()
+                part("B02") { r -> say("The swing structure is ${side(r.direction)}.", "پێکهاتەی سوینگەکان ${side(r.direction)}.") }
+                (forecast as? LevelAnswer.Open)?.let { f ->
+                    val level = readable(f.level.toString())
+                    val now = percent(BigDecimal(f.probability))
+                    val chance = percent(BigDecimal(f.chance))
+                    text += if (f.support) say("The price visited the support at $level ${f.barsAgo} bars ago. The level model that you use gives $now that it turns the price there. The chance without the model is $chance.",
+                        "نرخ ${f.barsAgo} مۆم پێشتر گەیشتە پشتگیری $level. مۆدێلی ئاستەکان کە بەکاری دەهێنیت $now ئەگەر دەدات کە لەوێوە بگەڕێتەوە. بەبێ مۆدێل ئەگەرەکە $chance ە.")
+                    else say("The price visited the resistance at $level ${f.barsAgo} bars ago. The level model that you use gives $now that it turns the price there. The chance without the model is $chance.",
+                        "نرخ ${f.barsAgo} مۆم پێشتر گەیشتە بەرگری $level. مۆدێلی ئاستەکان کە بەکاری دەهێنیت $now ئەگەر دەدات کە لەوێوە بگەڕێتەوە. بەبێ مۆدێل ئەگەرەکە $chance ە.")
+                    val losses = String.format(java.util.Locale.ROOT, "%.4f / %.4f / %.4f", f.test.lossModel, f.test.lossChance, f.test.lossAverage)
+                    extra += ChatEvidence("", "level-model-${f.model.number}", say("Level model ${f.model.number}, tested on ${f.test.visits} visits that no research had read. Log loss of model / chance / average: $losses. Lower is better, costs are not included.",
+                        "مۆدێلی ئاستی ${f.model.number}، لەسەر ${f.test.visits} سەردان تاقیکراوەتەوە کە هیچ توێژینەوەیەک نەیخوێندبووەوە. هەڵەی لۆگ بۆ مۆدێل / ئەگەر / تێکڕا: $losses. کەمتر باشترە و تێچوو لەگەڵ نییە."))
+                }
+            }
             ChartTopic.SWEEPS -> {
                 sweeps()
                 study.supportSweeps()?.let { s ->

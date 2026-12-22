@@ -9,6 +9,7 @@ import com.fot.core.p23.qx.QxDirectSession
 import com.fot.core.p23.qx.QxDiscoveryResult
 import com.fot.core.p23.qx.QxPreview
 import com.fot.core.p23.qx.QxSnapshotStudy
+import com.fot.core.p23.qx.chat.ChartTopic
 import com.fot.core.p23.qx.chat.ChatAction
 import com.fot.core.p23.qx.chat.ChatActionKind
 import com.fot.core.p23.qx.chat.ChatAnswers
@@ -136,10 +137,11 @@ class MasterAiChat internal constructor(private val controller: AutonomousContro
         val request = controller.visibleChartRequest()
         if (request.candles.isEmpty()) return reply(asked, words.noBars(shownChart()))
         val query = query(asked.text)
+        val series = controller.activeSeries()
         work(asked) {
             runCatching {
                 val vault = controller.p23Facade.knowledge
-                words.chart(QxSnapshotStudy.inspect(request), intent.topic, vault.search(query)) { vault.shareable(it).orEmpty() }
+                words.chart(QxSnapshotStudy.inspect(request), intent.topic, vault.search(query), if (intent.topic == ChartTopic.LEVELS) controller.levelForecast(series) else null) { vault.shareable(it).orEmpty() }
             }.getOrElse { words.chartFailed() }
         }
     }

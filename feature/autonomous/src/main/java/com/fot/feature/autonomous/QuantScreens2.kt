@@ -213,6 +213,7 @@ internal fun LearningCenterDestination(controller: AutonomousController) {
     val results = controller.learningStore.allResults()
 
     RuleFamilySection(controller)
+    LevelModelSection(controller)
 
     FotPanelSection( style = FotPanelStyle.CARD,
         title = "Learning Center",

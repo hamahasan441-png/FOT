@@ -42,11 +42,38 @@ A candidate or approved version can trade the live candles of its own market on 
 the rule after a restart. The monitor for degradation compares the trades of that session, or of the last
 test on new bars, with the trades of the original test.
 
+## Prediction models
+
+Every level study now trains a small logistic model on all of its visits and keeps it as a numbered version
+(`LevelModels`): the weights, the scaling, the dataset and its fingerprint, the trained range, the errors
+inside the study, and the version before it. The studies of a mission do the same.
+
+- The baselines are fixed at training time: the chance that follows from the distance to the level, and the
+  average of the same visits. The model in use is a third opponent for a later version.
+- A test on new bars reads only bars after everything that any research had read when the model was trained.
+  It needs 60 new visits and uses the same limit for repeated looks as the rules.
+- The owner can use a version only when it did better than every baseline there. A later test that says the
+  opposite stops it. "Use this model" on an earlier version goes back to it.
+- Master AI tells the probability when a visited level is still open, next to the chance without the model
+  and the errors on new bars. The tool `ForecastLevel` gives the same to the specialists. Without a model
+  that passed, both say that there is no forecast.
+
+A model opens no trade and changes no rule.
+
+## Has the market changed?
+
+`MarketChanges` compares new bars with every earlier period of the same length: size of a move, range of a
+bar, memory of the moves, net distance, and share of bars in a trend. A value is called unusual only when no
+earlier period had it, so no threshold is chosen by hand. Without a change, one comparison in
+(periods + 1) / 2 is still unusual. Each test of a rule or model on new bars keeps this report. It needs at
+least 20 earlier periods of 200 bars; otherwise there is no report.
+
 ## Memory
 
 "Rules and where they come from" shows every rule that was tested on this phone, also the failed ones, under
 the rule it was changed from: its parts, what the change touched, its trades and what became of it. "Factors"
-shows which formulas the rules use and how many of those rules passed.
+shows which formulas the rules use and how many of those rules passed. "Prediction models" shows every
+trained version, its errors next to the baselines, what it learned, and which one is in use.
 
 ## Limits
 

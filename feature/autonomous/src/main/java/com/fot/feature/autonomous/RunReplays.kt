@@ -25,9 +25,7 @@ class RunReplays internal constructor(private val controller: AutonomousControll
 
     fun open(planId: String) {
         if (working != null) return
-        // Both need the whole history in memory.
-        if (controller.rules.working != null) { problem = planId to "A rule is tested on new bars. Open this when it is finished."; return }
-        if (controller.missionRunning) { problem = planId to "A mission is running. Its rules can be opened when it is finished or paused."; return }
+        controller.researchRunning()?.let { problem = planId to "$it Open this when it is finished or paused."; return }
         val token = Any()
         asked.set(token)
         shown = null

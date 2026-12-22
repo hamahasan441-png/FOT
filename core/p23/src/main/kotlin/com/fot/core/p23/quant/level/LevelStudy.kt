@@ -12,6 +12,7 @@ import com.fot.core.indicators.factor.FactorEngine
 import com.fot.core.indicators.factor.FactorExpression
 import com.fot.core.indicators.factor.FactorField
 import com.fot.core.indicators.factor.FactorPanel
+import com.fot.core.model.Candle
 import com.fot.core.p23.quant.factor.FactorScore
 import com.fot.core.p23.quant.factor.RankCorrelation
 import com.fot.core.p23.quant.factor.RankIc
@@ -53,6 +54,12 @@ class LevelTest internal constructor(
     /** 1 − chance after a reversal, −chance after a break. Its mean is zero without memory in the prices. */
     val excess: Double get() = (if (reversed) 1.0 else 0.0) - chance
 }
+
+/** The latest visit whose outcome is not known yet. */
+class OpenLevelVisit internal constructor(val index: Int, val support: Boolean, val level: Double, val chance: Double, internal val values: DoubleArray)
+
+/** The visits of a series, with the reasons why some were left out. */
+class LevelVisits internal constructor(val tests: List<LevelTest>, val leftOut: Map<String, Int>, val open: OpenLevelVisit?)
 
 data class LevelShare(val tests: Int, val reversed: Double, val chance: Double, val tStat: Double) {
     val excess: Double get() = reversed - chance
@@ -96,6 +103,8 @@ class LevelStudyResult internal constructor(
     val leftOut: Map<String, Int>,
     /** Hypotheses of this study: every feature and the overall share. */
     val tried: List<String>,
+    /** The features of the model, in the order of its weights. */
+    val modelFeatures: List<LevelFeature>,
 ) {
     /** The overall share differs from chance in the first part after correction, and the later part agrees. */
     val overallHolds: Boolean get() = minOf(1.0, first.pValue * tried.size) < 0.05 && first.excess * later.excess > 0 && later.pValue < 0.10
@@ -125,10 +134,17 @@ object LevelStudy {
     private const val FOLDS = 5
     private const val SEED = 20_260_601L
 
-    fun run(series: MarketSeries, costs: ExecutionCosts, exchangeVolume: Boolean): LevelStudyOutcome {
+    /** The features that a series with or without traded volume has, in the order of every value array. */
+    fun features(exchangeVolume: Boolean): List<LevelFeature> = LevelFeature.entries.filter { it != LevelFeature.VOLUME || exchangeVolume }
+
+    private fun range(bars: List<Candle>) = IndicatorRegistry.compute("atr", IndicatorInput(bars, mapOf("period" to 14.0)))!!.output("atr")!!
+
+    /** Every visit with an outcome. Each one uses only bars up to its own bar for its values. */
+    fun visits(series: MarketSeries, exchangeVolume: Boolean): LevelVisits {
         val bars = series.candles
-        val atr = IndicatorRegistry.compute("atr", IndicatorInput(bars, mapOf("period" to 14.0)))!!.output("atr")!!
-        val features = LevelFeature.entries.filter { it != LevelFeature.VOLUME || exchangeVolume }
+        val atr = range(bars)
+        val features = features(exchangeVolume)
+        var pending: OpenLevelVisit? = null
         val panel = FactorPanel.of(series.symbol, bars, exchangeVolume)
         val formulas = features.map { f -> f.formula?.let { FactorEngine.evaluate(FactorExpression.parse(it), panel).single() } }
         val leftOut = LinkedHashMap<String, Int>()
@@ -178,11 +194,23 @@ object LevelStudy {
                 }
                 break
             }
-            if (end < 0) { leave("no outcome yet"); continue }
+            val chance = 0.5 + start / (2 * target)
+            if (end < 0) {
+                leave("no outcome yet")
+                if (t + MAX_WAIT > bars.lastIndex) pending = OpenLevelVisit(t, visit.level.support, visit.level.price, chance, values)
+                continue
+            }
             busyUntil = end
             if (reversed == null) { leave("both targets in one bar"); continue }
-            tests += LevelTest(t, end, visit.level.support, visit.level.price, 0.5 + start / (2 * target), reversed, values)
+            tests += LevelTest(t, end, visit.level.support, visit.level.price, chance, reversed, values)
         }
+        return LevelVisits(tests, leftOut, pending)
+    }
+
+    fun run(series: MarketSeries, costs: ExecutionCosts, exchangeVolume: Boolean): LevelStudyOutcome {
+        val features = features(exchangeVolume)
+        val found = visits(series, exchangeVolume)
+        val tests = found.tests
         if (tests.size < MIN_TESTS) return LevelStudyOutcome.Unavailable("Only ${tests.size} visits to levels have a clear outcome. The study needs $MIN_TESTS, so import a longer history.")
 
         val cut = (tests.size * FIRST_SHARE).toInt()
@@ -191,9 +219,11 @@ object LevelStudy {
         val later = tests.drop(cut)
         val tried = features.map { "$VERSION|${it.name}" } + "$VERSION|OVERALL"
         val scored = features.mapIndexedNotNull { k, f -> score(f, k, first, later, tried.size) }.sortedByDescending { abs(it.score.selection.tStat) }
+        val bars = series.candles
+        val atr = range(bars)
         val costShares = tests.map { cost(costs, bars[it.index].close) / (2 * TARGET_ATR * atr[it.index]!!) }.sorted()
         return LevelStudyOutcome.Done(LevelStudyResult(tests, share(first)!!, share(later)!!, share(tests.filter { it.support }), share(tests.filterNot { it.support }),
-            scored, walkForward(tests, features.size), costShares[costShares.size / 2], leftOut, tried))
+            scored, walkForward(tests, features.size), costShares[costShares.size / 2], found.leftOut, tried, features))
     }
 
     /** Entry and exit together. */
@@ -241,6 +271,17 @@ object LevelStudy {
         return LevelFeatureResult(feature, FactorScore(feature.name, selection, check, minOf(1.0, selection.pValue * tried)), threshold, share(better))
     }
 
+    /** Log loss of the prediction [p]; lower is better. */
+    fun loss(p: Double, reversed: Boolean) = -ln((if (reversed) p else 1 - p).coerceIn(1e-9, 1.0))
+
+    /** A model of all [tests], and the average of the same tests on top of their chance. */
+    fun fit(tests: List<LevelTest>, features: Int): Pair<LevelModel, LevelModel> {
+        val chance = tests.map { it.chance }.toDoubleArray()
+        val values = tests.map { it.values }
+        val reversed = tests.map { it.reversed }.toBooleanArray()
+        return LevelModel.fit(chance, values, reversed, features) to LevelModel.fit(chance, values, reversed, 0)
+    }
+
     /** Trains on the past only: the first half, then again before each of [FOLDS] later parts. */
     private fun walkForward(tests: List<LevelTest>, features: Int): LevelModelResult {
         class Case(val test: LevelTest, val predicted: Double, val average: Double)
@@ -252,13 +293,9 @@ object LevelStudy {
             if (from == to) continue
             // An outcome that was not known when the fold starts must not train the model.
             val past = tests.subList(0, from).filter { it.endIndex < tests[from].index }
-            val chance = past.map { it.chance }.toDoubleArray()
-            val reversed = past.map { it.reversed }.toBooleanArray()
-            val model = LevelModel.fit(chance, past.map { it.values }, reversed, features)
-            val average = LevelModel.fit(chance, past.map { it.values }, reversed, 0)
+            val (model, average) = fit(past, features)
             for (t in tests.subList(from, to)) cases += Case(t, model.probability(t.chance, t.values), average.probability(t.chance, t.values))
         }
-        fun loss(p: Double, reversed: Boolean) = -ln((if (reversed) p else 1 - p).coerceIn(1e-9, 1.0))
         val lossModel = DoubleArray(cases.size) { loss(cases[it].predicted, cases[it].test.reversed) }
         val lossChance = DoubleArray(cases.size) { loss(cases[it].test.chance, cases[it].test.reversed) }
         val lossAverage = DoubleArray(cases.size) { loss(cases[it].average, cases[it].test.reversed) }

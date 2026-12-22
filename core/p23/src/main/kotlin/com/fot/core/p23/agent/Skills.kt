@@ -35,7 +35,7 @@ object AgentSkills {
             title = "Market Structure Researcher",
             role = "Observe structure, swings, BOS/CHoCH and regime with point-in-time evidence.",
             responsibility = "Produce structure/regime observations with confirmation state, invalidation and subjectivity labels.",
-            toolNames = listOf("GetMarketSnapshot", "GetHistoricalCandles", "GetMarketStructure", "InspectLiquidity", "InspectVolatility", "CompareTimeframes"),
+            toolNames = listOf("GetMarketSnapshot", "GetHistoricalCandles", "GetMarketStructure", "InspectLiquidity", "InspectVolatility", "CompareTimeframes", "ForecastLevel"),
             permissions = dataRead,
             requiredEvidence = listOf("point-in-time candles", "confirmed swings with confirmation index", "invalidation condition"),
             notes = "Structure labels are rule-based interpretations, not facts.",

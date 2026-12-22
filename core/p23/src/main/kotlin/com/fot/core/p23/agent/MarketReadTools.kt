@@ -34,6 +34,7 @@ import com.fot.core.p23.marketdata.catalog.DatasetVolumeSemantics
 import com.fot.core.p23.marketdata.live.BinanceSpotProvider
 import com.fot.core.p23.quant.level.LevelStudy
 import com.fot.core.p23.quant.level.LevelStudyOutcome
+import com.fot.core.p23.qx.evolution.LevelAnswer
 import com.fot.core.p23.qx.QxLevelResearch
 import com.fot.core.p23.qx.QxReturnEvidence
 import com.fot.core.strategy.catalog.StrategyCatalog
@@ -50,15 +51,14 @@ internal class MarketReadTools(
     private val nowMs: Long,
     /** First time that research on a dataset must not read; null when that cannot be checked. */
     private val developmentLimit: (String) -> Long?,
+    private val levelForecast: (MarketSeries) -> LevelAnswer = { LevelAnswer.None("No level model is connected.") },
 ) {
     companion object {
         val names = setOf(
             "GetMarketStructure", "InspectLiquidity", "InspectVolatility", "CompareTimeframes", "CalculateIndicator",
-            "CalculateFactor", "RunBacktest", "RunWalkForward", "RunReplay", "StudyPriceLevels",
+            "CalculateFactor", "RunBacktest", "RunWalkForward", "RunReplay", "StudyPriceLevels", "ForecastLevel",
         )
         const val SCORE_BARS = 60
-        /** What an imported dataset and a live feed call volume that the venue executed. */
-        private val EXCHANGE_VOLUME = setOf(DatasetVolumeSemantics.EXCHANGE.label, com.fot.core.marketdata.VolumeSemantics.CENTRALIZED_EXCHANGE.label)
 
         fun findFactors(input: Map<String, String>): Map<String, String> {
             val words = input["query"].orEmpty().lowercase().split(' ').filter { it.isNotBlank() }
@@ -80,8 +80,6 @@ internal class MarketReadTools(
 
     private fun window(maxBars: Int): List<Candle> = closed.takeLast(maxBars).ifEmpty { error("The visible series has no closed bar.") }
 
-    private val exchangeVolume: Boolean get() = series.volumeAvailable && !series.isSynthetic && series.volumeSemantics in EXCHANGE_VOLUME
-
     private fun span(bars: List<Candle>) = mapOf("bars" to bars.size.toString(), "asOfMs" to (bars.last().openTimeEpochMs + step).toString())
 
     fun run(call: AgentToolCall): Map<String, String> {
@@ -99,6 +97,7 @@ internal class MarketReadTools(
             "RunWalkForward" -> walkForward(strategy(input), costs(input))
             "RunReplay" -> replay(strategy(input), costs(input), input["bars"]?.toInt() ?: 500)
             "StudyPriceLevels" -> levels(costs(input))
+            "ForecastLevel" -> forecast()
             else -> error("Tool ${call.toolName} is not a market tool.")
         }
     }
@@ -187,7 +186,7 @@ internal class MarketReadTools(
         val expression = known?.expression ?: FactorExpression.parse(formula)
         if (expression.crossSectional) error("The formula compares several instruments. The chart shows one.")
         if (FactorField.VWAP in expression.fields) error("The formula needs the traded value of every bar, which the chart does not have.")
-        val traded = exchangeVolume
+        val traded = series.hasTradedVolume
         if (FactorField.VOLUME in expression.fields && !traded) error("The formula needs exchange-reported volume, which this series does not have.")
         val bars = window(2_000)
         val values = FactorEngine.evaluate(expression, FactorPanel.of(series.symbol, bars, tradedVolume = traded)).single()
@@ -242,7 +241,7 @@ internal class MarketReadTools(
 
     private fun levels(costs: ExecutionCosts): Map<String, String> {
         val data = researchSeries(5_000)
-        val study = when (val outcome = LevelStudy.run(data, costs, exchangeVolume)) {
+        val study = when (val outcome = LevelStudy.run(data, costs, series.hasTradedVolume)) {
             is LevelStudyOutcome.Unavailable -> return span(data.candles) + mapOf("status" to "INSUFFICIENT_DATA", "answer" to outcome.reason)
             is LevelStudyOutcome.Done -> outcome.result
         }
@@ -250,6 +249,17 @@ internal class MarketReadTools(
             "hypothesesTried" to study.tried.size.toString(), "heldFeatures" to study.held.joinToString(" ") { QxLevelResearch.line(it) }.ifBlank { "none" },
             "model" to QxLevelResearch.modelLine(study), "costsNeed" to "${QxLevelResearch.percent(study.costShare)} more reversals than chance",
             "note" to "Chance follows from the distance between the close and the level. This run is not counted as a trial and is no backtest.")
+    }
+
+    private fun forecast(): Map<String, String> {
+        val data = series.copy(candles = window(5_000))
+        return span(data.candles) + when (val a = levelForecast(data)) {
+            is LevelAnswer.None -> mapOf("status" to "NO_FORECAST", "reason" to a.reason)
+            is LevelAnswer.Open -> mapOf("status" to "OK", "level" to a.level.toString(), "side" to if (a.support) "support" else "resistance", "barsAgo" to a.barsAgo.toString(),
+                "reversalProbability" to a.probability.toString(), "chance" to a.chance.toString(), "modelVersion" to a.model.number.toString(), "modelId" to a.model.id,
+                "testedVisits" to a.test.visits.toString(), "logLoss" to a.test.lossModel.toString(), "logLossChance" to a.test.lossChance.toString(), "logLossAverage" to a.test.lossAverage.toString(),
+                "note" to "Probability that the price moves ${LevelStudy.TARGET_ATR} average ranges away from the level before it moves as far through it. No costs, no trade signal.")
+        }
     }
 
     /** The state after the last bar. A backtest closes an open position there; a replay keeps it open. */
@@ -289,3 +299,8 @@ internal class MarketReadTools(
             "note" to "Exploratory. A decision needs a plan saved in Frozen research.")
     }
 }
+
+/** What an imported dataset and a live feed call volume that the venue executed. */
+private val EXCHANGE_VOLUME = setOf(DatasetVolumeSemantics.EXCHANGE.label, com.fot.core.marketdata.VolumeSemantics.CENTRALIZED_EXCHANGE.label)
+
+internal val MarketSeries.hasTradedVolume: Boolean get() = volumeAvailable && !isSynthetic && volumeSemantics in EXCHANGE_VOLUME

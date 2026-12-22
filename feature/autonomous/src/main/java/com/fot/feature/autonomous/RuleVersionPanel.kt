@@ -162,6 +162,7 @@ private fun Forward(t: ForwardTest) {
         RangeBar(t.difference, t.differenceLow, t.differenceHigh, maxOf(abs(t.differenceLow), abs(t.differenceHigh), 1e-9), "Difference ${percent(t.difference)}, $range")
         Text("Paper engine on the same bars: ${percent(t.paper.returnPct)}, ${t.paper.trades} trades, ${t.paper.refused} refused by the risk limits. Test ${t.look} on these bars" +
             if (t.look > 1) ", so the range is wider than in the first one." else ".", style = tokens.type.caption, color = colors.textMuted)
+        MarketChangeRows(t.market)
     }
 }
 

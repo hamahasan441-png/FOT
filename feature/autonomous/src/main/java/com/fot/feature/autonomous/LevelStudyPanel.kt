@@ -86,7 +86,7 @@ internal fun LevelStudyPanel(datasetId: String?, onTest: (QxFactorTest) -> Unit,
                 if (test != null) FotButton("Test support with: ${f.feature.label}", onClick = { chosen = true; onTest(test) },
                     variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "level_test_${f.feature.name.lowercase()}")
             }
-            FotNotice(QxLevelResearch.modelLine(s), tone = colors.info)
+            FotNotice(QxLevelResearch.modelLine(s) + if (s.model.better) " It is saved under Memory, where it can be tested on newer bars." else "", tone = colors.info)
             // The model never saw these visits when it predicted them.
             s.model.bins.forEachIndexed { i, bin ->
                 Text("Group ${i + 1}, ${bin.tests} visits: model ${QxLevelResearch.percent(bin.predicted)}, chance ${QxLevelResearch.percent(bin.chance)}, reversed ${QxLevelResearch.percent(bin.reversed)}",

@@ -9,14 +9,6 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import com.fot.core.autonomous.evolution.PromotionState
-import com.fot.core.model.AssetClass
-import com.fot.core.model.Timeframe
-import com.fot.core.p23.marketdata.catalog.CsvDatasetImporter
-import com.fot.core.p23.marketdata.catalog.CsvImportRequest
-import com.fot.core.p23.marketdata.catalog.DatasetLicence
-import com.fot.core.p23.marketdata.catalog.DatasetVolumeSemantics
-import com.fot.core.p23.marketdata.catalog.ImportResult
-import com.fot.core.p23.marketdata.catalog.InstrumentType
 import com.fot.core.p23.qx.mission.MissionState
 import com.fot.feature.autonomous.AutonomousController
 import com.fot.feature.autonomous.QuantDestination
@@ -33,7 +25,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowLooper
-import java.util.Random
 
 /** From a rule that passed its tests to the approved version of its market, on the screens. */
 @RunWith(RobolectricTestRunner::class)
@@ -43,23 +34,6 @@ class RuleVersionsUiTest {
     @get:Rule val rule = createComposeRule()
     @get:Rule val temp = TemporaryFolder()
 
-    /** Test prices that return to 1000. A longer history starts with the shorter one. */
-    private fun import(c: AutonomousController, bars: Int) {
-        val random = Random(1)
-        var price = 1_000.0
-        val text = StringBuilder("timestamp,open,high,low,close,volume\n")
-        for (i in 0 until bars) {
-            val open = price
-            var high = price
-            var low = price
-            repeat(12) { price += 0.5 * random.nextGaussian() - 0.01 * (price - 1_000.0); high = maxOf(high, price); low = minOf(low, price) }
-            text.append("${1_600_000_000_000L - 1_600_000_000_000L % 300_000L + i * 300_000L},$open,$high,$low,$price,100\n")
-        }
-        val request = CsvImportRequest(instrument = "XAUUSD", assetClass = AssetClass.METAL, venue = "T", source = "test", licence = DatasetLicence.PUBLIC_TERMS, timeframe = Timeframe.M5,
-            volumeSemantics = DatasetVolumeSemantics.TICK_COUNT, isSynthetic = false, instrumentType = InstrumentType.CFD)
-        assertTrue(CsvDatasetImporter(c.datasetCatalog!!).import(text.toString().byteInputStream(), request) is ImportResult.Success)
-    }
-
     private fun click(tag: String) = rule.onNodeWithTag(tag).performSemanticsAction(SemanticsActions.OnClick)
     private fun waitUntil(condition: () -> Boolean) = rule.waitUntil(timeoutMillis = 120_000) { ShadowLooper.idleMainLooper(); condition() }
 
@@ -67,7 +41,7 @@ class RuleVersionsUiTest {
     fun aRuleBecomesTheApprovedVersionOnlyThroughNewBarsAndTheOwner() {
         val dir = temp.newFolder()
         val c = AutonomousController(filesDir = dir, terminal = TerminalController(filesDir = dir, persist = false), persist = true)
-        import(c, 75_000)
+        c.importTestGold(75_000, pull = 0.01)
         c.selectDestination(QuantDestination.DISCOVERY)
         rule.setContent { QuantOsScreen(controller = c) }
         rule.waitForIdle()
@@ -94,7 +68,7 @@ class RuleVersionsUiTest {
         rule.waitForIdle()
         rule.onNode(hasText("There are no new bars of XAUUSD 5m", substring = true)).assertExists()
 
-        import(c, 100_000)
+        c.importTestGold(100_000, pull = 0.01)
         click("rule_test_${v.strategyVersion}")
         waitUntil { c.rules.working == null && c.rules.tests.isNotEmpty() }
         rule.waitForIdle()

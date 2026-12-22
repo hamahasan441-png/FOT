@@ -69,6 +69,8 @@ class MissionRunner(
     /** Asks the model of the mission for one rule. The text holds the instruction and results of the development data. */
     private val propose: (ResearchMission, DatasetSource.Catalog, String) -> QxDiscoveryResult,
     private val nowMs: () -> Long = System::currentTimeMillis,
+    /** Keeps the level model of a finished study. */
+    private val learn: (QxLevelResearch.Result.Done) -> Unit = {},
 ) {
     sealed interface Created {
         data class Saved(val mission: ResearchMission) : Created
@@ -307,6 +309,7 @@ class MissionRunner(
                     is QxLevelResearch.Result.Done -> {
                         studies++
                         research.remember(r, KnowledgeLedger(memory, nowMs), memory)
+                        learn(r)
                         facts += QxLevelResearch.answer(r.study)
                         facts += r.study.held.map(QxLevelResearch::line).ifEmpty { listOf("No feature explained in both parts of the data why a level broke or reversed.") }
                         facts += QxLevelResearch.modelLine(r.study)

@@ -11,7 +11,6 @@ import com.fot.core.autonomous.evolution.StrategyVersionRecord
 import com.fot.core.autonomous.evolution.StrategyVersionStore
 import com.fot.core.autonomous.evolution.VersionStoreResult
 import com.fot.core.autonomous.execution.BacktestLabRequest
-import com.fot.core.autonomous.execution.MarketSeries
 import com.fot.core.autonomous.execution.MatchedReturns
 import com.fot.core.autonomous.execution.PositionManagement
 import com.fot.core.autonomous.execution.SimulatedTrade
@@ -23,6 +22,7 @@ import com.fot.core.autonomous.research.ImmutableExperimentStore
 import com.fot.core.autonomous.research.ResearchStrategyFactory
 import com.fot.core.autonomous.stats.StatPolicy
 import com.fot.core.marketdata.MarketDataService
+import com.fot.core.model.Candle
 import com.fot.core.model.Timeframe
 import com.fot.core.p23.agent.ResearchMemoryCategory
 import com.fot.core.p23.agent.ResearchMemoryStore
@@ -32,8 +32,6 @@ import com.fot.core.p23.agent.knowledge.KnowledgeSubject
 import com.fot.core.autonomous.execution.CatalogLoad
 import com.fot.core.p23.marketdata.catalog.CatalogSeriesProvider
 import com.fot.core.p23.marketdata.catalog.DatasetCatalog
-import com.fot.core.p23.marketdata.catalog.DatasetManifest
-import com.fot.core.p23.marketdata.catalog.DatasetVolumeSemantics
 import com.fot.core.p23.qx.QxFrozenPlan
 import com.fot.core.p23.qx.QxFrozenPlanStore
 import com.fot.core.p23.qx.QxPlanResult
@@ -48,7 +46,7 @@ import com.fot.core.p23.qx.mission.MissionStore
 import com.fot.core.p23.qx.mission.ResearchGoal
 import com.fot.core.p23.qx.mission.ResearchMission
 import com.fot.core.p23.qx.mission.SeenData
-import com.fot.core.p23.quant.factor.FactorMarket
+import com.fot.core.p23.quant.MarketChanges
 import com.fot.core.p23.v4.protocol.ResearchProtocol
 import com.fot.core.strategy.dsl.RuleText
 import com.fot.core.strategy.model.MarketDataNeed
@@ -159,10 +157,10 @@ class StrategyEvolution(
             maxOf(read, before.lastOrNull { it.versionId == version.versionId && it.outcome == ForwardOutcome.BETTER }?.let { it.toMs + draft.timeframe.minutes * 60_000L } ?: 0L)
         }
         val from = maxOf(known(v) ?: return no("It is not known which data this version has seen."), rival?.let { known(it) ?: return no("It is not known which data the approved version has seen.") } ?: 0L)
-        val data = newBars(draft.symbol, draft.timeframe, from, MarketDataNeed.VOLUME in v.definition.requiredMarketData || rival?.definition?.requiredMarketData.orEmpty().contains(MarketDataNeed.VOLUME))
+        val data = NewBars(catalog, plans::developmentLimit).after(draft.symbol, draft.timeframe, from, WARM_UP, ForwardVerdict.WINDOWS, MarketDataNeed.VOLUME in v.definition.requiredMarketData || rival?.definition?.requiredMarketData.orEmpty().contains(MarketDataNeed.VOLUME))
             ?: return no("There are no new bars of ${draft.symbol} ${draft.timeframe.label} after ${MarketDataService.formatUtc(from)}. Import a newer history of this market. Bars that a plan or a mission keeps for its last test are not used.")
         val s = data.series
-        val first = s.candles.indexOfFirst { it.openTimeEpochMs >= from }
+        val first = data.first
         val end = s.candles.lastIndex
         val work = SeriesWorkspace(s)
         fun request(p: QxFrozenPlan, version: StrategyVersionRecord) = BacktestLabRequest(version.definition, s, costs = p.request.costs, warmUpBars = WARM_UP, generatedAtEpochMs = v.createdAtEpochMs,
@@ -185,28 +183,15 @@ class StrategyEvolution(
         val test = ForwardTest(strategyId = v.strategyId, versionId = versionId, opponentId = rival?.versionId.orEmpty(), look = mine.size + 1, datasetId = data.datasetId, fingerprint = data.fingerprint,
             fromMs = s.candles[first].openTimeEpochMs, toMs = s.candles[end].openTimeEpochMs, bars = end - first + 1, rMultiples = own.trades.map { it.rMultiple }, regimes = own.trades.groupingBy { it.entryRegime }.eachCount(),
             returnPct = own.netReturnPct, opponentPct = other.netReturnPct, holdPct = (s.candles[end].close / s.candles[first].open - 1) * 100, mean = judged.mean, low = judged.own.first, high = judged.own.second,
-            difference = judged.difference, differenceLow = judged.differenceRange.first, differenceHigh = judged.differenceRange.second, outcome = judged.outcome, reason = judged.reason, paper = paper, atMs = nowMs()).signed()
-        if (!tests.add(test)) return no("The test could not be saved, so its result does not count.")
+            difference = judged.difference, differenceLow = judged.differenceRange.first, differenceHigh = judged.differenceRange.second, outcome = judged.outcome, reason = judged.reason, paper = paper, atMs = nowMs(),
+            market = MarketChanges.compare(tested(plan), s.candles.subList(first, end + 1))).let(tests::add) ?: return no("The test could not be saved, so its result does not count.")
         remember(test, draft.symbol, draft.timeframe, plan)
         return decide(v, plan, test, own.trades)
     }
 
-    private class NewBars(val series: MarketSeries, val datasetId: String, val fingerprint: String)
-
-    /** The dataset with the most new bars that are not reserved, with a warm-up before them. */
-    private fun newBars(symbol: String, timeframe: Timeframe, from: Long, volume: Boolean): NewBars? {
-        val step = timeframe.minutes * 60_000L
-        val found = catalog.list().filter { ResearchGoal.plain(it.instrument) == ResearchGoal.plain(symbol) && it.resolution.timeframe == timeframe && FactorMarket.blocked(it) == null &&
-            (!volume || it.volumeSemantics == DatasetVolumeSemantics.EXCHANGE) }
-            .mapNotNull { d -> plans.developmentLimit(d.datasetId)?.let { limit -> d to minOf(d.timeRangeUtc.lastEventMs, if (limit == Long.MAX_VALUE) limit else limit - step) } }
-            .filter { (_, end) -> end >= from }.sortedWith(compareByDescending<Pair<DatasetManifest, Long>> { it.second }.thenBy { it.first.datasetId }).firstOrNull() ?: return null
-        val (d, end) = found
-        // A closed market has far fewer bars than its clock time.
-        val load = CatalogSeriesProvider(catalog).loadRange(d.datasetId, from - WARM_UP * 20L * step, end) as? CatalogLoad.Found ?: return null
-        val bars = load.series.candles
-        val first = bars.indexOfFirst { it.openTimeEpochMs >= from }.takeIf { it >= 0 } ?: return null
-        val kept = bars.subList(maxOf(0, first - WARM_UP), minOf(bars.size, first + MAX_NEW_BARS)).toList()
-        return if (kept.size - minOf(first, WARM_UP) < ForwardVerdict.WINDOWS) null else NewBars(load.series.copy(candles = kept), d.datasetId, d.fingerprint)
+    /** The bars that the rule was tested on, or none when they are gone. */
+    private fun tested(plan: QxFrozenPlan): List<Candle> = plan.request.selection.let { sel ->
+        (CatalogSeriesProvider(catalog).loadRange(sel.datasetId, sel.fromMs, sel.toMs) as? CatalogLoad.Found)?.series?.candles.orEmpty()
     }
 
     private fun remember(t: ForwardTest, symbol: String, timeframe: Timeframe, plan: QxFrozenPlan) {
@@ -295,7 +280,6 @@ class StrategyEvolution(
         const val KNOWN_TO = "knownToMs"
         private const val HOLDING = "maxBarsInTrade"
         private val WARM_UP = WalkForwardConfig().warmUpBars.coerceAtLeast(200)
-        const val MAX_NEW_BARS = 60_000
         private val TESTABLE = setOf(PromotionState.WALK_FORWARD_VALIDATED, PromotionState.OUT_OF_SAMPLE_VALIDATED, PromotionState.PAPER_FORWARD_TESTED, PromotionState.HUMAN_APPROVAL, PromotionState.PROMOTED)
 
         /** How a version ends its trades. It is part of the test, but the definition of a rule has no place for it. */

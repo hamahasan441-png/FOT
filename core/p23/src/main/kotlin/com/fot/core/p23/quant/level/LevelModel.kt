@@ -1,9 +1,14 @@
 package com.fot.core.p23.quant.level
 
+import kotlinx.serialization.Serializable
 import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.ln
 import kotlin.math.sqrt
+
+/** Everything a fitted [LevelModel] consists of. [features] are names of [LevelFeature]. */
+@Serializable
+data class LevelModelParameters(val features: List<String>, val center: List<Double>, val scale: List<Double>, val intercept: Double, val weights: List<Double>)
 
 /**
  * Logistic regression that starts from a known chance: logit(p) = logit(chance) + intercept + weights · z.
@@ -16,7 +21,23 @@ class LevelModel private constructor(private val center: DoubleArray, private va
         return logistic(x)
     }
 
+    fun probability(test: LevelTest) = probability(test.chance, test.values)
+    fun probability(visit: OpenLevelVisit) = probability(visit.chance, visit.values)
+
+    fun parameters(features: List<LevelFeature>): LevelModelParameters {
+        require(features.size == weights.size)
+        return LevelModelParameters(features.map { it.name }, center.toList(), scale.toList(), intercept, weights.toList())
+    }
+
     companion object {
+        /** Null when the parameters do not belong to the features that this version of the app computes. */
+        fun of(p: LevelModelParameters, features: List<LevelFeature>): LevelModel? {
+            val sizes = setOf(p.features.size, p.center.size, p.scale.size, p.weights.size)
+            if (p.features != features.map { it.name } || sizes.size != 1) return null
+            if ((p.center + p.scale + p.weights + p.intercept).any { !it.isFinite() } || p.scale.any { it <= 0 }) return null
+            return LevelModel(p.center.toDoubleArray(), p.scale.toDoubleArray(), p.intercept, p.weights.toDoubleArray())
+        }
+
         /** Fixed before any data was seen. It equals a prior standard deviation of 0.3 for every weight. */
         const val PENALTY = 1 / (0.3 * 0.3)
         private const val STEPS = 25
