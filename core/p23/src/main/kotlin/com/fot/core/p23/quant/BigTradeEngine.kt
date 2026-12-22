@@ -153,9 +153,12 @@ object BigTradeEngine {
         val lastSeq = HashMap<String, Long>()
         for (t in trades) {
             if (!seen.add("${t.providerId}|${t.venue}|${t.tradeId}")) { duplicates++; continue }
-            t.sequence?.let { seq ->
+            val seq = t.sequence
+            if (seq != null) {
                 val key = "${t.providerId}|${t.venue}"
-                if (!seenSeq.add("$key|$seq")) { duplicates++; return@let }
+                // A repeated sequence number is a duplicate event even when the trade ID differs:
+                // skip the whole event (a `return@let` here would still add it to `deduped`).
+                if (!seenSeq.add("$key|$seq")) { duplicates++; continue }
                 val prev = lastSeq[key]
                 if (prev != null && seq > prev + 1) gaps += (seq - prev - 1).coerceIn(1L, 1_000_000L).toInt()
                 if (prev == null || seq > prev) lastSeq[key] = seq

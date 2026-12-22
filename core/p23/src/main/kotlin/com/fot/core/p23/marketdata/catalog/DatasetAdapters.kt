@@ -3,7 +3,9 @@ package com.fot.core.p23.marketdata.catalog
 import com.fot.core.autonomous.data.DatasetFingerprint
 import com.fot.core.autonomous.execution.CatalogDatasetProvider
 import com.fot.core.autonomous.execution.CatalogLoad
+import com.fot.core.autonomous.execution.CatalogRangeProvider
 import com.fot.core.autonomous.execution.DatasetProvenance
+import com.fot.core.autonomous.execution.DatasetSourceResolver
 import com.fot.core.autonomous.execution.MarketSeries
 import com.fot.core.model.Candle
 import com.fot.core.p23.marketdata.CanonicalDataset
@@ -104,10 +106,9 @@ object DatasetAdapters {
  * The catalog as the engines' dataset provider (V5 H02). Missing and quarantined datasets are
  * reported as such; event-level datasets (no bar resolution) are not bar series.
  */
-class CatalogSeriesProvider(private val catalog: DatasetCatalog) : CatalogDatasetProvider {
+class CatalogSeriesProvider(private val catalog: DatasetCatalog) : CatalogDatasetProvider, CatalogRangeProvider {
     override fun load(datasetId: String): CatalogLoad {
-        val manifest = catalog.get(datasetId)
-            ?: return if ((catalog as? FileDatasetCatalog)?.isQuarantined(datasetId) == true) CatalogLoad.Quarantined("moved to quarantine by the owner") else CatalogLoad.Missing
+        val manifest = manifestFor(datasetId) ?: return missingOrQuarantined(datasetId)
         if (manifest.resolution.timeframe == null) return CatalogLoad.Unreadable("event-level dataset has no bar resolution (tick replay is H03)")
         val series = if (catalog is FileDatasetCatalog) {
             val candles = catalog.candles(datasetId, manifest.recordCount) ?: return CatalogLoad.Unreadable("records file missing")
@@ -119,4 +120,32 @@ class CatalogSeriesProvider(private val catalog: DatasetCatalog) : CatalogDatase
         if (series.candles.isEmpty()) return CatalogLoad.Unreadable("dataset has no OHLC bars")
         return CatalogLoad.Found(series, DatasetAdapters.provenance(manifest))
     }
+
+    /**
+     * Loads only bars whose open time lies in `[fromMs, toMs]`. For the file catalog the range is
+     * applied while streaming `records.csv`, so out-of-range rows never become [Candle] objects.
+     * An in-range miss is reported as [CatalogLoad.Found] with an empty series; the resolver maps
+     * that to RANGE_OUTSIDE_DATASET, as it does for providers without range support.
+     */
+    override fun loadRange(datasetId: String, fromMs: Long?, toMs: Long?): CatalogLoad {
+        val manifest = manifestFor(datasetId) ?: return missingOrQuarantined(datasetId)
+        if (manifest.resolution.timeframe == null) return CatalogLoad.Unreadable("event-level dataset has no bar resolution (tick replay is H03)")
+        if (catalog is FileDatasetCatalog) {
+            val candles = catalog.candles(datasetId, manifest.recordCount, fromMs, toMs) ?: return CatalogLoad.Unreadable("records file missing")
+            if (manifest.recordCount == 0L) return CatalogLoad.Unreadable("dataset has no OHLC bars")
+            val series = DatasetAdapters.toMarketSeries(manifest, candles) ?: return CatalogLoad.Unreadable("dataset has no bar resolution")
+            return CatalogLoad.Found(series, DatasetAdapters.provenance(manifest))
+        }
+        val records = catalog.records(datasetId) ?: return CatalogLoad.Unreadable("records file missing")
+        val all = DatasetAdapters.toMarketSeries(manifest, records) ?: return CatalogLoad.Unreadable("dataset has no bar resolution")
+        if (all.candles.isEmpty()) return CatalogLoad.Unreadable("dataset has no OHLC bars")
+        val windowed = DatasetSourceResolver.window(all.candles, fromMs, toMs)
+        val series = if (windowed.size == all.candles.size) all else all.copy(candles = windowed)
+        return CatalogLoad.Found(series, DatasetAdapters.provenance(manifest))
+    }
+
+    private fun manifestFor(datasetId: String): DatasetManifest? = catalog.get(datasetId)
+
+    private fun missingOrQuarantined(datasetId: String): CatalogLoad =
+        if ((catalog as? FileDatasetCatalog)?.isQuarantined(datasetId) == true) CatalogLoad.Quarantined("moved to quarantine by the owner") else CatalogLoad.Missing
 }

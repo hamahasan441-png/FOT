@@ -162,6 +162,39 @@ class DatasetCatalogTest {
         assertTrue(m.qualityReport.gapCount >= 1)
         assertTrue(m.qualityReport.issues.any { it.contains("conflicting values") })
         assertNotEquals(DataQualityState.VALID, m.qualityReport.quality)
+        // Phase 03: primitive conflict detection still separates identical duplicates from conflicts.
+        val identical = ok(run(csv(row(0), row(0), row(1)), c = catalog()))
+        assertTrue(identical.qualityReport.duplicateCount >= 1)
+        assertTrue(identical.qualityReport.issues.none { it.contains("conflicting values") })
+        val conflicting = ok(run(csv(row(0), row(0, c = 1.16), row(1)), c = catalog()))
+        assertTrue(conflicting.qualityReport.issues.any { it.contains("1 duplicate timestamp(s) carry conflicting values") })
+        // Out-of-order rows with duplicates in non-adjacent positions are still grouped by timestamp.
+        val scattered = ok(run(csv(row(5), row(2), row(9), row(2, v = "7"), row(2)), c = catalog()))
+        assertTrue(scattered.qualityReport.issues.any { it.contains("1 duplicate timestamp(s) carry conflicting values") })
+    }
+
+    @Test
+    fun manyRowsWithDuplicatesAcrossTheWholeFileProduceTheSameManifestAsTheRecordPath() {
+        // Enough rows to exercise the primitive merge sort across multiple recursion levels.
+        val rng = Random(11)
+        val rows = ArrayList<String>()
+        for (i in 0 until 3000) {
+            val slot = rng.nextInt(0, 2500)
+            rows.add(row(slot, c = 1.10 + (i % 7) * 0.001))
+        }
+        rows.add(row(10, c = 1.10)) // identical duplicate of a row
+        rows.add(row(10, c = 1.14)) // conflict on an earlier timestamp
+        val m = ok(run(csv(*rows.toTypedArray())))
+        assertEquals(rows.size.toLong(), m.recordCount)
+        assertTrue(m.qualityReport.duplicateCount > 0)
+        assertTrue(m.qualityReport.outOfOrderCount > 0)
+        assertTrue(m.qualityReport.issues.any { it.contains("duplicate timestamp(s) carry conflicting values") })
+        assertNotEquals(DataQualityState.VALID, m.qualityReport.quality)
+        // The stored records round-trip unchanged through the record table.
+        val c = catalog()
+        val stored = ok(run(csv(*rows.toTypedArray()), c = c))
+        val table = c.records(stored.datasetId)!!
+        assertEquals(rows.size, table.size)
     }
 
     // ------------------------------------------------------------------ section 10 rejections

@@ -194,6 +194,16 @@ private fun OverlayToggleRow(controller: InstitutionalTerminalController, style:
     }
 }
 
+private fun trueFootprintReasonLabel(reason: String?): String = when (reason) {
+    "OHLCV_APPROXIMATION" -> "OHLCV APPROXIMATION"
+    "SYNTHETIC_DATA" -> "SYNTHETIC DATA"
+    "INFERRED_SIDE" -> "INFERRED SIDE"
+    "UNKNOWN_SIDE" -> "SIDE NOT PROVIDER-VERIFIED"
+    "NO_ACCEPTED_TRADES" -> "NO ACCEPTED TRADES"
+    "INVALID_INTERVAL" -> "INVALID INTERVAL"
+    else -> "NOT A TRUE FOOTPRINT"
+}
+
 @Composable
 private fun FootprintPanel(controller: InstitutionalTerminalController, step: ReplayStepReport) {
     val fp = step.footprint
@@ -203,7 +213,7 @@ private fun FootprintPanel(controller: InstitutionalTerminalController, step: Re
         } else {
             FotKeyValueRow("Mode", EnumLabels.label(fp.mode))
             FotKeyValueRow("Quality", qualityLabel(fp.quality))
-            FotKeyValueRow("Genuine trade footprint", if (fp.isTrueFootprint) "YES" else "NO — OHLCV APPROXIMATION")
+            FotKeyValueRow("Genuine trade footprint", if (fp.isTrueFootprint) "YES" else "NO — " + trueFootprintReasonLabel(fp.trueFootprintReason))
             FotKeyValueRow("Events input / accepted", "${fp.inputEventCount} / ${fp.acceptedEventCount}")
             FotKeyValueRow("Duplicate / gap / unknown side", "${fp.duplicateCount} / ${fp.sequenceGapCount} / ${fp.unknownSideCount}")
             FotKeyValueRow("Imbalance ratio / method", "${fp.settings.imbalanceRatio} / ${EnumLabels.label(fp.settings.method)}")

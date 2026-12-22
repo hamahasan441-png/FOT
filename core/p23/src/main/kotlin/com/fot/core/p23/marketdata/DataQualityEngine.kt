@@ -107,6 +107,27 @@ object MarketDataNormalizer {
     }
 }
 
+/** Indexed, allocation-free view of a candle series for [DataQualityValidator]. */
+interface CandleReader {
+    val size: Int
+    fun timestampAt(i: Int): Long
+    fun openAt(i: Int): Double
+    fun highAt(i: Int): Double
+    fun lowAt(i: Int): Double
+    fun closeAt(i: Int): Double
+    fun volumeAt(i: Int): Double
+}
+
+private class ListCandleReader(private val candles: List<Candle>) : CandleReader {
+    override val size: Int get() = candles.size
+    override fun timestampAt(i: Int): Long = candles[i].openTimeEpochMs
+    override fun openAt(i: Int): Double = candles[i].open
+    override fun highAt(i: Int): Double = candles[i].high
+    override fun lowAt(i: Int): Double = candles[i].low
+    override fun closeAt(i: Int): Double = candles[i].close
+    override fun volumeAt(i: Int): Double = candles[i].volume
+}
+
 object DataQualityValidator {
     /**
      * Validates a candle series for gap, duplicate, out-of-order, invalid-value, clock-skew and
@@ -114,6 +135,23 @@ object DataQualityValidator {
      */
     fun validateSeries(
         candles: List<Candle>,
+        timeframe: Timeframe,
+        nowMs: Long? = null,
+        staleAfterMs: Long = 10 * timeframe.minutes * 60_000L,
+        delayedAfterMs: Long? = staleAfterMs / 2,
+        isSynthetic: Boolean = false,
+        provenance: DataProvenance? = null,
+        firstReceiveTimestampMs: Long? = null,
+    ): SeriesQualityReport = validateSeries(
+        ListCandleReader(candles), timeframe, nowMs, staleAfterMs, delayedAfterMs, isSynthetic, provenance, firstReceiveTimestampMs,
+    )
+
+    /**
+     * Same validation over an indexed [CandleReader], so large imports (record tables) are checked
+     * without materialising a `List<Candle>` first.
+     */
+    fun validateSeries(
+        candles: CandleReader,
         timeframe: Timeframe,
         nowMs: Long? = null,
         staleAfterMs: Long = 10 * timeframe.minutes * 60_000L,
@@ -130,42 +168,45 @@ object DataQualityValidator {
         var outOfOrder = 0
         var invalidValues = 0
         var clockSkew = 0
+        val count = candles.size
 
-        if (candles.isEmpty()) {
+        if (count == 0) {
             flags.add(DataQualityState.INVALID)
             issues.add("No candles supplied.")
         }
-        var prev: Candle? = null
-        for (c in candles) {
-            val o = c.open; val h = c.high; val l = c.low; val cl = c.close; val v = c.volume
-            if (listOf(o, h, l, cl, v).any { !it.isFinite() } || o <= 0.0 || h <= 0.0 || l <= 0.0 || cl <= 0.0 || h < maxOf(o, cl, l) || l > minOf(o, cl, h) || v < 0.0) {
+        var prevTs = Long.MIN_VALUE
+        var hasPrev = false
+        for (i in 0 until count) {
+            val ts = candles.timestampAt(i)
+            val o = candles.openAt(i); val h = candles.highAt(i); val l = candles.lowAt(i); val cl = candles.closeAt(i); val v = candles.volumeAt(i)
+            if (!o.isFinite() || !h.isFinite() || !l.isFinite() || !cl.isFinite() || !v.isFinite() || o <= 0.0 || h <= 0.0 || l <= 0.0 || cl <= 0.0 || h < maxOf(o, cl, l) || l > minOf(o, cl, h) || v < 0.0) {
                 invalidValues++
             }
-            if (c.openTimeEpochMs <= 0L) invalidValues++
-            val p = prev
-            if (p != null) {
+            if (ts <= 0L) invalidValues++
+            if (hasPrev) {
                 when {
-                    c.openTimeEpochMs == p.openTimeEpochMs -> {
+                    ts == prevTs -> {
                         duplicates++
                         flags.add(DataQualityState.DUPLICATE)
                     }
-                    c.openTimeEpochMs < p.openTimeEpochMs -> {
+                    ts < prevTs -> {
                         outOfOrder++
                         flags.add(DataQualityState.CLOCK_SKEW)
-                        issues.add("Out-of-order candle timestamps: ${c.openTimeEpochMs} after ${p.openTimeEpochMs}.")
+                        issues.add("Out-of-order candle timestamps: $ts after $prevTs.")
                     }
                     else -> {
-                        val delta = c.openTimeEpochMs - p.openTimeEpochMs
+                        val delta = ts - prevTs
                         val missing = (delta / tfMs) - 1
                         // Only flag gaps when timestamps are aligned multiples of the timeframe.
-                        if (delta > tfMs && (p.openTimeEpochMs % tfMs == 0L) && (c.openTimeEpochMs % tfMs == 0L) && missing >= 1) {
-                            gaps.add(SeriesGap(p.openTimeEpochMs + tfMs, c.openTimeEpochMs, missing.toInt()))
+                        if (delta > tfMs && (prevTs % tfMs == 0L) && (ts % tfMs == 0L) && missing >= 1) {
+                            gaps.add(SeriesGap(prevTs + tfMs, ts, missing.toInt()))
                             flags.add(DataQualityState.GAP_DETECTED)
                         }
                     }
                 }
             }
-            prev = c
+            prevTs = ts
+            hasPrev = true
         }
         if (invalidValues > 0) {
             flags.add(DataQualityState.INVALID)
@@ -174,8 +215,8 @@ object DataQualityValidator {
         if (duplicates > 0) issues.add("$duplicates duplicate timestamp(s).")
         if (gaps.isNotEmpty()) issues.add("${gaps.size} gap segment(s) detected.")
 
-        val first = candles.firstOrNull()?.openTimeEpochMs
-        val last = candles.lastOrNull()?.openTimeEpochMs
+        val first = if (count > 0) candles.timestampAt(0) else null
+        val last = if (count > 0) candles.timestampAt(count - 1) else null
         var stale = false
         var delayed = false
         if (nowMs != null && last != null) {
@@ -208,7 +249,7 @@ object DataQualityValidator {
             quality = quality,
             issues = issues,
             flags = flags.toList(),
-            candleCount = candles.size,
+            candleCount = count,
             firstEventMs = first,
             lastEventMs = last,
             duplicateCount = duplicates,

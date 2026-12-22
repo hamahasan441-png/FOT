@@ -102,6 +102,38 @@ class PointInTimeCatalogTest {
     }
 
     @Test
+    fun rangedCatalogRequestResolvesOnlyTheWindowWithItsOwnFingerprint() {
+        val catalog = FileDatasetCatalog(File(tmp.root, "ds")) { now }
+        val manifest = import(catalog, csv(300))
+        val resolver = DatasetSourceResolver(CatalogSeriesProvider(catalog))
+        val full = resolved(resolver.resolve(DatasetSource.Catalog(manifest.datasetId)))
+        val from = t0 + 50 * h
+        val to = t0 + 99 * h
+        val ranged = resolved(resolver.resolve(DatasetSource.Catalog(manifest.datasetId, fromMs = from, toMs = to)))
+        val expected = full.series.candles.subList(50, 100)
+        assertEquals(50, ranged.series.candles.size)
+        assertEquals(expected, ranged.series.candles)
+        assertEquals(manifest.datasetId, ranged.series.datasetId)
+        // A sub-range is different data: its fingerprint is recomputed over the window, not the full series.
+        assertEquals(com.fot.core.autonomous.data.DatasetFingerprint.v2(expected, 60, true), ranged.provenance.fingerprint)
+        assertFalse(ranged.provenance.fingerprint == manifest.fingerprint)
+        assertEquals(2, ranged.provenance.fingerprintVersion)
+        // The direct range reader returns the same bars and skips out-of-range rows.
+        assertEquals(expected, catalog.candles(manifest.datasetId, manifest.recordCount, from, to))
+        assertEquals(full.series.candles.subList(250, 300), catalog.candles(manifest.datasetId, fromMs = t0 + 250 * h))
+        assertEquals(full.series.candles.subList(0, 3), catalog.candles(manifest.datasetId, toMs = t0 + 2 * h))
+        assertEquals(0, catalog.candles(manifest.datasetId, manifest.recordCount, t0 + 1000 * h, t0 + 2000 * h)!!.size)
+        // Empty window still is a typed failure and never falls back to the full series or synthetic data.
+        val outside = resolver.resolve(DatasetSource.Catalog(manifest.datasetId, fromMs = t0 + 1000 * h, toMs = t0 + 2000 * h))
+        assertEquals(DatasetSourceResolver.RANGE_OUTSIDE_DATASET, (outside as DatasetResolveResult.Unavailable).code)
+        // Single-bound ranges behave like window() on the full series.
+        val tail = resolved(resolver.resolve(DatasetSource.Catalog(manifest.datasetId, fromMs = t0 + 290 * h)))
+        assertEquals(full.series.candles.subList(290, 300), tail.series.candles)
+        val head = resolved(resolver.resolve(DatasetSource.Catalog(manifest.datasetId, toMs = t0 + 4 * h)))
+        assertEquals(full.series.candles.subList(0, 5), head.series.candles)
+    }
+
+    @Test
     fun missingQuarantinedAndEventLevelDatasetsNeverResolveAndNeverFallBack() {
         val catalog = FileDatasetCatalog(File(tmp.root, "ds")) { now }
         val manifest = import(catalog, csv(50))

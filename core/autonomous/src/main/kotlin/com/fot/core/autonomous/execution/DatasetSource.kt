@@ -104,6 +104,17 @@ fun interface CatalogDatasetProvider {
 }
 
 /**
+ * Optional range capability for a [CatalogDatasetProvider]. When the provider implements this,
+ * the resolver asks only for the requested window instead of loading the full series first and
+ * filtering it afterwards. The returned series must already contain only bars inside the range
+ * (open time in `[fromMs, toMs]`, either bound may be null); its provenance is still the full
+ * dataset provenance, and the resolver recomputes the range fingerprint.
+ */
+interface CatalogRangeProvider {
+    fun loadRange(datasetId: String, fromMs: Long?, toMs: Long?): CatalogLoad
+}
+
+/**
  * The one way research engines obtain data (V5 H02). Dataset IDs are validated before lookup; a
  * missing, quarantined or unreadable dataset, or a range outside it, is a typed failure. A catalog
  * source never falls back to synthetic data.
@@ -147,17 +158,25 @@ class DatasetSourceResolver(private val catalog: CatalogDatasetProvider? = null)
             return DatasetResolveResult.Unavailable(RANGE_OUTSIDE_DATASET, "Range start is after range end.")
         }
         val provider = catalog ?: return DatasetResolveResult.Unavailable(CATALOG_NOT_CONFIGURED, "No dataset catalog is configured; import a dataset first.")
-        return when (val load = runCatching { provider.load(source.datasetId) }.getOrElse { CatalogLoad.Unreadable(it.message ?: it::class.java.simpleName) }) {
+        val hasBounds = source.fromMs != null || source.toMs != null
+        val rangeProvider = provider as? CatalogRangeProvider
+        val usesRangeLoad = hasBounds && rangeProvider != null
+        val load = runCatching {
+            if (usesRangeLoad) rangeProvider!!.loadRange(source.datasetId, source.fromMs, source.toMs) else provider.load(source.datasetId)
+        }.getOrElse { CatalogLoad.Unreadable(it.message ?: it::class.java.simpleName) }
+        return when (load) {
             CatalogLoad.Missing -> DatasetResolveResult.Unavailable(DATASET_UNAVAILABLE, "Dataset ${source.datasetId} is not in the catalog (deleted or never imported).")
             is CatalogLoad.Quarantined -> DatasetResolveResult.Unavailable(DATASET_QUARANTINED, "Dataset ${source.datasetId} is quarantined: ${load.reason}")
             is CatalogLoad.Unreadable -> DatasetResolveResult.Unavailable(DATASET_UNAVAILABLE, "Dataset ${source.datasetId} could not be read: ${load.reason}")
             is CatalogLoad.Found -> {
-                val candles = window(load.series.candles, source.fromMs, source.toMs)
+                // A range-capable provider already returns only the requested window.
+                val loaded = load.series.candles
+                val candles = if (usesRangeLoad) loaded else window(loaded, source.fromMs, source.toMs)
                 if (candles.isEmpty()) {
                     DatasetResolveResult.Unavailable(RANGE_OUTSIDE_DATASET, "The requested range has no bars in dataset ${source.datasetId}.")
                 } else {
-                    val ranged = candles.size != load.series.candles.size
-                    val series = if (ranged) load.series.copy(candles = candles) else load.series
+                    val ranged = usesRangeLoad || candles.size != loaded.size
+                    val series = if (usesRangeLoad) load.series else if (ranged) load.series.copy(candles = candles) else load.series
                     // A sub-range is different data: its fingerprint is recomputed; the dataset ID is kept.
                     val provenance = load.provenance.copy(
                         fingerprint = if (ranged) DatasetFingerprint.v2(candles, series.timeframe.minutes, series.volumeAvailable) else load.provenance.fingerprint,

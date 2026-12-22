@@ -1,6 +1,8 @@
 package com.fot.core.p23.marketdata.catalog
 
 import com.fot.core.model.Candle
+import com.fot.core.p23.marketdata.CandleProjection
+import com.fot.core.p23.marketdata.CandleReader
 
 /**
  * Columnar, primitive storage for imported records (bounded memory for million-row imports).
@@ -13,12 +15,14 @@ class RecordTable(initialCapacity: Int = 1024) {
     private var t = LongArray(initialCapacity)
     private val cols = Array(COLUMN_COUNT) { DoubleArray(initialCapacity) }
     private var side = ByteArray(initialCapacity)
+    private var missingOpen = false
 
     fun add(r: DatasetRecord) {
         ensure(size + 1)
         t[size] = r.timestampMs
         val values = arrayOf(r.open, r.high, r.low, r.close, r.volume, r.bid, r.ask, r.price, r.size)
         for (i in 0 until COLUMN_COUNT) cols[i][size] = values[i] ?: Double.NaN
+        if (r.open == null) missingOpen = true
         side[size] = when (r.side) { "BUY" -> 1; "SELL" -> 2; "UNKNOWN" -> 3; else -> 0 }
         size++
     }
@@ -34,6 +38,48 @@ class RecordTable(initialCapacity: Int = 1024) {
     )
 
     fun toRecords(): List<DatasetRecord> = List(size) { get(it) }
+
+    /** True when rows [a] and [b] hold identical values in every column (same rule as [DatasetRecord] equality). */
+    fun sameValues(a: Int, b: Int): Boolean {
+        if (side[a] != side[b]) return false
+        for (c in 0 until COLUMN_COUNT) {
+            val x = cols[c][a]
+            val y = cols[c][b]
+            if (x.isNaN() && y.isNaN()) continue
+            if (x.toRawBits() != y.toRawBits()) return false
+        }
+        return true
+    }
+
+    /**
+     * Allocation-free candle view matching [candles]: rows without an open price are skipped and an
+     * absent volume becomes the documented placeholder. Lets the quality validator scan a large
+     * import without building a `List<Candle>`.
+     */
+    fun candleReader(): CandleReader {
+        val self = this
+        val rows: IntArray? = if (!missingOpen) null else {
+            var count = 0
+            for (i in 0 until size) if (!cols[OPEN][i].isNaN()) count++
+            val picked = IntArray(count)
+            var k = 0
+            for (i in 0 until size) if (!cols[OPEN][i].isNaN()) picked[k++] = i
+            picked
+        }
+        return object : CandleReader {
+            override val size: Int = rows?.size ?: self.size
+            private fun row(i: Int): Int = rows?.get(i) ?: i
+            override fun timestampAt(i: Int): Long = self.t[row(i)]
+            override fun openAt(i: Int): Double = self.cols[OPEN][row(i)]
+            override fun highAt(i: Int): Double = self.cols[HIGH][row(i)]
+            override fun lowAt(i: Int): Double = self.cols[LOW][row(i)]
+            override fun closeAt(i: Int): Double = self.cols[CLOSE][row(i)]
+            override fun volumeAt(i: Int): Double {
+                val v = self.cols[VOLUME][row(i)]
+                return if (v.isNaN()) CandleProjection.VOLUME_ABSENT_PLACEHOLDER else v
+            }
+        }
+    }
 
     /** OHLC rows as candles. Absent volume becomes the documented placeholder; check `volumeAvailable`. */
     fun candles(): List<Candle> {
