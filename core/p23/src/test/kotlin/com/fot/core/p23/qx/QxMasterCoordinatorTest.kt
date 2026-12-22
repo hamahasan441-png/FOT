@@ -1,7 +1,7 @@
 package com.fot.core.p23.qx
 
 import com.fot.core.model.Candle
-import com.fot.core.p23.quant.factor.FactorLibrary
+import com.fot.core.indicators.factor.FactorLibrary
 import com.fot.core.p23.quant.factor.FactorPanels
 import com.fot.core.model.Timeframe
 import org.junit.Assert.*

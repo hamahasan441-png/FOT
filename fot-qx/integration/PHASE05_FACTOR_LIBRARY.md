@@ -7,7 +7,7 @@ factors across imported datasets"). Research only. Nothing here promotes a strat
 
 | Part | Role |
 |---|---|
-| `FactorExpression` | Formula language: fixed fields and operators, limits on size, depth and window. No operator can read a later bar. |
+| `FactorExpression` (`core:indicators`) | Formula language: fixed fields and operators, limits on size, depth and window. No operator can read a later bar. |
 | `FactorEngine` | The only evaluator. Works on one instrument or a panel. Undefined stays undefined. |
 | `FactorLibrary` | The only registry. It replaced `QxPriceFactors`, `QxVolumeFactors` and `QxBarFactor`. |
 | `FactorMarket` | Puts imported datasets of the same kind and timeframe on one time axis. |
@@ -67,9 +67,27 @@ Limits: no costs; the p-value does not count earlier runs, so repeated runs on t
 it; coins that left the market are missing from the owner's datasets; and the periods are treated as
 independent. A factor that passes is a hypothesis for the frozen research protocol, not a strategy.
 
+## Formulas in strategies and AI proposals (Phase 08 increment)
+
+The strategy rule language has a new operand, `Operand.Formula`. The validator refuses formulas that
+do not parse, compare instruments, need VWAP, or read volume that the strategy does not declare.
+
+Master AI can propose a fourth recipe family, `FACTOR_SCORE`: a formula, the number of bars its value
+is compared with, and the score at which the rule enters. It exits when the score falls below zero.
+The formula is parsed locally and never run as code. The recipe goes through the same frozen
+walk-forward protocol, costs, baseline and attempt journal as the other families.
+
+- Volume formulas need a dataset with exchange-reported volume.
+- Two notations of one factor count as one recipe, so the discovery loop does not test it twice. The
+  opposite direction is a different recipe.
+- Recipes and frozen plans from before this change keep their keys.
+- Only the formula language is sent to the model. No market data is sent.
+
 ## Not done
 
-- Factors as entry and exit rules in the strategy language, and as tools of Master AI.
+- Factors as callable tools of the specialist roles.
+- Starting a frozen test directly from the comparison screen, without an AI proposal.
+- Cross-sectional strategies. A strategy still trades one instrument.
 - A trial count kept across runs.
 - Sector, benchmark and fundamentals inputs.
 - A check on a real phone or with live data.

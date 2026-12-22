@@ -1,5 +1,10 @@
 package com.fot.core.p23.quant.factor
 
+import com.fot.core.indicators.factor.FactorExpression
+import com.fot.core.indicators.factor.FactorField
+import com.fot.core.indicators.factor.FactorLibrary
+import com.fot.core.indicators.factor.FactorNeed
+import com.fot.core.indicators.factor.FactorSyntaxException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertThrows

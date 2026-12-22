@@ -22,7 +22,7 @@ import pandas as pd
 
 REVISION = "ec6b67afcb0d5fd0f18d05ad55aadd3632888b2c"
 ROOT = Path(__file__).resolve().parents[2]
-LIBRARY = ROOT / "core/p23/src/main/kotlin/com/fot/core/p23/quant/factor/FactorLibrary.kt"
+LIBRARY = ROOT / "core/indicators/src/main/kotlin/com/fot/core/indicators/factor/FactorLibrary.kt"
 OUTPUT = ROOT / "core/p23/src/test/resources/qx/factor-golden.tsv"
 INSTRUMENTS, BARS = 12, 330
 # Two instruments at bars before, near and after the usual warm-up lengths.

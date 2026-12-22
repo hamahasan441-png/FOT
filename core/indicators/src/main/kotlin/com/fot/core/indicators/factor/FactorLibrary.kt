@@ -1,4 +1,4 @@
-package com.fot.core.p23.quant.factor
+package com.fot.core.indicators.factor
 
 /** What a factor needs from the data, apart from closed bars. */
 enum class FactorNeed(val text: String) {
@@ -8,7 +8,7 @@ enum class FactorNeed(val text: String) {
 }
 
 /** One formula of the library. [id] is the ID of the bundled Alpha Zoo catalog. */
-class Factor internal constructor(val id: String, val expression: FactorExpression) {
+class Factor(val id: String, val expression: FactorExpression) {
     val family: String get() = id.substringBefore('_')
 
     val needs: Set<FactorNeed> = buildSet {

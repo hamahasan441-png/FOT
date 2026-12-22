@@ -1,6 +1,6 @@
 package com.fot.feature.autonomous
 
-import com.fot.core.p23.quant.factor.FactorLibrary
+import com.fot.core.indicators.factor.FactorLibrary
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test

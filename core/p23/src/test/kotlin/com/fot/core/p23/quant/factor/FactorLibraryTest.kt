@@ -1,5 +1,10 @@
 package com.fot.core.p23.quant.factor
 
+import com.fot.core.indicators.factor.FactorEngine
+import com.fot.core.indicators.factor.FactorExpression
+import com.fot.core.indicators.factor.FactorField
+import com.fot.core.indicators.factor.FactorLibrary
+import com.fot.core.indicators.factor.FactorPanel
 import com.fot.core.p23.quant.factor.FactorPanels.only
 import com.fot.core.p23.quant.factor.FactorPanels.prefix
 import org.junit.Assert.assertArrayEquals

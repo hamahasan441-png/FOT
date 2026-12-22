@@ -2,10 +2,10 @@ package com.fot.core.p23.qx
 
 import com.fot.core.autonomous.observer.StructureAnalyzer
 import com.fot.core.model.Candle
-import com.fot.core.p23.quant.factor.FactorEngine
-import com.fot.core.p23.quant.factor.FactorLibrary
-import com.fot.core.p23.quant.factor.FactorNeed
-import com.fot.core.p23.quant.factor.FactorPanel
+import com.fot.core.indicators.factor.FactorEngine
+import com.fot.core.indicators.factor.FactorLibrary
+import com.fot.core.indicators.factor.FactorNeed
+import com.fot.core.indicators.factor.FactorPanel
 
 data class QxSweepEvent(val barIndex: Int, val poolPrice: Double)
 data class QxForwardMean(val bars: Int, val samples: Int, val percent: Double?)

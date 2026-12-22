@@ -1,5 +1,9 @@
 package com.fot.core.p23.quant.factor
 
+import com.fot.core.indicators.factor.FactorEngine
+import com.fot.core.indicators.factor.FactorField
+import com.fot.core.indicators.factor.FactorLibrary
+import com.fot.core.indicators.factor.FactorPanel
 /** The deterministic panel of `tools/qx/factor_golden.py`, generated with the same integers. */
 internal object FactorPanels {
     const val INSTRUMENTS = 12

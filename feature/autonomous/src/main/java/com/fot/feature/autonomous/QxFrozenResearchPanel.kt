@@ -138,7 +138,7 @@ internal fun QxFrozenResearchPanel(controller: AutonomousController) {
             aiDraft?.let { draft ->
                 FotKeyValueRow("AI candidate", draft.recipe.family.name)
                 FotKeyValueRow("Model", draft.modelId, mono = false)
-                FotKeyValueRow("Parameters", "EMA ${draft.recipe.fastPeriod}/${draft.recipe.slowPeriod}; RSI ${draft.recipe.rsiPeriod}/${draft.recipe.rsiThreshold}; ATR ${draft.recipe.atrMultiple}; target ${draft.recipe.targetR}R", mono = false)
+                FotKeyValueRow("Parameters", draft.recipe.summary(), mono = false)
                 FotNotice(draft.recipe.hypothesis, tone = colors.info)
                 FotNotice("Alternative: " + draft.recipe.alternative, tone = colors.warning)
                 FotButton("Discard AI draft", onClick = { aiDraft = null }, enabled = !running,

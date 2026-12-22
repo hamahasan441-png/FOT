@@ -1,4 +1,4 @@
-package com.fot.core.p23.quant.factor
+package com.fot.core.indicators.factor
 
 import com.fot.core.model.Candle
 import kotlin.math.abs
@@ -19,7 +19,7 @@ class FactorPanel(val instruments: List<String>, val size: Int, private val colu
 
     val fields: Set<FactorField> get() = columns.keys
 
-    internal fun column(field: FactorField): Array<DoubleArray> =
+    fun column(field: FactorField): Array<DoubleArray> =
         requireNotNull(columns[field]) { "The data has no ${field.text}." }.toTypedArray()
 
     companion object {

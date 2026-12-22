@@ -14,7 +14,7 @@ import com.fot.core.designsystem.components.*
 import com.fot.core.designsystem.theme.FotTheme
 import com.fot.core.p23.qx.QxFactorStudy
 import com.fot.core.p23.qx.QxSnapshotStudy
-import com.fot.core.p23.quant.factor.FactorLibrary
+import com.fot.core.indicators.factor.FactorLibrary
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext

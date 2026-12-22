@@ -1,6 +1,6 @@
-package com.fot.core.p23.quant.factor
+package com.fot.core.indicators.factor
 
-import com.fot.core.p23.common.Hashing
+import java.security.MessageDigest
 import java.util.Locale
 import java.util.TreeMap
 import kotlin.math.abs
@@ -106,16 +106,24 @@ class FactorExpression private constructor(val text: String, val root: FactorNod
     val canonical: String by lazy { FactorCanonicalForm.of(root).text() }
 
     /** Identifies the calculation. Two formulas with one fingerprint give the same values. */
-    val fingerprint: String by lazy { "fx1:" + Hashing.sha256(canonical).take(24) }
+    val fingerprint: String by lazy { "fx1:" + sha256(canonical).take(24) }
 
     /** Identifies the information in a formula: scale, offset and sign are left out. */
     val signalFingerprint: String by lazy {
-        "sx1:" + Hashing.sha256(FactorCanonicalForm.of(root).shape()).take(24)
+        "sx1:" + sha256(FactorCanonicalForm.of(root).shape()).take(24)
+    }
+
+    /** Identifies the order that a formula gives: scale and offset are left out, the direction is kept. */
+    val orderFingerprint: String by lazy {
+        "ox1:" + sha256(FactorCanonicalForm.of(root).directedShape()).take(24)
     }
 
     override fun toString(): String = text
 
     companion object {
+        private fun sha256(text: String): String =
+            MessageDigest.getInstance("SHA-256").digest(text.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
+
         const val MAX_TEXT = 2_000
         const val MAX_NODES = 320
         const val MAX_DEPTH = 24
@@ -284,6 +292,8 @@ internal class FactorCanonicalForm private constructor(private val terms: TreeMa
     }
 
     fun shape(): String = if (constant) "constant" else unit().second.text()
+
+    fun directedShape(): String = if (constant) "constant" else (if (unit().first < 0) "-" else "") + shape()
 
     /** The factor and the same terms scaled so that the first coefficient is 1, without offset. */
     private fun unit(): Pair<Double, FactorCanonicalForm> {

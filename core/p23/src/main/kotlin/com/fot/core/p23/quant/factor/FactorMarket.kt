@@ -1,5 +1,9 @@
 package com.fot.core.p23.quant.factor
 
+import com.fot.core.indicators.factor.Factor
+import com.fot.core.indicators.factor.FactorField
+import com.fot.core.indicators.factor.FactorLibrary
+import com.fot.core.indicators.factor.FactorPanel
 import com.fot.core.p23.marketdata.catalog.DatasetLicence
 import com.fot.core.p23.marketdata.catalog.DatasetManifest
 import com.fot.core.p23.marketdata.catalog.DatasetVolumeSemantics

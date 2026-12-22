@@ -13,6 +13,7 @@ import com.fot.core.autonomous.research.HypothesisTemplates
 import com.fot.core.autonomous.research.ResearchStrategyFactory
 import com.fot.core.model.AssetClass
 import kotlinx.serialization.Serializable
+import com.fot.core.p23.marketdata.catalog.DatasetVolumeSemantics
 import com.fot.core.p23.v4.ResearchLoopBudgets
 import com.fot.core.p23.v4.protocol.ProtocolRunOptions
 import com.fot.core.p23.v4.protocol.ResearchDossier
@@ -122,6 +123,9 @@ class QxResearchBridge(private val resolver: DatasetSourceResolver) {
         val draft = request.aiDraft
         if (draft != null && (draft.datasetId != p.datasetId || draft.symbol != series.symbol ||
                 draft.timeframe != series.timeframe)) return blocked("AI draft belongs to another dataset, instrument or timeframe.")
+        if (draft != null && draft.recipe.errors().isEmpty() && draft.recipe.readsVolume &&
+            (!series.volumeAvailable || series.volumeSemantics != DatasetVolumeSemantics.EXCHANGE.label))
+            return blocked("The formula reads volume, but this dataset has no exchange-reported volume.")
         val candidate = if (draft == null) seedCandidate else {
             if (request.assetClass !in base.supportedAssetClasses || series.timeframe !in base.supportedTimeframes)
                 return blocked("Baseline does not support this instrument class or timeframe.")
