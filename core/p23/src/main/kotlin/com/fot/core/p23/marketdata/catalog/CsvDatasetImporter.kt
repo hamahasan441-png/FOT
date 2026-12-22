@@ -37,6 +37,12 @@ data class CsvImportRequest(
     val isSynthetic: Boolean,
     val maxFileBytes: Long = DEFAULT_MAX_FILE_BYTES,
     val maxRowChars: Int = DEFAULT_MAX_ROW_CHARS,
+    /**
+     * SHA-256 of the source file when the bytes were verified outside the importer (for example by
+     * the Phase 04 downloader). Used as manifest provenance only when no ingestor sidecar supplies
+     * its own checksum; a malformed value is ignored, never stored as a checksum.
+     */
+    val sourceChecksumSha256: String? = null,
 ) {
     companion object {
         const val DEFAULT_MAX_FILE_BYTES: Long = 2L * 1024 * 1024 * 1024
@@ -223,7 +229,7 @@ class CsvDatasetImporter(
             sourceRef = request.source,
             licenseLabel = request.licence.label + (if (request.licenceText.isBlank()) "" else ": " + request.licenceText.take(200)),
             fetchedAtEpochMs = now,
-            checksumSha256 = sourceInfo?.checksumSha256,
+            checksumSha256 = sourceInfo?.checksumSha256 ?: request.sourceChecksumSha256?.trim()?.lowercase()?.takeIf { SHA256_HEX.matches(it) },
             providerVersion = DatasetManifest.INGESTOR_VERSION,
         )
         val quality = runCatching { qualityReport(table, timeframe, request.isSynthetic, provenance) }.getOrElse {
@@ -531,6 +537,7 @@ class CsvDatasetImporter(
         /** Integers at or above this magnitude are epoch milliseconds (~1973 in ms, ~5138 in s). */
         private const val EPOCH_MS_THRESHOLD = 100_000_000_000L
         private val INTEGER = Regex("^-?\\d{1,19}$")
+        private val SHA256_HEX = Regex("^[0-9a-f]{64}$")
         private val ALIASES = mapOf(
             "timestamp" to "timestamp", "time" to "timestamp", "datetime" to "timestamp", "date" to "timestamp", "ts" to "timestamp",
             "open" to "open", "o" to "open", "high" to "high", "h" to "high", "low" to "low", "l" to "low", "close" to "close", "c" to "close",
