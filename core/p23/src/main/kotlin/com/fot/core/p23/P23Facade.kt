@@ -11,13 +11,13 @@ import com.fot.core.autonomous.execution.MarketSeries
 import com.fot.core.autonomous.research.ResearchStrategyFactory
 import com.fot.core.common.Secret
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
-import com.fot.core.indicators.IndicatorInput
 import com.fot.core.indicators.IndicatorRegistry
 import com.fot.core.model.AssetClass
 import com.fot.core.model.Candle
 import com.fot.core.model.Direction
 import com.fot.core.model.Timeframe
 import com.fot.core.p23.agent.AgentToolCall
+import com.fot.core.p23.agent.MarketReadTools
 import com.fot.core.p23.agent.AgentToolRegistry
 import com.fot.core.p23.agent.MemoryRecordResult
 import com.fot.core.p23.agent.MemoryQuery
@@ -106,6 +106,8 @@ class P23ToolBackend {
     var paperPositionSummary: () -> String = { "No simulated paper session loaded." }
     var learningSummary: () -> String = { "No persisted learning records yet." }
     var paperTradingEnabled: () -> Boolean = { true }
+    /** First time that research on a catalog dataset must not read; null when that cannot be checked. */
+    var developmentLimit: (String) -> Long? = { Long.MAX_VALUE }
     /** Active simulated paper session summary, when one is loaded. V4 dynamic risk context uses it instead of default flat account fields. */
     var activePaperSummary: () -> com.fot.core.autonomous.paper.PaperSessionSummary? = { null }
     /** Explicit risk-context provider. Default is the canonical SIMULATION_MODEL; tests/services may inject another provider. */
@@ -256,20 +258,9 @@ class P23Facade(
             )
             "InspectPaperPosition" -> mapOf("summary" to toolBackend.paperPositionSummary(), "simulatedOnly" to "true")
             "InspectLearningHistory" -> mapOf("summary" to toolBackend.learningSummary())
-            "CalculateIndicator" -> {
-                val series = toolBackend.currentSeries() ?: error("No active chart series is available.")
-                val indicator = call.input["indicator"]?.lowercase() ?: error("indicator is required")
-                val allowed = setOf("ema", "sma", "rsi", "atr", "adx", "macd", "roc", "donchian", "volatility_percentile")
-                if (indicator !in allowed) error("Indicator '$indicator' is not in the bounded registry list.")
-                val params = call.input["params"]?.split(",")?.mapNotNull { part ->
-                    val kv = part.split("=")
-                    if (kv.size == 2) kv[0].trim() to (kv[1].trim().toDoubleOrNull() ?: return@mapNotNull null) else null
-                }?.toMap().orEmpty()
-                val result = IndicatorRegistry.compute(indicator, IndicatorInput(series.candles, params)) ?: error("Indicator computation failed.")
-                val first = result.outputs.firstOrNull() ?: error("Indicator returned no series.")
-                val values = first.values
-                mapOf("indicator" to indicator, "outputKey" to first.key, "lastValue" to (values.lastOrNull()?.toString() ?: "null"), "warmUpNulls" to values.takeWhile { it == null }.size.toString())
-            }
+            in MarketReadTools.names -> MarketReadTools(toolBackend.currentSeries() ?: error("No active chart series is available."), nowMs(),
+                toolBackend.developmentLimit).run(call)
+            "FindFactors" -> MarketReadTools.findFactors(call.input)
             "RequestPaperEntry" -> {
                 val symbol = call.input["symbol"] ?: error("symbol is required")
                 val direction = when (call.input["direction"]) {
@@ -346,7 +337,7 @@ class P23Facade(
                 toolBackend.proposedDrafts.add(draft)
                 mapOf("status" to "PROPOSAL_ONLY", "proposal" to draft, "applied" to "false")
             }
-            "GetAvailableIndicators" -> mapOf("indicators" to "ema,sma,rsi,atr,adx,macd,roc,donchian,volatility_percentile")
+            "GetAvailableIndicators" -> mapOf("indicators" to IndicatorRegistry.ids().joinToString(","))
             else -> error("Tool ${call.toolName} has no configured executor in this runtime (external service or research worker not configured).")
         }
     }
@@ -433,7 +424,7 @@ class P23Facade(
         statusRegistry.report(StatusEvidence("ai.gateway", IntegrationStatus.NOT_CONFIGURED, "FOT AI gateway service implemented in services/gateway; no gateway URL is configured in the app.", "services/gateway", nowMs()))
         statusRegistry.report(StatusEvidence("research.vectorbt.worker", IntegrationStatus.IMPLEMENTED, "Isolated Python worker implemented in services/vectorbt_worker; community VectorBT 1.2.2 optional runtime, mock mode deterministic.", "services/vectorbt_worker", nowMs()))
         statusRegistry.report(StatusEvidence("research.vectorbt.adapter", IntegrationStatus.NOT_CONFIGURED, "Kotlin VectorBT adapter contracts/translator/parity comparator implemented; no worker process transport configured in this Android runtime.", "core/p23/VectorBtAdapter", nowMs()))
-        statusRegistry.report(StatusEvidence("agent.tool.registry", IntegrationStatus.IMPLEMENTED, "24 typed tools, 9 specialists, permissions, validation, bounds and audit implemented.", "core/p23/AgentToolRegistry", nowMs()))
+        statusRegistry.report(StatusEvidence("agent.tool.registry", IntegrationStatus.IMPLEMENTED, "${toolRegistry.tools().size} typed tools, 9 specialists, permissions, validation, bounds and audit implemented.", "core/p23/AgentToolRegistry", nowMs()))
         statusRegistry.report(StatusEvidence("integrity.guardian", IntegrationStatus.IMPLEMENTED, "Embedded integrity controls with atomic persistence, quarantine, backups, hash verification and human-authorized rollback. Separate Guardian service not justified.", "core/p23/IntegrityGuardian", nowMs()))
     }
 
@@ -503,9 +494,9 @@ class P23Facade(
     /** Handled tool names in the in-process executor. Everything else is honestly NOT_CONFIGURED. */
     val executorConnectedTools: Set<String> = setOf(
         "GetMarketSnapshot", "GetHistoricalCandles", "InspectSpread", "GetOrderBook", "InspectRiskPolicy",
-        "InspectPaperPosition", "InspectLearningHistory", "CalculateIndicator", "GetAvailableIndicators",
+        "InspectPaperPosition", "InspectLearningHistory", "GetAvailableIndicators", "FindFactors",
         "RequestPaperEntry", "RequestPaperExit", "RequestPaperCancellation", "ProposeChartLayer", "ProposeTemplateDraft",
-    )
+    ) + MarketReadTools.names
 
     /** Truthful V4 tool capability report. Tools whose data source is unconfigured are not labelled AVAILABLE. */
     fun toolCapabilities(): List<com.fot.core.p23.agent.ToolCapabilityReport> = toolRegistry.capabilityReport(

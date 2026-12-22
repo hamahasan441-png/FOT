@@ -98,7 +98,6 @@ reversed.
 
 ## Not done
 
-- Factors as callable tools of the specialist roles.
 - The trial count belongs to one dataset ID. A new import of the same instrument starts at zero.
 - Cross-sectional strategies. A strategy still trades one instrument.
 - A trial count kept across runs.

@@ -304,6 +304,8 @@ class AutonomousController(
         },
     ).also { facade ->
         facade.toolBackend.currentSeries = { activeSeries() }
+        // Tools run on their own thread; this must not take the lock of the controller.
+        facade.toolBackend.developmentLimit = { id -> if (persist) qxPlanStore?.developmentLimit(id) else Long.MAX_VALUE }
         facade.toolBackend.paperPositionSummary = {
             paperEngine?.summary()?.let { s ->
                 "Simulated paper session ${s.symbol} ${s.strategyId}: decisions=${s.decisionsCount}, orders=${s.ordersCount}, closed=${s.closedTradeCount}, equity=${"%.2f".format(s.equity)}. Simulated only."
