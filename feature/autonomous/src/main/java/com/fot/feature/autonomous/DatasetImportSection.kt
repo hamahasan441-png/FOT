@@ -37,6 +37,39 @@ import com.fot.core.p23.marketdata.catalog.CsvImportRequest
 import com.fot.core.p23.marketdata.catalog.DatasetLicence
 import com.fot.core.p23.marketdata.catalog.DatasetVolumeSemantics
 import com.fot.core.p23.marketdata.catalog.ImportResult
+import com.fot.core.p23.marketdata.catalog.InstrumentType
+
+/**
+ * Builds the import request from the screen fields. Instrument is trimmed and uppercased, a blank
+ * source revision becomes null, and the declared instrument type is passed as chosen (never
+ * guessed). The semantics guard in the importer rejects conflicting metadata.
+ */
+internal fun buildDatasetImportRequest(
+    instrument: String,
+    venue: String,
+    source: String,
+    licence: DatasetLicence,
+    isSynthetic: Boolean,
+    eventLevel: Boolean,
+    timeframe: Timeframe,
+    instrumentType: InstrumentType,
+    sourceRevision: String,
+): CsvImportRequest {
+    val symbol = instrument.trim().uppercase()
+    val revision = sourceRevision.trim()
+    return CsvImportRequest(
+        instrument = symbol,
+        assetClass = if (symbol.contains("BTC") || symbol.contains("ETH")) AssetClass.CRYPTO else AssetClass.FX,
+        venue = venue.trim(),
+        source = source,
+        licence = licence,
+        timeframe = if (eventLevel) null else timeframe,
+        volumeSemantics = if (isSynthetic) DatasetVolumeSemantics.SYNTHETIC else DatasetVolumeSemantics.UNKNOWN,
+        isSynthetic = isSynthetic,
+        instrumentType = instrumentType,
+        sourceRevision = revision.ifEmpty { null },
+    )
+}
 
 /**
  * Minimal V5 H01 import entry: pick a CSV with the system file picker, state its licence and
@@ -52,6 +85,9 @@ internal fun DatasetImportSection(controller: AutonomousController, runAction: (
     var eventLevel by remember { mutableStateOf(false) }
     var timeframe by remember { mutableStateOf(controller.activeSeries().timeframe) }
     var instrument by remember { mutableStateOf(controller.activeSeries().symbol) }
+    var venue by remember { mutableStateOf("file") }
+    var instrumentType by remember { mutableStateOf(InstrumentType.UNKNOWN) }
+    var sourceRevision by remember { mutableStateOf("") }
     var importing by remember { mutableStateOf(false) }
     val result = controller.lastDatasetImport
     LaunchedEffect(result) { importing = false }
@@ -64,15 +100,16 @@ internal fun DatasetImportSection(controller: AutonomousController, runAction: (
         val size = runCatching {
             resolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { c -> if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else null }
         }.getOrNull()
-        val request = CsvImportRequest(
-            instrument = instrument.trim().uppercase(),
-            assetClass = if (instrument.contains("BTC", true) || instrument.contains("ETH", true)) AssetClass.CRYPTO else AssetClass.FX,
-            venue = "file",
+        val request = buildDatasetImportRequest(
+            instrument = instrument,
+            venue = venue,
             source = "file-import:${uri.lastPathSegment?.take(80) ?: "document"}",
             licence = chosenLicence,
-            timeframe = if (eventLevel) null else timeframe,
-            volumeSemantics = if (chosenSynthetic) DatasetVolumeSemantics.SYNTHETIC else DatasetVolumeSemantics.UNKNOWN,
             isSynthetic = chosenSynthetic,
+            eventLevel = eventLevel,
+            timeframe = timeframe,
+            instrumentType = instrumentType,
+            sourceRevision = sourceRevision,
         )
         importing = true
         runAction { controller.importDataset({ resolver.openInputStream(uri) }, size, request) }
@@ -100,8 +137,17 @@ internal fun DatasetImportSection(controller: AutonomousController, runAction: (
                 }
                 FotFilterChip(text = "Quotes or trades", selected = eventLevel, onClick = { eventLevel = true }, testTag = "dataset_tf_event")
             }
+            Text("Instrument type", color = colors.textSecondary, style = FotTheme.tokens.type.caption)
+            QuantActionRow {
+                InstrumentType.entries.forEach { t ->
+                    FotFilterChip(text = t.label, selected = instrumentType == t, onClick = { instrumentType = t }, testTag = "dataset_type_${t.name}")
+                }
+            }
+            if (instrumentType == InstrumentType.FUTURES) Text("Futures: declare the exchange venue (for a futures-exchange venue the guard requires FUTURES) and bar data for a contract, not spot. Exchange volume is allowed only for futures.", color = colors.textMuted, style = FotTheme.tokens.type.caption)
             FotTextField(value = instrument, onValueChange = { instrument = it.take(24) }, label = "Instrument", modifier = Modifier.fillMaxWidth().testTag("dataset_instrument"))
-            val ready = licence != null && synthetic != null && instrument.isNotBlank() && !importing
+            FotTextField(value = venue, onValueChange = { venue = it.take(40) }, label = "Venue", modifier = Modifier.fillMaxWidth().testTag("dataset_venue"))
+            FotTextField(value = sourceRevision, onValueChange = { sourceRevision = it.take(128) }, label = "Source revision (optional)", modifier = Modifier.fillMaxWidth().testTag("dataset_source_revision"))
+            val ready = licence != null && synthetic != null && instrument.isNotBlank() && venue.isNotBlank() && !importing
             FotButton(
                 text = "Choose CSV file",
                 onClick = { launcher.launch(arrayOf("text/csv", "text/comma-separated-values", "text/plain", "application/octet-stream")) },
@@ -109,7 +155,7 @@ internal fun DatasetImportSection(controller: AutonomousController, runAction: (
                 size = FotButtonSize.SMALL,
                 testTag = "dataset_choose_file",
             )
-            if (!ready && !importing) Text("Choose a licence and a data kind first.", color = colors.textMuted, style = FotTheme.tokens.type.caption)
+            if (!ready && !importing) Text("Enter an instrument and a venue, and choose a licence and a data kind first.", color = colors.textMuted, style = FotTheme.tokens.type.caption)
             if (importing) FotInlineLoading("Importing and checking quality…")
             when (result) {
                 null -> Unit
@@ -124,6 +170,8 @@ internal fun DatasetImportSection(controller: AutonomousController, runAction: (
                         if (result.deduplicated) FotKeyValueRow("Status", "Already in catalog (same content)") else FotKeyValueRow("Status", "Imported")
                         FotKeyValueRow("Dataset", m.datasetId)
                         FotKeyValueRow("Instrument / resolution", "${m.instrument} · ${m.resolution.label}")
+                        FotKeyValueRow("Instrument type / venue", "${m.instrumentType.label} · ${m.venue}")
+                        m.sourceRevision?.let { FotKeyValueRow("Source revision", it) }
                         FotKeyValueRow("Records / rejected", "${m.recordCount} / ${m.rejectedRowCount}")
                         FotKeyValueRow("Quality", m.qualityReport.quality.label)
                         FotKeyValueRow("Volume", m.volumeSemantics.label)

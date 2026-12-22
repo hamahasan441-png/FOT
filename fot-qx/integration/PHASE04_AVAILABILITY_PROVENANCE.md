@@ -72,7 +72,8 @@ module still compiles. No existing test needed a change.
 
 ## Remaining Phase 04 work
 
-- No import UI field for `sourceRevision` or `instrumentType`; the screen sends neither yet.
+- The import screen now sends `sourceRevision` and `instrumentType` (see
+  [PHASE04_IMPORT_UI_FIELDS.md](PHASE04_IMPORT_UI_FIELDS.md)); it was not viewed on a device.
 - No `availableAtMs`/`sourceRevision` fields on replay events or `ReplayIdentity`; catalog
   replay still uses row order and manifest identity only.
 - No holiday or exchange session calendar; no intraday break handling.

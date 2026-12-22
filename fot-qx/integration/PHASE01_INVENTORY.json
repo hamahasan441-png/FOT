@@ -3,17 +3,17 @@
  "generated_by": "tools/qx/integration_inventory.py",
  "pinned_sha": "a322c846ce95e18255f3d20390659c0e3293b20f",
  "counts": {
-  "tracked_files": 994,
-  "kotlin_files": 459,
-  "test_files": 152,
+  "tracked_files": 996,
+  "kotlin_files": 460,
+  "test_files": 153,
   "by_classification": {
    "config_or_build": 49,
    "data_or_fixture": 31,
-   "documentation": 242,
+   "documentation": 243,
    "generated_or_binary_asset": 141,
    "other": 18,
    "source": 348,
-   "test": 165
+   "test": 166
   },
   "by_module": {
    "core/p23": 147,
@@ -24,10 +24,10 @@
    "fot-v5": 60,
    "fot-p2.2.2.1": 53,
    "core/designsystem": 34,
-   "feature/autonomous": 32,
+   "feature/autonomous": 33,
    "fot-p2.3.1": 31,
    "core/charts": 28,
-   "fot-qx": 26,
+   "fot-qx": 27,
    "fot-p2.1": 23,
    "fot-p2.2": 23,
    "tools": 23,
@@ -2561,6 +2561,7 @@
     "revision": [
      "core/p23/src/main/kotlin/com/fot/core/p23/marketdata/catalog/DatasetSemanticsGuard.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/AutonomousController.kt",
+     "feature/autonomous/src/main/java/com/fot/feature/autonomous/DatasetImportSection.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/InstitutionalTerminalController.kt"
     ],
     "store": [
@@ -22149,7 +22150,8 @@
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/DatasetCatalogTest.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/VolumeAbsentEnginesTest.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/qx/QxMasterCoordinatorTest.kt",
-     "core/strategy/src/test/kotlin/com/fot/core/strategy/backtest/BacktestEngineTest.kt"
+     "core/strategy/src/test/kotlin/com/fot/core/strategy/backtest/BacktestEngineTest.kt",
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt"
     ],
     "span": [
      "app/src/test/java/com/fot/app/C03ResearchOverlaysUiTest.kt",
@@ -23651,6 +23653,7 @@
      "core/p23/src/main/kotlin/com/fot/core/p23/v4/V4IntelligenceCoordinator.kt",
      "core/p23/src/main/kotlin/com/fot/core/p23/v4/V4Market.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/KnowledgeApplicabilityTest.kt",
+     "feature/autonomous/src/main/java/com/fot/feature/autonomous/DatasetImportSection.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/InstitutionalTerminalModels.kt"
     ],
     "timeframeLabel": [
@@ -24363,6 +24366,7 @@
      "core/p23/src/main/kotlin/com/fot/core/p23/v4/V4IntelligenceCoordinator.kt",
      "core/p23/src/main/kotlin/com/fot/core/p23/v4/V4Market.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/KnowledgeApplicabilityTest.kt",
+     "feature/autonomous/src/main/java/com/fot/feature/autonomous/DatasetImportSection.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/InstitutionalTerminalModels.kt"
     ],
     "timeframeLabel": [
@@ -24431,6 +24435,7 @@
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/AutonomousController.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/DatasetImportSection.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/QxAnalysisPreviewPanel.kt",
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt",
      "services/gateway/src/main/kotlin/com/fot/services/gateway/GatewayHttpServer.kt",
      "services/gateway/src/test/kotlin/com/fot/services/gateway/GatewayServiceTest.kt"
     ],
@@ -25482,6 +25487,7 @@
      "core/p23/src/main/kotlin/com/fot/core/p23/v4/V4IntelligenceCoordinator.kt",
      "core/p23/src/main/kotlin/com/fot/core/p23/v4/V4Market.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/KnowledgeApplicabilityTest.kt",
+     "feature/autonomous/src/main/java/com/fot/feature/autonomous/DatasetImportSection.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/InstitutionalTerminalModels.kt"
     ],
     "direction": [
@@ -27008,7 +27014,8 @@
      "core/security/src/test/java/com/fot/core/security/SecurityFoundationTest.kt"
     ],
     "bits": [
-     "core/p23/src/test/kotlin/com/fot/core/p23/EventReplayTest.kt"
+     "core/p23/src/test/kotlin/com/fot/core/p23/EventReplayTest.kt",
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt"
     ],
     "sha256": [
      "core/p23/src/test/kotlin/com/fot/core/p23/BoundedToolInputTest.kt",
@@ -28159,6 +28166,7 @@
      "core/p23/src/main/kotlin/com/fot/core/p23/v4/V4IntelligenceCoordinator.kt",
      "core/p23/src/main/kotlin/com/fot/core/p23/v4/V4Market.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/KnowledgeApplicabilityTest.kt",
+     "feature/autonomous/src/main/java/com/fot/feature/autonomous/DatasetImportSection.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/InstitutionalTerminalModels.kt"
     ],
     "timeframeLabel": [
@@ -36657,6 +36665,7 @@
      "core/p23/src/main/kotlin/com/fot/core/p23/v4/V4IntelligenceCoordinator.kt",
      "core/p23/src/main/kotlin/com/fot/core/p23/v4/V4Market.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/KnowledgeApplicabilityTest.kt",
+     "feature/autonomous/src/main/java/com/fot/feature/autonomous/DatasetImportSection.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/InstitutionalTerminalModels.kt"
     ],
     "timeframe": [
@@ -38054,7 +38063,8 @@
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/DatasetSemanticsGuardTest.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/PointInTimeCatalogTest.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/VolumeAbsentEnginesTest.kt",
-     "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/fetch/ResumableDownloaderTest.kt"
+     "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/fetch/ResumableDownloaderTest.kt",
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt"
     ],
     "dataWarnings": [
      "core/autonomous/src/test/kotlin/com/fot/core/autonomous/P22TestFixtures.kt",
@@ -38493,7 +38503,8 @@
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/PointInTimeCatalogTest.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/fetch/ResumableDownloaderTest.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/qx/QxHistoricalMarketEvidenceTest.kt",
-     "core/p23/src/test/kotlin/com/fot/core/p23/qx/QxResearchBridgeTest.kt"
+     "core/p23/src/test/kotlin/com/fot/core/p23/qx/QxResearchBridgeTest.kt",
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt"
     ],
     "BacktestLabReport": [
      "core/autonomous/src/test/kotlin/com/fot/core/autonomous/PointInTimeDatasetTest.kt",
@@ -39603,6 +39614,7 @@
      "core/p23/src/main/kotlin/com/fot/core/p23/v4/V4IntelligenceCoordinator.kt",
      "core/p23/src/main/kotlin/com/fot/core/p23/v4/V4Market.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/KnowledgeApplicabilityTest.kt",
+     "feature/autonomous/src/main/java/com/fot/feature/autonomous/DatasetImportSection.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/InstitutionalTerminalModels.kt"
     ],
     "timeframe": [
@@ -40396,7 +40408,8 @@
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/PointInTimeCatalogTest.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/fetch/ResumableDownloaderTest.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/qx/QxHistoricalMarketEvidenceTest.kt",
-     "core/p23/src/test/kotlin/com/fot/core/p23/qx/QxResearchBridgeTest.kt"
+     "core/p23/src/test/kotlin/com/fot/core/p23/qx/QxResearchBridgeTest.kt",
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt"
     ],
     "isSynthetic": [
      "app/src/test/java/com/fot/app/H02DatasetControllerTest.kt",
@@ -41998,6 +42011,7 @@
      "core/p23/src/main/kotlin/com/fot/core/p23/v4/V4IntelligenceCoordinator.kt",
      "core/p23/src/main/kotlin/com/fot/core/p23/v4/V4Market.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/KnowledgeApplicabilityTest.kt",
+     "feature/autonomous/src/main/java/com/fot/feature/autonomous/DatasetImportSection.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/InstitutionalTerminalModels.kt"
     ],
     "timeframeLabel": [
@@ -47624,6 +47638,7 @@
      "core/p23/src/main/kotlin/com/fot/core/p23/v4/V4IntelligenceCoordinator.kt",
      "core/p23/src/main/kotlin/com/fot/core/p23/v4/V4Market.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/KnowledgeApplicabilityTest.kt",
+     "feature/autonomous/src/main/java/com/fot/feature/autonomous/DatasetImportSection.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/InstitutionalTerminalModels.kt"
     ],
     "timeframeLabel": [
@@ -50359,6 +50374,7 @@
      "core/p23/src/main/kotlin/com/fot/core/p23/v4/V4IntelligenceCoordinator.kt",
      "core/p23/src/main/kotlin/com/fot/core/p23/v4/V4Market.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/KnowledgeApplicabilityTest.kt",
+     "feature/autonomous/src/main/java/com/fot/feature/autonomous/DatasetImportSection.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/InstitutionalTerminalModels.kt"
     ],
     "timeframeLabel": [
@@ -54372,6 +54388,7 @@
      "core/p23/src/main/kotlin/com/fot/core/p23/v4/V4IntelligenceCoordinator.kt",
      "core/p23/src/main/kotlin/com/fot/core/p23/v4/V4Market.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/KnowledgeApplicabilityTest.kt",
+     "feature/autonomous/src/main/java/com/fot/feature/autonomous/DatasetImportSection.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/InstitutionalTerminalModels.kt"
     ],
     "timeframeLabel": [
@@ -58290,6 +58307,7 @@
      "core/p23/src/main/kotlin/com/fot/core/p23/v4/V4IntelligenceCoordinator.kt",
      "core/p23/src/main/kotlin/com/fot/core/p23/v4/V4Market.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/KnowledgeApplicabilityTest.kt",
+     "feature/autonomous/src/main/java/com/fot/feature/autonomous/DatasetImportSection.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/InstitutionalTerminalModels.kt"
     ],
     "timeframeLabel": [
@@ -58872,6 +58890,7 @@
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/AutonomousController.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/DatasetImportSection.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/QxAnalysisPreviewPanel.kt",
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt",
      "services/gateway/src/main/kotlin/com/fot/services/gateway/GatewayHttpServer.kt",
      "services/gateway/src/test/kotlin/com/fot/services/gateway/GatewayServiceTest.kt"
     ],
@@ -62226,6 +62245,7 @@
      "core/p23/src/main/kotlin/com/fot/core/p23/v4/V4IntelligenceCoordinator.kt",
      "core/p23/src/main/kotlin/com/fot/core/p23/v4/V4Market.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/KnowledgeApplicabilityTest.kt",
+     "feature/autonomous/src/main/java/com/fot/feature/autonomous/DatasetImportSection.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/InstitutionalTerminalModels.kt"
     ],
     "timeframeLabel": [
@@ -66509,6 +66529,7 @@
      "core/p23/src/main/kotlin/com/fot/core/p23/v4/V4IntelligenceCoordinator.kt",
      "core/p23/src/main/kotlin/com/fot/core/p23/v4/V4Market.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/KnowledgeApplicabilityTest.kt",
+     "feature/autonomous/src/main/java/com/fot/feature/autonomous/DatasetImportSection.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/InstitutionalTerminalModels.kt"
     ],
     "timeframeLabel": [
@@ -72845,6 +72866,7 @@
      "core/p23/src/main/kotlin/com/fot/core/p23/v4/V4IntelligenceCoordinator.kt",
      "core/p23/src/main/kotlin/com/fot/core/p23/v4/V4Market.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/KnowledgeApplicabilityTest.kt",
+     "feature/autonomous/src/main/java/com/fot/feature/autonomous/DatasetImportSection.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/InstitutionalTerminalModels.kt"
     ],
     "timeframeLabel": [
@@ -75451,6 +75473,7 @@
      "core/p23/src/main/kotlin/com/fot/core/p23/v4/V4IntelligenceCoordinator.kt",
      "core/p23/src/main/kotlin/com/fot/core/p23/v4/V4Market.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/KnowledgeApplicabilityTest.kt",
+     "feature/autonomous/src/main/java/com/fot/feature/autonomous/DatasetImportSection.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/InstitutionalTerminalModels.kt"
     ],
     "timeframeLabel": [
@@ -81674,6 +81697,7 @@
      "core/p23/src/main/kotlin/com/fot/core/p23/v4/V4IntelligenceCoordinator.kt",
      "core/p23/src/main/kotlin/com/fot/core/p23/v4/V4Market.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/KnowledgeApplicabilityTest.kt",
+     "feature/autonomous/src/main/java/com/fot/feature/autonomous/DatasetImportSection.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/InstitutionalTerminalModels.kt"
     ],
     "timeframeLabel": [
@@ -90318,6 +90342,7 @@
      "core/p23/src/main/kotlin/com/fot/core/p23/v4/V4IntelligenceCoordinator.kt",
      "core/p23/src/main/kotlin/com/fot/core/p23/v4/V4Market.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/KnowledgeApplicabilityTest.kt",
+     "feature/autonomous/src/main/java/com/fot/feature/autonomous/DatasetImportSection.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/InstitutionalTerminalModels.kt"
     ],
     "timeframeLabel": [
@@ -93939,6 +93964,7 @@
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/AutonomousController.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/DatasetImportSection.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/QxAnalysisPreviewPanel.kt",
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt",
      "services/gateway/src/main/kotlin/com/fot/services/gateway/GatewayHttpServer.kt",
      "services/gateway/src/test/kotlin/com/fot/services/gateway/GatewayServiceTest.kt"
     ],
@@ -97888,6 +97914,7 @@
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/AutonomousController.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/DatasetImportSection.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/QxAnalysisPreviewPanel.kt",
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt",
      "services/gateway/src/main/kotlin/com/fot/services/gateway/GatewayHttpServer.kt",
      "services/gateway/src/test/kotlin/com/fot/services/gateway/GatewayServiceTest.kt"
     ],
@@ -99548,6 +99575,7 @@
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/AutonomousController.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/DatasetImportSection.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/QxAnalysisPreviewPanel.kt",
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt",
      "services/gateway/src/main/kotlin/com/fot/services/gateway/GatewayHttpServer.kt",
      "services/gateway/src/test/kotlin/com/fot/services/gateway/GatewayServiceTest.kt"
     ],
@@ -110727,6 +110755,7 @@
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/AutonomousController.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/DatasetImportSection.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/QxAnalysisPreviewPanel.kt",
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt",
      "services/gateway/src/main/kotlin/com/fot/services/gateway/GatewayHttpServer.kt",
      "services/gateway/src/test/kotlin/com/fot/services/gateway/GatewayServiceTest.kt"
     ],
@@ -114274,6 +114303,7 @@
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/AutonomousController.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/DatasetImportSection.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/QxAnalysisPreviewPanel.kt",
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt",
      "services/gateway/src/main/kotlin/com/fot/services/gateway/GatewayHttpServer.kt",
      "services/gateway/src/test/kotlin/com/fot/services/gateway/GatewayServiceTest.kt"
     ],
@@ -129783,6 +129813,7 @@
      "core/p23/src/main/kotlin/com/fot/core/p23/v4/V4IntelligenceCoordinator.kt",
      "core/p23/src/main/kotlin/com/fot/core/p23/v4/V4Market.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/KnowledgeApplicabilityTest.kt",
+     "feature/autonomous/src/main/java/com/fot/feature/autonomous/DatasetImportSection.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/InstitutionalTerminalModels.kt"
     ],
     "quantity": [
@@ -132037,6 +132068,7 @@
      "core/p23/src/main/kotlin/com/fot/core/p23/v4/V4IntelligenceCoordinator.kt",
      "core/p23/src/main/kotlin/com/fot/core/p23/v4/V4Market.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/KnowledgeApplicabilityTest.kt",
+     "feature/autonomous/src/main/java/com/fot/feature/autonomous/DatasetImportSection.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/InstitutionalTerminalModels.kt"
     ],
     "timeframe": [
@@ -132861,7 +132893,8 @@
      "core/p23/src/test/kotlin/com/fot/core/p23/OrderFlowVisualSemanticsTest.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/DatasetCatalogTest.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/DatasetSemanticsGuardTest.kt",
-     "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/VolumeAbsentEnginesTest.kt"
+     "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/VolumeAbsentEnginesTest.kt",
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt"
     ],
     "SESSIONS": [
      "app/src/test/java/com/fot/app/TerminalUiTest.kt"
@@ -146180,7 +146213,8 @@
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/DatasetCatalogTest.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/VolumeAbsentEnginesTest.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/qx/QxMasterCoordinatorTest.kt",
-     "core/strategy/src/test/kotlin/com/fot/core/strategy/backtest/BacktestEngineTest.kt"
+     "core/strategy/src/test/kotlin/com/fot/core/strategy/backtest/BacktestEngineTest.kt",
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt"
     ],
     "respectsMinimumLevelAndRingBuffer": [
      "core/common/src/test/kotlin/com/fot/core/common/StructuredLoggerTest.kt"
@@ -148769,7 +148803,8 @@
      "core/p23/src/main/kotlin/com/fot/core/p23/quant/InstitutionalModels.kt",
      "core/p23/src/main/kotlin/com/fot/core/p23/quant/LiquidityMarketStructure.kt",
      "core/p23/src/main/kotlin/com/fot/core/p23/quant/replay/EventReplayer.kt",
-     "core/p23/src/main/kotlin/com/fot/core/p23/qx/QxContracts.kt"
+     "core/p23/src/main/kotlin/com/fot/core/p23/qx/QxContracts.kt",
+     "feature/autonomous/src/main/java/com/fot/feature/autonomous/DatasetImportSection.kt"
     ],
     "updatedAtEpochMs": [
      "core/charts/src/main/kotlin/com/fot/core/charts/drawing/ChartDrawings.kt",
@@ -149156,7 +149191,8 @@
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/DatasetSemanticsGuardTest.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/PointInTimeCatalogTest.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/VolumeAbsentEnginesTest.kt",
-     "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/fetch/ResumableDownloaderTest.kt"
+     "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/fetch/ResumableDownloaderTest.kt",
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt"
     ],
     "updatedAtEpochMs": [
      "core/charts/src/test/kotlin/com/fot/core/charts/drawing/DrawingEvidenceMigrationTest.kt",
@@ -149332,7 +149368,8 @@
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/DatasetCatalogTest.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/VolumeAbsentEnginesTest.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/qx/QxMasterCoordinatorTest.kt",
-     "core/strategy/src/test/kotlin/com/fot/core/strategy/backtest/BacktestEngineTest.kt"
+     "core/strategy/src/test/kotlin/com/fot/core/strategy/backtest/BacktestEngineTest.kt",
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt"
     ],
     "detail": [
      "app/src/test/java/com/fot/app/D03ComponentLibraryTest.kt",
@@ -150189,6 +150226,7 @@
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/AutonomousController.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/DatasetImportSection.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/QxAnalysisPreviewPanel.kt",
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt",
      "services/gateway/src/main/kotlin/com/fot/services/gateway/GatewayHttpServer.kt",
      "services/gateway/src/test/kotlin/com/fot/services/gateway/GatewayServiceTest.kt"
     ]
@@ -164767,6 +164805,9 @@
     ],
     "xauusd": [
      "core/autonomous/src/test/kotlin/com/fot/core/autonomous/MarketObserverTest.kt"
+    ],
+    "btcusd": [
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt"
     ],
     "instruments": [
      "app/src/test/java/com/fot/app/Boards.kt",
@@ -185224,6 +185265,7 @@
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/AutonomousController.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/DatasetImportSection.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/QxAnalysisPreviewPanel.kt",
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt",
      "services/gateway/src/main/kotlin/com/fot/services/gateway/GatewayHttpServer.kt",
      "services/gateway/src/test/kotlin/com/fot/services/gateway/GatewayServiceTest.kt"
     ],
@@ -187002,6 +187044,7 @@
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/AutonomousController.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/DatasetImportSection.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/QxAnalysisPreviewPanel.kt",
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt",
      "services/gateway/src/main/kotlin/com/fot/services/gateway/GatewayHttpServer.kt",
      "services/gateway/src/test/kotlin/com/fot/services/gateway/GatewayServiceTest.kt"
     ],
@@ -189253,7 +189296,8 @@
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/DatasetSemanticsGuardTest.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/PointInTimeCatalogTest.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/VolumeAbsentEnginesTest.kt",
-     "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/fetch/ResumableDownloaderTest.kt"
+     "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/fetch/ResumableDownloaderTest.kt",
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt"
     ],
     "FeedIdentity": [
      "core/marketdata/src/test/kotlin/com/fot/core/marketdata/MarketDataFoundationTest.kt",
@@ -189411,7 +189455,8 @@
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/DatasetSemanticsGuardTest.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/PointInTimeCatalogTest.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/VolumeAbsentEnginesTest.kt",
-     "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/fetch/ResumableDownloaderTest.kt"
+     "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/fetch/ResumableDownloaderTest.kt",
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt"
     ],
     "marketSessions": [
      "core/marketdata/src/test/kotlin/com/fot/core/marketdata/MarketDataFoundationTest.kt"
@@ -190251,6 +190296,7 @@
      "core/p23/src/main/kotlin/com/fot/core/p23/v4/V4IntelligenceCoordinator.kt",
      "core/p23/src/main/kotlin/com/fot/core/p23/v4/V4Market.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/KnowledgeApplicabilityTest.kt",
+     "feature/autonomous/src/main/java/com/fot/feature/autonomous/DatasetImportSection.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/InstitutionalTerminalModels.kt"
     ],
     "values": [
@@ -191998,6 +192044,7 @@
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/AutonomousController.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/DatasetImportSection.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/QxAnalysisPreviewPanel.kt",
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt",
      "services/gateway/src/main/kotlin/com/fot/services/gateway/GatewayHttpServer.kt",
      "services/gateway/src/test/kotlin/com/fot/services/gateway/GatewayServiceTest.kt"
     ],
@@ -193391,7 +193438,8 @@
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/DatasetCatalogTest.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/VolumeAbsentEnginesTest.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/qx/QxMasterCoordinatorTest.kt",
-     "core/strategy/src/test/kotlin/com/fot/core/strategy/backtest/BacktestEngineTest.kt"
+     "core/strategy/src/test/kotlin/com/fot/core/strategy/backtest/BacktestEngineTest.kt",
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt"
     ],
     "FEED_ID": [
      "core/marketdata/src/test/kotlin/com/fot/core/marketdata/MarketDataFoundationTest.kt"
@@ -194292,7 +194340,8 @@
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/DatasetSemanticsGuardTest.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/PointInTimeCatalogTest.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/VolumeAbsentEnginesTest.kt",
-     "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/fetch/ResumableDownloaderTest.kt"
+     "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/fetch/ResumableDownloaderTest.kt",
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt"
     ],
     "statusBadge": [
      "app/src/test/java/com/fot/app/TerminalControllerTest.kt",
@@ -196243,7 +196292,8 @@
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/DatasetSemanticsGuardTest.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/PointInTimeCatalogTest.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/VolumeAbsentEnginesTest.kt",
-     "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/fetch/ResumableDownloaderTest.kt"
+     "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/fetch/ResumableDownloaderTest.kt",
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt"
     ],
     "liveLabelAllowed": [
      "core/marketdata/src/test/kotlin/com/fot/core/marketdata/MarketDataFoundationTest.kt"
@@ -199413,6 +199463,7 @@
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/AutonomousController.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/DatasetImportSection.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/QxAnalysisPreviewPanel.kt",
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt",
      "services/gateway/src/main/kotlin/com/fot/services/gateway/GatewayHttpServer.kt",
      "services/gateway/src/test/kotlin/com/fot/services/gateway/GatewayServiceTest.kt"
     ],
@@ -200607,7 +200658,8 @@
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/DatasetCatalogTest.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/VolumeAbsentEnginesTest.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/qx/QxMasterCoordinatorTest.kt",
-     "core/strategy/src/test/kotlin/com/fot/core/strategy/backtest/BacktestEngineTest.kt"
+     "core/strategy/src/test/kotlin/com/fot/core/strategy/backtest/BacktestEngineTest.kt",
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt"
     ],
     "truncated": [
      "core/autonomous/src/test/kotlin/com/fot/core/autonomous/CrossEngineParityTest.kt",
@@ -202189,7 +202241,8 @@
      "core/database/src/test/java/com/fot/core/database/OutboxRepositoryTest.kt",
      "core/network/src/test/kotlin/com/fot/core/network/FotApiClientTest.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/DatasetSemanticsGuardTest.kt",
-     "core/security/src/test/java/com/fot/core/security/SecurityFoundationTest.kt"
+     "core/security/src/test/java/com/fot/core/security/SecurityFoundationTest.kt",
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt"
     ],
     "TERMINAL_WORKSPACE_PREFIX": [
      "app/src/test/java/com/fot/app/N01DestinationRegistryTest.kt",
@@ -202808,6 +202861,7 @@
      "core/p23/src/main/kotlin/com/fot/core/p23/v4/V4IntelligenceCoordinator.kt",
      "core/p23/src/main/kotlin/com/fot/core/p23/v4/V4Market.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/KnowledgeApplicabilityTest.kt",
+     "feature/autonomous/src/main/java/com/fot/feature/autonomous/DatasetImportSection.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/InstitutionalTerminalModels.kt"
     ],
     "displayName": [
@@ -203137,7 +203191,8 @@
      "core/p23/src/test/kotlin/com/fot/core/p23/qx/QxResearchBridgeTest.kt",
      "core/strategy/src/test/kotlin/com/fot/core/strategy/TestFixtures.kt",
      "core/strategy/src/test/kotlin/com/fot/core/strategy/builder/StrategyBuilderValidatorTest.kt",
-     "core/strategy/src/test/kotlin/com/fot/core/strategy/catalog/StrategyCatalogTest.kt"
+     "core/strategy/src/test/kotlin/com/fot/core/strategy/catalog/StrategyCatalogTest.kt",
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt"
     ],
     "Timeframe": [
      "app/src/test/java/com/fot/app/Boards.kt",
@@ -203184,7 +203239,8 @@
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/DatasetSemanticsGuardTest.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/parity/R01P23ParityTest.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/qx/QxMasterCoordinatorTest.kt",
-     "core/security/src/androidTest/java/com/fot/core/security/QxDevicePersistenceTest.kt"
+     "core/security/src/androidTest/java/com/fot/core/security/QxDevicePersistenceTest.kt",
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt"
     ],
     "symbol": [
      "app/src/test/java/com/fot/app/C03TradeOverlayParityTest.kt",
@@ -203233,7 +203289,8 @@
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/fetch/ResumableDownloaderTest.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/qx/QxResearchBridgeTest.kt",
      "core/strategy/src/test/kotlin/com/fot/core/strategy/TestFixtures.kt",
-     "core/strategy/src/test/kotlin/com/fot/core/strategy/builder/StrategyBuilderValidatorTest.kt"
+     "core/strategy/src/test/kotlin/com/fot/core/strategy/builder/StrategyBuilderValidatorTest.kt",
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt"
     ],
     "quoteCurrency": [
      "core/p23/src/test/kotlin/com/fot/core/p23/RiskAuditSnapshotConsistencyTest.kt"
@@ -205022,7 +205079,8 @@
      "core/p23/src/main/kotlin/com/fot/core/p23/quant/InstitutionalModels.kt",
      "core/p23/src/main/kotlin/com/fot/core/p23/quant/LiquidityMarketStructure.kt",
      "core/p23/src/main/kotlin/com/fot/core/p23/quant/replay/EventReplayer.kt",
-     "core/p23/src/main/kotlin/com/fot/core/p23/qx/QxContracts.kt"
+     "core/p23/src/main/kotlin/com/fot/core/p23/qx/QxContracts.kt",
+     "feature/autonomous/src/main/java/com/fot/feature/autonomous/DatasetImportSection.kt"
     ],
     "dataFresh": [
      "core/autonomous/src/main/kotlin/com/fot/core/autonomous/ai/RiskEngine.kt",
@@ -205325,7 +205383,8 @@
     ],
     "Venue": [
      "app/src/test/java/com/fot/app/Boards.kt",
-     "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/DatasetSemanticsGuardTest.kt"
+     "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/DatasetSemanticsGuardTest.kt",
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt"
     ],
     "EvidenceKind": [
      "app/src/test/java/com/fot/app/C03ResearchOverlaysUiTest.kt",
@@ -205799,7 +205858,8 @@
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/DatasetSemanticsGuardTest.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/PointInTimeCatalogTest.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/VolumeAbsentEnginesTest.kt",
-     "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/fetch/ResumableDownloaderTest.kt"
+     "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/fetch/ResumableDownloaderTest.kt",
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt"
     ],
     "dataFresh": [
      "core/autonomous/src/test/kotlin/com/fot/core/autonomous/AiLearningTest.kt",
@@ -213368,6 +213428,7 @@
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/AutonomousController.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/DatasetImportSection.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/QxAnalysisPreviewPanel.kt",
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt",
      "services/gateway/src/main/kotlin/com/fot/services/gateway/GatewayHttpServer.kt",
      "services/gateway/src/test/kotlin/com/fot/services/gateway/GatewayServiceTest.kt"
     ],
@@ -214712,6 +214773,7 @@
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/AutonomousController.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/DatasetImportSection.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/QxAnalysisPreviewPanel.kt",
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt",
      "services/gateway/src/main/kotlin/com/fot/services/gateway/GatewayHttpServer.kt",
      "services/gateway/src/test/kotlin/com/fot/services/gateway/GatewayServiceTest.kt"
     ],
@@ -216274,6 +216336,7 @@
      "core/p23/src/main/kotlin/com/fot/core/p23/v4/V4IntelligenceCoordinator.kt",
      "core/p23/src/main/kotlin/com/fot/core/p23/v4/V4Market.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/KnowledgeApplicabilityTest.kt",
+     "feature/autonomous/src/main/java/com/fot/feature/autonomous/DatasetImportSection.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/InstitutionalTerminalModels.kt"
     ],
     "direction": [
@@ -219381,6 +219444,7 @@
      "core/p23/src/main/kotlin/com/fot/core/p23/v4/V4IntelligenceCoordinator.kt",
      "core/p23/src/main/kotlin/com/fot/core/p23/v4/V4Market.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/KnowledgeApplicabilityTest.kt",
+     "feature/autonomous/src/main/java/com/fot/feature/autonomous/DatasetImportSection.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/InstitutionalTerminalModels.kt"
     ],
     "timeframe": [
@@ -222913,6 +222977,7 @@
      "core/p23/src/main/kotlin/com/fot/core/p23/v4/V4IntelligenceCoordinator.kt",
      "core/p23/src/main/kotlin/com/fot/core/p23/v4/V4Market.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/KnowledgeApplicabilityTest.kt",
+     "feature/autonomous/src/main/java/com/fot/feature/autonomous/DatasetImportSection.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/InstitutionalTerminalModels.kt"
     ],
     "regime": [
@@ -223846,7 +223911,8 @@
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/PointInTimeCatalogTest.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/fetch/ResumableDownloaderTest.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/qx/QxHistoricalMarketEvidenceTest.kt",
-     "core/p23/src/test/kotlin/com/fot/core/p23/qx/QxResearchBridgeTest.kt"
+     "core/p23/src/test/kotlin/com/fot/core/p23/qx/QxResearchBridgeTest.kt",
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt"
     ],
     "ResearchRunCard": [
      "core/p23/src/test/kotlin/com/fot/core/p23/IntegrityGuardianTest.kt",
@@ -227555,6 +227621,7 @@
      "core/p23/src/main/kotlin/com/fot/core/p23/v4/V4IntelligenceCoordinator.kt",
      "core/p23/src/main/kotlin/com/fot/core/p23/v4/V4Market.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/KnowledgeApplicabilityTest.kt",
+     "feature/autonomous/src/main/java/com/fot/feature/autonomous/DatasetImportSection.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/InstitutionalTerminalModels.kt"
     ],
     "timeframe": [
@@ -230718,7 +230785,8 @@
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/fetch/ResumableDownloaderTest.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/qx/QxResearchBridgeTest.kt",
      "core/strategy/src/test/kotlin/com/fot/core/strategy/TestFixtures.kt",
-     "core/strategy/src/test/kotlin/com/fot/core/strategy/builder/StrategyBuilderValidatorTest.kt"
+     "core/strategy/src/test/kotlin/com/fot/core/strategy/builder/StrategyBuilderValidatorTest.kt",
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt"
     ],
     "timeframe": [
      "app/src/test/java/com/fot/app/Boards.kt",
@@ -232084,6 +232152,7 @@
      "core/p23/src/main/kotlin/com/fot/core/p23/v4/V4IntelligenceCoordinator.kt",
      "core/p23/src/main/kotlin/com/fot/core/p23/v4/V4Market.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/KnowledgeApplicabilityTest.kt",
+     "feature/autonomous/src/main/java/com/fot/feature/autonomous/DatasetImportSection.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/InstitutionalTerminalModels.kt"
     ],
     "timeframe": [
@@ -234424,7 +234493,8 @@
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/CanonicalAvailabilitySourceRevisionTest.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/DatasetCatalogTest.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/PointInTimeCatalogTest.kt",
-     "core/p23/src/test/kotlin/com/fot/core/p23/qx/QxMasterCoordinatorTest.kt"
+     "core/p23/src/test/kotlin/com/fot/core/p23/qx/QxMasterCoordinatorTest.kt",
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt"
     ],
     "verify": [
      "app/src/test/java/com/fot/app/P23ControllerTest.kt",
@@ -242476,7 +242546,8 @@
     "sourceRevision": [
      "core/p23/src/main/kotlin/com/fot/core/p23/marketdata/MarketDataContracts.kt",
      "core/p23/src/main/kotlin/com/fot/core/p23/marketdata/catalog/CsvDatasetImporter.kt",
-     "core/p23/src/main/kotlin/com/fot/core/p23/marketdata/catalog/DatasetManifest.kt"
+     "core/p23/src/main/kotlin/com/fot/core/p23/marketdata/catalog/DatasetManifest.kt",
+     "feature/autonomous/src/main/java/com/fot/feature/autonomous/DatasetImportSection.kt"
     ],
     "provenance": [
      "app/src/main/java/com/fot/app/shell/ShellStatusSource.kt",
@@ -243116,7 +243187,8 @@
      "services/gateway/src/test/kotlin/com/fot/services/gateway/GatewayServiceTest.kt"
     ],
     "sourceRevision": [
-     "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/CanonicalAvailabilitySourceRevisionTest.kt"
+     "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/CanonicalAvailabilitySourceRevisionTest.kt",
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt"
     ],
     "availableAt": [
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/CanonicalAvailabilitySourceRevisionTest.kt"
@@ -243172,7 +243244,8 @@
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/DatasetCatalogTest.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/VolumeAbsentEnginesTest.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/qx/QxMasterCoordinatorTest.kt",
-     "core/strategy/src/test/kotlin/com/fot/core/strategy/backtest/BacktestEngineTest.kt"
+     "core/strategy/src/test/kotlin/com/fot/core/strategy/backtest/BacktestEngineTest.kt",
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt"
     ],
     "bestBid": [
      "core/p23/src/test/kotlin/com/fot/core/p23/InstitutionalQuantEnginesTest.kt"
@@ -245366,7 +245439,8 @@
     "sourceRevision": [
      "core/p23/src/main/kotlin/com/fot/core/p23/marketdata/DataQualityEngine.kt",
      "core/p23/src/main/kotlin/com/fot/core/p23/marketdata/catalog/CsvDatasetImporter.kt",
-     "core/p23/src/main/kotlin/com/fot/core/p23/marketdata/catalog/DatasetManifest.kt"
+     "core/p23/src/main/kotlin/com/fot/core/p23/marketdata/catalog/DatasetManifest.kt",
+     "feature/autonomous/src/main/java/com/fot/feature/autonomous/DatasetImportSection.kt"
     ],
     "price": [
      "core/autonomous/src/main/kotlin/com/fot/core/autonomous/execution/ExecutionModels.kt",
@@ -246011,6 +246085,7 @@
      "core/p23/src/main/kotlin/com/fot/core/p23/v4/V4IntelligenceCoordinator.kt",
      "core/p23/src/main/kotlin/com/fot/core/p23/v4/V4Market.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/KnowledgeApplicabilityTest.kt",
+     "feature/autonomous/src/main/java/com/fot/feature/autonomous/DatasetImportSection.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/InstitutionalTerminalModels.kt"
     ],
     "isSynthetic": [
@@ -246357,7 +246432,8 @@
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/DatasetSemanticsGuardTest.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/PointInTimeCatalogTest.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/VolumeAbsentEnginesTest.kt",
-     "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/fetch/ResumableDownloaderTest.kt"
+     "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/fetch/ResumableDownloaderTest.kt",
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt"
     ],
     "priority": [
      "core/charts/src/test/kotlin/com/fot/core/charts/layout/LabelLayoutTest.kt",
@@ -246395,7 +246471,8 @@
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/fetch/ResumableDownloaderTest.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/qx/QxResearchBridgeTest.kt",
      "core/strategy/src/test/kotlin/com/fot/core/strategy/TestFixtures.kt",
-     "core/strategy/src/test/kotlin/com/fot/core/strategy/builder/StrategyBuilderValidatorTest.kt"
+     "core/strategy/src/test/kotlin/com/fot/core/strategy/builder/StrategyBuilderValidatorTest.kt",
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt"
     ],
     "priceScale": [
      "core/charts/src/test/kotlin/com/fot/core/charts/template/ChartTemplatesTest.kt"
@@ -246485,7 +246562,8 @@
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/PointInTimeCatalogTest.kt"
     ],
     "sourceRevision": [
-     "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/CanonicalAvailabilitySourceRevisionTest.kt"
+     "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/CanonicalAvailabilitySourceRevisionTest.kt",
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt"
     ],
     "OrderBookLevel": [
      "core/p23/src/test/kotlin/com/fot/core/p23/MarketDataContractTest.kt"
@@ -250601,7 +250679,8 @@
      "core/p23/src/main/kotlin/com/fot/core/p23/quant/InstitutionalModels.kt",
      "core/p23/src/main/kotlin/com/fot/core/p23/quant/LiquidityMarketStructure.kt",
      "core/p23/src/main/kotlin/com/fot/core/p23/quant/replay/EventReplayer.kt",
-     "core/p23/src/main/kotlin/com/fot/core/p23/qx/QxContracts.kt"
+     "core/p23/src/main/kotlin/com/fot/core/p23/qx/QxContracts.kt",
+     "feature/autonomous/src/main/java/com/fot/feature/autonomous/DatasetImportSection.kt"
     ],
     "source": [
      "app/src/main/java/com/fot/app/shell/ShellStatusSource.kt",
@@ -250732,12 +250811,14 @@
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/DatasetPicker.kt"
     ],
     "instrumentType": [
-     "core/p23/src/main/kotlin/com/fot/core/p23/marketdata/catalog/DatasetManifest.kt"
+     "core/p23/src/main/kotlin/com/fot/core/p23/marketdata/catalog/DatasetManifest.kt",
+     "feature/autonomous/src/main/java/com/fot/feature/autonomous/DatasetImportSection.kt"
     ],
     "sourceRevision": [
      "core/p23/src/main/kotlin/com/fot/core/p23/marketdata/DataQualityEngine.kt",
      "core/p23/src/main/kotlin/com/fot/core/p23/marketdata/MarketDataContracts.kt",
-     "core/p23/src/main/kotlin/com/fot/core/p23/marketdata/catalog/DatasetManifest.kt"
+     "core/p23/src/main/kotlin/com/fot/core/p23/marketdata/catalog/DatasetManifest.kt",
+     "feature/autonomous/src/main/java/com/fot/feature/autonomous/DatasetImportSection.kt"
     ],
     "catalog": [
      "app/src/test/java/com/fot/app/TerminalControllerTest.kt",
@@ -251469,7 +251550,8 @@
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/DatasetImportBenchmarkTest.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/DatasetSemanticsGuardTest.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/PointInTimeCatalogTest.kt",
-     "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/fetch/ResumableDownloaderTest.kt"
+     "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/fetch/ResumableDownloaderTest.kt",
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt"
     ],
     "instrument": [
      "app/src/test/java/com/fot/app/AccessibilityAndStatesTest.kt",
@@ -251514,7 +251596,8 @@
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/fetch/ResumableDownloaderTest.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/qx/QxResearchBridgeTest.kt",
      "core/strategy/src/test/kotlin/com/fot/core/strategy/TestFixtures.kt",
-     "core/strategy/src/test/kotlin/com/fot/core/strategy/builder/StrategyBuilderValidatorTest.kt"
+     "core/strategy/src/test/kotlin/com/fot/core/strategy/builder/StrategyBuilderValidatorTest.kt",
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt"
     ],
     "venue": [
      "app/src/test/java/com/fot/app/H02DatasetControllerTest.kt",
@@ -251531,7 +251614,8 @@
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/DatasetSemanticsGuardTest.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/PointInTimeCatalogTest.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/VolumeAbsentEnginesTest.kt",
-     "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/fetch/ResumableDownloaderTest.kt"
+     "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/fetch/ResumableDownloaderTest.kt",
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt"
     ],
     "source": [
      "app/src/test/java/com/fot/app/C01ChartInstrumentTest.kt",
@@ -251576,7 +251660,8 @@
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/PointInTimeCatalogTest.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/fetch/ResumableDownloaderTest.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/qx/QxHistoricalMarketEvidenceTest.kt",
-     "core/p23/src/test/kotlin/com/fot/core/p23/qx/QxResearchBridgeTest.kt"
+     "core/p23/src/test/kotlin/com/fot/core/p23/qx/QxResearchBridgeTest.kt",
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt"
     ],
     "timeframe": [
      "app/src/test/java/com/fot/app/Boards.kt",
@@ -251626,7 +251711,8 @@
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/DatasetSemanticsGuardTest.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/PointInTimeCatalogTest.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/VolumeAbsentEnginesTest.kt",
-     "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/fetch/ResumableDownloaderTest.kt"
+     "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/fetch/ResumableDownloaderTest.kt",
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt"
     ],
     "timezoneOfSession": [
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/DatasetSemanticsGuardTest.kt"
@@ -251669,10 +251755,12 @@
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/fetch/ResumableDownloaderTest.kt"
     ],
     "instrumentType": [
-     "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/DatasetSemanticsGuardTest.kt"
+     "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/DatasetSemanticsGuardTest.kt",
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt"
     ],
     "sourceRevision": [
-     "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/CanonicalAvailabilitySourceRevisionTest.kt"
+     "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/CanonicalAvailabilitySourceRevisionTest.kt",
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt"
     ],
     "DEFAULT_MAX_FILE_BYTES": [
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/DatasetCatalogTest.kt"
@@ -255410,7 +255498,8 @@
      "core/p23/src/main/kotlin/com/fot/core/p23/quant/InstitutionalModels.kt",
      "core/p23/src/main/kotlin/com/fot/core/p23/quant/LiquidityMarketStructure.kt",
      "core/p23/src/main/kotlin/com/fot/core/p23/quant/replay/EventReplayer.kt",
-     "core/p23/src/main/kotlin/com/fot/core/p23/qx/QxContracts.kt"
+     "core/p23/src/main/kotlin/com/fot/core/p23/qx/QxContracts.kt",
+     "feature/autonomous/src/main/java/com/fot/feature/autonomous/DatasetImportSection.kt"
     ],
     "eventKinds": [
      "core/p23/src/main/kotlin/com/fot/core/p23/marketdata/catalog/CsvDatasetImporter.kt"
@@ -255491,12 +255580,14 @@
      "core/p23/src/main/kotlin/com/fot/core/p23/v4/protocol/ResearchDossier.kt"
     ],
     "instrumentType": [
-     "core/p23/src/main/kotlin/com/fot/core/p23/marketdata/catalog/CsvDatasetImporter.kt"
+     "core/p23/src/main/kotlin/com/fot/core/p23/marketdata/catalog/CsvDatasetImporter.kt",
+     "feature/autonomous/src/main/java/com/fot/feature/autonomous/DatasetImportSection.kt"
     ],
     "sourceRevision": [
      "core/p23/src/main/kotlin/com/fot/core/p23/marketdata/DataQualityEngine.kt",
      "core/p23/src/main/kotlin/com/fot/core/p23/marketdata/MarketDataContracts.kt",
-     "core/p23/src/main/kotlin/com/fot/core/p23/marketdata/catalog/CsvDatasetImporter.kt"
+     "core/p23/src/main/kotlin/com/fot/core/p23/marketdata/catalog/CsvDatasetImporter.kt",
+     "feature/autonomous/src/main/java/com/fot/feature/autonomous/DatasetImportSection.kt"
     ],
     "SCHEMA_VERSION": [
      "core/autonomous/src/main/kotlin/com/fot/core/autonomous/evolution/StrategyVersionStore.kt",
@@ -255768,10 +255859,12 @@
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/DatasetImportBenchmarkTest.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/DatasetSemanticsGuardTest.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/PointInTimeCatalogTest.kt",
-     "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/fetch/ResumableDownloaderTest.kt"
+     "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/fetch/ResumableDownloaderTest.kt",
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt"
     ],
     "InstrumentType": [
-     "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/DatasetSemanticsGuardTest.kt"
+     "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/DatasetSemanticsGuardTest.kt",
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt"
     ],
     "DatasetVolumeSemantics": [
      "app/src/test/java/com/fot/app/H02DatasetControllerTest.kt",
@@ -255781,7 +255874,8 @@
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/DatasetImportBenchmarkTest.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/DatasetSemanticsGuardTest.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/PointInTimeCatalogTest.kt",
-     "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/fetch/ResumableDownloaderTest.kt"
+     "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/fetch/ResumableDownloaderTest.kt",
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt"
     ],
     "hasVolume": [
      "core/charts/src/test/kotlin/com/fot/core/charts/legend/ChartLegendTest.kt",
@@ -256024,7 +256118,8 @@
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/PointInTimeCatalogTest.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/fetch/ResumableDownloaderTest.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/qx/QxHistoricalMarketEvidenceTest.kt",
-     "core/p23/src/test/kotlin/com/fot/core/p23/qx/QxResearchBridgeTest.kt"
+     "core/p23/src/test/kotlin/com/fot/core/p23/qx/QxResearchBridgeTest.kt",
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt"
     ],
     "instrument": [
      "app/src/test/java/com/fot/app/AccessibilityAndStatesTest.kt",
@@ -256069,7 +256164,8 @@
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/fetch/ResumableDownloaderTest.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/qx/QxResearchBridgeTest.kt",
      "core/strategy/src/test/kotlin/com/fot/core/strategy/TestFixtures.kt",
-     "core/strategy/src/test/kotlin/com/fot/core/strategy/builder/StrategyBuilderValidatorTest.kt"
+     "core/strategy/src/test/kotlin/com/fot/core/strategy/builder/StrategyBuilderValidatorTest.kt",
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt"
     ],
     "venue": [
      "app/src/test/java/com/fot/app/H02DatasetControllerTest.kt",
@@ -256086,7 +256182,8 @@
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/DatasetSemanticsGuardTest.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/PointInTimeCatalogTest.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/VolumeAbsentEnginesTest.kt",
-     "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/fetch/ResumableDownloaderTest.kt"
+     "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/fetch/ResumableDownloaderTest.kt",
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt"
     ],
     "eventKinds": [
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/DatasetCatalogTest.kt"
@@ -256128,7 +256225,8 @@
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/DatasetSemanticsGuardTest.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/PointInTimeCatalogTest.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/VolumeAbsentEnginesTest.kt",
-     "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/fetch/ResumableDownloaderTest.kt"
+     "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/fetch/ResumableDownloaderTest.kt",
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt"
     ],
     "capabilities": [
      "app/src/test/java/com/fot/app/TerminalControllerTest.kt",
@@ -256218,10 +256316,12 @@
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/DatasetSemanticsGuardTest.kt"
     ],
     "instrumentType": [
-     "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/DatasetSemanticsGuardTest.kt"
+     "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/DatasetSemanticsGuardTest.kt",
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt"
     ],
     "sourceRevision": [
-     "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/CanonicalAvailabilitySourceRevisionTest.kt"
+     "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/CanonicalAvailabilitySourceRevisionTest.kt",
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt"
     ],
     "licenceWarning": [
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/DatasetCatalogTest.kt"
@@ -256652,6 +256752,7 @@
     "revision": [
      "app/src/main/java/com/fot/app/LayoutMenu.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/AutonomousController.kt",
+     "feature/autonomous/src/main/java/com/fot/feature/autonomous/DatasetImportSection.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/InstitutionalTerminalController.kt"
     ],
     "tokens": [
@@ -256682,7 +256783,8 @@
    "test_references": {
     "DatasetSemanticsGuard": [
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/CanonicalAvailabilitySourceRevisionTest.kt",
-     "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/DatasetSemanticsGuardTest.kt"
+     "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/DatasetSemanticsGuardTest.kt",
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt"
     ],
     "MISSING_METADATA": [
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/DatasetSemanticsGuardTest.kt"
@@ -256697,10 +256799,12 @@
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/CanonicalAvailabilitySourceRevisionTest.kt"
     ],
     "VENUE_INSTRUMENT_TYPE_CONFLICT": [
-     "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/DatasetSemanticsGuardTest.kt"
+     "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/DatasetSemanticsGuardTest.kt",
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt"
     ],
     "SPOT_EXCHANGE_VOLUME": [
-     "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/DatasetSemanticsGuardTest.kt"
+     "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/DatasetSemanticsGuardTest.kt",
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt"
     ],
     "SYNTHETIC_EXCHANGE_VOLUME": [
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/DatasetSemanticsGuardTest.kt"
@@ -256721,7 +256825,8 @@
      "core/p23/src/test/kotlin/com/fot/core/p23/RiskAuditSnapshotConsistencyTest.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/ToolRegistryHardeningTest.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/V4AgentIntelligenceTest.kt",
-     "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/fetch/ResumableDownloaderTest.kt"
+     "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/fetch/ResumableDownloaderTest.kt",
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt"
     ],
     "Rejected": [
      "app/src/test/java/com/fot/app/D03ComponentLibraryTest.kt",
@@ -256749,6 +256854,9 @@
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/fetch/BoundedZipExtractorTest.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/fetch/ResumableDownloaderTest.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/qx/QxAiDiscoveryTest.kt"
+    ],
+    "validateRequest": [
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt"
     ],
     "revision": [
      "core/database/src/test/java/com/fot/core/database/DatabaseMigrationTest.kt",
@@ -257523,7 +257631,8 @@
      "core/p23/src/test/kotlin/com/fot/core/p23/OrderFlowVisualSemanticsTest.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/DatasetCatalogTest.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/DatasetSemanticsGuardTest.kt",
-     "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/VolumeAbsentEnginesTest.kt"
+     "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/VolumeAbsentEnginesTest.kt",
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt"
     ],
     "PRICE": [
      "core/charts/src/test/kotlin/com/fot/core/charts/drawing/ChartDrawingsTest.kt",
@@ -261049,6 +261158,7 @@
      "core/p23/src/main/kotlin/com/fot/core/p23/v4/V4IntelligenceCoordinator.kt",
      "core/p23/src/main/kotlin/com/fot/core/p23/v4/V4Market.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/KnowledgeApplicabilityTest.kt",
+     "feature/autonomous/src/main/java/com/fot/feature/autonomous/DatasetImportSection.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/InstitutionalTerminalModels.kt"
     ],
     "marketType": [
@@ -264011,6 +264121,7 @@
      "core/p23/src/main/kotlin/com/fot/core/p23/v4/V4IntelligenceCoordinator.kt",
      "core/p23/src/main/kotlin/com/fot/core/p23/v4/V4Market.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/KnowledgeApplicabilityTest.kt",
+     "feature/autonomous/src/main/java/com/fot/feature/autonomous/DatasetImportSection.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/InstitutionalTerminalModels.kt"
     ],
     "venue": [
@@ -264021,7 +264132,8 @@
      "core/p23/src/main/kotlin/com/fot/core/p23/quant/InstitutionalModels.kt",
      "core/p23/src/main/kotlin/com/fot/core/p23/quant/LiquidityMarketStructure.kt",
      "core/p23/src/main/kotlin/com/fot/core/p23/quant/replay/EventReplayer.kt",
-     "core/p23/src/main/kotlin/com/fot/core/p23/qx/QxContracts.kt"
+     "core/p23/src/main/kotlin/com/fot/core/p23/qx/QxContracts.kt",
+     "feature/autonomous/src/main/java/com/fot/feature/autonomous/DatasetImportSection.kt"
     ],
     "marketType": [
      "core/p23/src/main/kotlin/com/fot/core/p23/agent/MasterTrader.kt",
@@ -265024,7 +265136,8 @@
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/DatasetSemanticsGuardTest.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/PointInTimeCatalogTest.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/VolumeAbsentEnginesTest.kt",
-     "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/fetch/ResumableDownloaderTest.kt"
+     "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/fetch/ResumableDownloaderTest.kt",
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt"
     ],
     "marketType": [
      "core/p23/src/test/kotlin/com/fot/core/p23/EventReplayTest.kt",
@@ -268464,6 +268577,7 @@
      "core/p23/src/main/kotlin/com/fot/core/p23/v4/V4IntelligenceCoordinator.kt",
      "core/p23/src/main/kotlin/com/fot/core/p23/v4/V4Market.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/KnowledgeApplicabilityTest.kt",
+     "feature/autonomous/src/main/java/com/fot/feature/autonomous/DatasetImportSection.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/InstitutionalTerminalModels.kt"
     ],
     "windowId": [
@@ -276468,7 +276582,8 @@
      "core/p23/src/main/kotlin/com/fot/core/p23/quant/BigTradeEngine.kt",
      "core/p23/src/main/kotlin/com/fot/core/p23/quant/LiquidityMarketStructure.kt",
      "core/p23/src/main/kotlin/com/fot/core/p23/quant/replay/EventReplayer.kt",
-     "core/p23/src/main/kotlin/com/fot/core/p23/qx/QxContracts.kt"
+     "core/p23/src/main/kotlin/com/fot/core/p23/qx/QxContracts.kt",
+     "feature/autonomous/src/main/java/com/fot/feature/autonomous/DatasetImportSection.kt"
     ],
     "feedId": [
      "core/autonomous/src/main/kotlin/com/fot/core/autonomous/execution/BacktestLab.kt",
@@ -276773,6 +276888,7 @@
      "core/p23/src/main/kotlin/com/fot/core/p23/v4/V4IntelligenceCoordinator.kt",
      "core/p23/src/main/kotlin/com/fot/core/p23/v4/V4Market.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/KnowledgeApplicabilityTest.kt",
+     "feature/autonomous/src/main/java/com/fot/feature/autonomous/DatasetImportSection.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/InstitutionalTerminalModels.kt"
     ],
     "bids": [
@@ -277067,7 +277183,8 @@
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/DatasetSemanticsGuardTest.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/PointInTimeCatalogTest.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/VolumeAbsentEnginesTest.kt",
-     "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/fetch/ResumableDownloaderTest.kt"
+     "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/fetch/ResumableDownloaderTest.kt",
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt"
     ],
     "feedId": [
      "core/autonomous/src/test/kotlin/com/fot/core/autonomous/CrossEngineParityTest.kt",
@@ -277149,7 +277266,8 @@
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/DatasetSemanticsGuardTest.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/PointInTimeCatalogTest.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/VolumeAbsentEnginesTest.kt",
-     "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/fetch/ResumableDownloaderTest.kt"
+     "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/fetch/ResumableDownloaderTest.kt",
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt"
     ],
     "capturedAtMs": [
      "core/p23/src/test/kotlin/com/fot/core/p23/FoundationRepairTest.kt",
@@ -277227,7 +277345,8 @@
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/DatasetSemanticsGuardTest.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/PointInTimeCatalogTest.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/VolumeAbsentEnginesTest.kt",
-     "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/fetch/ResumableDownloaderTest.kt"
+     "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/fetch/ResumableDownloaderTest.kt",
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt"
     ],
     "QuantBar": [
      "core/p23/src/test/kotlin/com/fot/core/p23/InstitutionalQuantEnginesTest.kt",
@@ -280913,6 +281032,7 @@
      "core/p23/src/main/kotlin/com/fot/core/p23/v4/V4IntelligenceCoordinator.kt",
      "core/p23/src/main/kotlin/com/fot/core/p23/v4/V4Market.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/KnowledgeApplicabilityTest.kt",
+     "feature/autonomous/src/main/java/com/fot/feature/autonomous/DatasetImportSection.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/InstitutionalTerminalModels.kt"
     ],
     "marketType": [
@@ -286211,6 +286331,7 @@
      "core/p23/src/main/kotlin/com/fot/core/p23/v4/V4IntelligenceCoordinator.kt",
      "core/p23/src/main/kotlin/com/fot/core/p23/v4/V4Market.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/KnowledgeApplicabilityTest.kt",
+     "feature/autonomous/src/main/java/com/fot/feature/autonomous/DatasetImportSection.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/InstitutionalTerminalModels.kt"
     ],
     "venue": [
@@ -286221,7 +286342,8 @@
      "core/p23/src/main/kotlin/com/fot/core/p23/quant/BigTradeEngine.kt",
      "core/p23/src/main/kotlin/com/fot/core/p23/quant/InstitutionalModels.kt",
      "core/p23/src/main/kotlin/com/fot/core/p23/quant/replay/EventReplayer.kt",
-     "core/p23/src/main/kotlin/com/fot/core/p23/qx/QxContracts.kt"
+     "core/p23/src/main/kotlin/com/fot/core/p23/qx/QxContracts.kt",
+     "feature/autonomous/src/main/java/com/fot/feature/autonomous/DatasetImportSection.kt"
     ],
     "timestampMs": [
      "core/autonomous/src/main/kotlin/com/fot/core/autonomous/observer/MarketObserver.kt",
@@ -287406,7 +287528,8 @@
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/DatasetSemanticsGuardTest.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/PointInTimeCatalogTest.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/VolumeAbsentEnginesTest.kt",
-     "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/fetch/ResumableDownloaderTest.kt"
+     "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/fetch/ResumableDownloaderTest.kt",
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt"
     ],
     "timestampMs": [
      "core/autonomous/src/test/kotlin/com/fot/core/autonomous/MarketObserverTest.kt",
@@ -292783,6 +292906,7 @@
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/AutonomousController.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/DatasetImportSection.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/QxAnalysisPreviewPanel.kt",
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt",
      "services/gateway/src/main/kotlin/com/fot/services/gateway/GatewayHttpServer.kt",
      "services/gateway/src/test/kotlin/com/fot/services/gateway/GatewayServiceTest.kt"
     ],
@@ -294563,7 +294687,8 @@
      "core/p23/src/main/kotlin/com/fot/core/p23/quant/BigTradeEngine.kt",
      "core/p23/src/main/kotlin/com/fot/core/p23/quant/InstitutionalModels.kt",
      "core/p23/src/main/kotlin/com/fot/core/p23/quant/LiquidityMarketStructure.kt",
-     "core/p23/src/main/kotlin/com/fot/core/p23/qx/QxContracts.kt"
+     "core/p23/src/main/kotlin/com/fot/core/p23/qx/QxContracts.kt",
+     "feature/autonomous/src/main/java/com/fot/feature/autonomous/DatasetImportSection.kt"
     ],
     "providerId": [
      "core/autonomous/src/main/kotlin/com/fot/core/autonomous/observer/MarketObserver.kt",
@@ -295313,7 +295438,8 @@
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/DatasetSemanticsGuardTest.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/PointInTimeCatalogTest.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/VolumeAbsentEnginesTest.kt",
-     "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/fetch/ResumableDownloaderTest.kt"
+     "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/fetch/ResumableDownloaderTest.kt",
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt"
     ],
     "providerId": [
      "app/src/test/java/com/fot/app/P23ControllerTest.kt",
@@ -296092,7 +296218,8 @@
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/DatasetCatalogTest.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/VolumeAbsentEnginesTest.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/qx/QxMasterCoordinatorTest.kt",
-     "core/strategy/src/test/kotlin/com/fot/core/strategy/backtest/BacktestEngineTest.kt"
+     "core/strategy/src/test/kotlin/com/fot/core/strategy/backtest/BacktestEngineTest.kt",
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt"
     ],
     "valid": [
      "app/src/test/java/com/fot/app/ManifestAndConfigTest.kt",
@@ -296608,6 +296735,7 @@
      "core/p23/src/main/kotlin/com/fot/core/p23/v4/V4IntelligenceCoordinator.kt",
      "core/p23/src/main/kotlin/com/fot/core/p23/v4/V4Market.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/KnowledgeApplicabilityTest.kt",
+     "feature/autonomous/src/main/java/com/fot/feature/autonomous/DatasetImportSection.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/InstitutionalTerminalModels.kt"
     ],
     "timeframe": [
@@ -296800,6 +296928,7 @@
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/AutonomousController.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/DatasetImportSection.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/QxAnalysisPreviewPanel.kt",
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt",
      "services/gateway/src/main/kotlin/com/fot/services/gateway/GatewayHttpServer.kt",
      "services/gateway/src/test/kotlin/com/fot/services/gateway/GatewayServiceTest.kt"
     ],
@@ -299654,7 +299783,8 @@
      "core/p23/src/main/kotlin/com/fot/core/p23/quant/BigTradeEngine.kt",
      "core/p23/src/main/kotlin/com/fot/core/p23/quant/InstitutionalModels.kt",
      "core/p23/src/main/kotlin/com/fot/core/p23/quant/LiquidityMarketStructure.kt",
-     "core/p23/src/main/kotlin/com/fot/core/p23/quant/replay/EventReplayer.kt"
+     "core/p23/src/main/kotlin/com/fot/core/p23/quant/replay/EventReplayer.kt",
+     "feature/autonomous/src/main/java/com/fot/feature/autonomous/DatasetImportSection.kt"
     ],
     "kind": [
      "core/autonomous/src/main/kotlin/com/fot/core/autonomous/evolution/StrategyVersionStore.kt",
@@ -299745,6 +299875,7 @@
      "core/p23/src/main/kotlin/com/fot/core/p23/v4/V4IntelligenceCoordinator.kt",
      "core/p23/src/main/kotlin/com/fot/core/p23/v4/V4Market.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/KnowledgeApplicabilityTest.kt",
+     "feature/autonomous/src/main/java/com/fot/feature/autonomous/DatasetImportSection.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/InstitutionalTerminalModels.kt"
     ],
     "timeframe": [
@@ -300203,7 +300334,8 @@
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/DatasetSemanticsGuardTest.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/PointInTimeCatalogTest.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/VolumeAbsentEnginesTest.kt",
-     "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/fetch/ResumableDownloaderTest.kt"
+     "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/fetch/ResumableDownloaderTest.kt",
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt"
     ],
     "kind": [
      "app/src/test/java/com/fot/app/C03ResearchOverlaysUiTest.kt",
@@ -302359,6 +302491,7 @@
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/AutonomousController.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/DatasetImportSection.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/QxAnalysisPreviewPanel.kt",
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt",
      "services/gateway/src/main/kotlin/com/fot/services/gateway/GatewayHttpServer.kt",
      "services/gateway/src/test/kotlin/com/fot/services/gateway/GatewayServiceTest.kt"
     ],
@@ -303693,6 +303826,7 @@
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/AutonomousController.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/DatasetImportSection.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/QxAnalysisPreviewPanel.kt",
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt",
      "services/gateway/src/main/kotlin/com/fot/services/gateway/GatewayHttpServer.kt",
      "services/gateway/src/test/kotlin/com/fot/services/gateway/GatewayServiceTest.kt"
     ],
@@ -304915,6 +305049,7 @@
      "core/p23/src/main/kotlin/com/fot/core/p23/v4/V4IntelligenceCoordinator.kt",
      "core/p23/src/main/kotlin/com/fot/core/p23/v4/V4Market.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/KnowledgeApplicabilityTest.kt",
+     "feature/autonomous/src/main/java/com/fot/feature/autonomous/DatasetImportSection.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/InstitutionalTerminalModels.kt"
     ],
     "timeframe": [
@@ -309386,6 +309521,7 @@
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/AutonomousController.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/DatasetImportSection.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/QxAnalysisPreviewPanel.kt",
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt",
      "services/gateway/src/main/kotlin/com/fot/services/gateway/GatewayHttpServer.kt",
      "services/gateway/src/test/kotlin/com/fot/services/gateway/GatewayServiceTest.kt"
     ],
@@ -309547,7 +309683,8 @@
      "core/charts/src/test/kotlin/com/fot/core/charts/orderflow/OrderFlowTest.kt",
      "core/indicators/src/test/kotlin/com/fot/core/indicators/IndicatorQualityTest.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/InstitutionalQuantEnginesTest.kt",
-     "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/DatasetSemanticsGuardTest.kt"
+     "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/DatasetSemanticsGuardTest.kt",
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt"
     ],
     "call": [
      "app/src/test/java/com/fot/app/Boards.kt",
@@ -311848,7 +311985,8 @@
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/fetch/ResumableDownloaderTest.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/qx/QxResearchBridgeTest.kt",
      "core/strategy/src/test/kotlin/com/fot/core/strategy/TestFixtures.kt",
-     "core/strategy/src/test/kotlin/com/fot/core/strategy/builder/StrategyBuilderValidatorTest.kt"
+     "core/strategy/src/test/kotlin/com/fot/core/strategy/builder/StrategyBuilderValidatorTest.kt",
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt"
     ],
     "costs": [
      "app/src/test/java/com/fot/app/D03ComponentLibraryTest.kt",
@@ -314973,6 +315111,7 @@
      "core/p23/src/main/kotlin/com/fot/core/p23/v4/V4IntelligenceCoordinator.kt",
      "core/p23/src/main/kotlin/com/fot/core/p23/v4/V4Market.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/KnowledgeApplicabilityTest.kt",
+     "feature/autonomous/src/main/java/com/fot/feature/autonomous/DatasetImportSection.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/InstitutionalTerminalModels.kt"
     ],
     "timeframeLabel": [
@@ -316719,7 +316858,8 @@
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/PointInTimeCatalogTest.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/fetch/ResumableDownloaderTest.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/qx/QxHistoricalMarketEvidenceTest.kt",
-     "core/p23/src/test/kotlin/com/fot/core/p23/qx/QxResearchBridgeTest.kt"
+     "core/p23/src/test/kotlin/com/fot/core/p23/qx/QxResearchBridgeTest.kt",
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt"
     ],
     "licenceLabel": [
      "core/p23/src/test/kotlin/com/fot/core/p23/EventReplayTest.kt"
@@ -319108,6 +319248,7 @@
      "core/p23/src/main/kotlin/com/fot/core/p23/v4/V4IntelligenceCoordinator.kt",
      "core/p23/src/main/kotlin/com/fot/core/p23/v4/V4Market.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/KnowledgeApplicabilityTest.kt",
+     "feature/autonomous/src/main/java/com/fot/feature/autonomous/DatasetImportSection.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/InstitutionalTerminalModels.kt"
     ],
     "tickSize": [
@@ -320012,7 +320153,8 @@
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/fetch/ResumableDownloaderTest.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/qx/QxResearchBridgeTest.kt",
      "core/strategy/src/test/kotlin/com/fot/core/strategy/TestFixtures.kt",
-     "core/strategy/src/test/kotlin/com/fot/core/strategy/builder/StrategyBuilderValidatorTest.kt"
+     "core/strategy/src/test/kotlin/com/fot/core/strategy/builder/StrategyBuilderValidatorTest.kt",
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt"
     ],
     "quoteCurrency": [
      "core/p23/src/test/kotlin/com/fot/core/p23/RiskAuditSnapshotConsistencyTest.kt"
@@ -324333,6 +324475,7 @@
      "core/p23/src/main/kotlin/com/fot/core/p23/v4/V4IntelligenceCoordinator.kt",
      "core/p23/src/main/kotlin/com/fot/core/p23/v4/V4Market.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/KnowledgeApplicabilityTest.kt",
+     "feature/autonomous/src/main/java/com/fot/feature/autonomous/DatasetImportSection.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/InstitutionalTerminalModels.kt"
     ],
     "timeframe": [
@@ -327340,6 +327483,7 @@
      "core/p23/src/main/kotlin/com/fot/core/p23/v4/V4IntelligenceCoordinator.kt",
      "core/p23/src/main/kotlin/com/fot/core/p23/v4/V4Market.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/KnowledgeApplicabilityTest.kt",
+     "feature/autonomous/src/main/java/com/fot/feature/autonomous/DatasetImportSection.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/InstitutionalTerminalModels.kt"
     ],
     "timeframe": [
@@ -329133,6 +329277,7 @@
      "core/p23/src/main/kotlin/com/fot/core/p23/v4/V4IntelligenceCoordinator.kt",
      "core/p23/src/main/kotlin/com/fot/core/p23/v4/V4Market.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/KnowledgeApplicabilityTest.kt",
+     "feature/autonomous/src/main/java/com/fot/feature/autonomous/DatasetImportSection.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/InstitutionalTerminalModels.kt"
     ],
     "timeframeLabel": [
@@ -334973,6 +335118,7 @@
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/AutonomousController.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/DatasetImportSection.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/QxAnalysisPreviewPanel.kt",
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt",
      "services/gateway/src/main/kotlin/com/fot/services/gateway/GatewayHttpServer.kt",
      "services/gateway/src/test/kotlin/com/fot/services/gateway/GatewayServiceTest.kt"
     ],
@@ -336286,6 +336432,7 @@
      "core/p23/src/main/kotlin/com/fot/core/p23/v4/V4IntelligenceCoordinator.kt",
      "core/p23/src/main/kotlin/com/fot/core/p23/v4/V4Market.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/KnowledgeApplicabilityTest.kt",
+     "feature/autonomous/src/main/java/com/fot/feature/autonomous/DatasetImportSection.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/InstitutionalTerminalModels.kt"
     ],
     "qualityState": [
@@ -339482,6 +339629,7 @@
      "core/p23/src/main/kotlin/com/fot/core/p23/v4/V4IntelligenceCoordinator.kt",
      "core/p23/src/main/kotlin/com/fot/core/p23/v4/V4Market.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/KnowledgeApplicabilityTest.kt",
+     "feature/autonomous/src/main/java/com/fot/feature/autonomous/DatasetImportSection.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/InstitutionalTerminalModels.kt"
     ],
     "variant": [
@@ -345910,6 +346058,7 @@
      "core/p23/src/main/kotlin/com/fot/core/p23/v4/V4Evolution.kt",
      "core/p23/src/main/kotlin/com/fot/core/p23/v4/V4Market.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/KnowledgeApplicabilityTest.kt",
+     "feature/autonomous/src/main/java/com/fot/feature/autonomous/DatasetImportSection.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/InstitutionalTerminalModels.kt"
     ],
     "timeframe": [
@@ -348793,6 +348942,7 @@
      "core/p23/src/main/kotlin/com/fot/core/p23/v4/V4Evolution.kt",
      "core/p23/src/main/kotlin/com/fot/core/p23/v4/V4IntelligenceCoordinator.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/KnowledgeApplicabilityTest.kt",
+     "feature/autonomous/src/main/java/com/fot/feature/autonomous/DatasetImportSection.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/InstitutionalTerminalModels.kt"
     ],
     "timeframe": [
@@ -354075,6 +354225,7 @@
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/AutonomousController.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/DatasetImportSection.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/QxAnalysisPreviewPanel.kt",
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt",
      "services/gateway/src/main/kotlin/com/fot/services/gateway/GatewayHttpServer.kt",
      "services/gateway/src/test/kotlin/com/fot/services/gateway/GatewayServiceTest.kt"
     ],
@@ -358468,6 +358619,7 @@
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/AutonomousController.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/DatasetImportSection.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/QxAnalysisPreviewPanel.kt",
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt",
      "services/gateway/src/main/kotlin/com/fot/services/gateway/GatewayHttpServer.kt",
      "services/gateway/src/test/kotlin/com/fot/services/gateway/GatewayServiceTest.kt"
     ],
@@ -359243,7 +359395,8 @@
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/fetch/ResumableDownloaderTest.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/qx/QxResearchBridgeTest.kt",
      "core/strategy/src/test/kotlin/com/fot/core/strategy/TestFixtures.kt",
-     "core/strategy/src/test/kotlin/com/fot/core/strategy/builder/StrategyBuilderValidatorTest.kt"
+     "core/strategy/src/test/kotlin/com/fot/core/strategy/builder/StrategyBuilderValidatorTest.kt",
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt"
     ],
     "generatedAtMs": [
      "core/p23/src/test/kotlin/com/fot/core/p23/ResearchProtocolTest.kt"
@@ -361953,6 +362106,7 @@
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/AutonomousController.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/DatasetImportSection.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/QxAnalysisPreviewPanel.kt",
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt",
      "services/gateway/src/main/kotlin/com/fot/services/gateway/GatewayHttpServer.kt",
      "services/gateway/src/test/kotlin/com/fot/services/gateway/GatewayServiceTest.kt"
     ],
@@ -375126,6 +375280,7 @@
      "core/p23/src/main/kotlin/com/fot/core/p23/v4/V4Evolution.kt",
      "core/p23/src/main/kotlin/com/fot/core/p23/v4/V4IntelligenceCoordinator.kt",
      "core/p23/src/main/kotlin/com/fot/core/p23/v4/V4Market.kt",
+     "feature/autonomous/src/main/java/com/fot/feature/autonomous/DatasetImportSection.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/InstitutionalTerminalModels.kt"
     ],
     "times": [
@@ -378460,7 +378615,8 @@
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/DatasetCatalogTest.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/VolumeAbsentEnginesTest.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/qx/QxMasterCoordinatorTest.kt",
-     "core/strategy/src/test/kotlin/com/fot/core/strategy/backtest/BacktestEngineTest.kt"
+     "core/strategy/src/test/kotlin/com/fot/core/strategy/backtest/BacktestEngineTest.kt",
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt"
     ],
     "mapping": [
      "core/p23/src/test/kotlin/com/fot/core/p23/AgentToolRegistryTest.kt",
@@ -384778,6 +384934,7 @@
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/AutonomousController.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/DatasetImportSection.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/QxAnalysisPreviewPanel.kt",
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt",
      "services/gateway/src/main/kotlin/com/fot/services/gateway/GatewayHttpServer.kt",
      "services/gateway/src/test/kotlin/com/fot/services/gateway/GatewayServiceTest.kt"
     ],
@@ -387966,6 +388123,7 @@
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/AutonomousController.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/DatasetImportSection.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/QxAnalysisPreviewPanel.kt",
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt",
      "services/gateway/src/main/kotlin/com/fot/services/gateway/GatewayHttpServer.kt",
      "services/gateway/src/test/kotlin/com/fot/services/gateway/GatewayServiceTest.kt"
     ],
@@ -389438,6 +389596,7 @@
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/AutonomousController.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/DatasetImportSection.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/QxAnalysisPreviewPanel.kt",
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt",
      "services/gateway/src/main/kotlin/com/fot/services/gateway/GatewayHttpServer.kt",
      "services/gateway/src/test/kotlin/com/fot/services/gateway/GatewayServiceTest.kt"
     ],
@@ -401233,6 +401392,7 @@
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/AutonomousController.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/DatasetImportSection.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/QxAnalysisPreviewPanel.kt",
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt",
      "services/gateway/src/main/kotlin/com/fot/services/gateway/GatewayHttpServer.kt",
      "services/gateway/src/test/kotlin/com/fot/services/gateway/GatewayServiceTest.kt"
     ],
@@ -401380,7 +401540,8 @@
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/DatasetCatalogTest.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/VolumeAbsentEnginesTest.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/qx/QxMasterCoordinatorTest.kt",
-     "core/strategy/src/test/kotlin/com/fot/core/strategy/backtest/BacktestEngineTest.kt"
+     "core/strategy/src/test/kotlin/com/fot/core/strategy/backtest/BacktestEngineTest.kt",
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt"
     ],
     "mapping": [
      "core/p23/src/test/kotlin/com/fot/core/p23/AgentToolRegistryTest.kt",
@@ -402295,6 +402456,7 @@
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/AutonomousController.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/DatasetImportSection.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/QxAnalysisPreviewPanel.kt",
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt",
      "services/gateway/src/main/kotlin/com/fot/services/gateway/GatewayHttpServer.kt",
      "services/gateway/src/test/kotlin/com/fot/services/gateway/GatewayServiceTest.kt"
     ],
@@ -403512,7 +403674,8 @@
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/DatasetCatalogTest.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/VolumeAbsentEnginesTest.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/qx/QxMasterCoordinatorTest.kt",
-     "core/strategy/src/test/kotlin/com/fot/core/strategy/backtest/BacktestEngineTest.kt"
+     "core/strategy/src/test/kotlin/com/fot/core/strategy/backtest/BacktestEngineTest.kt",
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt"
     ],
     "projection": [
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/DatasetCatalogTest.kt"
@@ -403806,6 +403969,7 @@
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/AutonomousController.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/DatasetImportSection.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/QxAnalysisPreviewPanel.kt",
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt",
      "services/gateway/src/main/kotlin/com/fot/services/gateway/GatewayHttpServer.kt",
      "services/gateway/src/test/kotlin/com/fot/services/gateway/GatewayServiceTest.kt"
     ],
@@ -404489,6 +404653,7 @@
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/AutonomousController.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/DatasetImportSection.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/QxAnalysisPreviewPanel.kt",
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt",
      "services/gateway/src/main/kotlin/com/fot/services/gateway/GatewayHttpServer.kt",
      "services/gateway/src/test/kotlin/com/fot/services/gateway/GatewayServiceTest.kt"
     ],
@@ -404646,7 +404811,8 @@
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/DatasetSemanticsGuardTest.kt"
     ],
     "spot": [
-     "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/DatasetSemanticsGuardTest.kt"
+     "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/DatasetSemanticsGuardTest.kt",
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt"
     ],
     "futures": [
      "core/charts/src/test/kotlin/com/fot/core/charts/layout/AxisTicksTest.kt",
@@ -408113,6 +408279,7 @@
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/AutonomousController.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/DatasetImportSection.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/QxAnalysisPreviewPanel.kt",
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt",
      "services/gateway/src/main/kotlin/com/fot/services/gateway/GatewayHttpServer.kt",
      "services/gateway/src/test/kotlin/com/fot/services/gateway/GatewayServiceTest.kt"
     ],
@@ -410132,6 +410299,7 @@
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/AutonomousController.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/DatasetImportSection.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/QxAnalysisPreviewPanel.kt",
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt",
      "services/gateway/src/main/kotlin/com/fot/services/gateway/GatewayHttpServer.kt",
      "services/gateway/src/test/kotlin/com/fot/services/gateway/GatewayServiceTest.kt"
     ],
@@ -410626,6 +410794,7 @@
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/AutonomousController.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/DatasetImportSection.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/QxAnalysisPreviewPanel.kt",
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt",
      "services/gateway/src/main/kotlin/com/fot/services/gateway/GatewayHttpServer.kt",
      "services/gateway/src/test/kotlin/com/fot/services/gateway/GatewayServiceTest.kt"
     ],
@@ -412039,6 +412208,7 @@
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/AutonomousController.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/DatasetImportSection.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/QxAnalysisPreviewPanel.kt",
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt",
      "services/gateway/src/main/kotlin/com/fot/services/gateway/GatewayHttpServer.kt",
      "services/gateway/src/test/kotlin/com/fot/services/gateway/GatewayServiceTest.kt"
     ],
@@ -413522,6 +413692,7 @@
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/AutonomousController.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/DatasetImportSection.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/QxAnalysisPreviewPanel.kt",
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt",
      "services/gateway/src/main/kotlin/com/fot/services/gateway/GatewayHttpServer.kt",
      "services/gateway/src/test/kotlin/com/fot/services/gateway/GatewayServiceTest.kt"
     ],
@@ -414358,6 +414529,7 @@
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/AutonomousController.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/DatasetImportSection.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/QxAnalysisPreviewPanel.kt",
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt",
      "services/gateway/src/main/kotlin/com/fot/services/gateway/GatewayHttpServer.kt",
      "services/gateway/src/test/kotlin/com/fot/services/gateway/GatewayServiceTest.kt"
     ],
@@ -415577,6 +415749,7 @@
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/AutonomousController.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/DatasetImportSection.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/QxAnalysisPreviewPanel.kt",
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt",
      "services/gateway/src/main/kotlin/com/fot/services/gateway/GatewayHttpServer.kt",
      "services/gateway/src/test/kotlin/com/fot/services/gateway/GatewayServiceTest.kt"
     ],
@@ -436343,6 +436516,7 @@
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/AutonomousController.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/DatasetImportSection.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/QxAnalysisPreviewPanel.kt",
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt",
      "services/gateway/src/main/kotlin/com/fot/services/gateway/GatewayHttpServer.kt",
      "services/gateway/src/test/kotlin/com/fot/services/gateway/GatewayServiceTest.kt"
     ],
@@ -440613,6 +440787,7 @@
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/AutonomousController.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/DatasetImportSection.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/QxAnalysisPreviewPanel.kt",
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt",
      "services/gateway/src/main/kotlin/com/fot/services/gateway/GatewayHttpServer.kt",
      "services/gateway/src/test/kotlin/com/fot/services/gateway/GatewayServiceTest.kt"
     ],
@@ -443294,6 +443469,7 @@
     "revision": [
      "app/src/main/java/com/fot/app/LayoutMenu.kt",
      "core/p23/src/main/kotlin/com/fot/core/p23/marketdata/catalog/DatasetSemanticsGuard.kt",
+     "feature/autonomous/src/main/java/com/fot/feature/autonomous/DatasetImportSection.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/InstitutionalTerminalController.kt"
     ],
     "message": [
@@ -443786,6 +443962,7 @@
      "core/strategy/src/test/kotlin/com/fot/core/strategy/walkforward/WalkForwardTest.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/DatasetImportSection.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/QxAnalysisPreviewPanel.kt",
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt",
      "services/gateway/src/main/kotlin/com/fot/services/gateway/GatewayHttpServer.kt",
      "services/gateway/src/test/kotlin/com/fot/services/gateway/GatewayServiceTest.kt"
     ],
@@ -445894,6 +446071,9 @@
      "core/p23/src/test/kotlin/com/fot/core/p23/PaperEntryRiskBoundaryTest.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/ResearchContractsTest.kt"
     ],
+    "eventLevel": [
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt"
+    ],
     "selectedDatasetChoice": [
      "app/src/test/java/com/fot/app/H02DatasetControllerTest.kt"
     ],
@@ -447106,103 +447286,188 @@
    "module": "feature/autonomous",
    "classification": "source",
    "scope": "Compose feature surfaces",
-   "bytes": 8577,
-   "lines": 140,
-   "sha256": "d5eff88568478683e3b0fb298b6ff78f0d19578612bd5a36234fb97c4e2ebd17",
+   "bytes": 11181,
+   "lines": 188,
+   "sha256": "ccb75025e5f1889b7370758dfd415b529fa02434d25549473d05133e88e93825",
    "declarations": [
     {
-     "name": "DatasetImportSection",
+     "name": "buildDatasetImportRequest",
      "kind": "fun",
      "line": 47
     },
     {
-     "name": "colors",
-     "kind": "val",
-     "line": 48
-    },
-    {
-     "name": "context",
-     "kind": "val",
-     "line": 49
-    },
-    {
-     "name": "licence",
-     "kind": "var",
-     "line": 50
-    },
-    {
-     "name": "synthetic",
-     "kind": "var",
-     "line": 51
-    },
-    {
-     "name": "eventLevel",
-     "kind": "var",
-     "line": 52
-    },
-    {
-     "name": "timeframe",
-     "kind": "var",
-     "line": 53
-    },
-    {
-     "name": "instrument",
-     "kind": "var",
-     "line": 54
-    },
-    {
-     "name": "importing",
-     "kind": "var",
-     "line": 55
-    },
-    {
-     "name": "result",
-     "kind": "val",
-     "line": 56
-    },
-    {
-     "name": "launcher",
+     "name": "symbol",
      "kind": "val",
      "line": 58
     },
     {
+     "name": "revision",
+     "kind": "val",
+     "line": 59
+    },
+    {
+     "name": "DatasetImportSection",
+     "kind": "fun",
+     "line": 80
+    },
+    {
+     "name": "colors",
+     "kind": "val",
+     "line": 81
+    },
+    {
+     "name": "context",
+     "kind": "val",
+     "line": 82
+    },
+    {
+     "name": "licence",
+     "kind": "var",
+     "line": 83
+    },
+    {
+     "name": "synthetic",
+     "kind": "var",
+     "line": 84
+    },
+    {
+     "name": "eventLevel",
+     "kind": "var",
+     "line": 85
+    },
+    {
+     "name": "timeframe",
+     "kind": "var",
+     "line": 86
+    },
+    {
+     "name": "instrument",
+     "kind": "var",
+     "line": 87
+    },
+    {
+     "name": "venue",
+     "kind": "var",
+     "line": 88
+    },
+    {
+     "name": "instrumentType",
+     "kind": "var",
+     "line": 89
+    },
+    {
+     "name": "sourceRevision",
+     "kind": "var",
+     "line": 90
+    },
+    {
+     "name": "importing",
+     "kind": "var",
+     "line": 91
+    },
+    {
+     "name": "result",
+     "kind": "val",
+     "line": 92
+    },
+    {
+     "name": "launcher",
+     "kind": "val",
+     "line": 94
+    },
+    {
      "name": "chosenLicence",
      "kind": "val",
-     "line": 60
+     "line": 96
     },
     {
      "name": "chosenSynthetic",
      "kind": "val",
-     "line": 61
+     "line": 97
     },
     {
      "name": "resolver",
      "kind": "val",
-     "line": 63
+     "line": 99
     },
     {
      "name": "size",
      "kind": "val",
-     "line": 64
+     "line": 100
     },
     {
      "name": "request",
      "kind": "val",
-     "line": 67
+     "line": 103
     },
     {
      "name": "ready",
      "kind": "val",
-     "line": 104
+     "line": 150
     },
     {
      "name": "m",
      "kind": "val",
-     "line": 122
+     "line": 168
     }
    ],
-   "symbol_count": 18,
+   "symbol_count": 24,
    "caller_files": {
+    "symbol": [
+     "core/autonomous/src/main/kotlin/com/fot/core/autonomous/ai/AiEngine.kt",
+     "core/autonomous/src/main/kotlin/com/fot/core/autonomous/ai/AiRoles.kt",
+     "core/autonomous/src/main/kotlin/com/fot/core/autonomous/ai/RiskEngine.kt",
+     "core/autonomous/src/main/kotlin/com/fot/core/autonomous/evolution/ContinuousLearningPipeline.kt",
+     "core/autonomous/src/main/kotlin/com/fot/core/autonomous/execution/BacktestLab.kt",
+     "core/autonomous/src/main/kotlin/com/fot/core/autonomous/execution/DatasetSource.kt",
+     "core/autonomous/src/main/kotlin/com/fot/core/autonomous/execution/ExecutionModels.kt",
+     "core/autonomous/src/main/kotlin/com/fot/core/autonomous/execution/ReplayStrategySession.kt",
+     "core/autonomous/src/main/kotlin/com/fot/core/autonomous/execution/SharedExecutionEngine.kt",
+     "core/autonomous/src/main/kotlin/com/fot/core/autonomous/execution/WalkForwardOptimizer.kt",
+     "core/autonomous/src/main/kotlin/com/fot/core/autonomous/observer/MarketObserver.kt",
+     "core/autonomous/src/main/kotlin/com/fot/core/autonomous/orchestration/AutonomousOrchestrator.kt",
+     "core/autonomous/src/main/kotlin/com/fot/core/autonomous/paper/PaperTradingEngine.kt",
+     "core/autonomous/src/main/kotlin/com/fot/core/autonomous/research/ExperimentStore.kt",
+     "core/autonomous/src/main/kotlin/com/fot/core/autonomous/research/FailureIntelligence.kt",
+     "core/autonomous/src/main/kotlin/com/fot/core/autonomous/research/SuccessIntelligence.kt",
+     "core/autonomous/src/main/kotlin/com/fot/core/autonomous/template/TemplateOs.kt",
+     "core/charts/src/main/kotlin/com/fot/core/charts/overlay/TradeOverlay.kt",
+     "core/charts/src/main/kotlin/com/fot/core/charts/template/ChartTemplates.kt",
+     "core/marketdata/src/main/kotlin/com/fot/core/marketdata/FileCandleStore.kt",
+     "core/model/src/main/kotlin/com/fot/core/model/Market.kt",
+     "core/p23/src/main/kotlin/com/fot/core/p23/P23Facade.kt",
+     "core/p23/src/main/kotlin/com/fot/core/p23/agent/MasterTrader.kt",
+     "core/p23/src/main/kotlin/com/fot/core/p23/agent/RunCards.kt",
+     "core/p23/src/main/kotlin/com/fot/core/p23/agent/ToolRegistry.kt",
+     "core/p23/src/main/kotlin/com/fot/core/p23/agent/knowledge/KnowledgeLedger.kt",
+     "core/p23/src/main/kotlin/com/fot/core/p23/marketdata/MarketDataContracts.kt",
+     "core/p23/src/main/kotlin/com/fot/core/p23/quant/AdaptiveDualHvnBigTradeStrategy.kt",
+     "core/p23/src/main/kotlin/com/fot/core/p23/quant/BigTradeEngine.kt",
+     "core/p23/src/main/kotlin/com/fot/core/p23/quant/DualHvnEngine.kt",
+     "core/p23/src/main/kotlin/com/fot/core/p23/quant/InstitutionalModels.kt",
+     "core/p23/src/main/kotlin/com/fot/core/p23/quant/InstitutionalResearch.kt",
+     "core/p23/src/main/kotlin/com/fot/core/p23/quant/LiquidityMarketStructure.kt",
+     "core/p23/src/main/kotlin/com/fot/core/p23/qx/QxAiDiscovery.kt",
+     "core/p23/src/main/kotlin/com/fot/core/p23/qx/QxContracts.kt",
+     "core/p23/src/main/kotlin/com/fot/core/p23/qx/QxEvidenceQuery.kt",
+     "core/p23/src/main/kotlin/com/fot/core/p23/research/ResearchContracts.kt",
+     "core/p23/src/main/kotlin/com/fot/core/p23/risk/RiskContext.kt",
+     "core/p23/src/main/kotlin/com/fot/core/p23/v3/IntelligenceCoordinator.kt",
+     "core/p23/src/main/kotlin/com/fot/core/p23/v3/ResearchEvolution.kt",
+     "core/p23/src/main/kotlin/com/fot/core/p23/v3/StructureIntelligence.kt",
+     "core/p23/src/main/kotlin/com/fot/core/p23/v4/V4Contracts.kt",
+     "core/p23/src/main/kotlin/com/fot/core/p23/v4/V4Evolution.kt",
+     "core/p23/src/main/kotlin/com/fot/core/p23/v4/V4IntelligenceCoordinator.kt",
+     "core/p23/src/main/kotlin/com/fot/core/p23/v4/V4Market.kt",
+     "core/p23/src/test/kotlin/com/fot/core/p23/KnowledgeApplicabilityTest.kt",
+     "feature/autonomous/src/main/java/com/fot/feature/autonomous/InstitutionalTerminalModels.kt"
+    ],
+    "revision": [
+     "app/src/main/java/com/fot/app/LayoutMenu.kt",
+     "core/p23/src/main/kotlin/com/fot/core/p23/marketdata/catalog/DatasetSemanticsGuard.kt",
+     "feature/autonomous/src/main/java/com/fot/feature/autonomous/AutonomousController.kt",
+     "feature/autonomous/src/main/java/com/fot/feature/autonomous/InstitutionalTerminalController.kt"
+    ],
     "colors": [
      "app/src/test/java/com/fot/app/Boards.kt",
      "core/designsystem/src/main/java/com/fot/core/designsystem/chart/CandlePreview.kt",
@@ -447391,6 +447656,27 @@
      "feature/workspace/src/main/java/com/fot/feature/workspace/terminal/ChartTerminalScreen.kt",
      "feature/workspace/src/main/java/com/fot/feature/workspace/terminal/TerminalPanels.kt"
     ],
+    "venue": [
+     "core/database/src/main/java/com/fot/core/database/entity/Entities.kt",
+     "core/model/src/main/kotlin/com/fot/core/model/Trading.kt",
+     "core/p23/src/main/kotlin/com/fot/core/p23/marketdata/catalog/CsvDatasetImporter.kt",
+     "core/p23/src/main/kotlin/com/fot/core/p23/marketdata/catalog/DatasetManifest.kt",
+     "core/p23/src/main/kotlin/com/fot/core/p23/quant/BigTradeEngine.kt",
+     "core/p23/src/main/kotlin/com/fot/core/p23/quant/InstitutionalModels.kt",
+     "core/p23/src/main/kotlin/com/fot/core/p23/quant/LiquidityMarketStructure.kt",
+     "core/p23/src/main/kotlin/com/fot/core/p23/quant/replay/EventReplayer.kt",
+     "core/p23/src/main/kotlin/com/fot/core/p23/qx/QxContracts.kt"
+    ],
+    "instrumentType": [
+     "core/p23/src/main/kotlin/com/fot/core/p23/marketdata/catalog/CsvDatasetImporter.kt",
+     "core/p23/src/main/kotlin/com/fot/core/p23/marketdata/catalog/DatasetManifest.kt"
+    ],
+    "sourceRevision": [
+     "core/p23/src/main/kotlin/com/fot/core/p23/marketdata/DataQualityEngine.kt",
+     "core/p23/src/main/kotlin/com/fot/core/p23/marketdata/MarketDataContracts.kt",
+     "core/p23/src/main/kotlin/com/fot/core/p23/marketdata/catalog/CsvDatasetImporter.kt",
+     "core/p23/src/main/kotlin/com/fot/core/p23/marketdata/catalog/DatasetManifest.kt"
+    ],
     "result": [
      "app/src/main/java/com/fot/app/AppContainer.kt",
      "app/src/test/java/com/fot/app/H02DatasetControllerTest.kt",
@@ -447513,11 +447799,46 @@
      "core/strategy/src/test/kotlin/com/fot/core/strategy/walkforward/WalkForwardTest.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/AutonomousController.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/QxAnalysisPreviewPanel.kt",
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt",
      "services/gateway/src/main/kotlin/com/fot/services/gateway/GatewayHttpServer.kt",
      "services/gateway/src/test/kotlin/com/fot/services/gateway/GatewayServiceTest.kt"
     ]
    },
    "test_references": {
+    "buildDatasetImportRequest": [
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt"
+    ],
+    "symbol": [
+     "app/src/test/java/com/fot/app/C03TradeOverlayParityTest.kt",
+     "app/src/test/java/com/fot/app/N03UnifiedTerminalControllerTest.kt",
+     "app/src/test/java/com/fot/app/P22ControllerTest.kt",
+     "app/src/test/java/com/fot/app/P22HardeningControllerTest.kt",
+     "app/src/test/java/com/fot/app/P23ControllerTest.kt",
+     "app/src/test/java/com/fot/app/TerminalControllerTest.kt",
+     "app/src/test/java/com/fot/app/TerminalUiTest.kt",
+     "app/src/test/java/com/fot/app/V4IntelligenceTest.kt",
+     "core/autonomous/src/test/kotlin/com/fot/core/autonomous/AiLearningTest.kt",
+     "core/autonomous/src/test/kotlin/com/fot/core/autonomous/CrossEngineParityTest.kt",
+     "core/autonomous/src/test/kotlin/com/fot/core/autonomous/DatasetRangeResolveTest.kt",
+     "core/autonomous/src/test/kotlin/com/fot/core/autonomous/ExecutionBacktestTest.kt",
+     "core/autonomous/src/test/kotlin/com/fot/core/autonomous/HardeningRiskTest.kt",
+     "core/autonomous/src/test/kotlin/com/fot/core/autonomous/MarketObserverTest.kt",
+     "core/autonomous/src/test/kotlin/com/fot/core/autonomous/P22TestFixtures.kt",
+     "core/autonomous/src/test/kotlin/com/fot/core/autonomous/PaperHardeningTest.kt",
+     "core/autonomous/src/test/kotlin/com/fot/core/autonomous/PaperTradingTest.kt",
+     "core/autonomous/src/test/kotlin/com/fot/core/autonomous/SharedKernelTest.kt",
+     "core/autonomous/src/test/kotlin/com/fot/core/autonomous/TemplateOsTest.kt",
+     "core/autonomous/src/test/kotlin/com/fot/core/autonomous/parity/R01Fixtures.kt",
+     "core/autonomous/src/test/kotlin/com/fot/core/autonomous/regime/RegimeEngineTest.kt",
+     "core/charts/src/test/kotlin/com/fot/core/charts/engine/ChartEngineTest.kt",
+     "core/charts/src/test/kotlin/com/fot/core/charts/template/ChartTemplatesTest.kt",
+     "core/intelligence/src/test/kotlin/com/fot/core/intelligence/DeterministicEngineTest.kt",
+     "core/intelligence/src/test/kotlin/com/fot/core/intelligence/StructuredResponseSchemaValidatorTest.kt"
+    ],
+    "revision": [
+     "core/database/src/test/java/com/fot/core/database/DatabaseMigrationTest.kt",
+     "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/CanonicalAvailabilitySourceRevisionTest.kt"
+    ],
     "colors": [
      "app/src/test/java/com/fot/app/Boards.kt",
      "core/designsystem/src/test/java/com/fot/core/designsystem/D02ThemeTest.kt",
@@ -447564,7 +447885,8 @@
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/PointInTimeCatalogTest.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/fetch/ResumableDownloaderTest.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/qx/QxHistoricalMarketEvidenceTest.kt",
-     "core/p23/src/test/kotlin/com/fot/core/p23/qx/QxResearchBridgeTest.kt"
+     "core/p23/src/test/kotlin/com/fot/core/p23/qx/QxResearchBridgeTest.kt",
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt"
     ],
     "synthetic": [
      "app/src/test/java/com/fot/app/AccessibilityAndStatesTest.kt",
@@ -447592,6 +447914,9 @@
      "core/charts/src/test/kotlin/com/fot/core/charts/ChartMathTest.kt",
      "core/charts/src/test/kotlin/com/fot/core/charts/engine/ChartEngineTest.kt",
      "core/charts/src/test/kotlin/com/fot/core/charts/legend/ChartLegendTest.kt"
+    ],
+    "eventLevel": [
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt"
     ],
     "timeframe": [
      "app/src/test/java/com/fot/app/Boards.kt",
@@ -447646,6 +447971,32 @@
      "core/p23/src/test/kotlin/com/fot/core/p23/FoundationRepairTest.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/InstitutionalQuantEnginesTest.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/InstitutionalStrategyResearchTest.kt"
+    ],
+    "venue": [
+     "app/src/test/java/com/fot/app/H02DatasetControllerTest.kt",
+     "core/database/src/test/java/com/fot/core/database/DatabaseMigrationTest.kt",
+     "core/p23/src/test/kotlin/com/fot/core/p23/EventReplayTest.kt",
+     "core/p23/src/test/kotlin/com/fot/core/p23/FoundationRepairTest.kt",
+     "core/p23/src/test/kotlin/com/fot/core/p23/InstitutionalQuantEnginesTest.kt",
+     "core/p23/src/test/kotlin/com/fot/core/p23/InstitutionalStrategyResearchTest.kt",
+     "core/p23/src/test/kotlin/com/fot/core/p23/ResearchProtocolTest.kt",
+     "core/p23/src/test/kotlin/com/fot/core/p23/V4AgentIntelligenceTest.kt",
+     "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/CanonicalAvailabilitySourceRevisionTest.kt",
+     "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/DatasetCatalogTest.kt",
+     "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/DatasetImportBenchmarkTest.kt",
+     "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/DatasetSemanticsGuardTest.kt",
+     "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/PointInTimeCatalogTest.kt",
+     "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/VolumeAbsentEnginesTest.kt",
+     "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/fetch/ResumableDownloaderTest.kt",
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt"
+    ],
+    "instrumentType": [
+     "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/DatasetSemanticsGuardTest.kt",
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt"
+    ],
+    "sourceRevision": [
+     "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/CanonicalAvailabilitySourceRevisionTest.kt",
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt"
     ],
     "importing": [
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/DatasetCatalogTest.kt"
@@ -448464,7 +448815,8 @@
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/PointInTimeCatalogTest.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/fetch/ResumableDownloaderTest.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/qx/QxHistoricalMarketEvidenceTest.kt",
-     "core/p23/src/test/kotlin/com/fot/core/p23/qx/QxResearchBridgeTest.kt"
+     "core/p23/src/test/kotlin/com/fot/core/p23/qx/QxResearchBridgeTest.kt",
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt"
     ],
     "isSynthetic": [
      "app/src/test/java/com/fot/app/H02DatasetControllerTest.kt",
@@ -451319,7 +451671,8 @@
     "revision": [
      "app/src/main/java/com/fot/app/LayoutMenu.kt",
      "core/p23/src/main/kotlin/com/fot/core/p23/marketdata/catalog/DatasetSemanticsGuard.kt",
-     "feature/autonomous/src/main/java/com/fot/feature/autonomous/AutonomousController.kt"
+     "feature/autonomous/src/main/java/com/fot/feature/autonomous/AutonomousController.kt",
+     "feature/autonomous/src/main/java/com/fot/feature/autonomous/DatasetImportSection.kt"
     ],
     "DEFAULT_TEMPLATE_ID": [
      "core/charts/src/main/kotlin/com/fot/core/charts/template/ChartTemplates.kt"
@@ -453459,7 +453812,8 @@
      "core/p23/src/main/kotlin/com/fot/core/p23/v4/V4Evolution.kt",
      "core/p23/src/main/kotlin/com/fot/core/p23/v4/V4IntelligenceCoordinator.kt",
      "core/p23/src/main/kotlin/com/fot/core/p23/v4/V4Market.kt",
-     "core/p23/src/test/kotlin/com/fot/core/p23/KnowledgeApplicabilityTest.kt"
+     "core/p23/src/test/kotlin/com/fot/core/p23/KnowledgeApplicabilityTest.kt",
+     "feature/autonomous/src/main/java/com/fot/feature/autonomous/DatasetImportSection.kt"
     ],
     "side": [
      "core/autonomous/src/main/kotlin/com/fot/core/autonomous/execution/ExecutionModels.kt",
@@ -458029,6 +458383,7 @@
      "core/strategy/src/test/kotlin/com/fot/core/strategy/walkforward/WalkForwardTest.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/AutonomousController.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/DatasetImportSection.kt",
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt",
      "services/gateway/src/main/kotlin/com/fot/services/gateway/GatewayHttpServer.kt",
      "services/gateway/src/test/kotlin/com/fot/services/gateway/GatewayServiceTest.kt"
     ],
@@ -461804,7 +462159,8 @@
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/DatasetCatalogTest.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/VolumeAbsentEnginesTest.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/qx/QxMasterCoordinatorTest.kt",
-     "core/strategy/src/test/kotlin/com/fot/core/strategy/backtest/BacktestEngineTest.kt"
+     "core/strategy/src/test/kotlin/com/fot/core/strategy/backtest/BacktestEngineTest.kt",
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt"
     ],
     "bars": [
      "app/src/test/java/com/fot/app/N02AppShellTest.kt",
@@ -462832,6 +463188,170 @@
      "core/p23/src/test/kotlin/com/fot/core/p23/OrderFlowVisualSemanticsTest.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/V3IntelligenceTest.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/V4AgentIntelligenceTest.kt"
+    ]
+   },
+   "has_test_reference": true,
+   "maturity": "unknown_unverified"
+  },
+  {
+   "path": "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt",
+   "module": "feature/autonomous",
+   "classification": "test",
+   "scope": "Compose feature surfaces",
+   "bytes": 3680,
+   "lines": 85,
+   "sha256": "9ef489a4ae9ebdefeb2942eba0f3092a1fce65e6ef6bd039dc69252fb02120a4",
+   "declarations": [
+    {
+     "name": "DatasetImportRequestTest",
+     "kind": "class",
+     "line": 14
+    },
+    {
+     "name": "request",
+     "kind": "fun",
+     "line": 16
+    },
+    {
+     "name": "buildsRequestWithTrimmedFieldsAndDeclaredType",
+     "kind": "fun",
+     "line": 38
+    },
+    {
+     "name": "r",
+     "kind": "val",
+     "line": 39
+    },
+    {
+     "name": "blankRevisionBecomesNullAndEventLevelHasNoTimeframe",
+     "kind": "fun",
+     "line": 50
+    },
+    {
+     "name": "r",
+     "kind": "val",
+     "line": 51
+    },
+    {
+     "name": "syntheticChoiceSetsSyntheticVolumeAndKeepsDeclaredType",
+     "kind": "fun",
+     "line": 59
+    },
+    {
+     "name": "r",
+     "kind": "val",
+     "line": 60
+    },
+    {
+     "name": "spotDeclaredOnFuturesVenueIsRejectedByTheGuard",
+     "kind": "fun",
+     "line": 68
+    },
+    {
+     "name": "r",
+     "kind": "val",
+     "line": 69
+    },
+    {
+     "name": "exchangeVol",
+     "kind": "val",
+     "line": 74
+    }
+   ],
+   "symbol_count": 11,
+   "caller_files": {
+    "request": [
+     "core/autonomous/src/main/kotlin/com/fot/core/autonomous/ai/AiRoles.kt",
+     "core/autonomous/src/main/kotlin/com/fot/core/autonomous/observer/MarketObserver.kt",
+     "core/autonomous/src/test/kotlin/com/fot/core/autonomous/AiLearningTest.kt",
+     "core/autonomous/src/test/kotlin/com/fot/core/autonomous/ExecutionBacktestTest.kt",
+     "core/autonomous/src/test/kotlin/com/fot/core/autonomous/HypothesisHardeningTest.kt",
+     "core/autonomous/src/test/kotlin/com/fot/core/autonomous/WalkForwardTest.kt",
+     "core/autonomous/src/test/kotlin/com/fot/core/autonomous/stats/StatisticalValidationTest.kt",
+     "core/database/src/main/java/com/fot/core/database/work/OutboxWork.kt",
+     "core/intelligence/src/test/kotlin/com/fot/core/intelligence/AiOutputValidatorTest.kt",
+     "core/intelligence/src/test/kotlin/com/fot/core/intelligence/DeterministicEngineTest.kt",
+     "core/marketdata/src/main/kotlin/com/fot/core/marketdata/MarketDataPipeline.kt",
+     "core/marketdata/src/test/kotlin/com/fot/core/marketdata/MarketDataFoundationTest.kt",
+     "core/network/src/main/kotlin/com/fot/core/network/FotHttpClientFactory.kt",
+     "core/network/src/test/kotlin/com/fot/core/network/FotApiClientTest.kt",
+     "core/p23/src/main/kotlin/com/fot/core/p23/quant/replay/EngineSinks.kt",
+     "core/p23/src/main/kotlin/com/fot/core/p23/qx/QxAiDiscovery.kt",
+     "core/p23/src/main/kotlin/com/fot/core/p23/qx/QxDirectSession.kt",
+     "core/p23/src/main/kotlin/com/fot/core/p23/qx/QxDiscoveryLoop.kt",
+     "core/p23/src/main/kotlin/com/fot/core/p23/qx/QxOpenRouterHttp.kt",
+     "core/p23/src/main/kotlin/com/fot/core/p23/v4/V4Ai.kt",
+     "core/p23/src/main/kotlin/com/fot/core/p23/v4/V4Risk.kt",
+     "core/p23/src/main/kotlin/com/fot/core/p23/v4/protocol/ResearchProtocol.kt",
+     "core/p23/src/test/kotlin/com/fot/core/p23/AiGatewayCoreTest.kt",
+     "core/p23/src/test/kotlin/com/fot/core/p23/ResearchContractsTest.kt",
+     "core/p23/src/test/kotlin/com/fot/core/p23/RiskAuditSnapshotConsistencyTest.kt",
+     "core/p23/src/test/kotlin/com/fot/core/p23/RiskContextHardeningTest.kt",
+     "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/CanonicalAvailabilitySourceRevisionTest.kt",
+     "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/DatasetCatalogTest.kt",
+     "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/DatasetImportBenchmarkTest.kt",
+     "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/DatasetSemanticsGuardTest.kt",
+     "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/fetch/ResumableDownloaderTest.kt",
+     "core/p23/src/test/kotlin/com/fot/core/p23/qx/QxAnalysisEngineTest.kt",
+     "core/p23/src/test/kotlin/com/fot/core/p23/qx/QxDirectPolicyTest.kt",
+     "core/p23/src/test/kotlin/com/fot/core/p23/qx/QxFixedModelGatewayTest.kt",
+     "core/p23/src/test/kotlin/com/fot/core/p23/qx/QxMasterCoordinatorTest.kt",
+     "core/p23/src/test/kotlin/com/fot/core/p23/qx/QxOpenRouterHttpTest.kt",
+     "core/p23/src/test/kotlin/com/fot/core/p23/qx/QxResearchBridgeTest.kt",
+     "core/strategy/src/test/kotlin/com/fot/core/strategy/backtest/BacktestEngineTest.kt",
+     "core/strategy/src/test/kotlin/com/fot/core/strategy/walkforward/WalkForwardTest.kt",
+     "feature/autonomous/src/main/java/com/fot/feature/autonomous/AutonomousController.kt",
+     "feature/autonomous/src/main/java/com/fot/feature/autonomous/DatasetImportSection.kt",
+     "feature/autonomous/src/main/java/com/fot/feature/autonomous/QxAnalysisPreviewPanel.kt",
+     "services/gateway/src/main/kotlin/com/fot/services/gateway/GatewayHttpServer.kt",
+     "services/gateway/src/test/kotlin/com/fot/services/gateway/GatewayServiceTest.kt"
+    ]
+   },
+   "test_references": {
+    "DatasetImportRequestTest": [
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt"
+    ],
+    "request": [
+     "app/src/test/java/com/fot/app/Boards.kt",
+     "app/src/test/java/com/fot/app/C01ChartInstrumentTest.kt",
+     "app/src/test/java/com/fot/app/H02DatasetControllerTest.kt",
+     "app/src/test/java/com/fot/app/N03UnifiedTerminalTest.kt",
+     "app/src/test/java/com/fot/app/N04CommandPaletteTest.kt",
+     "app/src/test/java/com/fot/app/P231InstitutionalUiTest.kt",
+     "app/src/test/java/com/fot/app/P23ControllerTest.kt",
+     "core/autonomous/src/test/kotlin/com/fot/core/autonomous/AiLearningTest.kt",
+     "core/autonomous/src/test/kotlin/com/fot/core/autonomous/DatasetRangeResolveTest.kt",
+     "core/autonomous/src/test/kotlin/com/fot/core/autonomous/ExecutionBacktestTest.kt",
+     "core/autonomous/src/test/kotlin/com/fot/core/autonomous/HardeningRiskTest.kt",
+     "core/autonomous/src/test/kotlin/com/fot/core/autonomous/HypothesisHardeningTest.kt",
+     "core/autonomous/src/test/kotlin/com/fot/core/autonomous/MarketObserverTest.kt",
+     "core/autonomous/src/test/kotlin/com/fot/core/autonomous/WalkForwardTest.kt",
+     "core/autonomous/src/test/kotlin/com/fot/core/autonomous/stats/StatisticalValidationTest.kt",
+     "core/intelligence/src/test/kotlin/com/fot/core/intelligence/AiOutputValidatorTest.kt",
+     "core/intelligence/src/test/kotlin/com/fot/core/intelligence/DeterministicEngineTest.kt",
+     "core/marketdata/src/test/kotlin/com/fot/core/marketdata/MarketDataFoundationTest.kt",
+     "core/model/src/test/kotlin/com/fot/core/model/FotDestinationsTest.kt",
+     "core/network/src/test/kotlin/com/fot/core/network/FotApiClientTest.kt",
+     "core/p23/src/test/kotlin/com/fot/core/p23/AgentToolRegistryTest.kt",
+     "core/p23/src/test/kotlin/com/fot/core/p23/AiGatewayCoreTest.kt",
+     "core/p23/src/test/kotlin/com/fot/core/p23/BoundedToolInputTest.kt",
+     "core/p23/src/test/kotlin/com/fot/core/p23/MarketDataContractTest.kt",
+     "core/p23/src/test/kotlin/com/fot/core/p23/MasterTraderTest.kt"
+    ],
+    "buildsRequestWithTrimmedFieldsAndDeclaredType": [
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt"
+    ],
+    "blankRevisionBecomesNullAndEventLevelHasNoTimeframe": [
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt"
+    ],
+    "syntheticChoiceSetsSyntheticVolumeAndKeepsDeclaredType": [
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt"
+    ],
+    "spotDeclaredOnFuturesVenueIsRejectedByTheGuard": [
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt"
+    ],
+    "exchangeVol": [
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt"
     ]
    },
    "has_test_reference": true,
@@ -471388,7 +471908,8 @@
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/DatasetCatalogTest.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/marketdata/VolumeAbsentEnginesTest.kt",
      "core/p23/src/test/kotlin/com/fot/core/p23/qx/QxMasterCoordinatorTest.kt",
-     "core/strategy/src/test/kotlin/com/fot/core/strategy/backtest/BacktestEngineTest.kt"
+     "core/strategy/src/test/kotlin/com/fot/core/strategy/backtest/BacktestEngineTest.kt",
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt"
     ],
     "built": [
      "app/src/test/java/com/fot/app/P22ControllerTest.kt",
@@ -485043,9 +485564,9 @@
    "module": "fot-qx",
    "classification": "data_or_fixture",
    "scope": "repository artefact",
-   "bytes": 25935166,
+   "bytes": 26054599,
    "lines": null,
-   "sha256": "090c52505a9599770b91ceae43fa32205b1fa9517682b8cf6a34c8654f9f823f"
+   "sha256": "88a4206e7294c09098db21aa2864d0b0c5958fe97f8ef2ac6c713a39319a6411"
   },
   {
    "path": "fot-qx/integration/PHASE02_UPSTREAM_METADATA.json",
@@ -485061,9 +485582,9 @@
    "module": "fot-qx",
    "classification": "documentation",
    "scope": "repository artefact",
-   "bytes": 4407,
-   "lines": 82,
-   "sha256": "0b8a1814b53980151a45b89bffbfbde14081228686db6a35184cc64a993f775c"
+   "bytes": 4481,
+   "lines": 83,
+   "sha256": "30039f4e06d3c2cc3ba85c98cc5b053b90ed109d5f32bd070af6abc8a13958fb"
   },
   {
    "path": "fot-qx/integration/PHASE04_DOWNLOAD_CONTRACTS.md",
@@ -485075,13 +485596,22 @@
    "sha256": "f607082a4c207c41c715f8696e63257799d702df4f8f9b4edf2d24d8986ad1b3"
   },
   {
+   "path": "fot-qx/integration/PHASE04_IMPORT_UI_FIELDS.md",
+   "module": "fot-qx",
+   "classification": "documentation",
+   "scope": "repository artefact",
+   "bytes": 2902,
+   "lines": 58,
+   "sha256": "947b34b0bbc63de89ddf1257cb437b4aaca0b508ecffba76e4bac0eb3d4e479e"
+  },
+  {
    "path": "fot-qx/integration/PHASE04_SEMANTICS_SESSIONS.md",
    "module": "fot-qx",
    "classification": "documentation",
    "scope": "repository artefact",
-   "bytes": 6390,
-   "lines": 98,
-   "sha256": "6114bf7f2e06387902a5dff5a7b12653e950187841e4ec855f5a05593cdc2002"
+   "bytes": 6326,
+   "lines": 97,
+   "sha256": "bddbbc310a1e004502db1a528062cf0af5fe67d86b2edd9306ffb525fad054f0"
   },
   {
    "path": "fot-v3/00_CANONICAL_STATE_REPORT.md",
@@ -487006,6 +487536,7 @@
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/AutonomousController.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/DatasetImportSection.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/QxAnalysisPreviewPanel.kt",
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt",
      "services/gateway/src/test/kotlin/com/fot/services/gateway/GatewayServiceTest.kt"
     ],
     "payload": [
@@ -492641,6 +493172,7 @@
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/AutonomousController.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/DatasetImportSection.kt",
      "feature/autonomous/src/main/java/com/fot/feature/autonomous/QxAnalysisPreviewPanel.kt",
+     "feature/autonomous/src/test/java/com/fot/feature/autonomous/DatasetImportRequestTest.kt",
      "services/gateway/src/main/kotlin/com/fot/services/gateway/GatewayHttpServer.kt"
     ],
     "result": [

@@ -86,10 +86,9 @@ passes again. In the diff only IDs and hashes changed; the dataset fingerprint
 
 ## Remaining Phase 04 work
 
-- The existing import screen (`DatasetImportSection`) has no field for `instrumentType`
-  and always sends venue `file`. Imports through it keep `instrumentType = UNKNOWN` and
-  never claim futures. Futures-exchange imports need a UI field before they can use the
-  new `FUTURES` path. No automatic guess is made.
+- The import screen gained venue, instrument type and source revision fields in a later
+  increment (see [PHASE04_IMPORT_UI_FIELDS.md](PHASE04_IMPORT_UI_FIELDS.md)); it was not
+  viewed on a device. There is still no automatic instrument-type guess.
 - No holiday calendar, exchange session hours or intraday break handling.
 - No live or streaming adapter rate-limit, reconnect or stale-feed handling.
 - Follow-up increment (see [PHASE04_AVAILABILITY_PROVENANCE.md](PHASE04_AVAILABILITY_PROVENANCE.md))
