@@ -674,6 +674,13 @@ class AutonomousController(
     @Synchronized fun qxDevelopmentLimit(datasetId: String): Long? =
         if (persist) qxPlanStore?.developmentLimit(datasetId) else Long.MAX_VALUE
 
+    /** The selected dataset and comparable ones on one time axis, ending before every reserved holdout. */
+    fun factorMarket(selection: DatasetSource.Catalog): com.fot.core.p23.quant.factor.FactorMarket {
+        val catalog = datasetCatalog
+            ?: return com.fot.core.p23.quant.factor.FactorMarket.Unavailable("Catalog dataset unavailable.")
+        return com.fot.core.p23.quant.factor.FactorMarket.load(catalog, selection.datasetId, developmentLimit = ::qxDevelopmentLimit)
+    }
+
     fun qxFrozenPlanIds(): List<String> = qxPlanStore?.ids().orEmpty()
 
     @Synchronized fun freezeQxPlan(request: com.fot.core.p23.qx.QxResearchRequest): com.fot.core.p23.qx.QxPlanResult =

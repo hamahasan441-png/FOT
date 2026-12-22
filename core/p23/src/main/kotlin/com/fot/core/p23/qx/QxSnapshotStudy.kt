@@ -41,8 +41,8 @@ class QxSnapshotStudy private constructor(val review: QxMasterReview, val bars: 
         val factor = FactorLibrary.find(id) ?: return "Catalog entry. Android evaluation unavailable for this factor."
         return when {
             bars.isEmpty() -> "A reviewed closed-bar snapshot is required."
-            FactorNeed.PANEL in factor.needs -> "Compares several instruments. A single chart or dataset is not enough."
-            FactorNeed.VWAP in factor.needs -> "Requires the traded value of every bar. This dataset does not have it."
+            FactorNeed.PANEL in factor.needs -> "Compares several instruments. Use the comparison across imported datasets below."
+            FactorNeed.VWAP in factor.needs -> "Requires the traded value of every bar. Use the comparison across imported datasets below."
             FactorNeed.TRADED_VOLUME in factor.needs && !hasExchangeVolume ->
                 "Requires a historical catalog dataset declared to have exchange-reported volume."
             else -> null

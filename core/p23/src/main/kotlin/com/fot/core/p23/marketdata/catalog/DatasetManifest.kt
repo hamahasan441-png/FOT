@@ -143,6 +143,8 @@ data class DatasetManifest(
     val sessionCalendar: SessionCalendarInfo? = null,
     /** When the records could be known; null when the source states no availability time. */
     val availability: DatasetAvailability? = null,
+    /** Traded value and taker buy volume of the bars; null when the source gives neither. */
+    val tradeDetail: DatasetTradeDetail? = null,
 ) {
     /** Visible flag for datasets whose licence is unknown (findings are capped at tier 4 by R03). */
     val licenceWarning: String?
@@ -190,6 +192,10 @@ data class DatasetRecord(
     val side: String? = null,
     /** Earliest time the record could be known to a decision (Phase 04); null when the source gives none. */
     val availableAtMs: Long? = null,
+    /** Traded value of a bar in the quote currency. */
+    val turnover: Double? = null,
+    /** Part of the volume of a bar that was bought by the side that took liquidity. */
+    val takerBuyVolume: Double? = null,
 ) {
     val hasOhlc: Boolean get() = open != null && high != null && low != null && close != null
 }

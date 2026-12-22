@@ -139,13 +139,19 @@ class FileDatasetCatalog(
             (!query.requireAggressorSide || m.capabilities.hasAggressorSide)
     }
 
-    override fun records(datasetId: String): RecordTable? {
+    override fun records(datasetId: String): RecordTable? = records(datasetId, Long.MIN_VALUE, Long.MAX_VALUE)
+
+    /** Rows with a timestamp in `[fromMs, toMs]`. Other rows are skipped after reading their timestamp. */
+    fun records(datasetId: String, fromMs: Long, toMs: Long): RecordTable? {
         if (!DatasetManifest.isValidId(datasetId)) return null
         val file = File(File(baseDir, datasetId), RECORDS_FILE)
         if (!file.isFile) return null
         val table = RecordTable()
         file.bufferedReader(Charsets.UTF_8).useLines { lines ->
-            lines.drop(1).filter { it.isNotEmpty() }.forEach { table.add(parseRecord(it)) }
+            for (line in lines.drop(1)) {
+                if (line.isEmpty()) continue
+                if (line.substring(0, line.indexOf(',')).toLong() in fromMs..toMs) table.add(parseRecord(line))
+            }
         }
         return table
     }
@@ -232,6 +238,7 @@ class FileDatasetCatalog(
         FileOutputStream(file).use { fos ->
             val w = BufferedWriter(OutputStreamWriter(fos, Charsets.UTF_8), 1 shl 16)
             w.write(RECORDS_HEADER)
+            if (records.hasTradeDetail) w.write(TRADE_DETAIL_HEADER)
             w.write("\n")
             val sb = StringBuilder(128)
             for (i in 0 until records.size) {
@@ -245,6 +252,12 @@ class FileDatasetCatalog(
                 records.sideAt(i)?.let { sb.append(it) }
                 sb.append(',')
                 records.availableAt(i)?.let { sb.append(it) }
+                if (records.hasTradeDetail) {
+                    sb.append(',')
+                    records.value(i, RecordTable.TURNOVER)?.let { sb.append(it.toString()) }
+                    sb.append(',')
+                    records.value(i, RecordTable.TAKER_BUY_VOLUME)?.let { sb.append(it.toString()) }
+                }
                 sb.append('\n')
                 w.write(sb.toString())
             }
@@ -260,6 +273,7 @@ class FileDatasetCatalog(
             timestampMs = p[0].toLong(), open = d(1), high = d(2), low = d(3), close = d(4), volume = d(5),
             bid = d(6), ask = d(7), price = d(8), size = d(9), side = p.getOrNull(10)?.takeIf { it.isNotEmpty() },
             availableAtMs = p.getOrNull(11)?.takeIf { it.isNotEmpty() }?.toLongOrNull(),
+            turnover = d(12), takerBuyVolume = d(13),
         )
     }
 
@@ -268,6 +282,7 @@ class FileDatasetCatalog(
         const val MANIFEST_FILE = "manifest.json"
         const val RECORDS_FILE = "records.csv"
         const val RECORDS_HEADER = "t,open,high,low,close,volume,bid,ask,price,size,side,available_at"
+        const val TRADE_DETAIL_HEADER = ",turnover,taker_buy_volume"
         private const val STAGING_PREFIX = ".staging-"
     }
 }

@@ -32,6 +32,14 @@ delete them. The download runs on its own thread, so other research stays availa
 | AI providers | Section 4.6 allows a provider to process the data only without keeping it or training on it. The owner must choose a model provider with such terms before sending results derived from it. |
 | Decision | PORT (the file format), no dependency added |
 
+## Traded value and taker buy volume
+
+The dataset format stores both when a source has them (`turnover`, `taker_buy_volume`). Traded value
+divided by volume is the bar's VWAP. A value that contradicts its bar (VWAP outside low..high, more
+bought than traded) is left out and counted in the quality report; the bar stays. Both columns are
+part of the dataset ID, so datasets imported earlier keep their ID and a new import of the same
+months is a separate, richer dataset.
+
 ## What the volume means
 
 `EXCHANGE`: base-asset volume executed on this one venue. It is not the volume of the whole market.
@@ -40,7 +48,7 @@ in contracts.
 
 ## Not covered
 
-- Quote volume, trade count and taker-buy volume are in the files but the dataset format has no
-  columns for them. Taker-buy volume would give real buy and sell volume per bar.
+- The trade count in the files is not stored.
+- Taker buy volume is stored per bar, but no order-flow engine reads it yet.
 - Dated futures, trades and order-book files.
 - Months that are not over yet, and live data.
