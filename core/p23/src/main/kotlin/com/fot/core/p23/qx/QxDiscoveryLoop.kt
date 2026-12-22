@@ -199,7 +199,7 @@ class QxDiscoveryLoop(
                         .sortedByDescending { a -> a.outcomeLabels.any { it.endsWith("=FAIL") } }
                         .mapNotNull { past ->
                         val r = past.draft?.recipe ?: return@mapNotNull null
-                        "Prior ${r.family.name} EMA=${r.fastPeriod}/${r.slowPeriod} RSI=${r.rsiPeriod}/${r.rsiThreshold} ATR=${r.atrMultiple} R=${r.targetR}: ${past.state.name}; ${past.outcomeLabels.take(3).joinToString(",")}"
+                        "Prior ${r.family.name} ${r.summary().take(120)}: ${past.state.name}; ${past.outcomeLabels.take(3).joinToString(",")}"
                     }.joinToString("\n").take(380)
                     val goal = (batch.question + "\nTry a distinct configuration. Prior development outcomes only:\n" + feedback).take(1000)
                     val pending = QxBatchAttempt(batch.attempts.size + 1, QxAttemptState.REQUESTING)

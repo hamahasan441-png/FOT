@@ -13,8 +13,8 @@ import androidx.compose.ui.unit.dp
 import com.fot.core.designsystem.components.*
 import com.fot.core.designsystem.theme.FotTheme
 import com.fot.core.p23.qx.QxFactorStudy
-import com.fot.core.p23.qx.QxBarFactor
 import com.fot.core.p23.qx.QxSnapshotStudy
+import com.fot.core.indicators.factor.FactorLibrary
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -88,6 +88,13 @@ internal fun QxFactorLibrary(study: QxSnapshotStudy?) {
     FotKeyValueRow("Declared inputs", listOf(selected.inputs, selected.extras, if (selected.sector) "sector" else "")
         .filter { it.isNotBlank() }.joinToString(", "), mono = false)
     FotKeyValueRow("Upstream scope", "${selected.frequency} · ${selected.markets} · warm-up ${selected.warmup} bars", mono = false)
+    val factor = remember(selected.id) { FactorLibrary.find(selected.id) }
+    if (factor != null) {
+        FotKeyValueRow("Formula", factor.expression.text, mono = false)
+        if (factor.needs.isNotEmpty()) FotKeyValueRow("Also needs", factor.needs.joinToString("; ") { it.text }, mono = false)
+        val same = remember(selected.id) { FactorLibrary.sameCalculation(selected.id) }
+        if (same.isNotEmpty()) FotKeyValueRow("Same calculation as", same.joinToString(", "))
+    }
     val supported = selected.id in local
     val blocked = study?.factorBlockReason(selected.id)
     when {
@@ -142,7 +149,7 @@ internal fun QxSupportSweepPanel(study: QxSnapshotStudy, requested: Boolean) {
     val closeTime = bar.openTimeEpochMs + report.timeframe.minutes * 60_000L
     FotKeyValueRow("Latest reclaim · UTC ms", closeTime.toString())
     FotKeyValueRow("Swing low / reclaim close", "${number(event.poolPrice)} / ${number(bar.close)}")
-    FotKeyValueRow("Lower wick / open · qlib158_klow", QxBarFactor.KLOW.value(bar)?.let(::number) ?: "Undefined")
+    FotKeyValueRow("Lower wick / open · qlib158_klow", study.factorValue("qlib158_klow", event.barIndex)?.let(::number) ?: "Undefined")
     val start = (event.barIndex - 8).coerceAtLeast(0)
     val end = (event.barIndex + 6).coerceAtMost(bars.lastIndex)
     val view = bars.subList(start, end + 1)

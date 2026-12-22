@@ -13,6 +13,7 @@ import com.fot.core.autonomous.research.HypothesisTemplates
 import com.fot.core.autonomous.research.ResearchStrategyFactory
 import com.fot.core.model.AssetClass
 import kotlinx.serialization.Serializable
+import com.fot.core.p23.marketdata.catalog.DatasetVolumeSemantics
 import com.fot.core.p23.v4.ResearchLoopBudgets
 import com.fot.core.p23.v4.protocol.ProtocolRunOptions
 import com.fot.core.p23.v4.protocol.ResearchDossier
@@ -56,6 +57,10 @@ class QxResearchBridge(private val resolver: DatasetSourceResolver) {
     companion object {
         const val MIN_BARS = 800
         const val MAX_BARS = 20_000
+
+        /** Together with the strategy ID this names the family whose trials are counted. */
+        fun hypothesisId(datasetId: String, family: QxRecipeFamily): String =
+            "qx-ai-" + com.fot.core.p23.common.Hashing.sha256(datasetId + "|" + family.name).take(16)
     }
 
     fun prepare(request: QxResearchRequest): QxResearchPreparation {
@@ -122,6 +127,9 @@ class QxResearchBridge(private val resolver: DatasetSourceResolver) {
         val draft = request.aiDraft
         if (draft != null && (draft.datasetId != p.datasetId || draft.symbol != series.symbol ||
                 draft.timeframe != series.timeframe)) return blocked("AI draft belongs to another dataset, instrument or timeframe.")
+        if (draft != null && draft.recipe.errors().isEmpty() && draft.recipe.readsVolume &&
+            (!series.volumeAvailable || series.volumeSemantics != DatasetVolumeSemantics.EXCHANGE.label))
+            return blocked("The formula reads volume, but this dataset has no exchange-reported volume.")
         val candidate = if (draft == null) seedCandidate else {
             if (request.assetClass !in base.supportedAssetClasses || series.timeframe !in base.supportedTimeframes)
                 return blocked("Baseline does not support this instrument class or timeframe.")
@@ -129,19 +137,21 @@ class QxResearchBridge(private val resolver: DatasetSourceResolver) {
                 .getOrElse { return blocked("AI recipe rejected: " + (it.message ?: "invalid recipe")) }
         }
         val h = if (draft == null) seed else seed.copy(
-            id = "qx-ai-" + com.fot.core.p23.common.Hashing.sha256(p.datasetId + "|" + draft.recipe.family.name).take(16),
+            id = hypothesisId(p.datasetId, draft.recipe.family),
             templateId = "qx-ai-recipe-v1",
             researchQuestion = "Does the proposed ${draft.recipe.family.name} recipe improve cost-adjusted expectancy versus baseline?",
             proposedExplanation = draft.recipe.hypothesis,
             expectedMeasurableEffect = "Higher out-of-sample expectancy after explicit costs versus baseline; not a forecast.",
             strategyConfigurations = listOf(candidate.id + "@" + candidate.version),
-            templateConfigurations = listOf("model=" + draft.modelId, "audit=" + draft.auditId, "recipeKey=" + draft.recipe.configurationKey()),
+            templateConfigurations = listOf("model=" + draft.modelId, "audit=" + draft.auditId, "recipeKey=" + draft.recipe.configurationKey()) +
+                (if (draft.comparedSignals > 0) listOf("comparedSignals=" + draft.comparedSignals) else emptyList()),
             baselineComparison = base.id + "@" + base.version,
             testingMethodology = "Frozen candidate versus baseline through existing research protocol; development range only.",
             acceptanceCriteria = listOf("Positive cost-adjusted out-of-sample expectancy exceeding baseline; all scientific gates apply."),
             rejectionCriteria = listOf("Non-positive expectancy, failure to improve on baseline, or invalid scientific evidence."),
             limitations = seed.limitations.filterNot { it == "Rule-based seed, not a novel AI discovery." } + listOf(
-                "AI hypothesis is untested; no historical candles were sent to the model.",
+                if (draft.comparedSignals > 0) "The formula was chosen from ${draft.comparedSignals} compared signals on data that can include this range, so this test is not independent evidence."
+                else "AI hypothesis is untested; no historical candles were sent to the model.",
                 "Alternative explanation: " + draft.recipe.alternative,
                 "Bounded long-only recipe; final holdout and cross-run novelty not certified.",
             ),

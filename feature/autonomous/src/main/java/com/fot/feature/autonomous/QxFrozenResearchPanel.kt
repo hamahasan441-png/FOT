@@ -19,7 +19,7 @@ import kotlinx.coroutines.withContext
 
 /** Explicit opt-in development research. No final-holdout or live-order control. */
 @Composable
-internal fun QxFrozenResearchPanel(controller: AutonomousController) {
+internal fun QxFrozenResearchPanel(controller: AutonomousController, factorTest: QxFactorTest?) {
     val scope = rememberCoroutineScope()
     val colors = FotTheme.tokens.colors
     var expanded by remember { mutableStateOf(false) }
@@ -51,6 +51,17 @@ internal fun QxFrozenResearchPanel(controller: AutonomousController) {
     var batchIds by remember { mutableStateOf<List<String>>(emptyList()) }
     var batch by remember { mutableStateOf<QxDiscoveryBatch?>(null) }
     var attemptLimit by remember { mutableStateOf("3") }
+    LaunchedEffect(factorTest) {
+        if (factorTest == null || factorTest.draft.datasetId != selected?.datasetId) return@LaunchedEffect
+        expanded = true
+        aiDraft = factorTest.draft
+        from = factorTest.fromMs.toString()
+        to = factorTest.toMs.toString()
+        reserved = factorTest.reservedFromMs.toString()
+        status = "Factor recipe ready. The compared range is filled in; only later bars can give an independent check."
+        ids = withContext(Dispatchers.IO) { controller.qxFrozenPlanIds() }
+        batchIds = withContext(Dispatchers.IO) { controller.qxBatchIds() }
+    }
     FotPanelSection("QX · Frozen research", trailing = "DEVELOPMENT ONLY") {
         FotButton(if (expanded) "Hide research controls" else "Open research controls", onClick = {
             expanded = !expanded
@@ -136,12 +147,16 @@ internal fun QxFrozenResearchPanel(controller: AutonomousController) {
             }, enabled = !running && selected != null && model.isNotBlank() && goal.trim().length in 8..1000,
                 variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "qx_generate_ai_recipe")
             aiDraft?.let { draft ->
-                FotKeyValueRow("AI candidate", draft.recipe.family.name)
-                FotKeyValueRow("Model", draft.modelId, mono = false)
-                FotKeyValueRow("Parameters", "EMA ${draft.recipe.fastPeriod}/${draft.recipe.slowPeriod}; RSI ${draft.recipe.rsiPeriod}/${draft.recipe.rsiThreshold}; ATR ${draft.recipe.atrMultiple}; target ${draft.recipe.targetR}R", mono = false)
+                if (draft.comparedSignals > 0) {
+                    FotKeyValueRow("Factor candidate", "Chosen from ${draft.comparedSignals} compared signals", mono = false)
+                } else {
+                    FotKeyValueRow("AI candidate", draft.recipe.family.name)
+                    FotKeyValueRow("Model", draft.modelId, mono = false)
+                }
+                FotKeyValueRow("Parameters", draft.recipe.summary(), mono = false)
                 FotNotice(draft.recipe.hypothesis, tone = colors.info)
                 FotNotice("Alternative: " + draft.recipe.alternative, tone = colors.warning)
-                FotButton("Discard AI draft", onClick = { aiDraft = null }, enabled = !running,
+                FotButton("Discard draft", onClick = { aiDraft = null }, enabled = !running,
                     variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL)
             }
             FotTextField(from, { from = it }, "Development start (UTC ms)", enabled = !running)

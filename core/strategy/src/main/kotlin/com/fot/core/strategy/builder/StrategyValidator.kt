@@ -2,6 +2,9 @@ package com.fot.core.strategy.builder
 
 import com.fot.core.indicators.DataRequirement
 import com.fot.core.indicators.IndicatorRegistry
+import com.fot.core.indicators.factor.FactorExpression
+import com.fot.core.indicators.factor.FactorField
+import com.fot.core.indicators.factor.FactorSyntaxException
 import com.fot.core.strategy.dsl.Operand
 import com.fot.core.strategy.dsl.RuleExpr
 import com.fot.core.strategy.dsl.RuleIntrospection
@@ -47,6 +50,19 @@ object StrategyValidator {
         ruleLabels.forEach { (label, rule) ->
             validateRule(rule, label, errors)
             referencedIndicators.addAll(RuleIntrospection.indicatorValues(rule))
+            RuleIntrospection.formulas(rule).forEach { formula ->
+                val expression = try {
+                    FactorExpression.parse(formula.text)
+                } catch (e: FactorSyntaxException) {
+                    errors.add("$label: invalid formula: ${e.message}")
+                    return@forEach
+                }
+                if (expression.crossSectional) errors.add("$label: a formula that compares instruments cannot be used on one chart")
+                if (FactorField.VWAP in expression.fields) errors.add("$label: candles do not carry the traded value that vwap needs")
+                if (FactorField.VOLUME in expression.fields && MarketDataNeed.VOLUME !in strategy.requiredMarketData) {
+                    errors.add("$label: a formula reads volume; declare MarketDataNeed.VOLUME")
+                }
+            }
         }
         strategy.regimeFilters.forEach { filter ->
             check(filter.id.isNotBlank(), "Regime filter id must not be blank")

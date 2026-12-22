@@ -140,6 +140,9 @@ class CsvDatasetImporter(
         val volCol = index["volume"]
         val sideCol = index["side"]
         val availCol = index["available"]
+        val turnoverCol = index["turnover"]
+        val takerBuyCol = index["taker_buy_volume"]
+        var droppedDetail = 0L
 
         val table = RecordTable()
         val rowErrors = ArrayList<RowError>()
@@ -243,13 +246,28 @@ class CsvDatasetImporter(
                     }
                 }
             }
+            var turnover: Double? = null
+            var takerBuy: Double? = null
+            if (hasOhlc && vol != null) {
+                // A value that contradicts its bar is left out and counted; the bar itself stays.
+                fun detail(col: Int?, fits: (Double) -> Boolean): Double? {
+                    val parsed = num(col)
+                    if (parsed is NumParse.Absent) return null
+                    val value = (parsed as? NumParse.Ok)?.value
+                    if (value != null && value >= 0.0 && fits(value)) return value
+                    droppedDetail++
+                    return null
+                }
+                turnover = detail(turnoverCol) { DatasetTradeDetail.turnoverFits(it, vol, l!!, h!!) }
+                takerBuy = detail(takerBuyCol) { it <= vol * (1 + 1e-9) }
+            }
             if (hasOhlc && vol == null) allVolume = false
             if (bid == null || ask == null) allQuotes = false
             if (side != "BUY" && side != "SELL") allSides = false
             if (table.bytesForNextRow() > request.maxTableBytes) {
                 return ImportResult.Rejected("TOO_LARGE_FOR_MEMORY", "The file needs more than ${request.maxTableBytes / (1024 * 1024)} MB of memory after ${table.size} rows. Split it into shorter date ranges and import each one.", rowErrors.toList())
             }
-            table.add(DatasetRecord(epochMs, o, h, l, c, vol, bid, ask, price, size, side, availableAt))
+            table.add(DatasetRecord(epochMs, o, h, l, c, vol, bid, ask, price, size, side, availableAt, turnover, takerBuy))
         }
         if (dataRows == 0L) return ImportResult.Rejected("NO_DATA_ROWS", "The file has a header but no data rows.")
         if (table.size == 0) return ImportResult.Rejected("NO_VALID_ROWS", "No row passed validation ($rejected rejected).", rowErrors.toList())
@@ -284,6 +302,7 @@ class CsvDatasetImporter(
             return ImportResult.Rejected("QUALITY_REPORT_FAILED", "The quality report could not be computed; nothing was imported.")
         }
         val availability = DatasetAvailability.of(table, barMs)
+        val tradeDetail = if (hasVolume) DatasetTradeDetail.of(table, droppedDetail) else null
         val withImportIssues = quality.copy(
             issues = quality.issues + buildList {
                 if (rejected > 0) add("$rejected row(s) rejected during import (first ${rowErrors.size} listed in the manifest).")
@@ -297,6 +316,7 @@ class CsvDatasetImporter(
                     if (availability.rowsUnknown > 0) add("${availability.rowsUnknown} of ${table.size} row(s) state no availability time: a point-in-time replay withholds them unless told to assume their event time.")
                     if (hasOhlc && availability.maxLagMs > 0) add("Bars became available up to ${availability.maxLagMs} ms after their close: engines delay every decision on this dataset by that long.")
                 }
+                if (droppedDetail > 0) add("$droppedDetail turnover or taker buy value(s) contradict their bar and were left out.")
                 val calendar = request.sessionCalendar
                 if (calendar != null && timeframe != null && !request.isSynthetic) {
                     add("Session calendar '${calendar.id.take(60)}' applied: missing bars in holidays and non-trading hours are expected closures, not gaps (holiday source: ${calendar.holidaySource.take(60)}).")
@@ -310,8 +330,9 @@ class CsvDatasetImporter(
         // futures (or two venues) never collapse into one deduplicated dataset.
         val identity = "${idPart(request.instrument)}|${request.assetClass.name}|${idPart(request.venue)}|${request.instrumentType.name}|${resolution.label}"
         // The same prices known at other times are other point-in-time data. Only datasets that state
-        // availability get the extra part, so every earlier dataset ID stays the same.
-        val datasetId = "ds-" + Hashing.sha256("$fingerprint|$identity" + (availability?.let { "|${it.fingerprint}" } ?: "")).take(32)
+        // availability or trade detail get an extra part, so every earlier dataset ID stays the same.
+        val extras = listOfNotNull(availability?.fingerprint, tradeDetail?.fingerprint).joinToString("") { "|$it" }
+        val datasetId = "ds-" + Hashing.sha256("$fingerprint|$identity$extras").take(32)
 
         var first = Long.MAX_VALUE
         var last = Long.MIN_VALUE
@@ -345,6 +366,7 @@ class CsvDatasetImporter(
             corporateActionAdjustment = request.corporateActionAdjustment,
             sessionCalendar = request.sessionCalendar?.info(),
             availability = availability,
+            tradeDetail = tradeDetail,
         )
         return when (val outcome = catalog.get(datasetId)?.let { RegisterOutcome.AlreadyPresent(it) } ?: catalog.register(manifest, table)) {
             is RegisterOutcome.Registered -> ImportResult.Success(outcome.manifest, deduplicated = false)
@@ -662,6 +684,8 @@ class CsvDatasetImporter(
             "bid" to "bid", "ask" to "ask",
             "price" to "price", "size" to "size", "qty" to "size", "quantity" to "size",
             "side" to "side", "aggressor" to "side", "aggressor_side" to "side",
+            "turnover" to "turnover", "quote_volume" to "turnover", "quote_asset_volume" to "turnover",
+            "taker_buy_volume" to "taker_buy_volume", "taker_buy_base_asset_volume" to "taker_buy_volume",
             "available_at" to "available", "availableat" to "available", "availability" to "available",
         )
     }

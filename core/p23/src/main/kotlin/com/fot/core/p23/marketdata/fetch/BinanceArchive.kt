@@ -118,7 +118,7 @@ class BinanceArchive(
             }
             var irregular = 0L
             combined.bufferedWriter(Charsets.UTF_8).use { out ->
-                out.write("timestamp,open,high,low,close,volume\n")
+                out.write("timestamp,open,high,low,close,volume,turnover,taker_buy_volume\n")
                 months.forEachIndexed { index, month ->
                     if (cancelled()) return cancelledOutcome()
                     progress(BinanceArchiveProgress(index, months.size, "Reading $month"))
@@ -270,7 +270,7 @@ class BinanceArchive(
                     if (open < from || open >= until) return Read.Bad(ARCHIVE_FORMAT, "Row ${rows + 1} is outside the month.")
                     if (close != open + barMs - 1) irregular++
                     rows++
-                    out.write("$open,${f[1]},${f[2]},${f[3]},${f[4]},${f[5]}\n")
+                    out.write("$open,${f[1]},${f[2]},${f[3]},${f[4]},${f[5]},${f[7]},${f[9]}\n")
                 }
             }
             if (rows == 0L) return Read.Bad(ARCHIVE_FORMAT, "The file has no candles.")

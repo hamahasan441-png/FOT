@@ -107,6 +107,23 @@ class QxResearchBridgeTest {
         } finally { dir.deleteRecursively() }
     }
 
+    @Test fun aFormulaIsFrozenAndVolumeNeedsExchangeData() {
+        val recipe = QxStrategyRecipe(QxRecipeFamily.FACTOR_SCORE, 20, 50, 14, 50, 1.5, 2.0,
+            "A close far above its recent mean may continue in the same direction.",
+            "Trend conditions may explain the apparent effect.", "delta(close, 5)", 60, 1.0)
+        val draft = QxAiDraft("fixture", "XAUUSD", Timeframe.M5, "user/model", "fixture-audit", recipe)
+        val ready = bridge().prepare(request().copy(aiDraft = draft)) as QxResearchPreparation.Ready
+        assertEquals("qx.ai.factor_score", ready.spec.strategy.id)
+        val volume = bridge().prepare(request().copy(aiDraft = draft.copy(recipe = recipe.copy(formula = "mean(volume, 5)"))))
+        assertTrue((volume as QxResearchPreparation.Blocked).reason.contains("exchange-reported volume"))
+        val dir = java.nio.file.Files.createTempDirectory("qx-factor-frozen").toFile()
+        try {
+            val saved = QxFrozenPlanStore(dir, bridge()).freeze(request().copy(aiDraft = draft)) as QxPlanResult.Saved
+            val restored = QxFrozenPlanStore(dir, bridge()).restore(saved.plan.specHash) as QxPlanResult.Ready
+            assertEquals(ready.spec.hash(), restored.prepared.spec.hash())
+        } finally { dir.deleteRecursively() }
+    }
+
     private fun batchDraft() = QxAiDraft("fixture", "XAUUSD", Timeframe.M5, "user/model", "fixture-audit",
         QxStrategyRecipe(QxRecipeFamily.EMA_CROSS, 12, 40, 14, 50, 1.5, 2.0,
             "An EMA crossover may improve cost-adjusted expectancy over the baseline.",

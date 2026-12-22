@@ -19,6 +19,7 @@ import com.fot.core.autonomous.research.ResearchStrategyFactory
 import com.fot.core.indicators.IndicatorInput
 import com.fot.core.indicators.IndicatorRegistry
 import com.fot.core.model.Direction
+import com.fot.core.model.Timeframe
 import com.fot.core.p23.P23Facade
 import com.fot.core.p23.agent.AgentSkill
 import com.fot.core.p23.agent.AgentSkills
@@ -284,10 +285,20 @@ class V4IntelligenceCoordinator(
         if (observation == null) warnings.add("Market observation failed or unavailable; regime may be unknown.")
         val snapshotTool = callTool("data_quality_analyst", "GetMarketSnapshot", mapOf("symbol" to series.symbol, "timeframe" to series.timeframe.label), setOf(feedSource))
         val historyTool = callTool("quant_researcher", "GetHistoricalCandles", mapOf("symbol" to series.symbol, "timeframe" to series.timeframe.label, "limit" to minOf(maxOf(series.candles.size, 1), 240).toString()), setOf(feedSource))
+        val market = mapOf("symbol" to series.symbol, "timeframe" to series.timeframe.label)
+        fun observe(tool: String, input: Map<String, String> = market) = callTool("market_structure_researcher", tool, input, setOf(feedSource))
+        val structureTool = observe("GetMarketStructure")
+        val liquidityTool = observe("InspectLiquidity")
+        val volatilityTool = observe("InspectVolatility")
+        val higherFrames = Timeframe.entries.filter { it.minutes > series.timeframe.minutes && it.minutes % series.timeframe.minutes == 0 }.take(2)
+        val higherTool = if (higherFrames.isEmpty()) null
+            else observe("CompareTimeframes", mapOf("symbol" to series.symbol, "timeframes" to higherFrames.joinToString(",") { it.label }))
+        val higherContext = (higherTool as? ToolResult.Success)?.output?.let { out -> higherFrames.joinToString(" | ") { "${it.label}: ${out[it.label]}" } }
+            ?: "No higher-timeframe context; MTF alignment not claimed."
         val regime = RegimeIntelligenceV4.assess(
             series = series,
             dataQuality = quality,
-            secondaryTimeframeContext = "Higher-timeframe context not supplied to V4 cycle; MTF alignment not claimed.",
+            secondaryTimeframeContext = higherContext,
         )
         val observationsList = buildList {
             add("Regime: primary=${regime.primary.name}; secondary=${regime.secondary.joinToString { it.name }.ifBlank { "none" }}; trend=${regime.trend}; volatility=${regime.volatility}; transitions=${regime.transitionFlags.joinToString().ifBlank { "none" }}.")
@@ -295,6 +306,11 @@ class V4IntelligenceCoordinator(
                 add("MarketObserver: ${observation.observations.size} observation(s), objective=${observation.objectiveCount}, subjective=${observation.subjectiveCount}, feed=${observation.feedStatus.name}, dataQuality=${observation.dataQuality.status}.")
                 add("Observation missing data: ${observation.missingDataWarnings.distinct().joinToString("; ").ifBlank { "none stated" }}.")
             } else add("MarketObserver unavailable.")
+            for (tool in listOf(structureTool, liquidityTool, volatilityTool)) add("Tool ${tool.toolName}: " + when (tool) {
+                is ToolResult.Success -> tool.output.filterKeys { it !in market && it != "note" }.entries.joinToString("; ") { "${it.key}=${it.value}" }.take(400)
+                is ToolResult.Failure -> tool.code + " " + tool.message.take(160)
+            })
+            add("Higher timeframes: $higherContext")
             add("Tool GetMarketSnapshot: ${(snapshotTool as? ToolResult.Success)?.output?.get("quality") ?: "FAILED"}; GetHistoricalCandles: ${if (historyTool is ToolResult.Success) "OK" else (historyTool as? ToolResult.Failure)?.code}.")
         }
 
@@ -935,7 +951,10 @@ class V4IntelligenceCoordinator(
                 "market_structure_researcher",
                 if (marketContext != null) SpecialistStatus.COMPLETED else SpecialistStatus.FAILED,
                 summary = marketContext?.let { "Regime=${regime.primary.name} (${regime.trend}/${regime.volatility}); structure=${it.structureBias}; ${it.structureSummary.take(220)}" } ?: "Replay market structure unavailable.",
-                verdict = marketContext?.structureBias, metrics = mapOf("regime" to regime.primary.name, "volatility" to regime.volatility, "transitions" to regime.transitionFlags.size.toString()),
+                verdict = marketContext?.structureBias, metrics = mapOf("regime" to regime.primary.name, "volatility" to regime.volatility, "transitions" to regime.transitionFlags.size.toString()) +
+                    listOf(structureTool to "bias", structureTool to "lastEvent", liquidityTool to "highAbove", liquidityTool to "lowBelow", volatilityTool to "atrPctOfPrice")
+                        .mapNotNull { (tool, key) -> (tool as? ToolResult.Success)?.output?.get(key)?.let { key to it } } +
+                    ("higherTimeframes" to higherContext),
                 specialistWarnings = buildList { if (observation == null) add("MarketObserver unavailable."); addAll(regime.transitionFlags.map { "TRANSITION:$it" }) },
                 evidenceRefs = listOf("regime-1", "structure-1"), errorState = if (marketContext == null) "MARKET_CONTEXT_UNAVAILABLE" else null,
             ),

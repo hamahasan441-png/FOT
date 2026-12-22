@@ -2,6 +2,9 @@ package com.fot.core.strategy.dsl
 
 import com.fot.core.indicators.IndicatorInput
 import com.fot.core.indicators.IndicatorRegistry
+import com.fot.core.indicators.factor.FactorEngine
+import com.fot.core.indicators.factor.FactorExpression
+import com.fot.core.indicators.factor.FactorPanel
 import com.fot.core.model.Candle
 import kotlinx.serialization.Serializable
 
@@ -35,6 +38,13 @@ sealed interface Operand {
     data object Volume : Operand
 @Serializable
     data class Constant(val value: Double) : Operand
+
+    /**
+     * A formula in the language of [FactorExpression]. It reads one instrument, and it can read
+     * volume only when the strategy declares that need. Undefined bars never satisfy a condition.
+     */
+@Serializable
+    data class Formula(val text: String) : Operand
 }
 
 @Serializable
@@ -213,9 +223,16 @@ object RuleEvaluator {
             is Operand.Volume -> candles.map { it.volume }
             is Operand.Constant -> List(candles.size) { operand.value }
             is Operand.IndicatorValue -> indicatorSeries(operand, candles)
+            is Operand.Formula -> formulaSeries(operand, candles)
         }
         cache[operand] = computed
         return computed
+    }
+
+    private fun formulaSeries(operand: Operand.Formula, candles: List<Candle>): List<Double?> {
+        val expression = FactorExpression.parse(operand.text)
+        val values = FactorEngine.evaluate(expression, FactorPanel.of("", candles, tradedVolume = true)).single()
+        return List(values.size) { i -> values[i].takeIf { it.isFinite() } }
     }
 
     private fun indicatorSeries(operand: Operand.IndicatorValue, candles: List<Candle>): List<Double?> {
@@ -238,6 +255,13 @@ object RuleEvaluator {
 
 /** Structural inspection helpers for validation and traceability. */
 object RuleIntrospection {
+    fun formulas(expr: RuleExpr): List<Operand.Formula> = when (expr) {
+        is RuleExpr.Condition -> listOfNotNull(expr.left as? Operand.Formula, expr.right as? Operand.Formula)
+        is RuleExpr.And -> expr.expressions.flatMap(::formulas)
+        is RuleExpr.Or -> expr.expressions.flatMap(::formulas)
+        is RuleExpr.Not -> formulas(expr.expression)
+    }.distinct()
+
     fun indicatorValues(expr: RuleExpr): List<Operand.IndicatorValue> {
         val found = LinkedHashSet<Operand.IndicatorValue>()
         fun visit(e: RuleExpr) {

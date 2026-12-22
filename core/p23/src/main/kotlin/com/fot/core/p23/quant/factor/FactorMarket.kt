@@ -1,0 +1,104 @@
+package com.fot.core.p23.quant.factor
+
+import com.fot.core.indicators.factor.Factor
+import com.fot.core.indicators.factor.FactorField
+import com.fot.core.indicators.factor.FactorLibrary
+import com.fot.core.indicators.factor.FactorPanel
+import com.fot.core.p23.marketdata.catalog.DatasetLicence
+import com.fot.core.p23.marketdata.catalog.DatasetManifest
+import com.fot.core.p23.marketdata.catalog.DatasetVolumeSemantics
+import com.fot.core.p23.marketdata.catalog.FileDatasetCatalog
+import com.fot.core.p23.marketdata.catalog.RecordTable
+
+/** Several imported datasets on one time axis, or the reason why there is no such panel. */
+sealed interface FactorMarket {
+    class Ready(
+        val panel: FactorPanel,
+        val datasetIds: List<String>,
+        /** Open time of every bar of the axis. */
+        val openTimes: LongArray,
+        val barMs: Long,
+    ) : FactorMarket {
+        fun blockReason(factor: Factor): String? = when {
+            FactorField.VOLUME in factor.expression.fields && FactorField.VOLUME !in panel.fields ->
+                "Requires exchange-reported volume in every dataset."
+            FactorField.VWAP in factor.expression.fields && FactorField.VWAP !in panel.fields ->
+                "Requires the traded value of every bar in every dataset."
+            else -> null
+        }
+    }
+
+    data class Unavailable(val reason: String) : FactorMarket
+
+    companion object {
+        const val MAX_INSTRUMENTS = 30
+        const val MAX_BARS = 2_048
+
+        /**
+         * The dataset [primaryId] and one dataset for every other instrument of the same kind and
+         * timeframe. [developmentLimit] gives the first time that research on a dataset must not
+         * read, or null when that cannot be checked. The panel ends before all of these times.
+         * A bar that a source does not have stays missing; no price is carried forward.
+         */
+        fun load(catalog: FileDatasetCatalog, primaryId: String, maxBars: Int = MAX_BARS, developmentLimit: (String) -> Long?): FactorMarket {
+            val primary = catalog.get(primaryId) ?: return Unavailable("The selected dataset is not in the catalog.")
+            val timeframe = primary.resolution.timeframe ?: return Unavailable("The selected dataset has no bars.")
+            blocked(primary)?.let { return Unavailable(it) }
+            val barMs = timeframe.minutes * 60_000L
+            val peers = catalog.list().filter {
+                it.resolution.timeframe == timeframe && it.assetClass == primary.assetClass && it.instrumentType == primary.instrumentType &&
+                    !it.instrument.equals(primary.instrument, true) && blocked(it) == null && overlap(it, primary) > 0
+            }.groupBy { it.instrument.uppercase() }.toSortedMap().values
+                .map { same -> same.sortedWith(compareByDescending<DatasetManifest> { overlap(it, primary) }.thenBy { it.datasetId }).first() }
+                .sortedWith(compareByDescending<DatasetManifest> { overlap(it, primary) }.thenBy { it.instrument })
+            val chosen = listOf(primary) + peers.take(MAX_INSTRUMENTS - 1)
+            if (chosen.size < FactorLibrary.MIN_PANEL) return Unavailable(
+                "Needs at least ${FactorLibrary.MIN_PANEL} instruments of the same kind with ${timeframe.label} bars in the same period. The catalog has ${chosen.size}.")
+            var end = primary.timeRangeUtc.lastEventMs + barMs
+            for (m in chosen) end = minOf(end, developmentLimit(m.datasetId) ?: return Unavailable("Cannot verify frozen research history."))
+            val lastOpen = end - barMs
+            val firstOpen = lastOpen - (maxBars - 1) * barMs
+            val tables = chosen.map { m ->
+                val table = catalog.records(m.datasetId, firstOpen, lastOpen) ?: return Unavailable("The records of ${m.instrument} cannot be read.")
+                for (i in 1 until table.size) if (table.timestamp(i) <= table.timestamp(i - 1)) return Unavailable("The bars of ${m.instrument} are not in time order.")
+                table
+            }
+            val times = tables.flatMapTo(java.util.TreeSet<Long>()) { t -> List(t.size) { t.timestamp(it) } }.toLongArray()
+            if (times.isEmpty()) return Unavailable("No bars before the start of the reserved data.")
+            fun column(read: (RecordTable, Int) -> Double?) = tables.map { table ->
+                val row = DoubleArray(times.size) { Double.NaN }
+                var at = 0
+                for (i in 0 until table.size) {
+                    while (times[at] < table.timestamp(i)) at++
+                    read(table, i)?.let { row[at] = it }
+                }
+                row
+            }
+            val columns = buildMap {
+                put(FactorField.OPEN, column { t, i -> t.value(i, RecordTable.OPEN) })
+                put(FactorField.HIGH, column { t, i -> t.value(i, RecordTable.HIGH) })
+                put(FactorField.LOW, column { t, i -> t.value(i, RecordTable.LOW) })
+                put(FactorField.CLOSE, column { t, i -> t.value(i, RecordTable.CLOSE) })
+                if (chosen.all { it.capabilities.hasVolume && it.volumeSemantics == DatasetVolumeSemantics.EXCHANGE }) {
+                    put(FactorField.VOLUME, column { t, i -> t.value(i, RecordTable.VOLUME) })
+                    if (chosen.all { (it.tradeDetail?.rowsWithTurnover ?: 0L) > 0L }) put(FactorField.VWAP, column { t, i ->
+                        val volume = t.value(i, RecordTable.VOLUME)
+                        val turnover = t.value(i, RecordTable.TURNOVER)
+                        if (volume == null || turnover == null || volume <= 0.0) null else turnover / volume
+                    })
+                }
+            }
+            return Ready(FactorPanel(chosen.map { it.instrument }, times.size, columns), chosen.map { it.datasetId }, times, barMs)
+        }
+
+        private fun blocked(m: DatasetManifest): String? = when {
+            m.isSynthetic -> "Synthetic data cannot be compared as market data."
+            m.licence == DatasetLicence.UNKNOWN -> "The dataset has no declared licence."
+            (m.availability?.maxLagMs ?: 0L) > 0L -> "The bars of this dataset were published after their close."
+            else -> null
+        }
+
+        private fun overlap(a: DatasetManifest, b: DatasetManifest): Long =
+            minOf(a.timeRangeUtc.lastEventMs, b.timeRangeUtc.lastEventMs) - maxOf(a.timeRangeUtc.firstEventMs, b.timeRangeUtc.firstEventMs)
+    }
+}

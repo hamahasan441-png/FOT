@@ -14,13 +14,16 @@ class RecordTable(initialCapacity: Int = 1024) {
     var size: Int = 0
         private set
     private var t = LongArray(initialCapacity)
-    private val cols = arrayOfNulls<DoubleArray>(COLUMN_COUNT)
+    private val cols = arrayOfNulls<DoubleArray>(STORED_COLUMNS)
     private var side: ByteArray? = null
     private var avail: LongArray? = null
     private var missingOpen = false
 
     /** True when at least one row states an availability time. */
     val hasAvailability: Boolean get() = avail != null
+
+    /** True when at least one row has a turnover or a taker buy volume. */
+    val hasTradeDetail: Boolean get() = cols[TURNOVER] != null || cols[TAKER_BUY_VOLUME] != null
 
     /** Heap bytes held by the allocated columns. */
     val allocatedBytes: Long get() =
@@ -34,6 +37,7 @@ class RecordTable(initialCapacity: Int = 1024) {
         t[size] = r.timestampMs
         put(OPEN, r.open); put(HIGH, r.high); put(LOW, r.low); put(CLOSE, r.close); put(VOLUME, r.volume)
         put(BID, r.bid); put(ASK, r.ask); put(PRICE, r.price); put(SIZE, r.size)
+        put(TURNOVER, r.turnover); put(TAKER_BUY_VOLUME, r.takerBuyVolume)
         if (r.open == null) missingOpen = true
         val s: Byte = when (r.side) { "BUY" -> 1; "SELL" -> 2; "UNKNOWN" -> 3; else -> 0 }
         if (s != NO_SIDE) (side ?: ByteArray(t.size).also { side = it })[size] = s
@@ -67,6 +71,7 @@ class RecordTable(initialCapacity: Int = 1024) {
         timestampMs = t[i], open = value(i, OPEN), high = value(i, HIGH), low = value(i, LOW), close = value(i, CLOSE),
         volume = value(i, VOLUME), bid = value(i, BID), ask = value(i, ASK), price = value(i, PRICE), size = value(i, SIZE),
         side = sideAt(i), availableAtMs = availableAt(i),
+        turnover = value(i, TURNOVER), takerBuyVolume = value(i, TAKER_BUY_VOLUME),
     )
 
     fun toRecords(): List<DatasetRecord> = List(size) { get(it) }
@@ -132,7 +137,7 @@ class RecordTable(initialCapacity: Int = 1024) {
         val old = t.size
         val cap = grown(n)
         t = t.copyOf(cap)
-        for (i in 0 until COLUMN_COUNT) cols[i] = cols[i]?.copyOf(cap)?.also { it.fill(Double.NaN, old, cap) }
+        for (i in cols.indices) cols[i] = cols[i]?.copyOf(cap)?.also { it.fill(Double.NaN, old, cap) }
         side = side?.copyOf(cap)
         avail = avail?.copyOf(cap)?.also { it.fill(NO_AVAILABILITY, old, cap) }
     }
@@ -150,7 +155,11 @@ class RecordTable(initialCapacity: Int = 1024) {
         const val ASK = 6
         const val PRICE = 7
         const val SIZE = 8
+        /** The columns that the price fingerprint covers. */
         const val COLUMN_COUNT = 9
+        const val TURNOVER = 9
+        const val TAKER_BUY_VOLUME = 10
+        private const val STORED_COLUMNS = 11
         private const val NO_AVAILABILITY = Long.MIN_VALUE
         private const val NO_SIDE: Byte = 0
 

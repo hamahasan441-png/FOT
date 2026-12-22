@@ -50,7 +50,7 @@ class BinanceArchiveTest {
         for (i in 0 until hours) {
             val open = start(month) + i * 3_600_000L
             val p = 100.0 + i % 50
-            append("${open * unit},$p,${p + 2},${p - 1},${p + 1},${10 + i},${(open + 3_600_000L) * unit - 1},1000.0,13,5.0,500.0,0\n")
+            append("${open * unit},$p,${p + 2},${p - 1},${p + 1},${10 + i},${(open + 3_600_000L) * unit - 1},${(10 + i) * (p + 0.5)},13,5.0,500.0,0\n")
         }
     }
 
@@ -97,6 +97,10 @@ class BinanceArchiveTest {
         val first = catalog.records(m.datasetId)!![0]
         assertEquals(100.0, first.open!!, 0.0)
         assertEquals(10.0, first.volume!!, 0.0)
+        assertEquals(1005.0, first.turnover!!, 0.0)
+        assertEquals(5.0, first.takerBuyVolume!!, 0.0)
+        assertEquals(m.recordCount, m.tradeDetail!!.rowsWithTurnover)
+        assertEquals(0L, m.tradeDetail!!.valuesDropped)
         assertTrue(outcome.notes.isEmpty())
         assertEquals(2, steps.last().monthsDone)
         assertFalse("work files are deleted after the import", work.exists())

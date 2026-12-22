@@ -69,6 +69,69 @@ class QxAiDiscoveryTest {
         assertTrue(propose { response(it, privacy = false) } is QxDiscoveryResult.Blocked)
     }
 
+    private val factor = QxStrategyRecipe(QxRecipeFamily.FACTOR_SCORE, 20, 50, 14, 50, 1.5, 2.0,
+        "Bars that close near their high after a quiet period may continue in that direction.",
+        "The effect may only reflect a rising market.", "mean((close - low) / (high - low), 5)", 60, 1.0)
+
+    private fun parse(recipe: QxStrategyRecipe) = QxAiDiscovery.parseDraft("fixture", "BTCUSDT", Timeframe.H1, "user/model", "audit",
+        Json.encodeToString(QxStrategyRecipe.serializer(), recipe))
+
+    @Test fun aFactorFormulaBecomesAValidatedStrategy() {
+        val draft = (parse(factor) as QxDiscoveryResult.Proposed).draft
+        val strategy = QxRecipeCompiler.compile(draft, AssetClass.CRYPTO, 1800000000000L)
+        assertTrue(StrategyValidator.validate(strategy).isEmpty())
+        assertEquals(setOf(com.fot.core.strategy.model.MarketDataNeed.OHLC), strategy.requiredMarketData)
+        val volume = QxRecipeCompiler.compile(draft.copy(recipe = factor.copy(formula = "qlib158_vma20")), AssetClass.CRYPTO, 1800000000000L)
+        assertTrue(com.fot.core.strategy.model.MarketDataNeed.VOLUME in volume.requiredMarketData)
+
+        var state = 7L
+        fun draw(): Double { state = (state * 1103515245L + 12345L) % 2147483648L; return ((state shr 16) % 1000) / 1000.0 }
+        var price = 100.0
+        val bars = List(400) { i ->
+            val open = price
+            price = open + draw() - 0.5
+            com.fot.core.model.Candle(1_700_000_000_000L + i * 3_600_000L, open, maxOf(open, price) + draw() / 2, minOf(open, price) - draw() / 2, price, 10.0)
+        }
+        val entries = com.fot.core.strategy.dsl.RuleEvaluator.evaluate(strategy.entryRules, bars)
+        assertTrue(entries.count { it } in 3..100)
+        assertTrue("no decision before the window is full", entries.take(63).none { it })
+        // The decision at a bar does not change when later bars arrive.
+        for (n in listOf(120, 250, 333)) assertEquals(entries.take(n), com.fot.core.strategy.dsl.RuleEvaluator.evaluate(strategy.entryRules, bars.take(n)))
+    }
+
+    @Test fun formulasThatCannotRunOnOneDatasetAreRejected() {
+        for (bad in listOf("rank(close)", "alpha101_025", "vwap - close", "delay(close, -1)", "java.lang.Runtime", "mean(close, 200)", "",
+            "close + " + "1 + ".repeat(100) + "1")) {
+            val result = parse(factor.copy(formula = bad))
+            assertTrue(bad, result is QxDiscoveryResult.Blocked)
+        }
+        assertTrue(parse(factor.copy(entryScore = 1.05)) is QxDiscoveryResult.Blocked)
+        assertTrue(parse(factor.copy(scoreBars = 5)) is QxDiscoveryResult.Blocked)
+        assertTrue(parse(recipe.copy(formula = "close")) is QxDiscoveryResult.Blocked)
+        // The factor fields must be present for this family.
+        assertTrue(parse(factor.copy(scoreBars = 0)) is QxDiscoveryResult.Blocked)
+    }
+
+    @Test fun otherNotationsOfAFormulaAreTheSameRecipe() {
+        fun key(formula: String) = factor.copy(formula = formula).configurationKey()
+        assertEquals(key("delta(close, 5)"), key("3 * (close - delay(close, 5)) + 1"))
+        assertEquals(key("qlib158_kmid"), key(com.fot.core.indicators.factor.FactorLibrary.find("qlib158_kmid")!!.expression.text))
+        assertNotEquals("buying low values is another rule", key("delta(close, 5)"), key("-1 * delta(close, 5)"))
+        assertNotEquals(key("delta(close, 5)"), key("delta(close, 6)"))
+    }
+
+    @Test fun olderRecipesKeepTheirKeyAndStoredForm() {
+        val old = QxStrategyRecipe(QxRecipeFamily.EMA_CROSS, 12, 40, 14, 50, 1.5, 2.0, "x".repeat(40), "y".repeat(20))
+        assertEquals(com.fot.core.p23.common.Hashing.sha256("EMA_CROSS|12|40|14|50|1.5|2.0"), old.configurationKey())
+        assertFalse("formula" in Json.encodeToString(QxStrategyRecipe.serializer(), old))
+    }
+
+    @Test fun theLongestRequestStaysInsideThePublicTextLimit() {
+        val request = QxAiDiscovery.buildRequest("S".repeat(80), Timeframe.M15, "user/model", "g".repeat(1000), "id")
+        val size = request.messages.joinToString("\n") { it.content }.length
+        assertTrue("$size characters", size <= 4096)
+    }
+
     @Test fun configurationKeyTracksRulesNotProse() {
         assertEquals(recipe.configurationKey(), recipe.copy(alternative = "Another plausible regime-dependent explanation.").configurationKey())
         assertNotEquals(recipe.configurationKey(), recipe.copy(fastPeriod = 13).configurationKey())

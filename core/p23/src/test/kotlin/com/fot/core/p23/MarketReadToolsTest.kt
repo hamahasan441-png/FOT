@@ -1,0 +1,132 @@
+package com.fot.core.p23
+
+import com.fot.core.autonomous.execution.MarketSeries
+import com.fot.core.autonomous.observer.StructureAnalyzer
+import com.fot.core.indicators.IndicatorInput
+import com.fot.core.indicators.IndicatorRegistry
+import com.fot.core.model.Candle
+import com.fot.core.model.Timeframe
+import com.fot.core.p23.agent.AgentSkills
+import com.fot.core.p23.agent.AgentToolCall
+import com.fot.core.p23.agent.ToolExecutionContext
+import com.fot.core.p23.agent.ToolResult
+import com.fot.core.p23.marketdata.catalog.DatasetVolumeSemantics
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.util.Random
+
+class MarketReadToolsTest {
+    private val hour = 3_600_000L
+    private val start = 1_600_000_000_000L - 1_600_000_000_000L % (24 * hour)
+    private val market = mapOf("symbol" to "COIN", "timeframe" to "1H")
+
+    /** Random test prices with the metadata of an imported dataset. */
+    private fun series(bars: Int = 1_200, volume: Boolean = true): MarketSeries {
+        val random = Random(5)
+        var price = 100.0
+        return MarketSeries("COIN", Timeframe.H1, List(bars) { i ->
+            val open = price
+            price = open * (1 + 0.004 * random.nextGaussian())
+            Candle(start + i * hour, open, maxOf(open, price) * 1.001, minOf(open, price) * 0.999, price, 100.0 + random.nextInt(50))
+        }, isSynthetic = false, volumeAvailable = volume, datasetId = "set-1",
+            volumeSemantics = if (volume) DatasetVolumeSemantics.EXCHANGE.label else "none")
+    }
+
+    private fun facade(series: MarketSeries, now: Long = series.candles.last().openTimeEpochMs + hour) =
+        P23Facade(filesDir = null, nowMs = { now }).also { it.toolBackend.currentSeries = { series } }
+
+    private fun P23Facade.call(agent: String, tool: String, input: Map<String, String> = market): ToolResult =
+        invokeTool(AgentToolCall(tool, agent, input), ToolExecutionContext(AgentSkills.byId(agent)!!.permissions, enforceAgentAllowlist = true))
+
+    private fun P23Facade.ok(agent: String, tool: String, input: Map<String, String> = market): Map<String, String> =
+        (call(agent, tool, input) as? ToolResult.Success ?: throw AssertionError("${call(agent, tool, input)}")).output
+
+    private fun P23Facade.refused(agent: String, tool: String, input: Map<String, String>): String =
+        (call(agent, tool, input) as ToolResult.Failure).message
+
+    @Test fun aBarThatIsStillOpenIsNotRead() {
+        val s = series()
+        val beforeClose = s.candles.last().openTimeEpochMs + hour - 1
+        for (tool in listOf("GetMarketStructure", "InspectLiquidity", "InspectVolatility")) {
+            val open = facade(s, beforeClose).ok("market_structure_researcher", tool)
+            assertEquals(tool, facade(s.copy(candles = s.candles.dropLast(1))).ok("market_structure_researcher", tool), open)
+            assertEquals(s.candles.last().openTimeEpochMs.toString(), open["asOfMs"])
+        }
+    }
+
+    @Test fun structureAndIndicatorsAgreeWithTheirEngines() {
+        val s = series()
+        val f = facade(s)
+        assertEquals(StructureAnalyzer.analyze(s.candles).bias, f.ok("market_structure_researcher", "GetMarketStructure")["bias"])
+        val atr = f.ok("chart_intelligence_analyst", "CalculateIndicator", market + mapOf("indicator" to "atr", "params" to "period=14"))
+        val expected = IndicatorRegistry.compute("atr", IndicatorInput(s.candles, mapOf("period" to 14.0)))!!.output("atr")!!.last()
+        assertEquals(expected.toString(), atr["lastValue"])
+        assertEquals(atr["lastValue"], f.ok("market_structure_researcher", "InspectVolatility")["atr14"])
+        val listed = f.ok("chart_intelligence_analyst", "GetAvailableIndicators", emptyMap()).getValue("indicators").split(",")
+        assertEquals(IndicatorRegistry.ids(), listed)
+    }
+
+    @Test fun higherTimeframesUseWholeClosedBars() {
+        val f = facade(series(bars = 1_202))
+        val out = f.ok("market_structure_researcher", "CompareTimeframes", mapOf("symbol" to "COIN", "timeframes" to "4H,1D"))
+        assertTrue(out["4H"], out.getValue("4H").contains("closedBars=300; barsWithGaps=0"))
+        assertTrue(out["1D"], out.getValue("1D").contains("closedBars=50; barsWithGaps=0"))
+        val gap = series().let { s -> s.copy(candles = s.candles.filterIndexed { i, _ -> i != 601 }) }
+        assertTrue(facade(gap).ok("market_structure_researcher", "CompareTimeframes", mapOf("symbol" to "COIN", "timeframes" to "4H")).getValue("4H").contains("barsWithGaps=1"))
+        assertTrue(f.refused("market_structure_researcher", "CompareTimeframes", mapOf("symbol" to "COIN", "timeframes" to "15m")).contains("cannot be built"))
+    }
+
+    @Test fun requestsThatTheSeriesCannotAnswerAreRefused() {
+        val f = facade(series(volume = false))
+        fun indicator(vararg input: Pair<String, String>) = f.refused("chart_intelligence_analyst", "CalculateIndicator", market + input)
+        fun factor(formula: String) = f.refused("quant_researcher", "CalculateFactor", market + ("formula" to formula))
+        assertTrue(f.refused("market_structure_researcher", "GetMarketStructure", market + ("symbol" to "OTHER")).contains("shows COIN"))
+        assertTrue(f.refused("market_structure_researcher", "GetMarketStructure", market + ("timeframe" to "4H")).contains("shows 1H"))
+        assertTrue(indicator("indicator" to "obv").contains("needs volume"))
+        assertTrue(indicator("indicator" to "unknown").contains("not in the registry"))
+        assertTrue(indicator("indicator" to "atr", "params" to "length=3").contains("no parameter 'length'"))
+        assertTrue(factor("mean(volume, 5)").contains("exchange-reported volume"))
+        assertTrue(factor("rank(close)").contains("several instruments"))
+        assertTrue(factor("vwap - close").contains("traded value"))
+        assertTrue(factor("delay(close, -1)").isNotBlank())
+        assertTrue(facade(series(bars = 1), start).refused("market_structure_researcher", "GetMarketStructure", market).contains("no closed bar"))
+    }
+
+    @Test fun factorsAreFoundAndCalculated() {
+        val s = series()
+        val f = facade(s)
+        val found = f.ok("quant_researcher", "FindFactors", mapOf("query" to "qlib158 kmid", "limit" to "5"))
+        assertTrue(found.getValue("factors").startsWith("qlib158_kmid = "))
+        assertEquals("0", f.ok("quant_researcher", "FindFactors", mapOf("query" to "nothing-like-this"))["matches"])
+        val change = f.ok("chart_intelligence_analyst", "CalculateFactor", market + ("formula" to "close - delay(close, 5)"))
+        val closes = s.candles.map { it.close }
+        assertEquals(closes.last() - closes[closes.size - 6], change.getValue("lastValue").toDouble(), 1e-9)
+        assertEquals("5", change["undefinedBars"])
+        assertNotEquals("undefined", change["scoreOver60Bars"])
+    }
+
+    @Test fun researchToolsNeedCostsAndStopBeforeReservedData() {
+        val s = series()
+        val f = facade(s)
+        val run = market + mapOf("strategyId" to "fot.base_trend", "slippagePct" to "0.02")
+        val known = f.refused("quant_researcher", "RunBacktest", run + ("strategyId" to "none")).substringAfter("Known: ").substringBefore(",").trimEnd('.')
+        val request = run + ("strategyId" to known)
+        assertTrue(f.refused("quant_researcher", "RunBacktest", request - "slippagePct").contains("slippagePct"))
+        val full = f.ok("quant_researcher", "RunBacktest", request)
+        assertEquals("OK", full["status"])
+        assertEquals("1200", full["bars"])
+        val reserved = s.candles[900].openTimeEpochMs
+        f.toolBackend.developmentLimit = { if (it == "set-1") reserved else null }
+        val limited = f.ok("quant_researcher", "RunBacktest", request)
+        assertEquals("900", limited["bars"])
+        assertEquals(reserved.toString(), limited["asOfMs"])
+        assertNotEquals(full["dataFingerprint"], limited["dataFingerprint"])
+        val walk = f.ok("strategy_researcher", "RunWalkForward", request)
+        assertEquals(reserved.toString(), walk["asOfMs"])
+        assertTrue(walk.getValue("windows").toInt() >= 2)
+        f.toolBackend.developmentLimit = { null }
+        assertTrue(f.refused("strategy_researcher", "RunWalkForward", request).contains("Cannot verify"))
+    }
+}

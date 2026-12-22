@@ -204,10 +204,13 @@ class V4AgentIntelligenceTest {
         assertTrue(report.riskAudit.assumptions.any { it.startsWith("equity=") } && report.riskAudit.assumptions.any { it.startsWith("policy=") })
         assertTrue(report.toolInvocations.any { it.toolName == "GetMarketSnapshot" && it.ok })
         assertTrue(report.toolInvocations.any { it.toolName == "InspectSpread" && it.outcome == "NOT_CONFIGURED" })
-        assertTrue(report.toolCapabilities.size == 24)
+        assertTrue(report.toolCapabilities.size == 26)
         assertEquals(ToolCapabilityState.NOT_CONFIGURED, report.toolCapabilities.first { it.name == "GetOrderBook" }.state)
         assertEquals(ToolCapabilityState.NOT_CONFIGURED, report.toolCapabilities.first { it.name == "InspectSpread" }.state)
-        assertEquals(ToolCapabilityState.NOT_CONFIGURED, report.toolCapabilities.first { it.name == "RunBacktest" }.state)
+        assertEquals(ToolCapabilityState.AVAILABLE, report.toolCapabilities.first { it.name == "RunBacktest" }.state)
+        for (tool in listOf("GetMarketStructure", "InspectLiquidity", "InspectVolatility", "CompareTimeframes")) {
+            assertTrue(tool, report.toolInvocations.single { it.toolName == tool }.ok)
+        }
         assertEquals(ToolCapabilityState.AVAILABLE, report.toolCapabilities.first { it.name == "GetMarketSnapshot" }.state)
     }
 
@@ -967,8 +970,8 @@ class V4AgentIntelligenceTest {
 
         val facade = facade()
         val caps = facade.toolCapabilities()
-        assertEquals(24, caps.size)
-        assertEquals(24, caps.map { it.name }.toSet().size)
+        assertEquals(26, caps.size)
+        assertEquals(26, caps.map { it.name }.toSet().size)
         assertTrue(caps.all { it.registered && it.timeoutMs > 0 && it.auditRequired && it.failureBehavior.isNotBlank() })
         val byName = caps.associateBy { it.name }
         assertEquals(ToolCapabilityState.AVAILABLE, byName.getValue("GetMarketSnapshot").state)
@@ -976,7 +979,7 @@ class V4AgentIntelligenceTest {
         assertEquals(ToolCapabilityState.NOT_CONFIGURED, byName.getValue("InspectSpread").state)
         assertEquals(ToolCapabilityState.NOT_CONFIGURED, byName.getValue("GetOrderBook").state)
         assertEquals(ToolCapabilityState.NOT_CONFIGURED, byName.getValue("RunVectorBTResearch").state)
-        assertEquals(ToolCapabilityState.NOT_CONFIGURED, byName.getValue("RunBacktest").state)
+        assertEquals(ToolCapabilityState.AVAILABLE, byName.getValue("RunBacktest").state)
         assertFalse(byName.getValue("InspectSpread").executorConnected.not() && byName.getValue("InspectSpread").state == ToolCapabilityState.AVAILABLE)
     }
 

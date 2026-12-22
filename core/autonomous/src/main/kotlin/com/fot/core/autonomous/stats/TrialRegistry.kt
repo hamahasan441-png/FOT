@@ -33,20 +33,27 @@ class TrialRegistry(private val file: File, private val nowMs: () -> Long = { Sy
     private val lock = Any()
     private var writeFailure: String? = null
 
-    fun record(strategyFamily: String, hypothesisId: String, configurationHash: String): TrialCount = synchronized(lock) {
+    fun record(strategyFamily: String, hypothesisId: String, configurationHash: String): TrialCount =
+        recordAll(strategyFamily, hypothesisId, listOf(configurationHash))
+
+    /** Records every configuration of one search in a single write. */
+    fun recordAll(strategyFamily: String, hypothesisId: String, configurationHashes: Collection<String>): TrialCount = synchronized(lock) {
         val family = family(strategyFamily, hypothesisId)
         val existing = readEntries()
         if (existing == null) return TrialCount(family, 0, false, writeFailure ?: "Trial registry unreadable.")
-        if (existing.none { it.family == family && it.configurationHash == configurationHash }) {
+        val known = existing.filter { it.family == family }.mapTo(HashSet()) { it.configurationHash }
+        val added = configurationHashes.distinct().filter { it !in known }
+        if (added.isNotEmpty()) {
             try {
                 file.parentFile?.mkdirs()
                 if (!file.exists() || file.length() == 0L) {
                     file.writeText(json.encodeToString(TrialRegistryHeader(SCHEMA_VERSION, FORMAT)) + "\n")
                 }
-                file.appendText(json.encodeToString(TrialEntry(family, configurationHash, nowMs())) + "\n")
+                val now = nowMs()
+                file.appendText(added.joinToString("") { json.encodeToString(TrialEntry(family, it, now)) + "\n" })
             } catch (e: Exception) {
                 writeFailure = "Trial registry write failed: ${e.javaClass.simpleName}."
-                return TrialCount(family, existing.count { it.family == family }, false, writeFailure)
+                return TrialCount(family, known.size, false, writeFailure)
             }
         }
         return count(strategyFamily, hypothesisId)

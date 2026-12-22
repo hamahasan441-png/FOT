@@ -84,6 +84,33 @@ class RuleEvaluatorTest {
     }
 
     @Test
+    fun formulasReadClosedBarsAndUndefinedValuesNeverMeetACondition() {
+        val candles = listOf(10.0, 11.0, 13.0, 12.0, 15.0).map { candle(it) }
+        val rising = RuleExpr.Condition(Operand.Formula("delta(close, 2)"), RuleOperator.GT, Operand.Constant(1.0))
+        assertEquals(listOf(false, false, true, false, true), RuleEvaluator.evaluate(rising, candles))
+        val undefined = RuleExpr.Condition(Operand.Formula("delta(close, 2)"), RuleOperator.LTE, Operand.Constant(100.0))
+        assertEquals(listOf(false, false, true, true, true), RuleEvaluator.evaluate(undefined, candles))
+    }
+
+    @Test
+    fun validationRejectsFormulasThatAStrategyCannotCompute() {
+        fun errors(text: String) = com.fot.core.strategy.builder.StrategyValidator.validate(TestFixtures.simpleStrategy().copy(
+            entryRules = RuleExpr.Condition(Operand.Formula(text), RuleOperator.GT, Operand.Constant(0.0))))
+        assertTrue(errors("delta(close, 2)").isEmpty())
+        assertTrue(errors("delta(close, -2)").any { it.contains("invalid formula") })
+        assertTrue(errors("rank(close)").any { it.contains("compares instruments") })
+        assertTrue(errors("vwap - close").any { it.contains("traded value") })
+        assertTrue(errors("mean(volume, 5)").any { it.contains("declare MarketDataNeed.VOLUME") })
+    }
+
+    @Test
+    fun aStoredFormulaRuleIsReadBackUnchanged() {
+        val rule: RuleExpr = RuleExpr.Condition(Operand.Formula("std(close, 20)"), RuleOperator.CROSSES_ABOVE, Operand.Constant(1.0))
+        val text = kotlinx.serialization.json.Json.encodeToString(RuleExpr.serializer(), rule)
+        assertEquals(rule, kotlinx.serialization.json.Json.decodeFromString(RuleExpr.serializer(), text))
+    }
+
+    @Test
     fun introspectionFindsIndicatorValuesDepthAndConditionCounts() {
         val condA = RuleExpr.Condition(
             Operand.IndicatorValue("ema", "ema", mapOf("period" to 20.0)),

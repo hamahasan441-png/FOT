@@ -1,0 +1,244 @@
+package com.fot.core.p23.agent
+
+import com.fot.core.autonomous.execution.BacktestLabEngine
+import com.fot.core.autonomous.execution.BacktestLabRequest
+import com.fot.core.autonomous.execution.ExecutionCosts
+import com.fot.core.autonomous.execution.MarketSeries
+import com.fot.core.autonomous.execution.WalkForwardConfig
+import com.fot.core.autonomous.execution.WalkForwardOptimizationRequest
+import com.fot.core.autonomous.execution.WalkForwardOptimizer
+import com.fot.core.autonomous.execution.WalkForwardVariant
+import com.fot.core.autonomous.observer.ConfirmationState
+import com.fot.core.autonomous.observer.FeedCapabilities
+import com.fot.core.autonomous.observer.FeedStatus
+import com.fot.core.autonomous.observer.MarketObserver
+import com.fot.core.autonomous.observer.ObservationCategory
+import com.fot.core.autonomous.observer.ObserverRequest
+import com.fot.core.autonomous.observer.StructureAnalyzer
+import com.fot.core.autonomous.observer.TimeframeAggregator
+import com.fot.core.autonomous.regime.AdxEmaRegimeModel
+import com.fot.core.autonomous.research.ResearchStrategyFactory
+import com.fot.core.indicators.DataRequirement
+import com.fot.core.indicators.IndicatorInput
+import com.fot.core.indicators.IndicatorRegistry
+import com.fot.core.indicators.factor.FactorEngine
+import com.fot.core.indicators.factor.FactorExpression
+import com.fot.core.indicators.factor.FactorField
+import com.fot.core.indicators.factor.FactorLibrary
+import com.fot.core.indicators.factor.FactorPanel
+import com.fot.core.model.Candle
+import com.fot.core.model.Timeframe
+import com.fot.core.p23.marketdata.catalog.DatasetVolumeSemantics
+import com.fot.core.p23.qx.QxReturnEvidence
+import com.fot.core.strategy.catalog.StrategyCatalog
+import com.fot.core.strategy.model.MarketDataNeed
+import com.fot.core.strategy.model.StrategyDefinition
+import kotlin.math.sqrt
+
+/**
+ * Read-only market and research tools over the closed bars of the visible series. Each one calls an
+ * engine that the app already uses. A request that the series cannot answer fails with a reason.
+ */
+internal class MarketReadTools(
+    private val series: MarketSeries,
+    private val nowMs: Long,
+    /** First time that research on a dataset must not read; null when that cannot be checked. */
+    private val developmentLimit: (String) -> Long?,
+) {
+    companion object {
+        val names = setOf(
+            "GetMarketStructure", "InspectLiquidity", "InspectVolatility", "CompareTimeframes", "CalculateIndicator",
+            "CalculateFactor", "RunBacktest", "RunWalkForward",
+        )
+        const val SCORE_BARS = 60
+
+        fun findFactors(input: Map<String, String>): Map<String, String> {
+            val words = input["query"].orEmpty().lowercase().split(' ').filter { it.isNotBlank() }
+            val limit = input["limit"]?.toInt() ?: 20
+            val found = FactorLibrary.all().filter { f -> words.all { it in f.id || it in f.expression.text } }
+            return mapOf("matches" to found.size.toString(), "librarySize" to FactorLibrary.all().size.toString(),
+                "factors" to found.take(limit).joinToString("\n") { "${it.id} = ${it.expression.text}" })
+        }
+    }
+
+    private val step = series.timeframe.minutes * 60_000L
+
+    /** A synthetic series does not follow the clock, so all of its bars are closed. */
+    private val closed: List<Candle> =
+        if (series.isSynthetic) series.candles else series.candles.dropLastWhile { it.openTimeEpochMs + step > nowMs }
+
+    private val base: Map<String, String>
+        get() = mapOf("symbol" to series.symbol, "timeframe" to series.timeframe.label, "synthetic" to series.isSynthetic.toString())
+
+    private fun window(maxBars: Int): List<Candle> = closed.takeLast(maxBars).ifEmpty { error("The visible series has no closed bar.") }
+
+    private fun span(bars: List<Candle>) = mapOf("bars" to bars.size.toString(), "asOfMs" to (bars.last().openTimeEpochMs + step).toString())
+
+    fun run(call: AgentToolCall): Map<String, String> {
+        val input = call.input
+        input["symbol"]?.let { if (!it.equals(series.symbol, true)) error("The visible chart shows ${series.symbol}, not $it.") }
+        input["timeframe"]?.let { if (it != series.timeframe.label) error("The visible chart shows ${series.timeframe.label} bars, not $it.") }
+        return base + when (call.toolName) {
+            "GetMarketStructure" -> structure()
+            "InspectLiquidity" -> liquidity()
+            "InspectVolatility" -> volatility()
+            "CompareTimeframes" -> timeframes(input.getValue("timeframes").split(","))
+            "CalculateIndicator" -> indicator(input.getValue("indicator").lowercase(), input["params"])
+            "CalculateFactor" -> factor(input.getValue("formula").trim())
+            "RunBacktest" -> backtest(strategy(input), costs(input), input["maxBars"]?.toInt() ?: 5_000)
+            "RunWalkForward" -> walkForward(strategy(input), costs(input))
+            else -> error("Tool ${call.toolName} is not a market tool.")
+        }
+    }
+
+    private fun structure(): Map<String, String> {
+        val bars = window(2_000)
+        val a = StructureAnalyzer.analyze(bars)
+        fun at(index: Int) = bars[index].openTimeEpochMs + step
+        fun swing(high: Boolean) = a.swings.lastOrNull { it.isHigh == high }?.let { "${it.price}; confirmedAtMs=${at(it.confirmedAtIndex)}" } ?: "none"
+        return span(bars) + mapOf("bias" to a.bias, "confirmedSwings" to a.swings.size.toString(),
+            "lastSwingHigh" to swing(true), "lastSwingLow" to swing(false),
+            "lastEvent" to (a.events.lastOrNull()?.let { "${it.type} ${it.direction.name}; level=${it.level}; atMs=${at(it.index)}" } ?: "none"),
+            "note" to "Rule-based reading of confirmed swings, not a forecast.")
+    }
+
+    private fun liquidity(): Map<String, String> {
+        val bars = window(2_000)
+        val report = MarketObserver(historyLimit = 1).observe(ObserverRequest(symbol = series.symbol, timeframe = series.timeframe, candles = bars,
+            feedCapabilities = FeedCapabilities(feedId = series.feedId, feedLabel = series.feedLabel, genuineVolume = false,
+                providerNote = "Closed bars only; no trades or order book."),
+            feedStatus = if (series.isSynthetic) FeedStatus.SYNTHETIC else FeedStatus.HISTORICAL, nowEpochMs = bars.last().openTimeEpochMs + step))
+        val found = report.observations.filter { it.category == ObservationCategory.LIQUIDITY && it.confirmationState == ConfirmationState.CONFIRMED }
+        val last = bars.last().close
+        val swings = StructureAnalyzer.detectSwings(bars)
+        return span(bars) + mapOf(
+            "highAbove" to (swings.filter { it.isHigh && it.price > last }.minOfOrNull { it.price }?.toString() ?: "none"),
+            "lowBelow" to (swings.filter { !it.isHigh && it.price < last }.maxOfOrNull { it.price }?.toString() ?: "none"),
+            "observations" to found.size.toString(),
+            "detail" to found.take(5).joinToString("\n") { "${it.ruleId}: ${it.polarity.name}; ${it.confirmationDetail}; invalid when ${it.invalidationCondition}" }.ifBlank { "none" },
+            "note" to "Confirmed swing levels and closes. Resting orders are not visible in bars.")
+    }
+
+    private fun volatility(): Map<String, String> {
+        val bars = window(2_000)
+        fun last(id: String, params: Map<String, Double> = emptyMap()) =
+            IndicatorRegistry.compute(id, IndicatorInput(bars, params))?.outputs?.firstOrNull()?.values?.lastOrNull()
+        val atr = last("atr", mapOf("period" to 14.0)) ?: error("Not enough closed bars for a 14-bar ATR.")
+        val returns = QxReturnEvidence.measure(bars)
+        return span(bars) + mapOf("atr14" to atr.toString(), "atrPctOfPrice" to (100 * atr / bars.last().close).toString(),
+            "volatilityPercentile" to (last("volatility_percentile")?.toString() ?: "undefined"),
+            "ewmaReturnVolatility" to (returns?.sigma?.toString() ?: "undefined"),
+            "lastReturnRobustZ" to (returns?.robustZ?.toString() ?: "undefined"))
+    }
+
+    private fun timeframes(labels: List<String>): Map<String, String> {
+        if (labels.size > 4) error("At most four timeframes can be compared.")
+        val bars = window(5_000)
+        fun read(frame: Timeframe, x: List<Candle>, missing: Int) = "bias=${StructureAnalyzer.analyze(x).bias}; " +
+            "regime=${if (x.isEmpty()) "UNKNOWN" else AdxEmaRegimeModel.classify(x, x.lastIndex).name}; closedBars=${x.size}; " +
+            "barsWithGaps=$missing; asOfMs=${x.lastOrNull()?.let { it.openTimeEpochMs + frame.minutes * 60_000L } ?: "none"}"
+        return span(bars) + (series.timeframe.label to read(series.timeframe, bars, 0)) + labels.map { it.trim() }.distinct().associateWith { label ->
+            val target = Timeframe.entries.firstOrNull { it.label == label } ?: error("Unknown timeframe '$label'.")
+            if (target.minutes <= series.timeframe.minutes || target.minutes % series.timeframe.minutes != 0)
+                error("$label bars cannot be built from ${series.timeframe.label} bars.")
+            val period = target.minutes * 60_000L
+            // The first bucket can lack its start; the aggregator leaves out the one that is still open.
+            val whole = bars.dropWhile { it.openTimeEpochMs % period != 0L }
+            val counts = whole.groupingBy { it.openTimeEpochMs / period }.eachCount()
+            val higher = TimeframeAggregator.aggregate(whole, series.timeframe, target)
+            read(target, higher, higher.count { counts.getValue(it.openTimeEpochMs / period) < target.minutes / series.timeframe.minutes })
+        }
+    }
+
+    private fun indicator(id: String, params: String?): Map<String, String> {
+        val meta = IndicatorRegistry.get(id)?.metadata ?: error("Indicator '$id' is not in the registry.")
+        if (DataRequirement.BENCHMARK in meta.dataRequirements) error("Indicator '$id' needs a second instrument.")
+        val usesVolume = DataRequirement.VOLUME in meta.dataRequirements
+        if (usesVolume && !series.volumeAvailable) error("Indicator '$id' needs volume, which this series does not have.")
+        val values = params?.split(",")?.filter { it.isNotBlank() }?.associate { part ->
+            val key = part.substringBefore("=").trim()
+            if (meta.params.none { it.key == key }) error("Indicator '$id' has no parameter '$key'.")
+            key to (part.substringAfter("=", "").trim().toDoubleOrNull()?.takeIf { it.isFinite() } ?: error("Parameter '$key' needs a number."))
+        }.orEmpty()
+        val bars = window(5_000)
+        val result = IndicatorRegistry.compute(id, IndicatorInput(bars, values)) ?: error("Indicator computation failed.")
+        val first = result.outputs.firstOrNull() ?: error("Indicator returned no series.")
+        return span(bars) + mapOf("indicator" to id, "outputKey" to first.key, "lastValue" to (first.values.lastOrNull()?.toString() ?: "null"),
+            "outputs" to result.outputs.joinToString("; ") { "${it.key}=${it.values.lastOrNull() ?: "undefined"}" },
+            "params" to result.params.entries.joinToString(",") { "${it.key}=${it.value}" },
+            "warmUpNulls" to first.values.takeWhile { it == null }.size.toString()) +
+            if (usesVolume) mapOf("volumeSemantics" to series.volumeSemantics) else emptyMap()
+    }
+
+    private fun factor(formula: String): Map<String, String> {
+        val known = FactorLibrary.find(formula)
+        val expression = known?.expression ?: FactorExpression.parse(formula)
+        if (expression.crossSectional) error("The formula compares several instruments. The chart shows one.")
+        if (FactorField.VWAP in expression.fields) error("The formula needs the traded value of every bar, which the chart does not have.")
+        val traded = series.volumeAvailable && series.volumeSemantics == DatasetVolumeSemantics.EXCHANGE.label
+        if (FactorField.VOLUME in expression.fields && !traded) error("The formula needs exchange-reported volume, which this series does not have.")
+        val bars = window(2_000)
+        val values = FactorEngine.evaluate(expression, FactorPanel.of(series.symbol, bars, tradedVolume = traded)).single()
+        val last = values.last()
+        val recent = values.takeLast(SCORE_BARS)
+        val mean = recent.average()
+        val deviation = sqrt(recent.sumOf { (it - mean) * (it - mean) } / (recent.size - 1).coerceAtLeast(1))
+        val score = ((last - mean) / deviation).takeIf { recent.size == SCORE_BARS && it.isFinite() }
+        return span(bars) + mapOf("factor" to (known?.id ?: "formula"), "formula" to expression.text,
+            "lastValue" to if (last.isFinite()) last.toString() else "undefined",
+            "scoreOver${SCORE_BARS}Bars" to (score?.toString() ?: "undefined"),
+            "undefinedBars" to values.count { !it.isFinite() }.toString(),
+            "note" to "The value describes the closed bars. It is not a forecast.")
+    }
+
+    private fun strategy(input: Map<String, String>): StrategyDefinition {
+        val id = input.getValue("strategyId")
+        val baseline = ResearchStrategyFactory.baseTrend()
+        val found = if (id == baseline.id) baseline else StrategyCatalog.byId(id)
+            ?: error("Unknown strategy '$id'. Known: ${(listOf(baseline.id) + StrategyCatalog.examples().map { it.id }).distinct().joinToString()}.")
+        if (series.timeframe !in found.supportedTimeframes) error("Strategy '$id' does not support ${series.timeframe.label} bars.")
+        if (MarketDataNeed.VOLUME in found.requiredMarketData && !series.volumeAvailable) error("Strategy '$id' needs volume, which this series does not have.")
+        return found
+    }
+
+    private fun costs(input: Map<String, String>) = ExecutionCosts(slippagePct = input.getValue("slippagePct").toDouble())
+
+    /** Closed bars before a reserved holdout of the same dataset. */
+    private fun researchSeries(maxBars: Int): MarketSeries {
+        val limit = series.datasetId?.let { developmentLimit(it) ?: error("Cannot verify frozen research history.") } ?: Long.MAX_VALUE
+        val from = closed.takeWhile { it.openTimeEpochMs + step <= limit }.takeLast(maxBars)
+        if (from.isEmpty()) error("All closed bars belong to a reserved holdout.")
+        val offset = series.candles.indexOfFirst { it.openTimeEpochMs == from.first().openTimeEpochMs }
+        return series.copy(candles = from, regimeByIndex = series.regimeByIndex?.subList(offset, offset + from.size))
+    }
+
+    private fun backtest(strategy: StrategyDefinition, costs: ExecutionCosts, maxBars: Int): Map<String, String> {
+        val data = researchSeries(maxBars)
+        val report = BacktestLabEngine.run(BacktestLabRequest(strategy, data, costs = costs, generatedAtEpochMs = nowMs))
+        val m = report.metrics ?: error("The backtest did not finish: ${report.errors.joinToString("; ").ifBlank { report.status }}")
+        return span(data.candles) + mapOf("strategy" to "${strategy.id}@${strategy.version}", "status" to report.status, "runId" to report.runId,
+            "dataFingerprint" to report.reproducibility?.dataFingerprint.orEmpty(), "trades" to report.trades.size.toString(),
+            "netReturnPct" to m.netReturnPct.toString(), "maxDrawdownPct" to m.maxDrawdownPct.toString(),
+            "profitFactor" to (m.profitFactor?.toString() ?: "undefined"), "expectancyR" to (m.expectancyR?.toString() ?: "undefined"),
+            "slippagePct" to costs.slippagePct.toString(),
+            "note" to "In-sample result on one series. It cannot support a promotion.")
+    }
+
+    private fun walkForward(strategy: StrategyDefinition, costs: ExecutionCosts): Map<String, String> {
+        val data = researchSeries(5_000)
+        val baseline = ResearchStrategyFactory.baseTrend()
+        val variants = listOf(WalkForwardVariant("baseline", baseline)) +
+            if (strategy.id == baseline.id) emptyList() else listOf(WalkForwardVariant("candidate", strategy))
+        val report = WalkForwardOptimizer.run(WalkForwardOptimizationRequest(variants, data, WalkForwardConfig(inSampleBars = 300, testBars = 100,
+            trainValidationRatios = listOf(0.7), monteCarloRuns = 50), costs = costs, generatedAtEpochMs = nowMs))
+        report.lookAheadViolation?.let { error("Look-ahead detected: $it") }
+        val best = report.ratioReports.firstOrNull()
+        return span(data.candles) + mapOf("strategy" to "${strategy.id}@${strategy.version}", "variants" to report.variantLabels.joinToString(),
+            "verdict" to report.overallVerdict.name, "reasons" to report.verdictReasons.joinToString("; ").take(600),
+            "windows" to (best?.windowCount ?: 0).toString(), "testedWindows" to (best?.evaluatedTestWindows ?: 0).toString(),
+            "testTrades" to (best?.totalTestTrades ?: 0).toString(),
+            "compoundedTestReturnPct" to (best?.compoundedTestReturnPct?.toString() ?: "undefined"),
+            "slippagePct" to costs.slippagePct.toString(), "isolation" to report.testIsolationProof.take(300),
+            "note" to "Exploratory. A decision needs a plan saved in Frozen research.")
+    }
+}
