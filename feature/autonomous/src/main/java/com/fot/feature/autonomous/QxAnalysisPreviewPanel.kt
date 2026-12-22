@@ -39,7 +39,7 @@ import kotlinx.coroutines.withContext
 
 /** Opt-in read-only preview in the existing V4 intelligence surface. No new route or order control. */
 @Composable
-internal fun QxAnalysisPreviewPanel(controller: AutonomousController) {
+internal fun QxAnalysisPreviewPanel(controller: AutonomousController, onFactorTest: (com.fot.core.p23.qx.QxFactorTest) -> Unit) {
     val scope = rememberCoroutineScope()
     val colors = FotTheme.tokens.colors
     var running by remember { mutableStateOf(false) }
@@ -156,7 +156,7 @@ internal fun QxAnalysisPreviewPanel(controller: AutonomousController) {
         error?.let { FotNotice(it, tone = colors.warning) }
         parentInfo?.let { FotKeyValueRow("Catalog provenance", it, mono = false) }
         QxFactorLibrary(snapshot)
-        FactorMarketPanel(selection?.datasetId) { controller.factorMarket(DatasetSource.Catalog(it)) }
+        FactorMarketPanel(selection?.datasetId, onFactorTest, controller::compareFactors)
         snapshot?.let { study ->
             val audited = study.review
             val result = audited.report

@@ -83,10 +83,23 @@ walk-forward protocol, costs, baseline and attempt journal as the other families
 - Recipes and frozen plans from before this change keep their keys.
 - Only the formula language is sent to the model. No market data is sent.
 
+## Testing a compared factor without AI
+
+Every listed factor that one instrument can compute has a "Test" button. It fills the Frozen research
+form with a recipe (60-bar score, entry at 1.0, stop 1.5 ATR, target 2 R) and the compared range. The
+owner enters the costs and saves the plan. A factor whose low values came before higher returns is
+reversed.
+
+- Every signal of a finished comparison is written to the trial registry of that dataset, so the
+  deflated Sharpe ratio of a later test allows for the search. If the registry cannot be written, the
+  deflated Sharpe ratio is inconclusive. A comparison that was stopped shows no scores and counts nothing.
+- The plan states that the formula was chosen on data that can include its own range.
+- The comparison ranks instruments. The test asks whether the formula times one instrument.
+
 ## Not done
 
 - Factors as callable tools of the specialist roles.
-- Starting a frozen test directly from the comparison screen, without an AI proposal.
+- The trial count belongs to one dataset ID. A new import of the same instrument starts at zero.
 - Cross-sectional strategies. A strategy still trades one instrument.
 - A trial count kept across runs.
 - Sector, benchmark and fundamentals inputs.

@@ -115,6 +115,8 @@ data class QxAiDraft(
     val modelId: String,
     val auditId: String,
     val recipe: QxStrategyRecipe,
+    /** Signals that a factor comparison tried before this formula was chosen; 0 when a model proposed the recipe. */
+    val comparedSignals: Int = 0,
 )
 
 sealed interface QxDiscoveryResult {
@@ -217,6 +219,8 @@ object QxAiDiscovery {
 
 /** Compile into existing typed DSL; never execute model text. */
 object QxRecipeCompiler {
+    fun strategyId(family: QxRecipeFamily): String = "qx.ai." + family.name.lowercase()
+
     fun compile(draft: QxAiDraft, asset: AssetClass, frozenAtMs: Long): StrategyDefinition {
         val r = draft.recipe
         require(r.errors().isEmpty()) { r.errors().joinToString("; ") }
@@ -248,9 +252,9 @@ object QxRecipeCompiler {
         }
         val base = ResearchStrategyFactory.baseTrend()
         val candidate = base.copy(
-            id = "qx.ai." + r.family.name.lowercase(),
-            name = "QX AI draft: " + r.family.name,
-            description = "Untested AI proposal: " + r.hypothesis,
+            id = strategyId(r.family),
+            name = (if (draft.comparedSignals > 0) "QX factor draft: " else "QX AI draft: ") + r.family.name,
+            description = (if (draft.comparedSignals > 0) "Untested comparison result: " else "Untested AI proposal: ") + r.hypothesis,
             version = "1.0-" + r.configurationKey().take(16),
             category = when (r.family) {
                 QxRecipeFamily.RSI_REVERSION -> StrategyCategory.MEAN_REVERSION
@@ -267,7 +271,7 @@ object QxRecipeCompiler {
             knownWeaknesses = listOf(r.alternative, "Long-only bounded OHLC recipe; not independently validated."),
             createdAtEpochMs = frozenAtMs, parentVersionId = base.id + "@" + base.version,
             rollbackVersionId = null, testReports = emptyList(), riskValidation = null, ownerApproval = null,
-            notes = "Advisory AI draft; model=" + draft.modelId + "; audit=" + draft.auditId,
+            notes = (if (draft.comparedSignals > 0) "Chosen from ${draft.comparedSignals} compared signals; source=" else "Advisory AI draft; model=") + draft.modelId + "; audit=" + draft.auditId,
         )
         val errors = StrategyValidator.validate(candidate)
         require(errors.isEmpty()) { errors.joinToString("; ") }

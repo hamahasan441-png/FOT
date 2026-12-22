@@ -304,6 +304,9 @@ class StatisticalValidationTest {
         val lines = java.io.File(tmp.root, "trials/registry.jsonl").readLines()
         assertTrue(lines.first().contains("\"schemaVersion\":1"))
         assertEquals(4, lines.size) // header + 3 distinct entries, append-only
+        // A search adds all its configurations at once; one that is known already is not counted again.
+        assertEquals(4, registry.recordAll("trend", "H-1", listOf("cfg-a", "cfg-c", "cfg-d", "cfg-c")).trials)
+        assertEquals(1, registry.count("trend", "H-2").trials)
 
         val blocked = tmp.newFolder("blocked")
         val broken = TrialRegistry(blocked) { 1L } // a directory cannot be written as a file

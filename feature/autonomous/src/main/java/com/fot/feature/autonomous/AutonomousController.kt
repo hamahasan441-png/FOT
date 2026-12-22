@@ -622,6 +622,9 @@ class AutonomousController(
     private val qxPlanStore by lazy {
         if (persist) com.fot.core.p23.qx.QxFrozenPlanStore(File(dir, "qx-frozen-plans"), qxBridge) else null
     }
+    private val qxTrials by lazy {
+        if (persist) com.fot.core.autonomous.stats.TrialRegistry(File(dir, "qx-trials/registry.jsonl")) else null
+    }
     private val qxProtocol by lazy {
         com.fot.core.p23.v4.protocol.ResearchProtocol(
             experiments = experimentStore, memory = p23Facade.memoryStore,
@@ -629,7 +632,7 @@ class AutonomousController(
             catalog = datasetCatalog,
             ledger = com.fot.core.p23.agent.knowledge.KnowledgeLedger(p23Facade.memoryStore),
             versions = versionStore,
-            trials = if (persist) com.fot.core.autonomous.stats.TrialRegistry(File(dir, "qx-trials/registry.jsonl")) else null,
+            trials = qxTrials,
         )
     }
 
@@ -674,11 +677,11 @@ class AutonomousController(
     @Synchronized fun qxDevelopmentLimit(datasetId: String): Long? =
         if (persist) qxPlanStore?.developmentLimit(datasetId) else Long.MAX_VALUE
 
-    /** The selected dataset and comparable ones on one time axis, ending before every reserved holdout. */
-    fun factorMarket(selection: DatasetSource.Catalog): com.fot.core.p23.quant.factor.FactorMarket {
+    /** Compares the factors on this dataset and comparable ones, before every reserved holdout. */
+    fun compareFactors(datasetId: String, cancelled: () -> Boolean, progress: (Int, Int) -> Unit): com.fot.core.p23.qx.QxFactorComparison.Result {
         val catalog = datasetCatalog
-            ?: return com.fot.core.p23.quant.factor.FactorMarket.Unavailable("Catalog dataset unavailable.")
-        return com.fot.core.p23.quant.factor.FactorMarket.load(catalog, selection.datasetId, developmentLimit = ::qxDevelopmentLimit)
+            ?: return com.fot.core.p23.qx.QxFactorComparison.Result.Unavailable("Catalog dataset unavailable.")
+        return com.fot.core.p23.qx.QxFactorComparison(catalog, qxTrials, ::qxDevelopmentLimit).run(datasetId, cancelled, progress)
     }
 
     fun qxFrozenPlanIds(): List<String> = qxPlanStore?.ids().orEmpty()

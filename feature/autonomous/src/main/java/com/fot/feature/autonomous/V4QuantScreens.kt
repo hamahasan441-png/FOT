@@ -18,6 +18,10 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -109,8 +113,9 @@ internal fun V4IntelligenceSections(controller: AutonomousController, runAction:
 
     Column(modifier = Modifier.fillMaxWidth().testTag("v4_intelligence_root"), verticalArrangement = Arrangement.spacedBy(2.dp)) {
 
-        QxAnalysisPreviewPanel(controller)
-        QxFrozenResearchPanel(controller)
+        var factorTest by remember { mutableStateOf<com.fot.core.p23.qx.QxFactorTest?>(null) }
+        QxAnalysisPreviewPanel(controller) { factorTest = it }
+        QxFrozenResearchPanel(controller, factorTest)
 
         // ---------------------------------------------------------------- 1. Agent Command Center
         FotPanelSection( style = FotPanelStyle.CARD,

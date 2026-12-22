@@ -28,8 +28,13 @@ data class FactorScore(
     val holds: Boolean get() = adjustedP < 0.05 && check.mean * selection.mean > 0 && check.pValue < 0.10
 }
 
-/** [scores] is ordered by the strength of the selection part. [skipped] counts factors without a result. */
-data class FactorScreen(val scores: List<FactorScore>, val signalsTried: Int, val skipped: Int, val cancelled: Boolean)
+/**
+ * [scores] is ordered by the strength of the selection part. [tried] holds the signal fingerprint of
+ * every formula that ran. [skipped] counts factors without a result.
+ */
+data class FactorScreen(val scores: List<FactorScore>, val tried: List<String>, val skipped: Int, val cancelled: Boolean) {
+    val signalsTried: Int get() = tried.size
+}
 
 /**
  * Orders the instruments of a panel by a factor and compares that order with their next returns.
@@ -78,7 +83,7 @@ object CrossSectionalStudy {
         val signals = usable.distinctBy { it.expression.signalFingerprint }
         val found = ArrayList<Triple<String, RankIc, RankIc>>()
         for ((n, factor) in signals.withIndex()) {
-            if (cancelled()) return FactorScreen(emptyList(), n, factors.size - n, true)
+            if (cancelled()) return FactorScreen(emptyList(), signals.take(n).map { it.expression.signalFingerprint }, factors.size - n, true)
             progress(n, signals.size)
             val ics = periodIcs(FactorEngine.evaluate(factor.expression, market.panel), market.panel).toList()
             val cut = (ics.size * SELECTION_SHARE).toInt()
@@ -89,6 +94,6 @@ object CrossSectionalStudy {
         // Every signal that ran counts as a try, including those without a result.
         val scores = found.map { (id, s, c) -> FactorScore(id, s, c, minOf(1.0, s.pValue * signals.size)) }
             .sortedByDescending { abs(it.selection.tStat) }
-        return FactorScreen(scores, signals.size, factors.size - scores.size, false)
+        return FactorScreen(scores, signals.map { it.expression.signalFingerprint }, factors.size - scores.size, false)
     }
 }
