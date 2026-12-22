@@ -1,0 +1,251 @@
+package com.fot.core.p23.qx.chat
+
+import com.fot.core.model.Direction
+import com.fot.core.p23.agent.knowledge.KnowledgeHit
+import com.fot.core.p23.agent.knowledge.KnowledgeOrigin
+import com.fot.core.p23.agent.knowledge.KnowledgeSearchResult
+import com.fot.core.p23.qx.QxBrainRegistry
+import com.fot.core.p23.qx.QxMasterAuditState
+import com.fot.core.p23.qx.QxRoleResult
+import com.fot.core.p23.qx.QxRoleStatus
+import com.fot.core.p23.qx.QxSnapshotStudy
+import com.fot.core.p23.qx.QxSourceKind
+import com.fot.core.p23.qx.mission.MissionBudget
+import com.fot.core.p23.qx.mission.MissionReport
+import com.fot.core.p23.qx.mission.MissionState
+import com.fot.core.p23.qx.mission.ResearchGoal
+import com.fot.core.p23.qx.mission.ResearchMission
+import java.math.BigDecimal
+import java.math.MathContext
+import java.math.RoundingMode
+import java.time.Instant
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
+
+/** The language of an answer is the language of the question. */
+enum class ChatLanguage {
+    ENGLISH, KURDISH;
+
+    companion object {
+        fun of(text: String) = if (text.any { it in '\u0600'..'\u06FF' }) KURDISH else ENGLISH
+    }
+}
+
+/**
+ * Writes answers from results that FOT calculated or stored. Every sentence with a value has its
+ * evidence line. No model is involved, and nothing is said about what a price will do.
+ */
+class ChatAnswers(private val language: ChatLanguage) {
+    class Draft(val text: String, val source: String = "", val evidence: List<ChatEvidence> = emptyList(), val warnings: List<String> = emptyList(), val actions: List<ChatAction> = emptyList(), val missionId: String = "")
+
+    private fun say(english: String, kurdish: String) = if (language == ChatLanguage.KURDISH) kurdish else english
+
+    // ------------------------------------------------------------------ chart
+
+    fun chart(study: QxSnapshotStudy, topic: ChartTopic, knowledge: KnowledgeSearchResult? = null, share: (KnowledgeHit) -> String = { "" }): Draft {
+        val review = study.review
+        val report = review.report
+        val kind = when (report.source.kind) {
+            QxSourceKind.SYNTHETIC_DEMO -> say("demo prices, not a market", "نرخی نموونەیی، بازاڕی ڕاستەقینە نییە")
+            QxSourceKind.DECLARED_HISTORICAL -> say("imported dataset", "داتای هاوردەکراو")
+            QxSourceKind.EXCHANGE_CLOSED_BARS -> say("closed candles of the exchange", "مۆمی داخراوی بۆرسە")
+            QxSourceKind.UNVERIFIED_LIVE -> say("source not verified", "سەرچاوە نەسەلمێنراوە")
+        }
+        val source = listOfNotNull("${report.symbol} ${report.timeframe.label}", kind, say("${report.visibleBars} closed bars", "${report.visibleBars} مۆمی داخراو").takeIf { report.visibleBars > 0 },
+            report.lastClosedAtMs?.let { say("up to ${time(it)}", "تا ${time(it)}") }).joinToString(" · ")
+        if (review.state != QxMasterAuditState.CONSISTENT) {
+            return Draft(say("I cannot answer from this chart: ", "لەم چارتەوە ناتوانم وەڵام بدەمەوە: ") + (review.issues + report.reasons).joinToString(" "), source)
+        }
+        val roles = report.results.associateBy { it.roleId }
+        val used = LinkedHashSet<String>()
+        val text = ArrayList<String>()
+        fun part(role: String, sentence: (QxRoleResult) -> String?) { roles[role]?.let { r -> sentence(r)?.let { used += role; text += it } } }
+
+        fun trend() {
+            part("B07") { r -> regime(value(r, "current"))?.let { now ->
+                val before = regime(value(r, "previous"))
+                say("The market is now in $now", "بازاڕ ئێستا: $now") + if (before != null && before != now) say(", one bar earlier in $before.", "، یەک مۆم پێشتر: $before.") else "."
+            } }
+            part("B02") { r -> if (r.status != QxRoleStatus.AVAILABLE) say("There are too few confirmed swings to name a structure.", "سوینگی پشتڕاستکراو کەمە، بۆیە پێکهاتەی بازاڕ دیار نییە.")
+                else say("The swing structure is ${side(r.direction)}.", "پێکهاتەی سوینگەکان ${side(r.direction)}.") }
+            part("B06") { r -> r.takeIf { it.status == QxRoleStatus.AVAILABLE }?.evidence?.firstOrNull()?.let { id -> when {
+                id.startsWith("MTF_DIVERGENCE") -> say("The higher timeframe points the other way.", "تایمفرەیمی گەورەتر ئاڕاستەی پێچەوانەی هەیە.")
+                id.startsWith("MTF_ALIGNED") -> say("The higher timeframe agrees.", "تایمفرەیمی گەورەتر هاوڕایە.")
+                else -> say("The higher timeframe is mixed.", "تایمفرەیمی گەورەتر تێکەڵە.")
+            } } }
+        }
+        fun levels() = part("B03") { r ->
+            if (r.status != QxRoleStatus.AVAILABLE) say("There is no confirmed level near the price.", "هیچ ئاستێکی پشتڕاستکراو لە نزیک نرخ نییە.")
+            else listOfNotNull(
+                value(r, "support")?.let(::readable)?.let { say("Nearest support below: $it.", "نزیکترین پشتگیری لە خوارەوە: $it.") } ?: say("No confirmed support below the price.", "هیچ پشتگیرییەکی پشتڕاستکراو لە خوار نرخەوە نییە."),
+                value(r, "resistance")?.let(::readable)?.let { say("Nearest resistance above: $it.", "نزیکترین بەرگری لە سەرەوە: $it.") } ?: say("No confirmed resistance above the price.", "هیچ بەرگرییەکی پشتڕاستکراو لە سەر نرخەوە نییە."),
+            ).joinToString(" ")
+        }
+        fun risk() {
+            part("B08") { r -> number(r, "One-bar log-return volatility estimate")?.let { say("One bar moves about ${percent(it)} (one standard deviation).", "یەک مۆم نزیکەی ${percent(it)} دەجووڵێت (یەک لادانی پێوانەیی).") } }
+            part("B29") { r -> number(r, "Robust deviation")?.let { z ->
+                if (z.abs() >= UNUSUAL) say("The last bar was unusual: ${short(z)} robust deviations.", "دوایین مۆم نائاسایی بوو: ${short(z)} لادان.")
+                else say("The last bar was within the usual range.", "دوایین مۆم لە مەودای ئاساییدا بوو.")
+            } }
+        }
+        fun sweeps() {
+            part("B05") { r -> if (r.status == QxRoleStatus.AVAILABLE) say("The last bars contain a confirmed sweep of a swing level.", "لە دوایین مۆمەکاندا سویپێکی پشتڕاستکراوی ئاستێک هەیە.")
+                else say("The last bars contain no confirmed sweep.", "لە دوایین مۆمەکاندا هیچ سویپێکی پشتڕاستکراو نییە.") }
+        }
+        val extra = ArrayList<ChatEvidence>()
+        when (topic) {
+            ChartTopic.TREND -> trend()
+            ChartTopic.LEVELS -> { levels(); part("B02") { r -> say("The swing structure is ${side(r.direction)}.", "پێکهاتەی سوینگەکان ${side(r.direction)}.") } }
+            ChartTopic.SWEEPS -> {
+                sweeps()
+                study.supportSweeps()?.let { s ->
+                    text += say("In these bars the price fell below a confirmed swing low and closed above it ${s.events.size} times.", "لەم مۆمانەدا نرخ ${s.events.size} جار چووە خوار سوینگێکی نزم و لە سەرەوەی داخرا.")
+                    val lines = s.outcomes.mapNotNull { o -> o.percent?.let { say("${o.bars} bars later: ${signed(it)} on average, ${o.samples} cases", "${o.bars} مۆم دواتر: بە تێکڕا ${signed(it)}، ${o.samples} حاڵەت") } }
+                    if (lines.isNotEmpty()) extra += ChatEvidence("", "support-sweeps", lines.joinToString("; ") + say(". A count of past bars, not a tested rule.", ". ژماردنی مۆمەکانی پێشووە، یاسایەکی تاقیکراوە نییە."))
+                }
+            }
+            ChartTopic.RISK -> risk()
+            ChartTopic.FLOW -> text += say("Candles do not show who bought or sold, so I cannot tell delta, big trades or the order book from this chart.", "مۆم پیشان نادات کێ کڕی یان فرۆشتی، بۆیە لەم چارتەوە ناتوانم دەڵتا، مامەڵەی گەورە یان دەفتەری داواکاری بڵێم.")
+            ChartTopic.DATA -> part("B64") { say("The bars passed the quality check: no gap, no duplicate and no impossible price.", "مۆمەکان لە پشکنینی کوالێتی دەرچوون: نە بۆشایی، نە دووبارە، نە نرخی مەحاڵ.") }
+            ChartTopic.DECISION -> { text += say("I do not tell you to buy or sell. FOT does research and simulated trading only.", "پێت ناڵێم بکڕە یان بفرۆشە. FOT تەنها توێژینەوە و مامەڵەی تاقیکاری دەکات."); trend(); levels(); risk() }
+            ChartTopic.SUMMARY -> { trend(); levels(); risk() }
+        }
+        if (topic != ChartTopic.DATA) roles["B64"]?.let { used += "B64" }
+        val lines = used.map { id -> ChatEvidence("", id, "${QxBrainRegistry.get(id)?.name ?: id}: " + roles.getValue(id).evidence.joinToString("; ", transform = ::readable).take(MAX_LINE)) } + extra
+        val found = knowledge?.hits.orEmpty().take(CHART_KNOWLEDGE).map { entry(it, share(it)) }
+        return Draft(text.joinToString(" "), source, number(lines.map { it.copy(share = it.text) } + found),
+            if (report.source.kind == QxSourceKind.SYNTHETIC_DEMO) listOf(say("These are demo prices. They say nothing about a real market.", "ئەمە نرخی نموونەییە و هیچ دەربارەی بازاڕی ڕاستەقینە ناڵێت.")) else emptyList())
+    }
+
+    fun otherMarket(shown: String, asked: String, action: ChatAction?): Draft = Draft(
+        say("The chart shows $shown, not $asked.", "چارتەکە $shown پیشان دەدات، نەک $asked.") + " " +
+            if (action == null) say("I have no chart for it. Import a dataset or add the instrument to the live candles under Research → Data.", "چارتێکم بۆی نییە. لە Research → Data داتایەک هاوردە بکە یان بازاڕەکە بۆ مۆمی زیندوو زیاد بکە.")
+            else say("Open it and I answer from its bars.", "بیکەرەوە و لە مۆمەکانی خۆیەوە وەڵام دەدەمەوە."),
+        actions = listOfNotNull(action),
+    )
+
+    fun openLabel(symbol: String) = say("Open $symbol and answer", "$symbol بکەرەوە و وەڵام بدەرەوە")
+
+    fun opened(shown: String) = Draft(say("The chart now shows $shown.", "چارتەکە ئێستا $shown پیشان دەدات."))
+
+    fun noBars(shown: String) = Draft(say("The chart of $shown has no candles yet. Ask again when they are there.", "چارتی $shown هێشتا مۆمی نییە. کاتێک هاتن دووبارە بپرسە."))
+
+    fun chartFailed() = Draft(say("The analysis of the chart failed. Nothing was made up instead.", "شیکاری چارتەکە سەرکەوتوو نەبوو. هیچ شتێک لە جیاتی دروست نەکرا."))
+
+    // ------------------------------------------------------------------ knowledge
+
+    fun knowledge(result: KnowledgeSearchResult, share: (KnowledgeHit) -> String): Draft {
+        val hits = result.hits.take(KNOWLEDGE_ENTRIES)
+        if (hits.isEmpty()) return Draft(say("I found nothing about this in the knowledge of this phone, and I do not guess. Start a research, or ask in other words.", "لە زانیاری ئەم مۆبایلەدا هیچم لەسەر ئەمە نەدۆزییەوە و پێشبینیی ناکەم. توێژینەوەیەک دەست پێ بکە یان بە وشەی تر بپرسە."))
+        val own = hits.count { it.origin == KnowledgeOrigin.OWN_RESEARCH }
+        val best = hits.first()
+        val text = say("I found ${result.matching} entries, ${if (own == 0) "none" else own.toString()} of the first ${hits.size} from own research. Best match: ${best.title}. ${best.text}",
+            "${result.matching} تۆمارم دۆزییەوە؛ لە یەکەم ${hits.size}دا ${if (own == 0) "هیچیان" else "$own"} لە توێژینەوەی خۆمانەوەیە. نزیکترین: ${best.title}. ${best.text}")
+        val warnings = hits.flatMap { h -> h.warnings.map { "${h.title}: $it" } }.distinct().take(4)
+        return Draft(text, say("Knowledge of this phone", "زانیاری ئەم مۆبایلە"), number(hits.map { entry(it, share(it)) }), warnings)
+    }
+
+    private fun entry(hit: KnowledgeHit, share: String) = ChatEvidence("", hit.ref,
+        (listOf("${hit.title} (${hit.evidence}): ${hit.text}", hit.limits) + hit.warnings).filter { it.isNotBlank() }.joinToString(" ").take(MAX_LINE), share.take(MAX_LINE))
+
+    // ------------------------------------------------------------------ research
+
+    private fun understood(goal: ResearchGoal): String = listOf(
+        say("market", "بازاڕ") + ": " + goal.market.ifEmpty { say("not named", "ناوی نەهێنراوە") },
+        say("timeframe", "تایمفرەیم") + ": " + (goal.timeframe?.label ?: say("not named", "ناوی نەهێنراوە")),
+        say("history", "ماوە") + ": " + (goal.days?.let { say("$it days", "$it ڕۆژ") } ?: say("all that is there", "هەموو ئەوەی هەیە")),
+        say("topics", "بابەت") + ": " + goal.topics.joinToString { it.label.lowercase() },
+    ).joinToString(" · ")
+
+    fun researchStarted(goal: ResearchGoal, budget: MissionBudget, missionId: String) = Draft(
+        say("The research has started. ", "توێژینەوەکە دەستی پێ کرد. ") + understood(goal) + ". " +
+            say("At most ${budget.maxCandidates} rules and ${budget.maxMinutes} minutes. The last part of the data stays closed for one final test.", "زۆرترین ${budget.maxCandidates} یاسا و ${budget.maxMinutes} خولەک. دوایین بەشی داتا بۆ یەک تاقیکردنەوەی کۆتایی داخراو دەمێنێتەوە."),
+        missionId = missionId,
+    )
+
+    fun researchQuestion(goal: ResearchGoal) = Draft(
+        say("Do you want me to start this research? I read: ", "دەتەوێت ئەم توێژینەوەیە دەست پێ بکەم؟ وا تێگەیشتم: ") + understood(goal) + ".",
+        actions = listOf(ChatAction(ChatActionKind.START_RESEARCH, say("Start the research", "توێژینەوە دەست پێ بکە"), goal.text)),
+    )
+
+    fun researchRefused(reason: String) = Draft(say("The research did not start. ", "توێژینەوەکە دەستی پێ نەکرد. ") + reason)
+
+    fun missionBusy(m: ResearchMission) = Draft(say("One research runs at a time. This one is running:", "لە یەک کاتدا یەک توێژینەوە کار دەکات. ئەمە ئێستا کار دەکات:"), missionId = m.id)
+
+    fun noMission() = Draft(say("No research is open. Write what to find out, for example: Research one year of Gold M5 data and find why support levels break.", "هیچ توێژینەوەیەک کراوە نییە. بنووسە چی بدۆزرێتەوە، بۆ نموونە: لە یەک ساڵی زێڕ M5 بکۆڵەرەوە بۆچی پشتگیرییەکان دەشکێن."))
+
+    fun mission(m: ResearchMission, running: Boolean): Draft {
+        val done = m.log.size
+        val text = when {
+            m.state == MissionState.COMPLETE -> MissionReport.conclusion(m)
+            running -> say("Step ${done + 1}: ${m.nextStep?.label.orEmpty()}.", "هەنگاوی ${done + 1}: ${m.nextStep?.label.orEmpty()}.")
+            m.state == MissionState.CANCELLED -> say("This research was cancelled.", "ئەم توێژینەوەیە هەڵوەشێنراوەتەوە.")
+            else -> say("The research is waiting after $done steps.", "توێژینەوەکە دوای $done هەنگاو وەستاوە.") + if (m.message.isEmpty()) "" else " ${m.message}"
+        }
+        return Draft(text, m.goal.text.take(120), missionId = m.id)
+    }
+
+    fun pausing(m: ResearchMission) = Draft(say("It stops at the next safe point. Everything until then is saved.", "لە خاڵی سەلامەتی داهاتوودا دەوەستێت. هەموو شتێک تا ئەوکات پاشەکەوت دەکرێت."), missionId = m.id)
+
+    fun continuing(m: ResearchMission) = Draft(say("The research goes on where it was.", "توێژینەوەکە لەو شوێنەوە بەردەوام دەبێت کە بوو."), missionId = m.id)
+
+    fun confirmCancel(m: ResearchMission, running: Boolean) = Draft(
+        if (running) say("Pause it first. A cancelled research cannot go on.", "سەرەتا ڕایبگرە. توێژینەوەی هەڵوەشاوە ناتوانێت بەردەوام بێت.")
+        else say("Cancel this research for good? It cannot go on afterwards.", "ئەم توێژینەوەیە بە یەکجاری هەڵبوەشێنمەوە؟ دواتر ناتوانێت بەردەوام بێت."),
+        actions = if (running) emptyList() else listOf(ChatAction(ChatActionKind.CANCEL_MISSION, say("Cancel for good", "بە یەکجاری هەڵیبوەشێنەوە"), m.id)), missionId = m.id,
+    )
+
+    fun help() = Draft(say(
+        "I can read the open chart (trend, support and resistance, sweeps, volatility), search the knowledge of this phone, open a chart, and start, pause, continue or cancel a research. I answer from calculations and stored results and show the evidence.",
+        "دەتوانم چارتی کراوە بخوێنمەوە (ڕەوت، پشتگیری و بەرگری، سویپ، جووڵە)، لە زانیاری ئەم مۆبایلەدا بگەڕێم، چارتێک بکەمەوە، و توێژینەوە دەست پێ بکەم، ڕابگرم، بەردەوام بکەم یان هەڵبوەشێنمەوە. وەڵامەکانم لە ژماردن و ئەنجامی پاشەکەوتکراوەوەن و بەڵگەکە پیشان دەدەم."))
+
+    // ------------------------------------------------------------------ words and numbers
+
+    private fun side(d: Direction) = when (d) {
+        Direction.LONG -> say("rising", "بەرەو سەرەوەیە")
+        Direction.SHORT -> say("falling", "بەرەو خوارەوەیە")
+        Direction.NEUTRAL -> say("without direction", "بێ ئاڕاستەیە")
+    }
+
+    private fun regime(name: String?): String? = when (name) {
+        null, "UNKNOWN" -> null
+        "TRENDING_UP" -> say("a rising trend", "ڕەوتی بەرزبوونەوە")
+        "TRENDING_DOWN" -> say("a falling trend", "ڕەوتی دابەزین")
+        "RANGE" -> say("a range", "مەودایەکی تەسک")
+        "HIGH_VOLATILITY" -> say("high volatility", "جووڵەی زۆر")
+        "LOW_VOLATILITY" -> say("low volatility", "جووڵەی کەم")
+        "BREAKOUT" -> say("a breakout", "شکاندن بەرەو سەرەوە")
+        "BREAKDOWN" -> say("a breakdown", "شکاندن بەرەو خوارەوە")
+        "TRANSITION" -> say("a transition", "گۆڕانی ڕەوت")
+        else -> name.lowercase().replace('_', ' ')
+    }
+
+    companion object {
+        private const val MAX_LINE = 480
+        private const val CHART_KNOWLEDGE = 2
+        private const val KNOWLEDGE_ENTRIES = 5
+        private val UNUSUAL = BigDecimal("3")
+        private val clock = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm 'UTC'").withZone(ZoneOffset.UTC)
+
+        fun time(ms: Long): String = clock.format(Instant.ofEpochMilli(ms))
+
+        private fun number(lines: List<ChatEvidence>) = lines.mapIndexed { i, e -> e.copy(id = "E${i + 1}") }
+
+        private fun value(r: QxRoleResult, name: String): String? = r.evidence.firstOrNull { it.startsWith("$name=") }?.substringAfter('=')?.substringBefore(';')
+
+        private fun number(r: QxRoleResult, name: String): BigDecimal? = value(r, name)?.toBigDecimalOrNull()
+
+        private fun short(v: BigDecimal): String = v.round(MathContext(3, RoundingMode.HALF_UP)).stripTrailingZeros().toPlainString()
+
+        private fun percent(v: BigDecimal): String = short(v.movePointRight(2)) + " %"
+
+        private fun signed(v: Double): String = BigDecimal(v).let { (if (it.signum() > 0) "+" else "") + short(it) + " %" }
+
+        /** An evidence line of an engine for a person: times as UTC, long fractions rounded, rule names as words. */
+        internal fun readable(line: String): String = line
+            .replace(Regex("AtMs=(\\d{12,14})")) { " " + time(it.groupValues[1].toLong()) }
+            .replace(Regex("-?\\d+\\.\\d{6,}(?:E-?\\d+)?")) { it.value.toBigDecimal().round(MathContext(5, RoundingMode.HALF_UP)).stripTrailingZeros().toPlainString() }
+            .replace(Regex("\\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\\b")) { it.value.lowercase().replace('_', ' ') }
+            .replace(Regex("(?<=[a-zA-Z])=(?=\\S)"), " ")
+    }
+}

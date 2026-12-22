@@ -1,0 +1,308 @@
+package com.fot.feature.autonomous
+
+import android.content.Context
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import com.fot.core.p23.agent.knowledge.KnowledgeQuery
+import com.fot.core.p23.qx.QxDirectSession
+import com.fot.core.p23.qx.QxDiscoveryResult
+import com.fot.core.p23.qx.QxPreview
+import com.fot.core.p23.qx.QxSnapshotStudy
+import com.fot.core.p23.qx.chat.ChatAction
+import com.fot.core.p23.qx.chat.ChatActionKind
+import com.fot.core.p23.qx.chat.ChatAnswers
+import com.fot.core.p23.qx.chat.ChatIntent
+import com.fot.core.p23.qx.chat.ChatLanguage
+import com.fot.core.p23.qx.chat.ChatMessage
+import com.fot.core.p23.qx.chat.ChatPrompt
+import com.fot.core.p23.qx.chat.ChatRouter
+import com.fot.core.p23.qx.chat.ConversationStore
+import com.fot.core.p23.qx.chat.MasterAiSettings
+import com.fot.core.p23.qx.chat.MissionCommand
+import com.fot.core.p23.qx.mission.MissionBudget
+import com.fot.core.p23.qx.mission.ResearchGoal
+import com.fot.core.p23.qx.mission.ResearchMission
+import com.fot.core.security.QxCredentialVault
+import java.math.BigDecimal
+import java.util.concurrent.Executors
+
+/** The price of one AI answer. */
+sealed interface AiPrice {
+    /** [send] sends [exactText] once, after the consent of the owner. */
+    class Offer(val model: String, val provider: String, val atMostUsd: BigDecimal, val exactText: String, val send: () -> ChatPrompt.Result) : AiPrice
+    class None(val reason: String) : AiPrice
+}
+
+/** The AI provider that the owner chose. [price] gets a question and the limit of all costs in USD, and sends neither. */
+class AiConnection(val price: (ChatPrompt, String) -> AiPrice, val mission: MissionModel)
+
+/** The direct connection with the key and the record of costs of this phone. The cheapest endpoint that keeps no data is taken. */
+internal fun directConnection(context: Context): AiConnection {
+    val app = context.applicationContext
+    fun session() = QxDirectSession(qxBudgetLedger(app)) { QxCredentialVault(app).read() }
+    return AiConnection(
+        price = { question, limit ->
+            val session = session()
+            when (val p = session.preview(question, limit)) {
+                is QxPreview.Blocked -> AiPrice.None(p.reason)
+                is QxPreview.Ready -> p.choices.minBy { it.reservedUsd }.let { q -> AiPrice.Offer(q.model, q.provider, q.reservedUsd, q.prompt) { session.send(question, q, consent = true) } }
+            }
+        },
+        mission = { idea, limit ->
+            val session = session()
+            when (val p = session.preview(idea, limit)) {
+                is QxPreview.Blocked -> QxDiscoveryResult.Blocked(p.reason)
+                is QxPreview.Ready -> session.send(p.choices.minBy { it.reservedUsd }, consent = true)
+            }
+        },
+    )
+}
+
+/**
+ * The conversation with Master AI. FOT answers from its own calculations, its stored results and the
+ * state of the research. The AI model of the owner can explain the same evidence; it gets nothing else.
+ * Calls come from the main thread; the work runs on one background thread.
+ */
+class MasterAiChat internal constructor(private val controller: AutonomousController, private val store: ConversationStore, private val nowMs: () -> Long) {
+    /** An AI answer that waits for the consent of the owner. */
+    class Offer(val questionId: Long, val evidenceLines: Int, val price: AiPrice.Offer)
+
+    var messages: List<ChatMessage> by mutableStateOf(store.messages())
+        private set
+    var settings: MasterAiSettings by mutableStateOf(store.settings())
+        private set
+    var busy: Boolean by mutableStateOf(false)
+        private set
+    var offer: Offer? by mutableStateOf(null)
+        private set
+    /** A message about the conversation itself, such as a model that did not answer. */
+    var notice: String? by mutableStateOf(store.problem)
+        private set
+    /** Set by the screen, because the key and the cost record need the application. */
+    var connection: AiConnection? = null
+    /** Reads an answer aloud when the owner wants that. Set by the screen. */
+    internal var speak: ((String) -> Unit)? = null
+
+    private val worker by lazy { Executors.newSingleThreadExecutor { task -> Thread(task, "fot-chat").apply { isDaemon = true } } }
+
+    fun changeSettings(next: MasterAiSettings) {
+        settings = next
+        offer = null
+        worker.execute { store.saveSettings(next) }
+    }
+
+    fun clear() {
+        if (busy) return
+        messages = emptyList()
+        offer = null
+        notice = null
+        save()
+    }
+
+    fun send(text: String) {
+        val question = text.trim().take(ResearchGoal.MAX_TEXT)
+        if (question.isEmpty() || busy) return
+        offer = null
+        notice = null
+        val asked = add(ChatMessage(nextId(), nowMs(), fromOwner = true, text = question))
+        answer(asked)
+    }
+
+    private fun answer(asked: ChatMessage) {
+        val words = ChatAnswers(ChatLanguage.of(asked.text))
+        val known = controller.terminal.instruments.map { it.symbol }
+        when (val intent = ChatRouter.route(asked.text, known)) {
+            is ChatIntent.Help -> reply(asked, words.help())
+            is ChatIntent.Research -> if (intent.clear) startResearch(asked, asked.text) else reply(asked, words.researchQuestion(intent.goal))
+            is ChatIntent.Mission -> command(asked, words, intent.command)
+            is ChatIntent.OpenChart -> openChart(asked, words, intent.market)
+            is ChatIntent.Chart -> {
+                val terminal = controller.terminal
+                val shown = terminal.symbolOf(terminal.state.activePane())
+                val asks = intent.market
+                if (asks.symbols.isNotEmpty() && !asks.matches(shown)) reply(asked, words.otherMarket(shown, asks.market, openAction(words, asks)))
+                else readChart(asked, words, intent)
+            }
+            is ChatIntent.Knowledge -> work(asked) {
+                val vault = controller.p23Facade.knowledge
+                words.knowledge(vault.search(query(asked.text)), share = { vault.shareable(it).orEmpty() })
+            }
+        }
+    }
+
+    private fun readChart(asked: ChatMessage, words: ChatAnswers, intent: ChatIntent.Chart) {
+        // The bars are taken on the main thread, so a replay or a chart change cannot mix two series.
+        val request = controller.visibleChartRequest()
+        if (request.candles.isEmpty()) return reply(asked, words.noBars(shownChart()))
+        val query = query(asked.text)
+        work(asked) {
+            runCatching {
+                val vault = controller.p23Facade.knowledge
+                words.chart(QxSnapshotStudy.inspect(request), intent.topic, vault.search(query)) { vault.shareable(it).orEmpty() }
+            }.getOrElse { words.chartFailed() }
+        }
+    }
+
+    private fun query(text: String): KnowledgeQuery {
+        val terminal = controller.terminal
+        val pane = terminal.state.activePane()
+        return KnowledgeQuery(text = text, instrument = terminal.symbolOf(pane), assetClass = terminal.instrumentFor(pane).assetClass, timeframe = pane.timeframeLabel, limit = 5)
+    }
+
+    // ------------------------------------------------------------------ chart and research commands
+
+    private fun chartFor(goal: ResearchGoal): String? {
+        val terminal = controller.terminal
+        val pane = terminal.state.activePane()
+        if (goal.symbols.isEmpty() || goal.matches(terminal.symbolOf(pane))) return pane.instrumentId
+        // Candles of an exchange and datasets come before demo prices.
+        return terminal.instruments.filter { goal.matches(it.symbol) }.minByOrNull { if (it.demoOnly) 1 else 0 }?.id?.value
+    }
+
+    private fun openAction(words: ChatAnswers, goal: ResearchGoal): ChatAction? = chartFor(goal)?.let { id ->
+        ChatAction(ChatActionKind.OPEN_CHART, words.openLabel(controller.terminal.instruments.first { it.id.value == id }.symbol), "$id|${goal.timeframe?.label.orEmpty()}")
+    }
+
+    private fun openChart(asked: ChatMessage, words: ChatAnswers, goal: ResearchGoal) {
+        val id = chartFor(goal)
+        if (id == null) reply(asked, words.otherMarket(controller.terminal.symbolOf(controller.terminal.state.activePane()), goal.market, null))
+        else { show(id, goal.timeframe?.label.orEmpty()); reply(asked, words.opened(shownChart())) }
+    }
+
+    private fun show(instrumentId: String, timeframe: String) = controller.terminal.updateActivePane(instrumentId = instrumentId, timeframeLabel = timeframe.ifEmpty { null })
+
+    private fun shownChart(): String = controller.terminal.state.activePane().let { "${controller.terminal.symbolOf(it)} ${it.timeframeLabel}" }
+
+    fun act(message: ChatMessage, action: ChatAction) {
+        if (busy) return
+        val question = messages.firstOrNull { it.id == message.answers } ?: message
+        // An action is used once.
+        messages = messages.map { if (it.id == message.id) it.copy(actions = emptyList()) else it }
+        when (action.kind) {
+            ChatActionKind.START_RESEARCH -> startResearch(question, action.argument)
+            ChatActionKind.CANCEL_MISSION -> { controller.cancelMission(action.argument); save() }
+            ChatActionKind.OPEN_CHART -> { show(action.argument.substringBefore('|'), action.argument.substringAfter('|')); answer(question) }
+        }
+    }
+
+    /** The mission that the owner means: the one that runs, or the newest that is not finished. */
+    private fun openMission(): ResearchMission? = controller.mission?.takeIf { controller.missionRunning || !it.state.finished } ?: controller.missions.firstOrNull { !it.state.finished }
+
+    private fun command(asked: ChatMessage, words: ChatAnswers, command: MissionCommand) {
+        val running = controller.missionRunning
+        val m = openMission() ?: controller.missions.firstOrNull()?.takeIf { command == MissionCommand.STATUS }
+        when {
+            m == null -> reply(asked, words.noMission())
+            command == MissionCommand.STATUS -> reply(asked, words.mission(m, running))
+            command == MissionCommand.PAUSE && running -> { controller.pauseMission(); reply(asked, words.pausing(m)) }
+            command == MissionCommand.CONTINUE && !running -> { controller.continueMission(m.id, model()); reply(asked, words.continuing(m)) }
+            command == MissionCommand.CANCEL -> reply(asked, words.confirmCancel(m, running))
+            else -> reply(asked, words.mission(m, running))
+        }
+    }
+
+    private fun model(): MissionModel = connection?.mission ?: { _, _ -> QxDiscoveryResult.Blocked("The AI provider is not available.") }
+
+    private fun startResearch(asked: ChatMessage, instruction: String) {
+        val words = ChatAnswers(ChatLanguage.of(asked.text))
+        val running = controller.mission?.takeIf { controller.missionRunning }
+        if (running != null) return reply(asked, words.missionBusy(running))
+        val s = settings
+        // Without the standing consent of the owner no request is paid.
+        val proposals = if (s.mayAnswerAtOnce) s.proposals else 0
+        val budget = MissionBudget(s.rules, s.minutes, proposals, if (proposals > 0) s.limitUsd else "")
+        val refused = controller.createMission(instruction, budget, if (proposals > 0) s.model else "", "", model())
+        val started = controller.mission
+        reply(asked, if (refused != null || started == null) words.researchRefused(refused.orEmpty()) else words.researchStarted(started.goal, budget, started.id))
+    }
+
+    // ------------------------------------------------------------------ the AI model of the owner
+
+    /** True when the chosen model can explain [message], which FOT wrote. */
+    fun canAsk(message: ChatMessage): Boolean = !message.fromOwner && message.model.isEmpty() && settings.model.isNotEmpty() && message.evidence.any { it.share.isNotBlank() } &&
+        messages.none { it.answers == message.answers && it.model.isNotEmpty() }
+
+    /** Asks for the price of an AI answer. It is sent when the owner agrees, or at once when the owner agreed in Settings. */
+    fun askModel(message: ChatMessage) {
+        val question = messages.firstOrNull { it.id == message.answers } ?: return
+        val connection = connection ?: return
+        val s = settings
+        if (busy || !canAsk(message)) return
+        val prompt = ChatPrompt.of(s.model, question.text, message) ?: return
+        offer = null
+        notice = null
+        busy = true
+        worker.execute {
+            when (val price = runCatching { connection.price(prompt, s.limitUsd) }.getOrElse { AiPrice.None("The AI provider cannot be reached.") }) {
+                is AiPrice.None -> controller.publish { busy = false; notice = price.reason }
+                is AiPrice.Offer -> {
+                    val waiting = Offer(question.id, prompt.evidence.size, price)
+                    if (s.mayAnswerAtOnce) deliver(waiting) else controller.publish { busy = false; offer = waiting }
+                }
+            }
+        }
+    }
+
+    /** The owner agreed to one request with the price of [offer]. */
+    fun sendOffer() {
+        val agreed = offer ?: return
+        if (busy) return
+        offer = null
+        busy = true
+        worker.execute { deliver(agreed) }
+    }
+
+    fun dropOffer() { offer = null }
+
+    private fun deliver(o: Offer) {
+        val result = runCatching(o.price.send).getOrElse { ChatPrompt.Result.Blocked("The request stopped. Check the record of costs.") }
+        controller.publish {
+            busy = false
+            when (result) {
+                is ChatPrompt.Result.Blocked -> notice = result.reason
+                is ChatPrompt.Result.Answered -> {
+                    read(add(ChatMessage(nextId(), nowMs(), fromOwner = false, text = result.text, answers = o.questionId, evidence = result.cited, warnings = result.warnings, model = o.price.model)))
+                }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ messages
+
+    private fun work(asked: ChatMessage, make: () -> ChatAnswers.Draft) {
+        busy = true
+        worker.execute {
+            val draft = runCatching(make)
+            controller.publish {
+                busy = false
+                draft.onSuccess { d ->
+                    val m = write(asked, d)
+                    // With the consent of the owner the model answers too, and only its answer is read aloud.
+                    if (settings.mayAnswerAtOnce && canAsk(m)) askModel(m) else read(m)
+                }
+                    .onFailure { notice = "The answer could not be made: ${it.message ?: it.javaClass.simpleName}" }
+            }
+        }
+    }
+
+    private fun reply(asked: ChatMessage, d: ChatAnswers.Draft) = read(write(asked, d))
+
+    private fun read(m: ChatMessage) { if (settings.readAloud) speak?.invoke(m.text) }
+
+    private fun write(asked: ChatMessage, d: ChatAnswers.Draft): ChatMessage =
+        add(ChatMessage(nextId(), nowMs(), fromOwner = false, text = d.text, answers = asked.id, source = d.source, evidence = d.evidence, warnings = d.warnings, actions = d.actions, missionId = d.missionId))
+
+    private fun nextId() = (messages.lastOrNull()?.id ?: 0L) + 1
+
+    private fun add(m: ChatMessage): ChatMessage {
+        messages = (messages + m).takeLast(ConversationStore.MAX_MESSAGES)
+        save()
+        return m
+    }
+
+    private fun save() {
+        val all = messages
+        worker.execute { store.saveMessages(all); store.problem?.let { p -> controller.publish { notice = p } } }
+    }
+}

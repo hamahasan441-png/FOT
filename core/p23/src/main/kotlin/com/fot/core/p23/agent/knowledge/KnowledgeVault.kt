@@ -235,20 +235,21 @@ class KnowledgeVault(
         val lines = ArrayList<String>()
         val refs = ArrayList<String>()
         for (hit in search(query.copy(limit = 30)).hits) {
-            val line = when (hit.origin) {
-                KnowledgeOrigin.IMPORTED -> continue
-                KnowledgeOrigin.BUILT_IN -> "- ${hit.title}: ${hit.text} ${(listOf(hit.limits) + hit.warnings).filter { it.isNotBlank() }.joinToString(" ")}".trim()
-                KnowledgeOrigin.OWN_RESEARCH -> {
-                    val e = memory.findById(hit.ref.removePrefix("claim:")) ?: continue
-                    if (hit.warnings.any { it.startsWith("Synthetic") } || e.strategyVersion.isBlank()) continue
-                    "- Own result: ${e.strategyVersion.take(80)} on ${e.symbol} ${e.timeframe}: ${e.category.label.lowercase()}, ${hit.evidence.lowercase()}"
-                }
-            }
+            val line = "- " + (shareable(hit) ?: continue)
             if (lines.sumOf { it.length + 1 } + line.length > maxChars) continue
             lines += line
             refs += hit.ref
         }
         return KnowledgeBrief(lines.joinToString("\n"), refs)
+    }
+
+    /** What of [hit] may be sent to an AI provider, or null. */
+    fun shareable(hit: KnowledgeHit): String? = when (hit.origin) {
+        KnowledgeOrigin.IMPORTED -> null
+        KnowledgeOrigin.BUILT_IN -> "${hit.title}: ${hit.text} ${(listOf(hit.limits) + hit.warnings).filter { it.isNotBlank() }.joinToString(" ")}".trim()
+        KnowledgeOrigin.OWN_RESEARCH -> memory.findById(hit.ref.removePrefix("claim:"))
+            ?.takeIf { e -> hit.warnings.none { it.startsWith("Synthetic") } && e.strategyVersion.isNotBlank() }
+            ?.let { e -> "Own result: ${e.strategyVersion.take(80)} on ${e.symbol} ${e.timeframe}: ${e.category.label.lowercase()}, ${hit.evidence.lowercase()}" }
     }
 
     companion object {

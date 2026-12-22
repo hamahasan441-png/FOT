@@ -31,9 +31,7 @@ import com.fot.core.designsystem.components.FotTone
 import com.fot.core.designsystem.components.color
 import com.fot.core.designsystem.theme.FotTheme
 import com.fot.core.p23.qx.QxDirectIdea
-import com.fot.core.p23.qx.QxDirectSession
 import com.fot.core.p23.qx.QxDiscoveryResult
-import com.fot.core.p23.qx.QxPreview
 import com.fot.core.p23.qx.mission.CandidateState
 import com.fot.core.p23.qx.mission.HoldoutOutcome
 import com.fot.core.p23.qx.mission.MissionBudget
@@ -43,12 +41,11 @@ import com.fot.core.p23.qx.mission.MissionState
 import com.fot.core.p23.qx.mission.MissionStep
 import com.fot.core.p23.qx.mission.ResearchGoal
 import com.fot.core.p23.qx.mission.ResearchMission
-import com.fot.core.security.QxCredentialVault
 import java.math.BigDecimal
 import java.util.Locale
 
 /** One AI proposal over the direct connection. [cap] is the limit that the owner accepted for the mission. */
-internal typealias MissionModel = (idea: QxDirectIdea, cap: String) -> QxDiscoveryResult
+typealias MissionModel = (idea: QxDirectIdea, cap: String) -> QxDiscoveryResult
 
 /**
  * One sentence starts the whole research. The work goes on when the owner leaves this screen, and a
@@ -58,13 +55,7 @@ internal typealias MissionModel = (idea: QxDirectIdea, cap: String) -> QxDiscove
 internal fun MissionPanel(controller: AutonomousController) {
     val space = FotTheme.tokens.space
     val context = LocalContext.current.applicationContext
-    val ask: MissionModel = { idea, cap ->
-        val session = QxDirectSession(qxBudgetLedger(context)) { QxCredentialVault(context).read() }
-        when (val offer = session.preview(idea, cap)) {
-            is QxPreview.Blocked -> QxDiscoveryResult.Blocked(offer.reason)
-            is QxPreview.Ready -> session.send(offer.choices.minBy { it.reservedUsd }, consent = true)
-        }
-    }
+    val ask = remember(context) { directConnection(context).mission }
     LaunchedEffect(Unit) { controller.loadMissions() }
     FotPanelSection(title = "Research mission", style = FotPanelStyle.CARD, testTag = "mission_panel",
         subtitle = "Write what to find out. FOT looks for the data, studies it, tests rules and keeps the last part of the data for one final test.") {
@@ -90,7 +81,7 @@ private fun NewMission(controller: AutonomousController, ask: MissionModel) {
     var rules by remember { mutableIntStateOf(6) }
     var minutes by remember { mutableIntStateOf(60) }
     var proposals by remember { mutableIntStateOf(0) }
-    var model by remember { mutableStateOf("") }
+    var model by remember { mutableStateOf(controller.chat.settings.model) }
     var usd by remember { mutableStateOf("") }
     var consent by remember { mutableStateOf(false) }
     var chosenData by remember { mutableStateOf(false) }

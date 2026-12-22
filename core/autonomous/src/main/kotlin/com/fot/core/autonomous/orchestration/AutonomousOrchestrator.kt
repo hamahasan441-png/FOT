@@ -524,9 +524,9 @@ class AutonomousOrchestrator(
             defaultTemplateId = templateOs.repository.defaultTemplateId,
             aiRoleOutputs = latestRoleOutputs.map { "${it.role.title}: ${it.status}${it.errorCode?.let { c -> " ($c)" } ?: ""} - ${it.summary.take(120)}" },
             systemStatus = mapOf(
-                "External AI provider" to aiEngine.externalProviderStatus,
+                "AI model in the deterministic roles" to aiEngine.externalProviderStatus,
                 "Deterministic AI roles" to "${AiRole.entries.size} bounded roles (${aiEngine.engineStatus})",
-                "Live market data" to "NOT CONFIGURED",
+                "Live market data" to "NOT CONFIGURED for the research cycle, which works on the bars it is given",
                 "Order flow / macro data" to "NOT CONFIGURED",
                 "Brokerage / real-money execution" to "DISABLED BY DESIGN - simulated paper only",
                 "D13 decisions" to "All 20 decisions remain UNDECIDED",
@@ -537,7 +537,7 @@ class AutonomousOrchestrator(
             ),
             latestCycleOutcome = latestCycleOutcome?.let { "${it.cycleId}: ${it.outcome} - ${it.outcomeReason.take(200)}" },
             limitations = (warnings + listOf(
-                "Synthetic research only. No live market data, external AI provider, brokerage order routing or real-money trading exists.",
+                "Research and simulated trading only. No brokerage order routing or real-money trading exists.",
                 "A strategy is never promoted automatically; awaiting-human-approval versions stay PAPER_FORWARD_TESTED until a human records approval and promotion confirmation.",
                 "ICT/SMC observations are rule-based subjective interpretations, not market facts.",
             )).distinct(),

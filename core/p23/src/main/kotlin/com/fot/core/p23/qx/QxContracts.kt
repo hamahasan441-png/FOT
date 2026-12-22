@@ -10,7 +10,11 @@ import kotlinx.serialization.Serializable
 
 /** Source declaration, not provider authentication or a licence attestation. */
 @Serializable
-enum class QxSourceKind { DECLARED_HISTORICAL, SYNTHETIC_DEMO, UNVERIFIED_LIVE }
+enum class QxSourceKind {
+    DECLARED_HISTORICAL, SYNTHETIC_DEMO, UNVERIFIED_LIVE,
+    /** Finished candles that FOT itself requested from the public API of the exchange. */
+    EXCHANGE_CLOSED_BARS,
+}
 
 @Serializable
 enum class QxRoleStatus { AVAILABLE, DEGRADED, UNAVAILABLE, BLOCKED, NOT_WIRED }

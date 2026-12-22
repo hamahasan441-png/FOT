@@ -40,7 +40,7 @@ internal fun QxFrozenResearchPanel(controller: AutonomousController, factorTest:
     var cancellation by remember { mutableStateOf<OptimizationCancellation?>(null) }
     DisposableEffect(Unit) { onDispose { cancellation?.cancel() } }
     val selected = controller.selectedDataset as? DatasetSource.Catalog
-    var model by remember { mutableStateOf("") }
+    var model by remember { mutableStateOf(controller.chat.settings.model) }
     var goal by remember { mutableStateOf("") }
     var publicCatalog by remember { mutableStateOf<QxPublicCatalogSnapshot?>(null) }
     var catalogFilter by remember { mutableStateOf("") }

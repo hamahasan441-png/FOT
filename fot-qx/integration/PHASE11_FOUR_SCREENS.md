@@ -48,4 +48,4 @@ No screenshots were made, at the wish of the owner. The app was not run on a dev
 ## Limits
 
 - Some chart panels (order book, watchlist prices) still use example data and say so.
-- The Command Center has no text or voice conversation yet.
+- The conversation with Master AI is described in `PHASE11_MASTER_AI_CONVERSATION.md`.

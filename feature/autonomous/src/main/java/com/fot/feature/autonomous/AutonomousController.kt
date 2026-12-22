@@ -462,7 +462,7 @@ class AutonomousController(
      * synchronously. Calls made from a background worker post to the main looper so Compose state is
      * never mutated directly by a worker thread. In plain JVM tests without a Looper, apply directly.
      */
-    private fun publish(block: () -> Unit) {
+    internal fun publish(block: () -> Unit) {
         val isMain = runCatching { Looper.myLooper() == Looper.getMainLooper() }.getOrDefault(true)
         val handler = mainHandler
         if (isMain || handler == null) block() else handler.post(block)
@@ -517,6 +517,31 @@ class AutonomousController(
         val visible = terminal.candlesFor(terminal.state.activePaneIndex, pane)
         return if (visible.size == snapshot.candles.size) base else base.copy(candles = visible)
     }
+
+    /** The visible bars of the chart, or of its replay, for the QX analysis. */
+    internal fun visibleChartRequest(): com.fot.core.p23.qx.QxAnalysisRequest {
+        val pane = terminal.state.activePane()
+        val series = activeSeries()
+        val bars = series.candles.takeLast(com.fot.core.p23.qx.QxAnalysisEngine.MAX_VISIBLE_BARS).toList()
+        val step = series.timeframe.minutes * 60_000L
+        val open = bars.lastOrNull()?.openTimeEpochMs ?: 0L
+        val cutoff = if (open in 1L..(Long.MAX_VALUE - step)) open + step else 0L
+        val (venue, kind, licence) = when {
+            series.isSynthetic -> Triple("demo", com.fot.core.p23.qx.QxSourceKind.SYNTHETIC_DEMO, "SYNTHETIC")
+            terminal.isDataset(pane) -> Triple("imported dataset", com.fot.core.p23.qx.QxSourceKind.DECLARED_HISTORICAL, "DECLARED")
+            // The feed of FOT keeps finished candles only.
+            terminal.isLive(pane) -> Triple("Binance Spot", com.fot.core.p23.qx.QxSourceKind.EXCHANGE_CLOSED_BARS, "PUBLIC MARKET DATA")
+            else -> Triple("unverified chart", com.fot.core.p23.qx.QxSourceKind.UNVERIFIED_LIVE, "UNKNOWN")
+        }
+        return com.fot.core.p23.qx.QxAnalysisRequest(
+            runId = "qx-preview-${series.symbol}-${series.timeframe.name}-$cutoff", symbol = series.symbol, timeframe = series.timeframe, asOfMs = cutoff,
+            source = com.fot.core.p23.qx.QxSource(sourceId = series.feedId, venue = venue, kind = kind, licenceLabel = licence),
+            candles = bars, extendedMarketEvidence = true,
+        )
+    }
+
+    /** The conversation with Master AI. */
+    val chat: MasterAiChat by lazy { MasterAiChat(this, com.fot.core.p23.qx.chat.ConversationStore(if (persist) dir else null, nowMs), nowMs) }
 
     /** What the bars of the chart are and where they come from. */
     private fun chartProvenance(series: MarketSeries): DatasetProvenance =
@@ -2177,7 +2202,13 @@ class AutonomousController(
         publish { message = msg; revision++ }
     }
 
-    fun commandCenter(): CommandCenterSnapshot = orchestrator.commandCenterSnapshot(activeSeries(), nowMs())
+    fun commandCenter(): CommandCenterSnapshot = orchestrator.commandCenterSnapshot(activeSeries(), nowMs()).let { s ->
+        val live = terminal.liveSettings
+        s.copy(systemStatus = s.systemStatus + mapOf(
+            "Live market data" to if (live.active) "Finished candles of Binance Spot, ${live.instruments.size} instruments" else "Off",
+            "AI model of Master AI" to chat.settings.model.ifEmpty { "None chosen" }.let { if (chat.settings.mayAnswerAtOnce) "$it, up to USD ${chat.settings.limitUsd}" else it },
+        ))
+    }
 
     fun loadWarnings(): List<String> = listOfNotNull(
         experimentStore.lastLoadWarning,

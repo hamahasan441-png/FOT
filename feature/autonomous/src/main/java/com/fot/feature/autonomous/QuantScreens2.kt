@@ -540,6 +540,7 @@ internal fun SettingsDestination(controller: AutonomousController, runAction: ((
     val engine = controller.paperEngine
 
     QxDirectSettings()
+    MasterAiSettingsSection(controller.chat)
     GatewaySection(controller, runAction)
     PaperEnablementSection(controller, runAction)
     FotPanelSection( style = FotPanelStyle.CARD,

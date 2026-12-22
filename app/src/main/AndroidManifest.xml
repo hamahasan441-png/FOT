@@ -5,6 +5,13 @@
     <!-- Only permission required by the Phase 2 foundation. No location, SMS, contacts or notifications. -->
     <uses-permission android:name="android.permission.INTERNET" />
 
+    <!-- Android 11 hides the speech service of the phone unless the app names it. Reading aloud needs no permission. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+    </queries>
+
     <application
         android:name=".FotApplication"
         android:allowBackup="true"

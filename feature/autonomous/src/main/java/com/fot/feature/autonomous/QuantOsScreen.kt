@@ -117,7 +117,10 @@ fun QuantOsScreen(
                 .testTag("quant_content_${section.tag}"),
         ) {
             when (section) {
-                QuantDestination.AI_INTELLIGENCE -> AiIntelligenceDestination(controller, runAction)
+                QuantDestination.AI_INTELLIGENCE -> {
+                    MasterAiPanel(controller, onOpenChart, onSelectSection)
+                    AiIntelligenceDestination(controller, runAction)
+                }
                 QuantDestination.SPECIALISTS -> SpecialistsDestination(controller)
                 QuantDestination.RISK -> RiskDestination(controller)
                 QuantDestination.DISCOVERY -> DiscoveryDestination(controller, runAction)
