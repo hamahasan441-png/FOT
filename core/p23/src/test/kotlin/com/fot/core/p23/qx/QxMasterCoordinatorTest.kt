@@ -1,6 +1,8 @@
 package com.fot.core.p23.qx
 
 import com.fot.core.model.Candle
+import com.fot.core.p23.quant.factor.FactorLibrary
+import com.fot.core.p23.quant.factor.FactorPanels
 import com.fot.core.model.Timeframe
 import org.junit.Assert.*
 import org.junit.Test
@@ -87,14 +89,15 @@ class QxMasterCoordinatorTest {
         val upExpected = listOf(0.29999999999997, 0.59999999999994, 0.4999999999999167,
             0.09999999999999, 0.16666666666663887, 0.19999999999998, 0.33333333333327775,
             0.39999999999996, 0.6666666666665555)
-        for ((i, factor) in QxBarFactor.entries.withIndex()) {
-            assertEquals(downExpected[i], factor.value(down)!!, 1e-14)
-            assertEquals(upExpected[i], factor.value(up)!!, 1e-14)
+        fun value(name: String, bar: Candle) = FactorPanels.last("qlib158_$name", listOf(bar))
+        for ((i, name) in listOf("kmid", "klen", "kmid2", "kup", "kup2", "klow", "klow2", "ksft", "ksft2").withIndex()) {
+            assertEquals(downExpected[i], value(name, down)!!, 1e-14)
+            assertEquals(upExpected[i], value(name, up)!!, 1e-14)
         }
         val flat = Candle(start, 5.0, 5.0, 5.0, 5.0, 0.0)
-        assertNull(QxBarFactor.KLOW2.value(flat))
-        assertEquals(0.0, QxBarFactor.KLOW.value(flat)!!, 0.0)
-        assertNull(QxBarFactor.KMID.value(flat.copy(open = 0.0)))
+        assertNull(value("klow2", flat))
+        assertEquals(0.0, value("klow", flat)!!, 0.0)
+        assertNull(value("kmid", flat.copy(open = 0.0)))
     }
 
     @Test fun everyPriceCalculatorMatchesThePinnedUpstreamAcrossWarmupsAndTies() {
@@ -108,13 +111,13 @@ class QxMasterCoordinatorTest {
         for (row in rows.drop(1)) {
             val (id, count, expected) = row.split('\t')
             checked += id
-            val got = QxPriceFactors.value(id, bars.take(count.toInt()))
+            val got = FactorPanels.last(id, bars.take(count.toInt()), tradedVolume = false)
             if (expected == "undefined") assertNull(row, got)
             else assertEquals(row, expected.toDouble(), got!!, 1e-9)
         }
-        assertEquals(QxPriceFactors.ids, checked)
+        assertEquals(FactorLibrary.all().filter { it.family == "qlib158" && it.needs.isEmpty() }.map { it.id }.toSet(), checked)
         assertEquals(114, checked.size)
-        assertNull(QxPriceFactors.value("qlib158_vma5", bars))
+        assertThrows(IllegalArgumentException::class.java) { FactorPanels.last("qlib158_vma5", bars, tradedVolume = false) }
     }
 
     @Test fun forwardRankStudyUsesClosedIntervalsAndAverageRanksForTies() {

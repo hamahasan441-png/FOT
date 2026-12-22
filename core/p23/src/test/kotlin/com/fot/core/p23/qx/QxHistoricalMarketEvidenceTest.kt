@@ -6,6 +6,7 @@ import com.fot.core.autonomous.execution.DatasetSource
 import com.fot.core.autonomous.execution.MarketSeries
 import com.fot.core.autonomous.execution.ResolvedDataset
 import com.fot.core.model.Candle
+import com.fot.core.p23.quant.factor.FactorPanels
 import com.fot.core.model.Timeframe
 import com.fot.core.p23.marketdata.catalog.DatasetVolumeSemantics
 import org.junit.Assert.*
@@ -57,7 +58,7 @@ class QxHistoricalMarketEvidenceTest {
             assertEquals(140, study.bars.size)
             val id = "qlib158_vma5"
             if (kind == DatasetVolumeSemantics.EXCHANGE) {
-                assertEquals(QxVolumeFactors.value(id, bars.take(140)), study.factorValue(id))
+                assertEquals(FactorPanels.last(id, bars.take(140)), study.factorValue(id))
                 assertNotNull(study.factorValue(id))
                 assertTrue(QxFactorStudy.evaluate(id, study).pairs >= 20)
             } else {
