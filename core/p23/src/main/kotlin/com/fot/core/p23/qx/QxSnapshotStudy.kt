@@ -40,16 +40,36 @@ data class QxForwardMean(val bars: Int, val samples: Int, val percent: Double?)
 data class QxSweepStudy(val events: List<QxSweepEvent>, val outcomes: List<QxForwardMean>)
 
 /** One master review and exactly its closed candle prefix. No external provider or reserved future data. */
-class QxSnapshotStudy private constructor(val review: QxMasterReview, val bars: List<Candle>) {
+class QxSnapshotStudy private constructor(val review: QxMasterReview, val bars: List<Candle>, val hasExchangeVolume: Boolean) {
     companion object {
-        fun inspect(request: QxAnalysisRequest): QxSnapshotStudy {
+        val factorIds = QxPriceFactors.ids + QxVolumeFactors.ids
+
+        fun inspect(request: QxAnalysisRequest): QxSnapshotStudy = inspect(request, false)
+
+        fun inspect(input: QxDatasetInput.Ready): QxSnapshotStudy = inspect(input.request, input.hasExchangeVolume)
+
+        private fun inspect(request: QxAnalysisRequest, exchange: Boolean): QxSnapshotStudy {
             val review = QxMasterCoordinator.analyze(request)
             val bars = if (review.state == QxMasterAuditState.CONSISTENT) {
                 val lastOpen = request.asOfMs - request.timeframe.minutes * 60_000L
                 request.candles.filter { it.openTimeEpochMs <= lastOpen }
             } else emptyList()
-            return QxSnapshotStudy(review, bars)
+            return QxSnapshotStudy(review, bars, exchange && bars.isNotEmpty() && request.source.volumeAvailable &&
+                request.source.kind == QxSourceKind.DECLARED_HISTORICAL)
         }
+    }
+
+    fun factorBlockReason(id: String): String? = when {
+        id !in factorIds -> "Catalog entry. Android evaluation unavailable for this factor."
+        bars.isEmpty() -> "A reviewed closed-bar snapshot is required."
+        id in QxVolumeFactors.ids && !hasExchangeVolume -> "Requires a historical catalog dataset declared to have exchange-reported volume."
+        else -> null
+    }
+
+    fun factorValue(id: String, endIndex: Int = bars.lastIndex): Double? {
+        if (endIndex !in bars.indices || factorBlockReason(id) != null) return null
+        val prefix = bars.subList(0, endIndex + 1)
+        return if (id in QxVolumeFactors.ids) QxVolumeFactors.value(id, prefix) else QxPriceFactors.value(id, prefix)
     }
 
     /** Latest confirmed 2-left/2-right swing low before each event bar, within the observer's

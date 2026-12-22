@@ -1,5 +1,6 @@
 package com.fot.core.p23.qx
 
+import com.fot.core.p23.marketdata.catalog.DatasetVolumeSemantics
 import com.fot.core.autonomous.data.DatasetFingerprint
 import com.fot.core.autonomous.execution.DatasetProvenance
 import com.fot.core.autonomous.execution.DatasetSource
@@ -8,7 +9,7 @@ import com.fot.core.autonomous.execution.ResolvedDataset
 /** A typed, bounded research input. The original catalog data is never rewritten or repaired. */
 sealed interface QxDatasetInput {
     data class Ready(val request: QxAnalysisRequest, val parentFingerprint: String,
-                     val parentBars: Int, val analysedBars: Int) : QxDatasetInput
+                     val parentBars: Int, val analysedBars: Int, val hasExchangeVolume: Boolean = false) : QxDatasetInput
     data class Unavailable(val reason: String) : QxDatasetInput
 }
 
@@ -68,6 +69,7 @@ object QxHistoricalInput {
                 candles = window, expectedVisibleFingerprint = fingerprint, extendedMarketEvidence = true,
             ),
             provenance.fingerprint, series.candles.size, window.size,
+            series.volumeAvailable && series.volumeSemantics == DatasetVolumeSemantics.EXCHANGE.label,
         )
     }
 }

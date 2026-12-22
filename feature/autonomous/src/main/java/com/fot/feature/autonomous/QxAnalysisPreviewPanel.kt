@@ -133,7 +133,7 @@ internal fun QxAnalysisPreviewPanel(controller: AutonomousController) {
                                 is QxDatasetInput.Ready -> {
                                     parentInfo = "Parent fp " + prepared.parentFingerprint.take(20) +
                                         " · " + prepared.analysedBars + " / " + prepared.parentBars + " bars"
-                                    snapshot = withContext(Dispatchers.Default) { QxSnapshotStudy.inspect(prepared.request) }
+                                    snapshot = withContext(Dispatchers.Default) { QxSnapshotStudy.inspect(prepared) }
                                 }
                             }
                         } catch (cancelled: CancellationException) {

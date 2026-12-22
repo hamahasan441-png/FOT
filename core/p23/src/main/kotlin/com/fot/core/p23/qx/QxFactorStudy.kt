@@ -12,9 +12,8 @@ object QxFactorStudy {
     private const val MAX_PAIRS = 256
 
     fun evaluate(id: String, snapshot: QxSnapshotStudy): Result {
-        if (id !in QxPriceFactors.ids) return Result(0, null, "This factor has no Android calculator.")
+        snapshot.factorBlockReason(id)?.let { return Result(0, null, it) }
         val bars = snapshot.bars
-        if (bars.isEmpty()) return Result(0, null, "A reviewed closed-bar snapshot is required.")
         val scores = ArrayList<Double>()
         val returns = ArrayList<Double>()
         // Keep the stride aligned to the snapshot start as more bars become visible.
@@ -22,7 +21,7 @@ object QxFactorStudy {
         if (last >= 0) {
             val first = ((last / HORIZON - MAX_PAIRS + 1).coerceAtLeast(0)) * HORIZON
             for (i in first..last step HORIZON) {
-                val score = QxPriceFactors.value(id, bars.subList(0, i + 1)) ?: continue
+                val score = snapshot.factorValue(id, i) ?: continue
                 val close = bars[i].close
                 if (close <= 0.0) continue
                 val forward = bars[i + HORIZON].close / close - 1.0

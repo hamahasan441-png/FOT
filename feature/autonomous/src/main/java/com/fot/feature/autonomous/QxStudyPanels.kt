@@ -13,7 +13,6 @@ import androidx.compose.ui.unit.dp
 import com.fot.core.designsystem.components.*
 import com.fot.core.designsystem.theme.FotTheme
 import com.fot.core.p23.qx.QxFactorStudy
-import com.fot.core.p23.qx.QxPriceFactors
 import com.fot.core.p23.qx.QxBarFactor
 import com.fot.core.p23.qx.QxSnapshotStudy
 import kotlinx.coroutines.CancellationException
@@ -68,7 +67,7 @@ internal fun QxFactorLibrary(study: QxSnapshotStudy?) {
     var localOnly by remember { mutableStateOf(true) }
     var page by remember { mutableIntStateOf(0) }
     var chosen by remember { mutableStateOf("qlib158_klow") }
-    val local = QxPriceFactors.ids
+    val local = QxSnapshotStudy.factorIds
     val matches = remember(catalog, query, localOnly) {
         catalog.filter { (!localOnly || it.id in local) && (it.id.contains(query.trim(), true) ||
             it.family.contains(query.trim(), true) || it.themes.contains(query.trim(), true)) }
@@ -90,14 +89,15 @@ internal fun QxFactorLibrary(study: QxSnapshotStudy?) {
         .filter { it.isNotBlank() }.joinToString(", "), mono = false)
     FotKeyValueRow("Upstream scope", "${selected.frequency} · ${selected.markets} · warm-up ${selected.warmup} bars", mono = false)
     val supported = selected.id in local
-    val bar = study?.bars?.lastOrNull()
+    val blocked = study?.factorBlockReason(selected.id)
     when {
         !supported -> FotNotice("Catalog entry. Android evaluation unavailable for this factor.", tone = colors.info)
-        bar == null || study == null -> FotNotice("Analyze a chart or catalog dataset to compute this factor.", tone = colors.info)
+        study == null -> FotNotice("Analyze a chart or catalog dataset to compute this factor.", tone = colors.info)
+        blocked != null -> FotNotice(blocked, tone = colors.info)
         else -> {
             val report = study.review.report
             FotKeyValueRow("Last closed bar · ${report.symbol} ${report.timeframe.label}",
-                QxPriceFactors.value(selected.id, study.bars)?.let(::number) ?: "Undefined or insufficient history")
+                study.factorValue(selected.id)?.let(::number) ?: "Undefined or insufficient history")
             FotKeyValueRow("Source / close UTC ms", "${report.source.kind.name} / ${report.lastClosedAtMs}", mono = false)
             FotNotice("Single-instrument measurement on the selected timeframe. Upstream daily equity benchmarks do not transfer to this chart.", tone = colors.info)
             var evaluate by remember(study, selected.id) { mutableStateOf(false) }
