@@ -38,7 +38,6 @@ import com.fot.core.designsystem.components.FotToastHost
 import com.fot.core.designsystem.components.FotToastQueue
 import com.fot.core.designsystem.components.FotTone
 import com.fot.core.model.FotDestinations
-import com.fot.core.model.layout.LayoutStore
 import com.fot.core.model.command.FotCommand
 import com.fot.core.model.command.FotCommandAction
 import com.fot.core.model.command.FotCommandCatalog
@@ -61,8 +60,7 @@ import com.fot.core.designsystem.theme.FotTheme
 import com.fot.core.fixtures.SyntheticFixtures
 import com.fot.core.model.Instrument
 import com.fot.core.model.Timeframe
-import com.fot.feature.autonomous.AutonomousController
-import com.fot.feature.autonomous.InstitutionalTerminalController
+import com.fot.feature.autonomous.directConnection
 import com.fot.feature.autonomous.QuantDestination
 import com.fot.feature.autonomous.UnifiedTerminalScreen
 import com.fot.feature.autonomous.UnifiedTerminalWorkspace
@@ -72,7 +70,6 @@ import com.fot.feature.settings.PreferencesSections
 import com.fot.feature.workspace.terminal.ChartTemplatesScreen
 import com.fot.feature.workspace.terminal.ChartTerminalScreen
 import com.fot.feature.workspace.terminal.StrategyBuilderScreen
-import com.fot.feature.workspace.terminal.TerminalController
 import java.io.File
 
 private const val TERMINAL_ROUTE = "terminal"
@@ -127,26 +124,20 @@ fun FotApp(
         val prefs = uiState.preferences
 
         val appContext = LocalContext.current.applicationContext
-        // V5 N05: the one layout store (files/fot/layout/layout_store.json), shared by the shell and both terminals.
-        val layoutStore = remember { LayoutStore.shared(LayoutStore.fileIn(File(appContext.filesDir, "fot"))) }
-        // P2.1 chart-first controller: templates and drawings persist under files/fot/; the session in the layout store.
-        val terminalController = remember {
-            TerminalController(
-                filesDir = File(appContext.filesDir, "fot"),
-                layoutStore = layoutStore,
-                initialInstrument = SyntheticFixtures.instruments.firstOrNull { it.id.value == prefs.defaultInstrumentId } ?: SyntheticFixtures.defaultInstrument,
-                initialTimeframe = Timeframe.entries.firstOrNull { it.label == prefs.defaultTimeframe } ?: Timeframe.H1,
+        val controllers = remember {
+            FotControllers.shared(
+                appContext,
+                instrument = SyntheticFixtures.instruments.firstOrNull { it.id.value == prefs.defaultInstrumentId } ?: SyntheticFixtures.defaultInstrument,
+                timeframe = Timeframe.entries.firstOrNull { it.label == prefs.defaultTimeframe } ?: Timeframe.H1,
             )
         }
-
-        // P2.2 Quant OS controller: autonomous stores persist under files/fot/p2.2/.
-        val autonomousController = remember {
-            AutonomousController(filesDir = File(appContext.filesDir, "fot"), terminal = terminalController)
-        }
-        // P2.3.1 institutional terminal preferences persist in their own p2_3_1 file.
-        val institutionalController = remember {
-            InstitutionalTerminalController(filesDir = File(appContext.filesDir, "fot"), terminal = terminalController, layoutStore = layoutStore)
-        }
+        // V5 N05: the one layout store (files/fot/layout/layout_store.json), shared by the shell and both terminals.
+        val layoutStore = controllers.layoutStore
+        val terminalController = controllers.terminal
+        val autonomousController = controllers.autonomous
+        val institutionalController = controllers.institutional
+        // A mission that the owner did not stop goes on when the app opens again.
+        LaunchedEffect(autonomousController) { autonomousController.resumeMissionLater(directConnection(appContext).mission) }
 
         // V5 N04: command palette, shortcuts sheet and recents (bounded to 20, files/fot/command_recents.txt).
         val commandCenter = remember { CommandCenter(File(appContext.filesDir, "fot/command_recents.txt")) }

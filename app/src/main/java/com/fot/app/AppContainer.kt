@@ -183,7 +183,7 @@ class DefaultAppContainer(context: Context, private val clock: FotClock = System
         if (!backgroundStarted.compareAndSet(false, true)) return
         applicationScope.launch {
             runCatching {
-                outboxScheduler.schedulePeriodic()
+                outboxScheduler.stopPeriodic()
                 val identity = (identityState as? InstallIdentityUiState.Ready)?.let { identityManager.currentIdentity() }
                 if (identity != null) {
                     val payload = """{"installId":"${identity.installId}","appVersion":"${FotAppInfo.VERSION_NAME}","nonce":"local-mock-registration"}"""

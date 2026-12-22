@@ -22,6 +22,7 @@ import com.fot.core.p23.qx.chat.ConversationStore
 import com.fot.core.p23.qx.chat.MasterAiSettings
 import com.fot.core.p23.qx.chat.MissionCommand
 import com.fot.core.p23.qx.mission.MissionBudget
+import com.fot.core.p23.qx.mission.MissionState
 import com.fot.core.p23.qx.mission.ResearchGoal
 import com.fot.core.p23.qx.mission.ResearchMission
 import com.fot.core.security.QxCredentialVault
@@ -39,7 +40,7 @@ sealed interface AiPrice {
 class AiConnection(val price: (ChatPrompt, String) -> AiPrice, val mission: MissionModel)
 
 /** The direct connection with the key and the record of costs of this phone. The cheapest endpoint that keeps no data is taken. */
-internal fun directConnection(context: Context): AiConnection {
+fun directConnection(context: Context): AiConnection {
     val app = context.applicationContext
     fun session() = QxDirectSession(qxBudgetLedger(app)) { QxCredentialVault(app).read() }
     return AiConnection(
@@ -197,7 +198,7 @@ class MasterAiChat internal constructor(private val controller: AutonomousContro
         when {
             m == null -> reply(asked, words.noMission())
             command == MissionCommand.STATUS -> reply(asked, words.mission(m, running))
-            command == MissionCommand.PAUSE && running -> { controller.pauseMission(); reply(asked, words.pausing(m)) }
+            command == MissionCommand.PAUSE && (running || m.state == MissionState.WAITS) -> { controller.pauseMission(); reply(asked, words.pausing(m)) }
             command == MissionCommand.CONTINUE && !running -> { controller.continueMission(m.id, model()); reply(asked, words.continuing(m)) }
             command == MissionCommand.CANCEL -> reply(asked, words.confirmCancel(m, running))
             else -> reply(asked, words.mission(m, running))

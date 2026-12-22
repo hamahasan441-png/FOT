@@ -98,6 +98,21 @@ data class FailureTradeContext(
 )
 
 /**
+ * EMA 20, ATR 14 and RSI 14 of one price history, read at the signal bar of each trade. The indicators
+ * use no later bar, so one pass over the history gives what a pass for every trade gave.
+ */
+class SignalBarReadings(private val candles: List<Candle>) {
+    private fun series(id: String, period: Double) = lazy(LazyThreadSafetyMode.NONE) { IndicatorRegistry.compute(id, IndicatorInput(candles, mapOf("period" to period)))?.output(id) }
+    private val ema by series("ema", 20.0)
+    private val atr by series("atr", 14.0)
+    private val rsi by series("rsi", 14.0)
+
+    fun ema20(index: Int): Double? = if (index in 19 until candles.size) ema?.getOrNull(index) else null
+    fun atr14(index: Int): Double? = if (index in 14 until candles.size) atr?.getOrNull(index) else null
+    fun rsi14(index: Int): Double? = if (index in 14 until candles.size) rsi?.getOrNull(index) else null
+}
+
+/**
  * Failure Intelligence: inspects every simulated trade and completed experiment, links evidence
  * and counter-evidence, classifies 16 failure types, and may conclude that the root cause is
  * unknown and requires more evidence.
@@ -106,7 +121,8 @@ object FailureIntelligence {
     const val ROOT_CAUSE_UNKNOWN = "Root cause unknown; additional evidence required."
     private const val INDICATOR_LOOKBACK = 60
 
-    fun analyzeTrade(trade: SimulatedTrade, context: FailureTradeContext): FailureAnalysisReport {
+    /** [readings] belong to the candles of [context]; share them between the trades of one history. */
+    fun analyzeTrade(trade: SimulatedTrade, context: FailureTradeContext, readings: SignalBarReadings = SignalBarReadings(context.candles)): FailureAnalysisReport {
         val findings = ArrayList<FailureFinding>()
         val candles = context.candles
         val signalIndex = trade.entrySignalIndex
@@ -114,10 +130,9 @@ object FailureIntelligence {
         val exitIndex = trade.exitIndex
         val isLoss = trade.netPnl < 0.0
         val dir = trade.direction
-        val prefix = if (signalIndex in candles.indices) candles.take(signalIndex + 1) else emptyList()
-        val ema20 = if (prefix.size >= 20) IndicatorRegistry.compute("ema", IndicatorInput(prefix, mapOf("period" to 20.0)))?.output("ema")?.lastOrNull() else null
-        val atr14 = if (prefix.size >= 15) IndicatorRegistry.compute("atr", IndicatorInput(prefix, mapOf("period" to 14.0)))?.output("atr")?.lastOrNull() else null
-        val rsi14 = if (prefix.size >= 15) IndicatorRegistry.compute("rsi", IndicatorInput(prefix, mapOf("period" to 14.0)))?.output("rsi")?.lastOrNull() else null
+        val ema20 = readings.ema20(signalIndex)
+        val atr14 = readings.atr14(signalIndex)
+        val rsi14 = readings.rsi14(signalIndex)
         val r = trade.riskPerUnit
         val okR = r.isFinite() && r > 0.0
         val lossReason = trade.exitReason
@@ -655,7 +670,8 @@ object FailureIntelligence {
             )
         }
         if (context != null && trades.isNotEmpty()) {
-            trades.forEach { trade -> findings.addAll(analyzeTrade(trade, context).findings) }
+            val readings = SignalBarReadings(context.candles)
+            trades.forEach { trade -> findings.addAll(analyzeTrade(trade, context, readings).findings) }
         }
         val rootConclusion = rootCauseConclusion(findings)
         val byType = findings.groupingBy { it.type.name }.eachCount()
@@ -690,6 +706,7 @@ object FailureIntelligence {
         generatedAtEpochMs: Long = 0L,
     ): FailureAnalysisReport {
         val allFindings = ArrayList<FailureFinding>()
+        val readings = SignalBarReadings(candles)
         val reports = report.trades.mapIndexed { idx, trade ->
             val ctx = FailureTradeContext(
                 symbol = report.symbol,
@@ -705,7 +722,7 @@ object FailureIntelligence {
                 generatedAtEpochMs = generatedAtEpochMs,
                 syntheticResearchOnly = report.dataIsSynthetic,
             )
-            analyzeTrade(trade, ctx).also { allFindings.addAll(it.findings) }
+            analyzeTrade(trade, ctx, readings).also { allFindings.addAll(it.findings) }
         }
         val root = rootCauseConclusion(allFindings)
         val byType = allFindings.groupingBy { it.type.name }.eachCount()

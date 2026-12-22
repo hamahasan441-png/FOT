@@ -30,6 +30,8 @@ enum class MissionStep(val label: String) {
 @Serializable
 enum class MissionState(val label: String, val finished: Boolean = false) {
     READY("Ready"), RUNNING("Running"), PAUSED("Paused"), NEEDS_DATA("Needs data"), NEEDS_ANSWER("Needs an answer"),
+    /** The phone is hot, or its battery or storage is low. The mission goes on by itself. */
+    WAITS("Waits for the phone"),
     COMPLETE("Complete", true), CANCELLED("Cancelled", true), FAILED("Stopped by a problem"),
 }
 
@@ -123,6 +125,8 @@ data class HoldoutUse(
     val reason: String = "",
 )
 
+private const val MAX_RESTARTS = 3
+
 @Serializable
 data class ResearchMission(
     val id: String,
@@ -146,7 +150,11 @@ data class ResearchMission(
     val usedMs: Long = 0L,
     val report: String = "",
     val reportHash: String = "",
+    /** How often the app ended during the same piece of work. */
+    val restarts: Int = 0,
 ) {
+    /** The owner did not stop this mission. Work that ended the app again and again is not started without the owner. */
+    val goesOn: Boolean get() = state == MissionState.WAITS || state == MissionState.RUNNING && restarts < MAX_RESTARTS
     fun done(step: MissionStep) = log.any { it.step == step }
     val nextStep: MissionStep? get() = MissionStep.entries.firstOrNull { !done(it) }
     val accepted: List<MissionCandidate> get() = candidates.filter { it.verdict == "ACCEPTED" }

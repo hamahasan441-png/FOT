@@ -412,7 +412,12 @@ data class BoundedOptimizationBudget(
 class OptimizationCancellation {
     private val flag = AtomicBoolean(false)
     val isCancelled: Boolean get() = flag.get()
-    fun cancel() { flag.set(true) }
+    /** Set when not the owner but the state of the phone stopped the work. */
+    @Volatile var phoneReason: String? = null
+        private set
+    /** The wish of the owner counts more than the phone. */
+    @Synchronized fun cancel() { phoneReason = null; flag.set(true) }
+    @Synchronized fun hold(reason: String) { if (!isCancelled) { phoneReason = reason; flag.set(true) } }
 }
 
 data class BoundedOptimizationCandidate(

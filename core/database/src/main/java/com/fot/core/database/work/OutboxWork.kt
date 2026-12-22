@@ -99,6 +99,14 @@ class OutboxWorkScheduler(private val context: Context) {
         )
     }
 
+    /**
+     * Without an approved backend nothing new enters the outbox while the app is closed, so a run every
+     * 15 minutes only wakes the phone. An item that must be tried again keeps its own retry.
+     */
+    fun stopPeriodic() {
+        WorkManager.getInstance(context).cancelUniqueWork(OutboxWorker.UNIQUE_PERIODIC_NAME)
+    }
+
     fun cancelAll() {
         WorkManager.getInstance(context).cancelUniqueWork(OutboxWorker.UNIQUE_PERIODIC_NAME)
         WorkManager.getInstance(context).cancelUniqueWork(OutboxWorker.UNIQUE_IMMEDIATE_NAME)

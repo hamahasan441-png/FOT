@@ -16,6 +16,7 @@ import com.fot.core.autonomous.research.ExperimentRunOutcome
 import com.fot.core.autonomous.research.FailureAnalysisReport
 import com.fot.core.autonomous.research.FailureIntelligence
 import com.fot.core.autonomous.research.FailureTradeContext
+import com.fot.core.autonomous.research.SignalBarReadings
 import com.fot.core.autonomous.research.Hypothesis
 import com.fot.core.autonomous.research.HypothesisEngine
 import com.fot.core.autonomous.research.HypothesisResearchContext
@@ -139,7 +140,8 @@ class ContinuousLearningPipeline(
             generatedAtEpochMs = now,
             syntheticResearchOnly = series.isSynthetic,
         )
-        val perTradeReports = trades.map { FailureIntelligence.analyzeTrade(it, failureCtx) }
+        val readings = SignalBarReadings(series.candles)
+        val perTradeReports = trades.map { FailureIntelligence.analyzeTrade(it, failureCtx, readings) }
         val failureFindings = perTradeReports.flatMap { it.findings }
         val failureByType = failureFindings.groupingBy { it.type.name }.eachCount()
         val rootConclusion = if (failureFindings.isEmpty()) {

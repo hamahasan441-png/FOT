@@ -56,6 +56,10 @@ sealed interface RegisterOutcome {
 class FileDatasetCatalog(
     root: File,
     private val isCited: (String) -> Boolean = { false },
+    /** Most bytes that all datasets may take together, with the removed ones. */
+    private val limitBytes: () -> Long = { Long.MAX_VALUE },
+    /** Storage that must stay free for the phone. */
+    private val keepFreeBytes: Long = 0L,
     private val nowMs: () -> Long = { System.currentTimeMillis() },
 ) : DatasetCatalog {
     val baseDir: File = File(root, LAYOUT_VERSION)
@@ -79,12 +83,18 @@ class FileDatasetCatalog(
         if (!DatasetManifest.isValidId(manifest.datasetId)) return RegisterOutcome.Failed("INVALID_ID", "Dataset id ${manifest.datasetId.take(80)} is not valid.")
         get(manifest.datasetId)?.let { return RegisterOutcome.AlreadyPresent(it) }
         val staging = File(baseDir, STAGING_PREFIX + System.nanoTime())
+        val limit = limitBytes()
+        val used = if (limit == Long.MAX_VALUE) 0L else sizeBytes()
+        // Checked before the write too: writing until nothing is left would stop other apps.
+        if (used >= limit) return full(used, limit)
+        if (baseDir.usableSpace < keepFreeBytes + records.size * ROW_BYTES) return RegisterOutcome.Failed("STORAGE_LOW", "The phone has only ${baseDir.usableSpace / 1_000_000} MB of free storage.")
         try {
             if (!staging.mkdirs()) return RegisterOutcome.Failed("STORAGE_ERROR", "Could not create a staging folder.")
             writeRecords(File(staging, RECORDS_FILE), records)
             val store = P23JsonStore(File(staging, MANIFEST_FILE), DatasetManifest.serializer(), schemaVersion = DatasetManifest.SCHEMA_VERSION)
             if (!store.save(manifest)) return RegisterOutcome.Failed("STORAGE_ERROR", store.lastSaveWarning ?: "Manifest write failed.")
             File(staging, MANIFEST_FILE + ".bak1").delete()
+            if (used + bytes(staging) > limit) return full(used, limit)
             val target = File(baseDir, manifest.datasetId)
             try {
                 Files.move(staging.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE)
@@ -228,6 +238,25 @@ class FileDatasetCatalog(
         audit("REIMPORT_DIFFERS", datasetId, differences.joinToString("; ") { "${it.field}: '${it.stored.take(120)}' vs '${it.offered.take(120)}'" }.replace(Regex("[\\r\\n|]+"), " "))
     }
 
+    private fun full(used: Long, limit: Long) = RegisterOutcome.Failed("STORAGE_LIMIT",
+        "Market data may take ${limit / 1_000_000} MB and takes ${used / 1_000_000} MB. Remove a dataset or raise the limit in Settings.")
+
+    private fun bytes(dir: File): Long = dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+
+    fun sizeBytes(): Long = bytes(baseDir)
+    /** Storage of the datasets that were removed. They stay on the phone until [deleteRemoved]. */
+    fun removedBytes(): Long = bytes(quarantineDir)
+
+    /** Deletes the removed datasets for good. Returns the bytes that became free. */
+    fun deleteRemoved(): Long = synchronized(lock) {
+        var freed = 0L
+        quarantineDir.listFiles { f -> f.isDirectory }.orEmpty().forEach { dir ->
+            val size = bytes(dir)
+            if (dir.deleteRecursively()) { freed += size; audit("DELETE_REMOVED", dir.name.substringBeforeLast('-'), "bytes=$size") }
+        }
+        freed
+    }
+
     fun auditLines(): List<String> = if (auditFile.isFile) auditFile.readLines(Charsets.UTF_8) else emptyList()
 
     private fun audit(action: String, datasetId: String, detail: String) {
@@ -284,5 +313,7 @@ class FileDatasetCatalog(
         const val RECORDS_HEADER = "t,open,high,low,close,volume,bid,ask,price,size,side,available_at"
         const val TRADE_DETAIL_HEADER = ",turnover,taker_buy_volume"
         private const val STAGING_PREFIX = ".staging-"
+        /** About the length of one saved row. */
+        private const val ROW_BYTES = 80L
     }
 }

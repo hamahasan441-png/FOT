@@ -91,6 +91,12 @@ class MissionRunner(
         return runCatching { store.save(mission); Created.Saved(mission) }.getOrElse { Created.Refused(it.message ?: "The mission could not be saved.") }
     }
 
+    /** The owner stops a mission that waits for the phone or was interrupted. It no longer goes on by itself. */
+    fun pause(id: String): ResearchMission? {
+        val m = store.load(id) ?: return null
+        return if (m.state == MissionState.WAITS || m.state == MissionState.RUNNING) m.copy(state = MissionState.PAUSED, message = PAUSED).also(store::save) else m
+    }
+
     /** Stops a mission for good. What it learned stays. */
     fun cancel(id: String): ResearchMission? {
         val m = store.load(id) ?: return null
@@ -109,7 +115,8 @@ class MissionRunner(
     fun run(id: String, token: OptimizationCancellation, changed: (ResearchMission) -> Unit = {}): ResearchMission? {
         val m = store.load(id) ?: return null
         if (m.state.finished) return m
-        return Work(m, token, changed).run()
+        // A saved mission that still runs is one whose app was ended.
+        return Work(if (m.state == MissionState.RUNNING) m.copy(restarts = m.restarts + 1) else m, token, changed).run()
     }
 
     private class Halt(val state: MissionState, message: String) : Exception(message)
@@ -150,7 +157,7 @@ class MissionRunner(
                         MissionStep.LEARN -> learn()
                         MissionStep.REPORT -> report()
                     }
-                    save(m.copy(log = m.log + MissionLogEntry(step, r.summary, r.facts, nowMs())))
+                    save(m.copy(log = m.log + MissionLogEntry(step, r.summary, r.facts, nowMs()), restarts = 0))
                 }
                 save(m.copy(state = MissionState.COMPLETE, message = ""))
             } catch (e: Halt) {
@@ -162,7 +169,11 @@ class MissionRunner(
             return m
         }
 
-        private fun pausePoint() { if (token.isCancelled) throw Halt(MissionState.PAUSED, "Paused. Everything until here is saved.") }
+        private fun pausePoint() { 
+            if (!token.isCancelled) return
+            token.phoneReason?.let { throw Halt(MissionState.WAITS, it) }
+            throw Halt(MissionState.PAUSED, PAUSED)
+        }
 
         // ---- What to research and with which data
 
@@ -451,7 +462,7 @@ class MissionRunner(
             }
         }
 
-        private fun put(c: MissionCandidate) = save(m.copy(candidates = m.candidates.map { if (it.number == c.number) c else it }))
+        private fun put(c: MissionCandidate) = save(m.copy(candidates = m.candidates.map { if (it.number == c.number) c else it }, restarts = if (c.state == CandidateState.WAITING) m.restarts else 0))
 
         private fun test(c: MissionCandidate) {
             val request = request(c.draft)
@@ -599,6 +610,7 @@ class MissionRunner(
 
     companion object {
         const val SOURCE = "local/research-mission"
+        private const val PAUSED = "Paused. Everything until here is saved."
         const val HOLDOUT_SHARE = 0.2
         const val MIN_DEVELOPMENT_BARS = 2_000
         const val MIN_HOLDOUT_BARS = 400

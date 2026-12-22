@@ -125,6 +125,8 @@ class P23GatewayHttpClient(
     private fun <T> runCall(client: OkHttpClient, request: Request, parser: (String) -> RemoteCallResult<T>): RemoteCallResult<T> {
         return try {
             client.newCall(request).execute().use { response ->
+                // A server that never ends its answer must not fill the memory of the phone.
+                if (response.body?.source()?.request(MAX_ANSWER_BYTES + 1) == true) return RemoteCallResult.Failure("SIZE_LIMIT", "The gateway answer is larger than ${MAX_ANSWER_BYTES / 1_000_000} MB.", response.code)
                 val text = response.body?.string().orEmpty()
                 if (response.isSuccessful) {
                     runCatching { parser(text) }.getOrElse { RemoteCallResult.Failure("GATEWAY_BAD_RESPONSE", "Malformed gateway response: ${it.message}", response.code) }
@@ -145,6 +147,7 @@ class P23GatewayHttpClient(
     }
 
     companion object {
+        const val MAX_ANSWER_BYTES = 4_000_000L
         private val JSON_MEDIA = "application/json; charset=utf-8".toMediaType()
 
         fun defaultClient(): OkHttpClient = OkHttpClient.Builder()
@@ -152,6 +155,8 @@ class P23GatewayHttpClient(
             .readTimeout(35, TimeUnit.SECONDS)
             .writeTimeout(10, TimeUnit.SECONDS)
             .callTimeout(40, TimeUnit.SECONDS)
+            // The token and the research text go to the address that the owner typed and to no other.
+            .followRedirects(false).followSslRedirects(false)
             .build()
 
         /** Android network security is TLS-only; loopback HTTP is allowed only for local JVM tests. */

@@ -132,7 +132,7 @@ private fun MissionView(controller: AutonomousController, m: ResearchMission, as
     Text(m.goal.text, style = type.body, color = colors.textPrimary)
     val tone = when (m.state) { MissionState.COMPLETE -> FotTone.BULL; MissionState.FAILED -> FotTone.DANGER; MissionState.NEEDS_DATA, MissionState.NEEDS_ANSWER -> FotTone.WARNING; else -> FotTone.INFO }
     FotBadge(if (interrupted) "Interrupted" else m.state.label, tone, Modifier.testTag("mission_state"))
-    if (m.message.isNotEmpty()) FotNotice(m.message, tone = if (m.state == MissionState.PAUSED) colors.info else colors.warning, testTag = "mission_message")
+    if (m.message.isNotEmpty()) FotNotice(m.message, tone = if (m.state == MissionState.PAUSED || m.state == MissionState.WAITS) colors.info else colors.warning, testTag = "mission_message")
     if (interrupted) FotNotice("The app was closed during this mission. Continue goes on where it was.", tone = colors.info)
     FotMeter(m.log.size / MissionStep.entries.size.toFloat())
     if (!m.state.finished) m.nextStep?.let { step ->
@@ -142,7 +142,8 @@ private fun MissionView(controller: AutonomousController, m: ResearchMission, as
     QuantActionRow {
         if (running) FotButton("Pause", onClick = controller::pauseMission, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "mission_pause")
         else if (!m.state.finished) {
-            FotButton("Continue", onClick = { controller.continueMission(m.id, ask) }, size = FotButtonSize.SMALL, testTag = "mission_continue")
+            if (m.state == MissionState.WAITS) FotButton("Do not go on by itself", onClick = controller::pauseMission, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "mission_pause")
+            else FotButton("Continue", onClick = { controller.continueMission(m.id, ask) }, size = FotButtonSize.SMALL, testTag = "mission_continue")
             if (m.state == MissionState.NEEDS_ANSWER || m.state == MissionState.NEEDS_DATA) {
                 if (m.message.contains(" of ${m.goal.days} days")) FotButton("Go on with the shorter history", onClick = { controller.continueMission(m.id, ask, acceptShorter = true) },
                     variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "mission_shorter")

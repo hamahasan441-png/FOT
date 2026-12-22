@@ -62,6 +62,7 @@ import com.fot.core.p23.marketdata.LegacyMarketDataBridge
 import com.fot.core.p23.marketdata.RoutedResult
 import com.fot.core.p23.qx.mission.MissionBudget
 import com.fot.core.p23.qx.mission.MissionRunner
+import com.fot.core.p23.qx.mission.MissionState
 import com.fot.core.p23.qx.mission.MissionStore
 import com.fot.core.p23.qx.mission.ResearchMission
 import com.fot.core.p23.marketdata.catalog.ChartDatasets
@@ -172,6 +173,9 @@ class AutonomousController(
 ) {
     private val dir: File = File(filesDir, "p2.2").apply { if (persist) mkdirs() }
 
+    /** When long research waits for the phone, and how much storage market data may take. */
+    val power: ResearchPower = ResearchPower(if (persist) File(dir, "power.json") else null)
+
     val experimentStore: ImmutableExperimentStore = ImmutableExperimentStore(if (persist) File(dir, "experiments.json") else null, nowMs)
     val learningStore: LearningStore = LearningStore(if (persist) File(dir, "learning.json") else null, nowMs)
     val versionStore: StrategyVersionStore = StrategyVersionStore(if (persist) File(dir, "strategy_versions.json") else null, nowMs)
@@ -205,6 +209,8 @@ class AutonomousController(
             com.fot.core.p23.marketdata.catalog.FileDatasetCatalog(
                 root = File(filesDir, "datasets"),
                 isCited = { id -> datasetIsCited(id) },
+                limitBytes = { power.rules.maxDatasetBytes },
+                keepFreeBytes = com.fot.core.p23.qx.mission.PowerRules.MIN_FREE_BYTES,
             )
         } else {
             null
@@ -778,6 +784,8 @@ class AutonomousController(
     private val missionStore by lazy { MissionStore(File(dir, "qx-missions")) }
     /** Set while a mission runs. One mission runs at a time, and leaving the screen does not stop it. */
     private val missionToken = java.util.concurrent.atomic.AtomicReference<com.fot.core.p23.v4.OptimizationCancellation?>(null)
+    /** The mission that waits for the phone, or null. */
+    private val missionWaits = java.util.concurrent.atomic.AtomicReference<String?>(null)
     @Volatile private var missionModel: MissionModel? = null
     private val missionRunner by lazy {
         val catalog = datasetCatalog
@@ -829,13 +837,17 @@ class AutonomousController(
         val runner = missionRunner ?: return
         val token = com.fot.core.p23.v4.OptimizationCancellation()
         if (!missionToken.compareAndSet(null, token)) return
+        missionWaits.set(null)
         missionModel = ask
-        missionRunning = true
+        publish { missionRunning = true }
         kotlin.concurrent.thread(name = "fot-mission", isDaemon = true) {
             val end = runCatching {
                 if (acceptShorter || datasetId.isNotEmpty()) runner.answer(id, acceptShorter, datasetId)
-                runner.run(id, token) { now -> publish { mission = now } }
+                missionStore.load(id)?.let { if (power.rules.inBackground) runCatching { power.finishLater(it.budget.aiProposals > 0) } }
+                power.guard(token) { runner.run(id, token) { now -> publish { mission = now } } }
             }
+            val waits = end.getOrNull()?.state == MissionState.WAITS
+            if (waits) missionWaits.set(id)
             missionToken.set(null)
             val all = missionStore.all()
             publish {
@@ -846,15 +858,51 @@ class AutonomousController(
                 revision++
             }
             refreshChartDatasets()
+            // Another mission may still wait for its turn.
+            if (waits) goOnWhenThePhoneIsReady(id) else if (end.getOrNull()?.state?.finished == true) resumeMission(ask)
         }
     }
 
-    /** The mission stops at the next safe point and can go on later. */
-    fun pauseMission() { missionToken.get()?.cancel() }
+    private fun goOnWhenThePhoneIsReady(id: String) {
+        while (missionWaits.get() == id) {
+            Thread.sleep(power.checkEveryMs)
+            if (missionWaits.get() == id && missionToken.get() == null && power.hold(waiting = true) == null) continueMission(id, missionModel ?: return)
+        }
+    }
+
+    /**
+     * Goes on with a mission that the owner did not stop: the phone needed a rest or the app was ended.
+     * Reads files. False when there is no such mission.
+     */
+    fun resumeMission(ask: MissionModel): Boolean {
+        if (missionActive) return true
+        if (missionRunner == null) return false
+        val id = missionStore.all()?.firstOrNull { it.goesOn }?.id ?: return false
+        continueMission(id, ask)
+        return true
+    }
+
+    /** True while a mission works or waits for the phone. */
+    val missionActive: Boolean get() = missionToken.get() != null || missionWaits.get() != null
+    val missionWaiting: Boolean get() = missionToken.get() == null && missionWaits.get() != null
+
+    fun resumeMissionLater(ask: MissionModel) = worker.execute { resumeMission(ask) }
+
+    /** The mission stops at the next safe point and goes on only when the owner says so. */
+    fun pauseMission() {
+        missionToken.get()?.let { return it.cancel() }
+        val id = missionWaits.getAndSet(null) ?: mission?.takeIf { it.goesOn }?.id ?: return
+        worker.execute {
+            val m = runCatching { missionRunner?.pause(id) }.getOrNull()
+            val all = missionStore.all()
+            publish { if (m != null && mission?.id == id) mission = m; missions = all.orEmpty(); revision++ }
+        }
+    }
 
     fun cancelMission(id: String) {
         val runner = missionRunner ?: return
         if (missionRunning) return
+        missionWaits.compareAndSet(id, null)
         worker.execute {
             val m = runCatching { runner.cancel(id) }.getOrNull()
             val all = missionStore.all()
