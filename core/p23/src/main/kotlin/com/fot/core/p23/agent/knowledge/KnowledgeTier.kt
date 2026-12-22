@@ -18,6 +18,16 @@ enum class KnowledgeTier(val level: Int, val displayName: String, val entryRule:
     T7_LIVE_OBSERVATION(7, "Live-market observation", "An observation recorded by live intelligence against a T5 or T6 claim; never upgrades a claim.", "Live intelligence (dormant while live data is NOT CONFIGURED)"),
     ;
 
+    /** Order of search results. A ranking policy, not a probability. */
+    val searchWeight: Double get() = when (this) {
+        T1_HISTORICAL_OBSERVATION, T7_LIVE_OBSERVATION -> 0.3
+        T2_STATISTICAL_DISCOVERY -> 0.4
+        T3_RESEARCH_HYPOTHESIS -> 0.2
+        T4_BACKTEST_RESULT -> 0.5
+        T5_OOS_VALIDATED -> 0.9
+        T6_PRODUCTION_APPROVED -> 1.0
+    }
+
     companion object {
         fun ofLevel(level: Int): KnowledgeTier? = entries.firstOrNull { it.level == level }
     }

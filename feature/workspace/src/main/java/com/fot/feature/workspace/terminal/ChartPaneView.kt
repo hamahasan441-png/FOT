@@ -328,7 +328,7 @@ fun FotChartPane(
     }.orEmpty()
 
     val description = buildString {
-        append("Interactive chart, ${pane.instrumentId}, ${pane.timeframeLabel}, ${pane.chartType.label}. ")
+        append("Interactive chart, ${controller.symbolOf(pane)}, ${pane.timeframeLabel}, ${pane.chartType.label}. ")
         append(if (snapshot.isSynthetic) "Synthetic demo feed, ${snapshot.liveStatusLabel}. " else "${snapshot.feedIdentity.displayName}, ${snapshot.connectionState.label}. ")
         append("Last close ${lastDisplay?.let { formatPrice(it.close, precision, tickSize) } ?: "unavailable"}. ")
         append("${total} bars, showing ${viewport.visibleCount} from index ${viewport.firstVisibleIndex + 1}. ")
@@ -874,7 +874,7 @@ fun FotChartPane(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            "${pane.instrumentId} · ${pane.timeframeLabel} · ${pane.chartType.label}",
+                            "${controller.symbolOf(pane)} · ${pane.timeframeLabel} · ${pane.chartType.label}",
                             color = colors.textPrimary,
                             style = FotTheme.tokens.type.caption,
                             fontWeight = FontWeight.SemiBold,
@@ -1717,7 +1717,7 @@ private fun ChartTableAlternative(
     val firstIndicator = indicators.firstOrNull()
     Column(modifier = Modifier.fillMaxSize().padding(8.dp)) {
         Text(
-            "Chart table alternative · ${pane.instrumentId} ${pane.timeframeLabel} · ${if (controller.isLive(pane)) controller.feedBadge(pane) else "Synthetic demo data (not live)"}",
+            "Chart table alternative · ${controller.symbolOf(pane)} ${pane.timeframeLabel} · ${if (controller.isLive(pane) || controller.isDataset(pane)) controller.feedBadge(pane) else "Synthetic demo data (not live)"}",
             color = colors.textPrimary,
             style = FotTheme.tokens.type.caption,
             fontWeight = FontWeight.SemiBold,

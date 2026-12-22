@@ -64,7 +64,7 @@ class LiveFeedController internal constructor(
             checking -> return
             !settings.active -> message = "Accept the terms and switch live data on first."
             settings.instruments.any { it.symbol == wanted } -> message = "$wanted is already in the list."
-            terminal.instruments.any { it.symbol == wanted } -> message = "$wanted is the name of a demo instrument."
+            terminal.instruments.any { it.id.value == wanted } -> message = "$wanted is the name of a demo instrument."
             settings.instruments.size >= LiveFeedStore.MAX_INSTRUMENTS -> message = "The list is full (${LiveFeedStore.MAX_INSTRUMENTS} symbols). Remove one first."
             else -> {
                 checking = true

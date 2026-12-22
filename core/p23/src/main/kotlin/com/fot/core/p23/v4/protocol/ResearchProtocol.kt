@@ -54,6 +54,7 @@ import com.fot.core.p23.agent.RunCardBuilder
 import com.fot.core.p23.agent.RunCardInput
 import com.fot.core.p23.agent.knowledge.ClaimDraft
 import com.fot.core.p23.agent.knowledge.ClaimEvidenceContext
+import com.fot.core.p23.agent.knowledge.ClaimStance
 import com.fot.core.p23.agent.knowledge.KnowledgeLedger
 import com.fot.core.p23.agent.knowledge.KnowledgeTier
 import com.fot.core.p23.agent.knowledge.LedgerResult
@@ -682,11 +683,7 @@ class ResearchProtocol(
         }.sortedBy { it.id }
         val ours = c.experimentVerdict
         for (e in related) {
-            val theirs = when (e.category) {
-                ResearchMemoryCategory.VERIFIED_FINDING, ResearchMemoryCategory.REGIME_SPECIFIC_FINDING -> "ACCEPTED"
-                ResearchMemoryCategory.REJECTED_HYPOTHESIS, ResearchMemoryCategory.FAILED_EXPERIMENT -> "REJECTED"
-                else -> "INCONCLUSIVE"
-            }
+            val theirs = ClaimStance.of(e.category).name
             val relation = when {
                 e.isInvalidated -> "INVALIDATED"
                 theirs == "INCONCLUSIVE" || ours == "INCONCLUSIVE" -> "RELATED"
@@ -760,6 +757,7 @@ class ResearchProtocol(
         return ClaimEvidenceContext(
             instrument = d.series.symbol, assetClass = c.spec.assetClass, timeframe = d.series.timeframe.label, regimeSamples = regimeSamples,
             volatilityPercentileMin = vols.minOrNull(), volatilityPercentileMax = vols.maxOrNull(), sampleUnit = "trades", regimeModel = RegimeModels.DEFAULT.tag,
+            dataToMs = d.series.candles.lastOrNull()?.let { it.openTimeEpochMs + d.series.timeframe.minutes * 60_000L },
         )
     }
 

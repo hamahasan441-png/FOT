@@ -216,7 +216,7 @@ class KnowledgeApplicabilityTest {
     }
 
     @Test
-    fun schemaTwoFileMigratesToThreeWithoutChangingEntriesOrHashes() {
+    fun schemaTwoFileMigratesWithoutChangingEntriesOrHashes() {
         val dir = tempDir()
         val built = fixture()
         val t5 = built.claim("Legacy observed claim", KnowledgeTier.T5_OOS_VALIDATED, null)
@@ -230,12 +230,12 @@ class KnowledgeApplicabilityTest {
         val store = ResearchMemoryStore(file, { now })
         val report = assertNotNullAnd(store.lastMigration)
         assertEquals(2, report.fromVersion)
-        assertEquals(3, report.toVersion)
+        assertEquals(KnowledgeMigration.CURRENT_SCHEMA, report.toVersion)
         assertTrue(report.ok)
         assertEquals(legacy, store.all())
         assertEquals(ObservationOutcome.SUPPORTS, store.all().single().observations.single().effectiveOutcome)
         assertTrue(store.verifyIntegrity().isEmpty())
-        assertTrue(original.contentEquals(File(dir, "research_memory.json.v2-before-v3").readBytes()))
+        assertTrue(original.contentEquals(File(dir, "research_memory.json.v2-before-v${KnowledgeMigration.CURRENT_SCHEMA}").readBytes()))
         assertTrue(file.readText().contains("\"schemaVersion\":${KnowledgeMigration.CURRENT_SCHEMA}"))
         assertNull(ResearchMemoryStore(file, { now + 1 }).lastMigration)
     }

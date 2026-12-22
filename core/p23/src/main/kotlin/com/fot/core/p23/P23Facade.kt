@@ -18,6 +18,7 @@ import com.fot.core.indicators.IndicatorRegistry
 import com.fot.core.model.AssetClass
 import com.fot.core.model.Candle
 import com.fot.core.model.Direction
+import com.fot.core.model.InstrumentClassifier
 import com.fot.core.model.Timeframe
 import com.fot.core.p23.agent.AgentToolCall
 import com.fot.core.p23.agent.MarketReadTools
@@ -33,6 +34,10 @@ import com.fot.core.p23.agent.ToolExecutionContext
 import com.fot.core.p23.agent.ToolExecutionScope
 import com.fot.core.p23.agent.ToolExecutor
 import com.fot.core.p23.agent.ToolResult
+import com.fot.core.p23.agent.knowledge.KnowledgePackStore
+import com.fot.core.p23.agent.knowledge.KnowledgeQuery
+import com.fot.core.p23.agent.knowledge.KnowledgeSubject
+import com.fot.core.p23.agent.knowledge.KnowledgeVault
 import com.fot.core.p23.ai.AiAuditBuilder
 import com.fot.core.p23.ai.AiExecutionError
 import com.fot.core.p23.ai.AiExecutionRequest
@@ -156,6 +161,10 @@ class P23Facade(
         file = if (persist && filesDir != null) File(dir, "research_memory.json") else null,
         nowMs = nowMs,
     )
+    /** Knowledge packs of the owner, next to the one of the app. */
+    val knowledgePacks = KnowledgePackStore(if (persist && filesDir != null) File(dir, "knowledge_packs") else null)
+    /** One search over the research memory and the packs. */
+    val knowledge = KnowledgeVault(memoryStore, knowledgePacks, nowMs)
     val integrityGuardian: IntegrityGuardian = IntegrityGuardian(quarantineDir = if (persist && filesDir != null) File(dir, "quarantine") else null, nowMs = nowMs)
 
     val statusRegistry: StatusRegistry = StatusRegistry()
@@ -270,6 +279,7 @@ class P23Facade(
             "EvaluateHypothesis" -> evaluateHypothesis(call.input.getValue("hypothesisId"))
             "CompareTemplates" -> compareTemplates(call.input.getValue("symbol"), call.input.getValue("timeframe"))
             "FindFactors" -> MarketReadTools.findFactors(call.input)
+            "SearchKnowledge" -> searchKnowledge(call.input)
             "RequestPaperEntry" -> {
                 val symbol = call.input["symbol"] ?: error("symbol is required")
                 val direction = when (call.input["direction"]) {
@@ -521,10 +531,31 @@ class P23Facade(
         requestedQuantity = requestedQuantity, series = series, atMs = atMs, policy = policy,
     ).evaluation
 
+    /** The time of the last visible bar is the present for the search, so a replay does not read later knowledge. */
+    private fun searchKnowledge(input: Map<String, String>): Map<String, String> {
+        val series = toolBackend.currentSeries()
+        val asOf = series?.takeIf { !it.isSynthetic }?.candles?.lastOrNull()?.let { minOf(nowMs(), it.openTimeEpochMs + series.timeframe.minutes * 60_000L) } ?: nowMs()
+        val found = knowledge.search(KnowledgeQuery(
+            text = input.getValue("query"), subjects = setOfNotNull(input["subject"]?.let { KnowledgeSubject.valueOf(it) }), instrument = series?.symbol.orEmpty(),
+            assetClass = series?.let { InstrumentClassifier.classify(it.symbol) } ?: AssetClass.UNKNOWN, timeframe = series?.timeframe?.label.orEmpty(),
+            asOfMs = asOf, limit = input["limit"]?.toInt() ?: 5,
+        ))
+        return mapOf(
+            "matches" to found.matching.toString(), "asOfMs" to asOf.toString(), "refs" to found.hits.joinToString(",") { it.ref },
+            "hidden" to found.hidden.entries.joinToString("; ") { "${it.key}: ${it.value}" }.ifBlank { "none" },
+            "results" to found.hits.joinToString("\n") { h ->
+                "[${h.ref}] ${h.title}: ${h.text} Evidence: ${h.evidence}." +
+                    (if (h.limits.isBlank()) "" else " Limits: ${h.limits}") + h.warnings.joinToString("") { " Warning: $it" } +
+                    (if (h.ownResults.isEmpty()) "" else " Own results: ${h.ownResults.joinToString("; ")}.")
+            }.ifBlank { "none" },
+            "note" to "The order is a ranking, not a probability. General knowledge is not evidence for this instrument.",
+        )
+    }
+
     /** Handled tool names in the in-process executor. Everything else is honestly NOT_CONFIGURED. */
     val executorConnectedTools: Set<String> = setOf(
         "GetMarketSnapshot", "GetHistoricalCandles", "InspectSpread", "GetOrderBook", "InspectRiskPolicy",
-        "InspectPaperPosition", "InspectLearningHistory", "GetAvailableIndicators", "FindFactors",
+        "InspectPaperPosition", "InspectLearningHistory", "GetAvailableIndicators", "FindFactors", "SearchKnowledge",
         "RequestPaperEntry", "RequestPaperExit", "RequestPaperCancellation", "ProposeChartLayer", "ProposeTemplateDraft",
     ) + MarketReadTools.names
 

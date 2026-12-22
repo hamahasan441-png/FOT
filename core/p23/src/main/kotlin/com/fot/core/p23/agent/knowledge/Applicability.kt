@@ -62,6 +62,8 @@ data class ClaimEvidenceContext(
     val sessions: List<String> = emptyList(),
     val sampleUnit: String = "trades",
     val regimeModel: String = RegimeModels.DEFAULT.tag,
+    /** Close of the last bar that the evidence read; null = not recorded. Earlier research must not see the claim. */
+    val dataToMs: Long? = null,
 )
 
 @Serializable

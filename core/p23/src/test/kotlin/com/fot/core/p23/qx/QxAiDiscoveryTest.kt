@@ -2,6 +2,7 @@ package com.fot.core.p23.qx
 
 import com.fot.core.model.AssetClass
 import com.fot.core.model.Timeframe
+import com.fot.core.p23.agent.knowledge.KnowledgeBrief
 import com.fot.core.p23.ai.*
 import com.fot.core.strategy.builder.StrategyValidator
 import com.fot.core.strategy.model.StrategyLifecycle
@@ -25,7 +26,7 @@ class QxAiDiscoveryTest {
 
     private fun propose(execute: (AiExecutionRequest) -> AiExecutionResult) =
         QxAiDiscovery.propose("fixture", "XAUUSD", Timeframe.M5, "user/model",
-            "Compare momentum strategies after costs", "request-1", execute)
+            "Compare momentum strategies after costs", "request-1", execute = execute)
 
     @Test fun exactModelProducesBoundDraftWithoutTools() {
         val result = propose { r ->
@@ -61,6 +62,19 @@ class QxAiDiscoveryTest {
         val onGrid = Json.encodeToString(QxStrategyRecipe.serializer(), recipe.copy(atrMultiple = 2.3, targetR = 2.9))
         assertTrue(propose { response(it, onGrid) } is QxDiscoveryResult.Proposed)
         assertTrue(QxAiDiscovery.onGrid(0.8) && QxAiDiscovery.onGrid(3.0) && !QxAiDiscovery.onGrid(Double.NaN))
+    }
+
+    @Test fun backgroundKnowledgeIsSentAndRecordedAndItsSizeIsLimited() {
+        var sent = ""
+        fun with(text: String) = QxAiDiscovery.propose("fixture", "XAUUSD", Timeframe.M5, "user/model", "Compare momentum strategies after costs", "request-1",
+            KnowledgeBrief(text, listOf("fot-core@1#ema"))) { sent = it.messages.last().content; response(it) }
+        assertEquals(listOf("fot-core@1#ema"), (with("- A lagging mean.") as QxDiscoveryResult.Proposed).draft.knowledgeRefs)
+        assertTrue(sent.endsWith("Background knowledge:\n- A lagging mean."))
+        sent = ""
+        assertTrue(with("k".repeat(QxAiDiscovery.MAX_KNOWLEDGE + 1)) is QxDiscoveryResult.Blocked)
+        assertEquals("", sent)
+        propose { sent = it.messages.last().content; response(it) }
+        assertFalse(sent.contains("Background knowledge"))
     }
 
     @Test fun noSilentModelChangeOrUnverifiedPrivacy() {
@@ -127,9 +141,9 @@ class QxAiDiscoveryTest {
     }
 
     @Test fun theLongestRequestStaysInsideThePublicTextLimit() {
-        val request = QxAiDiscovery.buildRequest("S".repeat(80), Timeframe.M15, "user/model", "g".repeat(1000), "id")
+        val request = QxAiDiscovery.buildRequest("S".repeat(80), Timeframe.M15, "user/model", "g".repeat(1000), "id", "k".repeat(QxAiDiscovery.MAX_KNOWLEDGE))
         val size = request.messages.joinToString("\n") { it.content }.length
-        assertTrue("$size characters", size <= 4096)
+        assertTrue("$size characters", size <= QxDirectPolicy.MAX_TEXT)
     }
 
     @Test fun configurationKeyTracksRulesNotProse() {

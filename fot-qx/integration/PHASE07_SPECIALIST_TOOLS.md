@@ -1,6 +1,6 @@
 # Phase 07 increment — specialist tools that run on real engines
 
-Status: connected in the app. The registry has 26 typed tools. Before this change, ten of them were
+Status: connected in the app. The registry had 26 typed tools (27 since `SearchKnowledge`, see `PHASE06_KNOWLEDGE.md`). Before this change, ten of them were
 descriptions without an executor.
 
 | Tool | Engine it calls | Role that uses it |

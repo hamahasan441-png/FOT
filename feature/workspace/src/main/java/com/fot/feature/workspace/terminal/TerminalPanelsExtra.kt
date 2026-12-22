@@ -137,7 +137,7 @@ internal fun OrderFlowPanel(controller: TerminalController) {
         TerminalCard(modifier = Modifier.fillMaxWidth().testTag("orderflow_profile_card"), padding = 8.dp) {
             Text("Volume Profile (${profile.bins.size} bins · ${"%.0f%%".format(Locale.US, profile.valueAreaPercent)} value area)", color = colors.textPrimary, style = FotTheme.tokens.type.caption, fontWeight = FontWeight.SemiBold)
             Text("POC ${profile.pointOfControl?.let { "%.5f".format(Locale.US, it) } ?: "n/a"} · VAH ${profile.valueAreaHigh?.let { "%.5f".format(Locale.US, it) } ?: "n/a"} · VAL ${profile.valueAreaLow?.let { "%.5f".format(Locale.US, it) } ?: "n/a"} · Total volume ${String.format(Locale.US, "%.0f", profile.totalVolume)}", color = colors.textSecondary, style = FotTheme.tokens.type.caption)
-            Text(if (controller.isLive()) "Approximation from the volume of whole candles. It is not built from single trades." else "OHLCV approximation from synthetic fixture volume — not exchange volume, not tick delta.", color = colors.textMuted, style = FotTheme.tokens.type.caption)
+            Text(if (controller.isLive() || controller.isDataset()) "Approximation from the volume of whole candles. It is not built from single trades." else "OHLCV approximation from synthetic fixture volume — not exchange volume, not tick delta.", color = colors.textMuted, style = FotTheme.tokens.type.caption)
         }
     }
     snapshot.sessions.lastOrNull()?.let { session ->

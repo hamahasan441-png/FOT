@@ -69,6 +69,7 @@ import com.fot.core.designsystem.components.FotButtonSize
 import com.fot.core.designsystem.components.FotTone
 import com.fot.core.fixtures.SyntheticFixtures
 import com.fot.core.model.Timeframe
+import com.fot.core.p23.marketdata.catalog.ChartDatasets
 import com.fot.core.p23.quant.InstitutionalWorkspace
 import com.fot.core.p23.quant.QuantDataQuality
 import com.fot.core.p23.quant.QuantMarketType
@@ -339,7 +340,7 @@ private fun InstitutionalTopBar(
                 DropdownMenu(expanded = instrumentMenu, onDismissRequest = { instrumentMenu = false }) {
                     controller.terminal.instruments.forEach { inst ->
                         DropdownMenuItem(
-                            text = { FotText("${inst.symbol} · ${EnumLabels.label(inst.assetClass)} · ${if (inst.demoOnly) "DEMO" else "BINANCE"}", style = T.type.label) },
+                            text = { FotText("${inst.symbol} · ${EnumLabels.label(inst.assetClass)} · ${if (inst.demoOnly) "DEMO" else if (ChartDatasets.datasetId(inst.id.value) != null) "IMPORTED" else "BINANCE"}", style = T.type.label) },
                             onClick = {
                                 instrumentMenu = false
                                 controller.terminal.updateActivePane(instrumentId = inst.id.value)

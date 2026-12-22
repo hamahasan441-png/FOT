@@ -6,6 +6,8 @@ import java.math.BigDecimal
 object QxDirectPolicy {
     /** Role and template tokens a chat request adds around the public text. */
     const val MESSAGE_OVERHEAD_TOKENS = 32
+    /** Instructions, question and background knowledge. The byte count must also fit the input limit that the price is based on. */
+    const val MAX_TEXT = 5_400
 
     fun minimumInputTokens(publicText: String): Int =
         publicText.toByteArray(Charsets.UTF_8).size + MESSAGE_OVERHEAD_TOKENS
@@ -35,7 +37,7 @@ object QxDirectPolicy {
         if (!r.endpointPrivacyVerified) return deny("Endpoint privacy missing")
         if (!Regex("^[A-Za-z0-9._-]+/[A-Za-z0-9._:-]+$").matches(r.model) ||
             r.model.startsWith("openrouter/") || r.model.length > 200) return deny("Exact model required")
-        if (r.publicText.isBlank() || r.publicText.length > 4096 ||
+        if (r.publicText.isBlank() || r.publicText.length > MAX_TEXT ||
             r.inputTokenUpperBound !in 1..16384 || r.maxOutputTokens !in 1..2048)
             return deny("Request bounds exceeded")
         // Do not trust a caller-declared input bound below what the text itself can cost.

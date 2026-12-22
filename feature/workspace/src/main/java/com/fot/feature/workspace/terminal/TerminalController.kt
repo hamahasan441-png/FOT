@@ -44,6 +44,8 @@ import com.fot.core.charts.template.TerminalSessionStore
 import com.fot.core.charts.template.WorkspaceLayoutSettings
 import com.fot.core.fixtures.SyntheticFixtures
 import com.fot.core.marketdata.MarketConnectionState
+import com.fot.core.p23.marketdata.catalog.ChartDataset
+import com.fot.core.p23.marketdata.catalog.ChartDatasets
 import com.fot.core.p23.marketdata.live.BinanceSpotProvider
 import com.fot.core.p23.marketdata.live.LiveFeedSettings
 import com.fot.core.p23.marketdata.live.LiveFeedStore
@@ -132,8 +134,14 @@ class TerminalController(
     private var liveStates: Map<String, LiveSeriesState> by mutableStateOf(emptyMap())
     private var liveClockOffsetMs = 0L
 
-    /** Every instrument a pane can show: the demo ones, then the live ones the owner added. */
-    val instruments: List<Instrument> get() = SyntheticFixtures.instruments + liveSettings.instruments
+    /** Imported datasets that are ready for a pane, by the instrument ID the pane uses for them. */
+    private var datasets: Map<String, ChartDataset> by mutableStateOf(emptyMap())
+
+    /** Every instrument a pane can show: the demo ones, the live ones the owner added, then the opened datasets. */
+    val instruments: List<Instrument> get() = SyntheticFixtures.instruments + liveSettings.instruments + datasets.values.map { it.instrument }
+
+    /** A dataset pane is known before its bars are read, also after a restart. */
+    private fun canShow(instrumentId: String) = ChartDatasets.datasetId(instrumentId) != null || instruments.any { it.id.value == instrumentId }
 
     val templateRepo: ChartTemplateRepository = ChartTemplateRepository(File(filesDir, "chart_templates.json"), nowMs)
     // V5 N05: the session lives in the layout store's `terminal` section; `terminal_session.json` is imported once.
@@ -148,11 +156,10 @@ class TerminalController(
         private set
 
     private val loadedSession: TerminalSession? = sessionStore.loadSession()?.let { restored ->
-        val known = instruments.map { it.id.value }.toSet()
-        val missing = restored.state.panes.map { it.instrumentId }.filter { it !in known }.distinct()
+        val missing = restored.state.panes.map { it.instrumentId }.filterNot(::canShow).distinct()
         if (missing.isEmpty()) restored else {
             restoreWarning = "Saved instrument ${missing.joinToString()} is not available; ${initialInstrument.symbol} is shown instead."
-            restored.copy(state = restored.state.copy(panes = restored.state.panes.map { if (it.instrumentId in known) it else it.copy(instrumentId = initialInstrument.id.value) }))
+            restored.copy(state = restored.state.copy(panes = restored.state.panes.map { if (canShow(it.instrumentId)) it else it.copy(instrumentId = initialInstrument.id.value) }))
         }
     }?.let { it.copy(workspace = it.workspace?.let(::clampWorkspace)) }
     private val startTemplate: ChartTemplate = templateRepo.defaultTemplate()
@@ -477,10 +484,12 @@ class TerminalController(
     // ------------------------------------------------------------------ market data
 
     fun instrumentFor(pane: ChartPaneState): Instrument =
-        instruments.firstOrNull { it.id.value == pane.instrumentId } ?: SyntheticFixtures.defaultInstrument
+        instruments.firstOrNull { it.id.value == pane.instrumentId }
+            ?: if (ChartDatasets.datasetId(pane.instrumentId) != null) ChartDatasets.placeholder(pane.instrumentId) else SyntheticFixtures.defaultInstrument
 
     fun snapshotFor(pane: ChartPaneState): SeriesSnapshot {
         val key = "${pane.instrumentId}|${pane.timeframeLabel}"
+        if (isDataset(pane)) return datasets[pane.instrumentId]?.at(pane.timeframe()) ?: ChartDatasets.emptySnapshot(pane.instrumentId, pane.timeframe())
         val instrument = instrumentFor(pane)
         // A live pane without data stays empty. It never shows demo bars instead.
         if (!instrument.demoOnly) return liveStates[key]?.snapshot ?: emptyLiveSnapshot(instrument, pane)
@@ -489,27 +498,63 @@ class TerminalController(
 
     // ------------------------------------------------------------------ live data
 
-    fun isLive(pane: ChartPaneState = state.activePane()): Boolean = !instrumentFor(pane).demoOnly
+    fun isLive(pane: ChartPaneState = state.activePane()): Boolean = !isDataset(pane) && !instrumentFor(pane).demoOnly
 
     fun liveStateFor(pane: ChartPaneState): LiveSeriesState? = liveStates["${pane.instrumentId}|${pane.timeframeLabel}"]
 
     /** The live series the visible panes need; empty while live data is off. */
     fun liveWanted(): Set<LiveSeriesId> =
-        if (!liveSettings.active) emptySet() else state.panes.map { LiveSeriesId(instrumentFor(it), it.timeframe()) }.filterTo(LinkedHashSet()) { !it.instrument.demoOnly }
+        if (!liveSettings.active) emptySet() else state.panes.filter(::isLive).mapTo(LinkedHashSet()) { LiveSeriesId(instrumentFor(it), it.timeframe()) }
 
     /** Stores the owner's choices. A pane that shows a removed instrument returns to the default one. */
     fun updateLiveSettings(next: LiveFeedSettings): Boolean {
         if (!liveStore.save(next)) return false
         liveSettings = next
-        val known = instruments.map { it.id.value }.toSet()
-        if (state.panes.any { it.instrumentId !in known }) {
-            state = state.copy(panes = state.panes.map { if (it.instrumentId in known) it else it.copy(instrumentId = SyntheticFixtures.defaultInstrument.id.value) }, replayIndex = null)
-            independentCrosshair = null
-            viewportRevision++
-            persistSession()
-        }
+        val known = next.instruments.map { it.id.value }.toSet()
+        leavePanes { !canShow(it.instrumentId) }
         liveStates = liveStates.filterKeys { it.substringBefore('|') in known }
         return true
+    }
+
+    /** Panes that match return to the default demo instrument. */
+    private fun leavePanes(match: (ChartPaneState) -> Boolean) {
+        if (state.panes.none(match)) return
+        state = state.copy(panes = state.panes.map { if (match(it)) it.copy(instrumentId = SyntheticFixtures.defaultInstrument.id.value) else it }, replayIndex = null)
+        independentCrosshair = null
+        viewportRevision++
+        persistSession()
+    }
+
+    // ------------------------------------------------------------------ imported datasets
+
+    /** Name of the instrument in texts and research series. The ID of a dataset pane is not a name. */
+    fun symbolOf(pane: ChartPaneState): String = if (isDataset(pane)) instrumentFor(pane).symbol else pane.instrumentId
+
+    fun isDataset(pane: ChartPaneState = state.activePane()): Boolean = ChartDatasets.datasetId(pane.instrumentId) != null
+
+    fun datasetFor(pane: ChartPaneState = state.activePane()): ChartDataset? = datasets[pane.instrumentId]
+
+    /** Datasets the panes show, read or not. */
+    fun datasetsWanted(): Set<String> = state.panes.mapNotNullTo(LinkedHashSet()) { ChartDatasets.datasetId(it.instrumentId) }
+
+    fun openedDatasets(): List<ChartDataset> = datasets.values.toList()
+
+    /** Gives the panes the bars of [dataset]; with [open] the active pane changes to it. Bars of datasets that no pane shows are let go. */
+    fun publishDataset(dataset: ChartDataset, open: Boolean) {
+        val id = dataset.instrument.id.value
+        val before = datasets[id]
+        // Replay counts bars from the first one, so other bars end it.
+        if (open || (before != null && before.series.candles != dataset.series.candles && state.panes.any { it.instrumentId == id })) exitReplay()
+        datasets = datasets + (id to dataset)
+        if (open) updateActivePane(instrumentId = id, timeframeLabel = dataset.series.timeframe.label)
+        datasets = datasets.filterKeys { key -> state.panes.any { it.instrumentId == key } }
+    }
+
+    /** The dataset cannot be shown any more. */
+    fun dropDataset(datasetId: String) {
+        val id = ChartDatasets.instrumentId(datasetId)
+        datasets = datasets - id
+        leavePanes { it.instrumentId == id }
     }
 
     /** Takes new states from the live feed; [clockOffsetMs] is exchange time minus phone time. */
@@ -528,13 +573,21 @@ class TerminalController(
         liveStates = next
     }
 
-    /** Exchange time while the active pane is live, else the fixed time of the demo. */
-    fun marketNowMs(): Long = if (isLive()) wallClockMs() + liveClockOffsetMs else nowMs()
+    /** Exchange time while the active pane is live, the clock of the phone for a dataset, else the fixed time of the demo. */
+    fun marketNowMs(): Long = when {
+        isLive() -> wallClockMs() + liveClockOffsetMs
+        isDataset() -> wallClockMs()
+        else -> nowMs()
+    }
 
     /** What the chart may call its data. A replay is never live. */
     fun feedBadge(pane: ChartPaneState): String {
         val snapshot = snapshotFor(pane)
-        return if (state.replayIndex != null && !snapshot.isSynthetic) "REPLAY OF REAL DATA" else snapshot.statusBadge
+        return when {
+            state.replayIndex == null || snapshot.isSynthetic -> snapshot.statusBadge
+            isDataset(pane) -> "REPLAY OF IMPORTED HISTORY"
+            else -> "REPLAY OF REAL DATA"
+        }
     }
 
     private fun emptyLiveSnapshot(instrument: Instrument, pane: ChartPaneState): SeriesSnapshot {
@@ -807,6 +860,7 @@ class TerminalController(
         VolumeSemantics.SYNTHETIC_FIXTURE -> "Synthetic fixture volume (not real market volume)"
         VolumeSemantics.BROKER_TICK -> "Broker tick volume (not centralized exchange volume)"
         VolumeSemantics.CENTRALIZED_EXCHANGE -> "Centralized exchange volume"
+        VolumeSemantics.UNKNOWN -> "Volume of unknown meaning"
         VolumeSemantics.UNSUPPORTED -> "Volume not supported by this feed"
     }
 
@@ -1006,9 +1060,9 @@ class TerminalController(
         if (strategyById(id) != null) selectedStrategyId = id
     }
 
-    /** A live instrument pays the fee and the price step of its exchange, a demo instrument a fixed amount. */
-    private fun simulationCosts(pane: ChartPaneState): ExecutionCosts =
-        if (isLive(pane)) BinanceSpotProvider.assumedCosts(instrumentFor(pane)) else ExecutionCosts(commissionPerTrade = 5.0, slippagePct = 0.02)
+    /** A live instrument pays the fee and the price step of its exchange, a dataset the costs of its market, a demo instrument a fixed amount. */
+    private fun simulationCosts(pane: ChartPaneState): ExecutionCosts = datasetFor(pane)?.costs
+        ?: if (isLive(pane)) BinanceSpotProvider.assumedCosts(instrumentFor(pane)) else ExecutionCosts(commissionPerTrade = 5.0, slippagePct = 0.02)
 
     fun runBacktest(strategyId: String = selectedStrategyId) {
         val strategy = strategyById(strategyId) ?: return

@@ -1,13 +1,15 @@
 package com.fot.core.p23.qx
 
 import com.fot.core.model.Timeframe
+import com.fot.core.p23.agent.knowledge.KnowledgeBrief
 import java.math.BigDecimal
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 
 /** Immutable input captured at preview. Only the generated messages leave the device. */
 class QxDirectIdea(val datasetId: String, val symbol: String, val timeframe: Timeframe,
-                   val model: String, val goal: String)
+                   val model: String, val goal: String,
+                   val knowledge: KnowledgeBrief = KnowledgeBrief("", emptyList()))
 
 class QxDirectQuote internal constructor(
     internal val route: QxRoute,
@@ -59,14 +61,15 @@ class QxDirectSession internal constructor(
         http.cancel()
     }
 
-    private fun request() = QxAiDiscovery.buildRequest(input.symbol, input.timeframe, input.model, input.goal, id)
+    private fun request() = QxAiDiscovery.buildRequest(input.symbol, input.timeframe, input.model, input.goal, id, input.knowledge.text)
 
     @Synchronized fun preview(idea: QxDirectIdea, capText: String): QxPreview {
         if (started || cancelled.get()) return QxPreview.Blocked("Start a fresh preview.")
         started = true
         val contract = QxDirectRequestContract
         if (!contract.exact(idea.model) || idea.datasetId.isBlank() || idea.symbol.length !in 1..80 ||
-            idea.symbol.isBlank() || idea.goal.trim().length !in 8..1000 || idea.goal.length > 1000)
+            idea.symbol.isBlank() || idea.goal.trim().length !in 8..1000 || idea.goal.length > 1000 ||
+            idea.knowledge.text.length > QxAiDiscovery.MAX_KNOWLEDGE)
             return QxPreview.Blocked("Choose an exact text model and a bounded research question.")
         if (!Regex("[0-9]{1,6}([.][0-9]{1,8})?").matches(capText))
             return QxPreview.Blocked("Enter a positive lifetime USD cap using a decimal point.")
@@ -127,7 +130,7 @@ class QxDirectSession internal constructor(
             when (val parsed = QxAiDiscovery.parseDraft(input.datasetId, input.symbol, input.timeframe,
                 input.model, id, raw)) {
                 is QxDiscoveryResult.Blocked -> block(parsed.reason + " Reservation retained.")
-                is QxDiscoveryResult.Proposed -> parsed
+                is QxDiscoveryResult.Proposed -> parsed.copy(draft = parsed.draft.copy(knowledgeRefs = input.knowledge.refs))
             }
         } catch (e: Exception) {
             val message = when {

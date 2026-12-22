@@ -9,7 +9,15 @@ import com.fot.core.indicators.factor.FactorExpression
 import com.fot.core.indicators.factor.FactorLibrary
 import com.fot.core.model.AssetClass
 import com.fot.core.model.Timeframe
+import com.fot.core.p23.agent.ResearchMemoryCategory
 import com.fot.core.p23.agent.ResearchMemoryStore
+import com.fot.core.p23.agent.knowledge.KnowledgeLedger
+import com.fot.core.p23.agent.knowledge.KnowledgeOrigin
+import com.fot.core.p23.agent.knowledge.KnowledgePackStore
+import com.fot.core.p23.agent.knowledge.KnowledgeQuery
+import com.fot.core.p23.agent.knowledge.KnowledgeSubject
+import com.fot.core.p23.agent.knowledge.KnowledgeTier
+import com.fot.core.p23.agent.knowledge.KnowledgeVault
 import com.fot.core.p23.marketdata.catalog.CatalogSeriesProvider
 import com.fot.core.p23.marketdata.catalog.CsvDatasetImporter
 import com.fot.core.p23.marketdata.catalog.CsvImportRequest
@@ -94,6 +102,40 @@ class QxFactorComparisonTest {
         assertTrue(done.screen.cancelled)
         assertNull(done.trials)
         assertEquals(0, registry.readEntries()!!.size)
+    }
+
+    @Test fun aComparisonIsRememberedOnceAndALaterFailureContradictsIt() {
+        val ids = (0..4).map { import(it, 400) }
+        val comparison = QxFactorComparison(catalog, registry) { Long.MAX_VALUE }
+        val market = (comparison.run(ids.first()) as QxFactorComparison.Result.Done).market
+        val end = market.openTimes.last() + step
+        val memory = ResearchMemoryStore(File(tmp.root, "knowledge.json")) { end + 1 }
+        val ledger = KnowledgeLedger(memory) { end + 1 }
+        fun done(tried: Int, check: Double) = QxFactorComparison.Result.Done(market, FactorScreen(listOf(
+            FactorScore("qlib158_kmid", RankIc(100, 0.08, 5.0), RankIc(60, check, check * 60), 0.001),
+            FactorScore("qlib158_klen", RankIc(100, 0.01, 0.5), RankIc(60, 0.01, 0.4), 1.0),
+        ), List(tried) { "$it" }, 0, false), null)
+
+        assertEquals(2, comparison.remember(done(7, 0.06), ledger, memory))
+        assertEquals("the same comparison adds nothing", 0, comparison.remember(done(7, 0.06), ledger, memory))
+        val held = memory.all().single { it.strategyVersion == "factor:qlib158_kmid" }
+        assertEquals(KnowledgeTier.T2_STATISTICAL_DISCOVERY, held.tier)
+        assertEquals(KnowledgeSubject.FACTOR, held.subject)
+        assertEquals(end, held.evidenceContext!!.dataToMs)
+        assertTrue(held.statement, held.statement.startsWith("High values of factor qlib158_kmid"))
+
+        // Now it is strong in the first part only: the summary and the factor are both rejections.
+        assertEquals(2, comparison.remember(done(8, -0.02), ledger, memory))
+        val rejected = memory.all().filter { it.category == ResearchMemoryCategory.REJECTED_HYPOTHESIS }
+        assertEquals(setOf("", "factor:qlib158_kmid"), rejected.mapTo(HashSet()) { it.strategyVersion })
+        val vault = KnowledgeVault(memory, KnowledgePackStore(null)) { end + 1 }
+        val hits = vault.search(KnowledgeQuery("qlib158 kmid", timeframe = "1H")).hits.filter { "qlib158_kmid held" in it.text || it.text.startsWith("High") }
+        assertEquals(2, hits.size)
+        assertTrue(hits.all { it.contradictedBy.size == 1 })
+        assertEquals("the data ends later", 0, vault.search(KnowledgeQuery("qlib158 kmid", asOfMs = end - 1)).hits.count { it.origin == KnowledgeOrigin.OWN_RESEARCH })
+
+        val stopped = QxFactorComparison.Result.Done(market, FactorScreen(emptyList(), listOf("a"), 0, true), null)
+        assertEquals(0, comparison.remember(stopped, ledger, memory))
     }
 
     @Test fun aReversedFactorBuysLowValuesAndPanelFormulasGiveNoTest() {

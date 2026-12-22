@@ -194,7 +194,7 @@ private fun IndicatorsPanel(controller: TerminalController) {
     val colors = FotTheme.tokens.colors
     val pane = controller.state.activePane()
     val active = pane.indicators
-    FotSectionHeader(title = "Active on ${pane.instrumentId} ${pane.timeframeLabel}", eyebrow = "INDICATORS · ${active.size}/55")
+    FotSectionHeader(title = "Active on ${controller.symbolOf(pane)} ${pane.timeframeLabel}", eyebrow = "INDICATORS · ${active.size}/55")
     if (active.isEmpty()) {
         FotText("No indicators on this pane. Add one below. Each indicator exposes its warm-up, calculation version and missing-data behavior.", color = FotTheme.tokens.colors.textMuted, style = FotTheme.tokens.type.caption)
     }
@@ -421,7 +421,7 @@ private fun SmcPanel(controller: TerminalController) {
         )
     }
     if (evidence.isEmpty()) {
-        FotText("No ICT/SMC events detected in the current window for ${pane.instrumentId} ${pane.timeframeLabel}.", color = FotTheme.tokens.colors.textMuted, style = FotTheme.tokens.type.caption)
+        FotText("No ICT/SMC events detected in the current window for ${controller.symbolOf(pane)} ${pane.timeframeLabel}.", color = FotTheme.tokens.colors.textMuted, style = FotTheme.tokens.type.caption)
     }
     evidence.forEach { ev ->
         TerminalCard(modifier = Modifier.fillMaxWidth().testTag("smc_event_${ev.id}"), padding = 8.dp) {

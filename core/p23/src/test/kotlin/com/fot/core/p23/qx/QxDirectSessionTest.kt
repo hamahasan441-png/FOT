@@ -42,6 +42,16 @@ class QxDirectSessionTest {
     private fun session() = QxDirectSession(ledger, { reads++; if (missing) null else keyBytes }, http, { admit }, { now })
     private fun QxDirectSession.quote() = (preview(idea, "0.01") as QxPreview.Ready).choices.single()
 
+    @Test fun thePreviewShowsTheBackgroundAndTheDraftKeepsItsReferences() {
+        val s = session()
+        val with = QxDirectIdea("local-id", "XAUUSD", Timeframe.M5, "vendor/model", "Test trend after costs",
+            com.fot.core.p23.agent.knowledge.KnowledgeBrief("- A lagging mean.", listOf("fot-core@1#ema")))
+        val q = (s.preview(with, "0.01") as QxPreview.Ready).choices.single()
+        assertTrue(q.prompt.contains("- A lagging mean."))
+        assertEquals(listOf("fot-core@1#ema"), (s.send(q, true) as QxDiscoveryResult.Proposed).draft.knowledgeRefs)
+        assertTrue(payload.contains("- A lagging mean."))
+    }
+
     @Test fun oneConsentOnePostAndOnlyBoundedRecipeLeavesDevice() {
         val s = session()
         val q = s.quote()

@@ -237,7 +237,7 @@ private fun SharedChartStrip(controller: AutonomousController) {
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Text(
-            text = "Shared chart: ${pane.instrumentId} · ${pane.timeframeLabel} · ${controller.terminal.templateName()} · ${state.replayIndex?.let { "REPLAY ${it + 1}" } ?: "LATEST"} · ${controller.mode.label}",
+            text = "Shared chart: ${controller.terminal.symbolOf(pane)} · ${pane.timeframeLabel} · ${controller.terminal.templateName()} · ${state.replayIndex?.let { "REPLAY ${it + 1}" } ?: "LATEST"} · ${controller.mode.label}",
             color = colors.textSecondary,
             style = FotTheme.tokens.type.caption,
             modifier = Modifier.weight(1f),

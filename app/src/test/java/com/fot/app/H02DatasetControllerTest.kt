@@ -2,6 +2,7 @@ package com.fot.app
 
 import com.fot.core.autonomous.execution.DatasetProvenance
 import com.fot.core.autonomous.execution.DatasetSource
+import com.fot.core.autonomous.execution.ExecutionCosts
 import com.fot.core.model.AssetClass
 import com.fot.core.model.Timeframe
 import com.fot.core.p23.marketdata.catalog.CsvImportRequest
@@ -9,6 +10,9 @@ import com.fot.core.p23.marketdata.catalog.DatasetLicence
 import com.fot.core.p23.marketdata.catalog.DatasetVolumeSemantics
 import com.fot.core.p23.marketdata.catalog.ImportResult
 import com.fot.core.p23.marketdata.catalog.QuarantineResult
+import com.fot.core.p23.qx.QxPlanResult
+import com.fot.core.p23.qx.QxResearchIdea
+import com.fot.core.p23.qx.QxResearchRequest
 import com.fot.feature.autonomous.AutonomousController
 import com.fot.feature.autonomous.DatasetChoice
 import com.fot.feature.workspace.terminal.TerminalController
@@ -23,6 +27,7 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowLooper
 
 /** V5 H02: the dataset picker's controller path (selection, resolution, provenance, no silent fallback). */
 @RunWith(RobolectricTestRunner::class)
@@ -154,6 +159,73 @@ class H02DatasetControllerTest {
         c.runBacktest()
         assertEquals(a.reproducibility!!.configHash, c.latestBacktest!!.reproducibility!!.configHash)
         assertEquals(a.metrics, c.latestBacktest!!.metrics)
+    }
+
+    @Test
+    fun anImportedDatasetOnTheChartReachesResearchWithoutItsReservedBars() {
+        val dir = temp.newFolder()
+        fun open() = TerminalController(filesDir = dir).let { it to AutonomousController(filesDir = dir, terminal = it) }
+        val (t, c) = open()
+        val id = c.importTestBars(rows = 1_000)
+        c.showDatasetOnChart(id)
+        assertTrue(c.message!!, "EURUSD 1H" in c.message!!)
+        assertEquals("IMPORTED HISTORY", t.feedBadge(t.state.activePane()))
+        assertFalse(t.isLive())
+        assertTrue(t.liveWanted().isEmpty())
+        val series = c.activeSeries()
+        assertEquals("EURUSD", series.symbol)
+        assertEquals(1_000, series.candles.size)
+        assertFalse(series.isSynthetic)
+        c.runBacktest()
+        val report = c.latestBacktest!!
+        assertEquals(id, report.provenance!!.datasetId)
+        assertEquals("PUBLIC_TERMS", report.provenance!!.licence)
+        assertEquals(report.reproducibility!!.dataFingerprint, report.provenance!!.fingerprint)
+
+        // Paper trading needs bars that go on.
+        c.startOrLoadPaperSession()
+        assertNull(c.paperEngine)
+        assertTrue(c.message!!, "imported dataset" in c.message!!)
+
+        // A replay stays inside the bars that are shown.
+        t.toggleReplay()
+        assertEquals("REPLAY OF IMPORTED HISTORY", t.feedBadge(t.state.activePane()))
+        assertTrue(c.activeSeries().candles.size <= 1_000)
+
+        // A frozen plan reserves the end of the dataset. The chart gives it up at once.
+        val reserved = H02_T0 + 801 * H02_HOUR
+        val plan = c.freezeQxPlan(QxResearchRequest(DatasetSource.Catalog(id, H02_T0, H02_T0 + 799 * H02_HOUR), QxResearchIdea.ATR_STOP_COMPARISON,
+            AssetClass.FX, ExecutionCosts(spreadTicks = 1.0, tickSize = 0.0001, slippagePct = 0.01), reservedFromMs = reserved, frozenAtMs = H02_T0 + 2_000 * H02_HOUR))
+        assertTrue("$plan", plan is QxPlanResult.Saved)
+        assertNull("other bars end the replay", t.state.replayIndex)
+        val limit = c.qxDevelopmentLimit(id)!!
+        assertTrue(limit <= reserved)
+        assertTrue(c.activeSeries().candles.all { it.openTimeEpochMs + H02_HOUR <= limit })
+        assertTrue(c.activeSeries().candles.size < 1_000)
+
+        // After a restart the pane waits for its dataset. Demo bars never stand in for it.
+        val (t2, c2) = open()
+        assertTrue(t2.isDataset())
+        assertFalse(t2.snapshotFor(t2.state.activePane()).isSynthetic)
+        val end = System.nanoTime() + 20_000_000_000L
+        while (t2.datasetFor() == null) {
+            assertTrue("the dataset was not read", System.nanoTime() < end)
+            ShadowLooper.idleMainLooper()
+            Thread.sleep(10)
+        }
+        assertEquals(c.activeSeries().candles, c2.activeSeries().candles)
+
+        // A live or demo instrument can be chosen again.
+        t2.updateActivePane(instrumentId = "GBPUSD")
+        assertTrue(c2.activeSeries().isSynthetic)
+    }
+
+    @Test
+    fun aMissingDatasetLeavesTheChartWithAMessage() {
+        val c = controller()
+        c.showDatasetOnChart("ds-0000000000000000")
+        assertTrue(c.message!!, "not in the catalog" in c.message!!)
+        assertTrue(c.activeSeries().isSynthetic)
     }
 
     private fun importBars(c: AutonomousController, rows: Int): String = c.importTestBars(rows)

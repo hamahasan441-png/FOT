@@ -209,6 +209,9 @@ class V4IntelligenceCoordinator(
         fun skillFor(agentId: String): AgentSkill = AgentSkills.byId(agentId)
             ?: error("Unknown V4 specialist $agentId")
 
+        fun knowledgeLine(result: ToolResult): String = (result as? ToolResult.Success)?.output
+            ?.let { "${it["matches"]} match(es), read ${it["refs"].orEmpty().ifBlank { "none" }}" } ?: "not available"
+
         fun callTool(agentId: String, toolName: String, input: Map<String, String> = emptyMap(), dataSources: Set<String> = emptySet()): ToolResult {
             val skill = skillFor(agentId)
             val at = nowMs()
@@ -566,6 +569,11 @@ class V4IntelligenceCoordinator(
 
         val learningTool = callTool("learning_researcher", "InspectLearningHistory", mapOf("limit" to "20"), setOf(feedSource))
         val criticLearningTool = callTool("independent_critic", "InspectLearningHistory", mapOf("limit" to "20"), setOf(feedSource))
+        // What is known about the strategy and the state of the market, and what failed before.
+        val topic = "${baseStrategy.name} ${regime.primary.name.replace('_', ' ')} ${regime.volatility} volatility".take(200)
+        val knowledgeTool = callTool("learning_researcher", "SearchKnowledge", mapOf("query" to topic, "limit" to "5"), setOf(feedSource))
+        val failedBeforeTool = callTool("independent_critic", "SearchKnowledge", mapOf("query" to topic, "subject" to "NEGATIVE", "limit" to "3"), setOf(feedSource))
+        for (result in listOf(knowledgeTool, failedBeforeTool)) if (result is ToolResult.Failure) warnings.add("Knowledge search failed: ${result.code}.")
         if (learningTool is ToolResult.Failure) warnings.add("Learning history tool failed: ${learningTool.code}.")
         if (criticLearningTool is ToolResult.Failure) warnings.add("Critic learning-history tool failed: ${criticLearningTool.code}.")
 
@@ -1008,7 +1016,7 @@ class V4IntelligenceCoordinator(
             makeSpecialist(
                 "independent_critic",
                 SpecialistStatus.COMPLETED,
-                summary = "Independent deterministic critic verdict=${criticReport.verdict.name}; engine=${criticReview.verdict}; missing evidence=${criticReport.missingEvidence.joinToString("; ").ifBlank { "none" }}. productionApprovalGranted=false; usedExternalModel=false.",
+                summary = "Independent deterministic critic verdict=${criticReport.verdict.name}; engine=${criticReview.verdict}; missing evidence=${criticReport.missingEvidence.joinToString("; ").ifBlank { "none" }}. productionApprovalGranted=false; usedExternalModel=false. Known negative results: ${knowledgeLine(failedBeforeTool)}.",
                 verdict = criticReport.verdict.name,
                 metrics = mapOf("challengesPassed" to criticReview.challenges.count { it.passed }.toString(), "challengesTotal" to criticReview.challenges.size.toString(), "blocking" to criticReview.blockingFailures.size.toString(), "usedExternalModel" to "false"),
                 specialistWarnings = criticReport.robustnessConcerns.take(4),
@@ -1018,7 +1026,8 @@ class V4IntelligenceCoordinator(
             makeSpecialist(
                 "learning_researcher",
                 SpecialistStatus.COMPLETED,
-                summary = "Prior persisted memory records=$priorMemoryCount; query returned ${facade.queryMemory(MemoryQuery(symbol = series.symbol, limit = 5)).size} record(s) for ${series.symbol}. New memory recorded after decision. No fabricated counts.",
+                summary = "Prior persisted memory records=$priorMemoryCount; query returned ${facade.queryMemory(MemoryQuery(symbol = series.symbol, limit = 5)).size} record(s) for ${series.symbol}. " +
+                    "Knowledge search: ${knowledgeLine(knowledgeTool)}. New memory recorded after decision. No fabricated counts.",
                 verdict = null,
                 metrics = mapOf("priorMemoryCount" to priorMemoryCount.toString()),
                 specialistWarnings = emptyList(),

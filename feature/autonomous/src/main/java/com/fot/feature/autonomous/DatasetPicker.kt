@@ -140,6 +140,9 @@ internal fun DatasetPicker(controller: AutonomousController, runAction: (() -> U
             size = FotButtonSize.SMALL,
             testTag = "dataset_picker_open",
         )
+        (current.source as? DatasetSource.Catalog)?.takeIf { current.unavailableReason == null }?.let { source ->
+            QuantActionButton("Show on the chart", "dataset_show_on_chart", runAction) { controller.showDatasetOnChart(source.datasetId) }
+        }
         if (open && !compact) {
             DatasetChoiceList(choices, current.key, onPick)
         }

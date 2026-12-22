@@ -35,12 +35,13 @@ Both errors made results look worse or uneven. They did not make a strategy look
 |---|---|---|---|
 | Demo instruments | 1 step of 0.0001 | 0.01 % | none |
 | Live crypto | 1 price step | 0.02 % | 0.1 % per fill |
-| Imported crypto dataset in Backtest Lab and walk-forward | none | none | 0.1 % per fill |
+| Imported crypto dataset | none | 0.02 % | 0.1 % per fill |
+| Other imported datasets | none | 0.02 % | none |
 | Tools `RunBacktest`, `RunWalkForward`, `RunReplay` | none | given by the caller | given by the caller, or 0.1 % on live crypto |
 
 These are assumptions, not observed fills. 0.1 % is the regular spot fee of the exchange without a discount.
 
 ## Not done
 
-- Other imported datasets run without costs in Backtest Lab until a cost model per market exists.
+- Imported datasets other than crypto have no fee and no spread, because a manifest does not state them.
 - There is no market impact model. A large order on a small market would cost more than assumed here.

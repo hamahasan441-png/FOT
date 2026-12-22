@@ -80,7 +80,7 @@ private fun v4SpecialistTone(status: SpecialistStatus): FotTone = when (status) 
 }
 
 @Composable
-private fun V4FilterRow(options: List<String>, selected: String, tagPrefix: String, onSelect: (String) -> Unit) {
+internal fun V4FilterRow(options: List<String>, selected: String, tagPrefix: String, onSelect: (String) -> Unit) {
     Row(
         modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -397,6 +397,8 @@ internal fun V4IntelligenceSections(controller: AutonomousController, runAction:
                 }
             }
         }
+
+        KnowledgePanel(controller, runAction)
 
         // ---------------------------------------------------------------- 6. Memory Explorer
         FotPanelSection( style = FotPanelStyle.CARD,

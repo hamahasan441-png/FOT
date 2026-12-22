@@ -41,6 +41,7 @@ import com.fot.core.designsystem.components.FotTone
 import com.fot.core.designsystem.theme.FotTheme
 import com.fot.core.fixtures.SyntheticFixtures
 import com.fot.core.model.Timeframe
+import com.fot.core.p23.marketdata.catalog.ChartDatasets
 
 /**
  * Chart-first institutional terminal. Focus Mode and Workspace Mode share the same
@@ -127,7 +128,7 @@ fun ChartTerminalScreen(
                 ) {
                     controller.instruments.forEach { inst ->
                         FotFilterChip(
-                            text = inst.symbol,
+                            text = if (ChartDatasets.datasetId(inst.id.value) != null) inst.displayName else inst.symbol,
                             selected = pane.instrumentId == inst.id.value,
                             onClick = { controller.updateActivePane(instrumentId = inst.id.value) },
                             testTag = "terminal_symbol_${inst.id.value}",
@@ -334,7 +335,7 @@ fun ChartTerminalScreen(
                 modifier = Modifier.fillMaxWidth().background(colors.surface).padding(horizontal = 8.dp, vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("Immersive chart · ${pane.instrumentId} ${pane.timeframeLabel} · ${if (snapshot.isSynthetic) "SYNTHETIC DEMO" else controller.feedBadge(pane)}", color = colors.textSecondary, style = FotTheme.tokens.type.caption, modifier = Modifier.weight(1f))
+                Text("Immersive chart · ${controller.symbolOf(pane)} ${pane.timeframeLabel} · ${if (snapshot.isSynthetic) "SYNTHETIC DEMO" else controller.feedBadge(pane)}", color = colors.textSecondary, style = FotTheme.tokens.type.caption, modifier = Modifier.weight(1f))
                 FotButton(
                     text = "Exit immersive",
                     onClick = { immersive = false },
