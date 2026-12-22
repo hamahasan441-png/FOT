@@ -15,6 +15,8 @@ import java.time.ZoneOffset
 object DatasetSemanticsGuard {
     const val MISSING_METADATA = "MISSING_METADATA"
     const val INVALID_TIMEZONE = "INVALID_TIMEZONE"
+    const val INVALID_SOURCE_REVISION = "INVALID_SOURCE_REVISION"
+    const val MAX_SOURCE_REVISION_CHARS = 128
     const val VENUE_INSTRUMENT_TYPE_CONFLICT = "VENUE_INSTRUMENT_TYPE_CONFLICT"
     const val SPOT_EXCHANGE_VOLUME = "SPOT_EXCHANGE_VOLUME"
     const val SYNTHETIC_EXCHANGE_VOLUME = "SYNTHETIC_EXCHANGE_VOLUME"
@@ -44,6 +46,15 @@ object DatasetSemanticsGuard {
                 INVALID_TIMEZONE,
                 "Timezone of session '${request.timezoneOfSession.take(60)}' is not UTC and not an IANA region (for example Europe/London). Fixed offsets are not accepted.",
             )
+        }
+        request.sourceRevision?.let { raw ->
+            val revision = raw.trim()
+            if (revision.isEmpty() || revision.length > MAX_SOURCE_REVISION_CHARS || revision.any { it.isISOControl() }) {
+                return Check.Rejected(
+                    INVALID_SOURCE_REVISION,
+                    "sourceRevision must be 1..$MAX_SOURCE_REVISION_CHARS characters without control characters, or null.",
+                )
+            }
         }
         if (isFuturesVenue(request.venue) && request.instrumentType != InstrumentType.FUTURES) {
             return Check.Rejected(

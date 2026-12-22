@@ -92,5 +92,6 @@ passes again. In the diff only IDs and hashes changed; the dataset fingerprint
   new `FUTURES` path. No automatic guess is made.
 - No holiday calendar, exchange session hours or intraday break handling.
 - No live or streaming adapter rate-limit, reconnect or stale-feed handling.
-- No canonical event `availableAt` / source-revision fields yet.
+- Follow-up increment (see [PHASE04_AVAILABILITY_PROVENANCE.md](PHASE04_AVAILABILITY_PROVENANCE.md))
+  adds canonical event availability time and source revision, with catalog provenance.
 - No device or instrumentation test.

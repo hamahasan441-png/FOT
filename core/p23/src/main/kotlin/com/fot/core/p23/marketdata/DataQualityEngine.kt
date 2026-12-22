@@ -44,6 +44,14 @@ object MarketDataNormalizer {
         if (raw.eventTimestampMs - receiveTimestampMs > clockSkewToleranceMs) flags.add(DataQualityState.CLOCK_SKEW)
         if (receiveTimestampMs - raw.eventTimestampMs > staleAfterMs) flags.add(DataQualityState.STALE)
 
+        val sourceRevision = (raw.sourceRevision ?: raw.provenance.sourceRevision)?.trim()?.takeIf { it.isNotEmpty() }
+        // Availability time: keep a source-supplied value; otherwise use the receive time (when
+        // FOT first had this event). That never looks ahead. Availability before the event time
+        // is impossible and is flagged as a clock problem.
+        val availableAt = raw.availableAtMs ?: receiveTimestampMs
+        if (raw.availableAtMs != null && raw.availableAtMs < raw.eventTimestampMs) flags.add(DataQualityState.CLOCK_SKEW)
+        val provenance = if (raw.provenance.sourceRevision == null && sourceRevision != null) raw.provenance.copy(sourceRevision = sourceRevision) else raw.provenance
+
         val event = raw.copy(
             instrumentId = mapping.canonicalSymbol,
             canonicalSymbol = mapping.canonicalSymbol,
@@ -51,6 +59,9 @@ object MarketDataNormalizer {
             assetClass = mapping.assetClass,
             providerId = mapping.providerId,
             receiveTimestampMs = receiveTimestampMs,
+            provenance = provenance,
+            availableAtMs = availableAt,
+            sourceRevision = sourceRevision,
         )
 
         when (event.kind) {

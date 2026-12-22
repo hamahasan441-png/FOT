@@ -75,6 +75,8 @@ data class DataProvenance(
     val fetchedAtEpochMs: Long,
     val checksumSha256: String? = null,
     val providerVersion: String? = null,
+    /** Revision of the source (file revision, upstream commit, export id); null when unknown. */
+    val sourceRevision: String? = null,
 )
 
 @Serializable
@@ -136,6 +138,14 @@ data class CanonicalMarketEvent(
     val feedMode: DataFeedMode = DataFeedMode.HISTORICAL,
     val session: String? = null,
     val provenance: DataProvenance,
+    /**
+     * Earliest time this event could be known to a decision (Phase 04). A source-supplied value is
+     * kept; [MarketDataNormalizer.normalize] fills it with the receive time when absent. A value
+     * before [eventTimestampMs] is flagged CLOCK_SKEW.
+     */
+    val availableAtMs: Long? = null,
+    /** Source revision for this event; falls back to [DataProvenance.sourceRevision]. */
+    val sourceRevision: String? = null,
 ) {
     val spread: Double? get() = if (bid != null && ask != null) ask - bid else null
 

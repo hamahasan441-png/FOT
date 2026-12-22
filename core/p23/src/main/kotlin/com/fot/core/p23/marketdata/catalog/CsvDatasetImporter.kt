@@ -46,6 +46,8 @@ data class CsvImportRequest(
     val sourceChecksumSha256: String? = null,
     /** Instrument kind (Phase 04). Futures-exchange venues require [InstrumentType.FUTURES]. */
     val instrumentType: InstrumentType = InstrumentType.UNKNOWN,
+    /** Source revision (file revision, upstream commit, export id); stored as provenance when valid. */
+    val sourceRevision: String? = null,
 ) {
     companion object {
         const val DEFAULT_MAX_FILE_BYTES: Long = 2L * 1024 * 1024 * 1024
@@ -228,6 +230,7 @@ class CsvDatasetImporter(
             if (hasTrades) add(CanonicalEventKind.TRADE)
         }
         val timeframe = if (hasOhlc) request.timeframe else null
+        val sourceRevision = request.sourceRevision?.trim()
         val provenance = DataProvenance(
             providerId = sourceInfo?.provider ?: request.source,
             feedId = "file-import",
@@ -237,6 +240,7 @@ class CsvDatasetImporter(
             fetchedAtEpochMs = now,
             checksumSha256 = sourceInfo?.checksumSha256 ?: request.sourceChecksumSha256?.trim()?.lowercase()?.takeIf { SHA256_HEX.matches(it) },
             providerVersion = DatasetManifest.INGESTOR_VERSION,
+            sourceRevision = sourceRevision,
         )
         val quality = runCatching { qualityReport(table, timeframe, request, provenance) }.getOrElse {
             return ImportResult.Rejected("QUALITY_REPORT_FAILED", "The quality report could not be computed; nothing was imported.")
@@ -286,6 +290,7 @@ class CsvDatasetImporter(
             importedAtUtc = now,
             isSynthetic = request.isSynthetic,
             instrumentType = request.instrumentType,
+            sourceRevision = sourceRevision,
         )
         return when (val outcome = catalog.register(manifest, table)) {
             is RegisterOutcome.Registered -> ImportResult.Success(outcome.manifest, deduplicated = false)

@@ -102,6 +102,8 @@ data class DatasetManifest(
     val schemaVersion: Int = SCHEMA_VERSION,
     /** Added in Phase 04 with a default so existing manifests decode unchanged. */
     val instrumentType: InstrumentType = InstrumentType.UNKNOWN,
+    /** Source revision supplied by the owner (file revision, upstream commit, export id); null when unknown. */
+    val sourceRevision: String? = null,
 ) {
     /** Visible flag for datasets whose licence is unknown (findings are capped at tier 4 by R03). */
     val licenceWarning: String?
