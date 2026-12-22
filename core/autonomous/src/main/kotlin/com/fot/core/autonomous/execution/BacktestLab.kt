@@ -40,7 +40,25 @@ data class MarketSeries(
      * no recorded model.
      */
     val regimeModel: String? = null,
-)
+    /**
+     * Longest time between the close of a bar and the moment its source made it available. Zero when
+     * bars are known at their close. Backtests add it to the order latency, so no decision uses a
+     * bar before it was published.
+     */
+    val publicationLagMs: Long = 0L,
+) {
+    /** [publicationLagMs] in whole bars, rounded up. */
+    val publicationLagBars: Int get() {
+        val barMs = timeframe.minutes * 60_000L
+        return if (publicationLagMs <= 0L) 0 else ((publicationLagMs + barMs - 1) / barMs).coerceAtMost(MAX_LAG_BARS).toInt()
+    }
+
+    /** [costs] with the publication lag of this series added to the order latency. */
+    fun withPublicationLag(costs: ExecutionCosts): ExecutionCosts =
+        if (publicationLagBars == 0) costs else costs.copy(latencyBars = costs.latencyBars + publicationLagBars)
+
+    private companion object { const val MAX_LAG_BARS = 1_000_000L }
+}
 
 data class BacktestLabRequest(
     val strategy: StrategyDefinition,
@@ -191,7 +209,7 @@ object BacktestLabEngine {
         val regimeLabels = regimes.map(RegimeLabel::fromId)
         val config = ExecutionConfig(
             initialEquity = request.initialEquity,
-            costs = request.costs,
+            costs = series.withPublicationLag(request.costs),
             startIndex = request.startIndex,
             endIndex = request.endIndex,
             warmUpBars = request.warmUpBars,
@@ -223,6 +241,7 @@ object BacktestLabEngine {
         )
         val scenarioAnalysis = buildScenarioAnalysis(result.trades)
         val warnings = (series.dataWarnings + result.warnings + buildList {
+            if (series.publicationLagBars > 0) add("Publication lag: ${series.publicationLagBars} bar(s) of latency were added because this source publishes bars after their close.")
             if (!series.isSynthetic) add("Non-synthetic historical data supplied by caller; no licensed live market-data provider is configured in this build.")
             if (metrics.sampleSize < 10) add("Small sample: ${metrics.sampleSize} trades. Treat all metrics as inconclusive.")
             if (result.trades.any { it.ambiguousIntrabar }) add("At least one trade had stop and target inside the same bar; stop-first assumption applied and flagged.")
@@ -341,7 +360,9 @@ object BacktestLabEngine {
             request.riskPerTradePct?.toString() ?: "STRATEGY",
             listOf(costs.spreadTicks, costs.tickSize, costs.commissionPerUnit, costs.commissionPerTrade, costs.slippagePct, costs.swapPerBar, costs.latencyBars, costs.allowPartialFills, costs.partialFillVolumeThreshold, costs.maxFillFraction).joinToString(","),
             listOf(pm.breakevenAtR, pm.trailingStopAtrMultiple, pm.trailingStopAtrPeriod, pm.partialExitAtR, pm.partialExitFraction, pm.maxBarsInTrade).joinToString(","),
-        ).joinToString("|")
+            // Present only when the series is published late, so hashes of every other run are unchanged.
+            request.series.publicationLagBars.takeIf { it > 0 }?.let { "publicationLagBars=$it" },
+        ).filterNotNull().joinToString("|")
         return sha256(canonical)
     }
 

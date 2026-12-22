@@ -83,6 +83,7 @@ interface ReplayEventSource {
     val size: Int
     val identity: ReplayIdentity
     val capabilities: ReplayCapabilities
+    /** Replay-clock time of the event: its event time, or its delivery time for [AvailabilityOrderedSource]. Never decreases. */
     fun timestampMs(index: Int): Long
     operator fun get(index: Int): ReplayEvent
 }
@@ -166,6 +167,85 @@ class CatalogEventSource private constructor(private val table: RecordTable, ove
     }
 }
 
+/**
+ * What a point-in-time replay does with an event whose source states no availability time. Unknown
+ * is never the same as known: the caller must choose the assumption, and the replay counts it.
+ */
+enum class UnknownAvailability {
+    /** The event is withheld. The strict default: nothing with an unproven availability reaches an engine. */
+    EXCLUDE,
+    /** The event is treated as known at its event time. An explicit, counted assumption. */
+    ASSUME_EVENT_TIME,
+}
+
+/** How availability shaped a point-in-time replay, for the events consumed so far. */
+data class ReplayAvailabilityReport(
+    val applied: Int = 0,
+    /** Available only after the as-of time. */
+    val withheldNotYetAvailable: Int = 0,
+    /** No availability time in the source, withheld under [UnknownAvailability.EXCLUDE]. */
+    val withheldUnknown: Int = 0,
+    /** No availability time in the source, applied under [UnknownAvailability.ASSUME_EVENT_TIME]. */
+    val assumedEventTime: Int = 0,
+) {
+    val withheld: Int get() = withheldNotYetAvailable + withheldUnknown
+}
+
+/**
+ * [base] in the order a live consumer would have received it: by availability time, then by the
+ * base order. The replay clock is then the knowledge clock, so play, step and seek can never show
+ * an event before it was available. Events with unknown availability follow [unknownAvailability];
+ * excluded ones are not part of this source and are counted in [excludedUnknown].
+ */
+class AvailabilityOrderedSource(
+    private val base: ReplayEventSource,
+    val unknownAvailability: UnknownAvailability = UnknownAvailability.EXCLUDE,
+) : ReplayEventSource {
+    private val order: IntArray
+    private val deliveredAt: LongArray
+    /** Events left out because their availability is unknown. */
+    val excludedUnknown: Int
+    /** Events delivered at their event time by assumption. */
+    val assumedEventTime: Int
+
+    init {
+        val index = IntArray(base.size)
+        val time = LongArray(base.size)
+        var n = 0
+        var excluded = 0
+        var assumed = 0
+        var sorted = true
+        for (i in 0 until base.size) {
+            val ts = base.timestampMs(i)
+            val available = base[i].availableAtMs
+            if (available == null && unknownAvailability == UnknownAvailability.EXCLUDE) { excluded++; continue }
+            if (available == null) assumed++
+            if (available != null && available < ts) throw CorruptEventException(i, "Event $i has an availability time ($available ms) before its event time ($ts ms).")
+            index[n] = i
+            time[n] = available ?: ts
+            if (n > 0 && time[n] < time[n - 1]) sorted = false
+            n++
+        }
+        excludedUnknown = excluded
+        assumedEventTime = assumed
+        if (sorted) {
+            order = index.copyOf(n)
+            deliveredAt = time.copyOf(n)
+        } else {
+            // Stable by construction: equal delivery times keep the base order.
+            val rank = (0 until n).sortedWith(compareBy({ time[it] }, { it }))
+            order = IntArray(n) { index[rank[it]] }
+            deliveredAt = LongArray(n) { time[rank[it]] }
+        }
+    }
+
+    override val size: Int get() = order.size
+    override val identity: ReplayIdentity get() = base.identity
+    override val capabilities: ReplayCapabilities get() = base.capabilities
+    override fun timestampMs(index: Int): Long = deliveredAt[index]
+    override fun get(index: Int): ReplayEvent = base[order[index]]
+}
+
 class CorruptEventException(val position: Int, message: String) : RuntimeException(message)
 
 /** Why replay stopped on its own. */
@@ -245,10 +325,15 @@ data class GatedOutput<T>(val decision: CapabilityDecision, val value: T?)
  * memory stays bounded and coverage stays even. Seek restores the nearest checkpoint at or before
  * the target and applies forward, so it never replays from the start once a checkpoint covers it.
  *
- * Phase 04: when [asOfMs] is set, the replay is point-in-time. An event is applied only when its
- * `availableAtMs` (or its event time when the source gives no availability) is at or before
- * [asOfMs]. The replay stops before the first event that is not yet available; that is a knowledge
- * horizon, not an error. With `asOfMs = null` (the default) all events apply as before.
+ * Phase 04: when [asOfMs] is set, the replay is a point-in-time view: an event is applied only when
+ * its `availableAtMs` is at or before [asOfMs]. An event that became available later is withheld and
+ * the replay goes on, because a later event can have been available earlier. An event whose source
+ * states no availability follows [unknownAvailability]; the strict default withholds it. The replay
+ * stops at the first event dated after [asOfMs], since nothing from there on can be available.
+ * [availability] reports what was applied, withheld and assumed.
+ *
+ * With `asOfMs = null` events apply at their event time. That is a review of what happened, not of
+ * what was known; use [pointInTime] when the replay clock must be the knowledge clock.
  */
 class EventReplayer(
     val source: ReplayEventSource,
@@ -256,8 +341,9 @@ class EventReplayer(
     checkpointEvery: Int = 10_000,
     private val maxCheckpoints: Int = 256,
     val asOfMs: Long? = null,
+    val unknownAvailability: UnknownAvailability = UnknownAvailability.EXCLUDE,
 ) {
-    private class Checkpoint(val position: Int, val lastTs: Long, val snapshots: List<SinkSnapshot?>)
+    private class Checkpoint(val position: Int, val lastTs: Long, val snapshots: List<SinkSnapshot?>, val availability: ReplayAvailabilityReport)
 
     private val sinks: List<EngineSink<*>> = sinks.toList()
     private val gated: List<CapabilityDecision> = this.sinks.map { CapabilityGate.decide(it.engine, source.capabilities) }
@@ -266,9 +352,16 @@ class EventReplayer(
     private val checkpoints = ArrayList<Checkpoint>()
     private var lastTs = Long.MIN_VALUE
 
-    /** Number of events applied; the next event is `source[position]`. */
+    private var appliedCount = 0
+    private var notYetAvailable = 0
+    private var unknownWithheld = 0
+    private var assumedKnown = 0
+
+    /** Number of events consumed (applied, or withheld by the as-of view); the next event is `source[position]`. */
     var position: Int = 0
         private set
+    /** Applied, withheld and assumed events among the first [position] events. */
+    val availability: ReplayAvailabilityReport get() = ReplayAvailabilityReport(appliedCount, notYetAvailable, unknownWithheld, assumedKnown)
     var state: ReplayState = if (source.size == 0) ReplayState.ENDED else ReplayState.READY
         private set
     var error: ReplayError? = null
@@ -281,7 +374,7 @@ class EventReplayer(
 
     init {
         require(maxCheckpoints >= 2) { "maxCheckpoints must be >= 2" }
-        checkpoints += Checkpoint(0, Long.MIN_VALUE, snapshotAll())
+        checkpoints += Checkpoint(0, Long.MIN_VALUE, snapshotAll(), ReplayAvailabilityReport())
     }
 
     val checkpointCount: Int get() = checkpoints.size
@@ -327,8 +420,7 @@ class EventReplayer(
     /** Applies the next [n] events (works while paused). */
     fun step(n: Int = 1): Int {
         if (state == ReplayState.ERROR || n <= 0) return 0
-        val end = minOf(source.size, position + n)
-        val applied = applyWhile { it < end }
+        val applied = applyWhile(limit = n) { true }
         if (state == ReplayState.READY && applied > 0) state = ReplayState.PAUSED
         return applied
     }
@@ -336,7 +428,7 @@ class EventReplayer(
     /** State equals playing from the start through every event with timestamp ≤ [timeMs]. */
     fun seek(timeMs: Long) = seekToPosition(upperBound(timeMs)).also { if (state != ReplayState.ERROR) clockMs = timeMs }
 
-    /** State equals having applied exactly the first [target] events (clamped to the stream). */
+    /** State equals having consumed exactly the first [target] events (clamped to the stream and to the as-of horizon). */
     fun seekToPosition(target: Int) {
         val t = target.coerceIn(0, source.size)
         if (error != null && t > error!!.position) {
@@ -377,29 +469,41 @@ class EventReplayer(
         return lo
     }
 
-    private inline fun applyWhile(cond: (Int) -> Boolean): Int {
+    /** Consumes events while [cond] holds, at most [limit] of them applied. Returns the number applied. */
+    private inline fun applyWhile(limit: Int = Int.MAX_VALUE, cond: (Int) -> Boolean): Int {
         var applied = 0
-        while (position < source.size && cond(position)) {
+        while (position < source.size && applied < limit && cond(position)) {
             val ts = source.timestampMs(position)
             if (ts < lastTs) { stopWith(ReplayError.OutOfOrder(position, lastTs, ts)); return applied }
+            // Events are in time order and none is available before its own time: this is the knowledge horizon.
+            if (asOfMs != null && ts > asOfMs) return applied
             val event = try {
                 source[position]
             } catch (e: CorruptEventException) {
                 stopWith(ReplayError.Corrupt(position, e.message ?: "corrupt event")); return applied
             }
             val availableAt = event.availableAtMs
-            if (availableAt != null && availableAt < ts) {
-                stopWith(ReplayError.Corrupt(position, "Event ${event.eventId} has an availability time ($availableAt ms) before its event time ($ts ms).")); return applied
+            if (availableAt != null && availableAt < event.timestampMs) {
+                stopWith(ReplayError.Corrupt(position, "Event ${event.eventId} has an availability time ($availableAt ms) before its event time (${event.timestampMs} ms).")); return applied
             }
-            if (asOfMs != null && (availableAt ?: ts) > asOfMs) return applied
-            if (!valid(event)) { stopWith(ReplayError.Corrupt(position, "Event ${event.eventId} has a non-finite or non-positive price.")); return applied }
-            for (i in sinks.indices) {
-                if (failures[i] != null || gated[i].quality == ReplayLayerQuality.UNAVAILABLE) continue
-                try { sinks[i].accept(event) } catch (e: RuntimeException) { fail(i, e) }
+            val withheld = when {
+                asOfMs == null -> false
+                availableAt != null -> (availableAt > asOfMs).also { if (it) notYetAvailable++ }
+                unknownAvailability == UnknownAvailability.EXCLUDE -> { unknownWithheld++; true }
+                else -> false
+            }
+            if (!withheld) {
+                if (!valid(event)) { stopWith(ReplayError.Corrupt(position, "Event ${event.eventId} has a non-finite or non-positive price.")); return applied }
+                for (i in sinks.indices) {
+                    if (failures[i] != null || gated[i].quality == ReplayLayerQuality.UNAVAILABLE) continue
+                    try { sinks[i].accept(event) } catch (e: RuntimeException) { fail(i, e) }
+                }
+                if (asOfMs != null && availableAt == null) assumedKnown++
+                appliedCount++
+                applied++
             }
             lastTs = ts
             position++
-            applied++
             if (position % interval == 0 && (checkpoints.last().position < position)) addCheckpoint()
         }
         if (position >= source.size && state != ReplayState.ERROR) state = ReplayState.ENDED
@@ -426,7 +530,7 @@ class EventReplayer(
         // Keep checkpoints sorted by position (forward application after a backward seek may fill gaps).
         val idx = checkpoints.indexOfFirst { it.position > position }.let { if (it < 0) checkpoints.size else it }
         if (idx > 0 && checkpoints[idx - 1].position == position) return
-        checkpoints.add(idx, Checkpoint(position, lastTs, snapshotAll()))
+        checkpoints.add(idx, Checkpoint(position, lastTs, snapshotAll(), availability))
         if (checkpoints.size > maxCheckpoints) {
             interval *= 2
             val keep = checkpoints.filter { it.position % interval == 0 }
@@ -439,6 +543,23 @@ class EventReplayer(
         for (i in sinks.indices) cp.snapshots[i]?.let { sinks[i].restore(it) }
         position = cp.position
         lastTs = cp.lastTs
+        appliedCount = cp.availability.applied
+        notYetAvailable = cp.availability.withheldNotYetAvailable
+        unknownWithheld = cp.availability.withheldUnknown
+        assumedKnown = cp.availability.assumedEventTime
     }
 
+    companion object {
+        /**
+         * A replay whose clock is the knowledge clock: every event arrives at its availability time,
+         * so no play, step or seek can show an engine an event it could not have known yet. Fails
+         * when the source holds a corrupt event (see [CorruptEventException]).
+         */
+        fun pointInTime(
+            source: ReplayEventSource,
+            sinks: List<EngineSink<*>>,
+            unknownAvailability: UnknownAvailability = UnknownAvailability.EXCLUDE,
+            checkpointEvery: Int = 10_000,
+        ): Result<EventReplayer> = runCatching { EventReplayer(AvailabilityOrderedSource(source, unknownAvailability), sinks, checkpointEvery) }
+    }
 }

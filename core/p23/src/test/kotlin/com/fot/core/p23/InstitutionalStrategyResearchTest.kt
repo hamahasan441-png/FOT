@@ -431,6 +431,27 @@ class InstitutionalStrategyResearchTest {
 
     // ------------------------------------------------------------------ replay / backtest / ablation / walk-forward
 
+    @Test
+    fun sharedSignalCacheChangesNoResultAndBuildsEachBarOnce() {
+        val ds = dataset(barCount = 34)
+        val cache = InstitutionalSignalCache(ds)
+        val alone = InstitutionalBacktester.runAblation(ds)
+        val before = cache.contextsBuilt
+        assertEquals(0L, before)
+        assertEquals(alone, InstitutionalBacktester.runAblation(ds, cache = cache))
+        val once = cache.contextsBuilt
+        // 32 decision bars and three shortened datasets of the look-ahead guard, for seven variants together.
+        assertTrue("contexts built: $once", once in 32L..32L * 4)
+        InstitutionalBacktester.runVariant(ds, BacktestVariant.G_ADAPTIVE_FULL, cache = cache)
+        assertEquals(once, cache.contextsBuilt)
+
+        val walk = InstitutionalBacktester.runWalkForward(ds, trainBars = 14, testBars = 6, valueAreaGrid = listOf(68.0, 72.0))
+        assertTrue(walk.folds.isNotEmpty())
+        assertEquals(walk, InstitutionalBacktester.runWalkForward(ds, trainBars = 14, testBars = 6, valueAreaGrid = listOf(68.0, 72.0), cache = cache))
+        // Another dataset must bring its own cache.
+        assertTrue(runCatching { InstitutionalBacktester.runVariant(dataset(barCount = 34), BacktestVariant.A_PROFILE_A, cache = cache) }.isFailure)
+    }
+
     private fun dataset(barCount: Int = 36, trades: List<TradeEvent> = emptyList(), books: List<BookSnapshot> = emptyList(), baseTime: Long = dayStart): InstitutionalReplayDataset {
         val prov = provenance(VolumeSemantics.SYNTHETIC_VOLUME)
         val bars = (0 until barCount).map { i ->

@@ -8,6 +8,7 @@ import com.fot.core.p23.quant.BacktestVariant
 import com.fot.core.p23.quant.InstitutionalBacktestReport
 import com.fot.core.p23.quant.InstitutionalBacktester
 import com.fot.core.p23.quant.InstitutionalReplayDataset
+import com.fot.core.p23.quant.InstitutionalSignalCache
 import com.fot.core.p23.quant.InstitutionalWalkForwardReport
 import com.fot.core.p23.quant.QuantProvenance
 import com.fot.core.p23.quant.SessionCalendar
@@ -109,12 +110,13 @@ object ResearchEvolution {
         sensitivityGrid: List<Double> = listOf(66.0, 70.0, 74.0),
         createdAtMs: Long = System.currentTimeMillis(),
     ): ResearchEvolutionReport {
-        val base = InstitutionalBacktester.runVariant(dataset, variant, costs = costs, initialEquity = initialEquity)
+        val cache = InstitutionalSignalCache(dataset)
+        val base = InstitutionalBacktester.runVariant(dataset, variant, costs = costs, initialEquity = initialEquity, cache = cache)
         val wf = if (includeWalkForward) {
             InstitutionalBacktester.runWalkForward(
                 dataset, variant, costs = costs, initialEquity = initialEquity,
                 trainBars = wfTrainBars.coerceAtLeast(10), testBars = wfTestBars.coerceAtLeast(5),
-                valueAreaGrid = wfGrid.filter { it > 0.0 && it < 100.0 }.ifEmpty { listOf(70.0) },
+                valueAreaGrid = wfGrid.filter { it > 0.0 && it < 100.0 }.ifEmpty { listOf(70.0) }, cache = cache,
             )
         } else null
 
@@ -123,7 +125,7 @@ object ResearchEvolution {
         val grid = sensitivityGrid.filter { it > 0.0 && it < 100.0 }.take(6)
         val sensitivity = grid.map { ta ->
             val p = dataset.profileConfig.copy(valueAreaPct = ta)
-            val rep = InstitutionalBacktester.runVariant(dataset, variant, costs = costs, initialEquity = initialEquity, profileConfigOverride = p)
+            val rep = InstitutionalBacktester.runVariant(dataset, variant, costs = costs, initialEquity = initialEquity, profileConfigOverride = p, cache = cache)
             SensitivityPoint(ta, rep.metrics?.sampleSize ?: 0, rep.metrics?.netReturnPct, rep.metrics?.maxDrawdownPct, rep.status)
         }
 

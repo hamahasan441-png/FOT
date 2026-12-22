@@ -220,10 +220,15 @@ class QuoteBarAggregator(private val identity: ReplayIdentity, private val timef
         private set
     private var cur: DoubleArray? = null // open, high, low, close, count, start
 
+    /** Quotes for a bar that had already closed when they arrived. A closed bar is never rewritten. */
+    var lateQuotes = 0
+        private set
+
     fun add(q: ReplayQuote) {
         val mid = (q.bid + q.ask) / 2.0
         val bucket = Math.floorDiv(q.timestampMs, barMs) * barMs
         val c = cur
+        if (c != null && bucket < c[5].toLong()) { lateQuotes++; return }
         if (c != null && c[5].toLong() == bucket) {
             if (mid > c[1]) c[1] = mid
             if (mid < c[2]) c[2] = mid
@@ -238,11 +243,12 @@ class QuoteBarAggregator(private val identity: ReplayIdentity, private val timef
         cur = doubleArrayOf(mid, mid, mid, mid, 1.0, bucket.toDouble())
     }
 
-    fun snapshot(): QuoteAggSnapshot = QuoteAggSnapshot(completed, cur?.copyOf())
+    fun snapshot(): QuoteAggSnapshot = QuoteAggSnapshot(completed, cur?.copyOf(), lateQuotes)
 
     fun restore(s: QuoteAggSnapshot) {
         completed = s.size
         cur = s.lastBar?.copyOf()
+        lateQuotes = s.lateQuotes
     }
 
     fun bars(): List<QuantBar> {
@@ -262,7 +268,7 @@ class QuoteBarAggregator(private val identity: ReplayIdentity, private val timef
 }
 
 /** [size] = completed bars; [lastBar] = the open bar (open, high, low, close, count, start). */
-data class QuoteAggSnapshot(val size: Int, val lastBar: DoubleArray?) : SinkSnapshot
+data class QuoteAggSnapshot(val size: Int, val lastBar: DoubleArray?, val lateQuotes: Int = 0) : SinkSnapshot
 
 private data class FootprintSinkSnapshot(val trades: SinkSnapshot, val quotes: QuoteAggSnapshot) : SinkSnapshot
 

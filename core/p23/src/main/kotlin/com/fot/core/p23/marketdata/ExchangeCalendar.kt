@@ -46,7 +46,7 @@ data class ExchangeCalendar(
     val holidays: Set<LocalDate> = emptySet(),
     val earlyCloses: Map<LocalDate, List<TradingSession>> = emptyMap(),
     val holidaySource: String = "owner-supplied",
-) {
+) : ExpectedClosureRule {
     init {
         require(id.isNotBlank()) { "calendar id must not be blank" }
         require(sessions.isNotEmpty()) { "at least one trading session is required" }
@@ -78,6 +78,18 @@ data class ExchangeCalendar(
 
     /** True when the timestamp is outside every session: weekend, holiday, early close, overnight. */
     fun isExpectedClosure(timestampMs: Long): Boolean = !isOpenAt(timestampMs)
+
+    override fun isClosed(timestampMs: Long): Boolean = isExpectedClosure(timestampMs)
+
+    override fun nextBoundary(timestampMs: Long): Long {
+        val local = Instant.ofEpochMilli(timestampMs).atZone(timeZone)
+        val date = local.toLocalDate()
+        val midnight = date.atStartOfDay()
+        val minutes = sessionsOn(date).flatMap { listOf(it.openMinute, it.closeMinute) } + TradingSession.MINUTES_PER_DAY
+        val now = local.toLocalDateTime()
+        val next = minutes.map { midnight.plusMinutes(it.toLong()) }.filter { it > now }.min()
+        return listOfNotNull(ExpectedClosureRule.instantOf(next, local), ExpectedClosureRule.nextTransition(local)).filter { it > timestampMs }.min()
+    }
 
     /** Serializable summary stored in a dataset manifest. */
     fun info(): SessionCalendarInfo = SessionCalendarInfo(

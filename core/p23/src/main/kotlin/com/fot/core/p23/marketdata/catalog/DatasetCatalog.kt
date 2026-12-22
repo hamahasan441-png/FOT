@@ -36,6 +36,8 @@ interface DatasetCatalog {
     fun find(query: DatasetQuery): List<DatasetManifest>
     fun records(datasetId: String): RecordTable?
     fun quarantine(datasetId: String, reason: String): QuarantineResult
+    /** Records that the same content was imported again with different provenance. */
+    fun recordProvenanceDifferences(datasetId: String, differences: List<ProvenanceDifference>) {}
 }
 
 sealed interface RegisterOutcome {
@@ -213,6 +215,11 @@ class FileDatasetCatalog(
         } catch (e: Exception) {
             QuarantineResult.Refused("STORAGE_ERROR", "Quarantine move failed: ${e.javaClass.simpleName}.")
         }
+    }
+
+    override fun recordProvenanceDifferences(datasetId: String, differences: List<ProvenanceDifference>) = synchronized(lock) {
+        if (!DatasetManifest.isValidId(datasetId) || differences.isEmpty()) return
+        audit("REIMPORT_DIFFERS", datasetId, differences.joinToString("; ") { "${it.field}: '${it.stored.take(120)}' vs '${it.offered.take(120)}'" }.replace(Regex("[\\r\\n|]+"), " "))
     }
 
     fun auditLines(): List<String> = if (auditFile.isFile) auditFile.readLines(Charsets.UTF_8) else emptyList()

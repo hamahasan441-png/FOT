@@ -24,6 +24,8 @@ class DatasetImportRequestTest {
         instrumentType: InstrumentType = InstrumentType.FUTURES,
         sourceRevision: String = "",
         corporateActionAdjustment: CorporateActionAdjustment = CorporateActionAdjustment.UNKNOWN,
+        assetClass: AssetClass? = null,
+        volumeSemantics: DatasetVolumeSemantics = DatasetVolumeSemantics.UNKNOWN,
     ) = buildDatasetImportRequest(
         instrument = instrument,
         venue = venue,
@@ -35,7 +37,29 @@ class DatasetImportRequestTest {
         instrumentType = instrumentType,
         sourceRevision = sourceRevision,
         corporateActionAdjustment = corporateActionAdjustment,
+        assetClass = assetClass,
+        volumeSemantics = volumeSemantics,
     )
+
+    @Test
+    fun goldIndicesAndUnknownSymbolsAreNotImportedAsFx() {
+        fun asset(symbol: String, type: InstrumentType) = request(instrument = symbol, venue = "file", instrumentType = type).assetClass
+        assertEquals(AssetClass.METAL, asset("XAUUSD", InstrumentType.SPOT))
+        assertEquals(AssetClass.METAL, asset("GC", InstrumentType.FUTURES))
+        assertEquals(AssetClass.INDEX, asset("NAS100", InstrumentType.CFD))
+        assertEquals(AssetClass.INDEX, asset("ANYNAME", InstrumentType.INDEX))
+        assertEquals(AssetClass.CRYPTO, asset("SOLUSDT", InstrumentType.SPOT))
+        assertEquals(AssetClass.FX, asset("EURUSD", InstrumentType.SPOT))
+        assertEquals(AssetClass.UNKNOWN, asset("MYDATA", InstrumentType.UNKNOWN))
+        // The owner's choice wins over the symbol.
+        assertEquals(AssetClass.EQUITY, request(instrument = "MYDATA", venue = "file", instrumentType = InstrumentType.UNKNOWN, assetClass = AssetClass.EQUITY).assetClass)
+    }
+
+    @Test
+    fun theDeclaredVolumeMeaningIsKeptExceptForSyntheticData() {
+        assertEquals(DatasetVolumeSemantics.TICK_COUNT, request(instrument = "EURUSD", venue = "file", instrumentType = InstrumentType.SPOT, volumeSemantics = DatasetVolumeSemantics.TICK_COUNT).volumeSemantics)
+        assertEquals(DatasetVolumeSemantics.SYNTHETIC, request(isSynthetic = true, volumeSemantics = DatasetVolumeSemantics.EXCHANGE).volumeSemantics)
+    }
 
     @Test
     fun buildsRequestWithTrimmedFieldsAndDeclaredType() {

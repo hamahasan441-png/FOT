@@ -98,6 +98,75 @@ class ResumableDownloaderTest {
     }
 
     @Test
+    fun aPartialFileThatCouldBelongToAnotherVersionIsNotContinued() {
+        val dir = tempDir()
+        try {
+            val destination = File(dir, "gold.csv")
+            // The server gave no ETag and no date, and the caller has no checksum: a changed file would go unnoticed.
+            File(dir, "gold.csv" + ResumableDownloader.PART_SUFFIX).writeBytes(ByteArray(40_000) { 9 })
+            File(dir, "gold.csv" + ResumableDownloader.STATE_SUFFIX).writeText("{\"url\":\"$url\"}")
+            val transport = FakeTransport()
+            transport.handler = { FetchResponse(200, null, null, null, body(payload)) }
+            val outcome = ResumableDownloader(transport).download(DownloadSpec(url, destination))
+            assertTrue("$outcome", outcome is DownloadOutcome.Success)
+            assertTrue(transport.requests.single().headers.isEmpty())
+            assertTrue(payload.contentEquals(destination.readBytes()))
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun aShortBodyIsNeverAcceptedAsACompleteFile() {
+        val dir = tempDir()
+        try {
+            val destination = File(dir, "gold.csv")
+            val transport = FakeTransport()
+            // The connection closes early without an error, first on a full and then on a resumed response.
+            transport.handler = { FetchResponse(200, null, "\"v1\"", null, body(payload.copyOf(50_000)), contentLength = payload.size.toLong()) }
+            val first = ResumableDownloader(transport).download(DownloadSpec(url, destination)) as DownloadOutcome.Failure
+            assertEquals(ResumableDownloader.INTERRUPTED, first.code)
+            assertTrue(first.resumable)
+            assertFalse(destination.exists())
+            transport.handler = { FetchResponse(206, "bytes 50000-${payload.size - 1}/${payload.size}", "\"v1\"", null, body(payload.copyOfRange(50_000, 90_000))) }
+            assertEquals(ResumableDownloader.INTERRUPTED, (ResumableDownloader(transport).download(DownloadSpec(url, destination)) as DownloadOutcome.Failure).code)
+            assertFalse(destination.exists())
+            transport.handler = { FetchResponse(206, "bytes 90000-${payload.size - 1}/${payload.size}", "\"v1\"", null, body(payload.copyOfRange(90_000, payload.size))) }
+            val done = ResumableDownloader(transport).download(DownloadSpec(url, destination)) as DownloadOutcome.Success
+            assertEquals(sha, done.sha256)
+            assertEquals(90_000L, done.resumedFrom)
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun aChangedFileLeavesNoOldBytesAndTheServersWaitIsReported() {
+        val dir = tempDir()
+        try {
+            val destination = File(dir, "gold.csv")
+            val part = File(dir, "gold.csv" + ResumableDownloader.PART_SUFFIX)
+            part.writeBytes(ByteArray(40_000) { 9 })
+            File(dir, "gold.csv" + ResumableDownloader.STATE_SUFFIX).writeText("{\"url\":\"$url\",\"ifRange\":\"\\\"v1\\\"\"}")
+            var partWhileReading = -1L
+            val transport = FakeTransport()
+            transport.handler = {
+                FetchResponse(200, null, "\"v2\"", null, object : InputStream() {
+                    override fun read(): Int = -1
+                    override fun read(b: ByteArray, off: Int, len: Int): Int { partWhileReading = part.length(); throw IOException("lost") }
+                })
+            }
+            assertEquals(ResumableDownloader.INTERRUPTED, (ResumableDownloader(transport).download(DownloadSpec(url, destination)) as DownloadOutcome.Failure).code)
+            assertEquals(0L, partWhileReading)
+            transport.handler = { FetchResponse(429, null, null, null, body(ByteArray(0)), retryAfter = "7") }
+            val busy = ResumableDownloader(transport).download(DownloadSpec(url, destination)) as DownloadOutcome.Failure
+            assertEquals(7_000L, busy.retryAfterMs)
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
     fun serverIgnoringRangeRestartsFromZero() {
         val dir = tempDir()
         try {

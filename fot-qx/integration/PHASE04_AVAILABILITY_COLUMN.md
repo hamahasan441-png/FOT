@@ -52,7 +52,8 @@ New `core/p23/src/test/kotlin/com/fot/core/p23/marketdata/AvailabilityColumnImpo
    an all-bad file is rejected with `NO_VALID_ROWS`.
 3. An old 11-column `records.csv` file still loads with `availableAtMs = null` and intact
    values.
-4. Availability does not change the fingerprint or dataset ID.
+4. Availability does not change the fingerprint or dataset ID. (Changed later: it is part of the
+   dataset ID, see [PHASE03_POINT_IN_TIME_REPAIRS.md](PHASE03_POINT_IN_TIME_REPAIRS.md).)
 5. Duplicate rows that differ only in availability count as conflicting duplicates;
    identical duplicates do not.
 

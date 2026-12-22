@@ -5,6 +5,7 @@ import kotlinx.serialization.json.Json
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import java.io.ByteArrayInputStream
 import java.io.Closeable
 import java.io.File
 import java.io.FileInputStream
@@ -39,7 +40,13 @@ sealed interface DownloadOutcome {
     ) : DownloadOutcome
 
     /** [resumable] is true when the partial file was kept for a later retry. */
-    data class Failure(val code: String, val message: String, val resumable: Boolean = false) : DownloadOutcome
+    data class Failure(
+        val code: String,
+        val message: String,
+        val resumable: Boolean = false,
+        /** Wait the server asked for with `Retry-After`, when it sent one in seconds. */
+        val retryAfterMs: Long? = null,
+    ) : DownloadOutcome
 }
 
 /** One outbound fetch request. */
@@ -52,6 +59,9 @@ class FetchResponse(
     val etag: String?,
     val lastModified: String?,
     val body: InputStream,
+    /** Bytes this response announces; null when the server does not say. */
+    val contentLength: Long? = null,
+    val retryAfter: String? = null,
 ) : Closeable {
     override fun close() {
         runCatching { body.close() }
@@ -85,8 +95,12 @@ class OkHttpDownloadTransport(client: OkHttpClient? = null) : DownloadTransport 
             .header("Cache-Control", "no-store")
         request.headers.forEach { (name, value) -> builder.header(name, value) }
         val response = http.newCall(builder.build()).execute()
-        val body = response.body?.byteStream() ?: InputStream.nullInputStream()
-        return FetchResponse(response.code, response.header("Content-Range"), response.header("ETag"), response.header("Last-Modified"), body)
+        // InputStream.nullInputStream() needs Android 13; an empty array works on every version.
+        val body = response.body?.byteStream() ?: ByteArrayInputStream(ByteArray(0))
+        return FetchResponse(
+            response.code, response.header("Content-Range"), response.header("ETag"), response.header("Last-Modified"), body,
+            contentLength = response.header("Content-Length")?.trim()?.toLongOrNull()?.takeIf { it >= 0L }, retryAfter = response.header("Retry-After"),
+        )
     }
 }
 
@@ -97,6 +111,9 @@ class OkHttpDownloadTransport(client: OkHttpClient? = null) : DownloadTransport 
  * - Keeps `<destination>.part.state.json` with the URL and the strong validator so an interrupted
  *   transfer resumes with `Range` + `If-Range`. A server that ignores the range (HTTP 200) restarts
  *   cleanly; HTTP 416 discards the partial file and retries once from zero.
+ * - Resumes only when a changed remote file would be noticed: with a validator from the server or an
+ *   expected SHA-256. Otherwise the transfer starts again, so two file versions are never joined.
+ * - Accepts a file only when it has every byte the server announced.
  * - Bounds the total size (`maxBytes`) and checks SHA-256 before the file is accepted.
  * - Cancellation keeps the partial file so the next call can resume.
  * - Never follows redirects and never logs or stores URL credentials.
@@ -127,8 +144,8 @@ class ResumableDownloader(private val transport: DownloadTransport) {
         var ifRange: String? = null
         if (part.isFile && part.length() > 0L) {
             val state = readState(stateFile, url)
-            if (state == null) {
-                // A partial file without matching resume state cannot be trusted.
+            if (state == null || (state.ifRange == null && expected == null)) {
+                // Without matching state, or without any way to notice a changed file, the partial cannot be trusted.
                 part.delete()
                 stateFile.delete()
             } else {
@@ -166,6 +183,7 @@ class ResumableDownloader(private val transport: DownloadTransport) {
                     continue
                 }
                 val append: Boolean
+                val announced: Long?
                 if (status == 206) {
                     val range = parseContentRange(response.contentRange)
                     if (existing <= 0L || range == null || range.start != existing) {
@@ -177,12 +195,22 @@ class ResumableDownloader(private val transport: DownloadTransport) {
                         return DownloadOutcome.Failure(TOO_LARGE, "Remote file is ${range.total} bytes; limit is ${spec.maxBytes} bytes.")
                     }
                     append = true
+                    announced = range.total
                     resumedFrom = existing
                 } else if (status == 200) {
                     append = false
+                    announced = response.contentLength
+                    if (announced != null && announced > spec.maxBytes) {
+                        cleanup(part, stateFile)
+                        return DownloadOutcome.Failure(TOO_LARGE, "Remote file is $announced bytes; limit is ${spec.maxBytes} bytes.")
+                    }
+                    // Remove the old bytes before the new validator is saved. A crash in between must not
+                    // leave bytes of the old file next to the validator of the new one.
+                    if (part.exists() && !part.delete()) return DownloadOutcome.Failure(STORAGE_ERROR, "Could not discard the outdated partial file.")
                     existing = 0L
                 } else {
-                    return DownloadOutcome.Failure("HTTP_$status", "Server answered HTTP $status; redirects are not followed.", resumable = existing > 0L)
+                    val wait = response.retryAfter?.trim()?.toLongOrNull()?.takeIf { it in 0..86_400L }?.times(1_000L)
+                    return DownloadOutcome.Failure("HTTP_$status", "Server answered HTTP $status; redirects are not followed.", resumable = existing > 0L, retryAfterMs = wait)
                 }
                 val validator = strongEtag(response.etag) ?: response.lastModified?.takeIf { it.isNotBlank() }
                 if (!writeState(stateFile, ResumeState(url, validator))) {
@@ -232,6 +260,13 @@ class ResumableDownloader(private val transport: DownloadTransport) {
                     return DownloadOutcome.Failure(INTERRUPTED, "Download interrupted: ${interrupted.javaClass.simpleName}; partial file kept for resume.", resumable = true)
                 }
                 val total = started + written
+                if (announced != null && total < announced) {
+                    return DownloadOutcome.Failure(INTERRUPTED, "Download ended after $total of $announced bytes; partial file kept for resume.", resumable = true)
+                }
+                if (announced != null && total > announced) {
+                    cleanup(part, stateFile)
+                    return DownloadOutcome.Failure(LENGTH_MISMATCH, "Server sent $total bytes but announced $announced; partial file discarded.")
+                }
                 val sha256 = hex(digest.digest())
                 if (expected != null && expected != sha256) {
                     cleanup(part, stateFile)
@@ -350,6 +385,7 @@ class ResumableDownloader(private val transport: DownloadTransport) {
         const val RANGE_MISMATCH = "RANGE_MISMATCH"
         const val TOO_LARGE = "TOO_LARGE"
         const val CHECKSUM_MISMATCH = "CHECKSUM_MISMATCH"
+        const val LENGTH_MISMATCH = "LENGTH_MISMATCH"
         const val STORAGE_ERROR = "STORAGE_ERROR"
         const val PART_SUFFIX = ".part"
         const val STATE_SUFFIX = ".part.state.json"

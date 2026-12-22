@@ -34,10 +34,12 @@ object DatasetAdapters {
 
     fun toMarketSeries(manifest: DatasetManifest, candles: List<Candle>): MarketSeries? {
         val timeframe = manifest.resolution.timeframe ?: return null
+        val lagMs = manifest.availability?.maxLagMs ?: 0L
         val warnings = buildList {
             if (manifest.isSynthetic) add("Synthetic dataset: research mechanics only.")
             manifest.licenceWarning?.let { add(it) }
             if (!manifest.capabilities.hasVolume) add("Source has no volume: volume-based engines are unavailable.")
+            if (lagMs > 0) add("Bars were published up to $lagMs ms after their close: decisions are delayed by that long.")
             if (manifest.qualityReport.issues.isNotEmpty()) add("Quality: ${manifest.qualityReport.quality.name}; ${manifest.qualityReport.issues.size} issue(s) in the dataset report.")
         }
         return MarketSeries(
@@ -51,11 +53,17 @@ object DatasetAdapters {
             dataWarnings = warnings,
             volumeAvailable = manifest.capabilities.hasVolume,
             datasetId = manifest.datasetId,
+            publicationLagMs = lagMs,
         )
     }
 
+    /**
+     * Null for event-level data, and for bars published after their close: a [ResearchDataset] goes to
+     * workers that decide at the bar close and have no way to delay the decision.
+     */
     fun toResearchDataset(manifest: DatasetManifest, records: RecordTable): ResearchDataset? {
         val timeframe = manifest.resolution.timeframe ?: return null
+        if ((manifest.availability?.maxLagMs ?: 0L) > 0L) return null
         return ResearchDataset(
             datasetId = manifest.datasetId,
             symbol = manifest.instrument,

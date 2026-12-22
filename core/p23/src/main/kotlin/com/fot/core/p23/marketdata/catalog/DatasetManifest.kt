@@ -141,6 +141,8 @@ data class DatasetManifest(
     val corporateActionAdjustment: CorporateActionAdjustment = CorporateActionAdjustment.UNKNOWN,
     /** Explicit exchange session calendar used for gap detection, or null when none was applied. */
     val sessionCalendar: SessionCalendarInfo? = null,
+    /** When the records could be known; null when the source states no availability time. */
+    val availability: DatasetAvailability? = null,
 ) {
     /** Visible flag for datasets whose licence is unknown (findings are capped at tier 4 by R03). */
     val licenceWarning: String?
@@ -160,7 +162,16 @@ data class DatasetManifest(
 
 /** Result of an import. Failures write nothing to the catalog. */
 sealed interface ImportResult {
-    data class Success(val manifest: DatasetManifest, val deduplicated: Boolean) : ImportResult
+    /**
+     * [provenanceDifferences] is non-empty only when [deduplicated]: the stored dataset keeps its first
+     * provenance, and every fact the new import states differently is listed here and in the catalog
+     * audit log, so a second source revision is never absorbed silently.
+     */
+    data class Success(
+        val manifest: DatasetManifest,
+        val deduplicated: Boolean,
+        val provenanceDifferences: List<ProvenanceDifference> = emptyList(),
+    ) : ImportResult
     data class Rejected(val code: String, val message: String, val rowErrors: List<RowError> = emptyList()) : ImportResult
 }
 

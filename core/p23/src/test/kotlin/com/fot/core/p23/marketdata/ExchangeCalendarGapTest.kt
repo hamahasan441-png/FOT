@@ -136,7 +136,7 @@ class ExchangeCalendarGapTest {
     @Test
     fun validatorExcludesHolidayAndAfterHoursSlotsButKeepsOpenDayGaps() {
         val bars = sessionTimestamps.map(::bar)
-        val closed = DataQualityValidator.validateSeries(bars, Timeframe.H1, expectedClosure = calendar::isExpectedClosure)
+        val closed = DataQualityValidator.validateSeries(bars, Timeframe.H1, expectedClosure = calendar)
         assertEquals(0, closed.gapCount)
         assertEquals(52, closed.expectedClosureBars)
         assertEquals(DataQualityState.VALID, closed.quality)
@@ -150,7 +150,7 @@ class ExchangeCalendarGapTest {
 
         // Missing one bar inside an open session is still a gap.
         val missingOpen = bars.filterNot { it.openTimeEpochMs == localMs(1, 4, 11) }
-        val openGap = DataQualityValidator.validateSeries(missingOpen, Timeframe.H1, expectedClosure = calendar::isExpectedClosure)
+        val openGap = DataQualityValidator.validateSeries(missingOpen, Timeframe.H1, expectedClosure = calendar)
         assertEquals(1, openGap.gapCount)
         assertTrue(openGap.flags.contains(DataQualityState.GAP_DETECTED))
         assertEquals(52, openGap.expectedClosureBars)
@@ -158,7 +158,7 @@ class ExchangeCalendarGapTest {
 
         // Missing a whole trading day: only the eight open-session bars count as missing; the rest is closure.
         val missingDay = bars.filterNot { it.openTimeEpochMs in localMs(1, 4, 9)..localMs(1, 4, 16) }
-        val dayGap = DataQualityValidator.validateSeries(missingDay, Timeframe.H1, expectedClosure = calendar::isExpectedClosure)
+        val dayGap = DataQualityValidator.validateSeries(missingDay, Timeframe.H1, expectedClosure = calendar)
         assertEquals(1, dayGap.gapCount)
         assertEquals(52, dayGap.expectedClosureBars)
         assertTrue(dayGap.flags.contains(DataQualityState.GAP_DETECTED))

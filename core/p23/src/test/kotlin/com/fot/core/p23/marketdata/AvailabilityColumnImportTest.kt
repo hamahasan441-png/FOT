@@ -13,7 +13,9 @@ import com.fot.core.p23.quant.replay.CatalogEventSource
 import com.fot.core.p23.quant.replay.EventReplayer
 import com.fot.core.p23.quant.replay.ProfileSink
 import com.fot.core.p23.quant.replay.ReplayEngineConfig
+import com.fot.core.p23.quant.replay.ReplayAvailabilityReport
 import com.fot.core.p23.quant.replay.ReplayState
+import com.fot.core.p23.quant.replay.UnknownAvailability
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -75,31 +77,37 @@ class AvailabilityColumnImportTest {
         assertNull(source[2].availableAtMs)
         val config = ReplayEngineConfig(tickSize = BigDecimal("0.0001"), timeframe = QuantTimeframe.M1, marketType = QuantMarketType.FOREX)
 
+        // At t0+400 the second trade is not available yet and the third states no availability.
         val capped = EventReplayer(source, listOf(ProfileSink(source.identity, config)), asOfMs = t0 + 400)
         assertEquals(1, capped.step(10))
-        assertEquals(1, capped.position)
-        assertEquals(ReplayState.PAUSED, capped.state)
+        assertEquals(ReplayAvailabilityReport(applied = 1, withheldNotYetAvailable = 1, withheldUnknown = 1), capped.availability)
         assertNull(capped.error)
 
-        // At t0+500 the second trade is available; the third has no availability and uses its event time.
-        val open = EventReplayer(source, listOf(ProfileSink(source.identity, config)), asOfMs = t0 + 500)
+        // At t0+500 the second trade is available; the third needs the explicit assumption.
+        val open = EventReplayer(source, listOf(ProfileSink(source.identity, config)), asOfMs = t0 + 500, unknownAvailability = UnknownAvailability.ASSUME_EVENT_TIME)
         assertEquals(3, open.step(10))
+        assertEquals(1, open.availability.assumedEventTime)
         assertEquals(ReplayState.ENDED, open.state)
     }
 
     @Test
     fun badAvailabilityRowsAreRejectedAndCounted() {
         val csv = "timestamp,open,high,low,close,volume,available_at\n" +
-            "$t0,1.1,1.2,1.0,1.15,100,${t0 + 10}\n" +
+            "$t0,1.1,1.2,1.0,1.15,100,${t0 + h}\n" +
             "${t0 + h},1.1,1.2,1.0,1.15,100,not-a-time\n" +
             "${t0 + 2 * h},1.1,1.2,1.0,1.15,100,${t0 + h}\n" +
-            "${t0 + 3 * h},1.1,1.2,1.0,1.15,100,2024-01-01T00:00:00\n"
+            "${t0 + 3 * h},1.1,1.2,1.0,1.15,100,2024-01-01T00:00:00\n" +
+            "${t0 + 4 * h},1.1,1.2,1.0,1.15,100,${t0 + 4 * h + 10}\n" +
+            "${t0 + 5 * h},1.1,1.2,1.0,1.15,100,${t0 + 6 * h - 1}\n"
         val m = ok(run(csv, request(Timeframe.H1)))
-        assertEquals(1L, m.recordCount)
-        assertEquals(3L, m.rejectedRowCount)
+        assertEquals(2L, m.recordCount)
+        assertEquals(4L, m.rejectedRowCount)
         val codes = m.rowErrorsSample.map { it.code }
         assertEquals(2, codes.count { it == "INVALID_AVAILABILITY" })
         assertEquals(1, codes.count { it == "AVAILABILITY_BEFORE_EVENT" })
+        // An hourly bar cannot be known ten milliseconds after it opened; the last instant inside the bar is its close.
+        assertEquals(1, codes.count { it == "AVAILABILITY_BEFORE_BAR_CLOSE" })
+        assertEquals(0L, m.availability!!.maxLagMs)
 
         val allBad = run("timestamp,open,high,low,close,volume,available_at\n${t0 + h},1.1,1.2,1.0,1.15,100,${t0}\n", request(Timeframe.H1))
         assertTrue(allBad is ImportResult.Rejected)
@@ -125,27 +133,33 @@ class AvailabilityColumnImportTest {
     }
 
     @Test
-    fun availabilityDoesNotChangeFingerprintOrDatasetId() {
+    fun availabilityIsPartOfTheDatasetIdentityButNotOfThePriceFingerprint() {
         val without = "timestamp,price,size,side\n$t0,1.1,1,buy\n${t0 + 100},1.1005,1,sell\n"
         val with = "timestamp,price,size,side,available_at\n$t0,1.1,1,buy,${t0 + 50}\n${t0 + 100},1.1005,1,sell,${t0 + 500}\n"
-        val c1 = catalog()
-        val c2 = catalog()
-        val a = ok(run(without, c = c1))
-        val b = ok(run(with, c = c2))
+        val later = "timestamp,price,size,side,available_at\n$t0,1.1,1,buy,${t0 + 50}\n${t0 + 100},1.1005,1,sell,${t0 + 900}\n"
+        val c = catalog()
+        val a = ok(run(without, c = c))
+        val b = ok(run(with, c = c))
+        val d = ok(run(later, c = c))
         assertEquals(a.fingerprint, b.fingerprint)
-        assertEquals(a.datasetId, b.datasetId)
-        assertNull(c1.records(a.datasetId)!!.availableAt(0))
-        assertEquals(t0 + 50, c2.records(b.datasetId)!!.availableAt(0))
+        // The same prices known at other times are three datasets, not one.
+        assertEquals(3, setOf(a.datasetId, b.datasetId, d.datasetId).size)
+        assertNull(a.availability)
+        assertEquals(400L, b.availability!!.maxLagMs)
+        assertEquals(800L, d.availability!!.maxLagMs)
+        assertNull(c.records(a.datasetId)!!.availableAt(0))
+        assertEquals(t0 + 50, c.records(b.datasetId)!!.availableAt(0))
+        assertTrue((run(with, c = c) as ImportResult.Success).deduplicated)
     }
 
     @Test
     fun duplicateRowsWithDifferentAvailabilityCountAsConflicting() {
         val header = "timestamp,open,high,low,close,volume,available_at\n"
         val row = "$t0,1.1,1.2,1.0,1.15,100"
-        val same = ok(run(header + "$row,${t0 + 10}\n$row,${t0 + 10}\n", request(Timeframe.H1)))
+        val same = ok(run(header + "$row,${t0 + h}\n$row,${t0 + h}\n", request(Timeframe.H1)))
         assertTrue(same.qualityReport.duplicateCount >= 1)
         assertTrue(same.qualityReport.issues.none { it.contains("conflicting values") })
-        val conflict = ok(run(header + "$row,${t0 + 10}\n$row,${t0 + 20}\n", request(Timeframe.H1)))
+        val conflict = ok(run(header + "$row,${t0 + h}\n$row,${t0 + h + 20}\n", request(Timeframe.H1)))
         assertTrue(conflict.qualityReport.duplicateCount >= 1)
         assertTrue(conflict.qualityReport.issues.any { it.contains("duplicate timestamp(s) carry conflicting values") })
     }

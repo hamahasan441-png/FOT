@@ -434,6 +434,8 @@ object VolumeProfileEngine {
         distributionOverride: VolumeDistributionMethod? = null,
         sessionId: String? = null,
         sessionName: String? = null,
+        /** Smallest price step of these bars and trades, when the caller has it already. */
+        priceIncrement: BigDecimal? = null,
     ): VolumeProfile {
         val distribution = distributionOverride ?: if (trades.isNotEmpty()) config.distribution else if (config.distribution == VolumeDistributionMethod.TRADE_EVENTS) VolumeDistributionMethod.OHLCV_UNIFORM_RANGE else config.distribution
         return buildProfile(
@@ -441,7 +443,7 @@ object VolumeProfileEngine {
             windowId = window.windowId, windowLabel = window.label, windowStartMs = window.startMs, windowEndMs = window.endMs,
             bars = bars, trades = trades, config = config, distribution = distribution, nowMs = nowMs,
             pointInTimeWindowEnd = min(window.endMs, nowMs), version = version,
-            selectionReason = "Reference candidate: ${window.kind.label}",
+            selectionReason = "Reference candidate: ${window.kind.label}", knownPriceIncrement = priceIncrement,
         )
     }
 
@@ -477,11 +479,13 @@ object VolumeProfileEngine {
             specs.add(0, ProfileWindowSpec(manualId, "Pinned window $manualId", WindowKind.FIXED_RANGE, minOf(nowMs, visibleBars.maxOfOrNull { it.openTimeMs } ?: nowMs) - 24 * 60 * 60 * 1000L, nowMs))
         }
 
+        // Every candidate sees the same bars, so the price step is read once, not once per window.
+        val priceIncrement = inferTickSize(visibleBars.filter { it.hasRealVolume }, visibleTrades)
         val candidates = specs.map { spec ->
             val profile = referenceProfileForWindow(
                 bars = visibleBars, trades = visibleTrades, window = spec, symbol = symbol, config = config.profile,
                 nowMs = nowMs, version = nextVersion, distributionOverride = distribution,
-                sessionId = sessionDefinition.id, sessionName = sessionDefinition.name,
+                sessionId = sessionDefinition.id, sessionName = sessionDefinition.name, priceIncrement = priceIncrement,
             )
             val barsInWindow = visibleBars.count { it.openTimeMs >= spec.startMs && it.closeTimeMs <= min(spec.endMs, nowMs) }
             val enough = barsInWindow >= config.minBarsPerCandidate && profile.buckets.isNotEmpty()
@@ -688,6 +692,7 @@ object VolumeProfileEngine {
         pointInTimeWindowEnd: Long,
         version: Long,
         selectionReason: String,
+        knownPriceIncrement: BigDecimal? = null,
     ): VolumeProfile {
         val volumeAbsentBars = bars.count { !it.hasRealVolume }
         @Suppress("NAME_SHADOWING")
@@ -699,7 +704,7 @@ object VolumeProfileEngine {
         }
         // Derive tick size from price decimals: trade/bar prices are quantized by instrument spec; bucket width uses the smallest positive
         // price increment observed if no explicit tick is supplied. ProfileConfig.bucketTicks scales that increment.
-        val priceIncrement = inferTickSize(bars, trades)
+        val priceIncrement = knownPriceIncrement ?: inferTickSize(bars, trades)
         val warnings = LinkedHashSet<String>()
         if (volumeAbsentBars > 0) warnings.add(VOLUME_ABSENT_WARNING)
         val approximation = distribution == VolumeDistributionMethod.OHLCV_UNIFORM_RANGE

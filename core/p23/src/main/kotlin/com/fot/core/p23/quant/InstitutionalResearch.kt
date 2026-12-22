@@ -334,21 +334,70 @@ object InstitutionalReplayEngine {
     }
 }
 
+/**
+ * Point-in-time signals of one dataset, shared by the runs of one research job. Every run of every
+ * variant and fold walks the same bars from the first one, and the context of a bar does not depend
+ * on the variant, so each context is built once per profile setting. The signals of all variants are
+ * kept, not the contexts, which hold whole profiles.
+ *
+ * The look-ahead guard still gets what it needs: the signals of a shortened dataset are always
+ * computed from that shortened dataset ([prefix]), never read from the full one.
+ */
+class InstitutionalSignalCache(internal val dataset: InstitutionalReplayDataset) {
+    private data class Key(val profile: ProfileConfig, val adaptive: AdaptiveProfileConfig, val size: Int)
+    private val timelines = HashMap<Key, SignalTimeline>()
+
+    /** Bar contexts built so far (for tests and diagnostics). */
+    var contextsBuilt: Long = 0
+        private set
+
+    internal fun full(ds: InstitutionalReplayDataset): SignalTimeline = timeline(ds, ds.quantBars.size)
+
+    /** Signals of [ds] as if it ended after [size] bars. */
+    internal fun prefix(ds: InstitutionalReplayDataset, size: Int): SignalTimeline = timeline(ds, size)
+
+    private fun timeline(ds: InstitutionalReplayDataset, size: Int): SignalTimeline = timelines.getOrPut(Key(ds.profileConfig, ds.adaptiveConfig, size)) {
+        val bars = dataset.quantBars
+        SignalTimeline(
+            if (size == bars.size) ds.copy(quantBarsOverride = bars)
+            else ds.copy(series = ds.series.copy(candles = ds.series.candles.subList(0, size)), quantBarsOverride = bars.subList(0, size)),
+        ) { contextsBuilt++ }
+    }
+}
+
+/** Signals and decisions of [ds] from bar 1 onward, extended on demand; hysteresis state is carried forward. */
+internal class SignalTimeline(private val ds: InstitutionalReplayDataset, private val onContext: () -> Unit) {
+    private val signals = BacktestVariant.entries.map { ArrayList<StrategySignal>() }
+    private val actions = ArrayList<StrategyAction?>()
+    private var state: AdaptiveSelectionState? = null
+
+    private fun advanceTo(index: Int) {
+        while (actions.size < index) {
+            val ctx = InstitutionalReplayEngine.buildContext(ds, actions.size + 1, state)
+            onContext()
+            state = ctx.adaptive?.state
+            BacktestVariant.entries.forEach { v -> signals[v.ordinal].add(InstitutionalBacktester.signalFor(v, ds, ctx)) }
+            actions.add(ctx.decision?.action)
+        }
+    }
+
+    /** Signal of [variant] at bar [index], which starts at 1. */
+    fun signal(variant: BacktestVariant, index: Int): StrategySignal { advanceTo(index); return signals[variant.ordinal][index - 1] }
+
+    /** Decision at bar [index], or null when the strategy made none. */
+    fun action(index: Int): StrategyAction? { advanceTo(index); return actions[index - 1] }
+}
+
 object InstitutionalBacktester {
     const val ENGINE_VERSION = "FOT-P2.3.1-institutional-backtest/1"
     private const val MAX_SIGNAL_BARS = 240
 
     /** Signals the institutional builder produces when the dataset ends after [size] bars (look-ahead check). */
-    private fun prefixSignals(ds: InstitutionalReplayDataset, variant: BacktestVariant, size: Int, effectiveStart: Int, evalEndInclusive: Int): List<StrategySignal> {
-        val candles = ds.series.candles.subList(0, size)
-        val prefix = ds.copy(series = ds.series.copy(candles = candles), quantBarsOverride = ds.quantBars.subList(0, size))
+    private fun prefixSignals(cache: InstitutionalSignalCache, ds: InstitutionalReplayDataset, variant: BacktestVariant, size: Int, effectiveStart: Int, evalEndInclusive: Int): List<StrategySignal> {
+        val candles = ds.series.candles
+        val timeline = cache.prefix(ds, size)
         val out = MutableList(size) { i -> StrategySignal(index = i, timeMs = candles[i].openTimeEpochMs) }
-        var state: AdaptiveSelectionState? = null
-        for (i in 1..minOf(size - 1, evalEndInclusive)) {
-            val ctx = InstitutionalReplayEngine.buildContext(prefix, i, state)
-            state = ctx.adaptive?.state
-            if (i >= effectiveStart) out[i] = signalFor(variant, prefix, ctx)
-        }
+        for (i in effectiveStart..minOf(size - 1, evalEndInclusive)) out[i] = timeline.signal(variant, i)
         return out
     }
 
@@ -363,7 +412,10 @@ object InstitutionalBacktester {
         adaptiveConfigOverride: AdaptiveProfileConfig? = null,
         /** V5 H02: replaces the institutional signal builder (research hook); checked for look-ahead like the default. */
         signalModel: SignalModel? = null,
+        /** Pass one cache to every run on the same dataset so the bar contexts are built once. */
+        cache: InstitutionalSignalCache = InstitutionalSignalCache(dataset),
     ): InstitutionalBacktestReport {
+        require(cache.dataset === dataset) { "The signal cache belongs to another dataset." }
         val ds = if (profileConfigOverride != null || adaptiveConfigOverride != null) {
             dataset.copy(
                 profileConfig = profileConfigOverride ?: dataset.profileConfig,
@@ -391,16 +443,15 @@ object InstitutionalBacktester {
         }
         val signals: MutableList<StrategySignal> = signalModel?.signals(candles)?.toMutableList()
             ?: MutableList(candles.size) { i -> StrategySignal(index = i, timeMs = candles[i].openTimeEpochMs) }
-        var adaptiveState: AdaptiveSelectionState? = null
+        val timeline = cache.full(ds)
         var entryDecisions = 0; var waitDecisions = 0; var abstainDecisions = 0; var exitDecisions = 0; var signalCount = 0; var decisionCount = 0
 
         // Build point-in-time contexts sequentially from bar 1 up to the evaluation end so hysteresis has causal history.
         for (i in 1..minOf(lastIndex - 1, evalEndInclusive)) {
-            val ctx = InstitutionalReplayEngine.buildContext(ds, i, adaptiveState)
-            adaptiveState = ctx.adaptive?.state
-            if (ctx.decision != null) {
+            val action = timeline.action(i)
+            if (action != null) {
                 decisionCount++
-                when (ctx.decision.action) {
+                when (action) {
                     StrategyAction.ENTER_PAPER -> entryDecisions++
                     StrategyAction.WAIT -> waitDecisions++
                     StrategyAction.ABSTAIN -> abstainDecisions++
@@ -409,7 +460,7 @@ object InstitutionalBacktester {
                 }
             }
             if (i < effectiveStart || signalModel != null) continue
-            val sig = signalFor(variant, ds, ctx)
+            val sig = timeline.signal(variant, i)
             signals[i] = sig
             if (sig.longEntry || sig.shortEntry || sig.exitLong || sig.exitShort) signalCount++
         }
@@ -420,11 +471,11 @@ object InstitutionalBacktester {
 
         val definition = baseStrategyDefinition(variant)
         val config = ExecutionConfig(
-            initialEquity = initialEquity, costs = costs, startIndex = effectiveStart, endIndex = evalEndInclusive,
+            initialEquity = initialEquity, costs = ds.series.withPublicationLag(costs), startIndex = effectiveStart, endIndex = evalEndInclusive,
             warmUpBars = 0, riskPerTradePct = 1.0, strategyId = definition.id, strategyVersion = definition.version,
         )
         // V5 H02: the guard re-runs the signal builder on truncated datasets (bars 0..i) and compares bar i.
-        val causalModel = signalModel ?: SignalModel { prefix -> prefixSignals(ds, variant, prefix.size, effectiveStart, evalEndInclusive) }
+        val causalModel = signalModel ?: SignalModel { prefix -> prefixSignals(cache, ds, variant, prefix.size, effectiveStart, evalEndInclusive) }
         val result = SharedExecutionEngine(
             strategy = definition, candles = candles, symbol = ds.symbol, timeframeLabel = ds.timeframe.label,
             config = config, timeframe = ds.timeframe, signals = signals, signalModel = causalModel,
@@ -475,9 +526,10 @@ object InstitutionalBacktester {
         variants: List<BacktestVariant> = BacktestVariant.entries,
         costs: ExecutionCosts = ExecutionCosts(),
         initialEquity: Double = 100_000.0,
+        cache: InstitutionalSignalCache = InstitutionalSignalCache(dataset),
     ): AblationReport {
         val rows = variants.map { variant ->
-            val report = runVariant(dataset, variant, costs = costs, initialEquity = initialEquity)
+            val report = runVariant(dataset, variant, costs = costs, initialEquity = initialEquity, cache = cache)
             val m = report.metrics
             val note = when {
                 report.status != "OK" -> "Run status ${report.status}: ${report.errors.joinToString("; ")}"
@@ -512,6 +564,7 @@ object InstitutionalBacktester {
         trainBars: Int = 60,
         testBars: Int = 20,
         valueAreaGrid: List<Double> = listOf(68.0, 70.0, 72.0),
+        cache: InstitutionalSignalCache = InstitutionalSignalCache(dataset),
     ): InstitutionalWalkForwardReport {
         val n = dataset.quantBars.size
         val folds = ArrayList<WalkForwardFoldReport>()
@@ -532,12 +585,12 @@ object InstitutionalBacktester {
             var bestTa = valueAreaGrid.first(); var bestTrainReturn = Double.NEGATIVE_INFINITY; var bestTrainTrades = 0
             for (ta in valueAreaGrid) {
                 val p = dataset.profileConfig.copy(valueAreaPct = ta)
-                val rep = runVariant(dataset, variant, rangeStart = trainStart, rangeEnd = trainEnd, costs = costs, initialEquity = initialEquity, profileConfigOverride = p)
+                val rep = runVariant(dataset, variant, rangeStart = trainStart, rangeEnd = trainEnd, costs = costs, initialEquity = initialEquity, profileConfigOverride = p, cache = cache)
                 val ret = rep.metrics?.netReturnPct ?: 0.0
                 if (ret > bestTrainReturn) { bestTrainReturn = ret; bestTa = ta; bestTrainTrades = rep.metrics?.sampleSize ?: 0 }
             }
             val testProfile = dataset.profileConfig.copy(valueAreaPct = bestTa)
-            val testRep = runVariant(dataset, variant, rangeStart = testStart, rangeEnd = testEnd, costs = costs, initialEquity = initialEquity, profileConfigOverride = testProfile)
+            val testRep = runVariant(dataset, variant, rangeStart = testStart, rangeEnd = testEnd, costs = costs, initialEquity = initialEquity, profileConfigOverride = testProfile, cache = cache)
             folds.add(
                 WalkForwardFoldReport(
                     fold = fold, trainStart = trainStart, trainEnd = trainEnd, testStart = testStart, testEnd = testEnd,
@@ -584,7 +637,7 @@ object InstitutionalBacktester {
         "OHLCV-only dataset (no trade events): volume profiles use labelled approximation, footprint approximation in VOLUME mode (not Bid x Ask), delta/CVD unavailable, Big Trade ${if (ds.marketType == QuantMarketType.FOREX) "FOREX_PROXY_MODE" else "UNAVAILABLE_MODE"}."
     }
 
-    private fun signalFor(variant: BacktestVariant, ds: InstitutionalReplayDataset, ctx: BarInstitutionalContext): StrategySignal {
+    internal fun signalFor(variant: BacktestVariant, ds: InstitutionalReplayDataset, ctx: BarInstitutionalContext): StrategySignal {
         val base = StrategySignal(index = ctx.index, timeMs = ds.series.candles.getOrNull(ctx.index)?.openTimeEpochMs ?: ctx.asOfMs)
         val close = ctx.close
         val structureBias = ctx.structure.bias

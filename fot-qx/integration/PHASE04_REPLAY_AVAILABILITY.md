@@ -2,6 +2,10 @@
 
 Status: library change delivered with JVM unit tests. Not wired to a UI.
 
+> The as-of behaviour below was changed later: the replay no longer stops at the first unavailable
+> event, and unknown availability is withheld. See
+> [PHASE03_POINT_IN_TIME_REPAIRS.md](PHASE03_POINT_IN_TIME_REPAIRS.md).
+
 ## What was added
 
 ### Replay identity (`quant/replay/EventReplayer.kt`)

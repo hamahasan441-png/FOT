@@ -44,8 +44,10 @@ object QxHistoricalInput {
         if (lastOpen !in 1L..(Long.MAX_VALUE - step)) {
             return QxDatasetInput.Unavailable("Invalid final candle time.")
         }
-        val cutoff = asOfMs ?: lastOpen + step
-        if (cutoff < step) return QxDatasetInput.Unavailable("Invalid analysis cutoff.")
+        // A bar is usable once it has closed and its source has published it.
+        val knownAfter = step + series.publicationLagMs.coerceIn(0L, Long.MAX_VALUE - lastOpen - step)
+        val cutoff = asOfMs ?: (lastOpen + knownAfter)
+        if (cutoff < knownAfter) return QxDatasetInput.Unavailable("Invalid analysis cutoff.")
         // Check the whole time axis; do not silently sort, deduplicate or conceal chronology errors.
         var previous = 0L
         var end = 0
@@ -54,7 +56,7 @@ object QxHistoricalInput {
                 return QxDatasetInput.Unavailable("Dataset chronology is invalid.")
             }
             previous = candle.openTimeEpochMs
-            if (previous <= cutoff - step) end = index + 1
+            if (previous <= cutoff - knownAfter) end = index + 1
         }
         val start = (end - QxAnalysisEngine.MAX_VISIBLE_BARS).coerceAtLeast(0)
         val window = series.candles.subList(start, end).toList()

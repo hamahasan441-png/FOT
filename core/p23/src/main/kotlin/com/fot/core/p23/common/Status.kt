@@ -75,10 +75,9 @@ class StatusRegistry(initial: List<StatusEvidence> = emptyList()) {
 object Hashing {
     fun sha256(text: String): String = sha256(text.toByteArray(Charsets.UTF_8))
 
-    fun sha256(bytes: ByteArray): String {
-        val digest = MessageDigest.getInstance("SHA-256").digest(bytes)
-        return digest.joinToString("") { "%02x".format(it) }
-    }
+    fun sha256(bytes: ByteArray): String = hex(MessageDigest.getInstance("SHA-256").digest(bytes))
+
+    fun hex(digest: ByteArray): String = digest.joinToString("") { "%02x".format(it) }
 
     fun sha256Hex(bytes: ByteArray): String = sha256(bytes)
 }

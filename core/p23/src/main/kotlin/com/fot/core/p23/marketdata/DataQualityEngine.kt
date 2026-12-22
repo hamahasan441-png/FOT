@@ -3,6 +3,7 @@ package com.fot.core.p23.marketdata
 import com.fot.core.autonomous.execution.MarketSeries
 import com.fot.core.marketdata.SeriesSnapshot
 import com.fot.core.model.Candle
+import com.fot.core.model.InstrumentClassifier
 import com.fot.core.model.Timeframe
 import kotlin.math.abs
 
@@ -153,7 +154,7 @@ object DataQualityValidator {
         isSynthetic: Boolean = false,
         provenance: DataProvenance? = null,
         firstReceiveTimestampMs: Long? = null,
-        expectedClosure: ((Long) -> Boolean)? = null,
+        expectedClosure: ExpectedClosureRule? = null,
     ): SeriesQualityReport = validateSeries(
         ListCandleReader(candles), timeframe, nowMs, staleAfterMs, delayedAfterMs, isSynthetic, provenance, firstReceiveTimestampMs, expectedClosure,
     )
@@ -171,7 +172,7 @@ object DataQualityValidator {
         isSynthetic: Boolean = false,
         provenance: DataProvenance? = null,
         firstReceiveTimestampMs: Long? = null,
-        expectedClosure: ((Long) -> Boolean)? = null,
+        expectedClosure: ExpectedClosureRule? = null,
     ): SeriesQualityReport {
         val flags = LinkedHashSet<DataQualityState>()
         val issues = ArrayList<String>()
@@ -181,7 +182,8 @@ object DataQualityValidator {
         var outOfOrder = 0
         var invalidValues = 0
         var clockSkew = 0
-        var expectedClosureBars = 0
+        var gapCount = 0
+        var expectedClosureBars = 0L
         val count = candles.size
 
         if (count == 0) {
@@ -206,26 +208,19 @@ object DataQualityValidator {
                     ts < prevTs -> {
                         outOfOrder++
                         flags.add(DataQualityState.CLOCK_SKEW)
-                        issues.add("Out-of-order candle timestamps: $ts after $prevTs.")
+                        if (outOfOrder <= MAX_LISTED_ISSUES) issues.add("Out-of-order candle timestamps: $ts after $prevTs.")
                     }
                     else -> {
                         val delta = ts - prevTs
                         val missing = (delta / tfMs) - 1
                         // Only flag gaps when timestamps are aligned multiples of the timeframe.
                         if (delta > tfMs && (prevTs % tfMs == 0L) && (ts % tfMs == 0L) && missing >= 1) {
-                            var unexpected = missing
-                            if (expectedClosure != null) {
-                                var closed = 0L
-                                var k = 1L
-                                while (k <= missing) {
-                                    if (expectedClosure(prevTs + k * tfMs)) closed++
-                                    k++
-                                }
-                                expectedClosureBars += closed.toInt()
-                                unexpected -= closed
-                            }
+                            val closed = expectedClosure?.closedBars(prevTs + tfMs, tfMs, missing) ?: 0L
+                            expectedClosureBars += closed
+                            val unexpected = missing - closed
                             if (unexpected >= 1) {
-                                gaps.add(SeriesGap(prevTs + tfMs, ts, unexpected.toInt()))
+                                gapCount++
+                                if (gaps.size < MAX_LISTED_GAPS) gaps.add(SeriesGap(prevTs + tfMs, ts, unexpected.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()))
                                 flags.add(DataQualityState.GAP_DETECTED)
                             }
                         }
@@ -240,7 +235,8 @@ object DataQualityValidator {
             issues.add("$invalidValues invalid OHLCV value row(s).")
         }
         if (duplicates > 0) issues.add("$duplicates duplicate timestamp(s).")
-        if (gaps.isNotEmpty()) issues.add("${gaps.size} gap segment(s) detected.")
+        if (outOfOrder > MAX_LISTED_ISSUES) issues.add("$outOfOrder out-of-order timestamp(s) in total; the first $MAX_LISTED_ISSUES are listed.")
+        if (gapCount > 0) issues.add("$gapCount gap segment(s) detected." + if (gapCount > gaps.size) " The first ${gaps.size} are listed." else "")
         if (expectedClosureBars > 0) issues.add("$expectedClosureBars missing bar(s) fall in the expected market closure and are not counted as gaps.")
 
         val first = if (count > 0) candles.timestampAt(0) else null
@@ -282,7 +278,7 @@ object DataQualityValidator {
             lastEventMs = last,
             duplicateCount = duplicates,
             outOfOrderCount = outOfOrder,
-            gapCount = gaps.size,
+            gapCount = gapCount,
             gaps = gaps,
             invalidValueCount = invalidValues,
             clockSkewCount = clockSkew,
@@ -291,9 +287,13 @@ object DataQualityValidator {
             provenance = provenance,
             isSynthetic = isSynthetic,
             maxAgeMs = if (nowMs != null && last != null) nowMs - last else null,
-            expectedClosureBars = expectedClosureBars,
+            expectedClosureBars = expectedClosureBars.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
         )
     }
+
+    /** Reports are stored in every manifest, so their lists are bounded; the counts stay complete. */
+    const val MAX_LISTED_ISSUES = 20
+    const val MAX_LISTED_GAPS = 1_000
 
     fun qualityOf(report: SeriesQualityReport, isSynthetic: Boolean): DataQualityState = report.quality
 
@@ -491,6 +491,7 @@ object LegacyMarketDataBridge {
             isSynthetic = isSynthetic,
             provenance = provenance,
         )
+        val assetClass = InstrumentClassifier.classify(symbol)
         val events = candles.mapIndexed { index, c ->
             CanonicalMarketEvent(
                 eventId = "evt-${provenance.providerId}-${symbol}-${timeframe.label}-$index-${c.openTimeEpochMs}",
@@ -498,7 +499,7 @@ object LegacyMarketDataBridge {
                 instrumentId = symbol,
                 canonicalSymbol = symbol,
                 providerSymbol = provenance.providerSymbol,
-                assetClass = if (symbol.startsWith("BTC") || symbol.startsWith("ETH")) com.fot.core.model.AssetClass.CRYPTO else if (symbol.startsWith("XAU")) com.fot.core.model.AssetClass.METAL else if (symbol.startsWith("EUR") || symbol.startsWith("GBP") || symbol.startsWith("USD")) com.fot.core.model.AssetClass.FX else com.fot.core.model.AssetClass.UNKNOWN,
+                assetClass = assetClass,
                 providerId = provenance.providerId,
                 feedId = provenance.feedId,
                 eventTimestampMs = c.openTimeEpochMs,

@@ -19,6 +19,7 @@ import com.fot.core.p23.quant.InstitutionalOverlayStyle
 import com.fot.core.p23.quant.InstitutionalPerformanceProbe
 import com.fot.core.p23.quant.InstitutionalReplayDataset
 import com.fot.core.p23.quant.InstitutionalReplayEngine
+import com.fot.core.p23.quant.InstitutionalSignalCache
 import com.fot.core.p23.quant.InstitutionalTemplate
 import com.fot.core.p23.quant.InstitutionalTemplates
 import com.fot.core.p23.quant.InstitutionalWorkspace
@@ -376,9 +377,10 @@ class InstitutionalTerminalController(
 
     fun runResearchBlocking(): InstitutionalResearchBundle {
         val ds = dataset()
-        val ablation = InstitutionalBacktester.runAblation(ds)
-        val walkForward = InstitutionalBacktester.runWalkForward(ds, BacktestVariant.G_ADAPTIVE_FULL)
-        val adaptive = InstitutionalBacktester.runVariant(ds, BacktestVariant.G_ADAPTIVE_FULL)
+        val cache = InstitutionalSignalCache(ds)
+        val ablation = InstitutionalBacktester.runAblation(ds, cache = cache)
+        val walkForward = InstitutionalBacktester.runWalkForward(ds, BacktestVariant.G_ADAPTIVE_FULL, cache = cache)
+        val adaptive = InstitutionalBacktester.runVariant(ds, BacktestVariant.G_ADAPTIVE_FULL, cache = cache)
         val perf = InstitutionalPerformanceProbe.run(eventCount = 4_000, incrementalSteps = 120, candleCount = 200)
         return InstitutionalResearchBundle(
             ablation = ablation, walkForward = walkForward, adaptiveBacktest = adaptive, performance = perf,
