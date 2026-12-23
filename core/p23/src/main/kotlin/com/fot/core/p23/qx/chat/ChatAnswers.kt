@@ -1,9 +1,11 @@
 package com.fot.core.p23.qx.chat
 
+import com.fot.core.marketdata.ProviderResult
 import com.fot.core.model.Direction
 import com.fot.core.p23.agent.knowledge.KnowledgeHit
 import com.fot.core.p23.agent.knowledge.KnowledgeOrigin
 import com.fot.core.p23.agent.knowledge.KnowledgeSearchResult
+import com.fot.core.p23.marketdata.live.TradeFlow
 import com.fot.core.p23.marketdata.positions.PositionAnswer
 import com.fot.core.p23.marketdata.positions.PositionReading
 import com.fot.core.p23.qx.QxBrainRegistry
@@ -48,7 +50,7 @@ class ChatAnswers(private val language: ChatLanguage) {
 
     // ------------------------------------------------------------------ chart
 
-    fun chart(study: QxSnapshotStudy, topic: ChartTopic, knowledge: KnowledgeSearchResult? = null, forecast: LevelAnswer? = null, positions: PositionAnswer? = null, share: (KnowledgeHit) -> String = { "" }): Draft {
+    fun chart(study: QxSnapshotStudy, topic: ChartTopic, knowledge: KnowledgeSearchResult? = null, forecast: LevelAnswer? = null, positions: PositionAnswer? = null, flow: ProviderResult<TradeFlow>? = null, share: (KnowledgeHit) -> String = { "" }): Draft {
         val review = study.review
         val report = review.report
         val kind = when (report.source.kind) {
@@ -131,7 +133,10 @@ class ChatAnswers(private val language: ChatLanguage) {
                 is PositionAnswer.None -> text += if (positions.off) say(positions.reason, "ڕاپۆرتی پۆزیشنەکان کوژاوەیە. لە ڕێکخستنەکان (Settings) بیکەرەوە.") else say("I cannot tell how large traders stand. ${positions.reason}", "ناتوانم بڵێم بازرگانە گەورەکان چۆن وەستاون. ${positions.reason}")
                 null -> text += say("No positions report is connected.", "هیچ ڕاپۆرتێکی پۆزیشن نەبەستراوەتەوە.")
             }
-            ChartTopic.FLOW -> text += say("Candles do not show who bought or sold, so I cannot tell delta, big trades or the order book from this chart.", "مۆم پیشان نادات کێ کڕی یان فرۆشتی، بۆیە لەم چارتەوە ناتوانم دەڵتا، مامەڵەی گەورە یان دەفتەری داواکاری بڵێم.")
+            ChartTopic.FLOW -> if (flow is ProviderResult.Success) { text += flow(flow.value); extra += flowLines(flow.value) } else {
+                text += say("Candles do not show who bought or sold, so I cannot tell delta, big trades or the order book from this chart.", "مۆم پیشان نادات کێ کڕی یان فرۆشتی، بۆیە لەم چارتەوە ناتوانم دەڵتا، مامەڵەی گەورە یان دەفتەری داواکاری بڵێم.")
+                (flow as? ProviderResult.Failure)?.let { text += it.message }
+            }
             ChartTopic.DATA -> part("B64") { say("The bars passed the quality check: no gap, no duplicate and no impossible price.", "مۆمەکان لە پشکنینی کوالێتی دەرچوون: نە بۆشایی، نە دووبارە، نە نرخی مەحاڵ.") }
             ChartTopic.DECISION -> { text += say("I do not tell you to buy or sell. FOT does research and simulated trading only.", "پێت ناڵێم بکڕە یان بفرۆشە. FOT تەنها توێژینەوە و مامەڵەی تاقیکاری دەکات."); trend(); levels(); risk() }
             ChartTopic.SUMMARY -> { trend(); levels(); risk() }
@@ -142,6 +147,30 @@ class ChatAnswers(private val language: ChatLanguage) {
         return Draft(text.joinToString(" "), source, number(lines.map { it.copy(share = it.text) } + found),
             if (report.source.kind == QxSourceKind.SYNTHETIC_DEMO) listOf(say("These are demo prices. They say nothing about a real market.", "ئەمە نرخی نموونەییە و هیچ دەربارەی بازاڕی ڕاستەقینە ناڵێت.")) else emptyList())
     }
+
+    private fun flow(f: TradeFlow): String {
+        val a = f.orderFlow.aggression
+        val unit = f.instrument.symbol.removeSuffix(f.instrument.quoteCurrency)
+        val minutes = (f.footprint.bars.sumOf { it.endMs - it.startMs } / 60_000L).toString()
+        val m = f.bigTrade.metrics
+        return listOfNotNull(
+            if (f.footprint.bars.isEmpty()) say("No bar has all its trades yet.", "هێشتا هیچ مۆمێک هەموو مامەڵەکانی نییە.")
+            else say("In the finished bars of the last $minutes minutes buyers took ${short(a.buyVolume)} $unit and sellers ${short(a.sellVolume)} $unit. The delta is ${short(a.netDelta)} $unit.",
+                "لە مۆمە تەواوبووەکانی دوایین $minutes خولەکدا کڕیاران ${short(a.buyVolume)} $unit و فرۆشیاران ${short(a.sellVolume)} $unit یان برد. دەڵتا ${short(a.netDelta)} $unit ە."),
+            f.footprint.bars.lastOrNull()?.let { b -> say("In the last ${f.timeframe.label} bar it was ${short(b.delta)} $unit.", "لە دوایین مۆمی ${f.timeframe.label} دا ${short(b.delta)} $unit بوو.") },
+            f.bigTrade.threshold?.let { say("There were ${m.bigBuyCount} big buys and ${m.bigSellCount} big sells of at least ${short(it.threshold)} $unit.", "${m.bigBuyCount} کڕینی گەورە و ${m.bigSellCount} فرۆشتنی گەورە هەبوون، هەریەکەیان لانیکەم ${short(it.threshold)} $unit.") },
+            f.profile.poc?.let { say("Most was traded near ${short(it, PRICE_DIGITS)}.", "زۆرترین مامەڵە لە نزیک ${short(it, PRICE_DIGITS)} کرا.") },
+            f.dom.takeIf { it.available }?.let { say("The spread is ${short(it.spread!!)} (${short(BigDecimal(it.spreadBps!!))} of 10,000 parts of the price).", "سپرێد ${short(it.spread!!)} ە (${short(BigDecimal(it.spreadBps!!))} لە ١٠٬٠٠٠ بەشی نرخ).") },
+            say("This tells what happened, not what comes. ${TradeFlow.PREDICTION_TEST}", "ئەمە دەڵێت چی ڕوویدا، نەک چی دێت. لە مامەڵە ڕاستەقینەکانی ٢٠٢٣ و ٢٠٢٤دا نرخ دوای ئەم نیشانانە لە هەڵدانی دراو زیاتر بەو ئاراستەیە نەڕۆیشت."),
+        ).joinToString(" ")
+    }
+
+    private fun flowLines(f: TradeFlow): List<ChatEvidence> = listOfNotNull(
+        ChatEvidence("", "trades-${f.instrument.symbol}-${f.asOfMs}", say("${f.trades} single trades of ${f.instrument.symbol} from Binance, ${time(f.sinceMs)} to ${time(f.asOfMs)}. The exchange states who took each price.",
+            "${f.trades} مامەڵەی تاکی ${f.instrument.symbol} لە Binance، لە ${time(f.sinceMs)} تا ${time(f.asOfMs)}. بۆرسە خۆی دەڵێت کێ نرخەکەی برد.")),
+        f.dom.takeIf { it.available }?.let { d -> ChatEvidence("", "book-${f.instrument.symbol}-${d.timestampMs}", say("Order book at ${time(d.timestampMs)}: bid ${d.bestBid!!.toPlainString()}, ask ${d.bestAsk!!.toPlainString()}.",
+            "دەفتەری داواکاری لە ${time(d.timestampMs)}: کڕین ${d.bestBid!!.toPlainString()}، فرۆشتن ${d.bestAsk!!.toPlainString()}.")) },
+    )
 
     private fun positions(r: PositionReading, symbol: String): String {
         val share = percent(BigDecimal(kotlin.math.abs(r.net)))
@@ -307,7 +336,8 @@ class ChatAnswers(private val language: ChatLanguage) {
 
         private fun number(r: QxRoleResult, name: String): BigDecimal? = value(r, name)?.toBigDecimalOrNull()
 
-        private fun short(v: BigDecimal): String = v.round(MathContext(3, RoundingMode.HALF_UP)).stripTrailingZeros().toPlainString()
+        private const val PRICE_DIGITS = 7
+        private fun short(v: BigDecimal, digits: Int = 3): String = v.round(MathContext(digits, RoundingMode.HALF_UP)).stripTrailingZeros().toPlainString()
 
         private fun percent(v: BigDecimal): String = short(v.movePointRight(2)) + " %"
 

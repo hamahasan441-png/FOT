@@ -29,7 +29,7 @@ class LiveFeedController internal constructor(
     /** Called on the main thread after new states reached the charts. */
     private val onStates: (List<LiveSeriesState>) -> Unit = {},
 ) {
-    private val provider by lazy { BinanceSpotProvider(transport()) }
+    internal val provider by lazy { BinanceSpotProvider(transport()) }
     private val runner by lazy {
         val feed = LiveMarketFeed(provider)
         LiveFeedRunner(feed) { states ->

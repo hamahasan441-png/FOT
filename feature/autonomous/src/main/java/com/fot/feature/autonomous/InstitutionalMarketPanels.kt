@@ -32,7 +32,22 @@ import com.fot.core.model.Timeframe
 import com.fot.core.p23.quant.AggressorSide
 import com.fot.core.p23.quant.BigTradeMode
 import com.fot.core.p23.quant.BigTradeResult
+import com.fot.core.p23.marketdata.live.TradeFlow
 import com.fot.core.p23.quant.ReplayStepReport
+
+/** Volume at every price from the loaded trades. Nothing in it is estimated. */
+@Composable
+internal fun TradeProfilePanel(flow: TradeFlow) {
+    val p = flow.profile
+    FotPanelSection("Single trades · volume at price", testTag = "trade_profile") {
+        FotKeyValueRow("Since", fmtTime(flow.sinceMs))
+        FotKeyValueRow("POC", fmtBd(p.poc, 2), valueColor = T.colors.accent)
+        FotKeyValueRow("VAH / VAL", "${fmtBd(p.vah, 2)} / ${fmtBd(p.valLevel, 2)}", valueColor = T.colors.info)
+        FotKeyValueRow("HVN", p.hvn.take(4).joinToString(", ") { fmtBd(it, 2) }.ifBlank { "—" }, valueColor = T.colors.positive)
+        FotKeyValueRow("LVN", p.lvn.take(4).joinToString(", ") { fmtBd(it, 2) }.ifBlank { "—" }, valueColor = T.colors.warning)
+        FotKeyValueRow("Total volume", fmtSize(p.totalVolume))
+    }
+}
 
 @Composable
 internal fun VolumeProfilePanel(step: ReplayStepReport) {
@@ -208,10 +223,10 @@ internal fun LiquidityPanel(step: ReplayStepReport) {
             FotKeyValueRow("Observed book events only", if (heat.observedBookEventsOnly) "YES" else "NO")
             FotKeyValueRow("Frames", heat.frames.size.toString())
             FotKeyValueRow("Potential walls (hypotheses)", heat.wallHypotheses.size.toString())
-            FotKeyValueRow("Additions/cancellations", heat.changes.size.toString())
+            FotKeyValueRow("Changes between looks", heat.changes.size.toString())
             FotKeyValueRow("Sweep hypotheses", heat.sweeps.size.toString())
             heat.wallHypotheses.takeLast(6).reversed().forEach { w ->
-                FotKeyValueRow("Wall ${fmtBd(w.price, 2)}", "${EnumLabels.label(w.side)} · avg size ${fmtBd(w.averageSize, 2)} · ${w.persistenceFrames} frames · ${EnumLabels.label(w.status)}")
+                FotKeyValueRow("Wall ${fmtBd(w.price, 2)}", "${EnumLabels.label(w.side)} · avg size ${fmtSize(w.averageSize)} · ${w.persistenceFrames} frames · ${EnumLabels.label(w.status)}")
             }
             FotNotice("Wall labels are derived hypotheses from observed book snapshots, not confirmed intent.", tone = T.colors.textSecondary)
         }

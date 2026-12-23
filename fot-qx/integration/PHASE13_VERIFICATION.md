@@ -64,6 +64,8 @@ A paper session that catches up on many bars now saves once at the end instead o
   candles each and no hole, and 2,500 missed minutes in one go. The feed then ran for 135 seconds
   with 13 requests, and every finished one-minute candle of both markets arrived.
 - CFTC: all 21 markets, and the report that was public on a day of the late reports in 2025.
+- Single trades: 273 finished bars of four markets, all equal to the candles of the exchange. See
+  `PHASE04_TRADES_AND_BOOK.md`.
 - Common risk: 200 portfolios in 70 windows since 2021. See `PHASE07_PORTFOLIO_RISK.md`.
 
 ## Release build

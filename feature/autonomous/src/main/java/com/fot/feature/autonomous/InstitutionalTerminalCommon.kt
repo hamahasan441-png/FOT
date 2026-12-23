@@ -50,6 +50,12 @@ internal fun fmtBd(value: BigDecimal?, digits: Int = 2): String {
 /** V5 D04: record-mode time (`2026-12-17 21:04 UTC`, `06 §7`); was `17 Dec 21:04:07 UTC` without a year. */
 internal fun fmtTime(ms: Long): String = TimeFormatter.Utc.record(ms)
 
+/** A traded or offered amount. Many trades of bitcoin are smaller than a thousandth. */
+internal fun fmtSize(value: BigDecimal?): String {
+    val abs = value?.abs() ?: return fmtBd(null)
+    return fmtBd(value, when { abs.signum() == 0 || abs >= BigDecimal(1000) -> 0; abs < BigDecimal.ONE -> 5; abs < BigDecimal.TEN -> 3; else -> 1 })
+}
+
 /** V5 D04: tape/event time with seconds (`21:04:07 UTC`); replaces the old `fmtTime(..).takeLast(12)`. */
 internal fun fmtClock(ms: Long): String = TimeFormatter.Utc.clock(ms)
 

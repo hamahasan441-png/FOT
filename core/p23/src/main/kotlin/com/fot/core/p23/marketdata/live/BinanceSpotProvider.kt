@@ -20,6 +20,16 @@ import com.fot.core.p23.marketdata.fetch.DownloadTransport
 import com.fot.core.p23.marketdata.fetch.FeedRetryPolicy
 import com.fot.core.p23.marketdata.fetch.FetchRequest
 import com.fot.core.p23.marketdata.fetch.FetchResponse
+import com.fot.core.p23.quant.AggressorSide
+import com.fot.core.p23.quant.BookLevel
+import com.fot.core.p23.quant.BookSnapshot
+import com.fot.core.p23.quant.BookSyncState
+import com.fot.core.p23.quant.QuantDataQuality
+import com.fot.core.p23.quant.QuantProvenance
+import com.fot.core.p23.quant.SourceKind
+import com.fot.core.p23.quant.TradeClassificationMethod
+import com.fot.core.p23.quant.TradeEvent
+import com.fot.core.p23.quant.VolumeSemantics as QuantVolume
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -36,7 +46,7 @@ import java.math.BigDecimal
 data class LiveBars(val closed: List<Candle>, val open: Candle?)
 
 /**
- * Spot candles from the public market-data address of Binance (Phase 04). The phone asks the
+ * Spot candles, trades and the order book from the public market-data address of Binance (Phase 04). The phone asks the
  * exchange directly: no server of ours, no account and no API key.
  *
  * Only finished bars are handed on as history, measured with the clock of the exchange and not
@@ -170,6 +180,49 @@ class BinanceSpotProvider(
         }
     }
 
+    /**
+     * One request for at most [MAX_LIMIT] trades, oldest first: from the trade number [fromId] on, from the time
+     * [sinceMs] on, or the newest ones. One entry holds what one order took at one price.
+     */
+    fun trades(instrument: Instrument, fromId: Long? = null, sinceMs: Long? = null): ProviderResult<List<TradeEvent>> {
+        val symbol = instrument.id.value
+        if (!SYMBOL.matches(symbol)) return ProviderResult.Failure("INVALID_SYMBOL", SYMBOL_HELP)
+        val from = fromId?.let { "&fromId=$it" } ?: sinceMs?.let { "&startTime=$it" }.orEmpty()
+        return when (val got = get("$HOST/api/v3/aggTrades?symbol=$symbol&limit=$MAX_LIMIT$from")) {
+            is ProviderResult.Failure -> got
+            is ProviderResult.Success -> runCatching {
+                val source = provenance(SourceKind.EXCHANGE_TRADE_STREAM, QuantVolume.REAL_TRADE_VOLUME)
+                val rows = got.value.jsonArray.map { it.jsonObject }.map { row ->
+                    val id = row.text("a").toLong()
+                    // "m" says that the buyer was waiting in the book, so the seller took the price.
+                    val seller = row.text("m").toBooleanStrict()
+                    TradeEvent(id.toString(), id, row.text("T").toLong(), row.text("p").exact(), row.text("q").exact(), symbol, VENUE, FEED_ID,
+                        if (seller) AggressorSide.SELL else AggressorSide.BUY, TradeClassificationMethod.PROVIDER_AGGRESSOR_FLAG, estimatedSide = false, provenance = source)
+                }
+                require(rows.zipWithNext().all { (a, b) -> b.sequence!! > a.sequence!! && b.timestampMs >= a.timestampMs })
+                ProviderResult.Success(rows)
+            }.getOrElse { unreadable() }
+        }
+    }
+
+    /** The best [BOOK_LEVELS] prices on both sides of the order book now. The answer has no time, so it gets the one of its arrival. */
+    fun book(instrument: Instrument): ProviderResult<BookSnapshot> {
+        val symbol = instrument.id.value
+        if (!SYMBOL.matches(symbol)) return ProviderResult.Failure("INVALID_SYMBOL", SYMBOL_HELP)
+        return when (val got = get("$HOST/api/v3/depth?symbol=$symbol&limit=$BOOK_LEVELS")) {
+            is ProviderResult.Failure -> got
+            is ProviderResult.Success -> runCatching {
+                fun side(name: String) = got.value.jsonObject.getValue(name).jsonArray.map { it.jsonArray }
+                    .map { BookLevel(it[0].jsonPrimitive.content.exact(), it[1].jsonPrimitive.content.exact()) }
+                ProviderResult.Success(BookSnapshot(symbol, VENUE, FEED_ID, exchangeNowMs(), side("bids"), side("asks"), got.value.jsonObject.text("lastUpdateId").toLong(),
+                    BookSyncState.SYNCHRONIZED, isCompleteSnapshot = true, provenance = provenance(SourceKind.EXCHANGE_BOOK_STREAM, QuantVolume.UNKNOWN)))
+            }.getOrElse { unreadable() }
+        }
+    }
+
+    private fun provenance(kind: SourceKind, volume: QuantVolume) = QuantProvenance(FEED_ID, VENUE, FEED_ID, kind, isSynthetic = false,
+        volumeSemantics = volume, capturedAtMs = exchangeNowMs(), quality = QuantDataQuality.GOOD, licenseLabel = IDENTITY.licenseLabel)
+
     override fun loadHistory(request: HistoryRequest): ProviderResult<List<Candle>> = when (val got = bars(request)) {
         is ProviderResult.Failure -> got
         is ProviderResult.Success -> ProviderResult.Success(got.value.closed)
@@ -246,6 +299,9 @@ class BinanceSpotProvider(
         }
     }
 
+    /** The number as written, without the zeros at its end, so equal prices are equal keys. */
+    private fun String.exact(): BigDecimal = toBigDecimal().stripTrailingZeros().let { if (it.scale() < 0) it.setScale(0) else it }
+
     private fun JsonObject.text(name: String): String = getValue(name).jsonPrimitive.contentOrNull.orEmpty()
 
     private fun unreadable() = ProviderResult.Failure("UNREADABLE_ANSWER", "The answer of the exchange could not be read.", isTransient = true)
@@ -258,6 +314,8 @@ class BinanceSpotProvider(
         const val NOT_OFFERED = "NOT_OFFERED"
         const val TOO_MANY_BARS = "TOO_MANY_BARS"
         const val MAX_LIMIT = 1_000
+        const val BOOK_LEVELS = 100
+        private const val VENUE = "Binance spot"
         const val SYMBOL_HELP = "Use the exchange symbol in capital letters without separators, for example BTCUSDT."
 
         private const val HOST = "https://data-api.binance.vision"

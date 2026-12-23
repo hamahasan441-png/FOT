@@ -15,6 +15,7 @@ import com.fot.core.p23.marketdata.live.BinanceSpotProvider
 import com.fot.core.p23.marketdata.live.LiveFeedRunner
 import com.fot.core.p23.marketdata.live.LiveMarketFeed
 import com.fot.core.p23.marketdata.live.LiveSeriesId
+import com.fot.core.p23.marketdata.live.TradeTape
 import com.fot.core.p23.marketdata.positions.CftcPositions
 import com.fot.core.p23.marketdata.positions.PositionAnswer
 import com.fot.core.p23.marketdata.positions.PositionMarket
@@ -47,6 +48,7 @@ fun main(args: Array<String>) {
 
     if ("positions" in steps) return positions()
     if ("portfolio" in steps) return portfolio()
+    if ("trades" in steps) return trades(value("symbols", "BTCUSDT,ETHUSDT,XRPUSDT,PAXGUSDT").split(','), Timeframe.valueOf(value("timeframe", "M5")))
     if ("live" in steps) return live(value("symbols", "BTCUSDT").split(','), value("seconds", "150").toLong())
 
     val pooled = LinkedHashMap<String, ArrayList<LevelModelFamilies.Scores>>()
@@ -132,6 +134,39 @@ private fun positions() {
  * How well [PortfolioRisk] tells the risk of the next 30 days: 200 random portfolios of ten markets, every 30 days
  * since March 2021, against adding the risks up and against treating the markets as unrelated.
  */
+private fun trades(symbols: List<String>, timeframe: Timeframe) {
+    val provider = BinanceSpotProvider(OkHttpDownloadTransport())
+    for (symbol in symbols) {
+        val tape = TradeTape(provider, (provider.lookup(symbol) as ProviderResult.Success).value, timeframe)
+        println("\n## $symbol, chart ${timeframe.label}")
+        repeat(3) { k ->
+            val t = System.nanoTime()
+            when (val got = tape.step()) {
+                is ProviderResult.Failure -> println("  ${got.code} ${got.message}")
+                is ProviderResult.Success -> got.value.run {
+                    println("  step ${k + 1} (${seconds(t)}): ${this.trades} trades in ${(asOfMs - sinceMs) / 60_000} min, ${footprint.bars.size} bars of ${this.timeframe.label}, rows of ${footprint.settings.rowSize.toPlainString()}, gaps ${footprint.sequenceGapCount}, true footprint ${footprint.isTrueFootprint} ${footprint.warnings}")
+                    println("    spread ${dom.spread?.toPlainString()} (${dom.spreadBps?.let(::f)} bps), depth ${f(dom.depthImbalance ?: 0.0)}, big trades ${bigTrade.events.size} from ${bigTrade.threshold?.threshold?.toPlainString()} in ${bigTrade.clusters.size} groups, frames ${heatmap.frames.size}, changes ${heatmap.changes.size}, walls ${heatmap.wallHypotheses.size}, ${orderFlow.classification}")
+                    val clock = System.nanoTime(); tape.read(asOfMs); println("    computing alone ${seconds(clock)}")
+                    if (k == 2) {
+                        // The trades of a bar have to add up to the candle of the exchange.
+                        val bars = (provider.barsSince(instrument, this.timeframe, footprint.bars.first().startMs, 100) as ProviderResult.Success).value.associateBy { it.openTimeEpochMs }
+                        val differing = footprint.bars.count { b -> bars.getValue(b.startMs).let { c -> kotlin.math.abs(c.volume - b.totalVolume.toDouble()) > 1e-6 * c.volume + 1e-9 || c.boughtVolume?.let { x -> kotlin.math.abs(x - b.askVolume.toDouble()) > 1e-6 * c.volume + 1e-9 } != false || c.high != b.high?.toDouble() || c.low != b.low?.toDouble() } }
+                        val first = footprint.bars.first().startMs; val end = footprint.bars.last().endMs
+                        val quant = footprint.bars.mapNotNull { b -> bars[b.startMs]?.let { c -> com.fot.core.p23.quant.QuantBar(b.startMs, b.endMs, c.open.toBigDecimal(), c.high.toBigDecimal(), c.low.toBigDecimal(), c.close.toBigDecimal(), c.volume.toBigDecimal(), b.instrument, b.provenance.first()) } }
+                        fun profile(q: List<com.fot.core.p23.quant.QuantBar>, t: List<com.fot.core.p23.quant.TradeEvent>) = com.fot.core.p23.quant.VolumeProfileEngine.referenceProfileForWindow(q, t, com.fot.core.p23.quant.ProfileWindowSpec("check", "check", com.fot.core.p23.quant.WindowKind.FIXED_RANGE, first, end), instrument.symbol,
+                            com.fot.core.p23.quant.ProfileConfig(bucketTicks = footprint.settings.rowTicks, maxTicksPerBar = 2_000, maxBuckets = 5_000), end, priceIncrement = footprint.settings.tickSize)
+                        val real = profile(emptyList(), tape.held()); val guess = profile(quant, emptyList())
+                        val a = real.buckets.associate { it.priceLow.toDouble() to it.volume.toDouble() / real.totalVolume.toDouble() }; val b = guess.buckets.associate { it.priceLow.toDouble() to it.volume.toDouble() / guess.totalVolume.toDouble() }
+                        println("    volume at price from candles: ${f(100 * (a.keys + b.keys).sumOf { kotlin.math.abs((a[it] ?: 0.0) - (b[it] ?: 0.0)) } / 2)} % of the volume at a wrong price, most traded price ${real.poc?.toPlainString()} and from candles ${guess.poc?.toPlainString()}, rows ${real.buckets.size}")
+                        println("    $differing of ${footprint.bars.size} bars differ from the candle of the exchange (volume, buy volume, high, low)")
+                    }
+                }
+            }
+            Thread.sleep(3_000)
+        }
+    }
+}
+
 private fun portfolio() {
     val provider = BinanceSpotProvider(OkHttpDownloadTransport())
     val names = listOf("BTCUSDT", "ETHUSDT", "BNBUSDT", "SOLUSDT", "XRPUSDT", "ADAUSDT", "LTCUSDT", "LINKUSDT", "EURUSDT", "PAXGUSDT")

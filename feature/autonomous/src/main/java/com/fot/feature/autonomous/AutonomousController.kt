@@ -228,6 +228,9 @@ class AutonomousController(
     /** Positions of large traders. Off until the owner switches it on. */
     val positions: PositionsController = PositionsController(if (persist) File(dir, com.fot.core.p23.marketdata.positions.CftcPositions.FILE_NAME) else null, liveTransport, ::publish)
 
+    /** Single trades and the order book of the live market on the chart. */
+    val trades: TradeFlowController = TradeFlowController(terminal::liveOnChart, { live.provider }, ::publish)
+
     /** What the open paper positions, or the live markets, risk together. */
     val portfolio: PortfolioController = PortfolioController({ live.settings.instruments }, ::openLivePositions, ::shownPastMs, live::dailyBars, ::publish)
 
@@ -349,6 +352,8 @@ class AutonomousController(
         facade.toolBackend.levelForecast = ::levelForecast
         facade.toolBackend.positions = positions::read
         facade.toolBackend.portfolio = portfolio::read
+        facade.toolBackend.tradeFlow = trades::read
+        facade.toolBackend.orderBook = trades::book
         facade.toolBackend.developmentLimit = { id -> if (persist) qxPlanStore?.developmentLimit(id) else Long.MAX_VALUE }
         facade.toolBackend.paperPositionSummary = {
             paperEngine?.summary()?.let { s ->

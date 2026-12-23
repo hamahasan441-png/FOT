@@ -36,6 +36,7 @@ kotlin {
 }
 
 dependencies {
+    implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(platform(libs.compose.bom))
     implementation(libs.androidx.activity.compose)
     implementation(project(":core:common"))

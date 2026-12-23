@@ -545,6 +545,9 @@ class TerminalController(
     /** True while the watchlist is on the screen. The feed then also follows one hour candles of every live symbol. */
     var watchlistShown: Boolean by mutableStateOf(false)
 
+    /** The live series of the active pane, or null when it shows a past, a dataset or demo bars, or live data is off. */
+    fun liveOnChart(): LiveSeriesId? = state.activePane().takeIf { liveSettings.active && state.replayAsOfMs == null && isLive(it) }?.let { LiveSeriesId(instrumentFor(it), it.timeframe()) }
+
     /** The live series the visible panes and the watchlist need; empty while live data is off. */
     fun liveWanted(): Set<LiveSeriesId> = if (!liveSettings.active) emptySet() else buildSet {
         state.panes.filter(::isLive).forEach { add(LiveSeriesId(instrumentFor(it), it.timeframe())) }

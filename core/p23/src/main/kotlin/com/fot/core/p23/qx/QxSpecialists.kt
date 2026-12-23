@@ -5,8 +5,6 @@ import com.fot.core.p23.qx.mission.MissionTopic
 /** What stands behind a role today. */
 enum class SpecialistState(val label: String) {
     WORKING("Works"),
-    /** The calculation exists, but no source on this phone gives trades or an order book. */
-    NEEDS_DATA("Needs trade data"),
     NONE("No engine yet"),
 }
 
@@ -39,11 +37,11 @@ object QxSpecialists {
     private const val PROTOCOL = P23 + "v4.protocol.ResearchProtocol"
     private const val RISK = AUTO + "ai.RiskEngine"
     private const val EVIDENCE = QX + "QxMarketEvidence"
-    private const val TRADES = "Needs single trades with their side."
-    private const val BOOK = "Needs order book updates."
+    private const val TAPE = P23 + "marketdata.live.TradeTape"
+    private const val LIVE_TRADES = "Live crypto markets only."
+    private val FLOW = listOf("InspectOrderFlow")
 
     private fun works(id: String, vararg engines: String, tools: List<String> = emptyList(), limit: String = "") = SpecialistWork(id, SpecialistState.WORKING, engines.toList(), tools, limit)
-    private fun waits(id: String, vararg engines: String, limit: String) = SpecialistWork(id, SpecialistState.NEEDS_DATA, engines.toList(), limit = limit)
     private fun none(id: String, limit: String) = SpecialistWork(id, SpecialistState.NONE, emptyList(), limit = limit)
 
     val all: List<SpecialistWork> = listOf(
@@ -60,16 +58,16 @@ object QxSpecialists {
         none("B10", "Needs a news source."),
         works("B11", P23 + "marketdata.positions.CftcPositions", tools = listOf("InspectPositioning"), limit = "Futures positions only, no news and no survey. They gave no signal in the test."),
         works("B12", P23 + "quant.factor.CrossSectionalStudy", limit = "Compares markets with each other. It measures no lead of one market over another."),
-        waits("B13", P23 + "quant.FootprintEngine", limit = TRADES),
-        waits("B14", P23 + "quant.OrderFlowAnalytics", limit = TRADES),
-        waits("B15", P23 + "quant.BigTradeEngine", limit = TRADES),
-        waits("B16", P23 + "quant.VolumeProfileEngine", limit = TRADES),
+        works("B13", P23 + "quant.FootprintEngine", TAPE, tools = FLOW, limit = LIVE_TRADES),
+        works("B14", P23 + "quant.OrderFlowAnalytics", TAPE, tools = FLOW, limit = "$LIVE_TRADES The price followed strong delta no more often than chance."),
+        works("B15", P23 + "quant.BigTradeEngine", TAPE, tools = FLOW, limit = "$LIVE_TRADES The price followed big trades no more often than chance."),
+        works("B16", P23 + "quant.VolumeProfileEngine", TAPE, tools = FLOW, limit = "Exact for the loaded trades of a live crypto market, estimated from candles everywhere else."),
         works("B17", CORE + "indicators.VolumeProfileCalculator", tools = listOf("CalculateIndicator"), limit = "Estimated from bars, not from single trades."),
-        waits("B18", P23 + "marketdata.OrderBookSequenceTracker", P23 + "quant.LiquidityHeatmapEngine", limit = BOOK),
-        waits("B19", P23 + "quant.OrderFlowAnalytics", limit = TRADES),
-        waits("B20", P23 + "quant.OrderFlowAnalytics", limit = "$TRADES On real candles the price turned after such bars no more often than chance."),
-        waits("B21", P23 + "quant.FootprintEngine", limit = TRADES),
-        waits("B22", P23 + "quant.DomAnalyticsEngine", limit = BOOK),
+        works("B18", P23 + "quant.DomAnalyticsEngine", P23 + "quant.LiquidityHeatmapEngine", TAPE, tools = listOf("GetOrderBook"), limit = "Live crypto markets only. It looks at the best 100 prices every few seconds and does not see each single order."),
+        works("B19", P23 + "quant.OrderFlowAnalytics", TAPE, tools = FLOW, limit = "$LIVE_TRADES The price turned after absorption no more often than chance. A hidden order cannot be proved."),
+        works("B20", P23 + "quant.OrderFlowAnalytics", limit = "On real candles the price turned after such bars no more often than chance. It describes a bar and gives no signal."),
+        works("B21", P23 + "quant.FootprintEngine", TAPE, tools = FLOW, limit = "$LIVE_TRADES The price followed stacked imbalances no more often than chance."),
+        works("B22", P23 + "quant.DomAnalyticsEngine", P23 + "quant.TimeSalesFeed", TAPE, tools = listOf("InspectSpread", "InspectOrderFlow"), limit = "$LIVE_TRADES It cannot tell a cancelled order from a traded one."),
         works("B23", TIMING, STATS + "BlockBootstrap", EXEC + "MatchedReturns", tools = listOf("StudyFormula")),
         works("B24", STATS + "BlockBootstrap", QX + "evolution.ForwardVerdict", limit = "Ranges come from resampling. There is no full Bayesian model."),
         works("B25", TIMING, tools = listOf("StudyFormula"), limit = "Holds four simpler causes equal. A correlation in the past is no proof of a cause."),

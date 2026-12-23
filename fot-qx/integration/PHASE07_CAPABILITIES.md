@@ -6,9 +6,11 @@ and looks up every tool, so the list cannot name something that does not exist.
 
 | State | Roles | Which |
 |---|---|---|
-| Works | 57 | all others |
-| Needs trade data | 9 | B13 Footprint, B14 Delta & CVD, B15 Big Trade, B16 Dual HVN, B18 Order Book, B19 Absorption, B20 Exhaustion, B21 Imbalance, B22 Microstructure |
+| Works | 66 | all others |
 | No engine yet | 1 | B10 Macro & News |
+
+B13 to B16, B18, B19, B21 and B22 work with single trades and the order book of live crypto markets only
+(`PHASE04_TRADES_AND_BOOK.md`). Their limits are part of the list.
 
 The owner sees this list in Master AI under Specialists. A mission writes the roles that it uses into
 its first step. A mission about levels uses 25 roles, one about formulas uses others. The validation
@@ -78,4 +80,4 @@ as trials, because no rule comes out of them. The panel in Research and the miss
 
 - A level model is not moved to another market. Only rules are.
 - No engine measures the lead of one market over another or reads news.
-- The eight roles that need trades wait for a source with single trades or an order book.
+- Imported datasets have no single trades, so the roles for trades cannot study the past in the app.

@@ -6,7 +6,7 @@ search result was available, because the site cannot be reached from the build e
 | Source | Access and price | Terms | Decision |
 |---|---|---|---|
 | Binance archive (`data.binance.vision`, `binance-public-data`) | Free, no key | CC BY-NC-SA 4.0 with personal trading allowed (read) | Built. The owner accepts the terms, and nothing is bundled or shared |
-| Binance spot API (`data-api.binance.vision`) | Free, no key, limit by weight | The same owner, market data only | Built: finished candles. Checked against the real address |
+| Binance spot API (`data-api.binance.vision`) | Free, no key, limit by weight | The same owner, market data only | Built: finished candles, single trades and the order book. Checked against the real address |
 | Dukascopy | Free feed without a documented agreement for apps | No terms found that allow an app to load it | Files of the owner are imported (BI5, ZIP, CSV). No download |
 | `Touhid-HZ/xauusd-tick-data-2024` | Unknown | Not found by search. The repository could not be read here | Not used. The owner can import its files when their licence allows it |
 | `yllvar/fx-historical-data` | Unknown | Not found by search. The repository could not be read here | Not used, same as above |

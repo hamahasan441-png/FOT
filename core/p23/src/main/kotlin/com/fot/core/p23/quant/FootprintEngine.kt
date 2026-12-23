@@ -36,7 +36,12 @@ data class FootprintSettings(
     val maxLevelsPerBar: Int = 80,
     val quantityStep: BigDecimal? = null,
     val allowOhlcvApproximation: Boolean = false,
+    /** Price steps in one row. A market with a small step has thousands of prices in one bar. */
+    val rowTicks: Int = 1,
 ) {
+    /** Height of one row. Each row is named by its lowest price. */
+    val rowSize: BigDecimal get() = if (rowTicks == 1) tickSize else tickSize.multiply(BigDecimal(rowTicks))
+
     init {
         require(tickSize > BigDecimal.ZERO) { "tickSize must be positive" }
         require(imbalanceRatio > BigDecimal.ONE) { "imbalanceRatio must be > 1" }
@@ -44,6 +49,7 @@ data class FootprintSettings(
         require(minSampleSize >= 1) { "minSampleSize must be at least 1" }
         require(stackedMinLevels >= 2) { "stackedMinLevels must be at least 2" }
         require(maxLevelsPerBar >= 3) { "maxLevelsPerBar must be at least 3" }
+        require(rowTicks >= 1) { "rowTicks must be at least 1" }
         quantityStep?.let { require(it > BigDecimal.ZERO) { "quantityStep must be positive" } }
     }
 }
@@ -378,7 +384,7 @@ object FootprintEngine {
                 warningSet.add("Trade ${e.tradeId} normalized to zero quantity and was ignored.")
                 continue
             }
-            val lvl = map.getOrPut(e.price) { MutableLevel() }
+            val lvl = map.getOrPut(if (settings.rowTicks == 1) e.price else QuantMath.floorToTick(e.price, settings.rowSize)) { MutableLevel() }
             when (e.aggressorSide) {
                 AggressorSide.BUY -> { lvl.ask = lvl.ask.add(qty); lvl.askCount++ }
                 AggressorSide.SELL -> { lvl.bid = lvl.bid.add(qty); lvl.bidCount++ }
@@ -480,8 +486,8 @@ object FootprintEngine {
         val buyRun = IntArray(provisional.size)
         val sellRun = IntArray(provisional.size)
         for (i in provisional.indices) {
-            if (flagsBuy[i]) buyRun[i] = 1 + if (i > 0 && flagsBuy[i - 1] && provisional[i - 1].price.subtract(provisional[i].price).compareTo(settings.tickSize) == 0) buyRun[i - 1] else 0
-            if (flagsSell[i]) sellRun[i] = 1 + if (i > 0 && flagsSell[i - 1] && provisional[i - 1].price.subtract(provisional[i].price).compareTo(settings.tickSize) == 0) sellRun[i - 1] else 0
+            if (flagsBuy[i]) buyRun[i] = 1 + if (i > 0 && flagsBuy[i - 1] && provisional[i - 1].price.subtract(provisional[i].price).compareTo(settings.rowSize) == 0) buyRun[i - 1] else 0
+            if (flagsSell[i]) sellRun[i] = 1 + if (i > 0 && flagsSell[i - 1] && provisional[i - 1].price.subtract(provisional[i].price).compareTo(settings.rowSize) == 0) sellRun[i - 1] else 0
         }
         val stackedBuy = BooleanArray(provisional.size)
         val stackedSell = BooleanArray(provisional.size)
@@ -503,7 +509,7 @@ object FootprintEngine {
                 val side = if (isBuy) AggressorSide.BUY else AggressorSide.SELL
                 val arr = if (isBuy) stackedBuy else stackedSell
                 var j = i
-                while (j + 1 < provisional.size && arr[j + 1] && provisional[j].price.subtract(provisional[j + 1].price).compareTo(settings.tickSize) == 0) j++
+                while (j + 1 < provisional.size && arr[j + 1] && provisional[j].price.subtract(provisional[j + 1].price).compareTo(settings.rowSize) == 0) j++
                 add(
                     StackedImbalance(
                         barStartMs = barStart, side = side,
@@ -540,6 +546,7 @@ object FootprintEngine {
             approximation = false, approximationNote = null, settings = settings,
             imbalances = finalSignals, stackedImbalances = stackedSummaries,
             provenance = barProvenance, warnings = warningSet.toList(),
+            high = events.maxOf { it.price }, low = events.minOf { it.price },
         )
     }
 
@@ -563,7 +570,7 @@ object FootprintEngine {
     ): Triple<Boolean, BigDecimal?, Boolean> {
         if (compared == null || comparedPrice == null) return Triple(false, null, false)
         val ticks = diagonalExpectedTicks[settings.method] ?: return Triple(false, null, false)
-        val expectedGap = settings.tickSize.multiply(BigDecimal(ticks))
+        val expectedGap = settings.rowSize.multiply(BigDecimal(ticks))
         if (currentPrice.subtract(comparedPrice).abs().compareTo(expectedGap) != 0) return Triple(false, null, false)
         if (primary < settings.minImbalanceVolume) return Triple(false, null, false)
         if (primaryCount < settings.minSampleSize) return Triple(false, null, false)
@@ -620,13 +627,13 @@ object FootprintEngine {
                     if (levels[i].buyImbalance) {
                         var n = 1
                         var k = i
-                        while (k > 0 && levels[k - 1].buyImbalance && levels[k - 1].price.subtract(levels[k].price).compareTo(settings.tickSize) == 0) { n++; k-- }
+                        while (k > 0 && levels[k - 1].buyImbalance && levels[k - 1].price.subtract(levels[k].price).compareTo(settings.rowSize) == 0) { n++; k-- }
                         if (n >= settings.stackedMinLevels) for (x in k..k + n - 1) sb[x] = true
                     }
                     if (levels[i].sellImbalance) {
                         var n = 1
                         var k = i
-                        while (k > 0 && levels[k - 1].sellImbalance && levels[k - 1].price.subtract(levels[k].price).compareTo(settings.tickSize) == 0) { n++; k-- }
+                        while (k > 0 && levels[k - 1].sellImbalance && levels[k - 1].price.subtract(levels[k].price).compareTo(settings.rowSize) == 0) { n++; k-- }
                         if (n >= settings.stackedMinLevels) for (x in k..k + n - 1) ss[x] = true
                     }
                 }
@@ -639,7 +646,7 @@ object FootprintEngine {
                         val arr = if (buy) sb else ss
                         val side = if (buy) AggressorSide.BUY else AggressorSide.SELL
                         var j = i
-                        while (j + 1 < finalLevels.size && arr[j + 1] && finalLevels[j].price.subtract(finalLevels[j + 1].price).compareTo(settings.tickSize) == 0) j++
+                        while (j + 1 < finalLevels.size && arr[j + 1] && finalLevels[j].price.subtract(finalLevels[j + 1].price).compareTo(settings.rowSize) == 0) j++
                         add(StackedImbalance(bar.startMs, side, finalLevels[j].price, finalLevels[i].price, j - i + 1))
                         i = j + 1
                     }

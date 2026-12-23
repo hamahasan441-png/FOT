@@ -49,7 +49,7 @@ object ChatRouter {
         ChartTopic.LEVELS to listOf("support", "resistance", "level", "s/r", "ئاست", "پشتگیری", "بەرگری", "سەپۆرت"),
         ChartTopic.TREND to listOf("trend", "direction", "bullish", "bearish", "regime", "structure", "ڕەوت", "ئاڕاستە", "ترێند"),
         ChartTopic.RISK to listOf("risk", "volatil", "unusual", "مەترسی", "ڕیسک"),
-        ChartTopic.FLOW to listOf("delta", "order flow", "big trade", "footprint", "volume", "cvd", "دەڵتا", "دێڵتا", "قەبارە"),
+        ChartTopic.FLOW to listOf("delta", "order flow", "order book", "spread", "big trade", "footprint", "imbalance", "absorption", "volume", "cvd", "دەڵتا", "دێڵتا", "قەبارە", "سپرێد", "مامەڵەی گەورە", "دەفتەری داواکاری"),
         ChartTopic.DECISION to listOf("buy", "sell", "trade now", "entry", "decision", "should i", "بکڕم", "بفرۆشم", "بڕیار"),
         ChartTopic.DATA to listOf("data", "quality", "source", "داتا"),
         ChartTopic.SUMMARY to listOf("chart", "analyse", "analyze", "analysis", "right now", "market now", "شیکاری", "چارت", "ئێستا"),

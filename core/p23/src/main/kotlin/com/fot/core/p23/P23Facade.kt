@@ -101,6 +101,8 @@ import com.fot.core.p23.v4.RiskEvaluationSnapshot
 import kotlinx.serialization.Serializable
 import java.io.File
 
+private const val NO_BOOK = "No order book is connected. Only live crypto markets have one here; currencies have no central order book."
+
 @Serializable
 data class P23PersistedConfig(
     val schemaVersion: Int = 1,
@@ -122,6 +124,10 @@ class P23ToolBackend {
     var positions: (String, Long?) -> com.fot.core.p23.marketdata.positions.PositionAnswer = { _, _ -> com.fot.core.p23.marketdata.positions.PositionAnswer.None("No positions report is connected.") }
     /** What the open paper positions risk together, or the live markets of the owner when fewer than two are open. */
     var portfolio: () -> com.fot.core.p23.risk.PortfolioAnswer = { com.fot.core.p23.risk.PortfolioAnswer.None("No live markets are connected.") }
+    /** The single trades of the live market on the chart. Null when no exchange is connected. */
+    var tradeFlow: (() -> com.fot.core.marketdata.ProviderResult<com.fot.core.p23.marketdata.live.TradeFlow>)? = null
+    /** The order book of the live market on the chart now. Null when no exchange is connected. */
+    var orderBook: (() -> com.fot.core.marketdata.ProviderResult<com.fot.core.p23.quant.DomAnalytics>)? = null
     /** Runs a stored hypothesis on the visible series and records the attempt; null when no hypothesis store is connected. */
     var evaluateHypothesis: ((String) -> ExperimentRunOutcome)? = null
     /** Template evaluations that were run earlier. Reading them runs nothing. */
@@ -262,14 +268,9 @@ class P23Facade(
                     "dataFingerprint" to VectorBtAdapter.datasetFingerprint(dataset.candles, dataset.timeframe.minutes),
                 )
             }
-            "InspectSpread" -> mapOf(
-                "status" to "NOT_CONFIGURED",
-                "detail" to "Synthetic demo provider supplies no bid/ask; spread is never fabricated. Bitfinex/Dukascopy are NOT CONFIGURED/BLOCKED.",
-            )
-            "GetOrderBook" -> mapOf(
-                "status" to "NOT_CONFIGURED",
-                "detail" to "No complete order-book provider is configured. OTC Forex has no centralized order book. Bitfinex public order book adapter is not connected.",
-            )
+            "InspectSpread" -> orderBook(call.input.getValue("symbol"), levels = 0)
+            "GetOrderBook" -> orderBook(call.input.getValue("symbol"), levels = call.input["depth"]?.toDoubleOrNull()?.toInt() ?: 10)
+            "InspectOrderFlow" -> orderFlow(call.input.getValue("symbol"))
             "InspectRiskPolicy" -> mapOf(
                 "policyVersion" to RiskEngine.POLICY_VERSION,
                 "maxRiskPerTradePct" to "1.0 (paper policy default)",
@@ -570,24 +571,54 @@ class P23Facade(
         }
     }
 
+    private fun orderBook(symbol: String, levels: Int): Map<String, String> {
+        fun none(why: String) = mapOf("status" to "NOT_CONFIGURED", "detail" to why)
+        val read = toolBackend.orderBook ?: return none(NO_BOOK)
+        val dom = when (val got = read()) {
+            is com.fot.core.marketdata.ProviderResult.Failure -> return none(got.message)
+            is com.fot.core.marketdata.ProviderResult.Success -> got.value
+        }
+        if (dom.symbol != symbol) return none("The order book is read only for the market on the chart, ${dom.symbol}.")
+        if (!dom.available) return none(dom.reason ?: NO_BOOK)
+        fun side(all: List<com.fot.core.p23.quant.DomLevel>) = all.take(levels).joinToString("; ") { "${it.price.toPlainString()}: ${it.size.toPlainString()}" }
+        return mapOf("status" to "OK", "symbol" to symbol, "venue" to dom.venue, "timeMs" to dom.timestampMs.toString(),
+            "bid" to dom.bestBid!!.toPlainString(), "ask" to dom.bestAsk!!.toPlainString(), "spread" to dom.spread!!.toPlainString(), "spreadBps" to dom.spreadBps.toString()) +
+            if (levels == 0) emptyMap() else mapOf("bids" to side(dom.bids), "asks" to side(dom.asks), "note" to "Orders can be cancelled at any time.")
+    }
+
+    private fun orderFlow(symbol: String): Map<String, String> {
+        fun none(why: String) = mapOf("status" to "NO_TRADES", "reason" to why)
+        val flow = when (val got = toolBackend.tradeFlow?.invoke() ?: return none("No exchange with single trades is connected.")) {
+            is com.fot.core.marketdata.ProviderResult.Failure -> return none(got.message)
+            is com.fot.core.marketdata.ProviderResult.Success -> got.value
+        }
+        if (flow.instrument.symbol != symbol) return none("Trades are read only for the market on the chart, ${flow.instrument.symbol}.")
+        val a = flow.orderFlow.aggression
+        val last = flow.footprint.bars.takeLast(5)
+        return mapOf("status" to "OK", "symbol" to symbol, "sinceMs" to flow.sinceMs.toString(), "untilMs" to flow.asOfMs.toString(), "trades" to flow.trades.toString(), "barLength" to flow.timeframe.label,
+            "bought" to a.buyVolume.toPlainString(), "sold" to a.sellVolume.toPlainString(), "delta" to a.netDelta.toPlainString(),
+            "lastBars" to last.joinToString("; ") { b -> "${b.startMs}: delta ${b.delta.toPlainString()} of ${b.totalVolume.toPlainString()}, stacked ${b.stackedImbalances.joinToString(" ") { s -> "${s.side} ${s.startPrice.toPlainString()}-${s.endPrice.toPlainString()}" }.ifEmpty { "none" }}" },
+            "bigTrades" to flow.bigTrade.run { "${metrics.bigBuyCount} bought ${metrics.bigBuyVolume.toPlainString()}, ${metrics.bigSellCount} sold ${metrics.bigSellVolume.toPlainString()}, each at least ${threshold?.threshold?.toPlainString() ?: "unknown"}" },
+            "absorption" to flow.orderFlow.absorptionEvents.takeLast(5).joinToString("; ") { "${it.kind} at ${it.barStartMs}" }.ifEmpty { "none" },
+            "mostTradedPrice" to (flow.profile.poc?.toPlainString() ?: "unknown"), "valueArea" to "${flow.profile.valLevel?.toPlainString()} to ${flow.profile.vah?.toPlainString()}",
+            "spread" to (flow.dom.spread?.toPlainString() ?: "unknown"),
+            "note" to "A description. ${com.fot.core.p23.marketdata.live.TradeFlow.PREDICTION_TEST}")
+    }
+
     /** Handled tool names in the in-process executor. Everything else is honestly NOT_CONFIGURED. */
     val executorConnectedTools: Set<String> = setOf(
         "GetMarketSnapshot", "GetHistoricalCandles", "InspectSpread", "GetOrderBook", "InspectRiskPolicy",
-        "InspectPaperPosition", "InspectLearningHistory", "GetAvailableIndicators", "FindFactors", "SearchKnowledge", "InspectPortfolio",
+        "InspectPaperPosition", "InspectLearningHistory", "GetAvailableIndicators", "FindFactors", "SearchKnowledge", "InspectPortfolio", "InspectOrderFlow",
         "RequestPaperEntry", "RequestPaperExit", "RequestPaperCancellation", "ProposeChartLayer", "ProposeTemplateDraft",
     ) + MarketReadTools.names
 
     /** Truthful V4 tool capability report. Tools whose data source is unconfigured are not labelled AVAILABLE. */
     fun toolCapabilities(): List<com.fot.core.p23.agent.ToolCapabilityReport> = toolRegistry.capabilityReport(
         executorConnected = executorConnectedTools,
-        overrides = mapOf(
-            "InspectSpread" to com.fot.core.p23.agent.ToolCapabilityState.NOT_CONFIGURED,
-            "GetOrderBook" to com.fot.core.p23.agent.ToolCapabilityState.NOT_CONFIGURED,
-        ),
-        overrideDetails = mapOf(
-            "InspectSpread" to "No bid/ask provider configured; synthetic demo supplies no spread and Bitfinex/Dukascopy are NOT CONFIGURED/BLOCKED. Never fabricated.",
-            "GetOrderBook" to "No complete order-book provider configured; OTC Forex has no centralized book and Bitfinex public adapter is not connected.",
-        ),
+        overrides = (if (toolBackend.orderBook == null) listOf("InspectSpread", "GetOrderBook") else emptyList())
+            .plus(if (toolBackend.tradeFlow == null) listOf("InspectOrderFlow") else emptyList())
+            .associateWith { com.fot.core.p23.agent.ToolCapabilityState.NOT_CONFIGURED },
+        overrideDetails = mapOf("InspectSpread" to NO_BOOK, "GetOrderBook" to NO_BOOK),
     )
 
     fun evaluatePaperRisk(

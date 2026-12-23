@@ -26,7 +26,7 @@ import com.fot.core.p23.qx.QxDomain
 import com.fot.core.p23.qx.QxSpecialists
 import com.fot.core.p23.qx.SpecialistState
 
-/** The 67 roles of Master AI: what each one works with, and which ones wait for data or have no engine. */
+/** The 67 roles of Master AI: what each one works with, and which ones have no engine. */
 @Composable
 internal fun SpecialistPanel() {
     val space = FotTheme.tokens.space
@@ -54,7 +54,7 @@ private fun Role(id: String, name: String) {
     Column(Modifier.fillMaxWidth().testTag("specialist_$id"), verticalArrangement = Arrangement.spacedBy(tokens.space.space1)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text("$id $name", Modifier.weight(1f), style = tokens.type.body, color = tokens.colors.textPrimary)
-            FotBadge(work.state.label, when (work.state) { SpecialistState.WORKING -> FotTone.INFO; SpecialistState.NEEDS_DATA -> FotTone.WARNING; SpecialistState.NONE -> FotTone.NEUTRAL })
+            FotBadge(work.state.label, when (work.state) { SpecialistState.WORKING -> FotTone.INFO; SpecialistState.NONE -> FotTone.NEUTRAL })
         }
         val lines = listOfNotNull(
             QxSpecialists.capabilities.filter { id in it.roles }.joinToString { it.name }.ifEmpty { null },

@@ -54,5 +54,5 @@ unavailable.
 
 ## Not covered
 
-- Single trades, quotes and the order book.
+- Single trades and the order book. Live markets have them now: `PHASE04_TRADES_AND_BOOK.md`.
 - Older datasets that were imported without the two columns. A new import adds them.

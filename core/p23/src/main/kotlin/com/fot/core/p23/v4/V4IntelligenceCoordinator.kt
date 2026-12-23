@@ -389,10 +389,7 @@ class V4IntelligenceCoordinator(
 
         // Reports used by chart/data specialists: bounded tools only.
         val spreadTool = callTool("data_quality_analyst", "InspectSpread", mapOf("symbol" to series.symbol), setOf(feedSource))
-        val orderBookTool: ToolResult? = if (series.isSynthetic) {
-            callTool("data_quality_analyst", "GetOrderBook", mapOf("symbol" to series.symbol, "depth" to "10"), setOf("synthetic-demo"))
-        } else null
-        if (orderBookTool == null) warnings.add("GetOrderBook not invoked for non-synthetic source: no configured complete order-book provider for this feed.")
+        val orderBookTool = callTool("data_quality_analyst", "GetOrderBook", mapOf("symbol" to series.symbol, "depth" to "10"), setOf(feedSource))
         val indicatorsTool = callTool("chart_intelligence_analyst", "GetAvailableIndicators", emptyMap(), setOf(feedSource))
 
         // Early analysis context used only for tick alignment / cost assumptions. The final risk
@@ -1000,7 +997,7 @@ class V4IntelligenceCoordinator(
             makeSpecialist(
                 "data_quality_analyst",
                 if (usable) SpecialistStatus.COMPLETED else SpecialistStatus.FAILED,
-                summary = "Canonical quality=${quality.name}, stale=${qualityReport.stale}, invalid=${qualityReport.invalidValueCount}, synthetic=${dataset.isSynthetic}. Issues=${qualityReport.issues.joinToString("; ").ifBlank { "none" }}. Spread tool=${spreadOutput["status"] ?: "n/a"}; order book tool=${orderBookOutput["status"] ?: if (orderBookTool == null) "NOT_INVOKED_UNSUPPORTED_SOURCE" else "n/a"}.",
+                summary = "Canonical quality=${quality.name}, stale=${qualityReport.stale}, invalid=${qualityReport.invalidValueCount}, synthetic=${dataset.isSynthetic}. Issues=${qualityReport.issues.joinToString("; ").ifBlank { "none" }}. Spread tool=${spreadOutput["status"] ?: "n/a"}; order book tool=${orderBookOutput["status"] ?: "n/a"}.",
                 verdict = quality.name,
                 metrics = mapOf("quality" to quality.name, "candles" to series.candles.size.toString(), "synthetic" to dataset.isSynthetic.toString(), "spreadStatus" to (spreadOutput["status"] ?: "n/a"), "orderBookStatus" to (orderBookOutput["status"] ?: "n/a")),
                 specialistWarnings = qualityReport.issues + if (dataset.isSynthetic) listOf("Synthetic fixture data; never live evidence.") else emptyList(),
