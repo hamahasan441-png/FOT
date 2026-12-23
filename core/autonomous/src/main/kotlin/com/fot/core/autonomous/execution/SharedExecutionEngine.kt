@@ -9,7 +9,6 @@ import com.fot.core.model.Timeframe
 import com.fot.core.strategy.builder.StrategyValidator
 import com.fot.core.strategy.model.StopRule
 import com.fot.core.strategy.model.StrategyDefinition
-import com.fot.core.strategy.model.TargetRule
 import java.util.Locale
 import kotlin.math.abs
 
@@ -18,7 +17,7 @@ import kotlin.math.abs
  * and research/paper-forward simulation. Signals are evaluated with [SharedStrategyEvaluator]
  * (causal indicator/rule engine); the kernel never looks at a bar after the current one.
  *
- * Fill rules:
+ * Fill rules, from [BarRules]:
  * - A signal at the close of bar i is eligible at the open of bar `i + 1 + latencyBars`.
  * - Stop-loss and take-profit are checked intrabar. If both are touched, stop-first is assumed
  *   (conservative) and the trade is flagged `ambiguousIntrabar`.
@@ -133,6 +132,8 @@ class SharedExecutionEngine(
                 ?: List(candles.size) { null }
         }
 
+        val rules = BarRules(strategy, costs, management, ::atrSeries)
+
         val trades = ArrayList<SimulatedTrade>()
         val annotations = ArrayList<BarAnnotation>()
         val equityCurve = ArrayList<Double>()
@@ -168,34 +169,6 @@ class SharedExecutionEngine(
         var pendingExit: PendingExitOrder? = null
         var barsInMarket = 0
         var tradeCounter = 0
-
-        fun fillFraction(bar: Candle): Double {
-            if (!costs.allowPartialFills || costs.partialFillVolumeThreshold <= 0.0) return 1.0
-            val vol = if (bar.volume.isFinite() && bar.volume > 0.0) bar.volume else costs.partialFillVolumeThreshold * 0.25
-            val raw = vol / costs.partialFillVolumeThreshold
-            return raw.coerceIn(0.25, costs.maxFillFraction.coerceIn(0.25, 1.0))
-        }
-
-        fun computeStop(direction: Direction, entry: Double, signalIndex: Int): Double? = when (val rule = strategy.stopRule) {
-            is StopRule.AtrMultiple -> atrSeries(rule.atrPeriod).getOrNull(signalIndex)?.takeIf { it.isFinite() && it > 0.0 }?.let { atr ->
-                if (direction == Direction.LONG) entry - rule.multiplier * atr else entry + rule.multiplier * atr
-            }
-            is StopRule.Percent -> if (direction == Direction.LONG) entry * (1.0 - rule.percent / 100.0) else entry * (1.0 + rule.percent / 100.0)
-        }
-
-        fun computeTarget(direction: Direction, entry: Double, stop: Double, signalIndex: Int): Double? = when (val rule = strategy.targetRule) {
-            is TargetRule.RiskReward -> {
-                val risk = abs(entry - stop)
-                if (direction == Direction.LONG) entry + rule.multiple * risk else entry - rule.multiple * risk
-            }
-            is TargetRule.AtrMultiple -> atrSeries(rule.atrPeriod).getOrNull(signalIndex)?.takeIf { it.isFinite() && it > 0.0 }?.let { atr ->
-                if (direction == Direction.LONG) entry + rule.multiplier * atr else entry - rule.multiplier * atr
-            }
-            is TargetRule.Percent -> if (direction == Direction.LONG) entry * (1.0 + rule.percent / 100.0) else entry * (1.0 - rule.percent / 100.0)
-        }
-
-        fun bracketOk(direction: Direction, entry: Double, stop: Double, target: Double): Boolean =
-            entry > 0.0 && stop > 0.0 && target > 0.0 && if (direction == Direction.LONG) stop < entry && target > entry else stop > entry && target < entry
 
         fun addEntryFill(pos: OpenPosition, index: Int, rawPrice: Double, requestedQty: Double, fraction: Double, reason: String): Double {
             val qty = requestedQty.coerceAtMost(pos.remainingUnfilled.coerceAtLeast(0.0)).coerceAtLeast(0.0)
@@ -299,17 +272,12 @@ class SharedExecutionEngine(
             detail: String,
         ): Boolean {
             if (pos.qty <= 0.0) return true
-            val fraction = if (limitedByVolume) minOf(requestedFraction, fillFraction(candles[index])) else requestedFraction
+            val fraction = if (limitedByVolume) minOf(requestedFraction, rules.share(candles[index])) else requestedFraction
             val qtyToClose = (pos.qty * fraction.coerceIn(1e-9, 1.0)).coerceAtMost(pos.qty)
             if (qtyToClose <= 0.0) return false
             val bd = costs.priceBreakdown(rawPrice, pos.direction, isEntry = false, quantity = qtyToClose)
             val commission = costs.commission(qtyToClose, bd.price)
-            val gross = if (pos.direction == Direction.LONG) {
-                (bd.price - pos.avgEntryPrice) * qtyToClose
-            } else {
-                (pos.avgEntryPrice - bd.price) * qtyToClose
-            }
-            pos.realizedGross += gross
+            pos.realizedGross += BarRules.gain(pos.direction, pos.avgEntryPrice, bd.price, qtyToClose)
             pos.commission += commission
             pos.spreadCost += bd.spreadCost
             pos.slippageCost += bd.slippageCost
@@ -373,14 +341,14 @@ class SharedExecutionEngine(
                 val rawOpen = bar.open
                 if (rawOpen.isFinite() && rawOpen > 0.0 && equity > 0.0 && riskPct > 0.0) {
                     val fillPrice = costs.fillPrice(rawOpen, entryOrder.direction, isEntry = true)
-                    val stop = computeStop(entryOrder.direction, fillPrice, entryOrder.signalIndex)
-                    val target = if (stop != null) computeTarget(entryOrder.direction, fillPrice, stop, entryOrder.signalIndex) else null
-                    if (stop != null && target != null && bracketOk(entryOrder.direction, fillPrice, stop, target)) {
+                    val stop = rules.stop(entryOrder.direction, fillPrice, entryOrder.signalIndex)
+                    val target = if (stop != null) rules.target(entryOrder.direction, fillPrice, stop, entryOrder.signalIndex) else null
+                    if (stop != null && target != null && rules.around(entryOrder.direction, fillPrice, stop, target)) {
                         val riskPerUnit = abs(fillPrice - stop)
                         val riskAmount = equity * riskPct / 100.0
                         val orderQty = if (riskPerUnit > 0.0) riskAmount / riskPerUnit else 0.0
                         if (riskPerUnit > 0.0 && orderQty.isFinite() && orderQty > 0.0) {
-                            val frac = fillFraction(bar)
+                            val frac = rules.share(bar)
                             val firstQty = orderQty * frac
                             val sig = signalList.getOrNull(entryOrder.signalIndex)
                             // The state of the fill bar is known only at its close, after the entry.
@@ -446,7 +414,7 @@ class SharedExecutionEngine(
                 }
                 if (position == null && pendingEntry === entryOrder) pendingEntry = null
             } else if (pos != null && entryOrder != null && entryOrder.fixed && pos.remainingUnfilled > pos.intendedQty * 1e-9) {
-                val frac = fillFraction(bar)
+                val frac = rules.share(bar)
                 val addQty = pos.remainingUnfilled * frac
                 if (addQty > 0.0) {
                     val filled = addEntryFill(pos, i, bar.open, addQty, frac, "ENTRY_ADD_${pos.direction.name}")
@@ -466,69 +434,35 @@ class SharedExecutionEngine(
                 pos.worstPrice = minOf(pos.worstPrice, bar.low)
                 pos.swapCost += costs.swapPerBar * pos.qty
 
-                val stopHit = if (pos.direction == Direction.LONG) bar.low <= pos.stop else bar.high >= pos.stop
-                val targetHit = if (pos.direction == Direction.LONG) bar.high >= pos.target else bar.low <= pos.target
-                if (stopHit && targetHit) pos.ambiguous = true
-
                 var closed = false
                 var pendingAfterBar: PendingExitOrder? = null
-                if (stopHit) {
-                    val rawExit = if (pos.direction == Direction.LONG) {
-                        if (bar.open <= pos.stop) bar.open else pos.stop
-                    } else {
-                        if (bar.open >= pos.stop) bar.open else pos.stop
-                    }
-                    closed = closeQuantity(pos, i, rawExit, "STOP_LOSS", 1.0, limitedByVolume = true, detail = "Stop ${PriceFormatter.text(pos.stop)} hit; intrabar order is OHLC-ambiguous when both stop and target are touched.")
-                    if (!closed) pendingAfterBar = PendingExitOrder("STOP_LOSS", i + 1)
-                } else if (targetHit) {
-                    val rawExit = if (pos.direction == Direction.LONG) {
-                        if (bar.open >= pos.target) bar.open else pos.target
-                    } else {
-                        if (bar.open <= pos.target) bar.open else pos.target
-                    }
-                    closed = closeQuantity(pos, i, rawExit, "TAKE_PROFIT", 1.0, limitedByVolume = true, detail = "Target ${PriceFormatter.text(pos.target)} reached.")
-                    if (!closed) pendingAfterBar = PendingExitOrder("TAKE_PROFIT", i + 1)
+                rules.forced(pos.direction, pos.stop, pos.target, bar)?.let { end ->
+                    if (end.both) pos.ambiguous = true
+                    val detail = if (end.reason == "STOP_LOSS") "Stop ${PriceFormatter.text(pos.stop)} hit; intrabar order is OHLC-ambiguous when both stop and target are touched." else "Target ${PriceFormatter.text(pos.target)} reached."
+                    closed = closeQuantity(pos, i, end.price, end.reason, 1.0, limitedByVolume = true, detail = detail)
+                    if (!closed) pendingAfterBar = PendingExitOrder(end.reason, i + 1)
                 }
 
                 if (!closed && pendingAfterBar == null && pos.qty > 0.0) {
                     // Planned partial exit at R (full fill at the level, not volume-limited).
-                    if (!pos.partialExitDone && management.partialExitAtR != null && management.partialExitFraction > 0.0) {
-                        val level = if (pos.direction == Direction.LONG) pos.avgEntryPrice + management.partialExitAtR * pos.riskPerUnit else pos.avgEntryPrice - management.partialExitAtR * pos.riskPerUnit
-                        val touched = if (pos.direction == Direction.LONG) bar.high >= level else bar.low <= level
-                        if (touched) {
-                            pos.partialExitDone = true
-                            // A bar that opens beyond the level never trades at it.
-                            val rawExit = if (pos.direction == Direction.LONG) maxOf(level, bar.open) else minOf(level, bar.open)
-                            closed = closeQuantity(pos, i, rawExit, "PARTIAL_EXIT_AT_R", management.partialExitFraction, limitedByVolume = false, detail = "Planned partial exit at ${management.partialExitAtR}R (${"%.0f".format(Locale.ROOT, management.partialExitFraction * 100)}% of remaining position).")
-                            if (!closed) pos.partialExitDone = true
-                        }
+                    if (!pos.partialExitDone) rules.part(pos.direction, pos.avgEntryPrice, pos.riskPerUnit, bar)?.let { price ->
+                        pos.partialExitDone = true
+                        closed = closeQuantity(pos, i, price, "PARTIAL_EXIT_AT_R", management.partialExitFraction, limitedByVolume = false, detail = "Planned partial exit at ${management.partialExitAtR}R (${"%.0f".format(Locale.ROOT, management.partialExitFraction * 100)}% of remaining position).")
                     }
                 }
 
                 if (!closed && pendingAfterBar == null) {
-                    // Breakeven move is activated after the bar and applies from the next bar.
-                    if (!pos.breakevenDone && management.breakevenAtR != null) {
-                        val beLevel = if (pos.direction == Direction.LONG) pos.avgEntryPrice + management.breakevenAtR * pos.riskPerUnit else pos.avgEntryPrice - management.breakevenAtR * pos.riskPerUnit
-                        val reached = if (pos.direction == Direction.LONG) bar.high >= beLevel else bar.low <= beLevel
-                        if (reached) {
-                            val newStop = if (pos.direction == Direction.LONG) maxOf(pos.stop, pos.avgEntryPrice) else minOf(pos.stop, pos.avgEntryPrice)
-                            if (newStop != pos.stop) {
-                                pos.stop = newStop
-                                annotate(AnnotationType.STOP_MOVED, i, pos.stop, "BREAKEVEN", pos.direction, pos.id, "Stop moved to breakeven after ${management.breakevenAtR}R favourable move.")
-                            }
-                            pos.breakevenDone = true
+                    // Both moves of the stop come after the bar and work from the next one on.
+                    if (!pos.breakevenDone) rules.breakeven(pos.direction, pos.avgEntryPrice, pos.riskPerUnit, pos.stop, bar)?.let { newStop ->
+                        if (newStop != pos.stop) {
+                            pos.stop = newStop
+                            annotate(AnnotationType.STOP_MOVED, i, pos.stop, "BREAKEVEN", pos.direction, pos.id, "Stop moved to breakeven after ${management.breakevenAtR}R favourable move.")
                         }
+                        pos.breakevenDone = true
                     }
-                    if (management.trailingStopAtrMultiple != null) {
-                        val atr = atrSeries(management.trailingStopAtrPeriod).getOrNull(i)?.takeIf { it.isFinite() && it > 0.0 }
-                        if (atr != null) {
-                            val candidate = if (pos.direction == Direction.LONG) bar.close - management.trailingStopAtrMultiple * atr else bar.close + management.trailingStopAtrMultiple * atr
-                            val better = if (pos.direction == Direction.LONG) candidate > pos.stop && candidate < bar.close else candidate < pos.stop && candidate > bar.close
-                            if (better) {
-                                pos.stop = candidate
-                                annotate(AnnotationType.STOP_MOVED, i, pos.stop, "TRAILING STOP", pos.direction, pos.id, "Trailing stop updated at bar $i close using ATR(${management.trailingStopAtrPeriod}).")
-                            }
-                        }
+                    rules.trailing(pos.direction, pos.stop, bar, i)?.let { newStop ->
+                        pos.stop = newStop
+                        annotate(AnnotationType.STOP_MOVED, i, pos.stop, "TRAILING STOP", pos.direction, pos.id, "Trailing stop updated at bar $i close using ATR(${management.trailingStopAtrPeriod}).")
                     }
                 }
 
@@ -591,8 +525,7 @@ class SharedExecutionEngine(
             // 5. Mark-to-market equity curve at bar close.
             val open = position
             val unrealized = open?.let { p ->
-                val openPart = if (p.direction == Direction.LONG) (bar.close - p.avgEntryPrice) * p.qty else (p.avgEntryPrice - bar.close) * p.qty
-                openPart + p.realizedGross - p.commission - p.swapCost
+                BarRules.gain(p.direction, p.avgEntryPrice, bar.close, p.qty) + p.realizedGross - p.commission - p.swapCost
             } ?: 0.0
             finalEquityForCurve = equity + unrealized
             equityCurve.add(finalEquityForCurve)
@@ -609,8 +542,7 @@ class SharedExecutionEngine(
             if (!closed) {
                 // closeQuantity with fraction 1 must close; defensive fallback.
                 val bd = costs.priceBreakdown(rawExit, leftover.direction, isEntry = false, quantity = leftover.qty)
-                val gross = if (leftover.direction == Direction.LONG) (bd.price - leftover.avgEntryPrice) * leftover.qty else (leftover.avgEntryPrice - bd.price) * leftover.qty
-                leftover.realizedGross += gross
+                leftover.realizedGross += BarRules.gain(leftover.direction, leftover.avgEntryPrice, bd.price, leftover.qty)
                 leftover.lastExitPrice = bd.price
                 leftover.lastExitTimeMs = endBar.openTimeEpochMs
                 leftover.lastExitIndex = end
@@ -622,11 +554,7 @@ class SharedExecutionEngine(
             finalEquityForCurve = equity
         } else if (leftover != null) {
             val endBar = candles[end]
-            val grossUnrealized = if (leftover.direction == Direction.LONG) {
-                (endBar.close - leftover.avgEntryPrice) * leftover.qty
-            } else {
-                (leftover.avgEntryPrice - endBar.close) * leftover.qty
-            }
+            val grossUnrealized = BarRules.gain(leftover.direction, leftover.avgEntryPrice, endBar.close, leftover.qty)
             openSnapshot = OpenPositionSnapshot(
                 id = leftover.id,
                 symbol = symbol,
