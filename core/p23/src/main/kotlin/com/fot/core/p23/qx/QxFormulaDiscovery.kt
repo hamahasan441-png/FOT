@@ -105,7 +105,7 @@ class QxFormulaDiscovery(
         const val SOURCE = "local/formula-search"
         /** The score of a rule repeats the formula, so a rule holds a shorter formula than the language allows. */
         private const val MAX_TEXT = 160
-        private val FAMILY = QxRecipeFamily.FACTOR_SCORE
+        internal val FAMILY = QxRecipeFamily.FACTOR_SCORE
 
         /** An untested recipe: buy when the score of the formula leaves its usual range on the better side. */
         fun test(done: Result.Done, found: FoundFormula): QxFactorTest? {

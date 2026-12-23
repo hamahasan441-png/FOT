@@ -1,13 +1,19 @@
 package com.fot.core.p23.benchmark
 
+import com.fot.core.autonomous.event.Assumptions
+import com.fot.core.autonomous.event.Fidelity
+import com.fot.core.autonomous.event.InstrumentSpec
+import com.fot.core.autonomous.execution.ExecutionCosts
 import com.fot.core.autonomous.execution.MarketSeries
 import com.fot.core.marketdata.HistoryRequest
 import com.fot.core.marketdata.ProviderResult
+import com.fot.core.model.Candle
 import com.fot.core.model.Timeframe
 import com.fot.core.p23.marketdata.catalog.ImportResult
 import com.fot.core.p23.marketdata.fetch.BinanceArchive
 import com.fot.core.p23.marketdata.fetch.BinanceArchiveOutcome
 import com.fot.core.p23.marketdata.fetch.BinanceArchiveRequest
+import com.fot.core.p23.marketdata.fetch.BinanceTradeArchive
 import com.fot.core.p23.marketdata.fetch.DownloadTransport
 import com.fot.core.p23.marketdata.fetch.OkHttpDownloadTransport
 import com.fot.core.p23.marketdata.catalog.ChartDatasets
@@ -20,6 +26,8 @@ import com.fot.core.p23.marketdata.positions.CftcPositions
 import com.fot.core.p23.marketdata.positions.PositionAnswer
 import com.fot.core.p23.marketdata.positions.PositionMarket
 import com.fot.core.p23.quant.level.LevelStudy
+import com.fot.core.p23.quant.replay.TradeExecutionStudy
+import com.fot.core.strategy.catalog.StrategyCatalog
 import com.fot.core.p23.quant.level.LevelStudyOutcome
 import com.fot.core.p23.qx.QxFormulaDiscovery
 import com.fot.core.p23.qx.mission.MissionBudget
@@ -49,6 +57,7 @@ fun main(args: Array<String>) {
     if ("positions" in steps) return positions()
     if ("portfolio" in steps) return portfolio()
     if ("trades" in steps) return trades(value("symbols", "BTCUSDT,ETHUSDT,XRPUSDT,PAXGUSDT").split(','), Timeframe.valueOf(value("timeframe", "M5")))
+    if ("ticks" in steps) return ticks(dir, transport, value("symbols", "BTCUSDT").split(','), java.time.LocalDate.parse(value("from", "2026-12-14")), value("days", "5").toInt())
     if ("live" in steps) return live(value("symbols", "BTCUSDT").split(','), value("seconds", "150").toLong())
 
     val pooled = LinkedHashMap<String, ArrayList<LevelModelFamilies.Scores>>()
@@ -289,3 +298,34 @@ private fun live(symbols: List<String>, seconds: Long) {
 
 private fun f(x: Double) = "%.4f".format(Locale.ROOT, x)
 private fun seconds(since: Long) = "%.1f s".format(Locale.ROOT, (System.nanoTime() - since) / 1e9)
+
+/** Every ready strategy on the single trades of some days, next to the candle engine on 5-minute bars of the same trades. */
+private fun ticks(dir: File, transport: DownloadTransport, symbols: List<String>, from: java.time.LocalDate, days: Int) {
+    val provider = BinanceSpotProvider(OkHttpDownloadTransport())
+    for (symbol in symbols) {
+        val instrument = (provider.lookup(symbol) as ProviderResult.Success).value
+        val fee = BinanceSpotProvider.ASSUMED_FEE_PCT
+        val spec = InstrumentSpec(symbol, instrument.tickSize.toBigDecimal(), (instrument.lot?.step ?: 0.00001).toBigDecimal(), fee, fee)
+        val archive = BinanceTradeArchive(File(dir, "trades"), transport)
+        val got = when (val r = archive.load(symbol, from, days, termsAccepted = true)) { is BinanceTradeArchive.Result.Failed -> error("$symbol: ${r.code} ${r.message}"); is BinanceTradeArchive.Result.Ready -> r.days }
+        val check = BinanceTradeArchive.Check()
+        var t = System.nanoTime()
+        val all = BinanceTradeArchive.read(got, spec, check).toList()
+        println("\n## $symbol $from, $days days: ${check.trades} trades in ${seconds(t)}, ${check.holes} holes (${check.missing} missing), ${check.backwards} out of order")
+        val step = 300_000L
+        val bars = all.groupBy { Math.floorDiv(it.eventUs / 1000, step) * step }.toSortedMap().map { (open, x) ->
+            Candle(open, spec.price(x.first().ticks), spec.price(x.maxOf { it.ticks }), spec.price(x.minOf { it.ticks }), spec.price(x.last().ticks), x.sumOf { it.lots } * spec.lotSize.toDouble())
+        }
+        // The bars that the exchange published must be the ones that its trades give.
+        val published = (provider.barsSince(instrument, Timeframe.M5, bars.first().openTimeEpochMs, 1000) as ProviderResult.Success).value.associateBy { it.openTimeEpochMs }
+        val shared = bars.filter { it.openTimeEpochMs in published }
+        println("${bars.size} bars; ${shared.size} also came from the live service, ${shared.count { b -> published.getValue(b.openTimeEpochMs).let { it.open == b.open && it.high == b.high && it.low == b.low && it.close == b.close } }} of them have the same prices")
+        val series = MarketSeries(symbol, Timeframe.M5, bars, volumeAvailable = true)
+        val costs = ExecutionCosts(slippagePct = 0.02, commissionPct = fee)
+        for (s in StrategyCatalog.examples().filter { Timeframe.M5 in it.supportedTimeframes }) for (latency in listOf(0L, 250_000L)) {
+            t = System.nanoTime()
+            val r = runCatching { TradeExecutionStudy.run(s, series, spec, Assumptions(Fidelity.TRADES, orderLatencyUs = latency, reportLatencyUs = latency, dataLatencyUs = latency), costs, all.iterator()) }.getOrElse { println("  ${s.id}: ${it.message}"); continue }
+            println("  ${s.id.padEnd(34)} ${latency / 1000} ms: candle ${r.candle.size} trades ${f(r.candleNet)}, on trades ${r.event.size} trades ${f(r.eventNet)}; entry ${f(r.entryGapPct.average())}% exit ${f(r.exitGapPct.average())}% worse, ${r.otherExits} other exits; differences ${r.run.differences.size}, imbalance ${f(r.run.position.imbalance(r.run.lastPrice!!))} (${seconds(t)})")
+        }
+    }
+}

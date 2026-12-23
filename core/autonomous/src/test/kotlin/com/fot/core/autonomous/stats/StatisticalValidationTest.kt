@@ -328,12 +328,20 @@ class StatisticalValidationTest {
         assertEquals("the first file sees them too", 4, registry.count("factor", "file-1", year).trials)
         assertEquals("later prices only", 1, registry.recordAll("factor", "file-3", listOf("a"), year.copy(fromMs = 1_101, toMs = 2_000)).trials)
         assertEquals("another instrument", 1, registry.recordAll("factor", "file-4", listOf("a"), year.copy(instrument = "GOLD")).trials)
-        assertEquals("another timeframe", 1, registry.recordAll("factor", "file-5", listOf("a"), year.copy(timeframe = "1H")).trials)
+        assertEquals("another timeframe of the same prices", 4, registry.recordAll("factor", "file-5", listOf("a"), year.copy(timeframe = "1H")).trials)
         assertEquals("another strategy family", 1, registry.recordAll("level", "file-1", listOf("a"), year).trials)
 
         // The entry of the older version gets its prices when the same configuration is tried again.
         registry.recordAll("factor", "file-1", listOf("old"), year)
-        assertEquals(4, registry.count("factor", "file-2", year).trials)
+        assertEquals("a, b, c and old, and a on the other timeframe", 5, registry.count("factor", "file-2", year).trials)
+        assertEquals(5, registry.count("factor", "file-1", year).trials)
+
+        // Whoever saw the result of a ready strategy can choose it, in every family.
+        registry.recordAll(TrialRegistry.ANY, "x", listOf("ready-1", "ready-2"), year)
+        assertEquals(7, registry.count("factor", "file-1", year).trials)
+        assertEquals(3, registry.count("level", "file-1", year).trials)
+        assertEquals("the chosen one is the same trial", 2, registry.recordAll("ready-1", "h", listOf("ready-1"), year).trials)
+        assertEquals(1, registry.count("factor", "file-4", year.copy(instrument = "GOLD")).trials)
     }
 
     @Test

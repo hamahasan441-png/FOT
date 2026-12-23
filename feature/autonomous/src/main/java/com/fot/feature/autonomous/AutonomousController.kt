@@ -359,6 +359,7 @@ class AutonomousController(
         facade.toolBackend.orderBook = trades::book
         facade.toolBackend.contract = ::contractFor
         facade.toolBackend.developmentLimit = { id -> if (persist) qxPlanStore?.developmentLimit(id) else Long.MAX_VALUE }
+        facade.toolBackend.trials = { qxTrials }
         facade.toolBackend.paperPositionSummary = {
             paperEngine?.summary()?.let { s ->
                 "Simulated paper session ${s.symbol} ${s.strategyId}: decisions=${s.decisionsCount}, orders=${s.ordersCount}, closed=${s.closedTradeCount}, equity=${"%.2f".format(Locale.ROOT, s.equity)}. Simulated only."

@@ -8,10 +8,11 @@ import java.io.File
 /** The prices that a configuration was tried on: one instrument, one timeframe, first to last bar. */
 @Serializable
 data class TrialMarket(val instrument: String, val timeframe: String, val fromMs: Long, val toMs: Long) {
-    fun sharesBarsWith(other: TrialMarket): Boolean =
-        instrument.equals(other.instrument, true) && timeframe == other.timeframe && fromMs <= other.toMs && other.fromMs <= toMs
+    /** Both read the same prices. The timeframe does not matter: longer bars are made of the same trades. */
+    fun sharesPricesWith(other: TrialMarket): Boolean =
+        instrument.equals(other.instrument, true) && fromMs <= other.toMs && other.fromMs <= toMs
 
-    fun covers(other: TrialMarket): Boolean = sharesBarsWith(other) && fromMs <= other.fromMs && toMs >= other.toMs
+    fun covers(other: TrialMarket): Boolean = sharesPricesWith(other) && timeframe == other.timeframe && fromMs <= other.fromMs && toMs >= other.toMs
 }
 
 /** One configuration tried within a hypothesis family. [market] and [plan] are missing in entries of older versions. */
@@ -41,8 +42,11 @@ data class TrialCount(val family: String, val trials: Int, val verified: Boolean
  * inflate it. A failed write marks the count unverified; DSR is then INCONCLUSIVE.
  *
  * A hypothesis ID can belong to one imported file. With a [TrialMarket] the count includes what the
- * same strategy family tried on other files that share bars of the instrument, so a new import of the
- * same prices does not start at zero.
+ * same strategy family tried on other files that share prices of the instrument, so neither a new import of
+ * the same prices nor another timeframe starts at zero. One configuration on two timeframes is two trials.
+ *
+ * Entries of the family [ANY] count for every strategy family. They belong to tools that show the result of
+ * a ready strategy: whoever sees several of them can pick the best one and test it later.
  */
 class TrialRegistry(private val file: File, private val nowMs: () -> Long = { System.currentTimeMillis() }) {
     private val json = Json { ignoreUnknownKeys = true }
@@ -92,9 +96,17 @@ class TrialRegistry(private val file: File, private val nowMs: () -> Long = { Sy
         return TrialCount(family, trials, failure == null, failure)
     }
 
-    private fun distinct(entries: List<TrialEntry>, strategyFamily: String, family: String, market: TrialMarket?): Int = entries.filter {
-        it.family == family || market != null && it.market != null && it.family.startsWith("$strategyFamily#") && it.market.sharesBarsWith(market)
-    }.mapTo(HashSet()) { it.configurationHash }.size
+    private fun distinct(entries: List<TrialEntry>, strategyFamily: String, family: String, market: TrialMarket?): Int {
+        val counted = entries.filter {
+            it.family == family || market != null && it.market != null && it.market.sharesPricesWith(market) &&
+                (it.family.startsWith("$strategyFamily#") || it.family.startsWith("$ANY#"))
+        }
+        val placed = counted.filter { it.market != null }
+        val known = placed.mapTo(HashSet()) { it.configurationHash }
+        // An entry of an older version has no market. It is the same trial as a later entry that has one.
+        return placed.mapTo(HashSet()) { it.market!!.timeframe to it.configurationHash }.size +
+            counted.filter { it.market == null }.mapTo(HashSet()) { it.configurationHash }.count { it !in known }
+    }
 
     /** All entries, or null when the file exists but is not a schema-1 registry. */
     fun readEntries(): List<TrialEntry>? {
@@ -113,6 +125,7 @@ class TrialRegistry(private val file: File, private val nowMs: () -> Long = { Sy
     companion object {
         const val SCHEMA_VERSION = 1
         const val FORMAT = "fot-trial-registry"
+        const val ANY = "*"
         fun family(strategyFamily: String, hypothesisId: String): String = "$strategyFamily#$hypothesisId"
     }
 }

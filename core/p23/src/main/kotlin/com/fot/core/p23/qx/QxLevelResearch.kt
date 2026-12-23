@@ -72,7 +72,7 @@ class QxLevelResearch(
         /** About five months of one-minute bars or more than a year of five-minute bars. */
         const val MAX_BARS = 150_000
         const val SOURCE = "local/level-study"
-        private val FAMILY = QxRecipeFamily.LEVEL_BOUNCE
+        internal val FAMILY = QxRecipeFamily.LEVEL_BOUNCE
 
         /**
          * An untested recipe: buy after a bar that visits a support and holds it. [filter] adds the better

@@ -124,7 +124,7 @@ class QxValidationDesignTest {
     @Test fun anotherRecordForTheSamePlanNeedsANewEngineNumber() {
         val lab = Lab(12_000, pull = 0.003, seed = 1)
         val d = lab.bridge.run(lab.prepared, lab.protocol())
-        assertEquals("3:7a719a3de3d27500", "${ResearchProtocol.ENGINE}:" + com.fot.core.p23.common.Hashing.sha256(d.steps.joinToString { it.recordHash }).take(16))
+        assertEquals("4:4cfb3953fcdd9943", "${ResearchProtocol.ENGINE}:" + com.fot.core.p23.common.Hashing.sha256(d.steps.joinToString { it.recordHash }).take(16))
     }
 
     @Test fun aReplayShowsTheTradesOfTheStoredTest() {

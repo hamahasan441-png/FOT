@@ -63,11 +63,9 @@ class BinanceArchive(
     private val catalog: DatasetCatalog,
     transport: DownloadTransport,
     private val nowMs: () -> Long = { System.currentTimeMillis() },
-    private val sleep: (Long) -> Unit = { Thread.sleep(it) },
-    private val limiter: FeedRateLimiter = FeedRateLimiter(maxRequests = 5, windowMs = 1_000L),
-    private val retry: FeedRetryPolicy = FeedRetryPolicy(maxAttempts = 4),
+    sleep: (Long) -> Unit = { Thread.sleep(it) },
 ) {
-    private val downloader = ResumableDownloader(transport)
+    private val files = BinanceFiles(workDir, transport, nowMs, sleep)
     private val jobFile = File(workDir, "job.json")
 
     /** The request of a run that did not finish, or null. */
@@ -112,7 +110,7 @@ class BinanceArchive(
             months.forEachIndexed { index, month ->
                 progress(BinanceArchiveProgress(index, months.size, "Downloading $month"))
                 when (val fetched = fetchMonth(request, month, cancelled)) {
-                    is Fetched.Bad -> return BinanceArchiveOutcome.Failed(fetched.code, fetched.message, resumable = fetched.keep)
+                    is Fetched.Bad -> return BinanceArchiveOutcome.Failed(fetched.code, fetched.message, resumable = true)
                     is Fetched.Ok -> checksums += fetched.sha256
                 }
             }
@@ -176,69 +174,16 @@ class BinanceArchive(
         return Plan.Ok(months)
     }
 
-    private sealed interface Fetched {
-        data class Ok(val sha256: String) : Fetched
-        data class Bad(val code: String, val message: String, val keep: Boolean) : Fetched
-    }
-
     private fun fetchMonth(request: BinanceArchiveRequest, month: YearMonth, cancelled: () -> Boolean): Fetched {
         val name = fileName(request, month)
-        val url = "$HOST/data/${request.market.path}/monthly/klines/${request.symbol}/${interval(request.timeframe)}/$name.zip"
-        val checksumFile = File(workDir, "$name.zip.CHECKSUM")
-        when (val got = download(DownloadSpec("$url.CHECKSUM", checksumFile, maxBytes = MAX_CHECKSUM_BYTES), cancelled)) {
-            is DownloadOutcome.Failure -> return failure(got, request, month)
-            is DownloadOutcome.Success -> Unit
+        val got = files.fetch("$HOST/data/${request.market.path}/monthly/klines/${request.symbol}/${interval(request.timeframe)}", name, cancelled)
+        if (got !is Fetched.Bad) return got
+        return when (got.code) {
+            "HTTP_404" -> Fetched.Bad("MONTH_NOT_AVAILABLE", "The archive has no ${request.symbol} ${interval(request.timeframe)} file for $month. Choose a range in which the symbol was listed.")
+            ResumableDownloader.CANCELLED -> Fetched.Bad(got.code, "Cancelled. Finished months are kept.")
+            BinanceFiles.CHECKSUM_FORMAT -> Fetched.Bad(got.code, "The checksum file of $month is not readable.")
+            else -> Fetched.Bad(got.code, "$month: ${got.message}")
         }
-        val match = CHECKSUM_LINE.matchEntire(checksumFile.readText(Charsets.UTF_8).trim())
-        if (match == null || match.groupValues[2] != "$name.zip") return Fetched.Bad("CHECKSUM_FORMAT", "The checksum file of $month is not readable.", keep = true)
-        val expected = match.groupValues[1].lowercase()
-        val zip = File(workDir, "$name.zip")
-        if (zip.isFile && sha256(zip) == expected) return Fetched.Ok(expected)
-        return when (val got = download(DownloadSpec(url, zip, expected, MAX_ARCHIVE_BYTES), cancelled)) {
-            is DownloadOutcome.Failure -> failure(got, request, month)
-            is DownloadOutcome.Success -> Fetched.Ok(expected)
-        }
-    }
-
-    private fun failure(f: DownloadOutcome.Failure, request: BinanceArchiveRequest, month: YearMonth): Fetched.Bad = when (f.code) {
-        "HTTP_404" -> Fetched.Bad("MONTH_NOT_AVAILABLE", "The archive has no ${request.symbol} ${interval(request.timeframe)} file for $month. Choose a range in which the symbol was listed.", keep = true)
-        ResumableDownloader.CANCELLED -> Fetched.Bad(f.code, "Cancelled. Finished months are kept.", keep = true)
-        else -> Fetched.Bad(f.code, "$month: ${f.message}", keep = true)
-    }
-
-    /** One transfer within the request rate, repeated with growing pauses while the failure can pass. */
-    private fun download(spec: DownloadSpec, cancelled: () -> Boolean): DownloadOutcome {
-        var attempt = 0
-        while (true) {
-            while (true) {
-                if (cancelled()) return CANCELLED_OUTCOME
-                when (val slot = limiter.tryAcquire(nowMs())) {
-                    RateLimitDecision.Allowed -> break
-                    is RateLimitDecision.Wait -> if (!pause(slot.retryAfterMs, cancelled)) return CANCELLED_OUTCOME
-                }
-            }
-            val outcome = downloader.download(spec, cancelled)
-            if (outcome !is DownloadOutcome.Failure || !canPass(outcome.code)) return outcome
-            when (val next = retry.onFailure(++attempt, nowMs(), outcome.retryAfterMs)) {
-                is RetryDecision.GiveUp -> return outcome
-                is RetryDecision.Retry -> if (next.delayMs > MAX_PAUSE_MS) return outcome else if (!pause(next.delayMs, cancelled)) return CANCELLED_OUTCOME
-            }
-        }
-    }
-
-    private fun canPass(code: String): Boolean =
-        code == ResumableDownloader.NETWORK_ERROR || code == ResumableDownloader.INTERRUPTED || code == "HTTP_429" || code.startsWith("HTTP_5")
-
-    /** Sleeps in short steps; false when the owner cancelled meanwhile. */
-    private fun pause(ms: Long, cancelled: () -> Boolean): Boolean {
-        var left = ms
-        while (left > 0L) {
-            if (cancelled()) return false
-            val step = minOf(left, 200L)
-            sleep(step)
-            left -= step
-        }
-        return !cancelled()
     }
 
     private sealed interface Read {
@@ -281,15 +226,6 @@ class BinanceArchive(
         }
     }
 
-    private fun sha256(file: File): String {
-        val digest = java.security.MessageDigest.getInstance("SHA-256")
-        file.inputStream().use { input ->
-            val buffer = ByteArray(1 shl 16)
-            while (true) { val n = input.read(buffer); if (n < 0) break; digest.update(buffer, 0, n) }
-        }
-        return Hashing.hex(digest.digest())
-    }
-
     private fun cancelledOutcome() = BinanceArchiveOutcome.Failed(ResumableDownloader.CANCELLED, "Cancelled. Finished months are kept.", resumable = true)
     private fun storageError() = BinanceArchiveOutcome.Failed(ResumableDownloader.STORAGE_ERROR, "The phone could not store the files. Free some space and continue.", resumable = true)
 
@@ -300,15 +236,10 @@ class BinanceArchive(
         const val MAX_MONTHS = 120
         const val ARCHIVE_FORMAT = "ARCHIVE_FORMAT"
         private const val COLUMNS = 11
-        private const val MAX_CHECKSUM_BYTES = 1_024L
-        private const val MAX_ARCHIVE_BYTES = 64L * 1024 * 1024
         private const val MAX_CSV_BYTES = 128L * 1024 * 1024
-        private const val MAX_PAUSE_MS = 120_000L
         private val FIRST_MONTH = YearMonth.of(2017, 8)
-        private val SYMBOL = Regex("^[A-Z0-9]{5,20}$")
+        internal val SYMBOL = Regex("^[A-Z0-9]{5,20}$")
         private val MONTH = Regex("^\\d{4}-\\d{2}$")
-        private val CHECKSUM_LINE = Regex("^([0-9a-fA-F]{64})\\s+\\*?(\\S+)$")
-        private val CANCELLED_OUTCOME = DownloadOutcome.Failure(ResumableDownloader.CANCELLED, "Cancelled.", resumable = true)
         private val json = Json { ignoreUnknownKeys = true }
 
         private fun month(text: String): YearMonth? = text.takeIf { MONTH.matches(it) }?.let { runCatching { YearMonth.parse(it) }.getOrNull() }

@@ -38,6 +38,11 @@ import com.fot.core.p23.quant.level.LevelStudyOutcome
 import com.fot.core.p23.qx.evolution.LevelAnswer
 import com.fot.core.p23.qx.QxFormulaDiscovery
 import com.fot.core.p23.qx.QxLevelResearch
+import com.fot.core.p23.qx.QxRecipeCompiler
+import com.fot.core.p23.qx.QxRecipeFamily
+import com.fot.core.p23.qx.QxResearchBridge
+import com.fot.core.p23.v4.protocol.ResearchProtocol
+import com.fot.core.autonomous.stats.TrialRegistry
 import com.fot.core.p23.quant.factor.FormulaOrigin
 import com.fot.core.p23.quant.factor.FormulaSearch
 import com.fot.core.p23.quant.factor.FormulaSearchResult
@@ -61,6 +66,8 @@ internal class MarketReadTools(
     private val levelForecast: (MarketSeries) -> LevelAnswer = { LevelAnswer.None("No level model is connected.") },
     /** Positions of large traders that were public at a time, or now when the time is null. */
     private val positions: (String, Long?) -> PositionAnswer = { _, _ -> PositionAnswer.None("No positions report is connected.") },
+    /** Counts everything that a research tool tries; null when the session stores nothing. */
+    private val trials: TrialRegistry? = null,
 ) {
     companion object {
         val names = setOf(
@@ -87,6 +94,26 @@ internal class MarketReadTools(
 
     private val base: Map<String, String>
         get() = mapOf("symbol" to series.symbol, "timeframe" to series.timeframe.label, "synthetic" to series.isSynthetic.toString())
+
+    /**
+     * Counts [tried] before its result leaves this class, so a formula or strategy that somebody picks here meets
+     * the same correction as one from a panel. A result that cannot be counted is not shown.
+     */
+    private fun counted(family: String, hypothesis: String, tried: Collection<String>, data: MarketSeries): Map<String, String> {
+        val registry = trials ?: return mapOf("trials" to "Not stored: this session keeps no research. The result cannot support a later test.")
+        if (tried.isEmpty()) return mapOf("trials" to "0 new")
+        val scope = ToolExecutionScope.current() ?: error("Research needs an active tool execution scope.")
+        val count = scope.mutate { registry.recordAll(family, hypothesis, tried, QxResearchBridge.market(data)) }
+        if (!count.verified) error("The result is withheld because its trials could not be counted: ${count.reason}")
+        return mapOf("trials" to "${count.trials} counted for these prices, this call included. A later test corrects for all of them.")
+    }
+
+    private fun countedRecipes(family: QxRecipeFamily, tried: Collection<String>, data: MarketSeries) =
+        counted(QxRecipeCompiler.strategyId(family), QxResearchBridge.hypothesisId(series.datasetId ?: "chart:${series.feedId}:${series.symbol}:${series.timeframe.label}", family), tried, data)
+
+    /** The result of a ready strategy can lead to the choice of any strategy, so it counts for all families. */
+    private fun countedStrategies(strategies: List<StrategyDefinition>, data: MarketSeries) =
+        counted(TrialRegistry.ANY, "tools", strategies.map(ResearchProtocol::trialHash), data)
 
     private fun window(maxBars: Int): List<Candle> = closed.takeLast(maxBars).ifEmpty { error("The visible series has no closed bar.") }
 
@@ -213,14 +240,15 @@ internal class MarketReadTools(
         val study = TimingStudy.of(data, series.hasTradedVolume)
             ?: return span(data.candles) + mapOf("status" to "INSUFFICIENT_DATA", "answer" to "The study needs ${TimingStudy.MIN_BARS} closed bars, and ${data.candles.size} may be read.")
         val result = search(study)
+        val count = countedRecipes(QxFormulaDiscovery.FAMILY, result.tried, data)
         fun number(x: Double) = String.format(java.util.Locale.ROOT, "%+.3f", x)
-        return span(data.candles) + mapOf("status" to "OK", "answer" to QxFormulaDiscovery.answer(result), "formulasTried" to result.tried.size.toString(),
+        return span(data.candles) + count + mapOf("status" to "OK", "answer" to QxFormulaDiscovery.answer(result), "formulasTried" to result.tried.size.toString(),
             "found" to result.found.joinToString("\n") { f ->
                 val r = f.result
                 (if (r.holds(result.found.size)) "HELD: " else "NOT HELD: ") + QxFormulaDiscovery.line(r) + " Left when held equal: " + r.heldEqual.joinToString { "${it.name.lowercase()} ${number(it.left.mean)}" } +
                     ". In regimes: " + r.regimes.joinToString { "${it.name.lowercase().replace('_', ' ')} ${number(it.ic.mean)}" }.ifBlank { "too few periods" } + "."
             }.ifBlank { "none" },
-            "note" to "Rank correlation of the 60-bar score with the move of the next ${TimingStudy.HORIZON} bars. No costs, not counted as a trial, and no backtest.")
+            "note" to "Rank correlation of the 60-bar score with the move of the next ${TimingStudy.HORIZON} bars. No costs and no backtest.")
     }
 
     private fun factor(formula: String): Map<String, String> {
@@ -268,7 +296,7 @@ internal class MarketReadTools(
         val data = researchSeries(maxBars)
         val report = BacktestLabEngine.run(BacktestLabRequest(strategy, data, costs = costs, generatedAtEpochMs = nowMs))
         val m = report.metrics ?: error("The backtest did not finish: ${report.errors.joinToString("; ").ifBlank { report.status }}")
-        return span(data.candles) + mapOf("strategy" to "${strategy.id}@${strategy.version}", "status" to report.status, "runId" to report.runId,
+        return span(data.candles) + countedStrategies(listOf(strategy), data) + mapOf("strategy" to "${strategy.id}@${strategy.version}", "status" to report.status, "runId" to report.runId,
             "dataFingerprint" to report.reproducibility?.dataFingerprint.orEmpty(), "trades" to report.trades.size.toString(),
             "netReturnPct" to m.netReturnPct.toString(), "maxDrawdownPct" to m.maxDrawdownPct.toString(),
             "profitFactor" to (m.profitFactor?.toString() ?: "undefined"), "expectancyR" to (m.expectancyR?.toString() ?: "undefined"),
@@ -282,10 +310,10 @@ internal class MarketReadTools(
             is LevelStudyOutcome.Unavailable -> return span(data.candles) + mapOf("status" to "INSUFFICIENT_DATA", "answer" to outcome.reason)
             is LevelStudyOutcome.Done -> outcome.result
         }
-        return span(data.candles) + mapOf("status" to "OK", "answer" to QxLevelResearch.answer(study), "visits" to study.tests.size.toString(),
+        return span(data.candles) + countedRecipes(QxLevelResearch.FAMILY, study.tried, data) + mapOf("status" to "OK", "answer" to QxLevelResearch.answer(study), "visits" to study.tests.size.toString(),
             "hypothesesTried" to study.tried.size.toString(), "heldFeatures" to study.held.joinToString(" ") { QxLevelResearch.line(it) }.ifBlank { "none" },
             "model" to QxLevelResearch.modelLine(study), "costsNeed" to "${QxLevelResearch.percent(study.costShare)} more reversals than chance",
-            "note" to "Chance follows from the distance between the close and the level. This run is not counted as a trial and is no backtest.")
+            "note" to "Chance follows from the distance between the close and the level. This run is no backtest.")
     }
 
     private fun forecast(): Map<String, String> {
@@ -321,7 +349,7 @@ internal class MarketReadTools(
         val s = session.snapshot()
         if (s.errors.isNotEmpty()) error("The replay did not finish: ${s.errors.joinToString("; ")}")
         val signal = s.signalAtCurrentBar
-        return span(data.candles) + mapOf("strategy" to "${strategy.id}@${strategy.version}", "status" to s.status.name,
+        return span(data.candles) + countedStrategies(listOf(strategy), data) + mapOf("strategy" to "${strategy.id}@${strategy.version}", "status" to s.status.name,
             "entrySignal" to when { signal?.longEntry == true -> "LONG"; signal?.shortEntry == true -> "SHORT"; else -> "none" },
             "openPosition" to (s.openPosition?.let { "${it.direction.name}; entry=${it.entryPrice}; stop=${it.currentStopPrice}; target=${it.targetPrice}; enteredAtMs=${it.entryTimeMs}" } ?: "none"),
             "closedTrades" to s.trades.size.toString(), "equity" to s.currentEquity.toString(),
@@ -339,7 +367,7 @@ internal class MarketReadTools(
             trainValidationRatios = listOf(0.7), monteCarloRuns = 50), costs = costs, generatedAtEpochMs = nowMs))
         report.lookAheadViolation?.let { error("Look-ahead detected: $it") }
         val best = report.ratioReports.firstOrNull()
-        return span(data.candles) + mapOf("strategy" to "${strategy.id}@${strategy.version}", "variants" to report.variantLabels.joinToString(),
+        return span(data.candles) + countedStrategies(variants.map { it.definition }, data) + mapOf("strategy" to "${strategy.id}@${strategy.version}", "variants" to report.variantLabels.joinToString(),
             "verdict" to report.overallVerdict.name, "reasons" to report.verdictReasons.joinToString("; ").take(600),
             "windows" to (best?.windowCount ?: 0).toString(), "testedWindows" to (best?.evaluatedTestWindows ?: 0).toString(),
             "testTrades" to (best?.totalTestTrades ?: 0).toString(),

@@ -118,6 +118,8 @@ class P23ToolBackend {
     var paperTradingEnabled: () -> Boolean = { true }
     /** First time that research on a catalog dataset must not read; null when that cannot be checked. */
     var developmentLimit: (String) -> Long? = { Long.MAX_VALUE }
+    /** Counts what research tools try, together with the panels and missions. Null when the session stores nothing. */
+    var trials: () -> com.fot.core.autonomous.stats.TrialRegistry? = { null }
     /** What the level model in use says about a chart. */
     var levelForecast: (MarketSeries) -> com.fot.core.p23.qx.evolution.LevelAnswer = { com.fot.core.p23.qx.evolution.LevelAnswer.None("No level model is connected.") }
     /** Positions of large traders that were public at a time, or now when the time is null. */
@@ -285,7 +287,7 @@ class P23Facade(
             "InspectPortfolio" -> portfolio()
             "InspectLearningHistory" -> mapOf("summary" to toolBackend.learningSummary())
             in MarketReadTools.names -> MarketReadTools(toolBackend.currentSeries() ?: error("No active chart series is available."), nowMs(),
-                toolBackend.developmentLimit, toolBackend.levelForecast, toolBackend.positions).run(call)
+                toolBackend.developmentLimit, toolBackend.levelForecast, toolBackend.positions, toolBackend.trials()).run(call)
             "EvaluateHypothesis" -> evaluateHypothesis(call.input.getValue("hypothesisId"))
             "CompareTemplates" -> compareTemplates(call.input.getValue("symbol"), call.input.getValue("timeframe"))
             "FindFactors" -> MarketReadTools.findFactors(call.input)
