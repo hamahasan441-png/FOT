@@ -51,7 +51,7 @@ internal fun LiveDataSection(controller: AutonomousController) {
             }
             live.message?.let { FotNoticeStrip(text = it, tone = FotTone.INFO, modifier = Modifier.testTag("live_message")) }
             settings.instruments.forEach { instrument ->
-                FotKeyValueRow(instrument.displayName, "price step ${BigDecimal.valueOf(instrument.tickSize).stripTrailingZeros().toPlainString()}")
+                FotKeyValueRow(instrument.displayName, "price step ${plain(instrument.tickSize)}" + instrument.lot?.let { ", amount step ${plain(it.step)}" }.orEmpty())
                 QuantActionRow {
                     QuantActionButton("Show ${instrument.symbol} on the chart", "live_open_${instrument.symbol}", { it() }) { live.openOnChart(instrument.symbol) }
                     QuantActionButton("Remove", "live_remove_${instrument.symbol}", { it() }) { live.remove(instrument.symbol) }
@@ -71,3 +71,5 @@ internal fun LiveDataSection(controller: AutonomousController) {
         }
     }
 }
+
+private fun plain(v: Double): String = BigDecimal.valueOf(v).stripTrailingZeros().toPlainString()

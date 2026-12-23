@@ -66,7 +66,7 @@ class LiveDataTest {
         val query = r.url.substringAfter('?', "").split('&').filter { '=' in it }.associate { it.substringBefore('=') to it.substringAfter('=') }
         val body = when (r.url.substringBefore('?').substringAfterLast('/')) {
             "time" -> """{"serverTime":${clock()}}"""
-            "exchangeInfo" -> """{"symbols":[{"symbol":"${query["symbol"]}","status":"TRADING","baseAsset":"BTC","quoteAsset":"USDT","filters":[{"filterType":"PRICE_FILTER","tickSize":"0.01000000"}]}]}"""
+            "exchangeInfo" -> """{"symbols":[{"symbol":"${query["symbol"]}","status":"TRADING","baseAsset":"BTC","quoteAsset":"USDT","filters":[{"filterType":"PRICE_FILTER","tickSize":"0.01000000"},{"filterType":"LOT_SIZE","minQty":"0.00001000","maxQty":"9000.00000000","stepSize":"0.00001000"}]}]}"""
             else -> {
                 val bar = if (query["interval"] == "1h") hour else 4 * hour
                 val running = clock() / bar * bar
@@ -247,6 +247,30 @@ class LiveDataTest {
         val times = restored.equityCurveSnapshot().map { it.timeMs }
         assertTrue(times.zipWithNext().all { (a, b) -> b - a == hour })
         assertEquals(now / hour * hour, times.last())
+    }
+
+    @Test
+    fun anOlderSymbolGetsItsContractAndTheRiskOfALiveMarketIsKnown() {
+        val dir = temp.newFolder()
+        val (t, c) = app(dir)
+        assertNull("saved before FOT kept the amounts", on.instruments.single { it.symbol == "BTCUSDT" }.lot)
+        t.updateLiveSettings(on)
+        t.updateActivePane(instrumentId = "BTCUSDT", timeframeLabel = "1H")
+        candlesArrive(c, t)
+        c.startOrLoadPaperSession()
+        now += hour
+        candlesArrive(c, t)
+        until("the next candle") { c.paperEngine!!.nextBarIndex == c.paperEngine!!.barCount }
+        fun missing() = c.p23Facade.evaluateV4PaperRisk("BTCUSDT", com.fot.core.model.Direction.LONG, 50_000.0, 49_500.0, 51_500.0, series = c.activeSeries(), atMs = now).missingEvidence
+        assertTrue(missing().toString(), "instrument.quantityStep" in missing())
+        c.live.appVisible(true)
+        until("the contract") { t.liveSettings.instruments.all { it.lot != null } }
+        c.live.appVisible(false)
+        candlesArrive(c, t)
+        assertEquals(emptyList<String>(), missing())
+        assertEquals("the contract is stored", t.liveSettings, terminal(dir).liveSettings)
+        val report = c.runV4Cycle()!!
+        assertTrue(report.riskAudit.toString(), report.riskAudit.missingInputs.none { it.startsWith("instrument") })
     }
 
     /** A version as the research makes it, stored without the research. */

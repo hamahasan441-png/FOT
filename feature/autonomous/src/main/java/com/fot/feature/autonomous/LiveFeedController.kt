@@ -120,10 +120,33 @@ class LiveFeedController internal constructor(
             runner.stop()
         }
         started = run
+        if (run) renewContracts()
+    }
+
+    private var contractsAfterMs = 0L
+
+    /** Reads the contract again of symbols that were added before FOT kept their amounts, or a month ago. */
+    private fun renewContracts() {
+        val now = provider.exchangeNowMs()
+        val old = settings.instruments.filter { (it.lot?.readAtMs ?: 0L) < now - CONTRACT_AGE_MS }
+        if (old.isEmpty() || now < contractsAfterMs) return
+        contractsAfterMs = now + CONTRACT_PAUSE_MS
+        thread(name = "fot-live-contracts", isDaemon = true) {
+            val read = old.mapNotNull { i -> (runCatching { provider.lookup(i.symbol) }.getOrNull() as? ProviderResult.Success)?.value?.takeIf { it.lot != null } }.associateBy { it.symbol }
+            if (read.isNotEmpty()) publish {
+                terminal.updateLiveSettings(settings.copy(instruments = settings.instruments.map { read[it.symbol] ?: it }))
+                follow(terminal.liveWanted())
+            }
+        }
     }
 
     private fun change(next: LiveFeedSettings) {
         message = if (terminal.updateLiveSettings(next)) null else "The change could not be saved."
         follow(terminal.liveWanted())
+    }
+
+    private companion object {
+        const val CONTRACT_AGE_MS = 30L * 24 * 60 * 60_000
+        const val CONTRACT_PAUSE_MS = 10L * 60_000
     }
 }

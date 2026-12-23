@@ -16,6 +16,7 @@ import com.fot.core.model.Candle
 import com.fot.core.model.Direction
 import com.fot.core.model.Timeframe
 import com.fot.core.model.asOneBar
+import com.fot.core.p23.risk.MarketContract
 import com.fot.core.p23.risk.SimulationRiskContextModel
 import com.fot.core.strategy.dsl.RuleOperator
 import com.fot.core.strategy.dsl.Rules
@@ -54,6 +55,7 @@ data class InstitutionalReplayDataset(
     val trades: List<TradeEvent> = emptyList(),
     val bookSnapshots: List<BookSnapshot> = emptyList(),
     val dataNotes: List<String> = emptyList(),
+    val contract: MarketContract? = SimulationRiskContextModel.contractFor(symbol),
 ) {
     val quantBars: List<QuantBar> by lazy { quantBarsOverride ?: barsFromSeries(series, symbol) }
     val isSynthetic: Boolean get() = series.isSynthetic
@@ -303,7 +305,7 @@ object InstitutionalReplayEngine {
 
         // Strategy decision (G). Risk context is explicit SIMULATION_MODEL for the point-in-time prefix.
         val prefixSeries = dataset.series.copy(candles = dataset.series.candles.take(safeIndex + 1), regimeByIndex = dataset.series.regimeByIndex?.take(safeIndex + 1))
-        val riskContext = SimulationRiskContextModel.contextFor(dataset.symbol, prefixSeries, asOfMs)
+        val riskContext = SimulationRiskContextModel.contextFor(dataset.symbol, prefixSeries, asOfMs, dataset.contract)
         val decision = AdaptiveDualHvnBigTradeStrategy.evaluate(
             AdaptiveStrategyInput(
                 symbol = dataset.symbol, marketType = dataset.marketType, timeframe = dataset.quantTimeframe, asOfMs = asOfMs,

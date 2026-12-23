@@ -134,9 +134,11 @@ class P23ToolBackend {
     var templateEvaluations: () -> List<TemplateEvaluation> = { emptyList() }
     /** Active simulated paper session summary, when one is loaded. V4 dynamic risk context uses it instead of default flat account fields. */
     var activePaperSummary: () -> com.fot.core.autonomous.paper.PaperSessionSummary? = { null }
+    /** The contract and the assumed costs of the market of a series. Null leaves the risk unknown. */
+    var contract: (String, MarketSeries?) -> com.fot.core.p23.risk.MarketContract? = { symbol, _ -> SimulationRiskContextModel.contractFor(symbol) }
     /** Explicit risk-context provider. Default is the canonical SIMULATION_MODEL; tests/services may inject another provider. */
     var riskContextProvider: (String, MarketSeries?, Long) -> RiskContext? = { symbol, series, atMs ->
-        SimulationRiskContextModel.contextFor(symbol, series, atMs)
+        SimulationRiskContextModel.contextFor(symbol, series, atMs, contract(symbol, series))
     }
     /** V4 strict risk-context provider; defaults to dynamic paper-session context with fail-closed missing inputs. */
     var v4RiskContextProvider: ((String, MarketSeries?, com.fot.core.autonomous.paper.PaperSessionSummary?, Long) -> RiskContext?)? = null
@@ -466,7 +468,7 @@ class P23Facade(
         statusRegistry.report(StatusEvidence("market.data.synthetic", IntegrationStatus.IMPLEMENTED, "Built-in synthetic demo fixture only. Never labelled live. Volume is synthetic fixture volume.", "synthetic-demo-fixture", nowMs()))
         statusRegistry.report(StatusEvidence("market.data.dukascopy", IntegrationStatus.BLOCKED, "Network historical/live access requires written license confirmation; no scraping. BI5 files that the owner has are imported in the app.", "fot-p2.3/06_DUKASCOPY_INTEGRATION.md", nowMs()))
         statusRegistry.report(StatusEvidence("market.data.bitfinex", IntegrationStatus.NOT_CONFIGURED, "Public REST/WS Go adapter implemented in services/bitfinex_adapter with tests; no live connection configured or verified.", "services/bitfinex_adapter", nowMs()))
-        statusRegistry.report(StatusEvidence("market.data.binance", IntegrationStatus.IMPLEMENTED, "Public spot candles, requested by the phone without a key. Off until the owner accepts the terms and switches it on. Finished candles only; no trades, quotes or order book.", "fot-qx/integration/PHASE04_LIVE_DATA.md", nowMs()))
+        statusRegistry.report(StatusEvidence("market.data.binance", IntegrationStatus.IMPLEMENTED, "Public spot candles, single trades and the order book, requested by the phone without a key. Off until the owner accepts the terms and switches it on. Finished candles only.", "fot-qx/integration/PHASE04_LIVE_DATA.md", nowMs()))
         statusRegistry.report(StatusEvidence("jforex.live", IntegrationStatus.BLOCKED, "JForex live requires SDK license/EULA confirmation and authorized credentials; no SDK jar is bundled and no live connection is tested.", "fot-p2.3/06_DUKASCOPY_INTEGRATION.md", nowMs()))
         statusRegistry.report(StatusEvidence("ai.openrouter", IntegrationStatus.NOT_CONFIGURED, "OpenRouter API key is server-side only. Gateway not configured in this runtime; no model call was made.", "fot-p2.3/05_OPENROUTER_GATEWAY.md", nowMs()))
         statusRegistry.report(StatusEvidence("ai.gateway", IntegrationStatus.NOT_CONFIGURED, "FOT AI gateway service implemented in services/gateway; no gateway URL is configured in the app.", "services/gateway", nowMs()))
@@ -496,7 +498,7 @@ class P23Facade(
     fun v4RiskContextFor(symbol: String, series: MarketSeries?, atMs: Long = nowMs()): RiskContext? {
         val provider = toolBackend.v4RiskContextProvider
         val summary = toolBackend.activePaperSummary()
-        return if (provider != null) provider(symbol, series, summary, atMs) else com.fot.core.p23.v4.V4RiskContextResolver.fromPaperSummary(symbol, series, summary, atMs)
+        return if (provider != null) provider(symbol, series, summary, atMs) else com.fot.core.p23.v4.V4RiskContextResolver.fromPaperSummary(symbol, series, summary, atMs, toolBackend.contract(symbol, series))
     }
 
     /**

@@ -3,12 +3,10 @@ package com.fot.core.p23.v4
 import com.fot.core.autonomous.ai.RiskCheck
 import com.fot.core.autonomous.ai.RiskEngine
 import com.fot.core.autonomous.ai.RiskState
-import com.fot.core.autonomous.execution.ExecutionCosts
 import com.fot.core.autonomous.execution.MarketSeries
 import com.fot.core.autonomous.paper.PaperSessionSummary
 import com.fot.core.p23.common.Hashing
-import com.fot.core.p23.risk.CostModel
-import com.fot.core.p23.risk.InstrumentSpec
+import com.fot.core.p23.risk.MarketContract
 import com.fot.core.p23.risk.RiskContext
 import com.fot.core.p23.risk.RiskContextEvaluation
 import com.fot.core.p23.risk.RiskContextEvaluator
@@ -21,8 +19,8 @@ import com.fot.core.p23.risk.SimulationRiskContextModel
 /**
  * V4 dynamic risk context. It uses the active simulated paper session for account context instead
  * of a flat default account. If no active paper session exists for the symbol, the account stays
- * null, so the deterministic Risk Engine returns UNKNOWN (never PASS). Instrument specs and costs
- * remain explicit SIMULATION_MODEL assumptions and are labelled as such.
+ * null, so the deterministic Risk Engine returns UNKNOWN (never PASS). Demo instruments have a reference
+ * contract, live ones the contract that the exchange states. The costs are always assumptions.
  */
 object V4RiskContextResolver {
     const val SOURCE = "V4_DYNAMIC_PAPER_CONTEXT"
@@ -32,10 +30,10 @@ object V4RiskContextResolver {
         series: MarketSeries?,
         summary: PaperSessionSummary?,
         nowMs: Long,
+        contract: MarketContract? = SimulationRiskContextModel.contractFor(symbol),
     ): RiskContext? {
         if (series == null) return null
         val normalized = symbol.uppercase()
-        val spec: InstrumentSpec? = SimulationRiskContextModel.specFor(normalized)
         val policy = RiskFreshnessPolicy.DEFAULT
         val timeframeMinutes = series.timeframe.minutes
         val maxAge = policy.marketDataMaxAgeMs(timeframeMinutes)
@@ -61,23 +59,6 @@ object V4RiskContextResolver {
                 asOfMs = s.asOfMs?.takeIf { it > 0L },
             )
         }
-        val costs = spec?.tickSize?.let { tick ->
-            CostModel(
-                costs = ExecutionCosts(
-                    spreadTicks = 1.0,
-                    tickSize = tick,
-                    commissionPerUnit = 0.0,
-                    commissionPerTrade = 0.0,
-                    slippagePct = 0.01,
-                    swapPerBar = 0.0,
-                    latencyBars = 0,
-                ),
-                tickSize = tick,
-                source = "SIMULATION_MODEL:explicit-cost-assumption",
-                asOfMs = nowMs.takeIf { it > 0L },
-                note = "Explicit paper-simulation cost assumption only; not observed spread, slippage or venue commission.",
-            )
-        }
         val feedStatus = when {
             series.candles.isEmpty() -> null
             series.isSynthetic -> "SYNTHETIC"
@@ -91,15 +72,15 @@ object V4RiskContextResolver {
             if (summary == null) add("No active simulated paper session summary supplied; critical account context missing.")
             else if (matchingSummary == null) add("Active paper session is for ${summary.symbol} or invalid; account context for $normalized is missing.")
             else add("Paper session paused=${matchingSummary.paused}; strategy=${matchingSummary.strategyId}@${matchingSummary.strategyVersion}; account.asOfMs=${matchingSummary.asOfMs}; maxAccountAgeMs=$maxAccountAge; currentDrawdownPct derived from highWaterMark/equity; maxDrawdownPct=${matchingSummary.maxDrawdownPct}.")
-            add("Instrument spec uses SIMULATION_MODEL reference contract spec; cost model is explicit simulation assumption, not live venue data.")
+            add("Contract: ${contract?.spec?.source ?: "none for $normalized"}; the costs are an assumption of the simulation, not observed fills.")
             add("Freshness policy: marketDataMaxAgeMs=$maxAge (3 bars × ${timeframeMinutes}m timeframe); paperAccountMaxAgeMs=$maxAccountAge; clockSkewToleranceMs=${policy.clockSkewToleranceMs}; last closed bar=$closedAtMs; dataFresh=$dataFresh.")
             add("Simulation/paper only; no real-money or broker execution exists in FOT.")
         }
         return RiskContext(
             symbol = normalized,
             account = account,
-            instrument = spec,
-            costModel = costs,
+            instrument = contract?.spec,
+            costModel = contract?.costModel(nowMs),
             feedStatus = feedStatus,
             dataSource = "PAPER_SIMULATION:${series.feedId}",
             dataFresh = dataFresh,

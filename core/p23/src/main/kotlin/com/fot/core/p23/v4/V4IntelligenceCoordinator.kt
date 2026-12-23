@@ -54,7 +54,6 @@ import com.fot.core.p23.risk.RiskContext
 import com.fot.core.p23.risk.RiskContextEvaluator
 import com.fot.core.p23.risk.RiskPolicyConfig
 import com.fot.core.p23.risk.RiskRequest
-import com.fot.core.p23.risk.SimulationRiskContextModel
 import com.fot.core.p23.v3.IntelligenceCoordinator
 import com.fot.core.p23.v3.IntelligenceLayer
 import com.fot.core.p23.v3.IntelligenceTrace
@@ -347,7 +346,8 @@ class V4IntelligenceCoordinator(
         // ---------------------------------------------------------------- ANALYZING
         check(stateMachine.transition(CycleState.ANALYZING, "Run point-in-time institutional analysis"))
         val analysisStarted = nowMs()
-        val tickBd = (SimulationRiskContextModel.specFor(upperSymbol)?.tickSize ?: 0.00001).let {
+        val contract = facade.toolBackend.contract(series.symbol, series)
+        val tickBd = (contract?.spec?.tickSize ?: 0.00001).let {
             BigDecimal.valueOf(it).stripTrailingZeros().let { b -> if (b.scale() < 0) b.setScale(0) else b }
         }
         val sessionDefinition = if (marketType == QuantMarketType.CRYPTO) SessionCalendar.CRYPTO_UTC_24H else SessionCalendar.FOREX_LONDON
@@ -360,6 +360,7 @@ class V4IntelligenceCoordinator(
             footprintSettings = FootprintSettingsLibrary.forMarket(marketType, tickBd),
             trades = emptyList(), bookSnapshots = emptyList(),
             dataNotes = listOf("V4 replay inputs are OHLCV bars only; no trade events or order-book snapshots supplied."),
+            contract = contract,
         )
         val replayStep: ReplayStepReport? = runCatching {
             InstitutionalReplayEngine.replayStep(replayDataset, series.candles.lastIndex.coerceAtLeast(0))
@@ -688,7 +689,7 @@ class V4IntelligenceCoordinator(
             overfitWarning = overfitWarning, lookAheadGuard = true, costsModelled = costsModelled,
             alternativeExplanations = listOf(
                 "Synthetic or single-window data may produce noise; regime or sampling effects may explain results.",
-                "Profile/structure alignment may be temporary imbalance rather than persistent edge; order-book evidence is unavailable.",
+                "Profile/structure alignment may be temporary imbalance rather than persistent edge; the test has no order-book history.",
                 activeHypothesis?.alternativeExplanation ?: "Missing data-quality or costs may change conclusions.",
             ),
             evidenceRefs = listOfNotNull(
@@ -923,7 +924,7 @@ class V4IntelligenceCoordinator(
         var paperEntryOutcome: String? = null
         var paperEntryRequested = false
         if (decision == CycleDecision.ENTER_PAPER && direction != null && entryPrice != null && stop != null && target != null) {
-            val qty = riskEvaluation.recommendedQuantity
+            val qty = RiskContextEvaluator.orderQuantity(riskEvaluation.recommendedQuantity, finalRiskContext?.instrument)
             val entryTool = callTool(
                 "paper_trading_operator", "RequestPaperEntry",
                 buildMap {
@@ -1571,7 +1572,7 @@ class V4IntelligenceCoordinator(
             series = series, symbol = series.symbol,
             marketType = if (series.symbol.uppercase().startsWith("BTC") || series.symbol.uppercase().startsWith("ETH")) QuantMarketType.CRYPTO else QuantMarketType.FOREX,
             quantTimeframe = quantTimeframeFor(series.timeframe, QuantTimeframe.H1),
-            tickSize = BigDecimal.valueOf(SimulationRiskContextModel.specFor(series.symbol.uppercase())?.tickSize ?: 0.00001),
+            tickSize = BigDecimal.valueOf(facade.toolBackend.contract(series.symbol, series)?.spec?.tickSize ?: 0.00001),
             sessionDefinition = SessionCalendar.CRYPTO_UTC_24H,
             dataNotes = listOf("Data quality failed; replay not executed."),
         )

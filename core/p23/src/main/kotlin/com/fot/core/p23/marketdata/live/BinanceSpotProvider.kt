@@ -13,6 +13,7 @@ import com.fot.core.model.AssetClass
 import com.fot.core.model.Candle
 import com.fot.core.model.Instrument
 import com.fot.core.model.InstrumentId
+import com.fot.core.model.LotSize
 import com.fot.core.model.Timeframe
 import com.fot.core.p23.marketdata.catalog.DatasetTradeDetail
 import com.fot.core.p23.marketdata.fetch.BinanceArchive
@@ -30,6 +31,8 @@ import com.fot.core.p23.quant.SourceKind
 import com.fot.core.p23.quant.TradeClassificationMethod
 import com.fot.core.p23.quant.TradeEvent
 import com.fot.core.p23.quant.VolumeSemantics as QuantVolume
+import com.fot.core.p23.risk.InstrumentSpec
+import com.fot.core.p23.risk.MarketContract
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -111,8 +114,10 @@ class BinanceSpotProvider(
         if (status != "TRADING") return ProviderResult.Failure("NOT_TRADING", "$symbol is not trading now (status $status).")
         val base = info.text("baseAsset")
         val quote = info.text("quoteAsset")
-        val tick = info["filters"]!!.jsonArray.map { it.jsonObject }.single { it.text("filterType") == "PRICE_FILTER" }
-            .text("tickSize").toBigDecimal().stripTrailingZeros()
+        fun filter(type: String) = info["filters"]!!.jsonArray.map { it.jsonObject }.singleOrNull { it.text("filterType") == type }
+        val tick = filter("PRICE_FILTER")!!.text("tickSize").toBigDecimal().stripTrailingZeros()
+        val lot = runCatching { filter("LOT_SIZE")!!.let { f -> LotSize(f.text("stepSize").toDouble(), f.text("minQty").toDouble(), f.text("maxQty").toDouble(), exchangeNowMs()) } }
+            .getOrNull()?.takeIf { it.step > 0.0 && it.min > 0.0 && it.max >= it.min }
         if (tick <= BigDecimal.ZERO || base.isBlank() || quote.isBlank()) return unreadable()
         return ProviderResult.Success(
             Instrument(
@@ -124,6 +129,7 @@ class BinanceSpotProvider(
                 pricePrecision = tick.scale().coerceIn(0, 12),
                 tickSize = tick.toDouble(),
                 demoOnly = false,
+                lot = lot,
             ),
         )
     }
@@ -335,6 +341,14 @@ class BinanceSpotProvider(
         /** What a trade is assumed to cost: the fee, a spread of one price step and 0.02 % slippage. Not observed fills. */
         fun assumedCosts(instrument: Instrument) =
             ExecutionCosts(spreadTicks = 1.0, tickSize = instrument.tickSize, slippagePct = 0.02, commissionPct = ASSUMED_FEE_PCT)
+
+        /** The contract as the exchange states it. Amounts that were never read stay unknown, so the risk stays unknown too. */
+        fun contract(instrument: Instrument) = MarketContract(
+            InstrumentSpec(instrument.symbol.uppercase(), instrument.tickSize, instrument.lot?.step, instrument.lot?.min, instrument.lot?.max, 1.0,
+                "CRYPTO", instrument.quoteCurrency, "$FEED_ID:exchangeInfo", instrument.lot?.readAtMs),
+            assumedCosts(instrument), "$FEED_ID:assumed-costs",
+            "Assumed: the regular fee of the exchange, a spread of one price step and slippage. Not observed fills.",
+        )
 
         val IDENTITY = FeedIdentity(
             feedId = FEED_ID,

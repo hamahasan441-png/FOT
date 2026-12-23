@@ -39,7 +39,13 @@ data class Instrument(
     val pricePrecision: Int,
     val tickSize: Double,
     val demoOnly: Boolean = true,
+    /** The amounts that the exchange accepts, or null when nobody has read them. */
+    val lot: LotSize? = null,
 )
+
+/** The smallest and largest amount of one order and the step between amounts, as the exchange stated them at [readAtMs]. */
+@Serializable
+data class LotSize(val step: Double, val min: Double, val max: Double, val readAtMs: Long)
 
 @Serializable
 enum class MarketStatus(val label: String) {

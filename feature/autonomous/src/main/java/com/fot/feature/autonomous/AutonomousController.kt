@@ -118,6 +118,9 @@ import com.fot.core.p23.agent.knowledge.KnowledgeQuery
 import com.fot.core.p23.agent.knowledge.KnowledgeSearchResult
 import com.fot.core.p23.agent.knowledge.KnowledgeSubject
 import com.fot.core.p23.marketdata.catalog.DatasetManifest
+import com.fot.core.p23.risk.InstrumentSpec
+import com.fot.core.p23.risk.MarketContract
+import com.fot.core.p23.risk.SimulationRiskContextModel
 import com.fot.core.model.shell.FotNavGroup
 import java.io.File
 import java.util.Locale
@@ -354,6 +357,7 @@ class AutonomousController(
         facade.toolBackend.portfolio = portfolio::read
         facade.toolBackend.tradeFlow = trades::read
         facade.toolBackend.orderBook = trades::book
+        facade.toolBackend.contract = ::contractFor
         facade.toolBackend.developmentLimit = { id -> if (persist) qxPlanStore?.developmentLimit(id) else Long.MAX_VALUE }
         facade.toolBackend.paperPositionSummary = {
             paperEngine?.summary()?.let { s ->
@@ -651,6 +655,19 @@ class AutonomousController(
     /** What a simulated trade on the chart costs. A live instrument pays the fee and the price step of its exchange. */
     private fun chartCosts(): ExecutionCosts = terminal.datasetFor()?.costs
         ?: activeLiveSeries()?.let { BinanceSpotProvider.assumedCosts(it.instrument) } ?: AutonomousOrchestrator.DEMO_COSTS
+
+    /** The contract behind [series]. A dataset has a price step and costs, but no amounts that an exchange accepts. */
+    private fun contractFor(symbol: String, series: MarketSeries?): MarketContract? {
+        if (series?.datasetId != null) {
+            val set = terminal.datasetFor()?.takeIf { it.series.datasetId == series.datasetId } ?: return null
+            val step = set.instrument.tickSize
+            return MarketContract(
+                InstrumentSpec(symbol.uppercase(), step, null, null, null, 1.0, set.instrument.assetClass.name, set.instrument.quoteCurrency, "dataset:${series.datasetId}", null),
+                set.costs.copy(spreadTicks = set.costs.spreadTicks * set.costs.tickSize / step, tickSize = step), "dataset:assumed-costs", "Assumed costs of this market. Not observed fills.",
+            )
+        }
+        return terminal.liveSettings.instruments.firstOrNull { it.symbol.equals(symbol, ignoreCase = true) }?.let(BinanceSpotProvider::contract) ?: SimulationRiskContextModel.contractFor(symbol)
+    }
 
     private fun runCosts(source: DatasetSource?): ExecutionCosts = when {
         source == null && (terminal.isLive() || terminal.isDataset()) -> chartCosts()
@@ -2343,7 +2360,7 @@ class AutonomousController(
         val series = activeSeries()
         val instrument = terminal.instrumentFor(pane)
         val market = if (instrument.assetClass == com.fot.core.model.AssetClass.CRYPTO) QuantMarketType.CRYPTO else QuantMarketType.FOREX
-        val tick = BigDecimal.valueOf(instrument.tickSize.coerceAtLeast(0.00001)).stripTrailingZeros().let { if (it.scale() < 0) it.setScale(0) else it }
+        val tick = BigDecimal.valueOf(instrument.tickSize).stripTrailingZeros().let { if (it.scale() < 0) it.setScale(0) else it }
         val selected = v3SelectedTemplateId?.let { unifiedTemplates.find(it) }
         val inst = selected?.institutionalTemplate
         val profile = inst?.profileConfig ?: ProfileConfig()
