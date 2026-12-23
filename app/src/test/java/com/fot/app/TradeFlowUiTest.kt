@@ -4,6 +4,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performSemanticsAction
 import com.fot.core.designsystem.theme.FotTheme
@@ -95,6 +96,8 @@ class TradeFlowUiTest {
         val a = app()
         show(a)
         assertTrue("nothing is asked before the owner wants it", requests.isEmpty())
+        // Prices of an exchange are not called synthetic on this screen either.
+        assertEquals(1, rule.onAllNodesWithText("CRYPTO · LIVE").fetchSemanticsNodes().size)
         assertEquals(1, count("time_sales_unavailable_notice"))
         click("trade_flow_switch")
         waitUntil { a.autonomous.trades.flow != null }
@@ -139,6 +142,7 @@ class TradeFlowUiTest {
         a.terminal.updateActivePane(instrumentId = "XAUUSD")
         rule.waitForIdle()
         assertNull(a.autonomous.trades.flow)
+        assertEquals("gold is no currency", 1, rule.onAllNodesWithText("METAL · ${a.terminal.feedBadge(a.terminal.state.activePane())}").fetchSemanticsNodes().size)
     }
 
     @Test

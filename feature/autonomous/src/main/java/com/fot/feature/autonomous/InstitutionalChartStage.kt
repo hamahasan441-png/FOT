@@ -109,7 +109,8 @@ internal fun ChartStage(
                 Modifier.weight(1f).horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically,
             ) {
-                FotBadge(if (marketType == QuantMarketType.CRYPTO) "CRYPTO · SYNTHETIC" else "FOREX · SYNTHETIC", FotTone.WARNING)
+                val terminal = controller.terminal
+                FotBadge("${terminal.instrumentFor(pane).assetClass.label.uppercase()} · ${terminal.feedBadge(pane)}", if (terminal.snapshotFor(pane).isSynthetic) FotTone.WARNING else FotTone.INFO, modifier = Modifier.testTag("institutional_market_badge"))
                 FotBadge("DATA ${qualityLabel(quality)}", qualityTone(quality))
                 if (step.footprint?.approximationUsed == true) FotBadge("FOOTPRINT: OHLCV APPROX", FotTone.WARNING, modifier = Modifier.testTag("institutional_footprint_approx_badge"))
                 val activeLayers = controller.overlays.count { it.enabled }

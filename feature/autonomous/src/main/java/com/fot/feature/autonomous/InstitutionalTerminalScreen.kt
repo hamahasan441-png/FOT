@@ -351,7 +351,7 @@ private fun InstitutionalTopBar(
             }
             Spacer(Modifier.width(T.space.space2))
             if (!hostedCompact) {
-                FotBadge(if (marketType == QuantMarketType.CRYPTO) "CRYPTO" else "FOREX", if (marketType == QuantMarketType.CRYPTO) FotTone.INFO else FotTone.NEUTRAL)
+                FotBadge(controller.terminal.instrumentFor(pane).assetClass.label.uppercase(), if (marketType == QuantMarketType.CRYPTO) FotTone.INFO else FotTone.NEUTRAL)
                 Spacer(Modifier.width(T.space.space2))
             }
             Box {
