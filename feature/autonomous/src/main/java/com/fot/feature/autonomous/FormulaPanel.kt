@@ -87,6 +87,7 @@ private fun Found(done: QxFormulaDiscovery.Result.Done, found: FoundFormula, pla
         if (!open) return@Column
         Groups(r)
         Correlations(r)
+        Decay(r)
         FotKeyValueRow("Shifted copies as strong", String.format(Locale.ROOT, "%.1f %%", r.shiftedP * 100))
         FotKeyValueRow("Origin", found.origin.label + if (found.parents.isEmpty()) "" else " from ${found.parents.joinToString(" and ")}", mono = false)
         val test = remember(found) { QxFormulaDiscovery.test(done, found) }
@@ -112,15 +113,27 @@ private fun Groups(r: TimingResult) {
     }
 }
 
-/** Rank correlations with their 95 % ranges on one scale. */
 @Composable
 private fun Correlations(r: TimingResult) {
-    val tokens = FotTheme.tokens
-    fun half(x: RankIc) = 1.96 / sqrt(x.periods.toDouble())
     val rows = listOf("Earlier part" to r.first, "Later part" to r.later) + r.heldEqual.map { "Later part, ${it.name.lowercase()} held equal" to it.left } +
         r.regimes.map { "Later part, only ${it.name.lowercase().replace('_', ' ')}" to it.ic }
+    Ranges("Rank correlation with the next move and its 95 % range. An effect that ends when something is held equal comes from that.", rows)
+}
+
+/** How long a value matters. */
+@Composable
+private fun Decay(r: TimingResult) {
+    val rows = r.decay.mapIndexed { k, x -> (if (k == 0) "The next ${TimingStudy.HORIZON} bars" else "Bars ${k * TimingStudy.HORIZON + 1} to ${(k + 1) * TimingStudy.HORIZON}") to x }
+    if (rows.size > 1) Ranges("How long it matters: the same value with the moves that come later, in the earlier part.", rows, Modifier.testTag("formula_decay"))
+}
+
+/** Rank correlations with their 95 % ranges on one scale. */
+@Composable
+private fun Ranges(about: String, rows: List<Pair<String, RankIc>>, modifier: Modifier = Modifier) {
+    val tokens = FotTheme.tokens
+    fun half(x: RankIc) = 1.96 / sqrt(x.periods.toDouble())
     val widest = rows.maxOf { abs(it.second.mean) + half(it.second) }
-    Text("Rank correlation with the next move and its 95 % range. An effect that ends when something is held equal comes from that.", style = tokens.type.caption, color = tokens.colors.textMuted)
+    Text(about, modifier, style = tokens.type.caption, color = tokens.colors.textMuted)
     rows.forEach { (name, x) ->
         val text = String.format(Locale.ROOT, "%+.3f", x.mean)
         FotKeyValueRow(name, text)

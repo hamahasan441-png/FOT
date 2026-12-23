@@ -32,6 +32,8 @@ open class ScoreResult(
     val shiftedP: Double,
     val heldEqual: List<HeldEqual>,
     val regimes: List<TimingRegime>,
+    /** How long the score matters: its correlation with the next [TimingStudy.HORIZON] bars, with as many bars after them, and so on. From the earlier part only. */
+    val decay: List<RankIc> = emptyList(),
 ) {
     /** True when low values came before higher prices. */
     val low: Boolean get() = first.mean < 0
@@ -43,7 +45,7 @@ open class ScoreResult(
 }
 
 /** The same for the score of a formula. */
-class TimingResult(val expression: FactorExpression, r: ScoreResult) : ScoreResult(r.first, r.later, r.groups, r.shiftedP, r.heldEqual, r.regimes)
+class TimingResult(val expression: FactorExpression, r: ScoreResult) : ScoreResult(r.first, r.later, r.groups, r.shiftedP, r.heldEqual, r.regimes, r.decay)
 
 /**
  * Asks whether the score of a formula goes with the next move of one instrument. The score is the distance
@@ -108,7 +110,13 @@ class TimingStudy private constructor(private val series: MarketSeries, private 
             listOf(RegimeClassifier.TRENDING_UP, RegimeClassifier.TRENDING_DOWN, RegimeClassifier.RANGE, RegimeClassifier.TRANSITION).mapNotNull { name ->
                 val own = names.indices.filter { names[it] == name }
                 if (own.size < MIN_SAMPLES) null else ic(DoubleArray(own.size) { x[own[it]] }, DoubleArray(own.size) { y[own[it]] })?.let { TimingRegime(name, it) }
-            })
+            }, decay(score))
+    }
+
+    /** The move that begins k samples later is the move of that sample. No pair reaches into the later part. */
+    private fun decay(score: DoubleArray): List<RankIc> = (0 until LAGS).mapNotNull { k ->
+        val use = (0 until cut - k).filter { score[it].isFinite() && at[it + k] == at[it] + k * HORIZON }
+        if (use.size < MIN_SAMPLES) null else ic(DoubleArray(use.size) { score[use[it]] }, DoubleArray(use.size) { move[use[it] + k] })
     }
 
     private val regimes: List<String> by lazy { RegimeClassifier.classifySeries(series.candles) }
@@ -173,6 +181,8 @@ class TimingStudy private constructor(private val series: MarketSeries, private 
         /** The later part holds twice the smallest number of samples. */
         const val MIN_BARS = MAX_LOOKBACK + SCORE_BARS + HORIZON * 500 + 2
         const val GROUPS = 5
+        /** Moves of [HORIZON] bars, one after the other, that the decay looks at. */
+        const val LAGS = 4
         private const val MIN_SHARE = 0.8
         private const val SHIFTS = 999
         private const val SEED = 20_261_222L

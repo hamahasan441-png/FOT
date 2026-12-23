@@ -100,6 +100,29 @@ class FormulaSearchTest {
         assertTrue("${copy.heldEqual}", copy.explainedBy != null)
     }
 
+    @Test fun theDecayFollowsTheSameValueInTime() {
+        val s = study(series(1, 20_000, pull = 0.01))
+        val now = s.examine(FactorExpression.parse("close / mean(close, 40)"))!!
+        assertEquals("it begins with the earlier part", now.first, now.decay.first())
+        assertEquals(TimingStudy.LAGS, now.decay.size)
+        // The price is back at its average after some bars, so later moves know little of it.
+        assertTrue("${now.decay}", abs(now.decay[0].mean) > 0.15 && now.decay.drop(1).all { abs(it.mean) < abs(now.decay[0].mean) / 2 })
+        // The value of one move ago is the same value, seen one move later.
+        val before = s.examine(FactorExpression.parse("delay(close / mean(close, 40), ${TimingStudy.HORIZON})"))!!
+        for (k in 0 until TimingStudy.LAGS - 1) assertEquals("move ${k + 1}", now.decay[k + 1].mean, before.decay[k].mean, 0.01)
+    }
+
+    @Test fun theDecayIsBlindForTheLaterPart() {
+        val one = series(5, 9_000, pull = 0.01)
+        val s = study(one)
+        val cut = s.bar(s.firstEnd) + 1
+        // Other prices from the first later move on.
+        val other = one.copy(candles = one.candles.take(cut + 1) + series(6, 9_000).candles.drop(cut + 1))
+        val e = FactorExpression.parse("close / mean(close, 40)")
+        assertEquals(s.examine(e)!!.decay, study(other).examine(e)!!.decay)
+        assertTrue("the later part is another one", s.examine(e)!!.later != study(other).examine(e)!!.later)
+    }
+
     @Test fun aScoreReadsNothingAfterItsBar() {
         val full = series(5, 9_000)
         val part = full.copy(candles = full.candles.take(7_000))
