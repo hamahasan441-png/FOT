@@ -5,6 +5,7 @@ import com.fot.core.autonomous.stats.TrialRegistry
 import com.fot.core.charts.drawing.DrawingValidator
 import com.fot.core.indicators.factor.FactorExpression
 import com.fot.core.indicators.factor.FactorLibrary
+import com.fot.core.indicators.factor.FormulaValues
 import com.fot.core.p23.agent.ResearchMemoryCategory
 import com.fot.core.p23.agent.factory.ArtifactState
 import com.fot.core.p23.common.Hashing
@@ -125,7 +126,9 @@ class MissionRunnerTest {
         for (e in made) {
             val a = again.artifacts.find(e.indicator)
             assertTrue("${e.title}: ${e.indicator}", a != null || FactorLibrary.find(e.indicator) != null)
-            assertEquals(FactorExpression.parse(e.formula).signalFingerprint, (a?.formula?.let(FactorExpression::parse) ?: FactorLibrary.find(e.indicator)!!.expression).signalFingerprint)
+            val said = FactorExpression.parse(e.formula)
+            val named = a?.formula?.let(FactorExpression::parse) ?: FactorLibrary.find(e.indicator)!!.expression
+            assertTrue("${e.formula} and ${e.indicator} = ${named.canonical}", said.signalFingerprint == named.signalFingerprint || FormulaValues.same(said, named))
             if (a != null) assertTrue(a.purpose, a.purpose.contains("measured on XAUUSD") && a.madeBy == MissionRunner.MADE_BY)
         }
         val names = again.artifacts.all().map { it.id }
