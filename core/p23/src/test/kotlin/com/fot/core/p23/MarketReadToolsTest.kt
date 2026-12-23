@@ -217,6 +217,14 @@ class MarketReadToolsTest {
         assertTrue("$tried", tried in 1..6)
         val later = TrialMarket("COIN", "1H", s.candles[100].openTimeEpochMs, s.candles.last().openTimeEpochMs)
         assertEquals(tried, registry.count(QxRecipeCompiler.strategyId(QxRecipeFamily.LEVEL_BOUNCE), "another-file", later).trials)
+        // Two questions about the groups, and one for every shape that ran for the choice.
+        val groups = f.ok("quant_researcher", "StudyPatterns", market + mapOf("shapeBars" to "16", "find" to "GROUPS"))
+        assertEquals(8, groups.getValue("groups").lines().size)
+        assertTrue(groups.getValue("now"), Regex("group [1-8], market state [A-Z_]+.*").matches(groups.getValue("now")))
+        assertEquals(tried + 2, registry.readEntries()!!.size)
+        val telling = f.ok("quant_researcher", "StudyPatterns", market + mapOf("shapeBars" to "16", "find" to "TELLING"))
+        assertTrue(telling.getValue("answer").startsWith("100 shapes were compared"))
+        assertEquals(tried + 102, registry.count("other", "later", later).trials)
         assertEquals("INSUFFICIENT_DATA", facade(series()).ok("quant_researcher", "StudyPatterns")["status"])
         assertTrue(f.refused("quant_researcher", "StudyPatterns", market + ("shapeBars" to "4")).isNotEmpty())
     }

@@ -130,6 +130,74 @@ class PatternStudyTest {
         assertTrue("$similar of $runs runs found similar times by chance", similar <= 4)
     }
 
+    @Test fun groupsOfShapesComeFromTheEarlierPartOnly() {
+        // Three kinds of shapes with noise come back as groups that hold one kind each.
+        val r = Random(4)
+        fun kind(k: Int) = DoubleArray(24) { i -> (when (k) { 0 -> i / 24.0; 1 -> -i / 24.0; else -> Math.sin(i * Math.PI / 23) }) + 0.05 * r.nextGaussian() }
+        val points = List(300) { ShapeGroups.coarse(kind(it % 3)) }
+        val made = ShapeGroups.of(points, 1)
+        val kinds = points.indices.groupBy({ made.nearest(points[it]) }, { it % 3 })
+        assertTrue(kinds.toString(), kinds.values.all { it.toSet().size == 1 })
+        assertEquals(made.centers.map { it.toList() }, ShapeGroups.of(points, 1).centers.map { it.toList() })
+        assertEquals("equal shapes give one group", 1, ShapeGroups.of(List(50) { points[0] }, 1).centers.size)
+        // Ten bars in eight points: a bar on a border counts for both by its share.
+        val c = ShapeGroups.coarse(DoubleArray(10) { it.toDouble() })
+        // The pieces have the means 0.2, 1.4, 2.6, 3.8, 5.2, 6.4, 7.6 and 8.8.
+        val means = doubleArrayOf(0.2, 1.4, 2.6, 3.8, 5.2, 6.4, 7.6, 8.8).map { it - 4.5 }
+        val length = sqrt(means.sumOf { it * it })
+        for (i in means.indices) assertEquals(means[i] / length, c[i], 1e-12)
+
+        val x = walk(9_000, 21)
+        val a = PatternStudy.of(series(x), false)!!.groups(24)
+        val other = x.copyOf().also { v -> val w = walk(9_000, 22); for (i in 5_700 until v.size) v[i] = v[5_699] * w[i] / w[5_699] }
+        val b = PatternStudy.of(series(other), false)!!.groups(24)
+        assertEquals(a.groups.map { it.firstCount to it.firstEdge }, b.groups.map { it.firstCount to it.firstEdge })
+        // The mean of all prices is taken out first, so the last digits may differ.
+        for ((p, q) in a.groups zip b.groups) for (i in p.center.indices) assertEquals(p.center[i], q.center[i], 1e-9)
+        assertEquals("every sample has a group", 734, a.groups.sumOf { it.firstCount + it.laterCount })
+        assertTrue(a.groups.isNotEmpty() && a.now in a.groups.indices)
+    }
+
+    @Test fun aGroupMayMeanSomethingElseInEachMarketState() {
+        // Long quiet stretches turn every move back, long trends carry it on. The shape alone cannot tell which.
+        val r = Random(9)
+        var p = 0.0
+        var last = 0.0
+        val x = DoubleArray(12_000) { i ->
+            if (i / 300 % 2 == 0) { last = 0.93 * last + 0.0012 * r.nextGaussian(); p += last } else p += -0.12 * p.coerceIn(-0.4, 0.4) + 0.004 * r.nextGaussian()
+            100 * exp(p)
+        }
+        val g = PatternStudy.of(series(x), false)!!.groups(16)
+        val plain = g.plain!!.later.mean
+        val state = g.byState!!.later.mean
+        assertTrue("shape $plain, with the state $state", g.byState!!.holds(2) && state > plain)
+    }
+
+    @Test fun aTellingShapeIsTestedOnTheLaterPart() {
+        val real = PatternStudy.of(series(planted(1, true)), false)!!.telling(24, 100)
+        assertTrue(real.shapes.joinToString { "${it.firstCount} ${it.firstEdge} ${it.laterCount} ${it.laterEdge} ${it.shiftedP}" }, real.shapes.any { it.holds(real.shapes.size) && it.laterEdge > 0 })
+        assertEquals("every compared shape counts", real.compared, real.tried.toSet().size)
+        assertTrue(real.compared in 90..100)
+        // Later prices cannot change the choice.
+        val x = walk(9_000, 31)
+        val other = x.copyOf().also { v -> val w = walk(9_000, 32); for (i in 5_700 until v.size) v[i] = v[5_699] * w[i] / w[5_699] }
+        fun chosen(v: DoubleArray) = PatternStudy.of(series(v), false)!!.telling(24, 100).shapes.map { it.seenAt to it.firstEdge }
+        assertTrue(chosen(x).isNotEmpty())
+        assertEquals(chosen(x), chosen(other))
+    }
+
+    @Test fun groupsAndTellingShapesOfRandomPricesFail() {
+        var groups = 0
+        var telling = 0
+        val runs = 30
+        java.util.stream.IntStream.range(0, runs).parallel().mapToObj { i -> PatternStudy.of(series(walk(9_000, 300L + i), i.toLong()), false)!!.let { it.groups(24) to it.telling(24, 60) } }.toList().forEach { (g, t) ->
+            if (g.plain?.holds(2) == true || g.byState?.holds(2) == true) groups++
+            if (t.shapes.any { it.holds(t.shapes.size) }) telling++
+        }
+        assertTrue("$groups of $runs runs found groups by chance", groups <= 5)
+        assertTrue("$telling of $runs runs found a telling shape by chance", telling <= 5)
+    }
+
     @Test fun aChangeOfTheMovesIsNamedWithTheBarThatShowedIt() {
         var late = 0
         for (seed in 1L..20L) {

@@ -42,7 +42,9 @@ import com.fot.core.p23.agent.factory.ArtifactState
 import com.fot.core.p23.common.Hashing
 import com.fot.core.p23.quant.level.LevelStudy
 import com.fot.core.p23.quant.pattern.Likeness
+import com.fot.core.p23.quant.pattern.GroupResult
 import com.fot.core.p23.quant.pattern.PatternStudy
+import com.fot.core.p23.quant.pattern.TellingResult
 import com.fot.core.p23.quant.replay.TradeExecutionStudy
 import com.fot.core.p23.quant.level.LevelStudyOutcome
 import com.fot.core.p23.qx.evolution.LevelAnswer
@@ -57,6 +59,7 @@ import com.fot.core.p23.quant.factor.FormulaOrigin
 import com.fot.core.p23.quant.factor.FormulaSearch
 import com.fot.core.p23.quant.factor.FormulaSearchResult
 import com.fot.core.p23.quant.factor.FoundFormula
+import com.fot.core.p23.quant.factor.ScoreResult
 import com.fot.core.p23.quant.factor.TimingStudy
 import com.fot.core.p23.qx.QxReturnEvidence
 import com.fot.core.strategy.catalog.StrategyCatalog
@@ -148,7 +151,7 @@ internal class MarketReadTools(
             "RunWalkForward" -> walkForward(strategy(input), costs(input))
             "RunReplay" -> replay(strategy(input), costs(input), input["bars"]?.toInt() ?: 500)
             "StudyPriceLevels" -> levels(costs(input))
-            "StudyPatterns" -> patterns(input["shapeBars"]?.toInt() ?: 24, Likeness.valueOf(input["compare"] ?: Likeness.SHAPE.name))
+            "StudyPatterns" -> patterns(input["shapeBars"]?.toInt() ?: 24, Likeness.valueOf(input["compare"] ?: Likeness.SHAPE.name), input["find"] ?: "REPEATING")
             "SimulateExecution" -> execution(strategy(input), costs(input), input["delayMs"]?.toLong() ?: 250)
             "ForecastLevel" -> forecast()
             "InspectPositioning" -> positioning()
@@ -332,16 +335,19 @@ internal class MarketReadTools(
             "note" to "Chance follows from the distance between the close and the level. This run is no backtest.")
     }
 
-    private fun patterns(size: Int, likeness: Likeness): Map<String, String> {
+    private fun patterns(size: Int, likeness: Likeness, find: String): Map<String, String> {
         val data = researchSeries(PatternStudy.MAX_BARS)
         val study = PatternStudy.of(data, series.hasTradedVolume)
             ?: return span(data.candles) + mapOf("status" to "INSUFFICIENT_DATA", "answer" to "The study needs ${TimingStudy.MIN_BARS} closed bars, and ${data.candles.size} may be read.")
         val scope = ToolExecutionScope.current()
+        when (find) {
+            "GROUPS" -> return groups(study.groups(size) { scope?.requireActive(); false }, data)
+            "TELLING" -> return telling(study.telling(size, 100) { scope?.requireActive(); false }, data)
+        }
         val r = study.run(size, likeness) { scope?.requireActive(); false }
         // Whoever sees a pattern can build any strategy on it, so it counts for all families.
-        val count = counted(TrialRegistry.ANY, "patterns", r.tried.map { Hashing.sha256(it) }, data)
+        val count = countedPatterns(r.tried, data)
         fun at(bar: Int) = (data.candles[bar].openTimeEpochMs + step).toString()
-        fun number(x: Double) = String.format(java.util.Locale.ROOT, "%+.3f", x)
         val held = r.shapes.filter { it.holds(r.shapes.size) }
         val similarHolds = r.similar?.holds(1) == true
         return span(data.candles) + count + mapOf("status" to "OK",
@@ -353,6 +359,29 @@ internal class MarketReadTools(
             "unusual" to (r.strangeness?.let { "${(it * 100).roundToInt()} percent of the last 1000 windows had a closer earlier match than the last one" } ?: "unknown"),
             "volatilityChanges" to r.shifts.joinToString("\n") { "changedAtMs=${at(it.at)} firstKnownAtMs=${at(it.knownAt)} moves ${"%.2f".format(java.util.Locale.ROOT, it.ratio)} times as large" }.ifBlank { "none" },
             "note" to "Moves are those of the next ${PatternStudy.HORIZON} bars, in average ranges, against the mean of all bars. No costs and no backtest. Between a change and the bar that first showed it nobody could know it.")
+    }
+
+    private fun number(x: Double) = String.format(java.util.Locale.ROOT, "%+.3f", x)
+
+    private fun countedPatterns(tried: List<String>, data: MarketSeries) = counted(TrialRegistry.ANY, "patterns", tried.map { Hashing.sha256(it) }, data)
+
+    private fun groups(r: GroupResult, data: MarketSeries): Map<String, String> {
+        fun test(s: ScoreResult?) = s?.let { "correlation earlier part ${number(it.first.mean)}, later part ${number(it.later.mean)}, chance ${number(it.shiftedP)}; ${if (it.holds(2)) "HELD" else "NOT HELD"}" + if (it.holds(2)) it.explainedBy?.let { name -> ", but it says no more than this: $name" }.orEmpty() else "" } ?: "too few comparisons"
+        val held = listOfNotNull(r.plain, r.byState).any { it.holds(2) }
+        return span(data.candles) + countedPatterns(r.tried, data) + mapOf("status" to "OK",
+            "answer" to if (held) "The kind of shape told something about the next move in both parts of the history." else "The kind of shape told nothing reliable about the next move, also not together with the market state.",
+            "groupTest" to test(r.plain), "groupAndStateTest" to test(r.byState),
+            "now" to (r.now?.let { "group ${it + 1}, market state ${r.stateNow}" + if (held) r.expected?.let { e -> ", mean later move there ${number(e)}" }.orEmpty() else "" } ?: "none"),
+            "groups" to r.groups.mapIndexed { i, g -> "group ${i + 1} (${g.center.joinToString(" ") { "%.1f".format(java.util.Locale.ROOT, it * 10) }}): earlier part ${g.firstCount} times edge ${number(g.firstEdge)}, later part ${g.laterCount} times edge ${number(g.laterEdge)}" }.joinToString("\n"),
+            "note" to "The groups come from the shapes of the earlier part alone. Numbers in brackets draw the mean shape, oldest first. Moves are those of the next ${PatternStudy.HORIZON} bars, in average ranges. No costs and no backtest.")
+    }
+
+    private fun telling(r: TellingResult, data: MarketSeries): Map<String, String> {
+        val held = r.shapes.filter { it.holds(r.shapes.size) }
+        return span(data.candles) + countedPatterns(r.tried, data) + mapOf("status" to "OK",
+            "answer" to "${r.compared} shapes were compared by what came after them in the earlier part. ${if (held.isEmpty()) "None" else "${held.size}"} of the ${r.shapes.size} best ones held in the later part.",
+            "shapes" to r.shapes.joinToString("\n") { x -> (if (x.holds(r.shapes.size)) "HELD: " else "NOT HELD: ") + "taken from asOfMs=${data.candles[x.seenAt].openTimeEpochMs + step}, earlier part ${x.firstCount} times edge ${number(x.firstEdge)}, later part ${x.laterCount} times edge ${number(x.laterEdge)}, chance ${number(x.shiftedP)}" }.ifBlank { "none" },
+            "note" to "The edges of the earlier part look good because they were chosen for it. Only the later part tests them. Moves are those of the next ${PatternStudy.HORIZON} bars, in average ranges. No costs and no backtest.")
     }
 
     /** The same signals filled by both engines. The chart holds bars only, so the result says so and claims no order book. */

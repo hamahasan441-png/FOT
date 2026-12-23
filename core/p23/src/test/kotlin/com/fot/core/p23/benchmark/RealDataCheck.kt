@@ -312,11 +312,21 @@ private fun patterns(symbols: List<String>, timeframes: List<Timeframe>) {
         val step = frame.minutes * 60_000L
         MarketSeries(symbol, frame, (provider.barsSince(instrument, frame, System.currentTimeMillis() - 9_990 * step, 10_000) as ProviderResult.Success).value.dropLast(1), volumeAvailable = true)
     }
+    val other = java.util.concurrent.ConcurrentLinkedQueue<String>()
+    fun frame(s: MarketSeries) = s.timeframe.label
     val lines = jobs.parallelStream().map { series ->
         val clock = System.nanoTime()
         val study = PatternStudy.of(series, true)
+        if (study != null) listOf(16, 24, 48).forEach { size ->
+            val g = study.groups(size)
+            val t = study.telling(size, 100)
+            fun score(r: com.fot.core.p23.quant.factor.ScoreResult?) = r?.let { "${f(it.first.mean)} then ${f(it.later.mean)}, chance ${f(it.shiftedP)}${if (it.holds(2)) " HELD, explained by ${it.explainedBy}" else ""}" } ?: "too few"
+            other += "${series.symbol} ${frame(series)} $size bars: groups ${score(g.plain)}; with the state ${score(g.byState)}; ${t.shapes.size} telling shapes of ${t.compared}, held ${t.shapes.filter { it.holds(t.shapes.size) }.map { "${f(it.firstEdge)} then ${f(it.laterEdge)} in ${it.laterCount} cases" }}"
+        }
         series to (if (study == null) emptyList() else listOf(16, 24, 48).flatMap { size -> Likeness.entries.map { study.run(size, it) } }) to seconds(clock)
     }.toList()
+    println("\n## Groups of shapes, and shapes chosen by what came after them")
+    other.sorted().forEach { println("  $it") }
     for ((x, time) in lines) {
         val (series, results) = x
         println("\n## ${series.symbol} ${series.timeframe.label}: ${series.candles.size} bars, ${results.size} studies in $time")
