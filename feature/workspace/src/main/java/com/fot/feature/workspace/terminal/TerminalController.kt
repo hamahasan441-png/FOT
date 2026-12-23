@@ -1031,8 +1031,21 @@ class TerminalController(
 
     fun drawingObjects(paneIndex: Int): List<DrawingObject> {
         drawingsRevision
-        return editorFor(paneIndex).state.objects
+        val symbol by lazy { state.panes.getOrNull(paneIndex)?.let(::symbolOf) }
+        return editorFor(paneIndex).state.objects.filter { it.symbol.isEmpty() || it.symbol == symbol }
     }
+
+    /** Adds a finished drawing, as Master AI makes it. It is one step for undo and keeps the selection of the owner. */
+    fun addDrawing(paneIndex: Int, drawing: DrawingObject): Boolean {
+        val editor = editorFor(paneIndex)
+        val selected = editor.state.selectedId
+        if (!editor.addExisting(drawing.copy(groupKey = drawingGroupKey(paneIndex)))) return false
+        editor.select(selected)
+        afterDrawingChange(paneIndex)
+        return true
+    }
+
+    fun deleteDrawing(paneIndex: Int, id: String): Boolean = editorFor(paneIndex).delete(id).also { if (it) afterDrawingChange(paneIndex) }
 
     private fun afterDrawingChange(paneIndex: Int) {
         val editor = editorFor(paneIndex)

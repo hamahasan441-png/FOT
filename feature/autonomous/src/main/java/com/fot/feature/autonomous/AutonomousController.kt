@@ -351,6 +351,11 @@ class AutonomousController(
         },
     ).also { facade ->
         facade.toolBackend.currentSeries = { activeSeries() }
+        facade.toolBackend.drawings = object : com.fot.core.p23.agent.ChartDrawings {
+            override fun add(drawing: com.fot.core.charts.drawing.DrawingObject) = onMain { terminal.addDrawing(terminal.state.activePaneIndex, drawing.copy(symbol = terminal.symbolOf(terminal.state.activePane()))) }
+            override fun remove(id: String) = onMain { terminal.deleteDrawing(terminal.state.activePaneIndex, id) }
+            override fun own() = onMain { terminal.drawingObjects(terminal.state.activePaneIndex).filter { it.id.startsWith(com.fot.core.p23.agent.ChartDrawingTools.PREFIX) } }
+        }
         // Tools run on their own thread; this must not take the lock of the controller.
         facade.toolBackend.levelForecast = ::levelForecast
         facade.toolBackend.positions = positions::read

@@ -41,6 +41,7 @@ internal fun DiscoveryDestination(controller: AutonomousController, runAction: (
 @Composable
 internal fun KnowledgeDestination(controller: AutonomousController, runAction: (() -> Unit) -> Unit) {
     KnowledgePanel(controller, runAction)
+    ArtifactPanel(controller.chat.tasks, controller.p23Facade.artifacts)
     V4MemorySection(controller, runAction)
 }
 

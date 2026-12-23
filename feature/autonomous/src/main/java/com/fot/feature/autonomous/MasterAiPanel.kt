@@ -178,7 +178,7 @@ private fun TaskOffer(chat: MasterAiChat, offer: MasterAiTasks.Offer) {
         FotKeyValueRow("At most", "${offer.price.requests} requests, USD ${offer.price.atMostUsd.toPlainString()} together")
         FotNotice("The model chooses tools of FOT and reads their results. Your question, the results and facts about the chart go to OpenRouter and this provider, " +
             (if (chat.settings.taskReadsAccount) "also your simulated account and research notes, as you allowed in Settings. " else "not your simulated account, your notes or knowledge that you imported. ") +
-            "It cannot ask for orders, change risk limits or run code.", tone = colors.warning)
+            "It may draw on the chart and store formulas and steps, which you can undo or retire. It cannot ask for orders, change risk limits or run code.", tone = colors.warning)
         if (!offer.price.nativeCalls) FotNotice("This model has no tool calls of its own and writes them as text. It may need more requests.", tone = colors.info)
         QuantActionRow {
             FotButton("Start", onClick = chat.tasks::start, enabled = chat.tasks.working == null, size = FotButtonSize.SMALL, testTag = "chat_task_start")
@@ -202,6 +202,11 @@ private fun TaskProgress(tasks: MasterAiTasks, t: AgentTask) {
         t.evidence.forEach { e -> Text("${e.id} · ${MasterAiTasks.line(e)} · ${when (e.state) { EvidenceState.OK -> "ran"; EvidenceState.STARTED -> "runs"; EvidenceState.FAILED -> "failed"; EvidenceState.INTERRUPTED -> "interrupted" }}", style = type.caption, color = colors.textMuted, modifier = Modifier.testTag("chat_task_call_${e.id}")) }
         if (t.message.isNotEmpty()) FotNotice(t.message, tone = if (t.state == AgentTaskState.ASKS) colors.info else colors.warning, testTag = "chat_task_message")
         if (t.state == AgentTaskState.DONE && !t.reviewed) Text("No independent check accepted this answer.", style = type.caption, color = colors.warning)
+        if (!running && tasks.canKeep(t)) {
+            var name by rememberSaveable(t.id, "keep") { mutableStateOf("") }
+            FotTextField(name, { name = it.take(40) }, "Name for these steps", testTag = "chat_task_keep_name")
+            QuantActionRow { FotButton("Keep the steps", onClick = { tasks.keepSteps(t, name) }, enabled = name.isNotBlank(), variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "chat_task_keep") }
+        }
         if (t.state == AgentTaskState.ASKS && !running) FotTextField(reply, { reply = it.take(500) }, "Your answer", singleLine = false, testTag = "chat_task_reply")
         if (!t.state.finished) QuantActionRow {
             if (running) FotButton("Pause", onClick = tasks::pause, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "chat_task_pause")

@@ -187,4 +187,40 @@ class MasterAiTaskTest {
         waitUntil { c.chat.tasks.notice != null }
         assertEquals("This connection has no tools.", c.chat.tasks.notice)
     }
+
+    @Test
+    fun aDrawingCanBeUndoneAndKeptStepsRunWithoutAModel() {
+        val dir = temp.newFolder()
+        val c = controller(dir)
+        show(c)
+        c.chat.changeSettings(c.chat.settings.with("vendor/model", "2.50"))
+        val q = question(c)
+        click("chat_task_$q")
+        waitUntil { c.chat.tasks.offer != null }
+        val price = c.activeSeries().candles.last().close
+        script = ArrayDeque(listOf({ _ -> call("GetMarketStructure") }, { _ -> call("FindTools", """{"query":"draw chart"}""") }, { _ -> call("DrawOnChart", """{"kind":"LEVEL","price1":$price,"label":"Last close"}""") }, finish, accept))
+        click("chat_task_start")
+        waitUntil { c.chat.messages.last().taskId.isNotEmpty() }
+        val pane = c.terminal.state.activePaneIndex
+        assertEquals(listOf("AI: Last close"), c.terminal.drawingObjects(pane).map { it.label })
+        assertEquals("another market does not show it", c.terminal.symbolOf(c.terminal.state.activePane()), c.terminal.drawingObjects(pane).single().symbol)
+        assertTrue(c.terminal.undoDrawing(pane) && c.terminal.drawingObjects(pane).isEmpty())
+
+        rule.onNodeWithTag("chat_task_keep_name").performTextInput("trend_look")
+        click("chat_task_keep")
+        assertEquals("Stored as my.trend_look@1. Memory shows it.", c.chat.tasks.notice)
+        rule.onNodeWithTag("chat_task_keep").assertDoesNotExist()
+
+        val requests = prompts.size
+        c.selectDestination(QuantDestination.KNOWLEDGE)
+        rule.waitForIdle()
+        click("artifact_run_my.trend_look@1")
+        waitUntil { c.chat.tasks.repeat?.finished == true }
+        assertEquals("drawing is no step", listOf("GetMarketStructure"), c.chat.tasks.repeat!!.results.map { it.tool })
+        rule.onNode(hasText("1 of 1 steps ran", substring = true)).assertExists()
+        assertEquals("no model took part", requests, prompts.size)
+        click("artifact_retire_my.trend_look@1")
+        rule.onNodeWithTag("artifact_run_my.trend_look@1").assertDoesNotExist()
+        assertEquals(1, controller(dir).p23Facade.artifacts.all().size)
+    }
 }

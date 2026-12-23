@@ -1,0 +1,86 @@
+package com.fot.core.p23.agent.factory
+
+import com.fot.core.p23.agent.AgentToolCatalog
+import java.io.File
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+class ArtifactFactoryTest {
+    @get:Rule val temp = TemporaryFolder()
+    private fun factory(file: File? = null) = ArtifactFactory(file, { AgentToolCatalog.all }) { 5L }
+    private fun ArtifactResult.stored() = (this as? ArtifactResult.Stored)?.artifact ?: throw AssertionError((this as ArtifactResult.Refused).reason)
+    private fun ArtifactResult.reason() = (this as ArtifactResult.Refused).reason
+    private val formula = "(close - mean(close, 17)) / std(close, 23) * delta(low, 3)"
+
+    @Test fun aFormulaIsStoredOnceUsedByNameAndSurvivesARestart() {
+        val file = temp.root.resolve("artifacts.json")
+        val f = factory(file)
+        val a = f.saveFormula("Stretch_low", formula, "How far the price is stretched", "vendor/model", "agent-1").stored()
+        assertEquals("my.stretch_low@1", a.id)
+        assertEquals(listOf("close", "low").toSet(), a.needs.toSet())
+        assertTrue((f.saveFormula("stretch_low", formula, "again", "owner") as ArtifactResult.Stored).known)
+        assertTrue("another name for the same calculation", f.saveFormula("other", "2 * ($formula)", "copy", "owner").reason().contains("my.stretch_low@1"))
+        assertEquals("my.stretch_low@2", f.saveFormula("stretch_low", "delta(close, 9) / std(close, 23) * low", "second idea", "owner").stored().id)
+        assertEquals(formula.replace(" ", ""), f.formula("my.stretch_low@1")!!.text.replace(" ", ""))
+        assertTrue(f.retire("my.stretch_low@2"))
+
+        val again = factory(file)
+        assertNull(again.problem)
+        assertEquals(f.all(), again.all())
+        assertEquals("the retired version is no default any more", f.formula("my.stretch_low@1")!!.text, again.formula("my.stretch_low")!!.text)
+        assertNotNull("it stays readable by its full ID", again.formula("my.stretch_low@2"))
+        assertNull(again.formula("close"))
+        assertEquals(setOf("vwap", "bought", "volume"), f.saveFormula("buyers", "delta(bought / volume, 5) * mean(vwap, 9) / vwap", "Buyers against the paid price", "owner").stored().needs.toSet())
+    }
+
+    @Test fun whatCannotBeTrustedIsRefused() {
+        val f = factory()
+        val library = com.fot.core.indicators.factor.FactorLibrary.all().first { !it.expression.crossSectional }
+        assertTrue(f.saveFormula("copy_of", library.expression.text, "x", "owner").reason().contains(library.id))
+        for ((text, why) in listOf("exec(close)" to "read", "close - close" to "same value", "delay(close, 200)" to "120 bars", "rank(close)" to "", "1 / 0" to "")) assertTrue("$text: ${f.saveFormula("bad_one", text, "x", "owner").reason()}", why in f.saveFormula("bad_one", text, "x", "owner").reason())
+        assertTrue(f.saveFormula("a b", formula, "x", "owner").reason().contains("name"))
+        assertTrue(f.saveFormula("no_purpose", formula, " ", "owner").reason().contains("sentence"))
+
+        fun steps(vararg s: ArtifactStep) = f.saveWorkflow("steps", s.toList(), "x", "owner")
+        val ok = ArtifactStep("CalculateIndicator", mapOf("indicator" to "atr"))
+        for ((step, why) in listOf(
+            ArtifactStep("RequestPaperEntry", mapOf("direction" to "LONG")) to "cannot be a step", ArtifactStep("InspectPaperPosition") to "cannot be a step", ArtifactStep("DrawOnChart") to "cannot be a step",
+            ArtifactStep("SaveFormula") to "cannot be a step", ArtifactStep("Shell") to "cannot be a step", ArtifactStep("CalculateIndicator") to "needs 'indicator'",
+            ArtifactStep("StudyPatterns", mapOf("shapeBars" to "500")) to "out of range", ArtifactStep("StudyPatterns", mapOf("shapeBars" to "NaN")) to "out of range", ArtifactStep("StudyPatterns", mapOf("compare" to "ANY")) to "not allowed",
+            ArtifactStep("RunBacktest", mapOf("strategyId" to "x", "slippagePct" to "0")) to "cannot be set", ArtifactStep("GetMarketStructure", mapOf("symbol" to "X")) to "cannot be set",
+        )) assertTrue("$step: ${steps(ok, step).reason()}", why in steps(ok, step).reason())
+        assertTrue(steps().reason().contains("1 to 12"))
+        assertTrue(steps(ok, ok).reason().contains("same"))
+        assertTrue(f.all().isEmpty())
+        assertEquals("my.steps@1", steps(ok).stored().id)
+        assertTrue("one name, one kind", f.saveFormula("steps", formula, "x", "owner").reason().contains("something else"))
+    }
+
+    @Test fun aChangedFileMeetsTheSameChecksAgain() {
+        val file = temp.root.resolve("artifacts.json")
+        val f = factory(file)
+        f.saveWorkflow("look", listOf(ArtifactStep("GetMarketStructure")), "x", "owner").stored()
+        f.saveWorkflow("measure", listOf(ArtifactStep("InspectVolatility")), "x", "owner").stored()
+        // Somebody writes another tool into the stored steps, with a right checksum of the file.
+        val item = f.all().first { it.name == "my.look" }
+        val bad = item.copy(steps = listOf(ArtifactStep("RequestPaperEntry")))
+        file.delete(); listOf(".bak1", ".bak2").forEach { File(file.path + it).delete() }
+        val store = com.fot.core.p23.storage.P23JsonStore(file, kotlinx.serialization.json.JsonElement.serializer(), nowMs = { 1L })
+        val json = kotlinx.serialization.json.Json { encodeDefaults = true }
+        fun write(vararg items: Artifact) = assertTrue(store.save(kotlinx.serialization.json.JsonObject(mapOf("items" to json.encodeToJsonElement(kotlinx.serialization.builtins.ListSerializer(Artifact.serializer()), items.toList())))))
+        write(bad, bad.copy(name = "my.rehashed", hash = bad.contentHash()), f.all().first { it.name == "my.measure" })
+        val again = factory(file)
+        assertEquals(listOf("my.measure@1"), again.all().map { it.id })
+        assertTrue(again.problem!!.startsWith("2 stored items"))
+
+        file.writeText("{"); listOf(".bak1", ".bak2").forEach { File(file.path + it).delete() }
+        val broken = factory(file)
+        assertNotNull(broken.problem)
+        assertTrue(broken.saveWorkflow("new_one", listOf(ArtifactStep("GetMarketStructure")), "x", "owner").reason().contains("cannot be stored"))
+    }
+}

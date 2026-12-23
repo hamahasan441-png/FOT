@@ -266,4 +266,28 @@ class AgentRunnerTest {
             assertTrue("${AgentPrompts.bytes(review.user)}", AgentPrompts.bytes(review.user) <= AgentPrompts.MAX_STATE + 2_000)
         }
     }
+
+    @Test fun storedFormulasAndStepsAreUsedAgain() {
+        val f = AgentFixtures(folder.newFolder())
+        val first = f.runner(AgentFixtures.Script(
+            { listOf(call("GetMarketStructure"), call("InspectVolatility")) },
+            { p -> assertTrue(p.tools.any { it.name == "SaveSteps" } && p.tools.none { it.name == "RunSteps" }); listOf(call("SaveSteps", """{"name":"first_look","purpose":"Structure and size of the moves","evidence":["E1","E2"]}"""), call("SaveSteps", """{"name":"wrong","purpose":"x","evidence":["E9"]}"""), call("FindTools", """{"query":"SaveFormula CalculateFactor"}""")) },
+            { p -> assertTrue(p.user, "Done: The steps are stored as my.first_look@1" in p.user && "E9 is no call that ran" in p.user); listOf(call("SaveFormula", """{"name":"push","formula":"delta(close, 4) / std(close, 33)","purpose":"Speed against noise"}""")) },
+            { listOf(call("CalculateFactor", """{"formula":"my.push"}""")) },
+            { listOf(finish("The formula and the steps are stored.", "E3")) }, { listOf(ACCEPT) })).run(f.task())
+        assertEquals(first.message, AgentTaskState.DONE, first.state)
+        assertTrue(first.evidence.last().output, "factor: my.push" in first.evidence.last().output)
+        assertEquals(listOf("my.first_look@1", "my.push@1"), f.facade.artifacts.all().map { it.id }.sorted())
+        assertEquals("vendor/model", f.facade.artifacts.workflows().single().madeBy)
+
+        val second = f.runner(AgentFixtures.Script(
+            { p -> assertTrue("my.first_look@1" in p.tools.first { it.name == "RunSteps" }.description); listOf(call("RunSteps", """{"id":"my.first_look"}""")) },
+            { listOf(finish("Both steps ran.", "E1", "E2")) }, { listOf(ACCEPT) })).run(f.task().copy(id = "agent-test-2"))
+        assertEquals(second.message, AgentTaskState.DONE, second.state)
+        assertEquals(listOf("GetMarketStructure", "InspectVolatility"), second.evidence.map { it.tool })
+        // Stored steps meet the limits of the task like any other call.
+        val short = f.runner(AgentFixtures.Script({ listOf(call("RunSteps", """{"id":"my.first_look"}""")) }, { p -> assertEquals(listOf("Finish"), p.tools.map { it.name }); listOf(finish("One step ran.", "E1")) }, { listOf(ACCEPT) }))
+            .run(f.task(limits = AgentLimits(toolCalls = 1, usd = "1")).copy(id = "agent-test-3"))
+        assertEquals(1, short.evidence.size)
+    }
 }

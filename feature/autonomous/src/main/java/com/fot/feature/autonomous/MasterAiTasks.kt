@@ -3,6 +3,13 @@ package com.fot.feature.autonomous
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.fot.core.p23.agent.ToolCancellation
+import com.fot.core.p23.agent.factory.Artifact
+import com.fot.core.p23.agent.factory.ArtifactFactory
+import com.fot.core.p23.agent.factory.ArtifactKind
+import com.fot.core.p23.agent.factory.ArtifactResult
+import com.fot.core.p23.agent.factory.ArtifactState
+import com.fot.core.p23.agent.factory.ArtifactStep
 import com.fot.core.p23.agent.loop.AgentEvidence
 import com.fot.core.p23.agent.loop.AgentLimits
 import com.fot.core.p23.agent.loop.AgentModel
@@ -10,7 +17,9 @@ import com.fot.core.p23.agent.loop.AgentRunner
 import com.fot.core.p23.agent.loop.AgentTask
 import com.fot.core.p23.agent.loop.AgentTaskState
 import com.fot.core.p23.agent.loop.AgentTaskStore
+import com.fot.core.p23.agent.loop.EvidenceState
 import com.fot.core.p23.agent.loop.FotAgentTools
+import com.fot.core.p23.agent.loop.ToolRun
 import com.fot.core.p23.agent.loop.WorldFact
 import java.math.BigDecimal
 import java.util.UUID
@@ -61,6 +70,7 @@ class MasterAiTasks internal constructor(private val controller: AutonomousContr
     private fun facts(): List<WorldFact> = controller.onMain {
         buildList {
             if (controller.terminal.state.replayAsOfMs != null) add(WorldFact("Replay", controller.terminal.replayLabel(), "FOT", "Later bars exist and are hidden. Nothing after this time is known."))
+            controller.p23Facade.toolBackend.drawings?.own()?.takeIf { it.isNotEmpty() }?.let { own -> add(WorldFact("Drawings of Master AI", own.joinToString { "${it.id} ${it.label}" }.take(600), "FOT", "Earlier drawings, no evidence.")) }
             controller.mission?.takeIf { controller.missionRunning }?.let { add(WorldFact("Research that runs", it.goal.text.take(120), "FOT", "Its result is not known yet.")) }
         }
     }
@@ -138,6 +148,62 @@ class MasterAiTasks internal constructor(private val controller: AutonomousContr
         }
     }
 
+    // ------------------------------------------------------------------ stored formulas and steps
+
+    /** Results of the stored steps that ran last without a model. */
+    class Repeat(val of: Artifact, val market: String, val results: List<AgentEvidence>, val finished: Boolean)
+    var repeat: Repeat? by mutableStateOf(null)
+        private set
+    /** Grows with every change of the stored items. */
+    var artifactsRevision: Int by mutableStateOf(0)
+        private set
+    private val factory get() = controller.p23Facade.artifacts
+
+    /** Reading the revision draws the button again after a change of the stored items. */
+    fun canKeep(task: AgentTask): Boolean = artifactsRevision >= 0 && task.state.finished && steps(task).isNotEmpty() && factory.all().none { it.taskId == task.id }
+
+    /** The calls that ran, without drawing and storing. */
+    private fun steps(task: AgentTask): List<ArtifactStep> = task.evidence.filter { it.state == EvidenceState.OK && it.tool !in NO_STEP }.map { ArtifactStep(it.tool, it.args) }.distinct().take(ArtifactFactory.MAX_STEPS)
+
+    /** The owner keeps the steps of a finished task. */
+    fun keepSteps(task: AgentTask, name: String) {
+        notice = when (val r = factory.saveWorkflow(name, steps(task), task.goal.take(200), "owner", task.id)) {
+            is ArtifactResult.Refused -> r.reason
+            is ArtifactResult.Stored -> "Stored as ${r.artifact.id}. Memory shows it."
+        }
+        artifactsRevision++
+    }
+
+    fun retire(item: Artifact) { factory.retire(item.id, item.state == ArtifactState.READY); artifactsRevision++ }
+
+    /** Runs stored steps on the visible chart. No model takes part and nothing leaves the phone. */
+    fun repeat(item: Artifact) {
+        if (working != null || item.kind != ArtifactKind.WORKFLOW) return
+        val market = tools.market() ?: run { notice = "The chart shows no bars."; return }
+        working = item.id
+        notice = null
+        repeat = Repeat(item, market.label, emptyList(), false)
+        val cancellation = ToolCancellation().also { repeating = it }
+        worker.execute {
+            val results = ArrayList<AgentEvidence>()
+            for ((i, step) in item.steps.withIndex()) {
+                val started = nowMs()
+                val run = when {
+                    cancellation.isCancelled -> break
+                    tools.market() != market -> ToolRun(false, "The chart shows another market now.", "", "")
+                    else -> runCatching { tools.run(step.tool, step.args, cancellation) }.getOrElse { ToolRun(false, "The step stopped: ${it.javaClass.simpleName}", "", "") }
+                }
+                results += AgentEvidence("E${i + 1}", step.tool, step.args, run.specialist, if (run.ok) EvidenceState.OK else EvidenceState.FAILED, run.output, run.auditId, startedMs = started, endedMs = nowMs())
+                val now = results.toList()
+                controller.publish { repeat = Repeat(item, market.label, now, false) }
+            }
+            controller.publish { repeat = Repeat(item, market.label, results, true); working = null; repeating = null }
+        }
+    }
+
+    @Volatile private var repeating: ToolCancellation? = null
+    fun stopRepeat() { repeating?.cancel() }
+
     private fun put(task: AgentTask) { tasks = listOf(task) + tasks.filter { it.id != task.id } }
 
     private fun run(task: AgentTask, model: AgentModel) {
@@ -150,6 +216,7 @@ class MasterAiTasks internal constructor(private val controller: AutonomousContr
             controller.publish {
                 runner = null
                 working = null
+                artifactsRevision++
                 end.onSuccess { t -> put(t); if (t.state == AgentTaskState.DONE) chat.taskDone(t) }
                     .onFailure { notice = "The task stopped: ${it.javaClass.simpleName}" }
             }
@@ -157,6 +224,7 @@ class MasterAiTasks internal constructor(private val controller: AutonomousContr
     }
 
     companion object {
+        private val NO_STEP = setOf("DrawOnChart", "RemoveDrawing", "SaveFormula") + FotAgentTools.PRIVATE
         /** What the owner sees of one call. */
         fun line(e: AgentEvidence): String = "${e.tool}${if (e.args.isEmpty()) "" else e.args.entries.joinToString(", ", " (", ")") { "${it.key}: ${it.value}" }}"
     }

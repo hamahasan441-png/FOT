@@ -39,6 +39,8 @@ data class DrawingStyle(
     val lineWidth: Float = 2f,
     val fillAlpha: Float = 0.12f,
     val fontSizeSp: Float = 12f,
+    /** For lines that show nothing observed. */
+    val dashed: Boolean = false,
 )
 
 @Serializable
@@ -56,6 +58,8 @@ data class DrawingObject(
     val updatedAtEpochMs: Long = 0L,
     /** V5 C03: optional link to a Run Card, experiment, hypothesis or ledger claim (schema 2; absent in schema 1). */
     val evidenceRef: EvidenceRef? = null,
+    /** The only instrument that shows it. Empty for drawings that belong to the pane, whatever it shows. */
+    val symbol: String = "",
 ) {
     companion object {
         fun defaultFibLevels(tool: DrawingTool): List<Double> = when (tool) {

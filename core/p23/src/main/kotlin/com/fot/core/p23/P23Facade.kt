@@ -144,7 +144,8 @@ class P23ToolBackend {
     }
     /** V4 strict risk-context provider; defaults to dynamic paper-session context with fail-closed missing inputs. */
     var v4RiskContextProvider: ((String, MarketSeries?, com.fot.core.autonomous.paper.PaperSessionSummary?, Long) -> RiskContext?)? = null
-    val proposedLayers = ArrayList<String>()
+    /** The drawings of the visible chart. Null when no chart takes drawings. */
+    var drawings: com.fot.core.p23.agent.ChartDrawings? = null
     val proposedDrafts = ArrayList<String>()
 }
 
@@ -178,6 +179,9 @@ class P23Facade(
         nowMs = nowMs,
     )
     /** Knowledge packs of the owner, next to the one of the app. */
+    /** Formulas and lists of steps that Master AI or the owner stored. */
+    val artifacts: com.fot.core.p23.agent.factory.ArtifactFactory by lazy { com.fot.core.p23.agent.factory.ArtifactFactory(if (persist && filesDir != null) File(dir, "artifacts.json") else null, { toolRegistry.tools() }, nowMs) }
+
     val knowledgePacks = KnowledgePackStore(if (persist && filesDir != null) File(dir, "knowledge_packs") else null)
     /** One search over the research memory and the packs. */
     val knowledge = KnowledgeVault(memoryStore, knowledgePacks, nowMs)
@@ -290,10 +294,10 @@ class P23Facade(
             "InspectPortfolio" -> portfolio()
             "InspectLearningHistory" -> mapOf("summary" to toolBackend.learningSummary())
             in MarketReadTools.names -> MarketReadTools(chartSeries() ?: error("No active chart series is available."), nowMs(),
-                toolBackend.developmentLimit, toolBackend.levelForecast, toolBackend.positions, toolBackend.trials()).run(call)
+                toolBackend.developmentLimit, toolBackend.levelForecast, toolBackend.positions, toolBackend.trials(), artifacts::formula).run(call)
             "EvaluateHypothesis" -> evaluateHypothesis(call.input.getValue("hypothesisId"))
             "CompareTemplates" -> compareTemplates(call.input.getValue("symbol"), call.input.getValue("timeframe"))
-            "FindFactors" -> MarketReadTools.findFactors(call.input)
+            "FindFactors" -> MarketReadTools.findFactors(call.input, artifacts.all())
             "SearchKnowledge" -> searchKnowledge(call.input)
             "RequestPaperEntry" -> {
                 val symbol = call.input["symbol"] ?: error("symbol is required")
@@ -361,10 +365,15 @@ class P23Facade(
                 "simulatedOnly" to "true",
                 "note" to "Pending simulated entries are cancelled by the existing PaperTradingEngine; no real order path exists.",
             )
-            "ProposeChartLayer" -> {
-                val layer = "${call.input["layerType"]} · ${call.input["rationale"]}"
-                toolBackend.proposedLayers.add(layer)
-                mapOf("status" to "PROPOSAL_ONLY", "proposal" to layer, "applied" to "false")
+            "DrawOnChart" -> com.fot.core.p23.agent.ChartDrawingTools(chartSeries() ?: error("No active chart series is available."), toolBackend.drawings ?: error("No chart takes drawings here."), nowMs()).run {
+                call.input["symbol"]?.let { if (!it.equals(chartSeries()?.symbol, true)) error("The visible chart shows ${chartSeries()?.symbol}, not $it.") }
+                draw(call.input)
+            }
+            "RemoveDrawing" -> com.fot.core.p23.agent.ChartDrawingTools.remove(toolBackend.drawings ?: error("No chart takes drawings here."), call.input.getValue("id"))
+            "SaveFormula" -> when (val r = (ToolExecutionScope.current() ?: error("Storing needs an active tool execution scope.")).mutate { artifacts.saveFormula(call.input.getValue("name"), call.input.getValue("formula"), call.input.getValue("purpose"), call.requestedBy.ifEmpty { "owner" }) }) {
+                is com.fot.core.p23.agent.factory.ArtifactResult.Refused -> error(r.reason)
+                is com.fot.core.p23.agent.factory.ArtifactResult.Stored -> mapOf("status" to if (r.known) "KNOWN" else "STORED", "id" to r.artifact.id, "formula" to r.artifact.formula, "needs" to r.artifact.needs.joinToString(),
+                    "checks" to r.artifact.checks.joinToString("; "), "note" to "Use it as ${r.artifact.id}. Being stored says nothing about its value; StudyFormula measures that.")
             }
             "ProposeTemplateDraft" -> {
                 val draft = "${call.input["baseTemplateId"].orEmpty()} · ${call.input["rationale"]}"
@@ -617,7 +626,7 @@ class P23Facade(
     val executorConnectedTools: Set<String> = setOf(
         "GetMarketSnapshot", "GetHistoricalCandles", "InspectSpread", "GetOrderBook", "InspectRiskPolicy",
         "InspectPaperPosition", "InspectLearningHistory", "GetAvailableIndicators", "FindFactors", "SearchKnowledge", "InspectPortfolio", "InspectOrderFlow",
-        "RequestPaperEntry", "RequestPaperExit", "RequestPaperCancellation", "ProposeChartLayer", "ProposeTemplateDraft",
+        "RequestPaperEntry", "RequestPaperExit", "RequestPaperCancellation", "DrawOnChart", "RemoveDrawing", "SaveFormula", "ProposeTemplateDraft",
     ) + MarketReadTools.names
 
     /** Truthful V4 tool capability report. Tools whose data source is unconfigured are not labelled AVAILABLE. */
@@ -625,6 +634,7 @@ class P23Facade(
         executorConnected = executorConnectedTools,
         overrides = (if (toolBackend.orderBook == null) listOf("InspectSpread", "GetOrderBook") else emptyList())
             .plus(if (toolBackend.tradeFlow == null) listOf("InspectOrderFlow") else emptyList())
+            .plus(if (toolBackend.drawings == null) listOf("DrawOnChart", "RemoveDrawing") else emptyList())
             .associateWith { com.fot.core.p23.agent.ToolCapabilityState.NOT_CONFIGURED },
         overrideDetails = mapOf("InspectSpread" to NO_BOOK, "GetOrderBook" to NO_BOOK),
     )

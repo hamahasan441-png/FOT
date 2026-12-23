@@ -67,7 +67,7 @@ enum class RequestState { SENT, ANSWERED, UNREADABLE, FAILED, LOST }
 data class AgentRequest(val number: Int, val id: String, val purpose: String, val state: RequestState, val reservedUsd: String = "0", val detail: String = "", /** The request brought a result, a plan or an answer. */ val gained: Boolean = false)
 
 @Serializable
-enum class NoteKind { OWNER, CHECK, REFUSED }
+enum class NoteKind { OWNER, CHECK, REFUSED, STORED }
 
 /** Something that the next request must know: a word of the owner, a failed check, or a call that was not run. */
 @Serializable

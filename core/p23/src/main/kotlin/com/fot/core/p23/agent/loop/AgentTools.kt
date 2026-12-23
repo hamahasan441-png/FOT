@@ -12,6 +12,9 @@ import com.fot.core.p23.agent.ToolExecutionContext
 import com.fot.core.p23.agent.ToolInputField
 import com.fot.core.p23.agent.ToolPermission
 import com.fot.core.p23.agent.ToolResult
+import com.fot.core.p23.agent.factory.Artifact
+import com.fot.core.p23.agent.factory.ArtifactResult
+import com.fot.core.p23.agent.factory.ArtifactStep
 import com.fot.core.p23.agent.hasTradedVolume
 import com.fot.core.strategy.catalog.StrategyCatalog
 import java.math.BigDecimal
@@ -35,6 +38,10 @@ interface AgentTools {
     fun world(): List<WorldFact>
     fun specs(): List<AgentToolSpec>
     fun run(tool: String, args: Map<String, String>, cancellation: ToolCancellation): ToolRun
+    /** Lists of steps that are stored on this phone. */
+    fun workflows(): List<Artifact> = emptyList()
+    /** Stores calls that really ran as a list of steps. Null when nothing is stored here. */
+    fun keep(name: String, purpose: String, steps: List<ArtifactStep>, model: String, taskId: String): ArtifactResult? = null
 }
 
 /**
@@ -100,12 +107,16 @@ class FotAgentTools(
             put("slippagePct", maxOf(costs?.slippagePct ?: 0.0, MIN_SLIPPAGE).toString())
             costs?.commissionPct?.takeIf { it > 0.0 }?.let { put("commissionPct", it.toString()) }
         }.filterKeys { it in names }
-        val result = facade.invokeTool(AgentToolCall(tool, skill.id, filled, requestedAtMs = nowMs()), ToolExecutionContext(skill.permissions - ToolPermission.PAPER_REQUEST, nowMs = nowMs(), cancellation = cancellation, series = series))
+        val result = facade.invokeTool(AgentToolCall(tool, skill.id, filled, requestedAtMs = nowMs(), requestedBy = "Master AI"), ToolExecutionContext(skill.permissions - ToolPermission.PAPER_REQUEST, nowMs = nowMs(), cancellation = cancellation, series = series))
         return when (result) {
             is ToolResult.Success -> ToolRun(true, text(tool, result.output), skill.id, result.auditId)
             is ToolResult.Failure -> ToolRun(false, "${result.code}: ${tidy(result.message)}", skill.id, result.auditId)
         }
     }
+
+    override fun workflows(): List<Artifact> = facade.artifacts.workflows()
+    override fun keep(name: String, purpose: String, steps: List<ArtifactStep>, model: String, taskId: String): ArtifactResult =
+        facade.artifacts.saveWorkflow(name, steps, purpose, model, taskId)
 
     private fun text(tool: String, output: Map<String, String>): String {
         // Imported knowledge and notes of the owner stay on the phone. The search says which of its results may leave.
@@ -119,7 +130,7 @@ class FotAgentTools(
         /** They show the account or the notes of the owner. */
         val PRIVATE = setOf("InspectPaperPosition", "InspectPortfolio", "InspectLearningHistory")
         /** They act on nothing yet, need a computer, or test something without counting it. */
-        val WITHHELD = setOf("RunVectorBTResearch", "EvaluateHypothesis", "ProposeChartLayer", "ProposeTemplateDraft")
+        val WITHHELD = setOf("RunVectorBTResearch", "EvaluateHypothesis", "ProposeTemplateDraft")
         const val MIN_SLIPPAGE = 0.01
         const val FORMULA = "Formula language: fields open high low close volume vwap bought; + - * / < <=, abs sign log max min pow if(c,x,y); over n bars: delay delta mean sum decay slope rsqr std skew ts_max ts_min ts_argmax ts_argmin ts_rank (x,n), corr cov (x,y,n). At most 120 bars back."
         private val TIME = Regex("\\b1[0-9]{12}\\b")

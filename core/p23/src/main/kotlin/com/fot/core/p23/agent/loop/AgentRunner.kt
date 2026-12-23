@@ -1,6 +1,8 @@
 package com.fot.core.p23.agent.loop
 
 import com.fot.core.p23.agent.ToolCancellation
+import com.fot.core.p23.agent.factory.ArtifactResult
+import com.fot.core.p23.agent.factory.ArtifactStep
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -84,7 +86,7 @@ class AgentRunner(
         val offered = tools.specs()
         // One request is kept for the independent check of the answer.
         val mustFinish = task.requestsLeft <= 2 || task.callsLeft <= 0 || idle == MAX_IDLE - 1
-        val prompt = AgentPrompts.next(task, tools.world(), offered, mustFinish)
+        val prompt = AgentPrompts.next(task, tools.world(), offered, mustFinish, tools.workflows())
         val calls = ask("next step", prompt) ?: return
         val allowed = prompt.tools.associateBy { it.name }
         var gained = false
@@ -114,6 +116,13 @@ class AgentRunner(
                     else if (found.any { it !in task.found }) { task = task.copy(found = task.found - found.toSet() + found); gained = true }
                 }
                 AgentPrompts.READ -> args.text("id").let { id -> if (task.evidence.any { it.id == id }) reads += id else note(NoteKind.REFUSED, "There is no evidence $id.") }
+                AgentPrompts.KEEP -> if (keepSteps(args)) gained = true
+                AgentPrompts.REPEAT -> {
+                    val steps = args.text("id").let { id -> tools.workflows().firstOrNull { it.id == id || it.name == id } }?.steps
+                    if (steps == null) note(NoteKind.REFUSED, "There are no stored steps ${args.text("id").take(60)}.")
+                    // Every step is an own call with own evidence, inside the same limits.
+                    else for (s in steps) { checkpoint(); if (runTool(s.tool, s.args)) gained = true }
+                }
                 else -> if (runTool(spec, args)) gained = true
             }
         }
@@ -148,20 +157,35 @@ class AgentRunner(
     /** True when the call ran and brought a new result. */
     private fun runTool(spec: AgentToolSpec, raw: JsonObject): Boolean {
         val args = try { AgentWire.arguments(spec, raw) } catch (e: IllegalArgumentException) { note(NoteKind.REFUSED, e.message.orEmpty()); return false }
-        if (task.callsLeft <= 0) { note(NoteKind.REFUSED, "${spec.name}: no tool call is left."); return false }
-        val key = AgentEvidence.key(spec.name, args)
+        return runTool(spec.name, args)
+    }
+
+    private fun runTool(tool: String, args: Map<String, String>): Boolean {
+        if (task.callsLeft <= 0) { note(NoteKind.REFUSED, "$tool: no tool call is left."); return false }
+        val key = AgentEvidence.key(tool, args)
         val same = task.evidence.filter { it.key == key && it.state != EvidenceState.INTERRUPTED }
         // A live reading can change; everything else gives the same result on the same bars.
-        if (same.size >= if (spec.name in LIVE) MAX_LIVE else 1) { note(NoteKind.REFUSED, "$key already has the result ${same.last().id}."); return false }
-        val started = AgentEvidence("E${task.evidence.size + 1}", spec.name, args, "", EvidenceState.STARTED, request = task.requests.size, startedMs = nowMs())
+        if (same.size >= if (tool in LIVE) MAX_LIVE else 1) { note(NoteKind.REFUSED, "$key already has the result ${same.last().id}."); return false }
+        val started = AgentEvidence("E${task.evidence.size + 1}", tool, args, "", EvidenceState.STARTED, request = task.requests.size, startedMs = nowMs())
         keep(task.copy(evidence = task.evidence + started))
         val cancellation = ToolCancellation()
         running = cancellation
         if (cancelled.get()) cancellation.cancel()
-        val run = try { tools.run(spec.name, args, cancellation) } finally { running = null }
+        val run = try { tools.run(tool, args, cancellation) } finally { running = null }
         val done = started.copy(specialist = run.specialist, state = if (run.ok) EvidenceState.OK else EvidenceState.FAILED, output = AgentPrompts.cut(run.output, MAX_OUTPUT), auditId = run.auditId, endedMs = nowMs())
         keep(task.copy(evidence = task.evidence.dropLast(1) + done))
         return run.ok
+    }
+
+    /** Stores what ran. Drawings and storing itself are no steps, and calls that failed are left out by the check of the IDs. */
+    private fun keepSteps(args: JsonObject): Boolean {
+        val ids = args.list("evidence")
+        val calls = ids.map { id -> task.evidence.firstOrNull { it.id == id && it.state == EvidenceState.OK } ?: run { note(NoteKind.REFUSED, "${id.take(8)} is no call that ran."); return false } }
+        return when (val r = tools.keep(args.text("name"), args.text("purpose"), calls.map { ArtifactStep(it.tool, it.args) }, task.model, task.id)) {
+            is ArtifactResult.Stored -> { note(NoteKind.STORED, "The steps are stored as ${r.artifact.id}."); !r.known }
+            is ArtifactResult.Refused -> { note(NoteKind.REFUSED, r.reason); false }
+            null -> { note(NoteKind.REFUSED, "Steps cannot be stored here."); false }
+        }
     }
 
     /** Checks the answer without a model, then with an independent request. True when the task ends or the answer was checked. */

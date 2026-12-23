@@ -36,6 +36,9 @@ import com.fot.core.model.Timeframe
 import com.fot.core.p23.marketdata.catalog.DatasetVolumeSemantics
 import com.fot.core.p23.marketdata.live.BinanceSpotProvider
 import com.fot.core.p23.marketdata.positions.PositionAnswer
+import com.fot.core.p23.agent.factory.Artifact
+import com.fot.core.p23.agent.factory.ArtifactKind
+import com.fot.core.p23.agent.factory.ArtifactState
 import com.fot.core.p23.common.Hashing
 import com.fot.core.p23.quant.level.LevelStudy
 import com.fot.core.p23.quant.pattern.Likeness
@@ -76,6 +79,8 @@ internal class MarketReadTools(
     private val positions: (String, Long?) -> PositionAnswer = { _, _ -> PositionAnswer.None("No positions report is connected.") },
     /** Counts everything that a research tool tries; null when the session stores nothing. */
     private val trials: TrialRegistry? = null,
+    /** A formula that was stored on this phone, by its name. */
+    private val stored: (String) -> FactorExpression? = { null },
 ) {
     companion object {
         val names = setOf(
@@ -85,11 +90,12 @@ internal class MarketReadTools(
         )
         const val SCORE_BARS = 60
 
-        fun findFactors(input: Map<String, String>): Map<String, String> {
+        fun findFactors(input: Map<String, String>, stored: List<Artifact> = emptyList()): Map<String, String> {
             val words = input["query"].orEmpty().lowercase().split(' ').filter { it.isNotBlank() }
             val limit = input["limit"]?.toInt() ?: 20
             val found = FactorLibrary.all().filter { f -> words.all { it in f.id || it in f.expression.text } }
-            return mapOf("matches" to found.size.toString(), "librarySize" to FactorLibrary.all().size.toString(),
+            val own = stored.filter { a -> a.kind == ArtifactKind.FORMULA && a.state == ArtifactState.READY && words.all { it in a.id || it in a.formula || it in a.purpose.lowercase() } }.take(limit)
+            return (if (own.isEmpty()) emptyMap() else mapOf("storedHere" to own.joinToString("\n") { "${it.id} = ${it.formula} (${it.purpose})" })) + mapOf("matches" to found.size.toString(), "librarySize" to FactorLibrary.all().size.toString(),
                 "factors" to found.take(limit).joinToString("\n") { "${it.id} = ${it.expression.text}" })
         }
     }
@@ -239,7 +245,7 @@ internal class MarketReadTools(
 
     /** A formula that the chart can compute. */
     private fun readable(formula: String): FactorExpression {
-        val expression = FactorLibrary.find(formula)?.expression ?: FactorExpression.parse(formula)
+        val expression = FactorLibrary.find(formula)?.expression ?: stored(formula.trim()) ?: FactorExpression.parse(formula)
         if (expression.crossSectional) error("The formula compares several instruments. The chart shows one.")
         expression.missing(series.formulaFields)?.let { error("The formula needs $it, which this series does not have.") }
         return expression
@@ -270,7 +276,7 @@ internal class MarketReadTools(
         val mean = recent.average()
         val deviation = sqrt(recent.sumOf { (it - mean) * (it - mean) } / (recent.size - 1).coerceAtLeast(1))
         val score = ((last - mean) / deviation).takeIf { recent.size == SCORE_BARS && it.isFinite() }
-        return span(bars) + mapOf("factor" to (FactorLibrary.find(formula)?.id ?: "formula"), "formula" to expression.text,
+        return span(bars) + mapOf("factor" to (FactorLibrary.find(formula)?.id ?: formula.takeIf { stored(it) != null } ?: "formula"), "formula" to expression.text,
             "lastValue" to if (last.isFinite()) last.toString() else "undefined",
             "scoreOver${SCORE_BARS}Bars" to (score?.toString() ?: "undefined"),
             "undefinedBars" to values.count { !it.isFinite() }.toString(),
