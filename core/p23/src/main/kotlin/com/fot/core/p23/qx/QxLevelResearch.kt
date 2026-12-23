@@ -43,7 +43,7 @@ class QxLevelResearch(
             is LevelStudyOutcome.Unavailable -> return Result.Unavailable(outcome.reason)
             is LevelStudyOutcome.Done -> outcome.result
         }
-        val count = trials?.recordAll(QxRecipeCompiler.strategyId(FAMILY), QxResearchBridge.hypothesisId(datasetId, FAMILY), study.tried)
+        val count = trials?.recordAll(QxRecipeCompiler.strategyId(FAMILY), QxResearchBridge.hypothesisId(datasetId, FAMILY), study.tried, QxResearchBridge.market(series))
         return Result.Done(series, study, count)
     }
 

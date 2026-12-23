@@ -83,6 +83,10 @@ class QxResearchBridge(private val resolver: DatasetSourceResolver) {
         /** Together with the strategy ID this names the family whose trials are counted. */
         fun hypothesisId(datasetId: String, family: QxRecipeFamily): String =
             "qx-ai-" + com.fot.core.p23.common.Hashing.sha256(datasetId + "|" + family.name).take(16)
+
+        /** The prices that a search on [series] reads. */
+        internal fun market(series: com.fot.core.autonomous.execution.MarketSeries) =
+            com.fot.core.autonomous.stats.TrialMarket(series.symbol, series.timeframe.label, series.candles.first().openTimeEpochMs, series.candles.last().openTimeEpochMs)
     }
 
     fun prepare(request: QxResearchRequest): QxResearchPreparation {

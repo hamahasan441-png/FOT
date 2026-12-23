@@ -71,7 +71,7 @@ class FactorMarketUiTest {
         c.selectDestination(QuantDestination.DISCOVERY)
         rule.setContent { QuantOsScreen(controller = c) }
         rule.waitForIdle()
-        runAndWaitFor("Trials counted for this dataset")
+        runAndWaitFor("Trials counted on these prices")
         rule.onAllNodes(hasText("on LONG0", substring = true) and hasClickAction()).onFirst().performSemanticsAction(SemanticsActions.OnClick)
         rule.waitForIdle()
         rule.onNode(hasText("compared signals", substring = true)).assertExists()

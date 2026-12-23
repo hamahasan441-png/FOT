@@ -1,6 +1,7 @@
 package com.fot.core.p23.qx
 
 import com.fot.core.autonomous.stats.TrialCount
+import com.fot.core.autonomous.stats.TrialMarket
 import com.fot.core.autonomous.stats.TrialRegistry
 import com.fot.core.indicators.factor.FactorLibrary
 import com.fot.core.model.AssetClass
@@ -46,7 +47,8 @@ class QxFactorComparison(
         val screen = CrossSectionalStudy.screen(market, cancelled = cancelled, progress = progress)
         // Nobody sees the scores of a stopped comparison, so they cannot influence a choice.
         val count = if (screen.cancelled) null else trials?.recordAll(QxRecipeCompiler.strategyId(FAMILY),
-            QxResearchBridge.hypothesisId(datasetId, FAMILY), screen.tried)
+            QxResearchBridge.hypothesisId(datasetId, FAMILY), screen.tried,
+            TrialMarket(market.panel.instruments.first(), Timeframe.entries.first { it.minutes * 60_000L == market.barMs }.label, market.openTimes.first(), market.openTimes.last()))
         return Result.Done(market, screen, count)
     }
 

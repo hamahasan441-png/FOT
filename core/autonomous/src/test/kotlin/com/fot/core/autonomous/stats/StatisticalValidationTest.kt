@@ -316,6 +316,37 @@ class StatisticalValidationTest {
         assertEquals(StatOutcome.INCONCLUSIVE, DeflatedSharpe.evaluate(gaussian(2, 100, 0.2), failed.trials.coerceAtLeast(1), trialCountVerified = failed.verified).verdict.outcome)
     }
 
+    @Test
+    fun aNewFileWithTheSamePricesDoesNotStartAtZero() {
+        val file = java.io.File(tmp.root, "markets.jsonl")
+        // As an older version wrote it, without prices.
+        file.writeText("{\"schemaVersion\":1,\"format\":\"fot-trial-registry\"}\n{\"family\":\"factor#file-1\",\"configurationHash\":\"old\",\"recordedAtMs\":1}\n")
+        val registry = TrialRegistry(file) { 1L }
+        val year = TrialMarket("COIN", "5m", 0, 1_000)
+        assertEquals(3, registry.recordAll("factor", "file-1", listOf("a", "b"), year).trials)
+        assertEquals("one more month", 3, registry.recordAll("factor", "file-2", listOf("a", "c"), year.copy(toMs = 1_100)).trials)
+        assertEquals("the first file sees them too", 4, registry.count("factor", "file-1", year).trials)
+        assertEquals("later prices only", 1, registry.recordAll("factor", "file-3", listOf("a"), year.copy(fromMs = 1_101, toMs = 2_000)).trials)
+        assertEquals("another instrument", 1, registry.recordAll("factor", "file-4", listOf("a"), year.copy(instrument = "GOLD")).trials)
+        assertEquals("another timeframe", 1, registry.recordAll("factor", "file-5", listOf("a"), year.copy(timeframe = "1H")).trials)
+        assertEquals("another strategy family", 1, registry.recordAll("level", "file-1", listOf("a"), year).trials)
+
+        // The entry of the older version gets its prices when the same configuration is tried again.
+        registry.recordAll("factor", "file-1", listOf("old"), year)
+        assertEquals(4, registry.count("factor", "file-2", year).trials)
+    }
+
+    @Test
+    fun theCountOfAPlanStaysAsItWasAtItsFirstTest() {
+        val registry = TrialRegistry(java.io.File(tmp.root, "plans.jsonl")) { 1L }
+        registry.recordAll("factor", "file", listOf("a", "b", "c"))
+        assertEquals("known configurations are not counted twice", 3, registry.recordAll("factor", "file", listOf("a", "b"), plan = "p1").trials)
+        registry.recordAll("factor", "file", listOf("d", "e"))
+        assertEquals(3, registry.recordAll("factor", "file", listOf("a", "b"), plan = "p1").trials)
+        assertEquals("a new plan counts everything before it", 5, registry.recordAll("factor", "file", listOf("a", "b"), plan = "p2").trials)
+        assertEquals(5, registry.count("factor", "file").trials)
+    }
+
     // ------------------------------------------------------------------ performance (opt-in, JVM)
 
     @Test

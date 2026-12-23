@@ -4,6 +4,7 @@ import com.fot.core.autonomous.execution.DatasetSource
 import com.fot.core.autonomous.execution.DatasetSourceResolver
 import com.fot.core.autonomous.execution.ExecutionCosts
 import com.fot.core.autonomous.research.ImmutableExperimentStore
+import com.fot.core.autonomous.stats.TrialRegistry
 import com.fot.core.model.AssetClass
 import com.fot.core.model.Timeframe
 import com.fot.core.p23.agent.ResearchMemoryStore
@@ -101,6 +102,19 @@ class QxValidationDesignTest {
         val resumed = b.run(prepared, p)
         assertEquals(ProtocolRunStatus.COMPLETE, resumed.status)
         assertEquals(b.run(prepared, lab.protocol()).steps.map { it.recordHash }, resumed.steps.map { it.recordHash })
+    }
+
+    @Test fun aLaterSearchDoesNotChangeTheRecordOfATestedPlan() {
+        val lab = Lab(6_000, pull = 0.003, seed = 2)
+        val trials = TrialRegistry(java.io.File(tmp.root, "trials.jsonl")) { start }
+        val p = ResearchProtocol(ImmutableExperimentStore(null), ResearchMemoryStore(null) { start }, ProtocolRunStore(), lab.catalog, trials = trials)
+        val first = lab.bridge.run(lab.prepared, p)
+        val spec = lab.prepared.spec
+        val before = trials.count(spec.strategy.id, spec.hypothesis.id).trials
+        assertEquals(before + 2, trials.recordAll(spec.strategy.id, spec.hypothesis.id, listOf("x", "y")).trials)
+        val again = lab.bridge.run(lab.prepared, p)
+        assertEquals(again.stopReasons.joinToString(), ProtocolRunStatus.COMPLETE, again.status)
+        assertEquals(first.steps.map { it.recordHash }, again.steps.map { it.recordHash })
     }
 
     /**

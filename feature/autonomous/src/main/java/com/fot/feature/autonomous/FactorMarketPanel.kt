@@ -92,7 +92,7 @@ internal fun FactorMarketPanel(
             FotKeyValueRow("Bars", market.panel.size.toString())
             FotKeyValueRow("Different signals tried", screen.signalsTried.toString())
             s.result.trials?.let {
-                FotKeyValueRow("Trials counted for this dataset", if (it.verified) it.trials.toString() else "Not saved", mono = false)
+                FotKeyValueRow("Trials counted on these prices", if (it.verified) it.trials.toString() else "Not saved", mono = false)
                 if (!it.verified) FotNotice("The trial count could not be saved. A later test will be inconclusive.", tone = colors.warning)
             }
             FotKeyValueRow("Passed both parts", screen.scores.count { it.holds }.toString())

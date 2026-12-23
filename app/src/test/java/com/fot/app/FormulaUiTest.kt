@@ -101,6 +101,10 @@ class FormulaUiTest {
         rule.waitForIdle()
         assertEquals(0, rule.onAllNodesWithTag("specialist_B30").fetchSemanticsNodes().size)
         rule.onNodeWithTag("specialist_B13").assertExists()
-        assertTrue(texts("Needs single trades with their side.") > 0)
+        assertTrue(texts("Live crypto markets only.") > 0)
+        click("specialists_market")
+        rule.waitForIdle()
+        rule.onNodeWithTag("specialist_B10").assertExists()
+        assertEquals(1, texts("Needs a news source."))
     }
 }

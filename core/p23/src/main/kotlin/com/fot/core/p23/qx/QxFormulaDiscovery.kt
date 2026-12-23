@@ -75,7 +75,8 @@ class QxFormulaDiscovery(
             ?: return Result.Unavailable("The formula search needs at least ${TimingStudy.MIN_BARS} bars. The dataset has ${bars.series.candles.size} that may be read.")
         val found = search(bars, study)
         // Nobody sees the scores of a stopped search, so they cannot influence a choice.
-        val count = if (found.cancelled || found.tried.isEmpty()) null else trials?.recordAll(QxRecipeCompiler.strategyId(FAMILY), QxResearchBridge.hypothesisId(datasetId, FAMILY), found.tried)
+        val count = if (found.cancelled || found.tried.isEmpty()) null else trials?.recordAll(QxRecipeCompiler.strategyId(FAMILY), QxResearchBridge.hypothesisId(datasetId, FAMILY),
+            found.tried, QxResearchBridge.market(bars.series))
         return Result.Done(bars.series, study.samples, found, count)
     }
 

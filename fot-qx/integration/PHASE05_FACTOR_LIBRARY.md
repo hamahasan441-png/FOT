@@ -99,8 +99,6 @@ reversed.
 
 ## Not done
 
-- The trial count belongs to one dataset ID. A new import of the same instrument starts at zero.
 - Cross-sectional strategies. A strategy still trades one instrument.
-- A trial count kept across runs.
 - Sector, benchmark and fundamentals inputs.
 - A check on a real phone or with live data.

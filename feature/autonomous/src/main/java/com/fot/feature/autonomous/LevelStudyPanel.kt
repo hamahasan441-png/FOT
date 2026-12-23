@@ -76,7 +76,7 @@ internal fun LevelStudyPanel(datasetId: String?, onTest: (QxFactorTest) -> Unit,
             FotKeyValueRow("Costs need", "${QxLevelResearch.percent(s.costShare)} more reversals than chance", mono = false)
             FotKeyValueRow("Hypotheses tried", s.tried.size.toString())
             r.trials?.let {
-                FotKeyValueRow("Trials counted for this dataset", if (it.verified) it.trials.toString() else "Not saved", mono = false)
+                FotKeyValueRow("Trials counted on these prices", if (it.verified) it.trials.toString() else "Not saved", mono = false)
                 if (!it.verified) FotNotice("The trial count could not be saved. A later test will be inconclusive.", tone = colors.warning)
             }
             if (s.held.isEmpty()) FotNotice("No feature explained the outcome in both parts of the data.", tone = colors.info)

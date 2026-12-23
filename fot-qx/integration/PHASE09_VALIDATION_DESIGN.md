@@ -52,6 +52,21 @@ same time. It has not been timed on a phone.
 The check for look-ahead now runs once per rule on nine bars of the whole series, also in release
 builds. Before, a release build could not check it, and the result stayed INCONCLUSIVE.
 
+## What counts as a trial
+
+The deflated Sharpe ratio needs the number of configurations that were tried on the same prices.
+
+- Before, the count belonged to one imported file. A file with one more month is another dataset, so its count
+  started at zero and the test became easier. Now an entry of the registry also states the instrument, the
+  timeframe and the first and last bar. The count holds everything that the same strategy family tried on bars
+  that overlap, whatever file they came from. A deleted dataset keeps its trials.
+- Before, a repeated test of a finished plan ended as `ABORTED` with `RESUME_MISMATCH` when another search had
+  added trials in between, and the stored run lost its status. Now the count of a plan stops at its first test,
+  so the repeated test writes the same record.
+- Registry files of older versions are read as before. Their entries have no prices, so they count only for
+  their own dataset until the same configuration is tried there again.
+- Each strategy family still has its own count. Another instrument or timeframe starts at zero.
+
 ## Limits
 
 - A final holdout is not part of the protocol. The reserved bars stay unread.

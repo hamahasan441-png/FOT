@@ -57,6 +57,18 @@ class QxFormulaDiscoveryTest {
         assertEquals("a formula that could not run is no trial", 2, phone.trials.count(QxRecipeCompiler.strategyId(QxRecipeFamily.FACTOR_SCORE), QxResearchBridge.hypothesisId(id, QxRecipeFamily.FACTOR_SCORE)).trials)
     }
 
+    @Test fun aLongerFileOfTheSameMarketGoesOnWithTheCount() {
+        val phone = TestPhone(tmp.newFolder())
+        fun examine(id: String, formula: String) = (discovery(phone).examine(id, formula) as QxFormulaDiscovery.Result.Done).trials!!.trials
+        val old = phone.import(12_000, pull = 0.01, seed = 1)
+        assertEquals(1, examine(old, "close / mean(close, 40)"))
+        val longer = phone.import(12_300, pull = 0.01, seed = 1)
+        assertTrue(old != longer)
+        assertEquals(2, examine(longer, "close / mean(close, 20)"))
+        assertEquals("the same formula again is no new test", 2, examine(longer, "close / mean(close, 40)"))
+        assertEquals("another market", 1, examine(phone.import(12_000, pull = 0.01, seed = 1, name = "XAGUSD"), "close / mean(close, 40)"))
+    }
+
     @Test fun reservedBarsAreNotReadAndANegativeAnswerIsStored() {
         val phone = TestPhone(tmp.newFolder())
         val id = phone.import(12_000, pull = 0.0, seed = 4)

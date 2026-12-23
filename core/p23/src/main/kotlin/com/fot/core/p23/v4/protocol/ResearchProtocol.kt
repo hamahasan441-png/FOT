@@ -48,6 +48,7 @@ import com.fot.core.autonomous.stats.ParameterStabilitySurface
 import com.fot.core.autonomous.stats.StatOutcome
 import com.fot.core.autonomous.stats.StatPolicy
 import com.fot.core.autonomous.stats.StatVerdict
+import com.fot.core.autonomous.stats.TrialMarket
 import com.fot.core.autonomous.stats.TrialRegistry
 import com.fot.core.model.AssetClass
 import com.fot.core.p23.agent.ResearchMemoryCategory
@@ -484,7 +485,8 @@ class ResearchProtocol(
     private fun stepLeakage(c: Ctx): StepResult {
         val d = c.dataset!!
         c.lookAheadAtExecution?.let { return StepResult(ProtocolStepStatus.STOPPED, listOf("leakage"), emptyList(), "LEAKAGE_DETECTED: $it") }
-        val trialCount = trials?.let { reg -> c.spec.allVariants.map { v -> reg.record(c.spec.strategy.id, c.spec.hypothesis.id, Hashing.sha256(JSON.encodeToString(StrategyDefinition.serializer(), v.definition))) }.lastOrNull() }
+        val trialCount = trials?.recordAll(c.spec.strategy.id, c.spec.hypothesis.id, c.spec.allVariants.map { v -> Hashing.sha256(JSON.encodeToString(StrategyDefinition.serializer(), v.definition)) },
+            TrialMarket(d.series.symbol, d.series.timeframe.label, d.series.candles.first().openTimeEpochMs, d.series.candles.last().openTimeEpochMs), c.specHash)
         val fixed = c.spec.design >= 2
         val wfo = WalkForwardOptimizer.run(walkForwardRequest(c.spec, d, c.work).copy(
             familyTrialCount = trialCount?.trials ?: c.spec.allVariants.size.takeIf { fixed }, trialCountVerified = trialCount?.verified ?: true))

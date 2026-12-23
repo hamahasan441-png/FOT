@@ -38,6 +38,6 @@ of the market structure role, and the regime assessment receives the higher-time
 
 ## Not done
 
-- `GetOrderBook` and `InspectSpread` need a data source. `RunVectorBTResearch` needs an external worker.
+- `GetOrderBook` and `InspectSpread` answer for live crypto markets since `PHASE04_TRADES_AND_BOOK.md`. `RunVectorBTResearch` needs an external worker.
 - The cycle does not choose factors by itself. The two factor tools run when they are called.
 - An AI model cannot call tools directly. That boundary (`toolCallsAllowed = false`) is unchanged.

@@ -75,7 +75,7 @@ class LevelStudyUiTest {
     @Test
     fun theAnswerIsShownStoredAndOpensInTheTestForm() {
         val c = open(5_000)
-        runAndWaitFor("Trials counted for this dataset")
+        runAndWaitFor("Trials counted on these prices")
         rule.onNode(hasText("expected by chance", substring = true) and hasText("First part", substring = true)).assertExists()
         rule.onNodeWithTag("level_bin_0").assertExists()
         assertTrue(c.p23Facade.memoryStore.all().any { it.strategyVersion == "level:visit" })
