@@ -81,14 +81,3 @@ object Hashing {
 
     fun sha256Hex(bytes: ByteArray): String = sha256(bytes)
 }
-
-object CanonicalJson {
-    /** Stable key order for maps and no insignificant whitespace; used for hashes. */
-    fun encode(value: kotlinx.serialization.json.JsonElement): String = when (value) {
-        is kotlinx.serialization.json.JsonObject -> value.entries.sortedBy { it.key }.joinToString(prefix = "{", postfix = "}", separator = ",") { (k, v) ->
-            kotlinx.serialization.json.JsonPrimitive(k).toString() + ":" + encode(v)
-        }
-        is kotlinx.serialization.json.JsonArray -> value.joinToString(prefix = "[", postfix = "]", separator = ",") { encode(it) }
-        else -> value.toString()
-    }
-}

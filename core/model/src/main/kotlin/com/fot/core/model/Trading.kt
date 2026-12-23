@@ -162,12 +162,3 @@ data class StrategySummary(
     val note: String,
     val conflicted: Boolean = false,
 )
-
-@Serializable
-data class HypothesisRecord(
-    val id: String,
-    val instrumentSymbol: String,
-    val title: String,
-    val state: String,
-    val summary: String,
-)

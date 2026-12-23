@@ -68,8 +68,8 @@ data class AggressionSummary(
 )
 
 /**
- * State of an order-flow pattern hypothesis (sweep, wall, exhaustion). Not the research
- * hypothesis lifecycle: that is core:autonomous `HypothesisStatus` (renamed in V5 R01 to remove the name collision).
+ * State of an order-flow pattern hypothesis (sweep, wall, exhaustion). Not the result of a
+ * research hypothesis: that is core:autonomous `HypothesisVerdict`.
  */
 enum class FlowHypothesisStatus(val label: String) {
     HYPOTHESIS("Hypothesis - unconfirmed"),

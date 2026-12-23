@@ -160,8 +160,11 @@ def check_modules_and_ui() -> None:
     required_files = [
         "core/indicators/src/main/kotlin/com/fot/core/indicators/IndicatorRegistry.kt",
         "core/strategy/src/main/kotlin/com/fot/core/strategy/catalog/StrategyCatalog.kt",
-        "core/strategy/src/main/kotlin/com/fot/core/strategy/backtest/BacktestEngine.kt",
-        "core/strategy/src/main/kotlin/com/fot/core/strategy/walkforward/WalkForward.kt",
+        # The first backtest engine and walk-forward runner are gone. The screens run the shared engine through the adapter.
+        "core/strategy/src/main/kotlin/com/fot/core/strategy/backtest/BacktestReport.kt",
+        "core/strategy/src/main/kotlin/com/fot/core/strategy/walkforward/WalkForwardReport.kt",
+        "core/autonomous/src/main/kotlin/com/fot/core/autonomous/execution/SharedExecutionEngine.kt",
+        f"{TERMINAL_DIR}/SharedBacktestAdapter.kt",
         "core/marketdata/src/main/kotlin/com/fot/core/marketdata/MarketDataPipeline.kt",
         "core/marketdata/src/main/kotlin/com/fot/core/marketdata/MarketDataService.kt",
         "core/intelligence/src/main/kotlin/com/fot/core/intelligence/DeterministicEngine.kt",

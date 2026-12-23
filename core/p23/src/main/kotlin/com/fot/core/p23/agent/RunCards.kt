@@ -489,33 +489,3 @@ class ResearchMemoryStore(
     }
     val persistWarning: String? get() = lastPersistWarning
 }
-
-@Serializable
-data class RunCardLogFile(val cards: List<ResearchRunCard> = emptyList())
-
-class RunCardStore(private val file: File? = null, private val nowMs: () -> Long = { 0L }) {
-    private val store = file?.let { P23JsonStore(it, RunCardLogFile.serializer(), schemaVersion = 1, nowMs = nowMs) }
-    private val cards = ArrayList<ResearchRunCard>()
-    var lastLoadWarning: String? = null
-        private set
-
-    init {
-        when (val loaded = store?.load()) {
-            is StoreLoadResult.Loaded -> cards.addAll(loaded.value.cards.filter { RunCardBuilder.verify(it) })
-            is StoreLoadResult.Corrupt -> lastLoadWarning = "Run-card log corrupt: ${loaded.message}; quarantined at ${loaded.quarantineFile ?: "n/a"}."
-            else -> Unit
-        }
-    }
-
-    @Synchronized
-    fun append(card: ResearchRunCard): Boolean {
-        if (!RunCardBuilder.verify(card)) return false
-        cards.add(card)
-        val ok = store?.save(RunCardLogFile(cards.toList())) ?: true
-        if (!ok) cards.removeAt(cards.lastIndex)
-        return ok
-    }
-
-    @Synchronized
-    fun all(): List<ResearchRunCard> = cards.toList()
-}

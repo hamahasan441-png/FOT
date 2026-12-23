@@ -11,17 +11,6 @@ enum class ChartCapabilityState(val label: String) {
     UNAVAILABLE("Unavailable"),
 }
 
-data class ChartDrawing(
-    val id: String,
-    val label: String,
-    val kind: String,
-    val anchorTimeMs: Long,
-    val price: Double,
-    val locked: Boolean = false,
-    /** V5 C03: optional research link; the persisted form is [com.fot.core.charts.drawing.DrawingObject.evidenceRef]. */
-    val evidenceRef: com.fot.core.charts.drawing.EvidenceRef? = null,
-)
-
 /** The part of a series that a pane shows: [visibleCount] bars, then [space] empty places for what has not happened yet. */
 data class ChartViewport(
     val firstVisibleIndex: Int,
@@ -53,16 +42,6 @@ data class ChartCapability(
     val state: ChartCapabilityState,
     val note: String,
 )
-
-/**
- * Port for a future chart renderer (Phase 4+). It has no dependency on any chart SDK.
- * A renderer is selected only after the D13-05 decision is approved.
- */
-interface ChartRendererPort {
-    val rendererId: String
-    val decisionReference: String
-    fun supports(capabilityId: String): Boolean
-}
 
 object ChartCapabilities {
     /**

@@ -109,8 +109,7 @@ object SharedBacktestAdapter {
                 avgTradeR = avgR,
                 tradeCount = trades.size,
                 exposurePct = if (result.barsEvaluated > 0) result.barsInMarket.toDouble() / result.barsEvaluated * 100.0 else 0.0,
-                // Terminal/Strategy Builder labels sampleSize as bars. The legacy BacktestEngine used
-                // closed-trade count here; this adapter intentionally reports bars evaluated instead.
+                // The terminal and the Strategy Builder show this as bars. The closed trades are in tradeCount.
                 sampleSize = result.barsEvaluated,
             )
         } else null

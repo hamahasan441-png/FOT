@@ -46,9 +46,6 @@ import java.util.Locale
 import kotlin.math.abs
 
 @Serializable
-enum class HypothesisStatus { PROPOSED, QUEUED, RUNNING, COMPLETED, ACCEPTED, REJECTED, INCONCLUSIVE, ARCHIVED }
-
-@Serializable
 enum class HypothesisVerdict { ACCEPTED, REJECTED, INCONCLUSIVE }
 
 /** Immutable research question definition. Only results are stored separately. */
