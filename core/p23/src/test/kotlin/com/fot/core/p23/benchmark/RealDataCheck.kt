@@ -26,6 +26,8 @@ import com.fot.core.p23.marketdata.positions.CftcPositions
 import com.fot.core.p23.marketdata.positions.PositionAnswer
 import com.fot.core.p23.marketdata.positions.PositionMarket
 import com.fot.core.p23.quant.level.LevelStudy
+import com.fot.core.p23.quant.pattern.Likeness
+import com.fot.core.p23.quant.pattern.PatternStudy
 import com.fot.core.p23.quant.replay.TradeExecutionStudy
 import com.fot.core.strategy.catalog.StrategyCatalog
 import com.fot.core.p23.quant.level.LevelStudyOutcome
@@ -58,6 +60,7 @@ fun main(args: Array<String>) {
     if ("portfolio" in steps) return portfolio()
     if ("trades" in steps) return trades(value("symbols", "BTCUSDT,ETHUSDT,XRPUSDT,PAXGUSDT").split(','), Timeframe.valueOf(value("timeframe", "M5")))
     if ("ticks" in steps) return ticks(dir, transport, value("symbols", "BTCUSDT").split(','), java.time.LocalDate.parse(value("from", "2026-12-14")), value("days", "5").toInt())
+    if ("patterns" in steps) return patterns(value("symbols", "BTCUSDT,ETHUSDT,XRPUSDT,SOLUSDT,PAXGUSDT").split(','), listOf(Timeframe.H1, Timeframe.H4))
     if ("live" in steps) return live(value("symbols", "BTCUSDT").split(','), value("seconds", "150").toLong())
 
     val pooled = LinkedHashMap<String, ArrayList<LevelModelFamilies.Scores>>()
@@ -294,6 +297,39 @@ private fun live(symbols: List<String>, seconds: Long) {
     feed.stop()
     Thread.sleep(1_000)
     println("${requests - before} requests for the feed, $requests in all")
+}
+
+/** Whether shapes without a name, or times that look alike, told the next move of real prices. */
+private fun patterns(symbols: List<String>, timeframes: List<Timeframe>) {
+    val provider = BinanceSpotProvider(OkHttpDownloadTransport())
+    var tests = 0
+    var similar = 0
+    var shapes = 0
+    var held = 0
+    val delays = ArrayList<Int>()
+    val jobs = timeframes.flatMap { frame -> symbols.map { it to frame } }.map { (symbol, frame) ->
+        val instrument = (provider.lookup(symbol) as ProviderResult.Success).value
+        val step = frame.minutes * 60_000L
+        MarketSeries(symbol, frame, (provider.barsSince(instrument, frame, System.currentTimeMillis() - 9_990 * step, 10_000) as ProviderResult.Success).value.dropLast(1), volumeAvailable = true)
+    }
+    val lines = jobs.parallelStream().map { series ->
+        val clock = System.nanoTime()
+        val study = PatternStudy.of(series, true)
+        series to (if (study == null) emptyList() else listOf(16, 24, 48).flatMap { size -> Likeness.entries.map { study.run(size, it) } }) to seconds(clock)
+    }.toList()
+    for ((x, time) in lines) {
+        val (series, results) = x
+        println("\n## ${series.symbol} ${series.timeframe.label}: ${series.candles.size} bars, ${results.size} studies in $time")
+        for (r in results) {
+            tests++
+            if (r.similar?.holds(1) == true) similar++
+            shapes += r.shapes.size
+            held += r.shapes.count { it.holds(r.shapes.size) }
+            println("  ${r.size} bars ${r.likeness}: similar times ${r.similar?.let { "${f(it.first.mean)} then ${f(it.later.mean)}, chance ${f(it.shiftedP)}" } ?: "too few"}; ${r.shapes.size} shapes, held ${r.shapes.filter { it.holds(r.shapes.size) }.map { "${f(it.firstEdge)} then ${f(it.laterEdge)} (${it.laterCount}), chance ${f(it.shiftedP)}" }}; unusual ${r.strangeness?.let(::f)}")
+        }
+        results.firstOrNull()?.shifts?.let { s -> delays += s.map { it.knownAt - it.at }; println("  ${s.size} volatility changes, known after ${s.map { it.knownAt - it.at }} bars, size ${s.map { f(it.ratio) }}") }
+    }
+    println("\n$tests studies: similar times held $similar times, $held of $shapes shapes held. Chance alone gives at most about ${f(tests * 0.05)} of each, and the same shape counts for both comparisons. A volatility change was known after ${delays.sorted().let { if (it.isEmpty()) "-" else it[it.size / 2] }} bars in the middle.")
 }
 
 private fun f(x: Double) = "%.4f".format(Locale.ROOT, x)

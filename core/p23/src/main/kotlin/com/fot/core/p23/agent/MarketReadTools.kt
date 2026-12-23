@@ -1,5 +1,8 @@
 package com.fot.core.p23.agent
 
+import com.fot.core.autonomous.event.Assumptions
+import com.fot.core.autonomous.event.Fidelity
+import com.fot.core.autonomous.event.InstrumentSpec
 import com.fot.core.autonomous.execution.BacktestLabEngine
 import com.fot.core.autonomous.execution.BacktestLabRequest
 import com.fot.core.autonomous.execution.ExecutionConfig
@@ -33,7 +36,11 @@ import com.fot.core.model.Timeframe
 import com.fot.core.p23.marketdata.catalog.DatasetVolumeSemantics
 import com.fot.core.p23.marketdata.live.BinanceSpotProvider
 import com.fot.core.p23.marketdata.positions.PositionAnswer
+import com.fot.core.p23.common.Hashing
 import com.fot.core.p23.quant.level.LevelStudy
+import com.fot.core.p23.quant.pattern.Likeness
+import com.fot.core.p23.quant.pattern.PatternStudy
+import com.fot.core.p23.quant.replay.TradeExecutionStudy
 import com.fot.core.p23.quant.level.LevelStudyOutcome
 import com.fot.core.p23.qx.evolution.LevelAnswer
 import com.fot.core.p23.qx.QxFormulaDiscovery
@@ -52,6 +59,7 @@ import com.fot.core.p23.qx.QxReturnEvidence
 import com.fot.core.strategy.catalog.StrategyCatalog
 import com.fot.core.strategy.model.MarketDataNeed
 import com.fot.core.strategy.model.StrategyDefinition
+import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
 /**
@@ -73,7 +81,7 @@ internal class MarketReadTools(
         val names = setOf(
             "GetMarketStructure", "InspectLiquidity", "InspectVolatility", "CompareTimeframes", "CalculateIndicator",
             "CalculateFactor", "RunBacktest", "RunWalkForward", "RunReplay", "StudyPriceLevels", "ForecastLevel",
-            "StudyFormula", "SearchFormulas", "InspectPositioning",
+            "StudyFormula", "SearchFormulas", "InspectPositioning", "StudyPatterns", "SimulateExecution",
         )
         const val SCORE_BARS = 60
 
@@ -134,6 +142,8 @@ internal class MarketReadTools(
             "RunWalkForward" -> walkForward(strategy(input), costs(input))
             "RunReplay" -> replay(strategy(input), costs(input), input["bars"]?.toInt() ?: 500)
             "StudyPriceLevels" -> levels(costs(input))
+            "StudyPatterns" -> patterns(input["shapeBars"]?.toInt() ?: 24, Likeness.valueOf(input["compare"] ?: Likeness.SHAPE.name))
+            "SimulateExecution" -> execution(strategy(input), costs(input), input["delayMs"]?.toLong() ?: 250)
             "ForecastLevel" -> forecast()
             "InspectPositioning" -> positioning()
             "StudyFormula" -> formula { study ->
@@ -314,6 +324,47 @@ internal class MarketReadTools(
             "hypothesesTried" to study.tried.size.toString(), "heldFeatures" to study.held.joinToString(" ") { QxLevelResearch.line(it) }.ifBlank { "none" },
             "model" to QxLevelResearch.modelLine(study), "costsNeed" to "${QxLevelResearch.percent(study.costShare)} more reversals than chance",
             "note" to "Chance follows from the distance between the close and the level. This run is no backtest.")
+    }
+
+    private fun patterns(size: Int, likeness: Likeness): Map<String, String> {
+        val data = researchSeries(PatternStudy.MAX_BARS)
+        val study = PatternStudy.of(data, series.hasTradedVolume)
+            ?: return span(data.candles) + mapOf("status" to "INSUFFICIENT_DATA", "answer" to "The study needs ${TimingStudy.MIN_BARS} closed bars, and ${data.candles.size} may be read.")
+        val scope = ToolExecutionScope.current()
+        val r = study.run(size, likeness) { scope?.requireActive(); false }
+        // Whoever sees a pattern can build any strategy on it, so it counts for all families.
+        val count = counted(TrialRegistry.ANY, "patterns", r.tried.map { Hashing.sha256(it) }, data)
+        fun at(bar: Int) = (data.candles[bar].openTimeEpochMs + step).toString()
+        fun number(x: Double) = String.format(java.util.Locale.ROOT, "%+.3f", x)
+        val held = r.shapes.filter { it.holds(r.shapes.size) }
+        val similarHolds = r.similar?.holds(1) == true
+        return span(data.candles) + count + mapOf("status" to "OK",
+            "answer" to (if (similarHolds) "What came after similar earlier times told something about the next move in both parts of the history. " else "What came after similar earlier times told nothing reliable about the next move. ") +
+                (if (r.shapes.isEmpty()) "No shape of $size bars came back often enough." else "${r.shapes.size} shapes came back often. After ${if (held.isEmpty()) "none" else "${held.size}"} of them the price moved otherwise than usual in both parts and more than chance allows."),
+            "similarTimesTest" to (r.similar?.let { "correlation earlier part ${number(it.first.mean)}, later part ${number(it.later.mean)}, chance ${number(it.shiftedP)}; ${if (similarHolds) "HELD" else "NOT HELD"}" } ?: "too few comparisons"),
+            "similarToNow" to r.now.joinToString("\n") { "asOfMs=${at(it.at)} likeness ${number(it.likeness)} later move ${number(it.laterMove)} average ranges" }.ifBlank { "none" },
+            "shapes" to r.shapes.joinToString("\n") { x -> (if (x.holds(r.shapes.size)) "HELD: " else "NOT HELD: ") + "first seen like this asOfMs=${at(x.seenAt)}, earlier part ${x.firstCount} times edge ${number(x.firstEdge)}, later part ${x.laterCount} times edge ${number(x.laterEdge)}, chance ${number(x.shiftedP)}, last seen asOfMs=${x.lastAt?.let(::at) ?: "never"}" }.ifBlank { "none" },
+            "unusual" to (r.strangeness?.let { "${(it * 100).roundToInt()} percent of the last 1000 windows had a closer earlier match than the last one" } ?: "unknown"),
+            "volatilityChanges" to r.shifts.joinToString("\n") { "changedAtMs=${at(it.at)} firstKnownAtMs=${at(it.knownAt)} moves ${"%.2f".format(java.util.Locale.ROOT, it.ratio)} times as large" }.ifBlank { "none" },
+            "note" to "Moves are those of the next ${PatternStudy.HORIZON} bars, in average ranges, against the mean of all bars. No costs and no backtest. Between a change and the bar that first showed it nobody could know it.")
+    }
+
+    /** The same signals filled by both engines. The chart holds bars only, so the result says so and claims no order book. */
+    private fun execution(strategy: StrategyDefinition, costs: ExecutionCosts, delayMs: Long): Map<String, String> {
+        val data = researchSeries(5_000)
+        // The grid is the last written decimal of the prices, so every bar stays exact.
+        val digits = data.candles.maxOf { c -> maxOf(java.math.BigDecimal.valueOf(c.open).stripTrailingZeros().scale(), java.math.BigDecimal.valueOf(c.close).stripTrailingZeros().scale()) }.coerceIn(0, 8)
+        val spec = InstrumentSpec(data.symbol, java.math.BigDecimal.ONE.movePointLeft(digits), java.math.BigDecimal("0.00001"), costs.commissionPct, costs.commissionPct)
+        val scope = ToolExecutionScope.current()
+        val r = TradeExecutionStudy.run(strategy, data, spec, Assumptions(Fidelity.BARS, orderLatencyUs = delayMs * 1000, reportLatencyUs = delayMs * 1000, dataLatencyUs = delayMs * 1000, slippagePct = costs.slippagePct), costs) { scope?.requireActive(); false }
+        fun percent(x: Double) = String.format(java.util.Locale.ROOT, "%.3f", x)
+        fun gap(x: List<Double>) = if (x.isEmpty()) "no pair" else "${percent(x.average())} percent worse on average, ${x.size} pairs"
+        return span(data.candles) + countedStrategies(listOf(strategy), data) + mapOf("strategy" to "${strategy.id}@${strategy.version}", "status" to "OK", "delayMs" to delayMs.toString(), "fidelity" to r.run.assumptions.fidelity.text,
+            "candleTrades" to r.candle.size.toString(), "candleNetPct" to percent(r.candleNet / TradeExecutionStudy.EQUITY * 100),
+            "eventTrades" to r.event.size.toString(), "eventNetPct" to percent(r.eventNet / TradeExecutionStudy.EQUITY * 100),
+            "entries" to gap(r.entryGapPct), "exits" to gap(r.exitGapPct), "otherReasonForExit" to r.otherExits.toString(),
+            "barsWithUnknownOrder" to r.run.unclearBars.toString(), "slippagePct" to costs.slippagePct.toString(), "commissionPct" to costs.commissionPct.toString(),
+            "note" to "A simulation on bars. It shows how much the result depends on the filling of orders, not what an exchange would do. No order was sent.")
     }
 
     private fun forecast(): Map<String, String> {
