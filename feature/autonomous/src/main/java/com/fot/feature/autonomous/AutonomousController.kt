@@ -48,6 +48,7 @@ import com.fot.core.marketdata.ProviderResult
 import com.fot.core.marketdata.SeriesKey
 import com.fot.core.model.Candle
 import com.fot.core.model.InstrumentId
+import com.fot.core.model.Direction
 import com.fot.core.model.Timeframe
 import com.fot.core.autonomous.execution.RegimeClassifier
 import com.fot.core.p23.P23Facade
@@ -227,6 +228,9 @@ class AutonomousController(
     /** Positions of large traders. Off until the owner switches it on. */
     val positions: PositionsController = PositionsController(if (persist) File(dir, com.fot.core.p23.marketdata.positions.CftcPositions.FILE_NAME) else null, liveTransport, ::publish)
 
+    /** What the open paper positions, or the live markets, risk together. */
+    val portfolio: PortfolioController = PortfolioController({ live.settings.instruments }, ::openLivePositions, ::shownPastMs, live::dailyBars, ::publish)
+
     private val archiveDir = File(filesDir, "archive-download")
     private val importDir = File(filesDir, "dataset-import")
     private val archiveCancelled = java.util.concurrent.atomic.AtomicBoolean(false)
@@ -344,6 +348,7 @@ class AutonomousController(
         // Tools run on their own thread; this must not take the lock of the controller.
         facade.toolBackend.levelForecast = ::levelForecast
         facade.toolBackend.positions = positions::read
+        facade.toolBackend.portfolio = portfolio::read
         facade.toolBackend.developmentLimit = { id -> if (persist) qxPlanStore?.developmentLimit(id) else Long.MAX_VALUE }
         facade.toolBackend.paperPositionSummary = {
             paperEngine?.summary()?.let { s ->
@@ -1461,6 +1466,33 @@ class AutonomousController(
         paperArchiveStores.getOrPut(symbol + "|" + timeframeLabel) {
             PaperTradingStore(if (persist) paperArchiveFile(symbol, timeframeLabel) else null)
         }
+
+    /**
+     * Every open position on live candles: its signed amount as a share of the capital of the sessions that hold
+     * one. Every session counts as the same capital, because they can be in different currencies.
+     */
+    private fun openLivePositions(): Map<String, Double> {
+        val current = paperSession?.snapshot()
+        val open = live.settings.instruments.flatMap { market ->
+            Timeframe.entries.mapNotNull { t ->
+                current?.takeIf { it.symbol == market.symbol && it.timeframeLabel == t.label } ?: savedPaperSession(market.symbol, t.label)
+            }
+        }.filter { !it.dataIsSynthetic && it.position != null && it.account.equity > 0.0 }
+        return open.groupBy { it.symbol }.mapValues { (_, sessions) -> sessions.sumOf { (if (it.position!!.direction == Direction.SHORT) -1 else 1) * it.account.openExposure / it.account.equity } / open.size }.filterValues { it != 0.0 }
+    }
+
+    private fun savedPaperSession(symbol: String, timeframeLabel: String): PaperEngineSnapshot? {
+        val file = paperArchiveFile(symbol, timeframeLabel)
+        return if (persist && file.exists()) PaperTradingStore(file).load().snapshot?.takeIf { it.symbol == symbol && it.timeframeLabel == timeframeLabel } else null
+    }
+
+    /** End of the bars on the chart when it shows a replay or a dataset, or null when it shows the present. */
+    private fun shownPastMs(): Long? {
+        val replay = terminal.state.replayAsOfMs
+        if (replay == null && !terminal.isDataset()) return null
+        val series = activeSeries()
+        return series.candles.lastOrNull()?.let { it.openTimeEpochMs + series.timeframe.minutes * 60_000L } ?: replay
+    }
 
     private fun activeTemplateIdentity(): Pair<String, String> {
         val id = terminal.state.templateId

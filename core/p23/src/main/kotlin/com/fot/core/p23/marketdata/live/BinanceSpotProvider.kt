@@ -160,6 +160,16 @@ class BinanceSpotProvider(
         }
     }
 
+    /** The last [count] finished bars at [asOfMs], or now, oldest first. */
+    fun lastBars(instrument: Instrument, timeframe: Timeframe, count: Int, asOfMs: Long? = null): ProviderResult<List<Candle>> {
+        if (clockOffsetMs == null) (syncClock() as? ProviderResult.Failure)?.let { return it }
+        // One more, because the newest one can still be running.
+        return when (val got = bars(HistoryRequest(instrument, timeframe, limit = count + 1, asOfEpochMs = asOfMs))) {
+            is ProviderResult.Failure -> got
+            is ProviderResult.Success -> ProviderResult.Success(got.value.closed.takeLast(count))
+        }
+    }
+
     override fun loadHistory(request: HistoryRequest): ProviderResult<List<Candle>> = when (val got = bars(request)) {
         is ProviderResult.Failure -> got
         is ProviderResult.Success -> ProviderResult.Success(got.value.closed)

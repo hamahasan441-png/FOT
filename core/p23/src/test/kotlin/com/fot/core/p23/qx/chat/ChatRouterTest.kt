@@ -23,6 +23,9 @@ class ChatRouterTest {
         assertEquals(ChartTopic.POSITIONS, topic("What is the sentiment of XAUUSD?"))
         assertEquals(ChartTopic.POSITIONS, topic("سندوقی گەورە لە زێڕ چی دەکەن؟"))
         assertEquals(ChatIntent.Knowledge, route("What is known about sentiment?"))
+        listOf("Do my markets move together?", "How do BTCUSDT and ETHUSDT correlate?", "What is the risk of my portfolio?", "بازاڕەکانم پێکەوە دەجووڵێن؟", "مەترسی پۆرتفۆلیۆکەم چەندە؟")
+            .forEach { assertEquals(it, ChatIntent.Portfolio, route(it)) }
+        listOf("What is a portfolio?", "Explain correlation").forEach { assertEquals(it, ChatIntent.Knowledge, route(it)) }
         assertEquals(ChartTopic.DECISION, topic("Should I buy now?"))
         assertEquals(ChartTopic.DECISION, topic("ئێستا بکڕم؟"))
         assertEquals(ChartTopic.SUMMARY, topic("Analyse the chart"))

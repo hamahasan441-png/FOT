@@ -5,6 +5,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.fot.core.marketdata.ProviderResult
 import com.fot.core.model.Candle
+import com.fot.core.model.Instrument
+import com.fot.core.model.Timeframe
 import com.fot.core.p23.marketdata.fetch.DownloadTransport
 import com.fot.core.p23.marketdata.live.BinanceSpotProvider
 import com.fot.core.p23.marketdata.live.LiveFeedRunner
@@ -90,6 +92,11 @@ class LiveFeedController internal constructor(
     /** The finished bars of [id] from [sinceMs] on. Waits for the exchange, so never call it on the main thread. */
     internal fun barsSince(id: LiveSeriesId, sinceMs: Long, maxBars: Int): ProviderResult<List<Candle>> =
         if (settings.active) provider.barsSince(id.instrument, id.timeframe, sinceMs, maxBars)
+        else ProviderResult.Failure("LIVE_DATA_OFF", "Live data is switched off.")
+
+    /** The last [count] finished daily bars of [instrument] at [asOfMs], or now. Waits for the exchange, so never call it on the main thread. */
+    internal fun dailyBars(instrument: Instrument, count: Int, asOfMs: Long?): ProviderResult<List<Candle>> =
+        if (settings.active) provider.lastBars(instrument, Timeframe.D1, count, asOfMs)
         else ProviderResult.Failure("LIVE_DATA_OFF", "Live data is switched off.")
 
     /** Shows [symbol] in the active chart pane. */

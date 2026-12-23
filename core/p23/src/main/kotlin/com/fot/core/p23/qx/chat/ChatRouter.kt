@@ -13,6 +13,7 @@ sealed interface ChatIntent {
     data class Mission(val command: MissionCommand) : ChatIntent
     data class OpenChart(val market: ResearchGoal) : ChatIntent
     data class Chart(val topic: ChartTopic, val market: ResearchGoal) : ChatIntent
+    data object Portfolio : ChatIntent
     data object Knowledge : ChatIntent
     data object Help : ChatIntent
 }
@@ -40,6 +41,8 @@ object ChatRouter {
     private val help = setOf("help", "یارمەتی")
     private val general = listOf("why do ", "why does ", "how do ", "how does ", "what is a ", "what is an ", "what are the reasons", "known", "knowledge", "learned", "learnt", "did you learn", "explain", "define", "meaning",
         "result", "زانیاری", "فێر", "چییە", "واتای", "ئەنجام", "بەڵگە", "دەزانیت", "دەزانی")
+    private val portfolio = listOf("portfolio", "move together", "moving together", "correlat", "diversif", "same bet", "پۆرتفۆلیۆ", "پۆرتفۆڵیۆ", "پێکەوە دەجووڵ", "پێکەوە دەجوڵ", "هاوجووڵە")
+    private val definitions = listOf("what is a ", "what is an ", "what does ", "define", "meaning", "explain", "known", "learned", "learnt", "واتای")
     private val topics = listOf(
         ChartTopic.POSITIONS to listOf("positioning", "positioned", "sentiment", "hedge fund", "funds", "large traders", "speculators", "cot report", "commitments of traders", "سندوقی", "سندووقی", "بازرگانە گەورەکان", "هەستی بازاڕ", "پۆزیشنی گەورە"),
         ChartTopic.SWEEPS to listOf("sweep", "liquidity", "stop hunt", "سویپ", "لیکویدیتی"),
@@ -73,6 +76,7 @@ object ChatRouter {
         if (words.any { it in show } && !question && (named || goal.timeframe != null)) return ChatIntent.OpenChart(goal)
         if (!question && words.size >= 4 && (words.any { it in researchVerbs } || researchPhrases.any { it in s })) return ChatIntent.Research(goal, clear = false)
 
+        if (portfolio.any { it in s } && definitions.none { it in s }) return ChatIntent.Portfolio
         val topic = topics.firstOrNull { (_, marks) -> marks.any { it in s } }?.first
         if (topic == null || general.any { it in s } && here.none { it in s }) return ChatIntent.Knowledge
         return ChatIntent.Chart(topic, goal)

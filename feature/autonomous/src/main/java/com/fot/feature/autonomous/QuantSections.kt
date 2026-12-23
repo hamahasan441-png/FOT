@@ -84,6 +84,7 @@ internal fun RiskDestination(controller: AutonomousController) {
             FotBulletList((d.riskReasons + d.riskWarnings).distinct().take(4))
         }
     }
+    PortfolioSection(controller.portfolio)
     val audit = controller.latestV4Report?.riskAudit
     FotPanelSection(title = "Last Master AI cycle", style = FotPanelStyle.CARD, testTag = "risk_cycle",
         subtitle = "One missing input is enough to stop an entry.") {

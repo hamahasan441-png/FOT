@@ -11,6 +11,9 @@ import com.fot.core.p23.qx.QxAnalysisRequest
 import com.fot.core.p23.qx.QxSnapshotStudy
 import com.fot.core.p23.qx.QxSource
 import com.fot.core.p23.qx.QxSourceKind
+import com.fot.core.p23.risk.HoldingRisk
+import com.fot.core.p23.risk.PortfolioAnswer
+import com.fot.core.p23.risk.PortfolioReading
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -93,6 +96,20 @@ class ChatAnswersTest {
         assertTrue(ask(PositionMarket.GOLD, ChatLanguage.KURDISH).text.let { "2026-12-15" in it && "25 %" in it })
         val off = ChatAnswers(ChatLanguage.KURDISH).chart(study(QxSourceKind.EXCHANGE_CLOSED_BARS), ChartTopic.POSITIONS, positions = PositionAnswer.None("off", off = true))
         assertTrue(off.text, "Settings" in off.text)
+    }
+
+    @Test fun theCommonRiskIsToldWithTheShareOfEveryMarket() {
+        val reading = PortfolioReading(1_797_552_000_000L, 90, held = false, holdings = listOf(HoldingRisk("ETHUSDT", 0.5, 0.04, 0.62, 0.4), HoldingRisk("BTCUSDT", 0.5, 0.027, 0.38, 0.6)),
+            volatility = 0.0312, unrelated = 0.024, bets = 1.17, worstDay = -0.093, closest = Triple("BTCUSDT", "ETHUSDT", 0.8123))
+        val a = ChatAnswers(ChatLanguage.ENGLISH).portfolio(PortfolioAnswer.Known(reading))
+        listOf("your 2 live markets carry the risk of about 1.2 unrelated", "3.12 % of the capital", "it would be 2.4 %", "62 %, comes from ETHUSDT", "BTCUSDT and ETHUSDT are the closest pair, with a correlation of 0.812", "would have cost 9.3 %", "90 past days", "promises no gain")
+            .forEach { assertTrue("$it: ${a.text}", it in a.text) }
+        assertEquals(listOf("E1", "E2"), a.evidence.map { it.id })
+        assertTrue(a.evidence[1].text, "BTCUSDT: 50 % of the capital, 38 % of the risk" in a.evidence[1].text && "60 %" in a.evidence[1].text)
+        assertTrue("amounts of the owner stay on the phone", a.evidence.all { it.share.isEmpty() })
+        assertTrue(ChatAnswers(ChatLanguage.KURDISH).portfolio(PortfolioAnswer.Known(reading)).text.let { "1.2" in it && "62 %" in it && "قازانج" in it })
+        val none = ChatAnswers(ChatLanguage.ENGLISH).portfolio(PortfolioAnswer.None("It takes at least two different markets."))
+        assertTrue(none.text, "at least two" in none.text && none.evidence.isEmpty())
     }
 
     @Test fun anEmptySearchIsSaidPlainly() {

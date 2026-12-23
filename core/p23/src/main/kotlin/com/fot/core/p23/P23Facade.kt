@@ -120,6 +120,8 @@ class P23ToolBackend {
     var levelForecast: (MarketSeries) -> com.fot.core.p23.qx.evolution.LevelAnswer = { com.fot.core.p23.qx.evolution.LevelAnswer.None("No level model is connected.") }
     /** Positions of large traders that were public at a time, or now when the time is null. */
     var positions: (String, Long?) -> com.fot.core.p23.marketdata.positions.PositionAnswer = { _, _ -> com.fot.core.p23.marketdata.positions.PositionAnswer.None("No positions report is connected.") }
+    /** What the open paper positions risk together, or the live markets of the owner when fewer than two are open. */
+    var portfolio: () -> com.fot.core.p23.risk.PortfolioAnswer = { com.fot.core.p23.risk.PortfolioAnswer.None("No live markets are connected.") }
     /** Runs a stored hypothesis on the visible series and records the attempt; null when no hypothesis store is connected. */
     var evaluateHypothesis: ((String) -> ExperimentRunOutcome)? = null
     /** Template evaluations that were run earlier. Reading them runs nothing. */
@@ -277,6 +279,7 @@ class P23Facade(
                 "veto" to "Deterministic Risk Engine has final veto; AI cannot modify or bypass it.",
             )
             "InspectPaperPosition" -> mapOf("summary" to toolBackend.paperPositionSummary(), "simulatedOnly" to "true")
+            "InspectPortfolio" -> portfolio()
             "InspectLearningHistory" -> mapOf("summary" to toolBackend.learningSummary())
             in MarketReadTools.names -> MarketReadTools(toolBackend.currentSeries() ?: error("No active chart series is available."), nowMs(),
                 toolBackend.developmentLimit, toolBackend.levelForecast, toolBackend.positions).run(call)
@@ -556,10 +559,21 @@ class P23Facade(
         )
     }
 
+    private fun portfolio(): Map<String, String> = when (val a = toolBackend.portfolio()) {
+        is com.fot.core.p23.risk.PortfolioAnswer.None -> mapOf("status" to "NO_PORTFOLIO", "reason" to a.reason)
+        is com.fot.core.p23.risk.PortfolioAnswer.Known -> a.reading.run {
+            mapOf("status" to "OK", "basis" to if (held) "open simulated positions" else "the same amount in every live market", "days" to days.toString(), "lastDayMs" to lastDayMs.toString(),
+                "dailyVolatility" to volatility.toString(), "dailyVolatilityIfUnrelated" to unrelated.toString(), "independentBets" to bets.toString(), "worstDay" to worstDay.toString(),
+                "closestPair" to "${closest.first} ${closest.second} ${closest.third}",
+                "holdings" to holdings.joinToString("; ") { "${it.symbol}: amount ${it.weight}, share of risk ${it.riskShare}, amount for even risk ${it.evenWeight}" },
+                "note" to "Measured on past days. It describes risk and promises no return.")
+        }
+    }
+
     /** Handled tool names in the in-process executor. Everything else is honestly NOT_CONFIGURED. */
     val executorConnectedTools: Set<String> = setOf(
         "GetMarketSnapshot", "GetHistoricalCandles", "InspectSpread", "GetOrderBook", "InspectRiskPolicy",
-        "InspectPaperPosition", "InspectLearningHistory", "GetAvailableIndicators", "FindFactors", "SearchKnowledge",
+        "InspectPaperPosition", "InspectLearningHistory", "GetAvailableIndicators", "FindFactors", "SearchKnowledge", "InspectPortfolio",
         "RequestPaperEntry", "RequestPaperExit", "RequestPaperCancellation", "ProposeChartLayer", "ProposeTemplateDraft",
     ) + MarketReadTools.names
 

@@ -87,7 +87,7 @@ object AgentSkills {
             title = "Risk Analyst",
             role = "Prepare deterministic risk inputs and inspect policy; never override the Risk Engine.",
             responsibility = "Assemble RiskInput and report RiskEngine evaluation; final veto belongs to the deterministic Risk Engine.",
-            toolNames = listOf("GetMarketSnapshot", "InspectSpread", "InspectRiskPolicy", "InspectPaperPosition"),
+            toolNames = listOf("GetMarketSnapshot", "InspectSpread", "InspectRiskPolicy", "InspectPaperPosition", "InspectPortfolio"),
             permissions = setOf(ToolPermission.MARKET_DATA_READ, ToolPermission.RISK_READ, ToolPermission.PAPER_READ),
             requiredEvidence = listOf("risk policy version", "feed status and freshness", "bracket and exposure inputs"),
             notes = "No permission to modify policy or bypass veto.",

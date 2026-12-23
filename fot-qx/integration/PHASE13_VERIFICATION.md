@@ -57,13 +57,14 @@ A paper session that catches up on many bars now saves once at the end instead o
 
 ## Checked against the real services on 23 December 2026
 
-`./gradlew :core:p23:realDataCheck` runs the code of the app. `--steps=live` follows the exchange and
-`--steps=positions` loads the CFTC report.
+`./gradlew :core:p23:realDataCheck` runs the code of the app. `--steps=live` follows the exchange,
+`--steps=positions` loads the CFTC report, and `--steps=portfolio` tests the common risk of ten markets.
 
 - Binance: the clock, an unknown symbol, all seven timeframes of BTCUSDT and PAXGUSDT with 999 finished
   candles each and no hole, and 2,500 missed minutes in one go. The feed then ran for 135 seconds
   with 13 requests, and every finished one-minute candle of both markets arrived.
 - CFTC: all 21 markets, and the report that was public on a day of the late reports in 2025.
+- Common risk: 200 portfolios in 70 windows since 2021. See `PHASE07_PORTFOLIO_RISK.md`.
 
 ## Release build
 

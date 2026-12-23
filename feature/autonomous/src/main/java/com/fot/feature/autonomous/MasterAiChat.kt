@@ -126,6 +126,7 @@ class MasterAiChat internal constructor(private val controller: AutonomousContro
                 if (asks.symbols.isNotEmpty() && !asks.matches(shown)) reply(asked, words.otherMarket(shown, asks.market, openAction(words, asks)))
                 else readChart(asked, words, intent)
             }
+            is ChatIntent.Portfolio -> work(asked) { words.portfolio(controller.portfolio.read()) }
             is ChatIntent.Knowledge -> work(asked) {
                 val vault = controller.p23Facade.knowledge
                 words.knowledge(vault.search(query(asked.text)), share = { vault.shareable(it).orEmpty() })

@@ -23,6 +23,9 @@ import com.fot.core.p23.quant.level.LevelStudyOutcome
 import com.fot.core.p23.qx.QxFormulaDiscovery
 import com.fot.core.p23.qx.mission.MissionBudget
 import com.fot.core.p23.qx.mission.TestPhone
+import com.fot.core.p23.risk.Holding
+import com.fot.core.p23.risk.PortfolioAnswer
+import com.fot.core.p23.risk.PortfolioRisk
 import java.io.File
 import java.util.Locale
 
@@ -43,6 +46,7 @@ fun main(args: Array<String>) {
     val transport = DownloadTransport { http.execute(it.copy(url = it.url.replace(BinanceArchive.HOST, base))) }
 
     if ("positions" in steps) return positions()
+    if ("portfolio" in steps) return portfolio()
     if ("live" in steps) return live(value("symbols", "BTCUSDT").split(','), value("seconds", "150").toLong())
 
     val pooled = LinkedHashMap<String, ArrayList<LevelModelFamilies.Scores>>()
@@ -121,6 +125,46 @@ private fun positions() {
         Thread.sleep(1_000)
     }
     println("USDJPY on 2025-11-20: ${(source.read("USDJPY", java.time.Instant.parse("2025-11-20T12:00:00Z").toEpochMilli()) as PositionAnswer.Known).reading.report}")
+}
+
+/**
+ * How well [PortfolioRisk] tells the risk of the next 30 days: 200 random portfolios of ten markets, every 30 days
+ * since March 2021, against adding the risks up and against treating the markets as unrelated.
+ */
+private fun portfolio() {
+    val provider = BinanceSpotProvider(OkHttpDownloadTransport())
+    val names = listOf("BTCUSDT", "ETHUSDT", "BNBUSDT", "SOLUSDT", "XRPUSDT", "ADAUSDT", "LTCUSDT", "LINKUSDT", "EURUSDT", "PAXGUSDT")
+    val from = java.time.Instant.parse("2020-09-01T00:00:00Z").toEpochMilli()
+    val days = names.associateWith { n -> (provider.barsSince((provider.lookup(n) as ProviderResult.Success).value, Timeframe.D1, from, 10_000) as ProviderResult.Success).value }
+    val times = days.values.map { d -> d.map { it.openTimeEpochMs }.toSet() }.reduce { a, b -> a intersect b }.sorted()
+    val bars = days.mapValues { (_, d) -> d.associateBy { it.openTimeEpochMs }.let { m -> times.map(m::getValue) } }
+    val random = java.util.Random(7)
+    val portfolios = List(200) { k -> names.shuffled(random).take(2 + random.nextInt(5)).let { set -> set.map { it to (if (k % 2 == 0 || random.nextBoolean()) 1.0 else -1.0) / set.size } } }
+    val errors = LinkedHashMap<String, ArrayList<Double>>()
+    val ratios = ArrayList<Double>()
+    val even = ArrayList<Double>(); val same = ArrayList<Double>()
+    var windows = 0
+    for (now in 180 until times.size - 30 step 30) {
+        windows++
+        for (p in portfolios) {
+            fun next(weights: List<Double>) = (now until now + 30).map { d -> p.indices.map { i -> weights[i] * (bars.getValue(p[i].first)[d + 1].close / bars.getValue(p[i].first)[d].close - 1.0) } }
+            fun largest(weights: List<Double>): Double = next(weights).let { r -> val all = r.sumOf { x -> x.sum() * x.sum() }; p.indices.maxOf { i -> r.sumOf { x -> x[i] * x.sum() } / all } - 1.0 / p.size }
+            val r = (PortfolioRisk.read(p.map { (n, w) -> Holding(n, w, bars.getValue(n).subList(0, now + 1)) }, false) as PortfolioAnswer.Known).reading
+            val real = kotlin.math.sqrt(next(p.map { it.second }).sumOf { x -> x.sum() * x.sum() } / 30)
+            val long = p.all { it.second > 0 }
+            for ((name, v) in listOf("added up" to r.holdings.sumOf { kotlin.math.abs(it.weight) * it.volatility }, "unrelated" to r.unrelated, "together" to r.volatility)) {
+                val e = kotlin.math.ln(real / v)
+                errors.getOrPut("$name, all") { ArrayList() } += kotlin.math.abs(e)
+                errors.getOrPut("$name, ${if (long) "only long" else "long and short"}") { ArrayList() } += kotlin.math.abs(e)
+            }
+            if (long) { ratios += real / r.unrelated; same += largest(p.map { it.second }); even += largest(p.map { (n, _) -> r.holdings.single { it.symbol == n }.evenWeight }) }
+        }
+    }
+    println("$windows windows, ${times.size} days")
+    errors.forEach { (name, e) -> println("  ${name.padEnd(28)} mean error of the logarithm ${f(e.average())}") }
+    println("  only long: the risk that came was ${f(ratios.sorted()[ratios.size / 2])} times the one of unrelated markets (median)")
+    println("  largest share of the risk above an even one: same amounts ${f(same.average())}, even risk ${f(even.average())}")
+    println("  Ten markets now: " + (PortfolioRisk.read(names.map { Holding(it, 0.1, bars.getValue(it)) }, false) as PortfolioAnswer.Known).reading.run { "bets ${f(bets)}, volatility ${f(volatility)}, closest $closest" })
 }
 
 /** The live feed of the app against the real exchange: clock, symbols, every timeframe, and new bars as they end. */

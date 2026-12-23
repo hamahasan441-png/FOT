@@ -18,6 +18,8 @@ import com.fot.core.p23.qx.mission.MissionReport
 import com.fot.core.p23.qx.mission.MissionState
 import com.fot.core.p23.qx.mission.ResearchGoal
 import com.fot.core.p23.qx.mission.ResearchMission
+import com.fot.core.p23.risk.PortfolioAnswer
+import com.fot.core.p23.risk.PortfolioReading
 import java.math.BigDecimal
 import java.math.MathContext
 import java.math.RoundingMode
@@ -171,6 +173,34 @@ class ChatAnswers(private val language: ChatLanguage) {
     fun opened(shown: String) = Draft(say("The chart now shows $shown.", "چارتەکە ئێستا $shown پیشان دەدات."))
 
     fun noBars(shown: String) = Draft(say("The chart of $shown has no candles yet. Ask again when they are there.", "چارتی $shown هێشتا مۆمی نییە. کاتێک هاتن دووبارە بپرسە."))
+
+    // ------------------------------------------------------------------ several markets together
+
+    fun portfolio(answer: PortfolioAnswer): Draft = when (answer) {
+        is PortfolioAnswer.None -> Draft(say("I cannot tell what your markets risk together. ${answer.reason}", "ناتوانم بڵێم بازاڕەکانت پێکەوە چەند مەترسییان هەیە. ${answer.reason}"))
+        is PortfolioAnswer.Known -> portfolio(answer.reading)
+    }
+
+    private fun portfolio(r: PortfolioReading): Draft {
+        val top = r.holdings.first()
+        val (a, b, link) = r.closest
+        val n = r.holdings.size
+        val bets = short(BigDecimal(r.bets).setScale(1, RoundingMode.HALF_UP))
+        val text = listOfNotNull(
+            if (r.held) say("Your $n open simulated positions carry the risk of about $bets unrelated ones.", "$n پۆزیشنە کراوە تاقیکارییەکەت مەترسیی نزیکەی $bets پۆزیشنی بێ پەیوەندییان هەیە.")
+            else say("With the same amount in each, your $n live markets carry the risk of about $bets unrelated ones.", "ئەگەر لە هەریەکەیان هەمان بڕ هەبێت، $n بازاڕە زیندووەکەت مەترسیی نزیکەی $bets بازاڕی بێ پەیوەندییان هەیە."),
+            say("On a usual day they move ${percent(BigDecimal(r.volatility))} of the capital together. If they were unrelated, it would be ${percent(BigDecimal(r.unrelated))}.", "لە ڕۆژێکی ئاساییدا پێکەوە ${percent(BigDecimal(r.volatility))} ی سەرمایە دەجووڵێن. ئەگەر پەیوەندییان نەبوایە، ${percent(BigDecimal(r.unrelated))} دەبوو."),
+            say("The largest part of the risk, ${percent(BigDecimal(top.riskShare))}, comes from ${top.symbol}.", "زۆرترین بەشی مەترسی، ${percent(BigDecimal(top.riskShare))}، لە ${top.symbol} ەوەیە."),
+            if (link >= 0) say("$a and $b are the closest pair, with a correlation of ${short(BigDecimal(link))}.", "$a و $b نزیکترین جووتن، بە هاوپەیوەندیی ${short(BigDecimal(link))}.")
+            else say("$a and $b move most strongly against each other, with a correlation of ${short(BigDecimal(link))}.", "$a و $b بەهێزترین جووڵەی پێچەوانەیان هەیە، بە هاوپەیوەندیی ${short(BigDecimal(link))}."),
+            if (r.worstDay < 0) say("The worst of these days would have cost ${percent(BigDecimal(-r.worstDay))}.", "خراپترینی ئەم ڕۆژانە ${percent(BigDecimal(-r.worstDay))} ی دەبرد.") else null,
+            say("This is measured on ${r.days} past days and can change. It promises no gain.", "ئەمە لەسەر ${r.days} ڕۆژی ڕابردوو پێوراوە و دەگۆڕێت. بەڵێنی قازانج نادات."),
+        ).joinToString(" ")
+        return Draft(text, say("Daily candles of the exchange up to ${time(r.lastDayMs + 86_400_000L)}", "مۆمی ڕۆژانەی بۆرسە تا ${time(r.lastDayMs + 86_400_000L)}"), number(r.holdings.map { h ->
+            ChatEvidence("", "portfolio-${h.symbol}-${r.lastDayMs}", say("${h.symbol}: ${percent(BigDecimal(h.weight))} of the capital, ${percent(BigDecimal(h.riskShare))} of the risk. For the same risk of its own in every market it would be ${percent(BigDecimal(h.evenWeight))}.",
+                "${h.symbol}: ${percent(BigDecimal(h.weight))} ی سەرمایە، ${percent(BigDecimal(h.riskShare))} ی مەترسی. بۆ ئەوەی هەر بازاڕێک هەمان مەترسی خۆی هەبێت، دەبوو ${percent(BigDecimal(h.evenWeight))} بێت."))
+        }))
+    }
 
     fun chartFailed() = Draft(say("The analysis of the chart failed. Nothing was made up instead.", "شیکاری چارتەکە سەرکەوتوو نەبوو. هیچ شتێک لە جیاتی دروست نەکرا."))
 

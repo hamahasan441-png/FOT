@@ -102,7 +102,7 @@ object QxSpecialists {
         works("B52", EXEC + "SharedExecutionEngine", limit = "Simulates fills. Market impact is not modelled."),
         works("B53", STATS + "CostStress", EXEC + "ExecutionCosts"),
         works("B54", RISK, EXEC + "MonteCarloEngine", tools = listOf("InspectRiskPolicy")),
-        none("B55", "The risk engine limits the open exposure. No engine chooses weights for several positions."),
+        works("B55", P23 + "risk.PortfolioRisk", tools = listOf("InspectPortfolio"), limit = "Live markets only. It describes the common risk and limits nothing."),
         works("B56", RISK, tools = listOf("InspectRiskPolicy")),
         works("B57", CORE + "strategy.dsl.RuleText", AUTO + "evolution.StrategyVersionStore"),
         works("B58", P23 + "agent.knowledge.KnowledgeLedger", tools = listOf("SearchKnowledge")),
