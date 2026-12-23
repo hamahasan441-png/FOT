@@ -59,6 +59,20 @@ class H02DatasetControllerTest {
     }
 
     @Test
+    fun aZipWithBi5FilesOfGoldBecomesADatasetWithItsSpread() {
+        val file = java.util.Base64.getDecoder().decode("XQAAgAD//////////wAAYARoqGuXEbjqvX8fnJnGnVoq2gu+3yFx0UbODC4j1syhhI1tYQ6JPfsdb4A=")
+        val zip = java.io.ByteArrayOutputStream()
+        java.util.zip.ZipOutputStream(zip).use { it.putNextEntry(java.util.zip.ZipEntry("XAUUSD/2024/05/03/00h_ticks.bi5")); it.write(file) }
+        val c = controller()
+        val request = CsvImportRequest("XAUUSD", AssetClass.METAL, "Dukascopy", "unit-test", DatasetLicence.USER_ASSERTED_LICENSED, timeframe = Timeframe.M1, isSynthetic = false)
+        val result = c.importDataset({ zip.toByteArray().inputStream() }, zip.size().toLong(), request)
+        val m = (result as ImportResult.Success).manifest
+        assertEquals(listOf(2063.145, 2063.7), c.datasetCatalog!!.candles(m.datasetId)!!.map { it.close })
+        assertEquals(0.305, m.averageSpread!!, 1e-9)
+        assertTrue(c.datasetChoices().any { it.key == m.datasetId && it.selectable })
+    }
+
+    @Test
     fun catalogDatasetFlowsIntoBacktestWalkForwardAndReplay() {
         val c = controller()
         val id = importBars(c, rows = 600)

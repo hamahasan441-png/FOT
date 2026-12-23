@@ -45,6 +45,7 @@ enum class CorporateActionAdjustment(val label: String) {
 enum class DatasetVolumeSemantics(val label: String) {
     EXCHANGE("Exchange-reported volume"),
     TICK_COUNT("Tick count (not traded volume)"),
+    QUOTED("Quoted volume (offered, not traded)"),
     SYNTHETIC("Synthetic volume (not market volume)"),
     UNKNOWN("Volume of unknown meaning"),
     ABSENT("No volume in source"),
@@ -145,10 +146,15 @@ data class DatasetManifest(
     val availability: DatasetAvailability? = null,
     /** Traded value and taker buy volume of the bars; null when the source gives neither. */
     val tradeDetail: DatasetTradeDetail? = null,
+    /** Mean of ask minus bid over the quotes of the source, in price units; null when it states no quotes. */
+    val averageSpread: Double? = null,
 ) {
     /** Visible flag for datasets whose licence is unknown (findings are capped at tier 4 by R03). */
     val licenceWarning: String?
         get() = if (licence == DatasetLicence.UNKNOWN) LICENCE_UNKNOWN_FLAG else null
+
+    /** [averageSpread] when it can be charged. */
+    val spreadStep: Double? get() = averageSpread?.takeIf { it.isFinite() && it > 0.0 }
 
     companion object {
         const val SCHEMA_VERSION = 1

@@ -224,6 +224,7 @@ class AutonomousController(
     val live: LiveFeedController = LiveFeedController(terminal, liveTransport, ::publish, ::followPaper)
 
     private val archiveDir = File(filesDir, "archive-download")
+    private val importDir = File(filesDir, "dataset-import")
     private val archiveCancelled = java.util.concurrent.atomic.AtomicBoolean(false)
     private val archiveRunning = java.util.concurrent.atomic.AtomicBoolean(false)
 
@@ -289,7 +290,7 @@ class AutonomousController(
     }
 
     /**
-     * Imports a CSV through the V5 H01 pipeline. Runs on the caller's (background) thread; the
+     * Imports a CSV, or a ZIP with CSV or BI5 files, through the V5 H01 pipeline. Runs on the caller's (background) thread; the
      * result is published to [lastDatasetImport]. Nothing is registered unless the import succeeds.
      */
     fun importDataset(
@@ -305,7 +306,7 @@ class AutonomousController(
             if (stream == null) {
                 com.fot.core.p23.marketdata.catalog.ImportResult.Rejected("NOT_READABLE", "The selected file could not be opened.")
             } else {
-                stream.use { com.fot.core.p23.marketdata.catalog.CsvDatasetImporter(catalog).import(it, request, sizeBytes) }
+                stream.use { com.fot.core.p23.marketdata.catalog.DatasetFileImporter(catalog, importDir).import(it, request, sizeBytes) }
             }
         }
         publish {

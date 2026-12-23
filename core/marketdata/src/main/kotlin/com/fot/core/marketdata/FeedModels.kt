@@ -31,6 +31,7 @@ enum class DataSourceKind(val label: String) {
 enum class VolumeSemantics(val label: String) {
     CENTRALIZED_EXCHANGE("Centralized exchange volume"),
     BROKER_TICK("Broker tick volume (not centralized exchange volume)"),
+    QUOTED("Quoted volume (offered, not traded)"),
     SYNTHETIC_FIXTURE("Synthetic fixture volume (not market volume)"),
     UNKNOWN("Volume of unknown meaning"),
     UNSUPPORTED("Volume not supported by this feed"),

@@ -1002,6 +1002,7 @@ class TerminalController(
     fun volumeSemanticsLabel(pane: ChartPaneState = state.activePane()): String = when (snapshotFor(pane).volumeSemantics) {
         VolumeSemantics.SYNTHETIC_FIXTURE -> "Synthetic fixture volume (not real market volume)"
         VolumeSemantics.BROKER_TICK -> "Broker tick volume (not centralized exchange volume)"
+        VolumeSemantics.QUOTED -> "Quoted volume (offered, not traded)"
         VolumeSemantics.CENTRALIZED_EXCHANGE -> "Centralized exchange volume"
         VolumeSemantics.UNKNOWN -> "Volume of unknown meaning"
         VolumeSemantics.UNSUPPORTED -> "Volume not supported by this feed"

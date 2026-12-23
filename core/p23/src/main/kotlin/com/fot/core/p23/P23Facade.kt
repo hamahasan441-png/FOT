@@ -191,7 +191,7 @@ class P23Facade(
             licenseNote = "Dukascopy EULA/licensing requires confirmation; JForex live requires authorized credentials. No scraping.",
             priority = 20,
         ),
-        detail = "BLOCKED: Dukascopy network ingestion needs written license confirmation; JForex live needs authorized account. Offline BI5 decoder/ingestor is implemented in services/dukascopy_ingestor.",
+        detail = "BLOCKED: a download from Dukascopy needs its written permission, and JForex live needs an authorized account. BI5 files that the owner has are imported under Research > Data.",
         blocked = true,
     )
     private val bitfinexProvider: MarketDataProvider = UnconfiguredProvider(
@@ -458,7 +458,7 @@ class P23Facade(
         statusRegistry.report(StatusEvidence("core.p23", IntegrationStatus.IMPLEMENTED, "Canonical market-data contracts, router, AI gateway contracts, research adapter, tool registry, Run Cards, research memory and integrity controls are implemented and unit tested with mocks/fixtures.", "core/p23", nowMs()))
         statusRegistry.report(StatusEvidence("market.data.router", IntegrationStatus.IMPLEMENTED, "Provider priority, explicit selection, recorded switches, cross-provider alignment and quality validation implemented.", "core/p23/MarketDataRouter", nowMs()))
         statusRegistry.report(StatusEvidence("market.data.synthetic", IntegrationStatus.IMPLEMENTED, "Built-in synthetic demo fixture only. Never labelled live. Volume is synthetic fixture volume.", "synthetic-demo-fixture", nowMs()))
-        statusRegistry.report(StatusEvidence("market.data.dukascopy", IntegrationStatus.BLOCKED, "Network historical/live access requires written license confirmation; no scraping. Offline BI5 decoder/ingestor implemented in services/dukascopy_ingestor.", "fot-p2.3/06_DUKASCOPY_INTEGRATION.md", nowMs()))
+        statusRegistry.report(StatusEvidence("market.data.dukascopy", IntegrationStatus.BLOCKED, "Network historical/live access requires written license confirmation; no scraping. BI5 files that the owner has are imported in the app.", "fot-p2.3/06_DUKASCOPY_INTEGRATION.md", nowMs()))
         statusRegistry.report(StatusEvidence("market.data.bitfinex", IntegrationStatus.NOT_CONFIGURED, "Public REST/WS Go adapter implemented in services/bitfinex_adapter with tests; no live connection configured or verified.", "services/bitfinex_adapter", nowMs()))
         statusRegistry.report(StatusEvidence("market.data.binance", IntegrationStatus.IMPLEMENTED, "Public spot candles, requested by the phone without a key. Off until the owner accepts the terms and switches it on. Finished candles only; no trades, quotes or order book.", "fot-qx/integration/PHASE04_LIVE_DATA.md", nowMs()))
         statusRegistry.report(StatusEvidence("jforex.live", IntegrationStatus.BLOCKED, "JForex live requires SDK license/EULA confirmation and authorized credentials; no SDK jar is bundled and no live connection is tested.", "fot-p2.3/06_DUKASCOPY_INTEGRATION.md", nowMs()))

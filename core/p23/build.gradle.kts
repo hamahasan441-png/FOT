@@ -24,6 +24,7 @@ dependencies {
     implementation(project(":core:indicators"))
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.okhttp)
+    implementation(libs.xz)
     testImplementation(project(":core:fixtures"))
     testImplementation(libs.junit)
 }

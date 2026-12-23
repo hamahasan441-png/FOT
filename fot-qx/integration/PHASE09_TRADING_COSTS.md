@@ -36,6 +36,7 @@ Both errors made results look worse or uneven. They did not make a strategy look
 | Demo instruments | 1 step of 0.0001 | 0.01 % | none |
 | Live crypto | 1 price step | 0.02 % | 0.1 % per fill |
 | Imported crypto dataset | none | 0.02 % | 0.1 % per fill |
+| Imported dataset with quotes (BI5 ticks, or a CSV with `bid` and `ask`) | its average spread | 0.02 % | 0.1 % per fill for crypto, else none |
 | Other imported datasets | none | 0.02 % | none |
 | Tools `RunBacktest`, `RunWalkForward`, `RunReplay` | none | given by the caller | given by the caller, or 0.1 % on live crypto |
 
@@ -43,5 +44,5 @@ These are assumptions, not observed fills. 0.1 % is the regular spot fee of the 
 
 ## Not done
 
-- Imported datasets other than crypto have no fee and no spread, because a manifest does not state them.
+- Imported datasets other than crypto have no fee, and no spread unless the source quotes one.
 - There is no market impact model. A large order on a small market would cost more than assumed here.

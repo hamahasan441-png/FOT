@@ -84,8 +84,10 @@ object ChartDatasets {
         sourceLabel = "The dataset is being read", asOfLabel = asOf(emptyList()), isSynthetic = false, volumeSemantics = VolumeSemantics.UNSUPPORTED,
     )
 
-    /** An assumption, not observed fills: 0.02 % slippage, and the regular spot fee for a crypto market. */
+    /** The mean spread that the source quoted. The rest is assumed: 0.02 % slippage, and the regular spot fee for a crypto market. */
     fun assumedCosts(manifest: DatasetManifest) = ExecutionCosts(
+        spreadTicks = if (manifest.spreadStep != null) 1.0 else 0.0,
+        tickSize = manifest.spreadStep ?: ExecutionCosts().tickSize,
         slippagePct = 0.02,
         commissionPct = if (manifest.assetClass == AssetClass.CRYPTO) BinanceSpotProvider.ASSUMED_FEE_PCT else 0.0,
     )
@@ -124,6 +126,7 @@ object ChartDatasets {
             volumeSemantics = when (manifest.volumeSemantics) {
                 DatasetVolumeSemantics.EXCHANGE -> VolumeSemantics.CENTRALIZED_EXCHANGE
                 DatasetVolumeSemantics.TICK_COUNT -> VolumeSemantics.BROKER_TICK
+                DatasetVolumeSemantics.QUOTED -> VolumeSemantics.QUOTED
                 DatasetVolumeSemantics.SYNTHETIC -> VolumeSemantics.SYNTHETIC_FIXTURE
                 DatasetVolumeSemantics.UNKNOWN -> VolumeSemantics.UNKNOWN
                 DatasetVolumeSemantics.ABSENT -> VolumeSemantics.UNSUPPORTED

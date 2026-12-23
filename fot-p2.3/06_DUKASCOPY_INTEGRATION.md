@@ -8,13 +8,15 @@ Official resources reviewed:
 
 License/distribution position: Dukascopy historical data and JForex SDK use Dukascopy terms/EULA and may require written confirmation/credentials. No SDK jar is bundled. No undocumented private endpoint is scraped. Automatic network ingestion is disabled unless the operator explicitly sets `FOT_DUKASCOPY_LICENSE_CONFIRMED=YES` after written license confirmation. The code makes no request when the gate is closed.
 
+Update: the app now reads BI5 files itself, see `fot-qx/integration/PHASE04_BI5_ZIP_IMPORT.md`. The tool below is optional.
+
 ## 1. Stage A — Historical ingestion (IMPLEMENTED, offline tested)
 
 Implementation: `services/dukascopy_ingestor/dukascopy_ingestor/{bi5.py,ingestor.py,__main__.py}` with tests in `services/dukascopy_ingestor/tests`.
 
 - BI5 decoding: LZMA-alone decompression with strict record size validation.
   - Tick record: 20 bytes, big-endian `>IIIff` — hour-offset timeMs, ask, bid, askVolume, bidVolume. Tick times are offsets within an hour and require an explicit `hour_start_ms` anchor on `ChunkSpec`/`decode_ticks` for UTC epoch normalization; unanchored decoding retains raw offsets and reports them honestly.
-  - Candle record: 24 bytes, big-endian `>IIIIIf` — timeSec, open, close, low, high, volume (Dukascopy field order); UTC epoch milliseconds derived from timeSec.
+  - Candle record: 24 bytes, big-endian `>IIIIIf` — timeSec, open, close, low, high, volume (Dukascopy field order). The source counts the seconds from the start of the file (day, month or year), so that start is required; an earlier version of the tool read them as epoch seconds and refused real files.
   - Explicit price scale required (for example 100000 for FX, 1000 for JPY/metals). No automatic price-scale guessing.
 - Chunked ingestion: `ChunkSpec` (id, local/`https://`/`s3://` source, kind, optional start/end, expected SHA-256, tick hour anchor), maximum 10,000 chunks, maximum 16 MiB per chunk, maximum 3 attempts (bounded retries) per chunk.
 - Resume and integrity: existing manifest completed chunks are reused without re-reading source; failed chunks remain retryable; SHA-256 source checksum and deterministic rows checksum; atomic JSON writes (temp file + fsync + rename); failed/corrupt chunks do not claim completion.

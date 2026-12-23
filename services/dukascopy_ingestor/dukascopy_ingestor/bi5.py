@@ -17,6 +17,7 @@ TICK_STRUCT = struct.Struct(">IIIff")  # timeMs, ask, bid, askVol, bidVol (20 by
 CANDLE_STRUCT = struct.Struct(">IIIIIf")  # timeSec, open, close, low, high, volume
 TICK_SIZE = TICK_STRUCT.size  # 20
 CANDLE_SIZE = CANDLE_STRUCT.size  # 24
+MIN_EPOCH_SECONDS = 366 * 86_400  # an offset never reaches a year
 
 
 class Bi5Error(ValueError):
@@ -91,7 +92,15 @@ def decode_ticks(data: bytes, price_scale: float = 100000.0, hour_start_ms: int 
     return ticks
 
 
-def decode_candles(data: bytes, price_scale: float = 100000.0) -> list[Candle]:
+def decode_candles(data: bytes, price_scale: float = 100000.0, period_start_ms: int | None = None) -> list[Candle]:
+    """Decode BI5 candle records (24 bytes each).
+
+    The files of the source count seconds from the start of their day (one-minute candles), month
+    (one-hour candles) or year (daily candles). Supply that UTC start via ``period_start_ms``.
+    Without it the seconds must be epoch seconds; offsets are refused instead of read as 1970.
+    """
+    if period_start_ms is not None and period_start_ms <= 0:
+        raise Bi5Error("period_start_ms must be a positive epoch-millisecond value")
     if not math.isfinite(price_scale) or price_scale <= 0:
         raise Bi5Error("price_scale must be positive")
     raw = _decompress(data)
@@ -100,14 +109,16 @@ def decode_candles(data: bytes, price_scale: float = 100000.0) -> list[Candle]:
     candles: list[Candle] = []
     for offset in range(0, len(raw), CANDLE_SIZE):
         time_s, open_raw, close_raw, low_raw, high_raw, volume = CANDLE_STRUCT.unpack_from(raw, offset)
-        if time_s <= 0 or min(open_raw, close_raw, low_raw, high_raw) <= 0:
+        if period_start_ms is None and time_s < MIN_EPOCH_SECONDS:
+            raise Bi5Error("Candle times are offsets; the UTC start of the file is required")
+        if min(open_raw, close_raw, low_raw, high_raw) <= 0:
             raise Bi5Error(f"Invalid candle value at record {offset // CANDLE_SIZE}")
         if not math.isfinite(volume) or volume < 0:
             raise Bi5Error(f"Invalid candle volume at record {offset // CANDLE_SIZE}")
         o, c, l, h = (open_raw / price_scale, close_raw / price_scale, low_raw / price_scale, high_raw / price_scale)
         if h < max(o, c, l) or l > min(o, c, h):
             raise Bi5Error(f"Invalid OHLC range at record {offset // CANDLE_SIZE}")
-        candles.append(Candle(open_time_ms=time_s * 1000, open=o, high=h, low=l, close=c, volume=float(volume)))
+        candles.append(Candle(open_time_ms=(period_start_ms or 0) + time_s * 1000, open=o, high=h, low=l, close=c, volume=float(volume)))
     return candles
 
 

@@ -12,6 +12,7 @@ commercial-only dependency is included in the app module. Dependency versions ar
 | Jetpack Compose (BOM), Material 3, Material Icons Extended | 2025.12.01 | Apache-2.0 | UI toolkit, design system |
 | Room, DataStore, WorkManager | 2.8.5, 1.2.1, 2.11.2 | Apache-2.0 | Persistence, preferences, outbox worker |
 | OkHttp, Retrofit, okhttp-tls (tests) | 4.12.0, 2.12.0 | Apache-2.0 | TLS-only API client, contract tests |
+| XZ for Java (`org.tukaani:xz`) | 1.13 | 0BSD | Unpacks LZMA data of BI5 files that the owner imports |
 | Space Grotesk | variable TTF | SIL Open Font License 1.1 | Display / numeric headings |
 | Inter | variable TTF | SIL Open Font License 1.1 | UI body text |
 | JetBrains Mono | variable TTF | SIL Open Font License 1.1 | Tabular numerics |

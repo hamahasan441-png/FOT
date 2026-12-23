@@ -24,6 +24,7 @@ import java.io.InputStreamReader
 import java.io.Reader
 import java.time.LocalDateTime
 import java.time.OffsetDateTime
+import java.time.ZoneOffset
 
 /** Owner-supplied facts about a file. [licence] has no default: the owner must choose one. */
 data class CsvImportRequest(
@@ -63,6 +64,10 @@ data class CsvImportRequest(
      * that does not fit is refused with a typed error instead of running the app out of memory.
      */
     val maxTableBytes: Long = defaultMaxTableBytes(),
+    /** What the reader of another format has to say about these rows. Added to the quality report. */
+    val notes: List<String> = emptyList(),
+    /** Mean spread that the reader of another format measured before it dropped the quotes. */
+    val averageSpread: Double? = null,
 ) {
     companion object {
         const val DEFAULT_MAX_FILE_BYTES: Long = 2L * 1024 * 1024 * 1024
@@ -125,6 +130,8 @@ class CsvDatasetImporter(
             val key = ALIASES[n]
             if (key == null || index.containsKey(key)) ignored.add(n.ifBlank { "<blank $i>" }) else index[key] = i
         }
+        // An export that writes no offset beside each time can state UTC in the name of the column.
+        val utcStated = index["timestamp"]?.let { names[it] in UTC_COLUMNS } == true
         val tsCol = index["timestamp"] ?: return ImportResult.Rejected("MISSING_COLUMNS", "A timestamp column is required.")
         val ohlcCols = listOf("open", "high", "low", "close").map { index[it] }
         val hasOhlc = ohlcCols.all { it != null }
@@ -143,6 +150,9 @@ class CsvDatasetImporter(
         val turnoverCol = index["turnover"]
         val takerBuyCol = index["taker_buy_volume"]
         var droppedDetail = 0L
+        var still = 0L
+        var quotes = 0L
+        var spreads = 0.0
 
         val table = RecordTable()
         val rowErrors = ArrayList<RowError>()
@@ -170,7 +180,7 @@ class CsvDatasetImporter(
             dataRows++
             val f = splitRow(line.text, delimiter)
             if (f.size < names.size) { reject("FIELD_COUNT", "Expected ${names.size} fields, found ${f.size}."); continue }
-            val ts = parseTimestamp(f[tsCol].trim())
+            val ts = parseTimestamp(f[tsCol].trim(), utcStated)
             when (ts) {
                 is TsParse.Bad -> { reject(ts.code, ts.message); continue }
                 is TsParse.Ok -> {
@@ -262,6 +272,8 @@ class CsvDatasetImporter(
                 takerBuy = detail(takerBuyCol) { DatasetTradeDetail.boughtFits(it, vol) }
             }
             if (hasOhlc && vol == null) allVolume = false
+            if (vol == 0.0 && h != null && h == l) still++
+            if (bid != null && ask != null) { quotes++; spreads += ask - bid }
             if (bid == null || ask == null) allQuotes = false
             if (side != "BUY" && side != "SELL") allSides = false
             if (table.bytesForNextRow() > request.maxTableBytes) {
@@ -306,6 +318,8 @@ class CsvDatasetImporter(
         val withImportIssues = quality.copy(
             issues = quality.issues + buildList {
                 if (rejected > 0) add("$rejected row(s) rejected during import (first ${rowErrors.size} listed in the manifest).")
+                addAll(request.notes)
+                if (still > 0 && !request.isSynthetic) add("$still bar(s) have no volume and one price: the source filled a time without trading.")
                 if (ignored.isNotEmpty()) add("Ignored column(s): ${ignored.joinToString()}.")
                 if (hasOhlc && !hasVolume) add("Source has no usable volume: volume-based engines report UNAVAILABLE.")
                 if (sourceInfo?.status == "PARTIAL") add("Ingestor manifest status is PARTIAL: the source export was incomplete.")
@@ -367,6 +381,7 @@ class CsvDatasetImporter(
             sessionCalendar = request.sessionCalendar?.info(),
             availability = availability,
             tradeDetail = tradeDetail,
+            averageSpread = if (quotes > 0) spreads / quotes else request.averageSpread,
         )
         return when (val outcome = catalog.get(datasetId)?.let { RegisterOutcome.AlreadyPresent(it) } ?: catalog.register(manifest, table)) {
             is RegisterOutcome.Registered -> ImportResult.Success(outcome.manifest, deduplicated = false)
@@ -565,7 +580,7 @@ class CsvDatasetImporter(
         return SidecarParse.Ok(SourceManifestInfo(provider = str("provider") ?: "unknown", licenseStatus = licence, status = status, checksumSha256 = str("checksum_sha256"), rows = rows))
     }
 
-    internal enum class TsFormat(val label: String) { EPOCH_MS("epoch milliseconds"), EPOCH_S("epoch seconds"), ISO_8601("ISO-8601 with offset") }
+    internal enum class TsFormat(val label: String) { EPOCH_MS("epoch milliseconds"), EPOCH_S("epoch seconds"), ISO_8601("ISO-8601 with offset"), DAY_FIRST("day.month.year") }
 
     private sealed interface TsParse {
         data class Ok(val epochMs: Long, val format: TsFormat) : TsParse
@@ -585,7 +600,7 @@ class CsvDatasetImporter(
         return if (d.isFinite()) NumParse.Ok(d) else NumParse.Bad
     }
 
-    private fun parseTimestamp(raw: String): TsParse {
+    private fun parseTimestamp(raw: String, utcStated: Boolean = false): TsParse {
         val s = raw.trim('"')
         if (s.isEmpty()) return TsParse.Bad("TIMESTAMP_MISSING", "Timestamp is empty.")
         if (INTEGER.matches(s)) {
@@ -593,6 +608,14 @@ class CsvDatasetImporter(
             return if (kotlin.math.abs(v) >= EPOCH_MS_THRESHOLD) TsParse.Ok(v, TsFormat.EPOCH_MS)
             else if (kotlin.math.abs(v) > Long.MAX_VALUE / 1000) TsParse.Bad("TIMESTAMP_INVALID", "Timestamp is out of range.")
             else TsParse.Ok(v * 1000L, TsFormat.EPOCH_S)
+        }
+        DAY_FIRST.matchEntire(s)?.let { match ->
+            val (day, month, year, hour, minute, second, fraction, offset) = match.destructured
+            if (offset.isEmpty() && !utcStated) return TsParse.Bad("TIMESTAMP_NO_OFFSET", "The time has no UTC offset, and the column is not named as UTC or GMT.")
+            return runCatching {
+                val local = LocalDateTime.of(year.toInt(), month.toInt(), day.toInt(), hour.toInt(), minute.toInt(), second.toInt())
+                TsParse.Ok(local.toEpochSecond(if (offset.isEmpty()) ZoneOffset.UTC else ZoneOffset.of(offset)) * 1_000L + fraction.padEnd(3, '0').toInt(), TsFormat.DAY_FIRST)
+            }.getOrElse { TsParse.Bad("TIMESTAMP_INVALID", "The date or the time does not exist.") }
         }
         return try {
             TsParse.Ok(OffsetDateTime.parse(s).toInstant().toEpochMilli(), TsFormat.ISO_8601)
@@ -675,10 +698,14 @@ class CsvDatasetImporter(
         const val MIN_TS_MS = 631_152_000_000L
         /** Integers at or above this magnitude are epoch milliseconds (~1973 in ms, ~5138 in s). */
         private const val EPOCH_MS_THRESHOLD = 100_000_000_000L
+        /** `31.01.2024 13:00:00.000`, or with ` GMT+0200` behind it, as Dukascopy exports write it. */
+        private val DAY_FIRST = Regex("^(\\d{2})\\.(\\d{2})\\.(\\d{4}) (\\d{2}):(\\d{2}):(\\d{2})(?:\\.(\\d{1,3}))?(?: GMT([+-]\\d{4}))?$")
+        private val UTC_COLUMNS = setOf("gmt time", "utc time", "time (utc)", "time (gmt)")
         private val INTEGER = Regex("^-?\\d{1,19}$")
         private val SHA256_HEX = Regex("^[0-9a-f]{64}$")
         private val ALIASES = mapOf(
             "timestamp" to "timestamp", "time" to "timestamp", "datetime" to "timestamp", "date" to "timestamp", "ts" to "timestamp",
+            "gmt time" to "timestamp", "utc time" to "timestamp", "time (utc)" to "timestamp", "time (gmt)" to "timestamp", "local time" to "timestamp",
             "open" to "open", "o" to "open", "high" to "high", "h" to "high", "low" to "low", "l" to "low", "close" to "close", "c" to "close",
             "volume" to "volume", "vol" to "volume", "v" to "volume",
             "bid" to "bid", "ask" to "ask",
