@@ -47,7 +47,7 @@ class CatalogUiTest {
         c.selectDestination(QuantDestination.KNOWLEDGE)
         rule.setContent { QuantOsScreen(controller = c, onOpenChart = {}) }
         waitFor { there("catalog_count") }
-        assertEquals("372 different under 434 names", text("catalog_count"))
+        assertEquals("381 different under 443 names", text("catalog_count"))
         for (kind in CatalogKind.entries) {
             click("catalog_${kind.name}")
             val tile = rule.onNodeWithTag("catalog_${kind.name}").fetchSemanticsNode().config
@@ -69,7 +69,7 @@ class CatalogUiTest {
         // What the owner stores is there at once.
         click("catalog_ALPHA")
         assertNull(c.scans.keep("stretch", "(close - mean(close, 17)) / std(close, 23) * delta(low, 3)"))
-        waitFor { text("catalog_count").startsWith("373 different") }
+        waitFor { text("catalog_count").startsWith("382 different") }
         rule.onNodeWithTag("catalog_search").performTextReplacement("my.stretch")
         rule.waitForIdle()
         assertTrue(says(0, "my.stretch@1"))

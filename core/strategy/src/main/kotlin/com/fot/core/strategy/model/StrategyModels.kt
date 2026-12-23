@@ -47,12 +47,20 @@ enum class MarketDataNeed {
     ORDER_BOOK,
     BENCHMARK_SERIES,
     TRADED_VALUE,
-    BUY_VOLUME;
+    BUY_VOLUME,
+    FUNDING,
+    OPEN_INTEREST,
+    LONG_SHORT,
+    TOP_LONG_SHORT;
 
     private val field: FactorField? get() = when (this) {
         VOLUME -> FactorField.VOLUME
         TRADED_VALUE -> FactorField.VWAP
         BUY_VOLUME -> FactorField.BOUGHT
+        FUNDING -> FactorField.FUNDING
+        OPEN_INTEREST -> FactorField.OPEN_INTEREST
+        LONG_SHORT -> FactorField.LONG_SHORT
+        TOP_LONG_SHORT -> FactorField.TOP_LONG_SHORT
         else -> null
     }
 

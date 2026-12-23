@@ -448,7 +448,7 @@ private fun MetricsBody(m: MetricsSnapshot, regimeModel: String?) {
     FotKeyValueRow("Max consecutive wins / losses", "${m.maxConsecutiveWins} / ${m.maxConsecutiveLosses}")
     FotKeyValueRow("Exposure / turnover", "${fmtPct(m.exposurePct)} / ${fmt(m.turnover, 2)}")
     FotKeyValueRow("Trades / sample size", "${m.tradeCount} / ${m.sampleSize}")
-    FotKeyValueRow("Costs: commission / spread / slippage / swap", "${fmt(m.costAttribution.commission)} / ${fmt(m.costAttribution.spread)} / ${fmt(m.costAttribution.slippage)} / ${fmt(m.costAttribution.swap)}")
+    FotKeyValueRow("Costs: commission / spread / slippage / swap and funding", "${fmt(m.costAttribution.commission)} / ${fmt(m.costAttribution.spread)} / ${fmt(m.costAttribution.slippage)} / ${fmt(m.costAttribution.swap)}")
     FotKeyValueRow("Total costs", fmt(m.costAttribution.total))
     if (m.regimePerformance.isNotEmpty()) {
         Text("Regime-specific performance", color = colors.textPrimary, style = FotTheme.tokens.type.caption, fontWeight = FontWeight.SemiBold)

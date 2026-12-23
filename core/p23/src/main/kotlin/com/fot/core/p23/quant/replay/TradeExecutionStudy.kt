@@ -10,6 +10,7 @@ import com.fot.core.autonomous.event.RoundTrip
 import com.fot.core.autonomous.event.SignalStrategy
 import com.fot.core.autonomous.event.TradeTick
 import com.fot.core.autonomous.event.asBarTicks
+import com.fot.core.autonomous.event.asFundingTicks
 import com.fot.core.autonomous.event.merged
 import com.fot.core.autonomous.event.roundTrips
 import com.fot.core.autonomous.execution.DslSignalModel
@@ -59,11 +60,12 @@ class TradeExecutionStudy(
             val atr = HashMap<Int, List<Double?>>()
             fun atr(period: Int) = atr.getOrPut(period) { IndicatorRegistry.compute("atr", IndicatorInput(candles = bars, params = mapOf("period" to period.toDouble())))?.output("atr") ?: List(bars.size) { null } }
             val barTicks = bars.asBarTicks(series.timeframe, spec).iterator()
+            val funding = bars.asFundingTicks(series.timeframe, spec).iterator()
             val lots = Long.MAX_VALUE / 4
-            val new = EventEngine(spec, assumptions, RiskLimits(lots, lots)).run(if (trades == null) barTicks else merged(trades, barTicks),
+            val new = EventEngine(spec, assumptions, RiskLimits(lots, lots)).run(if (trades == null) merged(barTicks, funding) else merged(trades, barTicks, funding),
                 SignalStrategy(strategy, signals, ::atr, EQUITY, strategy.riskRequirements.maxRiskPerTradePercent, from = from), cancelled)
             new.problem?.let { error(it) }
-            val trips = roundTrips(new.fills, spec)
+            val trips = roundTrips(new.fills, spec, new.funding)
             // An entry belongs to the bar in which it was filled.
             val step = series.timeframe.minutes * 60_000L
             val byBar = trips.associateBy { Math.floorDiv(it.entryUs / 1000, step) * step to (it.side.sign > 0) }

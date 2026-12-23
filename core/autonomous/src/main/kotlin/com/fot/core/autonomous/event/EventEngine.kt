@@ -41,12 +41,16 @@ interface EventStrategy {
 
 class EventFill(val orderId: String, val side: Side, val tag: String, val fill: OrderEvent.Filled)
 
+/** What the exchange booked for funding; negative when it was received. */
+class FundingPaid(val atUs: Long, val amount: Double)
+
 class EventRunResult(
     val assumptions: Assumptions,
     /** Why the result says nothing, or null. */
     val problem: String?,
     val orders: List<Order>,
     val fills: List<EventFill>,
+    val funding: List<FundingPaid>,
     val position: PositionBook,
     val lastPrice: Long?,
     /** Result in money after fees and funding, with an open position at the last price. */
@@ -79,6 +83,7 @@ class EventEngine(private val spec: InstrumentSpec, private val assumptions: Ass
 
         val digest = MessageDigest.getInstance("SHA-256")
         val fills = ArrayList<EventFill>()
+        val funding = ArrayList<FundingPaid>()
         val counts = sortedMapOf<String, Int>()
         var stamp = Long.MIN_VALUE
         lateinit var device: Device
@@ -88,7 +93,7 @@ class EventEngine(private val spec: InstrumentSpec, private val assumptions: Ass
             stamp = maxOf(stamp, atUs)
             later(stamp + assumptions.reportLatencyUs, REPORT, deliver)
         }
-        val exchange = Exchange(spec, assumptions, { e, paid -> news(e.eventUs, "FUNDING|$paid") { device.position.paid(paid) } }) { r ->
+        val exchange = Exchange(spec, assumptions, { e, paid -> funding += FundingPaid(e.eventUs, paid); news(e.eventUs, "FUNDING|$paid") { device.position.paid(paid) } }) { r ->
             news(r.event.atUs, "${r.orderId}|${r.event}|${r.opened}") { device.receive(r) }
         }
         device = Device(strategy, fills) { act -> later(device.nowUs + assumptions.orderLatencyUs, COMMAND) { act(exchange, device.arrival) } }
@@ -124,7 +129,7 @@ class EventEngine(private val spec: InstrumentSpec, private val assumptions: Ass
         }.firstOrNull { it !in counts }
         val mark = exchange.mark
         return EventRunResult(
-            assumptions, needed?.let { "The data has no $it events, so nothing could be filled." }, device.orders.values.toList(), fills, device.position, mark,
+            assumptions, needed?.let { "The data has no $it events, so nothing could be filled." }, device.orders.values.toList(), fills, funding, device.position, mark,
             device.position.result(mark ?: 0), counts, outOfOrder, exchange.book.holes, exchange.unclearBars, device.compare(exchange),
             digest.digest().joinToString("") { "%02x".format(it) },
         )

@@ -432,7 +432,7 @@ class SharedExecutionEngine(
                 pos.barsHeld++
                 pos.bestPrice = maxOf(pos.bestPrice, bar.high)
                 pos.worstPrice = minOf(pos.worstPrice, bar.low)
-                pos.swapCost += costs.swapPerBar * pos.qty
+                pos.swapCost += (costs.swapPerBar + BarRules.fundingInside(pos.direction, bar)) * pos.qty
 
                 var closed = false
                 var pendingAfterBar: PendingExitOrder? = null
@@ -474,7 +474,7 @@ class SharedExecutionEngine(
                     pendingExit = pendingAfterBar
                     pendingEntry = null
                 }
-                pos = position
+                position?.let { it.swapCost += BarRules.fundingAtClose(it.direction, bar) * it.qty }
             }
 
             // 4. Close-of-bar decisions for the next bar (never executes on bar i close).

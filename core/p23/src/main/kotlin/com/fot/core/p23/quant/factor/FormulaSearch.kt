@@ -45,6 +45,8 @@ class FormulaSearch(private val study: TimingStudy, private val maxText: Int = 3
         val start = budget * 2 / 3
         // The library has no formula about buyers and sellers, so these few start that direction.
         for (text in ORDER_FLOW) { if (stopped()) break; attempt(FactorExpression.parse(text), FormulaOrigin.ORDER_FLOW, emptyList()) }
+        // Only a few formulas read what an exchange states about a perpetual. They do not depend on the size of the budget.
+        for (e in library) if (e.fields.any { it.ofFutures }) { if (stopped()) break; attempt(e, FormulaOrigin.LIBRARY, emptyList()) }
         // Spread over the families of the library when it is larger than its share.
         val chosen = if (library.size <= start) library else List(start) { library[(it.toLong() * library.size / start).toInt()] }
         for (e in chosen) { if (stopped()) break; attempt(e, FormulaOrigin.LIBRARY, emptyList()) }

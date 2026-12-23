@@ -5,6 +5,7 @@ import com.fot.core.indicators.factor.FactorExpression
 import com.fot.core.indicators.factor.FactorField
 import com.fot.core.indicators.factor.FactorLibrary
 import com.fot.core.model.Candle
+import com.fot.core.model.FuturesState
 import com.fot.core.model.Timeframe
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -129,6 +130,27 @@ class FormulaSearchTest {
         val e = FactorExpression.parse("ts_rank(delta(close, 5), 20) * std(close, 10)")
         val known = study(part).score(e)
         assertEquals(known.toList(), study(full).score(e).take(known.size))
+    }
+
+    /** The crowd of a perpetual tells the next hour, and the price alone does not. */
+    @Test fun whatAPerpetualStatesIsSearchedWithASmallBudget() {
+        val random = Random(11)
+        var crowd = 0.0
+        var price = 1_000.0
+        val s = MarketSeries("TEST", Timeframe.M5, List(20_000) { i ->
+            val open = price
+            var high = price
+            var low = price
+            repeat(12) { price += 0.3 * random.nextGaussian() - 0.02 * crowd; high = maxOf(high, price); low = minOf(low, price) }
+            crowd = 0.98 * crowd + 0.2 * random.nextGaussian()
+            Candle(1_600_000_000_000L + i * 300_000L, open, high, low, price, 100.0, futures = FuturesState(0.0, 0.0, 0.0001, 1_000.0 + i % 7, kotlin.math.exp(crowd), 1.0))
+        }, isSynthetic = false, volumeAvailable = true)
+        val r = FormulaSearch(study(s), seed = 1).run(budget = 40)
+        val own = FactorLibrary.all().filter { f -> f.expression.fields.any { it.ofFutures } && FactorField.VOLUME !in f.expression.fields }.map { it.expression.signalFingerprint }
+        assertEquals("all that can be calculated here", 8, own.size)
+        assertTrue(r.tried.containsAll(own))
+        val best = r.held.first().result
+        assertTrue("${best.expression.text} ${best.later}", FactorField.LONG_SHORT in best.expression.fields && best.low && best.shiftedP <= 0.001)
     }
 
     @Test fun limitsHold() {

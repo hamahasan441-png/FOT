@@ -861,7 +861,7 @@ class PaperTradingEngine(
                 barsHeld = pos.barsHeld + 1,
                 bestPrice = maxOf(pos.bestPrice, bar.high),
                 worstPrice = minOf(pos.worstPrice, bar.low),
-                swapCost = pos.swapCost + costs.swapPerBar * pos.quantity,
+                swapCost = pos.swapCost + (costs.swapPerBar + BarRules.fundingInside(pos.direction, bar)) * pos.quantity,
             )
             if (updated.quantity > 0.0) {
                 val forced = rules.forced(updated.direction, updated.currentStop, updated.target, bar)
@@ -932,7 +932,14 @@ class PaperTradingEngine(
             }
         }
 
-        // 4. Mark-to-market account update at close of bar.
+        // 4. Funding of what is still open, then the mark-to-market account update at close of bar.
+        position?.let { open ->
+            val paid = BarRules.fundingAtClose(open.direction, bar) * open.quantity
+            if (paid != 0.0) {
+                position = open.copy(swapCost = open.swapCost + paid)
+                addAudit("FUNDING", "Funding ${if (paid > 0) "paid" else "received"} at bar $i: ${fmt(abs(paid))}.", open.id)
+            }
+        }
         updateAccountMark(i, bar, closeTimeMs)
 
         // 5. Close-of-bar autonomous paper decisions (next bar open execution).

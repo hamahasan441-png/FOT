@@ -11,7 +11,8 @@ import kotlinx.serialization.Serializable
  * - slippage: adverse percentage on every fill.
  * - commission: `commissionPerTrade` on every fill order plus `commissionPerUnit` per unit filled
  *   plus `commissionPct` percent of the money that changes hands.
- * - swap/funding: `swapPerBar` per unit held for each bar in a position.
+ * - swap: `swapPerBar` per unit held for each bar in a position. The funding of a perpetual is no assumption: it comes
+ *   with the bars ([BarRules.fundingAtClose]) and is added to the swap of a trade. It is negative when the trade received more than it paid.
  * - latency: orders become eligible at `signalIndex + 1 + latencyBars` open.
  * - partial fills: when enabled, a bar whose volume is below `partialFillVolumeThreshold` fills
  *   only `clamp(volume / threshold, 0.25, maxFillFraction)` of the remaining order; the rest stays

@@ -114,9 +114,9 @@ class MissionUiTest {
         assertEquals(own, c.terminal.state.activePane().instrumentId)
         rule.onNodeWithTag("mission_chart_back").assertDoesNotExist()
 
-        // Every finding can be shown again, also after a restart.
+        // Every finding can be shown again, also after a restart. The first app saves on another thread that its chart is back.
         val again = controller(dir)
-        waitUntil { again.loadMissions(); again.missions.isNotEmpty() }
+        waitUntil { again.loadMissions(); again.missions.singleOrNull()?.viewBefore == "" }
         val shape = m.evidence.indexOfFirst { it.shape.isNotEmpty() }
         again.showEvidence(m.id, shape)
         waitUntil { again.missions.single().viewBefore.isNotEmpty() }

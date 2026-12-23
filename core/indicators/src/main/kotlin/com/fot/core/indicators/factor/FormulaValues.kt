@@ -1,6 +1,7 @@
 package com.fot.core.indicators.factor
 
 import com.fot.core.model.Candle
+import com.fot.core.model.FuturesState
 import java.util.Random
 import kotlin.math.abs
 import kotlin.math.max
@@ -71,12 +72,15 @@ object FormulaValues {
         fun column(read: (Candle) -> Double) = markets.map { m -> DoubleArray(bars) { read(m[it]) } }
         return FactorPanel(List(MARKETS) { "M$it" }, bars, mapOf(
             FactorField.OPEN to column { it.open }, FactorField.HIGH to column { it.high }, FactorField.LOW to column { it.low }, FactorField.CLOSE to column { it.close },
-            FactorField.VOLUME to column { it.volume }, FactorField.VWAP to column { it.tradedValue!! / it.volume }, FactorField.BOUGHT to column { it.boughtVolume!! }))
+            FactorField.VOLUME to column { it.volume }, FactorField.VWAP to column { it.tradedValue!! / it.volume }, FactorField.BOUGHT to column { it.boughtVolume!! },
+            FactorField.FUNDING to column { it.futures!!.fundingRate!! }, FactorField.OPEN_INTEREST to column { it.futures!!.openInterest!! },
+            FactorField.LONG_SHORT to column { it.futures!!.longShort!! }, FactorField.TOP_LONG_SHORT to column { it.futures!!.topLongShort!! }))
     }
 
     /** One made market. With a [step] its prices are rounded to it. */
     fun market(seed: Long, bars: Int, step: Double): List<Candle> {
         val random = Random(seed)
+        val futures = MadeFutures(seed + 1_000)
         fun price(x: Double) = if (step > 0) round(x / step) * step else x
         var last = 100.0
         return List(bars) { i ->
@@ -85,9 +89,28 @@ object FormulaValues {
             val high = max(open, last) * (1 + 0.003 * random.nextDouble())
             val low = min(open, last) * (1 - 0.003 * random.nextDouble())
             val volume = if (step > 0) 200.0 * (1 + random.nextInt(5)) else 100 + 900 * random.nextDouble()
-            Candle(START + i * 300_000L, price(open), price(high), price(low), price(last), volume, volume * (price(low) + random.nextDouble() * (price(high) - price(low))), volume * random.nextDouble())
+            Candle(START + i * 300_000L, price(open), price(high), price(low), price(last), volume, volume * (price(low) + random.nextDouble() * (price(high) - price(low))), volume * random.nextDouble(), futures.next())
         }
     }
 
     private const val START = 1_600_000_200_000L
+}
+
+/** Invented funding and positions for invented bars of a perpetual. Every call gives the ones of the next bar. */
+class MadeFutures(seed: Long) {
+    private val random = Random(seed)
+    private var bar = 0
+    private var rate = 0.0001
+    private var open = 50_000.0
+    private var crowd = 1.2
+    private var large = 1.1
+
+    fun next(): FuturesState {
+        val paid = bar++ % 8 == 7
+        if (paid) rate = 0.7 * rate + 0.00003 + 0.0001 * random.nextGaussian()
+        open *= 1 + 0.004 * random.nextGaussian()
+        crowd *= 1 + 0.01 * random.nextGaussian()
+        large *= 1 + 0.01 * random.nextGaussian()
+        return FuturesState(0.0, if (paid) rate else 0.0, rate, open, crowd, large)
+    }
 }

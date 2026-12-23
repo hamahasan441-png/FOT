@@ -164,7 +164,7 @@ class FotAgentTools(
         /** It needs a computer. */
         val WITHHELD = setOf("RunVectorBTResearch")
         const val MIN_SLIPPAGE = 0.01
-        const val FORMULA = "Formula language: fields open high low close volume vwap bought; + - * / < <=, abs sign log max min pow if(c,x,y); over n bars: delay delta mean sum decay slope rsqr std skew ts_max ts_min ts_argmax ts_argmin ts_rank (x,n), corr cov (x,y,n). At most 120 bars back."
+        const val FORMULA = "Formula language: fields open high low close volume vwap bought, for a perpetual also funding open_interest long_short top_long_short; + - * / < <=, abs sign log max min pow if(c,x,y); over n bars: delay delta mean sum decay slope rsqr std skew ts_max ts_min ts_argmax ts_argmin ts_rank (x,n), corr cov (x,y,n). At most 120 bars back."
         private val TIME = Regex("\\b1[0-9]{12}\\b")
         private val LONG_DECIMAL = Regex("(?<![\\w.])\\d+\\.\\d{7,}(?:E-?\\d+)?")
         private val DATE = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm 'UTC'", Locale.ROOT).withZone(ZoneOffset.UTC)

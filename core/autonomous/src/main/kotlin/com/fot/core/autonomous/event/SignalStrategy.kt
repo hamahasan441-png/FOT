@@ -14,6 +14,15 @@ fun List<Candle>.asBarTicks(timeframe: Timeframe, spec: InstrumentSpec): Sequenc
         spec.ticks(c.open), spec.ticks(c.high), spec.ticks(c.low), spec.ticks(c.close), spec.lots(c.volume))
 }
 
+/**
+ * The funding that the bars of a perpetual state, for whoever holds a position when a bar ends. What was paid inside a
+ * bar is taken there too, because the bar does not say whether a position that ended in it had paid before.
+ */
+fun List<Candle>.asFundingTicks(timeframe: Timeframe, spec: InstrumentSpec): Sequence<FundingTick> = asSequence().withIndex().filter { (_, c) -> c.futures?.funded == true }.map { (i, c) ->
+    val rate = (c.futures?.fundingInside ?: 0.0) + (c.futures?.fundingAtClose ?: 0.0)
+    FundingTick((c.openTimeEpochMs + timeframe.minutes * 60_000L) * 1000, i.toLong(), rate * 100, spec.ticks(c.close))
+}
+
 /** Several time-ordered sources as one. At the same time the source that is named first comes first. */
 fun merged(vararg sources: Iterator<MarketEvent>): Iterator<MarketEvent> = iterator {
     val heads = Array(sources.size) { i -> if (sources[i].hasNext()) sources[i].next() else null }
@@ -124,10 +133,12 @@ class SignalStrategy(
     }
 }
 
-/** From flat to flat: what one position did. */
-class RoundTrip(val side: Side, val lots: Long, val entryUs: Long, val entryTicks: Double, val exitUs: Long, val exitTicks: Double, val why: String, val fees: Double, val result: Double)
+/** From flat to flat: what one position did, after [fees] and [funding]. */
+class RoundTrip(val side: Side, val lots: Long, val entryUs: Long, val entryTicks: Double, val exitUs: Long, val exitTicks: Double, val why: String, val fees: Double, val funding: Double, val result: Double)
 
-fun roundTrips(fills: List<EventFill>, spec: InstrumentSpec): List<RoundTrip> {
+/** Funding is booked only while a position is open, so every payment until an exit belongs to the position that ends there. */
+fun roundTrips(fills: List<EventFill>, spec: InstrumentSpec, funding: List<FundingPaid> = emptyList()): List<RoundTrip> {
+    val payments = ArrayDeque(funding)
     val trips = ArrayList<RoundTrip>()
     var book = PositionBook(spec)
     var side = Side.BUY
@@ -143,7 +154,8 @@ fun roundTrips(fills: List<EventFill>, spec: InstrumentSpec): List<RoundTrip> {
             book.fill(x.side, f.ticks, closing, f.fee * closing / f.lots)
             outValue += f.ticks.toDouble() * closing
             if (book.lots == 0L) {
-                trips += RoundTrip(side, inLots, start, inValue / inLots, f.atUs, outValue / inLots, x.tag, book.fees, book.result(0))
+                while (payments.firstOrNull()?.let { it.atUs <= f.atUs } == true) book.paid(payments.removeFirst().amount)
+                trips += RoundTrip(side, inLots, start, inValue / inLots, f.atUs, outValue / inLots, x.tag, book.fees, book.funding, book.result(0))
                 book = PositionBook(spec)
                 side = x.side; start = f.atUs; inLots = 0; inValue = 0.0; outValue = 0.0
             }

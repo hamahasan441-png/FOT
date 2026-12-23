@@ -202,7 +202,10 @@ object QxAiDiscovery {
                 It enters when formula rises above its scoreBars mean by entryScore standard deviations and exits below the mean.
                 Use -1 * (...) when low values should be bought. formula: max 300 characters, max 120 bars back, closed bars only.
                 Fields: open high low close volume vwap bought. volume needs exchange-reported volume. vwap needs the traded value of every bar.
-                bought is the part of volume that buyers took from the order book, so 2 * bought - volume is the volume delta. A dataset without these values refuses the formula.
+                bought is the part of volume that buyers took from the order book, so 2 * bought - volume is the volume delta.
+                Only a perpetual has funding (newest rate for 8 hours, a long pays a positive one), open_interest (open contracts),
+                long_short (long accounts per short account) and top_long_short (the same for positions of large traders).
+                A dataset without a value refuses a formula that reads it.
                 Operators: + - * / < <= abs(x) sign(x) log(x) max(x,y) min(x,y) pow(x,y) if(c,x,y); with a fixed whole number n:
                 delay(x,n) delta(x,n) mean(x,n) sum(x,n) decay(x,n) slope(x,n) rsqr(x,n) std(x,n) skew(x,n)
                 ts_max(x,n) ts_min(x,n) ts_argmax(x,n) ts_argmin(x,n) ts_rank(x,n) corr(x,y,n) cov(x,y,n).

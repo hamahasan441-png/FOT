@@ -425,7 +425,8 @@ internal class MarketReadTools(
             "eventTrades" to r.event.size.toString(), "eventNetPct" to percent(r.eventNet / TradeExecutionStudy.EQUITY * 100),
             "entries" to gap(r.entryGapPct), "exits" to gap(r.exitGapPct), "otherReasonForExit" to r.otherExits.toString(),
             "barsWithUnknownOrder" to r.run.unclearBars.toString(), "slippagePct" to costs.slippagePct.toString(), "commissionPct" to costs.commissionPct.toString(),
-            "note" to "A simulation on bars. It shows how much the result depends on the filling of orders, not what an exchange would do. No order was sent.")
+            "note" to "A simulation on bars. It shows how much the result depends on the filling of orders, not what an exchange would do. No order was sent." +
+                if (data.candles.any { it.futures?.funded == true }) " Both results are after the funding that the bars state." else "")
     }
 
     private fun forecast(): Map<String, String> {

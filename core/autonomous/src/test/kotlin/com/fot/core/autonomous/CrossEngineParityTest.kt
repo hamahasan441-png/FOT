@@ -12,6 +12,7 @@ import com.fot.core.autonomous.execution.SimulatedTrade
 import com.fot.core.autonomous.paper.PaperRiskPolicy
 import com.fot.core.autonomous.paper.PaperTradingEngine
 import com.fot.core.model.Candle
+import com.fot.core.model.FuturesState
 import com.fot.core.model.Timeframe
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -150,6 +151,26 @@ class CrossEngineParityTest {
         val curve = paper.snapshot().equityCurve.map { it.equity }
         assertEquals(backtest.equityCurve.size, curve.size)
         backtest.equityCurve.zip(curve).forEachIndexed { i, (a, b) -> assertEquals("equity at bar $i", a, b, 1e-6) }
+    }
+
+    /** Bought at the open of bar 6 for 106 with 5.3 at risk. Half is sold inside bar 7, and the rest inside bar 8. */
+    @Test fun backtest_and_paper_charge_the_same_funding() {
+        val rates = mapOf(5 to FuturesState(0.02, 0.02), 6 to FuturesState(-0.0001, 0.001), 7 to FuturesState(0.0005, -0.0002), 8 to FuturesState(-0.01, 0.01))
+        val candles = partialExitCandles().mapIndexed { i, c -> c.copy(futures = rates[i] ?: FuturesState(0.0, 0.0)) }
+        val strategy = P22TestFixtures.simpleStrategy()
+        val pm = PositionManagement(partialExitAtR = 1.0, partialExitFraction = 0.5, breakevenAtR = 1.0)
+        val config = ExecutionConfig(initialEquity = 100_000.0, costs = P22TestFixtures.zeroCosts(), startIndex = 0, warmUpBars = 0, positionManagement = pm, forceCloseAtEnd = false, strategyId = strategy.id, strategyVersion = strategy.version)
+        val backtest = SharedExecutionEngine(strategy, candles, "BTCUSDT", "1H", config, Timeframe.H1).run()
+        val paper = PaperTradingEngine(strategy, candles, "BTCUSDT", "1H", Timeframe.H1, initialEquity = 100_000.0, costs = P22TestFixtures.zeroCosts(), positionManagement = pm, riskPolicy = PaperRiskPolicy())
+        paper.runToEnd()
+        val trade = backtest.trades.single()
+        val units = 1_000 / 5.3
+        // Bar 5 ends before the entry. Bar 6 gives something back at its close, because the trade is still open then. Bar 7 takes for all units
+        // inside and gives to the half that is left. In bar 8 nobody knows whether the trade was still open when a long received something.
+        assertEquals(units * 106 * (0.001 - 0.0001) + units * 111.5 * 0.0005 - units / 2 * 111.5 * 0.0002, trade.swapCost, 1e-9)
+        assertSameEconomics("with funding", trade, paper.closedTradesSnapshot().single().trade)
+        backtest.equityCurve.zip(paper.snapshot().equityCurve.map { it.equity }).forEachIndexed { i, (a, b) -> assertEquals("equity at bar $i", a, b, 1e-6) }
+        assertEquals("one entry for every close at which something was paid", 2, paper.snapshot().audit.count { it.category == "FUNDING" })
     }
 
     @Test fun replay_step_seek_and_prefix_match_backtest_prefix() {

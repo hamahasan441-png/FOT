@@ -1,6 +1,7 @@
 package com.fot.core.p23.marketdata.catalog
 
 import com.fot.core.model.AssetClass
+import com.fot.core.model.FuturesState
 import com.fot.core.model.Timeframe
 import com.fot.core.p23.marketdata.CanonicalEventKind
 import com.fot.core.p23.marketdata.SeriesQualityReport
@@ -148,6 +149,8 @@ data class DatasetManifest(
     val tradeDetail: DatasetTradeDetail? = null,
     /** Mean of ask minus bid over the quotes of the source, in price units; null when it states no quotes. */
     val averageSpread: Double? = null,
+    /** Funding and positions of a perpetual future; null when the source states neither. */
+    val futuresDetail: DatasetFuturesDetail? = null,
 ) {
     /** Visible flag for datasets whose licence is unknown (findings are capped at tier 4 by R03). */
     val licenceWarning: String?
@@ -202,6 +205,8 @@ data class DatasetRecord(
     val turnover: Double? = null,
     /** Part of the volume of a bar that was bought by the side that took liquidity. */
     val takerBuyVolume: Double? = null,
+    /** Funding and positions of a perpetual future, as they were known at the close of the bar. */
+    val futures: FuturesState? = null,
 ) {
     val hasOhlc: Boolean get() = open != null && high != null && low != null && close != null
 }

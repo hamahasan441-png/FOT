@@ -5,11 +5,17 @@ import com.fot.core.autonomous.event.Fidelity
 import com.fot.core.autonomous.event.InstrumentSpec
 import com.fot.core.autonomous.execution.BacktestLabEngine
 import com.fot.core.autonomous.execution.BacktestLabRequest
+import com.fot.core.autonomous.execution.ExecutionConfig
 import com.fot.core.autonomous.execution.ExecutionCosts
 import com.fot.core.autonomous.execution.MarketSeries
 import com.fot.core.autonomous.execution.SeriesWorkspace
+import com.fot.core.autonomous.execution.SharedExecutionEngine
+import com.fot.core.autonomous.execution.SharedExecutionResult
 import com.fot.core.autonomous.execution.StateTest
+import com.fot.core.autonomous.paper.PaperRiskPolicy
+import com.fot.core.autonomous.paper.PaperTradingEngine
 import com.fot.core.autonomous.research.ResearchStrategyFactory
+import com.fot.core.indicators.factor.FactorLibrary
 import com.fot.core.marketdata.HistoryRequest
 import com.fot.core.marketdata.ProviderResult
 import com.fot.core.model.Candle
@@ -18,6 +24,7 @@ import com.fot.core.p23.marketdata.catalog.ImportResult
 import com.fot.core.p23.marketdata.fetch.BinanceArchive
 import com.fot.core.p23.marketdata.fetch.BinanceArchiveOutcome
 import com.fot.core.p23.marketdata.fetch.BinanceArchiveRequest
+import com.fot.core.p23.marketdata.fetch.BinanceMarket
 import com.fot.core.p23.marketdata.fetch.BinanceTradeArchive
 import com.fot.core.p23.marketdata.fetch.DownloadTransport
 import com.fot.core.p23.marketdata.fetch.OkHttpDownloadTransport
@@ -31,6 +38,7 @@ import com.fot.core.p23.marketdata.positions.CftcPositions
 import com.fot.core.p23.marketdata.positions.PositionAnswer
 import com.fot.core.p23.marketdata.positions.PositionMarket
 import com.fot.core.p23.quant.PriceRange
+import com.fot.core.p23.quant.factor.TimingStudy
 import com.fot.core.p23.quant.level.LevelStudy
 import com.fot.core.p23.quant.pattern.KnownPatternReport
 import com.fot.core.p23.quant.pattern.KnownPatternResult
@@ -48,6 +56,7 @@ import com.fot.core.p23.qx.mission.TestPhone
 import com.fot.core.p23.risk.Holding
 import com.fot.core.p23.risk.PortfolioAnswer
 import com.fot.core.p23.risk.PortfolioRisk
+import com.fot.core.p23.zoo.Catalogs
 import java.io.File
 import java.util.Locale
 
@@ -76,6 +85,7 @@ fun main(args: Array<String>) {
         value("end", "").let { if (it.isEmpty()) System.currentTimeMillis() else java.time.LocalDate.parse(it).atStartOfDay(java.time.ZoneOffset.UTC).toInstant().toEpochMilli() })
     if ("range" in steps) return range(value("symbols", "BTCUSDT,ETHUSDT,XRPUSDT,SOLUSDT,PAXGUSDT").split(','), listOf(Timeframe.H1, Timeframe.H4))
     if ("states" in steps) return states(value("symbols", "BTCUSDT,ETHUSDT,XRPUSDT,SOLUSDT,PAXGUSDT").split(','), listOf(Timeframe.H1, Timeframe.H4))
+    if ("futures" in steps) return futures(phone, dir, transport, value("symbols", "BTCUSDT").split(','), value("from", "2024-12"), value("to", "2026-11"))
     if ("live" in steps) return live(value("symbols", "BTCUSDT").split(','), value("seconds", "150").toLong())
 
     val pooled = LinkedHashMap<String, ArrayList<LevelModelFamilies.Scores>>()
@@ -138,6 +148,50 @@ fun main(args: Array<String>) {
         for ((name, parts) in pooled) {
             val all = LevelModelFamilies.Scores(name, parts.flatMap { it.gain.toList() }.toDoubleArray())
             println("  ${name.padEnd(40)} gain ${f(all.mean)}  z ${f(all.z)}  p05 ${f(all.p05)}  better in ${parts.count { it.mean > 0 }} of ${parts.size}")
+        }
+    }
+}
+
+/**
+ * What funding takes from the rules of the app, and whether what an exchange states about a perpetual goes with the next
+ * move. All formulas of the family are examined once, with the split of the app and nothing chosen after a look.
+ */
+private fun futures(phone: TestPhone, dir: File, transport: DownloadTransport, symbols: List<String>, from: String, to: String) {
+    for (symbol in symbols) {
+        val request = BinanceArchiveRequest(symbol, Timeframe.H1, from, to, BinanceMarket.USDM_PERPETUAL, termsAccepted = true, positions = true)
+        val clock = System.nanoTime()
+        val manifest = phone.catalog.list().firstOrNull { it.instrument == symbol } ?: when (val got = BinanceArchive(File(dir, "work"), phone.catalog, transport).run(request)) {
+            is BinanceArchiveOutcome.Failed -> error("$symbol: ${got.code} ${got.message}")
+            is BinanceArchiveOutcome.Imported -> { got.notes.forEach { println("$symbol note: $it") }; (got.result as? ImportResult.Success)?.manifest ?: error("$symbol: ${got.result}") }
+        }
+        val bars = checkNotNull(phone.catalog.candles(manifest.datasetId))
+        println("\n## $symbol: ${manifest.recordCount} bars, ${manifest.futuresDetail}, ${manifest.qualityReport.issues.joinToString(" ")} ${manifest.datasetId} (${seconds(clock)})")
+        println("A long that was always open paid ${f(bars.sumOf { it.futures?.fundingAtClose ?: 0.0 } * 100)} % of its value.")
+
+        val costs = ChartDatasets.assumedCosts(manifest)
+        val free = bars.map { it.copy(futures = null) }
+        fun config(close: Boolean) = ExecutionConfig(100_000.0, costs, startIndex = 100, warmUpBars = 0, forceCloseAtEnd = close)
+        for (rule in Catalogs.builtInStrategies()) {
+            val with = SharedExecutionEngine(rule, bars, symbol, "1H", config(true), Timeframe.H1).run()
+            val without = SharedExecutionEngine(rule, free, symbol, "1H", config(true), Timeframe.H1).run()
+            check(with.trades.map { it.entryIndex to it.exitIndex } == without.trades.map { it.entryIndex to it.exitIndex }) { "${rule.name}: funding changed a trade" }
+            if (with.trades.isEmpty()) continue
+            fun mean(r: SharedExecutionResult) = r.trades.map { it.rMultiple }.average()
+            println("RULE\t$symbol\t${rule.name}\t${with.trades.size}\t${with.trades.map { it.durationBars }.average()}\t${mean(without)}\t${mean(with)}\t${without.finalEquity}\t${with.finalEquity}")
+        }
+        // The last bars once more as a paper session. The rule trades both ways and its trades must be those of the backtest.
+        val part = bars.takeLast(4_000)
+        val rule = ResearchStrategyFactory.baseTrend()
+        val open = PaperRiskPolicy(maxRiskPerTradePctCap = 100.0, maxDailyLossPct = 100.0, maxDrawdownPct = 100.0, maxExposurePct = 1e9, minRiskReward = 0.01, allowWarningEntries = true)
+        val paper = PaperTradingEngine(rule, part, symbol, "1H", Timeframe.H1, costs = costs, riskPolicy = open, startIndex = 100, dataIsSynthetic = false).also { it.runToEnd() }.closedTradesSnapshot().map { it.trade }
+        val tested = SharedExecutionEngine(rule, part, symbol, "1H", config(false), Timeframe.H1).run().trades
+        println("Paper: ${paper.size} trades, backtest ${tested.size}, largest difference ${paper.zip(tested).maxOfOrNull { (a, b) -> kotlin.math.abs(a.rMultiple - b.rMultiple) }} R, funding of a trade ${paper.maxOfOrNull { it.swapCost / it.initialRiskAmount }} R at most.")
+
+        val study = TimingStudy.of(MarketSeries(symbol, Timeframe.H1, bars), tradedVolume = true) ?: error("too few bars")
+        val family = FactorLibrary.all().filter { x -> x.expression.fields.any { it.ofFutures } }
+        for (x in family) {
+            val r = study.examine(x.expression)
+            println("IC\t$symbol\t${x.id}\t" + if (r == null) "not enough values" else "${r.first.mean}\t${r.first.periods}\t${r.later.mean}\t${r.later.periods}\t${r.shiftedP}\t${r.holds(family.size)}\t${r.explainedBy}")
         }
     }
 }

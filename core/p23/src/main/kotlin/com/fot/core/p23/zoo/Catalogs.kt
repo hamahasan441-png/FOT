@@ -1,6 +1,6 @@
 package com.fot.core.p23.zoo
 
-import com.fot.core.autonomous.regime.RegimeModels
+import com.fot.core.autonomous.regime.AdxEmaRegimeModel
 import com.fot.core.autonomous.research.ResearchStrategyFactory
 import com.fot.core.indicators.IndicatorRegistry
 import com.fot.core.indicators.factor.FactorExpression
@@ -34,7 +34,7 @@ enum class CatalogKind(val label: String, val what: String) {
     PATTERN("Pattern Zoo", "Shapes with a name that FOT finds and tests. Two are one entry when they are found on the same bars. Shapes without a name belong to one market and are searched there, so none is counted here."),
     STRATEGY("Strategy Zoo", "Rules with an entry, an exit, a stop and a target. Two are one entry when they trade on the same bars."),
     ALGORITHM("Algorithm Zoo", "The parts of FOT that do the work. A part counts once, however many roles of Master AI use it."),
-    MODEL("Model Zoo", "Small models that run on this phone. The language model is chosen in Settings and is none of them."),
+    MODEL("Model Zoo", "Small models that run on this phone. Two are one entry when they say the same wherever both say something. The language model is chosen in Settings and is none of them."),
     INDICATOR("Indicator Library", "Lines for the chart. Two are one entry when they draw the same lines."),
     SKILL("Skill Library", "What Master AI can take on: a job with its tools and permissions, or steps that were stored."),
     TOOL("Tool Registry", "The calls that Master AI may ask for. FOT checks every one before it runs."),
@@ -91,7 +91,8 @@ object Catalogs {
         val left = own.groupBy { FactorExpression.parse(it.formula).signalFingerprint }.toMutableMap()
         val library = FactorLibrary.signals.map { group ->
             val mine = group.map { it.expression.signalFingerprint }.distinct().flatMap { left.remove(it).orEmpty() }
-            CatalogEntry(group[0].id, group[0].id, group[0].expression.text, group.drop(1).map { it.id } + mine.map { it.id })
+            val needs = group[0].needs.joinToString("; ") { it.text }
+            CatalogEntry(group[0].id, group[0].id, group[0].expression.text + if (needs.isEmpty()) "" else ". Needs $needs.", group.drop(1).map { it.id } + mine.map { it.id })
         }
         return library + left.values.map(::stored)
     }
@@ -141,7 +142,10 @@ object Catalogs {
         QxRecipeFamily.FACTOR_SCORE to "A formula far from its mean", QxRecipeFamily.LEVEL_BOUNCE to "Visit to a support",
     )
 
-    private val MODELS = RegimeModels.all().map { CatalogEntry(it.tag, "Market state", "Says from trend and strength of the last bars whether a market rises, falls or stays in a range.") } + listOf(
+    // Not read from RegimeModels: the second form is in that list only after its first use.
+    private val MODELS = listOf(
+        CatalogEntry(AdxEmaRegimeModel.tag, "Market state", "Says from trend and strength of the last bars whether a market rises, falls or stays in a range. A second form adds how restless the market is and whether it leaves its range.",
+            listOf("Market state with its details")),
         CatalogEntry("level-model", "Outcome of a visit to a level", "Logistic regression that starts from the known chance. It is trained for one market and bar length."),
         CatalogEntry("price-range", "Range of the next bars", "One of the earlier moves of the same length. Which one follows how often the last ranges held."),
     )

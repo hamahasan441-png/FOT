@@ -331,7 +331,7 @@ class ReplayStrategySession(
         steps.add("1. Entry signal evaluated at bar ${t.entrySignalIndex} close using point-in-time candles only.")
         steps.add("2. Simulated entry filled at bar ${t.entryIndex} at ${fmt(t.entryPrice)} for quantity ${fmt(t.quantity)} (initial risk amount ${fmt(t.initialRiskAmount)}).")
         stepStrings(t, steps, "3.", "4.", "5.")
-        steps.add("Costs: commission ${fmt(t.commission)}, spread ${fmt(t.spreadCost)}, slippage ${fmt(t.slippageCost)}, swap ${fmt(t.swapCost)}; net PnL ${fmt(t.netPnl)} (${fmt(t.rMultiple)}R).")
+        steps.add("Costs: commission ${fmt(t.commission)}, spread ${fmt(t.spreadCost)}, slippage ${fmt(t.slippageCost)}, swap and funding ${fmt(t.swapCost)}; net PnL ${fmt(t.netPnl)} (${fmt(t.rMultiple)}R).")
         steps.add("Exit at bar ${t.exitIndex} (${t.exitReason}): ${t.exitDetail.ifBlank { "Simulated exit rule at ${fmt(t.exitPrice)}." }}")
         ReplayTradeExplanation(
             tradeId = t.id,

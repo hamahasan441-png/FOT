@@ -5,6 +5,7 @@ import com.fot.core.autonomous.execution.ExecutionCosts
 import com.fot.core.autonomous.execution.PositionManagement
 import com.fot.core.model.Candle
 import com.fot.core.model.Direction
+import com.fot.core.model.FuturesState
 import com.fot.core.strategy.model.StopRule
 import com.fot.core.strategy.model.TargetRule
 import org.junit.Assert.assertEquals
@@ -66,6 +67,18 @@ class BarRulesTest {
             assertEquals(rule.part(Direction.LONG, entry, 12.0, bar), rule.part(Direction.SHORT, turned(entry), 12.0, other)?.let(::turned))
             assertEquals(rule.breakeven(Direction.LONG, entry, 12.0, stop, bar), rule.breakeven(Direction.SHORT, turned(entry), 12.0, turned(stop), other)?.let(::turned))
             assertEquals(rule.trailing(Direction.LONG, stop, bar, 1), rule.trailing(Direction.SHORT, turned(stop), other, 1)?.let(::turned))
+        }
+    }
+
+    /** Nobody knows whether a position that ended in the bar was still open when the funding inside of it was paid, so it pays and does not receive. */
+    @Test fun oneSidePaysTheFundingOfTheOther() {
+        val bar = Candle(0L, 100.0, 120.0, 90.0, 110.0, 5.0, futures = FuturesState(fundingInside = 0.25, fundingAtClose = -0.5))
+        assertEquals(27.5, BarRules.fundingInside(Direction.LONG, bar), 0.0)
+        assertEquals(-55.0, BarRules.fundingAtClose(Direction.LONG, bar), 0.0)
+        assertEquals(0.0, BarRules.fundingInside(Direction.SHORT, bar), 0.0)
+        assertEquals("a short that is still open gets it", 55.0 - 27.5, BarRules.fundingAtClose(Direction.SHORT, bar), 0.0)
+        for (d in listOf(Direction.LONG, Direction.SHORT)) for (none in listOf(bar.copy(futures = null), bar.copy(futures = FuturesState(fundingRate = 0.1, openInterest = 5.0)))) {
+            assertEquals(0.0, BarRules.fundingInside(d, none) + BarRules.fundingAtClose(d, none), 0.0)
         }
     }
 

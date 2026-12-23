@@ -39,6 +39,10 @@ object DatasetAdapters {
             if (manifest.isSynthetic) add("Synthetic dataset: research mechanics only.")
             manifest.licenceWarning?.let { add(it) }
             if (!manifest.capabilities.hasVolume) add("Source has no volume: volume-based engines are unavailable.")
+            if (manifest.instrumentType == InstrumentType.PERPETUAL) {
+                val without = manifest.recordCount - (manifest.futuresDetail?.rowsWithFunding ?: 0L)
+                if (without > 0) add("$without of ${manifest.recordCount} bars of this perpetual do not say which funding was paid: results leave it out there.")
+            }
             if (lagMs > 0) add("Bars were published up to $lagMs ms after their close: decisions are delayed by that long.")
             if (manifest.qualityReport.issues.isNotEmpty()) add("Quality: ${manifest.qualityReport.quality.name}; ${manifest.qualityReport.issues.size} issue(s) in the dataset report.")
         }

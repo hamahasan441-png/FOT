@@ -86,5 +86,18 @@ class BarRules(
     companion object {
         /** The result of [quantity] between two prices, before costs that are paid in cash. */
         fun gain(direction: Direction, entry: Double, exit: Double, quantity: Double): Double = if (direction == Direction.LONG) (exit - entry) * quantity else (entry - exit) * quantity
+
+        /**
+         * What the funding of a perpetual takes from one unit of a position that is open in this bar. The bar does not say
+         * when inside of it the funding was paid, so a position that ends in the bar pays it and never receives it.
+         */
+        fun fundingInside(direction: Direction, bar: Candle): Double = maxOf(0.0, funding(direction, bar, bar.futures?.fundingInside))
+
+        /** What it takes from one unit that is still open at the close. It is negative when the position receives it. */
+        fun fundingAtClose(direction: Direction, bar: Candle): Double =
+            funding(direction, bar, bar.futures?.fundingAtClose) + minOf(0.0, funding(direction, bar, bar.futures?.fundingInside))
+
+        /** The exchange takes its mark price. The bar does not have it, so its close stands for it. */
+        private fun funding(direction: Direction, bar: Candle, rate: Double?): Double = if (rate == null) 0.0 else (if (direction == Direction.LONG) rate else -rate) * bar.close
     }
 }

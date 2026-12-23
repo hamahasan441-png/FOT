@@ -12,6 +12,7 @@ import com.fot.core.autonomous.paper.PaperRiskPolicy
 import com.fot.core.autonomous.paper.PaperTradingEngine
 import com.fot.core.model.Candle
 import com.fot.core.model.Direction
+import com.fot.core.model.FuturesState
 import com.fot.core.model.Timeframe
 import com.fot.core.strategy.model.StopRule
 import com.fot.core.strategy.model.StrategyDefinition
@@ -66,6 +67,12 @@ class ExecutionPropertiesTest {
                 invalidationLong = chance(0.02), invalidationShort = chance(0.02))
         }
 
+        /** The same bars of a perpetual that pays funding every eight hours, and sometimes at a moment inside a bar. */
+        val funded: List<Candle> by lazy {
+            val own = Random(seed)
+            candles.mapIndexed { i, c -> c.copy(futures = FuturesState(if (own.nextInt(6) == 0) 0.002 * own.nextGaussian() else 0.0, if (i % 8 == 7) 0.002 * own.nextGaussian() else 0.0)) }
+        }
+
         fun run(bars: Int = BARS, close: Boolean = true, costs: ExecutionCosts = this.costs, candles: List<Candle> = this.candles, signals: List<StrategySignal> = this.signals): SharedExecutionResult =
             SharedExecutionEngine(strategy, candles.take(bars), "TEST", "1H", ExecutionConfig(100_000.0, costs, startIndex = 0, warmUpBars = 0, riskPerTradePct = 1.0, positionManagement = management, forceCloseAtEnd = close),
                 Timeframe.H1, signals.take(bars)).run().also { assertEquals("case $seed: ${it.errors}", ExecutionStatus.OK, it.status) }
@@ -100,6 +107,34 @@ class ExecutionPropertiesTest {
             assertEquals("case $seed curve", result.barsEvaluated, result.equityCurve.size)
         }
         assertTrue("only $trades trades", trades > CASES * 5)
+    }
+
+    /** Funding moves money and no trade. What it took follows from the fills: at a close it is paid for what is held then. */
+    @Test fun fundingIsPaidForWhatIsHeld() {
+        var gains = 0
+        for (seed in 1L..CASES) {
+            val case = Case(seed)
+            val costs = case.costs.copy(allowPartialFills = false)
+            val plain = case.run(costs = costs, close = false).trades
+            val paid = case.run(costs = costs, close = false, candles = case.funded).trades
+            assertEquals("case $seed", plain.map { listOf(it.entryIndex, it.exitIndex, it.exitReason) }, paid.map { listOf(it.entryIndex, it.exitIndex, it.exitReason) })
+            for (t in paid) {
+                val sign = if (t.direction == Direction.LONG) 1 else -1
+                var expected = 0.0
+                for (i in t.entryIndex..t.exitIndex) {
+                    val bar = case.funded[i]
+                    val inside = sign * bar.futures!!.fundingInside!! * bar.close
+                    val atClose = sign * bar.futures!!.fundingAtClose!! * bar.close
+                    val before = t.fills.sumOf { if (it.side == "ENTRY") it.quantity else if (it.index < i || it.index == i && it.reason in AT_OPEN) -it.quantity else 0.0 }
+                    val after = t.fills.sumOf { if (it.side == "ENTRY") it.quantity else if (it.index <= i) -it.quantity else 0.0 }
+                    expected += (costs.swapPerBar + max(0.0, inside)) * before + (atClose + min(0.0, inside)) * after
+                }
+                near("case $seed ${t.id} funding", expected, t.swapCost, t.entryPrice * t.quantity)
+                near("case $seed ${t.id} net", t.grossPnl - t.commission - t.spreadCost - t.slippageCost - t.swapCost, t.netPnl, t.entryPrice * t.quantity)
+                if (t.swapCost < 0) gains++
+            }
+        }
+        assertTrue("only $gains trades received more than they paid", gains > CASES)
     }
 
     /** No order is filled before its signal can be known, and one position ends before the next begins. */
@@ -202,17 +237,18 @@ class ExecutionPropertiesTest {
             val case = Case(seed)
             val costs = case.costs.copy(commissionPerTrade = 0.0, allowPartialFills = false)
             val middle = case.candles.map { it.close }.sorted()[BARS / 2]
+            val candles = if (seed % 2 == 0L) case.funded else case.candles
             val rule = P22TestFixtures.simpleStrategy(minRiskReward = 0.01, entryThreshold = middle * 1.002, exitThreshold = middle * 0.998)
             // Both directions: above the band long, below it short.
             val strategy = case.strategy.copy(entryRules = rule.entryRules, exitRules = rule.exitRules, shortEntryRules = rule.exitRules, shortExitRules = rule.entryRules)
-            fun paper(restored: PaperEngineSnapshot?) = PaperTradingEngine(strategy, case.candles, "TEST", "1H", Timeframe.H1, costs = costs, positionManagement = case.management, riskPolicy = open, startIndex = WARM_UP, restored = restored)
+            fun paper(restored: PaperEngineSnapshot?) = PaperTradingEngine(strategy, candles, "TEST", "1H", Timeframe.H1, costs = costs, positionManagement = case.management, riskPolicy = open, startIndex = WARM_UP, restored = restored)
             val first = paper(null)
             first.runToEnd(BARS / 3 + (seed % (BARS / 2)).toInt())
             val second = paper(first.snapshot())
             assertTrue("case $seed: ${second.warnings}", !second.restoreRejected)
             second.runToEnd()
             val config = ExecutionConfig(100_000.0, costs, startIndex = WARM_UP, warmUpBars = 0, positionManagement = case.management, forceCloseAtEnd = false)
-            val expected = SharedExecutionEngine(strategy, case.candles, "TEST", "1H", config, Timeframe.H1).run().trades
+            val expected = SharedExecutionEngine(strategy, candles, "TEST", "1H", config, Timeframe.H1).run().trades
             val actual = second.closedTradesSnapshot().map { it.trade }
             assertEquals("case $seed", expected.map { listOf(it.direction, it.entryIndex, it.exitIndex, it.exitReason) }, actual.map { listOf(it.direction, it.entryIndex, it.exitIndex, it.exitReason) })
             for ((a, b) in expected.zip(actual)) {
@@ -232,5 +268,7 @@ class ExecutionPropertiesTest {
         const val WARM_UP = 20
         const val HOUR = 3_600_000L
         const val START = 1_700_006_400_000L
+        /** Orders that end a trade at an open. All others end it inside a bar. */
+        val AT_OPEN = setOf("EXIT_SIGNAL", "INVALIDATION", "TIME_EXIT")
     }
 }

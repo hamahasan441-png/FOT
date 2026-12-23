@@ -10,6 +10,7 @@ import com.fot.core.autonomous.execution.MarketSeries
 import com.fot.core.autonomous.execution.StrategySignal
 import com.fot.core.autonomous.research.ResearchStrategyFactory
 import com.fot.core.model.Candle
+import com.fot.core.model.FuturesState
 import com.fot.core.model.Timeframe
 import com.fot.core.p23.common.Hashing
 import com.fot.core.p23.quant.replay.TradeExecutionStudy
@@ -110,5 +111,23 @@ class BinanceTradeArchiveTest {
             trips += s.event.size
         }
         assertTrue("$trips", trips > 40)
+    }
+
+    @Test fun bothEnginesPayTheFundingOfAPerpetual() {
+        val bars = market(2).second
+        // On a fine grid no stop or target is moved to the next tick, so both engines make the same trades.
+        val fine = InstrumentSpec("COINUSDT", BigDecimal("0.000001"), BigDecimal("0.000001"), 0.1, 0.1)
+        val r = Random(2)
+        val signals = bars.mapIndexed { i, c -> StrategySignal(i, c.openTimeEpochMs, longEntry = r.nextInt(6) == 0) }
+        fun study(b: List<Candle>) = TradeExecutionStudy.run(ResearchStrategyFactory.baseTrend().copy(stopRule = StopRule.AtrMultiple(1.5, 14)), MarketSeries("COINUSDT", Timeframe.M5, b), fine,
+            Assumptions(Fidelity.BARS, candleRules = true), ExecutionCosts(slippagePct = 0.0, commissionPct = 0.1), from = 20, signals = signals)
+        val free = study(bars)
+        // A long pays a thousandth of its value at the end of every fourth bar.
+        val paid = study(bars.mapIndexed { i, c -> c.copy(futures = FuturesState(0.0, if (i % 4 == 3) 0.001 else 0.0)) })
+        val funding = paid.candle.sumOf { it.swapCost }
+        assertTrue("$funding", funding > 100.0 && free.event.all { it.funding == 0.0 })
+        assertEquals(paid.candle.size, paid.event.size)
+        assertEquals(funding, paid.event.sumOf { it.funding }, 0.01)
+        assertEquals(free.candleNet - paid.candleNet, free.eventNet - paid.eventNet, 0.1)
     }
 }

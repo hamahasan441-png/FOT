@@ -75,6 +75,7 @@ sealed interface FactorMarket {
                     if (volume == null || turnover == null || volume <= 0.0) null else turnover / volume
                 })
                 if (FactorField.BOUGHT in given) put(FactorField.BOUGHT, column { t, i -> t.value(i, RecordTable.TAKER_BUY_VOLUME) })
+                for ((field, at) in FUTURES) if (field in given) put(field, column { t, i -> t.value(i, at) })
             }
             return Ready(FactorPanel(chosen.map { it.instrument }, times.size, columns), chosen.map { it.datasetId }, times, barMs)
         }
@@ -90,12 +91,21 @@ sealed interface FactorMarket {
         /** What a formula can read from the bars of [m]. */
         internal fun fields(m: DatasetManifest): Set<FactorField> = buildSet {
             add(FactorField.OPEN); add(FactorField.HIGH); add(FactorField.LOW); add(FactorField.CLOSE)
+            m.futuresDetail?.let { f ->
+                if (FactorPanel.enough(f.rowsWithFundingRate, m.recordCount)) add(FactorField.FUNDING)
+                if (FactorPanel.enough(f.rowsWithOpenInterest, m.recordCount)) add(FactorField.OPEN_INTEREST)
+                if (FactorPanel.enough(f.rowsWithLongShort, m.recordCount)) add(FactorField.LONG_SHORT)
+                if (FactorPanel.enough(f.rowsWithTopLongShort, m.recordCount)) add(FactorField.TOP_LONG_SHORT)
+            }
             if (!m.capabilities.hasVolume || m.volumeSemantics != DatasetVolumeSemantics.EXCHANGE) return@buildSet
             add(FactorField.VOLUME)
             val detail = m.tradeDetail ?: return@buildSet
             if (FactorPanel.enough(detail.rowsWithTurnover, m.recordCount)) add(FactorField.VWAP)
             if (FactorPanel.enough(detail.rowsWithTakerBuyVolume, m.recordCount)) add(FactorField.BOUGHT)
         }
+
+        private val FUTURES = mapOf(FactorField.FUNDING to RecordTable.FUNDING_RATE, FactorField.OPEN_INTEREST to RecordTable.OPEN_INTEREST,
+            FactorField.LONG_SHORT to RecordTable.LONG_SHORT, FactorField.TOP_LONG_SHORT to RecordTable.TOP_LONG_SHORT)
 
         /** Why a dataset is not evidence about a market, or null. */
         internal fun blocked(m: DatasetManifest): String? = when {

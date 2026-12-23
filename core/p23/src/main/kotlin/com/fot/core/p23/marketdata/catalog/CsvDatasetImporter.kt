@@ -68,6 +68,11 @@ data class CsvImportRequest(
     val notes: List<String> = emptyList(),
     /** Mean spread that the reader of another format measured before it dropped the quotes. */
     val averageSpread: Double? = null,
+    /**
+     * The file has [DatasetFuturesDetail.COLUMNS], each as it was known at the close of its bar. Only a reader that knows
+     * the publication times of the source can say so. In every other file such a column is left out.
+     */
+    val statesFutures: Boolean = false,
 ) {
     companion object {
         const val DEFAULT_MAX_FILE_BYTES: Long = 2L * 1024 * 1024 * 1024
@@ -127,7 +132,7 @@ class CsvDatasetImporter(
         val index = HashMap<String, Int>()
         val ignored = ArrayList<String>()
         names.forEachIndexed { i, n ->
-            val key = ALIASES[n]
+            val key = ALIASES[n] ?: n.takeIf { request.statesFutures && it in DatasetFuturesDetail.COLUMNS }
             if (key == null || index.containsKey(key)) ignored.add(n.ifBlank { "<blank $i>" }) else index[key] = i
         }
         // An export that writes no offset beside each time can state UTC in the name of the column.
@@ -149,7 +154,10 @@ class CsvDatasetImporter(
         val availCol = index["available"]
         val turnoverCol = index["turnover"]
         val takerBuyCol = index["taker_buy_volume"]
+        val futuresCols = DatasetFuturesDetail.COLUMNS.map { index[it] }
+        val hasFutures = hasOhlc && futuresCols.any { it != null }
         var droppedDetail = 0L
+        var droppedFutures = 0L
         var still = 0L
         var quotes = 0L
         var spreads = 0.0
@@ -272,6 +280,13 @@ class CsvDatasetImporter(
                 turnover = detail(turnoverCol) { DatasetTradeDetail.turnoverFits(it, vol, l!!, h!!) }
                 takerBuy = detail(takerBuyCol) { DatasetTradeDetail.boughtFits(it, vol) }
             }
+            val futures = if (!hasFutures) null else DatasetFuturesDetail.state { k ->
+                when (val parsed = num(futuresCols[k])) {
+                    NumParse.Absent -> null
+                    is NumParse.Bad -> { droppedFutures++; null }
+                    is NumParse.Ok -> parsed.value.takeIf { DatasetFuturesDetail.fits(k, it) } ?: run { droppedFutures++; null }
+                }
+            }
             if (hasOhlc && vol == null) allVolume = false
             if (vol == 0.0 && h != null && h == l) still++
             if (bid != null && ask != null) { quotes++; spreads += ask - bid }
@@ -286,7 +301,7 @@ class CsvDatasetImporter(
             if (table.bytesForNextRow() > request.maxTableBytes) {
                 return ImportResult.Rejected("TOO_LARGE_FOR_MEMORY", "The file needs more than ${request.maxTableBytes / (1024 * 1024)} MB of memory after ${table.size} rows. Split it into shorter date ranges and import each one.", rowErrors.toList())
             }
-            table.add(DatasetRecord(epochMs, o, h, l, c, vol, bid, ask, price, size, side, availableAt, turnover, takerBuy))
+            table.add(DatasetRecord(epochMs, o, h, l, c, vol, bid, ask, price, size, side, availableAt, turnover, takerBuy, futures))
         }
         if (dataRows == 0L) return ImportResult.Rejected("NO_DATA_ROWS", "The file has a header but no data rows.")
         if (table.size == 0) return ImportResult.Rejected("NO_VALID_ROWS", "No row passed validation ($rejected rejected).", rowErrors.toList())
@@ -324,6 +339,7 @@ class CsvDatasetImporter(
         }
         val availability = DatasetAvailability.of(table, barMs)
         val tradeDetail = if (hasVolume) DatasetTradeDetail.of(table, droppedDetail) else null
+        val futuresDetail = DatasetFuturesDetail.of(table, droppedFutures)
         val withImportIssues = quality.copy(
             issues = quality.issues + buildList {
                 if (rejected > 0) add("$rejected row(s) rejected during import (first ${rowErrors.size} listed in the manifest).")
@@ -341,6 +357,8 @@ class CsvDatasetImporter(
                     if (hasOhlc && availability.maxLagMs > 0) add("Bars became available up to ${availability.maxLagMs} ms after their close: engines delay every decision on this dataset by that long.")
                 }
                 if (droppedDetail > 0) add("$droppedDetail turnover or taker buy value(s) contradict their bar and were left out.")
+                if (droppedFutures > 0) add("$droppedFutures funding or position value(s) cannot be true and were left out.")
+                if (!request.statesFutures && ignored.any { it.filter(Char::isLetter) in OPEN_INTEREST_NAMES }) add("The open interest was left out: the file does not say when it was published.")
                 val calendar = request.sessionCalendar
                 if (calendar != null && timeframe != null && !request.isSynthetic) {
                     add("Session calendar '${calendar.id.take(60)}' applied: missing bars in holidays and non-trading hours are expected closures, not gaps (holiday source: ${calendar.holidaySource.take(60)}).")
@@ -392,6 +410,7 @@ class CsvDatasetImporter(
             availability = availability,
             tradeDetail = tradeDetail,
             averageSpread = if (quotes > 0) spreads / quotes else request.averageSpread,
+            futuresDetail = futuresDetail,
         )
         return when (val outcome = catalog.get(datasetId)?.let { RegisterOutcome.AlreadyPresent(it) } ?: catalog.register(manifest, table)) {
             is RegisterOutcome.Registered -> ImportResult.Success(outcome.manifest, deduplicated = false)
@@ -443,7 +462,7 @@ class CsvDatasetImporter(
                 row[0] = table.value(i, RecordTable.OPEN); row[1] = table.value(i, RecordTable.HIGH)
                 row[2] = table.value(i, RecordTable.LOW); row[3] = table.value(i, RecordTable.CLOSE)
                 row[4] = if (hasVolume) table.value(i, RecordTable.VOLUME) else null
-                h.add(table.timestamp(i), row)
+                h.add(table.timestamp(i), row, table.futuresAt(i))
             }
             return h.finish()
         }
@@ -454,7 +473,7 @@ class CsvDatasetImporter(
             for (c in 0 until RecordTable.COLUMN_COUNT) row[c] = table.value(i, c)
             if (!hasVolume) row[RecordTable.VOLUME] = null
             row[9] = when (table.sideAt(i)) { "BUY" -> 1.0; "SELL" -> 2.0; "UNKNOWN" -> 3.0; else -> null }
-            h.add(table.timestamp(i), row)
+            h.add(table.timestamp(i), row, table.futuresAt(i))
         }
         return h.finish()
     }
@@ -713,6 +732,7 @@ class CsvDatasetImporter(
         private val UTC_COLUMNS = setOf("gmt time", "utc time", "time (utc)", "time (gmt)")
         private val INTEGER = Regex("^-?\\d{1,19}$")
         private val SHA256_HEX = Regex("^[0-9a-f]{64}$")
+        private val OPEN_INTEREST_NAMES = setOf("openinterest", "openint", "oi")
         private val ALIASES = mapOf(
             "timestamp" to "timestamp", "time" to "timestamp", "datetime" to "timestamp", "date" to "timestamp", "ts" to "timestamp",
             "gmt time" to "timestamp", "utc time" to "timestamp", "time (utc)" to "timestamp", "time (gmt)" to "timestamp", "local time" to "timestamp",

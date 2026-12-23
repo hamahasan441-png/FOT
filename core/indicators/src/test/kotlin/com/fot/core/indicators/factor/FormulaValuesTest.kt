@@ -21,8 +21,8 @@ class FormulaValuesTest {
 
     /** The library may name a formula twice, but every pair that says the same must be known. */
     @Test fun everyPairOfTheLibraryThatSaysTheSameIsKnown() {
-        assertEquals(434, FactorLibrary.signals.sumOf { it.size })
-        assertEquals(372, FactorLibrary.signals.size)
+        assertEquals(443, FactorLibrary.signals.sumOf { it.size })
+        assertEquals(381, FactorLibrary.signals.size)
         assertEquals(listOf("gtja191_049", "gtja191_051"), FactorLibrary.sameSignal("gtja191_050"))
         assertEquals(emptyList<String>(), FactorLibrary.sameSignal("alpha101_001"))
         val group = FactorLibrary.signals.flatMapIndexed { i, g -> g.map { it.id to i } }.toMap()

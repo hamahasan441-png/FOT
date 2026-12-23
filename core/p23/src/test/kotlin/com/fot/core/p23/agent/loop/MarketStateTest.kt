@@ -1,5 +1,6 @@
 package com.fot.core.p23.agent.loop
 
+import com.fot.core.model.FuturesState
 import com.fot.core.p23.agent.AgentChart
 import com.fot.core.p23.marketdata.MarketSessions
 import org.junit.Assert.assertEquals
@@ -62,6 +63,25 @@ class MarketStateTest {
         f.series = f.series.copy(volumeSemantics = "Ticks")
         val ticks = world().map { it.name }
         assertTrue("$ticks", "Volume by price" !in ticks && "Buyers" !in ticks && "Buyers and sellers" in ticks)
+    }
+
+    @Test fun whatAnExchangeStatesAboutAPerpetualIsAFactWithItsLimit() {
+        assertTrue("a market without these values has no line about them", world().none { it.name in setOf("Funding", "Open contracts", "Long against short") })
+        val bars = f.series.candles
+        fun with(state: (Int) -> FuturesState?) { f.series = f.series.copy(candles = bars.mapIndexed { i, b -> b.copy(futures = state(i)) }) }
+        // Eight of the last 120 bars paid 0.01 % at their close, and one of them 0.03 % inside.
+        with { i -> val back = bars.lastIndex - i; FuturesState(if (back == 3) 0.0003 else 0.0, if (back % 16 == 0) 0.0001 else 0.0, 0.0001, 1_000.0 - back, 2.5, 0.8) }
+        val world = world()
+        assertEquals("a long pays a short 0.0100 % of the position for 8 hours, in the last 120 bars a long paid 0.11 %", world.of("Funding").value)
+        val change = "%.2f %%".format(java.util.Locale.ROOT, 100 * (bars.last().close / bars[bars.size - 24].close - 1))
+        assertEquals("1000.00, changed by 2.35 % in the last 24 bars while the price changed by $change", world.of("Open contracts").value)
+        assertEquals("2.50 long accounts for every short one, large traders hold 0.80 long for every short", world.of("Long against short").value)
+        for (name in listOf("Funding", "Open contracts", "Long against short")) world.of(name).let { assertTrue(it.line(), it.atMs == bars.last().openTimeEpochMs + f.hour && it.source.isNotBlank() && it.limit.isNotBlank()) }
+        // One bar that does not say what was paid leaves the sum unknown, and a value that is not stated has no line.
+        with { i -> FuturesState(if (i == bars.lastIndex - 9) null else 0.0, 0.0, -0.00025, null, null, 0.8) }
+        assertEquals("a short pays a long 0.0250 % of the position for 8 hours", world().of("Funding").value)
+        assertEquals("large traders hold 0.80 long for every short", world().of("Long against short").value)
+        assertTrue(world().none { it.name == "Open contracts" })
     }
 
     @Test fun theSessionFollowsTheClockOfTheCities() {

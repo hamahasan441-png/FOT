@@ -3,6 +3,8 @@ package com.fot.core.p23.zoo
 import com.fot.core.autonomous.execution.BacktestLabEngine
 import com.fot.core.autonomous.execution.BacktestLabRequest
 import com.fot.core.autonomous.execution.MarketSeries
+import com.fot.core.autonomous.regime.RegimeLabel
+import com.fot.core.autonomous.regime.RegimeModels
 import com.fot.core.indicators.IndicatorRegistry
 import com.fot.core.indicators.factor.FactorLibrary
 import com.fot.core.indicators.factor.FormulaValues
@@ -14,6 +16,7 @@ import com.fot.core.p23.agent.factory.ArtifactStep
 import com.fot.core.p23.agent.knowledge.KnownThing
 import com.fot.core.p23.quant.pattern.KnownPattern
 import com.fot.core.p23.quant.pattern.KnownPatterns
+import com.fot.core.p23.v4.RegimeIntelligenceV4Model
 import com.fot.core.strategy.catalog.StrategyCatalog
 import com.fot.core.strategy.dsl.RuleEvaluator
 import com.fot.core.strategy.dsl.RuleExpr
@@ -41,10 +44,11 @@ class CatalogsTest {
             assertTrue("${c.kind} says nothing about an entry", c.entries.all { it.label.isNotBlank() && it.detail.length > 10 })
         }
         // The ledger of capabilities states these numbers. A new name for something old must not raise them.
-        assertEquals(mapOf(CatalogKind.ALPHA to 372, CatalogKind.PATTERN to 22, CatalogKind.STRATEGY to 28, CatalogKind.ALGORITHM to 79, CatalogKind.MODEL to 3,
+        assertEquals(mapOf(CatalogKind.ALPHA to 381, CatalogKind.PATTERN to 22, CatalogKind.STRATEGY to 28, CatalogKind.ALGORITHM to 79, CatalogKind.MODEL to 3,
             CatalogKind.INDICATOR to 55, CatalogKind.SKILL to 9, CatalogKind.TOOL to 41, CatalogKind.KNOWLEDGE to 0, CatalogKind.NEGATIVE to 0), all.mapValues { it.value.entries.size })
         assertEquals(FactorLibrary.signals.size to FactorLibrary.all().size, all.getValue(CatalogKind.ALPHA).run { entries.size to names })
         assertEquals(KnownPattern.entries.size, all.getValue(CatalogKind.PATTERN).names)
+        assertEquals("a market state has two forms", 4, all.getValue(CatalogKind.MODEL).names)
         assertEquals("Rolling Mean", all.getValue(CatalogKind.INDICATOR).search("rolling mean").single().also.single())
         assertEquals("Fixed Range Volume Profile", all.getValue(CatalogKind.INDICATOR).search("volume profile").first { it.also.isNotEmpty() }.label)
         assertTrue("without a phone nothing can run", all.getValue(CatalogKind.TOOL).entries.all { it.detail.endsWith("It cannot be used here.") })
@@ -69,6 +73,18 @@ class CatalogsTest {
         assertEquals(listOf("claim:2"), now.getValue(CatalogKind.NEGATIVE).entries.map { it.id })
         assertTrue(factory.retire(formula))
         assertFalse("a retired formula is not offered", read().getValue(CatalogKind.ALPHA).entries.any { it.id == formula })
+    }
+
+    @Test fun theSecondFormOfTheMarketStateSaysTheSameTrend() {
+        assertEquals("fot-v4-regime-intelligence@1", RegimeIntelligenceV4Model.tag)
+        val forms = RegimeModels.all()
+        assertEquals("every model of this kind is in the catalog", forms.size, read().getValue(CatalogKind.MODEL).entries.first { it.id == RegimeModels.DEFAULT.tag }.let { 1 + it.also.size })
+        for (candles in (1L..3L).map { FormulaValues.market(it, 2_000, 0.0) }) {
+            val (one, other) = forms.map { it.classifyAll(candles) }
+            val said = one.indices.filter { one[it] != RegimeLabel.UNKNOWN }
+            assertTrue(said.size > candles.size / 2)
+            assertEquals(said.map { one[it] }, said.map { other[it] })
+        }
     }
 
     /** What the shape of a rule says, the trades must confirm. */

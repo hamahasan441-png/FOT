@@ -5,7 +5,7 @@ import java.util.Locale
 import java.util.TreeMap
 import kotlin.math.abs
 
-/** Bar columns a formula can read. [VOLUME] and [VWAP] need volume traded on an exchange. */
+/** Bar columns a formula can read. [VOLUME] and [VWAP] need volume traded on an exchange, the last four a perpetual future. */
 enum class FactorField(
     /** What the source must give for this value, or null for a value that every bar has. */
     val need: String? = null,
@@ -15,9 +15,19 @@ enum class FactorField(
     /** Traded value of the bar divided by its volume. */
     VWAP("the traded value of every bar"),
     /** The part of the volume that buyers took from the order book. */
-    BOUGHT("the volume that buyers took in every bar");
+    BOUGHT("the volume that buyers took in every bar"),
+    /** The newest funding rate. */
+    FUNDING("the funding rate of a perpetual"),
+    OPEN_INTEREST("the open interest of a perpetual"),
+    /** Accounts that are long, divided by the accounts that are short. */
+    LONG_SHORT("the ratio of long to short accounts"),
+    /** The same for the positions of the largest traders. */
+    TOP_LONG_SHORT("the ratio of long to short positions of large traders");
 
     val text = name.lowercase(Locale.ROOT)
+
+    /** Only the exchange of a perpetual future states it. */
+    val ofFutures: Boolean get() = this == FUNDING || this == OPEN_INTEREST || this == LONG_SHORT || this == TOP_LONG_SHORT
 }
 
 /** Whether an operator looks at one bar, back in time, or across the instruments of a panel. */
@@ -123,7 +133,8 @@ class FactorExpression private constructor(val text: String, val root: FactorNod
     /** What the data must also give, when [given] is what it has. Null when the formula can be computed. */
     fun missing(given: Set<FactorField>): String? = when {
         given.containsAll(fields) -> null
-        FactorField.VOLUME !in given -> FactorField.VOLUME.need
+        // The traded value and the buyers are parts of a volume that is not there either.
+        FactorField.VOLUME !in given && fields.any { it in OF_VOLUME } -> FactorField.VOLUME.need
         else -> fields.first { it !in given }.need
     }
 
@@ -146,6 +157,8 @@ class FactorExpression private constructor(val text: String, val root: FactorNod
     override fun toString(): String = text
 
     companion object {
+        private val OF_VOLUME = setOf(FactorField.VOLUME, FactorField.VWAP, FactorField.BOUGHT)
+
         internal fun sha256(text: String): String =
             MessageDigest.getInstance("SHA-256").digest(text.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
 
