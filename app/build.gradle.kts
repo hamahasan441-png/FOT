@@ -14,8 +14,8 @@ android {
         applicationId = "com.fot.app"
         minSdk = 24
         targetSdk = 36
-        versionCode = 4
-        versionName = "0.2.2-phase2.2-autonomous-quant"
+        versionCode = 5
+        versionName = "0.3.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 

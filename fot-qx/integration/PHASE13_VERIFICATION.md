@@ -65,11 +65,26 @@ A paper session that catches up on many bars now saves once at the end instead o
   with 13 requests, and every finished one-minute candle of both markets arrived.
 - CFTC: all 21 markets, and the report that was public on a day of the late reports in 2025.
 
+## Release build
+
+`./gradlew :app:assembleRelease` gives `app-release-unsigned.apk`: version 0.3.0 (code 5), 19.4 MB, not
+debuggable, aligned. The app has one version now; the log and the identity read it from the build.
+
+- Addresses in the code of the app: `data-api.binance.vision`, `data.binance.vision`,
+  `publicreporting.cftc.gov` and `openrouter.ai`, besides links to terms and documentation. A search for keys
+  of common services found none.
+- Backups and transfers to another phone exclude all data of the app.
+- The file is not signed, so a phone does not install it yet. The key belongs to the owner and must not be in
+  the repository.
+- Android does not install a release over a build with another signature. The old one must be removed first,
+  and that deletes its research, versions and datasets. Choose the key before long research starts.
+
 ## Not verified
 
 - No run on a real phone: heat, battery, frame times, keyboards, speech apps.
 - No answer of a real AI model. All tests use stand-ins.
 - No real Dukascopy file.
+- The release file was built and inspected, but never started. The emulator starts the debug build.
 - No screenshots, at the wish of the owner. The screens are tested through their semantics.
 - Partial fills by volume exist in both engines, but the app never switches them on. They differ there: paper
   trading checks the risk again before each part.
