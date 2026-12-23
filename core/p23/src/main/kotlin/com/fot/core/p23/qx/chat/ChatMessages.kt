@@ -59,6 +59,8 @@ data class MasterAiSettings(
     val taskRequests: Int = 10,
     /** The model may read the simulated account and the research notes of the owner during a task. */
     val taskReadsAccount: Boolean = false,
+    /** The model may read the drawings of the owner and the names of the owner's markets and datasets during a task. */
+    val taskReadsChart: Boolean = false,
 ) {
     val limit: BigDecimal? get() = limitUsd.takeIf { Regex("[0-9]{1,6}([.][0-9]{1,8})?").matches(it) }?.toBigDecimal()?.takeIf { it.signum() > 0 }
     /** The consent holds for this model and this limit only. */

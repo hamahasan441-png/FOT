@@ -3,6 +3,7 @@ package com.fot.feature.autonomous
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.fot.core.p23.agent.AgentChart
 import com.fot.core.p23.agent.ToolCancellation
 import com.fot.core.p23.agent.factory.Artifact
 import com.fot.core.p23.agent.factory.ArtifactFactory
@@ -56,7 +57,7 @@ class MasterAiTasks internal constructor(private val controller: AutonomousContr
     private var agreed: Pair<String, AgentModel>? = null
     private var loaded = false
 
-    private val tools = FotAgentTools(controller.p23Facade, nowMs, privateAllowed = { chat.settings.taskReadsAccount }, moreFacts = ::facts, chart = { controller.onMain(controller::activeSeries) })
+    private val tools = FotAgentTools(controller.p23Facade, nowMs, privateAllowed = { chat.settings.taskReadsAccount }, moreFacts = ::facts, chart = { controller.onMain { AgentChart(controller.activeSeries(), controller.terminal.state.replayAsOfMs ?: 0L) } }, view = controller.chartControl::keep, namesAllowed = { chat.settings.taskReadsChart })
 
     fun load() {
         if (loaded) return
@@ -70,6 +71,7 @@ class MasterAiTasks internal constructor(private val controller: AutonomousContr
     private fun facts(): List<WorldFact> = controller.onMain {
         buildList {
             if (controller.terminal.state.replayAsOfMs != null) add(WorldFact("Replay", controller.terminal.replayLabel(), "FOT", "Later bars exist and are hidden. Nothing after this time is known."))
+            addAll(controller.chartControl.facts(chat.settings.taskReadsChart))
             controller.p23Facade.toolBackend.drawings?.own()?.takeIf { it.isNotEmpty() }?.let { own -> add(WorldFact("Drawings of Master AI", own.joinToString { "${it.id} ${it.label}" }.take(600), "FOT", "Earlier drawings, no evidence.")) }
             controller.mission?.takeIf { controller.missionRunning }?.let { add(WorldFact("Research that runs", it.goal.text.take(120), "FOT", "Its result is not known yet.")) }
         }
@@ -190,7 +192,7 @@ class MasterAiTasks internal constructor(private val controller: AutonomousContr
                 val started = nowMs()
                 val run = when {
                     cancellation.isCancelled -> break
-                    tools.market() != market -> ToolRun(false, "The chart shows another market now.", "", "")
+                    tools.market() != market -> ToolRun(false, "The chart shows something else now.", "", "")
                     else -> runCatching { tools.run(step.tool, step.args, cancellation) }.getOrElse { ToolRun(false, "The step stopped: ${it.javaClass.simpleName}", "", "") }
                 }
                 results += AgentEvidence("E${i + 1}", step.tool, step.args, run.specialist, if (run.ok) EvidenceState.OK else EvidenceState.FAILED, run.output, run.auditId, startedMs = started, endedMs = nowMs())
@@ -212,7 +214,7 @@ class MasterAiTasks internal constructor(private val controller: AutonomousContr
         val next = AgentRunner(model, tools, store::save, nowMs, show = { t -> controller.publish { put(t) } })
         runner = next
         worker.execute {
-            val end = runCatching { next.run(task) }
+            val end = runCatching { next.run(withChart(task)) }
             controller.publish {
                 runner = null
                 working = null
@@ -223,8 +225,28 @@ class MasterAiTasks internal constructor(private val controller: AutonomousContr
         }
     }
 
+    /** A task that goes on needs the chart that it had opened. When that fails, the runner pauses it and says why. */
+    private fun withChart(task: AgentTask): AgentTask {
+        val m = task.market
+        if (task.evidence.none { it.tool == FotAgentTools.OPEN && it.state == EvidenceState.OK } || tools.market() == m) return task
+        val before = task.viewBefore.ifEmpty { tools.view() }
+        tools.run(FotAgentTools.OPEN, mapOf("market" to m.datasetId.ifEmpty { m.symbol }, "barSize" to m.timeframe, "asOf" to if (m.asOfMs == 0L) "latest" else m.asOfMs.toString()), ToolCancellation())
+        return task.copy(viewBefore = before)
+    }
+
+    /** Shows again what the owner saw before the task changed the chart. */
+    fun bringBack(task: AgentTask) {
+        if (working == task.id || task.viewBefore.isEmpty()) return
+        if (!controller.chartControl.bringBack(task.viewBefore)) notice = "The earlier view cannot be read any more."
+        val next = task.copy(viewBefore = "")
+        put(next)
+        worker.execute { store.save(next) }
+    }
+
     companion object {
-        private val NO_STEP = setOf("DrawOnChart", "RemoveDrawing", "SaveFormula") + FotAgentTools.PRIVATE
+        private val NO_STEP = setOf("DrawOnChart", "RemoveDrawing", "SaveFormula") + FotAgentTools.VIEW + FotAgentTools.PRIVATE
+        /** Calls that the owner can see on the chart. */
+        internal val ON_CHART = FotAgentTools.VIEW + "DrawOnChart"
         /** What the owner sees of one call. */
         fun line(e: AgentEvidence): String = "${e.tool}${if (e.args.isEmpty()) "" else e.args.entries.joinToString(", ", " (", ")") { "${it.key}: ${it.value}" }}"
     }

@@ -163,18 +163,25 @@ class AgentRunner(
     private fun runTool(tool: String, args: Map<String, String>): Boolean {
         if (task.callsLeft <= 0) { note(NoteKind.REFUSED, "$tool: no tool call is left."); return false }
         val key = AgentEvidence.key(tool, args)
-        val same = task.evidence.filter { it.key == key && it.state != EvidenceState.INTERRUPTED }
+        val chart = task.market.name
+        val same = task.evidence.filter { it.key == key && it.state != EvidenceState.INTERRUPTED && (it.chart.isEmpty() || it.chart == chart) }
         // A live reading can change; everything else gives the same result on the same bars.
         if (same.size >= if (tool in LIVE) MAX_LIVE else 1) { note(NoteKind.REFUSED, "$key already has the result ${same.last().id}."); return false }
-        val started = AgentEvidence("E${task.evidence.size + 1}", tool, args, "", EvidenceState.STARTED, request = task.requests.size, startedMs = nowMs())
+        if (tool in FotAgentTools.VIEW && task.viewBefore.isEmpty()) task = task.copy(viewBefore = tools.view())
+        val started = AgentEvidence("E${task.evidence.size + 1}", tool, args, "", EvidenceState.STARTED, request = task.requests.size, startedMs = nowMs(), chart = chart)
         keep(task.copy(evidence = task.evidence + started))
         val cancellation = ToolCancellation()
         running = cancellation
         if (cancelled.get()) cancellation.cancel()
         val run = try { tools.run(tool, args, cancellation) } finally { running = null }
-        val done = started.copy(specialist = run.specialist, state = if (run.ok) EvidenceState.OK else EvidenceState.FAILED, output = AgentPrompts.cut(run.output, MAX_OUTPUT), auditId = run.auditId, endedMs = nowMs())
-        keep(task.copy(evidence = task.evidence.dropLast(1) + done))
-        return run.ok
+        val opened = run.market?.takeIf { run.ok && tool == FotAgentTools.OPEN }
+        // Somebody else changed the chart between the check and the call. The next check stops the task.
+        val mixed = opened == null && run.market != null && run.market != task.market
+        val ok = run.ok && !mixed
+        val output = if (mixed) "The chart changed when this call began, so its result was left out." else AgentPrompts.cut(run.output, MAX_OUTPUT)
+        val done = started.copy(specialist = run.specialist, state = if (ok) EvidenceState.OK else EvidenceState.FAILED, output = output, auditId = run.auditId, endedMs = nowMs(), chart = (opened ?: task.market).name)
+        keep(task.copy(evidence = task.evidence.dropLast(1) + done, market = opened ?: task.market))
+        return ok
     }
 
     /** Stores what ran. Drawings and storing itself are no steps, and calls that failed are left out by the check of the IDs. */
@@ -241,7 +248,7 @@ class AgentRunner(
         private const val MAX_BUSY = 2
         private const val BUSY_MS = 5_000L
         /** Tools whose result can change while a task runs. */
-        val LIVE = setOf("InspectSpread", "GetOrderBook", "InspectOrderFlow", "GetMarketSnapshot")
+        val LIVE = setOf("InspectSpread", "GetOrderBook", "InspectOrderFlow", "GetMarketSnapshot") + FotAgentTools.VIEW
 
         /** The owner answered the question of [task]; it can go on. */
         fun answered(task: AgentTask, text: String): AgentTask {

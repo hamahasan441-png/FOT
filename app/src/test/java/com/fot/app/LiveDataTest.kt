@@ -60,31 +60,10 @@ class LiveDataTest {
     /** Test time of the exchange: the middle of an hour, 30 days after the fixed time of the demo. */
     private var now = 1_797_292_800_000L + 30 * 24 * hour + hour / 2
 
-    /** The documented answers for any symbol, as they are at [clock]. */
-    private fun exchange(clock: () -> Long) = DownloadTransport { r ->
-        assertTrue(r.url, r.url.startsWith("https://data-api.binance.vision/api/v3/"))
-        val query = r.url.substringAfter('?', "").split('&').filter { '=' in it }.associate { it.substringBefore('=') to it.substringAfter('=') }
-        val body = when (r.url.substringBefore('?').substringAfterLast('/')) {
-            "time" -> """{"serverTime":${clock()}}"""
-            "exchangeInfo" -> """{"symbols":[{"symbol":"${query["symbol"]}","status":"TRADING","baseAsset":"BTC","quoteAsset":"USDT","filters":[{"filterType":"PRICE_FILTER","tickSize":"0.01000000"},{"filterType":"LOT_SIZE","minQty":"0.00001000","maxQty":"9000.00000000","stepSize":"0.00001000"}]}]}"""
-            else -> {
-                val bar = if (query["interval"] == "1h") hour else 4 * hour
-                val running = clock() / bar * bar
-                val first = query["startTime"]?.toLong() ?: (running - (query.getValue("limit").toInt() - 1) * bar)
-                generateSequence(first) { it + bar }.takeWhile { it <= running }.joinToString(",", "[", "]") { t ->
-                    val p = 50_000 + 900 * sin(t / hour / 9.0) + 400 * sin(t / hour / 31.0)
-                    val q = 50_000 + 900 * sin((t / hour + 1) / 9.0) + 400 * sin((t / hour + 1) / 31.0)
-                    """[$t,"$p","${maxOf(p, q) + 60}","${minOf(p, q) - 60}","$q","${20 + t / hour % 7}",${t + bar - 1},"1",10,"1","1","0"]"""
-                }
-            }
-        }
-        FetchResponse(200, null, null, null, body.byteInputStream())
-    }
-
     private fun terminal(dir: File) = TerminalController(filesDir = dir, wallClockMs = { now })
 
     private fun TerminalController.receive() {
-        val feed = LiveMarketFeed(BinanceSpotProvider(exchange { now }) { now }, { now }, historyBars = 300)
+        val feed = LiveMarketFeed(BinanceSpotProvider(binanceAnswers { now }) { now }, { now }, historyBars = 300)
         publishLive(feed.step(liveWanted()).updates, feed.clockOffsetMs)
     }
 
@@ -110,7 +89,7 @@ class LiveDataTest {
         assertTrue(t.liveWanted().isEmpty())
         t.updateLiveSettings(on)
         assertEquals(MarketConnectionState.CONNECTING, t.snapshotFor(t.state.activePane()).connectionState)
-        val c = AutonomousController(filesDir = dir, terminal = t, liveTransport = { exchange { now } })
+        val c = AutonomousController(filesDir = dir, terminal = t, liveTransport = { binanceAnswers { now } })
         everyAction(t, c, InstitutionalTerminalController(filesDir = dir, terminal = t))
         assertTrue(c.activeSeries().candles.isEmpty())
         assertFalse(c.activeSeries().isSynthetic)
@@ -157,7 +136,7 @@ class LiveDataTest {
         t.updateLiveSettings(on)
         t.updateActivePane(instrumentId = "BTCUSDT", timeframeLabel = "1H")
         t.receive()
-        val c = AutonomousController(filesDir = dir, terminal = t, liveTransport = { exchange { now } })
+        val c = AutonomousController(filesDir = dir, terminal = t, liveTransport = { binanceAnswers { now } })
         val series = c.activeSeries()
         assertEquals(299, series.candles.size)
         assertFalse(series.isSynthetic)
@@ -220,7 +199,7 @@ class LiveDataTest {
 
     /** Runs a live app until [done]: the feed asks this test's exchange, and paper trading follows it. */
     private fun app(dir: File, t: TerminalController = terminal(dir)): Pair<TerminalController, AutonomousController> =
-        t to AutonomousController(filesDir = dir, terminal = t, liveTransport = { exchange { now } })
+        t to AutonomousController(filesDir = dir, terminal = t, liveTransport = { binanceAnswers { now } })
 
     private fun until(what: String, done: () -> Boolean) {
         val end = System.nanoTime() + 20_000_000_000L
@@ -232,7 +211,7 @@ class LiveDataTest {
     }
 
     private fun candlesArrive(c: AutonomousController, t: TerminalController) {
-        val feed = LiveMarketFeed(BinanceSpotProvider(exchange { now }) { now }, { now }, historyBars = 100)
+        val feed = LiveMarketFeed(BinanceSpotProvider(binanceAnswers { now }) { now }, { now }, historyBars = 100)
         c.live.received(feed.step(t.liveWanted()).updates, feed.clockOffsetMs)
     }
 
@@ -370,7 +349,7 @@ class LiveDataTest {
     fun theOwnerAcceptsTheTermsAddsASymbolAndSeesItLive() {
         val dir = temp.newFolder()
         val requests = java.util.concurrent.atomic.AtomicInteger()
-        val served = exchange { System.currentTimeMillis() }
+        val served = binanceAnswers { System.currentTimeMillis() }
         val t = TerminalController(filesDir = dir)
         val c = AutonomousController(filesDir = dir, terminal = t, liveTransport = { DownloadTransport { requests.incrementAndGet(); served.execute(it) } })
         c.selectDestination(QuantDestination.RESEARCH_DATA)
@@ -415,4 +394,26 @@ class LiveDataTest {
         rule.waitForIdle()
         assertTrue(rule.onAllNodesWithText("Synthetic", substring = true).fetchSemanticsNodes().isEmpty())
     }
+}
+
+/** The documented answers for any symbol, as they are at [clock]. */
+internal fun binanceAnswers(clock: () -> Long) = DownloadTransport { r ->
+    val hour = 3_600_000L
+    assertTrue(r.url, r.url.startsWith("https://data-api.binance.vision/api/v3/"))
+    val query = r.url.substringAfter('?', "").split('&').filter { '=' in it }.associate { it.substringBefore('=') to it.substringAfter('=') }
+    val body = when (r.url.substringBefore('?').substringAfterLast('/')) {
+        "time" -> """{"serverTime":${clock()}}"""
+        "exchangeInfo" -> """{"symbols":[{"symbol":"${query["symbol"]}","status":"TRADING","baseAsset":"BTC","quoteAsset":"USDT","filters":[{"filterType":"PRICE_FILTER","tickSize":"0.01000000"},{"filterType":"LOT_SIZE","minQty":"0.00001000","maxQty":"9000.00000000","stepSize":"0.00001000"}]}]}"""
+        else -> {
+            val bar = if (query["interval"] == "1h") hour else 4 * hour
+            val running = clock() / bar * bar
+            val first = query["startTime"]?.toLong() ?: (running - (query.getValue("limit").toInt() - 1) * bar)
+            generateSequence(first) { it + bar }.takeWhile { it <= running }.joinToString(",", "[", "]") { t ->
+                val p = 50_000 + 900 * sin(t / hour / 9.0) + 400 * sin(t / hour / 31.0)
+                val q = 50_000 + 900 * sin((t / hour + 1) / 9.0) + 400 * sin((t / hour + 1) / 31.0)
+                """[$t,"$p","${maxOf(p, q) + 60}","${minOf(p, q) - 60}","$q","${20 + t / hour % 7}",${t + bar - 1},"1",10,"1","1","0"]"""
+            }
+        }
+    }
+    FetchResponse(200, null, null, null, body.byteInputStream())
 }

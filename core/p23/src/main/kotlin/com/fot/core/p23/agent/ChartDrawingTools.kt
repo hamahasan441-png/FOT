@@ -8,10 +8,6 @@ import com.fot.core.charts.drawing.DrawingTool
 import com.fot.core.charts.drawing.DrawingValidator
 import com.fot.core.p23.common.Hashing
 import com.fot.core.p23.quant.PriceRange
-import java.time.LocalDateTime
-import java.time.ZoneOffset
-import java.time.format.DateTimeFormatter
-import java.time.format.DateTimeParseException
 import java.util.Locale
 import kotlin.math.abs
 
@@ -100,7 +96,7 @@ class ChartDrawingTools(
             return closed[closed.binarySearchBy(t) { it.openTimeEpochMs }.let { if (it >= 0) it else -it - 2 }].openTimeEpochMs
         }
 
-        private fun seen(name: String): Long? = input[name]?.let { barOf(name, instant(it)) }
+        private fun seen(name: String): Long? = input[name]?.let { barOf(name, chartTime(it)) }
 
         private fun later(name: String, t: Long): Long = t.also { if (it <= lastMs || it > lastMs + MAX_AHEAD * step) error("$name has to be 1 to $MAX_AHEAD bars after the last closed bar.") }
 
@@ -108,14 +104,14 @@ class ChartDrawingTools(
             val parts = text.split('@')
             val p = parts.getOrNull(1)?.trim()?.toDoubleOrNull()
             if (parts.size != 2 || p == null || !p.isFinite()) error("'${text.trim()}' is no point like 2026-01-31 14:00 @ 101.5.")
-            instant(parts[0]) to near("A point", p)
+            chartTime(parts[0]) to near("A point", p)
         }.also { list -> if (list.zipWithNext().any { (a, b) -> b.first <= a.first }) error("The points need rising times.") }
 
         /** A way that the price may take. Several of them show several scenarios. */
         private fun projection(): Shape {
             val at = seen("time1") ?: lastMs
             val start = DrawingAnchor(at, if ("price1" in input) price("price1") else closed.first { it.openTimeEpochMs == at }.close)
-            val way = if ("points" in input) points().map { (t, p) -> DrawingAnchor(later("A point", t), p) } else listOf(DrawingAnchor(later("time2", instant(input["time2"] ?: needs("time2"))), price("price2")))
+            val way = if ("points" in input) points().map { (t, p) -> DrawingAnchor(later("A point", t), p) } else listOf(DrawingAnchor(later("time2", chartTime(input["time2"] ?: needs("time2"))), price("price2")))
             if (way.size >= MAX_POINTS) error("PROJECTION takes at most ${MAX_POINTS - 1} points.")
             return Shape(DrawingTool.PATH, listOf(start) + way, "AI projection, not observed: ", note = "A projection is an idea about the future. Nothing of it was observed.")
         }
@@ -124,7 +120,7 @@ class ChartDrawingTools(
         private fun idea(long: Boolean): Shape {
             val (entry, stop, target) = listOf("price1", "price2", "price3").map(::price)
             if (if (long) !(stop < entry && entry < target) else !(target < entry && entry < stop)) error("price1 is the entry, price2 the stop and price3 the target. $kind needs ${if (long) "stop < entry < target" else "target < entry < stop"}.")
-            val end = later("time2", input["time2"]?.let(::instant) ?: (lastMs + IDEA_BARS * step))
+            val end = later("time2", input["time2"]?.let(::chartTime) ?: (lastMs + IDEA_BARS * step))
             val risk = abs(entry - stop)
             val reward = abs(target - entry)
             val paid = cost?.invoke(entry)
@@ -138,7 +134,7 @@ class ChartDrawingTools(
 
         /** Where the price was in most cases after so many bars. FOT calculates it, the model only says how far ahead. */
         private fun range(): Shape {
-            val ahead = ((later("time2", instant(input["time2"] ?: needs("time2"))) - lastMs + step - 1) / step).toInt()
+            val ahead = ((later("time2", chartTime(input["time2"] ?: needs("time2"))) - lastMs + step - 1) / step).toInt()
             val closes = closed.map { it.close }
             fun of(bars: Int) = PriceRange.of(closes, bars) ?: error("A range $bars bars ahead needs ${PriceRange.MIN_CASES * bars + 1} closed bars. The chart has ${closes.size}.")
             val r = of(ahead)
@@ -150,17 +146,13 @@ class ChartDrawingTools(
             val outline = listOfNotNull(at(0, r.from), bend?.let { at(it.ahead, it.high) }, at(ahead, r.high), at(ahead, r.low), bend?.let { at(it.ahead, it.low) }, at(0, r.from))
             return Shape(DrawingTool.PATH, outline, "AI projection, not observed: $share range, held ${r.held} of ${r.checked} times. ",
                 mapOf("low" to number(r.low), "high" to number(r.high), "bars" to "$ahead ahead, from the moves of the last ${r.bars} bars", "held" to "${r.held} of ${r.checked} times in the later half of the chart, each time with earlier bars only"),
-                "After $ahead bars the close was so near in $share of the cases. The range says nothing about the direction, and the other cases go further.")
+                "The width comes from earlier moves of the same length and grew after each miss. The range says nothing about the direction, and in the other cases the price goes further.")
         }
     }
 
     private fun number(x: Double) = String.format(Locale.ROOT, "%.6g", x).let { if ('.' in it && 'e' !in it) it.trimEnd('0').trimEnd('.') else it }
 
     private fun percent(x: Double) = String.format(Locale.ROOT, "%.0f %%", x * 100)
-
-    private fun instant(text: String): Long = text.trim().toLongOrNull()?.takeIf { it > 100_000_000_000L } ?: try {
-        LocalDateTime.parse(text.trim().removeSuffix("UTC").trim().removeSuffix("Z").replace('T', ' ').take(16), FORMAT).toInstant(ZoneOffset.UTC).toEpochMilli()
-    } catch (e: DateTimeParseException) { error("'${text.trim()}' is no time like 2026-01-31 14:00 UTC.") }
 
     companion object {
         const val PREFIX = "ai_"
@@ -172,7 +164,6 @@ class ChartDrawingTools(
         /** They reach beyond the last closed bar. */
         private val EXPECTED = listOf("PROJECTION", "RANGE", "LONG_IDEA", "SHORT_IDEA")
         val KINDS = listOf("LEVEL", "LINE", "CHANNEL", "PATH", "ZONE", "NOTE", "FIBONACCI") + EXPECTED
-        private val FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
 
         fun remove(drawings: ChartDrawings, id: String): Map<String, String> {
             if (!id.startsWith(PREFIX) || drawings.own().none { it.id == id }) error("Master AI has no drawing $id here.")

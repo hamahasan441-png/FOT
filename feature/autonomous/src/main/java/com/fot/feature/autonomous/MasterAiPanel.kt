@@ -103,7 +103,7 @@ private fun Turn(controller: AutonomousController, chat: MasterAiChat, question:
     val colors = FotTheme.tokens.colors
     Column(Modifier.fillMaxWidth().testTag("chat_turn_${question.id}"), verticalArrangement = Arrangement.spacedBy(space.space2)) {
         Text(question.text, style = type.label, color = colors.textSecondary)
-        chat.tasks.of(question.id)?.let { TaskProgress(chat.tasks, it) }
+        chat.tasks.of(question.id)?.let { TaskProgress(chat.tasks, it, onOpenChart) }
         if (chat.tasks.canStart(question.id)) QuantActionRow {
             FotButton("Let ${chat.settings.model.substringAfter('/')} work on it with tools", onClick = { chat.tasks.price(question.id, question.text) }, enabled = !chat.busy, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "chat_task_${question.id}")
         }
@@ -178,7 +178,8 @@ private fun TaskOffer(chat: MasterAiChat, offer: MasterAiTasks.Offer) {
         FotKeyValueRow("At most", "${offer.price.requests} requests, USD ${offer.price.atMostUsd.toPlainString()} together")
         FotNotice("The model chooses tools of FOT and reads their results. Your question, the results and facts about the chart go to OpenRouter and this provider, " +
             (if (chat.settings.taskReadsAccount) "also your simulated account and research notes, as you allowed in Settings. " else "not your simulated account, your notes or knowledge that you imported. ") +
-            "It may draw on the chart and store formulas and steps, which you can undo or retire. It cannot ask for orders, change risk limits or run code.", tone = colors.warning)
+            (if (chat.settings.taskReadsChart) "Your drawings and the names of your markets go there too, as you allowed in Settings. " else "Of your drawings only their number goes there. ") +
+            "It may open another market, bar size or earlier moment on your chart, draw there, and store formulas and steps. You can bring your chart back, undo a drawing and retire what was stored. It cannot ask for orders, change risk limits or run code.", tone = colors.warning)
         if (!offer.price.nativeCalls) FotNotice("This model has no tool calls of its own and writes them as text. It may need more requests.", tone = colors.info)
         QuantActionRow {
             FotButton("Start", onClick = chat.tasks::start, enabled = chat.tasks.working == null, size = FotButtonSize.SMALL, testTag = "chat_task_start")
@@ -189,7 +190,7 @@ private fun TaskOffer(chat: MasterAiChat, offer: MasterAiTasks.Offer) {
 
 /** What a task did until now. The list holds calls that FOT ran, not calls that the model talks about. */
 @Composable
-private fun TaskProgress(tasks: MasterAiTasks, t: AgentTask) {
+private fun TaskProgress(tasks: MasterAiTasks, t: AgentTask, onOpenChart: () -> Unit) {
     val type = FotTheme.tokens.type
     val colors = FotTheme.tokens.colors
     val running = tasks.working == t.id
@@ -202,6 +203,10 @@ private fun TaskProgress(tasks: MasterAiTasks, t: AgentTask) {
         t.evidence.forEach { e -> Text("${e.id} · ${MasterAiTasks.line(e)} · ${when (e.state) { EvidenceState.OK -> "ran"; EvidenceState.STARTED -> "runs"; EvidenceState.FAILED -> "failed"; EvidenceState.INTERRUPTED -> "interrupted" }}", style = type.caption, color = colors.textMuted, modifier = Modifier.testTag("chat_task_call_${e.id}")) }
         if (t.message.isNotEmpty()) FotNotice(t.message, tone = if (t.state == AgentTaskState.ASKS) colors.info else colors.warning, testTag = "chat_task_message")
         if (t.state == AgentTaskState.DONE && !t.reviewed) Text("No independent check accepted this answer.", style = type.caption, color = colors.warning)
+        if (t.evidence.any { it.tool in MasterAiTasks.ON_CHART && it.state == EvidenceState.OK }) QuantActionRow {
+            FotButton("Show the chart", onClick = onOpenChart, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "chat_task_chart")
+            if (!running && t.viewBefore.isNotEmpty()) FotButton("Bring back my chart", onClick = { tasks.bringBack(t) }, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "chat_task_chart_back")
+        }
         if (!running && tasks.canKeep(t)) {
             var name by rememberSaveable(t.id, "keep") { mutableStateOf("") }
             FotTextField(name, { name = it.take(40) }, "Name for these steps", testTag = "chat_task_keep_name")
@@ -241,6 +246,7 @@ internal fun MasterAiSettingsSection(chat: MasterAiChat) {
             if (s.mayAnswerAtOnce) Numbers("AI proposals of a research that you start in the conversation", listOf(0, 1, 2, 3), s.proposals, "master_ai_proposals") { chat.changeSettings(s.copy(proposals = it)) }
             Numbers("Requests of a task with tools at most", listOf(4, 10, 20), s.taskRequests, "master_ai_task_requests") { chat.changeSettings(s.copy(taskRequests = it)) }
             QuantActionRow { FotFilterChip("A task may read my simulated account and research notes", s.taskReadsAccount, { chat.changeSettings(s.copy(taskReadsAccount = !s.taskReadsAccount)) }, testTag = "master_ai_task_account") }
+            QuantActionRow { FotFilterChip("A task may read my drawings and the names of my markets and datasets", s.taskReadsChart, { chat.changeSettings(s.copy(taskReadsChart = !s.taskReadsChart)) }, testTag = "master_ai_task_chart") }
             Numbers("Rules to test at most", listOf(1, 3, 6, 12), s.rules, "master_ai_rules") { chat.changeSettings(s.copy(rules = it)) }
             Numbers("Minutes at most", listOf(15, 60, 240), s.minutes, "master_ai_minutes") { chat.changeSettings(s.copy(minutes = it)) }
             Text("Voice and language", style = FotTheme.tokens.type.label, color = colors.textSecondary)

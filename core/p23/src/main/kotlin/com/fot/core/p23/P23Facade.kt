@@ -145,6 +145,8 @@ class P23ToolBackend {
     var v4RiskContextProvider: ((String, MarketSeries?, com.fot.core.autonomous.paper.PaperSessionSummary?, Long) -> RiskContext?)? = null
     /** The drawings of the visible chart. Null when no chart takes drawings. */
     var drawings: com.fot.core.p23.agent.ChartDrawings? = null
+    /** Opens markets on the visible chart and changes what is in view. Null when no chart can be changed. */
+    var chart: com.fot.core.p23.agent.ChartControl? = null
     /** Where drafts of chart templates wait for the owner. Null when none are kept. */
     var templateDrafts: com.fot.core.p23.agent.TemplateDrafts? = null
     /** The simulated orders of the owner. Null when no session can be reached. */
@@ -363,6 +365,7 @@ class P23Facade(
                 com.fot.core.p23.agent.ChartDrawingTools(series, toolBackend.drawings ?: error("No chart takes drawings here."), nowMs(),
                     costs?.let { c -> { price -> com.fot.core.p23.quant.level.LevelStudy.cost(c, price) } }).draw(call.input)
             }
+            "OpenChart", "ShowOnChart" -> com.fot.core.p23.agent.ChartControlTools(toolBackend.chart ?: error("No chart can be changed here.")).run { if (call.toolName == "OpenChart") open(call.input) else show(call.input) }
             "RemoveDrawing" -> com.fot.core.p23.agent.ChartDrawingTools.remove(toolBackend.drawings ?: error("No chart takes drawings here."), call.input.getValue("id"))
             "SaveFormula" -> when (val r = (ToolExecutionScope.current() ?: error("Storing needs an active tool execution scope.")).mutate { artifacts.saveFormula(call.input.getValue("name"), call.input.getValue("formula"), call.input.getValue("purpose"), call.requestedBy.ifEmpty { "owner" }) }) {
                 is com.fot.core.p23.agent.factory.ArtifactResult.Refused -> error(r.reason)
@@ -636,7 +639,7 @@ class P23Facade(
     val executorConnectedTools: Set<String> = setOf(
         "GetMarketSnapshot", "GetHistoricalCandles", "InspectSpread", "GetOrderBook", "InspectRiskPolicy",
         "InspectPaperPosition", "InspectLearningHistory", "EvaluateHypothesis", "GetAvailableIndicators", "FindFactors", "SearchKnowledge", "InspectPortfolio", "InspectOrderFlow",
-        "RequestPaperEntry", "RequestPaperExit", "RequestPaperCancellation", "DrawOnChart", "RemoveDrawing", "SaveFormula", "ProposeTemplateDraft",
+        "RequestPaperEntry", "RequestPaperExit", "RequestPaperCancellation", "DrawOnChart", "RemoveDrawing", "OpenChart", "ShowOnChart", "SaveFormula", "ProposeTemplateDraft",
     ) + MarketReadTools.names
 
     /** Truthful V4 tool capability report. Tools whose data source is unconfigured are not labelled AVAILABLE. */
@@ -645,6 +648,7 @@ class P23Facade(
         overrides = (if (toolBackend.orderBook == null) listOf("InspectSpread", "GetOrderBook") else emptyList())
             .plus(if (toolBackend.tradeFlow == null) listOf("InspectOrderFlow") else emptyList())
             .plus(if (toolBackend.drawings == null) listOf("DrawOnChart", "RemoveDrawing") else emptyList())
+            .plus(if (toolBackend.chart == null) listOf("OpenChart", "ShowOnChart") else emptyList())
             .plus(if (toolBackend.hypotheses == null) listOf("EvaluateHypothesis") else emptyList())
             .plus(if (toolBackend.templateDrafts == null) listOf("ProposeTemplateDraft") else emptyList())
             .plus(if (toolBackend.paperOrders == null) listOf("RequestPaperExit", "RequestPaperCancellation") else emptyList())

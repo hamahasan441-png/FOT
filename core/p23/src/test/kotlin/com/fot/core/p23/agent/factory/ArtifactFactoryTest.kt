@@ -50,6 +50,7 @@ class ArtifactFactoryTest {
         val ok = ArtifactStep("CalculateIndicator", mapOf("indicator" to "atr"))
         for ((step, why) in listOf(
             ArtifactStep("RequestPaperEntry", mapOf("direction" to "LONG")) to "cannot be a step", ArtifactStep("InspectPaperPosition") to "cannot be a step", ArtifactStep("DrawOnChart") to "cannot be a step",
+            ArtifactStep("OpenChart", mapOf("market" to "COIN")) to "cannot be a step", ArtifactStep("ShowOnChart", mapOf("show" to "volume")) to "cannot be a step",
             ArtifactStep("SaveFormula") to "cannot be a step", ArtifactStep("Shell") to "cannot be a step", ArtifactStep("CalculateIndicator") to "needs 'indicator'",
             ArtifactStep("StudyPatterns", mapOf("shapeBars" to "500")) to "out of range", ArtifactStep("StudyPatterns", mapOf("shapeBars" to "NaN")) to "out of range", ArtifactStep("StudyPatterns", mapOf("compare" to "ANY")) to "not allowed",
             ArtifactStep("RunBacktest", mapOf("strategyId" to "x", "slippagePct" to "0")) to "cannot be set", ArtifactStep("GetMarketStructure", mapOf("symbol" to "X")) to "cannot be set",

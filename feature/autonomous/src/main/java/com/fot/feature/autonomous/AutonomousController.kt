@@ -66,6 +66,7 @@ import com.fot.core.p23.qx.mission.MissionRunner
 import com.fot.core.p23.qx.mission.MissionState
 import com.fot.core.p23.qx.mission.MissionStore
 import com.fot.core.p23.qx.mission.ResearchMission
+import com.fot.core.p23.marketdata.catalog.ChartDataset
 import com.fot.core.p23.marketdata.catalog.ChartDatasets
 import com.fot.core.p23.marketdata.live.BinanceSpotProvider
 import com.fot.core.p23.marketdata.live.LiveSeriesId
@@ -332,6 +333,10 @@ class AutonomousController(
     }
 
     /** P2.3 integration facade: canonical router, AI gateway client/budget/audit, tools, run cards and research memory. */
+    /** The screens around the chart. Set by the app; without them Master AI can open only the plain chart. */
+    var institutional: InstitutionalTerminalController? = null
+    internal val chartControl = TerminalChartControl(this)
+
     val p23Facade: P23Facade = P23Facade(
         filesDir = filesDir,
         nowMs = nowMs,
@@ -357,6 +362,7 @@ class AutonomousController(
             override fun remove(id: String) = onMain { terminal.deleteDrawing(terminal.state.activePaneIndex, id) }
             override fun own() = onMain { terminal.drawingObjects(terminal.state.activePaneIndex).filter { it.id.startsWith(com.fot.core.p23.agent.ChartDrawingTools.PREFIX) } }
         }
+        facade.toolBackend.chart = chartControl
         // Tools run on their own thread; this must not take the lock of the controller.
         facade.toolBackend.levelForecast = ::levelForecast
         facade.toolBackend.positions = positions::read
@@ -826,11 +832,17 @@ class AutonomousController(
         return (asOfMs + ChartDatasets.MAX_BARS / 2 * barMs).takeIf { it < manifest.timeRangeUtc.lastEventMs }
     }
 
-    private fun loadChartDataset(datasetId: String, open: Boolean, untilMs: Long? = null, shown: () -> Unit = {}) {
-        val catalog = datasetCatalog
-        val got = if (catalog == null) ProviderResult.Failure("NO_CATALOG", "No dataset catalog is available.")
-        else runCatching { ChartDatasets.load(catalog, datasetId, untilMs, ::qxDevelopmentLimit) }
+    /** Reads the part of a dataset that a chart needs for a replay at [asOfMs], or its newest part. */
+    internal fun readChartDataset(datasetId: String, asOfMs: Long?): ProviderResult<ChartDataset> = readChartPart(datasetId, asOfMs?.let { chartPartEnd(datasetId, it) })
+
+    private fun readChartPart(datasetId: String, untilMs: Long?): ProviderResult<ChartDataset> {
+        val catalog = datasetCatalog ?: return ProviderResult.Failure("NO_CATALOG", "No dataset catalog is available.")
+        return runCatching { ChartDatasets.load(catalog, datasetId, untilMs, ::qxDevelopmentLimit) }
             .getOrElse { ProviderResult.Failure("UNREADABLE", "The dataset cannot be read: ${it.message ?: it.javaClass.simpleName}") }
+    }
+
+    private fun loadChartDataset(datasetId: String, open: Boolean, untilMs: Long? = null, shown: () -> Unit = {}) {
+        val got = readChartPart(datasetId, untilMs)
         publish {
             when (got) {
                 is ProviderResult.Success -> {
@@ -846,6 +858,12 @@ class AutonomousController(
             }
             revision++
         }
+    }
+
+    /** An earlier view came back: the live feed and the datasets follow the panes. */
+    internal fun viewChanged() {
+        publish { live.follow(terminal.liveWanted()) }
+        worker.execute { refreshChartDatasets() }
     }
 
     /** Reads the datasets that saved panes show, and those whose reserved part changed. */

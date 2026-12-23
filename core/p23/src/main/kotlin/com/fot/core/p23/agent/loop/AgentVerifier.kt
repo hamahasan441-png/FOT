@@ -21,7 +21,7 @@ object AgentVerifier {
         if (cited.isEmpty() && ran.isNotEmpty()) add(AnswerFault(true, "The answer cites no evidence, although tools ran."))
         if (cited.isNotEmpty() && cited.none { it.state == EvidenceState.OK }) add(AnswerFault(false, "The answer rests only on calls that failed."))
         val always = task.goal + "\n" + world.joinToString("\n") { it.line() } + "\n" + task.notes.filter { it.kind == NoteKind.OWNER }.joinToString("\n") { it.text } + "\n" + cites.joinToString(" ")
-        fun text(e: AgentEvidence) = e.id + "\n" + e.args.values.joinToString("\n") + "\n" + e.output
+        fun text(e: AgentEvidence) = e.id + "\n" + e.chart + "\n" + e.args.values.joinToString("\n") + "\n" + e.output
         val invented = ChatPrompt.unknownNumbers(answer, always + "\n" + cited.joinToString("\n", transform = ::text), percent = true)
         if (invented.isNotEmpty()) {
             val elsewhere = task.evidence.filter { it !in cited }.firstOrNull { ChatPrompt.unknownNumbers(answer, always + "\n" + (cited + it).joinToString("\n", transform = ::text), percent = true).size < invented.size }

@@ -66,7 +66,7 @@ object AgentSkills {
             title = "Chart Intelligence Analyst",
             role = "Interpret visible chart structure and propose isolated visual layers.",
             responsibility = "Describe chart-visible evidence and propose chart layers/template drafts without applying them.",
-            toolNames = listOf("GetMarketSnapshot", "GetAvailableIndicators", "CalculateIndicator", "FindFactors", "CalculateFactor", "InspectVolatility", "InspectSpread", "InspectOrderFlow", "DrawOnChart", "RemoveDrawing", "ProposeTemplateDraft"),
+            toolNames = listOf("GetMarketSnapshot", "GetAvailableIndicators", "CalculateIndicator", "FindFactors", "CalculateFactor", "InspectVolatility", "InspectSpread", "InspectOrderFlow", "DrawOnChart", "RemoveDrawing", "OpenChart", "ShowOnChart", "ProposeTemplateDraft"),
             permissions = setOf(ToolPermission.MARKET_DATA_READ, ToolPermission.INDICATOR_READ, ToolPermission.CHART_PROPOSE, ToolPermission.TEMPLATE_PROPOSE),
             requiredEvidence = listOf("visible chart snapshot", "indicator warm-up state"),
             externalModelTaskKind = AiTaskKind.CHART_INTERPRETATION,

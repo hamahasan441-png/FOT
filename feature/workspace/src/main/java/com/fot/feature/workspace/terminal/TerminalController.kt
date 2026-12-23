@@ -274,14 +274,7 @@ class TerminalController(
         override val group = FotNavGroup.CHART.layoutKey
         override fun capture(): Map<String, String> = mapOf(TERMINAL_SESSION_KEY to sessionStore.encode(currentSession()))
         override fun apply(values: Map<String, String>) {
-            val text = values[TERMINAL_SESSION_KEY] ?: return
-            val session = TerminalSessionStore(read = { text }, write = { false }).loadSession() ?: return
-            state = session.state
-            session.layers?.let { layers = it }
-            session.workspace?.let { workspace = clampWorkspace(it) }
-            session.visual?.let { visual = it }
-            clearViewState()
-            persistSession()
+            values[TERMINAL_SESSION_KEY]?.let(::showView)
         }
         override fun reset() {
             val pane = state.activePane()
@@ -295,6 +288,40 @@ class TerminalController(
         views.clear()
         viewportRevision++
         templatesRevision++
+    }
+
+    /** What the chart shows now, as a text for [showView]: markets, bar sizes, replay, layers, indicators and panels. Zoom and drawings are not in it. */
+    fun viewText(): String = sessionStore.encode(currentSession())
+
+    /** Shows what [viewText] gave. False when the text cannot be read; then nothing changes. */
+    fun showView(text: String): Boolean {
+        val session = TerminalSessionStore(read = { text }, write = { false }).loadSession() ?: return false
+        show(session)
+        return true
+    }
+
+    private fun show(session: TerminalSession) {
+        state = session.state
+        session.layers?.let { layers = it }
+        session.workspace?.let { workspace = clampWorkspace(it) }
+        session.visual?.let { visual = it }
+        clearViewState()
+        persistSession()
+    }
+
+    /** Keeps everything that the chart shows now, also the zoom and the loaded datasets. Calling the result brings it back. */
+    fun keepView(): () -> Unit {
+        val session = currentSession()
+        val (sets, held) = datasets to HashMap(views)
+        val (shownRun, trade, stretch) = Triple(run, selectedTradeId, priceStretch)
+        return {
+            show(session)
+            datasets = sets
+            views.putAll(held)
+            run = shownRun
+            selectedTradeId = trade
+            priceStretch = stretch
+        }
     }
 
     private fun currentSession() = TerminalSession(state = state, layers = layers, workspace = workspace, visual = visual, savedAtEpochMs = nowMs())
