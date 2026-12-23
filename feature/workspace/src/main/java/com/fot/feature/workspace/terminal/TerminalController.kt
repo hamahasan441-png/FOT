@@ -204,8 +204,15 @@ class TerminalController(
     )
 
     // ---- Viewports ----
-    private val viewports = HashMap<String, ChartViewport>()
-    private val viewportTotals = HashMap<String, Int>()
+    /**
+     * What a pane shows, chosen for [total] bars and [ahead] empty places. [zoom] is the number of places that the owner
+     * wants, which a short series cannot fill. [fromMs] is the first bar in view, or null when the bars of the pane have no fixed place.
+     */
+    private class View(val port: ChartViewport, val total: Int, val ahead: Int, val zoom: Int, val fromMs: Long?) {
+        val atEnd: Boolean get() = port.firstVisibleIndex + port.visibleCount >= total
+        val wanted: ChartViewport get() = port.copy(visibleCount = zoom - port.space)
+    }
+    private val views = HashMap<String, View>()
     private var viewportRevision by mutableStateOf(0)
     private var independentCrosshair: Pair<Int, Int?>? by mutableStateOf(null)
 
@@ -285,8 +292,7 @@ class TerminalController(
 
     private fun clearViewState() {
         independentCrosshair = null
-        viewports.clear()
-        viewportTotals.clear()
+        views.clear()
         viewportRevision++
         templatesRevision++
     }
@@ -364,32 +370,66 @@ class TerminalController(
 
     // ------------------------------------------------------------------ viewports / crosshair
 
-    private fun viewportKey(paneIndex: Int, pane: ChartPaneState, total: Int): String =
-        "$paneIndex|${pane.instrumentId}|${pane.timeframeLabel}|${state.replayAsOfMs}|$total"
+    private fun viewKey(paneIndex: Int, pane: ChartPaneState): String = "$paneIndex|${pane.instrumentId}|${pane.timeframeLabel}"
 
+    /** Candles by their place in the view. A pane of price bricks has none. */
+    private fun drawnCandles(pane: ChartPaneState) = if (pane.chartType == ChartType.RENKO) emptyList() else allCandles(pane)
+
+    /** The end of the last bar that [pane] shows, or 0 without bars. */
+    private fun shownUntil(pane: ChartPaneState): Long {
+        val bars = allCandles(pane)
+        val shown = state.replayAsOfMs?.let { ChartInteraction.endedBy(bars, barMs(pane), it) } ?: bars.size
+        return bars.getOrNull(shown - 1)?.let { it.openTimeEpochMs + barMs(pane) } ?: 0L
+    }
+
+    /** Empty places after the last bar: a few always, and as many more as a drawing reaches beyond it. */
+    private fun placesAhead(paneIndex: Int, pane: ChartPaneState): Int {
+        val end = shownUntil(pane)
+        val reach = if (end == 0L || pane.chartType == ChartType.RENKO || !isLayerVisible(ChartLayers.DRAWINGS)) 0L
+        else drawingObjects(paneIndex).filter { !it.hidden }.maxOfOrNull { d -> (d.anchors.maxOf { it.timeMs } - end) / barMs(pane) + 1 } ?: 0L
+        return (state.rightOffsetBars.coerceAtLeast(0) + reach.coerceIn(0L, ChartInteraction.MAX_AHEAD.toLong()).toInt()).coerceAtMost(ChartInteraction.MAX_AHEAD)
+    }
+
+    private fun hold(paneIndex: Int, pane: ChartPaneState, port: ChartViewport, total: Int, ahead: Int): ChartViewport {
+        val key = viewKey(paneIndex, pane)
+        // When the whole series is in view, the pane may want more than there is.
+        val zoom = if (port.visibleCount < total) port.places else maxOf(port.places, views[key]?.zoom ?: state.visibleBars)
+        views[key] = View(port, total, ahead, zoom, drawnCandles(pane).getOrNull(port.firstVisibleIndex)?.openTimeEpochMs)
+        return port
+    }
+
+    /** What the pane shows of [total] bars. New bars change neither the zoom nor a time in the past that the owner looks at. */
     fun viewportFor(paneIndex: Int, pane: ChartPaneState, total: Int): ChartViewport {
         viewportRevision
-        val key = viewportKey(paneIndex, pane, total)
-        val existing = viewports[key]
-        if (existing == null || viewportTotals[key] != total) {
-            val init = ChartInteraction.initialViewport(total, state.visibleBars, state.rightOffsetBars)
-            viewports[key] = init
-            viewportTotals[key] = total
-            return init
+        val ahead = placesAhead(paneIndex, pane)
+        val held = views[viewKey(paneIndex, pane)]
+        if (held == null || held.total == 0) return hold(paneIndex, pane, ChartInteraction.initialViewport(total, held?.zoom ?: state.visibleBars, ahead), total, ahead)
+        val bars = drawnCandles(pane)
+        // A live series can lose bars at its start. Then the time in view counts, not the number of the bar.
+        val moved = held.fromMs != null && bars.isNotEmpty() && bars.getOrNull(held.port.firstVisibleIndex)?.openTimeEpochMs != held.fromMs
+        if (held.total == total && held.ahead == ahead && !moved) return held.port
+        val port = when {
+            held.atEnd -> ChartInteraction.keepEnd(held.wanted, total, held.ahead, ahead)
+            moved -> held.port.copy(firstVisibleIndex = barAt(bars, held.fromMs!!)).clamp(total, ahead)
+            else -> held.port.clamp(total, ahead)
         }
-        return existing
+        return hold(paneIndex, pane, port, total, ahead)
+    }
+
+    /** A replay went to another time: every pane shows its last bar again, with the zoom that it had. */
+    private fun showEnds() {
+        views.replaceAll { _, v -> View(ChartInteraction.keepEnd(v.wanted, v.total, 0, maxOf(v.ahead, 1)), v.total, v.ahead, v.zoom, null) }
+        viewportRevision++
     }
 
     fun panViewport(paneIndex: Int, pane: ChartPaneState, total: Int, deltaBars: Int) {
-        val key = viewportKey(paneIndex, pane, total)
-        val current = viewportFor(paneIndex, pane, total)
-        viewports[key] = ChartInteraction.pan(current, total, deltaBars)
-        viewportTotals[key] = total
+        val ahead = placesAhead(paneIndex, pane)
+        hold(paneIndex, pane, ChartInteraction.pan(viewportFor(paneIndex, pane, total), total, deltaBars, ahead), total, ahead)
         viewportRevision++
     }
 
     fun zoomViewport(paneIndex: Int, pane: ChartPaneState, total: Int, factor: Double) {
-        val key = viewportKey(paneIndex, pane, total)
+        val ahead = placesAhead(paneIndex, pane)
         val current = viewportFor(paneIndex, pane, total)
         // V5 C03: beyond the exact-bar cap only when the dataset has a level-of-detail pyramid.
         val maxVisible = if (total > ChartInteraction.MAX_VISIBLE_BARS && factor > 1.0) {
@@ -398,17 +438,15 @@ class TerminalController(
                 is LodBuildResult.Failed -> { lodNotice = lod.notice; ChartInteraction.MAX_VISIBLE_BARS }
             }
         } else {
-            ChartInteraction.MAX_VISIBLE_BARS.coerceAtLeast(current.visibleCount)
+            ChartInteraction.MAX_VISIBLE_BARS.coerceAtLeast(current.places)
         }
-        viewports[key] = ChartInteraction.zoom(current, total, factor, maxVisibleBars = maxVisible)
-        viewportTotals[key] = total
+        hold(paneIndex, pane, ChartInteraction.zoom(current, total, factor, maxVisibleBars = maxVisible, ahead = ahead), total, ahead)
         viewportRevision++
     }
 
     fun resetViewport(paneIndex: Int, pane: ChartPaneState, total: Int) {
-        val key = viewportKey(paneIndex, pane, total)
-        viewports[key] = ChartInteraction.initialViewport(total, state.visibleBars, state.rightOffsetBars)
-        viewportTotals[key] = total
+        views.remove(viewKey(paneIndex, pane))
+        viewportFor(paneIndex, pane, total)
         viewportRevision++
     }
 
@@ -468,13 +506,14 @@ class TerminalController(
     fun replayLabel(): String {
         val total = allCandles(state.activePane()).size
         val shown = replayIndex ?: return "LATEST BAR · $total bars"
-        return "REPLAY ${shown + 1}/$total · ${MarketDataService.formatUtc(state.replayAsOfMs!!)} · future bars hidden"
+        val later = drawingsOf(state.activePaneIndex).count { !it.hidden } - drawingObjects(state.activePaneIndex).count { !it.hidden }
+        return "REPLAY ${shown + 1}/$total · ${MarketDataService.formatUtc(state.replayAsOfMs!!)} · future bars hidden" + if (later > 0) " · $later later drawing${if (later == 1) "" else "s"} hidden" else ""
     }
 
     private fun replayTo(asOfMs: Long?) {
         state = state.copy(replayAsOfMs = asOfMs, crosshairIndex = null, crosshairPaneIndex = null)
         independentCrosshair = null
-        viewportRevision++
+        showEnds()
         persistSession()
     }
 
@@ -609,6 +648,8 @@ class TerminalController(
     /** Gives the panes the bars of [dataset]; with [open] the active pane changes to it. Bars of datasets that no pane shows are let go. */
     fun publishDataset(dataset: ChartDataset, open: Boolean) {
         val id = dataset.instrument.id.value
+        // Another part of the file is another picture.
+        if (datasets[id]?.series?.candles?.firstOrNull()?.openTimeEpochMs != dataset.series.candles.firstOrNull()?.openTimeEpochMs) views.keys.removeAll { it.substringAfter('|').substringBeforeLast('|') == id }
         datasets = datasets + (id to dataset)
         // A replay goes on when the new bars reach past its time.
         val asOf = state.replayAsOfMs
@@ -780,7 +821,8 @@ class TerminalController(
         val bars = candlesFor(index, pane)
         if (bars.isEmpty()) return
         val now = viewportFor(index, pane, bars.size)
-        viewports[viewportKey(index, pane, bars.size)] = now.copy(firstVisibleIndex = (barAt(bars, timeMs) - now.visibleCount / 2).coerceIn(0, (bars.size - now.visibleCount).coerceAtLeast(0)))
+        val ahead = placesAhead(index, pane)
+        hold(index, pane, now.copy(firstVisibleIndex = barAt(bars, timeMs) - now.places / 2).clamp(bars.size, ahead), bars.size, ahead)
         viewportRevision++
     }
 
@@ -790,11 +832,11 @@ class TerminalController(
         val pane = state.activePane()
         val bars = candlesFor(index, pane)
         if (bars.isEmpty() || toMs < fromMs || toMs < bars.first().openTimeEpochMs || fromMs >= bars.last().openTimeEpochMs + barMs(pane)) return false
-        val (first, last) = barAt(bars, fromMs) to barAt(bars, toMs)
+        val ahead = placesAhead(index, pane)
+        val after = ((toMs - bars.last().openTimeEpochMs) / barMs(pane)).coerceIn(0L, ahead.toLong()).toInt()
+        val (first, last) = barAt(bars, fromMs) to barAt(bars, toMs) + after
         val count = ((last - first + 1) * 3L / 2).coerceIn(ChartInteraction.MIN_VISIBLE_BARS * 2L, ChartInteraction.MAX_VISIBLE_BARS.toLong()).toInt()
-        val key = viewportKey(index, pane, bars.size)
-        viewports[key] = com.fot.core.charts.ChartViewport((first + last + 1 - count) / 2, count).clamp(bars.size)
-        viewportTotals[key] = bars.size
+        hold(index, pane, ChartViewport((first + last + 1 - count) / 2, count).clamp(bars.size, ahead), bars.size, ahead)
         viewportRevision++
         return true
     }
@@ -1047,17 +1089,32 @@ class TerminalController(
 
     fun editor(paneIndex: Int): DrawingEditor = editorFor(paneIndex)
 
-    fun drawingObjects(paneIndex: Int): List<DrawingObject> {
+    /** The drawings of the instrument in the pane. */
+    private fun drawingsOf(paneIndex: Int): List<DrawingObject> {
         drawingsRevision
         val symbol by lazy { state.panes.getOrNull(paneIndex)?.let(::symbolOf) }
         return editorFor(paneIndex).state.objects.filter { it.symbol.isEmpty() || it.symbol == symbol }
     }
 
-    /** Adds a finished drawing, as Master AI makes it. It is one step for undo and keeps the selection of the owner. */
+    /** The drawings that the pane shows. A replay leaves out those that show something of a later time. */
+    fun drawingObjects(paneIndex: Int): List<DrawingObject> {
+        val all = drawingsOf(paneIndex)
+        val asOf = state.replayAsOfMs ?: return all
+        val barMs = barMs(state.panes.getOrNull(paneIndex) ?: return all)
+        return all.filter { it.knownAt(asOf, barMs) }
+    }
+
+    /** The end of the last bar that a drawing at [anchors] is taken from: its last bar, or the last bar in the pane when it reaches further. */
+    private fun seenUntil(paneIndex: Int, anchors: List<DrawingAnchor>): Long {
+        val pane = state.panes.getOrNull(paneIndex) ?: return 0L
+        return minOf(shownUntil(pane), (anchors.maxOfOrNull { it.timeMs } ?: 0L) + barMs(pane))
+    }
+
+    /** Adds a finished drawing, as Master AI makes it. It is one step for undo and keeps the selection of the owner. A pattern says itself when it was known. */
     fun addDrawing(paneIndex: Int, drawing: DrawingObject): Boolean {
         val editor = editorFor(paneIndex)
         val selected = editor.state.selectedId
-        if (!editor.addExisting(drawing.copy(groupKey = drawingGroupKey(paneIndex)))) return false
+        if (!editor.addExisting(drawing.copy(groupKey = drawingGroupKey(paneIndex), seenUntilMs = maxOf(drawing.seenUntilMs, seenUntil(paneIndex, drawing.anchors))))) return false
         editor.select(selected)
         afterDrawingChange(paneIndex)
         return true
@@ -1090,7 +1147,7 @@ class TerminalController(
 
     fun addDrawing(paneIndex: Int, tool: DrawingTool, anchors: List<DrawingAnchor>): DrawingObject? {
         val editor = editorFor(paneIndex)
-        val obj = editor.add(tool, anchors, groupKey = drawingGroupKey(paneIndex), symbol = state.panes.getOrNull(paneIndex)?.let(::symbolOf).orEmpty()) ?: return null
+        val obj = editor.add(tool, anchors, groupKey = drawingGroupKey(paneIndex), symbol = state.panes.getOrNull(paneIndex)?.let(::symbolOf).orEmpty(), seenUntilMs = seenUntil(paneIndex, anchors)) ?: return null
         editor.select(obj.id)
         state = state.copy(activeDrawingTool = null, selectedDrawingId = obj.id)
         afterDrawingChange(paneIndex)
@@ -1117,7 +1174,7 @@ class TerminalController(
         if (obj.locked) return false
         val pane = state.panes.getOrElse(paneIndex) { state.activePane() }
         return editSelected(paneIndex) { editor, id ->
-            editor.move(id, deltaBars * barMs(pane), deltaPriceSteps * priceStep(pane))
+            editor.move(id, deltaBars * barMs(pane), deltaPriceSteps * priceStep(pane)) { seenUntil(paneIndex, it) }
         }
     }
 
@@ -1131,7 +1188,7 @@ class TerminalController(
                 id,
                 anchorIndex,
                 DrawingAnchor(anchor.timeMs + deltaBars * barMs(pane), (anchor.price + deltaPriceSteps * priceStep(pane)).coerceAtLeast(1e-9)),
-            )
+            ) { seenUntil(paneIndex, it) }
         }
     }
 

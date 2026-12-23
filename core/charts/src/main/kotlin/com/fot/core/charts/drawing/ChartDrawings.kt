@@ -62,7 +62,12 @@ data class DrawingObject(
     val evidenceRef: EvidenceRef? = null,
     /** The only instrument that shows it. Empty for drawings of earlier versions of the app, which every instrument shows. */
     val symbol: String = "",
+    /** The end of the last bar that its places are taken from. 0 for drawings of earlier versions of the app. */
+    val seenUntilMs: Long = 0L,
 ) {
+    /** False when it shows something of the time after [asOfMs]. A replay to that time leaves it out. A plan that was made by then stays, also where it reaches further. */
+    fun knownAt(asOfMs: Long, barMs: Long): Boolean = (if (seenUntilMs > 0L) seenUntilMs else anchors.maxOf { it.timeMs } + barMs) <= asOfMs
+
     companion object {
         fun defaultFibLevels(tool: DrawingTool): List<Double> = when (tool) {
             DrawingTool.FIBONACCI_EXTENSION -> listOf(0.0, 0.618, 1.0, 1.272, 1.618, 2.0)
@@ -150,6 +155,7 @@ class DrawingEditor(
         style: DrawingStyle = DrawingStyle(),
         groupKey: String = "shared",
         symbol: String = "",
+        seenUntilMs: Long = 0L,
     ): DrawingObject? {
         val now = clock()
         val obj = DrawingObject(
@@ -162,6 +168,7 @@ class DrawingEditor(
             createdAtEpochMs = now,
             updatedAtEpochMs = now,
             symbol = symbol,
+            seenUntilMs = seenUntilMs,
         )
         if (DrawingValidator.validate(obj).isNotEmpty()) return null
         if (state.objects.any { it.id == obj.id }) return null
@@ -204,15 +211,18 @@ class DrawingEditor(
         return probe.locked == false && probe.copy(locked = true) == current.copy(updatedAtEpochMs = probe.updatedAtEpochMs)
     }
 
-    fun move(id: String, deltaTimeMs: Long, deltaPrice: Double): Boolean = replace(id) { obj ->
-        obj.copy(anchors = obj.anchors.map { DrawingAnchor(it.timeMs + deltaTimeMs, (it.price + deltaPrice).coerceAtLeast(1e-9)) })
+    /** [seen] gives [DrawingObject.seenUntilMs] for the new places. */
+    fun move(id: String, deltaTimeMs: Long, deltaPrice: Double, seen: (List<DrawingAnchor>) -> Long = { 0L }): Boolean = replace(id) { obj ->
+        val moved = obj.anchors.map { DrawingAnchor(it.timeMs + deltaTimeMs, (it.price + deltaPrice).coerceAtLeast(1e-9)) }
+        obj.copy(anchors = moved, seenUntilMs = seen(moved))
     }
 
-    fun moveAnchor(id: String, anchorIndex: Int, newAnchor: DrawingAnchor): Boolean {
+    fun moveAnchor(id: String, anchorIndex: Int, newAnchor: DrawingAnchor, seen: (List<DrawingAnchor>) -> Long = { 0L }): Boolean {
         val current = state.objects.firstOrNull { it.id == id } ?: return false
         if (anchorIndex !in current.anchors.indices) return false
         return replace(id) { obj ->
-            obj.copy(anchors = obj.anchors.mapIndexed { i, a -> if (i == anchorIndex) newAnchor else a })
+            val moved = obj.anchors.mapIndexed { i, a -> if (i == anchorIndex) newAnchor else a }
+            obj.copy(anchors = moved, seenUntilMs = seen(moved))
         }
     }
 

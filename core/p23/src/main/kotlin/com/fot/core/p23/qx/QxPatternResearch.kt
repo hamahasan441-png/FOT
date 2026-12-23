@@ -137,13 +137,13 @@ class QxPatternResearch(
         /** The corners of a pattern as one drawing. The label says since when the pattern was known. */
         fun drawing(series: MarketSeries, event: PatternEvent, nowMs: Long): DrawingObject {
             fun time(bar: Int) = series.candles[bar].openTimeEpochMs
-            val known = MarketDataService.formatUtc(time(event.knownAt) + series.timeframe.minutes * 60_000L)
+            val knownMs = time(event.knownAt) + series.timeframe.minutes * 60_000L
             val corners = event.points.map { DrawingAnchor(time(it.bar), it.price) }
             // One corner alone gets a line to the close that completed the pattern.
             val anchors = if (corners.size > 1) corners else corners + DrawingAnchor(time(event.knownAt), series.candles[event.knownAt].close)
             return DrawingObject(id = "pattern_" + Hashing.sha256("${series.symbol}|${event.kind}|${event.up}|" + anchors.joinToString("|") { "${it.timeMs}:${it.price}" }).take(12), tool = DrawingTool.PATH, anchors = anchors,
-                style = DrawingStyle(colorToken = "info", lineWidth = 1.5f), label = "${event.kind.label}, known $known, claims that the price ${if (event.up) "rises" else "falls"}",
-                createdAtEpochMs = nowMs, updatedAtEpochMs = nowMs, symbol = series.symbol)
+                style = DrawingStyle(colorToken = "info", lineWidth = 1.5f), label = "${event.kind.label}, known ${MarketDataService.formatUtc(knownMs)}, claims that the price ${if (event.up) "rises" else "falls"}",
+                createdAtEpochMs = nowMs, updatedAtEpochMs = nowMs, symbol = series.symbol, seenUntilMs = knownMs)
         }
     }
 }

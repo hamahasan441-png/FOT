@@ -59,6 +59,7 @@ import com.fot.core.charts.ChartViewport
 import com.fot.core.charts.drawing.DrawingAnchor
 import com.fot.core.charts.drawing.DrawingHit
 import com.fot.core.charts.drawing.DrawingHitTester
+import com.fot.core.charts.drawing.DrawingMath
 import com.fot.core.charts.drawing.DrawingObject
 import com.fot.core.charts.drawing.DrawingTool
 import com.fot.core.charts.layout.LabelBox
@@ -121,7 +122,6 @@ import com.fot.core.strategy.smc.SmcEvidence
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
-import kotlin.math.roundToInt
 
 /** Resolves design-system color tokens (persisted in templates/drawings) to theme colors. */
 fun FotColors.colorForToken(token: String): Color = when (token) {
@@ -189,10 +189,12 @@ private class AxisCache {
     private var priceKey: List<Any?>? = null
     private var price: PriceAxis? = null
 
-    fun time(candles: List<Candle>, firstIndex: Int, pxPerBar: Float, minLabelPx: Float, tfMinutes: Int): TimeAxis {
-        val key = listOf(candles.size, firstIndex, candles.firstOrNull()?.openTimeEpochMs ?: 0L, candles.lastOrNull()?.openTimeEpochMs ?: 0L, pxPerBar, minLabelPx, tfMinutes)
+    /** [space] places after the last bar get the times that the next bars would have. */
+    fun time(candles: List<Candle>, space: Int, barMs: Long, firstIndex: Int, pxPerBar: Float, minLabelPx: Float, tfMinutes: Int): TimeAxis {
+        val key = listOf(candles.size, space, firstIndex, candles.firstOrNull()?.openTimeEpochMs ?: 0L, candles.lastOrNull()?.openTimeEpochMs ?: 0L, pxPerBar, minLabelPx, tfMinutes)
         if (key != timeKey || time == null) {
-            time = TimeAxisTicks.generate(candles.map { it.openTimeEpochMs }, pxPerBar, ChartTime.zone, minLabelPx, tfMinutes)
+            val next = candles.lastOrNull()?.let { last -> List(space) { last.openTimeEpochMs + (it + 1) * barMs } }.orEmpty()
+            time = TimeAxisTicks.generate(candles.map { it.openTimeEpochMs } + next, pxPerBar, ChartTime.zone, minLabelPx, tfMinutes)
             timeKey = key
         }
         return time!!
@@ -252,10 +254,17 @@ fun FotChartPane(
     }
     val exactBars = lodWindow == null
     val renderCandles = lodWindow?.bars ?: displayCandles
-    val renderViewport = lodWindow?.let { ChartViewport(0, it.bars.size) } ?: viewport
+    val renderViewport = lodWindow?.let { ChartViewport(0, it.bars.size, viewport.space / it.step) } ?: viewport
     val renderBarMs = barMs * (lodWindow?.step ?: 1)
     val crosshairIndex = if (exactBars) controller.crosshairForPane(paneIndex) else null
     val objects = controller.drawingObjects(paneIndex)
+    // Prices that drawings show after the last bar. The scale has to hold them, because no bar does.
+    val lastOpenMs = allCandles.lastOrNull()?.openTimeEpochMs
+    val drawingsShown = controller.isLayerVisible(ChartLayers.DRAWINGS)
+    val aheadPrices = remember(objects, lastOpenMs, drawingsShown, pane.chartType) {
+        if (lastOpenMs == null || !drawingsShown || pane.chartType == ChartType.RENKO) emptyList()
+        else objects.filter { !it.hidden }.flatMap { d -> d.anchors.filter { it.timeMs > lastOpenMs }.map { it.price } }
+    }
     val selectedDrawingId = state.selectedDrawingId
     val activeTool = state.activeDrawingTool?.let { name -> DrawingTool.entries.firstOrNull { it.name == name } }
     val visual = controller.visual
@@ -338,6 +347,7 @@ fun FotChartPane(
             append("Tap the chart to inspect a candle. ")
         }
         append("${objects.count { !it.hidden }} drawings. ")
+        if (aheadPrices.isNotEmpty() && viewport.space > 0) append("${viewport.space} places after the last bar show what drawings expect, not observed prices. ")
         selectedTrade?.let { append("Selected trade ${it.tradeId}, ${it.side.name.lowercase()}, ${it.outcome.label}. ") }
         if (htfBars.isNotEmpty()) append("Higher-timeframe overlay ${controller.htfLabel(pane)}, ${htfBars.size} bars, developing bar shows data to the current bar only. ")
         paperChart?.position?.takeIf { controller.isLayerVisible(ChartLayers.ORDERS_POSITIONS) }?.let { append("${it.sizeLabel()} at ${formatPrice(it.entry.price, precision, tickSize)}. ") }
@@ -363,7 +373,7 @@ fun FotChartPane(
                         .testTag("terminal_chart_pane_$paneIndex")
                         .semantics { contentDescription = description }
                         .onSizeChanged { plotWidthPx = (it.width - gutters.axisWidth).coerceAtLeast(1f) }
-                        .pointerInput(paneIndex, pane.instrumentId, pane.timeframeLabel, total, state.activeDrawingTool, selectedDrawingId, lodWindow?.step, tradeOverlays.size) {
+                        .pointerInput(paneIndex, pane.instrumentId, pane.timeframeLabel, total, state.activeDrawingTool, selectedDrawingId, lodWindow?.step, tradeOverlays.size, renderViewport, aheadPrices) {
                             detectTapGestures { tap ->
                                 controller.setActivePane(paneIndex)
                                 val geometry = buildPaneLayout(
@@ -376,12 +386,13 @@ fun FotChartPane(
                                     padding = 0.05 * controller.priceStretch,
                                     gutters = gutters,
                                     flowSpecs = flowSpecs,
+                                    ahead = aheadPrices,
                                 )?.second ?: return@detectTapGestures
                                 val absIndex = geometry.absoluteIndexAtX(tap.x)
                                 val tool = activeTool
                                 if (tool != null) {
                                     val anchorTime = absIndex?.let { renderCandles.getOrNull(it)?.openTimeEpochMs }
-                                        ?: ChartTimePriceMapper(geometry, renderBarMs).timeForX(tap.x)
+                                        ?: ChartTimePriceMapper(geometry, renderBarMs).barTimeForX(tap.x)
                                     val anchor = DrawingAnchor(anchorTime, geometry.priceForY(tap.y))
                                     // A second tap on the last corner ends a path.
                                     val ends = tool.maxAnchors > tool.requiredAnchors && pendingAnchors.size >= tool.requiredAnchors && ChartTimePriceMapper(geometry, renderBarMs).let { m ->
@@ -417,12 +428,22 @@ fun FotChartPane(
                             }
                         }
                         .pointerInput(paneIndex, pane.instrumentId, pane.timeframeLabel, total, state.activeDrawingTool) {
+                            // The part of a slow move that is less than one bar counts together with the next part.
+                            var moved = 0f
+                            var scaled = 1f
                             detectTransformGestures { _, pan, zoom, _ ->
                                 if (activeTool != null) return@detectTransformGestures
-                                val barWidth = (size.width.toFloat() - gutters.axisWidth).coerceAtLeast(60f) / viewport.visibleCount.coerceAtLeast(1)
-                                val bars = (pan.x / barWidth.coerceAtLeast(1f)).roundToInt()
+                                val places = controller.viewportFor(paneIndex, pane, total).places.coerceAtLeast(1)
+                                val barWidth = (size.width.toFloat() - gutters.axisWidth).coerceAtLeast(60f) / places
+                                moved += pan.x
+                                val bars = (moved / barWidth).toInt()
                                 if (bars != 0) controller.panViewport(paneIndex, pane, total, -bars)
-                                if (abs(zoom - 1f) > 0.01f) controller.zoomViewport(paneIndex, pane, total, 1.0 / zoom)
+                                moved -= bars * barWidth
+                                scaled *= zoom
+                                if (abs(scaled - 1f) * places >= 1f) {
+                                    controller.zoomViewport(paneIndex, pane, total, 1.0 / scaled)
+                                    scaled = 1f
+                                }
                                 controller.setCrosshair(paneIndex, null)
                                 crosshairY = null
                             }
@@ -467,6 +488,7 @@ fun FotChartPane(
                         padding = 0.05 * controller.priceStretch,
                         gutters = gutters,
                         flowSpecs = flowSpecs,
+                        ahead = aheadPrices,
                     )
                     drawRect(colors.colorForToken(visual.backgroundColorToken))
                     if (built == null) {
@@ -506,7 +528,7 @@ fun FotChartPane(
                         (plot.height / (axisPx * 2.6f)).toInt().coerceIn(2, 10), tickSize, precision,
                     )
                     val timeMinLabelPx = ChartText.width("Wed 00:00", 0xFFFFFFFF.toInt(), axisPx) + 10f * density
-                    val timeAxis = axisCache.time(geometry.candles, geometry.firstIndex, geometry.barWidth, timeMinLabelPx, pane.timeframe().minutes)
+                    val timeAxis = axisCache.time(geometry.candles, if (pane.chartType == ChartType.RENKO) 0 else renderViewport.space, renderBarMs, geometry.firstIndex, geometry.barWidth, timeMinLabelPx, pane.timeframe().minutes)
                     if (visual.showGrid && controller.isLayerVisible(ChartLayers.GRID)) {
                         val gridColor = colors.chartGrid.copy(alpha = 0.6f)
                         priceAxis.ticks.forEach { tick ->
@@ -517,6 +539,13 @@ fun FotChartPane(
                             val x = geometry.xForVisible(tick.index)
                             drawLine(gridColor.copy(alpha = if (tick.major) 0.6f else 0.35f), Offset(x, plot.top), Offset(x, plot.bottom), strokeWidth = 1f)
                         }
+                    }
+
+                    // Nothing was observed in these places. Only drawings reach into them.
+                    if (aheadPrices.isNotEmpty() && renderViewport.space > 0) {
+                        val x = geometry.xForRelative(geometry.candles.size - 0.5f).coerceIn(plot.left, plot.right)
+                        drawRect(colors.raised.copy(alpha = 0.45f), Offset(x, plot.top), Size(plot.right - x, plot.height))
+                        drawLine(colors.textMuted.copy(alpha = 0.7f), Offset(x, plot.top), Offset(x, plot.bottom), strokeWidth = 1f * density, pathEffect = dotted())
                     }
 
                     // Volume histogram
@@ -600,7 +629,7 @@ fun FotChartPane(
                                             "BEARISH" -> colors.bear
                                             else -> colors.neutralData
                                         }
-                                        if (x1 >= plot.left && x0 <= plot.right) {
+                                        if (x1 >= plot.left && x0 <= plot.right && geometry.showsPrices(zone.lower, zone.upper)) {
                                             val left = x0.coerceIn(plot.left, plot.right)
                                             val right = x1.coerceIn(left, plot.right)
                                             drawRect(scenarioColor.copy(alpha = 0.10f), Offset(left, min(yTop, yBottom)), Size((right - left).coerceAtLeast(4f), abs(yBottom - yTop).coerceAtLeast(2f)))
@@ -622,6 +651,7 @@ fun FotChartPane(
                                         }
                                         val x0 = xForIndexClamped(geometry, annotation.fromIndex).coerceIn(plot.left, plot.right)
                                         val x1 = xForIndexClamped(geometry, annotation.toIndex).coerceIn(x0, plot.right)
+                                        if (x1 <= x0) return@forEach
                                         drawLine(color, Offset(x0, y), Offset(x1, y), strokeWidth = 1.4f, pathEffect = dashed())
                                         val text = "${EnumLabels.label(annotation.levelKind)} ${formatPrice(annotation.price, precision, tickSize)}"
                                         val textPx = CHART_TEXT_SP * density * textScale
@@ -643,7 +673,7 @@ fun FotChartPane(
                                         val x0 = xForIndexClamped(geometry, annotation.fromIndex).coerceIn(plot.left, plot.right)
                                         val x1 = xForIndexClamped(geometry, annotation.toIndex).coerceIn(x0, plot.right)
                                         val color = if (annotation.direction == Direction.LONG) colors.bull else colors.bear
-                                        if (x1 - x0 >= 2f) {
+                                        if (x1 - x0 >= 2f && geometry.showsPrices(annotation.priceZone.lower, annotation.priceZone.upper)) {
                                             drawRect(color.copy(alpha = 0.08f), Offset(x0, min(yTop, yBottom)), Size(x1 - x0, abs(yBottom - yTop).coerceAtLeast(2f)))
                                             drawRect(color.copy(alpha = 0.6f), Offset(x0, min(yTop, yBottom)), Size(x1 - x0, abs(yBottom - yTop).coerceAtLeast(2f)), style = Stroke(1f, pathEffect = dashed()))
                                             levelLabels.add("${EnumLabels.label(annotation.patternKind)}${if (annotation.confirmed) "" else " (provisional)"}", x0 + 3f, min(yTop, yBottom) + 11f * density, color.copy(alpha = 0.9f).toArgb(), CHART_TEXT_SP * density * textScale, LabelKind.STRUCTURE)
@@ -663,7 +693,7 @@ fun FotChartPane(
                                 val yBottom = geometry.yForPrice(ev.zone.low)
                                 val x0 = xForIndexClamped(geometry, ev.fromIndex).coerceIn(plot.left, plot.right)
                                 val x1 = xForIndexClamped(geometry, ev.toIndex).coerceIn(x0, plot.right)
-                                if (x1 - x0 >= 1f) {
+                                if (x1 - x0 >= 1f && geometry.showsPrices(ev.zone.low, ev.zone.high)) {
                                     drawRect(color.copy(alpha = 0.07f), Offset(x0, min(yTop, yBottom)), Size(x1 - x0, abs(yBottom - yTop).coerceAtLeast(2f)))
                                     drawRect(color.copy(alpha = 0.55f), Offset(x0, min(yTop, yBottom)), Size(x1 - x0, abs(yBottom - yTop).coerceAtLeast(2f)), style = Stroke(1f, pathEffect = dashed()))
                                     levelLabels.add(EnumLabels.label(ev.kind), x0 + 2f, (min(yTop, yBottom) - 3f).coerceAtLeast(plot.top + 10f), color.copy(alpha = 0.9f).toArgb(), CHART_TEXT_SP * density * textScale, LabelKind.STRUCTURE)
@@ -955,6 +985,7 @@ private fun buildPaneLayout(
     padding: Double,
     gutters: ChartGutters,
     flowSpecs: List<FlowPaneSpec> = emptyList(),
+    ahead: List<Double> = emptyList(),
 ): Pair<PaneLayout, ChartGeometry>? {
     val axisWidth = gutters.axisWidth
     val axisHeight = gutters.axisHeight
@@ -968,8 +999,7 @@ private fun buildPaneLayout(
     // Volume and indicator panes stay below the flow panes, at their original positions.
     val priceBottom = stackBottom
     val pricePlot = ChartPlot(left = 2f, top = gutters.topInset, right = right, bottom = split.first.coerceAtLeast(gutters.topInset + 24f))
-    val base = ChartGeometry.build(displayCandles, viewport, pricePlot, PriceScale.LINEAR, paddingFraction = padding) ?: return null
-    val geometry = ChartGeometry(base.plot, base.candles, base.firstIndex, base.priceLow, base.priceHigh, base.barWidth, PriceScale.LINEAR)
+    val geometry = ChartGeometry.build(displayCandles, viewport, pricePlot, PriceScale.LINEAR, paddingFraction = padding, ahead = ahead) ?: return null
     val volumePlot = if (showVolume) ChartPlot(2f, priceBottom + 2f, right, priceBottom + 2f + volumeHeight) else null
     val subStart = priceBottom + volumeHeight + 4f
     val subPlots = (0 until subCount).map { i ->
@@ -1600,38 +1630,42 @@ private fun DrawScope.drawDrawingObject(
         if (text.isBlank()) return
         drawLabel(text, at.x + 4f * density, at.y - 4f * density, tint, CHART_TEXT_SP * density * textScale)
     }
+    /** Draws the part of a line that is in the plot. Returns where this part begins, or null when there is none. */
+    fun line(from: Offset, to: Offset, tint: Color = color, width: Float = stroke, effect: PathEffect? = null): Offset? {
+        val part = plot.clip(from.x, from.y, to.x, to.y) ?: return null
+        drawLine(tint, Offset(part[0], part[1]), Offset(part[2], part[3]), strokeWidth = width, cap = StrokeCap.Round, pathEffect = effect)
+        return Offset(part[0], part[1])
+    }
+    /** True when a box between two points reaches into the plot. */
+    fun inView(p: Offset, q: Offset) = max(p.x, q.x) >= plot.left && min(p.x, q.x) <= plot.right && max(p.y, q.y) >= plot.top && min(p.y, q.y) <= plot.bottom
     val a = obj.anchors.getOrNull(0)?.let(::pt)
     val b = obj.anchors.getOrNull(1)?.let(::pt)
     val c = obj.anchors.getOrNull(2)?.let(::pt)
 
     when (obj.tool) {
-        DrawingTool.HORIZONTAL_LINE -> if (a != null) {
+        DrawingTool.HORIZONTAL_LINE -> if (a != null && a.y in plot.top..plot.bottom) {
             drawLine(color, Offset(plot.left, a.y), Offset(plot.right, a.y), strokeWidth = stroke, pathEffect = dashed())
             label(obj.label.ifBlank { formatPrice(obj.anchors[0].price, precision, tickSize) }, Offset(plot.left, a.y))
         }
-        DrawingTool.VERTICAL_LINE -> if (a != null) {
+        DrawingTool.VERTICAL_LINE -> if (a != null && a.x in plot.left..plot.right) {
             drawLine(color, Offset(a.x, plot.top), Offset(a.x, plot.bottom), strokeWidth = stroke, pathEffect = dashed())
             label(obj.label, Offset(a.x, plot.top + 14f * density))
         }
-        DrawingTool.TRENDLINE, DrawingTool.PATH -> if (a != null) {
-            obj.anchors.map(::pt).zipWithNext().forEach { (from, to) -> drawLine(color, from, to, strokeWidth = stroke, cap = StrokeCap.Round, pathEffect = if (obj.style.dashed) dashed() else null) }
-            label(obj.label, a)
+        DrawingTool.TRENDLINE, DrawingTool.PATH -> {
+            val parts = obj.anchors.map(::pt).zipWithNext().mapNotNull { (from, to) -> line(from, to, effect = if (obj.style.dashed) dashed() else null) }
+            parts.firstOrNull()?.let { label(obj.label, it) }
         }
         DrawingTool.EXTENDED_LINE, DrawingTool.RAY -> if (a != null && b != null) {
             val dx = b.x - a.x
             val dy = b.y - a.y
-            if (abs(dx) < 0.01f) {
-                drawLine(color, Offset(a.x, plot.top), Offset(a.x, plot.bottom), strokeWidth = stroke)
-            } else {
+            val start = if (abs(dx) < 0.01f) line(Offset(a.x, plot.top), Offset(a.x, plot.bottom)) else {
                 val tLeft = (plot.left - a.x) / dx
                 val tRight = (plot.right - a.x) / dx
                 val (t0, t1) = if (dx > 0) tLeft to tRight else tRight to tLeft
                 val startT = if (obj.tool == DrawingTool.RAY) max(t0, 0f) else t0
-                if (t1 >= startT) {
-                    drawLine(color, Offset(a.x + dx * startT, a.y + dy * startT), Offset(a.x + dx * t1, a.y + dy * t1), strokeWidth = stroke)
-                }
+                if (t1 >= startT) line(Offset(a.x + dx * startT, a.y + dy * startT), Offset(a.x + dx * t1, a.y + dy * t1)) else null
             }
-            label(obj.label, a)
+            start?.let { label(obj.label, if (inView(a, a)) a else it) }
         }
         DrawingTool.PARALLEL_CHANNEL -> if (a != null && b != null && c != null) {
             val a2 = Offset(c.x, c.y)
@@ -1640,12 +1674,12 @@ private fun DrawScope.drawDrawingObject(
                 moveTo(a.x, a.y); lineTo(b.x, b.y); lineTo(b2.x, b2.y); lineTo(a2.x, a2.y); close()
             }
             drawPath(channel, fill)
-            drawLine(color, a, b, strokeWidth = stroke)
-            drawLine(color, a2, b2, strokeWidth = stroke)
-            drawLine(color.copy(alpha = 0.5f), a, a2, strokeWidth = 1f, pathEffect = dashed())
-            label(obj.label, a)
+            val first = line(a, b)
+            val second = line(a2, b2)
+            line(a, a2, color.copy(alpha = 0.5f), 1f, dashed())
+            (first ?: second)?.let { label(obj.label, it) }
         }
-        DrawingTool.RECTANGLE, DrawingTool.PRICE_ZONE -> if (a != null && b != null) {
+        DrawingTool.RECTANGLE, DrawingTool.PRICE_ZONE -> if (a != null && b != null && inView(a, b)) {
             val topLeft = Offset(min(a.x, b.x), min(a.y, b.y))
             val rectSize = Size(abs(b.x - a.x), abs(b.y - a.y))
             drawRect(fill, topLeft, rectSize)
@@ -1656,24 +1690,24 @@ private fun DrawScope.drawDrawingObject(
             val left = min(a.x, b.x)
             val right = max(a.x, b.x)
             val extendRight = if (obj.tool == DrawingTool.FIBONACCI_EXTENSION) right + abs(b.x - a.x) * 0.6f else right
-            drawLine(color.copy(alpha = 0.5f), a, b, strokeWidth = 1f)
-            obj.fibLevels.forEach { level ->
+            line(a, b, color.copy(alpha = 0.5f), 1f)
+            if (extendRight >= plot.left && left <= plot.right) obj.fibLevels.forEach { level ->
                 val price = obj.anchors[0].price + (obj.anchors[1].price - obj.anchors[0].price) * level
                 val y = geometry.yForPrice(price)
+                if (y !in plot.top..plot.bottom) return@forEach
                 drawLine(color.copy(alpha = 0.85f), Offset(left, y), Offset(extendRight, y), strokeWidth = 1f)
                 drawLabel("${fixed(level, 3)}  ${formatPrice(price, precision, tickSize)}", left + 3f * density, y - 2f * density, color, CHART_TEXT_SP * density * textScale)
             }
-            label(obj.label, Offset(left, min(a.y, b.y)))
+            if (inView(a, b)) label(obj.label, Offset(left, min(a.y, b.y)))
         }
         DrawingTool.FIBONACCI_FAN -> if (a != null && b != null) {
             obj.fibLevels.forEach { level ->
                 val end = Offset(a.x + (b.x - a.x) * level.toFloat(), a.y + (b.y - a.y) * level.toFloat())
-                drawLine(color.copy(alpha = 0.8f), a, end, strokeWidth = 1f)
+                line(a, end, color.copy(alpha = 0.8f), 1f)
             }
-            drawLine(color, a, b, strokeWidth = stroke)
-            label(obj.label, a)
+            line(a, b)?.let { label(obj.label, it) }
         }
-        DrawingTool.TEXT_ANNOTATION -> if (a != null) {
+        DrawingTool.TEXT_ANNOTATION -> if (a != null && inView(a, a)) {
             val text = obj.label.ifBlank { "Note" }
             drawLabel(text, a.x + 4f * density, a.y - 4f * density, colors.textPrimary, 10f * density * textScale)
             drawLine(color, a, Offset(a.x + 16f * density, a.y - 16f * density), strokeWidth = stroke)
@@ -1686,18 +1720,18 @@ private fun DrawScope.drawDrawingObject(
             val rewardRectTop = min(a.y, c.y)
             val rewardRectBottom = max(a.y, c.y)
             val left = min(a.x, rightEdge - 40f * density)
+            if (!inView(Offset(left, min(riskRectTop, rewardRectTop)), Offset(rightEdge, max(riskRectBottom, rewardRectBottom)))) return
             drawRect(colors.danger.copy(alpha = 0.14f), Offset(left, riskRectTop), Size(rightEdge - left, riskRectBottom - riskRectTop))
             drawRect(colors.bull.copy(alpha = 0.14f), Offset(left, rewardRectTop), Size(rightEdge - left, rewardRectBottom - rewardRectTop))
             drawLine(colors.info, Offset(left, a.y), Offset(rightEdge, a.y), strokeWidth = stroke)
             drawLine(colors.danger, Offset(left, b.y), Offset(rightEdge, b.y), strokeWidth = 1f, pathEffect = dashed())
             drawLine(colors.bull, Offset(left, c.y), Offset(rightEdge, c.y), strokeWidth = 1f, pathEffect = dashed())
-            val reward = abs(c.y - a.y)
-            val risk = abs(b.y - a.y).coerceAtLeast(1f)
-            drawLabel("${if (longSide) "LONG" else "SHORT"} R:R ${fixed((reward / risk).toDouble(), 2)}", left + 4f * density, a.y - 4f * density, colors.textPrimary, CHART_TEXT_SP * density * textScale)
+            val ratio = DrawingMath.positionRiskReward(obj.tool, obj.anchors[0].price, obj.anchors[1].price, obj.anchors[2].price)?.riskRewardRatio ?: 0.0
+            drawLabel("${if (longSide) "LONG" else "SHORT"} R:R ${fixed(ratio, 2)}", left + 4f * density, a.y - 4f * density, colors.textPrimary, CHART_TEXT_SP * density * textScale)
             label(obj.label, Offset(left, min(riskRectTop, rewardRectTop)))
         }
-        DrawingTool.MEASUREMENT -> if (a != null && b != null) {
-            drawLine(color, a, b, strokeWidth = stroke, pathEffect = dashed())
+        DrawingTool.MEASUREMENT -> if (a != null && b != null && inView(a, b)) {
+            line(a, b, effect = dashed())
             val delta = obj.anchors[1].price - obj.anchors[0].price
             val pct = if (obj.anchors[0].price != 0.0) delta / obj.anchors[0].price * 100.0 else 0.0
             val bars = (obj.anchors[1].timeMs - obj.anchors[0].timeMs) / 3_600_000L

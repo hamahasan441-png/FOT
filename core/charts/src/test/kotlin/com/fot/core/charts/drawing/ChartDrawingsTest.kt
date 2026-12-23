@@ -186,6 +186,30 @@ class ChartDrawingsTest {
     }
 
     @Test
+    fun aReplayKnowsOnlyWhatWasDrawnByThenOrEndsByThen() {
+        val hour = 3_600_000L
+        // A drawing of an earlier version of the app does not say what it is taken from: its last bar counts.
+        val line = DrawingObject("a", DrawingTool.TRENDLINE, listOf(DrawingAnchor(20 * hour, 2.0), DrawingAnchor(10 * hour, 1.0)))
+        assertTrue("both bars had ended", line.knownAt(21 * hour, hour))
+        assertFalse("its last bar had not ended", line.knownAt(20 * hour, hour))
+        assertFalse("drawn on daily bars, one hour of the day says nothing about its high", line.copy(seenUntilMs = 44 * hour).knownAt(21 * hour, hour))
+        val plan = line.copy(seenUntilMs = 11 * hour)
+        assertTrue("a plan of that time shows the future it expected", plan.knownAt(15 * hour, hour))
+        assertFalse("before it was drawn nobody knew it", plan.knownAt(10 * hour, hour))
+
+        val e = editor()
+        val drawn = e.add(DrawingTool.HORIZONTAL_LINE, listOf(DrawingAnchor(hour, 1.0)), seenUntilMs = 5 * hour)!!
+        assertEquals(5 * hour, drawn.seenUntilMs)
+        assertTrue(e.moveAnchor(drawn.id, 0, DrawingAnchor(9 * hour, 1.0)) { it.last().timeMs + hour })
+        assertEquals("moved later, with what was known then", 10 * hour, e.state.objects.single().seenUntilMs)
+        assertTrue(e.move(drawn.id, hour, 0.5) { it.last().timeMs + hour })
+        assertEquals(11 * hour, e.state.objects.single().seenUntilMs)
+        assertTrue(e.undo())
+        assertEquals(10 * hour, e.state.objects.single().seenUntilMs)
+        assertTrue("a label changes nothing about it", e.setLabel(drawn.id, "x") && e.state.objects.single().seenUntilMs == 10 * hour)
+    }
+
+    @Test
     fun fileStorePersistsExportsImportsAndRejectsInvalidData() {
         val dir = Files.createTempDirectory("fot-drawings").toFile()
         val file = File(dir, "drawings.json")

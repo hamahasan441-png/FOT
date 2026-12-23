@@ -238,6 +238,21 @@ data class BidAsk(val bid: Double, val ask: Double, val sourceLabel: String, val
 data class ChartPlot(val left: Float, val top: Float, val right: Float, val bottom: Float) {
     val width: Float get() = (right - left).coerceAtLeast(1f)
     val height: Float get() = (bottom - top).coerceAtLeast(1f)
+
+    /** The part of the line from (x0, y0) to (x1, y1) inside the plot as x0, y0, x1, y1, or null when no part of it is. */
+    fun clip(x0: Float, y0: Float, x1: Float, y1: Float): FloatArray? {
+        val dx = x1.toDouble() - x0
+        val dy = y1.toDouble() - y0
+        var from = 0.0
+        var to = 1.0
+        for ((step, room) in arrayOf(-dx to x0.toDouble() - left, dx to right.toDouble() - x0, -dy to y0.toDouble() - top, dy to bottom.toDouble() - y0)) {
+            if (step == 0.0) { if (room < 0) return null else continue }
+            val at = room / step
+            if (step < 0) from = max(from, at) else to = min(to, at)
+        }
+        if (!(from <= to)) return null
+        return floatArrayOf((x0 + from * dx).toFloat(), (y0 + from * dy).toFloat(), (x0 + to * dx).toFloat(), (y0 + to * dy).toFloat())
+    }
 }
 
 /**
@@ -252,19 +267,25 @@ class ChartGeometry(
     val priceHigh: Double,
     val barWidth: Float,
     val priceScale: PriceScale = PriceScale.LINEAR,
+    /** The whole series that [candles] is a part of. */
+    val series: List<Candle> = candles,
 ) {
     private val logLow = if (priceLow > 0.0) log10(priceLow) else Double.NaN
     private val logHigh = if (priceHigh > 0.0) log10(priceHigh) else Double.NaN
     private val useLog = priceScale == PriceScale.LOG && priceLow > 0.0 && priceHigh > priceLow && logLow.isFinite() && logHigh.isFinite()
 
+    /** A price outside the visible ones is outside the plot. On its edge it would look like a visible price. */
     fun yForPrice(price: Double): Float {
         val fraction = when {
             useLog && price > 0.0 -> (log10(price) - logLow) / (logHigh - logLow)
             priceHigh > priceLow -> (price - priceLow) / (priceHigh - priceLow)
             else -> 0.5
-        }.coerceIn(0.0, 1.0)
+        }.coerceIn(-MAX_HEIGHTS, MAX_HEIGHTS)
         return plot.bottom - (fraction * plot.height).toFloat()
     }
+
+    /** True when a zone between two prices reaches into the plot. */
+    fun showsPrices(a: Double, b: Double): Boolean = max(a, b) >= priceLow && min(a, b) <= priceHigh
 
     fun priceForY(y: Float): Double {
         val fraction = (1.0 - ((y - plot.top) / plot.height)).coerceIn(0.0, 1.0)
@@ -285,10 +306,12 @@ class ChartGeometry(
         return xForVisible(rel)
     }
 
+    /** The bar at [x], or null outside the plot and in the empty places after the last bar. */
     fun visibleIndexAtX(x: Float): Int? {
         if (candles.isEmpty() || x < plot.left || x > plot.right) return null
-        val rel = ((x - plot.left) / barWidth).toInt().coerceIn(0, candles.size - 1)
-        return rel
+        val rel = ((x - plot.left) / barWidth).toInt()
+        // The right edge itself still belongs to the last place.
+        return if (rel < candles.size) rel else (candles.size - 1).takeIf { x <= xForRelative(candles.size - 0.5f) }
     }
 
     fun absoluteIndexAtX(x: Float): Int? = visibleIndexAtX(x)?.let { firstIndex + it }
@@ -296,12 +319,18 @@ class ChartGeometry(
     fun candleAt(index: Int): Candle? = candles.getOrNull(index - firstIndex)
 
     companion object {
+        private const val MAX_HEIGHTS = 1_000.0
+        /** Prices of drawings after the last bar widen the scale by at most this many heights of the bars on each side. */
+        private const val MAX_WIDER = 3.0
+
+        /** [ahead] are prices that a drawing shows after the last bar. They count when these places are in view. */
         fun build(
             candles: List<Candle>,
             viewport: ChartViewport,
             plot: ChartPlot,
             priceScale: PriceScale = PriceScale.LINEAR,
             paddingFraction: Double = 0.05,
+            ahead: List<Double> = emptyList(),
         ): ChartGeometry? {
             if (candles.isEmpty()) return null
             val clamped = viewport.clamp(candles.size)
@@ -314,6 +343,12 @@ class ChartGeometry(
                 if (c.high > hi) hi = c.high
             }
             if (!lo.isFinite() || !hi.isFinite()) return null
+            if (clamped.space > 0 && ahead.isNotEmpty() && hi > lo) {
+                val wider = (hi - lo) * MAX_WIDER
+                val (low, high) = lo to hi
+                lo = min(low, max(ahead.min(), low - wider))
+                hi = max(high, min(ahead.max(), high + wider))
+            }
             if (hi <= lo) {
                 val pad = if (lo == 0.0) 1.0 else abs(lo) * 0.002
                 lo -= pad
@@ -324,8 +359,8 @@ class ChartGeometry(
                 hi += pad
             }
             if (priceScale == PriceScale.LOG && lo <= 0.0) lo = max(hi * 0.0001, 1e-9)
-            val barWidth = plot.width / clamped.visibleCount.toFloat()
-            return ChartGeometry(plot, visible, clamped.firstVisibleIndex, lo, hi, barWidth, priceScale)
+            val barWidth = plot.width / clamped.places.toFloat()
+            return ChartGeometry(plot, visible, clamped.firstVisibleIndex, lo, hi, barWidth, priceScale, candles)
         }
     }
 }
@@ -333,29 +368,38 @@ class ChartGeometry(
 /**
  * Converts drawing anchors (absolute time in UTC ms + price) to screen pixels and back.
  * Drawings therefore stay anchored to the same time/price when zooming, scrolling or changing
- * the visible history. Time is extrapolated linearly beyond the visible bars using the bar interval.
+ * the visible history. Time is extrapolated linearly beyond the series using the bar interval.
  */
 class ChartTimePriceMapper(
     private val geometry: ChartGeometry,
     private val barIntervalMs: Long,
 ) {
-    /** The drawn bars; the first one is at [ChartGeometry.firstIndex]. */
-    private val candles: List<Candle> = geometry.candles
+    /** The whole series, so a line that begins before the view keeps its slope. */
+    private val candles: List<Candle> = geometry.series
+    /** Place of the first drawn bar in [candles]. */
+    private val first = if (geometry.series === geometry.candles) 0 else geometry.firstIndex
 
     fun xForTime(timeMs: Long): Float =
-        if (candles.isEmpty() || barIntervalMs <= 0L) geometry.plot.left else geometry.xForRelative(barsAfterFirst(timeMs).toFloat())
+        if (candles.isEmpty() || barIntervalMs <= 0L) geometry.plot.left else geometry.xForRelative((place(timeMs) - first).toFloat())
 
     fun xForAnchor(anchorTimeMs: Long): Float = xForTime(anchorTimeMs)
 
     fun timeForX(x: Float): Long {
         if (candles.isEmpty() || barIntervalMs <= 0L) return 0L
-        val rel = (x - geometry.plot.left) / geometry.barWidth - 0.5
-        val bar = kotlin.math.floor(rel).toInt().coerceIn(0, candles.lastIndex)
-        return candles[bar].openTimeEpochMs + ((rel - bar) * barIntervalMs).toLong()
+        val place = first + (x - geometry.plot.left) / geometry.barWidth - 0.5
+        val bar = kotlin.math.floor(place).toInt().coerceIn(0, candles.lastIndex)
+        return candles[bar].openTimeEpochMs + ((place - bar) * barIntervalMs).toLong()
+    }
+
+    /** The open time of the bar at [x]; after the last bar that of the bar that would be there. */
+    fun barTimeForX(x: Float): Long {
+        if (candles.isEmpty() || barIntervalMs <= 0L) return 0L
+        val place = first + Math.round((x - geometry.plot.left) / geometry.barWidth - 0.5f)
+        return candles.getOrNull(place)?.openTimeEpochMs ?: if (place < 0) candles.first().openTimeEpochMs else candles.last().openTimeEpochMs + (place - candles.lastIndex) * barIntervalMs
     }
 
     /** The place of [timeMs] in bars. A market that closes has fewer bars than its clock time allows, so bars are counted, not hours. */
-    private fun barsAfterFirst(timeMs: Long): Double {
+    private fun place(timeMs: Long): Double {
         val found = candles.binarySearchBy(timeMs) { it.openTimeEpochMs }
         val bar = (if (found >= 0) found else -found - 2).coerceIn(0, candles.lastIndex)
         val rest = (timeMs - candles[bar].openTimeEpochMs).toDouble() / barIntervalMs
@@ -374,36 +418,49 @@ object ChartInteraction {
     /** V5 C03: zoom-out limit when a level-of-detail pyramid is available for the dataset. */
     const val MAX_LOD_VISIBLE_BARS = 5_000_000
     const val DEFAULT_VISIBLE_BARS = 90
+    /** A drawing can reach this many bars beyond the last one. */
+    const val MAX_AHEAD = 200
 
-    fun initialViewport(total: Int, visibleBars: Int = DEFAULT_VISIBLE_BARS, rightOffsetBars: Int = 0): ChartViewport {
+    /** The newest bars, then [ahead] empty places. */
+    fun initialViewport(total: Int, visibleBars: Int = DEFAULT_VISIBLE_BARS, ahead: Int = 0): ChartViewport {
         if (total <= 0) return ChartViewport(0, 0)
-        val count = visibleBars.coerceIn(MIN_VISIBLE_BARS, MAX_VISIBLE_BARS).coerceAtMost(total)
-        val right = rightOffsetBars.coerceAtLeast(0)
-        val first = (total - count - right).coerceAtLeast(0)
-        return ChartViewport(first, count)
+        val space = ahead.coerceIn(0, MAX_AHEAD)
+        // A long space makes the bars narrower. It does not push them out of the view.
+        val places = visibleBars.coerceIn(MIN_VISIBLE_BARS, MAX_VISIBLE_BARS).let { max(it, it / 2 + space) }
+        return ChartViewport(total + space - places, places - space, space).clamp(total)
     }
 
-    fun pan(viewport: ChartViewport, total: Int, deltaBars: Int): ChartViewport {
-        if (total <= 0) return ChartViewport(0, 0)
-        val clamped = viewport.clamp(total)
-        return ChartViewport(clamped.firstVisibleIndex + deltaBars, clamped.visibleCount).clamp(total)
+    /** Keeps the last bar in view while the series grows to [total] bars and its empty places change from [aheadBefore] to [ahead]. */
+    fun keepEnd(viewport: ChartViewport, total: Int, aheadBefore: Int, ahead: Int): ChartViewport {
+        // A drawing that now reaches further is shown to its end. Else the empty places stay as the owner left them.
+        val grows = ahead > aheadBefore
+        val places = if (grows) max(viewport.places, viewport.places / 2 + ahead) else viewport.places
+        val space = if (grows) ahead else min(viewport.space, ahead)
+        return ChartViewport(total + space - places, places - space, space).clamp(total, ahead)
     }
 
-    /** factor > 1 shows more bars (zoom out); factor < 1 shows fewer bars (zoom in). */
-    fun zoom(viewport: ChartViewport, total: Int, factor: Double, anchorIndex: Int? = null, maxVisibleBars: Int = MAX_VISIBLE_BARS): ChartViewport {
+    fun pan(viewport: ChartViewport, total: Int, deltaBars: Int, ahead: Int = viewport.space): ChartViewport {
         if (total <= 0) return ChartViewport(0, 0)
-        val clamped = viewport.clamp(total)
+        val clamped = viewport.clamp(total, ahead)
+        return clamped.copy(firstVisibleIndex = clamped.firstVisibleIndex + deltaBars).clamp(total, ahead)
+    }
+
+    /** factor > 1 shows more bars (zoom out); factor < 1 shows fewer bars (zoom in). Without an anchor the last bar stays in view when it is, else the middle. */
+    fun zoom(viewport: ChartViewport, total: Int, factor: Double, anchorIndex: Int? = null, maxVisibleBars: Int = MAX_VISIBLE_BARS, ahead: Int = viewport.space): ChartViewport {
+        if (total <= 0) return ChartViewport(0, 0)
+        val clamped = viewport.clamp(total, ahead)
         // V5 C03: callers pass MAX_LOD_VISIBLE_BARS only when a LOD pyramid exists; otherwise the exact-bar cap applies.
         val cap = maxVisibleBars.coerceIn(MAX_VISIBLE_BARS, MAX_LOD_VISIBLE_BARS)
-        val target = (clamped.visibleCount * factor).toInt().coerceIn(MIN_VISIBLE_BARS, cap).coerceAtMost(total)
-        val anchor = (anchorIndex ?: (clamped.firstVisibleIndex + target / 2)).coerceIn(0, total - 1)
-        val anchorOffset = if (clamped.visibleCount > 0) {
-            (anchor - clamped.firstVisibleIndex).toDouble() / clamped.visibleCount
-        } else {
-            0.5
+        val target = (clamped.places * factor).toInt().coerceIn(MIN_VISIBLE_BARS, cap).coerceAtMost(total + ahead)
+        val atEnd = clamped.firstVisibleIndex + clamped.visibleCount >= total
+        if (anchorIndex == null && atEnd) {
+            // The empty places take at most half of the view, and they come back when there is room again.
+            val space = min(if (clamped.space >= clamped.places / 2) ahead else clamped.space, target / 2)
+            return ChartViewport(total + space - target, target - space, space).clamp(total, ahead)
         }
-        val first = (anchor - (anchorOffset * target).toInt()).coerceIn(0, max(0, total - target))
-        return ChartViewport(first, target).clamp(total)
+        val anchor = (anchorIndex ?: (clamped.firstVisibleIndex + clamped.places / 2)).coerceIn(0, total - 1)
+        val first = anchor - ((anchor - clamped.firstVisibleIndex).toDouble() / clamped.places * target).toInt()
+        return ChartViewport(first, target).clamp(total, ahead)
     }
 
     /** How many of [candles], each [barMs] long, had ended at [asOfMs]. */

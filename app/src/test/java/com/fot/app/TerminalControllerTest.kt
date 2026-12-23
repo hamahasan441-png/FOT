@@ -10,6 +10,7 @@ import com.fot.core.charts.template.ChartLayers
 import com.fot.core.charts.template.TemplateOutcome
 import com.fot.core.fixtures.SyntheticFixtures
 import com.fot.core.intelligence.AiLayer
+import com.fot.core.marketdata.MarketDataService
 import com.fot.core.model.Timeframe
 import com.fot.core.strategy.backtest.BacktestStatus
 import com.fot.feature.workspace.terminal.TerminalController
@@ -376,6 +377,88 @@ class TerminalControllerTest {
         c.setLayout(ChartPaneLayout.TWO_HORIZONTAL)
         assertEquals(2, c.state.panes.size)
         assertTrue(c.state.activePaneIndex in c.state.panes.indices)
+    }
+
+    @Test
+    fun theNewestBarIsInViewAndAReplayKeepsTheZoom() {
+        val c = controller()
+        fun bars() = c.candlesFor(0)
+        fun view() = c.viewportFor(0, c.state.activePane(), bars().size)
+        fun atEnd() = view().let { it.firstVisibleIndex + it.visibleCount == bars().size }
+        val all = bars()
+        val wide = c.state.visibleBars
+        assertEquals(wide, view().places)
+        assertEquals(4, view().space)
+        assertTrue("the chart opens with its newest bar", atEnd())
+
+        c.zoomViewport(0, c.state.activePane(), all.size, 0.5)
+        assertEquals(wide / 2, view().places)
+        c.toggleReplay()
+        repeat(3) { c.stepReplay(-1) }
+        assertEquals(wide / 2, view().places)
+        assertTrue(atEnd())
+        // So early there are fewer bars than the view can hold. The zoom is not lost by that.
+        assertNull(c.replayAt(MarketDataService.formatUtc(all[4].openTimeEpochMs + c.barMs())))
+        assertEquals(5 to 4, view().visibleCount to view().space)
+        c.stepReplay(30)
+        assertEquals(35, view().visibleCount)
+        c.exitReplay()
+        assertEquals(wide / 2, view().places)
+        assertTrue(atEnd())
+        // A step of the replay leaves the past that the owner looked at.
+        c.panViewport(0, c.state.activePane(), all.size, -100)
+        assertFalse(atEnd())
+        c.toggleReplay()
+        assertTrue(atEnd() && view().places == wide / 2 && view().space == 4)
+        // Another timeframe is another picture, and the first one is still as it was left.
+        c.updateActivePane(timeframeLabel = Timeframe.D1.label)
+        assertEquals(minOf(wide, bars().size + 4), view().places)
+    }
+
+    @Test
+    fun aDrawingAfterTheLastBarHasRoomAndAReplayShowsOnlyWhatWasKnown() {
+        val c = controller()
+        val bars = c.candlesFor(0)
+        val step = c.barMs()
+        fun view() = c.candlesFor(0).size.let { c.viewportFor(0, c.state.activePane(), it) }
+        fun replay(bar: Int) = assertNull(c.replayAt(MarketDataService.formatUtc(bars[bar].openTimeEpochMs + step)))
+        fun at(bar: Int) = DrawingAnchor(if (bar < bars.size) bars[bar].openTimeEpochMs else bars.last().openTimeEpochMs + (bar - bars.lastIndex) * step, bars[bar.coerceAtMost(bars.lastIndex)].close)
+        fun shown() = c.drawingObjects(0).map { it.id }
+
+        val past = c.addDrawing(0, DrawingTool.TRENDLINE, listOf(at(20), at(60)))!!.id
+        assertEquals("a drawing in the past needs no room", 4, view().space)
+        val plan = c.addDrawing(0, DrawingTool.TRENDLINE, listOf(at(bars.lastIndex), at(bars.lastIndex + 30)))!!.id
+        assertEquals(34, view().space)
+        assertEquals("the bars stay in view", bars.size, view().firstVisibleIndex + view().visibleCount)
+        assertEquals(c.state.visibleBars, view().places)
+
+        replay(100)
+        assertEquals("it was drawn with later bars", listOf(past), shown())
+        assertTrue(c.replayLabel(), c.replayLabel().endsWith("1 later drawing hidden"))
+        assertEquals(4, view().space)
+        val then = c.addDrawing(0, DrawingTool.TRENDLINE, listOf(at(100), at(115)))!!.id
+        assertEquals("a plan of that time shows its future", listOf(past, then), shown())
+        assertEquals(19, view().space)
+        c.stepReplay(5)
+        assertEquals(listOf(past, then), shown())
+        assertEquals("five of its bars have come", 14, view().space)
+        replay(99)
+        assertEquals(listOf(past), shown())
+        replay(40)
+        assertTrue(shown().isEmpty())
+        // Moved after the replay, with what is known now.
+        c.exitReplay()
+        assertEquals(listOf(past, plan, then), shown())
+        c.selectDrawing(0, then)
+        assertTrue(c.nudgeSelectedAnchor(0, 1, 5, 0))
+        replay(110)
+        assertEquals(listOf(past), shown())
+        replay(120)
+        assertEquals(listOf(past, then), shown())
+        // Without the layer nothing needs the room.
+        c.exitReplay()
+        c.toggleLayer(ChartLayers.DRAWINGS)
+        assertEquals(4, view().space)
     }
 
     @Test

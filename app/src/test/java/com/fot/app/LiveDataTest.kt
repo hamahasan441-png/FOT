@@ -123,6 +123,34 @@ class LiveDataTest {
     }
 
     @Test
+    fun newBarsKeepTheZoomAndThePlaceOfTheOwner() {
+        val t = terminal(temp.newFolder())
+        t.updateLiveSettings(on)
+        t.updateActivePane(instrumentId = "BTCUSDT", timeframeLabel = "1H")
+        fun bars() = t.candlesFor(0)
+        fun view() = t.viewportFor(0, t.state.activePane(), bars().size)
+        assertEquals("nothing has come yet", 0, view().visibleCount)
+        t.receive()
+        assertEquals(t.state.visibleBars, view().places)
+        assertEquals(bars().size, view().firstVisibleIndex + view().visibleCount)
+
+        t.zoomViewport(0, t.state.activePane(), bars().size, 0.5)
+        val newest = bars().last().openTimeEpochMs
+        now += hour
+        t.receive()
+        assertEquals("one bar has come and the oldest one has gone", newest + hour, bars().last().openTimeEpochMs)
+        assertEquals(t.state.visibleBars / 2, view().places)
+        assertEquals("the newest bar is in view", bars().size, view().firstVisibleIndex + view().visibleCount)
+
+        t.panViewport(0, t.state.activePane(), bars().size, -100)
+        val first = bars()[view().firstVisibleIndex].openTimeEpochMs
+        now += 2 * hour
+        t.receive()
+        assertEquals("the owner looks at the same time as before", first, bars()[view().firstVisibleIndex].openTimeEpochMs)
+        assertEquals(t.state.visibleBars / 2, view().places)
+    }
+
+    @Test
     fun realBarsReachTheChartAndTheResearchRolesWithTheClockOfTheExchange() {
         val dir = temp.newFolder()
         val t = terminal(dir)
