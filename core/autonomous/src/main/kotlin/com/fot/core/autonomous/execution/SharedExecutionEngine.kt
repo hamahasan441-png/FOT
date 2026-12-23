@@ -1,5 +1,6 @@
 package com.fot.core.autonomous.execution
 
+import com.fot.core.common.format.PriceFormatter
 import com.fot.core.indicators.IndicatorInput
 import com.fot.core.indicators.IndicatorRegistry
 import com.fot.core.model.Candle
@@ -476,7 +477,7 @@ class SharedExecutionEngine(
                     } else {
                         if (bar.open >= pos.stop) bar.open else pos.stop
                     }
-                    closed = closeQuantity(pos, i, rawExit, "STOP_LOSS", 1.0, limitedByVolume = true, detail = "Stop ${"%.5f".format(Locale.ROOT, pos.stop)} hit; intrabar order is OHLC-ambiguous when both stop and target are touched.")
+                    closed = closeQuantity(pos, i, rawExit, "STOP_LOSS", 1.0, limitedByVolume = true, detail = "Stop ${PriceFormatter.text(pos.stop)} hit; intrabar order is OHLC-ambiguous when both stop and target are touched.")
                     if (!closed) pendingAfterBar = PendingExitOrder("STOP_LOSS", i + 1)
                 } else if (targetHit) {
                     val rawExit = if (pos.direction == Direction.LONG) {
@@ -484,7 +485,7 @@ class SharedExecutionEngine(
                     } else {
                         if (bar.open <= pos.target) bar.open else pos.target
                     }
-                    closed = closeQuantity(pos, i, rawExit, "TAKE_PROFIT", 1.0, limitedByVolume = true, detail = "Target ${"%.5f".format(Locale.ROOT, pos.target)} reached.")
+                    closed = closeQuantity(pos, i, rawExit, "TAKE_PROFIT", 1.0, limitedByVolume = true, detail = "Target ${PriceFormatter.text(pos.target)} reached.")
                     if (!closed) pendingAfterBar = PendingExitOrder("TAKE_PROFIT", i + 1)
                 }
 

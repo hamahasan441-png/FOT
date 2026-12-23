@@ -70,6 +70,23 @@ such a mission (49 of 549), so another file format could save about a second at 
 | Generated strategies | Data of a typed language that FOT evaluates. There is no script engine, no loaded class and no process start |
 | Permissions | INTERNET is the only one that FOT asks for |
 
+## Very cheap markets
+
+147 of the 1,389 symbols that trade on Binance Spot have a price step below 0.00001. `PriceScaleTest` moves the same candles to a millionth of their price and compares the results.
+
+| Compared | Result |
+|---|---|
+| Structure marks, observations, answers of the roles, visits of levels | the same |
+| Trades of a backtest with four strategies, trades on paper | the same |
+| Profiles, order flow, big trades, decisions of the replay | the same |
+| All indicators | the same, or moved with the price |
+| 294 factors that read one instrument | 283 give the same order of the bars, 11 do not |
+
+- The 11 factors compare a price with a fixed amount, or add a price to a number without a unit. Their authors wrote them for shares. The formulas stay as published, and a study judges them on the prices of the market itself. The test lists them, so a new one is noticed. Factors that rank several instruments were not part of this comparison.
+- `alpha101_054` and `gtja191_171` divided by the fifth power of a price. For a cheap coin nothing was left of that number. They now use the fifth power of open/close, which is the same formula.
+- Texts showed 0.00000712 as 0.00001. `PriceFormatter.text` keeps five decimals and at least five digits that count. Panels, observations, structure marks, exits and failure reports use it.
+- The records of research runs on other markets did not change, so `ResearchProtocol.ENGINE` stays 3.
+
 ## Not done
 
 - Nothing was measured on a phone. Heat, battery use and frame times need a real device.

@@ -16,6 +16,7 @@ import com.fot.core.autonomous.execution.SharedStrategyEvaluator
 import com.fot.core.autonomous.execution.SimulatedTrade
 import com.fot.core.autonomous.execution.StrategySignal
 import com.fot.core.autonomous.storage.JsonFileStore
+import com.fot.core.common.format.PriceFormatter
 import com.fot.core.indicators.IndicatorInput
 import com.fot.core.indicators.IndicatorRegistry
 import com.fot.core.model.Candle
@@ -1758,7 +1759,7 @@ class PaperTradingEngine(
     @Synchronized
     fun equityCurveSnapshot(): List<PaperEquityPoint> = equityCurve.toList()
 
-    private fun fmt(v: Double?): String = v?.let { if (it.isNaN() || it.isInfinite()) "n/a" else "%.5f".format(Locale.ROOT, it) } ?: "n/a"
+    private fun fmt(v: Double?): String = v?.let { if (it.isNaN() || it.isInfinite()) "n/a" else PriceFormatter.text(it) } ?: "n/a"
 
     companion object {
         const val LOCAL_ACCOUNT_ID = "local-paper"

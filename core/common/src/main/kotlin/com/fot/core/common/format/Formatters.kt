@@ -69,6 +69,29 @@ object PriceFormatter {
         return scaled.toPlainString().let { if (it.startsWith("-") && scaled.signum() == 0) it.substring(1) else it }
     }
 
+    /**
+     * A price in a sentence, where the step of the instrument is not at hand: five decimals, and at least
+     * [TEXT_DIGITS] digits that count for a price below 0.1. With five decimals alone a coin at 0.00000712
+     * would read 0.00001.
+     */
+    fun text(price: Double?): String = when {
+        MissingValue.isInvalid(price) -> MissingValue.DASH
+        price == 0.0 || abs(price!!) >= 0.1 -> String.format(Locale.ROOT, "%.5f", price)
+        else -> text(BigDecimal.valueOf(price))
+    }
+
+    fun text(price: BigDecimal?): String {
+        if (price == null) return MissingValue.DASH
+        // The power of ten of the first digit is precision - scale - 1.
+        val decimals = if (price.signum() == 0) TEXT_DECIMALS else (TEXT_DIGITS - price.precision() + price.scale()).coerceIn(TEXT_DECIMALS, MAX_TEXT_DECIMALS)
+        val short = price.setScale(decimals, RoundingMode.HALF_UP).stripTrailingZeros()
+        return if (short.scale() < TEXT_DECIMALS) short.setScale(TEXT_DECIMALS).toPlainString() else short.toPlainString()
+    }
+
+    private const val TEXT_DECIMALS = 5
+    private const val TEXT_DIGITS = 5
+    private const val MAX_TEXT_DECIMALS = 14
+
     private fun decimalFormat(decimals: Int, locale: Locale): DecimalFormat =
         DecimalFormat(if (decimals == 0) "#,##0" else "#,##0." + "0".repeat(decimals), DecimalFormatSymbols.getInstance(locale)).apply {
             roundingMode = RoundingMode.HALF_UP

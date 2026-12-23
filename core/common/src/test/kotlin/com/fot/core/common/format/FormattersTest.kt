@@ -51,6 +51,21 @@ class FormattersTest {
     }
 
     @Test
+    fun `a price in a sentence keeps the digits that count`() {
+        val cases = listOf(
+            1.08527 to "1.08527", 4512.3 to "4512.30000", 0.12345678 to "0.12346", 0.0 to "0.00000", -0.0042 to "-0.00420", 0.00012 to "0.00012",
+            0.00000712 to "0.00000712", 0.0000071251234 to "0.0000071251", 0.00012345 to "0.00012345", 0.0712349 to "0.071235", 3.21e-8 to "0.0000000321",
+            0.099999999 to "0.10000", 1e-20 to "0.00000", Double.NaN to MissingValue.DASH,
+        )
+        for ((price, expected) in cases) {
+            assertEquals(expected, PriceFormatter.text(price))
+            if (price.isFinite()) assertEquals("exact $expected", expected, PriceFormatter.text(java.math.BigDecimal.valueOf(price)))
+        }
+        assertEquals(MissingValue.DASH, PriceFormatter.text(null as Double?))
+        assertEquals(MissingValue.DASH, PriceFormatter.text(null as java.math.BigDecimal?))
+    }
+
+    @Test
     fun quantitiesPercentRatiosDurations() {
         val q = listOf(
             Triple(12.0, false, "12"), Triple(12.345, false, "12.35"), Triple(1_250_000.0, true, "1.25M"),

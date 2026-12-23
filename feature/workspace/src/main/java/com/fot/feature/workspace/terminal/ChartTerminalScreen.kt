@@ -1,5 +1,6 @@
 package com.fot.feature.workspace.terminal
 
+import com.fot.core.common.format.PriceFormatter
 import com.fot.core.designsystem.components.FotVerticalDivider
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -165,7 +166,7 @@ fun ChartTerminalScreen(
                     val quote = snapshot.quote
                     HeaderFact(
                         "Spread",
-                        if (quote != null) String.format(java.util.Locale.US, "%.5f", quote.ask - quote.bid) else "n/a — feed has no bid/ask",
+                        if (quote != null) PriceFormatter.text(quote.ask - quote.bid) else "n/a — feed has no bid/ask",
                         modifier = Modifier.testTag("terminal_spread"),
                     )
                     HeaderFact("Session", sessionLabel(snapshot.asOfLabel, snapshot.isSynthetic), modifier = Modifier.testTag("terminal_session"))

@@ -18,6 +18,16 @@ class TradeAmountsTest {
     }
 
     @Test
+    fun aPriceKeepsTheDigitsThatCount() {
+        assertEquals("0.00000712", fmtBd(BigDecimal("0.00000712")))
+        assertEquals("0.00012", fmtBd(BigDecimal("0.00012")))
+        assertEquals("1.08527", fmtBd(BigDecimal("1.085274")))
+        assertEquals("65.12", fmtBd(BigDecimal("65.123")))
+        assertEquals("4512.3", fmtBd(BigDecimal("4512.34")))
+        assertEquals("0.00000", fmtBd(BigDecimal.ZERO))
+    }
+
+    @Test
     fun theLadderShowsTheRowsAroundTheMostTradedPriceFromHighToLow() {
         val zero = BigDecimal.ZERO
         fun levels(count: Int, poc: Int) = (0 until count).map { i ->

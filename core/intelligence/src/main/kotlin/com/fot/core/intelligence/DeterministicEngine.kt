@@ -1,5 +1,6 @@
 package com.fot.core.intelligence
 
+import com.fot.core.common.format.PriceFormatter
 import com.fot.core.indicators.IndicatorInput
 import com.fot.core.indicators.IndicatorRegistry
 import com.fot.core.model.Candle
@@ -1393,7 +1394,7 @@ class DeterministicIntelligenceEngine : MarketIntelligencePort {
             magnitude >= 1000.0 -> 2
             magnitude >= 10.0 -> 3
             magnitude >= 1.0 -> 4
-            else -> 5
+            else -> return PriceFormatter.text(value)
         }
         return String.format(Locale.US, "%.${decimals}f", value)
     }

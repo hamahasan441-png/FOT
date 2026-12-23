@@ -36,15 +36,13 @@ internal fun fmtNum(value: Double?, digits: Int = 2, suffix: String = ""): Strin
 internal fun fmtBd(value: BigDecimal?, digits: Int = 2): String {
     if (value == null) return MissingValue.DASH
     // Price-like values (FX/metals) keep instrument-scale precision; volumes keep the requested scale.
-    val adapted = if (digits == 2) {
-        val abs = value.abs()
-        when {
-            abs < BigDecimal("10") -> 5
-            abs < BigDecimal("1000") -> 2
-            else -> 1
-        }
-    } else digits.coerceAtLeast(0)
-    return PriceFormatter.format(value, adapted)
+    val abs = value.abs()
+    return when {
+        digits != 2 -> PriceFormatter.format(value, digits.coerceAtLeast(0))
+        abs < BigDecimal("10") -> PriceFormatter.text(value)
+        abs < BigDecimal("1000") -> PriceFormatter.format(value, 2)
+        else -> PriceFormatter.format(value, 1)
+    }
 }
 
 /** V5 D04: record-mode time (`2026-12-17 21:04 UTC`, `06 §7`); was `17 Dec 21:04:07 UTC` without a year. */

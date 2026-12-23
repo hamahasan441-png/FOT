@@ -1,5 +1,6 @@
 package com.fot.feature.workspace.terminal
 
+import com.fot.core.common.format.PriceFormatter
 import com.fot.core.designsystem.components.FotText
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -382,9 +383,9 @@ private fun SmcPanel(controller: TerminalController) {
                     tone = if (ev.direction.name == "LONG") FotTone.BULL else FotTone.BEAR,
                 )
             }
-            Text("TF note: ${ev.timeframeNote} · bars ${ev.fromIndex + 1}–${ev.toIndex + 1} · zone ${"%.5f".format(Locale.US, ev.zone.low)}–${"%.5f".format(Locale.US, ev.zone.high)}", color = colors.textSecondary, style = FotTheme.tokens.type.caption)
+            Text("TF note: ${ev.timeframeNote} · bars ${ev.fromIndex + 1}–${ev.toIndex + 1} · zone ${PriceFormatter.text(ev.zone.low)}–${PriceFormatter.text(ev.zone.high)}", color = colors.textSecondary, style = FotTheme.tokens.type.caption)
             Text("Rule ${ev.ruleId}: ${ev.ruleText}", color = colors.textSecondary, style = FotTheme.tokens.type.caption, modifier = Modifier.padding(top = 2.dp))
-            Text("Confirmation: ${ev.status.label} · Invalidation: ${ev.invalidationPrice?.let { "%.5f".format(Locale.US, it) } ?: "rule-defined"}", color = colors.textMuted, style = FotTheme.tokens.type.caption)
+            Text("Confirmation: ${ev.status.label} · Invalidation: ${ev.invalidationPrice?.let { PriceFormatter.text(it) } ?: "rule-defined"}", color = colors.textMuted, style = FotTheme.tokens.type.caption)
             ev.evidence.take(3).forEach { line -> Text("• $line", color = colors.textMuted, style = FotTheme.tokens.type.caption) }
             if (ev.isHeuristic) Text("Heuristic detection · subjective: ${ev.subjective}", color = colors.warning, style = FotTheme.tokens.type.caption)
         }

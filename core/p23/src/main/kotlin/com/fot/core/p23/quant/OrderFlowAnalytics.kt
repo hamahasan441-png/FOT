@@ -1,5 +1,6 @@
 package com.fot.core.p23.quant
 
+import com.fot.core.common.format.PriceFormatter
 import java.math.BigDecimal
 import java.util.Locale
 
@@ -358,7 +359,7 @@ object OrderFlowAnalytics {
                 if (body >= config.displacementAtrMultiple * atr) {
                     displacements.add(
                         FlowHypothesis(bar.startMs, bar.endMs, if (bar.close > bar.open) "BULLISH_DISPLACEMENT" else "BEARISH_DISPLACEMENT", FlowHypothesisStatus.HYPOTHESIS,
-                            listOf("Bar body ${"%.5f".format(Locale.ROOT, body)} >= ${config.displacementAtrMultiple} x prior ATR(14) ${"%.5f".format(Locale.ROOT, atr)}.", "Deterministic candle-body proxy for displacement; not proof of institutional activity."),
+                            listOf("Bar body ${PriceFormatter.text(body)} >= ${config.displacementAtrMultiple} x prior ATR(14) ${PriceFormatter.text(atr)}.", "Deterministic candle-body proxy for displacement; not proof of institutional activity."),
                             listOf("News-driven gaps or thin liquidity can produce large bodies."), "Displacement observation (deterministic heuristic)."),
                     )
                 }

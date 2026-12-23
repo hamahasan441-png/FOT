@@ -1,5 +1,6 @@
 package com.fot.core.p23.quant
 
+import com.fot.core.common.format.PriceFormatter
 import com.fot.core.model.Candle
 import com.fot.core.model.Direction
 import com.fot.core.strategy.smc.ConfirmationStatus
@@ -8,7 +9,6 @@ import com.fot.core.strategy.smc.SmcEvidence
 import com.fot.core.strategy.smc.SmcKind
 import java.math.BigDecimal
 import java.math.RoundingMode
-import java.util.Locale
 
 // =====================================================================================
 // DOM / Order Book
@@ -651,7 +651,7 @@ object MarketStructureAdapter {
             StructureOverlayMarker(
                 index = e.toIndex, confirmedAtIndex = e.toIndex,
                 price = BigDecimal.valueOf(e.priceLevels.lastOrNull() ?: e.zone.high), kind = e.kind.name,
-                label = "${e.kind.name} ${if (e.direction == Direction.LONG) "bull" else "bear"} @ ${"%.5f".format(Locale.ROOT, e.priceLevels.lastOrNull() ?: e.zone.high)}",
+                label = "${e.kind.name} ${if (e.direction == Direction.LONG) "bull" else "bear"} @ ${PriceFormatter.text(e.priceLevels.lastOrNull() ?: e.zone.high)}",
                 direction = e.direction,
             )
         }

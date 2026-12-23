@@ -1,5 +1,6 @@
 package com.fot.feature.workspace.terminal
 
+import com.fot.core.common.format.PriceFormatter
 import com.fot.core.designsystem.components.FotText
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -80,9 +81,9 @@ internal fun AiPanel(controller: TerminalController) {
             }
             Text(scenario.thesis, color = colors.textSecondary, style = FotTheme.tokens.type.caption, modifier = Modifier.padding(top = 2.dp))
             Text("Supporting ${scenario.supportingEvidenceIds.size} · Contradicting ${scenario.contradictingEvidenceIds.size} · Directional confidence ${scenario.directionalConfidence?.let { "%.0f".format(Locale.US, it) } ?: "n/a"} · Setup quality ${scenario.setupQuality?.let { "%.0f".format(Locale.US, it) } ?: "n/a"}", color = colors.textMuted, style = FotTheme.tokens.type.caption)
-            scenario.entryZone?.let { zone -> Text("Entry zone ${"%.5f".format(Locale.US, zone.lower)}–${"%.5f".format(Locale.US, zone.upper)}", color = colors.textSecondary, style = FotTheme.tokens.type.caption) }
+            scenario.entryZone?.let { zone -> Text("Entry zone ${PriceFormatter.text(zone.lower)}–${PriceFormatter.text(zone.upper)}", color = colors.textSecondary, style = FotTheme.tokens.type.caption) }
             if (scenario.stopLoss != null || scenario.takeProfitZones.isNotEmpty()) {
-                Text("Stop ${scenario.stopLoss?.let { "%.5f".format(Locale.US, it) } ?: "n/a"} · Targets ${scenario.takeProfitZones.joinToString { "${"%.5f".format(Locale.US, it.lower)}–${"%.5f".format(Locale.US, it.upper)}" }.ifBlank { "none" }} · ${scenario.riskRewardNote}", color = colors.textSecondary, style = FotTheme.tokens.type.caption)
+                Text("Stop ${scenario.stopLoss?.let { PriceFormatter.text(it) } ?: "n/a"} · Targets ${scenario.takeProfitZones.joinToString { "${PriceFormatter.text(it.lower)}–${PriceFormatter.text(it.upper)}" }.ifBlank { "none" }} · ${scenario.riskRewardNote}", color = colors.textSecondary, style = FotTheme.tokens.type.caption)
             }
             Text("Invalidation: ${scenario.invalidation.description}", color = colors.textMuted, style = FotTheme.tokens.type.caption)
             if (scenario.triggerConditions.isNotEmpty()) {
@@ -110,7 +111,7 @@ internal fun AiPanel(controller: TerminalController) {
     analysis.evidence.take(12).forEach { ev ->
         Column(Modifier.fillMaxWidth().padding(vertical = 1.dp)) {
             Text("[${ev.kind.name}] ${ev.claim.take(150)}", color = colors.textSecondary, style = FotTheme.tokens.type.caption)
-            Text("${ev.roleId.name} · candles ${ev.candleIndices.take(4).joinToString(",")} · levels ${ev.priceLevels.take(3).joinToString { "%.5f".format(Locale.US, it) }}", color = colors.textMuted, style = FotTheme.tokens.type.caption)
+            Text("${ev.roleId.name} · candles ${ev.candleIndices.take(4).joinToString(",")} · levels ${ev.priceLevels.take(3).joinToString { PriceFormatter.text(it) }}", color = colors.textMuted, style = FotTheme.tokens.type.caption)
         }
     }
     FotSectionHeader(title = "Role runs (${analysis.roleRuns.size}/17)", eyebrow = "BOUNDED ROLES")
@@ -136,7 +137,7 @@ internal fun OrderFlowPanel(controller: TerminalController) {
     snapshot.profile?.let { profile ->
         TerminalCard(modifier = Modifier.fillMaxWidth().testTag("orderflow_profile_card"), padding = 8.dp) {
             Text("Volume Profile (${profile.bins.size} bins · ${"%.0f%%".format(Locale.US, profile.valueAreaPercent)} value area)", color = colors.textPrimary, style = FotTheme.tokens.type.caption, fontWeight = FontWeight.SemiBold)
-            Text("POC ${profile.pointOfControl?.let { "%.5f".format(Locale.US, it) } ?: "n/a"} · VAH ${profile.valueAreaHigh?.let { "%.5f".format(Locale.US, it) } ?: "n/a"} · VAL ${profile.valueAreaLow?.let { "%.5f".format(Locale.US, it) } ?: "n/a"} · Total volume ${String.format(Locale.US, "%.0f", profile.totalVolume)}", color = colors.textSecondary, style = FotTheme.tokens.type.caption)
+            Text("POC ${profile.pointOfControl?.let { PriceFormatter.text(it) } ?: "n/a"} · VAH ${profile.valueAreaHigh?.let { PriceFormatter.text(it) } ?: "n/a"} · VAL ${profile.valueAreaLow?.let { PriceFormatter.text(it) } ?: "n/a"} · Total volume ${String.format(Locale.US, "%.0f", profile.totalVolume)}", color = colors.textSecondary, style = FotTheme.tokens.type.caption)
             Text(if (controller.isLive() || controller.isDataset()) "Approximation from the volume of whole candles. It is not built from single trades." else "OHLCV approximation from synthetic fixture volume — not exchange volume, not tick delta.", color = colors.textMuted, style = FotTheme.tokens.type.caption)
         }
     }
@@ -150,7 +151,7 @@ internal fun OrderFlowPanel(controller: TerminalController) {
     snapshot.sessions.lastOrNull()?.let { session ->
         TerminalCard(modifier = Modifier.fillMaxWidth(), padding = 8.dp) {
             Text("Latest session profile · ${session.sessionLabel}", color = colors.textPrimary, style = FotTheme.tokens.type.caption, fontWeight = FontWeight.SemiBold)
-            Text("POC ${session.profile.pointOfControl?.let { "%.5f".format(Locale.US, it) } ?: "n/a"} · VAH ${session.profile.valueAreaHigh?.let { "%.5f".format(Locale.US, it) } ?: "n/a"} · VAL ${session.profile.valueAreaLow?.let { "%.5f".format(Locale.US, it) } ?: "n/a"} · ${snapshot.sessions.size} sessions computed", color = colors.textSecondary, style = FotTheme.tokens.type.caption)
+            Text("POC ${session.profile.pointOfControl?.let { PriceFormatter.text(it) } ?: "n/a"} · VAH ${session.profile.valueAreaHigh?.let { PriceFormatter.text(it) } ?: "n/a"} · VAL ${session.profile.valueAreaLow?.let { PriceFormatter.text(it) } ?: "n/a"} · ${snapshot.sessions.size} sessions computed", color = colors.textSecondary, style = FotTheme.tokens.type.caption)
         }
     }
     FotSectionHeader(title = "Capability matrix", eyebrow = "DATA-CAPABILITY HONEST")
@@ -193,10 +194,10 @@ internal fun TradePlanningPanel(controller: TerminalController, onOpenCanonical:
     } else {
         TerminalCard(modifier = Modifier.fillMaxWidth().testTag("terminal_trade_plan_levels"), padding = 8.dp) {
             Text("${scenario.kind.label} · ${scenario.thesis.take(120)}", color = colors.textPrimary, style = FotTheme.tokens.type.caption, fontWeight = FontWeight.SemiBold)
-            Text("Entry zone: ${scenario.entryZone?.let { "${"%.5f".format(Locale.US, it.lower)}–${"%.5f".format(Locale.US, it.upper)}" } ?: "n/a"}", color = colors.textSecondary, style = FotTheme.tokens.type.caption)
-            Text("Stop loss: ${scenario.stopLoss?.let { "%.5f".format(Locale.US, it) } ?: "n/a"} · Invalidation: ${scenario.invalidation.description}", color = colors.negative, style = FotTheme.tokens.type.caption)
+            Text("Entry zone: ${scenario.entryZone?.let { "${PriceFormatter.text(it.lower)}–${PriceFormatter.text(it.upper)}" } ?: "n/a"}", color = colors.textSecondary, style = FotTheme.tokens.type.caption)
+            Text("Stop loss: ${scenario.stopLoss?.let { PriceFormatter.text(it) } ?: "n/a"} · Invalidation: ${scenario.invalidation.description}", color = colors.negative, style = FotTheme.tokens.type.caption)
             scenario.takeProfitZones.forEach { zone ->
-                Text("Take profit: ${"%.5f".format(Locale.US, zone.lower)}–${"%.5f".format(Locale.US, zone.upper)}", color = colors.positive, style = FotTheme.tokens.type.caption)
+                Text("Take profit: ${PriceFormatter.text(zone.lower)}–${PriceFormatter.text(zone.upper)}", color = colors.positive, style = FotTheme.tokens.type.caption)
             }
             Text("${scenario.riskRewardNote} · Setup quality ${scenario.setupQuality?.let { "%.0f".format(Locale.US, it) } ?: "n/a"} · Directional confidence ${scenario.directionalConfidence?.let { "%.0f".format(Locale.US, it) } ?: "n/a"}", color = colors.textMuted, style = FotTheme.tokens.type.caption)
         }
