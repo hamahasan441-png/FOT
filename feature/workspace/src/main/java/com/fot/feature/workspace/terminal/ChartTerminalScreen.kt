@@ -396,7 +396,7 @@ fun ChartTerminalScreen(
                         .height(150.dp)
                         .verticalScroll(rememberScrollState()),
                 ) {
-                    controller.layers.order.forEachIndexed { index, layerId ->
+                    controller.shownLayers.forEachIndexed { index, layerId ->
                         val visible = controller.isLayerVisible(layerId)
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             FotFilterChip(
@@ -419,7 +419,7 @@ fun ChartTerminalScreen(
                                 onClick = { controller.moveLayer(layerId, false) },
                                 variant = FotButtonVariant.GHOST,
                                 size = FotButtonSize.SMALL,
-                                enabled = index < controller.layers.order.lastIndex,
+                                enabled = index < controller.shownLayers.lastIndex,
                                 testTag = "terminal_layer_down_$layerId",
                             )
                         }

@@ -16,7 +16,12 @@ import java.io.File
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 
-data class ChartLayerSpec(val id: String, val label: String, val category: String)
+data class ChartLayerSpec(
+    val id: String,
+    val label: String,
+    val category: String,
+    /** False for a layer without a source. Saved templates hold it, but nobody can switch it on. */ val drawn: Boolean = true,
+)
 
 object ChartLayers {
     const val CANDLES = "candles"
@@ -62,11 +67,13 @@ object ChartLayers {
         ChartLayerSpec(RISK_OVERLAYS, "Risk overlays", "Risk"),
         ChartLayerSpec(DRAWINGS, "Drawings", "Chart"),
         ChartLayerSpec(ORDERS_POSITIONS, "Virtual orders / positions", "Virtual"),
-        ChartLayerSpec(MARKET_EVENTS, "Market events", "Events"),
+        ChartLayerSpec(MARKET_EVENTS, "Market events", "Events", drawn = false),
         ChartLayerSpec(HTF_OVERLAY, "Higher-timeframe overlay", "Analysis"),
     )
 
     val ids: List<String> = all.map { it.id }
+    /** What the owner and Master AI can choose. */
+    val shown: List<ChartLayerSpec> = all.filter { it.drawn }
     val labels: Map<String, String> = all.associate { it.id to it.label }
 
     val colorTokens: Set<String> = setOf(

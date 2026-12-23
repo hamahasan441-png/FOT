@@ -477,6 +477,13 @@ class TerminalControllerTest {
         val restored = controller(dir)
         assertTrue(restored.isLayerVisible(ChartLayers.SMC_EVIDENCE))
         assertEquals(c.layers.order, restored.layers.order)
+
+        // Nothing gives market events, so there is no switch for them. Saved orders keep the place, and it stands in nobody's way.
+        assertTrue(ChartLayers.MARKET_EVENTS in c.layers.order && ChartLayers.MARKET_EVENTS !in c.shownLayers)
+        val last = c.shownLayers.takeLast(2)
+        c.moveLayer(last[1], moveUp = true)
+        assertEquals(last.reversed(), c.shownLayers.takeLast(2))
+        assertEquals(ChartLayers.ids.toSet(), c.layers.order.toSet())
     }
 
     @Test

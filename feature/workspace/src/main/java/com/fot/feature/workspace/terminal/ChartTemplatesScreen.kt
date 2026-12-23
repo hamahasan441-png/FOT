@@ -556,7 +556,7 @@ private fun TemplateEditor(
         }
 
         FotSectionHeader(title = "Analytical layers", eyebrow = "LAYERS")
-        ChartLayers.all.forEach { layer ->
+        ChartLayers.shown.forEach { layer ->
             val on = edit.layers.visibility[layer.id] ?: false
             FotFilterChip(
                 text = layer.label,

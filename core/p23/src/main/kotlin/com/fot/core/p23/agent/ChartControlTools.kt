@@ -34,8 +34,8 @@ interface ChartControl {
     fun show(look: ChartLook): Map<String, String>
 
     companion object {
-        /** Layers that the chart draws. Market events have no source yet, so their layer is not among them. */
-        val LAYERS = ChartLayers.all.map { it.id } - ChartLayers.MARKET_EVENTS
+        /** Layers that the chart draws. */
+        val LAYERS = ChartLayers.shown.map { it.id }
         /** Screens for one kind of data that a model may open. The first one is the plain chart. */
         val VIEWS = listOf("ADVANCED_CHART", "FOOTPRINT", "ORDER_FLOW", "VOLUME_PROFILE", "DUAL_HVN", "BIG_TRADE", "LIQUIDITY")
     }

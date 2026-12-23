@@ -159,7 +159,7 @@ fun FotApp(
             FotCommandCatalog.build(
                 instruments = symbols,
                 timeframes = Timeframe.entries.map { it.label },
-                chartLayers = ChartLayers.all.map { FotCommandCatalog.LayerRef(it.id, it.label) },
+                chartLayers = ChartLayers.shown.map { FotCommandCatalog.LayerRef(it.id, it.label) },
             )
         }
         val rootFocus = remember { FocusRequester() }

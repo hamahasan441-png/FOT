@@ -526,8 +526,12 @@ class TerminalController(
     /** Whoever puts something on the chart wants to see it, also on a look that hides its layer. */
     private fun showLayer(layerId: String) { if (!isLayerVisible(layerId)) toggleLayer(layerId) }
 
+    /** The layers that the chart can draw, in their order. */
+    val shownLayers: List<String> get() = layers.order.filter { id -> ChartLayers.shown.any { it.id == id } }
+
     fun moveLayer(layerId: String, moveUp: Boolean) {
-        layers = layers.copy(order = ChartInteraction.reorderSetting(layers.order, layerId, moveUp))
+        val moved = ChartInteraction.reorderSetting(shownLayers, layerId, moveUp)
+        layers = layers.copy(order = moved + (layers.order - moved.toSet()))
         persistSession()
     }
 
