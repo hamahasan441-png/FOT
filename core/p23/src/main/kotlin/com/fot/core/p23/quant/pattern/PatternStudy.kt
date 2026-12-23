@@ -2,6 +2,7 @@ package com.fot.core.p23.quant.pattern
 
 import com.fot.core.autonomous.execution.MarketSeries
 import com.fot.core.autonomous.execution.RegimeClassifier
+import com.fot.core.p23.agent.knowledge.MarketContextFingerprints
 import com.fot.core.p23.quant.factor.ScoreResult
 import com.fot.core.p23.quant.factor.TimingStudy
 import java.util.Random
@@ -42,20 +43,27 @@ class ShapeGroup(
     val laterEdge: Double,
 )
 
+/**
+ * Whether the group of a window told the next move. [score] is null when there were too few samples. [now] is the state of
+ * the last bar, and [expected] is what the earlier part saw after the last group in that state, in average ranges.
+ */
+class GroupTest(val score: ScoreResult?, val now: String, val expected: Double?)
+
 class GroupResult(
     val size: Int,
     val groups: List<ShapeGroup>,
-    /** Whether the group of a window told the next move; null when there were too few samples. */
-    val plain: ScoreResult?,
+    val plain: GroupTest,
     /** The same when a group may mean something else in each market state. */
-    val byState: ScoreResult?,
-    /** Number of the group of the last window, and its market state. */
+    val byState: GroupTest,
+    /** The same for calm, usual and strong moves. */
+    val byStrength: GroupTest,
+    /** Number of the group of the last window. */
     val now: Int?,
-    val stateNow: String,
-    /** What the earlier part expects after the group of now in the state of now, in average ranges. */
-    val expected: Double?,
     val tried: List<String>,
-)
+) {
+    val tests: List<GroupTest> get() = listOf(plain, byState, byStrength)
+    fun holds(test: GroupTest): Boolean = test.score?.holds(tests.size) == true
+}
 
 /** Shapes that were chosen because of what came after them in the earlier part. [compared] shapes ran for that choice. */
 class TellingResult(val size: Int, val shapes: List<RepeatingShape>, val compared: Int, val tried: List<String>)
@@ -133,22 +141,29 @@ class PatternStudy private constructor(private val series: MarketSeries, private
         val cut = timing.firstEnd
         val learn = (size - 1 until timing.bar(cut) step maxOf(1, size / 4)).filter(shapes::has).map { ShapeGroups.coarse(shapes.shape(it)) }
         val made = ShapeGroups.of(learn, SEED, stop)
-        val states = RegimeClassifier.classifySeries(candles)
+        val regimes = RegimeClassifier.classifySeries(candles)
         val group = IntArray(timing.samples) { s -> timing.bar(s).let { if (shapes.has(it)) made.nearest(ShapeGroups.coarse(shapes.shape(it))) else -1 } }
-        val fits = listOf(Fit(cut / 2, cut, group, states), Fit(0, cut / 2, group, states), Fit(0, cut, group, states))
-        fun score(from: Fit.(Int, String) -> Double) = DoubleArray(timing.samples) { s ->
-            if (group[s] < 0) Double.NaN else fits[if (s >= cut) 2 else if (s < cut / 2) 0 else 1].from(group[s], states[timing.bar(s)])
+        val last = closes.size - 1
+        val now = if (shapes.has(last)) made.nearest(ShapeGroups.coarse(shapes.shape(last))) else null
+        fun test(state: (Int) -> String): GroupTest {
+            val states = List(timing.samples) { state(timing.bar(it)) }
+            val fits = listOf(Fit(cut / 2, cut, group, states), Fit(0, cut / 2, group, states), Fit(0, cut, group, states))
+            val score = DoubleArray(timing.samples) { s -> if (group[s] < 0) Double.NaN else fits[if (s >= cut) 2 else if (s < cut / 2) 0 else 1].mean(group[s], states[s]) }
+            return GroupTest(timing.examine(score), state(last), now?.let { fits[2].mean(it, state(last)) })
         }
         fun edge(g: Int, from: Int, to: Int): Pair<Int, Double> {
             val all = (from until to).filter { group[it] >= 0 }
             val own = all.filter { group[it] == g }
             return own.size to if (own.isEmpty()) 0.0 else own.sumOf { moves[timing.bar(it)] } / own.size - all.sumOf { moves[timing.bar(it)] } / all.size
         }
-        val last = closes.size - 1
-        val now = if (shapes.has(last)) made.nearest(ShapeGroups.coarse(shapes.shape(last))) else null
         return GroupResult(size, made.centers.mapIndexed { g, c -> val a = edge(g, 0, cut); val b = edge(g, cut, timing.samples); ShapeGroup(c, a.first, a.second, b.first, b.second) },
-            timing.examine(score { g, _ -> plain(g) }), timing.examine(score { g, state -> byState(g, state) }), now, states[last], now?.let { fits[2].byState(it, states[last]) },
-            listOf("groups:$size:${ShapeGroups.COUNT}:$HORIZON", "groups by state:$size:${ShapeGroups.COUNT}:$HORIZON"))
+            test { ANY }, test { regimes[it] }, test(::strength), now, listOf("groups", "groups by state", "groups by strength").map { "$it:$size:${ShapeGroups.COUNT}:$HORIZON" })
+    }
+
+    /** The size of the last moves against the bars before them, as it was known at the close of [bar]. */
+    private fun strength(bar: Int): String {
+        val percentile = MarketContextFingerprints.volatilityPercentile(candles, bar) ?: return "UNKNOWN"
+        return if (percentile >= 200 / 3.0) "STRONG_MOVES" else if (percentile <= 100 / 3.0) "CALM" else "USUAL_MOVES"
     }
 
     /** Mean moves of the samples [from] until [to]. Few samples pull a mean to the one of the larger group. */
@@ -157,9 +172,8 @@ class PatternStudy private constructor(private val series: MarketSeries, private
         private fun move(s: Int) = moves[timing.bar(s)]
         private val mean = if (use.isEmpty()) 0.0 else use.sumOf(::move) / use.size
         private val groups = use.groupBy { group[it] }.mapValues { (_, own) -> own.sumOf { move(it) - mean } / (own.size + PULL) }
-        private val cells = use.groupBy { group[it] to states[timing.bar(it)] }.mapValues { (key, own) -> (own.sumOf { move(it) - mean } + PULL * groups.getValue(key.first)) / (own.size + PULL) }
-        fun plain(g: Int): Double = groups[g] ?: 0.0
-        fun byState(g: Int, state: String): Double = cells[g to state] ?: plain(g)
+        private val cells = use.groupBy { group[it] to states[it] }.mapValues { (key, own) -> (own.sumOf { move(it) - mean } + PULL * groups.getValue(key.first)) / (own.size + PULL) }
+        fun mean(g: Int, state: String): Double = cells[g to state]?.takeIf { state != ANY } ?: groups[g] ?: 0.0
     }
 
     /**
@@ -286,6 +300,8 @@ class PatternStudy private constructor(private val series: MarketSeries, private
         const val MAX_BARS = 12_000
         /** Samples that the mean of the larger group is worth. */
         private const val PULL = 30
+        /** The state of every bar when states make no difference. */
+        private const val ANY = ""
         private const val RECENT = 1_000
         private const val SHIFT_BARS = 3_000
         private const val MAX_SEEDS = 1_200

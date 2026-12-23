@@ -31,6 +31,7 @@ import com.fot.core.p23.marketdata.positions.CftcPositions
 import com.fot.core.p23.marketdata.positions.PositionAnswer
 import com.fot.core.p23.marketdata.positions.PositionMarket
 import com.fot.core.p23.quant.level.LevelStudy
+import com.fot.core.p23.quant.pattern.GroupTest
 import com.fot.core.p23.quant.pattern.Likeness
 import com.fot.core.p23.quant.pattern.PatternStudy
 import com.fot.core.p23.quant.replay.TradeExecutionStudy
@@ -326,8 +327,8 @@ private fun patterns(symbols: List<String>, timeframes: List<Timeframe>) {
         if (study != null) listOf(16, 24, 48).forEach { size ->
             val g = study.groups(size)
             val t = study.telling(size, 100)
-            fun score(r: com.fot.core.p23.quant.factor.ScoreResult?) = r?.let { "${f(it.first.mean)} then ${f(it.later.mean)}, chance ${f(it.shiftedP)}${if (it.holds(2)) " HELD, explained by ${it.explainedBy}" else ""}" } ?: "too few"
-            other += "${series.symbol} ${frame(series)} $size bars: groups ${score(g.plain)}; with the state ${score(g.byState)}; ${t.shapes.size} telling shapes of ${t.compared}, held ${t.shapes.filter { it.holds(t.shapes.size) }.map { "${f(it.firstEdge)} then ${f(it.laterEdge)} in ${it.laterCount} cases" }}"
+            fun score(t: GroupTest) = t.score?.let { "${f(it.first.mean)} then ${f(it.later.mean)}, chance ${f(it.shiftedP)}${if (g.holds(t)) " HELD, explained by ${it.explainedBy}" else ""}" } ?: "too few"
+            other += "${series.symbol} ${frame(series)} $size bars: groups ${score(g.plain)}; with the state ${score(g.byState)}; with the strength ${score(g.byStrength)}; ${t.shapes.size} telling shapes of ${t.compared}, held ${t.shapes.filter { it.holds(t.shapes.size) }.map { "${f(it.firstEdge)} then ${f(it.laterEdge)} in ${it.laterCount} cases" }}"
         }
         series to (if (study == null) emptyList() else listOf(16, 24, 48).flatMap { size -> Likeness.entries.map { study.run(size, it) } }) to seconds(clock)
     }.toList()

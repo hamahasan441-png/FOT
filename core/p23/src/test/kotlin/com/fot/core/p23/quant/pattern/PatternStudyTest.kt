@@ -168,9 +168,26 @@ class PatternStudyTest {
             100 * exp(p)
         }
         val g = PatternStudy.of(series(x), false)!!.groups(16)
-        val plain = g.plain!!.later.mean
-        val state = g.byState!!.later.mean
-        assertTrue("shape $plain, with the state $state", g.byState!!.holds(2) && state > plain)
+        val plain = g.plain.score!!.later.mean
+        val state = g.byState.score!!.later.mean
+        assertTrue("shape $plain, with the state $state", g.holds(g.byState) && state > plain)
+    }
+
+    @Test fun aGroupMayMeanSomethingElseWhenTheMovesAreStrong() {
+        // The move of the last twelve bars goes on in calm stretches and is turned back in strong ones.
+        val r = Random(11)
+        var p = 0.0
+        val moves = DoubleArray(12_000)
+        val x = DoubleArray(moves.size) { i ->
+            val strong = i / 150 % 2 == 1
+            moves[i] = (if (strong) -0.9 else 0.8) * (maxOf(0, i - 12) until i).sumOf { moves[it] } / 12 + (if (strong) 0.01 else 0.0025) * r.nextGaussian()
+            p += moves[i]
+            100 * exp(p)
+        }
+        val g = PatternStudy.of(series(x), false)!!.groups(12)
+        fun mean(t: GroupTest) = t.score!!.later.mean
+        assertTrue("shape ${mean(g.plain)}, with the state ${mean(g.byState)}, with the strength ${mean(g.byStrength)}", g.holds(g.byStrength) && mean(g.byStrength) > mean(g.plain))
+        assertEquals("every test counts", 3, g.tried.toSet().size)
     }
 
     @Test fun aTellingShapeIsTestedOnTheLaterPart() {
@@ -191,7 +208,7 @@ class PatternStudyTest {
         var telling = 0
         val runs = 30
         java.util.stream.IntStream.range(0, runs).parallel().mapToObj { i -> PatternStudy.of(series(walk(9_000, 300L + i), i.toLong()), false)!!.let { it.groups(24) to it.telling(24, 60) } }.toList().forEach { (g, t) ->
-            if (g.plain?.holds(2) == true || g.byState?.holds(2) == true) groups++
+            if (g.tests.any(g::holds)) groups++
             if (t.shapes.any { it.holds(t.shapes.size) }) telling++
         }
         assertTrue("$groups of $runs runs found groups by chance", groups <= 5)

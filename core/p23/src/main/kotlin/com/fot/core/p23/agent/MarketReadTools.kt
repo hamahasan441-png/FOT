@@ -43,6 +43,7 @@ import com.fot.core.p23.common.Hashing
 import com.fot.core.p23.quant.level.LevelStudy
 import com.fot.core.p23.quant.pattern.Likeness
 import com.fot.core.p23.quant.pattern.GroupResult
+import com.fot.core.p23.quant.pattern.GroupTest
 import com.fot.core.p23.quant.pattern.PatternStudy
 import com.fot.core.p23.quant.pattern.TellingResult
 import com.fot.core.p23.quant.replay.TradeExecutionStudy
@@ -59,7 +60,6 @@ import com.fot.core.p23.quant.factor.FormulaOrigin
 import com.fot.core.p23.quant.factor.FormulaSearch
 import com.fot.core.p23.quant.factor.FormulaSearchResult
 import com.fot.core.p23.quant.factor.FoundFormula
-import com.fot.core.p23.quant.factor.ScoreResult
 import com.fot.core.p23.quant.factor.TimingStudy
 import com.fot.core.p23.qx.QxReturnEvidence
 import com.fot.core.strategy.catalog.StrategyCatalog
@@ -366,12 +366,13 @@ internal class MarketReadTools(
     private fun countedPatterns(tried: List<String>, data: MarketSeries) = counted(TrialRegistry.ANY, "patterns", tried.map { Hashing.sha256(it) }, data)
 
     private fun groups(r: GroupResult, data: MarketSeries): Map<String, String> {
-        fun test(s: ScoreResult?) = s?.let { "correlation earlier part ${number(it.first.mean)}, later part ${number(it.later.mean)}, chance ${number(it.shiftedP)}; ${if (it.holds(2)) "HELD" else "NOT HELD"}" + if (it.holds(2)) it.explainedBy?.let { name -> ", but it says no more than this: $name" }.orEmpty() else "" } ?: "too few comparisons"
-        val held = listOfNotNull(r.plain, r.byState).any { it.holds(2) }
+        fun test(t: GroupTest) = t.score?.let { "correlation earlier part ${number(it.first.mean)}, later part ${number(it.later.mean)}, chance ${number(it.shiftedP)}; " + if (r.holds(t)) "HELD" + it.explainedBy?.let { name -> ", but it says no more than this: $name" }.orEmpty() else "NOT HELD" } ?: "too few comparisons"
+        fun words(state: String) = state.lowercase().replace('_', ' ')
+        val held = r.tests.filter(r::holds).maxByOrNull { it.score!!.later.mean }
         return span(data.candles) + countedPatterns(r.tried, data) + mapOf("status" to "OK",
-            "answer" to if (held) "The kind of shape told something about the next move in both parts of the history." else "The kind of shape told nothing reliable about the next move, also not together with the market state.",
-            "groupTest" to test(r.plain), "groupAndStateTest" to test(r.byState),
-            "now" to (r.now?.let { "group ${it + 1}, market state ${r.stateNow}" + if (held) r.expected?.let { e -> ", mean later move there ${number(e)}" }.orEmpty() else "" } ?: "none"),
+            "answer" to if (held != null) "The kind of shape told something about the next move in both parts of the history." else "The kind of shape told nothing reliable about the next move, also not together with the market state or the strength of the moves.",
+            "groupTest" to test(r.plain), "groupAndStateTest" to test(r.byState), "groupAndStrengthTest" to test(r.byStrength),
+            "now" to (r.now?.let { "group ${it + 1}, market state ${words(r.byState.now)}, moves ${words(r.byStrength.now)}" + held?.expected?.let { e -> ", mean later move there ${number(e)}" }.orEmpty() } ?: "none"),
             "groups" to r.groups.mapIndexed { i, g -> "group ${i + 1} (${g.center.joinToString(" ") { "%.1f".format(java.util.Locale.ROOT, it * 10) }}): earlier part ${g.firstCount} times edge ${number(g.firstEdge)}, later part ${g.laterCount} times edge ${number(g.laterEdge)}" }.joinToString("\n"),
             "note" to "The groups come from the shapes of the earlier part alone. Numbers in brackets draw the mean shape, oldest first. Moves are those of the next ${PatternStudy.HORIZON} bars, in average ranges. No costs and no backtest.")
     }
