@@ -108,12 +108,7 @@ dependencies {
     implementation(project(":core:database"))
     implementation(project(":core:network"))
     implementation(project(":core:security"))
-    implementation(project(":feature:dashboard"))
     implementation(project(":feature:workspace"))
-    implementation(project(":feature:marketwatch"))
-    implementation(project(":feature:intelligence"))
-    implementation(project(":feature:research"))
-    implementation(project(":feature:virtual"))
     implementation(project(":feature:settings"))
     implementation(project(":feature:autonomous"))
     // V5 H02: FotApplication switches the point-in-time guard off outside debug builds.

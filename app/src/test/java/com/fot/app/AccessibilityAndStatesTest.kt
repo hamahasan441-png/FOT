@@ -1,8 +1,13 @@
 package com.fot.app
 
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertContentDescriptionContains
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -11,16 +16,15 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import com.fot.core.designsystem.components.FotStatefulScrollScreen
 import com.fot.core.designsystem.theme.FotAppearance
 import com.fot.core.designsystem.theme.FotTheme
 import com.fot.core.fixtures.SyntheticFixtures
 import com.fot.core.model.FotDataState
-import com.fot.feature.intelligence.AiIntelligenceScreen
-import com.fot.feature.intelligence.RiskDashboardScreen
-import com.fot.feature.settings.SettingsScreen
+import com.fot.core.model.Timeframe
+import com.fot.feature.settings.PreferencesSections
 import com.fot.feature.workspace.WorkspaceScreen
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -44,10 +48,15 @@ class AccessibilityAndStatesTest {
     }
 
     @Test
-    fun aiIntelligenceRendersDistinctLoadingEmptyErrorUnavailableAndOfflineStates() {
+    fun aScreenShowsDistinctLoadingEmptyErrorUnavailableAndOfflineStates() {
         var state by mutableStateOf(FotDataState.LOADING)
         rule.setContent {
-            FotTheme { AiIntelligenceScreen(state = state) }
+            FotTheme {
+                FotStatefulScrollScreen(
+                    title = "Title", subtitle = "Subtitle", state = state, emptyTitle = "Nothing here", emptyMessage = "No entry yet.",
+                    unavailableReason = "Not available on this device.", loadingLabels = listOf("First", "Second"),
+                ) { degraded -> Text(if (degraded) "Old content" else "Content") }
+            }
         }
         rule.waitForIdle()
         assertTagPresent("state_loading")
@@ -74,6 +83,7 @@ class AccessibilityAndStatesTest {
         rule.runOnIdle { state = FotDataState.CONTENT }
         rule.waitForIdle()
         rule.onNodeWithTag("state_offline").assertDoesNotExist()
+        rule.onNodeWithText("Content").assertExists()
     }
 
     @Test
@@ -95,32 +105,21 @@ class AccessibilityAndStatesTest {
     }
 
     @Test
-    fun riskDashboardSwitchesFromHeatmapToExposureTable() {
-        rule.setContent { FotTheme { RiskDashboardScreen() } }
-        rule.waitForIdle()
-        rule.onNodeWithTag("risk_heatmap_toggle").performScrollTo().performClick()
-        rule.waitForIdle()
-        rule.onNodeWithTag("risk_exposure_table").assertExists()
-    }
-
-    @Test
-    fun settingsShowsNoLoginIdentityBoundaryAndChangesHighContrast() {
+    fun preferencesChangeToHighContrastAndNameTheInstrument() {
         var appearance by mutableStateOf(FotAppearance.OBSIDIAN_DARK)
         val instrument = SyntheticFixtures.defaultInstrument
         rule.setContent {
             FotTheme(appearance = appearance) {
-                SettingsScreen(
-                    appearance = appearance,
-                    onAppearanceChange = { appearance = it },
-                    defaultInstrument = instrument,
-                )
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    PreferencesSections(
+                        appearance = appearance, onAppearanceChange = { appearance = it }, reduceMotion = false, onReduceMotionChange = {},
+                        workspaceLayout = "AUTO", onWorkspaceLayoutChange = {}, defaultInstrument = instrument, onDefaultInstrumentChange = {},
+                        defaultTimeframe = Timeframe.H1, onDefaultTimeframeChange = {},
+                    )
+                }
             }
         }
         rule.waitForIdle()
-        rule.onNodeWithTag("settings_identity_card").assertExists()
-        rule.onNodeWithText("FOT has no email/password login", substring = true).assertExists()
-        rule.onNodeWithText("LOCAL_MOCK", substring = true).assertExists()
-
         rule.onNodeWithTag("appearance_HIGH_CONTRAST").performScrollTo().performClick()
         rule.waitForIdle()
         assertEquals(FotAppearance.HIGH_CONTRAST, appearance)

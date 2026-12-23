@@ -29,11 +29,16 @@ moved. Two layouts with the same name are both kept, the second one gets a numbe
 Learning history, strategy evolution, the risk status and the P2.3 hypothesis queue stood in two places.
 Each stands in one place now. The controllers and stores behind them did not change.
 
-## Pages that are no longer reachable
+## Pages that were deleted
 
 The pages in `feature:dashboard`, `feature:virtual`, `feature:intelligence`, `feature:research`,
-`feature:marketwatch` and a part of `feature:settings` show example data only. No address opens them any
-more. Their code was not deleted; that is a decision of the owner.
+`feature:marketwatch` and a part of `feature:settings` showed example data only, and no address opened them
+any more. The owner agreed on 23 December 2026 to delete them. `feature:settings` keeps the preferences of the
+Settings panel. The old addresses still open the screen of today.
+
+`WorkspaceScreen` and `ChartScreen` in `feature:workspace` are older pages of the same kind. No address opens
+them, but they were not part of that decision, so they are still there. The same holds for components and
+example data in `core:designsystem` and `core:fixtures` that only the deleted pages used.
 
 ## Tests
 
