@@ -1,0 +1,395 @@
+{
+ "schema": 1,
+ "updated_on": "2026-12-23",
+ "note": "Only findings that were checked in the code. Older repairs are in fot-qx/integration/PHASE03_POINT_IN_TIME_REPAIRS.md and PHASE13_VERIFICATION.md.",
+ "counts": {
+  "FIXED": 12,
+  "OPEN": 9,
+  "BLOCKED": 1
+ },
+ "defects": [
+  {
+   "id": "DEF-001",
+   "severity": "HIGH",
+   "area": "AI agent",
+   "title": "No AI model could call a tool",
+   "effect": "Master AI chose tools by keywords. A model only wrote text about results that others had made, and the typed registry was called by no code of the app.",
+   "status": "FIXED",
+   "repair": "A bounded loop lets the model choose tools. FOT checks every call and value, runs it, stores each step, and checks the answer.",
+   "tests": [
+    "AgentRunnerTest",
+    "QxAgentSessionTest",
+    "MasterAiTaskTest"
+   ],
+   "commit": "3e1ecde, 6dfa618",
+   "files": [
+    "core/p23/src/main/kotlin/com/fot/core/p23/agent/loop/AgentRunner.kt",
+    "core/p23/src/main/kotlin/com/fot/core/p23/qx/QxAgentSession.kt",
+    "feature/autonomous/src/main/java/com/fot/feature/autonomous/MasterAiTasks.kt"
+   ],
+   "remaining": "No real model has run it yet."
+  },
+  {
+   "id": "DEF-002",
+   "severity": "HIGH",
+   "area": "Research",
+   "title": "Research tools did not count what they tried",
+   "effect": "StudyFormula and SearchFormulas were exempt from the trial count. A formula chosen with their help was later tested as if it were the first idea, so chance results looked better than they are.",
+   "status": "FIXED",
+   "repair": "Every calculated result counts as a trial for these prices. A result that cannot be counted is withheld.",
+   "tests": [
+    "MarketReadToolsTest",
+    "AgentRunnerTest"
+   ],
+   "commit": "3f32fca",
+   "files": [
+    "core/p23/src/main/kotlin/com/fot/core/p23/agent/MarketReadTools.kt"
+   ],
+   "remaining": "Records made before this change stay without these counts."
+  },
+  {
+   "id": "DEF-003",
+   "severity": "HIGH",
+   "area": "Research",
+   "title": "The trial count started at zero for another timeframe",
+   "effect": "The same prices in 1H and 4H bars were treated as separate evidence.",
+   "status": "FIXED",
+   "repair": "Trials on overlapping bars of a symbol count for every timeframe. ResearchProtocol.ENGINE rose from 3 to 4, so old plans run again.",
+   "tests": [
+    "StatisticalValidationTest",
+    "MarketReadToolsTest"
+   ],
+   "commit": "3f32fca",
+   "files": [
+    "core/p23/src/main/kotlin/com/fot/core/p23/v4/protocol/ResearchProtocol.kt"
+   ],
+   "remaining": ""
+  },
+  {
+   "id": "DEF-004",
+   "severity": "HIGH",
+   "area": "Research",
+   "title": "Results that the owner saw in the panels were not counted",
+   "effect": "Manual backtests, walk-forward runs, template comparisons and hypothesis runs could guide the choice of a rule without a trace.",
+   "status": "FIXED",
+   "repair": "Each shown result counts for all later tests on the same prices. If counting fails, the panel says so.",
+   "tests": [
+    "ShownTrialsTest",
+    "H02DatasetControllerTest"
+   ],
+   "commit": "b50eb8e",
+   "files": [
+    "core/p23/src/main/kotlin/com/fot/core/p23/v4/protocol/ShownTrials.kt",
+    "feature/autonomous/src/main/java/com/fot/feature/autonomous/AutonomousController.kt",
+    "feature/workspace/src/main/java/com/fot/feature/workspace/terminal/TerminalController.kt"
+   ],
+   "remaining": ""
+  },
+  {
+   "id": "DEF-005",
+   "severity": "HIGH",
+   "area": "Execution",
+   "title": "No order lifecycle and no matching engine",
+   "effect": "Fills came from candles only. Delay, waiting line, partial fills by trades, and the difference between event time and arrival time did not exist.",
+   "status": "FIXED",
+   "repair": "An event core with integer ticks and lots, order states, latency, queue estimate, funding, risk checks and a comparison of the books of device and exchange. Its report names what the data can support.",
+   "tests": [
+    "ExchangeTest",
+    "EventEngineTest"
+   ],
+   "commit": "3f32fca",
+   "files": [
+    "core/autonomous/src/main/kotlin/com/fot/core/autonomous/event/EventEngine.kt",
+    "core/autonomous/src/main/kotlin/com/fot/core/autonomous/event/Exchange.kt",
+    "core/autonomous/src/main/kotlin/com/fot/core/autonomous/event/Orders.kt"
+   ],
+   "remaining": "See DEF-014."
+  },
+  {
+   "id": "DEF-006",
+   "severity": "MEDIUM",
+   "area": "Chart",
+   "title": "ProposeChartLayer did nothing",
+   "effect": "A model could propose a layer that nobody drew.",
+   "status": "FIXED",
+   "repair": "Replaced by DrawOnChart and RemoveDrawing with price and time coordinates, stable IDs and undo. Projections are dashed and may only lie in the future.",
+   "tests": [
+    "ChartDrawingToolsTest",
+    "MasterAiTaskTest",
+    "PaperEntryRiskBoundaryTest"
+   ],
+   "commit": "dcf5dda",
+   "files": [
+    "core/p23/src/main/kotlin/com/fot/core/p23/agent/ChartDrawingTools.kt"
+   ],
+   "remaining": ""
+  },
+  {
+   "id": "DEF-007",
+   "severity": "MEDIUM",
+   "area": "AI agent",
+   "title": "Text of an earlier task could reach the instructions of a later one",
+   "effect": "The purpose of stored steps stood in a tool description, which the model reads as instructions. Found in the self-audit.",
+   "status": "FIXED",
+   "repair": "The description now lists only the checked name and the tools of the steps.",
+   "tests": [
+    "AgentRunnerTest"
+   ],
+   "commit": "ab3a96e",
+   "files": [
+    "core/p23/src/main/kotlin/com/fot/core/p23/agent/loop/AgentPrompts.kt"
+   ],
+   "remaining": ""
+  },
+  {
+   "id": "DEF-008",
+   "severity": "LOW",
+   "area": "Factories",
+   "title": "Retired items used up the room for new ones",
+   "effect": "After 200 items nothing could be stored, also when all were retired. Found in the self-audit.",
+   "status": "FIXED",
+   "repair": "The limit of 200 counts items in use. The file itself is limited to 1,000.",
+   "tests": [
+    "ArtifactFactoryTest"
+   ],
+   "commit": "ab3a96e",
+   "files": [
+    "core/p23/src/main/kotlin/com/fot/core/p23/agent/factory/Artifacts.kt"
+   ],
+   "remaining": "No test fills the store up to its limit."
+  },
+  {
+   "id": "DEF-009",
+   "severity": "LOW",
+   "area": "CI",
+   "title": "A test expected 34 tools",
+   "effect": "Android CI failed on 424ac5e after new tools were registered.",
+   "status": "FIXED",
+   "repair": "Both places now expect the 38 registered tools. No test was removed.",
+   "tests": [
+    "V4AgentIntelligenceTest"
+   ],
+   "commit": "dcf5dda",
+   "files": [
+    "core/p23/src/test/kotlin/com/fot/core/p23/V4AgentIntelligenceTest.kt"
+   ],
+   "remaining": ""
+  },
+  {
+   "id": "DEF-010",
+   "severity": "MEDIUM",
+   "area": "Paper trading",
+   "title": "RequestPaperExit and RequestPaperCancellation do not act",
+   "effect": "They answer SIMULATION_REQUEST_ONLY and change nothing. The paper engine closes positions by its own rules.",
+   "status": "OPEN",
+   "repair": "Neither is offered to a model. Tools that ask for orders are excluded by their permission.",
+   "tests": [
+    "AgentRunnerTest"
+   ],
+   "commit": "",
+   "files": [
+    "core/p23/src/main/kotlin/com/fot/core/p23/P23Facade.kt"
+   ],
+   "remaining": "Connect them to PaperTradingEngine for the owner, or remove them."
+  },
+  {
+   "id": "DEF-011",
+   "severity": "LOW",
+   "area": "Templates",
+   "title": "ProposeTemplateDraft only writes a text into a list",
+   "effect": "The draft lives in memory and is never applied.",
+   "status": "OPEN",
+   "repair": "It is not offered to a model.",
+   "tests": [],
+   "commit": "",
+   "files": [
+    "core/p23/src/main/kotlin/com/fot/core/p23/P23Facade.kt"
+   ],
+   "remaining": "Connect it to the template editor or remove it."
+  },
+  {
+   "id": "DEF-012",
+   "severity": "LOW",
+   "area": "Execution",
+   "title": "The candle engine sizes an order from its fill price",
+   "effect": "The size of a position uses the open at which it fills, which is known only at that moment. The effect is small, because the distance to the stop changes by one gap at most.",
+   "status": "OPEN",
+   "repair": "None. A repair changes every stored result and needs a new engine version.",
+   "tests": [],
+   "commit": "",
+   "files": [
+    "core/autonomous/src/main/kotlin/com/fot/core/autonomous/execution/SharedExecutionEngine.kt"
+   ],
+   "remaining": "Size from the last close, compare both, then raise the engine version."
+  },
+  {
+   "id": "DEF-013",
+   "severity": "LOW",
+   "area": "Execution",
+   "title": "Limit exits get a better open at a gap, and targets pay slippage",
+   "effect": "The first is right for a resting order and the second is careful, but together they are not one consistent model.",
+   "status": "OPEN",
+   "repair": "The event core can follow the same rules or stricter ones. The replay of real trades showed fills 0.014 to 0.028 percent better than the assumed costs.",
+   "tests": [
+    "EventEngineTest"
+   ],
+   "commit": "",
+   "files": [
+    "core/autonomous/src/main/kotlin/com/fot/core/autonomous/execution/SharedExecutionEngine.kt",
+    "core/autonomous/src/main/kotlin/com/fot/core/autonomous/event/Exchange.kt"
+   ],
+   "remaining": ""
+  },
+  {
+   "id": "DEF-014",
+   "severity": "MEDIUM",
+   "area": "Execution",
+   "title": "Paper trading does not use the event core",
+   "effect": "Two pieces of code decide about fills. Tests show that paper trading and the candle backtest make the same trades, and that the event core makes the same trades from bars.",
+   "status": "OPEN",
+   "repair": "Parity is tested in both directions instead.",
+   "tests": [
+    "ExecutionPropertiesTest",
+    "EventEngineTest"
+   ],
+   "commit": "",
+   "files": [
+    "core/autonomous/src/main/kotlin/com/fot/core/autonomous/paper/PaperTradingEngine.kt"
+   ],
+   "remaining": "Move paper trading to the event core after it ran beside it for some weeks."
+  },
+  {
+   "id": "DEF-015",
+   "severity": "MEDIUM",
+   "area": "Market data",
+   "title": "The live order book is a snapshot every few seconds",
+   "effect": "Changes between two snapshots are unseen. Orders that came and went, or the exact waiting line, cannot be known.",
+   "status": "OPEN",
+   "repair": "The limit is written in the tools and roles. The event core labels such data and claims no level 3.",
+   "tests": [
+    "EventEngineTest"
+   ],
+   "commit": "",
+   "files": [
+    "core/p23/src/main/kotlin/com/fot/core/p23/marketdata/live/BinanceSpotProvider.kt"
+   ],
+   "remaining": "Needs the stream of the exchange with update numbers. Its host is not allowed in the environment of this work, so it could not be tested."
+  },
+  {
+   "id": "DEF-016",
+   "severity": "MEDIUM",
+   "area": "Market data",
+   "title": "One live source",
+   "effect": "Live prices come from Binance spot only. Forex and metals exist as imported files.",
+   "status": "BLOCKED",
+   "repair": "None.",
+   "tests": [],
+   "commit": "",
+   "files": [
+    "core/p23/src/main/kotlin/com/fot/core/p23/marketdata/live/BinanceSpotProvider.kt"
+   ],
+   "remaining": "cTrader Open API needs an application that the owner registers. Dukascopy FIX needs a contract."
+  },
+  {
+   "id": "DEF-017",
+   "severity": "MEDIUM",
+   "area": "Chart",
+   "title": "A drawing of the owner appeared on every instrument",
+   "effect": "A line drawn at a price of one market stayed on the chart of another one, where the price means nothing.",
+   "status": "FIXED",
+   "repair": "A new drawing belongs to the instrument it was made on. Undo and delete change nothing that the chart does not show.",
+   "tests": [
+    "TerminalControllerTest"
+   ],
+   "commit": "d776ebf",
+   "files": [
+    "feature/workspace/src/main/java/com/fot/feature/workspace/terminal/TerminalController.kt",
+    "core/charts/src/main/kotlin/com/fot/core/charts/drawing/ChartDrawings.kt"
+   ],
+   "remaining": "Drawings of earlier versions name no instrument, so every chart still shows them."
+  },
+  {
+   "id": "DEF-018",
+   "severity": "LOW",
+   "area": "Patterns",
+   "title": "The search for similar times finds few cases",
+   "effect": "A similarity of 0.9 leaves mostly shapes that look like a plain trend, often one or two per market.",
+   "status": "OPEN",
+   "repair": "The study says how many cases it has and gives no result below its minimum.",
+   "tests": [
+    "PatternStudyTest"
+   ],
+   "commit": "",
+   "files": [
+    "core/p23/src/main/kotlin/com/fot/core/p23/quant/pattern/PatternStudy.kt"
+   ],
+   "remaining": "Do not lower the limit to get more hits without a new test on later data."
+  },
+  {
+   "id": "DEF-019",
+   "severity": "LOW",
+   "area": "Documents",
+   "title": "The upstream file of phase 2 lists repositories that nobody had read",
+   "effect": "All 15 entries say METADATA_ONLY_NOT_INSPECTED.",
+   "status": "FIXED",
+   "repair": "FOT_UPSTREAM_AUDIT.json names the commit, the licence and every file that was read. The old file stays as history.",
+   "tests": [],
+   "commit": "",
+   "files": [
+    "FOT_UPSTREAM_AUDIT.json"
+   ],
+   "remaining": ""
+  },
+  {
+   "id": "DEF-020",
+   "severity": "LOW",
+   "area": "AI agent",
+   "title": "EvaluateHypothesis has no list of hypothesis IDs",
+   "effect": "A model could only guess an ID.",
+   "status": "OPEN",
+   "repair": "It is not offered to a model. The owner can run it, and its results count as trials.",
+   "tests": [
+    "ShownTrialsTest"
+   ],
+   "commit": "",
+   "files": [
+    "core/p23/src/main/kotlin/com/fot/core/p23/agent/loop/AgentTools.kt"
+   ],
+   "remaining": "Add a tool that lists the hypotheses."
+  },
+  {
+   "id": "DEF-021",
+   "severity": "LOW",
+   "area": "Code",
+   "title": "About 48 types are used by tests only or by nothing",
+   "effect": "They were written in earlier phases, for example a second walk-forward runner, an older chart port and an order book tracker. They cost reading time and can mislead an audit.",
+   "status": "OPEN",
+   "repair": "They are listed in FOT_CAPABILITY_MATRIX.json. None was removed, because some have valid tests.",
+   "tests": [],
+   "commit": "",
+   "files": [
+    "FOT_CAPABILITY_MATRIX.json"
+   ],
+   "remaining": "Decide for each: connect it or remove it with its test."
+  },
+  {
+   "id": "DEF-022",
+   "severity": "MEDIUM",
+   "area": "CI",
+   "title": "UI tests failed when a download server refused one file",
+   "effect": "Robolectric loaded the Android runtime itself in every test process, without another try. On b50eb8e and ab3a96e the server refused it, and 50 test classes failed.",
+   "status": "FIXED",
+   "repair": "Gradle fetches the file once, with its cache and repeated tries. Robolectric works offline.",
+   "tests": [
+    "ManifestAndConfigTest"
+   ],
+   "commit": "bbe7b18",
+   "files": [
+    "build.gradle.kts",
+    "app/build.gradle.kts",
+    "core/database/build.gradle.kts"
+   ],
+   "remaining": ""
+  }
+ ]
+}

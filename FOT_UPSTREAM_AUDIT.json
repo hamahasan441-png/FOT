@@ -1,0 +1,927 @@
+{
+ "schema": 1,
+ "audited_on": "2026-12-23",
+ "rules": [
+  "A row is no integration. Only a row with a path or a test in evidence_in_fot has something that runs in FOT.",
+  "SOURCE_READ and SOURCE_PARTLY_READ name every file that was read. LICENCE_AND_FILE_LIST means that no source file was read, so the finding comes from the file list and general knowledge.",
+  "No upstream code was run and none was copied during this work, so no upstream benchmark exists."
+ ],
+ "counts": {
+  "INDEPENDENTLY_IMPLEMENTED": 9,
+  "REFERENCE": 14,
+  "REJECT": 12,
+  "INTEGRATED_EARLIER": 3,
+  "DEFER": 19
+ },
+ "inspection_counts": {
+  "SOURCE_PARTLY_READ": 33,
+  "LICENCE_AND_FILE_LIST": 23,
+  "SOURCE_READ": 1
+ },
+ "repositories": [
+  {
+   "repository": "nautechsystems/nautilus_trader",
+   "url": "https://github.com/nautechsystems/nautilus_trader",
+   "commit": "8a5c0addb87e9a40c07c48e6b4d3a72a7d261bc6",
+   "commit_date": "2026-12-23T12:59:01+10:00",
+   "licence": "LGPL-3.0",
+   "inspection": "SOURCE_PARTLY_READ",
+   "files": [
+    "crates/execution/src/matching_engine/mod.rs",
+    "crates/model/src/orders/mod.rs"
+   ],
+   "finding": "Event and receive time are separate, orders move through a fixed state table, and the matching engine owns queue and liquidity.",
+   "android": "Rust; a port through JNI would add a native library without a measured need",
+   "decision": "INDEPENDENTLY_IMPLEMENTED",
+   "reason": "LGPL-3.0 code was not copied. The ideas were built in Kotlin with integer ticks and lots.",
+   "evidence_in_fot": "core/autonomous/src/main/kotlin/com/fot/core/autonomous/event/, EventEngineTest"
+  },
+  {
+   "repository": "nkaz001/hftbacktest",
+   "url": "https://github.com/nkaz001/hftbacktest",
+   "commit": "5f3ec40b2afb764e0fea112f941ed85523ef4e88",
+   "commit_date": "2025-12-23T10:31:05-05:00",
+   "licence": "MIT",
+   "inspection": "SOURCE_PARTLY_READ",
+   "files": [
+    "hftbacktest/src/backtest/models/queue.rs"
+   ],
+   "finding": "The place in the queue is an estimate from the size at arrival and later trades; it needs depth data.",
+   "android": "Rust and Python",
+   "decision": "INDEPENDENTLY_IMPLEMENTED",
+   "reason": "The risk-averse queue rule was built again. FOT names its fidelity and never claims level 3.",
+   "evidence_in_fot": "core/autonomous/src/main/kotlin/com/fot/core/autonomous/event/, EventEngineTest"
+  },
+  {
+   "repository": "QuantConnect/Lean",
+   "url": "https://github.com/QuantConnect/Lean",
+   "commit": "b07eecfc0dfcb1cf375acface16fa080288327cb",
+   "commit_date": "2026-12-22T20:05:41-03:00",
+   "licence": "Apache-2.0",
+   "inspection": "SOURCE_PARTLY_READ",
+   "files": [
+    "Common/Orders/Fills/EquityFillModel.cs"
+   ],
+   "finding": "A stop that the open passes is filled at the open; a limit that the open passes gets the open too; stale prices do not fill.",
+   "android": "C#",
+   "decision": "REFERENCE",
+   "reason": "The candle engine and the event core of FOT follow the same gap rules, which confirms them.",
+   "evidence_in_fot": "ExecutionPropertiesTest"
+  },
+  {
+   "repository": "freqtrade/freqtrade",
+   "url": "https://github.com/freqtrade/freqtrade",
+   "commit": "edb4f27f98e692ed6a36cccc44238768f0968498",
+   "commit_date": "2026-12-23T07:12:23+01:00",
+   "licence": "GPL-3.0",
+   "inspection": "SOURCE_PARTLY_READ",
+   "files": [
+    "freqtrade/optimize/analysis/lookahead.py"
+   ],
+   "finding": "Look-ahead is found by calculating again on data that was cut at each signal and comparing.",
+   "android": "GPL-3.0 Python",
+   "decision": "INDEPENDENTLY_IMPLEMENTED",
+   "reason": "FOT already had the same check for strategies (PointInTime guard). It now also runs on every stored formula.",
+   "evidence_in_fot": "PointInTimeDatasetTest, ArtifactFactoryTest"
+  },
+  {
+   "repository": "jesse-ai/jesse",
+   "url": "https://github.com/jesse-ai/jesse",
+   "commit": "84008032798fbb0a02da6297827f52d530da869f",
+   "commit_date": "2026-12-18T17:03:04+01:00",
+   "licence": "MIT",
+   "inspection": "SOURCE_PARTLY_READ",
+   "files": [
+    "jesse/modes/backtest_mode.py"
+   ],
+   "finding": "Resting orders between the last close and the next open are filled in price order at a gap.",
+   "android": "Python",
+   "decision": "REFERENCE",
+   "reason": "The event core of FOT fills resting orders in time and price order. Nothing was missing.",
+   "evidence_in_fot": "EventEngineTest"
+  },
+  {
+   "repository": "hummingbot/hummingbot",
+   "url": "https://github.com/hummingbot/hummingbot",
+   "commit": "3351adad0a09f6a57a202219d3e52fe794672421",
+   "commit_date": "2026-11-18T21:29:45+08:00",
+   "licence": "Apache-2.0",
+   "inspection": "LICENCE_AND_FILE_LIST",
+   "files": [],
+   "finding": "Connectors and market making for live orders.",
+   "android": "Python and Cython",
+   "decision": "REJECT",
+   "reason": "Its purpose is live order routing, which FOT must not do.",
+   "evidence_in_fot": ""
+  },
+  {
+   "repository": "microsoft/RD-Agent",
+   "url": "https://github.com/microsoft/RD-Agent",
+   "commit": "484776c211e4fbbeef03e0ec00d6bbee7362a4f4",
+   "commit_date": "2026-09-23T19:05:10+08:00",
+   "licence": "MIT",
+   "inspection": "SOURCE_PARTLY_READ",
+   "files": [
+    "rdagent/scenarios/qlib/developer/feedback.py",
+    "rdagent/scenarios/qlib/experiment/factor_template/conf_baseline.yaml",
+    "rdagent/scenarios/qlib/experiment/factor_template/conf_combined_factors.yaml"
+   ],
+   "finding": "The feedback that guides the next idea reads return and drawdown of a backtest whose period starts at test_start. The test period therefore takes part in the selection.",
+   "android": "Python; writes and runs code",
+   "decision": "REJECT",
+   "reason": "Generated code may not run in FOT, and the feedback leaks the test period. FOT keeps a reserved holdout and counts every trial.",
+   "evidence_in_fot": "ResearchProtocolTest, TrialRegistry"
+  },
+  {
+   "repository": "ICT-FinD-Lab/alphagen",
+   "url": "https://github.com/ICT-FinD-Lab/alphagen",
+   "commit": "259687e8f316994426416c530a94842a2fe6405e",
+   "commit_date": "2026-06-04T13:54:37+08:00",
+   "licence": "None in the repository: no right to reuse",
+   "inspection": "SOURCE_PARTLY_READ",
+   "files": [
+    "alphagen/models/linear_alpha_pool.py",
+    "scripts/rl.py"
+   ],
+   "finding": "A new formula is kept only when it adds to a pool, measured by its correlation with the formulas that are there.",
+   "android": "PyTorch training",
+   "decision": "REFERENCE",
+   "reason": "No licence. FOT compares formulas by their calculation and rejects copies; a weighted pool is not built.",
+   "evidence_in_fot": "FormulaSearch, ArtifactFactory"
+  },
+  {
+   "repository": "microsoft/qlib",
+   "url": "https://github.com/microsoft/qlib",
+   "commit": "8a165037314818e6d6b93dc165841e5582063a74",
+   "commit_date": "2026-12-07T13:07:10+08:00",
+   "licence": "MIT",
+   "inspection": "SOURCE_PARTLY_READ",
+   "files": [
+    "qlib/contrib/evaluate.py"
+   ],
+   "finding": "Its default analysis sums returns and does not compound them.",
+   "android": "Python and Cython",
+   "decision": "INTEGRATED_EARLIER",
+   "reason": "The Qlib158 formulas were built in Kotlin before this work and are compared with upstream numbers.",
+   "evidence_in_fot": "FactorLibraryTest"
+  },
+  {
+   "repository": "MilesCranmer/PySR",
+   "url": "https://github.com/MilesCranmer/PySR",
+   "commit": "a306393b1888d72fefab6c44b8ba3246a7c8fa67",
+   "commit_date": "2026-11-23T21:40:47+00:00",
+   "licence": "Apache-2.0",
+   "inspection": "LICENCE_AND_FILE_LIST",
+   "files": [],
+   "finding": "Symbolic regression with a front of error against complexity.",
+   "android": "Julia runtime",
+   "decision": "DEFER",
+   "reason": "FormulaSearch already limits size and tests on later bars. A complexity front needs a benchmark first.",
+   "evidence_in_fot": ""
+  },
+  {
+   "repository": "trevorstephens/gplearn",
+   "url": "https://github.com/trevorstephens/gplearn",
+   "commit": "0390aea8639ce5f6c0b388400e07b58c05acad6a",
+   "commit_date": "2026-01-11T08:16:42+11:00",
+   "licence": "BSD-3-Clause",
+   "inspection": "SOURCE_PARTLY_READ",
+   "files": [
+    "gplearn/genetic.py",
+    "gplearn/fitness.py"
+   ],
+   "finding": "Tournament, crossover and three mutations with a penalty for length.",
+   "android": "Python",
+   "decision": "REFERENCE",
+   "reason": "FormulaSearch has crossover and mutation over a typed grammar. No gap that a test shows.",
+   "evidence_in_fot": "QxFormulaDiscoveryTest"
+  },
+  {
+   "repository": "DEAP/deap",
+   "url": "https://github.com/DEAP/deap",
+   "commit": "8a96fd3a75026f7b30e835f595a5199c75634ddf",
+   "commit_date": "2026-04-17T16:59:38-04:00",
+   "licence": "LGPL-3.0",
+   "inspection": "LICENCE_AND_FILE_LIST",
+   "files": [],
+   "finding": "General evolutionary algorithms.",
+   "android": "Python",
+   "decision": "REFERENCE",
+   "reason": "Same role as gplearn.",
+   "evidence_in_fot": ""
+  },
+  {
+   "repository": "optuna/optuna",
+   "url": "https://github.com/optuna/optuna",
+   "commit": "9fa7c90e431008144a828c90b4e09c5a347df06e",
+   "commit_date": "2026-12-11T18:23:10+09:00",
+   "licence": "MIT",
+   "inspection": "LICENCE_AND_FILE_LIST",
+   "files": [],
+   "finding": "Bayesian and evolutionary search of parameters.",
+   "android": "Python",
+   "decision": "DEFER",
+   "reason": "More efficient search finds more chance results. The number of trials matters more here than the speed of the search.",
+   "evidence_in_fot": ""
+  },
+  {
+   "repository": "facebookresearch/nevergrad",
+   "url": "https://github.com/facebookresearch/nevergrad",
+   "commit": "56eff1e3da183924362b59f91bd649ecd3eb979f",
+   "commit_date": "2026-12-20T13:24:25+00:00",
+   "licence": "MIT",
+   "inspection": "LICENCE_AND_FILE_LIST",
+   "files": [],
+   "finding": "Search without gradients.",
+   "android": "Python",
+   "decision": "DEFER",
+   "reason": "Same reason as Optuna.",
+   "evidence_in_fot": ""
+  },
+  {
+   "repository": "stumpy-dev/stumpy",
+   "url": "https://github.com/stumpy-dev/stumpy",
+   "commit": "7f7c7710d71e9641166c10972a85dd749bd250d3",
+   "commit_date": "2026-12-18T05:52:26-05:00",
+   "licence": "BSD-3-Clause",
+   "inspection": "SOURCE_PARTLY_READ",
+   "files": [
+    "stumpy/stump.py",
+    "stumpy/config.py"
+   ],
+   "finding": "The matrix profile grows along diagonals with a running covariance; an exclusion zone keeps a window from matching itself.",
+   "android": "Numba",
+   "decision": "INDEPENDENTLY_IMPLEMENTED",
+   "reason": "Built in Kotlin as a left profile, so a window is only compared with earlier ones.",
+   "evidence_in_fot": "core/p23/.../quant/pattern/Shapes.kt, PatternStudyTest"
+  },
+  {
+   "repository": "tslearn-team/tslearn",
+   "url": "https://github.com/tslearn-team/tslearn",
+   "commit": "11237286a1f5042f30d96a854863e56581240625",
+   "commit_date": "2026-12-17T17:20:54+01:00",
+   "licence": "BSD-2-Clause",
+   "inspection": "LICENCE_AND_FILE_LIST",
+   "files": [],
+   "finding": "Time warping, soft-DTW averages, shapelets, clustering.",
+   "android": "Python",
+   "decision": "INDEPENDENTLY_IMPLEMENTED",
+   "reason": "Only time warping with a Sakoe-Chiba band was built, from the definition. Clusters and shapelets are open.",
+   "evidence_in_fot": "Shapes.kt, PatternStudyTest"
+  },
+  {
+   "repository": "aeon-toolkit/aeon",
+   "url": "https://github.com/aeon-toolkit/aeon",
+   "commit": "1a87688bc6cf9a47bf74523b3c9a80be248e6b75",
+   "commit_date": "2026-12-23T08:58:58+00:00",
+   "licence": "BSD-3-Clause",
+   "inspection": "LICENCE_AND_FILE_LIST",
+   "files": [],
+   "finding": "Shapelets, DAMP, MERLIN, left STAMPI and other discord methods.",
+   "android": "Python with Numba",
+   "decision": "DEFER",
+   "reason": "The left profile gives the same discords for the sizes a phone shows. DAMP is useful only for longer series.",
+   "evidence_in_fot": ""
+  },
+  {
+   "repository": "deepcharles/ruptures",
+   "url": "https://github.com/deepcharles/ruptures",
+   "commit": "c68032c198b98b73abfd3f13944f6bfd643f521a",
+   "commit_date": "2026-12-22T11:08:27+01:00",
+   "licence": "BSD-2-Clause",
+   "inspection": "SOURCE_PARTLY_READ",
+   "files": [
+    "src/ruptures/detection/pelt.py"
+   ],
+   "finding": "Exact change points by pruned dynamic programming with a penalty.",
+   "android": "C and Python",
+   "decision": "INDEPENDENTLY_IMPLEMENTED",
+   "reason": "Exact search without pruning, because pruning is not exact with a minimum length. FOT adds the bar at which a change could first be known.",
+   "evidence_in_fot": "VolatilityShifts.kt, PatternStudyTest"
+  },
+  {
+   "repository": "yzhao062/pyod",
+   "url": "https://github.com/yzhao062/pyod",
+   "commit": "a94681fac14f24991410edb2b6fc21cf68339e27",
+   "commit_date": "2026-12-18T21:33:13-08:00",
+   "licence": "BSD-2-Clause",
+   "inspection": "LICENCE_AND_FILE_LIST",
+   "files": [],
+   "finding": "A collection of outlier detectors.",
+   "android": "Python",
+   "decision": "DEFER",
+   "reason": "The discord score covers one series. Several inputs need a labelled test first.",
+   "evidence_in_fot": ""
+  },
+  {
+   "repository": "hmmlearn/hmmlearn",
+   "url": "https://github.com/hmmlearn/hmmlearn",
+   "commit": "e01a10e99df1042e4c1e6b7c822fd292dd37502f",
+   "commit_date": "2024-10-31T10:14:19+01:00",
+   "licence": "BSD-3-Clause",
+   "inspection": "SOURCE_PARTLY_READ",
+   "files": [
+    "src/hmmlearn/base.py"
+   ],
+   "finding": "Both decoders, Viterbi and forward-backward, read the whole series.",
+   "android": "C++ and Python",
+   "decision": "REJECT",
+   "reason": "Its states at a bar depend on later bars. The regime model of FOT is causal and tested so.",
+   "evidence_in_fot": "RegimeEngineTest"
+  },
+  {
+   "repository": "niall-oc/pyharmonics",
+   "url": "https://github.com/niall-oc/pyharmonics",
+   "commit": "633512175763d60af1fcb0d3383849bc4890a340",
+   "commit_date": "2025-03-12T20:48:27+00:00",
+   "licence": "\"NOC License\", which forbids use",
+   "inspection": "SOURCE_PARTLY_READ",
+   "files": [
+    "LICENSE",
+    "src/pyharmonics/technicals.py"
+   ],
+   "finding": "Peaks need a number of later bars.",
+   "android": "Python",
+   "decision": "REJECT",
+   "reason": "The licence forbids use, and the peaks look ahead without saying so.",
+   "evidence_in_fot": ""
+  },
+  {
+   "repository": "joshyattridge/smart-money-concepts",
+   "url": "https://github.com/joshyattridge/smart-money-concepts",
+   "commit": "1b62fd6c41e1f508e7ed76831a039fa4c82d42f6",
+   "commit_date": "2026-04-03T15:16:50+01:00",
+   "licence": "MIT",
+   "inspection": "SOURCE_PARTLY_READ",
+   "files": [
+    "smartmoneyconcepts/smc.py"
+   ],
+   "finding": "swing_highs_lows and fvg use shift(-n), so a swing stands at its own bar before it could be known.",
+   "android": "Python",
+   "decision": "REJECT",
+   "reason": "It would backdate patterns. The structure engine of FOT keeps the confirmation time.",
+   "evidence_in_fot": "V3IntelligenceTest"
+  },
+  {
+   "repository": "GregoryMorse/trendln",
+   "url": "https://github.com/GregoryMorse/trendln",
+   "commit": "82dcb119a667f1a1ef5dd8e5a55624236e56973d",
+   "commit_date": "2026-04-09T13:57:46+02:00",
+   "licence": "MIT",
+   "inspection": "SOURCE_PARTLY_READ",
+   "files": [
+    "trendln/__init__.py"
+   ],
+   "finding": "Extremes come from centred windows or derivatives, so the last ones change with new bars.",
+   "android": "Python",
+   "decision": "REJECT",
+   "reason": "Same look-ahead. Confirmed swings exist in FOT.",
+   "evidence_in_fot": ""
+  },
+  {
+   "repository": "TA-Lib/ta-lib",
+   "url": "https://github.com/TA-Lib/ta-lib",
+   "commit": "908717baf211c3dcd40cbc629e0aeaf504d84f7f",
+   "commit_date": "2026-12-21T13:04:58+00:00",
+   "licence": "BSD-3-Clause",
+   "inspection": "LICENCE_AND_FILE_LIST",
+   "files": [],
+   "finding": "About 200 indicators in C.",
+   "android": "C; JNI possible",
+   "decision": "REFERENCE",
+   "reason": "The 55 indicators of FOT are in Kotlin and tested for causality.",
+   "evidence_in_fot": "IndicatorQualityTest"
+  },
+  {
+   "repository": "online-ml/river",
+   "url": "https://github.com/online-ml/river",
+   "commit": "ed6c09f224fec43e4d86689f0863a510fa3fa077",
+   "commit_date": "2026-12-22T06:54:13+01:00",
+   "licence": "BSD-3-Clause",
+   "inspection": "SOURCE_PARTLY_READ",
+   "files": [
+    "river/drift/adwin.py"
+   ],
+   "finding": "ADWIN finds a change of a mean online with a bound on false alarms.",
+   "android": "Rust and Python",
+   "decision": "DEFER",
+   "reason": "A good fit for noticing decay of a rule in paper trading. It needs a real paper history first.",
+   "evidence_in_fot": ""
+  },
+  {
+   "repository": "jakobrunge/tigramite",
+   "url": "https://github.com/jakobrunge/tigramite",
+   "commit": "ff3ff13e1481073b8c5833a6fde1c304627a208e",
+   "commit_date": "2026-01-14T23:41:35+01:00",
+   "licence": "GPL-3.0",
+   "inspection": "LICENCE_AND_FILE_LIST",
+   "files": [],
+   "finding": "Causal graphs from time series.",
+   "android": "GPL-3.0 Python",
+   "decision": "DEFER",
+   "reason": "Needs several aligned series and strong assumptions.",
+   "evidence_in_fot": ""
+  },
+  {
+   "repository": "py-why/dowhy",
+   "url": "https://github.com/py-why/dowhy",
+   "commit": "bca8888f465f83086dd199dd21c24d0160085c02",
+   "commit_date": "2026-12-23T01:01:29-08:00",
+   "licence": "MIT",
+   "inspection": "LICENCE_AND_FILE_LIST",
+   "files": [],
+   "finding": "Effects from a stated causal graph.",
+   "android": "Python",
+   "decision": "DEFER",
+   "reason": "Same reason.",
+   "evidence_in_fot": ""
+  },
+  {
+   "repository": "scikit-learn-contrib/MAPIE",
+   "url": "https://github.com/scikit-learn-contrib/MAPIE",
+   "commit": "10765e4e542a5931fe8949e5433c5c0c288f7c83",
+   "commit_date": "2026-12-09T16:27:24+01:00",
+   "licence": "BSD-3-Clause",
+   "inspection": "SOURCE_PARTLY_READ",
+   "files": [
+    "mapie/regression/time_series_regression.py"
+   ],
+   "finding": "EnbPI and ACI give intervals for series that change.",
+   "android": "Python",
+   "decision": "DEFER",
+   "reason": "Useful when FOT shows forecasts with a range. It shows none now.",
+   "evidence_in_fot": ""
+  },
+  {
+   "repository": "microsoft/LightGBM",
+   "url": "https://github.com/microsoft/LightGBM",
+   "commit": "cb69ca3e41bd68336eac76bc87e9a854455db515",
+   "commit_date": "2026-12-21T20:05:18+01:00",
+   "licence": "MIT",
+   "inspection": "LICENCE_AND_FILE_LIST",
+   "files": [],
+   "finding": "Gradient boosting.",
+   "android": "C++",
+   "decision": "DEFER",
+   "reason": "No study in FOT shows yet that a learned model beats its simple rules, so a large library has no case.",
+   "evidence_in_fot": ""
+  },
+  {
+   "repository": "dmlc/xgboost",
+   "url": "https://github.com/dmlc/xgboost",
+   "commit": "c5592ddfd75581e4215fca27df23dd9a52b2d428",
+   "commit_date": "2026-12-23T14:13:17+08:00",
+   "licence": "Apache-2.0",
+   "inspection": "LICENCE_AND_FILE_LIST",
+   "files": [],
+   "finding": "Gradient boosting.",
+   "android": "C++",
+   "decision": "DEFER",
+   "reason": "Same reason.",
+   "evidence_in_fot": ""
+  },
+  {
+   "repository": "amazon-science/chronos-forecasting",
+   "url": "https://github.com/amazon-science/chronos-forecasting",
+   "commit": "21338bbc48a944d85c7b36bb2a106775d4001716",
+   "commit_date": "2026-12-22T08:52:46+00:00",
+   "licence": "Apache-2.0",
+   "inspection": "SOURCE_PARTLY_READ",
+   "files": [
+    "README.md"
+   ],
+   "finding": "Chronos-3 tiny has 25 million parameters and a file of 49.5 MB by its README.",
+   "android": "Would need an export and a runtime",
+   "decision": "DEFER",
+   "reason": "The size is possible on a phone. It needs a test on later data against a random walk before it may enter the app.",
+   "evidence_in_fot": ""
+  },
+  {
+   "repository": "google-research/timesfm",
+   "url": "https://github.com/google-research/timesfm",
+   "commit": "ea457bd17a31c7df4d392ceef30bcb170ae1272a",
+   "commit_date": "2026-12-17T15:53:29-08:00",
+   "licence": "Apache-2.0",
+   "inspection": "SOURCE_PARTLY_READ",
+   "files": [
+    "README.md"
+   ],
+   "finding": "Version 3.0 exists since August 2026; pretrained weights have their own licence notice.",
+   "android": "Too large to bundle",
+   "decision": "DEFER",
+   "reason": "The weights need a licence review, and the same test as Chronos.",
+   "evidence_in_fot": ""
+  },
+  {
+   "repository": "microsoft/onnxruntime",
+   "url": "https://github.com/microsoft/onnxruntime",
+   "commit": "a817c74168ba469b67acae38ee90a210b770ed2c",
+   "commit_date": "2026-12-23T07:57:25+00:00",
+   "licence": "MIT",
+   "inspection": "LICENCE_AND_FILE_LIST",
+   "files": [],
+   "finding": "A runtime for trained models.",
+   "android": "It has Android sources",
+   "decision": "DEFER",
+   "reason": "There is no model to run yet.",
+   "evidence_in_fot": ""
+  },
+  {
+   "repository": "ContinualAI/avalanche",
+   "url": "https://github.com/ContinualAI/avalanche",
+   "commit": "eb075be393e1f458b2c352514ff6c17b5a2c0f4e",
+   "commit_date": "2025-03-11T17:16:55+01:00",
+   "licence": "MIT",
+   "inspection": "LICENCE_AND_FILE_LIST",
+   "files": [],
+   "finding": "Continual learning of neural networks.",
+   "android": "PyTorch",
+   "decision": "REJECT",
+   "reason": "FOT trains no network on the phone.",
+   "evidence_in_fot": ""
+  },
+  {
+   "repository": "polakowo/vectorbt",
+   "url": "https://github.com/polakowo/vectorbt",
+   "commit": "78b429862661346bfe6f9ca6965ab6810e38e35b",
+   "commit_date": "2026-12-22T22:40:26+00:00",
+   "licence": "Apache-2.0 with Commons Clause",
+   "inspection": "SOURCE_PARTLY_READ",
+   "files": [
+    "vectorbt/portfolio/nb.py"
+   ],
+   "finding": "Fills at a price that the caller gives, with slippage and fees.",
+   "android": "Python with Numba",
+   "decision": "REFERENCE",
+   "reason": "Fast sweeps make many trials. An optional worker for a computer exists since P2.3 and is not needed.",
+   "evidence_in_fot": "services/vectorbt_worker"
+  },
+  {
+   "repository": "hudson-and-thames/mlfinlab",
+   "url": "https://github.com/hudson-and-thames/mlfinlab",
+   "commit": "79dcc7120ec84110578f75b025a75850eb72fc73",
+   "commit_date": "2021-12-01T09:04:50+01:00",
+   "licence": "Proprietary agreement of the owner",
+   "inspection": "SOURCE_PARTLY_READ",
+   "files": [
+    "LICENSE.txt",
+    "mlfinlab/cross_validation/combinatorial.py"
+   ],
+   "finding": "The public files hold only signatures; the bodies are \"pass\".",
+   "android": "None",
+   "decision": "REJECT",
+   "reason": "No code and a proprietary licence.",
+   "evidence_in_fot": ""
+  },
+  {
+   "repository": "stefan-jansen/alphalens-reloaded",
+   "url": "https://github.com/stefan-jansen/alphalens-reloaded",
+   "commit": "f1468f161d1ef3cf8ff8225df07be7bec7701ff1",
+   "commit_date": "2026-12-21T09:03:03-05:00",
+   "licence": "Apache-2.0",
+   "inspection": "SOURCE_PARTLY_READ",
+   "files": [
+    "src/alphalens/utils.py"
+   ],
+   "finding": "Its own notes say that the outlier filter looks ahead.",
+   "android": "Python",
+   "decision": "REFERENCE",
+   "reason": "Rank correlation by horizon exists in FOT without that filter.",
+   "evidence_in_fot": "TimingStudy"
+  },
+  {
+   "repository": "ranaroussi/quantstats",
+   "url": "https://github.com/ranaroussi/quantstats",
+   "commit": "d1a214fb906e76f974f45cdccf923b601c67a756",
+   "commit_date": "2026-11-02T14:00:34+00:00",
+   "licence": "Apache-2.0",
+   "inspection": "SOURCE_PARTLY_READ",
+   "files": [
+    "quantstats/stats.py"
+   ],
+   "finding": "Probabilistic Sharpe ratio without a correction for the number of trials.",
+   "android": "Python",
+   "decision": "REFERENCE",
+   "reason": "FOT uses the deflated Sharpe ratio, which has that correction.",
+   "evidence_in_fot": "DeflatedSharpe"
+  },
+  {
+   "repository": "dcajasn/Riskfolio-Lib",
+   "url": "https://github.com/dcajasn/Riskfolio-Lib",
+   "commit": "d5ec08654efa98810f1da99fa8f24958d739183e",
+   "commit_date": "2026-12-22T17:25:48-05:00",
+   "licence": "BSD-3-Clause",
+   "inspection": "LICENCE_AND_FILE_LIST",
+   "files": [],
+   "finding": "Portfolio optimisation.",
+   "android": "Python with solvers",
+   "decision": "DEFER",
+   "reason": "FOT has limits for the risk of a portfolio. Nothing asks for an optimiser yet.",
+   "evidence_in_fot": ""
+  },
+  {
+   "repository": "skfolio/skfolio",
+   "url": "https://github.com/skfolio/skfolio",
+   "commit": "f6f44223d3746e2ab7eafa27ab45773cd963a6bb",
+   "commit_date": "2026-12-22T23:29:29+00:00",
+   "licence": "BSD-3-Clause",
+   "inspection": "SOURCE_PARTLY_READ",
+   "files": [
+    "src/skfolio/model_selection/_combinatorial.py"
+   ],
+   "finding": "Combinatorial cross-validation with a purge and an embargo on both sides of each test block.",
+   "android": "Python",
+   "decision": "REFERENCE",
+   "reason": "FOT has purged folds with an embargo and the probability of overfitting.",
+   "evidence_in_fot": "FoldPlanParityTest, QxValidationDesignTest"
+  },
+  {
+   "repository": "cvxgrp/cvxportfolio",
+   "url": "https://github.com/cvxgrp/cvxportfolio",
+   "commit": "351c782b9b8b395c1a5f886b77e0d55f1bc9396e",
+   "commit_date": "2026-04-27T18:01:55+04:00",
+   "licence": "GPL-3.0",
+   "inspection": "LICENCE_AND_FILE_LIST",
+   "files": [],
+   "finding": "Portfolio optimisation over several periods.",
+   "android": "GPL-3.0 Python",
+   "decision": "DEFER",
+   "reason": "Same reason.",
+   "evidence_in_fot": ""
+  },
+  {
+   "repository": "langchain-ai/deepagents",
+   "url": "https://github.com/langchain-ai/deepagents",
+   "commit": "e3f3b853630502740cedd5bb9b440d092faee17c",
+   "commit_date": "2026-12-22T19:42:26-06:00",
+   "licence": "MIT",
+   "inspection": "SOURCE_PARTLY_READ",
+   "files": [
+    "libs/deepagents/deepagents/middleware/rubric.py",
+    "libs/deepagents/deepagents/middleware/_tool_disclosure.py"
+   ],
+   "finding": "A separate grader checks an answer before it is final, and tools appear only when they are needed.",
+   "android": "Python",
+   "decision": "INDEPENDENTLY_IMPLEMENTED",
+   "reason": "Both ideas are in the loop of FOT: FindTools and a second request that checks the answer.",
+   "evidence_in_fot": "core/p23/.../agent/loop/, AgentRunnerTest"
+  },
+  {
+   "repository": "langchain-ai/langgraph",
+   "url": "https://github.com/langchain-ai/langgraph",
+   "commit": "2d0dc8c66c5b11e74e58dbe7fa01a09b28158d26",
+   "commit_date": "2026-12-22T18:16:33+00:00",
+   "licence": "MIT",
+   "inspection": "LICENCE_AND_FILE_LIST",
+   "files": [],
+   "finding": "A checkpoint after every step, so a run goes on after a restart.",
+   "android": "Python",
+   "decision": "INDEPENDENTLY_IMPLEMENTED",
+   "reason": "FOT stores the task after every request and call. It has no graph engine.",
+   "evidence_in_fot": "AgentRunnerTest"
+  },
+  {
+   "repository": "OpenHands/OpenHands",
+   "url": "https://github.com/OpenHands/OpenHands",
+   "commit": "c49f1584b0b1f7a5f322ae3533e4d4a2e1ac6dc8",
+   "commit_date": "2026-12-22T14:08:32+00:00",
+   "licence": "MIT",
+   "inspection": "LICENCE_AND_FILE_LIST",
+   "files": [],
+   "finding": "At this commit the repository holds a web client; the agent runs on a server.",
+   "android": "No",
+   "decision": "REJECT",
+   "reason": "It needs a server and runs code.",
+   "evidence_in_fot": ""
+  },
+  {
+   "repository": "letta-ai/letta",
+   "url": "https://github.com/letta-ai/letta",
+   "commit": "8816d3a8516893bfdc0fa14bfb1235226012e295",
+   "commit_date": "2026-10-18T15:28:01-07:00",
+   "licence": "Apache-2.0",
+   "inspection": "SOURCE_PARTLY_READ",
+   "files": [
+    "README.md"
+   ],
+   "finding": "The repository now only points to letta-ai/letta-code.",
+   "android": "No",
+   "decision": "REJECT",
+   "reason": "The code moved, and it needs a server or a desktop.",
+   "evidence_in_fot": ""
+  },
+  {
+   "repository": "openai/openai-agents-python",
+   "url": "https://github.com/openai/openai-agents-python",
+   "commit": "7a9ba33ad30c11ba9998943144c4f44e22a18c22",
+   "commit_date": "2026-12-23T08:17:32+00:00",
+   "licence": "MIT",
+   "inspection": "SOURCE_PARTLY_READ",
+   "files": [
+    "src/agents/run_internal/run_loop.py"
+   ],
+   "finding": "Limits of turns, checks before and after a run, approvals.",
+   "android": "Python",
+   "decision": "INDEPENDENTLY_IMPLEMENTED",
+   "reason": "The loop of FOT has limits of requests, calls and money, and permissions by tool.",
+   "evidence_in_fot": "AgentRunnerTest, ToolRegistryHardeningTest"
+  },
+  {
+   "repository": "microsoft/agent-framework",
+   "url": "https://github.com/microsoft/agent-framework",
+   "commit": "7e23e3f1c7e8ef2f19169da71cc72cba02974731",
+   "commit_date": "2026-12-21T19:41:18+00:00",
+   "licence": "MIT",
+   "inspection": "LICENCE_AND_FILE_LIST",
+   "files": [],
+   "finding": "Agents and workflows for .NET and Python.",
+   "android": "No",
+   "decision": "REFERENCE",
+   "reason": "No idea beyond the ones above was looked for.",
+   "evidence_in_fot": ""
+  },
+  {
+   "repository": "anthropics/skills",
+   "url": "https://github.com/anthropics/skills",
+   "commit": "719bc4d770751e89b8937629f83a2f87bcdef070",
+   "commit_date": "2026-12-22T19:49:57+00:00",
+   "licence": "Per skill (README: many Apache-2.0)",
+   "inspection": "SOURCE_PARTLY_READ",
+   "files": [
+    "README.md"
+   ],
+   "finding": "A skill is a text with a name, a description and steps.",
+   "android": "Text",
+   "decision": "REFERENCE",
+   "reason": "Stored steps of FOT have the same parts but hold typed calls and no instructions for a model.",
+   "evidence_in_fot": "ArtifactFactoryTest"
+  },
+  {
+   "repository": "bmoscon/cryptofeed",
+   "url": "https://github.com/bmoscon/cryptofeed",
+   "commit": "8ad8f879455bf8e7a1139f5ecb2cb6919bc6aeca",
+   "commit_date": "2026-12-04T16:28:50-05:00",
+   "licence": "AGPL-3.0-or-later with an attribution term",
+   "inspection": "SOURCE_PARTLY_READ",
+   "files": [
+    "cryptofeed/exchanges/binance.py",
+    "LICENSE"
+   ],
+   "finding": "A missing update number throws the book away and starts from a new snapshot.",
+   "android": "AGPL-3.0 Python",
+   "decision": "REJECT",
+   "reason": "The licence excludes its code. FOT asks for whole snapshots and keeps no running book, so no gap can stay unseen.",
+   "evidence_in_fot": "BinanceSpotProvider"
+  },
+  {
+   "repository": "ccxt/ccxt",
+   "url": "https://github.com/ccxt/ccxt",
+   "commit": "d2065a66613890ac3acd6604b80b5ca78e6066db",
+   "commit_date": "2026-12-23T09:10:22+00:00",
+   "licence": "MIT",
+   "inspection": "LICENCE_AND_FILE_LIST",
+   "files": [],
+   "finding": "More than one hundred exchanges behind one interface.",
+   "android": "JavaScript and others",
+   "decision": "DEFER",
+   "reason": "Each exchange needs its own terms and tests. One provider that is checked is worth more.",
+   "evidence_in_fot": ""
+  },
+  {
+   "repository": "binance/binance-public-data",
+   "url": "https://github.com/binance/binance-public-data",
+   "commit": "65789b9bdaf74e065f9db6540296b148be0eac0a",
+   "commit_date": "2026-12-21T14:51:58+01:00",
+   "licence": "Scripts MIT by README; data under Vision Dataset Terms 1.1 (CC BY-NC-SA 4.0 with a permission for personal trading)",
+   "inspection": "SOURCE_READ",
+   "files": [
+    "TERMS_AND_CONDITIONS.md",
+    "README.md"
+   ],
+   "finding": "Terms 1.1 of 21 December 2026: CC BY-NC-SA 4.0, personal trading with own funds is allowed, sharing is not. An AI provider may only process the data and may not keep it or train on it (4.6).",
+   "android": "Yes, over HTTPS",
+   "decision": "INTEGRATED_EARLIER",
+   "reason": "FOT asks for consent, never bundles the data, and sends every AI request with data_collection \"deny\" and zdr true.",
+   "evidence_in_fot": "BinanceArchive, BinanceTradeArchive, QxDirectSessionTest, QxAgentSessionTest"
+  },
+  {
+   "repository": "spotware/OpenApiPy",
+   "url": "https://github.com/spotware/OpenApiPy",
+   "commit": "e944996e6fe9436b8b4a1b668da4ac41a826bb85",
+   "commit_date": "2024-08-07T11:46:27+03:00",
+   "licence": "MIT",
+   "inspection": "SOURCE_PARTLY_READ",
+   "files": [
+    "ctrader_open_api/endpoints.py",
+    "ctrader_open_api/auth.py",
+    "ctrader_open_api/tcpProtocol.py"
+   ],
+   "finding": "Protocol buffers over TLS to port 5035. It needs a client ID and a secret of a registered application and a login of the owner.",
+   "android": "Possible in Kotlin",
+   "decision": "DEFER",
+   "reason": "BLOCKED: it needs an application registered by the owner and a cTrader account. A secret inside an APK can be read by anyone, so the owner would enter their own.",
+   "evidence_in_fot": ""
+  },
+  {
+   "repository": "quickfix/quickfix",
+   "url": "https://github.com/quickfix/quickfix",
+   "commit": "386ce46e917ae494ab6e90b1be90fd421cdbe3f9",
+   "commit_date": "2026-05-20T21:18:13+01:00",
+   "licence": "QuickFIX Software License 1.0 (BSD style with acknowledgement)",
+   "inspection": "LICENCE_AND_FILE_LIST",
+   "files": [],
+   "finding": "FIX sessions in C++.",
+   "android": "C++; a small FIX session in Kotlin would be simpler",
+   "decision": "DEFER",
+   "reason": "BLOCKED: the FIX access of Dukascopy needs a contract and credentials of the owner.",
+   "evidence_in_fot": ""
+  },
+  {
+   "repository": "BookmapAPI/DemoStrategies",
+   "url": "https://github.com/BookmapAPI/DemoStrategies",
+   "commit": "41cfec747c0d2d71b38cafecab0215c79dc39585",
+   "commit_date": "2026-11-09T09:14:16+00:00",
+   "licence": "None in the repository: no right to reuse",
+   "inspection": "SOURCE_PARTLY_READ",
+   "files": [
+    "README.md"
+   ],
+   "finding": "Examples for the desktop program Bookmap.",
+   "android": "No",
+   "decision": "REJECT",
+   "reason": "Needs a desktop program and has no licence.",
+   "evidence_in_fot": ""
+  },
+  {
+   "repository": "QuantaAlpha/QuantaAlpha",
+   "url": "https://github.com/QuantaAlpha/QuantaAlpha",
+   "commit": "b7ceb27b1001261d7a95b209a963664ae1f8ab23",
+   "commit_date": "2026-06-29T12:55:11-04:00",
+   "licence": "README badge says MIT, no licence text in the repository",
+   "inspection": "SOURCE_PARTLY_READ",
+   "files": [
+    "configs/backtest.yaml",
+    "quantaalpha/factors/factor_template/conf_baseline.yaml",
+    "quantaalpha/factors/factor_template/conf_combined_factors.yaml",
+    "quantaalpha/pipeline/evolution/controller.py"
+   ],
+   "finding": "Ideas change by mutation and crossover of whole research paths. The evolution is scored on 2021, and the last test runs on 2022 to 2025.",
+   "android": "Python; writes and runs code",
+   "decision": "REFERENCE",
+   "reason": "The separate last test is right and FOT has it too. Generated code may not run in FOT. The number of trials is not corrected for in the files read.",
+   "evidence_in_fot": "StrategyEvolutionTest"
+  },
+  {
+   "repository": "HKUDS/Vibe-Trading",
+   "url": "https://github.com/HKUDS/Vibe-Trading",
+   "commit": "1164e30fa30e6cf906d87314fb8aad6e0dfcf464",
+   "commit_date": "2026-12-23T11:35:36+08:00",
+   "licence": "MIT",
+   "inspection": "LICENCE_AND_FILE_LIST",
+   "files": [],
+   "finding": "Alpha Zoo, skills and research desks.",
+   "android": "Python",
+   "decision": "INTEGRATED_EARLIER",
+   "reason": "Its formulas were built in Kotlin at an earlier commit and are compared with its numbers. This commit was only listed.",
+   "evidence_in_fot": "FactorLibraryTest, fot-qx/10_VIBE_TRADING_INTEGRATION.md"
+  },
+  {
+   "repository": "codelion/openevolve",
+   "url": "https://github.com/codelion/openevolve",
+   "commit": "fd12748fd00085eaa2b7b23077e7b41518d76072",
+   "commit_date": "2026-12-23T13:16:22+05:30",
+   "licence": "Apache-2.0",
+   "inspection": "SOURCE_PARTLY_READ",
+   "files": [
+    "openevolve/database.py"
+   ],
+   "finding": "Islands with a grid of features keep different solutions alive.",
+   "android": "Python; runs code",
+   "decision": "REFERENCE",
+   "reason": "Keeping variety is useful for FormulaSearch. It is not built, and more search needs more correction.",
+   "evidence_in_fot": ""
+  }
+ ],
+ "not_found": [
+  {
+   "name": "QuantEvolve",
+   "paper": "https://arxiv.org/abs/2510.18569",
+   "finding": "A paper. No public code was found.",
+   "decision": "REFERENCE"
+  }
+ ],
+ "packages": [
+  {
+   "name": "@openrouter/sdk",
+   "version": "1.5.283",
+   "registry": "npm",
+   "files": [
+    "esm/models/providerpreferences.d.ts",
+    "esm/models/imagegenerationproviderpreferences.d.ts"
+   ],
+   "finding": "\"deny\" excludes training on the data; only zdr also excludes keeping it.",
+   "decision": "REFERENCE",
+   "evidence_in_fot": "QxDirectSessionTest, QxAgentSessionTest"
+  }
+ ]
+}

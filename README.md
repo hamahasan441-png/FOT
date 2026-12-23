@@ -16,6 +16,9 @@ research and paper trading only, and asks the AI provider of the owner directly.
 | [Data sources](fot-qx/integration/PHASE04_SOURCE_DECISIONS.md) | Which data is used, and why |
 | [The 67 roles](fot-qx/integration/PHASE07_CAPABILITIES.md) | What stands behind each role |
 | [Verification and release build](fot-qx/integration/PHASE13_VERIFICATION.md) | What is tested, and what is not |
+| [Final acceptance](FOT_FINAL_ACCEPTANCE.md) | Which build was checked, how, and what is still open |
+| [Evaluation of Master AI](FOT_AGENT_EVALUATION.md) and [integration evidence](FOT_INTEGRATION_EVIDENCE.md) | How the model uses tools; what came from ideas of other projects and what was measured |
+| [Execution state](FOT_EXECUTION_STATE.json), [capabilities](FOT_CAPABILITY_MATRIX.json), [defects](FOT_DEFECT_REGISTER.json), [upstream audit](FOT_UPSTREAM_AUDIT.json) | The same facts for programs |
 
 ## Start here
 
