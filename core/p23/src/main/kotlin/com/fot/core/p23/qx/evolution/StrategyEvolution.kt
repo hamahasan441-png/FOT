@@ -82,7 +82,7 @@ class StrategyEvolution(
         val plan = plans.all()?.firstOrNull { it.specHash == planId } ?: return Result.Refused("The plan is not on this phone, or the saved plans cannot be read.")
         val draft = plan.request.aiDraft ?: return Result.Refused("Only a written rule can become a version.")
         if (plan.request.design < 2) return Result.Refused("This plan was tested with an older, weaker test. Test the rule again.")
-        val experiment = experiments.find(ResearchProtocol.experimentId(planId)) ?: return Result.Refused("The rule has no finished test.")
+        val experiment = ResearchProtocol.experiment(experiments, planId) ?: return Result.Refused("The rule has no finished test.")
         if (experiment.verdict != "ACCEPTED") return Result.Refused("The rule did not pass every test, so it stays a research result.")
         val tried = missions.all() ?: return Result.Refused("The saved missions cannot be read, so it is not known how the rule did on untouched bars.")
         val last = tried.firstNotNullOfOrNull { m -> m.holdout?.takeIf { h -> m.candidates.any { it.number == h.candidate && it.planId == planId } }?.let { m to it } }
@@ -244,7 +244,7 @@ class StrategyEvolution(
         val risk = CandidateRiskReview.review(trades, 100_000.0, v.definition, 100.0, synthetic = false)
         if (!risk.passed) return done("The candidate passed on new bars, but not the risk review: ${risk.summary}")
         step(versions.recordRiskReview(v.versionId, evidence("RISK_VALIDATION", ref, risk.summary, "PASSED", RiskEngine.POLICY_VERSION), nowMs()))?.let { return it }
-        val experiment = experiments.find(ResearchProtocol.experimentId(plan.specHash))
+        val experiment = ResearchProtocol.experiment(experiments, plan.specHash)
         val critic = AdversarialCriticEngine.review(CriticProposal("forward-${t.id.take(12)}", v.versionId, v.name, experiment?.verdict ?: "INCONCLUSIVE",
             fullPeriodExpectancyR = experiment?.metrics?.get("oos.expectancyR"), oosTestWindows = 1, oosTestTrades = t.trades, oosExpectancyR = t.rMultiples.average(), overfitWarning = experiment?.verdict != "ACCEPTED",
             lookAheadGuard = experiment?.lookAheadGuard == true, costsModelled = plan.request.costs.isCostly, alternativeExplanations = listOfNotNull(plan.request.aiDraft?.recipe?.alternative),
@@ -264,7 +264,7 @@ class StrategyEvolution(
             val draft = p.request.aiDraft ?: return@mapNotNull null
             val (mission, candidate) = home(p.specHash, tried) ?: (null to null)
             StrategyNode(p.specHash, draft.symbol, draft.timeframe, draft.recipe, RuleText.parts(QxRecipeCompiler.compile(draft, p.request.assetClass, p.request.frozenAtMs)), candidate?.origin ?: "Written by hand or by an AI model", parentPlan(p.specHash, tried), p.request.frozenAtMs,
-                experiments.find(ResearchProtocol.experimentId(p.specHash)), mission?.holdout?.takeIf { it.candidate == candidate?.number }?.outcome, made[p.specHash])
+                ResearchProtocol.experiment(experiments, p.specHash), mission?.holdout?.takeIf { it.candidate == candidate?.number }?.outcome, made[p.specHash])
         }?.sortedWith(compareBy({ it.createdAtMs }, { it.planId }))
     }
 

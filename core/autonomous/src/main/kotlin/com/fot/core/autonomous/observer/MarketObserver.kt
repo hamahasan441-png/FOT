@@ -10,6 +10,7 @@ import com.fot.core.model.asOneBar
 import kotlinx.serialization.Serializable
 import java.time.Instant
 import java.time.ZoneOffset
+import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.sqrt
@@ -423,7 +424,7 @@ class MarketObserver(private val historyLimit: Int = 64) {
                     "Position of close within the confirmed swing range (${fmt(low)} – ${fmt(high)}).",
                     if (pos > 0.75) ObservationPolarity.WARNING else ObservationPolarity.NEUTRAL,
                     Objectivity.OBJECTIVE_CALCULATION,
-                    listOf("rangeHigh=${fmt(high)}", "rangeLow=${fmt(low)}", "equilibrium=${fmt((high + low) / 2.0)}", "positionPct=${"%.1f".format(pos * 100)}", "zone=$zone"),
+                    listOf("rangeHigh=${fmt(high)}", "rangeLow=${fmt(low)}", "equilibrium=${fmt((high + low) / 2.0)}", "positionPct=${"%.1f".format(Locale.ROOT, pos * 100)}", "zone=$zone"),
                     0.65, ConfirmationState.CONFIRMED, "Computed from the last two confirmed swing extremes.",
                     "A new confirmed swing outside the range invalidates this dealing range.",
                     note = "Position inside the range is arithmetic; naming it premium/discount is an ICT convention.",
@@ -588,7 +589,7 @@ class MarketObserver(private val historyLimit: Int = 64) {
                 ObservationCategory.SPREAD_DATA_QUALITY, if (wide) "SPREAD_WIDE" else "SPREAD_NORMAL",
                 "Quoted spread vs configured normal spread.",
                 if (wide) ObservationPolarity.WARNING else ObservationPolarity.INFO, Objectivity.OBJECTIVE_CALCULATION,
-                listOf("spreadTicks=${fmt(request.spreadTicks)}", "tickSize=${request.tickSize}", "spreadPrice=${"%.6f".format(spreadPrice)}", "normalSpreadTicks=${fmt(request.normalSpreadTicks)}"),
+                listOf("spreadTicks=${fmt(request.spreadTicks)}", "tickSize=${request.tickSize}", "spreadPrice=${"%.6f".format(Locale.ROOT, spreadPrice)}", "normalSpreadTicks=${fmt(request.normalSpreadTicks)}"),
                 0.8, ConfirmationState.CONFIRMED, "Spread supplied by feed.", "Spread state changes with the next quote.",
             )
         }
@@ -767,7 +768,7 @@ class MarketObserver(private val historyLimit: Int = 64) {
 
     companion object {
         const val SUBJECTIVE_NOTE = "Rule-based ICT/SMC interpretation. It is not an indisputable market fact and should be treated as a hypothesis input."
-        private fun fmt(v: Double?): String = v?.let { "%.5f".format(it) } ?: "n/a"
+        private fun fmt(v: Double?): String = v?.let { "%.5f".format(Locale.ROOT, it) } ?: "n/a"
         private fun indicator(candles: List<Candle>, id: String, params: Map<String, Double>, key: String): List<Double?> =
             IndicatorRegistry.compute(id, IndicatorInput(candles = candles, params = params))?.output(key) ?: List(candles.size) { null }
 
@@ -911,7 +912,7 @@ object StructureAnalyzer {
                 events.add(
                     StructureEvent(
                         index = i, type = type, direction = Direction.LONG, level = sh.price, close = close,
-                        detail = "Close ${"%.5f".format(close)} broke confirmed swing high ${"%.5f".format(sh.price)} (swing bar ${sh.index}); prior trend $priorTrend; displacement=$displacement.",
+                        detail = "Close ${"%.5f".format(Locale.ROOT, close)} broke confirmed swing high ${"%.5f".format(Locale.ROOT, sh.price)} (swing bar ${sh.index}); prior trend $priorTrend; displacement=$displacement.",
                     ),
                 )
                 trend = "BULLISH"
@@ -927,7 +928,7 @@ object StructureAnalyzer {
                 events.add(
                     StructureEvent(
                         index = i, type = type, direction = Direction.SHORT, level = sl.price, close = close,
-                        detail = "Close ${"%.5f".format(close)} broke confirmed swing low ${"%.5f".format(sl.price)} (swing bar ${sl.index}); prior trend $priorTrend; displacement=$displacement.",
+                        detail = "Close ${"%.5f".format(Locale.ROOT, close)} broke confirmed swing low ${"%.5f".format(Locale.ROOT, sl.price)} (swing bar ${sl.index}); prior trend $priorTrend; displacement=$displacement.",
                     ),
                 )
                 trend = "BEARISH"
@@ -1075,15 +1076,15 @@ object OrderBlockAnalyzer {
             }
             val age = n - 1 - i
             if (age > 50) continue
-            val zoneText = "zoneLow=${"%.5f".format(zLow)} zoneHigh=${"%.5f".format(zHigh)} originBar=$originIndex impulseBar=$i impulseBodyAtr=${"%.2f".format(body / atr)}"
+            val zoneText = "zoneLow=${"%.5f".format(Locale.ROOT, zLow)} zoneHigh=${"%.5f".format(Locale.ROOT, zHigh)} originBar=$originIndex impulseBar=$i impulseBodyAtr=${"%.2f".format(Locale.ROOT, body / atr)}"
             if (bullishImpulse) {
                 when {
                     invalidatedAt != null -> candidates.add(
                         OrderBlockCandidate(
                             "BEARISH_BREAKER_BLOCK", "Failed bullish order block traded through by a close below the zone (bearish breaker candidate).",
                             ObservationPolarity.BEARISH,
-                            listOf(zoneText, "tradedThroughAtBar=$invalidatedAt", "closeBelowZone=${"%.5f".format(candles[invalidatedAt].close)}"),
-                            0.58, ConfirmationState.CONFIRMED, "Close below zone at bar $invalidatedAt.", "A close above ${"%.5f".format(zHigh)} invalidates the bearish breaker reading.", i,
+                            listOf(zoneText, "tradedThroughAtBar=$invalidatedAt", "closeBelowZone=${"%.5f".format(Locale.ROOT, candles[invalidatedAt].close)}"),
+                            0.58, ConfirmationState.CONFIRMED, "Close below zone at bar $invalidatedAt.", "A close above ${"%.5f".format(Locale.ROOT, zHigh)} invalidates the bearish breaker reading.", i,
                         ),
                     )
                     mitigatedAt != null -> candidates.add(
@@ -1094,7 +1095,7 @@ object OrderBlockAnalyzer {
                             if (confirmedAt != null) 0.7 else 0.5,
                             if (confirmedAt != null) ConfirmationState.CONFIRMED else ConfirmationState.PENDING,
                             if (confirmedAt != null) "Close back above zone high at bar $confirmedAt." else "Mitigation began at bar $mitigatedAt; confirmation close above $zHigh still needed.",
-                            "A close below ${"%.5f".format(zLow)} invalidates the bullish zone.", i,
+                            "A close below ${"%.5f".format(Locale.ROOT, zLow)} invalidates the bullish zone.", i,
                         ),
                     )
                     else -> candidates.add(
@@ -1103,7 +1104,7 @@ object OrderBlockAnalyzer {
                             ObservationPolarity.BULLISH,
                             listOf(zoneText, "mitigation=not yet tested"),
                             0.5, ConfirmationState.UNCONFIRMED, "Zone not yet mitigated by a later bar.",
-                            "A close below ${"%.5f".format(zLow)} invalidates the bullish zone.", i,
+                            "A close below ${"%.5f".format(Locale.ROOT, zLow)} invalidates the bullish zone.", i,
                         ),
                     )
                 }
@@ -1113,8 +1114,8 @@ object OrderBlockAnalyzer {
                         OrderBlockCandidate(
                             "BULLISH_BREAKER_BLOCK", "Failed bearish order block traded through by a close above the zone (bullish breaker candidate).",
                             ObservationPolarity.BULLISH,
-                            listOf(zoneText, "tradedThroughAtBar=$invalidatedAt", "closeAboveZone=${"%.5f".format(candles[invalidatedAt].close)}"),
-                            0.58, ConfirmationState.CONFIRMED, "Close above zone at bar $invalidatedAt.", "A close below ${"%.5f".format(zLow)} invalidates the bullish breaker reading.", i,
+                            listOf(zoneText, "tradedThroughAtBar=$invalidatedAt", "closeAboveZone=${"%.5f".format(Locale.ROOT, candles[invalidatedAt].close)}"),
+                            0.58, ConfirmationState.CONFIRMED, "Close above zone at bar $invalidatedAt.", "A close below ${"%.5f".format(Locale.ROOT, zLow)} invalidates the bullish breaker reading.", i,
                         ),
                     )
                     mitigatedAt != null -> candidates.add(
@@ -1125,7 +1126,7 @@ object OrderBlockAnalyzer {
                             if (confirmedAt != null) 0.7 else 0.5,
                             if (confirmedAt != null) ConfirmationState.CONFIRMED else ConfirmationState.PENDING,
                             if (confirmedAt != null) "Close back below zone low at bar $confirmedAt." else "Mitigation began at bar $mitigatedAt; confirmation close below $zLow still needed.",
-                            "A close above ${"%.5f".format(zHigh)} invalidates the bearish zone.", i,
+                            "A close above ${"%.5f".format(Locale.ROOT, zHigh)} invalidates the bearish zone.", i,
                         ),
                     )
                     else -> candidates.add(
@@ -1134,7 +1135,7 @@ object OrderBlockAnalyzer {
                             ObservationPolarity.BEARISH,
                             listOf(zoneText, "mitigation=not yet tested"),
                             0.5, ConfirmationState.UNCONFIRMED, "Zone not yet mitigated by a later bar.",
-                            "A close above ${"%.5f".format(zHigh)} invalidates the bearish zone.", i,
+                            "A close above ${"%.5f".format(Locale.ROOT, zHigh)} invalidates the bearish zone.", i,
                         ),
                     )
                 }

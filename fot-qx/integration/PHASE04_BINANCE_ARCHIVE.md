@@ -15,6 +15,10 @@ download. The phone fetches the monthly candle files directly; there is no serve
    microseconds from January 2025.
 4. All months go through `CsvDatasetImporter` as one dataset with quality report and manifest.
 
+After an outage a bar can start before the one before it is complete (BTCUSDT 1H on 11 February 2018).
+A decision at the close of the short bar would trade at an earlier price, so the import leaves it out and
+the quality report counts it. This holds for every CSV file.
+
 A missing month fails the request instead of leaving a hole. At most five requests per second are
 sent. Failures that can pass are repeated up to four times, and `Retry-After` is honoured.
 

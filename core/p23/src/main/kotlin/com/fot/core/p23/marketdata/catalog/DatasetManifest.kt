@@ -159,7 +159,7 @@ data class DatasetManifest(
     companion object {
         const val SCHEMA_VERSION = 1
         const val MAX_ROW_ERRORS = 100
-        const val INGESTOR_VERSION = "fot-csv-importer-1.0.0"
+        const val INGESTOR_VERSION = "fot-csv-importer-1.1.0"
         const val LICENCE_UNKNOWN_FLAG = "Licence unknown: findings capped at tier 4"
         private val ID_PATTERN = Regex("^ds-[0-9a-f]{16,64}$")
 

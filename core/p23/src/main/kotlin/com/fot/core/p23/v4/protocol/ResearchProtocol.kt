@@ -263,7 +263,7 @@ class ResearchProtocol(
         val b = budgets.sanitized()
         val started = nowMs()
         val specHash = spec.hash()
-        val runId = "r04-${specHash.take(16)}"
+        val runId = "r04-${specHash.take(16)}${suffix(ENGINE)}"
         val ctx = Ctx(spec, specHash, runId) {
             options.cancellation.isCancelled || nowMs() - started > b.maxRuntimeMs
         }
@@ -864,8 +864,20 @@ class ResearchProtocol(
         )
         private val JSON = Json { encodeDefaults = true; explicitNulls = true }
 
+        /**
+         * Raise this when a change of the code gives the same plan another record. The test
+         * `anotherRecordForTheSamePlanNeedsANewEngineNumber` notices it.
+         * The plan then gets a new run and a new experiment, and what an earlier version of the app stored stays as it is.
+         */
+        const val ENGINE = 2
+        private fun suffix(engine: Int) = if (engine == 1) "" else "-e$engine"
+
         /** The experiment that a run of the specification [specHash] writes. */
-        fun experimentId(specHash: String) = "r04-exp-${specHash.take(16)}"
+        fun experimentId(specHash: String, engine: Int = ENGINE) = "r04-exp-${specHash.take(16)}${suffix(engine)}"
+
+        /** The result of the specification [specHash] from the newest version of the app that tested it. */
+        fun experiment(experiments: ImmutableExperimentStore, specHash: String): ExperimentRecord? =
+            (ENGINE downTo 1).firstNotNullOfOrNull { experiments.find(experimentId(specHash, it)) }
 
         /** How a run tests one strategy. A later look at its trades uses the same request. */
         internal fun backtestRequest(spec: ResearchProtocolSpec, d: ResolvedDataset, work: SeriesWorkspace, strategy: StrategyDefinition = spec.strategy, costs: ExecutionCosts = spec.costs) =

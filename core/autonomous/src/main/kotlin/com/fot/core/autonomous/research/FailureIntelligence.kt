@@ -7,6 +7,7 @@ import com.fot.core.indicators.IndicatorRegistry
 import com.fot.core.model.Candle
 import com.fot.core.model.Direction
 import kotlinx.serialization.Serializable
+import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.max
 
@@ -755,7 +756,7 @@ object FailureIntelligence {
         }
         val types = findings.map { it.type.label }.distinct().joinToString(", ")
         return when {
-            strongDeterministic.isNotEmpty() -> "Evidence-supported contributing factor(s): ${strongDeterministic.joinToString { it.type.label }}. Deterministic checks describe the recorded data only; other causes cannot be excluded. Additional evidence required before changing a strategy."
+            strongDeterministic.isNotEmpty() -> "Evidence-supported contributing factor(s): ${strongDeterministic.map { it.type.label }.distinct().joinToString()}. Deterministic checks describe the recorded data only; other causes cannot be excluded. Additional evidence required before changing a strategy."
             findings.size == 1 && findings[0].confidence >= 0.7 -> "Supported by evidence as a probable contributing factor (not causal proof): $types. Additional evidence required."
             else -> "Root cause unknown; additional evidence required. ${findings.size} possible contributing factor(s) identified by rule-based association: $types. Correlation is not causation."
         }
@@ -780,5 +781,5 @@ object FailureIntelligence {
     }
 
     private fun entryBarOf(entryIndex: Int, candles: List<Candle>): Int = entryIndex.coerceIn(0, candles.lastIndex)
-    private fun fmt(v: Double?): String = v?.let { if (it.isNaN() || it.isInfinite()) "n/a" else "%.5f".format(it) } ?: "n/a"
+    private fun fmt(v: Double?): String = v?.let { if (it.isNaN() || it.isInfinite()) "n/a" else "%.5f".format(Locale.ROOT, it) } ?: "n/a"
 }

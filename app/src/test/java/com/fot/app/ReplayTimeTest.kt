@@ -132,7 +132,7 @@ class ReplayTimeTest {
         rule.onNode(hasText("Write a time in UTC", substring = true)).assertExists()
         assertNull(t.replayIndex)
         val bar = t.candlesFor(0)[60].openTimeEpochMs
-        rule.onNodeWithTag("replay_time_text").performTextReplacement(MarketDataService.formatUtc(bar).removeSuffix(" UTC"))
+        rule.onNodeWithTag("replay_time_text").performTextReplacement(MarketDataService.formatUtc(bar).removeSuffix(" UTC").map { if (it.isDigit()) '٠' + (it - '0') else it }.joinToString(""))
         rule.onNodeWithTag("replay_time_go").performSemanticsAction(SemanticsActions.OnClick)
         rule.waitForIdle()
         assertTrue(closed)

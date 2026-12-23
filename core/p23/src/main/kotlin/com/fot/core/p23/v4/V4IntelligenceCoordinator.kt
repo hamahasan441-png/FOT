@@ -62,6 +62,7 @@ import com.fot.core.p23.v3.ProfileABIntelligence
 import com.fot.core.p23.v3.ProfileABSnapshot
 import com.fot.core.p23.v3.CrossEngineOutcome
 import java.math.BigDecimal
+import java.util.Locale
 import kotlin.math.abs
 
 data class V4CycleRequest(
@@ -467,7 +468,7 @@ class V4IntelligenceCoordinator(
                 buildString {
                     append(marketContext?.profileASummary ?: "Profile A unavailable.")
                     append(" | "); append(marketContext?.profileBSummary ?: "Profile B unavailable.")
-                    append(" | comparison=${marketContext?.profileComparisonStatus ?: ProfileComparisonStatusV4.INSUFFICIENT_DATA}; confluenceStatus=${profileSnapshot?.comparison?.status ?: "UNKNOWN"}; score=${profileSnapshot?.comparison?.confluenceScore?.let { "%.3f".format(it) } ?: "n/a"}.")
+                    append(" | comparison=${marketContext?.profileComparisonStatus ?: ProfileComparisonStatusV4.INSUFFICIENT_DATA}; confluenceStatus=${profileSnapshot?.comparison?.status ?: "UNKNOWN"}; score=${profileSnapshot?.comparison?.confluenceScore?.let { "%.3f".format(Locale.ROOT, it) } ?: "n/a"}.")
                 },
                 "Profiles recalculated point-in-time on each closed bar; superseded when profile window rolls or data changes.",
                 if (marketContext == null) EvidenceType.UNAVAILABLE else if (marketContext.profileComparisonStatus == ProfileComparisonStatusV4.INSUFFICIENT_DATA) EvidenceType.INCONCLUSIVE else EvidenceType.CONTEXTUAL,

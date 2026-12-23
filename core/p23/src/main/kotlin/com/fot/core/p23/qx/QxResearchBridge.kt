@@ -120,7 +120,9 @@ class QxResearchBridge(private val resolver: DatasetSourceResolver) {
         var previous = 0L
         for (bar in bars) {
             val time = bar.openTimeEpochMs
-            if (time < from || time > to || time <= previous || (previous > 0L && time - previous < step) || time > Long.MAX_VALUE - step ||
+            if (previous > 0L && time - previous in 1 until step)
+                return blocked("The bar of ${java.time.Instant.ofEpochMilli(previous)} was not complete when the next one started. Import the data again: the import leaves such bars out.")
+            if (time < from || time > to || time <= previous || time > Long.MAX_VALUE - step ||
                 time + step > request.reservedFromMs) return blocked("Invalid chronology or candle crosses the reserved boundary.")
             if (!listOf(bar.open, bar.high, bar.low, bar.close).all { it.isFinite() && it > 0.0 } ||
                 bar.high < maxOf(bar.open, bar.close, bar.low) || bar.low > minOf(bar.open, bar.close) ||

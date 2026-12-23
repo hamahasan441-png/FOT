@@ -103,13 +103,23 @@ class QxValidationDesignTest {
         assertEquals(b.run(prepared, lab.protocol()).steps.map { it.recordHash }, resumed.steps.map { it.recordHash })
     }
 
+    /**
+     * When this fails, the code gives a plan that a phone already tested another record. If that is wanted, raise
+     * [ResearchProtocol.ENGINE] and write the new value here. Otherwise the repeated plan is refused as changed.
+     */
+    @Test fun anotherRecordForTheSamePlanNeedsANewEngineNumber() {
+        val lab = Lab(12_000, pull = 0.003, seed = 1)
+        val d = lab.bridge.run(lab.prepared, lab.protocol())
+        assertEquals("2:f71b05f24eb8a876", "${ResearchProtocol.ENGINE}:" + com.fot.core.p23.common.Hashing.sha256(d.steps.joinToString { it.recordHash }).take(16))
+    }
+
     @Test fun aReplayShowsTheTradesOfTheStoredTest() {
         val lab = Lab(12_000, pull = 0.003, seed = 1)
         val prepared = lab.prepared
         val experiments = ImmutableExperimentStore(null)
         val dossier = lab.bridge.run(prepared, ResearchProtocol(experiments, ResearchMemoryStore(null) { start }, ProtocolRunStore(), lab.catalog))
         assertEquals(ProtocolRunStatus.COMPLETE, dossier.status)
-        val stored = experiments.find(ResearchProtocol.experimentId(prepared.spec.hash()))
+        val stored = ResearchProtocol.experiment(experiments, prepared.spec.hash())
         fun replay(with: com.fot.core.autonomous.research.ExperimentRecord?) = (lab.bridge.replay(prepared, with) as QxReplayResult.Ready).replay
         val r = replay(stored)
         assertEquals(true, r.sameAsStored)

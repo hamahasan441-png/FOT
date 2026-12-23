@@ -1,7 +1,7 @@
 {
     "schemaVersion": 1,
     "format": "fot-research-dossier",
-    "runId": "r04-bbc30f6c2e9a0526",
+    "runId": "r04-bbc30f6c2e9a0526-e2",
     "specHash": "bbc30f6c2e9a0526f2c32c3fec1f8219e2425a4ca478d9a822a0b40f996b132f",
     "protocolVersion": "fot-research-protocol-1",
     "status": "COMPLETE",
@@ -60,13 +60,13 @@
             "name": "Experiment definition",
             "status": "DONE",
             "artefactIds": [
-                "r04-exp-bbc30f6c2e9a0526"
+                "r04-exp-bbc30f6c2e9a0526-e2"
             ],
             "hashes": [
                 "bbc30f6c2e9a0526f2c32c3fec1f8219e2425a4ca478d9a822a0b40f996b132f"
             ],
             "reason": "Experiment spec bbc30f6c2e9a0526: 4 configuration(s), seed 20261220, policy fot-stat-policy-0.1-PROVISIONAL.",
-            "recordHash": "c391a9c0da1766ed1dce8acd95a42ec0d31e776dadbdfd8d26faea7363be7071"
+            "recordHash": "99f6d563fc5c421bc6d81e7aa0b776d0fff56e9db3757b4928e2698914792ee5"
         },
         {
             "step": 4,
@@ -87,14 +87,14 @@
             "status": "DONE",
             "artefactIds": [
                 "fail-series-lab_b23a4926964f",
-                "succ-report-r04-exp-bbc30f6c2e9a0526"
+                "succ-report-r04-exp-bbc30f6c2e9a0526-e2"
             ],
             "hashes": [
-                "1ff590c42e69eee72dfd607ec3611f0d4ed4e42870e5c7f9362482a7835bb7a6",
-                "b641e7ff5f380465d33cdf66f3456689320b68f31e80e1712021f9b76f3611fe"
+                "3325821e5beff3b2d78f1aeb61efff8f7f0dd478283b20a4a0d3bcab4ee29d06",
+                "7f138b8d3b465ae131c95c2615b8d8145958b01741d6d5d8cb697945e2dd9da0"
             ],
-            "reason": "70 failure finding(s), 3 success pattern(s); root cause: Evidence-supported contributing factor(s): Excessive Costs, Excessive Costs, Excessive Costs, Excessive Costs, Excessive",
-            "recordHash": "701d748e946c77f6d632209edc3223aa15d452983cbc8d93011a7c577b4c5db0"
+            "reason": "70 failure finding(s), 3 success pattern(s); root cause: Evidence-supported contributing factor(s): Excessive Costs. Deterministic checks describe the recorded data only; other ",
+            "recordHash": "7eded44ef22c2cd42a7d25c5cab246e68fd0f96977e8de49e57460f48afc10af"
         },
         {
             "step": 6,
@@ -179,15 +179,15 @@
             "name": "Record",
             "status": "DONE",
             "artefactIds": [
-                "r04-exp-bbc30f6c2e9a0526",
-                "runcard:d803783f755674b20a091fca00c9acbb04f1cc9f9b3ee6284380d73bb841a4f8"
+                "r04-exp-bbc30f6c2e9a0526-e2",
+                "runcard:8268a2383851358018c5d8793a374ebc38501292e9e5f3d06b3d689267015e7e"
             ],
             "hashes": [
-                "b98cd94b8d13cee578854a9e6b45c0702a69f8fd30debedfbb54c9cca323cc53",
-                "d803783f755674b20a091fca00c9acbb04f1cc9f9b3ee6284380d73bb841a4f8"
+                "e30116e7c92fdd294dede49a8dbaa4b389f86b0e81b6a43a381cc583cffbfb9d",
+                "8268a2383851358018c5d8793a374ebc38501292e9e5f3d06b3d689267015e7e"
             ],
-            "reason": "Experiment r04-exp-bbc30f6c2e9a0526 (INCONCLUSIVE) and its Run Card stored.",
-            "recordHash": "452f30427946a09b77ff96d40e012fbea7efc57c2eb09c8f0173263c09b0beb7"
+            "reason": "Experiment r04-exp-bbc30f6c2e9a0526-e2 (INCONCLUSIVE) and its Run Card stored.",
+            "recordHash": "b25c9fe12c450762f1c52c6c40530ab96556fc4618285c6b6b8d0da29762ebe7"
         },
         {
             "step": 13,
@@ -205,13 +205,13 @@
             "name": "Finding",
             "status": "DONE",
             "artefactIds": [
-                "claim-content:602c0fa5b72ce17f"
+                "claim-content:bd4c2b959a71dbb6"
             ],
             "hashes": [
-                "602c0fa5b72ce17f48fbd4477b0834cfd5bac7e2ee2490be7d082d3d4d82a0f7"
+                "bd4c2b959a71dbb697ac1c24140db1b23c9415fc7f79a8edb2e9ddaedf29a1d6"
             ],
             "reason": "Claim recorded at Backtest result (experiment verdict INCONCLUSIVE; gates not met: PBO, DEFLATED_SHARPE, PURGE_EMBARGO, WFO_CONSISTENCY, BLOCK_BOOTSTRAP, COST_STRESS; capped at T4_BACKTEST_RESULT).",
-            "recordHash": "88d57ec97dc93bc131d63d40d3c734e5cc6eb71d06d83123cb1f76b0efbadee2"
+            "recordHash": "531a4f36f4ac889f5fbb438d5e1764151e54de4fb7d8574c72b854aa6d9ebd8f"
         },
         {
             "step": 15,
@@ -357,9 +357,9 @@
         "success:EXIT_LOGIC": 1
     },
     "comparison": [],
-    "experimentId": "r04-exp-bbc30f6c2e9a0526",
-    "runCardHash": "d803783f755674b20a091fca00c9acbb04f1cc9f9b3ee6284380d73bb841a4f8",
-    "claimId": "kl-1-44361234c8",
+    "experimentId": "r04-exp-bbc30f6c2e9a0526-e2",
+    "runCardHash": "8268a2383851358018c5d8793a374ebc38501292e9e5f3d06b3d689267015e7e",
+    "claimId": "kl-1-ffb5e18936",
     "tierOutcome": "T4_BACKTEST_RESULT",
     "draftVersionId": "research.base.trend_pullback@1.0.0-r04-bbc30f6c",
     "limitations": [
@@ -372,5 +372,5 @@
     ],
     "noPromotion": true,
     "simulatedOnly": true,
-    "dossierHash": "ac6847979e646968cf9de6bd410f774b5e812ebee9b8e5ccbaf445e96459b89f"
+    "dossierHash": "edbc8c4b3a10c8aef4748376bd84fbaba44b04ba5b8ea88a951d661a7f2badd0"
 }

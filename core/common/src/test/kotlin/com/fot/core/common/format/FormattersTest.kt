@@ -11,6 +11,13 @@ import java.util.Locale
 
 /** V5 D04 table-driven formatter cases (`06 §7`). */
 class FormattersTest {
+    @Test
+    fun digitsOfOtherKeyboardsAreReadAsPlainDigits() {
+        assertEquals("2024-01-05 12:30", plainDigits("٢٠٢٤-٠١-٠٥ ١٢:٣٠"))
+        assertEquals("0.25", plainDigits("۰٫۲۵"))
+        assertEquals("ئاڵتون 5m", plainDigits("ئاڵتون ٥m"))
+    }
+
     private fun ms(iso: String): Long = ZonedDateTime.parse(iso).toInstant().toEpochMilli()
 
     @Test

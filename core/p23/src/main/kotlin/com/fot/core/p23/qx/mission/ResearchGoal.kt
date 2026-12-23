@@ -1,5 +1,6 @@
 package com.fot.core.p23.qx.mission
 
+import com.fot.core.common.format.plainDigits
 import com.fot.core.model.AssetClass
 import com.fot.core.model.InstrumentClassifier
 import com.fot.core.model.Timeframe
@@ -58,15 +59,12 @@ data class ResearchGoal(
 
         /** [known] are the instruments of the catalog: their exact names are understood too. */
         fun parse(text: String, known: Collection<String> = emptyList()): ResearchGoal {
-            val clean = digits(text.trim())
+            val clean = plainDigits(text.trim())
             val lower = clean.lowercase()
             val (market, symbols) = market(clean, lower, known)
             val topics = topicWords.filterValues { words -> words.any { it in lower } }.keys.toList()
             return ResearchGoal(text.trim().take(MAX_TEXT), market, symbols, timeframe(lower), days(lower), topics.ifEmpty { MissionTopic.entries })
         }
-
-        /** Arabic and Persian digits as 0–9. */
-        private fun digits(s: String) = s.map { c -> if (c.isDigit()) Character.digit(c, 10).digitToChar() else c }.joinToString("")
 
         private fun market(text: String, lower: String, known: Collection<String>): Pair<String, List<String>> {
             val tokens = Regex("[\\p{L}\\p{N}][\\p{L}\\p{N}/:._-]*").findAll(text).map { it.value.trimEnd('.', ':', '-', '_', '/') }.toList()

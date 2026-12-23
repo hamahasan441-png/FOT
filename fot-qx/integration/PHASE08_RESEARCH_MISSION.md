@@ -56,9 +56,35 @@ A cancelled mission gives its reserved bars back, unless it has opened them.
 
 All of them use generated prices.
 
+## Missions on real prices
+
+`./gradlew :core:p23:realDataCheck --args="--dir=/tmp/real --accept-terms --symbols=BTCUSDT --timeframe=H1 --from=2018-01 --to=2025-12 --steps=mission"`
+
+| Data | Instruction | Time | Result |
+|---|---|---|---|
+| BTC 5m, 2024 | Why support levels break or reverse | 12 s | 1 rule tested, rejected |
+| BTC 1H, 2018 to 2025 | The same | 11 s | 2 rules tested, both rejected |
+| ETH 1H, 2018 to 2025 | The same | 5 s | 1 rule tested, rejected |
+| BTC and SOL 5m, 2022 to 2024 | Formulas for momentum and return to the mean | 42 s and 37 s | 4 rules each, all rejected |
+
+No rule passed every test, so the reserved bars stayed untouched each time. The times are from the build
+machine.
+
+These runs found three faults that random test prices had not shown:
+
+- Binance stopped on 8 February 2018, and its hourly bars then started at 28 minutes past the hour until
+  one of them was cut short by a bar on the full hour. Every rule on such data was refused. The import now
+  leaves the short bar out and says so.
+- The same rule on the same bars is not frozen twice, so a mission uses the plan of an earlier one. After an
+  update of the app that changed any stored text, that plan was refused as "changed". The number of the engine
+  (`ResearchProtocol.ENGINE`) is now part of the run and the experiment. The old record stays, and the plan
+  runs again. A test fails when a record changes without a new number.
+- A rule that loses in training never reaches the test windows. The report called that "more data is
+  required". It now says that losses stopped the rule.
+
 ## Limits
 
-- No mission has run on real market data or with a real AI model in this environment.
+- Missions ran on real BTC, ETH and SOL prices of the Binance archive, see below. No mission has run with a real AI model.
 - The untouched part is one period of one instrument. It is one test and no proof.
 - Rules only buy. One rule trades one instrument.
 - FOT does not download gold or currency history. The owner imports a file.

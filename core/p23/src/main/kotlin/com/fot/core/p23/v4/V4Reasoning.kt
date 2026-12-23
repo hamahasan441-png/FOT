@@ -2,6 +2,7 @@ package com.fot.core.p23.v4
 
 import com.fot.core.autonomous.ai.RiskState
 import com.fot.core.p23.marketdata.DataQualityState
+import java.util.Locale
 
 /** Explicit calibration record. No probability may be presented without one. */
 data class CalibrationRecord(
@@ -259,7 +260,7 @@ object ConflictResolver {
                 evidenceInvolved.addAll(n.evidenceIds)
                 qualityNotes.add("$topic: ${p.specialistId} qualityRank=$qP vs ${n.specialistId} qualityRank=$qN")
                 tsNotes.add("$topic: ${p.specialistId}@${p.timestampMs} vs ${n.specialistId}@${n.timestampMs} (deltaMs=$tsDiff)")
-                reliabilityNotes.add("$topic: ${p.specialistId} effectiveReliability=${"%.2f".format(relP)} vs ${n.specialistId}=${"%.2f".format(relN)}")
+                reliabilityNotes.add("$topic: ${p.specialistId} effectiveReliability=${"%.2f".format(Locale.ROOT, relP)} vs ${n.specialistId}=${"%.2f".format(Locale.ROOT, relN)}")
                 timeframeNotes.add("$topic: ${p.timeframe}/${p.window.ifBlank { "unspecified" }} vs ${n.timeframe}/${n.window.ifBlank { "unspecified" }}")
 
                 when {

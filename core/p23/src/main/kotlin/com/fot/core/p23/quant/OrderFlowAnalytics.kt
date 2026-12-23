@@ -1,6 +1,7 @@
 package com.fot.core.p23.quant
 
 import java.math.BigDecimal
+import java.util.Locale
 
 enum class CvdResetMode { NONE, SESSION_UTC, ROLLING }
 
@@ -279,8 +280,8 @@ object OrderFlowAnalytics {
                 val confirmed = indep?.independentBookEvidence == true && indep.reference.isNotBlank()
                 val status = if (confirmed) FlowHypothesisStatus.CONFIRMED else FlowHypothesisStatus.HYPOTHESIS
                 val evidence = ArrayList<String>()
-                evidence.add("Activity volume ${bar.volume.toPlainString()} >= p${config.activityPercentile} threshold ${"%.4f".format(volumeThreshold)} over ${flowBars.size} observations.")
-                evidence.add("Price progress ${"%.3f".format(progressBps)} bps <= threshold ${config.absorptionProgressBps} bps.")
+                evidence.add("Activity volume ${bar.volume.toPlainString()} >= p${config.activityPercentile} threshold ${"%.4f".format(Locale.ROOT, volumeThreshold)} over ${flowBars.size} observations.")
+                evidence.add("Price progress ${"%.3f".format(Locale.ROOT, progressBps)} bps <= threshold ${config.absorptionProgressBps} bps.")
                 evidence.add(if (kind == AggressorSide.BUY) "Positive delta ${bar.delta.toPlainString()}: aggressive buying did not lift price proportionally (potential buy-side absorption)." else "Negative delta ${bar.delta.toPlainString()}: aggressive selling did not push price lower proportionally (potential sell-side absorption).")
                 val counter = ArrayList<String>()
                 if (!confirmed) counter.add("No independent book replenishment evidence supplied; absorption remains an unconfirmed hypothesis.")
@@ -353,7 +354,7 @@ object OrderFlowAnalytics {
                 if (body >= config.displacementAtrMultiple * atr) {
                     displacements.add(
                         FlowHypothesis(bar.startMs, bar.endMs, if (bar.close > bar.open) "BULLISH_DISPLACEMENT" else "BEARISH_DISPLACEMENT", FlowHypothesisStatus.HYPOTHESIS, 0.6,
-                            listOf("Bar body ${"%.5f".format(body)} >= ${config.displacementAtrMultiple} x prior ATR(14) ${"%.5f".format(atr)}.", "Deterministic candle-body proxy for displacement; not proof of institutional activity."),
+                            listOf("Bar body ${"%.5f".format(Locale.ROOT, body)} >= ${config.displacementAtrMultiple} x prior ATR(14) ${"%.5f".format(Locale.ROOT, atr)}.", "Deterministic candle-body proxy for displacement; not proof of institutional activity."),
                             listOf("News-driven gaps or thin liquidity can produce large bodies."), "Displacement observation (deterministic heuristic)."),
                     )
                 }
@@ -368,7 +369,7 @@ object OrderFlowAnalytics {
                     if (ratio >= config.volumeAccelerationRatio) {
                         acceleration.add(
                             FlowHypothesis(flowBars[i - w + 1].startMs, bar.endMs, "VOLUME_ACCELERATION", FlowHypothesisStatus.HYPOTHESIS, 0.55,
-                                listOf("Rolling ${w}-bar volume ${recent.toPlainString()} is ${"%.2f".format(ratio)}x the prior ${w}-bar baseline ${baseline.toPlainString()}."),
+                                listOf("Rolling ${w}-bar volume ${recent.toPlainString()} is ${"%.2f".format(Locale.ROOT, ratio)}x the prior ${w}-bar baseline ${baseline.toPlainString()}."),
                                 listOf("Session opens, rollovers and news can cause volume acceleration without directional edge."), "Volume acceleration observation."),
                         )
                     }

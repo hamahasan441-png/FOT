@@ -9,6 +9,7 @@ import com.fot.core.autonomous.research.SuccessAnalysisReport
 import com.fot.core.autonomous.storage.JsonFileStore
 import kotlinx.serialization.Serializable
 import java.io.File
+import java.util.Locale
 
 @Serializable
 enum class LearningSection(val label: String) {
@@ -451,5 +452,5 @@ class LearningStore(
         val regimes = listOf("TRENDING_UP", "TRENDING_DOWN", "TRANSITION", "RANGE", "UNKNOWN")
         return regimes.firstOrNull { text.contains(it) }
     }
-    private fun fmt(v: Double?): String = v?.let { if (it.isNaN() || it.isInfinite()) "n/a" else "%.4f".format(it) } ?: "n/a"
+    private fun fmt(v: Double?): String = v?.let { if (it.isNaN() || it.isInfinite()) "n/a" else "%.4f".format(Locale.ROOT, it) } ?: "n/a"
 }

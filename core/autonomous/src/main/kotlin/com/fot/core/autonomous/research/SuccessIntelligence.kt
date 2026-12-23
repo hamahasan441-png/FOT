@@ -5,6 +5,7 @@ import com.fot.core.indicators.IndicatorInput
 import com.fot.core.indicators.IndicatorRegistry
 import com.fot.core.model.Candle
 import kotlinx.serialization.Serializable
+import java.util.Locale
 import kotlin.math.max
 
 @Serializable
@@ -376,5 +377,5 @@ object SuccessIntelligence {
     }
 
     private fun SuccessContext.tradeIdOrSample(trades: List<SimulatedTrade>): String = trades.firstOrNull()?.id ?: "sample"
-    private fun fmt(v: Double): String = if (v.isNaN() || v.isInfinite()) "n/a" else "%.4f".format(v)
+    private fun fmt(v: Double): String = if (v.isNaN() || v.isInfinite()) "n/a" else "%.4f".format(Locale.ROOT, v)
 }

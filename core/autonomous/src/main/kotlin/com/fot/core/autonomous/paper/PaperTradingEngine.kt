@@ -27,6 +27,7 @@ import com.fot.core.strategy.model.StrategyDefinition
 import com.fot.core.strategy.model.TargetRule
 import kotlinx.serialization.Serializable
 import java.io.File
+import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.max
 
@@ -555,7 +556,7 @@ class PaperTradingEngine(
                 }
                 val exposurePct = if (account.equity > 0.0) account.openExposure / account.equity * 100.0 else 0.0
                 if (exposurePct > riskPolicy.maxExposurePct + 1e-9) {
-                    val msg = "Restored session open exposure ${"%.1f".format(exposurePct)}% exceeds paper risk limit ${riskPolicy.maxExposurePct}%. Position and history were not changed. New entries are blocked until exposure is compliant; exits remain allowed."
+                    val msg = "Restored session open exposure ${"%.1f".format(Locale.ROOT, exposurePct)}% exceeds paper risk limit ${riskPolicy.maxExposurePct}%. Position and history were not changed. New entries are blocked until exposure is compliant; exits remain allowed."
                     warnings = warnings + msg
                     addAudit("MIGRATION", msg, null)
                 }
@@ -1745,7 +1746,7 @@ class PaperTradingEngine(
     @Synchronized
     fun equityCurveSnapshot(): List<PaperEquityPoint> = equityCurve.toList()
 
-    private fun fmt(v: Double?): String = v?.let { if (it.isNaN() || it.isInfinite()) "n/a" else "%.5f".format(it) } ?: "n/a"
+    private fun fmt(v: Double?): String = v?.let { if (it.isNaN() || it.isInfinite()) "n/a" else "%.5f".format(Locale.ROOT, it) } ?: "n/a"
 
     companion object {
         const val LOCAL_ACCOUNT_ID = "local-paper"
@@ -1825,9 +1826,9 @@ object PaperForwardEvaluator {
         val reason = when {
             processed == 0 -> "No bars processed in the forward slice."
             closed.isEmpty() -> "No closed simulated paper-forward trades were generated in the forward slice (decisions=${summary.decisionsCount}, risk-blocked/unknown decisions=$blockedOrUnknown)."
-            summary.equity <= initialEquity -> "Paper-forward equity ${"%.2f".format(summary.equity)} did not exceed initial equity ${"%.2f".format(initialEquity)}."
+            summary.equity <= initialEquity -> "Paper-forward equity ${"%.2f".format(Locale.ROOT, summary.equity)} did not exceed initial equity ${"%.2f".format(Locale.ROOT, initialEquity)}."
             (expR ?: 0.0) <= 0.0 -> "Paper-forward expectancy R was not positive."
-            else -> "Closed paper-forward trades=${closed.size}, netPnl=${"%.2f".format(summary.realizedPnl)}, expectancyR=${"%.4f".format(expR)}, equity=${"%.2f".format(summary.equity)}. Synthetic simulation only."
+            else -> "Closed paper-forward trades=${closed.size}, netPnl=${"%.2f".format(Locale.ROOT, summary.realizedPnl)}, expectancyR=${"%.4f".format(Locale.ROOT, expR)}, equity=${"%.2f".format(Locale.ROOT, summary.equity)}. Synthetic simulation only."
         }
         return PaperForwardResult(
             strategyId = strategy.id,

@@ -59,7 +59,8 @@ stop and a target. It exits when that support breaks. The AI can propose it as w
 
 ## Limits
 
-- No study on real market data has been run in this environment. The numbers above are random prices.
+- The numbers above are random prices. `PHASE05_ALGORITHM_FAMILIES.md` holds the results on real prices: levels
+  of BTC, ETH, BNB, SOL and XRP reversed about as often as chance.
 - The rule only buys. Results for support and resistance are counted together in the hypothesis.
 - The study reads up to 150,000 bars. The research protocol tests the last 120,000 of them, which is
   more than one year of five-minute bars. See `PHASE09_VALIDATION_DESIGN.md`.

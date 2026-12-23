@@ -16,6 +16,10 @@ import kotlin.math.abs
  * persisted data, never throwing. Invalid input renders as [MissingValue.DASH].
  */
 
+/** Arabic and Persian digits, as a Kurdish, Arabic or Persian keyboard writes them, as 0–9 with a decimal point. */
+fun plainDigits(text: String): String = if (text.all { it.code < 128 }) text
+else text.map { c -> if (c.isDigit()) Character.digit(c, 10).digitToChar() else if (c == '\u066B') '.' else c }.joinToString("")
+
 /** Missing values are shown as "—", never as 0 and never as "n/a" without a reason. */
 object MissingValue {
     const val DASH = "—"

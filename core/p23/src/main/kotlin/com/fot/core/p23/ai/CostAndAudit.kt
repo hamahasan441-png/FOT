@@ -8,6 +8,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import java.util.Locale
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicLong
 
@@ -78,9 +79,9 @@ class RequestBudget(
         }
         val u = usage(nowMs)
         if (u.requestsInWindow >= policy.maxRequestsPerWindow) return BudgetDecision(false, "Request budget exhausted (${u.requestsInWindow}/${policy.maxRequestsPerWindow}).", estimatedCostUsd)
-        if (u.costUsdInWindow >= policy.maxCostUsdPerWindow) return BudgetDecision(false, "Cost budget exhausted (\$${"%.6f".format(u.costUsdInWindow)}/\$${"%.6f".format(policy.maxCostUsdPerWindow)}).", estimatedCostUsd)
+        if (u.costUsdInWindow >= policy.maxCostUsdPerWindow) return BudgetDecision(false, "Cost budget exhausted (\$${"%.6f".format(Locale.ROOT, u.costUsdInWindow)}/\$${"%.6f".format(Locale.ROOT, policy.maxCostUsdPerWindow)}).", estimatedCostUsd)
         if (estimatedCostUsd != null && u.costUsdInWindow + estimatedCostUsd > policy.maxCostUsdPerWindow + 1e-12) {
-            return BudgetDecision(false, "Estimated cost \$${"%.6f".format(estimatedCostUsd)} would exceed remaining budget \$${"%.6f".format(u.remainingCostUsd)}.", estimatedCostUsd)
+            return BudgetDecision(false, "Estimated cost \$${"%.6f".format(Locale.ROOT, estimatedCostUsd)} would exceed remaining budget \$${"%.6f".format(Locale.ROOT, u.remainingCostUsd)}.", estimatedCostUsd)
         }
         return BudgetDecision(true, "Within request and cost budget.", estimatedCostUsd)
     }

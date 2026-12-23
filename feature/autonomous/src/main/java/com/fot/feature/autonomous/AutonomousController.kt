@@ -119,6 +119,7 @@ import com.fot.core.p23.agent.knowledge.KnowledgeSubject
 import com.fot.core.p23.marketdata.catalog.DatasetManifest
 import com.fot.core.model.shell.FotNavGroup
 import java.io.File
+import java.util.Locale
 
 /**
  * The sections of the Master AI, Research and Memory screens. The chart is a screen of its own and the
@@ -342,7 +343,7 @@ class AutonomousController(
         facade.toolBackend.developmentLimit = { id -> if (persist) qxPlanStore?.developmentLimit(id) else Long.MAX_VALUE }
         facade.toolBackend.paperPositionSummary = {
             paperEngine?.summary()?.let { s ->
-                "Simulated paper session ${s.symbol} ${s.strategyId}: decisions=${s.decisionsCount}, orders=${s.ordersCount}, closed=${s.closedTradeCount}, equity=${"%.2f".format(s.equity)}. Simulated only."
+                "Simulated paper session ${s.symbol} ${s.strategyId}: decisions=${s.decisionsCount}, orders=${s.ordersCount}, closed=${s.closedTradeCount}, equity=${"%.2f".format(Locale.ROOT, s.equity)}. Simulated only."
             } ?: "No simulated paper session loaded."
         }
         // V4 risk bridge reads only the active simulated paper session summary; missing session fails closed to UNKNOWN.
@@ -1020,7 +1021,7 @@ class AutonomousController(
     internal fun replayQxPlan(id: String, interrupted: () -> Boolean): com.fot.core.p23.qx.QxReplayResult =
         when (val restored = qxPlanStore?.restore(id)) {
             is com.fot.core.p23.qx.QxPlanResult.Ready ->
-                qxBridge.replay(restored.prepared, experimentStore.find(com.fot.core.p23.v4.protocol.ResearchProtocol.experimentId(id)), interrupted)
+                qxBridge.replay(restored.prepared, com.fot.core.p23.v4.protocol.ResearchProtocol.experiment(experimentStore, id), interrupted)
             is com.fot.core.p23.qx.QxPlanResult.Blocked -> com.fot.core.p23.qx.QxReplayResult.Unavailable(restored.reason)
             else -> com.fot.core.p23.qx.QxReplayResult.Unavailable("The plan is not available.")
         }
@@ -1662,7 +1663,7 @@ class AutonomousController(
         val processed = engine.runToEnd(maxBars = 2_000)
         val summary = engine.summary()
         orchestrator.recordPaperSummary(summary)
-        say(appendPaperSaveWarning("Processed $processed simulated bar(s). Equity=${"%.2f".format(summary.equity)}. Simulated only.", engine))
+        say(appendPaperSaveWarning("Processed $processed simulated bar(s). Equity=${"%.2f".format(Locale.ROOT, summary.equity)}. Simulated only.", engine))
     }
 
     fun paperPause() = synchronized(paperLock) {
@@ -1741,7 +1742,7 @@ class AutonomousController(
         val result = learningStore.recordPaperResult(
             resultId = resultId,
             title = "Simulated paper-forward session ${summary.symbol} $timeframeLabel",
-            whatWasLearned = "Simulated paper session processed ${session.nextBarIndex - session.startIndex} bars with ${closed.size} closed trade(s), netPnl=${"%.2f".format(summary.realizedPnl)}, expectancyR=${summary.expectancyR?.let { "%.3f".format(it) } ?: "n/a"}, winRate=${summary.winRatePct?.let { "%.1f%%".format(it) } ?: "n/a"}. Simulation only.",
+            whatWasLearned = "Simulated paper session processed ${session.nextBarIndex - session.startIndex} bars with ${closed.size} closed trade(s), netPnl=${"%.2f".format(Locale.ROOT, summary.realizedPnl)}, expectancyR=${summary.expectancyR?.let { "%.3f".format(Locale.ROOT, it) } ?: "n/a"}, winRate=${summary.winRatePct?.let { "%.1f%%".format(Locale.ROOT, it) } ?: "n/a"}. Simulation only.",
             paperTradeIds = closed.map { it.trade.id },
             paperJournalRefs = engine.journalSnapshot().map { it.id },
             whatRemainsUncertain = listOf(

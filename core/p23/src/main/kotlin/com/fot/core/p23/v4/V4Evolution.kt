@@ -23,6 +23,7 @@ import com.fot.core.p23.v3.MonteCarloResult
 import com.fot.core.strategy.model.OwnerApproval
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 
 enum class V4StrategyLifecycle {
@@ -279,7 +280,7 @@ object V4PromotionGateEvaluator {
         when {
             dd == null -> add(V4PromotionGate.DRAWDOWN_POLICY, GateStatus.MISSING, "drawdown", "Max drawdown missing.")
             dd.isFinite() && dd >= 0.0 && dd <= policy.maxDrawdownPct ->
-                add(V4PromotionGate.DRAWDOWN_POLICY, GateStatus.PASS, "maxDD=${"%.2f".format(dd)}%", "Max drawdown $dd% <= policy ${policy.maxDrawdownPct}%.")
+                add(V4PromotionGate.DRAWDOWN_POLICY, GateStatus.PASS, "maxDD=${"%.2f".format(Locale.ROOT, dd)}%", "Max drawdown $dd% <= policy ${policy.maxDrawdownPct}%.")
             else -> add(V4PromotionGate.DRAWDOWN_POLICY, GateStatus.FAIL, "maxDD=$dd", "Max drawdown $dd% exceeds policy ${policy.maxDrawdownPct}% or is invalid.")
         }
 
@@ -289,7 +290,7 @@ object V4PromotionGateEvaluator {
         val fragile = evidence.stabilitySurface?.takeIf { it.fragile == true }
         when {
             // V5 R07: a FRAGILE stability surface (R02) is an evidence item on this gate and fails it.
-            fragile != null -> add(V4PromotionGate.SENSITIVITY, GateStatus.FAIL, "stability=FRAGILE excess=${fragile.relativeExcess?.let { "%.3f".format(it) } ?: "n/a"}", fragile.verdict.reason)
+            fragile != null -> add(V4PromotionGate.SENSITIVITY, GateStatus.FAIL, "stability=FRAGILE excess=${fragile.relativeExcess?.let { "%.3f".format(Locale.ROOT, it) } ?: "n/a"}", fragile.verdict.reason)
             evidence.sensitivity.isEmpty() -> add(V4PromotionGate.SENSITIVITY, GateStatus.MISSING, "sensitivity", "No parameter sensitivity results supplied.")
             evaluatedSensitivity.size < policy.minSensitivityPoints || positiveSensitivity < policy.minPositiveSensitivityPoints ->
                 add(V4PromotionGate.SENSITIVITY, GateStatus.FAIL, "sensitivity=${evaluatedSensitivity.size}", "Evaluated points=${evaluatedSensitivity.size}/${policy.minSensitivityPoints}; positive points=$positiveSensitivity (min ${policy.minPositiveSensitivityPoints}). Neighborhood not robust enough.")
@@ -643,7 +644,7 @@ object BoundedStrategyOptimizer {
         }
         val candidateDef = parent.definition.copy(
             version = newVersion,
-            name = "${parent.name} · bounded draft ${"%.2f".format(best.parameterValue)}",
+            name = "${parent.name} · bounded draft ${"%.2f".format(Locale.ROOT, best.parameterValue)}",
         )
         return store.createDraftVersion(
             definition = candidateDef,

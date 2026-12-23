@@ -9,6 +9,7 @@ import com.fot.core.strategy.builder.StrategyValidator
 import com.fot.core.strategy.model.StopRule
 import com.fot.core.strategy.model.StrategyDefinition
 import com.fot.core.strategy.model.TargetRule
+import java.util.Locale
 import kotlin.math.abs
 
 /**
@@ -417,7 +418,7 @@ class SharedExecutionEngine(
                             if (filled <= 0.0) {
                                 // Rejected first fill.
                             } else {
-                                annotate(AnnotationType.ENTRY, i, newPos.avgEntryPrice, "ENTRY ${newPos.direction.name}", newPos.direction, newPos.id, "Order quantity $orderQty; filled ${"%.4f".format(filled)} at bar $i open")
+                                annotate(AnnotationType.ENTRY, i, newPos.avgEntryPrice, "ENTRY ${newPos.direction.name}", newPos.direction, newPos.id, "Order quantity $orderQty; filled ${"%.4f".format(Locale.ROOT, filled)} at bar $i open")
                                 position = newPos
                                 pos = newPos
                                 pendingEntry = if (newPos.remainingUnfilled > orderQty * 1e-9) {
@@ -475,7 +476,7 @@ class SharedExecutionEngine(
                     } else {
                         if (bar.open >= pos.stop) bar.open else pos.stop
                     }
-                    closed = closeQuantity(pos, i, rawExit, "STOP_LOSS", 1.0, limitedByVolume = true, detail = "Stop ${"%.5f".format(pos.stop)} hit; intrabar order is OHLC-ambiguous when both stop and target are touched.")
+                    closed = closeQuantity(pos, i, rawExit, "STOP_LOSS", 1.0, limitedByVolume = true, detail = "Stop ${"%.5f".format(Locale.ROOT, pos.stop)} hit; intrabar order is OHLC-ambiguous when both stop and target are touched.")
                     if (!closed) pendingAfterBar = PendingExitOrder("STOP_LOSS", i + 1)
                 } else if (targetHit) {
                     val rawExit = if (pos.direction == Direction.LONG) {
@@ -483,7 +484,7 @@ class SharedExecutionEngine(
                     } else {
                         if (bar.open <= pos.target) bar.open else pos.target
                     }
-                    closed = closeQuantity(pos, i, rawExit, "TAKE_PROFIT", 1.0, limitedByVolume = true, detail = "Target ${"%.5f".format(pos.target)} reached.")
+                    closed = closeQuantity(pos, i, rawExit, "TAKE_PROFIT", 1.0, limitedByVolume = true, detail = "Target ${"%.5f".format(Locale.ROOT, pos.target)} reached.")
                     if (!closed) pendingAfterBar = PendingExitOrder("TAKE_PROFIT", i + 1)
                 }
 
@@ -494,7 +495,7 @@ class SharedExecutionEngine(
                         val touched = if (pos.direction == Direction.LONG) bar.high >= level else bar.low <= level
                         if (touched) {
                             pos.partialExitDone = true
-                            closed = closeQuantity(pos, i, level, "PARTIAL_EXIT_AT_R", management.partialExitFraction, limitedByVolume = false, detail = "Planned partial exit at ${management.partialExitAtR}R (${"%.0f".format(management.partialExitFraction * 100)}% of remaining position).")
+                            closed = closeQuantity(pos, i, level, "PARTIAL_EXIT_AT_R", management.partialExitFraction, limitedByVolume = false, detail = "Planned partial exit at ${management.partialExitAtR}R (${"%.0f".format(Locale.ROOT, management.partialExitFraction * 100)}% of remaining position).")
                             if (!closed) pos.partialExitDone = true
                         }
                     }

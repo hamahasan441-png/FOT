@@ -2,6 +2,7 @@ package com.fot.core.autonomous.ai
 
 import com.fot.core.model.Direction
 import kotlinx.serialization.Serializable
+import java.util.Locale
 import kotlin.math.abs
 
 @Serializable
@@ -165,9 +166,9 @@ object RiskEngine {
             if (!bracketOk) {
                 check("BRACKET", RiskState.BLOCKED, "Invalid bracket for ${input.direction.name}: entry=$e stop=$s target=$t.")
             } else if (minRrValid && rr != null && rr + 1e-9 < input.minRiskReward) {
-                check("MIN_RISK_REWARD", RiskState.BLOCKED, "Risk/reward ${"%.3f".format(rr)} is below minimum ${input.minRiskReward}.")
+                check("MIN_RISK_REWARD", RiskState.BLOCKED, "Risk/reward ${"%.3f".format(Locale.ROOT, rr)} is below minimum ${input.minRiskReward}.")
             } else if (minRrValid && rr != null) {
-                check("RISK_REWARD", RiskState.PASS, "Risk/reward ${"%.3f".format(rr)} meets minimum ${input.minRiskReward}.")
+                check("RISK_REWARD", RiskState.PASS, "Risk/reward ${"%.3f".format(Locale.ROOT, rr)} meets minimum ${input.minRiskReward}.")
             }
         }
 
@@ -192,9 +193,9 @@ object RiskEngine {
                 riskAmount = qty * riskPerUnit
                 val sizeRisk = riskAmount!!
                 if (input.requestedQuantity != null && sizeRisk > budget * (1.0 + 1e-9)) {
-                    check("MAX_RISK_PER_TRADE", RiskState.BLOCKED, "Requested size risks ${"%.2f".format(sizeRisk)} > budget ${"%.2f".format(budget)} ($riskPct% of equity).")
+                    check("MAX_RISK_PER_TRADE", RiskState.BLOCKED, "Requested size risks ${"%.2f".format(Locale.ROOT, sizeRisk)} > budget ${"%.2f".format(Locale.ROOT, budget)} ($riskPct% of equity).")
                 } else {
-                    check("MAX_RISK_PER_TRADE", RiskState.PASS, "Risk at stop ${"%.2f".format(sizeRisk)} <= budget ${"%.2f".format(budget)} ($riskPct% of equity).")
+                    check("MAX_RISK_PER_TRADE", RiskState.PASS, "Risk at stop ${"%.2f".format(Locale.ROOT, sizeRisk)} <= budget ${"%.2f".format(Locale.ROOT, budget)} ($riskPct% of equity).")
                 }
                 notional = qty * e
                 val exposure = input.openExposure + notional!!
@@ -203,9 +204,9 @@ object RiskEngine {
                 if (exposurePolicyValid) {
                     val warningLimit = input.maxExposurePct * EXPOSURE_WARNING_FRACTION
                     when {
-                        expPct > input.maxExposurePct + 1e-9 * maxOf(1.0, input.maxExposurePct) -> check("MAX_EXPOSURE", RiskState.BLOCKED, "Exposure ${"%.1f".format(expPct)}% of equity exceeds limit ${input.maxExposurePct}%.")
-                        expPct > warningLimit + 1e-9 * maxOf(1.0, warningLimit) -> check("MAX_EXPOSURE", RiskState.WARNING, "Exposure ${"%.1f".format(expPct)}% is above 80% of limit ${input.maxExposurePct}%.")
-                        else -> check("MAX_EXPOSURE", RiskState.PASS, "Exposure ${"%.1f".format(expPct)}% of equity is within limit ${input.maxExposurePct}%.")
+                        expPct > input.maxExposurePct + 1e-9 * maxOf(1.0, input.maxExposurePct) -> check("MAX_EXPOSURE", RiskState.BLOCKED, "Exposure ${"%.1f".format(Locale.ROOT, expPct)}% of equity exceeds limit ${input.maxExposurePct}%.")
+                        expPct > warningLimit + 1e-9 * maxOf(1.0, warningLimit) -> check("MAX_EXPOSURE", RiskState.WARNING, "Exposure ${"%.1f".format(Locale.ROOT, expPct)}% is above 80% of limit ${input.maxExposurePct}%.")
+                        else -> check("MAX_EXPOSURE", RiskState.PASS, "Exposure ${"%.1f".format(Locale.ROOT, expPct)}% of equity is within limit ${input.maxExposurePct}%.")
                     }
                 }
                 // Cost realism relative to expected reward and risk.
@@ -214,8 +215,8 @@ object RiskEngine {
                 if (costInputsValid) {
                     if (costs > 0.0) {
                         when {
-                            expectedReward > 0.0 && costs >= expectedReward -> check("COST_RATIO", RiskState.BLOCKED, "Estimated costs ${"%.2f".format(costs)} >= expected reward ${"%.2f".format(expectedReward)}.")
-                            expectedReward > 0.0 && costs >= 0.25 * expectedReward -> check("COST_RATIO", RiskState.WARNING, "Estimated costs are ${"%.1f".format(costs / expectedReward * 100.0)}% of expected reward.")
+                            expectedReward > 0.0 && costs >= expectedReward -> check("COST_RATIO", RiskState.BLOCKED, "Estimated costs ${"%.2f".format(Locale.ROOT, costs)} >= expected reward ${"%.2f".format(Locale.ROOT, expectedReward)}.")
+                            expectedReward > 0.0 && costs >= 0.25 * expectedReward -> check("COST_RATIO", RiskState.WARNING, "Estimated costs are ${"%.1f".format(Locale.ROOT, costs / expectedReward * 100.0)}% of expected reward.")
                             else -> check("COST_RATIO", RiskState.PASS, "Estimated costs are small versus expected reward.")
                         }
                     } else {
@@ -230,21 +231,21 @@ object RiskEngine {
         if (!dailyLoss.isFinite() || dailyLoss <= 0.0 || dailyLoss > 100.0) {
             check("DAILY_LOSS_POLICY", RiskState.UNKNOWN, "maxDailyLossPct must be finite and in (0,100].")
         } else if (input.dailyPnlPct <= -dailyLoss) {
-            check("MAX_DAILY_LOSS", RiskState.BLOCKED, "Daily PnL ${"%.2f".format(input.dailyPnlPct)}% reached/exceeded limit -$dailyLoss%.")
+            check("MAX_DAILY_LOSS", RiskState.BLOCKED, "Daily PnL ${"%.2f".format(Locale.ROOT, input.dailyPnlPct)}% reached/exceeded limit -$dailyLoss%.")
         } else if (input.dailyPnlPct <= -0.8 * dailyLoss) {
-            check("MAX_DAILY_LOSS", RiskState.WARNING, "Daily PnL ${"%.2f".format(input.dailyPnlPct)}% is near limit -$dailyLoss%.")
+            check("MAX_DAILY_LOSS", RiskState.WARNING, "Daily PnL ${"%.2f".format(Locale.ROOT, input.dailyPnlPct)}% is near limit -$dailyLoss%.")
         } else {
-            check("MAX_DAILY_LOSS", RiskState.PASS, "Daily PnL ${"%.2f".format(input.dailyPnlPct)}% is within limit -$dailyLoss%.")
+            check("MAX_DAILY_LOSS", RiskState.PASS, "Daily PnL ${"%.2f".format(Locale.ROOT, input.dailyPnlPct)}% is within limit -$dailyLoss%.")
         }
         val maxDd = input.maxDrawdownPct
         if (!maxDd.isFinite() || maxDd <= 0.0 || maxDd > 100.0) {
             check("DRAWDOWN_POLICY", RiskState.UNKNOWN, "maxDrawdownPct must be finite and in (0,100].")
         } else if (input.currentDrawdownPct >= maxDd) {
-            check("MAX_DRAWDOWN", RiskState.BLOCKED, "Drawdown ${"%.2f".format(input.currentDrawdownPct)}% reached/exceeded limit $maxDd%.")
+            check("MAX_DRAWDOWN", RiskState.BLOCKED, "Drawdown ${"%.2f".format(Locale.ROOT, input.currentDrawdownPct)}% reached/exceeded limit $maxDd%.")
         } else if (input.currentDrawdownPct >= 0.8 * maxDd) {
-            check("MAX_DRAWDOWN", RiskState.WARNING, "Drawdown ${"%.2f".format(input.currentDrawdownPct)}% is near limit $maxDd%.")
+            check("MAX_DRAWDOWN", RiskState.WARNING, "Drawdown ${"%.2f".format(Locale.ROOT, input.currentDrawdownPct)}% is near limit $maxDd%.")
         } else {
-            check("MAX_DRAWDOWN", RiskState.PASS, "Drawdown ${"%.2f".format(input.currentDrawdownPct)}% is within limit $maxDd%.")
+            check("MAX_DRAWDOWN", RiskState.PASS, "Drawdown ${"%.2f".format(Locale.ROOT, input.currentDrawdownPct)}% is within limit $maxDd%.")
         }
 
         val state = when {

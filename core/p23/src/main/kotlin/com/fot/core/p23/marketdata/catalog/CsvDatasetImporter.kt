@@ -153,6 +153,7 @@ class CsvDatasetImporter(
         var still = 0L
         var quotes = 0L
         var spreads = 0.0
+        var cutShort = 0L
 
         val table = RecordTable()
         val rowErrors = ArrayList<RowError>()
@@ -276,6 +277,12 @@ class CsvDatasetImporter(
             if (bid != null && ask != null) { quotes++; spreads += ask - bid }
             if (bid == null || ask == null) allQuotes = false
             if (side != "BUY" && side != "SELL") allSides = false
+            // A bar that ends after the next one starts would let a decision at its close trade at an earlier price.
+            if (hasOhlc && table.size > 0 && epochMs - table.timestamp(table.size - 1) in 1 until barMs) {
+                table.removeLast()
+                cutShort++
+                reject("BAR_CUT_SHORT", "This bar starts before the bar above it is complete. The bar above was left out.")
+            }
             if (table.bytesForNextRow() > request.maxTableBytes) {
                 return ImportResult.Rejected("TOO_LARGE_FOR_MEMORY", "The file needs more than ${request.maxTableBytes / (1024 * 1024)} MB of memory after ${table.size} rows. Split it into shorter date ranges and import each one.", rowErrors.toList())
             }
@@ -283,6 +290,8 @@ class CsvDatasetImporter(
         }
         if (dataRows == 0L) return ImportResult.Rejected("NO_DATA_ROWS", "The file has a header but no data rows.")
         if (table.size == 0) return ImportResult.Rejected("NO_VALID_ROWS", "No row passed validation ($rejected rejected).", rowErrors.toList())
+
+        if (cutShort * 2 > dataRows) return ImportResult.Rejected("WRONG_TIMEFRAME", "The bars follow each other in less than ${request.timeframe!!.label}. Choose the timeframe of the file.", rowErrors.toList())
 
         val hasVolume = hasOhlc && volCol != null && allVolume && request.volumeSemantics != DatasetVolumeSemantics.ABSENT
         val capabilities = DatasetCapabilities(
@@ -318,6 +327,7 @@ class CsvDatasetImporter(
         val withImportIssues = quality.copy(
             issues = quality.issues + buildList {
                 if (rejected > 0) add("$rejected row(s) rejected during import (first ${rowErrors.size} listed in the manifest).")
+                if (cutShort > 0) add("$cutShort bar(s) were cut short by the next bar, as after an outage of an exchange. They were left out.")
                 addAll(request.notes)
                 if (still > 0 && !request.isSynthetic) add("$still bar(s) have no volume and one price: the source filled a time without trading.")
                 if (ignored.isNotEmpty()) add("Ignored column(s): ${ignored.joinToString()}.")

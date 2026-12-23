@@ -7,6 +7,7 @@ import java.time.Instant
 import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZonedDateTime
+import java.util.Locale
 import kotlin.math.max
 import kotlin.math.min
 
@@ -654,7 +655,7 @@ object VolumeProfileEngine {
             val baseMs = config.rollingWindowMs.coerceAtLeast(60_000L)
             val adjustedMs = (baseMs / ratio).toLong().coerceAtLeast(60_000L)
             val end = visibleBars.last().closeTimeMs
-            out.add(ProfileWindowSpec("voladj-$adjustedMs-${end / 60000L}", "Volatility-adjusted ${adjustedMs / 60000L}m (ratio ${"%.2f".format(ratio)})", WindowKind.VOLATILITY_ADJUSTED, max(visibleBars.first().openTimeMs, end - adjustedMs), end))
+            out.add(ProfileWindowSpec("voladj-$adjustedMs-${end / 60000L}", "Volatility-adjusted ${adjustedMs / 60000L}m (ratio ${"%.2f".format(Locale.ROOT, ratio)})", WindowKind.VOLATILITY_ADJUSTED, max(visibleBars.first().openTimeMs, end - adjustedMs), end))
         }
         if (completed.isNotEmpty()) {
             val regime = config.regime.uppercase()
@@ -980,5 +981,5 @@ object VolumeProfileEngine {
     )
 
     private fun specString(config: AdaptiveProfileConfig): String = "${config.priorSessionsCount}|${config.rollingWindowMs}|${config.compositeSessionCount}|${config.regime}|${config.hysteresis}"
-    private fun fmt(d: Double): String = "%.3f".format(d)
+    private fun fmt(d: Double): String = "%.3f".format(Locale.ROOT, d)
 }

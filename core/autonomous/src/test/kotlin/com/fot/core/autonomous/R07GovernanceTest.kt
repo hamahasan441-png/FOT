@@ -27,6 +27,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 import java.lang.reflect.Modifier
+import java.util.Locale
 
 /** V5 R07: degradation monitor, human confirmation token, rollback governance and version schema 2. */
 class R07GovernanceTest {
@@ -127,7 +128,7 @@ class R07GovernanceTest {
         val t0 = System.nanoTime()
         repeat(n) { m.update(if (it % 2 == 0) 0.4 else -0.3) }
         val perUpdateNs = (System.nanoTime() - t0).toDouble() / n
-        println("R07 monitor benchmark (JVM): updates=$n perUpdateNs=${"%.1f".format(perUpdateNs)}")
+        println("R07 monitor benchmark (JVM): updates=$n perUpdateNs=${"%.1f".format(Locale.ROOT, perUpdateNs)}")
         assertTrue("per update $perUpdateNs ns", perUpdateNs <= 1_000_000.0)
     }
 

@@ -53,7 +53,7 @@ object MissionReport {
                 appendLine("- Other explanation: ${c.draft.recipe.alternative}")
                 if (c.note.isNotEmpty()) appendLine("- Note: ${c.note}")
                 if (c.state == CandidateState.TESTED) {
-                    appendLine("- Test windows: ${c.trades} trades" + (c.expectancyR?.let { ", " + String.format(Locale.ROOT, "%.3f R", it) + " for each" } ?: ""))
+                    appendLine("- Test windows: ${c.trades} trades" + (c.expectancyR?.let { ", " + String.format(Locale.ROOT, "%.3f R", it) + " for each" } ?: if (c.trades == 0) ". A rule reaches them only after it passes training and validation." else ""))
                     c.why.forEach { appendLine("- $it") }
                     appendLine("- Plan `${c.planId}`, dossier `${c.dossierHash}`")
                     appendLine()

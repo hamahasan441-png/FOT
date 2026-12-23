@@ -27,6 +27,7 @@ import com.fot.core.strategy.model.StrategyDefinition
 import kotlinx.serialization.Serializable
 import java.io.File
 import java.security.MessageDigest
+import java.util.Locale
 
 @Serializable
 data class AiTemplateDraft(
@@ -897,5 +898,5 @@ object TemplateIntelligenceEngine {
     }
 
     private fun fmt(v: Double?, decimals: Int = 4): String =
-        v?.let { if (it.isNaN() || it.isInfinite()) "n/a" else "%.${decimals}f".format(it) } ?: "n/a"
+        v?.let { if (it.isNaN() || it.isInfinite()) "n/a" else "%.${decimals}f".format(Locale.ROOT, it) } ?: "n/a"
 }

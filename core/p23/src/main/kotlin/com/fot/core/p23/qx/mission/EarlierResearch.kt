@@ -66,7 +66,7 @@ class EarlierResearch(private val plans: QxFrozenPlanStore, private val experime
     /** Every finished test of a written rule in time order, or null when a file cannot be read. */
     fun tests(): List<TestedRule>? = plans.all()?.mapNotNull { p ->
         val draft = p.request.aiDraft?.takeIf { it.recipe.errors().isEmpty() && p.request.design >= 2 } ?: return@mapNotNull null
-        val e = experiments.find(ResearchProtocol.experimentId(p.specHash)) ?: return@mapNotNull null
+        val e = ResearchProtocol.experiment(experiments, p.specHash) ?: return@mapNotNull null
         TestedRule(p.specHash, draft, p.request.assetClass, p.request.frozenAtMs, e.verdict, e.acceptanceChecks.any { it.passed && it.criterion.startsWith(RandomEntryTest.METHOD) })
     }?.sortedWith(compareBy({ it.atMs }, { it.planId }))
 

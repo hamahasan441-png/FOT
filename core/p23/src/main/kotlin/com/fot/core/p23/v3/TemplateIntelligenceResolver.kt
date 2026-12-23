@@ -2,6 +2,7 @@ package com.fot.core.p23.v3
 
 import com.fot.core.p23.marketdata.DataQualityState
 import com.fot.core.p23.quant.QuantMarketType
+import java.util.Locale
 
 enum class TemplateFitStatus { COMPATIBLE, INCOMPATIBLE, UNKNOWN }
 
@@ -275,11 +276,11 @@ class TemplateIntelligenceResolver {
             if (!evidenceSufficient) {
                 fit = TemplateFitStatus.UNKNOWN
                 confidenceLimitations.add(
-                    "Historical/OOS evidence insufficient (verdict=${evidence.verdict}, OOS trades=${evidence.oosTrades}, coverage=${"%.2f".format(evidence.coverage)}; requires >=10 OOS trades and PASS/RESEARCH_SUPPORTED_OOS): suitability UNKNOWN.",
+                    "Historical/OOS evidence insufficient (verdict=${evidence.verdict}, OOS trades=${evidence.oosTrades}, coverage=${"%.2f".format(Locale.ROOT, evidence.coverage)}; requires >=10 OOS trades and PASS/RESEARCH_SUPPORTED_OOS): suitability UNKNOWN.",
                 )
             } else {
                 fit = TemplateFitStatus.COMPATIBLE
-                reasons.add("Historical OOS evidence accepted: verdict=${evidence.verdict}, OOS trades=${evidence.oosTrades}, coverage=${"%.2f".format(evidence.coverage)}. ${evidence.note}".trim())
+                reasons.add("Historical OOS evidence accepted: verdict=${evidence.verdict}, OOS trades=${evidence.oosTrades}, coverage=${"%.2f".format(Locale.ROOT, evidence.coverage)}. ${evidence.note}".trim())
             }
         }
         dims["historicalCoverage"] = historicalDim

@@ -24,6 +24,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import java.util.Locale
 import kotlin.random.Random
 
 /** V5 R02: known-answer, insufficient-sample, determinism and integration tests for the statistics suite. */
@@ -325,7 +326,7 @@ class StatisticalValidationTest {
         fun median(block: () -> Unit): Double = (0 until 5).map { val t = System.nanoTime(); block(); (System.nanoTime() - t) / 1e9 }.sorted()[2]
         val cscv = median { Cscv.pbo(matrix, policy) }
         val boot = median { BlockBootstrap.run(trades, 2_000, 1L, policy) }
-        println("R02 JVM benchmark: CSCV S=16 50x2000 median ${"%.3f".format(cscv)} s (budget 3 s); block bootstrap 2000x500 median ${"%.3f".format(boot)} s (budget 2 s)")
+        println("R02 JVM benchmark: CSCV S=16 50x2000 median ${"%.3f".format(Locale.ROOT, cscv)} s (budget 3 s); block bootstrap 2000x500 median ${"%.3f".format(Locale.ROOT, boot)} s (budget 2 s)")
         assertTrue(cscv <= 3.0)
         assertTrue(boot <= 2.0)
     }

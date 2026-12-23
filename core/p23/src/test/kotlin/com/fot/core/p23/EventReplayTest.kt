@@ -42,6 +42,7 @@ import org.junit.Test
 import java.io.File
 import java.math.BigDecimal
 import java.nio.file.Files
+import java.util.Locale
 import java.util.Random
 
 /** V5 H03: tick and trade-level historical replay into the order-flow engines. */
@@ -333,7 +334,7 @@ class EventReplayTest {
         r.output(fp); r.output(pr)
         val outMs = (System.nanoTime() - t2) / 1e6
         val replayRate = n / (replayMs / 1000)
-        println("H03 throughput: footprint+profile replay $n events in ${"%.0f".format(replayMs)} ms = ${"%.0f".format(replayRate)} events/s; final outputs ${"%.0f".format(outMs)} ms; end to end ${"%.0f".format(n / ((replayMs + outMs) / 1000))} events/s")
+        println("H03 throughput: footprint+profile replay $n events in ${"%.0f".format(Locale.ROOT, replayMs)} ms = ${"%.0f".format(Locale.ROOT, replayRate)} events/s; final outputs ${"%.0f".format(Locale.ROOT, outMs)} ms; end to end ${"%.0f".format(Locale.ROOT, n / ((replayMs + outMs) / 1000))} events/s")
         assertTrue("replay rate $replayRate < 100k/s", replayRate >= 100_000)
 
         val big = GeneratedTradeSource(10_000_000, identity)
@@ -345,7 +346,7 @@ class EventReplayTest {
             val target = big.timestampMs(rnd.nextInt(big.size))
             val ts = System.nanoTime(); rb.seek(target); (System.nanoTime() - ts) / 1e6
         }.sorted()
-        println("H03 seek (10M events, profile sink, ${rb.checkpointCount} checkpoints every ${rb.checkpointInterval}): indexing pass ${"%.0f".format(indexMs)} ms; seek median ${"%.1f".format(seeks[10])} ms, max ${"%.1f".format(seeks.last())} ms")
+        println("H03 seek (10M events, profile sink, ${rb.checkpointCount} checkpoints every ${rb.checkpointInterval}): indexing pass ${"%.0f".format(Locale.ROOT, indexMs)} ms; seek median ${"%.1f".format(Locale.ROOT, seeks[10])} ms, max ${"%.1f".format(Locale.ROOT, seeks.last())} ms")
         assertTrue("seek max ${seeks.last()} ms > 500 ms", seeks.last() <= 500.0)
     }
 

@@ -29,6 +29,7 @@ import com.fot.core.designsystem.components.FotTone
 import com.fot.core.designsystem.theme.FotTheme
 import com.fot.core.p23.agent.RunCardBuilder
 import com.fot.core.p23.common.IntegrationStatus
+import java.util.Locale
 
 private fun p23StatusTone(status: IntegrationStatus): FotTone = when (status) {
     IntegrationStatus.CONNECTED, IntegrationStatus.VERIFIED -> FotTone.BULL
@@ -172,8 +173,8 @@ internal fun GatewaySection(controller: AutonomousController, runAction: (() -> 
             QuantActionButton("Refresh model registry", "p23_refresh_models", runAction) { controller.refreshP23Models() }
         }
         FotKeyValueRow("Budget requests", "${budget.requestsInWindow}/${budget.maxRequests} in window (remaining ${budget.remainingRequests})")
-        FotKeyValueRow("Budget cost", "\$${"%.6f".format(budget.costUsdInWindow)} / \$${"%.6f".format(budget.maxCostUsd)} (remaining \$${"%.6f".format(budget.remainingCostUsd)})")
-        FotKeyValueRow("Recorded token cost", "\$${"%.6f".format(facade.tokenCostMonitor.totalCostUsd())} across ${facade.tokenCostMonitor.entries().size} request(s)")
+        FotKeyValueRow("Budget cost", "\$${"%.6f".format(Locale.ROOT, budget.costUsdInWindow)} / \$${"%.6f".format(Locale.ROOT, budget.maxCostUsd)} (remaining \$${"%.6f".format(Locale.ROOT, budget.remainingCostUsd)})")
+        FotKeyValueRow("Recorded token cost", "\$${"%.6f".format(Locale.ROOT, facade.tokenCostMonitor.totalCostUsd())} across ${facade.tokenCostMonitor.entries().size} request(s)")
         FotKeyValueRow("Audit entries", facade.aiAuditSink.entries().size.toString())
         if (models.isEmpty()) {
             FotEmptyState(null, "Model capability registry is empty (NOT CONFIGURED). No model IDs are hardcoded; discovery happens dynamically through the gateway.", compact = true)
@@ -184,7 +185,7 @@ internal fun GatewaySection(controller: AutonomousController, runAction: (() -> 
                 val structured = if (m.supportsStructuredOutputs) "structured" else "no-structured"
                 val deny = if (m.endpointSupportsDataCollectionDeny == true) "deny verified" else "deny unverified"
                 val zdr = if (m.endpointSupportsZdr == true) "zdr verified" else "zdr unverified"
-                val price = if (m.promptPricePerToken != null) "\$${"%.8f".format(m.promptPricePerToken)}/token prompt" else "price unknown"
+                val price = if (m.promptPricePerToken != null) "\$${"%.8f".format(Locale.ROOT, m.promptPricePerToken)}/token prompt" else "price unknown"
                 Text("• ${m.modelId} · $tools · $structured · $deny · $zdr · $price", color = colors.textSecondary, style = FotTheme.tokens.type.caption)
             }
         }
@@ -243,10 +244,10 @@ internal fun MasterTraderSection(controller: AutonomousController, runAction: ((
             Text("Confidence dimensions (kept separate, never merged)", color = colors.textPrimary, style = FotTheme.tokens.type.caption, fontWeight = FontWeight.SemiBold)
             FotKeyValueRow("Model confidence", report.confidence.modelConfidence?.toString() ?: "NOT CONFIGURED / none")
             FotKeyValueRow("Model confidence note", report.confidence.modelConfidenceNote)
-            FotKeyValueRow("Pattern detection confidence", report.confidence.patternDetectionConfidence?.let { "%.3f".format(it) } ?: "not available")
-            FotKeyValueRow("Setup quality", report.confidence.setupQuality?.let { "%.3f".format(it) } ?: "not available")
-            FotKeyValueRow("Estimated probability", report.confidence.estimatedProbability?.let { "%.3f".format(it) } ?: "not calibrated / none")
-            FotKeyValueRow("Data quality score", report.confidence.dataQuality?.let { "%.2f".format(it) } ?: "unavailable")
+            FotKeyValueRow("Pattern detection confidence", report.confidence.patternDetectionConfidence?.let { "%.3f".format(Locale.ROOT, it) } ?: "not available")
+            FotKeyValueRow("Setup quality", report.confidence.setupQuality?.let { "%.3f".format(Locale.ROOT, it) } ?: "not available")
+            FotKeyValueRow("Estimated probability", report.confidence.estimatedProbability?.let { "%.3f".format(Locale.ROOT, it) } ?: "not calibrated / none")
+            FotKeyValueRow("Data quality score", report.confidence.dataQuality?.let { "%.2f".format(Locale.ROOT, it) } ?: "unavailable")
             FotKeyValueRow("Risk status", report.confidence.riskStatus.name)
             FotKeyValueRow("Combined score", report.confidence.combinedScore?.toString() ?: "intentionally not produced")
             if (report.confidence.uncertaintyNotes.isNotEmpty()) FotBulletList(report.confidence.uncertaintyNotes.take(4), color = colors.warning)

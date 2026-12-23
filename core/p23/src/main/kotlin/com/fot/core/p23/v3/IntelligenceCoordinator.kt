@@ -8,6 +8,7 @@ import com.fot.core.p23.quant.QuantDataQuality
 import com.fot.core.p23.quant.ReplayStepReport
 import com.fot.core.p23.quant.SideClassificationLabel
 import com.fot.core.p23.quant.StrategyDecision
+import java.util.Locale
 
 /** The explicit 20-layer intelligence architecture required by V3. */
 enum class IntelligenceLayer(val number: Int, val label: String) {
@@ -205,7 +206,7 @@ object IntelligenceCoordinator {
                     pA.approximation || pB.approximation -> LayerState.DEGRADED
                     else -> LayerState.IMPLEMENTED
                 },
-                "Profile A=${pA?.windowId ?: "unavailable"} POC=${pA?.poc?.toPlainString()} (approx=${pA?.approximation}); Profile B=${pB?.windowId ?: "unavailable"} POC=${pB?.poc?.toPlainString()} (approx=${pB?.approximation}); comparison=${profile.comparison.status} score=${profile.comparison.confluenceScore?.let { "%.3f".format(it) } ?: "N/A"}.",
+                "Profile A=${pA?.windowId ?: "unavailable"} POC=${pA?.poc?.toPlainString()} (approx=${pA?.approximation}); Profile B=${pB?.windowId ?: "unavailable"} POC=${pB?.poc?.toPlainString()} (approx=${pB?.approximation}); comparison=${profile.comparison.status} score=${profile.comparison.confluenceScore?.let { "%.3f".format(Locale.ROOT, it) } ?: "N/A"}.",
                 EngineVersions.DUAL_HVN,
                 listOf("profileA=${pA?.profileId ?: "none"}", "profileB=${pB?.profileId ?: "none"}"),
             ),
@@ -283,7 +284,7 @@ object IntelligenceCoordinator {
             LayerTrace(
                 IntelligenceLayer.STRATEGY_INTELLIGENCE,
                 if (decision != null) LayerState.IMPLEMENTED else LayerState.UNAVAILABLE,
-                if (decision == null) "No strategy decision produced." else "strategy=${decision.strategyId} v${decision.strategyVersion}; action=${decision.action.name}; risk=${decision.riskStatus.name}; confidence=${"%.2f".format(decision.confidence)} (uncalibrated, not probability of profit).",
+                if (decision == null) "No strategy decision produced." else "strategy=${decision.strategyId} v${decision.strategyVersion}; action=${decision.action.name}; risk=${decision.riskStatus.name}; confidence=${"%.2f".format(Locale.ROOT, decision.confidence)} (uncalibrated, not probability of profit).",
                 EngineVersions.STRATEGY,
                 listOf(decision?.decisionId ?: "none"),
             ),

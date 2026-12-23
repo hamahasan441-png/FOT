@@ -108,6 +108,19 @@ class WalkForwardTest {
         assertTrue(WalkForwardPlanner.plan(120, cfg, 0.7).isEmpty())
     }
 
+    @Test fun a_candidate_that_loses_before_the_test_windows_is_not_told_to_find_more_data() {
+        val base = ResearchStrategyFactory.baseTrend()
+        fun reason(costs: Double, minTrades: Int) = WalkForwardOptimizer.run(WalkForwardOptimizationRequest(
+            variants = listOf(WalkForwardVariant("baseline", base)), series = P22TestFixtures.series(Timeframe.H1, 700), config = config(inSampleBars = 200, testBars = 60).copy(minTrades = minTrades),
+            initialEquity = 100_000.0, costs = P22TestFixtures.realisticCosts().copy(commissionPct = costs), generatedAtEpochMs = P22TestFixtures.AS_OF)).let {
+            assertEquals(WalkForwardVerdict.INCONCLUSIVE, it.overallVerdict)
+            assertTrue(it.ratioReports.all { r -> r.evaluatedTestWindows == 0 })
+            it.verdictReasons.first()
+        }
+        assertTrue(reason(2.0, 1), reason(2.0, 1).startsWith("Losses stopped the candidate before the test windows"))
+        assertTrue(reason(0.0, 1_000).startsWith("Not enough folds/trades"))
+    }
+
     @Test fun walk_forward_separates_training_validation_test_and_is_reproducible() {
         val series = P22TestFixtures.series(Timeframe.H1, 360)
         val base = ResearchStrategyFactory.baseTrend()

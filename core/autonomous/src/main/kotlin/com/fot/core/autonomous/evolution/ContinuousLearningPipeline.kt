@@ -29,6 +29,7 @@ import com.fot.core.model.Timeframe
 import com.fot.core.strategy.model.StrategyDefinition
 import kotlinx.serialization.Serializable
 import java.security.MessageDigest
+import java.util.Locale
 
 /** Bounded input for one continuous-learning cycle. All evidence comes from supplied simulated trades. */
 data class LearningCycleRequest(
@@ -773,7 +774,7 @@ class ContinuousLearningPipeline(
     }
 
     private fun fmt(v: Double?, decimals: Int = 4): String =
-        v?.let { if (it.isNaN() || it.isInfinite()) "n/a" else "%.${decimals}f".format(it) } ?: "n/a"
+        v?.let { if (it.isNaN() || it.isInfinite()) "n/a" else "%.${decimals}f".format(Locale.ROOT, it) } ?: "n/a"
 
     private fun sha256(text: String): String =
         MessageDigest.getInstance("SHA-256").digest(text.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }

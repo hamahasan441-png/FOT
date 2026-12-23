@@ -26,6 +26,7 @@ import java.io.File
 import java.security.MessageDigest
 import java.time.Instant
 import java.util.Base64
+import java.util.Locale
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
@@ -99,7 +100,7 @@ class DatasetFileImporterTest {
     }
 
     @Test fun aBarThatTheFilesDoNotCoverWholeIsLeftOutButTheWeekendIsNotMissed() {
-        fun hour(day: String, h: Int) = "XAUUSD/2024/00/$day/${"%02d".format(h)}h_ticks.bi5" to ticks(Triple(1_000, 2_000_500, 2_000_000 + h))
+        fun hour(day: String, h: Int) = "XAUUSD/2024/00/$day/${"%02d".format(Locale.ROOT, h)}h_ticks.bi5" to ticks(Triple(1_000, 2_000_500, 2_000_000 + h))
         // Friday 5 January from 10:00, then Sunday 7 January, when the market opens at 22:00 UTC in Asia's morning hours.
         val files = (10..21).map { hour("05", it) } + (22..23).map { hour("07", it) } + (0..3).map { hour("08", it) } + hour("08", 5)
         val m = imported(zip(*files.toTypedArray()), request(timeframe = Timeframe.H4))

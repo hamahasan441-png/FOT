@@ -8,6 +8,7 @@ import com.fot.core.strategy.smc.SmcEvidence
 import com.fot.core.strategy.smc.SmcKind
 import java.math.BigDecimal
 import java.math.RoundingMode
+import java.util.Locale
 
 // =====================================================================================
 // DOM / Order Book
@@ -645,7 +646,7 @@ object MarketStructureAdapter {
             StructureOverlayMarker(
                 index = e.toIndex, confirmedAtIndex = e.toIndex,
                 price = BigDecimal.valueOf(e.priceLevels.lastOrNull() ?: e.zone.high), kind = e.kind.name,
-                label = "${e.kind.name} ${if (e.direction == Direction.LONG) "bull" else "bear"} @ ${"%.5f".format(e.priceLevels.lastOrNull() ?: e.zone.high)}",
+                label = "${e.kind.name} ${if (e.direction == Direction.LONG) "bull" else "bear"} @ ${"%.5f".format(Locale.ROOT, e.priceLevels.lastOrNull() ?: e.zone.high)}",
                 direction = e.direction,
             )
         }

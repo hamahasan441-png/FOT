@@ -8,6 +8,7 @@ import com.fot.core.p23.quant.ReplayStepReport
 import com.fot.core.p23.quant.InstitutionalReplayDataset
 import com.fot.core.p23.quant.VolumeProfile
 import java.math.BigDecimal
+import java.util.Locale
 
 /**
  * Every Profile A/B level carries price, source data, calculation window, timestamp, profile
@@ -76,7 +77,7 @@ object ProfileABIntelligence {
         } else {
             notes.addAll(confluence.notes)
             if (confluence.divergencePct > 0.0) {
-                notes.add("Value-area divergence between Profile A and B is ${"%.1f".format(confluence.divergencePct)}%.")
+                notes.add("Value-area divergence between Profile A and B is ${"%.1f".format(Locale.ROOT, confluence.divergencePct)}%.")
             }
         }
         val status = when {

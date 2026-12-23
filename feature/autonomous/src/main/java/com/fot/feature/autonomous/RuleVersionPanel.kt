@@ -60,7 +60,7 @@ private fun label(state: PromotionState) = when (state) {
 @Composable
 internal fun CandidateStep(controller: AutonomousController, planId: String) {
     controller.revision
-    if (controller.experimentStore.find(ResearchProtocol.experimentId(planId))?.verdict != "ACCEPTED") return
+    if (ResearchProtocol.experiment(controller.experimentStore, planId)?.verdict != "ACCEPTED") return
     val rules = controller.rules
     val version = rules.versions.firstOrNull { it.parametersNew[StrategyEvolution.PLAN] == planId }
     Column(Modifier.fillMaxWidth().testTag("candidate_step"), verticalArrangement = Arrangement.spacedBy(FotTheme.tokens.space.space1)) {

@@ -46,6 +46,14 @@ class RecordTable(initialCapacity: Int = 1024) {
         size++
     }
 
+    /** Takes the newest row out again. */
+    fun removeLast() {
+        size--
+        for (c in cols) if (c != null) c[size] = Double.NaN
+        side?.let { it[size] = 0 }
+        avail?.let { it[size] = NO_AVAILABILITY }
+    }
+
     private fun put(column: Int, value: Double?) {
         if (value == null) return
         (cols[column] ?: DoubleArray(t.size) { Double.NaN }.also { cols[column] = it })[size] = value
