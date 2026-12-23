@@ -2,12 +2,15 @@ package com.fot.app
 
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
+import com.fot.core.charts.activity.ActivityEnd
+import com.fot.core.charts.activity.StepState
 import com.fot.core.p23.agent.loop.AgentModel
 import com.fot.core.p23.agent.loop.AgentPrompt
 import com.fot.core.p23.agent.loop.AgentReply
@@ -90,7 +93,10 @@ class MasterAiTaskTest {
         val dir = temp.newFolder()
         val c = controller(dir)
         show(c)
+        assertNull(c.terminal.activity())
+        rule.onNodeWithTag("master_ai_state").assertTextEquals("Ready for your question")
         val q = question(c)
+        assertEquals(listOf("Reads the bars of the chart" to StepState.DONE), c.terminal.activity()!!.steps.map { it.text to it.state })
         rule.onNodeWithTag("chat_task_$q").assertDoesNotExist()
         c.chat.changeSettings(c.chat.settings.with("vendor/model", "2.50"))
         rule.waitForIdle()
@@ -111,6 +117,14 @@ class MasterAiTaskTest {
         // The registry of the app ran the call; the task only reports it.
         assertEquals(listOf("GetMarketStructure"), c.p23Facade.toolRegistry.auditLog().map { it.toolName })
         rule.onNodeWithTag("chat_task_call_E1").assertExists()
+        // The chart shows the same work: what was asked and what ran, and nothing else.
+        val work = c.terminal.activity()!!
+        assertEquals(listOf("R1", "E1", "R2", "R3"), work.steps.map { it.id })
+        assertEquals(listOf("Thinks about the next step", "Looks for highs, lows and breaks", "Thinks about the next step", "Checks its answer again"), work.steps.map { it.text })
+        assertTrue(work.onThisChart && work.end == ActivityEnd.DONE && work.steps.all { it.state == StepState.DONE })
+        rule.onNodeWithTag("master_ai_state").assertTextEquals("Master AI has an answer")
+        c.terminal.updateActivePane(timeframeLabel = "4H")
+        assertFalse("another bar size is another chart", c.terminal.activity()!!.onThisChart)
         assertTrue("demo prices are named to the model", prompts.first().user.contains("Demo prices"))
         assertTrue(prompts.none { p -> p.tools.any { it.name.startsWith("RequestPaper") || it.name == "InspectPaperPosition" } })
         rule.onNodeWithTag("chat_task_$q").assertDoesNotExist()
@@ -139,10 +153,13 @@ class MasterAiTaskTest {
         click("chat_task_answer")
         waitUntil { reached.count == 0L }
         rule.waitForIdle()
+        assertTrue("it works", c.terminal.activity()!!.let { it.end == null && it.steps.last().run { id == "R2" && state == StepState.RUNS } })
+        rule.onNodeWithTag("chat_task_now").assertExists()
         click("chat_task_pause")
         go.countDown()
         waitUntil { c.chat.tasks.of(q)?.state == AgentTaskState.PAUSED && c.chat.tasks.working == null }
         assertEquals("one consent for the whole session", 1, opened)
+        assertEquals(ActivityEnd.STOPPED, c.terminal.activity()!!.end)
 
         // After a restart the rest of the task gets a new price before anything is sent.
         val after = controller(dir)

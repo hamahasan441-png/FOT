@@ -39,6 +39,7 @@ import com.fot.core.designsystem.components.FotButtonSize
 import com.fot.core.designsystem.components.FotButtonVariant
 import com.fot.core.designsystem.components.FotFilterChip
 import com.fot.core.designsystem.components.FotTone
+import com.fot.core.designsystem.fx.fotBar
 import com.fot.core.designsystem.theme.FotTheme
 import com.fot.core.fixtures.SyntheticFixtures
 import com.fot.core.model.Timeframe
@@ -79,7 +80,6 @@ fun ChartTerminalScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(colors.canvas)
             .testTag("chart_terminal_screen"),
     ) {
         if (!immersive) {
@@ -87,7 +87,7 @@ fun ChartTerminalScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(colors.surface)
+                    .fotBar(lineAtBottom = true)
                     .padding(horizontal = 8.dp, vertical = 4.dp)
                     .testTag("terminal_global_header"),
                 verticalArrangement = Arrangement.spacedBy(3.dp),
@@ -181,7 +181,6 @@ fun ChartTerminalScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(colors.canvas)
                     .horizontalScroll(rememberScrollState())
                     .padding(horizontal = 6.dp, vertical = 3.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -342,7 +341,7 @@ fun ChartTerminalScreen(
             }
         } else {
             Row(
-                modifier = Modifier.fillMaxWidth().background(colors.surface).padding(horizontal = 8.dp, vertical = 2.dp),
+                modifier = Modifier.fillMaxWidth().fotBar(lineAtBottom = true).padding(horizontal = 8.dp, vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text("Immersive chart · ${controller.symbolOf(pane)} ${pane.timeframeLabel} · ${if (snapshot.isSynthetic) "SYNTHETIC DEMO" else controller.feedBadge(pane)}", color = colors.textSecondary, style = FotTheme.tokens.type.caption, modifier = Modifier.weight(1f))
@@ -385,7 +384,7 @@ fun ChartTerminalScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(colors.surface)
+                    .fotBar(lineAtBottom = true)
                     .padding(horizontal = 8.dp, vertical = 4.dp)
                     .testTag("terminal_layers_panel"),
                 verticalArrangement = Arrangement.spacedBy(3.dp),

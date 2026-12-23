@@ -100,7 +100,7 @@ Numeric alignment: numbers in tables and key–value rows are right-aligned in a
 | Spacing scale | `space0 = 0`, `space1 = 2` (hairline offsets only), `space2 = 4`, `space3 = 8`, `space4 = 12`, `space5 = 16`, `space6 = 24`, `space7 = 32`, `space8 = 48` dp |
 | Row heights | dense 28 dp · default 36 dp · comfortable 44 dp; every row in one panel uses one density (fixes V-07) |
 | Radii | `radiusTight 4` (chips, cells) · `radiusControl 6` (buttons, inputs) · `radiusPanel 8` (panels, cards) · `radiusSheet 16` (sheets, dialogs) |
-| Elevation | none / hairline border / 2 dp (raised) / 6 dp (overlay). Depth comes from surface steps first; shadows only on overlays |
+| Elevation | none / hairline border / 2 dp (raised) / 6 dp (overlay). Depth comes from surface steps and, in the Obsidian look, from the glass of `§11`; shadows only on overlays |
 | Touch target | **48 dp minimum hit area** (Android guideline). Visuals may be smaller (for example 32 dp chips) with the hit area extended via `minimumInteractiveComponentSize` |
 
 ## 4. Layout and breakpoints
@@ -242,7 +242,7 @@ Guard scans that check for honesty strings (phase 2.2–2.4) must be updated to 
 | `motionSlow` | 240 ms | emphasized | Group transitions, command palette open |
 | `motionHighlight` | 420 ms | linear fade | Big-trade highlight, then static marker |
 
-Rules: data values never animate between states; no looping animation except a 1 Hz live indicator (off under Reduce Motion); **Reduce Motion = the app preference OR the system animator scale is 0**, read from one `LocalReducedMotion` provider (fixes the split described in `01 §9`).
+Rules: data values never animate between states; a movement loops only while something real happens and stops with it (V5-DEC-09, `§11`), and it is off under Reduce Motion; **Reduce Motion = the app preference OR the system animator scale is 0**, read from one `LocalReducedMotion` provider (fixes the split described in `01 §9`).
 
 ## 9. Iconography
 
@@ -278,3 +278,46 @@ Material Symbols Rounded, weight 400, optical size 20 (dense) and 24 (default); 
 - Where one legacy value has no unified role, it maps to the nearest role with its value unchanged. In P2, `bear` (`#FF6B7A`) differs from `danger` (`#FF6374`), so `bear` maps to `chart.downCandle` and `danger` to `colors.negative`. Directional P2 text (P&L, change %, signal direction) reads `chart.upCandle` / `chart.downCandle`. D02 collapses the two values.
 - Deprecated accessors kept for one release: `FotTheme.colors`, which returns the `FotColors` view of the current tokens, and `FotInstitutionalTokens`. Every P2 consumer reads `FotTheme.tokens`. The exception is the chart pane (`ChartPaneView.kt`): its drawing helpers take `FotColors`, so it reads `FotTheme.tokens.legacyColors` until C01.
 - The Institutional Terminal reads `LegacyInstitutionalTokens` statically, under the unified role names. It is not provided as a `CompositionLocal` to the terminal subtree, because the shared `FotButton` and `FotBadge` inside the terminal would then switch to institutional colours. D02 makes one value set, after which the provider can wrap the subtree. Until then, high contrast still does not reach the terminal (unchanged from before D01). **Superseded by D02 (§9.1):** the terminal now reads the app tokens and follows high contrast.
+
+## 11. Light, glass and movement (V5-DEC-09)
+
+All values are in one token group, `FotTheme.tokens.fx` (`FotFxTokens`): colours, sizes and times. Screens never write their own.
+
+**Ground and surfaces.** `fotCanvas()` is the ground of the whole app: obsidian with three soft lights and a few still stars. The root paints it once, and no screen has a ground of its own. Bars at the edges are `fotBar`. Panels and cards are glass (`fotGlass`): lighter at the top, with an edge that catches the light. The one main action of a place is polished gold (`fotGold`). Titles are set in metal (`fotMetal`). Text must reach 4.5 : 1 on both ends of every glass gradient; `FxContrastTest` measures it.
+
+**Meaning of the lights.**
+
+| Light | Says |
+|---|---|
+| Violet | Master AI: its orb, its thoughts, the star at the first corner of a drawing that it made |
+| Gold | FOT itself, a finished step, a drawing that is being made |
+| Cyan | Data that is read, a new finished bar of a live market |
+| Ember | Something failed. The sign and the text say it too |
+
+**Signs.** `FotSigil` holds one sign for each kind of step of Master AI and one for each drawing tool. They are lines on a square of one unit, so they can be drawn at any size and can draw themselves.
+
+**Tools and indicators.** Every drawing tool is a tile of glass with its own sign (`FotToolTile`). When it is chosen, a light draws the sign and runs once around the tile. An indicator, in the library and on the chart, shows a small picture of its last 72 values on the market of the chart; the card of one that is on the chart also writes its last values. In a replay the picture ends at the last bar that the replay shows. The curves and bars of a test result are uncovered by the same light, once (`fotUnveil`).
+
+**Master AI.** Its orb rests, works, waits or shows a failure, with the same words beside it. A task is a chain: one bead with a sign for every request and every tool call that ran, in their order.
+
+**The chart.**
+
+| Moment | What is seen | Time |
+|---|---|---|
+| Master AI works | A capsule with its orb, the sign and the plain words of the step, and one point of light per step; two lights around the chart; the light of the kind of step on the bars | as long as the step runs, at most 9 s for the light |
+| A step ends quickly | It still stays 1.1 s, or 0.42 s when more than three wait. None is left out | |
+| The work ends | A ring of gold from the last price, or of ember when it stopped, and the words of the end | 2.8 s |
+| A new drawing | The pen of light draws its lines one after the other, areas unfold, texts appear | 1.25 s |
+| A new indicator | Its lines grow from the left with a light at their end | 0.9 s |
+| A drawing goes away | It breaks into sparks | 0.62 s |
+| Another market or bar size | A curtain of light opens it | 0.46 s |
+| The view goes to another place by itself | The bars glide there, four corners of gold frame it | 0.76 s |
+| A tap on a drawing or a corner | A ring under the finger | 0.62 s |
+
+**Rules.**
+
+1. A light stands only where a bar, a price or a line of a drawing is. It never invents a level and never hides a price.
+2. While a light moves, bars and values stand still. The lights have a layer of their own, so a movement does not draw the bars again.
+3. A light loops only while something real happens. A long step keeps its text and its orb; its light on the chart rests after nine seconds.
+4. Colour is never the only difference: every state with a light also has a sign or a text.
+5. Reduce Motion shows the end of every movement at once. High contrast has no glow and no gradient.

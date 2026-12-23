@@ -1,7 +1,5 @@
 package com.fot.feature.workspace.terminal
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -14,7 +12,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -40,6 +37,7 @@ import com.fot.core.designsystem.components.FotFilterChip
 import com.fot.core.designsystem.components.FotNotice
 import com.fot.core.designsystem.components.FotSheet
 import com.fot.core.designsystem.components.FotTextField
+import com.fot.core.designsystem.fx.fotGlass
 import com.fot.core.designsystem.theme.FotTheme
 import com.fot.core.designsystem.theme.FotWidthClass
 import com.fot.core.designsystem.theme.currentFotWindowClass
@@ -77,8 +75,7 @@ fun TradeOverlayList(controller: TerminalController, trades: List<TradeOverlay>,
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .background(if (selected) outcomeColor.copy(alpha = 0.18f) else colors.canvas)
-                    .border(tokens.space.space1, if (selected) outcomeColor else colors.borderSubtle, RoundedCornerShape(tokens.radius.control))
+                    .fotGlass(tokens.radius.control, tint = if (selected) outcomeColor.copy(alpha = 0.18f) else null, edge = if (selected) outcomeColor else null)
                     .clickable { controller.selectTrade(if (selected) null else t.tradeId) }
                     .semantics {
                         this.selected = selected
@@ -107,7 +104,7 @@ fun EvidenceHost(controller: TerminalController, modifier: Modifier, charts: @Co
                     Modifier
                         .widthIn(max = FotTheme.tokens.layout.panelDefaultWidth)
                         .fillMaxHeight()
-                        .background(FotTheme.tokens.colors.surface)
+                        .fotGlass(FotTheme.tokens.radius.tight)
                         .testTag("evidence_side_panel")
                         .verticalScroll(rememberScrollState())
                         .padding(FotTheme.tokens.space.space3),
@@ -166,8 +163,7 @@ internal fun EvidenceLinkPrompt(controller: TerminalController, modifier: Modifi
     Column(
         modifier
             .widthIn(max = tokens.layout.panelMaxWidth)
-            .background(tokens.colors.surface, RoundedCornerShape(tokens.radius.control))
-            .border(tokens.space.space1, tokens.colors.borderSubtle, RoundedCornerShape(tokens.radius.control))
+            .fotGlass(tokens.radius.panel, raised = true, edge = tokens.fx.gold.copy(alpha = 0.5f))
             .testTag("evidence_link_prompt")
             .padding(tokens.space.space3),
         verticalArrangement = Arrangement.spacedBy(tokens.space.space2),

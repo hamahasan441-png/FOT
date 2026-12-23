@@ -55,6 +55,7 @@ import com.fot.core.designsystem.components.FotBadge
 import com.fot.core.designsystem.components.FotButton
 import com.fot.core.designsystem.components.FotButtonSize
 import com.fot.core.designsystem.components.FotTone
+import com.fot.core.designsystem.fx.fotBar
 import com.fot.core.model.Timeframe
 import com.fot.core.p23.quant.InstitutionalWorkspace
 import com.fot.core.p23.quant.QuantDataQuality
@@ -71,8 +72,7 @@ internal fun MobileBottomNav(controller: InstitutionalTerminalController, onMore
         InstitutionalWorkspace.VOLUME_PROFILE to "Profile",
         InstitutionalWorkspace.BIG_TRADE to "BigTrade",
     )
-    Column(Modifier.fillMaxWidth().background(T.colors.surface)) {
-        FotHairline()
+    Column(Modifier.fillMaxWidth().fotBar(lineAtBottom = false)) {
         Row(Modifier.fillMaxWidth().height(56.dp), verticalAlignment = Alignment.CenterVertically) {
             primary.forEach { (ws, label) ->
                 val selected = controller.workspace == ws

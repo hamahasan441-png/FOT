@@ -87,7 +87,7 @@ class AgentRunner(
         // One request is kept for the independent check of the answer.
         val mustFinish = task.requestsLeft <= 2 || task.callsLeft <= 0 || idle == MAX_IDLE - 1
         val prompt = AgentPrompts.next(task, tools.world(), offered, mustFinish, tools.workflows())
-        val calls = ask("next step", prompt) ?: return
+        val calls = ask(NEXT_STEP, prompt) ?: return
         val allowed = prompt.tools.associateBy { it.name }
         var gained = false
         val reads = ArrayList<String>()
@@ -217,7 +217,7 @@ class AgentRunner(
             if (task.requestsLeft < 1) warnings += "No request was left for the independent check."
             else {
                 mark(true, emptyList())
-                val verdict = ask("check of the answer", AgentPrompts.review(task, world, answer, cites, missing), needed = false)?.firstOrNull { it.tool == AgentPrompts.VERDICT }
+                val verdict = ask(REVIEW, AgentPrompts.review(task, world, answer, cites, missing), needed = false)?.firstOrNull { it.tool == AgentPrompts.VERDICT }
                 val holds = (verdict?.args?.get("holds") as? JsonPrimitive)?.booleanOrNull
                 val problems = verdict?.args?.list("problems").orEmpty().map { it.take(200) }.take(4)
                 when {
@@ -244,6 +244,9 @@ class AgentRunner(
         const val MAX_CORRECTIONS = 2
         const val MAX_IDLE = 3
         const val MAX_OUTPUT = 8_000
+        /** Purposes of a request, as [AgentRequest.purpose] stores them. */
+        const val NEXT_STEP = "next step"
+        const val REVIEW = "check of the answer"
         private const val MAX_LIVE = 3
         private const val MAX_BUSY = 2
         private const val BUSY_MS = 5_000L

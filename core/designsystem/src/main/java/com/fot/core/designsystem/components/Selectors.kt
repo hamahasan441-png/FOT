@@ -1,7 +1,7 @@
 package com.fot.core.designsystem.components
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -42,6 +42,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.fot.core.designsystem.fx.fotGlass
+import com.fot.core.designsystem.fx.fotGold
+import com.fot.core.designsystem.fx.fotPress
 import com.fot.core.designsystem.theme.FotRadii
 import com.fot.core.designsystem.theme.FotSpacing
 import com.fot.core.designsystem.theme.FotTextStyles
@@ -60,9 +63,13 @@ fun FotFilterChip(
     testTag: String? = null,
 ) {
     val colors = FotTheme.tokens.colors
+    val source = remember { MutableInteractionSource() }
+    val pill = FotTheme.tokens.fx.size.pill
     Surface(
         onClick = onClick,
+        interactionSource = source,
         modifier = modifier
+            .fotPress(source)
             .heightIn(min = 40.dp)
             .then(if (testTag != null) Modifier.testTag(testTag) else Modifier)
             .semantics {
@@ -70,11 +77,10 @@ fun FotFilterChip(
                 stateDescription = if (selected) "Selected" else "Not selected"
             },
         shape = RoundedCornerShape(percent = 50),
-        color = if (selected) colors.accent else colors.surface,
-        border = BorderStroke(1.dp, if (selected) colors.accent else colors.borderStrong),
+        color = Color.Transparent,
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            modifier = (if (selected) Modifier.fotGold(pill) else Modifier.fotGlass(pill, edge = colors.borderStrong)).padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (selected) {
@@ -119,11 +125,10 @@ fun FotDropdown(
                     .then(if (testTag != null) Modifier.testTag(testTag) else Modifier)
                     .semantics { role = Role.DropdownList },
                 shape = RoundedCornerShape(FotRadii.control),
-                color = if (enabled) colors.surface else colors.surfaceRaised,
-                border = BorderStroke(1.dp, if (enabled) colors.borderStrong else colors.borderSubtle),
+                color = Color.Transparent,
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    modifier = Modifier.fotGlass(FotRadii.control, raised = !enabled, edge = if (enabled) colors.borderStrong else colors.borderSubtle).padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
@@ -180,11 +185,10 @@ fun FotInstrumentSelector(
                     contentDescription = "Instrument: ${selected.symbol}, ${selected.assetClass.label}. Opens selector."
                 },
             shape = RoundedCornerShape(FotRadii.control),
-            color = colors.surface,
-            border = BorderStroke(1.dp, colors.borderStrong),
+            color = Color.Transparent,
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                modifier = Modifier.fotGlass(FotRadii.control, edge = colors.borderStrong).padding(horizontal = 10.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
@@ -243,10 +247,13 @@ fun FotTimeframeSelector(
                     .selectable(selected = isSelected, role = Role.Tab, onClick = { if (enabled) onSelect(tf) })
                     .testTag("timeframe_${tf.label}"),
                 shape = RoundedCornerShape(FotRadii.compact),
-                color = if (isSelected) colors.accent.copy(alpha = 0.16f) else Color.Transparent,
-                border = BorderStroke(1.dp, if (isSelected) colors.accent else colors.borderSubtle),
+                color = Color.Transparent,
             ) {
-                Box(modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp), contentAlignment = Alignment.Center) {
+                Box(
+                    modifier = Modifier.fotGlass(FotRadii.compact, raised = isSelected, tint = if (isSelected) colors.accentSubtle else null, edge = if (isSelected) colors.accent else null)
+                        .padding(horizontal = 9.dp, vertical = 6.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
                     Text(
                         text = tf.label,
                         style = FotTextStyles.numericSmall,

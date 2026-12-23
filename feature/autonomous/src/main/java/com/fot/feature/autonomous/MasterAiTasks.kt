@@ -153,7 +153,8 @@ class MasterAiTasks internal constructor(private val controller: AutonomousContr
     // ------------------------------------------------------------------ stored formulas and steps
 
     /** Results of the stored steps that ran last without a model. */
-    class Repeat(val of: Artifact, val market: String, val results: List<AgentEvidence>, val finished: Boolean)
+    class Repeat(val number: Int, val of: Artifact, val market: String, val results: List<AgentEvidence>, val finished: Boolean)
+    private var repeats = 0
     var repeat: Repeat? by mutableStateOf(null)
         private set
     /** Grows with every change of the stored items. */
@@ -184,7 +185,9 @@ class MasterAiTasks internal constructor(private val controller: AutonomousContr
         val market = tools.market() ?: run { notice = "The chart shows no bars."; return }
         working = item.id
         notice = null
-        repeat = Repeat(item, market.label, emptyList(), false)
+        val number = ++repeats
+        repeat = Repeat(number, item, market.label, emptyList(), false)
+        controller.latestWork = AiSteps.repeatId(number)
         val cancellation = ToolCancellation().also { repeating = it }
         worker.execute {
             val results = ArrayList<AgentEvidence>()
@@ -197,9 +200,9 @@ class MasterAiTasks internal constructor(private val controller: AutonomousContr
                 }
                 results += AgentEvidence("E${i + 1}", step.tool, step.args, run.specialist, if (run.ok) EvidenceState.OK else EvidenceState.FAILED, run.output, run.auditId, startedMs = started, endedMs = nowMs())
                 val now = results.toList()
-                controller.publish { repeat = Repeat(item, market.label, now, false) }
+                controller.publish { repeat = Repeat(number, item, market.label, now, false) }
             }
-            controller.publish { repeat = Repeat(item, market.label, results, true); working = null; repeating = null }
+            controller.publish { repeat = Repeat(number, item, market.label, results, true); working = null; repeating = null }
         }
     }
 
@@ -210,6 +213,7 @@ class MasterAiTasks internal constructor(private val controller: AutonomousContr
 
     private fun run(task: AgentTask, model: AgentModel) {
         working = task.id
+        controller.latestWork = task.id
         put(task)
         val next = AgentRunner(model, tools, store::save, nowMs, show = { t -> controller.publish { put(t) } })
         runner = next

@@ -4,6 +4,11 @@ import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.fot.core.charts.activity.ActivityEnd
+import com.fot.core.charts.activity.ActivityKind
+import com.fot.core.charts.activity.ActivityStep
+import com.fot.core.charts.activity.ChartActivity
+import com.fot.core.charts.activity.StepState
 import com.fot.core.p23.agent.knowledge.KnowledgeQuery
 import com.fot.core.p23.agent.loop.AgentTask
 import com.fot.core.p23.agent.loop.AgentTaskStore
@@ -109,6 +114,23 @@ class MasterAiChat internal constructor(private val controller: AutonomousContro
 
     private val worker by lazy { Executors.newSingleThreadExecutor { task -> Thread(task, "fot-chat").apply { isDaemon = true } } }
 
+    /** What FOT or the model does for the question that was asked last, for the chart. */
+    internal var work: ChartActivity? by mutableStateOf(null)
+        private set
+
+    private fun begin(question: Long, kind: ActivityKind, text: String) {
+        val id = AiSteps.questionId(question)
+        val before = work?.takeIf { it.id == id }?.steps.orEmpty().map { if (it.state == StepState.RUNS) it.copy(state = StepState.DONE) else it }
+        busy = true
+        work = ChartActivity(id, before + ActivityStep("Q${before.size + 1}", kind, text, StepState.RUNS))
+        controller.latestWork = id
+    }
+
+    private fun end(good: Boolean, words: String) {
+        busy = false
+        work = work?.let { w -> w.copy(steps = w.steps.dropLast(1) + w.steps.takeLast(1).map { it.copy(state = if (good) StepState.DONE else StepState.FAILED) }, end = if (good) ActivityEnd.DONE else ActivityEnd.STOPPED, ending = words) }
+    }
+
     fun changeSettings(next: MasterAiSettings) {
         settings = next
         offer = null
@@ -147,8 +169,8 @@ class MasterAiChat internal constructor(private val controller: AutonomousContro
                 if (asks.symbols.isNotEmpty() && !asks.matches(shown)) reply(asked, words.otherMarket(shown, asks.market, openAction(words, asks)))
                 else readChart(asked, words, intent)
             }
-            is ChatIntent.Portfolio -> work(asked) { words.portfolio(controller.portfolio.read()) }
-            is ChatIntent.Knowledge -> work(asked) {
+            is ChatIntent.Portfolio -> work(asked, ActivityKind.RISK, "Reads your simulated account") { words.portfolio(controller.portfolio.read()) }
+            is ChatIntent.Knowledge -> work(asked, ActivityKind.KNOWLEDGE, "Searches the memory") {
                 val vault = controller.p23Facade.knowledge
                 words.knowledge(vault.search(query(asked.text)), share = { vault.shareable(it).orEmpty() })
             }
@@ -161,7 +183,14 @@ class MasterAiChat internal constructor(private val controller: AutonomousContro
         if (request.candles.isEmpty()) return reply(asked, words.noBars(shownChart()))
         val query = query(asked.text)
         val series = controller.activeSeries()
-        work(asked) {
+        val (kind, step) = when (intent.topic) {
+            ChartTopic.LEVELS -> ActivityKind.LEVELS to "Looks for support and resistance"
+            ChartTopic.SWEEPS -> ActivityKind.LEVELS to "Looks for swept highs and lows"
+            ChartTopic.FLOW -> ActivityKind.FLOW to "Reads the single trades"
+            ChartTopic.POSITIONS -> ActivityKind.FLOW to "Reads the positions of large traders"
+            else -> ActivityKind.READ to "Reads the bars of the chart"
+        }
+        work(asked, kind, step) {
             runCatching {
                 val vault = controller.p23Facade.knowledge
                 words.chart(QxSnapshotStudy.inspect(request), intent.topic, vault.search(query), if (intent.topic == ChartTopic.LEVELS) controller.levelForecast(series) else null,
@@ -258,13 +287,13 @@ class MasterAiChat internal constructor(private val controller: AutonomousContro
         val prompt = ChatPrompt.of(s.model, question.text, message) ?: return
         offer = null
         notice = null
-        busy = true
+        begin(question.id, ActivityKind.THINK, "Asks for the price of an answer")
         worker.execute {
             when (val price = runCatching { connection.price(prompt, s.limitUsd) }.getOrElse { AiPrice.None("The AI provider cannot be reached.") }) {
-                is AiPrice.None -> controller.publish { busy = false; notice = price.reason }
+                is AiPrice.None -> controller.publish { end(false, "Master AI cannot ask the model"); notice = price.reason }
                 is AiPrice.Offer -> {
                     val waiting = Offer(question.id, prompt.evidence.size, price)
-                    if (s.mayAnswerAtOnce) deliver(waiting) else controller.publish { busy = false; offer = waiting }
+                    if (s.mayAnswerAtOnce) { controller.publish { begin(question.id, ActivityKind.THINK, WRITES) }; deliver(waiting) } else controller.publish { end(true, "The price of the answer is known"); offer = waiting }
                 }
             }
         }
@@ -275,7 +304,7 @@ class MasterAiChat internal constructor(private val controller: AutonomousContro
         val agreed = offer ?: return
         if (busy) return
         offer = null
-        busy = true
+        begin(agreed.questionId, ActivityKind.THINK, WRITES)
         worker.execute { deliver(agreed) }
     }
 
@@ -284,7 +313,7 @@ class MasterAiChat internal constructor(private val controller: AutonomousContro
     private fun deliver(o: Offer) {
         val result = runCatching(o.price.send).getOrElse { ChatPrompt.Result.Blocked("The request stopped. Check the record of costs.") }
         controller.publish {
-            busy = false
+            end(result is ChatPrompt.Result.Answered, if (result is ChatPrompt.Result.Answered) ANSWERED else "The model gave no answer")
             when (result) {
                 is ChatPrompt.Result.Blocked -> notice = result.reason
                 is ChatPrompt.Result.Answered -> {
@@ -304,12 +333,12 @@ class MasterAiChat internal constructor(private val controller: AutonomousContro
 
     // ------------------------------------------------------------------ messages
 
-    private fun work(asked: ChatMessage, make: () -> ChatAnswers.Draft) {
-        busy = true
+    private fun work(asked: ChatMessage, kind: ActivityKind, step: String, make: () -> ChatAnswers.Draft) {
+        begin(asked.id, kind, step)
         worker.execute {
             val draft = runCatching(make)
             controller.publish {
-                busy = false
+                end(draft.isSuccess, if (draft.isSuccess) ANSWERED else "The answer could not be made")
                 draft.onSuccess { d ->
                     val m = write(asked, d)
                     // With the consent of the owner the model answers too, and only its answer is read aloud.
@@ -338,5 +367,10 @@ class MasterAiChat internal constructor(private val controller: AutonomousContro
     private fun save() {
         val all = messages
         worker.execute { store.saveMessages(all); store.problem?.let { p -> controller.publish { notice = p } } }
+    }
+
+    private companion object {
+        const val WRITES = "Writes the answer"
+        const val ANSWERED = "Master AI has an answer"
     }
 }

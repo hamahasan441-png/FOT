@@ -16,6 +16,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
@@ -33,6 +34,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -41,6 +44,10 @@ import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
+import com.fot.core.designsystem.fx.fotArrive
+import com.fot.core.designsystem.fx.fotEdgeLight
+import com.fot.core.designsystem.fx.fotGlass
+import com.fot.core.designsystem.fx.rememberFxOnce
 import com.fot.core.designsystem.theme.FotTheme
 
 /** Which modal surface encloses the current composition (`06 §5`: no dialog over a sheet). */
@@ -75,8 +82,9 @@ fun FotDialog(
     val tokens = FotTheme.tokens
     AlertDialog(
         onDismissRequest = onDismiss,
-        modifier = if (testTag != null) modifier.testTag(testTag) else modifier,
-        containerColor = tokens.colors.surface,
+        modifier = (if (testTag != null) modifier.testTag(testTag) else modifier).fotArrive().fotGlass(tokens.radius.sheet, raised = true, edge = tokens.fx.gold.copy(alpha = 0.55f)),
+        shape = RoundedCornerShape(tokens.radius.sheet),
+        containerColor = Color.Transparent,
         titleContentColor = tokens.colors.textPrimary,
         textContentColor = tokens.colors.textPrimary,
         title = { FotText(title, style = tokens.type.section, color = tokens.colors.accent) },
@@ -190,8 +198,9 @@ fun FotSheet(
         onDismissRequest = onDismiss,
         sheetState = state,
         modifier = if (testTag != null) modifier.testTag(testTag) else modifier,
-        containerColor = tokens.colors.surface,
+        containerColor = tokens.fx.glassTop,
         contentColor = tokens.colors.textPrimary,
+        dragHandle = { BottomSheetDefaults.DragHandle(color = tokens.fx.gold) },
     ) {
         CompositionLocalProvider(LocalFotOverlayLayer provides FotOverlayLayer.SHEET) {
             Column(Modifier.fillMaxWidth().padding(horizontal = tokens.space.space4).padding(bottom = tokens.space.space6)) {
@@ -300,17 +309,24 @@ fun FotToastHost(queue: FotToastQueue, modifier: Modifier = Modifier) {
         }
     }
     val tint = msg.tone.color()
+    val edge = rememberFxOnce(msg.id, tokens.fx.time.revealMs, atStart = true)
     Surface(
         modifier = modifier
             .fillMaxWidth()
             .padding(tokens.space.space3)
             .testTag("fot_toast")
-            .semantics { liveRegion = if (msg.risk) LiveRegionMode.Assertive else LiveRegionMode.Polite },
+            .semantics { liveRegion = if (msg.risk) LiveRegionMode.Assertive else LiveRegionMode.Polite }
+            .graphicsLayer { translationY = (1f - edge.value) * size.height; alpha = edge.value.coerceIn(0f, 1f) },
         color = tokens.colors.surfaceOverlay,
-        border = BorderStroke(1.dp, tint.copy(alpha = 0.6f)),
+        contentColor = tokens.colors.textPrimary,
         shape = RoundedCornerShape(tokens.radius.panel),
     ) {
-        Row(Modifier.padding(start = tokens.space.space4), verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier.fotGlass(tokens.radius.panel, raised = true, edge = tint.copy(alpha = 0.7f))
+                .fotEdgeLight(edge, { if (edge.value < 1f) 1f - edge.value else 0f }, tokens.radius.panel, first = tint, second = tint)
+                .padding(start = tokens.space.space4),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             FotText(msg.text, color = tint, style = tokens.type.body, modifier = Modifier.weight(1f))
             FotIconButton(Icons.Filled.Close, contentDescription = "Dismiss notification", onClick = { queue.dismiss(msg.id) }, testTag = "fot_toast_dismiss")
         }

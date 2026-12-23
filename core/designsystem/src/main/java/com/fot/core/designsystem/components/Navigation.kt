@@ -1,6 +1,5 @@
 package com.fot.core.designsystem.components
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,6 +25,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.fot.core.designsystem.fx.fotCanvas
+import com.fot.core.designsystem.fx.fotMetal
 import com.fot.core.designsystem.theme.FotSpacing
 import com.fot.core.designsystem.theme.FotTheme
 
@@ -56,8 +57,7 @@ fun FotScreenHeader(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
-                style = MaterialTheme.typography.titleLarge,
-                color = colors.textPrimary,
+                style = MaterialTheme.typography.titleLarge.fotMetal(),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -94,11 +94,10 @@ fun FotScreenScaffold(
     statusInset: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val colors = FotTheme.tokens.colors
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .background(colors.canvas)
+            .fotCanvas()
             .then(if (statusInset) Modifier.statusBarsPadding() else Modifier),
     ) {
         FotScreenHeader(title = title, subtitle = subtitle, onBack = onBack, actions = actions)

@@ -109,6 +109,7 @@ import com.fot.core.autonomous.evolution.DegradationState
 import com.fot.core.autonomous.evolution.HumanConfirmation
 import com.fot.core.autonomous.evolution.StrategyReviewSignals
 import com.fot.core.autonomous.evolution.StrategySignal
+import com.fot.core.charts.activity.ChartActivity
 import com.fot.core.p23.v4.V4ReviewCandidateFactory
 import com.fot.feature.workspace.terminal.PaperChartOverlay
 import com.fot.feature.workspace.terminal.ResearchEvidenceResolver
@@ -124,6 +125,7 @@ import com.fot.core.p23.risk.InstrumentSpec
 import com.fot.core.p23.risk.MarketContract
 import com.fot.core.p23.risk.SimulationRiskContextModel
 import com.fot.core.model.shell.FotNavGroup
+import com.fot.core.p23.agent.loop.AgentMarket
 import java.io.File
 import java.util.Locale
 
@@ -441,6 +443,7 @@ class AutonomousController(
             hypotheses = { orchestrator.hypothesisQueue() },
             ledgerClaim = { id -> p23Facade.memoryStore.findById(id) },
         )
+        terminal.activity = ::activity
         terminal.paperOverlaySource = { symbol, timeframeLabel ->
             paperEngine?.snapshot()?.takeIf { it.symbol == symbol && it.timeframeLabel == timeframeLabel }?.let { snap ->
                 PaperChartOverlay(
@@ -605,6 +608,30 @@ class AutonomousController(
     }
 
     /** The conversation with Master AI. */
+    /** What started last in this session: a task, stored steps, a question or a mission. */
+    internal var latestWork: String? by mutableStateOf(null)
+
+    /** The market of the active pane, without its bars. */
+    private fun shownMarket(): AgentMarket {
+        val pane = terminal.state.activePane()
+        val set = terminal.datasetFor(pane)?.series
+        return AgentMarket(set?.symbol ?: pane.instrumentId, pane.timeframeLabel, "", set?.datasetId.orEmpty(), asOfMs = terminal.state.replayAsOfMs ?: 0L)
+    }
+
+    /** The work of Master AI that the chart shows: what runs now, or else the end of what started last. */
+    private fun activity(): ChartActivity? {
+        // The conversation is read from the disk when it is needed first. The chart does not need it before something started.
+        val latest = latestWork
+        val found = if (latest == null) null else {
+            val tasks = chat.tasks
+            tasks.tasks.firstOrNull { it.id == latest }?.let { AiSteps.activity(it, shownMarket()) }
+                ?: tasks.repeat?.takeIf { AiSteps.repeatId(it.number) == latest }?.let { AiSteps.activity(it, shownMarket()) }
+                ?: chat.work?.takeIf { it.id == latest }
+        }
+        if (found != null && found.end == null) return found
+        return mission?.takeIf { missionRunning || AiSteps.missionId(it.id) == latest }?.let { AiSteps.activity(it, missionRunning, shownMarket()) } ?: found
+    }
+
     val chat: MasterAiChat by lazy { MasterAiChat(this, com.fot.core.p23.qx.chat.ConversationStore(if (persist) dir else null, nowMs), com.fot.core.p23.agent.loop.AgentTaskStore(if (persist) File(dir, "agent") else null, nowMs), nowMs) }
 
     /** The research run whose trades are open. */
@@ -952,7 +979,7 @@ class AutonomousController(
         if (!missionToken.compareAndSet(null, token)) return
         missionWaits.set(null)
         missionModel = ask
-        publish { missionRunning = true }
+        publish { missionRunning = true; latestWork = AiSteps.missionId(id) }
         kotlin.concurrent.thread(name = "fot-mission", isDaemon = true) {
             val end = runCatching {
                 if (acceptShorter || datasetId.isNotEmpty()) runner.answer(id, acceptShorter, datasetId)

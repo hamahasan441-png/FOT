@@ -27,6 +27,7 @@ import com.fot.core.charts.engine.ChartMode
 import com.fot.core.charts.engine.ChartPaneLayout
 import com.fot.core.charts.engine.ChartPaneState
 import com.fot.core.charts.ChartViewport
+import com.fot.core.charts.activity.ChartActivity
 import com.fot.core.charts.engine.ChartState
 import com.fot.core.charts.engine.ChartType
 import com.fot.core.charts.engine.IndicatorDisplayConfig
@@ -299,6 +300,7 @@ class TerminalController(
     fun showView(text: String): Boolean {
         val session = TerminalSessionStore(read = { text }, write = { false }).loadSession() ?: return false
         show(session)
+        glides++
         return true
     }
 
@@ -323,6 +325,7 @@ class TerminalController(
             run = shownRun
             selectedTradeId = trade
             priceStretch = stretch
+            glides++
         }
     }
 
@@ -396,6 +399,18 @@ class TerminalController(
         compactPanel = "WATCHLIST"
         compactPanelOpen = true
     }
+
+    // ------------------------------------------------------------------ light and movement (V5-DEC-09)
+
+    /** New and removed things that the chart shows with a light. */
+    val news = ChartNews()
+
+    /** The work of Master AI that the chart shows, or null. The controller of Master AI sets where it comes from. */
+    var activity: () -> ChartActivity? = { null }
+
+    /** Counts the times that the view went to another place without the hand of the owner. The chart then glides there. */
+    var glides: Int by mutableStateOf(0)
+        private set
 
     // ------------------------------------------------------------------ viewports / crosshair
 
@@ -507,6 +522,9 @@ class TerminalController(
     fun toggleLayer(layerId: String) {
         setLayerVisibility(ChartInteraction.toggleOverlay(layers.visibility, layerId))
     }
+
+    /** Whoever puts something on the chart wants to see it, also on a look that hides its layer. */
+    private fun showLayer(layerId: String) { if (!isLayerVisible(layerId)) toggleLayer(layerId) }
 
     fun moveLayer(layerId: String, moveUp: Boolean) {
         layers = layers.copy(order = ChartInteraction.reorderSetting(layers.order, layerId, moveUp))
@@ -853,6 +871,7 @@ class TerminalController(
         val ahead = placesAhead(index, pane)
         hold(index, pane, now.copy(firstVisibleIndex = barAt(bars, timeMs) - now.places / 2).clamp(bars.size, ahead), bars.size, ahead)
         viewportRevision++
+        glides++
     }
 
     /** Moves and zooms the active pane so that the bars from [fromMs] to [toMs] fill the middle of it. False when the chart has none of them. */
@@ -867,6 +886,7 @@ class TerminalController(
         val count = ((last - first + 1) * 3L / 2).coerceIn(ChartInteraction.MIN_VISIBLE_BARS * 2L, ChartInteraction.MAX_VISIBLE_BARS.toLong()).toInt()
         hold(index, pane, ChartViewport((first + last + 1 - count) / 2, count).clamp(bars.size, ahead), bars.size, ahead)
         viewportRevision++
+        glides++
         return true
     }
 
@@ -995,6 +1015,10 @@ class TerminalController(
         }
     }
 
+    /** The values of an indicator that is not on the chart, with its usual settings. */
+    internal fun tryIndicator(id: String, candles: List<com.fot.core.model.Candle>): IndicatorResult? =
+        runCatching { IndicatorRegistry.get(id)?.calculate(IndicatorInput(candles, indicatorMetadata(id)!!.params.associate { it.key to it.defaultValue })) }.getOrNull()
+
     private fun activeIndicators(candles: List<com.fot.core.model.Candle>): List<IndicatorDisplayConfig> = state.activePane().indicators
 
     fun addIndicator(indicatorId: String) {
@@ -1057,11 +1081,15 @@ class TerminalController(
 
     private fun updatePaneIndicators(next: List<IndicatorDisplayConfig>) {
         val activeIdx = state.activePaneIndex
+        val shown = state.activePane().indicators.filter { it.visible }.map { it.indicatorId }
+        val added = next.filter { it.visible && it.indicatorId !in shown }
+        added.forEach { news.add(ChartNews.indicator(activeIdx, it.indicatorId)) }
         state = state.copy(
             panes = state.panes.mapIndexed { index, pane ->
                 if (index == activeIdx) pane.copy(indicators = next) else pane
             },
         )
+        if (added.isNotEmpty()) showLayer(ChartLayers.INDICATORS)
         persistSession()
     }
 
@@ -1155,11 +1183,19 @@ class TerminalController(
         val selected = editor.state.selectedId
         if (!editor.addExisting(drawing.copy(groupKey = drawingGroupKey(paneIndex), seenUntilMs = maxOf(drawing.seenUntilMs, seenUntil(paneIndex, drawing.anchors))))) return false
         editor.select(selected)
+        news.add(drawing.id)
+        showLayer(ChartLayers.DRAWINGS)
         afterDrawingChange(paneIndex)
         return true
     }
 
-    fun deleteDrawing(paneIndex: Int, id: String): Boolean = editorFor(paneIndex).delete(id).also { if (it) afterDrawingChange(paneIndex) }
+    fun deleteDrawing(paneIndex: Int, id: String): Boolean {
+        val drawing = drawingObjects(paneIndex).firstOrNull { it.id == id }
+        if (!editorFor(paneIndex).delete(id)) return false
+        drawing?.let(news::leave)
+        afterDrawingChange(paneIndex)
+        return true
+    }
 
     private fun afterDrawingChange(paneIndex: Int) {
         val editor = editorFor(paneIndex)
@@ -1176,7 +1212,10 @@ class TerminalController(
     }
 
     fun setDrawingTool(tool: DrawingTool?) {
-        if (tool != null) editorFor(state.activePaneIndex).select(null)
+        if (tool != null) {
+            editorFor(state.activePaneIndex).select(null)
+            showLayer(ChartLayers.DRAWINGS)
+        }
         state = state.copy(
             activeDrawingTool = tool?.name,
             selectedDrawingId = if (tool != null) null else state.selectedDrawingId,
@@ -1188,6 +1227,7 @@ class TerminalController(
         val editor = editorFor(paneIndex)
         val obj = editor.add(tool, anchors, groupKey = drawingGroupKey(paneIndex), symbol = state.panes.getOrNull(paneIndex)?.let(::symbolOf).orEmpty(), seenUntilMs = seenUntil(paneIndex, anchors)) ?: return null
         editor.select(obj.id)
+        news.add(obj.id)
         state = state.copy(activeDrawingTool = null, selectedDrawingId = obj.id)
         afterDrawingChange(paneIndex)
         return obj
@@ -1235,11 +1275,15 @@ class TerminalController(
 
     fun toggleSelectedHidden(paneIndex: Int): Boolean = editSelected(paneIndex) { editor, id -> editor.toggleHidden(id) }
 
-    fun deleteSelectedDrawing(paneIndex: Int): Boolean = editSelected(paneIndex) { editor, id -> editor.delete(id) }
+    fun deleteSelectedDrawing(paneIndex: Int): Boolean {
+        val drawing = drawingById(paneIndex, state.selectedDrawingId)
+        return editSelected(paneIndex) { editor, id -> editor.delete(id) }.also { if (it) drawing?.let(news::leave) }
+    }
 
     fun duplicateSelectedDrawing(paneIndex: Int): Boolean = editSelected(paneIndex) { editor, id ->
         val copy = editor.duplicate(id) ?: return@editSelected false
         editor.select(copy.id)
+        news.add(copy.id)
         true
     }
 
@@ -1286,6 +1330,10 @@ class TerminalController(
 
     fun applyTemplate(template: ChartTemplate) {
         val applied = ChartTemplateDefaults.apply(template, state)
+        applied.panes.forEachIndexed { i, pane ->
+            val shown = state.panes.getOrNull(i)?.indicators.orEmpty().filter { it.visible }.map { it.indicatorId }
+            pane.indicators.forEach { if (it.visible && it.indicatorId !in shown) news.add(ChartNews.indicator(i, it.indicatorId)) }
+        }
         state = applied
         workspace = template.workspace
         layers = template.layers

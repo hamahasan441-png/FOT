@@ -2,6 +2,7 @@ package com.fot.feature.autonomous
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Text
@@ -14,6 +15,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -32,6 +34,8 @@ import com.fot.core.designsystem.components.FotPanelSection
 import com.fot.core.designsystem.components.FotPanelStyle
 import com.fot.core.designsystem.components.FotTextField
 import com.fot.core.designsystem.components.FotTone
+import com.fot.core.designsystem.fx.FotOrb
+import com.fot.core.designsystem.fx.OrbMood
 import com.fot.core.designsystem.theme.FotTheme
 import com.fot.core.p23.agent.loop.AgentTask
 import com.fot.core.p23.agent.loop.AgentTaskState
@@ -70,6 +74,7 @@ internal fun MasterAiPanel(controller: AutonomousController, onOpenChart: () -> 
     FotPanelSection(title = "Ask Master AI", style = FotPanelStyle.CARD, testTag = "master_ai_chat",
         subtitle = "Ask in English or Kurdish about the chart, the knowledge or a research. Answers show the evidence they rest on.") {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(space.space3)) {
+            AiHero(controller, chat)
             FotTextField(text, { text = it.take(ResearchGoal.MAX_TEXT) }, "Question or instruction", singleLine = false, testTag = "chat_input",
                 placeholder = "Where are support and resistance?")
             QuantActionRow {
@@ -137,7 +142,10 @@ private fun MissionProgress(controller: AutonomousController, id: String, onSect
     val running = controller.missionRunning && controller.mission?.id == id
     val m = controller.mission?.takeIf { it.id == id } ?: controller.missions.firstOrNull { it.id == id } ?: return
     Column(Modifier.fillMaxWidth().testTag("chat_mission_$id"), verticalArrangement = Arrangement.spacedBy(FotTheme.tokens.space.space1)) {
-        FotBadge(if (m.state == MissionState.RUNNING && !running) "Interrupted" else m.state.label, if (m.state == MissionState.COMPLETE) FotTone.BULL else FotTone.INFO)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(FotTheme.tokens.space.space3)) {
+            FotOrb(if (running) OrbMood.WORKS else if (m.state == MissionState.COMPLETE) OrbMood.WAITS else OrbMood.REST)
+            FotBadge(if (m.state == MissionState.RUNNING && !running) "Interrupted" else m.state.label, if (m.state == MissionState.COMPLETE) FotTone.BULL else FotTone.INFO)
+        }
         FotMeter(m.log.size / MissionStep.entries.size.toFloat())
         if (!m.state.finished) m.nextStep?.let { FotKeyValueRow(if (running) "Now" else "Next", it.label, mono = false) }
         if (m.message.isNotEmpty()) FotNotice(m.message, tone = FotTheme.tokens.colors.warning)
@@ -196,11 +204,14 @@ private fun TaskProgress(tasks: MasterAiTasks, t: AgentTask, onOpenChart: () -> 
     val running = tasks.working == t.id
     var reply by rememberSaveable(t.id) { mutableStateOf("") }
     Column(Modifier.fillMaxWidth().testTag("chat_task_progress_${t.questionId}"), verticalArrangement = Arrangement.spacedBy(FotTheme.tokens.space.space1)) {
-        FotBadge(t.state.label, when (t.state) { AgentTaskState.DONE -> FotTone.BULL; AgentTaskState.STOPPED, AgentTaskState.CANCELLED -> FotTone.WARNING; else -> FotTone.INFO })
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(FotTheme.tokens.space.space3)) {
+            FotOrb(t.state.mood(running))
+            FotBadge(t.state.label, when (t.state) { AgentTaskState.DONE -> FotTone.BULL; AgentTaskState.STOPPED, AgentTaskState.CANCELLED -> FotTone.WARNING; else -> FotTone.INFO })
+        }
         if (!t.state.finished) FotMeter(t.requests.size / t.limits.requests.toFloat())
         FotKeyValueRow("Used", "${t.requests.size} of ${t.limits.requests} requests, ${t.evidence.size} tool calls, USD ${t.reservedUsd.stripTrailingZeros().toPlainString()} reserved")
         if (!t.state.finished) t.plan.forEach { Text(it, style = type.caption, color = colors.textSecondary) }
-        t.evidence.forEach { e -> Text("${e.id} · ${MasterAiTasks.line(e)} · ${when (e.state) { EvidenceState.OK -> "ran"; EvidenceState.STARTED -> "runs"; EvidenceState.FAILED -> "failed"; EvidenceState.INTERRUPTED -> "interrupted" }}", style = type.caption, color = colors.textMuted, modifier = Modifier.testTag("chat_task_call_${e.id}")) }
+        TaskSteps(t, running)
         if (t.message.isNotEmpty()) FotNotice(t.message, tone = if (t.state == AgentTaskState.ASKS) colors.info else colors.warning, testTag = "chat_task_message")
         if (t.state == AgentTaskState.DONE && !t.reviewed) Text("No independent check accepted this answer.", style = type.caption, color = colors.warning)
         if (t.evidence.any { it.tool in MasterAiTasks.ON_CHART && it.state == EvidenceState.OK }) QuantActionRow {

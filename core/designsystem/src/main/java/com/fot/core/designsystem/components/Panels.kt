@@ -1,7 +1,6 @@
 package com.fot.core.designsystem.components
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,9 +14,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -30,7 +27,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -44,6 +40,13 @@ import androidx.compose.ui.unit.dp
 import com.fot.core.designsystem.theme.FotSpacing
 import com.fot.core.designsystem.theme.FotTheme
 import java.util.Locale
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.graphicsLayer
+import com.fot.core.designsystem.fx.fotGlass
+import com.fot.core.designsystem.theme.durationMs
 
 /**
  * V5 D03 component density. Dense surfaces (the institutional terminal's analytics panels) provide
@@ -76,10 +79,12 @@ fun FotText(
     )
 }
 
-/** Full-width 1 dp divider in the subtle border colour. */
+/** Full-width 1 dp divider. With light it begins as gold and ends in the dark. */
 @Composable
 fun FotHairline(modifier: Modifier = Modifier) {
-    Box(modifier.fillMaxWidth().height(1.dp).background(FotTheme.tokens.colors.borderSubtle))
+    val t = FotTheme.tokens
+    val line = if (t.fx.lit) Modifier.background(remember(t.fx) { Brush.horizontalGradient(listOf(t.fx.goldDeep.copy(alpha = 0.6f), t.fx.edgeTop.copy(alpha = 0.7f), t.fx.edgeBottom)) }) else Modifier.background(t.colors.borderSubtle)
+    Box(modifier.fillMaxWidth().height(1.dp).then(line))
 }
 
 /** 1 dp vertical divider, for toolbars. */
@@ -162,14 +167,11 @@ fun FotNotice(
 ) {
     val tokens = FotTheme.tokens
     val tint = tone ?: tokens.colors.warning
-    val shape = RoundedCornerShape(tokens.radius.control)
     Row(
         modifier
             .fillMaxWidth()
             .padding(vertical = tokens.space.space1)
-            .clip(shape)
-            .background(tint.copy(alpha = 0.09f))
-            .border(1.dp, tint.copy(alpha = 0.35f), shape)
+            .fotGlass(tokens.radius.control, tint = tint.copy(alpha = 0.09f), edge = tint.copy(alpha = 0.45f))
             .tagged(testTag)
             .padding(horizontal = tokens.space.space3, vertical = tokens.space.space2),
     ) {
@@ -209,6 +211,7 @@ fun FotDisclosure(
 ) {
     val tokens = FotTheme.tokens
     var expanded by rememberSaveable { mutableStateOf(initiallyExpanded) }
+    val turn = animateFloatAsState(if (expanded) 180f else 0f, tween(tokens.motion.durationMs(tokens.motion.slowMs)), label = "disclosure")
     Column(modifier.fillMaxWidth()) {
         Row(
             Modifier
@@ -221,10 +224,10 @@ fun FotDisclosure(
         ) {
             FotText(title, color = tokens.colors.textSecondary, style = tokens.type.label, modifier = Modifier.weight(1f))
             Icon(
-                if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                Icons.Filled.ExpandMore,
                 contentDescription = null,
                 tint = tokens.colors.textSecondary,
-                modifier = Modifier.size(tokens.space.space5),
+                modifier = Modifier.size(tokens.space.space5).graphicsLayer { rotationZ = turn.value },
             )
         }
         if (expanded) Column(Modifier.padding(bottom = tokens.space.space2), content = content)
