@@ -1,7 +1,7 @@
 # Phase 03/09 repair — trading costs
 
 Status: fixed in the backtest kernel and in the paper trading engine. Engine version
-`fot-shared-execution-2.3.0`.
+`fot-shared-execution-2.3.0` (2.3.1 since phase 13, see `PHASE13_VERIFICATION.md`).
 
 ## What was wrong
 

@@ -1,7 +1,7 @@
 {
     "schemaVersion": 1,
     "format": "fot-research-dossier",
-    "runId": "r04-bbc30f6c2e9a0526-e2",
+    "runId": "r04-bbc30f6c2e9a0526-e3",
     "specHash": "bbc30f6c2e9a0526f2c32c3fec1f8219e2425a4ca478d9a822a0b40f996b132f",
     "protocolVersion": "fot-research-protocol-1",
     "status": "COMPLETE",
@@ -60,13 +60,13 @@
             "name": "Experiment definition",
             "status": "DONE",
             "artefactIds": [
-                "r04-exp-bbc30f6c2e9a0526-e2"
+                "r04-exp-bbc30f6c2e9a0526-e3"
             ],
             "hashes": [
                 "bbc30f6c2e9a0526f2c32c3fec1f8219e2425a4ca478d9a822a0b40f996b132f"
             ],
             "reason": "Experiment spec bbc30f6c2e9a0526: 4 configuration(s), seed 20261220, policy fot-stat-policy-0.1-PROVISIONAL.",
-            "recordHash": "99f6d563fc5c421bc6d81e7aa0b776d0fff56e9db3757b4928e2698914792ee5"
+            "recordHash": "9b22f1b61162692f70942558b8616146c6fef0ac15403695f3def6977bd3e1e3"
         },
         {
             "step": 4,
@@ -76,10 +76,10 @@
                 "lab_b23a4926964f"
             ],
             "hashes": [
-                "1176ccf618f04bb017274a31c2f5d7f123bb02ae6fd389b700b9b6ddc78580e4"
+                "ef0ba501fe9e224bdcae0d7118783b773c388ebbe40e21ae346fc6426c9aa54a"
             ],
             "reason": "Executed; 28 closed trades, net -0.90%, expectancy -0.061 R.",
-            "recordHash": "3365aede3a15193d2a8af1fab0f124068b89fe946f1d83551bd4d38dff2dbaf9"
+            "recordHash": "8583376234011720fc6348395332e9276318a2223e0c0b6000d4e08345b73d6a"
         },
         {
             "step": 5,
@@ -87,14 +87,14 @@
             "status": "DONE",
             "artefactIds": [
                 "fail-series-lab_b23a4926964f",
-                "succ-report-r04-exp-bbc30f6c2e9a0526-e2"
+                "succ-report-r04-exp-bbc30f6c2e9a0526-e3"
             ],
             "hashes": [
-                "3325821e5beff3b2d78f1aeb61efff8f7f0dd478283b20a4a0d3bcab4ee29d06",
-                "7f138b8d3b465ae131c95c2615b8d8145958b01741d6d5d8cb697945e2dd9da0"
+                "a3dd61f55eda6b67997bfc19ad343bdc35cfe467b89ea20c514097f7908b0a34",
+                "690caeb72c384677adf512fb551424649266af78610ff446b541606cdc069d93"
             ],
             "reason": "70 failure finding(s), 3 success pattern(s); root cause: Evidence-supported contributing factor(s): Excessive Costs. Deterministic checks describe the recorded data only; other ",
-            "recordHash": "7eded44ef22c2cd42a7d25c5cab246e68fd0f96977e8de49e57460f48afc10af"
+            "recordHash": "f87d5acd8f5a396b5ee60e6dba90392db1cc61ff074f5d6273d95dd66f92e994"
         },
         {
             "step": 6,
@@ -179,15 +179,15 @@
             "name": "Record",
             "status": "DONE",
             "artefactIds": [
-                "r04-exp-bbc30f6c2e9a0526-e2",
-                "runcard:8268a2383851358018c5d8793a374ebc38501292e9e5f3d06b3d689267015e7e"
+                "r04-exp-bbc30f6c2e9a0526-e3",
+                "runcard:6b4d0554af2be7530d1c704c6966e476df8c30eb95082c8da0dfbf96349e6907"
             ],
             "hashes": [
-                "e30116e7c92fdd294dede49a8dbaa4b389f86b0e81b6a43a381cc583cffbfb9d",
-                "8268a2383851358018c5d8793a374ebc38501292e9e5f3d06b3d689267015e7e"
+                "5b2d613aafc66beb6400d3b65916103c482335ded6d688e8f00b1d2d87286314",
+                "6b4d0554af2be7530d1c704c6966e476df8c30eb95082c8da0dfbf96349e6907"
             ],
-            "reason": "Experiment r04-exp-bbc30f6c2e9a0526-e2 (INCONCLUSIVE) and its Run Card stored.",
-            "recordHash": "b25c9fe12c450762f1c52c6c40530ab96556fc4618285c6b6b8d0da29762ebe7"
+            "reason": "Experiment r04-exp-bbc30f6c2e9a0526-e3 (INCONCLUSIVE) and its Run Card stored.",
+            "recordHash": "81efdb91eb7f2a2892989536995b42307e302a735afc7107100450bb62adbdea"
         },
         {
             "step": 13,
@@ -205,13 +205,13 @@
             "name": "Finding",
             "status": "DONE",
             "artefactIds": [
-                "claim-content:bd4c2b959a71dbb6"
+                "claim-content:6452f5a4b4979c9e"
             ],
             "hashes": [
-                "bd4c2b959a71dbb697ac1c24140db1b23c9415fc7f79a8edb2e9ddaedf29a1d6"
+                "6452f5a4b4979c9e93244dd0d383bf45cb3f249422a3b58a869aee4e625eb65d"
             ],
             "reason": "Claim recorded at Backtest result (experiment verdict INCONCLUSIVE; gates not met: PBO, DEFLATED_SHARPE, PURGE_EMBARGO, WFO_CONSISTENCY, BLOCK_BOOTSTRAP, COST_STRESS; capped at T4_BACKTEST_RESULT).",
-            "recordHash": "531a4f36f4ac889f5fbb438d5e1764151e54de4fb7d8574c72b854aa6d9ebd8f"
+            "recordHash": "62c13b072bb14caa24e41a630aec214a8d7aba6dce061e6084d87681de477f19"
         },
         {
             "step": 15,
@@ -357,9 +357,9 @@
         "success:EXIT_LOGIC": 1
     },
     "comparison": [],
-    "experimentId": "r04-exp-bbc30f6c2e9a0526-e2",
-    "runCardHash": "8268a2383851358018c5d8793a374ebc38501292e9e5f3d06b3d689267015e7e",
-    "claimId": "kl-1-ffb5e18936",
+    "experimentId": "r04-exp-bbc30f6c2e9a0526-e3",
+    "runCardHash": "6b4d0554af2be7530d1c704c6966e476df8c30eb95082c8da0dfbf96349e6907",
+    "claimId": "kl-1-8a903004b5",
     "tierOutcome": "T4_BACKTEST_RESULT",
     "draftVersionId": "research.base.trend_pullback@1.0.0-r04-bbc30f6c",
     "limitations": [
@@ -372,5 +372,5 @@
     ],
     "noPromotion": true,
     "simulatedOnly": true,
-    "dossierHash": "edbc8c4b3a10c8aef4748376bd84fbaba44b04ba5b8ea88a951d661a7f2badd0"
+    "dossierHash": "3050f4ae66c75a5e7794dcdd2d9c2fd33fc7727a82c08e1ba09192b7d67a1163"
 }

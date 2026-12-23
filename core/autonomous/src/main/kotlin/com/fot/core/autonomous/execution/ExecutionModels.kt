@@ -251,7 +251,7 @@ data class SharedExecutionResult(
     val warnings: List<String> = emptyList(),
 ) {
     companion object {
-        const val ENGINE_VERSION = "fot-shared-execution-2.3.0"
+        const val ENGINE_VERSION = "fot-shared-execution-2.3.1"
         const val INTRABAR_NOTE =
             "OHLC candles only. Stop/target ordering inside a bar is ambiguous; stop-first is assumed and flagged. " +
                 "Tick-level execution accuracy is not claimed."

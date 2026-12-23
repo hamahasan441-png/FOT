@@ -221,6 +221,10 @@ class TemplateOsTest {
 
         // Corrupt OS file falls back without touching templates.
         osFile.writeText("corrupt")
+        val recovered = TemplateOsService(ChartTemplateRepository(repoFile) { now }, osFile) { now }
+        assertTrue(recovered.lastLoadWarning!!.contains("before the last save"))
+        assertTrue(recovered.aiDrafts().isNotEmpty())
+        File(osFile.path + ".bak").writeText("corrupt")
         val corruptOs = TemplateOsService(ChartTemplateRepository(repoFile) { now }, osFile) { now }
         assertNotNull(corruptOs.lastLoadWarning)
         assertTrue(corruptOs.aiDrafts().isEmpty())

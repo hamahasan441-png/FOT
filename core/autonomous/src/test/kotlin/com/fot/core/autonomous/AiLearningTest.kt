@@ -46,6 +46,7 @@ import com.fot.core.model.Direction
 import com.fot.core.model.Timeframe
 import com.fot.core.strategy.model.OwnerApproval
 import com.fot.core.strategy.model.StrategyDefinition
+import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -188,8 +189,15 @@ class AiLearningTest {
         assertEquals(store.allResults(), reloaded.allResults())
         assertNull(reloaded.lastLoadWarning)
 
-        // Corrupt file falls back safely with a warning, never with fabricated records.
+        // A corrupt file loses the last save only, and says so.
         file.writeText("{ not valid json")
+        val recovered = LearningStore(file) { now }
+        assertTrue(recovered.lastLoadWarning!!.contains("before the last save"))
+        assertEquals(store.allHypotheses(), recovered.allHypotheses())
+        assertTrue(recovered.allRecords().isNotEmpty() && store.allRecords().containsAll(recovered.allRecords()))
+
+        // Without any readable state it falls back with a warning, never with fabricated records.
+        File(file.path + ".bak").writeText("{ not valid json")
         val corrupt = LearningStore(file) { now }
         assertNotNull(corrupt.lastLoadWarning)
         assertTrue(corrupt.allRecords().isEmpty())
@@ -755,8 +763,15 @@ class AiLearningTest {
         assertTrue(reloaded.verifyIntegrity().isEmpty())
         assertNull(reloaded.lastLoadWarning)
 
-        // Corrupt file falls back to empty with warning.
+        // A corrupt file loses the last save only, and says so.
         file.writeText("not-json")
+        val recovered = StrategyVersionStore(file) { now }
+        assertTrue(recovered.lastLoadWarning!!.contains("before the last save"))
+        assertEquals(store.find(versionId), recovered.find(versionId))
+        assertTrue(recovered.verifyIntegrity().isEmpty())
+
+        // Without any readable state it falls back to empty with a warning.
+        File(file.path + ".bak").writeText("not-json")
         val corrupt = StrategyVersionStore(file) { now }
         assertNotNull(corrupt.lastLoadWarning)
         assertTrue(corrupt.all().isEmpty())

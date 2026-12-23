@@ -401,7 +401,6 @@ class PaperEngineLoadResult(val snapshot: PaperEngineSnapshot?, val warning: Str
 
 /** JSON persistence for paper trading state. Corrupt or newer schema files fall back safely with a warning. */
 class PaperTradingStore(file: File? = null) {
-    private val fileRef: File? = file
     private val store: JsonFileStore<PaperEngineSnapshot>? = file?.let {
         JsonFileStore(
             file = it,
@@ -417,7 +416,7 @@ class PaperTradingStore(file: File? = null) {
 
     fun load(): PaperEngineLoadResult {
         val s = store ?: return PaperEngineLoadResult(null, null)
-        if (fileRef?.exists() != true) {
+        if (!s.exists) {
             lastLoadWarning = null
             return PaperEngineLoadResult(null, null)
         }
@@ -430,7 +429,7 @@ class PaperTradingStore(file: File? = null) {
         )
         val snap = s.load { sentinel }
         lastLoadWarning = s.lastLoadWarning
-        return if (s.lastLoadWarning != null || snap.schemaVersion != 1) PaperEngineLoadResult(null, s.lastLoadWarning) else PaperEngineLoadResult(snap, null)
+        return PaperEngineLoadResult(snap.takeIf { it.schemaVersion == 1 && (s.lastLoadWarning == null || s.recovered) }, s.lastLoadWarning)
     }
 
     fun save(snapshot: PaperEngineSnapshot): Boolean {
@@ -695,12 +694,23 @@ class PaperTradingEngine(
         return fresh
     }
 
-    /** Runs unprocessed bars until the end, user pause, or [maxBars] bound. */
+    @Volatile private var savesEachBar = true
+
+    /**
+     * Runs unprocessed bars until the end, user pause, or [maxBars] bound. It saves once at the end: a session that
+     * ends before goes on from its last save, and the same bars give the same trades.
+     */
     fun runToEnd(maxBars: Int = 10_000): Int {
         var processed = 0
-        while (processed < maxBars) {
-            val r = stepNext() ?: break
-            processed++
+        savesEachBar = false
+        try {
+            while (processed < maxBars) {
+                stepNext() ?: break
+                processed++
+            }
+        } finally {
+            savesEachBar = true
+            if (processed > 0) synchronized(this) { persist() }
         }
         return processed
     }
@@ -869,7 +879,9 @@ class PaperTradingEngine(
                         if (touched) {
                             managed = managed.copy(partialExitDone = true)
                             position = managed
-                            closed = closeQuantity(managed, i, level, "PARTIAL_EXIT_AT_R", positionManagement.partialExitFraction, limitedByVolume = false, detail = "Planned partial exit at ${positionManagement.partialExitAtR}R.")
+                            // A bar that opens beyond the level never trades at it.
+                            val rawExit = if (managed.direction == Direction.LONG) maxOf(level, bar.open) else minOf(level, bar.open)
+                            closed = closeQuantity(managed, i, rawExit, "PARTIAL_EXIT_AT_R", positionManagement.partialExitFraction, limitedByVolume = false, detail = "Planned partial exit at ${positionManagement.partialExitAtR}R.")
                             stepFill = fills.lastOrNull() ?: stepFill
                             if (closed) {
                                 stepClosed = closedTrades.lastOrNull()
@@ -1071,7 +1083,7 @@ class PaperTradingEngine(
 
         nextBarIndex = i + 1
         account = account.copy(balance = balance, realizedPnl = balance - initialEquity, equity = account.equity)
-        persist()
+        if (savesEachBar) persist()
         return PaperStepResult(
             barIndex = i,
             timeMs = closeTimeMs,
@@ -1286,7 +1298,7 @@ class PaperTradingEngine(
         )
         position = updated
         addAudit("FILL", "Simulated exit fill ${fill.id}: $reason qty ${fmt(qtyToClose)} @ ${fmt(bd.price)} (trade ${live.id}).", fill.id)
-        val fullyClosed = updated.quantity <= updated.intendedQty * 1e-9 || updated.quantity <= 1e-9
+        val fullyClosed = updated.quantity <= updated.intendedQty * 1e-9
         if (fullyClosed) {
             finalizeTrade(updated.copy(quantity = 0.0), index, reason, detail)
             return true

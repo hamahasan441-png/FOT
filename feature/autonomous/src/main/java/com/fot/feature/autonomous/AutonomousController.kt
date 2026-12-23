@@ -1580,7 +1580,7 @@ class AutonomousController(
         }
         val warning = loaded.warning
         val baseMessage = when {
-            warning != null -> "Paper session load warning: $warning. Started a fresh simulated session."
+            warning != null -> "Paper session load warning: $warning" + if (restored != null) " The session goes on at bar ${restored.nextBarIndex}." else " Started a fresh simulated session."
             restoreWarning != null -> "Paper session load warning: $restoreWarning"
             mismatch -> "Saved paper session was for ${loaded.snapshot!!.symbol} ${loaded.snapshot!!.timeframeLabel}, not ${series.symbol} ${series.timeframe.label}; it was preserved and a fresh simulated session was started."
             restored != null -> "Restored simulated paper session at bar ${restored.nextBarIndex} (${restored.symbol} ${series.timeframe.label})."

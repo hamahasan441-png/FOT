@@ -97,7 +97,7 @@ data class ResearchGoal(
         private fun days(lower: String): Int? {
             for ((unit, days) in units) {
                 Regex("$START$COUNT[ -]?$unit$END").find(lower)?.let { m ->
-                    val n = m.groupValues[1].let { it.toIntOrNull() ?: counts.getValue(it) }
+                    val n = m.groupValues[1].let { counts[it] ?: it.toIntOrNull() } ?: return null
                     return (n.toLong() * days).takeIf { it in 1..3_650 }?.toInt()
                 }
             }

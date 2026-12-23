@@ -3,15 +3,18 @@ package com.fot.core.autonomous.storage
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.json.Json
 import java.io.File
+import java.io.FileOutputStream
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 
 /**
  * Small, safe JSON persistence helper used by the P2.2 learning, strategy-version, experiment,
- * template-history and paper-trading stores. Writes go to a temp file and are renamed; a corrupt
- * or unsupported file is reported as a warning, quarantined to a `.corrupt-*` backup and the
- * caller falls back to an empty state. Writes are blocked when the original file cannot be backed
- * up or has a newer unsupported schema, so uncertain data is never overwritten silently.
+ * template-history and paper-trading stores. Writes go to a temp file, reach the disk and are renamed;
+ * the state before the last save stays next to the file as `.bak`. A corrupt or unsupported file is
+ * reported as a warning and quarantined to a `.corrupt-*` backup. After a corrupt file the state before
+ * the last save is used, and without one the caller falls back to an empty state. Writes are blocked when
+ * the original file cannot be backed up or has a newer unsupported schema, so uncertain data is never
+ * overwritten silently.
  */
 internal class JsonFileStore<T>(
     private val file: File,
@@ -24,12 +27,23 @@ internal class JsonFileStore<T>(
         private set
     private var lastPersistWarning: String? = null
     private var persistBlockedReason: String? = null
+    private val previous: File get() = File(file.parentFile, file.name + ".bak")
+    /** This object read or wrote the file, so it may become the previous state. A damaged file must not replace that. */
+    private var fileIsGood = false
+    val exists: Boolean get() = file.exists() || previous.exists()
+
+    /** True when the last [load] returned the state before the last save. */
+    var recovered: Boolean = false
+        private set
 
     fun load(fallback: () -> T): T {
+        recovered = false
+        fileIsGood = false
         if (!file.exists()) {
             lastLoadWarning = null
             persistBlockedReason = null
-            return fallback()
+            // The process can end between the two renames of a save.
+            return fromPrevious("${file.name} was missing.") ?: fallback()
         }
         return runCatching {
             val decoded = json.decodeFromString(serializer, file.readText())
@@ -46,18 +60,24 @@ internal class JsonFileStore<T>(
             } else {
                 lastLoadWarning = null
                 persistBlockedReason = null
+                fileIsGood = true
                 decoded
             }
         }.getOrElse { error ->
-            val baseWarning = "${file.name} unreadable (${error.javaClass.simpleName}); defaults used."
+            val unreadable = "${file.name} unreadable (${error.javaClass.simpleName})"
             val backupPath = quarantineFile()
-            lastLoadWarning = listOfNotNull(
-                baseWarning,
-                if (backupPath != null) "Original file backed up to $backupPath."
-                else "Backup failed; writes are blocked to protect the original file.",
-            ).joinToString(" ")
-            fallback()
+            val kept = if (backupPath != null) "Original file backed up to $backupPath." else "Backup failed; writes are blocked to protect the original file."
+            fromPrevious("$unreadable.")?.also { lastLoadWarning = "$lastLoadWarning $kept" }
+                ?: fallback().also { lastLoadWarning = "$unreadable; defaults used. $kept" }
         }
+    }
+
+    private fun fromPrevious(reason: String): T? {
+        if (!previous.isFile) return null
+        val value = runCatching { json.decodeFromString(serializer, previous.readText()) }.getOrNull()?.takeIf(schemaSupported) ?: return null
+        recovered = true
+        lastLoadWarning = "$reason The state before the last save is used."
+        return value
     }
 
     /** Copies the unreadable/unsupported original to a unique `.corrupt-*` file before any write can replace it. */
@@ -93,13 +113,19 @@ internal class JsonFileStore<T>(
             val parent = file.parentFile
             parent?.mkdirs()
             val temp = File(parent, file.name + ".tmp")
-            temp.writeText(json.encodeToString(serializer, value))
+            // Without the sync a phone that loses power can keep the new name and an empty file.
+            FileOutputStream(temp).use { out ->
+                out.write(json.encodeToString(serializer, value).toByteArray(Charsets.UTF_8))
+                out.fd.sync()
+            }
+            if (fileIsGood && file.isFile) runCatching { replaceFile(file, previous) }
             try {
                 replaceFile(temp, file)
             } catch (_: Exception) {
                 file.writeText(temp.readText())
                 temp.delete()
             }
+            fileIsGood = true
             lastPersistWarning = null
             true
         }.getOrElse { error ->
@@ -118,16 +144,3 @@ private fun replaceFile(temp: File, file: File) {
         Files.move(temp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING)
     }
 }
-
-internal fun atomicWriteText(file: File, text: String): Boolean = runCatching {
-    file.parentFile?.mkdirs()
-    val temp = File(file.parentFile, file.name + ".tmp")
-    temp.writeText(text)
-    try {
-        replaceFile(temp, file)
-    } catch (_: Exception) {
-        file.writeText(temp.readText())
-        temp.delete()
-    }
-    true
-}.getOrDefault(false)

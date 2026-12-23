@@ -339,7 +339,7 @@ class SharedExecutionEngine(
                 else -> AnnotationType.EXIT
             }
             annotate(annotationType, index, bd.price, "$reason ${pos.direction.name}", pos.direction, pos.id, detail)
-            if (pos.qty <= pos.intendedQty * 1e-9 || pos.qty <= 1e-9) {
+            if (pos.qty <= pos.intendedQty * 1e-9) {
                 pos.qty = 0.0
                 finalizeTrade(pos, index, reason, detail)
                 return true
@@ -495,7 +495,9 @@ class SharedExecutionEngine(
                         val touched = if (pos.direction == Direction.LONG) bar.high >= level else bar.low <= level
                         if (touched) {
                             pos.partialExitDone = true
-                            closed = closeQuantity(pos, i, level, "PARTIAL_EXIT_AT_R", management.partialExitFraction, limitedByVolume = false, detail = "Planned partial exit at ${management.partialExitAtR}R (${"%.0f".format(Locale.ROOT, management.partialExitFraction * 100)}% of remaining position).")
+                            // A bar that opens beyond the level never trades at it.
+                            val rawExit = if (pos.direction == Direction.LONG) maxOf(level, bar.open) else minOf(level, bar.open)
+                            closed = closeQuantity(pos, i, rawExit, "PARTIAL_EXIT_AT_R", management.partialExitFraction, limitedByVolume = false, detail = "Planned partial exit at ${management.partialExitAtR}R (${"%.0f".format(Locale.ROOT, management.partialExitFraction * 100)}% of remaining position).")
                             if (!closed) pos.partialExitDone = true
                         }
                     }

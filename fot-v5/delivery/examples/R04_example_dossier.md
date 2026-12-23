@@ -4,7 +4,7 @@
 
 | Field | Value |
 |---|---|
-| Run | r04-bbc30f6c2e9a0526-e2 |
+| Run | r04-bbc30f6c2e9a0526-e3 |
 | Status | COMPLETE |
 | Protocol | fot-research-protocol-1 |
 | Spec hash | bbc30f6c2e9a0526f2c32c3fec1f8219e2425a4ca478d9a822a0b40f996b132f |
@@ -15,10 +15,10 @@
 | Dataset fingerprint | fp2:3f245a17601e00a703819c4bb19d3040180ad9cdc228d54c13d0e9379f5392c8 |
 | Tier cap | T4_BACKTEST_RESULT |
 | Tier outcome | T4_BACKTEST_RESULT |
-| Experiment | r04-exp-bbc30f6c2e9a0526-e2 |
-| Run Card | 8268a2383851358018c5d8793a374ebc38501292e9e5f3d06b3d689267015e7e |
+| Experiment | r04-exp-bbc30f6c2e9a0526-e3 |
+| Run Card | 6b4d0554af2be7530d1c704c6966e476df8c30eb95082c8da0dfbf96349e6907 |
 | Draft version | research.base.trend_pullback@1.0.0-r04-bbc30f6c |
-| Dossier hash | edbc8c4b3a10c8aef4748376bd84fbaba44b04ba5b8ea88a951d661a7f2badd0 |
+| Dossier hash | 3050f4ae66c75a5e7794dcdd2d9c2fd33fc7727a82c08e1ba09192b7d67a1163 |
 
 ## Summary
 
@@ -34,18 +34,18 @@ Does a wider ATR stop-loss model improve expectancy?
 |---|---|---|---|---|
 | 1 | Hypothesis | DONE | Frozen hypothesis with 5 acceptance and 3 rejection criteria. | `0c0a53d58472` |
 | 2 | Dataset selection | DONE | Dataset EURUSD 1H · fot-r04-fixture · ds-ff2eee73e2def098ff866103aeab8d9e · licence PUBLIC_TERMS · fp fp2:3f245a17601e · SYNTHETIC; 1200 bars; 3 planned folds; capabilities VOLUME. | `b8b8e2fdf875` |
-| 3 | Experiment definition | DONE | Experiment spec bbc30f6c2e9a0526: 4 configuration(s), seed 20261220, policy fot-stat-policy-0.1-PROVISIONAL. | `99f6d563fc5c` |
-| 4 | Execute | DONE | Executed; 28 closed trades, net -0.90%, expectancy -0.061 R. | `3365aede3a15` |
-| 5 | Trade analysis | DONE | 70 failure finding(s), 3 success pattern(s); root cause: Evidence-supported contributing factor(s): Excessive Costs. Deterministic checks describe the recorded data only; other  | `7eded44ef22c` |
+| 3 | Experiment definition | DONE | Experiment spec bbc30f6c2e9a0526: 4 configuration(s), seed 20261220, policy fot-stat-policy-0.1-PROVISIONAL. | `9b22f1b61162` |
+| 4 | Execute | DONE | Executed; 28 closed trades, net -0.90%, expectancy -0.061 R. | `858337623401` |
+| 5 | Trade analysis | DONE | 70 failure finding(s), 3 success pattern(s); root cause: Evidence-supported contributing factor(s): Excessive Costs. Deterministic checks describe the recorded data only; other  | `f87d5acd8f5a` |
 | 6 | Conditions | DONE | Entry conditions (regime/direction): RANGE/LONG 16, TRANSITION/LONG 4, TRENDING_UP/LONG 8. | `0d622a871bbc` |
 | 7 | Regime comparison | DONE | Model fot-adx-ema@1; 158 regime changes; transitional Insufficient sample (n = 19, minimum 30); stable Insufficient sample (n = 9, minimum 30). | `412bab0c210b` |
 | 8 | Overfitting and leakage | DONE | LOOK_AHEAD PASS; PBO FAIL; DEFLATED_SHARPE INCONCLUSIVE; PURGE_EMBARGO INCONCLUSIVE; TRIAL_COUNT RECORDED | `85061528d4d2` |
 | 9 | Walk-forward | INCONCLUSIVE | Verdict INCONCLUSIVE; ratio 70% train / 30% validation; 1 of 3 test windows evaluated (too few folds). | `0d2cfb3087bc` |
 | 10 | Out-of-sample | DONE | OOS 6 trades, expectancy -0.124 R, compounded -0.38%, worst drawdown 1.08%. | `211dc59fd663` |
 | 11 | Monte Carlo and sensitivity | DONE | BLOCK_BOOTSTRAP INCONCLUSIVE; PARAMETER_STABILITY FAIL; COST_STRESS INCONCLUSIVE | `81719a9d98f3` |
-| 12 | Record | DONE | Experiment r04-exp-bbc30f6c2e9a0526-e2 (INCONCLUSIVE) and its Run Card stored. | `b25c9fe12c45` |
+| 12 | Record | DONE | Experiment r04-exp-bbc30f6c2e9a0526-e3 (INCONCLUSIVE) and its Run Card stored. | `81efdb91eb7f` |
 | 13 | Compare | DONE | 0 related claim(s); 0 contradiction(s). | `ca8200b44372` |
-| 14 | Finding | DONE | Claim recorded at Backtest result (experiment verdict INCONCLUSIVE; gates not met: PBO, DEFLATED_SHARPE, PURGE_EMBARGO, WFO_CONSISTENCY, BLOCK_BOOTSTRAP, COST_STRESS; capped at T4_BACKTEST_RESULT). | `531a4f36f4ac` |
+| 14 | Finding | DONE | Claim recorded at Backtest result (experiment verdict INCONCLUSIVE; gates not met: PBO, DEFLATED_SHARPE, PURGE_EMBARGO, WFO_CONSISTENCY, BLOCK_BOOTSTRAP, COST_STRESS; capped at T4_BACKTEST_RESULT). | `62c13b072bb1` |
 | 15 | Improvement proposal | DONE | Draft candidate research.base.trend_pullback@1.0.0-r04-bbc30f6c (state DRAFT; never promoted by the protocol): Investigate DATA_QUALITY_FAILURE (28 finding(s)). Investigate OVERTRADING (18 finding(s)). Investigate EXCESSIVE_COSTS (10 finding(s)). Address PBO failure: Probability of backtest overfitting above 0.2 over 12870 splits: the in-sample winner often ranks at or below median out Address PARAMETER_STABILITY failure: FRAGILE: chosen point beats its neighbourhood median by more than 0.25 (relative). | `28a722c95b15` |
 
 ## Verdicts

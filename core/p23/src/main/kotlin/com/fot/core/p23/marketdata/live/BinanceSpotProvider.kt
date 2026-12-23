@@ -185,6 +185,7 @@ class BinanceSpotProvider(
         require(row.size >= MIN_COLUMNS)
         val low = number(3)
         val volume = number(5)
+        require(low > 0 && volume >= 0 && low <= minOf(number(1), number(4)) && number(2) >= maxOf(number(1), number(4)))
         // A detail that contradicts its bar is left out, as in an import.
         return Candle(row[0].jsonPrimitive.content.toLong(), number(1), number(2), low, number(4), volume,
             tradedValue = number(7).takeIf { DatasetTradeDetail.turnoverFits(it, volume, low, number(2)) },
