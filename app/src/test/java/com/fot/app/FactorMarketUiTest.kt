@@ -68,10 +68,10 @@ class FactorMarketUiTest {
         val c = AutonomousController(filesDir = dir, terminal = TerminalController(filesDir = dir, persist = false), persist = true)
         val first = (0..4).map { importLong(c, it) }.first()
         c.selectDataset(DatasetSource.Catalog(first))
-        c.selectDestination(QuantDestination.AI_INTELLIGENCE)
-        rule.setContent { QuantOsScreen(controller = c, onBack = {}) }
+        c.selectDestination(QuantDestination.DISCOVERY)
+        rule.setContent { QuantOsScreen(controller = c) }
         rule.waitForIdle()
-        runAndWaitFor("Trials counted for this dataset")
+        runAndWaitFor("Trials counted on these prices")
         rule.onAllNodes(hasText("on LONG0", substring = true) and hasClickAction()).onFirst().performSemanticsAction(SemanticsActions.OnClick)
         rule.waitForIdle()
         rule.onNode(hasText("compared signals", substring = true)).assertExists()
@@ -94,8 +94,8 @@ class FactorMarketUiTest {
         val first = import(c, 0)
         for (k in 1..3) import(c, k)
         c.selectDataset(DatasetSource.Catalog(first))
-        c.selectDestination(QuantDestination.AI_INTELLIGENCE)
-        rule.setContent { QuantOsScreen(controller = c, onBack = {}) }
+        c.selectDestination(QuantDestination.DISCOVERY)
+        rule.setContent { QuantOsScreen(controller = c) }
         rule.waitForIdle()
         runAndWaitFor("The catalog has 4.")
         import(c, 4)

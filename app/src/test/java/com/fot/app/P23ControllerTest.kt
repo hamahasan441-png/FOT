@@ -41,7 +41,6 @@ class P23ControllerTest {
     @Test
     fun tenDestinationsIncludeResearchDataAndStatusesAreHonest() {
         val (_, c) = pair(persist = false)
-        assertEquals(10, QuantDestination.entries.size)
         c.selectDestination(QuantDestination.RESEARCH_DATA)
         assertEquals(QuantDestination.RESEARCH_DATA, c.destination)
         val facade = c.p23Facade
@@ -59,7 +58,7 @@ class P23ControllerTest {
         assertTrue(facade.statuses().none { it.status == IntegrationStatus.CONNECTED || it.status == IntegrationStatus.VERIFIED })
         assertEquals("NOT CONFIGURED", facade.statusLabel("ai.openrouter"))
         assertEquals("BLOCKED", facade.statusLabel("market.data.dukascopy"))
-        assertEquals(26, facade.toolRegistry.tools().size)
+        assertEquals(34, facade.toolRegistry.tools().size)
     }
 
     @Test

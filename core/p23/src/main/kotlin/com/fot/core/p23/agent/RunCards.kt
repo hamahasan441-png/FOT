@@ -6,6 +6,7 @@ import com.fot.core.p23.agent.knowledge.KnowledgeChain
 import com.fot.core.p23.agent.knowledge.KnowledgeLedger
 import com.fot.core.p23.agent.knowledge.KnowledgeMigration
 import com.fot.core.p23.agent.knowledge.KnowledgeMigrationReport
+import com.fot.core.p23.agent.knowledge.KnowledgeSubject
 import com.fot.core.p23.agent.knowledge.KnowledgeTier
 import com.fot.core.p23.agent.knowledge.LiveObservation
 import com.fot.core.p23.agent.knowledge.TierTransition
@@ -179,6 +180,8 @@ data class ResearchMemoryEntry(
     val ledgerNote: String = "",
     /** V5 R06 (schema 3): the context range the claim's evidence covers; null = not recorded. */
     val evidenceContext: ClaimEvidenceContext? = null,
+    /** What the claim is about (schema 4); null = derived from the category. */
+    val subject: KnowledgeSubject? = null,
 ) {
     /** True when the latest ledger event is an invalidation (a later transition re-opens the claim). */
     val isInvalidated: Boolean
@@ -201,7 +204,8 @@ data class ResearchMemoryFile(
     val runCards: List<ResearchRunCard> = emptyList(),
     /**
      * Payload schema: 1 = pre-ledger file (field absent), 2 = knowledge ledger (V5 R03),
-     * 3 = claim evidence context and observation outcome/context (V5 R06, additive).
+     * 3 = claim evidence context and observation outcome/context (V5 R06, additive),
+     * 4 = subject of a claim and the end of its data (additive).
      */
     val schemaVersion: Int = 1,
 )
@@ -225,6 +229,9 @@ class ResearchMemoryStore(
     private var lastPersistWarning: String? = null
     /** Payload schema this store writes: stays 1 only when a v1 → v2 migration failed. */
     private var payloadVersion: Int = KnowledgeMigration.CURRENT_SCHEMA
+    /** Changes with every stored change, so that a search index knows when it is old. */
+    @Volatile var revision: Int = 0
+        private set
     /** Result of the v1 → v2 ledger migration run at load, if one was needed. */
     var lastMigration: KnowledgeMigrationReport? = null
         private set
@@ -285,6 +292,7 @@ class ResearchMemoryStore(
 
     @Synchronized
     private fun persist(): Boolean {
+        revision++
         val s = store ?: return true
         val ok = s.save(ResearchMemoryFile(entries.toList(), runCards.toList(), payloadVersion))
         lastPersistWarning = s.lastSaveWarning

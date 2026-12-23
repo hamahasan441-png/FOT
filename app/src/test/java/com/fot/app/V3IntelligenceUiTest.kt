@@ -55,7 +55,7 @@ class V3IntelligenceUiTest {
         val (terminal, c) = controller()
         terminal.updateActivePane(instrumentId = "XAUUSD", timeframeLabel = "4H")
         c.selectDestination(QuantDestination.TEMPLATE_STUDIO)
-        rule.setContent { QuantOsScreen(controller = c, onBack = {}) }
+        rule.setContent { QuantOsScreen(controller = c) }
         rule.waitForIdle()
 
         rule.onNodeWithTag("v3_unified_registry").assertExists()
@@ -160,7 +160,7 @@ class V3IntelligenceUiTest {
         val before = terminal.state
         c.selectDestination(QuantDestination.TEMPLATE_STUDIO)
         c.selectV3Template("adaptive-dual-hvn-big-trade-pro-forex-full")
-        rule.setContent { QuantOsScreen(controller = c, onBack = {}, onOpenInstitutionalTerminal = {}) }
+        rule.setContent { QuantOsScreen(controller = c, onOpenTerminalWorkspaces = {}) }
         rule.waitForIdle()
         rule.onNodeWithTag("v3_template_detail").assertExists()
         rule.onNodeWithTag("v3_open_institutional").assertExists()
@@ -195,7 +195,7 @@ class V3IntelligenceUiTest {
         assertEquals(TemplateLifecycle.DRAFT, entry.lifecycle)
 
         c.selectDestination(QuantDestination.TEMPLATE_STUDIO)
-        rule.setContent { QuantOsScreen(controller = c, onBack = {}) }
+        rule.setContent { QuantOsScreen(controller = c) }
         rule.waitForIdle()
         rule.onNodeWithTag("v3_tpl_ai.draft.v3ui").performScrollTo()
         rule.onNodeWithTag("v3_select_ai.draft.v3ui").performScrollTo().performClick()
@@ -244,7 +244,7 @@ class V3IntelligenceUiTest {
         // No strategy version was created or promoted by research.
         assertTrue(c.versionStore.promotedVersions().isEmpty())
 
-        rule.setContent { QuantOsScreen(controller = c, onBack = {}) }
+        rule.setContent { QuantOsScreen(controller = c) }
         rule.waitForIdle()
         rule.onNodeWithTag("v3_research_report").performScrollTo().assertExists()
         assertTrue(rule.onAllNodesWithText("Auto promotion", substring = true).fetchSemanticsNodes().isNotEmpty())
@@ -256,7 +256,7 @@ class V3IntelligenceUiTest {
         val (_, c) = controller()
         c.selectDestination(QuantDestination.TEMPLATE_STUDIO)
         c.selectV3Template("builtin.quant_flow")
-        rule.setContent { QuantOsScreen(controller = c, onBack = {}) }
+        rule.setContent { QuantOsScreen(controller = c) }
         rule.waitForIdle()
         rule.onNodeWithTag("v3_unified_registry").assertExists()
         rule.onNodeWithTag("v3_catalog_filters").assertExists()

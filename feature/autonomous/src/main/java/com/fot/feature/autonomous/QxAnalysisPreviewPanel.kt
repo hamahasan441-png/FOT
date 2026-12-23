@@ -24,13 +24,9 @@ import com.fot.core.autonomous.execution.DatasetResolveResult
 import com.fot.core.p23.marketdata.catalog.CatalogSeriesProvider
 import com.fot.core.p23.qx.QxDatasetInput
 import com.fot.core.p23.qx.QxHistoricalInput
-import com.fot.core.p23.qx.QxAnalysisEngine
 import com.fot.core.p23.qx.QxSnapshotStudy
 import com.fot.core.p23.qx.QxMasterAuditState
-import com.fot.core.p23.qx.QxAnalysisRequest
 import com.fot.core.p23.qx.QxBrainRegistry
-import com.fot.core.p23.qx.QxSource
-import com.fot.core.p23.qx.QxSourceKind
 import com.fot.core.p23.qx.QxWiring
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -39,7 +35,7 @@ import kotlinx.coroutines.withContext
 
 /** Opt-in read-only preview in the existing V4 intelligence surface. No new route or order control. */
 @Composable
-internal fun QxAnalysisPreviewPanel(controller: AutonomousController, onFactorTest: (com.fot.core.p23.qx.QxFactorTest) -> Unit) {
+internal fun QxAnalysisPreviewPanel(controller: AutonomousController, onFactorTest: (com.fot.core.p23.qx.QxFactorTest) -> Unit, onOpenChart: () -> Unit) {
     val scope = rememberCoroutineScope()
     val colors = FotTheme.tokens.colors
     var running by remember { mutableStateOf(false) }
@@ -50,8 +46,8 @@ internal fun QxAnalysisPreviewPanel(controller: AutonomousController, onFactorTe
     FotPanelSection("FOT QX · Evidence Preview", trailing = "RESEARCH ONLY") {
         val registry = QxBrainRegistry.all()
         FotKeyValueRow("Logical roles", registry.size.toString())
-        FotKeyValueRow("Core adapters", registry.count { it.wiring == QxWiring.CORE_ADAPTER }.toString() + " / " + registry.size)
-        FotNotice("QX evidence: up to 4,096 closed bars per window. Chart demo/replay or an explicitly selected historical catalog dataset. Historical previews stop at the earliest QX plan reservation for that catalog ID. No live-feed verification, AI calls, execution or forecast probability.", tone = colors.info)
+        FotKeyValueRow("Roles that read the chart", registry.count { it.wiring == QxWiring.CORE_ADAPTER }.toString() + " / " + registry.size)
+        FotNotice("QX evidence: up to 4,096 closed bars per window. The bars of the chart (demo, imported or finished candles of the exchange), or a selected catalog dataset. Historical previews stop at the earliest QX plan reservation for that catalog ID. No AI calls, execution or forecast probability.", tone = colors.info)
         FotButton(
             text = if (running) "Analyzing..." else "Analyze visible chart",
             onClick = {
@@ -63,25 +59,7 @@ internal fun QxAnalysisPreviewPanel(controller: AutonomousController, onFactorTe
                     scope.launch {
                         try {
                             // Capture the active chart/replay prefix on the UI thread, not the underlying full history.
-                            val series = controller.activeSeries()
-                            val bars = series.candles.takeLast(QxAnalysisEngine.MAX_VISIBLE_BARS).toList()
-                            val step = series.timeframe.minutes * 60_000L
-                            val open = bars.lastOrNull()?.openTimeEpochMs ?: 0L
-                            val cutoff = if (open in 1L..(Long.MAX_VALUE - step)) open + step else 0L
-                            val request = QxAnalysisRequest(
-                                runId = "qx-preview-${series.symbol}-${series.timeframe.name}-$cutoff",
-                                symbol = series.symbol,
-                                timeframe = series.timeframe,
-                                asOfMs = cutoff,
-                                source = QxSource(
-                                    sourceId = series.feedId,
-                                    venue = if (series.isSynthetic) "demo" else "unverified chart",
-                                    kind = if (series.isSynthetic) QxSourceKind.SYNTHETIC_DEMO else QxSourceKind.UNVERIFIED_LIVE,
-                                    licenceLabel = if (series.isSynthetic) "SYNTHETIC" else "UNKNOWN",
-                                ),
-                                candles = bars,
-                                extendedMarketEvidence = true,
-                            )
+                            val request = controller.visibleChartRequest()
                             snapshot = withContext(Dispatchers.Default) { QxSnapshotStudy.inspect(request) }
                         } catch (cancelled: CancellationException) {
                             throw cancelled
@@ -157,6 +135,8 @@ internal fun QxAnalysisPreviewPanel(controller: AutonomousController, onFactorTe
         parentInfo?.let { FotKeyValueRow("Catalog provenance", it, mono = false) }
         QxFactorLibrary(snapshot)
         FactorMarketPanel(selection?.datasetId, onFactorTest, controller::compareFactors)
+        FormulaPanel(controller.formulas, selection?.datasetId, onFactorTest) { formula -> selection?.let { controller.showFormulaOnChart(it.datasetId, formula); onOpenChart() } }
+        LevelStudyPanel(selection?.datasetId, onFactorTest, controller::studyLevels)
         snapshot?.let { study ->
             val audited = study.review
             val result = audited.report
@@ -166,7 +146,7 @@ internal fun QxAnalysisPreviewPanel(controller: AutonomousController, onFactorTe
             FotKeyValueRow("Master decision", audited.effectiveVerdict.name)
             FotKeyValueRow("Evidence audit", audited.state.name)
             FotKeyValueRow("Requested roles available", "${audited.availableRoles.size} / ${audited.expectedRoles.size}")
-            FotKeyValueRow("Unwired roles", audited.notWiredRoles.size.toString())
+            FotKeyValueRow("Roles that work elsewhere", audited.notWiredRoles.size.toString())
             FotKeyValueRow("Directional evidence groups", audited.directionalEvidenceGroups.toString())
             FotNotice("Shared OHLC observations are not independent votes. A consistent audit is not a forecast or provider certification.", tone = colors.info)
             audited.issues.forEach { FotNotice(it, tone = colors.warning) }

@@ -9,10 +9,13 @@ import com.fot.core.autonomous.evolution.PromotionState
 import com.fot.core.autonomous.execution.WalkForwardVerdict
 import com.fot.core.autonomous.observer.FeedStatus
 import com.fot.core.charts.template.TemplateOutcome
-import com.fot.core.charts.engine.ChartMode
+import com.fot.core.p23.agent.AgentSkills
+import com.fot.core.p23.agent.AgentToolCall
+import com.fot.core.p23.agent.ToolExecutionContext
+import com.fot.core.p23.agent.ToolResult
 import com.fot.feature.autonomous.AutonomousController
 import com.fot.feature.autonomous.QuantDestination
-import com.fot.feature.autonomous.QuantMode
+import com.fot.core.model.shell.FotNavGroup
 import com.fot.feature.workspace.terminal.TerminalController
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -38,39 +41,26 @@ class P22ControllerTest {
         return terminal to AutonomousController(filesDir = dir, terminal = terminal, persist = persist)
     }
 
-    @Test
-    fun fourModesShareOneChartStateAndTenDestinationsAreSelectable() {
-        val (terminal, c) = pair(persist = false)
-        assertEquals(10, QuantDestination.entries.size)
-        assertEquals(4, QuantMode.entries.size)
-        assertEquals(QuantDestination.LIVE_CHART, c.destination)
-        assertEquals(QuantMode.WORKSPACE, c.mode)
+    private fun tool(c: AutonomousController, agent: String, name: String, input: Map<String, String>): Map<String, String> =
+        (c.p23Facade.invokeTool(AgentToolCall(name, agent, input), ToolExecutionContext(AgentSkills.byId(agent)!!.permissions, enforceAgentAllowlist = true)) as ToolResult.Success).output
 
+    @Test
+    fun everySectionSharesTheChartAndAScreenRemembersItsLastSection() {
+        val (terminal, c) = pair(persist = false)
+        assertEquals(QuantDestination.AI_INTELLIGENCE, c.destination)
         terminal.updateActivePane(instrumentId = "XAUUSD", timeframeLabel = "4H")
+        assertEquals("a screen opens on its first section", QuantDestination.DISCOVERY, c.lastSection(FotNavGroup.RESEARCH))
+
         c.selectDestination(QuantDestination.BACKTEST_LAB)
         assertEquals(QuantDestination.BACKTEST_LAB, c.destination)
         assertEquals("XAUUSD", c.activeSeries().symbol)
         assertEquals("4H", c.activeSeries().timeframe.label)
 
-        c.selectMode(QuantMode.RESEARCH)
-        assertEquals(QuantMode.RESEARCH, c.mode)
-        assertEquals(QuantDestination.BACKTEST_LAB, c.destination)
-        assertEquals(ChartMode.WORKSPACE, terminal.state.mode)
-
-        c.selectMode(QuantMode.AI_COMMAND_CENTER)
-        assertEquals(QuantDestination.AI_INTELLIGENCE, c.destination)
-        assertEquals(ChartMode.WORKSPACE, terminal.state.mode)
-
-        c.selectMode(QuantMode.FOCUS)
-        assertEquals(QuantDestination.LIVE_CHART, c.destination)
-        assertEquals(ChartMode.FOCUS, terminal.state.mode)
-        // Chart state is shared across every mode and destination.
+        c.selectDestination(QuantDestination.LEARNING_CENTER)
+        assertEquals(QuantDestination.BACKTEST_LAB, c.lastSection(FotNavGroup.RESEARCH))
+        assertEquals(QuantDestination.LEARNING_CENTER, c.lastSection(FotNavGroup.MEMORY))
         assertEquals("XAUUSD", terminal.state.activePane().instrumentId)
         assertEquals("4H", terminal.state.activePane().timeframeLabel)
-
-        c.selectMode(QuantMode.WORKSPACE)
-        assertEquals(QuantDestination.LIVE_CHART, c.destination)
-        assertEquals(ChartMode.WORKSPACE, terminal.state.mode)
     }
 
     @Test
@@ -111,6 +101,12 @@ class P22ControllerTest {
         assertTrue(c.learningStore.allRecords().isNotEmpty())
         assertTrue(c.learningStore.allResults().isNotEmpty())
 
+        // The research role runs the same stored hypotheses, and its attempt is recorded too.
+        val byTool = tool(c, "quant_researcher", "EvaluateHypothesis", mapOf("hypothesisId" to queue[1].id))
+        assertEquals(c.experimentStore.all().last().experimentId, byTool["experimentId"])
+        assertEquals(queue[1].id, c.experimentStore.all().last().hypothesisId)
+        assertEquals(2, c.experimentStore.count())
+
         c.runAiRoles()
         val outputs = c.orchestrator.latestRoleOutputs
         assertEquals(23, outputs.size)
@@ -121,7 +117,7 @@ class P22ControllerTest {
 
         // Restart: experiments, learning records and hypotheses persist.
         val (_, restored) = pair(dir)
-        assertEquals(1, restored.experimentStore.all().size)
+        assertEquals(c.experimentStore.all().map { it.experimentId }, restored.experimentStore.all().map { it.experimentId })
         assertEquals(record.recordHash, restored.experimentStore.all().first().recordHash)
         assertEquals(11, restored.orchestrator.hypothesisQueue().size)
         assertTrue(restored.learningStore.allRecords().isNotEmpty())
@@ -183,6 +179,10 @@ class P22ControllerTest {
         assertNotNull(recommendation)
         assertTrue(recommendation!!.rows.isNotEmpty())
         assertTrue(c.orchestrator.latestTemplateEvaluations.all { it.lookAheadGuardForEvaluation() })
+        val shown = c.activeSeries()
+        val compared = tool(c, "strategy_researcher", "CompareTemplates", mapOf("symbol" to shown.symbol, "timeframe" to shown.timeframe.label))
+        assertEquals(c.orchestrator.latestTemplateEvaluations.maxOf { it.rankScore }.toString(),
+            compared.getValue("rows").substringAfter("score=").substringBefore(";"))
 
         c.generateDrafts()
         val drafts = c.templateOs.aiDrafts()
@@ -308,7 +308,7 @@ class P22ControllerTest {
         val (terminal, c) = pair(persist = false)
         assertEquals(240, c.activeSeries().candles.size)
         terminal.toggleReplay()
-        val replayIndex = terminal.state.replayIndex
+        val replayIndex = terminal.replayIndex
         assertNotNull(replayIndex)
         val series = c.activeSeries()
         assertEquals(replayIndex!! + 1, series.candles.size)

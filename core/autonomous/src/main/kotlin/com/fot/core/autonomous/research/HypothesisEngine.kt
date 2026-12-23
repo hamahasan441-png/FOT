@@ -42,6 +42,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.security.MessageDigest
+import java.util.Locale
 import kotlin.math.abs
 
 @Serializable
@@ -1592,6 +1593,6 @@ class HypothesisEngine(
     private fun sha256(text: String): String = MessageDigest.getInstance("SHA-256").digest(text.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
 
     companion object {
-        private fun fmt(v: Double?): String = v?.let { if (it.isNaN() || it.isInfinite()) "n/a" else "%.4f".format(it) } ?: "n/a"
+        private fun fmt(v: Double?): String = v?.let { if (it.isNaN() || it.isInfinite()) "n/a" else "%.4f".format(Locale.ROOT, it) } ?: "n/a"
     }
 }

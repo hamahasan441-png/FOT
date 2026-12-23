@@ -11,6 +11,13 @@ import java.util.Locale
 
 /** V5 D04 table-driven formatter cases (`06 §7`). */
 class FormattersTest {
+    @Test
+    fun digitsOfOtherKeyboardsAreReadAsPlainDigits() {
+        assertEquals("2024-01-05 12:30", plainDigits("٢٠٢٤-٠١-٠٥ ١٢:٣٠"))
+        assertEquals("0.25", plainDigits("۰٫۲۵"))
+        assertEquals("ئاڵتون 5m", plainDigits("ئاڵتون ٥m"))
+    }
+
     private fun ms(iso: String): Long = ZonedDateTime.parse(iso).toInstant().toEpochMilli()
 
     @Test
@@ -41,6 +48,21 @@ class FormattersTest {
         assertEquals("12345678901234.6", PriceFormatter.format(java.math.BigDecimal("12345678901234.56"), 1))
         assertEquals("0.00", PriceFormatter.format(java.math.BigDecimal("-0.001"), 2))
         assertEquals(MissingValue.DASH, PriceFormatter.format(null as java.math.BigDecimal?, 2))
+    }
+
+    @Test
+    fun `a price in a sentence keeps the digits that count`() {
+        val cases = listOf(
+            1.08527 to "1.08527", 4512.3 to "4512.30000", 0.12345678 to "0.12346", 0.0 to "0.00000", -0.0042 to "-0.00420", 0.00012 to "0.00012",
+            0.00000712 to "0.00000712", 0.0000071251234 to "0.0000071251", 0.00012345 to "0.00012345", 0.0712349 to "0.071235", 3.21e-8 to "0.0000000321",
+            0.099999999 to "0.10000", 1e-20 to "0.00000", Double.NaN to MissingValue.DASH,
+        )
+        for ((price, expected) in cases) {
+            assertEquals(expected, PriceFormatter.text(price))
+            if (price.isFinite()) assertEquals("exact $expected", expected, PriceFormatter.text(java.math.BigDecimal.valueOf(price)))
+        }
+        assertEquals(MissingValue.DASH, PriceFormatter.text(null as Double?))
+        assertEquals(MissingValue.DASH, PriceFormatter.text(null as java.math.BigDecimal?))
     }
 
     @Test

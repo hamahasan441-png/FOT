@@ -62,8 +62,10 @@ object PointInTimeGuard {
         toIndex: Int,
         reference: List<StrategySignal>? = null,
         samples: Int = DEFAULT_SAMPLES,
+        /** Checks also where [enabled] is off, for a result that is stored as evidence. */
+        always: Boolean = false,
     ): LookAheadViolation? {
-        if (!enabled || candles.size < 2) return null
+        if (!(enabled || always) || candles.size < 2) return null
         val lo = fromIndex.coerceIn(0, candles.lastIndex)
         val hi = toIndex.coerceIn(lo, candles.lastIndex)
         // The last bar has no later bar to read, so it can never reveal look-ahead.

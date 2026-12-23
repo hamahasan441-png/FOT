@@ -1,6 +1,7 @@
 package com.fot.feature.autonomous
 
 import com.fot.core.designsystem.components.FotNotice
+import com.fot.core.designsystem.components.FotDisclosure
 import com.fot.core.designsystem.components.FotEmptyState
 import com.fot.core.designsystem.components.FotBulletList
 import com.fot.core.designsystem.components.FotPanelStyle
@@ -8,7 +9,6 @@ import com.fot.core.designsystem.components.FotPanelSection
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -16,20 +16,18 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.fot.core.autonomous.ai.AiRoleOutput
-import com.fot.core.autonomous.evolution.LearningSection
 import com.fot.core.autonomous.evolution.PromotionState
+import com.fot.core.autonomous.evolution.StrategyVersionRecord
 import com.fot.core.autonomous.execution.BacktestLabReport
 import com.fot.core.autonomous.execution.MetricsSnapshot
 import com.fot.core.autonomous.execution.MonteCarloPolicy
@@ -40,22 +38,19 @@ import com.fot.core.autonomous.regime.RegimePhase
 import com.fot.core.autonomous.regime.RegimeSampleRule
 import com.fot.core.autonomous.regime.RegimeTransitionMatrix
 import com.fot.core.autonomous.regime.TransitionConditionedEvaluation
+import com.fot.core.autonomous.stats.StatPolicy
 import com.fot.core.designsystem.components.FotBadge
 import com.fot.core.designsystem.components.FotButton
 import com.fot.core.designsystem.components.FotButtonSize
 import com.fot.core.designsystem.components.FotButtonVariant
-import com.fot.core.designsystem.components.FotCard
 import com.fot.core.designsystem.components.FotKeyValueRow
-import com.fot.core.designsystem.components.FotNoticeStrip
-import com.fot.core.designsystem.components.FotTag
 import com.fot.core.designsystem.components.FotTone
-import com.fot.core.designsystem.theme.JetBrainsMono
 import com.fot.core.designsystem.theme.FotTheme
 import com.fot.core.common.format.EnumLabels
 import com.fot.core.common.format.MissingValue
 import com.fot.core.common.format.PercentFormatter
 import com.fot.core.common.format.PriceFormatter
-import java.util.Locale
+import com.fot.core.p23.qx.evolution.StrategyEvolution
 
 // ---------------------------------------------------------------------------- shared helpers
 
@@ -121,14 +116,9 @@ internal fun AiIntelligenceDestination(controller: AutonomousController, runActi
     val colors = FotTheme.tokens.colors
     val report = controller.orchestrator.latestObservation
     val snapshot = controller.commandCenter()
-    val outputs = controller.orchestrator.latestRoleOutputs
-    val hypotheses = controller.orchestrator.hypothesisQueue()
-    val counts = controller.learningStore.counts()
-    val versions = controller.versionStore.all()
-    val cycle = controller.orchestrator.latestCycleOutcome
 
-    // V4 institutional views stay inside this existing destination; QuantDestination entries remain 10.
     V4IntelligenceSections(controller, runAction)
+    MasterTraderSection(controller, runAction)
 
     FotPanelSection( style = FotPanelStyle.CARD,
         title = "Market Observer",
@@ -160,6 +150,16 @@ internal fun AiIntelligenceDestination(controller: AutonomousController, runActi
             FotBulletList(snapshot.missingDataWarnings, color = colors.warning)
         }
     }
+}
+
+/** What the specialists and the bounded roles reported. */
+@Composable
+internal fun SpecialistsDestination(controller: AutonomousController) {
+    controller.revision
+    val outputs = controller.orchestrator.latestRoleOutputs
+
+    SpecialistPanel()
+    V4SpecialistSections(controller)
 
     FotPanelSection( style = FotPanelStyle.CARD,
         title = "23 Bounded AI Roles",
@@ -170,6 +170,14 @@ internal fun AiIntelligenceDestination(controller: AutonomousController, runActi
             outputs.forEach { output -> RoleOutputBody(output) }
         }
     }
+}
+
+/** The questions that wait for an experiment, and the result of each. */
+@Composable
+internal fun HypothesisQueueSection(controller: AutonomousController, runAction: (() -> Unit) -> Unit) {
+    controller.revision
+    val colors = FotTheme.tokens.colors
+    val hypotheses = controller.orchestrator.hypothesisQueue()
 
     FotPanelSection( style = FotPanelStyle.CARD,
         title = "Hypothesis Queue",
@@ -205,59 +213,6 @@ internal fun AiIntelligenceDestination(controller: AutonomousController, runActi
                 }
             }
         }
-    }
-
-    FotPanelSection( style = FotPanelStyle.CARD,
-        title = "Learning History",
-        subtitle = "Counts are computed from persisted learning records. No fabricated statistics.",) {
-        counts.forEach { (section, count) ->
-            FotKeyValueRow(section.label, count.toString())
-        }
-        val latest = controller.learningStore.allRecords().takeLast(4).reversed()
-        if (latest.isEmpty()) {
-            FotEmptyState(null, "No learning records yet. Run a hypothesis experiment or a continuous learning cycle.", compact = true)
-        } else {
-            latest.forEach { record ->
-                Text("${record.section.label}: ${record.title}", style = FotTheme.tokens.type.caption, color = colors.textPrimary)
-                Text(record.whatWasLearned, style = FotTheme.tokens.type.caption, color = colors.textSecondary)
-            }
-        }
-    }
-
-    FotPanelSection( style = FotPanelStyle.CARD,
-        title = "Strategy Evolution",
-        subtitle = "Immutable versions. The autonomous pipeline stops at PAPER_FORWARD_TESTED and never promotes.",) {
-        if (versions.isEmpty()) FotEmptyState(null, "No strategy versions yet. Run a continuous learning cycle in Strategy Lab.", compact = true)
-        versions.forEach { v ->
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(v.versionId, color = colors.textPrimary, style = FotTheme.tokens.type.caption, modifier = Modifier.weight(1f))
-                FotBadge(v.state.name, stateTone(v.state))
-            }
-        }
-        if (snapshot.awaitingHumanApprovalVersions.isNotEmpty()) {
-            Text("Awaiting human approval", color = colors.warning, style = FotTheme.tokens.type.caption, fontWeight = FontWeight.SemiBold)
-            FotBulletList(snapshot.awaitingHumanApprovalVersions)
-        }
-        if (snapshot.rejectedOrQuarantinedVersions.isNotEmpty()) {
-            Text("Rejected / quarantined", color = colors.negative, style = FotTheme.tokens.type.caption, fontWeight = FontWeight.SemiBold)
-            FotBulletList(snapshot.rejectedOrQuarantinedVersions)
-        }
-        if (snapshot.promotedVersions.isNotEmpty()) {
-            Text("Promoted by explicit human approval", color = colors.positive, style = FotTheme.tokens.type.caption, fontWeight = FontWeight.SemiBold)
-            FotBulletList(snapshot.promotedVersions)
-        }
-        cycle?.let {
-            Text("Latest cycle: ${it.cycleId} · ${it.outcome}", style = FotTheme.tokens.type.caption, color = colors.textSecondary)
-            Text(it.outcomeReason, style = FotTheme.tokens.type.caption, color = colors.textMuted)
-        }
-    }
-
-    FotPanelSection( style = FotPanelStyle.CARD,
-        title = "Risk & System Status",
-        subtitle = "Honest capability status. Nothing in this build can place a real order.",) {
-        snapshot.systemStatus.forEach { (key, value) -> FotKeyValueRow(key, value) }
-        Text("Limitations", color = colors.warning, style = FotTheme.tokens.type.caption, fontWeight = FontWeight.SemiBold)
-        FotBulletList(snapshot.limitations, color = colors.warning)
     }
 }
 
@@ -368,15 +323,18 @@ internal fun BacktestLabDestination(controller: AutonomousController, runAction:
         if (comparison.isEmpty()) {
             FotEmptyState(null, "Run Backtest Lab to compare Base trend, Structure + momentum and ICT liquidity sweep FVG.", compact = true)
         } else {
-            comparison.forEach { row ->
-                Column(modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
-                    Text("${row.label} · ${row.strategyId} v${row.strategyVersion}", color = colors.textPrimary, style = FotTheme.tokens.type.caption, fontWeight = FontWeight.SemiBold)
-                    Text(
-                        "status=${row.status} · net=${fmtPct(row.netReturnPct)} · maxDD=${fmtPct(row.maxDrawdownPct)} · PF=${fmt(row.profitFactor)} · expR=${fmt(row.expectancyR, 3)} · Sharpe=${fmt(row.sharpeRatio)} · trades=${row.tradeCount} · robustness=${fmt(row.robustnessScore, 3)}",
-                        style = FotTheme.tokens.type.caption,
-                        color = colors.textSecondary,
-                    )
-                    Text("runId=${row.runId}", style = FotTheme.tokens.type.caption, color = colors.textMuted)
+            ComparisonChart(comparison)
+            FotDisclosure("All numbers", testTag = "comparison_details") {
+                comparison.forEach { row ->
+                    Column(modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
+                        Text("${row.label} · ${row.strategyId} v${row.strategyVersion}", color = colors.textPrimary, style = FotTheme.tokens.type.caption, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            "status=${row.status} · net=${fmtPct(row.netReturnPct)} · maxDD=${fmtPct(row.maxDrawdownPct)} · PF=${fmt(row.profitFactor)} · expR=${fmt(row.expectancyR, 3)} · Sharpe=${fmt(row.sharpeRatio)} · trades=${row.tradeCount} · robustness=${fmt(row.robustnessScore, 3)}",
+                            style = FotTheme.tokens.type.caption,
+                            color = colors.textSecondary,
+                        )
+                        Text("runId=${row.runId}", style = FotTheme.tokens.type.caption, color = colors.textMuted)
+                    }
                 }
             }
         }
@@ -410,17 +368,8 @@ internal fun BacktestLabDestination(controller: AutonomousController, runAction:
 private fun BacktestReportBody(report: BacktestLabReport) {
     val colors = FotTheme.tokens.colors
     ProvenanceHeader(report.provenance)
-    FotKeyValueRow("Run id", report.runId)
     FotKeyValueRow("Strategy", "${report.strategyId} v${report.strategyVersion}")
     FotKeyValueRow("Status", report.status)
-    FotKeyValueRow("Bars evaluated / in market", "${report.barsEvaluated} / ${report.barsInMarket}")
-    FotKeyValueRow("Look-ahead guard", report.lookAheadGuard.toString())
-    report.reproducibility?.let { r ->
-        FotKeyValueRow("Config hash", r.configHash.take(16))
-        FotKeyValueRow("Data fingerprint", r.dataFingerprint.take(16))
-        FotKeyValueRow("Engine version", r.engineVersion)
-        FotKeyValueRow("Intrabar assumption", r.intrabarAssumption)
-    }
     if (report.errors.isNotEmpty()) {
         Text("Errors", color = colors.negative, style = FotTheme.tokens.type.caption, fontWeight = FontWeight.SemiBold)
         FotBulletList(report.errors, color = colors.negative)
@@ -429,25 +378,36 @@ private fun BacktestReportBody(report: BacktestLabReport) {
         Text("Warnings", color = colors.warning, style = FotTheme.tokens.type.caption, fontWeight = FontWeight.SemiBold)
         FotBulletList(report.warnings, color = colors.warning)
     }
-    report.metrics?.let { m -> MetricsBody(m, report.regimeModel) }
-    report.transitionConditioned?.let { TransitionConditionedBody(it, report.regimeTransitions) }
-    Text("Scenario analysis", color = colors.textPrimary, style = FotTheme.tokens.type.caption, fontWeight = FontWeight.SemiBold)
-    if (report.scenarioAnalysis.isEmpty()) {
-        FotEmptyState(null, "No scenario breakdown available.", compact = true)
-    } else {
-        report.scenarioAnalysis.values.forEach { s ->
-            Text(
-                "${s.scenario}: trades=${s.tradeCount} · netPnl=${fmt(s.netPnl)} · winRate=${fmtPct(s.winRatePct)} · avgR=${fmt(s.avgR, 3)} — ${s.description}",
-                style = FotTheme.tokens.type.caption,
-                color = colors.textSecondary,
-            )
-        }
+    report.metrics?.let { m ->
+        FotKeyValueRow("Return after costs", fmtPct(m.netReturnPct))
+        FotKeyValueRow("Deepest fall", fmtPct(m.maxDrawdownPct))
+        FotKeyValueRow("Trades", "${m.tradeCount}, ${fmtPct(m.winRatePct)} of them won")
+        FotKeyValueRow("Costs", fmt(m.costAttribution.total))
     }
-    Text("Trade-by-trade inspection (${report.trades.size} trades, showing first 12)", color = colors.textPrimary, style = FotTheme.tokens.type.caption, fontWeight = FontWeight.SemiBold)
     if (report.trades.isEmpty()) {
         FotEmptyState(null, "No simulated trades were generated on this series.", compact = true)
     } else {
-        report.trades.take(12).forEach { t ->
+        CapitalChart(report.equityCurve)
+        ResultChart(report.trades)
+        report.metrics?.let { m -> GroupChart("Average result by market state at the entry", m.regimePerformance.values.map { groupOf(EnumLabels.label(it.regime), it.tradeCount, it.avgR) }, "regime_chart") }
+        GroupChart("Average result by scenario", report.scenarioAnalysis.values.map { groupOf(EnumLabels.label(it.scenario), it.tradeCount, it.avgR) }, "scenario_chart")
+    }
+    FotDisclosure("All numbers", testTag = "backtest_details") {
+        FotKeyValueRow("Run id", report.runId)
+        FotKeyValueRow("Bars evaluated / in market", "${report.barsEvaluated} / ${report.barsInMarket}")
+        FotKeyValueRow("Look-ahead guard", report.lookAheadGuard.toString())
+        report.reproducibility?.let { r ->
+            FotKeyValueRow("Config hash", r.configHash.take(16))
+            FotKeyValueRow("Data fingerprint", r.dataFingerprint.take(16))
+            FotKeyValueRow("Engine version", r.engineVersion)
+            FotKeyValueRow("Intrabar assumption", r.intrabarAssumption)
+        }
+        report.metrics?.let { m -> MetricsBody(m, report.regimeModel) }
+        report.transitionConditioned?.let { TransitionConditionedBody(it, report.regimeTransitions) }
+        Text("Annotations: ${report.annotations.size} chart events (entries, exits, stops, targets, partial exits, stop moves, invalidations).", style = FotTheme.tokens.type.caption, color = colors.textMuted)
+    }
+    if (report.trades.isNotEmpty()) FotDisclosure("The first trades (${minOf(FIRST_TRADES, report.trades.size)} of ${report.trades.size})", testTag = "backtest_trades") {
+        report.trades.take(FIRST_TRADES).forEach { t ->
             Text(
                 "${t.id} · ${t.direction.name} · bars ${t.entryIndex}→${t.exitIndex} · entry=${fmt(t.entryPrice, 5)} exit=${fmt(t.exitPrice, 5)} · net=${fmt(t.netPnl)} · R=${fmt(t.rMultiple, 3)} · ${t.exitReason} · MAE=${fmt(t.maeR, 2)}R MFE=${fmt(t.mfeR, 2)}R · costs=${fmt(t.totalCosts)} · partial=${t.partialExited} · ambiguous=${t.ambiguousIntrabar}",
                 style = FotTheme.tokens.type.caption,
@@ -456,9 +416,13 @@ private fun BacktestReportBody(report: BacktestLabReport) {
             Text("Entry: ${t.entryReason} · Exit: ${t.exitDetail}", style = FotTheme.tokens.type.caption, color = colors.textMuted)
         }
     }
-    Text("Annotations: ${report.annotations.size} chart events (entries, exits, stops, targets, partial exits, stop moves, invalidations).", style = FotTheme.tokens.type.caption, color = colors.textMuted)
     Text(report.note, style = FotTheme.tokens.type.caption, color = colors.textMuted)
 }
+
+private const val FIRST_TRADES = 12
+
+/** An average stands on the chart only when the group has the smallest number of trades that every report asks for. */
+private fun groupOf(name: String, trades: Int, averageR: Double?) = GroupResult(name, trades, averageR.takeIf { trades >= StatPolicy.DEFAULT.minTrades })
 
 @Composable
 private fun MetricsBody(m: MetricsSnapshot, regimeModel: String?) {
@@ -532,35 +496,38 @@ private fun WalkForwardBody(wfo: WalkForwardOptimizationReport) {
     FotKeyValueRow("Look-ahead guard", wfo.lookAheadGuard.toString())
     Text(wfo.testIsolationProof, style = FotTheme.tokens.type.caption, color = colors.textSecondary)
     FotBulletList(wfo.verdictReasons, color = colors.textSecondary)
-    wfo.ratioReports.forEach { rr ->
-        Column(modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
-            Text("Ratio ${rr.ratioLabel} · ${rr.verdict.name}", color = colors.textPrimary, style = FotTheme.tokens.type.caption, fontWeight = FontWeight.SemiBold)
-            Text(
-                "windows=${rr.windowCount} · validationPassed=${rr.validationPassedCount} · evaluatedTestWindows=${rr.evaluatedTestWindows} · testTrades=${rr.totalTestTrades} · OOS winRate=${fmtPct(rr.outOfSampleWinRatePct)} · compoundedTestReturn=${fmtPct(rr.compoundedTestReturnPct)} · worstTestDD=${fmtPct(rr.worstTestDrawdownPct)}",
-                style = FotTheme.tokens.type.caption,
-                color = colors.textSecondary,
-            )
-            rr.aggregateTestMetrics?.let { m ->
+    WalkForwardChart(wfo.ratioReports, wfo.recommendedRatio)
+    FotDisclosure("All numbers", testTag = "walk_forward_details") {
+        wfo.ratioReports.forEach { rr ->
+            Column(modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
+                Text("Ratio ${rr.ratioLabel} · ${rr.verdict.name}", color = colors.textPrimary, style = FotTheme.tokens.type.caption, fontWeight = FontWeight.SemiBold)
                 Text(
-                    "OOS aggregate: net=${fmtPct(m.netReturnPct)} · PF=${fmt(m.profitFactor, 3)} · expR=${fmt(m.expectancyR, 3)} · maxDD=${fmtPct(m.maxDrawdownPct)} · trades=${m.tradeCount}",
+                    "windows=${rr.windowCount} · validationPassed=${rr.validationPassedCount} · evaluatedTestWindows=${rr.evaluatedTestWindows} · testTrades=${rr.totalTestTrades} · OOS winRate=${fmtPct(rr.outOfSampleWinRatePct)} · compoundedTestReturn=${fmtPct(rr.compoundedTestReturnPct)} · worstTestDD=${fmtPct(rr.worstTestDrawdownPct)}",
                     style = FotTheme.tokens.type.caption,
                     color = colors.textSecondary,
                 )
+                rr.aggregateTestMetrics?.let { m ->
+                    Text(
+                        "OOS aggregate: net=${fmtPct(m.netReturnPct)} · PF=${fmt(m.profitFactor, 3)} · expR=${fmt(m.expectancyR, 3)} · maxDD=${fmtPct(m.maxDrawdownPct)} · trades=${m.tradeCount}",
+                        style = FotTheme.tokens.type.caption,
+                        color = colors.textSecondary,
+                    )
+                }
+                Text(
+                    "Stability=${fmt(rr.diagnostics.selectionStabilityRatio, 2)} · trainSensitivity=${fmt(rr.diagnostics.trainSensitivityRange, 3)} · returnDegradation=${fmtPct(rr.diagnostics.returnDegradationPct)} · drawdownIncrease=${fmtPct(rr.diagnostics.drawdownIncreasePct)} · overfitWarning=${rr.diagnostics.overfitWarning}",
+                    style = FotTheme.tokens.type.caption,
+                    color = colors.textMuted,
+                )
+                Text(
+                    "Monte Carlo: runs=${rr.monteCarlo.runs} · trades=${rr.monteCarlo.tradeCount} · seed=${rr.monteCarlo.seed} · meanTotalR=${fmt(rr.monteCarlo.meanTotalR, 2)} · p05=${fmt(rr.monteCarlo.p05TotalR, 2)} · p95=${fmt(rr.monteCarlo.p95TotalR, 2)} · ${MonteCarloPolicy.NEGATIVE_SHARE_LABEL}=${fmtPct(rr.monteCarlo.probabilityOfLoss?.times(100.0))}",
+                    style = FotTheme.tokens.type.caption,
+                    color = colors.textMuted,
+                )
+                FotBulletList(rr.verdictReasons, color = colors.textMuted)
             }
-            Text(
-                "Stability=${fmt(rr.diagnostics.selectionStabilityRatio, 2)} · trainSensitivity=${fmt(rr.diagnostics.trainSensitivityRange, 3)} · returnDegradation=${fmtPct(rr.diagnostics.returnDegradationPct)} · drawdownIncrease=${fmtPct(rr.diagnostics.drawdownIncreasePct)} · overfitWarning=${rr.diagnostics.overfitWarning}",
-                style = FotTheme.tokens.type.caption,
-                color = colors.textMuted,
-            )
-            Text(
-                "Monte Carlo: runs=${rr.monteCarlo.runs} · trades=${rr.monteCarlo.tradeCount} · seed=${rr.monteCarlo.seed} · meanTotalR=${fmt(rr.monteCarlo.meanTotalR, 2)} · p05=${fmt(rr.monteCarlo.p05TotalR, 2)} · p95=${fmt(rr.monteCarlo.p95TotalR, 2)} · ${MonteCarloPolicy.NEGATIVE_SHARE_LABEL}=${fmtPct(rr.monteCarlo.probabilityOfLoss?.times(100.0))}",
-                style = FotTheme.tokens.type.caption,
-                color = colors.textMuted,
-            )
-            FotBulletList(rr.verdictReasons, color = colors.textMuted)
         }
     }
-    Text("Walk-forward research is synthetic-only. Out-of-sample support does not prove future performance and never promotes a strategy automatically.", style = FotTheme.tokens.type.caption, color = colors.textMuted)
+    Text("Out-of-sample support does not prove future performance and never promotes a strategy automatically.", style = FotTheme.tokens.type.caption, color = colors.textMuted)
 }
 
 // ---------------------------------------------------------------------------- Strategy Lab
@@ -571,7 +538,21 @@ internal fun StrategyLabDestination(controller: AutonomousController, runAction:
     val colors = FotTheme.tokens.colors
     val cycle = controller.orchestrator.latestCycleOutcome
     val experiments = controller.experimentStore.all().reversed()
-    val versions = controller.versionStore.all().reversed()
+    // The versions of tested rules have their own section.
+    val versions = controller.versionStore.all().filterNot(StrategyEvolution::isRule).reversed()
+
+    // V5 R07: promotion and rollback happen only through this confirmation panel.
+    controller.pendingConfirmation?.let { pending ->
+        HumanConfirmationPanel(
+            pending = pending,
+            nowMs = controller::clockMs,
+            onPromote = { token -> runAction { controller.promoteConfirmed(pending.targetVersionId, token) } },
+            onRollback = { reason, token -> runAction { controller.rollbackConfirmed(pending.targetVersionId, reason, token) } },
+            onCancel = { controller.cancelConfirmation() },
+        )
+    }
+    controller.lastGovernanceError?.let { FotNotice(it, testTag = "governance_error") }
+    RuleMarketsSection(controller, runAction)
 
     FotPanelSection( style = FotPanelStyle.CARD,
         title = "Continuous Learning Pipeline",
@@ -648,17 +629,6 @@ internal fun StrategyLabDestination(controller: AutonomousController, runAction:
     FotPanelSection( style = FotPanelStyle.CARD,
         title = "Strategy Versions & Human Approval",
         subtitle = "DRAFT → CANDIDATE → BACKTESTED → WALK_FORWARD_VALIDATED → OUT_OF_SAMPLE_VALIDATED → PAPER_FORWARD_TESTED → HUMAN_APPROVAL → PROMOTED. Failed candidates never overwrite accepted strategies.",) {
-        // V5 R07: promotion and rollback happen only through this confirmation panel.
-        controller.pendingConfirmation?.let { pending ->
-            HumanConfirmationPanel(
-                pending = pending,
-                nowMs = controller::clockMs,
-                onPromote = { token -> runAction { controller.promoteConfirmed(pending.targetVersionId, token) } },
-                onRollback = { reason, token -> runAction { controller.rollbackConfirmed(pending.targetVersionId, reason, token) } },
-                onCancel = { controller.cancelConfirmation() },
-            )
-        }
-        controller.lastGovernanceError?.let { FotNotice(it, testTag = "governance_error") }
         QuantActionRow {
             QuantActionButton("Create draft version", "quant_action_create_draft", runAction) { controller.createDraftVersion() }
         }
@@ -686,20 +656,7 @@ internal fun StrategyLabDestination(controller: AutonomousController, runAction:
                     val isActive = controller.versionStore.activeVersionId(v.strategyId) == v.versionId
                     if (isActive) StrategyReviewNotice(controller, v.versionId, runAction)
                     Spacer(Modifier.height(3.dp))
-                    QuantActionRow {
-                        when (v.state) {
-                            PromotionState.DRAFT -> QuantActionButton("Submit as candidate", "quant_version_submit_${v.versionId}", runAction) { controller.submitCandidate(v.versionId) }
-                            PromotionState.PAPER_FORWARD_TESTED -> QuantActionButton("Record human approval", "quant_version_approve_${v.versionId}", runAction, FotButtonVariant.PRIMARY) { controller.approveOrPromote(v.versionId) }
-                            PromotionState.HUMAN_APPROVAL -> QuantActionButton("Promote approved version", "quant_version_promote_${v.versionId}", runAction, FotButtonVariant.PRIMARY) { controller.approveOrPromote(v.versionId) }
-                            PromotionState.CANDIDATE, PromotionState.BACKTESTED, PromotionState.WALK_FORWARD_VALIDATED, PromotionState.OUT_OF_SAMPLE_VALIDATED ->
-                                QuantActionButton("Reject candidate", "quant_version_reject_${v.versionId}", runAction, FotButtonVariant.DESTRUCTIVE) { controller.rejectVersion(v.versionId) }
-                            // V5 R07: rollback entry; target, required reason and a two-step confirm follow in the panel.
-                            PromotionState.PROMOTED -> if (!isActive && !v.archived) {
-                                QuantActionButton("Roll back to this version", "quant_version_rollback_${v.versionId}", runAction, FotButtonVariant.DESTRUCTIVE) { controller.requestRollback(v.versionId) }
-                            }
-                            else -> Unit
-                        }
-                    }
+                    VersionActions(controller, v, runAction)
                 }
             }
         }
@@ -709,6 +666,27 @@ internal fun StrategyLabDestination(controller: AutonomousController, runAction:
             rollbacks.takeLast(6).reversed().forEach { r ->
                 Text("${r.strategyId}: ${r.fromVersionId ?: "none"} → ${r.toVersionId} · ${r.reason}${r.confirmation?.let { c -> " · confirmed by ${c.actorLabel}" } ?: ""}", style = FotTheme.tokens.type.caption, color = colors.textMuted)
             }
+        }
+    }
+}
+
+/** What the owner can do with a version now. Approving and promoting need the confirmation panel. */
+@Composable
+internal fun VersionActions(controller: AutonomousController, v: StrategyVersionRecord, runAction: (() -> Unit) -> Unit, more: @Composable () -> Unit = {}) {
+    val isActive = controller.versionStore.activeVersionId(v.strategyId) == v.versionId
+    QuantActionRow {
+        more()
+        when (v.state) {
+            PromotionState.DRAFT -> QuantActionButton("Submit as candidate", "quant_version_submit_${v.versionId}", runAction) { controller.submitCandidate(v.versionId) }
+            PromotionState.PAPER_FORWARD_TESTED -> QuantActionButton("Record human approval", "quant_version_approve_${v.versionId}", runAction, FotButtonVariant.PRIMARY) { controller.approveOrPromote(v.versionId) }
+            PromotionState.HUMAN_APPROVAL -> QuantActionButton("Promote approved version", "quant_version_promote_${v.versionId}", runAction, FotButtonVariant.PRIMARY) { controller.approveOrPromote(v.versionId) }
+            PromotionState.CANDIDATE, PromotionState.BACKTESTED, PromotionState.WALK_FORWARD_VALIDATED, PromotionState.OUT_OF_SAMPLE_VALIDATED ->
+                QuantActionButton("Reject candidate", "quant_version_reject_${v.versionId}", runAction, FotButtonVariant.DESTRUCTIVE) { controller.rejectVersion(v.versionId) }
+            // V5 R07: rollback entry; target, required reason and a two-step confirm follow in the panel.
+            PromotionState.PROMOTED -> if (!isActive && !v.archived) {
+                QuantActionButton("Roll back to this version", "quant_version_rollback_${v.versionId}", runAction, FotButtonVariant.DESTRUCTIVE) { controller.requestRollback(v.versionId) }
+            }
+            else -> Unit
         }
     }
 }

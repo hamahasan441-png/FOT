@@ -1,7 +1,9 @@
 package com.fot.core.p23.qx
 
+import com.fot.core.indicators.factor.FactorField
 import com.fot.core.model.AssetClass
 import com.fot.core.model.Timeframe
+import com.fot.core.p23.agent.knowledge.KnowledgeBrief
 import com.fot.core.p23.ai.*
 import com.fot.core.strategy.builder.StrategyValidator
 import com.fot.core.strategy.model.StrategyLifecycle
@@ -25,7 +27,7 @@ class QxAiDiscoveryTest {
 
     private fun propose(execute: (AiExecutionRequest) -> AiExecutionResult) =
         QxAiDiscovery.propose("fixture", "XAUUSD", Timeframe.M5, "user/model",
-            "Compare momentum strategies after costs", "request-1", execute)
+            "Compare momentum strategies after costs", "request-1", execute = execute)
 
     @Test fun exactModelProducesBoundDraftWithoutTools() {
         val result = propose { r ->
@@ -63,6 +65,19 @@ class QxAiDiscoveryTest {
         assertTrue(QxAiDiscovery.onGrid(0.8) && QxAiDiscovery.onGrid(3.0) && !QxAiDiscovery.onGrid(Double.NaN))
     }
 
+    @Test fun backgroundKnowledgeIsSentAndRecordedAndItsSizeIsLimited() {
+        var sent = ""
+        fun with(text: String) = QxAiDiscovery.propose("fixture", "XAUUSD", Timeframe.M5, "user/model", "Compare momentum strategies after costs", "request-1",
+            KnowledgeBrief(text, listOf("fot-core@1#ema"))) { sent = it.messages.last().content; response(it) }
+        assertEquals(listOf("fot-core@1#ema"), (with("- A lagging mean.") as QxDiscoveryResult.Proposed).draft.knowledgeRefs)
+        assertTrue(sent.endsWith("Background knowledge:\n- A lagging mean."))
+        sent = ""
+        assertTrue(with("k".repeat(QxAiDiscovery.MAX_KNOWLEDGE + 1)) is QxDiscoveryResult.Blocked)
+        assertEquals("", sent)
+        propose { sent = it.messages.last().content; response(it) }
+        assertFalse(sent.contains("Background knowledge"))
+    }
+
     @Test fun noSilentModelChangeOrUnverifiedPrivacy() {
         assertTrue(propose { response(it, model = "other/model") } is QxDiscoveryResult.Blocked)
         assertTrue(propose { response(it, fallback = listOf("other/model")) } is QxDiscoveryResult.Blocked)
@@ -83,6 +98,8 @@ class QxAiDiscoveryTest {
         assertEquals(setOf(com.fot.core.strategy.model.MarketDataNeed.OHLC), strategy.requiredMarketData)
         val volume = QxRecipeCompiler.compile(draft.copy(recipe = factor.copy(formula = "qlib158_vma20")), AssetClass.CRYPTO, 1800000000000L)
         assertTrue(com.fot.core.strategy.model.MarketDataNeed.VOLUME in volume.requiredMarketData)
+        val buyers = QxRecipeCompiler.compile(draft.copy(recipe = factor.copy(formula = "bought / volume - close / vwap")), AssetClass.CRYPTO, 1800000000000L)
+        assertEquals(com.fot.core.strategy.model.MarketDataNeed.of(FactorField.entries.toSet()) + com.fot.core.strategy.model.MarketDataNeed.OHLC, buyers.requiredMarketData)
 
         var state = 7L
         fun draw(): Double { state = (state * 1103515245L + 12345L) % 2147483648L; return ((state shr 16) % 1000) / 1000.0 }
@@ -100,7 +117,7 @@ class QxAiDiscoveryTest {
     }
 
     @Test fun formulasThatCannotRunOnOneDatasetAreRejected() {
-        for (bad in listOf("rank(close)", "alpha101_025", "vwap - close", "delay(close, -1)", "java.lang.Runtime", "mean(close, 200)", "",
+        for (bad in listOf("rank(close)", "alpha101_025", "delay(close, -1)", "java.lang.Runtime", "mean(close, 200)", "",
             "close + " + "1 + ".repeat(100) + "1")) {
             val result = parse(factor.copy(formula = bad))
             assertTrue(bad, result is QxDiscoveryResult.Blocked)
@@ -127,9 +144,9 @@ class QxAiDiscoveryTest {
     }
 
     @Test fun theLongestRequestStaysInsideThePublicTextLimit() {
-        val request = QxAiDiscovery.buildRequest("S".repeat(80), Timeframe.M15, "user/model", "g".repeat(1000), "id")
+        val request = QxAiDiscovery.buildRequest("S".repeat(80), Timeframe.M15, "user/model", "g".repeat(1000), "id", "k".repeat(QxAiDiscovery.MAX_KNOWLEDGE))
         val size = request.messages.joinToString("\n") { it.content }.length
-        assertTrue("$size characters", size <= 4096)
+        assertTrue("$size characters", size <= QxDirectPolicy.MAX_TEXT)
     }
 
     @Test fun configurationKeyTracksRulesNotProse() {

@@ -45,6 +45,20 @@ class FileCandleStoreHardeningTest {
     }
 
     @Test
+    fun tradeDetailsOfABarSurviveARestartAndOlderFilesStillLoad() {
+        val dir = tempDir()
+        try {
+            val bars = listOf(candle(0), candle(1).copy(tradedValue = 111.5, boughtVolume = 40.25), candle(2).copy(boughtVolume = 0.0))
+            FileCandleStore(dir).upsert(key, bars)
+            assertEquals(bars, FileCandleStore(dir).query(key))
+            val rows = dir.listFiles()!!.single().readLines().filter { it.isNotBlank() }.map { it.substringAfterLast('|').split(',').size }
+            assertEquals("a bar without details is written as before", listOf(6, 8, 8), rows.takeLast(3))
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
     fun upsertReplacesTheFileWithoutLeavingTempFiles() {
         val dir = tempDir()
         try {

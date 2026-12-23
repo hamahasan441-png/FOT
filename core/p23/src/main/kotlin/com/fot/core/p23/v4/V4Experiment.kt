@@ -21,6 +21,7 @@ data class CostModelV4(
     val swapPerBar: Double?,
     val latencyBars: Int?,
     val source: String,
+    val commissionPct: Double = 0.0,
 ) {
     fun toExecutionCosts(): ExecutionCosts? {
         if (!isComplete()) return null
@@ -32,18 +33,17 @@ data class CostModelV4(
             slippagePct = slippagePct!!,
             swapPerBar = swapPerBar!!,
             latencyBars = latencyBars!!,
+            commissionPct = commissionPct,
         )
     }
 
     fun isComplete(): Boolean = spreadTicks != null && tickSize != null && commissionPerUnit != null &&
         commissionPerTrade != null && slippagePct != null && swapPerBar != null && latencyBars != null &&
-        listOf(spreadTicks!!, tickSize!!, commissionPerUnit!!, commissionPerTrade!!, slippagePct!!, swapPerBar!!).all { it.isFinite() && it >= 0.0 } &&
+        listOf(spreadTicks!!, tickSize!!, commissionPerUnit!!, commissionPerTrade!!, slippagePct!!, swapPerBar!!, commissionPct).all { it.isFinite() && it >= 0.0 } &&
         tickSize!! > 0.0 && latencyBars!! >= 0 && source.isNotBlank()
 
     fun hasNonZeroCost(): Boolean {
-        if (!isComplete()) return false
-        return (spreadTicks ?: 0.0) > 0.0 || (commissionPerUnit ?: 0.0) > 0.0 ||
-            (commissionPerTrade ?: 0.0) > 0.0 || (slippagePct ?: 0.0) > 0.0 || (swapPerBar ?: 0.0) > 0.0
+        return toExecutionCosts()?.isCostly == true
     }
 }
 

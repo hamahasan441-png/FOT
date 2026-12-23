@@ -22,6 +22,8 @@ android {
     }
 
     testOptions {
+        // Without it Android covers the screen with a warning about an old app after a device test.
+        targetSdk = 36
         unitTests {
             isIncludeAndroidResources = true
         }

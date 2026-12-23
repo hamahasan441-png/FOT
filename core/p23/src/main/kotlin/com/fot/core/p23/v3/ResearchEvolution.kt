@@ -12,6 +12,7 @@ import com.fot.core.p23.quant.InstitutionalSignalCache
 import com.fot.core.p23.quant.InstitutionalWalkForwardReport
 import com.fot.core.p23.quant.QuantProvenance
 import com.fot.core.p23.quant.SessionCalendar
+import java.util.Locale
 import kotlin.math.sqrt
 
 enum class ResearchVerdict { PASS, FAIL, INCONCLUSIVE, BLOCKED, INSUFFICIENT_DATA }
@@ -144,6 +145,7 @@ object ResearchEvolution {
             "swapPerBar" to costs.swapPerBar,
             "latencyBars" to costs.latencyBars.toDouble(),
         )
+        if (costs.commissionPct > 0.0) costsMap["commissionPct"] = costs.commissionPct
         val signature = listOf(
             VERSION, variant.name, dataset.symbol, dataset.marketType.name, dataset.timeframe.label,
             dataset.sessionDefinition.id, dataset.isSynthetic.toString(), base.configHash, base.dataFingerprint,
@@ -264,7 +266,7 @@ object ResearchEvolution {
             return ResearchVerdict.INSUFFICIENT_DATA to reasons
         }
         val sample = base.metrics.sampleSize
-        reasons.add("Base ${base.variant.name}: trades=$sample, netReturn=${"%.3f".format(base.metrics.netReturnPct ?: 0.0)}%, maxDrawdown=${"%.3f".format(base.metrics.maxDrawdownPct ?: 0.0)}%, costs=${"%.2f".format(base.metrics.costAttribution.total)}.")
+        reasons.add("Base ${base.variant.name}: trades=$sample, netReturn=${"%.3f".format(Locale.ROOT, base.metrics.netReturnPct ?: 0.0)}%, maxDrawdown=${"%.3f".format(Locale.ROOT, base.metrics.maxDrawdownPct ?: 0.0)}%, costs=${"%.2f".format(Locale.ROOT, base.metrics.costAttribution.total)}.")
         if (dataset.isSynthetic) {
             reasons.add("Dataset is synthetic fixture data: research mechanics only. A profitable synthetic path is not proof of market edge (INCONCLUSIVE).")
             return ResearchVerdict.INCONCLUSIVE to reasons
@@ -277,7 +279,7 @@ object ResearchEvolution {
             reasons.add("No out-of-sample walk-forward evidence supplied: INCONCLUSIVE; in-sample profit alone cannot support PASS.")
             return ResearchVerdict.INCONCLUSIVE to reasons
         }
-        reasons.add("Walk-forward verdict=${wf.verdict}, OOS trades=${wf.totalTestTrades}, OOS compounded=${wf.compoundedTestReturnPct?.let { "%.3f".format(it) + "%" } ?: "N/A"}, pointInTimeOos=${wf.pointInTimeOos}.")
+        reasons.add("Walk-forward verdict=${wf.verdict}, OOS trades=${wf.totalTestTrades}, OOS compounded=${wf.compoundedTestReturnPct?.let { "%.3f".format(Locale.ROOT, it) + "%" } ?: "N/A"}, pointInTimeOos=${wf.pointInTimeOos}.")
         if (wf.totalTestTrades < 10 || wf.verdict == "INCONCLUSIVE") {
             reasons.add("OOS evidence insufficient (<10 trades or INCONCLUSIVE): INCONCLUSIVE.")
             return ResearchVerdict.INCONCLUSIVE to reasons

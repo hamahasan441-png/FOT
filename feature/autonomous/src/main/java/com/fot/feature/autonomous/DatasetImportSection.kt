@@ -87,7 +87,7 @@ internal fun detectAssetClass(symbol: String, instrumentType: InstrumentType): A
 }
 
 /**
- * Minimal V5 H01 import entry: pick a CSV with the system file picker, state its licence and
+ * V5 H01 import entry: pick a CSV or a ZIP with the system file picker, state its licence and
  * whether it is synthetic (both required, no default), then import into the dataset catalog. The
  * full catalog workspace is W01.
  */
@@ -139,7 +139,7 @@ internal fun DatasetImportSection(controller: AutonomousController, runAction: (
 
     FotPanelSection( style = FotPanelStyle.CARD,
         title = "Historical datasets (file import)",
-        subtitle = "Import a CSV into an immutable, fingerprinted dataset with a licence record and a quality report. Rows are never dropped silently; rejected rows are counted and listed.",) {
+        subtitle = "CSV, a ZIP with CSV files, or a ZIP with Dukascopy BI5 files in their folders (XAUUSD/2024/00/31/00h_ticks.bi5). Every row that is refused is counted and listed.",) {
         Column(modifier = Modifier.fillMaxWidth().testTag("dataset_import"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("Licence (required)", color = colors.textSecondary, style = FotTheme.tokens.type.caption)
             QuantActionRow {
@@ -198,8 +198,8 @@ internal fun DatasetImportSection(controller: AutonomousController, runAction: (
             }
             val ready = licence != null && synthetic != null && instrument.isNotBlank() && venue.isNotBlank() && assetClass != AssetClass.UNKNOWN && adjustmentOk && !importing
             FotButton(
-                text = "Choose CSV file",
-                onClick = { launcher.launch(arrayOf("text/csv", "text/comma-separated-values", "text/plain", "application/octet-stream")) },
+                text = "Choose file",
+                onClick = { launcher.launch(arrayOf("text/csv", "text/comma-separated-values", "text/plain", "application/zip", "application/x-zip-compressed", "application/octet-stream")) },
                 enabled = ready,
                 size = FotButtonSize.SMALL,
                 testTag = "dataset_choose_file",
@@ -239,6 +239,7 @@ internal fun DatasetImportSection(controller: AutonomousController, runAction: (
                         FotKeyValueRow("Records / rejected", "${m.recordCount} / ${m.rejectedRowCount}")
                         FotKeyValueRow("Quality", m.qualityReport.quality.label)
                         FotKeyValueRow("Volume", m.volumeSemantics.label)
+                        m.spreadStep?.let { FotKeyValueRow("Average spread", java.math.BigDecimal.valueOf(it).round(java.math.MathContext(4)).toPlainString()) }
                         FotKeyValueRow("Synthetic", if (m.isSynthetic) "Yes" else "No")
                         FotKeyValueRow("Licence", m.licence.label)
                         m.licenceWarning?.let { FotNoticeStrip(text = it, tone = FotTone.WARNING, modifier = Modifier.testTag("dataset_licence_warning")) }

@@ -8,6 +8,7 @@ import androidx.compose.runtime.setValue
 import com.fot.core.autonomous.evolution.LearningCycleOutcome
 import com.fot.core.autonomous.evolution.LearningStore
 import com.fot.core.autonomous.evolution.PromotionState
+import com.fot.core.autonomous.evolution.StrategyVersionRecord
 import com.fot.core.autonomous.evolution.StrategyVersionStore
 import com.fot.core.autonomous.evolution.VersionStoreResult
 import com.fot.core.autonomous.execution.BacktestLabEngine
@@ -30,8 +31,11 @@ import com.fot.core.autonomous.execution.WalkForwardOptimizationRequest
 import com.fot.core.autonomous.execution.WalkForwardOptimizer
 import com.fot.core.autonomous.execution.WalkForwardVariant
 import com.fot.core.autonomous.observer.HigherTimeframeSeries
+import com.fot.core.autonomous.observer.TimeframeAggregator
 import com.fot.core.autonomous.orchestration.AutonomousOrchestrator
 import com.fot.core.autonomous.orchestration.CommandCenterSnapshot
+import com.fot.core.autonomous.paper.PaperBarStore
+import com.fot.core.autonomous.paper.PaperEngineSnapshot
 import com.fot.core.autonomous.paper.PaperRiskPolicy
 import com.fot.core.autonomous.paper.PaperTradingEngine
 import com.fot.core.autonomous.paper.PaperTradingStore
@@ -39,11 +43,12 @@ import com.fot.core.autonomous.research.HypothesisEngine
 import com.fot.core.autonomous.research.ImmutableExperimentStore
 import com.fot.core.autonomous.research.ResearchStrategyFactory
 import com.fot.core.autonomous.template.TemplateOsService
-import com.fot.core.charts.engine.ChartMode
-import com.fot.core.charts.engine.ChartPaneState
 import com.fot.core.charts.template.TemplateOutcome
-import com.fot.core.fixtures.SyntheticFixtures
+import com.fot.core.marketdata.ProviderResult
+import com.fot.core.marketdata.SeriesKey
+import com.fot.core.model.Candle
 import com.fot.core.model.InstrumentId
+import com.fot.core.model.Direction
 import com.fot.core.model.Timeframe
 import com.fot.core.autonomous.execution.RegimeClassifier
 import com.fot.core.p23.P23Facade
@@ -56,6 +61,15 @@ import com.fot.core.p23.ai.RemoteCallResult
 import com.fot.core.p23.marketdata.CrossProviderComparison
 import com.fot.core.p23.marketdata.LegacyMarketDataBridge
 import com.fot.core.p23.marketdata.RoutedResult
+import com.fot.core.p23.qx.mission.MissionBudget
+import com.fot.core.p23.qx.mission.MissionRunner
+import com.fot.core.p23.qx.mission.MissionState
+import com.fot.core.p23.qx.mission.MissionStore
+import com.fot.core.p23.qx.mission.ResearchMission
+import com.fot.core.p23.marketdata.catalog.ChartDatasets
+import com.fot.core.p23.marketdata.live.BinanceSpotProvider
+import com.fot.core.p23.marketdata.live.LiveSeriesId
+import com.fot.core.p23.marketdata.live.LiveSeriesState
 import com.fot.core.p23.quant.AdaptiveProfileConfig
 import com.fot.core.p23.quant.BacktestVariant
 import com.fot.core.p23.quant.FootprintSettingsLibrary
@@ -98,37 +112,49 @@ import com.fot.feature.workspace.terminal.PaperChartOverlay
 import com.fot.feature.workspace.terminal.ResearchEvidenceResolver
 import com.fot.feature.workspace.terminal.TradeOverlayAdapters
 import com.fot.core.charts.overlay.TradeSource
+import com.fot.core.p23.agent.knowledge.KnowledgeBrief
+import com.fot.core.p23.agent.knowledge.KnowledgePackStore
+import com.fot.core.p23.agent.knowledge.KnowledgeQuery
+import com.fot.core.p23.agent.knowledge.KnowledgeSearchResult
+import com.fot.core.p23.agent.knowledge.KnowledgeSubject
+import com.fot.core.p23.marketdata.catalog.DatasetManifest
+import com.fot.core.p23.risk.InstrumentSpec
+import com.fot.core.p23.risk.MarketContract
+import com.fot.core.p23.risk.SimulationRiskContextModel
+import com.fot.core.model.shell.FotNavGroup
 import java.io.File
+import java.util.Locale
 
 /**
- * The ten main destinations of the Quant OS shell (P2.3 adds Research & Data).
- * V5 N01: a legacy view; each section resolves to a target destination via [destination] (tested).
+ * The sections of the Master AI, Research and Memory screens. The chart is a screen of its own and the
+ * settings are a panel, so neither is a section. Each section resolves to its catalog entry through [destination].
  */
-@Deprecated("V5 N01: Quant OS sections map to FotDestinations (surface quant-os#<tag>); the shell is replaced by groups in N02/N03.")
-enum class QuantDestination(val label: String, val tag: String) {
-    LIVE_CHART("Live Chart", "live_chart"),
-    AI_INTELLIGENCE("AI Intelligence", "ai_intelligence"),
-    BACKTEST_LAB("Backtest Lab", "backtest_lab"),
-    STRATEGY_LAB("Strategy Lab", "strategy_lab"),
-    TEMPLATE_STUDIO("Template Studio", "template_studio"),
-    LEARNING_CENTER("Learning Center", "learning_center"),
-    PAPER_TRADING("Paper Trading", "paper_trading"),
-    HISTORY_REPORTS("History & Reports", "history_reports"),
-    RESEARCH_DATA("Research & Data", "research_data"),
-    SETTINGS("Settings", "settings"),
+enum class QuantDestination(val label: String, val tag: String, val hub: FotNavGroup) {
+    AI_INTELLIGENCE("Command Center", "ai_intelligence", FotNavGroup.MASTER_AI),
+    SPECIALISTS("Specialists", "specialists", FotNavGroup.MASTER_AI),
+    RISK("Risk", "risk", FotNavGroup.MASTER_AI),
+    DISCOVERY("Discovery", "discovery", FotNavGroup.RESEARCH),
+    BACKTEST_LAB("Backtest Lab", "backtest_lab", FotNavGroup.RESEARCH),
+    STRATEGY_LAB("Strategy Lab", "strategy_lab", FotNavGroup.RESEARCH),
+    TEMPLATE_STUDIO("Template Studio", "template_studio", FotNavGroup.RESEARCH),
+    PAPER_TRADING("Paper Trading", "paper_trading", FotNavGroup.RESEARCH),
+    RESEARCH_DATA("Data", "research_data", FotNavGroup.RESEARCH),
+    KNOWLEDGE("Knowledge", "knowledge", FotNavGroup.MEMORY),
+    SAVED_RESEARCH("Saved Research", "saved_research", FotNavGroup.MEMORY),
+    HISTORY_REPORTS("History", "history_reports", FotNavGroup.MEMORY),
+    LEARNING_CENTER("Learning", "learning_center", FotNavGroup.MEMORY),
     ;
 
-    /** V5 N01: the target destination this section resolves to. */
     val destination: com.fot.core.model.FotDestination?
         get() = com.fot.core.model.FotDestinations.forQuantDestinationTag(tag)
-}
 
-/** The four coordinated modes. All modes share the same chart state through [TerminalController]. */
-enum class QuantMode(val label: String, val tag: String) {
-    FOCUS("Focus", "focus"),
-    WORKSPACE("Workspace", "workspace"),
-    RESEARCH("Research", "research"),
-    AI_COMMAND_CENTER("AI Command Center", "ai_command_center"),
+    /** The route of this section, for example `research/discovery`. */
+    val route: String get() = "${hub.key}/$tag"
+
+    companion object {
+        /** The section a route shows, or null when the route is no section of these screens. */
+        fun forRoute(route: String?): QuantDestination? = entries.firstOrNull { it.route == route }
+    }
 }
 
 /**
@@ -143,12 +169,17 @@ enum class QuantMode(val label: String, val tag: String) {
 class AutonomousController(
     filesDir: File,
     val terminal: TerminalController,
-    private val nowMs: () -> Long = { SyntheticFixtures.AS_OF_EPOCH_MS },
+    private val nowMs: () -> Long = { terminal.marketNowMs() },
     private val persist: Boolean = true,
     /** Transport of the dataset archive download; created only when the owner starts one. */
     private val archiveTransport: () -> com.fot.core.p23.marketdata.fetch.DownloadTransport = { com.fot.core.p23.marketdata.fetch.OkHttpDownloadTransport() },
+    /** Transport of the live feed; created only when the owner uses live data. */
+    liveTransport: () -> com.fot.core.p23.marketdata.fetch.DownloadTransport = { com.fot.core.p23.marketdata.fetch.OkHttpDownloadTransport() },
 ) {
     private val dir: File = File(filesDir, "p2.2").apply { if (persist) mkdirs() }
+
+    /** When long research waits for the phone, and how much storage market data may take. */
+    val power: ResearchPower = ResearchPower(if (persist) File(dir, "power.json") else null)
 
     val experimentStore: ImmutableExperimentStore = ImmutableExperimentStore(if (persist) File(dir, "experiments.json") else null, nowMs)
     val learningStore: LearningStore = LearningStore(if (persist) File(dir, "learning.json") else null, nowMs)
@@ -183,6 +214,8 @@ class AutonomousController(
             com.fot.core.p23.marketdata.catalog.FileDatasetCatalog(
                 root = File(filesDir, "datasets"),
                 isCited = { id -> datasetIsCited(id) },
+                limitBytes = { power.rules.maxDatasetBytes },
+                keepFreeBytes = com.fot.core.p23.qx.mission.PowerRules.MIN_FREE_BYTES,
             )
         } else {
             null
@@ -192,7 +225,20 @@ class AutonomousController(
     var lastDatasetImport: com.fot.core.p23.marketdata.catalog.ImportResult? by mutableStateOf(null)
         private set
 
+    /** Live candles for the chart and the research roles. Off until the owner switches it on. */
+    val live: LiveFeedController = LiveFeedController(terminal, liveTransport, ::publish, ::followPaper)
+
+    /** Positions of large traders. Off until the owner switches it on. */
+    val positions: PositionsController = PositionsController(if (persist) File(dir, com.fot.core.p23.marketdata.positions.CftcPositions.FILE_NAME) else null, liveTransport, ::publish)
+
+    /** Single trades and the order book of the live market on the chart. */
+    val trades: TradeFlowController = TradeFlowController(terminal::liveOnChart, { live.provider }, ::publish)
+
+    /** What the open paper positions, or the live markets, risk together. */
+    val portfolio: PortfolioController = PortfolioController({ live.settings.instruments }, ::openLivePositions, ::shownPastMs, live::dailyBars, ::publish)
+
     private val archiveDir = File(filesDir, "archive-download")
+    private val importDir = File(filesDir, "dataset-import")
     private val archiveCancelled = java.util.concurrent.atomic.AtomicBoolean(false)
     private val archiveRunning = java.util.concurrent.atomic.AtomicBoolean(false)
 
@@ -258,7 +304,7 @@ class AutonomousController(
     }
 
     /**
-     * Imports a CSV through the V5 H01 pipeline. Runs on the caller's (background) thread; the
+     * Imports a CSV, or a ZIP with CSV or BI5 files, through the V5 H01 pipeline. Runs on the caller's (background) thread; the
      * result is published to [lastDatasetImport]. Nothing is registered unless the import succeeds.
      */
     fun importDataset(
@@ -274,7 +320,7 @@ class AutonomousController(
             if (stream == null) {
                 com.fot.core.p23.marketdata.catalog.ImportResult.Rejected("NOT_READABLE", "The selected file could not be opened.")
             } else {
-                stream.use { com.fot.core.p23.marketdata.catalog.CsvDatasetImporter(catalog).import(it, request, sizeBytes) }
+                stream.use { com.fot.core.p23.marketdata.catalog.DatasetFileImporter(catalog, importDir).import(it, request, sizeBytes) }
             }
         }
         publish {
@@ -290,7 +336,8 @@ class AutonomousController(
         nowMs = nowMs,
         persist = persist,
         syntheticSeries = { symbol, timeframe, limit ->
-            val instrument = com.fot.core.fixtures.SyntheticFixtures.instruments.firstOrNull { it.symbol.equals(symbol, ignoreCase = true) }
+            // A real instrument is refused by the demo feed, so this source stays empty for it.
+            val instrument = terminal.instruments.firstOrNull { it.symbol.equals(symbol, ignoreCase = true) }
                 ?: com.fot.core.model.Instrument(
                     id = InstrumentId(symbol),
                     symbol = symbol,
@@ -305,14 +352,25 @@ class AutonomousController(
     ).also { facade ->
         facade.toolBackend.currentSeries = { activeSeries() }
         // Tools run on their own thread; this must not take the lock of the controller.
+        facade.toolBackend.levelForecast = ::levelForecast
+        facade.toolBackend.positions = positions::read
+        facade.toolBackend.portfolio = portfolio::read
+        facade.toolBackend.tradeFlow = trades::read
+        facade.toolBackend.orderBook = trades::book
+        facade.toolBackend.contract = ::contractFor
         facade.toolBackend.developmentLimit = { id -> if (persist) qxPlanStore?.developmentLimit(id) else Long.MAX_VALUE }
         facade.toolBackend.paperPositionSummary = {
             paperEngine?.summary()?.let { s ->
-                "Simulated paper session ${s.symbol} ${s.strategyId}: decisions=${s.decisionsCount}, orders=${s.ordersCount}, closed=${s.closedTradeCount}, equity=${"%.2f".format(s.equity)}. Simulated only."
+                "Simulated paper session ${s.symbol} ${s.strategyId}: decisions=${s.decisionsCount}, orders=${s.ordersCount}, closed=${s.closedTradeCount}, equity=${"%.2f".format(Locale.ROOT, s.equity)}. Simulated only."
             } ?: "No simulated paper session loaded."
         }
         // V4 risk bridge reads only the active simulated paper session summary; missing session fails closed to UNKNOWN.
         facade.toolBackend.activePaperSummary = { paperEngine?.summary() }
+        facade.toolBackend.evaluateHypothesis = { id ->
+            val hypothesis = orchestrator.hypothesisQueue().firstOrNull { it.id == id } ?: error("No stored hypothesis has the ID '$id'.")
+            orchestrator.runHypothesis(hypothesis, activeSeries(), costs = chartCosts(), nowMs = nowMs())
+        }
+        facade.toolBackend.templateEvaluations = { orchestrator.latestTemplateEvaluations }
         facade.toolBackend.learningSummary = {
             "${learningStore.allRecords().size} learning record(s), ${learningStore.allResults().size} stored experiment result(s)."
         }
@@ -330,13 +388,16 @@ class AutonomousController(
     )
 
     var revision: Int by mutableStateOf(0)
-        private set
+        internal set
     var message: String? by mutableStateOf(null)
         private set
-    var destination: QuantDestination by mutableStateOf(QuantDestination.LIVE_CHART)
+    var destination: QuantDestination by mutableStateOf(QuantDestination.AI_INTELLIGENCE)
         private set
-    var mode: QuantMode by mutableStateOf(QuantMode.WORKSPACE)
-        private set
+
+    /** The section that was open last on each screen, so that a screen opens where it was left. */
+    private val lastSections = mutableMapOf<FotNavGroup, QuantDestination>()
+
+    fun lastSection(hub: FotNavGroup): QuantDestination = lastSections[hub] ?: QuantDestination.entries.first { it.hub == hub }
     var selectedTemplateId: String by mutableStateOf(terminal.state.templateId)
         private set
     var latestBacktest: BacktestLabReport? by mutableStateOf(null)
@@ -367,6 +428,9 @@ class AutonomousController(
                     closedTrades = snap.closedTrades.map { TradeOverlayAdapters.fromSimulated(it.trade, TradeSource.PAPER) },
                 )
             }
+        }
+        terminal.datasetPart = { id, asOfMs ->
+            worker.execute { loadChartDataset(id, open = false, untilMs = asOfMs?.let { chartPartEnd(id, it) }) { asOfMs?.let(terminal::replayUntil) } }
         }
     }
     var latestMasterReport: MasterTraderCycleReport? by mutableStateOf(null)
@@ -429,7 +493,10 @@ class AutonomousController(
      * synchronously. Calls made from a background worker post to the main looper so Compose state is
      * never mutated directly by a worker thread. In plain JVM tests without a Looper, apply directly.
      */
-    private fun publish(block: () -> Unit) {
+    /** Lets an open Memory screen read the store again after a study wrote to it. */
+    internal fun memoryChanged() = publish { revision++ }
+
+    internal fun publish(block: () -> Unit) {
         val isMain = runCatching { Looper.myLooper() == Looper.getMainLooper() }.getOrDefault(true)
         val handler = mainHandler
         if (isMain || handler == null) block() else handler.post(block)
@@ -442,7 +509,7 @@ class AutonomousController(
         return "$base Warning: $engineWarning$detail"
     }
 
-    // ------------------------------------------------------------------ navigation / modes
+    // ------------------------------------------------------------------ navigation
 
     /** Forces a recomposition after a background research action completes. */
     fun touch() {
@@ -460,39 +527,15 @@ class AutonomousController(
     fun openRunCard(runId: String): Boolean {
         if (p23Facade.runCards().none { it.runId == runId }) return false
         focusedRunCardId = runId
-        selectDestination(QuantDestination.RESEARCH_DATA)
+        selectDestination(QuantDestination.SAVED_RESEARCH)
         return true
     }
 
     fun selectDestination(next: QuantDestination) {
         publish {
             destination = next
+            lastSections[next.hub] = next
             if (next == QuantDestination.TEMPLATE_STUDIO) selectedTemplateId = terminal.state.templateId
-            revision++
-        }
-    }
-
-    fun selectMode(next: QuantMode) {
-        publish {
-            mode = next
-            when (next) {
-                QuantMode.FOCUS -> {
-                    terminal.setMode(ChartMode.FOCUS)
-                    destination = QuantDestination.LIVE_CHART
-                }
-                QuantMode.WORKSPACE -> {
-                    terminal.setMode(ChartMode.WORKSPACE)
-                    destination = QuantDestination.LIVE_CHART
-                }
-                QuantMode.RESEARCH -> {
-                    terminal.setMode(ChartMode.WORKSPACE)
-                    destination = QuantDestination.BACKTEST_LAB
-                }
-                QuantMode.AI_COMMAND_CENTER -> {
-                    terminal.setMode(ChartMode.WORKSPACE)
-                    destination = QuantDestination.AI_INTELLIGENCE
-                }
-            }
             revision++
         }
     }
@@ -502,25 +545,87 @@ class AutonomousController(
     /** Builds the research series from the shared chart state, respecting the replay prefix. */
     fun activeSeries(): MarketSeries {
         val pane = terminal.state.activePane()
+        terminal.datasetFor(pane)?.let { return it.series.copy(timeframe = pane.timeframe(), candles = terminal.candlesFor(terminal.state.activePaneIndex, pane)) }
         val snapshot = terminal.snapshotFor(pane)
         val base = orchestrator.buildMarketSeries(snapshot)
         val visible = terminal.candlesFor(terminal.state.activePaneIndex, pane)
         return if (visible.size == snapshot.candles.size) base else base.copy(candles = visible)
     }
 
-    private fun higherTimeframes(pane: ChartPaneState): List<HigherTimeframeSeries> {
-        val current = pane.timeframe()
-        val higher = Timeframe.entries.firstOrNull { it.minutes > current.minutes } ?: return emptyList()
-        val snapshot = terminal.marketData.loadDemoSeries(terminal.instrumentFor(pane), higher, count = 240)
-        return listOf(HigherTimeframeSeries(higher.label, higher, snapshot.candles))
+    /** The visible bars of the chart, or of its replay, for the QX analysis. */
+    internal fun visibleChartRequest(): com.fot.core.p23.qx.QxAnalysisRequest {
+        val pane = terminal.state.activePane()
+        val series = activeSeries()
+        val bars = series.candles.takeLast(com.fot.core.p23.qx.QxAnalysisEngine.MAX_VISIBLE_BARS).toList()
+        val step = series.timeframe.minutes * 60_000L
+        val open = bars.lastOrNull()?.openTimeEpochMs ?: 0L
+        val cutoff = if (open in 1L..(Long.MAX_VALUE - step)) open + step else 0L
+        val (venue, kind, licence) = when {
+            series.isSynthetic -> Triple("demo", com.fot.core.p23.qx.QxSourceKind.SYNTHETIC_DEMO, "SYNTHETIC")
+            terminal.isDataset(pane) -> Triple("imported dataset", com.fot.core.p23.qx.QxSourceKind.DECLARED_HISTORICAL, "DECLARED")
+            // The feed of FOT keeps finished candles only.
+            terminal.isLive(pane) -> Triple("Binance Spot", com.fot.core.p23.qx.QxSourceKind.EXCHANGE_CLOSED_BARS, "PUBLIC MARKET DATA")
+            else -> Triple("unverified chart", com.fot.core.p23.qx.QxSourceKind.UNVERIFIED_LIVE, "UNKNOWN")
+        }
+        return com.fot.core.p23.qx.QxAnalysisRequest(
+            runId = "qx-preview-${series.symbol}-${series.timeframe.name}-$cutoff", symbol = series.symbol, timeframe = series.timeframe, asOfMs = cutoff,
+            source = com.fot.core.p23.qx.QxSource(sourceId = series.feedId, venue = venue, kind = kind, licenceLabel = licence),
+            candles = bars, extendedMarketEvidence = true,
+        )
+    }
+
+    /** The conversation with Master AI. */
+    val chat: MasterAiChat by lazy { MasterAiChat(this, com.fot.core.p23.qx.chat.ConversationStore(if (persist) dir else null, nowMs), nowMs) }
+
+    /** The research run whose trades are open. */
+    val replays: RunReplays by lazy { RunReplays(this) }
+    val rules: RuleVersions by lazy {
+        val catalog = datasetCatalog
+        val plans = qxPlanStore
+        val tests = com.fot.core.p23.qx.evolution.forwardTests(File(dir, "forward-tests"))
+        RuleVersions(this, tests, if (catalog == null || plans == null) null else com.fot.core.p23.qx.evolution.StrategyEvolution(
+            versionStore, plans, qxBridge, experimentStore, missionStore, p23Facade.memoryStore, catalog, tests, nowMs))
+    }
+
+    private val levelModels: com.fot.core.p23.qx.evolution.LevelModels? by lazy {
+        val catalog = datasetCatalog
+        val plans = qxPlanStore
+        if (catalog == null || plans == null) null else com.fot.core.p23.qx.evolution.LevelModels(File(dir, "level-models"), catalog, ::qxDevelopmentLimit,
+            com.fot.core.p23.qx.mission.SeenData(catalog, p23Facade.memoryStore, plans, missionStore)::until, p23Facade.memoryStore, nowMs)
+    }
+    val models: LevelModelVersions by lazy { LevelModelVersions(this, levelModels) }
+    val formulas: FormulaResearch by lazy { FormulaResearch(this) { datasetCatalog?.let { com.fot.core.p23.qx.QxFormulaDiscovery(it, qxTrials, ::qxDevelopmentLimit) } } }
+
+    /** What the level model in use says about [series], whose bars must be closed. */
+    internal fun levelForecast(series: MarketSeries): com.fot.core.p23.qx.evolution.LevelAnswer =
+        levelModels?.forecast(series) ?: com.fot.core.p23.qx.evolution.LevelAnswer.None("Level models need storage, which this session does not have.")
+
+    /** The research that has the history in memory now, or null. */
+    internal fun researchRunning(): String? = when {
+        missionRunning -> "A research mission is running."
+        replays.working != null -> "The trades of a rule are being computed."
+        rules.working != null -> "A rule is being tested."
+        models.working != null -> "A level model is being tested."
+        formulas.working != null -> "A formula search is running."
+        else -> null
+    }
+
+    /** What the bars of the chart are and where they come from. */
+    private fun chartProvenance(series: MarketSeries): DatasetProvenance =
+        terminal.datasetFor()?.provenanceOf(series.candles, series.timeframe) ?: DatasetProvenance.fromSeries(series)
+
+    /** The next timeframe, built from the bars the chart shows. In a replay it ends where the replay is. */
+    private fun higherTimeframes(series: MarketSeries): List<HigherTimeframeSeries> {
+        val higher = Timeframe.entries.firstOrNull { it.minutes > series.timeframe.minutes } ?: return emptyList()
+        val bars = TimeframeAggregator.aggregate(series.candles, series.timeframe, higher)
+        return if (bars.isEmpty()) emptyList() else listOf(HigherTimeframeSeries(higher.label, higher, bars))
     }
 
     // ------------------------------------------------------------------ observer / hypotheses
 
     fun observe() {
         val series = activeSeries()
-        val pane = terminal.state.activePane()
-        val report = orchestrator.observeSeries(series, higherTimeframes = higherTimeframes(pane), nowMs = nowMs())
+        val report = orchestrator.observeSeries(series, higherTimeframes = higherTimeframes(series), nowMs = nowMs())
         val msg = "Observation complete: ${report.observations.size} observations (${report.objectiveCount} objective, ${report.subjectiveCount} subjective). Feed=${report.feedStatus.name}. Data quality=${report.dataQuality.status}."
         publish { message = msg; revision++ }
     }
@@ -533,19 +638,42 @@ class AutonomousController(
 
     fun runHypothesis(hypothesisId: String) {
         val hypothesis = orchestrator.hypothesisQueue().firstOrNull { it.id == hypothesisId } ?: return
-        val outcome = orchestrator.runHypothesis(hypothesis, activeSeries(), nowMs = nowMs())
+        val outcome = orchestrator.runHypothesis(hypothesis, activeSeries(), costs = chartCosts(), nowMs = nowMs())
         val msg = "Experiment ${outcome.record.experimentId}: ${outcome.record.verdict}. ${outcome.record.summary.take(180)}"
         publish { message = msg; revision++ }
     }
 
     fun runResearchCycle(): LearningCycleOutcome {
-        val outcome = orchestrator.runResearchCycle(activeSeries(), nowMs = nowMs())
+        val outcome = orchestrator.runResearchCycle(activeSeries(), costs = chartCosts(), nowMs = nowMs())
         val msg = "Cycle ${outcome.cycleId}: ${outcome.outcome}. ${outcome.outcomeReason.take(200)}"
         publish { message = msg; revision++ }
         return outcome
     }
 
     // ------------------------------------------------------------------ backtest lab / WFO
+
+    /** What a simulated trade on the chart costs. A live instrument pays the fee and the price step of its exchange. */
+    private fun chartCosts(): ExecutionCosts = terminal.datasetFor()?.costs
+        ?: activeLiveSeries()?.let { BinanceSpotProvider.assumedCosts(it.instrument) } ?: AutonomousOrchestrator.DEMO_COSTS
+
+    /** The contract behind [series]. A dataset has a price step and costs, but no amounts that an exchange accepts. */
+    private fun contractFor(symbol: String, series: MarketSeries?): MarketContract? {
+        if (series?.datasetId != null) {
+            val set = terminal.datasetFor()?.takeIf { it.series.datasetId == series.datasetId } ?: return null
+            val step = set.instrument.tickSize
+            return MarketContract(
+                InstrumentSpec(symbol.uppercase(), step, null, null, null, 1.0, set.instrument.assetClass.name, set.instrument.quoteCurrency, "dataset:${series.datasetId}", null),
+                set.costs.copy(spreadTicks = set.costs.spreadTicks * set.costs.tickSize / step, tickSize = step), "dataset:assumed-costs", "Assumed costs of this market. Not observed fills.",
+            )
+        }
+        return terminal.liveSettings.instruments.firstOrNull { it.symbol.equals(symbol, ignoreCase = true) }?.let(BinanceSpotProvider::contract) ?: SimulationRiskContextModel.contractFor(symbol)
+    }
+
+    private fun runCosts(source: DatasetSource?): ExecutionCosts = when {
+        source == null && (terminal.isLive() || terminal.isDataset()) -> chartCosts()
+        source is DatasetSource.Catalog -> datasetCatalog?.get(source.datasetId)?.let(ChartDatasets::assumedCosts) ?: ExecutionCosts()
+        else -> ExecutionCosts()
+    }
 
     fun runBacktest() {
         val source = selectedDataset
@@ -557,8 +685,8 @@ class AutonomousController(
         // The shared chart path keeps its pre-H02 request (the engine derives provenance itself), so
         // chart-series runs keep their config hashes; a picked dataset carries its resolved provenance.
         fun request(strategy: com.fot.core.strategy.model.StrategyDefinition): BacktestLabRequest =
-            if (source == null) BacktestLabRequest(strategy = strategy, series = dataset.series, generatedAtEpochMs = now)
-            else BacktestLabRequest.on(dataset, strategy, now)
+            (if (source == null && !terminal.isDataset()) BacktestLabRequest(strategy = strategy, series = dataset.series, generatedAtEpochMs = now)
+            else BacktestLabRequest.on(dataset, strategy, now)).copy(costs = runCosts(source))
         val report = BacktestLabEngine.run(request(base))
         val comparison = BacktestLabEngine.compare(
             listOf(
@@ -588,8 +716,9 @@ class AutonomousController(
                 ),
                 series = dataset.series,
                 config = AutonomousOrchestrator.defaultWfoConfig(),
+                costs = runCosts(source),
                 generatedAtEpochMs = nowMs(),
-                provenance = if (source == null) null else dataset.provenance,
+                provenance = if (source == null && !terminal.isDataset()) null else dataset.provenance,
             ),
         )
         val msg = "Walk-forward verdict: ${report.overallVerdict}. ${report.verdictReasons?.firstOrNull().orEmpty()}"
@@ -619,10 +748,65 @@ class AutonomousController(
         }
     }
 
+    /** Shows a bar dataset of the catalog in the active chart pane. Reads a file. */
+    fun showDatasetOnChart(datasetId: String) = loadChartDataset(datasetId, open = true)
+
+    /** Shows a dataset with [formula] as a line under it. Reads the file on another thread. */
+    fun showFormulaOnChart(datasetId: String, formula: String) {
+        worker.execute { loadChartDataset(datasetId, open = true) { terminal.addFormula(formula)?.let { message = it } } }
+    }
+
+    /** Puts one test window of a research run on the chart, on another thread. */
+    fun openRunWindow(run: com.fot.core.p23.qx.QxRunReplay, number: Int) { worker.execute { showRunOnChart(run, number) } }
+
+    private fun showRunOnChart(run: com.fot.core.p23.qx.QxRunReplay, number: Int) {
+        val window = run.windows.getOrNull(number - 1) ?: return
+        loadChartDataset(run.datasetId, open = true, untilMs = window.toMs) {
+            terminal.showResearchRun(com.fot.feature.workspace.terminal.ResearchRunView(run, window,
+                openWindow = { next -> openRunWindow(run, next) }, close = { worker.execute { showDatasetOnChart(run.datasetId) } }))
+        }
+    }
+
+    /** The last bar to load for a replay that starts at [asOfMs], or null when the newest bars include it. */
+    private fun chartPartEnd(datasetId: String, asOfMs: Long): Long? {
+        val manifest = datasetCatalog?.get(datasetId) ?: return null
+        val barMs = (manifest.resolution.timeframe ?: return null).minutes * 60_000L
+        return (asOfMs + ChartDatasets.MAX_BARS / 2 * barMs).takeIf { it < manifest.timeRangeUtc.lastEventMs }
+    }
+
+    private fun loadChartDataset(datasetId: String, open: Boolean, untilMs: Long? = null, shown: () -> Unit = {}) {
+        val catalog = datasetCatalog
+        val got = if (catalog == null) ProviderResult.Failure("NO_CATALOG", "No dataset catalog is available.")
+        else runCatching { ChartDatasets.load(catalog, datasetId, untilMs, ::qxDevelopmentLimit) }
+            .getOrElse { ProviderResult.Failure("UNREADABLE", "The dataset cannot be read: ${it.message ?: it.javaClass.simpleName}") }
+        publish {
+            when (got) {
+                is ProviderResult.Success -> {
+                    terminal.publishDataset(got.value, open)
+                    if (open) message = "The chart shows ${got.value.instrument.displayName}." + if (got.value.reserved) " Bars that a frozen plan reserved are not shown." else ""
+                    shown()
+                }
+                is ProviderResult.Failure -> {
+                    // A pane keeps no bars that may no longer be shown.
+                    if (!open || terminal.openedDatasets().any { it.datasetId == datasetId }) terminal.dropDataset(datasetId)
+                    message = got.message
+                }
+            }
+            revision++
+        }
+    }
+
+    /** Reads the datasets that saved panes show, and those whose reserved part changed. */
+    private fun refreshChartDatasets() {
+        val opened = terminal.openedDatasets().associateBy { it.datasetId }
+        (terminal.datasetsWanted() + opened.keys).filter { opened[it]?.limitMs.let { limit -> limit == null || limit != qxDevelopmentLimit(it) } }
+            .forEach { id -> loadChartDataset(id, open = false, untilMs = opened[id].let { if (it != null) it.untilMs else terminal.state.replayAsOfMs?.let { asOf -> chartPartEnd(id, asOf) } }) }
+    }
+
     // QX uses the existing experiment, memory, strategy version and catalog stores.
     private val qxBridge by lazy { com.fot.core.p23.qx.QxResearchBridge(datasetResolver()) }
     private val qxPlanStore by lazy {
-        if (persist) com.fot.core.p23.qx.QxFrozenPlanStore(File(dir, "qx-frozen-plans"), qxBridge) else null
+        if (persist) com.fot.core.p23.qx.QxFrozenPlanStore(File(dir, "qx-frozen-plans"), qxBridge, missionStore::developmentLimit) else null
     }
     private val qxTrials by lazy {
         if (persist) com.fot.core.autonomous.stats.TrialRegistry(File(dir, "qx-trials/registry.jsonl")) else null
@@ -638,14 +822,154 @@ class AutonomousController(
         )
     }
 
-    internal fun directIdea(selection: DatasetSource.Catalog, model: String, goal: String): com.fot.core.p23.qx.QxDirectIdea? {
+    // ------------------------------------------------------------------ research missions
+
+    private val missionStore by lazy { MissionStore(File(dir, "qx-missions")) }
+    /** Set while a mission runs. One mission runs at a time, and leaving the screen does not stop it. */
+    private val missionToken = java.util.concurrent.atomic.AtomicReference<com.fot.core.p23.v4.OptimizationCancellation?>(null)
+    /** The mission that waits for the phone, or null. */
+    private val missionWaits = java.util.concurrent.atomic.AtomicReference<String?>(null)
+    @Volatile private var missionModel: MissionModel? = null
+    private val missionRunner by lazy {
+        val catalog = datasetCatalog
+        val plans = qxPlanStore
+        if (catalog == null || plans == null) null else MissionRunner(missionStore, catalog, qxBridge, plans, experimentStore, p23Facade.memoryStore, qxTrials,
+            knowledge = p23Facade.knowledge::search,
+            runPlan = { id, token -> runQxFrozenPlan(id, com.fot.core.p23.v4.protocol.ProtocolRunOptions(cancellation = token)) },
+            propose = { m, range, goal ->
+                val direct = missionModel
+                if (m.budget.aiCapUsd.isEmpty() || direct == null) proposeQxDraft(range, m.model, goal, m.goal.text)
+                else directIdea(range, m.model, goal, m.goal.text)?.let { direct(it, m.budget.aiCapUsd) } ?: com.fot.core.p23.qx.QxDiscoveryResult.Blocked("The dataset cannot be used.")
+            }, learn = { levelModels?.learn(it) })
+    }
+
+    var mission: ResearchMission? by mutableStateOf(null)
+        private set
+    var missions: List<ResearchMission> by mutableStateOf(emptyList())
+        private set
+    var missionRunning: Boolean by mutableStateOf(false)
+        private set
+
+    /** Reads the saved missions on another thread and shows the newest one that is not finished. */
+    fun loadMissions() {
+        if (!persist) return
+        worker.execute {
+            val all = missionStore.all()
+            publish {
+                missions = all.orEmpty()
+                if (all == null) message = "A saved research mission cannot be read. It may reserve data, so no new mission starts."
+                if (mission == null) mission = missions.firstOrNull { !it.state.finished }
+            }
+        }
+    }
+
+    fun showMission(id: String?) {
+        if (!missionRunning) mission = missions.firstOrNull { it.id == id }
+    }
+
+    /** Saves and starts a mission. Returns why it cannot start, or null. */
+    internal fun createMission(text: String, budget: MissionBudget, model: String, datasetId: String, ask: MissionModel): String? {
+        val runner = missionRunner ?: return "Research needs storage, which this session does not have."
+        return when (val made = runner.create(text, budget, model, datasetId)) {
+            is MissionRunner.Created.Refused -> made.reason
+            is MissionRunner.Created.Saved -> { mission = made.mission; continueMission(made.mission.id, ask); null }
+        }
+    }
+
+    internal fun continueMission(id: String, ask: MissionModel, acceptShorter: Boolean = false, datasetId: String = "") {
+        val runner = missionRunner ?: return
+        val token = com.fot.core.p23.v4.OptimizationCancellation()
+        if (!missionToken.compareAndSet(null, token)) return
+        missionWaits.set(null)
+        missionModel = ask
+        publish { missionRunning = true }
+        kotlin.concurrent.thread(name = "fot-mission", isDaemon = true) {
+            val end = runCatching {
+                if (acceptShorter || datasetId.isNotEmpty()) runner.answer(id, acceptShorter, datasetId)
+                missionStore.load(id)?.let { if (power.rules.inBackground) runCatching { power.finishLater(it.budget.aiProposals > 0) } }
+                power.guard(token) { runner.run(id, token) { now -> publish { mission = now } } }
+            }
+            val waits = end.getOrNull()?.state == MissionState.WAITS
+            if (waits) missionWaits.set(id)
+            missionToken.set(null)
+            val all = missionStore.all()
+            publish {
+                missionRunning = false
+                end.getOrNull()?.let { mission = it }
+                end.exceptionOrNull()?.let { message = "The mission stopped: ${it.message ?: it.javaClass.simpleName}" }
+                missions = all.orEmpty()
+                revision++
+            }
+            refreshChartDatasets()
+            // Another mission may still wait for its turn.
+            if (waits) goOnWhenThePhoneIsReady(id) else if (end.getOrNull()?.state?.finished == true) resumeMission(ask)
+        }
+    }
+
+    private fun goOnWhenThePhoneIsReady(id: String) {
+        while (missionWaits.get() == id) {
+            Thread.sleep(power.checkEveryMs)
+            if (missionWaits.get() == id && missionToken.get() == null && power.hold(waiting = true) == null) continueMission(id, missionModel ?: return)
+        }
+    }
+
+    /**
+     * Goes on with a mission that the owner did not stop: the phone needed a rest or the app was ended.
+     * Reads files. False when there is no such mission.
+     */
+    fun resumeMission(ask: MissionModel): Boolean {
+        if (missionActive) return true
+        if (missionRunner == null) return false
+        val id = missionStore.all()?.firstOrNull { it.goesOn }?.id ?: return false
+        continueMission(id, ask)
+        return true
+    }
+
+    /** True while a mission works or waits for the phone. */
+    val missionActive: Boolean get() = missionToken.get() != null || missionWaits.get() != null
+    val missionWaiting: Boolean get() = missionToken.get() == null && missionWaits.get() != null
+
+    fun resumeMissionLater(ask: MissionModel) = worker.execute { resumeMission(ask) }
+
+    /** The mission stops at the next safe point and goes on only when the owner says so. */
+    fun pauseMission() {
+        missionToken.get()?.let { return it.cancel() }
+        val id = missionWaits.getAndSet(null) ?: mission?.takeIf { it.goesOn }?.id ?: return
+        worker.execute {
+            val m = runCatching { missionRunner?.pause(id) }.getOrNull()
+            val all = missionStore.all()
+            publish { if (m != null && mission?.id == id) mission = m; missions = all.orEmpty(); revision++ }
+        }
+    }
+
+    fun cancelMission(id: String) {
+        val runner = missionRunner ?: return
+        if (missionRunning) return
+        missionWaits.compareAndSet(id, null)
+        worker.execute {
+            val m = runCatching { runner.cancel(id) }.getOrNull()
+            val all = missionStore.all()
+            publish { if (m != null) mission = m; missions = all.orEmpty(); revision++ }
+        }
+    }
+
+    internal fun directIdea(selection: DatasetSource.Catalog, model: String, goal: String, topic: String = goal): com.fot.core.p23.qx.QxDirectIdea? {
         val manifest = datasetCatalog?.get(selection.datasetId) ?: return null
         val timeframe = manifest.resolution.timeframe ?: return null
         if (manifest.isSynthetic || manifest.licence.name == "UNKNOWN") return null
-        return com.fot.core.p23.qx.QxDirectIdea(selection.datasetId, manifest.instrument, timeframe, model, goal)
+        return com.fot.core.p23.qx.QxDirectIdea(selection.datasetId, manifest.instrument, timeframe, model, goal, knowledgeFor(selection, manifest, topic))
     }
 
-    fun proposeQxDraft(selection: DatasetSource.Catalog, model: String, goal: String): com.fot.core.p23.qx.QxDiscoveryResult {
+    /** Background for a proposal: only what was known before the end of the data that the research may read. */
+    private fun knowledgeFor(selection: DatasetSource.Catalog, manifest: DatasetManifest, topic: String): KnowledgeBrief {
+        val limit = qxDevelopmentLimit(selection.datasetId) ?: return KnowledgeBrief("", emptyList())
+        return p23Facade.knowledge.brief(KnowledgeQuery(
+            text = "$topic ${manifest.instrument}", instrument = manifest.instrument, assetClass = manifest.assetClass, timeframe = manifest.resolution.label,
+            asOfMs = minOf(limit, selection.toMs ?: Long.MAX_VALUE, manifest.timeRangeUtc.lastEventMs),
+        ))
+    }
+
+    fun proposeQxDraft(selection: DatasetSource.Catalog, model: String, goal: String, topic: String = goal): com.fot.core.p23.qx.QxDiscoveryResult {
         val manifest = datasetCatalog?.get(selection.datasetId)
             ?: return com.fot.core.p23.qx.QxDiscoveryResult.Blocked("Catalog dataset unavailable.")
         val timeframe = manifest.resolution.timeframe
@@ -653,13 +977,14 @@ class AutonomousController(
         if (manifest.isSynthetic || manifest.licence.name == "UNKNOWN")
             return com.fot.core.p23.qx.QxDiscoveryResult.Blocked("Non-synthetic dataset with declared licence required.")
         return com.fot.core.p23.qx.QxAiDiscovery.propose(selection.datasetId, manifest.instrument, timeframe,
-            model, goal, "qx-ai-" + java.util.UUID.randomUUID(), p23Facade::executeGateway)
+            model, goal, "qx-ai-" + java.util.UUID.randomUUID(), knowledgeFor(selection, manifest, topic), p23Facade::executeGateway)
     }
 
     private val qxDiscoveryLoop by lazy {
         qxPlanStore?.let { store ->
             com.fot.core.p23.qx.QxDiscoveryLoop(File(dir, "qx-discovery-batches"), qxBridge, store,
-                propose = { request, model, goal -> proposeQxDraft(request.selection, model, goal) },
+                // The first line of the goal is the question of the owner, the rest reports earlier attempts.
+                propose = { request, model, goal -> proposeQxDraft(request.selection, model, goal, goal.lineSequence().first()) },
                 runPlan = { id, token -> runQxFrozenPlan(id, com.fot.core.p23.v4.protocol.ProtocolRunOptions(cancellation = token)) })
         }
     }
@@ -674,31 +999,63 @@ class AutonomousController(
         qxDiscoveryLoop?.load(id) ?: com.fot.core.p23.qx.QxBatchResult.Blocked("Persistent discovery storage unavailable.")
 
     @Synchronized fun runQxBatch(id: String, token: com.fot.core.p23.v4.OptimizationCancellation): com.fot.core.p23.qx.QxBatchResult =
-        qxDiscoveryLoop?.run(id, token) ?: com.fot.core.p23.qx.QxBatchResult.Blocked("Persistent discovery storage unavailable.")
+        (qxDiscoveryLoop?.run(id, token) ?: com.fot.core.p23.qx.QxBatchResult.Blocked("Persistent discovery storage unavailable.")).also { refreshChartDatasets() }
 
-    @Synchronized fun qxDevelopmentLimit(datasetId: String): Long? =
+    /** Not locked by a running test: the chart asks this too. */
+    fun qxDevelopmentLimit(datasetId: String): Long? =
         if (persist) qxPlanStore?.developmentLimit(datasetId) else Long.MAX_VALUE
 
     /** Compares the factors on this dataset and comparable ones, before every reserved holdout. */
     fun compareFactors(datasetId: String, cancelled: () -> Boolean, progress: (Int, Int) -> Unit): com.fot.core.p23.qx.QxFactorComparison.Result {
         val catalog = datasetCatalog
             ?: return com.fot.core.p23.qx.QxFactorComparison.Result.Unavailable("Catalog dataset unavailable.")
-        return com.fot.core.p23.qx.QxFactorComparison(catalog, qxTrials, ::qxDevelopmentLimit).run(datasetId, cancelled, progress)
+        val comparison = com.fot.core.p23.qx.QxFactorComparison(catalog, qxTrials, ::qxDevelopmentLimit)
+        val result = comparison.run(datasetId, cancelled, progress)
+        // A result that cannot be stored is still shown.
+        if (result is com.fot.core.p23.qx.QxFactorComparison.Result.Done) runCatching {
+            comparison.remember(result, com.fot.core.p23.agent.knowledge.KnowledgeLedger(p23Facade.memoryStore), p23Facade.memoryStore)
+            memoryChanged()
+        }
+        return result
+    }
+
+    /** Asks why price levels break or reverse on this dataset, before every reserved holdout, and stores the answer. */
+    fun studyLevels(datasetId: String): com.fot.core.p23.qx.QxLevelResearch.Result {
+        val research = com.fot.core.p23.qx.QxLevelResearch(datasetCatalog ?: return com.fot.core.p23.qx.QxLevelResearch.Result.Unavailable("Catalog dataset unavailable."), qxTrials, ::qxDevelopmentLimit)
+        val result = research.run(datasetId)
+        if (result is com.fot.core.p23.qx.QxLevelResearch.Result.Done) runCatching {
+            research.remember(result, com.fot.core.p23.agent.knowledge.KnowledgeLedger(p23Facade.memoryStore), p23Facade.memoryStore)
+            levelModels?.learn(result)
+            memoryChanged()
+        }
+        return result
     }
 
     fun qxFrozenPlanIds(): List<String> = qxPlanStore?.ids().orEmpty()
 
     @Synchronized fun freezeQxPlan(request: com.fot.core.p23.qx.QxResearchRequest): com.fot.core.p23.qx.QxPlanResult =
-        qxPlanStore?.freeze(request) ?: com.fot.core.p23.qx.QxPlanResult.Blocked("Persistent research storage is not available.")
+        (qxPlanStore?.freeze(request) ?: com.fot.core.p23.qx.QxPlanResult.Blocked("Persistent research storage is not available.")).also { refreshChartDatasets() }
 
-    @Synchronized fun runQxFrozenPlan(id: String, options: com.fot.core.p23.v4.protocol.ProtocolRunOptions): com.fot.core.p23.v4.protocol.ResearchDossier {
+    private val qxProtocolLock = Any()
+
+    /** One test at a time, whoever started it. */
+    fun runQxFrozenPlan(id: String, options: com.fot.core.p23.v4.protocol.ProtocolRunOptions): com.fot.core.p23.v4.protocol.ResearchDossier = synchronized(qxProtocolLock) {
         val store = checkNotNull(qxPlanStore) { "Persistent research storage is not available." }
-        return when (val restored = store.restore(id)) {
+        when (val restored = store.restore(id)) {
             is com.fot.core.p23.qx.QxPlanResult.Ready -> qxBridge.run(restored.prepared, qxProtocol, options)
             is com.fot.core.p23.qx.QxPlanResult.Blocked -> error(restored.reason)
             is com.fot.core.p23.qx.QxPlanResult.Saved -> error("Unexpected plan state.")
         }
     }
+
+    /** Tests a frozen plan again to show its trades. Nothing is written. Takes seconds for a year of bars. */
+    internal fun replayQxPlan(id: String, interrupted: () -> Boolean): com.fot.core.p23.qx.QxReplayResult =
+        when (val restored = qxPlanStore?.restore(id)) {
+            is com.fot.core.p23.qx.QxPlanResult.Ready ->
+                qxBridge.replay(restored.prepared, com.fot.core.p23.v4.protocol.ResearchProtocol.experiment(experimentStore, id), interrupted)
+            is com.fot.core.p23.qx.QxPlanResult.Blocked -> com.fot.core.p23.qx.QxReplayResult.Unavailable(restored.reason)
+            else -> com.fot.core.p23.qx.QxReplayResult.Unavailable("The plan is not available.")
+        }
 
     private fun datasetResolver(): DatasetSourceResolver =
         DatasetSourceResolver(datasetCatalog?.let { com.fot.core.p23.marketdata.catalog.CatalogSeriesProvider(it) })
@@ -712,7 +1069,7 @@ class AutonomousController(
         val source = selectedDataset
         if (source == null) {
             val series = activeSeries()
-            return ResolvedDataset(series, DatasetProvenance.fromSeries(series))
+            return ResolvedDataset(series, chartProvenance(series))
         }
         return when (val result = datasetResolver().resolve(source)) {
             is DatasetResolveResult.Resolved -> result.dataset
@@ -734,7 +1091,7 @@ class AutonomousController(
             instrument = chart.symbol,
             resolution = chart.timeframe.label,
             range = "${chart.candles.size} bars" + rangeLabel(chart.candles.firstOrNull()?.openTimeEpochMs, chart.candles.lastOrNull()?.openTimeEpochMs),
-            licence = if (chart.isSynthetic) DatasetProvenance.LICENCE_SYNTHETIC else DatasetProvenance.LICENCE_UNKNOWN,
+            licence = chartProvenance(chart).licence,
             isSynthetic = chart.isSynthetic,
             source = null,
         )
@@ -1084,17 +1441,18 @@ class AutonomousController(
         publish { message = msg; revision++ }
     }
 
-    /** Paper-forward R-multiples and the latest regime label of [strategyId], from the paper engine only. */
-    fun paperForwardFor(strategyId: String): Pair<List<Double>, String?> {
-        val snap = paperEngine?.snapshot() ?: return emptyList<Double>() to null
-        if (snap.strategyId != strategyId) return emptyList<Double>() to null
-        return snap.closedTrades.map { it.trade.rMultiple } to snap.decisions.lastOrNull()?.marketRegime
+    /** The R-multiples of [version] on bars after its approval, and the latest regime label: from the paper session that trades it, or from its last test on new bars. */
+    private fun forwardOf(version: StrategyVersionRecord): Pair<List<Double>, String?> {
+        val snap = paperEngine?.snapshot()?.takeIf { it.strategyId == version.strategyId && it.strategyVersion == version.strategyVersion }
+        if (snap != null && snap.closedTrades.isNotEmpty()) return snap.closedTrades.map { it.trade.rMultiple } to snap.decisions.lastOrNull()?.marketRegime
+        val test = rules.tests.lastOrNull { it.versionId == version.versionId }
+        return test?.rMultiples.orEmpty() to snap?.decisions?.lastOrNull()?.marketRegime
     }
 
     /** Review signals for a version (degradation, unfamiliar regime, fragile parameters). Reads only. */
     fun reviewSignals(versionId: String): Pair<DegradationState, List<StrategySignal>>? {
         val v = versionStore.find(versionId) ?: return null
-        val (paperR, regime) = paperForwardFor(v.strategyId)
+        val (paperR, regime) = forwardOf(v)
         return StrategyReviewSignals.evaluate(v, paperR, regime)
     }
 
@@ -1131,15 +1489,115 @@ class AutonomousController(
             PaperTradingStore(if (persist) paperArchiveFile(symbol, timeframeLabel) else null)
         }
 
+    /**
+     * Every open position on live candles: its signed amount as a share of the capital of the sessions that hold
+     * one. Every session counts as the same capital, because they can be in different currencies.
+     */
+    private fun openLivePositions(): Map<String, Double> {
+        val current = paperSession?.snapshot()
+        val open = live.settings.instruments.flatMap { market ->
+            Timeframe.entries.mapNotNull { t ->
+                current?.takeIf { it.symbol == market.symbol && it.timeframeLabel == t.label } ?: savedPaperSession(market.symbol, t.label)
+            }
+        }.filter { !it.dataIsSynthetic && it.position != null && it.account.equity > 0.0 }
+        return open.groupBy { it.symbol }.mapValues { (_, sessions) -> sessions.sumOf { (if (it.position!!.direction == Direction.SHORT) -1 else 1) * it.account.openExposure / it.account.equity } / open.size }.filterValues { it != 0.0 }
+    }
+
+    private fun savedPaperSession(symbol: String, timeframeLabel: String): PaperEngineSnapshot? {
+        val file = paperArchiveFile(symbol, timeframeLabel)
+        return if (persist && file.exists()) PaperTradingStore(file).load().snapshot?.takeIf { it.symbol == symbol && it.timeframeLabel == timeframeLabel } else null
+    }
+
+    /** End of the bars on the chart when it shows a replay or a dataset, or null when it shows the present. */
+    private fun shownPastMs(): Long? {
+        val replay = terminal.state.replayAsOfMs
+        if (replay == null && !terminal.isDataset()) return null
+        val series = activeSeries()
+        return series.candles.lastOrNull()?.let { it.openTimeEpochMs + series.timeframe.minutes * 60_000L } ?: replay
+    }
+
     private fun activeTemplateIdentity(): Pair<String, String> {
         val id = terminal.state.templateId
         val version = terminal.templateById(id)?.let { "v${it.schemaVersion}" } ?: "v1"
         return id to version
     }
 
-    fun startOrLoadPaperSession() {
+    /** Paper actions come from the screen and, on live candles, from the feed. One at a time. */
+    private val paperLock = Any()
+    /** The session as the paper actions see it; [paperEngine] shows the same one on the screen. */
+    @Volatile private var paperSession: PaperTradingEngine? = null
+    /** The live series the session follows, or null for a session on a fixed set of bars. */
+    @Volatile private var paperFollows: LiveSeriesId? = null
+    private val paperBars = PaperBarStore(if (persist) File(dir, "paper_bars") else null)
+    private val worker by lazy {
+        java.util.concurrent.Executors.newSingleThreadExecutor { task -> Thread(task, "fot-background").apply { isDaemon = true } }
+    }
+    private val paperContinued = HashSet<LiveSeriesId>()
+    /** The last thing said about new candles, so that a problem is not repeated every minute. */
+    private var paperNote: String? = null
+
+    init {
+        // Saved panes can show datasets. Their bars are read here and not on the main thread.
+        if (terminal.datasetsWanted().isNotEmpty()) worker.execute { refreshChartDatasets() }
+    }
+
+    private fun paperBarKey(id: LiveSeriesId) = SeriesKey(BinanceSpotProvider.FEED_ID, id.instrument.id, id.timeframe)
+
+    /** The live series of the active pane, or null when it shows demo data. */
+    private fun activeLiveSeries(): LiveSeriesId? {
+        val pane = terminal.state.activePane()
+        if (!terminal.isLive(pane)) return null
+        return terminal.instruments.firstOrNull { it.id.value == pane.instrumentId }?.let { LiveSeriesId(it, pane.timeframe()) }
+    }
+
+    private fun say(text: String) = publish { message = text; revision++ }
+
+    /** Why no paper session can start on [series] now, or null. */
+    private fun paperObstacle(series: MarketSeries, live: LiveSeriesId?): String? = when {
+        // A live chart can still be empty.
+        terminal.isDataset() -> "This chart shows an imported dataset, which does not go on. Use the Backtest Lab or the replay for it; paper trading needs live or demo candles."
+        series.candles.isEmpty() -> "There are no finished candles for ${series.symbol} ${series.timeframe.label} yet. No paper session was started."
+        live != null && terminal.state.replayAsOfMs != null -> "Leave the replay first. A paper session on live candles starts now, not in the past."
+        else -> null
+    }
+
+    /** A saved session goes on with its own rule. A new one trades [version], or the simple trend rule. */
+    private fun newPaperEngine(series: MarketSeries, live: LiveSeriesId?, store: PaperTradingStore, restored: PaperEngineSnapshot? = null, version: StrategyVersionRecord? = null): PaperTradingEngine {
+        val template = activeTemplateIdentity()
+        val rule = version ?: restored?.let { versionStore.find("${it.strategyId}@${it.strategyVersion}") }?.takeIf(com.fot.core.p23.qx.evolution.StrategyEvolution::isRule)
+        return orchestrator.createPaperEngine(
+            strategy = rule?.definition ?: ResearchStrategyFactory.baseTrend(),
+            positionManagement = rule?.let(com.fot.core.p23.qx.evolution.StrategyEvolution::management) ?: com.fot.core.autonomous.execution.PositionManagement(),
+            series = series,
+            templateId = restored?.templateId ?: template.first,
+            templateVersion = restored?.templateVersion ?: template.second,
+            costs = live?.let { BinanceSpotProvider.assumedCosts(it.instrument) } ?: AutonomousOrchestrator.DEMO_COSTS,
+            riskPolicy = PaperRiskPolicy.migrate(restored?.riskPolicy, PaperRiskPolicy()).policy,
+            // On live candles the known bars only warm the indicators up. The first bar traded is the next one.
+            startIndex = restored?.startIndex ?: if (live == null) 0 else series.candles.size,
+            restored = restored,
+            onSnapshot = { snapshot -> store.save(snapshot) },
+            openEnded = live != null,
+        )
+    }
+
+    private fun usePaperEngine(engine: PaperTradingEngine, live: LiveSeriesId?, store: PaperTradingStore, text: String) {
+        paperSession = engine
+        paperFollows = live
+        orchestrator.recordPaperSummary(engine.summary())
+        publish {
+            activePaperStore = store
+            paperEngine = engine
+            message = text
+            revision++
+        }
+    }
+
+    fun startOrLoadPaperSession() = synchronized(paperLock) {
         val series = activeSeries()
-        val current = paperEngine
+        val live = activeLiveSeries()
+        paperObstacle(series, live)?.let { say(it); return }
+        val current = paperSession
         var switchedFrom: String? = null
         if (current != null) {
             val currentSnap = current.snapshot()
@@ -1151,10 +1609,7 @@ class AutonomousController(
             val oldStore = activePaperStore
             if (oldStore != null && !oldStore.save(currentSnap)) {
                 val warning = oldStore.lastPersistWarning ?: "previous simulated paper session snapshot could not be saved"
-                publish {
-                    message = "Paper session switch failed: previous ${currentSnap.symbol} ${currentSnap.timeframeLabel} session could not be saved. $warning"
-                    revision++
-                }
+                say("Paper session switch failed: previous ${currentSnap.symbol} ${currentSnap.timeframeLabel} session could not be saved. $warning")
                 return
             }
             switchedFrom = "${currentSnap.symbol} ${currentSnap.timeframeLabel}"
@@ -1167,109 +1622,166 @@ class AutonomousController(
             it.symbol == series.symbol && it.timeframeLabel == series.timeframe.label
         }
         val mismatch = loaded.snapshot != null && restored == null
-        val activeTemplate = activeTemplateIdentity()
-        val engineTemplateId = restored?.templateId ?: activeTemplate.first
-        val engineTemplateVersion = restored?.templateVersion ?: activeTemplate.second
-        val migratedPolicy = PaperRiskPolicy.migrate(restored?.riskPolicy, PaperRiskPolicy()).policy
-        val engine = orchestrator.createPaperEngine(
-            strategy = ResearchStrategyFactory.baseTrend(),
-            series = series,
-            templateId = engineTemplateId,
-            templateVersion = engineTemplateVersion,
-            riskPolicy = migratedPolicy,
-            restored = restored,
-            onSnapshot = { snapshot -> archiveStore.save(snapshot) },
-        )
-        orchestrator.recordPaperSummary(engine.summary())
-        val warning = loaded.warning
+        val ownBars = if (live != null && restored != null) paperBars.bars(paperBarKey(live)) else emptyList()
+        var engine = newPaperEngine(if (ownBars.isEmpty()) series else series.copy(candles = ownBars), live, archiveStore, restored)
         val restoreWarning = engine.warnings.lastOrNull()
+        var follow = ""
+        if (live != null) {
+            if (restored == null || engine.restoreRejected) {
+                val start = series.copy(candles = series.candles.takeLast(PAPER_WARM_UP_BARS))
+                engine = newPaperEngine(start, live, archiveStore)
+                follow = if (saveLiveStart(engine, live, archiveStore, start.candles)) " It follows the live candles and trades from the next one on."
+                else " It follows the live candles, but it could not be saved and will not survive a restart."
+            } else {
+                follow = feedPaper(engine, live, series.candles)?.let { " $it" }.orEmpty()
+            }
+        }
+        val warning = loaded.warning
         val baseMessage = when {
-            warning != null -> "Paper session load warning: $warning. Started a fresh simulated session."
+            warning != null -> "Paper session load warning: $warning" + if (restored != null) " The session goes on at bar ${restored.nextBarIndex}." else " Started a fresh simulated session."
             restoreWarning != null -> "Paper session load warning: $restoreWarning"
             mismatch -> "Saved paper session was for ${loaded.snapshot!!.symbol} ${loaded.snapshot!!.timeframeLabel}, not ${series.symbol} ${series.timeframe.label}; it was preserved and a fresh simulated session was started."
             restored != null -> "Restored simulated paper session at bar ${restored.nextBarIndex} (${restored.symbol} ${series.timeframe.label})."
             else -> "No saved paper session for ${series.symbol} ${series.timeframe.label}; saved sessions are not overwritten. Started a fresh simulated paper session. No real orders are sent."
+        } + follow
+        usePaperEngine(engine, live, archiveStore, switchedFrom?.let { "Switched from $it. $baseMessage" } ?: baseMessage)
+    }
+
+    private fun saveLiveStart(engine: PaperTradingEngine, live: LiveSeriesId, store: PaperTradingStore, bars: List<Candle>): Boolean =
+        store.save(engine.snapshot()) && paperBars.replace(paperBarKey(live), bars)
+
+    /**
+     * Gives a live session the finished bars it does not have yet and processes them in order.
+     * [shown] are the bars of the feed; when they start too late, the bars between are requested.
+     * Returns what the owner should know, or null.
+     */
+    private fun feedPaper(engine: PaperTradingEngine, live: LiveSeriesId, shown: List<Candle>): String? {
+        val next = engine.lastBarTimeMs + live.timeframe.minutes * 60_000L
+        var fresh = shown.filter { it.openTimeEpochMs >= next }
+        if (fresh.isEmpty()) return null
+        val room = PaperBarStore.MAX_BARS - engine.barCount
+        val full = "The session has reached its limit of ${PaperBarStore.MAX_BARS} candles and takes no new ones. Reset it to start a new session."
+        if (fresh.first().openTimeEpochMs != next) {
+            fresh = when (val got = this.live.barsSince(live, next, maxOf(room, 0))) {
+                is ProviderResult.Success -> got.value
+                is ProviderResult.Failure -> return if (got.code == BinanceSpotProvider.TOO_MANY_BARS) full else "Candles are missing since the session was saved: ${got.message}"
+            }
         }
-        val msg = switchedFrom?.let { "Switched from $it. $baseMessage" } ?: baseMessage
-        publish {
-            activePaperStore = archiveStore
-            paperEngine = engine
-            message = msg
-            revision++
+        if (fresh.size > room) return full
+        val saved = paperBars.add(paperBarKey(live), engine.append(fresh))
+        val processed = engine.runToEnd()
+        return when {
+            !saved -> "The new candles could not be saved, so the session cannot go on after a restart."
+            engine.paused -> null
+            else -> "Processed $processed new candle(s)."
         }
     }
 
-    fun paperStep() {
-        val engine = paperEngine ?: return
+    /** New live candles: the session on this series goes on, also one that was saved before a restart. */
+    private fun followPaper(states: List<LiveSeriesState>) {
+        for (state in states) {
+            if (state.snapshot.candles.isEmpty()) continue
+            when {
+                paperFollows == state.id -> worker.execute { continuePaper(state) }
+                paperSession == null && activeLiveSeries() == state.id && terminal.state.replayAsOfMs == null && paperContinued.add(state.id) -> worker.execute {
+                    val saved = paperStoreFor(state.id.instrument.id.value, state.id.timeframe.label).load().snapshot
+                    if (saved != null && !saved.dataIsSynthetic && !saved.paused && paperSession == null) startOrLoadPaperSession()
+                }
+            }
+        }
+    }
+
+    private fun continuePaper(state: LiveSeriesState) = synchronized(paperLock) {
+        val engine = paperSession ?: return
+        if (paperFollows != state.id) return
+        val before = engine.nextBarIndex
+        val text = runCatching { feedPaper(engine, state.id, state.snapshot.candles) }
+            .getOrElse { "Paper trading could not use the new candles: ${it.message ?: it.javaClass.simpleName}" }
+        val processed = engine.nextBarIndex != before
+        if (processed) orchestrator.recordPaperSummary(engine.summary())
+        val said = text == paperNote && !processed
+        paperNote = text
+        if (text != null && !said) publish { message = appendPaperSaveWarning("${state.id.instrument.symbol} paper session: $text", engine); revision++ }
+    }
+
+    fun paperStep() = synchronized(paperLock) {
+        val engine = paperSession ?: return
         val step = engine.stepNext()
         orchestrator.recordPaperSummary(engine.summary())
-        val base = step?.message ?: if (engine.paused) "Paper trading is paused by user." else "No more bars to process."
-        val msg = appendPaperSaveWarning(base, engine)
-        publish { message = msg; revision++ }
+        val base = step?.message ?: when {
+            engine.paused -> "Paper trading is paused by user."
+            paperFollows != null -> "Every finished candle is processed. The session waits for the next one."
+            else -> "No more bars to process."
+        }
+        say(appendPaperSaveWarning(base, engine))
     }
 
-    fun paperRunToEnd() {
-        val engine = paperEngine ?: return
+    fun paperRunToEnd() = synchronized(paperLock) {
+        val engine = paperSession ?: return
         val processed = engine.runToEnd(maxBars = 2_000)
         val summary = engine.summary()
         orchestrator.recordPaperSummary(summary)
-        val base = "Processed $processed simulated bar(s). Equity=${"%.2f".format(summary.equity)}. Simulated only."
-        val msg = appendPaperSaveWarning(base, engine)
-        publish { message = msg; revision++ }
+        say(appendPaperSaveWarning("Processed $processed simulated bar(s). Equity=${"%.2f".format(Locale.ROOT, summary.equity)}. Simulated only.", engine))
     }
 
-    fun paperPause() {
-        val engine = paperEngine ?: return
+    fun paperPause() = synchronized(paperLock) {
+        val engine = paperSession ?: return
         engine.pause()
         orchestrator.recordPaperSummary(engine.summary())
-        val msg = appendPaperSaveWarning("Autonomous paper trading paused by user. No bars are processed while paused.", engine)
-        publish { message = msg; revision++ }
+        say(appendPaperSaveWarning("Autonomous paper trading paused by user. No bars are processed while paused.", engine))
     }
 
-    fun paperResume() {
-        val engine = paperEngine ?: return
+    fun paperResume() = synchronized(paperLock) {
+        val engine = paperSession ?: return
         engine.resume()
+        // A live session goes on by itself, so it first processes what came in during the pause.
+        val processed = if (paperFollows != null) engine.runToEnd() else 0
         orchestrator.recordPaperSummary(engine.summary())
-        val msg = appendPaperSaveWarning("Autonomous paper trading resumed by user.", engine)
-        publish { message = msg; revision++ }
+        val caughtUp = if (processed > 0) " Processed $processed candle(s) that came in meanwhile." else ""
+        say(appendPaperSaveWarning("Autonomous paper trading resumed by user.$caughtUp", engine))
     }
 
-    fun paperCancelPending() {
-        val engine = paperEngine ?: return
+    fun paperCancelPending() = synchronized(paperLock) {
+        val engine = paperSession ?: return
         val cancelled = engine.cancelPendingEntry()
         orchestrator.recordPaperSummary(engine.summary())
         val base = if (cancelled != null) "Cancelled pending simulated entry ${cancelled.id}." else "No pending simulated entry to cancel."
-        val msg = appendPaperSaveWarning(base, engine)
-        publish { message = msg; revision++ }
+        say(appendPaperSaveWarning(base, engine))
     }
 
-    fun paperReset() {
-        val series = activeSeries()
+    /** The saved session on the active live chart that a session with another rule would end, or null. */
+    fun paperSessionToEnd(): PaperEngineSnapshot? {
+        val live = activeLiveSeries() ?: return null
+        return paperStoreFor(activeSeries().symbol, live.timeframe.label).load().snapshot?.takeIf { it.closedTrades.isNotEmpty() || it.position != null }
+    }
+
+    /** Why [version] cannot be traded on paper on the active chart, or null. */
+    fun paperProblem(version: StrategyVersionRecord): String? {
+        val live = activeLiveSeries()
+        return when {
+            live == null -> "Paper trading of this rule needs its market as a live chart. Open it in Chart first."
+            !com.fot.core.p23.qx.evolution.StrategyEvolution.fits(version, live.instrument.symbol, live.timeframe) -> "The chart shows ${live.instrument.symbol} ${live.timeframe.label}. This rule was made for another market or bar length."
+            !com.fot.core.p23.qx.evolution.StrategyEvolution.testable(version) -> "This version is not in use and not a candidate."
+            else -> paperObstacle(activeSeries(), live)
+        }
+    }
+
+    /** Starts a new session on the active chart. The old one on this series ends. With [version] it trades that rule. */
+    fun paperReset(version: StrategyVersionRecord? = null) = synchronized(paperLock) {
+        val shown = activeSeries()
+        val live = activeLiveSeries()
+        (if (version != null) paperProblem(version) else paperObstacle(shown, live))?.let { say(it); return }
+        val series = if (live == null) shown else shown.copy(candles = shown.candles.takeLast(PAPER_WARM_UP_BARS))
         val archiveStore = paperStoreFor(series.symbol, series.timeframe.label)
-        val activeTemplate = activeTemplateIdentity()
-        val fresh = orchestrator.createPaperEngine(
-            strategy = ResearchStrategyFactory.baseTrend(),
-            series = series,
-            templateId = activeTemplate.first,
-            templateVersion = activeTemplate.second,
-            riskPolicy = PaperRiskPolicy(),
-            onSnapshot = { snapshot -> archiveStore.save(snapshot) },
-        )
+        val fresh = newPaperEngine(series, live, archiveStore, version = version)
         if (!archiveStore.save(fresh.snapshot())) {
             val warning = archiveStore.lastPersistWarning ?: "paper session snapshot could not be saved"
-            publish {
-                message = "Paper session reset failed: $warning Prior simulated session and persisted file were not overwritten."
-                revision++
-            }
+            say("Paper session reset failed: $warning Prior simulated session and persisted file were not overwritten.")
             return
         }
-        orchestrator.recordPaperSummary(fresh.summary())
-        publish {
-            activePaperStore = archiveStore
-            paperEngine = fresh
-            message = "Reset simulated paper session. All prior simulated records were cleared for this session."
-            revision++
-        }
+        val barsLost = live != null && !paperBars.replace(paperBarKey(live), series.candles)
+        val warning = if (barsLost) " Its candles could not be saved, so it will not survive a restart." else ""
+        usePaperEngine(fresh, live, archiveStore, if (version != null) "A new simulated paper session trades ${version.name} from the next candle on. No order leaves the phone.$warning" else "Reset simulated paper session. All prior simulated records were cleared for this session.$warning")
     }
 
     fun recordPaperToLearning() {
@@ -1280,16 +1792,19 @@ class AutonomousController(
             publish { message = "No closed simulated paper trades to record yet."; revision++ }
             return
         }
-        val timeframeLabel = engine.snapshot().timeframeLabel
+        val session = engine.snapshot()
+        val timeframeLabel = session.timeframeLabel
+        val data = if (session.dataIsSynthetic) "Synthetic deterministic OHLC data only; no live market data or broker execution."
+        else "Finished candles of ${session.feedLabel}; the fills are simulated and no order reached an exchange."
         val resultId = "paper-${summary.symbol}-$timeframeLabel-${closed.size}-${summary.nextBarIndex}"
         val result = learningStore.recordPaperResult(
             resultId = resultId,
             title = "Simulated paper-forward session ${summary.symbol} $timeframeLabel",
-            whatWasLearned = "Simulated paper session processed ${summary.nextBarIndex - 1} bars with ${closed.size} closed trade(s), netPnl=${"%.2f".format(summary.realizedPnl)}, expectancyR=${summary.expectancyR?.let { "%.3f".format(it) } ?: "n/a"}, winRate=${summary.winRatePct?.let { "%.1f%%".format(it) } ?: "n/a"}. Synthetic simulation only.",
+            whatWasLearned = "Simulated paper session processed ${session.nextBarIndex - session.startIndex} bars with ${closed.size} closed trade(s), netPnl=${"%.2f".format(Locale.ROOT, summary.realizedPnl)}, expectancyR=${summary.expectancyR?.let { "%.3f".format(Locale.ROOT, it) } ?: "n/a"}, winRate=${summary.winRatePct?.let { "%.1f%%".format(Locale.ROOT, it) } ?: "n/a"}. Simulation only.",
             paperTradeIds = closed.map { it.trade.id },
             paperJournalRefs = engine.journalSnapshot().map { it.id },
             whatRemainsUncertain = listOf(
-                "Synthetic deterministic OHLC data only; no live market data or broker execution.",
+                data,
                 "Paper-forward results are not proof of future performance and never promote a strategy automatically.",
             ),
             nowMs = nowMs(),
@@ -1353,6 +1868,50 @@ class AutonomousController(
     }
 
     // ------------------------------------------------------------------ V4 agent intelligence actions & filters
+
+    var knowledgeText: String by mutableStateOf("")
+    var knowledgeSubject: String by mutableStateOf("ALL")
+    var knowledgeResult: KnowledgeSearchResult? by mutableStateOf(null)
+        private set
+
+    /** Searches the knowledge of the app, the imported packs and the own results for the visible instrument. */
+    fun searchKnowledge() {
+        val pane = terminal.state.activePane()
+        val result = p23Facade.knowledge.search(KnowledgeQuery(
+            text = knowledgeText, subjects = KnowledgeSubject.entries.filterTo(HashSet()) { it.name == knowledgeSubject },
+            instrument = terminal.symbolOf(pane), assetClass = terminal.instrumentFor(pane).assetClass, timeframe = pane.timeframeLabel, limit = 20,
+        ))
+        publish { knowledgeResult = result; revision++ }
+    }
+
+    fun importKnowledgePack(open: () -> java.io.InputStream?) {
+        // One byte more than allowed is enough to refuse a file that is too large.
+        val text = runCatching {
+            open()?.use { input ->
+                val out = java.io.ByteArrayOutputStream()
+                val buffer = ByteArray(64 * 1024)
+                while (out.size() <= KnowledgePackStore.MAX_BYTES) { val n = input.read(buffer); if (n < 0) break; out.write(buffer, 0, n) }
+                out.toString("UTF-8")
+            }
+        }.getOrNull()
+        val result = if (text == null) KnowledgePackStore.Result.Rejected("The file cannot be read.") else p23Facade.knowledgePacks.install(text)
+        publish {
+            message = when (result) {
+                is KnowledgePackStore.Result.Installed -> "Installed '${result.pack.title}' version ${result.pack.version} with ${result.pack.items.size} entries" +
+                    (result.replaced?.let { "; version $it is not searched any more." } ?: ".")
+                is KnowledgePackStore.Result.Unchanged -> "'${result.pack.title}' version ${result.pack.version} is already installed."
+                is KnowledgePackStore.Result.Rejected -> "Nothing was installed. ${result.message}"
+            }
+            revision++
+        }
+        if (knowledgeResult != null) searchKnowledge()
+    }
+
+    fun removeKnowledgePack(id: String) {
+        val removed = p23Facade.knowledgePacks.remove(id)
+        publish { message = if (removed) "The knowledge pack '$id' was removed." else "The knowledge pack '$id' is not installed."; revision++ }
+        if (knowledgeResult != null) searchKnowledge()
+    }
 
     private fun computeV4MemorySearch(): List<ResearchMemoryEntry> {
         val category = v4MemoryCategoryFilter.takeIf { it != "ALL" }?.let { runCatching { ResearchMemoryCategory.valueOf(it) }.getOrNull() }
@@ -1419,7 +1978,7 @@ class AutonomousController(
             val report = BoundedStrategyOptimizer.run(
                 dataset = v3ResearchDataset(),
                 approvedRanges = listOf(ApprovedParameterRange("valueAreaPct", 68.0, 72.0, 2.0)),
-                costs = ExecutionCosts(spreadTicks = 1.0, tickSize = 0.0001, commissionPerUnit = 0.0, commissionPerTrade = 0.0, slippagePct = 0.01, swapPerBar = 0.0, latencyBars = 0),
+                costs = chartCosts(),
                 budget = BoundedOptimizationBudget(maxEvaluations = 2, maxGridCandidates = 2, maxBars = 240, timeoutMs = 20_000L),
                 nowMs = nowMs,
             )
@@ -1605,7 +2164,7 @@ class AutonomousController(
         val selected = v3SelectedTemplateId?.let { unifiedTemplates.find(it) }
         val context = ResolverContext(
             market = market,
-            instrument = pane.instrumentId,
+            instrument = terminal.symbolOf(pane),
             timeframe = pane.timeframeLabel,
             session = if (market == QuantMarketType.CRYPTO) "24h UTC" else "London (Europe/London)",
             volatilityRegime = volRegime,
@@ -1801,20 +2360,20 @@ class AutonomousController(
         val series = activeSeries()
         val instrument = terminal.instrumentFor(pane)
         val market = if (instrument.assetClass == com.fot.core.model.AssetClass.CRYPTO) QuantMarketType.CRYPTO else QuantMarketType.FOREX
-        val tick = BigDecimal.valueOf(instrument.tickSize.coerceAtLeast(0.00001)).stripTrailingZeros().let { if (it.scale() < 0) it.setScale(0) else it }
+        val tick = BigDecimal.valueOf(instrument.tickSize).stripTrailingZeros().let { if (it.scale() < 0) it.setScale(0) else it }
         val selected = v3SelectedTemplateId?.let { unifiedTemplates.find(it) }
         val inst = selected?.institutionalTemplate
         val profile = inst?.profileConfig ?: ProfileConfig()
         val adaptive = (inst?.adaptiveConfig ?: AdaptiveProfileConfig(profile = profile)).copy(profile = profile)
         val footprintSettings = FootprintSettingsLibrary.forMarket(market, tick).copy(allowOhlcvApproximation = true)
         return InstitutionalReplayDataset(
-            series = series, symbol = pane.instrumentId, marketType = market,
+            series = series, symbol = terminal.symbolOf(pane), marketType = market,
             quantTimeframe = quantTimeframeFor(pane.timeframe(), QuantTimeframe.H1), tickSize = tick,
             sessionDefinition = if (market == QuantMarketType.CRYPTO) SessionCalendar.CRYPTO_UTC_24H else SessionCalendar.FOREX_LONDON,
             profileConfig = profile, adaptiveConfig = adaptive, footprintSettings = footprintSettings,
             trades = emptyList(), bookSnapshots = emptyList(),
             dataNotes = listOf(
-                "Shared chart state ${pane.instrumentId} ${pane.timeframeLabel}; synthetic=${series.isSynthetic}; no trade events or order book connected.",
+                "Shared chart state ${terminal.symbolOf(pane)} ${pane.timeframeLabel}; synthetic=${series.isSynthetic}; no trade events or order book connected.",
                 "V3 research uses existing InstitutionalBacktester/SharedExecutionEngine kernels; no second backtest engine.",
             ),
         )
@@ -1850,7 +2409,13 @@ class AutonomousController(
         publish { message = msg; revision++ }
     }
 
-    fun commandCenter(): CommandCenterSnapshot = orchestrator.commandCenterSnapshot(activeSeries(), nowMs())
+    fun commandCenter(): CommandCenterSnapshot = orchestrator.commandCenterSnapshot(activeSeries(), nowMs()).let { s ->
+        val live = terminal.liveSettings
+        s.copy(systemStatus = s.systemStatus + mapOf(
+            "Live market data" to if (live.active) "Finished candles of Binance Spot, ${live.instruments.size} instruments" else "Off",
+            "AI model of Master AI" to chat.settings.model.ifEmpty { "None chosen" }.let { if (chat.settings.mayAnswerAtOnce) "$it, up to USD ${chat.settings.limitUsd}" else it },
+        ))
+    }
 
     fun loadWarnings(): List<String> = listOfNotNull(
         experimentStore.lastLoadWarning,
@@ -1869,6 +2434,9 @@ class AutonomousController(
     companion object {
         /** Seeded synthetic demo offered by the dataset picker; reproducible regardless of chart state. */
         val SYNTHETIC_DEMO: DatasetSource.Synthetic = DatasetSource.Synthetic(seed = 42L, label = "Synthetic demo")
+
+        /** Bars before the first traded one of a live paper session, for the indicators. */
+        private const val PAPER_WARM_UP_BARS = 500
     }
 
 }

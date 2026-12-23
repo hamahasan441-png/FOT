@@ -117,6 +117,14 @@ class ConnectionManager(
         return state
     }
 
+    /** An error that trying again cannot repair: no reconnect is scheduled. */
+    fun onPermanentError(nowMs: Long): MarketConnectionState {
+        onError(nowMs)
+        if (state == MarketConnectionState.RECONNECTING) state = MarketConnectionState.ERROR
+        nextRetryDelayMs = null
+        return state
+    }
+
     /** Any accepted data refresh proves liveness for live feeds and revives a STALE feed. */
     fun onData(nowMs: Long): MarketConnectionState {
         lastDataAtMs = nowMs

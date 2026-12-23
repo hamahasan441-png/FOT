@@ -17,6 +17,7 @@ import com.fot.core.autonomous.stats.WfoConsistencyResult
 import com.fot.core.model.Timeframe
 import com.fot.core.strategy.model.StrategyDefinition
 import kotlinx.serialization.Serializable
+import java.util.Locale
 import kotlin.math.sqrt
 import kotlin.random.Random
 
@@ -267,6 +268,14 @@ data class WalkForwardOptimizationRequest(
     val provenance: DatasetProvenance? = null,
     /** V5 H02: custom signal model used for every variant (default: each variant's DSL). */
     val signalModel: SignalModel? = null,
+    /** Strategies that are compared with [variants] for the probability of overfitting but are never selected. */
+    val comparison: List<WalkForwardVariant> = emptyList(),
+    /**
+     * Smallest share of folds that must pass validation. Null is the older rule: one failed fold rejects
+     * the candidate, which no strategy survives over many folds.
+     */
+    val minValidationShare: Double? = null,
+    val workspace: SeriesWorkspace? = null,
 )
 
 data class WalkForwardOptimizationReport(
@@ -306,7 +315,13 @@ object WalkForwardOptimizer {
     const val NOTE =
         "Walk-forward research is synthetic-only. Out-of-sample support does not prove future performance and never promotes a strategy automatically."
 
-    fun run(request: WalkForwardOptimizationRequest): WalkForwardOptimizationReport {
+    private const val HISTORICAL_NOTE = "Out-of-sample support does not prove future performance and never promotes a strategy automatically."
+
+    private fun note(series: MarketSeries) = if (series.isSynthetic) NOTE else HISTORICAL_NOTE
+
+    fun run(input: WalkForwardOptimizationRequest): WalkForwardOptimizationReport {
+        val request = if (input.workspace != null) input else input.copy(workspace = SeriesWorkspace(input.series))
+        val work = checkNotNull(request.workspace)
         val variants = request.variants
         val series = request.series
         if (variants.isEmpty()) {
@@ -328,8 +343,7 @@ object WalkForwardOptimizer {
         val provenance = request.provenance ?: DatasetProvenance.fromSeries(series)
         // V5 H02: one up-front look-ahead check per variant over the whole series; a violation aborts the run.
         variants.forEach { variant ->
-            val model = request.signalModel ?: DslSignalModel(variant.definition)
-            PointInTimeGuard.verify(model, series.candles, request.config.warmUpBars, series.candles.lastIndex)?.let { violation ->
+            work.signals(variant.definition, request.signalModel).second?.let { violation ->
                 return WalkForwardOptimizationReport(
                     symbol = series.symbol,
                     timeframeLabel = series.timeframe.label,
@@ -364,8 +378,8 @@ object WalkForwardOptimizer {
         val reasons = when (overall) {
             WalkForwardVerdict.RESEARCH_SUPPORTED -> listOf("At least one train/validation ratio met every out-of-sample acceptance rule across the configured folds. Research-only signal; human review is still required.")
             WalkForwardVerdict.REJECTED -> listOf("No ratio met the out-of-sample acceptance rules; at least one ratio failed validation or produced negative out-of-sample evidence.")
-            WalkForwardVerdict.INCONCLUSIVE -> listOf("Not enough folds/trades met the minimum sample rules to accept or reject the candidate. More data or a different window configuration is required.")
-        } + NOTE
+            WalkForwardVerdict.INCONCLUSIVE -> listOf(stoppedByLosses(ratioReports, request.config) ?: "Not enough folds/trades met the minimum sample rules to accept or reject the candidate. More data or a different window configuration is required.")
+        } + note(series)
         val proof = "Each fold's train [trainStart..trainEnd], validation [validationStart..validationEnd] and test [testStart..testEnd] ranges are strictly ordered and disjoint; selection uses train only; test is evaluated at most once and only after frozen validation. Ratios tested: ${request.config.trainValidationRatios.joinToString()}. Rolling auto-step is non-overlapping (inSampleBars + testBars); anchored mode expands training with all past bars but never with future bars."
         return WalkForwardOptimizationReport(
             symbol = series.symbol,
@@ -387,7 +401,7 @@ object WalkForwardOptimizer {
 
     /** CSCV matrix: per-bar equity returns of every variant over the whole series (V5 R02). */
     private fun pbo(request: WalkForwardOptimizationRequest): PboResult {
-        val curves = request.variants.map { variant ->
+        val curves = (request.variants + request.comparison).map { variant ->
             BacktestLabEngine.run(
                 BacktestLabRequest(
                     strategy = variant.definition,
@@ -399,6 +413,7 @@ object WalkForwardOptimizer {
                     generatedAtEpochMs = request.generatedAtEpochMs,
                     provenance = request.provenance,
                     signalModel = request.signalModel,
+                    workspace = request.workspace,
                 ),
             ).equityCurve
         }
@@ -407,6 +422,17 @@ object WalkForwardOptimizer {
             DoubleArray(curves.size) { c -> val prev = curves[c][r]; if (prev > 0.0) curves[c][r + 1] / prev - 1.0 else Double.NaN }
         }
         return Cscv.pbo(matrix, request.statPolicy)
+    }
+
+    /** Says that the variants lost before the test windows, when that and not a lack of trades stopped most folds. */
+    private fun stoppedByLosses(reports: List<WalkForwardRatioReport>, config: WalkForwardConfig): String? {
+        fun enough(r: BacktestLabReport) = (r.metrics?.tradeCount ?: 0) >= config.minTrades
+        val folds = reports.flatMap { it.folds }
+        val training = folds.count { f -> f.selectedVariant == null && f.trainReports.values.any(::enough) }
+        val validation = folds.count { f -> !f.validationPassed && f.validationReport?.let(::enough) == true }
+        if ((training + validation) * 2 <= folds.size) return null
+        return "Losses stopped the candidate before the test windows: in $training of ${folds.size} folds no variant stayed within the drawdown limit in training" +
+            (config.maxDrawdownConstraintPct?.let { " ($it %)" } ?: "") + ", and in $validation the chosen one made no profit or went over the limit in validation."
     }
 
     private fun runRatio(request: WalkForwardOptimizationRequest, ratio: Double): WalkForwardRatioReport {
@@ -429,6 +455,7 @@ object WalkForwardOptimizer {
                 generatedAtEpochMs = request.generatedAtEpochMs,
                 provenance = request.provenance,
                 signalModel = request.signalModel,
+                workspace = request.workspace,
             )
             return BacktestLabEngine.run(base)
         }
@@ -623,11 +650,15 @@ object WalkForwardOptimizer {
             if (aggregateTestMetrics.profitFactor != null && aggregateTestMetrics.profitFactor <= 1.0) reasons.add("Out-of-sample profit factor was <= 1.0.")
             if ((aggregateTestMetrics.expectancyR ?: 0.0) <= 0.0) reasons.add("Out-of-sample expectancy R was not positive.")
             if (config.maxDrawdownConstraintPct != null && aggregateTestMetrics.maxDrawdownPct > config.maxDrawdownConstraintPct) {
-                reasons.add("Out-of-sample max drawdown ${"%.2f".format(aggregateTestMetrics.maxDrawdownPct)}% exceeded constraint ${config.maxDrawdownConstraintPct}%.")
+                reasons.add("Out-of-sample max drawdown ${"%.2f".format(Locale.ROOT, aggregateTestMetrics.maxDrawdownPct)}% exceeded constraint ${config.maxDrawdownConstraintPct}%.")
             }
         }
         if (diagnostics.overfitWarning) reasons.add("Overfitting warning: " + diagnostics.notes.joinToString(" "))
-        if (folds.any { it.validationReport != null && !it.validationPassed }) {
+        val share = request.minValidationShare
+        val passed = folds.count { it.validationPassed }
+        if (share != null) {
+            if (folds.isNotEmpty() && passed < share * folds.size) reasons.add("Only $passed of ${folds.size} folds passed the frozen-candidate validation.")
+        } else if (folds.any { it.validationReport != null && !it.validationPassed }) {
             reasons.add("${folds.count { it.validationReport != null && !it.validationPassed }} fold(s) failed frozen-candidate validation and were not tested.")
         }
         val verdict = when {
@@ -639,7 +670,7 @@ object WalkForwardOptimizer {
         if (verdict == WalkForwardVerdict.RESEARCH_SUPPORTED) {
             reasons.add("Out-of-sample test windows met all configured acceptance rules. Research-only candidate; explicit human review is still required.")
         }
-        reasons.add(NOTE)
+        reasons.add(note(series))
 
         return WalkForwardRatioReport(
             ratioLabel = ratioLabel,
@@ -703,12 +734,12 @@ object WalkForwardOptimizer {
         val returnDegradation = if (trainReturns.isNotEmpty() && testReturns.isNotEmpty()) trainReturns.average() - testReturns.average() else null
         val ddIncrease = if (trainDd.isNotEmpty() && testDd.isNotEmpty()) testDd.average() - trainDd.average() else null
         val notes = ArrayList<String>()
-        if (stability != null && stability < 0.6 && totalSelections >= 2) notes.add("Variant selection was unstable across folds (top choice share ${"%.0f".format(stability * 100)}%).")
-        if (returnDegradation != null && returnDegradation > 5.0) notes.add("Average test return degraded ${"%.2f".format(returnDegradation)} percentage points vs training.")
-        if (ddIncrease != null && ddIncrease > 5.0) notes.add("Average test drawdown increased ${"%.2f".format(ddIncrease)} percentage points vs training.")
-        if (sensitivity != null && sensitivity > 25.0) notes.add("Training objective was highly sensitive to parameters (range ${"%.1f".format(sensitivity)}); treat selection as fragile.")
+        if (stability != null && stability < 0.6 && totalSelections >= 2) notes.add("Variant selection was unstable across folds (top choice share ${"%.0f".format(Locale.ROOT, stability * 100)}%).")
+        if (returnDegradation != null && returnDegradation > 5.0) notes.add("Average test return degraded ${"%.2f".format(Locale.ROOT, returnDegradation)} percentage points vs training.")
+        if (ddIncrease != null && ddIncrease > 5.0) notes.add("Average test drawdown increased ${"%.2f".format(Locale.ROOT, ddIncrease)} percentage points vs training.")
+        if (sensitivity != null && sensitivity > 25.0) notes.add("Training objective was highly sensitive to parameters (range ${"%.1f".format(Locale.ROOT, sensitivity)}); treat selection as fragile.")
         if (testScores.isNotEmpty() && testScores.all { it < 0.0 }) notes.add("Every evaluated test fold had a negative risk-adjusted score.")
-        if (notes.isEmpty() && testScores.isNotEmpty()) notes.add("No overfitting threshold was crossed, but synthetic samples remain small.")
+        if (notes.isEmpty() && testScores.isNotEmpty()) notes.add("No overfitting threshold was crossed, but the samples are small.")
         val overfit = (stability != null && stability < 0.5 && totalSelections >= 2) || (returnDegradation != null && returnDegradation > 8.0) || (ddIncrease != null && ddIncrease > 8.0) || (testScores.isNotEmpty() && testScores.all { it < 0.0 })
         return WalkForwardDiagnostics(
             selectionCounts = selections,

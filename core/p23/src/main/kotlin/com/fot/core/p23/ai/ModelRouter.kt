@@ -1,6 +1,7 @@
 package com.fot.core.p23.ai
 
 import kotlinx.serialization.Serializable
+import java.util.Locale
 
 @Serializable
 data class TaskRoutePolicy(
@@ -134,7 +135,7 @@ class ModelRouter(
             val estimatedCost = estimateCost(model, estimatedPromptTokens, request.maxOutputTokens)
             val reason = buildString {
                 append("capability match")
-                if (model.promptPricePerToken != null) append("; est prompt cost \$${"%.6f".format(estimatedPromptTokens * model.promptPricePerToken)}")
+                if (model.promptPricePerToken != null) append("; est prompt cost \$${"%.6f".format(Locale.ROOT, estimatedPromptTokens * model.promptPricePerToken)}")
                 if (model.endpointSupportsDataCollectionDeny == true) append("; deny verified")
                 if (model.endpointSupportsZdr == true) append("; zdr verified")
             }

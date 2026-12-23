@@ -7,6 +7,7 @@ import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import java.util.Locale
 
 /**
  * One trading session in exchange-local time. Minutes from local midnight; [closeMinute] is
@@ -21,8 +22,8 @@ data class TradingSession(val openMinute: Int, val closeMinute: Int) {
 
     fun contains(minuteOfDay: Int): Boolean = minuteOfDay >= openMinute && minuteOfDay < closeMinute
 
-    val openLabel: String get() = "%02d:%02d".format(openMinute / 60, openMinute % 60)
-    val closeLabel: String get() = "%02d:%02d".format(closeMinute / 60, closeMinute % 60)
+    val openLabel: String get() = "%02d:%02d".format(Locale.ROOT, openMinute / 60, openMinute % 60)
+    val closeLabel: String get() = "%02d:%02d".format(Locale.ROOT, closeMinute / 60, closeMinute % 60)
 
     companion object {
         const val MINUTES_PER_DAY = 1_440

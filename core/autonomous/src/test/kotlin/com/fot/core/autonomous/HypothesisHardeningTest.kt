@@ -1,5 +1,6 @@
 package com.fot.core.autonomous
 
+import com.fot.core.autonomous.execution.SharedExecutionResult
 import com.fot.core.autonomous.evolution.ContinuousLearningPipeline
 import com.fot.core.autonomous.evolution.LearningCycleRequest
 import com.fot.core.autonomous.evolution.LearningStore
@@ -72,7 +73,7 @@ class HypothesisHardeningTest {
         assertNotEquals(first.record.experimentId, changedEquity.record.experimentId)
         assertNotEquals(changed.record.experimentId, changedEquity.record.experimentId)
         assertEquals(3, engine.experimentStore.all().size)
-        assertTrue(first.record.reproducibleRef.contains("engine=fot-shared-execution-2.2.1"))
+        assertTrue(first.record.reproducibleRef.contains("engine=${SharedExecutionResult.ENGINE_VERSION}"))
 
         // LearningStore must accept the identical result on rerun and reject a different result for the same hypothesis.
         val learning = LearningStore()

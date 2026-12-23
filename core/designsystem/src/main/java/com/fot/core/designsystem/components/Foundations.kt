@@ -46,6 +46,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.fot.core.common.format.plainDigits
 import com.fot.core.designsystem.theme.FotRadii
 import com.fot.core.designsystem.theme.FotSpacing
 import com.fot.core.designsystem.theme.FotTextStyles
@@ -351,7 +352,10 @@ fun FotSectionHeader(
     }
 }
 
-/** Labelled text input with persistent label, inline error text and 48dp minimum height. */
+/**
+ * Labelled text input with persistent label, inline error text and 48dp minimum height. One-line fields hold
+ * numbers, dates and symbols, so they read the digits of every keyboard as 0–9.
+ */
 @Composable
 fun FotTextField(
     value: String,
@@ -370,7 +374,7 @@ fun FotTextField(
     val colors = FotTheme.tokens.colors
     OutlinedTextField(
         value = value,
-        onValueChange = onValueChange,
+        onValueChange = if (singleLine) { { onValueChange(plainDigits(it)) } } else onValueChange,
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = FotSpacing.touchTarget)

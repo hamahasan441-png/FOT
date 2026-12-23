@@ -39,7 +39,13 @@ data class Instrument(
     val pricePrecision: Int,
     val tickSize: Double,
     val demoOnly: Boolean = true,
+    /** The amounts that the exchange accepts, or null when nobody has read them. */
+    val lot: LotSize? = null,
 )
+
+/** The smallest and largest amount of one order and the step between amounts, as the exchange stated them at [readAtMs]. */
+@Serializable
+data class LotSize(val step: Double, val min: Double, val max: Double, val readAtMs: Long)
 
 @Serializable
 enum class MarketStatus(val label: String) {
@@ -93,7 +99,25 @@ data class Candle(
     val low: Double,
     val close: Double,
     val volume: Double,
-)
+    /** What was paid for [volume], in the quote currency. Null when the source does not state it. */
+    val tradedValue: Double? = null,
+    /** The part of [volume] that buyers took from the order book. Null when the source does not state it. */
+    val boughtVolume: Double? = null,
+) {
+    /** Volume that buyers took minus volume that sellers took, or null when the source does not state it. */
+    val volumeDelta: Double? get() = boughtVolume?.let { 2 * it - volume }
+}
+
+/** These bars in time order as one bar. A detail that one of them lacks is not known for the whole. */
+fun List<Candle>.asOneBar(openTimeEpochMs: Long = first().openTimeEpochMs): Candle {
+    fun total(of: (Candle) -> Double?): Double? {
+        var sum = 0.0
+        for (c in this) sum += of(c) ?: return null
+        return sum
+    }
+    return Candle(openTimeEpochMs, first().open, maxOf { it.high }, minOf { it.low }, last().close, sumOf { it.volume },
+        total { it.tradedValue }, total { it.boughtVolume })
+}
 
 @Serializable
 data class WatchlistRow(

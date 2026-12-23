@@ -440,7 +440,7 @@ class MasterTraderOrchestrator(
         )
         toolsInvoked.add("InspectRiskPolicy:${if (riskTool is ToolResult.Success) "OK" else "DENIED"}")
         if (action == MasterTraderAction.REQUEST_SIMULATED_PAPER_ENTRY && direction != null && entryPrice != null && stop != null && target != null) {
-            val qty = riskEvaluation.recommendedQuantity
+            val qty = com.fot.core.p23.risk.RiskContextEvaluator.orderQuantity(riskEvaluation.recommendedQuantity, riskContext?.instrument)
             val entryTool = facade.invokeTool(
                 AgentToolCall(
                     toolName = "RequestPaperEntry",

@@ -1,0 +1,198 @@
+package com.fot.feature.autonomous
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import com.fot.core.designsystem.components.FotBadge
+import com.fot.core.designsystem.components.FotButton
+import com.fot.core.designsystem.components.FotButtonSize
+import com.fot.core.designsystem.components.FotButtonVariant
+import com.fot.core.designsystem.components.FotFilterChip
+import com.fot.core.designsystem.components.FotKeyValueRow
+import com.fot.core.designsystem.components.FotMeter
+import com.fot.core.designsystem.components.FotNotice
+import com.fot.core.designsystem.components.FotPanelSection
+import com.fot.core.designsystem.components.FotPanelStyle
+import com.fot.core.designsystem.components.FotTextField
+import com.fot.core.designsystem.components.FotTone
+import com.fot.core.designsystem.theme.FotTheme
+import com.fot.core.p23.qx.chat.ChatMessage
+import com.fot.core.p23.qx.chat.MasterAiSettings
+import com.fot.core.p23.qx.mission.MissionReport
+import com.fot.core.p23.qx.mission.MissionState
+import com.fot.core.p23.qx.mission.MissionStep
+import com.fot.core.p23.qx.mission.ResearchGoal
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+private const val SHOWN_TURNS = 4
+
+/** Ask Master AI by text or voice. The newest question stands first, with its answers below it. */
+@Composable
+internal fun MasterAiPanel(controller: AutonomousController, onOpenChart: () -> Unit, onSection: (QuantDestination) -> Unit) {
+    val space = FotTheme.tokens.space
+    val colors = FotTheme.tokens.colors
+    val context = LocalContext.current.applicationContext
+    val chat = controller.chat
+    val speaker = rememberSpeaker()
+    var text by rememberSaveable { mutableStateOf("") }
+    var problem by remember { mutableStateOf<String?>(null) }
+    var turns by remember { mutableIntStateOf(SHOWN_TURNS) }
+    DisposableEffect(chat, speaker) {
+        if (chat.connection == null) chat.connection = directConnection(context)
+        chat.speak = { speaker.speak(it, speechLanguageOf(it, chat.settings.speechLanguage)) }
+        onDispose { chat.speak = null }
+    }
+    LaunchedEffect(Unit) { controller.loadMissions() }
+    val listen = rememberSpeechInput(chat.settings.speechLanguage, onText = { text = it.take(ResearchGoal.MAX_TEXT); problem = null }, onProblem = { problem = it })
+    fun ask(question: String) { problem = null; speaker.stop(); chat.send(question); text = "" }
+
+    FotPanelSection(title = "Ask Master AI", style = FotPanelStyle.CARD, testTag = "master_ai_chat",
+        subtitle = "Ask in English or Kurdish about the chart, the knowledge or a research. Answers show the evidence they rest on.") {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(space.space3)) {
+            FotTextField(text, { text = it.take(ResearchGoal.MAX_TEXT) }, "Question or instruction", singleLine = false, testTag = "chat_input",
+                placeholder = "Where are support and resistance?")
+            QuantActionRow {
+                FotButton("Send", onClick = { ask(text) }, enabled = text.isNotBlank() && !chat.busy, size = FotButtonSize.SMALL, testTag = "chat_send")
+                FotButton("Speak", onClick = listen, enabled = !chat.busy, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "chat_speak")
+                if (speaker.speaking) FotButton("Stop reading", onClick = speaker::stop, variant = FotButtonVariant.GHOST, size = FotButtonSize.SMALL, testTag = "chat_stop_reading")
+                if (chat.messages.isNotEmpty()) FotButton("Clear", onClick = chat::clear, enabled = !chat.busy, variant = FotButtonVariant.GHOST, size = FotButtonSize.SMALL, testTag = "chat_clear")
+            }
+            if (chat.messages.isEmpty()) QuantActionRow {
+                listOf("What is the trend?", "Where are support and resistance?", "What is known about gold?", "What can you do? Help", "ڕەوتی بازاڕ چییە لە چارتەکە؟").forEachIndexed { i, q ->
+                    FotFilterChip(q, false, { ask(q) }, testTag = "chat_example_$i")
+                }
+            }
+            if (chat.busy) Text("Working…", style = FotTheme.tokens.type.caption, color = colors.warning, modifier = Modifier.testTag("chat_busy"))
+            listOfNotNull(problem, speaker.problem, chat.notice).forEach { FotNotice(it, tone = colors.warning, testTag = "chat_notice") }
+            chat.offer?.let { AiOffer(chat, it) }
+            val questions = chat.messages.filter { it.fromOwner }.asReversed()
+            questions.take(turns).forEach { q ->
+                Turn(controller, chat, q, chat.messages.filter { it.answers == q.id }, onOpenChart, onSection) { speaker.speak(it, speechLanguageOf(it, chat.settings.speechLanguage)) }
+            }
+            if (questions.size > turns) FotButton("Show earlier questions (${questions.size - turns})", onClick = { turns += SHOWN_TURNS }, variant = FotButtonVariant.GHOST, size = FotButtonSize.SMALL, testTag = "chat_earlier")
+        }
+    }
+}
+
+@Composable
+private fun Turn(controller: AutonomousController, chat: MasterAiChat, question: ChatMessage, answers: List<ChatMessage>, onOpenChart: () -> Unit, onSection: (QuantDestination) -> Unit, read: (String) -> Unit) {
+    val space = FotTheme.tokens.space
+    val type = FotTheme.tokens.type
+    val colors = FotTheme.tokens.colors
+    Column(Modifier.fillMaxWidth().testTag("chat_turn_${question.id}"), verticalArrangement = Arrangement.spacedBy(space.space2)) {
+        Text(question.text, style = type.label, color = colors.textSecondary)
+        answers.forEach { a ->
+            FotBadge(if (a.model.isEmpty()) "FOT" else a.model, if (a.model.isEmpty()) FotTone.INFO else FotTone.WARNING)
+            SelectionContainer { Text(a.text, style = type.body, color = colors.textPrimary, modifier = Modifier.testTag("chat_answer_${a.id}").semantics { liveRegion = LiveRegionMode.Polite }) }
+            if (a.source.isNotEmpty()) Text(a.source, style = type.caption, color = colors.textMuted)
+            a.warnings.forEach { FotNotice(it, tone = colors.warning) }
+            if (a.missionId.isNotEmpty()) MissionProgress(controller, a.missionId, onSection)
+            var open by remember(a.id) { mutableStateOf(false) }
+            QuantActionRow {
+                a.actions.forEach { action -> FotButton(action.label, onClick = { chat.act(a, action) }, enabled = !chat.busy, size = FotButtonSize.SMALL, testTag = "chat_action_${action.kind.name.lowercase()}") }
+                if (a.evidence.isNotEmpty()) FotFilterChip("Evidence (${a.evidence.size})", open, { open = !open }, testTag = "chat_evidence_${a.id}")
+                if (chat.canAsk(a)) FotButton("Ask ${chat.settings.model.substringAfter('/')}", onClick = { chat.askModel(a) }, enabled = !chat.busy, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "chat_ask_model_${a.id}")
+                FotButton("Read aloud", onClick = { read(a.text) }, variant = FotButtonVariant.GHOST, size = FotButtonSize.SMALL, testTag = "chat_read_${a.id}")
+                if (a.source.isNotEmpty() && a.evidence.any { it.ref.startsWith("B") }) FotButton("Show the chart", onClick = onOpenChart, variant = FotButtonVariant.GHOST, size = FotButtonSize.SMALL)
+            }
+            if (open) a.evidence.forEach { e ->
+                Column(Modifier.fillMaxWidth().testTag("chat_evidence_line_${e.id}")) {
+                    Text("${e.id} · ${e.text}", style = type.caption, color = colors.textPrimary)
+                    Text(e.ref + if (e.share.isEmpty()) " · stays on this phone" else "", style = type.caption, color = colors.textMuted)
+                }
+            }
+        }
+    }
+}
+
+/** The state of a research as it is now, not as it was when the message was written. */
+@Composable
+private fun MissionProgress(controller: AutonomousController, id: String, onSection: (QuantDestination) -> Unit) {
+    val running = controller.missionRunning && controller.mission?.id == id
+    val m = controller.mission?.takeIf { it.id == id } ?: controller.missions.firstOrNull { it.id == id } ?: return
+    Column(Modifier.fillMaxWidth().testTag("chat_mission_$id"), verticalArrangement = Arrangement.spacedBy(FotTheme.tokens.space.space1)) {
+        FotBadge(if (m.state == MissionState.RUNNING && !running) "Interrupted" else m.state.label, if (m.state == MissionState.COMPLETE) FotTone.BULL else FotTone.INFO)
+        FotMeter(m.log.size / MissionStep.entries.size.toFloat())
+        if (!m.state.finished) m.nextStep?.let { FotKeyValueRow(if (running) "Now" else "Next", it.label, mono = false) }
+        if (m.message.isNotEmpty()) FotNotice(m.message, tone = FotTheme.tokens.colors.warning)
+        if (m.state == MissionState.COMPLETE) FotNotice(MissionReport.conclusion(m), tone = FotTheme.tokens.colors.info)
+        QuantActionRow {
+            if (running) FotButton("Pause", onClick = controller::pauseMission, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "chat_mission_pause")
+            FotButton("Open the research", onClick = { controller.showMission(id); onSection(QuantDestination.DISCOVERY) }, variant = FotButtonVariant.GHOST, size = FotButtonSize.SMALL, testTag = "chat_mission_open")
+        }
+    }
+}
+
+@Composable
+private fun AiOffer(chat: MasterAiChat, offer: MasterAiChat.Offer) {
+    val colors = FotTheme.tokens.colors
+    var shown by remember(offer) { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth().testTag("chat_offer"), verticalArrangement = Arrangement.spacedBy(FotTheme.tokens.space.space2)) {
+        FotKeyValueRow("Model", offer.price.model, mono = false)
+        FotKeyValueRow("Provider", offer.price.provider, mono = false)
+        FotKeyValueRow("At most", "USD ${offer.price.atMostUsd.toPlainString()}")
+        FotNotice("Your question and ${offer.evidenceLines} evidence lines go to OpenRouter and this provider. The evidence can hold price levels of the chart. The price is an estimate from the public price list.", tone = colors.warning)
+        QuantActionRow {
+            FotButton("Send once", onClick = chat::sendOffer, enabled = !chat.busy, size = FotButtonSize.SMALL, testTag = "chat_offer_send")
+            FotButton("Do not send", onClick = chat::dropOffer, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "chat_offer_drop")
+            FotFilterChip("Exact text", shown, { shown = !shown }, testTag = "chat_offer_text")
+        }
+        if (shown) SelectionContainer { Text(offer.price.exactText, style = FotTheme.tokens.type.caption, color = colors.textSecondary) }
+    }
+}
+
+/** Settings of the conversation: AI model, limit of the costs, research budget and speech. */
+@Composable
+internal fun MasterAiSettingsSection(chat: MasterAiChat) {
+    val colors = FotTheme.tokens.colors
+    val context = LocalContext.current.applicationContext
+    val s = chat.settings
+    var model by remember { mutableStateOf(s.model) }
+    var limit by remember { mutableStateOf(s.limitUsd) }
+    var reserved by remember { mutableStateOf("…") }
+    LaunchedEffect(context) { reserved = withContext(Dispatchers.IO) { qxBudgetLedger(context).total()?.toPlainString() ?: "cannot be read" } }
+    FotPanelSection(title = "Master AI", style = FotPanelStyle.CARD, testTag = "master_ai_settings", subtitle = "Answers from FOT need no model and no network. A model can explain the same evidence in its own words.") {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(FotTheme.tokens.space.space3)) {
+            FotTextField(model, { model = it.take(200) }, "Exact OpenRouter model", placeholder = "vendor/model", testTag = "master_ai_model")
+            FotTextField(limit, { limit = it.take(12) }, "Limit for all AI requests of this phone, in USD", testTag = "master_ai_limit",
+                errorText = if (limit.isBlank() || MasterAiSettings(limitUsd = limit.trim()).limit != null) null else "Write a number such as 2.50.")
+            FotKeyValueRow("Reserved until now", "USD $reserved")
+            FotButton("Save model and limit", onClick = { chat.changeSettings(s.with(model, limit)) }, enabled = model.trim() != s.model || limit.trim() != s.limitUsd, size = FotButtonSize.SMALL, testTag = "master_ai_save")
+            if (s.model.isNotBlank() && s.limit != null) QuantActionRow {
+                FotFilterChip("Send without asking each time", s.mayAnswerAtOnce, { chat.changeSettings(s.copy(answerAtOnce = !s.mayAnswerAtOnce)) }, testTag = "master_ai_at_once")
+            }
+            FotNotice(if (s.mayAnswerAtOnce) "You agreed: every question goes to ${s.model} with its evidence, until USD ${s.limitUsd} are reserved. A new model or limit ends this consent." else "Every AI answer waits for your consent and shows its price.", tone = if (s.mayAnswerAtOnce) colors.warning else colors.info)
+            if (s.mayAnswerAtOnce) Numbers("AI proposals of a research that you start in the conversation", listOf(0, 1, 2, 3), s.proposals, "master_ai_proposals") { chat.changeSettings(s.copy(proposals = it)) }
+            Numbers("Rules to test at most", listOf(1, 3, 6, 12), s.rules, "master_ai_rules") { chat.changeSettings(s.copy(rules = it)) }
+            Numbers("Minutes at most", listOf(15, 60, 240), s.minutes, "master_ai_minutes") { chat.changeSettings(s.copy(minutes = it)) }
+            Text("Voice and language", style = FotTheme.tokens.type.label, color = colors.textSecondary)
+            QuantActionRow { SPEECH_LANGUAGES.forEach { (tag, name) -> FotFilterChip(name, s.speechLanguage == tag, { chat.changeSettings(s.copy(speechLanguage = tag)) }, testTag = "master_ai_language_${tag.ifEmpty { "phone" }}") } }
+            QuantActionRow { FotFilterChip("Read answers aloud", s.readAloud, { chat.changeSettings(s.copy(readAloud = !s.readAloud)) }, testTag = "master_ai_read_aloud") }
+            Text("Speech is understood by the speech app of this phone, which can send the sound to its maker. That app decides which languages it knows; many know no Kurdish.", style = FotTheme.tokens.type.caption, color = colors.textMuted)
+        }
+    }
+}
+
+@Composable
+private fun Numbers(label: String, options: List<Int>, chosen: Int, tag: String, choose: (Int) -> Unit) {
+    Text(label, style = FotTheme.tokens.type.label, color = FotTheme.tokens.colors.textSecondary)
+    QuantActionRow { options.forEach { n -> FotFilterChip(n.toString(), n == chosen, { choose(n) }, testTag = "${tag}_$n") } }
+}

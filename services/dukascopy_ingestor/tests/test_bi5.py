@@ -37,6 +37,13 @@ class Bi5DecodeTest(unittest.TestCase):
         self.assertAlmostEqual(150.1, c.high)
         self.assertEqual(1700000000000, c.open_time_ms)
 
+    def test_candle_offsets_need_the_start_of_their_file(self):
+        raw = struct.pack(">IIIIIf", 0, 110000, 110050, 109990, 110100, 7.5) + struct.pack(">IIIIIf", 60, 110000, 110050, 109990, 110100, 7.5)
+        day = 1_706_659_200_000
+        self.assertEqual([day, day + 60_000], [c.open_time_ms for c in decode_candles(compress(raw), period_start_ms=day)])
+        with self.assertRaises(Bi5Error):
+            decode_candles(compress(raw))
+
     def test_candle_decode_accepts_standard_fx_bytes(self):
         self.assertEqual(24, CANDLE_STRUCT.size)
         raw = struct.pack(">IIIIIf", 1700000000, 110000, 110050, 109990, 110100, 7.5)

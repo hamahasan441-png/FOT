@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.fot.core.autonomous.data.DatasetFingerprint
+import com.fot.core.autonomous.execution.ExecutionCosts
 import com.fot.core.charts.drawing.EvidenceKind
 import com.fot.core.charts.drawing.EvidenceRef
 import com.fot.core.charts.drawing.EvidenceResolution
@@ -42,10 +43,20 @@ import com.fot.core.charts.template.TerminalSession
 import com.fot.core.charts.template.TerminalSessionStore
 import com.fot.core.charts.template.WorkspaceLayoutSettings
 import com.fot.core.fixtures.SyntheticFixtures
+import com.fot.core.marketdata.MarketConnectionState
+import com.fot.core.p23.marketdata.catalog.ChartDataset
+import com.fot.core.p23.marketdata.catalog.ChartDatasets
+import com.fot.core.p23.marketdata.live.BinanceSpotProvider
+import com.fot.core.p23.marketdata.live.LiveFeedSettings
+import com.fot.core.p23.marketdata.live.LiveFeedStore
+import com.fot.core.p23.marketdata.live.LiveSeriesId
+import com.fot.core.p23.marketdata.live.LiveSeriesState
 import com.fot.core.indicators.IndicatorInput
 import com.fot.core.indicators.IndicatorMetadata
 import com.fot.core.indicators.IndicatorRegistry
 import com.fot.core.indicators.IndicatorResult
+import com.fot.core.indicators.factor.FactorSyntaxException
+import com.fot.core.indicators.factor.FormulaIndicator
 import com.fot.core.intelligence.AiLayer
 import com.fot.core.intelligence.DeterministicIntelligenceEngine
 import com.fot.core.intelligence.IntelligenceRequest
@@ -56,7 +67,6 @@ import com.fot.core.marketdata.VolumeSemantics
 import com.fot.core.model.Instrument
 import com.fot.core.model.Timeframe
 import com.fot.core.strategy.backtest.BacktestReport
-import com.fot.core.strategy.backtest.CostModel
 import com.fot.core.strategy.builder.BuildResult
 import com.fot.core.strategy.builder.StrategyBuilder
 import com.fot.core.strategy.catalog.StrategyCatalog
@@ -97,13 +107,18 @@ data class BuilderDraft(
     val riskPercent: Double = 0.5,
 )
 
+private const val MAX_FORMULA_LABEL = 40
+
+/** A jump to a time shows at least this many earlier bars when the dataset has them. */
+private const val CONTEXT_BARS = 300
+
 /**
  * Shared state holder for the chart-first terminal (Focus + Workspace modes).
  *
- * It owns the single [ChartState] used by both modes and wires the P2.1 engines: synthetic
- * market-data pipeline, indicator registry, deterministic intelligence, SMC detectors, order-flow
+ * It owns the single [ChartState] used by both modes and wires the P2.1 engines: demo, live and imported
+ * candles, indicator registry, deterministic intelligence, SMC detectors, order-flow
  * capabilities, strategy builder/backtests, template repository, drawings and session persistence.
- * Production live data, live trading and real AI providers are NOT CONFIGURED in this phase.
+ * It places no orders.
  */
 class TerminalController(
     filesDir: File,
@@ -113,7 +128,28 @@ class TerminalController(
     private val nowMs: () -> Long = { SyntheticFixtures.AS_OF_EPOCH_MS },
     private val persist: Boolean = true,
     private val layoutStore: LayoutStore? = if (persist) LayoutStore.shared(LayoutStore.fileIn(filesDir)) else null,
+    /** The clock of the phone. Only live data uses it; the demo has its own fixed time. */
+    private val wallClockMs: () -> Long = { System.currentTimeMillis() },
 ) {
+    private val liveStore = LiveFeedStore(if (persist) File(filesDir, LiveFeedStore.FILE_NAME) else null)
+
+    /** The owner's live-data choices. The Quant OS controller changes them and runs the feed. */
+    var liveSettings: LiveFeedSettings by mutableStateOf(liveStore.load())
+        private set
+
+    /** Newest state of each live series by instrument and timeframe. Bars in it are finished. */
+    private var liveStates: Map<String, LiveSeriesState> by mutableStateOf(emptyMap())
+    private var liveClockOffsetMs = 0L
+
+    /** Imported datasets that are ready for a pane, by the instrument ID the pane uses for them. */
+    private var datasets: Map<String, ChartDataset> by mutableStateOf(emptyMap())
+
+    /** Every instrument a pane can show: the demo ones, the live ones the owner added, then the opened datasets. */
+    val instruments: List<Instrument> get() = SyntheticFixtures.instruments + liveSettings.instruments + datasets.values.map { it.instrument }
+
+    /** A dataset pane is known before its bars are read, also after a restart. */
+    private fun canShow(instrumentId: String) = ChartDatasets.datasetId(instrumentId) != null || instruments.any { it.id.value == instrumentId }
+
     val templateRepo: ChartTemplateRepository = ChartTemplateRepository(File(filesDir, "chart_templates.json"), nowMs)
     // V5 N05: the session lives in the layout store's `terminal` section; `terminal_session.json` is imported once.
     val sessionStore: TerminalSessionStore = terminalSessionStore(filesDir, layoutStore)
@@ -127,11 +163,10 @@ class TerminalController(
         private set
 
     private val loadedSession: TerminalSession? = sessionStore.loadSession()?.let { restored ->
-        val known = SyntheticFixtures.instruments.map { it.id.value }.toSet()
-        val missing = restored.state.panes.map { it.instrumentId }.filter { it !in known }.distinct()
+        val missing = restored.state.panes.map { it.instrumentId }.filterNot(::canShow).distinct()
         if (missing.isEmpty()) restored else {
             restoreWarning = "Saved instrument ${missing.joinToString()} is not available; ${initialInstrument.symbol} is shown instead."
-            restored.copy(state = restored.state.copy(panes = restored.state.panes.map { if (it.instrumentId in known) it else it.copy(instrumentId = initialInstrument.id.value) }))
+            restored.copy(state = restored.state.copy(panes = restored.state.panes.map { if (canShow(it.instrumentId)) it else it.copy(instrumentId = initialInstrument.id.value) }))
         }
     }?.let { it.copy(workspace = it.workspace?.let(::clampWorkspace)) }
     private val startTemplate: ChartTemplate = templateRepo.defaultTemplate()
@@ -153,13 +188,20 @@ class TerminalController(
     var tableMode: Boolean by mutableStateOf(false)
 
     // ---- Indicators ----
-    private val indicatorCache = HashMap<String, IndicatorResult?>()
+    private val indicatorCache = boundedCache<IndicatorResult?>(64)
 
     // ---- Data / analysis caches ----
     private val snapshotCache = HashMap<String, SeriesSnapshot>()
-    private val analysisCache = HashMap<String, MarketAnalysis>()
-    private val smcCache = HashMap<String, List<SmcEvidence>>()
-    private val orderFlowCache = HashMap<String, OrderFlowSnapshot>()
+    private val analysisCache = boundedCache<MarketAnalysis>(32)
+    private val smcCache = boundedCache<List<SmcEvidence>>(32)
+    private val orderFlowCache = boundedCache<OrderFlowSnapshot>(32)
+
+    /** A live series gets a new key with every bar, so the oldest entries have to go. */
+    private fun <V> boundedCache(max: Int): MutableMap<String, V> = java.util.Collections.synchronizedMap(
+        object : LinkedHashMap<String, V>() {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, V>) = size > max
+        },
+    )
 
     // ---- Viewports ----
     private val viewports = HashMap<String, ChartViewport>()
@@ -222,7 +264,7 @@ class TerminalController(
      */
     private fun layoutParticipant() = object : LayoutParticipant {
         override val owner = TERMINAL_LAYOUT_OWNER
-        override val group = FotNavGroup.TRADE.name
+        override val group = FotNavGroup.CHART.layoutKey
         override fun capture(): Map<String, String> = mapOf(TERMINAL_SESSION_KEY to sessionStore.encode(currentSession()))
         override fun apply(values: Map<String, String>) {
             val text = values[TERMINAL_SESSION_KEY] ?: return
@@ -323,7 +365,7 @@ class TerminalController(
     // ------------------------------------------------------------------ viewports / crosshair
 
     private fun viewportKey(paneIndex: Int, pane: ChartPaneState, total: Int): String =
-        "$paneIndex|${pane.instrumentId}|${pane.timeframeLabel}|${state.replayIndex}|$total"
+        "$paneIndex|${pane.instrumentId}|${pane.timeframeLabel}|${state.replayAsOfMs}|$total"
 
     fun viewportFor(paneIndex: Int, pane: ChartPaneState, total: Int): ChartViewport {
         viewportRevision
@@ -410,58 +452,231 @@ class TerminalController(
 
     // ------------------------------------------------------------------ replay
 
+    /** The last bar of the active pane that a replay shows, -1 when none had ended by then, null without a replay. */
+    val replayIndex: Int?
+        get() = state.replayAsOfMs?.let { asOf -> state.activePane().let { ChartInteraction.endedBy(allCandles(it), barMs(it), asOf) - 1 } }
+
+    /**
+     * Shows an imported dataset around a time, or its newest bars for null. The chart holds only a part of a long
+     * dataset. Wired by the research workspace, which reads the file.
+     */
+    var datasetPart: ((datasetId: String, asOfMs: Long?) -> Unit)? = null
+
     fun replayLabel(): String {
-        val pane = state.activePane()
-        val total = allCandles(pane).size
-        val r = state.replayIndex
-        return if (r == null) "LATEST BAR (SYNTHETIC DEMO) · $total bars" else "REPLAY ${r + 1}/$total · future bars hidden"
+        val total = allCandles(state.activePane()).size
+        val shown = replayIndex ?: return "LATEST BAR · $total bars"
+        return "REPLAY ${shown + 1}/$total · ${MarketDataService.formatUtc(state.replayAsOfMs!!)} · future bars hidden"
+    }
+
+    private fun replayTo(asOfMs: Long?) {
+        state = state.copy(replayAsOfMs = asOfMs, crosshairIndex = null, crosshairPaneIndex = null)
+        independentCrosshair = null
+        viewportRevision++
+        persistSession()
     }
 
     fun toggleReplay() {
-        val total = allCandles(state.activePane()).size
-        if (state.replayIndex != null) {
-            state = state.copy(replayIndex = null, crosshairIndex = null, crosshairPaneIndex = null)
+        val pane = state.activePane()
+        if (state.replayAsOfMs != null) {
+            replayTo(null)
+            // A jump to a time put an older part of the dataset on the chart.
+            val dataset = datasetFor(pane)
+            if (dataset?.untilMs != null && researchRunOn(pane) == null) datasetPart?.invoke(dataset.datasetId, null)
         } else {
-            state = state.copy(replayIndex = (total - 1 - 25).coerceAtLeast(0), crosshairIndex = null, crosshairPaneIndex = null)
+            val bars = allCandles(pane)
+            if (bars.isNotEmpty()) replayTo(bars[(bars.size - 1 - 25).coerceAtLeast(0)].openTimeEpochMs + barMs(pane))
         }
-        independentCrosshair = null
-        viewportRevision++
-        persistSession()
     }
 
     fun stepReplay(delta: Int) {
-        val total = allCandles(state.activePane()).size
-        val next = ChartInteraction.stepReplay(total, state.replayIndex, delta)
-        state = state.copy(replayIndex = next, crosshairIndex = null, crosshairPaneIndex = null)
-        independentCrosshair = null
-        viewportRevision++
-        persistSession()
+        val pane = state.activePane()
+        val bars = allCandles(pane)
+        replayTo(ChartInteraction.stepReplay(bars.size, replayIndex, delta)?.let { bars[it].openTimeEpochMs + barMs(pane) })
+        followRunTrade()
     }
 
     fun exitReplay() {
-        if (state.replayIndex == null) return
-        state = state.copy(replayIndex = null, crosshairIndex = null, crosshairPaneIndex = null)
-        independentCrosshair = null
-        viewportRevision++
-        persistSession()
+        if (state.replayAsOfMs != null) replayTo(null)
+    }
+
+    /**
+     * Goes back to [text], a UTC time such as 2026-05-01 12:30. The panes then show what had ended by that time.
+     * Returns why this is not possible, or null.
+     */
+    fun replayAt(text: String): String? {
+        val time = MarketDataService.parseUtc(text) ?: return "Write a time in UTC, for example 2026-05-01 or 2026-05-01 12:30."
+        val pane = state.activePane()
+        val bars = allCandles(pane)
+        if (bars.isEmpty()) return "This chart has no candles yet."
+        val ended = ChartInteraction.endedBy(bars, barMs(pane), time)
+        val dataset = datasetFor(pane)
+        val first = dataset?.firstMs ?: bars.first().openTimeEpochMs
+        val last = dataset?.lastMs ?: bars.last().openTimeEpochMs
+        if (time < first + barMs(pane)) return "The first candle here ended at ${MarketDataService.formatUtc(first + barMs(pane))}."
+        if (time >= last + barMs(pane)) return "The last candle here ended at ${MarketDataService.formatUtc(last + barMs(pane))}. Choose an earlier time."
+        // Enough bars before the time for the indicators, and at least one after it.
+        val part = datasetPart
+        if (dataset != null && part != null && (ended == bars.size || (ended < CONTEXT_BARS && bars.first().openTimeEpochMs > first))) part(dataset.datasetId, time)
+        else replayTo(time)
+        return null
     }
 
     // ------------------------------------------------------------------ market data
 
     fun instrumentFor(pane: ChartPaneState): Instrument =
-        SyntheticFixtures.instruments.firstOrNull { it.id.value == pane.instrumentId } ?: SyntheticFixtures.defaultInstrument
+        instruments.firstOrNull { it.id.value == pane.instrumentId }
+            ?: if (ChartDatasets.datasetId(pane.instrumentId) != null) ChartDatasets.placeholder(pane.instrumentId) else SyntheticFixtures.defaultInstrument
 
     fun snapshotFor(pane: ChartPaneState): SeriesSnapshot {
         val key = "${pane.instrumentId}|${pane.timeframeLabel}"
-        return snapshotCache.getOrPut(key) { marketData.loadDemoSeries(instrumentFor(pane), pane.timeframe(), count = 240) }
+        if (isDataset(pane)) return datasets[pane.instrumentId]?.at(pane.timeframe()) ?: ChartDatasets.emptySnapshot(pane.instrumentId, pane.timeframe())
+        val instrument = instrumentFor(pane)
+        // A live pane without data stays empty. It never shows demo bars instead.
+        if (!instrument.demoOnly) return liveStates[key]?.snapshot ?: emptyLiveSnapshot(instrument, pane)
+        return snapshotCache.getOrPut(key) { marketData.loadDemoSeries(instrument, pane.timeframe(), count = 240) }
+    }
+
+    // ------------------------------------------------------------------ live data
+
+    fun isLive(pane: ChartPaneState = state.activePane()): Boolean = !isDataset(pane) && !instrumentFor(pane).demoOnly
+
+    fun liveStateFor(pane: ChartPaneState): LiveSeriesState? = liveStates["${pane.instrumentId}|${pane.timeframeLabel}"]
+
+    /** True while the watchlist is on the screen. The feed then also follows one hour candles of every live symbol. */
+    var watchlistShown: Boolean by mutableStateOf(false)
+
+    /** The live series of the active pane, or null when it shows a past, a dataset or demo bars, or live data is off. */
+    fun liveOnChart(): LiveSeriesId? = state.activePane().takeIf { liveSettings.active && state.replayAsOfMs == null && isLive(it) }?.let { LiveSeriesId(instrumentFor(it), it.timeframe()) }
+
+    /** The live series the visible panes and the watchlist need; empty while live data is off. */
+    fun liveWanted(): Set<LiveSeriesId> = if (!liveSettings.active) emptySet() else buildSet {
+        state.panes.filter(::isLive).forEach { add(LiveSeriesId(instrumentFor(it), it.timeframe())) }
+        if (watchlistShown) liveSettings.instruments.forEach { add(LiveSeriesId(it, Timeframe.H1)) }
+    }
+
+    /** A live symbol in the watchlist. [price] is the newest one, [dayChangePct] compares it with 24 hours before the last finished hour. */
+    class WatchedPrice(val price: Double?, val dayChangePct: Double?, val status: String, val live: Boolean, val problem: String?)
+
+    /** Null when nothing is known about [instrument] yet. */
+    fun watchedPrice(instrument: Instrument): WatchedPrice? {
+        val series = liveStates.filterKeys { it.substringBefore('|') == instrument.id.value }.values
+        val newest = series.minByOrNull { it.id.timeframe.minutes } ?: return null
+        // A price from after the replay time would show the future.
+        if (state.replayAsOfMs != null) return WatchedPrice(null, null, "REPLAY", false, null)
+        val price = newest.lastPrice ?: newest.snapshot.candles.lastOrNull()?.close
+        val hours = series.firstOrNull { it.id.timeframe == Timeframe.H1 }?.snapshot?.candles.orEmpty()
+        val dayAgo = hours.lastOrNull()?.let { last -> hours.firstOrNull { it.openTimeEpochMs == last.openTimeEpochMs - 23 * 3_600_000L } }
+        val change = if (price != null && dayAgo != null) (price / dayAgo.open - 1) * 100 else null
+        return WatchedPrice(price, change, newest.snapshot.statusBadge, newest.snapshot.isLive, newest.problem)
+    }
+
+    /** Stores the owner's choices. A pane that shows a removed instrument returns to the default one. */
+    fun updateLiveSettings(next: LiveFeedSettings): Boolean {
+        if (!liveStore.save(next)) return false
+        liveSettings = next
+        val known = next.instruments.map { it.id.value }.toSet()
+        leavePanes { !canShow(it.instrumentId) }
+        liveStates = liveStates.filterKeys { it.substringBefore('|') in known }
+        return true
+    }
+
+    /** Panes that match return to the default demo instrument. */
+    private fun leavePanes(match: (ChartPaneState) -> Boolean) {
+        if (state.panes.none(match)) return
+        state = state.copy(panes = state.panes.map { if (match(it)) it.copy(instrumentId = SyntheticFixtures.defaultInstrument.id.value) else it }, replayAsOfMs = null)
+        independentCrosshair = null
+        viewportRevision++
+        persistSession()
+    }
+
+    // ------------------------------------------------------------------ imported datasets
+
+    /** Name of the instrument in texts and research series. The ID of a dataset pane is not a name. */
+    fun symbolOf(pane: ChartPaneState): String = if (isDataset(pane)) instrumentFor(pane).symbol else pane.instrumentId
+
+    fun isDataset(pane: ChartPaneState = state.activePane()): Boolean = ChartDatasets.datasetId(pane.instrumentId) != null
+
+    fun datasetFor(pane: ChartPaneState = state.activePane()): ChartDataset? = datasets[pane.instrumentId]
+
+    /** Datasets the panes show, read or not. */
+    fun datasetsWanted(): Set<String> = state.panes.mapNotNullTo(LinkedHashSet()) { ChartDatasets.datasetId(it.instrumentId) }
+
+    fun openedDatasets(): List<ChartDataset> = datasets.values.toList()
+
+    /** Gives the panes the bars of [dataset]; with [open] the active pane changes to it. Bars of datasets that no pane shows are let go. */
+    fun publishDataset(dataset: ChartDataset, open: Boolean) {
+        val id = dataset.instrument.id.value
+        datasets = datasets + (id to dataset)
+        // A replay goes on when the new bars reach past its time.
+        val asOf = state.replayAsOfMs
+        val pane = state.activePane()
+        if (open || (asOf != null && pane.instrumentId == id && ChartInteraction.endedBy(allCandles(pane), barMs(pane), asOf) !in 1 until allCandles(pane).size)) exitReplay()
+        if (open) updateActivePane(instrumentId = id, timeframeLabel = dataset.series.timeframe.label)
+        datasets = datasets.filterKeys { key -> state.panes.any { it.instrumentId == key } }
+    }
+
+    /** The dataset cannot be shown any more. */
+    fun dropDataset(datasetId: String) {
+        val id = ChartDatasets.instrumentId(datasetId)
+        datasets = datasets - id
+        leavePanes { it.instrumentId == id }
+    }
+
+    /** Takes new states from the live feed; [clockOffsetMs] is exchange time minus phone time. */
+    fun publishLive(states: List<LiveSeriesState>, clockOffsetMs: Long?) {
+        clockOffsetMs?.let { liveClockOffsetMs = it }
+        val known = liveSettings.instruments.map { it.id }.toSet()
+        val next = LinkedHashMap(liveStates)
+        for (s in states) {
+            if (s.id.instrument.id !in known) continue
+            val key = "${s.id.instrument.id.value}|${s.id.timeframe.label}"
+            val held = next[key]?.snapshot?.candles?.firstOrNull()?.openTimeEpochMs
+            // A series that started again begins later. During a replay the pane keeps the candles it has.
+            if (state.replayAsOfMs != null && held != null && s.snapshot.candles.firstOrNull()?.openTimeEpochMs != held) continue
+            next[key] = s
+        }
+        liveStates = next
+    }
+
+    /** Exchange time while the active pane is live, the clock of the phone for a dataset, else the fixed time of the demo. */
+    fun marketNowMs(): Long = when {
+        isLive() -> wallClockMs() + liveClockOffsetMs
+        isDataset() -> wallClockMs()
+        else -> nowMs()
+    }
+
+    /** What the chart may call its data. A replay is never live. */
+    fun feedBadge(pane: ChartPaneState): String {
+        val snapshot = snapshotFor(pane)
+        return when {
+            state.replayAsOfMs == null || snapshot.isSynthetic -> snapshot.statusBadge
+            isDataset(pane) -> "REPLAY OF IMPORTED HISTORY"
+            else -> "REPLAY OF REAL DATA"
+        }
+    }
+
+    private fun emptyLiveSnapshot(instrument: Instrument, pane: ChartPaneState): SeriesSnapshot {
+        val connection = if (liveSettings.active) MarketConnectionState.CONNECTING else MarketConnectionState.DISCONNECTED
+        return SeriesSnapshot(
+            feedIdentity = BinanceSpotProvider.IDENTITY,
+            instrumentId = instrument.id,
+            timeframe = pane.timeframe(),
+            candles = emptyList(),
+            quote = null,
+            quality = null,
+            connectionState = connection,
+            liveStatusLabel = connection.label,
+            sourceLabel = if (liveSettings.active) "${instrument.displayName}: waiting for the first bars" else "${instrument.displayName}: live data is switched off",
+            asOfLabel = "No data",
+            isSynthetic = false,
+            volumeSemantics = VolumeSemantics.CENTRALIZED_EXCHANGE,
+        )
     }
 
     fun allCandles(pane: ChartPaneState): List<com.fot.core.model.Candle> = snapshotFor(pane).candles
 
     fun candlesFor(paneIndex: Int, pane: ChartPaneState = state.panes.getOrElse(paneIndex) { state.activePane() }): List<com.fot.core.model.Candle> {
-        val all = allCandles(pane)
-        val replay = state.replayIndex
-        return if (replay == null) all else ChartInteraction.asOfWindow(all, replay)
+        return ChartInteraction.asOfWindow(allCandles(pane), barMs(pane), state.replayAsOfMs)
     }
 
     // ------------------------------------------------------------------ V5 C03 research and trading overlays
@@ -485,7 +700,7 @@ class TerminalController(
     var lodNotice: String? by mutableStateOf(null)
 
     private val lodCache = LodCache()
-    private val fingerprintCache = HashMap<String, String>()
+    private val fingerprintCache = boundedCache<String>(256)
     private val htfCache = HashMap<String, List<HtfBar>>()
 
     fun backtestTradeOverlays(pane: ChartPaneState): List<TradeOverlay> =
@@ -495,11 +710,79 @@ class TerminalController(
     fun paperOverlay(pane: ChartPaneState): PaperChartOverlay? =
         runCatching { paperOverlaySource(pane.instrumentId, pane.timeframeLabel) }.getOrNull()
 
-    /** Every trade overlay shown on [pane]: backtest trades, then paper trades. */
+    /** Every trade overlay shown on [pane]: a research run, backtest trades, then paper trades. A replay hides what comes later. */
     fun tradeOverlays(pane: ChartPaneState): List<TradeOverlay> {
         val paper = paperOverlay(pane)
-        return backtestTradeOverlays(pane) + paper?.closedTrades.orEmpty() + listOfNotNull(paper?.openTrade)
+        val run = researchRunOn(pane)
+        val others = backtestTradeOverlays(pane) + paper?.closedTrades.orEmpty() + listOfNotNull(paper?.openTrade)
+        if (state.replayAsOfMs == null) return run?.trades.orEmpty() + others
+        val last = candlesFor(state.panes.indexOf(pane).coerceAtLeast(0), pane).lastOrNull()?.openTimeEpochMs ?: return emptyList()
+        // The last bar of the pane is complete, and it can hold several bars of the run.
+        val runBar = run?.let { last + barMs(pane) - it.barMs } ?: last
+        return run?.trades.orEmpty().mapNotNull { it.asOf(runBar) } + others.mapNotNull { it.asOf(last) }
     }
+
+    // ------------------------------------------------------------------ a research run on the chart
+
+    private var run: ResearchRunView? by mutableStateOf(null)
+
+    /** The research run whose bars [pane] shows, or null. */
+    fun researchRunOn(pane: ChartPaneState = state.activePane()): ResearchRunView? =
+        run?.takeIf { it.run.datasetId == ChartDatasets.datasetId(pane.instrumentId) && datasetFor(pane)?.untilMs == it.window.toMs }
+
+    /** Shows the trades of one test window. The bars until the end of the window must be on the chart. */
+    fun showResearchRun(view: ResearchRunView) {
+        run = view
+        selectedTradeId = null
+        if (!isLayerVisible(ChartLayers.STRATEGY_SIGNALS)) toggleLayer(ChartLayers.STRATEGY_SIGNALS)
+        if (view.trades.isEmpty()) lookAt(view.window.fromMs) else selectRunTrade(1)
+    }
+
+    fun closeResearchRun() {
+        val closed = run ?: return
+        run = null
+        selectedTradeId = null
+        exitReplay()
+        closed.close()
+    }
+
+    /** Goes [step] trades on. During a replay the chart stops at the bar before the entry, so the trade is still unknown. */
+    fun selectRunTrade(step: Int) {
+        val view = researchRunOn() ?: return
+        if (view.trades.isEmpty()) return
+        val now = view.trades.indexOfFirst { it.tradeId == selectedTradeId }
+        val next = (if (now >= 0) now + step else if (step >= 0) 0 else view.trades.lastIndex).coerceIn(view.trades.indices)
+        selectedTradeId = view.trades[next].tradeId
+        val entry = view.trades[next].entry.timeMs
+        if (state.replayAsOfMs != null) replayUntil(entry) else lookAt(entry)
+    }
+
+    /** Selects the trade that a replay has just reached. */
+    private fun followRunTrade() {
+        val view = researchRunOn() ?: return
+        val known = tradeOverlays(state.activePane()).mapTo(HashSet()) { it.tradeId }
+        val reached = view.trades.indexOfLast { it.tradeId in known }
+        if (reached > view.trades.indexOfFirst { it.tradeId == selectedTradeId }) selectedTradeId = view.trades[reached].tradeId
+    }
+
+    /** Hides every bar that had not ended at [timeMs]. */
+    fun replayUntil(timeMs: Long) {
+        if (allCandles(state.activePane()).isNotEmpty()) replayTo(timeMs)
+    }
+
+    /** Moves the active pane so that the bar at [timeMs] is in the middle. */
+    private fun lookAt(timeMs: Long) {
+        val index = state.activePaneIndex
+        val pane = state.activePane()
+        val bars = candlesFor(index, pane)
+        if (bars.isEmpty()) return
+        val now = viewportFor(index, pane, bars.size)
+        viewports[viewportKey(index, pane, bars.size)] = now.copy(firstVisibleIndex = (barAt(bars, timeMs) - now.visibleCount / 2).coerceIn(0, (bars.size - now.visibleCount).coerceAtLeast(0)))
+        viewportRevision++
+    }
+
+    private fun barAt(bars: List<com.fot.core.model.Candle>, timeMs: Long): Int =
+        bars.binarySearchBy(timeMs) { it.openTimeEpochMs }.let { if (it >= 0) it else (-it - 2).coerceAtLeast(0) }
 
     fun selectTrade(tradeId: String?) {
         selectedTradeId = tradeId
@@ -581,7 +864,7 @@ class TerminalController(
         evidenceOpen = null
     }
 
-    /** Higher-timeframe bars for [candles] (already as-of the replay index), point-in-time correct. */
+    /** Higher-timeframe bars for [candles] (already as-of the replay time), point-in-time correct. */
     fun htfBars(pane: ChartPaneState, candles: List<com.fot.core.model.Candle>): List<HtfBar> {
         val baseMinutes = pane.timeframe().minutes
         val htf = HigherTimeframe.defaultFor(baseMinutes) ?: return emptyList()
@@ -597,7 +880,7 @@ class TerminalController(
 
     /** The level-of-detail pyramid for [pane]'s full series, keyed by its dataset fingerprint. */
     fun lodFor(pane: ChartPaneState, series: List<com.fot.core.model.Candle> = candlesFor(state.panes.indexOf(pane).coerceAtLeast(0), pane)): LodBuildResult {
-        // Built over the displayed series (as-of the replay index), so no bucket ever holds a future bar.
+        // Built over the displayed series (as-of the replay time), so no bucket ever holds a future bar.
         val all = series
         val fpKey = "lod|${datasetIdFor(pane)}|${all.size}|${all.firstOrNull()?.openTimeEpochMs}|${all.lastOrNull()?.openTimeEpochMs}"
         val fingerprint = fingerprintCache.getOrPut(fpKey) { DatasetFingerprint.v2(all, pane.timeframe().minutes) }
@@ -610,11 +893,16 @@ class TerminalController(
 
     fun indicatorMetadata(id: String): IndicatorMetadata? = IndicatorRegistry.get(id)?.metadata
 
+    /** Like [indicatorMetadata], also for a line that shows a formula. */
+    fun metadataOf(config: IndicatorDisplayConfig): IndicatorMetadata? = config.indicator()?.metadata
+
+    private fun hasTradedVolume(pane: ChartPaneState) = snapshotFor(pane).volumeSemantics == VolumeSemantics.CENTRALIZED_EXCHANGE
+
     fun indicatorResult(pane: ChartPaneState, config: IndicatorDisplayConfig): IndicatorResult? {
         val candles = allCandles(pane)
-        val key = "${pane.instrumentId}|${pane.timeframeLabel}|${candles.size}|${config.indicatorId}|${config.params}"
+        val key = "${pane.instrumentId}|${pane.timeframeLabel}|${candles.size}|${candles.lastOrNull()?.openTimeEpochMs}|${config.indicatorId}|${config.params}"
         return indicatorCache.getOrPut(key) {
-            runCatching { IndicatorRegistry.compute(config.indicatorId, IndicatorInput(candles, config.params)) }.getOrNull()
+            runCatching { config.indicator(hasTradedVolume(pane))?.calculate(IndicatorInput(candles, config.params)) }.getOrNull()
         }
     }
 
@@ -635,6 +923,16 @@ class TerminalController(
         updatePaneIndicators(pane.indicators + cfg)
     }
 
+    /** Draws [text] under the active pane. Returns why that is not possible, or null. */
+    fun addFormula(text: String): String? {
+        val meta = try { FormulaIndicator.of(text).metadata } catch (e: FactorSyntaxException) { return e.message ?: "The formula is not valid." }
+        val pane = state.activePane()
+        if (pane.indicators.any { it.indicatorId == meta.id }) { setIndicatorVisible(meta.id, true); return null }
+        updatePaneIndicators(pane.indicators + IndicatorDisplayConfig(indicatorId = meta.id, label = meta.name.let { if (it.length > MAX_FORMULA_LABEL) it.take(MAX_FORMULA_LABEL) + "…" else it },
+            params = meta.params.associate { it.key to it.defaultValue }, displayOptions = mapOf(FormulaIndicator.OPTION to meta.name)))
+        return null
+    }
+
     fun removeIndicator(indicatorId: String) {
         updatePaneIndicators(state.activePane().indicators.filterNot { it.indicatorId == indicatorId })
     }
@@ -648,7 +946,7 @@ class TerminalController(
     }
 
     fun updateIndicatorParam(indicatorId: String, key: String, value: Double) {
-        val meta = indicatorMetadata(indicatorId) ?: return
+        val meta = state.activePane().indicators.firstOrNull { it.indicatorId == indicatorId }?.let(::metadataOf) ?: return
         val spec = meta.params.firstOrNull { it.key == key } ?: return
         val clamped = value.coerceIn(spec.min, spec.max).let { if (spec.integerOnly) kotlin.math.round(it) else it }
         updatePaneIndicators(
@@ -683,7 +981,7 @@ class TerminalController(
                     timeframeMinutes = pane.timeframe().minutes,
                     feedId = snapshot.feedIdentity.feedId,
                     feedSourceLabel = snapshot.sourceLabel,
-                    isSyntheticInput = true,
+                    isSyntheticInput = snapshot.isSynthetic,
                     generatedAtEpochMs = (candles.lastOrNull()?.openTimeEpochMs ?: nowMs()) + pane.timeframe().minutes * 60_000L,
                 ),
             )
@@ -707,7 +1005,9 @@ class TerminalController(
     fun volumeSemanticsLabel(pane: ChartPaneState = state.activePane()): String = when (snapshotFor(pane).volumeSemantics) {
         VolumeSemantics.SYNTHETIC_FIXTURE -> "Synthetic fixture volume (not real market volume)"
         VolumeSemantics.BROKER_TICK -> "Broker tick volume (not centralized exchange volume)"
+        VolumeSemantics.QUOTED -> "Quoted volume (offered, not traded)"
         VolumeSemantics.CENTRALIZED_EXCHANGE -> "Centralized exchange volume"
+        VolumeSemantics.UNKNOWN -> "Volume of unknown meaning"
         VolumeSemantics.UNSUPPORTED -> "Volume not supported by this feed"
     }
 
@@ -857,7 +1157,7 @@ class TerminalController(
 
     fun applyTemplate(template: ChartTemplate) {
         val applied = ChartTemplateDefaults.apply(template, state)
-        state = if (state.replayIndex != null) applied else applied.copy(replayIndex = null)
+        state = applied
         workspace = template.workspace
         layers = template.layers
         visual = template.visual
@@ -888,7 +1188,7 @@ class TerminalController(
             layers = layers,
             workspace = workspace.copy(mode = state.mode),
             visual = visual,
-            nowMs = nowMs(),
+            nowMs = marketNowMs(),
         )
         val outcome = templateRepo.save(captured.copy(isBuiltIn = false), allowBuiltInEdit = false)
         if (outcome is TemplateOutcome.Ok) templatesRevision++
@@ -907,6 +1207,10 @@ class TerminalController(
         if (strategyById(id) != null) selectedStrategyId = id
     }
 
+    /** A live instrument pays the fee and the price step of its exchange, a dataset the costs of its market, a demo instrument a fixed amount. */
+    private fun simulationCosts(pane: ChartPaneState): ExecutionCosts = datasetFor(pane)?.costs
+        ?: if (isLive(pane)) BinanceSpotProvider.assumedCosts(instrumentFor(pane)) else ExecutionCosts(commissionPerTrade = 5.0, slippagePct = 0.02)
+
     fun runBacktest(strategyId: String = selectedStrategyId) {
         val strategy = strategyById(strategyId) ?: return
         selectedStrategyId = strategy.id
@@ -918,7 +1222,7 @@ class TerminalController(
                 strategy = strategy,
                 candles = candles,
                 initialEquity = 100_000.0,
-                costModel = CostModel(commissionPerTrade = 5.0, slippagePct = 0.02),
+                costs = simulationCosts(pane),
                 timeframe = pane.timeframe(),
                 warmUpBars = 50,
                 symbol = pane.instrumentId,
@@ -940,7 +1244,7 @@ class TerminalController(
                 variants = listOf("base" to strategy),
                 candles = candles,
                 initialEquity = 100_000.0,
-                costModel = CostModel(commissionPerTrade = 5.0, slippagePct = 0.02),
+                costs = simulationCosts(pane),
                 inSampleBars = 90,
                 outOfSampleBars = 45,
                 warmUpBars = 50,

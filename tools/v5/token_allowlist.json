@@ -1,13 +1,6 @@
 {
   "version": 1,
   "files": {
-    "core/designsystem/src/main/java/com/fot/core/designsystem/chart/CandlePreview.kt": {
-      "sp": 0,
-      "dp": 11,
-      "color": 0,
-      "screenWidthDp": 0,
-      "systemFont": 0
-    },
     "core/designsystem/src/main/java/com/fot/core/designsystem/components/Badges.kt": {
       "sp": 0,
       "dp": 7,
@@ -17,7 +10,7 @@
     },
     "core/designsystem/src/main/java/com/fot/core/designsystem/components/DataDisplay.kt": {
       "sp": 0,
-      "dp": 21,
+      "dp": 13,
       "color": 0,
       "screenWidthDp": 0,
       "systemFont": 0
@@ -38,14 +31,14 @@
     },
     "core/designsystem/src/main/java/com/fot/core/designsystem/components/Navigation.kt": {
       "sp": 0,
-      "dp": 19,
+      "dp": 6,
       "color": 0,
       "screenWidthDp": 0,
       "systemFont": 0
     },
     "core/designsystem/src/main/java/com/fot/core/designsystem/components/Selectors.kt": {
       "sp": 0,
-      "dp": 27,
+      "dp": 16,
       "color": 0,
       "screenWidthDp": 0,
       "systemFont": 0
@@ -127,13 +120,6 @@
       "screenWidthDp": 0,
       "systemFont": 0
     },
-    "feature/autonomous/src/main/java/com/fot/feature/autonomous/QuantOsScreen.kt": {
-      "sp": 0,
-      "dp": 13,
-      "color": 0,
-      "screenWidthDp": 0,
-      "systemFont": 0
-    },
     "feature/autonomous/src/main/java/com/fot/feature/autonomous/QuantScreens.kt": {
       "sp": 0,
       "dp": 14,
@@ -150,84 +136,7 @@
     },
     "feature/autonomous/src/main/java/com/fot/feature/autonomous/V4QuantScreens.kt": {
       "sp": 0,
-      "dp": 14,
-      "color": 0,
-      "screenWidthDp": 0,
-      "systemFont": 0
-    },
-    "feature/dashboard/src/main/java/com/fot/feature/dashboard/DashboardScreen.kt": {
-      "sp": 0,
-      "dp": 3,
-      "color": 0,
-      "screenWidthDp": 0,
-      "systemFont": 0
-    },
-    "feature/intelligence/src/main/java/com/fot/feature/intelligence/AiAndStrategyScreens.kt": {
-      "sp": 0,
-      "dp": 12,
-      "color": 0,
-      "screenWidthDp": 0,
-      "systemFont": 0
-    },
-    "feature/intelligence/src/main/java/com/fot/feature/intelligence/RiskLearningReplayScreens.kt": {
-      "sp": 0,
-      "dp": 18,
-      "color": 0,
-      "screenWidthDp": 0,
-      "systemFont": 0
-    },
-    "feature/intelligence/src/main/java/com/fot/feature/intelligence/SignalScreens.kt": {
-      "sp": 0,
-      "dp": 3,
-      "color": 0,
-      "screenWidthDp": 0,
-      "systemFont": 0
-    },
-    "feature/marketwatch/src/main/java/com/fot/feature/marketwatch/MarketWatchScreen.kt": {
-      "sp": 0,
-      "dp": 7,
-      "color": 0,
-      "screenWidthDp": 0,
-      "systemFont": 0
-    },
-    "feature/research/src/main/java/com/fot/feature/research/ResearchScreens.kt": {
-      "sp": 0,
-      "dp": 2,
-      "color": 0,
-      "screenWidthDp": 0,
-      "systemFont": 0
-    },
-    "feature/settings/src/main/java/com/fot/feature/settings/ProviderScreens.kt": {
-      "sp": 0,
-      "dp": 7,
-      "color": 0,
-      "screenWidthDp": 0,
-      "systemFont": 0
-    },
-    "feature/settings/src/main/java/com/fot/feature/settings/SettingsAndMoreScreens.kt": {
-      "sp": 0,
-      "dp": 14,
-      "color": 0,
-      "screenWidthDp": 0,
-      "systemFont": 0
-    },
-    "feature/virtual/src/main/java/com/fot/feature/virtual/VirtualScreens.kt": {
-      "sp": 0,
-      "dp": 6,
-      "color": 0,
-      "screenWidthDp": 0,
-      "systemFont": 0
-    },
-    "feature/workspace/src/main/java/com/fot/feature/workspace/ChartScreen.kt": {
-      "sp": 0,
-      "dp": 7,
-      "color": 0,
-      "screenWidthDp": 0,
-      "systemFont": 0
-    },
-    "feature/workspace/src/main/java/com/fot/feature/workspace/WorkspaceScreen.kt": {
-      "sp": 0,
-      "dp": 23,
+      "dp": 13,
       "color": 0,
       "screenWidthDp": 0,
       "systemFont": 0
@@ -269,7 +178,7 @@
     },
     "feature/workspace/src/main/java/com/fot/feature/workspace/terminal/TerminalPanels.kt": {
       "sp": 0,
-      "dp": 26,
+      "dp": 24,
       "color": 0,
       "screenWidthDp": 0,
       "systemFont": 0

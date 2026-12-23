@@ -1,5 +1,6 @@
 package com.fot.core.strategy.smc
 
+import com.fot.core.common.format.PriceFormatter
 import com.fot.core.model.Candle
 import com.fot.core.model.Direction
 import java.util.Locale
@@ -909,5 +910,5 @@ object SmcDetector {
         else -> "not established"
     }
 
-    private fun fmt(value: Double): String = String.format(Locale.US, "%.5f", value)
+    private fun fmt(value: Double): String = PriceFormatter.text(value)
 }

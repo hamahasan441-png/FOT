@@ -9,49 +9,43 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class FotShellTest {
+    /** Phase 11: exactly four main destinations, the same on every width. */
     @Test
-    fun phoneBarHasFiveSlotsAndTheRailHasTheSixGroupsPlusMore() {
-        assertEquals(listOf("home", "trade", "intelligence", "research", "more"), FotNavGroups.bottom.map { it.key })
-        assertEquals(5, FotNavGroups.bottom.size)
-        val railGroups = FotNavGroups.rail.mapNotNull { it.group }.toSet()
-        assertEquals(DestinationGroup.entries.toSet() - DestinationGroup.SYSTEM, railGroups)
-        assertEquals(FotNavGroup.MORE, FotNavGroups.rail.last())
+    fun thereAreExactlyFourMainScreens() {
+        assertEquals(listOf("Chart", "Master AI", "Research", "Memory"), FotNavGroups.items.map { it.label })
+        assertEquals(DestinationGroup.entries.toSet() - DestinationGroup.SETTINGS, FotNavGroups.items.map { it.group }.toSet())
     }
 
     @Test
-    fun everyGroupLandsOnACatalogRouteAndEveryRoutedDestinationHasAGroup() {
-        FotNavGroup.entries.filter { it != FotNavGroup.MORE }.forEach { g ->
+    fun everyScreenLandsInItselfAndEveryRouteBelongsToAScreenOrThePanel() {
+        FotNavGroup.entries.forEach { g ->
             val d = FotNavGroups.destinationFor(g.landingRoute)
             assertNotNull("${g.key} lands on a catalog route", d)
-            assertEquals("${g.key} lands inside its own group", g.group, d!!.group)
+            assertEquals("${g.key} lands inside itself", g.group, d!!.group)
         }
-        FotDestinations.all.mapNotNull { it.route }.forEach { route ->
-            assertNotNull("route $route has a nav group", FotNavGroups.groupFor(route))
+        FotDestinations.all.filter { it.route != null }.forEach { d ->
+            assertEquals(d.id, d.group == DestinationGroup.SETTINGS, FotNavGroups.groupFor(d.route) == null)
         }
-        assertEquals(FotNavGroup.TRADE, FotNavGroups.groupFor("institutional-terminal"))
-        assertEquals(FotNavGroup.TRADE, FotNavGroups.groupFor("quant-os"))
-        assertEquals(FotNavGroup.INTELLIGENCE, FotNavGroups.groupFor("signals/SIG-1"))
-        assertEquals(FotNavGroup.MORE, FotNavGroups.groupFor("settings"))
-        assertEquals(FotNavGroup.MORE, FotNavGroups.groupFor("more"))
+        assertEquals(FotNavGroup.CHART, FotNavGroups.groupFor("institutional-terminal"))
+        assertEquals(FotNavGroup.MASTER_AI, FotNavGroups.groupFor("quant-os"))
+        assertEquals(FotNavGroup.MASTER_AI, FotNavGroups.groupFor("signals/SIG-1"))
+        assertEquals(FotNavGroup.RESEARCH, FotNavGroups.groupFor("research/paper_trading"))
+        assertEquals(FotNavGroup.MEMORY, FotNavGroups.groupFor("memory/saved_research"))
+        assertEquals("the settings are a panel", null, FotNavGroups.groupFor("settings"))
     }
 
     @Test
-    fun compactHighlightsMoreForGroupsThatAreNotInTheBar() {
-        assertEquals(FotNavGroup.MORE, FotNavGroups.selectedFor("virtual", compact = true))
-        assertEquals(FotNavGroup.PORTFOLIO_RISK, FotNavGroups.selectedFor("virtual", compact = false))
-        assertEquals(FotNavGroup.MORE, FotNavGroups.selectedFor("strategy-builder", compact = true))
-        assertEquals(FotNavGroup.RESEARCH, FotNavGroups.selectedFor("backtesting", compact = true))
+    fun savedLayoutsOfTheChartKeepTheirName() {
+        assertEquals("TRADE", FotNavGroup.CHART.layoutKey)
+        assertEquals(4, FotNavGroup.entries.map { it.layoutKey }.toSet().size)
     }
 
     @Test
-    fun breadcrumbsOnlyForResearchAndStrategyDrillDowns() {
-        assertEquals(listOf("Research", "Backtesting Laboratory"), FotNavGroups.breadcrumbs("backtesting").map { it.label })
-        assertEquals("research", FotNavGroups.breadcrumbs("backtesting").first().route)
-        assertEquals(null, FotNavGroups.breadcrumbs("backtesting").last().route)
-        assertEquals(listOf("Strategy", "Strategy Comparison", "STRAT-7"), FotNavGroups.breadcrumbs("strategies/STRAT-7").map { it.label })
-        assertTrue(FotNavGroups.breadcrumbs("research").isEmpty())
-        assertTrue(FotNavGroups.breadcrumbs("dashboard").isEmpty())
-        assertTrue(FotNavGroups.breadcrumbs("virtual").isEmpty())
+    fun breadcrumbsOnlyForPagesOutsideTheSections() {
+        assertEquals(listOf("Research", "Strategy Builder"), FotNavGroups.breadcrumbs("strategy-builder").map { it.label })
+        assertEquals("research/discovery", FotNavGroups.breadcrumbs("strategy-builder").first().route)
+        assertEquals(null, FotNavGroups.breadcrumbs("strategy-builder").last().route)
+        for (route in listOf("terminal", "research/backtest_lab", "memory/knowledge", "settings", "nowhere")) assertTrue(route, FotNavGroups.breadcrumbs(route).isEmpty())
     }
 
     /** Prompt §10: SYNTHETIC can never render LIVE, whatever the other fields say. */
@@ -76,16 +70,15 @@ class FotShellTest {
     }
 
     @Test
-    fun failingSourcesShowUnknownNeverOmittedAndCountsOverflow() {
+    fun failingSourcesShowUnknownNeverOmitted() {
         val s = ShellStatus.UNKNOWN
         assertEquals(ShellProvenance.UNKNOWN, s.provenance)
         assertEquals("RISK UNKNOWN", ShellStatusText.risk(s))
         assertTrue(ShellStatusText.data(s).contains("UNKNOWN"))
         assertTrue(ShellStatusText.data(s).contains("NO LIVE TRADING"))
         assertEquals("No instrument", ShellStatusText.instrument(s))
-        assertEquals("", ShellStatusText.count(0))
-        assertEquals("7", ShellStatusText.count(7))
-        assertEquals("99+", ShellStatusText.count(1_000))
+        assertEquals("JOBS idle", ShellStatusText.jobs(s))
+        assertEquals("JOBS 1", ShellStatusText.jobs(s.copy(jobs = 1)))
         assertEquals("PAPER unknown (simulated)", ShellStatusText.paper(s))
     }
 }

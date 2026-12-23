@@ -1,15 +1,24 @@
 package com.fot.core.p23.qx
 
 import com.fot.core.autonomous.stats.TrialCount
+import com.fot.core.autonomous.stats.TrialMarket
 import com.fot.core.autonomous.stats.TrialRegistry
 import com.fot.core.indicators.factor.FactorLibrary
+import com.fot.core.model.AssetClass
 import com.fot.core.model.Timeframe
+import com.fot.core.p23.agent.ResearchMemoryCategory
+import com.fot.core.p23.agent.ResearchMemoryStore
+import com.fot.core.p23.agent.knowledge.ClaimEvidenceContext
+import com.fot.core.p23.agent.knowledge.KnowledgeLedger
+import com.fot.core.p23.agent.knowledge.KnowledgeSubject
 import com.fot.core.p23.common.Hashing
 import com.fot.core.p23.marketdata.catalog.FileDatasetCatalog
 import com.fot.core.p23.quant.factor.CrossSectionalStudy
 import com.fot.core.p23.quant.factor.FactorMarket
 import com.fot.core.p23.quant.factor.FactorScore
 import com.fot.core.p23.quant.factor.FactorScreen
+import com.fot.core.p23.quant.factor.RankIc
+import java.util.Locale
 
 /** An untested recipe for the research protocol, and the range that its comparison read. */
 class QxFactorTest(val draft: QxAiDraft, val fromMs: Long, val toMs: Long, val reservedFromMs: Long)
@@ -38,11 +47,55 @@ class QxFactorComparison(
         val screen = CrossSectionalStudy.screen(market, cancelled = cancelled, progress = progress)
         // Nobody sees the scores of a stopped comparison, so they cannot influence a choice.
         val count = if (screen.cancelled) null else trials?.recordAll(QxRecipeCompiler.strategyId(FAMILY),
-            QxResearchBridge.hypothesisId(datasetId, FAMILY), screen.tried)
+            QxResearchBridge.hypothesisId(datasetId, FAMILY), screen.tried,
+            TrialMarket(market.panel.instruments.first(), Timeframe.entries.first { it.minutes * 60_000L == market.barMs }.label, market.openTimes.first(), market.openTimes.last()))
         return Result.Done(market, screen, count)
     }
 
+    /**
+     * Stores the result as knowledge: each factor that held, a summary with the failures, and a
+     * rejection for a factor that held in an earlier comparison and not in this one. The same
+     * comparison again stores nothing. Returns the number of new claims.
+     */
+    fun remember(done: Result.Done, ledger: KnowledgeLedger, memory: ResearchMemoryStore): Int {
+        val market = done.market
+        val screen = done.screen
+        if (screen.cancelled || screen.scores.isEmpty()) return 0
+        val end = market.openTimes.last() + market.barMs
+        val runId = "factor-comparison:" + Hashing.sha256((market.datasetIds.sorted() + listOf(market.openTimes.first(), end) + screen.tried.sorted()).joinToString("|")).take(24)
+        val before = memory.all()
+        if (before.any { it.runId == runId }) return 0
+        val timeframe = Timeframe.entries.firstOrNull { it.minutes * 60_000L == market.barMs }?.label.orEmpty()
+        val names = market.panel.instruments
+        val where = "${names.size} instruments (${names.take(6).joinToString()}${if (names.size > 6) ", …" else ""}), $timeframe"
+        val context = ClaimEvidenceContext(instrument = "", assetClass = catalog.get(market.datasetIds.first())?.assetClass ?: AssetClass.UNKNOWN,
+            timeframe = timeframe, sampleUnit = "periods", dataToMs = end)
+        val claims = StudyClaims(ledger, runId, "factor-comparison", market.datasetIds, "", context, screen.signalsTried,
+            listOf("No costs are deducted.", "An order between instruments is not the timing of one instrument."))
+        fun claim(statement: String, category: ResearchMemoryCategory, subject: KnowledgeSubject, factor: String?) =
+            claims.add(statement, category, subject, factor?.let { "factor:$it" }.orEmpty())
+        fun ic(x: RankIc) = String.format(Locale.ROOT, "%.3f (t %.1f)", x.mean, x.tStat)
+        val (held, failed) = screen.scores.partition { it.holds }
+        var stored = held.take(MAX_CLAIMS).sumOf { s ->
+            claim("${if (s.selection.mean < 0) "Low" else "High"} values of factor ${s.id} came before higher returns in $where: rank IC ${ic(s.selection)} in the first part and " +
+                "${ic(s.check)} in the later part, after a correction for ${screen.signalsTried} signals.", ResearchMemoryCategory.UNTESTED_ASSUMPTION, KnowledgeSubject.FACTOR, s.id)
+        }
+        val faded = failed.filter { it.adjustedP < 0.05 }.take(MAX_CLAIMS).map { it.id }
+        stored += claim("Comparison of ${screen.signalsTried} signals in $where: ${held.size} held in both parts." +
+            if (faded.isEmpty()) "" else " Strong in the first part only: ${faded.joinToString()}.",
+            if (held.isEmpty()) ResearchMemoryCategory.REJECTED_HYPOTHESIS else ResearchMemoryCategory.INCONCLUSIVE_EXPERIMENT,
+            if (held.isEmpty()) KnowledgeSubject.NEGATIVE else KnowledgeSubject.FACTOR, null)
+        val heldBefore = before.filter { it.category == ResearchMemoryCategory.UNTESTED_ASSUMPTION && it.timeframe == timeframe && it.strategyVersion.startsWith("factor:") }
+            .mapTo(HashSet()) { it.strategyVersion.removePrefix("factor:") }
+        stored += failed.filter { it.id in heldBefore }.sumOf { s ->
+            claim("Factor ${s.id} held in an earlier comparison and not in $where: rank IC ${ic(s.selection)} in the first part and ${ic(s.check)} in the later part.",
+                ResearchMemoryCategory.REJECTED_HYPOTHESIS, KnowledgeSubject.NEGATIVE, s.id)
+        }
+        return stored
+    }
+
     companion object {
+        private const val MAX_CLAIMS = 10
         const val SOURCE = "local/factor-comparison"
         private val FAMILY = QxRecipeFamily.FACTOR_SCORE
 

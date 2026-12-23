@@ -15,6 +15,10 @@ download. The phone fetches the monthly candle files directly; there is no serve
    microseconds from January 2025.
 4. All months go through `CsvDatasetImporter` as one dataset with quality report and manifest.
 
+After an outage a bar can start before the one before it is complete (BTCUSDT 1H on 11 February 2018).
+A decision at the close of the short bar would trade at an earlier price, so the import leaves it out and
+the quality report counts it. This holds for every CSV file.
+
 A missing month fails the request instead of leaving a hole. At most five requests per second are
 sent. Failures that can pass are repeated up to four times, and `Retry-After` is honoured.
 
@@ -49,6 +53,6 @@ in contracts.
 ## Not covered
 
 - The trade count in the files is not stored.
-- Taker buy volume is stored per bar, but no order-flow engine reads it yet.
+- Buy volume at each price. What the bars give is described in `PHASE04_BUY_VOLUME.md`.
 - Dated futures, trades and order-book files.
-- Months that are not over yet, and live data.
+- Months that are not over yet. Live candles are a separate source, see `PHASE04_LIVE_DATA.md`.

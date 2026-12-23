@@ -81,10 +81,14 @@ class ChartEngineTest {
         assertTrue(z.visibleCount < v0.visibleCount)
 
         val series = candles(30)
-        assertEquals(series, ChartInteraction.asOfWindow(series, null))
-        assertEquals(series.take(11), ChartInteraction.asOfWindow(series, 10))
-        assertEquals(emptyList<Candle>(), ChartInteraction.asOfWindow(series, -1))
-        assertEquals(series, ChartInteraction.asOfWindow(series, 999))
+        val step = series[1].openTimeEpochMs - series[0].openTimeEpochMs
+        assertEquals(series, ChartInteraction.asOfWindow(series, step, null))
+        assertEquals(series.take(11), ChartInteraction.asOfWindow(series, step, series[10].openTimeEpochMs + step))
+        assertEquals("a candle that still runs is not shown", series.take(10), ChartInteraction.asOfWindow(series, step, series[10].openTimeEpochMs + step - 1))
+        assertEquals(emptyList<Candle>(), ChartInteraction.asOfWindow(series, step, series[0].openTimeEpochMs))
+        assertEquals(series, ChartInteraction.asOfWindow(series, step, Long.MAX_VALUE))
+        val gap = series.take(5) + series.drop(9)
+        assertEquals("after a gap the last candle before it is known", 5, ChartInteraction.endedBy(gap, step, series[8].openTimeEpochMs))
         assertNull(ChartInteraction.stepReplay(30, 29, 1))
         assertEquals(28, ChartInteraction.stepReplay(30, 27, 1))
         assertEquals(19, ChartInteraction.stepReplay(30, null, -10)) // from head 29 back 10 bars
@@ -212,4 +216,22 @@ class ChartEngineTest {
         assertEquals(ChartMode.WORKSPACE, decoded.state.mode)
         assertEquals(4, decoded.state.panes.size)
     }
+
+    @Test
+    fun aClosedMarketDoesNotMoveWhatIsDrawnAfterIt() {
+        val bar = 300_000L
+        // Two days without bars between the 30th and the 31st bar.
+        val bars = List(60) { i -> Candle(1_600_000_000_000L + i * bar + if (i < 30) 0L else 48 * 3_600_000L, 1.0, 2.0, 0.5, 1.5, 1.0) }
+        val plot = ChartPlot(0f, 0f, 600f, 100f)
+        val mapper = ChartTimePriceMapper(ChartGeometry.build(bars, ChartViewport(0, 60), plot)!!, bar)
+        bars.forEachIndexed { i, c ->
+            assertEquals((i + 0.5f) * 10f, mapper.xForTime(c.openTimeEpochMs), 0.02f)
+            assertEquals(c.openTimeEpochMs, mapper.timeForX(mapper.xForTime(c.openTimeEpochMs)), 2_000L)
+        }
+        assertEquals("a time without bars is between its neighbours", 305f, mapper.xForTime(bars[29].openTimeEpochMs + 24 * 3_600_000L), 0.02f)
+        assertEquals(615f, mapper.xForTime(bars.last().openTimeEpochMs + 2 * bar), 0.02f)
+        assertEquals(-15f, mapper.xForTime(bars.first().openTimeEpochMs - 2 * bar), 0.02f)
+    }
+
+    private fun assertEquals(expected: Long, actual: Long, delta: Long) = org.junit.Assert.assertTrue("$expected but was $actual", kotlin.math.abs(expected - actual) <= delta)
 }

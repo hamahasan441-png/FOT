@@ -117,6 +117,28 @@ class TerminalControllerTest {
     }
 
     @Test
+    fun aFormulaIsDrawnLikeAnIndicatorAndSurvivesARestart() {
+        val dir = temp.newFolder()
+        val c = controller(dir)
+        assertNotNull("a wrong formula says why", c.addFormula("rank(close)"))
+        assertTrue(c.state.activePane().indicators.isEmpty())
+        assertNull(c.addFormula("close / mean(close, 20)"))
+        assertNull("the same formula is drawn once", c.addFormula("close/mean(close,20)"))
+        val line = c.state.activePane().indicators.single()
+        c.updateIndicatorParam(line.indicatorId, "score_bars", 0.0)
+
+        val back = controller(dir)
+        val pane = back.state.activePane()
+        val saved = pane.indicators.single()
+        assertEquals("close / mean(close, 20)", saved.formula)
+        val values = back.indicatorResult(pane, saved)!!.outputs.single().values
+        val closes = back.candlesFor(0, pane).map { it.close }
+        assertEquals(closes.last() / closes.takeLast(20).average(), values.last()!!, 1e-9)
+        back.removeIndicator(saved.indicatorId)
+        assertTrue(back.state.activePane().indicators.isEmpty())
+    }
+
+    @Test
     fun chartTypeTransformsAreAvailableForEveryChartType() {
         val c = controller()
         ChartType.entries.forEach { type ->
@@ -209,7 +231,7 @@ class TerminalControllerTest {
         assertEquals(240, fullCount)
         val fullAnalysis = c.analysisFor(pane)
         c.toggleReplay()
-        val replayIndex = c.state.replayIndex
+        val replayIndex = c.replayIndex
         assertNotNull(replayIndex)
         assertTrue(replayIndex!! < fullCount - 1)
         val replayCount = c.candlesFor(0, pane).size
@@ -220,14 +242,14 @@ class TerminalControllerTest {
         assertNotEquals(fullAnalysis.provenance.candleEndIndex, replayAnalysis.provenance.candleEndIndex)
         assertNotEquals(fullAnalysis.analysisId, replayAnalysis.analysisId)
 
-        val before = c.state.replayIndex
+        val before = c.replayIndex
         c.stepReplay(-1)
-        assertTrue(c.state.replayIndex!! < before!!)
-        assertEquals(c.state.replayIndex!! + 1, c.candlesFor(0, pane).size)
+        assertTrue(c.replayIndex!! < before!!)
+        assertEquals(c.replayIndex!! + 1, c.candlesFor(0, pane).size)
         c.stepReplay(1)
-        assertEquals(before, c.state.replayIndex)
+        assertEquals(before, c.replayIndex)
         c.exitReplay()
-        assertNull(c.state.replayIndex)
+        assertNull(c.replayIndex)
         assertEquals(fullCount, c.candlesFor(0, pane).size)
     }
 

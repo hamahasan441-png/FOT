@@ -1,5 +1,6 @@
 package com.fot.core.p23
 
+import com.fot.core.autonomous.research.ExperimentAppendResult
 import com.fot.core.autonomous.evolution.StrategyVersionStore
 import com.fot.core.autonomous.execution.DatasetSource
 import com.fot.core.autonomous.execution.SignalModel
@@ -53,6 +54,7 @@ import org.junit.Assume.assumeTrue
 import org.junit.Test
 import java.io.File
 import java.nio.file.Files
+import java.util.Locale
 
 /** V5 R04: the 15-step research protocol and its dossier (`fot-v5/07 §4`). */
 class ResearchProtocolTest {
@@ -242,6 +244,32 @@ class ResearchProtocolTest {
         assertEquals(reference.specHash, resumed.specHash)
     }
 
+    /** Numbers in the records are written the same way on an English, a German and a Kurdish phone. */
+    @Test
+    fun theLanguageOfThePhoneChangesNoRecord() {
+        fun records() = env().let { it.protocol.run(spec(it.datasetId), budgets) }.steps.map { it.recordHash }
+        val reference = records()
+        val before = Locale.getDefault()
+        try {
+            for (tag in listOf("ckb-IQ", "de-DE")) { Locale.setDefault(Locale.forLanguageTag(tag)); assertEquals(tag, reference, records()) }
+        } finally { Locale.setDefault(before) }
+    }
+
+    @Test
+    fun aPlanOfAnEarlierVersionOfTheAppRunsAgainAndItsOldRecordStays() {
+        val e = env()
+        val hash = spec(e.datasetId).hash()
+        val sample = env().let { it.protocol.run(spec(it.datasetId), budgets); it.experiments.all().single() }
+        val old = sample.copy(experimentId = ResearchProtocol.experimentId(hash, 1), summary = "written by an earlier version", recordHash = "")
+        assertTrue(e.experiments.append(old) is ExperimentAppendResult.Ok)
+        assertEquals("written by an earlier version", ResearchProtocol.experiment(e.experiments, hash)!!.summary)
+        val d = e.protocol.run(spec(e.datasetId), budgets)
+        assertEquals(d.stopReasons.joinToString(), ProtocolRunStatus.COMPLETE, d.status)
+        assertEquals(d.experimentId, ResearchProtocol.experiment(e.experiments, hash)!!.experimentId)
+        assertEquals("written by an earlier version", e.experiments.find(old.experimentId)!!.summary)
+        assertEquals(2, e.experiments.count())
+    }
+
     @Test
     fun theSameSpecReproducesTheSameDossierAndARerunIsIdempotent() {
         val a = env().let { it.protocol.run(spec(it.datasetId), budgets) }
@@ -295,6 +323,7 @@ class ResearchProtocolTest {
         val example = File(examples, "R04_example_dossier.json")
         val exampleMd = File(examples, "R04_example_dossier.md")
         // The committed example is this run, byte for byte: regenerate with FOT_WRITE_R04_EXAMPLE=1.
+        // When a record changed, raise ResearchProtocol.ENGINE first. Otherwise plans that a phone already tested are refused.
         if (System.getenv("FOT_WRITE_R04_EXAMPLE") == "1") {
             example.writeText(d.toJson() + "\n")
             exampleMd.writeText(DossierExporter.toMarkdown(d))
@@ -364,8 +393,8 @@ class ResearchProtocolTest {
         assertEquals(last!!.stopReasons.joinToString(), ProtocolRunStatus.COMPLETE, last!!.status)
         val enginesMs = (1..2).minOf { timed { engines() } }
         val overhead = (protocolMs - enginesMs) / enginesMs * 100
-        println("R04 benchmark: protocol ${"%.0f".format(protocolMs)} ms, engines ${"%.0f".format(enginesMs)} ms, overhead ${"%.1f".format(overhead)}%")
-        assertTrue("overhead ${"%.1f".format(overhead)}% > 10%", overhead <= 10.0)
+        println("R04 benchmark: protocol ${"%.0f".format(Locale.ROOT, protocolMs)} ms, engines ${"%.0f".format(Locale.ROOT, enginesMs)} ms, overhead ${"%.1f".format(Locale.ROOT, overhead)}%")
+        assertTrue("overhead ${"%.1f".format(Locale.ROOT, overhead)}% > 10%", overhead <= 10.0)
     }
 
     private fun repoFile(path: String): File {

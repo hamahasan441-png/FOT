@@ -6,8 +6,16 @@ import java.util.TreeMap
 import kotlin.math.abs
 
 /** Bar columns a formula can read. [VOLUME] and [VWAP] need volume traded on an exchange. */
-enum class FactorField(val needsTradedVolume: Boolean = false) {
-    OPEN, HIGH, LOW, CLOSE, VOLUME(true), VWAP(true);
+enum class FactorField(
+    /** What the source must give for this value, or null for a value that every bar has. */
+    val need: String? = null,
+) {
+    OPEN, HIGH, LOW, CLOSE,
+    VOLUME("exchange-reported volume"),
+    /** Traded value of the bar divided by its volume. */
+    VWAP("the traded value of every bar"),
+    /** The part of the volume that buyers took from the order book. */
+    BOUGHT("the volume that buyers took in every bar");
 
     val text = name.lowercase(Locale.ROOT)
 }
@@ -58,6 +66,16 @@ sealed interface FactorNode {
     data class Call(val operator: FactorOperator, val inputs: List<FactorNode>, val constants: List<Double> = emptyList()) : FactorNode {
         val window: Int get() = constants[0].toInt()
     }
+
+    /** The formula in its language. Parsing it gives the same tree. */
+    fun text(): String = when (this) {
+        is Number -> number(value)
+        is Field -> field.text
+        is Binary -> "(${left.text()} $symbol ${right.text()})"
+        is Call -> "${operator.text}(${(inputs.map { it.text() } + constants.map(::number)).joinToString(", ")})"
+    }
+
+    private fun number(x: Double) = if (x % 1.0 == 0.0 && abs(x) < 1e15) x.toLong().toString() else x.toString().replace("E", "e")
 }
 
 class FactorSyntaxException(message: String) : IllegalArgumentException(message)
@@ -100,6 +118,13 @@ class FactorExpression private constructor(val text: String, val root: FactorNod
         fields = found
         crossSectional = cross
         recursive = recurs
+    }
+
+    /** What the data must also give, when [given] is what it has. Null when the formula can be computed. */
+    fun missing(given: Set<FactorField>): String? = when {
+        given.containsAll(fields) -> null
+        FactorField.VOLUME !in given -> FactorField.VOLUME.need
+        else -> fields.first { it !in given }.need
     }
 
     /** Normal form: equal for formulas that differ only in order, scaling or notation. */

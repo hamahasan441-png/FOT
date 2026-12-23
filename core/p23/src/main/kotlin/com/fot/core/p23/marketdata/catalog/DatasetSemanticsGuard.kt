@@ -96,13 +96,13 @@ object DatasetSemanticsGuard {
             }
         }
         if (request.instrumentType == InstrumentType.CFD && request.volumeSemantics == DatasetVolumeSemantics.EXCHANGE) {
-            return Check.Rejected(SPOT_EXCHANGE_VOLUME, "A CFD is a broker contract without exchange-reported volume. Use TICK_COUNT, UNKNOWN or ABSENT.")
+            return Check.Rejected(SPOT_EXCHANGE_VOLUME, "A CFD is a broker contract without exchange-reported volume. Use TICK_COUNT, QUOTED, UNKNOWN or ABSENT.")
         }
         val spotLike = request.assetClass == AssetClass.FX || request.assetClass == AssetClass.METAL
         if (spotLike && request.instrumentType != InstrumentType.FUTURES && request.volumeSemantics == DatasetVolumeSemantics.EXCHANGE) {
             return Check.Rejected(
                 SPOT_EXCHANGE_VOLUME,
-                "Spot FX and spot metals have no central exchange-reported volume. Use TICK_COUNT, UNKNOWN or ABSENT, or declare instrumentType = FUTURES for an exchange-traded contract.",
+                "Spot FX and spot metals have no central exchange-reported volume. Use TICK_COUNT, QUOTED, UNKNOWN or ABSENT, or declare instrumentType = FUTURES for an exchange-traded contract.",
             )
         }
         return Check.Ok

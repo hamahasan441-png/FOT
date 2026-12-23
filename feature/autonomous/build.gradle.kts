@@ -16,6 +16,9 @@ android {
         testApplicationId = "com.fot.qx.zoocheck"
     }
 
+    // Without it Android covers the screen with a warning about an old app after a device test.
+    testOptions { targetSdk = 36 }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -33,6 +36,7 @@ kotlin {
 }
 
 dependencies {
+    implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(platform(libs.compose.bom))
     implementation(libs.androidx.activity.compose)
     implementation(project(":core:common"))

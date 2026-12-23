@@ -1,6 +1,7 @@
 package com.fot.core.autonomous.ai
 
 import kotlinx.serialization.Serializable
+import java.util.Locale
 
 @Serializable
 data class CriticProposal(
@@ -145,5 +146,5 @@ object AdversarialCriticEngine {
         )
     }
 
-    private fun fmt(v: Double?): String = v?.let { if (it.isNaN() || it.isInfinite()) "n/a" else "%.4f".format(it) } ?: "n/a"
+    private fun fmt(v: Double?): String = v?.let { if (it.isNaN() || it.isInfinite()) "n/a" else "%.4f".format(Locale.ROOT, it) } ?: "n/a"
 }

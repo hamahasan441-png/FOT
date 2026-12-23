@@ -1,5 +1,6 @@
 package com.fot.feature.workspace.terminal
 
+import com.fot.core.common.format.PriceFormatter
 import com.fot.core.designsystem.components.FotText
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -35,11 +36,10 @@ import com.fot.core.designsystem.components.FotButtonVariant
 import com.fot.core.designsystem.components.FotCard
 import com.fot.core.designsystem.components.FotFilterChip
 import com.fot.core.designsystem.components.FotSectionHeader
+import com.fot.core.designsystem.components.FotTextField
 import com.fot.core.designsystem.components.FotTone
 import com.fot.core.designsystem.theme.FotTheme
-import com.fot.core.fixtures.SyntheticFixtures
 import com.fot.core.indicators.IndicatorCategory
-import com.fot.core.model.DataFreshness
 import java.util.Locale
 
 val TERMINAL_PANEL_LABELS: Map<String, String> = mapOf(
@@ -132,74 +132,19 @@ fun TerminalPanelHost(
     }
 }
 
-@Composable
-private fun WatchlistPanel(controller: TerminalController) {
-    val colors = FotTheme.tokens.colors
-    FotText("Synthetic demo quotes (fixed fixture). Live market feed: NOT CONFIGURED. Tap a row to load it into the active chart pane.", color = FotTheme.tokens.colors.textMuted, style = FotTheme.tokens.type.caption)
-    SyntheticFixtures.watchlist().forEach { row ->
-        val instrument = row.instrument
-        val selected = controller.state.activePane().instrumentId == instrument.id.value
-        FotCard(
-            modifier = Modifier.fillMaxWidth().testTag("terminal_watchlist_row_${instrument.id.value}"),
-            padding = 8.dp,
-            borderColor = if (selected) colors.accent.copy(alpha = 0.6f) else null,
-            onClick = { controller.updateActivePane(instrumentId = instrument.id.value) },
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(instrument.symbol, color = colors.textPrimary, style = FotTheme.tokens.type.caption, fontWeight = FontWeight.SemiBold)
-                    Text(
-                        "${instrument.assetClass.label} · ${instrument.displayName}",
-                        color = colors.textMuted,
-                        style = FotTheme.tokens.type.caption,
-                        maxLines = 1,
-                    )
-                }
-                Column(horizontalAlignment = Alignment.End) {
-                    Text(
-                        String.format(Locale.US, "%.${instrument.pricePrecision}f", row.quote.last),
-                        color = colors.textPrimary,
-                        style = FotTheme.tokens.type.caption,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    Text(
-                        "${if (row.quote.changePercent >= 0) "+" else ""}${String.format(Locale.US, "%.2f", row.quote.changePercent)}%",
-                        color = if (row.quote.changePercent >= 0) FotTheme.tokens.chart.upCandle else FotTheme.tokens.chart.downCandle,
-                        style = FotTheme.tokens.type.caption,
-                    )
-                }
-                Spacer(Modifier.width(6.dp))
-                FotBadge(
-                    text = when (row.quote.freshness) {
-                        DataFreshness.FRESH -> "SYNTH"
-                        DataFreshness.DELAYED -> "DELAYED"
-                        DataFreshness.STALE -> "STALE"
-                        DataFreshness.UNAVAILABLE -> "N/A"
-                        else -> "UNK"
-                    },
-                    tone = when (row.quote.freshness) {
-                        DataFreshness.FRESH -> FotTone.INFO
-                        DataFreshness.DELAYED -> FotTone.WARNING
-                        DataFreshness.STALE -> FotTone.WARNING
-                        else -> FotTone.UNKNOWN
-                    },
-                )
-            }
-        }
-    }
-}
+private const val FORMULA_CHARS = 300
 
 @Composable
 private fun IndicatorsPanel(controller: TerminalController) {
     val colors = FotTheme.tokens.colors
     val pane = controller.state.activePane()
     val active = pane.indicators
-    FotSectionHeader(title = "Active on ${pane.instrumentId} ${pane.timeframeLabel}", eyebrow = "INDICATORS · ${active.size}/55")
+    FotSectionHeader(title = "Active on ${controller.symbolOf(pane)} ${pane.timeframeLabel}", eyebrow = "INDICATORS · ${active.size}/55")
     if (active.isEmpty()) {
         FotText("No indicators on this pane. Add one below. Each indicator exposes its warm-up, calculation version and missing-data behavior.", color = FotTheme.tokens.colors.textMuted, style = FotTheme.tokens.type.caption)
     }
     active.forEach { cfg ->
-        val meta = controller.indicatorMetadata(cfg.indicatorId)
+        val meta = remember(cfg.indicatorId, cfg.formula) { controller.metadataOf(cfg) }
         TerminalCard(modifier = Modifier.fillMaxWidth().testTag("indicator_active_${cfg.indicatorId}"), padding = 8.dp) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
@@ -265,6 +210,12 @@ private fun IndicatorsPanel(controller: TerminalController) {
         )
     }
     if (showLibrary) {
+        var formula by remember { mutableStateOf("") }
+        var problem by remember { mutableStateOf<String?>(null) }
+        FotTextField(formula, { formula = it.take(FORMULA_CHARS); problem = null }, "Your own formula, such as close / mean(close, 20)",
+            errorText = problem, testTag = "indicator_formula")
+        FotButton("Draw this formula", onClick = { problem = controller.addFormula(formula); if (problem == null) formula = "" }, enabled = formula.isNotBlank(),
+            variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "indicator_formula_add")
         Row(
             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -421,7 +372,7 @@ private fun SmcPanel(controller: TerminalController) {
         )
     }
     if (evidence.isEmpty()) {
-        FotText("No ICT/SMC events detected in the current window for ${pane.instrumentId} ${pane.timeframeLabel}.", color = FotTheme.tokens.colors.textMuted, style = FotTheme.tokens.type.caption)
+        FotText("No ICT/SMC events detected in the current window for ${controller.symbolOf(pane)} ${pane.timeframeLabel}.", color = FotTheme.tokens.colors.textMuted, style = FotTheme.tokens.type.caption)
     }
     evidence.forEach { ev ->
         TerminalCard(modifier = Modifier.fillMaxWidth().testTag("smc_event_${ev.id}"), padding = 8.dp) {
@@ -432,9 +383,9 @@ private fun SmcPanel(controller: TerminalController) {
                     tone = if (ev.direction.name == "LONG") FotTone.BULL else FotTone.BEAR,
                 )
             }
-            Text("TF note: ${ev.timeframeNote} · bars ${ev.fromIndex + 1}–${ev.toIndex + 1} · zone ${"%.5f".format(Locale.US, ev.zone.low)}–${"%.5f".format(Locale.US, ev.zone.high)}", color = colors.textSecondary, style = FotTheme.tokens.type.caption)
+            Text("TF note: ${ev.timeframeNote} · bars ${ev.fromIndex + 1}–${ev.toIndex + 1} · zone ${PriceFormatter.text(ev.zone.low)}–${PriceFormatter.text(ev.zone.high)}", color = colors.textSecondary, style = FotTheme.tokens.type.caption)
             Text("Rule ${ev.ruleId}: ${ev.ruleText}", color = colors.textSecondary, style = FotTheme.tokens.type.caption, modifier = Modifier.padding(top = 2.dp))
-            Text("Confirmation: ${ev.status.label} · Invalidation: ${ev.invalidationPrice?.let { "%.5f".format(Locale.US, it) } ?: "rule-defined"}", color = colors.textMuted, style = FotTheme.tokens.type.caption)
+            Text("Confirmation: ${ev.status.label} · Invalidation: ${ev.invalidationPrice?.let { PriceFormatter.text(it) } ?: "rule-defined"}", color = colors.textMuted, style = FotTheme.tokens.type.caption)
             ev.evidence.take(3).forEach { line -> Text("• $line", color = colors.textMuted, style = FotTheme.tokens.type.caption) }
             if (ev.isHeuristic) Text("Heuristic detection · subjective: ${ev.subjective}", color = colors.warning, style = FotTheme.tokens.type.caption)
         }

@@ -1,5 +1,6 @@
 package com.fot.feature.workspace.terminal
 
+import com.fot.core.common.format.PriceFormatter
 import com.fot.core.designsystem.components.FotVerticalDivider
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -41,6 +42,7 @@ import com.fot.core.designsystem.components.FotTone
 import com.fot.core.designsystem.theme.FotTheme
 import com.fot.core.fixtures.SyntheticFixtures
 import com.fot.core.model.Timeframe
+import com.fot.core.p23.marketdata.catalog.ChartDatasets
 
 /**
  * Chart-first institutional terminal. Focus Mode and Workspace Mode share the same
@@ -66,6 +68,7 @@ fun ChartTerminalScreen(
     val snapshot = controller.snapshotFor(pane)
     val instrument = controller.instrumentFor(pane)
     var showLayers by remember { mutableStateOf(false) }
+    var choosingTime by remember { mutableStateOf(false) }
     var showDrawingTools by remember { mutableStateOf(false) }
     var focusPanel by remember { mutableStateOf<String?>(null) }
     var immersive by remember { mutableStateOf(false) }
@@ -125,9 +128,9 @@ fun ChartTerminalScreen(
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    SyntheticFixtures.instruments.forEach { inst ->
+                    controller.instruments.forEach { inst ->
                         FotFilterChip(
-                            text = inst.symbol,
+                            text = if (ChartDatasets.datasetId(inst.id.value) != null) inst.displayName else inst.symbol,
                             selected = pane.instrumentId == inst.id.value,
                             onClick = { controller.updateActivePane(instrumentId = inst.id.value) },
                             testTag = "terminal_symbol_${inst.id.value}",
@@ -149,8 +152,8 @@ fun ChartTerminalScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     FotBadge(
-                        text = snapshot.statusBadge,
-                        tone = FotTone.WARNING,
+                        text = controller.feedBadge(pane),
+                        tone = if (snapshot.isSynthetic || snapshot.quality?.liveLabelAllowed != true) FotTone.WARNING else FotTone.NEUTRAL,
                         modifier = Modifier.testTag("terminal_feed_badge"),
                     )
                     HeaderFact("Asset", "${instrument.assetClass.label} · ${instrument.displayName}")
@@ -163,10 +166,10 @@ fun ChartTerminalScreen(
                     val quote = snapshot.quote
                     HeaderFact(
                         "Spread",
-                        if (quote != null) String.format(java.util.Locale.US, "%.5f", quote.ask - quote.bid) else "n/a — feed has no bid/ask",
+                        if (quote != null) PriceFormatter.text(quote.ask - quote.bid) else "n/a — feed has no bid/ask",
                         modifier = Modifier.testTag("terminal_spread"),
                     )
-                    HeaderFact("Session", syntheticSessionLabel(snapshot.asOfLabel), modifier = Modifier.testTag("terminal_session"))
+                    HeaderFact("Session", sessionLabel(snapshot.asOfLabel, snapshot.isSynthetic), modifier = Modifier.testTag("terminal_session"))
                     HeaderFact("Live data", snapshot.liveStatusLabel, modifier = Modifier.testTag("terminal_live_status"))
                 }
                 controller.sessionWarning?.let { warning ->
@@ -240,13 +243,20 @@ fun ChartTerminalScreen(
                 )
                 FotVerticalDivider(FotTheme.tokens.space.space5)
                 FotButton(
-                    text = if (state.replayIndex == null) "Replay" else "Exit replay",
+                    text = if (state.replayAsOfMs == null) "Replay" else "Exit replay",
                     onClick = { controller.toggleReplay() },
-                    variant = if (state.replayIndex == null) FotButtonVariant.SECONDARY else FotButtonVariant.PRIMARY,
+                    variant = if (state.replayAsOfMs == null) FotButtonVariant.SECONDARY else FotButtonVariant.PRIMARY,
                     size = FotButtonSize.SMALL,
                     testTag = "terminal_replay_toggle",
                 )
-                if (state.replayIndex != null) {
+                FotButton(
+                    text = "Go to time",
+                    onClick = { choosingTime = true },
+                    variant = FotButtonVariant.SECONDARY,
+                    size = FotButtonSize.SMALL,
+                    testTag = "terminal_replay_at",
+                )
+                if (state.replayAsOfMs != null) {
                     FotButton(
                         text = "◀",
                         onClick = { controller.stepReplay(-1) },
@@ -317,7 +327,8 @@ fun ChartTerminalScreen(
                 }
             }
 
-            if (state.replayIndex != null) {
+            if (choosingTime) ReplayTimeDialog(controller) { choosingTime = false }
+            if (state.replayAsOfMs != null) {
                 Text(
                     controller.replayLabel(),
                     color = colors.warning,
@@ -334,7 +345,7 @@ fun ChartTerminalScreen(
                 modifier = Modifier.fillMaxWidth().background(colors.surface).padding(horizontal = 8.dp, vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("Immersive chart · ${pane.instrumentId} ${pane.timeframeLabel} · SYNTHETIC DEMO", color = colors.textSecondary, style = FotTheme.tokens.type.caption, modifier = Modifier.weight(1f))
+                Text("Immersive chart · ${controller.symbolOf(pane)} ${pane.timeframeLabel} · ${if (snapshot.isSynthetic) "SYNTHETIC DEMO" else controller.feedBadge(pane)}", color = colors.textSecondary, style = FotTheme.tokens.type.caption, modifier = Modifier.weight(1f))
                 FotButton(
                     text = "Exit immersive",
                     onClick = { immersive = false },
@@ -344,6 +355,8 @@ fun ChartTerminalScreen(
                 )
             }
         }
+
+        controller.researchRunOn(pane)?.let { ResearchRunStrip(controller, it) }
 
         // ---------------------------------------------------------------- chart type chips
         if (!immersive) {
@@ -484,7 +497,7 @@ private fun HeaderFact(label: String, value: String, modifier: Modifier = Modifi
     )
 }
 
-private fun syntheticSessionLabel(asOfLabel: String): String {
+private fun sessionLabel(asOfLabel: String, synthetic: Boolean): String {
     // Fixture timestamp "15 Dec 2026 · 00:00 UTC" → 00:00 UTC falls in the Asia session window.
     val hour = runCatching {
         val regex = Regex("(\\d{2}):(\\d{2}) UTC")
@@ -496,5 +509,5 @@ private fun syntheticSessionLabel(asOfLabel: String): String {
         in 12..20 -> "New York"
         else -> "Off-hours"
     }
-    return "$session · synthetic 24h"
+    return if (synthetic) "$session · synthetic 24h" else session
 }

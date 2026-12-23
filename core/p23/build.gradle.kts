@@ -24,6 +24,7 @@ dependencies {
     implementation(project(":core:indicators"))
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.okhttp)
+    implementation(libs.xz)
     testImplementation(project(":core:fixtures"))
     testImplementation(libs.junit)
 }
@@ -40,4 +41,15 @@ val chartLayerBenchmark by tasks.registering(JavaExec::class) {
     val perfDir = layout.buildDirectory.dir("reports/perf").get().asFile
     doFirst { perfDir.mkdirs() }
     args("--bars=600", "--warmup=30", "--iterations=30", "--alloc-iterations=5", "--out-dir=${perfDir.absolutePath}")
+}
+
+// Phase 05/13: the research of the app on real prices. It needs the network and the owner's agreement to
+// the terms of the archive, so no other task depends on it. Usage: see RealDataCheck.kt.
+tasks.register<JavaExec>("realDataCheck") {
+    group = "verification"
+    description = "Downloads public exchange candles and runs the level study, the model comparison or a mission on them."
+    dependsOn(tasks.named("testClasses"))
+    classpath = sourceSets["test"].runtimeClasspath
+    mainClass.set("com.fot.core.p23.benchmark.RealDataCheckKt")
+    maxHeapSize = "3g"
 }

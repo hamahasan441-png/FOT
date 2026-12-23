@@ -14,8 +14,8 @@ android {
         applicationId = "com.fot.app"
         minSdk = 24
         targetSdk = 36
-        versionCode = 4
-        versionName = "0.2.2-phase2.2-autonomous-quant"
+        versionCode = 5
+        versionName = "0.3.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -108,12 +108,7 @@ dependencies {
     implementation(project(":core:database"))
     implementation(project(":core:network"))
     implementation(project(":core:security"))
-    implementation(project(":feature:dashboard"))
     implementation(project(":feature:workspace"))
-    implementation(project(":feature:marketwatch"))
-    implementation(project(":feature:intelligence"))
-    implementation(project(":feature:research"))
-    implementation(project(":feature:virtual"))
     implementation(project(":feature:settings"))
     implementation(project(":feature:autonomous"))
     // V5 H02: FotApplication switches the point-in-time guard off outside debug builds.
@@ -124,6 +119,7 @@ dependencies {
     testImplementation(platform(libs.compose.bom))
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)
+    testImplementation(libs.work.testing)
     testImplementation(libs.compose.ui.test.junit4)
     testImplementation(libs.androidx.test.ext.junit)
     testImplementation(libs.kotlinx.coroutines.test)

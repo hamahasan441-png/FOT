@@ -23,6 +23,7 @@ import com.fot.core.p23.v3.MonteCarloResult
 import com.fot.core.strategy.model.OwnerApproval
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 
 enum class V4StrategyLifecycle {
@@ -251,10 +252,9 @@ object V4PromotionGateEvaluator {
 
         // 4. Realistic costs
         val cost = evidence.costs
-        val costSum = cost?.let { listOf(it.spreadTicks, it.commissionPerUnit, it.commissionPerTrade, it.slippagePct, it.swapPerBar).sum() } ?: 0.0
         when {
             !evidence.costsExplicit || cost == null -> add(V4PromotionGate.REALISTIC_COSTS, GateStatus.MISSING, "costs", "Realistic cost model not explicitly supplied. Costs are never assumed to pass.")
-            !costValid(cost) || costSum <= 0.0 -> add(V4PromotionGate.REALISTIC_COSTS, GateStatus.FAIL, "costs", "Cost model invalid or all-zero; require finite non-negative components with tickSize>0 and at least one non-zero cost.")
+            !costValid(cost) || !cost.isCostly -> add(V4PromotionGate.REALISTIC_COSTS, GateStatus.FAIL, "costs", "Cost model invalid or all-zero; require finite non-negative components with tickSize>0 and at least one non-zero cost.")
             else -> add(V4PromotionGate.REALISTIC_COSTS, GateStatus.PASS, "costs:${Hashing.sha256(cost.toString()).take(10)}", "Explicit non-zero cost model supplied; still model assumptions, not broker fills.")
         }
 
@@ -280,7 +280,7 @@ object V4PromotionGateEvaluator {
         when {
             dd == null -> add(V4PromotionGate.DRAWDOWN_POLICY, GateStatus.MISSING, "drawdown", "Max drawdown missing.")
             dd.isFinite() && dd >= 0.0 && dd <= policy.maxDrawdownPct ->
-                add(V4PromotionGate.DRAWDOWN_POLICY, GateStatus.PASS, "maxDD=${"%.2f".format(dd)}%", "Max drawdown $dd% <= policy ${policy.maxDrawdownPct}%.")
+                add(V4PromotionGate.DRAWDOWN_POLICY, GateStatus.PASS, "maxDD=${"%.2f".format(Locale.ROOT, dd)}%", "Max drawdown $dd% <= policy ${policy.maxDrawdownPct}%.")
             else -> add(V4PromotionGate.DRAWDOWN_POLICY, GateStatus.FAIL, "maxDD=$dd", "Max drawdown $dd% exceeds policy ${policy.maxDrawdownPct}% or is invalid.")
         }
 
@@ -290,7 +290,7 @@ object V4PromotionGateEvaluator {
         val fragile = evidence.stabilitySurface?.takeIf { it.fragile == true }
         when {
             // V5 R07: a FRAGILE stability surface (R02) is an evidence item on this gate and fails it.
-            fragile != null -> add(V4PromotionGate.SENSITIVITY, GateStatus.FAIL, "stability=FRAGILE excess=${fragile.relativeExcess?.let { "%.3f".format(it) } ?: "n/a"}", fragile.verdict.reason)
+            fragile != null -> add(V4PromotionGate.SENSITIVITY, GateStatus.FAIL, "stability=FRAGILE excess=${fragile.relativeExcess?.let { "%.3f".format(Locale.ROOT, it) } ?: "n/a"}", fragile.verdict.reason)
             evidence.sensitivity.isEmpty() -> add(V4PromotionGate.SENSITIVITY, GateStatus.MISSING, "sensitivity", "No parameter sensitivity results supplied.")
             evaluatedSensitivity.size < policy.minSensitivityPoints || positiveSensitivity < policy.minPositiveSensitivityPoints ->
                 add(V4PromotionGate.SENSITIVITY, GateStatus.FAIL, "sensitivity=${evaluatedSensitivity.size}", "Evaluated points=${evaluatedSensitivity.size}/${policy.minSensitivityPoints}; positive points=$positiveSensitivity (min ${policy.minPositiveSensitivityPoints}). Neighborhood not robust enough.")
@@ -369,7 +369,7 @@ object V4PromotionGateEvaluator {
     }
 
     private fun costValid(c: ExecutionCosts): Boolean = listOf(
-        c.spreadTicks, c.tickSize, c.commissionPerUnit, c.commissionPerTrade, c.slippagePct, c.swapPerBar,
+        c.spreadTicks, c.tickSize, c.commissionPerUnit, c.commissionPerTrade, c.commissionPct, c.slippagePct, c.swapPerBar,
     ).all { it.isFinite() && it >= 0.0 } && c.tickSize > 0.0 && c.latencyBars >= 0
 }
 
@@ -413,7 +413,12 @@ data class BoundedOptimizationBudget(
 class OptimizationCancellation {
     private val flag = AtomicBoolean(false)
     val isCancelled: Boolean get() = flag.get()
-    fun cancel() { flag.set(true) }
+    /** Set when not the owner but the state of the phone stopped the work. */
+    @Volatile var phoneReason: String? = null
+        private set
+    /** The wish of the owner counts more than the phone. */
+    @Synchronized fun cancel() { phoneReason = null; flag.set(true) }
+    @Synchronized fun hold(reason: String) { if (!isCancelled) { phoneReason = reason; flag.set(true) } }
 }
 
 data class BoundedOptimizationCandidate(
@@ -639,7 +644,7 @@ object BoundedStrategyOptimizer {
         }
         val candidateDef = parent.definition.copy(
             version = newVersion,
-            name = "${parent.name} · bounded draft ${"%.2f".format(best.parameterValue)}",
+            name = "${parent.name} · bounded draft ${"%.2f".format(Locale.ROOT, best.parameterValue)}",
         )
         return store.createDraftVersion(
             definition = candidateDef,

@@ -45,9 +45,7 @@ import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 
 object FotAppInfo {
-    const val VERSION_NAME = "0.2.2-phase2.2-autonomous-quant"
-    const val VERSION_LABEL = "0.2.2-p2.2-autonomous-quant"
-    const val DATA_POSTURE = "DEMO / SYNTHETIC only"
+    const val VERSION_NAME = BuildConfig.VERSION_NAME
 }
 
 /** UI-level state of the secure installation identity, computed locally without any login. */
@@ -174,8 +172,8 @@ class DefaultAppContainer(context: Context, private val clock: FotClock = System
         }
         logger.info(
             tag = "app",
-            message = "FOT Phase 2 foundation initialised",
-            fields = mapOf("version" to FotAppInfo.VERSION_NAME, "backend" to "NOT_CONFIGURED", "data" to "DEMO_SYNTHETIC"),
+            message = "FOT started",
+            fields = mapOf("version" to FotAppInfo.VERSION_NAME, "backend" to "NOT_CONFIGURED"),
         )
     }
 
@@ -183,7 +181,7 @@ class DefaultAppContainer(context: Context, private val clock: FotClock = System
         if (!backgroundStarted.compareAndSet(false, true)) return
         applicationScope.launch {
             runCatching {
-                outboxScheduler.schedulePeriodic()
+                outboxScheduler.stopPeriodic()
                 val identity = (identityState as? InstallIdentityUiState.Ready)?.let { identityManager.currentIdentity() }
                 if (identity != null) {
                     val payload = """{"installId":"${identity.installId}","appVersion":"${FotAppInfo.VERSION_NAME}","nonce":"local-mock-registration"}"""

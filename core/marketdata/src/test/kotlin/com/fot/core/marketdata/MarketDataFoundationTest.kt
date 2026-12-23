@@ -665,4 +665,31 @@ class MarketDataFoundationTest {
         assertFalse(tempFile.exists())
         tempFile.parentFile?.deleteRecursively()
     }
+
+    @Test
+    fun anInstrumentOfARealFeedNeverGetsGeneratedBars() {
+        val real = fx.copy(demoOnly = false)
+        val provider = SyntheticMarketDataProvider()
+        assertEquals("NOT_A_DEMO_INSTRUMENT", (provider.loadHistory(HistoryRequest(real, m5)) as ProviderResult.Failure).code)
+        assertEquals("NOT_A_DEMO_INSTRUMENT", (provider.poll(HistoryRequest(real, m5)) as ProviderResult.Failure).code)
+        assertTrue(MarketDataService().loadDemoSeries(real, m5).candles.isEmpty())
+    }
+
+    @Test
+    fun aBoundedRepositoryDropsTheOldestBars() {
+        val repository = InMemoryTimeSeriesRepository(maxBars = 3)
+        val key = SeriesKey("live-test", fx.id, m5)
+        repository.upsert(key, (0L..4L).map { candle(anchor + it * step) })
+        assertEquals(listOf(2L, 3L, 4L).map { anchor + it * step }, repository.query(key).map { it.openTimeEpochMs })
+    }
+
+    @Test
+    fun aPermanentErrorSchedulesNoReconnect() {
+        val manager = ConnectionManager()
+        manager.connect(liveIdentity())
+        assertEquals(MarketConnectionState.ERROR, manager.onPermanentError(1L))
+        assertNull(manager.nextRetryDelayMs)
+        manager.connect(SyntheticMarketDataProvider().identity)
+        assertEquals(MarketConnectionState.SYNTHETIC_DEMO, manager.onPermanentError(1L))
+    }
 }

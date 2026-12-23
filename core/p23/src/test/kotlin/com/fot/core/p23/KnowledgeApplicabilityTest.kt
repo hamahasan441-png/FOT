@@ -39,6 +39,7 @@ import org.junit.Assume.assumeTrue
 import org.junit.Test
 import java.io.File
 import java.nio.file.Files
+import java.util.Locale
 
 /** V5 R06: knowledge applicability between historical knowledge and live context (`fot-v5/07 §6`). */
 class KnowledgeApplicabilityTest {
@@ -216,7 +217,7 @@ class KnowledgeApplicabilityTest {
     }
 
     @Test
-    fun schemaTwoFileMigratesToThreeWithoutChangingEntriesOrHashes() {
+    fun schemaTwoFileMigratesWithoutChangingEntriesOrHashes() {
         val dir = tempDir()
         val built = fixture()
         val t5 = built.claim("Legacy observed claim", KnowledgeTier.T5_OOS_VALIDATED, null)
@@ -230,12 +231,12 @@ class KnowledgeApplicabilityTest {
         val store = ResearchMemoryStore(file, { now })
         val report = assertNotNullAnd(store.lastMigration)
         assertEquals(2, report.fromVersion)
-        assertEquals(3, report.toVersion)
+        assertEquals(KnowledgeMigration.CURRENT_SCHEMA, report.toVersion)
         assertTrue(report.ok)
         assertEquals(legacy, store.all())
         assertEquals(ObservationOutcome.SUPPORTS, store.all().single().observations.single().effectiveOutcome)
         assertTrue(store.verifyIntegrity().isEmpty())
-        assertTrue(original.contentEquals(File(dir, "research_memory.json.v2-before-v3").readBytes()))
+        assertTrue(original.contentEquals(File(dir, "research_memory.json.v2-before-v${KnowledgeMigration.CURRENT_SCHEMA}").readBytes()))
         assertTrue(file.readText().contains("\"schemaVersion\":${KnowledgeMigration.CURRENT_SCHEMA}"))
         assertNull(ResearchMemoryStore(file, { now + 1 }).lastMigration)
     }
@@ -344,7 +345,7 @@ class KnowledgeApplicabilityTest {
         val q = ctx()
         repeat(5) { f.service.applicable(q, 10) }
         val times = (1..21).map { val t = System.nanoTime(); f.service.applicable(q, 10); (System.nanoTime() - t) / 1_000_000.0 }.sorted()
-        println("R06 applicable(limit = 10) over 10,000 claims (JVM): median ${"%.2f".format(times[10])} ms, max ${"%.2f".format(times.last())} ms")
+        println("R06 applicable(limit = 10) over 10,000 claims (JVM): median ${"%.2f".format(Locale.ROOT, times[10])} ms, max ${"%.2f".format(Locale.ROOT, times.last())} ms")
         assertTrue("median ${times[10]} ms exceeds the 20 ms JVM budget", times[10] <= 20.0)
     }
 }

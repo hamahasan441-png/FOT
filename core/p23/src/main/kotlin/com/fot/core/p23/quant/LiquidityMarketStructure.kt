@@ -1,5 +1,6 @@
 package com.fot.core.p23.quant
 
+import com.fot.core.common.format.PriceFormatter
 import com.fot.core.model.Candle
 import com.fot.core.model.Direction
 import com.fot.core.strategy.smc.ConfirmationStatus
@@ -305,13 +306,15 @@ object LiquidityHeatmapEngine {
             val curBid = cur.levels.associate { it.price to it.bidSize }
             val prevAsk = prev.levels.associate { it.price to it.askSize }
             val curAsk = cur.levels.associate { it.price to it.askSize }
-            for (price in (prevBid.keys + curBid.keys)) {
+            // A price that only one of the two frames covers says nothing about a change.
+            val both = maxOf(prev.levels.first().price, cur.levels.first().price)..minOf(prev.levels.last().price, cur.levels.last().price)
+            for (price in (prevBid.keys + curBid.keys).filter { it in both }) {
                 val a = prevBid[price] ?: BigDecimal.ZERO; val b = curBid[price] ?: BigDecimal.ZERO
                 if (a == b) continue
                 val kind = when { a == BigDecimal.ZERO -> LiquidityChangeKind.ADDITION; b == BigDecimal.ZERO -> LiquidityChangeKind.CANCELLATION; b > a -> LiquidityChangeKind.SIZE_INCREASE; else -> LiquidityChangeKind.SIZE_DECREASE }
                 changes.add(LiquidityChange(prev.timestampMs, cur.timestampMs, price, AggressorSide.BUY, a, b, b.subtract(a), kind))
             }
-            for (price in (prevAsk.keys + curAsk.keys)) {
+            for (price in (prevAsk.keys + curAsk.keys).filter { it in both }) {
                 val a = prevAsk[price] ?: BigDecimal.ZERO; val b = curAsk[price] ?: BigDecimal.ZERO
                 if (a == b) continue
                 val kind = when { a == BigDecimal.ZERO -> LiquidityChangeKind.ADDITION; b == BigDecimal.ZERO -> LiquidityChangeKind.CANCELLATION; b > a -> LiquidityChangeKind.SIZE_INCREASE; else -> LiquidityChangeKind.SIZE_DECREASE }
@@ -322,7 +325,9 @@ object LiquidityHeatmapEngine {
         val allSizes = frames.flatMap { f -> f.levels.map { it.totalSize } }.filter { it > BigDecimal.ZERO }
         val pctThreshold = QuantMath.percentile(allSizes, config.wallPercentile) ?: BigDecimal.ZERO
         val persistence = HashMap<Pair<BigDecimal, AggressorSide>, MutableList<BigDecimal>>()
+        val firstSeen = HashMap<BigDecimal, Long>()
         for (f in frames) for (l in f.levels) {
+            firstSeen.putIfAbsent(l.price, f.timestampMs)
             if (l.bidSize > BigDecimal.ZERO) persistence.getOrPut(l.price to AggressorSide.BUY) { ArrayList() }.add(l.bidSize)
             if (l.askSize > BigDecimal.ZERO) persistence.getOrPut(l.price to AggressorSide.SELL) { ArrayList() }.add(l.askSize)
         }
@@ -339,7 +344,8 @@ object LiquidityHeatmapEngine {
         val sweeps = ArrayList<LiquiditySweepHypothesis>()
         if (trades.isNotEmpty()) {
             for (wall in walls) {
-                val hit = trades.firstOrNull { t -> (wall.side == AggressorSide.BUY && t.price <= wall.price) || (wall.side == AggressorSide.SELL && t.price >= wall.price) }
+                val since = firstSeen.getValue(wall.price)
+                val hit = trades.firstOrNull { t -> t.timestampMs >= since && ((wall.side == AggressorSide.BUY && t.price <= wall.price) || (wall.side == AggressorSide.SELL && t.price >= wall.price)) }
                 if (hit != null) {
                     sweeps.add(LiquiditySweepHypothesis(hit.timestampMs, hit.price, wall.side, wall.price, FlowHypothesisStatus.HYPOTHESIS,
                         "Observed trade traded through a resting wall price; whether this was a liquidity sweep is a hypothesis, not confirmed intent."))
@@ -645,7 +651,7 @@ object MarketStructureAdapter {
             StructureOverlayMarker(
                 index = e.toIndex, confirmedAtIndex = e.toIndex,
                 price = BigDecimal.valueOf(e.priceLevels.lastOrNull() ?: e.zone.high), kind = e.kind.name,
-                label = "${e.kind.name} ${if (e.direction == Direction.LONG) "bull" else "bear"} @ ${"%.5f".format(e.priceLevels.lastOrNull() ?: e.zone.high)}",
+                label = "${e.kind.name} ${if (e.direction == Direction.LONG) "bull" else "bear"} @ ${PriceFormatter.text(e.priceLevels.lastOrNull() ?: e.zone.high)}",
                 direction = e.direction,
             )
         }

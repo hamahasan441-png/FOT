@@ -259,7 +259,7 @@ internal fun ReplayPanel(controller: InstitutionalTerminalController, step: Repl
         FotKeyValueRow("Bar index", "${step.index} · ${step.quantTimeframe.label}")
         Spacer(Modifier.height(5.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-            FotButton(if (state.replayIndex == null) "Enter replay" else "Exit replay", { controller.terminal.toggleReplay() }, testTag = "replay_toggle", size = FotButtonSize.COMPACT)
+            FotButton(if (state.replayAsOfMs == null) "Enter replay" else "Exit replay", { controller.terminal.toggleReplay() }, testTag = "replay_toggle", size = FotButtonSize.COMPACT)
             FotIconButton(Icons.Filled.SkipPrevious, "Step back one bar", { controller.terminal.stepReplay(-1) }, testTag = "replay_step_back")
             FotIconButton(Icons.Filled.PlayArrow, "Step forward one bar", { controller.terminal.stepReplay(1) }, tint = T.colors.accent, testTag = "replay_step_forward")
             FotIconButton(Icons.Filled.SkipNext, "Step forward five bars", { controller.terminal.stepReplay(5) }, testTag = "replay_step_forward_5")

@@ -644,20 +644,16 @@ class ChartTemplateRepository(
         if (c.multiChartTimeframes.size > c.layout.count) errors += "multiChartTimeframes has more entries than the layout pane count"
         c.multiChartTimeframes.forEach { tf -> if (Timeframe.entries.none { it.label == tf }) errors += "Unknown pane timeframe '$tf'" }
         template.indicators.forEach { ind ->
-            if (IndicatorRegistry.get(ind.indicatorId) == null) errors += "Unknown indicator '${ind.indicatorId}'"
+            val indicator = ind.indicator()
+            if (indicator == null) errors += "Unknown indicator '${ind.indicatorId}'"
             if (ind.pane !in setOf("AUTO", "OVERLAY", "SEPARATE")) errors += "Unknown pane '${ind.pane}' for indicator ${ind.indicatorId}"
             if (ind.colorToken !in ChartLayers.colorTokens) errors += "Unknown colour token '${ind.colorToken}' for indicator ${ind.indicatorId}"
             if (!ind.lineWidth.isFinite() || ind.lineWidth !in 0.5f..6f) errors += "lineWidth out of range for indicator ${ind.indicatorId}"
-            val indicator = IndicatorRegistry.get(ind.indicatorId)
             if (indicator != null) {
-                val sanitized = IndicatorRegistry.sanitizeParams(ind.indicatorId, ind.params)
                 ind.params.forEach { (key, value) ->
                     val param = indicator.metadata.params.firstOrNull { it.key == key }
                     if (param == null) errors += "Unknown parameter '$key' for indicator ${ind.indicatorId}"
                     else if (!value.isFinite() || value < param.min || value > param.max) errors += "Parameter '$key' out of range for indicator ${ind.indicatorId}"
-                }
-                if (ind.params.size != sanitized.size && ind.params.isNotEmpty()) {
-                    // sanitizeParams always returns full defaults; size mismatch is not an error.
                 }
             }
             if (ind.visible.not() && template.indicators.none { it.visible }) {

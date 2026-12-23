@@ -241,6 +241,7 @@ object RiskContextEvaluator {
                     "tickSize" to costs.tickSize,
                     "commissionPerUnit" to costs.commissionPerUnit,
                     "commissionPerTrade" to costs.commissionPerTrade,
+                    "commissionPct" to costs.commissionPct,
                     "slippagePct" to costs.slippagePct,
                     "swapPerBar" to costs.swapPerBar,
                 )
@@ -339,7 +340,7 @@ object RiskContextEvaluator {
             // commission per trade and per unit on both fills, and one bar of explicit swap/funding.
             spreadCost = costs!!.halfSpread * plannedQty!! * 2.0
             slippageCost = entry!! * (costs.slippagePct / 100.0) * plannedQty!! * 2.0
-            commissionCost = (costs.commissionPerTrade + costs.commissionPerUnit * plannedQty!!) * 2.0
+            commissionCost = costs.commission(plannedQty!!, entry) * 2.0
             swapCost = costs.swapPerBar * plannedQty!!
         } else {
             spreadCost = Double.NaN
@@ -412,6 +413,15 @@ object RiskContextEvaluator {
         return abs(units - Math.rint(units)) <= 1e-4
     }
 
+    /** [quantity] rounded down to an amount that [spec] accepts, so an order is never larger than the risk allows. */
+    fun orderQuantity(quantity: Double?, spec: InstrumentSpec?): Double? {
+        val step = spec?.quantityStep?.takeIf { it.isFinite() && it > 0.0 }
+        if (quantity == null || !quantity.isFinite() || step == null) return quantity
+        val size = BigDecimal.valueOf(step)
+        val whole = BigDecimal.valueOf(quantity).divideToIntegralValue(size).multiply(size).toDouble()
+        return if (whole > 0.0) whole else quantity
+    }
+
     fun alignToStep(value: Double, step: Double): Double {
         if (!value.isFinite() || !step.isFinite() || step <= 0.0) return value
         return BigDecimal.valueOf(value)
@@ -428,6 +438,11 @@ object RiskContextEvaluator {
  * data and never eligible for live-money execution. Missing series or unknown symbol still fail
  * closed through the evaluator.
  */
+/** What is known about the contract of one market, and what a simulated trade in it is assumed to cost. */
+class MarketContract(val spec: InstrumentSpec, val costs: ExecutionCosts, private val costSource: String, private val costNote: String) {
+    internal fun costModel(nowMs: Long) = CostModel(costs = costs, tickSize = costs.tickSize, source = costSource, asOfMs = nowMs.takeIf { it > 0L }, note = costNote)
+}
+
 object SimulationRiskContextModel {
     private const val SOURCE = "SIMULATION_MODEL"
 
@@ -441,9 +456,18 @@ object SimulationRiskContextModel {
 
     fun specFor(symbol: String): InstrumentSpec? = referenceSpecs[symbol.uppercase()]
 
-    fun contextFor(symbol: String, series: MarketSeries?, nowMs: Long): RiskContext {
+    /** The reference contract of a demo instrument with its assumed costs, or null. */
+    fun contractFor(symbol: String): MarketContract? = specFor(symbol)?.let { spec ->
+        MarketContract(
+            spec,
+            ExecutionCosts(spreadTicks = 1.0, tickSize = spec.tickSize!!, commissionPerUnit = 0.0, commissionPerTrade = 0.0, slippagePct = 0.01, swapPerBar = 0.0, latencyBars = 0),
+            "$SOURCE:explicit-cost-assumption", "Synthetic paper simulation costs only. Not observed spread, slippage or venue commission.",
+        )
+    }
+
+    fun contextFor(symbol: String, series: MarketSeries?, nowMs: Long, contract: MarketContract? = contractFor(symbol)): RiskContext {
         val normalized = symbol.uppercase()
-        val spec = specFor(normalized)
+        val spec = contract?.spec
         val policy = RiskFreshnessPolicy.DEFAULT
         val timeframeMinutes = series?.timeframe?.minutes ?: Timeframe.M1.minutes
         val maxAge = policy.marketDataMaxAgeMs(timeframeMinutes)
@@ -467,28 +491,11 @@ object SimulationRiskContextModel {
             simulationOnly = true,
             asOfMs = nowMs.takeIf { it > 0L },
         )
-        val costs = spec?.tickSize?.let { tick ->
-            CostModel(
-                costs = ExecutionCosts(
-                    spreadTicks = 1.0,
-                    tickSize = tick,
-                    commissionPerUnit = 0.0,
-                    commissionPerTrade = 0.0,
-                    slippagePct = 0.01,
-                    swapPerBar = 0.0,
-                    latencyBars = 0,
-                ),
-                tickSize = tick,
-                source = "$SOURCE:explicit-cost-assumption",
-                asOfMs = nowMs.takeIf { it > 0L },
-                note = "Synthetic paper simulation costs only. Not observed spread, slippage or venue commission.",
-            )
-        }
         return RiskContext(
             symbol = normalized,
             account = account,
             instrument = spec,
-            costModel = costs,
+            costModel = contract?.costModel(nowMs),
             feedStatus = feedStatus,
             dataSource = series?.let { "$SOURCE:${it.feedId}" },
             dataFresh = series != null && windowFresh,

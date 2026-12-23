@@ -15,6 +15,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import java.util.Locale
 
 /**
  * V5 H01 section 11 benchmark: 1,000,000 M1 rows. Opt-in (set FOT_BENCHMARK=1) because it takes
@@ -72,6 +73,6 @@ object DatasetImportBenchmark {
         check(result is ImportResult.Success) { "import failed: $result" }
         check(result.manifest.recordCount == rows.toLong()) { "expected $rows records, got ${result.manifest.recordCount}" }
         val mb = 1024.0 * 1024.0
-        println("H01_BENCHMARK rows=$rows fileMB=${"%.1f".format(csv.length() / mb)} seconds=${"%.2f".format(seconds)} maxHeapMB=${"%.0f".format(rt.maxMemory() / mb)}")
+        println("H01_BENCHMARK rows=$rows fileMB=${"%.1f".format(Locale.ROOT, csv.length() / mb)} seconds=${"%.2f".format(Locale.ROOT, seconds)} maxHeapMB=${"%.0f".format(Locale.ROOT, rt.maxMemory() / mb)}")
     }
 }

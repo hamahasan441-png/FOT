@@ -7,6 +7,7 @@ import com.fot.core.indicators.VolumeProfileResult
 import com.fot.core.model.Candle
 
 enum class OrderFlowAvailability(val label: String) {
+    AVAILABLE("Available · stated by the source"),
     AVAILABLE_OHLCV_APPROXIMATION("Available · OHLCV approximation"),
     NOT_AVAILABLE("Not available · required data absent"),
     NOT_CONFIGURED("Not configured · no licensed provider"),
@@ -37,12 +38,18 @@ data class OrderFlowSnapshot(
     val approximationNote: String,
     val volumeSemanticsLabel: String,
     val unavailableLayers: List<String>,
+    /** Buyers against sellers. Null when the source does not state the buy volume. */
+    val delta: VolumeDelta? = null,
 )
+
+/** Volume that buyers took minus volume that sellers took: the last bar and the sum of the last [bars] bars. */
+data class VolumeDelta(val last: Double, val sum: Double, val bars: Int)
 
 /**
  * Order-flow / institutional analytics bounded by what the data can legitimately support.
  * With OHLCV bars we expose volume-profile approximations, VWAP and anchored VWAP only.
- * Delta, footprint, bid/ask imbalance, liquidity heatmap, market depth, auction-market theory
+ * Delta is there when the source states the buy volume of every bar.
+ * Footprint, bid/ask imbalance, liquidity heatmap, market depth, auction-market theory
  * and absorption/exhaustion need ticks/order book data and are NOT AVAILABLE (never fabricated
  * from OHLC bars).
  */
@@ -67,6 +74,7 @@ object OrderFlowCapabilities {
         hasTicks: Boolean = false,
         hasBidAsk: Boolean = false,
         hasDepth: Boolean = false,
+        hasBuyVolume: Boolean = false,
     ): List<OrderFlowCapability> {
         val ohlcvNote = if (hasVolume) {
             "Computed from candle volume as an OHLCV approximation (each candle's volume spread uniformly across its high-low range); not tick or order-flow data."
@@ -98,7 +106,8 @@ object OrderFlowCapabilities {
             ohlcv(POC, "Point of Control"),
             OrderFlowCapability(VWAP, "VWAP", if (hasVolume) OrderFlowAvailability.AVAILABLE_OHLCV_APPROXIMATION else OrderFlowAvailability.NOT_AVAILABLE, "Session VWAP resets each UTC day; uses supplied synthetic/broker tick volume.", approximation = true),
             OrderFlowCapability(ANCHORED_VWAP, "Anchored VWAP", if (hasVolume) OrderFlowAvailability.AVAILABLE_OHLCV_APPROXIMATION else OrderFlowAvailability.NOT_AVAILABLE, "Anchored at the selected candle; uses supplied synthetic/broker tick volume.", approximation = true),
-            tickOnly(DELTA, "Delta", hasTicks),
+            if (hasBuyVolume) OrderFlowCapability(DELTA, "Delta", OrderFlowAvailability.AVAILABLE, "The source states how much of each candle's volume buyers took from the order book.")
+            else tickOnly(DELTA, "Delta", hasTicks),
             tickOnly(FOOTPRINT, "Footprint", hasTicks),
             tickOnly(BID_ASK_IMBALANCE, "Bid/Ask imbalance", hasBidAsk),
             tickOnly(LIQUIDITY_HEATMAP, "Liquidity heatmap", hasDepth),
@@ -110,6 +119,7 @@ object OrderFlowCapabilities {
 }
 
 object OrderFlowAnalytics {
+    private const val DELTA_BARS = 60
     const val OHLCV_APPROXIMATION_NOTE =
         "OHLCV approximation: each candle's volume is spread uniformly across its high-low range. This is not tick/order-flow data and does not identify buyer/seller aggressor."
     const val VOLUME_SEMANTICS_NOTE =
@@ -188,7 +198,8 @@ object OrderFlowAnalytics {
         valueAreaPercent: Double = 70.0,
     ): OrderFlowSnapshot {
         val hasVolume = hasVolume(candles)
-        val capabilities = OrderFlowCapabilities.all(hasVolume = hasVolume)
+        val delta = volumeDelta(candles)
+        val capabilities = OrderFlowCapabilities.all(hasVolume = hasVolume, hasBuyVolume = delta != null)
         val profile = if (hasVolume) volumeProfile(candles, fromIndex, toIndex, bins, valueAreaPercent, anchorIndex) else null
         val sessions = if (hasVolume && candles.isNotEmpty()) sessionProfiles(candles, bins, valueAreaPercent) else emptyList()
         val anchor = anchorIndex ?: (candles.size / 3).coerceAtLeast(0)
@@ -206,7 +217,14 @@ object OrderFlowAnalytics {
             anchoredVwap = anchored,
             approximationNote = OHLCV_APPROXIMATION_NOTE,
             volumeSemanticsLabel = VOLUME_SEMANTICS_NOTE,
-            unavailableLayers = capabilities.filter { it.availability != OrderFlowAvailability.AVAILABLE_OHLCV_APPROXIMATION }.map { it.title },
+            unavailableLayers = capabilities.filter { it.availability != OrderFlowAvailability.AVAILABLE && it.availability != OrderFlowAvailability.AVAILABLE_OHLCV_APPROXIMATION }.map { it.title },
+            delta = delta,
         )
+    }
+
+    /** From the bars at the end that all have a buy volume, at most [DELTA_BARS]. */
+    fun volumeDelta(candles: List<Candle>): VolumeDelta? {
+        val recent = candles.takeLast(DELTA_BARS).takeLastWhile { it.boughtVolume != null }.map { it.volumeDelta!! }
+        return if (recent.isEmpty()) null else VolumeDelta(recent.last(), recent.sum(), recent.size)
     }
 }

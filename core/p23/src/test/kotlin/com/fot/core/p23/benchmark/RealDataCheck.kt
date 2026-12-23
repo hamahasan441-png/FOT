@@ -1,0 +1,291 @@
+package com.fot.core.p23.benchmark
+
+import com.fot.core.autonomous.execution.MarketSeries
+import com.fot.core.marketdata.HistoryRequest
+import com.fot.core.marketdata.ProviderResult
+import com.fot.core.model.Timeframe
+import com.fot.core.p23.marketdata.catalog.ImportResult
+import com.fot.core.p23.marketdata.fetch.BinanceArchive
+import com.fot.core.p23.marketdata.fetch.BinanceArchiveOutcome
+import com.fot.core.p23.marketdata.fetch.BinanceArchiveRequest
+import com.fot.core.p23.marketdata.fetch.DownloadTransport
+import com.fot.core.p23.marketdata.fetch.OkHttpDownloadTransport
+import com.fot.core.p23.marketdata.catalog.ChartDatasets
+import com.fot.core.p23.marketdata.live.BinanceSpotProvider
+import com.fot.core.p23.marketdata.live.LiveFeedRunner
+import com.fot.core.p23.marketdata.live.LiveMarketFeed
+import com.fot.core.p23.marketdata.live.LiveSeriesId
+import com.fot.core.p23.marketdata.live.TradeTape
+import com.fot.core.p23.marketdata.positions.CftcPositions
+import com.fot.core.p23.marketdata.positions.PositionAnswer
+import com.fot.core.p23.marketdata.positions.PositionMarket
+import com.fot.core.p23.quant.level.LevelStudy
+import com.fot.core.p23.quant.level.LevelStudyOutcome
+import com.fot.core.p23.qx.QxFormulaDiscovery
+import com.fot.core.p23.qx.mission.MissionBudget
+import com.fot.core.p23.qx.mission.TestPhone
+import com.fot.core.p23.risk.Holding
+import com.fot.core.p23.risk.PortfolioAnswer
+import com.fot.core.p23.risk.PortfolioRisk
+import java.io.File
+import java.util.Locale
+
+/**
+ * Runs the research of the app on real prices: `./gradlew :core:p23:realDataCheck --args="--dir=/tmp/real --accept-terms"`.
+ * The files come from the public Binance archive under its terms (CC BY-NC-SA 4.0, personal use). They are
+ * never written into the repository. It is not a test: it needs the network and its numbers are market history.
+ */
+fun main(args: Array<String>) {
+    fun value(name: String, default: String) = args.firstOrNull { it.startsWith("--$name=") }?.substringAfter('=') ?: default
+    require("--accept-terms" in args) { "Read ${BinanceArchive.TERMS_URL} and pass --accept-terms." }
+    val dir = File(value("dir", "build/real-data"))
+    val steps = value("steps", "study,models").split(',')
+    val phone = TestPhone(dir)
+    // The bucket behind data.binance.vision, for networks that reach only this host.
+    val base = value("host", BinanceArchive.HOST)
+    val http = OkHttpDownloadTransport()
+    val transport = DownloadTransport { http.execute(it.copy(url = it.url.replace(BinanceArchive.HOST, base))) }
+
+    if ("positions" in steps) return positions()
+    if ("portfolio" in steps) return portfolio()
+    if ("trades" in steps) return trades(value("symbols", "BTCUSDT,ETHUSDT,XRPUSDT,PAXGUSDT").split(','), Timeframe.valueOf(value("timeframe", "M5")))
+    if ("live" in steps) return live(value("symbols", "BTCUSDT").split(','), value("seconds", "150").toLong())
+
+    val pooled = LinkedHashMap<String, ArrayList<LevelModelFamilies.Scores>>()
+    for (symbol in value("symbols", "BTCUSDT").split(',')) {
+        val request = BinanceArchiveRequest(symbol, Timeframe.valueOf(value("timeframe", "M5")), value("from", "2024-01"), value("to", "2024-12"), termsAccepted = true)
+        val clock = System.nanoTime()
+        val manifest = phone.catalog.list().firstOrNull { it.instrument == symbol && it.resolution.timeframe == request.timeframe }
+            ?: when (val got = BinanceArchive(File(dir, "work"), phone.catalog, transport).run(request)) {
+                is BinanceArchiveOutcome.Failed -> error("$symbol: ${got.code} ${got.message}")
+                is BinanceArchiveOutcome.Imported -> (got.result as? ImportResult.Success)?.manifest ?: error("$symbol: ${got.result}")
+            }
+        println("\n## $symbol: ${manifest.recordCount} bars, quality ${manifest.qualityReport.quality}, ${manifest.qualityReport.issues.joinToString(" ")} (${seconds(clock)})")
+        val bars = checkNotNull(phone.catalog.candles(manifest.datasetId))
+        val series = MarketSeries(symbol, request.timeframe, bars)
+
+        if ("study" in steps) {
+            val t = System.nanoTime()
+            when (val r = LevelStudy.run(series, ChartDatasets.assumedCosts(manifest), exchangeVolume = true)) {
+                is LevelStudyOutcome.Unavailable -> println("Study: ${r.reason}")
+                is LevelStudyOutcome.Done -> r.result.run {
+                    println("Study (${seconds(t)}): ${tests.size} visits. First part ${f(first.reversed)} reversed, chance ${f(first.chance)}, t ${f(first.tStat)}. Later ${f(later.reversed)}, ${f(later.chance)}, t ${f(later.tStat)}. Holds: $overallHolds. Costs need ${f(costShare)} more.")
+                    features.forEach { println("  ${it.feature.name}: first ${f(it.score.selection.mean)} (t ${f(it.score.selection.tStat)}), later ${f(it.score.check.mean)} (t ${f(it.score.check.tStat)}), holds ${it.score.holds}, better side ${it.filtered?.let { s -> "${f(s.excess)} over chance, ${s.tests} visits" }}") }
+                    println("  Model: loss ${f(model.lossModel)}, chance ${f(model.lossChance)}, average ${f(model.lossAverage)}, gain p05 ${model.improvementP05?.let(::f)}, better ${model.better}")
+                    println("  Left out: $leftOut")
+                }
+            }
+        }
+        if ("exhaustion" in steps) exhaustion(bars)
+        if ("models" in steps) {
+            val t = System.nanoTime()
+            val features = LevelStudy.features(com.fot.core.indicators.factor.FactorPanel.fields(bars, true))
+            val visits = LevelStudy.visits(series, features).tests
+            println("Families (${visits.size - visits.size / 2} later visits):")
+            for (s in LevelModelFamilies.compare(bars, visits, features.size)) {
+                println("  ${s.name.padEnd(40)} gain ${f(s.mean)}  z ${f(s.z)}  p05 ${f(s.p05)}")
+                pooled.getOrPut(s.name) { ArrayList() } += s
+            }
+            println("  ${seconds(t)}")
+        }
+        if ("formulas" in steps) {
+            val t = System.nanoTime()
+            when (val r = QxFormulaDiscovery(phone.catalog, null) { bars[bars.size * 4 / 5].openTimeEpochMs }.run(manifest.datasetId)) {
+                is QxFormulaDiscovery.Result.Unavailable -> println("Formulas: ${r.reason}")
+                is QxFormulaDiscovery.Result.Done -> {
+                    println("Formulas (${seconds(t)}): ${r.search.tried.size} tried on ${r.series.candles.size} bars, ${r.search.held.size} of ${r.search.found.size} checked hold.")
+                    for (x in r.search.found) println("  ${if (x in r.search.held) "holds" else "     "} ${x.origin.label.padEnd(8)} first ${f(x.result.first.mean)} (t ${f(x.result.first.tStat)}), later ${f(x.result.later.mean)} (t ${f(x.result.later.tStat)}), shifted ${f(x.result.shiftedP)}, same as ${x.result.explainedBy}: ${x.result.expression.text}")
+                }
+            }
+        }
+        if ("mission" in steps) {
+            val t = System.nanoTime()
+            val mission = phone.create(value("goal", "Discover_why_support_levels_break_or_reverse_on_SYMBOL_${request.timeframe.label.lowercase()}_and_develop_a_robust_strategy").replace("SYMBOL", symbol).replace('_', ' '), MissionBudget(maxCandidates = value("rules", "3").toInt(), maxMinutes = 120))
+            val done = phone.run(mission.id) { m -> m.log.lastOrNull()?.let { println("  [${seconds(t)}] ${it.step}: ${it.summary}") } }
+            println("Mission (${seconds(t)}): ${done.state} ${done.message}")
+            println(done.report)
+        }
+    }
+    if (pooled.values.any { it.size > 1 }) {
+        println("\n## All symbols together")
+        for ((name, parts) in pooled) {
+            val all = LevelModelFamilies.Scores(name, parts.flatMap { it.gain.toList() }.toDoubleArray())
+            println("  ${name.padEnd(40)} gain ${f(all.mean)}  z ${f(all.z)}  p05 ${f(all.p05)}  better in ${parts.count { it.mean > 0 }} of ${parts.size}")
+        }
+    }
+}
+
+/** Every market of the positions report from the real service. */
+private fun positions() {
+    val source = CftcPositions(null, { OkHttpDownloadTransport() }).apply { setEnabled(true) }
+    val symbols = mapOf(PositionMarket.YEN to "USDJPY", PositionMarket.FRANC to "USDCHF", PositionMarket.CANADA to "USDCAD", PositionMarket.MEXICO to "USDMXN")
+    for (m in PositionMarket.entries) {
+        val symbol = symbols[m] ?: m.label.let { l -> listOf("XAUUSD", "XAGUSD", "XPTUSD", "XPDUSD", "XCUUSD", "USOIL", "EURUSD", "GBPUSD", "AUDUSD", "NZDUSD", "US500", "NAS100", "US30", "BTCUSDT", "ETHUSDT", "SOLUSDT", "XRPUSDT").single { PositionMarket.of(it)?.label == l } }
+        when (val a = source.read(symbol)) {
+            is PositionAnswer.None -> println("${m.name}: ${a.reason}")
+            is PositionAnswer.Known -> a.reading.run { println("${symbol.padEnd(8)} ${m.label.padEnd(18)} ${source.state.markets.getValue(m).reports.size} reports, ${report.day}, net ${f(net)}, before ${before?.net?.let(::f)}, rank ${rank?.let(::f)} of $compared, old $old") }
+        }
+        Thread.sleep(1_000)
+    }
+    println("USDJPY on 2025-11-20: ${(source.read("USDJPY", java.time.Instant.parse("2025-11-20T12:00:00Z").toEpochMilli()) as PositionAnswer.Known).reading.report}")
+}
+
+/**
+ * How well [PortfolioRisk] tells the risk of the next 30 days: 200 random portfolios of ten markets, every 30 days
+ * since March 2021, against adding the risks up and against treating the markets as unrelated.
+ */
+private fun trades(symbols: List<String>, timeframe: Timeframe) {
+    val provider = BinanceSpotProvider(OkHttpDownloadTransport())
+    for (symbol in symbols) {
+        val tape = TradeTape(provider, (provider.lookup(symbol) as ProviderResult.Success).value, timeframe)
+        println("\n## $symbol, chart ${timeframe.label}")
+        repeat(3) { k ->
+            val t = System.nanoTime()
+            when (val got = tape.step()) {
+                is ProviderResult.Failure -> println("  ${got.code} ${got.message}")
+                is ProviderResult.Success -> got.value.run {
+                    println("  step ${k + 1} (${seconds(t)}): ${this.trades} trades in ${(asOfMs - sinceMs) / 60_000} min, ${footprint.bars.size} bars of ${this.timeframe.label}, rows of ${footprint.settings.rowSize.toPlainString()}, gaps ${footprint.sequenceGapCount}, true footprint ${footprint.isTrueFootprint} ${footprint.warnings}")
+                    println("    spread ${dom.spread?.toPlainString()} (${dom.spreadBps?.let(::f)} bps), depth ${f(dom.depthImbalance ?: 0.0)}, big trades ${bigTrade.events.size} from ${bigTrade.threshold?.threshold?.toPlainString()} in ${bigTrade.clusters.size} groups, frames ${heatmap.frames.size}, changes ${heatmap.changes.size}, walls ${heatmap.wallHypotheses.size}, ${orderFlow.classification}")
+                    val clock = System.nanoTime(); tape.read(asOfMs); println("    computing alone ${seconds(clock)}")
+                    if (k == 2) {
+                        // The trades of a bar have to add up to the candle of the exchange.
+                        val bars = (provider.barsSince(instrument, this.timeframe, footprint.bars.first().startMs, 100) as ProviderResult.Success).value.associateBy { it.openTimeEpochMs }
+                        val differing = footprint.bars.count { b -> bars.getValue(b.startMs).let { c -> kotlin.math.abs(c.volume - b.totalVolume.toDouble()) > 1e-6 * c.volume + 1e-9 || c.boughtVolume?.let { x -> kotlin.math.abs(x - b.askVolume.toDouble()) > 1e-6 * c.volume + 1e-9 } != false || c.high != b.high?.toDouble() || c.low != b.low?.toDouble() } }
+                        val first = footprint.bars.first().startMs; val end = footprint.bars.last().endMs
+                        val quant = footprint.bars.mapNotNull { b -> bars[b.startMs]?.let { c -> com.fot.core.p23.quant.QuantBar(b.startMs, b.endMs, c.open.toBigDecimal(), c.high.toBigDecimal(), c.low.toBigDecimal(), c.close.toBigDecimal(), c.volume.toBigDecimal(), b.instrument, b.provenance.first()) } }
+                        fun profile(q: List<com.fot.core.p23.quant.QuantBar>, t: List<com.fot.core.p23.quant.TradeEvent>) = com.fot.core.p23.quant.VolumeProfileEngine.referenceProfileForWindow(q, t, com.fot.core.p23.quant.ProfileWindowSpec("check", "check", com.fot.core.p23.quant.WindowKind.FIXED_RANGE, first, end), instrument.symbol,
+                            com.fot.core.p23.quant.ProfileConfig(bucketTicks = footprint.settings.rowTicks, maxTicksPerBar = 2_000, maxBuckets = 5_000), end, priceIncrement = footprint.settings.tickSize)
+                        val real = profile(emptyList(), tape.held()); val guess = profile(quant, emptyList())
+                        val a = real.buckets.associate { it.priceLow.toDouble() to it.volume.toDouble() / real.totalVolume.toDouble() }; val b = guess.buckets.associate { it.priceLow.toDouble() to it.volume.toDouble() / guess.totalVolume.toDouble() }
+                        println("    volume at price from candles: ${f(100 * (a.keys + b.keys).sumOf { kotlin.math.abs((a[it] ?: 0.0) - (b[it] ?: 0.0)) } / 2)} % of the volume at a wrong price, most traded price ${real.poc?.toPlainString()} and from candles ${guess.poc?.toPlainString()}, rows ${real.buckets.size}")
+                        println("    $differing of ${footprint.bars.size} bars differ from the candle of the exchange (volume, buy volume, high, low)")
+                    }
+                }
+            }
+            Thread.sleep(3_000)
+        }
+    }
+}
+
+private fun portfolio() {
+    val provider = BinanceSpotProvider(OkHttpDownloadTransport())
+    val names = listOf("BTCUSDT", "ETHUSDT", "BNBUSDT", "SOLUSDT", "XRPUSDT", "ADAUSDT", "LTCUSDT", "LINKUSDT", "EURUSDT", "PAXGUSDT")
+    val from = java.time.Instant.parse("2020-09-01T00:00:00Z").toEpochMilli()
+    val days = names.associateWith { n -> (provider.barsSince((provider.lookup(n) as ProviderResult.Success).value, Timeframe.D1, from, 10_000) as ProviderResult.Success).value }
+    val times = days.values.map { d -> d.map { it.openTimeEpochMs }.toSet() }.reduce { a, b -> a intersect b }.sorted()
+    val bars = days.mapValues { (_, d) -> d.associateBy { it.openTimeEpochMs }.let { m -> times.map(m::getValue) } }
+    val random = java.util.Random(7)
+    val portfolios = List(200) { k -> names.shuffled(random).take(2 + random.nextInt(5)).let { set -> set.map { it to (if (k % 2 == 0 || random.nextBoolean()) 1.0 else -1.0) / set.size } } }
+    val errors = LinkedHashMap<String, ArrayList<Double>>()
+    val ratios = ArrayList<Double>()
+    val even = ArrayList<Double>(); val same = ArrayList<Double>()
+    var windows = 0
+    for (now in 180 until times.size - 30 step 30) {
+        windows++
+        for (p in portfolios) {
+            fun next(weights: List<Double>) = (now until now + 30).map { d -> p.indices.map { i -> weights[i] * (bars.getValue(p[i].first)[d + 1].close / bars.getValue(p[i].first)[d].close - 1.0) } }
+            fun largest(weights: List<Double>): Double = next(weights).let { r -> val all = r.sumOf { x -> x.sum() * x.sum() }; p.indices.maxOf { i -> r.sumOf { x -> x[i] * x.sum() } / all } - 1.0 / p.size }
+            val r = (PortfolioRisk.read(p.map { (n, w) -> Holding(n, w, bars.getValue(n).subList(0, now + 1)) }, false) as PortfolioAnswer.Known).reading
+            val real = kotlin.math.sqrt(next(p.map { it.second }).sumOf { x -> x.sum() * x.sum() } / 30)
+            val long = p.all { it.second > 0 }
+            for ((name, v) in listOf("added up" to r.holdings.sumOf { kotlin.math.abs(it.weight) * it.volatility }, "unrelated" to r.unrelated, "together" to r.volatility)) {
+                val e = kotlin.math.ln(real / v)
+                errors.getOrPut("$name, all") { ArrayList() } += kotlin.math.abs(e)
+                errors.getOrPut("$name, ${if (long) "only long" else "long and short"}") { ArrayList() } += kotlin.math.abs(e)
+            }
+            if (long) { ratios += real / r.unrelated; same += largest(p.map { it.second }); even += largest(p.map { (n, _) -> r.holdings.single { it.symbol == n }.evenWeight }) }
+        }
+    }
+    println("$windows windows, ${times.size} days")
+    errors.forEach { (name, e) -> println("  ${name.padEnd(28)} mean error of the logarithm ${f(e.average())}") }
+    println("  only long: the risk that came was ${f(ratios.sorted()[ratios.size / 2])} times the one of unrelated markets (median)")
+    println("  largest share of the risk above an even one: same amounts ${f(same.average())}, even risk ${f(even.average())}")
+    println("  Ten markets now: " + (PortfolioRisk.read(names.map { Holding(it, 0.1, bars.getValue(it)) }, false) as PortfolioAnswer.Known).reading.run { "bets ${f(bets)}, volatility ${f(volatility)}, closest $closest" })
+}
+
+/**
+ * Do prices turn after bars that look exhausted? The two rules of `OrderFlowAnalytics` on candles: a long outer
+ * wick with a volume in the top tenth of the 100 bars before, and a high above the last five that closes back
+ * below it. The price turns when it goes two average ranges back before it goes two on; chance is one half. The
+ * last fifth of the bars stays unread.
+ */
+private fun exhaustion(all: List<com.fot.core.model.Candle>) {
+    val bars = all.subList(0, all.size * 4 / 5)
+    fun turned(rule: (Int) -> Int): List<Pair<Int, Boolean>> {
+        val out = ArrayList<Pair<Int, Boolean>>()
+        var i = 100
+        while (i < bars.size - 1) {
+            val side = rule(i)
+            if (side == 0) { i++; continue }
+            val target = 2 * (i - 13..i).sumOf { maxOf(bars[it].high, bars[it - 1].close) - minOf(bars[it].low, bars[it - 1].close) } / 14
+            val end = (i + 1..minOf(i + 300, bars.lastIndex)).firstOrNull { bars[it].high >= bars[i].close + target || bars[it].low <= bars[i].close - target }
+            if (end != null) {
+                val up = bars[end].high >= bars[i].close + target; val down = bars[end].low <= bars[i].close - target
+                if (up != down) out += i to (if (side > 0) down else up)
+            }
+            i = end ?: (i + 300)
+        }
+        return out
+    }
+    val rules = mapOf<String, (Int) -> Int>(
+        "long wick, high volume" to { i ->
+            val b = bars[i]; val range = b.high - b.low
+            if (range <= 0 || b.volume < bars.subList(i - 100, i).map { it.volume }.sorted()[89]) 0
+            else if ((b.high - maxOf(b.open, b.close)) / range >= 0.5) 1 else if ((minOf(b.open, b.close) - b.low) / range >= 0.5) -1 else 0
+        },
+        "failed auction" to { i ->
+            val b = bars[i]; val before = bars.subList(i - 5, i); val high = before.maxOf { it.high }; val low = before.minOf { it.low }
+            val above = b.high > high && b.close < high; val below = b.low < low && b.close > low
+            if (above == below) 0 else if (above) 1 else -1
+        },
+    )
+    println("Bars that look exhausted:")
+    for ((name, rule) in rules) {
+        val (first, later) = turned(rule).partition { it.first < bars.size * 3 / 5 }
+        fun text(x: List<Pair<Int, Boolean>>): String = (x.count { it.second }.toDouble() / x.size).let { "${x.size} bars, ${f(it)} turned, z ${f((it - 0.5) * 2 * kotlin.math.sqrt(x.size.toDouble()))}" }
+        println("  ${name.padEnd(24)} first ${text(first)}; later ${text(later)}")
+    }
+}
+
+/** The live feed of the app against the real exchange: clock, symbols, every timeframe, and new bars as they end. */
+private fun live(symbols: List<String>, seconds: Long) {
+    var requests = 0
+    val http = OkHttpDownloadTransport()
+    val provider = BinanceSpotProvider(DownloadTransport { requests++; http.execute(it) })
+    println("Clock: ${provider.syncClock()}")
+    println("Unknown symbol: ${provider.lookup("NOSUCHUSDT")}")
+    val instruments = symbols.map { (provider.lookup(it) as ProviderResult.Success).value }
+    for (i in instruments) {
+        println("\n## ${i.displayName}, step ${i.tickSize}, ${i.pricePrecision} decimals")
+        for (timeframe in Timeframe.entries) {
+            val t = System.nanoTime()
+            when (val got = provider.bars(HistoryRequest(i, timeframe, 1_000))) {
+                is ProviderResult.Failure -> println("  ${timeframe.label}: ${got.code} ${got.message}")
+                is ProviderResult.Success -> got.value.run {
+                    val steps = closed.zipWithNext().count { (a, b) -> b.openTimeEpochMs - a.openTimeEpochMs != timeframe.minutes * 60_000L }
+                    val detail = closed.count { it.tradedValue != null && it.boughtVolume != null }
+                    println("  ${timeframe.label.padEnd(4)} ${closed.size} finished, running ${open != null}, holes $steps, with turnover and buyers $detail, last ${closed.last()} (${seconds(t)})")
+                }
+            }
+        }
+        val from = System.currentTimeMillis() - 2_500 * 60_000L
+        val missing = provider.barsSince(i, Timeframe.M1, from, 5_000)
+        println("  Catching up 2,500 minutes: ${(missing as? ProviderResult.Success)?.value?.size ?: missing}")
+    }
+    println("\n## Feed for $seconds s")
+    val before = requests
+    val start = System.currentTimeMillis()
+    val feed = LiveFeedRunner(LiveMarketFeed(provider)) { updates ->
+        for (u in updates) println("  +${(System.currentTimeMillis() - start) / 1_000} s ${u.id.instrument.symbol} ${u.id.timeframe.label}: ${u.snapshot.candles.size} bars, last closed " +
+            "${u.snapshot.candles.lastOrNull()?.let { java.time.Instant.ofEpochMilli(it.openTimeEpochMs) }}, price ${u.lastPrice}, ${u.snapshot.statusBadge}, ${u.snapshot.quality?.freshness}, live ${u.snapshot.isLive}, problem ${u.problem}")
+    }
+    feed.watch(instruments.flatMap { listOf(LiveSeriesId(it, Timeframe.M1), LiveSeriesId(it, Timeframe.M5)) }.toSet())
+    feed.start()
+    Thread.sleep(seconds * 1_000)
+    feed.stop()
+    Thread.sleep(1_000)
+    println("${requests - before} requests for the feed, $requests in all")
+}
+
+private fun f(x: Double) = "%.4f".format(Locale.ROOT, x)
+private fun seconds(since: Long) = "%.1f s".format(Locale.ROOT, (System.nanoTime() - since) / 1e9)

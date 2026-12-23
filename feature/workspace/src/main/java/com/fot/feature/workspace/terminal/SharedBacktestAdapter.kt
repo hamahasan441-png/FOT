@@ -9,12 +9,10 @@ import com.fot.core.model.Candle
 import com.fot.core.model.Timeframe
 import com.fot.core.strategy.backtest.BacktestReport
 import com.fot.core.strategy.backtest.BacktestStatus
-import com.fot.core.strategy.backtest.CostModel
 import com.fot.core.strategy.backtest.PerformanceMetrics
 import com.fot.core.strategy.backtest.TradeRecord
 import com.fot.core.strategy.model.StrategyDefinition
 import com.fot.core.autonomous.execution.TrainTestFoldPlanner
-import com.fot.core.autonomous.execution.toExecutionCosts
 import com.fot.core.strategy.walkforward.BacktestWindow
 import com.fot.core.strategy.walkforward.WalkForwardAggregate
 import com.fot.core.strategy.walkforward.WalkForwardReport
@@ -26,16 +24,13 @@ import com.fot.core.strategy.walkforward.WalkForwardWindowResult
  */
 object SharedBacktestAdapter {
     const val REPORT_NOTE: String =
-        "Synthetic research diagnostic from the shared FOT execution kernel. Not a forecast and not evidence of live performance."
-
-    /** Delegates to the canonical cost mapping in core:autonomous (V5 R01). */
-    fun toExecutionCosts(costModel: CostModel): ExecutionCosts = costModel.toExecutionCosts()
+        "Research diagnostic from the shared FOT execution kernel. Not a forecast and not evidence of live performance."
 
     fun runBacktest(
         strategy: StrategyDefinition,
         candles: List<Candle>,
         initialEquity: Double,
-        costModel: CostModel,
+        costs: ExecutionCosts,
         timeframe: Timeframe?,
         warmUpBars: Int,
         startIndex: Int = 0,
@@ -49,7 +44,7 @@ object SharedBacktestAdapter {
             timeframeLabel = timeframe?.label ?: "UNKNOWN",
             config = ExecutionConfig(
                 initialEquity = initialEquity,
-                costs = toExecutionCosts(costModel),
+                costs = costs,
                 startIndex = startIndex,
                 endIndex = endIndex,
                 warmUpBars = warmUpBars,
@@ -85,7 +80,8 @@ object SharedBacktestAdapter {
                 targetPrice = t.targetPrice,
                 quantity = t.quantity,
                 riskAmount = t.initialRiskAmount,
-                grossPnl = t.grossPnl,
+                // This report has no spread or slippage field, so its gross result is the one before commission only.
+                grossPnl = t.netPnl + t.commission,
                 commission = t.commission,
                 netPnl = t.netPnl,
                 rMultiple = t.rMultiple,
@@ -137,7 +133,7 @@ object SharedBacktestAdapter {
         variants: List<Pair<String, StrategyDefinition>>,
         candles: List<Candle>,
         initialEquity: Double,
-        costModel: CostModel,
+        costs: ExecutionCosts,
         inSampleBars: Int,
         outOfSampleBars: Int,
         stepBars: Int? = null,
@@ -177,7 +173,7 @@ object SharedBacktestAdapter {
                     strategy = strategy,
                     candles = candles,
                     initialEquity = initialEquity,
-                    costModel = costModel,
+                    costs = costs,
                     timeframe = timeframe,
                     warmUpBars = warmUpBars,
                     startIndex = window.inSampleStart,
@@ -196,7 +192,7 @@ object SharedBacktestAdapter {
                     strategy = strategy,
                     candles = candles,
                     initialEquity = initialEquity,
-                    costModel = costModel,
+                    costs = costs,
                     timeframe = timeframe,
                     warmUpBars = warmUpBars,
                     startIndex = window.outOfSampleStart,

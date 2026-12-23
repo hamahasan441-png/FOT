@@ -1,0 +1,97 @@
+package com.fot.core.p23.qx.chat
+
+import com.fot.core.p23.storage.P23JsonStore
+import com.fot.core.p23.storage.StoreLoadResult
+import java.io.File
+import java.math.BigDecimal
+import kotlinx.serialization.Serializable
+
+/**
+ * One line that an answer rests on. [ref] names where it comes from. [share] is what may be sent to an
+ * AI provider; it is empty for text that stays on the device.
+ */
+@Serializable
+data class ChatEvidence(val id: String, val ref: String, val text: String, val share: String = "")
+
+@Serializable
+enum class ChatActionKind { START_RESEARCH, OPEN_CHART, CANCEL_MISSION }
+
+@Serializable
+data class ChatAction(val kind: ChatActionKind, val label: String, val argument: String = "")
+
+@Serializable
+data class ChatMessage(
+    val id: Long,
+    val atMs: Long,
+    val fromOwner: Boolean,
+    val text: String,
+    /** The question that this message answers, or 0. */
+    val answers: Long = 0L,
+    /** Which bars or entries the answer used. */
+    val source: String = "",
+    val evidence: List<ChatEvidence> = emptyList(),
+    val warnings: List<String> = emptyList(),
+    val actions: List<ChatAction> = emptyList(),
+    val missionId: String = "",
+    /** The AI model that wrote the text, or empty when FOT wrote it from its own calculations. */
+    val model: String = "",
+)
+
+/** What the owner chose for the conversation and for research that the conversation starts. */
+@Serializable
+data class MasterAiSettings(
+    /** Exact OpenRouter model, or empty. */
+    val model: String = "",
+    /** Highest total of all AI reservations of this phone, in USD. */
+    val limitUsd: String = "",
+    /** The owner agreed to send questions to [model] without a confirmation each time, up to [limitUsd]. */
+    val answerAtOnce: Boolean = false,
+    /** AI proposals of a mission that the conversation starts. They need [answerAtOnce]. */
+    val proposals: Int = 0,
+    val rules: Int = 6,
+    val minutes: Int = 60,
+    val readAloud: Boolean = false,
+    /** Language tag of the speech app, or empty for the language of the phone. */
+    val speechLanguage: String = "",
+) {
+    val limit: BigDecimal? get() = limitUsd.takeIf { Regex("[0-9]{1,6}([.][0-9]{1,8})?").matches(it) }?.toBigDecimal()?.takeIf { it.signum() > 0 }
+    /** The consent holds for this model and this limit only. */
+    val mayAnswerAtOnce: Boolean get() = answerAtOnce && model.isNotBlank() && limit != null
+
+    fun with(model: String = this.model, limitUsd: String = this.limitUsd): MasterAiSettings =
+        copy(model = model.trim(), limitUsd = limitUsd.trim(), answerAtOnce = answerAtOnce && model.trim() == this.model && limitUsd.trim() == this.limitUsd)
+}
+
+@Serializable
+private data class SavedConversation(val messages: List<ChatMessage> = emptyList())
+
+/** The conversation of this device. The newest [MAX_MESSAGES] messages are kept. */
+class ConversationStore(directory: File?, nowMs: () -> Long) {
+    private val chat = directory?.let { P23JsonStore(File(it, "master_ai_chat.json"), SavedConversation.serializer(), nowMs = nowMs) }
+    private val settings = directory?.let { P23JsonStore(File(it, "master_ai_settings.json"), MasterAiSettings.serializer(), nowMs = nowMs) }
+    /** Why the last save or load failed, or null. */
+    var problem: String? = null
+        private set
+
+    @Synchronized fun messages(): List<ChatMessage> = when (val r = chat?.load()) {
+        is StoreLoadResult.Loaded -> r.value.messages
+        is StoreLoadResult.Corrupt -> { problem = "The earlier conversation cannot be read. ${r.message}"; emptyList() }
+        else -> emptyList()
+    }
+
+    @Synchronized fun saveMessages(all: List<ChatMessage>) {
+        if (chat != null) problem = if (chat.save(SavedConversation(all.takeLast(MAX_MESSAGES)))) null else chat.lastSaveWarning
+    }
+
+    @Synchronized fun settings(): MasterAiSettings = when (val r = settings?.load()) {
+        is StoreLoadResult.Loaded -> r.value
+        is StoreLoadResult.Corrupt -> { problem = "The Master AI settings cannot be read. ${r.message}"; MasterAiSettings() }
+        else -> MasterAiSettings()
+    }
+
+    @Synchronized fun saveSettings(value: MasterAiSettings) {
+        if (settings != null) problem = if (settings.save(value)) null else settings.lastSaveWarning
+    }
+
+    companion object { const val MAX_MESSAGES = 200 }
+}

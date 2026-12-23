@@ -9,6 +9,7 @@ import com.fot.core.p23.quant.StrategyAction
 import com.fot.core.p23.quant.StrategyDecision
 import com.fot.core.p23.quant.StructureBias
 import java.math.BigDecimal
+import java.util.Locale
 
 enum class CrossEngineOutcome { ENTER_PAPER, WAIT, REJECT, NO_DECISION, BLOCKED, UNKNOWN }
 
@@ -56,13 +57,14 @@ object CrossEngineAggregator {
         } else missing.add("Profile B unavailable.")
         val conf = step.confluence
         if (conf != null) {
-            if (conf.hasConfluence) supporting.add("Dual-HVN confluence met: score=${"%.3f".format(conf.totalScore)}, value overlap=${"%.1f".format(conf.valueAreaOverlapPct)}%.")
-            else contradictory.add("Dual-HVN confluence not met / profile divergence: score=${"%.3f".format(conf.totalScore)}.")
+            if (conf.hasConfluence) supporting.add("Dual-HVN confluence met: score=${"%.3f".format(Locale.ROOT, conf.totalScore)}, value overlap=${"%.1f".format(Locale.ROOT, conf.valueAreaOverlapPct)}%.")
+            else contradictory.add("Dual-HVN confluence not met / profile divergence: score=${"%.3f".format(Locale.ROOT, conf.totalScore)}.")
         } else missing.add("Profile confluence not computed.")
 
         step.footprint?.let { fp ->
             if (fp.approximationUsed) {
-                missing.add("Genuine Bid x Ask footprint missing: OHLCV volume approximation only; verified delta/aggressor flow is unavailable.")
+                missing.add("Genuine Bid x Ask footprint missing: OHLCV volume approximation only; " +
+                    if (fp.barSidesStated) "buy and sell volume are known for whole bars, not by price." else "verified delta/aggressor flow is unavailable.")
             } else {
                 supporting.add("Footprint genuine trade-event bars=${fp.bars.size}, quality=${fp.quality.label}, accepted=${fp.acceptedEventCount}, duplicates=${fp.duplicateCount}, invalid=${fp.invalidCount}, gaps=${fp.sequenceGapCount}.")
             }

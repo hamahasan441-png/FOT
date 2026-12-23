@@ -19,7 +19,7 @@ import kotlinx.coroutines.withContext
 
 /** Explicit opt-in development research. No final-holdout or live-order control. */
 @Composable
-internal fun QxFrozenResearchPanel(controller: AutonomousController, factorTest: QxFactorTest?) {
+internal fun QxFrozenResearchPanel(controller: AutonomousController, factorTest: QxFactorTest?, onOpenChart: () -> Unit) {
     val scope = rememberCoroutineScope()
     val colors = FotTheme.tokens.colors
     var expanded by remember { mutableStateOf(false) }
@@ -40,7 +40,7 @@ internal fun QxFrozenResearchPanel(controller: AutonomousController, factorTest:
     var cancellation by remember { mutableStateOf<OptimizationCancellation?>(null) }
     DisposableEffect(Unit) { onDispose { cancellation?.cancel() } }
     val selected = controller.selectedDataset as? DatasetSource.Catalog
-    var model by remember { mutableStateOf("") }
+    var model by remember { mutableStateOf(controller.chat.settings.model) }
     var goal by remember { mutableStateOf("") }
     var publicCatalog by remember { mutableStateOf<QxPublicCatalogSnapshot?>(null) }
     var catalogFilter by remember { mutableStateOf("") }
@@ -58,7 +58,7 @@ internal fun QxFrozenResearchPanel(controller: AutonomousController, factorTest:
         from = factorTest.fromMs.toString()
         to = factorTest.toMs.toString()
         reserved = factorTest.reservedFromMs.toString()
-        status = "Factor recipe ready. The compared range is filled in; only later bars can give an independent check."
+        status = "Recipe ready. The compared range is filled in; only later bars can give an independent check."
         ids = withContext(Dispatchers.IO) { controller.qxFrozenPlanIds() }
         batchIds = withContext(Dispatchers.IO) { controller.qxBatchIds() }
     }
@@ -148,7 +148,7 @@ internal fun QxFrozenResearchPanel(controller: AutonomousController, factorTest:
                 variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "qx_generate_ai_recipe")
             aiDraft?.let { draft ->
                 if (draft.comparedSignals > 0) {
-                    FotKeyValueRow("Factor candidate", "Chosen from ${draft.comparedSignals} compared signals", mono = false)
+                    FotKeyValueRow("Study candidate", "Chosen from ${draft.comparedSignals} compared signals", mono = false)
                 } else {
                     FotKeyValueRow("AI candidate", draft.recipe.family.name)
                     FotKeyValueRow("Model", draft.modelId, mono = false)
@@ -162,7 +162,7 @@ internal fun QxFrozenResearchPanel(controller: AutonomousController, factorTest:
             FotTextField(from, { from = it }, "Development start (UTC ms)", enabled = !running)
             FotTextField(to, { to = it }, "Last development bar open (UTC ms)", enabled = !running)
             FotTextField(reserved, { reserved = it }, "Reserved start (UTC ms)", enabled = !running)
-            FotTextField(holding, { holding = it.take(3) }, "Optional time exit in bars (1–60)", enabled = !running)
+            FotTextField(holding, { holding = it.take(3) }, "Time exit in bars (1–60, empty = 60)", enabled = !running)
             FotTextField(tick, { tick = it }, "Tick size", enabled = !running)
             FotTextField(spread, { spread = it }, "Spread (ticks)", enabled = !running)
             FotTextField(slippage, { slippage = it }, "Slippage (%)", enabled = !running)
@@ -197,7 +197,8 @@ internal fun QxFrozenResearchPanel(controller: AutonomousController, factorTest:
                                     controller.freezeQxPlan(QxResearchRequest(
                                         selection.copy(fromMs = f, toMs = t), chosen, manifest.assetClass,
                                         ExecutionCosts(tickSize = ts, spreadTicks = sp, slippagePct = sl, commissionPerTrade = cm),
-                                        h, System.currentTimeMillis(), aiDraft = chosenDraft, maxHoldingBars = horizon))
+                                        h, System.currentTimeMillis(), aiDraft = chosenDraft, maxHoldingBars = horizon,
+                                        design = com.fot.core.p23.qx.QxResearchBridge.CURRENT_DESIGN))
                                 }
                                 when (result) {
                                     is QxPlanResult.Saved -> { planId = result.plan.specHash; status = "Frozen plan saved." }
@@ -270,7 +271,8 @@ internal fun QxFrozenResearchPanel(controller: AutonomousController, factorTest:
                                 val manifest = checkNotNull(controller.datasetCatalog?.get(selection.datasetId))
                                 controller.createQxBatch(QxResearchRequest(selection.copy(fromMs = f, toMs = t),
                                     chosen, manifest.assetClass, ExecutionCosts(tickSize = ts, spreadTicks = sp,
-                                        slippagePct = sl, commissionPerTrade = cm), h, System.currentTimeMillis(), maxHoldingBars = horizon),
+                                        slippagePct = sl, commissionPerTrade = cm), h, System.currentTimeMillis(), maxHoldingBars = horizon,
+                                        design = com.fot.core.p23.qx.QxResearchBridge.CURRENT_DESIGN),
                                     m, q, limit)
                             }
                             when (result) {
@@ -364,6 +366,8 @@ internal fun QxFrozenResearchPanel(controller: AutonomousController, factorTest:
                 }
                 d.stopReasons.forEach { FotNotice(it, tone = colors.warning) }
                 d.downgradeReasons.forEach { FotNotice(it, tone = colors.warning) }
+                RunReplaySection(controller, d.specHash, onOpenChart)
+                CandidateStep(controller, d.specHash)
                 FotNotice("Development evidence only. No final holdout certification or auto-promotion.", tone = colors.info)
             }
         }

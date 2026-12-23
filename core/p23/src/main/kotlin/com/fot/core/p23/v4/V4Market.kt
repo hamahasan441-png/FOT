@@ -105,14 +105,14 @@ object V4MarketIntelligence {
         val of = step.orderFlow
         val orderFlowProvenance = when {
             of == null || of.classification == SideClassificationLabel.UNAVAILABLE -> OrderFlowProvenance.UNAVAILABLE
-            dataset.trades.isNotEmpty() && !of.isProxy && of.classification == SideClassificationLabel.PROVIDER_VERIFIED ->
+            (dataset.trades.isNotEmpty() || step.footprint?.barSidesStated == true) && !of.isProxy && of.classification == SideClassificationLabel.PROVIDER_VERIFIED ->
                 if (dataset.isSynthetic) OrderFlowProvenance.SYNTHETIC_DATA else OrderFlowProvenance.REAL_TRADE_DATA
             dataset.isSynthetic -> OrderFlowProvenance.SYNTHETIC_DATA
             else -> OrderFlowProvenance.OHLCV_PROXY
         }
         val footprintSummary = when {
             step.footprint == null -> "Footprint UNAVAILABLE."
-            step.footprint.approximationUsed -> "Footprint OHLCV approximation (not Bid x Ask); delta/CVD/aggressor unavailable; quality=${step.footprint.quality.label}; provenance=$footprintProvenance."
+            step.footprint.approximationUsed -> "Footprint OHLCV approximation (not Bid x Ask); ${if (step.footprint.barSidesStated) "delta/CVD stated by the exchange for whole bars" else "delta/CVD/aggressor unavailable"}; quality=${step.footprint.quality.label}; provenance=$footprintProvenance."
             else -> "Genuine trade-event footprint bars=${step.footprint.bars.size}, accepted=${step.footprint.acceptedEventCount}, quality=${step.footprint.quality.label}, provenance=$footprintProvenance."
         }
         val bigTradeSummary = when {

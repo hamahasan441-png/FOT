@@ -19,8 +19,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -41,7 +39,7 @@ import com.fot.core.p23.v4.GateStatus
 import com.fot.core.p23.v4.SpecialistStatus
 import com.fot.core.p23.v4.StrategyLifecycleMapping
 
-private fun v4RiskTone(state: RiskState): FotTone = when (state) {
+internal fun v4RiskTone(state: RiskState): FotTone = when (state) {
     RiskState.PASS -> FotTone.BULL
     RiskState.WARNING -> FotTone.WARNING
     RiskState.BLOCKED -> FotTone.DANGER
@@ -80,7 +78,7 @@ private fun v4SpecialistTone(status: SpecialistStatus): FotTone = when (status) 
 }
 
 @Composable
-private fun V4FilterRow(options: List<String>, selected: String, tagPrefix: String, onSelect: (String) -> Unit) {
+internal fun V4FilterRow(options: List<String>, selected: String, tagPrefix: String, onSelect: (String) -> Unit) {
     Row(
         modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -97,27 +95,16 @@ private fun V4FilterRow(options: List<String>, selected: String, tagPrefix: Stri
     }
 }
 
-/**
- * V4 institutional intelligence views nested inside the existing AI Intelligence destination.
- * No new destination is added; the ten QuantDestination identities are preserved.
- * Live-money execution does not exist. All views read real records from the V4 cycle, V3 trace,
- * Specialist Workspace, Strategy Evolution gates/optimizer and persisted Research Memory.
- */
+/** The Master AI cycle and its bounded loop. All views of this file read real records; nothing here can place an order. */
 @Composable
 internal fun V4IntelligenceSections(controller: AutonomousController, runAction: (() -> Unit) -> Unit) {
     controller.revision
     val colors = FotTheme.tokens.colors
     val report = controller.latestV4Report
     val loop = controller.latestV4LoopReport
-    val optimizer = controller.latestV4OptimizerReport
 
-    Column(modifier = Modifier.fillMaxWidth().testTag("v4_intelligence_root"), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-
-        var factorTest by remember { mutableStateOf<com.fot.core.p23.qx.QxFactorTest?>(null) }
-        QxAnalysisPreviewPanel(controller) { factorTest = it }
-        QxFrozenResearchPanel(controller, factorTest)
-
-        // ---------------------------------------------------------------- 1. Agent Command Center
+    Column(modifier = Modifier.fillMaxWidth().testTag("v4_intelligence_root"), verticalArrangement = Arrangement.spacedBy(FotTheme.tokens.space.space1)) {
+        // ---------------------------------------------------------------- Agent Command Center
         FotPanelSection( style = FotPanelStyle.CARD,
             title = "V4 Agent Command Center",
             subtitle = "Institutional autonomous quant intelligence layered over the existing Master Trader, tool registry, memory, Risk Engine and V3 trace. Research/backtest/WFO/OOS/replay/paper only — real-money execution is PROHIBITED. No automatic promotion; no production strategy replacement.",) {
@@ -193,8 +180,18 @@ internal fun V4IntelligenceSections(controller: AutonomousController, runAction:
                 }
             }
         }
+    }
+}
 
-        // ---------------------------------------------------------------- 2. Activity Timeline
+/** What the specialists did in the last cycle: timeline, trace, reports, and the profile comparison they used. */
+@Composable
+internal fun V4SpecialistSections(controller: AutonomousController) {
+    controller.revision
+    val colors = FotTheme.tokens.colors
+    val report = controller.latestV4Report
+
+    Column(modifier = Modifier.fillMaxWidth().testTag("v4_specialist_root"), verticalArrangement = Arrangement.spacedBy(FotTheme.tokens.space.space1)) {
+        // ---------------------------------------------------------------- Activity Timeline
         FotPanelSection( style = FotPanelStyle.CARD,
             title = "Activity Timeline",
             subtitle = "Filtered deterministic timeline of cycle states, tool audit calls, critic, Risk Engine, decision and memory. Missing entries stay absent; nothing is fabricated.",) {
@@ -228,7 +225,7 @@ internal fun V4IntelligenceSections(controller: AutonomousController, runAction:
             }
         }
 
-        // ---------------------------------------------------------------- 3. Trace Explorer
+        // ---------------------------------------------------------------- Trace Explorer
         FotPanelSection( style = FotPanelStyle.CARD,
             title = "Trace Explorer",
             subtitle = "V3 20-layer trace extended with V4 links: run card, risk audit, tools, memory, durations, warnings, skipped layers, invalidation. Engine versions and evidence references are explicit.",) {
@@ -268,7 +265,7 @@ internal fun V4IntelligenceSections(controller: AutonomousController, runAction:
             }
         }
 
-        // ---------------------------------------------------------------- 4. Specialist Workspace
+        // ---------------------------------------------------------------- Specialist Workspace
         FotPanelSection( style = FotPanelStyle.CARD,
             title = "Specialist Workspace",
             subtitle = "Nine bounded specialists with declared permissions, allowlisted tools, timeout, resource limits and audit requirements. Idle/skipped specialists are never shown as thinking. The independent critic is deterministic and never approves production.",) {
@@ -312,7 +309,69 @@ internal fun V4IntelligenceSections(controller: AutonomousController, runAction:
             }
         }
 
-        // ---------------------------------------------------------------- 5. Strategy Evolution Studio
+        // ---------------------------------------------------------------- Profile A/B Comparison
+        FotPanelSection( style = FotPanelStyle.CARD,
+            title = "Profile A/B Comparison",
+            subtitle = "Existing Profile A (active/developing) and Profile B (adaptive composite) engines via V3 ProfileABIntelligence. Provenance and approximation notes are shown; synthetic OHLCV profiles are never presented as real order-flow. Uncalibrated diagnostics, not probability.",) {
+            Column(Modifier.fillMaxWidth().testTag("v4_profile_comparison")) {
+                if (report == null) {
+                    FotEmptyState(null, "No Profile A/B snapshot yet. Run the V4 cycle.", compact = true)
+                } else {
+                    val snap = report.profileSnapshot
+                    val market = report.marketContext
+                    val flow = report.orderFlowSnapshot
+                    FotKeyValueRow("Step / asOf", snap?.let { "step=${it.stepIndex} · asOf=${it.asOfMs} · dataQuality=${it.dataQuality} · stream=${it.streamState}" } ?: "Profile snapshot unavailable (data-quality abstain or replay unavailable)")
+                    FotKeyValueRow("Comparison status", market?.let { "V4=${it.profileComparisonStatus.name} · ProfileAB=${snap?.comparison?.status ?: "n/a"}" } ?: "not evaluated")
+                    FotKeyValueRow("Confluence (uncalibrated diagnostic)", "score=${fmt(flow?.profileConfluenceScore ?: snap?.comparison?.confluenceScore, 3)} · divergencePct=${fmt(flow?.profileDivergencePct)} · valueAreaOverlapPct=${fmt(flow?.profileValueAreaOverlapPct)}")
+                    FotKeyValueRow("Selected window", snap?.comparison?.selectedWindowId ?: "n/a")
+                    Text("Profile A — ${market?.profileASummary?.take(120) ?: "active/developing"}".take(180), color = colors.accent, style = FotTheme.tokens.type.caption, fontWeight = FontWeight.SemiBold)
+                    val profileA = snap?.profileA
+                    val profileB = snap?.profileB
+                    if (profileA != null) {
+                        val p = profileA
+                        FotKeyValueRow("Profile A levels", "window=${p.windowLabel} · POC=${p.poc} · VAH=${p.vah} · VAL=${p.valLevel} · HVN=${p.hvn.size} · LVN=${p.lvn.size} · volume=${p.totalVolume} · approx=${p.approximation}")
+                        FotKeyValueRow("Profile A metadata", "mode=${p.mode} · valueAreaPct=${fmt(p.valueAreaPct)} · developing=${p.developing} · stability=${fmt(p.stabilityScore, 3)} (uncalibrated)")
+                        if (!p.approximationNote.isNullOrBlank()) Text("Approximation note: ${p.approximationNote}", style = FotTheme.tokens.type.caption, color = colors.warning)
+                    } else {
+                        FotEmptyState(null, "Profile A unavailable at this step.", compact = true)
+                    }
+                    Text("Profile B — ${market?.profileBSummary?.take(120) ?: "adaptive composite"}".take(180), color = colors.accent, style = FotTheme.tokens.type.caption, fontWeight = FontWeight.SemiBold)
+                    if (profileB != null) {
+                        val p = profileB
+                        FotKeyValueRow("Profile B levels", "window=${p.windowLabel} · POC=${p.poc} · VAH=${p.vah} · VAL=${p.valLevel} · HVN=${p.hvn.size} · LVN=${p.lvn.size} · volume=${p.totalVolume} · approx=${p.approximation}")
+                        FotKeyValueRow("Profile B metadata", "mode=${p.mode} · valueAreaPct=${fmt(p.valueAreaPct)} · developing=${p.developing} · stability=${fmt(p.stabilityScore, 3)} (uncalibrated)")
+                        if (!p.approximationNote.isNullOrBlank()) Text("Approximation note: ${p.approximationNote}", style = FotTheme.tokens.type.caption, color = colors.warning)
+                    } else {
+                        FotEmptyState(null, "Profile B unavailable at this step.", compact = true)
+                    }
+                    FotKeyValueRow("Levels count", "A=${snap?.levelsA?.size ?: 0} · B=${snap?.levelsB?.size ?: 0}")
+                    (snap?.levelsA.orEmpty().take(3) + snap?.levelsB.orEmpty().take(2)).forEach { level ->
+                        Text("${level.profileTag} · ${level.label} · ${level.kind} @ ${level.price} · quality=${level.quality} · confidence=${fmt(level.confidence, 2)} (not probability) · invalidate: ${level.invalidationRule.take(80)}", style = FotTheme.tokens.type.caption, color = colors.textMuted)
+                    }
+                    if (!snap?.comparison?.divergenceNotes.isNullOrEmpty()) FotBulletList(snap.comparison.divergenceNotes.take(4), color = colors.textSecondary)
+                    if (!snap?.warnings.isNullOrEmpty()) FotBulletList(snap.warnings.take(4), color = colors.warning)
+                    FotKeyValueRow("Order-flow provenance", flow?.let { "footprint=${it.footprintProvenance.name} · bigTrade=${it.bigTradeProvenance.name} · orderFlow=${it.orderFlowProvenance.name} · orderBook=${it.orderBookProvenance.name} · classification=${it.orderFlowClassification}" } ?: "unavailable")
+                    flow?.let { f ->
+                        if (f.warnings.isNotEmpty()) FotBulletList(f.warnings.take(4), color = colors.warning)
+                        if (f.notes.isNotEmpty()) FotBulletList(f.notes.take(3), color = colors.textMuted)
+                        FotKeyValueRow("Order-flow summaries", "footprint=${f.footprintSummary.take(100)} | bigTrade=${f.bigTradeSummary.take(80)}")
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Versions, promotion gates and the bounded optimizer. */
+@Composable
+internal fun V4StrategyEvolutionSection(controller: AutonomousController, runAction: (() -> Unit) -> Unit) {
+    controller.revision
+    val colors = FotTheme.tokens.colors
+    val report = controller.latestV4Report
+    val optimizer = controller.latestV4OptimizerReport
+
+    Column(modifier = Modifier.fillMaxWidth().testTag("v4_evolution_root"), verticalArrangement = Arrangement.spacedBy(FotTheme.tokens.space.space1)) {
+        // ---------------------------------------------------------------- Strategy Evolution Studio
         FotPanelSection( style = FotPanelStyle.CARD,
             title = "Strategy Evolution Studio",
             subtitle = "12 explicit promotion gates, sequential evidence lifecycle, bounded optimizer over approved valueAreaPct only, immutable draft candidates. No automatic promotion or production replacement; human approval is mandatory.",) {
@@ -397,8 +456,18 @@ internal fun V4IntelligenceSections(controller: AutonomousController, runAction:
                 }
             }
         }
+    }
+}
 
-        // ---------------------------------------------------------------- 6. Memory Explorer
+/** Search over the stored research memory. */
+@Composable
+internal fun V4MemorySection(controller: AutonomousController, runAction: (() -> Unit) -> Unit) {
+    controller.revision
+    val colors = FotTheme.tokens.colors
+    val loop = controller.latestV4LoopReport
+
+    Column(modifier = Modifier.fillMaxWidth().testTag("v4_memory_root"), verticalArrangement = Arrangement.spacedBy(FotTheme.tokens.space.space1)) {
+        // ---------------------------------------------------------------- Memory Explorer
         FotPanelSection( style = FotPanelStyle.CARD,
             title = "Memory Explorer",
             subtitle = "Persisted research memory schema v1-compatible with V4 categories, filters, verification states and integrity audit. Missing/uncertain information is stored explicitly; scores are never probabilities.",) {
@@ -455,57 +524,6 @@ internal fun V4IntelligenceSections(controller: AutonomousController, runAction:
                             if (entry.invalidationConditions.isNotEmpty()) Text("invalidation=${entry.invalidationConditions.joinToString(" | ").take(180)}", style = FotTheme.tokens.type.caption, color = colors.textMuted)
                             Text("uncertainty=${entry.uncertaintyNote} · ${entry.confidenceSemantics}", style = FotTheme.tokens.type.caption, color = colors.textMuted)
                         }
-                    }
-                }
-            }
-        }
-
-        // ---------------------------------------------------------------- 7. Profile A/B Comparison
-        FotPanelSection( style = FotPanelStyle.CARD,
-            title = "Profile A/B Comparison",
-            subtitle = "Existing Profile A (active/developing) and Profile B (adaptive composite) engines via V3 ProfileABIntelligence. Provenance and approximation notes are shown; synthetic OHLCV profiles are never presented as real order-flow. Uncalibrated diagnostics, not probability.",) {
-            Column(Modifier.fillMaxWidth().testTag("v4_profile_comparison")) {
-                if (report == null) {
-                    FotEmptyState(null, "No Profile A/B snapshot yet. Run the V4 cycle.", compact = true)
-                } else {
-                    val snap = report.profileSnapshot
-                    val market = report.marketContext
-                    val flow = report.orderFlowSnapshot
-                    FotKeyValueRow("Step / asOf", snap?.let { "step=${it.stepIndex} · asOf=${it.asOfMs} · dataQuality=${it.dataQuality} · stream=${it.streamState}" } ?: "Profile snapshot unavailable (data-quality abstain or replay unavailable)")
-                    FotKeyValueRow("Comparison status", market?.let { "V4=${it.profileComparisonStatus.name} · ProfileAB=${snap?.comparison?.status ?: "n/a"}" } ?: "not evaluated")
-                    FotKeyValueRow("Confluence (uncalibrated diagnostic)", "score=${fmt(flow?.profileConfluenceScore ?: snap?.comparison?.confluenceScore, 3)} · divergencePct=${fmt(flow?.profileDivergencePct)} · valueAreaOverlapPct=${fmt(flow?.profileValueAreaOverlapPct)}")
-                    FotKeyValueRow("Selected window", snap?.comparison?.selectedWindowId ?: "n/a")
-                    Text("Profile A — ${market?.profileASummary?.take(120) ?: "active/developing"}".take(180), color = colors.accent, style = FotTheme.tokens.type.caption, fontWeight = FontWeight.SemiBold)
-                    val profileA = snap?.profileA
-                    val profileB = snap?.profileB
-                    if (profileA != null) {
-                        val p = profileA
-                        FotKeyValueRow("Profile A levels", "window=${p.windowLabel} · POC=${p.poc} · VAH=${p.vah} · VAL=${p.valLevel} · HVN=${p.hvn.size} · LVN=${p.lvn.size} · volume=${p.totalVolume} · approx=${p.approximation}")
-                        FotKeyValueRow("Profile A metadata", "mode=${p.mode} · valueAreaPct=${fmt(p.valueAreaPct)} · developing=${p.developing} · stability=${fmt(p.stabilityScore, 3)} (uncalibrated)")
-                        if (!p.approximationNote.isNullOrBlank()) Text("Approximation note: ${p.approximationNote}", style = FotTheme.tokens.type.caption, color = colors.warning)
-                    } else {
-                        FotEmptyState(null, "Profile A unavailable at this step.", compact = true)
-                    }
-                    Text("Profile B — ${market?.profileBSummary?.take(120) ?: "adaptive composite"}".take(180), color = colors.accent, style = FotTheme.tokens.type.caption, fontWeight = FontWeight.SemiBold)
-                    if (profileB != null) {
-                        val p = profileB
-                        FotKeyValueRow("Profile B levels", "window=${p.windowLabel} · POC=${p.poc} · VAH=${p.vah} · VAL=${p.valLevel} · HVN=${p.hvn.size} · LVN=${p.lvn.size} · volume=${p.totalVolume} · approx=${p.approximation}")
-                        FotKeyValueRow("Profile B metadata", "mode=${p.mode} · valueAreaPct=${fmt(p.valueAreaPct)} · developing=${p.developing} · stability=${fmt(p.stabilityScore, 3)} (uncalibrated)")
-                        if (!p.approximationNote.isNullOrBlank()) Text("Approximation note: ${p.approximationNote}", style = FotTheme.tokens.type.caption, color = colors.warning)
-                    } else {
-                        FotEmptyState(null, "Profile B unavailable at this step.", compact = true)
-                    }
-                    FotKeyValueRow("Levels count", "A=${snap?.levelsA?.size ?: 0} · B=${snap?.levelsB?.size ?: 0}")
-                    (snap?.levelsA.orEmpty().take(3) + snap?.levelsB.orEmpty().take(2)).forEach { level ->
-                        Text("${level.profileTag} · ${level.label} · ${level.kind} @ ${level.price} · quality=${level.quality} · confidence=${fmt(level.confidence, 2)} (not probability) · invalidate: ${level.invalidationRule.take(80)}", style = FotTheme.tokens.type.caption, color = colors.textMuted)
-                    }
-                    if (!snap?.comparison?.divergenceNotes.isNullOrEmpty()) FotBulletList(snap.comparison.divergenceNotes.take(4), color = colors.textSecondary)
-                    if (!snap?.warnings.isNullOrEmpty()) FotBulletList(snap.warnings.take(4), color = colors.warning)
-                    FotKeyValueRow("Order-flow provenance", flow?.let { "footprint=${it.footprintProvenance.name} · bigTrade=${it.bigTradeProvenance.name} · orderFlow=${it.orderFlowProvenance.name} · orderBook=${it.orderBookProvenance.name} · classification=${it.orderFlowClassification}" } ?: "unavailable")
-                    flow?.let { f ->
-                        if (f.warnings.isNotEmpty()) FotBulletList(f.warnings.take(4), color = colors.warning)
-                        if (f.notes.isNotEmpty()) FotBulletList(f.notes.take(3), color = colors.textMuted)
-                        FotKeyValueRow("Order-flow summaries", "footprint=${f.footprintSummary.take(100)} | bigTrade=${f.bigTradeSummary.take(80)}")
                     }
                 }
             }

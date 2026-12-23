@@ -241,6 +241,34 @@ class InstitutionalQuantEnginesTest {
     // ------------------------------------------------------------------ order flow
 
     @Test
+    fun laterBarsNeverChangeTheMarksOfEarlierBars() {
+        val settings = FootprintSettings(tickSize = tick, imbalanceRatio = BigDecimal("3.0"), minImbalanceVolume = BigDecimal("1"), minSampleSize = 1, method = ImbalanceMethod.HORIZONTAL)
+        val random = java.util.Random(5)
+        var price = 2_000
+        var seq = 1L
+        // The volume grows, so a limit from the whole window would take the marks of the first bars away.
+        val events = (0 until 90).flatMap { b ->
+            List(6) { k ->
+                price += random.nextInt(7) - 3
+                trade("r$b-$k", start + b * 60_000L + 10L * (k + 1), BigDecimal(price).multiply(tick).toPlainString(), "${1 + b + random.nextInt(60)}", if (random.nextBoolean()) AggressorSide.BUY else AggressorSide.SELL, seq = seq++)
+            }
+        }
+        fun marks(bars: Int): List<List<Any>> {
+            val end = start + bars * 60_000L
+            val r = OrderFlowAnalytics.analyze(FootprintEngine.compute(events.filter { it.timestampMs < end }, settings, QuantTimeframe.M1, FootprintMode.COMBINED, asOfMs = end), OrderFlowConfig(absorptionProgressBps = 40.0))
+            return listOf(r.absorptionEvents, r.exhaustionEvents, r.failedAuctions)
+        }
+        val all = marks(90)
+        assertTrue(all.toString(), all.all { it.size >= 3 })
+        for (bars in listOf(20, 45, 70)) {
+            val end = start + bars * 60_000L
+            val early = all.map { kind -> kind.filter { (if (it is AbsorptionEvent) it.barStartMs else (it as FlowHypothesis).barStartMs) < end } }
+            assertEquals(early, marks(bars))
+        }
+        assertTrue("the measured result stands next to the mark", (all[1].first() as FlowHypothesis).counterEvidence.contains(OrderFlowAnalytics.REVERSAL_TEST))
+    }
+
+    @Test
     fun orderFlowCvdEstimatedLabelsAndAbsorptionRequiresIndependentEvidence() {
         val settings = FootprintSettings(tickSize = tick, imbalanceRatio = BigDecimal("3.0"), minImbalanceVolume = BigDecimal("1"), minSampleSize = 1, method = ImbalanceMethod.HORIZONTAL)
         val events = ArrayList<TradeEvent>()
@@ -258,7 +286,7 @@ class InstitutionalQuantEnginesTest {
         val fp = FootprintEngine.compute(events, settings, QuantTimeframe.M1, FootprintMode.COMBINED, asOfMs = absorbTs + 60_000L)
         assertEquals(QuantDataQuality.GOOD, fp.quality)
         val report = OrderFlowAnalytics.analyze(
-            fp, OrderFlowConfig(minObservations = 10, activityPercentile = 80.0, activityZThreshold = 0.5, absorptionProgressBps = 5.0),
+            fp, OrderFlowConfig(minObservations = 10, activityPercentile = 80.0, absorptionProgressBps = 5.0),
         )
         assertEquals(SideClassificationLabel.PROVIDER_VERIFIED, report.classification)
         assertFalse(report.isProxy)
@@ -273,7 +301,7 @@ class InstitutionalQuantEnginesTest {
         assertTrue(absorb.counterEvidence.any { it.contains("No independent") })
 
         val confirmed = OrderFlowAnalytics.analyze(
-            fp, OrderFlowConfig(minObservations = 10, activityPercentile = 80.0, activityZThreshold = 0.5, absorptionProgressBps = 5.0),
+            fp, OrderFlowConfig(minObservations = 10, activityPercentile = 80.0, absorptionProgressBps = 5.0),
             mapOf(absorbTs to AbsorptionIndependentEvidence(true, "book-ref-1", "Bid depth replenished at 100.0 while buys hit asks.")),
         ).absorptionEvents.single { it.barStartMs == absorbTs }
         assertEquals(FlowHypothesisStatus.CONFIRMED, confirmed.status)

@@ -58,4 +58,15 @@ class TradeOverlaySpecTest {
         assertNull(p.copy(riskPerUnit = null).unrealizedR(1985.0))
         assertEquals("Paper short 0.5", p.sizeLabel())
     }
+
+    @Test
+    fun beforeItsExitATradeHasNoResult() {
+        val t = TradeOverlay("a", TradeSide.LONG, TradePoint(1_000, 10.0), TradePoint(5_000, 12.0), stop = 9.0, target = 12.0, partials = listOf(TradePoint(3_000, 11.0)),
+            outcome = TradeOutcome.WIN, stopHistory = listOf(TradePoint(4_000, 10.0)), rMultiple = 2.0, source = TradeSource.REPLAY)
+        org.junit.Assert.assertNull(t.asOf(999))
+        val early = t.asOf(3_500)!!
+        assertEquals(t.copy(exit = null, outcome = TradeOutcome.OPEN, rMultiple = null, stopHistory = emptyList()), early)
+        assertEquals(t, t.asOf(5_000))
+        assertEquals("an open trade stays as it is", early, early.asOf(9_000))
+    }
 }

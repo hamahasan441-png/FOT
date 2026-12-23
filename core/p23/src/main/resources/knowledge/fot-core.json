@@ -1,0 +1,1104 @@
+{
+ "schema": 1,
+ "id": "fot-core",
+ "version": 1,
+ "title": "FOT core knowledge",
+ "publisher": "FOT",
+ "licence": "Own summaries of cited works",
+ "items": [
+  {
+   "id": "fx-no-central-volume",
+   "subject": "MARKET",
+   "title": "Spot forex has no central volume",
+   "text": "Spot forex and spot metals trade over the counter. A broker's volume counts its own price changes or trades, so it is not the volume of the whole market.",
+   "evidence": "DEFINITION",
+   "references": [],
+   "availableFrom": "1990-01-01",
+   "about": [
+    "indicator:volume",
+    "tool:GetOrderBook"
+   ],
+   "limits": "Futures on currencies and metals do have exchange volume.",
+   "tags": [
+    "tick volume",
+    "otc",
+    "gold",
+    "forex"
+   ],
+   "assetClasses": [
+    "FX",
+    "METAL"
+   ]
+  },
+  {
+   "id": "crypto-continuous",
+   "subject": "MARKET",
+   "title": "Crypto spot trades all day, every day",
+   "text": "Crypto spot exchanges have no daily close. The start and the end of a daily bar are a choice of the data source, normally midnight UTC.",
+   "evidence": "DEFINITION",
+   "references": [],
+   "availableFrom": "2010-01-01",
+   "about": [
+    "tool:CompareTimeframes"
+   ],
+   "limits": "Volume is that of one exchange, not of the market.",
+   "tags": [
+    "session",
+    "daily close"
+   ],
+   "assetClasses": [
+    "CRYPTO"
+   ]
+  },
+  {
+   "id": "fx-session-volatility",
+   "subject": "MARKET",
+   "title": "Volatility follows the time of day",
+   "text": "Intraday volatility has a strong daily pattern that follows the opening hours of the large trading centres. A volatility model that ignores the pattern misreads persistence.",
+   "evidence": "PEER_REVIEWED",
+   "references": [
+    "Andersen, Bollerslev (1997), Intraday periodicity and volatility persistence in financial markets, Journal of Empirical Finance 4"
+   ],
+   "availableFrom": "1997-12-31",
+   "about": [
+    "tool:InspectVolatility"
+   ],
+   "tags": [
+    "session",
+    "london",
+    "new york",
+    "intraday"
+   ]
+  },
+  {
+   "id": "illiquidity-ratio",
+   "subject": "MARKET",
+   "title": "Price change per traded value measures illiquidity",
+   "text": "The mean of absolute return divided by traded value shows how much price moves for the money that trades. High values mean an illiquid market.",
+   "evidence": "PEER_REVIEWED",
+   "references": [
+    "Amihud (2002), Illiquidity and stock returns: cross-section and time-series effects, Journal of Financial Markets 5"
+   ],
+   "availableFrom": "2002-12-31",
+   "limits": "Needs traded value, not tick counts.",
+   "tags": [
+    "liquidity",
+    "amihud",
+    "volume"
+   ]
+  },
+  {
+   "id": "ema",
+   "subject": "ALGORITHM",
+   "title": "Exponential moving average",
+   "text": "Each value is the previous average moved towards the new price by 2/(n+1). It reacts faster than a simple mean of the same length and depends on every earlier bar with a falling weight.",
+   "evidence": "DEFINITION",
+   "references": [],
+   "availableFrom": "1990-01-01",
+   "about": [
+    "indicator:ema",
+    "strategy:qx.ai.ema_cross"
+   ],
+   "limits": "The first values depend on how the average is started.",
+   "tags": [
+    "moving average",
+    "trend"
+   ]
+  },
+  {
+   "id": "rsi",
+   "subject": "ALGORITHM",
+   "title": "Relative strength index",
+   "text": "RSI compares the smoothed gains with the smoothed losses of the last n bars on a scale from 0 to 100. It measures the recent balance of gains and losses, not the value of a price.",
+   "evidence": "DEFINITION",
+   "references": [
+    "Wilder (1978), New Concepts in Technical Trading Systems"
+   ],
+   "availableFrom": "1978-12-31",
+   "about": [
+    "indicator:rsi",
+    "strategy:meanrev.rsi_reversion",
+    "strategy:qx.ai.rsi_reversion"
+   ],
+   "limits": "In a strong trend it can stay high or low for a long time.",
+   "tags": [
+    "oscillator",
+    "overbought",
+    "oversold"
+   ]
+  },
+  {
+   "id": "atr",
+   "subject": "ALGORITHM",
+   "title": "Average true range",
+   "text": "True range is the largest of high minus low, and the distances of high and low from the previous close. ATR is its smoothed mean and gives a stop distance in the units of the price.",
+   "evidence": "DEFINITION",
+   "references": [
+    "Wilder (1978), New Concepts in Technical Trading Systems"
+   ],
+   "availableFrom": "1978-12-31",
+   "about": [
+    "indicator:atr"
+   ],
+   "limits": "It has no direction.",
+   "tags": [
+    "volatility",
+    "stop loss"
+   ]
+  },
+  {
+   "id": "adx",
+   "subject": "ALGORITHM",
+   "title": "Average directional index",
+   "text": "ADX smooths the difference between upward and downward directional movement. High values mean that one direction dominated, without saying which one.",
+   "evidence": "DEFINITION",
+   "references": [
+    "Wilder (1978), New Concepts in Technical Trading Systems"
+   ],
+   "availableFrom": "1978-12-31",
+   "about": [
+    "indicator:adx",
+    "strategy:trend.ma_adx_pullback"
+   ],
+   "limits": "It lags, because it is smoothed twice.",
+   "tags": [
+    "trend strength",
+    "regime"
+   ]
+  },
+  {
+   "id": "range-volatility",
+   "subject": "ALGORITHM",
+   "title": "Volatility from high, low, open and close",
+   "text": "The range between high and low contains more information about volatility than the close alone. Estimators from the range need fewer bars for the same precision.",
+   "evidence": "PEER_REVIEWED",
+   "references": [
+    "Parkinson (1980), The extreme value method for estimating the variance of the rate of return, Journal of Business 53",
+    "Garman, Klass (1980), On the estimation of security price volatilities from historical data, Journal of Business 53"
+   ],
+   "availableFrom": "1980-12-31",
+   "about": [
+    "indicator:realized_volatility",
+    "indicator:historical_volatility"
+   ],
+   "limits": "They assume no drift and continuous trading, so gaps and jumps bias them.",
+   "tags": [
+    "parkinson",
+    "garman klass",
+    "range"
+   ]
+  },
+  {
+   "id": "swing-confirmation",
+   "subject": "ALGORITHM",
+   "title": "A swing point is known only later",
+   "text": "A swing high needs lower bars after it. A rule that uses the swing on its own bar reads the future; it may use it only from the bar that confirms it.",
+   "evidence": "DEFINITION",
+   "references": [],
+   "availableFrom": "1990-01-01",
+   "about": [
+    "tool:GetMarketStructure",
+    "tool:InspectLiquidity",
+    "strategy:structure.bos_continuation"
+   ],
+   "tags": [
+    "repainting",
+    "fractal",
+    "support",
+    "resistance",
+    "look-ahead"
+   ]
+  },
+  {
+   "id": "formulaic-alphas",
+   "subject": "FACTOR",
+   "title": "Published formula factors are short-lived and correlated",
+   "text": "A published set of 101 formula factors uses prices and volume with holding periods of up to a few days. Many are variations of reversal, momentum and volume ideas.",
+   "evidence": "REPORT",
+   "references": [
+    "Kakushadze (2016), 101 Formulaic Alphas, Wilmott 84"
+   ],
+   "availableFrom": "2016-12-31",
+   "about": [
+    "tool:FindFactors",
+    "tool:CalculateFactor"
+   ],
+   "limits": "Made for comparing many stocks. For one instrument each has to be tested again.",
+   "tags": [
+    "alpha101",
+    "price volume"
+   ]
+  },
+  {
+   "id": "rank-ic",
+   "subject": "FACTOR",
+   "title": "Rank information coefficient",
+   "text": "The rank information coefficient is the rank correlation between factor values and the following returns across instruments. Its mean divided by its standard error shows whether the ordering helped more than by chance.",
+   "evidence": "DEFINITION",
+   "references": [],
+   "availableFrom": "1990-01-01",
+   "about": [
+    "tool:FindFactors"
+   ],
+   "limits": "It says nothing about costs or about the timing of one instrument.",
+   "tags": [
+    "ic",
+    "cross-section",
+    "spearman"
+   ]
+  },
+  {
+   "id": "fundamental-law",
+   "subject": "FACTOR",
+   "title": "Skill, breadth and the information ratio",
+   "text": "The information ratio is about the information coefficient times the square root of the number of independent bets. A small edge needs many independent decisions.",
+   "evidence": "PEER_REVIEWED",
+   "references": [
+    "Grinold (1989), The fundamental law of active management, Journal of Portfolio Management 15"
+   ],
+   "availableFrom": "1989-12-31",
+   "limits": "Overlapping trades and correlated instruments are not independent bets.",
+   "tags": [
+    "ic",
+    "breadth"
+   ]
+  },
+  {
+   "id": "factor-t-hurdle",
+   "subject": "FACTOR",
+   "title": "A new factor needs a higher hurdle",
+   "text": "After hundreds of tested factors, the usual t-statistic of 2 is too low for a new one. The authors propose a value above 3.",
+   "evidence": "PEER_REVIEWED",
+   "references": [
+    "Harvey, Liu, Zhu (2016), … and the Cross-Section of Expected Returns, Review of Financial Studies 29"
+   ],
+   "availableFrom": "2016-12-31",
+   "about": [
+    "tool:FindFactors"
+   ],
+   "limits": "Derived for stock returns.",
+   "tags": [
+    "multiple testing",
+    "t-statistic"
+   ]
+  },
+  {
+   "id": "ts-momentum",
+   "subject": "STRATEGY",
+   "title": "Time-series momentum",
+   "text": "In futures on equities, currencies, commodities and bonds, the return of the last one to twelve months tended to continue and partly reversed over longer horizons.",
+   "evidence": "PEER_REVIEWED",
+   "references": [
+    "Moskowitz, Ooi, Pedersen (2012), Time series momentum, Journal of Financial Economics 104"
+   ],
+   "availableFrom": "2012-12-31",
+   "about": [
+    "indicator:momentum",
+    "indicator:roc",
+    "strategy:momentum.momentum_breakout",
+    "strategy:stat.risk_adjusted_momentum"
+   ],
+   "limits": "Monthly horizons and diversified portfolios. It says nothing about minute bars of one instrument.",
+   "tags": [
+    "trend following",
+    "momentum"
+   ],
+   "contradicts": [
+    "fot-core#random-walk"
+   ]
+  },
+  {
+   "id": "xs-momentum",
+   "subject": "STRATEGY",
+   "title": "Momentum between stocks",
+   "text": "Stocks with high returns in the last three to twelve months did better in the following months than stocks with low returns.",
+   "evidence": "PEER_REVIEWED",
+   "references": [
+    "Jegadeesh, Titman (1993), Returns to buying winners and selling losers, Journal of Finance 48"
+   ],
+   "availableFrom": "1993-12-31",
+   "about": [
+    "indicator:momentum"
+   ],
+   "limits": "Needs a comparison of many instruments.",
+   "tags": [
+    "momentum",
+    "cross-section"
+   ],
+   "assetClasses": [
+    "EQUITY"
+   ]
+  },
+  {
+   "id": "momentum-crash",
+   "subject": "STRATEGY",
+   "title": "Momentum can crash",
+   "text": "Momentum portfolios had rare but long and strong losses, mainly in panic states: after market declines, when volatility was high and the market recovered.",
+   "evidence": "PEER_REVIEWED",
+   "references": [
+    "Daniel, Moskowitz (2016), Momentum crashes, Journal of Financial Economics 122"
+   ],
+   "availableFrom": "2016-12-31",
+   "about": [
+    "strategy:momentum.momentum_breakout"
+   ],
+   "tags": [
+    "drawdown",
+    "regime",
+    "rebound"
+   ]
+  },
+  {
+   "id": "pairs-cointegration",
+   "subject": "STRATEGY",
+   "title": "Mean reversion between two prices needs cointegration",
+   "text": "Two trending prices can have a stationary combination. Only then does the distance between them return to a mean. A high correlation of returns is not enough.",
+   "evidence": "PEER_REVIEWED",
+   "references": [
+    "Engle, Granger (1987), Co-integration and error correction: representation, estimation, and testing, Econometrica 55"
+   ],
+   "availableFrom": "1987-12-31",
+   "about": [
+    "indicator:zscore",
+    "strategy:stat.zscore_mean_reversion"
+   ],
+   "limits": "The relation can end.",
+   "tags": [
+    "pairs trading",
+    "spread",
+    "stationary"
+   ]
+  },
+  {
+   "id": "sharpe-error",
+   "subject": "MATHEMATICS",
+   "title": "A Sharpe ratio has an error",
+   "text": "The standard error of a Sharpe ratio falls with the square root of the number of returns. Scaling to a year by the square root of time is right only for returns without serial correlation.",
+   "evidence": "PEER_REVIEWED",
+   "references": [
+    "Lo (2002), The statistics of Sharpe ratios, Financial Analysts Journal 58"
+   ],
+   "availableFrom": "2002-12-31",
+   "about": [
+    "tool:RunBacktest"
+   ],
+   "tags": [
+    "annualize",
+    "standard error"
+   ]
+  },
+  {
+   "id": "kelly",
+   "subject": "MATHEMATICS",
+   "title": "Growth-optimal position size",
+   "text": "A known edge has a bet size that maximizes long-run growth. Betting more lowers growth and raises the risk of ruin. With an estimated edge the size must be smaller.",
+   "evidence": "PEER_REVIEWED",
+   "references": [
+    "Kelly (1956), A new interpretation of information rate, Bell System Technical Journal 35"
+   ],
+   "availableFrom": "1956-12-31",
+   "about": [
+    "tool:InspectRiskPolicy"
+   ],
+   "limits": "FOT uses fixed risk limits and not this formula.",
+   "tags": [
+    "position sizing",
+    "risk of ruin"
+   ]
+  },
+  {
+   "id": "unit-root",
+   "subject": "MATHEMATICS",
+   "title": "Test for a random trend",
+   "text": "A series with a unit root has no mean to which it returns. Regressing such series on each other gives high fit without a relation, so test for the unit root first.",
+   "evidence": "PEER_REVIEWED",
+   "references": [
+    "Dickey, Fuller (1979), Distribution of the estimators for autoregressive time series with a unit root, Journal of the American Statistical Association 74"
+   ],
+   "availableFrom": "1979-12-31",
+   "limits": "The test has low power against slow mean reversion.",
+   "tags": [
+    "stationary",
+    "adf",
+    "spurious regression"
+   ]
+  },
+  {
+   "id": "conformal",
+   "subject": "MATHEMATICS",
+   "title": "Prediction intervals from past errors",
+   "text": "Conformal prediction makes an interval from the errors on earlier data. The interval reaches its stated coverage when new data are exchangeable with that data.",
+   "evidence": "PEER_REVIEWED",
+   "references": [
+    "Vovk, Gammerman, Shafer (2005), Algorithmic Learning in a Random World, Springer"
+   ],
+   "availableFrom": "2005-12-31",
+   "limits": "Market data change over time, so the coverage must be checked on later data.",
+   "tags": [
+    "uncertainty",
+    "interval",
+    "calibration"
+   ]
+  },
+  {
+   "id": "block-bootstrap",
+   "subject": "MATHEMATICS",
+   "title": "Resample blocks, not single returns",
+   "text": "Returns of neighbouring bars depend on each other. Resampling blocks of random length keeps that dependence, which resampling single returns destroys.",
+   "evidence": "PEER_REVIEWED",
+   "references": [
+    "Politis, Romano (1994), The stationary bootstrap, Journal of the American Statistical Association 89"
+   ],
+   "availableFrom": "1994-12-31",
+   "about": [
+    "tool:RunWalkForward"
+   ],
+   "limits": "The mean block length is a choice.",
+   "tags": [
+    "bootstrap",
+    "confidence interval"
+   ]
+  },
+  {
+   "id": "limits-of-arbitrage",
+   "subject": "FINANCIAL_REASONING",
+   "title": "A wrong price can stay wrong",
+   "text": "Those who trade against a wrong price use limited money and can be forced out when it moves further away. A correct view may therefore lose first.",
+   "evidence": "PEER_REVIEWED",
+   "references": [
+    "Shleifer, Vishny (1997), The limits of arbitrage, Journal of Finance 52"
+   ],
+   "availableFrom": "1997-12-31",
+   "tags": [
+    "mean reversion",
+    "arbitrage"
+   ]
+  },
+  {
+   "id": "information-paradox",
+   "subject": "FINANCIAL_REASONING",
+   "title": "Prices cannot hold all information",
+   "text": "If prices showed all information, nobody would be paid for finding it. Some inefficiency must remain, about as large as the cost of finding it.",
+   "evidence": "PEER_REVIEWED",
+   "references": [
+    "Grossman, Stiglitz (1980), On the impossibility of informationally efficient markets, American Economic Review 70"
+   ],
+   "availableFrom": "1980-12-31",
+   "limits": "It does not say where the inefficiency is.",
+   "tags": [
+    "efficient market"
+   ]
+  },
+  {
+   "id": "overtrading",
+   "subject": "FINANCIAL_REASONING",
+   "title": "Frequent trading lowered the net return",
+   "text": "Households that traded most earned clearly less after costs than those that traded little, although their returns before costs were similar.",
+   "evidence": "PEER_REVIEWED",
+   "references": [
+    "Barber, Odean (2000), Trading is hazardous to your wealth, Journal of Finance 55"
+   ],
+   "availableFrom": "2000-12-31",
+   "about": [
+    "tool:RunBacktest"
+   ],
+   "limits": "US brokerage accounts from 1991 to 1996.",
+   "tags": [
+    "costs",
+    "turnover"
+   ],
+   "assetClasses": [
+    "EQUITY"
+   ]
+  },
+  {
+   "id": "causal-question",
+   "subject": "FINANCIAL_REASONING",
+   "title": "A correlation needs a causal question",
+   "text": "Data alone cannot tell which of two related series drives the other, or whether a third one drives both. The assumptions have to be stated, and an intervention or a natural experiment has to test them.",
+   "evidence": "PEER_REVIEWED",
+   "references": [
+    "Pearl (2009), Causality: Models, Reasoning, and Inference, Cambridge University Press"
+   ],
+   "availableFrom": "2009-12-31",
+   "about": [
+    "tool:EvaluateHypothesis"
+   ],
+   "tags": [
+    "causal",
+    "confounder",
+    "counterfactual"
+   ]
+  },
+  {
+   "id": "stylized-facts",
+   "subject": "MARKET_BEHAVIOR",
+   "title": "Common facts of returns",
+   "text": "Across markets, returns have almost no linear autocorrelation except over very short times, their tails are heavy, and large changes come in clusters.",
+   "evidence": "PEER_REVIEWED",
+   "references": [
+    "Cont (2001), Empirical properties of asset returns: stylized facts and statistical issues, Quantitative Finance 1"
+   ],
+   "availableFrom": "2001-12-31",
+   "about": [
+    "indicator:return_distribution"
+   ],
+   "tags": [
+    "fat tails",
+    "autocorrelation",
+    "volatility clustering"
+   ]
+  },
+  {
+   "id": "vol-clustering",
+   "subject": "MARKET_BEHAVIOR",
+   "title": "Volatility clusters and can be modelled",
+   "text": "The variance of the next return depends on recent squared returns and recent variance. Volatility is therefore easier to forecast than direction.",
+   "evidence": "PEER_REVIEWED",
+   "references": [
+    "Engle (1982), Autoregressive conditional heteroscedasticity, Econometrica 50",
+    "Bollerslev (1986), Generalized autoregressive conditional heteroskedasticity, Journal of Econometrics 31"
+   ],
+   "availableFrom": "1986-12-31",
+   "about": [
+    "tool:InspectVolatility",
+    "indicator:volatility_percentile",
+    "strategy:momentum.volatility_expansion"
+   ],
+   "tags": [
+    "garch",
+    "arch",
+    "forecast"
+   ]
+  },
+  {
+   "id": "support-resistance-fx",
+   "subject": "MARKET_BEHAVIOR",
+   "title": "Published support and resistance levels stopped trends more often than chance",
+   "text": "Levels that six firms gave to their customers from 1996 to 1998 interrupted intraday exchange-rate trends more often than arbitrary levels. The strength differed between currencies and firms.",
+   "evidence": "REPORT",
+   "references": [
+    "Osler (2000), Support for resistance: technical analysis and intraday exchange rates, FRBNY Economic Policy Review 6(2)"
+   ],
+   "availableFrom": "2000-07-31",
+   "about": [
+    "tool:GetMarketStructure",
+    "tool:InspectLiquidity"
+   ],
+   "limits": "The study did not test whether trading on it pays after costs.",
+   "tags": [
+    "support",
+    "resistance",
+    "bounce",
+    "reversal"
+   ],
+   "assetClasses": [
+    "FX"
+   ]
+  },
+  {
+   "id": "order-clusters",
+   "subject": "MARKET_BEHAVIOR",
+   "title": "Stop and take-profit orders gather at round numbers",
+   "text": "At a large bank, take-profit orders gathered at round numbers and stop-loss orders just beyond them. This fits trends that reverse at such levels and speed up after crossing them.",
+   "evidence": "PEER_REVIEWED",
+   "references": [
+    "Osler (2003), Currency orders and exchange rate dynamics: an explanation for the predictive success of technical analysis, Journal of Finance 58"
+   ],
+   "availableFrom": "2003-12-31",
+   "about": [
+    "tool:InspectLiquidity",
+    "strategy:smc.liquidity_sweep_fvg"
+   ],
+   "limits": "Orders of one bank. Candles do not show resting orders.",
+   "tags": [
+    "stop loss",
+    "round number",
+    "liquidity sweep",
+    "break",
+    "support"
+   ],
+   "assetClasses": [
+    "FX"
+   ]
+  },
+  {
+   "id": "random-walk",
+   "subject": "MARKET_BEHAVIOR",
+   "title": "Weekly stock index returns were not a random walk",
+   "text": "The variance of longer returns grew faster than a random walk allows for weekly US stock indexes from 1962 to 1985.",
+   "evidence": "PEER_REVIEWED",
+   "references": [
+    "Lo, MacKinlay (1988), Stock market prices do not follow random walks: evidence from a simple specification test, Review of Financial Studies 1"
+   ],
+   "availableFrom": "1988-12-31",
+   "limits": "Partly caused by small stocks that trade rarely. Rejecting the random walk does not prove a profit.",
+   "tags": [
+    "variance ratio",
+    "autocorrelation"
+   ],
+   "assetClasses": [
+    "EQUITY",
+    "INDEX"
+   ]
+  },
+  {
+   "id": "regime-switching",
+   "subject": "MARKET_BEHAVIOR",
+   "title": "Markets change between states",
+   "text": "A model with hidden states and fixed switching probabilities describes series whose mean or variance changes suddenly. The state is only known with a probability.",
+   "evidence": "PEER_REVIEWED",
+   "references": [
+    "Hamilton (1989), A new approach to the economic analysis of nonstationary time series and the business cycle, Econometrica 57"
+   ],
+   "availableFrom": "1989-12-31",
+   "about": [
+    "indicator:regime_statistics",
+    "tool:CompareTimeframes"
+   ],
+   "limits": "The smoothed state uses later data. A live rule may only use the filtered state.",
+   "tags": [
+    "regime",
+    "hidden markov"
+   ]
+  },
+  {
+   "id": "deflated-sharpe",
+   "subject": "RESEARCH_METHOD",
+   "title": "Deflated Sharpe ratio",
+   "text": "The best of many tried strategies has a high Sharpe ratio by chance. The deflated Sharpe ratio corrects for the number of trials, the length of the sample and returns that are not normal.",
+   "evidence": "PEER_REVIEWED",
+   "references": [
+    "Bailey, López de Prado (2014), The deflated Sharpe ratio, Journal of Portfolio Management 40"
+   ],
+   "availableFrom": "2014-12-31",
+   "about": [
+    "tool:EvaluateHypothesis"
+   ],
+   "limits": "It needs an honest count of all trials.",
+   "tags": [
+    "selection bias",
+    "multiple testing",
+    "dsr"
+   ]
+  },
+  {
+   "id": "pbo",
+   "subject": "RESEARCH_METHOD",
+   "title": "Probability of backtest overfitting",
+   "text": "Split the data into parts, choose the best strategy on half of them and look at its rank on the other half, for all combinations. The share where it falls below the median estimates the probability of overfitting.",
+   "evidence": "PEER_REVIEWED",
+   "references": [
+    "Bailey, Borwein, López de Prado, Zhu (2017), The probability of backtest overfitting, Journal of Computational Finance 20"
+   ],
+   "availableFrom": "2017-12-31",
+   "about": [
+    "tool:RunWalkForward"
+   ],
+   "limits": "Needs several variants of a strategy.",
+   "tags": [
+    "cscv",
+    "overfitting"
+   ]
+  },
+  {
+   "id": "purging-embargo",
+   "subject": "RESEARCH_METHOD",
+   "title": "Purging and embargo",
+   "text": "Training examples whose outcome overlaps the test period leak information and must be removed. A gap after the test period removes leaks from serial dependence.",
+   "evidence": "REPORT",
+   "references": [
+    "López de Prado (2018), Advances in Financial Machine Learning, Wiley"
+   ],
+   "availableFrom": "2018-12-31",
+   "about": [
+    "tool:RunWalkForward"
+   ],
+   "tags": [
+    "cross-validation",
+    "leakage",
+    "look-ahead"
+   ]
+  },
+  {
+   "id": "reality-check",
+   "subject": "RESEARCH_METHOD",
+   "title": "Test the best rule against the whole search",
+   "text": "The question is whether the best rule of a search beats a benchmark after allowing for the search. A bootstrap over all tried rules answers it, a test of the best rule alone does not.",
+   "evidence": "PEER_REVIEWED",
+   "references": [
+    "White (2000), A reality check for data snooping, Econometrica 68",
+    "Hansen (2005), A test for superior predictive ability, Journal of Business & Economic Statistics 23"
+   ],
+   "availableFrom": "2005-12-31",
+   "about": [
+    "tool:EvaluateHypothesis"
+   ],
+   "tags": [
+    "data snooping",
+    "spa",
+    "multiple testing"
+   ]
+  },
+  {
+   "id": "fdr",
+   "subject": "RESEARCH_METHOD",
+   "title": "False discovery rate",
+   "text": "Sort the p-values and compare each with a limit that grows with its rank. This controls the expected share of false results among those that are reported.",
+   "evidence": "PEER_REVIEWED",
+   "references": [
+    "Benjamini, Hochberg (1995), Controlling the false discovery rate, Journal of the Royal Statistical Society B 57"
+   ],
+   "availableFrom": "1995-12-31",
+   "about": [
+    "tool:FindFactors"
+   ],
+   "limits": "Valid for independent and for positively dependent tests.",
+   "tags": [
+    "multiple testing",
+    "p-value",
+    "bonferroni"
+   ]
+  },
+  {
+   "id": "backtest-length",
+   "subject": "RESEARCH_METHOD",
+   "title": "More trials need more data",
+   "text": "With enough tried variants a strategy without any edge shows a good backtest. The needed length of the backtest grows with the number of trials.",
+   "evidence": "PEER_REVIEWED",
+   "references": [
+    "Bailey, Borwein, López de Prado, Zhu (2014), Pseudo-mathematics and financial charlatanism, Notices of the AMS 61"
+   ],
+   "availableFrom": "2014-12-31",
+   "about": [
+    "tool:RunBacktest"
+   ],
+   "tags": [
+    "overfitting",
+    "sample size"
+   ]
+  },
+  {
+   "id": "effective-spread",
+   "subject": "EXECUTION",
+   "title": "Spread estimated from prices",
+   "text": "Trades that jump between bid and ask make price changes negatively correlated, which gives an estimate of the spread. A second method uses daily highs and lows.",
+   "evidence": "PEER_REVIEWED",
+   "references": [
+    "Roll (1984), A simple implicit measure of the effective bid-ask spread in an efficient market, Journal of Finance 39",
+    "Corwin, Schultz (2012), A simple way to estimate bid-ask spreads from daily high and low prices, Journal of Finance 67"
+   ],
+   "availableFrom": "2012-12-31",
+   "about": [
+    "tool:InspectSpread"
+   ],
+   "limits": "An estimate, never a quoted spread.",
+   "tags": [
+    "bid ask",
+    "costs"
+   ]
+  },
+  {
+   "id": "impact-schedule",
+   "subject": "EXECUTION",
+   "title": "Fast orders cost impact, slow orders cost risk",
+   "text": "Splitting a large order lowers its price impact and raises the risk that the price moves away before it is done. The best schedule balances both.",
+   "evidence": "PEER_REVIEWED",
+   "references": [
+    "Almgren, Chriss (2001), Optimal execution of portfolio transactions, Journal of Risk 3"
+   ],
+   "availableFrom": "2001-12-31",
+   "limits": "Matters for sizes that move the market.",
+   "tags": [
+    "market impact",
+    "slippage",
+    "vwap"
+   ]
+  },
+  {
+   "id": "order-flow-imbalance",
+   "subject": "EXECUTION",
+   "title": "Order-flow imbalance moves the price",
+   "text": "Over short intervals, price changes were close to linear in the imbalance of orders at the best bid and ask, with a slope that falls with the depth.",
+   "evidence": "PEER_REVIEWED",
+   "references": [
+    "Cont, Kukanov, Stoikov (2014), The price impact of order book events, Journal of Financial Econometrics 12"
+   ],
+   "availableFrom": "2014-12-31",
+   "about": [
+    "tool:GetOrderBook"
+   ],
+   "limits": "Needs order book data. Candle volume cannot replace it.",
+   "tags": [
+    "order book",
+    "depth",
+    "microstructure"
+   ],
+   "assetClasses": [
+    "EQUITY"
+   ]
+  },
+  {
+   "id": "informed-trading",
+   "subject": "EXECUTION",
+   "title": "Order flow carries information",
+   "text": "A market maker cannot tell informed from other orders, so the price moves with net order flow. The move is larger when informed trading is likely.",
+   "evidence": "PEER_REVIEWED",
+   "references": [
+    "Kyle (1985), Continuous auctions and insider trading, Econometrica 53"
+   ],
+   "availableFrom": "1985-12-31",
+   "limits": "A model with one informed trader.",
+   "tags": [
+    "kyle lambda",
+    "market maker",
+    "impact"
+   ]
+  },
+  {
+   "id": "rules-snooping",
+   "subject": "NEGATIVE",
+   "title": "The best technical rule did not last out of sample",
+   "text": "A study of many technical rules on 100 years of the Dow Jones index corrected for the search. The best rule of the sample up to 1986 did not give superior returns in the following ten years.",
+   "evidence": "PEER_REVIEWED",
+   "references": [
+    "Sullivan, Timmermann, White (1999), Data-snooping, technical trading rule performance, and the bootstrap, Journal of Finance 54"
+   ],
+   "availableFrom": "1999-12-31",
+   "about": [
+    "strategy:qx.ai.ema_cross",
+    "strategy:breakout.donchian_breakout"
+   ],
+   "limits": "Daily bars of one stock index.",
+   "tags": [
+    "technical analysis",
+    "moving average",
+    "data snooping",
+    "breakout"
+   ],
+   "contradicts": [
+    "fot-core#simple-rules-djia"
+   ],
+   "assetClasses": [
+    "INDEX",
+    "EQUITY"
+   ]
+  },
+  {
+   "id": "simple-rules-djia",
+   "subject": "MARKET_BEHAVIOR",
+   "title": "Simple rules had predictive power on the early Dow Jones index",
+   "text": "Moving-average and range-break rules separated periods with higher and lower returns on the Dow Jones index from 1897 to 1986.",
+   "evidence": "PEER_REVIEWED",
+   "references": [
+    "Brock, Lakonishok, LeBaron (1992), Simple technical trading rules and the stochastic properties of stock returns, Journal of Finance 47"
+   ],
+   "availableFrom": "1992-12-31",
+   "about": [
+    "strategy:qx.ai.ema_cross",
+    "strategy:breakout.donchian_breakout"
+   ],
+   "limits": "Before costs and before a correction for the search.",
+   "tags": [
+    "moving average",
+    "breakout",
+    "technical analysis"
+   ],
+   "assetClasses": [
+    "INDEX",
+    "EQUITY"
+   ]
+  },
+  {
+   "id": "publication-decay",
+   "subject": "NEGATIVE",
+   "title": "Published predictors lose strength",
+   "text": "A study of 97 variables that predicted stock returns found lower returns after the original sample and still lower ones after publication.",
+   "evidence": "PEER_REVIEWED",
+   "references": [
+    "McLean, Pontiff (2016), Does academic research destroy stock return predictability?, Journal of Finance 71"
+   ],
+   "availableFrom": "2016-12-31",
+   "about": [
+    "tool:FindFactors"
+   ],
+   "limits": "Portfolios of US stocks.",
+   "tags": [
+    "decay",
+    "alpha decay",
+    "factor"
+   ],
+   "assetClasses": [
+    "EQUITY"
+   ]
+  },
+  {
+   "id": "ohlcv-delta",
+   "subject": "NEGATIVE",
+   "title": "Candles do not contain buyer and seller volume",
+   "text": "Splitting candle volume by the position of the close is an approximation. It is not trade-by-trade delta and must not be shown or tested as such.",
+   "evidence": "DEFINITION",
+   "references": [],
+   "availableFrom": "1990-01-01",
+   "about": [
+    "indicator:cmf",
+    "indicator:ad_line",
+    "tool:GetOrderBook"
+   ],
+   "limits": "Some exchanges report taker-buy volume per bar, which is measured.",
+   "tags": [
+    "delta",
+    "cvd",
+    "footprint",
+    "order flow"
+   ]
+  },
+  {
+   "id": "same-bar-stop-target",
+   "subject": "NEGATIVE",
+   "title": "One bar cannot say whether stop or target came first",
+   "text": "When a bar contains both the stop and the target, OHLC data do not show the order. Assuming the target makes the backtest too good.",
+   "evidence": "DEFINITION",
+   "references": [],
+   "availableFrom": "1990-01-01",
+   "about": [
+    "tool:RunBacktest",
+    "tool:RunReplay"
+   ],
+   "limits": "FOT assumes the stop first.",
+   "tags": [
+    "intrabar",
+    "backtest",
+    "ambiguity"
+   ]
+  },
+  {
+   "id": "synthetic-evidence",
+   "subject": "EVIDENCE",
+   "title": "Synthetic data prove code, not markets",
+   "text": "A result on generated prices shows that a method runs and what it does on that generator. It says nothing about a market.",
+   "evidence": "DEFINITION",
+   "references": [],
+   "availableFrom": "1990-01-01",
+   "about": [
+    "tool:RunBacktest"
+   ],
+   "limits": "FOT caps such a claim at the tier of a backtest.",
+   "tags": [
+    "demo",
+    "simulation"
+   ]
+  },
+  {
+   "id": "holdout-once",
+   "subject": "EVIDENCE",
+   "title": "A holdout counts once",
+   "text": "The final part of the data is untouched evidence only for the first decision. Each further choice that uses it turns it into training data.",
+   "evidence": "DEFINITION",
+   "references": [],
+   "availableFrom": "1990-01-01",
+   "about": [
+    "tool:EvaluateHypothesis"
+   ],
+   "tags": [
+    "holdout",
+    "out-of-sample",
+    "leakage"
+   ]
+  },
+  {
+   "id": "absence-of-evidence",
+   "subject": "EVIDENCE",
+   "title": "Not significant does not mean no effect",
+   "text": "A test with few trades misses small effects most of the time. Report the interval of the effect and the size that the test could have found.",
+   "evidence": "DEFINITION",
+   "references": [],
+   "availableFrom": "1990-01-01",
+   "about": [
+    "tool:EvaluateHypothesis"
+   ],
+   "tags": [
+    "power",
+    "sample size",
+    "inconclusive"
+   ]
+  },
+  {
+   "id": "concept-drift",
+   "subject": "EVOLUTION",
+   "title": "Relations change over time",
+   "text": "When the relation between inputs and outcome changes, a model that was right becomes wrong. Watch its errors, compare old and recent data, and retrain or replace it.",
+   "evidence": "PEER_REVIEWED",
+   "references": [
+    "Gama, Žliobaitė, Bifet, Pechenizkiy, Bouchachia (2014), A survey on concept drift adaptation, ACM Computing Surveys 46"
+   ],
+   "availableFrom": "2014-12-31",
+   "about": [
+    "tool:InspectLearningHistory"
+   ],
+   "tags": [
+    "drift",
+    "degradation",
+    "adaptation"
+   ]
+  },
+  {
+   "id": "adwin",
+   "subject": "EVOLUTION",
+   "title": "Adaptive window for drift",
+   "text": "Keep a window of recent values and drop its older part when two sub-windows have means that differ more than chance allows.",
+   "evidence": "PEER_REVIEWED",
+   "references": [
+    "Bifet, Gavaldà (2007), Learning from time-changing data with adaptive windowing, SIAM International Conference on Data Mining"
+   ],
+   "availableFrom": "2007-12-31",
+   "about": [
+    "tool:InspectLearningHistory"
+   ],
+   "limits": "The guarantee is for independent bounded values.",
+   "tags": [
+    "adwin",
+    "drift detection"
+   ]
+  },
+  {
+   "id": "cusum",
+   "subject": "EVOLUTION",
+   "title": "Cumulative sum test for a change",
+   "text": "Add up the deviations from the expected value and signal when the sum leaves its limits. Small lasting changes are found earlier than with single values.",
+   "evidence": "PEER_REVIEWED",
+   "references": [
+    "Page (1954), Continuous inspection schemes, Biometrika 41"
+   ],
+   "availableFrom": "1954-12-31",
+   "about": [
+    "tool:InspectLearningHistory"
+   ],
+   "limits": "The limits decide between false alarms and delay.",
+   "tags": [
+    "page hinkley",
+    "change point",
+    "drift detection"
+   ]
+  },
+  {
+   "id": "champion-challenger",
+   "subject": "EVOLUTION",
+   "title": "Replace a champion only by a fair comparison",
+   "text": "A new version runs beside the current one on the same later data and the same costs. It replaces the current one only when the difference is larger than its error, and the old version stays available.",
+   "evidence": "DEFINITION",
+   "references": [],
+   "availableFrom": "1990-01-01",
+   "about": [
+    "tool:RunWalkForward",
+    "tool:CompareTemplates"
+   ],
+   "limits": "In FOT the owner approves every promotion.",
+   "tags": [
+    "rollback",
+    "shadow",
+    "promotion"
+   ]
+  }
+ ]
+}

@@ -7,6 +7,7 @@ import com.fot.core.autonomous.execution.ExecutionCosts
 import com.fot.core.autonomous.execution.MarketSeries
 import com.fot.core.autonomous.execution.PositionManagement
 import com.fot.core.autonomous.execution.ReplayStrategySession
+import com.fot.core.autonomous.execution.SharedExecutionEngine
 import com.fot.core.autonomous.execution.SimulatedTrade
 import com.fot.core.autonomous.paper.PaperRiskPolicy
 import com.fot.core.autonomous.paper.PaperTradingEngine
@@ -134,6 +135,21 @@ class CrossEngineParityTest {
         assertSameEconomics("paper vs backtest", btTrade, closed.first().trade)
         assertEquals(btTrade.netPnl, paper.summary().realizedPnl, 1e-6)
         assertEquals(btTrade.netPnl, paper.summary().equity - 100_000.0, 1e-6)
+    }
+
+    @Test fun backtest_and_paper_agree_when_trading_costs_money() {
+        val candles = partialExitCandles()
+        val strategy = P22TestFixtures.simpleStrategy()
+        val costs = P22TestFixtures.zeroCosts().copy(spreadTicks = 100.0, tickSize = 0.001, slippagePct = 0.05, commissionPerTrade = 2.0, swapPerBar = 0.001)
+        val pm = PositionManagement(partialExitAtR = 1.0, partialExitFraction = 0.5, breakevenAtR = 1.0)
+        val config = ExecutionConfig(initialEquity = 100_000.0, costs = costs, startIndex = 0, warmUpBars = 0, positionManagement = pm, forceCloseAtEnd = false, strategyId = strategy.id, strategyVersion = strategy.version)
+        val backtest = SharedExecutionEngine(strategy, candles, "EURUSD", "1H", config, Timeframe.H1).run()
+        val paper = PaperTradingEngine(strategy, candles, "EURUSD", "1H", Timeframe.H1, initialEquity = 100_000.0, costs = costs, positionManagement = pm, riskPolicy = PaperRiskPolicy())
+        paper.runToEnd()
+        assertSameEconomics("with costs", backtest.trades.single(), paper.closedTradesSnapshot().single().trade)
+        val curve = paper.snapshot().equityCurve.map { it.equity }
+        assertEquals(backtest.equityCurve.size, curve.size)
+        backtest.equityCurve.zip(curve).forEachIndexed { i, (a, b) -> assertEquals("equity at bar $i", a, b, 1e-6) }
     }
 
     @Test fun replay_step_seek_and_prefix_match_backtest_prefix() {

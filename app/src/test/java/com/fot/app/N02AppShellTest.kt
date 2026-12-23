@@ -7,7 +7,10 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTouchInput
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.rememberNavController
 import com.fot.core.fixtures.SyntheticFixtures
@@ -38,9 +41,14 @@ internal object ShellTestSupport {
             // V5 N03: the catalog now also knows `quant-os/<section>`.
             "quant-os/{section}" -> "quant-os/backtest_lab"
             "terminal/{workspace}" -> "terminal/replay"
+            "master-ai/{section}" -> "master-ai/risk"
+            "research/{section}" -> "research/discovery"
+            "memory/{section}" -> "memory/saved_research"
             else -> r
         }
     }.sorted()
+
+    fun shown(nav: NavHostController): String? = nav.currentBackStackEntry?.let { concreteRoute(it.destination.route, it.arguments) }
 }
 
 @RunWith(RobolectricTestRunner::class)
@@ -61,13 +69,13 @@ class N02AppShellPhoneTest {
 
     private fun count(tag: String) = rule.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().size
 
+    /** Phase 11: exactly four main destinations. */
     @Test
-    fun bottomBarHasExactlyTheFiveGroupSlots() {
+    fun bottomBarHasExactlyTheFourMainScreens() {
         launch()
         val tags = rule.onAllNodes(ShellTestSupport.tagPrefix("bottom_nav_")).fetchSemanticsNodes()
             .map { it.config[SemanticsProperties.TestTag] }
-        assertEquals(FotNavGroups.bottom.map { "bottom_nav_${it.key}" }, tags)
-        assertEquals(5, tags.size)
+        assertEquals(listOf("chart", "master-ai", "research", "memory").map { "bottom_nav_$it" }, tags)
     }
 
     /** Prompt §7 and acceptance 1–2: one badge, one status bar, one bottom bar on every catalog route. */
@@ -79,6 +87,17 @@ class N02AppShellPhoneTest {
         for (route in routes) {
             rule.runOnIdle { nav.navigate(route) { launchSingleTop = true } }
             rule.waitForIdle()
+            // Every route of the catalog, old or new, opens the screen of today; the settings open over it.
+            val now = FotDestinations.currentRoute(route)
+            if (now == "settings") {
+                assertEquals("$route opens the panel", 1, count("settings_panel"))
+                rule.onNodeWithTag("settings_close").performClick()
+                rule.waitForIdle()
+                assertEquals(0, count("settings_panel"))
+            } else {
+                val expected = if (now!!.startsWith(FotDestinations.TERMINAL_WORKSPACE_PREFIX)) "terminal" else now
+                assertEquals("$route opens $now", expected, rule.runOnIdle { ShellTestSupport.shown(nav) })
+            }
             assertEquals("$route: provenance badges in the shell", 1, count("fot_shell_provenance"))
             assertEquals("$route: global status bars", 1, count("fot_global_status"))
             assertEquals("$route: bottom bars", 1, count("fot_bottom_bar"))
@@ -89,13 +108,14 @@ class N02AppShellPhoneTest {
     }
 
     @Test
-    fun riskIsUnknownOnStartAndTappingItOpensRiskManagement() {
+    fun riskIsUnknownOnStartAndTappingItOpensTheRiskSection() {
         launch()
         rule.onNodeWithTag("fot_shell_risk").assertIsDisplayed()
         assertEquals(1, count("fot_risk_unknown"))
         rule.onNodeWithTag("fot_shell_risk").performClick()
         rule.waitForIdle()
-        assertEquals("risk", rule.runOnIdle { nav.currentDestination?.route })
+        assertEquals("master-ai/risk", rule.runOnIdle { ShellTestSupport.shown(nav) })
+        rule.onNodeWithTag("risk_paper").assertExists()
     }
 
     /** Prompt §8 and acceptance 3: chrome (global top bar + status bar + bottom bar) ≤ 15% on Compact. */
@@ -106,7 +126,7 @@ class N02AppShellPhoneTest {
         val content = rule.onNodeWithTag("fot_shell_content").fetchSemanticsNode().boundsInRoot.height
         val share = (root - content) / root
         println("N02 chrome Compact 360x800: %.1f of %.1f px = %.1f%%".format(root - content, root, share * 100))
-        listOf("fot_top_bar", "fot_top_bar_instrument", "fot_shell_provenance", "fot_shell_risk", "fot_top_bar_search", "fot_global_status", "fot_bottom_bar").forEach { t ->
+        listOf("fot_top_bar", "fot_top_bar_instrument", "fot_shell_provenance", "fot_shell_risk", "fot_top_bar_search", "fot_top_bar_settings", "fot_global_status", "fot_bottom_bar").forEach { t ->
             println("N02 bar $t ${rule.onNodeWithTag(t).fetchSemanticsNode().boundsInRoot}")
         }
         assertTrue("chrome ${share * 100}%", share <= 0.15f + 1e-3f)
@@ -127,15 +147,54 @@ class N02AppShellPhoneTest {
     }
 
     @Test
-    fun researchDrillDownsShowBreadcrumbsThatNavigateBack() {
+    fun thePagesOutsideTheSectionsShowBreadcrumbsThatNavigateBack() {
         launch()
-        rule.runOnIdle { nav.navigate("backtesting") }
+        rule.runOnIdle { nav.navigate("strategy-builder") }
         rule.waitForIdle()
         rule.onNodeWithTag("fot_breadcrumbs").assertExists()
         rule.onNodeWithTag("fot_breadcrumb_0", useUnmergedTree = true).performClick()
         rule.waitForIdle()
-        assertEquals("research", rule.runOnIdle { nav.currentDestination?.route })
-        assertEquals(0, count("fot_breadcrumbs"))
+        assertEquals("research/discovery", rule.runOnIdle { ShellTestSupport.shown(nav) })
+        assertEquals("the sections have their own row", 0, count("fot_breadcrumbs"))
+    }
+
+    @Test
+    fun aScreenOpensItsLastSectionAndBackReturnsToTheChart() {
+        launch()
+        rule.onNodeWithTag("bottom_nav_research").performClick()
+        rule.waitForIdle()
+        assertEquals("research/discovery", rule.runOnIdle { ShellTestSupport.shown(nav) })
+        rule.onNodeWithTag("quant_dest_backtest_lab").performScrollTo().performClick()
+        rule.waitForIdle()
+        assertEquals("research/backtest_lab", rule.runOnIdle { ShellTestSupport.shown(nav) })
+        rule.onNodeWithTag("bottom_nav_memory").performClick()
+        rule.waitForIdle()
+        assertEquals("memory/knowledge", rule.runOnIdle { ShellTestSupport.shown(nav) })
+        rule.onNodeWithTag("knowledge_panel").assertExists()
+        rule.onNodeWithTag("bottom_nav_research").performClick()
+        rule.waitForIdle()
+        assertEquals("research/backtest_lab", rule.runOnIdle { ShellTestSupport.shown(nav) })
+        assertEquals("only the chart lies below", 2, rule.runOnIdle { nav.currentBackStack.value.count { it.destination.route != null } })
+        rule.runOnIdle { nav.popBackStack() }
+        rule.waitForIdle()
+        assertEquals("terminal", rule.runOnIdle { ShellTestSupport.shown(nav) })
+    }
+
+    @Test
+    fun theSettingsPanelOpensOverTheScreenAndKeepsIt() {
+        launch()
+        rule.onNodeWithTag("bottom_nav_memory").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithTag("fot_top_bar_settings").assertIsDisplayed().performClick()
+        rule.waitForIdle()
+        for (tag in listOf("settings_panel", "settings_appearance_card", "settings_workspace_card", "p23_gateway_url_input", "p23_paper_enable", "quant_settings_pause")) {
+            rule.onNodeWithTag(tag).assertExists()
+        }
+        assertEquals("the screen below stays", "memory/knowledge", rule.runOnIdle { ShellTestSupport.shown(nav) })
+        rule.onNodeWithTag("settings_close").performClick()
+        rule.waitForIdle()
+        assertEquals(0, count("settings_panel"))
+        rule.onNodeWithTag("knowledge_panel").assertExists()
     }
 }
 
@@ -156,18 +215,25 @@ class N02AppShellExpandedTest {
     }
 
     @Test
-    fun railShowsTheSixGroupsAndMoreAndTheTopBarHasNotificationsAndSettings() {
+    fun railShowsTheFourScreensAndTheTopBarOpensTheSettingsPanel() {
         launch()
         val tags = rule.onAllNodes(ShellTestSupport.tagPrefix("rail_nav_")).fetchSemanticsNodes().map { it.config[SemanticsProperties.TestTag] }
-        assertEquals(FotNavGroups.rail.map { "rail_nav_${it.key}" }, tags)
+        assertEquals(FotNavGroups.items.map { "rail_nav_${it.key}" }, tags)
+        assertEquals(4, tags.size)
         assertTrue(rule.onAllNodesWithTag("fot_bottom_bar").fetchSemanticsNodes().isEmpty())
-        rule.onNodeWithTag("fot_top_bar_notifications").assertIsDisplayed()
         rule.onNodeWithTag("fot_top_bar_settings").performClick()
         rule.waitForIdle()
-        assertEquals("settings", rule.runOnIdle { nav.currentDestination?.route })
-        rule.onNodeWithTag("rail_nav_portfolio").performClick()
+        rule.onNodeWithTag("settings_panel").assertIsDisplayed()
+        // Beside the panel the chart stays visible, and a tap on it closes the panel.
+        val panel = rule.onNodeWithTag("settings_panel").fetchSemanticsNode().boundsInRoot
+        val root = rule.onNodeWithTag("fot_root").fetchSemanticsNode().boundsInRoot
+        assertTrue("$panel in $root", panel.left > root.width * 0.4f)
+        rule.onNodeWithTag("settings_scrim").performTouchInput { click(androidx.compose.ui.geometry.Offset(10f, 200f)) }
         rule.waitForIdle()
-        assertEquals("virtual", rule.runOnIdle { nav.currentDestination?.route })
+        rule.onNodeWithTag("settings_panel").assertDoesNotExist()
+        rule.onNodeWithTag("rail_nav_memory").performClick()
+        rule.waitForIdle()
+        assertEquals("memory/knowledge", rule.runOnIdle { ShellTestSupport.shown(nav) })
     }
 
     @Test
@@ -229,7 +295,8 @@ class N02AppShellLargeFontTest {
         rule.onNodeWithTag("fot_shell_provenance").assertIsDisplayed()
         rule.onNodeWithTag("fot_shell_risk").assertIsDisplayed()
         rule.onNodeWithTag("fot_top_bar_search").assertIsDisplayed()
-        rule.onNodeWithTag("bottom_nav_more").assertIsDisplayed()
+        rule.onNodeWithTag("bottom_nav_memory").assertIsDisplayed()
+        rule.onNodeWithTag("fot_top_bar_settings").assertIsDisplayed()
         val search = rule.onNodeWithTag("fot_top_bar_search").fetchSemanticsNode().boundsInRoot
         val root = rule.onNodeWithTag("fot_root").fetchSemanticsNode().boundsInRoot
         assertTrue("search stays on screen: $search in $root", search.right <= root.right + 0.5f)

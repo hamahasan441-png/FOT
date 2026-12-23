@@ -2,8 +2,10 @@ package com.fot.core.p23.agent
 
 import com.fot.core.autonomous.execution.BacktestLabEngine
 import com.fot.core.autonomous.execution.BacktestLabRequest
+import com.fot.core.autonomous.execution.ExecutionConfig
 import com.fot.core.autonomous.execution.ExecutionCosts
 import com.fot.core.autonomous.execution.MarketSeries
+import com.fot.core.autonomous.execution.ReplayStrategySession
 import com.fot.core.autonomous.execution.WalkForwardConfig
 import com.fot.core.autonomous.execution.WalkForwardOptimizationRequest
 import com.fot.core.autonomous.execution.WalkForwardOptimizer
@@ -29,6 +31,18 @@ import com.fot.core.indicators.factor.FactorPanel
 import com.fot.core.model.Candle
 import com.fot.core.model.Timeframe
 import com.fot.core.p23.marketdata.catalog.DatasetVolumeSemantics
+import com.fot.core.p23.marketdata.live.BinanceSpotProvider
+import com.fot.core.p23.marketdata.positions.PositionAnswer
+import com.fot.core.p23.quant.level.LevelStudy
+import com.fot.core.p23.quant.level.LevelStudyOutcome
+import com.fot.core.p23.qx.evolution.LevelAnswer
+import com.fot.core.p23.qx.QxFormulaDiscovery
+import com.fot.core.p23.qx.QxLevelResearch
+import com.fot.core.p23.quant.factor.FormulaOrigin
+import com.fot.core.p23.quant.factor.FormulaSearch
+import com.fot.core.p23.quant.factor.FormulaSearchResult
+import com.fot.core.p23.quant.factor.FoundFormula
+import com.fot.core.p23.quant.factor.TimingStudy
 import com.fot.core.p23.qx.QxReturnEvidence
 import com.fot.core.strategy.catalog.StrategyCatalog
 import com.fot.core.strategy.model.MarketDataNeed
@@ -44,11 +58,15 @@ internal class MarketReadTools(
     private val nowMs: Long,
     /** First time that research on a dataset must not read; null when that cannot be checked. */
     private val developmentLimit: (String) -> Long?,
+    private val levelForecast: (MarketSeries) -> LevelAnswer = { LevelAnswer.None("No level model is connected.") },
+    /** Positions of large traders that were public at a time, or now when the time is null. */
+    private val positions: (String, Long?) -> PositionAnswer = { _, _ -> PositionAnswer.None("No positions report is connected.") },
 ) {
     companion object {
         val names = setOf(
             "GetMarketStructure", "InspectLiquidity", "InspectVolatility", "CompareTimeframes", "CalculateIndicator",
-            "CalculateFactor", "RunBacktest", "RunWalkForward",
+            "CalculateFactor", "RunBacktest", "RunWalkForward", "RunReplay", "StudyPriceLevels", "ForecastLevel",
+            "StudyFormula", "SearchFormulas", "InspectPositioning",
         )
         const val SCORE_BARS = 60
 
@@ -87,6 +105,16 @@ internal class MarketReadTools(
             "CalculateFactor" -> factor(input.getValue("formula").trim())
             "RunBacktest" -> backtest(strategy(input), costs(input), input["maxBars"]?.toInt() ?: 5_000)
             "RunWalkForward" -> walkForward(strategy(input), costs(input))
+            "RunReplay" -> replay(strategy(input), costs(input), input["bars"]?.toInt() ?: 500)
+            "StudyPriceLevels" -> levels(costs(input))
+            "ForecastLevel" -> forecast()
+            "InspectPositioning" -> positioning()
+            "StudyFormula" -> formula { study ->
+                val expression = readable(input.getValue("formula"))
+                if (expression.lookback > TimingStudy.MAX_LOOKBACK) error("The formula reaches back more than ${TimingStudy.MAX_LOOKBACK} bars.")
+                FormulaSearchResult(listOfNotNull(study.examine(expression)?.let { FoundFormula(it, FormulaOrigin.WRITTEN, emptyList()) }), listOf(expression.signalFingerprint), 0, false)
+            }
+            "SearchFormulas" -> formula { FormulaSearch(it).run(input["limit"]?.toInt() ?: 100) }
             else -> error("Tool ${call.toolName} is not a market tool.")
         }
     }
@@ -155,6 +183,8 @@ internal class MarketReadTools(
         if (DataRequirement.BENCHMARK in meta.dataRequirements) error("Indicator '$id' needs a second instrument.")
         val usesVolume = DataRequirement.VOLUME in meta.dataRequirements
         if (usesVolume && !series.volumeAvailable) error("Indicator '$id' needs volume, which this series does not have.")
+        if (DataRequirement.BUY_VOLUME in meta.dataRequirements && FactorField.BOUGHT !in series.formulaFields)
+            error("Indicator '$id' needs ${FactorField.BOUGHT.need}, which this series does not have.")
         val values = params?.split(",")?.filter { it.isNotBlank() }?.associate { part ->
             val key = part.substringBefore("=").trim()
             if (meta.params.none { it.key == key }) error("Indicator '$id' has no parameter '$key'.")
@@ -170,21 +200,39 @@ internal class MarketReadTools(
             if (usesVolume) mapOf("volumeSemantics" to series.volumeSemantics) else emptyMap()
     }
 
-    private fun factor(formula: String): Map<String, String> {
-        val known = FactorLibrary.find(formula)
-        val expression = known?.expression ?: FactorExpression.parse(formula)
+    /** A formula that the chart can compute. */
+    private fun readable(formula: String): FactorExpression {
+        val expression = FactorLibrary.find(formula)?.expression ?: FactorExpression.parse(formula)
         if (expression.crossSectional) error("The formula compares several instruments. The chart shows one.")
-        if (FactorField.VWAP in expression.fields) error("The formula needs the traded value of every bar, which the chart does not have.")
-        val traded = series.volumeAvailable && series.volumeSemantics == DatasetVolumeSemantics.EXCHANGE.label
-        if (FactorField.VOLUME in expression.fields && !traded) error("The formula needs exchange-reported volume, which this series does not have.")
+        expression.missing(series.formulaFields)?.let { error("The formula needs $it, which this series does not have.") }
+        return expression
+    }
+
+    private fun formula(search: (TimingStudy) -> FormulaSearchResult): Map<String, String> {
+        val data = researchSeries(20_000)
+        val study = TimingStudy.of(data, series.hasTradedVolume)
+            ?: return span(data.candles) + mapOf("status" to "INSUFFICIENT_DATA", "answer" to "The study needs ${TimingStudy.MIN_BARS} closed bars, and ${data.candles.size} may be read.")
+        val result = search(study)
+        fun number(x: Double) = String.format(java.util.Locale.ROOT, "%+.3f", x)
+        return span(data.candles) + mapOf("status" to "OK", "answer" to QxFormulaDiscovery.answer(result), "formulasTried" to result.tried.size.toString(),
+            "found" to result.found.joinToString("\n") { f ->
+                val r = f.result
+                (if (r.holds(result.found.size)) "HELD: " else "NOT HELD: ") + QxFormulaDiscovery.line(r) + " Left when held equal: " + r.heldEqual.joinToString { "${it.name.lowercase()} ${number(it.left.mean)}" } +
+                    ". In regimes: " + r.regimes.joinToString { "${it.name.lowercase().replace('_', ' ')} ${number(it.ic.mean)}" }.ifBlank { "too few periods" } + "."
+            }.ifBlank { "none" },
+            "note" to "Rank correlation of the 60-bar score with the move of the next ${TimingStudy.HORIZON} bars. No costs, not counted as a trial, and no backtest.")
+    }
+
+    private fun factor(formula: String): Map<String, String> {
+        val expression = readable(formula)
         val bars = window(2_000)
-        val values = FactorEngine.evaluate(expression, FactorPanel.of(series.symbol, bars, tradedVolume = traded)).single()
+        val values = FactorEngine.evaluate(expression, FactorPanel.of(series.symbol, bars, tradedVolume = series.hasTradedVolume)).single()
         val last = values.last()
         val recent = values.takeLast(SCORE_BARS)
         val mean = recent.average()
         val deviation = sqrt(recent.sumOf { (it - mean) * (it - mean) } / (recent.size - 1).coerceAtLeast(1))
         val score = ((last - mean) / deviation).takeIf { recent.size == SCORE_BARS && it.isFinite() }
-        return span(bars) + mapOf("factor" to (known?.id ?: "formula"), "formula" to expression.text,
+        return span(bars) + mapOf("factor" to (FactorLibrary.find(formula)?.id ?: "formula"), "formula" to expression.text,
             "lastValue" to if (last.isFinite()) last.toString() else "undefined",
             "scoreOver${SCORE_BARS}Bars" to (score?.toString() ?: "undefined"),
             "undefinedBars" to values.count { !it.isFinite() }.toString(),
@@ -201,7 +249,11 @@ internal class MarketReadTools(
         return found
     }
 
-    private fun costs(input: Map<String, String>) = ExecutionCosts(slippagePct = input.getValue("slippagePct").toDouble())
+    private fun costs(input: Map<String, String>) = ExecutionCosts(
+        slippagePct = input.getValue("slippagePct").toDouble(),
+        commissionPct = input["commissionPct"]?.toDouble()
+            ?: if (series.feedId == BinanceSpotProvider.FEED_ID) BinanceSpotProvider.ASSUMED_FEE_PCT else 0.0,
+    )
 
     /** Closed bars before a reserved holdout of the same dataset. */
     private fun researchSeries(maxBars: Int): MarketSeries {
@@ -220,8 +272,62 @@ internal class MarketReadTools(
             "dataFingerprint" to report.reproducibility?.dataFingerprint.orEmpty(), "trades" to report.trades.size.toString(),
             "netReturnPct" to m.netReturnPct.toString(), "maxDrawdownPct" to m.maxDrawdownPct.toString(),
             "profitFactor" to (m.profitFactor?.toString() ?: "undefined"), "expectancyR" to (m.expectancyR?.toString() ?: "undefined"),
-            "slippagePct" to costs.slippagePct.toString(),
+            "slippagePct" to costs.slippagePct.toString(), "commissionPct" to costs.commissionPct.toString(),
             "note" to "In-sample result on one series. It cannot support a promotion.")
+    }
+
+    private fun levels(costs: ExecutionCosts): Map<String, String> {
+        val data = researchSeries(5_000)
+        val study = when (val outcome = LevelStudy.run(data, costs, series.hasTradedVolume)) {
+            is LevelStudyOutcome.Unavailable -> return span(data.candles) + mapOf("status" to "INSUFFICIENT_DATA", "answer" to outcome.reason)
+            is LevelStudyOutcome.Done -> outcome.result
+        }
+        return span(data.candles) + mapOf("status" to "OK", "answer" to QxLevelResearch.answer(study), "visits" to study.tests.size.toString(),
+            "hypothesesTried" to study.tried.size.toString(), "heldFeatures" to study.held.joinToString(" ") { QxLevelResearch.line(it) }.ifBlank { "none" },
+            "model" to QxLevelResearch.modelLine(study), "costsNeed" to "${QxLevelResearch.percent(study.costShare)} more reversals than chance",
+            "note" to "Chance follows from the distance between the close and the level. This run is not counted as a trial and is no backtest.")
+    }
+
+    private fun forecast(): Map<String, String> {
+        val data = series.copy(candles = window(5_000))
+        return span(data.candles) + when (val a = levelForecast(data)) {
+            is LevelAnswer.None -> mapOf("status" to "NO_FORECAST", "reason" to a.reason)
+            is LevelAnswer.Open -> mapOf("status" to "OK", "level" to a.level.toString(), "side" to if (a.support) "support" else "resistance", "barsAgo" to a.barsAgo.toString(),
+                "reversalProbability" to a.probability.toString(), "chance" to a.chance.toString(), "modelVersion" to a.model.number.toString(), "modelId" to a.model.id,
+                "testedVisits" to a.test.visits.toString(), "logLoss" to a.test.lossModel.toString(), "logLossChance" to a.test.lossChance.toString(), "logLossAverage" to a.test.lossAverage.toString(),
+                "note" to "Probability that the price moves ${LevelStudy.TARGET_ATR} average ranges away from the level before it moves as far through it. No costs, no trade signal.")
+        }
+    }
+
+    /** Demo bars have no real date, so they get the newest report. */
+    private fun positioning(): Map<String, String> = when (val a = positions(series.symbol, if (series.isSynthetic) null else window(1).last().openTimeEpochMs + step)) {
+        is PositionAnswer.None -> mapOf("status" to "NO_REPORT", "reason" to a.reason)
+        is PositionAnswer.Known -> a.reading.run {
+            mapOf("status" to if (old) "OLD_REPORT" else "OK", "futures" to market.label, "holders" to market.holders, "countedOn" to report.day, "publishedAtMs" to report.publishedAtMs.toString(),
+                "longContracts" to report.longs.toString(), "shortContracts" to report.shorts.toString(), "openContracts" to report.openInterest.toString(),
+                "netShareOfOpen" to net.toString(), "netShareReportBefore" to (before?.net?.toString() ?: "unknown"),
+                "shareOfPastYearBelow" to (rank?.toString() ?: "undefined"), "pastReports" to compared.toString(),
+                "note" to (if (market.inverse) "The contract is the second currency of the pair, so a net long is a bet on a lower ${series.symbol}. " else "") + "It describes who holds futures. It gives no signal.")
+        }
+    }
+
+    /** The state after the last bar. A backtest closes an open position there; a replay keeps it open. */
+    private fun replay(strategy: StrategyDefinition, costs: ExecutionCosts, bars: Int): Map<String, String> {
+        val data = researchSeries(bars)
+        val session = ReplayStrategySession(strategy, data.candles, data.symbol, data.timeframe.label, data.timeframe,
+            ExecutionConfig(costs = costs, strategyId = strategy.id, strategyVersion = strategy.version),
+            feedLabel = data.feedLabel, dataIsSynthetic = data.isSynthetic)
+        session.seekToEnd()
+        val s = session.snapshot()
+        if (s.errors.isNotEmpty()) error("The replay did not finish: ${s.errors.joinToString("; ")}")
+        val signal = s.signalAtCurrentBar
+        return span(data.candles) + mapOf("strategy" to "${strategy.id}@${strategy.version}", "status" to s.status.name,
+            "entrySignal" to when { signal?.longEntry == true -> "LONG"; signal?.shortEntry == true -> "SHORT"; else -> "none" },
+            "openPosition" to (s.openPosition?.let { "${it.direction.name}; entry=${it.entryPrice}; stop=${it.currentStopPrice}; target=${it.targetPrice}; enteredAtMs=${it.entryTimeMs}" } ?: "none"),
+            "closedTrades" to s.trades.size.toString(), "equity" to s.currentEquity.toString(),
+            "lastEvents" to s.timeline.takeLast(5).joinToString("\n") { "${it.timeMs} ${it.category}: ${it.detail}" }.ifBlank { "none" },
+            "slippagePct" to costs.slippagePct.toString(), "commissionPct" to costs.commissionPct.toString(),
+            "note" to "Simulated state of one strategy. An order decided on the last bar would fill at the next open.")
     }
 
     private fun walkForward(strategy: StrategyDefinition, costs: ExecutionCosts): Map<String, String> {
@@ -238,7 +344,15 @@ internal class MarketReadTools(
             "windows" to (best?.windowCount ?: 0).toString(), "testedWindows" to (best?.evaluatedTestWindows ?: 0).toString(),
             "testTrades" to (best?.totalTestTrades ?: 0).toString(),
             "compoundedTestReturnPct" to (best?.compoundedTestReturnPct?.toString() ?: "undefined"),
-            "slippagePct" to costs.slippagePct.toString(), "isolation" to report.testIsolationProof.take(300),
+            "slippagePct" to costs.slippagePct.toString(), "commissionPct" to costs.commissionPct.toString(), "isolation" to report.testIsolationProof.take(300),
             "note" to "Exploratory. A decision needs a plan saved in Frozen research.")
     }
 }
+
+/** What an imported dataset and a live feed call volume that the venue executed. */
+private val EXCHANGE_VOLUME = setOf(DatasetVolumeSemantics.EXCHANGE.label, com.fot.core.marketdata.VolumeSemantics.CENTRALIZED_EXCHANGE.label)
+
+internal val MarketSeries.hasTradedVolume: Boolean get() = volumeAvailable && !isSynthetic && volumeSemantics in EXCHANGE_VOLUME
+
+/** What a formula can read from the bars of this series. */
+internal val MarketSeries.formulaFields: Set<FactorField> get() = FactorPanel.fields(candles, hasTradedVolume)

@@ -50,7 +50,7 @@ class ChunkSpec:
     event_start_ms: int | None = None
     event_end_ms: int | None = None
     expected_sha256: str | None = None
-    hour_start_ms: int | None = None  # UTC hour-start anchor for tick files
+    hour_start_ms: int | None = None  # UTC start of the file: hour (ticks), day, month or year (candles)
 
 
 @dataclass
@@ -380,7 +380,7 @@ def run_ingest(
                     raise Bi5Error("Tick normalization requires a UTC hour-start epoch in milliseconds")
                 parsed = ticks_to_records(decode_ticks(data, price_scale, hour_start_ms=spec.hour_start_ms))
             else:
-                candles = decode_candles(data, price_scale)
+                candles = decode_candles(data, price_scale, period_start_ms=spec.hour_start_ms)
                 parsed = candles_to_records(candles)
         except Bi5Error as exc:
             results.append(ChunkResult(chunk_id=spec.chunk_id, source=spec.source, sha256=sha, bytes=len(data), rows=0, status="FAILED", attempts=attempts, error=f"corrupt BI5: {exc}", expected_sha256=expected))

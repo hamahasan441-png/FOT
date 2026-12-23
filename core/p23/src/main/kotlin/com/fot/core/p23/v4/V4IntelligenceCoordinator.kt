@@ -8,7 +8,6 @@ import com.fot.core.autonomous.ai.RiskState
 import com.fot.core.autonomous.execution.BacktestLabEngine
 import com.fot.core.autonomous.execution.BacktestLabReport
 import com.fot.core.autonomous.execution.BacktestLabRequest
-import com.fot.core.autonomous.execution.ExecutionCosts
 import com.fot.core.autonomous.execution.MarketSeries
 import com.fot.core.autonomous.execution.RegimeClassifier
 import com.fot.core.autonomous.execution.SharedExecutionResult
@@ -55,7 +54,6 @@ import com.fot.core.p23.risk.RiskContext
 import com.fot.core.p23.risk.RiskContextEvaluator
 import com.fot.core.p23.risk.RiskPolicyConfig
 import com.fot.core.p23.risk.RiskRequest
-import com.fot.core.p23.risk.SimulationRiskContextModel
 import com.fot.core.p23.v3.IntelligenceCoordinator
 import com.fot.core.p23.v3.IntelligenceLayer
 import com.fot.core.p23.v3.IntelligenceTrace
@@ -63,6 +61,7 @@ import com.fot.core.p23.v3.ProfileABIntelligence
 import com.fot.core.p23.v3.ProfileABSnapshot
 import com.fot.core.p23.v3.CrossEngineOutcome
 import java.math.BigDecimal
+import java.util.Locale
 import kotlin.math.abs
 
 data class V4CycleRequest(
@@ -210,6 +209,9 @@ class V4IntelligenceCoordinator(
         fun skillFor(agentId: String): AgentSkill = AgentSkills.byId(agentId)
             ?: error("Unknown V4 specialist $agentId")
 
+        fun knowledgeLine(result: ToolResult): String = (result as? ToolResult.Success)?.output
+            ?.let { "${it["matches"]} match(es), read ${it["refs"].orEmpty().ifBlank { "none" }}" } ?: "not available"
+
         fun callTool(agentId: String, toolName: String, input: Map<String, String> = emptyMap(), dataSources: Set<String> = emptySet()): ToolResult {
             val skill = skillFor(agentId)
             val at = nowMs()
@@ -290,6 +292,7 @@ class V4IntelligenceCoordinator(
         val structureTool = observe("GetMarketStructure")
         val liquidityTool = observe("InspectLiquidity")
         val volatilityTool = observe("InspectVolatility")
+        val levelTool = callTool("quant_researcher", "StudyPriceLevels", market + ("slippagePct" to "0.02"), setOf(feedSource))
         val higherFrames = Timeframe.entries.filter { it.minutes > series.timeframe.minutes && it.minutes % series.timeframe.minutes == 0 }.take(2)
         val higherTool = if (higherFrames.isEmpty()) null
             else observe("CompareTimeframes", mapOf("symbol" to series.symbol, "timeframes" to higherFrames.joinToString(",") { it.label }))
@@ -343,7 +346,8 @@ class V4IntelligenceCoordinator(
         // ---------------------------------------------------------------- ANALYZING
         check(stateMachine.transition(CycleState.ANALYZING, "Run point-in-time institutional analysis"))
         val analysisStarted = nowMs()
-        val tickBd = (SimulationRiskContextModel.specFor(upperSymbol)?.tickSize ?: 0.00001).let {
+        val contract = facade.toolBackend.contract(series.symbol, series)
+        val tickBd = (contract?.spec?.tickSize ?: 0.00001).let {
             BigDecimal.valueOf(it).stripTrailingZeros().let { b -> if (b.scale() < 0) b.setScale(0) else b }
         }
         val sessionDefinition = if (marketType == QuantMarketType.CRYPTO) SessionCalendar.CRYPTO_UTC_24H else SessionCalendar.FOREX_LONDON
@@ -356,6 +360,7 @@ class V4IntelligenceCoordinator(
             footprintSettings = FootprintSettingsLibrary.forMarket(marketType, tickBd),
             trades = emptyList(), bookSnapshots = emptyList(),
             dataNotes = listOf("V4 replay inputs are OHLCV bars only; no trade events or order-book snapshots supplied."),
+            contract = contract,
         )
         val replayStep: ReplayStepReport? = runCatching {
             InstitutionalReplayEngine.replayStep(replayDataset, series.candles.lastIndex.coerceAtLeast(0))
@@ -385,10 +390,7 @@ class V4IntelligenceCoordinator(
 
         // Reports used by chart/data specialists: bounded tools only.
         val spreadTool = callTool("data_quality_analyst", "InspectSpread", mapOf("symbol" to series.symbol), setOf(feedSource))
-        val orderBookTool: ToolResult? = if (series.isSynthetic) {
-            callTool("data_quality_analyst", "GetOrderBook", mapOf("symbol" to series.symbol, "depth" to "10"), setOf("synthetic-demo"))
-        } else null
-        if (orderBookTool == null) warnings.add("GetOrderBook not invoked for non-synthetic source: no configured complete order-book provider for this feed.")
+        val orderBookTool = callTool("data_quality_analyst", "GetOrderBook", mapOf("symbol" to series.symbol, "depth" to "10"), setOf(feedSource))
         val indicatorsTool = callTool("chart_intelligence_analyst", "GetAvailableIndicators", emptyMap(), setOf(feedSource))
 
         // Early analysis context used only for tick alignment / cost assumptions. The final risk
@@ -464,7 +466,7 @@ class V4IntelligenceCoordinator(
                 buildString {
                     append(marketContext?.profileASummary ?: "Profile A unavailable.")
                     append(" | "); append(marketContext?.profileBSummary ?: "Profile B unavailable.")
-                    append(" | comparison=${marketContext?.profileComparisonStatus ?: ProfileComparisonStatusV4.INSUFFICIENT_DATA}; confluenceStatus=${profileSnapshot?.comparison?.status ?: "UNKNOWN"}; score=${profileSnapshot?.comparison?.confluenceScore?.let { "%.3f".format(it) } ?: "n/a"}.")
+                    append(" | comparison=${marketContext?.profileComparisonStatus ?: ProfileComparisonStatusV4.INSUFFICIENT_DATA}; confluenceStatus=${profileSnapshot?.comparison?.status ?: "UNKNOWN"}; score=${profileSnapshot?.comparison?.confluenceScore?.let { "%.3f".format(Locale.ROOT, it) } ?: "n/a"}.")
                 },
                 "Profiles recalculated point-in-time on each closed bar; superseded when profile window rolls or data changes.",
                 if (marketContext == null) EvidenceType.UNAVAILABLE else if (marketContext.profileComparisonStatus == ProfileComparisonStatusV4.INSUFFICIENT_DATA) EvidenceType.INCONCLUSIVE else EvidenceType.CONTEXTUAL,
@@ -567,6 +569,11 @@ class V4IntelligenceCoordinator(
 
         val learningTool = callTool("learning_researcher", "InspectLearningHistory", mapOf("limit" to "20"), setOf(feedSource))
         val criticLearningTool = callTool("independent_critic", "InspectLearningHistory", mapOf("limit" to "20"), setOf(feedSource))
+        // What is known about the strategy and the state of the market, and what failed before.
+        val topic = "${baseStrategy.name} ${regime.primary.name.replace('_', ' ')} ${regime.volatility} volatility".take(200)
+        val knowledgeTool = callTool("learning_researcher", "SearchKnowledge", mapOf("query" to topic, "limit" to "5"), setOf(feedSource))
+        val failedBeforeTool = callTool("independent_critic", "SearchKnowledge", mapOf("query" to topic, "subject" to "NEGATIVE", "limit" to "3"), setOf(feedSource))
+        for (result in listOf(knowledgeTool, failedBeforeTool)) if (result is ToolResult.Failure) warnings.add("Knowledge search failed: ${result.code}.")
         if (learningTool is ToolResult.Failure) warnings.add("Learning history tool failed: ${learningTool.code}.")
         if (criticLearningTool is ToolResult.Failure) warnings.add("Critic learning-history tool failed: ${criticLearningTool.code}.")
 
@@ -599,6 +606,7 @@ class V4IntelligenceCoordinator(
                 commissionPerUnit = riskCosts?.commissionPerUnit, commissionPerTrade = riskCosts?.commissionPerTrade,
                 slippagePct = riskCosts?.slippagePct, swapPerBar = riskCosts?.swapPerBar,
                 latencyBars = riskCosts?.latencyBars, source = analysisRiskContext?.costModel?.source.orEmpty(),
+                commissionPct = riskCosts?.commissionPct ?: 0.0,
             ),
             riskLimits = mapOf(
                 "maxRiskPerTradePct" to policy.maxRiskPerTradePct, "maxDailyLossPct" to policy.maxDailyLossPct,
@@ -681,7 +689,7 @@ class V4IntelligenceCoordinator(
             overfitWarning = overfitWarning, lookAheadGuard = true, costsModelled = costsModelled,
             alternativeExplanations = listOf(
                 "Synthetic or single-window data may produce noise; regime or sampling effects may explain results.",
-                "Profile/structure alignment may be temporary imbalance rather than persistent edge; order-book evidence is unavailable.",
+                "Profile/structure alignment may be temporary imbalance rather than persistent edge; the test has no order-book history.",
                 activeHypothesis?.alternativeExplanation ?: "Missing data-quality or costs may change conclusions.",
             ),
             evidenceRefs = listOfNotNull(
@@ -916,7 +924,7 @@ class V4IntelligenceCoordinator(
         var paperEntryOutcome: String? = null
         var paperEntryRequested = false
         if (decision == CycleDecision.ENTER_PAPER && direction != null && entryPrice != null && stop != null && target != null) {
-            val qty = riskEvaluation.recommendedQuantity
+            val qty = RiskContextEvaluator.orderQuantity(riskEvaluation.recommendedQuantity, finalRiskContext?.instrument)
             val entryTool = callTool(
                 "paper_trading_operator", "RequestPaperEntry",
                 buildMap {
@@ -961,7 +969,7 @@ class V4IntelligenceCoordinator(
             makeSpecialist(
                 "quant_researcher",
                 if (experimentVerdict != null) SpecialistStatus.COMPLETED else SpecialistStatus.FAILED,
-                summary = "Hypothesis ${legacyHypothesis?.id ?: "none"}: verdict=${experimentVerdict ?: "NOT_RUN"}. $experimentSummary",
+                summary = "Hypothesis ${legacyHypothesis?.id ?: "none"}: verdict=${experimentVerdict ?: "NOT_RUN"}. $experimentSummary Price levels: ${(levelTool as? ToolResult.Success)?.output?.get("answer") ?: "not studied"}",
                 verdict = experimentVerdict,
                 metrics = mapOf("specValid" to experimentSpecValidation.valid.toString(), "trades" to (backtest?.metrics?.tradeCount ?: 0).toString(), "reproducibleRef" to reproducibleRef),
                 specialistWarnings = experimentErrors + if (dataset.isSynthetic) listOf("Synthetic data: research mechanics only.") else emptyList(),
@@ -990,7 +998,7 @@ class V4IntelligenceCoordinator(
             makeSpecialist(
                 "data_quality_analyst",
                 if (usable) SpecialistStatus.COMPLETED else SpecialistStatus.FAILED,
-                summary = "Canonical quality=${quality.name}, stale=${qualityReport.stale}, invalid=${qualityReport.invalidValueCount}, synthetic=${dataset.isSynthetic}. Issues=${qualityReport.issues.joinToString("; ").ifBlank { "none" }}. Spread tool=${spreadOutput["status"] ?: "n/a"}; order book tool=${orderBookOutput["status"] ?: if (orderBookTool == null) "NOT_INVOKED_UNSUPPORTED_SOURCE" else "n/a"}.",
+                summary = "Canonical quality=${quality.name}, stale=${qualityReport.stale}, invalid=${qualityReport.invalidValueCount}, synthetic=${dataset.isSynthetic}. Issues=${qualityReport.issues.joinToString("; ").ifBlank { "none" }}. Spread tool=${spreadOutput["status"] ?: "n/a"}; order book tool=${orderBookOutput["status"] ?: "n/a"}.",
                 verdict = quality.name,
                 metrics = mapOf("quality" to quality.name, "candles" to series.candles.size.toString(), "synthetic" to dataset.isSynthetic.toString(), "spreadStatus" to (spreadOutput["status"] ?: "n/a"), "orderBookStatus" to (orderBookOutput["status"] ?: "n/a")),
                 specialistWarnings = qualityReport.issues + if (dataset.isSynthetic) listOf("Synthetic fixture data; never live evidence.") else emptyList(),
@@ -1008,7 +1016,7 @@ class V4IntelligenceCoordinator(
             makeSpecialist(
                 "independent_critic",
                 SpecialistStatus.COMPLETED,
-                summary = "Independent deterministic critic verdict=${criticReport.verdict.name}; engine=${criticReview.verdict}; missing evidence=${criticReport.missingEvidence.joinToString("; ").ifBlank { "none" }}. productionApprovalGranted=false; usedExternalModel=false.",
+                summary = "Independent deterministic critic verdict=${criticReport.verdict.name}; engine=${criticReview.verdict}; missing evidence=${criticReport.missingEvidence.joinToString("; ").ifBlank { "none" }}. productionApprovalGranted=false; usedExternalModel=false. Known negative results: ${knowledgeLine(failedBeforeTool)}.",
                 verdict = criticReport.verdict.name,
                 metrics = mapOf("challengesPassed" to criticReview.challenges.count { it.passed }.toString(), "challengesTotal" to criticReview.challenges.size.toString(), "blocking" to criticReview.blockingFailures.size.toString(), "usedExternalModel" to "false"),
                 specialistWarnings = criticReport.robustnessConcerns.take(4),
@@ -1018,7 +1026,8 @@ class V4IntelligenceCoordinator(
             makeSpecialist(
                 "learning_researcher",
                 SpecialistStatus.COMPLETED,
-                summary = "Prior persisted memory records=$priorMemoryCount; query returned ${facade.queryMemory(MemoryQuery(symbol = series.symbol, limit = 5)).size} record(s) for ${series.symbol}. New memory recorded after decision. No fabricated counts.",
+                summary = "Prior persisted memory records=$priorMemoryCount; query returned ${facade.queryMemory(MemoryQuery(symbol = series.symbol, limit = 5)).size} record(s) for ${series.symbol}. " +
+                    "Knowledge search: ${knowledgeLine(knowledgeTool)}. New memory recorded after decision. No fabricated counts.",
                 verdict = null,
                 metrics = mapOf("priorMemoryCount" to priorMemoryCount.toString()),
                 specialistWarnings = emptyList(),
@@ -1334,13 +1343,7 @@ class V4IntelligenceCoordinator(
                 pointInTimeData = replayStep?.lookAheadGuard == true,
                 sampleSize = backtest?.metrics?.sampleSize ?: experimentMetrics.tradeCount,
                 costsExplicit = experimentSpecValidation.valid && experimentSpec.costModel.isComplete(),
-                costs = riskCosts?.let { c ->
-                    ExecutionCosts(
-                        spreadTicks = c.spreadTicks, tickSize = c.tickSize, commissionPerUnit = c.commissionPerUnit,
-                        commissionPerTrade = c.commissionPerTrade, slippagePct = c.slippagePct, swapPerBar = c.swapPerBar,
-                        latencyBars = c.latencyBars,
-                    )
-                },
+                costs = riskCosts,
                 walkForwardVerdict = null, pointInTimeOos = false, oosTradeCount = null, oosEvidencePassed = null,
                 maxDrawdownPct = experimentMetrics.maxDrawdownPct ?: backtest?.metrics?.maxDrawdownPct,
                 sensitivity = emptyList(), monteCarlo = null, critic = criticReport, riskAudit = riskAudit,
@@ -1569,7 +1572,7 @@ class V4IntelligenceCoordinator(
             series = series, symbol = series.symbol,
             marketType = if (series.symbol.uppercase().startsWith("BTC") || series.symbol.uppercase().startsWith("ETH")) QuantMarketType.CRYPTO else QuantMarketType.FOREX,
             quantTimeframe = quantTimeframeFor(series.timeframe, QuantTimeframe.H1),
-            tickSize = BigDecimal.valueOf(SimulationRiskContextModel.specFor(series.symbol.uppercase())?.tickSize ?: 0.00001),
+            tickSize = BigDecimal.valueOf(facade.toolBackend.contract(series.symbol, series)?.spec?.tickSize ?: 0.00001),
             sessionDefinition = SessionCalendar.CRYPTO_UTC_24H,
             dataNotes = listOf("Data quality failed; replay not executed."),
         )

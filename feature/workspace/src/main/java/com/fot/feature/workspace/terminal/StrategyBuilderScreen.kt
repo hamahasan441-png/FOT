@@ -23,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.fot.core.common.format.PriceFormatter
 import com.fot.core.designsystem.components.FotBadge
 import com.fot.core.designsystem.components.FotButton
 import com.fot.core.designsystem.components.FotButtonSize
@@ -230,7 +231,7 @@ fun StrategyBuilderScreen(
                     Text("Trades (last ${minOf(5, report.trades.size)})", color = colors.textPrimary, style = FotTheme.tokens.type.caption, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 4.dp))
                     report.trades.takeLast(5).forEach { trade ->
                         Text(
-                            "${trade.direction.name} entry ${"%.5f".format(Locale.US, trade.entryPrice)} → exit ${"%.5f".format(Locale.US, trade.exitPrice)} · stop ${"%.5f".format(Locale.US, trade.stopPrice)} · target ${"%.5f".format(Locale.US, trade.targetPrice)} · ${"%+.2fR".format(Locale.US, trade.rMultiple)} · ${trade.exitReason}",
+                            "${trade.direction.name} entry ${PriceFormatter.text(trade.entryPrice)} → exit ${PriceFormatter.text(trade.exitPrice)} · stop ${PriceFormatter.text(trade.stopPrice)} · target ${PriceFormatter.text(trade.targetPrice)} · ${"%+.2fR".format(Locale.US, trade.rMultiple)} · ${trade.exitReason}",
                             color = if (trade.netPnl >= 0) FotTheme.tokens.chart.upCandle else FotTheme.tokens.chart.downCandle,
                             style = FotTheme.tokens.type.caption,
                         )

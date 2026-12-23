@@ -8,6 +8,7 @@ import com.fot.core.p23.risk.RiskPolicyConfig
 import com.fot.core.p23.risk.RiskRequest
 import java.math.BigDecimal
 import java.math.RoundingMode
+import java.util.Locale
 
 enum class StrategyAction(val label: String) {
     ENTER_PAPER("Enter paper"),
@@ -190,11 +191,11 @@ object AdaptiveDualHvnBigTradeStrategy {
         if (input.bigTrade?.proxyUsed == true) counter.add("Big Trade source is FOREX_PROXY_MODE: broker bar/tick volume proxy, not verified trade aggressor flow.")
         if (input.bigTrade?.isTrueTradeData == false && bigMode == BigTradeMode.VERIFIED_TRADE_MODE) counter.add("Big Trade events are synthetic fixture trades, not live market data.")
         input.bigTrade?.let { bt ->
-            bigEvidence.add("Mode: ${bt.mode.label}; quality ${bt.dataQuality.label}; confidence ${"%.2f".format(bt.confidence)}")
+            bigEvidence.add("Mode: ${bt.mode.label}; quality ${bt.dataQuality.label}; confidence ${"%.2f".format(Locale.ROOT, bt.confidence)}")
             bigEvidence.add("Big buy count ${bt.metrics.bigBuyCount}, sell count ${bt.metrics.bigSellCount}, net delta ${bt.metrics.netDelta.toPlainString()}")
             bt.threshold?.let { t -> bigEvidence.add("Adaptive threshold ${t.threshold.toPlainString()} (${t.thresholdMethod}; sample ${t.sampleSize})") }
             bt.clusters.takeLast(3).forEach { c ->
-                bigEvidence.add("Cluster ${c.side.name} ${c.tradeCount} trade(s)/proxy=${c.isProxy}, strength ${"%.2f".format(c.strength)}, displacement ${c.priceDisplacement.toPlainString()}, ${c.interpretation.label}: ${c.interpretationNote}")
+                bigEvidence.add("Cluster ${c.side.name} ${c.tradeCount} trade(s)/proxy=${c.isProxy}, strength ${"%.2f".format(Locale.ROOT, c.strength)}, displacement ${c.priceDisplacement.toPlainString()}, ${c.interpretation.label}: ${c.interpretationNote}")
             }
             if (bt.metrics.unknownSideLargeCount > 0) bigEvidence.add("${bt.metrics.unknownSideLargeCount} large trade(s) with UNKNOWN side were excluded from buy/sell classification.")
         } ?: bigEvidence.add("Big Trade engine result unavailable.")
@@ -249,7 +250,7 @@ object AdaptiveDualHvnBigTradeStrategy {
         val valuesBear = VolumeProfileEngine.valueBias(input.profileA, lastClose) == "BEARISH" && VolumeProfileEngine.valueBias(input.profileB, lastClose) == "BEARISH"
 
         evidence.add("Last closed price ${lastClose.toPlainString()} vs POC A ${pocA?.toPlainString()} / POC B ${pocB?.toPlainString()}; VAH/VAL A ${input.profileA.vah?.toPlainString()}/${input.profileA.valLevel?.toPlainString()}, B ${input.profileB.vah?.toPlainString()}/${input.profileB.valLevel?.toPlainString()}.")
-        evidence.add("Profile confluence score ${"%.3f".format(input.confluence.totalScore)} (POC distance ${input.confluence.pocProximityTicks?.let { "%.1f".format(it) } ?: "n/a"} ticks, value overlap ${"%.1f".format(input.confluence.valueAreaOverlapPct)}%, HVN overlap ${"%.1f".format(input.confluence.hvnOverlapPct)}%).")
+        evidence.add("Profile confluence score ${"%.3f".format(Locale.ROOT, input.confluence.totalScore)} (POC distance ${input.confluence.pocProximityTicks?.let { "%.1f".format(Locale.ROOT, it) } ?: "n/a"} ticks, value overlap ${"%.1f".format(Locale.ROOT, input.confluence.valueAreaOverlapPct)}%, HVN overlap ${"%.1f".format(Locale.ROOT, input.confluence.hvnOverlapPct)}%).")
         evidence.add("Structure: ${summarizeStructure(input.structure)}. Regime: ${input.regime}.")
         if (input.confluence.hasConfluence) evidence.add("Dual-HVN confluence condition PASSED.") else counter.add("Dual-HVN confluence condition NOT met: ${input.confluence.notes.joinToString(" ")}")
         if (!flowAvailable) {
@@ -338,7 +339,7 @@ object AdaptiveDualHvnBigTradeStrategy {
                 (structureBias == StructureBias.BULLISH && !aboveBothPoc) || (structureBias == StructureBias.BEARISH && !belowBothPoc) -> "Price is not aligned above/below both Profile A and Profile B POC."
                 (structureBias == StructureBias.BULLISH && !flowBull) || (structureBias == StructureBias.BEARISH && !flowBear) -> "Order flow (delta/CVD) does not confirm structure."
                 (structureBias == StructureBias.BULLISH && htfConflictBull) || (structureBias == StructureBias.BEARISH && htfConflictBear) -> "Higher-timeframe structure conflicts."
-                else -> "Confidence ${"%.2f".format(maxOf(confidenceBull, confidenceBear))} is below entry threshold ${input.minConfidenceForEntry}."
+                else -> "Confidence ${"%.2f".format(Locale.ROOT, maxOf(confidenceBull, confidenceBear))} is below entry threshold ${input.minConfidenceForEntry}."
             }
             counter.add(reason)
             return finish(StrategyAction.WAIT, ScenarioOutlook.NEUTRAL, listOf(genericBull, genericBear, genericNeutral.copy(active = true, confidence = 0.5)),
@@ -385,7 +386,7 @@ object AdaptiveDualHvnBigTradeStrategy {
         if (riskEval.blockers.isNotEmpty()) riskReasons.addAll(riskEval.blockers)
         val rrRatio = riskEval.risk.riskRewardRatio
         val validBracket = rrRatio != null && rrRatio >= input.riskPolicy.minRiskReward - 1e-9
-        evidence.add("Proposed paper bracket: ${setupDirection.name} entry ${entry.toPlainString()}, stop ${stop.toPlainString()}, target ${target.toPlainString()}, R:R ${rrRatio?.let { "%.2f".format(it) } ?: "n/a"} (ATR($ATR_PERIOD)=${atr?.toPlainString() ?: "n/a"}).")
+        evidence.add("Proposed paper bracket: ${setupDirection.name} entry ${entry.toPlainString()}, stop ${stop.toPlainString()}, target ${target.toPlainString()}, R:R ${rrRatio?.let { "%.2f".format(Locale.ROOT, it) } ?: "n/a"} (ATR($ATR_PERIOD)=${atr?.toPlainString() ?: "n/a"}).")
         evidence.add("Deterministic Risk Engine verdict: ${riskState.name}; context source ${riskEval.contextSource}; context complete=${riskEval.contextComplete}.")
 
         val scenarios = scenarioFor(isLong, setupConfidence, active = true)
@@ -413,7 +414,7 @@ object AdaptiveDualHvnBigTradeStrategy {
         return finish(StrategyAction.ENTER_PAPER, if (isLong) ScenarioOutlook.BULLISH else ScenarioOutlook.BEARISH, scenarios, setupConfidence,
             if (isLong) "Invalidation: close below ${stop.toPlainString()} (stop) or structure flips BEARISH." else "Invalidation: close above ${stop.toPlainString()} (stop) or structure flips BULLISH.",
             riskStatus = riskState, riskProposal = proposal, rr = riskEval.risk.riskRewardRatio,
-            note = "ENTER_PAPER: Dual-HVN confluence + structure + order-flow confirmation + confidence ${"%.2f".format(setupConfidence)} and Risk PASS. Simulated paper only.")
+            note = "ENTER_PAPER: Dual-HVN confluence + structure + order-flow confirmation + confidence ${"%.2f".format(Locale.ROOT, setupConfidence)} and Risk PASS. Simulated paper only.")
     }
 
     private fun aggregateQuality(input: AdaptiveStrategyInput, bars: List<QuantBar>): QuantDataQuality {
@@ -452,7 +453,7 @@ object AdaptiveDualHvnBigTradeStrategy {
 
     private fun summarizeProfile(p: VolumeProfile?): String {
         if (p == null) return "Unavailable"
-        return "${p.windowLabel}: POC ${p.poc?.toPlainString() ?: "n/a"}, VAH ${p.vah?.toPlainString() ?: "n/a"}, VAL ${p.valLevel?.toPlainString() ?: "n/a"}, HVN ${p.hvn.size}, LVN ${p.lvn.size}, total volume ${p.totalVolume.toPlainString()}, stability ${"%.2f".format(p.stabilityScore)}, confidence ${"%.2f".format(p.confidence)}, approximation=${p.approximation}"
+        return "${p.windowLabel}: POC ${p.poc?.toPlainString() ?: "n/a"}, VAH ${p.vah?.toPlainString() ?: "n/a"}, VAL ${p.valLevel?.toPlainString() ?: "n/a"}, HVN ${p.hvn.size}, LVN ${p.lvn.size}, total volume ${p.totalVolume.toPlainString()}, stability ${"%.2f".format(Locale.ROOT, p.stabilityScore)}, confidence ${"%.2f".format(Locale.ROOT, p.confidence)}, approximation=${p.approximation}"
     }
 
     private fun summarizeStructure(s: MarketStructureSnapshot?): String {

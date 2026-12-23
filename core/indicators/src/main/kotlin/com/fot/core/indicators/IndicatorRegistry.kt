@@ -9,6 +9,7 @@ object IndicatorRegistry {
         // Trend
         SmaIndicator, EmaIndicator, WmaIndicator, VwmaIndicator, HmaIndicator, DemaIndicator,
         TemaIndicator, KamaIndicator, SupertrendIndicator, IchimokuIndicator, PsarIndicator, AdxIndicator,
+        SwingLevelsIndicator, LevelVisitIndicator,
         // Momentum
         RsiIndicator, StochasticIndicator, StochRsiIndicator, MacdIndicator, CciIndicator, RocIndicator,
         MomentumIndicator, WilliamsRIndicator, AwesomeOscillatorIndicator, TrixIndicator, MfiIndicator,
@@ -16,7 +17,7 @@ object IndicatorRegistry {
         AtrIndicator, BollingerIndicator, KeltnerIndicator, DonchianIndicator, HistoricalVolatilityIndicator,
         RealizedVolatilityIndicator, VolatilityPercentileIndicator, StdDevBandsIndicator, ChoppinessIndicator,
         // Volume
-        VolumeIndicator, VolumeSmaIndicator, ObvIndicator, AdLineIndicator, CmfIndicator, VwapIndicator,
+        VolumeIndicator, VolumeSmaIndicator, VolumeDeltaIndicator, ObvIndicator, AdLineIndicator, CmfIndicator, VwapIndicator,
         AnchoredVwapIndicator, VolumeProfileIndicator, FixedRangeVolumeProfileIndicator, SessionVolumeProfileIndicator,
         // Statistical
         ZScoreIndicator, RollingMeanIndicator, RollingStdDevIndicator, RollingCorrelationIndicator,

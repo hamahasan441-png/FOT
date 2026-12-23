@@ -328,8 +328,8 @@ fun FotChartPane(
     }.orEmpty()
 
     val description = buildString {
-        append("Interactive chart, ${pane.instrumentId}, ${pane.timeframeLabel}, ${pane.chartType.label}. ")
-        append("Synthetic demo feed, ${snapshot.liveStatusLabel}. ")
+        append("Interactive chart, ${controller.symbolOf(pane)}, ${pane.timeframeLabel}, ${pane.chartType.label}. ")
+        append(if (snapshot.isSynthetic) "Synthetic demo feed, ${snapshot.liveStatusLabel}. " else "${snapshot.feedIdentity.displayName}, ${snapshot.connectionState.label}. ")
         append("Last close ${lastDisplay?.let { formatPrice(it.close, precision, tickSize) } ?: "unavailable"}. ")
         append("${total} bars, showing ${viewport.visibleCount} from index ${viewport.firstVisibleIndex + 1}. ")
         if (crosshairCandle != null) {
@@ -545,7 +545,7 @@ fun FotChartPane(
                     if (indicatorComputations.isNotEmpty()) {
                         clipRect(plot.left, plot.top, plot.right, plot.bottom) {
                             indicatorComputations.forEach { comp ->
-                                val meta = controller.indicatorMetadata(comp.config.indicatorId)
+                                val meta = if (comp.config.formula == null) controller.indicatorMetadata(comp.config.indicatorId) else null
                                 comp.result.outputs.forEachIndexed { outIdx, output ->
                                     val isOverlay = output.pane == IndicatorPane.OVERLAY && (meta?.pane == IndicatorPane.OVERLAY || comp.result.outputs.any { it.pane == IndicatorPane.OVERLAY })
                                     if (!isOverlay) return@forEachIndexed
@@ -686,6 +686,15 @@ fun FotChartPane(
                         val lastTime = allCandles.lastOrNull()?.openTimeEpochMs ?: 0L
                         clipRect(plot.left, plot.top, plot.right, plot.bottom) {
                             drawn.forEach { trade -> drawTradeOverlay(mapper, plot, trade, selected = trade.tradeId == selectedTradeId, lastTimeMs = lastTime, colors = colors) }
+                        }
+                    }
+
+                    // The bars before this line trained and checked the rule; the trades after it are the test.
+                    controller.researchRunOn(pane)?.let { view ->
+                        val x = mapper.xForTime(view.window.fromMs) - geometry.barWidth / 2f
+                        if (pane.chartType.name != "RENKO" && x in plot.left..plot.right && allCandles.isNotEmpty() && allCandles.last().openTimeEpochMs >= view.window.fromMs) {
+                            drawLine(colors.info, Offset(x, plot.top), Offset(x, plot.bottom), strokeWidth = 1.2f * density, pathEffect = dashed())
+                            drawLabel("Test window ${view.window.number}", x + 4f * density, plot.top + 14f * density, colors.info, CHART_TEXT_SP * density * textScale)
                         }
                     }
 
@@ -874,7 +883,7 @@ fun FotChartPane(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            "${pane.instrumentId} · ${pane.timeframeLabel} · ${pane.chartType.label}",
+                            "${controller.symbolOf(pane)} · ${pane.timeframeLabel} · ${pane.chartType.label}",
                             color = colors.textPrimary,
                             style = FotTheme.tokens.type.caption,
                             fontWeight = FontWeight.SemiBold,
@@ -896,7 +905,7 @@ fun FotChartPane(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         FotBadge(
-                            text = snapshot.statusBadge,
+                            text = controller.feedBadge(pane),
                             tone = if (snapshot.isSynthetic) FotTone.WARNING else FotTone.NEUTRAL,
                         )
                     }
@@ -920,7 +929,7 @@ fun FotChartPane(
                     )
                     if (crosshairIndicators.isNotEmpty()) {
                         Text(
-                            crosshairIndicators.joinToString("  ·  ") + "  ·  Bid/Ask: not provided by synthetic feed",
+                            crosshairIndicators.joinToString("  ·  ") + "  ·  Bid/Ask: not provided by this feed",
                             color = colors.textSecondary,
                             style = FotTheme.tokens.type.caption,
                         )
@@ -1717,7 +1726,7 @@ private fun ChartTableAlternative(
     val firstIndicator = indicators.firstOrNull()
     Column(modifier = Modifier.fillMaxSize().padding(8.dp)) {
         Text(
-            "Chart table alternative · ${pane.instrumentId} ${pane.timeframeLabel} · Synthetic demo data (not live)",
+            "Chart table alternative · ${controller.symbolOf(pane)} ${pane.timeframeLabel} · ${if (controller.isLive(pane) || controller.isDataset(pane)) controller.feedBadge(pane) else "Synthetic demo data (not live)"}",
             color = colors.textPrimary,
             style = FotTheme.tokens.type.caption,
             fontWeight = FontWeight.SemiBold,

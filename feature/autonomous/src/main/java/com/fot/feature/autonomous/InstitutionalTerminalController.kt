@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.fot.core.autonomous.execution.MarketSeries
 import com.fot.core.designsystem.perf.FotPerfTrace
+import com.fot.core.marketdata.VolumeSemantics
 import com.fot.core.model.AssetClass
 import com.fot.core.model.layout.LayoutParticipant
 import com.fot.core.model.layout.LayoutStore
@@ -302,17 +303,18 @@ class InstitutionalTerminalController(
             )
         }
         val series = MarketSeries(
-            symbol = pane.instrumentId,
+            symbol = terminal.symbolOf(pane),
             timeframe = pane.timeframe(),
             candles = snapshot.candles,
             feedId = snapshot.feedIdentity.feedId,
             feedLabel = snapshot.feedIdentity.displayName,
             isSynthetic = snapshot.isSynthetic,
             volumeSemantics = snapshot.volumeSemantics.label,
-            dataWarnings = listOf("Deterministic synthetic demo fixture; no trade-event or order-book feed is connected."),
+            volumeAvailable = snapshot.volumeSemantics != VolumeSemantics.UNSUPPORTED,
+            dataWarnings = listOf(if (snapshot.isSynthetic) "Deterministic synthetic demo fixture; no trade-event or order-book feed is connected." else "Finished candles only; no trade-event or order-book feed is connected."),
         )
         val notes = listOf(
-            "Data source: ${snapshot.feedIdentity.displayName} (${snapshot.feedIdentity.sourceKind.name}); isSynthetic=${snapshot.isSynthetic}. Not exchange data.",
+            "Data source: ${snapshot.feedIdentity.displayName} (${snapshot.feedIdentity.sourceKind.name}); isSynthetic=${snapshot.isSynthetic}. ${if (snapshot.isSynthetic) "Not exchange data." else "Candles and volume of this one source."}",
             "No trade events connected: footprint uses clearly labelled OHLCV volume approximation; no Bid x Ask, delta or aggressor claim.",
             if (market == QuantMarketType.FOREX) "Forex: tick/bar volume is provider volume, not centralized global Forex volume. Big Trade mode is FOREX_PROXY_MODE."
             else "Crypto: Big Trade mode is UNAVAILABLE_MODE without provider-verified trade stream; no synthetic big-trade events are invented.",
@@ -320,7 +322,7 @@ class InstitutionalTerminalController(
             "Template: ${tpl.name}; profile A=Active Session/Developing Volume Profile, profile B=Adaptive Composite/Adaptive Reference Profile.",
         )
         return InstitutionalReplayDataset(
-            series = series, symbol = pane.instrumentId, marketType = market,
+            series = series, symbol = terminal.symbolOf(pane), marketType = market,
             quantTimeframe = quantTimeframeFor(pane.timeframe(), QuantTimeframe.H1), tickSize = tick,
             sessionDefinition = session, profileConfig = profile, adaptiveConfig = adaptive,
             footprintSettings = footprintSettings, trades = emptyList(), bookSnapshots = emptyList(), dataNotes = notes,
@@ -330,13 +332,14 @@ class InstitutionalTerminalController(
     fun effectiveIndex(): Int {
         val pane = terminal.state.activePane()
         val total = terminal.snapshotFor(pane).candles.size
-        return (terminal.state.replayIndex ?: (total - 1)).coerceIn(0, (total - 1).coerceAtLeast(0))
+        return (terminal.replayIndex ?: (total - 1)).coerceIn(0, (total - 1).coerceAtLeast(0))
     }
 
     fun replayStep(): ReplayStepReport {
         val pane = terminal.state.activePane()
         val idx = effectiveIndex()
-        val key = "${pane.instrumentId}|${pane.timeframeLabel}|$idx|$templateId|$revision"
+        val lastBar = terminal.snapshotFor(pane).candles.getOrNull(idx)?.openTimeEpochMs
+        val key = "${pane.instrumentId}|${pane.timeframeLabel}|$idx|$lastBar|$templateId|$revision"
         cachedStep?.takeIf { cachedKey == key }?.let { return it }
         val ds = dataset()
         val step = FotPerfTrace.trace("FotReplayStep") {
@@ -622,7 +625,7 @@ class InstitutionalTerminalController(
      */
     private fun layoutParticipant() = object : LayoutParticipant {
         override val owner = LAYOUT_OWNER
-        override val group = com.fot.core.model.shell.FotNavGroup.TRADE.name
+        override val group = com.fot.core.model.shell.FotNavGroup.CHART.layoutKey
         override fun capture(): Map<String, String> = toProperties().toStringMap().filterKeys { !isDataKey(it) }
         override fun apply(values: Map<String, String>) = replaceLayout(values.filterKeys { !isDataKey(it) })
         override fun reset() = replaceLayout(mapOf("schemaVersion" to SCHEMA_VERSION.toString()))

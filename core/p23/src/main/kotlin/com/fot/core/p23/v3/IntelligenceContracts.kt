@@ -95,13 +95,13 @@ object EngineVersions {
     const val FOOTPRINT = "FOT-P2.3.1-footprint/1"
     const val BIG_TRADE = "FOT-P2.3.1-big-trade/1"
     const val DUAL_HVN = "FOT-P2.3.1-dual-hvn/1"
-    const val ORDER_FLOW = "FOT-P2.3.1-order-flow/1"
+    const val ORDER_FLOW = "FOT-P2.3.1-order-flow/2"
     const val STRUCTURE = "FOT-SMC-detector/1+P2.3.1-adapter/1"
     const val STRATEGY = "AdaptiveDualHvnBigTradeStrategy/2.3.1"
     const val RISK = "fot-risk-engine-2.2.2"
     const val TEMPLATE_REGISTRY = "FOT-V3-unified-template-registry/1"
     const val TEMPLATE_RESOLVER = "FOT-V3-template-resolver/1"
-    const val RESEARCH = "FOT-P2.3.1-institutional-backtest/1+FOT-V3-research-evolution/1"
+    const val RESEARCH = "FOT-P2.3.1-institutional-backtest/2+FOT-V3-research-evolution/1"
     const val COORDINATOR = "FOT-V3-intelligence-coordinator/1"
 
     val all: Map<String, String> = linkedMapOf(

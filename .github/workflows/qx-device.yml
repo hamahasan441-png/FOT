@@ -7,7 +7,11 @@ on:
       - "core/p23/src/main/kotlin/com/fot/core/p23/qx/**"
       - "feature/autonomous/src/main/java/com/fot/feature/autonomous/Qx*.kt"
       - "feature/autonomous/src/main/assets/qx/**"
+      - "feature/autonomous/src/main/java/com/fot/feature/autonomous/AutonomousController.kt"
+      - "feature/autonomous/src/main/java/com/fot/feature/autonomous/ResearchPower.kt"
       - "feature/autonomous/src/androidTest/**"
+      - "app/src/main/**"
+      - "tools/device/**"
       - "feature/autonomous/build.gradle.kts"
   workflow_dispatch:
 
@@ -26,7 +30,7 @@ jobs:
           java-version: "21"
       - uses: gradle/actions/setup-gradle@v6
       - name: Build isolated instrumentation APK
-        run: bash gradlew :core:security:assembleDebugAndroidTest :feature:autonomous:assembleDebugAndroidTest --console=plain
+        run: bash gradlew :core:security:assembleDebugAndroidTest :feature:autonomous:assembleDebugAndroidTest :app:assembleDebug --console=plain
       - name: Run both phases on the same Android installation
         shell: bash
         run: |
@@ -63,6 +67,16 @@ jobs:
           adb install feature/autonomous/build/outputs/apk/androidTest/debug/autonomous-debug-androidTest.apk
           adb shell am instrument -w -r -e class com.fot.feature.autonomous.QxFactorLibraryDeviceTest com.fot.qx.zoocheck/androidx.test.runner.AndroidJUnitRunner | tee "$RUNNER_TEMP/zoo.txt"
           grep -Fq 'OK (1 test)' "$RUNNER_TEMP/zoo.txt"
+          # One mission over a year of bars in two processes: the first one ends while it tests a rule.
+          for phase in prepare verify; do
+            adb shell am instrument -w -r -e class com.fot.feature.autonomous.MissionRestartDeviceTest -e phase "$phase" com.fot.qx.zoocheck/androidx.test.runner.AndroidJUnitRunner | tee "$RUNNER_TEMP/mission-$phase.txt"
+            grep -Fq 'OK (1 test)' "$RUNNER_TEMP/mission-$phase.txt"
+            adb shell am force-stop com.fot.qx.zoocheck
+          done
+          # Their windows must not cover the app.
+          adb uninstall com.fot.qx.zoocheck
+          adb uninstall com.fot.qx.devicecheck
+          bash tools/device/app_start.sh app/build/outputs/apk/debug/app-debug.apk | tee "$RUNNER_TEMP/app-start.txt"
       - uses: actions/upload-artifact@v5
         if: always()
         with:
@@ -72,3 +86,5 @@ jobs:
             ${{ runner.temp }}/prepare.txt
             ${{ runner.temp }}/verify.txt
             ${{ runner.temp }}/zoo.txt
+            ${{ runner.temp }}/mission-*.txt
+            ${{ runner.temp }}/app-start.txt

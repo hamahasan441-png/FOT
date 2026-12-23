@@ -125,6 +125,25 @@ class DatasetCatalogTest {
 
     // ------------------------------------------------------------------ edge cases
 
+    /** Binance stopped on 2018-02-08. Afterwards its hourly bars started at 28:14, until a bar on the full hour cut the last one short. */
+    @Test
+    fun aBarThatTheNextOneCutsShortIsLeftOut() {
+        val odd = 28 * 60_000L + 14_789L
+        fun bar(ms: Long, v: Int) = "$ms,1.1,1.2,1.0,1.15,$v"
+        val c = catalog()
+        val m = ok(importer(c).import(csv(bar(t0, 1), bar(t0 + 9 * h + odd, 2), bar(t0 + 10 * h + odd, 3), bar(t0 + 11 * h, 4), bar(t0 + 12 * h, 5)).byteInputStream(), request()))
+        assertEquals(listOf(t0, t0 + 9 * h + odd, t0 + 11 * h, t0 + 12 * h), c.candles(m.datasetId)!!.map { it.openTimeEpochMs })
+        assertEquals(listOf(1.0, 2.0, 4.0, 5.0), c.candles(m.datasetId)!!.map { it.volume })
+        assertEquals(1L, m.rejectedRowCount)
+        assertEquals("BAR_CUT_SHORT", m.rowErrorsSample.single().code)
+        assertTrue(m.qualityReport.issues.any { it.startsWith("1 bar(s) were cut short") })
+    }
+
+    @Test
+    fun barsOfAShorterTimeframeAreRefused() {
+        rejected(run((listOf("timestamp,open,high,low,close,volume") + List(50) { "${t0 + it * 300_000L},1.1,1.2,1.0,1.15,5" }).joinToString("\n")), "WRONG_TIMEFRAME")
+    }
+
     @Test
     fun emptyHeaderOnlyAndOneRowFiles() {
         rejected(run(""), "EMPTY_FILE")

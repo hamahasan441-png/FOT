@@ -1,13 +1,16 @@
 package com.fot.core.autonomous.execution
 
 import com.fot.core.model.Direction
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 
 /**
  * Execution cost assumptions. Every component is explicit so reports can show cost attribution:
  * - spread: half the configured spread is paid adversely on entry and exit (spreadTicks * tickSize / 2).
  * - slippage: adverse percentage on every fill.
- * - commission: `commissionPerTrade` on every fill order plus `commissionPerUnit` per unit filled.
+ * - commission: `commissionPerTrade` on every fill order plus `commissionPerUnit` per unit filled
+ *   plus `commissionPct` percent of the money that changes hands.
  * - swap/funding: `swapPerBar` per unit held for each bar in a position.
  * - latency: orders become eligible at `signalIndex + 1 + latencyBars` open.
  * - partial fills: when enabled, a bar whose volume is below `partialFillVolumeThreshold` fills
@@ -27,8 +30,13 @@ data class ExecutionCosts(
     val allowPartialFills: Boolean = false,
     val partialFillVolumeThreshold: Double = 0.0,
     val maxFillFraction: Double = 1.0,
+    /** Left out of saved text while it is zero, so hashes of plans without it stay the same. */
+    @OptIn(ExperimentalSerializationApi::class)
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val commissionPct: Double = 0.0,
 ) {
     init {
+        require(commissionPct.isFinite() && commissionPct >= 0.0) { "percent commission must be finite and non-negative" }
         require(spreadTicks.isFinite() && spreadTicks >= 0.0 && tickSize.isFinite() && tickSize > 0.0) { "spread ticks and tick size must be finite and non-negative" }
         require(slippagePct.isFinite() && slippagePct >= 0.0 && commissionPerUnit.isFinite() && commissionPerUnit >= 0.0 && commissionPerTrade.isFinite() && commissionPerTrade >= 0.0) { "costs must be finite and non-negative" }
         require(swapPerBar.isFinite() && swapPerBar >= 0.0 && latencyBars >= 0) { "swap and latency must be finite and non-negative" }
@@ -59,7 +67,13 @@ data class ExecutionCosts(
         )
     }
 
-    fun commission(quantity: Double): Double = commissionPerTrade + commissionPerUnit * quantity
+    /** Paid in cash on every fill. Spread and slippage are not: the fill price already contains them. */
+    fun commission(quantity: Double, price: Double): Double =
+        commissionPerTrade + commissionPerUnit * quantity + commissionPct / 100.0 * price * quantity
+
+    /** At least one cost is charged. */
+    val isCostly: Boolean
+        get() = spreadTicks > 0.0 || slippagePct > 0.0 || commissionPerTrade > 0.0 || commissionPerUnit > 0.0 || commissionPct > 0.0 || swapPerBar > 0.0
 
     val assumptionNote: String
         get() = "OHLCV candles only: fills occur at the next eligible bar open with latency ${latencyBars} bar(s). " +
@@ -145,11 +159,13 @@ data class SimulatedTrade(
     val quantity: Double,
     val riskPerUnit: Double,
     val initialRiskAmount: Double,
+    /** Result at the prices of the bars, before every cost. */
     val grossPnl: Double,
     val commission: Double,
     val spreadCost: Double,
     val slippageCost: Double,
     val swapCost: Double,
+    /** [grossPnl] minus [totalCosts], each cost counted once. */
     val netPnl: Double,
     val rMultiple: Double,
     val exitReason: String,
@@ -235,7 +251,7 @@ data class SharedExecutionResult(
     val warnings: List<String> = emptyList(),
 ) {
     companion object {
-        const val ENGINE_VERSION = "fot-shared-execution-2.2.1"
+        const val ENGINE_VERSION = "fot-shared-execution-2.3.1"
         const val INTRABAR_NOTE =
             "OHLC candles only. Stop/target ordering inside a bar is ambiguous; stop-first is assumed and flagged. " +
                 "Tick-level execution accuracy is not claimed."

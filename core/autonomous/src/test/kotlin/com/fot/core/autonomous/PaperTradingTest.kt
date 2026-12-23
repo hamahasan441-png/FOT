@@ -398,8 +398,14 @@ class PaperTradingTest {
         assertNotNull(schemaLoad.warning)
         assertTrue(schemaLoad.warning!!.contains("schema", ignoreCase = true))
 
-        // Corrupt file -> safe fallback with warning.
+        // Corrupt file -> the state before the last save, with a warning.
         file.writeText("{not json")
+        val recovered = PaperTradingStore(file).load()
+        assertTrue(recovered.warning!!.contains("before the last save"))
+        assertTrue(recovered.snapshot!!.nextBarIndex < 8)
+
+        // No readable state -> safe fallback with warning.
+        File(file.path + ".bak").writeText("{not json")
         val corruptLoad = PaperTradingStore(file).load()
         assertNull(corruptLoad.snapshot)
         assertNotNull(corruptLoad.warning)

@@ -1,5 +1,6 @@
 package com.fot.core.autonomous.execution
 
+import com.fot.core.common.format.PriceFormatter
 import com.fot.core.indicators.IndicatorInput
 import com.fot.core.indicators.IndicatorRegistry
 import com.fot.core.model.Candle
@@ -9,6 +10,7 @@ import com.fot.core.strategy.builder.StrategyValidator
 import com.fot.core.strategy.model.StopRule
 import com.fot.core.strategy.model.StrategyDefinition
 import com.fot.core.strategy.model.TargetRule
+import java.util.Locale
 import kotlin.math.abs
 
 /**
@@ -36,6 +38,8 @@ class SharedExecutionEngine(
      * signal source (default: the strategy DSL); either way [PointInTimeGuard] checks it for look-ahead.
      */
     private val signalModel: SignalModel? = null,
+    /** ATR by period over all [candles], when the caller already has it. */
+    private val atrOf: ((Int) -> List<Double?>)? = null,
 ) {
     private data class PendingEntryOrder(
         val direction: Direction,
@@ -67,6 +71,7 @@ class SharedExecutionEngine(
         var intendedQty: Double,
         var remainingUnfilled: Double,
         var avgEntryPrice: Double,
+        /** Result of the closed part at fill prices, so after spread and slippage. */
         var realizedGross: Double = 0.0,
         var commission: Double = 0.0,
         var spreadCost: Double = 0.0,
@@ -109,7 +114,7 @@ class SharedExecutionEngine(
         if (evalStart >= end) {
             return failure(ExecutionStatus.INSUFFICIENT_DATA, listOf("Not enough bars after warm-up (need at least 2 evaluable bars)"))
         }
-        if (candles.zipWithNext().any { (a, b) -> b.openTimeEpochMs <= a.openTimeEpochMs }) {
+        if ((1 until candles.size).any { candles[it].openTimeEpochMs <= candles[it - 1].openTimeEpochMs }) {
             return failure(ExecutionStatus.INSUFFICIENT_DATA, listOf("Candle series must be strictly ordered by open time"))
         }
 
@@ -123,7 +128,7 @@ class SharedExecutionEngine(
         val costs = config.costs
         val management = config.positionManagement
         val atrCache = HashMap<Int, List<Double?>>()
-        fun atrSeries(period: Int): List<Double?> = atrCache.getOrPut(period) {
+        fun atrSeries(period: Int): List<Double?> = atrOf?.invoke(period) ?: atrCache.getOrPut(period) {
             IndicatorRegistry.compute("atr", IndicatorInput(candles = candles, params = mapOf("period" to period.toDouble())))?.output("atr")
                 ?: List(candles.size) { null }
         }
@@ -196,7 +201,7 @@ class SharedExecutionEngine(
             val qty = requestedQty.coerceAtMost(pos.remainingUnfilled.coerceAtLeast(0.0)).coerceAtLeast(0.0)
             if (qty <= 0.0) return 0.0
             val bd = costs.priceBreakdown(rawPrice, pos.direction, isEntry = true, quantity = qty)
-            val commission = costs.commission(qty)
+            val commission = costs.commission(qty, bd.price)
             val newQty = pos.qty + qty
             pos.avgEntryPrice = if (newQty > 0.0) (pos.avgEntryPrice * pos.qty + bd.price * qty) / newQty else bd.price
             pos.qty = newQty
@@ -225,8 +230,7 @@ class SharedExecutionEngine(
 
         fun finalizeTrade(pos: OpenPosition, index: Int, reason: String, exitDetail: String) {
             val swap = pos.swapCost
-            val totalCosts = pos.commission + pos.spreadCost + pos.slippageCost + swap
-            val net = pos.realizedGross - totalCosts
+            val net = pos.realizedGross - pos.commission - swap
             equity += net
             val filledQty = filledEntryQty(pos)
             val actualRiskAmount = pos.riskPerUnit * filledQty
@@ -257,7 +261,7 @@ class SharedExecutionEngine(
                     quantity = filledQty,
                     riskPerUnit = pos.riskPerUnit,
                     initialRiskAmount = actualRiskAmount,
-                    grossPnl = pos.realizedGross,
+                    grossPnl = pos.realizedGross + pos.spreadCost + pos.slippageCost,
                     commission = pos.commission,
                     spreadCost = pos.spreadCost,
                     slippageCost = pos.slippageCost,
@@ -299,7 +303,7 @@ class SharedExecutionEngine(
             val qtyToClose = (pos.qty * fraction.coerceIn(1e-9, 1.0)).coerceAtMost(pos.qty)
             if (qtyToClose <= 0.0) return false
             val bd = costs.priceBreakdown(rawPrice, pos.direction, isEntry = false, quantity = qtyToClose)
-            val commission = costs.commission(qtyToClose)
+            val commission = costs.commission(qtyToClose, bd.price)
             val gross = if (pos.direction == Direction.LONG) {
                 (bd.price - pos.avgEntryPrice) * qtyToClose
             } else {
@@ -336,7 +340,7 @@ class SharedExecutionEngine(
                 else -> AnnotationType.EXIT
             }
             annotate(annotationType, index, bd.price, "$reason ${pos.direction.name}", pos.direction, pos.id, detail)
-            if (pos.qty <= pos.intendedQty * 1e-9 || pos.qty <= 1e-9) {
+            if (pos.qty <= pos.intendedQty * 1e-9) {
                 pos.qty = 0.0
                 finalizeTrade(pos, index, reason, detail)
                 return true
@@ -415,7 +419,7 @@ class SharedExecutionEngine(
                             if (filled <= 0.0) {
                                 // Rejected first fill.
                             } else {
-                                annotate(AnnotationType.ENTRY, i, newPos.avgEntryPrice, "ENTRY ${newPos.direction.name}", newPos.direction, newPos.id, "Order quantity $orderQty; filled ${"%.4f".format(filled)} at bar $i open")
+                                annotate(AnnotationType.ENTRY, i, newPos.avgEntryPrice, "ENTRY ${newPos.direction.name}", newPos.direction, newPos.id, "Order quantity $orderQty; filled ${"%.4f".format(Locale.ROOT, filled)} at bar $i open")
                                 position = newPos
                                 pos = newPos
                                 pendingEntry = if (newPos.remainingUnfilled > orderQty * 1e-9) {
@@ -473,7 +477,7 @@ class SharedExecutionEngine(
                     } else {
                         if (bar.open >= pos.stop) bar.open else pos.stop
                     }
-                    closed = closeQuantity(pos, i, rawExit, "STOP_LOSS", 1.0, limitedByVolume = true, detail = "Stop ${"%.5f".format(pos.stop)} hit; intrabar order is OHLC-ambiguous when both stop and target are touched.")
+                    closed = closeQuantity(pos, i, rawExit, "STOP_LOSS", 1.0, limitedByVolume = true, detail = "Stop ${PriceFormatter.text(pos.stop)} hit; intrabar order is OHLC-ambiguous when both stop and target are touched.")
                     if (!closed) pendingAfterBar = PendingExitOrder("STOP_LOSS", i + 1)
                 } else if (targetHit) {
                     val rawExit = if (pos.direction == Direction.LONG) {
@@ -481,7 +485,7 @@ class SharedExecutionEngine(
                     } else {
                         if (bar.open <= pos.target) bar.open else pos.target
                     }
-                    closed = closeQuantity(pos, i, rawExit, "TAKE_PROFIT", 1.0, limitedByVolume = true, detail = "Target ${"%.5f".format(pos.target)} reached.")
+                    closed = closeQuantity(pos, i, rawExit, "TAKE_PROFIT", 1.0, limitedByVolume = true, detail = "Target ${PriceFormatter.text(pos.target)} reached.")
                     if (!closed) pendingAfterBar = PendingExitOrder("TAKE_PROFIT", i + 1)
                 }
 
@@ -492,7 +496,9 @@ class SharedExecutionEngine(
                         val touched = if (pos.direction == Direction.LONG) bar.high >= level else bar.low <= level
                         if (touched) {
                             pos.partialExitDone = true
-                            closed = closeQuantity(pos, i, level, "PARTIAL_EXIT_AT_R", management.partialExitFraction, limitedByVolume = false, detail = "Planned partial exit at ${management.partialExitAtR}R (${"%.0f".format(management.partialExitFraction * 100)}% of remaining position).")
+                            // A bar that opens beyond the level never trades at it.
+                            val rawExit = if (pos.direction == Direction.LONG) maxOf(level, bar.open) else minOf(level, bar.open)
+                            closed = closeQuantity(pos, i, rawExit, "PARTIAL_EXIT_AT_R", management.partialExitFraction, limitedByVolume = false, detail = "Planned partial exit at ${management.partialExitAtR}R (${"%.0f".format(Locale.ROOT, management.partialExitFraction * 100)}% of remaining position).")
                             if (!closed) pos.partialExitDone = true
                         }
                     }
@@ -584,7 +590,8 @@ class SharedExecutionEngine(
             // 5. Mark-to-market equity curve at bar close.
             val open = position
             val unrealized = open?.let { p ->
-                if (p.direction == Direction.LONG) (bar.close - p.avgEntryPrice) * p.qty else (p.avgEntryPrice - bar.close) * p.qty
+                val openPart = if (p.direction == Direction.LONG) (bar.close - p.avgEntryPrice) * p.qty else (p.avgEntryPrice - bar.close) * p.qty
+                openPart + p.realizedGross - p.commission - p.swapCost
             } ?: 0.0
             finalEquityForCurve = equity + unrealized
             equityCurve.add(finalEquityForCurve)

@@ -1,0 +1,55 @@
+package com.fot.app
+
+import android.content.Context
+import androidx.work.BackoffPolicy
+import androidx.work.Constraints
+import androidx.work.CoroutineWorker
+import androidx.work.ExistingWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.WorkerParameters
+import com.fot.feature.autonomous.directConnection
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import java.util.concurrent.TimeUnit
+
+/**
+ * Keeps the app alive for a research mission that the owner started, and goes on with it when Android
+ * ended the app. The mission itself runs in [FotControllers] and saves every step. Android gives a
+ * worker about ten minutes and starts it again later; the mission then goes on where it was.
+ */
+class MissionWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
+    override suspend fun doWork(): Result {
+        val research = withContext(Dispatchers.Main) { FotControllers.shared(applicationContext).autonomous }
+        if (!research.power.rules.inBackground) return Result.success()
+        val ask = directConnection(applicationContext).mission
+        while (withContext(Dispatchers.IO) { research.resumeMission(ask) }) {
+            // The phone needs a rest. Waiting here would only keep it awake.
+            if (research.missionWaiting) return Result.retry()
+            delay(CHECK_MS)
+        }
+        return Result.success()
+    }
+
+    companion object {
+        const val NAME = "fot-research-mission"
+        const val CHECK_MS = 2_000L
+        const val RETRY_MINUTES = 15L
+    }
+}
+
+object MissionWork {
+    fun request(needsNetwork: Boolean) = OneTimeWorkRequestBuilder<MissionWorker>()
+        .setConstraints(
+            Constraints.Builder().setRequiresBatteryNotLow(true).setRequiresStorageNotLow(true)
+                .setRequiredNetworkType(if (needsNetwork) NetworkType.CONNECTED else NetworkType.NOT_REQUIRED).build(),
+        )
+        .setBackoffCriteria(BackoffPolicy.LINEAR, MissionWorker.RETRY_MINUTES, TimeUnit.MINUTES)
+        .build()
+
+    fun schedule(context: Context, needsNetwork: Boolean) {
+        WorkManager.getInstance(context).enqueueUniqueWork(MissionWorker.NAME, ExistingWorkPolicy.KEEP, request(needsNetwork))
+    }
+}

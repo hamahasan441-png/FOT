@@ -16,6 +16,7 @@ import com.fot.core.autonomous.execution.SharedStrategyEvaluator
 import com.fot.core.autonomous.execution.SimulatedTrade
 import com.fot.core.autonomous.execution.StrategySignal
 import com.fot.core.autonomous.storage.JsonFileStore
+import com.fot.core.common.format.PriceFormatter
 import com.fot.core.indicators.IndicatorInput
 import com.fot.core.indicators.IndicatorRegistry
 import com.fot.core.model.Candle
@@ -27,6 +28,7 @@ import com.fot.core.strategy.model.StrategyDefinition
 import com.fot.core.strategy.model.TargetRule
 import kotlinx.serialization.Serializable
 import java.io.File
+import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.max
 
@@ -187,6 +189,7 @@ data class PaperOpenPosition(
     val remainingUnfilled: Double,
     val riskPerUnit: Double,
     val plannedRiskAmount: Double,
+    /** Result of the closed part at fill prices, so after spread and slippage. */
     val realizedGross: Double = 0.0,
     val commission: Double = 0.0,
     val spreadCost: Double = 0.0,
@@ -339,6 +342,8 @@ data class PaperEngineSnapshot(
     val costs: ExecutionCosts? = null,
     val positionManagement: PositionManagement? = null,
     val note: String = PaperTradingEngine.NOTE,
+    /** Time of the bar that has number 0. Absent in sessions saved before it was recorded. */
+    val firstBarTimeMs: Long? = null,
 )
 
 @Serializable
@@ -397,7 +402,6 @@ class PaperEngineLoadResult(val snapshot: PaperEngineSnapshot?, val warning: Str
 
 /** JSON persistence for paper trading state. Corrupt or newer schema files fall back safely with a warning. */
 class PaperTradingStore(file: File? = null) {
-    private val fileRef: File? = file
     private val store: JsonFileStore<PaperEngineSnapshot>? = file?.let {
         JsonFileStore(
             file = it,
@@ -413,7 +417,7 @@ class PaperTradingStore(file: File? = null) {
 
     fun load(): PaperEngineLoadResult {
         val s = store ?: return PaperEngineLoadResult(null, null)
-        if (fileRef?.exists() != true) {
+        if (!s.exists) {
             lastLoadWarning = null
             return PaperEngineLoadResult(null, null)
         }
@@ -426,7 +430,7 @@ class PaperTradingStore(file: File? = null) {
         )
         val snap = s.load { sentinel }
         lastLoadWarning = s.lastLoadWarning
-        return if (s.lastLoadWarning != null || snap.schemaVersion != 1) PaperEngineLoadResult(null, s.lastLoadWarning) else PaperEngineLoadResult(snap, null)
+        return PaperEngineLoadResult(snap.takeIf { it.schemaVersion == 1 && (s.lastLoadWarning == null || s.recovered) }, s.lastLoadWarning)
     }
 
     fun save(snapshot: PaperEngineSnapshot): Boolean {
@@ -443,6 +447,7 @@ class PaperTradingStore(file: File? = null) {
  * It shares the causal strategy evaluator, regime classifier, execution cost model, trade model
  * and deterministic RiskEngine with the Backtest Lab and Replay. It never sends a real order and
  * has no brokerage interface. Pausing stops all autonomous processing until the user resumes.
+ * A session may be read on one thread while another one processes bars.
  *
  * Fill rules mirror the shared execution kernel: signals at bar close, eligible next-open fills
  * with latency, stop-first OHLC ambiguity, explicit spread/slippage/commission/swap, deterministic
@@ -450,7 +455,7 @@ class PaperTradingStore(file: File? = null) {
  */
 class PaperTradingEngine(
     private val strategy: StrategyDefinition,
-    private val candles: List<Candle>,
+    candles: List<Candle>,
     private val symbol: String,
     private val timeframeLabel: String,
     private val timeframe: Timeframe?,
@@ -466,11 +471,14 @@ class PaperTradingEngine(
     val accountId: String = LOCAL_ACCOUNT_ID,
     restored: PaperEngineSnapshot? = null,
     private val onSnapshot: ((PaperEngineSnapshot) -> Boolean)? = null,
+    /** More bars will come through [append], so an order may wait for a bar that does not exist yet. */
+    private val openEnded: Boolean = false,
 ) {
+    private var candles: List<Candle> = candles
+
     init {
         require(candles.isNotEmpty()) { "Paper trading requires candles" }
-        require(candles.zipWithNext().all { (a, b) -> b.openTimeEpochMs > a.openTimeEpochMs }) { "Paper trading requires strictly ordered candles" }
-        require(candles.all { it.open.isFinite() && it.high.isFinite() && it.low.isFinite() && it.close.isFinite() && it.open > 0.0 && it.high > 0.0 && it.low > 0.0 && it.close > 0.0 && it.high >= it.low }) { "Paper trading requires finite positive OHLC candles" }
+        requireUsable(candles)
         val errors = StrategyValidator.validate(strategy)
         require(errors.isEmpty()) { "Invalid strategy: ${errors.joinToString("; ")}" }
         require(initialEquity.isFinite() && initialEquity > 0.0) { "Initial equity must be finite and positive" }
@@ -478,11 +486,11 @@ class PaperTradingEngine(
         require(strategyRisk.isFinite() && strategyRisk > 0.0 && strategyRisk <= 100.0) { "Strategy risk per trade must be finite and in (0,100]" }
     }
 
-    private val lastCandleIndex = candles.lastIndex
+    private val lastCandleIndex: Int get() = candles.lastIndex
     private val sessionStartIndex = startIndex.coerceIn(0, lastCandleIndex + 1)
     private val tfMs = (timeframe?.minutes ?: 1) * 60_000L
-    private val signals: List<StrategySignal> = SharedStrategyEvaluator.evaluateSeries(strategy, candles, true)
-    private val regimes: List<String> = RegimeClassifier.classifySeries(candles)
+    private var signals: List<StrategySignal> = SharedStrategyEvaluator.evaluateSeries(strategy, candles, true)
+    private var regimes: List<String> = RegimeClassifier.classifySeries(candles)
     private val atrCache = HashMap<Int, List<Double?>>()
     private val initialPolicyMigration: PolicyMigration? = if (riskPolicy.version == PaperRiskPolicy.LEGACY_VERSION) {
         PaperRiskPolicy.migrate(riskPolicy)
@@ -495,6 +503,9 @@ class PaperTradingEngine(
     var paused: Boolean = false
         private set
     var warnings: List<String> = emptyList()
+        private set
+    /** The saved session could not be used, so this is a new one. */
+    var restoreRejected: Boolean = false
         private set
     var lastPersistWarning: String? = null
         private set
@@ -545,11 +556,12 @@ class PaperTradingEngine(
                 }
                 val exposurePct = if (account.equity > 0.0) account.openExposure / account.equity * 100.0 else 0.0
                 if (exposurePct > riskPolicy.maxExposurePct + 1e-9) {
-                    val msg = "Restored session open exposure ${"%.1f".format(exposurePct)}% exceeds paper risk limit ${riskPolicy.maxExposurePct}%. Position and history were not changed. New entries are blocked until exposure is compliant; exits remain allowed."
+                    val msg = "Restored session open exposure ${"%.1f".format(Locale.ROOT, exposurePct)}% exceeds paper risk limit ${riskPolicy.maxExposurePct}%. Position and history were not changed. New entries are blocked until exposure is compliant; exits remain allowed."
                     warnings = warnings + msg
                     addAudit("MIGRATION", msg, null)
                 }
             } else {
+                restoreRejected = true
                 warnings = warnings + "Restored paper session rejected ($mismatch); started a fresh simulated session."
             }
         } else if (initialPolicyMigration?.migrated == true) {
@@ -557,6 +569,16 @@ class PaperTradingEngine(
         }
     }
 
+    private fun requireUsable(bars: List<Candle>) {
+        require(bars.zipWithNext().all { (a, b) -> b.openTimeEpochMs > a.openTimeEpochMs }) { "Paper trading requires strictly ordered candles" }
+        require(bars.all { it.open.isFinite() && it.high.isFinite() && it.low.isFinite() && it.close.isFinite() && it.open > 0.0 && it.high > 0.0 && it.low > 0.0 && it.close > 0.0 && it.high >= it.low }) { "Paper trading requires finite positive OHLC candles" }
+    }
+
+    private fun hasNext(index: Int): Boolean = openEnded || index < lastCandleIndex
+
+    private fun canFill(index: Int): Boolean = openEnded || index <= lastCandleIndex
+
+    @Synchronized
     fun snapshot(): PaperEngineSnapshot = PaperEngineSnapshot(
         accountId = accountId,
         strategyId = strategy.id,
@@ -585,8 +607,10 @@ class PaperTradingEngine(
         riskPolicy = riskPolicy,
         costs = costs,
         positionManagement = positionManagement,
+        firstBarTimeMs = candles.first().openTimeEpochMs,
     )
 
+    @Synchronized
     fun pause(reason: String = "Paused by user"): PaperSessionSummary {
         if (!paused) {
             paused = true
@@ -596,6 +620,7 @@ class PaperTradingEngine(
         return summary()
     }
 
+    @Synchronized
     fun resume(): PaperSessionSummary {
         if (paused) {
             paused = false
@@ -606,6 +631,7 @@ class PaperTradingEngine(
     }
 
     /** Cancels a pending simulated entry. Does not affect an open position. */
+    @Synchronized
     fun cancelPendingEntry(reason: String = "Cancelled by user"): PaperOrder? {
         val order = pendingEntry ?: return null
         val cancelled = order.copy(state = PaperOrderState.CANCELLED, reason = reason)
@@ -645,12 +671,47 @@ class PaperTradingEngine(
         return cancelled
     }
 
-    /** Runs unprocessed bars until the end, user pause, or [maxBars] bound. */
+    /** True when every bar has been processed and the session waits for the next one. */
+    val caughtUp: Boolean get() = nextBarIndex > lastCandleIndex
+
+    val lastBarTimeMs: Long get() = candles.last().openTimeEpochMs
+
+    val barCount: Int get() = candles.size
+
+    /**
+     * Adds the finished [bars] that follow the last known one. They are not processed here.
+     * Signals only look back, so the results of earlier bars do not change. Returns the added bars.
+     */
+    @Synchronized
+    fun append(bars: List<Candle>): List<Candle> {
+        require(openEnded) { "This paper session has a fixed set of bars" }
+        val fresh = bars.filter { it.openTimeEpochMs > lastBarTimeMs }
+        if (fresh.isEmpty()) return emptyList()
+        requireUsable(fresh)
+        candles = candles + fresh
+        signals = SharedStrategyEvaluator.evaluateSeries(strategy, candles, true)
+        regimes = RegimeClassifier.classifySeries(candles)
+        atrCache.clear()
+        return fresh
+    }
+
+    @Volatile private var savesEachBar = true
+
+    /**
+     * Runs unprocessed bars until the end, user pause, or [maxBars] bound. It saves once at the end: a session that
+     * ends before goes on from its last save, and the same bars give the same trades.
+     */
     fun runToEnd(maxBars: Int = 10_000): Int {
         var processed = 0
-        while (processed < maxBars) {
-            val r = stepNext() ?: break
-            processed++
+        savesEachBar = false
+        try {
+            while (processed < maxBars) {
+                stepNext() ?: break
+                processed++
+            }
+        } finally {
+            savesEachBar = true
+            if (processed > 0) synchronized(this) { persist() }
         }
         return processed
     }
@@ -659,6 +720,7 @@ class PaperTradingEngine(
      * Processes one closed bar. Returns null when paused or at the end. Causal by construction:
      * only data up to and including the processed bar is used in decisions and fills.
      */
+    @Synchronized
     fun stepNext(): PaperStepResult? {
         if (paused) return null
         if (nextBarIndex > lastCandleIndex) return null
@@ -818,7 +880,9 @@ class PaperTradingEngine(
                         if (touched) {
                             managed = managed.copy(partialExitDone = true)
                             position = managed
-                            closed = closeQuantity(managed, i, level, "PARTIAL_EXIT_AT_R", positionManagement.partialExitFraction, limitedByVolume = false, detail = "Planned partial exit at ${positionManagement.partialExitAtR}R.")
+                            // A bar that opens beyond the level never trades at it.
+                            val rawExit = if (managed.direction == Direction.LONG) maxOf(level, bar.open) else minOf(level, bar.open)
+                            closed = closeQuantity(managed, i, rawExit, "PARTIAL_EXIT_AT_R", positionManagement.partialExitFraction, limitedByVolume = false, detail = "Planned partial exit at ${positionManagement.partialExitAtR}R.")
                             stepFill = fills.lastOrNull() ?: stepFill
                             if (closed) {
                                 stepClosed = closedTrades.lastOrNull()
@@ -880,7 +944,7 @@ class PaperTradingEngine(
         // 5. Close-of-bar autonomous paper decisions (next bar open execution).
         pos = position
         val existingPendingExit = pendingExit
-        if (pos == null && pendingEntry == null && i < lastCandleIndex) {
+        if (pos == null && pendingEntry == null && hasNext(i)) {
             val sig = signals.getOrNull(i)
             if (sig != null && (sig.longEntry || sig.shortEntry)) {
                 val conflict = sig.longEntry && sig.shortEntry
@@ -933,7 +997,7 @@ class PaperTradingEngine(
                             add("RiskEngine state=${eval.state.name}${eval.riskRewardRatio?.let { ", R/R=${fmt(it)}" } ?: ""}.")
                         }
                         val counter = buildList {
-                            add("Synthetic research data only; no live market, order-flow or macro confirmation.")
+                            add(if (dataIsSynthetic) "Synthetic research data only; no live market, order-flow or macro confirmation." else "Finished market bars only; no order-flow or macro confirmation.")
                             if (regime == "UNKNOWN" || regime == "TRANSITION") add("Regime is $regime; setup may lack directional persistence.")
                             add("No higher-timeframe alignment feed is attached to this paper decision.")
                         }
@@ -950,7 +1014,7 @@ class PaperTradingEngine(
                         stepDecision = dec
                         if (action == PaperDecisionAction.ENTER && eval.recommendedQuantity != null) {
                             val due = i + 1 + costs.latencyBars
-                            if (due <= lastCandleIndex) {
+                            if (canFill(due)) {
                                 val order = PaperOrder(
                                     id = nextOrderId(),
                                     decisionId = dec.id,
@@ -1003,7 +1067,7 @@ class PaperTradingEngine(
                         bar = bar, i = i,
                     )
                     stepDecision = dec
-                    if (due <= lastCandleIndex) {
+                    if (canFill(due)) {
                         pendingExit = PaperPendingExit(reason, due)
                         addAudit("ORDER", "Simulated exit order scheduled for position ${pos.id}: reason=$reason, eligible at bar $due open.", dec.id)
                     } else {
@@ -1011,7 +1075,7 @@ class PaperTradingEngine(
                     }
                 }
             }
-            if (pendingExit == null && positionManagement.maxBarsInTrade != null && pos.barsHeld >= positionManagement.maxBarsInTrade && i < lastCandleIndex) {
+            if (pendingExit == null && positionManagement.maxBarsInTrade != null && pos.barsHeld >= positionManagement.maxBarsInTrade && hasNext(i)) {
                 val due = i + 1 + costs.latencyBars
                 pendingExit = PaperPendingExit("TIME_EXIT", due)
                 addAudit("ORDER", "Time exit scheduled for position ${pos.id}; max bars ${positionManagement.maxBarsInTrade} reached.", pos.id)
@@ -1020,7 +1084,7 @@ class PaperTradingEngine(
 
         nextBarIndex = i + 1
         account = account.copy(balance = balance, realizedPnl = balance - initialEquity, equity = account.equity)
-        persist()
+        if (savesEachBar) persist()
         return PaperStepResult(
             barIndex = i,
             timeMs = closeTimeMs,
@@ -1162,7 +1226,7 @@ class PaperTradingEngine(
         val qty = requestedQty.coerceAtMost(pos.remainingUnfilled.coerceAtLeast(0.0)).coerceAtLeast(0.0)
         if (qty <= 0.0) return null
         val bd = costs.priceBreakdown(rawPrice, pos.direction, isEntry = true, quantity = qty)
-        val commission = costs.commission(qty)
+        val commission = costs.commission(qty, bd.price)
         val newQty = pos.quantity + qty
         val avg = if (newQty > 0.0) (pos.entryPrice * pos.quantity + bd.price * qty) / newQty else bd.price
         val fill = PaperFill(
@@ -1205,7 +1269,7 @@ class PaperTradingEngine(
         val qtyToClose = (live.quantity * fraction.coerceIn(1e-9, 1.0)).coerceAtMost(live.quantity)
         if (qtyToClose <= 0.0) return false
         val bd = costs.priceBreakdown(rawPrice, live.direction, isEntry = false, quantity = qtyToClose)
-        val commission = costs.commission(qtyToClose)
+        val commission = costs.commission(qtyToClose, bd.price)
         val gross = if (live.direction == Direction.LONG) (bd.price - live.entryPrice) * qtyToClose else (live.entryPrice - bd.price) * qtyToClose
         val fill = PaperFill(
             id = nextFillId(),
@@ -1235,7 +1299,7 @@ class PaperTradingEngine(
         )
         position = updated
         addAudit("FILL", "Simulated exit fill ${fill.id}: $reason qty ${fmt(qtyToClose)} @ ${fmt(bd.price)} (trade ${live.id}).", fill.id)
-        val fullyClosed = updated.quantity <= updated.intendedQty * 1e-9 || updated.quantity <= 1e-9
+        val fullyClosed = updated.quantity <= updated.intendedQty * 1e-9
         if (fullyClosed) {
             finalizeTrade(updated.copy(quantity = 0.0), index, reason, detail)
             return true
@@ -1244,8 +1308,7 @@ class PaperTradingEngine(
     }
 
     private fun finalizeTrade(pos: PaperOpenPosition, exitIndex: Int, reason: String, exitDetail: String) {
-        val totalCosts = pos.commission + pos.spreadCost + pos.slippageCost + pos.swapCost
-        val net = pos.realizedGross - totalCosts
+        val net = pos.realizedGross - pos.commission - pos.swapCost
         balance += net
         val maeR = if (pos.riskPerUnit > 0.0) {
             if (pos.direction == Direction.LONG) (pos.worstPrice - pos.entryPrice) / pos.riskPerUnit else (pos.entryPrice - pos.bestPrice) / pos.riskPerUnit
@@ -1282,7 +1345,7 @@ class PaperTradingEngine(
             quantity = filledQty,
             riskPerUnit = pos.riskPerUnit,
             initialRiskAmount = actualRiskAmount,
-            grossPnl = pos.realizedGross,
+            grossPnl = pos.realizedGross + pos.spreadCost + pos.slippageCost,
             commission = pos.commission,
             spreadCost = pos.spreadCost,
             slippageCost = pos.slippageCost,
@@ -1424,6 +1487,11 @@ class PaperTradingEngine(
         if (s.riskPolicy != null && s.riskPolicy != riskPolicy) return "risk policy mismatch"
         if (s.nextBarIndex !in 0..(lastCandleIndex + 1)) return "nextBarIndex out of range"
         if (s.startIndex !in 0..(lastCandleIndex + 1)) return "startIndex out of range"
+        // Positions in the saved session are bar numbers. They mean nothing for bars of another time.
+        if (s.firstBarTimeMs != null && s.firstBarTimeMs != candles.first().openTimeEpochMs) return "the bars are not the ones the session was saved with"
+        s.equityCurve.lastOrNull()?.let { last ->
+            if (candles.getOrNull(last.barIndex)?.openTimeEpochMs?.plus(tfMs) != last.timeMs) return "the bars are not the ones the session was saved with"
+        }
         val a = s.account
         fun near(x: Double, y: Double): Boolean = abs(x - y) <= 1e-6 * maxOf(1.0, abs(x), abs(y))
         if (!a.initialEquity.isFinite() || a.initialEquity <= 0.0) return "invalid initial equity"
@@ -1495,7 +1563,7 @@ class PaperTradingEngine(
         } else 0.0
         val spreadEstimate = costs.halfSpread * 2.0 * estQty
         val slippageEstimate = entry * (costs.slippagePct / 100.0) * 2.0 * estQty
-        val commissionEstimate = costs.commission(estQty) * 2.0
+        val commissionEstimate = costs.commission(estQty, entry) * 2.0
         // One-bar swap assumption; the paper engine applies actual swap per bar held.
         val swapEstimate = costs.swapPerBar * estQty
         return RiskInput(
@@ -1526,7 +1594,7 @@ class PaperTradingEngine(
     private fun markEquity(price: Double): Double {
         val pos = position ?: return balance
         val unreal = if (pos.direction == Direction.LONG) (price - pos.entryPrice) * pos.quantity else (pos.entryPrice - price) * pos.quantity
-        return balance + pos.realizedGross + unreal - (pos.commission + pos.spreadCost + pos.slippageCost + pos.swapCost)
+        return balance + pos.realizedGross + unreal - pos.commission - pos.swapCost
     }
 
     private fun updateAccountMark(i: Int, bar: Candle, closeTimeMs: Long) {
@@ -1635,6 +1703,7 @@ class PaperTradingEngine(
         }
     }
 
+    @Synchronized
     fun summary(): PaperSessionSummary {
         val closed = closedTrades.map { it.trade }
         val wins = closed.count { it.netPnl > 0.0 }
@@ -1675,15 +1744,22 @@ class PaperTradingEngine(
         )
     }
 
+    @Synchronized
     fun decisionsSnapshot(): List<PaperDecision> = decisions.toList()
+    @Synchronized
     fun ordersSnapshot(): List<PaperOrder> = orders.toList()
+    @Synchronized
     fun fillsSnapshot(): List<PaperFill> = fills.toList()
+    @Synchronized
     fun closedTradesSnapshot(): List<PaperClosedTrade> = closedTrades.toList()
+    @Synchronized
     fun journalSnapshot(): List<PaperJournalEntry> = journal.toList()
+    @Synchronized
     fun auditSnapshot(): List<PaperAuditEntry> = audit.toList()
+    @Synchronized
     fun equityCurveSnapshot(): List<PaperEquityPoint> = equityCurve.toList()
 
-    private fun fmt(v: Double?): String = v?.let { if (it.isNaN() || it.isInfinite()) "n/a" else "%.5f".format(it) } ?: "n/a"
+    private fun fmt(v: Double?): String = v?.let { if (it.isNaN() || it.isInfinite()) "n/a" else PriceFormatter.text(it) } ?: "n/a"
 
     companion object {
         const val LOCAL_ACCOUNT_ID = "local-paper"
@@ -1732,6 +1808,7 @@ object PaperForwardEvaluator {
         riskPolicy: PaperRiskPolicy = PaperRiskPolicy(),
         templateId: String = "builtin.quant_flow",
         templateVersion: String = "v1",
+        maxBars: Int = 2_000,
     ): PaperForwardResult {
         val last = series.candles.lastIndex
         val start = startIndex.coerceIn(1, max(1, last))
@@ -1752,7 +1829,7 @@ object PaperForwardEvaluator {
             dataIsSynthetic = series.isSynthetic,
         )
         engine.resume()
-        val processed = engine.runToEnd(maxBars = 2_000)
+        val processed = engine.runToEnd(maxBars = maxBars)
         val summary = engine.summary()
         val closed = engine.closedTradesSnapshot().map { it.trade }
         val blockedOrUnknown = engine.decisionsSnapshot().count { it.riskStatus == RiskState.BLOCKED || it.riskStatus == RiskState.UNKNOWN }
@@ -1762,9 +1839,9 @@ object PaperForwardEvaluator {
         val reason = when {
             processed == 0 -> "No bars processed in the forward slice."
             closed.isEmpty() -> "No closed simulated paper-forward trades were generated in the forward slice (decisions=${summary.decisionsCount}, risk-blocked/unknown decisions=$blockedOrUnknown)."
-            summary.equity <= initialEquity -> "Paper-forward equity ${"%.2f".format(summary.equity)} did not exceed initial equity ${"%.2f".format(initialEquity)}."
+            summary.equity <= initialEquity -> "Paper-forward equity ${"%.2f".format(Locale.ROOT, summary.equity)} did not exceed initial equity ${"%.2f".format(Locale.ROOT, initialEquity)}."
             (expR ?: 0.0) <= 0.0 -> "Paper-forward expectancy R was not positive."
-            else -> "Closed paper-forward trades=${closed.size}, netPnl=${"%.2f".format(summary.realizedPnl)}, expectancyR=${"%.4f".format(expR)}, equity=${"%.2f".format(summary.equity)}. Synthetic simulation only."
+            else -> "Closed paper-forward trades=${closed.size}, netPnl=${"%.2f".format(Locale.ROOT, summary.realizedPnl)}, expectancyR=${"%.4f".format(Locale.ROOT, expR)}, equity=${"%.2f".format(Locale.ROOT, summary.equity)}. Synthetic simulation only."
         }
         return PaperForwardResult(
             strategyId = strategy.id,

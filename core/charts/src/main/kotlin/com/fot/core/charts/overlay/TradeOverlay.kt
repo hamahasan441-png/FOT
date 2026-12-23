@@ -30,6 +30,13 @@ data class TradeOverlay(
     val source: TradeSource,
 ) {
     val isOpen: Boolean get() = exit == null
+
+    /** What was known of the trade at [timeMs]: nothing before the entry, and no exit or result before the exit. */
+    fun asOf(timeMs: Long): TradeOverlay? = when {
+        entry.timeMs > timeMs -> null
+        exit == null || exit.timeMs <= timeMs -> this
+        else -> copy(exit = null, outcome = TradeOutcome.OPEN, rMultiple = null, partials = partials.filter { it.timeMs <= timeMs }, stopHistory = stopHistory.filter { it.timeMs <= timeMs })
+    }
 }
 
 enum class TradeMarkerKind(val label: String) {

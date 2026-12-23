@@ -73,7 +73,7 @@ internal class LayoutMenuContext(
     fun save(state: LayoutMenuState, name: String, overwrite: Boolean) {
         val extra = currentRoute?.let { mapOf(SHELL_LAYOUT_SECTION to mapOf(SHELL_LAYOUT_ROUTE to it)) } ?: emptyMap()
         val clean = name.trim()
-        when (store.saveLayout(group.name, name, overwrite, extra)) {
+        when (store.saveLayout(group.layoutKey, name, overwrite, extra)) {
             LayoutSaveResult.SAVED -> onMessage("Layout \"$clean\" saved for ${group.label}.", FotTone.INFO)
             LayoutSaveResult.OVERWRITTEN -> onMessage("Layout \"$clean\" replaced.", FotTone.INFO)
             LayoutSaveResult.EXISTS -> { state.saving = false; state.overwriteName = clean; return }
@@ -89,15 +89,15 @@ internal class LayoutMenuContext(
 
     fun apply(state: LayoutMenuState, name: String) {
         state.open = false
-        val layout = store.layout(group.name, name) ?: return
-        store.applyLayout(group.name, name)
+        val layout = store.layout(group.layoutKey, name) ?: return
+        store.applyLayout(group.layoutKey, name)
         layout.sections[SHELL_LAYOUT_SECTION]?.get(SHELL_LAYOUT_ROUTE)?.let { route -> if (route != currentRoute) onNavigate(route) }
         onMessage("Layout \"$name\" applied.", FotTone.INFO)
     }
 
     fun reset(state: LayoutMenuState) {
         state.confirmReset = false
-        val count = store.resetGroup(group.name)
+        val count = store.resetGroup(group.layoutKey)
         if (currentRoute != group.landingRoute) onNavigate(group.landingRoute)
         onMessage(
             if (count > 0) "${group.label} layout reset to defaults." else "${group.label} opens on its landing page; it has no adjustable layout yet.",
@@ -116,7 +116,7 @@ internal class LayoutMenuContext(
 @Composable
 internal fun LayoutMenu(state: LayoutMenuState, context: LayoutMenuContext, showTrigger: Boolean) {
     val group = context.group
-    val layouts = remember(state.revision, state.open, group) { context.store.layouts(group.name) }
+    val layouts = remember(state.revision, state.open, group) { context.store.layouts(group.layoutKey) }
     Box {
         if (showTrigger) {
             FotIconButton(

@@ -52,7 +52,7 @@ class ChartTemplatesTest {
     fun applyTemplateBuildsChartStateAndModeSwitchKeepsSharedState() {
         val templates = ChartTemplateDefaults.builtIns()
         val mtf = templates.first { it.id == "builtin.multi_timeframe" }
-        val base = ChartState(replayIndex = 120, visibleBars = 50)
+        val base = ChartState(replayAsOfMs = 120L, visibleBars = 50)
         val applied = ChartTemplateDefaults.apply(mtf, base)
         assertEquals(2, applied.panes.size)
         assertEquals("EURUSD", applied.panes[0].instrumentId)
@@ -64,14 +64,14 @@ class ChartTemplatesTest {
         assertEquals(ChartMode.WORKSPACE, applied.mode)
         assertEquals("builtin.multi_timeframe", applied.templateId)
         assertEquals(80, applied.visibleBars)
-        assertEquals(120, applied.replayIndex)
+        assertEquals(120L, applied.replayAsOfMs)
         assertTrue(applied.panes[0].indicators.isNotEmpty())
         assertTrue(applied.panes[1].indicators.isEmpty() || applied.panes[1].indicators.all { it.visible })
 
         // Switching mode must keep panes, indicators, template and replay.
         val focus = applied.copy(mode = ChartMode.FOCUS)
         assertEquals(applied.panes, focus.panes)
-        assertEquals(applied.replayIndex, focus.replayIndex)
+        assertEquals(applied.replayAsOfMs, focus.replayAsOfMs)
         assertEquals(applied.templateId, focus.templateId)
 
         val ai = templates.first { it.id == "builtin.ai_intelligence" }

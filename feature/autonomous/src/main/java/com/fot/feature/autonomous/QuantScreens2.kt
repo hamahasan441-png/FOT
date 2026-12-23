@@ -9,9 +9,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
@@ -38,7 +36,6 @@ import com.fot.core.designsystem.components.FotFilterChip
 import com.fot.core.designsystem.components.FotNoticeStrip
 import com.fot.core.designsystem.components.FotTag
 import com.fot.core.designsystem.components.FotTone
-import com.fot.core.designsystem.theme.JetBrainsMono
 import com.fot.core.designsystem.theme.FotTheme
 import com.fot.core.p23.v3.TemplateFamily
 import com.fot.core.p23.v3.TemplateFitStatus
@@ -215,6 +212,9 @@ internal fun LearningCenterDestination(controller: AutonomousController) {
     val sections = controller.learningStore.sectionsSnapshot()
     val results = controller.learningStore.allResults()
 
+    RuleFamilySection(controller)
+    LevelModelSection(controller)
+
     FotPanelSection( style = FotPanelStyle.CARD,
         title = "Learning Center",
         subtitle = "Real persisted learning records only. Counts are computed from stored records; no fabricated learning counts or success statistics.",) {
@@ -293,7 +293,9 @@ internal fun PaperTradingDestination(controller: AutonomousController, runAction
         title = "Autonomous Paper Trading (Simulated Only)",
         subtitle = "No real-money execution and no brokerage order submission. The user can pause autonomous paper trading at any time.",) {
         FotNoticeStrip(
-            text = "SIMULATED PAPER TRADING ONLY. Orders, fills, P&L and equity are simulated on synthetic data. UNKNOWN risk is never treated as PASS.",
+            text = "SIMULATED PAPER TRADING ONLY. Orders, fills, P&L and equity are simulated" +
+                (if (engine?.dataIsSynthetic == false) " on real candles, with assumed costs" else " on synthetic data") +
+                ". UNKNOWN risk is never treated as PASS.",
             tone = FotTone.WARNING,
             modifier = Modifier.testTag("quant_paper_notice"),
         )
@@ -329,11 +331,12 @@ private fun PaperSessionBody(engine: PaperTradingEngine, revision: Int) {
     FotKeyValueRow("Status", if (summary.paused) "PAUSED BY USER" else "RUNNING (simulated)", valueColor = if (summary.paused) colors.warning else colors.positive)
     FotKeyValueRow("Symbol / timeframe", "${summary.symbol} · ${snapshot.timeframeLabel}")
     FotKeyValueRow("Strategy / template", "${summary.strategyId} v${summary.strategyVersion} · ${summary.templateId}@${summary.templateVersion}")
-    FotKeyValueRow("Progress", "bar ${summary.nextBarIndex} / ${summary.totalBars}")
+    FotKeyValueRow("Progress", "bar ${summary.nextBarIndex} / ${summary.totalBars}" + if (engine.caughtUp && !snapshot.dataIsSynthetic) " · waits for the next candle" else "")
     FotKeyValueRow("Equity / balance", "${fmt(summary.equity)} / ${fmt(summary.balance)}")
     FotKeyValueRow("Realized / unrealized P&L", "${fmt(summary.realizedPnl)} / ${fmt(summary.unrealizedPnl)}")
     FotKeyValueRow("Equity return", fmtPct(summary.equityReturnPct))
     FotKeyValueRow("Max drawdown / daily P&L", "${fmtPct(summary.maxDrawdownPct)} / ${fmtPct(summary.dailyPnlPct)}")
+    if (snapshot.equityCurve.size > 1) CapitalChart(remember(revision) { snapshot.equityCurve.map { it.equity } })
     FotKeyValueRow("Open exposure", fmt(summary.openExposure))
     FotKeyValueRow("Decisions", "total=${summary.decisionsCount} · enter=${summary.enterDecisions} · wait=${summary.waitDecisions} · avoid=${summary.avoidDecisions} · cancel=${summary.cancelDecisions} · exit=${summary.exitDecisions}")
     FotKeyValueRow("Orders / fills / closed trades", "${summary.ordersCount} / ${summary.fillsCount} / ${summary.closedTradeCount}")
@@ -541,6 +544,12 @@ internal fun SettingsDestination(controller: AutonomousController, runAction: ((
     val engine = controller.paperEngine
 
     QxDirectSettings()
+    MasterAiSettingsSection(controller.chat)
+    GatewaySection(controller, runAction)
+    LiveDataSection(controller)
+    PositionsSection(controller)
+    PowerSection(controller)
+    PaperEnablementSection(controller, runAction)
     FotPanelSection( style = FotPanelStyle.CARD,
         title = "System Status & Honesty",
         subtitle = "Capabilities are reported exactly as configured. Direct AI requires separate confirmation in QX research. No brokerage or real-money execution.",) {
@@ -576,6 +585,8 @@ internal fun SettingsDestination(controller: AutonomousController, runAction: ((
             FotBulletList(warnings, color = colors.warning)
         }
     }
+
+    IntegritySection(controller)
 
     FotPanelSection( style = FotPanelStyle.CARD,
         title = "Known Limitations",

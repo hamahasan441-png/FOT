@@ -8,13 +8,17 @@ import com.fot.core.autonomous.execution.BacktestLabReport
 import com.fot.core.autonomous.execution.BacktestLabRequest
 import com.fot.core.autonomous.execution.ExecutionCosts
 import com.fot.core.autonomous.execution.MarketSeries
+import com.fot.core.autonomous.research.CriterionCheck
+import com.fot.core.autonomous.research.ExperimentRunOutcome
 import com.fot.core.autonomous.research.ResearchStrategyFactory
+import com.fot.core.autonomous.template.TemplateEvaluation
 import com.fot.core.common.Secret
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import com.fot.core.indicators.IndicatorRegistry
 import com.fot.core.model.AssetClass
 import com.fot.core.model.Candle
 import com.fot.core.model.Direction
+import com.fot.core.model.InstrumentClassifier
 import com.fot.core.model.Timeframe
 import com.fot.core.p23.agent.AgentToolCall
 import com.fot.core.p23.agent.MarketReadTools
@@ -30,6 +34,10 @@ import com.fot.core.p23.agent.ToolExecutionContext
 import com.fot.core.p23.agent.ToolExecutionScope
 import com.fot.core.p23.agent.ToolExecutor
 import com.fot.core.p23.agent.ToolResult
+import com.fot.core.p23.agent.knowledge.KnowledgePackStore
+import com.fot.core.p23.agent.knowledge.KnowledgeQuery
+import com.fot.core.p23.agent.knowledge.KnowledgeSubject
+import com.fot.core.p23.agent.knowledge.KnowledgeVault
 import com.fot.core.p23.ai.AiAuditBuilder
 import com.fot.core.p23.ai.AiExecutionError
 import com.fot.core.p23.ai.AiExecutionRequest
@@ -93,6 +101,8 @@ import com.fot.core.p23.v4.RiskEvaluationSnapshot
 import kotlinx.serialization.Serializable
 import java.io.File
 
+private const val NO_BOOK = "No order book is connected. Only live crypto markets have one here; currencies have no central order book."
+
 @Serializable
 data class P23PersistedConfig(
     val schemaVersion: Int = 1,
@@ -108,11 +118,27 @@ class P23ToolBackend {
     var paperTradingEnabled: () -> Boolean = { true }
     /** First time that research on a catalog dataset must not read; null when that cannot be checked. */
     var developmentLimit: (String) -> Long? = { Long.MAX_VALUE }
+    /** What the level model in use says about a chart. */
+    var levelForecast: (MarketSeries) -> com.fot.core.p23.qx.evolution.LevelAnswer = { com.fot.core.p23.qx.evolution.LevelAnswer.None("No level model is connected.") }
+    /** Positions of large traders that were public at a time, or now when the time is null. */
+    var positions: (String, Long?) -> com.fot.core.p23.marketdata.positions.PositionAnswer = { _, _ -> com.fot.core.p23.marketdata.positions.PositionAnswer.None("No positions report is connected.") }
+    /** What the open paper positions risk together, or the live markets of the owner when fewer than two are open. */
+    var portfolio: () -> com.fot.core.p23.risk.PortfolioAnswer = { com.fot.core.p23.risk.PortfolioAnswer.None("No live markets are connected.") }
+    /** The single trades of the live market on the chart. Null when no exchange is connected. */
+    var tradeFlow: (() -> com.fot.core.marketdata.ProviderResult<com.fot.core.p23.marketdata.live.TradeFlow>)? = null
+    /** The order book of the live market on the chart now. Null when no exchange is connected. */
+    var orderBook: (() -> com.fot.core.marketdata.ProviderResult<com.fot.core.p23.quant.DomAnalytics>)? = null
+    /** Runs a stored hypothesis on the visible series and records the attempt; null when no hypothesis store is connected. */
+    var evaluateHypothesis: ((String) -> ExperimentRunOutcome)? = null
+    /** Template evaluations that were run earlier. Reading them runs nothing. */
+    var templateEvaluations: () -> List<TemplateEvaluation> = { emptyList() }
     /** Active simulated paper session summary, when one is loaded. V4 dynamic risk context uses it instead of default flat account fields. */
     var activePaperSummary: () -> com.fot.core.autonomous.paper.PaperSessionSummary? = { null }
+    /** The contract and the assumed costs of the market of a series. Null leaves the risk unknown. */
+    var contract: (String, MarketSeries?) -> com.fot.core.p23.risk.MarketContract? = { symbol, _ -> SimulationRiskContextModel.contractFor(symbol) }
     /** Explicit risk-context provider. Default is the canonical SIMULATION_MODEL; tests/services may inject another provider. */
     var riskContextProvider: (String, MarketSeries?, Long) -> RiskContext? = { symbol, series, atMs ->
-        SimulationRiskContextModel.contextFor(symbol, series, atMs)
+        SimulationRiskContextModel.contextFor(symbol, series, atMs, contract(symbol, series))
     }
     /** V4 strict risk-context provider; defaults to dynamic paper-session context with fail-closed missing inputs. */
     var v4RiskContextProvider: ((String, MarketSeries?, com.fot.core.autonomous.paper.PaperSessionSummary?, Long) -> RiskContext?)? = null
@@ -149,6 +175,10 @@ class P23Facade(
         file = if (persist && filesDir != null) File(dir, "research_memory.json") else null,
         nowMs = nowMs,
     )
+    /** Knowledge packs of the owner, next to the one of the app. */
+    val knowledgePacks = KnowledgePackStore(if (persist && filesDir != null) File(dir, "knowledge_packs") else null)
+    /** One search over the research memory and the packs. */
+    val knowledge = KnowledgeVault(memoryStore, knowledgePacks, nowMs)
     val integrityGuardian: IntegrityGuardian = IntegrityGuardian(quarantineDir = if (persist && filesDir != null) File(dir, "quarantine") else null, nowMs = nowMs)
 
     val statusRegistry: StatusRegistry = StatusRegistry()
@@ -173,7 +203,7 @@ class P23Facade(
             licenseNote = "Dukascopy EULA/licensing requires confirmation; JForex live requires authorized credentials. No scraping.",
             priority = 20,
         ),
-        detail = "BLOCKED: Dukascopy network ingestion needs written license confirmation; JForex live needs authorized account. Offline BI5 decoder/ingestor is implemented in services/dukascopy_ingestor.",
+        detail = "BLOCKED: a download from Dukascopy needs its written permission, and JForex live needs an authorized account. BI5 files that the owner has are imported under Research > Data.",
         blocked = true,
     )
     private val bitfinexProvider: MarketDataProvider = UnconfiguredProvider(
@@ -240,14 +270,9 @@ class P23Facade(
                     "dataFingerprint" to VectorBtAdapter.datasetFingerprint(dataset.candles, dataset.timeframe.minutes),
                 )
             }
-            "InspectSpread" -> mapOf(
-                "status" to "NOT_CONFIGURED",
-                "detail" to "Synthetic demo provider supplies no bid/ask; spread is never fabricated. Bitfinex/Dukascopy are NOT CONFIGURED/BLOCKED.",
-            )
-            "GetOrderBook" -> mapOf(
-                "status" to "NOT_CONFIGURED",
-                "detail" to "No complete order-book provider is configured. OTC Forex has no centralized order book. Bitfinex public order book adapter is not connected.",
-            )
+            "InspectSpread" -> orderBook(call.input.getValue("symbol"), levels = 0)
+            "GetOrderBook" -> orderBook(call.input.getValue("symbol"), levels = call.input["depth"]?.toDoubleOrNull()?.toInt() ?: 10)
+            "InspectOrderFlow" -> orderFlow(call.input.getValue("symbol"))
             "InspectRiskPolicy" -> mapOf(
                 "policyVersion" to RiskEngine.POLICY_VERSION,
                 "maxRiskPerTradePct" to "1.0 (paper policy default)",
@@ -257,10 +282,14 @@ class P23Facade(
                 "veto" to "Deterministic Risk Engine has final veto; AI cannot modify or bypass it.",
             )
             "InspectPaperPosition" -> mapOf("summary" to toolBackend.paperPositionSummary(), "simulatedOnly" to "true")
+            "InspectPortfolio" -> portfolio()
             "InspectLearningHistory" -> mapOf("summary" to toolBackend.learningSummary())
             in MarketReadTools.names -> MarketReadTools(toolBackend.currentSeries() ?: error("No active chart series is available."), nowMs(),
-                toolBackend.developmentLimit).run(call)
+                toolBackend.developmentLimit, toolBackend.levelForecast, toolBackend.positions).run(call)
+            "EvaluateHypothesis" -> evaluateHypothesis(call.input.getValue("hypothesisId"))
+            "CompareTemplates" -> compareTemplates(call.input.getValue("symbol"), call.input.getValue("timeframe"))
             "FindFactors" -> MarketReadTools.findFactors(call.input)
+            "SearchKnowledge" -> searchKnowledge(call.input)
             "RequestPaperEntry" -> {
                 val symbol = call.input["symbol"] ?: error("symbol is required")
                 val direction = when (call.input["direction"]) {
@@ -342,6 +371,26 @@ class P23Facade(
         }
     }
 
+    private fun evaluateHypothesis(id: String): Map<String, String> {
+        val run = toolBackend.evaluateHypothesis ?: error("No hypothesis store is connected.")
+        val outcome = (ToolExecutionScope.current() ?: error("A hypothesis run needs an active tool execution scope.")).mutate { run(id) }
+        val r = outcome.result
+        fun checks(list: List<CriterionCheck>) = list.joinToString("\n") { "${if (it.passed) "PASS" else "FAIL"} ${it.criterion}: ${it.evidence}".take(300) }.ifBlank { "none" }
+        return mapOf("hypothesisId" to r.hypothesisId, "experimentId" to r.experimentId, "verdict" to r.verdict, "summary" to r.summary.take(600),
+            "acceptance" to checks(r.acceptanceChecks), "rejection" to checks(r.rejectionChecks),
+            "alreadyRecorded" to outcome.wasAlreadyRecorded.toString(), "synthetic" to r.syntheticResearchOnly.toString(),
+            "limitations" to r.limitations.joinToString("; ").take(600), "reproducibleRef" to r.reproducibleExperimentRef)
+    }
+
+    private fun compareTemplates(symbol: String, timeframe: String): Map<String, String> {
+        val rows = toolBackend.templateEvaluations().filter { it.symbol.equals(symbol, true) && it.timeframeLabel == timeframe }
+            .associateBy { it.templateId }.values.sortedByDescending { it.rankScore }
+        if (rows.isEmpty()) return mapOf("status" to "NO_EVALUATION", "detail" to "No template was evaluated on $symbol $timeframe yet.")
+        return mapOf("status" to "OK", "templates" to rows.size.toString(), "evaluatedAtMs" to rows.maxOf { it.generatedAtEpochMs }.toString(),
+            "rows" to rows.take(20).joinToString("\n") { "${it.templateId}: score=${it.rankScore}; ${it.recommendation}; walk-forward ${it.walkForwardVerdict}; readability=${it.readabilityScore}" },
+            "note" to TemplateEvaluation.EVALUATION_LIMITATIONS.first())
+    }
+
     /** Only public tool entry point: every call passes registry validation, permissions, allowlist, limits, timeout and audit. */
     fun invokeTool(call: AgentToolCall, context: ToolExecutionContext): ToolResult =
         toolRegistry.invoke(call, context, toolExecutor)
@@ -417,8 +466,9 @@ class P23Facade(
         statusRegistry.report(StatusEvidence("core.p23", IntegrationStatus.IMPLEMENTED, "Canonical market-data contracts, router, AI gateway contracts, research adapter, tool registry, Run Cards, research memory and integrity controls are implemented and unit tested with mocks/fixtures.", "core/p23", nowMs()))
         statusRegistry.report(StatusEvidence("market.data.router", IntegrationStatus.IMPLEMENTED, "Provider priority, explicit selection, recorded switches, cross-provider alignment and quality validation implemented.", "core/p23/MarketDataRouter", nowMs()))
         statusRegistry.report(StatusEvidence("market.data.synthetic", IntegrationStatus.IMPLEMENTED, "Built-in synthetic demo fixture only. Never labelled live. Volume is synthetic fixture volume.", "synthetic-demo-fixture", nowMs()))
-        statusRegistry.report(StatusEvidence("market.data.dukascopy", IntegrationStatus.BLOCKED, "Network historical/live access requires written license confirmation; no scraping. Offline BI5 decoder/ingestor implemented in services/dukascopy_ingestor.", "fot-p2.3/06_DUKASCOPY_INTEGRATION.md", nowMs()))
+        statusRegistry.report(StatusEvidence("market.data.dukascopy", IntegrationStatus.BLOCKED, "Network historical/live access requires written license confirmation; no scraping. BI5 files that the owner has are imported in the app.", "fot-p2.3/06_DUKASCOPY_INTEGRATION.md", nowMs()))
         statusRegistry.report(StatusEvidence("market.data.bitfinex", IntegrationStatus.NOT_CONFIGURED, "Public REST/WS Go adapter implemented in services/bitfinex_adapter with tests; no live connection configured or verified.", "services/bitfinex_adapter", nowMs()))
+        statusRegistry.report(StatusEvidence("market.data.binance", IntegrationStatus.IMPLEMENTED, "Public spot candles, single trades and the order book, requested by the phone without a key. Off until the owner accepts the terms and switches it on. Finished candles only.", "fot-qx/integration/PHASE04_LIVE_DATA.md", nowMs()))
         statusRegistry.report(StatusEvidence("jforex.live", IntegrationStatus.BLOCKED, "JForex live requires SDK license/EULA confirmation and authorized credentials; no SDK jar is bundled and no live connection is tested.", "fot-p2.3/06_DUKASCOPY_INTEGRATION.md", nowMs()))
         statusRegistry.report(StatusEvidence("ai.openrouter", IntegrationStatus.NOT_CONFIGURED, "OpenRouter API key is server-side only. Gateway not configured in this runtime; no model call was made.", "fot-p2.3/05_OPENROUTER_GATEWAY.md", nowMs()))
         statusRegistry.report(StatusEvidence("ai.gateway", IntegrationStatus.NOT_CONFIGURED, "FOT AI gateway service implemented in services/gateway; no gateway URL is configured in the app.", "services/gateway", nowMs()))
@@ -448,7 +498,7 @@ class P23Facade(
     fun v4RiskContextFor(symbol: String, series: MarketSeries?, atMs: Long = nowMs()): RiskContext? {
         val provider = toolBackend.v4RiskContextProvider
         val summary = toolBackend.activePaperSummary()
-        return if (provider != null) provider(symbol, series, summary, atMs) else com.fot.core.p23.v4.V4RiskContextResolver.fromPaperSummary(symbol, series, summary, atMs)
+        return if (provider != null) provider(symbol, series, summary, atMs) else com.fot.core.p23.v4.V4RiskContextResolver.fromPaperSummary(symbol, series, summary, atMs, toolBackend.contract(symbol, series))
     }
 
     /**
@@ -491,24 +541,86 @@ class P23Facade(
         requestedQuantity = requestedQuantity, series = series, atMs = atMs, policy = policy,
     ).evaluation
 
+    /** The time of the last visible bar is the present for the search, so a replay does not read later knowledge. */
+    private fun searchKnowledge(input: Map<String, String>): Map<String, String> {
+        val series = toolBackend.currentSeries()
+        val asOf = series?.takeIf { !it.isSynthetic }?.candles?.lastOrNull()?.let { minOf(nowMs(), it.openTimeEpochMs + series.timeframe.minutes * 60_000L) } ?: nowMs()
+        val found = knowledge.search(KnowledgeQuery(
+            text = input.getValue("query"), subjects = setOfNotNull(input["subject"]?.let { KnowledgeSubject.valueOf(it) }), instrument = series?.symbol.orEmpty(),
+            assetClass = series?.let { InstrumentClassifier.classify(it.symbol) } ?: AssetClass.UNKNOWN, timeframe = series?.timeframe?.label.orEmpty(),
+            asOfMs = asOf, limit = input["limit"]?.toInt() ?: 5,
+        ))
+        return mapOf(
+            "matches" to found.matching.toString(), "asOfMs" to asOf.toString(), "refs" to found.hits.joinToString(",") { it.ref },
+            "hidden" to found.hidden.entries.joinToString("; ") { "${it.key}: ${it.value}" }.ifBlank { "none" },
+            "results" to found.hits.joinToString("\n") { h ->
+                "[${h.ref}] ${h.title}: ${h.text} Evidence: ${h.evidence}." +
+                    (if (h.limits.isBlank()) "" else " Limits: ${h.limits}") + h.warnings.joinToString("") { " Warning: $it" } +
+                    (if (h.ownResults.isEmpty()) "" else " Own results: ${h.ownResults.joinToString("; ")}.")
+            }.ifBlank { "none" },
+            "note" to "The order is a ranking, not a probability. General knowledge is not evidence for this instrument.",
+        )
+    }
+
+    private fun portfolio(): Map<String, String> = when (val a = toolBackend.portfolio()) {
+        is com.fot.core.p23.risk.PortfolioAnswer.None -> mapOf("status" to "NO_PORTFOLIO", "reason" to a.reason)
+        is com.fot.core.p23.risk.PortfolioAnswer.Known -> a.reading.run {
+            mapOf("status" to "OK", "basis" to if (held) "open simulated positions" else "the same amount in every live market", "days" to days.toString(), "lastDayMs" to lastDayMs.toString(),
+                "dailyVolatility" to volatility.toString(), "dailyVolatilityIfUnrelated" to unrelated.toString(), "independentBets" to bets.toString(), "worstDay" to worstDay.toString(),
+                "closestPair" to "${closest.first} ${closest.second} ${closest.third}",
+                "holdings" to holdings.joinToString("; ") { "${it.symbol}: amount ${it.weight}, share of risk ${it.riskShare}, amount for even risk ${it.evenWeight}" },
+                "note" to "Measured on past days. It describes risk and promises no return.")
+        }
+    }
+
+    private fun orderBook(symbol: String, levels: Int): Map<String, String> {
+        fun none(why: String) = mapOf("status" to "NOT_CONFIGURED", "detail" to why)
+        val read = toolBackend.orderBook ?: return none(NO_BOOK)
+        val dom = when (val got = read()) {
+            is com.fot.core.marketdata.ProviderResult.Failure -> return none(got.message)
+            is com.fot.core.marketdata.ProviderResult.Success -> got.value
+        }
+        if (dom.symbol != symbol) return none("The order book is read only for the market on the chart, ${dom.symbol}.")
+        if (!dom.available) return none(dom.reason ?: NO_BOOK)
+        fun side(all: List<com.fot.core.p23.quant.DomLevel>) = all.take(levels).joinToString("; ") { "${it.price.toPlainString()}: ${it.size.toPlainString()}" }
+        return mapOf("status" to "OK", "symbol" to symbol, "venue" to dom.venue, "timeMs" to dom.timestampMs.toString(),
+            "bid" to dom.bestBid!!.toPlainString(), "ask" to dom.bestAsk!!.toPlainString(), "spread" to dom.spread!!.toPlainString(), "spreadBps" to dom.spreadBps.toString()) +
+            if (levels == 0) emptyMap() else mapOf("bids" to side(dom.bids), "asks" to side(dom.asks), "note" to "Orders can be cancelled at any time.")
+    }
+
+    private fun orderFlow(symbol: String): Map<String, String> {
+        fun none(why: String) = mapOf("status" to "NO_TRADES", "reason" to why)
+        val flow = when (val got = toolBackend.tradeFlow?.invoke() ?: return none("No exchange with single trades is connected.")) {
+            is com.fot.core.marketdata.ProviderResult.Failure -> return none(got.message)
+            is com.fot.core.marketdata.ProviderResult.Success -> got.value
+        }
+        if (flow.instrument.symbol != symbol) return none("Trades are read only for the market on the chart, ${flow.instrument.symbol}.")
+        val a = flow.orderFlow.aggression
+        val last = flow.footprint.bars.takeLast(5)
+        return mapOf("status" to "OK", "symbol" to symbol, "sinceMs" to flow.sinceMs.toString(), "untilMs" to flow.asOfMs.toString(), "trades" to flow.trades.toString(), "barLength" to flow.timeframe.label,
+            "bought" to a.buyVolume.toPlainString(), "sold" to a.sellVolume.toPlainString(), "delta" to a.netDelta.toPlainString(),
+            "lastBars" to last.joinToString("; ") { b -> "${b.startMs}: delta ${b.delta.toPlainString()} of ${b.totalVolume.toPlainString()}, stacked ${b.stackedImbalances.joinToString(" ") { s -> "${s.side} ${s.startPrice.toPlainString()}-${s.endPrice.toPlainString()}" }.ifEmpty { "none" }}" },
+            "bigTrades" to flow.bigTrade.run { "${metrics.bigBuyCount} bought ${metrics.bigBuyVolume.toPlainString()}, ${metrics.bigSellCount} sold ${metrics.bigSellVolume.toPlainString()}, each at least ${threshold?.threshold?.toPlainString() ?: "unknown"}" },
+            "absorption" to flow.orderFlow.absorptionEvents.takeLast(5).joinToString("; ") { "${it.kind} at ${it.barStartMs}" }.ifEmpty { "none" },
+            "mostTradedPrice" to (flow.profile.poc?.toPlainString() ?: "unknown"), "valueArea" to "${flow.profile.valLevel?.toPlainString()} to ${flow.profile.vah?.toPlainString()}",
+            "spread" to (flow.dom.spread?.toPlainString() ?: "unknown"),
+            "note" to "A description. ${com.fot.core.p23.marketdata.live.TradeFlow.PREDICTION_TEST}")
+    }
+
     /** Handled tool names in the in-process executor. Everything else is honestly NOT_CONFIGURED. */
     val executorConnectedTools: Set<String> = setOf(
         "GetMarketSnapshot", "GetHistoricalCandles", "InspectSpread", "GetOrderBook", "InspectRiskPolicy",
-        "InspectPaperPosition", "InspectLearningHistory", "GetAvailableIndicators", "FindFactors",
+        "InspectPaperPosition", "InspectLearningHistory", "GetAvailableIndicators", "FindFactors", "SearchKnowledge", "InspectPortfolio", "InspectOrderFlow",
         "RequestPaperEntry", "RequestPaperExit", "RequestPaperCancellation", "ProposeChartLayer", "ProposeTemplateDraft",
     ) + MarketReadTools.names
 
     /** Truthful V4 tool capability report. Tools whose data source is unconfigured are not labelled AVAILABLE. */
     fun toolCapabilities(): List<com.fot.core.p23.agent.ToolCapabilityReport> = toolRegistry.capabilityReport(
         executorConnected = executorConnectedTools,
-        overrides = mapOf(
-            "InspectSpread" to com.fot.core.p23.agent.ToolCapabilityState.NOT_CONFIGURED,
-            "GetOrderBook" to com.fot.core.p23.agent.ToolCapabilityState.NOT_CONFIGURED,
-        ),
-        overrideDetails = mapOf(
-            "InspectSpread" to "No bid/ask provider configured; synthetic demo supplies no spread and Bitfinex/Dukascopy are NOT CONFIGURED/BLOCKED. Never fabricated.",
-            "GetOrderBook" to "No complete order-book provider configured; OTC Forex has no centralized book and Bitfinex public adapter is not connected.",
-        ),
+        overrides = (if (toolBackend.orderBook == null) listOf("InspectSpread", "GetOrderBook") else emptyList())
+            .plus(if (toolBackend.tradeFlow == null) listOf("InspectOrderFlow") else emptyList())
+            .associateWith { com.fot.core.p23.agent.ToolCapabilityState.NOT_CONFIGURED },
+        overrideDetails = mapOf("InspectSpread" to NO_BOOK, "GetOrderBook" to NO_BOOK),
     )
 
     fun evaluatePaperRisk(

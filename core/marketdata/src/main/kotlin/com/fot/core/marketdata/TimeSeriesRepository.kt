@@ -27,8 +27,14 @@ interface TimeSeriesRepository {
     fun keys(): List<SeriesKey>
 }
 
-/** Insertion-ordered, in-memory repository. Sorted by open time; conflicts keep the existing candle. */
-class InMemoryTimeSeriesRepository : TimeSeriesRepository {
+/**
+ * Insertion-ordered, in-memory repository. Sorted by open time; conflicts keep the existing candle.
+ * Each series keeps at most [maxBars] bars; the oldest go first.
+ */
+class InMemoryTimeSeriesRepository(private val maxBars: Int = Int.MAX_VALUE) : TimeSeriesRepository {
+    init { require(maxBars > 0) { "maxBars must be positive" } }
+
+
     private val data = LinkedHashMap<SeriesKey, TreeMap<Long, Candle>>()
 
     @Synchronized
@@ -41,6 +47,7 @@ class InMemoryTimeSeriesRepository : TimeSeriesRepository {
                 added++
             }
         }
+        while (series.size > maxBars) series.pollFirstEntry()
         return added
     }
 

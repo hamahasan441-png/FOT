@@ -29,6 +29,8 @@ data class ClaimDraft(
     val limitations: List<String> = emptyList(),
     /** Context range the evidence covers (V5 R06); null = not recorded, so applicability treats it as out of distribution. */
     val evidenceContext: ClaimEvidenceContext? = null,
+    /** What the claim is about; null = derived from [category]. */
+    val subject: KnowledgeSubject? = null,
 )
 
 data class LedgerQuery(
@@ -75,7 +77,7 @@ class KnowledgeLedger(private val store: ResearchMemoryStore, private val nowMs:
             id = id, runId = claim.runId, category = claim.category, statement = claim.statement, evidenceRefs = evidenceIds,
             limitations = claim.limitations, uncertaintyNote = "", recordedAtMs = at, symbol = claim.symbol, timeframe = claim.timeframe,
             regime = claim.regime, strategyVersion = claim.strategyVersion, datasetIds = claim.datasetIds, licenceCap = cap,
-            ledgerNote = capNote(claim), evidenceContext = claim.evidenceContext,
+            ledgerNote = capNote(claim), evidenceContext = claim.evidenceContext, subject = claim.subject,
         )
         val entry = appendTransition(base, null, tier, evidenceIds, actor, at, "Recorded at ${tier.displayName}.")
         return if (store.insertLedgerEntry(entry)) LedgerResult.Accepted(entry) else LedgerResult.Rejected("PERSIST_FAILED", "Claim could not be stored.")

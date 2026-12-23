@@ -1,9 +1,5 @@
 package com.fot.core.charts
 
-import com.fot.core.model.Candle
-import com.fot.core.model.InstrumentId
-import com.fot.core.model.Timeframe
-
 /**
  * Renderer-neutral chart contracts (P1 D06, D13-05 UNDECIDED).
  * Nothing in this module imports a chart library. Candidate renderers live only in the spike module.
@@ -14,25 +10,6 @@ enum class ChartCapabilityState(val label: String) {
     BLOCKED_BY_DECISION("Blocked by open decision"),
     UNAVAILABLE("Unavailable"),
 }
-
-data class ChartSeries(
-    val instrumentId: InstrumentId,
-    val timeframe: Timeframe,
-    val candles: List<Candle>,
-    val sourceLabel: String,
-    val asOfEpochMs: Long,
-    val isSynthetic: Boolean = true,
-)
-
-enum class OverlayKind { ENTRY, STOP_LOSS, TAKE_PROFIT, SIGNAL, SESSION }
-
-/** Renderer-neutral price overlay. Persist this, not renderer objects. */
-data class ChartOverlay(
-    val id: String,
-    val label: String,
-    val price: Double,
-    val kind: OverlayKind,
-)
 
 data class ChartDrawing(
     val id: String,

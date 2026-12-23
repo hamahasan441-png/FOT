@@ -12,22 +12,18 @@ import org.junit.Test
 class FotDestinationsTest {
     private val all = FotDestinations.all
 
-    @Test fun catalog_has_the_30_target_workspaces_in_05_order_with_groups() {
-        assertEquals(30, all.size)
-        assertEquals((1..30).toList(), all.map { it.number })
+    /** Phase 11: exactly four main screens and one Settings panel. The old main dashboard (number 1) has no screen of its own. */
+    @Test fun the_catalog_has_four_screens_and_the_settings_panel() {
+        assertEquals((2..31).toList(), all.map { it.number }.sorted())
         val expectedGroups = mapOf(
-            DestinationGroup.HOME to listOf(1),
-            DestinationGroup.TRADE to (2..9).toList(),
-            DestinationGroup.INTELLIGENCE to listOf(10, 11, 23),
-            DestinationGroup.RESEARCH to listOf(12, 13, 14, 15, 16, 24, 25),
-            DestinationGroup.STRATEGY to listOf(17, 18, 19),
-            DestinationGroup.PORTFOLIO_RISK to listOf(20, 21, 22),
-            DestinationGroup.SYSTEM to (26..30).toList(),
+            DestinationGroup.CHART to setOf(2, 3, 4, 5, 6, 7, 8, 9, 23),
+            DestinationGroup.MASTER_AI to setOf(10, 11, 22),
+            DestinationGroup.RESEARCH to setOf(12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 26),
+            DestinationGroup.MEMORY to setOf(24, 25, 31),
+            DestinationGroup.SETTINGS to setOf(27, 28, 29, 30),
         )
-        assertEquals(expectedGroups, all.groupBy({ it.group }, { it.number }))
-        assertEquals("Historical Intelligence Center", all[12].title)
-        assertEquals(DestinationStatus.PLANNED, all[12].status)
-        assertEquals("only the genuine gap is PLANNED", listOf(13), all.filter { it.status == DestinationStatus.PLANNED }.map { it.number })
+        assertEquals(expectedGroups, all.groupBy({ it.group }, { it.number }).mapValues { it.value.toSet() })
+        assertEquals("what does not exist is PLANNED", setOf(13, 21, 30), all.filter { it.status == DestinationStatus.PLANNED }.map { it.number }.toSet())
     }
 
     @Test fun ids_routes_legacy_ids_and_surfaces_are_unique() {
@@ -68,23 +64,23 @@ class FotDestinationsTest {
         assertEquals(mapOf("signalId" to "SIG-EURUSD-001"), r.params)
         assertTrue(r.legacy)
         val p = FotDestinations.resolveRoute("virtual/positions/POS-1") as RouteResolution.Resolved
-        assertEquals("portfolio-intelligence", p.destination.id)
-        assertFalse("its own route", p.legacy)
+        assertEquals("paper-trading-terminal", p.destination.id)
+        assertTrue(p.legacy)
         val template = FotDestinations.resolveRoute("strategies/{strategyId}") as RouteResolution.Resolved
         assertEquals("strategy-comparison", template.destination.id)
         assertTrue(template.params.isEmpty())
     }
 
-    @Test fun unknown_routes_and_bad_params_fall_back_home_with_a_notice() {
+    @Test fun unknown_routes_and_bad_params_open_the_chart_with_a_notice() {
         for (bad in listOf("nowhere", "", "   ", "signals/../../etc", "signals/<script>", "signals/" + "x".repeat(65), "virtual/unknown/1", "/")) {
             val res = FotDestinations.resolveRoute(bad)
             assertTrue("$bad -> $res", res is RouteResolution.Fallback)
             res as RouteResolution.Fallback
             assertEquals(FotDestinations.HOME, res.destination)
-            assertTrue(res.notice.endsWith("opened Home."))
+            assertTrue(res.notice.endsWith("opened the chart."))
         }
         assertTrue(FotDestinations.resolveRoute(null) is RouteResolution.Fallback)
-        assertEquals(RouteResolution.Hub("more"), FotDestinations.resolveRoute("more"))
+        assertTrue("the More hub is gone", FotDestinations.resolveRoute("more") is RouteResolution.Fallback)
     }
 
     @Test fun deep_links_resolve_through_the_same_table() {
@@ -112,5 +108,38 @@ class FotDestinationsTest {
     @Test fun resolution_is_stateless_so_restored_back_stacks_resolve_identically() {
         val routes = FotDestinations.knownRoutes.toList()
         assertEquals(routes.map(FotDestinations::resolveRoute), routes.map(FotDestinations::resolveRoute))
+    }
+
+    @Test fun every_old_route_has_a_screen_of_today() {
+        val expected = mapOf(
+            "dashboard" to "terminal", "workspace" to "terminal", "chart" to "terminal", "market-watch" to "terminal",
+            "replay" to "terminal/replay", "institutional-terminal" to "terminal/focus", "terminal/footprint" to "terminal/footprint",
+            "quant-os" to "master-ai/ai_intelligence", "intelligence" to "master-ai/ai_intelligence", "signals" to "master-ai/ai_intelligence",
+            "signals/SIG-1" to "master-ai/ai_intelligence", "risk" to "master-ai/risk",
+            "research" to "research/discovery", "backtesting" to "research/backtest_lab", "strategies" to "research/strategy_lab",
+            "strategies/STRAT-1" to "research/strategy_lab", "virtual" to "research/paper_trading", "virtual/orders/O-1" to "research/paper_trading",
+            "virtual/history" to "research/paper_trading", "data-providers" to "research/research_data",
+            "learning" to "memory/history_reports", "performance" to "memory/history_reports",
+            "settings" to "settings", "ai-providers" to "settings", "brokers" to "settings", "backup-audit" to "settings", "alerts" to "settings",
+            "strategy-builder" to "strategy-builder", "chart-templates" to "chart-templates",
+            // The sections of the earlier Quant OS screen keep their section.
+            "quant-os/live_chart" to "terminal", "quant-os/settings" to "settings", "quant-os/learning_center" to "memory/learning_center",
+            "quant-os/template_studio" to "research/template_studio", "quant-os/backtest_lab" to "research/backtest_lab",
+        )
+        expected.forEach { (old, now) -> assertEquals(old, now, FotDestinations.currentRoute(old)) }
+        assertNull(FotDestinations.currentRoute("more"))
+        assertNull(FotDestinations.currentRoute(null))
+        FotDestinations.knownRoutes.filter { '{' !in it }.forEach { route ->
+            val now = FotDestinations.currentRoute(route)
+            assertNotNull(route, now)
+            assertEquals("$route -> $now stays where it is", now, FotDestinations.currentRoute(now))
+        }
+    }
+
+    @Test fun a_section_opens_only_on_its_own_screen() {
+        assertEquals("backtesting-lab", (FotDestinations.resolveRoute("research/backtest_lab") as RouteResolution.Resolved).destination.id)
+        for (bad in listOf("research/knowledge", "memory/backtest_lab", "master-ai/settings", "research/nope", "research/../x", "memory/<b>")) {
+            assertTrue(bad, FotDestinations.resolveRoute(bad) is RouteResolution.Fallback)
+        }
     }
 }

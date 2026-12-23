@@ -53,9 +53,11 @@ import com.fot.core.autonomous.template.TemplateRecommendationReport
 import com.fot.core.indicators.IndicatorInput
 import com.fot.core.indicators.IndicatorRegistry
 import com.fot.core.marketdata.SeriesSnapshot
+import com.fot.core.marketdata.VolumeSemantics
 import com.fot.core.model.Timeframe
 import com.fot.core.strategy.model.StrategyDefinition
 import kotlinx.serialization.Serializable
+import java.util.Locale
 
 @Serializable
 data class CommandCenterSnapshot(
@@ -125,7 +127,7 @@ class AutonomousOrchestrator(
         feedId = snapshot.feedIdentity.feedId,
         feedLabel = "${snapshot.feedIdentity.displayName} (${snapshot.sourceLabel})",
         isSynthetic = snapshot.isSynthetic,
-        volumeSemantics = snapshot.volumeSemantics.label + " - not exchange volume",
+        volumeSemantics = snapshot.volumeSemantics.label + if (snapshot.volumeSemantics == VolumeSemantics.CENTRALIZED_EXCHANGE) "" else " - not exchange volume",
         dataWarnings = buildList {
             if (snapshot.isSynthetic) add("Synthetic demo fixture data. Never labelled LIVE; no live market-data provider is configured.")
             snapshot.quality?.issues?.let { addAll(it.take(6)) }
@@ -147,11 +149,11 @@ class AutonomousOrchestrator(
                 feedCapabilities = FeedCapabilities(
                     feedId = series.feedId,
                     feedLabel = series.feedLabel,
-                    genuineVolume = false,
+                    genuineVolume = !series.isSynthetic && series.volumeAvailable && series.volumeSemantics == VolumeSemantics.CENTRALIZED_EXCHANGE.label,
                     bidAsk = false,
                     tickData = false,
                     orderBook = false,
-                    providerNote = if (series.isSynthetic) "Synthetic OHLCV fixture. No live, broker, tick or order-book provider is configured." else "Caller-supplied historical OHLCV. No live provider configured.",
+                    providerNote = if (series.isSynthetic) "Synthetic OHLCV fixture. No live, broker, tick or order-book provider is configured." else "Finished OHLCV bars from ${series.feedLabel}. No tick, quote or order-book data.",
                 ),
                 feedStatus = if (series.isSynthetic) FeedStatus.SYNTHETIC else FeedStatus.HISTORICAL,
                 higherTimeframes = higherTimeframes,
@@ -178,7 +180,7 @@ class AutonomousOrchestrator(
         hypothesis: Hypothesis,
         series: MarketSeries,
         initialEquity: Double = 100_000.0,
-        costs: ExecutionCosts = ExecutionCosts(spreadTicks = 1.0, tickSize = 0.0001, slippagePct = 0.01),
+        costs: ExecutionCosts = DEMO_COSTS,
         wfoConfig: WalkForwardConfig = defaultWfoConfig(),
         seriesByTimeframe: Map<Timeframe, MarketSeries> = emptyMap(),
         nowMs: Long = 0L,
@@ -248,7 +250,7 @@ class AutonomousOrchestrator(
         templateVersion: String = "v1",
         maxExperiments: Int = 1,
         initialEquity: Double = 100_000.0,
-        costs: ExecutionCosts = ExecutionCosts(spreadTicks = 1.0, tickSize = 0.0001, slippagePct = 0.01),
+        costs: ExecutionCosts = DEMO_COSTS,
         wfoConfig: WalkForwardConfig = defaultWfoConfig(),
         nowMs: Long = 0L,
     ): LearningCycleOutcome {
@@ -454,12 +456,13 @@ class AutonomousOrchestrator(
         templateId: String = "builtin.quant_flow",
         templateVersion: String = "v1",
         initialEquity: Double = 100_000.0,
-        costs: ExecutionCosts = ExecutionCosts(spreadTicks = 1.0, tickSize = 0.0001, slippagePct = 0.01),
+        costs: ExecutionCosts = DEMO_COSTS,
         positionManagement: PositionManagement = PositionManagement(),
         riskPolicy: PaperRiskPolicy = PaperRiskPolicy(),
         startIndex: Int = 0,
         restored: PaperEngineSnapshot? = null,
         onSnapshot: ((PaperEngineSnapshot) -> Boolean)? = null,
+        openEnded: Boolean = false,
     ): PaperTradingEngine = PaperTradingEngine(
         strategy = strategy,
         candles = series.candles,
@@ -477,6 +480,7 @@ class AutonomousOrchestrator(
         dataIsSynthetic = series.isSynthetic,
         restored = restored,
         onSnapshot = onSnapshot,
+        openEnded = openEnded,
     )
 
     fun recordPaperSummary(summary: PaperSessionSummary?) {
@@ -521,9 +525,9 @@ class AutonomousOrchestrator(
             defaultTemplateId = templateOs.repository.defaultTemplateId,
             aiRoleOutputs = latestRoleOutputs.map { "${it.role.title}: ${it.status}${it.errorCode?.let { c -> " ($c)" } ?: ""} - ${it.summary.take(120)}" },
             systemStatus = mapOf(
-                "External AI provider" to aiEngine.externalProviderStatus,
+                "AI model in the deterministic roles" to aiEngine.externalProviderStatus,
                 "Deterministic AI roles" to "${AiRole.entries.size} bounded roles (${aiEngine.engineStatus})",
-                "Live market data" to "NOT CONFIGURED",
+                "Live market data" to "NOT CONFIGURED for the research cycle, which works on the bars it is given",
                 "Order flow / macro data" to "NOT CONFIGURED",
                 "Brokerage / real-money execution" to "DISABLED BY DESIGN - simulated paper only",
                 "D13 decisions" to "All 20 decisions remain UNDECIDED",
@@ -534,7 +538,7 @@ class AutonomousOrchestrator(
             ),
             latestCycleOutcome = latestCycleOutcome?.let { "${it.cycleId}: ${it.outcome} - ${it.outcomeReason.take(200)}" },
             limitations = (warnings + listOf(
-                "Synthetic research only. No live market data, external AI provider, brokerage order routing or real-money trading exists.",
+                "Research and simulated trading only. No brokerage order routing or real-money trading exists.",
                 "A strategy is never promoted automatically; awaiting-human-approval versions stay PAPER_FORWARD_TESTED until a human records approval and promotion confirmation.",
                 "ICT/SMC observations are rule-based subjective interpretations, not market facts.",
             )).distinct(),
@@ -542,6 +546,9 @@ class AutonomousOrchestrator(
     }
 
     companion object {
+        /** Cost assumption of the built-in demo instruments. */
+        val DEMO_COSTS = ExecutionCosts(spreadTicks = 1.0, tickSize = 0.0001, slippagePct = 0.01)
+
         fun defaultWfoConfig(): WalkForwardConfig = WalkForwardConfig(
             inSampleBars = 120,
             testBars = 40,
@@ -555,6 +562,6 @@ class AutonomousOrchestrator(
         )
 
         private fun fmt(v: Double?, decimals: Int = 4): String =
-            v?.let { if (it.isNaN() || it.isInfinite()) "n/a" else "%.${decimals}f".format(it) } ?: "n/a"
+            v?.let { if (it.isNaN() || it.isInfinite()) "n/a" else "%.${decimals}f".format(Locale.ROOT, it) } ?: "n/a"
     }
 }

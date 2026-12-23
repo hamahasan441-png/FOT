@@ -1,0 +1,173 @@
+package com.fot.core.p23.qx
+
+import com.fot.core.autonomous.execution.DatasetSource
+import com.fot.core.autonomous.execution.DatasetSourceResolver
+import com.fot.core.autonomous.execution.ExecutionCosts
+import com.fot.core.autonomous.research.ImmutableExperimentStore
+import com.fot.core.autonomous.stats.TrialRegistry
+import com.fot.core.model.AssetClass
+import com.fot.core.model.Timeframe
+import com.fot.core.p23.agent.ResearchMemoryStore
+import com.fot.core.p23.marketdata.catalog.CatalogSeriesProvider
+import com.fot.core.p23.marketdata.catalog.CsvDatasetImporter
+import com.fot.core.p23.marketdata.catalog.CsvImportRequest
+import com.fot.core.p23.marketdata.catalog.DatasetLicence
+import com.fot.core.p23.marketdata.catalog.DatasetVolumeSemantics
+import com.fot.core.p23.marketdata.catalog.FileDatasetCatalog
+import com.fot.core.p23.marketdata.catalog.ImportResult
+import com.fot.core.p23.marketdata.catalog.InstrumentType
+import com.fot.core.p23.v4.OptimizationCancellation
+import com.fot.core.p23.v4.protocol.ProtocolRunOptions
+import com.fot.core.p23.v4.protocol.ProtocolRunStatus
+import com.fot.core.p23.v4.protocol.ProtocolRunStore
+import com.fot.core.p23.v4.protocol.ResearchDossier
+import com.fot.core.p23.v4.protocol.ResearchProtocol
+import kotlinx.serialization.json.Json
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.util.Random
+
+/** Design 2 of the protocol: a fixed candidate can be accepted, and prices without an effect are not. */
+class QxValidationDesignTest {
+    @get:Rule val tmp = TemporaryFolder()
+    private val step = 300_000L
+    private val start = 1_600_000_000_000L - 1_600_000_000_000L % step
+
+    /** Test prices that return to 1000 by the share [pull] of the distance, twelve moves in a bar. */
+    private inner class Lab(val bars: Int, pull: Double, seed: Long) {
+        val catalog = FileDatasetCatalog(tmp.newFolder())
+        val id: String
+        val bridge = QxResearchBridge(DatasetSourceResolver(CatalogSeriesProvider(catalog)))
+
+        init {
+            val random = Random(seed)
+            var price = 1_000.0
+            val text = StringBuilder("timestamp,open,high,low,close,volume\n")
+            for (i in 0 until bars) {
+                val open = price
+                var high = price
+                var low = price
+                repeat(12) { price += 0.5 * random.nextGaussian() - pull * (price - 1_000.0); high = maxOf(high, price); low = minOf(low, price) }
+                text.append("${start + i * step},$open,$high,$low,$price,100\n")
+            }
+            val request = CsvImportRequest(instrument = "COIN", assetClass = AssetClass.CRYPTO, venue = "T", source = "test", licence = DatasetLicence.PUBLIC_TERMS,
+                timeframe = Timeframe.M5, volumeSemantics = DatasetVolumeSemantics.EXCHANGE, isSynthetic = false, instrumentType = InstrumentType.SPOT)
+            id = (CsvDatasetImporter(catalog).import(text.toString().byteInputStream(), request) as ImportResult.Success).manifest.datasetId
+        }
+
+        val prepared get() = ready(bridge, request(id, bars))
+        fun protocol() = ResearchProtocol(ImmutableExperimentStore(null), ResearchMemoryStore(null) { start }, ProtocolRunStore(), catalog)
+    }
+
+    private fun request(id: String, bars: Int, design: Int = 2) = QxResearchRequest(DatasetSource.Catalog(id, start, start + (bars - 1) * step), QxResearchIdea.ATR_STOP_COMPARISON,
+        AssetClass.CRYPTO, ExecutionCosts(spreadTicks = 1.0, tickSize = 0.01, slippagePct = 0.002), start + bars * step, start + bars * step, design = design,
+        aiDraft = QxAiDraft(id, "COIN", Timeframe.M5, "test/model", "audit", QxStrategyRecipe(QxRecipeFamily.LEVEL_BOUNCE, 20, 50, 14, 50, atrMultiple = 1.5, targetR = 2.0,
+            hypothesis = "A support that holds is followed by a rise of the price.", alternative = "The rise is chance and the costs are larger.")))
+
+    private fun ready(b: QxResearchBridge, r: QxResearchRequest) = b.prepare(r).let { it as? QxResearchPreparation.Ready ?: throw AssertionError("$it") }
+    private fun ResearchDossier.result() = steps.first { it.step == 12 }.reason
+    private fun ResearchDossier.outcome(name: String) = verdicts.last { it.name == name }.outcome
+
+    @Test fun aStrongEffectPassesEveryGate() {
+        val lab = Lab(60_000, pull = 0.003, seed = 1)
+        val d = lab.bridge.run(lab.prepared, lab.protocol())
+        assertEquals(ProtocolRunStatus.COMPLETE, d.status)
+        assertTrue(d.verdicts.joinToString("\n") { "${it.name} ${it.outcome} ${it.reason}" }, d.result().contains("(ACCEPTED)"))
+        assertEquals(47, d.verdicts.last { it.name == "CANDIDATE_BASELINE_COMPARISON" }.sampleSize)
+        assertTrue(d.simulatedOnly && d.noPromotion)
+        assertTrue("not a claim about synthetic data", d.verdicts.none { it.reason.contains("synthetic", ignoreCase = true) })
+    }
+
+    @Test fun pricesWithoutMemoryAreRejected() {
+        for (seed in 1L..5L) {
+            val lab = Lab(12_000, pull = 0.0, seed = seed)
+            val d = lab.bridge.run(lab.prepared, lab.protocol())
+            assertTrue(d.result(), !d.result().contains("(ACCEPTED)"))
+            assertNotEquals("PASS", d.outcome("DEFLATED_SHARPE"))
+        }
+    }
+
+    @Test fun anInterruptedRunGivesTheSameResultLater() {
+        val lab = Lab(6_000, pull = 0.003, seed = 2)
+        val b = lab.bridge
+        val prepared = lab.prepared
+        val p = lab.protocol()
+        assertEquals(ProtocolRunStatus.INCOMPLETE, b.run(prepared, p, ProtocolRunOptions(haltAfterStep = 9)).status)
+        val stopped = OptimizationCancellation().also { it.cancel() }
+        assertEquals(ProtocolRunStatus.INCOMPLETE, b.run(prepared, p, ProtocolRunOptions(cancellation = stopped)).status)
+        val resumed = b.run(prepared, p)
+        assertEquals(ProtocolRunStatus.COMPLETE, resumed.status)
+        assertEquals(b.run(prepared, lab.protocol()).steps.map { it.recordHash }, resumed.steps.map { it.recordHash })
+    }
+
+    @Test fun aLaterSearchDoesNotChangeTheRecordOfATestedPlan() {
+        val lab = Lab(6_000, pull = 0.003, seed = 2)
+        val trials = TrialRegistry(java.io.File(tmp.root, "trials.jsonl")) { start }
+        val p = ResearchProtocol(ImmutableExperimentStore(null), ResearchMemoryStore(null) { start }, ProtocolRunStore(), lab.catalog, trials = trials)
+        val first = lab.bridge.run(lab.prepared, p)
+        val spec = lab.prepared.spec
+        val before = trials.count(spec.strategy.id, spec.hypothesis.id).trials
+        assertEquals(before + 2, trials.recordAll(spec.strategy.id, spec.hypothesis.id, listOf("x", "y")).trials)
+        val again = lab.bridge.run(lab.prepared, p)
+        assertEquals(again.stopReasons.joinToString(), ProtocolRunStatus.COMPLETE, again.status)
+        assertEquals(first.steps.map { it.recordHash }, again.steps.map { it.recordHash })
+    }
+
+    /**
+     * When this fails, the code gives a plan that a phone already tested another record. If that is wanted, raise
+     * [ResearchProtocol.ENGINE] and write the new value here. Otherwise the repeated plan is refused as changed.
+     */
+    @Test fun anotherRecordForTheSamePlanNeedsANewEngineNumber() {
+        val lab = Lab(12_000, pull = 0.003, seed = 1)
+        val d = lab.bridge.run(lab.prepared, lab.protocol())
+        assertEquals("3:7a719a3de3d27500", "${ResearchProtocol.ENGINE}:" + com.fot.core.p23.common.Hashing.sha256(d.steps.joinToString { it.recordHash }).take(16))
+    }
+
+    @Test fun aReplayShowsTheTradesOfTheStoredTest() {
+        val lab = Lab(12_000, pull = 0.003, seed = 1)
+        val prepared = lab.prepared
+        val experiments = ImmutableExperimentStore(null)
+        val dossier = lab.bridge.run(prepared, ResearchProtocol(experiments, ResearchMemoryStore(null) { start }, ProtocolRunStore(), lab.catalog))
+        assertEquals(ProtocolRunStatus.COMPLETE, dossier.status)
+        val stored = ResearchProtocol.experiment(experiments, prepared.spec.hash())
+        fun replay(with: com.fot.core.autonomous.research.ExperimentRecord?) = (lab.bridge.replay(prepared, with) as QxReplayResult.Ready).replay
+        val r = replay(stored)
+        assertEquals(true, r.sameAsStored)
+        assertEquals(stored!!.metrics.getValue("oos.trades").toInt(), r.windows.filter { it.counted }.sumOf { it.trades.size })
+        assertEquals("a stored test with other trades is not hidden", false, replay(stored.copy(metrics = stored.metrics + ("oos.trades" to 1.0))).sameAsStored)
+        assertEquals(null, replay(null).sameAsStored)
+
+        assertTrue("$r", r.trades > 30 && r.windows.size > 30)
+        r.windows.zipWithNext().forEach { (a, b) -> assertEquals("no bar is left out or used twice", a.toMs + step, b.fromMs) }
+        r.windows.forEach { w ->
+            assertTrue(w.trainFromMs < w.fromMs && w.toMs < prepared.reservedFromMs)
+            assertTrue(w.trades.all { it.entryTimeMs >= w.fromMs && it.exitTimeMs <= w.toMs })
+            assertEquals("the shown trades are the shown return", w.returnPct, w.trades.sumOf { it.netPnl } / 100_000.0 * 100, 1e-6)
+        }
+        assertEquals(listOf("Exit: close below Support and resistance levels support", "Target", "Exit after 60 bars").size, r.parts!!.size)
+        assertEquals(r.parts, replay(null).parts)
+        assertTrue(r.rule.joinToString(), r.rule.any { it.first == "Stop" && it.second == "1.5 x ATR(14)" })
+        assertTrue(lab.bridge.replay(prepared, null) { true } is QxReplayResult.Unavailable)
+    }
+
+    @Test fun savedPlansKeepTheirDesign() {
+        val lab = Lab(900, 0.0, 1)
+        val b = lab.bridge
+        fun request(design: Int) = request(lab.id, lab.bars, design)
+        val old = Json.decodeFromString(QxResearchRequest.serializer(), Json { encodeDefaults = false }.encodeToString(QxResearchRequest.serializer(), request(1)))
+        assertEquals(1, old.design)
+        val first = ready(b, old).spec
+        assertEquals(300 to null, first.splitPlan.inSampleBars to first.maxHoldingBars)
+        assertTrue(first.stabilityGrid.isEmpty())
+        val second = ready(b, request(2)).spec
+        assertEquals(QxResearchBridge.DEFAULT_HOLDING_BARS, second.maxHoldingBars)
+        assertEquals(9, second.stabilityGrid.size)
+        assertNotEquals(first.hash(), second.hash())
+        assertNotEquals(second.hash(), second.copy(stabilityGrid = emptyList()).hash())
+        assertTrue(b.prepare(request(3)) is QxResearchPreparation.Blocked)
+    }
+}

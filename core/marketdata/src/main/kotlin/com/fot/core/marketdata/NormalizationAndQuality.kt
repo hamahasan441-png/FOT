@@ -255,6 +255,7 @@ class FreshnessEvaluator(
         DataSourceKind.SYNTHETIC_DEMO -> "Synthetic fixture freshness (not live market data)"
         DataSourceKind.NOT_CONFIGURED -> "Unavailable — live market data is NOT CONFIGURED"
         DataSourceKind.DELAYED_LICENSED -> "${freshness.label} licensed delayed feed"
+        DataSourceKind.IMPORTED_FILE -> "History, not updated"
         DataSourceKind.LIVE_LICENSED -> if (identity.isSynthetic) "Synthetic fixture freshness (not live market data)" else "${freshness.label} licensed feed"
     }
 }

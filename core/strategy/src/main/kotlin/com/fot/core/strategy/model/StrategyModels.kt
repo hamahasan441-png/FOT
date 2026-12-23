@@ -1,5 +1,6 @@
 package com.fot.core.strategy.model
 
+import com.fot.core.indicators.factor.FactorField
 import com.fot.core.model.AssetClass
 import com.fot.core.model.Timeframe
 import com.fot.core.strategy.dsl.RuleExpr
@@ -45,6 +46,23 @@ enum class MarketDataNeed {
     TICK,
     ORDER_BOOK,
     BENCHMARK_SERIES,
+    TRADED_VALUE,
+    BUY_VOLUME;
+
+    private val field: FactorField? get() = when (this) {
+        VOLUME -> FactorField.VOLUME
+        TRADED_VALUE -> FactorField.VWAP
+        BUY_VOLUME -> FactorField.BOUGHT
+        else -> null
+    }
+
+    companion object {
+        /** What a strategy must declare when its formulas read [fields]. */
+        fun of(fields: Set<FactorField>): Set<MarketDataNeed> = entries.filterTo(LinkedHashSet()) { need -> need.field?.let { it in fields } == true }
+
+        /** What a formula must be able to read when a strategy declares [needs]. */
+        fun fields(needs: Set<MarketDataNeed>): Set<FactorField> = needs.mapNotNullTo(LinkedHashSet()) { it.field }
+    }
 }
 
 @Serializable

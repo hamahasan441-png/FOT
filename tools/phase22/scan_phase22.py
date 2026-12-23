@@ -210,8 +210,9 @@ def check_honesty_and_safety() -> None:
         problems.append("continuous learning pipeline must never call promoteApprovedVersion")
     if "autoPromoted = true" in pipeline or "autoPromoted=true" in pipeline:
         problems.append("pipeline must never auto-promote")
-    if "SYNTHETIC DEMO" not in ui or "NOT CONFIGURED" not in ui:
-        problems.append("Quant OS UI must show synthetic demo and NOT CONFIGURED labels")
+    # Phase 11: the shell shows the one provenance badge on every screen (scan_shell.py), so the sections carry no second one.
+    if "No order can reach a broker" not in ui or "NOT CONFIGURED" not in ui:
+        problems.append("the sections must say that no order reaches a broker and which provider is NOT CONFIGURED")
     if re.search(r'"LIVE"', ui):
         problems.append("Quant OS UI must not contain a hardcoded LIVE label")
     if "terminal_open_quant_os" not in (ROOT / "feature/workspace/src/main/java/com/fot/feature/workspace/terminal/ChartTerminalScreen.kt").read_text():

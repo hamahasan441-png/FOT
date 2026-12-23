@@ -23,7 +23,19 @@ class FactorPanel(val instruments: List<String>, val size: Int, private val colu
         requireNotNull(columns[field]) { "The data has no ${field.text}." }.toTypedArray()
 
     companion object {
-        /** [tradedVolume] states that the volume column is volume traded on an exchange. */
+        /** What a formula can read from [bars]. [tradedVolume] states that their volume was traded on an exchange. */
+        fun fields(bars: List<Candle>, tradedVolume: Boolean): Set<FactorField> = buildSet {
+            add(FactorField.OPEN); add(FactorField.HIGH); add(FactorField.LOW); add(FactorField.CLOSE)
+            if (!tradedVolume) return@buildSet
+            add(FactorField.VOLUME)
+            if (enough(bars.count { it.tradedValue != null }.toLong(), bars.size.toLong())) add(FactorField.VWAP)
+            if (enough(bars.count { it.boughtVolume != null }.toLong(), bars.size.toLong())) add(FactorField.BOUGHT)
+        }
+
+        /** A value that more than one bar in twenty lacks would shrink every study to the bars that have it. */
+        fun enough(having: Long, all: Long): Boolean = having > 0 && having * 20 >= all * 19
+
+        /** Has the columns of [fields]. */
         fun of(instrument: String, bars: List<Candle>, tradedVolume: Boolean): FactorPanel =
             FactorPanel(listOf(instrument), bars.size, buildMap {
                 fun put(field: FactorField, read: (Candle) -> Double) =
@@ -32,7 +44,10 @@ class FactorPanel(val instruments: List<String>, val size: Int, private val colu
                 put(FactorField.HIGH) { it.high }
                 put(FactorField.LOW) { it.low }
                 put(FactorField.CLOSE) { it.close }
-                if (tradedVolume) put(FactorField.VOLUME) { if (it.volume >= 0) it.volume else Double.NaN }
+                val given = fields(bars, tradedVolume)
+                if (FactorField.VOLUME in given) put(FactorField.VOLUME) { if (it.volume >= 0) it.volume else Double.NaN }
+                if (FactorField.VWAP in given) put(FactorField.VWAP) { c -> c.tradedValue?.takeIf { c.volume > 0 }?.let { it / c.volume } ?: Double.NaN }
+                if (FactorField.BOUGHT in given) put(FactorField.BOUGHT) { it.boughtVolume ?: Double.NaN }
             })
     }
 }

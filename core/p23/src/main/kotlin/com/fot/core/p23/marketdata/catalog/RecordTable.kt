@@ -46,6 +46,14 @@ class RecordTable(initialCapacity: Int = 1024) {
         size++
     }
 
+    /** Takes the newest row out again. */
+    fun removeLast() {
+        size--
+        for (c in cols) if (c != null) c[size] = Double.NaN
+        side?.let { it[size] = 0 }
+        avail?.let { it[size] = NO_AVAILABILITY }
+    }
+
     private fun put(column: Int, value: Double?) {
         if (value == null) return
         (cols[column] ?: DoubleArray(t.size) { Double.NaN }.also { cols[column] = it })[size] = value
@@ -127,7 +135,8 @@ class RecordTable(initialCapacity: Int = 1024) {
             val o = raw(i, OPEN)
             if (o.isNaN()) continue
             val v = raw(i, VOLUME)
-            out.add(Candle(t[i], o, raw(i, HIGH), raw(i, LOW), raw(i, CLOSE), if (v.isNaN()) com.fot.core.p23.marketdata.CandleProjection.VOLUME_ABSENT_PLACEHOLDER else v))
+            out.add(Candle(t[i], o, raw(i, HIGH), raw(i, LOW), raw(i, CLOSE), if (v.isNaN()) com.fot.core.p23.marketdata.CandleProjection.VOLUME_ABSENT_PLACEHOLDER else v,
+                value(i, TURNOVER), value(i, TAKER_BUY_VOLUME)))
         }
         return out
     }

@@ -42,10 +42,7 @@ class QxSnapshotStudy private constructor(val review: QxMasterReview, val bars: 
         return when {
             bars.isEmpty() -> "A reviewed closed-bar snapshot is required."
             FactorNeed.PANEL in factor.needs -> "Compares several instruments. Use the comparison across imported datasets below."
-            FactorNeed.VWAP in factor.needs -> "Requires the traded value of every bar. Use the comparison across imported datasets below."
-            FactorNeed.TRADED_VOLUME in factor.needs && !hasExchangeVolume ->
-                "Requires a historical catalog dataset declared to have exchange-reported volume."
-            else -> null
+            else -> factor.expression.missing(panel.fields)?.let { "Requires a historical catalog dataset with $it." }
         }
     }
 

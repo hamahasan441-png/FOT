@@ -131,7 +131,8 @@ class QxDiscoveryLoop(
     }
 
     private val allowedChecks = setOf("LOOK_AHEAD", "PBO", "DEFLATED_SHARPE", "PURGE_EMBARGO",
-        "WALK_FORWARD", "WFO_CONSISTENCY", "BLOCK_BOOTSTRAP", "PARAMETER_STABILITY", "COST_STRESS")
+        "WALK_FORWARD", "WFO_CONSISTENCY", "BLOCK_BOOTSTRAP", "PARAMETER_STABILITY", "COST_STRESS",
+        "CANDIDATE_BASELINE_COMPARISON", "RANDOM_ENTRY")
 
     private data class Prior(val batchId: String, val attempt: QxBatchAttempt)
 

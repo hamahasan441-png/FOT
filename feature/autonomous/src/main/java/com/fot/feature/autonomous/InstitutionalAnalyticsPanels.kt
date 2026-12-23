@@ -52,12 +52,17 @@ import com.fot.core.p23.quant.AbsorptionEvent
 import com.fot.core.p23.quant.AggressorSide
 import com.fot.core.p23.quant.DomAnalytics
 import com.fot.core.p23.quant.FlowHypothesisStatus
+import com.fot.core.p23.quant.FootprintLevel
 import com.fot.core.p23.quant.InstitutionalOverlayStyle
 import com.fot.core.p23.quant.InstitutionalWorkspace
+import com.fot.core.p23.quant.OrderFlowAnalytics
 import com.fot.core.p23.quant.QuantMarketType
 import com.fot.core.p23.quant.ReplayStepReport
 import com.fot.feature.workspace.terminal.FotChartLegend
 import java.util.Locale
+
+/** Panels that show more with single trades. */
+private val TRADE_PANELS = setOf(InstitutionalWorkspace.FOOTPRINT, InstitutionalWorkspace.ORDER_FLOW, InstitutionalWorkspace.VOLUME_PROFILE, InstitutionalWorkspace.BIG_TRADE, InstitutionalWorkspace.LIQUIDITY)
 
 @Composable
 internal fun AnalyticsPanel(
@@ -81,6 +86,10 @@ internal fun AnalyticsPanel(
             if (onClose != null) FotIconButton(Icons.Filled.MoreHoriz, "Collapse panel", onClose, modifier = Modifier.size(30.dp))
         }
         FotHairline()
+        // Outside the animated part, so a change between these panels does not stop the trades.
+        val trades = autonomousController?.trades?.takeIf { dualHvn || controller.workspace in TRADE_PANELS }
+        if (trades != null) TradeFlowStrip(trades)
+        val flow = trades?.flow
         val motion = T.motion
         AnimatedContent(
             targetState = controller.workspace to dualHvn,
@@ -100,13 +109,15 @@ internal fun AnalyticsPanel(
                         onPaneResize = controller::resizeFlowPane,
                     )
                 }
+                val seen = if (flow == null) step else step.with(flow)
+                if (flow != null && (dual || ws == InstitutionalWorkspace.VOLUME_PROFILE)) TradeProfilePanel(flow)
                 if (dual) DualHvnPanel(step) else when (ws) {
                     InstitutionalWorkspace.TRADING_FOCUS -> FocusPanel(controller, step)
-                    InstitutionalWorkspace.FOOTPRINT -> FootprintPanel(controller, step)
-                    InstitutionalWorkspace.ORDER_FLOW -> OrderFlowPanel(step)
+                    InstitutionalWorkspace.FOOTPRINT -> FootprintPanel(controller, seen)
+                    InstitutionalWorkspace.ORDER_FLOW -> OrderFlowPanel(seen)
                     InstitutionalWorkspace.VOLUME_PROFILE -> VolumeProfilePanel(step)
-                    InstitutionalWorkspace.BIG_TRADE -> BigTradePanel(step)
-                    InstitutionalWorkspace.LIQUIDITY -> LiquidityPanel(step)
+                    InstitutionalWorkspace.BIG_TRADE -> BigTradePanel(seen)
+                    InstitutionalWorkspace.LIQUIDITY -> LiquidityPanel(seen)
                     InstitutionalWorkspace.MASTER_TRADER -> MasterTraderPanel(controller, step, autonomousController)
                     InstitutionalWorkspace.STRATEGY_RESEARCH -> StrategyResearchPanel(controller, researchBusy, onRunResearch, onAblationStep)
                     InstitutionalWorkspace.REPLAY -> ReplayPanel(controller, step)
@@ -204,6 +215,12 @@ private fun trueFootprintReasonLabel(reason: String?): String = when (reason) {
     else -> "NOT A TRUE FOOTPRINT"
 }
 
+/** The rows around the most traded price, the highest price on top. */
+internal fun ladder(levels: List<FootprintLevel>, rows: Int = 24): List<FootprintLevel> {
+    val from = (levels.indexOfFirst { it.isPoc }.coerceAtLeast(0) - rows / 2).coerceIn(0, (levels.size - rows).coerceAtLeast(0))
+    return levels.drop(from).take(rows)
+}
+
 @Composable
 private fun FootprintPanel(controller: InstitutionalTerminalController, step: ReplayStepReport) {
     val fp = step.footprint
@@ -218,7 +235,8 @@ private fun FootprintPanel(controller: InstitutionalTerminalController, step: Re
             FotKeyValueRow("Duplicate / gap / unknown side", "${fp.duplicateCount} / ${fp.sequenceGapCount} / ${fp.unknownSideCount}")
             FotKeyValueRow("Imbalance ratio / method", "${fp.settings.imbalanceRatio} / ${EnumLabels.label(fp.settings.method)}")
             if (fp.approximationUsed) {
-                FotNotice("Displayed ladder is a VOLUME approximation from OHLCV bars, not Bid × Ask. Delta/CVD aggressor flow is UNAVAILABLE.", tone = T.colors.warning, testTag = "footprint_approx_notice")
+                FotNotice("Displayed ladder is a VOLUME approximation from OHLCV bars, not Bid × Ask. " +
+                    if (fp.barSidesStated) "Delta and CVD use the buy volume that the exchange states for every bar." else "Delta/CVD aggressor flow is UNAVAILABLE.", tone = T.colors.warning, testTag = "footprint_approx_notice")
             }
             if (fp.warnings.isNotEmpty()) FotNotice(fp.warnings.first(), tone = T.colors.warning)
         }
@@ -234,7 +252,7 @@ private fun FootprintPanel(controller: InstitutionalTerminalController, step: Re
             FotKeyValueRow("POC", fmtBd(bar.pocPrice, 2), valueColor = T.colors.accent)
             FotKeyValueRow("Trades / levels", "${bar.tradeCount} / ${bar.levels.size}")
             FotKeyValueRow("Imbalances / stacked", "${bar.imbalances.size} / ${bar.stackedImbalances.size}")
-            if (bar.approximation) FotText("Delta and imbalances disabled for OHLCV approximation.", color = T.colors.warning, style = T.type.numericDense)
+            if (bar.approximation) FotText(if (bar.sidesStated) "Imbalances need the volume at every price." else "Delta and imbalances disabled for OHLCV approximation.", color = T.colors.warning, style = T.type.numericDense)
         }
     }
     FotPanelSection("Compact footprint ladder") {
@@ -247,11 +265,11 @@ private fun FootprintPanel(controller: InstitutionalTerminalController, step: Re
                 FotText("ASK", color = T.chart.ask, style = T.type.numericDense, modifier = Modifier.weight(1f))
                 FotText("FLAGS", color = T.colors.textSecondary, style = T.type.numericDense, modifier = Modifier.width(42.dp))
             }
-            bar.levels.takeLast(12).reversed().forEach { lvl ->
+            ladder(bar.levels).forEach { lvl ->
                 Row(Modifier.fillMaxWidth().background(if (lvl.isPoc) T.colors.accentSubtle else Color.Transparent).padding(vertical = 1.5.dp)) {
-                    FotText(if (bar.approximation) "—" else fmtBd(lvl.bidVolume, 1), color = if (bar.approximation) T.colors.textMuted else T.chart.bid, style = T.type.numericDense, modifier = Modifier.weight(1f))
+                    FotText(if (bar.approximation) "—" else fmtSize(lvl.bidVolume), color = if (bar.approximation) T.colors.textMuted else T.chart.bid, style = T.type.numericDense, modifier = Modifier.weight(1f))
                     FotText(fmtBd(lvl.price, 2), color = if (lvl.isPoc) T.colors.accent else T.colors.textPrimary, style = T.type.numericDense, modifier = Modifier.width(64.dp))
-                    FotText(if (bar.approximation) fmtBd(lvl.totalVolume, 1) else fmtBd(lvl.askVolume, 1), color = if (bar.approximation) T.colors.textSecondary else T.chart.ask, style = T.type.numericDense, modifier = Modifier.weight(1f))
+                    FotText(if (bar.approximation) fmtSize(lvl.totalVolume) else fmtSize(lvl.askVolume), color = if (bar.approximation) T.colors.textSecondary else T.chart.ask, style = T.type.numericDense, modifier = Modifier.weight(1f))
                     val flags = buildString {
                         if (lvl.isPoc) append("POC ")
                         if (lvl.stackedBuy) append("SB ")
@@ -269,7 +287,8 @@ private fun FootprintPanel(controller: InstitutionalTerminalController, step: Re
             FotKeyValueRow("Min volume / sample", "${s.minImbalanceVolume.toPlainString()} / ${s.minSampleSize}")
             FotKeyValueRow("Stacked levels", s.stackedMinLevels.toString())
             FotKeyValueRow("Method", EnumLabels.label(s.method))
-            FotKeyValueRow("Tick size", fp.settings.tickSize.toPlainString())
+            FotKeyValueRow("Tick size", s.tickSize.toPlainString())
+            if (s.rowTicks > 1) FotKeyValueRow("Row height", s.rowSize.toPlainString())
             FotText("Instrument-aware settings; no universal ratio is hard-coded.", color = T.colors.textMuted, style = T.type.numericDense)
         }
     }
@@ -278,7 +297,7 @@ private fun FootprintPanel(controller: InstitutionalTerminalController, step: Re
         if (ts == null) FotNotice("Time & Sales UNAVAILABLE — no trade-event stream connected. Rows are never fabricated from candles.", tone = T.colors.unknown, testTag = "time_sales_unavailable_notice")
         else {
             FotKeyValueRow("Rows / total seen", "${ts.rows.size} / ${ts.totalTradesSeen}")
-            FotNotice(ts.rows.takeLast(6).joinToString("\n") { "${fmtClock(it.timestampMs)} ${fmtBd(it.price, 2)} × ${fmtBd(it.quantity, 2)} ${EnumLabels.label(it.side)}${if (it.isBigTrade) " BIG" else ""}" }, tone = T.colors.textSecondary)
+            FotNotice(ts.rows.takeLast(6).joinToString("\n") { "${fmtClock(it.timestampMs)} ${fmtBd(it.price, 2)} × ${fmtSize(it.quantity)} ${EnumLabels.label(it.side)}${if (it.isBigTrade) " BIG" else ""}" }, tone = T.colors.textSecondary)
         }
     }
 }
@@ -323,7 +342,6 @@ private fun OrderFlowPanel(step: ReplayStepReport) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         FotBadge(EnumLabels.label(ev.kind), if (ev.kind == AggressorSide.BUY) FotTone.BULL else if (ev.kind == AggressorSide.SELL) FotTone.BEAR else FotTone.UNKNOWN)
                         FotBadge(EnumLabels.label(ev.status), if (ev.status == FlowHypothesisStatus.CONFIRMED) FotTone.PRIMARY else FotTone.WARNING)
-                        FotText("conf ${fmtNum(ev.confidence, 2)}", color = T.colors.textSecondary, style = T.type.numericDense)
                     }
                     FotText(ev.note, color = T.colors.textSecondary, style = T.type.numericDense)
                 }
@@ -333,8 +351,9 @@ private fun OrderFlowPanel(step: ReplayStepReport) {
             val items = of.exhaustionEvents + of.failedAuctions + of.liquiditySweeps + of.displacementEvents + of.tradeClusteringEvents + of.volumeAccelerationEvents
             if (items.isEmpty()) FotText("No flow hypotheses at this bar.", color = T.colors.textMuted, style = T.type.label)
             items.takeLast(6).forEach { h ->
-                FotKeyValueRow(h.kind, "${EnumLabels.label(h.status)} · conf ${fmtNum(h.confidence, 2)}")
+                FotKeyValueRow(h.kind, EnumLabels.label(h.status))
             }
+            if (of.exhaustionEvents.isNotEmpty() || of.failedAuctions.isNotEmpty()) FotText(OrderFlowAnalytics.REVERSAL_TEST, color = T.colors.textSecondary, style = T.type.label)
         }
         FotPanelSection("Big Trade clusters") {
             val bt = step.bigTrade
@@ -398,6 +417,6 @@ private fun DepthBar(price: String, size: Double, max: Double, tint: Color, side
         Box(Modifier.weight(1f).height(6.dp).background(T.colors.surfaceRaised)) {
             Box(Modifier.fillMaxWidth((size / max).toFloat().coerceIn(0.03f, 1f)).fillMaxHeight().background(tint.copy(alpha = 0.55f)))
         }
-        FotText(String.format(Locale.US, "%.2f", size), style = T.type.numericDense, modifier = Modifier.width(46.dp).padding(start = 4.dp))
+        FotText(fmtSize(size.toBigDecimal()), style = T.type.numericDense, modifier = Modifier.width(46.dp).padding(start = 4.dp))
     }
 }

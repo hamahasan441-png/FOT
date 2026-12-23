@@ -4,6 +4,7 @@ import com.fot.core.model.Candle
 import com.fot.core.model.Timeframe
 import com.fot.core.strategy.model.StrategyDefinition
 import kotlinx.serialization.Serializable
+import java.util.Locale
 
 enum class ReplaySpeed(val multiplier: Double, val label: String) {
     QUARTER(0.25, "0.25x"),
@@ -364,5 +365,5 @@ class ReplayStrategySession(
         steps.add("$c Unrealized excursion extremes from OHLC: MAE ${t.maeR?.let { fmt(it) + "R" } ?: "n/a"}, MFE ${t.mfeR?.let { fmt(it) + "R" } ?: "n/a"}; duration ${t.durationBars} bars; ambiguous intrabar = ${t.ambiguousIntrabar}.")
     }
 
-    private fun fmt(v: Double): String = "%.4f".format(v)
+    private fun fmt(v: Double): String = "%.4f".format(Locale.ROOT, v)
 }

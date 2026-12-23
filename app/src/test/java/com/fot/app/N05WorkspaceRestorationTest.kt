@@ -15,14 +15,13 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.rememberNavController
 import androidx.test.core.app.ApplicationProvider
-import com.fot.core.fixtures.SyntheticFixtures
 import com.fot.core.model.layout.LayoutStore
 import com.fot.core.model.layout.LayoutStoreStatus
 import com.fot.core.model.shell.FotNavGroup
 import com.fot.core.model.shell.FotNavGroups
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -89,26 +88,36 @@ class N05WorkspaceRestorationTest {
     private fun count(tag: String) = rule.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().size
 
     @Test
-    fun everyGroupRestoresItsLastRouteAfterProcessDeath() {
-        val samples = linkedMapOf(
-            FotNavGroup.HOME to "dashboard",
-            FotNavGroup.INTELLIGENCE to "intelligence",
-            FotNavGroup.RESEARCH to "backtesting",
-            FotNavGroup.STRATEGY to "strategy-builder",
-            FotNavGroup.PORTFOLIO_RISK to "virtual/positions/${SyntheticFixtures.virtualPositions().first().id}",
-            FotNavGroup.MORE to "settings",
-            FotNavGroup.TRADE to "terminal",
+    fun everyScreenRestoresItsLastSectionAfterProcessDeath() {
+        val samples = listOf(
+            FotNavGroup.MASTER_AI to "master-ai/specialists",
+            FotNavGroup.RESEARCH to "research/backtest_lab",
+            FotNavGroup.RESEARCH to "strategy-builder",
+            FotNavGroup.MEMORY to "memory/saved_research",
+            FotNavGroup.CHART to "terminal",
         )
-        assertEquals("every nav group is covered", FotNavGroup.entries.toSet(), samples.keys)
+        assertEquals("every screen is covered", FotNavGroup.entries.toSet(), samples.map { it.first }.toSet())
         launch()
         samples.forEach { (group, route) ->
             assertEquals(route, group, FotNavGroups.groupFor(route))
-            if (route == "terminal") go("risk") // leave the start route so restoring it is not a no-op
-            go(route)
+            if (route == "terminal") rule.onNodeWithTag("bottom_nav_chart").performClick() else go(route)
+            rule.waitForIdle()
             assertEquals(route, shownRoute())
             relaunch()
-            assertEquals("${group.label} restores its last route", route, shownRoute())
-            assertEquals(group.name, LayoutStore.shared(storeFile).session().group)
+            assertEquals("${group.label} restores its last section", route, shownRoute())
+            assertEquals(group.layoutKey, LayoutStore.shared(storeFile).session().group)
+        }
+    }
+
+    /** A session of an earlier version opens the screen that shows that page now. */
+    @Test
+    fun anOldSavedRouteOpensTheScreenOfToday() {
+        launch()
+        for ((old, now) in listOf("virtual/positions/POS-1" to "research/paper_trading", "quant-os/learning_center" to "memory/learning_center", "settings" to "terminal")) {
+            rule.runOnIdle { LayoutStore.shared(storeFile).updateSession(old, "HOME") }
+            relaunch()
+            assertEquals(old, now, shownRoute())
+            assertEquals("the settings panel is not restored", 0, count("settings_panel"))
         }
     }
 
@@ -186,7 +195,7 @@ class N05WorkspaceRestorationTest {
         assertTrue(quarantine.list()!!.any { it.startsWith("layout_store.json.corrupt-") })
         go("research")
         relaunch()
-        assertEquals("the replaced store works again", "research", shownRoute())
+        assertEquals("the replaced store works again", "research/discovery", shownRoute())
     }
 
     @Test
@@ -209,11 +218,12 @@ class N05WorkspaceRestorationTest {
         rule.runOnIdle { LayoutStore.shared(storeFile).updateSession("not-a-route", "HOME") }
         relaunch()
         assertEquals("terminal", shownRoute())
-        assertFalse(isRestorableRoute("terminal/footprint"))
-        assertFalse(isRestorableRoute("institutional-terminal"))
-        assertFalse(isRestorableRoute("signals/{signalId}"))
-        assertTrue(isRestorableRoute("signals/SIG-DEMO-001"))
-        assertTrue(isRestorableRoute("quant-os/backtest_lab"))
+        assertNull(restorableRoute("terminal/footprint"))
+        assertNull(restorableRoute("institutional-terminal"))
+        assertNull(restorableRoute("signals/{signalId}"))
+        assertNull(restorableRoute("settings"))
+        assertEquals("master-ai/ai_intelligence", restorableRoute("signals/SIG-DEMO-001"))
+        assertEquals("research/backtest_lab", restorableRoute("quant-os/backtest_lab"))
     }
 }
 
@@ -246,7 +256,7 @@ class N05LayoutMenuExpandedTest {
         val saved = LayoutStore.shared(LayoutStore.fileIn(dir)).layout("TRADE", "Wide desk")!!
         assertEquals("terminal", saved.sections[SHELL_LAYOUT_SECTION]!![SHELL_LAYOUT_ROUTE])
 
-        // Research has its own (route-only) layouts; More has no layout menu.
+        // Research has its own (route-only) layouts.
         rule.runOnIdle { nav.navigate("backtesting") }
         rule.waitForIdle()
         rule.onNodeWithTag("layout_menu_button").performClick()
@@ -254,9 +264,6 @@ class N05LayoutMenuExpandedTest {
         rule.onNodeWithTag("layout_menu_reset").performClick()
         rule.onNodeWithTag("layout_reset_confirm_confirm").performClick()
         rule.waitForIdle()
-        assertEquals("reset opens the group landing page", "research", rule.runOnIdle { nav.currentDestination?.route })
-        rule.runOnIdle { nav.navigate("more") }
-        rule.waitForIdle()
-        assertEquals(0, rule.onAllNodesWithTag("layout_menu_button").fetchSemanticsNodes().size)
+        assertEquals("reset opens the first section", "research/discovery", rule.runOnIdle { ShellTestSupport.shown(nav) })
     }
 }

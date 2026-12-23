@@ -13,11 +13,12 @@ import kotlin.math.abs
 class IndicatorQualityTest {
     private val requiredIds = listOf(
         "sma", "ema", "wma", "vwma", "hma", "dema", "tema", "kama", "supertrend", "ichimoku", "psar", "adx",
+        "swing_levels", "level_visit",
         "rsi", "stochastic", "stoch_rsi", "macd", "cci", "roc", "momentum", "williams_r",
         "awesome_oscillator", "trix", "mfi",
         "atr", "bollinger", "keltner", "donchian", "historical_volatility", "realized_volatility",
         "volatility_percentile", "stddev_bands", "choppiness",
-        "volume", "volume_sma", "obv", "ad_line", "cmf", "vwap", "anchored_vwap", "volume_profile",
+        "volume", "volume_sma", "volume_delta", "obv", "ad_line", "cmf", "vwap", "anchored_vwap", "volume_profile",
         "fixed_range_volume_profile", "session_volume_profile",
         "zscore", "rolling_mean", "rolling_stddev", "rolling_correlation", "rolling_beta",
         "regression_channel", "linreg_slope", "percentile_rank", "atr_normalized_movement",
@@ -36,7 +37,7 @@ class IndicatorQualityTest {
             val low = minOf(open, close) - rnd.nextDouble() * 0.0008
             val volume = 1000.0 + rnd.nextDouble() * 4000.0
             price = close
-            Candle(startMs + i * step, open, high, low, close, volume)
+            Candle(startMs + i * step, open, high, low, close, volume, volume * (high + low) / 2, volume * (0.5 + move * 200))
         }
     }
 

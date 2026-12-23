@@ -2,11 +2,13 @@ package com.fot.core.autonomous.research
 
 import com.fot.core.autonomous.execution.BacktestLabReport
 import com.fot.core.autonomous.execution.SimulatedTrade
+import com.fot.core.common.format.PriceFormatter
 import com.fot.core.indicators.IndicatorInput
 import com.fot.core.indicators.IndicatorRegistry
 import com.fot.core.model.Candle
 import com.fot.core.model.Direction
 import kotlinx.serialization.Serializable
+import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.max
 
@@ -98,6 +100,21 @@ data class FailureTradeContext(
 )
 
 /**
+ * EMA 20, ATR 14 and RSI 14 of one price history, read at the signal bar of each trade. The indicators
+ * use no later bar, so one pass over the history gives what a pass for every trade gave.
+ */
+class SignalBarReadings(private val candles: List<Candle>) {
+    private fun series(id: String, period: Double) = lazy(LazyThreadSafetyMode.NONE) { IndicatorRegistry.compute(id, IndicatorInput(candles, mapOf("period" to period)))?.output(id) }
+    private val ema by series("ema", 20.0)
+    private val atr by series("atr", 14.0)
+    private val rsi by series("rsi", 14.0)
+
+    fun ema20(index: Int): Double? = if (index in 19 until candles.size) ema?.getOrNull(index) else null
+    fun atr14(index: Int): Double? = if (index in 14 until candles.size) atr?.getOrNull(index) else null
+    fun rsi14(index: Int): Double? = if (index in 14 until candles.size) rsi?.getOrNull(index) else null
+}
+
+/**
  * Failure Intelligence: inspects every simulated trade and completed experiment, links evidence
  * and counter-evidence, classifies 16 failure types, and may conclude that the root cause is
  * unknown and requires more evidence.
@@ -106,7 +123,8 @@ object FailureIntelligence {
     const val ROOT_CAUSE_UNKNOWN = "Root cause unknown; additional evidence required."
     private const val INDICATOR_LOOKBACK = 60
 
-    fun analyzeTrade(trade: SimulatedTrade, context: FailureTradeContext): FailureAnalysisReport {
+    /** [readings] belong to the candles of [context]; share them between the trades of one history. */
+    fun analyzeTrade(trade: SimulatedTrade, context: FailureTradeContext, readings: SignalBarReadings = SignalBarReadings(context.candles)): FailureAnalysisReport {
         val findings = ArrayList<FailureFinding>()
         val candles = context.candles
         val signalIndex = trade.entrySignalIndex
@@ -114,10 +132,9 @@ object FailureIntelligence {
         val exitIndex = trade.exitIndex
         val isLoss = trade.netPnl < 0.0
         val dir = trade.direction
-        val prefix = if (signalIndex in candles.indices) candles.take(signalIndex + 1) else emptyList()
-        val ema20 = if (prefix.size >= 20) IndicatorRegistry.compute("ema", IndicatorInput(prefix, mapOf("period" to 20.0)))?.output("ema")?.lastOrNull() else null
-        val atr14 = if (prefix.size >= 15) IndicatorRegistry.compute("atr", IndicatorInput(prefix, mapOf("period" to 14.0)))?.output("atr")?.lastOrNull() else null
-        val rsi14 = if (prefix.size >= 15) IndicatorRegistry.compute("rsi", IndicatorInput(prefix, mapOf("period" to 14.0)))?.output("rsi")?.lastOrNull() else null
+        val ema20 = readings.ema20(signalIndex)
+        val atr14 = readings.atr14(signalIndex)
+        val rsi14 = readings.rsi14(signalIndex)
         val r = trade.riskPerUnit
         val okR = r.isFinite() && r > 0.0
         val lossReason = trade.exitReason
@@ -165,7 +182,7 @@ object FailureIntelligence {
                     verificationStatus = "UNVERIFIED_PROPOSAL",
                     rootCauseConclusion = rootConclusion.ifBlank { defaultConclusion },
                     entryReason = trade.entryReason,
-                    marketConditionsAtEntry = listOf("entryRegime=${trade.entryRegime}", "direction=${trade.direction.name}", "entryPrice=${fmt(trade.entryPrice)}", "stop=${fmt(trade.initialStopPrice)}", "target=${fmt(trade.targetPrice)}", "entryBar=$entryIndex", "signalBar=$signalIndex"),
+                    marketConditionsAtEntry = listOf("entryRegime=${trade.entryRegime}", "direction=${trade.direction.name}", "entryPrice=${price(trade.entryPrice, trade)}", "stop=${price(trade.initialStopPrice, trade)}", "target=${price(trade.targetPrice, trade)}", "entryBar=$entryIndex", "signalBar=$signalIndex"),
                     postEntryChanges = postEntryChanges(trade, candles, okR),
                     exitReason = lossReason,
                 ),
@@ -202,7 +219,7 @@ object FailureIntelligence {
                 FailureType.EXECUTION_MODEL_FAILURE,
                 "Ambiguous intrabar stop/target ordering",
                 "Stop and target levels were both inside the same OHLC bar; stop-first assumption was applied.",
-                listOf("ambiguousIntrabar=true", "initialStop=${fmt(trade.initialStopPrice)}", "target=${fmt(trade.targetPrice)}", "exitReason=$lossReason", trade.intrabarAssumption),
+                listOf("ambiguousIntrabar=true", "initialStop=${price(trade.initialStopPrice, trade)}", "target=${price(trade.targetPrice, trade)}", "exitReason=$lossReason", trade.intrabarAssumption),
                 listOf("No tick history is available to determine actual intrabar order.", "If target traded first, the result could differ."),
                 listOf("OHLC bar resolution cannot order intrabar events", "High volatility or wide bar range"),
                 0.55,
@@ -282,7 +299,7 @@ object FailureIntelligence {
                 FailureType.LATE_ENTRY,
                 "Entry extended far from EMA(20)",
                 "At entry the price was ${fmt(extensionAtr)} ATR(14) from EMA(20) in the trade direction and the trade lost ${fmt(trade.netPnl)}.",
-                listOf("extensionAtr=${fmt(extensionAtr)}", "ema20AtSignal=${fmt(ema20)}", "atr14AtSignal=${fmt(atr14)}", "attemptedMFE=${fmt(trade.mfeR)}R", "netR=${fmt(trade.rMultiple)}"),
+                listOf("extensionAtr=${fmt(extensionAtr)}", "ema20AtSignal=${price(ema20, trade)}", "atr14AtSignal=${price(atr14, trade)}", "attemptedMFE=${fmt(trade.mfeR)}R", "netR=${fmt(trade.rMultiple)}"),
                 listOf("Extension is measured at the signal bar close with no future data; ATR and EMA are lagging."),
                 listOf("Entry after most of the move had already occurred", "Stop distance too wide relative to remaining move"),
                 0.5,
@@ -308,8 +325,8 @@ object FailureIntelligence {
                         add(
                             FailureType.FALSE_BREAKOUT,
                             "Breakout level failed back inside the prior range",
-                            "Entry was beyond the prior 20-bar ${if (dir == Direction.LONG) "high" else "low"} ${fmt(level)}, then price closed back inside at bar $failBar and the trade hit its stop.",
-                            listOf("prior20BarExtreme=${fmt(level)}", "entryPrice=${fmt(trade.entryPrice)}", "failedBackAtBar=$failBar", "closeAtFailBar=${fmt(candles[failBar].close)}", "exitReason=STOP_LOSS"),
+                            "Entry was beyond the prior 20-bar ${if (dir == Direction.LONG) "high" else "low"} ${price(level, trade)}, then price closed back inside at bar $failBar and the trade hit its stop.",
+                            listOf("prior20BarExtreme=${price(level, trade)}", "entryPrice=${price(trade.entryPrice, trade)}", "failedBackAtBar=$failBar", "closeAtFailBar=${price(candles[failBar].close, trade)}", "exitReason=STOP_LOSS"),
                             listOf("A breakout can fail for many reasons; this rule only checks one range reference."),
                             listOf("Breakout lacked follow-through", "Stop placed inside normal retest noise", "Range-bound conditions"),
                             0.55,
@@ -334,7 +351,7 @@ object FailureIntelligence {
                         FailureType.LIQUIDITY_TRAP,
                         "Entry near a 20-bar extreme swept by the stop",
                         "The trade entered at a 20-bar ${if (dir == Direction.LONG) "low" else "high"} vicinity and was stopped; this may be a liquidity-sweep trap, but intent cannot be observed.",
-                        listOf("entryBarLow=${fmt(candles[entryIndex].low)}", "entryBarHigh=${fmt(candles[entryBarOf(entryIndex, candles)].high)}", "windowExtreme=${fmt(if (dir == Direction.LONG) bars.minOf { it.low } else bars.maxOf { it.high })}", "netR=${fmt(trade.rMultiple)}"),
+                        listOf("entryBarLow=${price(candles[entryIndex].low, trade)}", "entryBarHigh=${price(candles[entryBarOf(entryIndex, candles)].high, trade)}", "windowExtreme=${price(if (dir == Direction.LONG) bars.minOf { it.low } else bars.maxOf { it.high }, trade)}", "netR=${fmt(trade.rMultiple)}"),
                         listOf("No stop-order book, tick data or participant intent is available; a liquidity sweep cannot be proven.", "A 20-bar extreme is also a normal breakout entry location."),
                         listOf("Stop resting beyond an obvious extreme was swept before reversal", "Entry chased an extreme without confirmation", "Thin liquidity / wide spread at the extreme"),
                         0.4,
@@ -385,7 +402,7 @@ object FailureIntelligence {
 
         // 10. Poor stop placement.
         val stopAtr = if (atr14 != null && atr14 > 0.0 && r > 0.0) r / atr14 else null
-        val stopMoved = abs(trade.finalStopPrice - trade.initialStopPrice) > 1e-9
+        val stopMoved = stopMoved(trade)
         val gaveBackToOriginalStop = lossReason == "STOP_LOSS" && !stopMoved && (trade.mfeR ?: 0.0) >= 0.5
         val stopTooTight = stopAtr != null && stopAtr < 0.6
         val stopTooWide = stopAtr != null && stopAtr > 3.0
@@ -399,13 +416,13 @@ object FailureIntelligence {
                 },
                 "Stop placement/exit is a possible contributor to the loss of ${fmt(trade.netPnl)}.",
                 listOf(
-                    "riskPerUnit=${fmt(r)}",
-                    "atr14AtSignal=${fmt(atr14)}",
+                    "riskPerUnit=${price(r, trade)}",
+                    "atr14AtSignal=${price(atr14, trade)}",
                     "stopDistanceAtr=${fmt(stopAtr)}",
                     "MFE=${fmt(trade.mfeR)}R",
                     "MAE=${fmt(trade.maeR)}R",
-                    "initialStop=${fmt(trade.initialStopPrice)}",
-                    "finalStop=${fmt(trade.finalStopPrice)}",
+                    "initialStop=${price(trade.initialStopPrice, trade)}",
+                    "finalStop=${price(trade.finalStopPrice, trade)}",
                 ),
                 listOf("OHLC extremes do not show whether a better stop would have survived subsequent bars.", if (stopMoved) "Stop was moved during the trade; final stop differs from initial." else "Stop was not moved."),
                 listOf("Stop inside normal noise", "Stop too wide for the move size", "No trade management to protect open profit"),
@@ -440,7 +457,7 @@ object FailureIntelligence {
                 FailureType.DELAYED_EXIT,
                 "Open profit of >= 1R was not protected before the loss",
                 "Trade reached ${fmt(mfe)}R favourable excursion but closed at ${fmt(trade.rMultiple)}R ($lossReason).",
-                listOf("mfeR=${fmt(mfe)}", "netR=${fmt(trade.rMultiple)}", "exitReason=$lossReason", "finalStop=${fmt(trade.finalStopPrice)}", "stopMoved=$stopMoved"),
+                listOf("mfeR=${fmt(mfe)}", "netR=${fmt(trade.rMultiple)}", "exitReason=$lossReason", "finalStop=${price(trade.finalStopPrice, trade)}", "stopMoved=$stopMoved"),
                 listOf("No intrabar path exists to prove a protective stop/exit would have filled at a better price.", "Trailing/breakeven logic may deliberately allow give-back."),
                 listOf("No breakeven/trailing protection", "Exit signal lagged the reversal", "Time exit held a reversing trade"),
                 0.5,
@@ -655,7 +672,8 @@ object FailureIntelligence {
             )
         }
         if (context != null && trades.isNotEmpty()) {
-            trades.forEach { trade -> findings.addAll(analyzeTrade(trade, context).findings) }
+            val readings = SignalBarReadings(context.candles)
+            trades.forEach { trade -> findings.addAll(analyzeTrade(trade, context, readings).findings) }
         }
         val rootConclusion = rootCauseConclusion(findings)
         val byType = findings.groupingBy { it.type.name }.eachCount()
@@ -690,6 +708,7 @@ object FailureIntelligence {
         generatedAtEpochMs: Long = 0L,
     ): FailureAnalysisReport {
         val allFindings = ArrayList<FailureFinding>()
+        val readings = SignalBarReadings(candles)
         val reports = report.trades.mapIndexed { idx, trade ->
             val ctx = FailureTradeContext(
                 symbol = report.symbol,
@@ -705,7 +724,7 @@ object FailureIntelligence {
                 generatedAtEpochMs = generatedAtEpochMs,
                 syntheticResearchOnly = report.dataIsSynthetic,
             )
-            analyzeTrade(trade, ctx).also { allFindings.addAll(it.findings) }
+            analyzeTrade(trade, ctx, readings).also { allFindings.addAll(it.findings) }
         }
         val root = rootCauseConclusion(allFindings)
         val byType = allFindings.groupingBy { it.type.name }.eachCount()
@@ -738,7 +757,7 @@ object FailureIntelligence {
         }
         val types = findings.map { it.type.label }.distinct().joinToString(", ")
         return when {
-            strongDeterministic.isNotEmpty() -> "Evidence-supported contributing factor(s): ${strongDeterministic.joinToString { it.type.label }}. Deterministic checks describe the recorded data only; other causes cannot be excluded. Additional evidence required before changing a strategy."
+            strongDeterministic.isNotEmpty() -> "Evidence-supported contributing factor(s): ${strongDeterministic.map { it.type.label }.distinct().joinToString()}. Deterministic checks describe the recorded data only; other causes cannot be excluded. Additional evidence required before changing a strategy."
             findings.size == 1 && findings[0].confidence >= 0.7 -> "Supported by evidence as a probable contributing factor (not causal proof): $types. Additional evidence required."
             else -> "Root cause unknown; additional evidence required. ${findings.size} possible contributing factor(s) identified by rule-based association: $types. Correlation is not causation."
         }
@@ -753,15 +772,20 @@ object FailureIntelligence {
         if (trade.entryIndex in candles.indices && trade.exitIndex in candles.indices) {
             val e = candles[trade.entryIndex]
             val x = candles[trade.exitIndex]
-            out.add("entryBarOHLC=${fmt(e.open)}/${fmt(e.high)}/${fmt(e.low)}/${fmt(e.close)}")
-            out.add("exitBarOHLC=${fmt(x.open)}/${fmt(x.high)}/${fmt(x.low)}/${fmt(x.close)}")
+            out.add("entryBarOHLC=${price(e.open, trade)}/${price(e.high, trade)}/${price(e.low, trade)}/${price(e.close, trade)}")
+            out.add("exitBarOHLC=${price(x.open, trade)}/${price(x.high, trade)}/${price(x.low, trade)}/${price(x.close, trade)}")
         }
         if (trade.partialExited) out.add("Planned partial exit executed.")
-        if (abs(trade.finalStopPrice - trade.initialStopPrice) > 1e-9) out.add("Stop moved from ${fmt(trade.initialStopPrice)} to ${fmt(trade.finalStopPrice)}.")
+        if (stopMoved(trade)) out.add("Stop moved from ${price(trade.initialStopPrice, trade)} to ${price(trade.finalStopPrice, trade)}.")
         out.add("Entry context: ${trade.entryContext.entries.joinToString { "${it.key}=${it.value}" }.ifEmpty { "none" }}")
         return out
     }
 
     private fun entryBarOf(entryIndex: Int, candles: List<Candle>): Int = entryIndex.coerceIn(0, candles.lastIndex)
-    private fun fmt(v: Double?): String = v?.let { if (it.isNaN() || it.isInfinite()) "n/a" else "%.5f".format(it) } ?: "n/a"
+    private fun stopMoved(trade: SimulatedTrade): Boolean = abs(trade.finalStopPrice - trade.initialStopPrice) > 1e-9 * abs(trade.initialStopPrice)
+
+    /** A price, or a distance between prices, of the market of [trade]. Five decimals say nothing about a coin at 0.00000712. */
+    private fun price(v: Double?, trade: SimulatedTrade): String = if (abs(trade.entryPrice) < 0.1) PriceFormatter.text(v) else fmt(v)
+
+    private fun fmt(v: Double?): String = v?.let { if (it.isNaN() || it.isInfinite()) "n/a" else "%.5f".format(Locale.ROOT, it) } ?: "n/a"
 }

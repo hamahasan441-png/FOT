@@ -1,7 +1,6 @@
 package com.fot.core.fixtures
 
 import com.fot.core.charts.SyntheticCandles
-import com.fot.core.model.AgentRun
 import com.fot.core.model.AssetClass
 import com.fot.core.model.Candle
 import com.fot.core.model.ConnectionState
@@ -15,14 +14,12 @@ import com.fot.core.model.Instrument
 import com.fot.core.model.InstrumentId
 import com.fot.core.model.MarketStatus
 import com.fot.core.model.Quote
-import com.fot.core.model.RiskAssessmentRecord
 import com.fot.core.model.RiskVerdict
 import com.fot.core.model.SignalDecision
 import com.fot.core.model.SignalStatus
 import com.fot.core.model.SignalSummary
 import com.fot.core.model.StrategySummary
 import com.fot.core.model.Timeframe
-import com.fot.core.model.TradePlanDraft
 import com.fot.core.model.Venue
 import com.fot.core.model.VirtualAccountSummary
 import com.fot.core.model.VirtualOrderState
@@ -195,65 +192,6 @@ object SyntheticFixtures {
         Hypothesis("Range sweep", "Sweep the range edge and fail back inside the range.", "Not calibrated · scenario only"),
         Hypothesis("No-trade", "Conflicting evidence or missing calendar data removes the edge.", "Always evaluated", isCalibrated = false, noTrade = true),
     )
-
-    fun agentRuns(): List<AgentRun> = listOf(
-        AgentRun("Structure analyst", "T1 deterministic", "Done", "14 ms", "fixture rules v0.2 · deterministic"),
-        AgentRun("Hypothesis generator", "T2 statistical", "Done (fixture)", "48 ms", "fixture model · local"),
-        AgentRun("Evidence critic", "T3 cloud review", "NOT_CONFIGURED", "—", "No AI provider configured (D13-06/D13-07)"),
-        AgentRun("Risk reviewer", "Deterministic", "Not implemented", "—", "Risk Engine arrives in Phase 9"),
-    )
-
-    fun riskAssessment(signal: SignalSummary = signal("SIG-DEMO-001")): RiskAssessmentRecord = when (signal.risk) {
-        RiskVerdict.PASS -> RiskAssessmentRecord(
-            verdict = RiskVerdict.PASS,
-            policyVersion = "SYNTHETIC-FIXTURE-v0",
-            reasons = listOf("Fixture risk fixture only — not a real Gate 1/Gate 2 assessment.", "Data freshness is fresh in the demo fixture."),
-            evaluatedLabel = AS_OF_LABEL,
-            isFresh = true,
-            usagePercent = 22,
-        )
-        RiskVerdict.WARNING -> RiskAssessmentRecord(
-            verdict = RiskVerdict.WARNING,
-            policyVersion = "SYNTHETIC-FIXTURE-v0",
-            reasons = listOf("Fixture warning: entry requires a retest.", "Manual confirmation is required when the Risk Engine exists (Phase 9)."),
-            evaluatedLabel = AS_OF_LABEL,
-            isFresh = true,
-            usagePercent = 38,
-        )
-        RiskVerdict.BLOCKED -> RiskAssessmentRecord(
-            verdict = RiskVerdict.BLOCKED,
-            policyVersion = "SYNTHETIC-FIXTURE-v0",
-            reasons = listOf("Fixture block: signal is invalidated.", "BLOCKED cannot be overridden by the user or by AI."),
-            evaluatedLabel = AS_OF_LABEL,
-            isFresh = true,
-            usagePercent = 0,
-        )
-        RiskVerdict.UNKNOWN -> RiskAssessmentRecord(
-            verdict = RiskVerdict.UNKNOWN,
-            policyVersion = "SYNTHETIC-FIXTURE-v0",
-            reasons = listOf("Risk Engine not implemented in Phase 2.", "UNKNOWN never counts as PASS."),
-            evaluatedLabel = AS_OF_LABEL,
-            isFresh = false,
-            usagePercent = null,
-        )
-    }
-
-    fun planDraft(signal: SignalSummary = signal("SIG-DEMO-001")): TradePlanDraft = when (signal.instrument.id) {
-        xauusd.id -> TradePlanDraft(
-            signalId = signal.id, instrument = xauusd, side = Direction.LONG,
-            entry = 4312.50, stopLoss = 4294.00, takeProfit1 = 4340.00, takeProfit2 = 4362.00,
-            riskReward = 1.49, riskPercent = 0.50, positionSizeLabel = "0.20 lots (indicative)",
-            estimatedCostLabel = "≈ $1.40 spread + slippage (fixture)",
-            isValidated = false, venue = Venue.FOT_VIRTUAL, dataFresh = true,
-        )
-        else -> TradePlanDraft(
-            signalId = signal.id, instrument = signal.instrument, side = signal.direction,
-            entry = 1.08420, stopLoss = 1.08190, takeProfit1 = 1.08760, takeProfit2 = 1.09010,
-            riskReward = 1.48, riskPercent = 0.50, positionSizeLabel = "4,300 units (indicative)",
-            estimatedCostLabel = "≈ $1.20 spread + slippage (fixture)",
-            isValidated = false, venue = Venue.FOT_VIRTUAL, dataFresh = true,
-        )
-    }
 
     val virtualAccount = VirtualAccountSummary(
         id = "VACC-DEMO-USD",

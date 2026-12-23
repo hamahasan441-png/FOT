@@ -3,8 +3,6 @@ package com.fot.core.autonomous.evolution
 import com.fot.core.autonomous.ai.AdversarialCriticEngine
 import com.fot.core.autonomous.ai.CriticProposal
 import com.fot.core.autonomous.ai.RiskEngine
-import com.fot.core.autonomous.ai.RiskInput
-import com.fot.core.autonomous.ai.RiskState
 import com.fot.core.autonomous.execution.BacktestLabEngine
 import com.fot.core.autonomous.execution.BacktestLabRequest
 import com.fot.core.autonomous.execution.ExecutionCosts
@@ -18,6 +16,7 @@ import com.fot.core.autonomous.research.ExperimentRunOutcome
 import com.fot.core.autonomous.research.FailureAnalysisReport
 import com.fot.core.autonomous.research.FailureIntelligence
 import com.fot.core.autonomous.research.FailureTradeContext
+import com.fot.core.autonomous.research.SignalBarReadings
 import com.fot.core.autonomous.research.Hypothesis
 import com.fot.core.autonomous.research.HypothesisEngine
 import com.fot.core.autonomous.research.HypothesisResearchContext
@@ -30,6 +29,7 @@ import com.fot.core.model.Timeframe
 import com.fot.core.strategy.model.StrategyDefinition
 import kotlinx.serialization.Serializable
 import java.security.MessageDigest
+import java.util.Locale
 
 /** Bounded input for one continuous-learning cycle. All evidence comes from supplied simulated trades. */
 data class LearningCycleRequest(
@@ -141,7 +141,8 @@ class ContinuousLearningPipeline(
             generatedAtEpochMs = now,
             syntheticResearchOnly = series.isSynthetic,
         )
-        val perTradeReports = trades.map { FailureIntelligence.analyzeTrade(it, failureCtx) }
+        val readings = SignalBarReadings(series.candles)
+        val perTradeReports = trades.map { FailureIntelligence.analyzeTrade(it, failureCtx, readings) }
         val failureFindings = perTradeReports.flatMap { it.findings }
         val failureByType = failureFindings.groupingBy { it.type.name }.eachCount()
         val rootConclusion = if (failureFindings.isEmpty()) {
@@ -474,7 +475,7 @@ class ContinuousLearningPipeline(
         failTransition(versionStore.recordPaperForward(versionId, paperEvidence, now), "PAPER_FORWARD")?.let { return it }
 
         // 9. Deterministic RISK_VALIDATION gate over real candidate backtest trades.
-        val riskEval = riskReview(candReport.trades, context, candidate, series)
+        val riskEval = CandidateRiskReview.review(candReport.trades, context.initialEquity, candidate, context.wfoConfig.maxDrawdownConstraintPct ?: 100.0, series.isSynthetic)
         val riskEvidence = EvidenceRef(
             kind = "RISK_VALIDATION",
             refId = "risk-${cycleId}-${candReport.runId}",
@@ -493,8 +494,7 @@ class ContinuousLearningPipeline(
         // 10. Independent ADVERSARIAL CRITIC review.
         val degradation = if (fullExp != null && oosExp != null) fullExp - oosExp else null
         val overfitWarning = !wfSupported || (degradation != null && degradation > 0.10)
-        val costsModelled = context.costs.spreadTicks > 0.0 || context.costs.slippagePct > 0.0 ||
-            context.costs.commissionPerTrade > 0.0 || context.costs.commissionPerUnit > 0.0 || context.costs.swapPerBar > 0.0
+        val costsModelled = context.costs.isCostly
         val proposal = CriticProposal(
             proposalId = "learn-${cycleId}-${candidate.id.replace('.', '-')}",
             subject = "Candidate ${candidate.id} v${candidate.version} from hypothesis ${derivedHypothesis.id}",
@@ -632,61 +632,6 @@ class ContinuousLearningPipeline(
             com.fot.core.autonomous.research.EvaluationKind.TIMEFRAME_COMPARISON,
             com.fot.core.autonomous.research.EvaluationKind.LOSS_REGIME_DIAGNOSTIC -> null
         }
-    }
-
-    private data class RiskReviewOutcome(val passed: Boolean, val state: RiskState, val summary: String)
-
-    private fun riskReview(
-        trades: List<SimulatedTrade>,
-        context: HypothesisResearchContext,
-        candidate: StrategyDefinition,
-        series: MarketSeries,
-    ): RiskReviewOutcome {
-        if (trades.isEmpty()) {
-            return RiskReviewOutcome(false, RiskState.UNKNOWN, "Risk review could not evaluate any candidate trade; state UNKNOWN (never PASS).")
-        }
-        val evaluated = trades.take(25)
-        val counts = LinkedHashMap<String, Int>()
-        var worst = RiskState.PASS
-        val reasons = ArrayList<String>()
-        for (trade in evaluated) {
-            val eval = RiskEngine.evaluate(
-                RiskInput(
-                    symbol = trade.symbol,
-                    direction = trade.direction,
-                    entry = trade.entryPrice,
-                    stopLoss = trade.initialStopPrice,
-                    takeProfit = trade.targetPrice,
-                    accountEquity = context.initialEquity,
-                    requestedQuantity = null,
-                    openExposure = 0.0,
-                    dailyPnlPct = 0.0,
-                    currentDrawdownPct = 0.0,
-                    maxRiskPerTradePct = candidate.riskRequirements.maxRiskPerTradePercent,
-                    maxDailyLossPct = candidate.riskRequirements.maxDailyLossPercent,
-                    maxDrawdownPct = context.wfoConfig.maxDrawdownConstraintPct ?: 100.0,
-                    minRiskReward = candidate.riskRequirements.minRiskReward,
-                    feedStatus = if (series.isSynthetic) "SYNTHETIC" else "HISTORICAL",
-                    dataFresh = true,
-                ),
-            )
-            counts[eval.state.name] = (counts[eval.state.name] ?: 0) + 1
-            worst = when {
-                worst == RiskState.BLOCKED || eval.state == RiskState.BLOCKED -> RiskState.BLOCKED
-                worst == RiskState.UNKNOWN || eval.state == RiskState.UNKNOWN -> RiskState.UNKNOWN
-                worst == RiskState.WARNING || eval.state == RiskState.WARNING -> RiskState.WARNING
-                else -> RiskState.PASS
-            }
-            if (eval.state == RiskState.BLOCKED || eval.state == RiskState.UNKNOWN) {
-                reasons.add("trade ${trade.id}: ${eval.reasons.take(2).joinToString("; ")}")
-            }
-        }
-        // WARNING is not a pass for the risk gate; the adversarial critic also rejects WARNING risk review.
-        val passed = worst == RiskState.PASS
-        val summary = "Deterministic RiskEngine ${RiskEngine.POLICY_VERSION} evaluated ${evaluated.size} of ${trades.size} candidate trade bracket(s) from Backtest Lab: states=${counts.entries.joinToString { "${it.key}=${it.value}" }}; worst=$worst. " +
-            (if (reasons.isNotEmpty()) "Blocking/unknown reasons: ${reasons.take(3).joinToString(" | ")}. " else "") +
-            "Risk review checks bracket validity, minimum R/R, fixed-fractional position sizing, exposure, daily loss, drawdown, cost ratio and feed status. UNKNOWN is never treated as PASS. Simulated research only."
-        return RiskReviewOutcome(passed, worst, summary)
     }
 
     private fun paperForwardStartIndex(size: Int, context: HypothesisResearchContext): Int {
@@ -829,7 +774,7 @@ class ContinuousLearningPipeline(
     }
 
     private fun fmt(v: Double?, decimals: Int = 4): String =
-        v?.let { if (it.isNaN() || it.isInfinite()) "n/a" else "%.${decimals}f".format(it) } ?: "n/a"
+        v?.let { if (it.isNaN() || it.isInfinite()) "n/a" else "%.${decimals}f".format(Locale.ROOT, it) } ?: "n/a"
 
     private fun sha256(text: String): String =
         MessageDigest.getInstance("SHA-256").digest(text.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }

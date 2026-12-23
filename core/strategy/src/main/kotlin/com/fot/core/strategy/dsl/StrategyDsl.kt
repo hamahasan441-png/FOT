@@ -231,7 +231,10 @@ object RuleEvaluator {
 
     private fun formulaSeries(operand: Operand.Formula, candles: List<Candle>): List<Double?> {
         val expression = FactorExpression.parse(operand.text)
-        val values = FactorEngine.evaluate(expression, FactorPanel.of("", candles, tradedVolume = true)).single()
+        val panel = FactorPanel.of("", candles, tradedVolume = true)
+        // Bars without a value that the formula reads give no signal.
+        if (expression.missing(panel.fields) != null) return List(candles.size) { null }
+        val values = FactorEngine.evaluate(expression, panel).single()
         return List(values.size) { i -> values[i].takeIf { it.isFinite() } }
     }
 

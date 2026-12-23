@@ -1,6 +1,9 @@
 package com.fot.core.p23.qx
 
 import com.fot.core.model.Timeframe
+import com.fot.core.p23.qx.chat.ChatEvidence
+import com.fot.core.p23.qx.chat.ChatMessage
+import com.fot.core.p23.qx.chat.ChatPrompt
 import java.math.BigDecimal
 import kotlinx.serialization.json.*
 import org.junit.Assert.*
@@ -42,6 +45,16 @@ class QxDirectSessionTest {
     private fun session() = QxDirectSession(ledger, { reads++; if (missing) null else keyBytes }, http, { admit }, { now })
     private fun QxDirectSession.quote() = (preview(idea, "0.01") as QxPreview.Ready).choices.single()
 
+    @Test fun thePreviewShowsTheBackgroundAndTheDraftKeepsItsReferences() {
+        val s = session()
+        val with = QxDirectIdea("local-id", "XAUUSD", Timeframe.M5, "vendor/model", "Test trend after costs",
+            com.fot.core.p23.agent.knowledge.KnowledgeBrief("- A lagging mean.", listOf("fot-core@1#ema")))
+        val q = (s.preview(with, "0.01") as QxPreview.Ready).choices.single()
+        assertTrue(q.prompt.contains("- A lagging mean."))
+        assertEquals(listOf("fot-core@1#ema"), (s.send(q, true) as QxDiscoveryResult.Proposed).draft.knowledgeRefs)
+        assertTrue(payload.contains("- A lagging mean."))
+    }
+
     @Test fun oneConsentOnePostAndOnlyBoundedRecipeLeavesDevice() {
         val s = session()
         val q = s.quote()
@@ -66,6 +79,29 @@ class QxDirectSessionTest {
         assertEquals(JsonPrimitive("deny"), p["data_collection"])
         assertEquals(JsonPrimitive("1"), p.getValue("max_price").jsonObject["prompt"])
         assertTrue(session().preview(idea, "0.01") is QxPreview.Blocked)
+    }
+
+    @Test fun aQuestionOfTheConversationUsesTheSameConsentAndBudget() {
+        val question = checkNotNull(ChatPrompt.of("vendor/model", "Where is support?", ChatMessage(2, 0, false, "x", evidence = listOf(
+            ChatEvidence("E1", "B03", "support 100", "support 100"), ChatEvidence("E2", "claim:1", "private words", "")))))
+        val other = checkNotNull(ChatPrompt.of("vendor/model", "Another question", ChatMessage(2, 0, false, "x", evidence = question.evidence)))
+        val content = JsonPrimitive("""{"answer":"Support is at 100.","cites":["E1"],"missing":""}""")
+        result = response.replace(message.toString(), content.toString())
+        val s = session()
+        val q = (s.preview(question, "0.01") as QxPreview.Ready).choices.single()
+        assertEquals("the price costs nothing", 0, reads + posts)
+        assertTrue(s.send(question, q, false) is ChatPrompt.Result.Blocked)
+        assertTrue(s.send(other, q, true) is ChatPrompt.Result.Blocked)
+        assertTrue("a quote for a question is none for a recipe", s.send(q, true) is QxDiscoveryResult.Blocked)
+        assertEquals(0, reads + posts)
+        val answered = s.send(question, q, true) as ChatPrompt.Result.Answered
+        assertEquals("Support is at 100.", answered.text)
+        assertEquals(1, posts)
+        assertFalse(payload.contains("private words"))
+        assertTrue(s.send(question, q, true) is ChatPrompt.Result.Blocked)
+        assertEquals(q.reservedUsd, ledger.total())
+        val wrong = session()
+        assertTrue(wrong.preview(checkNotNull(ChatPrompt.of("free", "Where is support?", ChatMessage(2, 0, false, "x", evidence = question.evidence))), "0.01") is QxPreview.Blocked)
     }
 
     @Test fun lostResponseIsRedactedAndNeverRefundedOrRetried() {

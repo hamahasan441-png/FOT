@@ -1,5 +1,6 @@
 package com.fot.core.p23.v4
 
+import java.util.Locale
 import kotlin.math.abs
 
 /**
@@ -159,7 +160,7 @@ object V4HypothesisEngine {
                 noveltyScore = novelty,
                 priority = priority,
                 priorityReason = when {
-                    dup != null -> "Near-duplicate of ${dup.first.hypothesisId} (similarity=${"%.2f".format(dup.second)}); linked, not re-queued."
+                    dup != null -> "Near-duplicate of ${dup.first.hypothesisId} (similarity=${"%.2f".format(Locale.ROOT, dup.second)}); linked, not re-queued."
                     !validation.valid -> "Validation failed: ${validation.errors.firstOrNull()}"
                     else -> "Valid, novel enough, explicit costs/metrics and regime context."
                 },

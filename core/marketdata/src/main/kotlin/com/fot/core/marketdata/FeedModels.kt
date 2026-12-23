@@ -19,6 +19,8 @@ enum class DataSourceKind(val label: String) {
     SYNTHETIC_DEMO("Synthetic demo feed"),
     LIVE_LICENSED("Licensed live feed"),
     DELAYED_LICENSED("Licensed delayed feed"),
+    /** History from a file or an authorized download. It has no connection and is never live. */
+    IMPORTED_FILE("Imported history"),
     NOT_CONFIGURED("Not configured"),
 }
 
@@ -29,7 +31,9 @@ enum class DataSourceKind(val label: String) {
 enum class VolumeSemantics(val label: String) {
     CENTRALIZED_EXCHANGE("Centralized exchange volume"),
     BROKER_TICK("Broker tick volume (not centralized exchange volume)"),
+    QUOTED("Quoted volume (offered, not traded)"),
     SYNTHETIC_FIXTURE("Synthetic fixture volume (not market volume)"),
+    UNKNOWN("Volume of unknown meaning"),
     UNSUPPORTED("Volume not supported by this feed"),
 }
 
@@ -48,6 +52,7 @@ data class FeedIdentity(
             DataSourceKind.SYNTHETIC_DEMO -> "SYNTHETIC DEMO FEED"
             DataSourceKind.NOT_CONFIGURED -> "NOT CONFIGURED"
             DataSourceKind.DELAYED_LICENSED -> "DELAYED FEED"
+            DataSourceKind.IMPORTED_FILE -> if (isSynthetic) "IMPORTED SYNTHETIC DATA" else "IMPORTED HISTORY"
             DataSourceKind.LIVE_LICENSED -> if (isSynthetic) "SYNTHETIC DEMO FEED" else "LICENSED FEED"
         }
 
@@ -63,6 +68,7 @@ data class FeedIdentity(
         DataSourceKind.SYNTHETIC_DEMO -> "SYNTHETIC DEMO FEED"
         DataSourceKind.NOT_CONFIGURED -> "NOT CONFIGURED"
         DataSourceKind.DELAYED_LICENSED -> "DELAYED FEED"
+        DataSourceKind.IMPORTED_FILE -> displayBadge
         DataSourceKind.LIVE_LICENSED -> when {
             isSynthetic -> "SYNTHETIC DEMO FEED"
             !liveLabelAllowed(freshness, connection) -> when (freshness) {
@@ -90,6 +96,8 @@ data class HistoryRequest(
     val timeframe: Timeframe,
     val limit: Int = 240,
     val asOfEpochMs: Long? = null,
+    /** Only bars that open at or after this time. A live feed uses it to ask for the bars it does not have yet. */
+    val sinceEpochMs: Long? = null,
 )
 
 /** Port result. Failures are explicit values; providers do not throw across the port. */
@@ -100,6 +108,8 @@ sealed interface ProviderResult<out T> {
         val message: String,
         val isTransient: Boolean = false,
         val missingRequirement: String? = null,
+        /** Wait the provider asked for before the next request, when it gave one. */
+        val retryAfterMs: Long? = null,
     ) : ProviderResult<Nothing>
 }
 
