@@ -57,7 +57,8 @@ object AgentPrompts {
             AgentToolSpec(ASK, "Ask the owner one question and wait.", listOf(text("question", 500))),
             finish,
         ) + (if (stored == null || task.evidence.count { it.state == EvidenceState.OK } < 2) emptyList() else listOf(AgentToolSpec(KEEP, "Store calls that ran as named steps that the owner can repeat without a model. evidence: their IDs in order.", listOf(text("name", 40), text("purpose", 200), list("evidence"))))) +
-            (if (stored.isNullOrEmpty()) emptyList() else listOf(AgentToolSpec(REPEAT, "Run stored steps on this chart. Every step is one tool call. There are: ${stored.take(8).joinToString("; ") { "${it.id} (${it.purpose.take(80)}, ${it.steps.size} steps)" }}.", listOf(text("id", 60))))) + if (closed.isEmpty()) emptyList() else listOf(AgentToolSpec(FIND, "Find further tools by words. There are: ${closed.joinToString()}.", listOf(text("query", 80))))
+            // The purpose is free text of an earlier request, so it stays out of the instructions.
+            (if (stored.isNullOrEmpty()) emptyList() else listOf(AgentToolSpec(REPEAT, "Run stored steps on this chart. Every step is one tool call. There are: ${stored.take(8).joinToString("; ") { "${it.id} (${it.steps.joinToString(", ") { s -> s.tool }})" }}.", listOf(text("id", 60))))) + if (closed.isEmpty()) emptyList() else listOf(AgentToolSpec(FIND, "Find further tools by words. There are: ${closed.joinToString()}.", listOf(text("query", 80))))
         return AgentPrompt(RULES, state(task, world, mustFinish), tools)
     }
 

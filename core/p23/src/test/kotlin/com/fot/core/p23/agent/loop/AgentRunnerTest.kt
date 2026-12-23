@@ -281,7 +281,7 @@ class AgentRunnerTest {
         assertEquals("vendor/model", f.facade.artifacts.workflows().single().madeBy)
 
         val second = f.runner(AgentFixtures.Script(
-            { p -> assertTrue("my.first_look@1" in p.tools.first { it.name == "RunSteps" }.description); listOf(call("RunSteps", """{"id":"my.first_look"}""")) },
+            { p -> p.tools.first { it.name == "RunSteps" }.description.let { assertTrue(it, "my.first_look@1 (GetMarketStructure, InspectVolatility)" in it && "Structure and size" !in it) }; listOf(call("RunSteps", """{"id":"my.first_look"}""")) },
             { listOf(finish("Both steps ran.", "E1", "E2")) }, { listOf(ACCEPT) })).run(f.task().copy(id = "agent-test-2"))
         assertEquals(second.message, AgentTaskState.DONE, second.state)
         assertEquals(listOf("GetMarketStructure", "InspectVolatility"), second.evidence.map { it.tool })

@@ -117,7 +117,7 @@ class ArtifactFactory(file: File?, private val tools: () -> List<ToolDescriptor>
         if (versions.any { it.kind != kind }) return ArtifactResult.Refused("$full is already the name of something else.")
         val hash = Artifact.hash(kind, formula, steps)
         versions.firstOrNull { it.hash == hash }?.let { return ArtifactResult.Stored(it, known = true) }
-        if (items.size >= MAX_ITEMS) return ArtifactResult.Refused("There is no room for more than $MAX_ITEMS items.")
+        if (items.count { it.state == ArtifactState.READY } >= MAX_READY || items.size >= MAX_ITEMS) return ArtifactResult.Refused("There is no room for more than $MAX_READY items. Retire one first.")
         val made = Artifact(full, (versions.maxOfOrNull { it.version } ?: 0) + 1, kind, purpose.trim().take(200), formula, steps, needs, madeBy, taskId, nowMs(), checks, hash = hash)
         return if (write(items + made)) ArtifactResult.Stored(made, known = false) else ArtifactResult.Refused("It cannot be stored on this phone.")
     }
@@ -186,7 +186,8 @@ class ArtifactFactory(file: File?, private val tools: () -> List<ToolDescriptor>
     companion object {
         const val PREFIX = "my."
         const val MAX_STEPS = 12
-        const val MAX_ITEMS = 200
+        const val MAX_READY = 200
+        private const val MAX_ITEMS = 1_000
         private val NAME = Regex("my\\.[a-z0-9_]{3,40}")
         /** FOT sets these when a step runs. */
         private val GIVEN = setOf("symbol", "timeframe", "slippagePct", "commissionPct")
