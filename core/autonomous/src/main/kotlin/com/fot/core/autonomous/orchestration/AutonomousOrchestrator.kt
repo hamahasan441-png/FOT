@@ -179,6 +179,12 @@ class AutonomousOrchestrator(
 
     fun hypothesisQueue(): List<Hypothesis> = learningStore.allHypotheses()
 
+    /** Counts what a run of [hypothesis] shows: the strategies it compares, or the hypothesis when it changes something else. */
+    fun <T> tried(hypothesis: Hypothesis, count: (List<StrategyDefinition>, List<Hypothesis>) -> T): T {
+        val strategies = hypothesisEngine.strategiesOf(hypothesis)
+        return count(strategies, if (strategies.size > 1) emptyList() else listOf(hypothesis))
+    }
+
     fun runHypothesis(
         hypothesis: Hypothesis,
         series: MarketSeries,
@@ -200,7 +206,7 @@ class AutonomousOrchestrator(
             generatedAtEpochMs = nowMs,
         )
         val outcome = hypothesisEngine.runExperiment(frozen, context)
-        onTried(series, emptyList(), listOf(frozen))
+        tried(frozen) { strategies, hypotheses -> onTried(series, strategies, hypotheses) }
         learningStore.recordExperimentOutcome(outcome, nowMs)
         val ctx = FailureTradeContext(
             symbol = series.symbol,

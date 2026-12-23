@@ -129,8 +129,8 @@ class FotAgentTools(
         val FILLED = setOf("symbol", "timeframe", "slippagePct", "commissionPct")
         /** They show the account or the notes of the owner. */
         val PRIVATE = setOf("InspectPaperPosition", "InspectPortfolio", "InspectLearningHistory")
-        /** They act on nothing yet, need a computer, or test something without counting it. */
-        val WITHHELD = setOf("RunVectorBTResearch", "EvaluateHypothesis", "ProposeTemplateDraft")
+        /** It needs a computer. */
+        val WITHHELD = setOf("RunVectorBTResearch")
         const val MIN_SLIPPAGE = 0.01
         const val FORMULA = "Formula language: fields open high low close volume vwap bought; + - * / < <=, abs sign log max min pow if(c,x,y); over n bars: delay delta mean sum decay slope rsqr std skew ts_max ts_min ts_argmax ts_argmin ts_rank (x,n), corr cov (x,y,n). At most 120 bars back."
         private val TIME = Regex("\\b1[0-9]{12}\\b")

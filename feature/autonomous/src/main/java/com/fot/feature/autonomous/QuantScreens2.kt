@@ -308,6 +308,7 @@ internal fun PaperTradingDestination(controller: AutonomousController, runAction
             QuantActionButton("Pause", "quant_paper_pause", runAction, FotButtonVariant.DESTRUCTIVE) { controller.paperPause() }
             QuantActionButton("Resume", "quant_paper_resume", runAction) { controller.paperResume() }
             QuantActionButton("Cancel pending entry", "quant_paper_cancel", runAction) { controller.paperCancelPending() }
+            QuantActionButton("Close position", "quant_paper_close", runAction) { controller.paperClosePosition() }
         }
         QuantActionRow {
             QuantActionButton("Record result to Learning Center", "quant_paper_record", runAction) { controller.recordPaperToLearning() }

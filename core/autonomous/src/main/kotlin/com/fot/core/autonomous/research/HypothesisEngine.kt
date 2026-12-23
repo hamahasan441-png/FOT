@@ -862,6 +862,9 @@ class HypothesisEngine(
         return ExperimentRunOutcome(stored, result, appendedNewRecord = append is ExperimentAppendResult.Ok, wasAlreadyRecorded = append is ExperimentAppendResult.AlreadyExists)
     }
 
+    /** The strategies whose results a run of [hypothesis] shows. */
+    fun strategiesOf(hypothesis: Hypothesis): List<StrategyDefinition> = HypothesisTemplates.byId(hypothesis.templateId)?.let(::candidateStrategies).orEmpty()
+
     private fun candidateStrategies(template: HypothesisTemplate): List<StrategyDefinition> {
         val base = ResearchStrategyFactory.baseTrend()
         return when (template.kind) {
@@ -876,18 +879,8 @@ class HypothesisEngine(
     }
 
     private fun candidateStrategyMaterial(template: HypothesisTemplate): String {
-        val base = ResearchStrategyFactory.baseTrend()
-        val strategies: List<StrategyDefinition> = when (template.kind) {
-            EvaluationKind.FILTER_COMPARISON -> listOf(base, ResearchStrategyFactory.withFilter(base, template.filterKey))
-            EvaluationKind.STOP_MODEL_COMPARISON -> listOf(base, ResearchStrategyFactory.stopModelCandidate(base))
-            EvaluationKind.POSITION_MANAGEMENT_COMPARISON -> listOf(base)
-            EvaluationKind.TEMPLATE_REGIME_COMPARISON -> listOf(ResearchStrategyFactory.quantTemplateBaseline(), ResearchStrategyFactory.ictTemplateCandidate())
-            EvaluationKind.TIMEFRAME_COMPARISON -> listOf(base)
-            EvaluationKind.WFO_STRATEGY_COMPARISON -> listOf(base, ResearchStrategyFactory.structureMomentumCandidate())
-            EvaluationKind.LOSS_REGIME_DIAGNOSTIC -> listOf(base)
-        }
         val pm = if (template.kind == EvaluationKind.POSITION_MANAGEMENT_COMPARISON) ResearchStrategyFactory.positionManagementCandidate().toString() else ""
-        return strategies.joinToString("|") { json.encodeToString(StrategyDefinition.serializer(), it) } + "|pm=$pm"
+        return candidateStrategies(template).joinToString("|") { json.encodeToString(StrategyDefinition.serializer(), it) } + "|pm=$pm"
     }
 
     private fun strategyConfigurationLines(template: HypothesisTemplate): List<String> = when (template.kind) {

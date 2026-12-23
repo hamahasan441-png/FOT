@@ -125,6 +125,46 @@ class P22ControllerTest {
     }
 
     @Test
+    fun aDraftOfARoleWaitsForTheOwnerAlsoAfterARestart() {
+        val dir = temp.newFolder()
+        val (terminal, c) = pair(dir)
+        val shown = terminal.state
+        // Tools run on their own thread, and the templates belong to the main thread.
+        val call = java.util.concurrent.CompletableFuture.supplyAsync { tool(c, "chart_intelligence_analyst", "ProposeTemplateDraft", mapOf("name" to "Two speeds", "indicators" to "ema(20), ema(100)", "rationale" to "Shows the trend.")) }
+        while (!call.isDone) { org.robolectric.shadows.ShadowLooper.idleMainLooper(); Thread.sleep(5) }
+        val made = call.get()
+        assertEquals("DRAFT", made["status"])
+        assertEquals("the chart did not change", shown, terminal.state)
+        val templates = c.templateOs.allTemplates().size
+        val (_, again) = pair(dir)
+        val draft = again.templateOs.aiDrafts().single()
+        assertEquals(made["id"] to "Master AI", draft.id to draft.generatedBy)
+        again.applyDraft(draft.id)
+        assertEquals(templates + 1, again.templateOs.allTemplates().size)
+        assertEquals(listOf(20.0, 100.0), again.templateOs.userTemplates().single().indicators.map { it.params["period"] })
+    }
+
+    @Test
+    fun aClosedPositionOfTheOwnerIsNoResultOfTheRule() {
+        val (_, c) = pair(persist = false)
+        c.paperClosePosition()
+        assertEquals("No simulated paper session is loaded.", c.message)
+        c.startOrLoadPaperSession()
+        val engine = c.paperEngine!!
+        c.paperClosePosition()
+        assertEquals("No open simulated position to close.", c.message)
+        while (engine.snapshot().position == null) { val at = engine.nextBarIndex; c.paperStep(); assertTrue("the demo prices give a trade", engine.nextBarIndex > at) }
+        val id = engine.snapshot().position!!.id
+        val wrong = c.p23Facade.invokeTool(AgentToolCall("RequestPaperExit", "paper_trading_operator", mapOf("positionId" to "other")), ToolExecutionContext(AgentSkills.byId("paper_trading_operator")!!.permissions, enforceAgentAllowlist = true))
+        assertTrue((wrong as ToolResult.Failure).message.contains("'other'"))
+        assertTrue(tool(c, "paper_trading_operator", "RequestPaperExit", mapOf("positionId" to id)).getValue("detail").contains("closes at the next open"))
+        c.paperStep()
+        assertEquals(com.fot.core.autonomous.paper.PaperTradingEngine.OWNER_EXIT, engine.closedTradesSnapshot().last().trade.exitReason)
+        c.recordPaperToLearning()
+        assertTrue(c.learningStore.allRecords().last().whatRemainsUncertain.any { "closed by the owner" in it })
+    }
+
+    @Test
     fun continuousLearningCycleCreatesImmutableCandidateAndNeverAutoPromotes() {
         val (_, c) = pair(persist = false)
         val outcome = c.runResearchCycle()

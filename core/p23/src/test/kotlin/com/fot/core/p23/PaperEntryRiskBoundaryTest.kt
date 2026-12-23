@@ -116,7 +116,7 @@ class PaperEntryRiskBoundaryTest {
     private fun stateFingerprint(h: Harness): String = listOf(
         h.facade.acceptedPaperEntryAudits().size.toString(),
         h.facade.toolBackend.drawings?.own()?.size.toString(),
-        h.facade.toolBackend.proposedDrafts.size.toString(),
+        h.facade.toolBackend.templateDrafts?.open()?.size.toString(),
         h.facade.runCards().size.toString(),
         h.facade.researchMemory().size.toString(),
         h.facade.verifyMemoryIntegrity().size.toString(),
@@ -381,7 +381,12 @@ class PaperEntryRiskBoundaryTest {
             override fun remove(id: String) = drawn.removeAll { it.id == id }
             override fun own() = drawn
         }
-        h.facade.toolBackend.proposedDrafts.add("existing-draft")
+        val drafts = arrayListOf(com.fot.core.autonomous.template.TemplateIntelligenceEngine.generateDraftTemplates(baseNow, 1).single())
+        h.facade.toolBackend.templateDrafts = object : com.fot.core.p23.agent.TemplateDrafts {
+            override fun base(id: String?) = null
+            override fun open() = drafts
+            override fun store(draft: com.fot.core.autonomous.template.AiTemplateDraft) = com.fot.core.charts.template.TemplateOutcome.Ok(draft.also { drafts.add(it) })
+        }
         val before = stateFingerprint(h)
         val auditCountBefore = h.facade.toolRegistry.auditLog().size
         assertDenied(entry(h, stopLoss = "1.08600"), "BLOCKED")

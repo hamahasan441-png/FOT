@@ -671,6 +671,38 @@ class PaperTradingEngine(
         return cancelled
     }
 
+    /**
+     * Closes the open simulated position at the next open, with the costs and the volume limit of every other exit.
+     * The stop still works until then. Null without a position, or when no later bar can come.
+     */
+    @Synchronized
+    fun requestExit(why: String = "Closed by user"): PaperPendingExit? {
+        val pos = position ?: return null
+        pendingExit?.let { return it }
+        val due = nextBarIndex + costs.latencyBars
+        if (!canFill(due)) return null
+        cancelPendingEntryOrder("Exit requested: $why")
+        val i = nextBarIndex - 1
+        val bar = candles[i]
+        val dec = recordDecision(
+            action = PaperDecisionAction.EXIT, dir = pos.direction, entry = bar.close, stop = pos.currentStop, target = pos.target,
+            size = pos.quantity, rr = ratioOrNull(bar.close, pos.currentStop, pos.target), regime = currentRegime(),
+            riskState = RiskState.PASS,
+            riskReasons = listOf("Risk-reducing exit decision: closing an open simulated position reduces exposure. Entry limits do not block exits."),
+            riskWarnings = emptyList(),
+            supportingEvidence = listOf("Requested for position ${pos.id}: $why"),
+            counterEvidence = listOf("The rule of this strategy did not ask for this exit."),
+            invalidation = "No new exposure; exit order reduces position risk.",
+            why = "Exit outside the rule: $why",
+            bar = bar, i = i,
+        )
+        val exit = PaperPendingExit(OWNER_EXIT, due)
+        pendingExit = exit
+        addAudit("ORDER", "Simulated exit order scheduled for position ${pos.id}: reason=$OWNER_EXIT, eligible at bar $due open.", dec.id)
+        persist()
+        return exit
+    }
+
     /** True when every bar has been processed and the session waits for the next one. */
     val caughtUp: Boolean get() = nextBarIndex > lastCandleIndex
 
@@ -1763,6 +1795,8 @@ class PaperTradingEngine(
 
     companion object {
         const val LOCAL_ACCOUNT_ID = "local-paper"
+        /** The reason of an exit that the owner asked for. Such a trade says nothing about the rule. */
+        const val OWNER_EXIT = "OWNER_EXIT"
         const val PERSIST_WARNING = "Paper session snapshot could not be saved; in-memory changes may not survive restart."
         const val NOTE = "Autonomous PAPER trading simulation only. No real-money trading, brokerage order routing or live execution exists in this build."
     }

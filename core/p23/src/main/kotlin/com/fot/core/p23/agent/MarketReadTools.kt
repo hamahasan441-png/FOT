@@ -300,7 +300,7 @@ internal class MarketReadTools(
     )
 
     /** Closed bars before a reserved holdout of the same dataset. */
-    private fun researchSeries(maxBars: Int): MarketSeries {
+    fun researchSeries(maxBars: Int): MarketSeries {
         val limit = series.datasetId?.let { developmentLimit(it) ?: error("Cannot verify frozen research history.") } ?: Long.MAX_VALUE
         val from = closed.takeWhile { it.openTimeEpochMs + step <= limit }.takeLast(maxBars)
         if (from.isEmpty()) error("All closed bars belong to a reserved holdout.")

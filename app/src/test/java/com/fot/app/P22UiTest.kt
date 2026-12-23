@@ -149,6 +149,9 @@ class P22UiTest {
         rule.waitUntil(timeoutMillis = 5_000) { !c.paperEngine!!.summary().paused }
         rule.waitUntil(timeoutMillis = 5_000) { rule.onAllNodesWithText("RUNNING (simulated)", substring = true).fetchSemanticsNodes().isNotEmpty() }
         assertFalse(c.paperEngine!!.summary().paused)
+        rule.waitForIdle()
+        rule.onNodeWithTag("quant_paper_close").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+        rule.waitUntil(timeoutMillis = 5_000) { org.robolectric.shadows.ShadowLooper.idleMainLooper(); c.message.orEmpty().let { "position" in it || "later bar" in it } }
     }
 
     @Test

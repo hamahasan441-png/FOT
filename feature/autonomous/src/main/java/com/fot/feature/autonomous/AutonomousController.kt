@@ -373,9 +373,15 @@ class AutonomousController(
         }
         // V4 risk bridge reads only the active simulated paper session summary; missing session fails closed to UNKNOWN.
         facade.toolBackend.activePaperSummary = { paperEngine?.summary() }
-        facade.toolBackend.evaluateHypothesis = { id ->
-            val hypothesis = orchestrator.hypothesisQueue().firstOrNull { it.id == id } ?: error("No stored hypothesis has the ID '$id'.")
-            orchestrator.runHypothesis(hypothesis, activeSeries(), costs = chartCosts(), nowMs = nowMs())
+        facade.toolBackend.hypotheses = com.fot.core.p23.agent.StoredHypotheses(orchestrator, ::chartCosts, nowMs)
+        facade.toolBackend.templateDrafts = object : com.fot.core.p23.agent.TemplateDrafts {
+            override fun base(id: String?) = onMain { templateOs.find(id ?: terminal.state.templateId) ?: if (id == null) templateOs.defaultTemplate() else null }
+            override fun open() = onMain { templateOs.aiDrafts() }
+            override fun store(draft: com.fot.core.autonomous.template.AiTemplateDraft) = onMain { templateOs.storeAiDraft(draft).also { revision++ } }
+        }
+        facade.toolBackend.paperOrders = object : com.fot.core.p23.agent.PaperOrders {
+            override fun exit(positionId: String, reason: String) = paperClose(reason, positionId)
+            override fun cancel(orderId: String, reason: String) = paperCancel(reason, orderId)
         }
         orchestrator.onTried = { series, strategies, hypotheses -> countShown(series, strategies, hypotheses) }
         terminal.onStrategyTried = { strategy -> ShownTrials.count(qxTrials, activeSeries(), listOf(strategy)) }
@@ -1474,7 +1480,9 @@ class AutonomousController(
     /** The R-multiples of [version] on bars after its approval, and the latest regime label: from the paper session that trades it, or from its last test on new bars. */
     private fun forwardOf(version: StrategyVersionRecord): Pair<List<Double>, String?> {
         val snap = paperEngine?.snapshot()?.takeIf { it.strategyId == version.strategyId && it.strategyVersion == version.strategyVersion }
-        if (snap != null && snap.closedTrades.isNotEmpty()) return snap.closedTrades.map { it.trade.rMultiple } to snap.decisions.lastOrNull()?.marketRegime
+        // A trade that the owner closed says nothing about the rule.
+        val own = snap?.closedTrades.orEmpty().filter { it.trade.exitReason != PaperTradingEngine.OWNER_EXIT }
+        if (snap != null && own.isNotEmpty()) return own.map { it.trade.rMultiple } to snap.decisions.lastOrNull()?.marketRegime
         val test = rules.tests.lastOrNull { it.versionId == version.versionId }
         return test?.rMultiples.orEmpty() to snap?.decisions?.lastOrNull()?.marketRegime
     }
@@ -1771,12 +1779,32 @@ class AutonomousController(
         say(appendPaperSaveWarning("Autonomous paper trading resumed by user.$caughtUp", engine))
     }
 
-    fun paperCancelPending() = synchronized(paperLock) {
-        val engine = paperSession ?: return
-        val cancelled = engine.cancelPendingEntry()
+    fun paperCancelPending() { runCatching { paperCancel("Cancelled by user") }.onFailure { say(it.message.orEmpty()) } }
+
+    fun paperClosePosition() { runCatching { paperClose("Closed by user") }.onFailure { say(it.message.orEmpty()) } }
+
+    /** Throws the reason when there is no such entry. */
+    private fun paperCancel(reason: String, orderId: String? = null): String = paperOrder { engine ->
+        val order = engine.snapshot().pendingEntry
+        if (order == null || orderId != null && order.id != orderId) error(if (orderId == null) "No pending simulated entry to cancel." else "No pending simulated entry has the ID '$orderId'.")
+        engine.cancelPendingEntry(reason)
+        "Cancelled pending simulated entry ${order.id}."
+    }
+
+    /** Throws the reason when there is no such position or no later bar. */
+    private fun paperClose(reason: String, positionId: String? = null): String = paperOrder { engine ->
+        val position = engine.snapshot().position
+        if (position == null || positionId != null && position.id != positionId) error(if (positionId == null) "No open simulated position to close." else "No open simulated position has the ID '$positionId'.")
+        engine.requestExit(reason) ?: error("The session has no later bar. The position stays open.")
+        "Simulated position ${position.id} closes at the next open." + if (engine.snapshot().paused) " The session is paused, so this happens after you resume it." else ""
+    }
+
+    private fun paperOrder(act: (PaperTradingEngine) -> String): String = synchronized(paperLock) {
+        val engine = paperSession ?: error("No simulated paper session is loaded.")
+        val done = appendPaperSaveWarning(act(engine), engine)
         orchestrator.recordPaperSummary(engine.summary())
-        val base = if (cancelled != null) "Cancelled pending simulated entry ${cancelled.id}." else "No pending simulated entry to cancel."
-        say(appendPaperSaveWarning(base, engine))
+        say(done)
+        done
     }
 
     /** The saved session on the active live chart that a session with another rule would end, or null. */
@@ -1836,7 +1864,7 @@ class AutonomousController(
             whatRemainsUncertain = listOf(
                 data,
                 "Paper-forward results are not proof of future performance and never promote a strategy automatically.",
-            ),
+            ) + closed.count { it.trade.exitReason == PaperTradingEngine.OWNER_EXIT }.let { n -> if (n == 0) emptyList() else listOf("$n trade(s) were closed by the owner and not by the rule.") },
             nowMs = nowMs(),
         )
         val msg = when (result) {
