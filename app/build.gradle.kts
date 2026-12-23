@@ -56,9 +56,9 @@ android {
             isIncludeAndroidResources = true
             all {
                 it.maxHeapSize = "1024m"
-                // Robolectric resolves runtime SDKs independently of Gradle repositories.
-                // Use the canonical Maven Central endpoint, without bypassing TLS or checksums.
-                it.systemProperty("robolectric.dependency.repo.url", "https://repo.maven.apache.org/maven2")
+                it.dependsOn(":robolectricRuntime")
+                it.systemProperty("robolectric.offline", "true")
+                it.systemProperty("robolectric.dependency.dir", rootProject.layout.buildDirectory.dir("robolectric").get().asFile.path)
             }
         }
     }
