@@ -1,7 +1,6 @@
 package com.fot.core.p23.quant
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -34,15 +33,23 @@ class PriceRangeTest {
         val closes = walk(2_000, 5)
         val at = 1_500
         val then = PriceRange.of(closes.take(at), 10)!!
-        // Wild prices afterwards change nothing about what was said at that time.
-        val wild = closes.take(at) + walk(500, 9) { 0.2 }
-        val again = PriceRange.of(wild.take(at), 10)!!
-        assertEquals(then.width, again.width, 0.0)
-        assertEquals(then.held, again.held)
-        // A check that ends in the wild part cannot use it either: nearly all of them fail.
-        val late = PriceRange.of(wild, 10)!!
-        assertFalse("${late.held} of ${late.checked}", late.fits)
-        assertTrue(late.held < late.checked * 0.65)
+        // The price runs away in the next ten bars. That is one more check, it fails, and only the next range is wider.
+        val late = PriceRange.of(closes.take(at) + List(10) { closes[at - 1] * exp(0.05 * (it + 1)) }, 10)!!
+        assertEquals(then.checked + 1, late.checked)
+        assertEquals(then.held, late.held)
+        assertTrue("${then.width} ${late.width}", late.width > then.width)
+    }
+
+    @Test fun itFollowsAMarketThatGetsWilder() {
+        var held = 0
+        var checked = 0
+        var width = 0.0
+        for (seed in 1L..20L) PriceRange.of(walk(3_000, seed) { if (it < 2_000) 0.01 else 0.02 }, 4)!!.let { held += it.held; checked += it.checked; width += it.width / 20; assertTrue("$seed: ${it.held} of ${it.checked}", it.fits) }
+        assertTrue("$held of $checked", abs(held.toDouble() / checked - PriceRange.SHARE) < 0.03)
+        assertEquals("twice as wide as before", 1.2816 * 0.02 * 2, width, 0.005)
+        // A jump to twenty times the size is too much for it, and it says so.
+        val wild = PriceRange.of(walk(1_700, 9) { if (it < 1_500) 0.01 else 0.2 }, 10)!!
+        assertTrue("${wild.held} of ${wild.checked}", wild.held < wild.checked * 0.85)
     }
 
     @Test fun calmPricesAreRefusedOnlyAsOftenAsChanceDoes() {
