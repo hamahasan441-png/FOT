@@ -26,8 +26,8 @@ class RepeatingShape(
     val laterEdge: Double,
     /** Share of shifted copies with an edge at least as large in the direction of the earlier part. */
     val shiftedP: Double,
-    /** Last bar where the shape was seen. */
-    val lastAt: Int?,
+    /** The bars at which it was complete, oldest first. No two of them share a later move. */
+    val places: List<Int>,
 ) {
     fun holds(checked: Int): Boolean = laterCount >= PatternStudy.MIN_LATER && firstEdge * laterEdge > 0 && shiftedP * checked < 0.05
 }
@@ -261,7 +261,7 @@ class PatternStudy private constructor(private val series: MarketSeries, private
         val all = seen(shapes, shape, cut, closes.size, like)
         val use = all.filter { !moves[it].isNaN() }
         val edge = if (use.isEmpty()) 0.0 else use.sumOf { moves[it] } / use.size - laterMean
-        return RepeatingShape(shape, at, hits.size, firstEdge, use.size, edge, shifted(use, cut, end, laterMean, edge * sign(firstEdge), sign(firstEdge)), all.lastOrNull() ?: hits.lastOrNull())
+        return RepeatingShape(shape, at, hits.size, firstEdge, use.size, edge, shifted(use, cut, end, laterMean, edge * sign(firstEdge), sign(firstEdge)), hits + all)
     }
 
     /** Moves all hits together by a random number of bars around the end of the later part. That keeps their spacing. */

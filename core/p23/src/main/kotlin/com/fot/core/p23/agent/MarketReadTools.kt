@@ -65,6 +65,7 @@ import com.fot.core.p23.quant.factor.FoundFormula
 import com.fot.core.p23.quant.factor.TimingStudy
 import com.fot.core.p23.qx.QxPatternResearch
 import com.fot.core.p23.qx.QxReturnEvidence
+import com.fot.core.p23.qx.QxShapeResearch
 import com.fot.core.strategy.catalog.StrategyCatalog
 import com.fot.core.strategy.model.MarketDataNeed
 import com.fot.core.strategy.model.StrategyDefinition
@@ -350,7 +351,7 @@ internal class MarketReadTools(
         val scope = ToolExecutionScope.current()
         when (find) {
             "GROUPS" -> return groups(study.groups(size) { scope?.requireActive(); false }, data)
-            "TELLING" -> return telling(study.telling(size, 100) { scope?.requireActive(); false }, data)
+            "TELLING" -> return telling(study.telling(size, QxShapeResearch.COMPARED) { scope?.requireActive(); false }, data)
         }
         val r = study.run(size, likeness) { scope?.requireActive(); false }
         // Whoever sees a pattern can build any strategy on it, so it counts for all families.
@@ -359,11 +360,10 @@ internal class MarketReadTools(
         val held = r.shapes.filter { it.holds(r.shapes.size) }
         val similarHolds = r.similar?.holds(1) == true
         return span(data.candles) + count + mapOf("status" to "OK",
-            "answer" to (if (similarHolds) "What came after similar earlier times told something about the next move in both parts of the history. " else "What came after similar earlier times told nothing reliable about the next move. ") +
-                (if (r.shapes.isEmpty()) "No shape of $size bars came back often enough." else "${r.shapes.size} shapes came back often. After ${if (held.isEmpty()) "none" else "${held.size}"} of them the price moved otherwise than usual in both parts and more than chance allows."),
+            "answer" to QxShapeResearch.similarLine(similarHolds) + " " + QxShapeResearch.shapesLine(size, r.shapes.size, held.size),
             "similarTimesTest" to (r.similar?.let { "correlation earlier part ${number(it.first.mean)}, later part ${number(it.later.mean)}, chance ${number(it.shiftedP)}; ${if (similarHolds) "HELD" else "NOT HELD"}" } ?: "too few comparisons"),
             "similarToNow" to r.now.joinToString("\n") { "asOfMs=${at(it.at)} likeness ${number(it.likeness)} later move ${number(it.laterMove)} average ranges" }.ifBlank { "none" },
-            "shapes" to r.shapes.joinToString("\n") { x -> (if (x.holds(r.shapes.size)) "HELD: " else "NOT HELD: ") + "first seen like this asOfMs=${at(x.seenAt)}, earlier part ${x.firstCount} times edge ${number(x.firstEdge)}, later part ${x.laterCount} times edge ${number(x.laterEdge)}, chance ${number(x.shiftedP)}, last seen asOfMs=${x.lastAt?.let(::at) ?: "never"}" }.ifBlank { "none" },
+            "shapes" to r.shapes.joinToString("\n") { x -> (if (x.holds(r.shapes.size)) "HELD: " else "NOT HELD: ") + "first seen like this asOfMs=${at(x.seenAt)}, earlier part ${x.firstCount} times edge ${number(x.firstEdge)}, later part ${x.laterCount} times edge ${number(x.laterEdge)}, chance ${number(x.shiftedP)}, last seen asOfMs=${x.places.lastOrNull()?.let(::at) ?: "never"}" }.ifBlank { "none" },
             "unusual" to (r.strangeness?.let { "${(it * 100).roundToInt()} percent of the last 1000 windows had a closer earlier match than the last one" } ?: "unknown"),
             "volatilityChanges" to r.shifts.joinToString("\n") { "changedAtMs=${at(it.at)} firstKnownAtMs=${at(it.knownAt)} moves ${"%.2f".format(java.util.Locale.ROOT, it.ratio)} times as large" }.ifBlank { "none" },
             "note" to "Moves are those of the next ${PatternStudy.HORIZON} bars, in average ranges, against the mean of all bars. No costs and no backtest. Between a change and the bar that first showed it nobody could know it.")
@@ -395,7 +395,7 @@ internal class MarketReadTools(
         fun words(state: String) = state.lowercase().replace('_', ' ')
         val held = r.tests.filter(r::holds).maxByOrNull { it.score!!.later.mean }
         return span(data.candles) + countedPatterns(r.tried, data) + mapOf("status" to "OK",
-            "answer" to if (held != null) "The kind of shape told something about the next move in both parts of the history." else "The kind of shape told nothing reliable about the next move, also not together with the market state or the strength of the moves.",
+            "answer" to QxShapeResearch.groupsLine(held != null),
             "groupTest" to test(r.plain), "groupAndStateTest" to test(r.byState), "groupAndStrengthTest" to test(r.byStrength),
             "now" to (r.now?.let { "group ${it + 1}, market state ${words(r.byState.now)}, moves ${words(r.byStrength.now)}" + held?.expected?.let { e -> ", mean later move there ${number(e)}" }.orEmpty() } ?: "none"),
             "groups" to r.groups.mapIndexed { i, g -> "group ${i + 1} (${g.center.joinToString(" ") { "%.1f".format(java.util.Locale.ROOT, it * 10) }}): earlier part ${g.firstCount} times edge ${number(g.firstEdge)}, later part ${g.laterCount} times edge ${number(g.laterEdge)}" }.joinToString("\n"),
@@ -405,7 +405,7 @@ internal class MarketReadTools(
     private fun telling(r: TellingResult, data: MarketSeries): Map<String, String> {
         val held = r.shapes.filter { it.holds(r.shapes.size) }
         return span(data.candles) + countedPatterns(r.tried, data) + mapOf("status" to "OK",
-            "answer" to "${r.compared} shapes were compared by what came after them in the earlier part. ${if (held.isEmpty()) "None" else "${held.size}"} of the ${r.shapes.size} best ones held in the later part.",
+            "answer" to QxShapeResearch.tellingLine(r.compared, r.shapes.size, held.size),
             "shapes" to r.shapes.joinToString("\n") { x -> (if (x.holds(r.shapes.size)) "HELD: " else "NOT HELD: ") + "taken from asOfMs=${data.candles[x.seenAt].openTimeEpochMs + step}, earlier part ${x.firstCount} times edge ${number(x.firstEdge)}, later part ${x.laterCount} times edge ${number(x.laterEdge)}, chance ${number(x.shiftedP)}" }.ifBlank { "none" },
             "note" to "The edges of the earlier part look good because they were chosen for it. Only the later part tests them. Moves are those of the next ${PatternStudy.HORIZON} bars, in average ranges. No costs and no backtest.")
     }

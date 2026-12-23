@@ -152,6 +152,9 @@ data class ResearchMission(
     val reportHash: String = "",
     /** How often the app ended during the same piece of work. */
     val restarts: Int = 0,
+    val evidence: List<MissionEvidence> = emptyList(),
+    /** What the owner saw before the evidence went on the chart, or empty. */
+    val viewBefore: String = "",
 ) {
     /** The owner did not stop this mission. Work that ended the app again and again is not started without the owner. */
     val goesOn: Boolean get() = state == MissionState.WAITS || state == MissionState.RUNNING && restarts < MAX_RESTARTS

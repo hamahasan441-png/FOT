@@ -117,7 +117,7 @@ private fun Turn(controller: AutonomousController, chat: MasterAiChat, question:
             SelectionContainer { Text(a.text, style = type.body, color = colors.textPrimary, modifier = Modifier.testTag("chat_answer_${a.id}").semantics { liveRegion = LiveRegionMode.Polite }) }
             if (a.source.isNotEmpty()) Text(a.source, style = type.caption, color = colors.textMuted)
             a.warnings.forEach { FotNotice(it, tone = colors.warning) }
-            if (a.missionId.isNotEmpty()) MissionProgress(controller, a.missionId, onSection)
+            if (a.missionId.isNotEmpty()) MissionProgress(controller, a.missionId, onOpenChart, onSection)
             var open by remember(a.id) { mutableStateOf(false) }
             QuantActionRow {
                 a.actions.forEach { action -> FotButton(action.label, onClick = { chat.act(a, action) }, enabled = !chat.busy, size = FotButtonSize.SMALL, testTag = "chat_action_${action.kind.name.lowercase()}") }
@@ -138,7 +138,7 @@ private fun Turn(controller: AutonomousController, chat: MasterAiChat, question:
 
 /** The state of a research as it is now, not as it was when the message was written. */
 @Composable
-private fun MissionProgress(controller: AutonomousController, id: String, onSection: (QuantDestination) -> Unit) {
+private fun MissionProgress(controller: AutonomousController, id: String, onOpenChart: () -> Unit, onSection: (QuantDestination) -> Unit) {
     val running = controller.missionRunning && controller.mission?.id == id
     val m = controller.mission?.takeIf { it.id == id } ?: controller.missions.firstOrNull { it.id == id } ?: return
     Column(Modifier.fillMaxWidth().testTag("chat_mission_$id"), verticalArrangement = Arrangement.spacedBy(FotTheme.tokens.space.space1)) {
@@ -150,6 +150,7 @@ private fun MissionProgress(controller: AutonomousController, id: String, onSect
         if (!m.state.finished) m.nextStep?.let { FotKeyValueRow(if (running) "Now" else "Next", it.label, mono = false) }
         if (m.message.isNotEmpty()) FotNotice(m.message, tone = FotTheme.tokens.colors.warning)
         if (m.state == MissionState.COMPLETE) FotNotice(MissionReport.conclusion(m), tone = FotTheme.tokens.colors.info)
+        if (m.state == MissionState.COMPLETE) EvidenceButtons(controller, m, "chat_mission", onOpenChart)
         QuantActionRow {
             if (running) FotButton("Pause", onClick = controller::pauseMission, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "chat_mission_pause")
             FotButton("Open the research", onClick = { controller.showMission(id); onSection(QuantDestination.DISCOVERY) }, variant = FotButtonVariant.GHOST, size = FotButtonSize.SMALL, testTag = "chat_mission_open")

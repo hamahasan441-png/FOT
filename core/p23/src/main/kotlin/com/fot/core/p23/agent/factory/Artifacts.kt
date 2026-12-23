@@ -40,7 +40,7 @@ import kotlinx.serialization.Serializable
     val steps: List<ArtifactStep> = emptyList(),
     /** Market fields and tools that it cannot work without. */
     val needs: List<String> = emptyList(),
-    /** "owner" or the name of the AI model. */
+    /** "owner", the name of the AI model or "research mission". */
     val madeBy: String,
     /** The task it came from, or empty. */
     val taskId: String = "",
@@ -105,6 +105,10 @@ class ArtifactFactory(file: File?, private val tools: () -> List<ToolDescriptor>
 
     fun workflows(): List<Artifact> = all().filter { it.kind == ArtifactKind.WORKFLOW && it.state == ArtifactState.READY }
 
+    /** The name that a calculation has already, in the library or here, or null. Scale, offset and sign make no other calculation. */
+    fun nameOf(expression: FactorExpression): String? = FactorLibrary.all().firstOrNull { it.expression.signalFingerprint == expression.signalFingerprint }?.id
+        ?: all().firstOrNull { it.kind == ArtifactKind.FORMULA && FactorExpression.parse(it.formula).signalFingerprint == expression.signalFingerprint }?.id
+
     /** [text] is one formula, or two to four named ones that make an indicator. */
     fun saveFormula(name: String, text: String, purpose: String, madeBy: String, taskId: String = ""): ArtifactResult {
         val lines = try { FormulaIndicator.lines(names.written(text)) } catch (e: IllegalArgumentException) { return ArtifactResult.Refused("The formula cannot be read: ${e.message}") }
@@ -112,9 +116,7 @@ class ArtifactFactory(file: File?, private val tools: () -> List<ToolDescriptor>
         val expression = lines.single().expression
         fault(ArtifactKind.FORMULA, expression.text, emptyList())?.let { return ArtifactResult.Refused(it) }
         // One calculation has one name. A copy under another name would look like a second, independent idea.
-        val same = FactorLibrary.all().firstOrNull { it.expression.signalFingerprint == expression.signalFingerprint }?.id
-            ?: all().firstOrNull { it.kind == ArtifactKind.FORMULA && it.name != named(name) && FactorExpression.parse(it.formula).signalFingerprint == expression.signalFingerprint }?.id
-        if (same != null) return ArtifactResult.Refused("This calculation exists already as $same.")
+        nameOf(expression)?.takeIf { it.substringBefore('@') != named(name) }?.let { return ArtifactResult.Refused("This calculation exists already as $it.") }
         return add(name, ArtifactKind.FORMULA, purpose, expression.text, emptyList(), expression.fields.map { it.text }, madeBy, taskId,
             listOf("reads only the bar it is calculated for and earlier ones", "reaches back ${expression.lookback} bars", "changes from bar to bar"))
     }

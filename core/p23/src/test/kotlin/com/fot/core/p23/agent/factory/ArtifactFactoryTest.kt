@@ -25,6 +25,8 @@ class ArtifactFactoryTest {
         assertEquals(listOf("close", "low").toSet(), a.needs.toSet())
         assertTrue((f.saveFormula("stretch_low", formula, "again", "owner") as ArtifactResult.Stored).known)
         assertTrue("another name for the same calculation", f.saveFormula("other", "2 * ($formula)", "copy", "owner").reason().contains("my.stretch_low@1"))
+        assertEquals("a calculation is found by what it does", "my.stretch_low@1", f.nameOf(com.fot.core.indicators.factor.FactorExpression.parse("-1 * ($formula)")))
+        assertNull(f.nameOf(com.fot.core.indicators.factor.FactorExpression.parse("delta(close, 9)  / std(close, 23) * low")))
         assertEquals("my.stretch_low@2", f.saveFormula("stretch_low", "delta(close, 9) / std(close, 23) * low", "second idea", "owner").stored().id)
         assertEquals(formula.replace(" ", ""), f.formula("my.stretch_low@1")!!.text.replace(" ", ""))
         assertTrue(f.retire("my.stretch_low@2"))

@@ -934,6 +934,8 @@ class AutonomousController(
     private val missionToken = java.util.concurrent.atomic.AtomicReference<com.fot.core.p23.v4.OptimizationCancellation?>(null)
     /** The mission that waits for the phone, or null. */
     private val missionWaits = java.util.concurrent.atomic.AtomicReference<String?>(null)
+    /** The mission that runs now, or empty. */
+    @Volatile private var missionNow = ""
     @Volatile private var missionModel: MissionModel? = null
     private val missionRunner by lazy {
         val catalog = datasetCatalog
@@ -945,7 +947,7 @@ class AutonomousController(
                 val direct = missionModel
                 if (m.budget.aiCapUsd.isEmpty() || direct == null) proposeQxDraft(range, m.model, goal, m.goal.text)
                 else directIdea(range, m.model, goal, m.goal.text)?.let { direct(it, m.budget.aiCapUsd) } ?: com.fot.core.p23.qx.QxDiscoveryResult.Blocked("The dataset cannot be used.")
-            }, learn = { levelModels?.learn(it) })
+            }, learn = { levelModels?.learn(it) }, artifacts = p23Facade.artifacts)
     }
 
     var mission: ResearchMission? by mutableStateOf(null)
@@ -986,6 +988,7 @@ class AutonomousController(
         val token = com.fot.core.p23.v4.OptimizationCancellation()
         if (!missionToken.compareAndSet(null, token)) return
         missionWaits.set(null)
+        missionNow = id
         missionModel = ask
         publish { missionRunning = true; latestWork = AiSteps.missionId(id) }
         kotlin.concurrent.thread(name = "fot-mission", isDaemon = true) {
@@ -996,6 +999,7 @@ class AutonomousController(
             }
             val waits = end.getOrNull()?.state == MissionState.WAITS
             if (waits) missionWaits.set(id)
+            missionNow = ""
             missionToken.set(null)
             val all = missionStore.all()
             publish {
@@ -1003,12 +1007,55 @@ class AutonomousController(
                 end.getOrNull()?.let { mission = it }
                 end.exceptionOrNull()?.let { message = "The mission stopped: ${it.message ?: it.javaClass.simpleName}" }
                 missions = all.orEmpty()
+                chat.tasks.artifactsChanged()
                 revision++
             }
             refreshChartDatasets()
+            // The owner asked for it in the instruction. A replay or a task of Master AI that uses the chart goes first; then the buttons of the mission show it.
+            val done = end.getOrNull()?.takeIf { it.state == MissionState.COMPLETE && it.goal.onChart && it.evidence.isNotEmpty() && it.viewBefore.isEmpty() }
+            if (done != null) runCatching { if (onMain { terminal.state.replayAsOfMs == null && chat.tasks.working == null }) putEvidence(done.id, null) }
             // Another mission may still wait for its turn.
             if (waits) goOnWhenThePhoneIsReady(id) else if (end.getOrNull()?.state?.finished == true) resumeMission(ask)
         }
+    }
+
+    /** Shows findings of a mission on the chart: the one at [only], or all. The view of the owner is kept and [hideEvidence] brings it back. Reads files on another thread. */
+    fun showEvidence(id: String, only: Int? = null) = worker.execute { putEvidence(id, only) }
+
+    private fun putEvidence(id: String, only: Int?) {
+        if (missionNow == id) return
+        val m = missionStore.load(id) ?: return
+        val data = m.data ?: return
+        val shown = if (only == null) m.evidence else listOfNotNull(m.evidence.getOrNull(only))
+        val place = shown.firstNotNullOfOrNull { it.period(EVIDENCE_BARS * data.timeframe.minutes * 60_000L) }
+        val before = m.viewBefore.ifEmpty { chartControl.keep() }
+        loadChartDataset(data.datasetId, open = true, untilMs = place?.let { chartPartEnd(data.datasetId, it.last) }) {
+            val pane = terminal.state.activePaneIndex
+            val there = terminal.drawingObjects(pane).mapTo(HashSet()) { it.id }
+            shown.flatMap { it.drawings }.filter { it.id !in there }.forEach { terminal.addDrawing(pane, it) }
+            shown.filter { it.formula.isNotEmpty() }.take(MAX_EVIDENCE_LINES).forEach { e -> terminal.addFormula(e.formula)?.let { message = it } }
+            if (place != null) terminal.showPeriod(place.first, place.last)
+            if (m.viewBefore.isEmpty()) keepMission(m.copy(viewBefore = before))
+        }
+    }
+
+    /** Takes the evidence of a mission off the chart and shows again what the owner saw before. A drawing that the owner changed stays. */
+    fun hideEvidence(id: String) {
+        val m = (listOfNotNull(mission) + missions).firstOrNull { it.id == id && it.viewBefore.isNotEmpty() } ?: return
+        if (missionNow == id) return
+        val made = m.evidence.flatMap { it.drawings }.associateBy { it.id }
+        for (pane in terminal.state.panes.indices) terminal.editor(pane).state.objects
+            .filter { d -> made[d.id]?.let { it.anchors == d.anchors && it.label == d.label && it.style == d.style } == true }.forEach { terminal.deleteDrawing(pane, it.id) }
+        if (!chartControl.bringBack(m.viewBefore)) message = "The earlier view cannot be read any more."
+        keepMission(m.copy(viewBefore = ""))
+    }
+
+    /** Main thread. Saves a change that is not part of the research, and shows it. */
+    private fun keepMission(m: ResearchMission) {
+        if (mission?.id == m.id) mission = m
+        missions = missions.map { if (it.id == m.id) m else it }
+        revision++
+        worker.execute { if (missionNow != m.id) runCatching { missionStore.save(m) } }
     }
 
     private fun goOnWhenThePhoneIsReady(id: String) {
@@ -2566,6 +2613,10 @@ class AutonomousController(
 
         /** Bars before the first traded one of a live paper session, for the indicators. */
         private const val PAPER_WARM_UP_BARS = 500
+        /** Lines of formulas that one press puts under the chart. */
+        private const val MAX_EVIDENCE_LINES = 3
+        /** Bars that the chart shows of one finding. */
+        private const val EVIDENCE_BARS = 240L
     }
 
 }

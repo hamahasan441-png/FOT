@@ -1,8 +1,21 @@
 package com.fot.core.p23.qx.mission
 
+import com.fot.core.autonomous.stats.TrialMarket
+import com.fot.core.autonomous.stats.TrialRegistry
+import com.fot.core.charts.drawing.DrawingValidator
+import com.fot.core.indicators.factor.FactorExpression
+import com.fot.core.indicators.factor.FactorLibrary
 import com.fot.core.p23.agent.ResearchMemoryCategory
+import com.fot.core.p23.agent.factory.ArtifactState
+import com.fot.core.p23.common.Hashing
 import com.fot.core.p23.qx.QxLevelResearch
 import com.fot.core.p23.v4.OptimizationCancellation
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -81,6 +94,108 @@ class MissionRunnerTest {
         assertEquals(whole.log.map { it.summary }, m.log.map { it.summary })
     }
 
+    /** The request of the specification, on made prices with a cause that is known. */
+    @Test fun theWholeRequestEndsWithARuleAnIndicatorAndEvidenceForTheChart() {
+        val phone = phone()
+        phone.import(75_000, pull = 0.01, seed = 1)
+        val m = phone.run(phone.create(WHOLE, MissionBudget(maxCandidates = 3)).id)
+        assertEquals(describe(m), MissionState.COMPLETE, m.state)
+        assertTrue(m.goal.onChart)
+        assertTrue("the trials of every study count, and a real effect is still found: ${describe(m)}", m.accepted.isNotEmpty())
+        assertEquals(describe(m), HoldoutOutcome.CONFIRMED, m.holdout!!.outcome)
+
+        val visits = m.evidence.first()
+        assertEquals("Visits to levels", visits.title)
+        assertEquals(6, visits.drawings.size)
+        assertTrue("shapes without a name are evidence too, whether something came after them or not", m.evidence.any { it.shape.size == 24 && it.drawings.isNotEmpty() })
+        for (d in m.evidence.flatMap { it.drawings }) {
+            assertEquals(emptyList<String>(), DrawingValidator.validate(d))
+            assertTrue("no drawing shows anything of the untouched bars", d.seenUntilMs <= m.data!!.holdoutFromMs)
+            assertTrue(d.anchors.all { it.timeMs < d.seenUntilMs })
+            assertEquals("XAUUSD", d.symbol)
+        }
+        val made = m.evidence.filter { it.formula.isNotEmpty() }
+        assertTrue(describe(m), made.isNotEmpty())
+        // The indicator is there after a restart, says where it comes from, and a second research gives it no second name.
+        val again = phone.open()
+        for (e in made) {
+            val a = again.artifacts.find(e.indicator)
+            assertTrue("${e.title}: ${e.indicator}", a != null || FactorLibrary.find(e.indicator) != null)
+            assertEquals(FactorExpression.parse(e.formula).signalFingerprint, (a?.formula?.let(FactorExpression::parse) ?: FactorLibrary.find(e.indicator)!!.expression).signalFingerprint)
+            if (a != null) assertTrue(a.purpose, a.purpose.contains("measured on XAUUSD") && a.madeBy == MissionRunner.MADE_BY)
+        }
+        val names = again.artifacts.all().map { it.id }
+        val aside = names.first { it.startsWith("my.level_") }
+        assertTrue(again.artifacts.retire(aside))
+        val second = again.run(again.create(LEVELS).id)
+        assertEquals(names, again.artifacts.all().map { it.id })
+        assertTrue("the owner decides what is used", again.artifacts.find(aside)!!.state == ArtifactState.RETIRED && second.log.single { it.step == MissionStep.LEARN }.facts.any { aside in it && "retired" in it })
+        val levels = second.evidence.filter { it.formula.isNotEmpty() }
+        assertTrue(describe(second), levels.isNotEmpty() && levels.all { x -> x.indicator == made.single { it.title == x.title }.indicator })
+        assertEquals("the same places have the same names on the chart", visits.drawings.map { it.id }, second.evidence.first().drawings.map { it.id })
+        assertTrue(m.report.contains("## Evidence for the chart") && made.all { "`${it.indicator}`" in m.report })
+        assertEquals(m.reportHash, MissionReport.of(m.copy(log = m.log.dropLast(1))).second)
+    }
+
+    @Test fun pricesWithoutACauseGiveNoIndicatorAndSaySo() {
+        val phone = phone()
+        phone.import(9_000, pull = 0.0, seed = 3)
+        val m = phone.run(phone.create("Gold M5: identify unknown patterns and create a new indicator").id)
+        assertEquals(describe(m), MissionState.COMPLETE, m.state)
+        assertEquals(listOf(MissionTopic.FACTORS, MissionTopic.PATTERNS), m.goal.topics)
+        assertTrue(describe(m), m.evidence.none { it.formula.isNotEmpty() } && phone.artifacts.all().isEmpty())
+        assertTrue(describe(m), m.log.single { it.step == MissionStep.LEARN }.facts.any { it.startsWith("No formula held") })
+        assertTrue("a pattern that told nothing is knowledge too", phone.memory.all().any { it.strategyVersion == "pattern:unnamed" && it.category == ResearchMemoryCategory.REJECTED_HYPOTHESIS })
+    }
+
+    @Test fun aMissionThatIsStoppedInTheMiddleOfAStudyCountsItOnce() {
+        val text = "Gold M5: identify unknown patterns"
+        val whole = phone().also { it.import(20_000, 0.0, 5) }
+        val expected = whole.run(whole.create(text).id)
+        val phone = phone()
+        phone.import(20_000, 0.0, 5)
+        val id = phone.create(text).id
+        var m: ResearchMission
+        var stops = 0
+        do {
+            val token = OptimizationCancellation()
+            // It stops wherever it is then, also inside a study.
+            val stop = Thread { Thread.sleep(40L * (stops + 1)); token.cancel() }
+            m = phone.open().run(id, token) { if (it.nextStep == MissionStep.STUDY && stop.state == Thread.State.NEW) stop.start() }
+            stops++
+        } while (m.state == MissionState.PAUSED && stops < 200)
+        assertEquals(describe(m), MissionState.COMPLETE, m.state)
+        assertTrue("it was stopped at least once", stops > 1)
+        assertEquals(expected.evidence, m.evidence)
+        assertEquals(expected.log.map { it.facts }, m.log.map { it.facts })
+        fun counted(p: TestPhone) = p.trials.count(TrialRegistry.ANY, "patterns", TrialMarket("XAUUSD", "5M", TestPhone.start, TestPhone.start + 20_000 * step)).trials
+        assertTrue(counted(whole) > 100)
+        assertEquals(counted(whole), counted(phone))
+        fun kept(p: TestPhone) = p.open().memory.all().map { it.runId to it.statement }.filter { "-study:" in it.first }
+        assertEquals("the study without a name and the one with names", 2, kept(whole).map { it.first }.toSet().size)
+        assertEquals(kept(whole), kept(phone))
+    }
+
+    @Test fun aMissionOfAnEarlierVersionStaysReadable() {
+        val phone = phone()
+        phone.import(6_000, 0.003, 5)
+        val m = phone.run(phone.create(LEVELS).id)
+        assertTrue(m.evidence.isNotEmpty())
+        // What an earlier version wrote: the same file without the fields that came later.
+        fun cut(x: JsonElement): JsonElement = when (x) {
+            is JsonObject -> JsonObject((x - setOf("evidence", "viewBefore", "onChart")).mapValues { cut(it.value) })
+            is JsonArray -> JsonArray(x.map(::cut))
+            else -> x
+        }
+        val file = File(phone.dir, "missions/${m.id}.json")
+        val now = Json.parseToJsonElement(file.readText()).jsonObject
+        val payload = cut(now.getValue("payload"))
+        file.writeText(JsonObject(now + mapOf("payload" to payload, "payloadSha256" to JsonPrimitive(Hashing.sha256(payload.toString())))).toString())
+        assertFalse("evidence" in file.readText())
+        assertEquals(m.copy(evidence = emptyList()), phone.open().missions.load(m.id))
+        assertEquals("its data stays reserved", m.data!!.holdoutFromMs, phone.open().missions.developmentLimit(m.data!!.datasetId))
+    }
+
     @Test fun missingDataIsNamedAndTheMissionContinuesWhenItIsThere() {
         val phone = phone()
         val id = phone.create(GOAL).id
@@ -138,6 +253,7 @@ class MissionRunnerTest {
 
     private companion object {
         const val LEVELS = "Research Gold M5 and discover why support levels break or reverse."
+        const val WHOLE = "Study XAUUSD M5 data, discover why support levels sometimes break and sometimes reverse, identify unknown patterns, create a new indicator and strategy, validate them, and display the evidence on my chart."
         const val GOAL = "Research one year of Gold M5 data, discover why support levels break or reverse, and develop a robust strategy."
     }
 }

@@ -16,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import com.fot.core.autonomous.execution.DatasetSource
+import com.fot.core.designsystem.chart.FotShapePicture
 import com.fot.core.designsystem.components.FotBadge
 import com.fot.core.designsystem.components.FotButton
 import com.fot.core.designsystem.components.FotButtonSize
@@ -29,6 +30,7 @@ import com.fot.core.designsystem.components.FotPanelStyle
 import com.fot.core.designsystem.components.FotTextField
 import com.fot.core.designsystem.components.FotTone
 import com.fot.core.designsystem.components.color
+import com.fot.core.designsystem.fx.fotArrive
 import com.fot.core.designsystem.theme.FotTheme
 import com.fot.core.p23.qx.QxDirectIdea
 import com.fot.core.p23.qx.QxDiscoveryResult
@@ -165,6 +167,7 @@ private fun MissionView(controller: AutonomousController, m: ResearchMission, as
         ReturnBars(listOf("Rule" to h.netReturnPct, "Simple trend rule" to h.baselineReturnPct, "Holding" to h.holdReturnPct))
     }
     m.candidates.forEach { Rule(controller, it, onOpenChart) }
+    Findings(controller, m, onOpenChart)
     var steps by remember(m.id) { mutableStateOf(false) }
     var report by remember(m.id) { mutableStateOf(false) }
     QuantActionRow {
@@ -179,6 +182,36 @@ private fun MissionView(controller: AutonomousController, m: ResearchMission, as
     if (report) {
         FotKeyValueRow("Report hash", m.reportHash.take(16))
         SelectionContainer { Text(m.report, style = type.caption, color = colors.textSecondary, modifier = Modifier.testTag("mission_report_text")) }
+    }
+}
+
+/** What the studies found in the development data, and where on the chart it is. */
+@Composable
+private fun Findings(controller: AutonomousController, m: ResearchMission, onOpenChart: () -> Unit) {
+    if (m.evidence.isEmpty()) return
+    val colors = FotTheme.tokens.colors
+    val type = FotTheme.tokens.type
+    val busy = controller.missionRunning && controller.mission?.id == m.id
+    Text("Evidence", style = type.label, color = colors.textSecondary)
+    EvidenceButtons(controller, m, "mission", onOpenChart)
+    m.evidence.forEachIndexed { i, e ->
+        Column(Modifier.fillMaxWidth().testTag("mission_evidence_$i").fotArrive(i), verticalArrangement = Arrangement.spacedBy(FotTheme.tokens.space.space1)) {
+            Text(e.title, style = type.body, color = colors.textPrimary)
+            FotShapePicture(e.shape, "Form of ${e.title}", Modifier.fillMaxWidth())
+            Text(e.text, style = type.caption, color = colors.textMuted)
+            if (e.formula.isNotEmpty()) Text(if (e.indicator.isEmpty()) e.formula else "${e.formula}, kept as ${e.indicator}", style = type.caption, color = colors.textSecondary)
+            QuantActionRow { FotButton("Show it on the chart", onClick = { controller.showEvidence(m.id, i); onOpenChart() }, enabled = !busy, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "mission_evidence_show_$i") }
+        }
+    }
+}
+
+/** Puts the evidence of a mission on the chart, and brings back what the owner saw before. */
+@Composable
+internal fun EvidenceButtons(controller: AutonomousController, m: ResearchMission, tag: String, onOpenChart: () -> Unit) {
+    val busy = controller.missionRunning && controller.mission?.id == m.id
+    if (m.evidence.isNotEmpty()) QuantActionRow {
+        FotButton("Show the evidence on the chart", onClick = { controller.showEvidence(m.id); onOpenChart() }, enabled = !busy, size = FotButtonSize.SMALL, testTag = "${tag}_evidence_all")
+        if (m.viewBefore.isNotEmpty()) FotButton("Bring back my chart", onClick = { controller.hideEvidence(m.id) }, enabled = !busy, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "${tag}_chart_back")
     }
 }
 

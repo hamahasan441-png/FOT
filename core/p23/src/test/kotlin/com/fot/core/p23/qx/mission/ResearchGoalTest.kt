@@ -28,6 +28,24 @@ class ResearchGoalTest {
         assertEquals(listOf(MissionTopic.LEVELS), g.topics)
     }
 
+    @Test fun readsPatternsIndicatorsAndTheChart() {
+        val g = parse("Study one year of XAUUSD M5 data, discover why support levels sometimes break and sometimes reverse, identify unknown patterns, create a new indicator and strategy, validate them, and display the evidence on my chart.")
+        assertEquals("XAUUSD" to Timeframe.M5, g.market to g.timeframe)
+        assertEquals(365, g.days)
+        assertEquals(setOf(MissionTopic.LEVELS, MissionTopic.PATTERNS, MissionTopic.FACTORS), g.topics.toSet())
+        assertTrue(g.onChart)
+        assertEquals(listOf(MissionTopic.PATTERNS), parse("Does a double top on BTCUSDT 1h mean anything?").topics)
+        val k = parse("نموونەی نەناسراو لە زێڕ بدۆزەرەوە، ئیندیکەیتەرێک دروست بکە و بەڵگەکان لەسەر چارت پیشان بدە")
+        assertEquals(setOf(MissionTopic.PATTERNS, MissionTopic.FACTORS), k.topics.toSet())
+        assertTrue(k.onChart)
+        for (forExample in listOf("بۆ نموونە", "وەک نموونە", "وەکو نموونە")) {
+            val example = parse("$forExample ڕەوتی زێڕ")
+            assertEquals("for example is no pattern", listOf(MissionTopic.TREND), example.topics)
+            assertFalse(example.onChart)
+        }
+        assertFalse("a chart pattern is no wish for the chart", parse("Which chart patterns work on XAUUSD?").onChart)
+    }
+
     @Test fun readsSymbolsTimeframesAndPeriods() {
         assertEquals(listOf("BTCUSDT"), parse("Trend rules for BTC/USDT, 15 minute bars, last 6 months").symbols)
         assertEquals(Timeframe.M15, parse("Trend rules for BTC/USDT, 15 minute bars, last 6 months").timeframe)

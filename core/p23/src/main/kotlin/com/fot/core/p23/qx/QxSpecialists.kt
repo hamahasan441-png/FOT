@@ -135,6 +135,7 @@ object QxSpecialists {
             MissionTopic.LEVELS -> listOf("B03", "B27", "B28", "B49")
             MissionTopic.FACTORS -> listOf("B12", "B25", "B30", "B34")
             MissionTopic.TREND, MissionTopic.REVERSION -> listOf("B33")
+            MissionTopic.PATTERNS -> listOf("B29", "B59")
         })
         if (aiProposals) addAll(listOf("B32", "B33"))
         addAll(listOf("B26", "B31", "B39", "B42", "B43", "B44", "B45", "B46", "B47", "B48", "B50", "B52", "B53"))
