@@ -20,6 +20,9 @@ import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.Random
+import com.fot.core.autonomous.execution.RegimeClassifier
+import com.fot.core.autonomous.execution.SimulatedTrade
+import com.fot.core.autonomous.execution.StateTest
 
 class SeriesWorkspaceTest {
     private fun series(bars: Int, seed: Long = 1): MarketSeries {
@@ -67,6 +70,40 @@ class SeriesWorkspaceTest {
         val few = request(setOf(100, 300))
         assertEquals(StatOutcome.INCONCLUSIVE, RandomEntryTest.run(few, BacktestLabEngine.run(few), 7, policy)!!.outcome)
         assertNull(RandomEntryTest.run(strong, BacktestLabEngine.run(strong), 7, policy) { true })
+    }
+
+    /** Trades whose states come in runs, and whose results follow each other and spread more in some states. [loss] is lost in a range. */
+    private fun trades(random: Random, n: Int, loss: Double): List<SimulatedTrade> {
+        val states = listOf(RegimeClassifier.TRENDING_UP, RegimeClassifier.TRENDING_DOWN, RegimeClassifier.RANGE, RegimeClassifier.TRANSITION)
+        var state = 0
+        var before = 0.0
+        return List(n) {
+            if (random.nextInt(8) == 0) state = random.nextInt(4)
+            before = 0.3 * before + random.nextGaussian()
+            template.copy(entryRegime = states[state], rMultiple = before * (1 + 0.3 * state) - if (state == 2) loss else 0.0)
+        }
+    }
+    private val template by lazy { series(1_000).let { BacktestLabEngine.run(BacktestLabRequest(ResearchStrategyFactory.baseTrend(), it)).trades.first() } }
+
+    @Test fun aStateThatDoesNotMatterIsRarelyNamed() {
+        val p = (1L..400L).map { StateTest.run(trades(Random(it), 300, 0.0))!!.p }
+        val share = p.count { it <= 0.05 } / 400.0
+        assertTrue("$share", share in 0.02..0.085)
+        assertTrue("${p.average()}", p.average() in 0.45..0.55)
+    }
+
+    @Test fun theStateInWhichARuleLosesIsNamed() {
+        val found = (1L..40L).map { StateTest.run(trades(Random(it), 400, 1.2))!! }
+        assertTrue("${found.count { it.p <= 0.05 && it.state == RegimeClassifier.RANGE }}", found.count { it.p <= 0.05 && it.state == RegimeClassifier.RANGE } >= 34)
+        val one = found.first()
+        assertEquals(4, one.compared.size)
+        assertEquals(400, one.trades + one.otherTrades)
+        assertTrue(one.meanR < one.otherMeanR)
+        assertTrue(one.text(), one.matters && one.text().startsWith("Trades in the state range did worst: -") && one.text().endsWith(" % of cases."))
+        val chance = (1L..40L).map { StateTest.run(trades(Random(it), 300, 0.0))!! }.first { !it.matters }
+        assertTrue(chance.text(), chance.text().endsWith(" % of cases, so it says nothing about the rule."))
+        assertNull("too few trades outside of the state", StateTest.run(List(50) { template.copy(entryRegime = if (it < 40) "RANGE" else "TRANSITION") }))
+        assertNull("the start of a history has no state", StateTest.run(List(100) { template.copy(entryRegime = if (it < 50) "UNKNOWN" else "RANGE") }.filter { it.entryRegime == "UNKNOWN" }))
     }
 
     @Test fun matchedReturnsNeedACertainAdvantage() {

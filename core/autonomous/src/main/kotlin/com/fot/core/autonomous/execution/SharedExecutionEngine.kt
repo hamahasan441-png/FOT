@@ -351,7 +351,6 @@ class SharedExecutionEngine(
         var finalEquityForCurve = equity
         for (i in evalStart..end) {
             val bar = candles[i]
-            val regime = config.entryRegimeByIndex?.getOrNull(i) ?: "UNKNOWN"
 
             // 1. Pending exit signal at this bar's open.
             var pos = position
@@ -384,6 +383,8 @@ class SharedExecutionEngine(
                             val frac = fillFraction(bar)
                             val firstQty = orderQty * frac
                             val sig = signalList.getOrNull(entryOrder.signalIndex)
+                            // The state of the fill bar is known only at its close, after the entry.
+                            val regime = config.entryRegimeByIndex?.getOrNull(entryOrder.signalIndex) ?: "UNKNOWN"
                             val entryContext = mapOf(
                                 "signalIndex" to entryOrder.signalIndex.toString(),
                                 "regime" to regime,

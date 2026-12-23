@@ -74,12 +74,28 @@ class QxValidationDesignTest {
 
     @Test fun aStrongEffectPassesEveryGate() {
         val lab = Lab(60_000, pull = 0.003, seed = 1)
-        val d = lab.bridge.run(lab.prepared, lab.protocol())
+        val experiments = ImmutableExperimentStore(null)
+        val d = lab.bridge.run(lab.prepared, ResearchProtocol(experiments, ResearchMemoryStore(null) { start }, ProtocolRunStore(), lab.catalog))
         assertEquals(ProtocolRunStatus.COMPLETE, d.status)
         assertTrue(d.verdicts.joinToString("\n") { "${it.name} ${it.outcome} ${it.reason}" }, d.result().contains("(ACCEPTED)"))
         assertEquals(47, d.verdicts.last { it.name == "CANDIDATE_BASELINE_COMPARISON" }.sampleSize)
         assertTrue(d.simulatedOnly && d.noPromotion)
         assertTrue("not a claim about synthetic data", d.verdicts.none { it.reason.contains("synthetic", ignoreCase = true) })
+        val checks = ResearchProtocol.experiment(experiments, lab.prepared.spec.hash())!!.acceptanceChecks
+        assertTrue("an accepted rule failed no check\n" + checks.joinToString("\n") { "${it.passed} ${it.criterion}" }, checks.size > 8 && checks.all { it.passed })
+        assertTrue(d.summary, "${checks.size} of ${checks.size} checks passed" in d.summary)
+    }
+
+    @Test fun theWorstMarketStateIsRecordedWithItsChance() {
+        val lab = Lab(12_000, pull = 0.003, seed = 1)
+        val d = lab.bridge.run(lab.prepared, lab.protocol())
+        val state = d.verdicts.single { it.name == ResearchProtocol.MARKET_STATE }
+        assertEquals("it is no gate", "RECORDED", state.outcome)
+        assertTrue("${state.value}", state.value!! in 0.001..1.0)
+        val rows = d.regimeTable.filter { it.avgR != null && it.regime != "UNKNOWN" }
+        val row = rows.single { "in the state ${it.regime.lowercase().replace('_', ' ')} did worst" in state.reason }
+        assertTrue(state.reason, " in ${row.trades} trades, " in state.reason && " in the other ${d.regimeTable.sumOf { it.trades } - row.trades}." in state.reason)
+        assertEquals(state.sampleSize, d.regimeTable.sumOf { it.trades })
     }
 
     @Test fun pricesWithoutMemoryAreRejected() {
@@ -124,7 +140,7 @@ class QxValidationDesignTest {
     @Test fun anotherRecordForTheSamePlanNeedsANewEngineNumber() {
         val lab = Lab(12_000, pull = 0.003, seed = 1)
         val d = lab.bridge.run(lab.prepared, lab.protocol())
-        assertEquals("4:4cfb3953fcdd9943", "${ResearchProtocol.ENGINE}:" + com.fot.core.p23.common.Hashing.sha256(d.steps.joinToString { it.recordHash }).take(16))
+        assertEquals("5:aff072697597d1d3", "${ResearchProtocol.ENGINE}:" + com.fot.core.p23.common.Hashing.sha256(d.steps.joinToString { it.recordHash }).take(16))
     }
 
     @Test fun aReplayShowsTheTradesOfTheStoredTest() {

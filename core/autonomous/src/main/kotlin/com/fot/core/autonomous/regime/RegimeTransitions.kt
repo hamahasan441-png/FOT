@@ -149,7 +149,7 @@ object RegimeTransitions {
         }
     }
 
-    /** Transition-conditioned metrics for [trades] (bucketed by entry bar) with the minimum-sample rule. */
+    /** Transition-conditioned metrics for [trades] with the minimum-sample rule. The phase is the one at the close of the signal bar. */
     fun evaluate(
         trades: List<SimulatedTrade>,
         labels: List<RegimeLabel>,
@@ -158,7 +158,7 @@ object RegimeTransitions {
         policy: StatPolicy = StatPolicy.DEFAULT,
     ): TransitionConditionedEvaluation {
         val phases = phases(labels, windowBars)
-        val grouped = trades.groupBy { phases.getOrNull(it.entryIndex) ?: RegimePhase.UNKNOWN_REGIME }
+        val grouped = trades.groupBy { phases.getOrNull(it.entrySignalIndex) ?: RegimePhase.UNKNOWN_REGIME }
         fun b(phase: RegimePhase): RegimeBucketMetrics {
             val list = grouped[phase].orEmpty()
             return RegimeSampleRule.bucket(phase.name, list.map { it.netPnl }, list.map { it.rMultiple }, policy)

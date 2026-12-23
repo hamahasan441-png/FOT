@@ -3,8 +3,13 @@ package com.fot.core.p23.benchmark
 import com.fot.core.autonomous.event.Assumptions
 import com.fot.core.autonomous.event.Fidelity
 import com.fot.core.autonomous.event.InstrumentSpec
+import com.fot.core.autonomous.execution.BacktestLabEngine
+import com.fot.core.autonomous.execution.BacktestLabRequest
 import com.fot.core.autonomous.execution.ExecutionCosts
 import com.fot.core.autonomous.execution.MarketSeries
+import com.fot.core.autonomous.execution.SeriesWorkspace
+import com.fot.core.autonomous.execution.StateTest
+import com.fot.core.autonomous.research.ResearchStrategyFactory
 import com.fot.core.marketdata.HistoryRequest
 import com.fot.core.marketdata.ProviderResult
 import com.fot.core.model.Candle
@@ -61,6 +66,7 @@ fun main(args: Array<String>) {
     if ("trades" in steps) return trades(value("symbols", "BTCUSDT,ETHUSDT,XRPUSDT,PAXGUSDT").split(','), Timeframe.valueOf(value("timeframe", "M5")))
     if ("ticks" in steps) return ticks(dir, transport, value("symbols", "BTCUSDT").split(','), java.time.LocalDate.parse(value("from", "2026-12-14")), value("days", "5").toInt())
     if ("patterns" in steps) return patterns(value("symbols", "BTCUSDT,ETHUSDT,XRPUSDT,SOLUSDT,PAXGUSDT").split(','), listOf(Timeframe.H1, Timeframe.H4))
+    if ("states" in steps) return states(value("symbols", "BTCUSDT,ETHUSDT,XRPUSDT,SOLUSDT,PAXGUSDT").split(','), listOf(Timeframe.H1, Timeframe.H4))
     if ("live" in steps) return live(value("symbols", "BTCUSDT").split(','), value("seconds", "150").toLong())
 
     val pooled = LinkedHashMap<String, ArrayList<LevelModelFamilies.Scores>>()
@@ -340,6 +346,35 @@ private fun patterns(symbols: List<String>, timeframes: List<Timeframe>) {
         results.firstOrNull()?.shifts?.let { s -> delays += s.map { it.knownAt - it.at }; println("  ${s.size} volatility changes, known after ${s.map { it.knownAt - it.at }} bars, size ${s.map { f(it.ratio) }}") }
     }
     println("\n$tests studies: similar times held $similar times, $held of $shapes shapes held. Chance alone gives at most about ${f(tests * 0.05)} of each, and the same shape counts for both comparisons. A volatility change was known after ${delays.sorted().let { if (it.isEmpty()) "-" else it[it.size / 2] }} bars in the middle.")
+}
+
+/** Would it have helped to leave out the market state in which a rule did worst? The state is chosen on the first 60 % of the bars. */
+private fun states(symbols: List<String>, timeframes: List<Timeframe>) {
+    val provider = BinanceSpotProvider(OkHttpDownloadTransport())
+    val costs = ExecutionCosts(slippagePct = 0.02, commissionPct = BinanceSpotProvider.ASSUMED_FEE_PCT)
+    class Case(val name: String, val first: StateTest.Result, val later: Double, val laterOther: Double, val laterTrades: Int)
+    val series = timeframes.flatMap { frame -> symbols.map { it to frame } }.map { (symbol, frame) ->
+        val instrument = (provider.lookup(symbol) as ProviderResult.Success).value
+        MarketSeries(symbol, frame, (provider.barsSince(instrument, frame, System.currentTimeMillis() - 9_990 * frame.minutes * 60_000L, 10_000) as ProviderResult.Success).value.dropLast(1), volumeAvailable = true)
+    }
+    val rules = StrategyCatalog.examples().map { it.copy(shortEntryRules = null, shortExitRules = null, shortInvalidationRules = null) } + ResearchStrategyFactory.baseTrend()
+    val cases = series.parallelStream().map { s ->
+        val work = SeriesWorkspace(s)
+        val cut = s.candles.size * 6 / 10
+        rules.filter { s.timeframe in it.supportedTimeframes }.mapNotNull { rule ->
+            val trades = BacktestLabEngine.run(BacktestLabRequest(rule, s, costs = costs, workspace = work)).trades
+            val (first, later) = trades.partition { it.exitIndex < cut }
+            val found = StateTest.run(first) ?: return@mapNotNull null
+            val (inside, outside) = later.filter { it.entrySignalIndex >= cut }.partition { it.entryRegime == found.state }
+            if (inside.size < 10 || outside.size < 10) null
+            else Case("${s.symbol} ${s.timeframe.label} ${rule.id}", found, inside.map { it.rMultiple }.average(), outside.map { it.rMultiple }.average(), later.size)
+        }
+    }.toList().flatten()
+    fun sum(name: String, list: List<Case>) = println("$name: ${list.size} rules; the state was worse than the others by ${f(list.map { it.first.otherMeanR - it.first.meanR }.average())} R in the first part and ${f(list.map { it.laterOther - it.later }.average())} R later, worse again in ${list.count { it.laterOther > it.later }}")
+    cases.sortedBy { it.first.p }.forEach { println("  ${it.name.padEnd(48)} without ${it.first.state.padEnd(13)} p ${f(it.first.p)}: ${it.first.trades} trades ${f(it.first.meanR)} R, others ${f(it.first.otherMeanR)} R; later ${f(it.later)} R, others ${f(it.laterOther)} R (${it.laterTrades} trades)") }
+    sum("All", cases)
+    sum("p up to 0.05", cases.filter { it.first.p <= 0.05 })
+    sum("p above 0.05", cases.filter { it.first.p > 0.05 })
 }
 
 private fun f(x: Double) = "%.4f".format(Locale.ROOT, x)

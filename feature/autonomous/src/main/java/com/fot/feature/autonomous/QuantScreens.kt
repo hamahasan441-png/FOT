@@ -20,6 +20,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -31,6 +33,7 @@ import com.fot.core.autonomous.evolution.StrategyVersionRecord
 import com.fot.core.autonomous.execution.BacktestLabReport
 import com.fot.core.autonomous.execution.MetricsSnapshot
 import com.fot.core.autonomous.execution.MonteCarloPolicy
+import com.fot.core.autonomous.execution.StateTest
 import com.fot.core.autonomous.execution.WalkForwardOptimizationReport
 import com.fot.core.autonomous.observer.FeedStatus
 import com.fot.core.autonomous.observer.MarketObserverReport
@@ -51,6 +54,8 @@ import com.fot.core.common.format.MissingValue
 import com.fot.core.common.format.PercentFormatter
 import com.fot.core.common.format.PriceFormatter
 import com.fot.core.p23.qx.evolution.StrategyEvolution
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 // ---------------------------------------------------------------------------- shared helpers
 
@@ -390,6 +395,8 @@ private fun BacktestReportBody(report: BacktestLabReport) {
         CapitalChart(report.equityCurve)
         ResultChart(report.trades)
         report.metrics?.let { m -> GroupChart("Average result by market state at the entry", m.regimePerformance.values.map { groupOf(EnumLabels.label(it.regime), it.tradeCount, it.avgR) }, "regime_chart") }
+        val worst by produceState<StateTest.Result?>(null, report.runId) { value = withContext(Dispatchers.Default) { StateTest.run(report.trades) } }
+        worst?.let { Text(it.text(), Modifier.testTag("state_test"), style = FotTheme.tokens.type.caption, color = colors.textSecondary) }
         GroupChart("Average result by scenario", report.scenarioAnalysis.values.map { groupOf(EnumLabels.label(it.scenario), it.tradeCount, it.avgR) }, "scenario_chart")
     }
     FotDisclosure("All numbers", testTag = "backtest_details") {
@@ -613,7 +620,7 @@ internal fun StrategyLabDestination(controller: AutonomousController, runAction:
                     Text(e.summary, style = FotTheme.tokens.type.caption, color = colors.textSecondary)
                     Text("Hash: ${e.recordHash.take(24)}… · lookAheadGuard=${e.lookAheadGuard} · synthetic=${e.syntheticResearchOnly}", style = FotTheme.tokens.type.caption, color = colors.textMuted)
                     if (e.acceptanceChecks.isNotEmpty()) {
-                        Text("Acceptance checks: " + e.acceptanceChecks.joinToString(" | ") { "${it.criterion}=${if (it.passed) "PASS" else "FAIL"} (${it.evidence})" }, style = FotTheme.tokens.type.caption, color = colors.textMuted)
+                        Text("Acceptance checks: " + e.acceptanceChecks.joinToString(" | ") { "${it.criterion}=${if (it.passed) "met" else "not met"} (${it.evidence})" }, style = FotTheme.tokens.type.caption, color = colors.textMuted)
                     }
                     if (e.rejectionChecks.isNotEmpty()) {
                         Text("Rejection checks: " + e.rejectionChecks.joinToString(" | ") { "${it.criterion}=${if (it.passed) "TRIGGERED" else "clear"} (${it.evidence})" }, style = FotTheme.tokens.type.caption, color = colors.textMuted)

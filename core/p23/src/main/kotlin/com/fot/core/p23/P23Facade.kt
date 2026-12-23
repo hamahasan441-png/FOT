@@ -396,7 +396,7 @@ class P23Facade(
             store.run(hypothesis, data)
         }
         val r = outcome.result
-        fun checks(list: List<CriterionCheck>) = list.joinToString("\n") { "${if (it.passed) "PASS" else "FAIL"} ${it.criterion}: ${it.evidence}".take(300) }.ifBlank { "none" }
+        fun checks(list: List<CriterionCheck>) = list.joinToString("\n") { "${if (it.passed) "met" else "not met"}: ${it.criterion}: ${it.evidence}".take(300) }.ifBlank { "none" }
         return mapOf("hypothesisId" to r.hypothesisId, "experimentId" to r.experimentId, "verdict" to r.verdict, "summary" to r.summary.take(600),
             "acceptance" to checks(r.acceptanceChecks), "rejection" to checks(r.rejectionChecks),
             "alreadyRecorded" to outcome.wasAlreadyRecorded.toString(), "synthetic" to r.syntheticResearchOnly.toString(),

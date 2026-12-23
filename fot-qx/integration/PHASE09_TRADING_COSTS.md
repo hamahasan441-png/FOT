@@ -1,7 +1,8 @@
 # Phase 03/09 repair — trading costs
 
 Status: fixed in the backtest kernel and in the paper trading engine. Engine version
-`fot-shared-execution-2.3.0` (2.3.1 since phase 13, see `PHASE13_VERIFICATION.md`).
+`fot-shared-execution-2.3.0` (2.3.1 since phase 13, see `PHASE13_VERIFICATION.md`; 2.3.2 names the market
+state of a trade from its signal bar, see DEF-024 in `FOT_DEFECT_REGISTER.json`).
 
 ## What was wrong
 

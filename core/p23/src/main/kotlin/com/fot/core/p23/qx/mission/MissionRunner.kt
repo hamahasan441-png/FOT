@@ -46,6 +46,7 @@ import com.fot.core.p23.qx.StudyClaims
 import com.fot.core.p23.v4.OptimizationCancellation
 import com.fot.core.p23.v4.protocol.ProtocolRunStatus
 import com.fot.core.p23.v4.protocol.ResearchDossier
+import com.fot.core.p23.v4.protocol.ResearchProtocol
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.ln
@@ -483,9 +484,10 @@ class MissionRunner(
             if (dossier.status != ProtocolRunStatus.COMPLETE || experiment == null)
                 return put(current.copy(state = CandidateState.NOT_VALID, note = dossier.stopReasons.firstOrNull() ?: dossier.steps.lastOrNull()?.reason ?: "The test did not finish."))
             val checks = dossier.verdicts.filter { it.name in CHECKS }.map { MissionCheck(it.name, it.outcome, it.value?.takeIf(Double::isFinite), it.reason.take(300)) }
-            val weak = dossier.regimeTable.filter { it.trades >= 10 && (it.avgR ?: 0.0) < 0 }.minByOrNull { it.avgR!! }
+            // Another rule without the worst state would be chosen from the same prices, and on real prices the difference did not last.
+            val state = dossier.verdicts.firstOrNull { it.name == ResearchProtocol.MARKET_STATE && it.value!! <= 0.05 }
             val why = checks.filter { it.outcome != "PASS" && it.outcome != "RESEARCH_SUPPORTED" }.map { CHECKS.getValue(it.name) } +
-                listOfNotNull(weak?.let { "It lost most in the regime ${it.regime.lowercase().replace('_', ' ')}: ${number(it.avgR!!)} R in ${it.trades} trades." })
+                listOfNotNull(state?.reason)
             put(current.copy(state = CandidateState.TESTED, verdict = experiment.verdict, trades = experiment.metrics["oos.trades"]?.toInt() ?: 0, expectancyR = experiment.metrics["oos.expectancyR"],
                 netReturnPct = experiment.metrics["fullPeriod.netReturnPct"], checks = checks, why = if (experiment.verdict == "ACCEPTED") emptyList() else why,
                 experimentId = experiment.experimentId, claimId = dossier.claimId, dossierHash = dossier.dossierHash))
