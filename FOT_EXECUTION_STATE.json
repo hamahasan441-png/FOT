@@ -2,8 +2,9 @@
  "schema": 1,
  "updated_on": "2026-12-23",
  "branch": "ccr-21327d9d-lsgusq",
- "base_commit": "ce591f97",
- "pull_request": "https://github.com/hamahasan441-png/FOT/pull/47",
+ "base_commit": "d1005d60",
+ "pull_request": "https://github.com/hamahasan441-png/FOT/pull/48",
+ "earlier_pull_request": "https://github.com/hamahasan441-png/FOT/pull/47",
  "status_words": {
   "DONE": "The planned part runs and its tests pass.",
   "PARTLY_DONE": "A named part is missing.",
@@ -21,6 +22,121 @@
   }
  ],
  "rust_decision": "No Rust. No measurement shows a need: 9,988 bars take 3 to 6 seconds for the slowest new study on the build machine.",
+ "section_15": [
+  {
+   "item": "Strategy DNA",
+   "where": "core/p23/src/main/kotlin/com/fot/core/p23/qx/evolution/StrategyEvolution.kt",
+   "tests": [
+    "StrategyEvolutionTest"
+   ],
+   "note": "StrategyNode.parts: every part of a rule in words. The panel names the parts that changed."
+  },
+  {
+   "item": "Strategy lineage",
+   "where": "core/p23/src/main/kotlin/com/fot/core/p23/qx/evolution/StrategyEvolution.kt",
+   "tests": [
+    "StrategyEvolutionTest",
+    "RuleVersionsUiTest"
+   ],
+   "note": "genealogy(): parent, versions and tests."
+  },
+  {
+   "item": "Negative knowledge",
+   "where": "core/p23/src/main/kotlin/com/fot/core/p23/qx/mission/MissionRunner.kt",
+   "tests": [
+    "MissionRunnerTest",
+    "LevelModelsTest"
+   ],
+   "note": "A failed rule, test or level study is kept as KnowledgeSubject.NEGATIVE."
+  },
+  {
+   "item": "Experiment memory",
+   "where": "core/p23/src/main/kotlin/com/fot/core/p23/qx/mission/EarlierResearch.kt",
+   "tests": [
+    "EarlierResearchTest"
+   ],
+   "note": "Finished tests are read again by later missions."
+  },
+  {
+   "item": "Online learning",
+   "where": "core/p23/src/main/kotlin/com/fot/core/p23/qx/evolution/LevelModels.kt",
+   "tests": [
+    "LevelModelsTest",
+    "LevelModelsUiTest"
+   ],
+   "note": "A finished level study trains a new version of a local model. It never replaces the one in use by itself."
+  },
+  {
+   "item": "Drift detection",
+   "where": "core/autonomous/src/main/kotlin/com/fot/core/autonomous/evolution/DegradationMonitor.kt",
+   "tests": [
+    "R07GovernanceTest",
+    "RuleVersionsUiTest"
+   ],
+   "note": "Watches an approved rule. MarketChanges compares the market of the test with the new bars."
+  },
+  {
+   "item": "Champion and challenger",
+   "where": "core/p23/src/main/kotlin/com/fot/core/p23/qx/evolution/StrategyEvolution.kt",
+   "tests": [
+    "StrategyEvolutionTest"
+   ],
+   "note": "forwardTest() compares a candidate with the approved version on bars that neither has seen."
+  },
+  {
+   "item": "Transfer learning",
+   "where": "core/p23/src/main/kotlin/com/fot/core/p23/qx/mission/MissionRunner.kt",
+   "tests": [
+    "EarlierResearchTest",
+    "MissionRunnerTest"
+   ],
+   "note": "An accepted rule is tested on another market without a change."
+  },
+  {
+   "item": "Meta-learning",
+   "where": "core/p23/src/main/kotlin/com/fot/core/p23/qx/mission/EarlierResearch.kt",
+   "tests": [
+    "EarlierResearchTest"
+   ],
+   "note": "ResearchRecord orders the next tests, only when it predicted better than the plain average."
+  },
+  {
+   "item": "Adversarial testing",
+   "where": "core/autonomous/src/main/kotlin/com/fot/core/autonomous/execution/CandidateChecks.kt",
+   "tests": [
+    "SeriesWorkspaceTest",
+    "QxValidationDesignTest",
+    "AiLearningTest"
+   ],
+   "note": "Random entries, higher costs, neighbouring numbers, shuffled blocks and the worst market state. A critic with fixed rules reads each idea."
+  },
+  {
+   "item": "Model versions",
+   "where": "core/p23/src/main/kotlin/com/fot/core/p23/qx/evolution/LevelModels.kt",
+   "tests": [
+    "LevelModelsTest"
+   ],
+   "note": "Every trained model stays, with its data and its tests."
+  },
+  {
+   "item": "Shadow evaluation",
+   "where": "core/p23/src/main/kotlin/com/fot/core/p23/qx/evolution/StrategyEvolution.kt",
+   "tests": [
+    "StrategyEvolutionTest",
+    "PaperTradingTest"
+   ],
+   "note": "A candidate runs on paper over the new bars beside the approved rule."
+  },
+  {
+   "item": "Rollback",
+   "where": "core/autonomous/src/main/kotlin/com/fot/core/autonomous/evolution/StrategyVersionStore.kt",
+   "tests": [
+    "R07GovernanceTest",
+    "R07GovernanceUiTest"
+   ],
+   "note": "rollbackTo() needs a reason and the confirmation of the owner."
+  }
+ ],
  "tasks": [
   {
    "id": "OMEGA-A1",
@@ -29,7 +145,8 @@
    "status": "DONE",
    "depends_on": [],
    "commits": [
-    "this commit"
+    "f1726b2",
+    "6c96dd1"
    ],
    "files": [
     "FOT_CAPABILITY_MATRIX.json",
@@ -37,10 +154,10 @@
    ],
    "upstream": [],
    "tests": [],
-   "result": "45 capabilities and 22 defects with evidence. 12 defects are repaired.",
+   "result": "60 capabilities and 39 defects with evidence. 35 defects are repaired, 2 were measured and kept, 1 is open and 1 is blocked. The second backtest engine and 13 types without any use are gone.",
    "limitations": "Old phase documents were read only where a capability needed them.",
    "remaining_risks": "",
-   "next_action": "Decide about the 48 unused types (DEF-021)."
+   "next_action": "Decide about the types that only tests use when a stream of the order book exists."
   },
   {
    "id": "OMEGA-A2",
@@ -49,14 +166,14 @@
    "status": "DONE",
    "depends_on": [],
    "commits": [
-    "this commit"
+    "f1726b2"
    ],
    "files": [
     "FOT_UPSTREAM_AUDIT.json"
    ],
    "upstream": [],
    "tests": [],
-   "result": "9 independently implemented, 3 integrated earlier, 14 reference, 19 deferred, 12 rejected.",
+   "result": "11 independently implemented, 3 integrated earlier, 13 reference, 18 deferred, 12 rejected.",
    "limitations": "Source files were read for 34 repositories. For 23 only the licence and the file list were seen. No upstream code was run.",
    "remaining_risks": "",
    "next_action": "Read the source before any deferred project is used."
@@ -124,16 +241,18 @@
   {
    "id": "OMEGA-C1",
    "phase": "C",
-   "title": "Event core with orders, latency, waiting line, funding and risk checks",
+   "title": "Event core with orders, latency, waiting line, funding and risk checks; one set of rules for bars",
    "status": "DONE",
    "depends_on": [
     "OMEGA-A1"
    ],
    "commits": [
-    "3f32fca"
+    "3f32fca",
+    "e653ebd"
    ],
    "files": [
-    "core/autonomous/src/main/kotlin/com/fot/core/autonomous/event/"
+    "core/autonomous/src/main/kotlin/com/fot/core/autonomous/event/",
+    "core/autonomous/src/main/kotlin/com/fot/core/autonomous/execution/BarRules.kt"
    ],
    "upstream": [
     "nautechsystems/nautilus_trader@8a5c0ad",
@@ -141,12 +260,15 @@
    ],
    "tests": [
     "ExchangeTest",
-    "EventEngineTest"
+    "EventEngineTest",
+    "BarRulesTest",
+    "ExecutionPropertiesTest",
+    "SharedBacktestAdapterTest"
    ],
-   "result": "Same trades as the candle engine from bars.",
-   "limitations": "Paper trading keeps its own code (DEF-014).",
-   "remaining_risks": "Three places decide about fills.",
-   "next_action": "Run the event core beside paper trading, then replace it."
+   "result": "Backtest, walk-forward, replay and paper trading fill a bar by BarRules. 1,000 random cases gave the same 44,528 backtest trades and 27,383 paper trades before and after. The event core makes the same trades from bars.",
+   "limitations": "The event core matches orders with its own code, because it reads single trades and books.",
+   "remaining_risks": "Two places decide about fills, and tests compare them.",
+   "next_action": "Real books for the waiting line."
   },
   {
    "id": "OMEGA-D1",
@@ -210,97 +332,185 @@
   {
    "id": "OMEGA-G1",
    "phase": "G",
-   "title": "Patterns without a name",
-   "status": "PARTLY_DONE",
+   "title": "Patterns with and without a name",
+   "status": "DONE",
    "depends_on": [
     "OMEGA-I1"
    ],
    "commits": [
-    "424ac5e"
+    "424ac5e",
+    "516130b",
+    "33f46a2",
+    "7e43ed3",
+    "a58c0d0"
    ],
    "files": [
-    "core/p23/src/main/kotlin/com/fot/core/p23/quant/pattern/"
+    "core/p23/src/main/kotlin/com/fot/core/p23/quant/pattern/",
+    "core/p23/src/main/kotlin/com/fot/core/p23/qx/QxPatternResearch.kt",
+    "core/p23/src/main/kotlin/com/fot/core/p23/qx/QxShapeResearch.kt",
+    "feature/autonomous/src/main/java/com/fot/feature/autonomous/PatternPanel.kt"
    ],
    "upstream": [
     "stumpy-dev/stumpy@7f7c771",
     "deepcharles/ruptures@c68032c"
    ],
    "tests": [
-    "PatternStudyTest"
+    "PatternStudyTest",
+    "KnownPatternsTest",
+    "QxPatternResearchTest",
+    "QxShapeResearchTest",
+    "PatternUiTest",
+    "MarketReadToolsTest"
    ],
-   "result": "60 studies on five real markets: no more hits than chance.",
-   "limitations": "No shapelets, no clusters, no split by regime.",
+   "result": "22 patterns with a name, similar times, repeating shapes, unusual windows, volatility changes, eight groups of shapes, and shapes chosen by what came after them. On five real markets: no more hits than chance. With a name 5 of 676 tests held alone and none of 203 when all markets were tested together.",
+   "limitations": "Prices only. Volume and order flow are not part of a shape. Every split leaves fewer cases, so weak effects stay unseen.",
    "remaining_risks": "None for trading: a finding still has to pass the full protocol.",
-   "next_action": "Split the study by regime and count each split as a trial."
+   "next_action": "Nothing that is known to help. More data comes before more methods."
   },
   {
    "id": "OMEGA-H1",
    "phase": "H",
-   "title": "Stored formulas and lists of steps",
+   "title": "Stored formulas, indicators of several lines, scans, lists of steps and template drafts",
    "status": "PARTLY_DONE",
    "depends_on": [
     "OMEGA-B1"
    ],
    "commits": [
     "dcf5dda",
-    "ab3a96e"
+    "ab3a96e",
+    "42d592d",
+    "a866b65",
+    "163847e"
    ],
    "files": [
     "core/p23/src/main/kotlin/com/fot/core/p23/agent/factory/Artifacts.kt",
+    "core/p23/src/main/kotlin/com/fot/core/p23/agent/OwnerDesk.kt",
+    "core/p23/src/main/kotlin/com/fot/core/p23/agent/MarketScan.kt",
+    "core/indicators/src/main/kotlin/com/fot/core/indicators/factor/FormulaIndicator.kt",
     "feature/autonomous/src/main/java/com/fot/feature/autonomous/ArtifactPanel.kt"
    ],
    "upstream": [],
    "tests": [
     "ArtifactFactoryTest",
+    "FormulaIndicatorTest",
+    "MarketScanTest",
+    "ScanUiTest",
     "AgentRunnerTest",
-    "MasterAiTaskTest"
+    "MasterAiTaskTest",
+    "MarketReadToolsTest",
+    "P22ControllerTest"
    ],
-   "result": "Versions, checks, restart and use by name work.",
-   "limitations": "No factory for templates, indicators with several outputs, or new tools.",
+   "result": "Versions, checks, restart and use by name work. A stored formula can be part of a new one, a line on the chart or a condition for all markets. A template draft waits for the owner.",
+   "limitations": "A list of steps has no conditions and no loops. A tool with code of its own is left out on purpose.",
    "remaining_risks": "None known.",
-   "next_action": "Templates next, because their data model exists."
+   "next_action": "Conditions in a list of steps, when a real model shows a need."
   },
   {
    "id": "OMEGA-J1",
    "phase": "J",
-   "title": "Evolution of rules",
-   "status": "NOT_STARTED",
+   "title": "Evolution of formulas and rules",
+   "status": "DONE",
    "depends_on": [
     "OMEGA-I1"
    ],
-   "commits": [],
-   "files": [],
+   "commits": [
+    "950c8e6",
+    "a5564a8"
+   ],
+   "files": [
+    "core/p23/src/main/kotlin/com/fot/core/p23/quant/factor/FormulaSearch.kt",
+    "core/p23/src/main/kotlin/com/fot/core/p23/qx/evolution/StrategyEvolution.kt",
+    "core/p23/src/main/kotlin/com/fot/core/p23/qx/evolution/LevelModels.kt",
+    "core/p23/src/main/kotlin/com/fot/core/p23/qx/mission/EarlierResearch.kt",
+    "core/autonomous/src/main/kotlin/com/fot/core/autonomous/execution/CandidateChecks.kt"
+   ],
    "upstream": [],
-   "tests": [],
-   "result": "What existed was checked: versions, tests on new bars, watch for decay, approval by the owner.",
-   "limitations": "",
-   "remaining_risks": "",
-   "next_action": "Keep different solutions alive in the search, with the trial count it needs."
+   "tests": [
+    "FormulaSearchTest",
+    "StrategyEvolutionTest",
+    "LevelModelsTest",
+    "EarlierResearchTest",
+    "SeriesWorkspaceTest",
+    "R07GovernanceTest"
+   ],
+   "result": "The search keeps several kinds of formulas alive. On 40 invented markets it found the first cause in 31 instead of 17. Every item of section 15 is listed under section_15.",
+   "limitations": "No crossing of whole rules, because every try makes the test of all others harder. A second try without the worst market state was measured on real prices and left out: 0.14 R better in the first part, 0.01 R later.",
+   "remaining_risks": "More kinds in the search do not make a market predictable.",
+   "next_action": "Only when real tests show a need."
   },
   {
    "id": "OMEGA-K1",
    "phase": "K",
-   "title": "Drawings of Master AI on the chart",
+   "title": "Master AI on the chart: drawings, markets, indicators, and its steps by light",
    "status": "DONE",
    "depends_on": [
     "OMEGA-B1"
    ],
    "commits": [
     "dcf5dda",
-    "d776ebf"
+    "d776ebf",
+    "5f0d888",
+    "b41550f",
+    "671d05f",
+    "a355ee9",
+    "3683b8b",
+    "4e5a5e5",
+    "d4d4ee4",
+    "f289d4e"
    ],
    "files": [
-    "core/p23/src/main/kotlin/com/fot/core/p23/agent/ChartDrawingTools.kt"
+    "core/p23/src/main/kotlin/com/fot/core/p23/agent/ChartDrawingTools.kt",
+    "core/p23/src/main/kotlin/com/fot/core/p23/agent/ChartControlTools.kt",
+    "core/p23/src/main/kotlin/com/fot/core/p23/quant/PriceRange.kt",
+    "core/designsystem/src/main/java/com/fot/core/designsystem/fx/",
+    "feature/autonomous/src/main/java/com/fot/feature/autonomous/AiSteps.kt"
    ],
    "upstream": [],
    "tests": [
     "ChartDrawingToolsTest",
-    "MasterAiTaskTest"
+    "ChartControlTest",
+    "MarketStateTest",
+    "PriceRangeTest",
+    "MasterAiTaskTest",
+    "MasterAiChartTest",
+    "AiLightsUiTest",
+    "AiStepsTest",
+    "FxContrastTest"
    ],
-   "result": "Six kinds, with undo. Projections are dashed and lie in the future only.",
-   "limitations": "Six kinds of drawings.",
+   "result": "Eleven kinds of drawings, with undo. Projections are dashed and lie in the future only. Master AI opens a market and chooses period, layers and indicators, and one tap brings the earlier chart back. The chart shows the real step of the AI by light.",
+   "limitations": "The owner has to allow names of markets first. Look and speed of the lights were not judged on a phone.",
    "remaining_risks": "",
    "next_action": "A drawing that follows a condition needs its own design."
+  },
+  {
+   "id": "OMEGA-M1",
+   "phase": "G, H, I, K",
+   "title": "A mission from one sentence to a rule, an indicator and evidence on the chart (section 13)",
+   "status": "DONE",
+   "depends_on": [
+    "OMEGA-G1",
+    "OMEGA-H1",
+    "OMEGA-K1"
+   ],
+   "commits": [
+    "892be6e",
+    "a58c0d0"
+   ],
+   "files": [
+    "core/p23/src/main/kotlin/com/fot/core/p23/qx/mission/MissionRunner.kt",
+    "core/p23/src/main/kotlin/com/fot/core/p23/qx/mission/MissionEvidence.kt",
+    "feature/autonomous/src/main/java/com/fot/feature/autonomous/MissionPanel.kt"
+   ],
+   "upstream": [],
+   "tests": [
+    "MissionRunnerTest",
+    "ResearchGoalTest",
+    "MissionUiTest"
+   ],
+   "result": "The example of the instruction passed on 75,000 made bars with a known cause: a rule was found, held on the untouched bars and was kept as an indicator, and its evidence was put on the chart. On prices without a cause nothing is kept, and the report says so.",
+   "limitations": "No year of real gold prices was at hand. A mission reads imported data and downloads of the owner.",
+   "remaining_risks": "A real market may hold no cause that survives.",
+   "next_action": "The owner imports a year of XAUUSD and starts the same sentence."
   },
   {
    "id": "OMEGA-L1",

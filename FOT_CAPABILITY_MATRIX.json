@@ -16,27 +16,21 @@
   "android_device": "EMULATOR when a test of the CI ran on an Android 15 emulator. Nothing ran on a real phone."
  },
  "counts": {
-  "VERIFIED": 32,
-  "PLACEHOLDER": 2,
-  "PARTIAL": 2,
-  "DUPLICATE": 1,
+  "VERIFIED": 51,
+  "PARTIAL": 3,
   "UNCONNECTED": 1,
-  "MISSING": 5,
+  "MISSING": 3,
   "BLOCKED": 2
  },
  "tools": {
-  "registered": 38,
-  "with_a_result_on_the_phone": 34,
-  "act_on_nothing": [
-   "RequestPaperExit",
-   "RequestPaperCancellation",
-   "ProposeTemplateDraft"
-  ],
+  "registered": 41,
+  "with_a_result_on_the_phone": 40,
+  "act_on_nothing": [],
   "need_a_computer": [
    "RunVectorBTResearch"
   ],
-  "offered_to_a_model": 29,
-  "offered_after_the_owner_allows_the_account": 32,
+  "offered_to_a_model": 34,
+  "offered_after_the_owner_allows_the_account": 37,
   "note": "Tools of a source that is not connected are left out of a task."
  },
  "capabilities": [
@@ -159,35 +153,45 @@
    ],
    "real_data": "NO",
    "android_device": "NO",
-   "limits": "Six kinds of drawings."
+   "limits": "Eleven kinds of drawings."
   },
   {
    "id": "CAP-008",
    "area": "Agent",
-   "capability": "Exit and cancellation of a paper order as a tool",
-   "state": "PLACEHOLDER",
-   "entry_point": "None",
+   "capability": "Close a paper position or cancel a paper order as a tool",
+   "state": "VERIFIED",
+   "entry_point": "RequestPaperExit and RequestPaperCancellation, for the roles; Research, \"Close position\"",
    "code": [
-    "core/p23/src/main/kotlin/com/fot/core/p23/P23Facade.kt"
+    "core/p23/src/main/kotlin/com/fot/core/p23/agent/OwnerDesk.kt",
+    "core/autonomous/src/main/kotlin/com/fot/core/autonomous/paper/PaperTradingEngine.kt"
    ],
-   "tests": [],
+   "tests": [
+    "PaperOpenSessionTest",
+    "MarketReadToolsTest",
+    "P22ControllerTest",
+    "P22UiTest"
+   ],
    "real_data": "NO",
    "android_device": "NO",
-   "limits": "DEF-010. Not offered to a model."
+   "limits": "They act on the paper session of the owner. They are not offered to a model that works on its own."
   },
   {
    "id": "CAP-009",
    "area": "Agent",
    "capability": "Template draft as a tool",
-   "state": "PLACEHOLDER",
-   "entry_point": "None",
+   "state": "VERIFIED",
+   "entry_point": "ProposeTemplateDraft; the owner applies it in Template Studio",
    "code": [
-    "core/p23/src/main/kotlin/com/fot/core/p23/P23Facade.kt"
+    "core/p23/src/main/kotlin/com/fot/core/p23/agent/OwnerDesk.kt",
+    "core/autonomous/src/main/kotlin/com/fot/core/autonomous/template/TemplateOs.kt"
    ],
-   "tests": [],
+   "tests": [
+    "MarketReadToolsTest",
+    "P22ControllerTest"
+   ],
    "real_data": "NO",
    "android_device": "NO",
-   "limits": "DEF-011. Not offered to a model."
+   "limits": "A draft changes nothing until the owner applies it."
   },
   {
    "id": "CAP-010",
@@ -213,11 +217,13 @@
    "state": "VERIFIED",
    "entry_point": "Research",
    "code": [
-    "core/autonomous/src/main/kotlin/com/fot/core/autonomous/execution/SharedExecutionEngine.kt"
+    "core/autonomous/src/main/kotlin/com/fot/core/autonomous/execution/SharedExecutionEngine.kt",
+    "core/autonomous/src/main/kotlin/com/fot/core/autonomous/execution/BarRules.kt"
    ],
    "tests": [
     "ExecutionPropertiesTest",
-    "CrossEngineParityTest"
+    "CrossEngineParityTest",
+    "SharedBacktestAdapterTest"
    ],
    "real_data": "YES",
    "android_device": "NO",
@@ -287,42 +293,44 @@
    "tests": [
     "PaperTradingTest",
     "PaperHardeningTest",
+    "PaperOpenSessionTest",
     "ExecutionPropertiesTest"
    ],
    "real_data": "NO",
    "android_device": "NO",
-   "limits": "Uses its own code beside the event core (DEF-014)."
+   "limits": "Fills are decided from bars, by the same rules as in a backtest."
   },
   {
    "id": "CAP-016",
    "area": "Execution",
-   "capability": "One decision about fills for backtest, replay and paper",
-   "state": "DUPLICATE",
+   "capability": "One set of rules about fills for backtest, walk-forward, replay and paper",
+   "state": "VERIFIED",
    "entry_point": "Research and Chart",
    "code": [
+    "core/autonomous/src/main/kotlin/com/fot/core/autonomous/execution/BarRules.kt",
     "core/autonomous/src/main/kotlin/com/fot/core/autonomous/execution/SharedExecutionEngine.kt",
-    "core/autonomous/src/main/kotlin/com/fot/core/autonomous/paper/PaperTradingEngine.kt",
-    "core/autonomous/src/main/kotlin/com/fot/core/autonomous/event/Exchange.kt"
+    "core/autonomous/src/main/kotlin/com/fot/core/autonomous/paper/PaperTradingEngine.kt"
    ],
    "tests": [
+    "BarRulesTest",
     "ExecutionPropertiesTest",
     "EventEngineTest"
    ],
    "real_data": "NO",
    "android_device": "NO",
-   "limits": "Three pieces of code decide about fills. Tests show the same trades. DEF-014."
+   "limits": "The event core matches orders with its own code, because it reads single trades and books. Tests show the same trades from bars."
   },
   {
    "id": "CAP-017",
    "area": "Code",
-   "capability": "Types that nothing in the app uses",
+   "capability": "Types that only tests use",
    "state": "UNCONNECTED",
    "entry_point": "None",
    "code": [],
    "tests": [],
    "real_data": "NO",
    "android_device": "NO",
-   "limits": "See unconnected_types. DEF-021."
+   "limits": "See unconnected_types. The second backtest engine and 13 types without any use are gone (DEF-021)."
   },
   {
    "id": "CAP-018",
@@ -468,7 +476,7 @@
   {
    "id": "CAP-027",
    "area": "Research",
-   "capability": "Formula search with 434 library formulas",
+   "capability": "Formula search with 434 library formulas; several kinds of formulas stay alive",
    "state": "VERIFIED",
    "entry_point": "SearchFormulas, Research",
    "code": [
@@ -477,41 +485,51 @@
    ],
    "tests": [
     "FactorLibraryTest",
-    "QxFormulaDiscoveryTest"
+    "QxFormulaDiscoveryTest",
+    "FormulaSearchTest"
    ],
    "real_data": "YES",
    "android_device": "EMULATOR",
-   "limits": "No pool of weighted formulas and no front of error against length."
+   "limits": "A pool of weighted formulas was measured on 16 real series. It predicted worse than the best single formula, so it was not added."
   },
   {
    "id": "CAP-028",
    "area": "Research",
    "capability": "Similar earlier times, repeating shapes, unusual windows and volatility changes",
    "state": "VERIFIED",
-   "entry_point": "StudyPatterns",
+   "entry_point": "StudyPatterns; Research, \"Search patterns without a name\"; missions",
    "code": [
     "core/p23/src/main/kotlin/com/fot/core/p23/quant/pattern/PatternStudy.kt",
     "core/p23/src/main/kotlin/com/fot/core/p23/quant/pattern/Shapes.kt",
-    "core/p23/src/main/kotlin/com/fot/core/p23/quant/pattern/VolatilityShifts.kt"
+    "core/p23/src/main/kotlin/com/fot/core/p23/quant/pattern/VolatilityShifts.kt",
+    "core/p23/src/main/kotlin/com/fot/core/p23/qx/QxShapeResearch.kt"
    ],
    "tests": [
-    "PatternStudyTest"
+    "PatternStudyTest",
+    "QxShapeResearchTest",
+    "PatternUiTest"
    ],
    "real_data": "YES",
    "android_device": "NO",
-   "limits": "Found nothing better than chance on five real markets. DEF-018."
+   "limits": "Found nothing better than chance on five real markets."
   },
   {
    "id": "CAP-029",
    "area": "Research",
-   "capability": "Shapelets, clusters of shapes and patterns by regime",
-   "state": "MISSING",
-   "entry_point": "None",
-   "code": [],
-   "tests": [],
-   "real_data": "NO",
+   "capability": "Groups of shapes, alone, by market state and by strength of the moves; shapes chosen by what came after them",
+   "state": "VERIFIED",
+   "entry_point": "StudyPatterns with GROUPS or TELLING",
+   "code": [
+    "core/p23/src/main/kotlin/com/fot/core/p23/quant/pattern/PatternStudy.kt",
+    "core/p23/src/main/kotlin/com/fot/core/p23/quant/pattern/ShapeGroups.kt"
+   ],
+   "tests": [
+    "PatternStudyTest",
+    "MarketReadToolsTest"
+   ],
+   "real_data": "YES",
    "android_device": "NO",
-   "limits": ""
+   "limits": "On five real markets none of 90 tests of groups and none of 150 chosen shapes held."
   },
   {
    "id": "CAP-030",
@@ -552,14 +570,21 @@
   {
    "id": "CAP-032",
    "area": "Research",
-   "capability": "Factories for indicators with several outputs, templates and tools",
-   "state": "MISSING",
-   "entry_point": "None",
-   "code": [],
-   "tests": [],
+   "capability": "Factories: formulas, indicators of several lines, scans, template drafts, and lists of steps that a model calls like a tool",
+   "state": "PARTIAL",
+   "entry_point": "SaveFormula, ScanMarkets, ProposeTemplateDraft, Memory",
+   "code": [
+    "core/p23/src/main/kotlin/com/fot/core/p23/agent/factory/Artifacts.kt",
+    "core/indicators/src/main/kotlin/com/fot/core/indicators/factor/FormulaIndicator.kt"
+   ],
+   "tests": [
+    "ArtifactFactoryTest",
+    "FormulaIndicatorTest",
+    "MarketScanTest"
+   ],
    "real_data": "NO",
    "android_device": "NO",
-   "limits": "Formulas and step lists cover a part of this."
+   "limits": "A list of steps has no conditions and no loops. A tool with code of its own is left out on purpose."
   },
   {
    "id": "CAP-033",
@@ -638,7 +663,7 @@
   {
    "id": "CAP-037",
    "area": "Evolution",
-   "capability": "Versions of a rule; an approved one is never replaced without the owner",
+   "capability": "Versions of a rule; an approved one is never replaced without the owner, who can go back",
    "state": "VERIFIED",
    "entry_point": "Research, versions",
    "code": [
@@ -647,11 +672,12 @@
    ],
    "tests": [
     "StrategyEvolutionTest",
-    "RuleVersionsUiTest"
+    "RuleVersionsUiTest",
+    "R07GovernanceTest"
    ],
    "real_data": "NO",
    "android_device": "NO",
-   "limits": "New versions come from the search for formulas and filters. There is no grid that keeps different solutions alive."
+   "limits": "New versions come from missions and from the search for formulas and filters. Whole rules are not crossed: every try makes the test of all others harder."
   },
   {
    "id": "CAP-038",
@@ -715,7 +741,8 @@
    ],
    "tests": [
     "LiveDataTest",
-    "NavigationAndShellTest"
+    "NavigationAndShellTest",
+    "TerminalControllerTest"
    ],
    "real_data": "NO",
    "android_device": "NO",
@@ -779,32 +806,289 @@
    "real_data": "NO",
    "android_device": "NO",
    "limits": "The key belongs to the owner. The unsigned file is built and named in FOT_FINAL_ACCEPTANCE.md."
+  },
+  {
+   "id": "CAP-046",
+   "area": "Agent",
+   "capability": "Stored hypotheses with fixed rules for acceptance, listed and run as a tool",
+   "state": "VERIFIED",
+   "entry_point": "EvaluateHypothesis; Research",
+   "code": [
+    "core/p23/src/main/kotlin/com/fot/core/p23/P23Facade.kt",
+    "core/autonomous/src/main/kotlin/com/fot/core/autonomous/research/HypothesisEngine.kt"
+   ],
+   "tests": [
+    "MarketReadToolsTest",
+    "ShownTrialsTest"
+   ],
+   "real_data": "NO",
+   "android_device": "NO",
+   "limits": "The list of the app is fixed. A model cannot write a new one."
+  },
+  {
+   "id": "CAP-047",
+   "area": "Evolution",
+   "capability": "Family tree of a rule: its parts, its parent and what changed",
+   "state": "VERIFIED",
+   "entry_point": "Research, versions",
+   "code": [
+    "core/p23/src/main/kotlin/com/fot/core/p23/qx/evolution/StrategyEvolution.kt",
+    "feature/autonomous/src/main/java/com/fot/feature/autonomous/RuleVersionPanel.kt"
+   ],
+   "tests": [
+    "StrategyEvolutionTest",
+    "RuleVersionsUiTest"
+   ],
+   "real_data": "NO",
+   "android_device": "NO",
+   "limits": ""
+  },
+  {
+   "id": "CAP-048",
+   "area": "Evolution",
+   "capability": "A new version against the one in use, on bars that neither has seen",
+   "state": "VERIFIED",
+   "entry_point": "Research, versions",
+   "code": [
+    "core/p23/src/main/kotlin/com/fot/core/p23/qx/evolution/StrategyEvolution.kt",
+    "core/p23/src/main/kotlin/com/fot/core/p23/qx/evolution/ForwardTest.kt"
+   ],
+   "tests": [
+    "StrategyEvolutionTest"
+   ],
+   "real_data": "NO",
+   "android_device": "NO",
+   "limits": "Repeated looks are counted. It needs newer bars than the rule was tested on."
+  },
+  {
+   "id": "CAP-049",
+   "area": "Evolution",
+   "capability": "A model of price levels that is trained on new visits, tested on newer bars and chosen by the owner",
+   "state": "VERIFIED",
+   "entry_point": "Memory",
+   "code": [
+    "core/p23/src/main/kotlin/com/fot/core/p23/qx/evolution/LevelModels.kt"
+   ],
+   "tests": [
+    "LevelModelsTest"
+   ],
+   "real_data": "NO",
+   "android_device": "NO",
+   "limits": "Local numbers only. No weights of an outside AI model are trained."
+  },
+  {
+   "id": "CAP-050",
+   "area": "Evolution",
+   "capability": "Earlier results choose what is tested first, and an accepted rule is tried on other markets",
+   "state": "VERIFIED",
+   "entry_point": "Research, missions",
+   "code": [
+    "core/p23/src/main/kotlin/com/fot/core/p23/qx/mission/EarlierResearch.kt",
+    "core/p23/src/main/kotlin/com/fot/core/p23/qx/mission/MissionRunner.kt"
+   ],
+   "tests": [
+    "EarlierResearchTest",
+    "MissionRunnerTest"
+   ],
+   "real_data": "NO",
+   "android_device": "NO",
+   "limits": "The record is used only when it predicted better than the plain average."
+  },
+  {
+   "id": "CAP-051",
+   "area": "Validation",
+   "capability": "Attacks on a rule: random entries, higher costs, neighbouring numbers, shuffled blocks",
+   "state": "VERIFIED",
+   "entry_point": "Research",
+   "code": [
+    "core/autonomous/src/main/kotlin/com/fot/core/autonomous/execution/CandidateChecks.kt",
+    "core/p23/src/main/kotlin/com/fot/core/p23/v4/protocol/ResearchProtocol.kt"
+   ],
+   "tests": [
+    "SeriesWorkspaceTest",
+    "QxValidationDesignTest"
+   ],
+   "real_data": "YES",
+   "android_device": "NO",
+   "limits": ""
+  },
+  {
+   "id": "CAP-052",
+   "area": "Validation",
+   "capability": "Results by market state, with the chance of such a difference",
+   "state": "VERIFIED",
+   "entry_point": "Research",
+   "code": [
+    "core/autonomous/src/main/kotlin/com/fot/core/autonomous/execution/CandidateChecks.kt",
+    "core/autonomous/src/main/kotlin/com/fot/core/autonomous/execution/SharedExecutionEngine.kt"
+   ],
+   "tests": [
+    "RegimeEngineTest",
+    "SeriesWorkspaceTest",
+    "QxValidationDesignTest",
+    "P22UiTest"
+   ],
+   "real_data": "YES",
+   "android_device": "NO",
+   "limits": "The state is the one at the signal bar since DEF-024. On real prices the worst state of a rule did not stay the worst."
+  },
+  {
+   "id": "CAP-053",
+   "area": "Research",
+   "capability": "22 patterns with a name (classical, harmonic, structure, candles) against chance, on one market or on all together",
+   "state": "VERIFIED",
+   "entry_point": "StudyPatterns; Research, \"Test the patterns\"",
+   "code": [
+    "core/p23/src/main/kotlin/com/fot/core/p23/quant/pattern/KnownPatterns.kt",
+    "core/p23/src/main/kotlin/com/fot/core/p23/qx/QxPatternResearch.kt"
+   ],
+   "tests": [
+    "KnownPatternsTest",
+    "QxPatternResearchTest",
+    "PatternUiTest"
+   ],
+   "real_data": "YES",
+   "android_device": "NO",
+   "limits": "On five real markets 5 of 676 tests held alone and none of 203 together. A pattern is dated to the bar at which it is known."
+  },
+  {
+   "id": "CAP-054",
+   "area": "Research",
+   "capability": "A mission studies patterns, keeps a formula that held as an indicator and shows its evidence on the chart",
+   "state": "VERIFIED",
+   "entry_point": "Research and Master AI",
+   "code": [
+    "core/p23/src/main/kotlin/com/fot/core/p23/qx/mission/MissionRunner.kt",
+    "core/p23/src/main/kotlin/com/fot/core/p23/qx/mission/MissionEvidence.kt",
+    "feature/autonomous/src/main/java/com/fot/feature/autonomous/MissionPanel.kt"
+   ],
+   "tests": [
+    "MissionRunnerTest",
+    "MissionUiTest",
+    "QxShapeResearchTest"
+   ],
+   "real_data": "NO",
+   "android_device": "NO",
+   "limits": "The whole request of section 13 passed on made prices with a known cause. No year of real gold prices was at hand."
+  },
+  {
+   "id": "CAP-055",
+   "area": "Research",
+   "capability": "One condition asked in all markets at their last closed bar",
+   "state": "VERIFIED",
+   "entry_point": "ScanMarkets; Research",
+   "code": [
+    "core/p23/src/main/kotlin/com/fot/core/p23/agent/MarketScan.kt",
+    "feature/autonomous/src/main/java/com/fot/feature/autonomous/MarketScans.kt"
+   ],
+   "tests": [
+    "MarketScanTest",
+    "ScanUiTest"
+   ],
+   "real_data": "NO",
+   "android_device": "NO",
+   "limits": "Demo markets have no traded volume, so a condition with volume is refused for them."
+  },
+  {
+   "id": "CAP-056",
+   "area": "Research",
+   "capability": "How long the effect of a formula lasts",
+   "state": "VERIFIED",
+   "entry_point": "StudyFormula, SearchFormulas; Research",
+   "code": [
+    "core/p23/src/main/kotlin/com/fot/core/p23/quant/factor/TimingStudy.kt",
+    "feature/autonomous/src/main/java/com/fot/feature/autonomous/FormulaPanel.kt"
+   ],
+   "tests": [
+    "FormulaSearchTest"
+   ],
+   "real_data": "YES",
+   "android_device": "NO",
+   "limits": ""
+  },
+  {
+   "id": "CAP-057",
+   "area": "Agent",
+   "capability": "State of the market and of the app before the first step, each value with source, time and limit",
+   "state": "VERIFIED",
+   "entry_point": "Every task of Master AI",
+   "code": [
+    "core/p23/src/main/kotlin/com/fot/core/p23/agent/loop/AgentTools.kt",
+    "feature/autonomous/src/main/java/com/fot/feature/autonomous/MasterAiTasks.kt"
+   ],
+   "tests": [
+    "MarketStateTest",
+    "MasterAiChartTest"
+   ],
+   "real_data": "NO",
+   "android_device": "NO",
+   "limits": "Values that FOT does not have are named as missing."
+  },
+  {
+   "id": "CAP-058",
+   "area": "Agent",
+   "capability": "Master AI opens a market, chooses period, layers and indicators, and the owner gets the earlier chart back",
+   "state": "VERIFIED",
+   "entry_point": "OpenChart, ShowOnChart",
+   "code": [
+    "core/p23/src/main/kotlin/com/fot/core/p23/agent/ChartControlTools.kt",
+    "feature/autonomous/src/main/java/com/fot/feature/autonomous/TerminalChartControl.kt"
+   ],
+   "tests": [
+    "ChartControlTest",
+    "MasterAiChartTest"
+   ],
+   "real_data": "NO",
+   "android_device": "NO",
+   "limits": "Names of the owner reach a model only with a permission that is off at first."
+  },
+  {
+   "id": "CAP-059",
+   "area": "Interface",
+   "capability": "A range of uncertainty from the past misses of the market",
+   "state": "VERIFIED",
+   "entry_point": "DrawOnChart with RANGE",
+   "code": [
+    "core/p23/src/main/kotlin/com/fot/core/p23/quant/PriceRange.kt"
+   ],
+   "tests": [
+    "PriceRangeTest",
+    "ChartDrawingToolsTest"
+   ],
+   "real_data": "YES",
+   "android_device": "NO",
+   "limits": "Asked for 80 percent, it held in 72.5 to 80.8 percent of the cases on real bars."
+  },
+  {
+   "id": "CAP-060",
+   "area": "Interface",
+   "capability": "Drawings of the tools and steps of Master AI by light, with the setting for less motion",
+   "state": "VERIFIED",
+   "entry_point": "The whole app",
+   "code": [
+    "core/designsystem/src/main/java/com/fot/core/designsystem/fx/FxDraw.kt",
+    "feature/workspace/src/main/java/com/fot/feature/workspace/terminal/DrawingTools.kt"
+   ],
+   "tests": [
+    "AiLightsUiTest",
+    "AiStepsTest",
+    "FxContrastTest",
+    "DrawingInkTest",
+    "IndicatorSketchTest"
+   ],
+   "real_data": "NO",
+   "android_device": "NO",
+   "limits": "Only steps that FOT recorded are shown. Look and speed were not judged on a phone."
   }
  ],
  "unconnected_types": [
-  {
-   "type": "FinalDecisionContract",
-   "file": "core/autonomous/ai/AiEngine.kt"
-  },
   {
    "type": "MetricDefinitions",
    "file": "core/autonomous/execution/Metrics.kt"
   },
   {
-   "type": "HypothesisStatus",
-   "file": "core/autonomous/research/HypothesisEngine.kt"
-  },
-  {
    "type": "AdaptiveLayoutEngine",
    "file": "core/autonomous/template/TemplateOs.kt"
-  },
-  {
-   "type": "ChartDrawing",
-   "file": "core/charts/ChartContracts.kt"
-  },
-  {
-   "type": "ChartRendererPort",
-   "file": "core/charts/ChartContracts.kt"
   },
   {
    "type": "ChartCapabilities",
@@ -815,28 +1099,16 @@
    "file": "core/charts/ChartMath.kt"
   },
   {
-   "type": "DrawingMath",
-   "file": "core/charts/drawing/ChartDrawings.kt"
+   "type": "ChartInspector",
+   "file": "core/charts/engine/ChartEngine.kt"
   },
   {
    "type": "SavedChartLayout",
    "file": "core/charts/engine/ChartEngine.kt"
   },
   {
-   "type": "ChartInspector",
-   "file": "core/charts/engine/ChartEngine.kt"
-  },
-  {
-   "type": "DiagnosticsSnapshot",
+   "type": "NetworkHealthState",
    "file": "core/common/Diagnostics.kt"
-  },
-  {
-   "type": "NoopCrashReporter",
-   "file": "core/common/Diagnostics.kt"
-  },
-  {
-   "type": "DurationFormatter",
-   "file": "core/common/format/Formatters.kt"
   },
   {
    "type": "IdFormatter",
@@ -847,16 +1119,12 @@
    "file": "core/common/format/Formatters.kt"
   },
   {
-   "type": "RatioFormatter",
+   "type": "DurationFormatter",
    "file": "core/common/format/Formatters.kt"
   },
   {
-   "type": "RoomWatchlistCacheRepository",
-   "file": "core/database/repository/Repositories.kt"
-  },
-  {
-   "type": "RoomPlanCacheRepository",
-   "file": "core/database/repository/Repositories.kt"
+   "type": "RatioFormatter",
+   "file": "core/common/format/Formatters.kt"
   },
   {
    "type": "FotInstitutionalTokens",
@@ -887,24 +1155,12 @@
    "file": "core/marketdata/TimeSeriesRepository.kt"
   },
   {
-   "type": "HypothesisRecord",
-   "file": "core/model/Trading.kt"
-  },
-  {
-   "type": "RunCardStore",
-   "file": "core/p23/agent/RunCards.kt"
-  },
-  {
    "type": "SkillRegistryValidator",
    "file": "core/p23/agent/Skills.kt"
   },
   {
    "type": "LedgerKnowledgeApplicability",
    "file": "core/p23/agent/knowledge/Applicability.kt"
-  },
-  {
-   "type": "CanonicalJson",
-   "file": "core/p23/common/Status.kt"
   },
   {
    "type": "OrderBookSequenceTracker",
@@ -915,10 +1171,6 @@
    "file": "core/p23/marketdata/fetch/FeedCallPolicy.kt"
   },
   {
-   "type": "ValueAreaLevels",
-   "file": "core/p23/quant/DualHvnEngine.kt"
-  },
-  {
    "type": "DomBookTracker",
    "file": "core/p23/quant/LiquidityMarketStructure.kt"
   },
@@ -927,11 +1179,11 @@
    "file": "core/p23/quant/OrderFlowSnapshotAdapter.kt"
   },
   {
-   "type": "BigTradeSink",
+   "type": "ProfileSink",
    "file": "core/p23/quant/replay/EngineSinks.kt"
   },
   {
-   "type": "ProfileSink",
+   "type": "BigTradeSink",
    "file": "core/p23/quant/replay/EngineSinks.kt"
   },
   {
@@ -945,10 +1197,6 @@
   {
    "type": "UnconfiguredQuantResearchProvider",
    "file": "core/p23/research/ResearchContracts.kt"
-  },
-  {
-   "type": "V4StrategyEvolutionProposalFactory",
-   "file": "core/p23/v4/V4Evolution.kt"
   },
   {
    "type": "RegimeIntelligenceV4Model",
@@ -969,10 +1217,6 @@
   {
    "type": "StrategyLifecycleController",
    "file": "core/strategy/lifecycle/StrategyLifecycle.kt"
-  },
-  {
-   "type": "WalkForwardRunner",
-   "file": "core/strategy/walkforward/WalkForward.kt"
   }
  ]
 }

@@ -7,11 +7,11 @@
   "No upstream code was run and none was copied during this work, so no upstream benchmark exists."
  ],
  "counts": {
-  "INDEPENDENTLY_IMPLEMENTED": 9,
-  "REFERENCE": 14,
+  "INDEPENDENTLY_IMPLEMENTED": 11,
+  "REFERENCE": 13,
   "REJECT": 12,
   "INTEGRATED_EARLIER": 3,
-  "DEFER": 19
+  "DEFER": 18
  },
  "inspection_counts": {
   "SOURCE_PARTLY_READ": 33,
@@ -146,7 +146,7 @@
    "finding": "A new formula is kept only when it adds to a pool, measured by its correlation with the formulas that are there.",
    "android": "PyTorch training",
    "decision": "REFERENCE",
-   "reason": "No licence. FOT compares formulas by their calculation and rejects copies; a weighted pool is not built.",
+   "reason": "No licence. A pool of formulas was built from the idea and measured on 16 real series. It predicted worse than the best single formula (0.0212 to 0.0244 against 0.0248), so it is not in the app.",
    "evidence_in_fot": "FormulaSearch, ArtifactFactory"
   },
   {
@@ -266,8 +266,8 @@
    "finding": "Time warping, soft-DTW averages, shapelets, clustering.",
    "android": "Python",
    "decision": "INDEPENDENTLY_IMPLEMENTED",
-   "reason": "Only time warping with a Sakoe-Chiba band was built, from the definition. Clusters and shapelets are open.",
-   "evidence_in_fot": "Shapes.kt, PatternStudyTest"
+   "reason": "Time warping with a Sakoe-Chiba band, groups of shapes and telling shapes were built from their definitions.",
+   "evidence_in_fot": "core/p23/.../quant/pattern/Shapes.kt and ShapeGroups.kt, PatternStudyTest"
   },
   {
    "repository": "aeon-toolkit/aeon",
@@ -448,9 +448,9 @@
    ],
    "finding": "EnbPI and ACI give intervals for series that change.",
    "android": "Python",
-   "decision": "DEFER",
-   "reason": "Useful when FOT shows forecasts with a range. It shows none now.",
-   "evidence_in_fot": ""
+   "decision": "INDEPENDENTLY_IMPLEMENTED",
+   "reason": "The range of uncertainty on the chart follows its own misses, as in adaptive conformal inference. It was built in Kotlin from the definition.",
+   "evidence_in_fot": "core/p23/.../quant/PriceRange.kt, PriceRangeTest"
   },
   {
    "repository": "microsoft/LightGBM",
@@ -897,9 +897,9 @@
    ],
    "finding": "Islands with a grid of features keep different solutions alive.",
    "android": "Python; runs code",
-   "decision": "REFERENCE",
-   "reason": "Keeping variety is useful for FormulaSearch. It is not built, and more search needs more correction.",
-   "evidence_in_fot": ""
+   "decision": "INDEPENDENTLY_IMPLEMENTED",
+   "reason": "The grid that keeps different solutions alive was built in FormulaSearch. On 40 made markets it found the first cause in 31 instead of 17. Every formula still counts as a trial.",
+   "evidence_in_fot": "core/p23/.../quant/factor/FormulaSearch.kt, FormulaSearchTest"
   }
  ],
  "not_found": [
