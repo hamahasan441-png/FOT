@@ -1,0 +1,323 @@
+{
+ "schema": 1,
+ "updated_on": "2026-12-23",
+ "branch": "ccr-21327d9d-lsgusq",
+ "base_commit": "ce591f97",
+ "pull_request": "https://github.com/hamahasan441-png/FOT/pull/47",
+ "status_words": {
+  "DONE": "The planned part runs and its tests pass.",
+  "PARTLY_DONE": "A named part is missing.",
+  "NOT_STARTED": "Nothing was changed in this work.",
+  "BLOCKED": "Needs something that this work does not have."
+ },
+ "order_changes": [
+  {
+   "moved": "OMEGA-I1 before C, D, G and H",
+   "reason": "The tools of B gave a model free use of studies that nobody counted. New tools would have made that worse."
+  },
+  {
+   "moved": "OMEGA-K1 together with H",
+   "reason": "Both replace the same placeholder tool."
+  }
+ ],
+ "rust_decision": "No Rust. No measurement shows a need: 9,988 bars take 3 to 6 seconds for the slowest new study on the build machine.",
+ "tasks": [
+  {
+   "id": "OMEGA-A1",
+   "phase": "A",
+   "title": "Audit of the repository, defects and capabilities",
+   "status": "DONE",
+   "depends_on": [],
+   "commits": [
+    "this commit"
+   ],
+   "files": [
+    "FOT_CAPABILITY_MATRIX.json",
+    "FOT_DEFECT_REGISTER.json"
+   ],
+   "upstream": [],
+   "tests": [],
+   "result": "45 capabilities and 22 defects with evidence. 12 defects are repaired.",
+   "limitations": "Old phase documents were read only where a capability needed them.",
+   "remaining_risks": "",
+   "next_action": "Decide about the 48 unused types (DEF-021)."
+  },
+  {
+   "id": "OMEGA-A2",
+   "phase": "A",
+   "title": "Study of 57 repositories at fixed commits",
+   "status": "DONE",
+   "depends_on": [],
+   "commits": [
+    "this commit"
+   ],
+   "files": [
+    "FOT_UPSTREAM_AUDIT.json"
+   ],
+   "upstream": [],
+   "tests": [],
+   "result": "9 independently implemented, 3 integrated earlier, 14 reference, 19 deferred, 12 rejected.",
+   "limitations": "Source files were read for 34 repositories. For 23 only the licence and the file list were seen. No upstream code was run.",
+   "remaining_risks": "",
+   "next_action": "Read the source before any deferred project is used."
+  },
+  {
+   "id": "OMEGA-B1",
+   "phase": "B",
+   "title": "Bounded agent loop with real tool calls",
+   "status": "DONE",
+   "depends_on": [
+    "OMEGA-A1"
+   ],
+   "commits": [
+    "3e1ecde",
+    "6dfa618",
+    "ab3a96e"
+   ],
+   "files": [
+    "core/p23/src/main/kotlin/com/fot/core/p23/agent/loop/",
+    "core/p23/src/main/kotlin/com/fot/core/p23/qx/QxAgentSession.kt",
+    "feature/autonomous/src/main/java/com/fot/feature/autonomous/MasterAiTasks.kt"
+   ],
+   "upstream": [
+    "langchain-ai/deepagents@e3f3b85",
+    "openai/openai-agents-python@7a9ba33"
+   ],
+   "tests": [
+    "AgentRunnerTest",
+    "QxAgentSessionTest",
+    "MasterAiTaskTest"
+   ],
+   "result": "All pass with scripted models.",
+   "limitations": "No real model has run it.",
+   "remaining_risks": "A real model may choose tools badly or word things wrongly.",
+   "next_action": "Run the test of FOT_AGENT_EVALUATION.md with a key of the owner."
+  },
+  {
+   "id": "OMEGA-I1",
+   "phase": "I",
+   "title": "Every tried idea counts as a trial",
+   "status": "DONE",
+   "depends_on": [
+    "OMEGA-A1"
+   ],
+   "commits": [
+    "3f32fca",
+    "b50eb8e"
+   ],
+   "files": [
+    "core/autonomous/src/main/kotlin/com/fot/core/autonomous/stats/TrialRegistry.kt",
+    "core/p23/src/main/kotlin/com/fot/core/p23/v4/protocol/ShownTrials.kt"
+   ],
+   "upstream": [],
+   "tests": [
+    "StatisticalValidationTest",
+    "MarketReadToolsTest",
+    "ShownTrialsTest",
+    "H02DatasetControllerTest"
+   ],
+   "result": "Done before the other phases, because each new research tool would have widened the gap.",
+   "limitations": "Older records stay without these counts.",
+   "remaining_risks": "More counted trials make it harder for a rule to pass. That is intended.",
+   "next_action": ""
+  },
+  {
+   "id": "OMEGA-C1",
+   "phase": "C",
+   "title": "Event core with orders, latency, waiting line, funding and risk checks",
+   "status": "DONE",
+   "depends_on": [
+    "OMEGA-A1"
+   ],
+   "commits": [
+    "3f32fca"
+   ],
+   "files": [
+    "core/autonomous/src/main/kotlin/com/fot/core/autonomous/event/"
+   ],
+   "upstream": [
+    "nautechsystems/nautilus_trader@8a5c0ad",
+    "nkaz001/hftbacktest@5f3ec40"
+   ],
+   "tests": [
+    "ExchangeTest",
+    "EventEngineTest"
+   ],
+   "result": "Same trades as the candle engine from bars.",
+   "limitations": "Paper trading keeps its own code (DEF-014).",
+   "remaining_risks": "Three places decide about fills.",
+   "next_action": "Run the event core beside paper trading, then replace it."
+  },
+  {
+   "id": "OMEGA-D1",
+   "phase": "D",
+   "title": "Replay of real single trades",
+   "status": "DONE",
+   "depends_on": [
+    "OMEGA-C1"
+   ],
+   "commits": [
+    "3f32fca",
+    "424ac5e"
+   ],
+   "files": [
+    "core/p23/src/main/kotlin/com/fot/core/p23/quant/replay/TradeExecutionStudy.kt",
+    "core/p23/src/main/kotlin/com/fot/core/p23/marketdata/fetch/BinanceTradeArchive.kt"
+   ],
+   "upstream": [],
+   "tests": [
+    "BinanceTradeArchiveTest"
+   ],
+   "result": "3,419,864 trades, 864 of 864 bars equal, no difference in the books.",
+   "limitations": "One market and three days, without a screen in the app.",
+   "remaining_risks": "Other markets may have wider spreads.",
+   "next_action": "More markets and days with fast moves."
+  },
+  {
+   "id": "OMEGA-E1",
+   "phase": "E",
+   "title": "More live sources and a streamed order book",
+   "status": "BLOCKED",
+   "depends_on": [
+    "OMEGA-A2"
+   ],
+   "commits": [],
+   "files": [],
+   "upstream": [],
+   "tests": [],
+   "result": "The needs of cTrader and Dukascopy were written down.",
+   "limitations": "Live data still comes from Binance spot only.",
+   "remaining_risks": "",
+   "next_action": "The owner registers a cTrader application, or allows the stream host of an exchange in this environment."
+  },
+  {
+   "id": "OMEGA-F1",
+   "phase": "F",
+   "title": "Advanced order flow",
+   "status": "NOT_STARTED",
+   "depends_on": [
+    "OMEGA-E1"
+   ],
+   "commits": [],
+   "files": [],
+   "upstream": [],
+   "tests": [],
+   "result": "The existing footprint, delta and volume tools stay as they are.",
+   "limitations": "Queue changes, spoofing or iceberg orders cannot be shown from snapshots.",
+   "remaining_risks": "",
+   "next_action": "Needs the streamed order book first."
+  },
+  {
+   "id": "OMEGA-G1",
+   "phase": "G",
+   "title": "Patterns without a name",
+   "status": "PARTLY_DONE",
+   "depends_on": [
+    "OMEGA-I1"
+   ],
+   "commits": [
+    "424ac5e"
+   ],
+   "files": [
+    "core/p23/src/main/kotlin/com/fot/core/p23/quant/pattern/"
+   ],
+   "upstream": [
+    "stumpy-dev/stumpy@7f7c771",
+    "deepcharles/ruptures@c68032c"
+   ],
+   "tests": [
+    "PatternStudyTest"
+   ],
+   "result": "60 studies on five real markets: no more hits than chance.",
+   "limitations": "No shapelets, no clusters, no split by regime.",
+   "remaining_risks": "None for trading: a finding still has to pass the full protocol.",
+   "next_action": "Split the study by regime and count each split as a trial."
+  },
+  {
+   "id": "OMEGA-H1",
+   "phase": "H",
+   "title": "Stored formulas and lists of steps",
+   "status": "PARTLY_DONE",
+   "depends_on": [
+    "OMEGA-B1"
+   ],
+   "commits": [
+    "dcf5dda",
+    "ab3a96e"
+   ],
+   "files": [
+    "core/p23/src/main/kotlin/com/fot/core/p23/agent/factory/Artifacts.kt",
+    "feature/autonomous/src/main/java/com/fot/feature/autonomous/ArtifactPanel.kt"
+   ],
+   "upstream": [],
+   "tests": [
+    "ArtifactFactoryTest",
+    "AgentRunnerTest",
+    "MasterAiTaskTest"
+   ],
+   "result": "Versions, checks, restart and use by name work.",
+   "limitations": "No factory for templates, indicators with several outputs, or new tools.",
+   "remaining_risks": "None known.",
+   "next_action": "Templates next, because their data model exists."
+  },
+  {
+   "id": "OMEGA-J1",
+   "phase": "J",
+   "title": "Evolution of rules",
+   "status": "NOT_STARTED",
+   "depends_on": [
+    "OMEGA-I1"
+   ],
+   "commits": [],
+   "files": [],
+   "upstream": [],
+   "tests": [],
+   "result": "What existed was checked: versions, tests on new bars, watch for decay, approval by the owner.",
+   "limitations": "",
+   "remaining_risks": "",
+   "next_action": "Keep different solutions alive in the search, with the trial count it needs."
+  },
+  {
+   "id": "OMEGA-K1",
+   "phase": "K",
+   "title": "Drawings of Master AI on the chart",
+   "status": "DONE",
+   "depends_on": [
+    "OMEGA-B1"
+   ],
+   "commits": [
+    "dcf5dda",
+    "d776ebf"
+   ],
+   "files": [
+    "core/p23/src/main/kotlin/com/fot/core/p23/agent/ChartDrawingTools.kt"
+   ],
+   "upstream": [],
+   "tests": [
+    "ChartDrawingToolsTest",
+    "MasterAiTaskTest"
+   ],
+   "result": "Six kinds, with undo. Projections are dashed and lie in the future only.",
+   "limitations": "Six kinds of drawings.",
+   "remaining_risks": "",
+   "next_action": "A drawing that follows a condition needs its own design."
+  },
+  {
+   "id": "OMEGA-L1",
+   "phase": "L",
+   "title": "Release",
+   "status": "BLOCKED",
+   "depends_on": [
+    "OMEGA-A1"
+   ],
+   "commits": [],
+   "files": [],
+   "upstream": [],
+   "tests": [],
+   "result": "The unsigned release file is built. See FOT_FINAL_ACCEPTANCE.md.",
+   "limitations": "No signature, no real phone.",
+   "remaining_risks": "",
+   "next_action": "The owner chooses a signing key and tries the app on a phone."
+  }
+ ]
+}

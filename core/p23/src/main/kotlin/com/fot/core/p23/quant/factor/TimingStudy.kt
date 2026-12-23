@@ -21,9 +21,8 @@ data class HeldEqual(val name: String, val left: RankIc)
 /** Whether the score goes with later moves in one market state. */
 data class TimingRegime(val name: String, val ic: RankIc)
 
-/** Everything measured about one formula on one instrument. */
-class TimingResult(
-    val expression: FactorExpression,
+/** Everything measured about one score on one instrument, whatever the score comes from. */
+open class ScoreResult(
     /** The earlier part, which a search may use. */
     val first: RankIc,
     /** The later part, which it must not use. */
@@ -42,6 +41,9 @@ class TimingResult(
     /** [checked] is the number of formulas that were looked at in the later part. */
     fun holds(checked: Int): Boolean = first.mean * later.mean > 0 && later.pValue / 2 * checked < 0.05 && shiftedP * checked < 0.05
 }
+
+/** The same for the score of a formula. */
+class TimingResult(val expression: FactorExpression, r: ScoreResult) : ScoreResult(r.first, r.later, r.groups, r.shiftedP, r.heldEqual, r.regimes)
 
 /**
  * Asks whether the score of a formula goes with the next move of one instrument. The score is the distance
@@ -79,7 +81,17 @@ class TimingStudy private constructor(private val series: MarketSeries, private 
     /** The end of the earlier part. */
     val firstEnd: Int get() = cut
 
-    fun examine(expression: FactorExpression, score: DoubleArray = score(expression)): TimingResult? {
+    fun examine(expression: FactorExpression, score: DoubleArray = score(expression)): TimingResult? = examine(score)?.let { TimingResult(expression, it) }
+
+    /** The average range of 14 bars at every bar; 0 where it is not known yet. */
+    val ranges: DoubleArray by lazy { IndicatorRegistry.compute("atr", IndicatorInput(series.candles, mapOf("period" to 14.0)))!!.output("atr")!!.let { r -> DoubleArray(r.size) { r[it] ?: 0.0 } } }
+
+    /** Number of the bar at whose close sample [s] is known. */
+    fun bar(s: Int): Int = at[s]
+
+    /** Any score with one value for every sample. It must rest on bars up to [bar] only. */
+    fun examine(score: DoubleArray): ScoreResult? {
+        require(score.size == at.size) { "A score needs one value for every sample." }
         val first = ic(score, 0, cut) ?: return null
         val later = ic(score, cut, at.size) ?: return null
         val use = (cut until at.size).filter { score[it].isFinite() }
@@ -88,7 +100,7 @@ class TimingStudy private constructor(private val series: MarketSeries, private 
         val order = use.sortedBy { score[it] }
         val groups = List(GROUPS) { g -> order.subList(order.size * g / GROUPS, order.size * (g + 1) / GROUPS) }.map { part -> TimingGroup(part.size, part.sumOf { move[it] } / part.size, part.sumOf { percent[it] } / part.size) }
         val names = regimes.let { all -> use.map { all[at[it]] } }
-        return TimingResult(expression, first, later, groups, shifted(x, y, later.mean),
+        return ScoreResult(first, later, groups, shifted(x, y, later.mean),
             controls.mapNotNull { (name, columns) -> partial(x, y, columns.map { c -> DoubleArray(use.size) { c[use[it]] } })?.let { HeldEqual(name, it) } },
             listOf(RegimeClassifier.TRENDING_UP, RegimeClassifier.TRENDING_DOWN, RegimeClassifier.RANGE, RegimeClassifier.TRANSITION).mapNotNull { name ->
                 val own = names.indices.filter { names[it] == name }

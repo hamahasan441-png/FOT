@@ -33,6 +33,9 @@ import com.fot.core.designsystem.components.FotPanelStyle
 import com.fot.core.designsystem.components.FotTextField
 import com.fot.core.designsystem.components.FotTone
 import com.fot.core.designsystem.theme.FotTheme
+import com.fot.core.p23.agent.loop.AgentTask
+import com.fot.core.p23.agent.loop.AgentTaskState
+import com.fot.core.p23.agent.loop.EvidenceState
 import com.fot.core.p23.qx.chat.ChatMessage
 import com.fot.core.p23.qx.chat.MasterAiSettings
 import com.fot.core.p23.qx.mission.MissionReport
@@ -60,7 +63,7 @@ internal fun MasterAiPanel(controller: AutonomousController, onOpenChart: () -> 
         chat.speak = { speaker.speak(it, speechLanguageOf(it, chat.settings.speechLanguage)) }
         onDispose { chat.speak = null }
     }
-    LaunchedEffect(Unit) { controller.loadMissions() }
+    LaunchedEffect(Unit) { controller.loadMissions(); chat.tasks.load() }
     val listen = rememberSpeechInput(chat.settings.speechLanguage, onText = { text = it.take(ResearchGoal.MAX_TEXT); problem = null }, onProblem = { problem = it })
     fun ask(question: String) { problem = null; speaker.stop(); chat.send(question); text = "" }
 
@@ -81,8 +84,9 @@ internal fun MasterAiPanel(controller: AutonomousController, onOpenChart: () -> 
                 }
             }
             if (chat.busy) Text("Working…", style = FotTheme.tokens.type.caption, color = colors.warning, modifier = Modifier.testTag("chat_busy"))
-            listOfNotNull(problem, speaker.problem, chat.notice).forEach { FotNotice(it, tone = colors.warning, testTag = "chat_notice") }
+            listOfNotNull(problem, speaker.problem, chat.notice, chat.tasks.notice).forEach { FotNotice(it, tone = colors.warning, testTag = "chat_notice") }
             chat.offer?.let { AiOffer(chat, it) }
+            chat.tasks.offer?.let { TaskOffer(chat, it) }
             val questions = chat.messages.filter { it.fromOwner }.asReversed()
             questions.take(turns).forEach { q ->
                 Turn(controller, chat, q, chat.messages.filter { it.answers == q.id }, onOpenChart, onSection) { speaker.speak(it, speechLanguageOf(it, chat.settings.speechLanguage)) }
@@ -99,6 +103,10 @@ private fun Turn(controller: AutonomousController, chat: MasterAiChat, question:
     val colors = FotTheme.tokens.colors
     Column(Modifier.fillMaxWidth().testTag("chat_turn_${question.id}"), verticalArrangement = Arrangement.spacedBy(space.space2)) {
         Text(question.text, style = type.label, color = colors.textSecondary)
+        chat.tasks.of(question.id)?.let { TaskProgress(chat.tasks, it) }
+        if (chat.tasks.canStart(question.id)) QuantActionRow {
+            FotButton("Let ${chat.settings.model.substringAfter('/')} work on it with tools", onClick = { chat.tasks.price(question.id, question.text) }, enabled = !chat.busy, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "chat_task_${question.id}")
+        }
         answers.forEach { a ->
             FotBadge(if (a.model.isEmpty()) "FOT" else a.model, if (a.model.isEmpty()) FotTone.INFO else FotTone.WARNING)
             SelectionContainer { Text(a.text, style = type.body, color = colors.textPrimary, modifier = Modifier.testTag("chat_answer_${a.id}").semantics { liveRegion = LiveRegionMode.Polite }) }
@@ -116,7 +124,7 @@ private fun Turn(controller: AutonomousController, chat: MasterAiChat, question:
             if (open) a.evidence.forEach { e ->
                 Column(Modifier.fillMaxWidth().testTag("chat_evidence_line_${e.id}")) {
                     Text("${e.id} · ${e.text}", style = type.caption, color = colors.textPrimary)
-                    Text(e.ref + if (e.share.isEmpty()) " · stays on this phone" else "", style = type.caption, color = colors.textMuted)
+                    Text(e.ref + if (e.share.isEmpty()) " · stays on this phone" else if (a.taskId.isNotEmpty()) " · the model read it" else "", style = type.caption, color = colors.textMuted)
                 }
             }
         }
@@ -159,6 +167,56 @@ private fun AiOffer(chat: MasterAiChat, offer: MasterAiChat.Offer) {
     }
 }
 
+@Composable
+private fun TaskOffer(chat: MasterAiChat, offer: MasterAiTasks.Offer) {
+    val colors = FotTheme.tokens.colors
+    Column(Modifier.fillMaxWidth().testTag("chat_task_offer"), verticalArrangement = Arrangement.spacedBy(FotTheme.tokens.space.space2)) {
+        FotKeyValueRow("Task", offer.task.goal.take(120), mono = false)
+        FotKeyValueRow("Market", offer.task.market.label, mono = false)
+        FotKeyValueRow("Model", offer.price.model, mono = false)
+        FotKeyValueRow("Provider", offer.price.provider, mono = false)
+        FotKeyValueRow("At most", "${offer.price.requests} requests, USD ${offer.price.atMostUsd.toPlainString()} together")
+        FotNotice("The model chooses tools of FOT and reads their results. Your question, the results and facts about the chart go to OpenRouter and this provider, " +
+            (if (chat.settings.taskReadsAccount) "also your simulated account and research notes, as you allowed in Settings. " else "not your simulated account, your notes or knowledge that you imported. ") +
+            "It may draw on the chart and store formulas and steps, which you can undo or retire. It cannot ask for orders, change risk limits or run code.", tone = colors.warning)
+        if (!offer.price.nativeCalls) FotNotice("This model has no tool calls of its own and writes them as text. It may need more requests.", tone = colors.info)
+        QuantActionRow {
+            FotButton("Start", onClick = chat.tasks::start, enabled = chat.tasks.working == null, size = FotButtonSize.SMALL, testTag = "chat_task_start")
+            FotButton("Do not start", onClick = chat.tasks::dropOffer, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "chat_task_drop")
+        }
+    }
+}
+
+/** What a task did until now. The list holds calls that FOT ran, not calls that the model talks about. */
+@Composable
+private fun TaskProgress(tasks: MasterAiTasks, t: AgentTask) {
+    val type = FotTheme.tokens.type
+    val colors = FotTheme.tokens.colors
+    val running = tasks.working == t.id
+    var reply by rememberSaveable(t.id) { mutableStateOf("") }
+    Column(Modifier.fillMaxWidth().testTag("chat_task_progress_${t.questionId}"), verticalArrangement = Arrangement.spacedBy(FotTheme.tokens.space.space1)) {
+        FotBadge(t.state.label, when (t.state) { AgentTaskState.DONE -> FotTone.BULL; AgentTaskState.STOPPED, AgentTaskState.CANCELLED -> FotTone.WARNING; else -> FotTone.INFO })
+        if (!t.state.finished) FotMeter(t.requests.size / t.limits.requests.toFloat())
+        FotKeyValueRow("Used", "${t.requests.size} of ${t.limits.requests} requests, ${t.evidence.size} tool calls, USD ${t.reservedUsd.stripTrailingZeros().toPlainString()} reserved")
+        if (!t.state.finished) t.plan.forEach { Text(it, style = type.caption, color = colors.textSecondary) }
+        t.evidence.forEach { e -> Text("${e.id} · ${MasterAiTasks.line(e)} · ${when (e.state) { EvidenceState.OK -> "ran"; EvidenceState.STARTED -> "runs"; EvidenceState.FAILED -> "failed"; EvidenceState.INTERRUPTED -> "interrupted" }}", style = type.caption, color = colors.textMuted, modifier = Modifier.testTag("chat_task_call_${e.id}")) }
+        if (t.message.isNotEmpty()) FotNotice(t.message, tone = if (t.state == AgentTaskState.ASKS) colors.info else colors.warning, testTag = "chat_task_message")
+        if (t.state == AgentTaskState.DONE && !t.reviewed) Text("No independent check accepted this answer.", style = type.caption, color = colors.warning)
+        if (!running && tasks.canKeep(t)) {
+            var name by rememberSaveable(t.id, "keep") { mutableStateOf("") }
+            FotTextField(name, { name = it.take(40) }, "Name for these steps", testTag = "chat_task_keep_name")
+            QuantActionRow { FotButton("Keep the steps", onClick = { tasks.keepSteps(t, name) }, enabled = name.isNotBlank(), variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "chat_task_keep") }
+        }
+        if (t.state == AgentTaskState.ASKS && !running) FotTextField(reply, { reply = it.take(500) }, "Your answer", singleLine = false, testTag = "chat_task_reply")
+        if (!t.state.finished) QuantActionRow {
+            if (running) FotButton("Pause", onClick = tasks::pause, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "chat_task_pause")
+            else if (t.state == AgentTaskState.ASKS) FotButton("Answer", onClick = { tasks.answer(t, reply); reply = "" }, enabled = reply.isNotBlank() && tasks.working == null, size = FotButtonSize.SMALL, testTag = "chat_task_answer")
+            else FotButton("Go on", onClick = { tasks.goOn(t) }, enabled = tasks.working == null, size = FotButtonSize.SMALL, testTag = "chat_task_go_on")
+            FotButton("End the task", onClick = { tasks.cancel(t) }, variant = FotButtonVariant.GHOST, size = FotButtonSize.SMALL, testTag = "chat_task_cancel")
+        }
+    }
+}
+
 /** Settings of the conversation: AI model, limit of the costs, research budget and speech. */
 @Composable
 internal fun MasterAiSettingsSection(chat: MasterAiChat) {
@@ -181,6 +239,8 @@ internal fun MasterAiSettingsSection(chat: MasterAiChat) {
             }
             FotNotice(if (s.mayAnswerAtOnce) "You agreed: every question goes to ${s.model} with its evidence, until USD ${s.limitUsd} are reserved. A new model or limit ends this consent." else "Every AI answer waits for your consent and shows its price.", tone = if (s.mayAnswerAtOnce) colors.warning else colors.info)
             if (s.mayAnswerAtOnce) Numbers("AI proposals of a research that you start in the conversation", listOf(0, 1, 2, 3), s.proposals, "master_ai_proposals") { chat.changeSettings(s.copy(proposals = it)) }
+            Numbers("Requests of a task with tools at most", listOf(4, 10, 20), s.taskRequests, "master_ai_task_requests") { chat.changeSettings(s.copy(taskRequests = it)) }
+            QuantActionRow { FotFilterChip("A task may read my simulated account and research notes", s.taskReadsAccount, { chat.changeSettings(s.copy(taskReadsAccount = !s.taskReadsAccount)) }, testTag = "master_ai_task_account") }
             Numbers("Rules to test at most", listOf(1, 3, 6, 12), s.rules, "master_ai_rules") { chat.changeSettings(s.copy(rules = it)) }
             Numbers("Minutes at most", listOf(15, 60, 240), s.minutes, "master_ai_minutes") { chat.changeSettings(s.copy(minutes = it)) }
             Text("Voice and language", style = FotTheme.tokens.type.label, color = colors.textSecondary)

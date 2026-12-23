@@ -115,7 +115,7 @@ class PaperEntryRiskBoundaryTest {
 
     private fun stateFingerprint(h: Harness): String = listOf(
         h.facade.acceptedPaperEntryAudits().size.toString(),
-        h.facade.toolBackend.proposedLayers.size.toString(),
+        h.facade.toolBackend.drawings?.own()?.size.toString(),
         h.facade.toolBackend.proposedDrafts.size.toString(),
         h.facade.runCards().size.toString(),
         h.facade.researchMemory().size.toString(),
@@ -375,7 +375,12 @@ class PaperEntryRiskBoundaryTest {
     @Test
     fun rejectedEntryLeavesObservableStateUnchanged() {
         val h = harness()
-        h.facade.toolBackend.proposedLayers.add("existing-layer")
+        val drawn = arrayListOf(com.fot.core.charts.drawing.DrawingObject("ai_1", com.fot.core.charts.drawing.DrawingTool.HORIZONTAL_LINE, listOf(com.fot.core.charts.drawing.DrawingAnchor(0, 1.0))))
+        h.facade.toolBackend.drawings = object : com.fot.core.p23.agent.ChartDrawings {
+            override fun add(drawing: com.fot.core.charts.drawing.DrawingObject) = drawn.add(drawing)
+            override fun remove(id: String) = drawn.removeAll { it.id == id }
+            override fun own() = drawn
+        }
         h.facade.toolBackend.proposedDrafts.add("existing-draft")
         val before = stateFingerprint(h)
         val auditCountBefore = h.facade.toolRegistry.auditLog().size

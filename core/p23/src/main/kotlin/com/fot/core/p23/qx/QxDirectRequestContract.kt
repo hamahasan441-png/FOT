@@ -13,6 +13,10 @@ internal data class QxRoute(
 internal object QxDirectRequestContract {
     const val INPUT = 8192
     const val OUTPUT = 800
+
+    /** What an endpoint must accept: tokens and request parameters. */
+    class Need(val input: Int, val output: Int, val parameters: Set<String>)
+    private val ANSWER = Need(INPUT, OUTPUT, setOf("max_tokens", "response_format"))
     private val id = Regex("[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9][A-Za-z0-9._-]*")
     fun exact(model: String) = model.length <= 200 && id.matches(model) &&
         !model.startsWith("openrouter/", ignoreCase = true)
@@ -35,7 +39,7 @@ internal object QxDirectRequestContract {
         return row.string("canonical_slug").also { require(exact(it)) }
     }
 
-    fun routes(zdr: String, model: String, canonical: String): List<QxRoute> {
+    fun routes(zdr: String, model: String, canonical: String, need: Need = ANSWER): List<QxRoute> {
         require(exact(model) && exact(canonical))
         val data = Json.parseToJsonElement(zdr).jsonObject.getValue("data").jsonArray
         require(data.size <= 20_000)
@@ -52,9 +56,9 @@ internal object QxDirectRequestContract {
                 require(row["safety_retention"] == JsonPrimitive(false) && row["status"] == JsonPrimitive(0))
                 require(row["service_tier"] == JsonNull)
                 val params = row.getValue("supported_parameters").jsonArray.map { it.jsonPrimitive.content }
-                require("max_tokens" in params && "response_format" in params)
-                require(row.getValue("context_length").jsonPrimitive.int >= INPUT + OUTPUT)
-                for ((key, min) in mapOf("max_prompt_tokens" to INPUT, "max_completion_tokens" to OUTPUT)) {
+                require(params.containsAll(need.parameters))
+                require(row.getValue("context_length").jsonPrimitive.int >= need.input + need.output)
+                for ((key, min) in mapOf("max_prompt_tokens" to need.input, "max_completion_tokens" to need.output)) {
                     val limit = row.getValue(key)
                     require(limit == JsonNull || limit.jsonPrimitive.int >= min)
                 }
@@ -77,6 +81,21 @@ internal object QxDirectRequestContract {
         }.sortedBy { it.tag }
     }
 
+    /** Only this endpoint, no storage of data, and no higher price than the one that was reserved. */
+    fun provider(route: QxRoute): JsonObject = buildJsonObject {
+        putJsonArray("only") { add(route.tag) }
+        putJsonArray("order") { add(route.tag) }
+        put("allow_fallbacks", false)
+        put("require_parameters", true)
+        put("data_collection", "deny")
+        put("zdr", true)
+        putJsonObject("max_price") {
+            put("prompt", route.input.movePointRight(6).toPlainString())
+            put("completion", route.output.movePointRight(6).toPlainString())
+            put("request", "0")
+        }
+    }
+
     fun encode(request: AiExecutionRequest, policy: QxDirectPolicy.Request, route: QxRoute): String {
         require(QxDirectPolicy.check(policy) is QxDirectPolicy.Decision.Allowed)
         require(request.modelOverride == policy.model && request.maxOutputTokens == policy.maxOutputTokens)
@@ -87,19 +106,7 @@ internal object QxDirectRequestContract {
             put("max_tokens", policy.maxOutputTokens)
             put("stream", false)
             putJsonObject("response_format") { put("type", "json_object") }
-            putJsonObject("provider") {
-                putJsonArray("only") { add(route.tag) }
-                putJsonArray("order") { add(route.tag) }
-                put("allow_fallbacks", false)
-                put("require_parameters", true)
-                put("data_collection", "deny")
-                put("zdr", true)
-                putJsonObject("max_price") {
-                    put("prompt", route.input.movePointRight(6).toPlainString())
-                    put("completion", route.output.movePointRight(6).toPlainString())
-                    put("request", "0")
-                }
-            }
+            put("provider", provider(route))
             putJsonArray("messages") {
                 for (message in request.messages) addJsonObject {
                     put("role", message.role)

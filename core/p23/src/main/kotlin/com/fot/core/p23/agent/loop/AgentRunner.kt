@@ -1,0 +1,252 @@
+package com.fot.core.p23.agent.loop
+
+import com.fot.core.p23.agent.ToolCancellation
+import com.fot.core.p23.agent.factory.ArtifactResult
+import com.fot.core.p23.agent.factory.ArtifactStep
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+
+/**
+ * The bounded loop of Master AI: the model reads the state, chooses tools, sees the results and goes on until it
+ * finishes. FOT decides what runs. The task is stored before every request and every tool call, so a crash loses
+ * at most one step, and nothing is sent or run twice by itself. An answer is shown as an answer only when it cites
+ * what really ran.
+ */
+class AgentRunner(
+    private val model: AgentModel,
+    private val tools: AgentTools,
+    /** Stores the task; false stops the work, because a task that cannot be stored cannot be accounted for. */
+    private val save: (AgentTask) -> Boolean,
+    private val nowMs: () -> Long,
+    private val show: (AgentTask) -> Unit = {},
+    private val sleep: (Long) -> Unit = Thread::sleep,
+) {
+    private val paused = AtomicBoolean()
+    private val cancelled = AtomicBoolean()
+    @Volatile private var running: ToolCancellation? = null
+    private var since = 0L
+    private var task = AgentTask("agent-none", "", "", AgentMarket("", "", ""), AgentLimits(), 0)
+
+    /** Stops after the step that runs now. */
+    fun pause() = paused.set(true)
+
+    /** Stops now. A request that was sent stays reserved. */
+    fun cancel() {
+        cancelled.set(true)
+        model.cancel()
+        running?.cancel()
+    }
+
+    private class Stop(val state: AgentTaskState, override val message: String) : RuntimeException(message, null, false, false)
+
+    private fun keep(next: AgentTask) {
+        val now = nowMs()
+        task = next.copy(updatedMs = now, activeMs = next.activeMs + (now - since).coerceAtLeast(0))
+        since = now
+        if (!save(task)) throw Stop(AgentTaskState.STOPPED, "The task cannot be stored on this phone, so it stopped.")
+        show(task)
+    }
+
+    private fun note(kind: NoteKind, text: String) { task = task.copy(notes = task.notes + AgentNote(task.requests.size, kind, text.take(700))) }
+
+    /** Works on [start] until it is done, stopped, paused or asks the owner. */
+    fun run(start: AgentTask): AgentTask {
+        require(!start.state.finished) { "This task is finished." }
+        since = nowMs()
+        task = start.recovered().copy(state = AgentTaskState.RUNNING, message = "")
+        val stop = try {
+            keep(task)
+            while (task.state == AgentTaskState.RUNNING) step()
+            null
+        } catch (s: Stop) { s } catch (e: Exception) { Stop(AgentTaskState.PAUSED, "The task stopped at an unexpected error: ${e.javaClass.simpleName}.") }
+        if (stop != null) {
+            task = task.copy(state = stop.state, message = stop.message)
+            // The state on the disk is older when this fails; it says what ran until then.
+            if (runCatching { keep(task) }.isFailure) show(task)
+        }
+        return task
+    }
+
+    private fun checkpoint() {
+        if (cancelled.get()) throw Stop(AgentTaskState.CANCELLED, "You cancelled the task.")
+        if (paused.get()) throw Stop(AgentTaskState.PAUSED, "You paused the task.")
+        if (task.activeMs + nowMs() - since > task.limits.minutes * 60_000L) throw Stop(AgentTaskState.STOPPED, "The time of the task is over.")
+        val now = tools.market()
+        if (now != task.market) throw Stop(AgentTaskState.PAUSED, "The task reads ${task.market.label}, and the chart shows ${now?.label ?: "nothing"}. Open that chart again to go on.")
+    }
+
+    private fun step() {
+        checkpoint()
+        if (task.requestsLeft <= 0) throw Stop(AgentTaskState.STOPPED, "All ${task.limits.requests} requests are used, and the model gave no answer that holds.")
+        val idle = task.requests.reversed().takeWhile { !it.gained }.size
+        if (idle >= MAX_IDLE) throw Stop(AgentTaskState.STOPPED, "The model brought nothing new in $MAX_IDLE requests.")
+        val offered = tools.specs()
+        // One request is kept for the independent check of the answer.
+        val mustFinish = task.requestsLeft <= 2 || task.callsLeft <= 0 || idle == MAX_IDLE - 1
+        val prompt = AgentPrompts.next(task, tools.world(), offered, mustFinish, tools.workflows())
+        val calls = ask("next step", prompt) ?: return
+        val allowed = prompt.tools.associateBy { it.name }
+        var gained = false
+        val reads = ArrayList<String>()
+        for (call in calls) {
+            // A pause or a cancellation takes effect between two calls.
+            checkpoint()
+            val spec = allowed[call.tool]
+            if (spec == null) { note(NoteKind.REFUSED, "${call.tool.take(60)} is not among the tools of this request."); continue }
+            val args = call.args
+            when (call.tool) {
+                AgentPrompts.FINISH -> { if (finish(args, offered)) gained = true; break }
+                AgentPrompts.ASK -> {
+                    val question = args.text("question")
+                    if (question.isEmpty()) { note(NoteKind.REFUSED, "AskOwner needs a question."); continue }
+                    mark(true, reads)
+                    throw Stop(AgentTaskState.ASKS, question.take(500))
+                }
+                AgentPrompts.PLAN -> {
+                    val steps = args.list("steps").map { it.take(160) }.take(AgentPrompts.MAX_STEPS)
+                    if (steps.isEmpty()) note(NoteKind.REFUSED, "UpdatePlan needs steps.")
+                    else if (steps != task.plan) { task = task.copy(plan = steps); gained = true }
+                }
+                AgentPrompts.FIND -> {
+                    val found = AgentPrompts.search(args.text("query"), offered).map { it.name }
+                    if (found.isEmpty()) note(NoteKind.REFUSED, "No tool fits '${args.text("query").take(60)}'.")
+                    else if (found.any { it !in task.found }) { task = task.copy(found = task.found - found.toSet() + found); gained = true }
+                }
+                AgentPrompts.READ -> args.text("id").let { id -> if (task.evidence.any { it.id == id }) reads += id else note(NoteKind.REFUSED, "There is no evidence $id.") }
+                AgentPrompts.KEEP -> if (keepSteps(args)) gained = true
+                AgentPrompts.REPEAT -> {
+                    val steps = args.text("id").let { id -> tools.workflows().firstOrNull { it.id == id || it.name == id } }?.steps
+                    if (steps == null) note(NoteKind.REFUSED, "There are no stored steps ${args.text("id").take(60)}.")
+                    // Every step is an own call with own evidence, inside the same limits.
+                    else for (s in steps) { checkpoint(); if (runTool(s.tool, s.args)) gained = true }
+                }
+                else -> if (runTool(spec, args)) gained = true
+            }
+        }
+        mark(gained || reads.isNotEmpty() && task.requests.dropLast(1).lastOrNull()?.detail?.startsWith("reads ") != true, reads)
+        keep(task)
+    }
+
+    private fun mark(gained: Boolean, reads: List<String>) {
+        task = task.copy(requests = task.requests.dropLast(1) + task.requests.last().let { it.copy(gained = gained, detail = if (reads.isEmpty()) it.detail else "reads " + reads.joinToString(",")) })
+    }
+
+    /** Sends one request. Null when the answer could not be used; the task then says why. A request that is not [needed] never stops the task. */
+    private fun ask(purpose: String, prompt: AgentPrompt, needed: Boolean = true): List<ModelCall>? {
+        val number = task.requests.size + 1
+        val request = AgentRequest(number, "${task.id}-$number", purpose, RequestState.SENT)
+        keep(task.copy(requests = task.requests + request))
+        fun done(state: RequestState, reply: AgentReply, detail: String) = keep(task.copy(requests = task.requests.dropLast(1) + request.copy(state = state, reservedUsd = reply.reservedUsd.toPlainString(), detail = detail.take(300))))
+        return when (val reply = model.ask(request.id, prompt)) {
+            is AgentReply.Calls -> { done(RequestState.ANSWERED, reply, ""); reply.calls }
+            is AgentReply.Unreadable -> { note(NoteKind.REFUSED, reply.reason); done(RequestState.UNREADABLE, reply, reply.reason); null }
+            is AgentReply.Failed -> {
+                done(RequestState.FAILED, reply, reply.reason)
+                if (!needed && !cancelled.get()) return null
+                val busy = task.requests.reversed().takeWhile { it.state == RequestState.FAILED }.size
+                if (!reply.again || busy > MAX_BUSY) throw Stop(if (cancelled.get()) AgentTaskState.CANCELLED else AgentTaskState.PAUSED, reply.reason)
+                sleep(BUSY_MS * busy)
+                null
+            }
+        }
+    }
+
+    /** True when the call ran and brought a new result. */
+    private fun runTool(spec: AgentToolSpec, raw: JsonObject): Boolean {
+        val args = try { AgentWire.arguments(spec, raw) } catch (e: IllegalArgumentException) { note(NoteKind.REFUSED, e.message.orEmpty()); return false }
+        return runTool(spec.name, args)
+    }
+
+    private fun runTool(tool: String, args: Map<String, String>): Boolean {
+        if (task.callsLeft <= 0) { note(NoteKind.REFUSED, "$tool: no tool call is left."); return false }
+        val key = AgentEvidence.key(tool, args)
+        val same = task.evidence.filter { it.key == key && it.state != EvidenceState.INTERRUPTED }
+        // A live reading can change; everything else gives the same result on the same bars.
+        if (same.size >= if (tool in LIVE) MAX_LIVE else 1) { note(NoteKind.REFUSED, "$key already has the result ${same.last().id}."); return false }
+        val started = AgentEvidence("E${task.evidence.size + 1}", tool, args, "", EvidenceState.STARTED, request = task.requests.size, startedMs = nowMs())
+        keep(task.copy(evidence = task.evidence + started))
+        val cancellation = ToolCancellation()
+        running = cancellation
+        if (cancelled.get()) cancellation.cancel()
+        val run = try { tools.run(tool, args, cancellation) } finally { running = null }
+        val done = started.copy(specialist = run.specialist, state = if (run.ok) EvidenceState.OK else EvidenceState.FAILED, output = AgentPrompts.cut(run.output, MAX_OUTPUT), auditId = run.auditId, endedMs = nowMs())
+        keep(task.copy(evidence = task.evidence.dropLast(1) + done))
+        return run.ok
+    }
+
+    /** Stores what ran. Drawings and storing itself are no steps, and calls that failed are left out by the check of the IDs. */
+    private fun keepSteps(args: JsonObject): Boolean {
+        val ids = args.list("evidence")
+        val calls = ids.map { id -> task.evidence.firstOrNull { it.id == id && it.state == EvidenceState.OK } ?: run { note(NoteKind.REFUSED, "${id.take(8)} is no call that ran."); return false } }
+        return when (val r = tools.keep(args.text("name"), args.text("purpose"), calls.map { ArtifactStep(it.tool, it.args) }, task.model, task.id)) {
+            is ArtifactResult.Stored -> { note(NoteKind.STORED, "The steps are stored as ${r.artifact.id}."); !r.known }
+            is ArtifactResult.Refused -> { note(NoteKind.REFUSED, r.reason); false }
+            null -> { note(NoteKind.REFUSED, "Steps cannot be stored here."); false }
+        }
+    }
+
+    /** Checks the answer without a model, then with an independent request. True when the task ends or the answer was checked. */
+    private fun finish(args: JsonObject, offered: List<AgentToolSpec>): Boolean {
+        val answer = args.text("answer").take(AgentPrompts.MAX_ANSWER)
+        val cites = args.list("cites").map { it.trim().trim('[', ']') }.distinct()
+        val missing = args.text("missing").take(AgentPrompts.MAX_ANSWER)
+        val world = tools.world()
+        val faults = AgentVerifier.check(task, answer, cites, missing, world, offered.map { it.name })
+        // The request that carries this answer is spent; one more is needed for a corrected answer.
+        val again = task.corrections < MAX_CORRECTIONS && task.requestsLeft >= 1
+        if (faults.any { it.hard } || (faults.isNotEmpty() && again)) {
+            val text = faults.joinToString(" ") { it.text }
+            if (!again) throw Stop(AgentTaskState.STOPPED, "The answer did not hold and is not shown: $text")
+            note(NoteKind.CHECK, text)
+            task = task.copy(corrections = task.corrections + 1)
+            return true
+        }
+        val warnings = faults.map { it.text }.toMutableList()
+        var reviewed = false
+        if (cites.isNotEmpty()) {
+            if (task.requestsLeft < 1) warnings += "No request was left for the independent check."
+            else {
+                mark(true, emptyList())
+                val verdict = ask("check of the answer", AgentPrompts.review(task, world, answer, cites, missing), needed = false)?.firstOrNull { it.tool == AgentPrompts.VERDICT }
+                val holds = (verdict?.args?.get("holds") as? JsonPrimitive)?.booleanOrNull
+                val problems = verdict?.args?.list("problems").orEmpty().map { it.take(200) }.take(4)
+                when {
+                    holds == null -> warnings += "The independent check gave no result."
+                    holds && problems.isEmpty() -> reviewed = true
+                    task.corrections < MAX_CORRECTIONS && task.requestsLeft >= 1 -> {
+                        note(NoteKind.CHECK, "An independent reader found: ${problems.joinToString(" ").ifEmpty { "the evidence does not support the answer." }}")
+                        task = task.copy(corrections = task.corrections + 1)
+                        return true
+                    }
+                    else -> warnings += "An independent reader did not accept everything: ${problems.joinToString(" ").ifEmpty { "no reason given." }}"
+                }
+            }
+        }
+        mark(true, emptyList())
+        keep(task.copy(state = AgentTaskState.DONE, answer = answer, cites = cites, missing = missing, warnings = warnings, reviewed = reviewed))
+        return true
+    }
+
+    private fun JsonObject.text(name: String) = (this[name] as? JsonPrimitive)?.takeIf { it.isString }?.content?.trim().orEmpty()
+    private fun JsonObject.list(name: String) = (this[name] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content?.trim() }?.filter { it.isNotEmpty() }.orEmpty()
+
+    companion object {
+        const val MAX_CORRECTIONS = 2
+        const val MAX_IDLE = 3
+        const val MAX_OUTPUT = 8_000
+        private const val MAX_LIVE = 3
+        private const val MAX_BUSY = 2
+        private const val BUSY_MS = 5_000L
+        /** Tools whose result can change while a task runs. */
+        val LIVE = setOf("InspectSpread", "GetOrderBook", "InspectOrderFlow", "GetMarketSnapshot")
+
+        /** The owner answered the question of [task]; it can go on. */
+        fun answered(task: AgentTask, text: String): AgentTask {
+            require(task.state == AgentTaskState.ASKS && text.isNotBlank())
+            return task.copy(state = AgentTaskState.READY, message = "", notes = task.notes + AgentNote(task.requests.size, NoteKind.OWNER, "(to: ${task.message}) ${text.trim().take(500)}"))
+        }
+    }
+}

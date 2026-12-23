@@ -254,6 +254,26 @@ class TerminalControllerTest {
     }
 
     @Test
+    fun aDrawingStaysOnTheInstrumentItWasMadeOn() {
+        val dir = temp.newFolder()
+        val c = controller(dir)
+        val first = c.state.activePane().instrumentId
+        val other = SyntheticFixtures.instruments.first { it.id.value != first }.id.value
+        val bar = c.candlesFor(0)[200]
+        val line = c.addDrawing(0, DrawingTool.HORIZONTAL_LINE, listOf(DrawingAnchor(bar.openTimeEpochMs, bar.low)))!!
+        c.updateActivePane(instrumentId = other)
+        assertTrue(c.drawingObjects(0).isEmpty())
+        assertFalse("nothing changes that this chart does not show", c.deleteDrawingFromHere(line.id) || c.undoDrawing(0))
+        c.updateActivePane(instrumentId = first)
+        assertEquals(listOf(line.id), c.drawingObjects(0).map { it.id })
+        assertTrue(c.undoDrawing(0) && c.drawingObjects(0).isEmpty() && c.redoDrawing(0))
+        assertEquals("also after a restart", listOf(line.id), controller(dir).drawingObjects(0).map { it.id })
+    }
+
+    /** What the owner does: select it, then press Delete. */
+    private fun TerminalController.deleteDrawingFromHere(id: String): Boolean { selectDrawing(0, id); return deleteSelectedDrawing(0) }
+
+    @Test
     fun drawingsSelectMoveResizeLockUndoRedoPersistAndRespectSharedScope() {
         val dir = temp.newFolder()
         val c = controller(dir)

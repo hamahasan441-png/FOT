@@ -485,7 +485,7 @@ class ResearchProtocol(
     private fun stepLeakage(c: Ctx): StepResult {
         val d = c.dataset!!
         c.lookAheadAtExecution?.let { return StepResult(ProtocolStepStatus.STOPPED, listOf("leakage"), emptyList(), "LEAKAGE_DETECTED: $it") }
-        val trialCount = trials?.recordAll(c.spec.strategy.id, c.spec.hypothesis.id, c.spec.allVariants.map { v -> Hashing.sha256(JSON.encodeToString(StrategyDefinition.serializer(), v.definition)) },
+        val trialCount = trials?.recordAll(c.spec.strategy.id, c.spec.hypothesis.id, c.spec.allVariants.map { v -> trialHash(v.definition) },
             TrialMarket(d.series.symbol, d.series.timeframe.label, d.series.candles.first().openTimeEpochMs, d.series.candles.last().openTimeEpochMs), c.specHash)
         val fixed = c.spec.design >= 2
         val wfo = WalkForwardOptimizer.run(walkForwardRequest(c.spec, d, c.work).copy(
@@ -866,12 +866,15 @@ class ResearchProtocol(
         )
         private val JSON = Json { encodeDefaults = true; explicitNulls = true }
 
+        /** How the trial registry names a configuration. Everything that shows its result must use the same name. */
+        fun trialHash(strategy: StrategyDefinition): String = Hashing.sha256(JSON.encodeToString(StrategyDefinition.serializer(), strategy))
+
         /**
          * Raise this when a change of the code gives the same plan another record. The test
          * `anotherRecordForTheSamePlanNeedsANewEngineNumber` notices it.
          * The plan then gets a new run and a new experiment, and what an earlier version of the app stored stays as it is.
          */
-        const val ENGINE = 3
+        const val ENGINE = 4
         private fun suffix(engine: Int) = if (engine == 1) "" else "-e$engine"
 
         /** The experiment that a run of the specification [specHash] writes. */

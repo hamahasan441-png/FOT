@@ -1609,7 +1609,7 @@ private fun DrawScope.drawDrawingObject(
             label(obj.label, Offset(a.x, plot.top + 14f * density))
         }
         DrawingTool.TRENDLINE -> if (a != null && b != null) {
-            drawLine(color, a, b, strokeWidth = stroke, cap = StrokeCap.Round)
+            drawLine(color, a, b, strokeWidth = stroke, cap = StrokeCap.Round, pathEffect = if (obj.style.dashed) dashed() else null)
             label(obj.label, a)
         }
         DrawingTool.EXTENDED_LINE, DrawingTool.RAY -> if (a != null && b != null) {

@@ -73,6 +73,27 @@ class H02DatasetControllerTest {
     }
 
     @Test
+    fun everyResultOfAPanelCountsForLaterTestsOnTheSamePrices() {
+        val dir = temp.newFolder()
+        val c = AutonomousController(filesDir = dir, terminal = TerminalController(filesDir = dir, persist = false), persist = true)
+        val registry = java.io.File(dir, "p2.2/qx-trials/registry.jsonl")
+        c.runBacktest()
+        c.terminal.runBacktest()
+        assertFalse("invented prices of the demo chart", registry.exists())
+
+        c.selectDataset(DatasetSource.Catalog(importBars(c, rows = 600)))
+        fun trials() = com.fot.core.autonomous.stats.TrialRegistry(registry).readEntries()!!.map { it.configurationHash }.distinct().size
+        c.runBacktest()
+        assertEquals("the run and the two that it is compared with", 3, trials())
+        c.runWalkForward()
+        assertEquals("the same three", 3, trials())
+
+        registry.writeText("damaged")
+        c.runBacktest()
+        assertTrue("${c.message}", c.message.orEmpty().contains("could not be counted"))
+    }
+
+    @Test
     fun catalogDatasetFlowsIntoBacktestWalkForwardAndReplay() {
         val c = controller()
         val id = importBars(c, rows = 600)

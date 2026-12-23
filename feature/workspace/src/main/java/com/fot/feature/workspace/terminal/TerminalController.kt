@@ -456,6 +456,9 @@ class TerminalController(
     val replayIndex: Int?
         get() = state.replayAsOfMs?.let { asOf -> state.activePane().let { ChartInteraction.endedBy(allCandles(it), barMs(it), asOf) - 1 } }
 
+    /** Counts a strategy whose result is shown here. It returns what the owner must know when that failed. */
+    var onStrategyTried: ((StrategyDefinition) -> String?)? = null
+
     /**
      * Shows an imported dataset around a time, or its newest bars for null. The chart holds only a part of a long
      * dataset. Wired by the research workspace, which reads the file.
@@ -1031,8 +1034,21 @@ class TerminalController(
 
     fun drawingObjects(paneIndex: Int): List<DrawingObject> {
         drawingsRevision
-        return editorFor(paneIndex).state.objects
+        val symbol by lazy { state.panes.getOrNull(paneIndex)?.let(::symbolOf) }
+        return editorFor(paneIndex).state.objects.filter { it.symbol.isEmpty() || it.symbol == symbol }
     }
+
+    /** Adds a finished drawing, as Master AI makes it. It is one step for undo and keeps the selection of the owner. */
+    fun addDrawing(paneIndex: Int, drawing: DrawingObject): Boolean {
+        val editor = editorFor(paneIndex)
+        val selected = editor.state.selectedId
+        if (!editor.addExisting(drawing.copy(groupKey = drawingGroupKey(paneIndex)))) return false
+        editor.select(selected)
+        afterDrawingChange(paneIndex)
+        return true
+    }
+
+    fun deleteDrawing(paneIndex: Int, id: String): Boolean = editorFor(paneIndex).delete(id).also { if (it) afterDrawingChange(paneIndex) }
 
     private fun afterDrawingChange(paneIndex: Int) {
         val editor = editorFor(paneIndex)
@@ -1059,7 +1075,7 @@ class TerminalController(
 
     fun addDrawing(paneIndex: Int, tool: DrawingTool, anchors: List<DrawingAnchor>): DrawingObject? {
         val editor = editorFor(paneIndex)
-        val obj = editor.add(tool, anchors, groupKey = drawingGroupKey(paneIndex)) ?: return null
+        val obj = editor.add(tool, anchors, groupKey = drawingGroupKey(paneIndex), symbol = state.panes.getOrNull(paneIndex)?.let(::symbolOf).orEmpty()) ?: return null
         editor.select(obj.id)
         state = state.copy(activeDrawingTool = null, selectedDrawingId = obj.id)
         afterDrawingChange(paneIndex)
@@ -1069,12 +1085,13 @@ class TerminalController(
     fun drawingById(paneIndex: Int, id: String?): DrawingObject? {
         drawingsRevision
         if (id == null) return null
-        return editorFor(paneIndex).state.objects.firstOrNull { it.id == id }
+        return drawingObjects(paneIndex).firstOrNull { it.id == id }
     }
 
     private fun editSelected(paneIndex: Int, block: (DrawingEditor, String) -> Boolean): Boolean {
         val editor = editorFor(paneIndex)
-        val id = state.selectedDrawingId ?: return false
+        // A drawing that this chart does not show cannot be changed from it.
+        val id = drawingById(paneIndex, state.selectedDrawingId)?.id ?: return false
         val changed = block(editor, id)
         if (changed) afterDrawingChange(paneIndex)
         return changed
@@ -1115,18 +1132,19 @@ class TerminalController(
         true
     }
 
-    fun undoDrawing(paneIndex: Int): Boolean {
-        val editor = editorFor(paneIndex)
-        val changed = editor.undo()
-        if (changed) afterDrawingChange(paneIndex)
-        return changed
-    }
+    fun undoDrawing(paneIndex: Int): Boolean = stepDrawing(paneIndex, DrawingEditor::undo, DrawingEditor::redo)
 
-    fun redoDrawing(paneIndex: Int): Boolean {
+    fun redoDrawing(paneIndex: Int): Boolean = stepDrawing(paneIndex, DrawingEditor::redo, DrawingEditor::undo)
+
+    /** A step that would change only drawings of another instrument is taken back, because nobody would see it. */
+    private fun stepDrawing(paneIndex: Int, move: (DrawingEditor) -> Boolean, back: (DrawingEditor) -> Boolean): Boolean {
         val editor = editorFor(paneIndex)
-        val changed = editor.redo()
-        if (changed) afterDrawingChange(paneIndex)
-        return changed
+        val before = drawingObjects(paneIndex)
+        if (!move(editor)) return false
+        val seen = drawingObjects(paneIndex) != before
+        if (!seen) back(editor)
+        afterDrawingChange(paneIndex)
+        return seen
     }
 
     fun setSelectedDrawingLabel(paneIndex: Int, label: String): Boolean {
@@ -1230,6 +1248,7 @@ class TerminalController(
             val result = UiBacktest(strategy, report, pane.timeframeLabel, pane.instrumentId)
             backtest = result
             backtestHistory = (listOf(result) + backtestHistory.filterNot { it.strategy.id == strategy.id && it.timeframeLabel == pane.timeframeLabel && it.symbol == pane.instrumentId }).take(6)
+            strategyError = onStrategyTried?.invoke(strategy)
         }.onFailure { strategyError = "Backtest failed: ${it.message ?: it.javaClass.simpleName}" }
     }
 
@@ -1250,6 +1269,7 @@ class TerminalController(
                 warmUpBars = 50,
                 timeframe = pane.timeframe(),
             )
+            strategyError = onStrategyTried?.invoke(strategy)
         }.onFailure { strategyError = "Walk-forward failed: ${it.message ?: it.javaClass.simpleName}" }
     }
 

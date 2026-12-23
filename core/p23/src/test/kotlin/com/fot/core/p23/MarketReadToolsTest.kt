@@ -2,6 +2,8 @@ package com.fot.core.p23
 
 import com.fot.core.autonomous.execution.MarketSeries
 import com.fot.core.autonomous.observer.StructureAnalyzer
+import com.fot.core.autonomous.stats.TrialMarket
+import com.fot.core.autonomous.stats.TrialRegistry
 import com.fot.core.indicators.IndicatorInput
 import com.fot.core.indicators.IndicatorRegistry
 import com.fot.core.model.Candle
@@ -15,6 +17,8 @@ import com.fot.core.p23.marketdata.positions.PositionAnswer
 import com.fot.core.p23.marketdata.positions.PositionMarket
 import com.fot.core.p23.marketdata.positions.PositionReading
 import com.fot.core.p23.marketdata.positions.PositionReport
+import com.fot.core.p23.qx.QxRecipeCompiler
+import com.fot.core.p23.qx.QxRecipeFamily
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
@@ -154,6 +158,81 @@ class MarketReadToolsTest {
         assertTrue(walk.getValue("windows").toInt() >= 2)
         f.toolBackend.developmentLimit = { null }
         assertTrue(f.refused("strategy_researcher", "RunWalkForward", request).contains("Cannot verify"))
+    }
+
+    @Test fun whatAToolTriesCountsForALaterTest() {
+        val s = series(7_000)
+        val file = java.io.File.createTempFile("trials", ".jsonl").also { it.delete() }
+        val registry = TrialRegistry(file) { 1L }
+        val f = facade(s)
+        val none = f.ok("quant_researcher", "SearchFormulas", market + ("limit" to "40"))
+        assertTrue(none["trials"], none.getValue("trials").contains("Not stored"))
+
+        f.toolBackend.trials = { registry }
+        // A plan for the same prices from another file and on another timeframe, as the research protocol counts it.
+        val later = TrialMarket("COIN", "4H", s.candles[100].openTimeEpochMs, s.candles.last().openTimeEpochMs)
+        fun count(family: QxRecipeFamily) = registry.count(QxRecipeCompiler.strategyId(family), "another-file", later).trials
+        val search = f.ok("quant_researcher", "SearchFormulas", market + ("limit" to "40"))
+        val tried = search.getValue("formulasTried").toInt()
+        assertTrue("$tried", tried >= 20)
+        assertEquals(tried, count(QxRecipeFamily.FACTOR_SCORE))
+        assertEquals("the same search again is no new trial", search, f.ok("quant_researcher", "SearchFormulas", market + ("limit" to "40")))
+        f.ok("quant_researcher", "StudyFormula", market + ("formula" to "close / delay(close, 7) - mean(close, 13) / close"))
+        assertEquals(tried + 1, count(QxRecipeFamily.FACTOR_SCORE))
+        assertEquals(0, count(QxRecipeFamily.LEVEL_BOUNCE))
+        val levels = f.ok("quant_researcher", "StudyPriceLevels", market + ("slippagePct" to "0.02"))
+        val levelTrials = levels["hypothesesTried"]?.toInt() ?: 0
+        assertEquals(levelTrials, count(QxRecipeFamily.LEVEL_BOUNCE))
+
+        // Whoever sees the result of a ready strategy can choose any strategy because of it.
+        val known = f.refused("quant_researcher", "RunBacktest", market + mapOf("strategyId" to "none", "slippagePct" to "0.02")).substringAfter("Known: ").substringBefore(",").trimEnd('.')
+        val run = market + mapOf("strategyId" to known, "slippagePct" to "0.02")
+        f.ok("quant_researcher", "RunBacktest", run)
+        f.ok("strategy_researcher", "RunReplay", run)
+        assertEquals(tried + 2, count(QxRecipeFamily.FACTOR_SCORE))
+        assertEquals(levelTrials + 1, count(QxRecipeFamily.LEVEL_BOUNCE))
+        assertEquals("the strategy itself is the same trial", 1, registry.readEntries()!!.filter { it.family.startsWith("*#") }.map { it.configurationHash }.distinct().size)
+    }
+
+    @Test fun patternsAreCountedForEveryFamilyAndNeverDatedBeforeTheyWereKnown() {
+        val s = series(7_000)
+        val registry = TrialRegistry(java.io.File.createTempFile("trials", ".jsonl").also { it.delete() }) { 1L }
+        val f = facade(s).also { it.toolBackend.trials = { registry } }
+        val r = f.ok("quant_researcher", "StudyPatterns", market + mapOf("shapeBars" to "16", "compare" to "WARPED"))
+        assertEquals("OK", r["status"])
+        val now = s.candles.last().openTimeEpochMs + hour
+        val similar = Regex("asOfMs=(\\d+)").findAll(r.getValue("similarToNow")).map { it.groupValues[1].toLong() }.toList()
+        assertEquals(10, similar.size)
+        assertTrue("their later moves had ended", similar.all { it + 13 * hour <= now })
+        Regex("changedAtMs=(\\d+) firstKnownAtMs=(\\d+)").findAll(r.getValue("volatilityChanges")).forEach { assertTrue(it.groupValues[1].toLong() < it.groupValues[2].toLong()) }
+        val tried = registry.readEntries()!!.size
+        assertTrue("$tried", tried in 1..6)
+        val later = TrialMarket("COIN", "1H", s.candles[100].openTimeEpochMs, s.candles.last().openTimeEpochMs)
+        assertEquals(tried, registry.count(QxRecipeCompiler.strategyId(QxRecipeFamily.LEVEL_BOUNCE), "another-file", later).trials)
+        assertEquals("INSUFFICIENT_DATA", facade(series()).ok("quant_researcher", "StudyPatterns")["status"])
+        assertTrue(f.refused("quant_researcher", "StudyPatterns", market + ("shapeBars" to "4")).isNotEmpty())
+    }
+
+    @Test fun theEventEngineFillsTheSameSignalsWithADelay() {
+        val f = facade(series(3_000))
+        val known = f.refused("strategy_researcher", "SimulateExecution", market + mapOf("strategyId" to "none", "slippagePct" to "0.02")).substringAfter("Known: ").substringBefore(",").trimEnd('.')
+        val run = market + mapOf("strategyId" to known, "slippagePct" to "0.02", "commissionPct" to "0.1", "delayMs" to "0")
+        val r = f.ok("strategy_researcher", "SimulateExecution", run)
+        assertTrue(r.getValue("eventTrades").toInt() > 0)
+        assertTrue(r.getValue("fidelity").startsWith("Fills come from bars"))
+        // Without a delay both engines buy at the open of the next bar with the same costs.
+        assertEquals("0.000", r.getValue("entries").substringBefore(" ").removePrefix("-"))
+        val late = f.ok("strategy_researcher", "SimulateExecution", run + ("delayMs" to "5000"))
+        assertNotEquals(r["entries"], late["entries"])
+        assertEquals(r["candleNetPct"], late["candleNetPct"])
+    }
+
+    @Test fun aResultThatCannotBeCountedIsWithheld() {
+        val folder = java.io.File.createTempFile("trials", "dir").also { it.delete(); it.mkdirs() }
+        val f = facade(series(7_000)).also { it.toolBackend.trials = { TrialRegistry(folder) { 1L } } }
+        assertTrue(f.refused("quant_researcher", "SearchFormulas", market + ("limit" to "20")).contains("withheld"))
+        val known = f.refused("quant_researcher", "RunBacktest", market + mapOf("strategyId" to "none", "slippagePct" to "0.02")).substringAfter("Known: ").substringBefore(",").trimEnd('.')
+        assertTrue(f.refused("quant_researcher", "RunBacktest", market + mapOf("strategyId" to known, "slippagePct" to "0.02")).contains("withheld"))
     }
 
     @Test fun aReplayGivesTheStateAfterTheLastClosedBar() {

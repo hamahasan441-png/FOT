@@ -22,7 +22,12 @@ android {
     testOptions {
         unitTests {
             isIncludeAndroidResources = true
-            all { it.maxHeapSize = "1024m" }
+            all {
+                it.maxHeapSize = "1024m"
+                it.dependsOn(":robolectricRuntime")
+                it.systemProperty("robolectric.offline", "true")
+                it.systemProperty("robolectric.dependency.dir", rootProject.layout.buildDirectory.dir("robolectric").get().asFile.path)
+            }
         }
     }
 }

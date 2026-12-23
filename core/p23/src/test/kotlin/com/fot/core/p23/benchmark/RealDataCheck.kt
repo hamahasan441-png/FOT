@@ -1,13 +1,19 @@
 package com.fot.core.p23.benchmark
 
+import com.fot.core.autonomous.event.Assumptions
+import com.fot.core.autonomous.event.Fidelity
+import com.fot.core.autonomous.event.InstrumentSpec
+import com.fot.core.autonomous.execution.ExecutionCosts
 import com.fot.core.autonomous.execution.MarketSeries
 import com.fot.core.marketdata.HistoryRequest
 import com.fot.core.marketdata.ProviderResult
+import com.fot.core.model.Candle
 import com.fot.core.model.Timeframe
 import com.fot.core.p23.marketdata.catalog.ImportResult
 import com.fot.core.p23.marketdata.fetch.BinanceArchive
 import com.fot.core.p23.marketdata.fetch.BinanceArchiveOutcome
 import com.fot.core.p23.marketdata.fetch.BinanceArchiveRequest
+import com.fot.core.p23.marketdata.fetch.BinanceTradeArchive
 import com.fot.core.p23.marketdata.fetch.DownloadTransport
 import com.fot.core.p23.marketdata.fetch.OkHttpDownloadTransport
 import com.fot.core.p23.marketdata.catalog.ChartDatasets
@@ -20,6 +26,10 @@ import com.fot.core.p23.marketdata.positions.CftcPositions
 import com.fot.core.p23.marketdata.positions.PositionAnswer
 import com.fot.core.p23.marketdata.positions.PositionMarket
 import com.fot.core.p23.quant.level.LevelStudy
+import com.fot.core.p23.quant.pattern.Likeness
+import com.fot.core.p23.quant.pattern.PatternStudy
+import com.fot.core.p23.quant.replay.TradeExecutionStudy
+import com.fot.core.strategy.catalog.StrategyCatalog
 import com.fot.core.p23.quant.level.LevelStudyOutcome
 import com.fot.core.p23.qx.QxFormulaDiscovery
 import com.fot.core.p23.qx.mission.MissionBudget
@@ -49,6 +59,8 @@ fun main(args: Array<String>) {
     if ("positions" in steps) return positions()
     if ("portfolio" in steps) return portfolio()
     if ("trades" in steps) return trades(value("symbols", "BTCUSDT,ETHUSDT,XRPUSDT,PAXGUSDT").split(','), Timeframe.valueOf(value("timeframe", "M5")))
+    if ("ticks" in steps) return ticks(dir, transport, value("symbols", "BTCUSDT").split(','), java.time.LocalDate.parse(value("from", "2026-12-14")), value("days", "5").toInt())
+    if ("patterns" in steps) return patterns(value("symbols", "BTCUSDT,ETHUSDT,XRPUSDT,SOLUSDT,PAXGUSDT").split(','), listOf(Timeframe.H1, Timeframe.H4))
     if ("live" in steps) return live(value("symbols", "BTCUSDT").split(','), value("seconds", "150").toLong())
 
     val pooled = LinkedHashMap<String, ArrayList<LevelModelFamilies.Scores>>()
@@ -287,5 +299,70 @@ private fun live(symbols: List<String>, seconds: Long) {
     println("${requests - before} requests for the feed, $requests in all")
 }
 
+/** Whether shapes without a name, or times that look alike, told the next move of real prices. */
+private fun patterns(symbols: List<String>, timeframes: List<Timeframe>) {
+    val provider = BinanceSpotProvider(OkHttpDownloadTransport())
+    var tests = 0
+    var similar = 0
+    var shapes = 0
+    var held = 0
+    val delays = ArrayList<Int>()
+    val jobs = timeframes.flatMap { frame -> symbols.map { it to frame } }.map { (symbol, frame) ->
+        val instrument = (provider.lookup(symbol) as ProviderResult.Success).value
+        val step = frame.minutes * 60_000L
+        MarketSeries(symbol, frame, (provider.barsSince(instrument, frame, System.currentTimeMillis() - 9_990 * step, 10_000) as ProviderResult.Success).value.dropLast(1), volumeAvailable = true)
+    }
+    val lines = jobs.parallelStream().map { series ->
+        val clock = System.nanoTime()
+        val study = PatternStudy.of(series, true)
+        series to (if (study == null) emptyList() else listOf(16, 24, 48).flatMap { size -> Likeness.entries.map { study.run(size, it) } }) to seconds(clock)
+    }.toList()
+    for ((x, time) in lines) {
+        val (series, results) = x
+        println("\n## ${series.symbol} ${series.timeframe.label}: ${series.candles.size} bars, ${results.size} studies in $time")
+        for (r in results) {
+            tests++
+            if (r.similar?.holds(1) == true) similar++
+            shapes += r.shapes.size
+            held += r.shapes.count { it.holds(r.shapes.size) }
+            println("  ${r.size} bars ${r.likeness}: similar times ${r.similar?.let { "${f(it.first.mean)} then ${f(it.later.mean)}, chance ${f(it.shiftedP)}" } ?: "too few"}; ${r.shapes.size} shapes, held ${r.shapes.filter { it.holds(r.shapes.size) }.map { "${f(it.firstEdge)} then ${f(it.laterEdge)} (${it.laterCount}), chance ${f(it.shiftedP)}" }}; unusual ${r.strangeness?.let(::f)}")
+        }
+        results.firstOrNull()?.shifts?.let { s -> delays += s.map { it.knownAt - it.at }; println("  ${s.size} volatility changes, known after ${s.map { it.knownAt - it.at }} bars, size ${s.map { f(it.ratio) }}") }
+    }
+    println("\n$tests studies: similar times held $similar times, $held of $shapes shapes held. Chance alone gives at most about ${f(tests * 0.05)} of each, and the same shape counts for both comparisons. A volatility change was known after ${delays.sorted().let { if (it.isEmpty()) "-" else it[it.size / 2] }} bars in the middle.")
+}
+
 private fun f(x: Double) = "%.4f".format(Locale.ROOT, x)
 private fun seconds(since: Long) = "%.1f s".format(Locale.ROOT, (System.nanoTime() - since) / 1e9)
+
+/** Every ready strategy on the single trades of some days, next to the candle engine on 5-minute bars of the same trades. */
+private fun ticks(dir: File, transport: DownloadTransport, symbols: List<String>, from: java.time.LocalDate, days: Int) {
+    val provider = BinanceSpotProvider(OkHttpDownloadTransport())
+    for (symbol in symbols) {
+        val instrument = (provider.lookup(symbol) as ProviderResult.Success).value
+        val fee = BinanceSpotProvider.ASSUMED_FEE_PCT
+        val spec = InstrumentSpec(symbol, instrument.tickSize.toBigDecimal(), (instrument.lot?.step ?: 0.00001).toBigDecimal(), fee, fee)
+        val archive = BinanceTradeArchive(File(dir, "trades"), transport)
+        val got = when (val r = archive.load(symbol, from, days, termsAccepted = true)) { is BinanceTradeArchive.Result.Failed -> error("$symbol: ${r.code} ${r.message}"); is BinanceTradeArchive.Result.Ready -> r.days }
+        val check = BinanceTradeArchive.Check()
+        var t = System.nanoTime()
+        val all = BinanceTradeArchive.read(got, spec, check).toList()
+        println("\n## $symbol $from, $days days: ${check.trades} trades in ${seconds(t)}, ${check.holes} holes (${check.missing} missing), ${check.backwards} out of order")
+        val step = 300_000L
+        val bars = all.groupBy { Math.floorDiv(it.eventUs / 1000, step) * step }.toSortedMap().map { (open, x) ->
+            Candle(open, spec.price(x.first().ticks), spec.price(x.maxOf { it.ticks }), spec.price(x.minOf { it.ticks }), spec.price(x.last().ticks), x.sumOf { it.lots } * spec.lotSize.toDouble())
+        }
+        // The bars that the exchange published must be the ones that its trades give.
+        val published = (provider.barsSince(instrument, Timeframe.M5, bars.first().openTimeEpochMs, 10_000) as ProviderResult.Success).value.associateBy { it.openTimeEpochMs }
+        val shared = bars.filter { it.openTimeEpochMs in published }
+        println("${bars.size} bars; ${shared.size} also came from the live service, ${shared.count { b -> published.getValue(b.openTimeEpochMs).let { it.open == b.open && it.high == b.high && it.low == b.low && it.close == b.close } }} of them have the same prices")
+        val series = MarketSeries(symbol, Timeframe.M5, bars, volumeAvailable = true)
+        val costs = ExecutionCosts(slippagePct = 0.02, commissionPct = fee)
+        // This measures the filling of orders, so every ready strategy may run on 5-minute bars.
+        for (s in StrategyCatalog.examples().map { it.copy(supportedTimeframes = setOf(Timeframe.M5)) }) for (latency in listOf(0L, 250_000L)) {
+            t = System.nanoTime()
+            val r = runCatching { TradeExecutionStudy.run(s, series, spec, Assumptions(Fidelity.TRADES, orderLatencyUs = latency, reportLatencyUs = latency, dataLatencyUs = latency), costs, all.iterator()) }.getOrElse { println("  ${s.id}: ${it.message}"); continue }
+            println("  ${s.id.padEnd(34)} ${latency / 1000} ms: candle ${r.candle.size} trades ${f(r.candleNet)}, on trades ${r.event.size} trades ${f(r.eventNet)}; entry ${f(r.entryGapPct.average())}% exit ${f(r.exitGapPct.average())}% worse, ${r.otherExits} other exits; differences ${r.run.differences.size}, imbalance ${f(r.run.position.imbalance(r.run.lastPrice!!))} (${seconds(t)})")
+        }
+    }
+}
