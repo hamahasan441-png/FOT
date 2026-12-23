@@ -3,6 +3,10 @@ package com.fot.core.p23.qx.chat
 import com.fot.core.model.Candle
 import com.fot.core.model.Timeframe
 import com.fot.core.p23.agent.knowledge.KnowledgeSearchResult
+import com.fot.core.p23.marketdata.positions.PositionAnswer
+import com.fot.core.p23.marketdata.positions.PositionMarket
+import com.fot.core.p23.marketdata.positions.PositionReading
+import com.fot.core.p23.marketdata.positions.PositionReport
 import com.fot.core.p23.qx.QxAnalysisRequest
 import com.fot.core.p23.qx.QxSnapshotStudy
 import com.fot.core.p23.qx.QxSource
@@ -73,6 +77,22 @@ class ChatAnswersTest {
             assertTrue("$topic: $text", ChatLanguage.of(text) == ChatLanguage.KURDISH)
             assertFalse("$topic: $text", Regex("\\b(the|is|bar|support)\\b").containsMatchIn(text))
         }
+    }
+
+    @Test fun positionsAreDescribedWithTheirDatesAndNoForecast() {
+        val before = PositionReport("2026-12-08", 1_797_020_000_000L, 1_000, 300, 200)
+        val week = PositionReport("2026-12-15", 1_797_625_000_000L, 1_000, 200, 450)
+        fun ask(market: PositionMarket, language: ChatLanguage = ChatLanguage.ENGLISH, old: Boolean = false) =
+            ChatAnswers(language).chart(study(QxSourceKind.EXCHANGE_CLOSED_BARS), ChartTopic.POSITIONS, positions = PositionAnswer.Known(PositionReading(market, week, before, 0.25, 52, old)))
+        val gold = ask(PositionMarket.GOLD)
+        listOf("more short than long contracts in gold", "25 % of all open", "moved to the short side", "In 25 % of the 52 reports of the past year", "counts 2026-12-15", "published at 2026-12-18", "no reliable link").forEach { assertTrue("$it: ${gold.text}", it in gold.text) }
+        assertFalse(gold.text, "bet on a lower" in gold.text || "outdated" in gold.text)
+        assertTrue(gold.evidence.toString(), gold.evidence.any { "long 200, short 450, open 1000" in it.text })
+        assertTrue("a long yen is a short USDJPY", "bet on a lower XAUUSD" in ask(PositionMarket.YEN).text)
+        assertTrue("outdated" in ask(PositionMarket.GOLD, old = true).text)
+        assertTrue(ask(PositionMarket.GOLD, ChatLanguage.KURDISH).text.let { "2026-12-15" in it && "25 %" in it })
+        val off = ChatAnswers(ChatLanguage.KURDISH).chart(study(QxSourceKind.EXCHANGE_CLOSED_BARS), ChartTopic.POSITIONS, positions = PositionAnswer.None("off", off = true))
+        assertTrue(off.text, "Settings" in off.text)
     }
 
     @Test fun anEmptySearchIsSaidPlainly() {

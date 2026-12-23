@@ -1,6 +1,8 @@
 package com.fot.core.p23.benchmark
 
 import com.fot.core.autonomous.execution.MarketSeries
+import com.fot.core.marketdata.HistoryRequest
+import com.fot.core.marketdata.ProviderResult
 import com.fot.core.model.Timeframe
 import com.fot.core.p23.marketdata.catalog.ImportResult
 import com.fot.core.p23.marketdata.fetch.BinanceArchive
@@ -9,6 +11,13 @@ import com.fot.core.p23.marketdata.fetch.BinanceArchiveRequest
 import com.fot.core.p23.marketdata.fetch.DownloadTransport
 import com.fot.core.p23.marketdata.fetch.OkHttpDownloadTransport
 import com.fot.core.p23.marketdata.catalog.ChartDatasets
+import com.fot.core.p23.marketdata.live.BinanceSpotProvider
+import com.fot.core.p23.marketdata.live.LiveFeedRunner
+import com.fot.core.p23.marketdata.live.LiveMarketFeed
+import com.fot.core.p23.marketdata.live.LiveSeriesId
+import com.fot.core.p23.marketdata.positions.CftcPositions
+import com.fot.core.p23.marketdata.positions.PositionAnswer
+import com.fot.core.p23.marketdata.positions.PositionMarket
 import com.fot.core.p23.quant.level.LevelStudy
 import com.fot.core.p23.quant.level.LevelStudyOutcome
 import com.fot.core.p23.qx.QxFormulaDiscovery
@@ -32,6 +41,9 @@ fun main(args: Array<String>) {
     val base = value("host", BinanceArchive.HOST)
     val http = OkHttpDownloadTransport()
     val transport = DownloadTransport { http.execute(it.copy(url = it.url.replace(BinanceArchive.HOST, base))) }
+
+    if ("positions" in steps) return positions()
+    if ("live" in steps) return live(value("symbols", "BTCUSDT").split(','), value("seconds", "150").toLong())
 
     val pooled = LinkedHashMap<String, ArrayList<LevelModelFamilies.Scores>>()
     for (symbol in value("symbols", "BTCUSDT").split(',')) {
@@ -94,6 +106,61 @@ fun main(args: Array<String>) {
             println("  ${name.padEnd(40)} gain ${f(all.mean)}  z ${f(all.z)}  p05 ${f(all.p05)}  better in ${parts.count { it.mean > 0 }} of ${parts.size}")
         }
     }
+}
+
+/** Every market of the positions report from the real service. */
+private fun positions() {
+    val source = CftcPositions(null, { OkHttpDownloadTransport() }).apply { setEnabled(true) }
+    val symbols = mapOf(PositionMarket.YEN to "USDJPY", PositionMarket.FRANC to "USDCHF", PositionMarket.CANADA to "USDCAD", PositionMarket.MEXICO to "USDMXN")
+    for (m in PositionMarket.entries) {
+        val symbol = symbols[m] ?: m.label.let { l -> listOf("XAUUSD", "XAGUSD", "XPTUSD", "XPDUSD", "XCUUSD", "USOIL", "EURUSD", "GBPUSD", "AUDUSD", "NZDUSD", "US500", "NAS100", "US30", "BTCUSDT", "ETHUSDT", "SOLUSDT", "XRPUSDT").single { PositionMarket.of(it)?.label == l } }
+        when (val a = source.read(symbol)) {
+            is PositionAnswer.None -> println("${m.name}: ${a.reason}")
+            is PositionAnswer.Known -> a.reading.run { println("${symbol.padEnd(8)} ${m.label.padEnd(18)} ${source.state.markets.getValue(m).reports.size} reports, ${report.day}, net ${f(net)}, before ${before?.net?.let(::f)}, rank ${rank?.let(::f)} of $compared, old $old") }
+        }
+        Thread.sleep(1_000)
+    }
+    println("USDJPY on 2025-11-20: ${(source.read("USDJPY", java.time.Instant.parse("2025-11-20T12:00:00Z").toEpochMilli()) as PositionAnswer.Known).reading.report}")
+}
+
+/** The live feed of the app against the real exchange: clock, symbols, every timeframe, and new bars as they end. */
+private fun live(symbols: List<String>, seconds: Long) {
+    var requests = 0
+    val http = OkHttpDownloadTransport()
+    val provider = BinanceSpotProvider(DownloadTransport { requests++; http.execute(it) })
+    println("Clock: ${provider.syncClock()}")
+    println("Unknown symbol: ${provider.lookup("NOSUCHUSDT")}")
+    val instruments = symbols.map { (provider.lookup(it) as ProviderResult.Success).value }
+    for (i in instruments) {
+        println("\n## ${i.displayName}, step ${i.tickSize}, ${i.pricePrecision} decimals")
+        for (timeframe in Timeframe.entries) {
+            val t = System.nanoTime()
+            when (val got = provider.bars(HistoryRequest(i, timeframe, 1_000))) {
+                is ProviderResult.Failure -> println("  ${timeframe.label}: ${got.code} ${got.message}")
+                is ProviderResult.Success -> got.value.run {
+                    val steps = closed.zipWithNext().count { (a, b) -> b.openTimeEpochMs - a.openTimeEpochMs != timeframe.minutes * 60_000L }
+                    val detail = closed.count { it.tradedValue != null && it.boughtVolume != null }
+                    println("  ${timeframe.label.padEnd(4)} ${closed.size} finished, running ${open != null}, holes $steps, with turnover and buyers $detail, last ${closed.last()} (${seconds(t)})")
+                }
+            }
+        }
+        val from = System.currentTimeMillis() - 2_500 * 60_000L
+        val missing = provider.barsSince(i, Timeframe.M1, from, 5_000)
+        println("  Catching up 2,500 minutes: ${(missing as? ProviderResult.Success)?.value?.size ?: missing}")
+    }
+    println("\n## Feed for $seconds s")
+    val before = requests
+    val start = System.currentTimeMillis()
+    val feed = LiveFeedRunner(LiveMarketFeed(provider)) { updates ->
+        for (u in updates) println("  +${(System.currentTimeMillis() - start) / 1_000} s ${u.id.instrument.symbol} ${u.id.timeframe.label}: ${u.snapshot.candles.size} bars, last closed " +
+            "${u.snapshot.candles.lastOrNull()?.let { java.time.Instant.ofEpochMilli(it.openTimeEpochMs) }}, price ${u.lastPrice}, ${u.snapshot.statusBadge}, ${u.snapshot.quality?.freshness}, live ${u.snapshot.isLive}, problem ${u.problem}")
+    }
+    feed.watch(instruments.flatMap { listOf(LiveSeriesId(it, Timeframe.M1), LiveSeriesId(it, Timeframe.M5)) }.toSet())
+    feed.start()
+    Thread.sleep(seconds * 1_000)
+    feed.stop()
+    Thread.sleep(1_000)
+    println("${requests - before} requests for the feed, $requests in all")
 }
 
 private fun f(x: Double) = "%.4f".format(Locale.ROOT, x)

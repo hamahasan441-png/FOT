@@ -11,6 +11,10 @@ import com.fot.core.p23.agent.AgentToolCall
 import com.fot.core.p23.agent.ToolExecutionContext
 import com.fot.core.p23.agent.ToolResult
 import com.fot.core.p23.marketdata.catalog.DatasetVolumeSemantics
+import com.fot.core.p23.marketdata.positions.PositionAnswer
+import com.fot.core.p23.marketdata.positions.PositionMarket
+import com.fot.core.p23.marketdata.positions.PositionReading
+import com.fot.core.p23.marketdata.positions.PositionReport
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
@@ -66,6 +70,24 @@ class MarketReadToolsTest {
         assertEquals(atr["lastValue"], f.ok("market_structure_researcher", "InspectVolatility")["atr14"])
         val listed = f.ok("chart_intelligence_analyst", "GetAvailableIndicators", emptyMap()).getValue("indicators").split(",")
         assertEquals(IndicatorRegistry.ids(), listed)
+    }
+
+    @Test fun positionsAreTheOnesThatWerePublicAtTheEndOfTheBars() {
+        val s = series()
+        val f = facade(s, s.candles.last().openTimeEpochMs + hour - 1)
+        assertEquals("NO_REPORT", f.ok("market_structure_researcher", "InspectPositioning")["status"])
+        val asked = ArrayList<Pair<String, Long?>>()
+        f.toolBackend.positions = { symbol, at ->
+            asked += symbol to at
+            PositionAnswer.Known(PositionReading(PositionMarket.YEN, PositionReport("2020-10-27", 5L, 1_000, 300, 100), null, null, 0, old = false))
+        }
+        val out = f.ok("market_structure_researcher", "InspectPositioning")
+        assertEquals("the open bar does not count", listOf<Pair<String, Long?>>("COIN" to s.candles.last().openTimeEpochMs), asked)
+        assertEquals("0.2", out["netShareOfOpen"])
+        assertTrue(out["note"], out.getValue("note").contains("bet on a lower COIN") && out.getValue("note").contains("no signal"))
+        f.toolBackend.currentSeries = { s.copy(isSynthetic = true) }
+        f.ok("market_structure_researcher", "InspectPositioning")
+        assertEquals("demo bars have no real date", null, asked.last().second)
     }
 
     @Test fun higherTimeframesUseWholeClosedBars() {

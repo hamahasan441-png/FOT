@@ -58,7 +58,7 @@ object QxSpecialists {
         works("B08", QX + "QxReturnEvidence", tools = listOf("InspectVolatility")),
         works("B09", EVIDENCE, P23 + "marketdata.MarketSessions"),
         none("B10", "Needs a news source."),
-        none("B11", "Needs positioning or news data."),
+        works("B11", P23 + "marketdata.positions.CftcPositions", tools = listOf("InspectPositioning"), limit = "Futures positions only, no news and no survey. They gave no signal in the test."),
         works("B12", P23 + "quant.factor.CrossSectionalStudy", limit = "Compares markets with each other. It measures no lead of one market over another."),
         waits("B13", P23 + "quant.FootprintEngine", limit = TRADES),
         waits("B14", P23 + "quant.OrderFlowAnalytics", limit = TRADES),

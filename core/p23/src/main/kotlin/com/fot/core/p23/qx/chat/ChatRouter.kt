@@ -3,7 +3,7 @@ package com.fot.core.p23.qx.chat
 import com.fot.core.p23.qx.mission.ResearchGoal
 
 /** What the owner can ask about the bars that the chart shows. */
-enum class ChartTopic { SUMMARY, TREND, LEVELS, SWEEPS, RISK, FLOW, DATA, DECISION }
+enum class ChartTopic { SUMMARY, TREND, LEVELS, SWEEPS, RISK, FLOW, POSITIONS, DATA, DECISION }
 
 enum class MissionCommand { STATUS, PAUSE, CONTINUE, CANCEL }
 
@@ -41,6 +41,7 @@ object ChatRouter {
     private val general = listOf("why do ", "why does ", "how do ", "how does ", "what is a ", "what is an ", "what are the reasons", "known", "knowledge", "learned", "learnt", "did you learn", "explain", "define", "meaning",
         "result", "زانیاری", "فێر", "چییە", "واتای", "ئەنجام", "بەڵگە", "دەزانیت", "دەزانی")
     private val topics = listOf(
+        ChartTopic.POSITIONS to listOf("positioning", "positioned", "sentiment", "hedge fund", "funds", "large traders", "speculators", "cot report", "commitments of traders", "سندوقی", "سندووقی", "بازرگانە گەورەکان", "هەستی بازاڕ", "پۆزیشنی گەورە"),
         ChartTopic.SWEEPS to listOf("sweep", "liquidity", "stop hunt", "سویپ", "لیکویدیتی"),
         ChartTopic.LEVELS to listOf("support", "resistance", "level", "s/r", "ئاست", "پشتگیری", "بەرگری", "سەپۆرت"),
         ChartTopic.TREND to listOf("trend", "direction", "bullish", "bearish", "regime", "structure", "ڕەوت", "ئاڕاستە", "ترێند"),

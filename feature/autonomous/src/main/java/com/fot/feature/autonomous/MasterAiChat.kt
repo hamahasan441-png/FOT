@@ -142,7 +142,8 @@ class MasterAiChat internal constructor(private val controller: AutonomousContro
         work(asked) {
             runCatching {
                 val vault = controller.p23Facade.knowledge
-                words.chart(QxSnapshotStudy.inspect(request), intent.topic, vault.search(query), if (intent.topic == ChartTopic.LEVELS) controller.levelForecast(series) else null) { vault.shareable(it).orEmpty() }
+                words.chart(QxSnapshotStudy.inspect(request), intent.topic, vault.search(query), if (intent.topic == ChartTopic.LEVELS) controller.levelForecast(series) else null,
+                    if (intent.topic == ChartTopic.POSITIONS) controller.positions.read(series) else null) { vault.shareable(it).orEmpty() }
             }.getOrElse { words.chartFailed() }
         }
     }

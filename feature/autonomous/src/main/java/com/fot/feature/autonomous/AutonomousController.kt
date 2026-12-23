@@ -224,6 +224,9 @@ class AutonomousController(
     /** Live candles for the chart and the research roles. Off until the owner switches it on. */
     val live: LiveFeedController = LiveFeedController(terminal, liveTransport, ::publish, ::followPaper)
 
+    /** Positions of large traders. Off until the owner switches it on. */
+    val positions: PositionsController = PositionsController(if (persist) File(dir, com.fot.core.p23.marketdata.positions.CftcPositions.FILE_NAME) else null, liveTransport, ::publish)
+
     private val archiveDir = File(filesDir, "archive-download")
     private val importDir = File(filesDir, "dataset-import")
     private val archiveCancelled = java.util.concurrent.atomic.AtomicBoolean(false)
@@ -340,6 +343,7 @@ class AutonomousController(
         facade.toolBackend.currentSeries = { activeSeries() }
         // Tools run on their own thread; this must not take the lock of the controller.
         facade.toolBackend.levelForecast = ::levelForecast
+        facade.toolBackend.positions = positions::read
         facade.toolBackend.developmentLimit = { id -> if (persist) qxPlanStore?.developmentLimit(id) else Long.MAX_VALUE }
         facade.toolBackend.paperPositionSummary = {
             paperEngine?.summary()?.let { s ->

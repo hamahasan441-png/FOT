@@ -122,6 +122,7 @@ internal fun ResearchDataDestination(controller: AutonomousController, runAction
         }
 
         LiveDataSection(controller)
+        PositionsSection(controller)
         ArchiveDownloadSection(controller)
         DatasetImportSection(controller, runAction)
     }

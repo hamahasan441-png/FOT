@@ -6,9 +6,9 @@ and looks up every tool, so the list cannot name something that does not exist.
 
 | State | Roles | Which |
 |---|---|---|
-| Works | 55 | all others |
+| Works | 56 | all others |
 | Needs trade data | 8 | B13 Footprint, B14 Delta & CVD, B15 Big Trade, B16 Dual HVN, B18 Order Book, B19 Absorption, B21 Imbalance, B22 Microstructure |
-| No engine yet | 4 | B10 Macro & News, B11 Sentiment, B20 Exhaustion, B55 Portfolio |
+| No engine yet | 3 | B10 Macro & News, B20 Exhaustion, B55 Portfolio |
 
 The owner sees this list in Master AI under Specialists. A mission writes the roles that it uses into
 its first step. A mission about levels uses 25 roles, one about formulas uses others. The validation

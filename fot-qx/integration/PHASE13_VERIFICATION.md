@@ -55,10 +55,19 @@ plans run again.
 
 A paper session that catches up on many bars now saves once at the end instead of once for each bar.
 
+## Checked against the real services on 23 December 2026
+
+`./gradlew :core:p23:realDataCheck` runs the code of the app. `--steps=live` follows the exchange and
+`--steps=positions` loads the CFTC report.
+
+- Binance: the clock, an unknown symbol, all seven timeframes of BTCUSDT and PAXGUSDT with 999 finished
+  candles each and no hole, and 2,500 missed minutes in one go. The feed then ran for 135 seconds
+  with 13 requests, and every finished one-minute candle of both markets arrived.
+- CFTC: all 21 markets, and the report that was public on a day of the late reports in 2025.
+
 ## Not verified
 
 - No run on a real phone: heat, battery, frame times, keyboards, speech apps.
-- No request to the live address of Binance. The archive was read through its storage bucket.
 - No answer of a real AI model. All tests use stand-ins.
 - No real Dukascopy file.
 - No screenshots, at the wish of the owner. The screens are tested through their semantics.

@@ -547,6 +547,7 @@ internal fun SettingsDestination(controller: AutonomousController, runAction: ((
     MasterAiSettingsSection(controller.chat)
     GatewaySection(controller, runAction)
     LiveDataSection(controller)
+    PositionsSection(controller)
     PowerSection(controller)
     PaperEnablementSection(controller, runAction)
     FotPanelSection( style = FotPanelStyle.CARD,

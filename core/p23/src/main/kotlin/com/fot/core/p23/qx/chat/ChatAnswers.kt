@@ -4,6 +4,8 @@ import com.fot.core.model.Direction
 import com.fot.core.p23.agent.knowledge.KnowledgeHit
 import com.fot.core.p23.agent.knowledge.KnowledgeOrigin
 import com.fot.core.p23.agent.knowledge.KnowledgeSearchResult
+import com.fot.core.p23.marketdata.positions.PositionAnswer
+import com.fot.core.p23.marketdata.positions.PositionReading
 import com.fot.core.p23.qx.QxBrainRegistry
 import com.fot.core.p23.qx.QxMasterAuditState
 import com.fot.core.p23.qx.QxRoleResult
@@ -44,7 +46,7 @@ class ChatAnswers(private val language: ChatLanguage) {
 
     // ------------------------------------------------------------------ chart
 
-    fun chart(study: QxSnapshotStudy, topic: ChartTopic, knowledge: KnowledgeSearchResult? = null, forecast: LevelAnswer? = null, share: (KnowledgeHit) -> String = { "" }): Draft {
+    fun chart(study: QxSnapshotStudy, topic: ChartTopic, knowledge: KnowledgeSearchResult? = null, forecast: LevelAnswer? = null, positions: PositionAnswer? = null, share: (KnowledgeHit) -> String = { "" }): Draft {
         val review = study.review
         val report = review.report
         val kind = when (report.source.kind) {
@@ -122,6 +124,11 @@ class ChatAnswers(private val language: ChatLanguage) {
                 }
             }
             ChartTopic.RISK -> risk()
+            ChartTopic.POSITIONS -> when (positions) {
+                is PositionAnswer.Known -> { text += positions(positions.reading, report.symbol); extra += positionLine(positions.reading) }
+                is PositionAnswer.None -> text += if (positions.off) say(positions.reason, "ڕاپۆرتی پۆزیشنەکان کوژاوەیە. لە ڕێکخستنەکان (Settings) بیکەرەوە.") else say("I cannot tell how large traders stand. ${positions.reason}", "ناتوانم بڵێم بازرگانە گەورەکان چۆن وەستاون. ${positions.reason}")
+                null -> text += say("No positions report is connected.", "هیچ ڕاپۆرتێکی پۆزیشن نەبەستراوەتەوە.")
+            }
             ChartTopic.FLOW -> text += say("Candles do not show who bought or sold, so I cannot tell delta, big trades or the order book from this chart.", "مۆم پیشان نادات کێ کڕی یان فرۆشتی، بۆیە لەم چارتەوە ناتوانم دەڵتا، مامەڵەی گەورە یان دەفتەری داواکاری بڵێم.")
             ChartTopic.DATA -> part("B64") { say("The bars passed the quality check: no gap, no duplicate and no impossible price.", "مۆمەکان لە پشکنینی کوالێتی دەرچوون: نە بۆشایی، نە دووبارە، نە نرخی مەحاڵ.") }
             ChartTopic.DECISION -> { text += say("I do not tell you to buy or sell. FOT does research and simulated trading only.", "پێت ناڵێم بکڕە یان بفرۆشە. FOT تەنها توێژینەوە و مامەڵەی تاقیکاری دەکات."); trend(); levels(); risk() }
@@ -133,6 +140,24 @@ class ChatAnswers(private val language: ChatLanguage) {
         return Draft(text.joinToString(" "), source, number(lines.map { it.copy(share = it.text) } + found),
             if (report.source.kind == QxSourceKind.SYNTHETIC_DEMO) listOf(say("These are demo prices. They say nothing about a real market.", "ئەمە نرخی نموونەییە و هیچ دەربارەی بازاڕی ڕاستەقینە ناڵێت.")) else emptyList())
     }
+
+    private fun positions(r: PositionReading, symbol: String): String {
+        val share = percent(BigDecimal(kotlin.math.abs(r.net)))
+        val long = r.net >= 0
+        return listOfNotNull(
+            if (long) say("Large funds hold more long than short contracts in ${r.market.label} futures. The difference is $share of all open contracts.", "سندوقە گەورەکان لە فیوچەرزی ${r.market.label} گرێبەستی کڕینیان لە فرۆشتن زیاترە. جیاوازییەکە $share ی هەموو گرێبەستە کراوەکانە.")
+            else say("Large funds hold more short than long contracts in ${r.market.label} futures. The difference is $share of all open contracts.", "سندوقە گەورەکان لە فیوچەرزی ${r.market.label} گرێبەستی فرۆشتنیان لە کڕین زیاترە. جیاوازییەکە $share ی هەموو گرێبەستە کراوەکانە."),
+            if (r.market.inverse) say("The contract is in ${r.market.label}, so long means a bet on a lower $symbol.", "گرێبەستەکە بە ${r.market.label} ە، بۆیە کڕینی واتە چاوەڕوانی دابەزینی $symbol.") else null,
+            r.before?.let { b -> if (r.net > b.net) say("They moved to the long side since the report before.", "لە ڕاپۆرتی پێشووەوە بەرەو کڕین چوون.") else if (r.net < b.net) say("They moved to the short side since the report before.", "لە ڕاپۆرتی پێشووەوە بەرەو فرۆشتن چوون.") else null },
+            r.rank?.let { say("In ${percent(BigDecimal(it))} of the ${r.compared} reports of the past year they stood less long than now.", "لە ${percent(BigDecimal(it))} ی ${r.compared} ڕاپۆرتی ساڵی ڕابردوودا کەمتر لە ئێستا بەلای کڕیندا بوون.") },
+            say("The report counts ${r.report.day} and was published at ${time(r.report.publishedAtMs)}.", "ڕاپۆرتەکە هی ${r.report.day} ە و لە ${time(r.report.publishedAtMs)} بڵاوکراوەتەوە."),
+            if (r.old) say("A newer one is not known, so this may be outdated.", "نوێتری نەزانراوە، بۆیە لەوانەیە کۆن بێت.") else null,
+            say("This describes who holds what. FOT found no reliable link with the price of the following week.", "ئەمە تەنها دەڵێت کێ چی هەیە. FOT هیچ پەیوەندییەکی جێی متمانەی لەگەڵ نرخی هەفتەی دواتر نەدۆزییەوە."),
+        ).joinToString(" ")
+    }
+
+    private fun positionLine(r: PositionReading) = ChatEvidence("", "positions-${r.market.code}-${r.report.day}", say("CFTC report, ${r.market.holders} in ${r.market.label}: long ${r.report.longs}, short ${r.report.shorts}, open ${r.report.openInterest} contracts.",
+        "ڕاپۆرتی CFTC، ${r.market.holders} لە ${r.market.label}: کڕین ${r.report.longs}، فرۆشتن ${r.report.shorts}، کراوە ${r.report.openInterest} گرێبەست."))
 
     fun otherMarket(shown: String, asked: String, action: ChatAction?): Draft = Draft(
         say("The chart shows $shown, not $asked.", "چارتەکە $shown پیشان دەدات، نەک $asked.") + " " +

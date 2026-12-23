@@ -118,6 +118,8 @@ class P23ToolBackend {
     var developmentLimit: (String) -> Long? = { Long.MAX_VALUE }
     /** What the level model in use says about a chart. */
     var levelForecast: (MarketSeries) -> com.fot.core.p23.qx.evolution.LevelAnswer = { com.fot.core.p23.qx.evolution.LevelAnswer.None("No level model is connected.") }
+    /** Positions of large traders that were public at a time, or now when the time is null. */
+    var positions: (String, Long?) -> com.fot.core.p23.marketdata.positions.PositionAnswer = { _, _ -> com.fot.core.p23.marketdata.positions.PositionAnswer.None("No positions report is connected.") }
     /** Runs a stored hypothesis on the visible series and records the attempt; null when no hypothesis store is connected. */
     var evaluateHypothesis: ((String) -> ExperimentRunOutcome)? = null
     /** Template evaluations that were run earlier. Reading them runs nothing. */
@@ -277,7 +279,7 @@ class P23Facade(
             "InspectPaperPosition" -> mapOf("summary" to toolBackend.paperPositionSummary(), "simulatedOnly" to "true")
             "InspectLearningHistory" -> mapOf("summary" to toolBackend.learningSummary())
             in MarketReadTools.names -> MarketReadTools(toolBackend.currentSeries() ?: error("No active chart series is available."), nowMs(),
-                toolBackend.developmentLimit, toolBackend.levelForecast).run(call)
+                toolBackend.developmentLimit, toolBackend.levelForecast, toolBackend.positions).run(call)
             "EvaluateHypothesis" -> evaluateHypothesis(call.input.getValue("hypothesisId"))
             "CompareTemplates" -> compareTemplates(call.input.getValue("symbol"), call.input.getValue("timeframe"))
             "FindFactors" -> MarketReadTools.findFactors(call.input)

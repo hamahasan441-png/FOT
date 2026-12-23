@@ -1,8 +1,8 @@
 # Phase 04 increment — live crypto candles
 
 Status: reachable in the app (Research data → "Live crypto candles"), off by default. Tested against
-an in-memory exchange that answers like the documented API. The real host was not reachable from the
-build environment, so no live request has been checked yet.
+an in-memory exchange that answers like the documented API, and on 23 December 2026 against the real
+address (`PHASE13_VERIFICATION.md`).
 
 ## What it does
 

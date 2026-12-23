@@ -126,6 +126,11 @@ def check_urls() -> None:
                     and url in {"https://data-api.binance.vision",
                                 "https://www.binance.com/en/terms"}):
                 continue
+            # A source that the owner listed: the public, credential-free service of the CFTC for its weekly report.
+            if (path.relative_to(ROOT).as_posix() ==
+                    "core/p23/src/main/kotlin/com/fot/core/p23/marketdata/positions/CftcPositions.kt"
+                    and url == "https://publicreporting.cftc.gov"):
+                continue
             if host not in allowed_hosts:
                 # Only fail on string literals/actual endpoints; documentation comments are ignored.
                 line_start = text.rfind("\n", 0, match.start()) + 1
@@ -137,7 +142,7 @@ def check_urls() -> None:
     if problems:
         fail("tls-and-endpoints", "; ".join(problems))
     else:
-        ok("tls-and-endpoints", "no cleartext URLs; only the reserved placeholder, the exact QX catalog, ZDR, key information and completion endpoints and the public Binance archive and market-data address are allowed")
+        ok("tls-and-endpoints", "no cleartext URLs; only the reserved placeholder, the exact QX catalog, ZDR, key information and completion endpoints, the public Binance archive and market-data address and the public CFTC report service are allowed")
 
 
 def check_no_broker_dependencies() -> None:

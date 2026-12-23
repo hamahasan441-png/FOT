@@ -32,6 +32,7 @@ import com.fot.core.model.Candle
 import com.fot.core.model.Timeframe
 import com.fot.core.p23.marketdata.catalog.DatasetVolumeSemantics
 import com.fot.core.p23.marketdata.live.BinanceSpotProvider
+import com.fot.core.p23.marketdata.positions.PositionAnswer
 import com.fot.core.p23.quant.level.LevelStudy
 import com.fot.core.p23.quant.level.LevelStudyOutcome
 import com.fot.core.p23.qx.evolution.LevelAnswer
@@ -58,12 +59,14 @@ internal class MarketReadTools(
     /** First time that research on a dataset must not read; null when that cannot be checked. */
     private val developmentLimit: (String) -> Long?,
     private val levelForecast: (MarketSeries) -> LevelAnswer = { LevelAnswer.None("No level model is connected.") },
+    /** Positions of large traders that were public at a time, or now when the time is null. */
+    private val positions: (String, Long?) -> PositionAnswer = { _, _ -> PositionAnswer.None("No positions report is connected.") },
 ) {
     companion object {
         val names = setOf(
             "GetMarketStructure", "InspectLiquidity", "InspectVolatility", "CompareTimeframes", "CalculateIndicator",
             "CalculateFactor", "RunBacktest", "RunWalkForward", "RunReplay", "StudyPriceLevels", "ForecastLevel",
-            "StudyFormula", "SearchFormulas",
+            "StudyFormula", "SearchFormulas", "InspectPositioning",
         )
         const val SCORE_BARS = 60
 
@@ -105,6 +108,7 @@ internal class MarketReadTools(
             "RunReplay" -> replay(strategy(input), costs(input), input["bars"]?.toInt() ?: 500)
             "StudyPriceLevels" -> levels(costs(input))
             "ForecastLevel" -> forecast()
+            "InspectPositioning" -> positioning()
             "StudyFormula" -> formula { study ->
                 val expression = readable(input.getValue("formula"))
                 if (expression.lookback > TimingStudy.MAX_LOOKBACK) error("The formula reaches back more than ${TimingStudy.MAX_LOOKBACK} bars.")
@@ -292,6 +296,18 @@ internal class MarketReadTools(
                 "reversalProbability" to a.probability.toString(), "chance" to a.chance.toString(), "modelVersion" to a.model.number.toString(), "modelId" to a.model.id,
                 "testedVisits" to a.test.visits.toString(), "logLoss" to a.test.lossModel.toString(), "logLossChance" to a.test.lossChance.toString(), "logLossAverage" to a.test.lossAverage.toString(),
                 "note" to "Probability that the price moves ${LevelStudy.TARGET_ATR} average ranges away from the level before it moves as far through it. No costs, no trade signal.")
+        }
+    }
+
+    /** Demo bars have no real date, so they get the newest report. */
+    private fun positioning(): Map<String, String> = when (val a = positions(series.symbol, if (series.isSynthetic) null else window(1).last().openTimeEpochMs + step)) {
+        is PositionAnswer.None -> mapOf("status" to "NO_REPORT", "reason" to a.reason)
+        is PositionAnswer.Known -> a.reading.run {
+            mapOf("status" to if (old) "OLD_REPORT" else "OK", "futures" to market.label, "holders" to market.holders, "countedOn" to report.day, "publishedAtMs" to report.publishedAtMs.toString(),
+                "longContracts" to report.longs.toString(), "shortContracts" to report.shorts.toString(), "openContracts" to report.openInterest.toString(),
+                "netShareOfOpen" to net.toString(), "netShareReportBefore" to (before?.net?.toString() ?: "unknown"),
+                "shareOfPastYearBelow" to (rank?.toString() ?: "undefined"), "pastReports" to compared.toString(),
+                "note" to (if (market.inverse) "The contract is the second currency of the pair, so a net long is a bet on a lower ${series.symbol}. " else "") + "It describes who holds futures. It gives no signal.")
         }
     }
 
