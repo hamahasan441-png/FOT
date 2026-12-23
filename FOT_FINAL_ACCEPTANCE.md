@@ -34,6 +34,7 @@ Nothing ran on a real phone in this work.
 | Before this work, at `ce591f9` | 1,479 tests, 0 failed, 8 skipped |
 | Android lint | No errors |
 | Guard scans, Python tests of the services, Go tests of the Bitfinex adapter | Pass |
+| Android CI on `d776ebf`, the last commit that changes the app | Both runs passed: tests, APK files, lint |
 | Android CI on `b50eb8e` and `ab3a96e` | Two runs each: one passed, one failed |
 | Emulator test of storage and restart (`QX Android persistence`) up to `d776ebf` | Passed |
 
