@@ -560,6 +560,7 @@ class P23Facade(
                     (if (h.limits.isBlank()) "" else " Limits: ${h.limits}") + h.warnings.joinToString("") { " Warning: $it" } +
                     (if (h.ownResults.isEmpty()) "" else " Own results: ${h.ownResults.joinToString("; ")}.")
             }.ifBlank { "none" },
+            "shareable" to found.hits.mapNotNull { h -> knowledge.shareable(h)?.let { "[${h.ref}] $it" } }.joinToString("\n"),
             "note" to "The order is a ranking, not a probability. General knowledge is not evidence for this instrument.",
         )
     }

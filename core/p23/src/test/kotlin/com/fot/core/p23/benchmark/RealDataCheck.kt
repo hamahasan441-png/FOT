@@ -317,12 +317,13 @@ private fun ticks(dir: File, transport: DownloadTransport, symbols: List<String>
             Candle(open, spec.price(x.first().ticks), spec.price(x.maxOf { it.ticks }), spec.price(x.minOf { it.ticks }), spec.price(x.last().ticks), x.sumOf { it.lots } * spec.lotSize.toDouble())
         }
         // The bars that the exchange published must be the ones that its trades give.
-        val published = (provider.barsSince(instrument, Timeframe.M5, bars.first().openTimeEpochMs, 1000) as ProviderResult.Success).value.associateBy { it.openTimeEpochMs }
+        val published = (provider.barsSince(instrument, Timeframe.M5, bars.first().openTimeEpochMs, 10_000) as ProviderResult.Success).value.associateBy { it.openTimeEpochMs }
         val shared = bars.filter { it.openTimeEpochMs in published }
         println("${bars.size} bars; ${shared.size} also came from the live service, ${shared.count { b -> published.getValue(b.openTimeEpochMs).let { it.open == b.open && it.high == b.high && it.low == b.low && it.close == b.close } }} of them have the same prices")
         val series = MarketSeries(symbol, Timeframe.M5, bars, volumeAvailable = true)
         val costs = ExecutionCosts(slippagePct = 0.02, commissionPct = fee)
-        for (s in StrategyCatalog.examples().filter { Timeframe.M5 in it.supportedTimeframes }) for (latency in listOf(0L, 250_000L)) {
+        // This measures the filling of orders, so every ready strategy may run on 5-minute bars.
+        for (s in StrategyCatalog.examples().map { it.copy(supportedTimeframes = setOf(Timeframe.M5)) }) for (latency in listOf(0L, 250_000L)) {
             t = System.nanoTime()
             val r = runCatching { TradeExecutionStudy.run(s, series, spec, Assumptions(Fidelity.TRADES, orderLatencyUs = latency, reportLatencyUs = latency, dataLatencyUs = latency), costs, all.iterator()) }.getOrElse { println("  ${s.id}: ${it.message}"); continue }
             println("  ${s.id.padEnd(34)} ${latency / 1000} ms: candle ${r.candle.size} trades ${f(r.candleNet)}, on trades ${r.event.size} trades ${f(r.eventNet)}; entry ${f(r.entryGapPct.average())}% exit ${f(r.exitGapPct.average())}% worse, ${r.otherExits} other exits; differences ${r.run.differences.size}, imbalance ${f(r.run.position.imbalance(r.run.lastPrice!!))} (${seconds(t)})")

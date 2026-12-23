@@ -18,11 +18,18 @@ internal interface QxDirectHttp {
     fun cancel()
 }
 
+/** The connection of an agent task: the same endpoints and rules, with tools. */
+internal interface QxAgentHttp {
+    fun agentRoutes(model: String): List<QxAgentRoute>
+    fun complete(key: ByteArray, payload: String): String
+    fun cancel()
+}
+
 internal class QxHttpFailure(val status: Int) : IOException()
 
 /** One session per explicit preview. Metadata requests never carry credentials. */
-internal class QxOpenRouterHttp(client: OkHttpClient = sharedClient) : QxDirectHttp {
-    private val transport = client.newBuilder()
+internal class QxOpenRouterHttp(client: OkHttpClient = sharedClient, answerSeconds: Long = 30) : QxDirectHttp, QxAgentHttp {
+    private val transport = client.newBuilder().callTimeout(answerSeconds, TimeUnit.SECONDS)
         .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false).build()
     companion object {
         private const val ZDR = "https://openrouter.ai/api/v1/endpoints/zdr"
@@ -57,12 +64,17 @@ internal class QxOpenRouterHttp(client: OkHttpClient = sharedClient) : QxDirectH
         }
     }
 
-    override fun routes(model: String): List<QxRoute> {
+    /** The public list of endpoints that keep no data, with the catalog name of [model]. */
+    private fun <T> endpoints(model: String, use: (zdr: String, canonical: String) -> T): T {
         fun read(url: String) = exchange(Request.Builder().url(url)
             .header("Accept", "application/json").header("Cache-Control", "no-cache").get().build(), 8_388_608L)
         val canonical = QxDirectRequestContract.canonical(read(QxPublicModelCatalog.ENDPOINT), model)
-        return QxDirectRequestContract.routes(read(ZDR), model, canonical)
+        return use(read(ZDR), canonical)
     }
+
+    override fun routes(model: String): List<QxRoute> = endpoints(model) { zdr, canonical -> QxDirectRequestContract.routes(zdr, model, canonical) }
+
+    override fun agentRoutes(model: String): List<QxAgentRoute> = endpoints(model) { zdr, canonical -> QxAgentContract.routes(zdr, model, canonical) }
 
     fun checkSavedKey(key: ByteArray): QxKeyStatus {
         return try {

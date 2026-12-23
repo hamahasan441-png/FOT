@@ -45,9 +45,8 @@ class ChatPrompt private constructor(val model: String, private val question: St
         if (answer.isEmpty() || answer.length > MAX_ANSWER || missing.length > MAX_ANSWER) return blocked("The model answered nothing or too much.")
         val byId = evidence.associateBy { it.id }
         if (cites.any { it !in byId }) return blocked("The model cited evidence that does not exist.")
-        if (PROMISES.any { it in answer.lowercase() }) return blocked("The model promised a result.")
-        val known = numbers(question + " " + source + " " + evidence.joinToString(" ") { it.id + " " + it.share })
-        val invented = numbers(answer).filterNot { n -> n.scale() <= 0 && n.abs() <= SMALL || known.any { k -> k.compareTo(n) == 0 || (k.scale() > n.scale() && k.setScale(n.scale(), RoundingMode.HALF_UP).compareTo(n) == 0) } }.distinct()
+        if (promises(answer)) return blocked("The model promised a result.")
+        val invented = unknownNumbers(answer, question + " " + source + " " + evidence.joinToString(" ") { it.id + " " + it.share })
         val warnings = buildList {
             if (cites.isEmpty()) add("The model names no evidence for this answer.")
             if (invented.isNotEmpty()) add("These numbers are not in the evidence: ${invented.take(6).joinToString { it.toPlainString() }}.")
@@ -86,6 +85,17 @@ class ChatPrompt private constructor(val model: String, private val question: St
                 lines += e
             }
             return if (lines.isEmpty()) null else ChatPrompt(model.trim(), question.trim().take(MAX_QUESTION), answer.source.take(200), lines)
+        }
+
+        internal fun promises(text: String): Boolean = PROMISES.any { it in text.lowercase() }
+
+        /**
+         * Numbers of [text] that [source] does not hold, also not with more decimals. Whole numbers up to ten are
+         * words. With [percent] 0.0123 in the source also covers 1.23 in the text.
+         */
+        internal fun unknownNumbers(text: String, source: String, percent: Boolean = false): List<BigDecimal> {
+            val known = numbers(source).let { k -> if (percent) k + k.map { it.movePointRight(2) } else k }
+            return numbers(text).filterNot { n -> n.scale() <= 0 && n.abs() <= SMALL || known.any { k -> k.compareTo(n) == 0 || (k.scale() > n.scale() && k.setScale(n.scale(), RoundingMode.HALF_UP).compareTo(n) == 0) } }.distinct()
         }
 
         private val NUMBER = Regex("\\d+(?:[.,٫]\\d+)*")

@@ -19,6 +19,8 @@ enum class Side { BUY, SELL; val sign: Int get() = if (this == BUY) 1 else -1; v
 class InstrumentSpec(val symbol: String, val tickSize: BigDecimal, val lotSize: BigDecimal, val makerFeePct: Double = 0.0, val takerFeePct: Double = 0.0) {
     private val tick = tickSize.toDouble()
     private val lot = lotSize.toDouble()
+    /** Ticks in one unit of price when that is a whole number. Dividing by it gives the same double as reading the written price. */
+    private val ticksPerUnit: Double? = BigDecimal.ONE.divideToIntegralValue(tickSize).takeIf { it.signum() > 0 && it.multiply(tickSize).compareTo(BigDecimal.ONE) == 0 }?.toDouble()
 
     init {
         require(tickSize.signum() > 0 && lotSize.signum() > 0) { "Tick and lot must be positive." }
@@ -29,7 +31,7 @@ class InstrumentSpec(val symbol: String, val tickSize: BigDecimal, val lotSize: 
     fun lots(amount: Double): Long = Math.round(amount / lot)
     /** Lots that fit into [amount]. */
     fun wholeLots(amount: Double): Long = floor(amount / lot + 1e-9).toLong()
-    fun price(ticks: Long): Double = ticks * tick
+    fun price(ticks: Long): Double = ticksPerUnit?.let { ticks / it } ?: (ticks * tick)
     fun amount(lots: Long): Double = lots * lot
     /** Money for one tick times one lot. */
     val unit: Double get() = tick * lot

@@ -242,4 +242,14 @@ class EventEngineTest {
         assertEquals(listOf(500L, 1000L, 2000L, 2000L, 3000L), merged(a.iterator(), b.iterator()).asSequence().map { it.eventUs }.toList())
         assertNotEquals(a.size, 0)
     }
+
+    @Test fun aPriceIsTheNumberThatTheExchangeWrote() {
+        // 8712345 * 0.01 is not the double of 87123.45.
+        val cents = InstrumentSpec("X", java.math.BigDecimal("0.01"), java.math.BigDecimal.ONE, 0.0, 0.0)
+        val r = java.util.Random(3)
+        repeat(20_000) { val n = 1L + r.nextInt(20_000_000); assertEquals(java.math.BigDecimal(n).movePointLeft(2).toDouble(), cents.price(n), 0.0) }
+        // A quarter of a point and a tick above one.
+        assertEquals(4321.75, InstrumentSpec("ES", java.math.BigDecimal("0.25"), java.math.BigDecimal.ONE, 0.0, 0.0).price(17287), 0.0)
+        assertEquals(15.0, InstrumentSpec("Y", java.math.BigDecimal("5"), java.math.BigDecimal.ONE, 0.0, 0.0).price(3), 0.0)
+    }
 }
