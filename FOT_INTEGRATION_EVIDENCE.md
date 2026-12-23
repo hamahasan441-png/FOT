@@ -71,8 +71,16 @@ cases one bar ahead. The check found that before any release.
 **Pool of formulas**: on 16 real series a weighted pool predicted worse than the best single formula (0.0212 to 0.0244 against 0.0248),
 and nothing held later. The rule for adding it was fixed before the measurement, so it is not in the app.
 
+**Perpetual futures** (`--steps=futures`): October and November 2026 of LTCUSDT, one-hour bars, through the importer of the app. A
+script that shares no code with it joined October once more from the raw files: 744 bars, 93 payments and six values for each bar,
+no difference. The payment at the end of the last bar was not published yet, and the bar says so. Of 15 trades a paper session and
+the backtest gave the same results with funding. In 361 monthly files of five markets a long that was always open paid 80 percent
+of its value on BTCUSDT in 6.9 years, and 1.9 percent on SOLUSDT in 6.2.
+
 ## Not verified
 
+- The nine formulas for perpetuals were not tested on real markets. The plan: BTCUSDT, ETHUSDT, SOLUSDT, DOGEUSDT, XRPUSDT and
+  BNBUSDT, one-hour bars from 2024-12 to 2026-11, the split of the app, 12 bars ahead, one look, a correction for nine formulas.
 - No provider key was available, so no real model has used the tools.
 - Fills from an order book were tested with invented books only.
 - No upstream program was run for a comparison of speed or results.

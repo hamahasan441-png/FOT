@@ -3,7 +3,7 @@
  "updated_on": "2026-12-23",
  "note": "Only findings that were checked in the code. Older repairs are in fot-qx/integration/PHASE03_POINT_IN_TIME_REPAIRS.md and PHASE13_VERIFICATION.md.",
  "counts": {
-  "FIXED": 35,
+  "FIXED": 39,
   "KEPT": 2,
   "OPEN": 1,
   "BLOCKED": 1
@@ -723,6 +723,81 @@
    "files": [
     "core/charts/src/main/kotlin/com/fot/core/charts/template/ChartTemplates.kt",
     "feature/workspace/src/main/java/com/fot/feature/workspace/terminal/TerminalController.kt"
+   ],
+   "remaining": ""
+  },
+  {
+   "id": "DEF-040",
+   "severity": "LOW",
+   "area": "Indicators",
+   "title": "Two indicators were copies of others",
+   "effect": "Rolling Mean and Standard Deviation Bands drew the same lines as the moving average and the Bollinger Bands and were counted as own tools.",
+   "status": "FIXED",
+   "repair": "One implementation stays. The old names still find it, and a test compares the lines of all indicators.",
+   "tests": [
+    "IndicatorQualityTest",
+    "CatalogsTest"
+   ],
+   "commit": "99d7b1e",
+   "files": [
+    "core/indicators/src/main/kotlin/com/fot/core/indicators/IndicatorRegistry.kt"
+   ],
+   "remaining": ""
+  },
+  {
+   "id": "DEF-041",
+   "severity": "HIGH",
+   "area": "Research",
+   "title": "Five built-in rules could never trade",
+   "effect": "They asked for a close above a high that includes the same bar, so research on them tested nothing. Found by comparing the trades of all rules.",
+   "status": "FIXED",
+   "repair": "They read the channel of the bar before. Their versions are raised, and results recorded about the old versions are withdrawn from the knowledge ledger. A test checks that every condition of every rule can be true and can be false.",
+   "tests": [
+    "CatalogsTest",
+    "KnowledgeVaultTest"
+   ],
+   "commit": "99d7b1e",
+   "files": [
+    "core/strategy/src/main/kotlin/com/fot/core/strategy/catalog/StrategyCatalog.kt",
+    "core/autonomous/src/main/kotlin/com/fot/core/autonomous/research/HypothesisEngine.kt"
+   ],
+   "remaining": ""
+  },
+  {
+   "id": "DEF-042",
+   "severity": "HIGH",
+   "area": "Execution",
+   "title": "Results on a perpetual future left out its funding",
+   "effect": "The archive candles of perpetuals could be imported, but nothing said that a held position pays funding. A long that was always open paid 80 percent of its value on BTCUSDT from 2020 to 2026.",
+   "status": "FIXED",
+   "repair": "The archive now always loads the funding with the candles, and backtest, walk-forward, replay, paper and the event core charge it by one rule. An older dataset without funding says so in every result.",
+   "tests": [
+    "ExecutionPropertiesTest",
+    "CrossEngineParityTest",
+    "EventEngineTest",
+    "BinancePerpetualTest"
+   ],
+   "commit": "ef39c11",
+   "files": [
+    "core/autonomous/src/main/kotlin/com/fot/core/autonomous/execution/BarRules.kt",
+    "core/p23/src/main/kotlin/com/fot/core/p23/marketdata/fetch/BinancePerpetual.kt"
+   ],
+   "remaining": "The close of the bar stands for the mark price. A payment inside a long bar uses the worse case."
+  },
+  {
+   "id": "DEF-043",
+   "severity": "LOW",
+   "area": "Catalogs",
+   "title": "The number of models depended on what had run before",
+   "effect": "A market model entered the list only after its first use, so the same catalog showed three or four models. Found by the full test run.",
+   "status": "FIXED",
+   "repair": "Both forms of the market state are named directly, as one entry with two names, and a test compares their answers.",
+   "tests": [
+    "CatalogsTest"
+   ],
+   "commit": "ef39c11",
+   "files": [
+    "core/p23/src/main/kotlin/com/fot/core/p23/zoo/Catalogs.kt"
    ],
    "remaining": ""
   }

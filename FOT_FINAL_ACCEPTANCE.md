@@ -21,6 +21,8 @@ something from the owner, named at the end.
 | Event core with orders and latency | Yes | Yes | **Yes:** 3,419,864 trades | Not verified |
 | Fills from an order book | Yes | Invented books only | Not verified | Not verified |
 | One set of rules for fills in backtest, walk-forward, replay and paper trading | Yes | Yes | The candle engine: yes | Not verified |
+| Perpetual futures with funding, open interest and long/short ratios; every engine charges the funding | Yes | Yes | **In part:** one month of LTCUSDT, 744 bars, equal to an independent reading. The nine formulas: not yet | Not verified |
+| What each part of a rule adds; catalogs that count everything once | Yes | Yes | Not verified | Not verified |
 | Patterns without a name, alone, by market state and in groups | Yes | Yes | **Yes:** no more hits than chance | Not verified |
 | 22 patterns with a name | Yes | Yes | **Yes:** none of 203 joint tests held | Not verified |
 | Range of uncertainty on the chart | Yes | Yes | **Yes:** held in 72.5 to 80.8 percent, 80 was asked | Not verified |
@@ -38,6 +40,7 @@ Nothing ran on a real phone in this work.
 | Check | Result |
 |---|---|
 | All unit and UI tests, on the build machine at `6c96dd1` | 1,719 tests, 0 failed, 8 skipped |
+| All unit and UI tests on the state just before `ef39c11` | 1,758 tests, 3 failed, 8 skipped. The three were repaired. Their classes and all tests of `core:model`, `core:autonomous` and `core:p23` passed afterwards. Lint and the release build were not repeated after `6c96dd1` |
 | At the end of #47 (`d776ebf`) | 1,560 tests, 0 failed, 8 skipped |
 | Before this work (`ce591f9`) | 1,479 tests, 0 failed, 8 skipped |
 | Android lint | No errors, 39 warnings |
@@ -62,7 +65,8 @@ Tests that changed, each for a reason:
   cases gave the same 44,528 backtest trades and 27,383 paper trades before and after the change.
 - 400 random cases: paper trading makes the trades of the backtest, also when the session is saved and opened again on the way
   (`ExecutionPropertiesTest`).
-- The event core matches orders with its own code and makes the trades of the candle engine from the same bars (`EventEngineTest`).
+- The event core matches orders with its own code and makes the trades of the candle engine from the same bars, with the same funding
+  on a perpetual (`EventEngineTest`).
 - On real single trades both made the same number of trades for each strategy, except one with 15 against 14.
 
 ## Counts
@@ -70,10 +74,11 @@ Tests that changed, each for a reason:
 - 41 tools are registered. 40 give a result on the phone, and 1 needs a computer.
 - A model gets 34 tools, and 37 when the owner allows it to read the simulated account and its notes.
 - 67 roles, of which 66 have a working engine. The role for news has no source.
-- 60 capabilities: 51 verified, 3 partial, 1 unconnected, 3 missing, 2 blocked.
+- 63 capabilities: 54 verified, 3 partial, 1 unconnected, 3 missing, 2 blocked.
+- 443 formula names in the library are 381 different signals.
 - 57 repositories were checked at fixed commits: 11 ideas built independently, 3 integrated earlier, 13 kept as reference, 18 deferred, 12
   rejected. Source files were read for 34 of them.
-- 39 defects found in this work: 35 repaired, 2 measured and kept as they are, 1 open, 1 blocked.
+- 43 defects found in this work: 39 repaired, 2 measured and kept as they are, 1 open, 1 blocked.
 
 ## Performance
 
@@ -89,7 +94,7 @@ not measured. Rust was not added, because no measurement asks for it.
 | Version | 0.3.0 (code 5), `com.fot.app`, for Android 7 and later |
 | Size | 19,645,635 bytes |
 | SHA-256 | `ff39a157514a511c7caa36fcf2b72bbfb22d330503c53f0aaf35528258683192` |
-| Built at | `6c96dd1`. Later commits change only documents |
+| Built at | `6c96dd1`. Later commits change code too (`bdb0dc2`, `99d7b1e`, `2c17a03`, `ef39c11`), and no file was built from them |
 | Signature | **None.** A phone does not install it |
 | Installed | Never |
 

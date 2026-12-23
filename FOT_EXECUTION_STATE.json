@@ -154,7 +154,7 @@
    ],
    "upstream": [],
    "tests": [],
-   "result": "60 capabilities and 39 defects with evidence. 35 defects are repaired, 2 were measured and kept, 1 is open and 1 is blocked. The second backtest engine and 13 types without any use are gone.",
+   "result": "63 capabilities and 43 defects with evidence. 39 defects are repaired, 2 were measured and kept, 1 is open and 1 is blocked. The second backtest engine and 13 types without any use are gone.",
    "limitations": "Old phase documents were read only where a capability needed them.",
    "remaining_risks": "",
    "next_action": "Decide about the types that only tests use when a stream of the order book exists."
@@ -313,6 +313,35 @@
    "next_action": "The owner registers a cTrader application, or allows the stream host of an exchange in this environment."
   },
   {
+   "id": "OMEGA-E2",
+   "phase": "E, C",
+   "title": "Perpetual futures from the archive with funding, open interest and long/short ratios",
+   "status": "DONE",
+   "depends_on": [
+    "OMEGA-C1"
+   ],
+   "commits": [
+    "ef39c11"
+   ],
+   "files": [
+    "core/p23/src/main/kotlin/com/fot/core/p23/marketdata/fetch/BinancePerpetual.kt",
+    "core/p23/src/main/kotlin/com/fot/core/p23/marketdata/catalog/DatasetFuturesDetail.kt",
+    "core/autonomous/src/main/kotlin/com/fot/core/autonomous/execution/BarRules.kt"
+   ],
+   "upstream": [],
+   "tests": [
+    "BinancePerpetualTest",
+    "BinanceArchiveTest",
+    "ExecutionPropertiesTest",
+    "CrossEngineParityTest",
+    "EventEngineTest"
+   ],
+   "result": "One month of LTCUSDT was read twice by separate code without a difference.",
+   "limitations": "History only, no live prices. The close of a bar stands for the mark price.",
+   "remaining_risks": "The nine formulas may say nothing on real markets.",
+   "next_action": "Run RealDataCheck --steps=futures as planned in FOT_INTEGRATION_EVIDENCE.md, once."
+  },
+  {
    "id": "OMEGA-F1",
    "phase": "F",
    "title": "Advanced order flow",
@@ -327,7 +356,7 @@
    "result": "The existing footprint, delta and volume tools stay as they are.",
    "limitations": "Queue changes, spoofing or iceberg orders cannot be shown from snapshots.",
    "remaining_risks": "",
-   "next_action": "Needs the streamed order book first."
+   "next_action": "Build the book from the depth stream of the exchange: keep the updates, load a snapshot, drop what it holds, start again after a hole in the numbers. Test it against a made exchange with losses and repeats."
   },
   {
    "id": "OMEGA-G1",
@@ -404,6 +433,57 @@
    "limitations": "A list of steps has no conditions and no loops. A tool with code of its own is left out on purpose.",
    "remaining_risks": "None known.",
    "next_action": "Conditions in a list of steps, when a real model shows a need."
+  },
+  {
+   "id": "OMEGA-I2",
+   "phase": "I",
+   "title": "What each part of the chosen rule adds",
+   "status": "DONE",
+   "depends_on": [
+    "OMEGA-I1"
+   ],
+   "commits": [
+    "bdb0dc2"
+   ],
+   "files": [
+    "core/autonomous/src/main/kotlin/com/fot/core/autonomous/execution/RuleParts.kt",
+    "core/p23/src/main/kotlin/com/fot/core/p23/qx/QxRunReplay.kt"
+   ],
+   "upstream": [],
+   "tests": [
+    "RulePartsTest",
+    "MissionRunnerTest"
+   ],
+   "result": "All pass.",
+   "limitations": "It uses the development bars only.",
+   "remaining_risks": "",
+   "next_action": ""
+  },
+  {
+   "id": "OMEGA-H2",
+   "phase": "H",
+   "title": "Ten catalogs in which every thing counts once (section 12)",
+   "status": "DONE",
+   "depends_on": [
+    "OMEGA-H1"
+   ],
+   "commits": [
+    "99d7b1e"
+   ],
+   "files": [
+    "core/p23/src/main/kotlin/com/fot/core/p23/zoo/Catalogs.kt"
+   ],
+   "upstream": [],
+   "tests": [
+    "CatalogsTest",
+    "FormulaValuesTest",
+    "RuleShapeTest",
+    "CatalogUiTest"
+   ],
+   "result": "443 formula names are 381 signals. Five built-in rules that could never trade were found and repaired.",
+   "limitations": "",
+   "remaining_risks": "",
+   "next_action": ""
   },
   {
    "id": "OMEGA-J1",

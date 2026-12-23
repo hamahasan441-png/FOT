@@ -16,7 +16,7 @@
   "android_device": "EMULATOR when a test of the CI ran on an Android 15 emulator. Nothing ran on a real phone."
  },
  "counts": {
-  "VERIFIED": 51,
+  "VERIFIED": 54,
   "PARTIAL": 3,
   "UNCONNECTED": 1,
   "MISSING": 3,
@@ -1079,6 +1079,69 @@
    "real_data": "NO",
    "android_device": "NO",
    "limits": "Only steps that FOT recorded are shown. Look and speed were not judged on a phone."
+  },
+  {
+   "id": "CAP-061",
+   "area": "Validation",
+   "capability": "What each part of the chosen rule adds (ablation), without a look at the reserved bars",
+   "state": "VERIFIED",
+   "entry_point": "Research, missions",
+   "code": [
+    "core/autonomous/src/main/kotlin/com/fot/core/autonomous/execution/RuleParts.kt",
+    "core/p23/src/main/kotlin/com/fot/core/p23/qx/QxRunReplay.kt",
+    "feature/autonomous/src/main/java/com/fot/feature/autonomous/RunReplayPanel.kt"
+   ],
+   "tests": [
+    "RulePartsTest",
+    "MissionRunnerTest"
+   ],
+   "real_data": "NO",
+   "android_device": "NO",
+   "limits": ""
+  },
+  {
+   "id": "CAP-062",
+   "area": "Knowledge",
+   "capability": "Ten catalogs in which every thing counts once",
+   "state": "VERIFIED",
+   "entry_point": "Memory, Knowledge",
+   "code": [
+    "core/p23/src/main/kotlin/com/fot/core/p23/zoo/Catalogs.kt",
+    "core/indicators/src/main/kotlin/com/fot/core/indicators/factor/FormulaValues.kt",
+    "core/strategy/src/main/kotlin/com/fot/core/strategy/dsl/RuleShape.kt",
+    "feature/autonomous/src/main/java/com/fot/feature/autonomous/CatalogPanel.kt"
+   ],
+   "tests": [
+    "CatalogsTest",
+    "FormulaValuesTest",
+    "RuleShapeTest",
+    "CatalogUiTest"
+   ],
+   "real_data": "NO",
+   "android_device": "NO",
+   "limits": "443 formula names are 381 different signals."
+  },
+  {
+   "id": "CAP-063",
+   "area": "Data",
+   "capability": "Perpetual futures from the archive with funding, open interest and long/short ratios; every engine charges the funding",
+   "state": "VERIFIED",
+   "entry_point": "Research, archive download",
+   "code": [
+    "core/p23/src/main/kotlin/com/fot/core/p23/marketdata/fetch/BinancePerpetual.kt",
+    "core/p23/src/main/kotlin/com/fot/core/p23/marketdata/fetch/BinanceArchive.kt",
+    "core/p23/src/main/kotlin/com/fot/core/p23/marketdata/catalog/DatasetFuturesDetail.kt",
+    "feature/autonomous/src/main/java/com/fot/feature/autonomous/ArchiveDownloadSection.kt"
+   ],
+   "tests": [
+    "BinancePerpetualTest",
+    "BinanceArchiveTest",
+    "DatasetCatalogTest",
+    "P23UiTest"
+   ],
+   "real_data": "YES",
+   "android_device": "NO",
+   "limits": "The reader was checked on one month of one market against separate code. History only, no live prices. The nine formulas for these values were not yet tested on real markets."
   }
  ],
  "unconnected_types": [
@@ -1111,7 +1174,7 @@
    "file": "core/common/Diagnostics.kt"
   },
   {
-   "type": "IdFormatter",
+   "type": "RatioFormatter",
    "file": "core/common/format/Formatters.kt"
   },
   {
@@ -1123,7 +1186,7 @@
    "file": "core/common/format/Formatters.kt"
   },
   {
-   "type": "RatioFormatter",
+   "type": "IdFormatter",
    "file": "core/common/format/Formatters.kt"
   },
   {
