@@ -43,8 +43,10 @@ import com.fot.core.p23.qx.QxLevelResearch
 import com.fot.core.p23.qx.QxPatternResearch
 import com.fot.core.p23.qx.QxPlanResult
 import com.fot.core.p23.qx.QxRecipeFamily
+import com.fot.core.p23.qx.QxReplayResult
 import com.fot.core.p23.qx.QxResearchBridge
 import com.fot.core.p23.qx.QxResearchIdea
+import com.fot.core.p23.qx.QxResearchPreparation
 import com.fot.core.p23.qx.QxResearchRequest
 import com.fot.core.p23.qx.QxShapeResearch
 import com.fot.core.p23.qx.QxSpecialists
@@ -577,17 +579,20 @@ class MissionRunner(
             val best = if (opened != null) m.candidates.first { it.number == opened.candidate }
             else m.accepted.sortedWith(compareByDescending<MissionCandidate> { c -> c.checks.firstOrNull { it.name == "BLOCK_BOOTSTRAP" }?.value ?: Double.NEGATIVE_INFINITY }.thenBy { it.number }).firstOrNull()
                 ?: return Result("No rule passed every test, so the untouched bars stay untouched.")
+            val prepared = when (val p = plans.restore(best.planId!!)) {
+                is QxPlanResult.Ready -> p.prepared
+                is QxPlanResult.Blocked -> throw Halt(MissionState.FAILED, p.reason)
+                is QxPlanResult.Saved -> error("Unexpected plan state.")
+            }
+            val parts = parts(best, prepared)
+            pausePoint()
             if (opened == null) {
-                if (data.holdoutProblem.isNotEmpty()) return Result("Rule ${best.number} passed every test on the development data, but it cannot be confirmed.", listOf(data.holdoutProblem))
+                if (data.holdoutProblem.isNotEmpty()) return Result("Rule ${best.number} passed every test on the development data, but it cannot be confirmed.", listOf(data.holdoutProblem) + parts)
                 val from = holdoutBarsFrom()
                 save(m.copy(holdout = HoldoutUse(best.number, data.instrument, from, data.lastMs)))
             }
             val use = m.holdout!!
-            val spec = when (val p = plans.restore(best.planId!!)) {
-                is QxPlanResult.Ready -> p.prepared.spec
-                is QxPlanResult.Blocked -> throw Halt(MissionState.FAILED, p.reason)
-                is QxPlanResult.Saved -> error("Unexpected plan state.")
-            }
+            val spec = prepared.spec
             val all = CatalogSeriesProvider(catalog).loadRange(data.datasetId, data.fromMs, use.toMs) as? CatalogLoad.Found ?: throw Halt(MissionState.FAILED, "The bars of the dataset cannot be read.")
             val s = all.series
             val first = s.candles.indexOfFirst { it.openTimeEpochMs >= use.fromMs }
@@ -609,7 +614,17 @@ class MissionRunner(
             save(m.copy(holdout = use.copy(outcome = outcome, trades = trades, netReturnPct = run.metrics?.netReturnPct, baselineReturnPct = base.metrics?.netReturnPct,
                 holdReturnPct = (s.candles.last().close / s.candles[first].open - 1) * 100, reason = reason)))
             return Result("Rule ${best.number} on untouched bars: ${outcome.label.lowercase()}.", listOf("$trades trades, ${signed(run.metrics?.netReturnPct)} after costs. Simple trend rule ${signed(base.metrics?.netReturnPct)}, holding ${signed(m.holdout!!.holdReturnPct)}.",
-                reason, "These bars are used now. No later mission counts them as untouched."))
+                reason, "These bars are used now. No later mission counts them as untouched.") + parts)
+        }
+
+        /** The test of the chosen rule once more, on the development data only, and then without each of its parts. Nothing is chosen with it. */
+        private fun parts(c: MissionCandidate, prepared: QxResearchPreparation.Ready): List<String> = when (val r = bridge.replay(prepared, c.experimentId?.let(experiments::find)) { token.isCancelled }) {
+            is QxReplayResult.Unavailable -> listOf("The parts of rule ${c.number} were not measured: ${r.reason}")
+            is QxReplayResult.Ready -> listOfNotNull(when (r.replay.sameAsStored) {
+                true -> "The test of rule ${c.number} was repeated and gave the same trades."
+                false -> "The test of rule ${c.number} was repeated and gave other trades than the stored one."
+                null -> null
+            }) + r.replay.parts.orEmpty().map { "What a part of rule ${c.number} adds. ${it.text()}" }
         }
 
         private fun holdoutBarsFrom(): Long {

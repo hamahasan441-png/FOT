@@ -43,6 +43,10 @@ class MissionRunnerTest {
         assertEquals(describe(m), HoldoutOutcome.CONFIRMED, m.holdout!!.outcome)
         assertEquals("the development ends before the untouched bars", true, m.data!!.developmentToMs < m.holdout!!.fromMs)
         assertEquals(15_000.0, m.data!!.holdoutBars.toDouble(), 2.0)
+        val last = m.log.single { it.step == MissionStep.HOLDOUT }.facts
+        assertTrue(describe(m), "The test of rule 1 was repeated and gave the same trades." in last)
+        val parts = last.filter { it.startsWith("What a part of rule 1 adds. ") }
+        assertTrue(describe(m), parts.any { " Exit: " in it } && parts.any { " Target: " in it } && parts.all { " trades with it, " in it })
         assertTrue(phone.memory.all().any { it.runId == "mission:${m.id}" && it.category == ResearchMemoryCategory.VERIFIED_FINDING })
         assertEquals(m.reportHash, MissionReport.of(m.copy(log = m.log.dropLast(1))).second)
 

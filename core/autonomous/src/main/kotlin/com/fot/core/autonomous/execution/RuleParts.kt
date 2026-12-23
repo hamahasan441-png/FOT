@@ -9,6 +9,8 @@ import com.fot.core.strategy.dsl.RuleText
 import com.fot.core.strategy.model.StrategyDefinition
 import com.fot.core.strategy.model.TargetRule
 import kotlinx.serialization.Serializable
+import java.util.Locale
+import kotlin.math.abs
 
 /**
  * What one part of a rule adds: the net return of a test window in percent of the complete rule minus that
@@ -23,6 +25,12 @@ data class RulePartEffect(val part: String, val trades: Int, val tradesWithout: 
         low > 0 -> true
         high < 0 -> false
         else -> null
+    }
+
+    fun text(): String {
+        fun f(x: Double) = String.format(Locale.ROOT, "%+.2f", if (abs(x) < 0.005) 0.0 else x)
+        val word = when (helped) { true -> "helps"; false -> "does harm"; null -> "has no clear effect" }
+        return "$part: $word, ${f(mean)} % in a window" + (if (low == null || high == null) "" else ", in 90 % of resampled means ${f(low)} to ${f(high)}") + ". $trades trades with it, $tradesWithout without."
     }
 }
 
