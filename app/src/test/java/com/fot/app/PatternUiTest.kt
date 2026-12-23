@@ -2,6 +2,7 @@ package com.fot.app
 
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -18,6 +19,7 @@ import com.fot.core.p23.marketdata.catalog.DatasetVolumeSemantics
 import com.fot.core.p23.marketdata.catalog.ImportResult
 import com.fot.core.p23.marketdata.catalog.InstrumentType
 import com.fot.core.p23.quant.pattern.KnownPattern
+import com.fot.core.p23.qx.QxShapeResearch
 import com.fot.feature.autonomous.AutonomousController
 import com.fot.feature.autonomous.QuantDestination
 import com.fot.feature.autonomous.QuantOsScreen
@@ -100,6 +102,40 @@ class PatternUiTest {
         val view = c.terminal.viewportFor(0, pane, bars.size)
         val seen = bars.subList(view.firstVisibleIndex, view.firstVisibleIndex + view.visibleCount).map { it.openTimeEpochMs }
         assertTrue(drawn.anchors.all { it.timeMs in seen } && done.study.markets.single().candles[triangle.last.event.knownAt].openTimeEpochMs in seen)
+    }
+
+    @Test
+    fun aShapeWithoutANameIsShownWithItsFormAndItsLastPlaces() {
+        val c = open(9_000)
+        click("pattern_size_16")
+        click("pattern_search")
+        waitFor { c.patterns.shapes != null && c.patterns.working == null }
+        rule.waitForIdle()
+        val done = c.patterns.shapes!!.second
+        assertEquals(16, done.size)
+        assertTrue(shown(QxShapeResearch.answer(done).take(60)))
+        assertTrue("random prices repeat shapes too", done.shapes.isNotEmpty())
+        done.shapes.indices.forEach { rule.onNodeWithTag("shape_$it").assertExists() }
+        rule.onNode(hasContentDescription("Form of Shape 1 of 16 bars")).assertExists()
+        assertTrue(c.p23Facade.memoryStore.all().any { it.strategyVersion == "pattern:unnamed" })
+
+        click("shape_show_0")
+        waitFor { c.terminal.drawingObjects(0).isNotEmpty() }
+        val series = done.series
+        val drawn = c.terminal.drawingObjects(0)
+        assertTrue(drawn.all { it.tool == DrawingTool.RECTANGLE && it.label.startsWith("Shape 1 of 16 bars") })
+        val last = done.shapes[0].places.last()
+        assertEquals(series.candles[last].openTimeEpochMs, drawn.maxOf { it.anchors.last().timeMs })
+        // The chart moved to the last one.
+        val pane = c.terminal.state.activePane()
+        val bars = c.terminal.candlesFor(0, pane)
+        val view = c.terminal.viewportFor(0, pane, bars.size)
+        assertTrue(series.candles[last].openTimeEpochMs in bars.subList(view.firstVisibleIndex, view.firstVisibleIndex + view.visibleCount).map { it.openTimeEpochMs })
+        // Pressed again, it draws nothing twice.
+        click("shape_show_0")
+        ShadowLooper.idleMainLooper()
+        rule.waitForIdle()
+        assertEquals(drawn.size, c.terminal.drawingObjects(0).size)
     }
 
     @Test

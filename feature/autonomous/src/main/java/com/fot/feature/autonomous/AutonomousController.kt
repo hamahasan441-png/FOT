@@ -651,7 +651,8 @@ class AutonomousController(
             com.fot.core.p23.qx.mission.SeenData(catalog, p23Facade.memoryStore, plans, missionStore)::until, p23Facade.memoryStore, nowMs)
     }
     val models: LevelModelVersions by lazy { LevelModelVersions(this, levelModels) }
-    val patterns: PatternResearch by lazy { PatternResearch(this) { datasetCatalog?.let { com.fot.core.p23.qx.QxPatternResearch(it, qxTrials, ::qxDevelopmentLimit) } } }
+    val patterns: PatternResearch by lazy { PatternResearch(this, { datasetCatalog?.let { com.fot.core.p23.qx.QxPatternResearch(it, qxTrials, ::qxDevelopmentLimit) } },
+        { datasetCatalog?.let { com.fot.core.p23.qx.QxShapeResearch(it, qxTrials, ::qxDevelopmentLimit) } }) }
     /** Asks all markets of the app one question about their last bar. */
     val scans: MarketScans by lazy { MarketScans(this, nowMs) }
     val formulas: FormulaResearch by lazy { FormulaResearch(this) { datasetCatalog?.let { com.fot.core.p23.qx.QxFormulaDiscovery(it, qxTrials, ::qxDevelopmentLimit) } } }
@@ -840,14 +841,25 @@ class AutonomousController(
         val datasetId = series.datasetId ?: return
         val step = series.timeframe.minutes * 60_000L
         val drawing = com.fot.core.p23.qx.QxPatternResearch.drawing(series, event, nowMs())
-        worker.execute {
-            loadChartDataset(datasetId, open = true, untilMs = chartPartEnd(datasetId, drawing.anchors.last().timeMs)) {
-                val pane = terminal.state.activePaneIndex
-                if (terminal.drawingObjects(pane).none { it.id == drawing.id } && !terminal.addDrawing(pane, drawing)) message = "The chart did not take the drawing."
-                terminal.showPeriod(drawing.anchors.first().timeMs, series.candles[event.knownAt].openTimeEpochMs + com.fot.core.p23.quant.factor.TimingStudy.HORIZON * step)
-            }
-        }
+        worker.execute { drawOnDataset(datasetId, listOf(drawing), drawing.anchors.first().timeMs..series.candles[event.knownAt].openTimeEpochMs + com.fot.core.p23.quant.factor.TimingStudy.HORIZON * step) }
     }
+
+    /** Shows the last places of a shape without a name on its dataset. Reads the file on another thread. */
+    fun showShapeOnChart(done: com.fot.core.p23.qx.QxShapeResearch.Result.Done, index: Int) {
+        val datasetId = done.series.datasetId ?: return
+        val found = com.fot.core.p23.qx.QxShapeResearch.evidence(done, index, nowMs())
+        worker.execute { drawOnDataset(datasetId, found.drawings, found.period(EVIDENCE_BARS * done.series.timeframe.minutes * 60_000L)) }
+    }
+
+    /** Opens a dataset with [drawings] and moves the chart to [period]. Reads the file. */
+    private fun drawOnDataset(datasetId: String, drawings: List<com.fot.core.charts.drawing.DrawingObject>, period: LongRange?, shown: () -> Unit = {}) =
+        loadChartDataset(datasetId, open = true, untilMs = period?.let { chartPartEnd(datasetId, it.last) }) {
+            val pane = terminal.state.activePaneIndex
+            val there = terminal.editor(pane).state.objects.mapTo(HashSet()) { it.id }
+            if (drawings.count { it.id !in there && !terminal.addDrawing(pane, it) } > 0) message = "The chart did not take every drawing."
+            shown()
+            if (period != null) terminal.showPeriod(period.first, period.last)
+        }
 
     /** Puts one test window of a research run on the chart, on another thread. */
     fun openRunWindow(run: com.fot.core.p23.qx.QxRunReplay, number: Int) { worker.execute { showRunOnChart(run, number) } }
@@ -1029,12 +1041,8 @@ class AutonomousController(
         val shown = if (only == null) m.evidence else listOfNotNull(m.evidence.getOrNull(only))
         val place = shown.firstNotNullOfOrNull { it.period(EVIDENCE_BARS * data.timeframe.minutes * 60_000L) }
         val before = m.viewBefore.ifEmpty { chartControl.keep() }
-        loadChartDataset(data.datasetId, open = true, untilMs = place?.let { chartPartEnd(data.datasetId, it.last) }) {
-            val pane = terminal.state.activePaneIndex
-            val there = terminal.drawingObjects(pane).mapTo(HashSet()) { it.id }
-            shown.flatMap { it.drawings }.filter { it.id !in there }.forEach { terminal.addDrawing(pane, it) }
+        drawOnDataset(data.datasetId, shown.flatMap { it.drawings }, place) {
             shown.filter { it.formula.isNotEmpty() }.take(MAX_EVIDENCE_LINES).forEach { e -> terminal.addFormula(e.formula)?.let { message = it } }
-            if (place != null) terminal.showPeriod(place.first, place.last)
             if (m.viewBefore.isEmpty()) keepMission(m.copy(viewBefore = before))
         }
     }

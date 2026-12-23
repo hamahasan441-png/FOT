@@ -414,12 +414,8 @@ class MissionRunner(
                     unnamed.remember(r, ledger, memory)
                     facts += QxShapeResearch.answer(r)
                     // What held is shown in any case, and else the shapes that came back most often.
-                    r.shapes.withIndex().sortedBy { !r.holds(it.value) }.take(MAX_SHAPES).sortedBy { it.index }.forEach { (i, shape) ->
-                        val name = "Shape ${i + 1} of ${r.size} bars"
-                        val held = r.holds(shape)
-                        if (held) facts += "$name: ${QxShapeResearch.line(shape, true)}"
-                        evidence += MissionEvidence(name, QxShapeResearch.line(shape, held), QxShapeResearch.drawings(r.series, name, shape, held, nowMs()), shape = shape.shape.toList())
-                    }
+                    val shown = r.shapes.indices.sortedBy { !r.holds(r.shapes[it]) }.take(MAX_SHAPES).sorted().map { it to QxShapeResearch.evidence(r, it, nowMs()) }
+                    shown.forEach { (i, e) -> if (r.holds(r.shapes[i])) facts += "${e.title}: ${e.text}"; evidence += e }
                 }
             }
             return studies

@@ -18,6 +18,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import com.fot.core.autonomous.execution.MarketSeries
+import com.fot.core.autonomous.stats.TrialCount
+import com.fot.core.designsystem.chart.FotShapePicture
 import com.fot.core.designsystem.components.FotBadge
 import com.fot.core.designsystem.components.FotButton
 import com.fot.core.designsystem.components.FotButtonSize
@@ -26,18 +28,20 @@ import com.fot.core.designsystem.components.FotFilterChip
 import com.fot.core.designsystem.components.FotKeyValueRow
 import com.fot.core.designsystem.components.FotNotice
 import com.fot.core.designsystem.components.FotTone
+import com.fot.core.designsystem.fx.fotArrive
 import com.fot.core.designsystem.theme.FotTheme
 import com.fot.core.marketdata.MarketDataService
 import com.fot.core.p23.quant.pattern.KnownPatternResult
 import com.fot.core.p23.quant.pattern.PatternCase
 import com.fot.core.p23.quant.pattern.PatternEvent
 import com.fot.core.p23.qx.QxPatternResearch
+import com.fot.core.p23.qx.QxShapeResearch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** Asks whether patterns with a name told the next move on imported datasets. Research only. [onChart] shows the corners of one case. */
+/** Asks whether patterns told the next move on imported datasets, those with a name and those without. Research only. [onChart] shows the corners of one case, [onShape] the last places of one shape. */
 @Composable
-internal fun PatternPanel(patterns: PatternResearch, datasetId: String?, onChart: (MarketSeries, PatternEvent) -> Unit) {
+internal fun PatternPanel(patterns: PatternResearch, datasetId: String?, onShape: (QxShapeResearch.Result.Done, Int) -> Unit, onChart: (MarketSeries, PatternEvent) -> Unit) {
     val colors = FotTheme.tokens.colors
     val busy = patterns.working != null
     var size by rememberSaveable { mutableIntStateOf(24) }
@@ -49,16 +53,17 @@ internal fun PatternPanel(patterns: PatternResearch, datasetId: String?, onChart
         // More cases find smaller effects.
         if (!busy && markets > 1) FotButton("Test them in $markets markets together", onClick = { datasetId?.let { patterns.test(it, size, all = true) } }, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "pattern_test_all")
     }
+    if (!busy) QuantActionRow {
+        FotButton("Search patterns without a name", onClick = { datasetId?.let { patterns.search(it, size) } }, enabled = datasetId != null, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "pattern_search")
+    }
     if (busy) FotNotice("Finding the patterns and what came after them.", tone = colors.info)
     patterns.note?.takeIf { it.first == datasetId }?.let { FotNotice(it.second, tone = colors.info, testTag = "pattern_note") }
+    patterns.shapes?.takeIf { it.first == datasetId }?.second?.let { Shapes(it) { i -> onShape(it, i) } }
     val done = patterns.result?.takeIf { it.first == datasetId }?.second ?: return
     val study = done.study
     fun show(case: PatternCase) = onChart(study.markets[case.market], case.event)
     Column(Modifier.fillMaxWidth().testTag("pattern_result"), verticalArrangement = Arrangement.spacedBy(FotTheme.tokens.space.space1)) {
-        done.trials?.let {
-            FotKeyValueRow("Trials counted on these prices", if (it.verified) it.trials.toString() else "Not saved", mono = false)
-            if (!it.verified) FotNotice("The trial count could not be saved. A later test will be inconclusive.", tone = colors.warning)
-        }
+        Trials(done.trials)
         val held = study.held.toSet()
         if (study.markets.size > 1) FotKeyValueRow("Markets", study.markets.joinToString { it.symbol }, mono = false)
         study.tested.sortedByDescending { it in held }.forEach { r -> Tested(r, r in held) { show(r.last) } }
@@ -78,6 +83,35 @@ internal fun PatternPanel(patterns: PatternResearch, datasetId: String?, onChart
 }
 
 private val SIZES = listOf(16, 24, 48)
+
+@Composable
+private fun Trials(count: TrialCount?) {
+    if (count == null) return
+    FotKeyValueRow("Trials counted on these prices", if (count.verified) count.trials.toString() else "Not saved", mono = false)
+    if (!count.verified) FotNotice("The trial count could not be saved. A later test will be inconclusive.", tone = FotTheme.tokens.colors.warning)
+}
+
+/** Shapes that came back, each with its form and what was measured after it. */
+@Composable
+private fun Shapes(done: QxShapeResearch.Result.Done, onPlaces: (Int) -> Unit) {
+    val tokens = FotTheme.tokens
+    Column(Modifier.fillMaxWidth().testTag("shape_result"), verticalArrangement = Arrangement.spacedBy(tokens.space.space2)) {
+        Trials(done.trials)
+        done.shapes.forEachIndexed { i, shape ->
+            val held = done.holds(shape)
+            Column(Modifier.fillMaxWidth().testTag("shape_$i").fotArrive(i), verticalArrangement = Arrangement.spacedBy(tokens.space.space1)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(QxShapeResearch.name(done, i), Modifier.weight(1f), style = tokens.type.body, color = tokens.colors.textPrimary)
+                    FotBadge(if (held) "Held" else "No better than chance", if (held) FotTone.INFO else FotTone.NEUTRAL)
+                }
+                FotShapePicture(shape.shape.toList(), "Form of ${QxShapeResearch.name(done, i)}", Modifier.fillMaxWidth(), if (held) FotTone.INFO else FotTone.NEUTRAL)
+                Text(QxShapeResearch.line(shape, held), style = tokens.type.caption, color = tokens.colors.textMuted)
+                QuantActionRow { FotButton("Show its last places on the chart", onClick = { onPlaces(i) }, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "shape_show_$i") }
+            }
+        }
+        FotNotice("The moves are measured against the usual move, in average ranges, without costs. A shape that held is a finding of the past and no rule.", tone = tokens.colors.info)
+    }
+}
 
 @Composable
 private fun Tested(r: KnownPatternResult, held: Boolean, onLast: () -> Unit) {

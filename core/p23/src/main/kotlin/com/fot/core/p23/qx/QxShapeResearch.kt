@@ -21,6 +21,7 @@ import com.fot.core.p23.quant.pattern.PatternResult
 import com.fot.core.p23.quant.pattern.PatternStudy
 import com.fot.core.p23.quant.pattern.RepeatingShape
 import com.fot.core.p23.quant.pattern.TellingResult
+import com.fot.core.p23.qx.mission.MissionEvidence
 import java.util.Locale
 
 /**
@@ -77,7 +78,7 @@ class QxShapeResearch(
             done.tried.size, listOf("No costs are deducted.", "Shapes of another length can give another result."))
         var stored = claims.add(answer(done), if (done.held) ResearchMemoryCategory.INCONCLUSIVE_EXPERIMENT else ResearchMemoryCategory.REJECTED_HYPOTHESIS,
             if (done.held) KnowledgeSubject.MARKET_BEHAVIOR else KnowledgeSubject.NEGATIVE, "pattern:unnamed")
-        done.shapes.forEachIndexed { i, s -> if (done.holds(s)) stored += claims.add("Shape ${i + 1} of ${done.size} bars. ${line(s, true)}", ResearchMemoryCategory.UNTESTED_ASSUMPTION, KnowledgeSubject.MARKET_BEHAVIOR, "pattern:shape${i + 1}") }
+        done.shapes.forEachIndexed { i, s -> if (done.holds(s)) stored += claims.add("${name(done, i)}. ${line(s, true)}", ResearchMemoryCategory.UNTESTED_ASSUMPTION, KnowledgeSubject.MARKET_BEHAVIOR, "pattern:shape${i + 1}") }
         return stored
     }
 
@@ -104,6 +105,15 @@ class QxShapeResearch(
             "${number(shape.firstEdge)} and ${number(shape.laterEdge)} average ranges against the usual move. " + if (held) "That is more than chance allows." else "Chance alone gives as much."
 
         private fun number(x: Double) = String.format(Locale.ROOT, "%+.2f", x)
+
+        fun name(done: Result.Done, index: Int) = "Shape ${index + 1} of ${done.size} bars"
+
+        /** The shape at [index] as a finding with its form and its last places. */
+        fun evidence(done: Result.Done, index: Int, nowMs: Long): MissionEvidence {
+            val shape = done.shapes[index]
+            val held = done.holds(shape)
+            return MissionEvidence(name(done, index), line(shape, held), drawings(done.series, name(done, index), shape, held, nowMs), shape = shape.shape.toList())
+        }
 
         /** The last places of a shape as boxes around their bars. The label says what came after it, so nobody takes a box for a signal. */
         fun drawings(series: MarketSeries, name: String, shape: RepeatingShape, held: Boolean, nowMs: Long): List<DrawingObject> {
