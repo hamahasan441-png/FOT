@@ -108,6 +108,8 @@ data class BuilderDraft(
 )
 
 private const val MAX_FORMULA_LABEL = 40
+/** More lines than this hide the prices. */
+private const val MAX_INDICATORS = 12
 
 /** A jump to a time shows at least this many earlier bars when the dataset has them. */
 private const val CONTEXT_BARS = 300
@@ -1017,6 +1019,16 @@ class TerminalController(
         if (pane.indicators.any { it.indicatorId == meta.id }) { setIndicatorVisible(meta.id, true); return null }
         updatePaneIndicators(pane.indicators + IndicatorDisplayConfig(indicatorId = meta.id, label = meta.name.let { if (it.length > MAX_FORMULA_LABEL) it.take(MAX_FORMULA_LABEL) + "…" else it },
             params = meta.params.associate { it.key to it.defaultValue }, displayOptions = mapOf(FormulaIndicator.OPTION to meta.name)))
+        return null
+    }
+
+    /** Adds and removes indicators of the active pane in one step. Returns why that is not possible, or null; then nothing changed. */
+    fun changeIndicators(add: List<IndicatorDisplayConfig>, remove: List<String>): String? {
+        val now = state.activePane().indicators
+        remove.firstOrNull { id -> now.none { it.indicatorId == id } }?.let { return "The chart does not show $it." }
+        val next = now.filterNot { i -> i.indicatorId in remove || add.any { it.indicatorId == i.indicatorId } } + add
+        if (next.size > MAX_INDICATORS && next.size > now.size) return "The chart would have ${next.size} indicators, and $MAX_INDICATORS are readable at most. Remove some."
+        if (next != now) updatePaneIndicators(next)
         return null
     }
 

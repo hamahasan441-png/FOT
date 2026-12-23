@@ -115,6 +115,7 @@ internal class TerminalChartControl(private val controller: AutonomousController
                 look.view?.let(::screen)
                 look.show.filterNot(terminal::isLayerVisible).forEach(terminal::toggleLayer)
                 look.hide.filter(terminal::isLayerVisible).forEach(terminal::toggleLayer)
+                terminal.changeIndicators(look.add, look.remove)?.let { error(it) }
                 val index = terminal.state.activePaneIndex
                 val pane = terminal.state.activePane()
                 val bars = terminal.candlesFor(index, pane)
@@ -126,6 +127,7 @@ internal class TerminalChartControl(private val controller: AutonomousController
                 mapOf(
                     "inView" to if (inView.isEmpty()) "no bars" else "${inView.size} bars, ${time(inView.first().openTimeEpochMs)} to ${time(inView.last().openTimeEpochMs + step)}",
                     "layers" to ChartControl.LAYERS.filter(terminal::isLayerVisible).joinToString(),
+                    "indicators" to pane.indicators.filter { it.visible }.joinToString { it.label.ifEmpty { it.indicatorId } }.ifEmpty { "none" },
                     "view" to (controller.institutional?.unifiedWorkspace?.name ?: ChartControl.VIEWS.first()),
                     "template" to terminal.state.templateId,
                 )

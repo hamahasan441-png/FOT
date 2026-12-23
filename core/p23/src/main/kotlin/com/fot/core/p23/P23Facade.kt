@@ -365,15 +365,15 @@ class P23Facade(
                 com.fot.core.p23.agent.ChartDrawingTools(series, toolBackend.drawings ?: error("No chart takes drawings here."), nowMs(),
                     costs?.let { c -> { price -> com.fot.core.p23.quant.level.LevelStudy.cost(c, price) } }).draw(call.input)
             }
-            "OpenChart", "ShowOnChart" -> com.fot.core.p23.agent.ChartControlTools(toolBackend.chart ?: error("No chart can be changed here.")).run { if (call.toolName == "OpenChart") open(call.input) else show(call.input) }
+            "OpenChart", "ShowOnChart" -> com.fot.core.p23.agent.ChartControlTools(toolBackend.chart ?: error("No chart can be changed here."), artifacts::drawing).run { if (call.toolName == "OpenChart") open(call.input) else show(call.input) }
             "RemoveDrawing" -> com.fot.core.p23.agent.ChartDrawingTools.remove(toolBackend.drawings ?: error("No chart takes drawings here."), call.input.getValue("id"))
             "SaveFormula" -> when (val r = (ToolExecutionScope.current() ?: error("Storing needs an active tool execution scope.")).mutate { artifacts.saveFormula(call.input.getValue("name"), call.input.getValue("formula"), call.input.getValue("purpose"), call.requestedBy.ifEmpty { "owner" }) }) {
                 is com.fot.core.p23.agent.factory.ArtifactResult.Refused -> error(r.reason)
                 is com.fot.core.p23.agent.factory.ArtifactResult.Stored -> mapOf("status" to if (r.known) "KNOWN" else "STORED", "id" to r.artifact.id, "formula" to r.artifact.formula, "needs" to r.artifact.needs.joinToString(),
-                    "checks" to r.artifact.checks.joinToString("; "), "note" to "Use it as ${r.artifact.id}. Being stored says nothing about its value; StudyFormula measures that.")
+                    "checks" to r.artifact.checks.joinToString("; "), "note" to "Use it as ${r.artifact.id}, also in ShowOnChart to draw it. " + (if (r.artifact.kind == com.fot.core.p23.agent.factory.ArtifactKind.INDICATOR) "One line has a name like ${r.artifact.name}.${com.fot.core.indicators.factor.FormulaIndicator.lines(r.artifact.formula).first().name}. " else "") + "Being stored says nothing about its value; StudyFormula measures that.")
             }
             "ProposeTemplateDraft" -> (ToolExecutionScope.current() ?: error("Storing needs an active tool execution scope.")).mutate {
-                com.fot.core.p23.agent.TemplateDraftTool.draft(call.input, toolBackend.templateDrafts ?: error("No template drafts are kept here."), artifacts::formula, nowMs())
+                com.fot.core.p23.agent.TemplateDraftTool.draft(call.input, toolBackend.templateDrafts ?: error("No template drafts are kept here."), artifacts::drawing, nowMs())
             }
             "GetAvailableIndicators" -> mapOf("indicators" to IndicatorRegistry.ids().joinToString(","))
             else -> error("Tool ${call.toolName} has no configured executor in this runtime (external service or research worker not configured).")
@@ -639,7 +639,7 @@ class P23Facade(
     val executorConnectedTools: Set<String> = setOf(
         "GetMarketSnapshot", "GetHistoricalCandles", "InspectSpread", "GetOrderBook", "InspectRiskPolicy",
         "InspectPaperPosition", "InspectLearningHistory", "EvaluateHypothesis", "GetAvailableIndicators", "FindFactors", "SearchKnowledge", "InspectPortfolio", "InspectOrderFlow",
-        "RequestPaperEntry", "RequestPaperExit", "RequestPaperCancellation", "DrawOnChart", "RemoveDrawing", "OpenChart", "ShowOnChart", "SaveFormula", "ProposeTemplateDraft",
+        "RequestPaperEntry", "RequestPaperExit", "RequestPaperCancellation", "DrawOnChart", "RemoveDrawing", "OpenChart", "ShowOnChart", "SaveFormula", "ProposeTemplateDraft", "CompareTemplates",
     ) + MarketReadTools.names
 
     /** Truthful V4 tool capability report. Tools whose data source is unconfigured are not labelled AVAILABLE. */

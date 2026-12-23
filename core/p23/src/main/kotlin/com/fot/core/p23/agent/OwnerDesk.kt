@@ -11,7 +11,6 @@ import com.fot.core.charts.engine.IndicatorDisplayConfig
 import com.fot.core.charts.template.ChartTemplate
 import com.fot.core.charts.template.TemplateOutcome
 import com.fot.core.indicators.IndicatorRegistry
-import com.fot.core.indicators.factor.FactorExpression
 import com.fot.core.indicators.factor.FormulaIndicator
 import com.fot.core.p23.common.Hashing
 import com.fot.core.p23.v4.protocol.ShownTrials
@@ -48,7 +47,7 @@ internal object TemplateDraftTool {
     const val MAX_OPEN = 20
     private val LINE = Regex("([a-z0-9_.]+)\\s*(?:\\(([^()]*)\\))?")
 
-    fun draft(input: Map<String, String>, desk: TemplateDrafts, stored: (String) -> FactorExpression?, nowMs: Long): Map<String, String> {
+    fun draft(input: Map<String, String>, desk: TemplateDrafts, stored: (String) -> String?, nowMs: Long): Map<String, String> {
         val base = desk.base(input["baseTemplateId"]) ?: error("No template has the ID '${input["baseTemplateId"]}'. Leave it out to start from the template of the chart.")
         val lines = lines(input.getValue("indicators"), stored)
         val type = input["chartType"]?.let(ChartType::valueOf) ?: base.chart.chartType
@@ -69,15 +68,15 @@ internal object TemplateDraftTool {
         }
     }
 
-    /** Reads "ema(50), rsi, my.trend". Numbers go to the settings of an indicator in their order. */
-    private fun lines(text: String, stored: (String) -> FactorExpression?): List<IndicatorDisplayConfig> {
+    /** Reads "ema(50), rsi, my.trend". Numbers go to the settings of an indicator in their order. [stored] gives the text of what was stored under a name. */
+    fun lines(text: String, stored: (String) -> String?): List<IndicatorDisplayConfig> {
         if (text.trim().equals("none", true)) return emptyList()
         val parts = text.split(Regex(",(?![^()]*\\))")).map { it.trim() }
-        if (parts.size > MAX_LINES) error("A template takes $MAX_LINES indicators at most.")
+        if (parts.size > MAX_LINES) error("A chart takes $MAX_LINES indicators at most.")
         val lines = parts.map { part ->
             val (id, numbers) = (LINE.matchEntire(part.lowercase()) ?: error("'$part' is no indicator. Write names like ema(50), rsi(14).")).destructured
             val formula = stored(id)
-            val meta = if (formula != null) FormulaIndicator.of(formula.text).metadata
+            val meta = if (formula != null) FormulaIndicator.of(formula).metadata
             else (IndicatorRegistry.get(id) ?: error("There is no indicator '$id'. GetAvailableIndicators lists them.")).metadata
             val values = numbers.split(',').map { it.trim() }.filter { it.isNotEmpty() }
             val takes = meta.params.joinToString { "${it.key} ${number(it.min)} to ${number(it.max)}" }.ifEmpty { "no numbers" }

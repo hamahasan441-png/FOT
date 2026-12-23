@@ -111,6 +111,22 @@ class ChartControlTest {
         assertEquals("nothing of it reached the chart", 1, chart.looks.size)
     }
 
+    @Test fun indicatorsAreNamedLikeInATemplate() {
+        chart
+        f.facade.artifacts.saveFormula("band", "upper = ts_max(high, 20); lower = ts_min(low, 20)", "The range of 20 bars", "vendor/model")
+        run("ShowOnChart", "add" to "ema(50), my.band", "remove" to "rsi").ok()
+        val look = chart.looks.single()
+        assertEquals(listOf("ema", "my.band"), look.add.map { if (it.formula == null) it.indicatorId else it.label })
+        assertEquals(50.0, look.add.first().params.getValue("period"), 0.0)
+        assertEquals("the chart can calculate it", listOf("upper", "lower"), look.add.last().indicator()!!.metadata.outputs.map { it.key })
+        assertEquals(listOf("rsi"), look.remove)
+        run("ShowOnChart", "remove" to "my.band").ok()
+        assertEquals(listOf(look.add.last().indicatorId), chart.looks.last().remove)
+        for ((input, why) in listOf(arrayOf("add" to "magic") to "no indicator 'magic'", arrayOf("add" to "ema(0)") to "ema takes", arrayOf("add" to "ema", "remove" to "ema(20)") to "added and removed", arrayOf("add" to "my.other") to "no indicator 'my.other'"))
+            assertTrue("${input.toList()}: ${run("ShowOnChart", *input).refused()}", why in run("ShowOnChart", *input).refused())
+        assertEquals(2, chart.looks.size)
+    }
+
     @Test fun onlyWhatIsConnectedIsOffered() {
         fun offered(t: FotAgentTools) = t.specs().associateBy { it.name }
         assertFalse(FotAgentTools.VIEW.any { it in offered(f.tools()) })
@@ -121,7 +137,7 @@ class ChartControlTest {
         assertEquals(listOf("builtin.one", "user.custom_1"), show.fields.single { it.name == "template" }.allowedValues)
         // Without the screens around the chart the model does not hear of them.
         f.facade.toolBackend.chart = object : ChartControl by chart { override val views = emptyList<String>(); override fun templates() = emptyList<String>() }
-        assertEquals(listOf("from", "to", "show", "hide"), offered(tools()).getValue("ShowOnChart").fields.map { it.name })
+        assertEquals(listOf("from", "to", "show", "hide", "add", "remove"), offered(tools()).getValue("ShowOnChart").fields.map { it.name })
         assertTrue("view" !in offered(tools()).getValue("OpenChart").fields.map { it.name })
     }
 

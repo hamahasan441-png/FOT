@@ -84,7 +84,7 @@ internal class MarketReadTools(
     private val positions: (String, Long?) -> PositionAnswer = { _, _ -> PositionAnswer.None("No positions report is connected.") },
     /** Counts everything that a research tool tries; null when the session stores nothing. */
     private val trials: TrialRegistry? = null,
-    /** A formula that was stored on this phone, by its name. */
+    /** A formula that was stored on this phone, or one line of a stored indicator, by its name. */
     private val stored: (String) -> FactorExpression? = { null },
 ) {
     companion object {
@@ -100,7 +100,7 @@ internal class MarketReadTools(
             val words = input["query"].orEmpty().lowercase().split(' ').filter { it.isNotBlank() }
             val limit = input["limit"]?.toInt() ?: 20
             val found = FactorLibrary.all().filter { f -> words.all { it in f.id || it in f.expression.text } }
-            val own = stored.filter { a -> a.kind == ArtifactKind.FORMULA && a.state == ArtifactState.READY && words.all { it in a.id || it in a.formula || it in a.purpose.lowercase() } }.take(limit)
+            val own = stored.filter { a -> a.kind != ArtifactKind.WORKFLOW && a.state == ArtifactState.READY && words.all { it in a.id || it in a.formula || it in a.purpose.lowercase() } }.take(limit)
             return (if (own.isEmpty()) emptyMap() else mapOf("storedHere" to own.joinToString("\n") { "${it.id} = ${it.formula} (${it.purpose})" })) + mapOf("matches" to found.size.toString(), "librarySize" to FactorLibrary.all().size.toString(),
                 "factors" to found.take(limit).joinToString("\n") { "${it.id} = ${it.expression.text}" })
         }

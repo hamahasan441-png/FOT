@@ -38,6 +38,41 @@ class ArtifactFactoryTest {
         assertEquals(setOf("vwap", "bought", "volume"), f.saveFormula("buyers", "delta(bought / volume, 5) * mean(vwap, 9) / vwap", "Buyers against the paid price", "owner").stored().needs.toSet())
     }
 
+    @Test fun anIndicatorOfSeveralLinesIsOneThing() {
+        val file = temp.root.resolve("artifacts.json")
+        val f = factory(file)
+        val band = "upper = mean(close, 20) + 2 * std(close, 20); lower = mean(close, 20) - 2 * std(close, 20)"
+        val a = f.saveFormula("band", band, "Room around the average", "vendor/model", "agent-1").stored()
+        assertEquals(ArtifactKind.INDICATOR to "my.band@1", a.kind to a.id)
+        assertEquals(listOf("close"), a.needs)
+        assertTrue(a.checks.toString(), "stands on the prices" in a.checks)
+        assertTrue("stands in its own pane" in f.saveFormula("bodies", "body = close - open; size = high - low", "Bodies", "owner").stored().checks)
+        assertTrue("another name for the same calculation", "my.band@1" in f.saveFormula("copy", "b = mean(close, 20) - 2 * std(close, 20); a = mean(close, 20) + 2 * std(close, 20)", "copy", "owner").reason())
+        for ((text, why) in listOf("a = close; b = close - close + open - open" to "b: The formula always gives the same value", "a = close; b = delay(close, 200)" to "120 bars", "a = close; b = rank(close)" to "", "a = close; b" to "has no name"))
+            assertTrue("$text: ${f.saveFormula("bad_one", text, "x", "owner").reason()}", why in f.saveFormula("bad_one", text, "x", "owner").reason())
+        assertTrue("one name for one kind", "already the name" in f.saveFormula("band", formula, "x", "owner").reason())
+
+        val again = factory(file)
+        assertNull(again.problem)
+        assertEquals(f.all(), again.all())
+        assertEquals("a chart draws it whole", band, again.drawing("my.band"))
+        assertEquals("a study reads one line", "mean(close, 20) - 2 * std(close, 20)", again.formula("my.band.lower")!!.text)
+        assertNotNull(again.formula("my.band@1.upper"))
+        for (id in listOf("my.band", "my.band.middle", "my.none.upper", "my.band.")) assertNull(id, again.formula(id))
+        // A file that was changed outside of the app loses only what is wrong.
+        val far = a.copy(name = "my.far_back", formula = "a = close; b = delay(close, 200)")
+        write(file, a.copy(formula = band.replace("lower = mean(close", "lower = mean(open")), far.copy(hash = far.contentHash()), f.find("my.bodies")!!)
+        assertEquals(listOf("my.bodies"), factory(file).all().map { it.name })
+    }
+
+    /** Somebody writes [items] into the file, with a right checksum of the file. */
+    private fun write(file: File, vararg items: Artifact) {
+        file.delete(); listOf(".bak1", ".bak2").forEach { File(file.path + it).delete() }
+        val store = com.fot.core.p23.storage.P23JsonStore(file, kotlinx.serialization.json.JsonElement.serializer(), nowMs = { 1L })
+        val json = kotlinx.serialization.json.Json { encodeDefaults = true }
+        assertTrue(store.save(kotlinx.serialization.json.JsonObject(mapOf("items" to json.encodeToJsonElement(kotlinx.serialization.builtins.ListSerializer(Artifact.serializer()), items.toList())))))
+    }
+
     @Test fun whatCannotBeTrustedIsRefused() {
         val f = factory()
         val library = com.fot.core.indicators.factor.FactorLibrary.all().first { !it.expression.crossSectional }
@@ -67,14 +102,10 @@ class ArtifactFactoryTest {
         val f = factory(file)
         f.saveWorkflow("look", listOf(ArtifactStep("GetMarketStructure")), "x", "owner").stored()
         f.saveWorkflow("measure", listOf(ArtifactStep("InspectVolatility")), "x", "owner").stored()
-        // Somebody writes another tool into the stored steps, with a right checksum of the file.
+        // Another tool in the stored steps.
         val item = f.all().first { it.name == "my.look" }
         val bad = item.copy(steps = listOf(ArtifactStep("RequestPaperEntry")))
-        file.delete(); listOf(".bak1", ".bak2").forEach { File(file.path + it).delete() }
-        val store = com.fot.core.p23.storage.P23JsonStore(file, kotlinx.serialization.json.JsonElement.serializer(), nowMs = { 1L })
-        val json = kotlinx.serialization.json.Json { encodeDefaults = true }
-        fun write(vararg items: Artifact) = assertTrue(store.save(kotlinx.serialization.json.JsonObject(mapOf("items" to json.encodeToJsonElement(kotlinx.serialization.builtins.ListSerializer(Artifact.serializer()), items.toList())))))
-        write(bad, bad.copy(name = "my.rehashed", hash = bad.contentHash()), f.all().first { it.name == "my.measure" })
+        write(file, bad, bad.copy(name = "my.rehashed", hash = bad.contentHash()), f.all().first { it.name == "my.measure" })
         val again = factory(file)
         assertEquals(listOf("my.measure@1"), again.all().map { it.id })
         assertTrue(again.problem!!.startsWith("2 stored items"))

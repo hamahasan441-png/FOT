@@ -132,7 +132,7 @@ fun TerminalPanelHost(
     }
 }
 
-private const val FORMULA_CHARS = 300
+private const val FORMULA_CHARS = 600
 
 @Composable
 private fun IndicatorsPanel(controller: TerminalController) {
@@ -212,7 +212,7 @@ private fun IndicatorsPanel(controller: TerminalController) {
     if (showLibrary) {
         var formula by remember { mutableStateOf("") }
         var problem by remember { mutableStateOf<String?>(null) }
-        FotTextField(formula, { formula = it.take(FORMULA_CHARS); problem = null }, "Your own formula, such as close / mean(close, 20)",
+        FotTextField(formula, { formula = it.take(FORMULA_CHARS); problem = null }, "Your own formula, such as close / mean(close, 20), or lines: upper = ...; lower = ...",
             errorText = problem, testTag = "indicator_formula")
         FotButton("Draw this formula", onClick = { problem = controller.addFormula(formula); if (problem == null) formula = "" }, enabled = formula.isNotBlank(),
             variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "indicator_formula_add")

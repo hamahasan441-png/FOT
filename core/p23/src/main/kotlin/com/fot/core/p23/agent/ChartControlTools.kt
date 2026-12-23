@@ -1,6 +1,7 @@
 package com.fot.core.p23.agent
 
 import com.fot.core.autonomous.execution.MarketSeries
+import com.fot.core.charts.engine.IndicatorDisplayConfig
 import com.fot.core.charts.template.ChartLayers
 import com.fot.core.model.Timeframe
 import java.time.LocalDateTime
@@ -14,8 +15,8 @@ class AgentChart(val series: MarketSeries, val asOfMs: Long = 0L)
 /** A market that the chart can open. A dataset has its ID as [key]. A [listed] market is no choice of the owner, so a model may see its name unasked. */
 class ChartMarket(val key: String, val name: String, val source: String, val datasetId: String? = null, val listed: Boolean = false)
 
-/** What a call changes of the look of the chart. Null and empty leave it. */
-class ChartLook(val fromMs: Long?, val toMs: Long?, val show: List<String>, val hide: List<String>, val view: String?, val template: String?)
+/** What a call changes of the look of the chart. Null and empty leave it. [remove] holds IDs of indicators. */
+class ChartLook(val fromMs: Long?, val toMs: Long?, val show: List<String>, val hide: List<String>, val view: String?, val template: String?, val add: List<IndicatorDisplayConfig> = emptyList(), val remove: List<String> = emptyList())
 
 /** The one chart of the owner, as Master AI can change it. A call that fails leaves the chart as it was. */
 interface ChartControl {
@@ -38,7 +39,7 @@ interface ChartControl {
 }
 
 /** The typed calls with which a model opens a chart and chooses what is in view. */
-internal class ChartControlTools(private val control: ChartControl) {
+internal class ChartControlTools(private val control: ChartControl, /** The text of a stored formula or indicator. */ private val stored: (String) -> String? = { null }) {
     fun open(input: Map<String, String>): Map<String, String> {
         if (listOf("market", "barSize", "asOf").none { it in input }) error("OpenChart needs market, barSize or asOf.")
         val timeframe = input["barSize"]?.let { label -> Timeframe.entries.first { it.label == label } }
@@ -65,7 +66,7 @@ internal class ChartControlTools(private val control: ChartControl) {
     }
 
     fun show(input: Map<String, String>): Map<String, String> {
-        if (listOf("from", "show", "hide", "view", "template").none { it in input }) error("ShowOnChart needs from, show, hide, view or template.")
+        if (listOf("from", "show", "hide", "view", "template", "add", "remove").none { it in input }) error("ShowOnChart needs from, show, hide, add, remove, view or template.")
         val from = input["from"]?.let(::chartTime)
         val to = input["to"]?.let(::chartTime)
         if (to != null && (from == null || to <= from)) error("'to' needs an earlier 'from'.")
@@ -74,7 +75,12 @@ internal class ChartControlTools(private val control: ChartControl) {
         val hide = layers("hide")
         show.firstOrNull { it in hide }?.let { error("The layer $it cannot be shown and hidden.") }
         input["view"]?.let { if (it !in control.views) error("There is no view $it. There are: ${control.views.joinToString().ifEmpty { "none" }}.") }
-        return mapOf("status" to "SHOWN") + control.show(ChartLook(from, to, show, hide, input["view"], input["template"])) +
+        fun indicators(name: String) = input[name]?.let { TemplateDraftTool.lines(it, stored) }.orEmpty()
+        val add = indicators("add")
+        // Which one goes is decided by its name. Its numbers do not matter.
+        val remove = indicators("remove").map { it.indicatorId }
+        add.firstOrNull { it.indicatorId in remove }?.let { error("${it.label} cannot be added and removed. Adding it again changes its numbers.") }
+        return mapOf("status" to "SHOWN") + control.show(ChartLook(from, to, show, hide, input["view"], input["template"], add, remove)) +
             (if (input["view"].let { it == null || it == ChartControl.VIEWS.first() }) emptyMap() else mapOf("note" to "Where no single trades are known, this view is built from bars, and the screen says so."))
     }
 

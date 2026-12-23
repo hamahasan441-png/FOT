@@ -197,6 +197,18 @@ class MasterAiChartTest {
         val port = t.port()
         assertTrue("$port", port.firstVisibleIndex in 60..100 && port.firstVisibleIndex + port.visibleCount in 141..200)
 
+        // An indicator that was stored a moment ago is drawn, with every line on the prices.
+        a.c.p23Facade.artifacts.saveFormula("band", "upper = ts_max(high, 20); lower = ts_min(low, 20)", "The range of 20 bars", "vendor/model")
+        val had = t.state.activePane().indicators.map { it.indicatorId }
+        assertTrue(a.tool("ShowOnChart", "add" to "my.band, rsi(9)").ok().getValue("indicators").let { "my.band" in it })
+        val pane = t.state.activePane()
+        val band = t.indicatorResult(pane, pane.indicators.single { it.label == "my.band" })!!
+        assertEquals(bars.takeLast(20).maxOf { it.high }, band.output("upper")!!.last()!!, 1e-9)
+        assertTrue(a.tool("ShowOnChart", "remove" to "macd", "hide" to "candles").refused().contains("does not show macd"))
+        assertTrue("half of it is not done either", t.isLayerVisible("candles"))
+        a.tool("ShowOnChart", "remove" to "my.band, rsi").ok()
+        assertEquals(had, t.state.activePane().indicators.map { it.indicatorId })
+
         // A template brings its look, and the market, the bar size and the replay stay.
         a.tool("OpenChart", "barSize" to "4H", "asOf" to utc(t.allCandles(t.state.activePane().copy(timeframeLabel = "4H"))[50].openTimeEpochMs)).ok()
         val template = t.templates().map { it.id }.first { it != t.state.templateId }
