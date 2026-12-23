@@ -30,6 +30,7 @@ import com.fot.core.p23.marketdata.live.TradeTape
 import com.fot.core.p23.marketdata.positions.CftcPositions
 import com.fot.core.p23.marketdata.positions.PositionAnswer
 import com.fot.core.p23.marketdata.positions.PositionMarket
+import com.fot.core.p23.quant.PriceRange
 import com.fot.core.p23.quant.level.LevelStudy
 import com.fot.core.p23.quant.pattern.KnownPatternReport
 import com.fot.core.p23.quant.pattern.KnownPatternResult
@@ -73,6 +74,7 @@ fun main(args: Array<String>) {
     if ("patterns" in steps) return patterns(value("symbols", "BTCUSDT,ETHUSDT,XRPUSDT,SOLUSDT,PAXGUSDT").split(','), listOf(Timeframe.H1, Timeframe.H4))
     if ("named" in steps) return named(value("symbols", "BTCUSDT,ETHUSDT,XRPUSDT,SOLUSDT,PAXGUSDT").split(','), value("timeframes", "H1,H4").split(',').map(Timeframe::valueOf),
         value("end", "").let { if (it.isEmpty()) System.currentTimeMillis() else java.time.LocalDate.parse(it).atStartOfDay(java.time.ZoneOffset.UTC).toInstant().toEpochMilli() })
+    if ("range" in steps) return range(value("symbols", "BTCUSDT,ETHUSDT,XRPUSDT,SOLUSDT,PAXGUSDT").split(','), listOf(Timeframe.H1, Timeframe.H4))
     if ("states" in steps) return states(value("symbols", "BTCUSDT,ETHUSDT,XRPUSDT,SOLUSDT,PAXGUSDT").split(','), listOf(Timeframe.H1, Timeframe.H4))
     if ("live" in steps) return live(value("symbols", "BTCUSDT").split(','), value("seconds", "150").toLong())
 
@@ -387,6 +389,22 @@ private fun named(symbols: List<String>, timeframes: List<Timeframe>, end: Long)
         }
     }
     println("\n$tests tests in single markets, $held held. The level of every market is 0.05 for all its patterns together.")
+}
+
+/** How often the later price stayed in a range that was taken from earlier bars only. */
+private fun range(symbols: List<String>, timeframes: List<Timeframe>) {
+    val provider = BinanceSpotProvider(OkHttpDownloadTransport())
+    for (frame in timeframes) {
+        val closes = symbols.map { symbol ->
+            val instrument = (provider.lookup(symbol) as ProviderResult.Success).value
+            (provider.barsSince(instrument, frame, System.currentTimeMillis() - 9_990 * frame.minutes * 60_000L, 10_000) as ProviderResult.Success).value.dropLast(1).map { it.close }
+        }
+        println("\n## ${frame.label}: bars ${closes.map { it.size }}, asked for ${f(PriceRange.SHARE * 100)} %")
+        for (ahead in listOf(1, 6, 24, 42, 100, 200)) {
+            val all = closes.mapNotNull { PriceRange.of(it, ahead) }
+            println("  $ahead bars ahead: held ${all.sumOf { it.held }} of ${all.sumOf { it.checked }} times (${f(100.0 * all.sumOf { it.held } / all.sumOf { it.checked })} %), by market ${all.map { "${it.held}/${it.checked}" }}, too rarely in ${all.count { !it.fits }}; width now ${all.map { f((Math.exp(it.width) - 1) * 100) }} %")
+        }
+    }
 }
 
 /** Would it have helped to leave out the market state in which a rule did worst? The state is chosen on the first 60 % of the bars. */

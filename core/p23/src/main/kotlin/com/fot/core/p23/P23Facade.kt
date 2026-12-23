@@ -180,10 +180,10 @@ class P23Facade(
         file = if (persist && filesDir != null) File(dir, "research_memory.json") else null,
         nowMs = nowMs,
     )
-    /** Knowledge packs of the owner, next to the one of the app. */
     /** Formulas and lists of steps that Master AI or the owner stored. */
     val artifacts: com.fot.core.p23.agent.factory.ArtifactFactory by lazy { com.fot.core.p23.agent.factory.ArtifactFactory(if (persist && filesDir != null) File(dir, "artifacts.json") else null, { toolRegistry.tools() }, nowMs) }
 
+    /** Knowledge packs of the owner, next to the one of the app. */
     val knowledgePacks = KnowledgePackStore(if (persist && filesDir != null) File(dir, "knowledge_packs") else null)
     /** One search over the research memory and the packs. */
     val knowledge = KnowledgeVault(memoryStore, knowledgePacks, nowMs)
@@ -356,9 +356,12 @@ class P23Facade(
             }
             "RequestPaperExit" -> paperOrder { it.exit(call.input.getValue("positionId"), call.input["reason"] ?: "Requested by ${call.agentId}") }
             "RequestPaperCancellation" -> paperOrder { it.cancel(call.input.getValue("orderId"), "Requested by ${call.agentId}") }
-            "DrawOnChart" -> com.fot.core.p23.agent.ChartDrawingTools(chartSeries() ?: error("No active chart series is available."), toolBackend.drawings ?: error("No chart takes drawings here."), nowMs()).run {
-                call.input["symbol"]?.let { if (!it.equals(chartSeries()?.symbol, true)) error("The visible chart shows ${chartSeries()?.symbol}, not $it.") }
-                draw(call.input)
+            "DrawOnChart" -> {
+                val series = chartSeries() ?: error("No active chart series is available.")
+                call.input["symbol"]?.let { if (!it.equals(series.symbol, true)) error("The visible chart shows ${series.symbol}, not $it.") }
+                val costs = toolBackend.contract(series.symbol, series)?.costs
+                com.fot.core.p23.agent.ChartDrawingTools(series, toolBackend.drawings ?: error("No chart takes drawings here."), nowMs(),
+                    costs?.let { c -> { price -> com.fot.core.p23.quant.level.LevelStudy.cost(c, price) } }).draw(call.input)
             }
             "RemoveDrawing" -> com.fot.core.p23.agent.ChartDrawingTools.remove(toolBackend.drawings ?: error("No chart takes drawings here."), call.input.getValue("id"))
             "SaveFormula" -> when (val r = (ToolExecutionScope.current() ?: error("Storing needs an active tool execution scope.")).mutate { artifacts.saveFormula(call.input.getValue("name"), call.input.getValue("formula"), call.input.getValue("purpose"), call.requestedBy.ifEmpty { "owner" }) }) {
