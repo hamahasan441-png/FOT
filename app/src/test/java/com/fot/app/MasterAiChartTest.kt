@@ -25,6 +25,7 @@ import com.fot.core.p23.agent.loop.AgentPrompt
 import com.fot.core.p23.agent.loop.AgentReply
 import com.fot.core.p23.agent.loop.AgentTaskState
 import com.fot.core.p23.agent.loop.ModelCall
+import com.fot.core.p23.marketdata.fetch.DownloadTransport
 import com.fot.core.p23.marketdata.live.BinanceSpotProvider
 import com.fot.core.p23.marketdata.live.LiveFeedSettings
 import com.fot.core.p23.marketdata.live.LiveMarketFeed
@@ -66,8 +67,8 @@ class MasterAiChartTest {
     private val hour = 3_600_000L
 
     private class App(val terminal: TerminalController, val c: AutonomousController, val stage: InstitutionalTerminalController)
-    private fun app(dir: File = temp.newFolder(), terminal: TerminalController = TerminalController(filesDir = dir)): App {
-        val c = AutonomousController(filesDir = dir, terminal = terminal)
+    private fun app(dir: File = temp.newFolder(), terminal: TerminalController = TerminalController(filesDir = dir), exchange: (() -> DownloadTransport)? = null): App {
+        val c = if (exchange == null) AutonomousController(filesDir = dir, terminal = terminal) else AutonomousController(filesDir = dir, terminal = terminal, liveTransport = exchange)
         return App(terminal, c, InstitutionalTerminalController(filesDir = dir, terminal = terminal).also { c.institutional = it })
     }
 
@@ -182,6 +183,38 @@ class MasterAiChartTest {
         assertEquals("BTCUSDT", opened["symbol"])
         assertEquals("false", opened["synthetic"])
         assertTrue(opened.getValue("bars").startsWith("199, from "))
+    }
+
+    @Test fun aScanReadsEveryKindOfMarketAndTheChartStays() {
+        val now = 1_797_292_800_000L + hour / 2
+        val dir = temp.newFolder()
+        val a = app(dir, TerminalController(filesDir = dir, wallClockMs = { now }), exchange = { binanceAnswers { now } })
+        val t = a.terminal
+        val btc = Instrument(InstrumentId("BTCUSDT"), "BTCUSDT", "BTC/USDT, Binance spot", AssetClass.CRYPTO, "USDT", 2, 0.01, demoOnly = false)
+        t.updateLiveSettings(LiveFeedSettings(termsAccepted = true, enabled = true, instruments = listOf(btc)))
+        t.updateActivePane(instrumentId = "EURUSD", timeframeLabel = "1H")
+        val id = a.c.importTestBars(rows = 2_000)
+        val before = t.viewText()
+        fun scan(vararg more: Pair<String, String>, condition: String = "close > 0") = a.tool("ScanMarkets", "timeframe" to "1H", "condition" to condition, "ownNames" to "true", *more).ok()
+        val all = scan().getValue("met").lines()
+        assertTrue("$all", all.any { it.startsWith("BTCUSDT (") } && all.any { it.startsWith("$id (") } && all.any { it.startsWith("XAUUSD (") })
+        assertEquals("an exchange that is asked closes no bar early", now / hour * hour, all.single { it.startsWith("BTCUSDT (") }.substringAfter("bar ended ").substringBefore(',').toLong())
+        assertEquals("the owner sees nothing of it", before, t.viewText())
+
+        // Demo bars have no traded volume. That is said, and nothing takes its place.
+        val volume = scan(condition = "volume > 0")
+        assertTrue(volume.toString(), volume.getValue("met").lines().single().startsWith("BTCUSDT (") && "XAUUSD" in volume.getValue("noAnswer") && "volume" in volume.getValue("noAnswer"))
+
+        // At an earlier time every market shows only what had ended by then.
+        val time = MarketDataService.parseUtc("2024-03-01 12:30")!!
+        val then = scan("asOfMs" to "$time")
+        val dataset = then.getValue("met").lines().single()
+        assertTrue(dataset, dataset.startsWith("$id (") && "bar ended ${time - hour / 2}" in dataset)
+        assertTrue(then.toString(), "XAUUSD" in then.getValue("noAnswer") && "No bar had ended by then." in then.getValue("noAnswer"))
+
+        t.updateLiveSettings(t.liveSettings.copy(enabled = false))
+        assertTrue("Live data is switched off." in scan("markets" to "BTCUSDT").getValue("noAnswer"))
+        assertEquals(before, t.viewText())
     }
 
     @Test fun theLookChangesAsAskedAndNothingElseDoes() {

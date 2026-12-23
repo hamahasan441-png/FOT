@@ -47,6 +47,7 @@ class ChartControlTest {
             f.series = bars.copy(timeframe = timeframe ?: bars.timeframe, datasetId = market?.datasetId, candles = if (asOf > 0) bars.candles.filter { it.openTimeEpochMs + f.hour <= asOf } else bars.candles)
             return AgentChart(f.series, asOf)
         }
+        override fun bars(market: ChartMarket, timeframe: Timeframe, count: Int, asOfMs: Long) = f.random(1_200, market.key)
         override val views = ChartControl.VIEWS
         override fun templates() = listOf("builtin.one", "user.custom_1")
         override fun show(look: ChartLook): Map<String, String> { looks += look; return mapOf("inView" to "10 bars") }
@@ -64,8 +65,12 @@ class ChartControlTest {
         chart
         assertEquals("OTHER", run("OpenChart", "market" to "other").ok()["symbol"])
         assertEquals("ds-2", run("OpenChart", "market" to "silver 4h").ok()["datasetId"])
-        val several = run("OpenChart", "market" to "silver").refused()
+        val several = run("OpenChart", "market" to "silver", "ownNames" to "true").refused()
         assertTrue(several, "fits 2 markets" in several && "ds-1" in several && "ds-2" in several)
+        for (quiet in listOf(run("OpenChart", "market" to "silver"), run("OpenChart", "market" to "silver", "ownNames" to "false")).map { it.refused() }) {
+            assertTrue(quiet, "fits 2 markets" in quiet && "Ask the owner" in quiet)
+            for (own in listOf("ds-1", "ds-2", "SILVER 1H", "secret")) assertFalse(quiet, own in quiet)
+        }
         val none = run("OpenChart", "market" to "platinum").refused()
         assertTrue(none, "COIN, OTHER" in none)
         for (own in listOf("GOLDUSD", "ds-1", "secret")) assertFalse(none, own in none)

@@ -239,7 +239,7 @@ class AutonomousController(
     val trades: TradeFlowController = TradeFlowController(terminal::liveOnChart, { live.provider }, ::publish)
 
     /** What the open paper positions, or the live markets, risk together. */
-    val portfolio: PortfolioController = PortfolioController({ live.settings.instruments }, ::openLivePositions, ::shownPastMs, live::dailyBars, ::publish)
+    val portfolio: PortfolioController = PortfolioController({ live.settings.instruments }, ::openLivePositions, ::shownPastMs, { market, days, asOf -> live.lastBars(market, Timeframe.D1, days, asOf) }, ::publish)
 
     private val archiveDir = File(filesDir, "archive-download")
     private val importDir = File(filesDir, "dataset-import")
@@ -652,6 +652,8 @@ class AutonomousController(
     }
     val models: LevelModelVersions by lazy { LevelModelVersions(this, levelModels) }
     val patterns: PatternResearch by lazy { PatternResearch(this) { datasetCatalog?.let { com.fot.core.p23.qx.QxPatternResearch(it, qxTrials, ::qxDevelopmentLimit) } } }
+    /** Asks all markets of the app one question about their last bar. */
+    val scans: MarketScans by lazy { MarketScans(this, nowMs) }
     val formulas: FormulaResearch by lazy { FormulaResearch(this) { datasetCatalog?.let { com.fot.core.p23.qx.QxFormulaDiscovery(it, qxTrials, ::qxDevelopmentLimit) } } }
 
     /** What the level model in use says about [series], whose bars must be closed. */
@@ -821,6 +823,12 @@ class AutonomousController(
 
     /** Shows a bar dataset of the catalog in the active chart pane. Reads a file. */
     fun showDatasetOnChart(datasetId: String) = loadChartDataset(datasetId, open = true)
+
+    /** Shows a dataset with [timeframe] bars. A replay on the chart goes on at its time. Reads the file on another thread. */
+    fun showDatasetOnChart(datasetId: String, timeframe: Timeframe) {
+        val asOf = terminal.state.replayAsOfMs
+        worker.execute { loadChartDataset(datasetId, open = true, untilMs = asOf?.let { chartPartEnd(datasetId, it) }) { terminal.updateActivePane(timeframeLabel = timeframe.label) } }
+    }
 
     /** Shows a dataset with [formula] as a line under it. Reads the file on another thread. */
     fun showFormulaOnChart(datasetId: String, formula: String) {

@@ -366,6 +366,7 @@ class P23Facade(
                     costs?.let { c -> { price -> com.fot.core.p23.quant.level.LevelStudy.cost(c, price) } }).draw(call.input)
             }
             "OpenChart", "ShowOnChart" -> com.fot.core.p23.agent.ChartControlTools(toolBackend.chart ?: error("No chart can be changed here."), artifacts::drawing).run { if (call.toolName == "OpenChart") open(call.input) else show(call.input) }
+            "ScanMarkets" -> com.fot.core.p23.agent.ChartControlTools(toolBackend.chart ?: error("No other market can be read here.")).scan(call.input, artifacts.names, nowMs())
             "RemoveDrawing" -> com.fot.core.p23.agent.ChartDrawingTools.remove(toolBackend.drawings ?: error("No chart takes drawings here."), call.input.getValue("id"))
             "SaveFormula" -> when (val r = (ToolExecutionScope.current() ?: error("Storing needs an active tool execution scope.")).mutate { artifacts.saveFormula(call.input.getValue("name"), call.input.getValue("formula"), call.input.getValue("purpose"), call.requestedBy.ifEmpty { "owner" }) }) {
                 is com.fot.core.p23.agent.factory.ArtifactResult.Refused -> error(r.reason)
@@ -639,7 +640,7 @@ class P23Facade(
     val executorConnectedTools: Set<String> = setOf(
         "GetMarketSnapshot", "GetHistoricalCandles", "InspectSpread", "GetOrderBook", "InspectRiskPolicy",
         "InspectPaperPosition", "InspectLearningHistory", "EvaluateHypothesis", "GetAvailableIndicators", "FindFactors", "SearchKnowledge", "InspectPortfolio", "InspectOrderFlow",
-        "RequestPaperEntry", "RequestPaperExit", "RequestPaperCancellation", "DrawOnChart", "RemoveDrawing", "OpenChart", "ShowOnChart", "SaveFormula", "ProposeTemplateDraft", "CompareTemplates",
+        "RequestPaperEntry", "RequestPaperExit", "RequestPaperCancellation", "DrawOnChart", "RemoveDrawing", "OpenChart", "ShowOnChart", "ScanMarkets", "SaveFormula", "ProposeTemplateDraft", "CompareTemplates",
     ) + MarketReadTools.names
 
     /** Truthful V4 tool capability report. Tools whose data source is unconfigured are not labelled AVAILABLE. */
@@ -648,7 +649,7 @@ class P23Facade(
         overrides = (if (toolBackend.orderBook == null) listOf("InspectSpread", "GetOrderBook") else emptyList())
             .plus(if (toolBackend.tradeFlow == null) listOf("InspectOrderFlow") else emptyList())
             .plus(if (toolBackend.drawings == null) listOf("DrawOnChart", "RemoveDrawing") else emptyList())
-            .plus(if (toolBackend.chart == null) listOf("OpenChart", "ShowOnChart") else emptyList())
+            .plus(if (toolBackend.chart == null) listOf("OpenChart", "ShowOnChart", "ScanMarkets") else emptyList())
             .plus(if (toolBackend.hypotheses == null) listOf("EvaluateHypothesis") else emptyList())
             .plus(if (toolBackend.templateDrafts == null) listOf("ProposeTemplateDraft") else emptyList())
             .plus(if (toolBackend.paperOrders == null) listOf("RequestPaperExit", "RequestPaperCancellation") else emptyList())

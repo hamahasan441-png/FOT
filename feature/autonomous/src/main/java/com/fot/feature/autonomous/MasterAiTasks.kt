@@ -57,7 +57,10 @@ class MasterAiTasks internal constructor(private val controller: AutonomousContr
     private var agreed: Pair<String, AgentModel>? = null
     private var loaded = false
 
-    private val tools = FotAgentTools(controller.p23Facade, nowMs, privateAllowed = { chat.settings.taskReadsAccount }, moreFacts = ::facts, chart = { controller.onMain { AgentChart(controller.activeSeries(), controller.terminal.state.replayAsOfMs ?: 0L) } }, view = controller.chartControl::keep, namesAllowed = { chat.settings.taskReadsChart })
+    private fun agentTools(namesAllowed: () -> Boolean) = FotAgentTools(controller.p23Facade, nowMs, privateAllowed = { chat.settings.taskReadsAccount }, moreFacts = ::facts, chart = { controller.onMain { AgentChart(controller.activeSeries(), controller.terminal.state.replayAsOfMs ?: 0L) } }, view = controller.chartControl::keep, namesAllowed = namesAllowed)
+    private val tools = agentTools { chat.settings.taskReadsChart }
+    /** For steps that the owner repeats. No model reads their results, so they may name the markets of the owner. */
+    private val ownTools = agentTools { true }
 
     fun load() {
         if (loaded) return
@@ -179,6 +182,9 @@ class MasterAiTasks internal constructor(private val controller: AutonomousContr
 
     fun retire(item: Artifact) { factory.retire(item.id, item.state == ArtifactState.READY); artifactsRevision++ }
 
+    /** Something was stored outside of a task. Main thread. */
+    internal fun artifactsChanged() { artifactsRevision++ }
+
     /** Runs stored steps on the visible chart. No model takes part and nothing leaves the phone. */
     fun repeat(item: Artifact) {
         if (working != null || item.kind != ArtifactKind.WORKFLOW) return
@@ -196,7 +202,7 @@ class MasterAiTasks internal constructor(private val controller: AutonomousContr
                 val run = when {
                     cancellation.isCancelled -> break
                     tools.market() != market -> ToolRun(false, "The chart shows something else now.", "", "")
-                    else -> runCatching { tools.run(step.tool, step.args, cancellation) }.getOrElse { ToolRun(false, "The step stopped: ${it.javaClass.simpleName}", "", "") }
+                    else -> runCatching { ownTools.run(step.tool, step.args, cancellation) }.getOrElse { ToolRun(false, "The step stopped: ${it.javaClass.simpleName}", "", "") }
                 }
                 results += AgentEvidence("E${i + 1}", step.tool, step.args, run.specialist, if (run.ok) EvidenceState.OK else EvidenceState.FAILED, run.output, run.auditId, startedMs = started, endedMs = nowMs())
                 val now = results.toList()

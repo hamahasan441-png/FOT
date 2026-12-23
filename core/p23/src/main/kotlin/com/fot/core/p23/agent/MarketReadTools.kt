@@ -57,6 +57,7 @@ import com.fot.core.p23.qx.QxRecipeFamily
 import com.fot.core.p23.qx.QxResearchBridge
 import com.fot.core.p23.v4.protocol.ResearchProtocol
 import com.fot.core.autonomous.stats.TrialRegistry
+import com.fot.core.p23.agent.factory.NamedFormulas
 import com.fot.core.p23.quant.factor.FormulaOrigin
 import com.fot.core.p23.quant.factor.FormulaSearch
 import com.fot.core.p23.quant.factor.FormulaSearchResult
@@ -254,7 +255,7 @@ internal class MarketReadTools(
 
     /** A formula that the chart can compute. */
     private fun readable(formula: String): FactorExpression {
-        val expression = FactorLibrary.find(formula)?.expression ?: stored(formula.trim()) ?: FactorExpression.parse(formula)
+        val expression = NamedFormulas(stored).read(formula)
         if (expression.crossSectional) error("The formula compares several instruments. The chart shows one.")
         expression.missing(series.formulaFields)?.let { error("The formula needs $it, which this series does not have.") }
         return expression
@@ -271,7 +272,8 @@ internal class MarketReadTools(
             "found" to result.found.joinToString("\n") { f ->
                 val r = f.result
                 (if (r.holds(result.found.size)) "HELD: " else "NOT HELD: ") + QxFormulaDiscovery.line(r) + " Left when held equal: " + r.heldEqual.joinToString { "${it.name.lowercase()} ${number(it.left.mean)}" } +
-                    ". In regimes: " + r.regimes.joinToString { "${it.name.lowercase().replace('_', ' ')} ${number(it.ic.mean)}" }.ifBlank { "too few periods" } + "."
+                    ". In regimes: " + r.regimes.joinToString { "${it.name.lowercase().replace('_', ' ')} ${number(it.ic.mean)}" }.ifBlank { "too few periods" } +
+                    ". Decay in the first part: " + r.decay.withIndex().joinToString { (k, x) -> "bars ${k * TimingStudy.HORIZON + 1}-${(k + 1) * TimingStudy.HORIZON} ${number(x.mean)}" } + "."
             }.ifBlank { "none" },
             "note" to "Rank correlation of the 60-bar score with the move of the next ${TimingStudy.HORIZON} bars. No costs and no backtest.")
     }

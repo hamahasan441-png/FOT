@@ -4,6 +4,7 @@ import com.fot.core.autonomous.execution.MarketSeries
 import com.fot.core.charts.engine.IndicatorDisplayConfig
 import com.fot.core.charts.template.ChartLayers
 import com.fot.core.model.Timeframe
+import com.fot.core.p23.agent.factory.NamedFormulas
 import java.time.LocalDateTime
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
@@ -24,6 +25,8 @@ interface ChartControl {
     fun markets(): List<ChartMarket>
     /** Shows [market], or the one on the chart, with [timeframe] bars. [asOfMs] is the time of a replay, 0 for the newest bars, null for no change. */
     fun open(market: ChartMarket?, timeframe: Timeframe?, asOfMs: Long?): AgentChart
+    /** The newest [count] bars of [market] or more, without touching the chart. With [asOfMs] above 0 none ended later. Throws with the reason when there are none. Waits for files and the exchange. */
+    fun bars(market: ChartMarket, timeframe: Timeframe, count: Int, asOfMs: Long): MarketSeries
     /** Those of [VIEWS] that can be opened here. */
     val views: List<String>
     fun templates(): List<String>
@@ -42,9 +45,9 @@ interface ChartControl {
 internal class ChartControlTools(private val control: ChartControl, /** The text of a stored formula or indicator. */ private val stored: (String) -> String? = { null }) {
     fun open(input: Map<String, String>): Map<String, String> {
         if (listOf("market", "barSize", "asOf").none { it in input }) error("OpenChart needs market, barSize or asOf.")
-        val timeframe = input["barSize"]?.let { label -> Timeframe.entries.first { it.label == label } }
+        val timeframe = input["barSize"]?.let(::barSize)
         val asOf = input["asOf"]?.let { if (it.trim().equals("latest", true)) 0L else chartTime(it) }
-        val chart = control.open(input["market"]?.let(::market), timeframe, asOf)
+        val chart = control.open(input["market"]?.let { market(it, input[OWN_NAMES].toBoolean()) }, timeframe, asOf)
         val s = chart.series
         val step = s.timeframe.minutes * 60_000L
         return mapOf("status" to "OPEN", SYMBOL to s.symbol, TIMEFRAME to s.timeframe.label, "source" to s.feedLabel, FEED to s.feedId, DATASET to s.datasetId.orEmpty(), SYNTHETIC to s.isSynthetic.toString(), AS_OF to chart.asOfMs.toString(),
@@ -52,8 +55,29 @@ internal class ChartControlTools(private val control: ChartControl, /** The text
             "note" to "All later calls read this chart. Results from before belong to the chart that they name." + if (chart.asOfMs == 0L) "" else " Later bars are hidden. What you read of them before is no forecast, and a judgement here is no test.")
     }
 
-    /** A name can fit several markets, for example one live market and datasets of it. Then the model has to choose. */
-    private fun market(name: String): ChartMarket {
+    private fun barSize(label: String) = Timeframe.entries.first { it.label == label }
+
+    /** Reads several markets with one condition. The chart stays as it is. */
+    fun scan(input: Map<String, String>, formulas: NamedFormulas, nowMs: Long): Map<String, String> {
+        val condition = formulas.read(input.getValue("condition"))
+        MarketScan.fault(condition)?.let { error(it) }
+        val named = input[OWN_NAMES].toBoolean()
+        val asked = input["markets"]?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }
+        val all = control.markets()
+        // Markets with real prices come first. The built-in ones follow while there is room.
+        val open = asked?.map { market(it, named) }?.distinctBy { it.key } ?: all.filter { it.listed || named }.sortedBy { it.listed }
+        val read = open.take(MarketScan.MAX_MARKETS)
+        val left = listOfNotNull(
+            if (asked == null && open.size < all.size) "${all.size - open.size} markets of the owner, because the owner did not allow their names. Give a name that you know to read one." else null,
+            if (read.size < open.size) "${open.size - read.size} more. A scan reads ${MarketScan.MAX_MARKETS} markets at most. Name the ones to read." else null)
+        val asOf = input[AS_OF]?.toLong() ?: 0L
+        val frame = barSize(input["barSize"] ?: input.getValue(TIMEFRAME))
+        val rows = MarketScan(control, frame, asOf, nowMs).run(condition, read) { ToolExecutionScope.current()?.requireActive() }
+        return MarketScan.report(rows, condition, frame, asOf, left.joinToString(" "))
+    }
+
+    /** A name can fit several markets, for example one live market and datasets of it. Then the model has to choose. With [named] it may read the names of the owner's markets. */
+    private fun market(name: String, named: Boolean): ChartMarket {
         val asked = name.trim()
         val all = control.markets()
         all.firstOrNull { it.key.equals(asked, true) }?.let { return it }
@@ -61,7 +85,11 @@ internal class ChartControlTools(private val control: ChartControl, /** The text
         return when (fits.size) {
             1 -> fits.single()
             0 -> error("The chart has no market '$asked'. Built in are ${all.filter { it.listed }.joinToString { it.key }}. The owner adds live markets and datasets.")
-            else -> error("'$asked' fits ${fits.size} markets. Use one of these names: ${fits.take(MAX_NAMED).joinToString("; ") { line(it) }}.")
+            else -> {
+                val shown = fits.filter { it.listed || named }
+                error("'$asked' fits ${fits.size} markets. " + (if (shown.isEmpty()) "" else "Use one of these names: ${shown.take(MAX_NAMED).joinToString("; ") { line(it) }}. ") +
+                    if (shown.size < fits.size) "The owner did not allow FOT to name markets of the owner here. Ask the owner which one is meant." else "")
+            }
         }
     }
 
@@ -91,6 +119,8 @@ internal class ChartControlTools(private val control: ChartControl, /** The text
         const val DATASET = "datasetId"
         const val SYNTHETIC = "synthetic"
         const val AS_OF = "asOfMs"
+        /** Whether the model may read the names of the owner's markets. FOT fills it. */
+        const val OWN_NAMES = "ownNames"
         private const val MAX_NAMED = 10
 
         fun line(m: ChartMarket) = "${m.key} (${if (m.name == m.key) "" else "${m.name}, "}${m.source})"

@@ -6,6 +6,7 @@ import com.fot.core.p23.P23Facade
 import com.fot.core.p23.agent.AgentChart
 import com.fot.core.p23.agent.AgentSkills
 import com.fot.core.p23.agent.AgentToolCall
+import com.fot.core.p23.agent.AgentToolCatalog
 import com.fot.core.p23.agent.ChartControlTools
 import com.fot.core.p23.agent.ToolCancellation
 import com.fot.core.p23.agent.ToolCapabilityState
@@ -94,8 +95,8 @@ class FotAgentTools(
         val ready = facade.toolCapabilities().filter { it.state == ToolCapabilityState.AVAILABLE || it.state == ToolCapabilityState.CONFIGURED }.map { it.name }.toSet()
         return facade.toolRegistry.tools().filter { it.name in ready && it.name !in WITHHELD && it.requiredPermission != ToolPermission.PAPER_REQUEST && (it.name !in PRIVATE || privateAllowed()) && specialist(it.name) != null }
             .map { d ->
-                val fields = d.inputFields.filter { it.name !in FILLED }.mapNotNull(::known)
-                AgentToolSpec(d.name, d.description + (if (fields.any { it.name == "formula" }) " $FORMULA" else "") + if (d.inputFields.any { it.name == "slippagePct" }) " FOT uses the costs of this market." else "", fields)
+                val fields = d.inputFields.filter { it.name !in AgentToolCatalog.FILLED }.mapNotNull(::known)
+                AgentToolSpec(d.name, d.description + (if (fields.any { it.name == "formula" || it.name == "condition" }) " $FORMULA" else "") + if (d.inputFields.any { it.name == "slippagePct" }) " FOT uses the costs of this market." else "", fields)
             }
     }
 
@@ -122,10 +123,13 @@ class FotAgentTools(
         val costs = series?.let { facade.toolBackend.contract(it.symbol, it)?.costs }
         // These values are never the choice of a model. A study with costs that somebody picked proves nothing.
         val filled = buildMap {
-            putAll(args.filterKeys { it !in FILLED })
+            putAll(args.filterKeys { it !in AgentToolCatalog.FILLED })
             series?.let { put("symbol", it.symbol); put("timeframe", it.timeframe.label) }
             put("slippagePct", maxOf(costs?.slippagePct ?: 0.0, MIN_SLIPPAGE).toString())
             costs?.commissionPct?.takeIf { it > 0.0 }?.let { put("commissionPct", it.toString()) }
+            put(ChartControlTools.OWN_NAMES, namesAllowed().toString())
+            // A scan reads other markets, and they must not know more than the replay on the chart.
+            chart?.asOfMs?.takeIf { it > 0L }?.let { put(ChartControlTools.AS_OF, it.toString()) }
         }.filterKeys { it in names }
         val result = facade.invokeTool(AgentToolCall(tool, skill.id, filled, requestedAtMs = nowMs(), requestedBy = "Master AI"), ToolExecutionContext(skill.permissions - ToolPermission.PAPER_REQUEST, nowMs = nowMs(), cancellation = cancellation, series = series))
         return when (result) {
@@ -148,12 +152,12 @@ class FotAgentTools(
     }
 
     companion object {
-        /** FOT fills these fields itself. */
-        val FILLED = setOf("symbol", "timeframe", "slippagePct", "commissionPct")
         /** They show the account or the notes of the owner. */
         val PRIVATE = setOf("InspectPaperPosition", "InspectPortfolio", "InspectLearningHistory")
         /** The one tool that changes which chart the others read. */
         const val OPEN = "OpenChart"
+        /** The one tool that reads other markets than the one on the chart. */
+        const val SCAN = "ScanMarkets"
         /** They change what the owner sees, so the view from before is kept. */
         val VIEW = setOf(OPEN, "ShowOnChart")
         private const val MAX_MARKETS = 12

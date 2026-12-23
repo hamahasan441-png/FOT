@@ -1,8 +1,10 @@
 package com.fot.feature.autonomous
 
+import com.fot.core.autonomous.execution.MarketSeries
 import com.fot.core.fixtures.SyntheticFixtures
 import com.fot.core.marketdata.MarketDataService
 import com.fot.core.marketdata.ProviderResult
+import com.fot.core.marketdata.VolumeSemantics
 import com.fot.core.model.Timeframe
 import com.fot.core.p23.agent.AgentChart
 import com.fot.core.p23.agent.ChartControl
@@ -13,6 +15,7 @@ import com.fot.core.p23.agent.ToolExecutionScope
 import com.fot.core.p23.agent.loop.WorldFact
 import com.fot.core.p23.marketdata.catalog.ChartDataset
 import com.fot.core.p23.marketdata.catalog.ChartDatasets
+import com.fot.core.p23.marketdata.live.BinanceSpotProvider
 
 /**
  * The chart of the owner in the hands of Master AI. It uses the same functions as a tap of the owner, on the main
@@ -59,6 +62,22 @@ internal class TerminalChartControl(private val controller: AutonomousController
         } catch (e: Exception) {
             if (e !is Overtaken) controller.publish { back(); controller.viewChanged() }
             throw e
+        }
+    }
+
+    override fun bars(market: ChartMarket, timeframe: Timeframe, count: Int, asOfMs: Long): MarketSeries {
+        val until = asOfMs.takeIf { it > 0L }
+        market.datasetId?.let { id ->
+            return when (val got = controller.readChartDataset(id, until)) {
+                is ProviderResult.Success -> got.value.at(timeframe).let { s -> if (s.candles.isEmpty()) error(s.sourceLabel) else got.value.series.copy(timeframe = timeframe, candles = s.candles) }
+                is ProviderResult.Failure -> error(got.message)
+            }
+        }
+        val live = controller.onMain { terminal.liveSettings.instruments.firstOrNull { it.id.value == market.key } }
+            ?: return controller.onMain { controller.orchestrator.buildMarketSeries(terminal.snapshotFor(terminal.state.activePane().copy(instrumentId = market.key, timeframeLabel = timeframe.label))) }
+        return when (val got = controller.live.lastBars(live, timeframe, count, until)) {
+            is ProviderResult.Success -> MarketSeries(live.id.value, timeframe, got.value, BinanceSpotProvider.IDENTITY.feedId, BinanceSpotProvider.IDENTITY.displayName, isSynthetic = false, volumeSemantics = VolumeSemantics.CENTRALIZED_EXCHANGE.label)
+            is ProviderResult.Failure -> error(got.message)
         }
     }
 

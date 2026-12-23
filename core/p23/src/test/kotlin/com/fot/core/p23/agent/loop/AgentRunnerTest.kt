@@ -132,7 +132,7 @@ class AgentRunnerTest {
         assertTrue(f.tools(privateAllowed = true).specs().map { it.name }.containsAll(FotAgentTools.PRIVATE - "InspectPortfolio"))
         assertFalse(f.tools().run("InspectPaperPosition", emptyMap(), ToolCancellation()).ok)
         // The model picks neither market nor costs.
-        for (spec in f.tools().specs()) assertTrue(spec.name, spec.fields.none { it.name in FotAgentTools.FILLED })
+        for (spec in f.tools().specs()) assertTrue(spec.name, spec.fields.none { it.name in AgentToolCatalog.FILLED })
         val refused = f.runner(Script({ listOf(call("RunBacktest", """{"strategyId":"x","slippagePct":0.0001}""")) })).run(f.task())
         assertTrue("${refused.notes}", refused.notes.any { "no field 'slippagePct'" in it.text })
     }

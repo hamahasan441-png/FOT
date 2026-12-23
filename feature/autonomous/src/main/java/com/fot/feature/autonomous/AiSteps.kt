@@ -46,6 +46,7 @@ internal object AiSteps {
         "SearchKnowledge" to Words(ActivityKind.KNOWLEDGE, "Searches the memory", "query"),
         "InspectLearningHistory" to Words(ActivityKind.KNOWLEDGE, "Reads earlier results"),
         "CompareTemplates" to Words(ActivityKind.KNOWLEDGE, "Compares chart templates"),
+        "ScanMarkets" to Words(ActivityKind.READ, "Looks in several markets for", "condition"),
         "SearchFormulas" to Words(ActivityKind.RESEARCH, "Searches for new formulas"),
         "StudyFormula" to Words(ActivityKind.RESEARCH, "Tests a formula", "formula"),
         "EvaluateHypothesis" to Words(ActivityKind.RESEARCH, "Tests a stored idea"),

@@ -7,6 +7,7 @@ import com.fot.core.indicators.factor.FactorLibrary
 import com.fot.core.indicators.factor.FactorPanel
 import com.fot.core.indicators.factor.FormulaIndicator
 import com.fot.core.model.Candle
+import com.fot.core.p23.agent.AgentToolCatalog
 import com.fot.core.p23.agent.ToolDescriptor
 import com.fot.core.p23.agent.ToolPermission
 import com.fot.core.p23.common.Hashing
@@ -96,6 +97,9 @@ class ArtifactFactory(file: File?, private val tools: () -> List<ToolDescriptor>
         return find(id.substringBeforeLast('.'))?.takeIf { it.kind == ArtifactKind.INDICATOR }?.let { a -> FormulaIndicator.lines(a.formula).firstOrNull { it.name == id.substringAfterLast('.') }?.expression }
     }
 
+    /** Formulas that may use the names of what is stored here. */
+    val names = NamedFormulas(::formula)
+
     /** What a chart draws for a stored formula or indicator. */
     fun drawing(id: String): String? = if (!id.startsWith(PREFIX)) null else find(id)?.takeIf { it.kind != ArtifactKind.WORKFLOW }?.formula
 
@@ -103,7 +107,7 @@ class ArtifactFactory(file: File?, private val tools: () -> List<ToolDescriptor>
 
     /** [text] is one formula, or two to four named ones that make an indicator. */
     fun saveFormula(name: String, text: String, purpose: String, madeBy: String, taskId: String = ""): ArtifactResult {
-        val lines = try { FormulaIndicator.lines(text) } catch (e: IllegalArgumentException) { return ArtifactResult.Refused("The formula cannot be read: ${e.message}") }
+        val lines = try { FormulaIndicator.lines(names.written(text)) } catch (e: IllegalArgumentException) { return ArtifactResult.Refused("The formula cannot be read: ${e.message}") }
         if (lines.size > 1) return saveIndicator(name, lines, purpose, madeBy, taskId)
         val expression = lines.single().expression
         fault(ArtifactKind.FORMULA, expression.text, emptyList())?.let { return ArtifactResult.Refused(it) }
@@ -190,12 +194,12 @@ class ArtifactFactory(file: File?, private val tools: () -> List<ToolDescriptor>
         if (tool == null || tool.requiredPermission in FORBIDDEN) return "${s.tool} cannot be a step."
         val fields = tool.inputFields.associateBy { it.name }
         for ((name, value) in s.args) {
-            val f = fields[name]?.takeIf { name !in GIVEN } ?: return "${s.tool}: '$name' cannot be set in a step."
+            val f = fields[name]?.takeIf { name !in AgentToolCatalog.FILLED } ?: return "${s.tool}: '$name' cannot be set in a step."
             if (value.length > f.maxLength || value.any { it.isISOControl() }) return "${s.tool}: '$name' is too long or has control characters."
             if (f.allowedValues.isNotEmpty() && value !in f.allowedValues) return "${s.tool}: '$name' has a value that is not allowed."
             if (f.minNumber != null || f.maxNumber != null) value.toDoubleOrNull()?.takeIf { it.isFinite() && it >= (f.minNumber ?: it) && it <= (f.maxNumber ?: it) } ?: return "${s.tool}: '$name' is out of range."
         }
-        return tool.inputFields.firstOrNull { it.required && it.name !in GIVEN && it.name !in s.args }?.let { "${s.tool} needs '${it.name}'." }
+        return tool.inputFields.firstOrNull { it.required && it.name !in AgentToolCatalog.FILLED && it.name !in s.args }?.let { "${s.tool} needs '${it.name}'." }
     }
 
     /** Calculates the formula on invented bars, once whole and once cut off: later bars must not change a value. */
@@ -220,8 +224,6 @@ class ArtifactFactory(file: File?, private val tools: () -> List<ToolDescriptor>
         const val MAX_READY = 200
         private const val MAX_ITEMS = 1_000
         private val NAME = Regex("my\\.[a-z0-9_]{3,40}")
-        /** FOT sets these when a step runs. */
-        private val GIVEN = setOf("symbol", "timeframe", "slippagePct", "commissionPct")
         /** A stored list of steps can never ask for an order, change the chart or store something new. */
         private val FORBIDDEN = setOf(ToolPermission.PAPER_REQUEST, ToolPermission.PAPER_READ, ToolPermission.LEARNING_READ, ToolPermission.VECTORBT_RESEARCH, ToolPermission.TEMPLATE_PROPOSE, ToolPermission.CHART_PROPOSE, ToolPermission.ARTIFACT_WRITE)
         private const val CUT = 300
