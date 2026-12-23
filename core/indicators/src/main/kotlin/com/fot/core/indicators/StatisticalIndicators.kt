@@ -27,24 +27,6 @@ internal object ZScoreIndicator : ParamIndicator() {
     }
 }
 
-internal object RollingMeanIndicator : ParamIndicator() {
-    override val metadata = IndicatorMetadata(
-        id = "rolling_mean", name = "Rolling Mean", category = IndicatorCategory.STATISTICAL,
-        description = "Rolling arithmetic mean of close.",
-        params = listOf(p("period", "Period", 20.0, 2.0, 500.0)),
-        outputs = listOf(outSpec("mean", "Mean")),
-        pane = IndicatorPane.OVERLAY, warmUpBars = 19,
-        missingDataBehavior = "Null until 'period' closes are available.",
-    )
-    override fun warmUpFor(params: Map<String, Double>) = params.getValue("period").toInt() - 1
-    override fun calculate(input: IndicatorInput): IndicatorResult {
-        val params = metadata.sanitizedParams(input.params)
-        val period = params.getValue("period").toInt()
-        val close = Num.close(input.candles)
-        return rawResult(metadata, params, close.size, listOf("mean" to Num.sma(close, period)))
-    }
-}
-
 internal object RollingStdDevIndicator : ParamIndicator() {
     override val metadata = IndicatorMetadata(
         id = "rolling_stddev", name = "Rolling Standard Deviation", category = IndicatorCategory.STATISTICAL,

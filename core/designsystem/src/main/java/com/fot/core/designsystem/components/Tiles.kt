@@ -31,10 +31,10 @@ import com.fot.core.designsystem.theme.FotTheme
 
 /**
  * A tool as a tile of glass with its sign and a short name. When it is chosen, a light draws the sign and runs once
- * around the tile. [description] is the full name for a screen reader.
+ * around the tile. [description] is the full name for a screen reader. [count] says how many things are behind the tile.
  */
 @Composable
-fun FotToolTile(sigil: FotSigil, label: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, description: String = label, testTag: String? = null) {
+fun FotToolTile(sigil: FotSigil, label: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, description: String = label, count: Int? = null, testTag: String? = null) {
     val t = FotTheme.tokens
     val source = remember { MutableInteractionSource() }
     val drawn = rememberFxOnce(selected, t.fx.time.revealMs)
@@ -54,5 +54,6 @@ fun FotToolTile(sigil: FotSigil, label: String, selected: Boolean, onClick: () -
     ) {
         FotSigilIcon(sigil, if (selected) t.colors.accent else t.colors.textPrimary, glow = if (selected) 1f else 0f, run = if (selected) drawn else null)
         FotText(label, color = if (selected) t.colors.accent else t.colors.textSecondary, style = t.type.caption, maxLines = 1)
+        if (count != null) FotText(count.toString(), color = if (selected) t.fx.gold else t.colors.textPrimary, style = t.type.numeric, maxLines = 1)
     }
 }

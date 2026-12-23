@@ -624,7 +624,7 @@ class ContinuousLearningPipeline(
                     cand,
                     PositionManagement(),
                     listOf(
-                        "Candidate ${cand.id} v${cand.version}: Donchian(20) breakout proxy with EMA20 > EMA50, ADX(14) > 20 and ROC(10) > 0.",
+                        "Candidate ${cand.id} v${cand.version}: Donchian(20) breakout proxy with EMA20 > EMA50, ADX(14) > 20 and ROC(40) > 0.",
                         "Selected by hypothesis template ${template.templateId}; stop ATR x1.8 and 2.0R target unchanged from research baseline.",
                     ),
                 )

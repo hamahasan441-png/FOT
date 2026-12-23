@@ -38,9 +38,10 @@ internal fun DiscoveryDestination(controller: AutonomousController, runAction: (
     HypothesisQueueSection(controller, runAction)
 }
 
-/** Memory › Knowledge: the packs, the own findings and the stored research memory. */
+/** Memory › Knowledge: the catalogs, the packs, the own findings and the stored research memory. */
 @Composable
 internal fun KnowledgeDestination(controller: AutonomousController, runAction: (() -> Unit) -> Unit) {
+    CatalogPanel(controller)
     KnowledgePanel(controller, runAction)
     ArtifactPanel(controller.chat.tasks, controller.p23Facade.artifacts, controller.terminal::addFormula)
     V4MemorySection(controller, runAction)

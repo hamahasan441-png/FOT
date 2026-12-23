@@ -69,6 +69,22 @@ object FactorLibrary {
         all().groupBy({ it.expression.fingerprint }, { it.id })
     }
 
+    /**
+     * Formulas that give the same signal although their normal forms differ: the order of a scaled value is the order of the
+     * value, and a / (a + b) is 1 - b / (a + b). `FormulaValuesTest` compares the values of all pairs and finds no others.
+     */
+    private val EQUAL_VALUES = listOf(listOf("alpha101_029", "gtja191_157"), listOf("gtja191_049", "gtja191_050", "gtja191_051"))
+
+    /** Formulas in groups that say the same: in a group one formula is another one times a number, plus a number. */
+    val signals: List<List<Factor>> by lazy {
+        val joined = EQUAL_VALUES.flatMap { group -> group.map { find(it)!!.expression.signalFingerprint to find(group[0])!!.expression.signalFingerprint } }.toMap()
+        all().groupBy { f -> f.expression.signalFingerprint.let { joined[it] ?: it } }.values.toList()
+    }
+    private val signalOf: Map<String, List<Factor>> by lazy { signals.flatMap { group -> group.map { it.id to group } }.toMap() }
+
+    /** IDs of other formulas that say the same, also when they are scaled, moved or turned around. */
+    fun sameSignal(id: String): List<String> = signalOf[id].orEmpty().map { it.id } - id
+
     /** Replaces the shared parts written in capitals. ADV20 is the mean volume of 20 bars. */
     private fun expand(text: String): String {
         var result = text

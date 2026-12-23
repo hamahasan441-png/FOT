@@ -288,7 +288,7 @@ object HypothesisTemplates {
             explanation = "In the TRENDING_UP regime, the ICT/SMC-style sweep-FVG proxy strategy paired with builtin.ict_pro may produce better risk-adjusted results than the statistical risk-adjusted momentum strategy paired with builtin.quant_flow.",
             expectedEffect = "At least 0.05R higher regime-filtered expectancy and higher regime-filtered net PnL for the ICT pair in TRENDING_UP.",
             requiredDatasets = listOf("Synthetic OHLCV primary series on a timeframe supported by both catalog strategies (H1 or H4/M15/M30/D1)", "Causal regime labels; TRENDING_UP slice"),
-            strategyConfigurations = listOf("Candidate: catalog smc.liquidity_sweep_fvg v1.0.0 with builtin.ict_pro", "Baseline: catalog stat.risk_adjusted_momentum v1.0.0 with builtin.quant_flow"),
+            strategyConfigurations = listOf("Candidate: catalog smc.liquidity_sweep_fvg v1.1.0 with builtin.ict_pro", "Baseline: catalog stat.risk_adjusted_momentum v1.0.0 with builtin.quant_flow"),
             templateConfigurations = listOf("builtin.ict_pro", "builtin.quant_flow"),
             baselineComparison = "Catalog Quant strategy (stat.risk_adjusted_momentum) with builtin.quant_flow as baseline; catalog ICT proxy with builtin.ict_pro as candidate; both filtered to trades entered in TRENDING_UP.",
             methodology = "Full-period Backtest Lab runs for both strategies with identical costs; trades filtered by entryRegime == TRENDING_UP; walk-forward OOS test trades filtered to the same regime.",
@@ -310,10 +310,10 @@ object HypothesisTemplates {
         HypothesisTemplate(
             templateId = "structure_momentum_oos",
             question = "Does a combination of market structure and momentum improve out-of-sample results?",
-            explanation = "Entering on a Donchian(20) upper-band breakout while EMA20 > EMA50, ADX(14) > 20 and ROC(10) > 0 combines a structural breakout proxy with trend momentum and may generalize better than a simple EMA reclaim.",
+            explanation = "Entering on a close above the highest high of the 20 bars before while EMA20 > EMA50, ADX(14) > 20 and ROC(40) > 0 combines a structural breakout proxy with trend momentum and may generalize better than a simple EMA reclaim.",
             expectedEffect = "Higher full-period expectancy R than baseline and positive, no-worse walk-forward OOS expectancy R.",
             requiredDatasets = listOf("Synthetic OHLCV primary series with at least 240 bars"),
-            strategyConfigurations = listOf("Baseline: research.base.trend_pullback v1.0.0", "Candidate: research.candidate.structure_momentum v1.1.0-candidate (Donchian(20) upper breakout + EMA20 > EMA50 + ADX(14) > 20 + ROC(10) > 0)"),
+            strategyConfigurations = listOf("Baseline: research.base.trend_pullback v1.0.0", "Candidate: research.candidate.structure_momentum v1.2.0-candidate (close above the highest high of the 20 bars before + EMA20 > EMA50 + ADX(14) > 20 + ROC(40) > 0)"),
             templateConfigurations = listOf("builtin.quant_flow", "builtin.multi_timeframe"),
             baselineComparison = "Simple EMA20 reclaim baseline with the same stop, target, risk and costs.",
             methodology = "Full-period Backtest Lab comparison then walk-forward optimization with risk-adjusted selection, frozen validation gate and isolated OOS test windows for both strategies.",
@@ -383,10 +383,14 @@ object HypothesisTemplates {
 
     fun byId(templateId: String): HypothesisTemplate? = all.firstOrNull { it.templateId == templateId }
 
+    /** A question whose rule had to be repaired is asked anew. Answers to the earlier one do not count for it. */
+    private val revisions = mapOf("structure_momentum_oos" to 2)
+    private fun revision(templateId: String): String = "v${revisions[templateId] ?: 1}"
+
     fun toHypothesis(template: HypothesisTemplate, nowMs: Long): Hypothesis {
         val experimentId = plannedExperimentIdFor(template.templateId)
         return Hypothesis(
-            id = "hyp-${template.templateId.replace('_', '-')}-v1",
+            id = "hyp-${template.templateId.replace('_', '-')}-${revision(template.templateId)}",
             templateId = template.templateId,
             researchQuestion = template.question,
             proposedExplanation = template.explanation,
@@ -399,7 +403,7 @@ object HypothesisTemplates {
             acceptanceCriteria = template.acceptanceCriteria,
             rejectionCriteria = template.rejectionCriteria,
             limitations = template.limitations,
-            reproducibleExperimentRef = "exp://planned/${template.templateId}/v1",
+            reproducibleExperimentRef = "exp://planned/${template.templateId}/${revision(template.templateId)}",
             plannedExperimentId = experimentId,
             dataFeasibility = "FEASIBLE_WITH_SYNTHETIC_OHLC_DATA",
             missingDataRequirements = listOf("Live market data NOT CONFIGURED (D13-03/D13-04 UNDECIDED)", "External AI provider NOT CONFIGURED", "Genuine order flow / macro provider NOT CONFIGURED"),
@@ -407,7 +411,7 @@ object HypothesisTemplates {
         )
     }
 
-    fun plannedExperimentIdFor(templateId: String): String = "exp-${templateId.replace('_', '-')}-v1"
+    fun plannedExperimentIdFor(templateId: String): String = "exp-${templateId.replace('_', '-')}-${revision(templateId)}"
 }
 
 object ResearchStrategyFactory {
@@ -538,6 +542,9 @@ object ResearchStrategyFactory {
         return buildOrThrow(b)
     }
 
+    /** What [withFilter] can add. */
+    val filters: List<String> = listOf("SWEEP_DISPLACEMENT", "FVG_CONFIRM", "EMA_ALIGNMENT", "VOLATILITY_FILTER", "MISSED_OPPORTUNITY")
+
     fun withFilter(base: StrategyDefinition, filterKey: String): StrategyDefinition {
         val spec = filterSpec(filterKey)
         val flattened = flattenAnd(base.entryRules, spec.expression)
@@ -571,17 +578,19 @@ object ResearchStrategyFactory {
 
     fun structureMomentumCandidate(): StrategyDefinition = buildOrThrow(
         StrategyBuilder.create("research.candidate.structure_momentum", "Research candidate: structure breakout + momentum", StrategyCategory.MOMENTUM)
-            .description("Candidate combining a Donchian(20) upper-band breakout proxy with EMA20 > EMA50, ADX(14) > 20 and positive ROC(10).")
-            .version("1.1.0-candidate")
+            .description("Candidate combining a close above the highest high of the 20 bars before with EMA20 > EMA50, ADX(14) > 20 and positive ROC(40).")
+            .version("1.2.0-candidate")
             .createdAt(BASE_TIME_MS)
             .assetClasses(allAssets)
             .timeframeFilter(researchTimeframes)
             .entry(
                 and(
-                    crossAbove(Operand.Close, Operand.IndicatorValue("donchian", "upper", mapOf("period" to 20.0))),
+                    // The channel of the bar before: a close cannot be above a high that includes its own bar.
+                    crossAbove(Operand.Close, Operand.IndicatorValue("donchian", "upper", mapOf("period" to 20.0), offset = 1)),
                     above(ema(20), ema(50)),
                     above(adx(14), const(20.0)),
-                    above(roc(10), const(0.0)),
+                    // A ROC over fewer bars than the channel is always positive at its break.
+                    above(roc(40), const(0.0)),
                 ),
             )
             .exit(crossBelow(Operand.Close, ema(20)))
@@ -590,7 +599,7 @@ object ResearchStrategyFactory {
             .indicator(dep("ema", "ema", params = mapOf("period" to 20.0)))
             .indicator(dep("ema", "ema", params = mapOf("period" to 50.0)))
             .indicator(dep("adx", "adx"))
-            .indicator(dep("roc", "roc", params = mapOf("period" to 10.0)))
+            .indicator(dep("roc", "roc", params = mapOf("period" to 40.0)))
             .stop(StopRule.AtrMultiple(1.8, 14))
             .target(TargetRule.RiskReward(2.0))
             .regimeAssumption("Designed for trending markets emerging from consolidation.")

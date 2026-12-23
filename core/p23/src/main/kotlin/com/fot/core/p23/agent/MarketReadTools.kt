@@ -103,7 +103,7 @@ internal class MarketReadTools(
             val limit = input["limit"]?.toInt() ?: 20
             val found = FactorLibrary.all().filter { f -> words.all { it in f.id || it in f.expression.text } }
             val own = stored.filter { a -> a.kind != ArtifactKind.WORKFLOW && a.state == ArtifactState.READY && words.all { it in a.id || it in a.formula || it in a.purpose.lowercase() } }.take(limit)
-            return (if (own.isEmpty()) emptyMap() else mapOf("storedHere" to own.joinToString("\n") { "${it.id} = ${it.formula} (${it.purpose})" })) + mapOf("matches" to found.size.toString(), "librarySize" to FactorLibrary.all().size.toString(),
+            return (if (own.isEmpty()) emptyMap() else mapOf("storedHere" to own.joinToString("\n") { "${it.id} = ${it.formula} (${it.purpose})" })) + mapOf("matches" to found.size.toString(), "librarySize" to "${FactorLibrary.all().size} names for ${FactorLibrary.signals.size} different signals",
                 "factors" to found.take(limit).joinToString("\n") { "${it.id} = ${it.expression.text}" })
         }
     }

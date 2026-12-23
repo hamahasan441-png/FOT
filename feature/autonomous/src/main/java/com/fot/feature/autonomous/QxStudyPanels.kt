@@ -94,6 +94,8 @@ internal fun QxFactorLibrary(study: QxSnapshotStudy?) {
         if (factor.needs.isNotEmpty()) FotKeyValueRow("Also needs", factor.needs.joinToString("; ") { it.text }, mono = false)
         val same = remember(selected.id) { FactorLibrary.sameCalculation(selected.id) }
         if (same.isNotEmpty()) FotKeyValueRow("Same calculation as", same.joinToString(", "))
+        val like = remember(selected.id) { FactorLibrary.sameSignal(selected.id) - same.toSet() }
+        if (like.isNotEmpty()) FotKeyValueRow("Same signal as", like.joinToString(", "))
     }
     val supported = selected.id in local
     val blocked = study?.factorBlockReason(selected.id)

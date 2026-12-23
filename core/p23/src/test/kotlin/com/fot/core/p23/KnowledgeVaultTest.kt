@@ -1,6 +1,7 @@
 package com.fot.core.p23
 
 import com.fot.core.autonomous.execution.MarketSeries
+import com.fot.core.autonomous.research.HypothesisTemplates
 import com.fot.core.indicators.IndicatorRegistry
 import com.fot.core.indicators.factor.FactorLibrary
 import com.fot.core.model.AssetClass
@@ -9,6 +10,7 @@ import com.fot.core.model.Timeframe
 import com.fot.core.p23.agent.AgentSkills
 import com.fot.core.p23.agent.AgentToolCall
 import com.fot.core.p23.agent.AgentToolCatalog
+import com.fot.core.p23.agent.MemoryRecordResult
 import com.fot.core.p23.agent.ResearchMemoryCategory
 import com.fot.core.p23.agent.ResearchMemoryStore
 import com.fot.core.p23.agent.ToolExecutionContext
@@ -16,6 +18,7 @@ import com.fot.core.p23.agent.ToolResult
 import com.fot.core.p23.agent.knowledge.ClaimDraft
 import com.fot.core.p23.agent.knowledge.ClaimEvidenceContext
 import com.fot.core.p23.agent.knowledge.EvidenceGrade
+import com.fot.core.p23.agent.knowledge.FaultyRules
 import com.fot.core.p23.agent.knowledge.KnowledgeItem
 import com.fot.core.p23.agent.knowledge.KnowledgeLedger
 import com.fot.core.p23.agent.knowledge.KnowledgeOrigin
@@ -28,6 +31,7 @@ import com.fot.core.p23.agent.knowledge.KnowledgeVault
 import com.fot.core.p23.agent.knowledge.LedgerResult
 import com.fot.core.p23.qx.QxRecipeCompiler
 import com.fot.core.p23.qx.QxRecipeFamily
+import com.fot.core.p23.zoo.Catalogs
 import com.fot.core.strategy.catalog.StrategyCatalog
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
@@ -157,6 +161,35 @@ class KnowledgeVaultTest {
 
         install(pack(item("x", "Pulsar goes up."), item("y", "Pulsar goes down.", contradicts = listOf("mine#x"))))
         assertTrue(search("pulsar").hits.all { it.contradictedBy.size == 1 && it.warnings.any { w -> w.startsWith("Contradicted by 1 entry") } })
+    }
+
+    @Test fun everythingIsThereOnceWithWhatDidNotHoldMarked() {
+        val of = packs.active().sumOf { it.items.size }
+        assertEquals("every entry of the pack is another one", of, vault.everything().size)
+        claim("The quasar rule gained.", ResearchMemoryCategory.VERIFIED_FINDING, run = "a", strategy = "quasar@1")
+        claim("The quasar rule gained.", ResearchMemoryCategory.VERIFIED_FINDING, run = "b", strategy = "quasar@1")
+        claim("The quasar rule lost.", ResearchMemoryCategory.REJECTED_HYPOTHESIS, run = "c", strategy = "quasar@1", timeframe = "4H")
+        val back = claim("The quasar rule never loses.", ResearchMemoryCategory.VERIFIED_FINDING, run = "d", strategy = "quasar@1", timeframe = "1D")
+        assertTrue(ledger.invalidate(back, "Wrong costs.", listOf("review-1")) is LedgerResult.Accepted)
+        val own = vault.everything().filter { it.ref.startsWith("claim:") }
+        assertEquals(setOf(Triple("The quasar rule gained.", false, 1), Triple("The quasar rule lost.", true, 0)), own.map { Triple(it.text, it.negative, it.repeats) }.toSet())
+        assertTrue("what the pack says did not hold is there too", vault.everything().any { it.negative && !it.ref.startsWith("claim:") })
+    }
+
+    @Test fun resultsOfARuleThatCouldNeverTradeAreTakenBack() {
+        val old = claim("The breakout was rejected.", ResearchMemoryCategory.REJECTED_HYPOTHESIS, strategy = "breakout.donchian_breakout@1.0.0")
+        val repaired = claim("The breakout was rejected.", ResearchMemoryCategory.REJECTED_HYPOTHESIS, run = "b", strategy = "breakout.donchian_breakout@1.1.0")
+        val asked = memory.record("c", ResearchMemoryCategory.REJECTED_HYPOTHESIS, "The question was refused.", listOf("experiment:e", FaultyRules.QUESTION)) as MemoryRecordResult.Recorded
+        assertEquals(2, FaultyRules.withdraw(memory) { now })
+        assertEquals("only once", 0, FaultyRules.withdraw(memory) { now })
+        assertEquals(setOf(old, asked.entry.id), memory.all().filter { it.isInvalidated }.map { it.id }.toSet())
+        assertEquals(listOf("claim:$repaired"), search("breakout was rejected").hits.map { it.ref }.filter { it.startsWith("claim:") })
+        // The rules and the question of today have other numbers than the faulty ones.
+        val rules = Catalogs.builtInStrategies()
+        assertTrue(rules.none { "${it.id}@${it.version}" in FaultyRules.versions })
+        assertTrue(rules.map { it.id }.containsAll(FaultyRules.versions.map { it.substringBefore('@') }))
+        val questions = HypothesisTemplates.all.map { "hypothesis:" + HypothesisTemplates.toHypothesis(it, now).id }
+        assertEquals(listOf(FaultyRules.QUESTION.dropLast(1) + "2"), questions.filter { it.startsWith(FaultyRules.QUESTION.dropLast(1)) })
     }
 
     @Test fun packItemsShowOwnResultsAndWarnAboutOtherMarkets() {

@@ -39,6 +39,16 @@ enum class FotSigil(vararg val lines: InkPath) {
     DONE(ring(.5f, .5f, .42f), line(.29f, .52f, .44f, .67f, .72f, .34f)),
     STOPPED(ring(.5f, .5f, .42f), line(.35f, .35f, .65f, .65f), line(.65f, .35f, .35f, .65f)),
 
+    // Catalogs. Patterns and knowledge have the signs of their steps.
+    ALPHA(line(.9f, .14f, .76f, .46f, .58f, .74f, .36f, .84f, .16f, .72f, .09f, .5f, .16f, .28f, .36f, .16f, .58f, .26f, .76f, .54f, .9f, .86f)),
+    STRATEGY(line(.08f, .92f, .3f, .56f, .5f, .68f, .69f, .35f), ring(.78f, .22f, .16f), ring(.78f, .22f, .05f)),
+    ALGORITHM(ring(.5f, .5f, .3f), ring(.5f, .5f, .11f), line(.5f, .06f, .5f, .2f), line(.81f, .19f, .71f, .29f), line(.94f, .5f, .8f, .5f), line(.81f, .81f, .71f, .71f), line(.5f, .94f, .5f, .8f), line(.19f, .81f, .29f, .71f), line(.06f, .5f, .2f, .5f), line(.19f, .19f, .29f, .29f)),
+    MODEL(line(.21f, .3f, .42f, .44f), line(.21f, .7f, .42f, .56f), line(.58f, .44f, .79f, .3f), line(.58f, .56f, .79f, .7f), ring(.14f, .26f, .08f), ring(.14f, .74f, .08f), ring(.5f, .5f, .1f), ring(.86f, .26f, .08f), ring(.86f, .74f, .08f)),
+    INDICATOR(line(.06f, .64f, .22f, .36f, .4f, .56f, .6f, .2f, .78f, .38f, .94f, .1f), line(.06f, .54f, .34f, .5f, .62f, .38f, .94f, .28f), line(.06f, .88f, .94f, .88f)),
+    SKILL(line(.1f, .9f, .56f, .44f), line(.7f, .08f, .75f, .25f, .92f, .3f, .75f, .35f, .7f, .52f, .65f, .35f, .48f, .3f, .65f, .25f, .7f, .08f), line(.26f, .16f, .26f, .32f), line(.18f, .24f, .34f, .24f)),
+    TOOL(line(.14f, .92f, .56f, .44f), line(.38f, .26f, .56f, .1f, .9f, .42f, .74f, .6f, .38f, .26f)),
+    REFUTED(line(.08f, .3f, .3f, .66f, .52f, .36f, .72f, .7f, .92f, .44f), line(.16f, .9f, .84f, .1f)),
+
     // Drawing tools
     HORIZONTAL_LINE(line(.05f, .5f, .95f, .5f), ring(.5f, .5f, .09f), line(.5f, .2f, .5f, .3f), line(.5f, .7f, .5f, .8f)),
     VERTICAL_LINE(line(.5f, .05f, .5f, .95f), ring(.5f, .5f, .09f), line(.2f, .5f, .3f, .5f), line(.7f, .5f, .8f, .5f)),

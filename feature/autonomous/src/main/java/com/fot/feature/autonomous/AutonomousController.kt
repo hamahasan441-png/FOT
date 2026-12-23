@@ -651,6 +651,10 @@ class AutonomousController(
             com.fot.core.p23.qx.mission.SeenData(catalog, p23Facade.memoryStore, plans, missionStore)::until, p23Facade.memoryStore, nowMs)
     }
     val models: LevelModelVersions by lazy { LevelModelVersions(this, levelModels) }
+
+    /** What FOT has, every thing once. It compares and reads, so it does not belong on the main thread. */
+    internal fun catalogs(): List<com.fot.core.p23.zoo.Catalog> = com.fot.core.p23.zoo.Catalogs.read(
+        p23Facade.toolCapabilities(), p23Facade.artifacts.all(), p23Facade.knowledge.everything(), versionStore.all().map { it.definition }, models.state?.versions.orEmpty())
     val patterns: PatternResearch by lazy { PatternResearch(this, { datasetCatalog?.let { com.fot.core.p23.qx.QxPatternResearch(it, qxTrials, ::qxDevelopmentLimit) } },
         { datasetCatalog?.let { com.fot.core.p23.qx.QxShapeResearch(it, qxTrials, ::qxDevelopmentLimit) } }) }
     /** Asks all markets of the app one question about their last bar. */
@@ -1701,6 +1705,7 @@ class AutonomousController(
     init {
         // Saved panes can show datasets. Their bars are read here and not on the main thread.
         if (terminal.datasetsWanted().isNotEmpty()) worker.execute { refreshChartDatasets() }
+        worker.execute { com.fot.core.p23.agent.knowledge.FaultyRules.withdraw(p23Facade.memoryStore, nowMs) }
     }
 
     private fun paperBarKey(id: LiveSeriesId) = SeriesKey(BinanceSpotProvider.FEED_ID, id.instrument.id, id.timeframe)

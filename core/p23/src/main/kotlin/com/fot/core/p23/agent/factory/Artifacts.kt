@@ -5,6 +5,7 @@ import com.fot.core.indicators.factor.FactorEngine
 import com.fot.core.indicators.factor.FactorExpression
 import com.fot.core.indicators.factor.FactorLibrary
 import com.fot.core.indicators.factor.FactorPanel
+import com.fot.core.indicators.factor.FormulaValues
 import com.fot.core.indicators.factor.FormulaIndicator
 import com.fot.core.model.Candle
 import com.fot.core.p23.agent.AgentToolCatalog
@@ -105,9 +106,11 @@ class ArtifactFactory(file: File?, private val tools: () -> List<ToolDescriptor>
 
     fun workflows(): List<Artifact> = all().filter { it.kind == ArtifactKind.WORKFLOW && it.state == ArtifactState.READY }
 
-    /** The name that a calculation has already, in the library or here, or null. Scale, offset and sign make no other calculation. */
-    fun nameOf(expression: FactorExpression): String? = FactorLibrary.all().firstOrNull { it.expression.signalFingerprint == expression.signalFingerprint }?.id
-        ?: all().firstOrNull { it.kind == ArtifactKind.FORMULA && FactorExpression.parse(it.formula).signalFingerprint == expression.signalFingerprint }?.id
+    /** The name that a calculation has already, in the library or here, or null. Scale, offset, sign and another way to write it make no other calculation. */
+    fun nameOf(expression: FactorExpression): String? {
+        val known = FactorLibrary.all().map { it.id to it.expression } + all().filter { it.kind == ArtifactKind.FORMULA }.map { it.id to FactorExpression.parse(it.formula) }
+        return (known.firstOrNull { it.second.signalFingerprint == expression.signalFingerprint } ?: FormulaValues.find(expression, known) { it.second })?.first
+    }
 
     /** [text] is one formula, or two to four named ones that make an indicator. */
     fun saveFormula(name: String, text: String, purpose: String, madeBy: String, taskId: String = ""): ArtifactResult {
