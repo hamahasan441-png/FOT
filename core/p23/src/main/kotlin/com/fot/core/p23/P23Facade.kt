@@ -243,10 +243,13 @@ class P23Facade(
         private set
     private val agentActivityLog = ArrayList<String>()
 
+    /** The chart of the running tool call: the one that its caller pinned, or the visible one. */
+    private fun chartSeries(): MarketSeries? = ToolExecutionScope.current()?.series ?: toolBackend.currentSeries()
+
     private val toolExecutor: ToolExecutor = ToolExecutor { call: AgentToolCall, _: ToolDescriptor ->
         when (call.toolName) {
             "GetMarketSnapshot" -> {
-                val series = toolBackend.currentSeries() ?: error("No active chart series is available.")
+                val series = chartSeries() ?: error("No active chart series is available.")
                 val dataset = validateSeries(series, nowMs())
                 mapOf(
                     "symbol" to series.symbol,
@@ -261,7 +264,7 @@ class P23Facade(
                 )
             }
             "GetHistoricalCandles" -> {
-                val series = toolBackend.currentSeries() ?: error("No active chart series is available.")
+                val series = chartSeries() ?: error("No active chart series is available.")
                 val dataset = validateSeries(series, nowMs())
                 mapOf(
                     "symbol" to dataset.symbol,
@@ -286,7 +289,7 @@ class P23Facade(
             "InspectPaperPosition" -> mapOf("summary" to toolBackend.paperPositionSummary(), "simulatedOnly" to "true")
             "InspectPortfolio" -> portfolio()
             "InspectLearningHistory" -> mapOf("summary" to toolBackend.learningSummary())
-            in MarketReadTools.names -> MarketReadTools(toolBackend.currentSeries() ?: error("No active chart series is available."), nowMs(),
+            in MarketReadTools.names -> MarketReadTools(chartSeries() ?: error("No active chart series is available."), nowMs(),
                 toolBackend.developmentLimit, toolBackend.levelForecast, toolBackend.positions, toolBackend.trials()).run(call)
             "EvaluateHypothesis" -> evaluateHypothesis(call.input.getValue("hypothesisId"))
             "CompareTemplates" -> compareTemplates(call.input.getValue("symbol"), call.input.getValue("timeframe"))
@@ -545,7 +548,7 @@ class P23Facade(
 
     /** The time of the last visible bar is the present for the search, so a replay does not read later knowledge. */
     private fun searchKnowledge(input: Map<String, String>): Map<String, String> {
-        val series = toolBackend.currentSeries()
+        val series = chartSeries()
         val asOf = series?.takeIf { !it.isSynthetic }?.candles?.lastOrNull()?.let { minOf(nowMs(), it.openTimeEpochMs + series.timeframe.minutes * 60_000L) } ?: nowMs()
         val found = knowledge.search(KnowledgeQuery(
             text = input.getValue("query"), subjects = setOfNotNull(input["subject"]?.let { KnowledgeSubject.valueOf(it) }), instrument = series?.symbol.orEmpty(),

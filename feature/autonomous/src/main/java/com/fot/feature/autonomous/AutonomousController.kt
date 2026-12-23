@@ -497,6 +497,15 @@ class AutonomousController(
     /** Lets an open Memory screen read the store again after a study wrote to it. */
     internal fun memoryChanged() = publish { revision++ }
 
+    /** Reads the state of the screen from a worker, in one piece. */
+    internal fun <T> onMain(read: () -> T): T {
+        val handler = mainHandler
+        if (handler == null || Looper.myLooper() == Looper.getMainLooper()) return read()
+        val task = java.util.concurrent.FutureTask(read)
+        handler.post(task)
+        return try { task.get(20, java.util.concurrent.TimeUnit.SECONDS) } catch (e: java.util.concurrent.ExecutionException) { throw e.cause ?: e } finally { task.cancel(false) }
+    }
+
     internal fun publish(block: () -> Unit) {
         val isMain = runCatching { Looper.myLooper() == Looper.getMainLooper() }.getOrDefault(true)
         val handler = mainHandler
@@ -576,7 +585,7 @@ class AutonomousController(
     }
 
     /** The conversation with Master AI. */
-    val chat: MasterAiChat by lazy { MasterAiChat(this, com.fot.core.p23.qx.chat.ConversationStore(if (persist) dir else null, nowMs), nowMs) }
+    val chat: MasterAiChat by lazy { MasterAiChat(this, com.fot.core.p23.qx.chat.ConversationStore(if (persist) dir else null, nowMs), com.fot.core.p23.agent.loop.AgentTaskStore(if (persist) File(dir, "agent") else null, nowMs), nowMs) }
 
     /** The research run whose trades are open. */
     val replays: RunReplays by lazy { RunReplays(this) }

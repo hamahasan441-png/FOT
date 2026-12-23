@@ -1,5 +1,6 @@
 package com.fot.core.p23.agent.loop
 
+import com.fot.core.autonomous.execution.MarketSeries
 import com.fot.core.autonomous.research.ResearchStrategyFactory
 import com.fot.core.model.Timeframe
 import com.fot.core.p23.P23Facade
@@ -46,12 +47,14 @@ class FotAgentTools(
     private val nowMs: () -> Long,
     private val privateAllowed: () -> Boolean = { false },
     private val moreFacts: () -> List<WorldFact> = { emptyList() },
+    /** The visible chart. Every call gets the one that was read for it, so a change of the chart cannot mix two markets. */
+    private val chart: () -> MarketSeries? = { facade.toolBackend.currentSeries() },
 ) : AgentTools {
-    override fun market(): AgentMarket? = facade.toolBackend.currentSeries()?.takeIf { it.candles.isNotEmpty() }
+    override fun market(): AgentMarket? = chart()?.takeIf { it.candles.isNotEmpty() }
         ?.let { AgentMarket(it.symbol, it.timeframe.label, it.feedId, it.datasetId.orEmpty(), it.isSynthetic) }
 
     override fun world(): List<WorldFact> {
-        val series = facade.toolBackend.currentSeries() ?: return moreFacts()
+        val series = chart() ?: return moreFacts()
         val step = series.timeframe.minutes * 60_000L
         val now = nowMs()
         val closed = if (series.isSynthetic) series.candles else series.candles.dropLastWhile { it.openTimeEpochMs + step > now }
@@ -87,7 +90,7 @@ class FotAgentTools(
         val descriptor = facade.toolRegistry.tools().firstOrNull { it.name == tool }
         val skill = specialist(tool)
         if (descriptor == null || skill == null || specs().none { it.name == tool }) return ToolRun(false, "FOT does not offer $tool.", "", "")
-        val series = facade.toolBackend.currentSeries()
+        val series = chart()
         val names = descriptor.inputFields.map { it.name }.toSet()
         val costs = series?.let { facade.toolBackend.contract(it.symbol, it)?.costs }
         // These values are never the choice of a model. A study with costs that somebody picked proves nothing.
@@ -97,7 +100,7 @@ class FotAgentTools(
             put("slippagePct", maxOf(costs?.slippagePct ?: 0.0, MIN_SLIPPAGE).toString())
             costs?.commissionPct?.takeIf { it > 0.0 }?.let { put("commissionPct", it.toString()) }
         }.filterKeys { it in names }
-        val result = facade.invokeTool(AgentToolCall(tool, skill.id, filled, requestedAtMs = nowMs()), ToolExecutionContext(skill.permissions - ToolPermission.PAPER_REQUEST, nowMs = nowMs(), cancellation = cancellation))
+        val result = facade.invokeTool(AgentToolCall(tool, skill.id, filled, requestedAtMs = nowMs()), ToolExecutionContext(skill.permissions - ToolPermission.PAPER_REQUEST, nowMs = nowMs(), cancellation = cancellation, series = series))
         return when (result) {
             is ToolResult.Success -> ToolRun(true, text(tool, result.output), skill.id, result.auditId)
             is ToolResult.Failure -> ToolRun(false, "${result.code}: ${tidy(result.message)}", skill.id, result.auditId)

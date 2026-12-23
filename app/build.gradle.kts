@@ -117,6 +117,7 @@ dependencies {
 
     testImplementation(project(":core:autonomous"))
     testImplementation(platform(libs.compose.bom))
+    testImplementation(libs.kotlinx.serialization.json)
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)
     testImplementation(libs.work.testing)

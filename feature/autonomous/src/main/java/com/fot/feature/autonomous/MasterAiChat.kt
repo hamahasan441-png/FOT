@@ -5,6 +5,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.fot.core.p23.agent.knowledge.KnowledgeQuery
+import com.fot.core.p23.agent.loop.AgentTask
+import com.fot.core.p23.agent.loop.AgentTaskStore
+import com.fot.core.p23.agent.loop.EvidenceState
+import com.fot.core.p23.qx.QxAgentPreview
+import com.fot.core.p23.qx.QxAgentSession
 import com.fot.core.p23.qx.QxDirectSession
 import com.fot.core.p23.qx.QxDiscoveryResult
 import com.fot.core.p23.qx.QxPreview
@@ -13,6 +18,7 @@ import com.fot.core.p23.qx.chat.ChartTopic
 import com.fot.core.p23.qx.chat.ChatAction
 import com.fot.core.p23.qx.chat.ChatActionKind
 import com.fot.core.p23.qx.chat.ChatAnswers
+import com.fot.core.p23.qx.chat.ChatEvidence
 import com.fot.core.p23.qx.chat.ChatIntent
 import com.fot.core.p23.qx.chat.ChatLanguage
 import com.fot.core.p23.qx.chat.ChatMessage
@@ -37,7 +43,12 @@ sealed interface AiPrice {
 }
 
 /** The AI provider that the owner chose. [price] gets a question and the limit of all costs in USD, and sends neither. */
-class AiConnection(val price: (ChatPrompt, String) -> AiPrice, val mission: MissionModel)
+class AiConnection(
+    val price: (ChatPrompt, String) -> AiPrice,
+    val mission: MissionModel,
+    /** The price of a task with tools: model, number of requests, limit of all costs in USD. */
+    val agent: (String, Int, String) -> AgentPrice = { _, _, _ -> AgentPrice.None("This connection has no tools.") },
+)
 
 /** The direct connection with the key and the record of costs of this phone. The cheapest endpoint that keeps no data is taken. */
 fun directConnection(context: Context): AiConnection {
@@ -58,6 +69,13 @@ fun directConnection(context: Context): AiConnection {
                 is QxPreview.Ready -> session.send(p.choices.minBy { it.reservedUsd }, consent = true)
             }
         },
+        agent = { model, requests, limit ->
+            val session = QxAgentSession(qxBudgetLedger(app)) { QxCredentialVault(app).read() }
+            when (val p = session.preview(model, requests, limit)) {
+                is QxAgentPreview.Blocked -> AgentPrice.None(p.reason)
+                is QxAgentPreview.Ready -> p.choices.first().let { q -> AgentPrice.Offer(q.model, q.provider, q.requests, q.atMostUsd, q.nativeCalls) { session.open(q) } }
+            }
+        },
     )
 }
 
@@ -66,7 +84,7 @@ fun directConnection(context: Context): AiConnection {
  * state of the research. The AI model of the owner can explain the same evidence; it gets nothing else.
  * Calls come from the main thread; the work runs on one background thread.
  */
-class MasterAiChat internal constructor(private val controller: AutonomousController, private val store: ConversationStore, private val nowMs: () -> Long) {
+class MasterAiChat internal constructor(private val controller: AutonomousController, private val store: ConversationStore, taskStore: AgentTaskStore, private val nowMs: () -> Long) {
     /** An AI answer that waits for the consent of the owner. */
     class Offer(val questionId: Long, val evidenceLines: Int, val price: AiPrice.Offer)
 
@@ -85,6 +103,9 @@ class MasterAiChat internal constructor(private val controller: AutonomousContro
     var connection: AiConnection? = null
     /** Reads an answer aloud when the owner wants that. Set by the screen. */
     internal var speak: ((String) -> Unit)? = null
+
+    /** Work of the model with the tools of FOT. */
+    val tasks: MasterAiTasks = MasterAiTasks(controller, this, taskStore, nowMs)
 
     private val worker by lazy { Executors.newSingleThreadExecutor { task -> Thread(task, "fot-chat").apply { isDaemon = true } } }
 
@@ -271,6 +292,14 @@ class MasterAiChat internal constructor(private val controller: AutonomousContro
                 }
             }
         }
+    }
+
+    /** The answer of a finished task joins the conversation with every call that ran, not only the cited ones. */
+    internal fun taskDone(t: AgentTask) {
+        if (messages.none { it.id == t.questionId } || messages.any { it.taskId == t.id }) return
+        val warnings = t.warnings + listOfNotNull(t.missing.takeIf { it.isNotEmpty() }?.let { "Not known: $it" })
+        val evidence = t.evidence.map { e -> ChatEvidence(e.id, "${if (e.state == EvidenceState.OK) "ran" else "failed"} · ${MasterAiTasks.line(e)}" + if (e.id in t.cites) " · cited" else "", e.output, share = e.output) }
+        read(add(ChatMessage(nextId(), nowMs(), fromOwner = false, text = t.answer, answers = t.questionId, source = t.market.label, evidence = evidence, warnings = warnings, model = t.model, taskId = t.id)))
     }
 
     // ------------------------------------------------------------------ messages

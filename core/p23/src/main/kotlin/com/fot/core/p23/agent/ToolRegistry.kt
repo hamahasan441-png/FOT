@@ -139,6 +139,8 @@ data class ToolExecutionContext(
     val traceId: String? = null,
     /** Specialist allowlist is enforced by default; legacy/custom test fixtures must opt out explicitly. */
     val enforceAgentAllowlist: Boolean = true,
+    /** The chart as the caller saw it. Without it a tool reads the chart that is visible when it runs. */
+    val series: com.fot.core.autonomous.execution.MarketSeries? = null,
 )
 
 enum class ToolCapabilityState { AVAILABLE, CONFIGURED, NOT_CONFIGURED, UNSUPPORTED, DISABLED, DEGRADED, FAILED }
@@ -352,6 +354,7 @@ class ToolExecutionScope internal constructor(
     val cancellation: ToolCancellation,
     val sideEffect: String,
     val traceId: String,
+    val series: com.fot.core.autonomous.execution.MarketSeries? = null,
 ) {
     fun requireActive() {
         if (cancellation.isCancelled || Thread.currentThread().isInterrupted) throw ToolCancelledException()
@@ -599,7 +602,7 @@ class AgentToolRegistry(
                 cancelled.incrementAndGet()
                 return fail("CANCELLED", "Tool ${descriptor.name} was cancelled; output discarded.", elapsedMs(started), "CANCELLATION", false, attempt)
             }
-            val scope = ToolExecutionScope(cancellation, descriptor.sideEffect, traceId)
+            val scope = ToolExecutionScope(cancellation, descriptor.sideEffect, traceId, context.series)
             val future: Future<Map<String, String>> = try {
                 pool.submit<Map<String, String>> {
                     executing.incrementAndGet()

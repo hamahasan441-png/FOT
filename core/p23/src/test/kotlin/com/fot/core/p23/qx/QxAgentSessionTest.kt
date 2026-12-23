@@ -2,7 +2,6 @@ package com.fot.core.p23.qx
 
 import com.fot.core.p23.agent.ToolInputField
 import com.fot.core.p23.agent.ToolInputType
-import com.fot.core.p23.agent.loop.AgentLimits
 import com.fot.core.p23.agent.loop.AgentPrompt
 import com.fot.core.p23.agent.loop.AgentReply
 import com.fot.core.p23.agent.loop.AgentToolSpec
@@ -42,7 +41,7 @@ class QxAgentSessionTest {
         """{"provider":"Vendor","model":"vendor/model","usage":{"cost":$cost,"prompt_tokens":420,"completion_tokens":120},"choices":[{"finish_reason":"$end","message":{"role":"assistant","content":$content,"tool_calls":$calls}}]}"""
 
     private fun session() = QxAgentSession(ledger, { key.copyOf() }, http) { now }
-    private fun QxAgentSession.quote(requests: Int = 3, cap: String = "5") = (preview("vendor/model", AgentLimits(requests), cap) as QxAgentPreview.Ready).choices.first()
+    private fun QxAgentSession.quote(requests: Int = 3, cap: String = "5") = (preview("vendor/model", requests, cap) as QxAgentPreview.Ready).choices.first()
 
     @Test fun oneConsentCoversSeveralRequestsUpToItsSum() {
         val s = session()
@@ -70,8 +69,8 @@ class QxAgentSessionTest {
     }
 
     @Test fun theLimitOfThePhoneAndAChangedPriceStopTheTask() {
-        assertTrue(session().preview("vendor/model", AgentLimits(24), "0.05") is QxAgentPreview.Blocked)
-        assertTrue(session().preview("openrouter/auto", AgentLimits(), "5") is QxAgentPreview.Blocked)
+        assertTrue(session().preview("vendor/model", 24, "0.05") is QxAgentPreview.Blocked)
+        assertTrue(session().preview("openrouter/auto", 10, "5") is QxAgentPreview.Blocked)
         val q = session().quote()
         lists = 0
         val model = session().open(q)

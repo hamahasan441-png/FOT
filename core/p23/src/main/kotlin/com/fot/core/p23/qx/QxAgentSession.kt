@@ -1,6 +1,5 @@
 package com.fot.core.p23.qx
 
-import com.fot.core.p23.agent.loop.AgentLimits
 import com.fot.core.p23.agent.loop.AgentModel
 import com.fot.core.p23.agent.loop.AgentPrompt
 import com.fot.core.p23.agent.loop.AgentReply
@@ -131,8 +130,9 @@ class QxAgentSession internal constructor(
         http.cancel()
     }
 
-    /** The price of [limits].requests. Reads public lists only: no key, and nothing of the task. [capText] is the limit of all AI costs of the phone. */
-    fun preview(model: String, limits: AgentLimits, capText: String): QxAgentPreview {
+    /** The highest price of [requests]. Reads public lists only: no key, and nothing of the task. [capText] is the limit of all AI costs of the phone. */
+    fun preview(model: String, requests: Int, capText: String): QxAgentPreview {
+        require(requests in 1..com.fot.core.p23.agent.loop.AgentLimits.MAX_REQUESTS)
         if (!QxDirectRequestContract.exact(model)) return QxAgentPreview.Blocked("Enter an exact OpenRouter model in Settings, such as vendor/model.")
         if (!Regex("[0-9]{1,6}([.][0-9]{1,8})?").matches(capText)) return QxAgentPreview.Blocked("Enter a positive limit of all AI costs in Settings.")
         val cap = capText.toBigDecimal()
@@ -140,9 +140,9 @@ class QxAgentSession internal constructor(
         if (cap <= prior) return QxAgentPreview.Blocked("The limit of all AI costs is reached.")
         val routes = try { http.agentRoutes(model) } catch (_: Exception) { return QxAgentPreview.Blocked("Could not verify model, endpoint privacy or pricing.") }
         if (routes.isEmpty()) return QxAgentPreview.Blocked("No endpoint of this model keeps no data and takes tool calls or JSON.")
-        val quotes = routes.map { r -> QxAgentQuote(r, model, limits.requests, (QxAgentContract.price(r, QxAgentContract.MAX_PAYLOAD) * BigDecimal(limits.requests)).setScale(6, RoundingMode.UP), prior, cap) }
+        val quotes = routes.map { r -> QxAgentQuote(r, model, requests, (QxAgentContract.price(r, QxAgentContract.MAX_PAYLOAD) * BigDecimal(requests)).setScale(6, RoundingMode.UP), prior, cap) }
             .filter { it.atMostUsd <= cap - prior }
-        return if (quotes.isEmpty()) QxAgentPreview.Blocked("${limits.requests} requests to this model can cost more than what is left of your limit. Choose fewer requests or a cheaper model.")
+        return if (quotes.isEmpty()) QxAgentPreview.Blocked("${requests} requests to this model can cost more than what is left of your limit. Choose fewer requests or a cheaper model.")
         // Real tool calls come before JSON text, then the price decides.
         else QxAgentPreview.Ready(quotes.sortedWith(compareBy({ !it.nativeCalls }, { it.atMostUsd })))
     }

@@ -33,6 +33,8 @@ data class ChatMessage(
     val warnings: List<String> = emptyList(),
     val actions: List<ChatAction> = emptyList(),
     val missionId: String = "",
+    /** The task of Master AI that ended with this answer, or empty. */
+    val taskId: String = "",
     /** The AI model that wrote the text, or empty when FOT wrote it from its own calculations. */
     val model: String = "",
 )
@@ -53,6 +55,10 @@ data class MasterAiSettings(
     val readAloud: Boolean = false,
     /** Language tag of the speech app, or empty for the language of the phone. */
     val speechLanguage: String = "",
+    /** Requests that a task with tools may use at most. */
+    val taskRequests: Int = 10,
+    /** The model may read the simulated account and the research notes of the owner during a task. */
+    val taskReadsAccount: Boolean = false,
 ) {
     val limit: BigDecimal? get() = limitUsd.takeIf { Regex("[0-9]{1,6}([.][0-9]{1,8})?").matches(it) }?.toBigDecimal()?.takeIf { it.signum() > 0 }
     /** The consent holds for this model and this limit only. */
