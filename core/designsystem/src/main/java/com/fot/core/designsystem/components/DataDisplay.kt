@@ -13,12 +13,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Block
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Help
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.ReportProblem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -30,7 +24,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.fot.core.designsystem.theme.FotRadii
@@ -38,16 +31,10 @@ import com.fot.core.designsystem.theme.FotSpacing
 import com.fot.core.designsystem.theme.FotTextStyles
 import com.fot.core.designsystem.theme.FotTheme
 import com.fot.core.model.Direction
-import com.fot.core.model.EvidenceItem
-import com.fot.core.model.EvidenceKind
-import com.fot.core.model.RiskAssessmentRecord
-import com.fot.core.model.RiskVerdict
-import com.fot.core.model.TradePlanDraft
 import com.fot.core.model.Venue
 import com.fot.core.model.VirtualAccountSummary
 import com.fot.core.model.VirtualOrderSummary
 import com.fot.core.model.VirtualPositionSummary
-import com.fot.core.model.FotFormat
 
 /** Metric tile with a text label, unit-bearing value and optional signed delta. */
 @Composable
@@ -142,182 +129,6 @@ fun FotListRow(
     }
 }
 
-/** Intelligence / evidence card container with a title and optional trailing badge. */
-@Composable
-fun FotIntelligenceCard(
-    title: String,
-    modifier: Modifier = Modifier,
-    eyebrow: String? = null,
-    trailing: (@Composable () -> Unit)? = null,
-    content: @Composable () -> Unit,
-) {
-    FotCard(modifier = modifier) {
-        Column {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(modifier = Modifier.weight(1f)) {
-                    if (eyebrow != null) {
-                        Text(eyebrow.uppercase(), style = MaterialTheme.typography.labelSmall, color = FotTheme.tokens.colors.accent)
-                        Spacer(Modifier.height(2.dp))
-                    }
-                    Text(title, style = MaterialTheme.typography.titleMedium, color = FotTheme.tokens.colors.textPrimary)
-                }
-                if (trailing != null) trailing()
-            }
-            Spacer(Modifier.height(FotSpacing.sm))
-            content()
-        }
-    }
-}
-
-/** Evidence and invalidation panel: every item carries text, icon and tone. */
-@Composable
-fun FotEvidencePanel(
-    items: List<EvidenceItem>,
-    modifier: Modifier = Modifier,
-) {
-    val colors = FotTheme.tokens.colors
-    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(FotSpacing.xs)) {
-        items.forEach { item ->
-            val (tone, icon) = when (item.kind) {
-                EvidenceKind.SUPPORT -> FotTone.BULL to Icons.Filled.CheckCircle
-                EvidenceKind.CONTRADICT -> FotTone.DANGER to Icons.Filled.ReportProblem
-                EvidenceKind.MISSING -> FotTone.UNKNOWN to Icons.Filled.Help
-                EvidenceKind.INVALIDATION -> FotTone.WARNING to Icons.Filled.Block
-            }
-            val tint = tone.color()
-            Surface(
-                modifier = Modifier.fillMaxWidth().semantics(mergeDescendants = true) {},
-                color = colors.surfaceRaised,
-                shape = RoundedCornerShape(FotRadii.control),
-                border = BorderStroke(1.dp, colors.borderSubtle),
-            ) {
-                Row(modifier = Modifier.padding(FotSpacing.sm), verticalAlignment = Alignment.Top) {
-                    Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(16.dp).padding(top = 1.dp))
-                    Spacer(Modifier.width(FotSpacing.xs))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(item.label, style = MaterialTheme.typography.titleSmall, color = colors.textPrimary, modifier = Modifier.weight(1f))
-                            FotBadge(item.kind.label, tone, icon = null)
-                        }
-                        Spacer(Modifier.height(2.dp))
-                        Text(item.detail, style = MaterialTheme.typography.bodySmall, color = colors.textSecondary)
-                    }
-                }
-            }
-        }
-    }
-}
-
-/** Deterministic risk assessment panel. UNKNOWN never looks like PASS. */
-@Composable
-fun FotRiskPanel(
-    assessment: RiskAssessmentRecord,
-    modifier: Modifier = Modifier,
-    title: String = "Risk assessment",
-) {
-    val colors = FotTheme.tokens.colors
-    val borderTone = when (assessment.verdict) {
-        RiskVerdict.PASS -> colors.positive
-        RiskVerdict.WARNING -> colors.warning
-        RiskVerdict.BLOCKED -> colors.negative
-        RiskVerdict.UNKNOWN -> colors.unknown
-    }
-    FotCard(modifier = modifier.testTag("risk_panel"), borderColor = borderTone.copy(alpha = 0.45f)) {
-        Column {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(title, style = MaterialTheme.typography.titleMedium, color = colors.textPrimary, modifier = Modifier.weight(1f))
-                RiskVerdictBadge(assessment.verdict)
-            }
-            Spacer(Modifier.height(FotSpacing.sm))
-            assessment.reasons.forEach { reason ->
-                Row(modifier = Modifier.padding(bottom = 4.dp)) {
-                    Text("•", style = MaterialTheme.typography.bodySmall, color = borderTone)
-                    Spacer(Modifier.width(6.dp))
-                    Text(reason, style = MaterialTheme.typography.bodySmall, color = colors.textSecondary)
-                }
-            }
-            Spacer(Modifier.height(4.dp))
-            FotKeyValueRow("Policy version", assessment.policyVersion)
-            FotKeyValueRow("Evaluated", assessment.evaluatedLabel)
-            FotKeyValueRow(
-                label = "Freshness",
-                value = if (assessment.isFresh) "Fresh (fixture)" else "Stale / unknown",
-                valueColor = if (assessment.isFresh) colors.textPrimary else colors.warning,
-            )
-            if (assessment.usagePercent != null) {
-                FotKeyValueRow("Limit usage", "${assessment.usagePercent}% (fixture)")
-            }
-            if (assessment.verdict == RiskVerdict.UNKNOWN) {
-                Spacer(Modifier.height(FotSpacing.xs))
-                FotNoticeStrip("UNKNOWN is never PASS. Trading actions stay disabled.", FotTone.UNKNOWN, icon = Icons.Filled.Help)
-            }
-            if (!assessment.isFresh && assessment.verdict != RiskVerdict.UNKNOWN) {
-                Spacer(Modifier.height(FotSpacing.xs))
-                FotNoticeStrip("Cached assessment — a fresh risk check is required before any action.", FotTone.WARNING)
-            }
-        }
-    }
-}
-
-/**
- * Trade-plan preview. The review button is disabled in Phase 2 because the deterministic
- * Risk Engine (Gate 2) and virtual-order pipeline arrive in Phases 9-10. The reason is always shown.
- */
-@Composable
-fun FotTradePlanSummary(
-    plan: TradePlanDraft,
-    modifier: Modifier = Modifier,
-    onReview: (() -> Unit)? = null,
-    reviewEnabled: Boolean = false,
-    reviewDisabledReason: String? = null,
-) {
-    val colors = FotTheme.tokens.colors
-    val entryColor = colors.textPrimary
-    val canReview = reviewEnabled && plan.isValidated && plan.hasValidBracket && plan.dataFresh && onReview != null
-    val disabledReason = when {
-        canReview -> null
-        reviewDisabledReason != null -> reviewDisabledReason
-        !plan.isValidated -> "Review unavailable: deterministic Risk Gate 2 is not implemented (Phase 9)."
-        !plan.hasValidBracket -> "Review unavailable: stop loss / take profit levels are invalid."
-        !plan.dataFresh -> "Review unavailable: fresh data is required."
-        else -> "Review unavailable: no handler is connected."
-    }
-    FotCard(modifier = modifier.testTag("trade_plan")) {
-        Column {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Trade plan (draft fixture)", style = MaterialTheme.typography.titleMedium, color = colors.textPrimary, modifier = Modifier.weight(1f))
-                DirectionBadge(plan.side)
-            }
-            Spacer(Modifier.height(FotSpacing.xs))
-            FotKeyValueRow("Entry (limit)", FotFormat.price(plan.entry, plan.instrument.pricePrecision), valueColor = entryColor)
-            FotKeyValueRow("Stop loss", FotFormat.price(plan.stopLoss, plan.instrument.pricePrecision), valueColor = colors.negative)
-            FotKeyValueRow("Take profit 1", FotFormat.price(plan.takeProfit1, plan.instrument.pricePrecision), valueColor = colors.positive)
-            FotKeyValueRow("Take profit 2", FotFormat.price(plan.takeProfit2, plan.instrument.pricePrecision), valueColor = colors.positive)
-            FotKeyValueRow("Risk / reward", "${plan.riskReward}R (fixture)")
-            FotKeyValueRow("Risk per trade", "${plan.riskPercent}% (fixture)")
-            FotKeyValueRow("Indicative size", plan.positionSizeLabel, mono = false)
-            FotKeyValueRow("Estimated costs", plan.estimatedCostLabel, mono = false)
-            Spacer(Modifier.height(FotSpacing.xs))
-            VenueBadge(plan.venue)
-            Spacer(Modifier.height(FotSpacing.xs))
-            Text("Indicative preview only. Position sizing and costs are synthetic fixtures.", style = MaterialTheme.typography.bodySmall, color = colors.textSecondary)
-            if (disabledReason != null) {
-                Spacer(Modifier.height(FotSpacing.xs))
-                Text(disabledReason, style = MaterialTheme.typography.bodySmall, color = colors.warning, modifier = Modifier.testTag("review_disabled_reason"))
-            }
-            Spacer(Modifier.height(FotSpacing.sm))
-            FotButton(
-                text = "Review trade plan",
-                onClick = { if (canReview) onReview?.invoke() },
-                enabled = canReview,
-                modifier = Modifier.fillMaxWidth(),
-                leadingIcon = Icons.Filled.Info,
-                testTag = "review_trade_plan",
-            )
-        }
-    }
-}
-
 /** Virtual account summary with mandatory venue label. */
 @Composable
 fun FotAccountHeader(account: VirtualAccountSummary, modifier: Modifier = Modifier) {
@@ -399,28 +210,6 @@ fun FotPositionSummary(position: VirtualPositionSummary, modifier: Modifier = Mo
             FotKeyValueRow("Risk bracket", position.riskLabel, mono = false)
             Spacer(Modifier.height(FotSpacing.xs))
             VenueBadge(position.venue)
-        }
-    }
-}
-
-/** Small labelled state card used by mockup screens for "not configured" panels. */
-@Composable
-fun FotNotConfiguredCard(
-    title: String,
-    message: String,
-    modifier: Modifier = Modifier,
-    icon: ImageVector = Icons.Filled.Info,
-) {
-    val colors = FotTheme.tokens.colors
-    FotCard(modifier = modifier, borderColor = colors.unknown.copy(alpha = 0.35f)) {
-        Row(verticalAlignment = Alignment.Top) {
-            Icon(icon, contentDescription = null, tint = colors.unknown, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(FotSpacing.xs))
-            Column {
-                Text(title, style = MaterialTheme.typography.titleSmall, color = colors.textPrimary)
-                Spacer(Modifier.height(2.dp))
-                Text(message, style = MaterialTheme.typography.bodySmall, color = colors.textSecondary)
-            }
         }
     }
 }

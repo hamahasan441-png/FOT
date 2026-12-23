@@ -1,13 +1,6 @@
 {
   "version": 1,
   "files": {
-    "core/designsystem/src/main/java/com/fot/core/designsystem/chart/CandlePreview.kt": {
-      "sp": 0,
-      "dp": 11,
-      "color": 0,
-      "screenWidthDp": 0,
-      "systemFont": 0
-    },
     "core/designsystem/src/main/java/com/fot/core/designsystem/components/Badges.kt": {
       "sp": 0,
       "dp": 7,
@@ -17,7 +10,7 @@
     },
     "core/designsystem/src/main/java/com/fot/core/designsystem/components/DataDisplay.kt": {
       "sp": 0,
-      "dp": 21,
+      "dp": 13,
       "color": 0,
       "screenWidthDp": 0,
       "systemFont": 0
@@ -45,7 +38,7 @@
     },
     "core/designsystem/src/main/java/com/fot/core/designsystem/components/Selectors.kt": {
       "sp": 0,
-      "dp": 27,
+      "dp": 16,
       "color": 0,
       "screenWidthDp": 0,
       "systemFont": 0
@@ -144,20 +137,6 @@
     "feature/autonomous/src/main/java/com/fot/feature/autonomous/V4QuantScreens.kt": {
       "sp": 0,
       "dp": 13,
-      "color": 0,
-      "screenWidthDp": 0,
-      "systemFont": 0
-    },
-    "feature/workspace/src/main/java/com/fot/feature/workspace/ChartScreen.kt": {
-      "sp": 0,
-      "dp": 7,
-      "color": 0,
-      "screenWidthDp": 0,
-      "systemFont": 0
-    },
-    "feature/workspace/src/main/java/com/fot/feature/workspace/WorkspaceScreen.kt": {
-      "sp": 0,
-      "dp": 23,
       "color": 0,
       "screenWidthDp": 0,
       "systemFont": 0

@@ -10,10 +10,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertContentDescriptionContains
-import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
-import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -25,7 +23,6 @@ import com.fot.core.fixtures.SyntheticFixtures
 import com.fot.core.model.FotDataState
 import com.fot.core.model.Timeframe
 import com.fot.feature.settings.PreferencesSections
-import com.fot.feature.workspace.WorkspaceScreen
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -84,24 +81,6 @@ class AccessibilityAndStatesTest {
         rule.waitForIdle()
         rule.onNodeWithTag("state_offline").assertDoesNotExist()
         rule.onNodeWithText("Content").assertExists()
-    }
-
-    @Test
-    fun workspaceSmokeTestShowsSyntheticChartAndNonExecutablePlanTab() {
-        rule.setContent { FotTheme { WorkspaceScreen() } }
-        rule.waitForIdle()
-        rule.onNodeWithText("Trading Workspace").assertExists()
-        rule.onNodeWithTag("workspace_chart_area").assertExists()
-        assertTrue(
-            "Workspace must carry visible DEMO/synthetic labelling",
-            rule.onAllNodesWithText("DEMO", substring = true).fetchSemanticsNodes().isNotEmpty(),
-        )
-
-        rule.onNodeWithTag("workspace_tab_1").performClick()
-        rule.waitForIdle()
-        rule.onNodeWithTag("trade_plan").assertExists()
-        rule.onNodeWithTag("review_trade_plan").assertIsNotEnabled()
-        rule.onNodeWithTag("review_disabled_reason").assertExists()
     }
 
     @Test

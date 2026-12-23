@@ -36,9 +36,10 @@ The pages in `feature:dashboard`, `feature:virtual`, `feature:intelligence`, `fe
 any more. The owner agreed on 23 December 2026 to delete them. `feature:settings` keeps the preferences of the
 Settings panel. The old addresses still open the screen of today.
 
-`WorkspaceScreen` and `ChartScreen` in `feature:workspace` are older pages of the same kind. No address opens
-them, but they were not part of that decision, so they are still there. The same holds for components and
-example data in `core:designsystem` and `core:fixtures` that only the deleted pages used.
+Later that day the owner agreed to delete `WorkspaceScreen` and `ChartScreen` in `feature:workspace` too. They
+went together with the components, example data and chart types that only these two pages used, their smoke
+test, and `Boards.kt`, a page of examples for the old screenshots that no test opened. A few unused example
+components of the earlier pages are still in `core:designsystem`.
 
 ## Tests
 

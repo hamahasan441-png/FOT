@@ -84,58 +84,12 @@ data class SignalSummary(
 )
 
 @Serializable
-data class RiskAssessmentRecord(
-    val verdict: RiskVerdict,
-    val policyVersion: String,
-    val reasons: List<String>,
-    val evaluatedLabel: String,
-    val isFresh: Boolean,
-    val usagePercent: Int? = null,
-)
-
-@Serializable
-data class TradePlanDraft(
-    val signalId: String,
-    val instrument: Instrument,
-    val side: Direction,
-    val entry: Double,
-    val stopLoss: Double,
-    val takeProfit1: Double,
-    val takeProfit2: Double,
-    val riskReward: Double,
-    val riskPercent: Double,
-    val positionSizeLabel: String,
-    val estimatedCostLabel: String,
-    val isValidated: Boolean,
-    val venue: Venue,
-    val dataFresh: Boolean,
-    val isSynthetic: Boolean = true,
-) {
-    /** Bracket sanity check only. This is not a risk approval. */
-    val hasValidBracket: Boolean
-        get() = entry > 0 && stopLoss > 0 && takeProfit1 > 0 && when (side) {
-            Direction.LONG -> stopLoss < entry && takeProfit1 > entry
-            Direction.SHORT -> stopLoss > entry && takeProfit1 < entry
-            Direction.NEUTRAL -> false
-        }
-}
-
-@Serializable
 data class Hypothesis(
     val title: String,
     val scenario: String,
     val probabilityLabel: String,
     val isCalibrated: Boolean = false,
     val noTrade: Boolean = false,
-)
-
-@Serializable
-data class AgentRun(
-    val role: String,
-    val tier: String,
-    val status: String,
-    val latencyLabel: String,
-    val provenance: String,
 )
 
 @Serializable
