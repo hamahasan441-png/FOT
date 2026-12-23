@@ -58,7 +58,7 @@ data class DrawingObject(
     val updatedAtEpochMs: Long = 0L,
     /** V5 C03: optional link to a Run Card, experiment, hypothesis or ledger claim (schema 2; absent in schema 1). */
     val evidenceRef: EvidenceRef? = null,
-    /** The only instrument that shows it. Empty for drawings that belong to the pane, whatever it shows. */
+    /** The only instrument that shows it. Empty for drawings of earlier versions of the app, which every instrument shows. */
     val symbol: String = "",
 ) {
     companion object {
@@ -147,6 +147,7 @@ class DrawingEditor(
         label: String = "",
         style: DrawingStyle = DrawingStyle(),
         groupKey: String = "shared",
+        symbol: String = "",
     ): DrawingObject? {
         val now = clock()
         val obj = DrawingObject(
@@ -158,6 +159,7 @@ class DrawingEditor(
             groupKey = groupKey,
             createdAtEpochMs = now,
             updatedAtEpochMs = now,
+            symbol = symbol,
         )
         if (DrawingValidator.validate(obj).isNotEmpty()) return null
         if (state.objects.any { it.id == obj.id }) return null
