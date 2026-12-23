@@ -66,6 +66,7 @@ import com.fot.core.charts.layout.LabelBox
 import com.fot.core.charts.layout.LabelCandidate
 import com.fot.core.charts.layout.LabelKind
 import com.fot.core.charts.layout.LabelLayout
+import com.fot.core.charts.layout.SubPaneScale
 import com.fot.core.charts.layout.PriceAxis
 import com.fot.core.charts.layout.PriceAxisTicks
 import com.fot.core.charts.layout.TimeAxis
@@ -836,46 +837,32 @@ fun FotChartPane(
                             drawRect(colors.raised.copy(alpha = 0.35f), Offset(subPlot.left, subPlot.top), Size(subPlot.width, subPlot.height))
                             drawRect(colors.borderSubtle, Offset(subPlot.left, subPlot.top), Size(subPlot.width, subPlot.height), style = Stroke(1f))
                             val outputs = comp.result.outputs.filter { it.pane == IndicatorPane.SEPARATE_PANE }.ifEmpty { comp.result.outputs }
+                            val shared = SubPaneScale.of(outputs.filterNot { it.ownScale }.map { it.values }, visibleIndices)
+                            if (shared != null && shared.low < 0 && shared.high > 0) {
+                                val zero = shared.y(0.0, subPlot.top, subPlot.height)
+                                drawLine(colors.textMuted.copy(alpha = 0.4f), Offset(subPlot.left, zero), Offset(subPlot.right, zero), strokeWidth = 1f)
+                            }
+                            var labelX = subPlot.left + 4f * density
                             outputs.forEachIndexed { outIdx, output ->
-                                val segment = visibleIndices.mapNotNull { absolute ->
-                                    output.values.getOrNull(absolute)?.let { value -> absolute to value }
-                                }
-                                if (segment.isEmpty()) return@forEachIndexed
-                                var lo = segment.minOf { it.second }
-                                var hi = segment.maxOf { it.second }
-                                if (hi <= lo) { hi += 1.0; lo -= 1.0 }
-                                val pad = (hi - lo) * 0.12
-                                lo -= pad; hi += pad
+                                val lastValue = visibleIndices.reversed().firstNotNullOfOrNull { output.values.getOrNull(it) } ?: return@forEachIndexed
+                                val scale = (if (output.ownScale) SubPaneScale.of(listOf(output.values), visibleIndices) else shared) ?: return@forEachIndexed
                                 val color = if (outIdx == 0) colors.colorForToken(comp.config.colorToken) else paletteColor(colors, outIdx)
                                 val path = Path()
                                 var started = false
+                                for (absolute in visibleIndices) {
+                                    val value = output.values.getOrNull(absolute)
+                                    if (value == null) { started = false; continue }
+                                    val x = subPlot.left + ((absolute - geometry.firstIndex) + 0.5f) * geometry.barWidth
+                                    val y = scale.y(value, subPlot.top, subPlot.height)
+                                    if (started) path.lineTo(x, y) else { path.moveTo(x, y); started = true }
+                                }
                                 clipRect(subPlot.left, subPlot.top, subPlot.right, subPlot.bottom) {
-                                    output.values.forEachIndexed { absolute, value ->
-                                        if (absolute !in visibleIndices || value == null) {
-                                            started = false
-                                            return@forEachIndexed
-                                        }
-                                        val x = subPlot.left + ((absolute - geometry.firstIndex) + 0.5f) * geometry.barWidth
-                                        val y = subPlot.bottom - ((value - lo) / (hi - lo)).toFloat() * subPlot.height
-                                        if (!started) { path.moveTo(x, y); started = true } else { path.lineTo(x, y) }
-                                    }
-                                    if (subPlot.top <= 0f && subPlot.bottom >= 0f) {
-                                        // no-op; zero line drawn when 0 is inside the normalized band
-                                    }
-                                    val zeroY = (subPlot.bottom - ((0.0 - lo) / (hi - lo)).toFloat() * subPlot.height)
-                                    if (zeroY in subPlot.top..subPlot.bottom) {
-                                        drawLine(colors.textMuted.copy(alpha = 0.4f), Offset(subPlot.left, zeroY), Offset(subPlot.right, zeroY), strokeWidth = 1f)
-                                    }
                                     drawPath(path, color, style = Stroke(width = comp.config.lineWidth * density, cap = StrokeCap.Round))
                                 }
-                                val lastValue = segment.last().second
-                                drawLabel(
-                                    "${comp.result.name} ${output.label.take(12)} ${fixed(lastValue, 2)}",
-                                    subPlot.left + 4f * density,
-                                    subPlot.top + 11f * density,
-                                    color,
-                                    CHART_TEXT_SP * density * textScale,
-                                )
+                                val textPx = CHART_TEXT_SP * density * textScale
+                                val label = (if (outIdx == 0) "${comp.result.name.take(SUB_PANE_NAME)} " else "") + (if (outputs.size == 1) "" else "${output.label.take(12)} ") + fixed(lastValue, 2) + if (output.ownScale) " (own scale)" else ""
+                                drawLabel(label, labelX, subPlot.top + 11f * density, color, textPx)
+                                labelX += ChartText.width(label, color.toArgb(), textPx) + 8f * density
                             }
                         }
                     }
@@ -1041,6 +1028,9 @@ private fun DrawScope.drawLabel(text: String, x: Float, y: Float, color: Color, 
     val maxY = (size.height - 2f).coerceAtLeast(8f)
     ChartText.draw(drawContext.canvas.nativeCanvas, text, clampedX, y.coerceIn(8f, maxY), argb, textPx)
 }
+
+/** Letters of the name of an indicator in front of its values. A formula can be very long. */
+private const val SUB_PANE_NAME = 28
 
 /** Wheel / trackpad zoom factor per scroll notch (C01 desktop input). */
 internal const val WHEEL_ZOOM = 1.15

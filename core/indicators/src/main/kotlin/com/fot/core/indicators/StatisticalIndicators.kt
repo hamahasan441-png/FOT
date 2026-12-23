@@ -346,8 +346,8 @@ internal object ReturnDistributionIndicator : ParamIndicator() {
         outputs = listOf(
             outSpec("mean_return", "Mean return", IndicatorPane.SEPARATE_PANE),
             outSpec("stddev_return", "Return std. dev.", IndicatorPane.SEPARATE_PANE),
-            outSpec("skew", "Skewness", IndicatorPane.SEPARATE_PANE),
-            outSpec("excess_kurtosis", "Excess kurtosis", IndicatorPane.SEPARATE_PANE),
+            outSpec("skew", "Skewness", IndicatorPane.SEPARATE_PANE, ownScale = true),
+            outSpec("excess_kurtosis", "Excess kurtosis", IndicatorPane.SEPARATE_PANE, ownScale = true),
         ),
         pane = IndicatorPane.SEPARATE_PANE, warmUpBars = 20,
         missingDataBehavior = "Null until 'period' returns are available; zero dispersion yields skew/kurtosis 0.",
@@ -438,7 +438,7 @@ internal object RegimeStatisticsIndicator : ParamIndicator() {
         outputs = listOf(
             outSpec("annualized_mean_return", "Annualised mean return %", IndicatorPane.SEPARATE_PANE),
             outSpec("annualized_volatility", "Annualised volatility %", IndicatorPane.SEPARATE_PANE),
-            outSpec("regime", "Regime (-1/0/+1)", IndicatorPane.SEPARATE_PANE),
+            outSpec("regime", "Regime (-1/0/+1)", IndicatorPane.SEPARATE_PANE, ownScale = true),
         ),
         pane = IndicatorPane.SEPARATE_PANE, warmUpBars = 60,
         missingDataBehavior = "Null until 'period' log returns are available; expanding causal volatility history is used for regime.",

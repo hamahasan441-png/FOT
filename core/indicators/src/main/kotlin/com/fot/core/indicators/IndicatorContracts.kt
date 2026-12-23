@@ -25,6 +25,8 @@ data class IndicatorOutputSpec(
     val key: String,
     val label: String,
     val pane: IndicatorPane = IndicatorPane.OVERLAY,
+    /** The values have another unit than the other lines of the pane, so they cannot share a scale. */
+    val ownScale: Boolean = false,
 )
 
 /**
@@ -58,6 +60,7 @@ data class IndicatorOutput(
     val label: String,
     val pane: IndicatorPane,
     val values: List<Double?>,
+    val ownScale: Boolean = false,
 )
 
 data class VolumeProfileBin(val priceLow: Double, val priceHigh: Double, val volume: Double)
@@ -124,8 +127,8 @@ internal fun IndicatorMetadata.defaults(): Map<String, Double> =
 internal fun p(key: String, label: String, default: Double, min: Double, max: Double, step: Double = 1.0, integerOnly: Boolean = true): IndicatorParam =
     IndicatorParam(key, label, default, min, max, step, integerOnly)
 
-internal fun outSpec(key: String, label: String, pane: IndicatorPane = IndicatorPane.OVERLAY): IndicatorOutputSpec =
-    IndicatorOutputSpec(key, label, pane)
+internal fun outSpec(key: String, label: String, pane: IndicatorPane = IndicatorPane.OVERLAY, ownScale: Boolean = false): IndicatorOutputSpec =
+    IndicatorOutputSpec(key, label, pane, ownScale)
 
 internal fun spec(meta: IndicatorMetadata, key: String): IndicatorOutputSpec =
     meta.outputs.first { it.key == key }
@@ -153,7 +156,7 @@ internal fun rawResult(
 ): IndicatorResult {
     val outputs = series.map { (key, values) ->
         val s = spec(meta, key)
-        IndicatorOutput(key, s.label, s.pane, values.padTo(candlesSize).toNullable())
+        IndicatorOutput(key, s.label, s.pane, values.padTo(candlesSize).toNullable(), s.ownScale)
     }
     return IndicatorResult(meta.id, meta.name, meta.calculationVersion, params, outputs, profile, warnings)
 }
