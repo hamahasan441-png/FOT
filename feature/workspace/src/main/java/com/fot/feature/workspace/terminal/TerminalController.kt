@@ -784,6 +784,21 @@ class TerminalController(
         viewportRevision++
     }
 
+    /** Moves and zooms the active pane so that the bars from [fromMs] to [toMs] fill the middle of it. False when the chart has none of them. */
+    fun showPeriod(fromMs: Long, toMs: Long): Boolean {
+        val index = state.activePaneIndex
+        val pane = state.activePane()
+        val bars = candlesFor(index, pane)
+        if (bars.isEmpty() || toMs < fromMs || toMs < bars.first().openTimeEpochMs || fromMs >= bars.last().openTimeEpochMs + barMs(pane)) return false
+        val (first, last) = barAt(bars, fromMs) to barAt(bars, toMs)
+        val count = ((last - first + 1) * 3L / 2).coerceIn(ChartInteraction.MIN_VISIBLE_BARS * 2L, ChartInteraction.MAX_VISIBLE_BARS.toLong()).toInt()
+        val key = viewportKey(index, pane, bars.size)
+        viewports[key] = com.fot.core.charts.ChartViewport((first + last + 1 - count) / 2, count).clamp(bars.size)
+        viewportTotals[key] = bars.size
+        viewportRevision++
+        return true
+    }
+
     private fun barAt(bars: List<com.fot.core.model.Candle>, timeMs: Long): Int =
         bars.binarySearchBy(timeMs) { it.openTimeEpochMs }.let { if (it >= 0) it else (-it - 2).coerceAtLeast(0) }
 

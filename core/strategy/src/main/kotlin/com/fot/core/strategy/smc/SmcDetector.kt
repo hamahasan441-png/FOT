@@ -416,6 +416,40 @@ object SmcDetector {
         return out
     }
 
+    /** The first return and the first close through a zone in the [MAX_EVENT_AGE_BARS] bars after bar [at], and what that makes of it. */
+    private fun fate(candles: List<Candle>, zone: PriceZone, bullish: Boolean, at: Int): Triple<Int?, Int?, ConfirmationStatus> {
+        var touchIndex: Int? = null
+        for (j in at + 1..min(candles.lastIndex, at + MAX_EVENT_AGE_BARS)) {
+            val bar = candles[j]
+            if (if (bullish) bar.close < zone.low else bar.close > zone.high) return Triple(touchIndex, j, ConfirmationStatus.INVALIDATED)
+            if (touchIndex == null && if (bullish) bar.low <= zone.high else bar.high >= zone.low) touchIndex = j
+        }
+        return Triple(touchIndex, null, if (touchIndex == null) ConfirmationStatus.PROVISIONAL else ConfirmationStatus.CONFIRMED)
+    }
+
+    /** The last opposite candle within the 10 bars before a displacement. */
+    private fun blockOf(candles: List<Candle>, d: DisplacementBar): Int? = (d.index - 1 downTo max(0, d.index - 10)).firstOrNull { j ->
+        if (d.direction == Direction.LONG) candles[j].close < candles[j].open else candles[j].close > candles[j].open
+    }
+
+    /** The gap whose third bar is [i], and whether it is bullish. */
+    private fun gapAt(candles: List<Candle>, i: Int): Pair<PriceZone, Boolean>? {
+        val a = candles[i - 2]
+        val c = candles[i]
+        return if (c.low > a.high) PriceZone(a.high, c.low) to true else if (c.high < a.low) PriceZone(c.high, a.low) to false else null
+    }
+
+    /**
+     * The first return to every gap and order block of the whole history, by the rules SMC-R07 and SMC-R09. The price
+     * may close through the zone later, so an entry says nothing about how the return ended.
+     */
+    fun findZoneReturns(candles: List<Candle>): List<ZoneReturn> {
+        val blocks = findDisplacements(candles).mapNotNull { d -> blockOf(candles, d)?.let { Triple(it, d.index, d.direction == Direction.LONG) } }.distinctBy { it.first to it.third }
+            .map { (block, made, bullish) -> ZoneReturn(SmcKind.ORDER_BLOCK, bullish, block, made, 0, PriceZone(candles[block].low, candles[block].high)) }
+        val gaps = (2..candles.lastIndex).mapNotNull { i -> gapAt(candles, i)?.let { (zone, bullish) -> ZoneReturn(SmcKind.FAIR_VALUE_GAP, bullish, i - 2, i, 0, zone) } }
+        return (blocks + gaps).mapNotNull { z -> fate(candles, z.zone, z.bullish, z.madeIndex).first?.let { z.copy(touchIndex = it) } }
+    }
+
     private fun detectOrderBlocksAndDerivatives(
         candles: List<Candle>,
         displacements: List<DisplacementBar>,
@@ -426,56 +460,12 @@ object SmcDetector {
         for (d in displacements.takeLast(40)) {
             val i = d.index
             val bullish = d.direction == Direction.LONG
-            val lookbackStart = max(0, i - 10)
-            var blockIndex = -1
-            if (bullish) {
-                for (j in i - 1 downTo lookbackStart) {
-                    if (candles[j].close < candles[j].open) {
-                        blockIndex = j
-                        break
-                    }
-                }
-            } else {
-                for (j in i - 1 downTo lookbackStart) {
-                    if (candles[j].close > candles[j].open) {
-                        blockIndex = j
-                        break
-                    }
-                }
-            }
-            if (blockIndex < 0) continue
+            val blockIndex = blockOf(candles, d) ?: continue
             val key = "${if (bullish) "BULL" else "BEAR"}-$blockIndex"
             if (!usedBlocks.add(key)) continue
             val block = candles[blockIndex]
             val zone = PriceZone(block.low, block.high)
-            var status = ConfirmationStatus.PROVISIONAL
-            var touchIndex: Int? = null
-            var invalidationIndex: Int? = null
-            val scanEnd = min(lastIndex, i + MAX_EVENT_AGE_BARS)
-            for (j in i + 1..scanEnd) {
-                val bar = candles[j]
-                if (bullish) {
-                    if (bar.close < zone.low) {
-                        status = ConfirmationStatus.INVALIDATED
-                        invalidationIndex = j
-                        break
-                    }
-                    if (bar.low <= zone.high && touchIndex == null) {
-                        touchIndex = j
-                        status = ConfirmationStatus.CONFIRMED
-                    }
-                } else {
-                    if (bar.close > zone.high) {
-                        status = ConfirmationStatus.INVALIDATED
-                        invalidationIndex = j
-                        break
-                    }
-                    if (bar.high >= zone.low && touchIndex == null) {
-                        touchIndex = j
-                        status = ConfirmationStatus.CONFIRMED
-                    }
-                }
-            }
+            val (touchIndex, invalidationIndex, status) = fate(candles, zone, bullish, i)
             out.add(
                 makeEvidence(
                     kind = SmcKind.ORDER_BLOCK,
@@ -561,40 +551,8 @@ object SmcDetector {
         val lastIndex = candles.lastIndex
         val fvgs = ArrayList<FvgEvent>()
         for (i in 2..lastIndex) {
-            val a = candles[i - 2]
-            val c = candles[i]
-            val bullish = c.low > a.high
-            val bearish = c.high < a.low
-            if (!bullish && !bearish) continue
-            val zone = if (bullish) PriceZone(a.high, c.low) else PriceZone(c.high, a.low)
-            var status = ConfirmationStatus.PROVISIONAL
-            var touchIndex: Int? = null
-            var invalidationIndex: Int? = null
-            val scanEnd = min(lastIndex, i + MAX_EVENT_AGE_BARS)
-            for (j in i + 1..scanEnd) {
-                val bar = candles[j]
-                if (bullish) {
-                    if (bar.close < zone.low) {
-                        status = ConfirmationStatus.INVALIDATED
-                        invalidationIndex = j
-                        break
-                    }
-                    if (bar.low <= zone.high && touchIndex == null) {
-                        touchIndex = j
-                        status = ConfirmationStatus.CONFIRMED
-                    }
-                } else {
-                    if (bar.close > zone.high) {
-                        status = ConfirmationStatus.INVALIDATED
-                        invalidationIndex = j
-                        break
-                    }
-                    if (bar.high >= zone.low && touchIndex == null) {
-                        touchIndex = j
-                        status = ConfirmationStatus.CONFIRMED
-                    }
-                }
-            }
+            val (zone, bullish) = gapAt(candles, i) ?: continue
+            val (touchIndex, invalidationIndex, status) = fate(candles, zone, bullish, i)
             fvgs.add(FvgEvent(i, zone, bullish, status, touchIndex, invalidationIndex))
         }
         val bullishFvgs = fvgs.filter { it.bullish }.takeLast(20)

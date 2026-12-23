@@ -27,7 +27,7 @@ class ChartDrawingsTest {
         val names = DrawingTool.entries.map { it.name }.toSet()
         assertEquals(
             setOf(
-                "HORIZONTAL_LINE", "VERTICAL_LINE", "TRENDLINE", "EXTENDED_LINE", "RAY", "PARALLEL_CHANNEL",
+                "HORIZONTAL_LINE", "VERTICAL_LINE", "TRENDLINE", "EXTENDED_LINE", "RAY", "PATH", "PARALLEL_CHANNEL",
                 "RECTANGLE", "PRICE_ZONE", "FIBONACCI_RETRACEMENT", "FIBONACCI_EXTENSION", "FIBONACCI_FAN",
                 "TEXT_ANNOTATION", "LONG_POSITION", "SHORT_POSITION", "MEASUREMENT",
             ),
@@ -150,6 +150,13 @@ class ChartDrawingsTest {
         val rectHit = DrawingHitTester.hitTest(ed.state.objects.filter { it.id == rect.id }, mapper, (pA.first + pB.first) / 2f, (pA.second + pB.second) / 2f, plot = plot)
         assertTrue(rectHit is DrawingHit.Body)
         assertNull(DrawingHitTester.hitTest(ed.state.objects, mapper, 5f, 5f, tolerancePx = 2f, plot = plot))
+        // A path is hit on each of its lines, but not between two corners that no line joins.
+        val corners = listOf(22 to 101.0, 30 to 112.0, 38 to 103.0, 46 to 110.0).map { (bar, price) -> DrawingAnchor(series[bar].openTimeEpochMs, price) }
+        val path = ed.add(DrawingTool.PATH, corners)!!
+        fun between(i: Int, j: Int) = Pair((mapper.xForAnchor(corners[i].timeMs) + mapper.xForAnchor(corners[j].timeMs)) / 2, (mapper.yForPrice(corners[i].price) + mapper.yForPrice(corners[j].price)) / 2)
+        for (i in 0..2) between(i, i + 1).let { (x, y) -> assertTrue(DrawingHitTester.hitTest(listOf(path), mapper, x, y, plot = plot) is DrawingHit.Body) }
+        between(0, 3).let { (x, y) -> assertNull(DrawingHitTester.hitTest(listOf(path), mapper, x, y, plot = plot)) }
+        assertNull("eight corners are the limit", ed.add(DrawingTool.PATH, List(9) { DrawingAnchor(it * 3_600_000L, 100.0 + it) }))
         // Hidden drawings are not hit.
         ed.toggleHidden(trend.id)
         val hiddenHit = DrawingHitTester.hitTest(ed.state.objects.filter { it.id == trend.id }, mapper, pB.first, pB.second, plot = plot)

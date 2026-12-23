@@ -137,6 +137,7 @@ internal fun QxAnalysisPreviewPanel(controller: AutonomousController, onFactorTe
         FactorMarketPanel(selection?.datasetId, onFactorTest, controller::compareFactors)
         FormulaPanel(controller.formulas, selection?.datasetId, onFactorTest) { formula -> selection?.let { controller.showFormulaOnChart(it.datasetId, formula); onOpenChart() } }
         LevelStudyPanel(selection?.datasetId, onFactorTest, controller::studyLevels)
+        PatternPanel(controller.patterns, selection?.datasetId) { series, event -> controller.showPatternOnChart(series, event); onOpenChart() }
         snapshot?.let { study ->
             val audited = study.review
             val result = audited.report

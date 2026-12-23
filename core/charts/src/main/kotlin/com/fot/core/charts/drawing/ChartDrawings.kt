@@ -12,12 +12,14 @@ import kotlin.math.max
 import kotlin.math.min
 
 @Serializable
-enum class DrawingTool(val label: String, val requiredAnchors: Int, val category: String, val shortcutHint: String) {
+enum class DrawingTool(val label: String, val requiredAnchors: Int, val category: String, val shortcutHint: String, /** A tool can take more corners than it needs. */ val maxAnchors: Int = requiredAnchors) {
     HORIZONTAL_LINE("Horizontal line", 1, "Lines", "H"),
     VERTICAL_LINE("Vertical line", 1, "Lines", "V"),
     TRENDLINE("Trendline", 2, "Lines", "T"),
     EXTENDED_LINE("Extended line", 2, "Lines", "E"),
     RAY("Ray", 2, "Lines", "R"),
+    /** Lines from corner to corner, as for a triangle or for head and shoulders. */
+    PATH("Path", 2, "Lines", "", maxAnchors = DrawingValidator.MAX_ANCHORS),
     PARALLEL_CHANNEL("Parallel channel", 3, "Channels", ""),
     RECTANGLE("Rectangle", 2, "Zones", ""),
     PRICE_ZONE("Price zone", 2, "Zones", ""),
@@ -377,7 +379,7 @@ object DrawingHitTester {
                 }
             }
             DrawingTool.EXTENDED_LINE, DrawingTool.RAY, DrawingTool.MEASUREMENT -> distToSegment(pts[0], pts[1], x, y, extend = obj.tool != DrawingTool.MEASUREMENT) <= tol
-            DrawingTool.TRENDLINE -> distToSegment(pts[0], pts[1], x, y, extend = false) <= tol
+            DrawingTool.TRENDLINE, DrawingTool.PATH -> pts.zipWithNext().any { (a, b) -> distToSegment(a, b, x, y) <= tol }
         }
     }
 

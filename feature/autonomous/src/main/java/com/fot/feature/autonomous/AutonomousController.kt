@@ -618,6 +618,7 @@ class AutonomousController(
             com.fot.core.p23.qx.mission.SeenData(catalog, p23Facade.memoryStore, plans, missionStore)::until, p23Facade.memoryStore, nowMs)
     }
     val models: LevelModelVersions by lazy { LevelModelVersions(this, levelModels) }
+    val patterns: PatternResearch by lazy { PatternResearch(this) { datasetCatalog?.let { com.fot.core.p23.qx.QxPatternResearch(it, qxTrials, ::qxDevelopmentLimit) } } }
     val formulas: FormulaResearch by lazy { FormulaResearch(this) { datasetCatalog?.let { com.fot.core.p23.qx.QxFormulaDiscovery(it, qxTrials, ::qxDevelopmentLimit) } } }
 
     /** What the level model in use says about [series], whose bars must be closed. */
@@ -631,6 +632,7 @@ class AutonomousController(
         rules.working != null -> "A rule is being tested."
         models.working != null -> "A level model is being tested."
         formulas.working != null -> "A formula search is running."
+        patterns.working != null -> "Patterns are being tested."
         else -> null
     }
 
@@ -790,6 +792,20 @@ class AutonomousController(
     /** Shows a dataset with [formula] as a line under it. Reads the file on another thread. */
     fun showFormulaOnChart(datasetId: String, formula: String) {
         worker.execute { loadChartDataset(datasetId, open = true) { terminal.addFormula(formula)?.let { message = it } } }
+    }
+
+    /** Shows the corners of a pattern on its dataset. Reads the file on another thread. */
+    fun showPatternOnChart(series: MarketSeries, event: com.fot.core.p23.quant.pattern.PatternEvent) {
+        val datasetId = series.datasetId ?: return
+        val step = series.timeframe.minutes * 60_000L
+        val drawing = com.fot.core.p23.qx.QxPatternResearch.drawing(series, event, nowMs())
+        worker.execute {
+            loadChartDataset(datasetId, open = true, untilMs = chartPartEnd(datasetId, drawing.anchors.last().timeMs)) {
+                val pane = terminal.state.activePaneIndex
+                if (terminal.drawingObjects(pane).none { it.id == drawing.id } && !terminal.addDrawing(pane, drawing)) message = "The chart did not take the drawing."
+                terminal.showPeriod(drawing.anchors.first().timeMs, series.candles[event.knownAt].openTimeEpochMs + com.fot.core.p23.quant.factor.TimingStudy.HORIZON * step)
+            }
+        }
     }
 
     /** Puts one test window of a research run on the chart, on another thread. */

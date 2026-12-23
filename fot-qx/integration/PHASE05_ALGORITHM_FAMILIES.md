@@ -96,6 +96,54 @@ The check showed two faults in the marks of the order-flow engine, which are rep
 - The limit for a high volume came from the whole window. A later bar could therefore remove an earlier mark or
   add one. Each bar is now compared only with the bars before it.
 
+## Do patterns with a name tell the next move?
+
+Books name many chart patterns and say what comes after them. FOT finds 22 of them: double top and bottom, head
+and shoulders, triangle, wedge, rectangle, broadening, flag; Gartley, bat, butterfly, crab and equal legs; structure
+break, change of character, sweep, return to a price gap and to an order block; engulfing, pin bar, morning and
+evening star, three bars, inside bar. A pattern counts at the close that completed it, never at its corner, and its mirror image is
+found by the same rule. Other books draw the limits elsewhere, and other limits can give other results.
+
+- The price is right when it goes two average ranges the way of the pattern before it goes two against it, from
+  the next open. A fair price gives 50 %. The usual share of the same bars is taken off, so a trend helps no pattern.
+- The first 60 % of the history says in which direction a pattern worked, the later part tests that. The chance
+  comes from shifted copies, corrected for all patterns that came often enough (30 and 20 cases).
+- Markets together are tested on one time axis. All of them are shifted by the same time, so prices that move
+  together count as one witness. On random prices 22 of 800 studies found something by mistake.
+- Real prices, about 10,000 bars of each market, patterns of about 16, 24 and 48 bars, 0.1 % fee and 0.02 % slippage:
+
+| Later part, points against the usual share (cases) | 1H to Dec 2026, 5 markets | 1H to Oct 2025, same 5 | 4H to Dec 2026, same 5 | 4H to May 2022, 5 markets | 4H to Dec 2026, 8 others |
+|---|---|---|---|---|---|
+| Triangle, 24 bars | -2.0 (719) | +2.6 (664) | +0.4 (652) | -1.1 (801) | -2.4 (1,021) |
+| Head and shoulders, 24 bars | +14.1 (60) | -2.3 (64) | -3.9 (73) | -2.2 (58) | +0.8 (110) |
+| Flag, 24 bars | +2.5 (189) | -1.7 (217) | +6.9 (202) | -4.5 (214) | +1.8 (244) |
+| Broadening, 24 bars | +2.5 (300) | +1.9 (297) | +6.6 (288) | +3.0 (299) | -0.2 (454) |
+| Equal legs, 16 bars | -6.6 (447) | +1.8 (444) | +0.3 (440) | -3.0 (473) | +0.3 (720) |
+| Structure break | +2.9 (2,024) | -1.7 (2,065) | -0.3 (2,020) | -0.1 (2,025) | -0.3 (3,159) |
+| Sweep | -1.8 (1,982) | +0.4 (1,938) | -0.8 (1,884) | -1.1 (1,830) | +0.2 (3,025) |
+| Return to a gap | +1.4 (2,625) | -0.3 (2,584) | +0.7 (2,623) | -0.5 (2,423) | -1.2 (4,282) |
+| Return to an order block | -4.4 (689) | -0.7 (578) | -2.7 (738) | -2.7 (552) | -1.4 (991) |
+| Engulfing | +0.3 (700) | +2.0 (729) | +0.8 (693) | -1.0 (576) | +0.2 (1,083) |
+| Pin bar | +0.6 (411) | -4.9 (410) | -7.2 (376) | -6.2 (424) | -1.8 (615) |
+| Three bars | -3.2 (190) | +0.8 (253) | +7.6 (232) | +2.7 (203) | +4.8 (391) |
+
+**With all markets together none of 203 tests held.** The markets were BTC, ETH, XRP, SOL and PAXG; before June 2022
+BTC, ETH, XRP, BNB and LTC; and BNB, LTC, ADA, DOGE, LINK, TRX, AVAX and DOT, all against USDT. In the 84 tests with 300 or
+more later cases the difference was at most 8 points. The costs need 6 to 9 points on 1H and 2 to 4 on 4H.
+
+In single markets 5 of 676 tests held, in 84 studies that may each be wrong once in 20. Three of the five could be read
+in other years, and none held there: the change of character of BTC on 4H had -6.5 points until 2022 and -0.2 after it.
+
+The columns two, four and five were read after the first and third. Seven patterns that had come close there were
+named before that, to see whether they come again. (The shifted copies were improved later; the seven stayed the same.)
+None did. The nearest is the pin bar on 4H bars. The price went on against its claim in both parts of all three sets, but the
+oldest and the eight other markets gave a chance of only 0.02 and 0.2, and seven candidates were tried. It stays open.
+
+So no strategy is made of a named pattern. The test is in Research, for the chosen file or for all files of its kind, and
+Master AI has it as `StudyPatterns` with `find` NAMED. Every pattern can be shown on the chart with its corners and the
+time at which it was known. `:core:p23:realDataCheck` with `--steps=named` repeats the table; `--timeframes`, `--symbols` and
+`--end` choose the prices.
+
 ## What the formula search finds
 
 On all five coins the search found formulas that held on later bars after its corrections: high values of

@@ -342,6 +342,8 @@ class StatisticalValidationTest {
         assertEquals(3, registry.count("level", "file-1", year).trials)
         assertEquals("the chosen one is the same trial", 2, registry.recordAll("ready-1", "h", listOf("ready-1"), year).trials)
         assertEquals(1, registry.count("factor", "file-4", year.copy(instrument = "GOLD")).trials)
+        assertEquals("the tools count every market alone", 1, registry.recordAll(TrialRegistry.ANY, "x", listOf("ready-3"), year.copy(instrument = "GOLD")).trials)
+        assertEquals(2, registry.count(TrialRegistry.ANY, "x", year).trials)
     }
 
     @Test

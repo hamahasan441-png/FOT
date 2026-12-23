@@ -41,6 +41,7 @@ import com.fot.core.p23.agent.factory.ArtifactKind
 import com.fot.core.p23.agent.factory.ArtifactState
 import com.fot.core.p23.common.Hashing
 import com.fot.core.p23.quant.level.LevelStudy
+import com.fot.core.p23.quant.pattern.KnownPatternStudy
 import com.fot.core.p23.quant.pattern.Likeness
 import com.fot.core.p23.quant.pattern.GroupResult
 import com.fot.core.p23.quant.pattern.GroupTest
@@ -61,6 +62,7 @@ import com.fot.core.p23.quant.factor.FormulaSearch
 import com.fot.core.p23.quant.factor.FormulaSearchResult
 import com.fot.core.p23.quant.factor.FoundFormula
 import com.fot.core.p23.quant.factor.TimingStudy
+import com.fot.core.p23.qx.QxPatternResearch
 import com.fot.core.p23.qx.QxReturnEvidence
 import com.fot.core.strategy.catalog.StrategyCatalog
 import com.fot.core.strategy.model.MarketDataNeed
@@ -92,6 +94,7 @@ internal class MarketReadTools(
             "StudyFormula", "SearchFormulas", "InspectPositioning", "StudyPatterns", "SimulateExecution",
         )
         const val SCORE_BARS = 60
+        private const val MAX_NOW = 12
 
         fun findFactors(input: Map<String, String>, stored: List<Artifact> = emptyList()): Map<String, String> {
             val words = input["query"].orEmpty().lowercase().split(' ').filter { it.isNotBlank() }
@@ -151,7 +154,10 @@ internal class MarketReadTools(
             "RunWalkForward" -> walkForward(strategy(input), costs(input))
             "RunReplay" -> replay(strategy(input), costs(input), input["bars"]?.toInt() ?: 500)
             "StudyPriceLevels" -> levels(costs(input))
-            "StudyPatterns" -> patterns(input["shapeBars"]?.toInt() ?: 24, Likeness.valueOf(input["compare"] ?: Likeness.SHAPE.name), input["find"] ?: "REPEATING")
+            "StudyPatterns" -> (input["shapeBars"]?.toInt() ?: 24).let { size ->
+                if (input["find"] == "NAMED") named(size, if ("slippagePct" in input) costs(input) else error("NAMED needs slippagePct, because its answer depends on the costs."))
+                else patterns(size, Likeness.valueOf(input["compare"] ?: Likeness.SHAPE.name), input["find"] ?: "REPEATING")
+            }
             "SimulateExecution" -> execution(strategy(input), costs(input), input["delayMs"]?.toLong() ?: 250)
             "ForecastLevel" -> forecast()
             "InspectPositioning" -> positioning()
@@ -361,9 +367,26 @@ internal class MarketReadTools(
             "note" to "Moves are those of the next ${PatternStudy.HORIZON} bars, in average ranges, against the mean of all bars. No costs and no backtest. Between a change and the bar that first showed it nobody could know it.")
     }
 
+    private fun named(size: Int, costs: ExecutionCosts): Map<String, String> {
+        val data = researchSeries(PatternStudy.MAX_BARS)
+        val scope = ToolExecutionScope.current()
+        val r = KnownPatternStudy.run(data, size, costs) { scope?.requireActive(); false }
+            ?: return span(data.candles) + mapOf("status" to "INSUFFICIENT_DATA", "answer" to QxPatternResearch.tooShort(data.candles.size))
+        fun at(bar: Int) = data.candles[bar].openTimeEpochMs + step
+        val held = r.held.toSet()
+        val now = r.now.takeLast(MAX_NOW).map { it.event }
+        return span(data.candles) + counted(TrialRegistry.ANY, QxPatternResearch.HYPOTHESIS, QxPatternResearch.hashes(r), data) + mapOf("status" to "OK", "answer" to QxPatternResearch.answer(r),
+            "patterns" to r.tested.joinToString("\n") { (if (it in held) "HELD: " else "NOT HELD: ") + QxPatternResearch.line(it) + " Chance ${number(it.shiftedP)}, known ${it.delay} bars after the last corner." }.ifBlank { "none" },
+            "tooRare" to r.results.filterNot { it.enough }.joinToString { it.kind.label }.ifBlank { "none" },
+            // The corners are times of bars, so a drawing can use them as they are.
+            "now" to now.joinToString("\n") { e -> "${e.kind.label}, claims that the price ${if (e.up) "rises" else "falls"}, knownAtMs=${at(e.knownAt)}, corners " + e.points.joinToString { "${data.candles[it.bar].openTimeEpochMs} at ${it.price}" } }.ifBlank { "none" },
+            "rules" to now.map { it.kind }.distinct().joinToString("\n") { "${it.label}: ${it.rule}" }.ifBlank { "none" },
+            "note" to "Right means that the price went ${KnownPatternStudy.TARGET.toInt()} average ranges in the direction of the pattern before it went as far against it, from the open after the close that completed the pattern. A pattern that did not hold is no reason for a trade.")
+    }
+
     private fun number(x: Double) = String.format(java.util.Locale.ROOT, "%+.3f", x)
 
-    private fun countedPatterns(tried: List<String>, data: MarketSeries) = counted(TrialRegistry.ANY, "patterns", tried.map { Hashing.sha256(it) }, data)
+    private fun countedPatterns(tried: List<String>, data: MarketSeries) = counted(TrialRegistry.ANY, QxPatternResearch.HYPOTHESIS, tried.map { Hashing.sha256(it) }, data)
 
     private fun groups(r: GroupResult, data: MarketSeries): Map<String, String> {
         fun test(t: GroupTest) = t.score?.let { "correlation earlier part ${number(it.first.mean)}, later part ${number(it.later.mean)}, chance ${number(it.shiftedP)}; " + if (r.holds(t)) "HELD" + it.explainedBy?.let { name -> ", but it says no more than this: $name" }.orEmpty() else "NOT HELD" } ?: "too few comparisons"

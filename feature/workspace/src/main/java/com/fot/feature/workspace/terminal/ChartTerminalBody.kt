@@ -280,7 +280,8 @@ internal fun DrawingToolbar(controller: TerminalController, onClose: () -> Unit)
         val tool = activeTool
         if (tool != null) {
             Text(
-                "Tap the chart to place ${tool.requiredAnchors} anchor(s) for ${tool.label}. Anchors are stored as UTC time + price and stay fixed while zooming or scrolling.",
+                (if (tool.maxAnchors > tool.requiredAnchors) "Tap the chart for every corner of the ${tool.label.lowercase()}, up to ${tool.maxAnchors}. Tap the last corner again to end it."
+                else "Tap the chart to place ${tool.requiredAnchors} anchor(s) for ${tool.label}.") + " Anchors are stored as UTC time + price and stay fixed while zooming or scrolling.",
                 color = colors.warning,
                 style = FotTheme.tokens.type.caption,
                 modifier = Modifier.testTag("terminal_drawing_hint"),

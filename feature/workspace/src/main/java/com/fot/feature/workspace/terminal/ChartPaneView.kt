@@ -383,8 +383,13 @@ fun FotChartPane(
                                     val anchorTime = absIndex?.let { renderCandles.getOrNull(it)?.openTimeEpochMs }
                                         ?: ChartTimePriceMapper(geometry, renderBarMs).timeForX(tap.x)
                                     val anchor = DrawingAnchor(anchorTime, geometry.priceForY(tap.y))
-                                    val next = pendingAnchors + anchor
-                                    if (next.size >= tool.requiredAnchors) {
+                                    // A second tap on the last corner ends a path.
+                                    val ends = tool.maxAnchors > tool.requiredAnchors && pendingAnchors.size >= tool.requiredAnchors && ChartTimePriceMapper(geometry, renderBarMs).let { m ->
+                                        val last = pendingAnchors.last()
+                                        (Offset(m.xForAnchor(last.timeMs), m.yForPrice(last.price)) - tap).getDistance() <= DrawingHitTester.TOLERANCE_PX * density
+                                    }
+                                    val next = if (ends) pendingAnchors else pendingAnchors + anchor
+                                    if (ends || next.size >= tool.maxAnchors) {
                                         pendingAnchors = emptyList()
                                         val created = controller.addDrawing(paneIndex, tool, next)
                                         if (created == null) pendingAnchors = emptyList()
@@ -1608,8 +1613,8 @@ private fun DrawScope.drawDrawingObject(
             drawLine(color, Offset(a.x, plot.top), Offset(a.x, plot.bottom), strokeWidth = stroke, pathEffect = dashed())
             label(obj.label, Offset(a.x, plot.top + 14f * density))
         }
-        DrawingTool.TRENDLINE -> if (a != null && b != null) {
-            drawLine(color, a, b, strokeWidth = stroke, cap = StrokeCap.Round, pathEffect = if (obj.style.dashed) dashed() else null)
+        DrawingTool.TRENDLINE, DrawingTool.PATH -> if (a != null) {
+            obj.anchors.map(::pt).zipWithNext().forEach { (from, to) -> drawLine(color, from, to, strokeWidth = stroke, cap = StrokeCap.Round, pathEffect = if (obj.style.dashed) dashed() else null) }
             label(obj.label, a)
         }
         DrawingTool.EXTENDED_LINE, DrawingTool.RAY -> if (a != null && b != null) {

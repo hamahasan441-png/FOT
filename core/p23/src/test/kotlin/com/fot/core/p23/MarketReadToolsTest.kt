@@ -225,6 +225,26 @@ class MarketReadToolsTest {
         val telling = f.ok("quant_researcher", "StudyPatterns", market + mapOf("shapeBars" to "16", "find" to "TELLING"))
         assertTrue(telling.getValue("answer").startsWith("100 shapes were compared"))
         assertEquals(tried + 103, registry.count("other", "later", later).trials)
+        // Patterns with a name: one trial for each that came often enough, and the same study again is no new trial.
+        val named = market + mapOf("shapeBars" to "16", "find" to "NAMED", "slippagePct" to "0.02")
+        val known = f.ok("quant_researcher", "StudyPatterns", named)
+        val tested = known.getValue("patterns").lines()
+        assertTrue(known.getValue("answer"), tested.size in 5..22 && known.getValue("answer").startsWith("${tested.size} patterns were tested."))
+        assertTrue(tested.first(), tested.all { Regex("(NOT )?HELD: .*: earlier part [0-9.]+ % right in \\d+ cases, usual [0-9.]+ %; later part [0-9.]+ % right in \\d+ cases, usual [0-9.]+ %\\..* Chance \\+[0-9.]+, known \\d+ bars after the last corner\\.").matches(it) })
+        assertEquals(tried + 103 + tested.size, registry.count("other", "later", later).trials)
+        assertEquals(known, f.ok("quant_researcher", "StudyPatterns", named))
+        // What is there now became known at a close of the last 16 bars, after its corners.
+        val present = known.getValue("now").lines()
+        val times = s.candles.map { it.openTimeEpochMs }.toSet()
+        assertTrue(present.toString(), present.isNotEmpty())
+        for (line in present) {
+            val knownAt = Regex("knownAtMs=(\\d+)").find(line)!!.groupValues[1].toLong()
+            val corners = Regex("(\\d{13}) at ").findAll(line.substringAfter("corners")).map { it.groupValues[1].toLong() }.toList()
+            assertTrue(line, knownAt in now - 16 * hour + 1..now && corners.isNotEmpty() && corners.all { it in times && it < knownAt })
+            assertTrue(line.substringBefore(",") + ":" in known.getValue("rules"))
+        }
+        assertTrue(f.refused("quant_researcher", "StudyPatterns", named - "slippagePct").contains("slippagePct"))
+        assertEquals("INSUFFICIENT_DATA", facade(series()).ok("quant_researcher", "StudyPatterns", named)["status"])
         assertEquals("INSUFFICIENT_DATA", facade(series()).ok("quant_researcher", "StudyPatterns")["status"])
         assertTrue(f.refused("quant_researcher", "StudyPatterns", market + ("shapeBars" to "4")).isNotEmpty())
     }

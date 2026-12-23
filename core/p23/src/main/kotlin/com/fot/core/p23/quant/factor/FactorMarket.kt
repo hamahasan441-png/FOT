@@ -39,13 +39,7 @@ sealed interface FactorMarket {
             val timeframe = primary.resolution.timeframe ?: return Unavailable("The selected dataset has no bars.")
             blocked(primary)?.let { return Unavailable(it) }
             val barMs = timeframe.minutes * 60_000L
-            val peers = catalog.list().filter {
-                it.resolution.timeframe == timeframe && it.assetClass == primary.assetClass && it.instrumentType == primary.instrumentType &&
-                    !it.instrument.equals(primary.instrument, true) && blocked(it) == null && overlap(it, primary) > 0
-            }.groupBy { it.instrument.uppercase() }.toSortedMap().values
-                .map { same -> same.sortedWith(compareByDescending<DatasetManifest> { overlap(it, primary) }.thenBy { it.datasetId }).first() }
-                .sortedWith(compareByDescending<DatasetManifest> { overlap(it, primary) }.thenBy { it.instrument })
-            val chosen = listOf(primary) + peers.take(MAX_INSTRUMENTS - 1)
+            val chosen = listOf(primary) + peers(catalog, primary).take(MAX_INSTRUMENTS - 1)
             if (chosen.size < FactorLibrary.MIN_PANEL) return Unavailable(
                 "Needs at least ${FactorLibrary.MIN_PANEL} instruments of the same kind with ${timeframe.label} bars in the same period. The catalog has ${chosen.size}.")
             var end = primary.timeRangeUtc.lastEventMs + barMs
@@ -84,6 +78,14 @@ sealed interface FactorMarket {
             }
             return Ready(FactorPanel(chosen.map { it.instrument }, times.size, columns), chosen.map { it.datasetId }, times, barMs)
         }
+
+        /** One dataset for every other instrument of the same kind and timeframe, the ones that share most time with [primary] first. */
+        internal fun peers(catalog: FileDatasetCatalog, primary: DatasetManifest): List<DatasetManifest> = catalog.list().filter {
+            it.resolution.timeframe == primary.resolution.timeframe && it.assetClass == primary.assetClass && it.instrumentType == primary.instrumentType &&
+                !it.instrument.equals(primary.instrument, true) && blocked(it) == null && overlap(it, primary) > 0
+        }.groupBy { it.instrument.uppercase() }.toSortedMap().values
+            .map { same -> same.sortedWith(compareByDescending<DatasetManifest> { overlap(it, primary) }.thenBy { it.datasetId }).first() }
+            .sortedWith(compareByDescending<DatasetManifest> { overlap(it, primary) }.thenBy { it.instrument })
 
         /** What a formula can read from the bars of [m]. */
         internal fun fields(m: DatasetManifest): Set<FactorField> = buildSet {

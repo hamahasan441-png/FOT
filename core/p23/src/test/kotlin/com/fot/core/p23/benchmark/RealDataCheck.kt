@@ -31,6 +31,10 @@ import com.fot.core.p23.marketdata.positions.CftcPositions
 import com.fot.core.p23.marketdata.positions.PositionAnswer
 import com.fot.core.p23.marketdata.positions.PositionMarket
 import com.fot.core.p23.quant.level.LevelStudy
+import com.fot.core.p23.quant.pattern.KnownPatternReport
+import com.fot.core.p23.quant.pattern.KnownPatternResult
+import com.fot.core.p23.quant.pattern.KnownPatternStudy
+import com.fot.core.p23.quant.pattern.PatternMarket
 import com.fot.core.p23.quant.pattern.GroupTest
 import com.fot.core.p23.quant.pattern.Likeness
 import com.fot.core.p23.quant.pattern.PatternStudy
@@ -67,6 +71,8 @@ fun main(args: Array<String>) {
     if ("trades" in steps) return trades(value("symbols", "BTCUSDT,ETHUSDT,XRPUSDT,PAXGUSDT").split(','), Timeframe.valueOf(value("timeframe", "M5")))
     if ("ticks" in steps) return ticks(dir, transport, value("symbols", "BTCUSDT").split(','), java.time.LocalDate.parse(value("from", "2026-12-14")), value("days", "5").toInt())
     if ("patterns" in steps) return patterns(value("symbols", "BTCUSDT,ETHUSDT,XRPUSDT,SOLUSDT,PAXGUSDT").split(','), listOf(Timeframe.H1, Timeframe.H4))
+    if ("named" in steps) return named(value("symbols", "BTCUSDT,ETHUSDT,XRPUSDT,SOLUSDT,PAXGUSDT").split(','), value("timeframes", "H1,H4").split(',').map(Timeframe::valueOf),
+        value("end", "").let { if (it.isEmpty()) System.currentTimeMillis() else java.time.LocalDate.parse(it).atStartOfDay(java.time.ZoneOffset.UTC).toInstant().toEpochMilli() })
     if ("states" in steps) return states(value("symbols", "BTCUSDT,ETHUSDT,XRPUSDT,SOLUSDT,PAXGUSDT").split(','), listOf(Timeframe.H1, Timeframe.H4))
     if ("live" in steps) return live(value("symbols", "BTCUSDT").split(','), value("seconds", "150").toLong())
 
@@ -347,6 +353,40 @@ private fun patterns(symbols: List<String>, timeframes: List<Timeframe>) {
         results.firstOrNull()?.shifts?.let { s -> delays += s.map { it.knownAt - it.at }; println("  ${s.size} volatility changes, known after ${s.map { it.knownAt - it.at }} bars, size ${s.map { f(it.ratio) }}") }
     }
     println("\n$tests studies: similar times held $similar times, $held of $shapes shapes held. Chance alone gives at most about ${f(tests * 0.05)} of each, and the same shape counts for both comparisons. A volatility change was known after ${delays.sorted().let { if (it.isEmpty()) "-" else it[it.size / 2] }} bars in the middle.")
+}
+
+/** Whether patterns with a name told the next move of real prices: in every market alone, and in all markets together. Bars after [end] are not read. */
+private fun named(symbols: List<String>, timeframes: List<Timeframe>, end: Long) {
+    val provider = BinanceSpotProvider(OkHttpDownloadTransport())
+    val costs = ExecutionCosts(slippagePct = 0.02, commissionPct = BinanceSpotProvider.ASSUMED_FEE_PCT)
+    fun share(x: Double) = "%+.1f".format(java.util.Locale.ROOT, x * 100)
+    fun line(r: KnownPatternResult, compared: Int) = "${r.kind}: ${share(r.first.edge)} points in ${r.first.cases} cases, then ${share(r.later.edge)} in ${r.later.cases} (${r.range?.let { "${share(it.first)} to ${share(it.second)}" }}), chance ${f(r.shiftedP)}, " +
+        "against the same moves ${share(r.sameMoves)}, costs need ${share(r.needed - 0.5)}, known after ${r.delay} bars, ${f(r.frequency)} in 1000 bars${if (r.markets.size > 1) ", by market ${r.markets.map(::share)}" else ""}${if (r.holds(compared)) " HELD${if (r.explained) ", but the last moves tell the same" else ""}${if (r.pays) ", pays" else ""}" else ""}"
+    var tests = 0
+    var held = 0
+    for (frame in timeframes) {
+        val step = frame.minutes * 60_000L
+        val markets = symbols.map { symbol ->
+            val instrument = (provider.lookup(symbol) as ProviderResult.Success).value
+            PatternMarket(MarketSeries(symbol, frame, (provider.barsSince(instrument, frame, end - 9_990 * step, 100_000) as ProviderResult.Success).value.filter { it.openTimeEpochMs + step <= end }, volumeAvailable = true), costs)
+        }
+        println("\n## ${frame.label} until ${java.time.Instant.ofEpochMilli(markets.maxOf { it.series.candles.last().openTimeEpochMs })}: bars ${markets.map { it.series.candles.size }}")
+        for (size in listOf(16, 24, 48)) {
+            // Patterns that do not depend on the size are the same in every row.
+            fun own(r: KnownPatternReport) = if (size == 16) r.tested else r.tested.filter { it.kind.sized }
+            val clock = System.nanoTime()
+            val alone = markets.parallelStream().map { KnownPatternStudy.run(listOf(it), size)!! }.toList()
+            tests += alone.sumOf { own(it).size }
+            val good = alone.map { r -> r.held.filter { it in own(r) } }
+            held += good.sumOf { it.size }
+            println("\n### $size bars alone: ${alone.sumOf { own(it).size }} tests in ${seconds(clock)}, held ${good.sumOf { it.size }}")
+            alone.forEachIndexed { m, r -> good[m].forEach { println("  ${symbols[m]} ${line(it, r.tested.size)}") } }
+            val all = KnownPatternStudy.run(markets, size)!!
+            println("### $size bars, all markets together: ${all.tested.size} tests, held ${all.held.size}")
+            own(all).forEach { println("  " + line(it, all.tested.size)) }
+        }
+    }
+    println("\n$tests tests in single markets, $held held. The level of every market is 0.05 for all its patterns together.")
 }
 
 /** Would it have helped to leave out the market state in which a rule did worst? The state is chosen on the first 60 % of the bars. */

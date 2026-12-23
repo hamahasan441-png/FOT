@@ -1,5 +1,7 @@
 package com.fot.app
 
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -243,6 +245,25 @@ class TerminalUiTest {
 
         scrollClick("drawing_delete")
         assertTrue(c.drawingObjects(0).isEmpty())
+    }
+
+    @Test
+    fun aPathTakesCornersUntilTheLastOneIsTappedAgain() {
+        val c = controller()
+        setTerminal(c)
+        scrollClick("terminal_draw_toggle")
+        scrollClick("terminal_drawing_tool_PATH")
+        rule.onNodeWithTag("terminal_drawing_hint").assert(hasText("Tap the last corner again to end it.", substring = true))
+        fun tap(x: Float, y: Float) { rule.onNodeWithTag("terminal_chart_pane_0").performTouchInput { click(center + androidx.compose.ui.geometry.Offset(x, y)) }; rule.waitForIdle() }
+        tap(-120f, 30f)
+        tap(-40f, -40f)
+        tap(40f, 30f)
+        assertTrue(c.drawingObjects(0).isEmpty())
+        tap(40f, 30f)
+        val path = c.drawingObjects(0).single()
+        assertEquals(3, path.anchors.size)
+        assertTrue(path.anchors.zipWithNext().all { (a, b) -> a.timeMs < b.timeMs } && path.anchors[1].price > path.anchors[0].price)
+        assertNull(c.state.activeDrawingTool)
     }
 
     @Test
