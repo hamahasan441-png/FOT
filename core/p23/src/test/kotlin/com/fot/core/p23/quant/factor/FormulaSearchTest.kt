@@ -55,6 +55,42 @@ class FormulaSearchTest {
         assertTrue("$held", held.count { it > 0 } <= 2)
     }
 
+    /** Two causes at once: the price returns to its slow average, and it rises while the volume was high. */
+    private fun twoCauses(seed: Long, bars: Int): Triple<MarketSeries, DoubleArray, DoubleArray> {
+        val random = Random(seed)
+        var price = 1_000.0
+        var slow = price
+        val away = DoubleArray(bars)
+        val volume = DoubleArray(bars)
+        val candles = List(bars) { i ->
+            volume[i] = if (i == 0) 0.0 else 0.97 * volume[i - 1] + 0.243 * random.nextGaussian()
+            val push = if (i < 13) 0.0 else (1..12).sumOf { volume[i - it] } / 12
+            val open = price
+            var high = price
+            var low = price
+            repeat(12) { price += 0.3 * random.nextGaussian() - 0.006 * (price - slow) + 0.02 * push; high = maxOf(high, price); low = minOf(low, price) }
+            slow += (price - slow) / 30
+            away[i] = price - slow
+            Candle(1_600_000_000_000L + i * 300_000L, open, high, low, price, 100 * kotlin.math.exp(volume[i]))
+        }
+        return Triple(MarketSeries("TEST", Timeframe.M5, candles, isSynthetic = false, volumeAvailable = true), away, volume)
+    }
+
+    @Test fun aStrongEffectDoesNotHideAnotherKind() {
+        val found = (1L..8L).toList().parallelStream().map { seed ->
+            val (market, away, volume) = twoCauses(seed, 12_000)
+            val s = TimingStudy.of(market, tradedVolume = true)!!
+            val held = FormulaSearch(s, seed = seed).run(budget = 200).held.map { s.score(it.result.expression) }
+            fun names(cause: (Int) -> Double) = held.any { score ->
+                val use = score.indices.filter { score[it].isFinite() }
+                abs(RankCorrelation.of(DoubleArray(use.size) { score[use[it]] }, DoubleArray(use.size) { cause(s.bar(use[it])) })!!) > 0.5
+            }
+            names { away[it] } to names { t -> (0..11).sumOf { volume[t - it] } }
+        }.toList()
+        // One common list of the best found the first cause in 17 and the second in 24 of 40 markets, the kinds in 31 and 34.
+        assertTrue("$found", found.count { it.first } >= 5 && found.count { it.second } >= 5)
+    }
+
     @Test fun anEffectOfAKnownCauseIsNamed() {
         val s = study(series(1, 20_000, pull = 0.01))
         // The last 60 bars explain a return to the average, so this formula says nothing beyond the trend.

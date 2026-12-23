@@ -86,6 +86,9 @@ class TimingStudy private constructor(private val series: MarketSeries, private 
     /** The average range of 14 bars at every bar; 0 where it is not known yet. */
     val ranges: DoubleArray by lazy { IndicatorRegistry.compute("atr", IndicatorInput(series.candles, mapOf("period" to 14.0)))!!.output("atr")!!.let { r -> DoubleArray(r.size) { r[it] ?: 0.0 } } }
 
+    /** The change of the price over the last [SCORE_BARS] bars at every sample. */
+    internal val trend: DoubleArray by lazy { DoubleArray(at.size) { series.candles[at[it]].close / series.candles[at[it] - SCORE_BARS].close - 1 } }
+
     /** Number of the bar at whose close sample [s] is known. */
     fun bar(s: Int): Int = at[s]
 
