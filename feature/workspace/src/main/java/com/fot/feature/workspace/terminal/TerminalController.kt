@@ -456,6 +456,9 @@ class TerminalController(
     val replayIndex: Int?
         get() = state.replayAsOfMs?.let { asOf -> state.activePane().let { ChartInteraction.endedBy(allCandles(it), barMs(it), asOf) - 1 } }
 
+    /** Counts a strategy whose result is shown here. It returns what the owner must know when that failed. */
+    var onStrategyTried: ((StrategyDefinition) -> String?)? = null
+
     /**
      * Shows an imported dataset around a time, or its newest bars for null. The chart holds only a part of a long
      * dataset. Wired by the research workspace, which reads the file.
@@ -1243,6 +1246,7 @@ class TerminalController(
             val result = UiBacktest(strategy, report, pane.timeframeLabel, pane.instrumentId)
             backtest = result
             backtestHistory = (listOf(result) + backtestHistory.filterNot { it.strategy.id == strategy.id && it.timeframeLabel == pane.timeframeLabel && it.symbol == pane.instrumentId }).take(6)
+            strategyError = onStrategyTried?.invoke(strategy)
         }.onFailure { strategyError = "Backtest failed: ${it.message ?: it.javaClass.simpleName}" }
     }
 
@@ -1263,6 +1267,7 @@ class TerminalController(
                 warmUpBars = 50,
                 timeframe = pane.timeframe(),
             )
+            strategyError = onStrategyTried?.invoke(strategy)
         }.onFailure { strategyError = "Walk-forward failed: ${it.message ?: it.javaClass.simpleName}" }
     }
 

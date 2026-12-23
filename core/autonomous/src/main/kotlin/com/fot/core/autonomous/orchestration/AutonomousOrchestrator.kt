@@ -120,6 +120,9 @@ class AutonomousOrchestrator(
     var warnings: List<String> = emptyList()
         private set
 
+    /** Counts what was tried before its result is shown. It must work from any thread. */
+    @Volatile var onTried: (series: MarketSeries, strategies: List<StrategyDefinition>, hypotheses: List<Hypothesis>) -> Unit = { _, _, _ -> }
+
     fun buildMarketSeries(snapshot: SeriesSnapshot): MarketSeries = MarketSeries(
         symbol = snapshot.instrumentId.value,
         timeframe = snapshot.timeframe,
@@ -197,6 +200,7 @@ class AutonomousOrchestrator(
             generatedAtEpochMs = nowMs,
         )
         val outcome = hypothesisEngine.runExperiment(frozen, context)
+        onTried(series, emptyList(), listOf(frozen))
         learningStore.recordExperimentOutcome(outcome, nowMs)
         val ctx = FailureTradeContext(
             symbol = series.symbol,
@@ -284,6 +288,7 @@ class AutonomousOrchestrator(
                 nowMs = nowMs,
             ),
         )
+        onTried(series, listOf(baseStrategy), outcome.experiments.mapNotNull { learningStore.hypothesis(it.hypothesisId) })
         latestCycleOutcome = outcome
         return outcome
     }
@@ -295,6 +300,7 @@ class AutonomousOrchestrator(
         nowMs: Long = 0L,
     ): TemplateRecommendationReport {
         val templates = templateOs.allTemplates()
+        onTried(series, listOf(strategy), emptyList())
         val evaluations = templates.map { TemplateIntelligenceEngine.evaluateTemplate(it, series, strategy, wfoConfig, nowMs) }
         latestTemplateEvaluations = evaluations
         val report = TemplateIntelligenceEngine.recommendTemplates(templates, series, strategy, wfoConfig, maxRecommendations = 3, nowMs = nowMs)
@@ -310,6 +316,7 @@ class AutonomousOrchestrator(
         nowMs: Long = 0L,
     ): List<AiTemplateDraft> {
         val drafts = TemplateIntelligenceEngine.generateDraftTemplates(nowMs, maxDrafts)
+        onTried(series, listOf(strategy), emptyList())
         val stored = ArrayList<AiTemplateDraft>()
         for (draft in drafts) {
             val eval = TemplateIntelligenceEngine.evaluateTemplate(draft.template, series, strategy, wfoConfig, nowMs)

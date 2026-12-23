@@ -99,6 +99,7 @@ import com.fot.core.p23.v4.ResearchLoopBudgets
 import com.fot.core.p23.v4.V4CycleReport
 import com.fot.core.p23.v4.V4CycleRequest
 import com.fot.core.p23.v4.V4ResearchLoopReport
+import com.fot.core.p23.v4.protocol.ShownTrials
 import java.math.BigDecimal
 import com.fot.core.strategy.model.OwnerApproval
 import com.fot.feature.workspace.terminal.TerminalController
@@ -376,6 +377,8 @@ class AutonomousController(
             val hypothesis = orchestrator.hypothesisQueue().firstOrNull { it.id == id } ?: error("No stored hypothesis has the ID '$id'.")
             orchestrator.runHypothesis(hypothesis, activeSeries(), costs = chartCosts(), nowMs = nowMs())
         }
+        orchestrator.onTried = { series, strategies, hypotheses -> countShown(series, strategies, hypotheses) }
+        terminal.onStrategyTried = { strategy -> ShownTrials.count(qxTrials, activeSeries(), listOf(strategy)) }
         facade.toolBackend.templateEvaluations = { orchestrator.latestTemplateEvaluations }
         facade.toolBackend.learningSummary = {
             "${learningStore.allRecords().size} learning record(s), ${learningStore.allResults().size} stored experiment result(s)."
@@ -651,17 +654,27 @@ class AutonomousController(
         publish { message = msg; revision++ }
     }
 
+    /** Set when a result could not be counted as a trial. The next message says so. */
+    @Volatile private var uncounted: String? = null
+
+    /** Results of the panels count for later tests, like those of the tools and searches. */
+    private fun countShown(series: MarketSeries, strategies: List<com.fot.core.strategy.model.StrategyDefinition>, hypotheses: List<com.fot.core.autonomous.research.Hypothesis> = emptyList()) {
+        ShownTrials.count(qxTrials, series, strategies, hypotheses)?.let { uncounted = it }
+    }
+
+    private fun withCount(text: String): String = uncounted?.let { uncounted = null; "$text $it" } ?: text
+
     fun runHypothesis(hypothesisId: String) {
         val hypothesis = orchestrator.hypothesisQueue().firstOrNull { it.id == hypothesisId } ?: return
         val outcome = orchestrator.runHypothesis(hypothesis, activeSeries(), costs = chartCosts(), nowMs = nowMs())
         val msg = "Experiment ${outcome.record.experimentId}: ${outcome.record.verdict}. ${outcome.record.summary.take(180)}"
-        publish { message = msg; revision++ }
+        publish { message = withCount(msg); revision++ }
     }
 
     fun runResearchCycle(): LearningCycleOutcome {
         val outcome = orchestrator.runResearchCycle(activeSeries(), costs = chartCosts(), nowMs = nowMs())
         val msg = "Cycle ${outcome.cycleId}: ${outcome.outcome}. ${outcome.outcomeReason.take(200)}"
-        publish { message = msg; revision++ }
+        publish { message = withCount(msg); revision++ }
         return outcome
     }
 
@@ -699,6 +712,7 @@ class AutonomousController(
         val ict = ResearchStrategyFactory.ictTemplateCandidate()
         // The shared chart path keeps its pre-H02 request (the engine derives provenance itself), so
         // chart-series runs keep their config hashes; a picked dataset carries its resolved provenance.
+        countShown(dataset.series, listOf(base, alt, ict))
         fun request(strategy: com.fot.core.strategy.model.StrategyDefinition): BacktestLabRequest =
             (if (source == null && !terminal.isDataset()) BacktestLabRequest(strategy = strategy, series = dataset.series, generatedAtEpochMs = now)
             else BacktestLabRequest.on(dataset, strategy, now)).copy(costs = runCosts(source))
@@ -714,7 +728,7 @@ class AutonomousController(
         publish {
             latestBacktest = report
             latestComparison = comparison
-            message = msg
+            message = withCount(msg)
             revision++
         }
     }
@@ -722,6 +736,7 @@ class AutonomousController(
     fun runWalkForward() {
         val source = selectedDataset
         val dataset = resolveResearchDataset() ?: return
+        countShown(dataset.series, listOf(ResearchStrategyFactory.baseTrend(), ResearchStrategyFactory.structureMomentumCandidate(), ResearchStrategyFactory.ictTemplateCandidate()))
         val report = WalkForwardOptimizer.run(
             WalkForwardOptimizationRequest(
                 variants = listOf(
@@ -737,7 +752,7 @@ class AutonomousController(
             ),
         )
         val msg = "Walk-forward verdict: ${report.overallVerdict}. ${report.verdictReasons?.firstOrNull().orEmpty()}"
-        publish { latestWalkForward = report; message = msg; revision++ }
+        publish { latestWalkForward = report; message = withCount(msg); revision++ }
     }
 
     // ------------------------------------------------------------------ V5 H02 dataset selection
@@ -1241,7 +1256,7 @@ class AutonomousController(
         val report = orchestrator.evaluateTemplates(activeSeries(), nowMs = nowMs())
         val count = orchestrator.latestTemplateEvaluations.size
         val msg = "Evaluated $count templates. Recommended: ${report.recommendedTemplateIds.joinToString().ifBlank { "none" }}."
-        publish { message = msg; revision++ }
+        publish { message = withCount(msg); revision++ }
     }
 
     fun generateDrafts() {
@@ -1874,9 +1889,10 @@ class AutonomousController(
     fun runMasterCycle(): MasterTraderCycleReport? {
         val series = activeSeries()
         val report = masterTrader.runCycle(series)
+        countShown(series, listOf(ResearchStrategyFactory.baseTrend()))
         publish {
             latestMasterReport = report
-            message = "Master Trader cycle ${report.cycleId}: ${report.status} · ${report.action}. ${report.actionReason.take(160)}"
+            message = withCount("Master Trader cycle ${report.cycleId}: ${report.status} · ${report.action}. ${report.actionReason.take(160)}")
             revision++
         }
         return report
@@ -1953,10 +1969,11 @@ class AutonomousController(
                     researchQuestion = "V4 institutional cycle on ${series.symbol} ${series.timeframe.label} from shared chart prefix; synthetic=${series.isSynthetic}; research/paper only, no live execution.",
                 ),
             )
+            countShown(series, listOf(ResearchStrategyFactory.baseTrend()))
             publish {
                 latestV4Report = report
                 v4MemorySearchResult = computeV4MemorySearch()
-                message = "V4 cycle ${report.cycleId}: ${report.status} · ${report.decision.name} · risk=${report.riskAudit.finalState.name} · critic=${report.criticReport?.verdict?.name ?: "n/a"} · memory=${report.memoryOutcome}. No auto-promotion."
+                message = withCount("V4 cycle ${report.cycleId}: ${report.status} · ${report.decision.name} · risk=${report.riskAudit.finalState.name} · critic=${report.criticReport?.verdict?.name ?: "n/a"} · memory=${report.memoryOutcome}. No auto-promotion.")
                 revision++
             }
             report
