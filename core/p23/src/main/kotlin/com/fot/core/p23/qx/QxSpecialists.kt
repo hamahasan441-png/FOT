@@ -67,7 +67,7 @@ object QxSpecialists {
         works("B17", CORE + "indicators.VolumeProfileCalculator", tools = listOf("CalculateIndicator"), limit = "Estimated from bars, not from single trades."),
         waits("B18", P23 + "marketdata.OrderBookSequenceTracker", P23 + "quant.LiquidityHeatmapEngine", limit = BOOK),
         waits("B19", P23 + "quant.OrderFlowAnalytics", limit = TRADES),
-        none("B20", "Needs single trades with their side, and no engine measures it yet."),
+        waits("B20", P23 + "quant.OrderFlowAnalytics", limit = "$TRADES On real candles the price turned after such bars no more often than chance."),
         waits("B21", P23 + "quant.FootprintEngine", limit = TRADES),
         waits("B22", P23 + "quant.DomAnalyticsEngine", limit = BOOK),
         works("B23", TIMING, STATS + "BlockBootstrap", EXEC + "MatchedReturns", tools = listOf("StudyFormula")),

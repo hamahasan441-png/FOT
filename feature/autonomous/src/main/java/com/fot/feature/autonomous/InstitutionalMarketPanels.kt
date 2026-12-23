@@ -220,7 +220,7 @@ internal fun LiquidityPanel(step: ReplayStepReport) {
         val sweeps = step.orderFlow?.liquiditySweeps.orEmpty()
         val structSweeps = step.structure.liquiditySweeps
         if (sweeps.isEmpty() && structSweeps.isEmpty()) FotEmptyState("No sweep events", "Liquidity sweep hypotheses require trade/flow events; no event is fabricated from synthetic OHLCV alone.", compact = true)
-        sweeps.takeLast(5).forEach { h -> FotKeyValueRow("Flow sweep", "${EnumLabels.label(h.status)} · conf ${fmtNum(h.confidence, 2)}") }
+        sweeps.takeLast(5).forEach { h -> FotKeyValueRow("Flow sweep", EnumLabels.label(h.status)) }
         structSweeps.takeLast(5).forEach { s -> FotKeyValueRow("Structure sweep", "${EnumLabels.label(s.kind)} @ ${fmtBd(s.price, 2)} · ${s.note.take(60)}") }
     }
     FotPanelSection("Time & Sales", trailing = "FILTER · SEARCH · PAUSE · AUTO-SCROLL") {

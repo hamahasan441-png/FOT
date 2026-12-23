@@ -224,9 +224,10 @@ object QuantMath {
         return raw.multiply(BigDecimal("1.4826"), MC)
     }
 
-    fun percentile(values: List<BigDecimal>, percentile: Double): BigDecimal? {
-        if (values.isEmpty()) return null
-        val sorted = values.sorted()
+    fun percentile(values: List<BigDecimal>, percentile: Double): BigDecimal? = percentileOfSorted(values.sorted(), percentile)
+
+    fun percentileOfSorted(sorted: List<BigDecimal>, percentile: Double): BigDecimal? {
+        if (sorted.isEmpty()) return null
         val p = percentile.coerceIn(0.0, 100.0) / 100.0
         val pos = p * (sorted.size - 1)
         val lower = pos.toInt()

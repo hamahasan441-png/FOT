@@ -63,6 +63,39 @@ says the same to the owner: "A small model does not predict the outcome of a vis
 The comparison stays in the test sources. A family that gains on other markets, such as gold from an
 imported file, can be found with the same command and then added.
 
+## Do prices turn after a bar that looks exhausted?
+
+Role B20 looks for exhaustion and failed auctions. The order-flow engine already marks such bars from single
+trades. Before more was built on these marks, the rules were tested on real candles. The plan was fixed before
+the first run.
+
+- Rules: a long outer wick with a volume in the top tenth of the 100 bars before; a high above the last 5 bars that
+  closes back below it; the same with 20 bars and high volume; and buyers in their top tenth without a higher close.
+  Each one also mirrored.
+- The price turns when it goes two average ranges back before it goes two on. A fair price gives 50 %.
+- BTC, ETH, BNB, SOL and XRP from 2022, joined to 5 minutes, 15 minutes, 1 hour and 4 hours, and BTC and ETH from
+  2018, joined to 1 hour and 4 hours. The last fifth of every file, from about May 2024 on, stayed unread.
+- A rule holds when the first 60 % is clear after a correction for 24 tests and the later part agrees.
+
+| Rule, five-minute bars of five markets | First part | Later part |
+|---|---|---|
+| Long wick, high volume | 50.8 % of 19,291 (t +1.8) | 50.3 % of 13,276 (t +0.7) |
+| Failed auction, 5 bars | 50.1 % of 41,601 (t +0.2) | 49.7 % of 28,626 (t -0.7) |
+| Failed auction, 20 bars, high volume | 49.2 % of 14,717 (t -1.4) | 49.5 % of 9,514 (t -1.0) |
+| Buyers without a result | 50.8 % of 2,629 (t +0.8) | 48.4 % of 1,120 (t -1.3) |
+
+**No rule held on any timeframe, so no tool was added.** On hourly bars the price went on slightly more often than
+it turned, but never clearly in both parts of the data.
+
+`:core:p23:realDataCheck` with `--steps=exhaustion` repeats the first two rules for each market.
+
+The check showed two faults in the marks of the order-flow engine, which are repaired:
+
+- Every mark had a "confidence" such as 0.40. It was a fixed number that nobody had measured. It is gone, and the
+  panel now names the result of this test.
+- The limit for a high volume came from the whole window. A later bar could therefore remove an earlier mark or
+  add one. Each bar is now compared only with the bars before it.
+
 ## What the formula search finds
 
 On all five coins the search found formulas that held on later bars after its corrections: high values of

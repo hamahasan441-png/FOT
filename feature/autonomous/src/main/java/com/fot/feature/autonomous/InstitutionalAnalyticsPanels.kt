@@ -54,6 +54,7 @@ import com.fot.core.p23.quant.DomAnalytics
 import com.fot.core.p23.quant.FlowHypothesisStatus
 import com.fot.core.p23.quant.InstitutionalOverlayStyle
 import com.fot.core.p23.quant.InstitutionalWorkspace
+import com.fot.core.p23.quant.OrderFlowAnalytics
 import com.fot.core.p23.quant.QuantMarketType
 import com.fot.core.p23.quant.ReplayStepReport
 import com.fot.feature.workspace.terminal.FotChartLegend
@@ -324,7 +325,6 @@ private fun OrderFlowPanel(step: ReplayStepReport) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         FotBadge(EnumLabels.label(ev.kind), if (ev.kind == AggressorSide.BUY) FotTone.BULL else if (ev.kind == AggressorSide.SELL) FotTone.BEAR else FotTone.UNKNOWN)
                         FotBadge(EnumLabels.label(ev.status), if (ev.status == FlowHypothesisStatus.CONFIRMED) FotTone.PRIMARY else FotTone.WARNING)
-                        FotText("conf ${fmtNum(ev.confidence, 2)}", color = T.colors.textSecondary, style = T.type.numericDense)
                     }
                     FotText(ev.note, color = T.colors.textSecondary, style = T.type.numericDense)
                 }
@@ -334,8 +334,9 @@ private fun OrderFlowPanel(step: ReplayStepReport) {
             val items = of.exhaustionEvents + of.failedAuctions + of.liquiditySweeps + of.displacementEvents + of.tradeClusteringEvents + of.volumeAccelerationEvents
             if (items.isEmpty()) FotText("No flow hypotheses at this bar.", color = T.colors.textMuted, style = T.type.label)
             items.takeLast(6).forEach { h ->
-                FotKeyValueRow(h.kind, "${EnumLabels.label(h.status)} · conf ${fmtNum(h.confidence, 2)}")
+                FotKeyValueRow(h.kind, EnumLabels.label(h.status))
             }
+            if (of.exhaustionEvents.isNotEmpty() || of.failedAuctions.isNotEmpty()) FotText(OrderFlowAnalytics.REVERSAL_TEST, color = T.colors.textSecondary, style = T.type.label)
         }
         FotPanelSection("Big Trade clusters") {
             val bt = step.bigTrade

@@ -74,6 +74,7 @@ fun main(args: Array<String>) {
                 }
             }
         }
+        if ("exhaustion" in steps) exhaustion(bars)
         if ("models" in steps) {
             val t = System.nanoTime()
             val features = LevelStudy.features(com.fot.core.indicators.factor.FactorPanel.fields(bars, true))
@@ -165,6 +166,50 @@ private fun portfolio() {
     println("  only long: the risk that came was ${f(ratios.sorted()[ratios.size / 2])} times the one of unrelated markets (median)")
     println("  largest share of the risk above an even one: same amounts ${f(same.average())}, even risk ${f(even.average())}")
     println("  Ten markets now: " + (PortfolioRisk.read(names.map { Holding(it, 0.1, bars.getValue(it)) }, false) as PortfolioAnswer.Known).reading.run { "bets ${f(bets)}, volatility ${f(volatility)}, closest $closest" })
+}
+
+/**
+ * Do prices turn after bars that look exhausted? The two rules of `OrderFlowAnalytics` on candles: a long outer
+ * wick with a volume in the top tenth of the 100 bars before, and a high above the last five that closes back
+ * below it. The price turns when it goes two average ranges back before it goes two on; chance is one half. The
+ * last fifth of the bars stays unread.
+ */
+private fun exhaustion(all: List<com.fot.core.model.Candle>) {
+    val bars = all.subList(0, all.size * 4 / 5)
+    fun turned(rule: (Int) -> Int): List<Pair<Int, Boolean>> {
+        val out = ArrayList<Pair<Int, Boolean>>()
+        var i = 100
+        while (i < bars.size - 1) {
+            val side = rule(i)
+            if (side == 0) { i++; continue }
+            val target = 2 * (i - 13..i).sumOf { maxOf(bars[it].high, bars[it - 1].close) - minOf(bars[it].low, bars[it - 1].close) } / 14
+            val end = (i + 1..minOf(i + 300, bars.lastIndex)).firstOrNull { bars[it].high >= bars[i].close + target || bars[it].low <= bars[i].close - target }
+            if (end != null) {
+                val up = bars[end].high >= bars[i].close + target; val down = bars[end].low <= bars[i].close - target
+                if (up != down) out += i to (if (side > 0) down else up)
+            }
+            i = end ?: (i + 300)
+        }
+        return out
+    }
+    val rules = mapOf<String, (Int) -> Int>(
+        "long wick, high volume" to { i ->
+            val b = bars[i]; val range = b.high - b.low
+            if (range <= 0 || b.volume < bars.subList(i - 100, i).map { it.volume }.sorted()[89]) 0
+            else if ((b.high - maxOf(b.open, b.close)) / range >= 0.5) 1 else if ((minOf(b.open, b.close) - b.low) / range >= 0.5) -1 else 0
+        },
+        "failed auction" to { i ->
+            val b = bars[i]; val before = bars.subList(i - 5, i); val high = before.maxOf { it.high }; val low = before.minOf { it.low }
+            val above = b.high > high && b.close < high; val below = b.low < low && b.close > low
+            if (above == below) 0 else if (above) 1 else -1
+        },
+    )
+    println("Bars that look exhausted:")
+    for ((name, rule) in rules) {
+        val (first, later) = turned(rule).partition { it.first < bars.size * 3 / 5 }
+        fun text(x: List<Pair<Int, Boolean>>): String = (x.count { it.second }.toDouble() / x.size).let { "${x.size} bars, ${f(it)} turned, z ${f((it - 0.5) * 2 * kotlin.math.sqrt(x.size.toDouble()))}" }
+        println("  ${name.padEnd(24)} first ${text(first)}; later ${text(later)}")
+    }
 }
 
 /** The live feed of the app against the real exchange: clock, symbols, every timeframe, and new bars as they end. */
