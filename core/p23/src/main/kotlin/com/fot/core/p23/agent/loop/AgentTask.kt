@@ -1,5 +1,6 @@
 package com.fot.core.p23.agent.loop
 
+import com.fot.core.autonomous.live.FoundPlace
 import com.fot.core.p23.agent.AgentChart
 import com.fot.core.p23.agent.ToolInputField
 import com.fot.core.p23.storage.P23JsonStore
@@ -53,6 +54,8 @@ data class AgentEvidence(
     val endedMs: Long = 0,
     /** The chart that the call read, or the one that it opened. Empty in tasks of earlier versions, which knew only one. */
     val chart: String = "",
+    /** Where on the chart the call found something. It stays on this phone. */
+    val places: List<FoundPlace> = emptyList(),
 ) {
     /** Equal for calls that ask for the same thing. */
     val key: String get() = key(tool, args)

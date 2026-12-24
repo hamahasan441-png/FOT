@@ -9,6 +9,7 @@ import com.fot.core.charts.activity.ActivityKind
 import com.fot.core.charts.activity.ActivityStep
 import com.fot.core.charts.activity.ChartActivity
 import com.fot.core.charts.activity.StepState
+import com.fot.core.marketdata.MarketDataService
 import com.fot.core.p23.agent.knowledge.KnowledgeQuery
 import com.fot.core.p23.agent.loop.AgentTask
 import com.fot.core.p23.agent.loop.AgentTaskStore
@@ -37,6 +38,8 @@ import com.fot.core.p23.qx.mission.MissionState
 import com.fot.core.p23.qx.mission.ResearchGoal
 import com.fot.core.p23.qx.mission.ResearchMission
 import com.fot.core.security.QxCredentialVault
+import com.fot.feature.workspace.terminal.AnswerMark
+import com.fot.feature.workspace.terminal.AnswerMarks
 import java.math.BigDecimal
 import java.util.concurrent.Executors
 
@@ -109,6 +112,16 @@ class MasterAiChat internal constructor(private val controller: AutonomousContro
     /** Reads an answer aloud when the owner wants that. Set by the screen. */
     internal var speak: ((String) -> Unit)? = null
 
+    /** A source that a mark of the chart opened. Each tap makes a new one, so the same source can be opened again. */
+    internal class Source(val answer: Long, val id: String)
+    internal var source: Source? by mutableStateOf(null)
+        private set
+
+    init { controller.terminal.marks.openSource = { answer, number -> source = Source(answer, "E$number") } }
+
+    /** The sheet has shown the source of a mark. */
+    internal fun sourceSeen(s: Source) { if (source === s) source = null }
+
     /** Work of the model with the tools of FOT. */
     val tasks: MasterAiTasks = MasterAiTasks(controller, this, taskStore, nowMs)
 
@@ -140,6 +153,8 @@ class MasterAiChat internal constructor(private val controller: AutonomousContro
     fun clear() {
         if (busy) return
         messages = emptyList()
+        controller.terminal.marks.clear()
+        source = null
         offer = null
         notice = null
         save()
@@ -182,6 +197,7 @@ class MasterAiChat internal constructor(private val controller: AutonomousContro
         val request = controller.visibleChartRequest()
         if (request.candles.isEmpty()) return reply(asked, words.noBars(shownChart()))
         val query = query(asked.text)
+        val market = controller.terminal.liveMarket()
         val series = controller.activeSeries()
         val (kind, step) = when (intent.topic) {
             ChartTopic.LEVELS -> ActivityKind.LEVELS to "Looks for support and resistance"
@@ -194,7 +210,7 @@ class MasterAiChat internal constructor(private val controller: AutonomousContro
             runCatching {
                 val vault = controller.p23Facade.knowledge
                 words.chart(QxSnapshotStudy.inspect(request), intent.topic, vault.search(query), if (intent.topic == ChartTopic.LEVELS) controller.levelForecast(series) else null,
-                    if (intent.topic == ChartTopic.POSITIONS) controller.positions.read(series) else null, if (intent.topic == ChartTopic.FLOW) controller.trades.read() else null) { vault.shareable(it).orEmpty() }
+                    if (intent.topic == ChartTopic.POSITIONS) controller.positions.read(series) else null, if (intent.topic == ChartTopic.FLOW) controller.trades.read() else null, market) { vault.shareable(it).orEmpty() }
             }.getOrElse { words.chartFailed() }
         }
     }
@@ -327,8 +343,45 @@ class MasterAiChat internal constructor(private val controller: AutonomousContro
     internal fun taskDone(t: AgentTask) {
         if (messages.none { it.id == t.questionId } || messages.any { it.taskId == t.id }) return
         val warnings = t.warnings + listOfNotNull(t.missing.takeIf { it.isNotEmpty() }?.let { "Not known: $it" })
-        val evidence = t.evidence.map { e -> ChatEvidence(e.id, "${if (e.state == EvidenceState.OK) "ran" else "failed"} · ${MasterAiTasks.line(e)}" + if (e.id in t.cites) " · cited" else "", e.output, share = e.output) }
+        val evidence = t.evidence.map { e -> ChatEvidence(e.id, "${if (e.state == EvidenceState.OK) "ran" else "failed"} · ${MasterAiTasks.line(e)}" + if (e.id in t.cites) " · cited" else "", e.output, share = e.output, places = e.places) }
         read(add(ChatMessage(nextId(), nowMs(), fromOwner = false, text = t.answer, answers = t.questionId, source = t.market.label, evidence = evidence, warnings = warnings, model = t.model, taskId = t.id)))
+    }
+
+    // ------------------------------------------------------------------ marks on the chart
+
+    /** The marks of [message], each with the number of its source. */
+    private fun marks(message: ChatMessage): List<AnswerMark> = message.evidence.flatMap { e -> e.id.removePrefix("E").toIntOrNull()?.let { n -> e.places.map { AnswerMark(n, it) } }.orEmpty() }
+
+    /**
+     * Shows where [evidence] stands on the chart, with the other marks of [message]. Opens the market when the chart shows
+     * another one. False when the chart cannot show it; [notice] then says why.
+     */
+    internal fun showOnChart(message: ChatMessage, evidence: ChatEvidence): Boolean {
+        val places = evidence.places.ifEmpty { return false }
+        val terminal = controller.terminal
+        val market = places.first().market
+        notice = null
+        val until = places.maxOf { it.seenUntilMs }
+        val now = terminal.state.replayAsOfMs
+        if (now != null && now < until) {
+            notice = "The chart stands at ${MarketDataService.formatUtc(now)}. These places were found with bars up to ${MarketDataService.formatUtc(until)}, so they stay hidden until you end Practice."
+            return false
+        }
+        val (from, to) = places.minOf { it.timeMs } to places.maxOf { it.timeMs }
+        if (!AnswerMarks.isOn(places.first(), terminal.liveMarket())) {
+            if (market.datasetId.isNotEmpty()) controller.showPlacesOnChart(market.datasetId, market.timeframe, from, to)
+            else {
+                // Without a dataset the chart names a market by its id.
+                val id = terminal.instruments.firstOrNull { it.id.value.equals(market.symbol, true) }?.id?.value
+                if (id == null) { notice = "${market.symbol} is not in your list of markets now."; return false }
+                show(id, market.timeframe)
+            }
+        }
+        val chosen = evidence.id.removePrefix("E").toIntOrNull() ?: 0
+        terminal.marks.show(message.id, marks(message), chosen)
+        // Bars that still load show the marks when they are there.
+        if (AnswerMarks.isOn(places.first(), terminal.liveMarket())) terminal.bringIntoView(from, to)
+        return true
     }
 
     // ------------------------------------------------------------------ messages
@@ -360,6 +413,8 @@ class MasterAiChat internal constructor(private val controller: AutonomousContro
 
     private fun add(m: ChatMessage): ChatMessage {
         messages = (messages + m).takeLast(ConversationStore.MAX_MESSAGES)
+        // The marks of an earlier answer stay until a newer one has its own.
+        marks(m).ifEmpty { null }?.let { controller.terminal.marks.show(m.id, it) }
         save()
         return m
     }

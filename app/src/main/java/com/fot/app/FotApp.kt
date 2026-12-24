@@ -457,7 +457,9 @@ fun FotApp(
                             }
                             }
                             if (aiOpen) MasterAiSheet(aiTall, { aiTall = it }, onClose = { aiOpen = false }) {
-                                MasterAiContent(autonomousController, onOpenChart = { aiTall = false; goTerminal() }, onSection = { aiOpen = false; openSection(it) })
+                                MasterAiContent(autonomousController, onOpenChart = { aiTall = false; goTerminal() },
+                                    // On a phone the sheet lies on the lower part of the chart, where the mark can be.
+                                    onShowPlace = { aiTall = false; if (windowClass.isCompact) aiOpen = false; goTerminal() }, onSection = { aiOpen = false; openSection(it) })
                             }
                         }
                     }

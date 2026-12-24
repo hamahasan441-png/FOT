@@ -150,7 +150,11 @@ The 20 D13 decisions from Phase 1 (`fot-p1/registers/decision_register.json`) re
   - One row of quick actions stands below the chart: Backtest, Walk forward, Plan trade, Structure, Practice and the strategy. It is not there on a low window, in the full chart or while a run plays.
 - **What it changes in V5-DEC-10:** on a phone of 412 × 915 dp the chart takes 72 % of the screen with the bars (79 % before) and still 94 % without them. The least that `N02AppShellPhoneTest` allows stays 70 %.
 - **What does not change:** every number is the one of the engine, and no value moves between two states. `RunPlaybackTest` runs the same test on a series that ends earlier and compares every place: later bars change nothing that is shown before them. A run plays only after the owner started it, and with Reduce Motion it waits for the owner. Below 30 windows the text says that they are too few for a proof (V5-DEC-12).
-- **Not done yet from the prototype:** numbered marks that lead to the sources of an answer, the simple and the full view of the chart, and the rounder look.
+- **Numbered marks (second part):** an answer of Master AI puts a numbered mark on each place that it rests on: support and resistance, the last four swings, swept lows, named patterns and its own drawings. The number is the number of the source (mark 1 is source E1). A tap on a mark opens the conversation at that source; the source has a button that brings the chart back to its bars. The bar and the price come from the engine, never from the text of a model, and they are not sent to an AI provider.
+  - Each place keeps the end of the last bar that was read for it. A chart that stands before that time, as in Practice, shows no mark, also when the bar itself is in view. Other prices, another bar size and a run that plays show none either.
+  - New marks are set one after the other by the cursor of the part that found them, once and in at most 2.4 seconds. With Reduce Motion they are there at once. A screen reader gets the names and one action for each source.
+  - The chip "Master AI marks" below the chart takes them away and brings them back. They stay until a newer answer has its own. After a restart the chart starts clean, and the source of a stored answer can show them again.
+- **Not done yet from the prototype:** the simple and the full view of the chart, and the rounder look.
 
 ## 2. Phase 1 D13 decisions touched by V5 (all remain UNDECIDED)
 

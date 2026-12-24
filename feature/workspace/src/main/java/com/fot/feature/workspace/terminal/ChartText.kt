@@ -130,6 +130,11 @@ object ChartRenderProbe {
     @Volatile
     internal var lastPriceAxis: PriceAxis? = null
 
+    /** Number and middle of the marks of Master AI that were drawn last. */
+    @Volatile
+    var lastMarks: List<Pair<Int, androidx.compose.ui.geometry.Offset>> = emptyList()
+        internal set
+
     val lastTimeAxisLabels: List<String> get() = lastTimeAxis?.ticks?.map { it.label }.orEmpty()
     val lastTimeZoneLabel: String? get() = lastTimeAxis?.zoneLabel
     val lastPriceAxisLabels: List<String> get() = lastPriceAxis?.ticks?.map { it.label }.orEmpty()

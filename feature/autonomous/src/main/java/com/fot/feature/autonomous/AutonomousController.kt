@@ -852,6 +852,11 @@ class AutonomousController(
         worker.execute { loadChartDataset(market.datasetId, open = true, most = ChartDatasets.MAX_RESEARCH_BARS) { terminal.updateActivePane(timeframeLabel = timeframe.label) } }
     }
 
+    /** Opens a dataset and brings the bars from [fromMs] to [toMs] into view. Reads the file on another thread. */
+    internal fun showPlacesOnChart(datasetId: String, timeframe: String, fromMs: Long, toMs: Long) {
+        worker.execute { loadChartDataset(datasetId, open = true) { terminal.updateActivePane(timeframeLabel = timeframe); terminal.bringIntoView(fromMs, toMs) } }
+    }
+
     /** Shows a dataset with [formula] as a line under it. Reads the file on another thread. */
     fun showFormulaOnChart(datasetId: String, formula: String) {
         worker.execute { loadChartDataset(datasetId, open = true) { terminal.addFormula(formula)?.let { message = it } } }

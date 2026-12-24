@@ -114,6 +114,8 @@ internal fun ChartQuickActions(controller: TerminalController, compact: Boolean)
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = t.space.space3, vertical = t.space.space1).testTag("chart_quick_actions"),
             horizontalArrangement = Arrangement.spacedBy(t.space.space2), verticalAlignment = Alignment.CenterVertically,
         ) {
+            val marks = controller.marksOn()
+            if (marks.isNotEmpty()) FotFilterChip("Master AI marks (${marks.size})", controller.marks.shown, { controller.marks.shown = !controller.marks.shown }, testTag = "chart_quick_marks")
             FotFilterChip(if (busy == PlayKind.BACKTEST) "Testing…" else "Backtest", busy == PlayKind.BACKTEST, { test(PlayKind.BACKTEST) }, testTag = "chart_quick_backtest")
             FotFilterChip(if (busy == PlayKind.WALK_FORWARD) "Testing…" else "Walk forward", busy == PlayKind.WALK_FORWARD, { test(PlayKind.WALK_FORWARD) }, testTag = "chart_quick_walkforward")
             FotFilterChip("Plan trade", controller.panelOpen("TRADE_PLANNING", compact), { controller.togglePanel("TRADE_PLANNING", compact) }, testTag = "chart_quick_plan")
