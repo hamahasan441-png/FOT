@@ -238,7 +238,7 @@ class AutonomousController(
         private set
 
     /** Live candles for the chart and the research roles. Off until the owner switches it on. */
-    val live: LiveFeedController = LiveFeedController(terminal, liveTransport, ::publish, ::followPaper, bridgeTransport, if (persist) File(dir, "jforex") else null, liveTransport, jforexHooks)
+    val live: LiveFeedController = LiveFeedController(terminal, liveTransport, ::publish, ::followLive, bridgeTransport, if (persist) File(dir, "jforex") else null, liveTransport, jforexHooks)
 
     /** Positions of large traders. Off until the owner switches it on. */
     val positions: PositionsController = PositionsController(if (persist) File(dir, com.fot.core.p23.marketdata.positions.CftcPositions.FILE_NAME) else null, liveTransport, ::publish)
@@ -375,6 +375,8 @@ class AutonomousController(
         facade.toolBackend.chart = chartControl
         // Tools run on their own thread; this must not take the lock of the controller.
         facade.toolBackend.levelForecast = ::levelForecast
+        facade.toolBackend.realClock = terminal::realNowMs
+        facade.toolBackend.history = { series, count -> scenarios.history(series, count) }
         facade.toolBackend.positions = positions::read
         facade.toolBackend.portfolio = portfolio::read
         facade.toolBackend.tradeFlow = trades::read
@@ -666,6 +668,8 @@ class AutonomousController(
         { datasetCatalog?.let { com.fot.core.p23.qx.QxShapeResearch(it, qxTrials, ::qxDevelopmentLimit) } }) }
     /** Asks all markets of the app one question about their last bar. */
     val scans: MarketScans by lazy { MarketScans(this, nowMs) }
+    /** What may come next on the chart, and the record of what was said before. */
+    val scenarios: ScenarioResearch by lazy { ScenarioResearch(this, terminal::realNowMs) }
     val formulas: FormulaResearch by lazy { FormulaResearch(this) { datasetCatalog?.let { com.fot.core.p23.qx.QxFormulaDiscovery(it, qxTrials, ::qxDevelopmentLimit) } } }
 
     /** What the level model in use says about [series], whose bars must be closed. */
@@ -1861,8 +1865,9 @@ class AutonomousController(
         }
     }
 
-    /** New live candles: the session on this series goes on, also one that was saved before a restart. */
-    private fun followPaper(states: List<LiveSeriesState>) {
+    /** New live candles: open forecasts get their answers, and the session on this series goes on, also one that was saved before a restart. */
+    private fun followLive(states: List<LiveSeriesState>) {
+        scenarios.received(states)
         for (state in states) {
             if (state.snapshot.candles.isEmpty()) continue
             when {

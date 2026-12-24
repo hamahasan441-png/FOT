@@ -35,6 +35,7 @@ internal object AiSteps {
         "GetMarketStructure" to Words(ActivityKind.LEVELS, "Looks for highs, lows and breaks"),
         "InspectLiquidity" to Words(ActivityKind.LEVELS, "Looks for liquidity"),
         "ForecastLevel" to Words(ActivityKind.LEVELS, "Reads what the level model says"),
+        "ForecastScenarios" to Words(ActivityKind.LEVELS, "Weighs what may come next"),
         "StudyPriceLevels" to Words(ActivityKind.RESEARCH, "Tests support and resistance on the history"),
         "StudyPatterns" to Words(ActivityKind.PATTERNS, "Searches patterns and tests them"),
         "GetOrderBook" to Words(ActivityKind.FLOW, "Reads the order book"),

@@ -145,7 +145,7 @@ class TerminalController(
     /** Newest state of each live series by instrument and timeframe. Bars in it are finished. */
     private var liveStates: Map<String, LiveSeriesState> by mutableStateOf(emptyMap())
     /** Clock of each source minus the clock of the phone, by feed. */
-    private val liveClockOffsetMs = HashMap<String, Long>()
+    private val liveClockOffsetMs = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
     /** Imported datasets that are ready for a pane, by the instrument ID the pane uses for them. */
     private var datasets: Map<String, ChartDataset> by mutableStateOf(emptyMap())
@@ -758,6 +758,9 @@ class TerminalController(
         }
         liveStates = next
     }
+
+    /** The time of the exchanges, whatever the chart shows. */
+    fun realNowMs(): Long = wallClockMs() + (liveClockOffsetMs.values.firstOrNull() ?: 0L)
 
     /** Exchange time while the active pane is live, the clock of the phone for a dataset, else the fixed time of the demo. */
     fun marketNowMs(): Long = when {

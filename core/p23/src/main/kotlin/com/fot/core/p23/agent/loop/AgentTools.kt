@@ -3,6 +3,7 @@ package com.fot.core.p23.agent.loop
 import com.fot.core.autonomous.research.ResearchStrategyFactory
 import com.fot.core.model.Timeframe
 import com.fot.core.p23.P23Facade
+import com.fot.core.p23.quant.scenario.ScenarioWords
 import com.fot.core.p23.agent.AgentChart
 import com.fot.core.p23.agent.AgentSkills
 import com.fot.core.p23.agent.AgentToolCall
@@ -86,6 +87,9 @@ class FotAgentTools(
                 val named = all.filter { it.listed || namesAllowed() }
                 add(WorldFact("Markets for OpenChart", named.take(MAX_MARKETS).joinToString("; ", transform = ChartControlTools::line), "FOT",
                     if (named.size < all.size) "The owner has more. FOT does not name them here; they open by their name." else if (named.size > MAX_MARKETS) "${named.size - MAX_MARKETS} more open by their name." else ""))
+            }
+            facade.scenarios.ledger.tracks().filter { it.settled > it.unclear }.let { tracks ->
+                if (tracks.isNotEmpty()) add(WorldFact("Record of filed forecasts", tracks.joinToString("; ") { ScenarioWords.track(it) }, "later bars, in ${ScenarioWords.SCORE}", "Forecasts of all markets together."))
             }
             addAll(moreFacts())
         }

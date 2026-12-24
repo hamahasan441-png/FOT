@@ -16,7 +16,7 @@ internal object LiveTools {
         "InspectLiquidity", "InspectSpread", "GetOrderBook", "InspectOrderFlow", "InspectPositioning" -> ResearchRole.LIQUIDITY
         "StudyPatterns", "ScanMarkets" -> ResearchRole.PATTERNS
         "CalculateIndicator", "CalculateFactor", "FindFactors", "StudyFormula", "SearchFormulas", "SaveFormula" -> ResearchRole.MATH
-        "InspectVolatility", "SimulateExecution", "InspectRiskPolicy", "InspectPortfolio", "InspectPaperPosition" -> ResearchRole.RISK
+        "InspectVolatility", "ForecastScenarios", "SimulateExecution", "InspectRiskPolicy", "InspectPortfolio", "InspectPaperPosition" -> ResearchRole.RISK
         "RunBacktest", "RunWalkForward", "RunEvolvingWalkForward", "StudyBinaryContract", "RunReplay", "EvaluateHypothesis" -> ResearchRole.VALIDATION
         else -> ResearchRole.MASTER_AI
     }
