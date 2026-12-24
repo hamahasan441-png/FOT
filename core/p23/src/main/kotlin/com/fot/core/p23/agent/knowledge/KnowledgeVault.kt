@@ -62,6 +62,9 @@ data class KnowledgeSearchResult(val hits: List<KnowledgeHit>, val matching: Int
 
 data class KnowledgeBrief(val text: String, val refs: List<String>)
 
+/** One thing that a pack or own research says. [repeats] counts further entries that say the same about the same data. */
+class KnownThing(val ref: String, val title: String, val text: String, val evidence: String, /** It says that something does not hold. */ val negative: Boolean, val repeats: Int)
+
 /**
  * One search over the claims of the knowledge ledger and the knowledge packs. It runs on the device
  * and trains nothing.
@@ -111,6 +114,13 @@ class KnowledgeVault(
         val items = packs.active().flatMap { pack -> pack.items.map { packDoc(pack, it) } }
         return Index(key, own + items).also { index = it }
     }
+
+    /** All of it, every thing once, the newest first. What was taken back is left out. */
+    @Synchronized
+    fun everything(): List<KnownThing> = index().docs.filter { it.claim?.isInvalidated != true }.groupBy { it.group }.values.map { same ->
+        val d = same.maxBy { it.availableFromMs }
+        d.availableFromMs to KnownThing(d.ref, d.title, d.text, d.evidence, d.subject == KnowledgeSubject.NEGATIVE || d.stance == ClaimStance.REJECTED, same.size - 1)
+    }.sortedByDescending { it.first }.map { it.second }
 
     private fun ownDoc(e: ResearchMemoryEntry, synthetic: Boolean): Doc {
         val said = words(e.statement).filterNot { it.length >= 8 && it.any(Char::isDigit) }.joinToString(" ")

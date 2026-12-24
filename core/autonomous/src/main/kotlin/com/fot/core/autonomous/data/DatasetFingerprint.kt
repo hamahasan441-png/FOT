@@ -1,6 +1,7 @@
 package com.fot.core.autonomous.data
 
 import com.fot.core.model.Candle
+import com.fot.core.model.FuturesState
 import java.security.MessageDigest
 
 /**
@@ -13,6 +14,10 @@ import java.security.MessageDigest
  * then one line per candle, in the given order:
  * <openTimeEpochMs>,<o>,<h>,<l>,<c>,<v | NA>\n
  * ```
+ * A bar of a perpetual carries six more values at the end of its line, each `NA` when it is not known: the funding paid
+ * inside it and at its close, the newest rate, the open interest and the two ratios of long to short. They change what
+ * a backtest gives.
+ *
  * Each price and volume is written as the 16-digit lowercase hex of
  * `java.lang.Double.doubleToLongBits(x)` after normalising `-0.0` to `0.0`. The fingerprint
  * therefore does not depend on how a runtime formats doubles (JDK versions and ART differ). Volume is
@@ -32,7 +37,7 @@ object DatasetFingerprint {
         for (c in candles) {
             row[0] = c.open; row[1] = c.high; row[2] = c.low; row[3] = c.close
             row[4] = if (volumeAvailable) c.volume else null
-            h.add(c.openTimeEpochMs, row)
+            h.add(c.openTimeEpochMs, row, c.futures)
         }
         return h.finish()
     }
@@ -56,16 +61,19 @@ object DatasetFingerprint {
             md.update(sb.toString().toByteArray(Charsets.UTF_8))
         }
 
-        fun add(timestampMs: Long, values: Array<Double?>) {
+        fun add(timestampMs: Long, values: Array<Double?>, futures: FuturesState? = null) {
             check(!finished) { "hasher already finished" }
             sb.setLength(0)
             sb.append(timestampMs)
-            for (v in values) {
-                sb.append(',')
-                if (v == null) sb.append("NA") else bits(sb, v)
-            }
+            for (v in values) put(v)
+            futures?.run { put(fundingInside); put(fundingAtClose); put(fundingRate); put(openInterest); put(longShort); put(topLongShort) }
             sb.append('\n')
             md.update(sb.toString().toByteArray(Charsets.UTF_8))
+        }
+
+        private fun put(value: Double?) {
+            sb.append(',')
+            if (value == null) sb.append("NA") else bits(sb, value)
         }
 
         fun finish(): String {

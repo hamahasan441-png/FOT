@@ -1,5 +1,6 @@
 package com.fot.core.p23
 
+import com.fot.core.model.FuturesState
 import com.fot.core.autonomous.execution.BacktestLabEngine
 import com.fot.core.autonomous.execution.BacktestLabReport
 import com.fot.core.autonomous.execution.BacktestLabRequest
@@ -117,6 +118,10 @@ class ResearchContractsTest {
         val unsupportedResult = provider.supports(request(management = PositionManagement(trailingStopAtrMultiple = 2.0)))
         assertFalse(unsupportedResult.supported)
         assertTrue(unsupportedResult.unsupportedFeatures.contains("TRAILING_STOP_NOT_REPRESENTED"))
+        // The worker does not know the funding of a perpetual, so its result is no check of a result that has it.
+        fun state(funding: Double) = request().let { r -> r.copy(dataset = r.dataset.copy(candles = r.dataset.candles.map { it.copy(futures = FuturesState(0.0, funding)) })) }
+        assertEquals(listOf("FUNDING_NOT_REPRESENTED"), provider.supports(state(0.0001)).unsupportedFeatures)
+        assertEquals("a funding of zero changes nothing", emptyList<String>(), provider.supports(state(0.0)).unsupportedFeatures)
 
         val datasetFp1 = VectorBtAdapter.datasetFingerprint(series.candles, series.timeframe.minutes)
         val datasetFp2 = VectorBtAdapter.datasetFingerprint(series.candles, series.timeframe.minutes)

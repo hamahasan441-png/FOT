@@ -65,21 +65,4 @@ internal object TestFixtures {
             is BuildResult.Invalid -> throw IllegalStateException("Test strategy invalid: ${result.errors.joinToString("; ")}")
         }
     }
-
-    /** Deterministic wavy candle series for lookahead / walk-forward tests. */
-    fun waveSeries(count: Int, start: Long = BASE_TIME, stepMs: Long = HOUR_MS): List<Candle> {
-        val out = ArrayList<Candle>(count)
-        var prev = 100.0
-        for (i in 0 until count) {
-            val phase = i / 12
-            val base = if (phase % 2 == 0) 100.0 + (i % 12) * 1.0 else 112.0 - (i % 12) * 1.0
-            val open = prev
-            val close = base
-            val high = maxOf(open, close) + 0.6
-            val low = minOf(open, close) - 0.6
-            out.add(Candle(start + i * stepMs, open, high, low, close, 1_000.0 + (i % 7) * 50.0))
-            prev = close
-        }
-        return out
-    }
 }

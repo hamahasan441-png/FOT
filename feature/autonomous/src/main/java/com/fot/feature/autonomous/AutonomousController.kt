@@ -66,6 +66,7 @@ import com.fot.core.p23.qx.mission.MissionRunner
 import com.fot.core.p23.qx.mission.MissionState
 import com.fot.core.p23.qx.mission.MissionStore
 import com.fot.core.p23.qx.mission.ResearchMission
+import com.fot.core.p23.marketdata.catalog.ChartDataset
 import com.fot.core.p23.marketdata.catalog.ChartDatasets
 import com.fot.core.p23.marketdata.live.BinanceSpotProvider
 import com.fot.core.p23.marketdata.live.LiveSeriesId
@@ -108,6 +109,7 @@ import com.fot.core.autonomous.evolution.DegradationState
 import com.fot.core.autonomous.evolution.HumanConfirmation
 import com.fot.core.autonomous.evolution.StrategyReviewSignals
 import com.fot.core.autonomous.evolution.StrategySignal
+import com.fot.core.charts.activity.ChartActivity
 import com.fot.core.p23.v4.V4ReviewCandidateFactory
 import com.fot.feature.workspace.terminal.PaperChartOverlay
 import com.fot.feature.workspace.terminal.ResearchEvidenceResolver
@@ -123,6 +125,7 @@ import com.fot.core.p23.risk.InstrumentSpec
 import com.fot.core.p23.risk.MarketContract
 import com.fot.core.p23.risk.SimulationRiskContextModel
 import com.fot.core.model.shell.FotNavGroup
+import com.fot.core.p23.agent.loop.AgentMarket
 import java.io.File
 import java.util.Locale
 
@@ -236,7 +239,7 @@ class AutonomousController(
     val trades: TradeFlowController = TradeFlowController(terminal::liveOnChart, { live.provider }, ::publish)
 
     /** What the open paper positions, or the live markets, risk together. */
-    val portfolio: PortfolioController = PortfolioController({ live.settings.instruments }, ::openLivePositions, ::shownPastMs, live::dailyBars, ::publish)
+    val portfolio: PortfolioController = PortfolioController({ live.settings.instruments }, ::openLivePositions, ::shownPastMs, { market, days, asOf -> live.lastBars(market, Timeframe.D1, days, asOf) }, ::publish)
 
     private val archiveDir = File(filesDir, "archive-download")
     private val importDir = File(filesDir, "dataset-import")
@@ -332,6 +335,10 @@ class AutonomousController(
     }
 
     /** P2.3 integration facade: canonical router, AI gateway client/budget/audit, tools, run cards and research memory. */
+    /** The screens around the chart. Set by the app; without them Master AI can open only the plain chart. */
+    var institutional: InstitutionalTerminalController? = null
+    internal val chartControl = TerminalChartControl(this)
+
     val p23Facade: P23Facade = P23Facade(
         filesDir = filesDir,
         nowMs = nowMs,
@@ -357,6 +364,7 @@ class AutonomousController(
             override fun remove(id: String) = onMain { terminal.deleteDrawing(terminal.state.activePaneIndex, id) }
             override fun own() = onMain { terminal.drawingObjects(terminal.state.activePaneIndex).filter { it.id.startsWith(com.fot.core.p23.agent.ChartDrawingTools.PREFIX) } }
         }
+        facade.toolBackend.chart = chartControl
         // Tools run on their own thread; this must not take the lock of the controller.
         facade.toolBackend.levelForecast = ::levelForecast
         facade.toolBackend.positions = positions::read
@@ -373,9 +381,15 @@ class AutonomousController(
         }
         // V4 risk bridge reads only the active simulated paper session summary; missing session fails closed to UNKNOWN.
         facade.toolBackend.activePaperSummary = { paperEngine?.summary() }
-        facade.toolBackend.evaluateHypothesis = { id ->
-            val hypothesis = orchestrator.hypothesisQueue().firstOrNull { it.id == id } ?: error("No stored hypothesis has the ID '$id'.")
-            orchestrator.runHypothesis(hypothesis, activeSeries(), costs = chartCosts(), nowMs = nowMs())
+        facade.toolBackend.hypotheses = com.fot.core.p23.agent.StoredHypotheses(orchestrator, ::chartCosts, nowMs)
+        facade.toolBackend.templateDrafts = object : com.fot.core.p23.agent.TemplateDrafts {
+            override fun base(id: String?) = onMain { templateOs.find(id ?: terminal.state.templateId) ?: if (id == null) templateOs.defaultTemplate() else null }
+            override fun open() = onMain { templateOs.aiDrafts() }
+            override fun store(draft: com.fot.core.autonomous.template.AiTemplateDraft) = onMain { templateOs.storeAiDraft(draft).also { revision++ } }
+        }
+        facade.toolBackend.paperOrders = object : com.fot.core.p23.agent.PaperOrders {
+            override fun exit(positionId: String, reason: String) = paperClose(reason, positionId)
+            override fun cancel(orderId: String, reason: String) = paperCancel(reason, orderId)
         }
         orchestrator.onTried = { series, strategies, hypotheses -> countShown(series, strategies, hypotheses) }
         terminal.onStrategyTried = { strategy -> ShownTrials.count(qxTrials, activeSeries(), listOf(strategy)) }
@@ -429,6 +443,7 @@ class AutonomousController(
             hypotheses = { orchestrator.hypothesisQueue() },
             ledgerClaim = { id -> p23Facade.memoryStore.findById(id) },
         )
+        terminal.activity = ::activity
         terminal.paperOverlaySource = { symbol, timeframeLabel ->
             paperEngine?.snapshot()?.takeIf { it.symbol == symbol && it.timeframeLabel == timeframeLabel }?.let { snap ->
                 PaperChartOverlay(
@@ -593,6 +608,30 @@ class AutonomousController(
     }
 
     /** The conversation with Master AI. */
+    /** What started last in this session: a task, stored steps, a question or a mission. */
+    internal var latestWork: String? by mutableStateOf(null)
+
+    /** The market of the active pane, without its bars. */
+    private fun shownMarket(): AgentMarket {
+        val pane = terminal.state.activePane()
+        val set = terminal.datasetFor(pane)?.series
+        return AgentMarket(set?.symbol ?: pane.instrumentId, pane.timeframeLabel, "", set?.datasetId.orEmpty(), asOfMs = terminal.state.replayAsOfMs ?: 0L)
+    }
+
+    /** The work of Master AI that the chart shows: what runs now, or else the end of what started last. */
+    private fun activity(): ChartActivity? {
+        // The conversation is read from the disk when it is needed first. The chart does not need it before something started.
+        val latest = latestWork
+        val found = if (latest == null) null else {
+            val tasks = chat.tasks
+            tasks.tasks.firstOrNull { it.id == latest }?.let { AiSteps.activity(it, shownMarket()) }
+                ?: tasks.repeat?.takeIf { AiSteps.repeatId(it.number) == latest }?.let { AiSteps.activity(it, shownMarket()) }
+                ?: chat.work?.takeIf { it.id == latest }
+        }
+        if (found != null && found.end == null) return found
+        return mission?.takeIf { missionRunning || AiSteps.missionId(it.id) == latest }?.let { AiSteps.activity(it, missionRunning, shownMarket()) } ?: found
+    }
+
     val chat: MasterAiChat by lazy { MasterAiChat(this, com.fot.core.p23.qx.chat.ConversationStore(if (persist) dir else null, nowMs), com.fot.core.p23.agent.loop.AgentTaskStore(if (persist) File(dir, "agent") else null, nowMs), nowMs) }
 
     /** The research run whose trades are open. */
@@ -612,6 +651,14 @@ class AutonomousController(
             com.fot.core.p23.qx.mission.SeenData(catalog, p23Facade.memoryStore, plans, missionStore)::until, p23Facade.memoryStore, nowMs)
     }
     val models: LevelModelVersions by lazy { LevelModelVersions(this, levelModels) }
+
+    /** What FOT has, every thing once. It compares and reads, so it does not belong on the main thread. */
+    internal fun catalogs(): List<com.fot.core.p23.zoo.Catalog> = com.fot.core.p23.zoo.Catalogs.read(
+        p23Facade.toolCapabilities(), p23Facade.artifacts.all(), p23Facade.knowledge.everything(), versionStore.all().map { it.definition }, models.state?.versions.orEmpty())
+    val patterns: PatternResearch by lazy { PatternResearch(this, { datasetCatalog?.let { com.fot.core.p23.qx.QxPatternResearch(it, qxTrials, ::qxDevelopmentLimit) } },
+        { datasetCatalog?.let { com.fot.core.p23.qx.QxShapeResearch(it, qxTrials, ::qxDevelopmentLimit) } }) }
+    /** Asks all markets of the app one question about their last bar. */
+    val scans: MarketScans by lazy { MarketScans(this, nowMs) }
     val formulas: FormulaResearch by lazy { FormulaResearch(this) { datasetCatalog?.let { com.fot.core.p23.qx.QxFormulaDiscovery(it, qxTrials, ::qxDevelopmentLimit) } } }
 
     /** What the level model in use says about [series], whose bars must be closed. */
@@ -625,6 +672,7 @@ class AutonomousController(
         rules.working != null -> "A rule is being tested."
         models.working != null -> "A level model is being tested."
         formulas.working != null -> "A formula search is running."
+        patterns.working != null -> "Patterns are being tested."
         else -> null
     }
 
@@ -781,10 +829,41 @@ class AutonomousController(
     /** Shows a bar dataset of the catalog in the active chart pane. Reads a file. */
     fun showDatasetOnChart(datasetId: String) = loadChartDataset(datasetId, open = true)
 
+    /** Shows a dataset with [timeframe] bars. A replay on the chart goes on at its time. Reads the file on another thread. */
+    fun showDatasetOnChart(datasetId: String, timeframe: Timeframe) {
+        val asOf = terminal.state.replayAsOfMs
+        worker.execute { loadChartDataset(datasetId, open = true, untilMs = asOf?.let { chartPartEnd(datasetId, it) }) { terminal.updateActivePane(timeframeLabel = timeframe.label) } }
+    }
+
     /** Shows a dataset with [formula] as a line under it. Reads the file on another thread. */
     fun showFormulaOnChart(datasetId: String, formula: String) {
         worker.execute { loadChartDataset(datasetId, open = true) { terminal.addFormula(formula)?.let { message = it } } }
     }
+
+    /** Shows the corners of a pattern on its dataset. Reads the file on another thread. */
+    fun showPatternOnChart(series: MarketSeries, event: com.fot.core.p23.quant.pattern.PatternEvent) {
+        val datasetId = series.datasetId ?: return
+        val step = series.timeframe.minutes * 60_000L
+        val drawing = com.fot.core.p23.qx.QxPatternResearch.drawing(series, event, nowMs())
+        worker.execute { drawOnDataset(datasetId, listOf(drawing), drawing.anchors.first().timeMs..series.candles[event.knownAt].openTimeEpochMs + com.fot.core.p23.quant.factor.TimingStudy.HORIZON * step) }
+    }
+
+    /** Shows the last places of a shape without a name on its dataset. Reads the file on another thread. */
+    fun showShapeOnChart(done: com.fot.core.p23.qx.QxShapeResearch.Result.Done, index: Int) {
+        val datasetId = done.series.datasetId ?: return
+        val found = com.fot.core.p23.qx.QxShapeResearch.evidence(done, index, nowMs())
+        worker.execute { drawOnDataset(datasetId, found.drawings, found.period(EVIDENCE_BARS * done.series.timeframe.minutes * 60_000L)) }
+    }
+
+    /** Opens a dataset with [drawings] and moves the chart to [period]. Reads the file. */
+    private fun drawOnDataset(datasetId: String, drawings: List<com.fot.core.charts.drawing.DrawingObject>, period: LongRange?, shown: () -> Unit = {}) =
+        loadChartDataset(datasetId, open = true, untilMs = period?.let { chartPartEnd(datasetId, it.last) }) {
+            val pane = terminal.state.activePaneIndex
+            val there = terminal.editor(pane).state.objects.mapTo(HashSet()) { it.id }
+            if (drawings.count { it.id !in there && !terminal.addDrawing(pane, it) } > 0) message = "The chart did not take every drawing."
+            shown()
+            if (period != null) terminal.showPeriod(period.first, period.last)
+        }
 
     /** Puts one test window of a research run on the chart, on another thread. */
     fun openRunWindow(run: com.fot.core.p23.qx.QxRunReplay, number: Int) { worker.execute { showRunOnChart(run, number) } }
@@ -804,11 +883,17 @@ class AutonomousController(
         return (asOfMs + ChartDatasets.MAX_BARS / 2 * barMs).takeIf { it < manifest.timeRangeUtc.lastEventMs }
     }
 
-    private fun loadChartDataset(datasetId: String, open: Boolean, untilMs: Long? = null, shown: () -> Unit = {}) {
-        val catalog = datasetCatalog
-        val got = if (catalog == null) ProviderResult.Failure("NO_CATALOG", "No dataset catalog is available.")
-        else runCatching { ChartDatasets.load(catalog, datasetId, untilMs, ::qxDevelopmentLimit) }
+    /** Reads the part of a dataset that a chart needs for a replay at [asOfMs], or its newest part. */
+    internal fun readChartDataset(datasetId: String, asOfMs: Long?): ProviderResult<ChartDataset> = readChartPart(datasetId, asOfMs?.let { chartPartEnd(datasetId, it) })
+
+    private fun readChartPart(datasetId: String, untilMs: Long?): ProviderResult<ChartDataset> {
+        val catalog = datasetCatalog ?: return ProviderResult.Failure("NO_CATALOG", "No dataset catalog is available.")
+        return runCatching { ChartDatasets.load(catalog, datasetId, untilMs, ::qxDevelopmentLimit) }
             .getOrElse { ProviderResult.Failure("UNREADABLE", "The dataset cannot be read: ${it.message ?: it.javaClass.simpleName}") }
+    }
+
+    private fun loadChartDataset(datasetId: String, open: Boolean, untilMs: Long? = null, shown: () -> Unit = {}) {
+        val got = readChartPart(datasetId, untilMs)
         publish {
             when (got) {
                 is ProviderResult.Success -> {
@@ -824,6 +909,12 @@ class AutonomousController(
             }
             revision++
         }
+    }
+
+    /** An earlier view came back: the live feed and the datasets follow the panes. */
+    internal fun viewChanged() {
+        publish { live.follow(terminal.liveWanted()) }
+        worker.execute { refreshChartDatasets() }
     }
 
     /** Reads the datasets that saved panes show, and those whose reserved part changed. */
@@ -859,6 +950,8 @@ class AutonomousController(
     private val missionToken = java.util.concurrent.atomic.AtomicReference<com.fot.core.p23.v4.OptimizationCancellation?>(null)
     /** The mission that waits for the phone, or null. */
     private val missionWaits = java.util.concurrent.atomic.AtomicReference<String?>(null)
+    /** The mission that runs now, or empty. */
+    @Volatile private var missionNow = ""
     @Volatile private var missionModel: MissionModel? = null
     private val missionRunner by lazy {
         val catalog = datasetCatalog
@@ -870,7 +963,7 @@ class AutonomousController(
                 val direct = missionModel
                 if (m.budget.aiCapUsd.isEmpty() || direct == null) proposeQxDraft(range, m.model, goal, m.goal.text)
                 else directIdea(range, m.model, goal, m.goal.text)?.let { direct(it, m.budget.aiCapUsd) } ?: com.fot.core.p23.qx.QxDiscoveryResult.Blocked("The dataset cannot be used.")
-            }, learn = { levelModels?.learn(it) })
+            }, learn = { levelModels?.learn(it) }, artifacts = p23Facade.artifacts)
     }
 
     var mission: ResearchMission? by mutableStateOf(null)
@@ -911,8 +1004,9 @@ class AutonomousController(
         val token = com.fot.core.p23.v4.OptimizationCancellation()
         if (!missionToken.compareAndSet(null, token)) return
         missionWaits.set(null)
+        missionNow = id
         missionModel = ask
-        publish { missionRunning = true }
+        publish { missionRunning = true; latestWork = AiSteps.missionId(id) }
         kotlin.concurrent.thread(name = "fot-mission", isDaemon = true) {
             val end = runCatching {
                 if (acceptShorter || datasetId.isNotEmpty()) runner.answer(id, acceptShorter, datasetId)
@@ -921,6 +1015,7 @@ class AutonomousController(
             }
             val waits = end.getOrNull()?.state == MissionState.WAITS
             if (waits) missionWaits.set(id)
+            missionNow = ""
             missionToken.set(null)
             val all = missionStore.all()
             publish {
@@ -928,12 +1023,51 @@ class AutonomousController(
                 end.getOrNull()?.let { mission = it }
                 end.exceptionOrNull()?.let { message = "The mission stopped: ${it.message ?: it.javaClass.simpleName}" }
                 missions = all.orEmpty()
+                chat.tasks.artifactsChanged()
                 revision++
             }
             refreshChartDatasets()
+            // The owner asked for it in the instruction. A replay or a task of Master AI that uses the chart goes first; then the buttons of the mission show it.
+            val done = end.getOrNull()?.takeIf { it.state == MissionState.COMPLETE && it.goal.onChart && it.evidence.isNotEmpty() && it.viewBefore.isEmpty() }
+            if (done != null) runCatching { if (onMain { terminal.state.replayAsOfMs == null && chat.tasks.working == null }) putEvidence(done.id, null) }
             // Another mission may still wait for its turn.
             if (waits) goOnWhenThePhoneIsReady(id) else if (end.getOrNull()?.state?.finished == true) resumeMission(ask)
         }
+    }
+
+    /** Shows findings of a mission on the chart: the one at [only], or all. The view of the owner is kept and [hideEvidence] brings it back. Reads files on another thread. */
+    fun showEvidence(id: String, only: Int? = null) = worker.execute { putEvidence(id, only) }
+
+    private fun putEvidence(id: String, only: Int?) {
+        if (missionNow == id) return
+        val m = missionStore.load(id) ?: return
+        val data = m.data ?: return
+        val shown = if (only == null) m.evidence else listOfNotNull(m.evidence.getOrNull(only))
+        val place = shown.firstNotNullOfOrNull { it.period(EVIDENCE_BARS * data.timeframe.minutes * 60_000L) }
+        val before = m.viewBefore.ifEmpty { chartControl.keep() }
+        drawOnDataset(data.datasetId, shown.flatMap { it.drawings }, place) {
+            shown.filter { it.formula.isNotEmpty() }.take(MAX_EVIDENCE_LINES).forEach { e -> terminal.addFormula(e.formula)?.let { message = it } }
+            if (m.viewBefore.isEmpty()) keepMission(m.copy(viewBefore = before))
+        }
+    }
+
+    /** Takes the evidence of a mission off the chart and shows again what the owner saw before. A drawing that the owner changed stays. */
+    fun hideEvidence(id: String) {
+        val m = (listOfNotNull(mission) + missions).firstOrNull { it.id == id && it.viewBefore.isNotEmpty() } ?: return
+        if (missionNow == id) return
+        val made = m.evidence.flatMap { it.drawings }.associateBy { it.id }
+        for (pane in terminal.state.panes.indices) terminal.editor(pane).state.objects
+            .filter { d -> made[d.id]?.let { it.anchors == d.anchors && it.label == d.label && it.style == d.style } == true }.forEach { terminal.deleteDrawing(pane, it.id) }
+        if (!chartControl.bringBack(m.viewBefore)) message = "The earlier view cannot be read any more."
+        keepMission(m.copy(viewBefore = ""))
+    }
+
+    /** Main thread. Saves a change that is not part of the research, and shows it. */
+    private fun keepMission(m: ResearchMission) {
+        if (mission?.id == m.id) mission = m
+        missions = missions.map { if (it.id == m.id) m else it }
+        revision++
+        worker.execute { if (missionNow != m.id) runCatching { missionStore.save(m) } }
     }
 
     private fun goOnWhenThePhoneIsReady(id: String) {
@@ -1474,7 +1608,9 @@ class AutonomousController(
     /** The R-multiples of [version] on bars after its approval, and the latest regime label: from the paper session that trades it, or from its last test on new bars. */
     private fun forwardOf(version: StrategyVersionRecord): Pair<List<Double>, String?> {
         val snap = paperEngine?.snapshot()?.takeIf { it.strategyId == version.strategyId && it.strategyVersion == version.strategyVersion }
-        if (snap != null && snap.closedTrades.isNotEmpty()) return snap.closedTrades.map { it.trade.rMultiple } to snap.decisions.lastOrNull()?.marketRegime
+        // A trade that the owner closed says nothing about the rule.
+        val own = snap?.closedTrades.orEmpty().filter { it.trade.exitReason != PaperTradingEngine.OWNER_EXIT }
+        if (snap != null && own.isNotEmpty()) return own.map { it.trade.rMultiple } to snap.decisions.lastOrNull()?.marketRegime
         val test = rules.tests.lastOrNull { it.versionId == version.versionId }
         return test?.rMultiples.orEmpty() to snap?.decisions?.lastOrNull()?.marketRegime
     }
@@ -1569,6 +1705,7 @@ class AutonomousController(
     init {
         // Saved panes can show datasets. Their bars are read here and not on the main thread.
         if (terminal.datasetsWanted().isNotEmpty()) worker.execute { refreshChartDatasets() }
+        worker.execute { com.fot.core.p23.agent.knowledge.FaultyRules.withdraw(p23Facade.memoryStore, nowMs) }
     }
 
     private fun paperBarKey(id: LiveSeriesId) = SeriesKey(BinanceSpotProvider.FEED_ID, id.instrument.id, id.timeframe)
@@ -1771,12 +1908,32 @@ class AutonomousController(
         say(appendPaperSaveWarning("Autonomous paper trading resumed by user.$caughtUp", engine))
     }
 
-    fun paperCancelPending() = synchronized(paperLock) {
-        val engine = paperSession ?: return
-        val cancelled = engine.cancelPendingEntry()
+    fun paperCancelPending() { runCatching { paperCancel("Cancelled by user") }.onFailure { say(it.message.orEmpty()) } }
+
+    fun paperClosePosition() { runCatching { paperClose("Closed by user") }.onFailure { say(it.message.orEmpty()) } }
+
+    /** Throws the reason when there is no such entry. */
+    private fun paperCancel(reason: String, orderId: String? = null): String = paperOrder { engine ->
+        val order = engine.snapshot().pendingEntry
+        if (order == null || orderId != null && order.id != orderId) error(if (orderId == null) "No pending simulated entry to cancel." else "No pending simulated entry has the ID '$orderId'.")
+        engine.cancelPendingEntry(reason)
+        "Cancelled pending simulated entry ${order.id}."
+    }
+
+    /** Throws the reason when there is no such position or no later bar. */
+    private fun paperClose(reason: String, positionId: String? = null): String = paperOrder { engine ->
+        val position = engine.snapshot().position
+        if (position == null || positionId != null && position.id != positionId) error(if (positionId == null) "No open simulated position to close." else "No open simulated position has the ID '$positionId'.")
+        engine.requestExit(reason) ?: error("The session has no later bar. The position stays open.")
+        "Simulated position ${position.id} closes at the next open." + if (engine.snapshot().paused) " The session is paused, so this happens after you resume it." else ""
+    }
+
+    private fun paperOrder(act: (PaperTradingEngine) -> String): String = synchronized(paperLock) {
+        val engine = paperSession ?: error("No simulated paper session is loaded.")
+        val done = appendPaperSaveWarning(act(engine), engine)
         orchestrator.recordPaperSummary(engine.summary())
-        val base = if (cancelled != null) "Cancelled pending simulated entry ${cancelled.id}." else "No pending simulated entry to cancel."
-        say(appendPaperSaveWarning(base, engine))
+        say(done)
+        done
     }
 
     /** The saved session on the active live chart that a session with another rule would end, or null. */
@@ -1836,7 +1993,7 @@ class AutonomousController(
             whatRemainsUncertain = listOf(
                 data,
                 "Paper-forward results are not proof of future performance and never promote a strategy automatically.",
-            ),
+            ) + closed.count { it.trade.exitReason == PaperTradingEngine.OWNER_EXIT }.let { n -> if (n == 0) emptyList() else listOf("$n trade(s) were closed by the owner and not by the rule.") },
             nowMs = nowMs(),
         )
         val msg = when (result) {
@@ -2469,6 +2626,10 @@ class AutonomousController(
 
         /** Bars before the first traded one of a live paper session, for the indicators. */
         private const val PAPER_WARM_UP_BARS = 500
+        /** Lines of formulas that one press puts under the chart. */
+        private const val MAX_EVIDENCE_LINES = 3
+        /** Bars that the chart shows of one finding. */
+        private const val EVIDENCE_BARS = 240L
     }
 
 }

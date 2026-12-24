@@ -1,5 +1,7 @@
 package com.fot.app
 
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -159,6 +161,45 @@ class TerminalUiTest {
     }
 
     @Test
+    fun aSlowFingerMovesTheChartAsFarAsAFastOne() {
+        val c = controller()
+        setTerminal(c)
+        val pane = c.state.activePane()
+        val total = c.candlesFor(0, pane).size
+        fun first() = c.viewportFor(0, pane, total).firstVisibleIndex
+        fun drag(steps: Int, stepPx: Float): Int {
+            c.resetViewport(0, pane, total)
+            rule.waitForIdle()
+            val before = first()
+            rule.onNodeWithTag("terminal_chart_pane_0").performTouchInput { down(center); repeat(steps) { moveBy(androidx.compose.ui.geometry.Offset(stepPx, 0f)) }; up() }
+            rule.waitForIdle()
+            return before - first()
+        }
+        val fast = drag(10, 30f)
+        val slow = drag(150, 2f)
+        assertTrue("$fast", fast >= 10)
+        assertTrue("$slow instead of $fast", kotlin.math.abs(fast - slow) <= 5)
+    }
+
+    @Test
+    fun theChartSaysWhatWasNotObserved() {
+        val c = controller()
+        setTerminal(c)
+        rule.onNodeWithTag("terminal_chart_pane_0").assert(!androidx.compose.ui.test.hasContentDescription("not observed prices", substring = true))
+        val last = c.candlesFor(0).last()
+        assertNotNull(c.addDrawing(0, com.fot.core.charts.drawing.DrawingTool.TRENDLINE, listOf(com.fot.core.charts.drawing.DrawingAnchor(last.openTimeEpochMs, last.close), com.fot.core.charts.drawing.DrawingAnchor(last.openTimeEpochMs + 10 * c.barMs(), last.close * 1.01))))
+        rule.waitForIdle()
+        rule.onNodeWithTag("terminal_chart_pane_0").assert(androidx.compose.ui.test.hasContentDescription("14 places after the last bar show what drawings expect, not observed prices.", substring = true))
+        // The drawing tools reach the places after the last bar too.
+        c.selectDrawing(0, null)
+        scrollClick("terminal_draw_toggle")
+        scrollClick("terminal_drawing_tool_HORIZONTAL_LINE")
+        rule.onNodeWithTag("terminal_chart_pane_0").performTouchInput { click(androidx.compose.ui.geometry.Offset(width * 0.86f, centerY)) }
+        rule.waitForIdle()
+        assertTrue(c.drawingObjects(0).last().anchors.single().timeMs > last.openTimeEpochMs)
+    }
+
+    @Test
     fun focusPanelsShowAiEvidenceOrderFlowIndicatorsAndStrategies() {
         val c = controller()
         var openedBuilder = false
@@ -243,6 +284,25 @@ class TerminalUiTest {
 
         scrollClick("drawing_delete")
         assertTrue(c.drawingObjects(0).isEmpty())
+    }
+
+    @Test
+    fun aPathTakesCornersUntilTheLastOneIsTappedAgain() {
+        val c = controller()
+        setTerminal(c)
+        scrollClick("terminal_draw_toggle")
+        scrollClick("terminal_drawing_tool_PATH")
+        rule.onNodeWithTag("terminal_drawing_hint").assert(hasText("Tap the last corner again to end it.", substring = true))
+        fun tap(x: Float, y: Float) { rule.onNodeWithTag("terminal_chart_pane_0").performTouchInput { click(center + androidx.compose.ui.geometry.Offset(x, y)) }; rule.waitForIdle() }
+        tap(-120f, 30f)
+        tap(-40f, -40f)
+        tap(40f, 30f)
+        assertTrue(c.drawingObjects(0).isEmpty())
+        tap(40f, 30f)
+        val path = c.drawingObjects(0).single()
+        assertEquals(3, path.anchors.size)
+        assertTrue(path.anchors.zipWithNext().all { (a, b) -> a.timeMs < b.timeMs } && path.anchors[1].price > path.anchors[0].price)
+        assertNull(c.state.activeDrawingTool)
     }
 
     @Test

@@ -1,6 +1,5 @@
 package com.fot.feature.workspace.terminal
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -89,7 +88,6 @@ fun ChartTemplatesScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(colors.canvas)
             .verticalScroll(rememberScrollState())
             .padding(10.dp)
             .testTag("chart_templates_screen"),
@@ -558,7 +556,7 @@ private fun TemplateEditor(
         }
 
         FotSectionHeader(title = "Analytical layers", eyebrow = "LAYERS")
-        ChartLayers.all.forEach { layer ->
+        ChartLayers.shown.forEach { layer ->
             val on = edit.layers.visibility[layer.id] ?: false
             FotFilterChip(
                 text = layer.label,

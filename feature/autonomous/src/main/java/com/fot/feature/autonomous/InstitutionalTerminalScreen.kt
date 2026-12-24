@@ -59,6 +59,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -67,6 +68,7 @@ import com.fot.core.designsystem.components.FotBadge
 import com.fot.core.designsystem.components.FotButton
 import com.fot.core.designsystem.components.FotButtonSize
 import com.fot.core.designsystem.components.FotTone
+import com.fot.core.designsystem.fx.fotBar
 import com.fot.core.fixtures.SyntheticFixtures
 import com.fot.core.model.Timeframe
 import com.fot.core.p23.marketdata.catalog.ChartDatasets
@@ -160,7 +162,7 @@ private fun InstitutionalTerminalContent(
     val dualHvn = unified && controller.unifiedWorkspace == UnifiedTerminalWorkspace.DUAL_HVN
     val workspaceLabel = if (unified) controller.unifiedWorkspace.label else controller.workspace.label
     Box(
-        modifier.fillMaxSize().background(T.colors.canvas)
+        modifier.fillMaxSize()
             .then(keys)
             .testTag("institutional_terminal"),
     ) {
@@ -223,9 +225,9 @@ private fun InstitutionalTerminalContent(
                     if (!chartExpanded) {
                         Surface(
                             onClick = { mobilePanelOpen = !mobilePanelOpen },
-                            color = T.colors.surface,
+                            color = Color.Transparent,
                             shape = RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp),
-                            modifier = Modifier.fillMaxWidth().testTag("institutional_panel_handle"),
+                            modifier = Modifier.fillMaxWidth().fotBar(lineAtBottom = false).testTag("institutional_panel_handle"),
                         ) {
                             Row(Modifier.padding(horizontal = 12.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Box(Modifier.width(34.dp).height(3.dp).clip(RoundedCornerShape(2.dp)).background(T.colors.borderStrong))
@@ -314,7 +316,7 @@ private fun InstitutionalTopBar(
     var instrumentMenu by remember { mutableStateOf(false) }
     var timeframeMenu by remember { mutableStateOf(false) }
     val pane = controller.terminal.state.activePane()
-    Column(Modifier.fillMaxWidth().background(T.colors.surface)) {
+    Column(Modifier.fillMaxWidth().fotBar(lineAtBottom = true)) {
         Row(
             Modifier.fillMaxWidth().height(if (wide) T.layout.topBarHeight else 44.dp).padding(horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -351,7 +353,7 @@ private fun InstitutionalTopBar(
             }
             Spacer(Modifier.width(T.space.space2))
             if (!hostedCompact) {
-                FotBadge(if (marketType == QuantMarketType.CRYPTO) "CRYPTO" else "FOREX", if (marketType == QuantMarketType.CRYPTO) FotTone.INFO else FotTone.NEUTRAL)
+                FotBadge(controller.terminal.instrumentFor(pane).assetClass.label.uppercase(), if (marketType == QuantMarketType.CRYPTO) FotTone.INFO else FotTone.NEUTRAL)
                 Spacer(Modifier.width(T.space.space2))
             }
             Box {
@@ -406,7 +408,7 @@ private fun InstitutionalTopBar(
 @Composable
 private fun WorkspaceStrip(controller: InstitutionalTerminalController) {
     Row(
-        Modifier.fillMaxWidth().height(T.layout.workspaceStripHeight).background(T.colors.surfaceRaised)
+        Modifier.fillMaxWidth().height(T.layout.workspaceStripHeight).fotBar(lineAtBottom = false)
             .horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {

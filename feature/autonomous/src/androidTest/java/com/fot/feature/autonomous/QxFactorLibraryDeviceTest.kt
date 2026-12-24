@@ -51,7 +51,7 @@ class QxFactorLibraryDeviceTest {
         compose.onNodeWithTag("qx_open_zoo").performClick()
         compose.waitUntil(10_000) { compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
         compose.onNode(hasSetTextAction()).performTextReplacement("qlib158_vma5")
-        compose.onNodeWithText("1 / 478").assertExists()
+        compose.onNodeWithText("1 / 487").assertExists()
         compose.onNodeWithText("Requires a historical catalog dataset", substring = true).assertExists()
         compose.onNodeWithText("Compare factor with subsequent returns").assertDoesNotExist()
         compose.runOnIdle { current.value = exchange }

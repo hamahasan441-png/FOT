@@ -7,6 +7,7 @@ import com.fot.core.autonomous.stats.StatVerdict
 import com.fot.core.model.Direction
 import java.util.Locale
 import kotlin.random.Random
+import kotlin.math.sqrt
 
 /**
  * A fixed candidate against a baseline and against doing nothing, on the same consecutive windows.
@@ -118,5 +119,59 @@ object RandomEntryTest {
         val p = (1.0 + asGood) / (RUNS + 1)
         return StatVerdict(METHOD, if (p <= MAX_P) StatOutcome.PASS else StatOutcome.FAIL, p, policy.version, result.size,
             String.format(Locale.ROOT, "Mean result of a trade: %.3f R, with random entries %.3f R. %d of %d random runs were as good.", own, sum / RUNS, asGood, RUNS))
+    }
+}
+
+/**
+ * Does the market state at the signal matter for a rule? It names the state whose trades did worst against all others.
+ * The same choice is made on shifted copies: the results keep their order and move against the states. So neither the
+ * number of states nor a run of similar results makes a state look important.
+ */
+object StateTest {
+    private const val SHIFTS = 999
+
+    /** [compared] holds every state that could have been named. The means are net results of a trade in R. */
+    class Result(val state: String, val trades: Int, val meanR: Double, val otherTrades: Int, val otherMeanR: Double, val compared: List<String>, val p: Double) {
+        val matters: Boolean get() = p <= 0.05
+        fun text(): String {
+            fun f(x: Double, digits: Int) = String.format(Locale.ROOT, "%.${digits}f", x)
+            return "Trades in the state ${state.lowercase().replace('_', ' ')} did worst: ${f(meanR, 2)} R on average in $trades trades, ${f(otherMeanR, 2)} R in the other $otherTrades. " +
+                "Chance alone shows such a difference in ${f(p * 100, if (p < 0.01) 1 else 0)} % of cases" + if (matters) "." else ", so it says nothing about the rule."
+        }
+    }
+
+    /** Null when no state has enough trades inside and outside of it. */
+    fun run(trades: List<SimulatedTrade>, policy: StatPolicy = StatPolicy.DEFAULT): Result? {
+        val n = trades.size
+        val compared = trades.groupingBy { it.entryRegime }.eachCount().filter { (state, own) -> state != RegimeClassifier.UNKNOWN && own >= policy.minTrades && n - own >= policy.minTrades }.keys.sorted()
+        if (compared.isEmpty()) return null
+        val group = IntArray(n) { compared.indexOf(trades[it].entryRegime) }
+        val r = DoubleArray(n) { trades[it].rMultiple }
+        val total = r.sum()
+        val squares = r.sumOf { it * it }
+        val count = IntArray(compared.size) { g -> group.count { it == g } }
+        val sum = DoubleArray(compared.size)
+        val square = DoubleArray(compared.size)
+        /** How much better the trades outside of a state were, in standard errors. */
+        fun against(g: Int): Double {
+            val own = count[g]
+            val rest = n - own
+            val mean = sum[g] / own
+            val other = (total - sum[g]) / rest
+            val error = (square[g] / own - mean * mean) / own + ((squares - square[g]) / rest - other * other) / rest
+            return if (error > 0) (other - mean) / sqrt(error) else 0.0
+        }
+        fun worst(shift: Int): Pair<Int, Double> {
+            sum.fill(0.0)
+            square.fill(0.0)
+            for (i in 0 until n) { val g = group[i]; if (g >= 0) { val x = r[(i + shift) % n]; sum[g] += x; square[g] += x * x } }
+            return compared.indices.map { it to against(it) }.maxByOrNull { it.second }!!
+        }
+        val (g, value) = worst(0)
+        val mean = sum[g] / count[g]
+        val other = (total - sum[g]) / (n - count[g])
+        val shifts = (1 until n).let { all -> if (n - 1 <= SHIFTS) all.toList() else List(SHIFTS) { 1 + (it.toLong() * (n - 1) / SHIFTS).toInt() } }
+        val asGood = shifts.count { worst(it).second >= value }
+        return Result(compared[g], count[g], mean, n - count[g], other, compared, (1.0 + asGood) / (1 + shifts.size))
     }
 }

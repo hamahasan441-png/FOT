@@ -1,6 +1,5 @@
 package com.fot.core.autonomous.ai
 
-import com.fot.core.model.Direction
 
 /**
  * Bounded deterministic execution of the 23 logical intelligence roles.
@@ -243,16 +242,4 @@ class AiIntelligenceEngine(private val logLimit: Int = 300) {
     companion object {
         const val ROLES_EXPECTED = 23
     }
-}
-
-/** Typed contract helper for the Final Decision Engine's paper-decision path. */
-object FinalDecisionContract {
-    data class PaperDecisionInput(
-        val symbol: String,
-        val timeframeLabel: String,
-        val riskState: RiskState,
-        val criticVerdict: String,
-        val marketObservationSummary: String,
-        val direction: Direction,
-    )
 }

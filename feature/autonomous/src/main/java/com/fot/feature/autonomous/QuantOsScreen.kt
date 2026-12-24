@@ -26,6 +26,7 @@ import com.fot.core.designsystem.components.FotButtonVariant
 import com.fot.core.designsystem.components.FotFilterChip
 import com.fot.core.designsystem.components.FotNoticeStrip
 import com.fot.core.designsystem.components.FotTone
+import com.fot.core.designsystem.fx.fotBar
 import com.fot.core.designsystem.theme.FotTheme
 import com.fot.core.model.shell.FotNavGroup
 import kotlinx.coroutines.CancellationException
@@ -83,9 +84,9 @@ fun QuantOsScreen(
     val runner = rememberActionRunner(controller)
     val runAction = runner.run
 
-    Column(modifier.fillMaxSize().background(colors.canvas).testTag("quant_os_screen")) {
+    Column(modifier.fillMaxSize().testTag("quant_os_screen")) {
         Column(
-            Modifier.fillMaxWidth().background(colors.surface).padding(horizontal = space.space3, vertical = space.space1),
+            Modifier.fillMaxWidth().fotBar(lineAtBottom = true).padding(horizontal = space.space3, vertical = space.space1),
             verticalArrangement = Arrangement.spacedBy(space.space1),
         ) {
             Row(

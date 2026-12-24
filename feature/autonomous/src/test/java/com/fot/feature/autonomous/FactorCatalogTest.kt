@@ -12,7 +12,7 @@ class FactorCatalogTest {
             Regex("\"id\":\"(\\w+)\"").find(line)!!.groupValues[1] to
                 Regex("\"inputs\":\\[([^]]*)]").find(line)!!.groupValues[1].split(',').map { it.trim('"') }.toSet()
         }
-        assertEquals(478, rows.size)
+        assertEquals(487, rows.size)
         assertTrue(rows.keys.containsAll(FactorLibrary.ids))
         for (factor in FactorLibrary.all()) {
             val declared = rows.getValue(factor.id)

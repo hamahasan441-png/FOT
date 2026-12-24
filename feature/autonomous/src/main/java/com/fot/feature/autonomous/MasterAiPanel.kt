@@ -2,6 +2,7 @@ package com.fot.feature.autonomous
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Text
@@ -14,6 +15,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -32,6 +34,8 @@ import com.fot.core.designsystem.components.FotPanelSection
 import com.fot.core.designsystem.components.FotPanelStyle
 import com.fot.core.designsystem.components.FotTextField
 import com.fot.core.designsystem.components.FotTone
+import com.fot.core.designsystem.fx.FotOrb
+import com.fot.core.designsystem.fx.OrbMood
 import com.fot.core.designsystem.theme.FotTheme
 import com.fot.core.p23.agent.loop.AgentTask
 import com.fot.core.p23.agent.loop.AgentTaskState
@@ -70,6 +74,7 @@ internal fun MasterAiPanel(controller: AutonomousController, onOpenChart: () -> 
     FotPanelSection(title = "Ask Master AI", style = FotPanelStyle.CARD, testTag = "master_ai_chat",
         subtitle = "Ask in English or Kurdish about the chart, the knowledge or a research. Answers show the evidence they rest on.") {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(space.space3)) {
+            AiHero(controller, chat)
             FotTextField(text, { text = it.take(ResearchGoal.MAX_TEXT) }, "Question or instruction", singleLine = false, testTag = "chat_input",
                 placeholder = "Where are support and resistance?")
             QuantActionRow {
@@ -103,7 +108,7 @@ private fun Turn(controller: AutonomousController, chat: MasterAiChat, question:
     val colors = FotTheme.tokens.colors
     Column(Modifier.fillMaxWidth().testTag("chat_turn_${question.id}"), verticalArrangement = Arrangement.spacedBy(space.space2)) {
         Text(question.text, style = type.label, color = colors.textSecondary)
-        chat.tasks.of(question.id)?.let { TaskProgress(chat.tasks, it) }
+        chat.tasks.of(question.id)?.let { TaskProgress(chat.tasks, it, onOpenChart) }
         if (chat.tasks.canStart(question.id)) QuantActionRow {
             FotButton("Let ${chat.settings.model.substringAfter('/')} work on it with tools", onClick = { chat.tasks.price(question.id, question.text) }, enabled = !chat.busy, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "chat_task_${question.id}")
         }
@@ -112,7 +117,7 @@ private fun Turn(controller: AutonomousController, chat: MasterAiChat, question:
             SelectionContainer { Text(a.text, style = type.body, color = colors.textPrimary, modifier = Modifier.testTag("chat_answer_${a.id}").semantics { liveRegion = LiveRegionMode.Polite }) }
             if (a.source.isNotEmpty()) Text(a.source, style = type.caption, color = colors.textMuted)
             a.warnings.forEach { FotNotice(it, tone = colors.warning) }
-            if (a.missionId.isNotEmpty()) MissionProgress(controller, a.missionId, onSection)
+            if (a.missionId.isNotEmpty()) MissionProgress(controller, a.missionId, onOpenChart, onSection)
             var open by remember(a.id) { mutableStateOf(false) }
             QuantActionRow {
                 a.actions.forEach { action -> FotButton(action.label, onClick = { chat.act(a, action) }, enabled = !chat.busy, size = FotButtonSize.SMALL, testTag = "chat_action_${action.kind.name.lowercase()}") }
@@ -133,15 +138,19 @@ private fun Turn(controller: AutonomousController, chat: MasterAiChat, question:
 
 /** The state of a research as it is now, not as it was when the message was written. */
 @Composable
-private fun MissionProgress(controller: AutonomousController, id: String, onSection: (QuantDestination) -> Unit) {
+private fun MissionProgress(controller: AutonomousController, id: String, onOpenChart: () -> Unit, onSection: (QuantDestination) -> Unit) {
     val running = controller.missionRunning && controller.mission?.id == id
     val m = controller.mission?.takeIf { it.id == id } ?: controller.missions.firstOrNull { it.id == id } ?: return
     Column(Modifier.fillMaxWidth().testTag("chat_mission_$id"), verticalArrangement = Arrangement.spacedBy(FotTheme.tokens.space.space1)) {
-        FotBadge(if (m.state == MissionState.RUNNING && !running) "Interrupted" else m.state.label, if (m.state == MissionState.COMPLETE) FotTone.BULL else FotTone.INFO)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(FotTheme.tokens.space.space3)) {
+            FotOrb(if (running) OrbMood.WORKS else if (m.state == MissionState.COMPLETE) OrbMood.WAITS else OrbMood.REST)
+            FotBadge(if (m.state == MissionState.RUNNING && !running) "Interrupted" else m.state.label, if (m.state == MissionState.COMPLETE) FotTone.BULL else FotTone.INFO)
+        }
         FotMeter(m.log.size / MissionStep.entries.size.toFloat())
         if (!m.state.finished) m.nextStep?.let { FotKeyValueRow(if (running) "Now" else "Next", it.label, mono = false) }
         if (m.message.isNotEmpty()) FotNotice(m.message, tone = FotTheme.tokens.colors.warning)
         if (m.state == MissionState.COMPLETE) FotNotice(MissionReport.conclusion(m), tone = FotTheme.tokens.colors.info)
+        if (m.state == MissionState.COMPLETE) EvidenceButtons(controller, m, "chat_mission", onOpenChart)
         QuantActionRow {
             if (running) FotButton("Pause", onClick = controller::pauseMission, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "chat_mission_pause")
             FotButton("Open the research", onClick = { controller.showMission(id); onSection(QuantDestination.DISCOVERY) }, variant = FotButtonVariant.GHOST, size = FotButtonSize.SMALL, testTag = "chat_mission_open")
@@ -178,7 +187,8 @@ private fun TaskOffer(chat: MasterAiChat, offer: MasterAiTasks.Offer) {
         FotKeyValueRow("At most", "${offer.price.requests} requests, USD ${offer.price.atMostUsd.toPlainString()} together")
         FotNotice("The model chooses tools of FOT and reads their results. Your question, the results and facts about the chart go to OpenRouter and this provider, " +
             (if (chat.settings.taskReadsAccount) "also your simulated account and research notes, as you allowed in Settings. " else "not your simulated account, your notes or knowledge that you imported. ") +
-            "It may draw on the chart and store formulas and steps, which you can undo or retire. It cannot ask for orders, change risk limits or run code.", tone = colors.warning)
+            (if (chat.settings.taskReadsChart) "Your drawings and the names of your markets go there too, as you allowed in Settings. " else "Of your drawings only their number goes there. ") +
+            "It may open another market, bar size or earlier moment on your chart, draw there, and store formulas and steps. You can bring your chart back, undo a drawing and retire what was stored. It cannot ask for orders, change risk limits or run code.", tone = colors.warning)
         if (!offer.price.nativeCalls) FotNotice("This model has no tool calls of its own and writes them as text. It may need more requests.", tone = colors.info)
         QuantActionRow {
             FotButton("Start", onClick = chat.tasks::start, enabled = chat.tasks.working == null, size = FotButtonSize.SMALL, testTag = "chat_task_start")
@@ -189,19 +199,26 @@ private fun TaskOffer(chat: MasterAiChat, offer: MasterAiTasks.Offer) {
 
 /** What a task did until now. The list holds calls that FOT ran, not calls that the model talks about. */
 @Composable
-private fun TaskProgress(tasks: MasterAiTasks, t: AgentTask) {
+private fun TaskProgress(tasks: MasterAiTasks, t: AgentTask, onOpenChart: () -> Unit) {
     val type = FotTheme.tokens.type
     val colors = FotTheme.tokens.colors
     val running = tasks.working == t.id
     var reply by rememberSaveable(t.id) { mutableStateOf("") }
     Column(Modifier.fillMaxWidth().testTag("chat_task_progress_${t.questionId}"), verticalArrangement = Arrangement.spacedBy(FotTheme.tokens.space.space1)) {
-        FotBadge(t.state.label, when (t.state) { AgentTaskState.DONE -> FotTone.BULL; AgentTaskState.STOPPED, AgentTaskState.CANCELLED -> FotTone.WARNING; else -> FotTone.INFO })
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(FotTheme.tokens.space.space3)) {
+            FotOrb(t.state.mood(running))
+            FotBadge(t.state.label, when (t.state) { AgentTaskState.DONE -> FotTone.BULL; AgentTaskState.STOPPED, AgentTaskState.CANCELLED -> FotTone.WARNING; else -> FotTone.INFO })
+        }
         if (!t.state.finished) FotMeter(t.requests.size / t.limits.requests.toFloat())
         FotKeyValueRow("Used", "${t.requests.size} of ${t.limits.requests} requests, ${t.evidence.size} tool calls, USD ${t.reservedUsd.stripTrailingZeros().toPlainString()} reserved")
         if (!t.state.finished) t.plan.forEach { Text(it, style = type.caption, color = colors.textSecondary) }
-        t.evidence.forEach { e -> Text("${e.id} · ${MasterAiTasks.line(e)} · ${when (e.state) { EvidenceState.OK -> "ran"; EvidenceState.STARTED -> "runs"; EvidenceState.FAILED -> "failed"; EvidenceState.INTERRUPTED -> "interrupted" }}", style = type.caption, color = colors.textMuted, modifier = Modifier.testTag("chat_task_call_${e.id}")) }
+        TaskSteps(t, running)
         if (t.message.isNotEmpty()) FotNotice(t.message, tone = if (t.state == AgentTaskState.ASKS) colors.info else colors.warning, testTag = "chat_task_message")
         if (t.state == AgentTaskState.DONE && !t.reviewed) Text("No independent check accepted this answer.", style = type.caption, color = colors.warning)
+        if (t.evidence.any { it.tool in MasterAiTasks.ON_CHART && it.state == EvidenceState.OK }) QuantActionRow {
+            FotButton("Show the chart", onClick = onOpenChart, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "chat_task_chart")
+            if (!running && t.viewBefore.isNotEmpty()) FotButton("Bring back my chart", onClick = { tasks.bringBack(t) }, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "chat_task_chart_back")
+        }
         if (!running && tasks.canKeep(t)) {
             var name by rememberSaveable(t.id, "keep") { mutableStateOf("") }
             FotTextField(name, { name = it.take(40) }, "Name for these steps", testTag = "chat_task_keep_name")
@@ -241,6 +258,7 @@ internal fun MasterAiSettingsSection(chat: MasterAiChat) {
             if (s.mayAnswerAtOnce) Numbers("AI proposals of a research that you start in the conversation", listOf(0, 1, 2, 3), s.proposals, "master_ai_proposals") { chat.changeSettings(s.copy(proposals = it)) }
             Numbers("Requests of a task with tools at most", listOf(4, 10, 20), s.taskRequests, "master_ai_task_requests") { chat.changeSettings(s.copy(taskRequests = it)) }
             QuantActionRow { FotFilterChip("A task may read my simulated account and research notes", s.taskReadsAccount, { chat.changeSettings(s.copy(taskReadsAccount = !s.taskReadsAccount)) }, testTag = "master_ai_task_account") }
+            QuantActionRow { FotFilterChip("A task may read my drawings and the names of my markets and datasets", s.taskReadsChart, { chat.changeSettings(s.copy(taskReadsChart = !s.taskReadsChart)) }, testTag = "master_ai_task_chart") }
             Numbers("Rules to test at most", listOf(1, 3, 6, 12), s.rules, "master_ai_rules") { chat.changeSettings(s.copy(rules = it)) }
             Numbers("Minutes at most", listOf(15, 60, 240), s.minutes, "master_ai_minutes") { chat.changeSettings(s.copy(minutes = it)) }
             Text("Voice and language", style = FotTheme.tokens.type.label, color = colors.textSecondary)

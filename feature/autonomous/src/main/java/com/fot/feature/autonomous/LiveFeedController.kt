@@ -94,9 +94,9 @@ class LiveFeedController internal constructor(
         if (settings.active) provider.barsSince(id.instrument, id.timeframe, sinceMs, maxBars)
         else ProviderResult.Failure("LIVE_DATA_OFF", "Live data is switched off.")
 
-    /** The last [count] finished daily bars of [instrument] at [asOfMs], or now. Waits for the exchange, so never call it on the main thread. */
-    internal fun dailyBars(instrument: Instrument, count: Int, asOfMs: Long?): ProviderResult<List<Candle>> =
-        if (settings.active) provider.lastBars(instrument, Timeframe.D1, count, asOfMs)
+    /** The last [count] finished bars of [instrument] at [asOfMs], or now. Waits for the exchange, so never call it on the main thread. */
+    internal fun lastBars(instrument: Instrument, timeframe: Timeframe, count: Int, asOfMs: Long?): ProviderResult<List<Candle>> =
+        if (settings.active) provider.lastBars(instrument, timeframe, count, asOfMs)
         else ProviderResult.Failure("LIVE_DATA_OFF", "Live data is switched off.")
 
     /** Shows [symbol] in the active chart pane. */

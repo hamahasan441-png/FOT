@@ -1,6 +1,7 @@
 package com.fot.core.p23.marketdata.catalog
 
 import com.fot.core.model.Candle
+import com.fot.core.model.FuturesState
 import com.fot.core.p23.marketdata.CandleProjection
 import com.fot.core.p23.marketdata.CandleReader
 
@@ -25,6 +26,9 @@ class RecordTable(initialCapacity: Int = 1024) {
     /** True when at least one row has a turnover or a taker buy volume. */
     val hasTradeDetail: Boolean get() = cols[TURNOVER] != null || cols[TAKER_BUY_VOLUME] != null
 
+    /** True when at least one row states something about a perpetual future. */
+    val hasFutures: Boolean get() = FUTURES.any { cols[it] != null }
+
     /** Heap bytes held by the allocated columns. */
     val allocatedBytes: Long get() =
         t.size * (8L + cols.count { it != null } * 8L + (if (side != null) 1L else 0L) + (if (avail != null) 8L else 0L))
@@ -38,6 +42,10 @@ class RecordTable(initialCapacity: Int = 1024) {
         put(OPEN, r.open); put(HIGH, r.high); put(LOW, r.low); put(CLOSE, r.close); put(VOLUME, r.volume)
         put(BID, r.bid); put(ASK, r.ask); put(PRICE, r.price); put(SIZE, r.size)
         put(TURNOVER, r.turnover); put(TAKER_BUY_VOLUME, r.takerBuyVolume)
+        r.futures?.let { f ->
+            put(FUNDING_INSIDE, f.fundingInside); put(FUNDING_AT_CLOSE, f.fundingAtClose); put(FUNDING_RATE, f.fundingRate)
+            put(OPEN_INTEREST, f.openInterest); put(LONG_SHORT, f.longShort); put(TOP_LONG_SHORT, f.topLongShort)
+        }
         if (r.open == null) missingOpen = true
         val s: Byte = when (r.side) { "BUY" -> 1; "SELL" -> 2; "UNKNOWN" -> 3; else -> 0 }
         if (s != NO_SIDE) (side ?: ByteArray(t.size).also { side = it })[size] = s
@@ -75,11 +83,14 @@ class RecordTable(initialCapacity: Int = 1024) {
         return a[i].takeUnless { it == NO_AVAILABILITY }
     }
 
+    /** What row [i] states about a perpetual future, or null when it states nothing. */
+    fun futuresAt(i: Int): FuturesState? = if (hasFutures) DatasetFuturesDetail.state { value(i, FUTURES.first + it) } else null
+
     operator fun get(i: Int): DatasetRecord = DatasetRecord(
         timestampMs = t[i], open = value(i, OPEN), high = value(i, HIGH), low = value(i, LOW), close = value(i, CLOSE),
         volume = value(i, VOLUME), bid = value(i, BID), ask = value(i, ASK), price = value(i, PRICE), size = value(i, SIZE),
         side = sideAt(i), availableAtMs = availableAt(i),
-        turnover = value(i, TURNOVER), takerBuyVolume = value(i, TAKER_BUY_VOLUME),
+        turnover = value(i, TURNOVER), takerBuyVolume = value(i, TAKER_BUY_VOLUME), futures = futuresAt(i),
     )
 
     fun toRecords(): List<DatasetRecord> = List(size) { get(it) }
@@ -131,12 +142,15 @@ class RecordTable(initialCapacity: Int = 1024) {
     /** OHLC rows as candles. Absent volume becomes the documented placeholder; check `volumeAvailable`. */
     fun candles(): List<Candle> {
         val out = ArrayList<Candle>(size)
+        var state: FuturesState? = null
         for (i in 0 until size) {
             val o = raw(i, OPEN)
             if (o.isNaN()) continue
+            // Most bars state the same as the one before, so they share it.
+            futuresAt(i).let { if (it != state) state = it }
             val v = raw(i, VOLUME)
             out.add(Candle(t[i], o, raw(i, HIGH), raw(i, LOW), raw(i, CLOSE), if (v.isNaN()) com.fot.core.p23.marketdata.CandleProjection.VOLUME_ABSENT_PLACEHOLDER else v,
-                value(i, TURNOVER), value(i, TAKER_BUY_VOLUME)))
+                value(i, TURNOVER), value(i, TAKER_BUY_VOLUME), state))
         }
         return out
     }
@@ -168,7 +182,15 @@ class RecordTable(initialCapacity: Int = 1024) {
         const val COLUMN_COUNT = 9
         const val TURNOVER = 9
         const val TAKER_BUY_VOLUME = 10
-        private const val STORED_COLUMNS = 11
+        const val FUNDING_INSIDE = 11
+        const val FUNDING_AT_CLOSE = 12
+        const val FUNDING_RATE = 13
+        const val OPEN_INTEREST = 14
+        const val LONG_SHORT = 15
+        const val TOP_LONG_SHORT = 16
+        /** The columns of a perpetual future. */
+        val FUTURES = FUNDING_INSIDE..TOP_LONG_SHORT
+        private const val STORED_COLUMNS = 17
         private const val NO_AVAILABILITY = Long.MIN_VALUE
         private const val NO_SIDE: Byte = 0
 

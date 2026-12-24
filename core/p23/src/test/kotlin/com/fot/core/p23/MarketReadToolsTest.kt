@@ -1,15 +1,23 @@
 package com.fot.core.p23
 
+import com.fot.core.autonomous.execution.ExecutionCosts
 import com.fot.core.autonomous.execution.MarketSeries
 import com.fot.core.autonomous.observer.StructureAnalyzer
 import com.fot.core.autonomous.stats.TrialMarket
 import com.fot.core.autonomous.stats.TrialRegistry
+import com.fot.core.autonomous.orchestration.AutonomousOrchestrator
+import com.fot.core.autonomous.template.AiTemplateDraft
+import com.fot.core.autonomous.template.TemplateOsService
+import com.fot.core.charts.template.TemplateOutcome
 import com.fot.core.indicators.IndicatorInput
 import com.fot.core.indicators.IndicatorRegistry
 import com.fot.core.model.Candle
 import com.fot.core.model.Timeframe
 import com.fot.core.p23.agent.AgentSkills
 import com.fot.core.p23.agent.AgentToolCall
+import com.fot.core.p23.agent.PaperOrders
+import com.fot.core.p23.agent.StoredHypotheses
+import com.fot.core.p23.agent.TemplateDrafts
 import com.fot.core.p23.agent.ToolExecutionContext
 import com.fot.core.p23.agent.ToolResult
 import com.fot.core.p23.marketdata.catalog.DatasetVolumeSemantics
@@ -209,6 +217,34 @@ class MarketReadToolsTest {
         assertTrue("$tried", tried in 1..6)
         val later = TrialMarket("COIN", "1H", s.candles[100].openTimeEpochMs, s.candles.last().openTimeEpochMs)
         assertEquals(tried, registry.count(QxRecipeCompiler.strategyId(QxRecipeFamily.LEVEL_BOUNCE), "another-file", later).trials)
+        // Three questions about the groups, and one for every shape that ran for the choice.
+        val groups = f.ok("quant_researcher", "StudyPatterns", market + mapOf("shapeBars" to "16", "find" to "GROUPS"))
+        assertEquals(8, groups.getValue("groups").lines().size)
+        assertTrue(groups.getValue("now"), Regex("group [1-8], market state (trending up|trending down|range|transition), moves (calm|usual moves|strong moves).*").matches(groups.getValue("now")))
+        assertEquals(tried + 3, registry.readEntries()!!.size)
+        val telling = f.ok("quant_researcher", "StudyPatterns", market + mapOf("shapeBars" to "16", "find" to "TELLING"))
+        assertTrue(telling.getValue("answer").startsWith("100 shapes were compared"))
+        assertEquals(tried + 103, registry.count("other", "later", later).trials)
+        // Patterns with a name: one trial for each that came often enough, and the same study again is no new trial.
+        val named = market + mapOf("shapeBars" to "16", "find" to "NAMED", "slippagePct" to "0.02")
+        val known = f.ok("quant_researcher", "StudyPatterns", named)
+        val tested = known.getValue("patterns").lines()
+        assertTrue(known.getValue("answer"), tested.size in 5..22 && known.getValue("answer").startsWith("${tested.size} patterns were tested."))
+        assertTrue(tested.first(), tested.all { Regex("(NOT )?HELD: .*: earlier part [0-9.]+ % right in \\d+ cases, usual [0-9.]+ %; later part [0-9.]+ % right in \\d+ cases, usual [0-9.]+ %\\..* Chance \\+[0-9.]+, known \\d+ bars after the last corner\\.").matches(it) })
+        assertEquals(tried + 103 + tested.size, registry.count("other", "later", later).trials)
+        assertEquals(known, f.ok("quant_researcher", "StudyPatterns", named))
+        // What is there now became known at a close of the last 16 bars, after its corners.
+        val present = known.getValue("now").lines()
+        val times = s.candles.map { it.openTimeEpochMs }.toSet()
+        assertTrue(present.toString(), present.isNotEmpty())
+        for (line in present) {
+            val knownAt = Regex("knownAtMs=(\\d+)").find(line)!!.groupValues[1].toLong()
+            val corners = Regex("(\\d{13}) at ").findAll(line.substringAfter("corners")).map { it.groupValues[1].toLong() }.toList()
+            assertTrue(line, knownAt in now - 16 * hour + 1..now && corners.isNotEmpty() && corners.all { it in times && it < knownAt })
+            assertTrue(line.substringBefore(",") + ":" in known.getValue("rules"))
+        }
+        assertTrue(f.refused("quant_researcher", "StudyPatterns", named - "slippagePct").contains("slippagePct"))
+        assertEquals("INSUFFICIENT_DATA", facade(series()).ok("quant_researcher", "StudyPatterns", named)["status"])
         assertEquals("INSUFFICIENT_DATA", facade(series()).ok("quant_researcher", "StudyPatterns")["status"])
         assertTrue(f.refused("quant_researcher", "StudyPatterns", market + ("shapeBars" to "4")).isNotEmpty())
     }
@@ -258,8 +294,96 @@ class MarketReadToolsTest {
         val f = facade(series())
         val request = mapOf("hypothesisId" to "h-1")
         assertTrue(f.refused("quant_researcher", "EvaluateHypothesis", request).contains("No hypothesis store"))
-        f.toolBackend.evaluateHypothesis = { error("No stored hypothesis has the ID '$it'.") }
+
+        val file = java.io.File.createTempFile("trials", ".jsonl").apply { delete(); deleteOnExit() }
+        var registry = TrialRegistry(file) { 1L }
+        val ran = ArrayList<Long>()
+        val orchestrator = AutonomousOrchestrator().apply { onTried = { s, _, _ -> ran.add(s.candles.last().openTimeEpochMs) } }
+        f.toolBackend.trials = { registry }
+        f.toolBackend.hypotheses = StoredHypotheses(orchestrator, { ExecutionCosts(slippagePct = 0.02) }, { 1L })
         assertTrue(f.refused("quant_researcher", "EvaluateHypothesis", request).contains("'h-1'"))
+        val list = f.ok("quant_researcher", "EvaluateHypothesis", emptyMap()).getValue("hypotheses").lines()
+        assertEquals(orchestrator.hypothesisQueue().size, list.size)
+        assertTrue("reading the list runs nothing", ran.isEmpty() && !file.exists())
+
+        // It compares two strategies, so two trials count. The bars after the reserved time stay unread.
+        val reserved = start + 1_000 * hour
+        f.toolBackend.developmentLimit = { reserved }
+        val stop = orchestrator.hypothesisQueue().first { it.templateId == "stop_loss_model_expectancy" }
+        val run = mapOf("hypothesisId" to stop.id)
+        assertTrue(f.ok("quant_researcher", "EvaluateHypothesis", run).getValue("verdict") in setOf("ACCEPTED", "REJECTED", "INCONCLUSIVE"))
+        assertEquals(listOf(reserved - hour), ran)
+        val seen = TrialMarket("COIN", "1H", start, start + 1_200 * hour)
+        assertEquals(2, registry.count("other", "later", seen).trials)
+        f.ok("quant_researcher", "EvaluateHypothesis", run)
+        assertEquals("the same run again is no new trial", 2, registry.count("other", "later", seen).trials)
+        // This one changes the management of the same strategy, so it counts by itself.
+        f.ok("quant_researcher", "EvaluateHypothesis", mapOf("hypothesisId" to orchestrator.hypothesisQueue().first { it.templateId == "position_management_expectancy" }.id))
+        assertEquals(3, registry.count("other", "later", seen).trials)
+
+        val runs = ran.size
+        file.writeText("damaged")
+        registry = TrialRegistry(file) { 1L }
+        assertTrue(f.refused("quant_researcher", "EvaluateHypothesis", run).contains("could not be counted"))
+        assertEquals("nothing ran", runs, ran.size)
+        f.toolBackend.developmentLimit = { null }
+        assertTrue(f.refused("quant_researcher", "EvaluateHypothesis", run).contains("Cannot verify"))
+    }
+
+    @Test fun aTemplateDraftWaitsForTheOwner() {
+        val f = facade(series())
+        val input = mapOf("name" to "Slow trend", "indicators" to "ema(200), rsi, my.calm", "rationale" to "Two speeds.", "chartType" to "HOLLOW_CANDLES")
+        fun draft(change: Map<String, String> = emptyMap()) = f.ok("chart_intelligence_analyst", "ProposeTemplateDraft", input + change)
+        fun no(change: Map<String, String>) = f.refused("chart_intelligence_analyst", "ProposeTemplateDraft", input + change)
+        assertTrue(no(emptyMap()).contains("No template drafts"))
+        val os = TemplateOsService()
+        f.toolBackend.templateDrafts = object : TemplateDrafts {
+            override fun base(id: String?) = os.find(id ?: "builtin.clean_price_action")
+            override fun open() = os.aiDrafts()
+            override fun store(draft: AiTemplateDraft) = os.storeAiDraft(draft)
+        }
+        val templates = os.allTemplates()
+        assertTrue("the formula is not stored", no(emptyMap()).contains("'my.calm'"))
+        f.ok("quant_researcher", "SaveFormula", mapOf("name" to "calm", "formula" to "std(close, 20) / mean(close, 20)", "purpose" to "test"))
+        val made = draft()
+        assertEquals("DRAFT", made["status"])
+        assertEquals("KNOWN", draft()["status"])
+        val stored = os.aiDrafts().single()
+        assertEquals(made["id"], stored.id)
+        assertEquals(listOf("ema", "rsi"), stored.template.indicators.take(2).map { it.indicatorId })
+        assertEquals(200.0, stored.template.indicators[0].params["period"])
+        assertEquals("the default of the indicator", 14.0, stored.template.indicators[1].params["period"])
+        assertTrue(stored.template.indicators[2].formula!!.contains("std"))
+        assertEquals("no template changed", templates, os.allTemplates())
+
+        assertTrue(no(mapOf("indicators" to "magic(3)")).contains("no indicator 'magic'"))
+        assertTrue(no(mapOf("indicators" to "ema(0)")).contains("ema takes period"))
+        assertTrue(no(mapOf("indicators" to "ema(20, 3, 4)")).contains("ema takes"))
+        assertTrue(no(mapOf("indicators" to "ema(20), ema(20)")).contains("twice"))
+        assertTrue(no(mapOf("indicators" to "ema(20); rm -rf")).contains("is no indicator"))
+        assertTrue(no(mapOf("baseTemplateId" to "user.nothing")).contains("'user.nothing'"))
+        assertEquals("no indicators", draft(mapOf("indicators" to "none"))["indicators"])
+        repeat(18) { draft(mapOf("name" to "Draft $it")) }
+        assertTrue(no(mapOf("name" to "One more")).contains("20 drafts wait"))
+        // The owner makes a template of it; before that nobody can.
+        val applied = os.applyAiDraft(stored.id, confirmed = true, nowMs = 5L) as TemplateOutcome.Ok
+        assertEquals("Slow trend", applied.value.name)
+        assertEquals(templates.size + 1, os.allTemplates().size)
+    }
+
+    @Test fun paperOrdersReachOnlyTheSessionOfTheOwner() {
+        val f = facade(series())
+        val exit = mapOf("positionId" to "p-1")
+        assertTrue(f.refused("paper_trading_operator", "RequestPaperExit", exit).contains("No simulated paper session"))
+        val asked = ArrayList<String>()
+        f.toolBackend.paperOrders = object : PaperOrders {
+            override fun exit(positionId: String, reason: String) = "closes $positionId".also { asked.add(it) }
+            override fun cancel(orderId: String, reason: String): String = error("No pending simulated entry has the ID '$orderId'.")
+        }
+        assertEquals("closes p-1", f.ok("paper_trading_operator", "RequestPaperExit", exit)["detail"])
+        assertTrue(f.refused("paper_trading_operator", "RequestPaperCancellation", mapOf("orderId" to "o-9")).contains("'o-9'"))
+        assertTrue(f.call("quant_researcher", "RequestPaperExit", exit) is ToolResult.Failure)
+        assertEquals(listOf("closes p-1"), asked)
     }
 
     @Test fun templateComparisonReadsOnlyEarlierEvaluations() {

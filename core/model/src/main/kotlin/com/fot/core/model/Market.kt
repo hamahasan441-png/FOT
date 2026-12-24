@@ -91,6 +91,29 @@ data class Quote(
     val spread: Double get() = ask - bid
 }
 
+/**
+ * What the exchange of a perpetual future states besides the price of a bar, as it was known at the close. A value is
+ * null when it is not stated. A long pays a positive funding rate to a short, a short pays a negative one to a long.
+ */
+@Serializable
+data class FuturesState(
+    /** Funding paid after the open and before the close of the bar, as a part of the value of a position. Zero when nothing was paid. */
+    val fundingInside: Double? = null,
+    /** Funding paid at the close of the bar, by whoever holds a position then. */
+    val fundingAtClose: Double? = null,
+    /** The newest rate that was paid, for eight hours. */
+    val fundingRate: Double? = null,
+    /** Contracts that are open, in the base asset. */
+    val openInterest: Double? = null,
+    /** Accounts that are long, divided by the accounts that are short. */
+    val longShort: Double? = null,
+    /** Long positions of the largest traders, divided by their short ones. */
+    val topLongShort: Double? = null,
+) {
+    /** Whoever held a position in this bar paid or received funding. */
+    val funded: Boolean get() = (fundingInside ?: 0.0) != 0.0 || (fundingAtClose ?: 0.0) != 0.0
+}
+
 @Serializable
 data class Candle(
     val openTimeEpochMs: Long,
@@ -103,6 +126,8 @@ data class Candle(
     val tradedValue: Double? = null,
     /** The part of [volume] that buyers took from the order book. Null when the source does not state it. */
     val boughtVolume: Double? = null,
+    /** Funding and positions, as they were known at the close. Null for everything that is no perpetual. */
+    val futures: FuturesState? = null,
 ) {
     /** Volume that buyers took minus volume that sellers took, or null when the source does not state it. */
     val volumeDelta: Double? get() = boughtVolume?.let { 2 * it - volume }
@@ -110,13 +135,16 @@ data class Candle(
 
 /** These bars in time order as one bar. A detail that one of them lacks is not known for the whole. */
 fun List<Candle>.asOneBar(openTimeEpochMs: Long = first().openTimeEpochMs): Candle {
-    fun total(of: (Candle) -> Double?): Double? {
+    fun total(bars: List<Candle> = this, of: (Candle) -> Double?): Double? {
         var sum = 0.0
-        for (c in this) sum += of(c) ?: return null
+        for (c in bars) sum += of(c) ?: return null
         return sum
     }
+    val inside = total { it.futures?.fundingInside }
+    // What was paid at the close of an earlier bar was paid inside the whole.
+    val between = if (inside == null) null else total(dropLast(1)) { it.futures?.fundingAtClose }
     return Candle(openTimeEpochMs, first().open, maxOf { it.high }, minOf { it.low }, last().close, sumOf { it.volume },
-        total { it.tradedValue }, total { it.boughtVolume })
+        total { it.tradedValue }, total { it.boughtVolume }, last().futures?.copy(fundingInside = between?.plus(inside!!)))
 }
 
 @Serializable

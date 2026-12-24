@@ -219,37 +219,6 @@ internal object VolatilityPercentileIndicator : ParamIndicator() {
     }
 }
 
-internal object StdDevBandsIndicator : ParamIndicator() {
-    override val metadata = IndicatorMetadata(
-        id = "stddev_bands", name = "Standard Deviation Bands", category = IndicatorCategory.VOLATILITY,
-        description = "SMA middle band with k population standard-deviation bands.",
-        params = listOf(
-            p("period", "Period", 20.0, 2.0, 300.0),
-            p("multiplier", "Std-dev multiplier", 2.0, 0.1, 10.0, step = 0.1, integerOnly = false),
-        ),
-        outputs = listOf(outSpec("middle", "Middle"), outSpec("upper", "Upper"), outSpec("lower", "Lower")),
-        pane = IndicatorPane.OVERLAY, warmUpBars = 19,
-        missingDataBehavior = "Null until 'period' bars are available.",
-    )
-    override fun warmUpFor(params: Map<String, Double>) = params.getValue("period").toInt() - 1
-    override fun calculate(input: IndicatorInput): IndicatorResult {
-        val params = metadata.sanitizedParams(input.params)
-        val period = params.getValue("period").toInt()
-        val mult = params.getValue("multiplier")
-        val close = Num.close(input.candles)
-        val middle = Num.sma(close, period)
-        val sd = Num.stdev(close, period, sample = false)
-        val upper = Num.arr(close.size)
-        val lower = Num.arr(close.size)
-        for (i in close.indices) {
-            if (!middle[i].isFinite() || !sd[i].isFinite()) continue
-            upper[i] = middle[i] + mult * sd[i]
-            lower[i] = middle[i] - mult * sd[i]
-        }
-        return rawResult(metadata, params, close.size, listOf("middle" to middle, "upper" to upper, "lower" to lower))
-    }
-}
-
 internal object ChoppinessIndicator : ParamIndicator() {
     override val metadata = IndicatorMetadata(
         id = "choppiness", name = "Choppiness Index", category = IndicatorCategory.VOLATILITY,

@@ -407,11 +407,12 @@ interface ResearchWorkerTransport {
 object VectorBtTranslator {
     const val VERSION = "fot-vectorbt-translator-1.0.0"
 
-    fun describeUnsupported(configuration: ResearchConfiguration): List<String> {
+    fun describeUnsupported(configuration: ResearchConfiguration, candles: List<Candle> = emptyList()): List<String> {
         val out = ArrayList<String>()
         val costs = configuration.costs
         if (costs.latencyBars > 0) out.add("LATENCY_BARS_NOT_REPRESENTED")
         if (costs.swapPerBar > 0.0) out.add("SWAP_FINANCING_NOT_REPRESENTED")
+        if (candles.any { it.futures?.funded == true }) out.add("FUNDING_NOT_REPRESENTED")
         if (costs.allowPartialFills) out.add("PARTIAL_FILLS_NOT_REPRESENTED")
         val pm = configuration.positionManagement
         if (pm.partialExitAtR != null && pm.partialExitFraction > 0.0) out.add("PARTIAL_EXITS_NOT_REPRESENTED")
@@ -498,7 +499,7 @@ object VectorBtTranslator {
             startIndex = cfg.startIndex,
             endIndex = cfg.endIndex,
             costsNote = "Commission: fixed ${costs.commissionPerTrade} per fill + ${costs.commissionPerUnit} per unit per fill + ${costs.commissionPct}% of the traded value. Half-spread: ${costs.halfSpread} per side (spreadTicks=${costs.spreadTicks}, tickSize=${costs.tickSize}). Slippage: ${costs.slippagePct}% per adverse fill. ATR/RR stops use absolute signal-bar distances so entry fill price changes do not alter risk distance.",
-            limitations = describeUnsupported(cfg),
+            limitations = describeUnsupported(cfg, candles),
             commissionPerUnit = costs.commissionPerUnit,
             halfSpread = costs.halfSpread,
             stopDistanceByBar = stopDistance.takeIf { parsedStop is ParsedStop.Atr },
@@ -583,7 +584,7 @@ class VectorBtWorkerProvider(
     override fun status(nowMs: Long): IntegrationStatus = if (configured) IntegrationStatus.IMPLEMENTED else IntegrationStatus.NOT_CONFIGURED
 
     override fun supports(request: ResearchExecutionRequest): SupportReport {
-        val unsupported = VectorBtTranslator.describeUnsupported(request.configuration)
+        val unsupported = VectorBtTranslator.describeUnsupported(request.configuration, request.dataset.candles)
         val supported = unsupported.isEmpty() && request.dataset.candles.isNotEmpty()
         val notes = ArrayList<String>()
         if (unsupported.isNotEmpty()) notes.add("Execution features not represented by VectorBT from_signals translation; parity cannot be claimed for these features.")

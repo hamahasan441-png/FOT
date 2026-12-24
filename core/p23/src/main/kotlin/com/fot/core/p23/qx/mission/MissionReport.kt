@@ -6,7 +6,7 @@ import java.util.Locale
 
 /** The result as Markdown. The same mission gives the same text and hash. */
 object MissionReport {
-    const val VERSION = "mission-report-1"
+    const val VERSION = "mission-report-2"
 
     fun conclusion(m: ResearchMission): String {
         val used = m.holdout
@@ -61,6 +61,13 @@ object MissionReport {
                     appendLine("|---|---|---|")
                     c.checks.forEach { appendLine("| ${it.name} | ${it.outcome} | ${it.reason.replace('|', '/').replace('\n', ' ')} |") }
                 }
+            }
+            if (m.evidence.isNotEmpty()) {
+                appendLine()
+                appendLine("## Evidence for the chart")
+                appendLine()
+                for (e in m.evidence) appendLine("- ${e.title}: ${e.text.replace('\n', ' ')}" + (if (e.drawings.isEmpty()) "" else " ${e.drawings.size} drawings, ${day(e.fromMs!!)} to ${day(e.untilMs!!)}.") +
+                    (if (e.formula.isEmpty()) "" else " Formula `${e.formula}`" + (if (e.indicator.isEmpty()) "." else ", kept as `${e.indicator}`.")))
             }
             appendLine()
             appendLine("## Limits")

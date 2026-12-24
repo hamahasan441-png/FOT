@@ -1,5 +1,6 @@
 package com.fot.core.p23.agent.loop
 
+import com.fot.core.p23.agent.AgentChart
 import com.fot.core.p23.agent.ToolInputField
 import com.fot.core.p23.storage.P23JsonStore
 import com.fot.core.p23.storage.StoreLoadResult
@@ -50,6 +51,8 @@ data class AgentEvidence(
     val request: Int = 0,
     val startedMs: Long = 0,
     val endedMs: Long = 0,
+    /** The chart that the call read, or the one that it opened. Empty in tasks of earlier versions, which knew only one. */
+    val chart: String = "",
 ) {
     /** Equal for calls that ask for the same thing. */
     val key: String get() = key(tool, args)
@@ -73,10 +76,16 @@ enum class NoteKind { OWNER, CHECK, REFUSED, STORED }
 @Serializable
 data class AgentNote(val request: Int, val kind: NoteKind, val text: String)
 
-/** The market that all calls of a task read. */
+/** The chart that the calls of a task read. Only the model changes it, with OpenChart; when somebody else does, the task waits. */
 @Serializable
-data class AgentMarket(val symbol: String, val timeframe: String, val feedId: String, val datasetId: String = "", val synthetic: Boolean = false) {
-    val label: String get() = "$symbol $timeframe"
+data class AgentMarket(val symbol: String, val timeframe: String, val feedId: String, val datasetId: String = "", val synthetic: Boolean = false, /** The time of a replay, or 0. */ val asOfMs: Long = 0) {
+    val label: String get() = "$symbol $timeframe" + if (asOfMs == 0L) "" else " at ${FotAgentTools.date(asOfMs)}"
+    /** Tells the chart from every other one. */
+    val name: String get() = "$label, " + if (datasetId.isNotEmpty()) "dataset $datasetId" else if (synthetic) "demo prices" else feedId
+
+    companion object {
+        fun of(chart: AgentChart) = chart.series.let { AgentMarket(it.symbol, it.timeframe.label, it.feedId, it.datasetId.orEmpty(), it.isSynthetic, chart.asOfMs) }
+    }
 }
 
 /** Everything a task needs to go on after the app was closed. */
@@ -109,6 +118,8 @@ data class AgentTask(
     val activeMs: Long = 0,
     /** The question of the conversation that started the task, or 0. */
     val questionId: Long = 0,
+    /** What the owner saw before the task changed the chart for the first time, or empty. */
+    val viewBefore: String = "",
 ) {
     val requestsLeft: Int get() = limits.requests - requests.size
     val callsLeft: Int get() = limits.toolCalls - evidence.size

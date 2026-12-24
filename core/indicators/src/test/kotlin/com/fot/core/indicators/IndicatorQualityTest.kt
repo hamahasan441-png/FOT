@@ -1,5 +1,6 @@
 package com.fot.core.indicators
 
+import com.fot.core.indicators.factor.FormulaValues
 import com.fot.core.model.Candle
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -17,10 +18,10 @@ class IndicatorQualityTest {
         "rsi", "stochastic", "stoch_rsi", "macd", "cci", "roc", "momentum", "williams_r",
         "awesome_oscillator", "trix", "mfi",
         "atr", "bollinger", "keltner", "donchian", "historical_volatility", "realized_volatility",
-        "volatility_percentile", "stddev_bands", "choppiness",
+        "volatility_percentile", "choppiness",
         "volume", "volume_sma", "volume_delta", "obv", "ad_line", "cmf", "vwap", "anchored_vwap", "volume_profile",
         "fixed_range_volume_profile", "session_volume_profile",
-        "zscore", "rolling_mean", "rolling_stddev", "rolling_correlation", "rolling_beta",
+        "zscore", "rolling_stddev", "rolling_correlation", "rolling_beta",
         "regression_channel", "linreg_slope", "percentile_rank", "atr_normalized_movement",
         "volatility_adjusted_momentum", "return_distribution", "drawdown", "regime_statistics",
     )
@@ -91,6 +92,43 @@ class IndicatorQualityTest {
             // expected
         }
         assertTrue(IndicatorRegistry.defaultParams("sma").getValue("period") == 20.0)
+    }
+
+    /** Every line of every indicator on two made markets, as [FormulaValues] compares them. */
+    private fun lines(period: Double?): Map<String, List<DoubleArray>> = IndicatorRegistry.all.associate { i ->
+        val settings = if (period == null) emptyMap() else i.metadata.params.filter { it.integerOnly && it.key !in setOf("bins", "fromIndex", "toIndex") }.associate { it.key to period }
+        val results = listOf(0.0, 0.5).map { i.calculate(IndicatorInput(FormulaValues.market(1, 700, it), settings, FormulaValues.market(2, 700, it))) }
+        i.metadata.id to i.metadata.outputs.mapNotNull { o -> FormulaValues.comparable(results.flatMap { r -> r.output(o.key)!! }.map { it ?: Double.NaN }.toDoubleArray()) }
+    }
+
+    @Test
+    fun noIndicatorIsAnotherOneUnderANewName() {
+        val same = HashMap<String, String>()
+        // With the usual settings, and with one length for all of them.
+        for (period in listOf(null, 14.0, 20.0)) {
+            val all = lines(period).filterValues { it.isNotEmpty() }.toList()
+            for ((i, a) in all.withIndex()) for (b in all.drop(i + 1)) {
+                fun inside(x: List<DoubleArray>, y: List<DoubleArray>) = x.all { line -> y.any { FormulaValues.same(line, it) } }
+                if (inside(a.second, b.second) && inside(b.second, a.second)) same[a.first] = b.first
+            }
+        }
+        assertEquals(IndicatorRegistry.special, same)
+    }
+
+    @Test
+    fun aFormerNameGivesTheSameLinesAndNoListShowsIt() {
+        val bars = synth(120)
+        for ((id, line, now) in listOf(Triple("rolling_mean", "mean", "sma" to "sma"), Triple("stddev_bands", "upper", "bollinger" to "upper"))) {
+            assertFalse(id in IndicatorRegistry.ids())
+            assertEquals(now, IndicatorRegistry.listed(id, line))
+            val settings = mapOf("period" to 30.0, "multiplier" to 1.5)
+            val former = IndicatorRegistry.compute(id, IndicatorInput(bars, IndicatorRegistry.sanitizeParams(id, settings)))!!
+            assertEquals(id, former.indicatorId)
+            assertEquals(IndicatorRegistry.get(id)!!.metadata.outputs.map { it.key }, former.outputs.map { it.key })
+            assertEquals(IndicatorRegistry.compute(now.first, IndicatorInput(bars, settings))!!.output(now.second), former.output(line))
+            assertEquals(29, IndicatorRegistry.require(id).warmUp(settings))
+        }
+        assertEquals("sma" to "sma", IndicatorRegistry.listed("sma", "sma"))
     }
 
     @Test

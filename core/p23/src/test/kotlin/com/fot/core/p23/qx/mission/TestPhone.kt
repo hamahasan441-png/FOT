@@ -5,7 +5,9 @@ import com.fot.core.autonomous.research.ImmutableExperimentStore
 import com.fot.core.autonomous.stats.TrialRegistry
 import com.fot.core.model.AssetClass
 import com.fot.core.model.Timeframe
+import com.fot.core.p23.agent.AgentToolCatalog
 import com.fot.core.p23.agent.ResearchMemoryStore
+import com.fot.core.p23.agent.factory.ArtifactFactory
 import com.fot.core.p23.agent.knowledge.KnowledgeLedger
 import com.fot.core.p23.agent.knowledge.KnowledgeSearchResult
 import com.fot.core.p23.marketdata.catalog.CatalogSeriesProvider
@@ -41,9 +43,10 @@ internal class TestPhone(val dir: File) {
     var plansRun = 0
     var asked = ArrayList<String>()
     var answer: () -> QxDiscoveryResult = { QxDiscoveryResult.Blocked("no model") }
+    val artifacts = ArtifactFactory(File(dir, "artifacts.json"), { AgentToolCatalog.all }) { NOW }
     val runner = MissionRunner(missions, catalog, bridge, plans, experiments, memory, trials, { KnowledgeSearchResult(emptyList(), 0, emptyMap()) },
         runPlan = { id, token -> plansRun++; bridge.run((plans.restore(id) as QxPlanResult.Ready).prepared, protocol, ProtocolRunOptions(cancellation = token)) },
-        propose = { _, _, goal -> asked += goal; answer() }, nowMs = { NOW })
+        propose = { _, _, goal -> asked += goal; answer() }, nowMs = { NOW }, artifacts = artifacts)
 
     fun open() = TestPhone(dir)
 

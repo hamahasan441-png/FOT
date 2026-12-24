@@ -23,11 +23,12 @@ class FormulaSearchResult(val found: List<FoundFormula>, val tried: List<String>
 
 /**
  * Looks for formulas that go with the next move of one instrument. It starts with the library, then changes,
- * crosses and fuses the best ones in the typed formula language, and never runs two formulas that give the same order.
+ * crosses and fuses the best ones of every kind in the typed formula language, and never runs two formulas that give the
+ * same order. The kinds are a small MAP-Elites grid (Mouret and Clune, 2015).
  * Only the earlier part of the history guides it. The later part is read once, for a few formulas that differ.
  */
 class FormulaSearch(private val study: TimingStudy, private val maxText: Int = 300, private val maxLookback: Int = TimingStudy.MAX_LOOKBACK, seed: Long = 1) {
-    private class Tried(val expression: FactorExpression, val origin: FormulaOrigin, val parents: List<String>, val fitness: Double, val score: DoubleArray)
+    private class Tried(val expression: FactorExpression, val origin: FormulaOrigin, val parents: List<String>, val fitness: Double, val score: DoubleArray, val kind: Int)
 
     private val random = Random(seed)
     private val seen = LinkedHashSet<String>()
@@ -44,6 +45,8 @@ class FormulaSearch(private val study: TimingStudy, private val maxText: Int = 3
         val start = budget * 2 / 3
         // The library has no formula about buyers and sellers, so these few start that direction.
         for (text in ORDER_FLOW) { if (stopped()) break; attempt(FactorExpression.parse(text), FormulaOrigin.ORDER_FLOW, emptyList()) }
+        // Only a few formulas read what an exchange states about a perpetual. They do not depend on the size of the budget.
+        for (e in library) if (e.fields.any { it.ofFutures }) { if (stopped()) break; attempt(e, FormulaOrigin.LIBRARY, emptyList()) }
         // Spread over the families of the library when it is larger than its share.
         val chosen = if (library.size <= start) library else List(start) { library[(it.toLong() * library.size / start).toInt()] }
         for (e in chosen) { if (stopped()) break; attempt(e, FormulaOrigin.LIBRARY, emptyList()) }
@@ -82,17 +85,31 @@ class FormulaSearch(private val study: TimingStudy, private val maxText: Int = 3
         val a = study.ic(score, 0, study.firstEnd / 2) ?: return null
         val b = study.ic(score, study.firstEnd / 2, study.firstEnd) ?: return null
         val side = if (all.mean < 0) -1 else 1
-        return Tried(e, origin, parents, minOf(side * a.tStat, side * b.tStat) - SIZE_COST * size(e.root), score)
+        return Tried(e, origin, parents, minOf(side * a.tStat, side * b.tStat) - SIZE_COST * size(e.root), score, kind(e, score))
+    }
+
+    /**
+     * What a formula behaves like in the earlier part, not how good it is: whether it goes with or against the last
+     * trend, how often it changes its side, and whether it reads more than prices.
+     */
+    private fun kind(e: FactorExpression, score: DoubleArray): Int {
+        val use = (0 until study.firstEnd).filter { score[it].isFinite() }
+        val x = DoubleArray(use.size) { score[use[it]] }
+        val trend = RankCorrelation.of(x, DoubleArray(use.size) { study.trend[use[it]] }) ?: 0.0
+        val turns = (1 until x.size).count { x[it] * x[it - 1] < 0 } / maxOf(1.0, x.size - 1.0)
+        val more = e.fields.any { it.need != null }
+        return (if (trend > 0.3) 2 else if (trend < -0.3) 0 else 1) + 3 * (if (turns < 0.25) 0 else if (turns < 0.45) 1 else 2) + 9 * (if (more) 1 else 0)
     }
 
     private fun keep(t: Tried) {
         val place = alive.indexOfFirst { it.fitness < t.fitness }
         if (place >= 0) alive.add(place, t) else alive += t
-        if (alive.size > ALIVE) alive.removeAt(alive.lastIndex)
+        // Each kind keeps its best ones, so a strong effect cannot push out a weaker one of another kind.
+        alive.filter { it.kind == t.kind }.drop(PER_KIND).forEach { alive.remove(it) }
     }
 
-    /** The best of three. */
-    private fun pick() = alive[minOf(random.nextInt(alive.size), random.nextInt(alive.size), random.nextInt(alive.size))]
+    /** Every kind has the same chance; inside it the better of two is taken. */
+    private fun pick(): Tried = any(alive.groupBy { it.kind }.values.toList()).let { own -> own[minOf(random.nextInt(own.size), random.nextInt(own.size))] }
 
     private fun parse(node: FactorNode): FactorExpression? = try { FactorExpression.parse(node.text()) } catch (_: FactorSyntaxException) { null }
 
@@ -159,7 +176,7 @@ class FormulaSearch(private val study: TimingStudy, private val maxText: Int = 3
         /** Formulas that are looked at in the later part. */
         const val CHECKED = 8
         private const val GENERATION = 20
-        private const val ALIVE = 40
+        private const val PER_KIND = 4
         private const val MAX_SIMILAR = 0.7
         /** Every part of a formula must earn this much of the t value. */
         private const val SIZE_COST = 0.03

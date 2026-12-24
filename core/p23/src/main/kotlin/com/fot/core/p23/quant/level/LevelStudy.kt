@@ -231,7 +231,7 @@ object LevelStudy {
     }
 
     /** Entry and exit together. */
-    private fun cost(c: ExecutionCosts, price: Double) =
+    internal fun cost(c: ExecutionCosts, price: Double) =
         2 * price * (c.slippagePct + c.commissionPct) / 100 + 2 * c.commissionPerUnit + c.spreadTicks * c.tickSize
 
     /** 0 on a round number, 0.5 in the middle. Round means the coarsest usual step of at least five average ranges. */

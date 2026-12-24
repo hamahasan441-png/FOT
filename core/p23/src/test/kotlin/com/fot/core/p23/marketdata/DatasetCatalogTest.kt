@@ -4,16 +4,19 @@ import com.fot.core.autonomous.data.DatasetFingerprint
 import com.fot.core.autonomous.execution.BacktestLabEngine
 import com.fot.core.model.AssetClass
 import com.fot.core.model.Candle
+import com.fot.core.model.FuturesState
 import com.fot.core.model.Timeframe
 import com.fot.core.p23.marketdata.catalog.CsvDatasetImporter
 import com.fot.core.p23.marketdata.catalog.CsvImportRequest
 import com.fot.core.p23.marketdata.catalog.DatasetAdapters
+import com.fot.core.p23.marketdata.catalog.DatasetFuturesDetail
 import com.fot.core.p23.marketdata.catalog.DatasetLicence
 import com.fot.core.p23.marketdata.catalog.DatasetManifest
 import com.fot.core.p23.marketdata.catalog.DatasetQuery
 import com.fot.core.p23.marketdata.catalog.DatasetVolumeSemantics
 import com.fot.core.p23.marketdata.catalog.FileDatasetCatalog
 import com.fot.core.p23.marketdata.catalog.ImportResult
+import com.fot.core.p23.marketdata.catalog.InstrumentType
 import com.fot.core.p23.marketdata.catalog.QuarantineResult
 import com.fot.core.p23.research.VectorBtAdapter
 import org.junit.Assert.assertEquals
@@ -170,6 +173,40 @@ class DatasetCatalogTest {
         val m = ok(run("timestamp,open,high,low,close,volume,note\n${row(0)},hello"))
         assertEquals(listOf("note"), m.ignoredColumns)
         assertTrue(m.qualityReport.issues.any { it.contains("Ignored column") })
+    }
+
+    private val perpetual = "timestamp,open,high,low,close,volume,${DatasetFuturesDetail.COLUMNS.joinToString(",")}\n" + listOf(
+        "0,0,,,1.5,", "0.0001,-0.0002,0.0003,5000.5,1.6,2.5", ",,0.0003,5100,,", "0,0.0004,0.0004,0,x,-1").mapIndexed { i, more -> "${row(i)},$more" }.joinToString("\n")
+
+    @Test
+    fun fundingAndPositionsStayWithTheirBars() {
+        val c = catalog()
+        val m = ok(run(perpetual, request().copy(statesFutures = true, instrumentType = InstrumentType.PERPETUAL), c))
+        assertEquals(DatasetFuturesDetail(rowsWithFunding = 3, rowsWithFundingRate = 3, rowsWithOpenInterest = 2, rowsWithLongShort = 2, rowsWithTopLongShort = 1, valuesDropped = 3), m.futuresDetail)
+        assertTrue(m.qualityReport.issues.any { it.startsWith("3 funding or position value(s)") })
+        assertTrue(m.ignoredColumns.isEmpty())
+        val expected = listOf(FuturesState(0.0, 0.0, null, null, 1.5, null), FuturesState(0.0001, -0.0002, 0.0003, 5000.5, 1.6, 2.5),
+            FuturesState(null, null, 0.0003, 5100.0, null, null), FuturesState(0.0, 0.0004, 0.0004, null, null, null))
+        val table = c.records(m.datasetId)!!
+        assertEquals(expected, table.candles().map { it.futures })
+        assertEquals(expected, table.toRecords().map { it.futures })
+        assertEquals(expected, c.candles(m.datasetId)!!.map { it.futures })
+        assertEquals(expected.subList(1, 3), c.candles(m.datasetId, fromMs = t0 + h, toMs = t0 + 2 * h)!!.map { it.futures })
+        assertEquals("the manifest of the file is the one that was made", m, c.get(m.datasetId))
+        assertEquals(m.fingerprint, BacktestLabEngine.fingerprintSeries(DatasetAdapters.toMarketSeries(m, table)!!))
+        assertEquals(4, table.candles().map { it.volume }.count { it == 100.0 })
+    }
+
+    /** Such a column of an unknown source may hold values that were published after the close of their bar. */
+    @Test
+    fun aFileThatDoesNotSayWhenAValueWasKnownGivesNone() {
+        val c = catalog()
+        val m = ok(run(perpetual, c = c))
+        assertNull(m.futuresDetail)
+        assertEquals(DatasetFuturesDetail.COLUMNS, m.ignoredColumns)
+        assertTrue("${m.qualityReport.issues}", m.qualityReport.issues.any { it.startsWith("The open interest was left out") })
+        assertTrue(c.candles(m.datasetId)!!.all { it.futures == null })
+        assertEquals("these are the bars of a file without the columns", ok(run(csv(row(0), row(1), row(2), row(3)))).fingerprint, m.fingerprint)
     }
 
     @Test

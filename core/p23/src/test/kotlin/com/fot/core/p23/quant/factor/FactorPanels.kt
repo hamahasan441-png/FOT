@@ -32,6 +32,17 @@ internal object FactorPanels {
                 put(FactorField.VWAP, (low * 128 + (high - low) * draw(129)) / 16384.0)
             }
         }
+        // The upstream code knows no perpetuals. These come after its numbers, so that those stay the same.
+        for (k in 0 until INSTRUMENTS) {
+            var open = 50_000
+            for (i in 0 until BARS) {
+                open += draw(801) - 400
+                columns.getValue(FactorField.FUNDING)[k][i] = (draw(41) - 20) / 100_000.0
+                columns.getValue(FactorField.OPEN_INTEREST)[k][i] = open.toDouble()
+                columns.getValue(FactorField.LONG_SHORT)[k][i] = (50 + draw(250)) / 100.0
+                columns.getValue(FactorField.TOP_LONG_SHORT)[k][i] = (50 + draw(250)) / 100.0
+            }
+        }
         FactorPanel(List(INSTRUMENTS) { "T$it" }, BARS, columns)
     }
 

@@ -3,6 +3,10 @@ package com.fot.core.p23.qx
 import com.fot.core.autonomous.execution.MarketSeries
 import com.fot.core.autonomous.stats.TrialCount
 import com.fot.core.autonomous.stats.TrialRegistry
+import com.fot.core.charts.drawing.DrawingAnchor
+import com.fot.core.charts.drawing.DrawingObject
+import com.fot.core.charts.drawing.DrawingStyle
+import com.fot.core.charts.drawing.DrawingTool
 import com.fot.core.p23.agent.ResearchMemoryCategory
 import com.fot.core.p23.agent.ResearchMemoryStore
 import com.fot.core.p23.agent.knowledge.ClaimEvidenceContext
@@ -73,6 +77,8 @@ class QxLevelResearch(
         const val MAX_BARS = 150_000
         const val SOURCE = "local/level-study"
         internal val FAMILY = QxRecipeFamily.LEVEL_BOUNCE
+        /** Visits that a chart shows. */
+        private const val SHOWN = 6
 
         /**
          * An untested recipe: buy after a bar that visits a support and holds it. [filter] adds the better
@@ -117,6 +123,22 @@ class QxLevelResearch(
             val more = f.score.selection.mean > 0
             return "${f.feature.label}: ${if (more) "high" else "low"} values came before more reversals" +
                 (f.filtered?.let { ". Later part with such values: ${compared(it)} (${points(it.excess)} points)" } ?: "") + "."
+        }
+
+        /**
+         * The last visits as lines at their levels, from the bar of the visit to the bar that decided it. The colour says where the price
+         * went. The strongest feature that held is named with its value at the visit, also where it was wrong.
+         */
+        fun drawings(done: Result.Done, nowMs: Long): List<DrawingObject> {
+            val series = done.series
+            val held = done.study.held.firstOrNull()
+            return done.study.tests.takeLast(SHOWN).map { t ->
+                val anchors = listOf(t.index, t.endIndex).map { DrawingAnchor(series.candles[it].openTimeEpochMs, t.level) }
+                val why = held?.let { ". ${if (t.values[done.study.modelFeatures.indexOf(it.feature)] > it.threshold) "High" else "Low"}: ${it.feature.label.lowercase()}" }.orEmpty()
+                DrawingObject(id = "level_" + Hashing.sha256("${series.symbol}|${series.timeframe}|${t.support}|" + anchors.joinToString("|") { "${it.timeMs}:${it.price}" }).take(12), tool = DrawingTool.TRENDLINE, anchors = anchors,
+                    style = DrawingStyle(colorToken = if (t.support == t.reversed) "bull" else "bear"), label = "${if (t.support) "Support" else "Resistance"} ${if (t.reversed) "held" else "broke"}$why",
+                    createdAtEpochMs = nowMs, updatedAtEpochMs = nowMs, symbol = series.symbol, seenUntilMs = anchors.last().timeMs + series.timeframe.minutes * 60_000L)
+            }
         }
 
         fun modelLine(study: LevelStudyResult): String {

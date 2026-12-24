@@ -40,6 +40,7 @@ internal fun ArchiveDownloadSection(controller: AutonomousController) {
     var symbol by remember { mutableStateOf("BTCUSDT") }
     var from by remember { mutableStateOf("") }
     var to by remember { mutableStateOf("") }
+    var positions by remember { mutableStateOf(false) }
     var accepted by remember { mutableStateOf(false) }
     val progress = controller.archiveProgress
     val unfinished = controller.unfinishedArchive
@@ -47,7 +48,7 @@ internal fun ArchiveDownloadSection(controller: AutonomousController) {
     FotPanelSection(
         style = FotPanelStyle.CARD,
         title = "Download crypto history",
-        subtitle = "Monthly candle files from the public Binance archive, checked against the published checksums and saved as a dataset on this phone. Volume is what this exchange executed, not the whole market.",
+        subtitle = "Files from the public Binance archive, checked against the published checksums and saved as a dataset on this phone. Volume is what this exchange executed, not the whole market.",
     ) {
         Column(modifier = Modifier.fillMaxWidth().testTag("archive_download"), verticalArrangement = Arrangement.spacedBy(FotTheme.tokens.space.space3)) {
             if (progress != null) {
@@ -57,7 +58,7 @@ internal fun ArchiveDownloadSection(controller: AutonomousController) {
             }
             if (unfinished != null) {
                 FotNoticeStrip(
-                    text = "Unfinished: ${unfinished.symbol} ${unfinished.timeframe.label}, ${unfinished.fromMonth} to ${unfinished.toMonth}. Finished months are kept.",
+                    text = "Unfinished: ${unfinished.symbol} ${unfinished.timeframe.label}, ${unfinished.fromMonth} to ${unfinished.toMonth}. Finished files are kept.",
                     tone = FotTone.INFO,
                     modifier = Modifier.testTag("archive_unfinished"),
                 )
@@ -68,6 +69,17 @@ internal fun ArchiveDownloadSection(controller: AutonomousController) {
             }
             QuantActionRow {
                 BinanceMarket.entries.forEach { m -> FotFilterChip(text = m.label, selected = market == m, onClick = { market = m }, testTag = "archive_market_${m.name}") }
+            }
+            if (market == BinanceMarket.USDM_PERPETUAL) {
+                Text(
+                    "The funding that was paid always comes with the candles: a backtest and a paper session charge it for every open position.",
+                    color = colors.textSecondary, style = FotTheme.tokens.type.caption, modifier = Modifier.testTag("archive_funding"),
+                )
+                FotFilterChip(text = "Also open interest and long/short ratios", selected = positions, onClick = { positions = !positions }, testTag = "archive_positions")
+                if (positions) Text(
+                    "Two small downloads for every day. Most symbols have them from December 2021 on. Earlier days stay without them.",
+                    color = colors.textSecondary, style = FotTheme.tokens.type.caption,
+                )
             }
             QuantActionRow {
                 Timeframe.entries.forEach { t -> FotFilterChip(text = t.label, selected = timeframe == t, onClick = { timeframe = t }, testTag = "archive_timeframe_${t.name}") }
@@ -84,7 +96,7 @@ internal fun ArchiveDownloadSection(controller: AutonomousController) {
                 QuantActionButton("Read the terms", "archive_terms_link", { it() }) { runCatching { links.openUri(BinanceArchive.TERMS_URL) } }
             }
             QuantActionButton("Download", "archive_start", { it() }) {
-                controller.startArchiveDownload(BinanceArchiveRequest(symbol.trim(), timeframe, from.trim(), to.trim(), market, termsAccepted = accepted))
+                controller.startArchiveDownload(BinanceArchiveRequest(symbol.trim(), timeframe, from.trim(), to.trim(), market, termsAccepted = accepted, positions = positions && market == BinanceMarket.USDM_PERPETUAL))
             }
             when (val outcome = controller.lastArchiveOutcome) {
                 null -> Unit

@@ -1,6 +1,5 @@
 package com.fot.feature.autonomous
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -42,6 +41,7 @@ import com.fot.core.designsystem.components.FotButtonVariant
 import com.fot.core.designsystem.components.FotHairline
 import com.fot.core.designsystem.components.FotNotice
 import com.fot.core.designsystem.components.FotText
+import com.fot.core.designsystem.fx.fotBar
 
 /**
  * V5 N03: the one Unified Terminal (`05 §1.2`, `05 §2` rows 2–9). One route (`terminal`), one chart
@@ -65,7 +65,7 @@ fun UnifiedTerminalScreen(
     val focus = remember { FocusRequester() }
     val selector: (@Composable () -> Unit)? = if (wide) null else ({ UnifiedWorkspaceSelector(controller) })
     Column(
-        modifier.fillMaxSize().background(T.colors.canvas)
+        modifier.fillMaxSize()
             // `[` / `]` previous / next workspace, `R` replay (05 §4.1). Bubbling pass: text fields keep them.
             .onKeyEvent { ev -> unifiedTerminalShortcut(ev, controller) }
             .focusRequester(focus)
@@ -75,7 +75,7 @@ fun UnifiedTerminalScreen(
         LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
         controller.loadNotice?.let { notice ->
             Row(
-                Modifier.fillMaxWidth().background(T.colors.surface).padding(horizontal = T.space.space3),
+                Modifier.fillMaxWidth().fotBar(lineAtBottom = true).padding(horizontal = T.space.space3),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 FotNotice(notice, modifier = Modifier.weight(1f), testTag = "unified_prefs_notice")
@@ -104,7 +104,7 @@ fun UnifiedTerminalScreen(
 @Composable
 internal fun UnifiedWorkspaceStrip(controller: InstitutionalTerminalController) {
     Row(
-        Modifier.fillMaxWidth().height(T.layout.workspaceStripHeight).background(T.colors.surfaceRaised)
+        Modifier.fillMaxWidth().height(T.layout.workspaceStripHeight).fotBar(lineAtBottom = true)
             .horizontalScroll(rememberScrollState()).padding(horizontal = T.space.space3)
             .testTag("unified_workspace_strip"),
         verticalAlignment = Alignment.CenterVertically,

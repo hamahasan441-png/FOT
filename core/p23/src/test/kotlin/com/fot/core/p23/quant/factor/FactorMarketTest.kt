@@ -4,11 +4,13 @@ import com.fot.core.indicators.factor.Factor
 import com.fot.core.indicators.factor.FactorExpression
 import com.fot.core.indicators.factor.FactorField
 import com.fot.core.indicators.factor.FactorLibrary
+import com.fot.core.indicators.factor.FactorNeed
 import com.fot.core.indicators.factor.FactorPanel
 import com.fot.core.model.AssetClass
 import com.fot.core.model.Timeframe
 import com.fot.core.p23.marketdata.catalog.CsvDatasetImporter
 import com.fot.core.p23.marketdata.catalog.CsvImportRequest
+import com.fot.core.p23.marketdata.catalog.DatasetFuturesDetail
 import com.fot.core.p23.marketdata.catalog.DatasetLicence
 import com.fot.core.p23.marketdata.catalog.DatasetManifest
 import com.fot.core.p23.marketdata.catalog.DatasetVolumeSemantics
@@ -60,7 +62,27 @@ class FactorMarketTest {
         assertTrue(close[market.panel.instruments.indexOf("S2")][30].isNaN())
         assertEquals(1, close.sumOf { row -> row.count { it.isNaN() } })
         assertEquals(100.5, market.panel.column(FactorField.VWAP)[0][0], 1e-12)
-        assertTrue(FactorLibrary.all().all { market.blockReason(it) == null })
+        for (f in FactorLibrary.all()) assertEquals(f.id, FactorNeed.PERPETUAL !in f.needs, market.blockReason(f) == null)
+        assertEquals("Requires the funding rate of a perpetual in every dataset.", market.blockReason(FactorLibrary.find("futures_funding")!!))
+    }
+
+    @Test fun whatAnExchangeStatesAboutPerpetualsIsCompared() {
+        fun perpetual(k: Int, positions: Boolean): DatasetManifest {
+            val rows = rows(k).mapIndexed { i, r -> "${r.split(',').take(6).joinToString(",")},0,0,${k * 0.0001},${if (positions) "${1_000 * k + i}" else ""},1.5,2" }
+            val request = CsvImportRequest(instrument = "P$k", assetClass = AssetClass.CRYPTO, venue = "T", source = "test", licence = DatasetLicence.PUBLIC_TERMS, timeframe = Timeframe.H1,
+                volumeSemantics = DatasetVolumeSemantics.EXCHANGE, isSynthetic = false, instrumentType = InstrumentType.PERPETUAL, statesFutures = true)
+            return (CsvDatasetImporter(catalog).import(("timestamp,open,high,low,close,volume,${DatasetFuturesDetail.COLUMNS.joinToString(",")}\n" + rows.joinToString("\n")).byteInputStream(), request) as ImportResult.Success).manifest
+        }
+        val ids = (1..5).map { perpetual(it, positions = true).datasetId }
+        val panel = (load(ids[0]) as FactorMarket.Ready).panel
+        assertEquals(listOf(1, 2, 3, 4, 5).map { it * 0.0001 }, panel.instruments.indices.map { panel.column(FactorField.FUNDING)[it][30] }.sorted())
+        assertEquals(3_030.0, panel.column(FactorField.OPEN_INTEREST)[panel.instruments.indexOf("P3")][30], 0.0)
+        assertEquals(1.5 to 2.0, panel.column(FactorField.LONG_SHORT)[0][0] to panel.column(FactorField.TOP_LONG_SHORT)[0][0])
+        // One dataset without open interest: no formula reads it, and the funding is still compared.
+        perpetual(6, positions = false)
+        val market = load(ids[0]) as FactorMarket.Ready
+        assertEquals("Requires the open interest of a perpetual in every dataset.", market.blockReason(FactorLibrary.find("futures_interest_move")!!))
+        assertNull(market.blockReason(FactorLibrary.find("futures_funding")!!))
     }
 
     @Test fun thePanelEndsBeforeEveryReservation() {

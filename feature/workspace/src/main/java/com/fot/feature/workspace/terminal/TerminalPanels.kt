@@ -2,7 +2,6 @@ package com.fot.feature.workspace.terminal
 
 import com.fot.core.common.format.PriceFormatter
 import com.fot.core.designsystem.components.FotText
-import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -38,6 +37,7 @@ import com.fot.core.designsystem.components.FotFilterChip
 import com.fot.core.designsystem.components.FotSectionHeader
 import com.fot.core.designsystem.components.FotTextField
 import com.fot.core.designsystem.components.FotTone
+import com.fot.core.designsystem.fx.fotGlass
 import com.fot.core.designsystem.theme.FotTheme
 import com.fot.core.indicators.IndicatorCategory
 import java.util.Locale
@@ -84,7 +84,7 @@ fun TerminalPanelHost(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(colors.surface)
+            .fotGlass(FotTheme.tokens.radius.tight)
             .testTag("terminal_panel_$panelId"),
     ) {
         Row(
@@ -132,13 +132,14 @@ fun TerminalPanelHost(
     }
 }
 
-private const val FORMULA_CHARS = 300
+private const val FORMULA_CHARS = 600
 
 @Composable
 private fun IndicatorsPanel(controller: TerminalController) {
     val colors = FotTheme.tokens.colors
     val pane = controller.state.activePane()
     val active = pane.indicators
+    val precision = controller.instrumentFor(pane).pricePrecision
     FotSectionHeader(title = "Active on ${controller.symbolOf(pane)} ${pane.timeframeLabel}", eyebrow = "INDICATORS · ${active.size}/55")
     if (active.isEmpty()) {
         FotText("No indicators on this pane. Add one below. Each indicator exposes its warm-up, calculation version and missing-data behavior.", color = FotTheme.tokens.colors.textMuted, style = FotTheme.tokens.type.caption)
@@ -170,6 +171,12 @@ private fun IndicatorsPanel(controller: TerminalController) {
                     testTag = "indicator_remove_${cfg.indicatorId}",
                 )
             }
+            val result = controller.indicatorResult(pane, cfg)
+            val bars = controller.candlesFor(controller.state.activePaneIndex, pane)
+            IndicatorSketchView(remember(result, bars.size) { result?.let { IndicatorSketch.of(it, bars) } }, cfg.colorToken, Modifier.fillMaxWidth())
+            result?.outputs?.mapNotNull { o -> o.values.getOrNull(bars.lastIndex)?.takeIf(Double::isFinite)?.let { "${o.label} ${o.shortValue(it, precision)}" } }?.takeIf { it.isNotEmpty() }?.let {
+                FotText("At the last bar: " + it.joinToString(" · "), color = colors.textSecondary, style = FotTheme.tokens.type.caption, modifier = Modifier.testTag("indicator_now_${cfg.indicatorId}"))
+            }
             meta?.params?.forEach { spec ->
                 val value = cfg.params[spec.key] ?: spec.defaultValue
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 2.dp)) {
@@ -191,7 +198,7 @@ private fun IndicatorsPanel(controller: TerminalController) {
                     )
                 }
             }
-            controller.indicatorResult(pane, cfg)?.warnings?.takeIf { it.isNotEmpty() }?.let { warnings ->
+            result?.warnings?.takeIf { it.isNotEmpty() }?.let { warnings ->
                 Text(warnings.joinToString(" · "), color = colors.warning, style = FotTheme.tokens.type.caption, modifier = Modifier.padding(top = 2.dp))
             }
         }
@@ -212,7 +219,7 @@ private fun IndicatorsPanel(controller: TerminalController) {
     if (showLibrary) {
         var formula by remember { mutableStateOf("") }
         var problem by remember { mutableStateOf<String?>(null) }
-        FotTextField(formula, { formula = it.take(FORMULA_CHARS); problem = null }, "Your own formula, such as close / mean(close, 20)",
+        FotTextField(formula, { formula = it.take(FORMULA_CHARS); problem = null }, "Your own formula, such as close / mean(close, 20), or lines: upper = ...; lower = ...",
             errorText = problem, testTag = "indicator_formula")
         FotButton("Draw this formula", onClick = { problem = controller.addFormula(formula); if (problem == null) formula = "" }, enabled = formula.isNotBlank(),
             variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "indicator_formula_add")
@@ -230,12 +237,15 @@ private fun IndicatorsPanel(controller: TerminalController) {
                 )
             }
         }
+        val sketches = rememberSketches(controller)
         controller.availableIndicators().filter { category == null || it.category == category }.forEach { meta ->
             val added = active.any { it.indicatorId == meta.id }
             Row(
                 modifier = Modifier.fillMaxWidth().padding(vertical = 1.dp),
                 verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(FotTheme.tokens.space.space3),
             ) {
+                IndicatorSketchView(sketches[meta.id], "primary", Modifier.width(FotTheme.tokens.fx.size.toolTile))
                 Column(Modifier.weight(1f)) {
                     Text(meta.name, color = colors.textPrimary, style = FotTheme.tokens.type.caption)
                     Text("${meta.id} · ${meta.category.name.lowercase()} · warm-up ${meta.warmUpBars} · ${meta.pane.name.lowercase().replace('_', ' ')}", color = colors.textMuted, style = FotTheme.tokens.type.caption)

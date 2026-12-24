@@ -3,8 +3,19 @@ package com.fot.core.p23.benchmark
 import com.fot.core.autonomous.event.Assumptions
 import com.fot.core.autonomous.event.Fidelity
 import com.fot.core.autonomous.event.InstrumentSpec
+import com.fot.core.autonomous.execution.BacktestLabEngine
+import com.fot.core.autonomous.execution.BacktestLabRequest
+import com.fot.core.autonomous.execution.ExecutionConfig
 import com.fot.core.autonomous.execution.ExecutionCosts
 import com.fot.core.autonomous.execution.MarketSeries
+import com.fot.core.autonomous.execution.SeriesWorkspace
+import com.fot.core.autonomous.execution.SharedExecutionEngine
+import com.fot.core.autonomous.execution.SharedExecutionResult
+import com.fot.core.autonomous.execution.StateTest
+import com.fot.core.autonomous.paper.PaperRiskPolicy
+import com.fot.core.autonomous.paper.PaperTradingEngine
+import com.fot.core.autonomous.research.ResearchStrategyFactory
+import com.fot.core.indicators.factor.FactorLibrary
 import com.fot.core.marketdata.HistoryRequest
 import com.fot.core.marketdata.ProviderResult
 import com.fot.core.model.Candle
@@ -13,6 +24,7 @@ import com.fot.core.p23.marketdata.catalog.ImportResult
 import com.fot.core.p23.marketdata.fetch.BinanceArchive
 import com.fot.core.p23.marketdata.fetch.BinanceArchiveOutcome
 import com.fot.core.p23.marketdata.fetch.BinanceArchiveRequest
+import com.fot.core.p23.marketdata.fetch.BinanceMarket
 import com.fot.core.p23.marketdata.fetch.BinanceTradeArchive
 import com.fot.core.p23.marketdata.fetch.DownloadTransport
 import com.fot.core.p23.marketdata.fetch.OkHttpDownloadTransport
@@ -25,7 +37,14 @@ import com.fot.core.p23.marketdata.live.TradeTape
 import com.fot.core.p23.marketdata.positions.CftcPositions
 import com.fot.core.p23.marketdata.positions.PositionAnswer
 import com.fot.core.p23.marketdata.positions.PositionMarket
+import com.fot.core.p23.quant.PriceRange
+import com.fot.core.p23.quant.factor.TimingStudy
 import com.fot.core.p23.quant.level.LevelStudy
+import com.fot.core.p23.quant.pattern.KnownPatternReport
+import com.fot.core.p23.quant.pattern.KnownPatternResult
+import com.fot.core.p23.quant.pattern.KnownPatternStudy
+import com.fot.core.p23.quant.pattern.PatternMarket
+import com.fot.core.p23.quant.pattern.GroupTest
 import com.fot.core.p23.quant.pattern.Likeness
 import com.fot.core.p23.quant.pattern.PatternStudy
 import com.fot.core.p23.quant.replay.TradeExecutionStudy
@@ -37,6 +56,7 @@ import com.fot.core.p23.qx.mission.TestPhone
 import com.fot.core.p23.risk.Holding
 import com.fot.core.p23.risk.PortfolioAnswer
 import com.fot.core.p23.risk.PortfolioRisk
+import com.fot.core.p23.zoo.Catalogs
 import java.io.File
 import java.util.Locale
 
@@ -61,6 +81,11 @@ fun main(args: Array<String>) {
     if ("trades" in steps) return trades(value("symbols", "BTCUSDT,ETHUSDT,XRPUSDT,PAXGUSDT").split(','), Timeframe.valueOf(value("timeframe", "M5")))
     if ("ticks" in steps) return ticks(dir, transport, value("symbols", "BTCUSDT").split(','), java.time.LocalDate.parse(value("from", "2026-12-14")), value("days", "5").toInt())
     if ("patterns" in steps) return patterns(value("symbols", "BTCUSDT,ETHUSDT,XRPUSDT,SOLUSDT,PAXGUSDT").split(','), listOf(Timeframe.H1, Timeframe.H4))
+    if ("named" in steps) return named(value("symbols", "BTCUSDT,ETHUSDT,XRPUSDT,SOLUSDT,PAXGUSDT").split(','), value("timeframes", "H1,H4").split(',').map(Timeframe::valueOf),
+        value("end", "").let { if (it.isEmpty()) System.currentTimeMillis() else java.time.LocalDate.parse(it).atStartOfDay(java.time.ZoneOffset.UTC).toInstant().toEpochMilli() })
+    if ("range" in steps) return range(value("symbols", "BTCUSDT,ETHUSDT,XRPUSDT,SOLUSDT,PAXGUSDT").split(','), listOf(Timeframe.H1, Timeframe.H4))
+    if ("states" in steps) return states(value("symbols", "BTCUSDT,ETHUSDT,XRPUSDT,SOLUSDT,PAXGUSDT").split(','), listOf(Timeframe.H1, Timeframe.H4))
+    if ("futures" in steps) return futures(phone, dir, transport, value("symbols", "BTCUSDT").split(','), value("from", "2024-12"), value("to", "2026-11"))
     if ("live" in steps) return live(value("symbols", "BTCUSDT").split(','), value("seconds", "150").toLong())
 
     val pooled = LinkedHashMap<String, ArrayList<LevelModelFamilies.Scores>>()
@@ -123,6 +148,50 @@ fun main(args: Array<String>) {
         for ((name, parts) in pooled) {
             val all = LevelModelFamilies.Scores(name, parts.flatMap { it.gain.toList() }.toDoubleArray())
             println("  ${name.padEnd(40)} gain ${f(all.mean)}  z ${f(all.z)}  p05 ${f(all.p05)}  better in ${parts.count { it.mean > 0 }} of ${parts.size}")
+        }
+    }
+}
+
+/**
+ * What funding takes from the rules of the app, and whether what an exchange states about a perpetual goes with the next
+ * move. All formulas of the family are examined once, with the split of the app and nothing chosen after a look.
+ */
+private fun futures(phone: TestPhone, dir: File, transport: DownloadTransport, symbols: List<String>, from: String, to: String) {
+    for (symbol in symbols) {
+        val request = BinanceArchiveRequest(symbol, Timeframe.H1, from, to, BinanceMarket.USDM_PERPETUAL, termsAccepted = true, positions = true)
+        val clock = System.nanoTime()
+        val manifest = phone.catalog.list().firstOrNull { it.instrument == symbol } ?: when (val got = BinanceArchive(File(dir, "work"), phone.catalog, transport).run(request)) {
+            is BinanceArchiveOutcome.Failed -> error("$symbol: ${got.code} ${got.message}")
+            is BinanceArchiveOutcome.Imported -> { got.notes.forEach { println("$symbol note: $it") }; (got.result as? ImportResult.Success)?.manifest ?: error("$symbol: ${got.result}") }
+        }
+        val bars = checkNotNull(phone.catalog.candles(manifest.datasetId))
+        println("\n## $symbol: ${manifest.recordCount} bars, ${manifest.futuresDetail}, ${manifest.qualityReport.issues.joinToString(" ")} ${manifest.datasetId} (${seconds(clock)})")
+        println("A long that was always open paid ${f(bars.sumOf { it.futures?.fundingAtClose ?: 0.0 } * 100)} % of its value.")
+
+        val costs = ChartDatasets.assumedCosts(manifest)
+        val free = bars.map { it.copy(futures = null) }
+        fun config(close: Boolean) = ExecutionConfig(100_000.0, costs, startIndex = 100, warmUpBars = 0, forceCloseAtEnd = close)
+        for (rule in Catalogs.builtInStrategies()) {
+            val with = SharedExecutionEngine(rule, bars, symbol, "1H", config(true), Timeframe.H1).run()
+            val without = SharedExecutionEngine(rule, free, symbol, "1H", config(true), Timeframe.H1).run()
+            check(with.trades.map { it.entryIndex to it.exitIndex } == without.trades.map { it.entryIndex to it.exitIndex }) { "${rule.name}: funding changed a trade" }
+            if (with.trades.isEmpty()) continue
+            fun mean(r: SharedExecutionResult) = r.trades.map { it.rMultiple }.average()
+            println("RULE\t$symbol\t${rule.name}\t${with.trades.size}\t${with.trades.map { it.durationBars }.average()}\t${mean(without)}\t${mean(with)}\t${without.finalEquity}\t${with.finalEquity}")
+        }
+        // The last bars once more as a paper session. The rule trades both ways and its trades must be those of the backtest.
+        val part = bars.takeLast(4_000)
+        val rule = ResearchStrategyFactory.baseTrend()
+        val open = PaperRiskPolicy(maxRiskPerTradePctCap = 100.0, maxDailyLossPct = 100.0, maxDrawdownPct = 100.0, maxExposurePct = 1e9, minRiskReward = 0.01, allowWarningEntries = true)
+        val paper = PaperTradingEngine(rule, part, symbol, "1H", Timeframe.H1, costs = costs, riskPolicy = open, startIndex = 100, dataIsSynthetic = false).also { it.runToEnd() }.closedTradesSnapshot().map { it.trade }
+        val tested = SharedExecutionEngine(rule, part, symbol, "1H", config(false), Timeframe.H1).run().trades
+        println("Paper: ${paper.size} trades, backtest ${tested.size}, largest difference ${paper.zip(tested).maxOfOrNull { (a, b) -> kotlin.math.abs(a.rMultiple - b.rMultiple) }} R, funding of a trade ${paper.maxOfOrNull { it.swapCost / it.initialRiskAmount }} R at most.")
+
+        val study = TimingStudy.of(MarketSeries(symbol, Timeframe.H1, bars), tradedVolume = true) ?: error("too few bars")
+        val family = FactorLibrary.all().filter { x -> x.expression.fields.any { it.ofFutures } }
+        for (x in family) {
+            val r = study.examine(x.expression)
+            println("IC\t$symbol\t${x.id}\t" + if (r == null) "not enough values" else "${r.first.mean}\t${r.first.periods}\t${r.later.mean}\t${r.later.periods}\t${r.shiftedP}\t${r.holds(family.size)}\t${r.explainedBy}")
         }
     }
 }
@@ -312,11 +381,21 @@ private fun patterns(symbols: List<String>, timeframes: List<Timeframe>) {
         val step = frame.minutes * 60_000L
         MarketSeries(symbol, frame, (provider.barsSince(instrument, frame, System.currentTimeMillis() - 9_990 * step, 10_000) as ProviderResult.Success).value.dropLast(1), volumeAvailable = true)
     }
+    val other = java.util.concurrent.ConcurrentLinkedQueue<String>()
+    fun frame(s: MarketSeries) = s.timeframe.label
     val lines = jobs.parallelStream().map { series ->
         val clock = System.nanoTime()
         val study = PatternStudy.of(series, true)
+        if (study != null) listOf(16, 24, 48).forEach { size ->
+            val g = study.groups(size)
+            val t = study.telling(size, 100)
+            fun score(t: GroupTest) = t.score?.let { "${f(it.first.mean)} then ${f(it.later.mean)}, chance ${f(it.shiftedP)}${if (g.holds(t)) " HELD, explained by ${it.explainedBy}" else ""}" } ?: "too few"
+            other += "${series.symbol} ${frame(series)} $size bars: groups ${score(g.plain)}; with the state ${score(g.byState)}; with the strength ${score(g.byStrength)}; ${t.shapes.size} telling shapes of ${t.compared}, held ${t.shapes.filter { it.holds(t.shapes.size) }.map { "${f(it.firstEdge)} then ${f(it.laterEdge)} in ${it.laterCount} cases" }}"
+        }
         series to (if (study == null) emptyList() else listOf(16, 24, 48).flatMap { size -> Likeness.entries.map { study.run(size, it) } }) to seconds(clock)
     }.toList()
+    println("\n## Groups of shapes, and shapes chosen by what came after them")
+    other.sorted().forEach { println("  $it") }
     for ((x, time) in lines) {
         val (series, results) = x
         println("\n## ${series.symbol} ${series.timeframe.label}: ${series.candles.size} bars, ${results.size} studies in $time")
@@ -330,6 +409,85 @@ private fun patterns(symbols: List<String>, timeframes: List<Timeframe>) {
         results.firstOrNull()?.shifts?.let { s -> delays += s.map { it.knownAt - it.at }; println("  ${s.size} volatility changes, known after ${s.map { it.knownAt - it.at }} bars, size ${s.map { f(it.ratio) }}") }
     }
     println("\n$tests studies: similar times held $similar times, $held of $shapes shapes held. Chance alone gives at most about ${f(tests * 0.05)} of each, and the same shape counts for both comparisons. A volatility change was known after ${delays.sorted().let { if (it.isEmpty()) "-" else it[it.size / 2] }} bars in the middle.")
+}
+
+/** Whether patterns with a name told the next move of real prices: in every market alone, and in all markets together. Bars after [end] are not read. */
+private fun named(symbols: List<String>, timeframes: List<Timeframe>, end: Long) {
+    val provider = BinanceSpotProvider(OkHttpDownloadTransport())
+    val costs = ExecutionCosts(slippagePct = 0.02, commissionPct = BinanceSpotProvider.ASSUMED_FEE_PCT)
+    fun share(x: Double) = "%+.1f".format(java.util.Locale.ROOT, x * 100)
+    fun line(r: KnownPatternResult, compared: Int) = "${r.kind}: ${share(r.first.edge)} points in ${r.first.cases} cases, then ${share(r.later.edge)} in ${r.later.cases} (${r.range?.let { "${share(it.first)} to ${share(it.second)}" }}), chance ${f(r.shiftedP)}, " +
+        "against the same moves ${share(r.sameMoves)}, costs need ${share(r.needed - 0.5)}, known after ${r.delay} bars, ${f(r.frequency)} in 1000 bars${if (r.markets.size > 1) ", by market ${r.markets.map(::share)}" else ""}${if (r.holds(compared)) " HELD${if (r.explained) ", but the last moves tell the same" else ""}${if (r.pays) ", pays" else ""}" else ""}"
+    var tests = 0
+    var held = 0
+    for (frame in timeframes) {
+        val step = frame.minutes * 60_000L
+        val markets = symbols.map { symbol ->
+            val instrument = (provider.lookup(symbol) as ProviderResult.Success).value
+            PatternMarket(MarketSeries(symbol, frame, (provider.barsSince(instrument, frame, end - 9_990 * step, 100_000) as ProviderResult.Success).value.filter { it.openTimeEpochMs + step <= end }, volumeAvailable = true), costs)
+        }
+        println("\n## ${frame.label} until ${java.time.Instant.ofEpochMilli(markets.maxOf { it.series.candles.last().openTimeEpochMs })}: bars ${markets.map { it.series.candles.size }}")
+        for (size in listOf(16, 24, 48)) {
+            // Patterns that do not depend on the size are the same in every row.
+            fun own(r: KnownPatternReport) = if (size == 16) r.tested else r.tested.filter { it.kind.sized }
+            val clock = System.nanoTime()
+            val alone = markets.parallelStream().map { KnownPatternStudy.run(listOf(it), size)!! }.toList()
+            tests += alone.sumOf { own(it).size }
+            val good = alone.map { r -> r.held.filter { it in own(r) } }
+            held += good.sumOf { it.size }
+            println("\n### $size bars alone: ${alone.sumOf { own(it).size }} tests in ${seconds(clock)}, held ${good.sumOf { it.size }}")
+            alone.forEachIndexed { m, r -> good[m].forEach { println("  ${symbols[m]} ${line(it, r.tested.size)}") } }
+            val all = KnownPatternStudy.run(markets, size)!!
+            println("### $size bars, all markets together: ${all.tested.size} tests, held ${all.held.size}")
+            own(all).forEach { println("  " + line(it, all.tested.size)) }
+        }
+    }
+    println("\n$tests tests in single markets, $held held. The level of every market is 0.05 for all its patterns together.")
+}
+
+/** How often the later price stayed in a range that was taken from earlier bars only. */
+private fun range(symbols: List<String>, timeframes: List<Timeframe>) {
+    val provider = BinanceSpotProvider(OkHttpDownloadTransport())
+    for (frame in timeframes) {
+        val closes = symbols.map { symbol ->
+            val instrument = (provider.lookup(symbol) as ProviderResult.Success).value
+            (provider.barsSince(instrument, frame, System.currentTimeMillis() - 9_990 * frame.minutes * 60_000L, 10_000) as ProviderResult.Success).value.dropLast(1).map { it.close }
+        }
+        println("\n## ${frame.label}: bars ${closes.map { it.size }}, asked for ${f(PriceRange.SHARE * 100)} %")
+        for (ahead in listOf(1, 6, 24, 42, 100, 200)) {
+            val all = closes.mapNotNull { PriceRange.of(it, ahead) }
+            println("  $ahead bars ahead: held ${all.sumOf { it.held }} of ${all.sumOf { it.checked }} times (${f(100.0 * all.sumOf { it.held } / all.sumOf { it.checked })} %), by market ${all.map { "${it.held}/${it.checked}" }}, too rarely in ${all.count { !it.fits }}; width now ${all.map { f((Math.exp(it.width) - 1) * 100) }} %")
+        }
+    }
+}
+
+/** Would it have helped to leave out the market state in which a rule did worst? The state is chosen on the first 60 % of the bars. */
+private fun states(symbols: List<String>, timeframes: List<Timeframe>) {
+    val provider = BinanceSpotProvider(OkHttpDownloadTransport())
+    val costs = ExecutionCosts(slippagePct = 0.02, commissionPct = BinanceSpotProvider.ASSUMED_FEE_PCT)
+    class Case(val name: String, val first: StateTest.Result, val later: Double, val laterOther: Double, val laterTrades: Int)
+    val series = timeframes.flatMap { frame -> symbols.map { it to frame } }.map { (symbol, frame) ->
+        val instrument = (provider.lookup(symbol) as ProviderResult.Success).value
+        MarketSeries(symbol, frame, (provider.barsSince(instrument, frame, System.currentTimeMillis() - 9_990 * frame.minutes * 60_000L, 10_000) as ProviderResult.Success).value.dropLast(1), volumeAvailable = true)
+    }
+    val rules = StrategyCatalog.examples().map { it.copy(shortEntryRules = null, shortExitRules = null, shortInvalidationRules = null) } + ResearchStrategyFactory.baseTrend()
+    val cases = series.parallelStream().map { s ->
+        val work = SeriesWorkspace(s)
+        val cut = s.candles.size * 6 / 10
+        rules.filter { s.timeframe in it.supportedTimeframes }.mapNotNull { rule ->
+            val trades = BacktestLabEngine.run(BacktestLabRequest(rule, s, costs = costs, workspace = work)).trades
+            val (first, later) = trades.partition { it.exitIndex < cut }
+            val found = StateTest.run(first) ?: return@mapNotNull null
+            val (inside, outside) = later.filter { it.entrySignalIndex >= cut }.partition { it.entryRegime == found.state }
+            if (inside.size < 10 || outside.size < 10) null
+            else Case("${s.symbol} ${s.timeframe.label} ${rule.id}", found, inside.map { it.rMultiple }.average(), outside.map { it.rMultiple }.average(), later.size)
+        }
+    }.toList().flatten()
+    fun sum(name: String, list: List<Case>) = println("$name: ${list.size} rules; the state was worse than the others by ${f(list.map { it.first.otherMeanR - it.first.meanR }.average())} R in the first part and ${f(list.map { it.laterOther - it.later }.average())} R later, worse again in ${list.count { it.laterOther > it.later }}")
+    cases.sortedBy { it.first.p }.forEach { println("  ${it.name.padEnd(48)} without ${it.first.state.padEnd(13)} p ${f(it.first.p)}: ${it.first.trades} trades ${f(it.first.meanR)} R, others ${f(it.first.otherMeanR)} R; later ${f(it.later)} R, others ${f(it.laterOther)} R (${it.laterTrades} trades)") }
+    sum("All", cases)
+    sum("p up to 0.05", cases.filter { it.first.p <= 0.05 })
+    sum("p above 0.05", cases.filter { it.first.p > 0.05 })
 }
 
 private fun f(x: Double) = "%.4f".format(Locale.ROOT, x)

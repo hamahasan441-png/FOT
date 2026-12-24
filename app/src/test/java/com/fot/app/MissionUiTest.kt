@@ -7,6 +7,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
+import com.fot.core.p23.marketdata.catalog.ChartDatasets
 import com.fot.core.p23.qx.mission.MissionState
 import com.fot.feature.autonomous.AutonomousController
 import com.fot.feature.autonomous.QuantDestination
@@ -73,6 +74,55 @@ class MissionUiTest {
         rule.onNodeWithTag("mission_report_text").assertExists()
         assertEquals("the reserved bars are closed for every other research", m.data!!.holdoutFromMs, c.qxDevelopmentLimit(dataset))
         assertTrue(c.missions.any { it.id == m.id })
+    }
+
+    @Test
+    fun theEvidenceGoesOnTheChartByItselfAndTheChartOfTheOwnerComesBack() {
+        val dir = temp.newFolder()
+        val c = controller(dir)
+        val dataset = c.importTestGold(9_000, seed = 4)
+        show(c)
+        val own = c.terminal.state.activePane().instrumentId
+        rule.onNodeWithTag("mission_text").performTextInput("Gold M5: discover why support breaks, identify unknown patterns and display the evidence on my chart")
+        click("mission_rules_1")
+        click("mission_start")
+        waitUntil { !c.missionRunning && c.mission?.state == MissionState.COMPLETE && c.mission!!.viewBefore.isNotEmpty() }
+        rule.waitForIdle()
+        val m = c.mission!!
+        assertEquals("Visits to levels", m.evidence.first().title)
+        assertTrue("${m.evidence.map { it.title }}", m.evidence.any { it.shape.isNotEmpty() })
+        val made = m.evidence.flatMap { it.drawings }.map { it.id }.toSet()
+        fun drawn() = c.terminal.editor(0).state.objects.map { it.id }.toSet()
+        assertEquals(made, drawn())
+        assertEquals(dataset, ChartDatasets.datasetId(c.terminal.state.activePane().instrumentId))
+        // The chart stands at the newest visit, and no bar on it is one of the untouched ones.
+        val pane = c.terminal.state.activePane()
+        val bars = c.terminal.candlesFor(0, pane)
+        val view = c.terminal.viewportFor(0, pane, bars.size)
+        val seen = bars.subList(view.firstVisibleIndex, view.firstVisibleIndex + view.visibleCount).map { it.openTimeEpochMs }
+        assertTrue(m.evidence.first().drawings.last().anchors.all { it.timeMs in seen })
+        assertTrue(bars.last().openTimeEpochMs < m.data!!.holdoutFromMs)
+        m.evidence.indices.forEach { rule.onNodeWithTag("mission_evidence_$it").assertExists() }
+
+        // A drawing that the owner changed is a drawing of the owner.
+        val moved = m.evidence.first().drawings.last().id
+        c.terminal.selectDrawing(0, moved)
+        assertTrue(c.terminal.nudgeSelectedDrawing(0, 0, 3))
+        click("mission_chart_back")
+        rule.waitForIdle()
+        assertEquals(setOf(moved), drawn())
+        assertEquals(own, c.terminal.state.activePane().instrumentId)
+        rule.onNodeWithTag("mission_chart_back").assertDoesNotExist()
+
+        // Every finding can be shown again, also after a restart. The first app saves on another thread that its chart is back.
+        val again = controller(dir)
+        waitUntil { again.loadMissions(); again.missions.singleOrNull()?.viewBefore == "" }
+        val shape = m.evidence.indexOfFirst { it.shape.isNotEmpty() }
+        again.showEvidence(m.id, shape)
+        waitUntil { again.missions.single().viewBefore.isNotEmpty() }
+        assertEquals(m.evidence[shape].drawings.map { it.id }.toSet(), again.terminal.editor(0).state.objects.map { it.id }.toSet())
+        again.hideEvidence(m.id)
+        assertTrue(again.terminal.editor(0).state.objects.isEmpty() && again.missions.single().viewBefore.isEmpty())
     }
 
     @Test

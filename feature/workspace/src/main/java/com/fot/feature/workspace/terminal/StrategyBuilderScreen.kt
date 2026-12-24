@@ -1,6 +1,5 @@
 package com.fot.feature.workspace.terminal
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -68,7 +67,6 @@ fun StrategyBuilderScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(colors.canvas)
             .verticalScroll(rememberScrollState())
             .padding(10.dp)
             .testTag("strategy_builder_screen"),

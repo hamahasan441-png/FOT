@@ -1,6 +1,7 @@
 package com.fot.core.p23.marketdata.catalog
 
 import com.fot.core.model.Candle
+import com.fot.core.model.FuturesState
 import com.fot.core.model.Timeframe
 import com.fot.core.p23.storage.P23JsonStore
 import com.fot.core.p23.storage.StoreLoadResult
@@ -178,12 +179,13 @@ class FileDatasetCatalog(
         if (!file.isFile) return null
         val ranged = fromMs != null || toMs != null
         // A range usually covers a small part of the dataset: grow on demand instead of trusting recordCount.
+        var state: FuturesState? = null
         val out = ArrayList<Candle>(if (ranged) 256 else expectedRows.coerceIn(16L, Int.MAX_VALUE.toLong() - 8).toInt())
-        val cut = IntArray(6)
         file.bufferedReader(Charsets.UTF_8, 1 shl 16).useLines { lines ->
             val rows = lines.iterator()
-            // The two trade details are the last columns of the files that have them.
-            val detailed = rows.hasNext() && rows.next().endsWith(TRADE_DETAIL_HEADER)
+            // Files without trade details or without the values of a perpetual end before those columns.
+            val columns = if (rows.hasNext()) rows.next().count { it == ',' } + 1 else 0
+            val cut = IntArray(maxOf(columns, 6))
             rows.forEach { line ->
                 if (line.isEmpty()) return@forEach
                 val first = line.indexOf(',')
@@ -194,25 +196,23 @@ class FileDatasetCatalog(
                 var found = 1
                 cut[0] = first
                 var from = first + 1
-                while (found < 6) {
-                    val at = line.indexOf(',', from)
-                    if (at < 0) break
+                while (found < cut.size) {
+                    val at = line.indexOf(',', from).let { if (it < 0) line.length else it }
                     cut[found++] = at
+                    if (at == line.length) break
                     from = at + 1
                 }
                 if (found < 6) return@forEach
                 fun field(k: Int): String = line.substring(cut[k - 1] + 1, cut[k])
-                val open = field(1)
-                if (open.isEmpty()) return@forEach
-                val volume = field(5)
-                val lastCut = if (detailed) line.lastIndexOf(',') else -1
-                val valueCut = if (detailed) line.lastIndexOf(',', lastCut - 1) else -1
+                fun value(k: Int): Double? = if (k < found) field(k).takeIf { it.isNotEmpty() }?.toDouble() else null
+                if (field(1).isEmpty()) return@forEach
+                // Most bars state the same as the one before, so they share it.
+                if (columns > FUTURES_AT) DatasetFuturesDetail.state { value(FUTURES_AT + it) }.let { if (it != state) state = it }
                 out.add(
                     Candle(
-                        ts, open.toDouble(), field(2).toDouble(), field(3).toDouble(), field(4).toDouble(),
-                        if (volume.isEmpty()) com.fot.core.p23.marketdata.CandleProjection.VOLUME_ABSENT_PLACEHOLDER else volume.toDouble(),
-                        if (detailed && lastCut > valueCut + 1) line.substring(valueCut + 1, lastCut).toDouble() else null,
-                        if (detailed && lastCut < line.length - 1) line.substring(lastCut + 1).toDouble() else null,
+                        ts, field(1).toDouble(), field(2).toDouble(), field(3).toDouble(), field(4).toDouble(),
+                        value(5) ?: com.fot.core.p23.marketdata.CandleProjection.VOLUME_ABSENT_PLACEHOLDER,
+                        value(TRADE_DETAIL_AT), value(TRADE_DETAIL_AT + 1), state,
                     ),
                 )
             }
@@ -274,7 +274,9 @@ class FileDatasetCatalog(
         FileOutputStream(file).use { fos ->
             val w = BufferedWriter(OutputStreamWriter(fos, Charsets.UTF_8), 1 shl 16)
             w.write(RECORDS_HEADER)
-            if (records.hasTradeDetail) w.write(TRADE_DETAIL_HEADER)
+            val detailed = records.hasTradeDetail || records.hasFutures
+            if (detailed) w.write(TRADE_DETAIL_HEADER)
+            if (records.hasFutures) w.write(DatasetFuturesDetail.COLUMNS.joinToString("") { ",$it" })
             w.write("\n")
             val sb = StringBuilder(128)
             for (i in 0 until records.size) {
@@ -288,12 +290,9 @@ class FileDatasetCatalog(
                 records.sideAt(i)?.let { sb.append(it) }
                 sb.append(',')
                 records.availableAt(i)?.let { sb.append(it) }
-                if (records.hasTradeDetail) {
-                    sb.append(',')
-                    records.value(i, RecordTable.TURNOVER)?.let { sb.append(it.toString()) }
-                    sb.append(',')
-                    records.value(i, RecordTable.TAKER_BUY_VOLUME)?.let { sb.append(it.toString()) }
-                }
+                fun more(column: Int) { sb.append(','); records.value(i, column)?.let { sb.append(it.toString()) } }
+                if (detailed) { more(RecordTable.TURNOVER); more(RecordTable.TAKER_BUY_VOLUME) }
+                if (records.hasFutures) RecordTable.FUTURES.forEach(::more)
                 sb.append('\n')
                 w.write(sb.toString())
             }
@@ -309,7 +308,8 @@ class FileDatasetCatalog(
             timestampMs = p[0].toLong(), open = d(1), high = d(2), low = d(3), close = d(4), volume = d(5),
             bid = d(6), ask = d(7), price = d(8), size = d(9), side = p.getOrNull(10)?.takeIf { it.isNotEmpty() },
             availableAtMs = p.getOrNull(11)?.takeIf { it.isNotEmpty() }?.toLongOrNull(),
-            turnover = d(12), takerBuyVolume = d(13),
+            turnover = d(TRADE_DETAIL_AT), takerBuyVolume = d(TRADE_DETAIL_AT + 1),
+            futures = if (p.size > FUTURES_AT) DatasetFuturesDetail.state { d(FUTURES_AT + it) } else null,
         )
     }
 
@@ -319,6 +319,8 @@ class FileDatasetCatalog(
         const val RECORDS_FILE = "records.csv"
         const val RECORDS_HEADER = "t,open,high,low,close,volume,bid,ask,price,size,side,available_at"
         const val TRADE_DETAIL_HEADER = ",turnover,taker_buy_volume"
+        private const val TRADE_DETAIL_AT = 12
+        private const val FUTURES_AT = 14
         private const val STAGING_PREFIX = ".staging-"
         /** About the length of one saved row. */
         private const val ROW_BYTES = 80L

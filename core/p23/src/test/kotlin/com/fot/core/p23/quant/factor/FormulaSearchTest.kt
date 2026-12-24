@@ -5,6 +5,7 @@ import com.fot.core.indicators.factor.FactorExpression
 import com.fot.core.indicators.factor.FactorField
 import com.fot.core.indicators.factor.FactorLibrary
 import com.fot.core.model.Candle
+import com.fot.core.model.FuturesState
 import com.fot.core.model.Timeframe
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -55,6 +56,42 @@ class FormulaSearchTest {
         assertTrue("$held", held.count { it > 0 } <= 2)
     }
 
+    /** Two causes at once: the price returns to its slow average, and it rises while the volume was high. */
+    private fun twoCauses(seed: Long, bars: Int): Triple<MarketSeries, DoubleArray, DoubleArray> {
+        val random = Random(seed)
+        var price = 1_000.0
+        var slow = price
+        val away = DoubleArray(bars)
+        val volume = DoubleArray(bars)
+        val candles = List(bars) { i ->
+            volume[i] = if (i == 0) 0.0 else 0.97 * volume[i - 1] + 0.243 * random.nextGaussian()
+            val push = if (i < 13) 0.0 else (1..12).sumOf { volume[i - it] } / 12
+            val open = price
+            var high = price
+            var low = price
+            repeat(12) { price += 0.3 * random.nextGaussian() - 0.006 * (price - slow) + 0.02 * push; high = maxOf(high, price); low = minOf(low, price) }
+            slow += (price - slow) / 30
+            away[i] = price - slow
+            Candle(1_600_000_000_000L + i * 300_000L, open, high, low, price, 100 * kotlin.math.exp(volume[i]))
+        }
+        return Triple(MarketSeries("TEST", Timeframe.M5, candles, isSynthetic = false, volumeAvailable = true), away, volume)
+    }
+
+    @Test fun aStrongEffectDoesNotHideAnotherKind() {
+        val found = (1L..8L).toList().parallelStream().map { seed ->
+            val (market, away, volume) = twoCauses(seed, 12_000)
+            val s = TimingStudy.of(market, tradedVolume = true)!!
+            val held = FormulaSearch(s, seed = seed).run(budget = 200).held.map { s.score(it.result.expression) }
+            fun names(cause: (Int) -> Double) = held.any { score ->
+                val use = score.indices.filter { score[it].isFinite() }
+                abs(RankCorrelation.of(DoubleArray(use.size) { score[use[it]] }, DoubleArray(use.size) { cause(s.bar(use[it])) })!!) > 0.5
+            }
+            names { away[it] } to names { t -> (0..11).sumOf { volume[t - it] } }
+        }.toList()
+        // One common list of the best found the first cause in 17 and the second in 24 of 40 markets, the kinds in 31 and 34.
+        assertTrue("$found", found.count { it.first } >= 5 && found.count { it.second } >= 5)
+    }
+
     @Test fun anEffectOfAKnownCauseIsNamed() {
         val s = study(series(1, 20_000, pull = 0.01))
         // The last 60 bars explain a return to the average, so this formula says nothing beyond the trend.
@@ -64,12 +101,56 @@ class FormulaSearchTest {
         assertTrue("${copy.heldEqual}", copy.explainedBy != null)
     }
 
+    @Test fun theDecayFollowsTheSameValueInTime() {
+        val s = study(series(1, 20_000, pull = 0.01))
+        val now = s.examine(FactorExpression.parse("close / mean(close, 40)"))!!
+        assertEquals("it begins with the earlier part", now.first, now.decay.first())
+        assertEquals(TimingStudy.LAGS, now.decay.size)
+        // The price is back at its average after some bars, so later moves know little of it.
+        assertTrue("${now.decay}", abs(now.decay[0].mean) > 0.15 && now.decay.drop(1).all { abs(it.mean) < abs(now.decay[0].mean) / 2 })
+        // The value of one move ago is the same value, seen one move later.
+        val before = s.examine(FactorExpression.parse("delay(close / mean(close, 40), ${TimingStudy.HORIZON})"))!!
+        for (k in 0 until TimingStudy.LAGS - 1) assertEquals("move ${k + 1}", now.decay[k + 1].mean, before.decay[k].mean, 0.01)
+    }
+
+    @Test fun theDecayIsBlindForTheLaterPart() {
+        val one = series(5, 9_000, pull = 0.01)
+        val s = study(one)
+        val cut = s.bar(s.firstEnd) + 1
+        // Other prices from the first later move on.
+        val other = one.copy(candles = one.candles.take(cut + 1) + series(6, 9_000).candles.drop(cut + 1))
+        val e = FactorExpression.parse("close / mean(close, 40)")
+        assertEquals(s.examine(e)!!.decay, study(other).examine(e)!!.decay)
+        assertTrue("the later part is another one", s.examine(e)!!.later != study(other).examine(e)!!.later)
+    }
+
     @Test fun aScoreReadsNothingAfterItsBar() {
         val full = series(5, 9_000)
         val part = full.copy(candles = full.candles.take(7_000))
         val e = FactorExpression.parse("ts_rank(delta(close, 5), 20) * std(close, 10)")
         val known = study(part).score(e)
         assertEquals(known.toList(), study(full).score(e).take(known.size))
+    }
+
+    /** The crowd of a perpetual tells the next hour, and the price alone does not. */
+    @Test fun whatAPerpetualStatesIsSearchedWithASmallBudget() {
+        val random = Random(11)
+        var crowd = 0.0
+        var price = 1_000.0
+        val s = MarketSeries("TEST", Timeframe.M5, List(20_000) { i ->
+            val open = price
+            var high = price
+            var low = price
+            repeat(12) { price += 0.3 * random.nextGaussian() - 0.02 * crowd; high = maxOf(high, price); low = minOf(low, price) }
+            crowd = 0.98 * crowd + 0.2 * random.nextGaussian()
+            Candle(1_600_000_000_000L + i * 300_000L, open, high, low, price, 100.0, futures = FuturesState(0.0, 0.0, 0.0001, 1_000.0 + i % 7, kotlin.math.exp(crowd), 1.0))
+        }, isSynthetic = false, volumeAvailable = true)
+        val r = FormulaSearch(study(s), seed = 1).run(budget = 40)
+        val own = FactorLibrary.all().filter { f -> f.expression.fields.any { it.ofFutures } && FactorField.VOLUME !in f.expression.fields }.map { it.expression.signalFingerprint }
+        assertEquals("all that can be calculated here", 8, own.size)
+        assertTrue(r.tried.containsAll(own))
+        val best = r.held.first().result
+        assertTrue("${best.expression.text} ${best.later}", FactorField.LONG_SHORT in best.expression.fields && best.low && best.shiftedP <= 0.001)
     }
 
     @Test fun limitsHold() {

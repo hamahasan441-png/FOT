@@ -9,7 +9,7 @@ import kotlinx.serialization.Serializable
 /** What a mission looks at. Every topic has its own studies and rules. */
 @Serializable
 enum class MissionTopic(val label: String) {
-    LEVELS("Support and resistance"), TREND("Trend"), REVERSION("Return to the mean"), FACTORS("Factors")
+    LEVELS("Support and resistance"), TREND("Trend"), REVERSION("Return to the mean"), FACTORS("Factors"), PATTERNS("Patterns")
 }
 
 /** The instruction of the owner, as far as FOT can read it without a model. Nothing is guessed. */
@@ -24,6 +24,8 @@ data class ResearchGoal(
     /** Length of history in days, or null when the text names none. */
     val days: Int? = null,
     val topics: List<MissionTopic> = MissionTopic.entries,
+    /** The owner wants to see the evidence on the chart when the research is complete. */
+    val onChart: Boolean = false,
 ) {
     fun matches(instrument: String): Boolean {
         val name = plain(instrument.substringAfterLast(':'))
@@ -44,8 +46,13 @@ data class ResearchGoal(
             MissionTopic.LEVELS to listOf("support", "resistance", "level", "s/r", "ئاست", "پشتگیری", "بەرگری"),
             MissionTopic.TREND to listOf("trend", "momentum", "moving average", "ڕەوت", "ترێند"),
             MissionTopic.REVERSION to listOf("reversion", "revert", "oversold", "overbought", "گەڕانەوە بۆ ناوەند"),
-            MissionTopic.FACTORS to listOf("factor", "formula", "alpha", "فاکتەر", "فۆرمول"),
+            MissionTopic.FACTORS to listOf("factor", "formula", "alpha", "indicator", "فاکتەر", "فۆرمول", "ئیندیکەیتەر", "ئیندیکاتۆر", "نیشاندەر"),
+            MissionTopic.PATTERNS to listOf("pattern", "shape", "harmonic", "double top", "double bottom", "head and shoulders", "triangle", "engulfing", "order block", "fair value gap",
+                "نموونە", "پاتێرن", "پاترن", "پاتەرن", "هارمۆنیک"),
         )
+        private val chartWords = listOf("on my chart", "on the chart", "to my chart", "to the chart", "in my chart", "سەر چارت", "چارتەکەم")
+        /** "For example" in Sorani holds the word for a pattern. */
+        private val forExample = Regex("(بۆ|وەک|وەکو) نموونە")
         private const val MINUTE = "(?:m|min|minutes?|خولەکی?)"
         private const val HOUR = "(?:h|hours?|کاتژمێری?|سەعاتی?)"
         private const val COUNT = "(\\d+|a|an|one|two|three|four|six|nine|twelve|last|past|یەک|دوو|سێ|چوار|شەش|نۆ|دوانزە)"
@@ -62,8 +69,9 @@ data class ResearchGoal(
             val clean = plainDigits(text.trim())
             val lower = clean.lowercase()
             val (market, symbols) = market(clean, lower, known)
-            val topics = topicWords.filterValues { words -> words.any { it in lower } }.keys.toList()
-            return ResearchGoal(text.trim().take(MAX_TEXT), market, symbols, timeframe(lower), days(lower), topics.ifEmpty { MissionTopic.entries })
+            val said = lower.replace(forExample, "")
+            val topics = topicWords.filterValues { words -> words.any { it in said } }.keys.toList()
+            return ResearchGoal(text.trim().take(MAX_TEXT), market, symbols, timeframe(lower), days(lower), topics.ifEmpty { MissionTopic.entries }, chartWords.any { it in lower })
         }
 
         private fun market(text: String, lower: String, known: Collection<String>): Pair<String, List<String>> {

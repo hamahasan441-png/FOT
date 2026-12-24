@@ -25,6 +25,7 @@ import com.fot.core.p23.agent.RunCardInput
 import com.fot.core.p23.agent.ToolCapabilityState
 import com.fot.core.p23.agent.ToolExecutionContext
 import com.fot.core.p23.agent.ToolExecutor
+import com.fot.core.p23.agent.ToolInputType
 import com.fot.core.p23.agent.ToolPermission
 import com.fot.core.p23.agent.ToolResult
 import com.fot.core.p23.marketdata.DataQualityState
@@ -204,7 +205,7 @@ class V4AgentIntelligenceTest {
         assertTrue(report.riskAudit.assumptions.any { it.startsWith("equity=") } && report.riskAudit.assumptions.any { it.startsWith("policy=") })
         assertTrue(report.toolInvocations.any { it.toolName == "GetMarketSnapshot" && it.ok })
         assertTrue(report.toolInvocations.any { it.toolName == "InspectSpread" && it.outcome == "NOT_CONFIGURED" })
-        assertEquals(38, report.toolCapabilities.size)
+        assertEquals(41, report.toolCapabilities.size)
         assertEquals(ToolCapabilityState.NOT_CONFIGURED, report.toolCapabilities.first { it.name == "GetOrderBook" }.state)
         assertEquals(ToolCapabilityState.NOT_CONFIGURED, report.toolCapabilities.first { it.name == "InspectSpread" }.state)
         assertEquals(ToolCapabilityState.AVAILABLE, report.toolCapabilities.first { it.name == "RunBacktest" }.state)
@@ -970,8 +971,8 @@ class V4AgentIntelligenceTest {
 
         val facade = facade()
         val caps = facade.toolCapabilities()
-        assertEquals(38, caps.size)
-        assertEquals(38, caps.map { it.name }.toSet().size)
+        assertEquals(41, caps.size)
+        assertEquals(41, caps.map { it.name }.toSet().size)
         assertTrue(caps.all { it.registered && it.timeoutMs > 0 && it.auditRequired && it.failureBehavior.isNotBlank() })
         val byName = caps.associateBy { it.name }
         assertEquals(ToolCapabilityState.AVAILABLE, byName.getValue("GetMarketSnapshot").state)
@@ -981,6 +982,17 @@ class V4AgentIntelligenceTest {
         assertEquals(ToolCapabilityState.NOT_CONFIGURED, byName.getValue("RunVectorBTResearch").state)
         assertEquals(ToolCapabilityState.AVAILABLE, byName.getValue("RunBacktest").state)
         assertFalse(byName.getValue("InspectSpread").executorConnected.not() && byName.getValue("InspectSpread").state == ToolCapabilityState.AVAILABLE)
+        // The report and the executor name the same tools: one that works must not be called unconnected, nor the other way round.
+        facade.toolBackend.currentSeries = { P23TestFixtures.syntheticSeries(count = 80) }
+        for (d in facade.toolRegistry.tools()) {
+            val skill = AgentSkills.all.first { d.name in it.toolNames }
+            val args = d.inputFields.filter { it.required }.associate { f ->
+                f.name to (f.allowedValues.firstOrNull() ?: when (f.type) { ToolInputType.INTEGER -> "20"; ToolInputType.NUMBER -> "1.0"; ToolInputType.BOOLEAN -> "false"; else -> if (f.name == "symbol") "EURUSD" else "x" })
+            }
+            val result = facade.invokeTool(AgentToolCall(d.name, skill.id, args), ToolExecutionContext(skill.permissions, nowMs = now))
+            val missing = result is ToolResult.Failure && "has no configured executor" in result.message
+            assertEquals("${d.name}: $result", d.name !in facade.executorConnectedTools, missing)
+        }
     }
 
     @Test

@@ -20,12 +20,20 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.fot.core.designsystem.fx.drawSpark
+import com.fot.core.designsystem.fx.fotGlass
 import com.fot.core.designsystem.theme.FotRadii
 import com.fot.core.designsystem.theme.FotSpacing
 import com.fot.core.designsystem.theme.FotTextStyles
@@ -221,26 +229,28 @@ fun FotMeter(
     modifier: Modifier = Modifier,
     tone: FotTone = FotTone.PRIMARY,
 ) {
-    val colors = FotTheme.tokens.colors
+    val t = FotTheme.tokens
+    val tint = tone.color()
     Box(
         modifier = modifier
             .fillMaxWidth()
             .height(8.dp)
-            .background(colors.surfaceRaised, RoundedCornerShape(4.dp)),
-    ) {
-        if (fraction == null) {
-            Box(
-                modifier = Modifier.fillMaxWidth().height(8.dp).background(colors.unknown.copy(alpha = 0.35f), RoundedCornerShape(4.dp)),
-            )
-        } else {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth(fraction.coerceIn(0f, 1f))
-                    .height(8.dp)
-                    .background(tone.color(), RoundedCornerShape(4.dp)),
-            )
-        }
-    }
+            .fotGlass(4.dp)
+            .drawWithCache {
+                val r = CornerRadius(size.height / 2f)
+                val end = size.width * (fraction ?: 1f).coerceIn(0f, 1f)
+                val fill = if (t.fx.lit) Brush.horizontalGradient(listOf(tint.copy(alpha = 0.35f), tint), 0f, end.coerceAtLeast(1f)) else SolidColor(tint)
+                onDrawBehind {
+                    when {
+                        fraction == null -> drawRoundRect(t.colors.unknown.copy(alpha = 0.35f), cornerRadius = r)
+                        end > 0f -> {
+                            drawRoundRect(fill, size = Size(end, size.height), cornerRadius = r)
+                            if (t.fx.lit && end > size.height) drawSpark(Offset(end - size.height / 2f, size.height / 2f), size.height * 0.18f, tint, t.fx.star, 0.9f)
+                        }
+                    }
+                }
+            },
+    )
 }
 
 /** Vertical spacer with token size. */

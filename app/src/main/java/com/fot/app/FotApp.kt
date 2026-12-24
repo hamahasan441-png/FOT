@@ -1,6 +1,5 @@
 package com.fot.app
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -71,6 +70,18 @@ import com.fot.feature.workspace.terminal.ChartTemplatesScreen
 import com.fot.feature.workspace.terminal.ChartTerminalScreen
 import com.fot.feature.workspace.terminal.StrategyBuilderScreen
 import java.io.File
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
+import com.fot.core.designsystem.fx.fotCanvas
+import com.fot.core.designsystem.theme.FotSoftLanding
+import com.fot.core.designsystem.theme.fotReducedMotion
+import com.fot.feature.workspace.terminal.LocalOpenMasterAi
 
 private const val TERMINAL_ROUTE = "terminal"
 private const val SETTINGS_ROUTE = "settings"
@@ -148,7 +159,7 @@ fun FotApp(
             FotCommandCatalog.build(
                 instruments = symbols,
                 timeframes = Timeframe.entries.map { it.label },
-                chartLayers = ChartLayers.all.map { FotCommandCatalog.LayerRef(it.id, it.label) },
+                chartLayers = ChartLayers.shown.map { FotCommandCatalog.LayerRef(it.id, it.label) },
             )
         }
         val rootFocus = remember { FocusRequester() }
@@ -167,7 +178,6 @@ fun FotApp(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(FotTheme.tokens.colors.canvas)
                     // V5 N04: Ctrl/⌘+K from any focus (preview pass); "?" only when no text field takes it (bubbling pass).
                     .onPreviewKeyEvent { ev -> if (CommandKeys.isPaletteKey(ev)) { commandCenter.togglePalette(); true } else false }
                     .onKeyEvent { ev -> if (CommandKeys.isShortcutsKey(ev)) { commandCenter.openShortcuts(); true } else false }
@@ -175,6 +185,8 @@ fun FotApp(
                     .focusable()
                     .testTag("fot_root"),
             ) {
+                // The ground of every screen. It is painted once into a layer of its own, so a movement above it does not paint it again.
+                Spacer(Modifier.fillMaxSize().graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.fotCanvas())
                 // V5 D05: one window class from window metrics (the D13-13 override applies to the width class).
                 val windowClass = currentFotWindowClass()
                 val showRail = !windowClass.isCompact
@@ -298,6 +310,7 @@ fun FotApp(
                     onRisk = { openRoute("risk") },
                     onSearch = commandCenter::openPalette,
                     onSettings = { settingsOpen = true },
+                    working = { terminalController.activity().let { it != null && it.end == null } },
                     // V5 N05: the layout menu of the group on screen (none for unknown routes). Medium+ only:
                     // the Compact top bar has no room for another icon (N02 chrome budget), so Compact opens it from the palette.
                     layoutMenu = if (showRail) layoutContext?.let { ctx -> { LayoutMenu(layoutMenuState, ctx, showTrigger = true) } } else null,
@@ -313,7 +326,14 @@ fun FotApp(
                             if (!showRail && layoutContext != null) {
                                 Box(Modifier.align(Alignment.TopEnd)) { LayoutMenu(layoutMenuState, layoutContext, showTrigger = false) }
                             }
-                            NavHost(navController = navController, startDestination = TERMINAL_ROUTE, modifier = Modifier.fillMaxSize()) {
+                            // The old screen goes before the new one comes, so two screens are never read on top of each other.
+                            val ms = if (fotReducedMotion()) 0 else FotTheme.tokens.fx.time.screenMs
+                            val come = fadeIn(tween(ms, delayMillis = ms / 3)) + slideInVertically(tween(ms, delayMillis = ms / 3, easing = FotSoftLanding)) { it / 40 }
+                            val go = fadeOut(tween(ms / 3))
+                            CompositionLocalProvider(LocalOpenMasterAi provides { navigateGroup(FotNavGroup.MASTER_AI) }) {
+                            NavHost(navController = navController, startDestination = TERMINAL_ROUTE, modifier = Modifier.fillMaxSize(),
+                                enterTransition = { come }, exitTransition = { go }, popEnterTransition = { come }, popExitTransition = { go },
+                            ) {
                                 // V5 N03: the one Unified Terminal route. Advanced Chart is the shell B chart terminal.
                                 composable(TERMINAL_ROUTE) {
                                     UnifiedTerminalScreen(
@@ -401,6 +421,7 @@ fun FotApp(
                                 }
                                 ALIAS_ROUTES.forEach { route -> composable(route) { redirect { openRoute(route) } } }
                             }
+                            }
                         }
                     }
                 }
@@ -469,6 +490,7 @@ private fun ShellTopBar(
     onRisk: () -> Unit,
     onSearch: () -> Unit,
     onSettings: () -> Unit,
+    working: () -> Boolean,
     layoutMenu: (@Composable () -> Unit)? = null,
 ) {
     val status = source.status.value
@@ -482,6 +504,7 @@ private fun ShellTopBar(
         compact = compact,
         onSettings = onSettings,
         layoutMenu = layoutMenu,
+        working = working(),
     )
 }
 

@@ -64,6 +64,9 @@ data class SmcEvidence(
     val subjective: Boolean = false,
 )
 
+/** The price came back to a zone for the first time at bar [touchIndex]. The zone was there from the close of bar [madeIndex] on. */
+data class ZoneReturn(val kind: SmcKind, val bullish: Boolean, val fromIndex: Int, val madeIndex: Int, val touchIndex: Int, val zone: PriceZone)
+
 data class SmcRule(
     val id: String,
     val kind: SmcKind,

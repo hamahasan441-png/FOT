@@ -11,6 +11,7 @@ import com.fot.core.indicators.IndicatorInput
 import com.fot.core.indicators.IndicatorRegistry
 import com.fot.core.model.Candle
 import com.fot.core.model.Direction
+import com.fot.core.model.FuturesState
 import com.fot.core.model.Timeframe
 import com.fot.core.strategy.model.StopRule
 import com.fot.core.strategy.model.TargetRule
@@ -199,9 +200,12 @@ class EventEngineTest {
         val fine = InstrumentSpec("TEST", BigDecimal("0.000001"), BigDecimal("0.000001"), makerFeePct = 0.05, takerFeePct = 0.05)
         val base = P22TestFixtures.simpleStrategy()
         var compared = 0
+        var funded = 0
         for (seed in 1..40) {
-            val data = candles(seed, 600)
             val r = Random(seed * 31)
+            val plain = candles(seed, 600)
+            // Every second market pays funding at the end of every eighth bar.
+            val data = if (seed % 2 == 0) plain else plain.mapIndexed { i, c -> c.copy(futures = FuturesState(0.0, if (i % 8 == 7) (r.nextDouble() - 0.4) * 0.01 else 0.0)) }
             val signals = List(data.size) { i -> StrategySignal(i, data[i].openTimeEpochMs, longEntry = r.nextInt(8) == 0, shortEntry = r.nextInt(8) == 0, exitLong = r.nextInt(12) == 0, exitShort = r.nextInt(12) == 0, invalidationLong = r.nextInt(40) == 0) }
             val strategy = base.copy(stopRule = StopRule.AtrMultiple(1.5, 14), targetRule = if (seed % 2 == 0) TargetRule.RiskReward(1.5) else TargetRule.AtrMultiple(2.0, 14))
             val management = when (seed % 4) { 0 -> PositionManagement(maxBarsInTrade = 6); 1 -> PositionManagement(breakevenAtR = 1.0); 2 -> PositionManagement(trailingStopAtrMultiple = 2.0); else -> PositionManagement() }
@@ -212,8 +216,9 @@ class EventEngineTest {
             assertEquals(old.errors.toString(), ExecutionStatus.OK, old.status)
             val atr = IndicatorRegistry.compute("atr", IndicatorInput(candles = data, params = mapOf("period" to 14.0)))!!.output("atr")!!
             val new = EventEngine(fine, Assumptions(Fidelity.BARS, orderLatencyUs = latency * 3_600_000_000L, slippagePct = 0.03, candleRules = true), wide)
-                .run(data.asBarTicks(Timeframe.H1, fine).iterator(), SignalStrategy(strategy, signals, { atr }, 10_000.0, 1.0, from = 50, management = management))
-            val trips = roundTrips(new.fills, fine)
+                .run(merged(data.asBarTicks(Timeframe.H1, fine).iterator(), data.asFundingTicks(Timeframe.H1, fine).iterator()), SignalStrategy(strategy, signals, { atr }, 10_000.0, 1.0, from = 50, management = management))
+            val trips = roundTrips(new.fills, fine, new.funding)
+            funded += trips.count { it.funding != 0.0 }
             // The candle engine closes the last position at the end of the data; the event engine leaves it open.
             val closed = old.trades.filter { it.exitReason != "END_OF_DATA" }
             // An exit that latency carries past the last bar is filled at the last close by the candle engine only.
@@ -225,6 +230,7 @@ class EventEngineTest {
                 assertEquals(where, o.entryPrice, fine.spec(t.entryTicks), 1e-4)
                 assertEquals(where, o.exitPrice, fine.spec(t.exitTicks), 1e-4)
                 assertEquals(where, o.netPnl, t.result, 0.02)
+                assertEquals(where, o.swapCost, t.funding, 0.001)
                 assertEquals(where, mapOf("STOP_LOSS" to "STOP", "TAKE_PROFIT" to "TARGET")[o.exitReason] ?: o.exitReason, t.why)
                 compared++
             }
@@ -232,6 +238,7 @@ class EventEngineTest {
             assertEquals(closed.count { it.ambiguousIntrabar && it.exitReason == "STOP_LOSS" }.toDouble(), new.unclearBars.toDouble(), 3.0)
         }
         assertTrue("$compared trades", compared > 500)
+        assertTrue("$funded trades with funding", funded > 100)
     }
 
     private fun InstrumentSpec.spec(ticks: Double) = ticks * tickSize.toDouble()

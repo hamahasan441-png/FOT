@@ -46,7 +46,8 @@ data class TrialCount(val family: String, val trials: Int, val verified: Boolean
  * the same prices nor another timeframe starts at zero. One configuration on two timeframes is two trials.
  *
  * Entries of the family [ANY] count for every strategy family. They belong to tools that show the result of
- * a ready strategy: whoever sees several of them can pick the best one and test it later.
+ * a ready strategy: whoever sees several of them can pick the best one and test it later. Their hypothesis belongs to
+ * no file, so with a [TrialMarket] only the entries on its prices count.
  */
 class TrialRegistry(private val file: File, private val nowMs: () -> Long = { System.currentTimeMillis() }) {
     private val json = Json { ignoreUnknownKeys = true }
@@ -98,7 +99,7 @@ class TrialRegistry(private val file: File, private val nowMs: () -> Long = { Sy
 
     private fun distinct(entries: List<TrialEntry>, strategyFamily: String, family: String, market: TrialMarket?): Int {
         val counted = entries.filter {
-            it.family == family || market != null && it.market != null && it.market.sharesPricesWith(market) &&
+            it.family == family && (strategyFamily != ANY || market == null || it.market == null) || market != null && it.market != null && it.market.sharesPricesWith(market) &&
                 (it.family.startsWith("$strategyFamily#") || it.family.startsWith("$ANY#"))
         }
         val placed = counted.filter { it.market != null }

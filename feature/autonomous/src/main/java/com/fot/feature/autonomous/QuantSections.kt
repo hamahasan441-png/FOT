@@ -32,16 +32,18 @@ import com.fot.core.p23.qx.QxFactorTest
 internal fun DiscoveryDestination(controller: AutonomousController, runAction: (() -> Unit) -> Unit, onOpenChart: () -> Unit) {
     var factorTest by remember { mutableStateOf<QxFactorTest?>(null) }
     MissionPanel(controller, onOpenChart)
+    ScanPanel(controller, onOpenChart)
     QxAnalysisPreviewPanel(controller, { factorTest = it }, onOpenChart)
     QxFrozenResearchPanel(controller, factorTest, onOpenChart)
     HypothesisQueueSection(controller, runAction)
 }
 
-/** Memory › Knowledge: the packs, the own findings and the stored research memory. */
+/** Memory › Knowledge: the catalogs, the packs, the own findings and the stored research memory. */
 @Composable
 internal fun KnowledgeDestination(controller: AutonomousController, runAction: (() -> Unit) -> Unit) {
+    CatalogPanel(controller)
     KnowledgePanel(controller, runAction)
-    ArtifactPanel(controller.chat.tasks, controller.p23Facade.artifacts)
+    ArtifactPanel(controller.chat.tasks, controller.p23Facade.artifacts, controller.terminal::addFormula)
     V4MemorySection(controller, runAction)
 }
 

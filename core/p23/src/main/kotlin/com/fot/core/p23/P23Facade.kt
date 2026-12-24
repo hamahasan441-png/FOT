@@ -9,7 +9,6 @@ import com.fot.core.autonomous.execution.BacktestLabRequest
 import com.fot.core.autonomous.execution.ExecutionCosts
 import com.fot.core.autonomous.execution.MarketSeries
 import com.fot.core.autonomous.research.CriterionCheck
-import com.fot.core.autonomous.research.ExperimentRunOutcome
 import com.fot.core.autonomous.research.ResearchStrategyFactory
 import com.fot.core.autonomous.template.TemplateEvaluation
 import com.fot.core.common.Secret
@@ -130,8 +129,8 @@ class P23ToolBackend {
     var tradeFlow: (() -> com.fot.core.marketdata.ProviderResult<com.fot.core.p23.marketdata.live.TradeFlow>)? = null
     /** The order book of the live market on the chart now. Null when no exchange is connected. */
     var orderBook: (() -> com.fot.core.marketdata.ProviderResult<com.fot.core.p23.quant.DomAnalytics>)? = null
-    /** Runs a stored hypothesis on the visible series and records the attempt; null when no hypothesis store is connected. */
-    var evaluateHypothesis: ((String) -> ExperimentRunOutcome)? = null
+    /** The stored hypotheses. Null when no hypothesis store is connected. */
+    var hypotheses: com.fot.core.p23.agent.StoredHypotheses? = null
     /** Template evaluations that were run earlier. Reading them runs nothing. */
     var templateEvaluations: () -> List<TemplateEvaluation> = { emptyList() }
     /** Active simulated paper session summary, when one is loaded. V4 dynamic risk context uses it instead of default flat account fields. */
@@ -146,7 +145,12 @@ class P23ToolBackend {
     var v4RiskContextProvider: ((String, MarketSeries?, com.fot.core.autonomous.paper.PaperSessionSummary?, Long) -> RiskContext?)? = null
     /** The drawings of the visible chart. Null when no chart takes drawings. */
     var drawings: com.fot.core.p23.agent.ChartDrawings? = null
-    val proposedDrafts = ArrayList<String>()
+    /** Opens markets on the visible chart and changes what is in view. Null when no chart can be changed. */
+    var chart: com.fot.core.p23.agent.ChartControl? = null
+    /** Where drafts of chart templates wait for the owner. Null when none are kept. */
+    var templateDrafts: com.fot.core.p23.agent.TemplateDrafts? = null
+    /** The simulated orders of the owner. Null when no session can be reached. */
+    var paperOrders: com.fot.core.p23.agent.PaperOrders? = null
 }
 
 /**
@@ -178,10 +182,10 @@ class P23Facade(
         file = if (persist && filesDir != null) File(dir, "research_memory.json") else null,
         nowMs = nowMs,
     )
-    /** Knowledge packs of the owner, next to the one of the app. */
     /** Formulas and lists of steps that Master AI or the owner stored. */
     val artifacts: com.fot.core.p23.agent.factory.ArtifactFactory by lazy { com.fot.core.p23.agent.factory.ArtifactFactory(if (persist && filesDir != null) File(dir, "artifacts.json") else null, { toolRegistry.tools() }, nowMs) }
 
+    /** Knowledge packs of the owner, next to the one of the app. */
     val knowledgePacks = KnowledgePackStore(if (persist && filesDir != null) File(dir, "knowledge_packs") else null)
     /** One search over the research memory and the packs. */
     val knowledge = KnowledgeVault(memoryStore, knowledgePacks, nowMs)
@@ -293,9 +297,8 @@ class P23Facade(
             "InspectPaperPosition" -> mapOf("summary" to toolBackend.paperPositionSummary(), "simulatedOnly" to "true")
             "InspectPortfolio" -> portfolio()
             "InspectLearningHistory" -> mapOf("summary" to toolBackend.learningSummary())
-            in MarketReadTools.names -> MarketReadTools(chartSeries() ?: error("No active chart series is available."), nowMs(),
-                toolBackend.developmentLimit, toolBackend.levelForecast, toolBackend.positions, toolBackend.trials(), artifacts::formula).run(call)
-            "EvaluateHypothesis" -> evaluateHypothesis(call.input.getValue("hypothesisId"))
+            in MarketReadTools.names -> readTools().run(call)
+            "EvaluateHypothesis" -> evaluateHypothesis(call.input["hypothesisId"])
             "CompareTemplates" -> compareTemplates(call.input.getValue("symbol"), call.input.getValue("timeframe"))
             "FindFactors" -> MarketReadTools.findFactors(call.input, artifacts.all())
             "SearchKnowledge" -> searchKnowledge(call.input)
@@ -353,43 +356,54 @@ class P23Facade(
                     ) + contextFields
                 }
             }
-            "RequestPaperExit" -> mapOf(
-                "status" to "SIMULATION_REQUEST_ONLY",
-                "positionId" to (call.input["positionId"] ?: ""),
-                "simulatedOnly" to "true",
-                "note" to "Simulated exits are executed only by the existing PaperTradingEngine; no real order path exists.",
-            )
-            "RequestPaperCancellation" -> mapOf(
-                "status" to "SIMULATION_REQUEST_ONLY",
-                "orderId" to (call.input["orderId"] ?: ""),
-                "simulatedOnly" to "true",
-                "note" to "Pending simulated entries are cancelled by the existing PaperTradingEngine; no real order path exists.",
-            )
-            "DrawOnChart" -> com.fot.core.p23.agent.ChartDrawingTools(chartSeries() ?: error("No active chart series is available."), toolBackend.drawings ?: error("No chart takes drawings here."), nowMs()).run {
-                call.input["symbol"]?.let { if (!it.equals(chartSeries()?.symbol, true)) error("The visible chart shows ${chartSeries()?.symbol}, not $it.") }
-                draw(call.input)
+            "RequestPaperExit" -> paperOrder { it.exit(call.input.getValue("positionId"), call.input["reason"] ?: "Requested by ${call.agentId}") }
+            "RequestPaperCancellation" -> paperOrder { it.cancel(call.input.getValue("orderId"), "Requested by ${call.agentId}") }
+            "DrawOnChart" -> {
+                val series = chartSeries() ?: error("No active chart series is available.")
+                call.input["symbol"]?.let { if (!it.equals(series.symbol, true)) error("The visible chart shows ${series.symbol}, not $it.") }
+                val costs = toolBackend.contract(series.symbol, series)?.costs
+                com.fot.core.p23.agent.ChartDrawingTools(series, toolBackend.drawings ?: error("No chart takes drawings here."), nowMs(),
+                    costs?.let { c -> { price -> com.fot.core.p23.quant.level.LevelStudy.cost(c, price) } }).draw(call.input)
             }
+            "OpenChart", "ShowOnChart" -> com.fot.core.p23.agent.ChartControlTools(toolBackend.chart ?: error("No chart can be changed here."), artifacts::drawing).run { if (call.toolName == "OpenChart") open(call.input) else show(call.input) }
+            "ScanMarkets" -> com.fot.core.p23.agent.ChartControlTools(toolBackend.chart ?: error("No other market can be read here.")).scan(call.input, artifacts.names, nowMs())
             "RemoveDrawing" -> com.fot.core.p23.agent.ChartDrawingTools.remove(toolBackend.drawings ?: error("No chart takes drawings here."), call.input.getValue("id"))
             "SaveFormula" -> when (val r = (ToolExecutionScope.current() ?: error("Storing needs an active tool execution scope.")).mutate { artifacts.saveFormula(call.input.getValue("name"), call.input.getValue("formula"), call.input.getValue("purpose"), call.requestedBy.ifEmpty { "owner" }) }) {
                 is com.fot.core.p23.agent.factory.ArtifactResult.Refused -> error(r.reason)
                 is com.fot.core.p23.agent.factory.ArtifactResult.Stored -> mapOf("status" to if (r.known) "KNOWN" else "STORED", "id" to r.artifact.id, "formula" to r.artifact.formula, "needs" to r.artifact.needs.joinToString(),
-                    "checks" to r.artifact.checks.joinToString("; "), "note" to "Use it as ${r.artifact.id}. Being stored says nothing about its value; StudyFormula measures that.")
+                    "checks" to r.artifact.checks.joinToString("; "), "note" to "Use it as ${r.artifact.id}, also in ShowOnChart to draw it. " + (if (r.artifact.kind == com.fot.core.p23.agent.factory.ArtifactKind.INDICATOR) "One line has a name like ${r.artifact.name}.${com.fot.core.indicators.factor.FormulaIndicator.lines(r.artifact.formula).first().name}. " else "") + "Being stored says nothing about its value; StudyFormula measures that.")
             }
-            "ProposeTemplateDraft" -> {
-                val draft = "${call.input["baseTemplateId"].orEmpty()} · ${call.input["rationale"]}"
-                toolBackend.proposedDrafts.add(draft)
-                mapOf("status" to "PROPOSAL_ONLY", "proposal" to draft, "applied" to "false")
+            "ProposeTemplateDraft" -> (ToolExecutionScope.current() ?: error("Storing needs an active tool execution scope.")).mutate {
+                com.fot.core.p23.agent.TemplateDraftTool.draft(call.input, toolBackend.templateDrafts ?: error("No template drafts are kept here."), artifacts::drawing, nowMs())
             }
             "GetAvailableIndicators" -> mapOf("indicators" to IndicatorRegistry.ids().joinToString(","))
             else -> error("Tool ${call.toolName} has no configured executor in this runtime (external service or research worker not configured).")
         }
     }
 
-    private fun evaluateHypothesis(id: String): Map<String, String> {
-        val run = toolBackend.evaluateHypothesis ?: error("No hypothesis store is connected.")
-        val outcome = (ToolExecutionScope.current() ?: error("A hypothesis run needs an active tool execution scope.")).mutate { run(id) }
+    private fun paperOrder(act: (com.fot.core.p23.agent.PaperOrders) -> String): Map<String, String> {
+        val orders = toolBackend.paperOrders ?: error("No simulated paper session can be reached.")
+        val done = (ToolExecutionScope.current() ?: error("A paper order needs an active tool execution scope.")).mutate { act(orders) }
+        return mapOf("status" to "SIMULATED", "detail" to done, "simulatedOnly" to "true")
+    }
+
+    private fun readTools() = MarketReadTools(chartSeries() ?: error("No active chart series is available."), nowMs(),
+        toolBackend.developmentLimit, toolBackend.levelForecast, toolBackend.positions, toolBackend.trials(), artifacts::formula)
+
+    /** Without an ID it lists the stored hypotheses. A run that cannot be counted as a trial does not start. */
+    private fun evaluateHypothesis(id: String?): Map<String, String> {
+        val store = toolBackend.hypotheses ?: error("No hypothesis store is connected.")
+        val scope = ToolExecutionScope.current() ?: error("A hypothesis run needs an active tool execution scope.")
+        val known = scope.mutate { store.all() }
+        if (id == null) return mapOf("status" to "LIST", "hypotheses" to known.joinToString("\n") { "${it.id}: ${it.researchQuestion}" }, "note" to "Call again with one hypothesisId to test it on the visible market.")
+        val hypothesis = known.firstOrNull { it.id == id } ?: error("No stored hypothesis has the ID '$id'. A call without an ID lists them.")
+        val data = readTools().researchSeries(5_000)
+        val outcome = scope.mutate {
+            store.count(toolBackend.trials(), hypothesis, data)?.let { error("The hypothesis was not run. $it") }
+            store.run(hypothesis, data)
+        }
         val r = outcome.result
-        fun checks(list: List<CriterionCheck>) = list.joinToString("\n") { "${if (it.passed) "PASS" else "FAIL"} ${it.criterion}: ${it.evidence}".take(300) }.ifBlank { "none" }
+        fun checks(list: List<CriterionCheck>) = list.joinToString("\n") { "${if (it.passed) "met" else "not met"}: ${it.criterion}: ${it.evidence}".take(300) }.ifBlank { "none" }
         return mapOf("hypothesisId" to r.hypothesisId, "experimentId" to r.experimentId, "verdict" to r.verdict, "summary" to r.summary.take(600),
             "acceptance" to checks(r.acceptanceChecks), "rejection" to checks(r.rejectionChecks),
             "alreadyRecorded" to outcome.wasAlreadyRecorded.toString(), "synthetic" to r.syntheticResearchOnly.toString(),
@@ -625,8 +639,8 @@ class P23Facade(
     /** Handled tool names in the in-process executor. Everything else is honestly NOT_CONFIGURED. */
     val executorConnectedTools: Set<String> = setOf(
         "GetMarketSnapshot", "GetHistoricalCandles", "InspectSpread", "GetOrderBook", "InspectRiskPolicy",
-        "InspectPaperPosition", "InspectLearningHistory", "GetAvailableIndicators", "FindFactors", "SearchKnowledge", "InspectPortfolio", "InspectOrderFlow",
-        "RequestPaperEntry", "RequestPaperExit", "RequestPaperCancellation", "DrawOnChart", "RemoveDrawing", "SaveFormula", "ProposeTemplateDraft",
+        "InspectPaperPosition", "InspectLearningHistory", "EvaluateHypothesis", "GetAvailableIndicators", "FindFactors", "SearchKnowledge", "InspectPortfolio", "InspectOrderFlow",
+        "RequestPaperEntry", "RequestPaperExit", "RequestPaperCancellation", "DrawOnChart", "RemoveDrawing", "OpenChart", "ShowOnChart", "ScanMarkets", "SaveFormula", "ProposeTemplateDraft", "CompareTemplates",
     ) + MarketReadTools.names
 
     /** Truthful V4 tool capability report. Tools whose data source is unconfigured are not labelled AVAILABLE. */
@@ -635,6 +649,10 @@ class P23Facade(
         overrides = (if (toolBackend.orderBook == null) listOf("InspectSpread", "GetOrderBook") else emptyList())
             .plus(if (toolBackend.tradeFlow == null) listOf("InspectOrderFlow") else emptyList())
             .plus(if (toolBackend.drawings == null) listOf("DrawOnChart", "RemoveDrawing") else emptyList())
+            .plus(if (toolBackend.chart == null) listOf("OpenChart", "ShowOnChart", "ScanMarkets") else emptyList())
+            .plus(if (toolBackend.hypotheses == null) listOf("EvaluateHypothesis") else emptyList())
+            .plus(if (toolBackend.templateDrafts == null) listOf("ProposeTemplateDraft") else emptyList())
+            .plus(if (toolBackend.paperOrders == null) listOf("RequestPaperExit", "RequestPaperCancellation") else emptyList())
             .associateWith { com.fot.core.p23.agent.ToolCapabilityState.NOT_CONFIGURED },
         overrideDetails = mapOf("InspectSpread" to NO_BOOK, "GetOrderBook" to NO_BOOK),
     )

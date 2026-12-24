@@ -1,11 +1,11 @@
 package com.fot.core.p23.qx
 
-import com.fot.core.indicators.factor.FactorField
 import com.fot.core.model.AssetClass
 import com.fot.core.model.Timeframe
 import com.fot.core.p23.agent.knowledge.KnowledgeBrief
 import com.fot.core.p23.ai.*
 import com.fot.core.strategy.builder.StrategyValidator
+import com.fot.core.strategy.model.MarketDataNeed
 import com.fot.core.strategy.model.StrategyLifecycle
 import kotlinx.serialization.json.Json
 import org.junit.Assert.*
@@ -95,11 +95,13 @@ class QxAiDiscoveryTest {
         val draft = (parse(factor) as QxDiscoveryResult.Proposed).draft
         val strategy = QxRecipeCompiler.compile(draft, AssetClass.CRYPTO, 1800000000000L)
         assertTrue(StrategyValidator.validate(strategy).isEmpty())
-        assertEquals(setOf(com.fot.core.strategy.model.MarketDataNeed.OHLC), strategy.requiredMarketData)
+        assertEquals(setOf(MarketDataNeed.OHLC), strategy.requiredMarketData)
         val volume = QxRecipeCompiler.compile(draft.copy(recipe = factor.copy(formula = "qlib158_vma20")), AssetClass.CRYPTO, 1800000000000L)
-        assertTrue(com.fot.core.strategy.model.MarketDataNeed.VOLUME in volume.requiredMarketData)
+        assertTrue(MarketDataNeed.VOLUME in volume.requiredMarketData)
         val buyers = QxRecipeCompiler.compile(draft.copy(recipe = factor.copy(formula = "bought / volume - close / vwap")), AssetClass.CRYPTO, 1800000000000L)
-        assertEquals(com.fot.core.strategy.model.MarketDataNeed.of(FactorField.entries.toSet()) + com.fot.core.strategy.model.MarketDataNeed.OHLC, buyers.requiredMarketData)
+        assertEquals(setOf(MarketDataNeed.OHLC, MarketDataNeed.VOLUME, MarketDataNeed.TRADED_VALUE, MarketDataNeed.BUY_VOLUME), buyers.requiredMarketData)
+        val crowd = QxRecipeCompiler.compile(draft.copy(recipe = factor.copy(formula = "funding * long_short - open_interest / top_long_short")), AssetClass.CRYPTO, 1800000000000L)
+        assertEquals(setOf(MarketDataNeed.OHLC, MarketDataNeed.FUNDING, MarketDataNeed.OPEN_INTEREST, MarketDataNeed.LONG_SHORT, MarketDataNeed.TOP_LONG_SHORT), crowd.requiredMarketData)
 
         var state = 7L
         fun draw(): Double { state = (state * 1103515245L + 12345L) % 2147483648L; return ((state shr 16) % 1000) / 1000.0 }

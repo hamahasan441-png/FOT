@@ -251,11 +251,12 @@ class ChatAnswers(private val language: ChatLanguage) {
 
     // ------------------------------------------------------------------ research
 
-    private fun understood(goal: ResearchGoal): String = listOf(
+    private fun understood(goal: ResearchGoal): String = listOfNotNull(
         say("market", "بازاڕ") + ": " + goal.market.ifEmpty { say("not named", "ناوی نەهێنراوە") },
         say("timeframe", "تایمفرەیم") + ": " + (goal.timeframe?.label ?: say("not named", "ناوی نەهێنراوە")),
         say("history", "ماوە") + ": " + (goal.days?.let { say("$it days", "$it ڕۆژ") } ?: say("all that is there", "هەموو ئەوەی هەیە")),
         say("topics", "بابەت") + ": " + goal.topics.joinToString { it.label.lowercase() },
+        if (goal.onChart) say("at the end: the evidence on your chart", "لە کۆتاییدا: بەڵگەکان لەسەر چارتەکەت") else null,
     ).joinToString(" · ")
 
     fun researchStarted(goal: ResearchGoal, budget: MissionBudget, missionId: String) = Draft(

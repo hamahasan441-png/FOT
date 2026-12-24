@@ -100,10 +100,6 @@ class LocalOnlyCrashReporter(private val sink: DiagnosticsSink, private val cloc
     }
 }
 
-object NoopCrashReporter : CrashReporter {
-    override fun recordNonFatal(throwable: Throwable, context: Map<String, String>) = Unit
-}
-
 /** Health state vocabulary. UNKNOWN and NOT_CONFIGURED never render as healthy. */
 enum class ServiceState(val label: String) {
     AVAILABLE("Available"),
@@ -136,14 +132,3 @@ data class NetworkHealthState(
             else -> "Online"
         }
 }
-
-/** Aggregated Phase 2 diagnostics snapshot for Settings / support surfaces. */
-data class DiagnosticsSnapshot(
-    val appVersion: String,
-    val backendState: ServiceState,
-    val network: NetworkHealthState,
-    val outboxPending: Int,
-    val outboxFailed: Int,
-    val registeredBackend: String,
-    val recentEvents: List<FotLogEvent> = emptyList(),
-)

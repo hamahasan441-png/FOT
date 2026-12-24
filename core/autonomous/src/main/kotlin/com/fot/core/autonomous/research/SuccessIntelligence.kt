@@ -214,12 +214,12 @@ object SuccessIntelligence {
                 )
             }
 
-            // 6. Favorable volatility regime (computed causally from candles at entry).
+            // 6. Favorable volatility regime at the close of the signal bar. The range of the fill bar holds a part of the result.
             if (context.candles.size >= 40) {
                 val atr = IndicatorRegistry.compute("atr", IndicatorInput(context.candles, mapOf("period" to 14.0)))?.output("atr") ?: emptyList()
-                fun stateFor(entryIndex: Int): String? {
-                    val a = atr.getOrNull(entryIndex)?.takeIf { it.isFinite() && it > 0.0 } ?: return null
-                    val prior = (entryIndex - 20 until entryIndex).mapNotNull { atr.getOrNull(it)?.takeIf { v -> v.isFinite() && v > 0.0 } }
+                fun stateFor(signalIndex: Int): String? {
+                    val a = atr.getOrNull(signalIndex)?.takeIf { it.isFinite() && it > 0.0 } ?: return null
+                    val prior = (signalIndex - 20 until signalIndex).mapNotNull { atr.getOrNull(it)?.takeIf { v -> v.isFinite() && v > 0.0 } }
                     if (prior.size < 10) return null
                     val ratio = a / prior.average()
                     return when {
@@ -228,7 +228,7 @@ object SuccessIntelligence {
                         else -> "NORMAL"
                     }
                 }
-                val withState = trades.mapNotNull { t -> stateFor(t.entryIndex)?.let { it to t } }
+                val withState = trades.mapNotNull { t -> stateFor(t.entrySignalIndex)?.let { it to t } }
                 val bestVol = withState.groupBy { it.first }.entries
                     .filter { (_, list) -> list.count { it.second.netPnl > 0.0 } >= 2 && list.sumOf { it.second.netPnl } > 0.0 }
                     .maxByOrNull { (_, list) -> list.sumOf { it.second.rMultiple } / list.size }
@@ -240,8 +240,8 @@ object SuccessIntelligence {
                         "VOLATILITY_REGIME",
                         "Winning sample favored volatility state: $state",
                         "$volWins of ${list.size} trades entered in $state volatility were winners (avgR ${fmt(list.sumOf { it.rMultiple } / list.size)}).",
-                        listOf("volatilityState=$state", "rule=ATR(14) at entry vs prior 20-bar average (>1.25 expansion, <0.8 contraction)", "trades=${list.size}", "wins=$volWins", "avgR=${fmt(list.sumOf { it.rMultiple } / list.size)}"),
-                        listOf("ATR is lagging and computed from OHLC; state may misclassify the entry bar.", "Only trades with enough ATR history were classified (${withState.size}/${trades.size})."),
+                        listOf("volatilityState=$state", "rule=ATR(14) at the signal vs prior 20-bar average (>1.25 expansion, <0.8 contraction)", "trades=${list.size}", "wins=$volWins", "avgR=${fmt(list.sumOf { it.rMultiple } / list.size)}"),
+                        listOf("ATR is lagging and computed from OHLC; state may misclassify the signal bar.", "Only trades with enough ATR history were classified (${withState.size}/${trades.size})."),
                         volWins,
                         0.42,
                         listOf("The apparent volatility preference may be a regime effect rather than volatility itself."),

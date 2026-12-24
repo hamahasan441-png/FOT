@@ -20,6 +20,18 @@ class CandleTest {
         assertEquals(1_530.0, whole.tradedValue!!, 0.0)
     }
 
+    /** A payment at the close of a bar that is not the last one falls inside the whole. Sizes and rates are those of the end. */
+    @Test fun theFundingOfSeveralBarsIsNeitherLostNorCountedTwice() {
+        fun bar(minute: Long, inside: Double?, atClose: Double?, interest: Double) = Candle(minute * 60_000, 10.0, 11.0, 9.0, 10.0, 1.0, futures = FuturesState(inside, atClose, 0.5, interest, 1.5, 2.5))
+        val bars = listOf(bar(0, 0.0, 0.25, 7.0), bar(1, 0.125, 0.0, 8.0), bar(2, 0.0, 0.5, 9.0))
+        assertEquals(FuturesState(0.375, 0.5, 0.5, 9.0, 1.5, 2.5), bars.asOneBar().futures)
+        assertEquals("in two steps", bars.asOneBar(), listOf(bars.take(2).asOneBar(), bars[2]).asOneBar())
+        assertEquals(bars[0], bars.take(1).asOneBar())
+        assertNull("one bar does not say it", listOf(bars[0], bar(1, 0.0, null, 8.0), bars[2]).asOneBar().futures!!.fundingInside)
+        assertNull(listOf(bars[0].copy(futures = null), bars[2]).asOneBar().futures!!.fundingInside)
+        assertNull(listOf(a, b).asOneBar().futures)
+    }
+
     @Test fun theDeltaIsWhatBuyersTookMinusWhatSellersTook() {
         assertEquals(40.0, a.volumeDelta!!, 0.0)
         assertEquals(-40.0, b.volumeDelta!!, 0.0)

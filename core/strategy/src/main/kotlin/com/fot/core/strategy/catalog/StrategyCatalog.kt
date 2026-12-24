@@ -41,8 +41,11 @@ object StrategyCatalog {
     private fun atr(period: Int = 14): Operand.IndicatorValue =
         Operand.IndicatorValue("atr", "atr", mapOf("period" to period.toDouble()))
 
-    private fun ind(id: String, output: String, vararg params: Pair<String, Double>): Operand.IndicatorValue =
-        Operand.IndicatorValue(id, output, params.toMap())
+    private fun ind(id: String, output: String, vararg params: Pair<String, Double>, offset: Int = 0): Operand.IndicatorValue =
+        Operand.IndicatorValue(id, output, params.toMap(), offset)
+
+    /** The highest high ("upper") or lowest low ("lower") of the [bars] before the current one. A close cannot leave a range that has its own bar in it. */
+    private fun earlier(line: String, bars: Int): Operand.IndicatorValue = ind("donchian", line, "period" to bars.toDouble(), offset = 1)
 
     private fun const(value: Double): Operand = Operand.Constant(value)
 
@@ -65,11 +68,12 @@ object StrategyCatalog {
         description: String,
         category: StrategyCategory,
         timeframes: Set<Timeframe> = standardTimeframes,
+        version: String = "1.0.0",
         block: StrategyBuilder.() -> Unit,
     ): StrategyDefinition {
         val builder = StrategyBuilder.create(id, name, category)
         builder.description(description)
-        builder.version("1.0.0")
+        builder.version(version)
         builder.createdAt(BASE_TIME_MS)
         builder.assetClasses(allAssets)
         builder.timeframeFilter(timeframes)
@@ -169,18 +173,19 @@ object StrategyCatalog {
             name = "Bollinger band reversion",
             description = "Mean-reversion example: buy when price closes below the lower Bollinger band with RSI(14) below 35, exit at the middle band.",
             category = StrategyCategory.MEAN_REVERSION,
+            version = "1.0.1",
             block = {
                 entry(
                     and(
-                        crossesBelow(Operand.Close, ind("bollinger", "lower", "period" to 20.0, "stdDev" to 2.0)),
+                        crossesBelow(Operand.Close, ind("bollinger", "lower", "period" to 20.0, "multiplier" to 2.0)),
                         below(rsi(14), const(35.0)),
                     ),
                 )
-                exit(crossesAbove(Operand.Close, ind("bollinger", "middle", "period" to 20.0, "stdDev" to 2.0)))
+                exit(crossesAbove(Operand.Close, ind("bollinger", "middle", "period" to 20.0, "multiplier" to 2.0)))
                 invalidation(crossesBelow(rsi(14), const(15.0)))
                 regimeFilter("range_regime", "ADX(14) below 25 indicates a non-trending regime.", below(adx(14), const(25.0)))
-                indicator(depP("bollinger", mapOf("period" to 20.0, "stdDev" to 2.0), "middle"))
-                indicator(depP("bollinger", mapOf("period" to 20.0, "stdDev" to 2.0), "lower"))
+                indicator(depP("bollinger", mapOf("period" to 20.0, "multiplier" to 2.0), "middle"))
+                indicator(depP("bollinger", mapOf("period" to 20.0, "multiplier" to 2.0), "lower"))
                 indicator(dep("rsi", "rsi"))
                 indicator(dep("adx", "adx"))
                 stop(StopRule.AtrMultiple(2.0, 14))
@@ -244,18 +249,19 @@ object StrategyCatalog {
         build(
             id = "momentum.momentum_breakout",
             name = "Momentum breakout with ROC filter",
-            description = "Momentum example: buy a close crossing above the 20-bar Donchian upper band while 10-bar ROC is positive; exit below the Donchian midline.",
+            description = "Momentum example: buy a close crossing above the highest high of the 20 bars before while 40-bar ROC is positive; exit below the Donchian midline. A shorter ROC is always positive at such a high.",
             category = StrategyCategory.MOMENTUM,
+            version = "1.1.0",
             block = {
                 entry(
                     and(
-                        crossesAbove(Operand.Close, ind("donchian", "upper", "period" to 20.0)),
-                        above(ind("roc", "roc", "period" to 10.0), const(0.0)),
+                        crossesAbove(Operand.Close, earlier("upper", 20)),
+                        above(ind("roc", "roc", "period" to 40.0), const(0.0)),
                     ),
                 )
                 exit(crossesBelow(Operand.Close, ind("donchian", "middle", "period" to 20.0)))
                 indicator(depP("donchian", mapOf("period" to 20.0), "upper", "middle"))
-                indicator(depP("roc", mapOf("period" to 10.0), "roc"))
+                indicator(depP("roc", mapOf("period" to 40.0), "roc"))
                 stop(StopRule.AtrMultiple(2.0, 14))
                 target(TargetRule.RiskReward(2.0))
                 regimeAssumption("Momentum persists after range breakouts.")
@@ -267,15 +273,16 @@ object StrategyCatalog {
             name = "Volatility expansion breakout",
             description = "Momentum example: enter when %B crosses above 0.9 with ADX above 20, indicating an expansion toward the upper band; exit when %B falls below 0.5.",
             category = StrategyCategory.MOMENTUM,
+            version = "1.0.1",
             block = {
                 entry(
                     and(
-                        crossesAbove(ind("bollinger", "percent_b", "period" to 20.0, "stdDev" to 2.0), const(0.9)),
+                        crossesAbove(ind("bollinger", "percent_b", "period" to 20.0, "multiplier" to 2.0), const(0.9)),
                         above(adx(14), const(20.0)),
                     ),
                 )
-                exit(crossesBelow(ind("bollinger", "percent_b", "period" to 20.0, "stdDev" to 2.0), const(0.5)))
-                indicator(depP("bollinger", mapOf("period" to 20.0, "stdDev" to 2.0), "percent_b"))
+                exit(crossesBelow(ind("bollinger", "percent_b", "period" to 20.0, "multiplier" to 2.0), const(0.5)))
+                indicator(depP("bollinger", mapOf("period" to 20.0, "multiplier" to 2.0), "percent_b"))
                 indicator(dep("adx", "adx"))
                 stop(StopRule.AtrMultiple(1.5, 14))
                 target(TargetRule.RiskReward(2.5))
@@ -286,12 +293,13 @@ object StrategyCatalog {
         build(
             id = "breakout.donchian_breakout",
             name = "Donchian channel breakout",
-            description = "Breakout example: enter on a close above the 20-bar Donchian high while price is above EMA(50); exit on a close below the 10-bar Donchian midline.",
+            description = "Breakout example: enter on a close above the highest high of the 20 bars before while price is above EMA(50); exit on a close below the 10-bar Donchian midline.",
             category = StrategyCategory.BREAKOUT_RANGE,
+            version = "1.1.0",
             block = {
                 entry(
                     and(
-                        crossesAbove(Operand.Close, ind("donchian", "upper", "period" to 20.0)),
+                        crossesAbove(Operand.Close, earlier("upper", 20)),
                         above(Operand.Close, ema(50)),
                     ),
                 )
@@ -308,21 +316,14 @@ object StrategyCatalog {
         build(
             id = "breakout.consolidation_range",
             name = "Consolidation range breakout",
-            description = "Range breakout example: when the previous bar's Choppiness Index is below 45 (compressed range), buy a close above the 10-bar Donchian upper band.",
+            description = "Range breakout example: when the Choppiness Index of the bar before is above 50, so the price moved more sideways than a random walk does, buy a close above the highest high of the 10 bars before.",
             category = StrategyCategory.BREAKOUT_RANGE,
+            version = "1.1.0",
             block = {
                 entry(
                     and(
-                        crossesAbove(Operand.Close, ind("donchian", "upper", "period" to 10.0)),
-                        below(
-                            Operand.IndicatorValue(
-                                "choppiness",
-                                "choppiness",
-                                mapOf("period" to 14.0),
-                                offset = 1,
-                            ),
-                            const(45.0),
-                        ),
+                        crossesAbove(Operand.Close, earlier("upper", 10)),
+                        above(ind("choppiness", "choppiness", "period" to 14.0, offset = 1), const(50.0)),
                     ),
                 )
                 exit(crossesBelow(Operand.Close, ind("donchian", "middle", "period" to 10.0)))
@@ -339,10 +340,11 @@ object StrategyCatalog {
             name = "Market structure continuation (BOS proxy)",
             description = "Market-structure example: a close above the prior 20-bar range with EMA(20) above EMA(50) and ADX(14) above 20 acts as a deterministic break-of-structure proxy.",
             category = StrategyCategory.MARKET_STRUCTURE,
+            version = "1.1.0",
             block = {
                 entry(
                     and(
-                        crossesAbove(Operand.Close, ind("donchian", "upper", "period" to 20.0)),
+                        crossesAbove(Operand.Close, earlier("upper", 20)),
                         above(ema(20), ema(50)),
                         above(adx(14), const(20.0)),
                     ),
@@ -364,6 +366,7 @@ object StrategyCatalog {
             name = "Liquidity sweep + FVG proxy",
             description = "ICT/SMC example: a close crossing back above the 10-bar Donchian midline with RSI(14) above 50 and price above EMA(20) is used as a directional proxy; exact sweep and fair-value-gap evidence comes from the SMC detectors.",
             category = StrategyCategory.ICT_SMC,
+            version = "1.1.0",
             block = {
                 entry(
                     and(
@@ -373,7 +376,7 @@ object StrategyCatalog {
                     ),
                 )
                 exit(crossesBelow(Operand.Close, ema(50)))
-                invalidation(below(Operand.Close, ind("donchian", "lower", "period" to 10.0)))
+                invalidation(below(Operand.Close, earlier("lower", 10)))
                 indicator(depP("donchian", mapOf("period" to 10.0), "middle", "lower"))
                 indicator(dep("rsi", "rsi"))
                 indicator(depP("ema", mapOf("period" to 20.0), "ema"))

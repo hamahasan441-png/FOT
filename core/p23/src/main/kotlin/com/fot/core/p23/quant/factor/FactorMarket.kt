@@ -39,13 +39,7 @@ sealed interface FactorMarket {
             val timeframe = primary.resolution.timeframe ?: return Unavailable("The selected dataset has no bars.")
             blocked(primary)?.let { return Unavailable(it) }
             val barMs = timeframe.minutes * 60_000L
-            val peers = catalog.list().filter {
-                it.resolution.timeframe == timeframe && it.assetClass == primary.assetClass && it.instrumentType == primary.instrumentType &&
-                    !it.instrument.equals(primary.instrument, true) && blocked(it) == null && overlap(it, primary) > 0
-            }.groupBy { it.instrument.uppercase() }.toSortedMap().values
-                .map { same -> same.sortedWith(compareByDescending<DatasetManifest> { overlap(it, primary) }.thenBy { it.datasetId }).first() }
-                .sortedWith(compareByDescending<DatasetManifest> { overlap(it, primary) }.thenBy { it.instrument })
-            val chosen = listOf(primary) + peers.take(MAX_INSTRUMENTS - 1)
+            val chosen = listOf(primary) + peers(catalog, primary).take(MAX_INSTRUMENTS - 1)
             if (chosen.size < FactorLibrary.MIN_PANEL) return Unavailable(
                 "Needs at least ${FactorLibrary.MIN_PANEL} instruments of the same kind with ${timeframe.label} bars in the same period. The catalog has ${chosen.size}.")
             var end = primary.timeRangeUtc.lastEventMs + barMs
@@ -81,19 +75,37 @@ sealed interface FactorMarket {
                     if (volume == null || turnover == null || volume <= 0.0) null else turnover / volume
                 })
                 if (FactorField.BOUGHT in given) put(FactorField.BOUGHT, column { t, i -> t.value(i, RecordTable.TAKER_BUY_VOLUME) })
+                for ((field, at) in FUTURES) if (field in given) put(field, column { t, i -> t.value(i, at) })
             }
             return Ready(FactorPanel(chosen.map { it.instrument }, times.size, columns), chosen.map { it.datasetId }, times, barMs)
         }
 
+        /** One dataset for every other instrument of the same kind and timeframe, the ones that share most time with [primary] first. */
+        internal fun peers(catalog: FileDatasetCatalog, primary: DatasetManifest): List<DatasetManifest> = catalog.list().filter {
+            it.resolution.timeframe == primary.resolution.timeframe && it.assetClass == primary.assetClass && it.instrumentType == primary.instrumentType &&
+                !it.instrument.equals(primary.instrument, true) && blocked(it) == null && overlap(it, primary) > 0
+        }.groupBy { it.instrument.uppercase() }.toSortedMap().values
+            .map { same -> same.sortedWith(compareByDescending<DatasetManifest> { overlap(it, primary) }.thenBy { it.datasetId }).first() }
+            .sortedWith(compareByDescending<DatasetManifest> { overlap(it, primary) }.thenBy { it.instrument })
+
         /** What a formula can read from the bars of [m]. */
         internal fun fields(m: DatasetManifest): Set<FactorField> = buildSet {
             add(FactorField.OPEN); add(FactorField.HIGH); add(FactorField.LOW); add(FactorField.CLOSE)
+            m.futuresDetail?.let { f ->
+                if (FactorPanel.enough(f.rowsWithFundingRate, m.recordCount)) add(FactorField.FUNDING)
+                if (FactorPanel.enough(f.rowsWithOpenInterest, m.recordCount)) add(FactorField.OPEN_INTEREST)
+                if (FactorPanel.enough(f.rowsWithLongShort, m.recordCount)) add(FactorField.LONG_SHORT)
+                if (FactorPanel.enough(f.rowsWithTopLongShort, m.recordCount)) add(FactorField.TOP_LONG_SHORT)
+            }
             if (!m.capabilities.hasVolume || m.volumeSemantics != DatasetVolumeSemantics.EXCHANGE) return@buildSet
             add(FactorField.VOLUME)
             val detail = m.tradeDetail ?: return@buildSet
             if (FactorPanel.enough(detail.rowsWithTurnover, m.recordCount)) add(FactorField.VWAP)
             if (FactorPanel.enough(detail.rowsWithTakerBuyVolume, m.recordCount)) add(FactorField.BOUGHT)
         }
+
+        private val FUTURES = mapOf(FactorField.FUNDING to RecordTable.FUNDING_RATE, FactorField.OPEN_INTEREST to RecordTable.OPEN_INTEREST,
+            FactorField.LONG_SHORT to RecordTable.LONG_SHORT, FactorField.TOP_LONG_SHORT to RecordTable.TOP_LONG_SHORT)
 
         /** Why a dataset is not evidence about a market, or null. */
         internal fun blocked(m: DatasetManifest): String? = when {

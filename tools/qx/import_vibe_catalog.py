@@ -1,4 +1,4 @@
-"""Rebuild FOT's read-only Alpha Zoo metadata from the reviewed Vibe-Trading checkout."""
+"""Rebuild FOT's read-only Alpha Zoo metadata from the reviewed Vibe-Trading checkout. The rows of the app's own formulas stay."""
 
 import argparse
 import ast
@@ -35,6 +35,7 @@ def export(checkout):
     counts = {family: sum(row["family"] == family for row in rows) for family in FAMILIES}
     if counts != FAMILIES or len({row["id"] for row in rows}) != len(rows):
         raise ValueError("Missing or repeated catalog entries")
+    rows += [row for row in json.loads(OUTPUT.read_text(encoding="utf-8")) if row["family"] == "futures"]
     lines = [json.dumps(row, separators=(",", ":"), ensure_ascii=False) for row in sorted(rows, key=lambda x: x["id"])]
     OUTPUT.write_text("[\n" + ",\n".join(lines) + "\n]\n", encoding="utf-8")
 

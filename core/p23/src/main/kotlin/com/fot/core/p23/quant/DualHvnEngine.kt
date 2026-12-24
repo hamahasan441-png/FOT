@@ -187,14 +187,6 @@ enum class ValueState(val label: String) {
     UNKNOWN("Unknown (no previous profile or close)"),
 }
 
-data class ValueAreaLevels(
-    val poc: BigDecimal?,
-    val vah: BigDecimal?,
-    val valLevel: BigDecimal?,
-    val hvn: List<BigDecimal>,
-    val lvn: List<BigDecimal>,
-)
-
 data class ProfileSelectionAudit(
     val version: Long,
     val timestampMs: Long,

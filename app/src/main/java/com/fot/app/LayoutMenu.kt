@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ViewQuilt
 import androidx.compose.material3.DropdownMenu
@@ -43,6 +42,8 @@ import com.fot.core.designsystem.components.FotIconButton
 import com.fot.core.designsystem.components.FotText
 import com.fot.core.designsystem.components.FotTextField
 import com.fot.core.designsystem.components.FotTone
+import com.fot.core.designsystem.fx.fotArrive
+import com.fot.core.designsystem.fx.fotGlass
 import com.fot.core.designsystem.theme.FotTheme
 import com.fot.core.model.layout.LayoutSaveResult
 import com.fot.core.model.layout.LayoutStore
@@ -186,7 +187,7 @@ internal fun LayoutPrompts(state: LayoutMenuState, context: LayoutMenuContext?) 
                     .padding(top = t.space.space8, start = t.space.space4, end = t.space.space4)
                     .widthIn(max = t.layout.intelligencePanelWidth)
                     .fillMaxWidth()
-                    .background(t.colors.surface, RoundedCornerShape(t.radius.panel))
+                    .fotArrive().fotGlass(t.radius.panel, raised = true, edge = t.fx.gold.copy(alpha = 0.5f))
                     .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { }
                     .padding(t.space.space4)
                     .testTag("layout_save_dialog"),

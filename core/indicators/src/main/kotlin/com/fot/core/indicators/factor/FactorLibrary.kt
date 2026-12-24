@@ -5,6 +5,7 @@ enum class FactorNeed(val text: String) {
     TRADED_VOLUME("volume traded on an exchange"),
     VWAP("the traded value of every bar"),
     PANEL("several instruments on the same time axis"),
+    PERPETUAL("the funding or the positions of a perpetual future"),
 }
 
 /** One formula of the library. [id] is the ID of the bundled Alpha Zoo catalog. */
@@ -15,6 +16,7 @@ class Factor(val id: String, val expression: FactorExpression) {
         if (FactorField.VOLUME in expression.fields) add(FactorNeed.TRADED_VOLUME)
         if (FactorField.VWAP in expression.fields) add(FactorNeed.VWAP)
         if (expression.crossSectional) add(FactorNeed.PANEL)
+        if (expression.fields.any { it.ofFutures }) add(FactorNeed.PERPETUAL)
     }
 }
 
@@ -25,7 +27,8 @@ class Factor(val id: String, val expression: FactorExpression) {
  * The formulas follow the implementations of HKUDS/Vibe-Trading at
  * ec6b67afcb0d5fd0f18d05ad55aadd3632888b2c (MIT) of Qlib158, Kakushadze's 101 Formulaic Alphas,
  * the GTJA 191 report and simple academic proxies. `FactorLibraryTest` compares every one with
- * values from that code. See the notices in the bundled `qx/zoo`.
+ * values from that code. See the notices in the bundled `qx/zoo`. Only the `futures` family is from this app: the
+ * plain level and the change of each value that an exchange publishes about a perpetual.
  *
  * Left out: formulas that need sector labels, a benchmark, factor returns or fundamentals, the
  * correlation-network factor, and GTJA 143, whose value grows with the length of the history.
@@ -42,6 +45,7 @@ object FactorLibrary {
         }
         for ((name, formula) in BAR) map["qlib158_$name"] = formula
         for ((name, formula) in ROLLING) for (n in WINDOWS) map["qlib158_$name$n"] = formula.replace("#", n.toString())
+        for ((name, formula) in FUTURES) map["futures_$name"] = formula
         map
     }
     private val parsed = java.util.concurrent.ConcurrentHashMap<String, Factor>()
@@ -68,6 +72,22 @@ object FactorLibrary {
     private val byFingerprint: Map<String, List<String>> by lazy {
         all().groupBy({ it.expression.fingerprint }, { it.id })
     }
+
+    /**
+     * Formulas that give the same signal although their normal forms differ: the order of a scaled value is the order of the
+     * value, and a / (a + b) is 1 - b / (a + b). `FormulaValuesTest` compares the values of all pairs and finds no others.
+     */
+    private val EQUAL_VALUES = listOf(listOf("alpha101_029", "gtja191_157"), listOf("gtja191_049", "gtja191_050", "gtja191_051"))
+
+    /** Formulas in groups that say the same: in a group one formula is another one times a number, plus a number. */
+    val signals: List<List<Factor>> by lazy {
+        val joined = EQUAL_VALUES.flatMap { group -> group.map { find(it)!!.expression.signalFingerprint to find(group[0])!!.expression.signalFingerprint } }.toMap()
+        all().groupBy { f -> f.expression.signalFingerprint.let { joined[it] ?: it } }.values.toList()
+    }
+    private val signalOf: Map<String, List<Factor>> by lazy { signals.flatMap { group -> group.map { it.id to group } }.toMap() }
+
+    /** IDs of other formulas that say the same, also when they are scaled, moved or turned around. */
+    fun sameSignal(id: String): List<String> = signalOf[id].orEmpty().map { it.id } - id
 
     /** Replaces the shared parts written in capitals. ADV20 is the mean volume of 20 bars. */
     private fun expand(text: String): String {
@@ -127,6 +147,19 @@ object FactorLibrary {
         "OPC" to "abs(PC - delay(open, 1)) / 4",
         "SWING" to "16 * (close - PC + (close - open) / 2 + PC - delay(open, 1)) / " +
             "if(and(HPC > LPC, HPC > HPL), HPC + LPC / 2 + OPC, if(and(LPC > HPL, LPC > HPC), LPC + HPC / 2 + OPC, HPL + OPC)) * max(HPC, LPC)",
+    )
+
+    private val FUTURES = mapOf(
+        "funding" to "funding",
+        "funding_move" to "funding - mean(funding, 60)",
+        "interest_move" to "delta(open_interest, 20) / delay(open_interest, 20)",
+        // Contracts that were opened or closed, in the direction in which the price went meanwhile.
+        "interest_side" to "delta(open_interest, 20) / delay(open_interest, 20) * sign(delta(close, 20))",
+        "turnover" to "mean(volume, 20) / mean(open_interest, 20)",
+        "crowd" to "long_short",
+        "crowd_move" to "long_short / mean(long_short, 60)",
+        "top" to "top_long_short / long_short",
+        "top_move" to "top_long_short / mean(top_long_short, 60)",
     )
 
     private val BAR = mapOf(

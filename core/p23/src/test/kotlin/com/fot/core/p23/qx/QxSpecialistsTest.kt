@@ -30,6 +30,8 @@ class QxSpecialistsTest {
         val levels = QxSpecialists.forMission(listOf(MissionTopic.LEVELS), aiProposals = false)
         val factors = QxSpecialists.forMission(listOf(MissionTopic.FACTORS), aiProposals = false)
         assertTrue("B03" in levels && "B30" !in levels && "B30" in factors && "B03" !in factors)
+        val patterns = QxSpecialists.forMission(listOf(MissionTopic.PATTERNS), aiProposals = false)
+        assertTrue("B29" in patterns && "B59" in patterns && "B29" !in levels && "B30" !in patterns)
         assertTrue("the checks are never left out", listOf("B43", "B45", "B47", "B48").all { it in levels && it in factors })
         assertTrue("B32" !in levels && "B32" in QxSpecialists.forMission(listOf(MissionTopic.LEVELS), aiProposals = true))
         assertTrue((levels + factors).all { QxSpecialists.of(it).state == SpecialistState.WORKING })

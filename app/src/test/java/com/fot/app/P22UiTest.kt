@@ -2,6 +2,7 @@ package com.fot.app
 
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -11,6 +12,8 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import com.fot.core.charts.engine.ChartMode
+import com.fot.core.autonomous.execution.DatasetSource
+import com.fot.core.autonomous.execution.StateTest
 import com.fot.feature.autonomous.AutonomousController
 import com.fot.feature.autonomous.QuantDestination
 import com.fot.core.model.shell.FotNavGroup
@@ -149,6 +152,9 @@ class P22UiTest {
         rule.waitUntil(timeoutMillis = 5_000) { !c.paperEngine!!.summary().paused }
         rule.waitUntil(timeoutMillis = 5_000) { rule.onAllNodesWithText("RUNNING (simulated)", substring = true).fetchSemanticsNodes().isNotEmpty() }
         assertFalse(c.paperEngine!!.summary().paused)
+        rule.waitForIdle()
+        rule.onNodeWithTag("quant_paper_close").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+        rule.waitUntil(timeoutMillis = 5_000) { org.robolectric.shadows.ShadowLooper.idleMainLooper(); c.message.orEmpty().let { "position" in it || "later bar" in it } }
     }
 
     @Test
@@ -196,6 +202,19 @@ class P22UiTest {
         assertTrue(rule.onAllNodesWithText("AI DRAFT TEMPLATES (ISOLATED)", substring = true, ignoreCase = true).fetchSemanticsNodes().isNotEmpty())
         assertTrue(rule.onAllNodesWithText("No AI drafts yet", substring = true).fetchSemanticsNodes().isNotEmpty())
         assertTrue(rule.onAllNodesWithText("Built-in templates", substring = true).fetchSemanticsNodes().isNotEmpty())
+    }
+
+    @Test
+    fun theWorstMarketStateIsShownWithItsChance() {
+        val dir = temp.newFolder()
+        val c = AutonomousController(filesDir = dir, terminal = TerminalController(filesDir = dir, persist = false), persist = true)
+        c.selectDataset(DatasetSource.Catalog(c.importTestGold(12_000)))
+        c.runBacktest()
+        c.selectDestination(QuantDestination.BACKTEST_LAB)
+        rule.setContent { QuantOsScreen(controller = c) }
+        val worst = StateTest.run(c.latestBacktest!!.trades)!!
+        rule.waitUntil(10_000) { rule.onAllNodesWithTag("state_test").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithTag("state_test").assertTextEquals(worst.text())
     }
 
     @Test

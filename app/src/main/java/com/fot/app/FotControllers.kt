@@ -28,7 +28,7 @@ class FotControllers private constructor(context: Context, val layoutStore: Layo
     }
 
     /** Preferences of the institutional terminal persist in their own p2_3_1 file. */
-    val institutional = InstitutionalTerminalController(filesDir = dir, terminal = terminal, layoutStore = layoutStore)
+    val institutional = InstitutionalTerminalController(filesDir = dir, terminal = terminal, layoutStore = layoutStore).also { autonomous.institutional = it }
 
     companion object {
         private var held: FotControllers? = null

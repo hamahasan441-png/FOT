@@ -15,6 +15,7 @@ import com.fot.core.model.Candle
 import com.fot.core.model.Timeframe
 import com.fot.core.strategy.builder.BuildResult
 import com.fot.core.strategy.builder.StrategyBuilder
+import com.fot.core.strategy.catalog.StrategyCatalog
 import com.fot.core.strategy.dsl.Operand
 import com.fot.core.strategy.dsl.RuleExpr
 import com.fot.core.strategy.dsl.RuleOperator
@@ -149,13 +150,50 @@ class RegimeEngineTest {
         assertTrue(text, text.startsWith("trades 40 · net 120.00 · win rate 80.00%"))
     }
 
-    @Test fun evaluate_buckets_trades_by_entry_phase() {
+    /** Prices without memory: nothing about the next bar can be known. */
+    private fun random(seed: Long, bars: Int): MarketSeries {
+        val r = java.util.Random(seed)
+        var p = 1_000.0
+        return MarketSeries("RANDOM", Timeframe.H1, List(bars) { i ->
+            val open = p
+            var high = p
+            var low = p
+            repeat(12) { p *= Math.exp(0.0009 * r.nextGaussian()); high = maxOf(high, p); low = minOf(low, p) }
+            Candle(1_600_000_000_000L + i * 3_600_000L, open, high, low, p, 100.0)
+        }, isSynthetic = true, volumeAvailable = true)
+    }
+
+    @Test fun the_state_of_a_trade_was_known_before_its_fill() {
+        val s = random(1, 10_000)
+        val report = BacktestLabEngine.run(BacktestLabRequest(StrategyCatalog.byId("trend.ma_adx_pullback")!!, s))
+        val later = RegimeClassifier.classifySeries(s.candles)
+        assertTrue("${report.trades.size}", report.trades.size > 50)
+        for (t in report.trades) {
+            assertTrue(t.entryIndex > t.entrySignalIndex)
+            assertEquals(t.id, RegimeClassifier.classifySeries(s.candles.take(t.entrySignalIndex + 1)).last(), t.entryRegime)
+            assertEquals(t.entryRegime, t.entryContext["regime"])
+        }
+        // The fill bar closes in another state for some of them, so its close would have told a part of the result.
+        assertTrue(report.trades.any { later[it.entryIndex] != it.entryRegime })
+    }
+
+    @Test fun no_market_state_looks_good_on_random_prices() {
+        val strategy = StrategyCatalog.byId("trend.ma_adx_pullback")!!
+        val trades = (1L..24L).toList().parallelStream().map { seed -> BacktestLabEngine.run(BacktestLabRequest(strategy, random(seed, 10_000))).trades }.toList().flatten()
+        val up = trades.filter { it.entryRegime == RegimeClassifier.TRENDING_UP }.map { it.rMultiple }
+        // With the state of the fill bar this mean was +0.22 R.
+        assertTrue("${up.size} trades, mean ${up.average()} R", up.size > 1_500 && kotlin.math.abs(up.average()) < 0.1)
+    }
+
+    @Test fun evaluate_buckets_trades_by_the_phase_of_the_signal() {
         val template = oneTrade()
         val labels = List(100) { i -> if (i < 10) L.UNKNOWN else if (i < 50) L.RANGE else L.TRENDING_UP }
         val trades = buildList {
-            repeat(3) { add(template.copy(id = "u$it", entryIndex = 5)) }
-            repeat(4) { add(template.copy(id = "t$it", entryIndex = 52)) }
-            repeat(31) { add(template.copy(id = "s$it", entryIndex = 70, netPnl = 2.0, rMultiple = 0.2)) }
+            repeat(3) { add(template.copy(id = "u$it", entrySignalIndex = 4, entryIndex = 5)) }
+            repeat(4) { add(template.copy(id = "t$it", entrySignalIndex = 51, entryIndex = 52)) }
+            repeat(30) { add(template.copy(id = "s$it", entrySignalIndex = 69, entryIndex = 70, netPnl = 2.0, rMultiple = 0.2)) }
+            // Filled on the first bar of the new state, but the signal came before it was known.
+            add(template.copy(id = "before", entrySignalIndex = 49, entryIndex = 50, netPnl = 2.0, rMultiple = 0.2))
         }
         val e = RegimeTransitions.evaluate(trades, labels, "test@1", windowBars = 5)
         assertEquals(3, e.unknownRegime.n)

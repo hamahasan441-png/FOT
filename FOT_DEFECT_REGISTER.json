@@ -3,8 +3,9 @@
  "updated_on": "2026-12-23",
  "note": "Only findings that were checked in the code. Older repairs are in fot-qx/integration/PHASE03_POINT_IN_TIME_REPAIRS.md and PHASE13_VERIFICATION.md.",
  "counts": {
-  "FIXED": 12,
-  "OPEN": 9,
+  "FIXED": 39,
+  "KEPT": 2,
+  "OPEN": 1,
   "BLOCKED": 1
  },
  "defects": [
@@ -179,48 +180,58 @@
    "id": "DEF-010",
    "severity": "MEDIUM",
    "area": "Paper trading",
-   "title": "RequestPaperExit and RequestPaperCancellation do not act",
-   "effect": "They answer SIMULATION_REQUEST_ONLY and change nothing. The paper engine closes positions by its own rules.",
-   "status": "OPEN",
-   "repair": "Neither is offered to a model. Tools that ask for orders are excluded by their permission.",
+   "title": "RequestPaperExit and RequestPaperCancellation did not act",
+   "effect": "They answered SIMULATION_REQUEST_ONLY and changed nothing. The paper engine closed positions by its own rules only.",
+   "status": "FIXED",
+   "repair": "Both reach the paper session of the owner, but only when the owner allowed it. A position closes at the next open, and a trade that the owner closed is no result of the rule.",
    "tests": [
-    "AgentRunnerTest"
+    "PaperOpenSessionTest",
+    "MarketReadToolsTest",
+    "P22ControllerTest",
+    "P22UiTest"
    ],
-   "commit": "",
+   "commit": "42d592d",
    "files": [
-    "core/p23/src/main/kotlin/com/fot/core/p23/P23Facade.kt"
+    "core/p23/src/main/kotlin/com/fot/core/p23/agent/OwnerDesk.kt",
+    "core/autonomous/src/main/kotlin/com/fot/core/autonomous/paper/PaperTradingEngine.kt"
    ],
-   "remaining": "Connect them to PaperTradingEngine for the owner, or remove them."
+   "remaining": ""
   },
   {
    "id": "DEF-011",
    "severity": "LOW",
    "area": "Templates",
-   "title": "ProposeTemplateDraft only writes a text into a list",
-   "effect": "The draft lives in memory and is never applied.",
-   "status": "OPEN",
-   "repair": "It is not offered to a model.",
-   "tests": [],
-   "commit": "",
+   "title": "ProposeTemplateDraft only wrote a text into a list",
+   "effect": "The draft lived in memory and was never applied.",
+   "status": "FIXED",
+   "repair": "A draft names an existing template and its changes. It is stored, waits for the owner and changes nothing by itself.",
+   "tests": [
+    "MarketReadToolsTest",
+    "P22ControllerTest"
+   ],
+   "commit": "42d592d",
    "files": [
+    "core/p23/src/main/kotlin/com/fot/core/p23/agent/OwnerDesk.kt",
     "core/p23/src/main/kotlin/com/fot/core/p23/P23Facade.kt"
    ],
-   "remaining": "Connect it to the template editor or remove it."
+   "remaining": ""
   },
   {
    "id": "DEF-012",
    "severity": "LOW",
    "area": "Execution",
    "title": "The candle engine sizes an order from its fill price",
-   "effect": "The size of a position uses the open at which it fills, which is known only at that moment. The effect is small, because the distance to the stop changes by one gap at most.",
-   "status": "OPEN",
-   "repair": "None. A repair changes every stored result and needs a new engine version.",
-   "tests": [],
-   "commit": "",
-   "files": [
-    "core/autonomous/src/main/kotlin/com/fot/core/autonomous/execution/SharedExecutionEngine.kt"
+   "effect": "The size of a position uses the open at which it fills, which is known only at that moment.",
+   "status": "KEPT",
+   "repair": "Measured and kept. With a stop in average ranges the distance to the stop does not depend on the open, so the size is the same. With a stop in percent it changes by the gap between two bars only. The rule stands in one place, BarRules.",
+   "tests": [
+    "BarRulesTest"
    ],
-   "remaining": "Size from the last close, compare both, then raise the engine version."
+   "commit": "e653ebd",
+   "files": [
+    "core/autonomous/src/main/kotlin/com/fot/core/autonomous/execution/BarRules.kt"
+   ],
+   "remaining": "A real order of this size must be sent as an amount of risk, or it is calculated from the last close."
   },
   {
    "id": "DEF-013",
@@ -228,14 +239,15 @@
    "area": "Execution",
    "title": "Limit exits get a better open at a gap, and targets pay slippage",
    "effect": "The first is right for a resting order and the second is careful, but together they are not one consistent model.",
-   "status": "OPEN",
-   "repair": "The event core can follow the same rules or stricter ones. The replay of real trades showed fills 0.014 to 0.028 percent better than the assumed costs.",
+   "status": "KEPT",
+   "repair": "Kept, because both sides are on the careful side or true for a resting order. The replay of real trades showed fills 0.014 to 0.028 percent better than the assumed costs. The event core can follow the same rules or stricter ones.",
    "tests": [
-    "EventEngineTest"
+    "EventEngineTest",
+    "BarRulesTest"
    ],
    "commit": "",
    "files": [
-    "core/autonomous/src/main/kotlin/com/fot/core/autonomous/execution/SharedExecutionEngine.kt",
+    "core/autonomous/src/main/kotlin/com/fot/core/autonomous/execution/BarRules.kt",
     "core/autonomous/src/main/kotlin/com/fot/core/autonomous/event/Exchange.kt"
    ],
    "remaining": ""
@@ -244,19 +256,23 @@
    "id": "DEF-014",
    "severity": "MEDIUM",
    "area": "Execution",
-   "title": "Paper trading does not use the event core",
-   "effect": "Two pieces of code decide about fills. Tests show that paper trading and the candle backtest make the same trades, and that the event core makes the same trades from bars.",
-   "status": "OPEN",
-   "repair": "Parity is tested in both directions instead.",
+   "title": "Paper trading had its own code for fills",
+   "effect": "Two pieces of code decided about stops, targets, gaps and sizes in backtest and paper trading. A repair in one of them could miss the other.",
+   "status": "FIXED",
+   "repair": "BarRules is the one set of rules for backtest, walk-forward, replay and paper trading. Before and after the change, 1,000 random cases gave the same 44,528 backtest trades and 27,383 paper trades. The event core matches orders with its own code and is compared by tests.",
    "tests": [
+    "BarRulesTest",
     "ExecutionPropertiesTest",
-    "EventEngineTest"
+    "EventEngineTest",
+    "CrossEngineParityTest"
    ],
-   "commit": "",
+   "commit": "e653ebd",
    "files": [
+    "core/autonomous/src/main/kotlin/com/fot/core/autonomous/execution/BarRules.kt",
+    "core/autonomous/src/main/kotlin/com/fot/core/autonomous/execution/SharedExecutionEngine.kt",
     "core/autonomous/src/main/kotlin/com/fot/core/autonomous/paper/PaperTradingEngine.kt"
    ],
-   "remaining": "Move paper trading to the event core after it ran beside it for some weeks."
+   "remaining": ""
   },
   {
    "id": "DEF-015",
@@ -314,14 +330,15 @@
    "area": "Patterns",
    "title": "The search for similar times finds few cases",
    "effect": "A similarity of 0.9 leaves mostly shapes that look like a plain trend, often one or two per market.",
-   "status": "OPEN",
-   "repair": "The study says how many cases it has and gives no result below its minimum.",
+   "status": "FIXED",
+   "repair": "Groups of shapes use every part of the history, so each of the eight has hundreds of cases. The limit for similar times stays as it was.",
    "tests": [
     "PatternStudyTest"
    ],
-   "commit": "",
+   "commit": "516130b",
    "files": [
-    "core/p23/src/main/kotlin/com/fot/core/p23/quant/pattern/PatternStudy.kt"
+    "core/p23/src/main/kotlin/com/fot/core/p23/quant/pattern/PatternStudy.kt",
+    "core/p23/src/main/kotlin/com/fot/core/p23/quant/pattern/ShapeGroups.kt"
    ],
    "remaining": "Do not lower the limit to get more hits without a new test on later data."
   },
@@ -344,33 +361,39 @@
    "id": "DEF-020",
    "severity": "LOW",
    "area": "AI agent",
-   "title": "EvaluateHypothesis has no list of hypothesis IDs",
+   "title": "EvaluateHypothesis had no list of hypothesis IDs",
    "effect": "A model could only guess an ID.",
-   "status": "OPEN",
-   "repair": "It is not offered to a model. The owner can run it, and its results count as trials.",
+   "status": "FIXED",
+   "repair": "A call without an ID lists the stored hypotheses. A run needs the store of the app and counts every strategy that it compares.",
    "tests": [
+    "MarketReadToolsTest",
     "ShownTrialsTest"
    ],
-   "commit": "",
+   "commit": "42d592d",
    "files": [
+    "core/p23/src/main/kotlin/com/fot/core/p23/P23Facade.kt",
     "core/p23/src/main/kotlin/com/fot/core/p23/agent/loop/AgentTools.kt"
    ],
-   "remaining": "Add a tool that lists the hypotheses."
+   "remaining": ""
   },
   {
    "id": "DEF-021",
    "severity": "LOW",
    "area": "Code",
-   "title": "About 48 types are used by tests only or by nothing",
-   "effect": "They were written in earlier phases, for example a second walk-forward runner, an older chart port and an order book tracker. They cost reading time and can mislead an audit.",
-   "status": "OPEN",
-   "repair": "They are listed in FOT_CAPABILITY_MATRIX.json. None was removed, because some have valid tests.",
-   "tests": [],
-   "commit": "",
-   "files": [
-    "FOT_CAPABILITY_MATRIX.json"
+   "title": "A second backtest engine and types that nothing uses",
+   "effect": "The first backtest engine, its walk-forward runner, its fold splitter and its cost type were called by tests only, and 13 more types by nothing at all. They cost reading time and can mislead an audit.",
+   "status": "FIXED",
+   "repair": "The second engine is gone. Its tests check the engine in use with the same bars and the same numbers. The 13 types without any use or test are gone too.",
+   "tests": [
+    "SharedBacktestAdapterTest",
+    "CostModelParityTest"
    ],
-   "remaining": "Decide for each: connect it or remove it with its test."
+   "commit": "6c96dd1",
+   "files": [
+    "feature/workspace/src/main/java/com/fot/feature/workspace/terminal/SharedBacktestAdapter.kt",
+    "core/strategy/src/main/kotlin/com/fot/core/strategy/backtest/BacktestReport.kt"
+   ],
+   "remaining": "Types that only tests use are listed in FOT_CAPABILITY_MATRIX.json. Most are parts for a stream of the order book or for a server that does not exist."
   },
   {
    "id": "DEF-022",
@@ -388,6 +411,393 @@
     "build.gradle.kts",
     "app/build.gradle.kts",
     "core/database/build.gradle.kts"
+   ],
+   "remaining": ""
+  },
+  {
+   "id": "DEF-023",
+   "severity": "MEDIUM",
+   "area": "Research",
+   "title": "A hypothesis that compares two strategies counted as one trial",
+   "effect": "The later tests on the same prices knew of fewer tries than there were.",
+   "status": "FIXED",
+   "repair": "Every strategy of the comparison counts.",
+   "tests": [
+    "MarketReadToolsTest",
+    "ShownTrialsTest"
+   ],
+   "commit": "42d592d",
+   "files": [
+    "core/autonomous/src/main/kotlin/com/fot/core/autonomous/research/HypothesisEngine.kt",
+    "core/autonomous/src/main/kotlin/com/fot/core/autonomous/orchestration/AutonomousOrchestrator.kt"
+   ],
+   "remaining": ""
+  },
+  {
+   "id": "DEF-024",
+   "severity": "HIGH",
+   "area": "Research",
+   "title": "The market state of a trade was read from the bar in which it was filled",
+   "effect": "That state is known only at the close, after the entry. Every table of results by market state looked ahead. On 16 random markets one rule seemed to earn 0.22 R per trade in a rising trend, where it earns 0.01 R.",
+   "status": "FIXED",
+   "repair": "The state comes from the signal bar everywhere: backtest, walk-forward, hypotheses, research protocol, analysis of wins and losses. ResearchProtocol.ENGINE rose from 4 to 5, so old plans run again.",
+   "tests": [
+    "RegimeEngineTest",
+    "QxValidationDesignTest",
+    "ResearchProtocolTest"
+   ],
+   "commit": "a5564a8",
+   "files": [
+    "core/autonomous/src/main/kotlin/com/fot/core/autonomous/execution/SharedExecutionEngine.kt",
+    "core/autonomous/src/main/kotlin/com/fot/core/autonomous/regime/RegimeTransitions.kt",
+    "core/autonomous/src/main/kotlin/com/fot/core/autonomous/research/SuccessIntelligence.kt",
+    "core/p23/src/main/kotlin/com/fot/core/p23/v4/protocol/ResearchProtocol.kt"
+   ],
+   "remaining": "Tables that an earlier version stored keep their old numbers."
+  },
+  {
+   "id": "DEF-025",
+   "severity": "LOW",
+   "area": "Research",
+   "title": "Records called values failed that cannot fail",
+   "effect": "A supported walk-forward, the number of trials and the return of holding stood as failed checks in the record of an accepted rule. A model read PASS for a reason to reject.",
+   "status": "FIXED",
+   "repair": "Values that are only recorded are no checks. Lists say met or not met.",
+   "tests": [
+    "QxValidationDesignTest"
+   ],
+   "commit": "a5564a8",
+   "files": [
+    "core/p23/src/main/kotlin/com/fot/core/p23/v4/protocol/ResearchProtocol.kt",
+    "core/p23/src/main/kotlin/com/fot/core/p23/P23Facade.kt",
+    "feature/autonomous/src/main/java/com/fot/feature/autonomous/QuantScreens.kt"
+   ],
+   "remaining": ""
+  },
+  {
+   "id": "DEF-026",
+   "severity": "LOW",
+   "area": "Research",
+   "title": "The number of trials shown for these prices held trials of other markets",
+   "effect": "A mission and the panels named a too high number, because trials of tools and pattern studies were counted for every market. The tests themselves used the right number.",
+   "status": "FIXED",
+   "repair": "Trials without a rule belong to the market that they were made on.",
+   "tests": [
+    "StatisticalValidationTest",
+    "QxPatternResearchTest"
+   ],
+   "commit": "7e43ed3",
+   "files": [
+    "core/autonomous/src/main/kotlin/com/fot/core/autonomous/stats/TrialRegistry.kt"
+   ],
+   "remaining": ""
+  },
+  {
+   "id": "DEF-027",
+   "severity": "MEDIUM",
+   "area": "Chart",
+   "title": "The chart called live prices synthetic, and gold a currency",
+   "effect": "One badge always said SYNTHETIC, also for prices of an exchange and for imported files. Everything that is no crypto was named FOREX.",
+   "status": "FIXED",
+   "repair": "The badge names the kind of the instrument and the feed as the rest of the app does.",
+   "tests": [
+    "TradeFlowUiTest",
+    "P231InstitutionalUiTest"
+   ],
+   "commit": "a355ee9",
+   "files": [
+    "feature/autonomous/src/main/java/com/fot/feature/autonomous/InstitutionalChartStage.kt",
+    "feature/autonomous/src/main/java/com/fot/feature/autonomous/InstitutionalTerminalScreen.kt"
+   ],
+   "remaining": ""
+  },
+  {
+   "id": "DEF-028",
+   "severity": "MEDIUM",
+   "area": "Chart",
+   "title": "The chart opened with its newest four bars out of view",
+   "effect": "The owner saw an older price than the last one.",
+   "status": "FIXED",
+   "repair": "The view ends after the last bar.",
+   "tests": [
+    "TerminalControllerTest",
+    "ChartEngineTest"
+   ],
+   "commit": "5f0d888",
+   "files": [
+    "feature/workspace/src/main/java/com/fot/feature/workspace/terminal/TerminalController.kt",
+    "core/charts/src/main/kotlin/com/fot/core/charts/engine/ChartEngine.kt"
+   ],
+   "remaining": ""
+  },
+  {
+   "id": "DEF-029",
+   "severity": "MEDIUM",
+   "area": "Chart",
+   "title": "No room after the last bar",
+   "effect": "A projection lies in the future, so it could not be seen.",
+   "status": "FIXED",
+   "repair": "The view can show empty places after the last bar. Their times follow the weekend of the market.",
+   "tests": [
+    "TerminalControllerTest",
+    "ChartEngineTest"
+   ],
+   "commit": "5f0d888",
+   "files": [
+    "feature/workspace/src/main/java/com/fot/feature/workspace/terminal/TerminalController.kt",
+    "feature/workspace/src/main/java/com/fot/feature/workspace/terminal/ChartPaneView.kt"
+   ],
+   "remaining": ""
+  },
+  {
+   "id": "DEF-030",
+   "severity": "HIGH",
+   "area": "Chart",
+   "title": "Prices out of view were drawn at the edge",
+   "effect": "Levels, stops, zones and drawings outside the visible prices appeared at the upper or lower edge, where they mean another price. Lines bent, and the ratio of gain to risk came from pixels.",
+   "status": "FIXED",
+   "repair": "Everything stands at its own price or is not drawn. The ratio comes from the prices.",
+   "tests": [
+    "ChartEngineTest",
+    "TerminalControllerTest"
+   ],
+   "commit": "5f0d888",
+   "files": [
+    "feature/workspace/src/main/java/com/fot/feature/workspace/terminal/ChartPaneView.kt"
+   ],
+   "remaining": ""
+  },
+  {
+   "id": "DEF-031",
+   "severity": "MEDIUM",
+   "area": "Chart",
+   "title": "Every live bar and replay step reset the view",
+   "effect": "Zoom and place of the owner were lost.",
+   "status": "FIXED",
+   "repair": "The view stays. It follows new bars only when it stood at the end.",
+   "tests": [
+    "TerminalControllerTest"
+   ],
+   "commit": "5f0d888",
+   "files": [
+    "feature/workspace/src/main/java/com/fot/feature/workspace/terminal/TerminalController.kt"
+   ],
+   "remaining": ""
+  },
+  {
+   "id": "DEF-032",
+   "severity": "MEDIUM",
+   "area": "Chart",
+   "title": "Labels stuck to the edge, and a replay showed later drawings",
+   "effect": "A line that began before the view changed its slope in a market with gaps. A drawing that reaches after the time of the replay told what came later.",
+   "status": "FIXED",
+   "repair": "Lines keep their two points in time and price. A replay hides a drawing that uses later bars.",
+   "tests": [
+    "ChartDrawingsTest",
+    "TerminalControllerTest"
+   ],
+   "commit": "5f0d888",
+   "files": [
+    "core/charts/src/main/kotlin/com/fot/core/charts/drawing/ChartDrawings.kt",
+    "feature/workspace/src/main/java/com/fot/feature/workspace/terminal/ChartPaneView.kt"
+   ],
+   "remaining": ""
+  },
+  {
+   "id": "DEF-033",
+   "severity": "LOW",
+   "area": "Chart",
+   "title": "Slow drags and pinches were lost by rounding",
+   "effect": "A slow finger moved nothing, and after a pinch the drag used the old width of a bar.",
+   "status": "FIXED",
+   "repair": "The rest of a move is kept for the next one.",
+   "tests": [
+    "TerminalControllerTest"
+   ],
+   "commit": "5f0d888",
+   "files": [
+    "feature/workspace/src/main/java/com/fot/feature/workspace/terminal/ChartPaneView.kt"
+   ],
+   "remaining": ""
+  },
+  {
+   "id": "DEF-034",
+   "severity": "MEDIUM",
+   "area": "Research",
+   "title": "The range of uncertainty was refused too often and held too rarely",
+   "effect": "On five real markets it held in 73 to 77 percent of the one-hour cases one bar ahead, where 80 was asked. In a simulation it was refused at a third of all times. Found by the check on real data, before any release.",
+   "status": "FIXED",
+   "repair": "The level follows its own misses. It now held in 80.0 percent one bar ahead on one-hour bars and in 79.2 on four-hour bars, and was refused nowhere at the last bar.",
+   "tests": [
+    "PriceRangeTest",
+    "ChartDrawingToolsTest"
+   ],
+   "commit": "671d05f",
+   "files": [
+    "core/p23/src/main/kotlin/com/fot/core/p23/quant/PriceRange.kt"
+   ],
+   "remaining": "200 bars ahead on four-hour bars it held in 72.5 percent, because few separate cases exist."
+  },
+  {
+   "id": "DEF-035",
+   "severity": "LOW",
+   "area": "AI agent",
+   "title": "CompareTemplates worked but was reported as not connected",
+   "effect": "Tools of a source that is not connected are left out of a task, so Master AI never got it.",
+   "status": "FIXED",
+   "repair": "It is reported as connected. A test runs through all tools and compares both lists.",
+   "tests": [
+    "V4AgentIntelligenceTest"
+   ],
+   "commit": "a866b65",
+   "files": [
+    "core/p23/src/main/kotlin/com/fot/core/p23/P23Facade.kt"
+   ],
+   "remaining": ""
+  },
+  {
+   "id": "DEF-036",
+   "severity": "MEDIUM",
+   "area": "Chart",
+   "title": "Every line of an indicator below the chart had its own scale",
+   "effect": "MACD and its signal line could cross on the screen where their values did not, and their labels lay on each other.",
+   "status": "FIXED",
+   "repair": "All lines of an indicator share one scale and one zero line. Outputs that measure something else keep their own scale, and their label says so.",
+   "tests": [
+    "SubPaneScaleTest"
+   ],
+   "commit": "4e5a5e5",
+   "files": [
+    "core/charts/src/main/kotlin/com/fot/core/charts/layout/SubPaneScale.kt",
+    "feature/workspace/src/main/java/com/fot/feature/workspace/terminal/ChartPaneView.kt"
+   ],
+   "remaining": ""
+  },
+  {
+   "id": "DEF-037",
+   "severity": "MEDIUM",
+   "area": "AI agent",
+   "title": "A refusal named the imported files of the owner",
+   "effect": "The refusal of OpenChart listed them to a model that may not see them. Found in the self-audit.",
+   "status": "FIXED",
+   "repair": "Names of the owner reach a model only with the permission for the chart.",
+   "tests": [
+    "ChartControlTest",
+    "MasterAiChartTest"
+   ],
+   "commit": "163847e",
+   "files": [
+    "core/p23/src/main/kotlin/com/fot/core/p23/agent/ChartControlTools.kt"
+   ],
+   "remaining": ""
+  },
+  {
+   "id": "DEF-038",
+   "severity": "MEDIUM",
+   "area": "Chart",
+   "title": "An added indicator and a new drawing stayed invisible",
+   "effect": "The first look of the app hides their layers, so the tap seemed to do nothing.",
+   "status": "FIXED",
+   "repair": "An added indicator, a new drawing and a chosen drawing tool switch their layer on.",
+   "tests": [
+    "AiLightsUiTest"
+   ],
+   "commit": "d4d4ee4",
+   "files": [
+    "feature/workspace/src/main/java/com/fot/feature/workspace/terminal/TerminalController.kt"
+   ],
+   "remaining": ""
+  },
+  {
+   "id": "DEF-039",
+   "severity": "LOW",
+   "area": "Chart",
+   "title": "A switch for market events drew nothing",
+   "effect": "FOT has no source for them. The layer list, the template editor and the command palette offered the switch.",
+   "status": "FIXED",
+   "repair": "The switch is gone, and Master AI reads the same list as the owner. Saved templates and sessions keep the place of the layer.",
+   "tests": [
+    "TerminalControllerTest"
+   ],
+   "commit": "f289d4e",
+   "files": [
+    "core/charts/src/main/kotlin/com/fot/core/charts/template/ChartTemplates.kt",
+    "feature/workspace/src/main/java/com/fot/feature/workspace/terminal/TerminalController.kt"
+   ],
+   "remaining": ""
+  },
+  {
+   "id": "DEF-040",
+   "severity": "LOW",
+   "area": "Indicators",
+   "title": "Two indicators were copies of others",
+   "effect": "Rolling Mean and Standard Deviation Bands drew the same lines as the moving average and the Bollinger Bands and were counted as own tools.",
+   "status": "FIXED",
+   "repair": "One implementation stays. The old names still find it, and a test compares the lines of all indicators.",
+   "tests": [
+    "IndicatorQualityTest",
+    "CatalogsTest"
+   ],
+   "commit": "99d7b1e",
+   "files": [
+    "core/indicators/src/main/kotlin/com/fot/core/indicators/IndicatorRegistry.kt"
+   ],
+   "remaining": ""
+  },
+  {
+   "id": "DEF-041",
+   "severity": "HIGH",
+   "area": "Research",
+   "title": "Five built-in rules could never trade",
+   "effect": "They asked for a close above a high that includes the same bar, so research on them tested nothing. Found by comparing the trades of all rules.",
+   "status": "FIXED",
+   "repair": "They read the channel of the bar before. Their versions are raised, and results recorded about the old versions are withdrawn from the knowledge ledger. A test checks that every condition of every rule can be true and can be false.",
+   "tests": [
+    "CatalogsTest",
+    "KnowledgeVaultTest"
+   ],
+   "commit": "99d7b1e",
+   "files": [
+    "core/strategy/src/main/kotlin/com/fot/core/strategy/catalog/StrategyCatalog.kt",
+    "core/autonomous/src/main/kotlin/com/fot/core/autonomous/research/HypothesisEngine.kt"
+   ],
+   "remaining": ""
+  },
+  {
+   "id": "DEF-042",
+   "severity": "HIGH",
+   "area": "Execution",
+   "title": "Results on a perpetual future left out its funding",
+   "effect": "The archive candles of perpetuals could be imported, but nothing said that a held position pays funding. A long that was always open paid 80 percent of its value on BTCUSDT from 2020 to 2026.",
+   "status": "FIXED",
+   "repair": "The archive now always loads the funding with the candles, and backtest, walk-forward, replay, paper and the event core charge it by one rule. An older dataset without funding says so in every result.",
+   "tests": [
+    "ExecutionPropertiesTest",
+    "CrossEngineParityTest",
+    "EventEngineTest",
+    "BinancePerpetualTest"
+   ],
+   "commit": "ef39c11",
+   "files": [
+    "core/autonomous/src/main/kotlin/com/fot/core/autonomous/execution/BarRules.kt",
+    "core/p23/src/main/kotlin/com/fot/core/p23/marketdata/fetch/BinancePerpetual.kt"
+   ],
+   "remaining": "The close of the bar stands for the mark price. A payment inside a long bar uses the worse case."
+  },
+  {
+   "id": "DEF-043",
+   "severity": "LOW",
+   "area": "Catalogs",
+   "title": "The number of models depended on what had run before",
+   "effect": "A market model entered the list only after its first use, so the same catalog showed three or four models. Found by the full test run.",
+   "status": "FIXED",
+   "repair": "Both forms of the market state are named directly, as one entry with two names, and a test compares their answers.",
+   "tests": [
+    "CatalogsTest"
+   ],
+   "commit": "ef39c11",
+   "files": [
+    "core/p23/src/main/kotlin/com/fot/core/p23/zoo/Catalogs.kt"
    ],
    "remaining": ""
   }

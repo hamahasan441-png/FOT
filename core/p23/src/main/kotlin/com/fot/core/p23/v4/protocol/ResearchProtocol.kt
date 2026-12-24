@@ -18,6 +18,8 @@ import com.fot.core.autonomous.execution.SeriesWorkspace
 import com.fot.core.autonomous.execution.ResolvedDataset
 import com.fot.core.autonomous.execution.RiskAdjustedObjective
 import com.fot.core.autonomous.execution.SignalModel
+import com.fot.core.autonomous.execution.SimulatedTrade
+import com.fot.core.autonomous.execution.StateTest
 import com.fot.core.autonomous.execution.WalkForwardConfig
 import com.fot.core.autonomous.execution.WalkForwardOptimizationReport
 import com.fot.core.autonomous.execution.WalkForwardOptimizationRequest
@@ -255,6 +257,9 @@ class ResearchProtocol(
         }
 
         fun passed(name: String): Boolean = verdicts.lastOrNull { it.name == name }?.outcome == StatOutcome.PASS.name
+        /** A value that is only recorded is no check: it can neither pass nor fail. */
+        val checks: List<DossierVerdict> get() = verdicts.filter { it.outcome != RECORDED }
+        fun passed(check: DossierVerdict): Boolean = check.outcome == StatOutcome.PASS.name || check.outcome == WalkForwardVerdict.RESEARCH_SUPPORTED.name
         fun failed(name: String): Boolean = verdicts.lastOrNull { it.name == name }?.outcome == StatOutcome.FAIL.name
     }
 
@@ -459,7 +464,7 @@ class ResearchProtocol(
         val d = c.dataset!!
         c.labels = RegimeModels.DEFAULT.classifyAll(d.series.candles)
         val trades = c.backtest?.trades.orEmpty()
-        val table = trades.groupBy { (c.labels.getOrNull(it.entryIndex) ?: RegimeLabel.UNKNOWN).name + "/" + it.direction.name }.mapValues { it.value.size }.toSortedMap()
+        val table = trades.groupBy { (c.labels.getOrNull(it.entrySignalIndex) ?: RegimeLabel.UNKNOWN).name + "/" + it.direction.name }.mapValues { it.value.size }.toSortedMap()
         val hash = Hashing.sha256(table.entries.joinToString(";") { "${it.key}=${it.value}" } + "|" + RegimeModels.DEFAULT.tag)
         return StepResult(ProtocolStepStatus.DONE, listOf("conditions:${hash.take(16)}"), listOf(hash),
             if (trades.isEmpty()) "No trades; regime labels computed for ${c.labels.size} bars with ${RegimeModels.DEFAULT.tag}." else "Entry conditions (regime/direction): ${table.entries.joinToString { "${it.key} ${it.value}" }}.")
@@ -472,13 +477,16 @@ class ResearchProtocol(
         val matrix = RegimeTransitions.matrix(c.labels, tag, d.provenance.datasetId)
         val trades = c.backtest?.trades.orEmpty()
         val eval = RegimeTransitions.evaluate(trades, c.labels, tag, policy = c.spec.statPolicy)
-        trades.groupBy { c.labels.getOrNull(it.entryIndex) ?: RegimeLabel.UNKNOWN }.toSortedMap(compareBy { it.ordinal }).forEach { (label, list) ->
+        fun label(trade: SimulatedTrade) = c.labels.getOrNull(trade.entrySignalIndex) ?: RegimeLabel.UNKNOWN
+        trades.groupBy(::label).toSortedMap(compareBy { it.ordinal }).forEach { (label, list) ->
             val bucket = RegimeSampleRule.bucket(label.name, list.map { it.netPnl }, list.map { it.rMultiple }, c.spec.statPolicy)
             c.regimeRows += DossierRegimeRow(label.name, bucket.n, if (bucket.sufficient) bucket.avgR else null, bucket.display)
         }
-        val hash = Hashing.sha256(JSON.encodeToString(ListSerializer(DossierRegimeRow.serializer()), c.regimeRows) + "|" + matrix.regimeChanges + "|" + eval.transitional.display + "|" + eval.stable.display)
+        val worst = StateTest.run(trades.map { it.copy(entryRegime = label(it).name) }, c.spec.statPolicy)
+        worst?.let { c.verdicts += DossierVerdict(7, MARKET_STATE, RECORDED, it.p, c.spec.statPolicy.version, trades.size, it.text()) }
+        val hash = Hashing.sha256(JSON.encodeToString(ListSerializer(DossierRegimeRow.serializer()), c.regimeRows) + "|" + matrix.regimeChanges + "|" + eval.transitional.display + "|" + eval.stable.display + "|" + worst?.text())
         return StepResult(ProtocolStepStatus.DONE, listOf("regimes:${hash.take(16)}"), listOf(hash),
-            "Model $tag; ${matrix.regimeChanges} regime changes; transitional ${eval.transitional.display}; stable ${eval.stable.display}.")
+            "Model $tag; ${matrix.regimeChanges} regime changes; transitional ${eval.transitional.display}; stable ${eval.stable.display}. ${worst?.text() ?: "Too few trades to compare the states."}")
     }
 
     // ---- 8 Overfitting and leakage ------------------------------------------------------------
@@ -504,7 +512,7 @@ class ResearchProtocol(
         c.verdict(8, wfo.pbo?.verdict, "PBO", "PBO not computed (fewer than two configurations or too few bars).")
         c.verdict(8, c.best?.deflatedSharpe?.verdict, "DEFLATED_SHARPE", "Deflated Sharpe not computed.")
         c.verdict(8, c.best?.purgeVerdict, "PURGE_EMBARGO", "Purge and embargo verdict not computed.")
-        c.verdicts += DossierVerdict(8, "TRIAL_COUNT", if (trialCount == null || trialCount.verified) "RECORDED" else StatOutcome.INCONCLUSIVE.name,
+        c.verdicts += DossierVerdict(8, "TRIAL_COUNT", if (trialCount == null || trialCount.verified) RECORDED else StatOutcome.INCONCLUSIVE.name,
             (trialCount?.trials ?: (c.spec.allVariants.size * c.spec.splitPlan.trainValidationRatios.size)).toDouble(), c.spec.statPolicy.version, null,
             if (trialCount == null) "No trial registry connected: trials = configurations × ratios of this run." else "Trial registry family ${trialCount.family}: ${trialCount.trials} configuration(s).")
         val step = c.verdicts.filter { it.step == 8 }
@@ -552,13 +560,13 @@ class ResearchProtocol(
         if (plans.isNotEmpty()) {
             val bars = c.dataset!!.series.candles
             val held = (bars[plans.last().testEnd].close / bars[plans.first().testStart].open - 1) * 100
-            c.verdicts += DossierVerdict(9, "HOLD_RETURN_PCT", "RECORDED", held, c.spec.statPolicy.version, plans.size, "Price change over all test windows, without costs. For context, no gate.")
+            c.verdicts += DossierVerdict(9, "HOLD_RETURN_PCT", RECORDED, held, c.spec.statPolicy.version, plans.size, "Price change over all test windows, without costs. For context, no gate.")
         }
     }
 
     private fun fixedPair(c: Ctx): DossierVerdict {
         fun result(reason: String, delta: Double? = null, pairs: Int = 0) =
-            DossierVerdict(9, "FIXED_PAIR_NET_RETURN_PP", if (delta == null) "INCONCLUSIVE" else "RECORDED",
+            DossierVerdict(9, "FIXED_PAIR_NET_RETURN_PP", if (delta == null) StatOutcome.INCONCLUSIVE.name else RECORDED,
                 delta, "paired-fold-net-return/1", pairs, reason)
         val spec = c.spec
         val baseline = spec.variants.singleOrNull { it.label == "baseline" }?.definition
@@ -677,7 +685,7 @@ class ResearchProtocol(
             strategyConfigurations = c.spec.allVariants.map { it.label }, templateConfigurations = c.spec.hypothesis.templateConfigurations,
             baselineComparison = c.spec.hypothesis.baselineComparison, testingMethodology = "V5 R04 research protocol (${ResearchProtocolSpec.PROTOCOL_VERSION}), 15 steps; ${c.spec.hypothesis.testingMethodology}",
             acceptanceCriteria = c.spec.hypothesis.acceptanceCriteria, rejectionCriteria = c.spec.hypothesis.rejectionCriteria,
-            acceptanceChecks = c.verdicts.map { CriterionCheck("${it.name} (${it.policyVersion})", it.outcome == StatOutcome.PASS.name, it.reason.take(300), category = "PROTOCOL_GATE") },
+            acceptanceChecks = c.checks.map { CriterionCheck("${it.name} (${it.policyVersion})", c.passed(it), it.reason.take(300), category = "PROTOCOL_GATE") },
             rejectionChecks = emptyList(), verdict = c.experimentVerdict,
             summary = "Research protocol ${c.runId}: walk-forward ${wfoVerdict ?: "not run"}; experiment verdict ${c.experimentVerdict}.",
             metrics = metrics, baselineDetail = c.spec.hypothesis.baselineComparison, candidateDetail = "${c.spec.strategy.id}@${c.spec.strategy.version}",
@@ -788,8 +796,8 @@ class ResearchProtocol(
     private fun evidenceContext(c: Ctx): ClaimEvidenceContext {
         val d = c.dataset!!
         val trades = c.best?.folds?.flatMap { it.testReport?.trades.orEmpty() }?.takeIf { it.isNotEmpty() } ?: c.backtest?.trades.orEmpty()
-        val regimeSamples = trades.groupingBy { c.labels.getOrNull(it.entryIndex) ?: RegimeLabel.UNKNOWN }.eachCount().filterKeys { it != RegimeLabel.UNKNOWN }
-        val vols = trades.mapNotNull { MarketContextFingerprints.volatilityPercentile(d.series.candles, it.entryIndex) }
+        val regimeSamples = trades.groupingBy { c.labels.getOrNull(it.entrySignalIndex) ?: RegimeLabel.UNKNOWN }.eachCount().filterKeys { it != RegimeLabel.UNKNOWN }
+        val vols = trades.mapNotNull { MarketContextFingerprints.volatilityPercentile(d.series.candles, it.entrySignalIndex) }
         return ClaimEvidenceContext(
             instrument = d.series.symbol, assetClass = c.spec.assetClass, timeframe = d.series.timeframe.label, regimeSamples = regimeSamples,
             volatilityPercentileMin = vols.minOrNull(), volatilityPercentileMax = vols.maxOrNull(), sampleUnit = "trades", regimeModel = RegimeModels.DEFAULT.tag,
@@ -834,8 +842,7 @@ class ResearchProtocol(
             }
             c.backtest?.let { append("Full period: ${it.trades.size} trades. ") }
             c.wfo?.let { append("Walk-forward: ${it.overallVerdict}. ") }
-            val pass = c.verdicts.count { it.outcome == StatOutcome.PASS.name }
-            if (c.verdicts.isNotEmpty()) append("$pass of ${c.verdicts.size} verdicts PASS. ")
+            if (c.checks.isNotEmpty()) append("${c.checks.count(c::passed)} of ${c.checks.size} checks passed. ")
             c.tierOutcome?.let { append("Finding held at $it${c.licenceCap?.let { cap -> " (capped at ${cap.name})" } ?: ""}. ") }
             append("Simulated research only; no promotion; no statistic here is a probability of profit.")
         }
@@ -865,6 +872,9 @@ class ResearchProtocol(
             "Overfitting and leakage", "Walk-forward", "Out-of-sample", "Monte Carlo and sensitivity", "Record", "Compare", "Finding", "Improvement proposal",
         )
         private val JSON = Json { encodeDefaults = true; explicitNulls = true }
+        private const val RECORDED = "RECORDED"
+        /** The market state in which the rule did worst. The value says how often chance alone shows such a difference. */
+        const val MARKET_STATE = "MARKET_STATE"
 
         /** How the trial registry names a configuration. Everything that shows its result must use the same name. */
         fun trialHash(strategy: StrategyDefinition): String = Hashing.sha256(JSON.encodeToString(StrategyDefinition.serializer(), strategy))
@@ -874,7 +884,7 @@ class ResearchProtocol(
          * `anotherRecordForTheSamePlanNeedsANewEngineNumber` notices it.
          * The plan then gets a new run and a new experiment, and what an earlier version of the app stored stays as it is.
          */
-        const val ENGINE = 4
+        const val ENGINE = 5
         private fun suffix(engine: Int) = if (engine == 1) "" else "-e$engine"
 
         /** The experiment that a run of the specification [specHash] writes. */

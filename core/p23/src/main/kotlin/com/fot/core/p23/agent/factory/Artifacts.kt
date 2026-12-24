@@ -1,10 +1,15 @@
 package com.fot.core.p23.agent.factory
 
+import com.fot.core.indicators.IndicatorPane
 import com.fot.core.indicators.factor.FactorEngine
 import com.fot.core.indicators.factor.FactorExpression
 import com.fot.core.indicators.factor.FactorLibrary
 import com.fot.core.indicators.factor.FactorPanel
+import com.fot.core.indicators.factor.FormulaValues
+import com.fot.core.indicators.factor.MadeFutures
+import com.fot.core.indicators.factor.FormulaIndicator
 import com.fot.core.model.Candle
+import com.fot.core.p23.agent.AgentToolCatalog
 import com.fot.core.p23.agent.ToolDescriptor
 import com.fot.core.p23.agent.ToolPermission
 import com.fot.core.p23.common.Hashing
@@ -15,7 +20,7 @@ import java.io.File
 import java.util.Random
 import kotlinx.serialization.Serializable
 
-@Serializable enum class ArtifactKind(val label: String) { FORMULA("Formula"), WORKFLOW("Steps") }
+@Serializable enum class ArtifactKind(val label: String) { FORMULA("Formula"), WORKFLOW("Steps"), INDICATOR("Indicator") }
 @Serializable enum class ArtifactState(val label: String) { READY("Ready"), RETIRED("Retired") }
 
 /** One tool call of a workflow. It names no market, no costs and no permission; FOT adds them when it runs. */
@@ -25,7 +30,7 @@ import kotlinx.serialization.Serializable
 
 /**
  * Something that Master AI or the owner made from parts that FOT already has: a formula of the typed formula
- * language, or a list of calls of existing tools. It holds no code. A version never changes; a new content under the
+ * language, an indicator of several such formulas, or a list of calls of existing tools. It holds no code. A version never changes; a new content under the
  * same name is a new version.
  */
 @Serializable data class Artifact(
@@ -37,7 +42,7 @@ import kotlinx.serialization.Serializable
     val steps: List<ArtifactStep> = emptyList(),
     /** Market fields and tools that it cannot work without. */
     val needs: List<String> = emptyList(),
-    /** "owner" or the name of the AI model. */
+    /** "owner", the name of the AI model or "research mission". */
     val madeBy: String,
     /** The task it came from, or empty. */
     val taskId: String = "",
@@ -87,19 +92,46 @@ class ArtifactFactory(file: File?, private val tools: () -> List<ToolDescriptor>
     /** [id] is "name@version", or a name for its newest version that is not retired. */
     @Synchronized fun find(id: String): Artifact? = if ('@' in id) items.firstOrNull { it.id == id } else items.filter { it.name == id && it.state == ArtifactState.READY }.maxByOrNull { it.version }
 
-    fun formula(id: String): FactorExpression? = if (!id.startsWith(PREFIX)) null else find(id)?.takeIf { it.kind == ArtifactKind.FORMULA }?.let { FactorExpression.parse(it.formula) }
+    /** One formula to calculate or to study: a stored one, or a line of a stored indicator such as my.band.upper. */
+    fun formula(id: String): FactorExpression? {
+        if (!id.startsWith(PREFIX)) return null
+        find(id)?.let { a -> return if (a.kind == ArtifactKind.FORMULA) FactorExpression.parse(a.formula) else null }
+        return find(id.substringBeforeLast('.'))?.takeIf { it.kind == ArtifactKind.INDICATOR }?.let { a -> FormulaIndicator.lines(a.formula).firstOrNull { it.name == id.substringAfterLast('.') }?.expression }
+    }
+
+    /** Formulas that may use the names of what is stored here. */
+    val names = NamedFormulas(::formula)
+
+    /** What a chart draws for a stored formula or indicator. */
+    fun drawing(id: String): String? = if (!id.startsWith(PREFIX)) null else find(id)?.takeIf { it.kind != ArtifactKind.WORKFLOW }?.formula
 
     fun workflows(): List<Artifact> = all().filter { it.kind == ArtifactKind.WORKFLOW && it.state == ArtifactState.READY }
 
+    /** The name that a calculation has already, in the library or here, or null. Scale, offset, sign and another way to write it make no other calculation. */
+    fun nameOf(expression: FactorExpression): String? {
+        val known = FactorLibrary.all().map { it.id to it.expression } + all().filter { it.kind == ArtifactKind.FORMULA }.map { it.id to FactorExpression.parse(it.formula) }
+        return (known.firstOrNull { it.second.signalFingerprint == expression.signalFingerprint } ?: FormulaValues.find(expression, known) { it.second })?.first
+    }
+
+    /** [text] is one formula, or two to four named ones that make an indicator. */
     fun saveFormula(name: String, text: String, purpose: String, madeBy: String, taskId: String = ""): ArtifactResult {
-        val expression = try { FactorExpression.parse(text) } catch (e: IllegalArgumentException) { return ArtifactResult.Refused("The formula cannot be read: ${e.message}") }
+        val lines = try { FormulaIndicator.lines(names.written(text)) } catch (e: IllegalArgumentException) { return ArtifactResult.Refused("The formula cannot be read: ${e.message}") }
+        if (lines.size > 1) return saveIndicator(name, lines, purpose, madeBy, taskId)
+        val expression = lines.single().expression
         fault(ArtifactKind.FORMULA, expression.text, emptyList())?.let { return ArtifactResult.Refused(it) }
         // One calculation has one name. A copy under another name would look like a second, independent idea.
-        val same = FactorLibrary.all().firstOrNull { it.expression.signalFingerprint == expression.signalFingerprint }?.id
-            ?: all().firstOrNull { it.kind == ArtifactKind.FORMULA && it.name != named(name) && FactorExpression.parse(it.formula).signalFingerprint == expression.signalFingerprint }?.id
-        if (same != null) return ArtifactResult.Refused("This calculation exists already as $same.")
+        nameOf(expression)?.takeIf { it.substringBefore('@') != named(name) }?.let { return ArtifactResult.Refused("This calculation exists already as $it.") }
         return add(name, ArtifactKind.FORMULA, purpose, expression.text, emptyList(), expression.fields.map { it.text }, madeBy, taskId,
             listOf("reads only the bar it is calculated for and earlier ones", "reaches back ${expression.lookback} bars", "changes from bar to bar"))
+    }
+
+    private fun saveIndicator(name: String, lines: List<FormulaIndicator.Line>, purpose: String, madeBy: String, taskId: String): ArtifactResult {
+        val text = lines.joinToString("; ") { "${it.name} = ${it.expression.text}" }
+        fault(ArtifactKind.INDICATOR, text, emptyList())?.let { return ArtifactResult.Refused(it) }
+        val parts = lines.map { it.expression.fingerprint }.toSet()
+        all().firstOrNull { a -> a.kind == ArtifactKind.INDICATOR && a.name != named(name) && FormulaIndicator.lines(a.formula).map { it.expression.fingerprint }.toSet() == parts }?.let { return ArtifactResult.Refused("This calculation exists already as ${it.id}.") }
+        return add(name, ArtifactKind.INDICATOR, purpose, text, emptyList(), lines.flatMap { it.expression.fields }.distinct().map { it.text }, madeBy, taskId,
+            listOf("every line reads only the bar it is calculated for and earlier ones", "reaches back ${lines.maxOf { it.expression.lookback }} bars", if (FormulaIndicator.of(text).metadata.pane == IndicatorPane.OVERLAY) "stands on the prices" else "stands in its own pane"))
     }
 
     fun saveWorkflow(name: String, steps: List<ArtifactStep>, purpose: String, madeBy: String, taskId: String = ""): ArtifactResult {
@@ -144,6 +176,15 @@ class ArtifactFactory(file: File?, private val tools: () -> List<ToolDescriptor>
                 else -> behaviour(x)
             }
         }
+        ArtifactKind.INDICATOR -> {
+            val lines = try { FormulaIndicator.of(formula).lines } catch (e: IllegalArgumentException) { emptyList() }
+            when {
+                steps.isNotEmpty() -> "An indicator has no steps."
+                lines.size < 2 -> "The indicator cannot be read."
+                lines.any { it.expression.lookback > TimingStudy.MAX_LOOKBACK } -> "A line reaches back more than ${TimingStudy.MAX_LOOKBACK} bars."
+                else -> lines.firstNotNullOfOrNull { l -> behaviour(l.expression)?.let { "${l.name}: $it" } }
+            }
+        }
         ArtifactKind.WORKFLOW -> {
             val byName = tools().associateBy { it.name }
             when {
@@ -159,12 +200,12 @@ class ArtifactFactory(file: File?, private val tools: () -> List<ToolDescriptor>
         if (tool == null || tool.requiredPermission in FORBIDDEN) return "${s.tool} cannot be a step."
         val fields = tool.inputFields.associateBy { it.name }
         for ((name, value) in s.args) {
-            val f = fields[name]?.takeIf { name !in GIVEN } ?: return "${s.tool}: '$name' cannot be set in a step."
+            val f = fields[name]?.takeIf { name !in AgentToolCatalog.FILLED } ?: return "${s.tool}: '$name' cannot be set in a step."
             if (value.length > f.maxLength || value.any { it.isISOControl() }) return "${s.tool}: '$name' is too long or has control characters."
             if (f.allowedValues.isNotEmpty() && value !in f.allowedValues) return "${s.tool}: '$name' has a value that is not allowed."
             if (f.minNumber != null || f.maxNumber != null) value.toDoubleOrNull()?.takeIf { it.isFinite() && it >= (f.minNumber ?: it) && it <= (f.maxNumber ?: it) } ?: return "${s.tool}: '$name' is out of range."
         }
-        return tool.inputFields.firstOrNull { it.required && it.name !in GIVEN && it.name !in s.args }?.let { "${s.tool} needs '${it.name}'." }
+        return tool.inputFields.firstOrNull { it.required && it.name !in AgentToolCatalog.FILLED && it.name !in s.args }?.let { "${s.tool} needs '${it.name}'." }
     }
 
     /** Calculates the formula on invented bars, once whole and once cut off: later bars must not change a value. */
@@ -189,20 +230,19 @@ class ArtifactFactory(file: File?, private val tools: () -> List<ToolDescriptor>
         const val MAX_READY = 200
         private const val MAX_ITEMS = 1_000
         private val NAME = Regex("my\\.[a-z0-9_]{3,40}")
-        /** FOT sets these when a step runs. */
-        private val GIVEN = setOf("symbol", "timeframe", "slippagePct", "commissionPct")
         /** A stored list of steps can never ask for an order, change the chart or store something new. */
         private val FORBIDDEN = setOf(ToolPermission.PAPER_REQUEST, ToolPermission.PAPER_READ, ToolPermission.LEARNING_READ, ToolPermission.VECTORBT_RESEARCH, ToolPermission.TEMPLATE_PROPOSE, ToolPermission.CHART_PROPOSE, ToolPermission.ARTIFACT_WRITE)
         private const val CUT = 300
         private val TEST_BARS: List<Candle> by lazy {
             val r = Random(20_261_223L)
+            val futures = MadeFutures(7L)
             var p = 100.0
             List(400) { i ->
                 val open = p
                 p *= Math.exp(0.01 * r.nextGaussian())
                 val volume = 100.0 + r.nextInt(100)
                 Candle(1_600_000_000_000L / 3_600_000 * 3_600_000 + i * 3_600_000L, open, maxOf(open, p) * (1 + 0.004 * r.nextDouble()), minOf(open, p) * (1 - 0.004 * r.nextDouble()), p, volume,
-                    tradedValue = volume * (open + p) / 2, boughtVolume = volume * (0.3 + 0.4 * r.nextDouble()))
+                    tradedValue = volume * (open + p) / 2, boughtVolume = volume * (0.3 + 0.4 * r.nextDouble()), futures = futures.next())
             }
         }
     }

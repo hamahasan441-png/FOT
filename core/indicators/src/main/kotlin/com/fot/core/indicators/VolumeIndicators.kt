@@ -244,27 +244,10 @@ internal object VolumeProfileIndicator : ParamIndicator() {
         dataRequirements = setOf(DataRequirement.OHLC, DataRequirement.VOLUME),
         volumeSemanticsNote = VOLUME_SEMANTICS_NOTE + ". " + VolumeProfileCalculator.APPROXIMATION_NOTE,
     )
+    /** A fixed range that starts at the first bar and ends at the current one. */
     override fun calculate(input: IndicatorInput): IndicatorResult {
         val params = metadata.sanitizedParams(input.params)
-        val bins = params.getValue("bins").toInt()
-        val pct = params.getValue("valueAreaPercent")
-        val candles = input.candles
-        val n = candles.size
-        val poc = Num.arr(n)
-        val vah = Num.arr(n)
-        val valArr = Num.arr(n)
-        for (i in 0 until n) {
-            val p = VolumeProfileCalculator.compute(candles, 0, i, bins, pct, anchorIndex = 0)
-            poc[i] = p.pointOfControl ?: Double.NaN
-            vah[i] = p.valueAreaHigh ?: Double.NaN
-            valArr[i] = p.valueAreaLow ?: Double.NaN
-        }
-        val full = if (n > 0) VolumeProfileCalculator.compute(candles, 0, n - 1, bins, pct, anchorIndex = 0) else null
-        return rawResult(
-            metadata, params, n,
-            listOf("poc" to poc, "vah" to vah, "val" to valArr),
-            profile = full,
-        )
+        return FixedRangeVolumeProfileIndicator.calculate(input.copy(params = params)).copy(indicatorId = metadata.id, name = metadata.name, params = params)
     }
 }
 

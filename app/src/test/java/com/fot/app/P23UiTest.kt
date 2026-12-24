@@ -34,6 +34,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertTextContains
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -158,6 +159,38 @@ class P23UiTest {
         assertEquals("BTCUSDT", saved.instrument)
         assertFalse(saved.isSynthetic)
         rule.onNodeWithTag("archive_unfinished").assertDoesNotExist()
+    }
+
+    /** What a holder of a perpetual pays comes without being asked for. The positions are a choice, and only for a perpetual. */
+    @Test
+    fun aPerpetualIsDownloadedWithItsFundingAndOnRequestWithItsPositions() {
+        val asked = java.util.Collections.synchronizedList(ArrayList<String>())
+        val transport = DownloadTransport { r -> asked += r.url; FetchResponse(404, null, null, null, ByteArray(0).inputStream()) }
+        val c = AutonomousController(filesDir = temp.newFolder(), terminal = TerminalController(filesDir = temp.newFolder(), persist = false), archiveTransport = { transport })
+        c.selectDestination(QuantDestination.RESEARCH_DATA)
+        rule.setContent { QuantOsScreen(controller = c) }
+        rule.waitForIdle()
+        fun click(tag: String) { rule.onNodeWithTag(tag).performSemanticsAction(SemanticsActions.OnClick); rule.waitForIdle() }
+        rule.onNodeWithTag("archive_funding").assertDoesNotExist()
+        rule.onNodeWithTag("archive_positions").assertDoesNotExist()
+        click("archive_market_USDM_PERPETUAL")
+        rule.onNodeWithTag("archive_funding").performScrollTo().assertTextContains("charge it for every open position", substring = true)
+        click("archive_positions")
+        rule.onNodeWithTag("archive_from").performScrollTo().performTextInput("2024-02")
+        rule.onNodeWithTag("archive_to").performScrollTo().performTextInput("2024-02")
+        click("archive_terms")
+        fun start(): com.fot.core.p23.marketdata.fetch.BinanceArchiveRequest {
+            asked.clear()
+            click("archive_start")
+            rule.waitUntil(timeoutMillis = 20_000) { ShadowLooper.idleMainLooper(); c.archiveProgress == null && c.lastArchiveOutcome != null }
+            return c.unfinishedArchive!!
+        }
+        assertTrue(start().positions)
+        assertTrue("$asked", asked.isNotEmpty() && asked.all { it.startsWith("https://data.binance.vision/data/futures/um/monthly/klines/BTCUSDT/") })
+        // The choice does not follow to a market that has no such values.
+        click("archive_market_SPOT")
+        rule.onNodeWithTag("archive_positions").assertDoesNotExist()
+        assertFalse(start().positions)
     }
 
     @Test

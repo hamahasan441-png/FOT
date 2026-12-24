@@ -11,6 +11,7 @@ import com.fot.core.p23.qx.QxAnalysisRequest
 import com.fot.core.p23.qx.QxSnapshotStudy
 import com.fot.core.p23.qx.QxSource
 import com.fot.core.p23.qx.QxSourceKind
+import com.fot.core.p23.qx.mission.ResearchGoal
 import com.fot.core.p23.risk.HoldingRisk
 import com.fot.core.p23.risk.PortfolioAnswer
 import com.fot.core.p23.risk.PortfolioReading
@@ -53,6 +54,13 @@ class ChatAnswersTest {
         assertTrue(a.text, resistance == null || resistance > price)
         val line = a.evidence.first { it.ref == "B03" }.text
         listOfNotNull(support, resistance).forEach { v -> assertTrue(line, ChatPrompt.numbers(line).any { it.toDouble() == v }) }
+    }
+
+    @Test fun aResearchSaysBeforeItStartsThatItWillChangeTheChart() {
+        fun asked(text: String, language: ChatLanguage) = ChatAnswers(language).researchQuestion(ResearchGoal.parse(text, listOf("XAUUSD"))).text
+        assertTrue(asked("Gold M5: identify unknown patterns and show the evidence on my chart", ChatLanguage.ENGLISH).contains("topics: patterns · at the end: the evidence on your chart"))
+        assertTrue(asked("Gold M5: identify unknown patterns and show the evidence on my chart", ChatLanguage.KURDISH).contains("لە کۆتاییدا: بەڵگەکان لەسەر چارتەکەت"))
+        assertFalse(asked("Gold M5: identify unknown patterns", ChatLanguage.ENGLISH).contains("chart"))
     }
 
     @Test fun aDecisionQuestionGetsNoTradeAdviceAndCandlesShowNoOrderFlow() {

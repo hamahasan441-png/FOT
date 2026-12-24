@@ -82,6 +82,17 @@ The 20 D13 decisions from Phase 1 (`fot-p1/registers/decision_register.json`) re
   - Behaviour, layout and accessibility stay covered by the Robolectric UI tests (semantics, test tags, measured chrome).
   - The documentation images under `fot-p2*/visual`, `fot-v3`/`fot-v4` `visual/` that the phase scans check are kept; they are not tests.
 
+### V5-DEC-09 — Unique animations and a premium fantasy look
+
+- **Status:** **DECIDED** — 2026-12-23. Owner instruction (Sorani Kurdish), in English: unique animations for the actions and movements; the steps that the AI does on the chart shown with extraordinary, stunning animations; the tools, indicators and drawing tools in an amazing, fantasy style; a premium and fantasy design for everything.
+- **Effect:**
+  - `06 §8` no longer forbids looping movement in general. A light may loop only while something real happens (Master AI works, data loads, a live feed runs) and stops with it. `06 §11` describes the look.
+  - The Obsidian look gets glass, gold and light through one token group, `FotFxTokens`. High contrast and the legacy looks stay flat, without any glow or gradient.
+- **What does not change, because the numbers of the app must stay honest:**
+  - No price, bar, volume or indicator value moves between two states. A drawing or an indicator is only revealed, and it ends in exactly the lines that the chart draws without movement.
+  - The chart shows a step of Master AI only when that step ran. A step has its text beside its light, and a failed step looks and reads different from a finished one.
+  - Text keeps at least the contrast of `06 §1`, and Reduce Motion shows the end of every movement at once.
+
 ## 2. Phase 1 D13 decisions touched by V5 (all remain UNDECIDED)
 
 | D13 | Title | V5 packages that touch it | How the package stays neutral |

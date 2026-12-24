@@ -21,8 +21,6 @@ import com.fot.core.p23.v3.ResearchVerdict
 import com.fot.core.p23.v3.SensitivityPoint
 import com.fot.core.p23.v3.MonteCarloResult
 import com.fot.core.strategy.model.OwnerApproval
-import kotlinx.serialization.encodeToString
-import kotlinx.serialization.json.Json
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -661,14 +659,6 @@ object BoundedStrategyOptimizer {
             nowMs = nowMs,
         )
     }
-}
-
-object V4StrategyEvolutionProposalFactory {
-    private val json = Json { encodeDefaults = true; prettyPrint = false }
-    fun parameterHash(parameters: Map<String, String>): String = Hashing.sha256(parameters.toSortedMap().entries.joinToString("|") { "${it.key}=${it.value}" })
-    fun logicHash(record: StrategyVersionRecord): String = Hashing.sha256(json.encodeToString(record.definition.copy(parameters = emptyList(), name = "", version = "", description = "")))
-    fun proposalSummary(record: StrategyVersionRecord, propositionNote: String): String =
-        "${record.strategyId}@${record.strategyVersion} parent=${record.parentVersionId ?: "none"} parameterHash=${record.parameterHash.take(12)} logicHash=${record.logicHash.take(12)} state=${record.state} lifecycle=${StrategyLifecycleMapping.fromNative(record)} immutable=${record.immutableDefinition}. $propositionNote"
 }
 
 /**

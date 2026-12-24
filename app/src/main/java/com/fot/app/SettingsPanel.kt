@@ -29,6 +29,9 @@ import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import com.fot.core.designsystem.components.FotIconButton
 import com.fot.core.designsystem.components.FotText
+import com.fot.core.designsystem.fx.fotBar
+import com.fot.core.designsystem.fx.fotCanvas
+import com.fot.core.designsystem.fx.fotMetal
 import com.fot.core.designsystem.theme.FotTheme
 import com.fot.core.designsystem.theme.currentFotWindowClass
 
@@ -49,13 +52,13 @@ internal fun SettingsPanel(onClose: () -> Unit, content: @Composable ColumnScope
         )
         Column(
             Modifier.align(Alignment.CenterEnd).fillMaxHeight().fillMaxWidth(if (compact) 1f else WIDE_FRACTION)
-                .background(t.colors.canvas)
+                .fotCanvas()
                 // Taps on the panel must not reach the screen below. A clickable would merge the panel into one node for a screen reader.
                 .pointerInput(Unit) { detectTapGestures {} }
                 .systemBarsPadding().semantics { paneTitle = "Settings" }.testTag("settings_panel"),
         ) {
-            Row(Modifier.fillMaxWidth().background(t.colors.surface).padding(horizontal = t.space.space4), verticalAlignment = Alignment.CenterVertically) {
-                FotText("Settings", style = t.type.title, modifier = Modifier.weight(1f))
+            Row(Modifier.fillMaxWidth().fotBar(lineAtBottom = true).padding(horizontal = t.space.space4), verticalAlignment = Alignment.CenterVertically) {
+                FotText("Settings", style = t.type.title.fotMetal(), modifier = Modifier.weight(1f))
                 FotIconButton(Icons.Filled.Close, "Close settings", onClose, tint = t.colors.textSecondary, testTag = "settings_close")
             }
             Column(

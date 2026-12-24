@@ -62,16 +62,22 @@ class ChartEngineTest {
 
     @Test
     fun viewportPanZoomClampAndReplayAreBounded() {
-        val v0 = ChartInteraction.initialViewport(total = 100, visibleBars = 30, rightOffsetBars = 4)
-        assertEquals(ChartViewport(66, 30), v0)
-        assertEquals(ChartViewport(59, 30), ChartInteraction.pan(v0, 100, -7))
-        assertEquals(ChartViewport(70, 30), ChartInteraction.pan(v0, 100, 99))
-        assertEquals(ChartViewport(0, 30), ChartInteraction.pan(v0, 100, -999))
+        // Thirty places: the 26 newest bars, then four empty ones. No bar is hidden behind them.
+        val v0 = ChartInteraction.initialViewport(total = 100, visibleBars = 30, ahead = 4)
+        assertEquals(ChartViewport(74, 26, space = 4), v0)
+        assertEquals(ChartViewport(67, 30), ChartInteraction.pan(v0, 100, -7, ahead = 4))
+        assertEquals(ChartViewport(72, 28, space = 2), ChartInteraction.pan(v0, 100, -2, ahead = 4))
+        assertEquals(v0, ChartInteraction.pan(v0, 100, 99, ahead = 4))
+        assertEquals(ChartViewport(0, 30), ChartInteraction.pan(v0, 100, -999, ahead = 4))
+        assertEquals("without empty places the last bar ends the view", ChartViewport(70, 30), ChartInteraction.initialViewport(total = 100, visibleBars = 30))
 
         val zoomedOut = ChartInteraction.zoom(v0, 100, 2.0)
-        assertEquals(60, zoomedOut.visibleCount)
+        assertEquals(60, zoomedOut.places)
+        assertEquals("the last bar stays in view", 100, zoomedOut.firstVisibleIndex + zoomedOut.visibleCount)
         val zoomedIn = ChartInteraction.zoom(v0, 100, 0.25)
-        assertEquals(ChartInteraction.MIN_VISIBLE_BARS, zoomedIn.visibleCount)
+        assertEquals(ChartInteraction.MIN_VISIBLE_BARS, zoomedIn.places)
+        assertEquals(100, zoomedIn.firstVisibleIndex + zoomedIn.visibleCount)
+        assertEquals("the middle stays in the middle of the past", ChartViewport(35, 30), ChartInteraction.zoom(ChartViewport(20, 60), 100, 0.5))
         val capped = ChartInteraction.zoom(ChartViewport(0, 100), 1000, 100.0)
         assertEquals(ChartInteraction.MAX_VISIBLE_BARS, capped.visibleCount)
         // Anchor candle stays inside the viewport after zoom.
@@ -93,6 +99,78 @@ class ChartEngineTest {
         assertEquals(28, ChartInteraction.stepReplay(30, 27, 1))
         assertEquals(19, ChartInteraction.stepReplay(30, null, -10)) // from head 29 back 10 bars
         assertEquals(0, ChartInteraction.stepReplay(30, 2, -10))
+    }
+
+    @Test
+    fun aDrawingAfterTheLastBarHasRoomAndPrices() {
+        val series = candles(100)
+        val step = series[1].openTimeEpochMs - series[0].openTimeEpochMs
+        val last = series.last()
+        val plot = ChartPlot(0f, 0f, 1_000f, 300f)
+        // A drawing reaches 60 bars ahead: the bars get narrower and stay in view.
+        val view = ChartInteraction.initialViewport(100, visibleBars = 90, ahead = 60)
+        assertEquals(ChartViewport(55, 45, space = 60), view)
+        val target = last.close * 1.01
+        val geometry = ChartGeometry.build(series, view, plot, ahead = listOf(target))!!
+        val mapper = ChartTimePriceMapper(geometry, step)
+        val x = mapper.xForAnchor(last.openTimeEpochMs + 60 * step)
+        val y = mapper.yForPrice(target)
+        assertTrue("$x $y", x < plot.right && y > plot.top && y < plot.bottom)
+        assertEquals("a tap after the last bar gives the time of the next one", last.openTimeEpochMs + 3 * step, mapper.barTimeForX(mapper.xForTime(last.openTimeEpochMs + 3 * step) + 2f))
+        assertNull("no bar is there", geometry.absoluteIndexAtX(x))
+        assertEquals(99, geometry.absoluteIndexAtX(mapper.xForTime(last.openTimeEpochMs)))
+        // A price far away does not press the bars into a line.
+        val bars = ChartGeometry.build(series, view, plot)!!
+        val far = ChartGeometry.build(series, view, plot, ahead = listOf(last.close * 100))!!
+        assertTrue((bars.priceHigh - bars.priceLow) / (far.priceHigh - far.priceLow) > 0.2)
+        // In the past nothing of it counts.
+        val past = ChartGeometry.build(series, ChartViewport(0, 45), plot, ahead = listOf(target))!!
+        assertEquals(ChartGeometry.build(series, ChartViewport(0, 45), plot)!!.priceHigh, past.priceHigh, 0.0)
+    }
+
+    @Test
+    fun theViewOfTheOwnerStaysWhenTheSeriesGrows() {
+        val view = ChartInteraction.zoom(ChartInteraction.initialViewport(500, 90, ahead = 4), 500, 0.5)
+        assertEquals(45, view.places)
+        assertEquals("one bar more, the same zoom", view.copy(firstVisibleIndex = view.firstVisibleIndex + 1), ChartInteraction.keepEnd(view, 501, 4, 4))
+        val withDrawing = ChartInteraction.keepEnd(view, 500, 4, 34)
+        assertEquals(34, withDrawing.space)
+        assertEquals(500, withDrawing.firstVisibleIndex + withDrawing.visibleCount)
+        assertTrue(withDrawing.visibleCount >= view.places / 2)
+        assertEquals("a shorter drawing gives its places to the bars", withDrawing.places, ChartInteraction.keepEnd(withDrawing, 500, 34, 4).places)
+        val short = ChartInteraction.initialViewport(5, 90, ahead = 4)
+        assertEquals(ChartViewport(0, 5, space = 4), short)
+        assertEquals(ChartViewport(0, 0), ChartInteraction.keepEnd(short, 0, 4, 4))
+        // The view may go on until one bar is left, and it comes back.
+        val end = ChartInteraction.pan(ChartInteraction.initialViewport(500, 20, ahead = 100), 500, 1_000, ahead = 100)
+        assertTrue(end.visibleCount >= 1 && end.firstVisibleIndex + end.visibleCount == 500)
+    }
+
+    @Test
+    fun aLineKeepsItsSlopeOutsideTheView() {
+        val bar = 3_600_000L
+        // Two days without bars between the 30th and the 31st bar, and prices that rise by one with every bar.
+        val series = List(100) { i -> Candle(1_600_000_000_000L + i * bar + if (i < 30) 0L else 48 * bar, 100.0 + i, 101.0 + i, 99.0 + i, 100.0 + i, 1.0) }
+        val plot = ChartPlot(0f, 0f, 400f, 200f)
+        val geometry = ChartGeometry.build(series, ChartViewport(60, 20), plot)!!
+        val mapper = ChartTimePriceMapper(geometry, bar)
+        // From the 6th bar to the last one: both ends are far outside, in time and in price.
+        val from = mapper.xForAnchor(series[5].openTimeEpochMs) to mapper.yForPrice(105.0)
+        val to = mapper.xForAnchor(series[99].openTimeEpochMs) to mapper.yForPrice(199.0)
+        assertTrue(from.second > plot.bottom && to.second < plot.top)
+        val part = plot.clip(from.first, from.second, to.first, to.second)!!
+        for (i in 60..79) {
+            val x = mapper.xForAnchor(series[i].openTimeEpochMs)
+            val share = (x - part[0]) / (part[2] - part[0])
+            assertEquals("the line meets the close of bar $i", mapper.yForPrice(100.0 + i), part[1] + share * (part[3] - part[1]), 0.5f)
+        }
+        assertFalse("a price above the view is not on its edge", geometry.showsPrices(190.0, 199.0))
+        assertTrue(geometry.showsPrices(90.0, 300.0))
+        // A line beside the plot has no part in it, and one inside stays whole.
+        assertNull(plot.clip(-50f, -10f, 500f, -5f))
+        assertNull(plot.clip(-50f, 100f, -5f, 100f))
+        assertEquals(listOf(10f, 20f, 30f, 40f), plot.clip(10f, 20f, 30f, 40f)!!.toList())
+        assertEquals(listOf(0f, 100f, 400f, 100f), plot.clip(-1e6f, 100f, 1e6f, 100f)!!.toList())
     }
 
     @Test
