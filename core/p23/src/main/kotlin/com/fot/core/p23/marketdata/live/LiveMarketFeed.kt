@@ -1,6 +1,7 @@
 package com.fot.core.p23.marketdata.live
 
 import com.fot.core.common.FotClock
+import com.fot.core.marketdata.GapDetector
 import com.fot.core.marketdata.HistoryRequest
 import com.fot.core.marketdata.InMemoryTimeSeriesRepository
 import com.fot.core.marketdata.MarketDataPipeline
@@ -32,6 +33,9 @@ data class LiveSeriesState(
     val lastPrice: Double?,
     /** Why the newest request failed, or null. */
     val problem: String?,
+    /** The newest offer, when the source has one. Only the display uses it. */
+    val bid: Double? = null,
+    val ask: Double? = null,
 )
 
 /**
@@ -48,7 +52,7 @@ data class LiveSeriesState(
  * Not thread-safe: [LiveFeedRunner] calls it from one thread. It never sleeps.
  */
 class LiveMarketFeed(
-    private val provider: BinanceSpotProvider,
+    private val provider: LiveBarSource,
     private val localNowMs: () -> Long = { System.currentTimeMillis() },
     private val limiter: FeedRateLimiter = FeedRateLimiter(maxRequests = 5, windowMs = 1_000L),
     private val historyBars: Int = 500,
@@ -115,8 +119,9 @@ class LiveMarketFeed(
         private val barMs = id.timeframe.minutes * 60_000L
         private val key = SeriesKey(provider.identity.feedId, id.instrument.id, id.timeframe)
         private val repository = InMemoryTimeSeriesRepository(maxBars)
-        private val pipeline = MarketDataPipeline(provider, repository, clock = FotClock { provider.exchangeNowMs() })
+        private val pipeline = MarketDataPipeline(provider, repository, clock = FotClock { provider.exchangeNowMs() }, gapDetector = GapDetector { provider.closedAt(id.instrument, it) })
         private var lastPrice: Double? = null
+        private var offer: Pair<Double?, Double?> = null to null
         private var late = 0
         var nextAtMs = Long.MIN_VALUE
         var problem: String? = null
@@ -125,13 +130,13 @@ class LiveMarketFeed(
         fun refresh(): LiveSeriesState {
             val now = provider.exchangeNowMs()
             var last = repository.latest(key)?.openTimeEpochMs
-            if (last != null && now - (last + barMs) >= BinanceSpotProvider.MAX_LIMIT * barMs) {
+            if (last != null && now - (last + barMs) >= LiveSources.MAX_LIMIT * barMs) {
                 repository.clear(key)
                 last = null
             }
             val request = HistoryRequest(
                 id.instrument, id.timeframe,
-                limit = if (last == null) historyBars else BinanceSpotProvider.MAX_LIMIT,
+                limit = if (last == null) historyBars else LiveSources.MAX_LIMIT,
                 sinceEpochMs = last?.plus(barMs),
             )
             return when (val got = provider.bars(request)) {
@@ -142,6 +147,7 @@ class LiveMarketFeed(
                     pipeline.connectionManager.onData(received)
                     val update = pipeline.ingestHistory(id.instrument.id, id.timeframe, got.value.closed, received)
                     lastPrice = got.value.open?.close ?: update.snapshot.lastOrNull()?.close
+                    offer = got.value.bid to got.value.ask
                     problem = null
                     schedule(received)
                     state(update)
@@ -157,7 +163,7 @@ class LiveMarketFeed(
                 // The exchange has not written the bar yet. A pair without trades can stay like this.
                 missing && late <= LATE_TRIES -> LATE_RETRY_MS
                 missing -> HEARTBEAT_MS
-                else -> minOf(runningOpen + barMs + BinanceSpotProvider.SETTLE_MS + AFTER_BAR_MS - exchangeNow, HEARTBEAT_MS)
+                else -> minOf(runningOpen + barMs + BinanceSpotProvider.SETTLE_MS + AFTER_BAR_MS - exchangeNow, provider.everyMs)
             }
             nextAtMs = localNowMs() + wait
         }
@@ -175,11 +181,13 @@ class LiveMarketFeed(
                 if (failure.code == BinanceSpotProvider.NOT_OFFERED) halt = failure
             }
             problem = failure.message
+            offer = null to null
             return stored()
         }
 
         fun disconnect(): LiveSeriesState {
             pipeline.connectionManager.disconnect()
+            offer = null to null
             nextAtMs = Long.MIN_VALUE
             problem = null
             return stored()
@@ -202,7 +210,7 @@ class LiveMarketFeed(
         )
 
         private fun state(update: PipelineUpdate) =
-            LiveSeriesState(id, SeriesSnapshot.of(update, update.connectionState.label), lastPrice, problem)
+            LiveSeriesState(id, SeriesSnapshot.of(update, update.connectionState.label), lastPrice, problem, offer.first, offer.second)
     }
 
     companion object {
@@ -275,8 +283,17 @@ data class LiveFeedSettings(
     val termsAccepted: Boolean = false,
     val enabled: Boolean = false,
     val instruments: List<Instrument> = emptyList(),
+    /** The owner switched the JForex bridge on. It has its own switch, because it is another source with other terms. */
+    val bridge: Boolean = false,
+    /** What the bridge shows at its start. It opens prices on this phone only and is no login of the bank. */
+    val pairingCode: String? = null,
 ) {
+    /** The switch of the exchange. */
     val active: Boolean get() = termsAccepted && enabled
+    val bridgeActive: Boolean get() = bridge && pairingCode != null
+    val anyActive: Boolean get() = active || bridgeActive
+
+    fun activeFor(instrument: Instrument): Boolean = if (LiveSources.isJForex(instrument)) bridgeActive else active
 }
 
 /** `live_feed.json`. An unreadable file leaves live data off. */
@@ -285,7 +302,7 @@ class LiveFeedStore(file: File?) {
 
     fun load(): LiveFeedSettings {
         val loaded = (store?.load() as? StoreLoadResult.Loaded)?.value ?: return LiveFeedSettings()
-        return loaded.copy(instruments = loaded.instruments.filter { !it.demoOnly && BinanceSpotProvider.SYMBOL.matches(it.id.value) }.take(MAX_INSTRUMENTS))
+        return loaded.copy(instruments = loaded.instruments.filter { !it.demoOnly && (if (LiveSources.isJForex(it)) JForexBridgeSource.SYMBOL.matches(it.id.value.removePrefix(JForexBridgeSource.PREFIX)) else BinanceSpotProvider.SYMBOL.matches(it.id.value)) }.take(MAX_INSTRUMENTS))
     }
 
     fun save(settings: LiveFeedSettings): Boolean = store?.save(settings) ?: true

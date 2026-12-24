@@ -63,7 +63,7 @@ fun QuantSettingsSections(
         Category(category, category in startOpen) {
             when (category) {
                 SettingsCategory.MASTER_AI -> { MasterAiSettingsSection(controller.chat); QxDirectSettings(); GatewaySection(controller, run) }
-                SettingsCategory.MARKET_DATA -> { LiveDataSection(controller); PositionsSection(controller) }
+                SettingsCategory.MARKET_DATA -> { LiveDataSection(controller); DukascopySection(controller); PositionsSection(controller) }
                 SettingsCategory.CHART -> chart?.invoke()
                 SettingsCategory.AI_VISUAL -> AiVisualSection(controller.research, reduceMotion, onReduceMotionChange)
                 SettingsCategory.RESEARCH -> PowerSection(controller)
@@ -151,10 +151,10 @@ private fun StatusSection(controller: AutonomousController) {
     }
 }
 
-/** What each broker can do for the app, and what is missing. There is no button, because nothing can be connected yet. */
+/** What each broker can do for the app, and what is missing. */
 @Composable
 private fun BrokerSection(controller: AutonomousController) {
-    FotPanelSection(style = FotPanelStyle.CARD, title = "Brokers", subtitle = "No broker is connected. The app cannot send an order with real money.") {
+    FotPanelSection(style = FotPanelStyle.CARD, title = "Brokers", subtitle = "The app cannot send an order with real money.") {
         controller.p23Facade.brokers.forEach { b ->
             Column(Modifier.fillMaxWidth().testTag("broker_${b.id}"), verticalArrangement = Arrangement.spacedBy(FotTheme.tokens.space.space1)) {
                 FotText(b.label, style = FotTheme.tokens.type.label)

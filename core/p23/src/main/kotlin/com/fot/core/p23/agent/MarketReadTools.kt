@@ -49,7 +49,7 @@ import com.fot.core.p23.agent.factory.ArtifactState
 import com.fot.core.p23.agent.factory.NamedFormulas
 import com.fot.core.p23.common.Hashing
 import com.fot.core.p23.marketdata.catalog.DatasetVolumeSemantics
-import com.fot.core.p23.marketdata.live.BinanceSpotProvider
+import com.fot.core.p23.marketdata.live.LiveSources
 import com.fot.core.p23.marketdata.positions.PositionAnswer
 import com.fot.core.p23.quant.factor.FormulaOrigin
 import com.fot.core.p23.quant.factor.FormulaSearch
@@ -331,7 +331,7 @@ internal class MarketReadTools(
     private fun costs(input: Map<String, String>) = ExecutionCosts(
         slippagePct = input.getValue("slippagePct").toDouble(),
         commissionPct = input["commissionPct"]?.toDouble()
-            ?: if (series.feedId == BinanceSpotProvider.FEED_ID) BinanceSpotProvider.ASSUMED_FEE_PCT else 0.0,
+            ?: LiveSources.assumedFeePct(series.feedId),
     )
 
     /** Closed bars before a reserved holdout of the same dataset. */

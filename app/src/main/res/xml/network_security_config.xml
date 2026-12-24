@@ -1,9 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- FOT is TLS-only. Cleartext traffic is denied for every domain; system trust anchors only. -->
+<!-- FOT is TLS-only; system trust anchors only. The one exception never leaves the phone: the JForex bridge of the owner on the loopback address. -->
 <network-security-config>
     <base-config cleartextTrafficPermitted="false">
         <trust-anchors>
             <certificates src="system" />
         </trust-anchors>
     </base-config>
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">127.0.0.1</domain>
+    </domain-config>
 </network-security-config>

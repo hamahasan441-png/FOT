@@ -60,11 +60,14 @@ class ManifestAndConfigTest {
     }
 
     @Test
-    fun networkSecurityConfigIsTlsOnlyWithSystemTrustAnchors() {
+    fun networkSecurityConfigIsTlsOnlyExceptForThisPhoneWithSystemTrustAnchors() {
         assertTrue(networkConfig.contains("""<base-config cleartextTrafficPermitted="false">"""))
         assertTrue(networkConfig.contains("""<certificates src="system" />"""))
         assertFalse(networkConfig.contains("""src="user""""))
-        assertFalse(networkConfig.contains("cleartextTrafficPermitted=\"true\""))
+        // The JForex bridge on the same phone is the only exception, and its address never leaves the phone.
+        val open = networkConfig.split("cleartextTrafficPermitted=\"true\"").drop(1).map { it.substringBefore("</domain-config>") }
+        assertEquals(1, open.size)
+        assertEquals(listOf("127.0.0.1"), Regex("<domain[^>]*>([^<]*)</domain>").findAll(open.single()).map { it.groupValues[1] }.toList())
     }
 
     @Test

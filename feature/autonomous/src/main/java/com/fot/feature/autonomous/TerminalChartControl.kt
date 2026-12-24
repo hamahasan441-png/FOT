@@ -15,7 +15,7 @@ import com.fot.core.p23.agent.ToolExecutionScope
 import com.fot.core.p23.agent.loop.WorldFact
 import com.fot.core.p23.marketdata.catalog.ChartDataset
 import com.fot.core.p23.marketdata.catalog.ChartDatasets
-import com.fot.core.p23.marketdata.live.BinanceSpotProvider
+import com.fot.core.p23.marketdata.live.LiveSources
 
 /**
  * The chart of the owner in the hands of Master AI. It uses the same functions as a tap of the owner, on the main
@@ -30,7 +30,7 @@ internal class TerminalChartControl(private val controller: AutonomousController
     override fun markets(): List<ChartMarket> {
         val live = controller.onMain { terminal.liveSettings }
         return SyntheticFixtures.instruments.map { ChartMarket(it.id.value, it.symbol, "built-in demo prices", listed = true) } +
-            live.instruments.map { ChartMarket(it.id.value, it.displayName, if (live.active) "live from Binance Spot" else "live, but the owner switched live data off") } +
+            live.instruments.map { ChartMarket(it.id.value, it.displayName, if (live.activeFor(it)) "live from ${LiveSources.identity(it).displayName}" else "live, but the owner switched live data off") } +
             controller.datasetCatalog?.list().orEmpty().mapNotNull { m ->
                 m.resolution.timeframe?.let { ChartMarket(m.datasetId, "${m.instrument} ${it.label}, ${m.source}", "imported bars, ${day(m.timeRangeUtc.firstEventMs)} to ${day(m.timeRangeUtc.lastEventMs)}", datasetId = m.datasetId) }
             }
@@ -52,7 +52,7 @@ internal class TerminalChartControl(private val controller: AutonomousController
                     if (dataset != null) terminal.publishDataset(dataset, open = true) else if (replay == 0L) terminal.exitReplay()
                     terminal.updateActivePane(instrumentId = id, timeframeLabel = frame.label)
                     if (terminal.isLive()) {
-                        if (!terminal.liveSettings.active) error("Live data is switched off, so ${terminal.instrumentFor(terminal.state.activePane()).displayName} has no bars. Only the owner can switch it on.")
+                        if (!terminal.liveSettings.activeFor(terminal.instrumentFor(terminal.state.activePane()))) error("Live data is switched off, so ${terminal.instrumentFor(terminal.state.activePane()).displayName} has no bars. Only the owner can switch it on.")
                         controller.live.follow(terminal.liveWanted())
                     }
                 }
@@ -76,7 +76,8 @@ internal class TerminalChartControl(private val controller: AutonomousController
         val live = controller.onMain { terminal.liveSettings.instruments.firstOrNull { it.id.value == market.key } }
             ?: return controller.onMain { controller.orchestrator.buildMarketSeries(terminal.snapshotFor(terminal.state.activePane().copy(instrumentId = market.key, timeframeLabel = timeframe.label))) }
         return when (val got = controller.live.lastBars(live, timeframe, count, until)) {
-            is ProviderResult.Success -> MarketSeries(live.id.value, timeframe, got.value, BinanceSpotProvider.IDENTITY.feedId, BinanceSpotProvider.IDENTITY.displayName, isSynthetic = false, volumeSemantics = VolumeSemantics.CENTRALIZED_EXCHANGE.label)
+            is ProviderResult.Success -> MarketSeries(live.id.value, timeframe, got.value, LiveSources.identity(live).feedId, LiveSources.identity(live).displayName, isSynthetic = false,
+                volumeSemantics = (if (LiveSources.isJForex(live)) VolumeSemantics.QUOTED else VolumeSemantics.CENTRALIZED_EXCHANGE).label)
             is ProviderResult.Failure -> error(got.message)
         }
     }

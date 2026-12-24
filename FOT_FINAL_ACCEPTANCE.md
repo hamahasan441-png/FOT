@@ -15,7 +15,7 @@ sections describe the work of #47 and #48 and were brought up to date where a nu
 | 1 to 3 One app, one provider, typed tools | Implemented, integrated, tested | A run with a real model needs a key of the owner |
 | 4, 5 Restrained look, chart workspace | Implemented, integrated, tested | The time zone of the chart is always UTC. The look was not judged on a phone |
 | 6, 7 Live research with several cursors | Implemented, integrated, tested | Smoothness was not measured on a phone |
-| 8 JForex | **Blocked** | A written permission of Dukascopy, a demo account and a test on a phone. [Report](fot-qx/integration/PHASE08_BROKER_COMPATIBILITY.md) |
+| 8 JForex | **Blocked** | A written permission of Dukascopy, a demo account and a test on a phone. [Report](fot-qx/integration/PHASE08_BROKER_COMPATIBILITY.md). Live prices come through the optional [JForex bridge](services/jforex_bridge/README.md), which was not tested with an account |
 | 9 Dukascopy binary options | **Unsupported.** The study of such contracts on own data works | The bank publishes no interface for applications |
 | 10 Data | Partly | Live forex and metals, and an order book as a stream |
 | 11, 12 Discovery, formulas | Implemented, integrated, tested | |

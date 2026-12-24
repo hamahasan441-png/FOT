@@ -73,6 +73,9 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
+      - name: JForex bridge tests (no SDK, no account)
+        run: services/jforex_bridge/test/run.sh
+
       - name: Phase 2, Phase 2.1, Phase 2.2 and Phase 2.3 delivery guard scans
         run: |
           python3 tools/phase2/scan_phase2.py

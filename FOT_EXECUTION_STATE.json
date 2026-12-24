@@ -702,6 +702,30 @@
    "limitations": "No connection exists.",
    "remaining_risks": "",
    "next_action": "The owner asks Dukascopy for a written permission, or gets a FIX contract."
+  },
+  {
+   "id": "MASTER-5",
+   "phase": "OWNER REQUEST",
+   "title": "Live Dukascopy prices through a JForex bridge in Termux, and the web platform of the bank",
+   "status": "BLOCKED",
+   "depends_on": [],
+   "commits": [],
+   "files": [
+    "services/jforex_bridge",
+    "core/p23/src/main/kotlin/com/fot/core/p23/marketdata/live/JForexBridgeSource.kt",
+    "feature/autonomous/src/main/java/com/fot/feature/autonomous/DukascopySection.kt",
+    "feature/autonomous/src/main/java/com/fot/feature/autonomous/DukascopyWebActivity.kt"
+   ],
+   "upstream": [],
+   "tests": [
+    "BridgeServerTest",
+    "JForexBridgeSourceTest",
+    "DukascopyTest"
+   ],
+   "result": "Built. The app reads live candles and the offer from the bridge on the same phone. See V5-DEC-13.",
+   "limitations": "The login, live prices and Termux were not tested. The build environment has no account.",
+   "remaining_risks": "",
+   "next_action": "The owner starts the bridge with the demo account and says whether prices arrive."
   }
  ]
 }

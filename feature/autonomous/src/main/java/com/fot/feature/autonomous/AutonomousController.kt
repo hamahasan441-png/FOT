@@ -68,7 +68,7 @@ import com.fot.core.p23.qx.mission.MissionStore
 import com.fot.core.p23.qx.mission.ResearchMission
 import com.fot.core.p23.marketdata.catalog.ChartDataset
 import com.fot.core.p23.marketdata.catalog.ChartDatasets
-import com.fot.core.p23.marketdata.live.BinanceSpotProvider
+import com.fot.core.p23.marketdata.live.LiveSources
 import com.fot.core.p23.marketdata.live.LiveSeriesId
 import com.fot.core.p23.marketdata.live.LiveSeriesState
 import com.fot.core.p23.quant.AdaptiveProfileConfig
@@ -180,6 +180,7 @@ class AutonomousController(
     private val archiveTransport: () -> com.fot.core.p23.marketdata.fetch.DownloadTransport = { com.fot.core.p23.marketdata.fetch.OkHttpDownloadTransport() },
     /** Transport of the live feed; created only when the owner uses live data. */
     liveTransport: () -> com.fot.core.p23.marketdata.fetch.DownloadTransport = { com.fot.core.p23.marketdata.fetch.OkHttpDownloadTransport() },
+    bridgeTransport: () -> com.fot.core.p23.marketdata.fetch.DownloadTransport = { com.fot.core.p23.marketdata.live.LoopbackTransport() },
 ) {
     private val dir: File = File(filesDir, "p2.2").apply { if (persist) mkdirs() }
 
@@ -236,13 +237,13 @@ class AutonomousController(
         private set
 
     /** Live candles for the chart and the research roles. Off until the owner switches it on. */
-    val live: LiveFeedController = LiveFeedController(terminal, liveTransport, ::publish, ::followPaper)
+    val live: LiveFeedController = LiveFeedController(terminal, liveTransport, ::publish, ::followPaper, bridgeTransport)
 
     /** Positions of large traders. Off until the owner switches it on. */
     val positions: PositionsController = PositionsController(if (persist) File(dir, com.fot.core.p23.marketdata.positions.CftcPositions.FILE_NAME) else null, liveTransport, ::publish)
 
     /** Single trades and the order book of the live market on the chart. */
-    val trades: TradeFlowController = TradeFlowController(terminal::liveOnChart, { live.provider }, ::publish)
+    val trades: TradeFlowController = TradeFlowController({ terminal.liveOnChart()?.takeUnless { LiveSources.isJForex(it.instrument) } }, { live.provider }, ::publish)
 
     /** What the open paper positions, or the live markets, risk together. */
     val portfolio: PortfolioController = PortfolioController({ live.settings.instruments }, ::openLivePositions, ::shownPastMs, { market, days, asOf -> live.lastBars(market, Timeframe.D1, days, asOf) }, ::publish)
@@ -733,9 +734,9 @@ class AutonomousController(
 
     // ------------------------------------------------------------------ backtest lab / WFO
 
-    /** What a simulated trade on the chart costs. A live instrument pays the fee and the price step of its exchange. */
+    /** What a simulated trade on the chart costs. A live instrument pays the assumed costs of its source. */
     private fun chartCosts(): ExecutionCosts = terminal.datasetFor()?.costs
-        ?: activeLiveSeries()?.let { BinanceSpotProvider.assumedCosts(it.instrument) } ?: AutonomousOrchestrator.DEMO_COSTS
+        ?: activeLiveSeries()?.let { LiveSources.assumedCosts(it.instrument) } ?: AutonomousOrchestrator.DEMO_COSTS
 
     /** The contract behind [series]. A dataset has a price step and costs, but no amounts that an exchange accepts. */
     private fun contractFor(symbol: String, series: MarketSeries?): MarketContract? {
@@ -747,7 +748,7 @@ class AutonomousController(
                 set.costs.copy(spreadTicks = set.costs.spreadTicks * set.costs.tickSize / step, tickSize = step), "dataset:assumed-costs", "Assumed costs of this market. Not observed fills.",
             )
         }
-        return terminal.liveSettings.instruments.firstOrNull { it.symbol.equals(symbol, ignoreCase = true) }?.let(BinanceSpotProvider::contract) ?: SimulationRiskContextModel.contractFor(symbol)
+        return terminal.liveSettings.instruments.firstOrNull { it.symbol.equals(symbol, ignoreCase = true) }?.let(LiveSources::contract) ?: SimulationRiskContextModel.contractFor(symbol)
     }
 
     private fun runCosts(source: DatasetSource?): ExecutionCosts = when {
@@ -1723,7 +1724,7 @@ class AutonomousController(
         worker.execute { com.fot.core.p23.agent.knowledge.FaultyRules.withdraw(p23Facade.memoryStore, nowMs) }
     }
 
-    private fun paperBarKey(id: LiveSeriesId) = SeriesKey(BinanceSpotProvider.FEED_ID, id.instrument.id, id.timeframe)
+    private fun paperBarKey(id: LiveSeriesId) = SeriesKey(LiveSources.identity(id.instrument).feedId, id.instrument.id, id.timeframe)
 
     /** The live series of the active pane, or null when it shows demo data. */
     private fun activeLiveSeries(): LiveSeriesId? {
@@ -1753,7 +1754,7 @@ class AutonomousController(
             series = series,
             templateId = restored?.templateId ?: template.first,
             templateVersion = restored?.templateVersion ?: template.second,
-            costs = live?.let { BinanceSpotProvider.assumedCosts(it.instrument) } ?: AutonomousOrchestrator.DEMO_COSTS,
+            costs = live?.let { LiveSources.assumedCosts(it.instrument) } ?: AutonomousOrchestrator.DEMO_COSTS,
             riskPolicy = PaperRiskPolicy.migrate(restored?.riskPolicy, PaperRiskPolicy()).policy,
             // On live candles the known bars only warm the indicators up. The first bar traded is the next one.
             startIndex = restored?.startIndex ?: if (live == null) 0 else series.candles.size,
@@ -1846,7 +1847,7 @@ class AutonomousController(
         if (fresh.first().openTimeEpochMs != next) {
             fresh = when (val got = this.live.barsSince(live, next, maxOf(room, 0))) {
                 is ProviderResult.Success -> got.value
-                is ProviderResult.Failure -> return if (got.code == BinanceSpotProvider.TOO_MANY_BARS) full else "Candles are missing since the session was saved: ${got.message}"
+                is ProviderResult.Failure -> return if (got.code == LiveSources.TOO_MANY_BARS) full else "Candles are missing since the session was saved: ${got.message}"
             }
         }
         if (fresh.size > room) return full
@@ -2616,7 +2617,8 @@ class AutonomousController(
     fun commandCenter(): CommandCenterSnapshot = orchestrator.commandCenterSnapshot(activeSeries(), nowMs()).let { s ->
         val live = terminal.liveSettings
         s.copy(systemStatus = s.systemStatus + mapOf(
-            "Live market data" to if (live.active) "Finished candles of Binance Spot, ${live.instruments.size} instruments" else "Off",
+            "Live market data" to (listOfNotNull("Binance Spot".takeIf { live.active }, "Dukascopy".takeIf { live.bridgeActive }).joinToString(" and ").ifEmpty { null }
+                ?.let { "Finished candles of $it, ${live.instruments.count(live::activeFor)} instruments" } ?: "Off"),
             "AI model of Master AI" to chat.settings.model.ifEmpty { "None chosen" }.let { if (chat.settings.mayAnswerAtOnce) "$it, up to USD ${chat.settings.limitUsd}" else it },
         ))
     }
