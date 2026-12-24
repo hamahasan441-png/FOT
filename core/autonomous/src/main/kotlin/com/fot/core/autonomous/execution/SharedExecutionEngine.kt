@@ -1,5 +1,6 @@
 package com.fot.core.autonomous.execution
 
+import com.fot.core.autonomous.live.ResearchProbe
 import com.fot.core.common.format.PriceFormatter
 import com.fot.core.indicators.IndicatorInput
 import com.fot.core.indicators.IndicatorRegistry
@@ -169,6 +170,7 @@ class SharedExecutionEngine(
         var pendingExit: PendingExitOrder? = null
         var barsInMarket = 0
         var tradeCounter = 0
+        val watch = ResearchProbe.current()?.test("${strategy.name} v${strategy.version}", candles, evalStart, end, config.initialEquity)
 
         fun addEntryFill(pos: OpenPosition, index: Int, rawPrice: Double, requestedQty: Double, fraction: Double, reason: String): Double {
             val qty = requestedQty.coerceAtMost(pos.remainingUnfilled.coerceAtLeast(0.0)).coerceAtLeast(0.0)
@@ -255,6 +257,7 @@ class SharedExecutionEngine(
                     exitDetail = exitDetail,
                 ),
             )
+            trades.last().let { watch?.closed(it.id, it.entryIndex, it.exitIndex, it.direction, it.entryPrice, it.exitPrice, it.rMultiple, reason) }
         }
 
         /**
@@ -389,6 +392,7 @@ class SharedExecutionEngine(
                                 // Rejected first fill.
                             } else {
                                 annotate(AnnotationType.ENTRY, i, newPos.avgEntryPrice, "ENTRY ${newPos.direction.name}", newPos.direction, newPos.id, "Order quantity $orderQty; filled ${"%.4f".format(Locale.ROOT, filled)} at bar $i open")
+                                watch?.opened(newPos.id, i, newPos.direction, newPos.avgEntryPrice, stop, target)
                                 position = newPos
                                 pos = newPos
                                 pendingEntry = if (newPos.remainingUnfilled > orderQty * 1e-9) {
@@ -529,6 +533,7 @@ class SharedExecutionEngine(
             } ?: 0.0
             finalEquityForCurve = equity + unrealized
             equityCurve.add(finalEquityForCurve)
+            watch?.bar(i, finalEquityForCurve)
         }
 
         // 6. Force-close any remaining position at the final bar close, or keep an open snapshot.
@@ -585,6 +590,7 @@ class SharedExecutionEngine(
             if (equityCurve.isNotEmpty()) equityCurve[equityCurve.lastIndex] = equity
         }
 
+        watch?.done(ExecutionStatus.OK.name, trades.size, finalEquityForCurve)
         return SharedExecutionResult(
             status = ExecutionStatus.OK,
             errors = emptyList(),

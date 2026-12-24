@@ -1,5 +1,7 @@
 package com.fot.core.p23.agent
 
+import com.fot.core.autonomous.live.ResearchEventKind
+import com.fot.core.autonomous.live.ResearchProbe
 import com.fot.core.autonomous.event.Assumptions
 import com.fot.core.autonomous.event.Fidelity
 import com.fot.core.autonomous.event.InstrumentSpec
@@ -97,6 +99,7 @@ internal class MarketReadTools(
         )
         const val SCORE_BARS = 60
         private const val MAX_NOW = 12
+        private const val MAX_SAID = 4
 
         fun findFactors(input: Map<String, String>, stored: List<Artifact> = emptyList()): Map<String, String> {
             val words = input["query"].orEmpty().lowercase().split(' ').filter { it.isNotBlank() }
@@ -173,10 +176,14 @@ internal class MarketReadTools(
         }
     }
 
+    private fun found(text: String, timeMs: Long, price: Double) = ResearchProbe.current()?.emit(ResearchEventKind.PATTERN_DETECTED, fromMs = timeMs, toMs = timeMs, price = price, text = text)
+
     private fun structure(): Map<String, String> {
         val bars = window(2_000)
         val a = StructureAnalyzer.analyze(bars)
         fun at(index: Int) = bars[index].openTimeEpochMs + step
+        // The swings that the answer is about, at their own bars.
+        a.swings.takeLast(MAX_SAID).forEach { s -> found(if (s.isHigh) "Swing high" else "Swing low", bars[s.index].openTimeEpochMs, s.price) }
         fun swing(high: Boolean) = a.swings.lastOrNull { it.isHigh == high }?.let { "${it.price}; confirmedAtMs=${at(it.confirmedAtIndex)}" } ?: "none"
         return span(bars) + mapOf("bias" to a.bias, "confirmedSwings" to a.swings.size.toString(),
             "lastSwingHigh" to swing(true), "lastSwingLow" to swing(false),
@@ -193,6 +200,8 @@ internal class MarketReadTools(
         val found = report.observations.filter { it.category == ObservationCategory.LIQUIDITY && it.confirmationState == ConfirmationState.CONFIRMED }
         val last = bars.last().close
         val swings = StructureAnalyzer.detectSwings(bars)
+        swings.filter { it.isHigh && it.price > last }.minByOrNull { it.price }?.let { found("Nearest high above", bars[it.index].openTimeEpochMs, it.price) }
+        swings.filter { !it.isHigh && it.price < last }.maxByOrNull { it.price }?.let { found("Nearest low below", bars[it.index].openTimeEpochMs, it.price) }
         return span(bars) + mapOf(
             "highAbove" to (swings.filter { it.isHigh && it.price > last }.minOfOrNull { it.price }?.toString() ?: "none"),
             "lowBelow" to (swings.filter { !it.isHigh && it.price < last }.maxOfOrNull { it.price }?.toString() ?: "none"),

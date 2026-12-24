@@ -1,5 +1,6 @@
 package com.fot.core.p23.agent
 
+import com.fot.core.autonomous.live.ResearchProbe
 import com.fot.core.p23.common.Hashing
 import kotlinx.serialization.Serializable
 import java.io.IOException
@@ -607,11 +608,14 @@ class AgentToolRegistry(
                 return fail("CANCELLED", "Tool ${descriptor.name} was cancelled; output discarded.", elapsedMs(started), "CANCELLATION", false, attempt)
             }
             val scope = ToolExecutionScope(cancellation, descriptor.sideEffect, traceId, context.series)
+            val probe = ResearchProbe.current()
             val future: Future<Map<String, String>> = try {
                 pool.submit<Map<String, String>> {
                     executing.incrementAndGet()
                     try {
-                        ToolExecutionScope.withScope(scope) { executor.execute(call, descriptor) }
+                        ToolExecutionScope.withScope(scope) {
+                            ResearchProbe.carry(probe, minOf(descriptor.timeoutMs / 3, LiveTools.MAX_HOLD_MS), { !cancellation.isCancelled }) { LiveTools.shown(call, context.series) { executor.execute(call, descriptor) } }
+                        }
                     } finally {
                         executing.decrementAndGet()
                     }

@@ -1,5 +1,8 @@
 package com.fot.core.p23.v4.protocol
 
+import com.fot.core.autonomous.live.ResearchEventKind
+import com.fot.core.autonomous.live.ResearchProbe
+import com.fot.core.autonomous.live.ResearchRole
 import com.fot.core.autonomous.execution.BacktestLabEngine
 import com.fot.core.autonomous.execution.BacktestLabExporter
 import com.fot.core.autonomous.execution.BacktestLabReport
@@ -267,11 +270,13 @@ class ResearchProtocol(
 
     fun run(spec: ResearchProtocolSpec, budgets: ResearchLoopBudgets = ResearchLoopBudgets(), options: ProtocolRunOptions = ProtocolRunOptions()): ResearchDossier {
         val b = budgets.sanitized()
-        val started = nowMs()
+        // A test that is slowed for the eye of the owner must not lose its time budget.
+        fun clock() = nowMs() - ResearchProbe.heldMs()
+        val started = clock()
         val specHash = spec.hash()
         val runId = "r04-${specHash.take(16)}${suffix(ENGINE)}"
         val ctx = Ctx(spec, specHash, runId) {
-            options.cancellation.isCancelled || nowMs() - started > b.maxRuntimeMs
+            options.cancellation.isCancelled || clock() - started > b.maxRuntimeMs
         }
         val stored = runs.get(runId)
         val steps = ArrayList<ProtocolStepRecord>()
@@ -280,14 +285,14 @@ class ResearchProtocol(
         for ((index, def) in STEPS.withIndex()) {
             val step = index + 1
             if (options.cancellation.isCancelled) { ctx.stopReasons += "CANCELLED before step $step."; status = ProtocolRunStatus.INCOMPLETE; break }
-            if (nowMs() - started > b.maxRuntimeMs) { ctx.stopReasons += "TIME_BUDGET_REACHED before step $step (cap ${b.maxRuntimeMs} ms); resumable."; status = ProtocolRunStatus.INCOMPLETE; break }
+            if (clock() - started > b.maxRuntimeMs) { ctx.stopReasons += "TIME_BUDGET_REACHED before step $step (cap ${b.maxRuntimeMs} ms); resumable."; status = ProtocolRunStatus.INCOMPLETE; break }
             quarantineStop(ctx, step)?.let { r ->
                 val rec = ProtocolStepRecord(step, def, ProtocolStepStatus.STOPPED, emptyList(), emptyList(), r).withHash()
                 steps += rec; ctx.stopReasons += "Step $step: $r"; status = ProtocolRunStatus.ABORTED
                 runs.commit(runId, specHash, rec, status)
                 return@run dossier(ctx, steps, status)
             }
-            val result = runCatching { execute(step, ctx, b) }.getOrElse { e ->
+            val result = runCatching { shown(step, def, ctx) { execute(step, ctx, b) } }.getOrElse { e ->
                 StepResult(ProtocolStepStatus.STOPPED, emptyList(), emptyList(), "ENGINE_FAILURE: ${e::class.simpleName}: ${e.message ?: "no message"}")
             }
             if ((step == 9 && spec.maxHoldingBars != null || spec.design >= 2) && ctx.interrupted()) {
@@ -330,6 +335,35 @@ class ResearchProtocol(
         val source = ctx.spec.dataset as? DatasetSource.Catalog ?: return null
         if (step < 3 || catalog == null) return null
         return if (catalog.get(source.datasetId) == null) "DATASET_QUARANTINED: dataset ${source.datasetId} was removed or quarantined after selection." else null
+    }
+
+    /** Tells a watching chart which step runs. The repeats of a statistical check are counted and not shown one by one. */
+    private fun shown(step: Int, name: String, c: Ctx, work: () -> StepResult): StepResult {
+        if (ResearchProbe.current() == null) return work()
+        val role = when (step) { 5, 6, 7 -> ResearchRole.RISK; 8, 9, 10, 11 -> ResearchRole.VALIDATION; else -> ResearchRole.MASTER_AI }
+        fun say(kind: ResearchEventKind, text: String) {
+            val bars = c.dataset?.series?.candles
+            ResearchProbe.current()?.emit(kind, "protocol-$step", bars?.firstOrNull()?.openTimeEpochMs, bars?.lastOrNull()?.openTimeEpochMs, text = text, source = c.runId)
+        }
+        val run = { ResearchProbe.role(role) {
+            say(ResearchEventKind.STAGE_STARTED, name)
+            val result = if (step in 9..11) ResearchProbe.quietly(work) else work()
+            if (step == 5) sayFailures(c)
+            if (step == 12) say(if (c.experimentVerdict == "ACCEPTED") ResearchEventKind.CANDIDATE_VALIDATED else ResearchEventKind.CANDIDATE_REJECTED,
+                "${c.spec.strategy.name}: ${c.experimentVerdict.lowercase()}." + c.checks.filterNot(c::passed).take(2).joinToString("") { " ${it.reason.take(140)}" })
+            say(ResearchEventKind.STAGE_COMPLETED, "$name: ${result.reason}")
+            result
+        } }
+        return c.dataset?.let { ResearchProbe.market(it.series.live, run) } ?: run()
+    }
+
+    /** The worst trades with a finding, at the bars where they happened. */
+    private fun sayFailures(c: Ctx) {
+        val found = c.failure?.findings?.filter { it.tradeId != null }?.groupBy { it.tradeId } ?: return
+        c.backtest?.trades.orEmpty().filter { it.id in found && it.rMultiple < 0 }.sortedBy { it.rMultiple }.take(MAX_SHOWN_FAILURES).forEach { t ->
+            ResearchProbe.current()?.emit(ResearchEventKind.FAILURE_DETECTED, t.id, t.entryTimeMs, t.exitTimeMs, t.entryPrice, t.exitPrice,
+                found.getValue(t.id).first().title, mapOf("r" to t.rMultiple), c.failure!!.analysisId)
+        }
     }
 
     private fun execute(step: Int, c: Ctx, b: ResearchLoopBudgets): StepResult = when (step) {
@@ -873,6 +907,7 @@ class ResearchProtocol(
         )
         private val JSON = Json { encodeDefaults = true; explicitNulls = true }
         private const val RECORDED = "RECORDED"
+        private const val MAX_SHOWN_FAILURES = 5
         /** The market state in which the rule did worst. The value says how often chance alone shows such a difference. */
         const val MARKET_STATE = "MARKET_STATE"
 

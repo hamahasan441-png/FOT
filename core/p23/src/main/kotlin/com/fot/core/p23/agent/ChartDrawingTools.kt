@@ -1,5 +1,7 @@
 package com.fot.core.p23.agent
 
+import com.fot.core.autonomous.live.ResearchEventKind
+import com.fot.core.autonomous.live.ResearchProbe
 import com.fot.core.autonomous.execution.MarketSeries
 import com.fot.core.charts.drawing.DrawingAnchor
 import com.fot.core.charts.drawing.DrawingObject
@@ -50,6 +52,7 @@ class ChartDrawingTools(
         DrawingValidator.validate(drawing).firstOrNull()?.let { error(it) }
         val scope = ToolExecutionScope.current() ?: error("Drawing needs an active tool execution scope.")
         if (!scope.mutate { drawings.add(drawing) }) error("The chart did not take the drawing.")
+        ResearchProbe.current()?.emit(ResearchEventKind.DRAWING_CREATED, id, shape.anchors.minOf { it.timeMs }, shape.anchors.maxOf { it.timeMs }, shape.anchors.maxOf { it.price }, shape.anchors.minOf { it.price }, words)
         return mapOf("status" to "DRAWN", "id" to id, "kind" to kind, "from" to shape.anchors.minOf { it.timeMs }.toString(), "to" to shape.anchors.maxOf { it.timeMs }.toString(), "label" to drawing.label) +
             shape.facts + ("note" to shape.note)
     }

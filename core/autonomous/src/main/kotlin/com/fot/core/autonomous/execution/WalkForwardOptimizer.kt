@@ -1,5 +1,7 @@
 package com.fot.core.autonomous.execution
 
+import com.fot.core.autonomous.live.LiveWindows
+import com.fot.core.autonomous.live.ResearchProbe
 import com.fot.core.autonomous.stats.BlockBootstrap
 import com.fot.core.autonomous.stats.BlockBootstrapResult
 import com.fot.core.autonomous.stats.Cscv
@@ -362,7 +364,7 @@ object WalkForwardOptimizer {
                 )
             }
         }
-        val ratioReports = request.config.trainValidationRatios.map { ratio -> runRatio(request, ratio) }
+        val ratioReports = request.config.trainValidationRatios.map { ratio -> ResearchProbe.market(series.live) { runRatio(request, ratio) } }
         val supported = ratioReports.filter { it.verdict == WalkForwardVerdict.RESEARCH_SUPPORTED }
         val recommended = supported
             .filter { it.aggregateTestScore != null }
@@ -394,7 +396,7 @@ object WalkForwardOptimizer {
             verdictReasons = reasons,
             testIsolationProof = proof,
             syntheticResearchOnly = series.isSynthetic,
-            pbo = pbo(request),
+            pbo = ResearchProbe.quietly { pbo(request) },
             provenance = provenance,
         )
     }
@@ -465,8 +467,10 @@ object WalkForwardOptimizer {
         val purgedFolds = plans.map { PurgedSplits.apply(it, purgeRule, policy) }
 
         val folds = ArrayList<WalkForwardFoldResult>()
+        val live = LiveWindows(series.candles, purgedFolds.size, ratioLabel)
         for (purgedFold in purgedFolds) {
             val plan = purgedFold.purged
+            folds.lastOrNull()?.let(live::finished)
             if (!purgedFold.usable) {
                 folds.add(
                     WalkForwardFoldResult(
@@ -483,10 +487,11 @@ object WalkForwardOptimizer {
                 )
                 continue
             }
+            live.started(plan, variants.size)
             val trainReports = LinkedHashMap<String, BacktestLabReport>()
             val trainScores = LinkedHashMap<String, Double?>()
             for (variant in variants) {
-                val report = slice(plan.trainStart, plan.trainEnd, variant.definition)
+                val report = ResearchProbe.quietly { slice(plan.trainStart, plan.trainEnd, variant.definition) }
                 trainReports[variant.label] = report
                 trainScores[variant.label] = RiskAdjustedObjective.score(report.metrics, config.minTrades, config.maxDrawdownConstraintPct)
             }
@@ -515,7 +520,8 @@ object WalkForwardOptimizer {
                 )
                 continue
             }
-            val validationReport = slice(plan.validationStart, plan.validationEnd, selected.definition)
+            live.frozen(plan, selected.label, bestScore)
+            val validationReport = ResearchProbe.quietly { slice(plan.validationStart, plan.validationEnd, selected.definition) }
             val validationScore = RiskAdjustedObjective.score(validationReport.metrics, config.minTrades, config.maxDrawdownConstraintPct)
             val validationMetrics = validationReport.metrics
             val validationPassed = validationReport.status == "OK" && validationScore != null && (validationMetrics?.netProfit ?: 0.0) > 0.0
@@ -556,6 +562,8 @@ object WalkForwardOptimizer {
                 ),
             )
         }
+
+        folds.lastOrNull()?.let(live::finished)
 
         val testReports = folds.mapNotNull { it.testReport }
         val testTrades = testReports.flatMap { it.trades }
