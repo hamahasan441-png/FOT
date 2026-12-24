@@ -140,6 +140,13 @@ The 20 D13 decisions from Phase 1 (`fot-p1/registers/decision_register.json`) re
 - **Rejected again:** the hidden token of the bot check of the bank, as in V5-DEC-13.
 - **Not tested:** the SDK on Android itself. The build environment has no phone and no account. On a Java without the desktop parts the reflection reaches the login.
 
+### V5-DEC-15 — A weekly loss limit for paper trading
+
+- **Status:** **PROVISIONAL** — 2026-12-24. The owner asked for a weekly loss limit in the instruction of that day and named no number.
+- **Default:** no new entry once the account lost 5 % since Monday 00:00 UTC. The daily limit of 2 % and the drawdown limit of 10 % stay.
+- **Saved sessions:** they keep their own numbers. Their weekly limit is 5 %, or their daily limit when that is higher.
+- **To change it:** `RiskEngine.DEFAULT_MAX_WEEKLY_LOSS_PCT`. It applies to simulated money only.
+
 ## 2. Phase 1 D13 decisions touched by V5 (all remain UNDECIDED)
 
 | D13 | Title | V5 packages that touch it | How the package stays neutral |

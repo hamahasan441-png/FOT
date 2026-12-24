@@ -1,6 +1,7 @@
 # Final acceptance
 
-State on 24 December 2026. Branch `claude/hopeful-wright-630jho`, built on `fcf207d` of `main`, which holds #47 and #48.
+State on 24 December 2026. Branch `claude/loving-faraday-5kwiy3` (#53), built on `8d23748` of `main`. What it added is in
+[PHASE14](fot-qx/integration/PHASE14_SCENARIOS_AND_SAFETY.md).
 
 **The master directive of 24 December is not complete.** Its table below says for each phase what runs and what is missing. The later
 sections describe the work of #47 and #48 and were brought up to date where a number changed.
@@ -25,11 +26,11 @@ sections describe the work of #47 and #48 and were brought up to date where a nu
 | 16 Failures | Partly | News, and the spread at the moment of a loss |
 | 17 Validation | Implemented, integrated, tested | Survivorship is not checked |
 | 18 Memory | Implemented, integrated, tested | |
-| 19 Strategy library | Partly | Import and export of strategies |
+| 19 Strategy library | Partly | Strategies of missions have no file yet. Those of the strategy builder have one and stay after a restart |
 | 20 Research screen | Partly | Heat maps of parameters and maps of market states |
 | 21 Settings | Partly | App lock, notifications, backup and restore. They are missing in the app, so no switch pretends to offer them |
 | 22 Account | Partly: paper trading only | A broker account needs phase 8. **Real orders do not exist in the app** |
-| 23 Performance | Partly | No number from a phone, and the measurements for a device still look for pages of an earlier app (DEF-046) |
+| 23 Performance | Partly | No number from a phone. The measurements for a device fit the app again and were not run |
 | 24 Security | Implemented, integrated, tested | App lock |
 | 25 Tests | Done on a computer | Tests on a real phone |
 | 26, 27 Decisions | Done | |
@@ -57,6 +58,8 @@ sections describe the work of #47 and #48 and were brought up to date where a nu
 | Evolution of formulas and rules, all items of section 15 | Yes | Yes | In part: search and market states | Not verified |
 | Every tried idea counts | Yes | Yes | Not verified | Not verified |
 | Mission from one sentence to a rule, an indicator and evidence on the chart | Yes | Yes, on made prices with a known cause | The rules and studies: yes. A year of gold: **no**, no file was at hand | Emulator, Android 15, for the earlier parts |
+| Chances of the next bars, with a record | Yes | Yes | **Yes:** better than the usual chances in 84 of 84 tests, by little. No edge in the direction | Not verified |
+| Weekly loss limit, bars that shoot away, strategies in a file | Yes | Yes | Not verified | Not verified |
 | Live prices, order book snapshots and trades | Earlier work | Yes | Earlier work | Not verified |
 | Forex and metals live | No | No | No | No |
 | Advanced order flow from a streamed book | No | No | No | No |
@@ -82,7 +85,9 @@ The 8 skipped tests were skipped before this work too.
 
 Tests that changed, each for a reason:
 
-- The number of registered tools rose from 34 to 43.
+- The number of registered tools rose from 34 to 44.
+- The invented exchange of the tests ignored the end of the time that was asked for. It honours it now, as Binance does, so a scan of a
+  past time expects an answer for BTCUSDT too, with the last bar that had ended by then.
 - Four main screens became three, so the tests of the navigation expect three.
 - Trials on another timeframe of the same prices count since #47, so two expected counts rose.
 - `ResearchProtocol.ENGINE` rose from 3 to 5, so stored plans run again and one stored record hash changed.
@@ -103,14 +108,14 @@ Tests that changed, each for a reason:
 
 ## Counts
 
-- 43 tools are registered. 42 give a result on the phone, and 1 needs a computer.
-- A model gets 36 tools, and 39 when the owner allows it to read the simulated account and its notes.
+- 44 tools are registered. 43 give a result on the phone, and 1 needs a computer.
+- A model gets 37 tools, and 40 when the owner allows it to read the simulated account and its notes.
 - 67 roles, of which 66 have a working engine. The role for news has no source.
-- 68 capabilities: 57 verified, 3 partial, 1 unconnected, 4 missing, 3 blocked.
+- 72 capabilities: 61 verified, 3 partial, 1 unconnected, 4 missing, 3 blocked.
 - 443 formula names in the library are 381 different signals.
 - 57 repositories were checked at fixed commits: 11 ideas built independently, 3 integrated earlier, 13 kept as reference, 18 deferred, 12
   rejected. Source files were read for 34 of them.
-- 46 defects found since #47: 41 repaired, 2 measured and kept as they are, 2 open, 1 blocked.
+- 47 defects found since #47: 43 repaired, 2 measured and kept as they are, 1 open, 1 blocked.
 
 ## Performance
 

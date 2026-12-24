@@ -19,7 +19,7 @@ requests that bring nothing new.
 
 ## Tools
 
-43 are registered. A model gets 36 of them, and 39 when the owner allows it to read the simulated account and its notes.
+44 are registered. A model gets 37 of them, and 40 when the owner allows it to read the simulated account and its notes.
 A second switch lets it read the drawings and the market names of the owner. Both are off at first.
 
 | Left out | Reason |

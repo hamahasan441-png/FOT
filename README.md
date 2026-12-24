@@ -18,6 +18,7 @@ research and paper trading only, and asks the AI provider of the owner directly.
 | [JForex and binary options](fot-qx/integration/PHASE08_BROKER_COMPATIBILITY.md) | What was measured, and why neither is connected |
 | [JForex bridge](services/jforex_bridge/README.md) | Live Dukascopy prices through Termux on the same phone, optional |
 | [The 67 roles](fot-qx/integration/PHASE07_CAPABILITIES.md) | What stands behind each role |
+| [Scenarios, weekly limit, strategy files](fot-qx/integration/PHASE14_SCENARIOS_AND_SAFETY.md) | The newest work, what it brought on real prices, and its limits |
 | [Verification and release build](fot-qx/integration/PHASE13_VERIFICATION.md) | What is tested, and what is not |
 | [Final acceptance](FOT_FINAL_ACCEPTANCE.md) | Which build was checked, how, and what is still open |
 | [Evaluation of Master AI](FOT_AGENT_EVALUATION.md) and [integration evidence](FOT_INTEGRATION_EVIDENCE.md) | How the model uses tools; what came from ideas of other projects and what was measured |
