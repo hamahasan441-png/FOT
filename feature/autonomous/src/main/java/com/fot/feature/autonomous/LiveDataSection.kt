@@ -22,12 +22,12 @@ import com.fot.core.designsystem.components.FotTextField
 import com.fot.core.designsystem.components.FotTone
 import com.fot.core.designsystem.theme.FotTheme
 import com.fot.core.p23.marketdata.live.BinanceSpotProvider
+import com.fot.core.p23.marketdata.live.LiveSources
 import java.math.BigDecimal
 
 /** Switches live crypto candles on, chooses the symbols and shows what the feed is doing (Phase 04). */
 @Composable
 internal fun LiveDataSection(controller: AutonomousController) {
-    val colors = FotTheme.tokens.colors
     val links = LocalUriHandler.current
     val live = controller.live
     val settings = live.settings
@@ -50,26 +50,33 @@ internal fun LiveDataSection(controller: AutonomousController) {
                 else QuantActionButton("Add symbol", "live_add", { it() }) { live.add(symbol) }
             }
             live.message?.let { FotNoticeStrip(text = it, tone = FotTone.INFO, modifier = Modifier.testTag("live_message")) }
-            settings.instruments.forEach { instrument ->
+            settings.instruments.filterNot(LiveSources::isJForex).forEach { instrument ->
                 FotKeyValueRow(instrument.displayName, "price step ${plain(instrument.tickSize)}" + instrument.lot?.let { ", amount step ${plain(it.step)}" }.orEmpty())
                 QuantActionRow {
                     QuantActionButton("Show ${instrument.symbol} on the chart", "live_open_${instrument.symbol}", { it() }) { live.openOnChart(instrument.symbol) }
                     QuantActionButton("Remove", "live_remove_${instrument.symbol}", { it() }) { live.remove(instrument.symbol) }
                 }
             }
-            val terminal = controller.terminal
-            terminal.state.panes.filter { terminal.isLive(it) }.distinctBy { it.instrumentId to it.timeframeLabel }.forEach { pane ->
-                val snapshot = terminal.snapshotFor(pane)
-                val state = terminal.liveStateFor(pane)
-                Text(
-                    "${pane.instrumentId} ${pane.timeframeLabel}: ${snapshot.connectionState.label}, ${snapshot.candles.size} finished candles, newest from ${snapshot.asOfLabel}." +
-                        (state?.lastPrice?.let { " Last price ${BigDecimal.valueOf(it).stripTrailingZeros().toPlainString()}." } ?: ""),
-                    color = colors.textSecondary, style = FotTheme.tokens.type.caption, modifier = Modifier.testTag("live_status_${pane.instrumentId}"),
-                )
-                state?.problem?.let { FotNoticeStrip(text = it, tone = FotTone.WARNING, modifier = Modifier.testTag("live_problem")) }
-            }
+            LivePanes(controller, bridge = false)
         }
     }
 }
 
-private fun plain(v: Double): String = BigDecimal.valueOf(v).stripTrailingZeros().toPlainString()
+/** What the feed does for each pane that shows one of its markets. */
+@Composable
+internal fun LivePanes(controller: AutonomousController, bridge: Boolean) {
+    val terminal = controller.terminal
+    terminal.state.panes.filter { terminal.isLive(it) && LiveSources.isJForex(terminal.instrumentFor(it)) == bridge }.distinctBy { it.instrumentId to it.timeframeLabel }.forEach { pane ->
+        val snapshot = terminal.snapshotFor(pane)
+        val state = terminal.liveStateFor(pane)
+        Text(
+            "${pane.instrumentId} ${pane.timeframeLabel}: ${snapshot.connectionState.label}, ${snapshot.candles.size} finished candles, newest from ${snapshot.asOfLabel}." +
+                (state?.lastPrice?.let { " Last price ${BigDecimal.valueOf(it).stripTrailingZeros().toPlainString()}." } ?: "") +
+                (state?.bid?.let { " Bid ${plain(it)}, ask ${plain(state.ask ?: it)}." } ?: ""),
+            color = FotTheme.tokens.colors.textSecondary, style = FotTheme.tokens.type.caption, modifier = Modifier.testTag("live_status_${pane.instrumentId}"),
+        )
+        state?.problem?.let { FotNoticeStrip(text = it, tone = FotTone.WARNING, modifier = Modifier.testTag("live_problem")) }
+    }
+}
+
+internal fun plain(v: Double): String = BigDecimal.valueOf(v).stripTrailingZeros().toPlainString()

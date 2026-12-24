@@ -5,7 +5,6 @@ import com.fot.core.marketdata.DataSourceKind
 import com.fot.core.marketdata.FeedIdentity
 import com.fot.core.marketdata.HistoryRequest
 import com.fot.core.marketdata.MarketDataEvent
-import com.fot.core.marketdata.MarketDataProvider
 import com.fot.core.marketdata.ProviderCapabilities
 import com.fot.core.marketdata.ProviderResult
 import com.fot.core.marketdata.VolumeSemantics
@@ -45,9 +44,6 @@ import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.math.BigDecimal
 
-/** The answer to one candle request: finished bars, and the bar that is still running. */
-data class LiveBars(val closed: List<Candle>, val open: Candle?)
-
 /**
  * Spot candles, trades and the order book from the public market-data address of Binance (Phase 04). The phone asks the
  * exchange directly: no server of ours, no account and no API key.
@@ -63,15 +59,15 @@ data class LiveBars(val closed: List<Candle>, val open: Candle?)
 class BinanceSpotProvider(
     private val transport: DownloadTransport,
     private val localNowMs: () -> Long = { System.currentTimeMillis() },
-) : MarketDataProvider {
+) : LiveBarSource {
 
     override val identity: FeedIdentity = IDENTITY
 
     /** Exchange clock minus phone clock, or null before [syncClock] succeeded. */
-    @Volatile var clockOffsetMs: Long? = null
+    @Volatile override var clockOffsetMs: Long? = null
         private set
 
-    fun exchangeNowMs(): Long = localNowMs() + (clockOffsetMs ?: 0L)
+    override fun exchangeNowMs(): Long = localNowMs() + (clockOffsetMs ?: 0L)
 
     override fun capabilities(): ProviderCapabilities = ProviderCapabilities(
         historicalOhlc = true,
@@ -85,7 +81,7 @@ class BinanceSpotProvider(
     )
 
     /** Reads the clock of the exchange. Half of the round trip is counted as travel time. */
-    fun syncClock(): ProviderResult<Long> {
+    override fun syncClock(): ProviderResult<Long> {
         val before = localNowMs()
         return when (val got = get("$HOST/api/v3/time")) {
             is ProviderResult.Failure -> got
@@ -100,7 +96,7 @@ class BinanceSpotProvider(
     }
 
     /** Checks that the exchange trades [symbol] and reads its price step. */
-    fun lookup(symbol: String): ProviderResult<Instrument> {
+    override fun lookup(symbol: String): ProviderResult<Instrument> {
         if (!SYMBOL.matches(symbol)) return ProviderResult.Failure("INVALID_SYMBOL", SYMBOL_HELP)
         return when (val got = get("$HOST/api/v3/exchangeInfo?symbol=$symbol&showPermissionSets=false")) {
             is ProviderResult.Failure -> got
@@ -135,7 +131,7 @@ class BinanceSpotProvider(
     }
 
     /** One candle request. Without `sinceEpochMs` the newest bars are returned. */
-    fun bars(request: HistoryRequest): ProviderResult<LiveBars> {
+    override fun bars(request: HistoryRequest): ProviderResult<LiveBars> {
         val symbol = request.instrument.id.value
         if (!SYMBOL.matches(symbol)) return ProviderResult.Failure("INVALID_SYMBOL", SYMBOL_HELP)
         if (request.limit <= 0) return ProviderResult.Failure("INVALID_REQUEST", "limit must be positive")
@@ -155,34 +151,6 @@ class BinanceSpotProvider(
                 val (closed, open) = rows.partition { it.openTimeEpochMs + request.timeframe.minutes * 60_000L <= closedUntil }
                 ProviderResult.Success(LiveBars(closed, open.lastOrNull()))
             }
-        }
-    }
-
-    /** Every finished bar from [sinceMs] on, oldest first, or a failure when there are more than [maxBars]. */
-    fun barsSince(instrument: Instrument, timeframe: Timeframe, sinceMs: Long, maxBars: Int): ProviderResult<List<Candle>> {
-        if (clockOffsetMs == null) (syncClock() as? ProviderResult.Failure)?.let { return it }
-        val out = ArrayList<Candle>()
-        var from = sinceMs
-        while (true) {
-            val page = when (val got = bars(HistoryRequest(instrument, timeframe, limit = MAX_LIMIT, sinceEpochMs = from))) {
-                is ProviderResult.Failure -> return got
-                is ProviderResult.Success -> got.value
-            }
-            out += page.closed
-            if (out.size > maxBars) return ProviderResult.Failure(TOO_MANY_BARS, "More than $maxBars candles are missing.")
-            // The running bar, or nothing at all, is the end of what there is.
-            if (page.open != null || page.closed.isEmpty()) return ProviderResult.Success(out)
-            from = page.closed.last().openTimeEpochMs + timeframe.minutes * 60_000L
-        }
-    }
-
-    /** The last [count] finished bars at [asOfMs], or now, oldest first. */
-    fun lastBars(instrument: Instrument, timeframe: Timeframe, count: Int, asOfMs: Long? = null): ProviderResult<List<Candle>> {
-        if (clockOffsetMs == null) (syncClock() as? ProviderResult.Failure)?.let { return it }
-        // One more, because the newest one can still be running.
-        return when (val got = bars(HistoryRequest(instrument, timeframe, limit = count + 1, asOfEpochMs = asOfMs))) {
-            is ProviderResult.Failure -> got
-            is ProviderResult.Success -> ProviderResult.Success(got.value.closed.takeLast(count))
         }
     }
 
@@ -318,8 +286,7 @@ class BinanceSpotProvider(
         const val NETWORK_ERROR = "NETWORK_ERROR"
         const val RATE_LIMITED = "RATE_LIMITED"
         const val NOT_OFFERED = "NOT_OFFERED"
-        const val TOO_MANY_BARS = "TOO_MANY_BARS"
-        const val MAX_LIMIT = 1_000
+        const val MAX_LIMIT = LiveSources.MAX_LIMIT
         const val BOOK_LEVELS = 100
         private const val VENUE = "Binance spot"
         const val SYMBOL_HELP = "Use the exchange symbol in capital letters without separators, for example BTCUSDT."

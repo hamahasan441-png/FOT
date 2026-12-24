@@ -111,6 +111,7 @@ The 20 D13 decisions from Phase 1 (`fot-p1/registers/decision_register.json`) re
 - **Effect:** JForex is blocked and Dukascopy binary options are not supported. `BrokerAdapter` holds the state and the reason of every function. The measurements are in `fot-qx/integration/PHASE08_BROKER_COMPATIBILITY.md`.
 - **Reason:** the official SDK is the desktop client, states no licence for another app, and was never tried on a phone. For binary options no interface for applications exists.
 - **What would change it:** a written permission of Dukascopy and a demo account of the owner, or a FIX contract.
+- **Later on the same day:** V5-DEC-13 adds live prices through a bridge that the owner runs. The state of the functions in `BrokerAdapter` did not change, because the bridge is a source of prices.
 
 ### V5-DEC-12 — A strategy that changes between the tests of a walk-forward
 
@@ -118,6 +119,15 @@ The 20 D13 decisions from Phase 1 (`fot-p1/registers/decision_register.json`) re
 - **Effect:** `EvolvingWalkForward` trains, checks, freezes one version, tests it, and looks at the losing trades of the finished test. They choose which changes of a fixed list are tried next. A change is taken only when it wins in training and in the check, on bars before the next test.
 - **Why the comparison with two others:** the rule of the change is a part of the strategy that is tested. The strategy that never changes shows whether changing helped. The strategy that changes by lot shows whether the look at the failures helped.
 - **Limits:** below 30 test windows no difference is claimed. The kinds of failure are observations and no proven causes. The result is research on development bars and promotes nothing.
+
+### V5-DEC-13 — Live prices of Dukascopy: the official SDK in Termux, and the page of the bank
+
+- **Status:** **DECIDED** — 2026-12-24, by the owner, who asked for live Dukascopy data with a demo and a live login, without a VPS.
+- **Effect, prices:** `services/jforex_bridge` runs in Termux on the same phone. The owner downloads the official SDK from Dukascopy and logs in there. FOT asks `127.0.0.1:47615` with a pairing code and gets candles and the offer. The bridge has no function for orders. FOT never sees the login. The bridge is optional: FOT works without it.
+- **Effect, web platform:** Settings > Market data opens JForex Web of the bank in a visible browser view. FOT reads nothing from it.
+- **Guard:** `tools/phase2/scan_phase2.py` and the network security config allow cleartext for `127.0.0.1` only, in one file and with one port. The two login pages of the bank are allowed in one file.
+- **Rejected:** collecting the token of the bot check of `jetta.dukascopy.com` in a hidden browser view and sending it with own requests. It goes around a block of the bank, and the terms of the bank forbid automated tools on its pages.
+- **Not tested:** the login, live prices and the whole way on a phone. The build environment has no account.
 
 ## 2. Phase 1 D13 decisions touched by V5 (all remain UNDECIDED)
 

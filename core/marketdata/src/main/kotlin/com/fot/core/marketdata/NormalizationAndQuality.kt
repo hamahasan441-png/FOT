@@ -152,8 +152,11 @@ data class GapReport(
     val hasGaps: Boolean get() = gaps.isNotEmpty()
 }
 
-/** Detects missing candle intervals against the timeframe grid. Expects unique, ordered candles. */
-class GapDetector {
+/**
+ * Detects missing candle intervals against the timeframe grid. Expects unique, ordered candles. A bar that would have
+ * opened while the market is [closed] is not missing.
+ */
+class GapDetector(private val closed: (Long) -> Boolean = { false }) {
     fun detect(candles: List<Candle>, timeframe: Timeframe): GapReport {
         if (candles.size < 2) return GapReport(emptyList(), 0)
         val stepMs = timeframe.minutes * 60_000L
@@ -164,7 +167,7 @@ class GapDetector {
             val next = candles[i].openTimeEpochMs
             val diff = next - prev
             if (diff > stepMs && diff % stepMs == 0L) {
-                val missingBars = (diff / stepMs - 1L).toInt()
+                val missingBars = (prev + stepMs until next step stepMs).count { !closed(it) }
                 if (missingBars > 0) {
                     gaps.add(GapRange(afterOpenTimeMs = prev, beforeOpenTimeMs = next, missingBars = missingBars))
                     missing += missingBars

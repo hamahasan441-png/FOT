@@ -7,15 +7,18 @@ the SDK is in this repository or in the app.
 
 | | State in the app | Why |
 |---|---|---|
-| JForex: login, prices, account, orders | **Blocked** | No licence for use inside another app was found, and nobody has tried it on a phone with an account |
+| JForex inside the app: login, prices, account, orders | **Blocked** | No licence for use inside another app was found, and nobody has tried it on a phone with an account |
 | Binary options: every function | **Not supported** | Dukascopy publishes no interface for applications |
 | Orders with real money | **Off** | FOT has no path for them |
+| Live prices from the JForex bridge that the owner runs in Termux | Built, **not tested with an account** | V5-DEC-13 in `fot-v5/11_DECISIONS_REQUIRED.md`, `services/jforex_bridge/README.md` |
 | Past ticks and bars from Dukascopy files | Works | The owner imports files that they have (`PHASE04_BI5_ZIP_IMPORT.md`) |
 
 `BrokerAdapter` is the edge between the app and a broker. `JForexAdapter` and `DukascopyBinaryAdapter` say for each
 function whether it is available and why not, and `connect()` gives a reason instead of a session. A permission or a new
-broker changes only the class behind this edge. Settings > System status shows the same text. No VPS, no bridge on a
-computer and no server of FOT was added to get around this.
+broker changes only the class behind this edge. Settings > System status shows the same text.
+
+Live prices came later on the same day, on request of the owner. The SDK stays outside the app: the owner downloads it from
+the bank and runs it in Termux on the phone. It needs no VPS, no computer and no server of FOT.
 
 ## What was measured: JForex SDK 3.6.51
 

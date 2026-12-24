@@ -98,6 +98,17 @@ def check_urls() -> None:
             host = url.split("://", 1)[1].split("/")[0]
             if host in {"schemas.android.com", "www.apache.org"}:
                 continue  # XML namespaces and licence references, not endpoints
+            # Owner-requested: the JForex bridge that the owner runs on the same phone. Loopback only, one file, one port.
+            if (path.relative_to(ROOT).as_posix() ==
+                    "core/p23/src/main/kotlin/com/fot/core/p23/marketdata/live/JForexBridgeSource.kt"
+                    and url == "http://127.0.0.1"):
+                continue
+            # Owner-requested: the web platform of Dukascopy, opened as a page. The app sends no request of its own to it.
+            if (path.relative_to(ROOT).as_posix() ==
+                    "feature/autonomous/src/main/java/com/fot/feature/autonomous/DukascopyWebActivity.kt"
+                    and url in {"https://demo-login.dukascopy.com/web-platform/",
+                                "https://live-login.dukascopy.com/web-platform/"}):
+                continue
             if url.startswith("http://"):
                 problems.append(f"{path.relative_to(ROOT).as_posix()} cleartext {url}")
                 continue
@@ -142,7 +153,7 @@ def check_urls() -> None:
     if problems:
         fail("tls-and-endpoints", "; ".join(problems))
     else:
-        ok("tls-and-endpoints", "no cleartext URLs; only the reserved placeholder, the exact QX catalog, ZDR, key information and completion endpoints, the public Binance archive and market-data address and the public CFTC report service are allowed")
+        ok("tls-and-endpoints", "no cleartext URLs but the loopback address of the JForex bridge; only the reserved placeholder, the exact QX catalog, ZDR, key information and completion endpoints, the public Binance archive and market-data address, the public CFTC report service and the login pages of the Dukascopy web platform are allowed")
 
 
 def check_no_broker_dependencies() -> None:
@@ -208,8 +219,12 @@ def check_manifest_and_backup() -> None:
     net = (ROOT / "app/src/main/res/xml/network_security_config.xml").read_text()
     if '<base-config cleartextTrafficPermitted="false">' not in net or '<certificates src="system" />' not in net or 'src="user"' in net:
         fail("network-security-config", "must be TLS-only with system trust anchors")
+    cleartext = re.findall(r'<domain-config cleartextTrafficPermitted="true">(.*?)</domain-config>', net, re.S)
+    if net.count('cleartextTrafficPermitted="true"') != len(cleartext) or any(
+            re.findall(r"<domain[^>]*>([^<]*)</domain>", block) != ["127.0.0.1"] for block in cleartext):
+        fail("network-security-config", "cleartext is allowed for the loopback address only")
     if not missing and 'android:usesCleartextTraffic="false"' in manifest:
-        ok("manifest-backup-network", "INTERNET-only permission, cleartext off, all backup/transfer domains excluded, system trust anchors only")
+        ok("manifest-backup-network", "INTERNET-only permission, cleartext off except for loopback, all backup/transfer domains excluded, system trust anchors only")
 
 
 def check_spike_offline() -> None:

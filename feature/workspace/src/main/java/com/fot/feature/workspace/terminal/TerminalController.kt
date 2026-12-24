@@ -49,11 +49,11 @@ import com.fot.core.fixtures.SyntheticFixtures
 import com.fot.core.marketdata.MarketConnectionState
 import com.fot.core.p23.marketdata.catalog.ChartDataset
 import com.fot.core.p23.marketdata.catalog.ChartDatasets
-import com.fot.core.p23.marketdata.live.BinanceSpotProvider
 import com.fot.core.p23.marketdata.live.LiveFeedSettings
 import com.fot.core.p23.marketdata.live.LiveFeedStore
 import com.fot.core.p23.marketdata.live.LiveSeriesId
 import com.fot.core.p23.marketdata.live.LiveSeriesState
+import com.fot.core.p23.marketdata.live.LiveSources
 import com.fot.core.indicators.IndicatorInput
 import com.fot.core.indicators.IndicatorMetadata
 import com.fot.core.indicators.IndicatorRegistry
@@ -144,7 +144,8 @@ class TerminalController(
 
     /** Newest state of each live series by instrument and timeframe. Bars in it are finished. */
     private var liveStates: Map<String, LiveSeriesState> by mutableStateOf(emptyMap())
-    private var liveClockOffsetMs = 0L
+    /** Clock of each source minus the clock of the phone, by feed. */
+    private val liveClockOffsetMs = HashMap<String, Long>()
 
     /** Imported datasets that are ready for a pane, by the instrument ID the pane uses for them. */
     private var datasets: Map<String, ChartDataset> by mutableStateOf(emptyMap())
@@ -662,13 +663,13 @@ class TerminalController(
     var watchlistShown: Boolean by mutableStateOf(false)
 
     /** The live series of the active pane, or null when it shows a past, a dataset or demo bars, or live data is off. */
-    fun liveOnChart(): LiveSeriesId? = state.activePane().takeIf { liveSettings.active && state.replayAsOfMs == null && isLive(it) }?.let { LiveSeriesId(instrumentFor(it), it.timeframe()) }
+    fun liveOnChart(): LiveSeriesId? = state.activePane().takeIf { state.replayAsOfMs == null && isLive(it) && liveSettings.activeFor(instrumentFor(it)) }?.let { LiveSeriesId(instrumentFor(it), it.timeframe()) }
 
     /** The live series the visible panes and the watchlist need; empty while live data is off. */
-    fun liveWanted(): Set<LiveSeriesId> = if (!liveSettings.active) emptySet() else buildSet {
+    fun liveWanted(): Set<LiveSeriesId> = if (!liveSettings.anyActive) emptySet() else buildSet {
         state.panes.filter(::isLive).forEach { add(LiveSeriesId(instrumentFor(it), it.timeframe())) }
         if (watchlistShown) liveSettings.instruments.forEach { add(LiveSeriesId(it, Timeframe.H1)) }
-    }
+    }.filterTo(LinkedHashSet()) { liveSettings.activeFor(it.instrument) }
 
     /** A live symbol in the watchlist. [price] is the newest one, [dayChangePct] compares it with 24 hours before the last finished hour. */
     class WatchedPrice(val price: Double?, val dayChangePct: Double?, val status: String, val live: Boolean, val problem: String?)
@@ -742,7 +743,9 @@ class TerminalController(
 
     /** Takes new states from the live feed; [clockOffsetMs] is exchange time minus phone time. */
     fun publishLive(states: List<LiveSeriesState>, clockOffsetMs: Long?) {
-        clockOffsetMs?.let { liveClockOffsetMs = it }
+        // The states of one call come from one source.
+        val feed = states.firstOrNull()?.let { LiveSources.identity(it.id.instrument).feedId }
+        if (feed != null && clockOffsetMs != null) liveClockOffsetMs[feed] = clockOffsetMs
         val known = liveSettings.instruments.map { it.id }.toSet()
         val next = LinkedHashMap(liveStates)
         for (s in states) {
@@ -758,7 +761,7 @@ class TerminalController(
 
     /** Exchange time while the active pane is live, the clock of the phone for a dataset, else the fixed time of the demo. */
     fun marketNowMs(): Long = when {
-        isLive() -> wallClockMs() + liveClockOffsetMs
+        isLive() -> wallClockMs() + (liveClockOffsetMs[LiveSources.identity(instrumentFor(state.activePane())).feedId] ?: 0L)
         isDataset() -> wallClockMs()
         else -> nowMs()
     }
@@ -774,9 +777,11 @@ class TerminalController(
     }
 
     private fun emptyLiveSnapshot(instrument: Instrument, pane: ChartPaneState): SeriesSnapshot {
-        val connection = if (liveSettings.active) MarketConnectionState.CONNECTING else MarketConnectionState.DISCONNECTED
+        val on = liveSettings.activeFor(instrument)
+        val feed = LiveSources.identity(instrument)
+        val connection = if (on) MarketConnectionState.CONNECTING else MarketConnectionState.DISCONNECTED
         return SeriesSnapshot(
-            feedIdentity = BinanceSpotProvider.IDENTITY,
+            feedIdentity = feed,
             instrumentId = instrument.id,
             timeframe = pane.timeframe(),
             candles = emptyList(),
@@ -784,10 +789,10 @@ class TerminalController(
             quality = null,
             connectionState = connection,
             liveStatusLabel = connection.label,
-            sourceLabel = if (liveSettings.active) "${instrument.displayName}: waiting for the first bars" else "${instrument.displayName}: live data is switched off",
+            sourceLabel = if (on) "${instrument.displayName}: waiting for the first bars" else "${instrument.displayName}: live data is switched off",
             asOfLabel = "No data",
             isSynthetic = false,
-            volumeSemantics = VolumeSemantics.CENTRALIZED_EXCHANGE,
+            volumeSemantics = if (LiveSources.isJForex(instrument)) VolumeSemantics.QUOTED else VolumeSemantics.CENTRALIZED_EXCHANGE,
         )
     }
 
@@ -1445,7 +1450,7 @@ class TerminalController(
 
     /** A live instrument pays the fee and the price step of its exchange, a dataset the costs of its market, a demo instrument a fixed amount. */
     private fun simulationCosts(pane: ChartPaneState): ExecutionCosts = datasetFor(pane)?.costs
-        ?: if (isLive(pane)) BinanceSpotProvider.assumedCosts(instrumentFor(pane)) else ExecutionCosts(commissionPerTrade = 5.0, slippagePct = 0.02)
+        ?: if (isLive(pane)) LiveSources.assumedCosts(instrumentFor(pane)) else ExecutionCosts(commissionPerTrade = 5.0, slippagePct = 0.02)
 
     fun runBacktest(strategyId: String = selectedStrategyId) {
         val strategy = strategyById(strategyId) ?: return

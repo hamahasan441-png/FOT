@@ -19,6 +19,7 @@ import com.fot.core.designsystem.theme.FotTheme
 import com.fot.core.fixtures.SyntheticFixtures
 import com.fot.core.model.DataFreshness
 import com.fot.core.model.Instrument
+import com.fot.core.p23.marketdata.live.LiveSources
 import java.util.Locale
 
 /** Live symbols of the owner, imported datasets on the chart, and the demo instruments. A tap opens one in the active pane. */
@@ -29,13 +30,15 @@ fun WatchlistPanel(controller: TerminalController) {
         onDispose { controller.watchlistShown = false }
     }
     val settings = controller.liveSettings
+    val (bank, exchange) = settings.instruments.partition(LiveSources::isJForex)
     FotSectionHeader(title = "Live crypto", eyebrow = "BINANCE SPOT")
-    if (settings.instruments.isEmpty() || !settings.active) Note(
-        if (settings.instruments.isEmpty()) "No live symbol yet. Add one in Research, under \"Live crypto candles\"." else "Live data is switched off. Switch it on in Research, under \"Live crypto candles\".")
-    settings.instruments.forEach { instrument ->
-        val seen = controller.watchedPrice(instrument)
-        PriceRow(controller, instrument, seen?.price, seen?.dayChangePct, if (settings.active) seen?.status ?: "WAITING" else "OFF",
-            if (seen?.live == true) FotTone.PRIMARY else FotTone.NEUTRAL, seen?.problem ?: "Change over the last 24 finished hours")
+    if (exchange.isEmpty() || !settings.active) Note(
+        if (exchange.isEmpty()) "No live symbol yet. Add one in Research, under \"Live crypto candles\"." else "Live data is switched off. Switch it on in Research, under \"Live crypto candles\".")
+    LiveRows(controller, exchange)
+    if (bank.isNotEmpty()) {
+        FotSectionHeader(title = "Live currencies and metals", eyebrow = "DUKASCOPY")
+        if (!settings.bridgeActive) Note("The JForex bridge is switched off. Switch it on in Settings, under \"Dukascopy\".")
+        LiveRows(controller, bank)
     }
     val datasets = controller.openedDatasets()
     if (datasets.isNotEmpty()) {
@@ -51,6 +54,13 @@ fun WatchlistPanel(controller: TerminalController) {
         PriceRow(controller, row.instrument, row.quote.last, row.quote.changePercent, if (row.quote.freshness == DataFreshness.FRESH) "DEMO" else "DEMO ${row.quote.freshness.name}",
             FotTone.NEUTRAL, "${row.instrument.assetClass.label} · ${row.instrument.displayName}")
     }
+}
+
+@Composable
+private fun LiveRows(controller: TerminalController, instruments: List<Instrument>) = instruments.forEach { instrument ->
+    val seen = controller.watchedPrice(instrument)
+    PriceRow(controller, instrument, seen?.price, seen?.dayChangePct, if (controller.liveSettings.activeFor(instrument)) seen?.status ?: "WAITING" else "OFF",
+        if (seen?.live == true) FotTone.PRIMARY else FotTone.NEUTRAL, seen?.problem ?: "Change over the last 24 finished hours")
 }
 
 @Composable
