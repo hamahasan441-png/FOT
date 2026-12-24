@@ -199,6 +199,20 @@ class MarketReadToolsTest {
         file.delete()
     }
 
+    @Test fun binaryContractsNeedThePayoutOfTheOwnerAndStopBeforeReservedBars() {
+        val s = series(3_000)
+        val f = facade(s)
+        val request = market + mapOf("strategyId" to "research.base.trend_pullback", "expiryBars" to "4", "payoutPct" to "80")
+        assertTrue(f.refused("quant_researcher", "StudyBinaryContract", request - "payoutPct").contains("payoutPct"))
+        assertTrue(f.refused("quant_researcher", "StudyBinaryContract", request + ("expiryBars" to "25")).contains("one day"))
+        val reserved = s.candles[2_000].openTimeEpochMs
+        f.toolBackend.developmentLimit = { reserved }
+        val out = f.ok("quant_researcher", "StudyBinaryContract", request)
+        assertEquals(reserved.toString(), out["asOfMs"])
+        assertEquals(1 / 1.8, out.getValue("neededShare").toDouble(), 1e-12)
+        assertTrue(out["note"], "no price of a broker" in out.getValue("note"))
+    }
+
     @Test fun whatAToolTriesCountsForALaterTest() {
         val s = series(7_000)
         val file = java.io.File.createTempFile("trials", ".jsonl").also { it.delete() }

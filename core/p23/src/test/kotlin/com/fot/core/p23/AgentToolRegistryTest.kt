@@ -30,14 +30,14 @@ class AgentToolRegistryTest {
     private val now = 1_797_292_900_000L
 
     @Test
-    fun catalog_has_42_typed_tools_nine_specialists_and_no_unrestricted_capability() {
+    fun catalog_has_43_typed_tools_nine_specialists_and_no_unrestricted_capability() {
         val tools = AgentToolCatalog.all
-        assertEquals(42, tools.size)
-        assertEquals(42, tools.map { it.name }.toSet().size)
+        assertEquals(43, tools.size)
+        assertEquals(43, tools.map { it.name }.toSet().size)
         val expected = listOf(
             "GetMarketSnapshot", "GetHistoricalCandles", "GetMarketStructure", "GetAvailableIndicators", "CalculateIndicator",
             "InspectLiquidity", "InspectVolatility", "CompareTimeframes", "InspectSpread", "GetOrderBook", "RunBacktest",
-            "RunVectorBTResearch", "RunWalkForward", "RunEvolvingWalkForward", "RunReplay", "EvaluateHypothesis", "InspectPaperPosition", "RequestPaperEntry",
+            "RunVectorBTResearch", "RunWalkForward", "RunEvolvingWalkForward", "StudyBinaryContract", "RunReplay", "EvaluateHypothesis", "InspectPaperPosition", "RequestPaperEntry",
             "RequestPaperExit", "RequestPaperCancellation", "InspectRiskPolicy", "CompareTemplates", "DrawOnChart", "RemoveDrawing", "OpenChart", "ShowOnChart", "ScanMarkets", "SaveFormula",
             "ProposeTemplateDraft", "InspectLearningHistory", "FindFactors", "CalculateFactor", "SearchKnowledge", "StudyPriceLevels", "ForecastLevel",
             "StudyFormula", "SearchFormulas", "InspectPositioning", "InspectPortfolio", "InspectOrderFlow", "StudyPatterns", "SimulateExecution",

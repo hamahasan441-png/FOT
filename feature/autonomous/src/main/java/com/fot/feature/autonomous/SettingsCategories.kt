@@ -145,7 +145,26 @@ private fun StatusSection(controller: AutonomousController) {
         FotKeyValueRow("Data is synthetic", snapshot.dataIsSynthetic.toString())
         FotKeyValueRow("D13 decisions", "All 20 decisions remain UNDECIDED")
     }
+    BrokerSection(controller)
     FotPanelSection(style = FotPanelStyle.CARD, title = "Known Limitations", subtitle = "Stated plainly so no capability is overstated.") {
         FotBulletList(snapshot.limitations, color = FotTheme.tokens.colors.warning)
+    }
+}
+
+/** What each broker can do for the app, and what is missing. There is no button, because nothing can be connected yet. */
+@Composable
+private fun BrokerSection(controller: AutonomousController) {
+    FotPanelSection(style = FotPanelStyle.CARD, title = "Brokers", subtitle = "No broker is connected. The app cannot send an order with real money.") {
+        controller.p23Facade.brokers.forEach { b ->
+            Column(Modifier.fillMaxWidth().testTag("broker_${b.id}"), verticalArrangement = Arrangement.spacedBy(FotTheme.tokens.space.space1)) {
+                FotText(b.label, style = FotTheme.tokens.type.label)
+                b.functions.groupBy { it.state to it.reason }.forEach { (why, all) ->
+                    FotText("${why.first.label}: ${all.joinToString { it.function.label.replaceFirstChar(Char::lowercase) }}", style = FotTheme.tokens.type.caption)
+                    FotText(why.second, style = FotTheme.tokens.type.caption, color = FotTheme.tokens.colors.textSecondary)
+                }
+                FotText("What is needed", style = FotTheme.tokens.type.caption)
+                FotBulletList(b.needs)
+            }
+        }
     }
 }

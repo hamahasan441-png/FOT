@@ -105,6 +105,20 @@ The 20 D13 decisions from Phase 1 (`fot-p1/registers/decision_register.json`) re
 - **What does not change:** the rules of V5-DEC-09 for honest numbers. No price, bar or value moves between two states, a step is shown only when it ran, and colour is never the only difference.
 - **Speed and result:** the engine is the same with and without a view. The pace only adds waiting between bars, and only while the chart is on the screen (`LiveResearchTest`, `LiveMissionTest`).
 
+### V5-DEC-11 — Brokers: an edge without a connection
+
+- **Status:** **DECIDED** — 2026-12-24, under the master engineering directive ("report it honestly and preserve a clean adapter interface").
+- **Effect:** JForex is blocked and Dukascopy binary options are not supported. `BrokerAdapter` holds the state and the reason of every function. The measurements are in `fot-qx/integration/PHASE08_BROKER_COMPATIBILITY.md`.
+- **Reason:** the official SDK is the desktop client, states no licence for another app, and was never tried on a phone. For binary options no interface for applications exists.
+- **What would change it:** a written permission of Dukascopy and a demo account of the owner, or a FIX contract.
+
+### V5-DEC-12 — A strategy that changes between the tests of a walk-forward
+
+- **Status:** **DECIDED** — 2026-12-24, under the master engineering directive.
+- **Effect:** `EvolvingWalkForward` trains, checks, freezes one version, tests it, and looks at the losing trades of the finished test. They choose which changes of a fixed list are tried next. A change is taken only when it wins in training and in the check, on bars before the next test.
+- **Why the comparison with two others:** the rule of the change is a part of the strategy that is tested. The strategy that never changes shows whether changing helped. The strategy that changes by lot shows whether the look at the failures helped.
+- **Limits:** below 30 test windows no difference is claimed. The kinds of failure are observations and no proven causes. The result is research on development bars and promotes nothing.
+
 ## 2. Phase 1 D13 decisions touched by V5 (all remain UNDECIDED)
 
 | D13 | Title | V5 packages that touch it | How the package stays neutral |

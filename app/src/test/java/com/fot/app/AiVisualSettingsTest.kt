@@ -5,6 +5,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performSemanticsAction
@@ -63,5 +67,18 @@ class AiVisualSettingsTest {
         rule.onNodeWithTag("visual_pace_FAST").assertDoesNotExist()
         rule.onNodeWithTag("visual_reduce_motion").assertExists()
         assertEquals(chosen.copy(cursors = false, liveView = false), controller(dir).research.settings)
+    }
+
+    @Test
+    fun theBrokersSayWhatIsMissingAndOfferNoConnection() {
+        val c = controller(temp.newFolder())
+        rule.setContent { FotTheme { Column(Modifier.verticalScroll(rememberScrollState())) { QuantSettingsSections(c, startOpen = setOf(SettingsCategory.ABOUT)) } } }
+        rule.waitForIdle()
+        rule.onNodeWithTag("broker_jforex").assert(hasAnyDescendant(hasText("Blocked: login", substring = true))).assert(hasAnyDescendant(hasText("written permission", substring = true)))
+        rule.onNodeWithTag("broker_dukascopy.binary").assert(hasAnyDescendant(hasText("Not supported: login", substring = true)))
+        listOf("broker_jforex", "broker_dukascopy.binary").forEach {
+            rule.onNodeWithTag(it).assert(hasAnyDescendant(hasText("Off in this app: orders with real money")))
+            rule.onNodeWithTag(it).assert(hasAnyDescendant(hasClickAction()).not())
+        }
     }
 }

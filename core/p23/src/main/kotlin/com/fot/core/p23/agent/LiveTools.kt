@@ -17,7 +17,7 @@ internal object LiveTools {
         "StudyPatterns", "ScanMarkets" -> ResearchRole.PATTERNS
         "CalculateIndicator", "CalculateFactor", "FindFactors", "StudyFormula", "SearchFormulas", "SaveFormula" -> ResearchRole.MATH
         "InspectVolatility", "SimulateExecution", "InspectRiskPolicy", "InspectPortfolio", "InspectPaperPosition" -> ResearchRole.RISK
-        "RunBacktest", "RunWalkForward", "RunEvolvingWalkForward", "RunReplay", "EvaluateHypothesis" -> ResearchRole.VALIDATION
+        "RunBacktest", "RunWalkForward", "RunEvolvingWalkForward", "StudyBinaryContract", "RunReplay", "EvaluateHypothesis" -> ResearchRole.VALIDATION
         else -> ResearchRole.MASTER_AI
     }
 
