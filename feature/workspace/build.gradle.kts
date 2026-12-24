@@ -43,5 +43,6 @@ dependencies {
     implementation(project(":core:p23"))
     implementation(project(":core:fixtures"))
     implementation(project(":core:designsystem"))
+    implementation(libs.androidx.activity.compose)
     testImplementation(libs.junit)
 }

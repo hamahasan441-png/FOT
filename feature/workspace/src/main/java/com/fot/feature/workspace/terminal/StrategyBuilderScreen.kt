@@ -1,5 +1,7 @@
 package com.fot.feature.workspace.terminal
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -16,12 +18,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.fot.core.autonomous.evolution.StrategyFile
 import com.fot.core.common.format.PriceFormatter
 import com.fot.core.designsystem.components.FotBadge
 import com.fot.core.designsystem.components.FotButton
@@ -34,7 +40,11 @@ import com.fot.core.designsystem.components.FotTextField
 import com.fot.core.designsystem.components.FotTone
 import com.fot.core.designsystem.theme.FotTheme
 import com.fot.core.strategy.model.StrategyCategory
+import com.fot.core.strategy.model.StrategyDefinition
 import com.fot.core.strategy.model.StrategyLifecycle
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.Locale
 
 /**
@@ -53,6 +63,7 @@ fun StrategyBuilderScreen(
     val indicators = controller.builderIndicatorOptions()
     val selectedIndicator = indicators.firstOrNull { it.id == draft.indicatorId }
     var showDetail by remember { mutableStateOf(false) }
+    val files = rememberStrategyFiles(controller)
     val priceCrossMode = draft.entryMode in setOf("CROSSES_ABOVE", "CROSSES_BELOW", "ABOVE", "BELOW")
     val thresholdStep = when (draft.indicatorId) {
         "rsi", "cci", "williams_r" -> 5.0
@@ -194,7 +205,7 @@ fun StrategyBuilderScreen(
                     size = FotButtonSize.SMALL,
                     testTag = "builder_save_button",
                 )
-                Text("Runs on ${controller.state.activePane().instrumentId} ${controller.state.activePane().timeframeLabel} synthetic candles", color = colors.textMuted, style = FotTheme.tokens.type.caption)
+                Text("Runs on ${controller.state.activePane().instrumentId} ${controller.state.activePane().timeframeLabel} of the chart", color = colors.textMuted, style = FotTheme.tokens.type.caption)
             }
             controller.builderMessage?.let { message ->
                 Text(message, color = colors.accent, style = FotTheme.tokens.type.caption, modifier = Modifier.padding(top = 3.dp).testTag("builder_message"))
@@ -261,6 +272,16 @@ fun StrategyBuilderScreen(
             FotButton(text = "Walk-forward", onClick = { controller.runWalkForward(selected.id) }, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "builder_run_walkforward")
             FotButton(text = if (showDetail) "Hide rules" else "Show rules", onClick = { showDetail = !showDetail }, variant = FotButtonVariant.GHOST, size = FotButtonSize.SMALL, testTag = "builder_toggle_detail")
         }
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            var confirm by remember(selected.id) { mutableStateOf(false) }
+            FotButton(text = "Save to a file", onClick = { files.save(selected) }, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "builder_export")
+            FotButton(text = "Read a file", onClick = files.open, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "builder_import")
+            if (controller.isOwnStrategy(selected.id)) FotButton(
+                text = if (confirm) "Delete for good" else "Delete",
+                onClick = { if (confirm) controller.deleteOwnStrategy(selected.id) else confirm = true },
+                variant = if (confirm) FotButtonVariant.DESTRUCTIVE else FotButtonVariant.GHOST, size = FotButtonSize.SMALL, testTag = "builder_delete",
+            )
+        }
         controller.backtestHistory.takeIf { it.size > 1 }?.let { history ->
             TerminalCard(modifier = Modifier.fillMaxWidth().testTag("builder_compare_card"), padding = 8.dp) {
                 Text("Variant comparison", color = colors.textPrimary, style = FotTheme.tokens.type.caption, fontWeight = FontWeight.SemiBold)
@@ -312,9 +333,38 @@ fun StrategyBuilderScreen(
             }
         }
         Text(
-            "Backtests and walk-forward runs use deterministic synthetic candles, next-bar-open fills, stop-first intrabar ordering and explicit costs. They are research diagnostics, not evidence of future performance. No strategy is promoted, deployed or connected to a broker.",
+            "Backtests and walk-forward runs use the candles of the chart, next-bar-open fills, stop-first intrabar ordering and explicit costs. They are research diagnostics, not evidence of future performance. No strategy is promoted, deployed or connected to a broker.",
             color = colors.textMuted,
             style = FotTheme.tokens.type.caption,
         )
     }
+}
+
+private class StrategyFiles(val save: (StrategyDefinition) -> Unit, val open: () -> Unit)
+
+/** The file pickers of Android. FOT needs no permission for them and sees only the file that the owner picks. */
+@Composable
+private fun rememberStrategyFiles(controller: TerminalController): StrategyFiles {
+    val resolver = LocalContext.current.contentResolver
+    val scope = rememberCoroutineScope()
+    // The ID and not the text, because the screen can be made again while the picker is open.
+    var saving by rememberSaveable { mutableStateOf<String?>(null) }
+    val create = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        val strategy = saving?.let(controller::strategyById)
+        saving = null
+        if (uri != null && strategy != null) scope.launch {
+            val done = withContext(Dispatchers.IO) { runCatching { checkNotNull(resolver.openOutputStream(uri, "wt")).use { it.write(StrategyFile.write(strategy).toByteArray()) } }.isSuccess }
+            controller.strategyFileMessage(if (done) "Wrote ${strategy.name} v${strategy.version} to the file." else "The file could not be written.")
+        }
+    }
+    val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch {
+            val text = withContext(Dispatchers.IO) { runCatching { checkNotNull(resolver.openInputStream(uri)).use { StrategyFile.text(it) } }.getOrNull() }
+            if (text == null) controller.strategyFileMessage("The file could not be read.") else controller.importStrategy(text)
+        }
+    }
+    return StrategyFiles(
+        save = { s -> saving = s.id; create.launch("${s.name.filter { it.isLetterOrDigit() || it == ' ' }.trim().ifBlank { "strategy" }}.json") },
+        open = { open.launch(arrayOf("application/json", "text/*", "application/octet-stream")) },
+    )
 }
