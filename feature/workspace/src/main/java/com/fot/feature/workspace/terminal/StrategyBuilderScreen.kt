@@ -272,7 +272,7 @@ fun StrategyBuilderScreen(
             FotButton(text = "Walk-forward", onClick = { controller.runWalkForward(selected.id) }, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "builder_run_walkforward")
             FotButton(text = if (showDetail) "Hide rules" else "Show rules", onClick = { showDetail = !showDetail }, variant = FotButtonVariant.GHOST, size = FotButtonSize.SMALL, testTag = "builder_toggle_detail")
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(horizontalArrangement = Arrangement.spacedBy(FotTheme.tokens.space.space3), verticalAlignment = Alignment.CenterVertically) {
             var confirm by remember(selected.id) { mutableStateOf(false) }
             FotButton(text = "Save to a file", onClick = { files.save(selected) }, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "builder_export")
             FotButton(text = "Read a file", onClick = files.open, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "builder_import")

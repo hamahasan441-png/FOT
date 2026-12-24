@@ -16,15 +16,24 @@ class OwnStrategies(file: File?) {
     private val store = file?.let {
         JsonFileStore(it, OwnStrategiesFile.serializer(), { f -> f.schemaVersion in 1..SCHEMA_VERSION }, { f -> "Unsupported schema ${f.schemaVersion}" })
     }
-    private var list: List<StrategyDefinition> = store?.load { OwnStrategiesFile() }?.strategies.orEmpty().filter { StrategyValidator.validate(it).isEmpty() }
+    /** Rules that this version cannot run are not shown, and they stay in the file. */
+    private val unusable: List<StrategyDefinition>
+    private var list: List<StrategyDefinition>
     /** Why older strategies are missing, or null. */
-    val problem: String? = store?.lastLoadWarning
+    val problem: String?
+
+    init {
+        val (good, bad) = store?.load { OwnStrategiesFile() }?.strategies.orEmpty().partition { StrategyValidator.validate(it).isEmpty() }
+        list = good
+        unusable = bad
+        problem = store?.lastLoadWarning ?: bad.takeIf { it.isNotEmpty() }?.let { b -> "Not shown, because this version cannot run them: ${b.joinToString { it.name }}. They stay in the file." }
+    }
 
     @Synchronized fun all(): List<StrategyDefinition> = list
 
     /** Returns why [strategy] could not be kept, or null. A strategy that is there already is never replaced. */
     @Synchronized fun add(strategy: StrategyDefinition): String? = when {
-        list.any { it.id == strategy.id } -> "A strategy with the ID ${strategy.id} exists already."
+        (list + unusable).any { it.id == strategy.id } -> "A strategy with the ID ${strategy.id} exists already."
         list.size >= MAX_KEPT -> "$MAX_KEPT strategies are kept. Delete one first."
         else -> keep(list + strategy)
     }
@@ -32,7 +41,7 @@ class OwnStrategies(file: File?) {
     @Synchronized fun delete(id: String): String? = keep(list.filterNot { it.id == id })
 
     private fun keep(next: List<StrategyDefinition>): String? {
-        if (store != null && !store.save(OwnStrategiesFile(strategies = next))) return store.persistWarning ?: "The strategies could not be written."
+        if (store != null && !store.save(OwnStrategiesFile(strategies = unusable + next))) return store.persistWarning ?: "The strategies could not be written."
         list = next
         return null
     }

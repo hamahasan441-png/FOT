@@ -33,6 +33,19 @@ class OwnStrategiesTest {
     }
 
     @Test
+    fun whatThisVersionCannotRunIsSaidAndStaysInTheFile() {
+        val file = File(temp.root, OwnStrategies.FILE_NAME)
+        OwnStrategies(file).add(strategy)
+        file.writeText(file.readText().replaceFirst("\"maxOpenPositions\":${strategy.riskRequirements.maxOpenPositions}", "\"maxOpenPositions\":0"))
+        val mine = OwnStrategies(file)
+        assertTrue(mine.all().isEmpty())
+        assertTrue("${mine.problem}", strategy.name in mine.problem!!)
+        assertNull(mine.add(strategy.copy(id = "another")))
+        assertTrue("\"maxOpenPositions\":0" in file.readText())
+        assertEquals(listOf("another"), OwnStrategies(file).all().map { it.id })
+    }
+
+    @Test
     fun aDamagedFileIsSaidAndKept() {
         val file = File(temp.root, OwnStrategies.FILE_NAME).apply { writeText("{\"strategies\": [") }
         val mine = OwnStrategies(file)
