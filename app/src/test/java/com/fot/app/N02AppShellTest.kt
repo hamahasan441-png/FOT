@@ -17,6 +17,7 @@ import androidx.navigation.compose.rememberNavController
 import com.fot.core.fixtures.SyntheticFixtures
 import com.fot.core.model.FotDestinations
 import com.fot.core.model.shell.FotNavGroups
+import com.fot.feature.autonomous.SettingsCategory
 import com.fot.feature.workspace.terminal.ChartToolboxTab
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -250,8 +251,18 @@ class N02AppShellPhoneTest {
         rule.waitForIdle()
         rule.onNodeWithTag("bottom_nav_settings").assertIsDisplayed().performClick()
         rule.waitForIdle()
-        for (tag in listOf("settings_panel", "settings_appearance_card", "settings_workspace_card", "p23_gateway_url_input", "p23_paper_enable", "quant_settings_pause")) {
-            rule.onNodeWithTag(tag).assertExists()
+        rule.onNodeWithTag("settings_panel").assertExists()
+        assertEquals("every category starts closed", 0, SettingsCategory.entries.sumOf { count("settings_open_${it.tag}") })
+        for ((category, tags) in listOf(
+            SettingsCategory.CHART to listOf("settings_appearance_card", "settings_workspace_card"), SettingsCategory.MASTER_AI to listOf("master_ai_settings", "p23_gateway_url_input"),
+            SettingsCategory.PAPER to listOf("p23_paper_enable", "quant_settings_pause"), SettingsCategory.AI_VISUAL to listOf("ai_visual_settings"),
+        )) {
+            rule.onNodeWithTag("settings_category_${category.tag}").performScrollTo().performClick()
+            rule.waitForIdle()
+            tags.forEach { rule.onNodeWithTag(it).assertExists() }
+            rule.onNodeWithTag("settings_category_${category.tag}").performScrollTo().performClick()
+            rule.waitForIdle()
+            assertEquals(0, count("settings_open_${category.tag}"))
         }
         assertEquals("the screen below stays", "memory/knowledge", rule.runOnIdle { ShellTestSupport.shown(nav) })
         rule.onNodeWithTag("settings_close").performClick()

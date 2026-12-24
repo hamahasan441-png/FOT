@@ -496,19 +496,23 @@ fun FotApp(
                 )
                 LayoutPrompts(layoutMenuState, layoutContext)
                 if (settingsOpen) SettingsPanel(onClose = { settingsOpen = false }) {
-                    PreferencesSections(
-                        appearance = appearance,
-                        onAppearanceChange = onAppearanceChange,
-                        reduceMotion = prefs.reduceMotion,
-                        onReduceMotionChange = onReduceMotionChange,
-                        workspaceLayout = prefs.workspaceLayout.name,
-                        onWorkspaceLayoutChange = onWorkspaceLayoutChange,
-                        defaultInstrument = SyntheticFixtures.instruments.firstOrNull { it.symbol == prefs.defaultInstrumentId } ?: SyntheticFixtures.defaultInstrument,
-                        onDefaultInstrumentChange = onDefaultInstrumentChange,
-                        defaultTimeframe = Timeframe.entries.firstOrNull { it.label == prefs.defaultTimeframe } ?: Timeframe.H1,
-                        onDefaultTimeframeChange = onDefaultTimeframeChange,
+                    QuantSettingsSections(
+                        autonomousController, startOpen = emptySet(), reduceMotion = prefs.reduceMotion, onReduceMotionChange = onReduceMotionChange,
+                        chart = {
+                            PreferencesSections(
+                                appearance = appearance,
+                                onAppearanceChange = onAppearanceChange,
+                                reduceMotion = prefs.reduceMotion,
+                                onReduceMotionChange = onReduceMotionChange,
+                                workspaceLayout = prefs.workspaceLayout.name,
+                                onWorkspaceLayoutChange = onWorkspaceLayoutChange,
+                                defaultInstrument = SyntheticFixtures.instruments.firstOrNull { it.symbol == prefs.defaultInstrumentId } ?: SyntheticFixtures.defaultInstrument,
+                                onDefaultInstrumentChange = onDefaultInstrumentChange,
+                                defaultTimeframe = Timeframe.entries.firstOrNull { it.label == prefs.defaultTimeframe } ?: Timeframe.H1,
+                                onDefaultTimeframeChange = onDefaultTimeframeChange,
+                            )
+                        },
                     )
-                    QuantSettingsSections(autonomousController)
                 }
                 FotToastHost(toasts, Modifier.align(Alignment.BottomCenter))
                 LaunchedEffect(Unit) { runCatching { rootFocus.requestFocus() } }

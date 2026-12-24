@@ -535,67 +535,6 @@ internal fun HistoryReportsDestination(controller: AutonomousController, runActi
     }
 }
 
-// ---------------------------------------------------------------------------- Settings
-
-@Composable
-internal fun SettingsDestination(controller: AutonomousController, runAction: (() -> Unit) -> Unit) {
-    controller.revision
-    val colors = FotTheme.tokens.colors
-    val snapshot = controller.commandCenter()
-    val engine = controller.paperEngine
-
-    QxDirectSettings()
-    MasterAiSettingsSection(controller.chat)
-    GatewaySection(controller, runAction)
-    LiveDataSection(controller)
-    PositionsSection(controller)
-    PowerSection(controller)
-    PaperEnablementSection(controller, runAction)
-    FotPanelSection( style = FotPanelStyle.CARD,
-        title = "System Status & Honesty",
-        subtitle = "Capabilities are reported exactly as configured. Direct AI requires separate confirmation in QX research. No brokerage or real-money execution.",) {
-        snapshot.systemStatus.forEach { (key, value) -> FotKeyValueRow(key, value) }
-        FotKeyValueRow("Feed status", "${snapshot.feedStatus.name} · ${snapshot.feedLabel}")
-        FotKeyValueRow("Data is synthetic", snapshot.dataIsSynthetic.toString())
-        FotKeyValueRow("D13 decisions", "All 20 decisions remain UNDECIDED")
-    }
-
-    FotPanelSection( style = FotPanelStyle.CARD,
-        title = "Paper Trading Safety",
-        subtitle = "Autonomous paper trading can be paused at any time. No real-money execution or brokerage order submission exists.",) {
-        FotKeyValueRow("Session loaded", (engine != null).toString())
-        FotKeyValueRow("Paused by user", (engine?.summary()?.paused ?: false).toString())
-        QuantActionRow {
-            QuantActionButton("Pause paper trading", "quant_settings_pause", runAction, FotButtonVariant.DESTRUCTIVE) { controller.paperPause() }
-            QuantActionButton("Resume paper trading", "quant_settings_resume", runAction) { controller.paperResume() }
-        }
-    }
-
-    FotPanelSection( style = FotPanelStyle.CARD,
-        title = "Persisted Stores",
-        subtitle = "All stores persist under files/fot/p2.2/ with schema checks and safe fallback on corrupt or newer schemas.",) {
-        FotKeyValueRow("Experiments", controller.experimentStore.all().size.toString())
-        FotKeyValueRow("Experiment hash integrity issues", controller.experimentStore.hashIntegrityIssues.toString())
-        FotKeyValueRow("Learning records", controller.learningStore.allRecords().size.toString())
-        FotKeyValueRow("Strategy versions", controller.versionStore.all().size.toString())
-        FotKeyValueRow("Template OS drafts / history", "${controller.templateOs.aiDrafts().size} / ${controller.templateOs.allTemplates().size} templates")
-        FotKeyValueRow("Paper session", if (engine == null) "not loaded" else "bar ${engine.summary().nextBarIndex}/${engine.summary().totalBars}")
-        val warnings = controller.loadWarnings()
-        if (warnings.isNotEmpty()) {
-            Text("Load warnings", color = colors.warning, style = FotTheme.tokens.type.caption, fontWeight = FontWeight.SemiBold)
-            FotBulletList(warnings, color = colors.warning)
-        }
-    }
-
-    IntegritySection(controller)
-
-    FotPanelSection( style = FotPanelStyle.CARD,
-        title = "Known Limitations",
-        subtitle = "Stated plainly so no capability is overstated.",) {
-        FotBulletList(snapshot.limitations, color = colors.warning)
-    }
-}
-
 // ---------------------------------------------------------------------------- V3 Unified Template Studio
 
 @Composable

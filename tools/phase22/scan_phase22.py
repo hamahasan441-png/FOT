@@ -193,7 +193,7 @@ def check_honesty_and_safety() -> None:
     paper = (ROOT / f"{CORE_DIR}/paper/PaperTradingEngine.kt").read_text()
     versions = (ROOT / f"{CORE_DIR}/evolution/StrategyVersionStore.kt").read_text()
     pipeline = (ROOT / f"{CORE_DIR}/evolution/ContinuousLearningPipeline.kt").read_text()
-    ui = "\n".join((ROOT / f"{FEATURE_DIR}/{name}").read_text() for name in ["QuantOsScreen.kt", "QuantScreens.kt", "QuantScreens2.kt", "AutonomousController.kt"])
+    ui = "\n".join((ROOT / f"{FEATURE_DIR}/{name}").read_text() for name in ["QuantOsScreen.kt", "QuantScreens.kt", "QuantScreens2.kt", "SettingsCategories.kt", "AutonomousController.kt"])
 
     if "sanitizeFeedStatus" not in observer:
         problems.append("MarketObserver must sanitize feed status so synthetic data can never be LIVE")
