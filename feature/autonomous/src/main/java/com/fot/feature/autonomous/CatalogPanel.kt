@@ -28,7 +28,6 @@ import com.fot.core.designsystem.components.FotSearchField
 import com.fot.core.designsystem.components.FotToolTile
 import com.fot.core.designsystem.fx.FotSigil
 import com.fot.core.designsystem.fx.fotArrive
-import com.fot.core.designsystem.fx.fotMetal
 import com.fot.core.designsystem.theme.FotTheme
 import com.fot.core.p23.zoo.Catalog
 import com.fot.core.p23.zoo.CatalogEntry
@@ -59,7 +58,7 @@ internal fun CatalogPanel(controller: AutonomousController) {
         }
         var most by remember(kind, query) { mutableIntStateOf(FIRST) }
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(t.space.space3)) {
-            Text(open.kind.label, style = t.type.section.fotMetal(), color = t.colors.textPrimary)
+            Text(open.kind.label, style = t.type.section, color = t.colors.textPrimary)
             Text(open.kind.what, style = t.type.caption, color = t.colors.textSecondary)
             Text("${open.entries.size} different" + if (open.names > open.entries.size) " under ${open.names} names" else "", style = t.type.numeric, color = t.colors.textPrimary, modifier = Modifier.testTag("catalog_count"))
             if (open.entries.isNotEmpty()) FotSearchField(query, { query = it.take(80) }, "Search ${open.kind.label}", onClear = { query = "" }, testTag = "catalog_search")
@@ -77,7 +76,7 @@ private fun CatalogRow(entry: CatalogEntry, order: Int) {
     Column(Modifier.fillMaxWidth().fotArrive(order).testTag("catalog_entry_$order"), verticalArrangement = Arrangement.spacedBy(t.space.space1)) {
         Text(entry.label, style = t.type.body, color = t.colors.textPrimary)
         Text(entry.detail, style = t.type.caption, color = t.colors.textSecondary)
-        if (entry.also.isNotEmpty()) Text("Same as ${entry.also.joinToString()}", style = t.type.caption, color = t.fx.gold)
+        if (entry.also.isNotEmpty()) Text("Same as ${entry.also.joinToString()}", style = t.type.caption, color = t.colors.accent)
     }
 }
 

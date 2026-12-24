@@ -15,7 +15,6 @@ import com.fot.core.p23.agent.ToolExecutionContext
 import com.fot.core.p23.agent.ToolResult
 import com.fot.feature.autonomous.AutonomousController
 import com.fot.feature.autonomous.QuantDestination
-import com.fot.core.model.shell.FotNavGroup
 import com.fot.feature.workspace.terminal.TerminalController
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -45,11 +44,11 @@ class P22ControllerTest {
         (c.p23Facade.invokeTool(AgentToolCall(name, agent, input), ToolExecutionContext(AgentSkills.byId(agent)!!.permissions, enforceAgentAllowlist = true)) as ToolResult.Success).output
 
     @Test
-    fun everySectionSharesTheChartAndAScreenRemembersItsLastSection() {
+    fun everySectionSharesTheChartAndResearchRemembersItsLastSection() {
         val (terminal, c) = pair(persist = false)
         assertEquals(QuantDestination.AI_INTELLIGENCE, c.destination)
         terminal.updateActivePane(instrumentId = "XAUUSD", timeframeLabel = "4H")
-        assertEquals("a screen opens on its first section", QuantDestination.DISCOVERY, c.lastSection(FotNavGroup.RESEARCH))
+        assertEquals("Research opens on its first section", QuantDestination.DISCOVERY, c.lastSection)
 
         c.selectDestination(QuantDestination.BACKTEST_LAB)
         assertEquals(QuantDestination.BACKTEST_LAB, c.destination)
@@ -57,8 +56,7 @@ class P22ControllerTest {
         assertEquals("4H", c.activeSeries().timeframe.label)
 
         c.selectDestination(QuantDestination.LEARNING_CENTER)
-        assertEquals(QuantDestination.BACKTEST_LAB, c.lastSection(FotNavGroup.RESEARCH))
-        assertEquals(QuantDestination.LEARNING_CENTER, c.lastSection(FotNavGroup.MEMORY))
+        assertEquals(QuantDestination.LEARNING_CENTER, c.lastSection)
         assertEquals("XAUUSD", terminal.state.activePane().instrumentId)
         assertEquals("4H", terminal.state.activePane().timeframeLabel)
     }

@@ -1,5 +1,7 @@
 package com.fot.core.p23.agent
 
+import com.fot.core.autonomous.live.ResearchEventKind
+import com.fot.core.autonomous.live.ResearchProbe
 import com.fot.core.autonomous.execution.MarketSeries
 import com.fot.core.charts.engine.IndicatorDisplayConfig
 import com.fot.core.charts.template.ChartLayers
@@ -50,6 +52,7 @@ internal class ChartControlTools(private val control: ChartControl, /** The text
         val chart = control.open(input["market"]?.let { market(it, input[OWN_NAMES].toBoolean()) }, timeframe, asOf)
         val s = chart.series
         val step = s.timeframe.minutes * 60_000L
+        ResearchProbe.market(s.live) { ResearchProbe.current()?.emit(ResearchEventKind.CHART_OPENED, toMs = s.candles.last().openTimeEpochMs, text = "${s.symbol} ${s.timeframe.label}") }
         return mapOf("status" to "OPEN", SYMBOL to s.symbol, TIMEFRAME to s.timeframe.label, "source" to s.feedLabel, FEED to s.feedId, DATASET to s.datasetId.orEmpty(), SYNTHETIC to s.isSynthetic.toString(), AS_OF to chart.asOfMs.toString(),
             "bars" to "${s.candles.size}, from ${s.candles.first().openTimeEpochMs} to ${s.candles.last().openTimeEpochMs + step}",
             "note" to "All later calls read this chart. Results from before belong to the chart that they name." + if (chart.asOfMs == 0L) "" else " Later bars are hidden. What you read of them before is no forecast, and a judgement here is no test.")
@@ -72,6 +75,7 @@ internal class ChartControlTools(private val control: ChartControl, /** The text
             if (read.size < open.size) "${open.size - read.size} more. A scan reads ${MarketScan.MAX_MARKETS} markets at most. Name the ones to read." else null)
         val asOf = input[AS_OF]?.toLong() ?: 0L
         val frame = barSize(input["barSize"] ?: input.getValue(TIMEFRAME))
+        ResearchProbe.current()?.emit(ResearchEventKind.SCAN_STARTED, text = "${read.size} markets: ${condition.text}")
         val rows = MarketScan(control, frame, asOf, nowMs).run(condition, read) { ToolExecutionScope.current()?.requireActive() }
         return MarketScan.report(rows, condition, frame, asOf, left.joinToString(" "))
     }
@@ -108,7 +112,9 @@ internal class ChartControlTools(private val control: ChartControl, /** The text
         // Which one goes is decided by its name. Its numbers do not matter.
         val remove = indicators("remove").map { it.indicatorId }
         add.firstOrNull { it.indicatorId in remove }?.let { error("${it.label} cannot be added and removed. Adding it again changes its numbers.") }
-        return mapOf("status" to "SHOWN") + control.show(ChartLook(from, to, show, hide, input["view"], input["template"], add, remove)) +
+        val shown = control.show(ChartLook(from, to, show, hide, input["view"], input["template"], add, remove))
+        add.forEach { i -> ResearchProbe.current()?.emit(ResearchEventKind.INDICATOR_ADDED, i.indicatorId, from, to, text = i.label.ifEmpty { i.indicatorId }) }
+        return mapOf("status" to "SHOWN") + shown +
             (if (input["view"].let { it == null || it == ChartControl.VIEWS.first() }) emptyMap() else mapOf("note" to "Where no single trades are known, this view is built from bars, and the screen says so."))
     }
 

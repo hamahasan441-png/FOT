@@ -84,7 +84,7 @@ The 20 D13 decisions from Phase 1 (`fot-p1/registers/decision_register.json`) re
 
 ### V5-DEC-09 — Unique animations and a premium fantasy look
 
-- **Status:** **DECIDED** — 2026-12-23. Owner instruction (Sorani Kurdish), in English: unique animations for the actions and movements; the steps that the AI does on the chart shown with extraordinary, stunning animations; the tools, indicators and drawing tools in an amazing, fantasy style; a premium and fantasy design for everything.
+- **Status:** **REPLACED** by V5-DEC-10 on 2026-12-24. Decided on 2026-12-23 by an owner instruction (Sorani Kurdish), in English: unique animations for the actions and movements; the steps that the AI does on the chart shown with extraordinary, stunning animations; the tools, indicators and drawing tools in an amazing, fantasy style; a premium and fantasy design for everything.
 - **Effect:**
   - `06 §8` no longer forbids looping movement in general. A light may loop only while something real happens (Master AI works, data loads, a live feed runs) and stops with it. `06 §11` describes the look.
   - The Obsidian look gets glass, gold and light through one token group, `FotFxTokens`. High contrast and the legacy looks stay flat, without any glow or gradient.
@@ -92,6 +92,32 @@ The 20 D13 decisions from Phase 1 (`fot-p1/registers/decision_register.json`) re
   - No price, bar, volume or indicator value moves between two states. A drawing or an indicator is only revealed, and it ends in exactly the lines that the chart draws without movement.
   - The chart shows a step of Master AI only when that step ran. A step has its text beside its light, and a failed step looks and reads different from a finished one.
   - Text keeps at least the contrast of `06 §1`, and Reduce Motion shows the end of every movement at once.
+
+### V5-DEC-10 — A restrained look, live research on the chart, three main screens
+
+- **Status:** **DECIDED** — 2026-12-24. The master engineering directive of the owner asks for a professional, restrained workspace ("No fantasy animation. No excessive gradients. No neon effects. No decorative AI avatars."), for research that is seen on the chart while it runs, and for three main screens: Chart, Research and Settings.
+- **Effect:**
+  - It replaces V5-DEC-09. Glass, gold, glows, orbs, sparks and moving lights are gone. `FotFxTokens` holds sizes and times only, and every colour comes from `FotColorTokens`.
+  - A movement says that something changed. A drawing appears in 280 ms and the chart moves in 320 ms. Nothing loops, and Reduce Motion shows the end at once.
+  - What moves on the chart while Master AI works comes from events of the engines (`core.autonomous.live`): bars that are tested, trades, windows, findings, and one cursor for each part that works. No event, no movement.
+  - The main screens are Chart, Research and Settings. Research holds the areas Research, Analysis and Memory, and a list opens each section. Earlier routes and saved layouts still work. Master AI is a sheet over every screen, and the screen behind it stays visible.
+  - One bar stands above the chart. All other controls are in a toolbox that opens on demand. The full chart hides the bars of the shell. It is the only place without the provenance badge, and its own line names the source of the prices; `tools/v5/scan_shell.py` checks both. On a phone of 412 × 915 dp the chart takes 79 % of the screen with the bars and 94 % without them (`N02AppShellPhoneTest`).
+- **What does not change:** the rules of V5-DEC-09 for honest numbers. No price, bar or value moves between two states, a step is shown only when it ran, and colour is never the only difference.
+- **Speed and result:** the engine is the same with and without a view. The pace only adds waiting between bars, and only while the chart is on the screen (`LiveResearchTest`, `LiveMissionTest`).
+
+### V5-DEC-11 — Brokers: an edge without a connection
+
+- **Status:** **DECIDED** — 2026-12-24, under the master engineering directive ("report it honestly and preserve a clean adapter interface").
+- **Effect:** JForex is blocked and Dukascopy binary options are not supported. `BrokerAdapter` holds the state and the reason of every function. The measurements are in `fot-qx/integration/PHASE08_BROKER_COMPATIBILITY.md`.
+- **Reason:** the official SDK is the desktop client, states no licence for another app, and was never tried on a phone. For binary options no interface for applications exists.
+- **What would change it:** a written permission of Dukascopy and a demo account of the owner, or a FIX contract.
+
+### V5-DEC-12 — A strategy that changes between the tests of a walk-forward
+
+- **Status:** **DECIDED** — 2026-12-24, under the master engineering directive.
+- **Effect:** `EvolvingWalkForward` trains, checks, freezes one version, tests it, and looks at the losing trades of the finished test. They choose which changes of a fixed list are tried next. A change is taken only when it wins in training and in the check, on bars before the next test.
+- **Why the comparison with two others:** the rule of the change is a part of the strategy that is tested. The strategy that never changes shows whether changing helped. The strategy that changes by lot shows whether the look at the failures helped.
+- **Limits:** below 30 test windows no difference is claimed. The kinds of failure are observations and no proven causes. The result is research on development bars and promotes nothing.
 
 ## 2. Phase 1 D13 decisions touched by V5 (all remain UNDECIDED)
 

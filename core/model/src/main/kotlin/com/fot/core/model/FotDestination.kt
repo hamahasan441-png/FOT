@@ -2,22 +2,27 @@ package com.fot.core.model
 
 /*
  * Destination registry. One typed catalog of the workspaces of the app. Navigation, the command
- * palette, deep links and tests read from it. The app has exactly four main screens (Chart, Master AI,
- * Research, Memory) and one Settings panel (Phase 11). Every destination belongs to one of them.
+ * palette, deep links and tests read from it. The app has exactly three main screens (V5-DEC-10): Chart,
+ * Research and Settings. Research holds the sections of three areas: Master AI, Research and Memory.
+ * The conversation with Master AI is a sheet over every screen, so it has no route.
  *
  * The routes of earlier versions stay in the catalog as aliases, so a saved session, a deep link or
  * an old screen id opens the real screen of today. The Chart workspaces are views of one terminal:
  * each has a `terminal/<tag>` route that selects the workspace and lands on `terminal`. The sections
- * of the other three screens have `<screen>/<section>` routes.
+ * of Research have `<area>/<section>` routes.
  */
 
-/** The four main screens and the Settings panel. */
+/** The chart, the three areas of Research and the settings. */
 enum class DestinationGroup(val label: String) {
     CHART("Chart"),
-    MASTER_AI("Master AI"),
+    MASTER_AI("Analysis"),
     RESEARCH("Research"),
     MEMORY("Memory"),
     SETTINGS("Settings"),
+    ;
+
+    /** First part of the routes of this area, for example `master-ai`. */
+    val key: String get() = name.lowercase().replace('_', '-')
 }
 
 /**
@@ -101,7 +106,7 @@ object FotDestinations {
     /** V5 N03: `quant-os/<QuantDestination.tag>` opens that Quant OS section and resolves to its destination. */
     const val QUANT_SECTION_PREFIX = "quant-os/"
 
-    /** Screen part of a section route, for example `research` in `research/backtest_lab`. */
+    /** Area part of a section route, for example `research` in `research/backtest_lab`. */
     val SECTION_PREFIXES: Map<String, DestinationGroup> = linkedMapOf(
         "master-ai/" to DestinationGroup.MASTER_AI, "research/" to DestinationGroup.RESEARCH, "memory/" to DestinationGroup.MEMORY,
     )

@@ -1,5 +1,6 @@
 package com.fot.app
 
+import com.fot.feature.autonomous.MasterAiContent
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -282,9 +283,8 @@ class MasterAiChartTest {
         val mine = t.viewText()
         a.c.chat.connection = connection
         a.c.chat.changeSettings(a.c.chat.settings.with("vendor/model", "2.50"))
-        a.c.selectDestination(QuantDestination.AI_INTELLIGENCE)
         var asked = 0
-        rule.setContent { QuantOsScreen(controller = a.c, onOpenChart = { asked++ }) }
+        rule.setContent { MasterAiContent(a.c, onOpenChart = { asked++ }) }
         rule.waitForIdle()
         a.c.chat.send("What is the trend of gold?")
         until("the first answer") { !a.c.chat.busy && a.c.chat.messages.lastOrNull()?.fromOwner == false }

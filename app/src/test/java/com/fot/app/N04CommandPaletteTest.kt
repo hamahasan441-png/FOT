@@ -196,7 +196,7 @@ class N04CommandPaletteTest {
             if (label != null && visited.none { it.first == label }) visited += label to n.boundsInRoot.top
         }
         val tabs = visited.takeWhile { it.first != "rail_search" }
-        assertTrue("Tab reaches at least four rail tabs: $visited", tabs.size >= 4)
+        assertTrue("Tab reaches the three rail tabs: $visited", tabs.size == 3)
         assertEquals("rail tabs are visited top to bottom", tabs.sortedBy { it.second }, tabs)
         assertEquals("search comes after the last rail tab", "rail_search", visited.getOrNull(tabs.size)?.first)
     }

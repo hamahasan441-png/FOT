@@ -107,12 +107,3 @@ internal fun RiskDestination(controller: AutonomousController) {
 }
 
 private const val MAX_RISK_ROWS = 6
-
-/** The part of the Settings panel that belongs to AI, paper trading, stores and diagnostics. */
-@Composable
-fun QuantSettingsSections(controller: AutonomousController) {
-    val runner = rememberActionRunner(controller)
-    controller.message?.let { Text(it, color = FotTheme.tokens.colors.textSecondary, style = FotTheme.tokens.type.caption, modifier = Modifier.testTag("quant_message")) }
-    if (runner.busy) Text("Working…", color = FotTheme.tokens.colors.warning, style = FotTheme.tokens.type.caption, modifier = Modifier.testTag("quant_busy"))
-    SettingsDestination(controller, runner.run)
-}

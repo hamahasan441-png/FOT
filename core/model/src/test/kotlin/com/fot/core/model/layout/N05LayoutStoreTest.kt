@@ -224,9 +224,8 @@ class N05LayoutStoreTest {
         }
         val now = store()
         assertEquals(listOf("Desk", "Desk 2"), now.layouts("TRADE").map { it.name })
-        assertEquals(listOf("AI"), now.layouts("MASTER_AI").map { it.name })
-        assertEquals(listOf("Lab", "Lab 2", "Lab 3"), now.layouts("RESEARCH").map { it.name })
+        assertEquals(listOf("AI", "Lab", "Lab 2", "Lab 3"), now.layouts("RESEARCH").map { it.name })
         assertTrue(now.layouts("HOME").isEmpty())
-        assertEquals("nothing is lost", 6, listOf("TRADE", "MASTER_AI", "RESEARCH", "MEMORY").sumOf { now.layouts(it).size })
+        assertEquals("nothing is lost", 6, listOf("TRADE", "RESEARCH").sumOf { now.layouts(it).size })
     }
 }

@@ -1,5 +1,6 @@
 package com.fot.app
 
+import com.fot.feature.autonomous.MasterAiContent
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertTextEquals
@@ -74,7 +75,7 @@ class MasterAiTaskTest {
     )
 
     private fun controller(dir: File) = AutonomousController(filesDir = dir, terminal = TerminalController(filesDir = dir, persist = false), persist = true).also { it.chat.connection = connection }
-    private fun show(c: AutonomousController) { c.selectDestination(QuantDestination.AI_INTELLIGENCE); rule.setContent { QuantOsScreen(controller = c) }; rule.waitForIdle() }
+    private fun show(c: AutonomousController) { rule.setContent { if (c.destination == QuantDestination.KNOWLEDGE) QuantOsScreen(controller = c) else MasterAiContent(c) }; rule.waitForIdle() }
     private fun click(tag: String) { rule.onNodeWithTag(tag).performSemanticsAction(SemanticsActions.OnClick); rule.waitForIdle() }
     private fun waitUntil(condition: () -> Boolean) { rule.waitUntil(timeoutMillis = 60_000) { ShadowLooper.idleMainLooper(); condition() }; rule.waitForIdle() }
 

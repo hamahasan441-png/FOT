@@ -99,14 +99,11 @@ import com.fot.core.charts.orderflow.FlowPaneSpec
 import com.fot.core.charts.orderflow.PaneAxis
 import com.fot.core.designsystem.components.FotBadge
 import com.fot.core.designsystem.components.FotTone
-import com.fot.core.designsystem.fx.drawSpark
-import com.fot.core.designsystem.fx.fotGlass
+import com.fot.core.designsystem.fx.fotSurface
 import com.fot.core.designsystem.fx.fxMoves
-import com.fot.core.designsystem.fx.rememberFxOnce
 import com.fot.core.designsystem.perf.FotPerfTrace
 import com.fot.core.designsystem.theme.FotChartTokens
 import com.fot.core.designsystem.theme.FotColors
-import com.fot.core.designsystem.theme.FotFxTokens
 import com.fot.core.designsystem.theme.currentFotWindowClass
 import com.fot.core.designsystem.theme.FotWidthClass
 import com.fot.core.designsystem.theme.FotTheme
@@ -336,20 +333,18 @@ fun FotChartPane(
     val selectedTrade = selectedTradeId?.let { id -> tradeOverlays.firstOrNull { it.tradeId == id } }
     val htfBars = if (exactBars && controller.isLayerVisible(ChartLayers.HTF_OVERLAY) && pane.chartType.name != "RENKO") controller.htfBars(pane, allCandles) else emptyList()
 
-    // What a light makes now. The chart leaves these things out until they are whole (V5-DEC-09).
+    // New things that draw themselves now. The chart leaves them out until they are whole.
     val news = controller.news
+    val live = LocalLiveResearch.current
+    if (live != null && isActive && !controller.tableMode) LiveResearchPulse(live, controller, keyboardInput)
     val frame = remember(paneIndex) { ChartFrame() }
     val bars = remember(paneIndex) { BarLook() }
     val symbol = controller.symbolOf(pane)
     val gone = news.gone.filter { drawingsShown && (it.symbol.isEmpty() || it.symbol == symbol) }
     val making = objects.filter { drawingsShown && !it.hidden && it.id in news }.map { Making(it.id, fx.time.penMs) } +
-        indicatorComputations.map { ChartNews.indicator(paneIndex, it.config.indicatorId) }.filter { it in news }.map { Making(it, fx.time.revealMs) } +
-        gone.map { Making(ChartNews.leaving(it), fx.time.rippleMs) }
+        indicatorComputations.map { ChartNews.indicator(paneIndex, it.config.indicatorId) }.filter { it in news }.map { Making(it, fx.time.penMs) } +
+        gone.map { Making(ChartNews.leaving(it), fx.time.leaveMs) }
     val clock = rememberMaking(making) { news.seen(it) }
-    // Many glowing lines would hide the prices and cost time in every picture.
-    val lineGlow = if (indicatorComputations.sumOf { it.result.outputs.size } <= GLOWING_LINES) fx.light else 0f
-    var touch by remember(paneIndex) { mutableStateOf<Pair<Int, Offset>?>(null) }
-    fun touched(at: Offset) { touch = ((touch?.first ?: 0) + 1) to at }
 
     var pendingAnchors by remember(paneIndex) { mutableStateOf(listOf<DrawingAnchor>()) }
     var crosshairY by remember(paneIndex) { mutableStateOf<Float?>(null) }
@@ -433,7 +428,6 @@ fun FotChartPane(
                                         (Offset(m.xForAnchor(last.timeMs), m.yForPrice(last.price)) - tap).getDistance() <= DrawingHitTester.TOLERANCE_PX * density
                                     }
                                     val next = if (ends) pendingAnchors else pendingAnchors + anchor
-                                    touched(tap)
                                     if (ends || next.size >= tool.maxAnchors) {
                                         pendingAnchors = emptyList()
                                         val created = controller.addDrawing(paneIndex, tool, next)
@@ -446,8 +440,8 @@ fun FotChartPane(
                                 val mapper = ChartTimePriceMapper(geometry, renderBarMs)
                                 val hit = DrawingHitTester.hitTest(controller.drawingObjects(paneIndex), mapper, tap.x, tap.y, plot = geometry.plot)
                                 when (hit) {
-                                    is DrawingHit.Handle -> { controller.selectDrawing(paneIndex, hit.objectId); touched(tap) }
-                                    is DrawingHit.Body -> { controller.selectDrawing(paneIndex, hit.objectId); touched(tap) }
+                                    is DrawingHit.Handle -> { controller.selectDrawing(paneIndex, hit.objectId) }
+                                    is DrawingHit.Body -> { controller.selectDrawing(paneIndex, hit.objectId) }
                                     null -> controller.selectDrawing(paneIndex, null)
                                 }
                                 // V5 C03: a tap inside a trade bracket selects that trade (the trade list highlights it).
@@ -539,7 +533,6 @@ fun FotChartPane(
                     frame.mapper = mapper
                     frame.subPlots = layout.subPlots
                     frame.volumePlot = layout.volumePlot
-                    drawPlotGround(plot, fx)
 
                     // Session shading (UTC hours)
                     if (controller.isLayerVisible(ChartLayers.SESSIONS) && pane.chartType.name != "RENKO") {
@@ -579,7 +572,6 @@ fun FotChartPane(
                             val x = geometry.xForVisible(tick.index)
                             drawLine(gridColor.copy(alpha = if (tick.major) 0.6f else 0.35f), Offset(x, plot.top), Offset(x, plot.bottom), strokeWidth = 1f)
                         }
-                        drawGridStars(timeAxis.ticks.map { geometry.xForVisible(it.index) }, priceAxis.ticks.map { geometry.yForPrice(it.price) }.filter { it in plot.top..plot.bottom }, fx)
                     }
 
                     // Nothing was observed in these places. Only drawings reach into them.
@@ -594,7 +586,7 @@ fun FotChartPane(
                     if (volumePlot != null) {
                         drawRect(colors.raised.copy(alpha = 0.35f), Offset(volumePlot.left, volumePlot.top), Size(volumePlot.width, volumePlot.height))
                         clipRect(volumePlot.left, volumePlot.top, volumePlot.right, volumePlot.bottom) {
-                            bars.volume(this, geometry, volumePlot, colors.bull, colors.bear, fx.light)
+                            bars.volume(this, geometry, volumePlot, colors.bull, colors.bear)
                         }
                         drawLabel("VOL · ${controller.volumeSemanticsLabel(pane).take(34)}", volumePlot.left + 4f, volumePlot.top + 10f * density, colors.textMuted, CHART_TEXT_SP * density * textScale)
                     }
@@ -602,7 +594,7 @@ fun FotChartPane(
                     // Price series
                     if (controller.isLayerVisible(ChartLayers.CANDLES)) {
                         clipRect(plot.left, plot.top, plot.right, plot.bottom) {
-                            drawPriceSeries(geometry, pane.chartType.name, colors, visual.bullColorToken, visual.bearColorToken, visual.backgroundColorToken, visual.showPriceLine, bars, fx)
+                            drawPriceSeries(geometry, pane.chartType.name, colors, visual.bullColorToken, visual.bearColorToken, visual.backgroundColorToken, visual.showPriceLine, bars)
                         }
                     }
 
@@ -611,7 +603,7 @@ fun FotChartPane(
                         clipRect(plot.left, plot.top, plot.right, plot.bottom) {
                             indicatorComputations.forEach { comp ->
                                 if (moves && ChartNews.indicator(paneIndex, comp.config.indicatorId) in news) return@forEach
-                                drawIndicator(comp, geometry, colors, lineGlow)
+                                drawIndicator(comp, geometry, colors)
                             }
                         }
                     }
@@ -795,16 +787,15 @@ fun FotChartPane(
                             objects.forEach { obj ->
                                 if (moves && obj.id in news) return@forEach
                                 val ink = inkOf(obj, mapper, geometry, density, precision, tickSize) ?: return@forEach
-                                val look = InkLook.of(obj, colors, density, CHART_TEXT_SP * density * textScale, fx, selected = obj.id == selectedDrawingId)
+                                val look = InkLook.of(obj, colors, density, CHART_TEXT_SP * density * textScale)
                                 drawInk(ink, look)
-                                drawMaker(obj, ink, fx)
-                                if (obj.id == selectedDrawingId) drawJewels(ink, look, colors, fx)
+                                if (obj.id == selectedDrawingId) drawHandles(ink, look, colors)
                             }
                             val corners = pendingAnchors.map { Offset(mapper.xForAnchor(it.timeMs), mapper.yForPrice(it.price)) }
                             corners.zipWithNext { from, to -> drawLine(colors.primary, from, to, strokeWidth = 1.2f * density, pathEffect = dashed()) }
                             corners.forEach { at ->
                                 drawLine(colors.primary.copy(alpha = 0.6f), at, Offset(at.x, plot.bottom), strokeWidth = 1f, pathEffect = dashed())
-                                if (fx.lit) drawSpark(at, 3f * density, colors.primary, fx.star, 1f) else drawCircle(colors.primary, radius = 4f * density, center = at)
+                                drawCircle(colors.primary, radius = 4f * density, center = at)
                             }
                         }
                     }
@@ -851,7 +842,7 @@ fun FotChartPane(
                                 drawLine(colors.textMuted.copy(alpha = 0.4f), Offset(subPlot.left, zero), Offset(subPlot.right, zero), strokeWidth = 1f)
                             }
                             if (!moves || ChartNews.indicator(paneIndex, comp.config.indicatorId) !in news) clipRect(subPlot.left, subPlot.top, subPlot.right, subPlot.bottom) {
-                                drawIndicatorBelow(comp, geometry, subPlot, colors, lineGlow)
+                                drawIndicatorBelow(comp, geometry, subPlot, colors)
                             }
                             var labelX = subPlot.left + 4f * density
                             outputs.forEachIndexed { outIdx, output ->
@@ -884,37 +875,31 @@ fun FotChartPane(
                 }
             }
 
-            // Lights above the chart. Each has a layer of its own and is there only while something happens.
+            // Layers above the bars. Each is there only while something happens.
             val stage = if (isActive && !controller.tableMode) rememberStage(controller.activity()) else null
             if (!controller.tableMode) {
-                if (making.isNotEmpty() && moves) MakingLights(frame) { geometry, mapper ->
+                if (making.isNotEmpty() && moves) MakingLayer(frame) { geometry, mapper ->
                     val plot = geometry.plot
                     clipRect(plot.left, plot.top, plot.right, plot.bottom) {
-                        fun look(obj: DrawingObject) = InkLook.of(obj, colors, density, CHART_TEXT_SP * density * textScale, fx, selected = obj.id == selectedDrawingId)
+                        fun look(obj: DrawingObject) = InkLook.of(obj, colors, density, CHART_TEXT_SP * density * textScale)
                         making.forEach { item ->
                             val done = clock.done(item)
-                            objects.firstOrNull { it.id == item.id }?.let { obj -> inkOf(obj, mapper, geometry, density, precision, tickSize)?.let { drawMaking(it, look(obj), done, fx) } }
-                            gone.firstOrNull { ChartNews.leaving(it) == item.id }?.let { obj -> inkOf(obj, mapper, geometry, density, precision, tickSize)?.let { drawLeaving(it, look(obj), done, fx) } }
+                            objects.firstOrNull { it.id == item.id }?.let { obj -> inkOf(obj, mapper, geometry, density, precision, tickSize)?.let { drawInk(it, look(obj), done) } }
+                            gone.firstOrNull { ChartNews.leaving(it) == item.id }?.let { obj -> inkOf(obj, mapper, geometry, density, precision, tickSize)?.let { drawLeaving(it, look(obj), done) } }
                         }
                     }
                     val below = indicatorComputations.filter { comp -> comp.result.outputs.any { it.pane == IndicatorPane.SEPARATE_PANE } }
                     making.forEach { item ->
                         val comp = indicatorComputations.firstOrNull { ChartNews.indicator(paneIndex, it.config.indicatorId) == item.id } ?: return@forEach
-                        // The line grows from the left with a light at its end.
+                        // The line grows from the left.
                         val edge = plot.left + plot.width * clock.done(item)
-                        clipRect(plot.left, plot.top, edge, plot.bottom) { drawIndicator(comp, geometry, colors, lineGlow) }
-                        clipRect(plot.left, plot.top, plot.right, plot.bottom) { drawIndicatorFront(comp, geometry, edge, colors, fx) }
+                        clipRect(plot.left, plot.top, edge, plot.bottom) { drawIndicator(comp, geometry, colors) }
                         frame.subPlots.getOrNull(below.indexOf(comp))?.let { sub ->
-                            clipRect(sub.left, sub.top, edge, sub.bottom) { drawIndicatorBelow(comp, geometry, sub, colors, lineGlow) }
-                            clipRect(sub.left, sub.top, sub.right, sub.bottom) { drawIndicatorFront(comp, geometry, edge, colors, fx, sub) }
+                            clipRect(sub.left, sub.top, edge, sub.bottom) { drawIndicatorBelow(comp, geometry, sub, colors) }
                         }
                     }
                 }
-                // Only a finished bar of a live market makes this ring.
-                val arrived = key(series) { rememberFxOnce(if (controller.isLive(pane)) lastDisplay?.let { it.openTimeEpochMs to it.close } else null, fx.time.rippleMs) }
-                ChartMoments(frame, touch?.second, rememberFxOnce(touch?.first, fx.time.rippleMs), arrived, rememberFxOnce(if (isActive) controller.glides else null, fx.time.portalMs))
-                ChartCurtain(frame, rememberFxOnce("$series|${total > 0}", fx.time.curtainMs), colors.colorForToken(visual.backgroundColorToken))
-                if (stage != null) StageLights(stage, frame, colors.bull, colors.bear)
+                if (live != null && isActive) LiveLayer(live, frame, viewport, controller.liveMarket(paneIndex), CHART_TEXT_SP * densityInfo.density * textScale)
             }
 
             if (showHeader && !controller.tableMode) {
@@ -931,7 +916,7 @@ fun FotChartPane(
                     Row(
                         modifier = Modifier
                             .weight(1f, fill = false)
-                            .fotGlass(FotTheme.tokens.radius.tight)
+                            .fotSurface(FotTheme.tokens.radius.tight)
                             .padding(horizontal = 6.dp, vertical = 2.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -972,10 +957,10 @@ fun FotChartPane(
                     .padding(start = 6.dp, end = with(densityInfo) { gutters.axisWidth.toDp() }, bottom = with(densityInfo) { (gutters.axisHeight + gutters.bottomInset).toDp() } + 4.dp),
                 verticalArrangement = Arrangement.spacedBy(FotTheme.tokens.space.space1),
             ) {
-                AiCapsule(stage, LocalOpenMasterAi.current, Modifier.align(Alignment.CenterHorizontally))
+                AiCapsule(stage, live?.scene?.takeIf { isActive && live.settings.liveView }, LocalOpenMasterAi.current, Modifier.align(Alignment.CenterHorizontally)) { if (live != null && isActive) LiveControls(live, controller) }
                 if (crosshairCandle != null && !controller.tableMode) Column(
                     modifier = Modifier
-                        .fotGlass(FotTheme.tokens.radius.tight)
+                        .fotSurface(FotTheme.tokens.radius.tight)
                         .padding(horizontal = 6.dp, vertical = 2.dp)
                         .testTag("terminal_inspector_$paneIndex"),
                 ) {
@@ -1065,8 +1050,6 @@ internal fun DrawScope.drawLabel(text: String, x: Float, y: Float, color: Color,
     ChartText.draw(drawContext.canvas.nativeCanvas, text, clampedX, y.coerceIn(8f, maxY), argb, textPx)
 }
 
-/** Up to so many lines of indicators glow. */
-private const val GLOWING_LINES = 6
 private const val BAND_ALPHA = 0.06f
 
 /** Letters of the name of an indicator in front of its values. A formula can be very long. */
@@ -1214,7 +1197,7 @@ private fun IndicatorComputation.below(): List<IndicatorOutput> = result.outputs
 private fun IndicatorComputation.color(line: Int, colors: FotColors): Color = if (line == 0) colors.colorForToken(config.colorToken) else paletteColor(colors, line)
 
 /** Draws the visible part of a line. A missing value is a gap. */
-private fun DrawScope.drawSeriesLine(geometry: ChartGeometry, values: List<Double?>, color: Color, strokeWidth: Float, glow: Float, y: (Double) -> Float) {
+private fun DrawScope.drawSeriesLine(geometry: ChartGeometry, values: List<Double?>, color: Color, strokeWidth: Float, y: (Double) -> Float) {
     val path = Path()
     var started = false
     for (absolute in geometry.firstIndex until geometry.firstIndex + geometry.candles.size) {
@@ -1223,17 +1206,16 @@ private fun DrawScope.drawSeriesLine(geometry: ChartGeometry, values: List<Doubl
         val x = geometry.plot.left + ((absolute - geometry.firstIndex) + 0.5f) * geometry.barWidth
         if (started) path.lineTo(x, y(value)) else { path.moveTo(x, y(value)); started = true }
     }
-    if (glow > 0f) drawPath(path, color.copy(alpha = 0.17f * glow), style = Stroke(width = strokeWidth * 3.6f, cap = StrokeCap.Round, join = StrokeJoin.Round))
     drawPath(path, color, style = Stroke(width = strokeWidth, cap = StrokeCap.Round))
 }
 
 /** The lines of an indicator over the prices, a soft colour between its upper and its lower one, and its volume profile. */
-private fun DrawScope.drawIndicator(comp: IndicatorComputation, geometry: ChartGeometry, colors: FotColors, glow: Float) {
+private fun DrawScope.drawIndicator(comp: IndicatorComputation, geometry: ChartGeometry, colors: FotColors) {
     val plot = geometry.plot
     val over = comp.result.outputs.withIndex().filter { it.value.pane == IndicatorPane.OVERLAY }
     fun line(vararg keys: String) = over.firstOrNull { it.value.key in keys }?.value?.values
     val (upper, lower) = line("upper", "senkou_a") to line("lower", "senkou_b")
-    if (glow > 0f && upper != null && lower != null) {
+    if (upper != null && lower != null) {
         val band = Path()
         val end = geometry.firstIndex + geometry.candles.size
         fun x(i: Int) = geometry.xForVisible(i - geometry.firstIndex)
@@ -1252,7 +1234,7 @@ private fun DrawScope.drawIndicator(comp: IndicatorComputation, geometry: ChartG
         }
         drawPath(band, comp.color(0, colors).copy(alpha = BAND_ALPHA))
     }
-    over.forEach { (i, output) -> drawSeriesLine(geometry, output.values, comp.color(i, colors), comp.config.lineWidth * density, glow, geometry::yForPrice) }
+    over.forEach { (i, output) -> drawSeriesLine(geometry, output.values, comp.color(i, colors), comp.config.lineWidth * density, geometry::yForPrice) }
     val profile = comp.result.profile ?: return
     if (profile.bins.isEmpty() || profile.totalVolume <= 0.0) return
     val maxBin = profile.bins.maxOf { it.volume }.coerceAtLeast(1e-9)
@@ -1269,29 +1251,15 @@ private fun DrawScope.drawIndicator(comp: IndicatorComputation, geometry: ChartG
 }
 
 /** The lines of an indicator in its pane below the prices. Lines of the same unit share one scale. */
-private fun DrawScope.drawIndicatorBelow(comp: IndicatorComputation, geometry: ChartGeometry, plot: ChartPlot, colors: FotColors, glow: Float) =
+private fun DrawScope.drawIndicatorBelow(comp: IndicatorComputation, geometry: ChartGeometry, plot: ChartPlot, colors: FotColors) =
     comp.scales(geometry).forEachIndexed { i, (output, scale) ->
-        if (scale != null) drawSeriesLine(geometry, output.values, comp.color(i, colors), comp.config.lineWidth * density, glow) { scale.y(it, plot.top, plot.height) }
+        if (scale != null) drawSeriesLine(geometry, output.values, comp.color(i, colors), comp.config.lineWidth * density) { scale.y(it, plot.top, plot.height) }
     }
 
 private fun IndicatorComputation.scales(geometry: ChartGeometry): List<Pair<IndicatorOutput, SubPaneScale?>> {
     val visible = geometry.firstIndex until geometry.firstIndex + geometry.candles.size
     val shared = SubPaneScale.of(below().filterNot { it.ownScale }.map { it.values }, visible)
     return below().map { it to if (it.ownScale) SubPaneScale.of(listOf(it.values), visible) else shared }
-}
-
-/** Lights at the place [x] of the lines of an indicator, while it is drawn. With [below] they stand in that pane. */
-private fun DrawScope.drawIndicatorFront(comp: IndicatorComputation, geometry: ChartGeometry, x: Float, colors: FotColors, fx: FotFxTokens, below: ChartPlot? = null) {
-    val at = (x - geometry.plot.left) / geometry.barWidth - 0.5f
-    val bar = floor(at).toInt()
-    fun light(values: List<Double?>, color: Color, y: (Double) -> Float) {
-        if (bar !in 0 until geometry.candles.size - 1) return
-        val a = values.getOrNull(geometry.firstIndex + bar) ?: return
-        val b = values.getOrNull(geometry.firstIndex + bar + 1) ?: return
-        drawSpark(Offset(x, y(a + (b - a) * (at - bar))), 2.2f * density, color, fx.star, 1f)
-    }
-    if (below != null) comp.scales(geometry).forEachIndexed { i, (output, scale) -> if (scale != null) light(output.values, comp.color(i, colors)) { scale.y(it, below.top, below.height) } }
-    else comp.result.outputs.forEachIndexed { i, output -> if (output.pane == IndicatorPane.OVERLAY) light(output.values, comp.color(i, colors), geometry::yForPrice) }
 }
 
 private fun DrawScope.drawPriceSeries(
@@ -1303,7 +1271,6 @@ private fun DrawScope.drawPriceSeries(
     backgroundToken: String,
     showPriceLine: Boolean,
     bars: BarLook,
-    fx: FotFxTokens,
 ) {
     val plot = geometry.plot
     val bull = colors.colorForToken(bullToken)
@@ -1324,8 +1291,7 @@ private fun DrawScope.drawPriceSeries(
                     lineTo(closes.last().x, plot.bottom)
                     close()
                 }
-                if (fx.lit) drawPath(fill, Brush.verticalGradient(listOf(colors.primary.copy(alpha = 0.34f), colors.primary.copy(alpha = 0f)), closes.minOf { it.y }, plot.bottom))
-                else drawPath(fill, colors.primary.copy(alpha = 0.16f))
+                drawPath(fill, colors.primary.copy(alpha = 0.16f))
             }
             if (chartTypeName == "BASELINE") {
                 val baseline = geometry.candles.first().open
@@ -1339,7 +1305,7 @@ private fun DrawScope.drawPriceSeries(
                 }
                 drawPath(upFill, if (geometry.candles.last().close >= baseline) bull.copy(alpha = 0.14f) else bear.copy(alpha = 0.14f))
             }
-            drawCloseLine(linePath, colors.primary, closes.last(), fx)
+            drawCloseLine(linePath, colors.primary)
         }
         "OHLC_BARS" -> {
             geometry.candles.forEachIndexed { rel, c ->
@@ -1357,7 +1323,7 @@ private fun DrawScope.drawPriceSeries(
         }
         else -> {
             // CANDLESTICK, HOLLOW_CANDLES, HEIKIN_ASHI, RENKO
-            bars.candles(this, geometry, bull, bear, fx.star, fx.light, background.takeIf { chartTypeName == "HOLLOW_CANDLES" })
+            bars.candles(this, geometry, bull, bear, background.takeIf { chartTypeName == "HOLLOW_CANDLES" })
         }
     }
     if (showPriceLine && geometry.candles.isNotEmpty()) {

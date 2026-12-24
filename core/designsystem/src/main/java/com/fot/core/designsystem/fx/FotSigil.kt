@@ -5,7 +5,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.layout.Layout
@@ -19,7 +18,7 @@ import com.fot.core.designsystem.theme.FotTheme
 
 /**
  * The signs of FOT, drawn with lines in a box from 0 to 1. Each kind of step of Master AI and each drawing tool has
- * its own. A sign can be drawn like a drawing on the chart: line after line, by a light.
+ * its own. A sign can be drawn like a drawing on the chart: line after line.
  */
 enum class FotSigil(vararg val lines: InkPath) {
     // Steps of Master AI
@@ -38,6 +37,9 @@ enum class FotSigil(vararg val lines: InkPath) {
     ASK(arc(.5f, .32f, .22f, .22f, 180f, 405f), line(.655f, .475f, .5f, .56f, .5f, .7f), ring(.5f, .87f, .035f)),
     DONE(ring(.5f, .5f, .42f), line(.29f, .52f, .44f, .67f, .72f, .34f)),
     STOPPED(ring(.5f, .5f, .42f), line(.35f, .35f, .65f, .65f), line(.65f, .35f, .35f, .65f)),
+
+    // Main screens
+    SETTINGS(line(.08f, .24f, .5f, .24f), line(.74f, .24f, .92f, .24f), ring(.62f, .24f, .11f), line(.08f, .5f, .2f, .5f), line(.44f, .5f, .92f, .5f), ring(.32f, .5f, .11f), line(.08f, .76f, .56f, .76f), line(.8f, .76f, .92f, .76f), ring(.68f, .76f, .11f)),
 
     // Catalogs. Patterns and knowledge have the signs of their steps.
     ALPHA(line(.9f, .14f, .76f, .46f, .58f, .74f, .36f, .84f, .16f, .72f, .09f, .5f, .16f, .28f, .36f, .16f, .58f, .26f, .76f, .54f, .9f, .86f)),
@@ -83,24 +85,14 @@ private fun box(l: Float, t: Float, r: Float, b: Float) = line(l, t, r, t, r, b,
 fun FotSigil.at(left: Float, top: Float, side: Float): List<InkPath> =
     lines.map { p -> InkPath(FloatArray(p.points.size) { i -> p.points[i] * side + if (i % 2 == 0) left else top }) }
 
-/** Draws the part [done] of a sign, with a spark at the end of every line that is not whole yet. */
-fun DrawScope.drawSigil(lines: List<InkPath>, color: Color, star: Color, width: Float, done: Float, glow: Float) {
-    val light = PenTime.light(done)
-    lines.forEachIndexed { i, whole ->
-        val part = PenTime.line(done, i, lines.size)
-        val piece = whole.piece(0f, part) ?: return@forEachIndexed
-        val path = piece.toPath()
-        drawGlow(path, color, width, glow)
-        drawInk(piece, color, width)
-        if (part < 1f && light > 0f) drawSpark(Offset(whole.x(part), whole.y(part)), width, color, star, light)
-    }
+/** Draws the part [done] of a sign, line after line. */
+fun DrawScope.drawSigil(lines: List<InkPath>, color: Color, width: Float, done: Float = 1f) {
+    lines.forEachIndexed { i, whole -> whole.piece(0f, PenTime.line(done, i, lines.size))?.let { drawInk(it, color, width) } }
 }
 
-/** A sign as an icon. [run] draws it from 0 to 1; without it the sign stands. [glow] is the strength of the light around its lines. */
+/** A sign as an icon. [run] draws it from 0 to 1; without it the sign stands. */
 @Composable
-fun FotSigilIcon(sigil: FotSigil, tint: Color, modifier: Modifier = Modifier, size: Dp = FotTheme.tokens.fx.size.sigil, glow: Float = 0f, run: State<Float>? = null, description: String? = null) {
-    val fx = FotTheme.tokens.fx
-    val light = glow * fx.light
+fun FotSigilIcon(sigil: FotSigil, tint: Color, modifier: Modifier = Modifier, size: Dp = FotTheme.tokens.fx.size.sigil, run: State<Float>? = null, description: String? = null) {
     Layout(
         modifier = modifier.size(size)
             .then(if (description != null) Modifier.semantics { contentDescription = description } else Modifier)
@@ -108,9 +100,19 @@ fun FotSigilIcon(sigil: FotSigil, tint: Color, modifier: Modifier = Modifier, si
                 val side = minOf(this.size.width, this.size.height)
                 val lines = sigil.at((this.size.width - side) / 2f, (this.size.height - side) / 2f, side)
                 val width = (side * LINE_PART).coerceAtLeast(1f)
-                onDrawBehind { drawSigil(lines, tint, fx.star, width, run?.value ?: 1f, light) }
+                onDrawBehind { drawSigil(lines, tint, width, run?.value ?: 1f) }
             },
     ) { _, limits -> layout(limits.minWidth, limits.minHeight) {} }
+}
+
+/** What Master AI does, as its mark shows it. A text beside it always says the same. */
+enum class AiMood(val sigil: FotSigil) { REST(FotSigil.THINK), WORKS(FotSigil.THINK), WAITS(FotSigil.ASK), DONE(FotSigil.DONE), FAILED(FotSigil.STOPPED) }
+
+@Composable
+fun FotAiMark(mood: AiMood, modifier: Modifier = Modifier, size: Dp = FotTheme.tokens.fx.size.sigil) {
+    val c = FotTheme.tokens.colors
+    val tint = when (mood) { AiMood.REST -> c.textSecondary; AiMood.WORKS, AiMood.WAITS -> c.accent; AiMood.DONE -> c.positive; AiMood.FAILED -> c.warning }
+    FotSigilIcon(mood.sigil, tint, modifier, size)
 }
 
 /** Width of the lines of a sign against its side. */

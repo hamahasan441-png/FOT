@@ -8,7 +8,7 @@ The rule is not weakened: the older phase scans still run, and this scan fails w
    unconditionally (missing, commented out, or inside an ``if``/``when``);
 2. ``FotTopBar`` does not render ``FotRiskStateChip`` unconditionally;
 3. ``FotApp.kt`` does not call ``ShellTopBar(`` and ``ShellStatusBar(`` exactly once each, outside any
-   ``if``, in the composable that hosts the app's only ``NavHost(``;
+   ``if`` but the one of the full chart (V5-DEC-10), whose own line must name the source of the prices, in the composable that hosts the app's only ``NavHost(``;
 4. ``FotApp.kt`` has more than one ``NavHost(`` (a route outside the shell), or a ``composable(`` route
    registered after the shell's closing status bar;
 5. the shell's provenance is not taken from ``ShellPresentation.provenance(status.provenance)``, i.e.
@@ -93,6 +93,27 @@ def conditional_depth(body: str, index: int) -> int:
     return braced + (1 if inline else 0)
 
 
+# V5-DEC-10: the full chart hides the bars. It is the only case, and its own line still names the source of the prices.
+FULL_CHART = re.compile(r"\bval fullChart = terminalController\.immersive && currentRoute == TERMINAL_ROUTE\b")
+CHART = "feature/workspace/src/main/java/com/fot/feature/workspace/terminal/ChartTerminalScreen.kt"
+
+
+def full_chart_problems(root: Path, host: str) -> list[str]:
+    """Checks the one case in which the bars may be hidden; empty when the bars are never hidden."""
+    if "if (!fullChart)" not in host:
+        return []
+    problems = []
+    if not FULL_CHART.search(host):
+        problems.append(f"{APP}: only the full chart of the terminal route may hide the bars")
+    chart = root / CHART
+    # The label is a string, so only the comments go here.
+    body = re.sub(r"^\s*//.*$", "", chart.read_text(encoding="utf-8"), flags=re.M) if chart.is_file() else ""
+    line = function_body(body, "FullChartLine") or ""
+    if "if (immersive) FullChartLine(" not in body or "SYNTHETIC DEMO" not in line or "feedBadge(" not in line:
+        problems.append(f"{CHART}: the line of the full chart must name the source of the prices")
+    return problems
+
+
 def check(root: Path) -> list[str]:
     problems: list[str] = []
     try:
@@ -119,6 +140,10 @@ def check(root: Path) -> list[str]:
     if len(re.findall(r"\bNavHost\s*\(", app)) != 1:
         problems.append(f"{APP}: exactly one NavHost( is allowed so every route renders inside the shell")
     host = function_body(app, "FotApp") or ""
+    full_chart = full_chart_problems(root, host)
+    problems += full_chart
+    if not full_chart:
+        host = re.sub(r"if \(!fullChart\) (?=Shell(?:TopBar|StatusBar)\()", "", host)
     for call in ("ShellTopBar(", "ShellStatusBar("):
         n = len(re.findall(r"\b" + re.escape(call), host))
         if n != 1:

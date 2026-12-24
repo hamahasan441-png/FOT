@@ -1,5 +1,10 @@
 package com.fot.core.p23.agent.loop
 
+import com.fot.core.autonomous.live.ResearchEvent
+import com.fot.core.autonomous.live.ResearchEventKind
+import com.fot.core.autonomous.live.ResearchEvents
+import com.fot.core.autonomous.live.ResearchProbe
+import com.fot.core.autonomous.live.ResearchRole
 import com.fot.core.p23.agent.AgentToolCatalog
 import com.fot.core.p23.agent.ToolCancellation
 import com.fot.core.p23.agent.ToolPermission
@@ -50,6 +55,24 @@ class AgentRunnerTest {
         assertFalse("read structure" in review.user)
         assertTrue("E1 GetMarketStructure" in review.user)
         assertEquals(done, f.store.load().single())
+    }
+
+    @Test fun aWatchedTaskSaysWhichToolWorksAndWhenItWaitsForTheModel() {
+        fun model() = Script({ listOf(call("GetMarketStructure"), call("InspectVolatility")) }, { p -> listOf(finish("The ATR is ${p.value("atrPctOfPrice")} percent of the price.", "E2")) }, { listOf(ACCEPT) })
+        val heard = ArrayList<ResearchEvent>()
+        val done = ResearchProbe.within(ResearchEvents { heard += it }, "agent-test-1") { f.runner(model()).run(f.task()) }
+        assertEquals(AgentTaskState.DONE, done.state)
+        assertEquals(ResearchEventKind.RESEARCH_STARTED, heard.first().kind)
+        assertEquals(ResearchEventKind.RESEARCH_COMPLETED, heard.last().kind)
+        assertEquals("one wait for every request", done.requests.size, heard.count { it.kind == ResearchEventKind.RESEARCH_WAITING })
+        // A stage begins and ends for each tool that the audited registry ran, and for nothing else.
+        val ran = f.facade.toolRegistry.auditLog().map { it.toolName }
+        assertEquals(ran, heard.filter { it.kind == ResearchEventKind.STAGE_STARTED }.map { it.subject })
+        assertEquals(ran, heard.filter { it.kind == ResearchEventKind.STAGE_COMPLETED }.map { it.subject })
+        assertEquals(listOf(ResearchRole.STRUCTURE, ResearchRole.RISK), heard.filter { it.kind == ResearchEventKind.STAGE_STARTED }.map { it.role })
+        // The words of the model are no event.
+        assertTrue(heard.none { "percent of the price" in it.text })
+        assertTrue(heard.mapNotNull { it.market }.all { it.symbol == "COIN" })
     }
 
     @Test fun aNumberThatNoToolReturnedMustBeCorrected() {

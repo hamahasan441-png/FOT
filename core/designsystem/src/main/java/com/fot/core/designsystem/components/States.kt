@@ -40,7 +40,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.fot.core.designsystem.fx.rememberFxLoop
 import com.fot.core.designsystem.theme.FotRadii
 import com.fot.core.designsystem.theme.FotSpacing
 import com.fot.core.designsystem.theme.FotTheme
@@ -194,17 +193,11 @@ fun FotSkeleton(
     height: Dp = 16.dp,
 ) {
     val t = FotTheme.tokens
-    val run = rememberFxLoop(t.fx.lit, t.motion.skeletonShimmerMs * 2)
     Box(
         modifier = modifier
             .height(height)
             .clip(RoundedCornerShape(FotRadii.compact))
             .background(t.colors.surfaceRaised)
-            .drawBehind {
-                if (!t.fx.lit) return@drawBehind
-                val x = -size.width + 3f * size.width * run.value
-                drawRect(Brush.horizontalGradient(listOf(t.fx.gold.copy(alpha = 0f), t.fx.gold.copy(alpha = 0.16f), t.fx.gold.copy(alpha = 0f)), x - size.width / 2f, x + size.width / 2f))
-            }
             .semantics { contentDescription = "Loading" },
     )
 }

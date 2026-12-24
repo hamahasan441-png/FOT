@@ -38,7 +38,7 @@ class N03TerminalRoutesTest {
     @Test fun quantOsSectionsResolveToTheirGroupDestination() {
         val expected = mapOf(
             "backtest_lab" to ("backtesting-lab" to FotNavGroup.RESEARCH),
-            "ai_intelligence" to ("ai-command-center" to FotNavGroup.MASTER_AI),
+            "ai_intelligence" to ("ai-command-center" to FotNavGroup.RESEARCH),
             "paper_trading" to ("paper-trading-terminal" to FotNavGroup.RESEARCH),
             "template_studio" to ("strategy-builder" to FotNavGroup.RESEARCH),
             "live_chart" to ("advanced-chart-workspace" to FotNavGroup.CHART),

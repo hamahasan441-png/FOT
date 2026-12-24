@@ -214,6 +214,7 @@ Guard scans that check for honesty strings (phase 2.2–2.4) must be updated to 
    - Standalone, outside the shell, both screens keep their earlier presentation, which the older phase tests and scans still check.
 4. **Product boundary.** The statement is not yet moved to Settings › About; the status bar's "NO LIVE TRADING" carries it on every route.
 5. **Guard scan.** NEW `tools/v5/scan_shell.py` checks components on every route rather than strings per screen. The phase 2.2–2.4 string scans were left unchanged, so no rule was weakened. Its change log is in `delivery/N02_EVIDENCE.md` §7.
+   V5-DEC-10 allows one exception: the full chart hides the bars, and the scan then requires its own line to name the source of the prices.
 
 ## 7. Formatting and copy (D04)
 
@@ -242,7 +243,7 @@ Guard scans that check for honesty strings (phase 2.2–2.4) must be updated to 
 | `motionSlow` | 240 ms | emphasized | Group transitions, command palette open |
 | `motionHighlight` | 420 ms | linear fade | Big-trade highlight, then static marker |
 
-Rules: data values never animate between states; a movement loops only while something real happens and stops with it (V5-DEC-09, `§11`), and it is off under Reduce Motion; **Reduce Motion = the app preference OR the system animator scale is 0**, read from one `LocalReducedMotion` provider (fixes the split described in `01 §9`).
+Rules: data values never animate between states; no movement loops, except the plain sign that data loads (V5-DEC-10, `§11`), and it is off under Reduce Motion; **Reduce Motion = the app preference OR the system animator scale is 0**, read from one `LocalReducedMotion` provider (fixes the split described in `01 §9`).
 
 ## 9. Iconography
 
@@ -279,45 +280,37 @@ Material Symbols Rounded, weight 400, optical size 20 (dense) and 24 (default); 
 - Deprecated accessors kept for one release: `FotTheme.colors`, which returns the `FotColors` view of the current tokens, and `FotInstitutionalTokens`. Every P2 consumer reads `FotTheme.tokens`. The exception is the chart pane (`ChartPaneView.kt`): its drawing helpers take `FotColors`, so it reads `FotTheme.tokens.legacyColors` until C01.
 - The Institutional Terminal reads `LegacyInstitutionalTokens` statically, under the unified role names. It is not provided as a `CompositionLocal` to the terminal subtree, because the shared `FotButton` and `FotBadge` inside the terminal would then switch to institutional colours. D02 makes one value set, after which the provider can wrap the subtree. Until then, high contrast still does not reach the terminal (unchanged from before D01). **Superseded by D02 (§9.1):** the terminal now reads the app tokens and follows high contrast.
 
-## 11. Light, glass and movement (V5-DEC-09)
+## 11. Surfaces, movement and live research (V5-DEC-10)
 
-All values are in one token group, `FotTheme.tokens.fx` (`FotFxTokens`): colours, sizes and times. Screens never write their own.
+`FotTheme.tokens.fx` (`FotFxTokens`) holds the sizes of signs and the times of movements. Colours come from `FotTheme.tokens.colors` only. Screens never write their own.
 
-**Ground and surfaces.** `fotCanvas()` is the ground of the whole app: obsidian with three soft lights and a few still stars. The root paints it once, and no screen has a ground of its own. Bars at the edges are `fotBar`. Panels and cards are glass (`fotGlass`): lighter at the top, with an edge that catches the light. The one main action of a place is polished gold (`fotGold`). Titles are set in metal (`fotMetal`). Text must reach 4.5 : 1 on both ends of every glass gradient; `FxContrastTest` measures it.
+**Surfaces.** `fotCanvas()` is the ground, `fotBar` a bar at an edge, `fotSurface` a panel or a card with a thin edge, `fotAccentSurface` the one main action of a place. All are flat. `FxContrastTest` measures the texts on them.
 
-**Meaning of the lights.**
+**Signs.** `FotSigil` holds one sign for each kind of step of Master AI and one for each drawing tool. `FotAiMark` is the mark of Master AI: it rests, works, waits, is done or failed, always with the same words beside it.
 
-| Light | Says |
-|---|---|
-| Violet | Master AI: its orb, its thoughts, the star at the first corner of a drawing that it made |
-| Gold | FOT itself, a finished step, a drawing that is being made |
-| Cyan | Data that is read, a new finished bar of a live market |
-| Ember | Something failed. The sign and the text say it too |
+**Movements.**
 
-**Signs.** `FotSigil` holds one sign for each kind of step of Master AI and one for each drawing tool. They are lines on a square of one unit, so they can be drawn at any size and can draw themselves.
-
-**Tools and indicators.** Every drawing tool is a tile of glass with its own sign (`FotToolTile`). When it is chosen, a light draws the sign and runs once around the tile. An indicator, in the library and on the chart, shows a small picture of its last 72 values on the market of the chart; the card of one that is on the chart also writes its last values. In a replay the picture ends at the last bar that the replay shows. The curves and bars of a test result are uncovered by the same light, once (`fotUnveil`).
-
-**Master AI.** Its orb rests, works, waits or shows a failure, with the same words beside it. A task is a chain: one bead with a sign for every request and every tool call that ran, in their order.
-
-**The chart.**
-
-| Moment | What is seen | Time |
+| What changed | What is seen | Time |
 |---|---|---|
-| Master AI works | A capsule with its orb, the sign and the plain words of the step, and one point of light per step; two lights around the chart; the light of the kind of step on the bars | as long as the step runs, at most 9 s for the light |
-| A step ends quickly | It still stays 1.1 s, or 0.42 s when more than three wait. None is left out | |
-| The work ends | A ring of gold from the last price, or of ember when it stopped, and the words of the end | 2.8 s |
-| A new drawing | The pen of light draws its lines one after the other, areas unfold, texts appear | 1.25 s |
-| A new indicator | Its lines grow from the left with a light at their end | 0.9 s |
-| A drawing goes away | It breaks into sparks | 0.62 s |
-| Another market or bar size | A curtain of light opens it | 0.46 s |
-| The view goes to another place by itself | The bars glide there, four corners of gold frame it | 0.76 s |
-| A tap on a drawing or a corner | A ring under the finger | 0.62 s |
+| A new drawing or indicator | It draws itself once | 280 ms |
+| A drawing that is taken away | It fades | 160 ms |
+| The view goes to another place by itself | The bars glide there | 320 ms |
+| A cursor goes to its next place | It moves there | 180 ms |
+
+**Live research on the chart.** `LiveLayer` draws what the engines report, in a layer of its own above the bars:
+
+| Shown | Comes from |
+|---|---|
+| Training bars, test bars and the results of a walk-forward | the events of each window |
+| Entry, stop, target, exit and R of each trade | the events of the test |
+| The bar that is tested, bars done, trades, sum of R and deepest fall | the events of the test |
+| Findings and rejected rules | the events of the tool or the mission stage |
+| A cursor with the name of the part that works | the place of the newest event of that part. One that has no work now says that it waits, or is not shown |
 
 **Rules.**
 
-1. A light stands only where a bar, a price or a line of a drawing is. It never invents a level and never hides a price.
-2. While a light moves, bars and values stand still. The lights have a layer of their own, so a movement does not draw the bars again.
-3. A light loops only while something real happens. A long step keeps its text and its orb; its light on the chart rests after nine seconds.
-4. Colour is never the only difference: every state with a light also has a sign or a text.
-5. Reduce Motion shows the end of every movement at once. High contrast has no glow and no gradient.
+1. No event, no movement. Nothing loops, and nothing stands where no engine worked.
+2. The engine never waits for a movement. A pace (Turbo, Fast, Normal, Slow) adds time between bars only while the chart is on the screen. The result is the same at every pace.
+3. A move of the owner's hand stops the camera until the owner chooses Follow.
+4. Colour is never the only difference: every state also has a sign or a text.
+5. Reduce Motion shows the end of every movement at once.

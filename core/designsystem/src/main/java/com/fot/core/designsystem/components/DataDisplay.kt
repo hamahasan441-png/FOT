@@ -32,8 +32,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.fot.core.designsystem.fx.drawSpark
-import com.fot.core.designsystem.fx.fotGlass
+import com.fot.core.designsystem.fx.fotSurface
 import com.fot.core.designsystem.theme.FotRadii
 import com.fot.core.designsystem.theme.FotSpacing
 import com.fot.core.designsystem.theme.FotTextStyles
@@ -235,18 +234,14 @@ fun FotMeter(
         modifier = modifier
             .fillMaxWidth()
             .height(8.dp)
-            .fotGlass(4.dp)
+            .fotSurface(4.dp)
             .drawWithCache {
                 val r = CornerRadius(size.height / 2f)
                 val end = size.width * (fraction ?: 1f).coerceIn(0f, 1f)
-                val fill = if (t.fx.lit) Brush.horizontalGradient(listOf(tint.copy(alpha = 0.35f), tint), 0f, end.coerceAtLeast(1f)) else SolidColor(tint)
                 onDrawBehind {
                     when {
                         fraction == null -> drawRoundRect(t.colors.unknown.copy(alpha = 0.35f), cornerRadius = r)
-                        end > 0f -> {
-                            drawRoundRect(fill, size = Size(end, size.height), cornerRadius = r)
-                            if (t.fx.lit && end > size.height) drawSpark(Offset(end - size.height / 2f, size.height / 2f), size.height * 0.18f, tint, t.fx.star, 0.9f)
-                        }
+                        end > 0f -> drawRoundRect(tint, size = Size(end, size.height), cornerRadius = r)
                     }
                 }
             },

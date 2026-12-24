@@ -193,7 +193,7 @@ def check_honesty_and_safety() -> None:
     paper = (ROOT / f"{CORE_DIR}/paper/PaperTradingEngine.kt").read_text()
     versions = (ROOT / f"{CORE_DIR}/evolution/StrategyVersionStore.kt").read_text()
     pipeline = (ROOT / f"{CORE_DIR}/evolution/ContinuousLearningPipeline.kt").read_text()
-    ui = "\n".join((ROOT / f"{FEATURE_DIR}/{name}").read_text() for name in ["QuantOsScreen.kt", "QuantScreens.kt", "QuantScreens2.kt", "AutonomousController.kt"])
+    ui = "\n".join((ROOT / f"{FEATURE_DIR}/{name}").read_text() for name in ["QuantOsScreen.kt", "QuantScreens.kt", "QuantScreens2.kt", "SettingsCategories.kt", "AutonomousController.kt"])
 
     if "sanitizeFeedStatus" not in observer:
         problems.append("MarketObserver must sanitize feed status so synthetic data can never be LIVE")
@@ -215,7 +215,7 @@ def check_honesty_and_safety() -> None:
         problems.append("the sections must say that no order reaches a broker and which provider is NOT CONFIGURED")
     if re.search(r'"LIVE"', ui):
         problems.append("Quant OS UI must not contain a hardcoded LIVE label")
-    if "terminal_open_quant_os" not in (ROOT / "feature/workspace/src/main/java/com/fot/feature/workspace/terminal/ChartTerminalScreen.kt").read_text():
+    if "terminal_open_quant_os" not in (ROOT / "feature/workspace/src/main/java/com/fot/feature/workspace/terminal/ChartToolbox.kt").read_text():
         problems.append("chart terminal must expose the Quant OS entry button")
     app = (ROOT / "app/src/main/java/com/fot/app/FotApp.kt").read_text()
     if 'composable("quant-os")' not in app:

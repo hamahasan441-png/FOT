@@ -1,5 +1,7 @@
 package com.fot.core.p23.agent.loop
 
+import com.fot.core.autonomous.live.ResearchEventKind
+import com.fot.core.autonomous.live.ResearchProbe
 import com.fot.core.p23.agent.ToolCancellation
 import com.fot.core.p23.agent.factory.ArtifactResult
 import com.fot.core.p23.agent.factory.ArtifactStep
@@ -40,11 +42,14 @@ class AgentRunner(
         running?.cancel()
     }
 
+    /** Time without the pauses that only let the owner follow a test on the chart. */
+    private fun working() = nowMs() - ResearchProbe.heldMs()
+
     private class Stop(val state: AgentTaskState, override val message: String) : RuntimeException(message, null, false, false)
 
     private fun keep(next: AgentTask) {
-        val now = nowMs()
-        task = next.copy(updatedMs = now, activeMs = next.activeMs + (now - since).coerceAtLeast(0))
+        val now = working()
+        task = next.copy(updatedMs = nowMs(), activeMs = next.activeMs + (now - since).coerceAtLeast(0))
         since = now
         if (!save(task)) throw Stop(AgentTaskState.STOPPED, "The task cannot be stored on this phone, so it stopped.")
         show(task)
@@ -55,7 +60,8 @@ class AgentRunner(
     /** Works on [start] until it is done, stopped, paused or asks the owner. */
     fun run(start: AgentTask): AgentTask {
         require(!start.state.finished) { "This task is finished." }
-        since = nowMs()
+        since = working()
+        ResearchProbe.current()?.emit(ResearchEventKind.RESEARCH_STARTED, start.id, text = start.goal)
         task = start.recovered().copy(state = AgentTaskState.RUNNING, message = "")
         val stop = try {
             keep(task)
@@ -67,13 +73,14 @@ class AgentRunner(
             // The state on the disk is older when this fails; it says what ran until then.
             if (runCatching { keep(task) }.isFailure) show(task)
         }
+        ResearchProbe.current()?.emit(if (task.state.finished) ResearchEventKind.RESEARCH_COMPLETED else ResearchEventKind.RESEARCH_WAITING, task.id, text = "${task.state.label}. ${task.message}".trim())
         return task
     }
 
     private fun checkpoint() {
         if (cancelled.get()) throw Stop(AgentTaskState.CANCELLED, "You cancelled the task.")
         if (paused.get()) throw Stop(AgentTaskState.PAUSED, "You paused the task.")
-        if (task.activeMs + nowMs() - since > task.limits.minutes * 60_000L) throw Stop(AgentTaskState.STOPPED, "The time of the task is over.")
+        if (task.activeMs + working() - since > task.limits.minutes * 60_000L) throw Stop(AgentTaskState.STOPPED, "The time of the task is over.")
         val now = tools.market()
         if (now != task.market) throw Stop(AgentTaskState.PAUSED, "The task reads ${task.market.label}, and the chart shows ${now?.label ?: "nothing"}. Open that chart again to go on.")
     }
@@ -140,6 +147,7 @@ class AgentRunner(
         val request = AgentRequest(number, "${task.id}-$number", purpose, RequestState.SENT)
         keep(task.copy(requests = task.requests + request))
         fun done(state: RequestState, reply: AgentReply, detail: String) = keep(task.copy(requests = task.requests.dropLast(1) + request.copy(state = state, reservedUsd = reply.reservedUsd.toPlainString(), detail = detail.take(300))))
+        ResearchProbe.current()?.emit(ResearchEventKind.RESEARCH_WAITING, task.id, text = "Waits for the model.")
         return when (val reply = model.ask(request.id, prompt)) {
             is AgentReply.Calls -> { done(RequestState.ANSWERED, reply, ""); reply.calls }
             is AgentReply.Unreadable -> { note(NoteKind.REFUSED, reply.reason); done(RequestState.UNREADABLE, reply, reply.reason); null }

@@ -271,8 +271,8 @@ def check_ui_and_workflow() -> None:
     if not enum_match:
         problems.append("QuantDestination enum not found")
     else:
-        # Phase 11 replaced the ten destinations by sections of the Master AI, Research and Memory screens.
-        entries = re.findall(r"^\s*[A-Z_]+\(\"[^\"]+\", \"([a-z_]+)\", FotNavGroup\.([A-Z_]+)\)", enum_match.group(1), re.M)
+        # Phase 11 replaced the ten destinations by sections. V5-DEC-10 put them on the Research screen, in the areas Master AI, Research and Memory.
+        entries = re.findall(r"^\s*[A-Z_]+\(\"[^\"]+\", \"([a-z_]+)\", DestinationGroup\.([A-Z_]+)[,)]", enum_match.group(1), re.M)
         if {hub for _, hub in entries} != {"MASTER_AI", "RESEARCH", "MEMORY"}:
             problems.append(f"every section must stand on Master AI, Research or Memory, found {entries}")
         missing = {"ai_intelligence", "backtest_lab", "strategy_lab", "template_studio", "learning_center", "paper_trading", "history_reports", "research_data"} - {tag for tag, _ in entries}

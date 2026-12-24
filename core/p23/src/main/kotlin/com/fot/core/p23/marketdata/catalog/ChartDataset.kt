@@ -68,6 +68,8 @@ class ChartDataset internal constructor(
 object ChartDatasets {
     /** The chart keeps at most this many bars of a dataset, the newest ones. */
     const val MAX_BARS = 5_000
+    /** While research runs, the chart may hold all bars that it tests, up to this many. */
+    const val MAX_RESEARCH_BARS = 100_000
     private const val PREFIX = "dataset:"
 
     fun instrumentId(datasetId: String) = PREFIX + datasetId
@@ -94,9 +96,9 @@ object ChartDatasets {
 
     /**
      * [developmentLimit] gives the first reserved time of a dataset, or null when that cannot be checked. With [untilMs]
-     * the chart gets the bars until this open time. Reads a file.
+     * the chart gets the bars until this open time, and at most [most] of them. Reads a file.
      */
-    fun load(catalog: DatasetCatalog, datasetId: String, untilMs: Long? = null, developmentLimit: (String) -> Long?): ProviderResult<ChartDataset> {
+    fun load(catalog: DatasetCatalog, datasetId: String, untilMs: Long? = null, most: Int = MAX_BARS, developmentLimit: (String) -> Long?): ProviderResult<ChartDataset> {
         fun no(code: String, message: String) = ProviderResult.Failure(code, message)
         val manifest = catalog.get(datasetId) ?: return no("DATASET_UNAVAILABLE", "Dataset $datasetId is not in the catalog.")
         val timeframe = manifest.resolution.timeframe ?: return no("NO_BARS", "The dataset has single events and no bars.")
@@ -105,14 +107,14 @@ object ChartDatasets {
         val last = minOf(manifest.timeRangeUtc.lastEventMs, if (limit == Long.MAX_VALUE) limit else limit - step)
         val end = minOf(last, untilMs ?: Long.MAX_VALUE)
         // A market with short sessions has far fewer bars than its clock time allows.
-        val load = CatalogSeriesProvider(catalog).loadRange(datasetId, end - MAX_BARS * 8L * step, end)
+        val load = CatalogSeriesProvider(catalog).loadRange(datasetId, end - most * 8L * step, end)
         val found = when (load) {
             is CatalogLoad.Found -> load
             is CatalogLoad.Unreadable -> return no("UNREADABLE", "The dataset cannot be read: ${load.reason}.")
             is CatalogLoad.Quarantined -> return no("QUARANTINED", "The dataset is quarantined: ${load.reason}.")
             else -> return no("DATASET_UNAVAILABLE", "Dataset $datasetId is not in the catalog.")
         }
-        val bars = found.series.candles.takeLast(MAX_BARS)
+        val bars = found.series.candles.takeLast(most)
         if (bars.isEmpty()) return no("RESERVED", if (untilMs == null) "All bars of this dataset are reserved for a frozen plan." else "The dataset has no bars there.")
         // The manifest has no price step, so it is read from the prices.
         val decimals = bars.takeLast(500).flatMap { listOf(it.open, it.close) }.maxOf { BigDecimal.valueOf(it).stripTrailingZeros().scale() }.coerceIn(0, 8)

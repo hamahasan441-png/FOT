@@ -272,7 +272,7 @@ class LayoutStore(
     companion object {
         const val SCHEMA_VERSION = 1
 
-        private val EARLIER_GROUPS = mapOf("HOME" to "TRADE", "INTELLIGENCE" to "MASTER_AI", "STRATEGY" to "RESEARCH", "PORTFOLIO_RISK" to "RESEARCH")
+        private val EARLIER_GROUPS = mapOf("HOME" to "TRADE", "INTELLIGENCE" to "RESEARCH", "STRATEGY" to "RESEARCH", "PORTFOLIO_RISK" to "RESEARCH", "MASTER_AI" to "RESEARCH", "MEMORY" to "RESEARCH")
         const val FILE_NAME = "layout/layout_store.json"
         const val MIGRATED_SUFFIX = ".migrated-bak"
         const val DEFAULT_MAX_BYTES: Long = 2L * 1024 * 1024

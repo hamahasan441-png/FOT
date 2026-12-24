@@ -1,11 +1,39 @@
 # Final acceptance
 
-State on 23 December 2026. Pull request [#48](https://github.com/hamahasan441-png/FOT/pull/48), branch `ccr-21327d9d-lsgusq`,
-built on `d1005d6` of `main`, which holds #47. Before both pull requests `main` was at `ce591f9`.
+State on 24 December 2026. Branch `claude/hopeful-wright-630jho`, built on `fcf207d` of `main`, which holds #47 and #48.
 
-**The instruction is not complete.** What can be built and tested on a computer runs and is tested. Open are more live sources
-(phase E), order flow from a streamed book (F), a real model in the loop, a real phone and a signed release (L). Each needs
-something from the owner, named at the end.
+**The master directive of 24 December is not complete.** Its table below says for each phase what runs and what is missing. The later
+sections describe the work of #47 and #48 and were brought up to date where a number changed.
+
+## The phases of the master directive
+
+"Tested" means unit and interface tests on a computer. **Nothing was verified on a real phone, and no real model used the tools.**
+
+| Phase | State | What is missing |
+|---|---|---|
+| 0 Audit | Done | |
+| 1 to 3 One app, one provider, typed tools | Implemented, integrated, tested | A run with a real model needs a key of the owner |
+| 4, 5 Restrained look, chart workspace | Implemented, integrated, tested | The time zone of the chart is always UTC. The look was not judged on a phone |
+| 6, 7 Live research with several cursors | Implemented, integrated, tested | Smoothness was not measured on a phone |
+| 8 JForex | **Blocked** | A written permission of Dukascopy, a demo account and a test on a phone. [Report](fot-qx/integration/PHASE08_BROKER_COMPATIBILITY.md) |
+| 9 Dukascopy binary options | **Unsupported.** The study of such contracts on own data works | The bank publishes no interface for applications |
+| 10 Data | Partly | Live forex and metals, and an order book as a stream |
+| 11, 12 Discovery, formulas | Implemented, integrated, tested | |
+| 13 Evolution of strategies | Implemented, integrated, tested | |
+| 14 Backtest | Partly | Margin limits |
+| 15 Walk-forward in which the strategy changes | Implemented, integrated, tested, measured on real prices | It stops only as a whole: a run that was killed starts again |
+| 16 Failures | Partly | News, and the spread at the moment of a loss |
+| 17 Validation | Implemented, integrated, tested | Survivorship is not checked |
+| 18 Memory | Implemented, integrated, tested | |
+| 19 Strategy library | Partly | Import and export of strategies |
+| 20 Research screen | Partly | Heat maps of parameters and maps of market states |
+| 21 Settings | Partly | App lock, notifications, backup and restore. They are missing in the app, so no switch pretends to offer them |
+| 22 Account | Partly: paper trading only | A broker account needs phase 8. **Real orders do not exist in the app** |
+| 23 Performance | Partly | No number from a phone, and the measurements for a device still look for pages of an earlier app (DEF-046) |
+| 24 Security | Implemented, integrated, tested | App lock |
+| 25 Tests | Done on a computer | Tests on a real phone |
+| 26, 27 Decisions | Done | |
+| 28 Release | **Blocked** | A signing key of the owner |
 
 ## State of each part
 
@@ -15,7 +43,7 @@ something from the owner, named at the end.
 | Tasks go on after a restart | Yes | Yes, from the stored file | Not needed | Not verified |
 | State of the market before the first step, with source, time and limit | Yes | Yes | Not verified | Not verified |
 | Drawings of Master AI, with undo; it opens markets, layers and indicators | Yes | Yes | Not needed | Not verified |
-| The steps of the AI shown on the chart by light | Yes | Yes | Not needed | Not verified |
+| The steps of the AI shown on the chart | Yes | Yes | Not needed | Not verified |
 | Stored formulas, indicators of several lines, lists of steps, template drafts | Yes | Yes | Not verified | Not verified |
 | One condition in all markets | Yes | Yes | Not verified | Not verified |
 | Event core with orders and latency | Yes | Yes | **Yes:** 3,419,864 trades | Not verified |
@@ -39,11 +67,14 @@ Nothing ran on a real phone in this work.
 
 | Check | Result |
 |---|---|
+| All unit and UI tests, on the build machine at `4dc4379`, the last commit with code | 1,795 tests, 0 failed, 8 skipped |
+| Release, benchmark, chart and debug builds at `4dc4379` | All four build |
+| At the end of #48, at `bc3727b` | 1,760 tests, 0 failed, 8 skipped |
 | All unit and UI tests, on the build machine at `6c96dd1` | 1,719 tests, 0 failed, 8 skipped |
-| All unit and UI tests on the state just before `ef39c11` | 1,758 tests, 3 failed, 8 skipped. The three were repaired. Their classes and all tests of `core:model`, `core:autonomous` and `core:p23` passed afterwards. Lint and the release build were not repeated after `6c96dd1` |
+| All unit and UI tests on the state just before `ef39c11` | 1,758 tests, 3 failed, 8 skipped. The three were repaired. Their classes and all tests of `core:model`, `core:autonomous` and `core:p23` passed afterwards. |
 | At the end of #47 (`d776ebf`) | 1,560 tests, 0 failed, 8 skipped |
 | Before this work (`ce591f9`) | 1,479 tests, 0 failed, 8 skipped |
-| Android lint | No errors, 39 warnings |
+| Android lint at `4dc4379` | No errors, 42 warnings |
 | 17 guard scans, among them the Python tests of the services and the Go tests of the Bitfinex adapter | Pass |
 | Android CI | See the pull request. This file does not repeat its state, because it can change after this text |
 
@@ -51,7 +82,8 @@ The 8 skipped tests were skipped before this work too.
 
 Tests that changed, each for a reason:
 
-- The number of registered tools rose from 34 to 41.
+- The number of registered tools rose from 34 to 43.
+- Four main screens became three, so the tests of the navigation expect three.
 - Trials on another timeframe of the same prices count since #47, so two expected counts rose.
 - `ResearchProtocol.ENGINE` rose from 3 to 5, so stored plans run again and one stored record hash changed.
 - The second backtest engine is gone. Its tests check the engine in use, with the same bars and the same numbers. One rule differs and
@@ -71,14 +103,14 @@ Tests that changed, each for a reason:
 
 ## Counts
 
-- 41 tools are registered. 40 give a result on the phone, and 1 needs a computer.
-- A model gets 34 tools, and 37 when the owner allows it to read the simulated account and its notes.
+- 43 tools are registered. 42 give a result on the phone, and 1 needs a computer.
+- A model gets 36 tools, and 39 when the owner allows it to read the simulated account and its notes.
 - 67 roles, of which 66 have a working engine. The role for news has no source.
-- 63 capabilities: 54 verified, 3 partial, 1 unconnected, 3 missing, 2 blocked.
+- 68 capabilities: 57 verified, 3 partial, 1 unconnected, 4 missing, 3 blocked.
 - 443 formula names in the library are 381 different signals.
 - 57 repositories were checked at fixed commits: 11 ideas built independently, 3 integrated earlier, 13 kept as reference, 18 deferred, 12
   rejected. Source files were read for 34 of them.
-- 43 defects found in this work: 39 repaired, 2 measured and kept as they are, 1 open, 1 blocked.
+- 46 defects found since #47: 41 repaired, 2 measured and kept as they are, 2 open, 1 blocked.
 
 ## Performance
 
@@ -92,9 +124,9 @@ not measured. Rust was not added, because no measurement asks for it.
 |---|---|
 | File | `app/build/outputs/apk/release/app-release-unsigned.apk`, from `./gradlew :app:assembleRelease` |
 | Version | 0.3.0 (code 5), `com.fot.app`, for Android 7 and later |
-| Size | 19,645,635 bytes |
-| SHA-256 | `ff39a157514a511c7caa36fcf2b72bbfb22d330503c53f0aaf35528258683192` |
-| Built at | `6c96dd1`. Later commits change code too (`bdb0dc2`, `99d7b1e`, `2c17a03`, `ef39c11`), and no file was built from them |
+| Size | 19,842,467 bytes |
+| SHA-256 | `10fc666bce78c40155d762154140048c6d0a3f9311de2581b278037a47d6b12f` |
+| Built at | `4dc4379`. Later commits of this work change only documents, unless the pull request says otherwise |
 | Signature | **None.** A phone does not install it |
 | Installed | Never |
 
@@ -107,6 +139,7 @@ A test build of the same commit (`app-debug.apk`, signed with the public debug k
 | Real test of Master AI | A provider key of the owner and a small money limit |
 | A year of XAUUSD in five-minute bars | A file that the owner imports, for example from Dukascopy |
 | Forex and metals live | An application that the owner registers at cTrader, or a contract for Dukascopy FIX |
+| JForex | A written permission of Dukascopy and a demo account of the owner |
 | Streamed order book | Access to the stream host of an exchange in the environment of this work |
 | Signed release | A signing key of the owner |
 | Real phone | The owner, or a phone in a test service |

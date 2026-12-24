@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "updated_on": "2026-12-23",
+ "updated_on": "2026-12-24",
  "states": {
   "VERIFIED": "It can be reached from the app and tests of the whole path pass.",
   "PARTIAL": "It works for a part of its purpose, or only outside of the app.",
@@ -16,21 +16,21 @@
   "android_device": "EMULATOR when a test of the CI ran on an Android 15 emulator. Nothing ran on a real phone."
  },
  "counts": {
-  "VERIFIED": 54,
+  "VERIFIED": 57,
   "PARTIAL": 3,
   "UNCONNECTED": 1,
-  "MISSING": 3,
-  "BLOCKED": 2
+  "MISSING": 4,
+  "BLOCKED": 3
  },
  "tools": {
-  "registered": 41,
-  "with_a_result_on_the_phone": 40,
+  "registered": 43,
+  "with_a_result_on_the_phone": 42,
   "act_on_nothing": [],
   "need_a_computer": [
    "RunVectorBTResearch"
   ],
-  "offered_to_a_model": 34,
-  "offered_after_the_owner_allows_the_account": 37,
+  "offered_to_a_model": 36,
+  "offered_after_the_owner_allows_the_account": 39,
   "note": "Tools of a source that is not connected are left out of a task."
  },
  "capabilities": [
@@ -717,18 +717,21 @@
   {
    "id": "CAP-040",
    "area": "Interface",
-   "capability": "Four screens and a Settings panel",
+   "capability": "Three screens (Chart, Research, Settings) and Master AI as a sheet over each of them",
    "state": "VERIFIED",
    "entry_point": "App",
    "code": [
-    "feature/autonomous/src/main/java/com/fot/feature/autonomous/MasterAiPanel.kt"
+    "feature/autonomous/src/main/java/com/fot/feature/autonomous/MasterAiPanel.kt",
+    "feature/autonomous/src/main/java/com/fot/feature/autonomous/SettingsCategories.kt"
    ],
    "tests": [
+    "N01DestinationRegistryTest",
+    "N02AppShellTest",
     "NavigationAndShellTest"
    ],
    "real_data": "NO",
-   "android_device": "EMULATOR",
-   "limits": "The emulator only starts the app. No picture was compared, at the wish of the owner."
+   "android_device": "NO",
+   "limits": "The emulator started an earlier state of the app only. No picture was compared, at the wish of the owner."
   },
   {
    "id": "CAP-041",
@@ -1062,7 +1065,7 @@
   {
    "id": "CAP-060",
    "area": "Interface",
-   "capability": "Drawings of the tools and steps of Master AI by light, with the setting for less motion",
+   "capability": "Drawings of the tools and steps of Master AI, shown without glow, with the setting for less motion",
    "state": "VERIFIED",
    "entry_point": "The whole app",
    "code": [
@@ -1142,6 +1145,99 @@
    "real_data": "YES",
    "android_device": "NO",
    "limits": "The reader was checked on one month of one market against separate code. History only, no live prices. The nine formulas for these values were not yet tested on real markets."
+  },
+  {
+   "id": "CAP-064",
+   "area": "Interface",
+   "capability": "Research is shown on the chart while it runs, from events of the engines, with one to six cursors and settings for all of it",
+   "state": "VERIFIED",
+   "entry_point": "Chart; Settings, AI visual intelligence",
+   "code": [
+    "core/autonomous/src/main/kotlin/com/fot/core/autonomous/live/ResearchProbe.kt",
+    "core/autonomous/src/main/kotlin/com/fot/core/autonomous/live/LiveScene.kt",
+    "core/autonomous/src/main/kotlin/com/fot/core/autonomous/live/CursorDirector.kt",
+    "core/autonomous/src/main/kotlin/com/fot/core/autonomous/live/AiVisualSettings.kt"
+   ],
+   "tests": [
+    "LiveResearchTest",
+    "LiveMissionTest",
+    "LiveResearchUiTest",
+    "AiVisualSettingsTest"
+   ],
+   "real_data": "NO",
+   "android_device": "NO",
+   "limits": "Speed and look were not judged on a phone."
+  },
+  {
+   "id": "CAP-065",
+   "area": "Evolution",
+   "capability": "A strategy that changes between the tests of a walk-forward by what failed, against no change and against changes by lot",
+   "state": "VERIFIED",
+   "entry_point": "Master AI, tool RunEvolvingWalkForward",
+   "code": [
+    "core/autonomous/src/main/kotlin/com/fot/core/autonomous/research/EvolvingWalkForward.kt",
+    "core/autonomous/src/main/kotlin/com/fot/core/autonomous/research/StrategyChanges.kt",
+    "core/p23/src/main/kotlin/com/fot/core/p23/qx/EvolutionMemory.kt"
+   ],
+   "tests": [
+    "EvolvingWalkForwardTest",
+    "MarketReadToolsTest"
+   ],
+   "real_data": "YES",
+   "android_device": "NO",
+   "limits": "On real prices it mostly lost less by trading less, and it was not better than the lot. Nine fixed changes."
+  },
+  {
+   "id": "CAP-066",
+   "area": "Research",
+   "capability": "Up/down contracts with a strike, an expiry and a payout that the owner states",
+   "state": "VERIFIED",
+   "entry_point": "Master AI, tool StudyBinaryContract",
+   "code": [
+    "core/autonomous/src/main/kotlin/com/fot/core/autonomous/research/BinaryContractStudy.kt"
+   ],
+   "tests": [
+    "BinaryContractStudyTest",
+    "MarketReadToolsTest"
+   ],
+   "real_data": "NO",
+   "android_device": "NO",
+   "limits": "Bars are not the quotes of a binary platform. No past payouts are known."
+  },
+  {
+   "id": "CAP-067",
+   "area": "Data",
+   "capability": "Dukascopy JForex: login, prices, account",
+   "state": "BLOCKED",
+   "entry_point": "Settings, System status",
+   "code": [
+    "core/p23/src/main/kotlin/com/fot/core/p23/marketdata/BrokerAdapter.kt",
+    "core/p23/src/main/kotlin/com/fot/core/p23/marketdata/JForexAdapter.kt"
+   ],
+   "tests": [
+    "JForexAdapterTest",
+    "AiVisualSettingsTest"
+   ],
+   "real_data": "NO",
+   "android_device": "NO",
+   "limits": "No licence for another app was found, and it was never tried on a phone with an account. The app says so and connects nothing."
+  },
+  {
+   "id": "CAP-068",
+   "area": "Data",
+   "capability": "Dukascopy binary options: login, quotes, contracts",
+   "state": "MISSING",
+   "entry_point": "Settings, System status",
+   "code": [
+    "core/p23/src/main/kotlin/com/fot/core/p23/marketdata/JForexAdapter.kt"
+   ],
+   "tests": [
+    "JForexAdapterTest",
+    "AiVisualSettingsTest"
+   ],
+   "real_data": "NO",
+   "android_device": "NO",
+   "limits": "Not supported: the bank publishes no interface for applications."
   }
  ],
  "unconnected_types": [

@@ -52,9 +52,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.fot.core.common.format.plainDigits
-import com.fot.core.designsystem.fx.fotGlass
-import com.fot.core.designsystem.fx.fotGold
-import com.fot.core.designsystem.fx.fotMetal
+import com.fot.core.designsystem.fx.fotSurface
+import com.fot.core.designsystem.fx.fotAccentSurface
 import com.fot.core.designsystem.fx.fotPress
 import com.fot.core.designsystem.fx.rememberFxOnce
 import com.fot.core.designsystem.theme.FotRadii
@@ -125,17 +124,14 @@ fun FotButton(
     }
     val padding = PaddingValues(horizontal = size.horizontalPadding, vertical = 0.dp)
     val source = remember { MutableInteractionSource() }
-    var taps by remember { mutableIntStateOf(0) }
-    val sheen = rememberFxOnce(taps, FotTheme.tokens.fx.time.sheenMs)
     // The surface is drawn here, so the colours of the buttons below stay empty while the button is active.
     val look = when {
         !active -> Modifier
-        variant == FotButtonVariant.PRIMARY -> Modifier.fotGold(FotRadii.control, sheen)
-        variant == FotButtonVariant.SECONDARY -> Modifier.fotGlass(FotRadii.control, raised = true, edge = colors.borderStrong)
-        variant == FotButtonVariant.DESTRUCTIVE -> Modifier.fotGlass(FotRadii.control, tint = containerColor, edge = colors.negative.copy(alpha = 0.55f))
+        variant == FotButtonVariant.PRIMARY -> Modifier.fotAccentSurface(FotRadii.control)
+        variant == FotButtonVariant.SECONDARY -> Modifier.fotSurface(FotRadii.control, raised = true, edge = colors.borderStrong)
+        variant == FotButtonVariant.DESTRUCTIVE -> Modifier.fotSurface(FotRadii.control, tint = containerColor, edge = colors.negative.copy(alpha = 0.55f))
         else -> Modifier
     }
-    val tap = { taps++; onClick() }
     val buttonModifier = modifier
         .heightIn(min = FotSpacing.touchTarget)
         .height(size.height.coerceAtLeast(48.dp))
@@ -169,7 +165,7 @@ fun FotButton(
 
     when (variant) {
         FotButtonVariant.PRIMARY -> Button(
-            onClick = tap,
+            onClick = onClick,
             modifier = buttonModifier,
             enabled = active,
             shape = RoundedCornerShape(FotRadii.control),
@@ -184,7 +180,7 @@ fun FotButton(
             content = content,
         )
         FotButtonVariant.GHOST -> TextButton(
-            onClick = tap,
+            onClick = onClick,
             modifier = buttonModifier,
             enabled = active,
             shape = RoundedCornerShape(FotRadii.control),
@@ -197,7 +193,7 @@ fun FotButton(
             content = content,
         )
         else -> OutlinedButton(
-            onClick = tap,
+            onClick = onClick,
             modifier = buttonModifier,
             enabled = active,
             shape = RoundedCornerShape(FotRadii.control),
@@ -230,10 +226,10 @@ private fun FotCompactButtonImpl(
     val radius = tokens.radius.control
     val source = remember { MutableInteractionSource() }
     val look = when {
-        selected -> Modifier.fotGlass(radius, raised = true, tint = colors.accentSubtle, edge = colors.accent)
-        variant == FotButtonVariant.PRIMARY && enabled -> Modifier.fotGold(radius)
-        variant == FotButtonVariant.DESTRUCTIVE -> Modifier.fotGlass(radius, tint = colors.negative.copy(alpha = 0.12f), edge = colors.negative.copy(alpha = 0.55f))
-        else -> Modifier.fotGlass(radius, raised = true, edge = colors.borderStrong)
+        selected -> Modifier.fotSurface(radius, raised = true, tint = colors.accentSubtle, edge = colors.accent)
+        variant == FotButtonVariant.PRIMARY && enabled -> Modifier.fotAccentSurface(radius)
+        variant == FotButtonVariant.DESTRUCTIVE -> Modifier.fotSurface(radius, tint = colors.negative.copy(alpha = 0.12f), edge = colors.negative.copy(alpha = 0.55f))
+        else -> Modifier.fotSurface(radius, raised = true, edge = colors.borderStrong)
     }
     val content = when {
         !enabled -> colors.textMuted
@@ -309,7 +305,7 @@ fun FotCard(
     val text = FotTheme.tokens.colors.textPrimary
     val shape = RoundedCornerShape(FotRadii.card)
     val inner: @Composable () -> Unit = {
-        Box(modifier = Modifier.fotGlass(FotRadii.card, tint = background, edge = borderColor).padding(padding)) { content() }
+        Box(modifier = Modifier.fotSurface(FotRadii.card, tint = background, edge = borderColor).padding(padding)) { content() }
     }
     if (onClick != null) {
         val source = remember { MutableInteractionSource() }
@@ -359,7 +355,7 @@ fun FotSectionHeader(
             }
             Text(
                 text = title,
-                style = MaterialTheme.typography.titleMedium.fotMetal(),
+                style = MaterialTheme.typography.titleMedium,
             )
         }
         if (trailing != null) {

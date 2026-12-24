@@ -9,11 +9,11 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class FotShellTest {
-    /** Phase 11: exactly four main destinations, the same on every width. */
+    /** V5-DEC-10: exactly three main destinations, the same on every width. */
     @Test
-    fun thereAreExactlyFourMainScreens() {
-        assertEquals(listOf("Chart", "Master AI", "Research", "Memory"), FotNavGroups.items.map { it.label })
-        assertEquals(DestinationGroup.entries.toSet() - DestinationGroup.SETTINGS, FotNavGroups.items.map { it.group }.toSet())
+    fun thereAreExactlyThreeMainScreens() {
+        assertEquals(listOf("Chart", "Research", "Settings"), FotNavGroups.items.map { it.label })
+        assertEquals("every area belongs to one screen", DestinationGroup.entries, FotNavGroups.items.flatMap { it.groups }.sorted())
     }
 
     @Test
@@ -21,23 +21,24 @@ class FotShellTest {
         FotNavGroup.entries.forEach { g ->
             val d = FotNavGroups.destinationFor(g.landingRoute)
             assertNotNull("${g.key} lands on a catalog route", d)
-            assertEquals("${g.key} lands inside itself", g.group, d!!.group)
+            assertTrue("${g.key} lands inside itself", d!!.group in g.groups)
         }
         FotDestinations.all.filter { it.route != null }.forEach { d ->
-            assertEquals(d.id, d.group == DestinationGroup.SETTINGS, FotNavGroups.groupFor(d.route) == null)
+            assertTrue(d.id, d.group in FotNavGroups.groupFor(d.route)!!.groups)
         }
         assertEquals(FotNavGroup.CHART, FotNavGroups.groupFor("institutional-terminal"))
-        assertEquals(FotNavGroup.MASTER_AI, FotNavGroups.groupFor("quant-os"))
-        assertEquals(FotNavGroup.MASTER_AI, FotNavGroups.groupFor("signals/SIG-1"))
+        assertEquals(FotNavGroup.RESEARCH, FotNavGroups.groupFor("quant-os"))
+        assertEquals(FotNavGroup.RESEARCH, FotNavGroups.groupFor("signals/SIG-1"))
         assertEquals(FotNavGroup.RESEARCH, FotNavGroups.groupFor("research/paper_trading"))
-        assertEquals(FotNavGroup.MEMORY, FotNavGroups.groupFor("memory/saved_research"))
-        assertEquals("the settings are a panel", null, FotNavGroups.groupFor("settings"))
+        assertEquals(FotNavGroup.RESEARCH, FotNavGroups.groupFor("memory/saved_research"))
+        assertEquals(FotNavGroup.SETTINGS, FotNavGroups.groupFor("settings"))
+        assertEquals(null, FotNavGroups.groupFor("nowhere"))
     }
 
     @Test
     fun savedLayoutsOfTheChartKeepTheirName() {
         assertEquals("TRADE", FotNavGroup.CHART.layoutKey)
-        assertEquals(4, FotNavGroup.entries.map { it.layoutKey }.toSet().size)
+        assertEquals(3, FotNavGroup.entries.map { it.layoutKey }.toSet().size)
     }
 
     @Test

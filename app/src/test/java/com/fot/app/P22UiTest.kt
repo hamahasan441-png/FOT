@@ -1,5 +1,6 @@
 package com.fot.app
 
+import com.fot.feature.workspace.terminal.ChartToolboxTab
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
@@ -16,7 +17,6 @@ import com.fot.core.autonomous.execution.DatasetSource
 import com.fot.core.autonomous.execution.StateTest
 import com.fot.feature.autonomous.AutonomousController
 import com.fot.feature.autonomous.QuantDestination
-import com.fot.core.model.shell.FotNavGroup
 import com.fot.feature.autonomous.QuantOsScreen
 import com.fot.core.designsystem.theme.FotTheme
 import com.fot.feature.workspace.terminal.TerminalController
@@ -52,18 +52,28 @@ class P22UiTest {
     fun theChartOpensMasterAiAndReturnsToTheSameChart() {
         rule.setContent { FotApp(uiState = FotUiState()) }
         rule.waitForIdle()
+        ShellTestSupport.tools(rule, ChartToolboxTab.MORE)
         rule.onNodeWithTag("terminal_open_quant_os").performScrollTo().performClick()
         rule.waitForIdle()
+        rule.onNodeWithTag("master_ai_sheet").assertExists()
+        rule.onNodeWithTag("chart_terminal_screen").assertExists()
+        rule.onNodeWithTag("master_ai_close").performClick()
+        rule.onNodeWithTag("bottom_nav_research").performClick()
+        rule.waitForIdle()
+        ShellTestSupport.section(rule, "ai_intelligence")
         rule.onNodeWithTag("quant_content_ai_intelligence").assertExists()
         // The one provenance badge is the shell's (SYNTHETIC, never LIVE).
         rule.onNodeWithTag("fot_shell_provenance").assertExists()
         rule.onNodeWithTag("fot_provenance_synthetic", useUnmergedTree = true).assertExists()
         rule.onNodeWithTag("fot_provenance_live", useUnmergedTree = true).assertDoesNotExist()
         rule.onNodeWithText("No order can reach a broker", substring = true).assertExists()
-        QuantDestination.entries.forEach { section ->
-            val shown = rule.onAllNodesWithTag("quant_dest_${section.tag}").fetchSemanticsNodes().size
-            assertEquals("only the sections of the open screen stand in its row: ${section.tag}", if (section.hub == FotNavGroup.MASTER_AI) 1 else 0, shown)
-        }
+        fun listed() = QuantDestination.entries.count { rule.onAllNodesWithTag("quant_dest_${it.tag}").fetchSemanticsNodes().isNotEmpty() }
+        assertEquals("the list is closed until it is asked for", 0, listed())
+        rule.onNodeWithTag("quant_section_menu").performClick()
+        rule.waitForIdle()
+        assertEquals("the list holds every section", QuantDestination.entries.size, listed())
+        rule.onNodeWithTag("quant_section_menu").performClick()
+        rule.waitForIdle()
         rule.onNodeWithTag("quant_open_chart").performClick()
         rule.waitForIdle()
         rule.onNodeWithTag("quant_os_screen").assertDoesNotExist()
@@ -71,21 +81,16 @@ class P22UiTest {
     }
 
     @Test
-    fun everySectionOpensFromItsRowAndSharesTheChart() {
+    fun everySectionOpensFromTheListAndSharesTheChart() {
         val (terminal, c) = controller()
         terminal.updateActivePane(instrumentId = "XAUUSD", timeframeLabel = "4H")
         rule.setContent { QuantOsScreen(controller = c) }
         rule.waitForIdle()
-        QuantDestination.entries.groupBy { it.hub }.forEach { (hub, sections) ->
-            rule.runOnIdle { c.selectDestination(c.lastSection(hub)) }
-            rule.waitForIdle()
-            sections.forEach { section ->
-                rule.onNodeWithTag("quant_dest_${section.tag}").performScrollTo().performClick()
-                rule.waitForIdle()
-                assertEquals(section, c.destination)
-                rule.onNodeWithTag("quant_content_${section.tag}").assertExists()
-                rule.onNodeWithText("Shared chart: XAUUSD", substring = true).assertExists()
-            }
+        QuantDestination.entries.forEach { section ->
+            ShellTestSupport.section(rule, section.tag)
+            assertEquals(section, c.destination)
+            rule.onNodeWithTag("quant_content_${section.tag}").assertExists()
+            rule.onNodeWithText("Shared chart: XAUUSD", substring = true).assertExists()
         }
         assertEquals("XAUUSD", terminal.state.activePane().instrumentId)
         assertEquals("4H", terminal.state.activePane().timeframeLabel)

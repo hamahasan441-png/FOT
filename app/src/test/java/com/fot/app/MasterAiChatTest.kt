@@ -1,5 +1,6 @@
 package com.fot.app
 
+import com.fot.feature.autonomous.MasterAiContent
 import android.app.Activity
 import android.content.Intent
 import android.speech.RecognizerIntent
@@ -72,8 +73,7 @@ class MasterAiChatTest {
     private fun controller(dir: File) = AutonomousController(filesDir = dir, terminal = TerminalController(filesDir = dir, persist = false), persist = true).also { it.chat.connection = provider }
 
     private fun show(c: AutonomousController) {
-        c.selectDestination(QuantDestination.AI_INTELLIGENCE)
-        rule.setContent { QuantOsScreen(controller = c) }
+        rule.setContent { MasterAiContent(c) }
         rule.waitForIdle()
     }
 

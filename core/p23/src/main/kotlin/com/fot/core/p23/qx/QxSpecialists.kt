@@ -82,7 +82,7 @@ object QxSpecialists {
         works("B34", SEARCH, CORE + "indicators.factor.FactorExpression", tools = listOf("SearchFormulas", "FindFactors", "CalculateFactor")),
         works("B35", AUTO + "template.TemplateIntelligenceEngine", tools = listOf("CompareTemplates", "ProposeTemplateDraft")),
         works("B36", EXEC + "WalkForwardOptimizer", tools = listOf("RunWalkForward")),
-        works("B37", QX + "evolution.StrategyEvolution", MISSION),
+        works("B37", QX + "evolution.StrategyEvolution", AUTO + "research.EvolvingWalkForward", MISSION, tools = listOf("RunEvolvingWalkForward")),
         works("B38", QX + "QxLevelResearch", SEARCH, limit = "Joins a level rule with a filter, and formulas with each other."),
         works("B39", QX + "mission.EarlierResearch"),
         works("B40", MISSION, QX + "QxDiscoveryLoop"),

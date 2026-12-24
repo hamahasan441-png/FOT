@@ -22,6 +22,7 @@ import com.fot.feature.workspace.terminal.ChartTemplatesScreen
 import com.fot.feature.workspace.terminal.ChartTerminalScreen
 import com.fot.feature.workspace.terminal.StrategyBuilderScreen
 import com.fot.feature.workspace.terminal.TerminalController
+import com.fot.feature.workspace.terminal.ChartToolboxTab
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -52,8 +53,19 @@ class TerminalUiTest {
         rule.waitForIdle()
     }
 
+    /** Opens the part of the toolbox that holds [tag], as an owner does. */
     private fun scrollClick(tag: String) {
-        rule.onNodeWithTag(tag).performScrollTo().performClick()
+        when {
+            tag.startsWith("terminal_symbol_") || tag.startsWith("terminal_tf_") -> ChartToolboxTab.MARKET
+            listOf("terminal_chart_type_", "terminal_layout_", "terminal_zoom_", "terminal_table_toggle").any(tag::startsWith) -> ChartToolboxTab.VIEW
+            tag.startsWith("terminal_layer") -> ChartToolboxTab.LAYERS
+            tag.startsWith("terminal_mode_") || tag.startsWith("terminal_focus_panel_") -> ChartToolboxTab.PANELS
+            tag == "terminal_replay_toggle" -> ChartToolboxTab.MORE
+            else -> null
+        }?.let { ShellTestSupport.tools(rule, it) }
+        val node = rule.onNodeWithTag(tag)
+        if (tag != "terminal_draw_toggle") node.performScrollTo() // stands in the bar, which does not scroll
+        node.performClick()
         rule.waitForIdle()
     }
 
@@ -81,17 +93,16 @@ class TerminalUiTest {
         rule.onNodeWithTag("chart_terminal_screen").assertExists()
         rule.onNodeWithTag("terminal_chart_pane_0").assertExists()
         rule.onNodeWithTag("terminal_feed_badge").assertExists()
+        ShellTestSupport.tools(rule, ChartToolboxTab.MARKET)
         assertTrue(rule.onAllNodesWithText("NOT CONFIGURED", substring = true).fetchSemanticsNodes().isNotEmpty())
         assertTrue(rule.onAllNodesWithText("SYNTHETIC DEMO FEED", substring = true).fetchSemanticsNodes().isNotEmpty())
 
-        rule.onNodeWithTag("terminal_symbol_XAUUSD").performClick()
-        rule.waitForIdle()
+        scrollClick("terminal_symbol_XAUUSD")
         assertEquals("XAUUSD", c.state.activePane().instrumentId)
         scrollClick("terminal_tf_4H")
         assertEquals("4H", c.state.activePane().timeframeLabel)
 
-        rule.onNodeWithTag("terminal_mode_workspace").performClick()
-        rule.waitForIdle()
+        scrollClick("terminal_mode_workspace")
         assertEquals(ChartMode.WORKSPACE, c.state.mode)
         rule.onNodeWithTag("terminal_chart_pane_0").assertExists()
         assertEquals("XAUUSD", c.state.activePane().instrumentId)
@@ -102,8 +113,7 @@ class TerminalUiTest {
         assertEquals(4, c.state.panes.size)
         rule.onNodeWithTag("terminal_chart_pane_3").assertExists()
 
-        rule.onNodeWithTag("terminal_mode_focus").performClick()
-        rule.waitForIdle()
+        scrollClick("terminal_mode_focus")
         assertEquals(ChartMode.FOCUS, c.state.mode)
         assertEquals(ChartPaneLayout.FOUR, c.state.layout)
         scrollClick("terminal_layout_SINGLE")
@@ -118,16 +128,12 @@ class TerminalUiTest {
     fun layersChartTypesTableReplayZoomAndInspectorWork() {
         val c = controller()
         setTerminal(c)
-        scrollClick("terminal_layers_toggle")
+        scrollClick("terminal_layer_sessions")
         rule.onNodeWithTag("terminal_layers_panel").assertExists()
-        rule.onNodeWithTag("terminal_layer_sessions").performClick()
-        rule.waitForIdle()
         assertTrue(c.isLayerVisible(ChartLayers.SESSIONS))
         val orderBefore = c.layers.order.toList()
-        rule.onNodeWithTag("terminal_layer_up_sessions").performClick()
-        rule.waitForIdle()
+        scrollClick("terminal_layer_up_sessions")
         assertTrue(c.layers.order != orderBefore)
-        scrollClick("terminal_layers_toggle")
 
         scrollClick("terminal_chart_type_HEIKIN_ASHI")
         assertEquals(ChartType.HEIKIN_ASHI, c.state.activePane().chartType)
@@ -141,7 +147,8 @@ class TerminalUiTest {
         assertNotNull(c.replayIndex)
         rule.onNodeWithTag("terminal_replay_banner").assertExists()
         val replayBefore = c.replayIndex!!
-        scrollClick("terminal_replay_back")
+        rule.onNodeWithTag("terminal_replay_back").performClick()
+        rule.waitForIdle()
         assertTrue(c.replayIndex!! < replayBefore)
         scrollClick("terminal_replay_toggle")
         assertNull(c.replayIndex)
@@ -154,6 +161,9 @@ class TerminalUiTest {
         scrollClick("terminal_zoom_reset")
         assertEquals(visibleBefore, c.viewportFor(0, pane, total).visibleCount)
 
+        rule.onNodeWithTag("terminal_tools_toggle").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithTag("terminal_toolbox").assertDoesNotExist()
         rule.onNodeWithTag("terminal_chart_pane_0").performTouchInput { click(center) }
         rule.waitForIdle()
         assertNotNull("Tap on chart should set the crosshair", c.state.crosshairIndex)

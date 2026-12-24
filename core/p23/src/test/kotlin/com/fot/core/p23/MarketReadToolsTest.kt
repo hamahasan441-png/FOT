@@ -168,6 +168,51 @@ class MarketReadToolsTest {
         assertTrue(f.refused("strategy_researcher", "RunWalkForward", request).contains("Cannot verify"))
     }
 
+    @Test fun aChangingStrategyIsTestedBeforeReservedBarsCountedAndRemembered() {
+        val s = series(5_000)
+        val f = facade(s)
+        val file = java.io.File.createTempFile("trials", ".jsonl").also { it.delete() }
+        val registry = TrialRegistry(file) { 1L }
+        f.toolBackend.trials = { registry }
+        val reserved = s.candles[4_600].openTimeEpochMs
+        f.toolBackend.developmentLimit = { reserved }
+        val request = market + mapOf("strategyId" to "research.base.trend_pullback", "slippagePct" to "0.01")
+        val out = f.ok("strategy_researcher", "RunEvolvingWalkForward", request)
+        assertEquals(reserved.toString(), out["asOfMs"])
+        assertEquals("42", out["windows"])
+        assertTrue(out["trials"], out.getValue("trials").substringBefore(' ').toInt() >= 1)
+        assertTrue(out["reasons"], "approves nothing" in out.getValue("reasons"))
+        val kept = f.memoryStore.all().single()
+        assertEquals(reserved, kept.evidenceContext!!.dataToMs)
+        assertTrue(kept.statement, "42 tests" in kept.statement)
+        // The reserved bars change nothing, and the same study is stored once.
+        val shorter = facade(s.copy(candles = s.candles.take(4_600)))
+        val same = shorter.ok("strategy_researcher", "RunEvolvingWalkForward", request)
+        assertEquals(out["compoundedTestReturnPct"], same["compoundedTestReturnPct"])
+        assertEquals(out["versions"], same["versions"])
+        f.ok("quant_researcher", "RunEvolvingWalkForward", request)
+        assertEquals(1, f.memoryStore.all().size)
+        f.ok("quant_researcher", "RunEvolvingWalkForward", request + ("window" to "ANCHORED"))
+        assertEquals("another way to cut the windows is another study", 2, f.memoryStore.all().size)
+        f.toolBackend.developmentLimit = { null }
+        assertTrue(f.refused("strategy_researcher", "RunEvolvingWalkForward", request).contains("Cannot verify"))
+        file.delete()
+    }
+
+    @Test fun binaryContractsNeedThePayoutOfTheOwnerAndStopBeforeReservedBars() {
+        val s = series(3_000)
+        val f = facade(s)
+        val request = market + mapOf("strategyId" to "research.base.trend_pullback", "expiryBars" to "4", "payoutPct" to "80")
+        assertTrue(f.refused("quant_researcher", "StudyBinaryContract", request - "payoutPct").contains("payoutPct"))
+        assertTrue(f.refused("quant_researcher", "StudyBinaryContract", request + ("expiryBars" to "25")).contains("one day"))
+        val reserved = s.candles[2_000].openTimeEpochMs
+        f.toolBackend.developmentLimit = { reserved }
+        val out = f.ok("quant_researcher", "StudyBinaryContract", request)
+        assertEquals(reserved.toString(), out["asOfMs"])
+        assertEquals(1 / 1.8, out.getValue("neededShare").toDouble(), 1e-12)
+        assertTrue(out["note"], "no price of a broker" in out.getValue("note"))
+    }
+
     @Test fun whatAToolTriesCountsForALaterTest() {
         val s = series(7_000)
         val file = java.io.File.createTempFile("trials", ".jsonl").also { it.delete() }

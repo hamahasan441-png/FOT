@@ -1,5 +1,7 @@
 package com.fot.core.autonomous.execution
 
+import com.fot.core.autonomous.live.LiveMarket
+import com.fot.core.autonomous.live.ResearchProbe
 import com.fot.core.model.Candle
 import com.fot.core.model.Timeframe
 import com.fot.core.strategy.builder.StrategyValidator
@@ -47,6 +49,8 @@ data class MarketSeries(
      */
     val publicationLagMs: Long = 0L,
 ) {
+    val live: LiveMarket get() = LiveMarket(symbol, timeframe.label, datasetId.orEmpty(), isSynthetic)
+
     /** [publicationLagMs] in whole bars, rounded up. */
     val publicationLagBars: Int get() {
         val barMs = timeframe.minutes * 60_000L
@@ -226,7 +230,7 @@ object BacktestLabEngine {
         )
         val signals = work?.signals(request)
         signals?.second?.let { return failure(request, baseRecord, ExecutionStatus.LOOK_AHEAD_DETECTED.name, listOf(it.message)) }
-        val result = SharedExecutionEngine(
+        val engine = SharedExecutionEngine(
             strategy = strategy,
             candles = series.candles,
             symbol = series.symbol,
@@ -236,7 +240,8 @@ object BacktestLabEngine {
             signals = signals?.first,
             signalModel = if (signals == null) request.signalModel else null,
             atrOf = work?.let { it::atr },
-        ).run()
+        )
+        val result = ResearchProbe.market(series.live) { engine.run() }
         if (result.status != ExecutionStatus.OK) {
             return failure(request, baseRecord, result.status.name, result.errors)
         }

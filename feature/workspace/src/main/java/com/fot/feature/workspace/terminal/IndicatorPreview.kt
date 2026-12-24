@@ -15,8 +15,6 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import com.fot.core.charts.layout.SubPaneScale
-import com.fot.core.designsystem.fx.drawGlow
-import com.fot.core.designsystem.fx.drawSpark
 import com.fot.core.designsystem.fx.rememberFxOnce
 import com.fot.core.designsystem.theme.FotTheme
 import com.fot.core.indicators.IndicatorOutput
@@ -57,7 +55,7 @@ internal fun IndicatorOutput.shortValue(value: Double, precision: Int): String =
 internal fun IndicatorSketchView(sketch: IndicatorSketch?, colorToken: String, modifier: Modifier = Modifier) {
     val t = FotTheme.tokens
     val colors = t.legacyColors
-    val drawn = rememberFxOnce(sketch != null, t.fx.time.revealMs, atStart = true)
+    val drawn = rememberFxOnce(sketch != null, t.fx.time.penMs, atStart = true)
     Spacer(modifier.height(t.fx.size.sparkline).drawWithCache {
         val beam = t.fx.size.beam.toPx()
         val scale = sketch?.let { SubPaneScale.of(it.lines + listOfNotNull(it.price), 0 until IndicatorSketch.BARS) }
@@ -73,7 +71,6 @@ internal fun IndicatorSketchView(sketch: IndicatorSketch?, colorToken: String, m
         }
         val price = sketch?.price?.let(::path)
         val lines = sketch?.lines.orEmpty().mapIndexed { i, values -> path(values) to if (i == 0) colors.colorForToken(colorToken) else paletteColor(colors, i) }
-        val end = sketch?.lines?.firstOrNull()?.lastOrNull()?.let { v -> scale?.let { Offset(x(IndicatorSketch.BARS - 1), it.y(v, 0f, size.height)) } }
         val thin = Stroke(beam * 0.6f, cap = StrokeCap.Round, join = StrokeJoin.Round)
         val line = Stroke(beam, cap = StrokeCap.Round, join = StrokeJoin.Round)
         onDrawBehind {
@@ -81,9 +78,8 @@ internal fun IndicatorSketchView(sketch: IndicatorSketch?, colorToken: String, m
             val done = drawn.value
             clipRect(right = size.width * done) {
                 if (price != null) drawPath(price, t.colors.textMuted.copy(alpha = 0.55f), style = thin)
-                lines.forEach { (path, color) -> drawGlow(path, color, beam, 0.7f * t.fx.light); drawPath(path, color, style = line) }
+                lines.forEach { (path, color) -> drawPath(path, color, style = line) }
             }
-            if (end != null && t.fx.lit && done >= 1f) drawSpark(end, beam, lines.first().second, t.fx.star, 0.8f)
         }
     })
 }

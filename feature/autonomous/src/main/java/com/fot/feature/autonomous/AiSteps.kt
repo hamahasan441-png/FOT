@@ -52,6 +52,8 @@ internal object AiSteps {
         "EvaluateHypothesis" to Words(ActivityKind.RESEARCH, "Tests a stored idea"),
         "RunBacktest" to Words(ActivityKind.RESEARCH, "Tests a strategy on the history", "strategyId"),
         "RunWalkForward" to Words(ActivityKind.RESEARCH, "Tests a strategy on bars that it did not see", "strategyId"),
+        "RunEvolvingWalkForward" to Words(ActivityKind.RESEARCH, "Changes a strategy after each test and tests it on later bars", "strategyId"),
+        "StudyBinaryContract" to Words(ActivityKind.RESEARCH, "Counts a strategy as binary contracts", "strategyId"),
         "RunReplay" to Words(ActivityKind.RESEARCH, "Follows a strategy bar by bar", "strategyId"),
         "SimulateExecution" to Words(ActivityKind.RESEARCH, "Simulates the orders of a strategy", "strategyId"),
         "RunVectorBTResearch" to Words(ActivityKind.RESEARCH, "Runs research on a computer"),

@@ -191,6 +191,9 @@ class P23Facade(
     val knowledge = KnowledgeVault(memoryStore, knowledgePacks, nowMs)
     val integrityGuardian: IntegrityGuardian = IntegrityGuardian(quarantineDir = if (persist && filesDir != null) File(dir, "quarantine") else null, nowMs = nowMs)
 
+    /** The brokers that the app knows, connected or not. */
+    val brokers: List<com.fot.core.p23.marketdata.BrokerAdapter> = listOf(com.fot.core.p23.marketdata.JForexAdapter, com.fot.core.p23.marketdata.DukascopyBinaryAdapter)
+
     val statusRegistry: StatusRegistry = StatusRegistry()
     val providerHealthMonitor = ProviderHealthMonitor()
     val modelCapabilities = ModelCapabilityRegistry()
@@ -388,7 +391,8 @@ class P23Facade(
     }
 
     private fun readTools() = MarketReadTools(chartSeries() ?: error("No active chart series is available."), nowMs(),
-        toolBackend.developmentLimit, toolBackend.levelForecast, toolBackend.positions, toolBackend.trials(), artifacts::formula)
+        toolBackend.developmentLimit, toolBackend.levelForecast, toolBackend.positions, toolBackend.trials(), artifacts::formula,
+        { report, series -> com.fot.core.p23.qx.EvolutionMemory.remember(report, series, com.fot.core.p23.agent.knowledge.KnowledgeLedger(memoryStore, nowMs), memoryStore) })
 
     /** Without an ID it lists the stored hypotheses. A run that cannot be counted as a trial does not start. */
     private fun evaluateHypothesis(id: String?): Map<String, String> {
@@ -497,7 +501,8 @@ class P23Facade(
         statusRegistry.report(StatusEvidence("market.data.dukascopy", IntegrationStatus.BLOCKED, "Network historical/live access requires written license confirmation; no scraping. BI5 files that the owner has are imported in the app.", "fot-p2.3/06_DUKASCOPY_INTEGRATION.md", nowMs()))
         statusRegistry.report(StatusEvidence("market.data.bitfinex", IntegrationStatus.NOT_CONFIGURED, "Public REST/WS Go adapter implemented in services/bitfinex_adapter with tests; no live connection configured or verified.", "services/bitfinex_adapter", nowMs()))
         statusRegistry.report(StatusEvidence("market.data.binance", IntegrationStatus.IMPLEMENTED, "Public spot candles, single trades and the order book, requested by the phone without a key. Off until the owner accepts the terms and switches it on. Finished candles only.", "fot-qx/integration/PHASE04_LIVE_DATA.md", nowMs()))
-        statusRegistry.report(StatusEvidence("jforex.live", IntegrationStatus.BLOCKED, "JForex live requires SDK license/EULA confirmation and authorized credentials; no SDK jar is bundled and no live connection is tested.", "fot-p2.3/06_DUKASCOPY_INTEGRATION.md", nowMs()))
+        for (b in brokers) statusRegistry.report(StatusEvidence("${b.id}.live", if (b.state(com.fot.core.p23.marketdata.BrokerFunction.LOGIN).state == com.fot.core.p23.marketdata.FunctionState.BLOCKED) IntegrationStatus.BLOCKED else IntegrationStatus.UNAVAILABLE,
+            b.state(com.fot.core.p23.marketdata.BrokerFunction.LOGIN).reason, "fot-qx/integration/PHASE08_BROKER_COMPATIBILITY.md", nowMs()))
         statusRegistry.report(StatusEvidence("ai.openrouter", IntegrationStatus.NOT_CONFIGURED, "OpenRouter API key is server-side only. Gateway not configured in this runtime; no model call was made.", "fot-p2.3/05_OPENROUTER_GATEWAY.md", nowMs()))
         statusRegistry.report(StatusEvidence("ai.gateway", IntegrationStatus.NOT_CONFIGURED, "FOT AI gateway service implemented in services/gateway; no gateway URL is configured in the app.", "services/gateway", nowMs()))
         statusRegistry.report(StatusEvidence("research.vectorbt.worker", IntegrationStatus.IMPLEMENTED, "Isolated Python worker implemented in services/vectorbt_worker; community VectorBT 1.2.2 optional runtime, mock mode deterministic.", "services/vectorbt_worker", nowMs()))

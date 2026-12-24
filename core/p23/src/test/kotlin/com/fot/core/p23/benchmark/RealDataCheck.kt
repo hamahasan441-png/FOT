@@ -14,12 +14,17 @@ import com.fot.core.autonomous.execution.SharedExecutionResult
 import com.fot.core.autonomous.execution.StateTest
 import com.fot.core.autonomous.paper.PaperRiskPolicy
 import com.fot.core.autonomous.paper.PaperTradingEngine
+import com.fot.core.autonomous.research.EvolutionReport
+import com.fot.core.autonomous.research.EvolutionRequest
+import com.fot.core.autonomous.research.EvolutionVerdict
+import com.fot.core.autonomous.research.EvolvingWalkForward
 import com.fot.core.autonomous.research.ResearchStrategyFactory
 import com.fot.core.indicators.factor.FactorLibrary
 import com.fot.core.marketdata.HistoryRequest
 import com.fot.core.marketdata.ProviderResult
 import com.fot.core.model.Candle
 import com.fot.core.model.Timeframe
+import com.fot.core.p23.marketdata.catalog.ChartDatasets
 import com.fot.core.p23.marketdata.catalog.ImportResult
 import com.fot.core.p23.marketdata.fetch.BinanceArchive
 import com.fot.core.p23.marketdata.fetch.BinanceArchiveOutcome
@@ -28,7 +33,6 @@ import com.fot.core.p23.marketdata.fetch.BinanceMarket
 import com.fot.core.p23.marketdata.fetch.BinanceTradeArchive
 import com.fot.core.p23.marketdata.fetch.DownloadTransport
 import com.fot.core.p23.marketdata.fetch.OkHttpDownloadTransport
-import com.fot.core.p23.marketdata.catalog.ChartDatasets
 import com.fot.core.p23.marketdata.live.BinanceSpotProvider
 import com.fot.core.p23.marketdata.live.LiveFeedRunner
 import com.fot.core.p23.marketdata.live.LiveMarketFeed
@@ -40,16 +44,15 @@ import com.fot.core.p23.marketdata.positions.PositionMarket
 import com.fot.core.p23.quant.PriceRange
 import com.fot.core.p23.quant.factor.TimingStudy
 import com.fot.core.p23.quant.level.LevelStudy
+import com.fot.core.p23.quant.level.LevelStudyOutcome
+import com.fot.core.p23.quant.pattern.GroupTest
 import com.fot.core.p23.quant.pattern.KnownPatternReport
 import com.fot.core.p23.quant.pattern.KnownPatternResult
 import com.fot.core.p23.quant.pattern.KnownPatternStudy
-import com.fot.core.p23.quant.pattern.PatternMarket
-import com.fot.core.p23.quant.pattern.GroupTest
 import com.fot.core.p23.quant.pattern.Likeness
+import com.fot.core.p23.quant.pattern.PatternMarket
 import com.fot.core.p23.quant.pattern.PatternStudy
 import com.fot.core.p23.quant.replay.TradeExecutionStudy
-import com.fot.core.strategy.catalog.StrategyCatalog
-import com.fot.core.p23.quant.level.LevelStudyOutcome
 import com.fot.core.p23.qx.QxFormulaDiscovery
 import com.fot.core.p23.qx.mission.MissionBudget
 import com.fot.core.p23.qx.mission.TestPhone
@@ -57,6 +60,7 @@ import com.fot.core.p23.risk.Holding
 import com.fot.core.p23.risk.PortfolioAnswer
 import com.fot.core.p23.risk.PortfolioRisk
 import com.fot.core.p23.zoo.Catalogs
+import com.fot.core.strategy.catalog.StrategyCatalog
 import java.io.File
 import java.util.Locale
 
@@ -85,6 +89,7 @@ fun main(args: Array<String>) {
         value("end", "").let { if (it.isEmpty()) System.currentTimeMillis() else java.time.LocalDate.parse(it).atStartOfDay(java.time.ZoneOffset.UTC).toInstant().toEpochMilli() })
     if ("range" in steps) return range(value("symbols", "BTCUSDT,ETHUSDT,XRPUSDT,SOLUSDT,PAXGUSDT").split(','), listOf(Timeframe.H1, Timeframe.H4))
     if ("states" in steps) return states(value("symbols", "BTCUSDT,ETHUSDT,XRPUSDT,SOLUSDT,PAXGUSDT").split(','), listOf(Timeframe.H1, Timeframe.H4))
+    if ("evolve" in steps) return evolve(value("symbols", "BTCUSDT,ETHUSDT,XRPUSDT,SOLUSDT,PAXGUSDT").split(','), listOf(Timeframe.H1, Timeframe.H4))
     if ("futures" in steps) return futures(phone, dir, transport, value("symbols", "BTCUSDT").split(','), value("from", "2024-12"), value("to", "2026-11"))
     if ("live" in steps) return live(value("symbols", "BTCUSDT").split(','), value("seconds", "150").toLong())
 
@@ -459,6 +464,38 @@ private fun range(symbols: List<String>, timeframes: List<Timeframe>) {
             println("  $ahead bars ahead: held ${all.sumOf { it.held }} of ${all.sumOf { it.checked }} times (${f(100.0 * all.sumOf { it.held } / all.sumOf { it.checked })} %), by market ${all.map { "${it.held}/${it.checked}" }}, too rarely in ${all.count { !it.fits }}; width now ${all.map { f((Math.exp(it.width) - 1) * 100) }} %")
         }
     }
+}
+
+/** Did a strategy do better when it changed between the tests by what failed in them? Every ready strategy, the rules of the tool, one look. */
+private fun evolve(symbols: List<String>, timeframes: List<Timeframe>) {
+    val provider = BinanceSpotProvider(OkHttpDownloadTransport())
+    val jobs = timeframes.flatMap { frame -> symbols.map { it to frame } }.flatMap { (symbol, frame) ->
+        val instrument = (provider.lookup(symbol) as ProviderResult.Success).value
+        val bars = (provider.barsSince(instrument, frame, System.currentTimeMillis() - 9_990 * frame.minutes * 60_000L, 10_000) as ProviderResult.Success).value.dropLast(1)
+        val series = MarketSeries(symbol, frame, bars, volumeAvailable = true)
+        (listOf(ResearchStrategyFactory.baseTrend()) + StrategyCatalog.examples()).distinctBy { it.id }.filter { frame in it.supportedTimeframes }.map { series to it }
+    }
+    val costs = ExecutionCosts(slippagePct = 0.01, commissionPct = BinanceSpotProvider.ASSUMED_FEE_PCT)
+    val clock = System.nanoTime()
+    val all = jobs.parallelStream().map { (series, strategy) -> strategy.id to EvolvingWalkForward.run(EvolutionRequest(strategy, series, costs = costs)) }.toList()
+    for ((frame, list) in all.groupBy { it.second.timeframe }) {
+        println("\n## $frame: ${list.size} runs, ${list.sumOf { it.second.windows.size }} tests, ${list.sumOf { (_, r) -> r.windows.sumOf { it.tried.size } }} changes tried, ${list.sumOf { (_, r) -> r.versions.size - 1 }} taken")
+        println("  ${list.groupingBy { it.second.verdict }.eachCount()}")
+        fun compare(name: String, other: (EvolutionReport) -> Double) {
+            val d = list.filter { it.second.versions.size > 1 }.map { it.second.compoundedPct - other(it.second) }
+            println("  against $name: better in ${d.count { it > 0 }}, worse in ${d.count { it < 0 }} of ${d.size} runs with a change")
+        }
+        compare("the unchanged strategy") { it.unchangedPct }
+        compare("changes by lot") { it.byLotPct }
+        val changed = list.map { it.second }.filter { it.versions.size > 1 }
+        fun better(r: EvolutionReport) = r.compoundedPct > r.unchangedPct
+        println("  of ${changed.count(::better)} better runs ${changed.count { r -> better(r) && r.windows.sumOf { it.trades.size } < r.windows.sumOf { it.unchangedTrades } }} made fewer trades, and ${changed.count { better(it) && it.compoundedPct > 0 }} ended above zero")
+        println("  ranges against lot: ${list.count { (it.second.gainOverLotRange?.first ?: 0.0) > 0 }} above and ${list.count { (it.second.gainOverLotRange?.second ?: 0.0) < 0 }} below nothing")
+    }
+    all.filter { it.second.verdict == EvolutionVerdict.HELPED || it.second.verdict == EvolutionVerdict.HARMED }.forEach { (id, r) ->
+        println("  ${r.symbol} ${r.timeframe} $id: ${r.verdict}, ${r.versions.size} versions, ${f(r.compoundedPct)} % against ${f(r.unchangedPct)} % unchanged and ${f(r.byLotPct)} % by lot")
+    }
+    println("${seconds(clock)} for all runs")
 }
 
 /** Would it have helped to leave out the market state in which a rule did worst? The state is chosen on the first 60 % of the bars. */

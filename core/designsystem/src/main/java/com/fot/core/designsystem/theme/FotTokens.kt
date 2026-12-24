@@ -192,8 +192,8 @@ data class FotTokens(
     val elevation: FotElevationTokens = FotElevationTokens(),
     val motion: FotMotionTokens = FotMotionTokens(),
     val layout: FotLayoutTokens,
-    /** Light and glass (V5-DEC-09). Without light all surfaces are flat, as in the sets before it. */
-    val fx: FotFxTokens = FotFxTokens.flat(colors),
+    /** Sizes and times of signs and movements (V5-DEC-10). */
+    val fx: FotFxTokens = FotFxTokens(),
 ) {
     /**
      * The pre-D01 [FotColors] view of these tokens, for the deprecated `FotTheme.tokens.colors` accessor.
@@ -518,7 +518,6 @@ val ObsidianTokens: FotTokens = FotTokens(
     radius = FotRadiusTokens(tight = 4.dp, control = 6.dp, panel = 8.dp, sheet = 16.dp),
     motion = FotMotionTokens(workspaceTransitionMs = 160, profileUpdateMs = 160),
     layout = FotLayoutTokens(mediumMinDp = 600, expandedMinDp = 840, workspaceExpandedMinDp = 1200),
-    fx = AuroraFx,
 )
 
 /**
@@ -543,7 +542,7 @@ val ObsidianHighContrastTokens: FotTokens = ObsidianTokens.copy(
         grid = Color(0xFF24364C),
         crosshair = Color(0xFFEAF2FB),
     ),
-).let { it.copy(fx = FotFxTokens.flat(it.colors)) }
+)
 
 fun FotAppearance.tokens(): FotTokens = when (this) {
     FotAppearance.OBSIDIAN_DARK -> ObsidianTokens

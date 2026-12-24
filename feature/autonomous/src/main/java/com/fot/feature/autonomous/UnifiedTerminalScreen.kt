@@ -82,7 +82,7 @@ fun UnifiedTerminalScreen(
                 FotButton("Dismiss", controller::dismissLoadNotice, variant = FotButtonVariant.GHOST, size = FotButtonSize.COMPACT, testTag = "unified_prefs_notice_dismiss")
             }
         }
-        if (wide) UnifiedWorkspaceStrip(controller)
+        if (wide && !(controller.terminal.immersive && controller.unifiedWorkspace.institutional == null)) UnifiedWorkspaceStrip(controller)
         Box(Modifier.weight(1f).fillMaxWidth().testTag("unified_terminal_${controller.unifiedWorkspace.tag}")) {
             if (controller.unifiedWorkspace.institutional == null) {
                 advancedChart(selector)

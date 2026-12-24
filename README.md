@@ -6,14 +6,16 @@ FOT is an adaptive, AI-assisted quantitative market-intelligence and signal plat
 
 ## FOT 0.3.0 today
 
-The app has four screens (Chart, Master AI, Research, Memory) and a Settings panel. It runs on the phone alone, does
+The app has three screens (Chart, Research, Settings), with Master AI as a sheet over each of them. It runs on the phone alone, does
 research and paper trading only, and asks the AI provider of the owner directly. The plans and phases below are history.
 
 | Read | For |
 |---|---|
-| [Four screens](fot-qx/integration/PHASE11_FOUR_SCREENS.md) and [conversation](fot-qx/integration/PHASE11_MASTER_AI_CONVERSATION.md) | What the owner sees |
+| [Three screens and live research](fot-qx/integration/PHASE11_THREE_SCREENS.md) and [conversation](fot-qx/integration/PHASE11_MASTER_AI_CONVERSATION.md) | What the owner sees |
 | [Research mission](fot-qx/integration/PHASE08_RESEARCH_MISSION.md) and [validation design](fot-qx/integration/PHASE09_VALIDATION_DESIGN.md) | How a sentence becomes a tested rule |
 | [Data sources](fot-qx/integration/PHASE04_SOURCE_DECISIONS.md) | Which data is used, and why |
+| [A strategy that changes between tests](fot-qx/integration/PHASE09_EVOLVING_WALK_FORWARD.md) | How failures lead to changes, and what that brought on real prices |
+| [JForex and binary options](fot-qx/integration/PHASE08_BROKER_COMPATIBILITY.md) | What was measured, and why neither is connected |
 | [The 67 roles](fot-qx/integration/PHASE07_CAPABILITIES.md) | What stands behind each role |
 | [Verification and release build](fot-qx/integration/PHASE13_VERIFICATION.md) | What is tested, and what is not |
 | [Final acceptance](FOT_FINAL_ACCEPTANCE.md) | Which build was checked, how, and what is still open |

@@ -44,11 +44,11 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-/** The steps of Master AI on the chart, the light that draws, and the tools (V5-DEC-09, `06 §11`). */
+/** The steps of Master AI on the chart, how new things appear, and the drawing tools (V5-DEC-10, `06 §11`). */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [36], qualifiers = "w412dp-h915dp-xhdpi")
-class AiLightsUiTest {
+class AiChartUiTest {
     @get:Rule val rule = createComposeRule()
     @get:Rule val temp = TemporaryFolder()
 
@@ -81,7 +81,7 @@ class AiLightsUiTest {
         says("Thinks about the next step")
         rule.onNode(hasTestTag("chart_ai_stage").and(hasContentDescription("Master AI. Thinks about the next step. Step 1"))).assertExists()
 
-        // Every kind of step has a light of its own, and none of them stops the chart.
+        // Every step is named, and none of them changes the chart.
         val steps = listOf(step(1, ActivityKind.THINK, "Thinks about the next step", StepState.DONE)) + ActivityKind.entries.drop(1).mapIndexed { i, kind -> step(i + 2, kind, "Step of ${kind.name}", StepState.DONE) }
         val seen = mutableSetOf<String>()
         // While one text goes and the next one comes, both are there.
@@ -90,7 +90,7 @@ class AiLightsUiTest {
         work = ChartActivity("t", steps.dropLast(1) + steps.last().copy(state = StepState.RUNS))
         repeat(90) { rule.mainClock.advanceTimeBy(100); seen += texts() }
         assertTrue("not shown: " + (steps.map { it.text } - seen), seen.containsAll(steps.map { it.text }))
-        assertEquals("lights change neither the prices nor what is said about them", before, chart())
+        assertEquals("steps change neither the prices nor what is said about them", before, chart())
 
         rule.onNodeWithTag("chart_ai_stage").performSemanticsAction(SemanticsActions.OnClick)
         assertEquals(1, opened)
@@ -135,11 +135,11 @@ class AiLightsUiTest {
     private fun line(c: TerminalController) = c.candlesFor(0).let { bars -> listOf(DrawingAnchor(bars[bars.size - 40].openTimeEpochMs, bars[bars.size - 40].low), DrawingAnchor(bars.last().openTimeEpochMs, bars.last().high)) }
 
     @Test
-    fun theLightDrawsANewDrawingOnceAndNeverAStoredOne() {
+    fun aNewDrawingAppearsOnceAndAStoredOneIsThereAtOnce() {
         val c = terminal()
         assertTrue(c.drawingObjects(0).none { it.id in c.news })
         val d = c.addDrawing(0, DrawingTool.TRENDLINE, line(c))!!
-        assertTrue("the light has it to draw", d.id in c.news)
+        assertTrue("it is new", d.id in c.news)
         after(4_000)
         assertFalse("it is drawn", d.id in c.news)
         assertEquals("the drawing itself never changed", d, c.drawingObjects(0).single())
@@ -149,7 +149,7 @@ class AiLightsUiTest {
         assertEquals(listOf(d), c.news.gone)
         after(4_000)
         assertTrue(c.news.gone.isEmpty() && c.drawingObjects(0).isEmpty())
-        // An undo brings back something that the owner knows, so no light draws it again.
+        // An undo brings back something that the owner knows, so it is there at once.
         assertTrue(c.undoDrawing(0))
         assertFalse(d.id in c.news)
 
@@ -165,7 +165,7 @@ class AiLightsUiTest {
     @Test
     fun everyDrawingToolIsATileThatCanBeChosenAndPutAway() {
         val c = terminal()
-        rule.onNodeWithTag("terminal_draw_toggle").performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+        rule.onNodeWithTag("terminal_draw_toggle").performSemanticsAction(SemanticsActions.OnClick)
         for (tool in DrawingTool.entries) {
             val tile = rule.onNodeWithTag("terminal_drawing_tool_${tool.name}")
             tile.assert(hasContentDescription(tool.label)).assertIsNotSelected()

@@ -11,6 +11,10 @@ import com.fot.core.autonomous.execution.MatchedReturns
 import com.fot.core.autonomous.execution.PositionManagement
 import com.fot.core.autonomous.execution.RandomEntryTest
 import com.fot.core.autonomous.execution.SeriesWorkspace
+import com.fot.core.autonomous.live.LiveMarket
+import com.fot.core.autonomous.live.ResearchEventKind
+import com.fot.core.autonomous.live.ResearchProbe
+import com.fot.core.autonomous.live.ResearchRole
 import com.fot.core.autonomous.research.ImmutableExperimentStore
 import com.fot.core.autonomous.stats.StatMath
 import com.fot.core.autonomous.stats.StatOutcome
@@ -135,15 +139,18 @@ class MissionRunner(
     private class Result(val summary: String, val facts: List<String> = emptyList())
 
     private inner class Work(var m: ResearchMission, val token: OptimizationCancellation, val changed: (ResearchMission) -> Unit) {
-        private var clock = nowMs()
-        private val spent get() = m.usedMs + (nowMs() - clock).coerceAtLeast(0L)
+        private var clock = working()
+        private val spent get() = m.usedMs + (working() - clock).coerceAtLeast(0L)
+
+        /** Time without the pauses that only let the owner follow a test. A slower view must not leave fewer tests in the budget. */
+        private fun working() = nowMs() - ResearchProbe.heldMs()
         private val overTime get() = spent >= m.budget.maxMinutes * 60_000L
         private val data get() = m.data!!
         private var loaded: MarketSeries? = null
 
         fun save(next: ResearchMission) {
             m = next.copy(usedMs = spent)
-            clock = nowMs()
+            clock = working()
             store.save(m)
             changed(m)
         }
@@ -151,10 +158,11 @@ class MissionRunner(
         fun run(): ResearchMission {
             try {
                 save(m.copy(state = MissionState.RUNNING, message = ""))
+                say(ResearchEventKind.RESEARCH_STARTED, m.goal.text)
                 while (true) {
                     val step = m.nextStep ?: break
                     pausePoint()
-                    val r = when (step) {
+                    val r = watched(step) { when (step) {
                         MissionStep.GOAL -> goal()
                         MissionStep.DATA -> findData()
                         MissionStep.QUALITY -> quality()
@@ -168,17 +176,58 @@ class MissionRunner(
                         MissionStep.HOLDOUT -> holdout()
                         MissionStep.LEARN -> learn()
                         MissionStep.REPORT -> report()
-                    }
+                    } }
                     save(m.copy(log = m.log + MissionLogEntry(step, r.summary, r.facts, nowMs()), restarts = 0))
                 }
                 save(m.copy(state = MissionState.COMPLETE, message = ""))
+                say(ResearchEventKind.RESEARCH_COMPLETED, MissionReport.conclusion(m))
             } catch (e: Halt) {
+                say(if (e.state == MissionState.FAILED) ResearchEventKind.RESEARCH_COMPLETED else ResearchEventKind.RESEARCH_WAITING, "${e.state.label}. ${e.message}")
                 save(m.copy(state = e.state, message = e.message.orEmpty()))
             } catch (e: Exception) {
                 val text = "${m.nextStep?.label ?: "End"}: ${e.message ?: e.javaClass.simpleName}"
+                say(ResearchEventKind.RESEARCH_COMPLETED, text)
                 runCatching { save(m.copy(state = MissionState.FAILED, message = text)) }.onFailure { m = m.copy(state = MissionState.FAILED, message = text); changed(m) }
             }
             return m
+        }
+
+        // ---- What a watching chart is told
+
+        /** The market of the mission and the bars that may be seen. The reserved bars at the end are never part of an event. */
+        private fun live() = m.data?.let { LiveMarket(it.instrument, it.timeframe.label, it.datasetId) }
+
+        private fun say(kind: ResearchEventKind, text: String, subject: String = "", role: ResearchRole = ResearchRole.MASTER_AI, source: String = "mission:${m.id}") {
+            if (ResearchProbe.current() == null) return
+            val d = m.data?.takeIf { it.developmentBars > 0 }
+            val tell = { ResearchProbe.role(role) { ResearchProbe.current()!!.emit(kind, subject, d?.fromMs, d?.developmentToMs, text = text, source = source) } }
+            live()?.let { ResearchProbe.market(it, tell) } ?: tell()
+        }
+
+        private fun <T> watched(step: MissionStep, work: () -> T): T {
+            if (ResearchProbe.current() == null) return work()
+            val role = when (step) {
+                MissionStep.BEHAVIOUR -> ResearchRole.STRUCTURE
+                MissionStep.QUALITY, MissionStep.RESERVE, MissionStep.TEST, MissionStep.HOLDOUT -> ResearchRole.VALIDATION
+                MissionStep.REFINE -> ResearchRole.RISK
+                else -> ResearchRole.MASTER_AI
+            }
+            say(ResearchEventKind.STAGE_STARTED, step.label, step.name, role)
+            // The last test reads bars that stay hidden, so none of its trades is shown.
+            val show = { if (step == MissionStep.HOLDOUT) ResearchProbe.quietly(work) else work() }
+            val result = live()?.let { ResearchProbe.market(it, show) } ?: show()
+            say(ResearchEventKind.STAGE_COMPLETED, step.label, step.name, role)
+            return result
+        }
+
+        private fun sayEvidence(role: ResearchRole, kind: ResearchEventKind, e: MissionEvidence) {
+            if (ResearchProbe.current() == null) return
+            ResearchProbe.role(role) {
+                if (e.drawings.isEmpty()) say(kind, "${e.title}. ${e.formula.ifEmpty { e.text }}", e.formula, role)
+                else e.drawings.take(MAX_SAID).forEach { d ->
+                    ResearchProbe.current()!!.emit(kind, d.id, d.anchors.minOf { it.timeMs }, d.anchors.maxOf { it.timeMs }, d.anchors.maxOf { it.price }, d.anchors.minOf { it.price }, e.title, source = "mission:${m.id}")
+                }
+            }
         }
 
         private fun pausePoint() { 
@@ -223,6 +272,7 @@ class MissionRunner(
                 throw Halt(MissionState.NEEDS_ANSWER, "${d.instrument} ${d.resolution.label} covers $days of ${g.days} days. Import a longer history, or go on with the shorter one.")
             val last = d.timeRangeUtc.lastEventMs
             val from = maxOf(d.timeRangeUtc.firstEventMs, g.days?.let { last - it * DAY } ?: 0L)
+            say(ResearchEventKind.DATASET_REQUESTED, "${d.instrument} ${d.resolution.label}", d.datasetId)
             save(m.copy(data = MissionData(d.datasetId, d.fingerprint, d.instrument, d.assetClass, d.resolution.timeframe!!, ChartDatasets.assumedCosts(d), from, last)))
             return Result("${d.instrument} ${d.resolution.label} from ${d.source}, $days days.", listOfNotNull(
                 "Dataset ${d.datasetId}", "Licence: ${d.licenceText.ifBlank { d.licence.name }}",
@@ -273,6 +323,7 @@ class MissionRunner(
             save(m.copy(data = data.copy(fromMs = kept.first().openTimeEpochMs, developmentToMs = kept.last().openTimeEpochMs, developmentBars = kept.size,
                 holdoutFromMs = boundary, holdoutBars = if (problem.isEmpty()) bars else 0, holdoutProblem = problem)))
             loaded = null
+            say(ResearchEventKind.DATASET_VALIDATED, "${kept.size} bars for development.", d.datasetId, ResearchRole.VALIDATION)
             return Result("${kept.size} bars for development, " + (if (problem.isEmpty()) "$bars bars stay untouched for one last test." else "no untouched bars for a last test."),
                 listOfNotNull(problem.ifEmpty { null }, if (times.size > kept.size) "The oldest ${times.size - kept.size} bars are not used, because a test holds at most ${QxResearchBridge.MAX_BARS}." else null))
         }
@@ -323,6 +374,8 @@ class MissionRunner(
             val key = draft.recipe.configurationKey()
             if (draft.recipe.errors().isNotEmpty() || m.candidates.any { it.draft.recipe.configurationKey() == key }) return false
             save(m.copy(candidates = m.candidates + MissionCandidate(m.candidates.size + 1, origin, draft, refines, note = note, fromPlan = fromPlan)))
+            say(ResearchEventKind.HYPOTHESIS_CREATED, draft.recipe.hypothesis, "rule-${m.candidates.size}")
+            say(ResearchEventKind.STRATEGY_GENERATED, "Rule ${m.candidates.size}, $origin: ${draft.recipe.summary()}", "rule-${m.candidates.size}")
             return true
         }
 
@@ -334,6 +387,7 @@ class MissionRunner(
             val evidence = ArrayList<MissionEvidence>()
             var studies = 0
             if (MissionTopic.LEVELS in m.goal.topics) {
+                say(ResearchEventKind.SCAN_STARTED, "Visits to price levels", "levels", ResearchRole.LEVELS)
                 val research = QxLevelResearch(catalog, trials, ::limit)
                 when (val r = research.run(data.datasetId)) {
                     is QxLevelResearch.Result.Unavailable -> facts += "Levels: ${r.reason}"
@@ -347,13 +401,14 @@ class MissionRunner(
                         // The strongest finding of the first part comes first, the plain rule last.
                         r.study.held.take(MAX_FROM_STUDY).forEach { f -> QxLevelResearch.test(r, f)?.let { add("Level study: ${f.feature.label.lowercase()}", it.draft) } }
                         QxLevelResearch.test(r)?.let { add("Level study", it.draft) }
-                        evidence += MissionEvidence("Visits to levels", QxLevelResearch.answer(r.study), QxLevelResearch.drawings(r, nowMs()))
+                        evidence += MissionEvidence("Visits to levels", QxLevelResearch.answer(r.study), QxLevelResearch.drawings(r, nowMs())).also { sayEvidence(ResearchRole.LEVELS, ResearchEventKind.PATTERN_DETECTED, it) }
                         r.study.held.filter { it.feature.formula != null }.take(MAX_FROM_STUDY).forEach { evidence += MissionEvidence(it.feature.label, QxLevelResearch.line(it), formula = it.feature.formula!!) }
                     }
                 }
             }
             pausePoint()
             if (MissionTopic.FACTORS in m.goal.topics) {
+                say(ResearchEventKind.SCAN_STARTED, "Known factors and new formulas", "formulas", ResearchRole.MATH)
                 val comparison = QxFactorComparison(catalog, trials, ::limit)
                 when (val r = comparison.run(data.datasetId, cancelled = { token.isCancelled })) {
                     is QxFactorComparison.Result.Unavailable -> facts += "Factors: ${r.reason}"
@@ -380,7 +435,7 @@ class MissionRunner(
                         facts += held.map { QxFormulaDiscovery.line(it.result) }
                         held.forEach { f -> QxFormulaDiscovery.test(r, f)?.let { add("Formula search: ${f.origin.label.lowercase()}", it.draft) } }
                         held.filter { it.result.explainedBy == null }.forEach { f ->
-                            evidence += MissionEvidence("${if (f.result.low) "Low" else "High"} values came before higher prices", QxFormulaDiscovery.line(f.result), formula = f.result.expression.text)
+                            evidence += MissionEvidence("${if (f.result.low) "Low" else "High"} values came before higher prices", QxFormulaDiscovery.line(f.result), formula = f.result.expression.text).also { sayEvidence(ResearchRole.MATH, ResearchEventKind.FORMULA_CREATED, it) }
                         }
                     }
                 }
@@ -397,6 +452,7 @@ class MissionRunner(
         private fun patterns(facts: MutableList<String>, evidence: MutableList<MissionEvidence>): Int {
             var studies = 0
             val ledger = KnowledgeLedger(memory, nowMs)
+            say(ResearchEventKind.SCAN_STARTED, "Patterns with and without a name", "patterns", ResearchRole.PATTERNS)
             val named = QxPatternResearch(catalog, trials, ::limit)
             when (val r = stoppable { stop -> named.run(data.datasetId, PATTERN_BARS, stop = stop) }) {
                 is QxPatternResearch.Result.Unavailable -> facts += "Patterns with a name: ${r.reason}"
@@ -405,7 +461,7 @@ class MissionRunner(
                     named.remember(r, ledger, memory)
                     facts += QxPatternResearch.answer(r.study)
                     facts += r.study.held.map(QxPatternResearch::line)
-                    r.study.held.take(MAX_FROM_STUDY).forEach { evidence += MissionEvidence(it.kind.label, QxPatternResearch.line(it), listOf(QxPatternResearch.drawing(r.study.markets.single(), it.last.event, nowMs()))) }
+                    r.study.held.take(MAX_FROM_STUDY).forEach { evidence += MissionEvidence(it.kind.label, QxPatternResearch.line(it), listOf(QxPatternResearch.drawing(r.study.markets.single(), it.last.event, nowMs()))).also { e -> sayEvidence(ResearchRole.PATTERNS, ResearchEventKind.PATTERN_DETECTED, e) } }
                 }
             }
             val unnamed = QxShapeResearch(catalog, trials, ::limit)
@@ -417,7 +473,7 @@ class MissionRunner(
                     facts += QxShapeResearch.answer(r)
                     // What held is shown in any case, and else the shapes that came back most often.
                     val shown = r.shapes.indices.sortedBy { !r.holds(r.shapes[it]) }.take(MAX_SHAPES).sorted().map { it to QxShapeResearch.evidence(r, it, nowMs()) }
-                    shown.forEach { (i, e) -> if (r.holds(r.shapes[i])) facts += "${e.title}: ${e.text}"; evidence += e }
+                    shown.forEach { (i, e) -> if (r.holds(r.shapes[i])) facts += "${e.title}: ${e.text}"; evidence += e; sayEvidence(ResearchRole.PATTERNS, ResearchEventKind.PATTERN_DETECTED, e) }
                 }
             }
             return studies
@@ -715,6 +771,8 @@ class MissionRunner(
         private const val HOLDOUT_WINDOWS = 40
         private const val MAX_FROM_STUDY = 3
         private const val MAX_SHAPES = 2
+        /** Places of one finding that the chart is led to. */
+        private const val MAX_SAID = 6
         /** Length of the shapes and size of the patterns that a mission looks for. */
         private const val PATTERN_BARS = 24
         const val MADE_BY = "research mission"

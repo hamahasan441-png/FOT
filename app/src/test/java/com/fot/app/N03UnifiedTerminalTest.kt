@@ -123,8 +123,7 @@ class N03UnifiedTerminalPhoneTest {
         go("quant-os/backtest_lab")
         assertEquals("research/{section}", route())
         rule.onNodeWithTag("quant_os_screen").assertExists()
-        val selected = rule.onNodeWithTag("quant_dest_backtest_lab").fetchSemanticsNode().config
-        assertEquals("Selected", selected.getOrElse(SemanticsProperties.StateDescription) { "" })
+        rule.onNodeWithTag("quant_content_backtest_lab").assertExists()
     }
 
     @Test

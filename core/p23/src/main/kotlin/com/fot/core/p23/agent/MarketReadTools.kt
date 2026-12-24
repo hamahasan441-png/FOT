@@ -13,6 +13,9 @@ import com.fot.core.autonomous.execution.WalkForwardConfig
 import com.fot.core.autonomous.execution.WalkForwardOptimizationRequest
 import com.fot.core.autonomous.execution.WalkForwardOptimizer
 import com.fot.core.autonomous.execution.WalkForwardVariant
+import com.fot.core.autonomous.execution.WindowMode
+import com.fot.core.autonomous.live.ResearchEventKind
+import com.fot.core.autonomous.live.ResearchProbe
 import com.fot.core.autonomous.observer.ConfirmationState
 import com.fot.core.autonomous.observer.FeedCapabilities
 import com.fot.core.autonomous.observer.FeedStatus
@@ -22,7 +25,14 @@ import com.fot.core.autonomous.observer.ObserverRequest
 import com.fot.core.autonomous.observer.StructureAnalyzer
 import com.fot.core.autonomous.observer.TimeframeAggregator
 import com.fot.core.autonomous.regime.AdxEmaRegimeModel
+import com.fot.core.autonomous.research.BinaryContractStudy
+import com.fot.core.autonomous.research.BinaryTerms
+import com.fot.core.autonomous.research.EvolutionReport
+import com.fot.core.autonomous.research.EvolutionRequest
+import com.fot.core.autonomous.research.EvolutionRules
+import com.fot.core.autonomous.research.EvolvingWalkForward
 import com.fot.core.autonomous.research.ResearchStrategyFactory
+import com.fot.core.autonomous.stats.TrialRegistry
 import com.fot.core.indicators.DataRequirement
 import com.fot.core.indicators.IndicatorInput
 import com.fot.core.indicators.IndicatorRegistry
@@ -33,39 +43,39 @@ import com.fot.core.indicators.factor.FactorLibrary
 import com.fot.core.indicators.factor.FactorPanel
 import com.fot.core.model.Candle
 import com.fot.core.model.Timeframe
-import com.fot.core.p23.marketdata.catalog.DatasetVolumeSemantics
-import com.fot.core.p23.marketdata.live.BinanceSpotProvider
-import com.fot.core.p23.marketdata.positions.PositionAnswer
 import com.fot.core.p23.agent.factory.Artifact
 import com.fot.core.p23.agent.factory.ArtifactKind
 import com.fot.core.p23.agent.factory.ArtifactState
-import com.fot.core.p23.common.Hashing
-import com.fot.core.p23.quant.level.LevelStudy
-import com.fot.core.p23.quant.pattern.KnownPatternStudy
-import com.fot.core.p23.quant.pattern.Likeness
-import com.fot.core.p23.quant.pattern.GroupResult
-import com.fot.core.p23.quant.pattern.GroupTest
-import com.fot.core.p23.quant.pattern.PatternStudy
-import com.fot.core.p23.quant.pattern.TellingResult
-import com.fot.core.p23.quant.replay.TradeExecutionStudy
-import com.fot.core.p23.quant.level.LevelStudyOutcome
-import com.fot.core.p23.qx.evolution.LevelAnswer
-import com.fot.core.p23.qx.QxFormulaDiscovery
-import com.fot.core.p23.qx.QxLevelResearch
-import com.fot.core.p23.qx.QxRecipeCompiler
-import com.fot.core.p23.qx.QxRecipeFamily
-import com.fot.core.p23.qx.QxResearchBridge
-import com.fot.core.p23.v4.protocol.ResearchProtocol
-import com.fot.core.autonomous.stats.TrialRegistry
 import com.fot.core.p23.agent.factory.NamedFormulas
+import com.fot.core.p23.common.Hashing
+import com.fot.core.p23.marketdata.catalog.DatasetVolumeSemantics
+import com.fot.core.p23.marketdata.live.BinanceSpotProvider
+import com.fot.core.p23.marketdata.positions.PositionAnswer
 import com.fot.core.p23.quant.factor.FormulaOrigin
 import com.fot.core.p23.quant.factor.FormulaSearch
 import com.fot.core.p23.quant.factor.FormulaSearchResult
 import com.fot.core.p23.quant.factor.FoundFormula
 import com.fot.core.p23.quant.factor.TimingStudy
+import com.fot.core.p23.quant.level.LevelStudy
+import com.fot.core.p23.quant.level.LevelStudyOutcome
+import com.fot.core.p23.quant.pattern.GroupResult
+import com.fot.core.p23.quant.pattern.GroupTest
+import com.fot.core.p23.quant.pattern.KnownPatternStudy
+import com.fot.core.p23.quant.pattern.Likeness
+import com.fot.core.p23.quant.pattern.PatternStudy
+import com.fot.core.p23.quant.pattern.TellingResult
+import com.fot.core.p23.quant.replay.TradeExecutionStudy
+import com.fot.core.p23.qx.EvolutionMemory
+import com.fot.core.p23.qx.QxFormulaDiscovery
+import com.fot.core.p23.qx.QxLevelResearch
 import com.fot.core.p23.qx.QxPatternResearch
+import com.fot.core.p23.qx.QxRecipeCompiler
+import com.fot.core.p23.qx.QxRecipeFamily
+import com.fot.core.p23.qx.QxResearchBridge
 import com.fot.core.p23.qx.QxReturnEvidence
 import com.fot.core.p23.qx.QxShapeResearch
+import com.fot.core.p23.qx.evolution.LevelAnswer
+import com.fot.core.p23.v4.protocol.ResearchProtocol
 import com.fot.core.strategy.catalog.StrategyCatalog
 import com.fot.core.strategy.model.MarketDataNeed
 import com.fot.core.strategy.model.StrategyDefinition
@@ -88,15 +98,20 @@ internal class MarketReadTools(
     private val trials: TrialRegistry? = null,
     /** A formula that was stored on this phone, or one line of a stored indicator, by its name. */
     private val stored: (String) -> FactorExpression? = { null },
+    /** Keeps what a study found, also when it failed. Gives the number of new entries. */
+    private val keep: (EvolutionReport, MarketSeries) -> Int = { _, _ -> 0 },
 ) {
     companion object {
         val names = setOf(
             "GetMarketStructure", "InspectLiquidity", "InspectVolatility", "CompareTimeframes", "CalculateIndicator",
             "CalculateFactor", "RunBacktest", "RunWalkForward", "RunReplay", "StudyPriceLevels", "ForecastLevel",
             "StudyFormula", "SearchFormulas", "InspectPositioning", "StudyPatterns", "SimulateExecution",
+            "RunEvolvingWalkForward", "StudyBinaryContract",
         )
         const val SCORE_BARS = 60
+        private const val DAY_MS = 86_400_000L
         private const val MAX_NOW = 12
+        private const val MAX_SAID = 4
 
         fun findFactors(input: Map<String, String>, stored: List<Artifact> = emptyList()): Map<String, String> {
             val words = input["query"].orEmpty().lowercase().split(' ').filter { it.isNotBlank() }
@@ -154,6 +169,8 @@ internal class MarketReadTools(
             "CalculateFactor" -> factor(input.getValue("formula").trim())
             "RunBacktest" -> backtest(strategy(input), costs(input), input["maxBars"]?.toInt() ?: 5_000)
             "RunWalkForward" -> walkForward(strategy(input), costs(input))
+            "RunEvolvingWalkForward" -> evolving(strategy(input), costs(input), input["window"] ?: WindowMode.ROLLING.name)
+            "StudyBinaryContract" -> binary(strategy(input), BinaryTerms(input.getValue("expiryBars").toInt(), input.getValue("payoutPct").toDouble(), input["refundPct"]?.toDouble() ?: 0.0))
             "RunReplay" -> replay(strategy(input), costs(input), input["bars"]?.toInt() ?: 500)
             "StudyPriceLevels" -> levels(costs(input))
             "StudyPatterns" -> (input["shapeBars"]?.toInt() ?: 24).let { size ->
@@ -173,10 +190,14 @@ internal class MarketReadTools(
         }
     }
 
+    private fun found(text: String, timeMs: Long, price: Double) = ResearchProbe.current()?.emit(ResearchEventKind.PATTERN_DETECTED, fromMs = timeMs, toMs = timeMs, price = price, text = text)
+
     private fun structure(): Map<String, String> {
         val bars = window(2_000)
         val a = StructureAnalyzer.analyze(bars)
         fun at(index: Int) = bars[index].openTimeEpochMs + step
+        // The swings that the answer is about, at their own bars.
+        a.swings.takeLast(MAX_SAID).forEach { s -> found(if (s.isHigh) "Swing high" else "Swing low", bars[s.index].openTimeEpochMs, s.price) }
         fun swing(high: Boolean) = a.swings.lastOrNull { it.isHigh == high }?.let { "${it.price}; confirmedAtMs=${at(it.confirmedAtIndex)}" } ?: "none"
         return span(bars) + mapOf("bias" to a.bias, "confirmedSwings" to a.swings.size.toString(),
             "lastSwingHigh" to swing(true), "lastSwingLow" to swing(false),
@@ -193,6 +214,8 @@ internal class MarketReadTools(
         val found = report.observations.filter { it.category == ObservationCategory.LIQUIDITY && it.confirmationState == ConfirmationState.CONFIRMED }
         val last = bars.last().close
         val swings = StructureAnalyzer.detectSwings(bars)
+        swings.filter { it.isHigh && it.price > last }.minByOrNull { it.price }?.let { found("Nearest high above", bars[it.index].openTimeEpochMs, it.price) }
+        swings.filter { !it.isHigh && it.price < last }.maxByOrNull { it.price }?.let { found("Nearest low below", bars[it.index].openTimeEpochMs, it.price) }
         return span(bars) + mapOf(
             "highAbove" to (swings.filter { it.isHigh && it.price > last }.minOfOrNull { it.price }?.toString() ?: "none"),
             "lowBelow" to (swings.filter { !it.isHigh && it.price < last }.maxOfOrNull { it.price }?.toString() ?: "none"),
@@ -487,6 +510,41 @@ internal class MarketReadTools(
             "compoundedTestReturnPct" to (best?.compoundedTestReturnPct?.toString() ?: "undefined"),
             "slippagePct" to costs.slippagePct.toString(), "commissionPct" to costs.commissionPct.toString(), "isolation" to report.testIsolationProof.take(300),
             "note" to "Exploratory. A decision needs a plan saved in Frozen research.")
+    }
+
+    /** The strategy may change between the tests, by rules that are fixed here before the first one. */
+    private fun evolving(strategy: StrategyDefinition, costs: ExecutionCosts, window: String): Map<String, String> {
+        val data = researchSeries(5_000)
+        val scope = ToolExecutionScope.current()
+        val report = EvolvingWalkForward.run(EvolutionRequest(strategy, data, EvolutionRules(mode = WindowMode.valueOf(window)), costs, generatedAtEpochMs = nowMs,
+            interrupted = { scope?.authorizeMutation() == false }))
+        report.lookAheadViolation?.let { error("Look-ahead detected: $it") }
+        scope?.requireActive()
+        val counted = countedStrategies(report.tested, data)
+        val kept = if (scope == null) 0 else scope.mutate { keep(report, data) }
+        return span(data.candles) + counted + mapOf("strategy" to "${strategy.id}@${strategy.version}", "verdict" to report.verdict.name,
+            "reasons" to report.reasons.joinToString(" ").take(1_200), "windows" to report.windows.size.toString(),
+            "rules" to report.rules.let { "${it.mode.name.lowercase()} windows; ${it.inSampleBars} bars for training and the check, then ${it.testBars} bars of test; at most ${it.changesPerWindow} changes before a test; a change must win in training and in the check" },
+            "versions" to EvolutionMemory.versions(report).joinToString("\n").ifEmpty { "V1 only" },
+            "refused" to EvolutionMemory.refused(report).joinToString("\n").ifEmpty { "none" },
+            "testTrades" to report.windows.sumOf { it.trades.size }.toString(), "compoundedTestReturnPct" to report.compoundedPct.toString(),
+            "unchangedStrategyPct" to report.unchangedPct.toString(), "changesByLotPct" to report.byLotPct.toString(),
+            "stored" to if (kept > 0) "The answer is in the research memory." else "Not stored: only imported data has a place in the research memory, and the same study is stored once.",
+            "slippagePct" to costs.slippagePct.toString(), "commissionPct" to costs.commissionPct.toString(),
+            "note" to "What failed in a finished test chose the next changes. They are observations, not proven causes. A decision needs a plan saved in Frozen research.")
+    }
+
+    /** Counts the signals of a strategy as up/down contracts. Payout and refund come from the caller. */
+    private fun binary(strategy: StrategyDefinition, terms: BinaryTerms): Map<String, String> {
+        if (terms.expiryBars * step > DAY_MS) error("A contract may last one day at most. ${terms.expiryBars} bars of ${series.timeframe.label} are longer.")
+        val data = researchSeries(5_000)
+        val r = BinaryContractStudy.run(strategy, data, terms)
+        r.lookAheadViolation?.let { error("Look-ahead detected: $it") }
+        return span(data.candles) + countedStrategies(listOf(strategy), data) + mapOf("strategy" to "${strategy.id}@${strategy.version}", "verdict" to r.verdict.name, "meaning" to r.verdict.label,
+            "contracts" to r.contracts.size.toString(), "wonShare" to r.wonShare.toString(), "neededShare" to terms.breakEven.toString(), "meanResultPctOfPremium" to r.meanPct.toString(),
+            "chanceWithoutAnEdge" to r.pAbove.toString(), "wonShareFirstHalf" to r.firstHalfShare.toString(), "wonShareSecondHalf" to r.secondHalfShare.toString(),
+            "ties" to "${r.ties} (counted as lost)", "leftOut" to "${r.withoutPrice} without a price at the entry or the expiry, ${r.whileOpen} while a contract was open",
+            "note" to "The payout was given with the request and is no price of a broker. The bars are not the quotes of a binary platform. Simulated only; no binary account can be connected.")
     }
 }
 

@@ -545,6 +545,9 @@ object ResearchStrategyFactory {
     /** What [withFilter] can add. */
     val filters: List<String> = listOf("SWEEP_DISPLACEMENT", "FVG_CONFIRM", "EMA_ALIGNMENT", "VOLATILITY_FILTER", "MISSED_OPPORTUNITY")
 
+    /** The rule of one filter and the indicators that it reads. */
+    internal fun filterRule(filterKey: String): Pair<RuleExpr, List<IndicatorDependency>> = filterSpec(filterKey).let { it.expression to it.deps }
+
     fun withFilter(base: StrategyDefinition, filterKey: String): StrategyDefinition {
         val spec = filterSpec(filterKey)
         val flattened = flattenAnd(base.entryRules, spec.expression)
@@ -559,7 +562,7 @@ object ResearchStrategyFactory {
         )
     }
 
-    private fun flattenAnd(base: RuleExpr, extra: RuleExpr): RuleExpr {
+    internal fun flattenAnd(base: RuleExpr, extra: RuleExpr): RuleExpr {
         val parts = ArrayList<RuleExpr>()
         if (base is RuleExpr.And) parts.addAll(base.expressions) else parts.add(base)
         if (extra is RuleExpr.And) parts.addAll(extra.expressions) else parts.add(extra)

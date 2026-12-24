@@ -1,5 +1,7 @@
 # Four screens and a Settings panel
 
+**Replaced on 24 December 2026** by [three screens](PHASE11_THREE_SCREENS.md). This page is history.
+
 The app has four main screens: Chart, Master AI, Research and Memory. The settings open as a panel over
 the screen that is open, and closing the panel returns to it.
 
