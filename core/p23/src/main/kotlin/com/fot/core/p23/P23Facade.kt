@@ -388,7 +388,8 @@ class P23Facade(
     }
 
     private fun readTools() = MarketReadTools(chartSeries() ?: error("No active chart series is available."), nowMs(),
-        toolBackend.developmentLimit, toolBackend.levelForecast, toolBackend.positions, toolBackend.trials(), artifacts::formula)
+        toolBackend.developmentLimit, toolBackend.levelForecast, toolBackend.positions, toolBackend.trials(), artifacts::formula,
+        { report, series -> com.fot.core.p23.qx.EvolutionMemory.remember(report, series, com.fot.core.p23.agent.knowledge.KnowledgeLedger(memoryStore, nowMs), memoryStore) })
 
     /** Without an ID it lists the stored hypotheses. A run that cannot be counted as a trial does not start. */
     private fun evaluateHypothesis(id: String?): Map<String, String> {

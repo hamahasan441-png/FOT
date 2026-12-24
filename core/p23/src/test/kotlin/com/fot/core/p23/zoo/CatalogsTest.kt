@@ -44,8 +44,8 @@ class CatalogsTest {
             assertTrue("${c.kind} says nothing about an entry", c.entries.all { it.label.isNotBlank() && it.detail.length > 10 })
         }
         // The ledger of capabilities states these numbers. A new name for something old must not raise them.
-        assertEquals(mapOf(CatalogKind.ALPHA to 381, CatalogKind.PATTERN to 22, CatalogKind.STRATEGY to 28, CatalogKind.ALGORITHM to 79, CatalogKind.MODEL to 3,
-            CatalogKind.INDICATOR to 55, CatalogKind.SKILL to 9, CatalogKind.TOOL to 41, CatalogKind.KNOWLEDGE to 0, CatalogKind.NEGATIVE to 0), all.mapValues { it.value.entries.size })
+        assertEquals(mapOf(CatalogKind.ALPHA to 381, CatalogKind.PATTERN to 22, CatalogKind.STRATEGY to 28, CatalogKind.ALGORITHM to 80, CatalogKind.MODEL to 3,
+            CatalogKind.INDICATOR to 55, CatalogKind.SKILL to 9, CatalogKind.TOOL to 42, CatalogKind.KNOWLEDGE to 0, CatalogKind.NEGATIVE to 0), all.mapValues { it.value.entries.size })
         assertEquals(FactorLibrary.signals.size to FactorLibrary.all().size, all.getValue(CatalogKind.ALPHA).run { entries.size to names })
         assertEquals(KnownPattern.entries.size, all.getValue(CatalogKind.PATTERN).names)
         assertEquals("a market state has two forms", 4, all.getValue(CatalogKind.MODEL).names)

@@ -1,7 +1,5 @@
 package com.fot.core.p23.agent
 
-import com.fot.core.autonomous.live.ResearchEventKind
-import com.fot.core.autonomous.live.ResearchProbe
 import com.fot.core.autonomous.event.Assumptions
 import com.fot.core.autonomous.event.Fidelity
 import com.fot.core.autonomous.event.InstrumentSpec
@@ -15,6 +13,9 @@ import com.fot.core.autonomous.execution.WalkForwardConfig
 import com.fot.core.autonomous.execution.WalkForwardOptimizationRequest
 import com.fot.core.autonomous.execution.WalkForwardOptimizer
 import com.fot.core.autonomous.execution.WalkForwardVariant
+import com.fot.core.autonomous.execution.WindowMode
+import com.fot.core.autonomous.live.ResearchEventKind
+import com.fot.core.autonomous.live.ResearchProbe
 import com.fot.core.autonomous.observer.ConfirmationState
 import com.fot.core.autonomous.observer.FeedCapabilities
 import com.fot.core.autonomous.observer.FeedStatus
@@ -24,7 +25,12 @@ import com.fot.core.autonomous.observer.ObserverRequest
 import com.fot.core.autonomous.observer.StructureAnalyzer
 import com.fot.core.autonomous.observer.TimeframeAggregator
 import com.fot.core.autonomous.regime.AdxEmaRegimeModel
+import com.fot.core.autonomous.research.EvolutionReport
+import com.fot.core.autonomous.research.EvolutionRequest
+import com.fot.core.autonomous.research.EvolutionRules
+import com.fot.core.autonomous.research.EvolvingWalkForward
 import com.fot.core.autonomous.research.ResearchStrategyFactory
+import com.fot.core.autonomous.stats.TrialRegistry
 import com.fot.core.indicators.DataRequirement
 import com.fot.core.indicators.IndicatorInput
 import com.fot.core.indicators.IndicatorRegistry
@@ -35,39 +41,39 @@ import com.fot.core.indicators.factor.FactorLibrary
 import com.fot.core.indicators.factor.FactorPanel
 import com.fot.core.model.Candle
 import com.fot.core.model.Timeframe
-import com.fot.core.p23.marketdata.catalog.DatasetVolumeSemantics
-import com.fot.core.p23.marketdata.live.BinanceSpotProvider
-import com.fot.core.p23.marketdata.positions.PositionAnswer
 import com.fot.core.p23.agent.factory.Artifact
 import com.fot.core.p23.agent.factory.ArtifactKind
 import com.fot.core.p23.agent.factory.ArtifactState
-import com.fot.core.p23.common.Hashing
-import com.fot.core.p23.quant.level.LevelStudy
-import com.fot.core.p23.quant.pattern.KnownPatternStudy
-import com.fot.core.p23.quant.pattern.Likeness
-import com.fot.core.p23.quant.pattern.GroupResult
-import com.fot.core.p23.quant.pattern.GroupTest
-import com.fot.core.p23.quant.pattern.PatternStudy
-import com.fot.core.p23.quant.pattern.TellingResult
-import com.fot.core.p23.quant.replay.TradeExecutionStudy
-import com.fot.core.p23.quant.level.LevelStudyOutcome
-import com.fot.core.p23.qx.evolution.LevelAnswer
-import com.fot.core.p23.qx.QxFormulaDiscovery
-import com.fot.core.p23.qx.QxLevelResearch
-import com.fot.core.p23.qx.QxRecipeCompiler
-import com.fot.core.p23.qx.QxRecipeFamily
-import com.fot.core.p23.qx.QxResearchBridge
-import com.fot.core.p23.v4.protocol.ResearchProtocol
-import com.fot.core.autonomous.stats.TrialRegistry
 import com.fot.core.p23.agent.factory.NamedFormulas
+import com.fot.core.p23.common.Hashing
+import com.fot.core.p23.marketdata.catalog.DatasetVolumeSemantics
+import com.fot.core.p23.marketdata.live.BinanceSpotProvider
+import com.fot.core.p23.marketdata.positions.PositionAnswer
 import com.fot.core.p23.quant.factor.FormulaOrigin
 import com.fot.core.p23.quant.factor.FormulaSearch
 import com.fot.core.p23.quant.factor.FormulaSearchResult
 import com.fot.core.p23.quant.factor.FoundFormula
 import com.fot.core.p23.quant.factor.TimingStudy
+import com.fot.core.p23.quant.level.LevelStudy
+import com.fot.core.p23.quant.level.LevelStudyOutcome
+import com.fot.core.p23.quant.pattern.GroupResult
+import com.fot.core.p23.quant.pattern.GroupTest
+import com.fot.core.p23.quant.pattern.KnownPatternStudy
+import com.fot.core.p23.quant.pattern.Likeness
+import com.fot.core.p23.quant.pattern.PatternStudy
+import com.fot.core.p23.quant.pattern.TellingResult
+import com.fot.core.p23.quant.replay.TradeExecutionStudy
+import com.fot.core.p23.qx.EvolutionMemory
+import com.fot.core.p23.qx.QxFormulaDiscovery
+import com.fot.core.p23.qx.QxLevelResearch
 import com.fot.core.p23.qx.QxPatternResearch
+import com.fot.core.p23.qx.QxRecipeCompiler
+import com.fot.core.p23.qx.QxRecipeFamily
+import com.fot.core.p23.qx.QxResearchBridge
 import com.fot.core.p23.qx.QxReturnEvidence
 import com.fot.core.p23.qx.QxShapeResearch
+import com.fot.core.p23.qx.evolution.LevelAnswer
+import com.fot.core.p23.v4.protocol.ResearchProtocol
 import com.fot.core.strategy.catalog.StrategyCatalog
 import com.fot.core.strategy.model.MarketDataNeed
 import com.fot.core.strategy.model.StrategyDefinition
@@ -90,12 +96,15 @@ internal class MarketReadTools(
     private val trials: TrialRegistry? = null,
     /** A formula that was stored on this phone, or one line of a stored indicator, by its name. */
     private val stored: (String) -> FactorExpression? = { null },
+    /** Keeps what a study found, also when it failed. Gives the number of new entries. */
+    private val keep: (EvolutionReport, MarketSeries) -> Int = { _, _ -> 0 },
 ) {
     companion object {
         val names = setOf(
             "GetMarketStructure", "InspectLiquidity", "InspectVolatility", "CompareTimeframes", "CalculateIndicator",
             "CalculateFactor", "RunBacktest", "RunWalkForward", "RunReplay", "StudyPriceLevels", "ForecastLevel",
             "StudyFormula", "SearchFormulas", "InspectPositioning", "StudyPatterns", "SimulateExecution",
+            "RunEvolvingWalkForward",
         )
         const val SCORE_BARS = 60
         private const val MAX_NOW = 12
@@ -157,6 +166,7 @@ internal class MarketReadTools(
             "CalculateFactor" -> factor(input.getValue("formula").trim())
             "RunBacktest" -> backtest(strategy(input), costs(input), input["maxBars"]?.toInt() ?: 5_000)
             "RunWalkForward" -> walkForward(strategy(input), costs(input))
+            "RunEvolvingWalkForward" -> evolving(strategy(input), costs(input), input["window"] ?: WindowMode.ROLLING.name)
             "RunReplay" -> replay(strategy(input), costs(input), input["bars"]?.toInt() ?: 500)
             "StudyPriceLevels" -> levels(costs(input))
             "StudyPatterns" -> (input["shapeBars"]?.toInt() ?: 24).let { size ->
@@ -496,6 +506,28 @@ internal class MarketReadTools(
             "compoundedTestReturnPct" to (best?.compoundedTestReturnPct?.toString() ?: "undefined"),
             "slippagePct" to costs.slippagePct.toString(), "commissionPct" to costs.commissionPct.toString(), "isolation" to report.testIsolationProof.take(300),
             "note" to "Exploratory. A decision needs a plan saved in Frozen research.")
+    }
+
+    /** The strategy may change between the tests, by rules that are fixed here before the first one. */
+    private fun evolving(strategy: StrategyDefinition, costs: ExecutionCosts, window: String): Map<String, String> {
+        val data = researchSeries(5_000)
+        val scope = ToolExecutionScope.current()
+        val report = EvolvingWalkForward.run(EvolutionRequest(strategy, data, EvolutionRules(mode = WindowMode.valueOf(window)), costs, generatedAtEpochMs = nowMs,
+            interrupted = { scope?.authorizeMutation() == false }))
+        report.lookAheadViolation?.let { error("Look-ahead detected: $it") }
+        scope?.requireActive()
+        val counted = countedStrategies(report.tested, data)
+        val kept = if (scope == null) 0 else scope.mutate { keep(report, data) }
+        return span(data.candles) + counted + mapOf("strategy" to "${strategy.id}@${strategy.version}", "verdict" to report.verdict.name,
+            "reasons" to report.reasons.joinToString(" ").take(900), "windows" to report.windows.size.toString(),
+            "rules" to report.rules.let { "${it.mode.name.lowercase()} windows; ${it.inSampleBars} bars for training and the check, then ${it.testBars} bars of test; at most ${it.changesPerWindow} changes before a test; a change must win in training and in the check" },
+            "versions" to EvolutionMemory.versions(report).joinToString("\n").ifEmpty { "V1 only" },
+            "refused" to EvolutionMemory.refused(report).joinToString("\n").ifEmpty { "none" },
+            "testTrades" to report.windows.sumOf { it.trades.size }.toString(), "compoundedTestReturnPct" to report.compoundedPct.toString(),
+            "unchangedStrategyPct" to report.unchangedPct.toString(), "changesByLotPct" to report.byLotPct.toString(),
+            "stored" to if (kept > 0) "The answer is in the research memory." else "Not stored: only imported data has a place in the research memory, and the same study is stored once.",
+            "slippagePct" to costs.slippagePct.toString(), "commissionPct" to costs.commissionPct.toString(),
+            "note" to "What failed in a finished test chose the next changes. They are observations, not proven causes. A decision needs a plan saved in Frozen research.")
     }
 }
 
