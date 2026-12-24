@@ -204,7 +204,7 @@ internal fun TradePlanningPanel(controller: TerminalController, onOpenCanonical:
     }
     TerminalCard(modifier = Modifier.fillMaxWidth(), padding = 8.dp) {
         Text("Risk constraints (defaults)", color = colors.textPrimary, style = FotTheme.tokens.type.caption, fontWeight = FontWeight.SemiBold)
-        Text("Max risk per trade 0.5% · max open positions 1 · max daily loss 2% · min R:R 1.5. Final approval requires human review; Risk Engine can veto.", color = colors.textSecondary, style = FotTheme.tokens.type.caption)
+        Text("Max risk per trade 0.5% · max open positions 1 · max daily loss 2% · max weekly loss 5% · min R:R 1.5. Final approval requires human review; Risk Engine can veto.", color = colors.textSecondary, style = FotTheme.tokens.type.caption)
     }
     // V5 N03: the "Open P2 Trade Planning screen" button was removed; its P2 workspace route now opens this
     // terminal (N03 §6.5), so the button would have reopened the panel it sits in.

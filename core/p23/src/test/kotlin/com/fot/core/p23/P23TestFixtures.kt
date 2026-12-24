@@ -58,6 +58,7 @@ object P23TestFixtures {
             highWaterMark = 100_000.0,
             maxDrawdownPct = 0.0,
             dailyPnlPct = 0.0,
+            weeklyPnlPct = 0.0,
             openExposure = 0.0,
         )
     }

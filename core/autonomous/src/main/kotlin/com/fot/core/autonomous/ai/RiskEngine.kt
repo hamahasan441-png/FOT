@@ -19,9 +19,12 @@ data class RiskInput(
     val requestedQuantity: Double? = null,
     val openExposure: Double = 0.0,
     val dailyPnlPct: Double = 0.0,
+    /** Result since Monday, UTC. Null when the caller has no week to look at; then the weekly limit is not checked. */
+    val weeklyPnlPct: Double? = null,
     val currentDrawdownPct: Double = 0.0,
     val maxRiskPerTradePct: Double = 1.0,
     val maxDailyLossPct: Double = 2.0,
+    val maxWeeklyLossPct: Double = RiskEngine.DEFAULT_MAX_WEEKLY_LOSS_PCT,
     val maxDrawdownPct: Double = 10.0,
     val maxExposurePct: Double = 100.0,
     val minRiskReward: Double = 1.5,
@@ -68,7 +71,9 @@ data class RiskEvaluation(
  * simulated new positions. Every rule and threshold is explicit in [RiskEvaluation.checks].
  */
 object RiskEngine {
-    const val POLICY_VERSION = "fot-risk-engine-2.2.2"
+    const val POLICY_VERSION = "fot-risk-engine-2.3.0"
+    /** Two and a half days at the daily limit. */
+    const val DEFAULT_MAX_WEEKLY_LOSS_PCT = 5.0
     private val acceptedFeeds = setOf("SYNTHETIC", "HISTORICAL", "LIVE", "SYNTHETIC_DEMO")
     private const val EXPOSURE_WARNING_FRACTION = 0.8
 
@@ -226,7 +231,7 @@ object RiskEngine {
             }
         }
 
-        // --- Daily loss and drawdown limits ---
+        // --- Daily loss, weekly loss and drawdown limits ---
         val dailyLoss = input.maxDailyLossPct
         if (!dailyLoss.isFinite() || dailyLoss <= 0.0 || dailyLoss > 100.0) {
             check("DAILY_LOSS_POLICY", RiskState.UNKNOWN, "maxDailyLossPct must be finite and in (0,100].")
@@ -236,6 +241,19 @@ object RiskEngine {
             check("MAX_DAILY_LOSS", RiskState.WARNING, "Daily PnL ${"%.2f".format(Locale.ROOT, input.dailyPnlPct)}% is near limit -$dailyLoss%.")
         } else {
             check("MAX_DAILY_LOSS", RiskState.PASS, "Daily PnL ${"%.2f".format(Locale.ROOT, input.dailyPnlPct)}% is within limit -$dailyLoss%.")
+        }
+        val weeklyLoss = input.maxWeeklyLossPct
+        val week = input.weeklyPnlPct
+        if (!weeklyLoss.isFinite() || weeklyLoss <= 0.0 || weeklyLoss > 100.0) {
+            check("WEEKLY_LOSS_POLICY", RiskState.UNKNOWN, "maxWeeklyLossPct must be finite and in (0,100].")
+        } else if (week != null) {
+            val said = "${"%.2f".format(Locale.ROOT, week)}%"
+            when {
+                !week.isFinite() -> check("MAX_WEEKLY_LOSS", RiskState.UNKNOWN, "Weekly PnL must be finite.")
+                week <= -weeklyLoss -> check("MAX_WEEKLY_LOSS", RiskState.BLOCKED, "Weekly PnL $said reached/exceeded limit -$weeklyLoss%.")
+                week <= -0.8 * weeklyLoss -> check("MAX_WEEKLY_LOSS", RiskState.WARNING, "Weekly PnL $said is near limit -$weeklyLoss%.")
+                else -> check("MAX_WEEKLY_LOSS", RiskState.PASS, "Weekly PnL $said is within limit -$weeklyLoss%.")
+            }
         }
         val maxDd = input.maxDrawdownPct
         if (!maxDd.isFinite() || maxDd <= 0.0 || maxDd > 100.0) {

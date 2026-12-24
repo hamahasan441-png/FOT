@@ -609,7 +609,7 @@ class V4IntelligenceCoordinator(
                 commissionPct = riskCosts?.commissionPct ?: 0.0,
             ),
             riskLimits = mapOf(
-                "maxRiskPerTradePct" to policy.maxRiskPerTradePct, "maxDailyLossPct" to policy.maxDailyLossPct,
+                "maxRiskPerTradePct" to policy.maxRiskPerTradePct, "maxDailyLossPct" to policy.maxDailyLossPct, "maxWeeklyLossPct" to policy.maxWeeklyLossPct,
                 "maxDrawdownPct" to policy.maxDrawdownPct, "maxExposurePct" to policy.maxExposurePct,
             ),
             benchmark = "Base trend ${baseStrategy.id}@${baseStrategy.version} (same series/costs/seed)",

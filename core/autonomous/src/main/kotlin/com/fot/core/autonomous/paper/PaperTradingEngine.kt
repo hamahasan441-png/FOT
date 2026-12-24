@@ -35,6 +35,8 @@ import kotlin.math.max
 data class PaperRiskPolicy(
     val maxRiskPerTradePctCap: Double = 5.0,
     val maxDailyLossPct: Double = 2.0,
+    /** Loss since Monday, UTC, that stops new simulated entries until the next week. */
+    val maxWeeklyLossPct: Double = RiskEngine.DEFAULT_MAX_WEEKLY_LOSS_PCT,
     val maxDrawdownPct: Double = 10.0,
     /** Explicit exposure ceiling in percent of equity. New sessions use a conservative 100% (no leverage) default. */
     val maxExposurePct: Double = DEFAULT_MAX_EXPOSURE_PCT,
@@ -46,19 +48,25 @@ data class PaperRiskPolicy(
     init {
         require(maxRiskPerTradePctCap.isFinite() && maxRiskPerTradePctCap > 0.0 && maxRiskPerTradePctCap <= 100.0) { "maxRiskPerTradePctCap must be finite and in (0,100]" }
         require(maxDailyLossPct.isFinite() && maxDailyLossPct > 0.0 && maxDailyLossPct <= 100.0) { "maxDailyLossPct must be finite and in (0,100]" }
+        require(maxWeeklyLossPct.isFinite() && maxWeeklyLossPct > 0.0 && maxWeeklyLossPct <= 100.0) { "maxWeeklyLossPct must be finite and in (0,100]" }
         require(maxDrawdownPct.isFinite() && maxDrawdownPct > 0.0 && maxDrawdownPct <= 100.0) { "maxDrawdownPct must be finite and in (0,100]" }
         require(maxExposurePct.isFinite() && maxExposurePct > 0.0) { "maxExposurePct must be finite and > 0" }
         require(minRiskReward.isFinite() && minRiskReward > 0.0) { "minRiskReward must be finite and > 0" }
-        require(version == CURRENT_VERSION || version == LEGACY_VERSION) { "Paper risk policy version must be $CURRENT_VERSION (or legacy $LEGACY_VERSION for explicit migration)" }
+        require(version == CURRENT_VERSION || version == DAILY_ONLY_VERSION || version == LEGACY_VERSION) { "Paper risk policy version must be $CURRENT_VERSION (or legacy $DAILY_ONLY_VERSION or $LEGACY_VERSION for explicit migration)" }
     }
 
     companion object {
-        const val CURRENT_VERSION = "fot-paper-risk-policy-2.2.2"
+        const val CURRENT_VERSION = "fot-paper-risk-policy-2.3.0"
+        /** The policy before the weekly limit. */
+        const val DAILY_ONLY_VERSION = "fot-paper-risk-policy-2.2.2"
         const val LEGACY_VERSION = "fot-paper-risk-policy-2.2.1"
         const val DEFAULT_MAX_EXPOSURE_PCT = 100.0
         const val LEGACY_DEFAULT_MAX_EXPOSURE_PCT = 1_000.0
 
-        /** Explicit legacy policy migration. Custom legacy thresholds are preserved; only the old default is tightened. */
+        /** A saved policy without a weekly limit gets the default one, or its own daily limit when that is wider, so no day that it allows is cut. */
+        private fun withWeek(saved: PaperRiskPolicy) = saved.copy(maxWeeklyLossPct = maxOf(RiskEngine.DEFAULT_MAX_WEEKLY_LOSS_PCT, saved.maxDailyLossPct), version = CURRENT_VERSION)
+
+        /** Explicit legacy policy migration. Custom legacy thresholds are preserved; the old default is tightened and the weekly limit is added. */
         fun migrate(saved: PaperRiskPolicy?, fallback: PaperRiskPolicy = PaperRiskPolicy()): PolicyMigration {
             if (saved == null) {
                 val policy = fallback.copy(version = CURRENT_VERSION)
@@ -69,6 +77,10 @@ data class PaperRiskPolicy(
                 )
             }
             if (saved.version == CURRENT_VERSION) return PolicyMigration(saved, false, null)
+            if (saved.version == DAILY_ONLY_VERSION) {
+                val policy = withWeek(saved)
+                return PolicyMigration(policy, true, "Paper risk policy migration: $DAILY_ONLY_VERSION -> $CURRENT_VERSION; a weekly loss limit of ${policy.maxWeeklyLossPct}% was added; other thresholds preserved.")
+            }
             if (saved.version != LEGACY_VERSION) {
                 return PolicyMigration(saved.copy(version = CURRENT_VERSION), true, "Paper risk policy migration: unknown legacy label -> $CURRENT_VERSION; thresholds preserved.")
             }
@@ -79,14 +91,14 @@ data class PaperRiskPolicy(
                 saved.minRiskReward == 1.5 &&
                 !saved.allowWarningEntries
             val migratedPolicy = if (wasLegacyDefault) {
-                saved.copy(maxExposurePct = DEFAULT_MAX_EXPOSURE_PCT, version = CURRENT_VERSION)
+                withWeek(saved).copy(maxExposurePct = DEFAULT_MAX_EXPOSURE_PCT)
             } else {
-                saved.copy(version = CURRENT_VERSION)
+                withWeek(saved)
             }
             val note = if (wasLegacyDefault) {
-                "Paper risk policy migration: $LEGACY_VERSION -> $CURRENT_VERSION; maxExposurePct ${saved.maxExposurePct}% -> ${migratedPolicy.maxExposurePct}% (legacy default migrated to the conservative new-session default); other thresholds preserved."
+                "Paper risk policy migration: $LEGACY_VERSION -> $CURRENT_VERSION; maxExposurePct ${saved.maxExposurePct}% -> ${migratedPolicy.maxExposurePct}% (legacy default migrated to the conservative new-session default); a weekly loss limit of ${migratedPolicy.maxWeeklyLossPct}% was added; other thresholds preserved."
             } else {
-                "Paper risk policy migration: $LEGACY_VERSION -> $CURRENT_VERSION; custom thresholds preserved (maxExposurePct=${migratedPolicy.maxExposurePct}%); new-session default was not applied."
+                "Paper risk policy migration: $LEGACY_VERSION -> $CURRENT_VERSION; custom thresholds preserved (maxExposurePct=${migratedPolicy.maxExposurePct}%); new-session default was not applied; a weekly loss limit of ${migratedPolicy.maxWeeklyLossPct}% was added."
             }
             return PolicyMigration(migratedPolicy, true, note)
         }
@@ -298,7 +310,13 @@ data class PaperAccountState(
     val dailyPnlPct: Double,
     val maxDrawdownPct: Double,
     val openExposure: Double,
-)
+    /** Number of the week since a Monday in 1969, and what the account had when it began. Absent in sessions saved before the weekly limit. */
+    val weeklyWeekKey: Long? = null,
+    val weeklyStartEquity: Double? = null,
+) {
+    /** Result since the start of the week in percent when the account is worth [now]. */
+    fun weeklyPnlPct(now: Double = equity): Double = weeklyStartEquity?.takeIf { it > 0.0 }?.let { (now - it) / it * 100.0 } ?: 0.0
+}
 
 @Serializable
 data class PaperCounters(
@@ -361,6 +379,7 @@ data class PaperSessionSummary(
     val highWaterMark: Double,
     val maxDrawdownPct: Double,
     val dailyPnlPct: Double,
+    val weeklyPnlPct: Double,
     val openExposure: Double,
     val paused: Boolean,
     val nextBarIndex: Int,
@@ -769,6 +788,11 @@ class PaperTradingEngine(
         val dayKey = Math.floorDiv(bar.openTimeEpochMs, 86_400_000L)
         if (dayKey != account.dailyDayKey) {
             account = account.copy(dailyDayKey = dayKey, dailyStartEquity = account.equity)
+        }
+        // Day 0 was a Thursday. A session from before the weekly limit starts its first week here.
+        val weekKey = Math.floorDiv(dayKey + 3, 7L)
+        if (weekKey != account.weeklyWeekKey) {
+            account = account.copy(weeklyWeekKey = weekKey, weeklyStartEquity = account.equity)
         }
 
         // 1. Pending exit at bar open.
@@ -1496,6 +1520,7 @@ class PaperTradingEngine(
         if (!a.balance.isFinite() || !a.realizedPnl.isFinite() || !a.unrealizedPnl.isFinite() || !a.equity.isFinite() || !a.highWaterMark.isFinite() || !a.dailyStartEquity.isFinite() || !a.dailyPnlPct.isFinite() || !a.maxDrawdownPct.isFinite() || !a.openExposure.isFinite()) return "non-finite account value"
         if (a.openExposure < 0.0 || a.maxDrawdownPct < 0.0) return "negative account metric"
         if (a.dailyStartEquity <= 0.0) return "invalid daily start equity"
+        if (a.weeklyStartEquity != null && !(a.weeklyStartEquity.isFinite() && a.weeklyStartEquity > 0.0) || (a.weeklyStartEquity == null) != (a.weeklyWeekKey == null)) return "invalid weekly start equity"
         if (!near(a.initialEquity + a.realizedPnl, a.balance)) return "balance inconsistent with realized pnl"
         if (!near(a.balance + a.unrealizedPnl, a.equity)) return "equity inconsistent with balance and unrealized pnl"
         if (a.highWaterMark + 1e-6 * maxOf(1.0, abs(a.highWaterMark), abs(a.equity)) < a.equity) return "high water mark below equity"
@@ -1574,9 +1599,11 @@ class PaperTradingEngine(
             requestedQuantity = requestedQuantity,
             openExposure = existingExposure,
             dailyPnlPct = dailyPctNow,
+            weeklyPnlPct = account.weeklyPnlPct(equityNow),
             currentDrawdownPct = drawdownNow,
             maxRiskPerTradePct = riskPct,
             maxDailyLossPct = riskPolicy.maxDailyLossPct,
+            maxWeeklyLossPct = riskPolicy.maxWeeklyLossPct,
             maxDrawdownPct = riskPolicy.maxDrawdownPct,
             maxExposurePct = riskPolicy.maxExposurePct,
             minRiskReward = maxOf(riskPolicy.minRiskReward, strategy.riskRequirements.minRiskReward),
@@ -1698,6 +1725,7 @@ class PaperTradingEngine(
             highWaterMark = account.highWaterMark,
             maxDrawdownPct = account.maxDrawdownPct,
             dailyPnlPct = account.dailyPnlPct,
+            weeklyPnlPct = account.weeklyPnlPct(),
             openExposure = account.openExposure,
             paused = paused,
             nextBarIndex = nextBarIndex,

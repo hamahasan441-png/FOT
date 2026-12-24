@@ -70,7 +70,7 @@ class HardeningRiskTest {
         val pass = RiskEngine.evaluate(base)
         assertEquals(RiskState.PASS, pass.state)
         assertTrue(pass.approvedForSimulatedPaper)
-        assertEquals("fot-risk-engine-2.2.2", pass.policyVersion)
+        assertEquals("fot-risk-engine-2.3.0", pass.policyVersion)
 
         // 50% exposure against a 55% limit is above 80% of the limit -> WARNING, not PASS.
         val warning = RiskEngine.evaluate(base.copy(maxExposurePct = 55.0))
@@ -112,7 +112,7 @@ class HardeningRiskTest {
     @Test fun paper_risk_policy_validates_thresholds_and_defaults_to_strict_warning_handling() {
         val defaults = PaperRiskPolicy()
         assertFalse("WARNING entries must be opt-in", defaults.allowWarningEntries)
-        assertEquals("fot-paper-risk-policy-2.2.2", defaults.version)
+        assertEquals("fot-paper-risk-policy-2.3.0", defaults.version)
         assertEquals(100.0, defaults.maxExposurePct, 1e-9)
         assertEquals(100.0, RiskInput().maxExposurePct, 1e-9)
 
@@ -190,5 +190,23 @@ class HardeningRiskTest {
         assertEquals(PaperRiskPolicy.CURRENT_VERSION, preserved.policy.version)
         assertEquals(500.0, preserved.policy.maxExposurePct, 1e-9)
         assertTrue(preserved.note!!.contains("custom thresholds preserved"))
+    }
+
+    @Test
+    fun weekly_loss_limit_blocks_warns_and_is_added_to_saved_policies() {
+        fun weekly(pct: Double?) = RiskEngine.evaluate(validInput().copy(weeklyPnlPct = pct))
+        assertEquals(RiskState.PASS, weekly(-3.9).state)
+        assertEquals(RiskState.WARNING, weekly(-4.0).state)
+        assertEquals(RiskState.BLOCKED, weekly(-5.0).state)
+        assertTrue(weekly(-5.0).reasons.any { "MAX_WEEKLY_LOSS" in it })
+        assertEquals("a week that is not a number is unknown", RiskState.UNKNOWN, weekly(Double.NaN).state)
+        assertTrue("without a week nothing is claimed about it", weekly(null).checks.none { "WEEKLY" in it.name })
+        assertEquals(RiskState.UNKNOWN, RiskEngine.evaluate(validInput().copy(maxWeeklyLossPct = 0.0)).state)
+        assertThrows(IllegalArgumentException::class.java) { PaperRiskPolicy(maxWeeklyLossPct = 0.0) }
+
+        val saved = PaperRiskPolicy.migrate(PaperRiskPolicy(maxExposurePct = 40.0, version = PaperRiskPolicy.DAILY_ONLY_VERSION))
+        assertTrue(saved.migrated && saved.note!!.contains("weekly loss limit of 5.0%"))
+        assertEquals(PaperRiskPolicy(maxExposurePct = 40.0), saved.policy)
+        assertEquals("a wide daily limit is not cut", 20.0, PaperRiskPolicy.migrate(PaperRiskPolicy(maxDailyLossPct = 20.0, version = PaperRiskPolicy.DAILY_ONLY_VERSION)).policy.maxWeeklyLossPct, 0.0)
     }
 }

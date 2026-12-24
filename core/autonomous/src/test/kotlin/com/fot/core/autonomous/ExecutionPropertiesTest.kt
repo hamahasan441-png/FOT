@@ -231,7 +231,7 @@ class ExecutionPropertiesTest {
      * that fill in parts are left out: the paper engine checks the risk again before each part.
      */
     @Test fun paperTradingMakesTheTradesOfTheBacktest() {
-        val open = PaperRiskPolicy(maxRiskPerTradePctCap = 100.0, maxDailyLossPct = 100.0, maxDrawdownPct = 100.0, maxExposurePct = 1e9, minRiskReward = 0.01, allowWarningEntries = true)
+        val open = PaperRiskPolicy(maxRiskPerTradePctCap = 100.0, maxDailyLossPct = 100.0, maxWeeklyLossPct = 100.0, maxDrawdownPct = 100.0, maxExposurePct = 1e9, minRiskReward = 0.01, allowWarningEntries = true)
         var trades = 0
         for (seed in 1L..CASES) {
             val case = Case(seed)
