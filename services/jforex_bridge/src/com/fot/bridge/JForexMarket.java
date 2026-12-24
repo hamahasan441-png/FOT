@@ -74,7 +74,9 @@ public final class JForexMarket implements Market {
         this.user = user;
         this.password = password;
         if (pin == null) client.connect(jnlp, user, password); else client.connect(jnlp, user, password, pin);
-        if (!waitFor(() -> client.isConnected(), 30)) throw new TimeoutException("Dukascopy did not answer within 30 seconds.");
+        // The login server has answered. The prices come from another server, and on a phone that connection can take long.
+        System.out.println("The login was accepted. Connecting to the price server. This can take up to 2 minutes.");
+        if (!waitFor(() -> client.isConnected(), 120)) throw new TimeoutException("The price server of Dukascopy (port 10443) did not answer within 2 minutes. Try another network, for example Wi-Fi instead of mobile data.");
         connected = true;
         openContext();
         loggedIn = true;

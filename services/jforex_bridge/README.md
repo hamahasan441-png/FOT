@@ -5,8 +5,8 @@ the official JForex SDK of the bank and gives FOT candles and the current offer.
 
 FOT works without it.
 
-**State:** built and tested with a made-up market. The login, live prices and Termux itself were not tested, because the
-build environment has no account.
+**State:** built and tested with a made-up market. On 2026-12-24 the owner started it in Termux, and the login server accepted
+the demo account. Live prices and a live account are not confirmed yet.
 
 ## Start
 
@@ -28,7 +28,8 @@ build environment has no account.
 3. The first start downloads 49 files (42 MB), 29 of them from Dukascopy. When it stops, wait some minutes and start it again:
    the server of the bank refuses too many connections in a short time, and finished files are kept.
 4. Type the login and the password of the account. The password is not shown and not stored.
-5. The bridge shows a pairing code. In FOT open Settings > Market data > Dukascopy, enter the code and press Connect.
+5. After the login the bridge connects to the price server, which can take up to 2 minutes. Then it shows a pairing code.
+   In FOT open Settings > Market data > Dukascopy, enter the code and press Connect.
 6. Add a symbol, for example EURUSD or XAUUSD, and show it on the chart.
 
 Later only `./run.sh demo` and the login are needed. The pairing code stays the same.
@@ -45,6 +46,8 @@ in place. To end the bridge press Ctrl+C.
   file and never sent to FOT.
 - Every downloaded file is compared with its SHA-256 in `sdk.lock`. Another file is not started.
 - The SDK is not in this repository, because it states no licence that would permit that. You get it from the bank.
+- The SDK would write its talk with the login server, with keys of the session, to the screen and to a file.
+  `log4j.properties` turns that off. Only warnings are kept, in `~/.fot-jforex-bridge/sdk.log`.
 
 ## Limits
 

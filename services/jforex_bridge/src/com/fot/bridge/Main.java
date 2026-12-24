@@ -37,6 +37,7 @@ public final class Main {
             market.login(user, password, live ? pin(market, console, home) : null);
         } catch (Exception e) {
             System.err.println("The login failed: " + e.getClass().getSimpleName() + (e.getMessage() == null ? "" : ": " + e.getMessage()));
+            System.err.println("Warnings of the SDK are in " + System.getProperty("fot.bridge.log"));
             market.close();
             System.exit(1);
         }

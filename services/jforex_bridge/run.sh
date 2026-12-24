@@ -44,4 +44,4 @@ javac -nowarn --release 17 -cp "${class_path#:}" -d "$classes" src/com/fot/bridg
 
 # Android stops programs in the background unless Termux holds this lock.
 if command -v termux-wake-lock >/dev/null; then termux-wake-lock; trap termux-wake-unlock EXIT; fi
-java -Djava.awt.headless=true -Xmx512m -cp "$classes$class_path" com.fot.bridge.Main "$@"
+java -Djava.awt.headless=true -Dlog4j.configuration="file:$PWD/log4j.properties" -Dfot.bridge.log="$work/sdk.log" -Xmx512m -cp "$classes$class_path" com.fot.bridge.Main "$@"
