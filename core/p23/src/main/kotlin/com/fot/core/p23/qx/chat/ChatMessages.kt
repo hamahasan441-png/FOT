@@ -1,5 +1,6 @@
 package com.fot.core.p23.qx.chat
 
+import com.fot.core.autonomous.live.FoundPlace
 import com.fot.core.p23.storage.P23JsonStore
 import com.fot.core.p23.storage.StoreLoadResult
 import java.io.File
@@ -11,7 +12,7 @@ import kotlinx.serialization.Serializable
  * AI provider; it is empty for text that stays on the device.
  */
 @Serializable
-data class ChatEvidence(val id: String, val ref: String, val text: String, val share: String = "")
+data class ChatEvidence(val id: String, val ref: String, val text: String, val share: String = "", /** Where it stands on the chart. It is never sent. */ val places: List<FoundPlace> = emptyList())
 
 @Serializable
 enum class ChatActionKind { START_RESEARCH, OPEN_CHART, CANCEL_MISSION }

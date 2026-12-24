@@ -183,13 +183,13 @@ class AgentRunner(
         val cancellation = ToolCancellation()
         running = cancellation
         if (cancelled.get()) cancellation.cancel()
-        val run = try { tools.run(tool, args, cancellation) } finally { running = null }
+        val (run, places) = try { ResearchProbe.places { tools.run(tool, args, cancellation) } } finally { running = null }
         val opened = run.market?.takeIf { run.ok && tool == FotAgentTools.OPEN }
         // Somebody else changed the chart between the check and the call. The next check stops the task.
         val mixed = opened == null && run.market != null && run.market != task.market
         val ok = run.ok && !mixed
         val output = if (mixed) "The chart changed when this call began, so its result was left out." else AgentPrompts.cut(run.output, MAX_OUTPUT)
-        val done = started.copy(specialist = run.specialist, state = if (ok) EvidenceState.OK else EvidenceState.FAILED, output = output, auditId = run.auditId, endedMs = nowMs(), chart = read(opened ?: task.market))
+        val done = started.copy(specialist = run.specialist, state = if (ok) EvidenceState.OK else EvidenceState.FAILED, output = output, auditId = run.auditId, endedMs = nowMs(), chart = read(opened ?: task.market), places = if (ok) places else emptyList())
         keep(task.copy(evidence = task.evidence.dropLast(1) + done, market = opened ?: task.market))
         return ok
     }

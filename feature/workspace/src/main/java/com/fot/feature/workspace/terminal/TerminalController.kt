@@ -438,6 +438,27 @@ class TerminalController(
     /** New and removed things that the chart shows with a light. */
     val news = ChartNews()
 
+    /** The places on the chart that the newest answer of Master AI rests on. */
+    val marks = AnswerMarks()
+
+    /** The marks that belong to a pane. While a run plays, the chart is its own. */
+    fun marksOn(paneIndex: Int = state.activePaneIndex): List<AnswerMark> {
+        if (marks.answer == 0L) return emptyList()
+        val pane = state.panes.getOrNull(paneIndex) ?: return emptyList()
+        if (playerOn(pane) != null || drawnCandles(pane).isEmpty()) return emptyList()
+        return marks.of(liveMarket(paneIndex), state.replayAsOfMs, drawingObjects(paneIndex).filterNot { it.hidden }.mapTo(HashSet()) { it.id })
+    }
+
+    /** Brings the bars from [fromMs] to [toMs] into view with the zoom that the chart has, unless they are in view. False without such bars. */
+    fun bringIntoView(fromMs: Long, toMs: Long): Boolean {
+        val now = shownPeriod() ?: return false
+        if (fromMs >= now.fromMs && toMs < now.toMs) return true
+        val wide = now.toMs - now.fromMs
+        if (toMs - fromMs >= wide) return showPeriod(fromMs, toMs)
+        val middle = fromMs + (toMs - fromMs) / 2
+        return followPeriod(middle - wide / 2, middle + wide / 2)
+    }
+
     /** The work of Master AI that the chart shows, or null. The controller of Master AI sets where it comes from. */
     var activity: () -> ChartActivity? = { null }
 

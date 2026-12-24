@@ -1,5 +1,7 @@
 package com.fot.core.p23.qx.chat
 
+import com.fot.core.autonomous.live.FoundPlace
+import com.fot.core.autonomous.live.LiveMarket
 import com.fot.core.marketdata.ProviderResult
 import com.fot.core.model.Direction
 import com.fot.core.p23.agent.knowledge.KnowledgeHit
@@ -50,7 +52,7 @@ class ChatAnswers(private val language: ChatLanguage) {
 
     // ------------------------------------------------------------------ chart
 
-    fun chart(study: QxSnapshotStudy, topic: ChartTopic, knowledge: KnowledgeSearchResult? = null, forecast: LevelAnswer? = null, positions: PositionAnswer? = null, flow: ProviderResult<TradeFlow>? = null, share: (KnowledgeHit) -> String = { "" }): Draft {
+    fun chart(study: QxSnapshotStudy, topic: ChartTopic, knowledge: KnowledgeSearchResult? = null, forecast: LevelAnswer? = null, positions: PositionAnswer? = null, flow: ProviderResult<TradeFlow>? = null, market: LiveMarket? = null, share: (KnowledgeHit) -> String = { "" }): Draft {
         val review = study.review
         val report = review.report
         val kind = when (report.source.kind) {
@@ -100,6 +102,13 @@ class ChatAnswers(private val language: ChatLanguage) {
             part("B05") { r -> if (r.status == QxRoleStatus.AVAILABLE) say("The last bars contain a confirmed sweep of a swing level.", "لە دوایین مۆمەکاندا سویپێکی پشتڕاستکراوی ئاستێک هەیە.")
                 else say("The last bars contain no confirmed sweep.", "لە دوایین مۆمەکاندا هیچ سویپێکی پشتڕاستکراو نییە.") }
         }
+        /** The bars that a line rests on. A role without a value has no place. */
+        fun places(role: String): List<FoundPlace> = when {
+            market == null || roles[role]?.status != QxRoleStatus.AVAILABLE -> emptyList()
+            role == "B03" -> study.levelPlaces(market)
+            role == "B02" -> study.swingPlaces(market)
+            else -> emptyList()
+        }
         val extra = ArrayList<ChatEvidence>()
         when (topic) {
             ChartTopic.TREND -> trend()
@@ -124,7 +133,7 @@ class ChatAnswers(private val language: ChatLanguage) {
                 study.supportSweeps()?.let { s ->
                     text += say("In these bars the price fell below a confirmed swing low and closed above it ${s.events.size} times.", "لەم مۆمانەدا نرخ ${s.events.size} جار چووە خوار سوینگێکی نزم و لە سەرەوەی داخرا.")
                     val lines = s.outcomes.mapNotNull { o -> o.percent?.let { say("${o.bars} bars later: ${signed(it)} on average, ${o.samples} cases", "${o.bars} مۆم دواتر: بە تێکڕا ${signed(it)}، ${o.samples} حاڵەت") } }
-                    if (lines.isNotEmpty()) extra += ChatEvidence("", "support-sweeps", lines.joinToString("; ") + say(". A count of past bars, not a tested rule.", ". ژماردنی مۆمەکانی پێشووە، یاسایەکی تاقیکراوە نییە."))
+                    if (lines.isNotEmpty()) extra += ChatEvidence("", "support-sweeps", lines.joinToString("; ") + say(". A count of past bars, not a tested rule.", ". ژماردنی مۆمەکانی پێشووە، یاسایەکی تاقیکراوە نییە."), places = market?.let { study.sweepPlaces(it, s) }.orEmpty())
                 }
             }
             ChartTopic.RISK -> risk()
@@ -142,7 +151,7 @@ class ChatAnswers(private val language: ChatLanguage) {
             ChartTopic.SUMMARY -> { trend(); levels(); risk() }
         }
         if (topic != ChartTopic.DATA) roles["B64"]?.let { used += "B64" }
-        val lines = used.map { id -> ChatEvidence("", id, "${QxBrainRegistry.get(id)?.name ?: id}: " + roles.getValue(id).evidence.joinToString("; ", transform = ::readable).take(MAX_LINE)) } + extra
+        val lines = used.map { id -> ChatEvidence("", id, "${QxBrainRegistry.get(id)?.name ?: id}: " + roles.getValue(id).evidence.joinToString("; ", transform = ::readable).take(MAX_LINE), places = places(id)) } + extra
         val found = knowledge?.hits.orEmpty().take(CHART_KNOWLEDGE).map { entry(it, share(it)) }
         return Draft(text.joinToString(" "), source, number(lines.map { it.copy(share = it.text) } + found),
             if (report.source.kind == QxSourceKind.SYNTHETIC_DEMO) listOf(say("These are demo prices. They say nothing about a real market.", "ئەمە نرخی نموونەییە و هیچ دەربارەی بازاڕی ڕاستەقینە ناڵێت.")) else emptyList())

@@ -90,7 +90,7 @@ internal class CursorMotion(private val moveMs: Int) {
 
 /** Draws [live] on the chart of [market]. The layer is drawn again when [view], the bars in view, changes. */
 @Composable
-internal fun LiveLayer(live: LiveResearch, frame: ChartFrame, view: ChartViewport, market: LiveMarket, textPx: Float) {
+internal fun LiveLayer(live: LiveResearch, frame: ChartFrame, view: ChartViewport, market: LiveMarket, textPx: Float, marks: List<AnswerMark> = emptyList()) {
     val t = FotTheme.tokens
     val moves = fxMoves()
     val motion = remember(moves) { CursorMotion(if (moves) t.fx.time.cursorMs else 0) }
@@ -108,7 +108,8 @@ internal fun LiveLayer(live: LiveResearch, frame: ChartFrame, view: ChartViewpor
         val plot = g.plot
         clipRect(plot.left, plot.top, plot.right, plot.bottom) {
             if (s.windows) drawWindows(scene, g, mapper, t, textPx)
-            if (s.findings) scene.marks.takeLast(MARKS).let { list -> list.forEachIndexed { i, m -> drawMark(m, mapper, t, textPx, named = i >= list.size - NAMED_MARKS) } }
+            // A finding that has a number needs no second frame.
+            if (s.findings) scene.marks.filterNot { m -> marks.any { it.place.timeMs == m.fromMs && it.place.price == m.price } }.takeLast(MARKS).let { list -> list.forEachIndexed { i, m -> drawMark(m, mapper, t, textPx, named = i >= list.size - NAMED_MARKS) } }
             if (s.trades) drawTrades(scene, g, mapper, t, textPx)
             scene.test?.takeIf { !it.done && scene.state == RunState.RUNNING }?.let { test ->
                 val x = mapper.xForTime(test.atMs)

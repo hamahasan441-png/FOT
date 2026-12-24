@@ -39,6 +39,8 @@ class ResearchProbe private constructor(
     private val shared: Shared,
     /** The pauses of the whole run may not go beyond this. */
     private val holdLimitMs: Long,
+    /** Takes the places that are found, for the evidence of one call. */
+    private val places: MutableList<FoundPlace>? = null,
 ) {
     private class Shared {
         val heldNanos = AtomicLong()
@@ -49,8 +51,9 @@ class ResearchProbe private constructor(
     /** Tests of this run so far, also the ones that were not shown. */
     val tests: Long get() = shared.tests.get()
 
-    private fun copy(role: ResearchRole = this.role, market: LiveMarket? = this.market, quiet: Boolean = this.quiet, running: () -> Boolean = this.running, holdLimitMs: Long = this.holdLimitMs) =
-        ResearchProbe(events, runId, role, market, quiet, pace, running, shared, holdLimitMs)
+    private fun copy(role: ResearchRole = this.role, market: LiveMarket? = this.market, quiet: Boolean = this.quiet, running: () -> Boolean = this.running, holdLimitMs: Long = this.holdLimitMs,
+                     places: MutableList<FoundPlace>? = this.places) =
+        ResearchProbe(events, runId, role, market, quiet, pace, running, shared, holdLimitMs, places)
 
     fun emit(kind: ResearchEventKind, subject: String = "", fromMs: Long? = null, toMs: Long? = null, price: Double? = null, toPrice: Double? = null,
              text: String = "", values: Map<String, Double> = emptyMap(), source: String = "") {
@@ -58,6 +61,12 @@ class ResearchProbe private constructor(
             ResearchEvent(seq, runId, kind, role, at, market, subject, fromMs, toMs, price?.takeIf(Double::isFinite), toPrice?.takeIf(Double::isFinite),
                 text.take(MAX_TEXT), values.filterValues(Double::isFinite), source)
         }
+    }
+
+    /** Keeps the bar and the price of a finding for the evidence. [seenUntilMs] is the end of the last bar that was read for it. */
+    fun place(text: String, timeMs: Long, price: Double, seenUntilMs: Long, drawing: String = "") {
+        if (places == null || market == null || !price.isFinite() || places.size >= MAX_PLACES) return
+        places += FoundPlace(market, role, text.take(MAX_NAME), timeMs, price, seenUntilMs, drawing)
     }
 
     /** Counts one test and gives a watch for its bars, or null when this part of the work is not shown. */
@@ -121,6 +130,8 @@ class ResearchProbe private constructor(
 
     companion object {
         private const val MAX_TEXT = 400
+        private const val MAX_NAME = 80
+        private const val MAX_PLACES = 12
         private const val MS = 1_000_000L
         /** About 30 messages in a second are enough for a smooth picture. */
         private const val SAY_NANOS = 33 * MS
@@ -142,6 +153,13 @@ class ResearchProbe private constructor(
         fun <T> within(events: ResearchEvents, runId: String, role: ResearchRole = ResearchRole.MASTER_AI, market: LiveMarket? = null, pace: PaceControl? = null,
                        holdLimitMs: Long = Long.MAX_VALUE / MS, running: () -> Boolean = { true }, block: () -> T): T =
             with(ResearchProbe(events, runId, role, market, false, pace, running, Shared(), holdLimitMs), block)
+
+        /** Runs [block] and gives the places that it found. Without a run that is watched there are none. */
+        fun <T> places(block: () -> T): Pair<T, List<FoundPlace>> {
+            val probe = local.get() ?: return block() to emptyList()
+            val found = java.util.concurrent.CopyOnWriteArrayList<FoundPlace>()
+            return with(probe.copy(places = found), block) to found.toList()
+        }
 
         /** Takes [probe] to the thread of a tool that has a time limit, so the pauses may use only [holdMs] more. */
         fun <T> carry(probe: ResearchProbe?, holdMs: Long, running: () -> Boolean, block: () -> T): T =

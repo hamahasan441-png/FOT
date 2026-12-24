@@ -1,5 +1,8 @@
 package com.fot.core.p23.qx
 
+import com.fot.core.autonomous.live.FoundPlace
+import com.fot.core.autonomous.live.LiveMarket
+import com.fot.core.autonomous.live.ResearchRole
 import com.fot.core.autonomous.observer.StructureAnalyzer
 import com.fot.core.model.Candle
 import com.fot.core.indicators.factor.FactorEngine
@@ -16,6 +19,8 @@ class QxSnapshotStudy private constructor(val review: QxMasterReview, val bars: 
     companion object {
         val factorIds: Set<String> get() = FactorLibrary.ids
         private const val KEPT_SERIES = 8
+        /** So many of the newest swings or sweeps are shown for one line of evidence. */
+        private const val MOST_PLACES = 4
 
         fun inspect(request: QxAnalysisRequest): QxSnapshotStudy = inspect(request, false)
 
@@ -54,6 +59,25 @@ class QxSnapshotStudy private constructor(val review: QxMasterReview, val bars: 
         }
         return values[endIndex].takeIf { it.isFinite() }
     }
+
+    /** Where the levels, the swings and the sweeps of an answer stand on the chart of [market]: the same calculation, with its bars. */
+    fun levelPlaces(market: LiveMarket): List<FoundPlace> {
+        val last = bars.lastOrNull() ?: return emptyList()
+        val (support, resistance) = QxMarketEvidence.nearest(swings, last.close)
+        return listOfNotNull(support?.let { place(market, ResearchRole.LEVELS, "Support", it.index, it.price) }, resistance?.let { place(market, ResearchRole.LEVELS, "Resistance", it.index, it.price) })
+    }
+
+    fun swingPlaces(market: LiveMarket): List<FoundPlace> =
+        swings.takeLast(MOST_PLACES).map { place(market, ResearchRole.STRUCTURE, if (it.isHigh) "Swing high" else "Swing low", it.index, it.price) }
+
+    fun sweepPlaces(market: LiveMarket, study: QxSweepStudy): List<FoundPlace> =
+        study.events.takeLast(MOST_PLACES).map { place(market, ResearchRole.LIQUIDITY, "Swept low", it.barIndex, it.poolPrice) }
+
+    /** The swings that the review read. */
+    private val swings by lazy { StructureAnalyzer.analyze(bars).swings }
+
+    private fun place(market: LiveMarket, role: ResearchRole, text: String, bar: Int, price: Double) =
+        FoundPlace(market, role, text, bars[bar].openTimeEpochMs, price, bars.last().openTimeEpochMs + review.report.timeframe.minutes * 60_000L)
 
     /** Latest confirmed 2-left/2-right swing low before each event bar, within the observer's
      * 120-bar structure lookback. Forward returns use later closed bars only as outcomes.

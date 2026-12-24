@@ -106,6 +106,7 @@ import com.fot.core.designsystem.theme.FotChartTokens
 import com.fot.core.designsystem.theme.FotColors
 import com.fot.core.designsystem.theme.currentFotWindowClass
 import com.fot.core.designsystem.theme.FotWidthClass
+import com.fot.core.designsystem.theme.FotSpacing
 import com.fot.core.designsystem.theme.FotTheme
 import com.fot.core.indicators.IndicatorOutput
 import com.fot.core.indicators.IndicatorPane
@@ -336,6 +337,7 @@ fun FotChartPane(
     // New things that draw themselves now. The chart leaves them out until they are whole.
     val news = controller.news
     val live = LocalLiveResearch.current
+    val openMasterAi = LocalOpenMasterAi.current
     if (live != null && isActive && !controller.tableMode) LiveResearchPulse(live, controller, keyboardInput)
     val frame = remember(paneIndex) { ChartFrame() }
     val bars = remember(paneIndex) { BarLook() }
@@ -404,6 +406,8 @@ fun FotChartPane(
                         .pointerInput(paneIndex, pane.instrumentId, pane.timeframeLabel, total, state.activeDrawingTool, selectedDrawingId, lodWindow?.step, tradeOverlays.size, renderViewport, aheadPrices) {
                             detectTapGestures { tap ->
                                 controller.setActivePane(paneIndex)
+                                // A mark lies above everything else on the chart. While the owner draws, a tap belongs to the drawing.
+                                if (activeTool == null) frame.marks.at(tap, FotSpacing.touchTarget.toPx())?.let { controller.marks.open(it); openMasterAi?.invoke(); return@detectTapGestures }
                                 val geometry = buildPaneLayout(
                                     canvasW = size.width.toFloat(),
                                     canvasH = size.height.toFloat(),
@@ -900,7 +904,10 @@ fun FotChartPane(
                     }
                 }
                 controller.playerOn(pane)?.let { PlaybackLayer(it, frame, viewport, CHART_TEXT_SP * densityInfo.density * textScale) }
-                if (live != null && isActive) LiveLayer(live, frame, viewport, controller.liveMarket(paneIndex), CHART_TEXT_SP * densityInfo.density * textScale)
+                val marks = if (controller.marks.shown) controller.marksOn(paneIndex) else emptyList()
+                if (live != null && isActive) LiveLayer(live, frame, viewport, controller.liveMarket(paneIndex), CHART_TEXT_SP * densityInfo.density * textScale, marks)
+                if (marks.isNotEmpty()) AnswerMarksLayer(controller.marks, marks, frame, viewport, CHART_TEXT_SP * densityInfo.density * textScale) { controller.marks.open(it); openMasterAi?.invoke() }
+                else frame.marks = emptyList()
             }
 
             if (showHeader && !controller.tableMode) {
@@ -958,7 +965,7 @@ fun FotChartPane(
                     .padding(start = 6.dp, end = with(densityInfo) { gutters.axisWidth.toDp() }, bottom = with(densityInfo) { (gutters.axisHeight + gutters.bottomInset).toDp() } + 4.dp),
                 verticalArrangement = Arrangement.spacedBy(FotTheme.tokens.space.space1),
             ) {
-                AiCapsule(stage, live?.scene?.takeIf { isActive && live.settings.liveView }, LocalOpenMasterAi.current, Modifier.align(Alignment.CenterHorizontally)) { if (live != null && isActive) LiveControls(live, controller) }
+                AiCapsule(stage, live?.scene?.takeIf { isActive && live.settings.liveView }, openMasterAi, Modifier.align(Alignment.CenterHorizontally)) { if (live != null && isActive) LiveControls(live, controller) }
                 if (crosshairCandle != null && !controller.tableMode) Column(
                     modifier = Modifier
                         .fotSurface(FotTheme.tokens.radius.tight)
