@@ -5,7 +5,7 @@
  "counts": {
   "FIXED": 43,
   "KEPT": 2,
-  "OPEN": 1,
+  "OPEN": 2,
   "BLOCKED": 1
  },
  "defects": [
@@ -874,6 +874,23 @@
     "feature/workspace/src/main/java/com/fot/feature/workspace/terminal/TerminalController.kt"
    ],
    "remaining": ""
+  },
+  {
+   "id": "DEF-048",
+   "severity": "MEDIUM",
+   "area": "Interface",
+   "title": "A test on the emulator crashed inside Compose while its screen closed",
+   "effect": "QxFactorLibraryDeviceTest ended with ArrayIndexOutOfBoundsException in SlotWriter.moveSlotGapTo, at 50d14ff. The next commit changed only documents and passed. It is the first such crash in 66 runs of this workflow. Whether the app can crash the same way is not known.",
+   "status": "OPEN",
+   "repair": "",
+   "tests": [
+    "QxFactorLibraryDeviceTest"
+   ],
+   "commit": "",
+   "files": [
+    "feature/autonomous/src/main/java/com/fot/feature/autonomous/QxStudyPanels.kt"
+   ],
+   "remaining": "The cause is not known. A possible one: the result of the study arrives from another thread while the test closes the screen. Repeat the test many times on an emulator."
   }
  ]
 }

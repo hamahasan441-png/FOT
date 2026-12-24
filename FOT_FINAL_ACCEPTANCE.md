@@ -70,7 +70,12 @@ Nothing ran on a real phone in this work.
 
 | Check | Result |
 |---|---|
-| All unit and UI tests, on the build machine at `4dc4379`, the last commit with code | 1,795 tests, 0 failed, 8 skipped |
+| All unit and UI tests, on the build machine at `50d14ff`, the last commit with code | 1,849 tests, 0 failed, 9 skipped |
+| Release, benchmark, chart and debug builds at `50d14ff` | All four build |
+| Android lint at `50d14ff` | No errors, 43 warnings |
+| Before this work (`8d23748`) | 1,801 tests, 0 failed, 9 skipped |
+| Test on an emulator in Android CI | One crash inside Compose at `50d14ff`, and it passed at the next commit, which changed only documents (DEF-048) |
+| All unit and UI tests at `4dc4379` | 1,795 tests, 0 failed, 8 skipped |
 | Release, benchmark, chart and debug builds at `4dc4379` | All four build |
 | At the end of #48, at `bc3727b` | 1,760 tests, 0 failed, 8 skipped |
 | All unit and UI tests, on the build machine at `6c96dd1` | 1,719 tests, 0 failed, 8 skipped |
@@ -81,7 +86,7 @@ Nothing ran on a real phone in this work.
 | 17 guard scans, among them the Python tests of the services and the Go tests of the Bitfinex adapter | Pass |
 | Android CI | See the pull request. This file does not repeat its state, because it can change after this text |
 
-The 8 skipped tests were skipped before this work too.
+The 9 skipped tests were skipped before this work too.
 
 Tests that changed, each for a reason:
 
@@ -115,7 +120,7 @@ Tests that changed, each for a reason:
 - 443 formula names in the library are 381 different signals.
 - 57 repositories were checked at fixed commits: 11 ideas built independently, 3 integrated earlier, 13 kept as reference, 18 deferred, 12
   rejected. Source files were read for 34 of them.
-- 47 defects found since #47: 43 repaired, 2 measured and kept as they are, 1 open, 1 blocked.
+- 48 defects found since #47: 43 repaired, 2 measured and kept as they are, 2 open, 1 blocked.
 
 ## Performance
 
@@ -129,9 +134,9 @@ not measured. Rust was not added, because no measurement asks for it.
 |---|---|
 | File | `app/build/outputs/apk/release/app-release-unsigned.apk`, from `./gradlew :app:assembleRelease` |
 | Version | 0.3.0 (code 5), `com.fot.app`, for Android 7 and later |
-| Size | 19,842,467 bytes |
-| SHA-256 | `10fc666bce78c40155d762154140048c6d0a3f9311de2581b278037a47d6b12f` |
-| Built at | `4dc4379`. Later commits of this work change only documents, unless the pull request says otherwise |
+| Size | 26,778,981 bytes |
+| SHA-256 | `aeb159cb507cd79b360de938e41b16b4a2cb911f0481791ab927836db6dddcdc` |
+| Built at | `50d14ff`. Later commits of this work change only documents, unless the pull request says otherwise |
 | Signature | **None.** A phone does not install it |
 | Installed | Never |
 

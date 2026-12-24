@@ -865,7 +865,7 @@
    ],
    "result": "Strategies survive a restart and go to a file and back.",
    "limitations": "Strategies of missions have no file.",
-   "remaining_risks": "",
+   "remaining_risks": "One crash of an emulator test inside Compose is not explained (DEF-048).",
    "next_action": "Backup and restore of all data of the app, encrypted, without the key of the provider."
   }
  ]
