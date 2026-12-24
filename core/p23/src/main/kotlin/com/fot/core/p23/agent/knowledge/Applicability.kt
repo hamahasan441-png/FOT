@@ -348,12 +348,15 @@ object MarketContextFingerprints {
     fun volatilityPercentile(candles: List<Candle>, index: Int, window: Int = VOLATILITY_WINDOW, lookback: Int = VOLATILITY_LOOKBACK): Double? {
         if (index !in candles.indices || index < 2 * window) return null
         val start = max(window, index - lookback)
-        val tr = DoubleArray(index + 1) { k ->
+        // Only the bars that are compared: the first mean ends at start.
+        val first = start - window + 1
+        val tr = DoubleArray(index - first + 1) {
+            val k = first + it
             val c = candles[k]
-            if (k == 0) c.high - c.low else max(c.high - c.low, max(abs(c.high - candles[k - 1].close), abs(c.low - candles[k - 1].close)))
+            max(c.high - c.low, max(abs(c.high - candles[k - 1].close), abs(c.low - candles[k - 1].close)))
         }
         if (tr.any { !it.isFinite() }) return null
-        fun meanAt(end: Int): Double { var s = 0.0; for (k in end - window + 1..end) s += tr[k]; return s / window }
+        fun meanAt(end: Int): Double { var s = 0.0; for (k in end - window + 1..end) s += tr[k - first]; return s / window }
         val current = meanAt(index)
         var below = 0
         var total = 0
