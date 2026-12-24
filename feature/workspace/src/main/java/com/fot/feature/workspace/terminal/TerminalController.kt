@@ -89,6 +89,9 @@ import com.fot.core.model.layout.LayoutParticipant
 import com.fot.core.model.layout.LayoutStore
 import com.fot.core.model.shell.FotNavGroup
 import java.io.File
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /** V5 C03: paper engine output for the chart: the open position (Risk Engine levels), its bracket and closed trades. */
 data class PaperChartOverlay(
@@ -97,7 +100,10 @@ data class PaperChartOverlay(
     val closedTrades: List<TradeOverlay>,
 )
 
-data class UiBacktest(val strategy: StrategyDefinition, val report: BacktestReport, val timeframeLabel: String, val symbol: String)
+/** [playback] shows the run bar by bar on the chart; it is null when the engine tested nothing. */
+data class UiBacktest(val strategy: StrategyDefinition, val report: BacktestReport, val timeframeLabel: String, val symbol: String, val playback: RunPlayback? = null)
+
+data class UiWalkForward(val strategy: StrategyDefinition, val report: WalkForwardReport, val playback: RunPlayback?)
 
 data class BuilderDraft(
     val name: String = "Custom RSI Reversion",
@@ -116,6 +122,13 @@ private const val MAX_INDICATORS = 12
 
 /** A jump to a time shows at least this many earlier bars when the dataset has them. */
 private const val CONTEXT_BARS = 300
+private const val START_EQUITY = 100_000.0
+private const val WARM_UP_BARS = 50
+private const val LEAST_UNSEEN_BARS = 45
+/** The unseen bars of one window are at least this part of the series. */
+private const val WINDOW_PART = 10
+/** Empty places after the last bar while a run plays: what is not known yet. */
+private const val PLAY_AHEAD = 12
 
 /**
  * Shared state holder for the chart-first terminal (Focus + Workspace modes).
@@ -233,8 +246,9 @@ class TerminalController(
         private set
     var backtestHistory: List<UiBacktest> by mutableStateOf(emptyList())
         private set
-    var walkForward: WalkForwardReport? by mutableStateOf(null)
+    var walkForwardRun: UiWalkForward? by mutableStateOf(null)
         private set
+    val walkForward: WalkForwardReport? get() = walkForwardRun?.report
     var strategyError: String? by mutableStateOf(null)
         private set
     var customStrategies: List<StrategyDefinition> by mutableStateOf(emptyList())
@@ -454,7 +468,8 @@ class TerminalController(
         val end = shownUntil(pane)
         val reach = if (end == 0L || pane.chartType == ChartType.RENKO || !isLayerVisible(ChartLayers.DRAWINGS)) 0L
         else drawingObjects(paneIndex).filter { !it.hidden }.maxOfOrNull { d -> (d.anchors.maxOf { it.timeMs } - end) / barMs(pane) + 1 } ?: 0L
-        return (state.rightOffsetBars.coerceAtLeast(0) + reach.coerceIn(0L, ChartInteraction.MAX_AHEAD.toLong()).toInt()).coerceAtMost(ChartInteraction.MAX_AHEAD)
+        val least = if (playerOn(pane) != null) PLAY_AHEAD else state.rightOffsetBars.coerceAtLeast(0)
+        return (least + reach.coerceIn(0L, ChartInteraction.MAX_AHEAD.toLong()).toInt()).coerceAtMost(ChartInteraction.MAX_AHEAD)
     }
 
     private fun hold(paneIndex: Int, pane: ChartPaneState, port: ChartViewport, total: Int, ahead: Int): ChartViewport {
@@ -569,8 +584,8 @@ class TerminalController(
     val replayIndex: Int?
         get() = state.replayAsOfMs?.let { asOf -> state.activePane().let { ChartInteraction.endedBy(allCandles(it), barMs(it), asOf) - 1 } }
 
-    /** Counts a strategy whose result is shown here. It returns what the owner must know when that failed. */
-    var onStrategyTried: ((StrategyDefinition) -> String?)? = null
+    /** Counts the strategies whose results are shown here. It returns what the owner must know when that failed. */
+    var onStrategiesTried: ((List<StrategyDefinition>) -> String?)? = null
 
     /**
      * Shows an imported dataset around a time, or its newest bars for null. The chart holds only a part of a long
@@ -835,6 +850,7 @@ class TerminalController(
 
     /** Every trade overlay shown on [pane]: a research run, backtest trades, then paper trades. A replay hides what comes later. */
     fun tradeOverlays(pane: ChartPaneState): List<TradeOverlay> {
+        playerOn(pane)?.let { return it.run.overlays(it.at) }
         val paper = paperOverlay(pane)
         val run = researchRunOn(pane)
         val others = backtestTradeOverlays(pane) + paper?.closedTrades.orEmpty() + listOfNotNull(paper?.openTrade)
@@ -1452,48 +1468,170 @@ class TerminalController(
     private fun simulationCosts(pane: ChartPaneState): ExecutionCosts = datasetFor(pane)?.costs
         ?: if (isLive(pane)) LiveSources.assumedCosts(instrumentFor(pane)) else ExecutionCosts(commissionPerTrade = 5.0, slippagePct = 0.02)
 
-    fun runBacktest(strategyId: String = selectedStrategyId) {
-        val strategy = strategyById(strategyId) ?: return
-        selectedStrategyId = strategy.id
-        strategyError = null
-        runCatching {
-            val pane = state.activePane()
-            val candles = candlesFor(state.activePaneIndex, pane)
+    /** A strategy with everything that a test of it needs, so the test can run away from the screen. */
+    private inner class TestOrder(val strategy: StrategyDefinition) {
+        val pane = state.activePane()
+        val candles = candlesFor(state.activePaneIndex, pane)
+        val costs = simulationCosts(pane)
+        val barMs = barMs(pane)
+        private val asOfMs = state.replayAsOfMs
+
+        fun isStillShown(): Boolean = state.activePane().let { it.instrumentId == pane.instrumentId && it.timeframeLabel == pane.timeframeLabel } && state.replayAsOfMs == asOfMs
+
+        fun backtest(): UiBacktest {
             val report = SharedBacktestAdapter.runBacktest(
                 strategy = strategy,
                 candles = candles,
-                initialEquity = 100_000.0,
-                costs = simulationCosts(pane),
+                initialEquity = START_EQUITY,
+                costs = costs,
                 timeframe = pane.timeframe(),
-                warmUpBars = 50,
+                warmUpBars = WARM_UP_BARS,
                 symbol = pane.instrumentId,
             )
-            val result = UiBacktest(strategy, report, pane.timeframeLabel, pane.instrumentId)
-            backtest = result
-            backtestHistory = (listOf(result) + backtestHistory.filterNot { it.strategy.id == strategy.id && it.timeframeLabel == pane.timeframeLabel && it.symbol == pane.instrumentId }).take(6)
-            strategyError = onStrategyTried?.invoke(strategy)
-        }.onFailure { strategyError = "Backtest failed: ${it.message ?: it.javaClass.simpleName}" }
+            return UiBacktest(strategy, report, pane.timeframeLabel, pane.instrumentId, RunPlayback.ofBacktest(strategy.name, pane.instrumentId, pane.timeframeLabel, barMs, candles, report, START_EQUITY))
+        }
+
+        /** Every window compares the settings on its learning bars and tests the best one on the bars after them. */
+        fun walkForward(): UiWalkForward {
+            // A long series gets longer windows, not more of them, so the work stays the same.
+            val unseen = maxOf(LEAST_UNSEEN_BARS, candles.size / WINDOW_PART)
+            val settings = PlaySetting.ALL.associateBy { it.label }
+            val report = SharedBacktestAdapter.runWalkForward(
+                variants = settings.map { (label, setting) -> label to setting.of(strategy) },
+                candles = candles,
+                initialEquity = START_EQUITY,
+                costs = costs,
+                inSampleBars = unseen * 2,
+                outOfSampleBars = unseen,
+                warmUpBars = WARM_UP_BARS,
+                timeframe = pane.timeframe(),
+            )
+            return UiWalkForward(strategy, report, RunPlayback.ofWalkForward(strategy.name, pane.instrumentId, pane.timeframeLabel, barMs, candles, report, settings, START_EQUITY))
+        }
+    }
+
+    private fun show(result: UiBacktest) {
+        backtest = result
+        backtestHistory = (listOf(result) + backtestHistory.filterNot { it.strategy.id == result.strategy.id && it.timeframeLabel == result.timeframeLabel && it.symbol == result.symbol }).take(6)
+        strategyError = onStrategiesTried?.invoke(listOf(result.strategy))
+    }
+
+    private fun show(result: UiWalkForward) {
+        walkForwardRun = result
+        // Whoever sees the best of several settings has tried them all.
+        strategyError = if (result.report.windows.isEmpty()) null else onStrategiesTried?.invoke(PlaySetting.ALL.map { it.of(result.strategy) })
+    }
+
+    private fun order(strategyId: String): TestOrder? {
+        val strategy = strategyById(strategyId) ?: return null
+        selectedStrategyId = strategy.id
+        strategyError = null
+        closePlayback()
+        return TestOrder(strategy)
+    }
+
+    fun runBacktest(strategyId: String = selectedStrategyId) {
+        val order = order(strategyId) ?: return
+        runCatching { show(order.backtest()) }.onFailure { strategyError = "Backtest failed: ${it.message ?: it.javaClass.simpleName}" }
     }
 
     fun runWalkForward(strategyId: String = selectedStrategyId) {
-        val strategy = strategyById(strategyId) ?: return
-        selectedStrategyId = strategy.id
-        strategyError = null
-        runCatching {
-            val pane = state.activePane()
-            val candles = candlesFor(state.activePaneIndex, pane)
-            walkForward = SharedBacktestAdapter.runWalkForward(
-                variants = listOf("base" to strategy),
-                candles = candles,
-                initialEquity = 100_000.0,
-                costs = simulationCosts(pane),
-                inSampleBars = 90,
-                outOfSampleBars = 45,
-                warmUpBars = 50,
-                timeframe = pane.timeframe(),
-            )
-            strategyError = onStrategyTried?.invoke(strategy)
-        }.onFailure { strategyError = "Walk-forward failed: ${it.message ?: it.javaClass.simpleName}" }
+        val order = order(strategyId) ?: return
+        runCatching { show(order.walkForward()) }.onFailure { strategyError = "Walk-forward failed: ${it.message ?: it.javaClass.simpleName}" }
+    }
+
+    // ------------------------------------------------------------------ a finished run, played on the chart
+
+    /** The test that is calculated now, or null. */
+    var testing: PlayKind? by mutableStateOf(null)
+        private set
+
+    /** Why the last test cannot be played, or null. */
+    var playNotice: String? by mutableStateOf(null)
+
+    private var held: RunPlayer? by mutableStateOf(null)
+
+    /** The run that plays on the chart. Whoever takes the chart to another time, market or bar size ends it. */
+    val player: RunPlayer? get() = held?.takeIf { p -> state.replayAsOfMs == p.knownMs && state.panes.any { playsOn(it, p) } }
+
+    fun playerOn(pane: ChartPaneState): RunPlayer? = player?.takeIf { playsOn(pane, it) }
+
+    private fun playsOn(pane: ChartPaneState, p: RunPlayer): Boolean {
+        if (pane.instrumentId != p.run.instrumentId || pane.timeframeLabel != p.run.timeframeLabel) return false
+        val bars = allCandles(pane)
+        return bars.isNotEmpty() && bars.first().openTimeEpochMs <= p.run.firstMs && bars.last().openTimeEpochMs >= p.run.lastMs
+    }
+
+    /** Tests the selected strategy away from the screen and plays the result. */
+    suspend fun testAndPlay(kind: PlayKind, playing: Boolean) {
+        if (testing != null) return
+        playNotice = null
+        val order = order(selectedStrategyId) ?: return
+        testing = kind
+        try {
+            val (back, walk) = withContext(Dispatchers.Default) { if (kind == PlayKind.BACKTEST) order.backtest() to null else null to order.walkForward() }
+            // A result of another chart is not shown, so it is not counted either.
+            if (!order.isStillShown()) { playNotice = "The chart changed during the test. Run it again."; return }
+            back?.let(::show)
+            walk?.let(::show)
+            val run = back?.playback ?: walk?.playback
+            if (run != null) play(run, playing)
+            else playNotice = if (kind == PlayKind.WALK_FORWARD) "This chart has ${order.candles.size} bars. A walk-forward needs at least ${3 * LEAST_UNSEEN_BARS}."
+            else backtest?.report?.errors?.firstOrNull() ?: "This strategy could not be tested on this chart."
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            playNotice = "The test failed: ${e.message ?: e.javaClass.simpleName}"
+        } finally {
+            testing = null
+        }
+    }
+
+    /** Puts [run] on the chart at its first bar. */
+    fun play(run: RunPlayback, playing: Boolean) {
+        val before = player?.before ?: state.replayAsOfMs.takeIf { player == null }
+        playNotice = null
+        toolbox = null
+        focusPanel = null
+        compactPanelOpen = false
+        showLayer(ChartLayers.STRATEGY_SIGNALS)
+        held = RunPlayer(run, before).also { it.playing = playing }
+        playAt(0)
+        if (player == null) { held = null; replayTo(before); playNotice = "The bars of this run are no longer on the chart. Run the test again." }
+    }
+
+    /** Shows the run at [at], with every later bar hidden. */
+    fun playAt(at: Int) {
+        val p = held ?: return
+        p.at = at.coerceIn(0, p.run.size - 1)
+        state = state.copy(replayAsOfMs = p.knownMs, crosshairIndex = null, crosshairPaneIndex = null)
+        independentCrosshair = null
+        p.frame.trade?.let { if (p.at >= it.entryAt) selectedTradeId = it.overlay.tradeId }
+        showEnds()
+    }
+
+    fun closePlayback() {
+        val p = player
+        held = null
+        if (p == null) return
+        selectedTradeId = null
+        replayTo(p.before)
+    }
+
+    /** Opens [panel] where the chart shows panels now, or closes it when it is open there. A [compact] window has one place, below the chart. */
+    fun togglePanel(panel: String, compact: Boolean) {
+        val open = !panelOpen(panel, compact)
+        when {
+            state.mode == ChartMode.FOCUS -> focusPanel = panel.takeIf { open }
+            compact -> { compactPanel = panel; compactPanelOpen = open }
+            else -> updateWorkspace { it.copy(rightPanel = panel, rightCollapsed = !open) }
+        }
+    }
+
+    fun panelOpen(panel: String, compact: Boolean): Boolean = when {
+        state.mode == ChartMode.FOCUS -> focusPanel == panel
+        compact -> compactPanelOpen && compactPanel == panel
+        else -> !workspace.rightCollapsed && workspace.rightPanel == panel
     }
 
     fun updateBuilderDraft(transform: (BuilderDraft) -> BuilderDraft) {

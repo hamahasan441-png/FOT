@@ -140,6 +140,18 @@ The 20 D13 decisions from Phase 1 (`fot-p1/registers/decision_register.json`) re
 - **Rejected again:** the hidden token of the bot check of the bank, as in V5-DEC-13.
 - **Not tested:** the SDK on Android itself. The build environment has no phone and no account. On a Java without the desktop parts the reflection reaches the login.
 
+### V5-DEC-15 — A finished test is played on the chart, and quick actions below it
+
+- **Status:** **DECIDED** — 2026-12-24, by the owner, who approved a prototype with this playback and asked to build it into the app, the chart first.
+- **Effect:**
+  - A backtest or a walk-forward that the owner starts plays on the chart: play and pause, three speeds, one bar on or back, the trade before and the next trade, and a line of the whole run that can be dragged. The later bars are not on the chart. The place after the last known bar says "Not known yet".
+  - Each bar names the step of the engine (Watch, Signal, Fill, Manage, Exit) and says in one sentence what happened. The cursor of the engine stands at the bar and the price of that step. In a walk-forward it is called Learner on the learning bars and Tester on the unseen bars.
+  - The walk-forward of the chart now has something to learn: nine settings of stop and target in each window. The best one on the learning bars is tested on the bars after them. All nine count as tried (`ShownTrials`), so a later test on the same prices corrects for them. A long series gets longer windows and at most eight of them; the 240 demo bars keep their windows of 90 and 45 bars.
+  - One row of quick actions stands below the chart: Backtest, Walk forward, Plan trade, Structure, Practice and the strategy. It is not there on a low window, in the full chart or while a run plays.
+- **What it changes in V5-DEC-10:** on a phone of 412 × 915 dp the chart takes 72 % of the screen with the bars (79 % before) and still 94 % without them. The least that `N02AppShellPhoneTest` allows stays 70 %.
+- **What does not change:** every number is the one of the engine, and no value moves between two states. `RunPlaybackTest` runs the same test on a series that ends earlier and compares every place: later bars change nothing that is shown before them. A run plays only after the owner started it, and with Reduce Motion it waits for the owner. Below 30 windows the text says that they are too few for a proof (V5-DEC-12).
+- **Not done yet from the prototype:** numbered marks that lead to the sources of an answer, the simple and the full view of the chart, and the rounder look.
+
 ## 2. Phase 1 D13 decisions touched by V5 (all remain UNDECIDED)
 
 | D13 | Title | V5 packages that touch it | How the package stays neutral |

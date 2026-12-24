@@ -400,7 +400,7 @@ class AutonomousController(
             override fun cancel(orderId: String, reason: String) = paperCancel(reason, orderId)
         }
         orchestrator.onTried = { series, strategies, hypotheses -> countShown(series, strategies, hypotheses) }
-        terminal.onStrategyTried = { strategy -> ShownTrials.count(qxTrials, activeSeries(), listOf(strategy)) }
+        terminal.onStrategiesTried = { strategies -> ShownTrials.count(qxTrials, activeSeries(), strategies) }
         facade.toolBackend.templateEvaluations = { orchestrator.latestTemplateEvaluations }
         facade.toolBackend.learningSummary = {
             "${learningStore.allRecords().size} learning record(s), ${learningStore.allResults().size} stored experiment result(s)."

@@ -899,6 +899,7 @@ fun FotChartPane(
                         }
                     }
                 }
+                controller.playerOn(pane)?.let { PlaybackLayer(it, frame, viewport, CHART_TEXT_SP * densityInfo.density * textScale) }
                 if (live != null && isActive) LiveLayer(live, frame, viewport, controller.liveMarket(paneIndex), CHART_TEXT_SP * densityInfo.density * textScale)
             }
 

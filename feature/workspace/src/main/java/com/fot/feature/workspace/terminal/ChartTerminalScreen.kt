@@ -38,6 +38,7 @@ import com.fot.core.designsystem.components.FotIconButton
 import com.fot.core.designsystem.components.FotTone
 import com.fot.core.designsystem.fx.fotBar
 import com.fot.core.designsystem.theme.FotTheme
+import com.fot.core.designsystem.theme.FotWidthClass
 
 /**
  * The chart, with one bar above it. The bar names the market and the source of its prices; everything else is in the
@@ -64,6 +65,9 @@ fun ChartTerminalScreen(
     val immersive = controller.immersive
     BoxWithConstraints(modifier.fillMaxSize().testTag("chart_terminal_screen")) {
         val toolboxHeight = maxHeight * TOOLBOX_PART
+        // A low window keeps its height for the chart.
+        val compact = FotWidthClass.forWidth(maxWidth) == FotWidthClass.COMPACT
+        val quickActions = maxHeight >= FotTheme.tokens.space.touchTarget * QUICK_ACTIONS_FROM
         Column(Modifier.fillMaxSize()) {
             if (immersive) FullChartLine(controller, onOpenQuantOs) else {
                 ChartBar(controller, showDrawingTools, { showDrawingTools = !showDrawingTools }, workspaceSelector)
@@ -74,8 +78,10 @@ fun ChartTerminalScreen(
                     Text(warning, color = FotTheme.tokens.colors.warning, style = FotTheme.tokens.type.caption, modifier = Modifier.padding(horizontal = 8.dp).testTag("terminal_session_warning"))
                 }
             }
-            if (state.replayAsOfMs != null) ReplayBanner(controller)
-            controller.researchRunOn(state.activePane())?.let { ResearchRunStrip(controller, it) }
+            // A run that plays has its own place, its own steps and its own controls below the chart.
+            val player = controller.player
+            if (state.replayAsOfMs != null && player == null) ReplayBanner(controller)
+            if (player == null) controller.researchRunOn(state.activePane())?.let { ResearchRunStrip(controller, it) }
             if (!immersive && showDrawingTools) DrawingToolbar(controller, onClose = { showDrawingTools = false })
 
             // ---------------------------------------------------------------- chart and the panels that are open
@@ -102,6 +108,8 @@ fun ChartTerminalScreen(
                     onOpenCanonical = onOpenCanonical,
                 )
             }
+            if (player != null) PlaybackDeck(controller, player)
+            else if (!immersive && quickActions) ChartQuickActions(controller, compact)
         }
     }
 }
@@ -165,3 +173,6 @@ private fun ReplayBanner(controller: TerminalController) {
 
 /** The toolbox never takes more of the screen than this. */
 private const val TOOLBOX_PART = 0.45f
+
+/** The quick actions need a window that is this many touch targets high. */
+private const val QUICK_ACTIONS_FROM = 10

@@ -226,7 +226,7 @@ private fun DrawScope.drawCursors(all: List<ResearchCursor>, g: ChartGeometry, m
 }
 
 /** An arrow with its tip exactly at [at]. */
-private fun DrawScope.drawPointer(at: Offset, color: Color, edge: Color) {
+internal fun DrawScope.drawPointer(at: Offset, color: Color, edge: Color) {
     val u = density
     val arrow = Path().apply { moveTo(at.x, at.y); lineTo(at.x + 3.6f * u, at.y + 13f * u); lineTo(at.x + 6.4f * u, at.y + 7.6f * u); lineTo(at.x + 12f * u, at.y + 5.4f * u); close() }
     drawPath(arrow, color)
