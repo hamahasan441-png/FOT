@@ -37,7 +37,7 @@ import com.fot.core.designsystem.components.FotFilterChip
 import com.fot.core.designsystem.components.FotNotice
 import com.fot.core.designsystem.components.FotSheet
 import com.fot.core.designsystem.components.FotTextField
-import com.fot.core.designsystem.fx.fotGlass
+import com.fot.core.designsystem.fx.fotSurface
 import com.fot.core.designsystem.theme.FotTheme
 import com.fot.core.designsystem.theme.FotWidthClass
 import com.fot.core.designsystem.theme.currentFotWindowClass
@@ -75,7 +75,7 @@ fun TradeOverlayList(controller: TerminalController, trades: List<TradeOverlay>,
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .fotGlass(tokens.radius.control, tint = if (selected) outcomeColor.copy(alpha = 0.18f) else null, edge = if (selected) outcomeColor else null)
+                    .fotSurface(tokens.radius.control, tint = if (selected) outcomeColor.copy(alpha = 0.18f) else null, edge = if (selected) outcomeColor else null)
                     .clickable { controller.selectTrade(if (selected) null else t.tradeId) }
                     .semantics {
                         this.selected = selected
@@ -104,7 +104,7 @@ fun EvidenceHost(controller: TerminalController, modifier: Modifier, charts: @Co
                     Modifier
                         .widthIn(max = FotTheme.tokens.layout.panelDefaultWidth)
                         .fillMaxHeight()
-                        .fotGlass(FotTheme.tokens.radius.tight)
+                        .fotSurface(FotTheme.tokens.radius.tight)
                         .testTag("evidence_side_panel")
                         .verticalScroll(rememberScrollState())
                         .padding(FotTheme.tokens.space.space3),
@@ -163,7 +163,7 @@ internal fun EvidenceLinkPrompt(controller: TerminalController, modifier: Modifi
     Column(
         modifier
             .widthIn(max = tokens.layout.panelMaxWidth)
-            .fotGlass(tokens.radius.panel, raised = true, edge = tokens.fx.gold.copy(alpha = 0.5f))
+            .fotSurface(tokens.radius.panel, raised = true, edge = tokens.colors.borderStrong)
             .testTag("evidence_link_prompt")
             .padding(tokens.space.space3),
         verticalArrangement = Arrangement.spacedBy(tokens.space.space2),

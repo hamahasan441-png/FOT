@@ -1,23 +1,15 @@
 package com.fot.feature.workspace.terminal
 
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -32,33 +24,36 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import com.fot.core.autonomous.live.LiveScene
+import com.fot.core.autonomous.live.LiveTest
+import com.fot.core.autonomous.live.ResearchPace
+import com.fot.core.autonomous.live.RunState
+import com.fot.core.autonomous.live.WindowPhase
 import com.fot.core.charts.activity.ActivityEnd
 import com.fot.core.charts.activity.ActivityKind
 import com.fot.core.charts.activity.ActivityStep
 import com.fot.core.charts.activity.ChartActivity
 import com.fot.core.charts.activity.StepPlayer
 import com.fot.core.charts.activity.StepState
+import com.fot.core.designsystem.components.FotButton
+import com.fot.core.designsystem.components.FotButtonSize
+import com.fot.core.designsystem.components.FotButtonVariant
 import com.fot.core.designsystem.components.FotText
-import com.fot.core.designsystem.fx.FotOrb
+import com.fot.core.designsystem.fx.AiMood
+import com.fot.core.designsystem.fx.FotAiMark
 import com.fot.core.designsystem.fx.FotSigil
 import com.fot.core.designsystem.fx.FotSigilIcon
-import com.fot.core.designsystem.fx.OrbMood
-import com.fot.core.designsystem.fx.drawRipple
-import com.fot.core.designsystem.fx.drawSpark
-import com.fot.core.designsystem.fx.fotEdgeLight
-import com.fot.core.designsystem.fx.fotGlass
-import com.fot.core.designsystem.fx.fxMoves
-import com.fot.core.designsystem.fx.rememberFxLoop
-import com.fot.core.designsystem.fx.rememberFxOnce
+import com.fot.core.designsystem.fx.fotSurface
 import com.fot.core.designsystem.theme.FotTheme
+import java.util.Locale
 import kotlinx.coroutines.delay
 
 /** Opens Master AI from the chart. Null where there is no way to it. */
@@ -67,8 +62,6 @@ val LocalOpenMasterAi = staticCompositionLocalOf<(() -> Unit)?> { null }
 /** The step of Master AI that the chart shows now, with the work that it belongs to. */
 internal class StageView(val work: ChartActivity, val shown: StepPlayer.Shown) {
     val step: ActivityStep? get() = shown.step
-    /** Something runs now: then lights may move. */
-    val runs: Boolean get() = work.end == null
 }
 
 /** Follows the work and gives each step its time. */
@@ -92,138 +85,90 @@ internal fun rememberStage(work: ChartActivity?): StageView? {
 
 fun ActivityKind.sigil(): FotSigil = FotSigil.valueOf(name)
 
-/** The sign of a step in a list or in the capsule. A failed step has its own sign, so colour is not the only difference. */
+/** The sign of a step in a list or in the line of the chart. A failed step has its own sign, so colour is not the only difference. */
 fun ActivityStep.sigil(): FotSigil = if (state == StepState.FAILED) FotSigil.STOPPED else kind.sigil()
 
-/** Lights around and in the chart while Master AI works on it. */
-@Composable
-internal fun StageLights(stage: StageView, frame: ChartFrame, bull: Color, bear: Color) {
-    val fx = FotTheme.tokens.fx
-    if (!fx.lit || !fxMoves()) return
-    // A step can work for minutes. Its light rests after a while; the capsule goes on saying what runs.
-    var rests by remember(stage.step?.id, stage.runs) { mutableStateOf(false) }
-    LaunchedEffect(stage.step?.id, stage.runs) { delay(fx.time.lightAtMostMs.toLong()); rests = true }
-    val active = stage.runs && !rests
-    val edge = rememberFxLoop(active, fx.time.edgeMs)
-    val sweep = rememberFxLoop(active, fx.time.sweepMs)
-    val come = rememberFxOnce(stage.step?.id, fx.time.pressMs * 3, atStart = true)
-    val end = rememberFxOnce(stage.shown.farewell, fx.time.revealMs)
-    val step = stage.step
-    Spacer(Modifier.fillMaxSize().graphicsLayer().drawBehind {
-        val color = step?.kind?.color(fx) ?: fx.violet
-        if (active) {
-            drawWorkEdge(edge.value, 1f, fx, if (step?.state == StepState.FAILED) fx.ember else color)
-            if (step != null && stage.work.onThisChart && step.state != StepState.FAILED) drawStepLight(step.kind, frame, sweep.value, come.value.coerceIn(0f, 1f), fx, bull, bear)
-        }
-        if (stage.shown.farewell) {
-            // The work is over: one ring of gold goes out from the last price.
-            val g = frame.geometry ?: return@drawBehind
-            if (!stage.work.onThisChart || g.candles.isEmpty()) return@drawBehind
-            val at = Offset(g.xForVisible(g.candles.lastIndex), g.yForPrice(g.candles.last().close))
-            val tint = if (stage.work.end == ActivityEnd.STOPPED) fx.ember else fx.gold
-            val reach = maxOf(g.plot.width, g.plot.height)
-            drawRipple(at, end.value, 0f, reach, tint, fx.size.beam.toPx() * 2f)
-            drawRipple(at, (end.value * 1.3f - 0.3f).coerceIn(0f, 1f), 0f, reach * 0.8f, fx.violet, fx.size.beam.toPx())
-        }
-    })
+/** The numbers of the test that runs, or null when none does. They come from the engine. */
+internal fun LiveScene.testLine(): String? {
+    val t = test ?: return null
+    fun signed(v: Double, unit: String) = String.format(Locale.ROOT, "%+.1f %s", v, unit)
+    return listOf(if (t.done) "${t.bars} bars" else "Bar ${t.bar} of ${t.bars}", if (closed == 1) "1 trade" else "$closed trades", signed(totalR, "R"), "deepest fall ${String.format(Locale.ROOT, "%.1f", t.drawdownPct)} %").joinToString(" · ")
 }
 
+/** Where a walk-forward is now. */
+internal fun LiveScene.windowLine(): String? = window?.let { w -> "Window ${w.number} of ${w.count}: ${if (w.phase == WindowPhase.TRAINING) "training, the test bars are not seen" else "${w.version} is frozen and tested"}" }
+    ?: windows.takeIf { it.isNotEmpty() }?.let { w -> "${w.size} windows done, ${w.count { it.returnPct?.let { r -> r > 0 } == true }} with a gain" }
+
 /**
- * Says what Master AI does at this moment: its orb, the sign of the step, the step in plain words, and one point for
- * every step so far. A tap opens Master AI.
+ * One line above the time axis: what Master AI does now, in words, and the numbers of the test that runs. A tap opens
+ * Master AI. Nothing is shown when nothing runs.
  */
 @Composable
-internal fun AiCapsule(stage: StageView?, onOpen: (() -> Unit)?, modifier: Modifier = Modifier) {
-    // The last picture stays while the capsule leaves.
-    var last by remember { mutableStateOf(stage) }
-    if (stage != null && stage !== last) last = stage
+internal fun AiCapsule(stage: StageView?, scene: LiveScene?, onOpen: (() -> Unit)?, modifier: Modifier = Modifier, end: @Composable () -> Unit = {}) {
     val t = FotTheme.tokens
-    val moves = fxMoves()
-    val ms = if (moves) t.fx.time.screenMs else 0
-    AnimatedVisibility(
-        visible = stage != null, modifier = modifier,
-        enter = fadeIn(tween(ms)) + slideInVertically(tween(ms)) { it / 2 }, exit = fadeOut(tween(ms)) + slideOutVertically(tween(ms)) { it / 2 },
+    val work = stage?.work
+    val farewell = stage?.shown?.farewell == true
+    val mood = when {
+        stage == null && scene == null -> return
+        farewell && work?.end == ActivityEnd.STOPPED -> AiMood.FAILED
+        farewell && work?.end == ActivityEnd.ASKS || stage == null && scene?.state == RunState.WAITING -> AiMood.WAITS
+        farewell || stage == null && scene?.state == RunState.DONE -> AiMood.DONE
+        else -> AiMood.WORKS
+    }
+    val failed = stage?.step?.state == StepState.FAILED
+    val text = when {
+        stage == null -> scene!!.message.ifEmpty { scene.stage.ifEmpty { scene.test?.name?.ifEmpty { null } ?: scene.title } }
+        farewell -> work!!.ending
+        else -> stage.step?.text ?: "Master AI begins"
+    }
+    val place = if (stage != null && stage.shown.index >= 0) "Step ${stage.shown.index + 1}" + (if (work!!.steps.size > stage.shown.index + 1) " of ${work.steps.size}" else "") else ""
+    val where = if (work == null || work.onThisChart || work.market.isEmpty()) "" else work.market
+    val small = listOfNotNull(scene?.windowLine(), scene?.testLine()).ifEmpty { listOf(place, where).filter { it.isNotEmpty() } }
+    val tint = if (failed && !farewell || mood == AiMood.FAILED) t.colors.warning else t.colors.textPrimary
+    Row(
+        modifier.widthIn(max = t.fx.size.stageMaxWidth).fillMaxWidth()
+            .fotSurface(t.radius.panel, raised = true)
+            .then(if (onOpen != null) Modifier.clickable(role = Role.Button, onClickLabel = "Open Master AI", onClick = onOpen) else Modifier)
+            .heightIn(min = t.space.touchTarget)
+            .padding(horizontal = t.space.space3, vertical = t.space.space1)
+            .semantics(mergeDescendants = true) { contentDescription = (listOf("Master AI", text, place, where)).filter { it.isNotEmpty() }.joinToString(". "); liveRegion = LiveRegionMode.Polite }
+            .testTag("chart_ai_stage"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(t.space.space3),
     ) {
-        val view = last ?: return@AnimatedVisibility
-        val work = view.work
-        val farewell = view.shown.farewell
-        val mood = when {
-            farewell && work.end == ActivityEnd.STOPPED -> OrbMood.FAILED
-            farewell -> OrbMood.WAITS
-            else -> OrbMood.WORKS
+        if (stage != null && mood == AiMood.WORKS) FotSigilIcon(stage.step?.sigil() ?: FotSigil.THINK, if (failed) t.colors.warning else t.colors.accent) else FotAiMark(mood)
+        Column(Modifier.weight(1f)) {
+            FotText(text, color = tint, style = t.type.label, maxLines = 1, modifier = Modifier.testTag("chart_ai_step"))
+            small.forEachIndexed { i, line -> FotText(line, color = t.colors.textSecondary, style = t.type.caption, maxLines = 1, modifier = Modifier.testTag("chart_ai_line_$i")) }
         }
-        val text = if (farewell) work.ending else view.step?.text ?: "Master AI begins"
-        val sigil = when {
-            farewell && work.end == ActivityEnd.ASKS -> FotSigil.ASK
-            farewell && work.end == ActivityEnd.STOPPED -> FotSigil.STOPPED
-            farewell -> FotSigil.DONE
-            else -> view.step?.sigil() ?: FotSigil.THINK
-        }
-        val tint = when {
-            view.step?.state == StepState.FAILED && !farewell || farewell && work.end == ActivityEnd.STOPPED -> t.colors.warning
-            farewell -> t.colors.accent
-            else -> t.colors.textPrimary
-        }
-        val turn = rememberFxLoop(view.runs, t.fx.time.edgeMs)
-        val place = if (view.shown.index >= 0) "Step ${view.shown.index + 1}" + (if (work.steps.size > view.shown.index + 1) " of ${work.steps.size}" else "") else ""
-        val where = if (work.onThisChart || work.market.isEmpty()) "" else work.market
-        Row(
-            Modifier.widthIn(max = t.fx.size.stageMaxWidth).fillMaxWidth()
-                .fotGlass(t.radius.sheet, raised = true, edge = t.fx.gold.copy(alpha = 0.5f))
-                .fotEdgeLight(turn, { if (view.runs && moves) 1f else 0f }, t.radius.sheet)
-                .then(if (onOpen != null) Modifier.clickable(role = Role.Button, onClickLabel = "Open Master AI", onClick = onOpen) else Modifier)
-                .heightIn(min = t.space.touchTarget)
-                .padding(horizontal = t.space.space3, vertical = t.space.space2)
-                .semantics(mergeDescendants = true) { contentDescription = listOf("Master AI", text, place, where).filter { it.isNotEmpty() }.joinToString(". "); liveRegion = LiveRegionMode.Polite }
-                .testTag("chart_ai_stage"),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(t.space.space3),
-        ) {
-            FotOrb(mood)
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(t.space.space1)) {
-                AnimatedContent(
-                    targetState = Triple(text, sigil, tint), contentKey = { it.first },
-                    transitionSpec = { (fadeIn(tween(ms)) + slideInVertically(tween(ms)) { it / 2 }) togetherWith (fadeOut(tween(ms / 2)) + slideOutVertically(tween(ms / 2)) { -it / 2 }) },
-                    label = "step",
-                ) { (words, sign, color) ->
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(t.space.space2)) {
-                        val drawn = rememberFxOnce(words, t.fx.time.revealMs, atStart = true)
-                        FotSigilIcon(sign, color, size = t.fx.size.sigilSmall, glow = 1f, run = drawn)
-                        FotText(words, color = color, style = t.type.label, maxLines = 1, modifier = Modifier.testTag("chart_ai_step"))
-                    }
-                }
-                StepTrail(work.steps, view.shown.index, Modifier.fillMaxWidth())
-                val small = listOf(place, where).filter { it.isNotEmpty() }.joinToString(" · ")
-                if (small.isNotEmpty()) FotText(small, color = t.colors.textSecondary, style = t.type.caption, maxLines = 1)
-            }
-        }
+        scene?.test?.takeIf { it.equity.size > 1 }?.let { EquitySpark(it, Modifier.width(t.fx.size.toolTile).height(t.fx.size.sparkline)) }
+        end()
     }
 }
 
-/** One point of light for every step, joined by a thread. The step that is shown is bright; a failed one glows red and is hollow. */
+/** The capital of the test that runs, with its start as a line. */
 @Composable
-private fun StepTrail(steps: List<ActivityStep>, at: Int, modifier: Modifier) {
+private fun EquitySpark(test: LiveTest, modifier: Modifier) {
     val t = FotTheme.tokens
-    val fx = t.fx
-    Spacer(modifier.height(t.space.space3).drawBehind {
-        val list = steps.take((at + 1).coerceAtLeast(0))
-        val shown = list.takeLast(TRAIL)
-        if (shown.isEmpty()) return@drawBehind
-        val gap = minOf(size.width / (TRAIL + 1), size.height * 2f)
-        val y = size.height / 2f
-        val r = size.height * 0.2f
-        val beam = fx.size.beam.toPx()
-        drawLine(fx.gold.copy(alpha = 0.35f), Offset(r, y), Offset(r + gap * (shown.size - 1), y), beam * 0.7f)
-        shown.forEachIndexed { i, s ->
-            val p = Offset(r + gap * i, y)
-            val color = if (s.state == StepState.FAILED) fx.ember else s.kind.color(fx)
-            when {
-                i == shown.lastIndex && fx.lit -> drawSpark(p, r, color, fx.star, 1f)
-                s.state == StepState.FAILED -> drawCircle(color, r, p, style = androidx.compose.ui.graphics.drawscope.Stroke(beam))
-                else -> drawCircle(color, r, p)
-            }
-        }
+    Spacer(modifier.drawBehind {
+        val low = test.equity.min()
+        val span = (test.equity.max() - low).takeIf { it > 0.0 } ?: 1.0
+        fun y(v: Double) = size.height * (0.92f - 0.84f * ((v - low) / span).toFloat())
+        // The curve fills the width with the bars that ran, so its length shows the progress.
+        val wide = size.width * if (test.done || test.bars == 0) 1f else (test.bar / test.bars.toFloat()).coerceIn(0f, 1f)
+        drawLine(t.colors.borderControl, Offset(0f, y(test.startEquity)), Offset(size.width, y(test.startEquity)), 1f)
+        val path = Path()
+        test.equity.forEachIndexed { i, v -> val x = wide * i / (test.equity.size - 1); if (i == 0) path.moveTo(x, y(v)) else path.lineTo(x, y(v)) }
+        drawPath(path, if (test.returnPct >= 0) t.colors.positive else t.colors.negative, style = Stroke(t.fx.size.beam.toPx()))
     })
 }
 
-private const val TRAIL = 16
+/** The speed of the test that runs, and the way back to it after the owner moved the chart. */
+@Composable
+internal fun LiveControls(live: LiveResearch, controller: TerminalController) {
+    if (live.running == 0 || live.scene?.market?.sameAs(controller.liveMarket()) != true) return
+    val paces = ResearchPace.entries
+    val pace = live.settings.pace
+    if (!live.follows && live.settings.camera) FotButton("Follow", { live.followAgain(controller) }, variant = FotButtonVariant.GHOST, size = FotButtonSize.SMALL, testTag = "chart_live_follow")
+    FotButton(pace.label, { live.change(live.settings.copy(pace = paces[(pace.ordinal + 1) % paces.size])) }, variant = FotButtonVariant.GHOST, size = FotButtonSize.SMALL, testTag = "chart_live_pace")
+}

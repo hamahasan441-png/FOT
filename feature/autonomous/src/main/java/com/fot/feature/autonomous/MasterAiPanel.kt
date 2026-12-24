@@ -34,8 +34,8 @@ import com.fot.core.designsystem.components.FotPanelSection
 import com.fot.core.designsystem.components.FotPanelStyle
 import com.fot.core.designsystem.components.FotTextField
 import com.fot.core.designsystem.components.FotTone
-import com.fot.core.designsystem.fx.FotOrb
-import com.fot.core.designsystem.fx.OrbMood
+import com.fot.core.designsystem.fx.FotAiMark
+import com.fot.core.designsystem.fx.AiMood
 import com.fot.core.designsystem.theme.FotTheme
 import com.fot.core.p23.agent.loop.AgentTask
 import com.fot.core.p23.agent.loop.AgentTaskState
@@ -143,7 +143,7 @@ private fun MissionProgress(controller: AutonomousController, id: String, onOpen
     val m = controller.mission?.takeIf { it.id == id } ?: controller.missions.firstOrNull { it.id == id } ?: return
     Column(Modifier.fillMaxWidth().testTag("chat_mission_$id"), verticalArrangement = Arrangement.spacedBy(FotTheme.tokens.space.space1)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(FotTheme.tokens.space.space3)) {
-            FotOrb(if (running) OrbMood.WORKS else if (m.state == MissionState.COMPLETE) OrbMood.WAITS else OrbMood.REST)
+            FotAiMark(if (running) AiMood.WORKS else if (m.state == MissionState.COMPLETE) AiMood.DONE else AiMood.REST)
             FotBadge(if (m.state == MissionState.RUNNING && !running) "Interrupted" else m.state.label, if (m.state == MissionState.COMPLETE) FotTone.BULL else FotTone.INFO)
         }
         FotMeter(m.log.size / MissionStep.entries.size.toFloat())
@@ -206,7 +206,7 @@ private fun TaskProgress(tasks: MasterAiTasks, t: AgentTask, onOpenChart: () -> 
     var reply by rememberSaveable(t.id) { mutableStateOf("") }
     Column(Modifier.fillMaxWidth().testTag("chat_task_progress_${t.questionId}"), verticalArrangement = Arrangement.spacedBy(FotTheme.tokens.space.space1)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(FotTheme.tokens.space.space3)) {
-            FotOrb(t.state.mood(running))
+            FotAiMark(t.state.mood(running))
             FotBadge(t.state.label, when (t.state) { AgentTaskState.DONE -> FotTone.BULL; AgentTaskState.STOPPED, AgentTaskState.CANCELLED -> FotTone.WARNING; else -> FotTone.INFO })
         }
         if (!t.state.finished) FotMeter(t.requests.size / t.limits.requests.toFloat())

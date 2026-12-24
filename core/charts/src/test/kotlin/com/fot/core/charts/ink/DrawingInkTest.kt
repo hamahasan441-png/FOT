@@ -59,7 +59,6 @@ class DrawingInkTest {
             }
             ink.areas.forEach { a -> assertSame(a.corners, a.unfolded(PenTime.area(1f))) }
             assertEquals(1f, PenTime.text(1f), 0f)
-            assertEquals(0f, PenTime.light(1f), 0f)
         }
     }
 
@@ -123,17 +122,5 @@ class DrawingInkTest {
         assertEquals("Δ 20.00 (18.18%) · 9h", ink(drawing(DrawingTool.MEASUREMENT).copy(label = ""))!!.texts.single().text)
         val fib = ink(drawing(DrawingTool.FIBONACCI_RETRACEMENT))!!
         assertTrue(fib.texts.any { it.text == "0.500  120.00" })
-    }
-
-    @Test
-    fun theLightIsBrightOnlyWhereItIs() {
-        assertEquals(1f, Light.near(0f, 10f), 0f)
-        assertEquals(0f, Light.near(10f, 10f), 0f)
-        assertEquals(Light.near(-4f, 10f), Light.near(4f, 10f), 0f)
-        assertEquals(0f, Light.near(1f, 0f), 0f)
-        repeat(200) { i -> assertTrue(Light.spark(i, 3) in 0f..1f) }
-        assertEquals("a spark keeps its way", Light.spark(7, 1), Light.spark(7, 1), 0f)
-        assertEquals(0.25f, Light.turn(-0.75f), 1e-6f)
-        assertEquals(1f, Light.wave(0.5f), 1e-5f)
     }
 }

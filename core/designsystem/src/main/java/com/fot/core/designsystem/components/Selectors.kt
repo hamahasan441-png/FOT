@@ -42,8 +42,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.fot.core.designsystem.fx.fotGlass
-import com.fot.core.designsystem.fx.fotGold
+import com.fot.core.designsystem.fx.fotSurface
+import com.fot.core.designsystem.fx.fotAccentSurface
 import com.fot.core.designsystem.fx.fotPress
 import com.fot.core.designsystem.theme.FotRadii
 import com.fot.core.designsystem.theme.FotSpacing
@@ -80,7 +80,7 @@ fun FotFilterChip(
         color = Color.Transparent,
     ) {
         Row(
-            modifier = (if (selected) Modifier.fotGold(pill) else Modifier.fotGlass(pill, edge = colors.borderStrong)).padding(horizontal = 12.dp, vertical = 8.dp),
+            modifier = (if (selected) Modifier.fotAccentSurface(pill) else Modifier.fotSurface(pill, edge = colors.borderStrong)).padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (selected) {
@@ -128,7 +128,7 @@ fun FotDropdown(
                 color = Color.Transparent,
             ) {
                 Row(
-                    modifier = Modifier.fotGlass(FotRadii.control, raised = !enabled, edge = if (enabled) colors.borderStrong else colors.borderSubtle).padding(horizontal = 12.dp, vertical = 8.dp),
+                    modifier = Modifier.fotSurface(FotRadii.control, raised = !enabled, edge = if (enabled) colors.borderStrong else colors.borderSubtle).padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
@@ -188,7 +188,7 @@ fun FotInstrumentSelector(
             color = Color.Transparent,
         ) {
             Row(
-                modifier = Modifier.fotGlass(FotRadii.control, edge = colors.borderStrong).padding(horizontal = 10.dp, vertical = 6.dp),
+                modifier = Modifier.fotSurface(FotRadii.control, edge = colors.borderStrong).padding(horizontal = 10.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
@@ -250,7 +250,7 @@ fun FotTimeframeSelector(
                 color = Color.Transparent,
             ) {
                 Box(
-                    modifier = Modifier.fotGlass(FotRadii.compact, raised = isSelected, tint = if (isSelected) colors.accentSubtle else null, edge = if (isSelected) colors.accent else null)
+                    modifier = Modifier.fotSurface(FotRadii.compact, raised = isSelected, tint = if (isSelected) colors.accentSubtle else null, edge = if (isSelected) colors.accent else null)
                         .padding(horizontal = 9.dp, vertical = 6.dp),
                     contentAlignment = Alignment.Center,
                 ) {

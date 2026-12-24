@@ -49,7 +49,7 @@ import com.fot.core.autonomous.ai.RiskState
 import com.fot.core.designsystem.components.FotBadge
 import com.fot.core.designsystem.components.FotTone
 import com.fot.core.designsystem.fx.fotBar
-import com.fot.core.designsystem.fx.fotGlass
+import com.fot.core.designsystem.fx.fotSurface
 import com.fot.core.p23.quant.AbsorptionEvent
 import com.fot.core.p23.quant.AggressorSide
 import com.fot.core.p23.quant.DomAnalytics
@@ -81,7 +81,7 @@ internal fun AnalyticsPanel(
     dualHvn: Boolean = false,
 ) {
     val motionOn = !fotReducedMotion()
-    Column(modifier.fotGlass(T.radius.tight)) {
+    Column(modifier.fotSurface(T.radius.tight)) {
         Row(Modifier.fillMaxWidth().fotBar(lineAtBottom = true).padding(horizontal = 8.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
             FotText("${(if (dualHvn) UnifiedTerminalWorkspace.DUAL_HVN.label else controller.workspace.label).uppercase(Locale.US)} · ANALYTICS", color = T.colors.textPrimary, style = T.type.section, modifier = Modifier.weight(1f))
             FotBadge("SIMULATED / RESEARCH", FotTone.WARNING)

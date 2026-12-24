@@ -26,6 +26,8 @@ import com.fot.core.charts.engine.ChartInteraction
 import com.fot.core.charts.engine.ChartMode
 import com.fot.core.charts.engine.ChartPaneLayout
 import com.fot.core.charts.engine.ChartPaneState
+import com.fot.core.autonomous.live.LiveCamera
+import com.fot.core.autonomous.live.LiveMarket
 import com.fot.core.charts.ChartViewport
 import com.fot.core.charts.activity.ChartActivity
 import com.fot.core.charts.engine.ChartState
@@ -400,7 +402,7 @@ class TerminalController(
         compactPanelOpen = true
     }
 
-    // ------------------------------------------------------------------ light and movement (V5-DEC-09)
+    // ------------------------------------------------------------------ movement (V5-DEC-10)
 
     /** New and removed things that the chart shows with a light. */
     val news = ChartNews()
@@ -410,6 +412,10 @@ class TerminalController(
 
     /** Counts the times that the view went to another place without the hand of the owner. The chart then glides there. */
     var glides: Int by mutableStateOf(0)
+        private set
+
+    /** Counts the times that the owner moved or zoomed the chart. Research that follows its own bars stops doing so then. */
+    var movesByHand: Int by mutableStateOf(0)
         private set
 
     // ------------------------------------------------------------------ viewports / crosshair
@@ -470,22 +476,23 @@ class TerminalController(
         val ahead = placesAhead(paneIndex, pane)
         hold(paneIndex, pane, ChartInteraction.pan(viewportFor(paneIndex, pane, total), total, deltaBars, ahead), total, ahead)
         viewportRevision++
+        movesByHand++
     }
 
     fun zoomViewport(paneIndex: Int, pane: ChartPaneState, total: Int, factor: Double) {
         val ahead = placesAhead(paneIndex, pane)
         val current = viewportFor(paneIndex, pane, total)
         // V5 C03: beyond the exact-bar cap only when the dataset has a level-of-detail pyramid.
-        val maxVisible = if (total > ChartInteraction.MAX_VISIBLE_BARS && factor > 1.0) {
-            when (val lod = lodFor(pane, candlesFor(paneIndex, pane))) {
-                is LodBuildResult.Ok -> { lodNotice = null; ChartInteraction.MAX_LOD_VISIBLE_BARS }
-                is LodBuildResult.Failed -> { lodNotice = lod.notice; ChartInteraction.MAX_VISIBLE_BARS }
-            }
-        } else {
-            ChartInteraction.MAX_VISIBLE_BARS.coerceAtLeast(current.places)
-        }
+        val maxVisible = if (total > ChartInteraction.MAX_VISIBLE_BARS && factor > 1.0) mostBars(paneIndex, pane) else ChartInteraction.MAX_VISIBLE_BARS.coerceAtLeast(current.places)
         hold(paneIndex, pane, ChartInteraction.zoom(current, total, factor, maxVisibleBars = maxVisible, ahead = ahead), total, ahead)
         viewportRevision++
+        movesByHand++
+    }
+
+    /** The most bars that [pane] can show at once. */
+    private fun mostBars(paneIndex: Int, pane: ChartPaneState): Int = when (val lod = lodFor(pane, candlesFor(paneIndex, pane))) {
+        is LodBuildResult.Ok -> { lodNotice = null; ChartInteraction.MAX_LOD_VISIBLE_BARS }
+        is LodBuildResult.Failed -> { lodNotice = lod.notice; ChartInteraction.MAX_VISIBLE_BARS }
     }
 
     fun resetViewport(paneIndex: Int, pane: ChartPaneState, total: Int) {
@@ -889,6 +896,38 @@ class TerminalController(
         val (first, last) = barAt(bars, fromMs) to barAt(bars, toMs) + after
         val count = ((last - first + 1) * 3L / 2).coerceIn(ChartInteraction.MIN_VISIBLE_BARS * 2L, ChartInteraction.MAX_VISIBLE_BARS.toLong()).toInt()
         hold(index, pane, ChartViewport((first + last + 1 - count) / 2, count).clamp(bars.size, ahead), bars.size, ahead)
+        viewportRevision++
+        glides++
+        return true
+    }
+
+    /** The market of [paneIndex] as research names it. */
+    fun liveMarket(paneIndex: Int = state.activePaneIndex): LiveMarket {
+        val pane = state.panes.getOrElse(paneIndex) { state.activePane() }
+        return LiveMarket(symbolOf(pane), pane.timeframe().label, ChartDatasets.datasetId(pane.instrumentId).orEmpty(), snapshotFor(pane).isSynthetic)
+    }
+
+    /** The bars that the active pane shows now, or null without bars. */
+    fun shownPeriod(): LiveCamera.Period? {
+        val index = state.activePaneIndex
+        val pane = state.activePane()
+        val bars = candlesFor(index, pane)
+        if (bars.isEmpty()) return null
+        val port = viewportFor(index, pane, bars.size)
+        val first = port.firstVisibleIndex.coerceIn(0, bars.lastIndex)
+        return LiveCamera.Period(bars[first].openTimeEpochMs, bars[(first + port.visibleCount - 1).coerceIn(first, bars.lastIndex)].openTimeEpochMs + barMs(pane))
+    }
+
+    /** Fills the active pane with the bars from [fromMs] to [toMs]: the camera of running research. False when the chart has none of them. */
+    fun followPeriod(fromMs: Long, toMs: Long): Boolean {
+        val index = state.activePaneIndex
+        val pane = state.activePane()
+        val bars = candlesFor(index, pane)
+        if (bars.isEmpty() || toMs <= fromMs || toMs < bars.first().openTimeEpochMs || fromMs >= bars.last().openTimeEpochMs + barMs(pane)) return false
+        val (first, last) = barAt(bars, fromMs) to barAt(bars, toMs - 1)
+        val most = if (last - first >= ChartInteraction.MAX_VISIBLE_BARS) mostBars(index, pane) else ChartInteraction.MAX_VISIBLE_BARS
+        val ahead = placesAhead(index, pane)
+        hold(index, pane, ChartViewport(first, (last - first + 1).coerceIn(ChartInteraction.MIN_VISIBLE_BARS * 2, most)).clamp(bars.size, ahead), bars.size, ahead)
         viewportRevision++
         glides++
         return true

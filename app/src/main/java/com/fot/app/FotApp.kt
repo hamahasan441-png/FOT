@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -81,6 +82,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import com.fot.core.designsystem.fx.fotCanvas
 import com.fot.core.designsystem.theme.FotSoftLanding
 import com.fot.core.designsystem.theme.fotReducedMotion
+import com.fot.feature.workspace.terminal.LiveResearchPulse
+import com.fot.feature.workspace.terminal.LocalLiveResearch
 import com.fot.feature.workspace.terminal.LocalOpenMasterAi
 
 private const val TERMINAL_ROUTE = "terminal"
@@ -303,6 +306,12 @@ fun FotApp(
                     FotCommandAction.OpenLayouts -> if (layoutContext == null) "This page has no layouts" else { layoutMenuState.open = true; null }
                 }
 
+                // Research of the owner that has something to show brings the chart to the front, once for a run.
+                val research = autonomousController.research
+                LiveResearchPulse(research)
+                var answered by remember { mutableIntStateOf(research.chartCalls) }
+                LaunchedEffect(research.chartCalls) { if (research.chartCalls != answered) { answered = research.chartCalls; settingsOpen = false; goTerminal() } }
+
                 Column(modifier = Modifier.fillMaxSize()) {
                 ShellTopBar(
                     source = shellStatus,
@@ -330,7 +339,7 @@ fun FotApp(
                             val ms = if (fotReducedMotion()) 0 else FotTheme.tokens.fx.time.screenMs
                             val come = fadeIn(tween(ms, delayMillis = ms / 3)) + slideInVertically(tween(ms, delayMillis = ms / 3, easing = FotSoftLanding)) { it / 40 }
                             val go = fadeOut(tween(ms / 3))
-                            CompositionLocalProvider(LocalOpenMasterAi provides { navigateGroup(FotNavGroup.MASTER_AI) }) {
+                            CompositionLocalProvider(LocalOpenMasterAi provides { navigateGroup(FotNavGroup.MASTER_AI) }, LocalLiveResearch provides autonomousController.research) {
                             NavHost(navController = navController, startDestination = TERMINAL_ROUTE, modifier = Modifier.fillMaxSize(),
                                 enterTransition = { come }, exitTransition = { go }, popEnterTransition = { come }, popExitTransition = { go },
                             ) {

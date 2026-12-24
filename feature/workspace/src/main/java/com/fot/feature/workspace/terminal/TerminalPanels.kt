@@ -37,7 +37,7 @@ import com.fot.core.designsystem.components.FotFilterChip
 import com.fot.core.designsystem.components.FotSectionHeader
 import com.fot.core.designsystem.components.FotTextField
 import com.fot.core.designsystem.components.FotTone
-import com.fot.core.designsystem.fx.fotGlass
+import com.fot.core.designsystem.fx.fotSurface
 import com.fot.core.designsystem.theme.FotTheme
 import com.fot.core.indicators.IndicatorCategory
 import java.util.Locale
@@ -84,7 +84,7 @@ fun TerminalPanelHost(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .fotGlass(FotTheme.tokens.radius.tight)
+            .fotSurface(FotTheme.tokens.radius.tight)
             .testTag("terminal_panel_$panelId"),
     ) {
         Row(

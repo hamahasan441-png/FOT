@@ -31,7 +31,6 @@ import com.fot.core.designsystem.components.FotIconButton
 import com.fot.core.designsystem.components.FotText
 import com.fot.core.designsystem.fx.fotBar
 import com.fot.core.designsystem.fx.fotCanvas
-import com.fot.core.designsystem.fx.fotMetal
 import com.fot.core.designsystem.theme.FotTheme
 import com.fot.core.designsystem.theme.currentFotWindowClass
 
@@ -58,7 +57,7 @@ internal fun SettingsPanel(onClose: () -> Unit, content: @Composable ColumnScope
                 .systemBarsPadding().semantics { paneTitle = "Settings" }.testTag("settings_panel"),
         ) {
             Row(Modifier.fillMaxWidth().fotBar(lineAtBottom = true).padding(horizontal = t.space.space4), verticalAlignment = Alignment.CenterVertically) {
-                FotText("Settings", style = t.type.title.fotMetal(), modifier = Modifier.weight(1f))
+                FotText("Settings", style = t.type.title, modifier = Modifier.weight(1f))
                 FotIconButton(Icons.Filled.Close, "Close settings", onClose, tint = t.colors.textSecondary, testTag = "settings_close")
             }
             Column(

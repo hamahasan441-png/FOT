@@ -44,7 +44,6 @@ import com.fot.core.designsystem.components.FotButtonSize
 import com.fot.core.designsystem.components.FotButtonVariant
 import com.fot.core.designsystem.components.FotFilterChip
 import com.fot.core.designsystem.components.FotKeyValueRow
-import com.fot.core.designsystem.fx.fotUnveil
 import com.fot.core.designsystem.theme.FotTheme
 import java.util.Locale
 import kotlin.math.abs
@@ -78,7 +77,7 @@ internal fun CapitalChart(curve: List<Double>) {
 private fun StripPlot(strips: List<CurveStrip>, chosen: Int?, color: Color, low: Double, high: Double, modifier: Modifier, filled: Boolean = false, of: (CurveStrip) -> Pair<Double, Double>) {
     val tokens = FotTheme.tokens
     val measurer = rememberTextMeasurer()
-    Canvas(modifier.fillMaxWidth().fotUnveil(strips)) {
+    Canvas(modifier.fillMaxWidth()) {
         val label = tokens.type.caption.copy(color = tokens.colors.textMuted)
         val edge = measurer.measure("0", label).size.height.toFloat()
         val step = size.width / strips.size
@@ -114,7 +113,7 @@ internal fun ResultChart(trades: List<SimulatedTrade>) {
     fun edge(v: Double?, else_: String) = v?.let { String.format(Locale.ROOT, "%+.1f", it) } ?: else_
     Column(Modifier.fillMaxWidth().testTag("result_chart"), verticalArrangement = Arrangement.spacedBy(tokens.space.space1)) {
         Text("Results of the trades, in units of their first risk", style = tokens.type.label, color = colors.textSecondary)
-        Canvas(Modifier.fillMaxWidth().height(tokens.space.space8 * 2).fotUnveil(trades).semantics {
+        Canvas(Modifier.fillMaxWidth().height(tokens.space.space8 * 2).semantics {
             contentDescription = "$losses trades lost and $wins trades did not lose. " + bins.filter { it.count > 0 }.joinToString { "${edge(it.from, "below")} to ${edge(it.to, "above")}: ${it.count}" }
         }) {
             val step = size.width / bins.size
@@ -138,7 +137,7 @@ internal fun ResultChart(trades: List<SimulatedTrade>) {
 @Composable
 internal fun SignedBar(value: Double, widest: Double, modifier: Modifier = Modifier.fillMaxWidth()) {
     val tokens = FotTheme.tokens
-    Canvas(modifier.height(tokens.space.space2).fotUnveil(value)) {
+    Canvas(modifier.height(tokens.space.space2)) {
         val zero = size.width / 2
         val end = zero + (value / widest.coerceAtLeast(1e-9)).coerceIn(-1.0, 1.0).toFloat() * zero
         drawRoundRect(if (value >= 0) tokens.chart.upCandle else tokens.chart.downCandle, Offset(minOf(zero, end), 0f), Size(abs(end - zero), size.height), CornerRadius(size.height / 2))

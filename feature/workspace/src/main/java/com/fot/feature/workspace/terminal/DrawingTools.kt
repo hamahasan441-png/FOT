@@ -65,7 +65,7 @@ fun DrawingToolMenu(controller: TerminalController, expanded: Boolean, onClose: 
     val t = FotTheme.tokens
     val pane = controller.state.activePaneIndex
     val selected = controller.drawingById(pane, controller.state.selectedDrawingId)
-    DropdownMenu(expanded = expanded, onDismissRequest = onClose, containerColor = t.fx.raisedTop, modifier = Modifier.testTag("chart_draw_menu")) {
+    DropdownMenu(expanded = expanded, onDismissRequest = onClose, containerColor = t.colors.surfaceRaised, modifier = Modifier.testTag("chart_draw_menu")) {
         Column(Modifier.widthIn(max = t.fx.size.stageMaxWidth).padding(horizontal = t.space.space4), verticalArrangement = Arrangement.spacedBy(t.space.space3)) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(t.space.space2), verticalArrangement = Arrangement.spacedBy(t.space.space2)) {
                 DrawingTool.entries.forEach { DrawingTile(controller, it, "chart_draw_${it.name}", onClose) }

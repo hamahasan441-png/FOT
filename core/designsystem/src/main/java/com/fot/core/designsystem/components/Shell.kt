@@ -53,9 +53,8 @@ import androidx.compose.ui.unit.dp
 import com.fot.core.designsystem.fx.FotSigil
 import com.fot.core.designsystem.fx.FotSigilIcon
 import com.fot.core.designsystem.fx.fotBar
-import com.fot.core.designsystem.fx.fotGlass
+import com.fot.core.designsystem.fx.fotSurface
 import com.fot.core.designsystem.fx.fxMoves
-import com.fot.core.designsystem.fx.rememberFxLoop
 import com.fot.core.designsystem.fx.rememberFxOnce
 
 /*
@@ -64,7 +63,7 @@ import com.fot.core.designsystem.fx.rememberFxOnce
  * differs from the global state (`05 §1`, `06 §6`).
  */
 
-/** The sign of a main screen. It draws itself when the screen is opened. */
+/** The sign of a main screen.  */
 val FotNavGroup.sigil: FotSigil
     get() = when (this) {
         FotNavGroup.CHART -> FotSigil.READ
@@ -104,8 +103,7 @@ fun FotTopBar(
     working: Boolean = false,
 ) {
     val t = FotTheme.tokens
-    val flows = rememberFxLoop(working, t.fx.time.sweepMs)
-    Surface(modifier = modifier.fillMaxWidth().fotBar(lineAtBottom = true, flows = if (working && fxMoves()) flows else null), color = Color.Transparent, contentColor = t.colors.textPrimary) {
+    Surface(modifier = modifier.fillMaxWidth().fotBar(lineAtBottom = true), color = Color.Transparent, contentColor = t.colors.textPrimary) {
         Column(Modifier.fillMaxWidth().statusBarsPadding()) {
             FlowRow(
                 modifier = Modifier.fillMaxWidth().heightIn(min = t.layout.shellTopBarHeight)
@@ -161,7 +159,7 @@ fun FotGlobalStatusBar(
     Row(
         modifier.fillMaxWidth()
             .heightIn(min = if (compact) t.layout.shellStatusBarCompactHeight else t.layout.shellStatusBarHeight)
-            .background(if (t.fx.lit) t.fx.glassBottom else t.colors.surfaceRaised)
+            .background(t.colors.surface)
             .padding(horizontal = t.space.space3)
             .testTag("fot_global_status"),
         verticalAlignment = Alignment.CenterVertically,
@@ -190,7 +188,7 @@ fun FotGroupBottomBar(
     Surface(modifier = modifier.fillMaxWidth().fotBar(lineAtBottom = false).testTag("fot_bottom_bar"), color = Color.Transparent, contentColor = t.colors.textPrimary) {
         Column {
             Row(
-                Modifier.fillMaxWidth().navigationBarsPadding().navLight(items.indexOf(selected), items.size).heightIn(min = t.layout.shellBottomBarHeight),
+                Modifier.fillMaxWidth().navigationBarsPadding().heightIn(min = t.layout.shellBottomBarHeight),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 items.forEach { item ->
@@ -216,7 +214,7 @@ fun FotGroupNavRail(
     modifier: Modifier = Modifier,
 ) {
     val t = FotTheme.tokens
-    Surface(modifier = modifier.width(t.layout.navRailWidth).fillMaxHeight().fotGlass(0.dp).testTag("fot_nav_rail"), color = Color.Transparent, contentColor = t.colors.textPrimary) {
+    Surface(modifier = modifier.width(t.layout.navRailWidth).fillMaxHeight().fotSurface(0.dp).testTag("fot_nav_rail"), color = Color.Transparent, contentColor = t.colors.textPrimary) {
         Column(
             Modifier.fillMaxHeight().verticalScroll(rememberScrollState()).padding(vertical = t.space.space2),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -235,28 +233,10 @@ fun FotGroupNavRail(
     }
 }
 
-/** The light under the open screen. It glides to the next one. */
-@Composable
-private fun Modifier.navLight(at: Int, of: Int): Modifier {
-    val t = FotTheme.tokens
-    val fx = t.fx
-    if (!fx.lit || at < 0) return this
-    val place = animateFloatAsState(at.toFloat(), if (fxMoves()) spring(Spring.DampingRatioLowBouncy, Spring.StiffnessMediumLow) else snap(), label = "nav")
-    return drawBehind {
-        val step = size.width / of
-        val x = step * (place.value + 0.5f)
-        val reach = fx.size.navLight.toPx() * 1.6f
-        drawCircle(Brush.radialGradient(listOf(fx.gold.copy(alpha = 0.30f), fx.violet.copy(alpha = 0.12f), fx.violet.copy(alpha = 0f)), Offset(x, 0f), reach * 1.3f), reach * 1.3f, Offset(x, 0f))
-        val line = fx.size.beam.toPx()
-        drawRect(Brush.horizontalGradient(listOf(fx.gold.copy(alpha = 0f), fx.goldBright, fx.gold.copy(alpha = 0f)), x - reach, x + reach), Offset(x - reach, 0f), Size(2f * reach, line))
-    }
-}
-
 @Composable
 private fun NavGroupItem(item: FotNavGroup, isSelected: Boolean, onSelect: (FotNavGroup) -> Unit, modifier: Modifier) {
     val t = FotTheme.tokens
     val tint = if (isSelected) t.colors.accent else t.colors.textSecondary
-    val run = rememberFxOnce(isSelected, t.fx.time.revealMs)
     Column(
         modifier = modifier
             .clickable(role = Role.Tab) { onSelect(item) }
@@ -268,7 +248,7 @@ private fun NavGroupItem(item: FotNavGroup, isSelected: Boolean, onSelect: (FotN
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        FotSigilIcon(item.sigil, tint, Modifier.padding(vertical = t.space.space1), size = t.fx.size.sigil, glow = if (isSelected) 1f else 0f, run = if (isSelected) run else null)
+        FotSigilIcon(item.sigil, tint, Modifier.padding(vertical = t.space.space1), size = t.fx.size.sigil)
         FotText(item.label, style = t.type.caption, color = tint, maxLines = 1)
     }
 }

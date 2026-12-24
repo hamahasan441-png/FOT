@@ -43,7 +43,7 @@ import com.fot.core.designsystem.components.FotText
 import com.fot.core.designsystem.components.FotTextField
 import com.fot.core.designsystem.components.FotTone
 import com.fot.core.designsystem.fx.fotArrive
-import com.fot.core.designsystem.fx.fotGlass
+import com.fot.core.designsystem.fx.fotSurface
 import com.fot.core.designsystem.theme.FotTheme
 import com.fot.core.model.layout.LayoutSaveResult
 import com.fot.core.model.layout.LayoutStore
@@ -187,7 +187,7 @@ internal fun LayoutPrompts(state: LayoutMenuState, context: LayoutMenuContext?) 
                     .padding(top = t.space.space8, start = t.space.space4, end = t.space.space4)
                     .widthIn(max = t.layout.intelligencePanelWidth)
                     .fillMaxWidth()
-                    .fotArrive().fotGlass(t.radius.panel, raised = true, edge = t.fx.gold.copy(alpha = 0.5f))
+                    .fotArrive().fotSurface(t.radius.panel, raised = true, edge = t.colors.borderStrong)
                     .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { }
                     .padding(t.space.space4)
                     .testTag("layout_save_dialog"),

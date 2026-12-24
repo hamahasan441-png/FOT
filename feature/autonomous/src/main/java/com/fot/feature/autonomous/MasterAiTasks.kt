@@ -197,7 +197,7 @@ class MasterAiTasks internal constructor(private val controller: AutonomousContr
         val cancellation = ToolCancellation().also { repeating = it }
         worker.execute {
             val results = ArrayList<AgentEvidence>()
-            for ((i, step) in item.steps.withIndex()) {
+            controller.research.run(AiSteps.repeatId(number), "Runs the stored steps of ${item.name}", active = { !cancellation.isCancelled }) { for ((i, step) in item.steps.withIndex()) {
                 val started = nowMs()
                 val run = when {
                     cancellation.isCancelled -> break
@@ -207,7 +207,7 @@ class MasterAiTasks internal constructor(private val controller: AutonomousContr
                 results += AgentEvidence("E${i + 1}", step.tool, step.args, run.specialist, if (run.ok) EvidenceState.OK else EvidenceState.FAILED, run.output, run.auditId, startedMs = started, endedMs = nowMs())
                 val now = results.toList()
                 controller.publish { repeat = Repeat(number, item, market.label, now, false) }
-            }
+            } }
             controller.publish { repeat = Repeat(number, item, market.label, results, true); working = null; repeating = null }
         }
     }
@@ -224,7 +224,7 @@ class MasterAiTasks internal constructor(private val controller: AutonomousContr
         val next = AgentRunner(model, tools, store::save, nowMs, show = { t -> controller.publish { put(t) } })
         runner = next
         worker.execute {
-            val end = runCatching { next.run(withChart(task)) }
+            val end = runCatching { controller.research.run(task.id, holdLimitMs = HOLD_LIMIT_MS, active = { task.id == working }) { next.run(withChart(task)) } }
             controller.publish {
                 runner = null
                 working = null
@@ -254,6 +254,8 @@ class MasterAiTasks internal constructor(private val controller: AutonomousContr
     }
 
     companion object {
+        /** The longest time that the pace of the owner may add to one task. */
+        private const val HOLD_LIMIT_MS = 60_000L
         private val NO_STEP = setOf("DrawOnChart", "RemoveDrawing", "SaveFormula") + FotAgentTools.VIEW + FotAgentTools.PRIVATE
         /** Calls that the owner can see on the chart. */
         internal val ON_CHART = FotAgentTools.VIEW + "DrawOnChart"

@@ -103,6 +103,7 @@ import com.fot.core.p23.v4.V4ResearchLoopReport
 import com.fot.core.p23.v4.protocol.ShownTrials
 import java.math.BigDecimal
 import com.fot.core.strategy.model.OwnerApproval
+import com.fot.feature.workspace.terminal.LiveResearch
 import com.fot.feature.workspace.terminal.TerminalController
 import com.fot.core.autonomous.evolution.ConfirmationPurpose
 import com.fot.core.autonomous.evolution.DegradationState
@@ -184,6 +185,11 @@ class AutonomousController(
 
     /** When long research waits for the phone, and how much storage market data may take. */
     val power: ResearchPower = ResearchPower(if (persist) File(dir, "power.json") else null)
+
+    /** Shows running research on the chart while it runs, and keeps the steps of each run. */
+    val research: LiveResearch = LiveResearch(if (persist) File(dir, "ai-visual.json") else null, if (persist) File(dir, "research-journal") else null)
+        .also { it.openMarket = ::showResearchMarket }
+    private val labRuns = java.util.concurrent.atomic.AtomicInteger()
 
     val experimentStore: ImmutableExperimentStore = ImmutableExperimentStore(if (persist) File(dir, "experiments.json") else null, nowMs)
     val learningStore: LearningStore = LearningStore(if (persist) File(dir, "learning.json") else null, nowMs)
@@ -764,14 +770,15 @@ class AutonomousController(
         fun request(strategy: com.fot.core.strategy.model.StrategyDefinition): BacktestLabRequest =
             (if (source == null && !terminal.isDataset()) BacktestLabRequest(strategy = strategy, series = dataset.series, generatedAtEpochMs = now)
             else BacktestLabRequest.on(dataset, strategy, now)).copy(costs = runCosts(source))
-        val report = BacktestLabEngine.run(request(base))
-        val comparison = BacktestLabEngine.compare(
-            listOf(
-                "Base trend" to request(base),
-                "Structure + momentum" to request(alt),
-                "ICT liquidity sweep FVG" to request(ict),
-            ),
-        )
+        val (report, comparison) = research.run("backtest-$now-${labRuns.incrementAndGet()}", "Backtest of three rules on ${dataset.series.symbol}", ending = { (r, _) -> "${r.metrics?.tradeCount ?: 0} trades with the base rule" }) {
+            BacktestLabEngine.run(request(base)) to BacktestLabEngine.compare(
+                listOf(
+                    "Base trend" to request(base),
+                    "Structure + momentum" to request(alt),
+                    "ICT liquidity sweep FVG" to request(ict),
+                ),
+            )
+        }
         val msg = "Backtest Lab run ${report.runId}: status=${report.status}, trades=${report.metrics?.tradeCount ?: 0}."
         publish {
             latestBacktest = report
@@ -785,7 +792,7 @@ class AutonomousController(
         val source = selectedDataset
         val dataset = resolveResearchDataset() ?: return
         countShown(dataset.series, listOf(ResearchStrategyFactory.baseTrend(), ResearchStrategyFactory.structureMomentumCandidate(), ResearchStrategyFactory.ictTemplateCandidate()))
-        val report = WalkForwardOptimizer.run(
+        val report = research.run("walk-forward-${nowMs()}-${labRuns.incrementAndGet()}", "Walk-forward of three rules on ${dataset.series.symbol}", ending = { "Walk-forward: ${it.overallVerdict}" }) { WalkForwardOptimizer.run(
             WalkForwardOptimizationRequest(
                 variants = listOf(
                     WalkForwardVariant("Base trend", ResearchStrategyFactory.baseTrend()),
@@ -798,7 +805,7 @@ class AutonomousController(
                 generatedAtEpochMs = nowMs(),
                 provenance = if (source == null && !terminal.isDataset()) null else dataset.provenance,
             ),
-        )
+        ) }
         val msg = "Walk-forward verdict: ${report.overallVerdict}. ${report.verdictReasons?.firstOrNull().orEmpty()}"
         publish { latestWalkForward = report; message = withCount(msg); revision++ }
     }
@@ -833,6 +840,15 @@ class AutonomousController(
     fun showDatasetOnChart(datasetId: String, timeframe: Timeframe) {
         val asOf = terminal.state.replayAsOfMs
         worker.execute { loadChartDataset(datasetId, open = true, untilMs = asOf?.let { chartPartEnd(datasetId, it) }) { terminal.updateActivePane(timeframeLabel = timeframe.label) } }
+    }
+
+    /** Shows the bars that running research tests. A replay and the chart of another task of Master AI are left alone. */
+    private fun showResearchMarket(market: com.fot.core.autonomous.live.LiveMarket, untilMs: Long?) {
+        if (terminal.state.replayAsOfMs != null || chat.tasks.working?.let { it != research.scene?.runId } == true) return
+        val timeframe = Timeframe.entries.firstOrNull { it.label == market.timeframe } ?: return
+        val held = terminal.datasetFor()?.takeIf { market.sameAs(terminal.liveMarket()) }
+        if (held != null && (untilMs == null || held.series.candles.last().openTimeEpochMs >= untilMs) && held.series.candles.size >= ChartDatasets.MAX_BARS) return
+        worker.execute { loadChartDataset(market.datasetId, open = true, most = ChartDatasets.MAX_RESEARCH_BARS) { terminal.updateActivePane(timeframeLabel = timeframe.label) } }
     }
 
     /** Shows a dataset with [formula] as a line under it. Reads the file on another thread. */
@@ -886,14 +902,14 @@ class AutonomousController(
     /** Reads the part of a dataset that a chart needs for a replay at [asOfMs], or its newest part. */
     internal fun readChartDataset(datasetId: String, asOfMs: Long?): ProviderResult<ChartDataset> = readChartPart(datasetId, asOfMs?.let { chartPartEnd(datasetId, it) })
 
-    private fun readChartPart(datasetId: String, untilMs: Long?): ProviderResult<ChartDataset> {
+    private fun readChartPart(datasetId: String, untilMs: Long?, most: Int = ChartDatasets.MAX_BARS): ProviderResult<ChartDataset> {
         val catalog = datasetCatalog ?: return ProviderResult.Failure("NO_CATALOG", "No dataset catalog is available.")
-        return runCatching { ChartDatasets.load(catalog, datasetId, untilMs, ::qxDevelopmentLimit) }
+        return runCatching { ChartDatasets.load(catalog, datasetId, untilMs, most, ::qxDevelopmentLimit) }
             .getOrElse { ProviderResult.Failure("UNREADABLE", "The dataset cannot be read: ${it.message ?: it.javaClass.simpleName}") }
     }
 
-    private fun loadChartDataset(datasetId: String, open: Boolean, untilMs: Long? = null, shown: () -> Unit = {}) {
-        val got = readChartPart(datasetId, untilMs)
+    private fun loadChartDataset(datasetId: String, open: Boolean, untilMs: Long? = null, most: Int = ChartDatasets.MAX_BARS, shown: () -> Unit = {}) {
+        val got = readChartPart(datasetId, untilMs, most)
         publish {
             when (got) {
                 is ProviderResult.Success -> {
@@ -999,7 +1015,7 @@ class AutonomousController(
         }
     }
 
-    internal fun continueMission(id: String, ask: MissionModel, acceptShorter: Boolean = false, datasetId: String = "") {
+    internal fun continueMission(id: String, ask: MissionModel, acceptShorter: Boolean = false, datasetId: String = "", byOwner: Boolean = true) {
         val runner = missionRunner ?: return
         val token = com.fot.core.p23.v4.OptimizationCancellation()
         if (!missionToken.compareAndSet(null, token)) return
@@ -1011,7 +1027,7 @@ class AutonomousController(
             val end = runCatching {
                 if (acceptShorter || datasetId.isNotEmpty()) runner.answer(id, acceptShorter, datasetId)
                 missionStore.load(id)?.let { if (power.rules.inBackground) runCatching { power.finishLater(it.budget.aiProposals > 0) } }
-                power.guard(token) { runner.run(id, token) { now -> publish { mission = now } } }
+                research.run(id, byOwner = byOwner, active = { !token.isCancelled }) { power.guard(token) { runner.run(id, token) { now -> publish { mission = now } } } }
             }
             val waits = end.getOrNull()?.state == MissionState.WAITS
             if (waits) missionWaits.set(id)
@@ -1073,7 +1089,7 @@ class AutonomousController(
     private fun goOnWhenThePhoneIsReady(id: String) {
         while (missionWaits.get() == id) {
             Thread.sleep(power.checkEveryMs)
-            if (missionWaits.get() == id && missionToken.get() == null && power.hold(waiting = true) == null) continueMission(id, missionModel ?: return)
+            if (missionWaits.get() == id && missionToken.get() == null && power.hold(waiting = true) == null) continueMission(id, missionModel ?: return, byOwner = false)
         }
     }
 
@@ -1085,7 +1101,7 @@ class AutonomousController(
         if (missionActive) return true
         if (missionRunner == null) return false
         val id = missionStore.all()?.firstOrNull { it.goesOn }?.id ?: return false
-        continueMission(id, ask)
+        continueMission(id, ask, byOwner = false)
         return true
     }
 
@@ -1206,7 +1222,7 @@ class AutonomousController(
     fun runQxFrozenPlan(id: String, options: com.fot.core.p23.v4.protocol.ProtocolRunOptions): com.fot.core.p23.v4.protocol.ResearchDossier = synchronized(qxProtocolLock) {
         val store = checkNotNull(qxPlanStore) { "Persistent research storage is not available." }
         when (val restored = store.restore(id)) {
-            is com.fot.core.p23.qx.QxPlanResult.Ready -> qxBridge.run(restored.prepared, qxProtocol, options)
+            is com.fot.core.p23.qx.QxPlanResult.Ready -> research.run("plan-$id-${labRuns.incrementAndGet()}", "Test of the frozen rule $id", active = { !options.cancellation.isCancelled }) { qxBridge.run(restored.prepared, qxProtocol, options) }
             is com.fot.core.p23.qx.QxPlanResult.Blocked -> error(restored.reason)
             is com.fot.core.p23.qx.QxPlanResult.Saved -> error("Unexpected plan state.")
         }

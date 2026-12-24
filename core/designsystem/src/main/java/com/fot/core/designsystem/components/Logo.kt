@@ -27,7 +27,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.fot.core.designsystem.fx.fotMetal
 import com.fot.core.designsystem.theme.FotTheme
 import com.fot.core.designsystem.theme.SpaceGrotesk
 
@@ -43,8 +42,7 @@ fun FotLogoMark(
     framed: Boolean = true,
 ) {
     val colors = FotTheme.tokens.colors
-    val fx = FotTheme.tokens.fx
-    val metal: Brush = if (fx.lit) remember(fx) { Brush.verticalGradient(listOf(fx.goldBright, fx.gold, fx.goldDeep)) } else SolidColor(colors.accent)
+    val metal = colors.accent
     val amber = colors.warning
     Canvas(
         modifier = modifier
@@ -100,7 +98,7 @@ fun FotWordmark(
                 fontFamily = SpaceGrotesk,
                 fontWeight = FontWeight.SemiBold,
                 letterSpacing = (2.4).sp,
-            ).fotMetal(),
+            ),
         )
         if (showTagline) {
             Spacer(Modifier.width(8.dp))

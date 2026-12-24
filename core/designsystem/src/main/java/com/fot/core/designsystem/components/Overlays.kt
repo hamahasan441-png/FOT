@@ -45,8 +45,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
 import com.fot.core.designsystem.fx.fotArrive
-import com.fot.core.designsystem.fx.fotEdgeLight
-import com.fot.core.designsystem.fx.fotGlass
+import com.fot.core.designsystem.fx.fotSurface
 import com.fot.core.designsystem.fx.rememberFxOnce
 import com.fot.core.designsystem.theme.FotTheme
 
@@ -82,7 +81,7 @@ fun FotDialog(
     val tokens = FotTheme.tokens
     AlertDialog(
         onDismissRequest = onDismiss,
-        modifier = (if (testTag != null) modifier.testTag(testTag) else modifier).fotArrive().fotGlass(tokens.radius.sheet, raised = true, edge = tokens.fx.gold.copy(alpha = 0.55f)),
+        modifier = (if (testTag != null) modifier.testTag(testTag) else modifier).fotArrive().fotSurface(tokens.radius.sheet, raised = true, edge = tokens.colors.borderStrong),
         shape = RoundedCornerShape(tokens.radius.sheet),
         containerColor = Color.Transparent,
         titleContentColor = tokens.colors.textPrimary,
@@ -198,9 +197,9 @@ fun FotSheet(
         onDismissRequest = onDismiss,
         sheetState = state,
         modifier = if (testTag != null) modifier.testTag(testTag) else modifier,
-        containerColor = tokens.fx.glassTop,
+        containerColor = tokens.colors.surface,
         contentColor = tokens.colors.textPrimary,
-        dragHandle = { BottomSheetDefaults.DragHandle(color = tokens.fx.gold) },
+        dragHandle = { BottomSheetDefaults.DragHandle(color = tokens.colors.accent) },
     ) {
         CompositionLocalProvider(LocalFotOverlayLayer provides FotOverlayLayer.SHEET) {
             Column(Modifier.fillMaxWidth().padding(horizontal = tokens.space.space4).padding(bottom = tokens.space.space6)) {
@@ -309,7 +308,7 @@ fun FotToastHost(queue: FotToastQueue, modifier: Modifier = Modifier) {
         }
     }
     val tint = msg.tone.color()
-    val edge = rememberFxOnce(msg.id, tokens.fx.time.revealMs, atStart = true)
+    val edge = rememberFxOnce(msg.id, tokens.fx.time.screenMs, atStart = true)
     Surface(
         modifier = modifier
             .fillMaxWidth()
@@ -322,8 +321,7 @@ fun FotToastHost(queue: FotToastQueue, modifier: Modifier = Modifier) {
         shape = RoundedCornerShape(tokens.radius.panel),
     ) {
         Row(
-            Modifier.fotGlass(tokens.radius.panel, raised = true, edge = tint.copy(alpha = 0.7f))
-                .fotEdgeLight(edge, { if (edge.value < 1f) 1f - edge.value else 0f }, tokens.radius.panel, first = tint, second = tint)
+            Modifier.fotSurface(tokens.radius.panel, raised = true, edge = tint.copy(alpha = 0.7f))
                 .padding(start = tokens.space.space4),
             verticalAlignment = Alignment.CenterVertically,
         ) {

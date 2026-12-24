@@ -45,7 +45,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
-import com.fot.core.designsystem.fx.fotGlass
+import com.fot.core.designsystem.fx.fotSurface
 import com.fot.core.designsystem.theme.durationMs
 
 /**
@@ -79,12 +79,11 @@ fun FotText(
     )
 }
 
-/** Full-width 1 dp divider. With light it begins as gold and ends in the dark. */
+/** Full-width 1 dp divider. */
 @Composable
 fun FotHairline(modifier: Modifier = Modifier) {
     val t = FotTheme.tokens
-    val line = if (t.fx.lit) Modifier.background(remember(t.fx) { Brush.horizontalGradient(listOf(t.fx.goldDeep.copy(alpha = 0.6f), t.fx.edgeTop.copy(alpha = 0.7f), t.fx.edgeBottom)) }) else Modifier.background(t.colors.borderSubtle)
-    Box(modifier.fillMaxWidth().height(1.dp).then(line))
+    Box(modifier.fillMaxWidth().height(1.dp).background(t.colors.borderSubtle))
 }
 
 /** 1 dp vertical divider, for toolbars. */
@@ -171,7 +170,7 @@ fun FotNotice(
         modifier
             .fillMaxWidth()
             .padding(vertical = tokens.space.space1)
-            .fotGlass(tokens.radius.control, tint = tint.copy(alpha = 0.09f), edge = tint.copy(alpha = 0.45f))
+            .fotSurface(tokens.radius.control, tint = tint.copy(alpha = 0.09f), edge = tint.copy(alpha = 0.45f))
             .tagged(testTag)
             .padding(horizontal = tokens.space.space3, vertical = tokens.space.space2),
     ) {

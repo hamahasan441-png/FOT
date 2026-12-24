@@ -52,7 +52,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.fot.core.designsystem.components.FotBadge
 import com.fot.core.designsystem.components.FotTone
-import com.fot.core.designsystem.fx.fotGlass
+import com.fot.core.designsystem.fx.fotSurface
 import com.fot.core.p23.quant.InstitutionalWorkspace
 import com.fot.core.p23.quant.QuantDataQuality
 import com.fot.core.p23.quant.QuantMarketType
@@ -141,7 +141,7 @@ internal fun ChartStage(
                 val style = controller.overlays.firstOrNull { it.layerId == id } ?: return@forEach
                 Box(
                     Modifier.minimumInteractiveComponentSize()
-                        .fotGlass(T.radius.control, raised = style.enabled, edge = if (style.enabled) T.fx.gold.copy(alpha = 0.8f) else null)
+                        .fotSurface(T.radius.control, raised = style.enabled, edge = if (style.enabled) T.colors.borderStrong else null)
                         .clip(RoundedCornerShape(T.radius.control))
                         .toggleable(style.enabled, role = Role.Switch) { controller.toggleOverlay(id) }
                         .testTag("quick_layer_$id"),
@@ -171,7 +171,7 @@ private fun shortLayerLabel(id: String): String = when (id) {
 private fun FootprintLadderOverlay(step: ReplayStepReport, modifier: Modifier = Modifier) {
     val fp = step.footprint ?: return
     val bar = fp.bars.lastOrNull() ?: return
-    Column(modifier.fotGlass(InstitutionalRadiiControl).padding(6.dp)) {
+    Column(modifier.fotSurface(InstitutionalRadiiControl).padding(6.dp)) {
         FotText(if (bar.approximation) "VOLUME LADDER · OHLCV APPROX" else "FOOTPRINT · BID × ASK", color = T.colors.accent, style = T.type.numericDense)
         Spacer(Modifier.height(3.dp))
         bar.levels.takeLast(7).reversed().forEach { lvl ->
