@@ -142,6 +142,16 @@ public final class JForexMarket implements Market {
         return new Listing(symbol, i.getName(), i.getType().name(), i.getPrimaryJFCurrency().getCurrencyCode(), i.getSecondaryJFCurrency().getCurrencyCode(), i.getTickScale());
     }
 
+    @Override public List<Listing> all() throws Refused {
+        if (state() != State.CONNECTED) throw Refused.offline();
+        List<Listing> out = new ArrayList<>();
+        for (Instrument i : client.getAvailableInstruments()) {
+            out.add(new Listing(i.toString().replace("/", ""), i.getName(), i.getType().name(), i.getPrimaryJFCurrency().getCurrencyCode(), i.getSecondaryJFCurrency().getCurrencyCode(), i.getTickScale()));
+        }
+        out.sort(java.util.Comparator.comparing(Listing::symbol));
+        return out;
+    }
+
     /** Symbols have no slash here: EURUSD, XAUUSD, USATECH.IDXUSD. */
     private Instrument instrument(String symbol) throws Refused {
         for (Instrument i : client.getAvailableInstruments()) if (i.toString().replace("/", "").equals(symbol)) return i;

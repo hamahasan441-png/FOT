@@ -109,6 +109,15 @@ def check_urls() -> None:
                     and url in {"https://demo-login.dukascopy.com/web-platform/",
                                 "https://live-login.dukascopy.com/web-platform/"}):
                 continue
+            # Owner-requested: the official JForex SDK, which the owner downloads into the app, and its login files.
+            if (path.relative_to(ROOT).as_posix() ==
+                    "core/p23/src/main/kotlin/com/fot/core/p23/marketdata/live/jforex/JForexSdk.kt"
+                    and url in {"https://www.dukascopy.com/client/jforexlib/publicrepo/", "https://repo1.maven.org/maven2/"}):
+                continue
+            if (path.relative_to(ROOT).as_posix() ==
+                    "core/p23/src/main/kotlin/com/fot/core/p23/marketdata/live/jforex/JForexEngine.kt"
+                    and url in {"https://platform.dukascopy.com/demo/jforex.jnlp", "https://platform.dukascopy.com/live/jforex.jnlp"}):
+                continue
             if url.startswith("http://"):
                 problems.append(f"{path.relative_to(ROOT).as_posix()} cleartext {url}")
                 continue

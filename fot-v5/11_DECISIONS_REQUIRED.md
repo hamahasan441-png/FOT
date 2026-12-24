@@ -128,6 +128,17 @@ The 20 D13 decisions from Phase 1 (`fot-p1/registers/decision_register.json`) re
 - **Guard:** `tools/phase2/scan_phase2.py` and the network security config allow cleartext for `127.0.0.1` only, in one file and with one port. The two login pages of the bank are allowed in one file.
 - **Rejected:** collecting the token of the bot check of `jetta.dukascopy.com` in a hidden browser view and sending it with own requests. It goes around a block of the bank, and the terms of the bank forbid automated tools on its pages.
 - **Not tested:** the login, live prices and the whole way on a phone. The build environment has no account.
+- **Later on the same day:** the owner started the bridge in Termux, and the login server of the bank accepted the demo account.
+
+### V5-DEC-14 — The JForex SDK inside the app
+
+- **Status:** **DECIDED** — 2026-12-24, by the owner, who wants live and past Dukascopy prices inside FOT without Termux.
+- **Effect:** Settings > Market data > Dukascopy > Inside FOT downloads the official SDK from the public repository of the bank and from Maven Central (`core/p23/src/main/resources/jforex/sdk.lock`, the same SHA-256 as the bridge). D8 of Google, which FOT now carries, turns it into Android code once on the phone. FOT loads it in a class loader of its own and drives it by reflection, so FOT is built without any part of it. The owner logs in with a demo account; login and password stay in memory and are never stored. After the login FOT lists every instrument of the account.
+- **Same edge as the bridge:** the in-app answers go through `JForexBridgeSource`, so the checks of every answer, the feed and the screens are the same. There is no function for orders.
+- **Limits:** Android 8 or later. A live account needs a PIN picture, which the SDK makes with desktop Java that Android lacks, so live accounts use the Termux bridge. The chart window of the SDK is refused on purpose. The app is larger by the size of D8.
+- **Guard:** `tools/phase2/scan_phase2.py` allows the two download sources in `JForexSdk.kt` and the two login files in `JForexEngine.kt`.
+- **Rejected again:** the hidden token of the bot check of the bank, as in V5-DEC-13.
+- **Not tested:** the SDK on Android itself. The build environment has no phone and no account. On a Java without the desktop parts the reflection reaches the login.
 
 ## 2. Phase 1 D13 decisions touched by V5 (all remain UNDECIDED)
 

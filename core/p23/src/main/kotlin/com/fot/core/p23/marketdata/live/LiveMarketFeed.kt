@@ -287,10 +287,12 @@ data class LiveFeedSettings(
     val bridge: Boolean = false,
     /** What the bridge shows at its start. It opens prices on this phone only and is no login of the bank. */
     val pairingCode: String? = null,
+    /** The prices come from the SDK inside FOT instead of the Termux bridge. */
+    val inApp: Boolean = false,
 ) {
     /** The switch of the exchange. */
     val active: Boolean get() = termsAccepted && enabled
-    val bridgeActive: Boolean get() = bridge && pairingCode != null
+    val bridgeActive: Boolean get() = bridge && (inApp || pairingCode != null)
     val anyActive: Boolean get() = active || bridgeActive
 
     fun activeFor(instrument: Instrument): Boolean = if (LiveSources.isJForex(instrument)) bridgeActive else active

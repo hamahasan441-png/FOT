@@ -42,6 +42,9 @@ public interface Market {
 
     Listing find(String symbol) throws Refused;
 
+    /** Every instrument the account can see, sorted by symbol. */
+    List<Listing> all() throws Refused;
+
     /** At most [limit] bars of [minutes]: the first ones from [since] on, or the last ones. Nothing after [until] when it is given. */
     Bars bars(String symbol, int minutes, int limit, Long since, Long until) throws Refused;
 }

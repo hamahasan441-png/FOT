@@ -181,6 +181,7 @@ class AutonomousController(
     /** Transport of the live feed; created only when the owner uses live data. */
     liveTransport: () -> com.fot.core.p23.marketdata.fetch.DownloadTransport = { com.fot.core.p23.marketdata.fetch.OkHttpDownloadTransport() },
     bridgeTransport: () -> com.fot.core.p23.marketdata.fetch.DownloadTransport = { com.fot.core.p23.marketdata.live.LoopbackTransport() },
+    jforexHooks: JForexInApp.Hooks = JForexInApp.Hooks(),
 ) {
     private val dir: File = File(filesDir, "p2.2").apply { if (persist) mkdirs() }
 
@@ -237,7 +238,7 @@ class AutonomousController(
         private set
 
     /** Live candles for the chart and the research roles. Off until the owner switches it on. */
-    val live: LiveFeedController = LiveFeedController(terminal, liveTransport, ::publish, ::followPaper, bridgeTransport)
+    val live: LiveFeedController = LiveFeedController(terminal, liveTransport, ::publish, ::followPaper, bridgeTransport, if (persist) File(dir, "jforex") else null, liveTransport, jforexHooks)
 
     /** Positions of large traders. Off until the owner switches it on. */
     val positions: PositionsController = PositionsController(if (persist) File(dir, com.fot.core.p23.marketdata.positions.CftcPositions.FILE_NAME) else null, liveTransport, ::publish)

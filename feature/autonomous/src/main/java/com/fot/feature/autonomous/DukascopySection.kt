@@ -3,6 +3,9 @@ package com.fot.feature.autonomous
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -12,12 +15,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import com.fot.core.designsystem.components.FotBulletList
+import com.fot.core.designsystem.components.FotButtonVariant
 import com.fot.core.designsystem.components.FotInlineLoading
 import com.fot.core.designsystem.components.FotKeyValueRow
 import com.fot.core.designsystem.components.FotNoticeStrip
 import com.fot.core.designsystem.components.FotPanelSection
 import com.fot.core.designsystem.components.FotPanelStyle
+import com.fot.core.designsystem.components.FotText
 import com.fot.core.designsystem.components.FotTextField
 import com.fot.core.designsystem.components.FotTone
 import com.fot.core.designsystem.theme.FotTheme
@@ -26,59 +33,29 @@ import com.fot.core.p23.marketdata.live.JForexBridgeSource
 import com.fot.core.p23.marketdata.live.LiveSources
 
 private val COMMON = listOf("EURUSD", "GBPUSD", "USDJPY", "XAUUSD", "XAGUSD")
+private const val SHOWN = 40
 
-/** The two ways to Dukascopy: live prices for the charts through the JForex bridge, and the web platform of the bank. */
+/** Dukascopy: live and past prices for the charts, through the SDK inside FOT or the Termux bridge, and the web platform of the bank. */
 @Composable
 internal fun DukascopySection(controller: AutonomousController) {
     val live = controller.live
     val settings = live.settings
     val gap = Arrangement.spacedBy(FotTheme.tokens.space.space3)
-    var code by remember { mutableStateOf("") }
-    var symbol by remember { mutableStateOf("") }
+    var termux by remember { mutableStateOf(settings.bridge && !settings.inApp) }
     val context = LocalContext.current
 
     FotPanelSection(
         style = FotPanelStyle.CARD, title = "Dukascopy live prices",
-        subtitle = "The JForex bridge runs in Termux on this phone. It logs in to your demo or live account with the official software of the bank and gives FOT prices only. FOT never sees your login, and the bridge cannot send orders.",
+        subtitle = "Live and past candles of the bank with your account, through the official JForex software. It only reads prices and cannot send orders.",
     ) {
         Column(Modifier.fillMaxWidth().testTag("bridge"), verticalArrangement = gap) {
-            if (!settings.bridgeActive) {
-                FotBulletList(listOf(
-                    "Install Termux and start the bridge there. The steps are in services/jforex_bridge/README.md of the FOT repository.",
-                    "Log in there with your demo or live account.",
-                    "Copy the pairing code that the bridge shows, and connect here.",
-                ))
-                FotTextField(value = code, onValueChange = { code = it.take(64) }, label = if (settings.pairingCode == null) "Pairing code" else "New pairing code, or empty for the known one", testTag = "bridge_code")
-                QuantActionButton("Connect", "bridge_connect", { it() }) { live.connectBridge(code); code = "" }
-            } else {
-                LaunchedEffect(live) { if (live.bridgeStatus == null) live.checkBridge() }
-                when (val s = live.bridgeStatus) {
-                    is ProviderResult.Success -> FotKeyValueRow("Bridge", (if (s.value.connected) "Connected, " else "Waiting for the bank, ") + (if (s.value.demo) "demo account" else "live account"), modifier = Modifier.testTag("bridge_status"))
-                    is ProviderResult.Failure -> FotNoticeStrip(text = s.message, tone = FotTone.WARNING, modifier = Modifier.testTag("bridge_status"))
-                    null -> if (live.checking) FotInlineLoading(label = "Asking the bridge")
-                }
-                QuantActionRow {
-                    QuantActionButton("Check again", "bridge_check", { it() }) { live.checkBridge() }
-                    QuantActionButton("Switch off", "bridge_off", { it() }) { live.disconnectBridge(forget = false) }
-                    QuantActionButton("Forget the code", "bridge_forget", { it() }) { live.disconnectBridge(forget = true) }
-                }
-                FotTextField(value = symbol, onValueChange = { symbol = it.uppercase().take(24) }, label = "Symbol, for example EURUSD", testTag = "bridge_symbol")
-                QuantActionRow {
-                    QuantActionButton("Add symbol", "bridge_add", { it() }) { live.add(symbol, fromBridge = true) }
-                    COMMON.filter { name -> settings.instruments.none { it.id.value == JForexBridgeSource.PREFIX + name } }
-                        .forEach { name -> QuantActionButton("Add $name", "bridge_add_$name", { it() }) { live.add(name, fromBridge = true) } }
-                }
+            QuantActionRow {
+                QuantActionButton("Inside FOT", "bank_mode_app", { it() }, if (!termux) FotButtonVariant.PRIMARY else FotButtonVariant.SECONDARY) { termux = false }
+                QuantActionButton("Termux bridge", "bank_mode_termux", { it() }, if (termux) FotButtonVariant.PRIMARY else FotButtonVariant.SECONDARY) { termux = true }
             }
+            if (termux) TermuxSetup(live) else InAppSetup(live)
+            if (settings.bridgeActive && settings.inApp != termux) Connected(controller)
             live.message?.let { FotNoticeStrip(text = it, tone = FotTone.INFO, modifier = Modifier.testTag("bridge_message")) }
-            settings.instruments.filter(LiveSources::isJForex).forEach { instrument ->
-                val name = instrument.symbol.removePrefix(JForexBridgeSource.PREFIX)
-                FotKeyValueRow(instrument.displayName, "price step ${plain(instrument.tickSize)}")
-                QuantActionRow {
-                    QuantActionButton("Show $name on the chart", "bridge_open_$name", { it() }) { live.openOnChart(instrument.symbol) }
-                    QuantActionButton("Remove", "bridge_remove_$name", { it() }) { live.remove(instrument.symbol) }
-                }
-            }
-            LivePanes(controller, bridge = true)
         }
     }
 
@@ -90,4 +67,117 @@ internal fun DukascopySection(controller: AutonomousController) {
             BankPage.entries.forEach { page -> QuantActionButton(page.label, "bank_page_${page.name.lowercase()}", { it() }) { context.startActivity(DukascopyWebActivity.intent(context, page)) } }
         }
     }
+}
+
+@Composable
+private fun InAppSetup(live: LiveFeedController) {
+    val app = live.inApp
+    if (!app.available) {
+        FotNoticeStrip(text = "The SDK inside FOT needs Android 8 or later. The Termux bridge works on this phone.", tone = FotTone.WARNING)
+        return
+    }
+    when (val phase = app.phase) {
+        is JForexInApp.Phase.Working -> FotInlineLoading(label = phase.text)
+        is JForexInApp.Phase.Failed -> FotNoticeStrip(text = phase.text, tone = FotTone.WARNING, modifier = Modifier.testTag("bank_failed"))
+        else -> {}
+    }
+    val phase = app.phase
+    val installed = app.installed
+    if (phase is JForexInApp.Phase.Working) return
+    if (phase is JForexInApp.Phase.LoggedIn) {
+        QuantActionButton("Log out", "bank_logout", { it() }) { live.logoutInApp() }
+        return
+    }
+    if (!installed) {
+        FotBulletList(listOf(
+            "FOT downloads the official JForex SDK from Dukascopy, about 35 MB, and checks every file.",
+            "The first login turns it into Android code. That takes some minutes, once.",
+            "Then log in with your demo account. Login and password stay in memory while FOT runs and are never stored.",
+        ))
+        QuantActionButton("Download the SDK", "bank_download", { it() }, FotButtonVariant.PRIMARY) { app.download() }
+        return
+    }
+    var user by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    FotTextField(value = user, onValueChange = { user = it.take(64) }, label = "Login of the demo account", testTag = "bank_user")
+    OutlinedTextField(
+        value = password, onValueChange = { if (it.length <= 128) password = it }, modifier = Modifier.fillMaxWidth().testTag("bank_password"),
+        singleLine = true, label = { Text("Password") }, visualTransformation = PasswordVisualTransformation(),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
+    )
+    QuantActionButton("Log in to the demo account", "bank_login", { it() }, FotButtonVariant.PRIMARY) {
+        live.loginInApp(user.trim(), password)
+        password = ""
+    }
+    FotText("A live account asks for a PIN with a picture that Android cannot show here. Use the Termux bridge for a live account.",
+        style = FotTheme.tokens.type.caption, color = FotTheme.tokens.colors.textMuted)
+}
+
+@Composable
+private fun TermuxSetup(live: LiveFeedController) {
+    val settings = live.settings
+    var code by remember { mutableStateOf("") }
+    if (settings.bridgeActive && !settings.inApp) return
+    FotBulletList(listOf(
+        "Install Termux and start the bridge there. The steps are in services/jforex_bridge/README.md of the FOT repository.",
+        "Log in there with your demo or live account.",
+        "Copy the pairing code that the bridge shows, and connect here.",
+    ))
+    FotTextField(value = code, onValueChange = { code = it.take(64) }, label = if (settings.pairingCode == null) "Pairing code" else "New pairing code, or empty for the known one", testTag = "bridge_code")
+    QuantActionButton("Connect", "bridge_connect", { it() }) { live.connectBridge(code); code = "" }
+}
+
+/** Status, every instrument of the bank, and the instruments of the owner. */
+@Composable
+private fun Connected(controller: AutonomousController) {
+    val live = controller.live
+    val settings = live.settings
+    var symbol by remember { mutableStateOf("") }
+    var filter by remember { mutableStateOf("") }
+    LaunchedEffect(live, settings.inApp) {
+        if (live.bridgeStatus == null) live.checkBridge()
+        if (live.bankInstruments.isEmpty()) live.loadBankInstruments()
+    }
+    when (val s = live.bridgeStatus) {
+        is ProviderResult.Success -> FotKeyValueRow("Dukascopy", (if (s.value.connected) "Connected, " else "Waiting for the bank, ") + (if (s.value.demo) "demo account" else "live account"), modifier = Modifier.testTag("bridge_status"))
+        is ProviderResult.Failure -> FotNoticeStrip(text = s.message, tone = FotTone.WARNING, modifier = Modifier.testTag("bridge_status"))
+        null -> if (live.checking) FotInlineLoading(label = "Asking Dukascopy")
+    }
+    QuantActionRow {
+        QuantActionButton("Check again", "bridge_check", { it() }) { live.checkBridge(); live.loadBankInstruments() }
+        if (!settings.inApp) {
+            QuantActionButton("Switch off", "bridge_off", { it() }) { live.disconnectBridge(forget = false) }
+            QuantActionButton("Forget the code", "bridge_forget", { it() }) { live.disconnectBridge(forget = true) }
+        }
+    }
+    val mine = settings.instruments.filter(LiveSources::isJForex).map { it.symbol.removePrefix(JForexBridgeSource.PREFIX) }.toSet()
+    val all = live.bankInstruments
+    if (all.isEmpty()) {
+        FotTextField(value = symbol, onValueChange = { symbol = it.uppercase().take(24) }, label = "Symbol, for example EURUSD", testTag = "bridge_symbol")
+        QuantActionRow {
+            QuantActionButton("Add symbol", "bridge_add", { it() }) { live.add(symbol, fromBridge = true) }
+            COMMON.filter { it !in mine }.forEach { name -> QuantActionButton("Add $name", "bridge_add_$name", { it() }) { live.add(name, fromBridge = true) } }
+        }
+    } else {
+        FotText("All instruments of the bank: ${all.size}. Add the ones you want; FOT follows at most 20 at a time.", style = FotTheme.tokens.type.caption, color = FotTheme.tokens.colors.textSecondary)
+        FotTextField(value = filter, onValueChange = { filter = it.take(24) }, label = "Search, for example USD, gold or index", testTag = "bank_filter")
+        val wanted = filter.trim()
+        val found = all.filter { it.symbol !in mine && (wanted.isEmpty() || it.symbol.contains(wanted, true) || it.name.contains(wanted, true) || it.type.contains(wanted, true)) }
+        found.groupBy { it.type }.toSortedMap().forEach { (type, group) ->
+            FotText("$type (${group.size})", style = FotTheme.tokens.type.caption, color = FotTheme.tokens.colors.textMuted)
+            QuantActionRow {
+                group.take(SHOWN).forEach { item -> QuantActionButton("Add ${item.symbol}", "bridge_add_${item.symbol}", { it() }) { live.add(item.symbol, fromBridge = true) } }
+            }
+            if (group.size > SHOWN) FotText("${group.size - SHOWN} more. Search to find them.", style = FotTheme.tokens.type.caption, color = FotTheme.tokens.colors.textMuted)
+        }
+    }
+    settings.instruments.filter(LiveSources::isJForex).forEach { instrument ->
+        val name = instrument.symbol.removePrefix(JForexBridgeSource.PREFIX)
+        FotKeyValueRow(instrument.displayName, "price step ${plain(instrument.tickSize)}")
+        QuantActionRow {
+            QuantActionButton("Show $name on the chart", "bridge_open_$name", { it() }) { live.openOnChart(instrument.symbol) }
+            QuantActionButton("Remove", "bridge_remove_$name", { it() }) { live.remove(instrument.symbol) }
+        }
+    }
+    LivePanes(controller, bridge = true)
 }

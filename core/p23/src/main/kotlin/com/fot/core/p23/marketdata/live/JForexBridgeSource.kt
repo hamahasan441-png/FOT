@@ -34,6 +34,9 @@ import java.math.BigDecimal
 import java.net.Proxy
 import java.util.concurrent.TimeUnit
 
+/** One instrument of the bank. */
+data class BridgeListing(val symbol: String, val name: String, val type: String)
+
 /** What the bridge says about its login. */
 data class BridgeStatus(val state: String, val demo: Boolean) {
     val connected: Boolean get() = state == "CONNECTED"
@@ -69,6 +72,12 @@ class JForexBridgeSource(
 
     /** Whether the bridge runs, takes the code and is logged in. */
     fun status(): ProviderResult<BridgeStatus> = get("status") { BridgeStatus(it.text("state"), it.text("account") == "DEMO") }
+
+    /** Every instrument the account can see, sorted by symbol. */
+    fun instruments(): ProviderResult<List<BridgeListing>> = get("instruments") { root ->
+        root.getValue("instruments").jsonArray.map { it.jsonObject }.map { BridgeListing(it.text("symbol"), it.text("name"), it.text("type")) }
+            .filter { SYMBOL.matches(it.symbol) }
+    }
 
     override fun syncClock(): ProviderResult<Long> {
         val before = localNowMs()
@@ -186,6 +195,9 @@ class JForexBridgeSource(
 
         val SYMBOL = Regex("[A-Z0-9.]{3,24}")
         val CODE = Regex("[a-z2-7]{32}")
+
+        /** The SDK inside the app needs no pairing. The source still sends a code, and the in-app answers ignore it. */
+        const val IN_APP_CODE = "inappinappinappinappinappinappin"
 
         /** The commission of the bank for a small account, as assumed here, in percent of the traded value of each fill. */
         const val ASSUMED_FEE_PCT = 0.0035
