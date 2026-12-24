@@ -1,11 +1,11 @@
 {
  "schema": 1,
- "updated_on": "2026-12-23",
+ "updated_on": "2026-12-24",
  "note": "Only findings that were checked in the code. Older repairs are in fot-qx/integration/PHASE03_POINT_IN_TIME_REPAIRS.md and PHASE13_VERIFICATION.md.",
  "counts": {
-  "FIXED": 39,
+  "FIXED": 41,
   "KEPT": 2,
-  "OPEN": 1,
+  "OPEN": 2,
   "BLOCKED": 1
  },
  "defects": [
@@ -800,6 +800,58 @@
     "core/p23/src/main/kotlin/com/fot/core/p23/zoo/Catalogs.kt"
    ],
    "remaining": ""
+  },
+  {
+   "id": "DEF-044",
+   "severity": "MEDIUM",
+   "area": "Brokers",
+   "title": "JForex looked like something that only needs a setting",
+   "effect": "The old gate named environment variables and an SDK on the class path as the missing setup. A phone app has neither, so its advice could never lead to a connection.",
+   "status": "FIXED",
+   "repair": "The gate is gone. Every function of a broker has a state and a reason, and connect() answers with the reason.",
+   "tests": [
+    "JForexAdapterTest",
+    "AiVisualSettingsTest"
+   ],
+   "commit": "40cd7f1",
+   "files": [
+    "core/p23/src/main/kotlin/com/fot/core/p23/marketdata/JForexAdapter.kt",
+    "core/p23/src/main/kotlin/com/fot/core/p23/marketdata/BrokerAdapter.kt"
+   ],
+   "remaining": ""
+  },
+  {
+   "id": "DEF-045",
+   "severity": "MEDIUM",
+   "area": "Evolution",
+   "title": "A smaller loss read like a success",
+   "effect": "A strategy that lost 38 instead of 55 percent, because it traded less, was reported as helped by its changes. Found on real prices before any release.",
+   "status": "FIXED",
+   "repair": "The report names the number of trades of both and says that losing less by trading less is no edge. It also says when the choice was not better than the lot.",
+   "tests": [
+    "EvolvingWalkForwardTest"
+   ],
+   "commit": "4dc4379",
+   "files": [
+    "core/autonomous/src/main/kotlin/com/fot/core/autonomous/research/EvolvingWalkForward.kt",
+    "core/p23/src/main/kotlin/com/fot/core/p23/qx/EvolutionMemory.kt"
+   ],
+   "remaining": ""
+  },
+  {
+   "id": "DEF-046",
+   "severity": "MEDIUM",
+   "area": "Performance",
+   "title": "The speed measurements for a device look for pages of an earlier app",
+   "effect": "The journeys of the module benchmark tap on \"Quant OS\" and \"Dashboard tab\". Neither exists since #46, so the macrobenchmark and the baseline profile cannot run through the app.",
+   "status": "OPEN",
+   "repair": "",
+   "tests": [],
+   "commit": "",
+   "files": [
+    "benchmark/src/main/java/com/fot/benchmark/FotJourneys.kt"
+   ],
+   "remaining": "Write the journeys for the three screens and run them on a device or an emulator."
   }
  ]
 }

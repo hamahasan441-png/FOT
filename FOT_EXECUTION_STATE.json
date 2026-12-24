@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "updated_on": "2026-12-23",
+ "updated_on": "2026-12-24",
  "branch": "ccr-21327d9d-lsgusq",
  "base_commit": "d1005d60",
  "pull_request": "https://github.com/hamahasan441-png/FOT/pull/48",
@@ -608,6 +608,100 @@
    "limitations": "No signature, no real phone.",
    "remaining_risks": "",
    "next_action": "The owner chooses a signing key and tries the app on a phone."
+  },
+  {
+   "id": "MASTER-1",
+   "phase": "MASTER DIRECTIVE",
+   "title": "Research that is seen on the chart while it runs",
+   "status": "DONE",
+   "depends_on": [],
+   "commits": [
+    "886d724",
+    "d5ebacc",
+    "7d552c0"
+   ],
+   "files": [
+    "core/autonomous/src/main/kotlin/com/fot/core/autonomous/live/ResearchProbe.kt",
+    "core/autonomous/src/main/kotlin/com/fot/core/autonomous/live/LiveScene.kt"
+   ],
+   "upstream": [],
+   "tests": [
+    "LiveResearchTest",
+    "LiveResearchUiTest",
+    "AiVisualSettingsTest"
+   ],
+   "result": "Real events of the engines move the chart and its cursors. Watching changes no result.",
+   "limitations": "Not judged on a phone.",
+   "remaining_risks": "",
+   "next_action": ""
+  },
+  {
+   "id": "MASTER-2",
+   "phase": "MASTER DIRECTIVE",
+   "title": "Three screens and Master AI over each of them",
+   "status": "DONE",
+   "depends_on": [],
+   "commits": [
+    "b3481e9",
+    "7d552c0"
+   ],
+   "files": [
+    "feature/autonomous/src/main/java/com/fot/feature/autonomous/SettingsCategories.kt"
+   ],
+   "upstream": [],
+   "tests": [
+    "N01DestinationRegistryTest",
+    "N02AppShellTest"
+   ],
+   "result": "Chart, Research and Settings. Earlier addresses and layouts still work.",
+   "limitations": "Not judged on a phone.",
+   "remaining_risks": "",
+   "next_action": ""
+  },
+  {
+   "id": "MASTER-3",
+   "phase": "MASTER DIRECTIVE",
+   "title": "A walk-forward in which the strategy changes",
+   "status": "DONE",
+   "depends_on": [],
+   "commits": [
+    "2277a66",
+    "4dc4379"
+   ],
+   "files": [
+    "core/autonomous/src/main/kotlin/com/fot/core/autonomous/research/EvolvingWalkForward.kt"
+   ],
+   "upstream": [],
+   "tests": [
+    "EvolvingWalkForwardTest"
+   ],
+   "result": "Works, and was measured on ten real series. See fot-qx/integration/PHASE09_EVOLVING_WALK_FORWARD.md.",
+   "limitations": "It brought no edge there.",
+   "remaining_risks": "",
+   "next_action": ""
+  },
+  {
+   "id": "MASTER-4",
+   "phase": "MASTER DIRECTIVE",
+   "title": "JForex and binary options on Android",
+   "status": "BLOCKED",
+   "depends_on": [],
+   "commits": [
+    "40cd7f1"
+   ],
+   "files": [
+    "core/p23/src/main/kotlin/com/fot/core/p23/marketdata/BrokerAdapter.kt",
+    "core/autonomous/src/main/kotlin/com/fot/core/autonomous/research/BinaryContractStudy.kt"
+   ],
+   "upstream": [],
+   "tests": [
+    "JForexAdapterTest",
+    "BinaryContractStudyTest"
+   ],
+   "result": "Examined and measured. JForex is blocked, binary options are not supported. The edge between app and broker is ready, and contracts can be studied on own data. See fot-qx/integration/PHASE08_BROKER_COMPATIBILITY.md.",
+   "limitations": "No connection exists.",
+   "remaining_risks": "",
+   "next_action": "The owner asks Dukascopy for a written permission, or gets a FIX contract."
   }
  ]
 }
