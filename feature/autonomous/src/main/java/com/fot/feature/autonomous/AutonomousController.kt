@@ -125,29 +125,29 @@ import com.fot.core.p23.marketdata.catalog.DatasetManifest
 import com.fot.core.p23.risk.InstrumentSpec
 import com.fot.core.p23.risk.MarketContract
 import com.fot.core.p23.risk.SimulationRiskContextModel
-import com.fot.core.model.shell.FotNavGroup
+import com.fot.core.model.DestinationGroup
 import com.fot.core.p23.agent.loop.AgentMarket
 import java.io.File
 import java.util.Locale
 
 /**
- * The sections of the Master AI, Research and Memory screens. The chart is a screen of its own and the
- * settings are a panel, so neither is a section. Each section resolves to its catalog entry through [destination].
+ * The sections of the Research screen, by area. The chart and the settings are no sections, and the conversation
+ * with Master AI is a sheet over every screen. Each section resolves to its catalog entry through [destination].
  */
-enum class QuantDestination(val label: String, val tag: String, val hub: FotNavGroup) {
-    AI_INTELLIGENCE("Command Center", "ai_intelligence", FotNavGroup.MASTER_AI),
-    SPECIALISTS("Specialists", "specialists", FotNavGroup.MASTER_AI),
-    RISK("Risk", "risk", FotNavGroup.MASTER_AI),
-    DISCOVERY("Discovery", "discovery", FotNavGroup.RESEARCH),
-    BACKTEST_LAB("Backtest Lab", "backtest_lab", FotNavGroup.RESEARCH),
-    STRATEGY_LAB("Strategy Lab", "strategy_lab", FotNavGroup.RESEARCH),
-    TEMPLATE_STUDIO("Template Studio", "template_studio", FotNavGroup.RESEARCH),
-    PAPER_TRADING("Paper Trading", "paper_trading", FotNavGroup.RESEARCH),
-    RESEARCH_DATA("Data", "research_data", FotNavGroup.RESEARCH),
-    KNOWLEDGE("Knowledge", "knowledge", FotNavGroup.MEMORY),
-    SAVED_RESEARCH("Saved Research", "saved_research", FotNavGroup.MEMORY),
-    HISTORY_REPORTS("History", "history_reports", FotNavGroup.MEMORY),
-    LEARNING_CENTER("Learning", "learning_center", FotNavGroup.MEMORY),
+enum class QuantDestination(val label: String, val tag: String, val hub: DestinationGroup, /** What it holds, in the list of sections. */ val about: String) {
+    DISCOVERY("Discovery", "discovery", DestinationGroup.RESEARCH, "Research missions, pattern studies, scans and frozen plans"),
+    BACKTEST_LAB("Backtest Lab", "backtest_lab", DestinationGroup.RESEARCH, "Backtest, comparison and walk-forward"),
+    STRATEGY_LAB("Strategy Lab", "strategy_lab", DestinationGroup.RESEARCH, "Versions of rules, promotion gates and your approval"),
+    TEMPLATE_STUDIO("Template Studio", "template_studio", DestinationGroup.RESEARCH, "Templates for charts and research"),
+    PAPER_TRADING("Paper Trading", "paper_trading", DestinationGroup.RESEARCH, "Simulated orders and positions"),
+    RESEARCH_DATA("Data", "research_data", DestinationGroup.RESEARCH, "Imports, archive downloads, live candles and data quality"),
+    AI_INTELLIGENCE("Command Center", "ai_intelligence", DestinationGroup.MASTER_AI, "The market observer, the AI cycle and the evidence of both"),
+    SPECIALISTS("Specialists", "specialists", DestinationGroup.MASTER_AI, "Reports and trace of each specialist"),
+    RISK("Risk", "risk", DestinationGroup.MASTER_AI, "The last verdicts of the Risk Engine and what it did not know"),
+    KNOWLEDGE("Knowledge", "knowledge", DestinationGroup.MEMORY, "Knowledge packs, own findings and what did not work"),
+    SAVED_RESEARCH("Saved Research", "saved_research", DestinationGroup.MEMORY, "Run cards, dossiers and findings"),
+    HISTORY_REPORTS("History", "history_reports", DestinationGroup.MEMORY, "Experiments and reports"),
+    LEARNING_CENTER("Learning", "learning_center", DestinationGroup.MEMORY, "What each strategy version learned"),
     ;
 
     val destination: com.fot.core.model.FotDestination?
@@ -423,10 +423,9 @@ class AutonomousController(
     var destination: QuantDestination by mutableStateOf(QuantDestination.AI_INTELLIGENCE)
         private set
 
-    /** The section that was open last on each screen, so that a screen opens where it was left. */
-    private val lastSections = mutableMapOf<FotNavGroup, QuantDestination>()
-
-    fun lastSection(hub: FotNavGroup): QuantDestination = lastSections[hub] ?: QuantDestination.entries.first { it.hub == hub }
+    /** The section that was open last, so that Research opens where it was left. */
+    var lastSection: QuantDestination = QuantDestination.DISCOVERY
+        private set
     var selectedTemplateId: String by mutableStateOf(terminal.state.templateId)
         private set
     var latestBacktest: BacktestLabReport? by mutableStateOf(null)
@@ -573,7 +572,7 @@ class AutonomousController(
     fun selectDestination(next: QuantDestination) {
         publish {
             destination = next
-            lastSections[next.hub] = next
+            lastSection = next
             if (next == QuantDestination.TEMPLATE_STUDIO) selectedTemplateId = terminal.state.templateId
             revision++
         }

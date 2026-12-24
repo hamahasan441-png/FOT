@@ -392,7 +392,23 @@ class TerminalController(
      * can open the watchlist. In memory only, like before.
      */
     var compactPanel: String by mutableStateOf("AI_INTELLIGENCE")
-    var compactPanelOpen: Boolean by mutableStateOf(true)
+    var compactPanelOpen: Boolean by mutableStateOf(false)
+
+    /** The panel below the chart in Focus mode, or null. */
+    var focusPanel: String? by mutableStateOf(null)
+
+    /** The part of the toolbox that is open, or null. */
+    var toolbox: ChartToolboxTab? by mutableStateOf(null)
+    private var lastTools = ChartToolboxTab.VIEW
+
+    /** Opens [tab], or closes the toolbox when it is open there. Without a [tab] it opens where it was closed. */
+    fun openToolbox(tab: ChartToolboxTab?) {
+        toolbox = if (toolbox != null && (tab == null || tab == toolbox)) null else tab ?: lastTools
+        toolbox?.let { if (it != ChartToolboxTab.MARKET) lastTools = it }
+    }
+
+    /** The chart fills the screen: the shell hides its bars and only one line stays above the chart. */
+    var immersive: Boolean by mutableStateOf(false)
 
     /** V5 N03: Market Watch is the terminal watchlist panel: workspace mode with the watchlist open. */
     fun openWatchlist() {

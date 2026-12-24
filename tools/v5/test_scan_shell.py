@@ -15,7 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import scan_shell  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[2]
-FILES = (scan_shell.SHELL, scan_shell.APP, scan_shell.POLICY, scan_shell.MAPPING)
+FILES = (scan_shell.SHELL, scan_shell.APP, scan_shell.POLICY, scan_shell.MAPPING, scan_shell.CHART)
 
 
 class ScanShellProofTest(unittest.TestCase):
@@ -68,16 +68,24 @@ class ScanShellProofTest(unittest.TestCase):
         self.assert_fails("conditionally")
 
     def test_dropping_the_shell_top_bar_from_the_app_fails(self) -> None:
-        self.mutate(scan_shell.APP, "                ShellTopBar(", "                NoShellTopBar(")
+        self.mutate(scan_shell.APP, "                if (!fullChart) ShellTopBar(", "                if (!fullChart) NoShellTopBar(")
         self.assert_fails("FotApp must call ShellTopBar exactly once")
 
     def test_hiding_the_status_bar_on_some_routes_fails(self) -> None:
-        self.mutate(scan_shell.APP, "                ShellStatusBar(source", "                if (currentRoute != \"risk\") ShellStatusBar(source")
+        self.mutate(scan_shell.APP, "                if (!fullChart) ShellStatusBar(source", "                if (currentRoute != \"risk\") ShellStatusBar(source")
         self.assert_fails("ShellStatusBar is called conditionally")
 
     def test_hiding_the_top_bar_on_wide_screens_fails(self) -> None:
-        self.mutate(scan_shell.APP, "                ShellTopBar(", "                if (showRail) ShellTopBar(")
+        self.mutate(scan_shell.APP, "                if (!fullChart) ShellTopBar(", "                if (showRail) ShellTopBar(")
         self.assert_fails("ShellTopBar is called conditionally")
+
+    def test_a_full_chart_without_the_source_of_the_prices_fails(self) -> None:
+        self.mutate(scan_shell.CHART, "SYNTHETIC DEMO", "CHART")
+        self.assert_fails("must name the source of the prices")
+
+    def test_hiding_the_bars_on_every_route_fails(self) -> None:
+        self.mutate(scan_shell.APP, " && currentRoute == TERMINAL_ROUTE", "")
+        self.assert_fails("only the full chart of the terminal route may hide the bars")
 
     def test_a_second_nav_host_fails(self) -> None:
         self.mutate(scan_shell.APP, "NavHost(navController = navController", "NavHost(navController = navController, x = NavHost(y)", 1)

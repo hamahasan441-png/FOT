@@ -165,7 +165,7 @@ class AiChartUiTest {
     @Test
     fun everyDrawingToolIsATileThatCanBeChosenAndPutAway() {
         val c = terminal()
-        rule.onNodeWithTag("terminal_draw_toggle").performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+        rule.onNodeWithTag("terminal_draw_toggle").performSemanticsAction(SemanticsActions.OnClick)
         for (tool in DrawingTool.entries) {
             val tile = rule.onNodeWithTag("terminal_drawing_tool_${tool.name}")
             tile.assert(hasContentDescription(tool.label)).assertIsNotSelected()

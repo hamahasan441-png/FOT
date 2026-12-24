@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -51,6 +52,7 @@ import com.fot.core.designsystem.components.FotGroupNavRail
 import com.fot.core.designsystem.components.FotTopBar
 import com.fot.core.model.shell.FotNavGroup
 import com.fot.core.model.shell.FotNavGroups
+import com.fot.core.p23.agent.loop.AgentTaskState
 import com.fot.core.model.shell.ShellStatusText
 import com.fot.core.designsystem.theme.FotAppearance
 import com.fot.core.designsystem.theme.FotWidthClass
@@ -61,6 +63,7 @@ import com.fot.core.fixtures.SyntheticFixtures
 import com.fot.core.model.Instrument
 import com.fot.core.model.Timeframe
 import com.fot.feature.autonomous.directConnection
+import com.fot.feature.autonomous.MasterAiContent
 import com.fot.feature.autonomous.QuantDestination
 import com.fot.feature.autonomous.UnifiedTerminalScreen
 import com.fot.feature.autonomous.UnifiedTerminalWorkspace
@@ -71,6 +74,7 @@ import com.fot.feature.workspace.terminal.ChartTemplatesScreen
 import com.fot.feature.workspace.terminal.ChartTerminalScreen
 import com.fot.feature.workspace.terminal.StrategyBuilderScreen
 import java.io.File
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -79,6 +83,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
+import com.fot.core.designsystem.fx.AiMood
 import com.fot.core.designsystem.fx.fotCanvas
 import com.fot.core.designsystem.theme.FotSoftLanding
 import com.fot.core.designsystem.theme.fotReducedMotion
@@ -112,8 +117,8 @@ internal fun restorableRoute(route: String?): String? {
 }
 
 /**
- * Root of the app: theme, the four main screens (Chart, Master AI, Research, Memory) and the Settings
- * panel, which opens over the screen that is on. The bar is at the bottom on Compact and a rail on wider windows.
+ * Root of the app: theme, the main screens Chart and Research, and the Settings panel and the Master AI sheet,
+ * which open over the screen that is on. The bar is at the bottom on Compact and a rail on wider windows.
  */
 @Composable
 fun FotApp(
@@ -198,6 +203,10 @@ fun FotApp(
 
                 val back: () -> Unit = { navController.popBackStack() }
                 var settingsOpen by rememberSaveable { mutableStateOf(false) }
+                // Master AI is no screen: it opens over the one that is on, and keeps the lower part of a phone.
+                var aiOpen by rememberSaveable { mutableStateOf(false) }
+                var aiTall by rememberSaveable { mutableStateOf(false) }
+                val openMasterAi: () -> Unit = { settingsOpen = false; aiOpen = true }
                 val goTerminal: () -> Unit = {
                     if (navController.currentDestination?.route != TERMINAL_ROUTE && !navController.popBackStack(TERMINAL_ROUTE, inclusive = false)) {
                         navController.navigate(TERMINAL_ROUTE) { launchSingleTop = true }
@@ -230,10 +239,16 @@ fun FotApp(
                     }
                 }
                 val openSection: (QuantDestination) -> Unit = { openRoute(it.route) }
-                // The chart opens as it was left; every other screen opens its last section.
+                // The chart opens as it was left, Research opens its last section, and the settings open over both.
                 val navigateGroup: (FotNavGroup) -> Unit = { group ->
-                    if (group == FotNavGroup.CHART) goTerminal() else openSection(autonomousController.lastSection(group))
+                    settingsOpen = group == FotNavGroup.SETTINGS
+                    when (group) {
+                        FotNavGroup.CHART -> goTerminal()
+                        FotNavGroup.RESEARCH -> openSection(autonomousController.lastSection)
+                        FotNavGroup.SETTINGS -> aiOpen = false
+                    }
                 }
+                val shownGroup = if (settingsOpen) FotNavGroup.SETTINGS else selectedGroup
                 // A route that only leads somewhere else: it leaves the back stack first.
                 val redirect: @Composable (() -> Unit) -> Unit = { open ->
                     LaunchedEffect(Unit) {
@@ -310,23 +325,33 @@ fun FotApp(
                 val research = autonomousController.research
                 LiveResearchPulse(research)
                 var answered by remember { mutableIntStateOf(research.chartCalls) }
-                LaunchedEffect(research.chartCalls) { if (research.chartCalls != answered) { answered = research.chartCalls; settingsOpen = false; goTerminal() } }
+                LaunchedEffect(research.chartCalls) { if (research.chartCalls != answered) { answered = research.chartCalls; settingsOpen = false; aiTall = false; goTerminal() } }
 
-                Column(modifier = Modifier.fillMaxSize()) {
-                ShellTopBar(
+                // A full chart needs the whole screen. The line above it still names the source of the prices.
+                val fullChart = terminalController.immersive && currentRoute == TERMINAL_ROUTE && institutionalController.unifiedWorkspace.institutional == null
+                BackHandler(enabled = fullChart) { terminalController.immersive = false }
+                val shellModifier = if (fullChart) Modifier.fillMaxSize().systemBarsPadding() else Modifier.fillMaxSize()
+                Column(modifier = shellModifier) {
+                if (!fullChart) ShellTopBar(
                     source = shellStatus,
                     compact = !showRail,
                     onRisk = { openRoute("risk") },
                     onSearch = commandCenter::openPalette,
-                    onSettings = { settingsOpen = true },
-                    working = { terminalController.activity().let { it != null && it.end == null } },
+                    onMasterAi = { if (aiOpen) aiOpen = false else openMasterAi() },
+                    mood = {
+                        when {
+                            terminalController.activity().let { it != null && it.end == null } || autonomousController.missionRunning -> AiMood.WORKS
+                            autonomousController.chat.tasks.tasks.any { it.state == AgentTaskState.ASKS } -> AiMood.WAITS
+                            else -> AiMood.REST
+                        }
+                    },
                     // V5 N05: the layout menu of the group on screen (none for unknown routes). Medium+ only:
                     // the Compact top bar has no room for another icon (N02 chrome budget), so Compact opens it from the palette.
                     layoutMenu = if (showRail) layoutContext?.let { ctx -> { LayoutMenu(layoutMenuState, ctx, showTrigger = true) } } else null,
                 )
                 Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                    if (showRail) {
-                        FotGroupNavRail(items = FotNavGroups.items, selected = selectedGroup, onSelect = navigateGroup, onSearch = commandCenter::openPalette)
+                    if (showRail && !fullChart) {
+                        FotGroupNavRail(items = FotNavGroups.items, selected = shownGroup, onSelect = navigateGroup, onSearch = commandCenter::openPalette)
                     }
                     Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
                         FotBreadcrumbs(FotNavGroups.breadcrumbs(concreteRoute), onNavigate = openRoute)
@@ -339,7 +364,7 @@ fun FotApp(
                             val ms = if (fotReducedMotion()) 0 else FotTheme.tokens.fx.time.screenMs
                             val come = fadeIn(tween(ms, delayMillis = ms / 3)) + slideInVertically(tween(ms, delayMillis = ms / 3, easing = FotSoftLanding)) { it / 40 }
                             val go = fadeOut(tween(ms / 3))
-                            CompositionLocalProvider(LocalOpenMasterAi provides { navigateGroup(FotNavGroup.MASTER_AI) }, LocalLiveResearch provides autonomousController.research) {
+                            CompositionLocalProvider(LocalOpenMasterAi provides openMasterAi, LocalLiveResearch provides autonomousController.research) {
                             NavHost(navController = navController, startDestination = TERMINAL_ROUTE, modifier = Modifier.fillMaxSize(),
                                 enterTransition = { come }, exitTransition = { go }, popEnterTransition = { come }, popExitTransition = { go },
                             ) {
@@ -353,7 +378,7 @@ fun FotApp(
                                                 controller = terminalController,
                                                 onOpenTemplates = { openRoute("chart-templates") },
                                                 onOpenStrategyBuilder = { openRoute("strategy-builder") },
-                                                onOpenQuantOs = { navigateGroup(FotNavGroup.MASTER_AI) },
+                                                onOpenQuantOs = openMasterAi,
                                                 onOpenInstitutionalTerminal = { institutionalController.selectUnifiedWorkspace(UnifiedTerminalWorkspace.TRADING_FOCUS) },
                                                 onOpenCanonical = { key ->
                                                     when (key) {
@@ -377,7 +402,7 @@ fun FotApp(
                                 composable("strategy-builder") {
                                     StrategyBuilderScreen(controller = terminalController, onBack = back)
                                 }
-                                // Master AI, Research and Memory: one route per section.
+                                // Research: one route per section, by area.
                                 FotDestinations.SECTION_PREFIXES.forEach { (prefix, _) ->
                                     composable("$prefix{section}") { entry ->
                                         val section = QuantDestination.forRoute(prefix + entry.arguments?.getString("section"))
@@ -431,6 +456,9 @@ fun FotApp(
                                 ALIAS_ROUTES.forEach { route -> composable(route) { redirect { openRoute(route) } } }
                             }
                             }
+                            if (aiOpen) MasterAiSheet(aiTall, { aiTall = it }, onClose = { aiOpen = false }) {
+                                MasterAiContent(autonomousController, onOpenChart = { aiTall = false; goTerminal() }, onSection = { aiOpen = false; openSection(it) })
+                            }
                         }
                     }
                 }
@@ -455,9 +483,9 @@ fun FotApp(
                         layoutStore.dismissNotice()
                     }
                 }
-                ShellStatusBar(source = shellStatus, compact = !showRail, onRisk = { openRoute("risk") })
-                if (!showRail) {
-                    FotGroupBottomBar(items = FotNavGroups.items, selected = selectedGroup, onSelect = navigateGroup)
+                if (!fullChart) ShellStatusBar(source = shellStatus, compact = !showRail, onRisk = { openRoute("risk") })
+                if (!showRail && !fullChart) {
+                    FotGroupBottomBar(items = FotNavGroups.items, selected = shownGroup, onSelect = navigateGroup)
                 }
                 }
                 CommandPaletteHost(
@@ -498,8 +526,8 @@ private fun ShellTopBar(
     compact: Boolean,
     onRisk: () -> Unit,
     onSearch: () -> Unit,
-    onSettings: () -> Unit,
-    working: () -> Boolean,
+    onMasterAi: () -> Unit,
+    mood: () -> AiMood,
     layoutMenu: (@Composable () -> Unit)? = null,
 ) {
     val status = source.status.value
@@ -511,9 +539,9 @@ private fun ShellTopBar(
         onRisk = onRisk,
         onSearch = onSearch,
         compact = compact,
-        onSettings = onSettings,
+        onMasterAi = onMasterAi,
         layoutMenu = layoutMenu,
-        working = working(),
+        mood = mood(),
     )
 }
 

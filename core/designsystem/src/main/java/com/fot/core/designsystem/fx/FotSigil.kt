@@ -38,6 +38,9 @@ enum class FotSigil(vararg val lines: InkPath) {
     DONE(ring(.5f, .5f, .42f), line(.29f, .52f, .44f, .67f, .72f, .34f)),
     STOPPED(ring(.5f, .5f, .42f), line(.35f, .35f, .65f, .65f), line(.65f, .35f, .35f, .65f)),
 
+    // Main screens
+    SETTINGS(line(.08f, .24f, .5f, .24f), line(.74f, .24f, .92f, .24f), ring(.62f, .24f, .11f), line(.08f, .5f, .2f, .5f), line(.44f, .5f, .92f, .5f), ring(.32f, .5f, .11f), line(.08f, .76f, .56f, .76f), line(.8f, .76f, .92f, .76f), ring(.68f, .76f, .11f)),
+
     // Catalogs. Patterns and knowledge have the signs of their steps.
     ALPHA(line(.9f, .14f, .76f, .46f, .58f, .74f, .36f, .84f, .16f, .72f, .09f, .5f, .16f, .28f, .36f, .16f, .58f, .26f, .76f, .54f, .9f, .86f)),
     STRATEGY(line(.08f, .92f, .3f, .56f, .5f, .68f, .69f, .35f), ring(.78f, .22f, .16f), ring(.78f, .22f, .05f)),

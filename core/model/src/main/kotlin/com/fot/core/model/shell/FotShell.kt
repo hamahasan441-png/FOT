@@ -5,26 +5,22 @@ import com.fot.core.model.FotDestination
 import com.fot.core.model.FotDestinations
 import com.fot.core.model.RouteResolution
 
-/**
- * The four main screens (Phase 11). The phone bar and the rail show exactly these. Settings is a
- * panel over the screen that is open, so it is no item here.
- */
+/** The three main screens (V5-DEC-10). The phone bar and the rail show exactly these. Settings opens over the screen that is on. */
 enum class FotNavGroup(
-    val key: String, val label: String, val landingRoute: String, val group: DestinationGroup,
+    val key: String, val label: String, val landingRoute: String, val groups: Set<DestinationGroup>,
     /** Name under which saved layouts and the last session are stored. The chart keeps the name of earlier versions. */
     val layoutKey: String,
 ) {
-    CHART("chart", "Chart", "terminal", DestinationGroup.CHART, "TRADE"),
-    MASTER_AI("master-ai", "Master AI", "master-ai/ai_intelligence", DestinationGroup.MASTER_AI, "MASTER_AI"),
-    RESEARCH("research", "Research", "research/discovery", DestinationGroup.RESEARCH, "RESEARCH"),
-    MEMORY("memory", "Memory", "memory/knowledge", DestinationGroup.MEMORY, "MEMORY"),
+    CHART("chart", "Chart", "terminal", setOf(DestinationGroup.CHART), "TRADE"),
+    RESEARCH("research", "Research", "research/discovery", setOf(DestinationGroup.RESEARCH, DestinationGroup.MASTER_AI, DestinationGroup.MEMORY), "RESEARCH"),
+    SETTINGS("settings", "Settings", "settings", setOf(DestinationGroup.SETTINGS), "SETTINGS"),
 }
 
 object FotNavGroups {
-    /** The same four items on every width. */
+    /** The same three items on every width. */
     val items: List<FotNavGroup> = FotNavGroup.entries
 
-    private val byGroup: Map<DestinationGroup, FotNavGroup> = FotNavGroup.entries.associateBy { it.group }
+    private val byGroup: Map<DestinationGroup, FotNavGroup> = FotNavGroup.entries.flatMap { g -> g.groups.map { it to g } }.toMap()
 
     /** The catalog destination a route belongs to, or null for unknown routes. */
     fun destinationFor(route: String?): FotDestination? = when (val r = FotDestinations.resolveRoute(route)) {
@@ -32,7 +28,7 @@ object FotNavGroups {
         else -> null
     }
 
-    /** The main screen a route belongs to, or null for the Settings panel and unknown routes. */
+    /** The main screen a route belongs to, or null for unknown routes. */
     fun groupFor(route: String?): FotNavGroup? = destinationFor(route)?.let { byGroup[it.group] }
 
     /**
@@ -42,7 +38,7 @@ object FotNavGroups {
     fun breadcrumbs(route: String?): List<FotBreadcrumb> {
         val destination = destinationFor(route) ?: return emptyList()
         val group = byGroup[destination.group] ?: return emptyList()
-        if (group == FotNavGroup.CHART || route.orEmpty().substringBefore('/') in SECTION_SCREENS) return emptyList()
+        if (group != FotNavGroup.RESEARCH || route.orEmpty().substringBefore('/') in SECTION_SCREENS) return emptyList()
         return listOf(FotBreadcrumb(group.label, group.landingRoute), FotBreadcrumb(destination.title, null))
     }
 

@@ -1,5 +1,6 @@
 package com.fot.app
 
+import com.fot.feature.workspace.terminal.ChartToolboxTab
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -385,6 +386,7 @@ class LiveDataTest {
         t.updateActivePane(instrumentId = "BTCUSDT", timeframeLabel = "1H")
         rule.setContent { FotTheme { ChartTerminalScreen(controller = t) } }
         rule.waitForIdle()
+        ShellTestSupport.tools(rule, ChartToolboxTab.MARKET)
         rule.onNodeWithTag("terminal_symbol_BTCUSDT").assertExists()
         assertTrue(rule.onAllNodesWithText("SYNTHETIC", substring = true).fetchSemanticsNodes().isEmpty())
         rule.runOnIdle { t.receive() }

@@ -26,7 +26,7 @@ class N01DestinationRegistryTest {
     @Test fun sections_and_chart_workspaces_resolve_through_the_catalog() {
         QuantDestination.entries.forEach { section ->
             assertNotNull(section.tag, section.destination)
-            assertEquals("${section.tag} stands on its own screen", section.hub.group, section.destination!!.group)
+            assertEquals("${section.tag} stands in its own area", section.hub, section.destination!!.group)
             assertEquals(section.route, FotDestinations.currentRoute(section.route))
             assertEquals(section, QuantDestination.forRoute(section.route))
         }
@@ -37,8 +37,6 @@ class N01DestinationRegistryTest {
 
     /** The first section of a screen is where the catalog says that the screen lands. */
     @Test fun every_screen_lands_on_its_first_section() {
-        FotNavGroup.entries.filter { it != FotNavGroup.CHART }.forEach { g ->
-            assertEquals(g.landingRoute, QuantDestination.entries.first { it.hub == g }.route)
-        }
+        assertEquals(FotNavGroup.RESEARCH.landingRoute, QuantDestination.entries.first { it.hub in FotNavGroup.RESEARCH.groups }.route)
     }
 }

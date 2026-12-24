@@ -214,6 +214,7 @@ Guard scans that check for honesty strings (phase 2.2–2.4) must be updated to 
    - Standalone, outside the shell, both screens keep their earlier presentation, which the older phase tests and scans still check.
 4. **Product boundary.** The statement is not yet moved to Settings › About; the status bar's "NO LIVE TRADING" carries it on every route.
 5. **Guard scan.** NEW `tools/v5/scan_shell.py` checks components on every route rather than strings per screen. The phase 2.2–2.4 string scans were left unchanged, so no rule was weakened. Its change log is in `delivery/N02_EVIDENCE.md` §7.
+   V5-DEC-10 allows one exception: the full chart hides the bars, and the scan then requires its own line to name the source of the prices.
 
 ## 7. Formatting and copy (D04)
 

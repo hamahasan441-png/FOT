@@ -14,18 +14,17 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.Science
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.ShowChart
-import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -40,22 +39,14 @@ import androidx.compose.ui.semantics.semantics
 import com.fot.core.designsystem.theme.FotTheme
 import com.fot.core.model.shell.FotBreadcrumb
 import com.fot.core.model.shell.FotNavGroup
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.spring
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import com.fot.core.designsystem.fx.AiMood
+import com.fot.core.designsystem.fx.FotAiMark
 import com.fot.core.designsystem.fx.FotSigil
 import com.fot.core.designsystem.fx.FotSigilIcon
 import com.fot.core.designsystem.fx.fotBar
 import com.fot.core.designsystem.fx.fotSurface
-import com.fot.core.designsystem.fx.fxMoves
-import com.fot.core.designsystem.fx.rememberFxOnce
 
 /*
  * V5 N02 app shell: global top bar, grouped primary navigation, global status bar and breadcrumbs.
@@ -67,22 +58,20 @@ import com.fot.core.designsystem.fx.rememberFxOnce
 val FotNavGroup.sigil: FotSigil
     get() = when (this) {
         FotNavGroup.CHART -> FotSigil.READ
-        FotNavGroup.MASTER_AI -> FotSigil.THINK
         FotNavGroup.RESEARCH -> FotSigil.RESEARCH
-        FotNavGroup.MEMORY -> FotSigil.KNOWLEDGE
+        FotNavGroup.SETTINGS -> FotSigil.SETTINGS
     }
 
 val FotNavGroup.icon: ImageVector
     get() = when (this) {
         FotNavGroup.CHART -> Icons.Filled.ShowChart
-        FotNavGroup.MASTER_AI -> Icons.Filled.Psychology
         FotNavGroup.RESEARCH -> Icons.Filled.Science
-        FotNavGroup.MEMORY -> Icons.Filled.Storage
+        FotNavGroup.SETTINGS -> Icons.Filled.Settings
     }
 
 /**
  * Global top bar (prompt §6.1). Always shows the instrument line, the one provenance badge, the
- * Risk Engine state, the search entry and the button of the Settings panel.
+ * Risk Engine state, the search entry and the button of Master AI.
  * Items wrap onto a second line at large font scales instead of being clipped.
  */
 @OptIn(ExperimentalLayoutApi::class)
@@ -96,11 +85,12 @@ fun FotTopBar(
     modifier: Modifier = Modifier,
     provenanceDetail: String? = null,
     compact: Boolean = false,
-    onSettings: (() -> Unit)? = null,
+    /** Opens Master AI over the screen that is on. */
+    onMasterAi: (() -> Unit)? = null,
     // V5 N05: the active group's layout menu, shown before search (one icon; no extra chrome row).
     layoutMenu: (@Composable () -> Unit)? = null,
-    /** Master AI works on a task. A light runs on the edge of the bar in every screen. */
-    working: Boolean = false,
+    /** What Master AI does now, on its button. */
+    mood: AiMood = AiMood.REST,
 ) {
     val t = FotTheme.tokens
     Surface(modifier = modifier.fillMaxWidth().fotBar(lineAtBottom = true), color = Color.Transparent, contentColor = t.colors.textPrimary) {
@@ -130,8 +120,13 @@ fun FotTopBar(
                 Spacer(Modifier.weight(1f))
                 layoutMenu?.invoke()
                 FotIconButton(Icons.Filled.Search, "Search commands and workspaces (Ctrl+K)", onSearch, tint = t.colors.textSecondary, testTag = "fot_top_bar_search")
-                if (onSettings != null) {
-                    FotIconButton(Icons.Filled.Settings, "Settings", onSettings, tint = t.colors.textSecondary, testTag = "fot_top_bar_settings")
+                if (onMasterAi != null) {
+                    Box(
+                        Modifier.size(t.space.touchTarget).clickable(role = Role.Button, onClick = onMasterAi)
+                            .semantics { contentDescription = "Master AI" + if (mood == AiMood.WORKS) ", works now" else if (mood == AiMood.WAITS) ", asks you something" else "" }
+                            .testTag("fot_top_bar_master_ai"),
+                        contentAlignment = Alignment.Center,
+                    ) { FotAiMark(mood) }
                 }
             }
         }
@@ -176,7 +171,7 @@ fun FotGlobalStatusBar(
     }
 }
 
-/** Phone primary navigation: the four main screens. */
+/** Phone primary navigation: the three main screens. */
 @Composable
 fun FotGroupBottomBar(
     items: List<FotNavGroup>,
@@ -204,7 +199,7 @@ fun FotGroupBottomBar(
     }
 }
 
-/** Medium and wider primary navigation: the four main screens, then the search entry. */
+/** Medium and wider primary navigation: the three main screens, then the search entry. */
 @Composable
 fun FotGroupNavRail(
     items: List<FotNavGroup>,

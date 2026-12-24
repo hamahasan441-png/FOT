@@ -1,10 +1,8 @@
 package com.fot.feature.workspace.terminal
 
-import com.fot.core.designsystem.components.FotVerticalDivider
 import com.fot.core.designsystem.theme.FotWidthClass
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -14,22 +12,13 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.fot.core.charts.engine.ChartPaneLayout
-import com.fot.core.charts.template.ChartLayers
-import com.fot.core.designsystem.components.FotButton
-import com.fot.core.designsystem.components.FotButtonSize
-import com.fot.core.designsystem.components.FotButtonVariant
-import com.fot.core.designsystem.components.FotFilterChip
 import com.fot.core.designsystem.theme.FotTheme
 
 /** The chart panes; V5 C03 adds the evidence side panel or sheet and the evidence link prompt around them. */
@@ -77,7 +66,6 @@ internal fun WorkspaceBody(
     modifier: Modifier = Modifier,
     compactPanel: String,
     compactPanelOpen: Boolean,
-    onCompactPanel: (String) -> Unit,
     onCompactPanelOpen: (Boolean) -> Unit,
     onOpenStrategyBuilder: () -> Unit,
     onOpenCanonical: (String) -> Unit,
@@ -90,25 +78,6 @@ internal fun WorkspaceBody(
         val showCompactPanel = compactPanelOpen && compactPanelHeight >= 48.dp
         if (compact) {
             Column(Modifier.fillMaxSize()) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp, vertical = 2.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    ChartLayers.panelIds.filter { it != "NONE" }.forEach { id ->
-                        FotFilterChip(
-                            text = panelLabel(id).take(14),
-                            selected = compactPanelOpen && compactPanel == id,
-                            onClick = {
-                                if (compactPanel == id && compactPanelOpen) onCompactPanelOpen(false) else {
-                                    onCompactPanel(id)
-                                    onCompactPanelOpen(true)
-                                }
-                            },
-                            testTag = "workspace_panel_tab_$id",
-                        )
-                    }
-                }
                 PaneGrid(controller, modifier = Modifier.weight(1f).fillMaxWidth())
                 if (showCompactPanel) {
                     TerminalPanelHost(
@@ -123,67 +92,6 @@ internal fun WorkspaceBody(
             }
         } else {
             Column(Modifier.fillMaxSize()) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp, vertical = 2.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text("Left", color = colors.textMuted, style = FotTheme.tokens.type.caption)
-                    listOf("WATCHLIST", "INDICATORS", "STRATEGIES", "SMC").forEach { id ->
-                        FotFilterChip(
-                            text = panelLabel(id),
-                            selected = !workspace.leftCollapsed && workspace.leftPanel == id,
-                            onClick = {
-                                controller.updateWorkspace {
-                                    if (!it.leftCollapsed && it.leftPanel == id) it.copy(leftCollapsed = true) else it.copy(leftPanel = id, leftCollapsed = false)
-                                }
-                            },
-                            testTag = "workspace_left_panel_$id",
-                        )
-                    }
-                    FotVerticalDivider(FotTheme.tokens.space.space5)
-                    Text("Right", color = colors.textMuted, style = FotTheme.tokens.type.caption)
-                    listOf("AI_INTELLIGENCE", "INDICATORS", "STRATEGIES", "SMC", "ORDER_FLOW", "TRADE_PLANNING", "VIRTUAL_POSITIONS", "RISK_MONITOR", "MARKET_EVENTS").forEach { id ->
-                        FotFilterChip(
-                            text = panelLabel(id).take(16),
-                            selected = !workspace.rightCollapsed && workspace.rightPanel == id,
-                            onClick = {
-                                controller.updateWorkspace {
-                                    if (!it.rightCollapsed && it.rightPanel == id) it.copy(rightCollapsed = true) else it.copy(rightPanel = id, rightCollapsed = false)
-                                }
-                            },
-                            testTag = "workspace_right_panel_$id",
-                        )
-                    }
-                    FotVerticalDivider(FotTheme.tokens.space.space5)
-                    Text("Bottom", color = colors.textMuted, style = FotTheme.tokens.type.caption)
-                    listOf("NONE", "INDICATORS", "STRATEGIES", "ORDER_FLOW", "SMC").forEach { id ->
-                        FotFilterChip(
-                            text = panelLabel(id),
-                            selected = !workspace.bottomCollapsed && workspace.bottomPanel == id,
-                            onClick = {
-                                controller.updateWorkspace {
-                                    if (it.bottomPanel == id && !it.bottomCollapsed) it.copy(bottomCollapsed = true) else it.copy(bottomPanel = id, bottomCollapsed = id == "NONE")
-                                }
-                            },
-                            testTag = "workspace_bottom_panel_$id",
-                        )
-                    }
-                    FotButton(
-                        text = "Links",
-                        onClick = {
-                            controller.updateWorkspace {
-                                it.copy(
-                                    leftWidthDp = if (it.leftWidthDp > 220) 200 else 260,
-                                    rightWidthDp = if (it.rightWidthDp > 320) 300 else 420,
-                                )
-                            }
-                        },
-                        variant = FotButtonVariant.GHOST,
-                        size = FotButtonSize.SMALL,
-                        testTag = "workspace_panel_width_toggle",
-                    )
-                }
                 // V5 N05: a layout saved on a wider window keeps the chart at least CHART_MIN_DP wide here.
                 BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxWidth()) {
                 val showLeft = !workspace.leftCollapsed && workspace.leftPanel != "NONE"

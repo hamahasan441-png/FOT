@@ -4,6 +4,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
@@ -16,6 +17,7 @@ import androidx.navigation.compose.rememberNavController
 import com.fot.core.fixtures.SyntheticFixtures
 import com.fot.core.model.FotDestinations
 import com.fot.core.model.shell.FotNavGroups
+import com.fot.feature.workspace.terminal.ChartToolboxTab
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -27,6 +29,22 @@ import org.robolectric.annotation.GraphicsMode
 
 /** Shared helpers for the V5 N02 shell tests. */
 internal object ShellTestSupport {
+    /** Opens a part of the toolbox of the chart, whether another one is open or not. */
+    fun tools(rule: ComposeContentTestRule, tab: ChartToolboxTab) {
+        if (rule.onAllNodesWithTag("terminal_toolbox").fetchSemanticsNodes().isEmpty()) rule.onNodeWithTag("terminal_tools_toggle").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithTag("terminal_toolbox_tab_${tab.ordinal}").performScrollTo().performClick()
+        rule.waitForIdle()
+    }
+
+    /** Opens a section of Research from its list. */
+    fun section(rule: ComposeContentTestRule, tag: String) {
+        rule.onNodeWithTag("quant_section_menu").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithTag("quant_dest_$tag").performScrollTo().performClick()
+        rule.waitForIdle()
+    }
+
     fun tagPrefix(prefix: String) = SemanticsMatcher("testTag starts with $prefix") {
         it.config.getOrNull(SemanticsProperties.TestTag)?.startsWith(prefix) == true
     }
@@ -69,13 +87,13 @@ class N02AppShellPhoneTest {
 
     private fun count(tag: String) = rule.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().size
 
-    /** Phase 11: exactly four main destinations. */
+    /** V5-DEC-10: exactly three main destinations. */
     @Test
-    fun bottomBarHasExactlyTheFourMainScreens() {
+    fun bottomBarHasExactlyTheThreeMainScreens() {
         launch()
         val tags = rule.onAllNodes(ShellTestSupport.tagPrefix("bottom_nav_")).fetchSemanticsNodes()
             .map { it.config[SemanticsProperties.TestTag] }
-        assertEquals(listOf("chart", "master-ai", "research", "memory").map { "bottom_nav_$it" }, tags)
+        assertEquals(listOf("chart", "research", "settings").map { "bottom_nav_$it" }, tags)
     }
 
     /** Prompt §7 and acceptance 1–2: one badge, one status bar, one bottom bar on every catalog route. */
@@ -126,7 +144,7 @@ class N02AppShellPhoneTest {
         val content = rule.onNodeWithTag("fot_shell_content").fetchSemanticsNode().boundsInRoot.height
         val share = (root - content) / root
         println("N02 chrome Compact 360x800: %.1f of %.1f px = %.1f%%".format(root - content, root, share * 100))
-        listOf("fot_top_bar", "fot_top_bar_instrument", "fot_shell_provenance", "fot_shell_risk", "fot_top_bar_search", "fot_top_bar_settings", "fot_global_status", "fot_bottom_bar").forEach { t ->
+        listOf("fot_top_bar", "fot_top_bar_instrument", "fot_shell_provenance", "fot_shell_risk", "fot_top_bar_search", "fot_top_bar_master_ai", "fot_global_status", "fot_bottom_bar").forEach { t ->
             println("N02 bar $t ${rule.onNodeWithTag(t).fetchSemanticsNode().boundsInRoot}")
         }
         assertTrue("chrome ${share * 100}%", share <= 0.15f + 1e-3f)
@@ -164,28 +182,73 @@ class N02AppShellPhoneTest {
         rule.onNodeWithTag("bottom_nav_research").performClick()
         rule.waitForIdle()
         assertEquals("research/discovery", rule.runOnIdle { ShellTestSupport.shown(nav) })
-        rule.onNodeWithTag("quant_dest_backtest_lab").performScrollTo().performClick()
-        rule.waitForIdle()
+        ShellTestSupport.section(rule, "backtest_lab")
         assertEquals("research/backtest_lab", rule.runOnIdle { ShellTestSupport.shown(nav) })
-        rule.onNodeWithTag("bottom_nav_memory").performClick()
-        rule.waitForIdle()
+        ShellTestSupport.section(rule, "knowledge")
         assertEquals("memory/knowledge", rule.runOnIdle { ShellTestSupport.shown(nav) })
         rule.onNodeWithTag("knowledge_panel").assertExists()
+        rule.onNodeWithTag("bottom_nav_chart").performClick()
+        rule.waitForIdle()
         rule.onNodeWithTag("bottom_nav_research").performClick()
         rule.waitForIdle()
-        assertEquals("research/backtest_lab", rule.runOnIdle { ShellTestSupport.shown(nav) })
+        assertEquals("memory/knowledge", rule.runOnIdle { ShellTestSupport.shown(nav) })
         assertEquals("only the chart lies below", 2, rule.runOnIdle { nav.currentBackStack.value.count { it.destination.route != null } })
         rule.runOnIdle { nav.popBackStack() }
         rule.waitForIdle()
         assertEquals("terminal", rule.runOnIdle { ShellTestSupport.shown(nav) })
     }
 
+    /** The directive of the owner: the chart gets nine tenths of the screen when the controls are away. */
+    @Test
+    fun aFullChartLeavesNineTenthsToTheChartAndComesBack() {
+        launch()
+        fun chart() = rule.onNodeWithTag("terminal_chart_pane_0").fetchSemanticsNode().boundsInRoot.let { it.height * it.width }
+        val root = rule.onNodeWithTag("fot_root").fetchSemanticsNode().boundsInRoot.let { it.height * it.width }
+        println("chart share with the bars: %.1f%%".format(chart() / root * 100))
+        assertTrue("with the bars ${chart() / root}", chart() / root >= 0.70f)
+        rule.onNodeWithTag("terminal_immersive_toggle").performClick()
+        rule.waitForIdle()
+        println("chart share of the full chart: %.1f%%".format(chart() / root * 100))
+        assertTrue("full ${chart() / root}", chart() / root >= 0.90f)
+        assertEquals(0, count("fot_bottom_bar") + count("fot_top_bar") + count("terminal_toolbox"))
+        rule.onNodeWithTag("terminal_full_chart_line").assertExists()
+        rule.onNode(androidx.compose.ui.test.hasText("SYNTHETIC DEMO", substring = true) and androidx.compose.ui.test.hasAnyAncestor(androidx.compose.ui.test.hasTestTag("terminal_full_chart_line"))).assertExists()
+        rule.onNodeWithTag("terminal_full_master_ai").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithTag("chat_input").assertExists()
+        rule.onNodeWithTag("master_ai_close").performClick()
+        rule.onNodeWithTag("terminal_exit_immersive").performClick()
+        rule.waitForIdle()
+        assertEquals(1, count("fot_bottom_bar"))
+    }
+
+    @Test
+    fun masterAiOpensOverEveryScreenAndTheChartStaysVisible() {
+        launch()
+        rule.onNodeWithTag("fot_top_bar_master_ai").performClick()
+        rule.waitForIdle()
+        val sheet = rule.onNodeWithTag("master_ai_sheet").fetchSemanticsNode().boundsInRoot
+        val pane = rule.onNodeWithTag("terminal_chart_pane_0").fetchSemanticsNode().boundsInRoot
+        assertTrue("$pane above $sheet", sheet.top > pane.top + pane.height * 0.2f)
+        rule.onNodeWithTag("chat_input").assertExists()
+        rule.onNodeWithTag("master_ai_tall").performClick()
+        rule.waitForIdle()
+        assertTrue(rule.onNodeWithTag("master_ai_sheet").fetchSemanticsNode().boundsInRoot.height > sheet.height * 1.5f)
+        rule.onNodeWithTag("bottom_nav_research").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithTag("master_ai_sheet").assertExists()
+        rule.onNodeWithTag("master_ai_close").performClick()
+        rule.waitForIdle()
+        assertEquals(0, count("master_ai_sheet"))
+        assertEquals("research/discovery", rule.runOnIdle { ShellTestSupport.shown(nav) })
+    }
+
     @Test
     fun theSettingsPanelOpensOverTheScreenAndKeepsIt() {
         launch()
-        rule.onNodeWithTag("bottom_nav_memory").performClick()
+        rule.runOnIdle { nav.navigate("memory/knowledge") }
         rule.waitForIdle()
-        rule.onNodeWithTag("fot_top_bar_settings").assertIsDisplayed().performClick()
+        rule.onNodeWithTag("bottom_nav_settings").assertIsDisplayed().performClick()
         rule.waitForIdle()
         for (tag in listOf("settings_panel", "settings_appearance_card", "settings_workspace_card", "p23_gateway_url_input", "p23_paper_enable", "quant_settings_pause")) {
             rule.onNodeWithTag(tag).assertExists()
@@ -215,13 +278,13 @@ class N02AppShellExpandedTest {
     }
 
     @Test
-    fun railShowsTheFourScreensAndTheTopBarOpensTheSettingsPanel() {
+    fun railShowsTheThreeScreensAndOpensTheSettingsPanel() {
         launch()
         val tags = rule.onAllNodes(ShellTestSupport.tagPrefix("rail_nav_")).fetchSemanticsNodes().map { it.config[SemanticsProperties.TestTag] }
         assertEquals(FotNavGroups.items.map { "rail_nav_${it.key}" }, tags)
-        assertEquals(4, tags.size)
+        assertEquals(3, tags.size)
         assertTrue(rule.onAllNodesWithTag("fot_bottom_bar").fetchSemanticsNodes().isEmpty())
-        rule.onNodeWithTag("fot_top_bar_settings").performClick()
+        rule.onNodeWithTag("rail_nav_settings").performClick()
         rule.waitForIdle()
         rule.onNodeWithTag("settings_panel").assertIsDisplayed()
         // Beside the panel the chart stays visible, and a tap on it closes the panel.
@@ -231,9 +294,9 @@ class N02AppShellExpandedTest {
         rule.onNodeWithTag("settings_scrim").performTouchInput { click(androidx.compose.ui.geometry.Offset(10f, 200f)) }
         rule.waitForIdle()
         rule.onNodeWithTag("settings_panel").assertDoesNotExist()
-        rule.onNodeWithTag("rail_nav_memory").performClick()
+        rule.onNodeWithTag("rail_nav_research").performClick()
         rule.waitForIdle()
-        assertEquals("memory/knowledge", rule.runOnIdle { ShellTestSupport.shown(nav) })
+        assertEquals("research/discovery", rule.runOnIdle { ShellTestSupport.shown(nav) })
     }
 
     @Test
@@ -295,8 +358,8 @@ class N02AppShellLargeFontTest {
         rule.onNodeWithTag("fot_shell_provenance").assertIsDisplayed()
         rule.onNodeWithTag("fot_shell_risk").assertIsDisplayed()
         rule.onNodeWithTag("fot_top_bar_search").assertIsDisplayed()
-        rule.onNodeWithTag("bottom_nav_memory").assertIsDisplayed()
-        rule.onNodeWithTag("fot_top_bar_settings").assertIsDisplayed()
+        rule.onNodeWithTag("bottom_nav_settings").assertIsDisplayed()
+        rule.onNodeWithTag("fot_top_bar_master_ai").assertIsDisplayed()
         val search = rule.onNodeWithTag("fot_top_bar_search").fetchSemanticsNode().boundsInRoot
         val root = rule.onNodeWithTag("fot_root").fetchSemanticsNode().boundsInRoot
         assertTrue("search stays on screen: $search in $root", search.right <= root.right + 0.5f)

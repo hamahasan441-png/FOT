@@ -13,6 +13,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import com.fot.core.model.FotScreen
+import com.fot.feature.workspace.terminal.ChartToolboxTab
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -36,8 +37,7 @@ class NavigationAndShellTest {
         rule.onNodeWithTag("chart_terminal_screen").assertExists()
         rule.onNodeWithTag("terminal_chart_pane_0").assertExists()
         rule.onNodeWithTag("terminal_feed_badge").assertExists()
-        // Phase 11: Chart, Master AI, Research and Memory. They replaced Home, Trade, Intelligence, Research and More.
-        listOf("chart", "master-ai", "research", "memory").forEach { rule.onNodeWithTag("bottom_nav_$it").assertIsDisplayed() }
+        listOf("chart", "research", "settings").forEach { rule.onNodeWithTag("bottom_nav_$it").assertIsDisplayed() }
         listOf("Sign in", "Log in", "Create account", "Forgot password").forEach { forbidden ->
             assertTrue(
                 "No conventional login UI is allowed: found '$forbidden'",
@@ -47,13 +47,14 @@ class NavigationAndShellTest {
     }
 
     @Test
-    fun bottomBarOpensTheFourScreensAndNoneShowsExampleData() {
+    fun researchHoldsAllAreasAndNoneShowsExampleData() {
         rule.setContent { FotApp(uiState = FotUiState()) }
         rule.waitForIdle()
-        for ((key, panel) in listOf("master-ai" to "v4_command_center", "research" to "mission_panel", "memory" to "knowledge_panel")) {
-            rule.onNodeWithTag("bottom_nav_$key").performClick()
-            rule.waitForIdle()
-            rule.onNodeWithTag("quant_sections_$key").assertIsDisplayed()
+        rule.onNodeWithTag("bottom_nav_research").performClick()
+        rule.waitForIdle()
+        for ((section, panel) in listOf("ai_intelligence" to "v4_command_center", "discovery" to "mission_panel", "knowledge" to "knowledge_panel")) {
+            ShellTestSupport.section(rule, section)
+            rule.onNodeWithTag("quant_section_title", useUnmergedTree = true).assertIsDisplayed()
             rule.onNodeWithTag(panel).assertExists()
         }
         rule.onNodeWithTag("bottom_nav_chart").performClick()
@@ -67,10 +68,11 @@ class NavigationAndShellTest {
     fun theChartReturnsAsItWasLeft() {
         rule.setContent { FotApp(uiState = FotUiState()) }
         rule.waitForIdle()
+        ShellTestSupport.tools(rule, ChartToolboxTab.PANELS)
         rule.onNodeWithTag("terminal_mode_focus").performClick()
         rule.waitForIdle()
         val before = rule.onNodeWithTag("terminal_mode_focus").fetchSemanticsNode().config
-        rule.onNodeWithTag("bottom_nav_memory").performClick()
+        rule.onNodeWithTag("bottom_nav_research").performClick()
         rule.waitForIdle()
         rule.onNodeWithTag("quant_open_chart").performClick()
         rule.waitForIdle()
@@ -102,13 +104,14 @@ class TabletShellTest {
         rule.onNodeWithTag("terminal_chart_pane_0").assertExists()
 
         // The Chart tab keeps the mode that was on; the side panels belong to Workspace mode.
+        ShellTestSupport.tools(rule, ChartToolboxTab.PANELS)
         rule.onNodeWithTag("terminal_mode_workspace").performClick()
         rule.waitForIdle()
-        rule.onNodeWithTag("workspace_left_panel_WATCHLIST").performClick()
+        rule.onNodeWithTag("workspace_left_panel_WATCHLIST").performScrollTo().performClick()
         rule.waitForIdle()
         rule.onNodeWithTag("terminal_panel_WATCHLIST").assertExists()
 
-        rule.onNodeWithTag("workspace_right_panel_AI_INTELLIGENCE").performClick()
+        rule.onNodeWithTag("workspace_right_panel_AI_INTELLIGENCE").performScrollTo().performClick()
         rule.waitForIdle()
         rule.onNodeWithTag("terminal_panel_AI_INTELLIGENCE").assertExists()
 

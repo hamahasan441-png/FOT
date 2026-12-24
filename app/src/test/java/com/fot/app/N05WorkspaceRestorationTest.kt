@@ -90,13 +90,13 @@ class N05WorkspaceRestorationTest {
     @Test
     fun everyScreenRestoresItsLastSectionAfterProcessDeath() {
         val samples = listOf(
-            FotNavGroup.MASTER_AI to "master-ai/specialists",
+            FotNavGroup.RESEARCH to "master-ai/specialists",
             FotNavGroup.RESEARCH to "research/backtest_lab",
             FotNavGroup.RESEARCH to "strategy-builder",
-            FotNavGroup.MEMORY to "memory/saved_research",
+            FotNavGroup.RESEARCH to "memory/saved_research",
             FotNavGroup.CHART to "terminal",
         )
-        assertEquals("every screen is covered", FotNavGroup.entries.toSet(), samples.map { it.first }.toSet())
+        assertEquals("every screen that keeps a place is covered", FotNavGroup.entries.toSet() - FotNavGroup.SETTINGS, samples.map { it.first }.toSet())
         launch()
         samples.forEach { (group, route) ->
             assertEquals(route, group, FotNavGroups.groupFor(route))
