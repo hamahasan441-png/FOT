@@ -84,6 +84,7 @@ data class EvolutionWindow(
     val returnPct: Double,
     /** The same window with the strategy that never changed. */
     val unchangedPct: Double,
+    val unchangedTrades: Int,
     /** The same window when the changes are drawn by lot instead of from the failures. */
     val byLotPct: Double,
     /** What went wrong in the losing trades of this window. Observations, not causes. */
@@ -161,7 +162,7 @@ object EvolvingWalkForward {
                 val failures = own.learn(test, plan)
                 lot.learn(byLot, plan)
                 say(plan, own.number, failures, test)
-                windows += EvolutionWindow(plan, own.number, own.strategy, tried, test.trades, work.net(test), work.net(unchanged), work.net(byLot), failures)
+                windows += EvolutionWindow(plan, own.number, own.strategy, tried, test.trades, work.net(test), work.net(unchanged), unchanged.trades.size, work.net(byLot), failures)
             }
         }
         val gain = range(windows, request.rules) { it.returnPct - it.unchangedPct }
@@ -192,6 +193,12 @@ object EvolvingWalkForward {
             add("${verdict.label}: ${windows.size} test windows, ${windows.map { it.version }.distinct().size} versions, ${work.tested.size} strategies scored.")
             if (gain != null) add("Mean difference per window to the unchanged strategy: ${text(gain)} percent points.")
             if (overLot != null) add("Mean difference per window to changes by lot: ${text(overLot)} percent points.")
+            if (windows.any { it.version > 1 }) {
+                if (overLot == null || overLot.first <= 0) add("It is not shown that the look at the failures chose better than the lot did.")
+                val made = windows.sumOf { it.trades.size }
+                val before = windows.sumOf { it.unchangedTrades }
+                if (own <= 0 && made < before) add("It made $made trades and the unchanged strategy $before. Losing less by trading less is no edge.")
+            }
             if (windows.isNotEmpty() && own <= 0) add("The evolving strategy itself lost ${String.format(Locale.ROOT, "%.2f", -own)} % on the tested bars.")
             if (!purge.holdingPeriodKnown) add("The strategy has no longest holding time, so no bars could be left out between training and test.")
             add("This is research on development bars. It approves nothing and promotes nothing.")

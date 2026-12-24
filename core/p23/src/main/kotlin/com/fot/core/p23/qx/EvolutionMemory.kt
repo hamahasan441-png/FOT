@@ -35,6 +35,7 @@ internal object EvolutionMemory {
         val statement = buildString {
             append("${first.name}, changed between ${r.windows.size} tests by what failed in them. ${r.verdict.label}.")
             r.gainRange?.let { append(" ${r.reasons.first { x -> x.startsWith("Mean difference per window to the unchanged") }}") }
+            r.reasons.filter { "no edge" in it || "not shown" in it.lowercase() && "failures" in it }.forEach { append(" $it") }
             refused(r).takeIf { it.isNotEmpty() }?.let { append(" Refused: ${it.joinToString(" ")}") }
         }
         val claims = StudyClaims(ledger, runId, "evolving-walk-forward", listOf(datasetId), series.symbol,

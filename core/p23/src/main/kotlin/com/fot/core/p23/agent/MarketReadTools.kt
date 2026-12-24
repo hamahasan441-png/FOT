@@ -523,7 +523,7 @@ internal class MarketReadTools(
         val counted = countedStrategies(report.tested, data)
         val kept = if (scope == null) 0 else scope.mutate { keep(report, data) }
         return span(data.candles) + counted + mapOf("strategy" to "${strategy.id}@${strategy.version}", "verdict" to report.verdict.name,
-            "reasons" to report.reasons.joinToString(" ").take(900), "windows" to report.windows.size.toString(),
+            "reasons" to report.reasons.joinToString(" ").take(1_200), "windows" to report.windows.size.toString(),
             "rules" to report.rules.let { "${it.mode.name.lowercase()} windows; ${it.inSampleBars} bars for training and the check, then ${it.testBars} bars of test; at most ${it.changesPerWindow} changes before a test; a change must win in training and in the check" },
             "versions" to EvolutionMemory.versions(report).joinToString("\n").ifEmpty { "V1 only" },
             "refused" to EvolutionMemory.refused(report).joinToString("\n").ifEmpty { "none" },

@@ -94,10 +94,19 @@ class EvolvingWalkForwardTest {
         val w = report.windows[3]
         val plain = BacktestLabEngine.run(BacktestLabRequest(base, data, costs = P22TestFixtures.realisticCosts(), warmUpBars = rules.warmUpBars, startIndex = w.plan.testStart, endIndex = w.plan.testEnd, positionManagement = PositionManagement(maxBarsInTrade = 20)))
         assertEquals(plain.metrics!!.netReturnPct, w.unchangedPct, 1e-12)
+        assertEquals(plain.trades.size, w.unchangedTrades)
         assertTrue(report.tested.containsAll(report.versions))
         assertTrue("refused changes and changes by lot count too", report.tested.size > report.versions.size)
         assertEquals(report.tested.size, report.tested.distinct().size)
         assertTrue(report.purge.holdingPeriodKnown)
+    }
+
+    /** Measured on real prices: a filter makes a losing strategy lose less, and that must not read like a success. */
+    @Test fun a_smaller_loss_from_fewer_trades_is_called_no_edge() {
+        val r = (1..8).map { EvolvingWalkForward.run(request(series(5_000, it))) }.first { r ->
+            r.versions.size > 1 && r.compoundedPct <= 0 && r.windows.sumOf { it.trades.size } < r.windows.sumOf { it.unchangedTrades } }
+        assertTrue("${r.reasons}", r.reasons.any { "trading less is no edge" in it })
+        assertTrue(r.gainOverLotRange?.let { it.first > 0 } == true || r.reasons.any { "not shown that the look at the failures" in it })
     }
 
     @Test fun few_windows_give_no_answer_and_a_stop_is_said() {
