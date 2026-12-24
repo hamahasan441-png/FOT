@@ -25,6 +25,9 @@ import com.fot.core.p23.marketdata.fetch.FetchResponse
 import com.fot.feature.autonomous.AutonomousController
 import com.fot.feature.autonomous.BankPage
 import com.fot.feature.autonomous.DukascopyWebActivity
+import com.fot.feature.autonomous.JForexInApp
+import com.fot.core.p23.marketdata.live.jforex.BankMarket
+import java.io.File
 import com.fot.feature.autonomous.QuantSettingsSections
 import com.fot.feature.autonomous.SettingsCategory
 import com.fot.feature.workspace.terminal.TerminalController
@@ -91,6 +94,7 @@ class DukascopyTest {
         fun until(done: () -> Boolean) { rule.waitUntil(timeoutMillis = 20_000) { ShadowLooper.idleMainLooper(); done() }; rule.waitForIdle() }
         fun shown(text: String) = rule.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty()
 
+        click("bank_mode_termux")
         rule.onNodeWithTag("bridge_add_EURUSD").assertDoesNotExist()
         rule.onNodeWithTag("bridge_code").performScrollTo().performTextInput("wrong")
         click("bridge_connect")
@@ -113,6 +117,72 @@ class DukascopyTest {
         until { t.feedBadge(t.state.activePane()) != "LIVE" }
         assertNull(t.liveSettings.pairingCode)
         assertTrue(rule.onAllNodesWithTag("bridge_status").fetchSemanticsNodes().isEmpty())
+    }
+
+    /** A made-up bank behind the SDK steps, because the SDK is not part of FOT. */
+    private class MadeBank : BankMarket {
+        override val state = BankMarket.State.CONNECTED
+        override val demo = true
+        override fun serverTime() = System.currentTimeMillis()
+        override fun find(symbol: String) = all().firstOrNull { it.symbol == symbol } ?: throw BankMarket.Refused.unknown(symbol)
+        override fun all() = listOf(BankMarket.Listing("EURUSD", "EUR/USD", "FOREX", "EUR", "USD", 5), BankMarket.Listing("XAUUSD", "XAU/USD", "METAL", "XAU", "USD", 3))
+        override fun bars(symbol: String, minutes: Int, limit: Int, since: Long?, until: Long?): BankMarket.Bars {
+            val step = minutes * 60_000L
+            val running = serverTime() / step * step
+            val first = since?.let { (it + step - 1) / step * step } ?: (running - limit * step)
+            val closed = generateSequence(first) { it + step }.takeWhile { it < running }.take(limit).map { BankMarket.Bar(it, 1.1, 1.2, 1.0, 1.15, 2.0) }.toList()
+            return BankMarket.Bars(closed, null, BankMarket.Quote(2400.5, 2400.9, serverTime()), serverTime())
+        }
+    }
+
+    @Test
+    fun theOwnerLogsInInsideFotSeesEveryInstrumentAndGoldLive() {
+        val dir = temp.newFolder()
+        val logins = ArrayList<Pair<String, String>>()
+        val hooks = JForexInApp.Hooks(
+            supported = true,
+            load = { _, _, progress -> progress(1, 1); javaClass.classLoader!! },
+            start = { _, _ -> object : JForexInApp.BankMarketLogin {
+                override val market: BankMarket = MadeBank()
+                override fun login(user: String, password: String) { logins += user to password }
+                override fun close() {}
+            } },
+        )
+        val sdkDir = File(dir, "p2.2/jforex/sdk").apply { mkdirs() }
+        val t = TerminalController(filesDir = dir)
+        val c = AutonomousController(filesDir = dir, terminal = t, liveTransport = { DownloadTransport { error("No network in this test.") } }, jforexHooks = hooks)
+        rule.setContent {
+            FotTheme { Column(Modifier.verticalScroll(rememberScrollState())) { QuantSettingsSections(c, startOpen = setOf(SettingsCategory.MARKET_DATA)) } }
+            LiveFeedEffect(c.live, t)
+        }
+        rule.waitForIdle()
+        fun click(tag: String) { rule.onNodeWithTag(tag).performScrollTo().performSemanticsAction(SemanticsActions.OnClick); rule.waitForIdle() }
+        fun until(done: () -> Boolean) { rule.waitUntil(timeoutMillis = 20_000) { ShadowLooper.idleMainLooper(); done() }; rule.waitForIdle() }
+
+        rule.onNodeWithTag("bank_download").assertExists()
+        rule.onNodeWithTag("bank_user").assertDoesNotExist()
+        // The files are there as if the owner had downloaded them.
+        com.fot.core.p23.marketdata.live.jforex.JForexSdk.LOCKED.forEach { File(sdkDir, it.name).writeText("") }
+        c.live.inApp.logout()
+        rule.waitForIdle()
+        rule.onNodeWithTag("bank_user").performScrollTo().performTextInput("demo-user")
+        rule.onNodeWithTag("bank_password").performScrollTo().performTextInput("secret")
+        click("bank_login")
+        until { t.liveSettings.bridgeActive && c.live.bankInstruments.isNotEmpty() }
+        assertEquals(listOf("demo-user" to "secret"), logins)
+        assertTrue(t.liveSettings.inApp)
+        assertFalse("the password is not stored", File(dir, "p2.2").walk().filter { it.isFile }.any { "secret" in it.readText(Charsets.ISO_8859_1) })
+        until { rule.onAllNodesWithText("Connected, demo account", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        click("bridge_add_XAUUSD")
+        until { t.liveSettings.instruments.isNotEmpty() }
+        click("bridge_open_XAUUSD")
+        until { t.candlesFor(0).isNotEmpty() }
+        assertEquals("LIVE", t.feedBadge(t.state.activePane()))
+        assertTrue(rule.onAllNodesWithText("Bid 2400.5, ask 2400.9", substring = true).fetchSemanticsNodes().isNotEmpty())
+
+        click("bank_logout")
+        until { t.feedBadge(t.state.activePane()) != "LIVE" }
+        assertFalse(t.liveSettings.bridgeActive)
     }
 
     @Test

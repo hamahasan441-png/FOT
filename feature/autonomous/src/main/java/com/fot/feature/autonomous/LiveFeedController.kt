@@ -9,6 +9,7 @@ import com.fot.core.model.Instrument
 import com.fot.core.model.Timeframe
 import com.fot.core.p23.marketdata.fetch.DownloadTransport
 import com.fot.core.p23.marketdata.live.BinanceSpotProvider
+import com.fot.core.p23.marketdata.live.BridgeListing
 import com.fot.core.p23.marketdata.live.BridgeStatus
 import com.fot.core.p23.marketdata.live.JForexBridgeSource
 import com.fot.core.p23.marketdata.live.LiveBarSource
@@ -35,9 +36,20 @@ class LiveFeedController internal constructor(
     /** Called on the main thread after new states reached the charts. */
     private val onStates: (List<LiveSeriesState>) -> Unit = {},
     bridgeTransport: () -> DownloadTransport = { LoopbackTransport() },
+    /** Where the SDK of the bank is kept inside FOT, or null when nothing is stored. */
+    jforexDir: java.io.File? = null,
+    sdkTransport: () -> DownloadTransport = transport,
+    jforexHooks: JForexInApp.Hooks = JForexInApp.Hooks(),
 ) {
+    val inApp = JForexInApp(jforexDir, sdkTransport, publish, jforexHooks)
+    private val loopback by lazy(bridgeTransport)
+
     internal val provider by lazy { BinanceSpotProvider(transport()) }
-    internal val bridge by lazy { JForexBridgeSource(bridgeTransport()) { settings.pairingCode } }
+    internal val bridge by lazy {
+        JForexBridgeSource(DownloadTransport { (if (settings.inApp) inApp.transport else loopback).execute(it) }) {
+            if (settings.inApp) JForexBridgeSource.IN_APP_CODE else settings.pairingCode
+        }
+    }
 
     /** One source with its own thread. */
     private inner class Line(val source: () -> LiveBarSource, val on: () -> Boolean, val mine: (Instrument) -> Boolean) {
@@ -93,8 +105,40 @@ class LiveFeedController internal constructor(
     fun connectBridge(code: String) {
         val given = code.trim().lowercase().ifEmpty { settings.pairingCode.orEmpty() }
         if (!JForexBridgeSource.CODE.matches(given)) { message = "The pairing code has 32 letters and digits. The bridge shows it when it starts."; return }
-        change(settings.copy(bridge = true, pairingCode = given))
+        change(settings.copy(bridge = true, pairingCode = given, inApp = false))
         checkBridge()
+    }
+
+    /** Logs in to Dukascopy inside FOT and switches its prices on. */
+    fun loginInApp(user: String, password: String) = inApp.login(user, password) {
+        bridgeStatus = null
+        change(settings.copy(bridge = true, inApp = true))
+        checkBridge()
+        loadBankInstruments()
+    }
+
+    fun logoutInApp() {
+        inApp.logout()
+        bankInstruments = emptyList()
+        disconnectBridge(forget = false)
+    }
+
+    /** Every instrument the bank offers to the account, read once after the login. */
+    var bankInstruments: List<BridgeListing> by mutableStateOf(emptyList())
+        private set
+
+    fun loadBankInstruments() {
+        if (!settings.bridgeActive) return
+        thread(name = "fot-bank-instruments", isDaemon = true) {
+            val got = runCatching { bridge.instruments() }.getOrNull()
+            publish {
+                when (got) {
+                    is ProviderResult.Success -> bankInstruments = got.value
+                    is ProviderResult.Failure -> message = got.message
+                    null -> {}
+                }
+            }
+        }
     }
 
     fun disconnectBridge(forget: Boolean) {

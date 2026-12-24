@@ -10,6 +10,7 @@ the SDK is in this repository or in the app.
 | JForex inside the app: login, prices, account, orders | **Blocked** | No licence for use inside another app was found, and nobody has tried it on a phone with an account |
 | Binary options: every function | **Not supported** | Dukascopy publishes no interface for applications |
 | Orders with real money | **Off** | FOT has no path for them |
+| Live and past prices from the SDK that the owner downloads into the app (demo accounts) | Built, **not tested on a phone** | V5-DEC-14 |
 | Live prices from the JForex bridge that the owner runs in Termux | Built, **not tested with an account** | V5-DEC-13 in `fot-v5/11_DECISIONS_REQUIRED.md`, `services/jforex_bridge/README.md` |
 | Past ticks and bars from Dukascopy files | Works | The owner imports files that they have (`PHASE04_BI5_ZIP_IMPORT.md`) |
 

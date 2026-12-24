@@ -25,6 +25,7 @@ dependencies {
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.okhttp)
     implementation(libs.xz)
+    implementation(libs.r8)
     testImplementation(project(":core:fixtures"))
     testImplementation(libs.junit)
 }

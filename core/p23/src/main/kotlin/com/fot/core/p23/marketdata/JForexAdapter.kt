@@ -20,7 +20,7 @@ object JForexAdapter : BrokerAdapter {
         if (f == BrokerFunction.REAL_ORDERS) FunctionStatus(f, FunctionState.OFF, NO_REAL_MONEY) else FunctionStatus(f, FunctionState.BLOCKED, WHY)
     }
     override val needs = listOf(
-        "Live prices do not need this: the JForex bridge gives them. See Settings > Market data > Dukascopy.",
+        "Live prices do not need this: the SDK that the owner downloads into the app, or the JForex bridge, gives them. See Settings > Market data > Dukascopy.",
         "A written permission of Dukascopy to ship its SDK, or parts of it, in an Android app.",
         "A demo account of the owner, for a test of the login and the prices on a phone.",
         "Until then: files with past ticks or bars that the owner has can be imported under Research > Data.",

@@ -31,6 +31,10 @@ public final class BridgeServerTest {
             if (!symbol.equals("EURUSD")) throw Refused.unknown(symbol);
             return new Listing("EURUSD", "EUR/\"USD\"", "FOREX", "EUR", "USD", 5);
         }
+        @Override public List<Listing> all() throws Refused {
+            if (state != State.CONNECTED) throw Refused.offline();
+            return List.of(find("EURUSD"), new Listing("XAUUSD", "XAU/USD", "METAL", "XAU", "USD", 3));
+        }
         @Override public Bars bars(String symbol, int minutes, int limit, Long since, Long until) throws Refused {
             if (state != State.CONNECTED) throw Refused.offline();
             asked.add(symbol + " " + minutes + " " + limit + " " + since + " " + until);
@@ -49,6 +53,7 @@ public final class BridgeServerTest {
             same("questions", List.of("EURUSD 5 10 7 null", "EURUSD 60 500 null 9"), market.asked);
 
             status(404, s, "/v1/instrument?symbol=NOPE");
+            same("instruments", "{\"instruments\":[{\"symbol\":\"EURUSD\",\"name\":\"EUR/\\\"USD\\\"\",\"type\":\"FOREX\",\"base\":\"EUR\",\"quote\":\"USD\",\"precision\":5},{\"symbol\":\"XAUUSD\",\"name\":\"XAU/USD\",\"type\":\"METAL\",\"base\":\"XAU\",\"quote\":\"USD\",\"precision\":3}]}", ok(s, "/v1/instruments"));
             status(404, s, "/v1/orders");
             for (String q : List.of("symbol=EURUSD&minutes=7", "symbol=EURUSD&minutes=1&limit=1001", "symbol=EURUSD&minutes=1&limit=0", "symbol=EURUSD&minutes=1&since=x", "symbol=../x&minutes=1", "minutes=1"))
                 status(400, s, "/v1/bars?" + q);

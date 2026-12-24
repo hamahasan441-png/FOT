@@ -1,0 +1,293 @@
+package com.fot.core.p23.marketdata.live.jforex
+
+import java.io.File
+import java.lang.reflect.InvocationHandler
+import java.lang.reflect.InvocationTargetException
+import java.lang.reflect.Method
+import java.lang.reflect.Proxy
+import java.util.concurrent.Callable
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.Future
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
+
+/**
+ * Dukascopy through the official JForex SDK inside the app, with the login of the owner. The SDK is loaded by [loader]
+ * from the files the owner downloaded, so FOT is built without it and reaches it by reflection. The reader that the SDK
+ * runs places no orders: the order interface is never asked for. It follows `services/jforex_bridge/JForexMarket.java`.
+ */
+class JForexEngine(private val loader: ClassLoader, home: File, override val demo: Boolean) : BankMarket {
+    private val jnlp = if (demo) DEMO_ADDRESS else LIVE_ADDRESS
+    private val quotes = ConcurrentHashMap<Any, BankMarket.Quote>()
+    private val followed = LinkedHashSet<Any>()
+    @Volatile private var context: Any? = null
+    @Volatile private var connected = false
+    @Volatile private var loggedIn = false
+    @Volatile private var closing = false
+    private var user = ""
+    private var password = ""
+    private var recovery: Thread? = null
+
+    private val iClient = type("com.dukascopy.api.system.IClient")
+    private val iContext = type("com.dukascopy.api.IContext")
+    private val iHistory = type("com.dukascopy.api.IHistory")
+    private val instrumentType = type("com.dukascopy.api.Instrument")
+    private val periodType = type("com.dukascopy.api.Period")
+    private val sideType = type("com.dukascopy.api.OfferSide")
+    private val filterType = type("com.dukascopy.api.Filter")
+    private val bid = sideType.getField("BID").get(null)
+    private val weekends = filterType.getField("WEEKENDS").get(null)
+    private val periods = mapOf(1 to "ONE_MIN", 5 to "FIVE_MINS", 15 to "FIFTEEN_MINS", 30 to "THIRTY_MINS", 60 to "ONE_HOUR", 240 to "FOUR_HOURS", 1_440 to "DAILY")
+        .mapValues { periodType.getField(it.value).get(null) }
+    private val client: Any
+
+    init {
+        // The SDK keeps its files below the home folder, and the app has none of its own.
+        File(home, "JForex").mkdirs()
+        System.setProperty("user.home", home.absolutePath)
+        // Its log library would read the configuration in the SDK, which writes the talk with the login server everywhere.
+        System.setProperty("log4j.defaultInitOverride", "true")
+        client = inSdk { type("com.dukascopy.api.system.ClientFactory").getMethod("getDefaultInstance").invoke(null)!! }
+        val listener = type("com.dukascopy.api.system.ISystemListener")
+        call(iClient, client, "setSystemListener", arrayOf(listener), proxy(listener) { name, _ ->
+            when (name) {
+                "onStop" -> context = null
+                "onConnect" -> connected = true
+                "onDisconnect" -> {
+                    connected = false
+                    if (!closing && loggedIn) recover()
+                }
+            }
+            null
+        })
+    }
+
+    /** Logs in and waits until prices can be read. A live account needs a PIN, which the SDK asks for with a picture that Android cannot show. */
+    fun login(user: String, password: String) {
+        this.user = user
+        this.password = password
+        inSdk {
+            call(iClient, client, "connect", arrayOf(String::class.java, String::class.java, String::class.java), jnlp, user, password)
+            if (!waitFor(120) { isConnected() }) throw TimeoutException("The price server of Dukascopy did not answer within 2 minutes. Try another network, for example Wi-Fi instead of mobile data.")
+            connected = true
+            openContext()
+            loggedIn = true
+        }
+    }
+
+    fun close() {
+        closing = true
+        runCatching { call(iClient, client, "disconnect", arrayOf()) }
+    }
+
+    override val state: BankMarket.State
+        get() = when {
+            connected && context != null -> BankMarket.State.CONNECTED
+            loggedIn && !closing -> BankMarket.State.CONNECTING
+            else -> BankMarket.State.DISCONNECTED
+        }
+
+    override fun serverTime(): Long = context?.let { call(iContext, it, "getTime", arrayOf()) as Long } ?: System.currentTimeMillis()
+
+    override fun find(symbol: String): BankMarket.Listing {
+        if (state != BankMarket.State.CONNECTED) throw BankMarket.Refused.offline()
+        return listing(instrument(symbol))
+    }
+
+    override fun all(): List<BankMarket.Listing> {
+        if (state != BankMarket.State.CONNECTED) throw BankMarket.Refused.offline()
+        return available().map(::listing).sortedBy { it.symbol }
+    }
+
+    override fun bars(symbol: String, minutes: Int, limit: Int, since: Long?, until: Long?): BankMarket.Bars {
+        if (state != BankMarket.State.CONNECTED) throw BankMarket.Refused.offline()
+        val instrument = instrument(symbol)
+        val period = periods[minutes] ?: throw BankMarket.Refused(400, "BAD_REQUEST", "Dukascopy has no bars of $minutes minutes here.")
+        follow(instrument)
+        return ask { read(instrument, period, limit, since, until) }
+    }
+
+    private fun listing(i: Any): BankMarket.Listing {
+        fun currency(name: String) = get(get(i, name)!!, "getCurrencyCode") as String
+        return BankMarket.Listing(i.toString().replace("/", ""), get(i, "getName") as String, (get(i, "getType") as Enum<*>).name,
+            currency("getPrimaryJFCurrency"), currency("getSecondaryJFCurrency"), get(i, "getTickScale") as Int)
+    }
+
+    private fun available(): Collection<Any> = (call(iClient, client, "getAvailableInstruments", arrayOf()) as Collection<*>).filterNotNull()
+
+    private fun instrument(symbol: String): Any = available().firstOrNull { it.toString().replace("/", "") == symbol } ?: throw BankMarket.Refused.unknown(symbol)
+
+    private fun isConnected() = call(iClient, client, "isConnected", arrayOf()) as Boolean
+
+    /** Prices arrive only for instruments that were asked for. */
+    private fun follow(instrument: Any) {
+        val next = synchronized(followed) {
+            if (instrument in followed) return
+            if (followed.size >= MAX_INSTRUMENTS) throw BankMarket.Refused(400, "TOO_MANY", "FOT follows at most $MAX_INSTRUMENTS markets of Dukascopy at a time. Log in again to begin a new list.")
+            LinkedHashSet(followed).apply { add(instrument) }
+        }
+        ask { subscribe(next) }
+        synchronized(followed) { followed.add(instrument) }
+    }
+
+    private fun subscribe(instruments: Set<Any>) {
+        call(iContext, context!!, "setSubscribedInstruments", arrayOf(Set::class.java, Boolean::class.javaPrimitiveType!!), instruments, false)
+    }
+
+    private fun openContext() {
+        if (context != null) return
+        val strategy = type("com.dukascopy.api.IStrategy")
+        call(iClient, client, "startStrategy", arrayOf(strategy), proxy(strategy) { name, args ->
+            when (name) {
+                "onStart" -> context = args!![0]
+                "onStop" -> context = null
+                "onTick" -> {
+                    val tick = args!![1]!!
+                    quotes[args[0]!!] = BankMarket.Quote(get(tick, "getBid") as Double, get(tick, "getAsk") as Double, get(tick, "getTime") as Long)
+                }
+            }
+            null
+        })
+        if (!waitFor(30) { context != null }) throw TimeoutException("The price reader did not start.")
+        val again = synchronized(followed) { LinkedHashSet(followed) }
+        if (again.isNotEmpty()) ask { subscribe(again) }
+    }
+
+    private fun recover() {
+        synchronized(this) {
+            if (recovery?.isAlive == true) return
+            recovery = Thread({ reconnect() }, "fot-jforex-reconnect").apply { isDaemon = true; contextClassLoader = loader; start() }
+        }
+    }
+
+    /** First the light way, which keeps the session; after five tries a new login with the same account. */
+    private fun reconnect() {
+        var pause = 3L
+        var turn = 1
+        while (!closing) {
+            try {
+                TimeUnit.SECONDS.sleep(pause)
+                if (!isConnected()) {
+                    if (turn <= 5 && call(iClient, client, "isReconnectAllowed", arrayOf()) as Boolean) call(iClient, client, "reconnect", arrayOf())
+                    else call(iClient, client, "connect", arrayOf(String::class.java, String::class.java, String::class.java), jnlp, user, password)
+                }
+                if (waitFor(20) { isConnected() }) { connected = true; openContext(); return }
+            } catch (_: InterruptedException) {
+                return
+            } catch (_: Exception) {
+            }
+            pause = minOf(pause * 2, 60)
+            turn++
+        }
+    }
+
+    private fun read(instrument: Any, period: Any, limit: Int, since: Long?, until: Long?): BankMarket.Bars {
+        val c = context ?: throw BankMarket.Refused.offline()
+        val history = call(iContext, c, "getHistory", arrayOf())!!
+        val now = call(iContext, c, "getTime", arrayOf()) as Long
+        val step = get(period, "getInterval") as Long
+        fun barStart(t: Long) = call(iHistory, history, "getBarStart", arrayOf(periodType, Long::class.javaPrimitiveType!!), period, t) as Long
+        val running = barStart(now)
+        var newest = running - step
+        if (until != null) newest = minOf(newest, barStart(until + 1) - step)
+        val closed = ArrayList<BankMarket.Bar>()
+        if (since == null) {
+            bars(history, instrument, period, limit, newest).forEach { closed += bar(it) }
+        } else {
+            var from = barStart(since)
+            if (from < since) from += step
+            // The filter leaves out the flat bars of a closed market, so one stretch can hold fewer bars than it is long.
+            while (closed.size < limit && from <= newest) {
+                val to = minOf(newest, from + (limit - 1L) * step)
+                for (b in range(history, instrument, period, from, to)) if (closed.size < limit) closed += bar(b)
+                from = to + step
+            }
+            if (closed.size == limit && closed.last().time < newest) return BankMarket.Bars(closed, null, null, now)
+        }
+        val open = if (until == null) call(iHistory, history, "getBar", arrayOf(instrumentType, periodType, sideType, Int::class.javaPrimitiveType!!), instrument, period, bid, 0) else null
+        val quote = quotes[instrument] ?: call(iHistory, history, "getLastTick", arrayOf(instrumentType), instrument)?.let {
+            BankMarket.Quote(get(it, "getBid") as Double, get(it, "getAsk") as Double, get(it, "getTime") as Long)
+        }
+        val running0 = open?.let(::bar)?.takeIf { it.time == running }
+        return BankMarket.Bars(closed, running0, if (until == null) quote else null, now)
+    }
+
+    private fun bars(history: Any, instrument: Any, period: Any, count: Int, newest: Long): List<Any> =
+        (call(iHistory, history, "getBars", arrayOf(instrumentType, periodType, sideType, filterType, Int::class.javaPrimitiveType!!, Long::class.javaPrimitiveType!!, Int::class.javaPrimitiveType!!),
+            instrument, period, bid, weekends, count, newest, 0) as List<*>).filterNotNull()
+
+    private fun range(history: Any, instrument: Any, period: Any, from: Long, to: Long): List<Any> =
+        (call(iHistory, history, "getBars", arrayOf(instrumentType, periodType, sideType, filterType, Long::class.javaPrimitiveType!!, Long::class.javaPrimitiveType!!),
+            instrument, period, bid, weekends, from, to) as List<*>).filterNotNull()
+
+    private fun bar(b: Any) = BankMarket.Bar(get(b, "getTime") as Long, get(b, "getOpen") as Double, get(b, "getHigh") as Double, get(b, "getLow") as Double, get(b, "getClose") as Double, get(b, "getVolume") as Double)
+
+    /** The SDK allows its data only on the thread of the reader. */
+    private fun <T> ask(question: () -> T): T {
+        val c = context ?: throw BankMarket.Refused.offline()
+        @Suppress("UNCHECKED_CAST")
+        val answer = call(iContext, c, "executeTask", arrayOf(Callable::class.java), Callable { question() }) as Future<T>
+        try {
+            return answer.get(ANSWER_SECONDS, TimeUnit.SECONDS)
+        } catch (_: TimeoutException) {
+            answer.cancel(true)
+            throw BankMarket.Refused(503, "SLOW_ANSWER", "Dukascopy is still loading these bars. The next request asks again.")
+        } catch (e: ExecutionException) {
+            (e.cause as? BankMarket.Refused)?.let { throw it }
+            throw BankMarket.Refused(503, "NO_ANSWER", "Dukascopy did not give these bars: ${e.cause?.message}")
+        }
+    }
+
+    private fun type(name: String): Class<*> = Class.forName(name, true, loader)
+
+    /** Runs [work] with the loader of the SDK as the loader of the thread, which the SDK uses to find its parts. */
+    private fun <T> inSdk(work: () -> T): T {
+        val thread = Thread.currentThread()
+        val before = thread.contextClassLoader
+        thread.contextClassLoader = loader
+        try {
+            return work()
+        } finally {
+            thread.contextClassLoader = before
+        }
+    }
+
+    private fun proxy(type: Class<*>, handle: (String, Array<Any?>?) -> Any?): Any =
+        Proxy.newProxyInstance(loader, arrayOf(type), InvocationHandler { self, method: Method, args ->
+            when (method.name) {
+                "equals" -> self === args?.get(0)
+                "hashCode" -> System.identityHashCode(self)
+                "toString" -> "FOT reader"
+                else -> handle(method.name, args)
+            }
+        })
+
+    companion object {
+        const val DEMO_ADDRESS = "https://platform.dukascopy.com/demo/jforex.jnlp"
+        const val LIVE_ADDRESS = "https://platform.dukascopy.com/live/jforex.jnlp"
+        private const val MAX_INSTRUMENTS = 20
+        private const val ANSWER_SECONDS = 40L
+
+        private fun call(type: Class<*>, target: Any, name: String, params: Array<Class<*>>, vararg args: Any?): Any? = try {
+            type.getMethod(name, *params).invoke(target, *args)
+        } catch (e: InvocationTargetException) {
+            throw e.targetException
+        }
+
+        /** A getter without arguments on the public type that declares it. */
+        private fun get(target: Any, name: String): Any? {
+            val method = generateSequence(target.javaClass) { it.superclass }.flatMap { sequenceOf(it) + it.interfaces.asSequence() }
+                .mapNotNull { k -> runCatching { k.getMethod(name) }.getOrNull()?.takeIf { java.lang.reflect.Modifier.isPublic(k.modifiers) } }.first()
+            return try { method.invoke(target) } catch (e: InvocationTargetException) { throw e.targetException }
+        }
+
+        private fun waitFor(seconds: Int, done: () -> Boolean): Boolean {
+            repeat(seconds * 5) {
+                if (done()) return true
+                Thread.sleep(200)
+            }
+            return done()
+        }
+    }
+}

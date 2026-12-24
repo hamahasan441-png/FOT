@@ -726,6 +726,29 @@
    "limitations": "The login, live prices and Termux were not tested. The build environment has no account.",
    "remaining_risks": "",
    "next_action": "The owner starts the bridge with the demo account and says whether prices arrive."
+  },
+  {
+   "id": "MASTER-6",
+   "phase": "OWNER REQUEST",
+   "title": "The JForex SDK inside the app, with a list of every instrument",
+   "status": "BLOCKED",
+   "depends_on": [],
+   "commits": [],
+   "files": [
+    "core/p23/src/main/kotlin/com/fot/core/p23/marketdata/live/jforex",
+    "feature/autonomous/src/main/java/com/fot/feature/autonomous/JForexInApp.kt",
+    "feature/autonomous/src/main/java/com/fot/feature/autonomous/DukascopySection.kt"
+   ],
+   "upstream": [],
+   "tests": [
+    "JForexInAppCoreTest",
+    "JForexEngineSdkCheck",
+    "DukascopyTest"
+   ],
+   "result": "Built. FOT downloads the SDK, turns it into Android code on the phone and logs in to a demo account. See V5-DEC-14.",
+   "limitations": "Not tested on a phone. Live accounts need the Termux bridge.",
+   "remaining_risks": "",
+   "next_action": "The owner installs the new app, logs in with the demo account and says what happens."
   }
  ]
 }

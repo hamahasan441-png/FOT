@@ -77,6 +77,11 @@ public final class BridgeServer implements AutoCloseable {
                 .put("account", market.demo() ? "DEMO" : "LIVE").put("serverTime", market.serverTime()).end();
             case "/v1/instrument" -> listing(market.find(symbol(q)));
             case "/v1/bars" -> bars(q);
+            case "/v1/instruments" -> {
+                StringBuilder all = new StringBuilder("[");
+                for (Market.Listing l : market.all()) all.append(all.length() > 1 ? "," : "").append(listing(l));
+                yield new Json().raw("instruments", all.append(']').toString()).end();
+            }
             default -> throw new Market.Refused(404, "UNKNOWN_PATH", "The bridge does not know this question.");
         };
     }

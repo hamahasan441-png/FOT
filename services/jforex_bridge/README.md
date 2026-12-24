@@ -3,7 +3,8 @@
 Live prices of Dukascopy for the charts of FOT. This small program runs in Termux on the same phone as FOT. It logs in with
 the official JForex SDK of the bank and gives FOT candles and the current offer. It has no function for orders.
 
-FOT works without it.
+FOT works without it. FOT can also download the SDK and log in to a demo account by itself, without Termux: Settings >
+Market data > Dukascopy > Inside FOT. The bridge is still the way for a live account.
 
 **State:** built and tested with a made-up market. On 2026-12-24 the owner started it in Termux, and the login server accepted
 the demo account. Live prices and a live account are not confirmed yet.
@@ -65,6 +66,7 @@ in place. To end the bridge press Ctrl+C.
 |---|---|
 | `/v1/status` | State of the connection, demo or live, server time |
 | `/v1/instrument?symbol=EURUSD` | Name, kind, currencies, digits after the point |
+| `/v1/instruments` | Every instrument the account can see |
 | `/v1/bars?symbol=EURUSD&minutes=60&limit=500` | Finished candles, the running one, bid and ask. `since` and `until` in milliseconds are optional |
 
 A failure has a `code` and a `message`.
