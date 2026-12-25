@@ -65,6 +65,10 @@ import com.fot.core.p23.quant.pattern.Likeness
 import com.fot.core.p23.quant.pattern.PatternStudy
 import com.fot.core.p23.quant.pattern.TellingResult
 import com.fot.core.p23.quant.replay.TradeExecutionStudy
+import com.fot.core.p23.quant.scenario.ForecastLedger
+import com.fot.core.p23.quant.scenario.ScenarioDesk
+import com.fot.core.p23.quant.scenario.ScenarioEstimate
+import com.fot.core.p23.quant.scenario.ScenarioWords
 import com.fot.core.p23.qx.EvolutionMemory
 import com.fot.core.p23.qx.QxFormulaDiscovery
 import com.fot.core.p23.qx.QxLevelResearch
@@ -100,11 +104,14 @@ internal class MarketReadTools(
     private val stored: (String) -> FactorExpression? = { null },
     /** Keeps what a study found, also when it failed. Gives the number of new entries. */
     private val keep: (EvolutionReport, MarketSeries) -> Int = { _, _ -> 0 },
+    private val scenarios: ScenarioDesk? = null,
+    /** Closed bars of the same market, also those that the chart does not hold. */
+    private val history: (MarketSeries, Int) -> List<Candle> = { s, _ -> s.candles },
 ) {
     companion object {
         val names = setOf(
             "GetMarketStructure", "InspectLiquidity", "InspectVolatility", "CompareTimeframes", "CalculateIndicator",
-            "CalculateFactor", "RunBacktest", "RunWalkForward", "RunReplay", "StudyPriceLevels", "ForecastLevel",
+            "CalculateFactor", "RunBacktest", "RunWalkForward", "RunReplay", "StudyPriceLevels", "ForecastLevel", "ForecastScenarios",
             "StudyFormula", "SearchFormulas", "InspectPositioning", "StudyPatterns", "SimulateExecution",
             "RunEvolvingWalkForward", "StudyBinaryContract",
         )
@@ -179,6 +186,7 @@ internal class MarketReadTools(
             }
             "SimulateExecution" -> execution(strategy(input), costs(input), input["delayMs"]?.toLong() ?: 250)
             "ForecastLevel" -> forecast()
+            "ForecastScenarios" -> scenarios(input, call.requestedBy)
             "InspectPositioning" -> positioning()
             "StudyFormula" -> formula { study ->
                 val expression = readable(input.getValue("formula"))
@@ -468,6 +476,18 @@ internal class MarketReadTools(
                 "testedVisits" to a.test.visits.toString(), "logLoss" to a.test.lossModel.toString(), "logLossChance" to a.test.lossChance.toString(), "logLossAverage" to a.test.lossAverage.toString(),
                 "note" to "Probability that the price moves ${LevelStudy.TARGET_ATR} average ranges away from the level before it moves as far through it. No costs, no trade signal.")
         }
+    }
+
+    private fun scenarios(input: Map<String, String>, by: String): Map<String, String> {
+        val desk = scenarios ?: error("No record of forecasts is connected.")
+        val up = input["upChance"]?.toDouble()
+        val down = input["downChance"]?.toDouble()
+        if ((up == null) != (down == null)) error("An own estimate needs upChance and downChance.")
+        val estimate = if (up == null) null else ScenarioEstimate(by, up / 100, down!! / 100, input["reason"].orEmpty())
+        if (estimate != null && by.isBlank() || by == ForecastLedger.FOT) error("An own estimate needs the name of its author.")
+        val scope = ToolExecutionScope.current()
+        val a = desk.ask(series, input.getValue("ahead").toInt(), estimate, history) { write -> scope?.mutate(write) ?: write() }
+        return mapOf("bars" to a.bars.toString(), "asOfMs" to (a.reading.lastBarMs + step).toString()) + ScenarioWords.facts(a, desk.ledger.tracks())
     }
 
     /** Demo bars have no real date, so they get the newest report. */

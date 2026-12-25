@@ -188,6 +188,7 @@ class RiskAuditSnapshotConsistencyTest {
             "account.id" to snapshot(ctx.copy(account = account.copy(accountId = "other-account"))),
             "account.equity" to snapshot(ctx.copy(account = account.copy(equity = 99_000.0))),
             "account.dailyPnlPct" to snapshot(ctx.copy(account = account.copy(dailyPnlPct = -0.5))),
+            "account.weeklyPnlPct" to snapshot(ctx.copy(account = account.copy(weeklyPnlPct = -0.5))),
             "account.drawdown" to snapshot(ctx.copy(account = account.copy(currentDrawdownPct = 1.0))),
             "account.openExposure" to snapshot(ctx.copy(account = account.copy(openExposure = 500.0))),
             "account.source" to snapshot(ctx.copy(account = account.copy(source = "PAPER_SESSION_ENGINE:other"))),

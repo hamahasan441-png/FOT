@@ -77,6 +77,10 @@ no difference. The payment at the end of the last bar was not published yet, and
 the backtest gave the same results with funding. In 361 monthly files of five markets a long that was always open paid 80 percent
 of its value on BTCUSDT in 6.9 years, and 1.9 percent on SOLUSDT in 6.2.
 
+**Chances of the next bars** (`--steps=scenarios`): made on BTC, ETH and XRP, then run once on seven other markets, 84 tests. Better than
+the usual chances in 84, clearly in 69, by 0.007 to 0.030 nats. The direction was clearly better in 2 and clearly worse in 5, so it is
+no edge. The table is in [PHASE14](fot-qx/integration/PHASE14_SCENARIOS_AND_SAFETY.md).
+
 ## Not verified
 
 - The nine formulas for perpetuals were not tested on real markets. The plan: BTCUSDT, ETHUSDT, SOLUSDT, DOGEUSDT, XRPUSDT and

@@ -336,7 +336,7 @@ private fun PaperSessionBody(engine: PaperTradingEngine, revision: Int) {
     FotKeyValueRow("Equity / balance", "${fmt(summary.equity)} / ${fmt(summary.balance)}")
     FotKeyValueRow("Realized / unrealized P&L", "${fmt(summary.realizedPnl)} / ${fmt(summary.unrealizedPnl)}")
     FotKeyValueRow("Equity return", fmtPct(summary.equityReturnPct))
-    FotKeyValueRow("Max drawdown / daily P&L", "${fmtPct(summary.maxDrawdownPct)} / ${fmtPct(summary.dailyPnlPct)}")
+    FotKeyValueRow("Max drawdown / daily P&L / weekly P&L", "${fmtPct(summary.maxDrawdownPct)} / ${fmtPct(summary.dailyPnlPct)} / ${fmtPct(summary.weeklyPnlPct)}")
     if (snapshot.equityCurve.size > 1) CapitalChart(remember(revision) { snapshot.equityCurve.map { it.equity } })
     FotKeyValueRow("Open exposure", fmt(summary.openExposure))
     FotKeyValueRow("Decisions", "total=${summary.decisionsCount} · enter=${summary.enterDecisions} · wait=${summary.waitDecisions} · avoid=${summary.avoidDecisions} · cancel=${summary.cancelDecisions} · exit=${summary.exitDecisions}")
@@ -344,7 +344,7 @@ private fun PaperSessionBody(engine: PaperTradingEngine, revision: Int) {
     FotKeyValueRow("Win rate / expectancy R", "${fmtPct(summary.winRatePct)} / ${fmt(summary.expectancyR, 3)}")
     FotKeyValueRow("Risk states observed", summary.riskStatesObserved.entries.joinToString(", ") { "${it.key}=${it.value}" }.ifBlank { "none" })
     FotKeyValueRow("Audit entries", summary.auditCount.toString())
-    FotKeyValueRow("Risk policy", "cap=${engine.riskPolicy.maxRiskPerTradePctCap}% · maxDailyLoss=${engine.riskPolicy.maxDailyLossPct}% · maxDD=${engine.riskPolicy.maxDrawdownPct}% · maxExposure=${engine.riskPolicy.maxExposurePct}% · minRR=${engine.riskPolicy.minRiskReward} · allowWarning=${engine.riskPolicy.allowWarningEntries}")
+    FotKeyValueRow("Risk policy", "cap=${engine.riskPolicy.maxRiskPerTradePctCap}% · maxDailyLoss=${engine.riskPolicy.maxDailyLossPct}% · maxWeeklyLoss=${engine.riskPolicy.maxWeeklyLossPct}% · maxDD=${engine.riskPolicy.maxDrawdownPct}% · maxExposure=${engine.riskPolicy.maxExposurePct}% · minRR=${engine.riskPolicy.minRiskReward} · allowWarning=${engine.riskPolicy.allowWarningEntries}")
 
     snapshot.pendingEntry?.let { order ->
         Text("Pending simulated entry", color = colors.warning, style = FotTheme.tokens.type.caption, fontWeight = FontWeight.SemiBold)

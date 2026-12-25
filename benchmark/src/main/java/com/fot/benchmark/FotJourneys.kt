@@ -12,10 +12,6 @@ const val FOT_PACKAGE = "com.fot.app"
 private const val UI_TIMEOUT_MS = 15_000L
 private const val RUN_TIMEOUT_MS = 60_000L
 
-fun MacrobenchmarkScope.waitForText(text: String, timeoutMs: Long = UI_TIMEOUT_MS): UiObject2 =
-    device.wait(Until.findObject(By.text(text)), timeoutMs)
-        ?: error("FOT UI: text not found: $text")
-
 fun MacrobenchmarkScope.waitForDescContains(desc: String, timeoutMs: Long = UI_TIMEOUT_MS): UiObject2 =
     device.wait(Until.findObject(By.descContains(desc)), timeoutMs)
         ?: error("FOT UI: description not found: $desc")
@@ -28,72 +24,38 @@ fun MacrobenchmarkScope.launchTerminal() {
     waitForDescContains("Interactive chart")
 }
 
-/** True when the node is fully on screen with a safe margin (not clipped at a row edge). */
-private fun MacrobenchmarkScope.isFullyVisible(node: UiObject2): Boolean {
-    val bounds = node.visibleBounds
-    return bounds.width() >= 60 && bounds.left >= 8 && bounds.right <= device.displayWidth - 8
-}
-
 /**
- * Clicks [text] inside a horizontally scrolling row. Compose keeps off-screen row items in the
- * accessibility hierarchy with clipped bounds, so a plain findObject().click() can tap a point
- * outside the screen. Swipes the row at [anchorText]'s vertical centre (or [fallbackYFraction]
- * of the display height) until the target is fully visible.
+ * Test tags of the app, which it shows as resource IDs. `JourneyTagsTest` of the app walks through the same screens and
+ * fails when one of them is gone, because no build runs these journeys without a device.
  */
-private fun MacrobenchmarkScope.clickInHorizontalRow(
-    text: String,
-    anchorText: String,
-    fallbackYFraction: Float,
-    maxSwipes: Int = 10,
-) {
-    fun findVisible(): UiObject2? = device.findObjects(By.text(text)).firstOrNull { isFullyVisible(it) }
-    var target = findVisible()
-    var attempts = 0
-    while (target == null && attempts < maxSwipes) {
-        val anchor = device.findObject(By.text(anchorText))
-        val y = anchor?.visibleBounds?.centerY() ?: (device.displayHeight * fallbackYFraction).toInt()
-        device.swipe(
-            (device.displayWidth * 0.88f).toInt(), y,
-            (device.displayWidth * 0.12f).toInt(), y,
-            20,
-        )
-        // Compose treats a tap during a settling scroll as "stop scroll", not as a click.
-        SystemClock.sleep(500)
-        device.waitForIdle()
-        target = findVisible()
-        attempts++
-    }
-    val node = target ?: error("FOT UI: '$text' not fully visible after $maxSwipes swipes")
-    if (attempts > 0) SystemClock.sleep(300)
-    node.click()
+object Tags {
+    const val CHART = "bottom_nav_chart"
+    const val RESEARCH = "bottom_nav_research"
+    const val SECTIONS = "quant_section_menu"
+    const val BACKTEST_LAB = "quant_dest_backtest_lab"
+    const val BACKTEST_CONTENT = "quant_content_backtest_lab"
+    const val RUN_BACKTEST = "quant_action_run_backtest"
+    const val MESSAGE = "quant_message"
 }
 
-/** Opens Quant OS from the terminal toolbar (scrolls the compact toolbar if needed). */
-fun MacrobenchmarkScope.openQuantOs() {
-    clickInHorizontalRow(text = "Quant OS", anchorText = "1", fallbackYFraction = 0.18f)
-    // The "FOT QUANT OS" header sits under the status-bar region on phones (not exposed as a
-    // visible UiAutomator node), so wait for the visible "Live Chart" destination chip instead.
-    SystemClock.sleep(700)
-    if (device.findObject(By.text("Live Chart")) == null) {
-        // One retry: a tap that landed while the toolbar was settling only stops the scroll.
-        device.findObjects(By.text("Quant OS")).firstOrNull { isFullyVisible(it) }?.click()
-    }
-    waitForText("Live Chart")
-    device.waitForIdle()
-}
+fun MacrobenchmarkScope.waitForTag(tag: String, timeoutMs: Long = UI_TIMEOUT_MS): UiObject2 =
+    device.wait(Until.findObject(By.res(tag)), timeoutMs) ?: error("FOT UI: tag not found: $tag")
 
-/** Opens the Backtest Lab destination inside Quant OS. */
+/** Opens Research and its Backtest Lab section. */
 fun MacrobenchmarkScope.openBacktestLab() {
-    openQuantOs()
-    clickInHorizontalRow(text = "Backtest Lab", anchorText = "Live Chart", fallbackYFraction = 0.12f)
-    waitForText("Run Backtest Lab")
+    waitForTag(Tags.RESEARCH).click()
+    waitForTag(Tags.SECTIONS).click()
+    waitForTag(Tags.BACKTEST_LAB).click()
+    waitForTag(Tags.BACKTEST_CONTENT)
     device.waitForIdle()
 }
 
-/** Clicks Run Backtest Lab and waits until the run message is shown. */
+/** Runs the Backtest Lab. The app opens the chart by itself when research starts, and the result stands in Research. */
 fun MacrobenchmarkScope.runBacktestLabToResult() {
-    waitForText("Run Backtest Lab").click()
-    device.wait(Until.findObject(By.textContains("Backtest Lab run")), RUN_TIMEOUT_MS)
+    waitForTag(Tags.RUN_BACKTEST).click()
+    waitForDescContains("Interactive chart")
+    waitForTag(Tags.RESEARCH).click()
+    device.wait(Until.findObject(By.res(Tags.MESSAGE).textContains("Backtest Lab run")), RUN_TIMEOUT_MS)
         ?: error("FOT UI: Backtest Lab run result not shown")
     device.waitForIdle()
 }
@@ -125,18 +87,16 @@ fun MacrobenchmarkScope.panZoomTerminal(gestures: Int = 100) {
     device.waitForIdle()
 }
 
-/** Switches from the terminal to Main Dashboard and back through the bottom navigation. */
+/** Goes from the chart to Research and back through the bottom navigation. */
 fun MacrobenchmarkScope.switchWorkspaceAndBack() {
-    val dashboardTab = device.wait(Until.findObject(By.descContains("Dashboard tab")), UI_TIMEOUT_MS)
-        ?: error("FOT UI: Dashboard tab not found")
-    dashboardTab.click()
+    waitForTag(Tags.RESEARCH).click()
+    waitForTag(Tags.SECTIONS)
     device.waitForIdle()
-    // The "Main Dashboard" title sits under the status-bar region on phones (not exposed as a
-    // visible UiAutomator node), so wait for a visible dashboard section label instead.
-    waitForText("Needs attention")
-    val workspaceTab = device.wait(Until.findObject(By.descContains("Workspace tab")), UI_TIMEOUT_MS)
-        ?: error("FOT UI: Workspace tab not found")
-    workspaceTab.click()
+    openChart()
+}
+
+fun MacrobenchmarkScope.openChart() {
+    waitForTag(Tags.CHART).click()
     waitForDescContains("Interactive chart")
     device.waitForIdle()
 }

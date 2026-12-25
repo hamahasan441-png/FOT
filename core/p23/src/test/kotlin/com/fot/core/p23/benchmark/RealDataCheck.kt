@@ -53,6 +53,7 @@ import com.fot.core.p23.quant.pattern.Likeness
 import com.fot.core.p23.quant.pattern.PatternMarket
 import com.fot.core.p23.quant.pattern.PatternStudy
 import com.fot.core.p23.quant.replay.TradeExecutionStudy
+import com.fot.core.p23.quant.scenario.ScenarioModel
 import com.fot.core.p23.qx.QxFormulaDiscovery
 import com.fot.core.p23.qx.mission.MissionBudget
 import com.fot.core.p23.qx.mission.TestPhone
@@ -88,6 +89,7 @@ fun main(args: Array<String>) {
     if ("named" in steps) return named(value("symbols", "BTCUSDT,ETHUSDT,XRPUSDT,SOLUSDT,PAXGUSDT").split(','), value("timeframes", "H1,H4").split(',').map(Timeframe::valueOf),
         value("end", "").let { if (it.isEmpty()) System.currentTimeMillis() else java.time.LocalDate.parse(it).atStartOfDay(java.time.ZoneOffset.UTC).toInstant().toEpochMilli() })
     if ("range" in steps) return range(value("symbols", "BTCUSDT,ETHUSDT,XRPUSDT,SOLUSDT,PAXGUSDT").split(','), listOf(Timeframe.H1, Timeframe.H4))
+    if ("scenarios" in steps) return scenarios(value("symbols", "BTCUSDT,ETHUSDT,XRPUSDT,SOLUSDT,PAXGUSDT").split(','), value("timeframes", "H1,H4").split(',').map(Timeframe::valueOf))
     if ("states" in steps) return states(value("symbols", "BTCUSDT,ETHUSDT,XRPUSDT,SOLUSDT,PAXGUSDT").split(','), listOf(Timeframe.H1, Timeframe.H4))
     if ("evolve" in steps) return evolve(value("symbols", "BTCUSDT,ETHUSDT,XRPUSDT,SOLUSDT,PAXGUSDT").split(','), listOf(Timeframe.H1, Timeframe.H4))
     if ("futures" in steps) return futures(phone, dir, transport, value("symbols", "BTCUSDT").split(','), value("from", "2024-12"), value("to", "2026-11"))
@@ -187,7 +189,7 @@ private fun futures(phone: TestPhone, dir: File, transport: DownloadTransport, s
         // The last bars once more as a paper session. The rule trades both ways and its trades must be those of the backtest.
         val part = bars.takeLast(4_000)
         val rule = ResearchStrategyFactory.baseTrend()
-        val open = PaperRiskPolicy(maxRiskPerTradePctCap = 100.0, maxDailyLossPct = 100.0, maxDrawdownPct = 100.0, maxExposurePct = 1e9, minRiskReward = 0.01, allowWarningEntries = true)
+        val open = PaperRiskPolicy(maxRiskPerTradePctCap = 100.0, maxDailyLossPct = 100.0, maxWeeklyLossPct = 100.0, maxDrawdownPct = 100.0, maxExposurePct = 1e9, minRiskReward = 0.01, allowWarningEntries = true)
         val paper = PaperTradingEngine(rule, part, symbol, "1H", Timeframe.H1, costs = costs, riskPolicy = open, startIndex = 100, dataIsSynthetic = false).also { it.runToEnd() }.closedTradesSnapshot().map { it.trade }
         val tested = SharedExecutionEngine(rule, part, symbol, "1H", config(false), Timeframe.H1).run().trades
         println("Paper: ${paper.size} trades, backtest ${tested.size}, largest difference ${paper.zip(tested).maxOfOrNull { (a, b) -> kotlin.math.abs(a.rMultiple - b.rMultiple) }} R, funding of a trade ${paper.maxOfOrNull { it.swapCost / it.initialRiskAmount }} R at most.")
@@ -462,6 +464,28 @@ private fun range(symbols: List<String>, timeframes: List<Timeframe>) {
         for (ahead in listOf(1, 6, 24, 42, 100, 200)) {
             val all = closes.mapNotNull { PriceRange.of(it, ahead) }
             println("  $ahead bars ahead: held ${all.sumOf { it.held }} of ${all.sumOf { it.checked }} times (${f(100.0 * all.sumOf { it.held } / all.sumOf { it.checked })} %), by market ${all.map { "${it.held}/${it.checked}" }}, too rarely in ${all.count { !it.fits }}; width now ${all.map { f((Math.exp(it.width) - 1) * 100) }} %")
+        }
+    }
+}
+
+/** Do the chances of the scenarios say more than what usually happens? Every case is forecast from earlier bars only. */
+private fun scenarios(symbols: List<String>, timeframes: List<Timeframe>) {
+    val provider = BinanceSpotProvider(OkHttpDownloadTransport())
+    for (frame in timeframes) {
+        val step = frame.minutes * 60_000L
+        val markets = symbols.parallelStream().map { symbol ->
+            val instrument = (provider.lookup(symbol) as ProviderResult.Success).value
+            symbol to (provider.barsSince(instrument, frame, System.currentTimeMillis() - 9_990 * step, 10_000) as ProviderResult.Success).value.dropLast(1)
+        }.toList()
+        println("\n## ${frame.label}: bars ${markets.map { "${it.first} ${it.second.size}" }}")
+        for (ahead in listOf(6, 12, 24, 48)) {
+            val clock = System.nanoTime()
+            val all = markets.mapNotNull { (symbol, bars) -> ScenarioModel.read(bars, ahead, step)?.let { symbol to it } }
+            val c = all.map { it.second.check }
+            println("  $ahead bars ahead (${seconds(clock)}): cases ${c.sumOf { it.cases }}, unclear ${c.sumOf { it.unclear }}, misfit ${c.map { f(it.misfit) }}")
+            all.forEach { (symbol, r) ->
+                println("    ${symbol.padEnd(9)} gain ${f(r.check.gain)} t ${f(r.check.t)}, side ${f(r.check.sideGain)} t ${f(r.check.sideT)}; now up ${f(r.chances.up)} down ${f(r.chances.down)} usual ${f(r.usual.up)} ${f(r.usual.down)}; trust ${r.trust.entries.joinToString(" ") { "${it.key} ${f(it.value)}" }}")
+            }
         }
     }
 }

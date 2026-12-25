@@ -209,8 +209,11 @@ class MasterAiChartTest {
         // At an earlier time every market shows only what had ended by then.
         val time = MarketDataService.parseUtc("2024-03-01 12:30")!!
         val then = scan("asOfMs" to "$time")
-        val dataset = then.getValue("met").lines().single()
-        assertTrue(dataset, dataset.startsWith("$id (") && "bar ended ${time - hour / 2}" in dataset)
+        val old = then.getValue("met").lines()
+        assertEquals("$old", 2, old.size)
+        assertTrue("$old", old.any { it.startsWith("$id (") && "bar ended ${time - hour / 2}" in it })
+        // The exchange is asked for the bars before that time, and the hour that was running then is left out.
+        assertTrue("$old", old.any { it.startsWith("BTCUSDT (") && "bar ended ${time / hour * hour}" in it })
         assertTrue(then.toString(), "XAUUSD" in then.getValue("noAnswer") && "No bar had ended by then." in then.getValue("noAnswer"))
 
         t.updateLiveSettings(t.liveSettings.copy(enabled = false))

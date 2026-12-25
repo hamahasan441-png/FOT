@@ -448,6 +448,8 @@ class PaperHardeningTest {
             "equity inconsistent with balance and unrealized pnl" to openSnap.copy(account = openSnap.account.copy(equity = openSnap.account.equity + 500.0)),
             "high water mark below equity" to openSnap.copy(account = openSnap.account.copy(highWaterMark = openSnap.account.equity - 1.0)),
             "invalid daily start equity" to pendingSnap.copy(account = pendingSnap.account.copy(dailyStartEquity = 0.0)),
+            "invalid weekly start equity" to pendingSnap.copy(account = pendingSnap.account.copy(weeklyStartEquity = -1.0)),
+            "a week without a start" to pendingSnap.copy(account = pendingSnap.account.copy(weeklyStartEquity = null)),
             "exposure without open position" to pendingSnap.copy(account = pendingSnap.account.copy(openExposure = 100.0)),
             "open position without exposure" to openSnap.copy(account = openSnap.account.copy(openExposure = 0.0)),
             "exposure inconsistent with open position" to openSnap.copy(account = openSnap.account.copy(openExposure = openSnap.account.openExposure + 1.0)),

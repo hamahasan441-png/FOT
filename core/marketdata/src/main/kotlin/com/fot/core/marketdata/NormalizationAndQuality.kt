@@ -221,10 +221,14 @@ class HistoricalLiveMerger(private val duplicateDetector: DuplicateDetector = Du
     }
 }
 
-/** Freshness thresholds expressed in bar durations. */
+/**
+ * Freshness thresholds expressed in bar durations. [settleMs] is the time a feed takes to hand on a bar that
+ * just ended: until then the bar before it is still the newest one there can be.
+ */
 class FreshnessEvaluator(
     private val freshBars: Double = 1.0,
     private val delayedBars: Double = 3.0,
+    private val settleMs: Long = 0L,
 ) {
     fun evaluate(
         identity: FeedIdentity,
@@ -243,7 +247,7 @@ class FreshnessEvaluator(
         val closeTime = lastCandleOpenTimeMs + barMs
         val age = nowMs - closeTime
         val base = when {
-            age <= freshBars * barMs -> DataFreshness.FRESH
+            age <= freshBars * barMs + settleMs -> DataFreshness.FRESH
             age <= delayedBars * barMs -> DataFreshness.DELAYED
             else -> DataFreshness.STALE
         }

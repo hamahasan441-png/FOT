@@ -156,6 +156,13 @@ The 20 D13 decisions from Phase 1 (`fot-p1/registers/decision_register.json`) re
   - The chip "Master AI marks" below the chart takes them away and brings them back. They stay until a newer answer has its own. After a restart the chart starts clean, and the source of a stored answer can show them again.
 - **Not done yet from the prototype:** the simple and the full view of the chart, and the rounder look.
 
+### V5-DEC-16 — A weekly loss limit for paper trading
+
+- **Status:** **PROVISIONAL** — 2026-12-24. The owner asked for a weekly loss limit in the instruction of that day and named no number.
+- **Default:** no new entry once the account lost 5 % since Monday 00:00 UTC. The daily limit of 2 % and the drawdown limit of 10 % stay.
+- **Saved sessions:** they keep their own numbers. Their weekly limit is 5 %, or their daily limit when that is higher.
+- **To change it:** `RiskEngine.DEFAULT_MAX_WEEKLY_LOSS_PCT`. It applies to simulated money only.
+
 ## 2. Phase 1 D13 decisions touched by V5 (all remain UNDECIDED)
 
 | D13 | Title | V5 packages that touch it | How the package stays neutral |

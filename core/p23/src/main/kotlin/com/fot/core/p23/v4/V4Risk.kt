@@ -52,6 +52,7 @@ object V4RiskContextResolver {
                 accountId = "paper-session:${s.symbol}:${s.strategyId}@${s.strategyVersion}",
                 equity = s.equity.takeIf { it.isFinite() && it > 0.0 },
                 dailyPnlPct = s.dailyPnlPct.takeIf { it.isFinite() },
+                weeklyPnlPct = s.weeklyPnlPct.takeIf { it.isFinite() },
                 currentDrawdownPct = currentDrawdownPct?.takeIf { it.isFinite() && it >= 0.0 },
                 openExposure = s.openExposure.takeIf { it.isFinite() && it >= 0.0 },
                 source = "PAPER_SESSION_ENGINE:${s.symbol}:${s.strategyId}@${s.strategyVersion}",
@@ -246,6 +247,7 @@ object RiskAuditBuilder {
                 "account.id=${context?.account?.accountId}",
                 "account.equity=${context?.account?.equity}",
                 "account.dailyPnlPct=${context?.account?.dailyPnlPct}",
+                "account.weeklyPnlPct=${context?.account?.weeklyPnlPct}",
                 "account.currentDrawdownPct=${context?.account?.currentDrawdownPct}",
                 "account.openExposure=${context?.account?.openExposure}",
                 "account.source=${context?.account?.source}",
@@ -321,6 +323,7 @@ object RiskAuditBuilder {
             add("accountId=${context?.account?.accountId ?: "missing"}")
             add("equity=${context?.account?.equity ?: "missing"}")
             add("dailyPnlPct=${context?.account?.dailyPnlPct ?: "missing"}")
+            add("weeklyPnlPct=${context?.account?.weeklyPnlPct ?: "missing"}")
             add("currentDrawdownPct=${context?.account?.currentDrawdownPct ?: "missing"}")
             add("openExposure=${context?.account?.openExposure ?: "missing"}")
             add("accountAsOfMs=${context?.account?.asOfMs ?: "missing"}")

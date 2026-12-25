@@ -230,6 +230,8 @@ object DataQualityValidator {
             prevTs = ts
             hasPrev = true
         }
+        val spikes = if (invalidValues == 0 && outOfOrder == 0) spikes(candles) else Spikes(0, emptyList())
+        if (spikes.count > 0) issues.add("${spikes.count} bar(s) shoot at least ${SPIKE_RANGES.toInt()} usual ranges away and come straight back, first at ${java.time.Instant.ofEpochMilli(spikes.times.first())}. They can be wrong prices or real flash moves, so nothing was removed.")
         if (invalidValues > 0) {
             flags.add(DataQualityState.INVALID)
             issues.add("$invalidValues invalid OHLCV value row(s).")
@@ -288,8 +290,53 @@ object DataQualityValidator {
             isSynthetic = isSynthetic,
             maxAgeMs = if (nowMs != null && last != null) nowMs - last else null,
             expectedClosureBars = expectedClosureBars.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
+            spikeCount = spikes.count,
+            spikes = spikes.times,
         )
     }
+
+    private class Spikes(val count: Int, val times: List<Long>)
+
+    /**
+     * Bars whose price left the market and was back at once: a wick, or a close that the next close takes back, of at
+     * least [SPIKE_RANGES] times the median range of the [SPIKE_WINDOW] bars before. BTC, ETH, SOL and LTC had
+     * none or one in each of 16 series of 2,300 to 5,000 bars at one exchange. Thin markets have more.
+     */
+    private fun spikes(candles: CandleReader): Spikes {
+        val times = ArrayList<Long>()
+        var count = 0
+        fun range(i: Int) = kotlin.math.ln(candles.highAt(i) / candles.lowAt(i))
+        // The last ranges in order, so that their middle needs no sorting.
+        val sorted = DoubleArray(SPIKE_WINDOW)
+        var filled = 0
+        for (i in 0 until candles.size) {
+            if (filled == SPIKE_WINDOW) {
+                val usual = (sorted[SPIKE_WINDOW / 2 - 1] + sorted[SPIKE_WINDOW / 2]) / 2
+                val o = candles.openAt(i)
+                val c = candles.closeAt(i)
+                val wick = maxOf(kotlin.math.ln(candles.highAt(i) / maxOf(o, c)), kotlin.math.ln(minOf(o, c) / candles.lowAt(i)))
+                val before = candles.closeAt(i - 1)
+                val jump = abs(kotlin.math.ln(c / before))
+                val returned = i + 1 < candles.size && abs(kotlin.math.ln(candles.closeAt(i + 1) / before)) <= jump / 4
+                if (usual > 0 && maxOf(wick, if (returned) jump else 0.0) >= SPIKE_RANGES * usual) {
+                    count++
+                    if (times.size < MAX_LISTED_ISSUES) times += candles.timestampAt(i)
+                }
+                val out = java.util.Arrays.binarySearch(sorted, range(i - SPIKE_WINDOW)).coerceAtLeast(0)
+                System.arraycopy(sorted, out + 1, sorted, out, SPIKE_WINDOW - out - 1)
+                filled--
+            }
+            val new = range(i)
+            val at = java.util.Arrays.binarySearch(sorted, 0, filled, new).let { if (it >= 0) it else -it - 1 }
+            System.arraycopy(sorted, at, sorted, at + 1, filled - at)
+            sorted[at] = new
+            filled++
+        }
+        return Spikes(count, times)
+    }
+
+    const val SPIKE_RANGES = 15.0
+    private const val SPIKE_WINDOW = 50
 
     /** Reports are stored in every manifest, so their lists are bounded; the counts stay complete. */
     const val MAX_LISTED_ISSUES = 20

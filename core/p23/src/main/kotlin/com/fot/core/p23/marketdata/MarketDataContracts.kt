@@ -268,4 +268,7 @@ data class SeriesQualityReport(
     val maxAgeMs: Long? = null,
     /** Missing bar slots that fall in an expected market closure and are not counted as gaps. */
     val expectedClosureBars: Int = 0,
+    /** Bars that shoot away and come straight back, and the open times of the first ones. They change nothing in the state. */
+    val spikeCount: Int = 0,
+    val spikes: List<Long> = emptyList(),
 )

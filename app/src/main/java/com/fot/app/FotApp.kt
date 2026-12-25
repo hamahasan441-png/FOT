@@ -25,6 +25,8 @@ import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.testTagsAsResourceId
+import androidx.compose.ui.semantics.semantics
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -191,6 +193,8 @@ fun FotApp(
                     .onKeyEvent { ev -> if (CommandKeys.isShortcutsKey(ev)) { commandCenter.openShortcuts(); true } else false }
                     .focusRequester(rootFocus)
                     .focusable()
+                    // The speed measurements of the module benchmark find the parts of the app by these names.
+                    .semantics { testTagsAsResourceId = true }
                     .testTag("fot_root"),
             ) {
                 // The ground of every screen. It is painted once into a layer of its own, so a movement above it does not paint it again.
