@@ -15,7 +15,7 @@ FOT used to count the stop. The desk now asks the exchange for the candles of on
 - They count only when they fit: same start, same open and close, same high and low as the long candle.
 - When one minute touched both prices too, or the minutes are not to be had, the stop counts as before. The trade
   keeps which of the two it was (`insideBar`).
-- The network is asked outside of the lock, so the owner can stop the desk meanwhile. A desk that was off gives the same trades.
+- The network is asked outside of the lock, so the owner can stop the desk meanwhile.
 - Code: `BarRules.forced`, `PaperTradingEngine.undecidedBar`, `PaperDesk.round`, `LiveBarSource.inside`. This is
   `ENGINE_VERSION` 2, so trades of the earlier engine are shown but not counted with the new ones.
 
@@ -29,7 +29,8 @@ At each look the desk reads the order book of its markets and calculates what bu
 costs against the middle price. The last 500 values of a market stay in `spreads.json`.
 
 - An order pays the value that was measured within two minutes of its fill. For the time in which the app was closed it pays the
-  middle of the known values, once there are 20. Before that it pays one price step, as assumed until now.
+  middle of the known values, once there are 20. Before that it pays one price step, as assumed until now. So a
+  desk that was off sees the same signals, but its fills can differ by the difference of the two spreads.
 - The fee of 0.1 % and the slippage of 0.02 % for each side stay assumptions.
 
 **Measured** on 25 December 2026, a quiet hour: BTC 0.0000 %, ETH 0.0006 %, PAXG 0.0021 %, XRP 0.0122 %, SOL 0.0161 %. The assumed

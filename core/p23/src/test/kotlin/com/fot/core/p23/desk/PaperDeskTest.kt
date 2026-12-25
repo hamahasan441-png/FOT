@@ -181,6 +181,7 @@ class PaperDeskTest {
         desk.round(ex)
         val open = desk.state.slots.single().session.position!!
         val raw = ex.bars(on).single { it.openTimeEpochMs == open.entryTimeMs }.open
+        assertEquals(0.4, desk.state.slots.single().entrySpreadPct!!, 0.0)
         assertEquals("half of the spread and the slippage", raw * 1.002 * 1.0001, open.entryPrice, 1e-9)
 
         // One value says nothing about other times. Many give a typical one.
@@ -192,6 +193,13 @@ class PaperDeskTest {
         assertNull(desk.spreads.at("XRPUSDT", 1))
         while (desk.trades().none { it.entryTimeMs == open.entryTimeMs }) { ex.now += m15; desk.round(ex) }
         assertEquals(0.4, desk.trades().single { it.entryTimeMs == open.entryTimeMs }.spreadPct!!, 0.0)
+        // The usual spread changes while a trade is open. The trade keeps what it paid.
+        while (desk.state.slots.single().session.position == null) { ex.now += m15; desk.round(ex) }
+        val later = desk.state.slots.single().session.position!!.entryTimeMs
+        assertEquals(0.16, desk.state.slots.single().entrySpreadPct!!, 1e-9)
+        for (i in 31..90) desk.spreads.add(mapOf("PAXGUSDT" to MeasuredSpread(monday - i * day, 3.0)))
+        while (desk.trades().none { it.entryTimeMs == later }) { ex.now += m15; desk.round(ex) }
+        assertEquals(0.16, desk.trades().single { it.entryTimeMs == later }.spreadPct!!, 1e-9)
         assertEquals("a restart goes on with the open trade", emptyMap<String, String>(), PaperDesk(folder).apply { round(ex) }.broken)
     }
 

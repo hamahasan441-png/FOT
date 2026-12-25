@@ -60,6 +60,8 @@ data class DeskSlot(
     val ending: String? = null,
     /** How long after its signal the order of the open trade was made. */
     val entryDelayMs: Long = 0,
+    /** The measured spread that the open trade paid, in percent, or null when it paid the assumed one. */
+    val entrySpreadPct: Double? = null,
 )
 
 /** How it is known what came first in a bar that touched the stop and the target. */

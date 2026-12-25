@@ -224,9 +224,11 @@ class PaperDesk(
             if (undecided != null && undecided !in inside) { ask = undecided; break }
             val step = engine.stepNext(undecided?.let(inside::getValue)) ?: break
             processed++
-            var now = slot
+            // Kept at the fill, because the usual spread of a market can be another one when the trade ends.
+            val opened = closeMs - slot.series.stepMs
+            var now = if (engine.openPosition?.entryTimeMs == opened || step.closedTrade?.trade?.entryTimeMs == opened) slot.copy(entrySpreadPct = spreads.at(slot.series.instrument.symbol, opened)) else slot
             step.closedTrade?.let { done ->
-                closed += record(slot, done, if (done.trade.ambiguousIntrabar) InsideBar.WORST_CASE else if (undecided != null) InsideBar.MINUTES else null)
+                closed += record(now, done, if (done.trade.ambiguousIntrabar) InsideBar.WORST_CASE else if (undecided != null) InsideBar.MINUTES else null)
                 now = now.copy(mixed = false)
             }
             if (step.newOrder?.signalBarIndex == step.barIndex) now = now.copy(entryDelayMs = (nowMs - closeMs).coerceAtLeast(0), mixed = false)
@@ -276,7 +278,7 @@ class PaperDesk(
         DeskTrade(
             "${slot.id}/${t.id}", slot.id, slot.kind, slot.versionId, t.strategyId, t.strategyVersion, slot.name, slot.series.instrument.symbol, slot.series.timeframe,
             t.direction, t.entryTimeMs, t.exitTimeMs, t.entryPrice, t.exitPrice, t.quantity, t.netPnl, t.totalCosts, t.rMultiple, t.exitReason, t.entryRegime,
-            engineVersion, slot.mixed, slot.entryDelayMs, insideBar, spreads.at(slot.series.instrument.symbol, t.entryTimeMs),
+            engineVersion, slot.mixed, slot.entryDelayMs, insideBar, slot.entrySpreadPct,
         )
     }
 
