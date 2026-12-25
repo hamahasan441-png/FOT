@@ -65,11 +65,11 @@ object ProviderMatrix {
             ProviderFunction(DataFunction.HISTORY_BARS, Access.NEEDS_OWNER, Proof.RECORDED_ONLY, DEMO_ACCOUNT),
             ProviderFunction(DataFunction.ORDERS, Access.OFF, Proof.NEVER, NO_REAL_MONEY),
         )),
-        ProviderEntry("cftc", "CFTC", "Futures", "Positions of large traders, once a week.", "Public data of the United States.", listOf(
+        ProviderEntry("cftc", "CFTC", "Futures", "Positions of large traders, twice a week.", "Public data of the United States.", listOf(
             ProviderFunction(DataFunction.SENTIMENT, Access.WORKS, Proof.REAL_DATA, "Known to the public three days after the count. FOT uses them only from then on."),
         )),
         ProviderEntry("myfxbook", "Myfxbook", "Forex, metals", "Positions of the site's members, not of the market.", "Your account with the site. The free plan allows 100 requests a day.", listOf(
-            ProviderFunction(DataFunction.SENTIMENT, Access.BLOCKED, Proof.NEVER, "The description of its interface could not be read while this version was built, so FOT does not guess its answers."),
+            ProviderFunction(DataFunction.SENTIMENT, Access.NEEDS_OWNER, Proof.RECORDED_ONLY, "Sign in with your account under Market data. Nobody has tried it with a real account yet. There is no history, so a mission cannot test it."),
         )),
         ProviderEntry("rithmic", "Rithmic", "Futures", "Trades and depth of the exchange.", "A licence and test access from Rithmic.", listOf(
             ProviderFunction(DataFunction.LIVE_TRADES, Access.BLOCKED, Proof.NEVER, "Rithmic gives its message files and access only to approved developers."),

@@ -7,6 +7,7 @@ import com.fot.core.p23.omega.chart.ChartReading
 import com.fot.core.p23.omega.chart.ReadMarket
 import com.fot.core.p23.omega.chart.ReadingContext
 import com.fot.core.p23.omega.chart.ReadingWords
+import com.fot.core.p23.omega.engine.CrossMarkets
 import com.fot.core.p23.omega.engine.EngineInput
 import com.fot.core.p23.omega.engine.EngineRuntime
 import com.fot.core.p23.omega.engine.SignalTrack
@@ -27,7 +28,7 @@ internal object EngineReadTool {
         val input = EngineInput.at(series, at, null, context.flow, context.positions, context.crowd, context.spreadPct, context.usualSpreadPct, context.quoteAtMs, context.news)
         if (input.bars.isEmpty()) error("The visible series has no closed bar.")
         val scope = ToolExecutionScope.current()
-        val (world, readings) = WorldModel.read(input, EngineRuntime(), context.cross) { scope?.requireActive(); false }
+        val (world, readings) = WorldModel.read(input, EngineRuntime(), CrossMarkets.read(input, context.others)) { scope?.requireActive(); false }
         val r = ChartReading(ReadMarket(series.symbol, series.timeframe.label, series.feedId), at, world, readings, null, emptyList(), input.last?.close, SignalTrack(0, 0, 0, null, null), 0)
         fun facts(mode: ReadingMode) = ReadingWords.facts(mode, r, ::priceText) { it.toString() }
         return mapOf(

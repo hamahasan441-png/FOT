@@ -8,6 +8,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
@@ -234,5 +235,38 @@ class ReadingUiTest {
         rule.waitForIdle()
         assertEquals(0, count("reading_pill") + count("chart_reading_layer"))
         assertNotNull(t.formingOn(t.state.activePane()))
+    }
+
+    @Test
+    fun anotherLiveMarketCanBeComparedAndIsStillChosenAfterARestart() {
+        val dir = temp.newFolder()
+        t = TerminalController(filesDir = dir, wallClockMs = { now })
+        val eth = btc.copy(id = InstrumentId("ETHUSDT"), symbol = "ETHUSDT", displayName = "ETH/USDT, Binance spot")
+        assertTrue(t.updateLiveSettings(LiveFeedSettings(termsAccepted = true, enabled = true, instruments = listOf(btc, eth))))
+        t.updateActivePane(instrumentId = "BTCUSDT", timeframeLabel = "1H")
+        assertEquals("nothing is loaded that nobody asked for", listOf("BTCUSDT"), t.liveWanted().map { it.instrument.symbol })
+        receive()
+        t.readings.choose(ReadingMode.X)
+        show()
+        waitUntil { t.readingOf() != null }
+        click("reading_pill")
+        rule.onNode(hasText("None is compared here", substring = true)).assertExists()
+        click("reading_compare")
+        click("reading_compare_ETHUSDT")
+        assertEquals(listOf("BTCUSDT", "ETHUSDT"), t.liveWanted().map { it.instrument.symbol })
+        rule.runOnIdle { receive() }
+        waitUntil { t.readingOf()?.world?.cross?.isNotEmpty() == true }
+        // The made exchange gives both coins the same prices.
+        val other = t.readingOf()!!.world.cross.single()
+        assertEquals("ETHUSDT", other.symbol)
+        assertEquals(1.0, other.basis.correlation!!, 1e-9)
+        assertNull(other.split)
+        rule.onNode(hasText("100 % of the bars in common", substring = true)).assertExists()
+        // The next start compares them again. Without a reading nothing is loaded for it.
+        val next = TerminalController(filesDir = dir, wallClockMs = { now })
+        assertEquals(listOf("ETHUSDT"), next.compared)
+        assertEquals(2, next.liveWanted().size)
+        next.readings.choose(ReadingMode.OFF)
+        assertEquals(1, next.liveWanted().size)
     }
 }

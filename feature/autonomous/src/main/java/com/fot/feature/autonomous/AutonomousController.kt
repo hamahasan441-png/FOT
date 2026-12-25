@@ -54,6 +54,9 @@ import com.fot.core.model.Direction
 import com.fot.core.model.Timeframe
 import com.fot.core.autonomous.execution.RegimeClassifier
 import com.fot.core.p23.agent.ResearchDesk
+import com.fot.core.p23.marketdata.news.NewsList
+import com.fot.core.p23.marketdata.sentiment.MyfxbookOutlook
+import com.fot.core.p23.marketdata.sentiment.SessionKeeper
 import com.fot.core.p23.omega.account.AccountQuestion
 import com.fot.core.p23.omega.account.AccountResult
 import com.fot.core.p23.omega.research.MarketResearch
@@ -198,6 +201,8 @@ class AutonomousController(
     jforexHooks: JForexInApp.Hooks = JForexInApp.Hooks(),
     /** The stream of trades and book changes, or null to ask the exchange for them. */
     marketStream: ((com.fot.core.model.Instrument) -> com.fot.core.p23.marketdata.live.BinanceStream)? = null,
+    /** Where the session of the site with positions of small traders is kept. The app gives an encrypted place. */
+    siteSession: SessionKeeper = SessionInMemory(),
 ) {
     private val home: File = filesDir
     private val dir: File = File(filesDir, "p2.2").apply { if (persist) mkdirs() }
@@ -272,6 +277,12 @@ class AutonomousController(
 
     /** The paper orders of the owner, with their limits and the stop button. */
     val orders: OrdersController = OrdersController(if (persist) File(dir, "orders") else null, this).also { o -> live.held = o::holds }
+
+    /** Announcements that the owner wrote down or read from a file. */
+    val news: NewsController = NewsController(if (persist) File(dir, NewsList.FILE_NAME) else null, terminal::realNowMs, ::publish)
+
+    /** How the members of a trading site stand. Nothing is asked before the owner signs in there. */
+    val crowd: CrowdController = CrowdController(if (persist) File(dir, MyfxbookOutlook.FILE_NAME) else null, liveTransport, siteSession, terminal::realNowMs, ::publish)
 
     /** Positions of large traders. Off until the owner switches it on. */
     val positions: PositionsController = PositionsController(if (persist) File(dir, com.fot.core.p23.marketdata.positions.CftcPositions.FILE_NAME) else null, liveTransport, ::publish)
@@ -2122,12 +2133,13 @@ class AutonomousController(
                 engine.riskPct, policy.maxExposurePct, policy.maxDailyLossPct, policy.maxDrawdownPct, policy.minRiskReward,
             )
         }
-        return ReadingContext(flow = known.flow, positions = known.positions, account = account,
+        return ReadingContext(flow = known.flow, positions = known.positions, crowd = known.crowd, news = known.news, account = account,
             research = if (persist) chartResearch.of(market.instrument.symbol, market.timeframe.label) else null)
     }
 
     /** The same without the account and the research of the owner. */
-    private fun marketContext(): ReadingContext = terminal.liveOnChart()?.let { ReadingContext(flow = trades.flow, positions = if (positions.enabled) positions.stored(it.instrument.symbol) else null) } ?: ReadingContext()
+    private fun marketContext(): ReadingContext = terminal.liveOnChart()?.let { ReadingContext(flow = trades.flow, positions = if (positions.enabled) positions.stored(it.instrument.symbol) else null,
+        crowd = crowd.known(it.instrument.symbol), news = news.list.near(it.instrument.symbol, terminal.marketNowMs()), others = terminal.otherMarkets()) } ?: ReadingContext(others = terminal.otherMarkets())
 
     /** New live candles: open forecasts get their answers, and the session on this series goes on, also one that was saved before a restart. */
     private fun followLive(states: List<LiveSeriesState>) {

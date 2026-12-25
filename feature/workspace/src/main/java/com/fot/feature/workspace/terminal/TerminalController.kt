@@ -7,6 +7,7 @@ import com.fot.core.autonomous.evolution.OwnStrategies
 import com.fot.core.autonomous.evolution.StrategyFile
 import com.fot.core.autonomous.data.DatasetFingerprint
 import com.fot.core.autonomous.execution.ExecutionCosts
+import com.fot.core.autonomous.execution.MarketSeries
 import com.fot.core.autonomous.execution.toMarketSeries
 import com.fot.core.charts.drawing.EvidenceKind
 import com.fot.core.charts.drawing.EvidenceRef
@@ -61,6 +62,7 @@ import com.fot.core.p23.marketdata.live.LiveSeriesId
 import com.fot.core.p23.marketdata.live.LiveSeriesState
 import com.fot.core.p23.marketdata.live.LiveSources
 import com.fot.core.p23.omega.chart.ChartReading
+import com.fot.core.p23.omega.chart.ReadingContext
 import com.fot.core.p23.omega.chart.ReadingRequest
 import com.fot.core.p23.omega.engine.ScenarioEngine
 import com.fot.core.indicators.IndicatorInput
@@ -340,6 +342,7 @@ class TerminalController(
         state = session.state
         session.layers?.let { layers = it }
         readings.restore(session.reading)
+        compared = session.compared.take(MAX_COMPARED)
         session.workspace?.let { workspace = clampWorkspace(it) }
         session.visual?.let { visual = it }
         clearViewState()
@@ -362,7 +365,7 @@ class TerminalController(
         }
     }
 
-    private fun currentSession() = TerminalSession(state = state, layers = layers, workspace = workspace, visual = visual, savedAtEpochMs = nowMs(), reading = readings.mode)
+    private fun currentSession() = TerminalSession(state = state, layers = layers, workspace = workspace, visual = visual, savedAtEpochMs = nowMs(), reading = readings.mode, compared = compared)
 
     // ------------------------------------------------------------------ session / state
 
@@ -469,12 +472,38 @@ class TerminalController(
         val present = state.replayAsOfMs == null && isLive(pane)
         val end = bars.last().openTimeEpochMs + barMs(pane)
         // The past is read as it was at the end of its last bar. Nothing from today belongs to it.
-        if (!present) return ReadingRequest(series, state.replayAsOfMs ?: (end + series.publicationLagMs))
+        val others = otherMarkets(pane)
+        if (!present) return ReadingRequest(series, state.replayAsOfMs ?: (end + series.publicationLagMs), context = ReadingContext(others = others))
         val now = liveStateFor(pane)
-        val context = readings.context()
+        val context = readings.context().beside(others)
         val middle = if (now?.bid != null && now.ask != null) (now.bid!! + now.ask!!) / 2 else null
         val spread = if (middle != null && middle > 0) (now!!.ask!! - now.bid!!) / middle * 100 else null
         return ReadingRequest(series, maxOf(marketNowMs(), end), now?.forming, if (spread == null) context else context.with(spread), live = true)
+    }
+
+    /** Live markets that the owner lets the engines compare with the one on the chart. Each one is one more small stream of bars. */
+    var compared: List<String> by mutableStateOf(loadedSession?.compared.orEmpty().take(MAX_COMPARED))
+        private set
+
+    /** The live markets that can stand next to the one on the chart. */
+    fun comparable(): List<Instrument> = liveSettings.instruments.filter { liveSettings.activeFor(it) && it.id.value != state.activePane().instrumentId }
+
+    /** False when there are [MAX_COMPARED] already. */
+    fun compare(id: String, wanted: Boolean): Boolean {
+        val next = if (wanted) (compared + id).distinct() else compared - id
+        if (next.size > MAX_COMPARED) return false
+        compared = next
+        persistSession()
+        return true
+    }
+
+    /** Bars of the other charts on the screen and of the chosen markets that have the bar size of [pane]. The engines cut them at the time of the reading. */
+    fun otherMarkets(pane: ChartPaneState = state.activePane()): List<MarketSeries> {
+        val shown = state.panes.filter { it.instrumentId != pane.instrumentId && it.timeframeLabel == pane.timeframeLabel }.mapNotNull { other ->
+            datasetFor(other)?.series ?: snapshotFor(other).takeIf { it.candles.isNotEmpty() }?.toMarketSeries()
+        }
+        val chosen = if (!isLive(pane)) emptyList() else compared.filter { it != pane.instrumentId }.mapNotNull { liveStates["$it|${pane.timeframeLabel}"]?.snapshot?.takeIf { s -> s.candles.isNotEmpty() }?.toMarketSeries() }
+        return (shown + chosen).distinctBy { it.symbol to it.feedId }
     }
 
     /** True while the chart shows a live market as it is now, and not a past time. */
@@ -774,6 +803,7 @@ class TerminalController(
     fun liveWanted(): Set<LiveSeriesId> = if (!liveSettings.anyActive) emptySet() else buildSet {
         state.panes.filter(::isLive).forEach { add(LiveSeriesId(instrumentFor(it), it.timeframe())) }
         if (watchlistShown) liveSettings.instruments.forEach { add(LiveSeriesId(it, Timeframe.H1)) }
+        if (readings.mode != ReadingMode.OFF) liveOnChart()?.let { chart -> comparable().filter { it.id.value in compared }.forEach { add(LiveSeriesId(it, chart.timeframe)) } }
     }.filterTo(LinkedHashSet()) { liveSettings.activeFor(it.instrument) }
 
     /** A live symbol in the watchlist. [price] is the newest one, [dayChangePct] compares it with 24 hours before the last finished hour. */

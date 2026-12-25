@@ -16,6 +16,7 @@ import com.fot.feature.autonomous.AutonomousController
 import com.fot.feature.autonomous.BackupController
 import com.fot.feature.autonomous.FirstMarket
 import com.fot.feature.autonomous.InstitutionalTerminalController
+import com.fot.feature.autonomous.SessionInVault
 import com.fot.feature.autonomous.readPhone
 import com.fot.feature.workspace.terminal.TerminalController
 import java.io.File
@@ -33,7 +34,7 @@ class FotControllers private constructor(context: Context, val layoutStore: Layo
     val terminal = TerminalController(filesDir = dir, layoutStore = layoutStore, initialInstrument = instrument, initialTimeframe = timeframe)
 
     /** Autonomous stores persist under files/fot/p2.2/. */
-    val autonomous = AutonomousController(filesDir = dir, terminal = terminal, marketStream = { BinanceStream(it) }).also {
+    val autonomous = AutonomousController(filesDir = dir, terminal = terminal, marketStream = { BinanceStream(it) }, siteSession = SessionInVault(context)).also {
         it.power.phone = { readPhone(context) }
         it.power.threadPriority = { Process.myTid().let { tid -> { nice -> Process.setThreadPriority(tid, nice) } } }
         terminal.readings.reader.rest = { it.power.pace.readingRest }

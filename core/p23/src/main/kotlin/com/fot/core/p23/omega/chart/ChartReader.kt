@@ -6,7 +6,7 @@ import com.fot.core.p23.marketdata.events.SentimentSnapshot
 import com.fot.core.p23.marketdata.live.TradeFlow
 import com.fot.core.p23.marketdata.positions.PositionReading
 import com.fot.core.p23.omega.engine.AccountState
-import com.fot.core.p23.omega.engine.CrossMarket
+import com.fot.core.p23.omega.engine.CrossMarkets
 import com.fot.core.p23.omega.engine.EngineInput
 import com.fot.core.p23.omega.engine.EngineRuntime
 import com.fot.core.p23.omega.engine.Evidence
@@ -34,10 +34,14 @@ data class ReadMarket(val symbol: String, val timeframe: String, val feedId: Str
 class ReadingContext(
     val flow: TradeFlow? = null, val positions: PositionReading? = null, val crowd: List<SentimentSnapshot> = emptyList(),
     val spreadPct: Double? = null, val usualSpreadPct: Double? = null, val quoteAtMs: Long? = null, val news: List<ScheduledNews>? = null,
-    val account: AccountState? = null, val research: ResearchState? = null, val cross: List<CrossMarket> = emptyList(),
+    val account: AccountState? = null, val research: ResearchState? = null, 
+    /** Bars of other markets with the same bar size, to compare them. */
+    val others: List<MarketSeries> = emptyList(),
 ) {
     /** The same with the spread of the offer that is on the chart now. */
-    fun with(spreadPct: Double) = ReadingContext(flow, positions, crowd, spreadPct, usualSpreadPct, quoteAtMs, news, account, research, cross)
+    fun with(spreadPct: Double) = ReadingContext(flow, positions, crowd, spreadPct, usualSpreadPct, quoteAtMs, news, account, research, others)
+
+    fun beside(others: List<MarketSeries>) = ReadingContext(flow, positions, crowd, spreadPct, usualSpreadPct, quoteAtMs, news, account, research, others)
 }
 
 /** What a chart shows now. It is taken on the main thread, and nothing in it changes later. */
@@ -127,7 +131,7 @@ class ChartReader(
         var due: SignalRecord? = null
         try {
             val input = inputOf(request)
-            due = save(request, input, WorldModel.read(input, away, request.context.cross) { false }.first)
+            due = save(request, input, WorldModel.read(input, away, CrossMarkets.read(input, request.context.others)) { false }.first)
         } catch (e: RuntimeException) {
             onProblem("The market could not be read: ${e.javaClass.simpleName}.")
         } finally { done(due) }
@@ -163,7 +167,7 @@ class ChartReader(
         val start = System.nanoTime()
         fun left() = off || next.get()?.let { it.market != r.market } == true
         val input = inputOf(r)
-        val (world, readings) = WorldModel.read(input, closed, r.context.cross, ::left)
+        val (world, readings) = WorldModel.read(input, closed, CrossMarkets.read(input, r.context.others), ::left)
         if (left()) return
         if (r.live) save(r, input, world)?.let(onSignal)
         val tentative = running(input, r.market, world.closedMs)

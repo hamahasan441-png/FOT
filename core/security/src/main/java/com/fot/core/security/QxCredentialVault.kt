@@ -12,9 +12,11 @@ enum class CredentialSlot(internal val alias: String, internal val file: String,
     ANTHROPIC("fot.ai.anthropic.v1", "ai-anthropic.sealed", "FOT/AI/Anthropic/v1"),
     OPENAI("fot.ai.openai.v1", "ai-openai.sealed", "FOT/AI/OpenAI/v1"),
     GEMINI("fot.ai.gemini.v1", "ai-gemini.sealed", "FOT/AI/Gemini/v1"),
+    /** The session of the site, never the password. */
+    MYFXBOOK("fot.data.myfxbook.v1", "data-myfxbook.sealed", "FOT/Data/Myfxbook/v1"),
 }
 
-/** The key that the owner entered for one AI provider. Never included in backup or export.
+/** The key that the owner entered for one AI provider, or the session of one data source. Never included in backup or export.
  * No network calls; callers must separately enforce explicit consent and budget.
  */
 class QxCredentialVault(context: Context, slot: CredentialSlot = CredentialSlot.OPENROUTER) {

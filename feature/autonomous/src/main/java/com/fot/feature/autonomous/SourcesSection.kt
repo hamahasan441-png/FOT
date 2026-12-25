@@ -20,6 +20,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import com.fot.core.common.format.TimeFormatter
 import com.fot.core.designsystem.components.FotButton
 import com.fot.core.designsystem.components.FotButtonSize
 import com.fot.core.designsystem.components.FotButtonVariant
@@ -85,6 +86,7 @@ private fun now(controller: AutonomousController, id: String, saved: List<QuoteM
         "binance-spot" -> if (live.settings.active) "On, ${live.settings.instruments.count { !LiveSources.isJForex(it) }} markets." else "Live prices are off."
         "jforex" -> if (live.settings.bridgeActive) "On, ${live.settings.instruments.count(LiveSources::isJForex)} markets." else "Off."
         "cftc" -> if (!controller.positions.enabled) "Off." else controller.positions.stored(controller.terminal.symbolOf(controller.terminal.state.activePane()))?.let { "Report of ${it.report.day}${if (it.old) ", outdated" else ""}." } ?: "On, no report for this market."
+        "myfxbook" -> if (controller.crowd.signedIn != true) "Not signed in." else controller.crowd.stored(controller.terminal.symbolOf(controller.terminal.state.activePane())).lastOrNull()?.let { "Asked at ${TimeFormatter.Utc.record(it.knownMs)}." } ?: "Signed in, no numbers for this market."
         "dukascopy-files" -> saved.filter { !it.synthetic }.let { all -> if (all.isEmpty()) "No bid and ask saved." else "Bid and ask of ${all.size} ${if (all.size == 1) "market" else "markets"} saved." }
         else -> null
     }

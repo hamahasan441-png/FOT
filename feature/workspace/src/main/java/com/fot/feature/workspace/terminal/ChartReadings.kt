@@ -101,7 +101,7 @@ interface TradesOnChart {
 
 /** What decides whether the chart must be read again. The time of now is not in it, because it always changes. */
 private fun ReadingRequest.key(status: String): List<Any?> = listOf(market, series.candles.size, series.candles.firstOrNull()?.openTimeEpochMs, series.candles.lastOrNull(), forming, live, status, if (live) null else asOfMs,
-    context.flow?.asOfMs, context.positions?.report, context.crowd.size, context.spreadPct, context.news, context.account?.copy(asOfMs = 0), context.research, context.cross)
+    context.flow?.asOfMs, context.positions?.report, context.crowd.lastOrNull()?.knownMs, context.spreadPct, context.news, context.account?.copy(asOfMs = 0), context.research, context.others.map { listOf(it.symbol, it.feedId, it.candles.size, it.candles.lastOrNull()) })
 
 /** Asks for a reading whenever the bars, the running bar or the other sources change, while the caller is on the screen. */
 @Composable
@@ -136,3 +136,5 @@ internal fun ReadingPulse(controller: TerminalController) {
 }
 
 private const val AGE_MS = 30_000L
+/** Live markets that the engines compare with the one on the chart. */
+internal const val MAX_COMPARED = 3

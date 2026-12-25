@@ -290,7 +290,31 @@ so did the 21 tests of these checks.
 Its tests use made answers. Not run: the release build, the benchmarks, the Python and Go tests of the services. No phone was used, so the
 microphone was tested only with a made recognizer.
 
+### Slice: other markets beside the chart, a list of news, and small traders
+
+- **Compare with other markets.** Up to three live markets, and every other chart on the screen with the same bar size, are read next to the
+  chart: until when they go, how many bars they share, how alike they move, and since when their highs or lows disagree (SMT divergence).
+  This is context. A test makes sure that it never changes the verdict.
+- **Scheduled news.** The owner writes announcements down or reads them from a file. The news filter used to say "unknown" always, because no
+  list existed. It still says so before the list starts and after its last entry.
+- **Positions of small traders** from Myfxbook with the owner's own account. The password is sent once, as the site wants it, and is not kept.
+  The session is encrypted. FOT asks at most every 15 minutes. A value older than 6 hours is not used.
+- Errors of the engines in `V4IntelligenceCoordinator`, `MasterTrader` and `RegimeModel` are kept for Diagnostics (OA-05, OA-06).
+
+The owner allowed two more hosts for this environment, so two checks ran for the first time:
+
+| Command | Exit code | Result |
+|---|---|---|
+| `check_dependencies.py` on the libraries of the release, against `api.osv.dev` | 0 | 158 libraries, 0 known problems |
+| The same with `log4j-core:2.14.1`, to see that it finds something | 1 | 8 known problems, as expected |
+| One request to `https://www.myfxbook.com/api` | - | HTTP 403, a check for browsers. It was not worked around |
+| `SwingSplitsTest`, `CrossMarketsTest`, `NewsListTest`, `MyfxbookOutlookTest`, `WorldModelTest`, `ChartReaderTest`, `LaterBarsTest`, `:core:security` | 0 | 0 failed |
+| `ReadingUiTest`, `NewsUiTest`, `CrowdUiTest`, `SourcesUiTest`, `PositionsUiTest`, `DiagnosticsUiTest`, `MainActivityTest`, `TerminalControllerTest`, `LiveDataTest` | 0 | 0 failed |
+
+The full run of all modules comes with the next slice. **No sign-in at Myfxbook was made.** The form of its answers comes from two published
+clients, so the first real one is still to be seen.
+
 ### Next step
 
-Old saved files of the version before OMEGA are opened with the new code (`OldFilesTest`). Then other markets beside the chart with SMT divergence,
-and the owner's list of news for the news filter. After that the network question (library check, Myfxbook) and the release phase.
+Old saved files of the version before OMEGA are opened with the new code (`OldFilesTest`; the old tests are running to make the files). Then two
+datasets side by side, so that a mission can test SMT divergence. Then the full run and the release phase.

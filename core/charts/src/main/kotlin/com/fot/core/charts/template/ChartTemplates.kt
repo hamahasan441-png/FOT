@@ -914,6 +914,8 @@ data class TerminalSession(
     val savedAtEpochMs: Long = 0L,
     /** Null in a session that was saved before there were modes. */
     @EncodeDefault(EncodeDefault.Mode.NEVER) val reading: ReadingMode? = null,
+    /** IDs of the markets that the engines compare with the one on the chart. */
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val compared: List<String> = emptyList(),
 )
 
 /**

@@ -2,6 +2,7 @@ package com.fot.core.p23.v4
 
 import com.fot.core.autonomous.execution.MarketSeries
 import com.fot.core.autonomous.execution.RegimeClassifier
+import com.fot.core.common.noted
 import com.fot.core.indicators.IndicatorInput
 import com.fot.core.indicators.IndicatorRegistry
 import com.fot.core.model.Candle
@@ -99,13 +100,13 @@ object RegimeIntelligenceV4 {
             )
         }
         val quality = if (dataQuality == DataQualityState.SYNTHETIC || isSynthetic) DataQualityState.SYNTHETIC else dataQuality
-        val trend = runCatching { RegimeClassifier.classifySeries(candles).lastOrNull() ?: RegimeClassifier.UNKNOWN }.getOrDefault(RegimeClassifier.UNKNOWN)
+        val trend = runCatching { RegimeClassifier.classifySeries(candles).lastOrNull() ?: RegimeClassifier.UNKNOWN }.noted("State of the market").getOrDefault(RegimeClassifier.UNKNOWN)
         val atrSeries = runCatching {
             IndicatorRegistry.compute("atr", IndicatorInput(candles, mapOf("period" to 14.0)))?.output("atr")
-        }.getOrNull()
+        }.noted("ATR for the state of the market").getOrNull()
         val adxSeries = runCatching {
             IndicatorRegistry.compute("adx", IndicatorInput(candles, mapOf("period" to 14.0)))?.output("adx")
-        }.getOrNull()
+        }.noted("ADX for the state of the market").getOrNull()
         val atr = atrSeries?.lastOrNull()?.takeIf { it.isFinite() && it > 0.0 }
         val adx = adxSeries?.lastOrNull()?.takeIf { it.isFinite() }
         val close = candles.last().close

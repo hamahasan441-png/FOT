@@ -83,6 +83,7 @@ internal fun ReadingContent(controller: TerminalController) {
     val facts = remember(r, readings.mode) { ReadingWords.facts(readings.mode, r, price, time) }
     if (facts.isNotEmpty()) Column(Modifier.fillMaxWidth().testTag("reading_facts")) { facts.forEach { FotKeyValueRow(it.name, it.value, mono = false) } }
     TradesRow(readings)
+    Compared(controller)
     Voices(r, price, time)
     Unknown(r.world)
     Signals(readings, r, price, time)
@@ -126,6 +127,25 @@ private fun TradesRow(readings: ChartReadings) {
     val t = FotTheme.tokens
     FotButton(if (trades.on) "Stop the single trades" else "Load the single trades", onClick = { trades.switch(!trades.on) }, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "reading_trades")
     FotText(trades.message ?: "Big trades, absorption and the order book need them. They use more data.", color = t.colors.textMuted, style = t.type.caption)
+}
+
+/** Other live markets next to this one. They are context for the owner and never count for a side. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun Compared(controller: TerminalController) {
+    if (controller.readings.mode == ReadingMode.OFF || controller.liveOnChart() == null) return
+    val t = FotTheme.tokens
+    val markets = controller.comparable()
+    FotDisclosure("Compare with other markets", testTag = "reading_compare") {
+        if (markets.isEmpty()) FotText("Add another live market in the settings of the market data. Then it can be compared here.", color = t.colors.textSecondary, style = t.type.caption)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(t.space.space2)) {
+            markets.forEach { m ->
+                val on = m.id.value in controller.compared
+                FotFilterChip(m.displayName, on, onClick = { controller.compare(m.id.value, !on) }, testTag = "reading_compare_${m.symbol}")
+            }
+        }
+        FotText("Up to $MAX_COMPARED. The engines show how alike the markets move and where their last highs or lows disagree. That gives no signal by itself.", color = t.colors.textMuted, style = t.type.caption)
+    }
 }
 
 @Composable

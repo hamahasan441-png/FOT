@@ -18,6 +18,7 @@ import com.fot.core.autonomous.execution.SharedStrategyEvaluator
 import com.fot.core.autonomous.orchestration.AutonomousOrchestrator
 import com.fot.core.autonomous.research.Hypothesis
 import com.fot.core.autonomous.research.ResearchStrategyFactory
+import com.fot.core.common.noted
 import com.fot.core.indicators.IndicatorInput
 import com.fot.core.indicators.IndicatorRegistry
 import com.fot.core.model.Direction
@@ -185,7 +186,7 @@ class V4IntelligenceCoordinator(
         val hypothesesBefore = orchestrator.hypothesisQueue()
         val legacyHypothesis: Hypothesis? = hypothesesBefore.firstOrNull() ?: runCatching {
             orchestrator.seedHypothesisQueue(started).firstOrNull()
-        }.getOrNull()
+        }.noted("First hypotheses of the assessment").getOrNull()
         val question = request.researchQuestion?.takeIf { it.isNotBlank() }
             ?: legacyHypothesis?.researchQuestion
             ?: "V4 autonomous assessment of ${series.symbol} ${series.timeframe.label}"
@@ -285,7 +286,7 @@ class V4IntelligenceCoordinator(
 
         // ---------------------------------------------------------------- OBSERVING
         check(stateMachine.transition(CycleState.OBSERVING, "Observe market and exercise bounded tools"))
-        val observation = runCatching { orchestrator.observeSeries(series, nowMs = started) }.getOrNull()
+        val observation = runCatching { orchestrator.observeSeries(series, nowMs = started) }.noted("Observation of the market").getOrNull()
         if (observation == null) warnings.add("Market observation failed or unavailable; regime may be unknown.")
         val snapshotTool = callTool("data_quality_analyst", "GetMarketSnapshot", mapOf("symbol" to series.symbol, "timeframe" to series.timeframe.label), setOf(feedSource))
         val historyTool = callTool("quant_researcher", "GetHistoricalCandles", mapOf("symbol" to series.symbol, "timeframe" to series.timeframe.label, "limit" to minOf(maxOf(series.candles.size, 1), 240).toString()), setOf(feedSource))
@@ -366,16 +367,16 @@ class V4IntelligenceCoordinator(
         )
         val replayStep: ReplayStepReport? = runCatching {
             InstitutionalReplayEngine.replayStep(replayDataset, series.candles.lastIndex.coerceAtLeast(0))
-        }.getOrNull()
+        }.noted("Replay step of the assessment").getOrNull()
         if (replayStep == null) {
             warnings.add("Institutional replay step failed; analysis withheld (fail-closed).")
         }
         val profileSnapshot: ProfileABSnapshot? = if (replayStep != null) runCatching {
             ProfileABIntelligence.evaluate(replayDataset, replayStep)
-        }.getOrNull() else null
+        }.noted("Volume profiles of the assessment").getOrNull() else null
         val marketContext: MarketIntelligenceContextV4? = if (replayStep != null && profileSnapshot != null) runCatching {
             V4MarketIntelligence.evaluate(replayDataset, replayStep, profileSnapshot, regime, quality)
-        }.getOrNull() else null
+        }.noted("Market context of the assessment").getOrNull() else null
         if (marketContext == null) warnings.add("Market intelligence context unavailable; profile/order-flow provenance cannot be established.")
         val orderFlow = marketContext?.orderFlow
         val institutionalDecision: StrategyDecision? = replayStep?.decision
@@ -398,7 +399,7 @@ class V4IntelligenceCoordinator(
         // Early analysis context used only for tick alignment / cost assumptions. The final risk
         // boundary below resolves its own fresh immutable snapshot.
         val analysisRiskContext: RiskContext? = facade.v4RiskContextFor(series.symbol, series, started)
-        val baseSignals = runCatching { SharedStrategyEvaluator.evaluateSeries(baseStrategy, series.candles) }.getOrNull().orEmpty()
+        val baseSignals = runCatching { SharedStrategyEvaluator.evaluateSeries(baseStrategy, series.candles) }.noted("Signals of the assessed strategy").getOrNull().orEmpty()
         val lastSignal = baseSignals.lastOrNull()
         val tickStep = analysisRiskContext?.instrument?.tickSize?.takeIf { it.isFinite() && it > 0.0 }
         fun align(price: Double): Double = if (tickStep != null) RiskContextEvaluator.alignToStep(price, tickStep) else price
@@ -410,7 +411,7 @@ class V4IntelligenceCoordinator(
         }
         // The same rules as in every test, so that the levels here are the ones that were tested.
         val levels = BarRules(baseStrategy, ExecutionCosts(), PositionManagement(), { series.candles }) { period ->
-            runCatching { IndicatorRegistry.compute("atr", IndicatorInput(series.candles, mapOf("period" to period.toDouble())))?.output("atr") }.getOrNull().orEmpty()
+            runCatching { IndicatorRegistry.compute("atr", IndicatorInput(series.candles, mapOf("period" to period.toDouble())))?.output("atr") }.noted("ATR for stop and target").getOrNull().orEmpty()
         }
         val stop = if (direction != null && entryPrice != null) levels.stop(direction, entryPrice, series.candles.lastIndex)?.let(::align) else null
         val target = if (direction != null && entryPrice != null && stop != null) levels.target(direction, entryPrice, stop, series.candles.lastIndex)?.let(::align) else null
@@ -540,7 +541,7 @@ class V4IntelligenceCoordinator(
         val experimentErrors = ArrayList<String>()
         var experimentRecordId: String? = null
         if (legacyHypothesis != null) {
-            val outcome = runCatching { orchestrator.runHypothesis(legacyHypothesis, series, nowMs = started) }.getOrNull()
+            val outcome = runCatching { orchestrator.runHypothesis(legacyHypothesis, series, nowMs = started) }.noted("Experiment of a hypothesis").getOrNull()
             if (outcome != null) {
                 experimentVerdict = outcome.record.verdict
                 experimentSummary = outcome.record.summary
@@ -569,7 +570,7 @@ class V4IntelligenceCoordinator(
 
         val backtest: BacktestLabReport? = runCatching {
             BacktestLabEngine.run(BacktestLabRequest(strategy = baseStrategy, series = series, generatedAtEpochMs = started))
-        }.getOrNull()
+        }.noted("Test run of the assessment").getOrNull()
         if (backtest == null || backtest.status != "OK") warnings.add("Backtest Lab audit run did not complete; run card metrics rely on hypothesis experiment only.")
 
         val firstMs = series.candles.firstOrNull()?.openTimeEpochMs ?: started
@@ -775,7 +776,7 @@ class V4IntelligenceCoordinator(
                     window = "closed bars up to ${series.candles.lastIndex}", sourceReliability = 0.80, timestampMs = lastClosedMs,
                 ),
             )
-            val crossOutcome = runCatching { com.fot.core.p23.v3.CrossEngineAggregator.evaluate(replayStep!!, institutionalDecision).outcome }.getOrNull()
+            val crossOutcome = runCatching { com.fot.core.p23.v3.CrossEngineAggregator.evaluate(replayStep!!, institutionalDecision).outcome }.noted("Agreement of the engines").getOrNull()
             if (crossOutcome != null) {
                 val crossStance = when (crossOutcome) {
                     CrossEngineOutcome.ENTER_PAPER -> 1

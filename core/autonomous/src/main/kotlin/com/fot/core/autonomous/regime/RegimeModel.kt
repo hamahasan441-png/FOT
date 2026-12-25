@@ -1,6 +1,7 @@
 package com.fot.core.autonomous.regime
 
 import com.fot.core.autonomous.execution.RegimeClassifier
+import com.fot.core.common.noted
 import com.fot.core.model.Candle
 import kotlinx.serialization.Serializable
 
@@ -72,12 +73,12 @@ object AdxEmaRegimeModel : RegimeModel {
 
     override fun classify(candles: List<Candle>, index: Int): RegimeLabel {
         if (index !in candles.indices) return RegimeLabel.UNKNOWN
-        val native = runCatching { RegimeClassifier.classifySeries(candles.subList(0, index + 1)).lastOrNull() }.getOrNull()
+        val native = runCatching { RegimeClassifier.classifySeries(candles.subList(0, index + 1)).lastOrNull() }.noted("State of the market").getOrNull()
         return RegimeVocabulary.fromAdxEma(native)
     }
 
     override fun classifyAll(candles: List<Candle>): List<RegimeLabel> =
-        runCatching { RegimeClassifier.classifySeries(candles).map(RegimeVocabulary::fromAdxEma) }
+        runCatching { RegimeClassifier.classifySeries(candles).map(RegimeVocabulary::fromAdxEma) }.noted("State of the market")
             .getOrElse { List(candles.size) { RegimeLabel.UNKNOWN } }
 
     /** Native string labels (what `SimulatedTrade.entryRegime` stores), unchanged. */

@@ -39,7 +39,7 @@ Class names in the columns are unique file names without `.kt`.
 | 3.1 | Dukascopy tick history | PARTIAL | Bi5Bars, QuoteArchive | DatasetFileImporterTest, QuoteArchiveTest | Files can be imported as bars and as bid and ask ticks. Direct download: see the audit, section 6 |
 | 3.2 | JForex live and demo prices | BLOCKED | JForexSdk, JForexBridgeSource | JForexAdapterTest | Built. Needs the owner's account to verify |
 | 3.3 | Rithmic trades and depth | BLOCKED | - | - | Protocol files and access come only from Rithmic |
-| 3.4 | Myfxbook retail sentiment | NOT STARTED | - | - |  |
+| 3.4 | Myfxbook retail sentiment | IMPLEMENTED | MyfxbookOutlook, CrowdSection | MyfxbookOutlookTest, CrowdUiTest | The owner signs in with a free account. Tested against a made site only; the first real sign-in is still to be seen |
 | 3.5 | XM sentiment | BLOCKED | - | - | No public interface found |
 | 3.6 | ZIP and CSV import with protection and quotas | IMPLEMENTED | BoundedZipExtractor, CsvDatasetImporter | BoundedZipExtractorTest |  |
 | 3.7 | Canonical events, all ten kinds | IMPLEMENTED | FeedEvents, MarketDataContracts | FeedGateTest, MarketDataContractTest | All ten kinds. Account and order events come from the simulated broker only |
@@ -88,18 +88,18 @@ Class names in the columns are unique file names without `.kt`.
 | 5.12 | Trap candidates | IMPLEMENTED | LiquidityEngines, ReadingSheet | EngineTest, ChartReaderTest |  |
 | 5.13 | Calibrated probabilities and abstention | IMPLEMENTED | PredictiveEngines, ReadingSheet | EngineTest, ChartReaderTest |  |
 | 5.14 | Scenarios with bands | IMPLEMENTED | PredictiveEngines, ScenarioModel, ReadingSheet | EngineTest, ScenarioModelTest, ReadingUiTest |  |
-| 5.15 | Sentiment, as known at the time | PARTIAL | PredictiveEngines, CftcPositions | EngineTest, CftcPositionsTest | No source for retail accounts. |
+| 5.15 | Sentiment, as known at the time | IMPLEMENTED | PredictiveEngines, CftcPositions, MyfxbookOutlook | EngineTest, CftcPositionsTest, MyfxbookOutlookTest | Large funds and the members of one site. A value counts from the moment when the phone had it, and an old one is not used |
 | 5.16 | Anomaly and distribution shift | IMPLEMENTED | PredictiveEngines, ReadingSheet | EngineTest, ChartReaderTest |  |
 | 5.17 | Entry check | IMPLEMENTED | ExecutionEngines, ReadingSheet | EngineTest, ChartReaderTest |  |
 | 5.18 | Size, exposure, drawdown, tail risk | IMPLEMENTED | ExecutionEngines, RiskEngine, ReadingSheet | EngineTest, HardeningRiskTest, ChartReaderTest |  |
 | 5.19 | Structural, volatility and time exits | IMPLEMENTED | ExecutionEngines, BarRules, ReadingSheet | EngineTest, BarRulesTest, EventEngineTest, ChartReaderTest | The stop behind the structure is the same in both simulators. |
-| 5.20 | Spread, news, staleness, uncertainty filters | IMPLEMENTED | ExecutionEngines, ReadingSheet | EngineTest, ChartReaderTest |  |
+| 5.20 | Spread, news, staleness, uncertainty filters | IMPLEMENTED | ExecutionEngines, NewsList, NewsSection, ReadingSheet | EngineTest, ChartReaderTest, NewsListTest, NewsUiTest | The list of news comes from the owner, by hand or from a file. Without a list the filter says "unknown" |
 | 5.21 | Strategy and feature discovery | IMPLEMENTED | ResearchEngines, MarketResearch, ResearchDirector, ReadingWords | EngineTest, OmegaMissionTest, ChartReaderTest | Filled from the saved missions of the market on the chart. Without a mission it says so. Not seen on a phone |
 | 5.22 | Symbolic formulas | IMPLEMENTED | ResearchEngines, FormulaSearch, MarketResearch | EngineTest, FormulaSearchTest, OmegaMissionTest | Counts every tried formula from the registry of tries. Formulas of missions before this version have no correlation saved and are not listed |
 | 5.23 | Mutation, crossover, simplification, diversity | IMPLEMENTED | DnaSearch, DnaChanges, ResearchEngines, MissionRunner, MarketResearch | DnaSearchTest, OmegaMissionTest | A mission runs the search and stores every try; the engine on the chart reads the saved ones |
 | 5.24 | Learning and negative knowledge | IMPLEMENTED | ResearchEngines, KnowledgeLedger, MissionCritique, MarketResearch | EngineTest, KnowledgeLedgerTest, OmegaMissionTest, ChartReaderTest | Every failed rule of this market with its reason and what must change before a new test |
 | 5.25 | Evidence graph without double counting | IMPLEMENTED | EvidenceGraph, ReadingSheet | EngineTest, ChartReaderTest |  |
-| 5.26 | World Model | IMPLEMENTED | WorldModel, ReadingSheet | WorldModelTest, ReadingUiTest |  |
+| 5.26 | World Model | IMPLEMENTED | WorldModel, CrossMarkets, SwingSplits, ReadingSheet | WorldModelTest, CrossMarketsTest, SwingSplitsTest, ReadingUiTest | Other markets are compared at the same bars, with their time, shared hours, correlation and SMT divergence. They are context and give no vote |
 
 ## 6 Master AI
 

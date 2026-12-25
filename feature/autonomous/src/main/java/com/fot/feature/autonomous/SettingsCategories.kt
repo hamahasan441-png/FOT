@@ -64,7 +64,7 @@ fun QuantSettingsSections(
         Category(category, category in startOpen) {
             when (category) {
                 SettingsCategory.MASTER_AI -> { AiModelSection(controller.chat); MasterAiSettingsSection(controller.chat); GatewaySection(controller, run) }
-                SettingsCategory.MARKET_DATA -> { SourcesSection(controller); LiveDataSection(controller); DukascopySection(controller); PositionsSection(controller) }
+                SettingsCategory.MARKET_DATA -> { SourcesSection(controller); LiveDataSection(controller); DukascopySection(controller); PositionsSection(controller); CrowdSection(controller); NewsSection(controller) }
                 SettingsCategory.CHART -> chart?.invoke()
                 SettingsCategory.AI_VISUAL -> AiVisualSection(controller.research, reduceMotion, onReduceMotionChange)
                 SettingsCategory.ALERTS -> AlertsSection(controller)

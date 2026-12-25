@@ -160,6 +160,11 @@ def check_urls() -> None:
                     "core/p23/src/main/kotlin/com/fot/core/p23/marketdata/positions/CftcPositions.kt"
                     and url == "https://publicreporting.cftc.gov"):
                 continue
+            # The documented interface for the members' positions. It is asked only after the owner signed in there.
+            if (path.relative_to(ROOT).as_posix() ==
+                    "core/p23/src/main/kotlin/com/fot/core/p23/marketdata/sentiment/MyfxbookOutlook.kt"
+                    and url == "https://www.myfxbook.com/api"):
+                continue
             if host not in allowed_hosts:
                 # Only fail on string literals/actual endpoints; documentation comments are ignored.
                 line_start = text.rfind("\n", 0, match.start()) + 1

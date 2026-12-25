@@ -462,7 +462,7 @@ class SecurityFoundationTest {
     }
 
     @Test
-    fun every_ai_provider_has_a_key_and_a_file_of_its_own() {
+    fun every_provider_has_a_key_and_a_file_of_its_own() {
         val slots = CredentialSlot.entries
         assertEquals(slots.size, slots.map { it.alias }.distinct().size)
         assertEquals(slots.size, slots.map { it.file }.distinct().size)

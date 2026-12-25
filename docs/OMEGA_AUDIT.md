@@ -60,8 +60,8 @@ Checked with a search over all main code:
 | OA-02 | **Fixed.** The text for screen readers is built on every recomposition | `ChartPaneView` `description` | Garbage while panning |
 | OA-03 | **Fixed.** The tap detector starts again on every move of the view, because `renderViewport` is a key | `ChartPaneView` `pointerInput` | A tap during a move can be lost |
 | OA-04 | **Fixed.** Panning moves by whole bars | `TerminalController.panViewport` | Steps instead of a smooth move |
-| OA-05 | Many engine calls drop the error and return null | `V4IntelligenceCoordinator`, `MasterTrader` | A failed engine looks like missing data |
-| OA-06 | `AdxEmaRegimeModel` turns every exception into UNKNOWN | `RegimeModel.kt` | A defect cannot be told from warm-up |
+| OA-05 | **Fixed.** Many engine calls drop the error and return null | `V4IntelligenceCoordinator`, `MasterTrader` | A failed engine looks like missing data |
+| OA-06 | **Fixed.** `AdxEmaRegimeModel` turns every exception into UNKNOWN | `RegimeModel.kt` | A defect cannot be told from warm-up |
 | OA-07 | The price that would refute a structure break came from the last opposite swing before the break, also when that swing was confirmed only by later bars | `SmcDetector.detectStructure` | Look ahead: the same break got another invalidation price once later bars came. Fixed, see `EngineTest` |
 
 A search for TODO, FIXME, HACK and `NotImplementedError` in main Kotlin code found nothing. There is no `GlobalScope` and no `runBlocking`.
@@ -76,7 +76,7 @@ Older open defects stay in `FOT_DEFECT_REGISTER.json`: DEF-015 (book only as sna
 | Dukascopy, direct tick files | The host refuses direct downloads | One request to `datafeed.dukascopy.com` on 2026-12-25 was answered with 429 and "For instructions, see: wiki.dukascopy.com/en/development/data-export". That page is not reachable from this environment. A web search describes it as a paid storage bucket where the reader pays | Not used. FOT does not go around it |
 | Dukascopy, files of the owner | BI5, CSV and ZIP can be imported | `Bi5Bars`, `DatasetFileImporter` | In use |
 | JForex SDK, demo account | Prices only | `JForexSdk`, V5-DEC-14 | Built. Needs the owner's account |
-| Myfxbook | Documented interface with login, 100 free requests a day | https://www.myfxbook.com/api, read through a web search only | To build. Needs the owner's account |
+| Myfxbook | Documented interface with login, 100 free requests a day | https://www.myfxbook.com/api, read through a web search only | Built after two published clients of this interface (`myfxbook-api-client` 1.0.4 for Node.js, `myfxbook` 0.1 for Python), because the site answers this environment with a check for browsers (HTTP 403). Never tried with an account |
 | Rithmic | The protocol files are given out by Rithmic only | https://rithmic.com/apis, read through a web search only | BLOCKED |
 | XM sentiment | No public interface found | Web search | BLOCKED |
 | CFTC positions | Public weekly data | `CftcPositions` and its test | In use |
@@ -89,6 +89,7 @@ Older open defects stay in `FOT_DEFECT_REGISTER.json`: DEF-015 (book only as sna
 - V5-DEC-10: calm look, movement only from real events.
 - V5-DEC-11: no path for orders with real money. V5-DEC-21 refines it for demo orders.
 - V5-DEC-22: Anthropic, OpenAI and Gemini beside OpenRouter, one at a time (`docs/OMEGA_AI_PROVIDERS.md`).
+- V5-DEC-23: Myfxbook as a source for the positions of small traders, only with the owner's own account. It changes the row "Not built" of `PHASE04_SOURCE_DECISIONS.md`, because the OMEGA contract asks for this source.
 - V5-DEC-13 and 14: the bot check of the bank is not worked around.
 - V5-DEC-15: the chart fills at least 70 % of a phone screen.
 

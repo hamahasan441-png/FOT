@@ -1,12 +1,8 @@
 package com.fot.core.p23.omega.engine
 
 import com.fot.core.model.Direction
-import com.fot.core.p23.marketdata.events.BasisRisk
 
 enum class Verdict(val label: String) { BUY("Buy"), SELL("Sell"), WAIT("Wait"), NO_TRADE("No trade") }
-
-/** Another market next to this one. It is context and never evidence for a side. */
-data class CrossMarket(val symbol: String, val feed: String, val asOfMs: Long, val basis: BasisRisk)
 
 data class WorldState(
     val symbol: String, val timeframe: String, val feedId: String, val synthetic: Boolean,

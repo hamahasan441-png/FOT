@@ -114,7 +114,8 @@ object ReadingWords {
         if (r.world.cross.isEmpty()) add(Fact(EngineId.TIMEFRAMES, "Other markets", "None is compared here"))
         r.world.cross.forEach { c ->
             val near = c.basis.correlation?.let { String.format(Locale.ROOT, "moves alike by %.2f (1 is the same) over %d bars", it, c.basis.bars) } ?: "too few bars in common to compare"
-            add(Fact(EngineId.TIMEFRAMES, c.symbol, "${c.feed}, ${time(c.asOfMs)}, $near"))
+            val apart = c.split?.let { s -> ". ${if (s.side == Direction.SHORT) "Highs" else "Lows"} disagree since ${time(s.knownAtMs)}: ${if (s.chartWent) "this market went further, ${c.symbol} did not" else "${c.symbol} went further, this market did not"} (SMT divergence)" } ?: ""
+            add(Fact(EngineId.TIMEFRAMES, c.symbol, "${c.feed}, until ${time(c.asOfMs)}${if (c.lateMs > 0) ", older than this chart" else ""}, ${share(c.shared)} of the bars in common, $near$apart"))
         }
     }
 

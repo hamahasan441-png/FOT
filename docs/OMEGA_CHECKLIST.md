@@ -14,7 +14,7 @@ The order of the work. `docs/OMEGA_TRACEABILITY.md` says for each requirement wh
 - [x] Look ahead in the invalidation price of a structure break (OA-07)
 - [x] Errors that `runCatching` drops are kept where they matter
 - [x] Scan for keys in every file
-- [ ] Known problems of the libraries, asked in CI (written; its first result is still to be seen)
+- [x] Known problems of the libraries, asked in CI (first real answer: 158 libraries, none has a known problem)
 - [ ] Old saved data still loads (missions, plans, settings, database)
 - [x] DEF-048 looked at again
 
