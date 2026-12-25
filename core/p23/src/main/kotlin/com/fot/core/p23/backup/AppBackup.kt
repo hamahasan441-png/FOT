@@ -6,6 +6,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.FileNotFoundException
 import java.io.FileOutputStream
 import java.io.IOException
 import java.io.InputStream
@@ -113,8 +114,9 @@ class AppBackup(
     private fun whole(file: File): ByteArray? {
         repeat(TRIES) {
             val before = file.length() to file.lastModified()
-            val bytes = try { file.readBytes() } catch (e: IOException) { if (file.exists()) throw e else return null }
-            if (before == file.length() to file.lastModified() && bytes.size.toLong() == before.first) return bytes
+            // A store that copies over a file removes it for a moment, so a missing file is looked for again.
+            val bytes = try { file.readBytes() } catch (_: FileNotFoundException) { null }
+            if (bytes != null && before == file.length() to file.lastModified() && bytes.size.toLong() == before.first) return bytes
             Thread.sleep(PAUSE_MS)
         }
         return null

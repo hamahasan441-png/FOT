@@ -233,6 +233,21 @@ class AppBackupTest {
     }
 
     @Test
+    fun `a file that is gone for a moment does not end the backup`() {
+        val phone = filled("old", "A")
+        val copy = File(phone, "fot/p2.2/busy.json.bak1")
+        val stop = java.util.concurrent.atomic.AtomicBoolean(false)
+        // As a store does it: the old copy is removed, and the new one is written.
+        val writer = kotlin.concurrent.thread { while (!stop.get()) { copy.writeText("copy"); Thread.sleep(1); copy.delete(); Thread.sleep(0, 200_000) } }
+        try {
+            repeat(200) {
+                val r = backup(phone).write(ByteArrayOutputStream(), false)
+                assertTrue((r as? BackupResult.Refused)?.message.orEmpty(), r is BackupResult.Done || "changing" in (r as BackupResult.Refused).message)
+            }
+        } finally { stop.set(true); writer.join() }
+    }
+
+    @Test
     fun `a large file goes through and a full target is said`() {
         val phone = filled("old", "A")
         val large = ByteArray(17 * 1024 * 1024) { (it * 31 + it / 7).toByte() }
