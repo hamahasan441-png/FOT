@@ -1,13 +1,14 @@
 package com.fot.feature.workspace.terminal
 
+import androidx.compose.runtime.rememberUpdatedState
 import com.fot.core.common.format.EnumLabels
 import com.fot.core.common.format.PriceFormatter
 import com.fot.core.common.format.TimeFormatter
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.animation.splineBasedDecay
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -19,10 +20,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -120,6 +123,8 @@ import com.fot.core.intelligence.ScenarioRegion
 import com.fot.core.model.Candle
 import com.fot.core.model.Direction
 import com.fot.core.model.Timeframe
+import com.fot.core.p23.omega.chart.ReadingMark
+import com.fot.core.p23.omega.chart.ReadingMarks
 import com.fot.core.p23.quant.AggressorSide
 import com.fot.core.p23.quant.ChartCurvePoint
 import com.fot.core.p23.quant.ChartFootprintCell
@@ -158,13 +163,12 @@ fun FotColors.colorForToken(token: String): Color = when (token) {
     else -> textSecondary
 }
 
-private data class IndicatorComputation(val config: IndicatorDisplayConfig, val result: IndicatorResult)
+internal data class IndicatorComputation(val config: IndicatorDisplayConfig, val result: IndicatorResult)
 
-private data class PaneLayout(
+internal data class PaneLayout(
     val pricePlot: ChartPlot,
     val volumePlot: ChartPlot?,
     val subPlots: List<ChartPlot>,
-    val subConfigs: List<IndicatorComputation>,
     val axisWidth: Float,
     val axisHeight: Float,
     /** V5 C02: order-flow panes (delta, CVD) below the price plot, each with its own axis. */
@@ -190,6 +194,9 @@ private val ChartTime = TimeFormatter.Utc
 /** Reserved areas of a pane, in pixels: the price-axis gutter, time-axis gutter and the chip band. */
 /** V5 D02 (`06 §2`, V5-DEC-04): minimum in-canvas text size in sp; every canvas label uses at least this. */
 internal const val CHART_TEXT_SP = 10f
+
+/** A mark of the engines takes less of the chart from the finger than a button would, because there are many of them. */
+private const val READING_TOUCH = 0.6f
 
 internal data class ChartGutters(val axisWidth: Float, val axisHeight: Float, val topInset: Float, val axisTextPx: Float, val bottomInset: Float = 0f)
 
@@ -275,10 +282,21 @@ fun FotChartPane(
     // Prices that drawings show after the last bar. The scale has to hold them, because no bar does.
     val lastOpenMs = allCandles.lastOrNull()?.openTimeEpochMs
     val drawingsShown = controller.isLayerVisible(ChartLayers.DRAWINGS)
-    val aheadPrices = remember(objects, lastOpenMs, drawingsShown, pane.chartType) {
-        if (lastOpenMs == null || !drawingsShown || pane.chartType == ChartType.RENKO) emptyList()
-        else objects.filter { !it.hidden }.flatMap { d -> d.anchors.filter { it.timeMs > lastOpenMs }.map { it.price } }
+    // The reading of the engines belongs to the chart of the Chart screen, and there to the pane that the owner works with.
+    val reads = showHeader && isActive && !controller.tableMode
+    if (reads) ReadingPulse(controller)
+    val reading = if (reads) controller.readingOf(pane) else null
+    val readingMarks = remember(reading, controller.readings.mode, barMs) { reading?.let { ReadingMarks.of(controller.readings.mode, it, barMs) }.orEmpty() }
+    val forming = if (pane.chartType == ChartType.RENKO || controller.playerOn(pane) != null) null else controller.formingOn(pane)
+    val drawnAhead = remember(objects, lastOpenMs, drawingsShown, pane.chartType) {
+        if (lastOpenMs == null || !drawingsShown || pane.chartType == ChartType.RENKO) return@remember emptyList()
+        objects.filter { !it.hidden }.flatMap { d -> d.anchors.filter { it.timeMs > lastOpenMs }.map { it.price } }
     }
+    val aheadPrices = remember(drawnAhead, pane.chartType, forming, readingMarks) {
+        if (pane.chartType == ChartType.RENKO) emptyList() else drawnAhead + listOfNotNull(forming?.high, forming?.low) + ReadingMarks.reach(readingMarks)
+    }
+    // A level is a price now. Only a drawing or a scenario stands in the places after the last bar.
+    val expects = drawnAhead.isNotEmpty() || readingMarks.any { it is ReadingMark.Fan }
     val selectedDrawingId = state.selectedDrawingId
     val activeTool = state.activeDrawingTool?.let { name -> DrawingTool.entries.firstOrNull { it.name == name } }
     val visual = controller.visual
@@ -348,6 +366,8 @@ fun FotChartPane(
         gone.map { Making(ChartNews.leaving(it), fx.time.leaveMs) }
     val clock = rememberMaking(making) { news.seen(it) }
 
+    val pinch = remember(paneIndex) { Pinch() }
+    val touchPx = with(densityInfo) { FotSpacing.touchTarget.toPx() }
     var pendingAnchors by remember(paneIndex) { mutableStateOf(listOf<DrawingAnchor>()) }
     var crosshairY by remember(paneIndex) { mutableStateOf<Float?>(null) }
     LaunchedEffect(state.activeDrawingTool) {
@@ -364,25 +384,105 @@ fun FotChartPane(
         }
     }.orEmpty()
 
-    val description = buildString {
-        append("Interactive chart, ${controller.symbolOf(pane)}, ${pane.timeframeLabel}, ${pane.chartType.label}. ")
-        append(if (snapshot.isSynthetic) "Synthetic demo feed, ${snapshot.liveStatusLabel}. " else "${snapshot.feedIdentity.displayName}, ${snapshot.connectionState.label}. ")
-        append("Last close ${lastDisplay?.let { formatPrice(it.close, precision, tickSize) } ?: "unavailable"}. ")
-        append("${total} bars, showing ${viewport.visibleCount} from index ${viewport.firstVisibleIndex + 1}. ")
-        if (crosshairCandle != null) {
-            append("Inspector: open ${formatPrice(crosshairCandle.open, precision, tickSize)}, high ${formatPrice(crosshairCandle.high, precision, tickSize)}, low ${formatPrice(crosshairCandle.low, precision, tickSize)}, close ${formatPrice(crosshairCandle.close, precision, tickSize)}. ")
-        } else {
-            append("Tap the chart to inspect a candle. ")
+    // Read by screen readers and tests only, so it is put together only for them.
+    val described by rememberUpdatedState<() -> String>({
+        buildString {
+            append("Interactive chart, ${controller.symbolOf(pane)}, ${pane.timeframeLabel}, ${pane.chartType.label}. ")
+            append(if (snapshot.isSynthetic) "Synthetic demo feed, ${snapshot.liveStatusLabel}. " else "${snapshot.feedIdentity.displayName}, ${snapshot.connectionState.label}. ")
+            append("Last close ${lastDisplay?.let { formatPrice(it.close, precision, tickSize) } ?: "unavailable"}. ")
+            append("${total} bars, showing ${viewport.visibleCount} from index ${viewport.firstVisibleIndex + 1}. ")
+            if (crosshairCandle != null) {
+                append("Inspector: open ${formatPrice(crosshairCandle.open, precision, tickSize)}, high ${formatPrice(crosshairCandle.high, precision, tickSize)}, low ${formatPrice(crosshairCandle.low, precision, tickSize)}, close ${formatPrice(crosshairCandle.close, precision, tickSize)}. ")
+            } else {
+                append("Tap the chart to inspect a candle. ")
+            }
+            append("${objects.count { !it.hidden }} drawings. ")
+            if (expects && viewport.space > 0) append("${viewport.space} places after the last bar show what ${if (drawnAhead.isNotEmpty()) "drawings" else "scenarios"} expect, not observed prices. ")
+            selectedTrade?.let { append("Selected trade ${it.tradeId}, ${it.side.name.lowercase()}, ${it.outcome.label}. ") }
+            if (htfBars.isNotEmpty()) append("Higher-timeframe overlay ${controller.htfLabel(pane)}, ${htfBars.size} bars, developing bar shows data to the current bar only. ")
+            paperChart?.position?.takeIf { controller.isLayerVisible(ChartLayers.ORDERS_POSITIONS) }?.let { append("${it.sizeLabel()} at ${formatPrice(it.entry.price, precision, tickSize)}. ") }
+            lodWindow?.let { append("Aggregated view, ${it.step} bars per drawn bar; highs and lows exact. ") }
+            if (transformed.isProvisional) append("Provisional transform. ")
+            transformed.notes.forEach { append(it) }
         }
-        append("${objects.count { !it.hidden }} drawings. ")
-        if (aheadPrices.isNotEmpty() && viewport.space > 0) append("${viewport.space} places after the last bar show what drawings expect, not observed prices. ")
-        selectedTrade?.let { append("Selected trade ${it.tradeId}, ${it.side.name.lowercase()}, ${it.outcome.label}. ") }
-        if (htfBars.isNotEmpty()) append("Higher-timeframe overlay ${controller.htfLabel(pane)}, ${htfBars.size} bars, developing bar shows data to the current bar only. ")
-        paperChart?.position?.takeIf { controller.isLayerVisible(ChartLayers.ORDERS_POSITIONS) }?.let { append("${it.sizeLabel()} at ${formatPrice(it.entry.price, precision, tickSize)}. ") }
-        lodWindow?.let { append("Aggregated view, ${it.step} bars per drawn bar; highs and lows exact. ") }
-        if (transformed.isProvisional) append("Provisional transform. ")
-        transformed.notes.forEach { append(it) }
-    }
+    })
+
+    val inputs = PaneInputs(
+        bars = renderCandles, viewport = renderViewport, barMs = renderBarMs,
+        subCount = indicatorComputations.count { comp -> comp.result.outputs.any { it.pane == IndicatorPane.SEPARATE_PANE } }.coerceAtMost(3),
+        showVolume = controller.isLayerVisible(ChartLayers.VOLUME) && pane.showVolume && pane.chartType.name != "RENKO",
+        padding = 0.05 * controller.priceStretch, gutters = gutters, flowSpecs = flowSpecs, ahead = aheadPrices, exact = exactBars,
+    )
+    SideEffect { frame.inputs = inputs }
+
+    // What a tap does with the chart as it is now. The gesture itself never starts again, so a new price or a new view cannot lose a tap.
+    val onTap by rememberUpdatedState<(Offset) -> Unit>(tap@{ tap ->
+            controller.setActivePane(paneIndex)
+            // A mark lies above everything else on the chart. While the owner draws, a tap belongs to the drawing.
+            if (activeTool == null) frame.marks.at(tap, touchPx)?.let { controller.marks.open(it); openMasterAi?.invoke(); return@tap }
+            if (activeTool == null) frame.readings.sourceAt(tap, touchPx * READING_TOUCH)?.let { controller.readings.show(it); return@tap }
+            val geometry = frame.geometry ?: return@tap
+            val absIndex = geometry.absoluteIndexAtX(tap.x)
+            val tool = activeTool
+            if (tool != null) {
+                val anchorTime = absIndex?.let { renderCandles.getOrNull(it)?.openTimeEpochMs }
+                    ?: ChartTimePriceMapper(geometry, renderBarMs).barTimeForX(tap.x)
+                val anchor = DrawingAnchor(anchorTime, geometry.priceForY(tap.y))
+                // A second tap on the last corner ends a path.
+                val ends = tool.maxAnchors > tool.requiredAnchors && pendingAnchors.size >= tool.requiredAnchors && ChartTimePriceMapper(geometry, renderBarMs).let { m ->
+                    val last = pendingAnchors.last()
+                    (Offset(m.xForAnchor(last.timeMs), m.yForPrice(last.price)) - tap).getDistance() <= DrawingHitTester.TOLERANCE_PX * densityInfo.density
+                }
+                val next = if (ends) pendingAnchors else pendingAnchors + anchor
+                if (ends || next.size >= tool.maxAnchors) {
+                    pendingAnchors = emptyList()
+                    val created = controller.addDrawing(paneIndex, tool, next)
+                    if (created == null) pendingAnchors = emptyList()
+                } else {
+                    pendingAnchors = next
+                }
+                return@tap
+            }
+            val mapper = ChartTimePriceMapper(geometry, renderBarMs)
+            val hit = DrawingHitTester.hitTest(controller.drawingObjects(paneIndex), mapper, tap.x, tap.y, plot = geometry.plot)
+            when (hit) {
+                is DrawingHit.Handle -> { controller.selectDrawing(paneIndex, hit.objectId) }
+                is DrawingHit.Body -> { controller.selectDrawing(paneIndex, hit.objectId) }
+                null -> controller.selectDrawing(paneIndex, null)
+            }
+            // V5 C03: a tap inside a trade bracket selects that trade (the trade list highlights it).
+            if (hit == null && tradeOverlays.isNotEmpty() && controller.isLayerVisible(ChartLayers.STRATEGY_SIGNALS)) {
+                val tapTime = absIndex?.let { renderCandles.getOrNull(it)?.openTimeEpochMs } ?: mapper.timeForX(tap.x)
+                controller.selectTradeAt(pane, tapTime)
+            }
+            if (absIndex != null && exactBars) {
+                controller.setCrosshair(paneIndex, absIndex)
+                crosshairY = tap.y
+            }
+    })
+
+    val scope = rememberCoroutineScope()
+    val decay = remember(densityInfo) { splineBasedDecay<Float>(densityInfo) }
+    val barPx = { frame.geometry?.barWidth ?: 1f }
+    val step: SlideStep = { shift, by -> controller.slideViewport(paneIndex, pane, total, shift, by) }
+    fun zoomAt(factor: Double, at: Offset) = controller.zoomViewport(paneIndex, pane, total, factor, frame.geometry?.takeIf { exactBars }?.absoluteIndexAtX(at.x))
+    // What a finger does with the chart as it is now. A new bar or a new view does not end a move.
+    val hand by rememberUpdatedState(
+        ChartHand(
+            touched = { frame.motion.running.also { if (it) frame.motion.hold() } },
+            moved = { centre, right, zoom ->
+                if (activeTool == null) {
+                    frame.motion.move(right / barPx(), step)
+                    pinch.add(zoom, controller.viewportFor(paneIndex, pane, total).places)?.let { zoomAt(it, centre) }
+                    if (crosshairIndex != null) controller.setCrosshair(paneIndex, null)
+                    if (crosshairY != null) crosshairY = null
+                }
+            },
+            left = { speed -> if (activeTool == null) frame.motion.release(scope, speed, barPx, decay, fx.time.cursorMs, moves, step) },
+            zoomed = ::zoomAt,
+        ),
+    )
+    LaunchedEffect(series, controller.glides) { frame.motion.reset() }
 
     Column(modifier = modifier) {
         Box(
@@ -401,89 +501,14 @@ fun FotChartPane(
                         // A layer of its own: the lights above the chart move without drawing the bars again.
                         .graphicsLayer()
                         .testTag("terminal_chart_pane_$paneIndex")
-                        .semantics { contentDescription = description }
-                        .onSizeChanged { plotWidthPx = (it.width - gutters.axisWidth).coerceAtLeast(1f) }
-                        .pointerInput(paneIndex, pane.instrumentId, pane.timeframeLabel, total, state.activeDrawingTool, selectedDrawingId, lodWindow?.step, tradeOverlays.size, renderViewport, aheadPrices) {
-                            detectTapGestures { tap ->
-                                controller.setActivePane(paneIndex)
-                                // A mark lies above everything else on the chart. While the owner draws, a tap belongs to the drawing.
-                                if (activeTool == null) frame.marks.at(tap, FotSpacing.touchTarget.toPx())?.let { controller.marks.open(it); openMasterAi?.invoke(); return@detectTapGestures }
-                                val geometry = buildPaneLayout(
-                                    canvasW = size.width.toFloat(),
-                                    canvasH = size.height.toFloat(),
-                                    displayCandles = renderCandles,
-                                    viewport = renderViewport,
-                                    subCount = indicatorComputations.count { comp -> comp.result.outputs.any { it.pane == IndicatorPane.SEPARATE_PANE } }.coerceAtMost(3),
-                                    showVolume = controller.isLayerVisible(ChartLayers.VOLUME) && pane.showVolume && pane.chartType.name != "RENKO",
-                                    padding = 0.05 * controller.priceStretch,
-                                    gutters = gutters,
-                                    flowSpecs = flowSpecs,
-                                    ahead = aheadPrices,
-                                )?.second ?: return@detectTapGestures
-                                val absIndex = geometry.absoluteIndexAtX(tap.x)
-                                val tool = activeTool
-                                if (tool != null) {
-                                    val anchorTime = absIndex?.let { renderCandles.getOrNull(it)?.openTimeEpochMs }
-                                        ?: ChartTimePriceMapper(geometry, renderBarMs).barTimeForX(tap.x)
-                                    val anchor = DrawingAnchor(anchorTime, geometry.priceForY(tap.y))
-                                    // A second tap on the last corner ends a path.
-                                    val ends = tool.maxAnchors > tool.requiredAnchors && pendingAnchors.size >= tool.requiredAnchors && ChartTimePriceMapper(geometry, renderBarMs).let { m ->
-                                        val last = pendingAnchors.last()
-                                        (Offset(m.xForAnchor(last.timeMs), m.yForPrice(last.price)) - tap).getDistance() <= DrawingHitTester.TOLERANCE_PX * density
-                                    }
-                                    val next = if (ends) pendingAnchors else pendingAnchors + anchor
-                                    if (ends || next.size >= tool.maxAnchors) {
-                                        pendingAnchors = emptyList()
-                                        val created = controller.addDrawing(paneIndex, tool, next)
-                                        if (created == null) pendingAnchors = emptyList()
-                                    } else {
-                                        pendingAnchors = next
-                                    }
-                                    return@detectTapGestures
-                                }
-                                val mapper = ChartTimePriceMapper(geometry, renderBarMs)
-                                val hit = DrawingHitTester.hitTest(controller.drawingObjects(paneIndex), mapper, tap.x, tap.y, plot = geometry.plot)
-                                when (hit) {
-                                    is DrawingHit.Handle -> { controller.selectDrawing(paneIndex, hit.objectId) }
-                                    is DrawingHit.Body -> { controller.selectDrawing(paneIndex, hit.objectId) }
-                                    null -> controller.selectDrawing(paneIndex, null)
-                                }
-                                // V5 C03: a tap inside a trade bracket selects that trade (the trade list highlights it).
-                                if (hit == null && tradeOverlays.isNotEmpty() && controller.isLayerVisible(ChartLayers.STRATEGY_SIGNALS)) {
-                                    val tapTime = absIndex?.let { renderCandles.getOrNull(it)?.openTimeEpochMs } ?: mapper.timeForX(tap.x)
-                                    controller.selectTradeAt(pane, tapTime)
-                                }
-                                if (absIndex != null && exactBars) {
-                                    controller.setCrosshair(paneIndex, absIndex)
-                                    crosshairY = tap.y
-                                }
-                            }
-                        }
-                        .pointerInput(paneIndex, pane.instrumentId, pane.timeframeLabel, total, state.activeDrawingTool) {
-                            // The part of a slow move that is less than one bar counts together with the next part.
-                            var moved = 0f
-                            var scaled = 1f
-                            detectTransformGestures { _, pan, zoom, _ ->
-                                if (activeTool != null) return@detectTransformGestures
-                                val places = controller.viewportFor(paneIndex, pane, total).places.coerceAtLeast(1)
-                                val barWidth = (size.width.toFloat() - gutters.axisWidth).coerceAtLeast(60f) / places
-                                moved += pan.x
-                                val bars = (moved / barWidth).toInt()
-                                if (bars != 0) controller.panViewport(paneIndex, pane, total, -bars)
-                                moved -= bars * barWidth
-                                scaled *= zoom
-                                if (abs(scaled - 1f) * places >= 1f) {
-                                    controller.zoomViewport(paneIndex, pane, total, 1.0 / scaled)
-                                    scaled = 1f
-                                }
-                                controller.setCrosshair(paneIndex, null)
-                                crosshairY = null
-                            }
-                        }
+                        .semantics { contentDescription = described() }
+                        .onSizeChanged { frame.size = it; plotWidthPx = (it.width - gutters.axisWidth).coerceAtLeast(1f) }
+                        .pointerInput(paneIndex) { detectTapGestures { tap -> onTap(tap) } }
+                        .pointerInput(paneIndex) { detectChartMoves(touched = { hand.touched() }, moved = { centre, right, zoom -> hand.moved(centre, right, zoom) }, left = { hand.left(it) }) }
                         .then(
                             if (keyboardInput) {
                                 Modifier
-                                    .pointerInput(paneIndex, pane.instrumentId, pane.timeframeLabel, total) {
+                                    .pointerInput(paneIndex) {
                                         // V5 C01: mouse wheel / trackpad scroll zooms (down = more bars).
                                         awaitPointerEventScope {
                                             while (true) {
@@ -491,7 +516,7 @@ fun FotChartPane(
                                                 if (event.type != PointerEventType.Scroll) continue
                                                 val dy = event.changes.sumOf { it.scrollDelta.y.toDouble() }
                                                 if (dy != 0.0) {
-                                                    controller.zoomViewport(paneIndex, pane, total, if (dy > 0) WHEEL_ZOOM else 1.0 / WHEEL_ZOOM)
+                                                    hand.zoomed(if (dy > 0) WHEEL_ZOOM else 1.0 / WHEEL_ZOOM, event.changes.first().position)
                                                     event.changes.forEach { it.consume() }
                                                 }
                                             }
@@ -509,34 +534,18 @@ fun FotChartPane(
                 ) {
                     if (size.width <= 0f || size.height <= 0f) return@Canvas
                     FotPerfTrace.trace("FotChartDraw") {
-                    val subCount = indicatorComputations.count { comp -> comp.result.outputs.any { it.pane == IndicatorPane.SEPARATE_PANE } }.coerceAtMost(3)
-                    val built = buildPaneLayout(
-                        canvasW = size.width,
-                        canvasH = size.height,
-                        displayCandles = renderCandles,
-                        viewport = renderViewport,
-                        subCount = subCount,
-                        showVolume = controller.isLayerVisible(ChartLayers.VOLUME) && pane.showVolume && pane.chartType.name != "RENKO",
-                        padding = 0.05 * controller.priceStretch,
-                        gutters = gutters,
-                        flowSpecs = flowSpecs,
-                        ahead = aheadPrices,
-                    )
+                    val places = frame.places()
                     drawRect(colors.colorForToken(visual.backgroundColorToken))
-                    if (built == null) {
-                        frame.geometry = null
+                    if (places == null) {
                         drawLabel("Awaiting data", 16f, 30f, colors.textMuted, 12f * density * textScale)
                         return@trace
                     }
-                    val layout = built.first
-                    val geometry = built.second
+                    val layout = places.layout
+                    val geometry = places.geometry
                     val plot = geometry.plot
-                    val mapper = ChartTimePriceMapper(geometry, renderBarMs)
+                    val mapper = places.mapper
                     val visibleIndices = geometry.firstIndex until (geometry.firstIndex + geometry.candles.size)
-                    frame.geometry = geometry
-                    frame.mapper = mapper
-                    frame.subPlots = layout.subPlots
-                    frame.volumePlot = layout.volumePlot
+                    ChartRenderProbe.lastFirstBar = geometry.firstIndex - geometry.offset
 
                     // Session shading (UTC hours)
                     if (controller.isLayerVisible(ChartLayers.SESSIONS) && pane.chartType.name != "RENKO") {
@@ -550,7 +559,7 @@ fun FotChartPane(
                                     else -> null
                                 }
                                 if (sessionColor != null) {
-                                    val x0 = plot.left + rel * geometry.barWidth
+                                    val x0 = geometry.leftOf(rel)
                                     drawRect(sessionColor.copy(alpha = 0.10f), Offset(x0, plot.top), Size(geometry.barWidth, plot.height))
                                 }
                             }
@@ -574,13 +583,14 @@ fun FotChartPane(
                         }
                         timeAxis.ticks.forEach { tick ->
                             val x = geometry.xForVisible(tick.index)
-                            drawLine(gridColor.copy(alpha = if (tick.major) 0.6f else 0.35f), Offset(x, plot.top), Offset(x, plot.bottom), strokeWidth = 1f)
+                            if (x in plot.left..plot.right) drawLine(gridColor.copy(alpha = if (tick.major) 0.6f else 0.35f), Offset(x, plot.top), Offset(x, plot.bottom), strokeWidth = 1f)
                         }
                     }
 
                     // Nothing was observed in these places. Only drawings reach into them.
-                    if (aheadPrices.isNotEmpty() && renderViewport.space > 0) {
-                        val x = geometry.xForRelative(geometry.candles.size - 0.5f).coerceIn(plot.left, plot.right)
+                    if (expects && renderViewport.space > 0) {
+                        // The running bar is observed, so its place is not one of them.
+                        val x = geometry.leftOf(geometry.candles.size + if (forming != null) 1 else 0).coerceIn(plot.left, plot.right)
                         drawRect(colors.raised.copy(alpha = 0.45f), Offset(x, plot.top), Size(plot.right - x, plot.height))
                         drawLine(colors.textMuted.copy(alpha = 0.7f), Offset(x, plot.top), Offset(x, plot.bottom), strokeWidth = 1f * density, pathEffect = dotted())
                     }
@@ -808,7 +818,7 @@ fun FotChartPane(
                     levelLabels.drawAll(drawContext.canvas.nativeCanvas, LabelBox(plot.left, plot.top, plot.right, plot.bottom))
 
                     // Crosshair lines (its price and time tags are drawn with the axes below).
-                    val crossX = crosshairIndex?.let { geometry.xForAbsoluteIndex(it) }
+                    val crossX = crosshairIndex?.let { geometry.xForAbsoluteIndex(it) }?.takeIf { it in plot.left..plot.right }
                     if (crossX != null) {
                         val crossColor = colors.chartCrosshair
                         drawLine(crossColor, Offset(crossX, plot.top), Offset(crossX, plot.bottom), strokeWidth = 1f, pathEffect = dashed())
@@ -822,7 +832,7 @@ fun FotChartPane(
                     if (visual.showAxes) {
                         drawPriceGutter(
                             geometry = geometry, priceAxis = priceAxis, axisPx = axisPx, colors = colors,
-                            lastCandle = geometry.candles.lastOrNull().takeIf { controller.isLayerVisible(ChartLayers.CANDLES) },
+                            lastCandle = renderCandles.getOrNull(renderViewport.firstVisibleIndex + renderViewport.visibleCount - 1).takeIf { controller.isLayerVisible(ChartLayers.CANDLES) },
                             crosshairPrice = crosshairY?.takeIf { crossX != null && it in plot.top..plot.bottom }?.let { geometry.priceForY(it) },
                             format = { formatPrice(it, precision, tickSize) },
                         )
@@ -908,6 +918,12 @@ fun FotChartPane(
                 if (live != null && isActive) LiveLayer(live, frame, viewport, controller.liveMarket(paneIndex), CHART_TEXT_SP * densityInfo.density * textScale, marks)
                 if (marks.isNotEmpty()) AnswerMarksLayer(controller.marks, marks, frame, viewport, CHART_TEXT_SP * densityInfo.density * textScale) { controller.marks.open(it); openMasterAi?.invoke() }
                 else frame.marks = emptyList()
+                // Everything apart from the view that can change the scale of the bars.
+                val scale = listOf(aheadPrices, displayCandles.lastOrNull(), total, gutters, controller.priceStretch, flowSpecs, indicatorComputations.size, controller.isLayerVisible(ChartLayers.VOLUME), pane.showVolume)
+                val pricePx = CHART_TEXT_SP * densityInfo.density * textScale
+                forming?.let { FormingLayer(it, frame, viewport, scale) { p -> formatPrice(p, precision, tickSize) } }
+                if (readingMarks.isNotEmpty()) ReadingLayer(readingMarks, controller.readings.chosen, frame, viewport, scale, pricePx, { p -> formatPrice(p, precision, tickSize) }, controller.readings::show)
+                else frame.readings = emptyList()
             }
 
             if (showHeader && !controller.tableMode) {
@@ -958,6 +974,11 @@ fun FotChartPane(
                 }
             }
 
+            if (reads && controller.playerOn(pane) == null) {
+                ReadingPill(controller.readings, reading, Modifier.align(Alignment.TopStart).padding(start = FotTheme.tokens.space.space2, top = with(densityInfo) { gutters.topInset.toDp() }))
+                ReadingSheet(controller)
+            }
+
             Column(
                 modifier = Modifier
                     .align(Alignment.BottomStart)
@@ -991,32 +1012,24 @@ fun FotChartPane(
     }
 }
 
-private fun buildPaneLayout(
-    canvasW: Float,
-    canvasH: Float,
-    displayCandles: List<Candle>,
-    viewport: ChartViewport,
-    subCount: Int,
-    showVolume: Boolean,
-    padding: Double,
-    gutters: ChartGutters,
-    flowSpecs: List<FlowPaneSpec> = emptyList(),
-    ahead: List<Double> = emptyList(),
-): Pair<PaneLayout, ChartGeometry>? {
+/** Where everything of a pane stands, or null without bars. With a [shift] the bars stand right of their places by this part of a bar. */
+internal fun paneLayout(canvasW: Float, canvasH: Float, of: PaneInputs, shift: Float): Pair<PaneLayout, ChartGeometry>? {
+    val gutters = of.gutters
+    val subCount = of.subCount
     val axisWidth = gutters.axisWidth
     val axisHeight = gutters.axisHeight
     val right = (canvasW - axisWidth).coerceAtLeast(80f)
     val bottom = (canvasH - axisHeight - gutters.bottomInset).coerceAtLeast(80f)
     val subHeight = if (subCount > 0) ((canvasH * 0.20f).coerceAtLeast(44f).coerceAtMost(canvasH * 0.26f)) else 0f
-    val volumeHeight = if (showVolume) (canvasH * 0.11f).coerceAtLeast(26f).coerceAtMost(56f) else 0f
+    val volumeHeight = if (of.showVolume) (canvasH * 0.11f).coerceAtLeast(26f).coerceAtMost(56f) else 0f
     val stackBottom = (bottom - subCount * subHeight - volumeHeight - 2f).coerceAtLeast(48f)
-    val split = FlowPaneLayout.split(2f, right, gutters.topInset, stackBottom, canvasH, flowSpecs)
-    val flowPlots = flowSpecs.map { it.id }.zip(split.second)
+    val split = FlowPaneLayout.split(2f, right, gutters.topInset, stackBottom, canvasH, of.flowSpecs)
+    val flowPlots = of.flowSpecs.map { it.id }.zip(split.second)
     // Volume and indicator panes stay below the flow panes, at their original positions.
     val priceBottom = stackBottom
     val pricePlot = ChartPlot(left = 2f, top = gutters.topInset, right = right, bottom = split.first.coerceAtLeast(gutters.topInset + 24f))
-    val geometry = ChartGeometry.build(displayCandles, viewport, pricePlot, PriceScale.LINEAR, paddingFraction = padding, ahead = ahead) ?: return null
-    val volumePlot = if (showVolume) ChartPlot(2f, priceBottom + 2f, right, priceBottom + 2f + volumeHeight) else null
+    val geometry = ChartGeometry.build(of.bars, of.viewport, pricePlot, PriceScale.LINEAR, paddingFraction = of.padding, ahead = of.ahead, shift = shift) ?: return null
+    val volumePlot = if (of.showVolume) ChartPlot(2f, priceBottom + 2f, right, priceBottom + 2f + volumeHeight) else null
     val subStart = priceBottom + volumeHeight + 4f
     val subPlots = (0 until subCount).map { i ->
         val top = subStart + i * subHeight
@@ -1026,7 +1039,6 @@ private fun buildPaneLayout(
         pricePlot = pricePlot,
         volumePlot = volumePlot,
         subPlots = subPlots,
-        subConfigs = emptyList(),
         axisWidth = axisWidth,
         axisHeight = axisHeight,
         flowPlots = flowPlots,
@@ -1174,6 +1186,7 @@ private fun DrawScope.drawTimeGutter(
     }
     timeAxis.ticks.forEachIndexed { i, tick ->
         val x = geometry.xForVisible(tick.index)
+        if (x < plot.left || x > plot.right) return@forEachIndexed
         val argb = if (tick.major) majorArgb else tickArgb
         val w = ChartText.width(tick.label, argb, axisPx)
         candidates += LabelCandidate("t$i", tick.label, w, h, x - w / 2f, centerY, LabelKind.OTHER, priority = if (tick.major) 1 else 0)
@@ -1194,10 +1207,7 @@ private fun DrawScope.drawTimeGutter(
     ChartText.draw(canvas, timeAxis.zoneLabel, (plot.right + (size.width - plot.right - zoneW) / 2f).coerceAtLeast(plot.right + 2f), centerY + baselineOffset, colors.textMuted.toArgb(), axisPx)
 }
 
-private fun xForIndexClamped(geometry: ChartGeometry, index: Int): Float {
-    val rel = index - geometry.firstIndex
-    return geometry.plot.left + (rel + 0.5f) * geometry.barWidth
-}
+private fun xForIndexClamped(geometry: ChartGeometry, index: Int): Float = geometry.xForVisible(index - geometry.firstIndex)
 
 /** The outputs that stand in the pane below the prices. */
 private fun IndicatorComputation.below(): List<IndicatorOutput> = result.outputs.filter { it.pane == IndicatorPane.SEPARATE_PANE }.ifEmpty { result.outputs }
@@ -1211,7 +1221,7 @@ private fun DrawScope.drawSeriesLine(geometry: ChartGeometry, values: List<Doubl
     for (absolute in geometry.firstIndex until geometry.firstIndex + geometry.candles.size) {
         val value = values.getOrNull(absolute)
         if (value == null) { started = false; continue }
-        val x = geometry.plot.left + ((absolute - geometry.firstIndex) + 0.5f) * geometry.barWidth
+        val x = geometry.xForVisible(absolute - geometry.firstIndex)
         if (started) path.lineTo(x, y(value)) else { path.moveTo(x, y(value)); started = true }
     }
     drawPath(path, color, style = Stroke(width = strokeWidth, cap = StrokeCap.Round))

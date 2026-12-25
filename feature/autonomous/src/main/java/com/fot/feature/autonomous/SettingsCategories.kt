@@ -36,13 +36,14 @@ import com.fot.core.designsystem.theme.FotTheme
 /** The categories of the Settings panel. A category exists only when every control in it has an effect. */
 enum class SettingsCategory(val label: String, val tag: String, val about: String) {
     MASTER_AI("Master AI", "master_ai", "Model, key, permissions, cost limit, voice"),
-    MARKET_DATA("Market data", "market_data", "Live prices, positioning reports"),
+    MARKET_DATA("Market data", "market_data", "Sources, live prices, positioning reports"),
     CHART("Chart and appearance", "chart", "Contrast, motion, layout, first market"),
     AI_VISUAL("AI visual intelligence", "ai_visual", "What the chart shows while research runs"),
-    RESEARCH("Research and power", "research", "When long research waits, storage for data"),
-    PAPER("Paper trading and risk", "paper", "Permission, pause and stop of simulated trading"),
-    STORAGE("Storage and integrity", "storage", "Backup, what is stored on this phone and whether it is intact"),
-    ABOUT("System status", "about", "What works, what does not and why"),
+    ALERTS("Notifications", "alerts", "New signals and finished research while FOT is closed"),
+    RESEARCH("Research and power", "research", "How much of the phone FOT uses, when long research waits, storage for data"),
+    PAPER("Paper trading and risk", "paper", "Limits for your orders, permission, pause and stop of simulated trading"),
+    STORAGE("Storage and integrity", "storage", "Backup, what is stored on this phone, whether it is intact, deletion"),
+    ABOUT("System status", "about", "Measured frame times, what works, what does not and why"),
 }
 
 /** Every setting of the app by category. [chart] holds the preferences that belong to the app. */
@@ -62,14 +63,15 @@ fun QuantSettingsSections(
         if (category == SettingsCategory.CHART && chart == null) return@forEach
         Category(category, category in startOpen) {
             when (category) {
-                SettingsCategory.MASTER_AI -> { MasterAiSettingsSection(controller.chat); QxDirectSettings(); GatewaySection(controller, run) }
-                SettingsCategory.MARKET_DATA -> { LiveDataSection(controller); DukascopySection(controller); PositionsSection(controller) }
+                SettingsCategory.MASTER_AI -> { AiModelSection(controller.chat); MasterAiSettingsSection(controller.chat); GatewaySection(controller, run) }
+                SettingsCategory.MARKET_DATA -> { SourcesSection(controller); LiveDataSection(controller); DukascopySection(controller); PositionsSection(controller); CrowdSection(controller); NewsSection(controller) }
                 SettingsCategory.CHART -> chart?.invoke()
                 SettingsCategory.AI_VISUAL -> AiVisualSection(controller.research, reduceMotion, onReduceMotionChange)
+                SettingsCategory.ALERTS -> AlertsSection(controller)
                 SettingsCategory.RESEARCH -> PowerSection(controller)
-                SettingsCategory.PAPER -> { PaperEnablementSection(controller, run); PaperSafetySection(controller, run) }
-                SettingsCategory.STORAGE -> { controller.backups?.let { BackupSection(it) }; StoresSection(controller); IntegritySection(controller) }
-                SettingsCategory.ABOUT -> StatusSection(controller)
+                SettingsCategory.PAPER -> { OrderLimitsSection(controller); PaperEnablementSection(controller, run); PaperSafetySection(controller, run) }
+                SettingsCategory.STORAGE -> { controller.backups?.let { BackupSection(it) }; StorageSection(controller); QuotesSection(controller); StoresSection(controller); IntegritySection(controller) }
+                SettingsCategory.ABOUT -> { DiagnosticsSection(controller); StatusSection(controller) }
             }
         }
     }

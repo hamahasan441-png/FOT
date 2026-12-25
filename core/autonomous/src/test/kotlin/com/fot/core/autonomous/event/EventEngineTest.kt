@@ -196,6 +196,36 @@ class EventEngineTest {
         }
     }
 
+    /** The prices are always the same. The amounts are too when a bar opens at the last close, from which an order takes its amount. */
+    @Test fun aStopBehindTheStructureIsTheSameInBothEngines() {
+        val fine = InstrumentSpec("TEST", BigDecimal("0.000001"), BigDecimal("0.000001"))
+        var compared = 0
+        for (seed in 1..12) {
+            val r = Random(seed * 17)
+            val gaps = seed > 6
+            val data = candles(seed, 600).let { all -> if (gaps) all else all.mapIndexed { i, c -> val o = if (i == 0) c.open else all[i - 1].close; c.copy(open = o, high = maxOf(o, c.high), low = minOf(o, c.low)) } }
+            val signals = List(data.size) { i -> StrategySignal(i, data[i].openTimeEpochMs, longEntry = r.nextInt(8) == 0, shortEntry = r.nextInt(8) == 0, exitLong = r.nextInt(20) == 0, exitShort = r.nextInt(20) == 0, invalidationLong = false, invalidationShort = false) }
+            val strategy = P22TestFixtures.simpleStrategy().copy(stopRule = StopRule.Structure(3 + seed, scale = if (seed % 2 == 0) 1.0 else 1.5), targetRule = TargetRule.RiskReward(1.5))
+            val old = SharedExecutionEngine(strategy, data, "TEST", "1H", ExecutionConfig(initialEquity = 10_000.0, warmUpBars = 50, riskPerTradePct = 1.0, costs = ExecutionCosts(slippagePct = 0.0)), Timeframe.H1, signals).run()
+            assertEquals(old.errors.toString(), ExecutionStatus.OK, old.status)
+            val atr = IndicatorRegistry.compute("atr", IndicatorInput(candles = data, params = mapOf("period" to 14.0)))!!.output("atr")!!
+            val new = EventEngine(fine, Assumptions(Fidelity.BARS, candleRules = true), wide).run(data.asBarTicks(Timeframe.H1, fine).iterator(), SignalStrategy(strategy, signals, { atr }, 10_000.0, 1.0, from = 50, candles = data))
+            val closed = old.trades.filter { it.exitReason != "END_OF_DATA" }
+            val trips = roundTrips(new.fills, fine, new.funding)
+            assertTrue("seed $seed: ${closed.size} and ${trips.size}", closed.size - trips.size in 0..1)
+            for ((n, t) in trips.withIndex()) {
+                val o = closed[n]
+                assertEquals("seed $seed trade $n", o.entryPrice, fine.spec(t.entryTicks), 1e-4)
+                assertEquals("seed $seed trade $n", o.exitPrice, fine.spec(t.exitTicks), 1e-4)
+                if (!gaps) assertEquals("seed $seed trade $n", o.netPnl, t.result, 0.02)
+                val edge = data.subList(o.entrySignalIndex - (2 + seed), o.entrySignalIndex + 1)
+                assertTrue("the stop is behind the bars", if (o.direction == Direction.LONG) o.initialStopPrice < edge.minOf { it.low } else o.initialStopPrice > edge.maxOf { it.high })
+                compared++
+            }
+        }
+        assertTrue("$compared trades", compared > 200)
+    }
+
     @Test fun barsGiveTheSameTradesAsTheCandleEngine() {
         val fine = InstrumentSpec("TEST", BigDecimal("0.000001"), BigDecimal("0.000001"), makerFeePct = 0.05, takerFeePct = 0.05)
         val base = P22TestFixtures.simpleStrategy()

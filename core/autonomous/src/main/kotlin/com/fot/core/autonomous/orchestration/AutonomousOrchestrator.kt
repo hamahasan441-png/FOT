@@ -20,6 +20,7 @@ import com.fot.core.autonomous.execution.BacktestLabEngine
 import com.fot.core.autonomous.execution.BacktestLabRequest
 import com.fot.core.autonomous.execution.ExecutionCosts
 import com.fot.core.autonomous.execution.MarketSeries
+import com.fot.core.autonomous.execution.toMarketSeries
 import com.fot.core.autonomous.execution.PositionManagement
 import com.fot.core.autonomous.execution.WalkForwardConfig
 import com.fot.core.autonomous.observer.CrossAssetSeries
@@ -123,19 +124,7 @@ class AutonomousOrchestrator(
     /** Counts what was tried before its result is shown. It must work from any thread. */
     @Volatile var onTried: (series: MarketSeries, strategies: List<StrategyDefinition>, hypotheses: List<Hypothesis>) -> Unit = { _, _, _ -> }
 
-    fun buildMarketSeries(snapshot: SeriesSnapshot): MarketSeries = MarketSeries(
-        symbol = snapshot.instrumentId.value,
-        timeframe = snapshot.timeframe,
-        candles = snapshot.candles,
-        feedId = snapshot.feedIdentity.feedId,
-        feedLabel = "${snapshot.feedIdentity.displayName} (${snapshot.sourceLabel})",
-        isSynthetic = snapshot.isSynthetic,
-        volumeSemantics = snapshot.volumeSemantics.label + if (snapshot.volumeSemantics == VolumeSemantics.CENTRALIZED_EXCHANGE) "" else " - not exchange volume",
-        dataWarnings = buildList {
-            if (snapshot.isSynthetic) add("Synthetic demo fixture data. Never labelled LIVE; no live market-data provider is configured.")
-            snapshot.quality?.issues?.let { addAll(it.take(6)) }
-        },
-    )
+    fun buildMarketSeries(snapshot: SeriesSnapshot): MarketSeries = snapshot.toMarketSeries()
 
     fun observeSeries(
         series: MarketSeries,

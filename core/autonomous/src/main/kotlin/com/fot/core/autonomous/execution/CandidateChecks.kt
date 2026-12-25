@@ -90,9 +90,7 @@ object RandomEntryTest {
         if (last - first + 1 < 4 * result.size) return StatVerdict.inconclusive(METHOD, policy, result.size, "The entries cover too much of the series for a comparison.")
         val own = meanR(result)
         val random = Random(seed)
-        val config = ExecutionConfig(initialEquity = request.initialEquity, costs = series.withPublicationLag(request.costs), startIndex = request.startIndex,
-            endIndex = request.endIndex, warmUpBars = request.warmUpBars, riskPerTradePct = request.riskPerTradePct, positionManagement = request.positionManagement,
-            strategyId = request.strategy.id, strategyVersion = request.strategy.version)
+        val config = request.kernel()
         var asGood = 0
         var sum = 0.0
         repeat(RUNS) {
@@ -111,7 +109,7 @@ object RandomEntryTest {
             place(long, true)
             place(short, false)
             val trades = SharedExecutionEngine(request.strategy, series.candles, series.symbol, series.timeframe.label, config, series.timeframe,
-                signals = entries, atrOf = work::atr).run().trades
+                signals = entries, atrOf = work::atr, conditions = request.conditions).run().trades
             val r = if (trades.isEmpty()) 0.0 else meanR(trades)
             sum += r
             if (r >= own) asGood++

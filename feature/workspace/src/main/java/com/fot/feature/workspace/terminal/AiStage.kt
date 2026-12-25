@@ -59,6 +59,9 @@ import kotlinx.coroutines.delay
 /** Opens Master AI from the chart. Null where there is no way to it. */
 val LocalOpenMasterAi = staticCompositionLocalOf<(() -> Unit)?> { null }
 
+/** Listens to the owner and opens Master AI with the text. Null where nothing can listen. */
+val LocalSpeakToMasterAi = staticCompositionLocalOf<(() -> Unit)?> { null }
+
 /** The step of Master AI that the chart shows now, with the work that it belongs to. */
 internal class StageView(val work: ChartActivity, val shown: StepPlayer.Shown) {
     val step: ActivityStep? get() = shown.step

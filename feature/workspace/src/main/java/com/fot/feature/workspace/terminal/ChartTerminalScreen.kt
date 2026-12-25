@@ -30,6 +30,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.fot.core.charts.engine.ChartMode
+import com.fot.core.charts.engine.ChartPaneState
 import com.fot.core.designsystem.components.FotBadge
 import com.fot.core.designsystem.components.FotButton
 import com.fot.core.designsystem.components.FotButtonSize
@@ -140,17 +141,22 @@ private fun ChartBar(controller: TerminalController, drawing: Boolean, onDraw: (
     }
 }
 
+/** What the prices of [pane] are. It stands wherever the bars of the app are hidden, so that nobody takes made prices for real ones. */
+@Composable
+internal fun PriceSource(controller: TerminalController, pane: ChartPaneState, modifier: Modifier = Modifier) = Text(
+    "${controller.symbolOf(pane)} ${pane.timeframeLabel} · ${if (controller.snapshotFor(pane).isSynthetic) "SYNTHETIC DEMO" else controller.feedBadge(pane)}",
+    color = FotTheme.tokens.colors.textSecondary, style = FotTheme.tokens.type.caption, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = modifier.testTag("price_source"),
+)
+
 /** The only line above a full chart. It still says what the prices are. */
 @Composable
 private fun FullChartLine(controller: TerminalController, onOpenMasterAi: (() -> Unit)?) {
     val t = FotTheme.tokens
     val pane = controller.state.activePane()
     Row(Modifier.fillMaxWidth().padding(horizontal = t.space.space2).testTag("terminal_full_chart_line"), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(t.space.space2)) {
-        Text(
-            "${controller.symbolOf(pane)} ${pane.timeframeLabel} · ${if (controller.snapshotFor(pane).isSynthetic) "SYNTHETIC DEMO" else controller.feedBadge(pane)}",
-            color = t.colors.textSecondary, style = t.type.caption, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
-        )
+        PriceSource(controller, pane, Modifier.weight(1f))
         if (onOpenMasterAi != null) FotButton("Master AI", onOpenMasterAi, variant = FotButtonVariant.GHOST, size = FotButtonSize.COMPACT, testTag = "terminal_full_master_ai")
+        LocalSpeakToMasterAi.current?.let { FotButton("Speak", it, variant = FotButtonVariant.GHOST, size = FotButtonSize.COMPACT, testTag = "terminal_full_speak") }
         FotButton("Show controls", { controller.immersive = false }, variant = FotButtonVariant.GHOST, size = FotButtonSize.COMPACT, testTag = "terminal_exit_immersive")
     }
 }

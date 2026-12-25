@@ -11,7 +11,10 @@ import com.fot.core.model.Timeframe
 import com.fot.core.p23.risk.MarketContract
 
 /** The answer to one candle request: finished bars, the bar that is still running, and the newest offer when the source has one. */
-data class LiveBars(val closed: List<Candle>, val open: Candle?, val bid: Double? = null, val ask: Double? = null)
+data class LiveBars(val closed: List<Candle>, val open: Candle?, val bid: Double? = null, val ask: Double? = null, /** When the source had this offer, by its own clock. */ val offerMs: Long? = null)
+
+/** The best prices of one market. [ageMs] is how old they are by the clock of their source. */
+class LiveOffer(val bid: Double, val ask: Double, val ageMs: Long)
 
 /** Where [LiveMarketFeed] gets its bars. One call makes one request; the caller keeps the request rate and the pauses. */
 interface LiveBarSource : MarketDataProvider {
@@ -30,6 +33,9 @@ interface LiveBarSource : MarketDataProvider {
 
     /** One candle request. Without `sinceEpochMs` the newest bars are returned. */
     fun bars(request: HistoryRequest): ProviderResult<LiveBars>
+
+    /** The best prices now. One request. */
+    fun offer(instrument: Instrument): ProviderResult<LiveOffer> = ProviderResult.Failure("NO_OFFER", "This source gives no bid and ask.")
 
     /** True when the market of [instrument] is closed at this time by rule, so that no bar is missing. */
     fun closedAt(instrument: Instrument, timeMs: Long): Boolean = false

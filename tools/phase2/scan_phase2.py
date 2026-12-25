@@ -134,6 +134,15 @@ def check_urls() -> None:
                                 "https://openrouter.ai/api/v1/key",
                                 "https://openrouter.ai/api/v1/chat/completions"}):
                 continue
+            # V5-DEC-22: the three other AI providers that the owner can choose, each with its own key. Only these paths.
+            if (path.relative_to(ROOT).as_posix() ==
+                    "core/p23/src/main/kotlin/com/fot/core/p23/omega/ai/AiWire.kt"
+                    and url in {"https://api.anthropic.com/v1/models?limit=100",
+                                "https://api.anthropic.com/v1/messages",
+                                "https://api.openai.com/v1/models",
+                                "https://api.openai.com/v1/responses",
+                                "https://generativelanguage.googleapis.com/v1beta/models"}):
+                continue
             # Owner-requested, credential-free market history: one public archive and a link to its terms.
             if (path.relative_to(ROOT).as_posix() ==
                     "core/p23/src/main/kotlin/com/fot/core/p23/marketdata/fetch/BinanceArchive.kt"
@@ -151,6 +160,11 @@ def check_urls() -> None:
                     "core/p23/src/main/kotlin/com/fot/core/p23/marketdata/positions/CftcPositions.kt"
                     and url == "https://publicreporting.cftc.gov"):
                 continue
+            # The documented interface for the members' positions. It is asked only after the owner signed in there.
+            if (path.relative_to(ROOT).as_posix() ==
+                    "core/p23/src/main/kotlin/com/fot/core/p23/marketdata/sentiment/MyfxbookOutlook.kt"
+                    and url == "https://www.myfxbook.com/api"):
+                continue
             if host not in allowed_hosts:
                 # Only fail on string literals/actual endpoints; documentation comments are ignored.
                 line_start = text.rfind("\n", 0, match.start()) + 1
@@ -162,7 +176,7 @@ def check_urls() -> None:
     if problems:
         fail("tls-and-endpoints", "; ".join(problems))
     else:
-        ok("tls-and-endpoints", "no cleartext URLs but the loopback address of the JForex bridge; only the reserved placeholder, the exact QX catalog, ZDR, key information and completion endpoints, the public Binance archive and market-data address, the public CFTC report service and the login pages of the Dukascopy web platform are allowed")
+        ok("tls-and-endpoints", "no cleartext URLs but the loopback address of the JForex bridge; only the reserved placeholder, the exact QX catalog, ZDR, key information and completion endpoints, the model and answer addresses of Anthropic, OpenAI and Gemini, the public Binance archive and market-data address, the public CFTC report service and the login pages of the Dukascopy web platform are allowed")
 
 
 def check_no_broker_dependencies() -> None:

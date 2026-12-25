@@ -14,11 +14,11 @@ class FotDestinationsTest {
 
     /** Phase 11: exactly four main screens and one Settings panel. The old main dashboard (number 1) has no screen of its own. */
     @Test fun the_catalog_has_four_screens_and_the_settings_panel() {
-        assertEquals((2..31).toList(), all.map { it.number }.sorted())
+        assertEquals((2..32).toList(), all.map { it.number }.sorted())
         val expectedGroups = mapOf(
             DestinationGroup.CHART to setOf(2, 3, 4, 5, 6, 7, 8, 9, 23),
             DestinationGroup.MASTER_AI to setOf(10, 11, 22),
-            DestinationGroup.RESEARCH to setOf(12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 26),
+            DestinationGroup.RESEARCH to setOf(12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 26, 32),
             DestinationGroup.MEMORY to setOf(24, 25, 31),
             DestinationGroup.SETTINGS to setOf(27, 28, 29, 30),
         )

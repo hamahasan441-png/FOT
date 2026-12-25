@@ -18,7 +18,8 @@ object RuleShape {
         val filters = s.regimeFilters.map { it.rule }
         fun side(entry: RuleExpr, exit: RuleExpr, giveUp: RuleExpr?) = listOf(of(RuleExpr.And(listOf(entry) + filters)), of(exit), giveUp?.let(::of) ?: NEVER)
         val short = s.shortEntryRules?.let { side(it, s.shortExitRules ?: s.exitRules, s.shortInvalidationRules ?: s.invalidationRules) }
-        val stop = when (val r = s.stopRule) { is StopRule.AtrMultiple -> "atr ${r.multiplier} ${r.atrPeriod}"; is StopRule.Percent -> "percent ${r.percent}" }
+        val stop = when (val r = s.stopRule) { is StopRule.AtrMultiple -> "atr ${r.multiplier} ${r.atrPeriod}"; is StopRule.Percent -> "percent ${r.percent}"
+            is StopRule.Structure -> "structure ${r.bars} ${r.padding} ${r.scale} ${r.nearest} ${r.atrPeriod}" }
         val target = when (val r = s.targetRule) {
             is TargetRule.RiskReward -> "risk ${r.multiple}"
             is TargetRule.AtrMultiple -> "atr ${r.multiplier} ${r.atrPeriod}"

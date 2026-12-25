@@ -10,6 +10,7 @@ import com.fot.core.indicators.factor.MadeFutures
 import com.fot.core.indicators.factor.FormulaIndicator
 import com.fot.core.model.Candle
 import com.fot.core.p23.agent.AgentToolCatalog
+import com.fot.core.p23.agent.ResearchTools
 import com.fot.core.p23.agent.ToolDescriptor
 import com.fot.core.p23.agent.ToolPermission
 import com.fot.core.p23.common.Hashing
@@ -197,7 +198,7 @@ class ArtifactFactory(file: File?, private val tools: () -> List<ToolDescriptor>
     }
 
     private fun step(s: ArtifactStep, tool: ToolDescriptor?): String? {
-        if (tool == null || tool.requiredPermission in FORBIDDEN) return "${s.tool} cannot be a step."
+        if (tool == null || tool.requiredPermission in FORBIDDEN || tool.name in ResearchTools.MAKES) return "${s.tool} cannot be a step."
         val fields = tool.inputFields.associateBy { it.name }
         for ((name, value) in s.args) {
             val f = fields[name]?.takeIf { name !in AgentToolCatalog.FILLED } ?: return "${s.tool}: '$name' cannot be set in a step."

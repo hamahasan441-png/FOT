@@ -114,7 +114,10 @@ class QuestionBookTest {
         for (seed in 1L..10L) share += nights(seed, "absorption").count { "absorption" in it.question!!.group.split('+') } / NIGHTS.toDouble() / 10
         // An even spread over twelve kinds would be 8 %.
         assertTrue("share $share", share > 0.2)
-        val blind = (1L..10L).flatMap { seed -> nights(seed, null) }.groupingBy { it.question!!.group.split('+').first() }.eachCount()
+        val all = (1L..10L).flatMap { seed -> nights(seed, null) }.groupingBy { it.question!!.group.split('+').first() }.eachCount()
+        // The search without a reason opens only where every reason was asked, so it is rare.
+        assertTrue("$all", (all["factors"] ?: 0) <= 12)
+        val blind = all - "factors"
         assertEquals("every kind is asked: $blind", 12, blind.keys.size)
         assertTrue("$blind", blind.values.max() < 4 * blind.values.min())
     }
@@ -134,6 +137,14 @@ class QuestionBookTest {
         val hint = missions + asked(book(missions).open.first { it.group == "cheap" }, now + 8, 3, 1)
         assertFalse(book(hint).stuck)
         assertTrue(book(hint).open.filter { it.kind == QuestionKind.PAIR }.let { p -> p.isNotEmpty() && p.all { "cheap" in it.group.split('+') } })
+    }
+
+    @Test fun betweenEqualQuestionsTheOneWithLessWorkComesFirst() {
+        val open = book().open
+        // Four times as many bars take four times as long.
+        assertEquals(Timeframe.H4, open.first().timeframe)
+        val simple = open.filter { it.rules.size <= 1 }.map { it.timeframe }
+        assertTrue(simple.takeWhile { it == Timeframe.H4 }.size >= simple.count { it == Timeframe.H4 })
     }
 
     @Test fun aReasonThatTheFirstLookRefutedCountsAsTried() {

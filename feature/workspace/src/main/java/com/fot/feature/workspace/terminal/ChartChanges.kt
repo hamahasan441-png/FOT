@@ -20,6 +20,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.unit.IntSize
 import com.fot.core.charts.ChartViewport
 import com.fot.core.charts.activity.ActivityKind
 import com.fot.core.charts.drawing.DrawingObject
@@ -27,10 +28,12 @@ import com.fot.core.charts.engine.ChartGeometry
 import com.fot.core.charts.engine.ChartPlot
 import com.fot.core.charts.engine.ChartTimePriceMapper
 import com.fot.core.charts.ink.DrawingInk
+import com.fot.core.charts.orderflow.FlowPaneSpec
 import com.fot.core.designsystem.fx.fxMoves
 import com.fot.core.designsystem.theme.FotSoftLanding
 import com.fot.core.designsystem.theme.FotTheme
 import com.fot.core.designsystem.theme.FotTokens
+import com.fot.core.model.Candle
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -40,14 +43,54 @@ import kotlin.math.roundToInt
  * are not drawn again. No movement changes a price, a bar or a drawing, and nobody waits for one.
  */
 
-/** What the chart drew last. The chart writes it while it draws, and the layers above read it in the same frame. */
+/** Everything that decides where the bars of a pane stand. */
+internal class PaneInputs(
+    val bars: List<Candle>, val viewport: ChartViewport, val barMs: Long, val subCount: Int, val showVolume: Boolean, val padding: Double, val gutters: ChartGutters,
+    val flowSpecs: List<FlowPaneSpec>, val ahead: List<Double>,
+    /** False for bars that stand for many. Such a chart moves by whole ones. */
+    val exact: Boolean,
+) {
+    fun same(o: PaneInputs?): Boolean = o != null && bars === o.bars && viewport == o.viewport && barMs == o.barMs && subCount == o.subCount && showVolume == o.showVolume &&
+        padding == o.padding && gutters == o.gutters && flowSpecs == o.flowSpecs && ahead == o.ahead && exact == o.exact
+}
+
+/** The places of a pane as they are drawn. */
+internal class PanePlaces(val layout: PaneLayout, val geometry: ChartGeometry, val mapper: ChartTimePriceMapper)
+
+/** What a pane and the layers above it share while they draw: one set of places, worked out once for each change by whoever asks first. */
 internal class ChartFrame {
-    var geometry: ChartGeometry? = null
-    var mapper: ChartTimePriceMapper? = null
-    var subPlots: List<ChartPlot> = emptyList()
-    var volumePlot: ChartPlot? = null
+    val motion = ChartMotion()
+    var size: IntSize = IntSize.Zero
+    var inputs: PaneInputs? = null
+    private var places: PanePlaces? = null
+    private var madeOf: PaneInputs? = null
+    private var madeSize = IntSize.Zero
+    private var madeShift = 0f
+
+    /** Null without bars. Whoever reads this while drawing draws again when the chart moves by a part of a bar. */
+    fun places(): PanePlaces? {
+        val shift = motion.shift
+        val now = inputs ?: return null
+        if (size.width <= 0 || size.height <= 0) return null
+        if (now !== madeOf && !now.same(madeOf) || size != madeSize || shift != madeShift) {
+            places = paneLayout(size.width.toFloat(), size.height.toFloat(), now, if (now.exact) shift else 0f)?.let { (layout, geometry) -> PanePlaces(layout, geometry, ChartTimePriceMapper(geometry, now.barMs)) }
+            madeSize = size
+            madeShift = shift
+            made++
+        }
+        madeOf = now
+        return places
+    }
+
+    internal companion object { @Volatile var made = 0 }
+
+    val geometry: ChartGeometry? get() = places()?.geometry
+    val mapper: ChartTimePriceMapper? get() = places()?.mapper
+    val subPlots: List<ChartPlot> get() = places()?.layout?.subPlots.orEmpty()
     /** The marks of Master AI that are in view. */
     var marks: List<MarkBox> = emptyList()
+    /** The marks of the engines that are in view. */
+    var readings: List<ReadingBox> = emptyList()
 }
 
 /**

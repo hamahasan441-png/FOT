@@ -27,6 +27,7 @@ data class PlaySetting(val stop: Double, val target: Double) {
         stopRule = when (val s = rule.stopRule) {
             is StopRule.AtrMultiple -> s.copy(multiplier = s.multiplier * stop)
             is StopRule.Percent -> s.copy(percent = s.percent * stop)
+            is StopRule.Structure -> s.copy(scale = s.scale * stop)
         },
         targetRule = when (val t = rule.targetRule) {
             is TargetRule.RiskReward -> t.copy(multiple = t.multiple * target)

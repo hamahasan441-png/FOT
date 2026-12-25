@@ -369,9 +369,10 @@ class LiveDataTest {
         rule.waitUntil(timeoutMillis = 20_000) { ShadowLooper.idleMainLooper(); t.liveSettings.instruments.isNotEmpty() }
         rule.waitForIdle()
         click("live_open_BTCUSDT")
-        rule.waitUntil(timeoutMillis = 20_000) { ShadowLooper.idleMainLooper(); t.candlesFor(0).isNotEmpty() }
+        // The newest candles come first, and then the older ones for the chart that is open.
+        rule.waitUntil(timeoutMillis = 20_000) { ShadowLooper.idleMainLooper(); t.candlesFor(0).size >= 2_000 }
         rule.waitForIdle()
-        assertTrue(rule.onAllNodesWithText("Connected, 499 finished candles", substring = true).fetchSemanticsNodes().isNotEmpty())
+        assertTrue(rule.onAllNodesWithText("Connected, ${t.candlesFor(0).size} finished candles", substring = true).fetchSemanticsNodes().isNotEmpty())
         click("live_enabled")
         rule.waitUntil(timeoutMillis = 20_000) { ShadowLooper.idleMainLooper(); t.snapshotFor(t.state.activePane()).connectionState == MarketConnectionState.DISCONNECTED }
         assertFalse(t.feedBadge(t.state.activePane()) == "LIVE")
@@ -412,7 +413,7 @@ internal fun binanceAnswers(clock: () -> Long) = DownloadTransport { r ->
             fun price(h: Long) = 50_000 + 900 * sin(h / 9.0) + 400 * sin(h / 31.0)
             // The minutes of an hour: it reaches its high in minute 10 and its low in minute 40.
             if (query["interval"] == "1m") return@DownloadTransport FetchResponse(200, null, null, null, generateSequence(query.getValue("startTime").toLong()) { it + hour / 60 }
-                .takeWhile { it <= minOf(clock(), query.getValue("endTime").toLong()) }.take(query.getValue("limit").toInt()).joinToString(",", "[", "]") { t ->
+                .takeWhile { it <= minOf(clock(), query["endTime"]?.toLong() ?: Long.MAX_VALUE) }.take(query.getValue("limit").toInt()).joinToString(",", "[", "]") { t ->
                     val (p, q) = price(t / hour) to price(t / hour + 1)
                     val m = t % hour / (hour / 60)
                     fun at(k: Long) = p + (q - p) * k / 60

@@ -281,7 +281,12 @@ class ChatAnswers(private val language: ChatLanguage) {
 
     fun researchRefused(reason: String) = Draft(say("The research did not start. ", "توێژینەوەکە دەستی پێ نەکرد. ") + reason)
 
-    fun missionBusy(m: ResearchMission) = Draft(say("One research runs at a time. This one is running:", "لە یەک کاتدا یەک توێژینەوە کار دەکات. ئەمە ئێستا کار دەکات:"), missionId = m.id)
+    /** Another mission works, so this one got a place in the queue. */
+    fun researchQueued(goal: ResearchGoal, budget: MissionBudget, missionId: String) = Draft(
+        say("It starts by itself after the research that is running now. ", "دوای ئەو توێژینەوەیەی ئێستا کار دەکات خۆی دەست پێ دەکات. ") + understood(goal) + ". " +
+            say("At most ${budget.maxCandidates} rules and ${budget.maxMinutes} minutes.", "زۆرترین ${budget.maxCandidates} یاسا و ${budget.maxMinutes} خولەک."),
+        missionId = missionId,
+    )
 
     fun noMission() = Draft(say("No research is open. Write what to find out, for example: Research one year of Gold M5 data and find why support levels break.", "هیچ توێژینەوەیەک کراوە نییە. بنووسە چی بدۆزرێتەوە، بۆ نموونە: لە یەک ساڵی زێڕ M5 بکۆڵەرەوە بۆچی پشتگیرییەکان دەشکێن."))
 

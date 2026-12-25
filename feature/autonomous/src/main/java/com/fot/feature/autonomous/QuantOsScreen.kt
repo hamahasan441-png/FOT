@@ -88,6 +88,8 @@ fun QuantOsScreen(
     onOpenChart: () -> Unit = {},
     onOpenTemplates: () -> Unit = {},
     onOpenTerminalWorkspaces: (() -> Unit)? = null,
+    /** Opens the mission on the whole screen. */
+    onOpenLab: () -> Unit = {},
 ) {
     val colors = FotTheme.tokens.colors
     val space = FotTheme.tokens.space
@@ -128,7 +130,7 @@ fun QuantOsScreen(
                 QuantDestination.AI_INTELLIGENCE -> AiIntelligenceDestination(controller, runAction)
                 QuantDestination.SPECIALISTS -> SpecialistsDestination(controller)
                 QuantDestination.RISK -> RiskDestination(controller)
-                QuantDestination.DISCOVERY -> DiscoveryDestination(controller, runAction, onOpenChart)
+                QuantDestination.DISCOVERY -> DiscoveryDestination(controller, runAction, onOpenChart, onOpenLab)
                 QuantDestination.BACKTEST_LAB -> BacktestLabDestination(controller, runAction)
                 QuantDestination.STRATEGY_LAB -> {
                     StrategyLabDestination(controller, runAction)

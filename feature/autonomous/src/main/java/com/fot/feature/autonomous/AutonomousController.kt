@@ -45,6 +45,7 @@ import com.fot.core.autonomous.research.ImmutableExperimentStore
 import com.fot.core.autonomous.research.ResearchStrategyFactory
 import com.fot.core.autonomous.template.TemplateOsService
 import com.fot.core.charts.template.TemplateOutcome
+import com.fot.core.common.noted
 import com.fot.core.marketdata.ProviderResult
 import com.fot.core.marketdata.SeriesKey
 import com.fot.core.model.Candle
@@ -52,6 +53,14 @@ import com.fot.core.model.InstrumentId
 import com.fot.core.model.Direction
 import com.fot.core.model.Timeframe
 import com.fot.core.autonomous.execution.RegimeClassifier
+import com.fot.core.p23.agent.ResearchDesk
+import com.fot.core.p23.marketdata.news.NewsList
+import com.fot.core.p23.marketdata.sentiment.MyfxbookOutlook
+import com.fot.core.p23.marketdata.sentiment.SessionKeeper
+import com.fot.core.p23.omega.account.AccountQuestion
+import com.fot.core.p23.omega.account.AccountResult
+import com.fot.core.p23.omega.research.MarketResearch
+import com.fot.core.p23.quant.replay.QuoteFills
 import com.fot.core.p23.P23Facade
 import com.fot.core.p23.agent.MasterTraderCycleReport
 import com.fot.core.p23.agent.MasterTraderOrchestrator
@@ -62,11 +71,18 @@ import com.fot.core.p23.ai.RemoteCallResult
 import com.fot.core.p23.marketdata.CrossProviderComparison
 import com.fot.core.p23.marketdata.LegacyMarketDataBridge
 import com.fot.core.p23.marketdata.RoutedResult
+import com.fot.core.p23.omega.chart.ReadingContext
+import com.fot.core.p23.omega.dna.SavedSearch
+import com.fot.core.p23.omega.dna.SearchStore
+import com.fot.core.p23.omega.engine.AccountState
 import com.fot.core.p23.qx.mission.MissionBudget
+import com.fot.core.p23.qx.mission.MissionForm
 import com.fot.core.p23.qx.mission.MissionRunner
 import com.fot.core.p23.qx.mission.MissionState
 import com.fot.core.p23.qx.mission.MissionStore
+import com.fot.core.p23.qx.mission.MissionTurn
 import com.fot.core.p23.qx.mission.ResearchMission
+import com.fot.core.p23.omega.director.MissionDirector
 import com.fot.core.p23.marketdata.catalog.ChartDataset
 import com.fot.core.p23.marketdata.catalog.ChartDatasets
 import com.fot.core.p23.marketdata.live.LiveSources
@@ -183,7 +199,12 @@ class AutonomousController(
     liveTransport: () -> com.fot.core.p23.marketdata.fetch.DownloadTransport = { com.fot.core.p23.marketdata.fetch.OkHttpDownloadTransport() },
     bridgeTransport: () -> com.fot.core.p23.marketdata.fetch.DownloadTransport = { com.fot.core.p23.marketdata.live.LoopbackTransport() },
     jforexHooks: JForexInApp.Hooks = JForexInApp.Hooks(),
+    /** The stream of trades and book changes, or null to ask the exchange for them. */
+    marketStream: ((com.fot.core.model.Instrument) -> com.fot.core.p23.marketdata.live.BinanceStream)? = null,
+    /** Where the session of the site with positions of small traders is kept. The app gives an encrypted place. */
+    siteSession: SessionKeeper = SessionInMemory(),
 ) {
+    private val home: File = filesDir
     private val dir: File = File(filesDir, "p2.2").apply { if (persist) mkdirs() }
 
     /** When long research waits for the phone, and how much storage market data may take. */
@@ -234,6 +255,13 @@ class AutonomousController(
             null
         }
 
+    /** Bid and ask of imported tick files, unchanged. Null when persistence is disabled. */
+    val quoteArchive: com.fot.core.p23.marketdata.quotes.QuoteArchive? = if (persist) com.fot.core.p23.marketdata.quotes.QuoteArchive(File(filesDir, "quotes")) else null
+
+    /** What the last file import did with bid and ask; null when the file held none. */
+    var lastQuotes: com.fot.core.p23.marketdata.quotes.QuoteSave? by mutableStateOf(null)
+        private set
+
     /** Latest file-import outcome shown by the Research & Data import entry (V5 H01). */
     var lastDatasetImport: com.fot.core.p23.marketdata.catalog.ImportResult? by mutableStateOf(null)
         private set
@@ -244,11 +272,23 @@ class AutonomousController(
     /** Up to ten strategies on paper at the same time. */
     val desk: DeskController = DeskController(if (persist) File(dir, "desk") else null, this)
 
+    /** Messages of the phone while the app is closed. Off until the owner switches them on. */
+    val alerts: OwnerAlerts = OwnerAlerts(if (persist) File(dir, "alerts.json") else null, this)
+
+    /** The paper orders of the owner, with their limits and the stop button. */
+    val orders: OrdersController = OrdersController(if (persist) File(dir, "orders") else null, this).also { o -> live.held = o::holds }
+
+    /** Announcements that the owner wrote down or read from a file. */
+    val news: NewsController = NewsController(if (persist) File(dir, NewsList.FILE_NAME) else null, terminal::realNowMs, ::publish)
+
+    /** How the members of a trading site stand. Nothing is asked before the owner signs in there. */
+    val crowd: CrowdController = CrowdController(if (persist) File(dir, MyfxbookOutlook.FILE_NAME) else null, liveTransport, siteSession, terminal::realNowMs, ::publish)
+
     /** Positions of large traders. Off until the owner switches it on. */
     val positions: PositionsController = PositionsController(if (persist) File(dir, com.fot.core.p23.marketdata.positions.CftcPositions.FILE_NAME) else null, liveTransport, ::publish)
 
     /** Single trades and the order book of the live market on the chart. */
-    val trades: TradeFlowController = TradeFlowController({ terminal.liveOnChart()?.takeUnless { LiveSources.isJForex(it.instrument) } }, { live.provider }, ::publish)
+    val trades: TradeFlowController = TradeFlowController({ terminal.liveOnChart()?.takeUnless { LiveSources.isJForex(it.instrument) } }, { live.provider }, ::publish, openStream = marketStream)
 
     /** What the open paper positions, or the live markets, risk together. */
     val portfolio: PortfolioController = PortfolioController({ live.settings.instruments }, ::openLivePositions, ::shownPastMs, { market, days, asOf -> live.lastBars(market, Timeframe.D1, days, asOf) }, ::publish)
@@ -281,6 +321,7 @@ class AutonomousController(
     fun startArchiveDownload(request: com.fot.core.p23.marketdata.fetch.BinanceArchiveRequest): Boolean {
         if (!archiveRunning.compareAndSet(false, true)) return false
         archiveCancelled.set(false)
+        suggestedDownload = null
         archiveProgress = com.fot.core.p23.marketdata.fetch.BinanceArchiveProgress(0, 0, "Starting")
         lastArchiveOutcome = null
         kotlin.concurrent.thread(name = "fot-archive", isDaemon = true) {
@@ -329,6 +370,7 @@ class AutonomousController(
         request: com.fot.core.p23.marketdata.catalog.CsvImportRequest,
     ): com.fot.core.p23.marketdata.catalog.ImportResult {
         val catalog = datasetCatalog
+        var quotes: com.fot.core.p23.marketdata.quotes.QuoteSave? = null
         val result = if (catalog == null) {
             com.fot.core.p23.marketdata.catalog.ImportResult.Rejected("STORAGE_DISABLED", "Dataset storage is disabled in this build.")
         } else {
@@ -336,11 +378,13 @@ class AutonomousController(
             if (stream == null) {
                 com.fot.core.p23.marketdata.catalog.ImportResult.Rejected("NOT_READABLE", "The selected file could not be opened.")
             } else {
-                stream.use { com.fot.core.p23.marketdata.catalog.DatasetFileImporter(catalog, importDir).import(it, request, sizeBytes) }
+                val importer = com.fot.core.p23.marketdata.catalog.DatasetFileImporter(catalog, importDir, quotes = quoteArchive)
+                stream.use { importer.import(it, request, sizeBytes) }.also { quotes = importer.savedQuotes }
             }
         }
         publish {
             lastDatasetImport = result
+            lastQuotes = quotes
             revision++
         }
         return result
@@ -379,11 +423,16 @@ class AutonomousController(
             override fun own() = onMain { terminal.drawingObjects(terminal.state.activePaneIndex).filter { it.id.startsWith(com.fot.core.p23.agent.ChartDrawingTools.PREFIX) } }
         }
         facade.toolBackend.chart = chartControl
+        facade.toolBackend.research = if (persist) researchDesk() else null
+        facade.toolBackend.reading = { onMain(::marketContext) }
+        terminal.readings.context = ::readingContext
+        terminal.readings.trades = trades
         // Tools run on their own thread; this must not take the lock of the controller.
         facade.toolBackend.levelForecast = ::levelForecast
         facade.toolBackend.realClock = terminal::realNowMs
         facade.toolBackend.history = { series, count -> scenarios.history(series, count) }
         facade.toolBackend.positions = positions::read
+        facade.toolBackend.quotes = quoteArchive?.let { com.fot.core.p23.quant.replay.QuoteFills(it) }
         facade.toolBackend.portfolio = portfolio::read
         facade.toolBackend.tradeFlow = trades::read
         facade.toolBackend.orderBook = trades::book
@@ -652,6 +701,11 @@ class AutonomousController(
 
     /** The research run whose trades are open. */
     val replays: RunReplays by lazy { RunReplays(this) }
+    val missionExports: MissionExports by lazy {
+        MissionExports(this) {
+            com.fot.core.p23.qx.mission.MissionExport(missionStore, ::missionSearches, { datasetCatalog?.get(it) }, { com.fot.core.p23.v4.protocol.ResearchProtocol.experiment(experimentStore, it) }, terminal::realNowMs) { id, interrupted -> replayQxPlan(id, forFile = true, interrupted) }
+        }
+    }
     val rules: RuleVersions by lazy { RuleVersions(this, forwardTests, errorBudget, evolution) }
 
     /** Makes candidates and compares them with new prices. It follows the clock of the exchange, whatever the chart shows. */
@@ -711,6 +765,7 @@ class AutonomousController(
         missionActive -> if (missionWaiting) "A research mission waits for the phone." else "A research mission is running."
         backups?.working != null -> "A backup is being saved or restored."
         replays.working != null -> "The trades of a rule are being computed."
+        missionExports.working != null -> "The results of a mission are being saved."
         rules.working != null -> "A rule is being tested."
         models.working != null -> "A level model is being tested."
         formulas.working != null -> "A formula search is running."
@@ -879,12 +934,25 @@ class AutonomousController(
     }
 
     /** Shows the bars that running research tests. A replay and the chart of another task of Master AI are left alone. */
-    private fun showResearchMarket(market: com.fot.core.autonomous.live.LiveMarket, untilMs: Long?) {
+    private fun showResearchMarket(market: com.fot.core.autonomous.live.LiveMarket, untilMs: Long?, shown: () -> Unit = {}) {
         if (terminal.state.replayAsOfMs != null || chat.tasks.working?.let { it != research.scene?.runId } == true) return
         val timeframe = Timeframe.entries.firstOrNull { it.label == market.timeframe } ?: return
         val held = terminal.datasetFor()?.takeIf { market.sameAs(terminal.liveMarket()) }
-        if (held != null && (untilMs == null || held.series.candles.last().openTimeEpochMs >= untilMs) && held.series.candles.size >= ChartDatasets.MAX_BARS) return
-        worker.execute { loadChartDataset(market.datasetId, open = true, most = ChartDatasets.MAX_RESEARCH_BARS) { terminal.updateActivePane(timeframeLabel = timeframe.label) } }
+        val bars = held?.series?.candles
+        if (bars != null && (untilMs == null || untilMs in bars.first().openTimeEpochMs..bars.last().openTimeEpochMs) && bars.size >= ChartDatasets.MAX_BARS) return shown()
+        // Research on an older period needs the part of the file around it, not the newest one.
+        worker.execute { loadChartDataset(market.datasetId, open = true, untilMs = untilMs?.let { chartPartEnd(market.datasetId, it) }, most = ChartDatasets.MAX_RESEARCH_BARS) { terminal.updateActivePane(timeframeLabel = timeframe.label); shown() } }
+    }
+
+    /** Shows the bars that [m] researches, so that the Lab never stands on another market. */
+    internal fun showMissionMarket(m: ResearchMission) {
+        val d = m.data ?: return
+        val end = if (d.developmentToMs > 0L) d.developmentToMs else d.lastMs
+        val step = d.timeframe.minutes * 60_000L
+        showResearchMarket(com.fot.core.autonomous.live.LiveMarket(d.instrument, d.timeframe.label, d.datasetId, false), end) {
+            // A mission that works moves the chart itself.
+            if (!missionRunning) terminal.bringIntoView(maxOf(d.fromMs, end - EVIDENCE_BARS * step), end)
+        }
     }
 
     /** Opens a dataset and brings the bars from [fromMs] to [toMs] into view. Reads the file on another thread. */
@@ -1003,6 +1071,22 @@ class AutonomousController(
     // ------------------------------------------------------------------ research missions
 
     private val missionStore by lazy { MissionStore(File(dir, "qx-missions")) }
+    private val searchLists by lazy { SearchStore(File(dir, "qx-searches")) }
+
+    /** Everything that belongs to the app on this phone, by part. Reads the storage, so it is not for the main thread. */
+    internal fun storedParts(): List<StoredPart> = StoredPart.of(home)
+
+    /** Missions that are over: how many still have the list of what they tried, and what these lists take. Reads files. */
+    internal fun finishedLists(): Pair<Int, Long> = missionStore.all().orEmpty().filter { it.state.finished && it.id != missionNow }.map { searchLists.bytes(it.id) }.filter { it > 0 }.let { it.size to it.sum() }
+
+    /**
+     * Deletes the lists of tried strategies of all missions that are over. The missions stay: they say which bars were already
+     * used for a last test, and without them the same bars could be taken for unseen ones.
+     */
+    internal fun deleteFinishedLists(): Long = missionStore.all().orEmpty().filter { it.state.finished && it.id != missionNow }.sumOf { searchLists.delete(it.id) }
+
+    /** Deletes everything of the app on this phone and ends it. The app sets it. False when Android did not do it. */
+    @Volatile var eraseEverything: () -> Boolean = { false }
     /** Set while a mission runs. One mission runs at a time, and leaving the screen does not stop it. */
     private val missionToken = java.util.concurrent.atomic.AtomicReference<com.fot.core.p23.v4.OptimizationCancellation?>(null)
     /** The mission that waits for the phone, or null. */
@@ -1010,6 +1094,11 @@ class AutonomousController(
     /** The mission that runs now, or empty. */
     @Volatile private var missionNow = ""
     @Volatile private var missionModel: MissionModel? = null
+    /** How missions of the owner ask the AI model. The researcher asks none, so a mission after one of its own must not take over that rule. */
+    @Volatile private var ownerModel: MissionModel? = null
+    /** The mission that was written down last in this session. */
+    internal var newestMission: ResearchMission? = null
+        private set
     private val missionRunner by lazy {
         val catalog = datasetCatalog
         val plans = qxPlanStore
@@ -1020,8 +1109,10 @@ class AutonomousController(
                 val direct = missionModel
                 if (m.budget.aiCapUsd.isEmpty() || direct == null) proposeQxDraft(range, m.model, goal, m.goal.text)
                 else directIdea(range, m.model, goal, m.goal.text)?.let { direct(it, m.budget.aiCapUsd) } ?: com.fot.core.p23.qx.QxDiscoveryResult.Blocked("The dataset cannot be used.")
-            }, learn = { levelModels?.learn(it) }, artifacts = p23Facade.artifacts)
+            }, learn = { levelModels?.learn(it) }, artifacts = p23Facade.artifacts, searches = searchLists, storedBytes = storedResearch::bytes)
     }
+    /** What research keeps on this phone. The SDK of the broker and market data have limits of their own. */
+    internal val storedResearch = StoredBytes(dir, setOf("jforex"))
 
     var mission: ResearchMission? by mutableStateOf(null)
         private set
@@ -1038,7 +1129,7 @@ class AutonomousController(
             publish {
                 missions = all.orEmpty()
                 if (all == null) message = "A saved research mission cannot be read. It may reserve data, so no new mission starts."
-                if (mission == null) mission = missions.firstOrNull { !it.state.finished }
+                if (mission == null) mission = missions.firstOrNull { !it.state.finished && !it.waitsForOwner }
             }
         }
     }
@@ -1047,21 +1138,82 @@ class AutonomousController(
         if (!missionRunning) mission = missions.firstOrNull { it.id == id }
     }
 
+    /** A download that Master AI proposed. It only fills the form of the owner. */
+    var suggestedDownload: com.fot.core.p23.marketdata.fetch.BinanceArchiveRequest? by mutableStateOf(null)
+        private set
+
+    /** What Master AI can read and write down about data and missions. Its calls run on a thread of the tools. */
+    private fun researchDesk() = object : ResearchDesk {
+        override fun missions() = missionStore.all()
+        override fun datasets() = datasetCatalog?.list().orEmpty()
+        override fun propose(form: MissionForm, by: String): MissionRunner.Created {
+            val runner = missionRunner ?: return MissionRunner.Created.Refused("Research needs storage, which this session does not have.")
+            if (backups?.working != null) return MissionRunner.Created.Refused("A backup is being saved or restored.")
+            return runner.create(form, by).also { made -> if (made is MissionRunner.Created.Saved) { val all = missionStore.all().orEmpty(); publish { missions = all; revision++ } } }
+        }
+        override fun suggest(request: com.fot.core.p23.marketdata.fetch.BinanceArchiveRequest, by: String) = publish { suggestedDownload = request.copy(termsAccepted = false) }
+    }
+
     /** Saves and starts a mission. Returns why it cannot start, or null. */
     internal fun createMission(text: String, budget: MissionBudget, model: String, datasetId: String, ask: MissionModel): String? {
         val runner = missionRunner ?: return "Research needs storage, which this session does not have."
         if (backups?.working != null) return "A backup is being saved or restored. Start the research when it is done."
-        return when (val made = runner.create(text, budget, model, datasetId)) {
-            is MissionRunner.Created.Refused -> made.reason
-            is MissionRunner.Created.Saved -> { mission = made.mission; continueMission(made.mission.id, ask); null }
+        return begin(runner.create(text, budget, model, datasetId), ask)
+    }
+
+    /** The same from the form with exact days. */
+    internal fun createMission(form: MissionForm, ask: MissionModel): String? {
+        val runner = missionRunner ?: return "Research needs storage, which this session does not have."
+        if (backups?.working != null) return "A backup is being saved or restored. Start the research when it is done."
+        return begin(runner.create(form), ask)
+    }
+
+    private fun begin(made: MissionRunner.Created, ask: MissionModel): String? = when (made) {
+        is MissionRunner.Created.Refused -> made.reason
+        is MissionRunner.Created.Saved -> {
+            newestMission = made.mission
+            if (missionActive) queueMission(made.mission.id, MissionTurn.NORMAL, ask)
+            else { mission = made.mission; if (!continueMission(made.mission.id, ask)) queueMission(made.mission.id, MissionTurn.NORMAL, ask) }
+            null
         }
     }
 
-    internal fun continueMission(id: String, ask: MissionModel, acceptShorter: Boolean = false, datasetId: String = "", byOwner: Boolean = true) {
+    /**
+     * Gives a mission a place in the queue, or takes it out with null. It starts when no other mission works. Only the owner
+     * calls this: a mission that Master AI wrote down gets no place by itself.
+     */
+    internal fun queueMission(id: String, turn: MissionTurn?, ask: MissionModel) {
         val runner = missionRunner ?: return
-        if (backups?.working != null) return publish { message = "A backup is being saved or restored. The research can go on when it is done." }
+        ownerModel = ask
+        if (turn != null) power.holdQueue(false)
+        worker.execute {
+            if (missionNow == id) return@execute
+            val m = runCatching { runner.queue(id, turn) }.getOrElse { e -> publish { message = "The queue could not be saved: ${e.message ?: e.javaClass.simpleName}" }; null }
+            val all = missionStore.all()
+            publish { if (m != null && mission?.id == id) mission = m; missions = all.orEmpty(); revision++ }
+            if (m?.queued == true) goOn(ask)
+        }
+    }
+
+    /** The queue goes on after the owner had paused a mission. */
+    internal fun goOnWithQueue(ask: MissionModel) {
+        power.holdQueue(false)
+        resumeMissionLater(ask)
+    }
+
+    /** The datasets that a mission can use. */
+    internal fun missionSources(): List<MissionSource> = datasetCatalog?.list().orEmpty().filter { MissionRunner.refuses(it) == null }.mapNotNull(MissionSource::of)
+
+    /** Every strategy that the searches of a mission have tried. Reads files, so it is not for the main thread. */
+    internal fun missionSearches(id: String): List<SavedSearch> = missionRunner?.searched(id).orEmpty()
+    internal fun missionSavedAtMs(id: String): Long? = missionStore.savedAtMs(id)
+
+    internal fun continueMission(id: String, ask: MissionModel, acceptShorter: Boolean = false, datasetId: String = "", byOwner: Boolean = true): Boolean {
+        val runner = missionRunner ?: return false
+        if (backups?.working != null) { publish { message = "A backup is being saved or restored. The research can go on when it is done." }; return false }
         val token = com.fot.core.p23.v4.OptimizationCancellation()
-        if (!missionToken.compareAndSet(null, token)) return
+        if (!missionToken.compareAndSet(null, token)) return false
+        if (byOwner) { ownerModel = ask; power.holdQueue(false) }
         missionWaits.set(null)
         missionNow = id
         missionModel = ask
@@ -1070,7 +1222,7 @@ class AutonomousController(
             val end = runCatching {
                 if (acceptShorter || datasetId.isNotEmpty()) runner.answer(id, acceptShorter, datasetId)
                 val saved = missionStore.load(id)
-                saved?.let { if (power.rules.inBackground) runCatching { power.finishLater(it.budget.aiProposals > 0) } }
+                saved?.let { if (power.rules.inBackground) runCatching { power.finishLater(it.budget.aiProposals > 0) }.noted("Asking Android to finish the mission later") }
                 research.run(id, byOwner = byOwner, active = { !token.isCancelled }) { power.guard(token, { charger(saved) }) { runner.run(id, token) { now -> publish { mission = now } } } }
             }
             val waits = end.getOrNull()?.state == MissionState.WAITS
@@ -1080,19 +1232,22 @@ class AutonomousController(
             val all = missionStore.all()
             publish {
                 missionRunning = false
-                end.getOrNull()?.let { mission = it }
+                end.getOrNull()?.let { mission = it; alerts.missionEnded(it) }
                 end.exceptionOrNull()?.let { message = "The mission stopped: ${it.message ?: it.javaClass.simpleName}" }
                 missions = all.orEmpty()
                 chat.tasks.artifactsChanged()
+                chartResearch.changed()
                 revision++
             }
             refreshChartDatasets()
             // The owner asked for it in the instruction. A replay or a task of Master AI that uses the chart goes first; then the buttons of the mission show it.
             val done = end.getOrNull()?.takeIf { it.state == MissionState.COMPLETE && it.goal.onChart && it.evidence.isNotEmpty() && it.viewBefore.isEmpty() }
-            if (done != null) runCatching { if (onMain { terminal.state.replayAsOfMs == null && chat.tasks.working == null }) putEvidence(done.id, null) }
+            if (done != null) runCatching { if (onMain { terminal.state.replayAsOfMs == null && chat.tasks.working == null }) putEvidence(done.id, null) }.noted("Evidence of the mission on the chart")
             // Another mission may still wait for its turn.
-            if (waits) goOnWhenThePhoneIsReady(id) else if (end.getOrNull()?.state?.finished == true) resumeMission(ask)
+            val state = end.getOrNull()?.state
+            if (waits) goOnWhenThePhoneIsReady(id) else if (state != null && !(state == MissionState.PAUSED && power.rules.queueHeld)) goOn(ownerModel ?: ask)
         }
+        return true
     }
 
     /** Shows findings of a mission on the chart: the one at [only], or all. The view of the owner is kept and [hideEvidence] brings it back. Reads files on another thread. */
@@ -1127,7 +1282,7 @@ class AutonomousController(
         if (mission?.id == m.id) mission = m
         missions = missions.map { if (it.id == m.id) m else it }
         revision++
-        worker.execute { if (missionNow != m.id) runCatching { missionStore.save(m) } }
+        worker.execute { if (missionNow != m.id) runCatching { missionStore.save(m) }.noted("Saving the mission") }
     }
 
     /** True while a mission that FOT chose itself works or waits. */
@@ -1145,14 +1300,17 @@ class AutonomousController(
     }
 
     /**
-     * Goes on with a mission that the owner did not stop: the phone needed a rest or the app was ended.
-     * Reads files. False when there is no such mission.
+     * Goes on with a mission that the owner did not stop: the phone needed a rest or the app was ended. After those comes the
+     * queue of the owner. Reads files. False when there is no such mission.
      */
-    fun resumeMission(ask: MissionModel): Boolean {
+    fun resumeMission(ask: MissionModel): Boolean { ownerModel = ask; return goOn(ask) }
+
+    private fun goOn(ask: MissionModel): Boolean {
         if (missionActive) return true
         if (missionRunner == null) return false
-        val id = missionStore.all()?.firstOrNull { it.goesOn && charger(it) == null }?.id ?: return false
-        continueMission(id, ask, byOwner = false)
+        val all = missionStore.all() ?: return false
+        val m = all.firstOrNull { it.goesOn && charger(it) == null } ?: (if (power.rules.queueHeld) null else MissionDirector.next(all)) ?: return false
+        continueMission(m.id, ask, byOwner = false)
         return true
     }
 
@@ -1162,12 +1320,18 @@ class AutonomousController(
 
     fun resumeMissionLater(ask: MissionModel) = worker.execute { resumeMission(ask) }
 
-    /** The mission stops at the next safe point and goes on only when the owner says so. */
+    /** The mission stops at the next safe point and goes on only when the owner says so. Until then the queue rests as well. */
     fun pauseMission() {
+        power.holdQueue(true)
+        stopMission()
+    }
+
+    /** The researcher stops its own mission. The queue of the owner is not a part of that. */
+    internal fun stopMission() {
         missionToken.get()?.let { return it.cancel() }
         val id = missionWaits.getAndSet(null) ?: mission?.takeIf { it.goesOn }?.id ?: return
         worker.execute {
-            val m = runCatching { missionRunner?.pause(id) }.getOrNull()
+            val m = runCatching { missionRunner?.pause(id) }.noted("Pausing the mission").getOrNull()
             val all = missionStore.all()
             publish { if (m != null && mission?.id == id) mission = m; missions = all.orEmpty(); revision++ }
         }
@@ -1175,12 +1339,13 @@ class AutonomousController(
 
     fun cancelMission(id: String) {
         val runner = missionRunner ?: return
-        if (missionRunning) return
+        if (missionNow == id) return
         missionWaits.compareAndSet(id, null)
         worker.execute {
-            val m = runCatching { runner.cancel(id) }.getOrNull()
+            if (missionNow == id) return@execute
+            val m = runCatching { runner.cancel(id) }.noted("Ending the mission").getOrNull()
             val all = missionStore.all()
-            publish { if (m != null) mission = m; missions = all.orEmpty(); revision++ }
+            publish { if (m != null && (mission?.id == id || !missionRunning)) mission = m; missions = all.orEmpty(); revision++ }
         }
     }
 
@@ -1246,7 +1411,7 @@ class AutonomousController(
         if (result is com.fot.core.p23.qx.QxFactorComparison.Result.Done) runCatching {
             comparison.remember(result, com.fot.core.p23.agent.knowledge.KnowledgeLedger(p23Facade.memoryStore), p23Facade.memoryStore)
             memoryChanged()
-        }
+        }.noted("Keeping the comparison of factors")
         return result
     }
 
@@ -1258,7 +1423,7 @@ class AutonomousController(
             research.remember(result, com.fot.core.p23.agent.knowledge.KnowledgeLedger(p23Facade.memoryStore), p23Facade.memoryStore)
             levelModels?.learn(result)
             memoryChanged()
-        }
+        }.noted("Keeping the study of levels")
         return result
     }
 
@@ -1280,13 +1445,35 @@ class AutonomousController(
     }
 
     /** Tests a frozen plan again to show its trades. Nothing is written. Takes seconds for a year of bars. */
-    internal fun replayQxPlan(id: String, interrupted: () -> Boolean): com.fot.core.p23.qx.QxReplayResult =
+    internal fun replayQxPlan(id: String, interrupted: () -> Boolean): com.fot.core.p23.qx.QxReplayResult = replayQxPlan(id, false, interrupted)
+
+    internal fun replayQxPlan(id: String, forFile: Boolean, interrupted: () -> Boolean): com.fot.core.p23.qx.QxReplayResult =
         when (val restored = qxPlanStore?.restore(id)) {
             is com.fot.core.p23.qx.QxPlanResult.Ready ->
-                qxBridge.replay(restored.prepared, com.fot.core.p23.v4.protocol.ResearchProtocol.experiment(experimentStore, id), interrupted)
+                qxBridge.replay(restored.prepared, com.fot.core.p23.v4.protocol.ResearchProtocol.experiment(experimentStore, id), forFile, interrupted)
             is com.fot.core.p23.qx.QxPlanResult.Blocked -> com.fot.core.p23.qx.QxReplayResult.Unavailable(restored.reason)
             else -> com.fot.core.p23.qx.QxReplayResult.Unavailable("The plan is not available.")
         }
+
+    /** The tested rule of the plan [id] with an account of the owner. */
+    internal fun accountOf(id: String, question: AccountQuestion, rateId: String?): AccountResult {
+        val catalog = datasetCatalog ?: return AccountResult.Unavailable("There is no list of datasets.")
+        return when (val restored = qxPlanStore?.restore(id)) {
+            is com.fot.core.p23.qx.QxPlanResult.Ready -> qxBridge.account(restored.prepared, question, catalog, rateId)
+            is com.fot.core.p23.qx.QxPlanResult.Blocked -> AccountResult.Unavailable(restored.reason)
+            else -> AccountResult.Unavailable("The plan is not available.")
+        }
+    }
+
+    /** The trades of the plan [id] at the bid and ask that are saved for its days. */
+    internal fun quotesOf(id: String, cancelled: () -> Boolean): QuoteFills.Answer {
+        val archive = quoteArchive ?: return QuoteFills.Answer.Unavailable("No bid and ask are saved.")
+        return when (val restored = qxPlanStore?.restore(id)) {
+            is com.fot.core.p23.qx.QxPlanResult.Ready -> qxBridge.quotes(restored.prepared, QuoteFills(archive), cancelled)
+            is com.fot.core.p23.qx.QxPlanResult.Blocked -> QuoteFills.Answer.Unavailable(restored.reason)
+            else -> QuoteFills.Answer.Unavailable("The plan is not available.")
+        }
+    }
 
     private fun datasetResolver(): DatasetSourceResolver =
         DatasetSourceResolver(datasetCatalog?.let { com.fot.core.p23.marketdata.catalog.CatalogSeriesProvider(it) })
@@ -1931,6 +2118,29 @@ class AutonomousController(
         return next
     }
 
+    private val chartResearch = ChartResearch({ symbol, timeframe -> MarketResearch.of(missionStore.all().orEmpty(), searchLists::all, qxTrials, symbol, timeframe) }, { worker.execute(it) }, ::publish)
+
+    /** What the engines of the chart may know apart from its bars. Only what is there already; nothing is requested for it. */
+    private fun readingContext(): ReadingContext {
+        val market = terminal.liveOnChart() ?: return ReadingContext()
+        val known = marketContext()
+        val account = paperEngine?.let { engine ->
+            val s = engine.summary()
+            val policy = engine.riskPolicy
+            AccountState(
+                terminal.marketNowMs(), s.equity, s.openExposure, s.dailyPnlPct, s.weeklyPnlPct,
+                if (s.highWaterMark > 0) 100 * (s.highWaterMark - s.equity) / s.highWaterMark else null,
+                engine.riskPct, policy.maxExposurePct, policy.maxDailyLossPct, policy.maxDrawdownPct, policy.minRiskReward,
+            )
+        }
+        return ReadingContext(flow = known.flow, positions = known.positions, crowd = known.crowd, news = known.news, account = account,
+            research = if (persist) chartResearch.of(market.instrument.symbol, market.timeframe.label) else null)
+    }
+
+    /** The same without the account and the research of the owner. */
+    private fun marketContext(): ReadingContext = terminal.liveOnChart()?.let { ReadingContext(flow = trades.flow, positions = if (positions.enabled) positions.stored(it.instrument.symbol) else null,
+        crowd = crowd.known(it.instrument.symbol), news = news.list.near(it.instrument.symbol, terminal.marketNowMs()), others = terminal.otherMarkets()) } ?: ReadingContext(others = terminal.otherMarkets())
+
     /** New live candles: open forecasts get their answers, and the session on this series goes on, also one that was saved before a restart. */
     private fun followLive(states: List<LiveSeriesState>) {
         scenarios.received(states)
@@ -1954,7 +2164,7 @@ class AutonomousController(
             .getOrElse { "Paper trading could not use the new candles: ${it.message ?: it.javaClass.simpleName}" }
         val processed = engine.nextBarIndex != before
         val store = activePaperStore
-        val shorter = if (store == null) engine else runCatching { withoutOldBars(engine, state.id, store) }.getOrDefault(engine)
+        val shorter = if (store == null) engine else runCatching { withoutOldBars(engine, state.id, store) }.noted("Shortening the paper history").getOrDefault(engine)
         if (shorter !== engine) {
             paperSession = shorter
             publish { if (paperEngine === engine) paperEngine = shorter }

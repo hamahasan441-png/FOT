@@ -1,12 +1,16 @@
 package com.fot.app
 
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import com.fot.core.p23.marketdata.catalog.ChartDatasets
 import com.fot.core.p23.qx.mission.MissionState
 import com.fot.feature.autonomous.AutonomousController
@@ -74,6 +78,35 @@ class MissionUiTest {
         rule.onNodeWithTag("mission_report_text").assertExists()
         assertEquals("the reserved bars are closed for every other research", m.data!!.holdoutFromMs, c.qxDevelopmentLimit(dataset))
         assertTrue(c.missions.any { it.id == m.id })
+    }
+
+    @Test
+    fun theWrittenMissionIsStillThereAfterAndroidEndedTheAppButNotTheConsentToCosts() {
+        val dir = temp.newFolder()
+        val c = controller(dir)
+        c.importTestGold(9_000, seed = 4)
+        c.selectDestination(QuantDestination.DISCOVERY)
+        val restart = StateRestorationTester(rule)
+        restart.setContent { QuantOsScreen(controller = c) }
+        rule.waitForIdle()
+        click("mission_market_XAUUSD")
+        rule.onNodeWithTag("mission_text").performTextInput("Buy after a sweep")
+        rule.onNodeWithTag("mission_first_day").performTextReplacement("2025-01-02")
+        click("mission_rules_3")
+        click("mission_ai_1")
+        rule.onNodeWithTag("mission_usd").performTextInput("0.50")
+        click("mission_consent")
+        rule.waitForIdle()
+        rule.onNodeWithTag("mission_consent").assert(hasStateDescription("Selected"))
+
+        restart.emulateSavedInstanceStateRestore()
+        rule.waitForIdle()
+        rule.onNodeWithTag("mission_market_XAUUSD").assert(hasStateDescription("Selected"))
+        rule.onNodeWithTag("mission_text").assert(hasText("Buy after a sweep"))
+        rule.onNodeWithTag("mission_first_day").assert(hasText("2025-01-02"))
+        rule.onNodeWithTag("mission_rules_3").assert(hasStateDescription("Selected"))
+        rule.onNodeWithTag("mission_usd").assert(hasText("0.50"))
+        rule.onNodeWithTag("mission_consent").assert(hasStateDescription("Not selected"))
     }
 
     @Test

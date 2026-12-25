@@ -46,6 +46,7 @@ import com.fot.core.designsystem.theme.FotTheme
 import com.fot.core.p23.agent.loop.AgentTask
 import com.fot.core.p23.agent.loop.AgentTaskState
 import com.fot.core.p23.agent.loop.EvidenceState
+import com.fot.core.p23.omega.ai.AiModelRef
 import com.fot.core.p23.qx.chat.ChatMessage
 import com.fot.core.p23.qx.chat.MasterAiSettings
 import com.fot.core.p23.qx.mission.MissionReport
@@ -69,13 +70,17 @@ internal fun MasterAiPanel(controller: AutonomousController, onOpenChart: () -> 
     var problem by remember { mutableStateOf<String?>(null) }
     var turns by remember { mutableIntStateOf(SHOWN_TURNS) }
     DisposableEffect(chat, speaker) {
-        if (chat.connection == null) chat.connection = directConnection(context)
+        if (chat.connection == null) chat.connection = directConnection(context, controller)
         chat.speak = { speaker.speak(it, speechLanguageOf(it, chat.settings.speechLanguage)) }
         onDispose { chat.speak = null }
     }
     LaunchedEffect(Unit) { controller.loadMissions(); chat.tasks.load() }
-    val listen = rememberSpeechInput(chat.settings.speechLanguage, onText = { text = it.take(ResearchGoal.MAX_TEXT); problem = null }, onProblem = { problem = it })
-    fun ask(question: String) { problem = null; speaker.stop(); chat.send(question); text = "" }
+    // True while the text is a transcript that the owner did not send yet.
+    var spoken by rememberSaveable { mutableStateOf(false) }
+    fun take(heard: String) { text = heard.take(ResearchGoal.MAX_TEXT); spoken = true; problem = null }
+    val listen = rememberSpeechInput({ chat.settings.speechLanguage }, onText = ::take, onProblem = { problem = it })
+    LaunchedEffect(chat.heard) { chat.heard?.let { if (it.understood) take(it.text) else problem = it.text; chat.heard = null } }
+    fun ask(question: String) { problem = null; speaker.stop(); chat.send(question); text = ""; spoken = false }
 
     FotPanelSection(title = "Ask Master AI", style = FotPanelStyle.CARD, testTag = "master_ai_chat",
         subtitle = "Ask in English or Kurdish about the chart, the knowledge or a research. Answers show the evidence they rest on.") {
@@ -83,9 +88,11 @@ internal fun MasterAiPanel(controller: AutonomousController, onOpenChart: () -> 
             AiHero(controller, chat)
             FotTextField(text, { text = it.take(ResearchGoal.MAX_TEXT) }, "Question or instruction", singleLine = false, testTag = "chat_input",
                 placeholder = "Where are support and resistance?")
+            if (spoken) Text("The speech app understood this. Check it before you send it.", Modifier.testTag("chat_transcript"), style = FotTheme.tokens.type.caption, color = colors.info)
             QuantActionRow {
                 FotButton("Send", onClick = { ask(text) }, enabled = text.isNotBlank() && !chat.busy, size = FotButtonSize.SMALL, testTag = "chat_send")
                 FotButton("Speak", onClick = listen, enabled = !chat.busy, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "chat_speak")
+                if (spoken) FotButton("Discard", onClick = { text = ""; spoken = false }, variant = FotButtonVariant.GHOST, size = FotButtonSize.SMALL, testTag = "chat_discard")
                 if (speaker.speaking) FotButton("Stop reading", onClick = speaker::stop, variant = FotButtonVariant.GHOST, size = FotButtonSize.SMALL, testTag = "chat_stop_reading")
                 if (chat.messages.isNotEmpty()) FotButton("Clear", onClick = chat::clear, enabled = !chat.busy, variant = FotButtonVariant.GHOST, size = FotButtonSize.SMALL, testTag = "chat_clear")
             }
@@ -94,7 +101,7 @@ internal fun MasterAiPanel(controller: AutonomousController, onOpenChart: () -> 
                     FotFilterChip(q, false, { ask(q) }, testTag = "chat_example_$i")
                 }
             }
-            if (chat.busy) Text("Working…", style = FotTheme.tokens.type.caption, color = colors.warning, modifier = Modifier.testTag("chat_busy"))
+            if (chat.busy) Text(chat.progress?.words ?: "Working…", style = FotTheme.tokens.type.caption, color = colors.warning, modifier = Modifier.testTag("chat_busy"))
             listOfNotNull(problem, speaker.problem, chat.notice, chat.tasks.notice).forEach { FotNotice(it, tone = colors.warning, testTag = "chat_notice") }
             chat.offer?.let { AiOffer(chat, it) }
             chat.tasks.offer?.let { TaskOffer(chat, it) }
@@ -120,9 +127,9 @@ private fun Turn(controller: AutonomousController, chat: MasterAiChat, question:
     val colors = FotTheme.tokens.colors
     Column(Modifier.fillMaxWidth().testTag("chat_turn_${question.id}"), verticalArrangement = Arrangement.spacedBy(space.space2)) {
         Text(question.text, style = type.label, color = colors.textSecondary)
-        chat.tasks.of(question.id)?.let { TaskProgress(chat.tasks, it, onOpenChart) }
+        chat.tasks.of(question.id)?.let { TaskProgress(chat.tasks, it, onOpenChart); TaskProposals(controller, it, onSection) }
         if (chat.tasks.canStart(question.id)) QuantActionRow {
-            FotButton("Let ${chat.settings.model.substringAfter('/')} work on it with tools", onClick = { chat.tasks.price(question.id, question.text) }, enabled = !chat.busy, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "chat_task_${question.id}")
+            FotButton("Let ${AiModelRef.name(chat.settings.model)} work on it with tools", onClick = { chat.tasks.price(question.id, question.text) }, enabled = !chat.busy, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "chat_task_${question.id}")
         }
         answers.forEach { a ->
             FotBadge(if (a.model.isEmpty()) "FOT" else a.model, if (a.model.isEmpty()) FotTone.INFO else FotTone.WARNING)
@@ -136,7 +143,7 @@ private fun Turn(controller: AutonomousController, chat: MasterAiChat, question:
             QuantActionRow {
                 a.actions.forEach { action -> FotButton(action.label, onClick = { chat.act(a, action) }, enabled = !chat.busy, size = FotButtonSize.SMALL, testTag = "chat_action_${action.kind.name.lowercase()}") }
                 if (a.evidence.isNotEmpty()) FotFilterChip("Evidence (${a.evidence.size})", open, { open = !open }, testTag = "chat_evidence_${a.id}")
-                if (chat.canAsk(a)) FotButton("Ask ${chat.settings.model.substringAfter('/')}", onClick = { chat.askModel(a) }, enabled = !chat.busy, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "chat_ask_model_${a.id}")
+                if (chat.canAsk(a)) FotButton("Ask ${AiModelRef.name(chat.settings.model)}", onClick = { chat.askModel(a) }, enabled = !chat.busy, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "chat_ask_model_${a.id}")
                 FotButton("Read aloud", onClick = { read(a.text) }, variant = FotButtonVariant.GHOST, size = FotButtonSize.SMALL, testTag = "chat_read_${a.id}")
                 if (a.source.isNotEmpty() && a.evidence.any { it.ref.startsWith("B") }) FotButton("Show the chart", onClick = onOpenChart, variant = FotButtonVariant.GHOST, size = FotButtonSize.SMALL)
             }
@@ -165,7 +172,7 @@ private fun MissionProgress(controller: AutonomousController, id: String, onOpen
     Column(Modifier.fillMaxWidth().testTag("chat_mission_$id"), verticalArrangement = Arrangement.spacedBy(FotTheme.tokens.space.space1)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(FotTheme.tokens.space.space3)) {
             FotAiMark(if (running) AiMood.WORKS else if (m.state == MissionState.COMPLETE) AiMood.DONE else AiMood.REST)
-            FotBadge(if (m.state == MissionState.RUNNING && !running) "Interrupted" else m.state.label, if (m.state == MissionState.COMPLETE) FotTone.BULL else FotTone.INFO)
+            m.badge(running).let { (text, tone) -> FotBadge(text, tone) }
         }
         FotMeter(m.log.size / MissionStep.entries.size.toFloat())
         if (!m.state.finished) m.nextStep?.let { FotKeyValueRow(if (running) "Now" else "Next", it.label, mono = false) }
@@ -179,6 +186,11 @@ private fun MissionProgress(controller: AutonomousController, id: String, onOpen
     }
 }
 
+/** Where the price comes from, and what is known about the text that leaves the phone. */
+private fun priceNote(model: String): String = AiModelRef.provider(model).let { p ->
+    (if (p.checked) "The price is an estimate from the public price list. " else "The price is the highest one at the price that you entered in Settings. ") + p.privacy
+}
+
 @Composable
 private fun AiOffer(chat: MasterAiChat, offer: MasterAiChat.Offer) {
     val colors = FotTheme.tokens.colors
@@ -187,7 +199,7 @@ private fun AiOffer(chat: MasterAiChat, offer: MasterAiChat.Offer) {
         FotKeyValueRow("Model", offer.price.model, mono = false)
         FotKeyValueRow("Provider", offer.price.provider, mono = false)
         FotKeyValueRow("At most", "USD ${offer.price.atMostUsd.toPlainString()}")
-        FotNotice("Your question and ${offer.evidenceLines} evidence lines go to OpenRouter and this provider. The evidence can hold price levels of the chart. The price is an estimate from the public price list.", tone = colors.warning)
+        FotNotice("Your question and ${offer.evidenceLines} evidence lines go to ${receivers(offer.price.model)}. The evidence can hold price levels of the chart. ${priceNote(offer.price.model)}", tone = colors.warning)
         QuantActionRow {
             FotButton("Send once", onClick = chat::sendOffer, enabled = !chat.busy, size = FotButtonSize.SMALL, testTag = "chat_offer_send")
             FotButton("Do not send", onClick = chat::dropOffer, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "chat_offer_drop")
@@ -206,16 +218,21 @@ private fun TaskOffer(chat: MasterAiChat, offer: MasterAiTasks.Offer) {
         FotKeyValueRow("Model", offer.price.model, mono = false)
         FotKeyValueRow("Provider", offer.price.provider, mono = false)
         FotKeyValueRow("At most", "${offer.price.requests} requests, USD ${offer.price.atMostUsd.toPlainString()} together")
-        FotNotice("The model chooses tools of FOT and reads their results. Your question, the results and facts about the chart go to OpenRouter and this provider, " +
+        FotNotice("The model chooses tools of FOT and reads their results. Your question, the results and facts about the chart go to ${receivers(offer.price.model)}, " +
             (if (chat.settings.taskReadsAccount) "also your simulated account and research notes, as you allowed in Settings. " else "not your simulated account, your notes or knowledge that you imported. ") +
             (if (chat.settings.taskReadsChart) "Your drawings and the names of your markets go there too, as you allowed in Settings. " else "Of your drawings only their number goes there. ") +
-            "It may open another market, bar size or earlier moment on your chart, draw there, and store formulas and steps. You can bring your chart back, undo a drawing and retire what was stored. It cannot ask for orders, change risk limits or run code.", tone = colors.warning)
+            "It may open another market, bar size or earlier moment on your chart, draw there, store formulas and steps, and write down missions and downloads that wait for you. You can bring your chart back, undo a drawing and retire what was stored. It cannot start a mission or a download, ask for orders, change risk limits or run code. ${priceNote(offer.price.model)}", tone = colors.warning)
         if (!offer.price.nativeCalls) FotNotice("This model has no tool calls of its own and writes them as text. It may need more requests.", tone = colors.info)
         QuantActionRow {
             FotButton("Start", onClick = chat.tasks::start, enabled = chat.tasks.working == null, size = FotButtonSize.SMALL, testTag = "chat_task_start")
             FotButton("Do not start", onClick = chat.tasks::dropOffer, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "chat_task_drop")
         }
     }
+}
+
+/** What the provider counted for the requests of a task, or null when it counted nothing. */
+private fun spent(t: AgentTask): String? = t.requests.filter { it.costUsd.isNotEmpty() }.takeIf { it.isNotEmpty() }?.let { r ->
+    "${r.sumOf { it.inputTokens }} tokens read, ${r.sumOf { it.outputTokens }} written, USD ${r.sumOf { it.costUsd.toBigDecimal() }.stripTrailingZeros().toPlainString()}"
 }
 
 /** What a task did until now. The list holds calls that FOT ran, not calls that the model talks about. */
@@ -233,7 +250,8 @@ private fun TaskProgress(tasks: MasterAiTasks, t: AgentTask, onOpenChart: () -> 
         if (!t.state.finished) FotMeter(t.requests.size / t.limits.requests.toFloat())
         FotKeyValueRow("Used", "${t.requests.size} of ${t.limits.requests} requests, ${t.evidence.size} tool calls, USD ${t.reservedUsd.stripTrailingZeros().toPlainString()} reserved")
         if (!t.state.finished) t.plan.forEach { Text(it, style = type.caption, color = colors.textSecondary) }
-        TaskSteps(t, running)
+        spent(t)?.let { FotKeyValueRow("Counted by the provider", it) }
+        TaskSteps(t, running, tasks.progress.takeIf { running })
         if (t.message.isNotEmpty()) FotNotice(t.message, tone = if (t.state == AgentTaskState.ASKS) colors.info else colors.warning, testTag = "chat_task_message")
         if (t.state == AgentTaskState.DONE && !t.reviewed) Text("No independent check accepted this answer.", style = type.caption, color = colors.warning)
         if (t.evidence.any { it.tool in MasterAiTasks.ON_CHART && it.state == EvidenceState.OK }) QuantActionRow {
@@ -255,27 +273,29 @@ private fun TaskProgress(tasks: MasterAiTasks, t: AgentTask, onOpenChart: () -> 
     }
 }
 
-/** Settings of the conversation: AI model, limit of the costs, research budget and speech. */
+/** What a task wrote down for the owner. Nothing of it runs before the owner starts it on its own page. */
+@Composable
+private fun TaskProposals(controller: AutonomousController, t: AgentTask, onSection: (QuantDestination) -> Unit) {
+    val waiting = MasterAiTasks.proposed(t).filter { id -> controller.missions.any { it.id == id && it.waitsForOwner } }
+    val download = MasterAiTasks.suggested(t) && controller.suggestedDownload != null
+    if (waiting.isEmpty() && !download) return
+    QuantActionRow {
+        waiting.forEach { id -> FotButton("Look at the proposed mission", onClick = { controller.showMission(id); onSection(QuantDestination.DISCOVERY) }, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "chat_task_mission_$id") }
+        if (download) FotButton("Look at the proposed download", onClick = { onSection(QuantDestination.RESEARCH_DATA) }, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "chat_task_download")
+    }
+}
+
+/** Settings of the conversation: consent, permissions, research budget and speech. */
 @Composable
 internal fun MasterAiSettingsSection(chat: MasterAiChat) {
     val colors = FotTheme.tokens.colors
-    val context = LocalContext.current.applicationContext
     val s = chat.settings
-    var model by remember { mutableStateOf(s.model) }
-    var limit by remember { mutableStateOf(s.limitUsd) }
-    var reserved by remember { mutableStateOf("…") }
-    LaunchedEffect(context) { reserved = withContext(Dispatchers.IO) { qxBudgetLedger(context).total()?.toPlainString() ?: "cannot be read" } }
     FotPanelSection(title = "Master AI", style = FotPanelStyle.CARD, testTag = "master_ai_settings", subtitle = "Answers from FOT need no model and no network. A model can explain the same evidence in its own words.") {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(FotTheme.tokens.space.space3)) {
-            FotTextField(model, { model = it.take(200) }, "Exact OpenRouter model", placeholder = "vendor/model", testTag = "master_ai_model")
-            FotTextField(limit, { limit = it.take(12) }, "Limit for all AI requests of this phone, in USD", testTag = "master_ai_limit",
-                errorText = if (limit.isBlank() || MasterAiSettings(limitUsd = limit.trim()).limit != null) null else "Write a number such as 2.50.")
-            FotKeyValueRow("Reserved until now", "USD $reserved")
-            FotButton("Save model and limit", onClick = { chat.changeSettings(s.with(model, limit)) }, enabled = model.trim() != s.model || limit.trim() != s.limitUsd, size = FotButtonSize.SMALL, testTag = "master_ai_save")
             if (s.model.isNotBlank() && s.limit != null) QuantActionRow {
                 FotFilterChip("Send without asking each time", s.mayAnswerAtOnce, { chat.changeSettings(s.copy(answerAtOnce = !s.mayAnswerAtOnce)) }, testTag = "master_ai_at_once")
             }
-            FotNotice(if (s.mayAnswerAtOnce) "You agreed: every question goes to ${s.model} with its evidence, until USD ${s.limitUsd} are reserved. A new model or limit ends this consent." else "Every AI answer waits for your consent and shows its price.", tone = if (s.mayAnswerAtOnce) colors.warning else colors.info)
+            FotNotice(if (s.mayAnswerAtOnce) "You agreed: every question goes to ${s.model} with its evidence, until USD ${s.limitUsd} are reserved. A new model, price or limit ends this consent." else "Every AI answer waits for your consent and shows its price.", tone = if (s.mayAnswerAtOnce) colors.warning else colors.info)
             if (s.mayAnswerAtOnce) Numbers("AI proposals of a research that you start in the conversation", listOf(0, 1, 2, 3), s.proposals, "master_ai_proposals") { chat.changeSettings(s.copy(proposals = it)) }
             Numbers("Requests of a task with tools at most", listOf(4, 10, 20), s.taskRequests, "master_ai_task_requests") { chat.changeSettings(s.copy(taskRequests = it)) }
             QuantActionRow { FotFilterChip("A task may read my simulated account and research notes", s.taskReadsAccount, { chat.changeSettings(s.copy(taskReadsAccount = !s.taskReadsAccount)) }, testTag = "master_ai_task_account") }

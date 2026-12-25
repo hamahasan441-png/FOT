@@ -9,6 +9,7 @@ import com.fot.core.p23.agent.AgentSkills
 import com.fot.core.p23.agent.AgentToolCall
 import com.fot.core.p23.agent.AgentToolCatalog
 import com.fot.core.p23.agent.ChartControlTools
+import com.fot.core.p23.agent.ResearchTools
 import com.fot.core.p23.agent.ToolCancellation
 import com.fot.core.p23.agent.ToolCapabilityState
 import com.fot.core.p23.agent.ToolExecutionContext
@@ -137,7 +138,7 @@ class FotAgentTools(
         }.filterKeys { it in names }
         val result = facade.invokeTool(AgentToolCall(tool, skill.id, filled, requestedAtMs = nowMs(), requestedBy = "Master AI"), ToolExecutionContext(skill.permissions - ToolPermission.PAPER_REQUEST, nowMs = nowMs(), cancellation = cancellation, series = series))
         return when (result) {
-            is ToolResult.Success -> ToolRun(true, text(tool, result.output), skill.id, result.auditId, if (tool == OPEN) opened(result.output) else chart?.let(AgentMarket::of))
+            is ToolResult.Success -> ToolRun(true, text(tool, result.output), skill.id, result.auditId, if (tool in OPENS) opened(result.output) else chart?.let(AgentMarket::of))
             is ToolResult.Failure -> ToolRun(false, "${result.code}: ${tidy(result.message)}", skill.id, result.auditId)
         }
     }
@@ -157,13 +158,17 @@ class FotAgentTools(
 
     companion object {
         /** They show the account or the notes of the owner. */
-        val PRIVATE = setOf("InspectPaperPosition", "InspectPortfolio", "InspectLearningHistory")
-        /** The one tool that changes which chart the others read. */
+        val PRIVATE = setOf("InspectPaperPosition", "InspectPortfolio", "InspectLearningHistory", ResearchTools.READ, ResearchTools.COMPARE)
         const val OPEN = "OpenChart"
+        const val UNDO = "UndoChart"
+        /** They change which chart the others read. */
+        val OPENS = setOf(OPEN, UNDO)
         /** The one tool that reads other markets than the one on the chart. */
         const val SCAN = "ScanMarkets"
         /** They change what the owner sees, so the view from before is kept. */
-        val VIEW = setOf(OPEN, "ShowOnChart")
+        val VIEW = OPENS + "ShowOnChart"
+        /** Their results belong to no chart. */
+        val AWAY = setOf(SCAN, ResearchTools.LIST, ResearchTools.READ, ResearchTools.COMPARE, ResearchTools.DOWNLOAD)
         private const val MAX_MARKETS = 12
         /** It needs a computer. */
         val WITHHELD = setOf("RunVectorBTResearch")

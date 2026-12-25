@@ -70,7 +70,21 @@ enum class RequestState { SENT, ANSWERED, UNREADABLE, FAILED, LOST }
 
 /** One request to the AI model. It is stored before it is sent, so a request that the app lost still counts. */
 @Serializable
-data class AgentRequest(val number: Int, val id: String, val purpose: String, val state: RequestState, val reservedUsd: String = "0", val detail: String = "", /** The request brought a result, a plan or an answer. */ val gained: Boolean = false)
+data class AgentRequest(
+    val number: Int,
+    val id: String,
+    val purpose: String,
+    val state: RequestState,
+    val reservedUsd: String = "0",
+    val detail: String = "",
+    /** The request brought a result, a plan or an answer. */
+    val gained: Boolean = false,
+    /** What the provider counted. 0 when it said nothing, and in tasks of earlier versions. */
+    val inputTokens: Int = 0,
+    val outputTokens: Int = 0,
+    /** What the request cost by that count, or empty. */
+    val costUsd: String = "",
+)
 
 @Serializable
 enum class NoteKind { OWNER, CHECK, REFUSED, STORED }

@@ -8,6 +8,7 @@ import com.fot.core.charts.drawing.DrawingAnchor
 import com.fot.core.charts.drawing.DrawingObject
 import com.fot.core.charts.drawing.DrawingStyle
 import com.fot.core.charts.drawing.DrawingTool
+import com.fot.core.common.noted
 import com.fot.core.marketdata.ProviderResult
 import com.fot.core.model.Candle
 import com.fot.core.model.Instrument
@@ -46,7 +47,7 @@ class ScenarioResearch internal constructor(private val controller: AutonomousCo
     private val ledger: ForecastLedger get() = desk.ledger
     /** Its own thread, because it waits for the exchange and paper trading must not wait with it. */
     private val worker by lazy { Executors.newSingleThreadExecutor { task -> Thread(task, "fot-forecasts").apply { isDaemon = true } } }
-    private fun background(work: () -> Unit) = worker.execute { runCatching(work) }
+    private fun background(work: () -> Unit) = worker.execute { runCatching(work).noted("Forecasts in the background") }
 
     fun run(ahead: Int) {
         if (working) return

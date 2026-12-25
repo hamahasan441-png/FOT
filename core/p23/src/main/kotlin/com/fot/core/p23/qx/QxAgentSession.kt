@@ -5,6 +5,7 @@ import com.fot.core.p23.agent.loop.AgentPrompt
 import com.fot.core.p23.agent.loop.AgentReply
 import com.fot.core.p23.agent.loop.AgentWire
 import com.fot.core.p23.agent.loop.ModelCall
+import com.fot.core.p23.omega.ai.AiUsage
 import java.math.BigDecimal
 import java.math.RoundingMode
 import java.util.concurrent.atomic.AtomicBoolean
@@ -69,6 +70,12 @@ internal object QxAgentContract {
         r.route.input.multiply(BigDecimal(bytes + OVERHEAD)).add(r.route.output.multiply(BigDecimal(OUTPUT)))
 
     class TooExpensive : IllegalStateException()
+
+    /** What the request used, or null when the answer does not say it. */
+    fun usage(body: String): AiUsage? = runCatching {
+        val u = Json.parseToJsonElement(body).jsonObject.getValue("usage").jsonObject
+        AiUsage(u["prompt_tokens"]?.jsonPrimitive?.int ?: 0, u.getValue("completion_tokens").jsonPrimitive.int, u.getValue("cost").jsonPrimitive.content.toBigDecimal())
+    }.getOrNull()
 
     /** The calls of the answer. Throws when the answer has another form, and [TooExpensive] when it cost more than [reserved]. */
     fun decode(model: String, r: QxAgentRoute, body: String, reserved: BigDecimal): List<ModelCall> {
@@ -158,7 +165,7 @@ class QxAgentSession internal constructor(
         @Synchronized override fun ask(requestId: String, prompt: AgentPrompt): AgentReply {
             var reserved = BigDecimal.ZERO
             var key: ByteArray? = null
-            fun failed(reason: String, again: Boolean = false) = AgentReply.Failed(reason, reserved, again)
+            fun failed(reason: String, again: Boolean = false, usage: AiUsage? = null) = AgentReply.Failed(reason, reserved, again, usage = usage)
             try {
                 if (cancelled.get()) return failed("Cancelled.")
                 val now = clock()
@@ -180,9 +187,10 @@ class QxAgentSession internal constructor(
                 spent += price
                 val body = http.complete(secret, payload)
                 if (cancelled.get()) return failed("Cancelled.")
-                return try { AgentReply.Calls(QxAgentContract.decode(quote.model, quote.route, body, price), reserved) }
-                catch (_: QxAgentContract.TooExpensive) { failed("The request cost more than its highest price. The task stops.") }
-                catch (e: Exception) { AgentReply.Unreadable((e as? IllegalArgumentException)?.message?.take(200) ?: "The answer does not have the agreed form.", reserved) }
+                val usage = QxAgentContract.usage(body)
+                return try { AgentReply.Calls(QxAgentContract.decode(quote.model, quote.route, body, price), reserved, usage) }
+                catch (_: QxAgentContract.TooExpensive) { failed("The request cost more than its highest price. The task stops.", usage = usage) }
+                catch (e: Exception) { AgentReply.Unreadable((e as? IllegalArgumentException)?.message?.take(200) ?: "The answer does not have the agreed form.", reserved, usage) }
             } catch (e: Exception) {
                 return when {
                     cancelled.get() -> failed("Cancelled.")

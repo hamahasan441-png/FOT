@@ -13,6 +13,7 @@ import com.fot.core.strategy.dsl.Operand
 import com.fot.core.strategy.dsl.RuleExpr
 import com.fot.core.strategy.dsl.RuleOperator
 import com.fot.core.strategy.dsl.RuleText
+import com.fot.core.strategy.dsl.Rules
 import com.fot.core.strategy.model.MarketDataNeed
 import com.fot.core.strategy.model.StopRule
 import com.fot.core.strategy.model.TargetRule
@@ -53,6 +54,12 @@ class RulePartsTest {
             assertEquals("a part that never decides changes nothing", 0.0, same.mean, 0.0)
         }
         assertEquals(parts.values.toList(), RuleParts.measure(request, 1_000, 7_999, 35, 1L))
+    }
+
+    @Test fun anExitThatIsMissingIsNoPart() {
+        val parts = RuleParts.without(request.copy(strategy = rule.copy(exitRules = Rules.NEVER))).map { it.first }
+        assertEquals(listOf("Target", "Exit after 4 bars"), parts.filterNot { it.startsWith("Entry") })
+        assertTrue(RuleParts.without(request.copy(strategy = rule.copy(exitRules = Rules.NEVER, shortEntryRules = start, shortExitRules = useful))).any { it.first == "Exit: volume above 150" })
     }
 
     @Test fun fewWindowsAreNoEvidence() {

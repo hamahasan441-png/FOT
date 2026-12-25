@@ -115,6 +115,13 @@ object StrategyValidator {
                 check(stop.atrPeriod > 0, "ATR stop period must be > 0")
             }
             is StopRule.Percent -> check(stop.percent > 0.0 && stop.percent < 100.0, "Percent stop must be in (0, 100)")
+            is StopRule.Structure -> {
+                check(stop.bars in 1..500, "A stop behind the structure needs 1 to 500 bars")
+                check(stop.padding.isFinite() && stop.padding in 0.0..5.0, "The padding of the stop must be 0 to 5 ATR")
+                check(stop.scale.isFinite() && stop.scale in 0.1..5.0, "The distance of the stop must be scaled by 0.1 to 5")
+                check(stop.nearest.isFinite() && stop.nearest > 0.0 && stop.nearest <= 5.0, "The nearest stop must be above 0 and at most 5 ATR")
+                check(stop.atrPeriod > 0, "ATR stop period must be > 0")
+            }
         }
         when (val target = strategy.targetRule) {
             is TargetRule.RiskReward -> {

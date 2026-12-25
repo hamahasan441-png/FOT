@@ -1,6 +1,8 @@
 package com.fot.core.p23.qx.chat
 
 import com.fot.core.autonomous.live.FoundPlace
+import com.fot.core.p23.omega.ai.AiModelPrice
+import com.fot.core.p23.omega.ai.AiModelRef
 import com.fot.core.p23.storage.P23JsonStore
 import com.fot.core.p23.storage.StoreLoadResult
 import java.io.File
@@ -43,7 +45,7 @@ data class ChatMessage(
 /** What the owner chose for the conversation and for research that the conversation starts. */
 @Serializable
 data class MasterAiSettings(
-    /** Exact OpenRouter model, or empty. */
+    /** The exact model as [AiModelRef.text], or empty. */
     val model: String = "",
     /** Highest total of all AI reservations of this phone, in USD. */
     val limitUsd: String = "",
@@ -62,13 +64,22 @@ data class MasterAiSettings(
     val taskReadsAccount: Boolean = false,
     /** The model may read the drawings of the owner and the names of the owner's markets and datasets during a task. */
     val taskReadsChart: Boolean = false,
+    /** Prices of models whose provider does not tell them, as the owner entered them. */
+    val prices: List<AiModelPrice> = emptyList(),
 ) {
     val limit: BigDecimal? get() = limitUsd.takeIf { Regex("[0-9]{1,6}([.][0-9]{1,8})?").matches(it) }?.toBigDecimal()?.takeIf { it.signum() > 0 }
     /** The consent holds for this model and this limit only. */
     val mayAnswerAtOnce: Boolean get() = answerAtOnce && model.isNotBlank() && limit != null
 
-    fun with(model: String = this.model, limitUsd: String = this.limitUsd): MasterAiSettings =
-        copy(model = model.trim(), limitUsd = limitUsd.trim(), answerAtOnce = answerAtOnce && model.trim() == this.model && limitUsd.trim() == this.limitUsd)
+    fun price(ref: AiModelRef): AiModelPrice? = prices.firstOrNull { it.model == ref.text }
+
+    /** Another model, limit or price ends the consent. */
+    fun with(model: String = this.model, limitUsd: String = this.limitUsd, price: AiModelPrice? = null): MasterAiSettings {
+        val all = if (price == null) prices else (listOf(price) + prices.filter { it.model != price.model }).take(MAX_PRICES)
+        return copy(model = model.trim(), limitUsd = limitUsd.trim(), prices = all, answerAtOnce = answerAtOnce && model.trim() == this.model && limitUsd.trim() == this.limitUsd && all == prices)
+    }
+
+    companion object { private const val MAX_PRICES = 20 }
 }
 
 @Serializable

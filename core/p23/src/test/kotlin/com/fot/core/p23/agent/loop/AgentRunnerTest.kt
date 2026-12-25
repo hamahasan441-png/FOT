@@ -12,6 +12,11 @@ import com.fot.core.p23.agent.loop.AgentFixtures.Companion.ACCEPT
 import com.fot.core.p23.agent.loop.AgentFixtures.Companion.call
 import com.fot.core.p23.agent.loop.AgentFixtures.Companion.finish
 import com.fot.core.p23.agent.loop.AgentFixtures.Script
+import com.fot.core.p23.omega.ai.AiPrompt
+import com.fot.core.p23.omega.ai.AiProvider
+import com.fot.core.p23.omega.ai.AiSession
+import com.fot.core.p23.omega.ai.AiUsage
+import com.fot.core.p23.omega.ai.AiWire
 import com.fot.core.p23.qx.QxAgentContract
 import com.fot.core.p23.qx.QxAgentRoute
 import com.fot.core.p23.qx.QxRoute
@@ -162,7 +167,7 @@ class AgentRunnerTest {
     @Test fun theAccountStaysOnThePhoneUntilTheOwnerAllowsIt() {
         val offered = f.tools().specs().map { it.name }
         assertTrue(FotAgentTools.PRIVATE.none { it in offered })
-        assertTrue(f.tools(privateAllowed = true).specs().map { it.name }.containsAll(FotAgentTools.PRIVATE - "InspectPortfolio"))
+        assertTrue(f.tools(privateAllowed = true).specs().map { it.name }.containsAll(FotAgentTools.PRIVATE - "InspectPortfolio" - setOf("ReadMission", "CompareMissions")))
         assertFalse(f.tools().run("InspectPaperPosition", emptyMap(), ToolCancellation()).ok)
         // The model picks neither market nor costs.
         for (spec in f.tools().specs()) assertTrue(spec.name, spec.fields.none { it.name in AgentToolCatalog.FILLED })
@@ -276,6 +281,31 @@ class AgentRunnerTest {
         assertEquals(BigDecimal("0.03"), out.reservedUsd)
     }
 
+    @Test fun theTimeThatAProviderAsksForIsRespected() {
+        fun answers(waitMs: Long) = object : AgentModel {
+            var asked = 0
+            override fun ask(requestId: String, prompt: AgentPrompt): AgentReply { asked++; return AgentReply.Failed("Busy.", BigDecimal("0.01"), again = true, waitMs = waitMs, usage = AiUsage(7, 1, BigDecimal("0.002"))) }
+            override fun cancel() = Unit
+        }
+        val from = f.now
+        val short = answers(20_000)
+        val out = f.runner(short).run(f.task())
+        assertEquals(3, short.asked)
+        assertEquals("twice the asked time", 40_000L, f.now - from)
+        assertEquals("what a failed request used is kept", listOf(7, 7, 7), out.requests.map { it.inputTokens })
+        assertEquals("0.002", out.requests.first().costUsd)
+        val long = answers(600_000)
+        assertEquals(AgentTaskState.PAUSED, f.runner(long).run(f.task()).state)
+        assertEquals("the owner decides about a long wait", 1, long.asked)
+        // A cancellation ends the wait at once.
+        val busy = answers(50_000)
+        val before = f.now
+        lateinit var runner: AgentRunner
+        runner = AgentRunner(busy, f.tools(), f.store::save, { f.now }, sleep = { f.now += it; if (f.now - before > 3_000) runner.cancel() })
+        assertEquals(AgentTaskState.CANCELLED, runner.run(f.task()).state)
+        assertTrue(f.now - before < 5_000)
+    }
+
     @Test fun theStateOfAnyTaskFitsInOneRequest() {
         val r = Random(4)
         val letters = "abc 123.45\"\\\n ئەوە بازاڕە 📈"
@@ -293,6 +323,10 @@ class AgentRunnerTest {
             for (native in listOf(true, false)) {
                 val size = QxAgentContract.encode("vendor/model", QxAgentRoute(QxRoute("vendor/model", "vendor", "Vendor", BigDecimal.ONE, BigDecimal.ONE), native, native), prompt).toByteArray().size
                 assertTrue("$size", size <= QxAgentContract.MAX_PAYLOAD)
+            }
+            for (p in AiProvider.entries.filterNot { it.checked }) {
+                val size = AiWire.of(p).encode("m".repeat(100), AiPrompt(prompt.system, prompt.user, prompt.tools)).toString().toByteArray().size
+                assertTrue("$p $size", size <= AiSession.MAX_PAYLOAD)
             }
             val cites = task.evidence.map { it.id }.shuffled(r).take(6)
             val review = AgentPrompts.review(task, f.tools().world(), words(AgentPrompts.MAX_ANSWER), cites, words(500))

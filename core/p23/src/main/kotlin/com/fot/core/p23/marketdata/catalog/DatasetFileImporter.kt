@@ -6,6 +6,9 @@ import com.fot.core.p23.marketdata.MarketSessions
 import com.fot.core.p23.marketdata.fetch.BoundedZipExtractor
 import com.fot.core.p23.marketdata.fetch.ZipExtractionOutcome
 import com.fot.core.p23.marketdata.fetch.ZipLimits
+import com.fot.core.p23.marketdata.quotes.QuoteArchive
+import com.fot.core.p23.marketdata.quotes.QuoteManifest
+import com.fot.core.p23.marketdata.quotes.QuoteSave
 import java.io.File
 import java.io.FilterInputStream
 import java.io.IOException
@@ -17,16 +20,23 @@ import java.security.MessageDigest
 /**
  * Imports a file that the owner picked. Its first bytes say what it is: a CSV, or a ZIP with CSV
  * files or with Dukascopy BI5 files. [workDir] belongs to this class and is empty between imports.
+ * The bid and ask of tick files also go to [quotes], and [savedQuotes] says how that ended.
  */
 class DatasetFileImporter(
     private val catalog: DatasetCatalog,
     private val workDir: File,
     private val nowMs: () -> Long = { System.currentTimeMillis() },
+    private val quotes: QuoteArchive? = null,
 ) {
+    /** What the last import did with bid and ask; null when the file held none. */
+    @Volatile var savedQuotes: QuoteSave? = null
+        private set
+
     @Synchronized
     fun import(input: InputStream, request: CsvImportRequest, sizeHintBytes: Long? = null): ImportResult {
         val stream = PushbackInputStream(input, HEAD)
         val head = ByteArray(HEAD)
+        savedQuotes = null
         var n = 0
         while (n < HEAD) { val r = stream.read(head, n, HEAD - n); if (r < 0) break; n += r }
         stream.unread(head, 0, n)
@@ -95,7 +105,16 @@ class DatasetFileImporter(
         }
         val closed = request.sessionCalendar ?: MarketSessions.FX_WEEKEND.takeIf { request.assetClass == AssetClass.FX || request.assetClass == AssetClass.METAL }
         val bars = File(workDir, JOINED)
-        return when (val got = bars.bufferedWriter().use { Bi5Bars.write(files, request.instrument, timeframe, closed, it) }) {
+        var writer: QuoteArchive.Writer? = null
+        val open = quotes?.let { archive ->
+            { scale: Int -> archive.open(QuoteManifest(request.instrument.uppercase(), request.source, request.venue, scale, request.licence.name, request.isSynthetic, setOfNotNull(request.sourceChecksumSha256))).also { writer = it } }
+        }
+        val got = try {
+            bars.bufferedWriter().use { Bi5Bars.write(files, request.instrument, timeframe, closed, it, open) }.also { if (it is Bi5Bars.Outcome.Written) savedQuotes = writer?.finish() }
+        } finally {
+            writer?.close()
+        }
+        return when (got) {
             is Bi5Bars.Outcome.Refused -> ImportResult.Rejected(got.code, got.message)
             is Bi5Bars.Outcome.Written -> CsvDatasetImporter(catalog, nowMs).importFile(bars, request.copy(
                 volumeSemantics = if (request.isSynthetic) request.volumeSemantics else got.volume,

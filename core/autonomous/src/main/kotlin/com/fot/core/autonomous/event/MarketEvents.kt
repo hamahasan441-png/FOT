@@ -124,15 +124,18 @@ class OrderBook {
         asks[e.ask] = e.askLots
         last = e.sequence
         state = BookState.IN_SYNC
-        settle()
+        // A dealer can quote one price for both sides.
+        if (e.bid > e.ask) damaged()
     }
 
-    /** A bid above the ask cannot rest, so such a book is damaged. */
+    /** Orders at one price or beyond it would have traded with each other, so such a book is damaged. */
     private fun settle() {
         val b = bids.keys.firstOrNull()
         val a = asks.keys.firstOrNull()
-        if (b != null && a != null && b >= a) { state = BookState.HOLE; holes++ }
+        if (b != null && a != null && b >= a) damaged()
     }
+
+    private fun damaged() { state = BookState.HOLE; holes++ }
 }
 
 /** [ticks] moved by [pct] percent against [side], rounded against it. */

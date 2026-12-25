@@ -118,7 +118,7 @@ class QxDiscoveryLoop(
             val validPlan = attempt.planId?.matches(Regex("[a-f0-9]{64}")) == true
             attempt.index == i + 1 &&
                 (i == batch.attempts.lastIndex || attempt.state in QxDiscoveryBatch.TERMINAL) &&
-                attempt.outcomeLabels.size <= 12 && attempt.outcomeLabels.all {
+                attempt.outcomeLabels.size <= 13 && attempt.outcomeLabels.all {
                     it.substringBefore('=') in allowedChecks && it.substringAfter('=') in setOf("PASS", "FAIL", "INCONCLUSIVE")
                 } && when (attempt.state) {
                     QxAttemptState.REQUESTING, QxAttemptState.INTERRUPTED -> draft == null && attempt.planId == null
@@ -132,7 +132,7 @@ class QxDiscoveryLoop(
 
     private val allowedChecks = setOf("LOOK_AHEAD", "PBO", "DEFLATED_SHARPE", "PURGE_EMBARGO",
         "WALK_FORWARD", "WFO_CONSISTENCY", "BLOCK_BOOTSTRAP", "PARAMETER_STABILITY", "COST_STRESS",
-        "CANDIDATE_BASELINE_COMPARISON", "RANDOM_ENTRY")
+        "CANDIDATE_BASELINE_COMPARISON", "RANDOM_ENTRY", "LATENCY_STRESS", "MISSING_DATA")
 
     private data class Prior(val batchId: String, val attempt: QxBatchAttempt)
 
@@ -277,7 +277,7 @@ class QxDiscoveryLoop(
                 // Only outcome labels, not arbitrary source text or raw candle data, enter the next prompt.
                 val labels = dossier.verdicts.filter { it.name in allowedChecks && it.outcome in setOf("PASS", "FAIL", "INCONCLUSIVE") }
                     .sortedBy { when (it.outcome) { "FAIL" -> 0; "INCONCLUSIVE" -> 1; else -> 2 } }
-                    .map { it.name + "=" + it.outcome }.distinct().take(12)
+                    .map { it.name + "=" + it.outcome }.distinct().take(13)
                 update(attempt.copy(state = state, dossierId = dossier.runId, outcomeLabels = labels,
                     reason = dossier.status.name))
                 if (state == QxAttemptState.PAUSED) return result("Protocol incomplete; frozen plan can be verified and resumed.")

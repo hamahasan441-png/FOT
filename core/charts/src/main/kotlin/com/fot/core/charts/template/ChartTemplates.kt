@@ -9,6 +9,8 @@ import com.fot.core.charts.engine.IndicatorDisplayConfig
 import com.fot.core.charts.engine.PriceScale
 import com.fot.core.indicators.IndicatorRegistry
 import com.fot.core.model.Timeframe
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -91,6 +93,15 @@ object ChartLayers {
         id !in setOf(VOLUME, SESSIONS, SMC_EVIDENCE, STRATEGY_SIGNALS, RISK_OVERLAYS, ORDERS_POSITIONS, MARKET_EVENTS, HTF_OVERLAY) &&
             !id.startsWith("ai_")
     }
+}
+
+/** How much of the reading of the engines the chart shows. It is one chart with one state; a mode only chooses what is drawn over the bars. */
+@Serializable
+enum class ReadingMode(val label: String, val about: String) {
+    OFF("Off", "Only the bars."),
+    SMART("Smart", "One answer with its entry, stop and target."),
+    PRO("Pro", "Where volume was traded, big trades, delta, absorption, sweeps and levels."),
+    X("X", "Several timeframes, regime, uncertainty, evidence and scenarios."),
 }
 
 @Serializable
@@ -892,6 +903,7 @@ private fun replaceTemplateFile(temp: File, file: File) {
 private fun ChartTemplateDefaults.cleanPriceActionForFallback(): ChartTemplate =
     builtIns(0L).first { it.id == ChartTemplateRepository.DEFAULT_TEMPLATE_ID }
 
+@OptIn(ExperimentalSerializationApi::class)
 @Serializable
 data class TerminalSession(
     val schemaVersion: Int = 1,
@@ -900,6 +912,10 @@ data class TerminalSession(
     val workspace: WorkspaceLayoutSettings? = null,
     val visual: ChartVisualSettings? = null,
     val savedAtEpochMs: Long = 0L,
+    /** Null in a session that was saved before there were modes. */
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val reading: ReadingMode? = null,
+    /** IDs of the markets that the engines compare with the one on the chart. */
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val compared: List<String> = emptyList(),
 )
 
 /**

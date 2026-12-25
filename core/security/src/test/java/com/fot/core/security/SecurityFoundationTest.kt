@@ -460,4 +460,14 @@ class SecurityFoundationTest {
         assertEquals("AndroidKeyStore", AndroidKeystoreInstallKeyProvider.ANDROID_KEYSTORE)
         assertEquals("EC_P256", AndroidKeystoreInstallKeyProvider.ALGORITHM_LABEL)
     }
+
+    @Test
+    fun every_provider_has_a_key_and_a_file_of_its_own() {
+        val slots = CredentialSlot.entries
+        assertEquals(slots.size, slots.map { it.alias }.distinct().size)
+        assertEquals(slots.size, slots.map { it.file }.distinct().size)
+        assertEquals(slots.size, slots.map { it.aad }.distinct().size)
+        // A key that the owner saved before this version stays readable.
+        assertEquals(listOf("fot.qx.openrouter.v1", "qx-openrouter.sealed", "FOT/QX02/OpenRouter/v1"), CredentialSlot.OPENROUTER.let { listOf(it.alias, it.file, it.aad) })
+    }
 }

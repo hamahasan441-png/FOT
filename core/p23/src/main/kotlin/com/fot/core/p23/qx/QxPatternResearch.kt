@@ -34,8 +34,12 @@ import java.util.Locale
 class QxPatternResearch(
     private val catalog: FileDatasetCatalog,
     private val trials: TrialRegistry?,
+    /** The first time that the study may read, or null for the oldest bar. */
+    private val fromMs: Long?,
     private val developmentLimit: (String) -> Long?,
 ) {
+    constructor(catalog: FileDatasetCatalog, trials: TrialRegistry?, developmentLimit: (String) -> Long?) : this(catalog, trials, null, developmentLimit)
+
     sealed interface Result {
         data class Unavailable(val reason: String) : Result
         /** [trials] are those of the chosen dataset; null when nothing is stored, as in a session without persistence. */
@@ -53,7 +57,7 @@ class QxPatternResearch(
         val limit = manifests.minOf { developmentLimit(it.datasetId) ?: return Result.Unavailable("Cannot verify frozen research history.") }
         val markets = manifests.mapNotNull { m ->
             if (stop()) throw InterruptedException("Stopped.")
-            when (val b = StudyBars.load(catalog, m.datasetId, if (all) MAX_BARS / 2 else MAX_BARS) { limit }) {
+            when (val b = StudyBars.load(catalog, m.datasetId, if (all) MAX_BARS / 2 else MAX_BARS, fromMs) { limit }) {
                 is StudyBars.Unavailable -> if (m === chosen) return Result.Unavailable(b.reason) else null
                 is StudyBars.Ready -> if (m === chosen && b.series.candles.size < KnownPatternStudy.MIN_BARS) return Result.Unavailable(tooShort(b.series.candles.size)) else PatternMarket(b.series, ChartDatasets.assumedCosts(m))
             }

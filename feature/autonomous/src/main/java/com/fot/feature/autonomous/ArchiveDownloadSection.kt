@@ -5,9 +5,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
@@ -38,11 +40,18 @@ internal fun ArchiveDownloadSection(controller: AutonomousController) {
     val links = LocalUriHandler.current
     var market by remember { mutableStateOf(BinanceMarket.SPOT) }
     var timeframe by remember { mutableStateOf(Timeframe.H1) }
-    var symbol by remember { mutableStateOf("BTCUSDT") }
-    var from by remember { mutableStateOf("") }
-    var to by remember { mutableStateOf("") }
+    var symbol by rememberSaveable { mutableStateOf("BTCUSDT") }
+    var from by rememberSaveable { mutableStateOf("") }
+    var to by rememberSaveable { mutableStateOf("") }
     var positions by remember { mutableStateOf(false) }
     var accepted by remember { mutableStateOf(false) }
+    val suggested = controller.suggestedDownload
+    LaunchedEffect(suggested) {
+        val s = suggested ?: return@LaunchedEffect
+        market = s.market; timeframe = s.timeframe; symbol = s.symbol; from = s.fromMonth; to = s.toMonth; positions = s.positions
+        // The terms are for the owner to accept, each time that somebody else filled the form.
+        accepted = false
+    }
     val progress = controller.archiveProgress
     val unfinished = controller.unfinishedArchive
 
@@ -68,6 +77,7 @@ internal fun ArchiveDownloadSection(controller: AutonomousController) {
                     QuantActionButton("Delete kept files", "archive_discard", { it() }) { controller.discardArchiveDownload() }
                 }
             }
+            if (suggested != null) FotNoticeStrip(text = "Master AI filled this form. Look at it, read the terms and start the download, or change it. Nothing was loaded.", tone = FotTone.INFO, modifier = Modifier.testTag("archive_suggested"))
             QuantActionRow {
                 BinanceMarket.entries.forEach { m -> FotFilterChip(text = m.label, selected = market == m, onClick = { market = m }, testTag = "archive_market_${m.name}") }
             }

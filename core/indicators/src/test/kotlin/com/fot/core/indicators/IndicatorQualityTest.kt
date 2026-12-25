@@ -23,7 +23,7 @@ class IndicatorQualityTest {
         "fixed_range_volume_profile", "session_volume_profile",
         "zscore", "rolling_stddev", "rolling_correlation", "rolling_beta",
         "regression_channel", "linreg_slope", "percentile_rank", "atr_normalized_movement",
-        "volatility_adjusted_momentum", "return_distribution", "drawdown", "regime_statistics",
+        "volatility_adjusted_momentum", "return_distribution", "drawdown", "regime_statistics", "session_clock", "structure_shift", "order_block",
     )
 
     private fun synth(n: Int = 300, seed: Long = 42L, startMs: Long = 1_797_240_000_000L): List<Candle> {
@@ -113,6 +113,37 @@ class IndicatorQualityTest {
             }
         }
         assertEquals(IndicatorRegistry.special, same)
+    }
+
+    /** A rise that ends, a fall below the last low, a rise above the last high and a return to where it began. */
+    @Test
+    fun aTurnOfTheStructureAndTheReturnToItsBeginning() {
+        val closes = listOf(100, 102, 104, 106, 108, 106, 104, 102, 104, 106, 109, 112, 114, 110, 106, 100, 96, 92, 90, 94, 98, 102, 98, 95, 100, 104, 110, 116, 112, 106, 101, 99, 98, 103, 108).map { it.toDouble() }
+        val bars = closes.mapIndexed { i, c -> val o = if (i == 0) 99.0 else closes[i - 1]; Candle(i * 60_000L, o, maxOf(o, c) + 0.5, minOf(o, c) - 0.5, c, 1.0) }
+        val seen = ArrayList<StructureBreaks.Bar>()
+        StructureBreaks.walk(bars, side = 2) { seen += it }
+        val breaks = seen.filter { it.broke != 0 }.map { Triple(it.index, it.broke, it.turn) }
+        assertEquals(listOf(Triple(10, 1, false), Triple(15, -1, true), Triple(25, 1, true)), breaks)
+        // The last falling bar before the break of bar 25 is bar 23, from 98.5 to 94.5. Bar 31 is the first to come back to it and closes above it.
+        val visit = seen.single { it.risingVisit != null }
+        assertEquals(31, visit.index)
+        assertEquals(listOf(23.0, 94.5, 98.5, 25.0), visit.risingVisit!!.let { listOf(it.index.toDouble(), it.low, it.high, it.knownAt.toDouble()) })
+        fun on(r: IndicatorResult, line: String) = r.output(line)!!.withIndex().filter { it.value == 1.0 }.map { it.index }
+        val shift = IndicatorRegistry.compute("structure_shift", IndicatorInput(bars, mapOf("side" to 2.0)))!!
+        assertEquals(listOf(10), on(shift, "continued_up"))
+        assertEquals(listOf(25), on(shift, "turned_up"))
+        assertEquals(listOf(15), on(shift, "turned_down"))
+        val block = IndicatorRegistry.compute("order_block", IndicatorInput(bars, mapOf("side" to 2.0)))!!
+        assertEquals(listOf(31), on(block, "rising"))
+    }
+
+    @Test
+    fun theClockTellsTheHourAndTheWeekdayInUtc() {
+        fun bar(ms: Long) = Candle(ms, 1.0, 1.0, 1.0, 1.0, 1.0)
+        // Thursday 1 January 1970 00:00, Sunday 4 January 1970 23:59 and Friday 25 December 2026 13:30.
+        val r = IndicatorRegistry.compute("session_clock", IndicatorInput(listOf(bar(0L), bar(3 * 86_400_000L + 86_340_000L), bar(1_798_205_400_000L))))!!
+        assertEquals(listOf(0.0, 23.0, 13.0), r.output("hour"))
+        assertEquals(listOf(4.0, 7.0, 5.0), r.output("weekday"))
     }
 
     @Test

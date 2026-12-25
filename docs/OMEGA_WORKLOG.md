@@ -1,0 +1,320 @@
+# OMEGA: work log
+
+Newest entry last. Each entry says what was run, how it ended and what comes next, so that a new session can go on from here.
+Numbers are copied from the output of the commands. What was not run is named.
+
+**Next step:** see the end of the last entry.
+
+## 2026-12-25, session 1
+
+### Baseline of the unchanged code, commit `460320a5`
+
+Machine: a container with 4 cores and 15 GB, JDK 21, Android SDK 36. No phone and no emulator.
+
+| Command | Exit code | Result |
+|---|---|---|
+| `./gradlew testDebugUnitTest` and the `test` task of the 13 JVM modules, as in CI | 0 | 1,950 tests, 0 failed, 9 skipped, 19 min 51 s |
+| `python3 tools/phase2/scan_phase2.py`, `phase21`, `phase22`, `phase23`, `phase24` and their `verify_artifacts.py` | 0 | No finding |
+| `python3 fot-p1/tools/validate_p1.py` | 0 | |
+| `tools/v5`: unit tests, `scan_tokens.py`, `contrast_check.py`, `scan_shell.py` | 0 | |
+| Python tests of `dukascopy_ingestor`, `vectorbt_worker`, `jforex_bridge` | 0 | |
+| `go test ./...` in `services/bitfinex_adapter` | 0 | |
+| `./gradlew lintDebug :app:assembleDebug :app:assembleRelease :app:assembleBenchmark :benchmark:assembleBenchmark :spike:chartbench:assembleDebug` | 0 | Lint: 0 errors, 42 warnings. App APK: debug 37,697,508 bytes, release 27,057,853 bytes (unsigned), 20 min 46 s |
+
+`python3 tools/omega/test_summary.py` adds up the results of all modules.
+
+Not run: the benchmarks on a managed emulator (this container has none; CI runs them and calls them "not acceptance").
+
+### Found on the way
+
+- OA-07, look ahead in `SmcDetector.detectStructure`: fixed.
+- The first version of the new volatility change detector gave a false change in 79 % of made markets with one volatility
+  (900 bars, 120 markets). With another measure and limit it is 2 %, and a doubled volatility is found after 24 bars (median).
+- The first `TradeTape` with the stream computed all finished bars again on every step. They are kept now.
+- The largest check of the World Model on made prices without memory: 64 markets, 1,377 signals, mean +0.034 times the risk
+  before costs, t 0.79. So the rules earn nothing where nothing can be earned. The test in the repository uses 12 markets.
+- DEF-048: with the usual Compose test rule an effect goes on, and draws, on a worker thread after `withContext(Dispatchers.IO)`.
+  A test showed it (expected the main thread, was `DefaultDispatcher-worker-1`). `MainThreadRule` resumes it on the main thread.
+- A stop behind the structure was not the same in the two simulators, because it depended on the price of the fill. It is now
+  fixed at the close of the signal bar. The amounts can still differ when the next bar opens away from that close.
+- The strategy search on made prices: a weak effect that was built in is found, and its best rule has t 5.4 on the part that
+  was searched and 4.6 on the later part. On pure chance the 42 finalists earn +0.194 R on the first part and -0.044 R later.
+- `/x`, an empty folder outside the project, was made in the container by a command with an empty variable. It holds nothing.
+
+### First regression of the changed code
+
+| Command | Exit code | Result |
+|---|---|---|
+| `./gradlew --continue testDebugUnitTest`, the `test` tasks of the JVM modules, `:benchmark:compileBenchmarkKotlin` | 1 | 1,889 tests ran, 2 failed, 14 min 24 s. Modules without a change were up to date and are not in this number |
+| `:core:strategy:test :core:autonomous:test`, 5 groups of `:core:p23:test`, `:app:compileDebugUnitTestKotlin`, after the repair | 0 | 0 failed |
+
+Both failures were in `CatalogsTest`. One was the number of entries, which grew by a family of strategies, two algorithms and an
+indicator that are new. The other was a defect: a strategy without a rule of its own for the exit was shown as "Exit: close below 0".
+
+Not run on the changed code yet: lint, the APK builds, the scans of `tools/`, the benchmarks. CI runs them after the push.
+
+### Next step
+
+Phase G: put the search, the frozen baseline, the critique and the exact dates into `MissionRunner`, then the form and the Lab.
+
+### Slice: missions with exact dates, search, baseline, form, Lab and export
+
+What a person sees: Research has a form with market, first and last day, an optional idea and limits for time, tries, storage and AI
+cost. "Start Backtest" opens the OMEGA Lab on the whole screen. It shows the chart, the queue, the claims with their false-when rule, the
+strategies and their line of descent, the windows, the comparison with the frozen baseline, the rejected rules, the evidence and the use
+of resources. A mission can be paused, continued, cancelled after a question, and saved as a ZIP that says whether a rerun gave the same.
+
+| Command | Exit code | Result |
+|---|---|---|
+| `:core:model:test`, `LiveResearchTest`, `MissionExportTest`, `MissionRunnerTest`, `OmegaMissionTest`, `QxResearchBridgeTest`, `:feature:autonomous:testDebugUnitTest`, 62 tests of `:app` | 1 | 226 tests, 3 failed. Two did not know that the Lab has no bars, one clicked before the data was imported |
+| The three repaired tests with the rest of their suites, and lint of the two feature modules | 1 | 1 failed: the Lab showed the demo market until the first event of the mission. That was a fault of the app and is repaired |
+| `OmegaLabUiTest`, `MissionUiTest`, `LiveResearchUiTest`, `:feature:autonomous:lintDebug` | 0 | 0 failed, lint 0 errors |
+| All scans in `tools/` and their 26 tests | 0 | |
+
+CI on `50a065e4`: tests, scans and APK builds passed, lint failed with 4 `NewApi` errors in `:feature:autonomous`. `java.time` needs
+library desugaring below Android 8, which only `:app` had. The module has it now.
+
+DEF-049: a rule whose target was 1.5 to 1.87 times its risk could never be tested. Fixed.
+
+Search on made prices: a weak effect that was built in is found. On pure chance 42 finalists earned +0.194 R on the searched part and
+-0.044 R on the later part, so the later part is the one that counts.
+
+Not run for this slice: the whole regression, the release build and the benchmarks. CI runs the first two after the push.
+
+### Slice: Smart, Pro and X on the one chart
+
+What a person sees: a small line above the chart says BUY, SELL, WAIT or NO TRADE, with the reason. A tap opens the whole reading: the
+levels, what makes it wrong, the evidence for and against, what is not known, the saved signals and how they ended, and one line for each
+of the 24 engines. Smart shows entry, stop and target. Pro adds levels and order flow. X adds the scenarios after the last bar. All three
+show the same reading. A guess from the running bar carries a question mark and is never saved. A saved signal never changes.
+
+The work runs on one background thread. On this computer, not on a phone, a first reading of 5,000 bars took 579 ms and the next bar 526 ms.
+
+The series on the active chart is now asked for every 5 seconds and gets 2,000 bars, because the tested chances need 1,400.
+
+| Command | Exit code | Result |
+|---|---|---|
+| `ChartReaderTest` and all tests of the live feed | 0 | 71 tests, 0 failed |
+| 14 test classes of `:app` that touch the chart | 1 | 89 tests, 1 failed: it expected 499 bars, and the feed loads more now. The test was changed |
+| Live data, readings, Lab, missions, lint of both feature modules, `:app:assembleDebug` | 0 | 109 tests, 0 failed, lint 0 errors |
+| Live data, readings, replay, order flow, paper desk, `:core:autonomous:test`, `:core:charts:test` | 0 | 398 tests, 0 failed |
+| All scans in `tools/` and their 26 tests | 0 | |
+
+DEF-050: `java.nio.file` does not exist on Android 7. The library for older versions now brings it. The debug APK was read to check it.
+
+Not run for this slice: the whole regression, the release build and the benchmarks. A notification of the phone for a new signal is not
+built yet.
+
+### Slice: smooth chart, frame times, profiles, notifications, storage and deletion
+
+What a person sees:
+
+- The chart follows the finger by parts of a bar and glides on after a flick. With "remove animations" on the phone it does not glide.
+- Settings has a page with frame times: how many frames were shown, the middle, the slow ones (p95, p99) and the late ones, with a copy
+  as text. The numbers are counted on the phone and go nowhere.
+- Three profiles for research: Eco, Balanced and OMEGA. They change how much of the phone a mission may use, never a rule of validation.
+- Notifications, off until the owner switches them on: a new confirmed signal of a chosen market, and the end of a mission. Android
+  decides when an app that is not open gets time, so a signal can be told later than it was made. The text says when it was made.
+- Storage: how much each part of the saved data needs, delete the lists of finished searches, or erase everything after writing DELETE.
+
+What moving the chart costs, measured on this computer with drawing in software (before is `ae8fe3c1`):
+
+| Step of the finger | Move, p50 before | Move, p50 after | Move, p95 before | Move, p95 after |
+|---|---|---|---|---|
+| 3 px | 0.67 to 0.90 ms | 1.02 to 1.25 ms | 2.08 to 2.88 ms | 2.35 to 2.66 ms |
+| 30 px | 1.36 to 2.08 ms | 1.54 to 2.02 ms | - | - |
+
+Drawing took 3.2 to 4.6 ms in both. So the chart is **not faster**. It is smoother, because it moves at every step, at about the same
+cost. No phone was measured, so nothing is said about 60, 90 or 120 frames per second.
+
+| Command | Exit code | Result |
+|---|---|---|
+| Unit tests of all modules with `lintDebug`, first time | 1 | 1,830 tests, 1 failed. Lint: 1 error in `DiagnosticsSection`, repaired |
+| The same again | 1 | 1,830 tests, the same one failed: `TradeFlowUiTest` waited 60 s. Lint passed |
+| `TradeFlowUiTest` after other classes in one process | - | With the new `MainActivityTest` before it 4 of 7 runs hung, without it 0 of 5, after the repair 0 of 8 (DEF-051) |
+| `:app:testDebugUnitTest lintDebug --continue` on the final code | 0 | 362 tests of the app, 0 failed. Lint: 0 errors |
+| `testDebugUnitTest` and the `test` tasks of the JVM modules on the final code | 0 | No result out of date, 0 failed |
+| All scans in `tools/`, 26 tests of `tools/v5`, 6 of `tools/omega` | 0 | |
+
+A run of the task `test` of all modules also started the tests of the benchmark build, and those of the screen failed at their start: the
+empty screen for Compose tests is only in the debug build. CI does not run them. It is no fault of the app.
+
+Found on the way: the watcher for signals believed that no bar had ended, because it used an old difference between the clocks of the phone
+and the exchange. It asks for the time at each look now. The filter engine called a market with bars on weekends "closed". Both are repaired.
+
+Not run for this slice: the release build, the benchmarks, the Python and Go tests of the services. A notification was not seen on a phone.
+
+### Slice: the check before every order, the stop button, paper orders and the locked demo adapter
+
+What a person sees:
+
+- The page Paper trading begins with "Your paper orders": the account, what it lost today, this week and from its highest value, a stop
+  button, a form, waiting orders, open positions, finished trades and a record. `docs/OMEGA_ORDERS.md` holds the rules.
+- "Largest allowed size" counts the size from the limits. "Check" shows every check. Only an order that passed can be sent, for 30 seconds.
+- Settings, Paper trading and risk: the limits, a new paper account, and where orders can go. Demo is locked, real money is not there.
+- A reading of the live market with an idea has a button that takes its levels into the form. The size stays empty.
+- The line at the bottom of every screen says PAPER, how much is open, and whether orders are stopped.
+
+Found on the way by the new tests, all repaired:
+
+| What was wrong | What it would have done |
+|---|---|
+| The clock of the phone was used while the exchange had not been asked | With a wrong clock a stop that was reached while FOT was closed would not have been seen |
+| Without a network the page showed no open position | The owner would have thought that nothing was open |
+| The bars up to now counted as looked at, also when the exchange had not finished the last one | One minute could have been skipped |
+
+The names of the order interface were read from the SDK of the bank (version 2.13.99, SHA-256 as in `sdk.lock`): the amounts are told in
+units and taken in millions, and the SDK itself says whether an account is a demo. No login was made and no order was sent.
+
+| Command | Exit code | Result |
+|---|---|---|
+| All module tests with `lintDebug --continue` in one foreground run | 124 | Stopped after 10 minutes by the time limit. No result; run again in the background |
+| The same again, to its end | 0 | 2,204 tests, 0 failed, 10 skipped. Lint passed |
+| `OwnerOrdersTest`, `PaperDeskUiTest`, `P22UiTest` after the last change of `OrdersController` | 0 | 0 failed |
+| `JForexDemoBrokerTest` with the API file of the bank in `FOT_JFOREX_SDK` | 0 | 8 tests, 0 failed, 0 skipped. Without the file one of them is skipped |
+| Scans in `tools/`, `check_orders.py`, `check_traceability.py`, 12 tests of `tools/omega` | 0 | |
+
+Not run for this slice: the release build, the benchmarks, the Python and Go tests of the services. No phone was used.
+
+### Slice: the account in the simulator, the stress tests, fills at quotes and the choice of the method
+
+What a person sees:
+
+- The page of a tested rule has the section "With your account". It asks for the size of the account, its currency, the
+  deposit and the risk of a trade, and counts the same trades again with units of a lot, the smallest order, the deposit, the stop out
+  and the exchange rate of each bar. A trade that the account cannot hold is left out and named. The verdict of the rule does not change.
+- "At the real bid and ask" on the same page fills the trades at saved quotes when tick files of these days were imported, and says what
+  that costs.
+- A mission has more tests before a rule is accepted: later fills, and bars that are missing. How a rule did in other states of the
+  market is written down and decides nothing.
+- A search begins with the methods that finished searches of this phone found useful. The return of a rule is never used for that choice.
+- The panel of a reading has a part "What research found here": what was tried on this market, which formulas held, what did not work and why.
+
+A mission that began before this version keeps its old set of tests. The design is part of the hash of the plan, and a test holds the hashes
+of both designs fixed.
+
+Known limits: trading hours are known only for currencies, metals and datasets with a calendar. The part "What research found here" was seen in tests of
+its text and not on a phone.
+
+| Command | Exit code | Result |
+|---|---|---|
+| Unit tests of all modules with `lintDebug --continue`, in the background | 0 | 2,230 tests, 0 failed, 10 skipped. Lint passed. 16 minutes |
+| `RunReplayUiTest`, `MissionUiTest`, `ReadingUiTest`, `OwnerOrdersTest` before that | 0 | 0 failed |
+| All scans in `tools/`, the five checks of artifacts, 26 tests of `tools/v5`, 12 of `tools/omega` | 0 | |
+
+Of the 10 skipped tests 8 are benchmarks that run only on demand, and 2 need the SDK file of the bank (`FOT_JFOREX_SDK`). One of these two
+ran with the file in the slice before.
+
+Not run for this slice: the release build, the benchmarks, the Python and Go tests of the services. No phone was used.
+
+### Slice: the AI provider is the choice of the owner
+
+What a person sees in Settings, Master AI:
+
+- One provider and one model at a time: OpenRouter as before, and now Anthropic, OpenAI and Gemini directly. Each has its own key, encrypted
+  on the phone. A key is never shown again and can be deleted.
+- OpenRouter tells its prices. The three others do not, so the owner writes down the price of the model and nothing is sent without it. Before
+  each request the highest possible cost is reserved from the limit, and the tokens that the provider counted are shown afterwards.
+- While an answer comes, the screen says how much of it has arrived. When a provider asks to wait, FOT waits that long or says that it did not.
+
+The wire formats were written from the documentation of Anthropic and from the published schemas of OpenAI and Google, because the documentation
+pages of these two cannot be reached from here. Every format is tested against recorded forms of answers on a local test server. **No request
+went to a real provider**, so the first real answer of each one is still to be seen.
+
+Found on the way: Gemini arguments that are no object were taken as an empty call. They are a broken answer now. The scan for network addresses
+knows the new hosts by file and full address (V5-DEC-22).
+
+| Command | Exit code | Result |
+|---|---|---|
+| Unit tests of all modules with `lintDebug --continue`, in the background | 0 | 2,250 tests, 0 failed, 10 skipped. Lint passed. 13 minutes |
+| `AiSessionTest`, `AiModelUiTest`, `SavedFilesTest`, the tests of `:core:security` before that | 0 | 0 failed |
+| All scans in `tools/`, the checks of artifacts, orders and the matrix | 0 | |
+
+The 10 skipped tests are the same as before: 8 benchmarks on demand and 2 that need the SDK file of the bank.
+
+Not run for this slice: the release build, the benchmarks, the Python and Go tests of the services. No phone was used.
+
+### Slice: Master AI reads and plans with typed tools
+
+What a person can ask for now, in the chat or in a task:
+
+- which data is on the phone, what a mission found, and how several missions compare;
+- all 24 engines in one call, with the engines that had no data and what they lack;
+- a mission written down as a suggestion. Nothing starts before the owner presses the button;
+- rules put together from fixed parts and tested with the same simulator as everything else;
+- the last change that a task made to the chart, taken back.
+
+There are 52 tools. No tool changes a risk limit, a rule of the tests or the untouched bars, and none reaches an order. Tests put hostile text
+into file names, data, notes and answers: it stays text, and no permission grows from it.
+
+Found on the way: the comparison of missions gave at most 2 records, so a third mission was refused. It takes 20 now.
+
+| Command | Exit code | Result |
+|---|---|---|
+| Unit tests of all modules with `lintDebug --continue`, in the background | 0 | 2,265 tests, 0 failed, 10 skipped. Lint passed. 14 minutes |
+| `ResearchToolsTest`, `ChartControlTest`, `AgentRunnerTest`, `AgentToolRegistryTest`, `MasterAiChartTest`, `AiProposalsUiTest` and 8 more before that | 0 | 0 failed after 4 repairs |
+| All scans in `tools/`, the checks of orders and the matrix | 0 | |
+
+Not run for this slice: the checks of artifacts, the release build, the benchmarks, the Python and Go tests of the services. No phone was used and
+no request went to a real AI provider.
+
+### Slice: all work in one list, and the microphone on every screen
+
+- **Work** shows in one order what waits for the owner, what runs, what is planned and what ended: missions, tasks of Master AI, studies and
+  downloads. Each line says what it needs next. Planned missions run one after the other. A hot phone, a low battery or little free storage
+  holds the queue, and the list says so.
+- The microphone is on the chart, in Research and in the Lab. The words are shown before they are sent, can be cancelled, and typing always works.
+
+| Command | Exit code | Result |
+|---|---|---|
+| Unit tests of all modules with `lintDebug --continue`, together with the next slice, in the background | 1 | 2,293 tests, **1 failed**, 10 skipped. 14 minutes |
+| `AiProposalsUiTest`, `MissionQueueTest`, `MissionUiTest`, `MissionPowerTest`, `VoiceUiTest`, `VoiceWideTest` after the repair | 0 | 0 failed |
+| `lintDebug --continue` of all modules after the repair | 0 | |
+
+The failure: the proposal of a mission stood twice on the screen, in its own panel and in the new list. The list leaves out the mission that the
+panel shows. Only `WorkSection.kt` changed after the full run. The full run is repeated with the next slice.
+
+### Slice: way back to an older model, handled errors, later bars, restart
+
+- The registry of level models shows the calibration of every version and can go back to an older one.
+- Errors that the app survives are kept (the newest ones, without prices, keys or texts of the owner) and are shown in Diagnostics.
+- `LaterBarsTest` calculates all engines, formulas and indicators again with later bars added. Nothing that was known before changes.
+- `check_secrets.py` looks for keys in every file, `check_dependencies.py` asks the open database of known problems about every library. Both run
+  in CI.
+- Forms, the mission and the chart survive a turned phone and a killed process. A full phone and a refused permission are said in words.
+
+The checks are those of the table above. All scans in `tools/`, the checks of artifacts, orders, keys and the matrix ended with exit code 0, and
+so did the 21 tests of these checks.
+
+**Not proved:** `check_dependencies.py` was never run against the real database, because `api.osv.dev` is refused by the network of this session.
+Its tests use made answers. Not run: the release build, the benchmarks, the Python and Go tests of the services. No phone was used, so the
+microphone was tested only with a made recognizer.
+
+### Slice: other markets beside the chart, a list of news, and small traders
+
+- **Compare with other markets.** Up to three live markets, and every other chart on the screen with the same bar size, are read next to the
+  chart: until when they go, how many bars they share, how alike they move, and since when their highs or lows disagree (SMT divergence).
+  This is context. A test makes sure that it never changes the verdict.
+- **Scheduled news.** The owner writes announcements down or reads them from a file. The news filter used to say "unknown" always, because no
+  list existed. It still says so before the list starts and after its last entry.
+- **Positions of small traders** from Myfxbook with the owner's own account. The password is sent once, as the site wants it, and is not kept.
+  The session is encrypted. FOT asks at most every 15 minutes. A value older than 6 hours is not used.
+- Errors of the engines in `V4IntelligenceCoordinator`, `MasterTrader` and `RegimeModel` are kept for Diagnostics (OA-05, OA-06).
+
+The owner allowed two more hosts for this environment, so two checks ran for the first time:
+
+| Command | Exit code | Result |
+|---|---|---|
+| `check_dependencies.py` on the libraries of the release, against `api.osv.dev` | 0 | 158 libraries, 0 known problems |
+| The same with `log4j-core:2.14.1`, to see that it finds something | 1 | 8 known problems, as expected |
+| One request to `https://www.myfxbook.com/api` | - | HTTP 403, a check for browsers. It was not worked around |
+| `SwingSplitsTest`, `CrossMarketsTest`, `NewsListTest`, `MyfxbookOutlookTest`, `WorldModelTest`, `ChartReaderTest`, `LaterBarsTest`, `:core:security` | 0 | 0 failed |
+| `ReadingUiTest`, `NewsUiTest`, `CrowdUiTest`, `SourcesUiTest`, `PositionsUiTest`, `DiagnosticsUiTest`, `MainActivityTest`, `TerminalControllerTest`, `LiveDataTest` | 0 | 0 failed |
+
+The full run of all modules comes with the next slice. **No sign-in at Myfxbook was made.** The form of its answers comes from two published
+clients, so the first real one is still to be seen.
+
+### Next step
+
+Old saved files of the version before OMEGA are opened with the new code (`OldFilesTest`; the old tests are running to make the files). Then two
+datasets side by side, so that a mission can test SMT divergence. Then the full run and the release phase.

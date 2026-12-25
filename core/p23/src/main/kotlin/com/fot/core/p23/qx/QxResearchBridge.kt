@@ -6,6 +6,9 @@ import com.fot.core.autonomous.execution.DatasetResolveResult
 import com.fot.core.autonomous.execution.DatasetSource
 import com.fot.core.autonomous.execution.DatasetSourceResolver
 import com.fot.core.autonomous.execution.ExecutionCosts
+import com.fot.core.autonomous.execution.MarketConditions
+import com.fot.core.autonomous.execution.PositionManagement
+import com.fot.core.autonomous.execution.SeriesWorkspace
 import com.fot.core.autonomous.execution.WalkForwardConfig
 import com.fot.core.autonomous.execution.WalkForwardPlanner
 import com.fot.core.autonomous.execution.WalkForwardVariant
@@ -14,6 +17,12 @@ import com.fot.core.autonomous.research.ResearchStrategyFactory
 import com.fot.core.model.AssetClass
 import com.fot.core.p23.agent.formulaFields
 import kotlinx.serialization.Serializable
+import com.fot.core.p23.marketdata.catalog.DatasetCatalog
+import com.fot.core.p23.omega.account.AccountCheck
+import com.fot.core.p23.omega.account.AccountFacts
+import com.fot.core.p23.omega.account.AccountQuestion
+import com.fot.core.p23.omega.account.AccountResult
+import com.fot.core.p23.quant.replay.QuoteFills
 import com.fot.core.p23.v4.ResearchLoopBudgets
 import com.fot.core.p23.v4.protocol.ProtocolRunOptions
 import com.fot.core.p23.v4.protocol.ResearchDossier
@@ -64,7 +73,7 @@ class QxResearchBridge(private val resolver: DatasetSourceResolver) {
         /** Design 2: more than one year of five-minute bars around the clock. */
         const val MAX_BARS = 120_000
         const val MAX_BARS_DESIGN_1 = 20_000
-        const val CURRENT_DESIGN = 2
+        const val CURRENT_DESIGN = 3
         /** Design 2 always has a time exit. Without one, no gap between training and test bars is long enough. */
         const val DEFAULT_HOLDING_BARS = 60
         private const val MAX_RUNTIME_MS = 1_800_000L
@@ -72,12 +81,19 @@ class QxResearchBridge(private val resolver: DatasetSourceResolver) {
 
         /** Stop and target around those of [strategy]. */
         private fun stabilityGrid(strategy: StrategyDefinition): List<WalkForwardVariant> {
-            val stop = strategy.stopRule as? StopRule.AtrMultiple ?: return emptyList()
             val target = strategy.targetRule as? TargetRule.RiskReward ?: return emptyList()
-            return GRID.flatMap { s -> GRID.map { t ->
-                WalkForwardVariant("stop x$s target x$t", strategy.copy(stopRule = stop.copy(multiplier = stop.multiplier * s), targetRule = target.copy(multiple = target.multiple * t)),
-                    mapOf("stop" to stop.multiplier * s, "target" to target.multiple * t))
-            } }
+            fun stop(by: Double): Pair<StopRule, Double>? = when (val s = strategy.stopRule) {
+                is StopRule.AtrMultiple -> s.copy(multiplier = s.multiplier * by) to s.multiplier * by
+                is StopRule.Structure -> s.copy(scale = s.scale * by) to s.scale * by
+                is StopRule.Percent -> null
+            }
+            // A neighbour is measured and never traded, so its target may lie below the smallest one that a strategy may have.
+            fun limits(multiple: Double) = strategy.riskRequirements.let { if (multiple < it.minRiskReward) it.copy(minRiskReward = multiple) else it }
+            return GRID.flatMap { s -> GRID.mapNotNull { t -> stop(s)?.let { (rule, size) ->
+                val multiple = target.multiple * t
+                WalkForwardVariant("stop x$s target x$t", strategy.copy(stopRule = rule, targetRule = target.copy(multiple = multiple), riskRequirements = limits(multiple)),
+                    mapOf("stop" to size, "target" to multiple))
+            } } }
         }
 
         /** Together with the strategy ID this names the family whose trials are counted. */
@@ -158,6 +174,9 @@ class QxResearchBridge(private val resolver: DatasetSourceResolver) {
                 draft.timeframe != series.timeframe)) return blocked("AI draft belongs to another dataset, instrument or timeframe.")
         if (draft != null && draft.recipe.errors().isEmpty() && draft.recipe.formula.isNotEmpty())
             draft.recipe.expression().missing(series.formulaFields)?.let { return blocked("The formula needs $it, which this dataset does not have.") }
+        val dna = draft?.recipe?.dna
+        dna?.reads?.firstOrNull { it !in series.formulaFields }?.let { return blocked("The strategy needs ${it.need}, which this dataset does not have.") }
+        if (dna != null && request.maxHoldingBars != null && request.maxHoldingBars != dna.maxBars) return blocked("The strategy states another longest time in a trade.")
         val candidate = if (draft == null) seedCandidate else {
             if (request.assetClass !in base.supportedAssetClasses || series.timeframe !in base.supportedTimeframes)
                 return blocked("Baseline does not support this instrument class or timeframe.")
@@ -181,7 +200,7 @@ class QxResearchBridge(private val resolver: DatasetSourceResolver) {
                 if (draft.comparedSignals > 0) "The formula was chosen from ${draft.comparedSignals} compared signals on data that can include this range, so this test is not independent evidence."
                 else "AI hypothesis is untested; no historical candles were sent to the model.",
                 "Alternative explanation: " + draft.recipe.alternative,
-                "Bounded long-only recipe; final holdout and cross-run novelty not certified.",
+                (if (dna == null) "Bounded long-only recipe" else "Built from fixed parts") + "; final holdout and cross-run novelty not certified.",
             ),
         )
         val test = maxOf(100, bars.size / 50)
@@ -196,7 +215,7 @@ class QxResearchBridge(private val resolver: DatasetSourceResolver) {
             strategy = candidate, variants = listOf(WalkForwardVariant("baseline", base),
                 WalkForwardVariant("candidate", candidate)),
             splitPlan = config, costs = costs, seed = request.seed, assetClass = request.assetClass,
-            maxHoldingBars = request.maxHoldingBars ?: DEFAULT_HOLDING_BARS.takeIf { request.design >= 2 }, generatedAtMs = request.frozenAtMs, minBars = MIN_BARS, expectedDatasetFingerprint = fingerprint,
+            maxHoldingBars = request.maxHoldingBars ?: dna?.maxBars ?: DEFAULT_HOLDING_BARS.takeIf { request.design >= 2 }, generatedAtMs = request.frozenAtMs, minBars = MIN_BARS, expectedDatasetFingerprint = fingerprint,
             design = request.design, stabilityGrid = if (request.design == 1) emptyList() else stabilityGrid(candidate))
         return QxResearchPreparation.Ready(spec, fingerprint, bars.size, request.reservedFromMs)
     }
@@ -207,10 +226,45 @@ class QxResearchBridge(private val resolver: DatasetSourceResolver) {
         protocol.run(prepared.spec, ResearchLoopBudgets(maxCycles = 1, maxExperiments = 1,
             maxRuntimeMs = if (prepared.spec.design == 1) 120_000L else MAX_RUNTIME_MS), options)
 
+    /**
+     * Trades the test windows of the plan with an account of the owner. It writes nothing, and it reads no reserved bar.
+     * [rateId] names the dataset with the exchange rate when the account has another currency than the prices.
+     */
+    fun account(prepared: QxResearchPreparation.Ready, question: AccountQuestion, catalog: DatasetCatalog, rateId: String?): AccountResult {
+        val dataset = when (val found = resolver.resolve(prepared.spec.dataset)) {
+            is DatasetResolveResult.Unavailable -> return AccountResult.Unavailable(found.message)
+            is DatasetResolveResult.Resolved -> found.dataset
+        }
+        val bars = dataset.series.candles
+        if (dataset.provenance.fingerprint != prepared.datasetFingerprint || bars.last().openTimeEpochMs >= prepared.reservedFromMs) return AccountResult.Unavailable("The data of this plan has changed.")
+        val spec = prepared.spec
+        val windows = WalkForwardPlanner.plan(bars.size, spec.splitPlan, spec.splitPlan.trainValidationRatios.first()).ifEmpty { return AccountResult.Unavailable("The plan has no test window.") }
+        val terms = question.terms
+        val from = windows.first().testStart
+        val to = windows.last().testEnd
+        val rate = if (!terms.needsRate) null else rateId?.let { AccountFacts.rates(catalog, it, terms.quoteCurrency, terms.currency, bars[from].openTimeEpochMs, bars[to].openTimeEpochMs) }
+            ?: return AccountResult.Unavailable("There is no dataset with the exchange rate from ${terms.quoteCurrency} to ${terms.currency} for this time. Import one first.")
+        val hours = dataset.provenance.datasetId?.let(catalog::get)?.let(AccountFacts::hours)
+        return AccountCheck.run(ResearchProtocol.backtestRequest(spec, dataset, SeriesWorkspace(dataset.series)), from, to, question, MarketConditions(hours, rate))
+    }
+
+    /** Fills the trades of the plan at the bid and ask that are saved for its last days. It writes nothing, and it reads no reserved bar. */
+    fun quotes(prepared: QxResearchPreparation.Ready, fills: QuoteFills, cancelled: () -> Boolean = { false }): QuoteFills.Answer {
+        val dataset = when (val found = resolver.resolve(prepared.spec.dataset)) {
+            is DatasetResolveResult.Unavailable -> return QuoteFills.Answer.Unavailable(found.message)
+            is DatasetResolveResult.Resolved -> found.dataset
+        }
+        if (dataset.provenance.fingerprint != prepared.datasetFingerprint || dataset.series.candles.last().openTimeEpochMs >= prepared.reservedFromMs) return QuoteFills.Answer.Unavailable("The data of this plan has changed.")
+        return fills.run(prepared.spec.strategy, dataset.series, prepared.spec.costs, management = PositionManagement(maxBarsInTrade = prepared.spec.maxHoldingBars), cancelled = cancelled)
+    }
+
     /** Tests the plan again to show its trades. It writes nothing, and it reads no reserved bar. */
-    fun replay(prepared: QxResearchPreparation.Ready, stored: com.fot.core.autonomous.research.ExperimentRecord?, interrupted: () -> Boolean = { false }): QxReplayResult =
+    fun replay(prepared: QxResearchPreparation.Ready, stored: com.fot.core.autonomous.research.ExperimentRecord?, interrupted: () -> Boolean = { false }): QxReplayResult = replay(prepared, stored, false, interrupted)
+
+    /** [forFile] also gives the capital of every bar, and leaves out the slow comparison of the parts of the rule. */
+    fun replay(prepared: QxResearchPreparation.Ready, stored: com.fot.core.autonomous.research.ExperimentRecord?, forFile: Boolean, interrupted: () -> Boolean): QxReplayResult =
         when (val found = resolver.resolve(prepared.spec.dataset)) {
             is DatasetResolveResult.Unavailable -> QxReplayResult.Unavailable(found.message)
-            is DatasetResolveResult.Resolved -> QxRunReplay.of(prepared, found.dataset, stored, interrupted)
+            is DatasetResolveResult.Resolved -> QxRunReplay.of(prepared, found.dataset, stored, forFile, interrupted)
         }
 }

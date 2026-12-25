@@ -23,6 +23,7 @@ class BaselineProfileGenerator {
         baselineProfileRule.collect(packageName = FOT_PACKAGE) {
             pressHome()
             startActivityAndWait()
+            chooseDemo()
             waitForDescContains("Interactive chart")
 
             panZoomTerminal(gestures = 20)

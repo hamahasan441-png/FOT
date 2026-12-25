@@ -205,7 +205,7 @@ class V4AgentIntelligenceTest {
         assertTrue(report.riskAudit.assumptions.any { it.startsWith("equity=") } && report.riskAudit.assumptions.any { it.startsWith("policy=") })
         assertTrue(report.toolInvocations.any { it.toolName == "GetMarketSnapshot" && it.ok })
         assertTrue(report.toolInvocations.any { it.toolName == "InspectSpread" && it.outcome == "NOT_CONFIGURED" })
-        assertEquals(44, report.toolCapabilities.size)
+        assertEquals(52, report.toolCapabilities.size)
         assertEquals(ToolCapabilityState.NOT_CONFIGURED, report.toolCapabilities.first { it.name == "GetOrderBook" }.state)
         assertEquals(ToolCapabilityState.NOT_CONFIGURED, report.toolCapabilities.first { it.name == "InspectSpread" }.state)
         assertEquals(ToolCapabilityState.AVAILABLE, report.toolCapabilities.first { it.name == "RunBacktest" }.state)
@@ -971,8 +971,8 @@ class V4AgentIntelligenceTest {
 
         val facade = facade()
         val caps = facade.toolCapabilities()
-        assertEquals(44, caps.size)
-        assertEquals(44, caps.map { it.name }.toSet().size)
+        assertEquals(52, caps.size)
+        assertEquals(52, caps.map { it.name }.toSet().size)
         assertTrue(caps.all { it.registered && it.timeoutMs > 0 && it.auditRequired && it.failureBehavior.isNotBlank() })
         val byName = caps.associateBy { it.name }
         assertEquals(ToolCapabilityState.AVAILABLE, byName.getValue("GetMarketSnapshot").state)

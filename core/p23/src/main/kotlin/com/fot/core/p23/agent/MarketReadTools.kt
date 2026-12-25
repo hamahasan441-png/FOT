@@ -8,6 +8,7 @@ import com.fot.core.autonomous.execution.BacktestLabRequest
 import com.fot.core.autonomous.execution.ExecutionConfig
 import com.fot.core.autonomous.execution.ExecutionCosts
 import com.fot.core.autonomous.execution.MarketSeries
+import com.fot.core.autonomous.execution.PositionManagement
 import com.fot.core.autonomous.execution.ReplayStrategySession
 import com.fot.core.autonomous.execution.WalkForwardConfig
 import com.fot.core.autonomous.execution.WalkForwardOptimizationRequest
@@ -51,6 +52,8 @@ import com.fot.core.p23.common.Hashing
 import com.fot.core.p23.marketdata.catalog.DatasetVolumeSemantics
 import com.fot.core.p23.marketdata.live.LiveSources
 import com.fot.core.p23.marketdata.positions.PositionAnswer
+import com.fot.core.p23.omega.dna.DnaBench
+import com.fot.core.p23.omega.dna.RuleSheet
 import com.fot.core.p23.quant.factor.FormulaOrigin
 import com.fot.core.p23.quant.factor.FormulaSearch
 import com.fot.core.p23.quant.factor.FormulaSearchResult
@@ -64,6 +67,7 @@ import com.fot.core.p23.quant.pattern.KnownPatternStudy
 import com.fot.core.p23.quant.pattern.Likeness
 import com.fot.core.p23.quant.pattern.PatternStudy
 import com.fot.core.p23.quant.pattern.TellingResult
+import com.fot.core.p23.quant.replay.QuoteFills
 import com.fot.core.p23.quant.replay.TradeExecutionStudy
 import com.fot.core.p23.quant.scenario.ForecastLedger
 import com.fot.core.p23.quant.scenario.ScenarioDesk
@@ -107,14 +111,17 @@ internal class MarketReadTools(
     private val scenarios: ScenarioDesk? = null,
     /** Closed bars of the same market, also those that the chart does not hold. */
     private val history: (MarketSeries, Int) -> List<Candle> = { s, _ -> s.candles },
+    /** Bid and ask that were saved with an import; null when this session keeps none. */
+    private val quotes: QuoteFills? = null,
 ) {
     companion object {
         val names = setOf(
             "GetMarketStructure", "InspectLiquidity", "InspectVolatility", "CompareTimeframes", "CalculateIndicator",
             "CalculateFactor", "RunBacktest", "RunWalkForward", "RunReplay", "StudyPriceLevels", "ForecastLevel", "ForecastScenarios",
             "StudyFormula", "SearchFormulas", "InspectPositioning", "StudyPatterns", "SimulateExecution",
-            "RunEvolvingWalkForward", "StudyBinaryContract",
+            "RunEvolvingWalkForward", "StudyBinaryContract", TEST_RULES,
         )
+        const val TEST_RULES = "TestRules"
         const val SCORE_BARS = 60
         private const val DAY_MS = 86_400_000L
         private const val MAX_NOW = 12
@@ -175,6 +182,7 @@ internal class MarketReadTools(
             "CalculateIndicator" -> indicator(input.getValue("indicator").lowercase(), input["params"])
             "CalculateFactor" -> factor(input.getValue("formula").trim())
             "RunBacktest" -> backtest(strategy(input), costs(input), input["maxBars"]?.toInt() ?: 5_000)
+            TEST_RULES -> rules(input)
             "RunWalkForward" -> walkForward(strategy(input), costs(input))
             "RunEvolvingWalkForward" -> evolving(strategy(input), costs(input), input["window"] ?: WindowMode.ROLLING.name)
             "StudyBinaryContract" -> binary(strategy(input), BinaryTerms(input.getValue("expiryBars").toInt(), input.getValue("payoutPct").toDouble(), input["refundPct"]?.toDouble() ?: 0.0))
@@ -356,9 +364,21 @@ internal class MarketReadTools(
         return series.copy(candles = from, regimeByIndex = series.regimeByIndex?.subList(offset, offset + from.size))
     }
 
-    private fun backtest(strategy: StrategyDefinition, costs: ExecutionCosts, maxBars: Int): Map<String, String> {
+    /** A strategy that the caller wrote from the fixed parts. Everything that is wrong with it is said before a bar is read. */
+    private fun rules(input: Map<String, String>): Map<String, String> {
+        val dna = RuleSheet.read(input.getValue("sides"), input.getValue("trigger"), input["states"], input["exit"], input["formula"]?.let { readable(it.trim()).text },
+            input["stopAtr"]?.toDouble(), input["structureBars"]?.toInt(), input["targetR"]?.toDouble(), input["holdBars"]?.toInt())
+        dna.reads.firstOrNull { it !in series.formulaFields }?.let { error("The strategy needs ${it.need}, which this series does not have.") }
+        val sheet = mapOf("rules" to dna.sheet().joinToString("\n") { "${it.first}: ${it.second}" })
+        if (input["checkOnly"].toBoolean()) return sheet + mapOf("status" to "VALID", "note" to "The strategy can be tested. Nothing was run and nothing was counted.")
+        val strategy = dna.rules(ResearchStrategyFactory.baseTrend().copy(id = "tool.dna." + Hashing.sha256(dna.key()).take(12), name = "Rules of Master AI", supportedTimeframes = setOf(series.timeframe)))
+        return backtest(strategy, costs(input), input["maxBars"]?.toInt() ?: 5_000, PositionManagement(maxBarsInTrade = dna.maxBars), DnaBench.WARM_UP) + sheet
+    }
+
+    private fun backtest(strategy: StrategyDefinition, costs: ExecutionCosts, maxBars: Int, management: PositionManagement = PositionManagement(), warmUp: Int = 50): Map<String, String> {
         val data = researchSeries(maxBars)
-        val report = BacktestLabEngine.run(BacktestLabRequest(strategy, data, costs = costs, generatedAtEpochMs = nowMs))
+        if (data.candles.size <= warmUp) error("The test needs more than $warmUp closed bars, and ${data.candles.size} may be read.")
+        val report = BacktestLabEngine.run(BacktestLabRequest(strategy, data, costs = costs, warmUpBars = warmUp, positionManagement = management, generatedAtEpochMs = nowMs))
         val m = report.metrics ?: error("The backtest did not finish: ${report.errors.joinToString("; ").ifBlank { report.status }}")
         return span(data.candles) + countedStrategies(listOf(strategy), data) + mapOf("strategy" to "${strategy.id}@${strategy.version}", "status" to report.status, "runId" to report.runId,
             "dataFingerprint" to report.reproducibility?.dataFingerprint.orEmpty(), "trades" to report.trades.size.toString(),
@@ -448,22 +468,28 @@ internal class MarketReadTools(
             "note" to "The edges of the earlier part look good because they were chosen for it. Only the later part tests them. Moves are those of the next ${PatternStudy.HORIZON} bars, in average ranges. No costs and no backtest.")
     }
 
-    /** The same signals filled by both engines. The chart holds bars only, so the result says so and claims no order book. */
+    /** The same signals filled by both engines: at the saved bid and ask when they cover the bars, else on the bars alone. */
     private fun execution(strategy: StrategyDefinition, costs: ExecutionCosts, delayMs: Long): Map<String, String> {
         val data = researchSeries(5_000)
-        // The grid is the last written decimal of the prices, so every bar stays exact.
-        val digits = data.candles.maxOf { c -> maxOf(java.math.BigDecimal.valueOf(c.open).stripTrailingZeros().scale(), java.math.BigDecimal.valueOf(c.close).stripTrailingZeros().scale()) }.coerceIn(0, 8)
-        val spec = InstrumentSpec(data.symbol, java.math.BigDecimal.ONE.movePointLeft(digits), java.math.BigDecimal("0.00001"), costs.commissionPct, costs.commissionPct)
         val scope = ToolExecutionScope.current()
-        val r = TradeExecutionStudy.run(strategy, data, spec, Assumptions(Fidelity.BARS, orderLatencyUs = delayMs * 1000, reportLatencyUs = delayMs * 1000, dataLatencyUs = delayMs * 1000, slippagePct = costs.slippagePct), costs) { scope?.requireActive(); false }
+        val onQuotes = quotes?.run(strategy, data, costs, delayMs) { scope?.requireActive(); false }
+        val ready = onQuotes as? QuoteFills.Answer.Ready
+        val r = ready?.study ?: run {
+            // The grid is the last written decimal of the prices, so every bar stays exact.
+            val digits = data.candles.maxOf { c -> maxOf(java.math.BigDecimal.valueOf(c.open).stripTrailingZeros().scale(), java.math.BigDecimal.valueOf(c.close).stripTrailingZeros().scale()) }.coerceIn(0, 8)
+            val spec = InstrumentSpec(data.symbol, java.math.BigDecimal.ONE.movePointLeft(digits), java.math.BigDecimal("0.00001"), costs.commissionPct, costs.commissionPct)
+            TradeExecutionStudy.run(strategy, data, spec, Assumptions(Fidelity.BARS, orderLatencyUs = delayMs * 1000, reportLatencyUs = delayMs * 1000, dataLatencyUs = delayMs * 1000, slippagePct = costs.slippagePct), costs) { scope?.requireActive(); false }
+        }
         fun percent(x: Double) = String.format(java.util.Locale.ROOT, "%.3f", x)
         fun gap(x: List<Double>) = if (x.isEmpty()) "no pair" else "${percent(x.average())} percent worse on average, ${x.size} pairs"
-        return span(data.candles) + countedStrategies(listOf(strategy), data) + mapOf("strategy" to "${strategy.id}@${strategy.version}", "status" to "OK", "delayMs" to delayMs.toString(), "fidelity" to r.run.assumptions.fidelity.text,
+        val source = if (ready != null) mapOf("quotes" to "${ready.quotes} saved quotes over ${ready.bars} bars, fromMs=${ready.fromMs}, toMs=${ready.toMs}. Both engines traded these bars only.")
+            else mapOf("quotes" to ((onQuotes as? QuoteFills.Answer.Unavailable)?.reason ?: "No bid and ask are saved."))
+        return span(data.candles) + countedStrategies(listOf(strategy), data) + mapOf("strategy" to "${strategy.id}@${strategy.version}", "status" to "OK", "delayMs" to delayMs.toString(), "fidelity" to r.run.assumptions.fidelity.text) + source + mapOf(
             "candleTrades" to r.candle.size.toString(), "candleNetPct" to percent(r.candleNet / TradeExecutionStudy.EQUITY * 100),
-            "eventTrades" to r.event.size.toString(), "eventNetPct" to percent(r.eventNet / TradeExecutionStudy.EQUITY * 100),
+            "eventTrades" to r.event.size.toString(), "eventNetPct" to percent(ready?.quoteNetPct ?: (r.eventNet / TradeExecutionStudy.EQUITY * 100)),
             "entries" to gap(r.entryGapPct), "exits" to gap(r.exitGapPct), "otherReasonForExit" to r.otherExits.toString(),
             "barsWithUnknownOrder" to r.run.unclearBars.toString(), "slippagePct" to costs.slippagePct.toString(), "commissionPct" to costs.commissionPct.toString(),
-            "note" to "A simulation on bars. It shows how much the result depends on the filling of orders, not what an exchange would do. No order was sent." +
+            "note" to "A simulation on ${if (ready != null) "saved quotes" else "bars"}. It shows how much the result depends on the filling of orders, not what an exchange would do. No order was sent." +
                 if (data.candles.any { it.futures?.funded == true }) " Both results are after the funding that the bars state." else "")
     }
 

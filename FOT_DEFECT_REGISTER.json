@@ -1,9 +1,9 @@
 {
  "schema": 1,
- "updated_on": "2026-12-24",
+ "updated_on": "2026-12-25",
  "note": "Only findings that were checked in the code. Older repairs are in fot-qx/integration/PHASE03_POINT_IN_TIME_REPAIRS.md and PHASE13_VERIFICATION.md.",
  "counts": {
-  "FIXED": 43,
+  "FIXED": 46,
   "KEPT": 2,
   "OPEN": 2,
   "BLOCKED": 1
@@ -281,15 +281,20 @@
    "title": "The live order book is a snapshot every few seconds",
    "effect": "Changes between two snapshots are unseen. Orders that came and went, or the exact waiting line, cannot be known.",
    "status": "OPEN",
-   "repair": "The limit is written in the tools and roles. The event core labels such data and claims no level 3.",
+   "repair": "A numbered stream with a book from a snapshot and its changes, holes and restarts (MarketStream, LiveBook, FeedGate). The snapshot every few seconds stays as the fallback.",
    "tests": [
-    "EventEngineTest"
+    "EventEngineTest",
+    "LiveBookTest",
+    "MarketStreamTest",
+    "FeedGateTest"
    ],
    "commit": "",
    "files": [
-    "core/p23/src/main/kotlin/com/fot/core/p23/marketdata/live/BinanceSpotProvider.kt"
+    "core/p23/src/main/kotlin/com/fot/core/p23/marketdata/live/BinanceSpotProvider.kt",
+    "core/p23/src/main/kotlin/com/fot/core/p23/marketdata/live/LiveBook.kt",
+    "core/p23/src/main/kotlin/com/fot/core/p23/marketdata/live/MarketStream.kt"
    ],
-   "remaining": "Needs the stream of the exchange with update numbers. Its host is not allowed in the environment of this work, so it could not be tested."
+   "remaining": "Tested with made streams only. The host of the real stream is not allowed in the environment of this work, so it was never connected to the exchange."
   },
   {
    "id": "DEF-016",
@@ -882,15 +887,72 @@
    "title": "A test on the emulator crashed inside Compose while its screen closed",
    "effect": "QxFactorLibraryDeviceTest ended with ArrayIndexOutOfBoundsException in SlotWriter.moveSlotGapTo, at 50d14ff. The next commit changed only documents and passed. It is the first such crash in 66 runs of this workflow. Whether the app can crash the same way is not known.",
    "status": "OPEN",
-   "repair": "",
+   "repair": "A Compose test rule that resumes work of effects on the main thread. SourcesUiTest and the new MainThreadRuleTest use it.",
    "tests": [
-    "QxFactorLibraryDeviceTest"
+    "QxFactorLibraryDeviceTest",
+    "MainThreadRuleTest",
+    "SourcesUiTest"
    ],
    "commit": "",
    "files": [
-    "feature/autonomous/src/main/java/com/fot/feature/autonomous/QxStudyPanels.kt"
+    "feature/autonomous/src/main/java/com/fot/feature/autonomous/QxStudyPanels.kt",
+    "app/src/test/java/com/fot/app/MainThreadRule.kt"
    ],
-   "remaining": "The cause is not known. A possible one: the result of the study arrives from another thread while the test closes the screen. Repeat the test many times on an emulator."
+   "remaining": "The likely cause is in the tests, not in the app: with the usual Compose test rule an effect goes on, and draws, on a worker thread after withContext(Dispatchers.IO). A test on the JVM showed this. The device test itself still uses the usual rule, and the crash was not repeated on an emulator."
+  },
+  {
+   "id": "DEF-049",
+   "severity": "HIGH",
+   "area": "Research",
+   "title": "A rule with a target of 1.5 to 1.87 times its risk could never be tested",
+   "effect": "The stability check of a rule also tests neighbours with a target up to a fifth lower. Such a neighbour of a rule near the smallest allowed target fell below that limit, so the whole test ended with SPEC_INVALID. Every rule of a mission or of an AI model with such a target was thrown away without a test, and the record said that it was not valid.",
+   "status": "FIXED",
+   "repair": "QxResearchBridge.stabilityGrid lowers the smallest allowed target of such a neighbour only. The rule itself keeps the limit of 1.5.",
+   "tests": [
+    "QxResearchBridgeTest.everyTargetThatARuleMayHaveCanBeTested"
+   ],
+   "commit": "",
+   "files": [
+    "core/p23/src/main/kotlin/com/fot/core/p23/qx/QxResearchBridge.kt"
+   ],
+   "remaining": ""
+  },
+  {
+   "id": "DEF-050",
+   "severity": "HIGH",
+   "area": "Storage",
+   "title": "On Android 7 the app could not read or write its files",
+   "effect": "Ten classes of the core use java.nio.file.Files, for example the stores of the chart session, the layouts, the datasets and the missions. Android has these classes only since version 8, and FOT may be installed from version 7 on. There the first use ends with NoClassDefFoundError. It was found by reading the code; it was not seen on a phone.",
+   "status": "FIXED",
+   "repair": "The library for older Android versions is now desugar_jdk_libs_nio. It brings java.nio.file as well as java.time.",
+   "tests": [
+    "The debug APK was read: all file classes that the app uses are either replaced or part of the APK"
+   ],
+   "commit": "",
+   "files": [
+    "gradle/libs.versions.toml",
+    "app/build.gradle.kts"
+   ],
+   "remaining": "A start on a phone with Android 7 was not possible here."
+  },
+  {
+   "id": "DEF-051",
+   "severity": "LOW",
+   "area": "Tests",
+   "title": "A new test of the real activity could make later tests wait for ever",
+   "effect": "TradeFlowUiTest did not end in three full runs on 2026-12-25. Not the app was at fault: MainActivityTest left a message of Compose on the main thread, Robolectric threw it away at the end of the test, and Compose heard of no change in later tests of the same process. A phone never throws these messages away.",
+   "status": "FIXED",
+   "repair": "MainActivityTest lets the messages finish and checks that Compose still hears of changes. TradeFlowUiTest changes the market through its Compose rule.",
+   "tests": [
+    "MainActivityTest",
+    "TradeFlowUiTest"
+   ],
+   "commit": "",
+   "files": [
+    "app/src/test/java/com/fot/app/MainActivityTest.kt",
+    "app/src/test/java/com/fot/app/TradeFlowUiTest.kt"
+   ],
+   "remaining": "Seven tests in one process: 4 of 7 runs were stuck before the repair, 0 of 8 after it."
   }
  ]
 }

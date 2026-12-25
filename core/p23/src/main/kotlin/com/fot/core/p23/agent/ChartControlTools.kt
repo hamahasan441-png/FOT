@@ -21,6 +21,9 @@ class ChartMarket(val key: String, val name: String, val source: String, val dat
 /** What a call changes of the look of the chart. Null and empty leave it. [remove] holds IDs of indicators. */
 class ChartLook(val fromMs: Long?, val toMs: Long?, val show: List<String>, val hide: List<String>, val view: String?, val template: String?, val add: List<IndicatorDisplayConfig> = emptyList(), val remove: List<String> = emptyList())
 
+/** A change of the chart that was taken back: what it was, what the chart shows now, and how many earlier ones can follow. */
+class UndoneLook(val what: String, val chart: AgentChart, val left: Int)
+
 /** The one chart of the owner, as Master AI can change it. A call that fails leaves the chart as it was. */
 interface ChartControl {
     /** Reads files, so never on the main thread. */
@@ -34,6 +37,8 @@ interface ChartControl {
     fun templates(): List<String>
     /** Returns what is in view now. */
     fun show(look: ChartLook): Map<String, String>
+    /** Takes back the last [open] or [show]. Throws when there is none, and when the owner changed the chart since then. */
+    fun undo(): UndoneLook = error("The changes of the chart are not kept here.")
 
     companion object {
         /** Layers that the chart draws. */
@@ -51,9 +56,21 @@ internal class ChartControlTools(private val control: ChartControl, /** The text
         val asOf = input["asOf"]?.let { if (it.trim().equals("latest", true)) 0L else chartTime(it) }
         val chart = control.open(input["market"]?.let { market(it, input[OWN_NAMES].toBoolean()) }, timeframe, asOf)
         val s = chart.series
-        val step = s.timeframe.minutes * 60_000L
         ResearchProbe.market(s.live) { ResearchProbe.current()?.emit(ResearchEventKind.CHART_OPENED, toMs = s.candles.last().openTimeEpochMs, text = "${s.symbol} ${s.timeframe.label}") }
-        return mapOf("status" to "OPEN", SYMBOL to s.symbol, TIMEFRAME to s.timeframe.label, "source" to s.feedLabel, FEED to s.feedId, DATASET to s.datasetId.orEmpty(), SYNTHETIC to s.isSynthetic.toString(), AS_OF to chart.asOfMs.toString(),
+        return shown("OPEN", chart)
+    }
+
+    /** Takes back the last change of the view, never a drawing and never a change of the owner. */
+    fun undo(): Map<String, String> {
+        val back = control.undo()
+        return shown("UNDONE", back.chart) + mapOf("tookBack" to back.what, "earlierChanges" to back.left.toString())
+    }
+
+    /** The chart that every later call reads. */
+    private fun shown(status: String, chart: AgentChart): Map<String, String> {
+        val s = chart.series
+        val step = s.timeframe.minutes * 60_000L
+        return mapOf("status" to status, SYMBOL to s.symbol, TIMEFRAME to s.timeframe.label, "source" to s.feedLabel, FEED to s.feedId, DATASET to s.datasetId.orEmpty(), SYNTHETIC to s.isSynthetic.toString(), AS_OF to chart.asOfMs.toString(),
             "bars" to "${s.candles.size}, from ${s.candles.first().openTimeEpochMs} to ${s.candles.last().openTimeEpochMs + step}",
             "note" to "All later calls read this chart. Results from before belong to the chart that they name." + if (chart.asOfMs == 0L) "" else " Later bars are hidden. What you read of them before is no forecast, and a judgement here is no test.")
     }

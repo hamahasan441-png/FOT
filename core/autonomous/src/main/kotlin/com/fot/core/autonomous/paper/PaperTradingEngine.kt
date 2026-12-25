@@ -18,6 +18,7 @@ import com.fot.core.autonomous.execution.SimulatedTrade
 import com.fot.core.autonomous.execution.StrategySignal
 import com.fot.core.autonomous.storage.JsonFileStore
 import com.fot.core.common.format.PriceFormatter
+import com.fot.core.common.noted
 import com.fot.core.indicators.IndicatorInput
 import com.fot.core.indicators.IndicatorRegistry
 import com.fot.core.model.Candle
@@ -527,7 +528,8 @@ class PaperTradingEngine(
         PaperRiskPolicy.migrate(riskPolicy)
     } else null
     val riskPolicy: PaperRiskPolicy = initialPolicyMigration?.policy ?: riskPolicy
-    private val riskPct: Double = minOf(this.riskPolicy.maxRiskPerTradePctCap, strategy.riskRequirements.maxRiskPerTradePercent)
+    /** The part of the account that one new position may lose at its stop, in percent. */
+    val riskPct: Double = minOf(this.riskPolicy.maxRiskPerTradePctCap, strategy.riskRequirements.maxRiskPerTradePercent)
 
     var nextBarIndex: Int = startIndex.coerceIn(0, lastCandleIndex + 1)
         private set
@@ -1694,7 +1696,7 @@ class PaperTradingEngine(
         IndicatorRegistry.compute("atr", IndicatorInput(candles, mapOf("period" to period.toDouble())))?.output("atr") ?: List(candles.size) { null }
     }
 
-    private val rules = BarRules(strategy, costs, positionManagement, ::atrSeries)
+    private val rules = BarRules(strategy, costs, positionManagement, { candles }, ::atrSeries)
 
     private fun ratioOrNull(entry: Double, stop: Double, target: Double): Double? {
         val r = abs(entry - stop)
@@ -1743,7 +1745,7 @@ class PaperTradingEngine(
 
     private fun persist() {
         val callback = onSnapshot ?: return
-        val ok = runCatching { callback(snapshot()) }.getOrDefault(false)
+        val ok = runCatching { callback(snapshot()) }.noted("Saving paper trading").getOrDefault(false)
         if (ok) {
             lastPersistWarning = null
             warnings = warnings.filterNot { it == PERSIST_WARNING }

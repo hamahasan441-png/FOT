@@ -15,9 +15,9 @@ import java.util.concurrent.TimeoutException
 /**
  * Dukascopy through the official JForex SDK inside the app, with the login of the owner. The SDK is loaded by [loader]
  * from the files the owner downloaded, so FOT is built without it and reaches it by reflection. The reader that the SDK
- * runs places no orders: the order interface is never asked for. It follows `services/jforex_bridge/JForexMarket.java`.
+ * runs places no orders and never asks for the order interface. It follows `services/jforex_bridge/JForexMarket.java`.
  */
-class JForexEngine(private val loader: ClassLoader, home: File, override val demo: Boolean) : BankMarket {
+class JForexEngine(private val loader: ClassLoader, home: File, override val demo: Boolean) : BankMarket, SdkReader {
     private val jnlp = if (demo) DEMO_ADDRESS else LIVE_ADDRESS
     private val quotes = ConcurrentHashMap<Any, BankMarket.Quote>()
     private val followed = LinkedHashSet<Any>()
@@ -223,6 +223,9 @@ class JForexEngine(private val loader: ClassLoader, home: File, override val dem
 
     private fun bar(b: Any) = BankMarket.Bar(get(b, "getTime") as Long, get(b, "getOpen") as Double, get(b, "getHigh") as Double, get(b, "getLow") as Double, get(b, "getClose") as Double, get(b, "getVolume") as Double)
 
+    /** For the locked adapter of demo orders. Prices never need it. */
+    override fun <T> onReader(work: (context: Any) -> T): T = ask { work(context ?: throw BankMarket.Refused.offline()) }
+
     /** The SDK allows its data only on the thread of the reader. */
     private fun <T> ask(question: () -> T): T {
         val c = context ?: throw BankMarket.Refused.offline()
@@ -239,7 +242,7 @@ class JForexEngine(private val loader: ClassLoader, home: File, override val dem
         }
     }
 
-    private fun type(name: String): Class<*> = Class.forName(name, true, loader)
+    override fun type(name: String): Class<*> = Class.forName(name, true, loader)
 
     /** Runs [work] with the loader of the SDK as the loader of the thread, which the SDK uses to find its parts. */
     private fun <T> inSdk(work: () -> T): T {

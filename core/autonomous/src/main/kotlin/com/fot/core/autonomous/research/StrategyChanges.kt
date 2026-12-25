@@ -50,6 +50,7 @@ enum class StrategyChange(val label: String, private val filter: String? = null,
     private fun scaled(r: StopRule, by: Double): StopRule = when (r) {
         is StopRule.AtrMultiple -> r.copy(multiplier = (r.multiplier * by).coerceIn(0.5, 6.0))
         is StopRule.Percent -> r.copy(percent = (r.percent * by).coerceIn(0.05, 20.0))
+        is StopRule.Structure -> r.copy(scale = (r.scale * by).coerceIn(0.25, 4.0))
     }
 
     private fun scaled(r: TargetRule, by: Double): TargetRule = when (r) {

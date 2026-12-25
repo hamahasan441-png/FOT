@@ -2,6 +2,8 @@
 
 **Package:** G02 (`08_MASTER_ROADMAP.md` Wave 0, depends on —, owner decision V5-DEC-05 for physical-device acceptance only)
 **Branch / base:** `v5/g02-performance-harness` / `cc9b585` (`main`, 2026-12-18; merge of G01 PR #15)
+**Change on 2026-12-25 (OMEGA 4.7):** JankStats counts frames in every build now, so that the owner can read frame times of the own phone in Settings. Nothing is sent. The log with the tag `FotJankStats` stays in debug builds only. The text below is the record of the first delivery.
+
 **Re-baseline record (09 §4):** Re-ran the G02 prompt §5 commands on `cc9b585` on 2026-12-18. Output matched the recorded baseline: `gradle/libs.versions.toml` had no `benchmark`, `profile` or `tracing` matches; `feature` and `app` had no `JankStats` or `trace(` Kotlin matches. No prompt sections 3–5 or 17 needed changes; a re-baseline note was added to the G02 prompt.
 **PR:** see the draft PR opened from this branch (Evidence Report is the PR description).
 

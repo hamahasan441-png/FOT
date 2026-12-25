@@ -82,7 +82,7 @@ class MasterAiExam internal constructor(private val controller: AutonomousContro
         offer = null
         // The owner may have chosen another model after the price was read.
         if (running != null || o.model != chat.settings.model) return
-        val model = runCatching(o.open).getOrElse { notice = "The AI provider cannot be reached."; return }
+        val model = runCatching { o.open {} }.getOrElse { notice = "The AI provider cannot be reached."; return }
         val next = AgentExam(model, o.model, ExamPaper(SecureRandom().nextLong()), "exam-" + UUID.randomUUID(), nowMs)
         exam = next
         running = ExamResult(o.model, nowMs(), AgentExam.QUESTIONS, emptyList())
@@ -126,7 +126,7 @@ internal fun ExamPanel(chat: MasterAiChat) {
                     FotKeyValueRow("Model", offer.model, mono = false)
                     FotKeyValueRow("Provider", offer.provider, mono = false)
                     FotKeyValueRow("At most", "${offer.requests} requests, USD ${offer.atMostUsd.toPlainString()} together")
-                    FotNotice("Only the questions, the made prices and what the tools say about them go to OpenRouter and this provider. Nothing of your charts, notes or account does.", tone = t.colors.warning)
+                    FotNotice("Only the questions, the made prices and what the tools say about them go to ${receivers(offer.model)}. Nothing of your charts, notes or account does.", tone = t.colors.warning)
                     QuantActionRow {
                         FotButton("Start the exam", onClick = exam::start, size = FotButtonSize.SMALL, testTag = "ai_exam_start")
                         FotButton("Do not start", onClick = exam::drop, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "ai_exam_drop")

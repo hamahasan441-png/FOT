@@ -63,7 +63,7 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
-        // V5 C01: java.time (chart axis, D04 formatters, DualHvnEngine) on minSdk 24 needs library desugaring.
+        // java.time and java.nio.file exist only from Android 8 on, and minSdk is 24. The library is the one with nio.
         isCoreLibraryDesugaringEnabled = true
     }
 

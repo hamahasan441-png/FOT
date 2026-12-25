@@ -13,6 +13,7 @@ import com.fot.core.model.Candle
 import com.fot.core.model.Instrument
 import com.fot.core.model.InstrumentClassifier
 import com.fot.core.model.InstrumentId
+import com.fot.core.model.Timeframe
 import com.fot.core.p23.marketdata.fetch.DownloadTransport
 import com.fot.core.p23.marketdata.fetch.FetchRequest
 import com.fot.core.p23.marketdata.fetch.FetchResponse
@@ -125,7 +126,19 @@ class JForexBridgeSource(
             val bid = root["bid"]?.jsonPrimitive?.content?.toDouble()
             val ask = root["ask"]?.jsonPrimitive?.content?.toDouble()
             val offer = bid != null && ask != null && bid > 0 && ask >= bid && ask.isFinite()
-            LiveBars(closed, open, bid.takeIf { offer }, ask.takeIf { offer })
+            LiveBars(closed, open, bid.takeIf { offer }, ask.takeIf { offer }, root["quoteTime"]?.jsonPrimitive?.content?.toLong())
+        }
+    }
+
+    /** The bank says when its last price came, and only then the age is known. */
+    override fun offer(instrument: Instrument): ProviderResult<LiveOffer> {
+        if (clockOffsetMs == null) (syncClock() as? ProviderResult.Failure)?.let { return it }
+        return when (val got = bars(HistoryRequest(instrument, Timeframe.M1, limit = 1))) {
+            is ProviderResult.Failure -> got
+            is ProviderResult.Success -> got.value.let { b ->
+                if (b.bid == null || b.ask == null || b.offerMs == null) ProviderResult.Failure("NO_OFFER", "The bank gives no price of ${instrument.symbol} now.")
+                else ProviderResult.Success(LiveOffer(b.bid, b.ask, (exchangeNowMs() - b.offerMs).coerceAtLeast(0)))
+            }
         }
     }
 

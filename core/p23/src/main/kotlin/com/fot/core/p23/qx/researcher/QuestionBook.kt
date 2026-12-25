@@ -60,6 +60,8 @@ data class Tally(val tested: Int, val timed: Int) {
  * so far leave the most room: a kind of question without a test comes first, and one that found nothing again and again
  * comes later. When nothing at all is found for a while, the least tried kind comes first and new pairs of reasons open.
  *
+ * Between questions that are equal in all that, the one with less work comes first: a year of short bars takes longer to test.
+ *
  * A search over hundreds of formulas raises the bar for every later test on that market, so it waits until the questions
  * with a reason are answered there. Nothing here is random and nothing is kept: the same missions give the same list.
  */
@@ -97,6 +99,8 @@ class QuestionBook(
 
     private class Ranked(val question: MissionQuestion, val value: Double, val tested: Int, val place: Tally) {
         val mixed = Hashing.sha256(question.key)
+        /** Bars of a day for every rule that has to be tested. */
+        val work = 1_440 / question.timeframe.minutes * maxOf(1, question.rules.size)
     }
 
     val open: List<MissionQuestion> = elsewhere() + rest()
@@ -133,8 +137,8 @@ class QuestionBook(
             }
         }.filterNot { answered(it.question.key) }
         val order = if (stuck) compareBy<Ranked> { it.tested }.thenByDescending { it.value } else compareByDescending<Ranked> { it.value }.thenBy { it.tested }
-        // Between equal ones the market with the most room decides, then the one that was asked least, then a fixed mixture.
-        return all.sortedWith(order.thenByDescending { it.place.ceiling }.thenBy { it.place.tested }.thenBy { it.mixed }).map { it.question }
+        // Between equal ones the market with the most room decides, then the one that was asked least, then the work, then a fixed mixture.
+        return all.sortedWith(order.thenByDescending { it.place.ceiling }.thenBy { it.place.tested }.thenBy { it.work }.thenBy { it.mixed }).map { it.question }
     }
 
     private fun ranked(kind: QuestionKind, group: String, s: ResearchSeries, text: String, sofar: Tally, rules: () -> List<QuestionRule> = { emptyList() }): Ranked {

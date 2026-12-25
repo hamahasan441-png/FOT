@@ -5,6 +5,7 @@ import android.util.Log
 import androidx.work.Configuration
 import com.fot.core.autonomous.execution.PointInTimeGuard
 import com.fot.core.common.format.EnumLabels
+import com.fot.core.common.noted
 import com.fot.core.database.work.FotWorkManagerConfig
 import com.fot.core.database.work.OutboxWorkerDependencies
 import com.fot.core.designsystem.perf.FotPerfTrace
@@ -28,7 +29,7 @@ class FotApplication : Application(), Configuration.Provider {
     override fun onCreate() {
         super.onCreate()
         // Before anything opens a stored file. A restore that fails must not keep the app from starting.
-        restoreOutcome = runCatching { appBackup(this).finish() }.getOrDefault(RestoreOutcome.FAILED)
+        restoreOutcome = runCatching { appBackup(this).finish() }.noted("Finishing the restore of a backup").getOrDefault(RestoreOutcome.FAILED)
         FotPerfTrace.enabled = BuildConfig.FOT_PERF_TRACING
         // V5 H02: sampled look-ahead checks run in debug builds only; release and benchmark builds skip them.
         PointInTimeGuard.enabled = BuildConfig.DEBUG

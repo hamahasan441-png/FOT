@@ -11,7 +11,10 @@ import com.fot.core.autonomous.execution.BacktestLabEngine
 import com.fot.core.autonomous.execution.BacktestLabRequest
 import com.fot.core.autonomous.execution.ExecutionCosts
 import com.fot.core.autonomous.execution.MarketSeries
+import com.fot.core.autonomous.execution.PositionManagement
+import com.fot.core.autonomous.execution.BarRules
 import com.fot.core.autonomous.execution.RegimeClassifier
+import com.fot.core.common.noted
 import com.fot.core.model.AssetClass
 import com.fot.core.p23.agent.knowledge.ContextSimilarity
 import com.fot.core.p23.agent.knowledge.KnowledgeApplicabilityService
@@ -52,7 +55,6 @@ import com.fot.core.p23.v4.V4CycleRequest
 import com.fot.core.p23.v4.V4IntelligenceCoordinator
 import com.fot.core.p23.v4.V4ResearchLoopReport
 import kotlinx.serialization.Serializable
-import kotlin.math.abs
 
 /**
  * Separate confidence dimensions. They are intentionally never merged into one number: there is
@@ -205,7 +207,7 @@ class MasterTraderOrchestrator(
         val hypothesesBefore = orchestrator.hypothesisQueue()
         val hypothesis: Hypothesis? = hypothesesBefore.firstOrNull() ?: runCatching {
             orchestrator.seedHypothesisQueue(started).firstOrNull()
-        }.getOrNull()
+        }.noted("First hypotheses of the assessment").getOrNull()
         val question = researchQuestion?.takeIf { it.isNotBlank() } ?: hypothesis?.researchQuestion ?: "Autonomous assessment of ${series.symbol} ${series.timeframe.label}"
 
         val dataQualityScore = when (quality) {
@@ -233,9 +235,9 @@ class MasterTraderOrchestrator(
         )
         toolsInvoked.add("GetMarketSnapshot:${if (snapshotTool is ToolResult.Success) "OK" else "DENIED"}")
 
-        val observation = runCatching { orchestrator.observeSeries(series, nowMs = started) }.getOrNull()
+        val observation = runCatching { orchestrator.observeSeries(series, nowMs = started) }.noted("Observation of the market").getOrNull()
         if (observation == null) warnings.add("Market observation failed; regime unknown.")
-        val regimes = runCatching { RegimeClassifier.classifySeries(series.candles) }.getOrNull().orEmpty()
+        val regimes = runCatching { RegimeClassifier.classifySeries(series.candles) }.noted("State of the market").getOrNull().orEmpty()
         val regime = regimes.lastOrNull() ?: RegimeClassifier.UNKNOWN
         val patternConfidence = observation?.observations
             ?.filter { it.category == com.fot.core.autonomous.observer.ObservationCategory.REGIME || it.category == com.fot.core.autonomous.observer.ObservationCategory.STRUCTURE }
@@ -263,7 +265,7 @@ class MasterTraderOrchestrator(
         var reproducibleRef: String = "none"
         var experimentErrors: List<String> = emptyList()
         if (hypothesis != null) {
-            val outcome = runCatching { orchestrator.runHypothesis(hypothesis, series, nowMs = started) }.getOrNull()
+            val outcome = runCatching { orchestrator.runHypothesis(hypothesis, series, nowMs = started) }.noted("Experiment of a hypothesis").getOrNull()
             if (outcome != null) {
                 experimentVerdict = outcome.record.verdict
                 experimentSummary = outcome.record.summary
@@ -316,7 +318,7 @@ class MasterTraderOrchestrator(
                 dataNotes = listOf("MasterTrader inputs are OHLCV bars only; no trade events or order-book snapshots supplied."),
             )
             InstitutionalReplayEngine.replayStep(ds, series.candles.lastIndex.coerceAtLeast(0)).decision
-        }.getOrNull()
+        }.noted("Replay step of the assessment").getOrNull()
         val institutionalSummary: InstitutionalStrategySummary? = institutionalDecision?.let { d ->
             InstitutionalStrategySummary(
                 decisionId = d.decisionId, strategyId = d.strategyId, strategyVersion = d.strategyVersion,
@@ -331,11 +333,8 @@ class MasterTraderOrchestrator(
         else if (institutionalDecision.action != StrategyAction.ENTER_PAPER) warnings.add("Institutional adaptive strategy action is ${institutionalDecision.action.name}; paper entry is withheld.")
 
         // Candidate setup from the shared causal strategy evaluator on the last closed bar.
-        val signals = runCatching { SharedStrategyEvaluator.evaluateSeries(baseStrategy, series.candles) }.getOrNull().orEmpty()
+        val signals = runCatching { SharedStrategyEvaluator.evaluateSeries(baseStrategy, series.candles) }.noted("Signals of the assessed strategy").getOrNull().orEmpty()
         val lastSignal = signals.lastOrNull()
-        val atr = runCatching {
-            IndicatorRegistry.compute("atr", IndicatorInput(series.candles, mapOf("period" to 14.0)))?.output("atr")?.lastOrNull()
-        }.getOrNull()
         val rawEntryPrice = series.candles.lastOrNull()?.close
         val tickStep = riskContext?.instrument?.tickSize?.takeIf { it.isFinite() && it > 0.0 }
         fun align(price: Double): Double = if (tickStep != null) RiskContextEvaluator.alignToStep(price, tickStep) else price
@@ -345,21 +344,12 @@ class MasterTraderOrchestrator(
             lastSignal?.shortEntry == true -> Direction.SHORT
             else -> null
         }
-        val riskMultiplier = when (val sr = baseStrategy.stopRule) {
-            is com.fot.core.strategy.model.StopRule.AtrMultiple -> sr.multiplier
-            else -> 1.8
+        // The same rules as in every test, so that the levels here are the ones that were tested.
+        val levels = BarRules(baseStrategy, ExecutionCosts(), PositionManagement(), { series.candles }) { period ->
+            runCatching { IndicatorRegistry.compute("atr", IndicatorInput(series.candles, mapOf("period" to period.toDouble())))?.output("atr") }.noted("ATR for stop and target").getOrNull().orEmpty()
         }
-        val targetMultiple = when (val tr = baseStrategy.targetRule) {
-            is com.fot.core.strategy.model.TargetRule.RiskReward -> tr.multiple
-            else -> 2.0
-        }
-        val stop = if (direction != null && entryPrice != null && atr != null && atr.isFinite() && atr > 0.0) {
-            align(if (direction == Direction.LONG) entryPrice - riskMultiplier * atr else entryPrice + riskMultiplier * atr)
-        } else null
-        val riskPerUnit = if (entryPrice != null && stop != null) abs(entryPrice - stop) else null
-        val target = if (direction != null && entryPrice != null && riskPerUnit != null) {
-            align(if (direction == Direction.LONG) entryPrice + targetMultiple * riskPerUnit else entryPrice - targetMultiple * riskPerUnit)
-        } else null
+        val stop = if (direction != null && entryPrice != null) levels.stop(direction, entryPrice, series.candles.lastIndex)?.let(::align) else null
+        val target = if (direction != null && entryPrice != null && stop != null) levels.target(direction, entryPrice, stop, series.candles.lastIndex)?.let(::align) else null
 
         val policy = RiskPolicyConfig().let { base ->
             base.copy(maxRiskPerTradePct = minOf(baseStrategy.riskRequirements.maxRiskPerTradePercent, base.maxRiskPerTradePct))
@@ -468,7 +458,7 @@ class MasterTraderOrchestrator(
         // Backtest audit metrics for the run card (canonical FOT execution kernel).
         val backtest = runCatching {
             BacktestLabEngine.run(BacktestLabRequest(strategy = baseStrategy, series = series, generatedAtEpochMs = started))
-        }.getOrNull()
+        }.noted("Test run of the assessment").getOrNull()
         if (backtest == null || backtest.status != "OK") warnings.add("Backtest Lab audit run did not complete; run card metrics rely on hypothesis experiment only.")
 
         val finished = nowMs()
@@ -591,7 +581,7 @@ class MasterTraderOrchestrator(
         val found = runCatching {
             val context = MarketContextFingerprints.forBar(series, series.candles.lastIndex, quality, assetClass ?: AssetClass.UNKNOWN)
             service.applicable(context, limit = 3)
-        }.getOrElse {
+        }.noted("Knowledge that fits the market").getOrElse {
             warnings.add("Knowledge applicability unavailable: ${it.message ?: it::class.simpleName}.")
             return "UNAVAILABLE" to emptyList()
         }

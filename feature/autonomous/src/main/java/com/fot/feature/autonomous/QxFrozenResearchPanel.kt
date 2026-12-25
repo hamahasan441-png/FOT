@@ -2,6 +2,7 @@ package com.fot.feature.autonomous
 
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import com.fot.core.autonomous.execution.DatasetSource
 import com.fot.core.autonomous.execution.ExecutionCosts
@@ -25,14 +26,14 @@ internal fun QxFrozenResearchPanel(controller: AutonomousController, factorTest:
     var expanded by remember { mutableStateOf(false) }
     var running by remember { mutableStateOf(false) }
     var idea by remember { mutableStateOf(QxResearchIdea.ATR_STOP_COMPARISON) }
-    var from by remember { mutableStateOf("") }
-    var to by remember { mutableStateOf("") }
+    var from by rememberSaveable { mutableStateOf("") }
+    var to by rememberSaveable { mutableStateOf("") }
     var reserved by remember { mutableStateOf("") }
-    var tick by remember { mutableStateOf("") }
-    var spread by remember { mutableStateOf("") }
-    var slippage by remember { mutableStateOf("") }
-    var fee by remember { mutableStateOf("") }
-    var holding by remember { mutableStateOf("") }
+    var tick by rememberSaveable { mutableStateOf("") }
+    var spread by rememberSaveable { mutableStateOf("") }
+    var slippage by rememberSaveable { mutableStateOf("") }
+    var fee by rememberSaveable { mutableStateOf("") }
+    var holding by rememberSaveable { mutableStateOf("") }
     var planId by remember { mutableStateOf("") }
     var ids by remember { mutableStateOf<List<String>>(emptyList()) }
     var status by remember { mutableStateOf("") }
@@ -41,16 +42,16 @@ internal fun QxFrozenResearchPanel(controller: AutonomousController, factorTest:
     DisposableEffect(Unit) { onDispose { cancellation?.cancel() } }
     val selected = controller.selectedDataset as? DatasetSource.Catalog
     var model by remember { mutableStateOf(controller.chat.settings.model) }
-    var goal by remember { mutableStateOf("") }
+    var goal by rememberSaveable { mutableStateOf("") }
     var publicCatalog by remember { mutableStateOf<QxPublicCatalogSnapshot?>(null) }
-    var catalogFilter by remember { mutableStateOf("") }
+    var catalogFilter by rememberSaveable { mutableStateOf("") }
     var catalogMessage by remember { mutableStateOf("") }
     val catalogClient = remember { QxPublicModelCatalog() }
     var aiDraft by remember(selected) { mutableStateOf<QxAiDraft?>(null) }
     var batchId by remember { mutableStateOf("") }
     var batchIds by remember { mutableStateOf<List<String>>(emptyList()) }
     var batch by remember { mutableStateOf<QxDiscoveryBatch?>(null) }
-    var attemptLimit by remember { mutableStateOf("3") }
+    var attemptLimit by rememberSaveable { mutableStateOf("3") }
     LaunchedEffect(factorTest) {
         if (factorTest == null || factorTest.draft.datasetId != selected?.datasetId) return@LaunchedEffect
         expanded = true

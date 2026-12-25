@@ -183,6 +183,13 @@ class LiveResearch(settingsFile: File? = null, journalFolder: File? = null) {
     /** The owner gives the chart back to the research. */
     fun followAgain(terminal: TerminalController) { following = scene?.let { it.runId to terminal.movesByHand }; follows = true; cameraAt = 0L }
 
+    /** Shows the bars from [fromMs] to [toMs] and stays there until the owner follows again. False when the chart has none of them. */
+    fun lookAt(terminal: TerminalController, fromMs: Long, toMs: Long): Boolean {
+        scene?.let { following = it.runId to terminal.movesByHand }
+        follows = false
+        return terminal.showPeriod(fromMs, toMs)
+    }
+
     /** The chart is not on the screen any more. */
     fun unseen() { working.values.forEach { it.pace.leave() }; cursors = emptyList() }
 

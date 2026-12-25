@@ -28,6 +28,7 @@ import com.fot.core.p23.qx.mission.ResearchGoal
 import kotlinx.serialization.Serializable
 import java.io.File
 import java.util.Locale
+import kotlin.math.abs
 
 /** One trained version of the small model that says how likely a visited level reverses the price. */
 @Serializable
@@ -64,6 +65,10 @@ data class LevelModelVersion(
     override fun withId(id: String) = copy(id = id)
 }
 
+/** Predictions of about the same size: what the model said on average, and how often it came true. */
+@Serializable
+data class CalibrationGroup(val visits: Int, val predicted: Double, val happened: Double)
+
 /** The predictions of a model on visits that no research had read. */
 @Serializable
 data class LevelModelTest(
@@ -91,7 +96,11 @@ data class LevelModelTest(
     override val level: Double? = null,
     /** How likely chance alone gives such an improvement over the strongest baseline. */
     val chance: Double? = null,
+    /** From the lowest predictions to the highest. Empty in tests of earlier versions and with too few visits. */
+    val calibration: List<CalibrationGroup> = emptyList(),
 ) : Sealed<LevelModelTest>, NewBarsTest {
+    /** Mean distance between what was predicted and what happened, or null when it was not measured. */
+    val calibrationError: Double? get() = calibration.sumOf { it.visits }.takeIf { it > 0 }?.let { n -> calibration.sumOf { abs(it.predicted - it.happened) * it.visits } / n }
     override val subject: String get() = "level-model:$modelId"
     override val order: Long get() = toMs
     override fun withId(id: String) = copy(id = id)
@@ -128,6 +137,12 @@ class LevelModels(directory: File, private val catalog: DatasetCatalog, private 
         fun inUse(symbol: String, timeframe: Timeframe): LevelModelVersion? =
             choices.lastOrNull { ResearchGoal.plain(it.symbol) == ResearchGoal.plain(symbol) && it.timeframe == timeframe }?.let { c -> versions.firstOrNull { it.id == c.modelId } }
         fun test(modelId: String): LevelModelTest? = tests.lastOrNull { it.modelId == modelId }
+        /** The model that was in use before the present one and may still be used, or null. */
+        fun before(symbol: String, timeframe: Timeframe): LevelModelVersion? {
+            val now = inUse(symbol, timeframe)?.id
+            return choices.filter { ResearchGoal.plain(it.symbol) == ResearchGoal.plain(symbol) && it.timeframe == timeframe }.asReversed()
+                .firstOrNull { it.modelId.isNotEmpty() && it.modelId != now && usable(it.modelId) }?.let { c -> versions.firstOrNull { it.id == c.modelId } }
+        }
         /** It passed a test on new bars, and the last test did not say the opposite. */
         fun usable(modelId: String): Boolean = tests.any { it.modelId == modelId && it.outcome == ForwardOutcome.BETTER } && test(modelId)?.outcome != ForwardOutcome.WORSE
     }
@@ -203,7 +218,8 @@ class LevelModels(directory: File, private val catalog: DatasetCatalog, private 
         val t = tests.add(LevelModelTest(modelId = modelId, opponentId = rival?.id.orEmpty(), look = look, datasetId = data.datasetId, fingerprint = data.fingerprint, fromMs = recent.first().openTimeEpochMs,
             toMs = recent.last().openTimeEpochMs, visits = visits.size, lossModel = model.average(), lossChance = baselines[0].average(), lossAverage = baselines[1].average(),
             lossOpponent = if (other != null) baselines[2].average() else null, gain = baselines[hardest].average() - model.average(), low = ranges[hardest].low, high = ranges[hardest].high, outcome = outcome,
-            market = MarketChanges.compare(history, recent), atMs = nowMs(), level = level, chance = chance)) ?: return no("The test could not be saved, so its result does not count.")
+            market = MarketChanges.compare(history, recent), atMs = nowMs(), level = level, chance = chance,
+            calibration = calibration(visits.map { own.probability(it) to it.reversed }))) ?: return no("The test could not be saved, so its result does not count.")
         val text = describe(t, rival)
         StudyClaims(KnowledgeLedger(memory, nowMs), "level-model:${t.id}", "level-models", listOf(t.datasetId), v.symbol,
             ClaimEvidenceContext(v.symbol, v.assetClass, v.timeframe.label, sampleUnit = "level visits", dataToMs = t.toMs + v.timeframe.minutes * 60_000L), look, listOf("No costs are deducted."))
@@ -221,6 +237,12 @@ class LevelModels(directory: File, private val catalog: DatasetCatalog, private 
         val v = state.versions.firstOrNull { it.id == modelId } ?: return Result.Refused("This model is not on this phone.")
         if (!state.usable(modelId)) return Result.Refused("Only a model that did better than chance on new bars can be used.")
         return choose(state, v.symbol, v.timeframe, modelId, "Model ${v.number} is used for ${v.symbol} ${v.timeframe.label} from now on.")
+    }
+
+    /** Back to the model that was in use before. The records of both stay. */
+    @Synchronized fun back(symbol: String, timeframe: Timeframe): Result {
+        val before = (state() ?: return Result.Refused(DAMAGED)).before(symbol, timeframe) ?: return Result.Refused("No earlier model of $symbol ${timeframe.label} can be used.")
+        return use(before.id)
     }
 
     @Synchronized fun stop(symbol: String, timeframe: Timeframe): Result {
@@ -262,6 +284,17 @@ class LevelModels(directory: File, private val catalog: DatasetCatalog, private 
         private const val FORECAST_BARS = 2_000
         private const val RUNS = 5_000
         private const val SEED = 20_261_201L
+
+        /** Groups of equal size from the lowest prediction to the highest, so no group rests on a few visits only. */
+        internal fun calibration(said: List<Pair<Double, Boolean>>): List<CalibrationGroup> {
+            val groups = minOf(GROUPS, said.size / MIN_IN_GROUP)
+            if (groups < 2) return emptyList()
+            val sorted = said.sortedBy { it.first }
+            return List(groups) { g -> sorted.subList(g * sorted.size / groups, (g + 1) * sorted.size / groups) }.map { part -> CalibrationGroup(part.size, part.sumOf { it.first } / part.size, part.count { it.second }.toDouble() / part.size) }
+        }
+
+        private const val GROUPS = 5
+        private const val MIN_IN_GROUP = 20
 
         private fun describe(t: LevelModelTest, rival: LevelModelVersion?): String {
             val word = when (t.outcome) {

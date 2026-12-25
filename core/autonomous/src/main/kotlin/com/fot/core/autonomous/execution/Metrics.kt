@@ -205,7 +205,9 @@ object MetricsCalculator {
             trades.sumOf { t ->
                 val entryNotional = t.entryPrice * t.quantity
                 val exitNotional = t.fills.filter { it.side == "EXIT" }.sumOf { it.price * it.quantity }
-                entryNotional + exitNotional
+                // The rate of the account, which is 1 in a run without one.
+                val units = t.riskPerUnit * t.quantity
+                (entryNotional + exitNotional) * if (units > 0.0) t.initialRiskAmount / units else 1.0
             } / initialEquity
         } else 0.0
         val costs = CostAttribution(

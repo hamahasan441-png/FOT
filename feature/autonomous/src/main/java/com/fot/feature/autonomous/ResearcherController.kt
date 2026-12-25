@@ -67,7 +67,7 @@ class ResearcherController internal constructor(private val controller: Autonomo
     fun pause() {
         stopped = true
         asked = false
-        if (controller.researcherMission) controller.pauseMission()
+        if (controller.researcherMission) controller.stopMission()
     }
 
     private fun change(edit: (Researcher) -> Unit) {

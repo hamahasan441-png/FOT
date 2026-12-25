@@ -4,6 +4,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -55,6 +56,15 @@ internal object ShellTestSupport {
     }
 
     /** Every route the catalog knows, with sample values for parameterised ones. */
+    /**
+     * The Lab takes the whole screen. It has no bar of the shell, and without a mission no chart either, so there are no prices
+     * without a source. With a mission the line above its chart names the source ([OmegaLabUiTest]).
+     */
+    fun assertLabHasNoBars(rule: androidx.compose.ui.test.junit4.ComposeTestRule) {
+        rule.onNodeWithTag("lab_empty").assertExists()
+        listOf("fot_shell_provenance", "fot_global_status", "fot_bottom_bar", "lab_chart").forEach { assertEquals(it, 0, rule.onAllNodesWithTag(it, useUnmergedTree = true).fetchSemanticsNodes().size) }
+    }
+
     fun concreteRoutes(): List<String> = FotDestinations.knownRoutes.map { r ->
         when (r) {
             "signals/{signalId}" -> "signals/SIG-DEMO-001"
@@ -120,6 +130,10 @@ class N02AppShellPhoneTest {
             } else {
                 val expected = if (now!!.startsWith(FotDestinations.TERMINAL_WORKSPACE_PREFIX)) "terminal" else now
                 assertEquals("$route opens $now", expected, rule.runOnIdle { ShellTestSupport.shown(nav) })
+            }
+            if (now == FotDestinations.LAB_ROUTE) {
+                ShellTestSupport.assertLabHasNoBars(rule)
+                continue
             }
             assertEquals("$route: provenance badges in the shell", 1, count("fot_shell_provenance"))
             assertEquals("$route: global status bars", 1, count("fot_global_status"))
@@ -218,6 +232,7 @@ class N02AppShellPhoneTest {
         assertEquals(0, count("fot_bottom_bar") + count("fot_top_bar") + count("terminal_toolbox"))
         rule.onNodeWithTag("terminal_full_chart_line").assertExists()
         rule.onNode(androidx.compose.ui.test.hasText("SYNTHETIC DEMO", substring = true) and androidx.compose.ui.test.hasAnyAncestor(androidx.compose.ui.test.hasTestTag("terminal_full_chart_line"))).assertExists()
+        rule.onNodeWithTag("terminal_full_speak").assertExists()
         rule.onNodeWithTag("terminal_full_master_ai").performClick()
         rule.waitForIdle()
         rule.onNodeWithTag("chat_input").assertExists()
@@ -350,6 +365,10 @@ class N02AppShellExpandedTest {
         for (route in ShellTestSupport.concreteRoutes()) {
             rule.runOnIdle { nav.navigate(route) { launchSingleTop = true } }
             rule.waitForIdle()
+            if (route == FotDestinations.LAB_ROUTE) {
+                ShellTestSupport.assertLabHasNoBars(rule)
+                continue
+            }
             assertEquals("$route: badges", 1, rule.onAllNodesWithTag("fot_shell_provenance", useUnmergedTree = true).fetchSemanticsNodes().size)
             assertEquals("$route: status bars", 1, rule.onAllNodesWithTag("fot_global_status", useUnmergedTree = true).fetchSemanticsNodes().size)
         }
@@ -368,6 +387,7 @@ class N02AppShellLandscapePhoneTest {
     fun landscapePhoneKeepsBadgeRiskSearchAndContent() {
         rule.setContent { FotApp(uiState = FotUiState()) }
         rule.waitForIdle()
+        rule.onNodeWithTag("fot_global_status_mode").assertIsDisplayed()
         rule.onNodeWithTag("fot_shell_provenance").assertIsDisplayed()
         rule.onNodeWithTag("fot_shell_risk").assertIsDisplayed()
         rule.onNodeWithTag("fot_top_bar_search").assertIsDisplayed()
@@ -385,6 +405,13 @@ class N02AppShellLandscapePhoneTest {
 class N02AppShellLargeFontTest {
     @get:Rule
     val rule = createComposeRule()
+
+    @Test
+    fun whereOrdersGoIsAlwaysVisible() {
+        rule.setContent { FotApp(uiState = FotUiState()) }
+        rule.waitForIdle()
+        rule.onNodeWithTag("fot_global_status_mode").assertIsDisplayed().assertTextContains("PAPER")
+    }
 
     @Test
     fun twoTimesFontWrapsTheTopBarInsteadOfClippingIt() {

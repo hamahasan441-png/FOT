@@ -8,6 +8,7 @@ import com.fot.core.model.Candle
 import com.fot.core.model.Timeframe
 import kotlinx.serialization.Serializable
 import kotlin.math.abs
+import kotlin.math.floor
 import kotlin.math.log10
 import kotlin.math.max
 import kotlin.math.min
@@ -269,6 +270,8 @@ class ChartGeometry(
     val priceScale: PriceScale = PriceScale.LINEAR,
     /** The whole series that [candles] is a part of. */
     val series: List<Candle> = candles,
+    /** How far every bar stands right of its place, in bars. Not zero only while the owner moves the chart. */
+    val offset: Float = 0f,
 ) {
     private val logLow = if (priceLow > 0.0) log10(priceLow) else Double.NaN
     private val logHigh = if (priceHigh > 0.0) log10(priceHigh) else Double.NaN
@@ -296,7 +299,13 @@ class ChartGeometry(
         }
     }
 
-    fun xForRelative(relativeIndex: Float): Float = plot.left + (relativeIndex + 0.5f) * barWidth
+    fun xForRelative(relativeIndex: Float): Float = plot.left + (relativeIndex + 0.5f + offset) * barWidth
+
+    /** The left edge of the place of a bar. */
+    fun leftOf(relativeIndex: Int): Float = plot.left + (relativeIndex + offset) * barWidth
+
+    /** The place at [x] in bars from the first drawn one: 0.5 is the middle of that bar. */
+    fun relativeAt(x: Float): Float = (x - plot.left) / barWidth - offset
 
     fun xForVisible(relativeIndex: Int): Float = xForRelative(relativeIndex.toFloat())
 
@@ -309,7 +318,8 @@ class ChartGeometry(
     /** The bar at [x], or null outside the plot and in the empty places after the last bar. */
     fun visibleIndexAtX(x: Float): Int? {
         if (candles.isEmpty() || x < plot.left || x > plot.right) return null
-        val rel = ((x - plot.left) / barWidth).toInt()
+        val rel = floor(relativeAt(x)).toInt()
+        if (rel < 0) return null
         // The right edge itself still belongs to the last place.
         return if (rel < candles.size) rel else (candles.size - 1).takeIf { x <= xForRelative(candles.size - 0.5f) }
     }
@@ -323,7 +333,11 @@ class ChartGeometry(
         /** Prices of drawings after the last bar widen the scale by at most this many heights of the bars on each side. */
         private const val MAX_WIDER = 3.0
 
-        /** [ahead] are prices that a drawing shows after the last bar. They count when these places are in view. */
+        /**
+         * [ahead] are prices that a drawing shows after the last bar. They count when these places are in view. With a
+         * [shift] the bars stand right of their places by this part of a bar, or left of them when it is negative, and
+         * the bar that comes into view on the other side is drawn too.
+         */
         fun build(
             candles: List<Candle>,
             viewport: ChartViewport,
@@ -331,11 +345,15 @@ class ChartGeometry(
             priceScale: PriceScale = PriceScale.LINEAR,
             paddingFraction: Double = 0.05,
             ahead: List<Double> = emptyList(),
+            shift: Float = 0f,
         ): ChartGeometry? {
             if (candles.isEmpty()) return null
             val clamped = viewport.clamp(candles.size)
             if (clamped.visibleCount == 0) return null
-            val visible = candles.subList(clamped.firstVisibleIndex, clamped.firstVisibleIndex + clamped.visibleCount)
+            val end = clamped.firstVisibleIndex + clamped.visibleCount
+            val before = if (shift > 0f && clamped.firstVisibleIndex > 0) 1 else 0
+            val after = if (shift < 0f && end < candles.size) 1 else 0
+            val visible = candles.subList(clamped.firstVisibleIndex - before, end + after)
             var lo = Double.MAX_VALUE
             var hi = -Double.MAX_VALUE
             for (c in visible) {
@@ -360,7 +378,7 @@ class ChartGeometry(
             }
             if (priceScale == PriceScale.LOG && lo <= 0.0) lo = max(hi * 0.0001, 1e-9)
             val barWidth = plot.width / clamped.places.toFloat()
-            return ChartGeometry(plot, visible, clamped.firstVisibleIndex, lo, hi, barWidth, priceScale, candles)
+            return ChartGeometry(plot, visible, clamped.firstVisibleIndex - before, lo, hi, barWidth, priceScale, candles, shift - before)
         }
     }
 }
@@ -386,7 +404,7 @@ class ChartTimePriceMapper(
 
     fun timeForX(x: Float): Long {
         if (candles.isEmpty() || barIntervalMs <= 0L) return 0L
-        val place = first + (x - geometry.plot.left) / geometry.barWidth - 0.5
+        val place = first + geometry.relativeAt(x) - 0.5
         val bar = kotlin.math.floor(place).toInt().coerceIn(0, candles.lastIndex)
         return candles[bar].openTimeEpochMs + ((place - bar) * barIntervalMs).toLong()
     }
@@ -394,7 +412,7 @@ class ChartTimePriceMapper(
     /** The open time of the bar at [x]; after the last bar that of the bar that would be there. */
     fun barTimeForX(x: Float): Long {
         if (candles.isEmpty() || barIntervalMs <= 0L) return 0L
-        val place = first + Math.round((x - geometry.plot.left) / geometry.barWidth - 0.5f)
+        val place = first + Math.round(geometry.relativeAt(x) - 0.5f)
         return candles.getOrNull(place)?.openTimeEpochMs ?: if (place < 0) candles.first().openTimeEpochMs else candles.last().openTimeEpochMs + (place - candles.lastIndex) * barIntervalMs
     }
 
@@ -410,6 +428,9 @@ class ChartTimePriceMapper(
 
     fun priceForY(y: Float): Double = geometry.priceForY(y)
 }
+
+/** The view after a move. [shift] is the part of a bar that is left, between -1 and 1. [stopped] says that there are no more bars that way. */
+data class ChartSlide(val viewport: ChartViewport, val shift: Float, val stopped: Boolean)
 
 /** Pure interaction rules for pan, zoom, replay, layout, links and layer ordering. */
 object ChartInteraction {
@@ -443,6 +464,19 @@ object ChartInteraction {
         if (total <= 0) return ChartViewport(0, 0)
         val clamped = viewport.clamp(total, ahead)
         return clamped.copy(firstVisibleIndex = clamped.firstVisibleIndex + deltaBars).clamp(total, ahead)
+    }
+
+    /** Moves the bars by [bars] to the right, or to the left when it is negative, also by a part of a bar. [shift] is what the last move left. */
+    fun slide(viewport: ChartViewport, total: Int, shift: Float, bars: Float, ahead: Int = viewport.space): ChartSlide {
+        val before = viewport.clamp(total, ahead)
+        val want = shift + bars
+        val whole = want.toInt()
+        val next = pan(before, total, -whole, ahead)
+        val rest = want - whole
+        // The next bar on that side has to exist, else the chart would show an empty strip.
+        val stopped = before.firstVisibleIndex - next.firstVisibleIndex != whole ||
+            rest > 0f && pan(next, total, -1, ahead) == next || rest < 0f && pan(next, total, 1, ahead) == next
+        return ChartSlide(next, if (stopped) 0f else rest, stopped)
     }
 
     /** factor > 1 shows more bars (zoom out); factor < 1 shows fewer bars (zoom in). Without an anchor the last bar stays in view when it is, else the middle. */

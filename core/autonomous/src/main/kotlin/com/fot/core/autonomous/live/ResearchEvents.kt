@@ -1,5 +1,6 @@
 package com.fot.core.autonomous.live
 
+import com.fot.core.common.noted
 import kotlinx.serialization.Serializable
 
 /** The logical part of the one Master AI that did a piece of work. A role is a label of real work, not a separate model. */
@@ -41,6 +42,8 @@ enum class ResearchEventKind(val flow: Boolean = false) {
     CHART_OPENED, INSTRUMENT_CHANGED, TIMEFRAME_CHANGED,
     SCAN_STARTED, PATTERN_DETECTED, FORMULA_CREATED, HYPOTHESIS_CREATED,
     INDICATOR_ADDED, DRAWING_CREATED, DRAWING_UPDATED,
+    /** One strategy of a search. There are hundreds of them, and the search keeps them all. */
+    STRATEGY_TRIED(true),
     STRATEGY_GENERATED,
     BACKTEST_STARTED, BARS_TESTED(true), TRADE_OPENED(true), TRADE_CLOSED(true), BACKTEST_COMPLETED,
     FAILURE_DETECTED,
@@ -115,7 +118,7 @@ class ResearchEvents(
             e
         }
         // A view must never stop research, so a journal that cannot be written loses its line and nothing else.
-        if (!event.kind.flow) runCatching { keep?.invoke(event) }
+        if (!event.kind.flow) runCatching { keep?.invoke(event) }.noted("Journal of the research")
         return event
     }
 

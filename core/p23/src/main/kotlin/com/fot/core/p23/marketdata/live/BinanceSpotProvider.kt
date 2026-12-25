@@ -15,6 +15,7 @@ import com.fot.core.model.InstrumentId
 import com.fot.core.model.LotSize
 import com.fot.core.model.Timeframe
 import com.fot.core.p23.marketdata.catalog.DatasetTradeDetail
+import com.fot.core.p23.marketdata.events.Trade
 import com.fot.core.p23.marketdata.fetch.BinanceArchive
 import com.fot.core.p23.marketdata.fetch.DownloadTransport
 import com.fot.core.p23.marketdata.fetch.FeedRetryPolicy
@@ -179,20 +180,38 @@ class BinanceSpotProvider(
         }
     }
 
-    /** The best [BOOK_LEVELS] prices on both sides of the order book now. The answer has no time, so it gets the one of its arrival. */
-    fun book(instrument: Instrument): ProviderResult<BookSnapshot> {
+    /** The best [levels] prices on both sides of the order book now. The answer has no time, so it gets the one of its arrival. */
+    fun book(instrument: Instrument, levels: Int = BOOK_LEVELS): ProviderResult<BookSnapshot> {
         val symbol = instrument.id.value
         if (!SYMBOL.matches(symbol)) return ProviderResult.Failure("INVALID_SYMBOL", SYMBOL_HELP)
-        return when (val got = get("$HOST/api/v3/depth?symbol=$symbol&limit=$BOOK_LEVELS")) {
+        return when (val got = get("$HOST/api/v3/depth?symbol=$symbol&limit=$levels")) {
             is ProviderResult.Failure -> got
             is ProviderResult.Success -> runCatching {
                 fun side(name: String) = got.value.jsonObject.getValue(name).jsonArray.map { it.jsonArray }
                     .map { BookLevel(it[0].jsonPrimitive.content.exact(), it[1].jsonPrimitive.content.exact()) }
                 ProviderResult.Success(BookSnapshot(symbol, VENUE, FEED_ID, exchangeNowMs(), side("bids"), side("asks"), got.value.jsonObject.text("lastUpdateId").toLong(),
-                    BookSyncState.SYNCHRONIZED, isCompleteSnapshot = true, provenance = provenance(SourceKind.EXCHANGE_BOOK_STREAM, QuantVolume.UNKNOWN)))
+                    BookSyncState.SYNCHRONIZED, isCompleteSnapshot = true, provenance = bookSource()))
             }.getOrElse { unreadable() }
         }
     }
+
+    /** The exchange answers with the book of this moment, so the age is what the way here can have taken. */
+    override fun offer(instrument: Instrument): ProviderResult<LiveOffer> {
+        val asked = System.nanoTime()
+        return when (val got = book(instrument, OFFER_LEVELS)) {
+            is ProviderResult.Failure -> got
+            is ProviderResult.Success -> got.value.let { b ->
+                if (!b.hasBothSides) ProviderResult.Failure("NO_OFFER", "The book of ${instrument.symbol} is empty.")
+                else ProviderResult.Success(LiveOffer(b.bids.first().price.toDouble(), b.asks.first().price.toDouble(), (System.nanoTime() - asked) / 1_000_000))
+            }
+        }
+    }
+
+    internal fun bookSource() = provenance(SourceKind.EXCHANGE_BOOK_STREAM, QuantVolume.UNKNOWN)
+
+    /** A trade of the stream in the form that [trades] gives. */
+    internal fun trade(t: Trade) = TradeEvent(t.id, t.head.sequence, t.head.eventMs, t.price, t.size, t.head.instrumentId, VENUE, FEED_ID, t.taker, t.method, estimatedSide = false,
+        provenance = provenance(SourceKind.EXCHANGE_TRADE_STREAM, QuantVolume.REAL_TRADE_VOLUME))
 
     private fun provenance(kind: SourceKind, volume: QuantVolume) = QuantProvenance(FEED_ID, VENUE, FEED_ID, kind, isSynthetic = false,
         volumeSemantics = volume, capturedAtMs = exchangeNowMs(), quality = QuantDataQuality.GOOD, licenseLabel = IDENTITY.licenseLabel)
@@ -288,7 +307,8 @@ class BinanceSpotProvider(
         const val NOT_OFFERED = "NOT_OFFERED"
         const val MAX_LIMIT = LiveSources.MAX_LIMIT
         const val BOOK_LEVELS = 100
-        private const val VENUE = "Binance spot"
+        private const val OFFER_LEVELS = 5
+        internal const val VENUE = "Binance spot"
         const val SYMBOL_HELP = "Use the exchange symbol in capital letters without separators, for example BTCUSDT."
 
         private const val HOST = "https://data-api.binance.vision"

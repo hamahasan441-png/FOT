@@ -13,11 +13,14 @@ import com.fot.core.p23.agent.knowledge.KnowledgeBrief
 import com.fot.core.p23.agent.knowledge.KnowledgeVault
 import com.fot.core.p23.ai.*
 import com.fot.core.p23.common.Hashing
+import com.fot.core.p23.omega.dna.StrategyDna
 import com.fot.core.strategy.builder.StrategyValidator
 import com.fot.core.strategy.dsl.Operand
 import com.fot.core.strategy.dsl.RuleExpr
 import com.fot.core.strategy.dsl.RuleOperator
 import com.fot.core.strategy.model.*
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -25,8 +28,13 @@ import kotlinx.serialization.json.JsonPrimitive
 
 /** Bounded first discovery grammar. No generated executable source or arbitrary indicator IDs. */
 @Serializable
-enum class QxRecipeFamily { EMA_CROSS, EMA_RSI_CONFIRM, RSI_REVERSION, FACTOR_SCORE, LEVEL_BOUNCE }
+enum class QxRecipeFamily {
+    EMA_CROSS, EMA_RSI_CONFIRM, RSI_REVERSION, FACTOR_SCORE, LEVEL_BOUNCE,
+    /** Built from the parts of a [StrategyDna], which can also sell short. */
+    DNA,
+}
 
+@OptIn(ExperimentalSerializationApi::class)
 @Serializable
 data class QxStrategyRecipe(
     val family: QxRecipeFamily,
@@ -47,12 +55,14 @@ data class QxStrategyRecipe(
     val scoreBars: Int = 0,
     /** FACTOR_SCORE: standard deviations above the mean at which the rule enters. LEVEL_BOUNCE: the value itself. */
     val entryScore: Double = 0.0,
+    /** DNA only: the whole strategy. [atrMultiple] and [targetR] repeat its stop and target. */
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val dna: StrategyDna? = null,
 ) {
     /** The parsed formula; throws [FactorSyntaxException] when it is not valid. */
     fun expression(): FactorExpression = FactorLibrary.find(formula.trim())?.expression ?: FactorExpression.parse(formula)
 
     /** What the formula reads from every bar. */
-    val reads: Set<FactorField> get() = if (formula.isEmpty()) emptySet() else expression().fields
+    val reads: Set<FactorField> get() = dna?.reads ?: if (formula.isEmpty()) emptySet() else expression().fields
 
     /** Distance of the formula from its recent mean, in standard deviations. */
     internal fun scoreText(): String = FormulaIndicator.scoreText(expression().text, scoreBars)
@@ -93,7 +103,13 @@ data class QxStrategyRecipe(
             add("EMA_CROSS requires unused RSI parameters 14 and 50.")
         if (family == QxRecipeFamily.RSI_REVERSION && (fastPeriod != 20 || slowPeriod != 50))
             add("RSI_REVERSION requires unused EMA parameters 20 and 50.")
-        if (family == QxRecipeFamily.FACTOR_SCORE || family == QxRecipeFamily.LEVEL_BOUNCE) addAll(factorErrors())
+        if ((family == QxRecipeFamily.DNA) != (dna != null)) add("Only the family DNA has parts, and it needs them.")
+        if (family == QxRecipeFamily.DNA) dna?.let {
+            if (fastPeriod != 20 || slowPeriod != 50 || rsiPeriod != 14 || rsiThreshold != 50 || formula.isNotEmpty() || scoreBars != 0 || entryScore != 0.0) add("DNA requires unused parameters 20, 50, 14 and 50, and no formula.")
+            if (atrMultiple != it.stopAtr || targetR != it.targetR) add("The stop and target must be those of the parts.")
+            addAll(it.errors())
+        }
+        else if (family == QxRecipeFamily.FACTOR_SCORE || family == QxRecipeFamily.LEVEL_BOUNCE) addAll(factorErrors())
         else if (formula.isNotEmpty() || scoreBars != 0 || entryScore != 0.0) add("$family has no formula.")
     }
 
@@ -106,6 +122,7 @@ data class QxStrategyRecipe(
             when (family) {
                 QxRecipeFamily.FACTOR_SCORE -> listOf(expression().orderFingerprint, scoreBars, entryScore)
                 QxRecipeFamily.LEVEL_BOUNCE -> if (formula.isEmpty()) emptyList() else listOf(expression().fingerprint, entryScore)
+                QxRecipeFamily.DNA -> listOf(dna!!.key())
                 else -> emptyList()
             })
             .joinToString("|"))
@@ -114,13 +131,24 @@ data class QxStrategyRecipe(
     fun summary(): String = when (family) {
         QxRecipeFamily.FACTOR_SCORE -> "score($scoreBars) of ${formula.trim()} above $entryScore"
         QxRecipeFamily.LEVEL_BOUNCE -> "visit to a support that holds" + if (formula.isEmpty()) "" else ", ${formula.trim()} above $entryScore"
+        QxRecipeFamily.DNA -> dna!!.summary()
         else -> "EMA=$fastPeriod/$slowPeriod RSI=$rsiPeriod/$rsiThreshold"
-    } + " ATR=$atrMultiple R=$targetR"
+    } + if (family == QxRecipeFamily.DNA) "" else " ATR=$atrMultiple R=$targetR"
+
+    /** The same rule with another distance of the stop, or null when it cannot be wider or nearer. */
+    fun withStop(atr: Double): QxStrategyRecipe? = when {
+        dna == null -> copy(atrMultiple = atr)
+        dna.structureBars > 0 -> null
+        else -> copy(atrMultiple = atr, dna = dna.copy(stopAtr = atr))
+    }
 
     companion object {
         const val MAX_FORMULA = 300
         /** Leaves most of the first 300-bar window for decisions. */
         const val MAX_REACH = 120
+
+        /** A recipe for [dna]. */
+        fun of(dna: StrategyDna, hypothesis: String, alternative: String) = QxStrategyRecipe(QxRecipeFamily.DNA, 20, 50, 14, 50, dna.stopAtr, dna.targetR, hypothesis, alternative, dna = dna)
     }
 }
 
@@ -224,6 +252,19 @@ object QxAiDiscovery {
             timeoutMs = 30_000L, modelOverride = model,
         )
 
+    /** True when the question has a size that FOT may send. */
+    internal fun bounded(idea: QxDirectIdea) = idea.datasetId.isNotBlank() && idea.symbol.isNotBlank() && idea.symbol.length <= 80 &&
+        idea.goal.length <= 1000 && idea.goal.trim().length >= 8 && idea.knowledge.text.length <= MAX_KNOWLEDGE
+
+    /** The question for a provider that has a format of its own. */
+    internal fun messages(idea: QxDirectIdea): List<AiMessage> = buildRequest(idea.symbol, idea.timeframe, idea.model, idea.goal, "messages", idea.knowledge.text).messages
+
+    /** The draft in [raw], with the knowledge that the model had. */
+    internal fun read(idea: QxDirectIdea, auditId: String, raw: String): QxDiscoveryResult = when (val parsed = parseDraft(idea.datasetId, idea.symbol, idea.timeframe, idea.model, auditId, raw)) {
+        is QxDiscoveryResult.Blocked -> QxDiscoveryResult.Blocked(parsed.reason + " Reservation retained.")
+        is QxDiscoveryResult.Proposed -> parsed.copy(draft = parsed.draft.copy(knowledgeRefs = idea.knowledge.refs))
+    }
+
     internal fun parseDraft(datasetId: String, symbol: String, timeframe: Timeframe,
                             model: String, auditId: String, raw: String): QxDiscoveryResult {
         fun blocked(reason: String) = QxDiscoveryResult.Blocked(reason)
@@ -256,6 +297,7 @@ object QxRecipeCompiler {
     fun compile(draft: QxAiDraft, asset: AssetClass, frozenAtMs: Long): StrategyDefinition {
         val r = draft.recipe
         require(r.errors().isEmpty()) { r.errors().joinToString("; ") }
+        // The parts bring their own rules, which replace the ones written here.
         require(asset != AssetClass.UNKNOWN && frozenAtMs > 0 && draft.modelId.isNotBlank() && draft.auditId.isNotBlank())
         fun ema(p: Int) = Operand.IndicatorValue("ema", "ema", mapOf("period" to p.toDouble()))
         val rsi = Operand.IndicatorValue("rsi", "rsi", mapOf("period" to r.rsiPeriod.toDouble()))
@@ -292,7 +334,7 @@ object QxRecipeCompiler {
             exit = RuleExpr.Condition(fast, RuleOperator.CROSSES_BELOW, slow)
         }
         val base = ResearchStrategyFactory.baseTrend()
-        val candidate = base.copy(
+        var candidate = base.copy(
             id = strategyId(r.family),
             name = (if (draft.comparedSignals > 0) "QX factor draft: " else "QX AI draft: ") + r.family.name,
             description = (if (draft.comparedSignals > 0) "Untested comparison result: " else "Untested AI proposal: ") + r.hypothesis,
@@ -315,6 +357,7 @@ object QxRecipeCompiler {
             rollbackVersionId = null, testReports = emptyList(), riskValidation = null, ownerApproval = null,
             notes = (if (draft.comparedSignals > 0) "Chosen from ${draft.comparedSignals} compared signals; source=" else "Advisory AI draft; model=") + draft.modelId + "; audit=" + draft.auditId,
         )
+        r.dna?.let { candidate = it.rules(candidate).copy(knownWeaknesses = listOf(r.alternative, "Built from fixed parts and not independently validated.")) }
         val errors = StrategyValidator.validate(candidate)
         require(errors.isEmpty()) { errors.joinToString("; ") }
         return candidate

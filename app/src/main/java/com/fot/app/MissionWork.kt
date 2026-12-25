@@ -24,7 +24,7 @@ class MissionWorker(context: Context, params: WorkerParameters) : CoroutineWorke
     override suspend fun doWork(): Result {
         val research = withContext(Dispatchers.Main) { FotControllers.shared(applicationContext).autonomous }
         if (!research.power.rules.inBackground) return Result.success()
-        val ask = directConnection(applicationContext).mission
+        val ask = directConnection(applicationContext, research).mission
         while (withContext(Dispatchers.IO) { research.resumeMission(ask) }) {
             // The phone needs a rest. Waiting here would only keep it awake.
             if (research.missionWaiting) return Result.retry()

@@ -79,6 +79,14 @@ sealed interface StopRule {
     data class AtrMultiple(val multiplier: Double, val atrPeriod: Int = 14) : StopRule
 @Serializable
     data class Percent(val percent: Double) : StopRule
+
+    /**
+     * Behind the lowest low (for a short trade the highest high) of the last [bars] closed bars, and [padding] times the
+     * ATR further. [scale] stretches the distance from the close of the signal bar. The stop is never nearer than [nearest] times the ATR,
+     * because a stop inside the usual noise would make the position too large.
+     */
+@Serializable
+    data class Structure(val bars: Int, val padding: Double = 0.25, val scale: Double = 1.0, val nearest: Double = 0.5, val atrPeriod: Int = 14) : StopRule
 }
 
 @Serializable

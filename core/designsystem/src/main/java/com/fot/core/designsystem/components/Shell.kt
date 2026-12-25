@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Science
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
@@ -91,6 +92,8 @@ fun FotTopBar(
     layoutMenu: (@Composable () -> Unit)? = null,
     /** What Master AI does now, on its button. */
     mood: AiMood = AiMood.REST,
+    /** Listens to the owner. A phone has it in the bottom bar, where there is room for it. */
+    onSpeak: (() -> Unit)? = null,
 ) {
     val t = FotTheme.tokens
     Surface(modifier = modifier.fillMaxWidth().fotBar(lineAtBottom = true), color = Color.Transparent, contentColor = t.colors.textPrimary) {
@@ -120,6 +123,7 @@ fun FotTopBar(
                 Spacer(Modifier.weight(1f))
                 layoutMenu?.invoke()
                 FotIconButton(Icons.Filled.Search, "Search commands and workspaces (Ctrl+K)", onSearch, tint = t.colors.textSecondary, testTag = "fot_top_bar_search")
+                if (onSpeak != null) SpeakButton(onSpeak)
                 if (onMasterAi != null) {
                     Box(
                         Modifier.size(t.space.touchTarget).clickable(role = Role.Button, onClick = onMasterAi)
@@ -149,6 +153,8 @@ fun FotGlobalStatusBar(
     onRisk: () -> Unit,
     modifier: Modifier = Modifier,
     compact: Boolean = false,
+    /** Where orders of the owner go. It is always visible, on every size of the screen. */
+    modeText: String? = null,
 ) {
     val t = FotTheme.tokens
     Row(
@@ -164,6 +170,7 @@ fun FotGlobalStatusBar(
             modifier = Modifier.clickable(role = Role.Button, onClickLabel = "Open Risk Management") { onRisk() }.testTag("fot_global_status_risk"))
         FotText(dataText, color = dataTone.color(), style = t.type.numericDense, maxLines = 1,
             modifier = Modifier.weight(1f).testTag("fot_global_status_data"))
+        modeText?.let { FotText(it, color = t.colors.accent, style = t.type.numericDense, maxLines = 1, modifier = Modifier.testTag("fot_global_status_mode")) }
         if (!compact) {
             FotText(paperText, color = t.colors.textSecondary, style = t.type.numericDense, maxLines = 1, modifier = Modifier.testTag("fot_global_status_paper"))
             FotText(jobsText, color = t.colors.textSecondary, style = t.type.numericDense, maxLines = 1, modifier = Modifier.testTag("fot_global_status_jobs"))
@@ -171,13 +178,17 @@ fun FotGlobalStatusBar(
     }
 }
 
-/** Phone primary navigation: the three main screens. */
+@Composable
+private fun SpeakButton(onSpeak: () -> Unit) = FotIconButton(Icons.Filled.Mic, "Speak to Master AI", onSpeak, tint = FotTheme.tokens.colors.textSecondary, testTag = "fot_speak")
+
+/** Phone primary navigation: the three main screens, then the button that listens. */
 @Composable
 fun FotGroupBottomBar(
     items: List<FotNavGroup>,
     selected: FotNavGroup?,
     onSelect: (FotNavGroup) -> Unit,
     modifier: Modifier = Modifier,
+    onSpeak: (() -> Unit)? = null,
 ) {
     val t = FotTheme.tokens
     Surface(modifier = modifier.fillMaxWidth().fotBar(lineAtBottom = false).testTag("fot_bottom_bar"), color = Color.Transparent, contentColor = t.colors.textPrimary) {
@@ -194,6 +205,7 @@ fun FotGroupBottomBar(
                         modifier = Modifier.weight(1f).heightIn(min = t.layout.shellBottomBarHeight).testTag("bottom_nav_${item.key}"),
                     )
                 }
+                if (onSpeak != null) SpeakButton(onSpeak)
             }
         }
     }

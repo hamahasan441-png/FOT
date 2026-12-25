@@ -8,7 +8,7 @@ The rule is not weakened: the older phase scans still run, and this scan fails w
    unconditionally (missing, commented out, or inside an ``if``/``when``);
 2. ``FotTopBar`` does not render ``FotRiskStateChip`` unconditionally;
 3. ``FotApp.kt`` does not call ``ShellTopBar(`` and ``ShellStatusBar(`` exactly once each, outside any
-   ``if`` but the one of the full chart (V5-DEC-10), whose own line must name the source of the prices, in the composable that hosts the app's only ``NavHost(``;
+   ``if`` but the one of the full chart (V5-DEC-10) and of the OMEGA Lab, whose own line must name the source of the prices, in the composable that hosts the app's only ``NavHost(``;
 4. ``FotApp.kt`` has more than one ``NavHost(`` (a route outside the shell), or a ``composable(`` route
    registered after the shell's closing status bar;
 5. the shell's provenance is not taken from ``ShellPresentation.provenance(status.provenance)``, i.e.
@@ -93,25 +93,44 @@ def conditional_depth(body: str, index: int) -> int:
     return braced + (1 if inline else 0)
 
 
-# V5-DEC-10: the full chart hides the bars. It is the only case, and its own line still names the source of the prices.
-FULL_CHART = re.compile(r"\bval fullChart = terminalController\.immersive && currentRoute == TERMINAL_ROUTE\b")
+# V5-DEC-10: the full chart hides the bars, and so does the Lab, which the OMEGA contract (section 2) asks for on the whole
+# screen. These are the only two cases, and in both a line above the chart still names the source of the prices.
+FULL_CHART = re.compile(r"\bval wholeChart = terminalController\.immersive && currentRoute == TERMINAL_ROUTE\b")
+FULL_SCREEN = re.compile(r"\bval fullChart = wholeChart \|\| currentRoute == FotDestinations\.LAB_ROUTE\s*$", re.M)
 CHART = "feature/workspace/src/main/java/com/fot/feature/workspace/terminal/ChartTerminalScreen.kt"
+LAB_CHART = "feature/workspace/src/main/java/com/fot/feature/workspace/terminal/ChartTerminalBody.kt"
+LAB = "feature/autonomous/src/main/java/com/fot/feature/autonomous/OmegaLabScreen.kt"
 
 
 def full_chart_problems(root: Path, host: str) -> list[str]:
-    """Checks the one case in which the bars may be hidden; empty when the bars are never hidden."""
+    """Checks the two cases in which the bars may be hidden; empty when the bars are never hidden."""
     if "if (!fullChart)" not in host:
         return []
     problems = []
-    if not FULL_CHART.search(host):
-        problems.append(f"{APP}: only the full chart of the terminal route may hide the bars")
-    chart = root / CHART
+    if not FULL_CHART.search(host) or not FULL_SCREEN.search(host):
+        problems.append(f"{APP}: only the full chart of the terminal route and the Lab may hide the bars")
+
     # The label is a string, so only the comments go here.
-    body = re.sub(r"^\s*//.*$", "", chart.read_text(encoding="utf-8"), flags=re.M) if chart.is_file() else ""
-    line = function_body(body, "FullChartLine") or ""
-    if "if (immersive) FullChartLine(" not in body or "SYNTHETIC DEMO" not in line or "feedBadge(" not in line:
+    def read(rel: str) -> str:
+        path = root / rel
+        return re.sub(r"^\s*//.*$", "", path.read_text(encoding="utf-8"), flags=re.M) if path.is_file() else ""
+
+    chart = read(CHART)
+    source = re.search(r"fun PriceSource\(.*?^\)", chart, re.S | re.M)
+    names = source is not None and "isSynthetic) \"SYNTHETIC DEMO\" else controller.feedBadge(" in source.group(0)
+    if not names or "if (immersive) FullChartLine(" not in chart or not always(chart, "FullChartLine", "PriceSource("):
         problems.append(f"{CHART}: the line of the full chart must name the source of the prices")
+    lab = read(LAB)
+    if not names or not always(read(LAB_CHART), "ResearchChart", "PriceSource(") or "ResearchChart(" not in lab or "FotChartPane(" in lab:
+        problems.append(f"{LAB}: the chart of the Lab must name the source of the prices")
     return problems
+
+
+def always(source: str, function: str, call: str) -> bool:
+    """True when [function] makes [call] and no condition stands before it."""
+    body = function_body(source, function) or ""
+    at = body.find(call)
+    return at >= 0 and conditional_depth(body, at) == 0
 
 
 def check(root: Path) -> list[str]:

@@ -19,6 +19,7 @@ import com.fot.core.p23.qx.mission.MissionState
 import com.fot.core.p23.qx.mission.MissionStore
 import com.fot.core.p23.qx.mission.PhoneHeat
 import com.fot.core.p23.qx.mission.PhoneState
+import com.fot.core.p23.qx.mission.ResourceProfile
 import com.fot.feature.autonomous.AutonomousController
 import com.fot.feature.autonomous.QuantDestination
 import com.fot.feature.autonomous.QuantOsScreen
@@ -80,6 +81,8 @@ class MissionPowerTest {
         var askedAndroid = 0
         c.power.phone = { PhoneState(batteryPercent = 80, heat = heat) }
         c.power.finishLater = { askedAndroid++ }
+        val priorities = java.util.Collections.synchronizedList(ArrayList<Int>())
+        c.power.threadPriority = { { nice -> priorities += nice } }
         rule.setContent { QuantOsScreen(controller = c) }
         rule.waitForIdle()
         rule.onNodeWithTag("mission_text").performTextInput("Gold M5: find a trend rule")
@@ -95,6 +98,9 @@ class MissionPowerTest {
         heat = PhoneHeat.NORMAL
         waitUntil { c.mission?.state == MissionState.COMPLETE && !c.missionActive }
         assertEquals("one request for each start", 2, askedAndroid)
+        assertEquals("a hot phone gets the smallest profile", ResourceProfile.ECO.researchNice, priorities.first())
+        assertTrue("$priorities", ResourceProfile.BALANCED.researchNice in priorities)
+        assertEquals("the thread gets its priority back", 0, priorities.last())
     }
 
     @Test

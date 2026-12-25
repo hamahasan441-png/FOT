@@ -1,16 +1,8 @@
 package com.fot.feature.autonomous
 
 import android.content.Context
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Text
 import androidx.compose.runtime.*
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import com.fot.core.autonomous.execution.DatasetSource
 import com.fot.core.designsystem.components.*
 import com.fot.core.designsystem.theme.FotTheme
@@ -24,82 +16,6 @@ import kotlinx.coroutines.withContext
 
 internal fun qxBudgetLedger(context: Context) =
     QxBudgetLedger(File(context.noBackupFilesDir, "qx-direct-reservations.v1"))
-
-@Composable
-internal fun QxDirectSettings() {
-    val context = LocalContext.current.applicationContext
-    val scope = rememberCoroutineScope()
-    val colors = FotTheme.tokens.colors
-    var expanded by remember { mutableStateOf(false) }
-    var busy by remember { mutableStateOf(false) }
-    var message by remember { mutableStateOf("") }
-    FotPanelSection("QX · Direct OpenRouter", trailing = "OPT IN") {
-        FotButton(if (expanded) "Hide credentials" else "Manage personal key", onClick = {
-            expanded = !expanded
-        }, enabled = !busy, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL)
-        if (expanded) {
-            var password by remember { mutableStateOf("") }
-            var reserved by remember { mutableStateOf("Checking…") }
-            LaunchedEffect(context) {
-                reserved = withContext(Dispatchers.IO) {
-                    qxBudgetLedger(context).total()?.toPlainString() ?: "Unavailable"
-                }
-            }
-            FotKeyValueRow("Cumulative reservations (USD)", reserved)
-            FotNotice("Stored encrypted on this device with Android Keystore. Saving sends nothing. Confirm each direct request in Frozen research. Removing the key preserves reservations.", tone = colors.info)
-            OutlinedTextField(value = password, onValueChange = { if (it.length <= 512) password = it },
-                modifier = Modifier.fillMaxWidth().testTag("qx_private_key"), singleLine = true,
-                label = { Text("Personal OpenRouter key") }, enabled = !busy,
-                visualTransformation = PasswordVisualTransformation(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false))
-            fun manage(remove: Boolean) {
-                if (busy) return
-                busy = true
-                val bytes = password.toByteArray(Charsets.UTF_8)
-                password = ""
-                scope.launch {
-                    try {
-                        message = withContext(Dispatchers.IO) {
-                            val vault = QxCredentialVault(context)
-                            if (remove) {
-                                if (vault.clear()) "Key removed." else "Could not confirm removal."
-                            } else if (vault.save(bytes)) "Saved locally. Access unverified." else "Key could not be saved."
-                        }
-                    } catch (e: CancellationException) { throw e }
-                    catch (_: Exception) { message = "Credential storage unavailable." }
-                    finally { bytes.fill(0); busy = false }
-                }.invokeOnCompletion { bytes.fill(0) }
-            }
-            FotButton("Save or replace key", onClick = { manage(false) }, enabled = !busy && password.length in 16..512,
-                variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "qx_key_save")
-            FotButton("Check saved key with OpenRouter", onClick = {
-                if (busy) return@FotButton
-                busy = true
-                message = "Checking the stored credential…"
-                scope.launch {
-                    try {
-                        message = withContext(Dispatchers.IO) {
-                            val key = QxCredentialVault(context).read()
-                                ?: return@withContext "No readable key. Save your personal key first."
-                            when (checkQxSavedKey(key)) {
-                                QxKeyStatus.ACCEPTED -> "OpenRouter accepted the stored key. No model request was sent."
-                                QxKeyStatus.DENIED -> "OpenRouter denied access for this key."
-                                QxKeyStatus.RATE_LIMITED -> "OpenRouter limited the check. Try again later."
-                                QxKeyStatus.UNAVAILABLE -> "Key status unavailable."
-                            }
-                        }
-                    } catch (e: CancellationException) { throw e }
-                    catch (_: Exception) { message = "Key status unavailable." }
-                    finally { busy = false }
-                }
-            }, enabled = !busy && password.isEmpty(), variant = FotButtonVariant.SECONDARY,
-                size = FotButtonSize.SMALL, testTag = "qx_key_check")
-            FotButton("Remove stored key", onClick = { manage(true) }, enabled = !busy,
-                variant = FotButtonVariant.DESTRUCTIVE, size = FotButtonSize.SMALL, testTag = "qx_key_remove")
-            if (message.isNotBlank()) FotNotice(message, tone = colors.info)
-        }
-    }
-}
 
 @Composable
 internal fun QxDirectResearch(controller: AutonomousController, selected: DatasetSource.Catalog?,

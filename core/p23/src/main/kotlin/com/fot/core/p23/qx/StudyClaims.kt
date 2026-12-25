@@ -40,14 +40,14 @@ internal sealed interface StudyBars {
     class Ready(val manifest: DatasetManifest, val series: MarketSeries, val tradedVolume: Boolean) : StudyBars
 
     companion object {
-        /** The last [maxBars] bars before the reserved data of the dataset. */
-        fun load(catalog: FileDatasetCatalog, datasetId: String, maxBars: Int, developmentLimit: (String) -> Long?): StudyBars {
+        /** The last [maxBars] bars before the reserved data of the dataset, and none before [fromMs]. */
+        fun load(catalog: FileDatasetCatalog, datasetId: String, maxBars: Int, fromMs: Long? = null, developmentLimit: (String) -> Long?): StudyBars {
             val manifest = catalog.get(datasetId) ?: return Unavailable("The selected dataset is not in the catalog.")
             val timeframe = manifest.resolution.timeframe ?: return Unavailable("The selected dataset has no bars.")
             FactorMarket.blocked(manifest)?.let { return Unavailable(it) }
             val limit = developmentLimit(datasetId) ?: return Unavailable("Cannot verify frozen research history.")
             val end = minOf(manifest.timeRangeUtc.lastEventMs, if (limit == Long.MAX_VALUE) limit else limit - timeframe.minutes * 60_000L)
-            val loaded = CatalogSeriesProvider(catalog).loadRange(datasetId, null, end) as? CatalogLoad.Found ?: return Unavailable("The records of the dataset cannot be read.")
+            val loaded = CatalogSeriesProvider(catalog).loadRange(datasetId, fromMs, end) as? CatalogLoad.Found ?: return Unavailable("The records of the dataset cannot be read.")
             return Ready(manifest, loaded.series.copy(candles = loaded.series.candles.takeLast(maxBars)),
                 FactorField.VOLUME in FactorMarket.fields(manifest))
         }

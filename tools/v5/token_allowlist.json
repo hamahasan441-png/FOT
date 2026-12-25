@@ -157,14 +157,14 @@
     },
     "feature/workspace/src/main/java/com/fot/feature/workspace/terminal/ChartTerminalBody.kt": {
       "sp": 0,
-      "dp": 18,
+      "dp": 12,
       "color": 0,
       "screenWidthDp": 0,
       "systemFont": 0
     },
     "feature/workspace/src/main/java/com/fot/feature/workspace/terminal/ChartTerminalScreen.kt": {
       "sp": 0,
-      "dp": 28,
+      "dp": 3,
       "color": 0,
       "screenWidthDp": 0,
       "systemFont": 0

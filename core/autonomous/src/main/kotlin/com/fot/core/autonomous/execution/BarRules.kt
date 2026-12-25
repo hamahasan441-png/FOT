@@ -16,6 +16,8 @@ class BarRules(
     private val strategy: StrategyDefinition,
     private val costs: ExecutionCosts,
     private val management: PositionManagement,
+    /** The bars that a stop behind the structure reads. */
+    private val bars: () -> List<Candle> = { emptyList() },
     /** ATR by period, one value for every bar. */
     private val atr: (Int) -> List<Double?>,
 ) {
@@ -25,6 +27,11 @@ class BarRules(
     fun stop(direction: Direction, entry: Double, signalIndex: Int): Double? = when (val rule = strategy.stopRule) {
         is StopRule.AtrMultiple -> range(rule.atrPeriod, signalIndex)?.let { if (direction == Direction.LONG) entry - rule.multiplier * it else entry + rule.multiplier * it }
         is StopRule.Percent -> if (direction == Direction.LONG) entry * (1.0 - rule.percent / 100.0) else entry * (1.0 + rule.percent / 100.0)
+        is StopRule.Structure -> range(rule.atrPeriod, signalIndex)?.let { r -> structure(rule, direction, signalIndex, bars(), r)?.let { level ->
+            // An entry close to the level, or already beyond it, still gets the shortest distance.
+            val least = rule.nearest * r
+            if (direction == Direction.LONG) minOf(level, entry - least) else maxOf(level, entry + least)
+        } }
     }
 
     fun target(direction: Direction, entry: Double, stop: Double, signalIndex: Int): Double? = when (val rule = strategy.targetRule) {
@@ -95,6 +102,21 @@ class BarRules(
     }
 
     companion object {
+        /**
+         * The stop behind the bars up to [signalIndex], or null when they do not exist yet. It is known when the bar of the
+         * signal ends, because the distance is measured from its close and not from the later entry.
+         */
+        fun structure(rule: StopRule.Structure, direction: Direction, signalIndex: Int, bars: List<Candle>, range: Double): Double? {
+            val first = signalIndex - rule.bars + 1
+            if (first < 0 || signalIndex > bars.lastIndex) return null
+            val long = direction == Direction.LONG
+            var edge = if (long) bars[first].low else bars[first].high
+            for (i in first + 1..signalIndex) edge = if (long) minOf(edge, bars[i].low) else maxOf(edge, bars[i].high)
+            val close = bars[signalIndex].close
+            val distance = maxOf((if (long) close - edge else edge - close) + rule.padding * range, 0.0) * rule.scale
+            return if (long) close - maxOf(distance, rule.nearest * range) else close + maxOf(distance, rule.nearest * range)
+        }
+
         /** True when [inside] are bars of this [bar], oldest first, that reach its high and its low. */
         fun holds(bar: Candle, inside: List<Candle>): Boolean {
             fun same(a: Double, b: Double) = abs(a - b) <= 1e-9 * abs(b)

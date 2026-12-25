@@ -13,6 +13,7 @@ import com.fot.core.p23.agent.loop.AgentTask
 import com.fot.core.p23.agent.loop.AgentTaskState
 import com.fot.core.p23.agent.loop.EvidenceState
 import com.fot.core.p23.agent.loop.RequestState
+import com.fot.core.p23.qx.mission.MissionEnding
 import com.fot.core.p23.qx.mission.MissionState
 import com.fot.core.p23.qx.mission.MissionStep
 import com.fot.core.p23.qx.mission.ResearchMission
@@ -33,6 +34,7 @@ internal object AiSteps {
         "CalculateFactor" to Words(ActivityKind.READ, "Calculates", "formula"),
         "InspectVolatility" to Words(ActivityKind.READ, "Measures how much the price moves"),
         "GetMarketStructure" to Words(ActivityKind.LEVELS, "Looks for highs, lows and breaks"),
+        "ReadEngines" to Words(ActivityKind.LEVELS, "Reads all 24 engines"),
         "InspectLiquidity" to Words(ActivityKind.LEVELS, "Looks for liquidity"),
         "ForecastLevel" to Words(ActivityKind.LEVELS, "Reads what the level model says"),
         "ForecastScenarios" to Words(ActivityKind.LEVELS, "Weighs what may come next"),
@@ -52,6 +54,12 @@ internal object AiSteps {
         "StudyFormula" to Words(ActivityKind.RESEARCH, "Tests a formula", "formula"),
         "EvaluateHypothesis" to Words(ActivityKind.RESEARCH, "Tests a stored idea"),
         "RunBacktest" to Words(ActivityKind.RESEARCH, "Tests a strategy on the history", "strategyId"),
+        "TestRules" to Words(ActivityKind.RESEARCH, "Tests rules on the history", "trigger"),
+        "ReadMission" to Words(ActivityKind.KNOWLEDGE, "Reads a research mission"),
+        "CompareMissions" to Words(ActivityKind.KNOWLEDGE, "Compares two research missions"),
+        "CreateMission" to Words(ActivityKind.SAVE, "Writes down a mission for you", "idea"),
+        "SuggestDownload" to Words(ActivityKind.SAVE, "Fills a download for you", "asset"),
+        "ListData" to Words(ActivityKind.READ, "Looks at the stored data"),
         "RunWalkForward" to Words(ActivityKind.RESEARCH, "Tests a strategy on bars that it did not see", "strategyId"),
         "RunEvolvingWalkForward" to Words(ActivityKind.RESEARCH, "Changes a strategy after each test and tests it on later bars", "strategyId"),
         "StudyBinaryContract" to Words(ActivityKind.RESEARCH, "Counts a strategy as binary contracts", "strategyId"),
@@ -68,6 +76,7 @@ internal object AiSteps {
         "RemoveDrawing" to Words(ActivityKind.DRAW, "Removes its drawing"),
         "OpenChart" to Words(ActivityKind.OPEN, "Opens", "market"),
         "ShowOnChart" to Words(ActivityKind.SHOW, "Changes what the chart shows"),
+        "UndoChart" to Words(ActivityKind.SHOW, "Takes back its last change of the chart"),
         "SaveFormula" to Words(ActivityKind.SAVE, "Stores a formula", "name"),
         "ProposeTemplateDraft" to Words(ActivityKind.SAVE, "Stores a chart template", "name"),
     )
@@ -132,7 +141,7 @@ internal object AiSteps {
         val next = mission.nextStep?.takeIf { running }?.let { ActivityStep("M${done.size + 1}", kind(it), it.label, StepState.RUNS) }
         val (end, words) = when {
             running -> null to ""
-            mission.state == MissionState.COMPLETE -> ActivityEnd.DONE to "The research is complete"
+            mission.state == MissionState.COMPLETE -> ActivityEnd.DONE to if (mission.ending == MissionEnding.INCONCLUSIVE) "The research is done and leaves the question open" else "The research is complete"
             mission.state == MissionState.NEEDS_ANSWER || mission.state == MissionState.NEEDS_DATA -> ActivityEnd.ASKS to "The research needs you"
             else -> ActivityEnd.STOPPED to "The research waits"
         }
@@ -141,11 +150,11 @@ internal object AiSteps {
     }
 
     private fun kind(step: MissionStep): ActivityKind = when (step) {
-        MissionStep.GOAL, MissionStep.CANDIDATES, MissionStep.REPORT -> ActivityKind.THINK
+        MissionStep.GOAL, MissionStep.CANDIDATES, MissionStep.CRITIQUE, MissionStep.REPORT -> ActivityKind.THINK
         MissionStep.DATA, MissionStep.QUALITY, MissionStep.BEHAVIOUR -> ActivityKind.READ
         MissionStep.KNOWLEDGE -> ActivityKind.KNOWLEDGE
-        MissionStep.STUDY, MissionStep.TEST, MissionStep.REFINE, MissionStep.HOLDOUT -> ActivityKind.RESEARCH
-        MissionStep.RESERVE, MissionStep.LEARN -> ActivityKind.SAVE
+        MissionStep.STUDY, MissionStep.SEARCH, MissionStep.TEST, MissionStep.REFINE, MissionStep.HOLDOUT -> ActivityKind.RESEARCH
+        MissionStep.RESERVE, MissionStep.BASELINE, MissionStep.LEARN -> ActivityKind.SAVE
     }
 
     /** A feed can have another name after a restart, and the time of a replay moves. The bars stay the same ones. */

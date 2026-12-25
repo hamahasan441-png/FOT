@@ -3,6 +3,7 @@ package com.fot.feature.autonomous
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.fot.core.common.noted
 import com.fot.core.p23.agent.AgentChart
 import com.fot.core.p23.agent.ToolCancellation
 import com.fot.core.p23.agent.factory.Artifact
@@ -22,14 +23,15 @@ import com.fot.core.p23.agent.loop.EvidenceState
 import com.fot.core.p23.agent.loop.FotAgentTools
 import com.fot.core.p23.agent.loop.ToolRun
 import com.fot.core.p23.agent.loop.WorldFact
+import com.fot.core.p23.omega.ai.AiProgress
 import java.math.BigDecimal
 import java.util.UUID
 import java.util.concurrent.Executors
 
 /** The price of a task with tools. */
 sealed interface AgentPrice {
-    /** [open] connects the model after the consent of the owner; it sends nothing yet. */
-    class Offer(val model: String, val provider: String, val requests: Int, val atMostUsd: BigDecimal, val nativeCalls: Boolean, val open: () -> AgentModel) : AgentPrice
+    /** [open] connects the model after the consent of the owner; it sends nothing yet. It tells what the model does during a request. */
+    class Offer(val model: String, val provider: String, val requests: Int, val atMostUsd: BigDecimal, val nativeCalls: Boolean, val open: ((AiProgress) -> Unit) -> AgentModel) : AgentPrice
     class None(val reason: String) : AgentPrice
 }
 
@@ -49,6 +51,9 @@ class MasterAiTasks internal constructor(private val controller: AutonomousContr
     var working: String? by mutableStateOf(null)
         private set
     var notice: String? by mutableStateOf(null)
+        private set
+    /** What the model does during the request that runs, or null. */
+    var progress: AiProgress? by mutableStateOf(null)
         private set
 
     private val worker by lazy { Executors.newSingleThreadExecutor { job -> Thread(job, "fot-agent").apply { isDaemon = true } } }
@@ -95,7 +100,7 @@ class MasterAiTasks internal constructor(private val controller: AutonomousContr
         }
     }
 
-    private fun quote(requests: Int): AgentPrice = runCatching { chat.connection?.agent?.invoke(chat.settings.model, requests, chat.settings.limitUsd) }.getOrNull() ?: AgentPrice.None("The AI provider cannot be reached.")
+    private fun quote(requests: Int): AgentPrice = runCatching { chat.connection?.agent?.invoke(chat.settings.model, requests, chat.settings.limitUsd) }.noted("Cost of an AI task").getOrNull() ?: AgentPrice.None("The AI provider cannot be reached.")
 
     private fun ask(id: String, make: () -> Pair<AgentPrice, AgentTask?>) {
         working = id
@@ -118,7 +123,7 @@ class MasterAiTasks internal constructor(private val controller: AutonomousContr
         val o = offer ?: return
         if (working != null) return
         offer = null
-        val model = runCatching(o.price.open).getOrElse { notice = "The AI provider cannot be reached."; return }
+        val model = runCatching { o.price.open { p -> controller.publish { if (working == o.task.id) progress = p } } }.getOrElse { notice = "The AI provider cannot be reached."; return }
         agreed = o.task.id to model
         run(o.task, model)
     }
@@ -221,13 +226,14 @@ class MasterAiTasks internal constructor(private val controller: AutonomousContr
         working = task.id
         controller.latestWork = task.id
         put(task)
-        val next = AgentRunner(model, tools, store::save, nowMs, show = { t -> controller.publish { put(t) } })
+        val next = AgentRunner(model, tools, store::save, nowMs, show = { t -> controller.publish { put(t); progress = null } })
         runner = next
         worker.execute {
             val end = runCatching { controller.research.run(task.id, holdLimitMs = HOLD_LIMIT_MS, active = { task.id == working }) { next.run(withChart(task)) } }
             controller.publish {
                 runner = null
                 working = null
+                progress = null
                 artifactsRevision++
                 end.onSuccess { t -> put(t); if (t.state == AgentTaskState.DONE) chat.taskDone(t) }
                     .onFailure { notice = "The task stopped: ${it.javaClass.simpleName}" }
@@ -238,7 +244,7 @@ class MasterAiTasks internal constructor(private val controller: AutonomousContr
     /** A task that goes on needs the chart that it had opened. When that fails, the runner pauses it and says why. */
     private fun withChart(task: AgentTask): AgentTask {
         val m = task.market
-        if (task.evidence.none { it.tool == FotAgentTools.OPEN && it.state == EvidenceState.OK } || tools.market() == m) return task
+        if (task.evidence.none { it.tool in FotAgentTools.OPENS && it.state == EvidenceState.OK } || tools.market() == m) return task
         val before = task.viewBefore.ifEmpty { tools.view() }
         tools.run(FotAgentTools.OPEN, mapOf("market" to m.datasetId.ifEmpty { m.symbol }, "barSize" to m.timeframe, "asOf" to if (m.asOfMs == 0L) "latest" else m.asOfMs.toString()), ToolCancellation())
         return task.copy(viewBefore = before)
@@ -256,7 +262,13 @@ class MasterAiTasks internal constructor(private val controller: AutonomousContr
     companion object {
         /** The longest time that the pace of the owner may add to one task. */
         private const val HOLD_LIMIT_MS = 60_000L
-        private val NO_STEP = setOf("DrawOnChart", "RemoveDrawing", "SaveFormula") + FotAgentTools.VIEW + FotAgentTools.PRIVATE
+        private val NO_STEP = setOf("DrawOnChart", "RemoveDrawing", "SaveFormula", CREATE, DOWNLOAD) + FotAgentTools.VIEW + FotAgentTools.PRIVATE
+        private const val CREATE = "CreateMission"
+        private const val DOWNLOAD = "SuggestDownload"
+        private val MISSION = Regex("(?m)^mission: ([a-f0-9-]{36})$")
+        /** The missions that a task wrote down for the owner. */
+        internal fun proposed(t: AgentTask): List<String> = t.evidence.filter { it.tool == CREATE && it.state == EvidenceState.OK }.mapNotNull { MISSION.find(it.output)?.groupValues?.get(1) }
+        internal fun suggested(t: AgentTask): Boolean = t.evidence.any { it.tool == DOWNLOAD && it.state == EvidenceState.OK }
         /** Calls that the owner can see on the chart. */
         internal val ON_CHART = FotAgentTools.VIEW + "DrawOnChart"
         /** What the owner sees of one call. */

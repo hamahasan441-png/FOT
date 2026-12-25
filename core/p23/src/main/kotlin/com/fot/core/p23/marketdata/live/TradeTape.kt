@@ -51,6 +51,9 @@ class TradeFlow internal constructor(
     val timeSales: TimeSalesResult,
     val dom: DomAnalytics,
     val heatmap: LiquidityHeatmapResult,
+    val hidden: List<HiddenOrderCandidate> = emptyList(),
+    /** The trades and the book came by the stream of the exchange. False when it was asked for them. */
+    val streamed: Boolean = false,
 ) {
     companion object {
         /** `PHASE04_TRADES_AND_BOOK.md` has the numbers. */
@@ -74,9 +77,20 @@ fun BinanceSpotProvider.depth(instrument: Instrument): ProviderResult<DomAnalyti
  * them. The first [step] loads whole bars back in time, later ones only what is new. After a long pause it starts
  * again, so the trades never have a hole. The number of trades, books and requests is bounded.
  *
- * Not thread-safe, and every [step] waits for the exchange.
+ * With [openStream] a step can listen instead of asking. Whatever the stream cannot prove to be complete is asked for.
+ *
+ * Not thread-safe, and a [step] can wait for the exchange.
  */
-class TradeTape(private val provider: BinanceSpotProvider, val instrument: Instrument, val wanted: Timeframe) {
+class TradeTape(
+    private val provider: BinanceSpotProvider,
+    val instrument: Instrument,
+    val wanted: Timeframe,
+    private val nowMs: () -> Long = System::currentTimeMillis,
+    private val openStream: ((Instrument) -> BinanceStream)? = null,
+) {
+    private class Finished(val key: List<Any>, val footprint: FootprintResult, val orderFlow: OrderFlowReport)
+    private var finished: Finished? = null
+    private var stream: StreamReader? = null
     private val trades = ArrayDeque<TradeEvent>()
     private val books = ArrayDeque<BookSnapshot>()
     private var sinceMs = 0L
@@ -85,20 +99,35 @@ class TradeTape(private val provider: BinanceSpotProvider, val instrument: Instr
     var timeframe: Timeframe = wanted
         private set
 
-    fun step(): ProviderResult<TradeFlow> {
+    /** With [listening] the stream stays open until [pause]. */
+    fun step(listening: Boolean = false): ProviderResult<TradeFlow> {
         if (provider.clockOffsetMs == null) (provider.syncClock() as? ProviderResult.Failure)?.let { return it }
+        if (listening && stream == null) stream = openStream?.let { StreamReader(instrument, provider, it(instrument), tick, nowMs) }
+        val reader = stream?.also { it.listen() }
         val known = trades.lastOrNull()
-        val failure = if (known == null) start() else follow(known.sequence!!)
-        if (failure != null) return failure
-        when (val got = provider.book(instrument)) {
+        val heard = known?.let { reader?.after(it.sequence!!) }
+        val until = if (heard != null) reader!!.knownUntilMs else Long.MAX_VALUE
+        if (heard != null) { trades += heard; trim() }
+        else {
+            // Only a connection that was open before the question has every trade after the answer.
+            val open = reader?.connected == true
+            (if (known == null) start() else follow(known.sequence!!))?.let { return it }
+            if (open) reader!!.asked()
+        }
+        val book = reader?.book()
+        when (val got = book?.let { ProviderResult.Success(it) } ?: provider.book(instrument)) {
             is ProviderResult.Failure -> return got
             is ProviderResult.Success -> {
                 books.addLast(got.value)
                 while (books.size > MAX_BOOKS) books.removeFirst()
             }
         }
-        return ProviderResult.Success(read(provider.exchangeNowMs()))
+        val now = provider.exchangeNowMs()
+        return ProviderResult.Success(read(now, minOf(now, until), streamed = heard != null && book != null))
     }
+
+    /** Closes the stream. The trades stay, and the next step loads what is new. */
+    fun pause() { stream?.close(); stream = null }
 
     private fun start(): ProviderResult.Failure? {
         trades.clear(); books.clear(); rowTicks = null
@@ -161,28 +190,34 @@ class TradeTape(private val provider: BinanceSpotProvider, val instrument: Instr
 
     internal fun held(): List<TradeEvent> = trades.toList()
 
-    internal fun read(now: Long): TradeFlow {
+    /** [until]: every trade before this time is here. A bar that ends later is not whole yet. */
+    internal fun read(now: Long, until: Long = now, streamed: Boolean = false): TradeFlow {
         val barMs = timeframe.minutes * 60_000L
         val all = trades.toList()
         // The first bar counts only when its start is known, and the running bar can still change.
         val firstWhole = Math.floorDiv(sinceMs + barMs - 1, barMs) * barMs
-        val end = Math.floorDiv(now - BinanceSpotProvider.SETTLE_MS, barMs) * barMs
+        val end = Math.floorDiv(until - BinanceSpotProvider.SETTLE_MS, barMs) * barMs
         val whole = all.filter { it.timestampMs in firstWhole until end }
         val rows = rowTicks ?: rowTicks(whole.ifEmpty { all }, barMs).also { if (whole.isNotEmpty()) rowTicks = it }
         val quant = quantTimeframeFor(timeframe)
-        val base = FootprintSettingsLibrary.forMarket(QuantMarketType.CRYPTO, tick, VENUE_NOTE)
-        val footprint = FootprintEngine.compute(whole, base.copy(rowTicks = rows), quant, asOfMs = maxOf(end - 1, 0L))
+        // Finished bars change only when one more ends or an old one is forgotten.
+        val key = listOf(firstWhole, end, rows, whole.size)
+        val done = finished?.takeIf { it.key == key } ?: run {
+            val base = FootprintSettingsLibrary.forMarket(QuantMarketType.CRYPTO, tick, VENUE_NOTE)
+            val footprint = FootprintEngine.compute(whole, base.copy(rowTicks = rows), quant, asOfMs = maxOf(end - 1, 0L))
+            Finished(key, footprint, OrderFlowAnalytics.analyze(footprint, trades = whole)).also { finished = it }
+        }
         val big = BigTradeEngine.compute(BigTradeRequest(instrument.symbol, VENUE_NOTE, QuantMarketType.CRYPTO, "24 hours", quant, trades = all, clusterGapMs = CLUSTER_GAP_MS, asOfMs = now))
         val feed = TimeSalesFeed(maxRows = SHOWN_TRADES)
         feed.setBigTradeIds(big.events.mapTo(HashSet()) { "${it.providerId}|${it.venue}|${it.tradeId}" })
         return TradeFlow(
-            instrument, timeframe, if (whole.isEmpty()) sinceMs else firstWhole, now, all.size, footprint,
-            OrderFlowAnalytics.analyze(footprint, trades = whole),
+            instrument, timeframe, if (whole.isEmpty()) sinceMs else firstWhole, now, all.size, done.footprint, done.orderFlow,
             VolumeProfileEngine.referenceProfileForWindow(emptyList(), all, ProfileWindowSpec("trades-$sinceMs", "Single trades", WindowKind.FIXED_RANGE, sinceMs, now + 1), instrument.symbol,
                 ProfileConfig(bucketTicks = rows), now + 1, priceIncrement = tick),
             big, feed.ingest(all.takeLast(SHOWN_TRADES), now),
             readBook(books.lastOrNull(), instrument, now),
             LiquidityHeatmapEngine.build(books.toList(), all, HeatmapConfig(tickSize = tick)),
+            HiddenOrders.find(books.toList(), all), streamed,
         )
     }
 

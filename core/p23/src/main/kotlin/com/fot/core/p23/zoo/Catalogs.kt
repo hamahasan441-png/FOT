@@ -7,6 +7,10 @@ import com.fot.core.indicators.factor.FactorExpression
 import com.fot.core.indicators.factor.FactorLibrary
 import com.fot.core.model.AssetClass
 import com.fot.core.model.Timeframe
+import com.fot.core.p23.omega.dna.Gene
+import com.fot.core.p23.omega.dna.GeneKind
+import com.fot.core.p23.omega.dna.Sides
+import com.fot.core.p23.omega.dna.StrategyDna
 import com.fot.core.p23.agent.AgentSkills
 import com.fot.core.p23.agent.AgentToolCatalog
 import com.fot.core.p23.agent.ToolCapabilityReport
@@ -113,7 +117,8 @@ object Catalogs {
             val score = family == QxRecipeFamily.FACTOR_SCORE
             // When the averages cross, RSI is above 50 nearly always. The condition says something from a higher value on.
             val rsi = when (family) { QxRecipeFamily.RSI_REVERSION -> 30; QxRecipeFamily.EMA_RSI_CONFIRM -> 60; else -> 50 }
-            val recipe = QxStrategyRecipe(family, 20, 50, 14, rsi, 2.0, 2.0, "A family of rules. A mission or Master AI chooses the settings.", "It may have no effect at all.",
+            val recipe = if (family == QxRecipeFamily.DNA) QxStrategyRecipe.of(StrategyDna(Sides.BOTH, Gene(GeneKind.SWEEP), listOf(Gene(GeneKind.TREND_SIDE)), Gene(GeneKind.AVERAGE_LOST)), "A family of rules. A mission builds them from fixed parts.", "It may have no effect at all.")
+                else QxStrategyRecipe(family, 20, 50, 14, rsi, 2.0, 2.0, "A family of rules. A mission or Master AI chooses the settings.", "It may have no effect at all.",
                 formula = if (score) "delta(close, 5) / close" else "", scoreBars = if (score) 60 else 0, entryScore = if (score) 1.0 else 0.0)
             QxRecipeCompiler.compile(QxAiDraft("catalog", "CATALOG", Timeframe.H1, "fot", "catalog", recipe), AssetClass.METAL, 1L).copy(name = FAMILIES.getValue(family), version = "family")
         }
@@ -139,7 +144,7 @@ object Catalogs {
 
     private val FAMILIES = mapOf(
         QxRecipeFamily.EMA_CROSS to "Crossing of two averages", QxRecipeFamily.EMA_RSI_CONFIRM to "Crossing of two averages with RSI", QxRecipeFamily.RSI_REVERSION to "RSI comes back",
-        QxRecipeFamily.FACTOR_SCORE to "A formula far from its mean", QxRecipeFamily.LEVEL_BOUNCE to "Visit to a support",
+        QxRecipeFamily.FACTOR_SCORE to "A formula far from its mean", QxRecipeFamily.LEVEL_BOUNCE to "Visit to a support", QxRecipeFamily.DNA to "Built from parts",
     )
 
     // Not read from RegimeModels: the second form is in that list only after its first use.

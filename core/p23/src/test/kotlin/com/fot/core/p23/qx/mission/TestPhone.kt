@@ -18,6 +18,7 @@ import com.fot.core.p23.marketdata.catalog.DatasetVolumeSemantics
 import com.fot.core.p23.marketdata.catalog.FileDatasetCatalog
 import com.fot.core.p23.marketdata.catalog.ImportResult
 import com.fot.core.p23.marketdata.catalog.InstrumentType
+import com.fot.core.p23.omega.dna.SearchStore
 import com.fot.core.p23.qx.QxDiscoveryResult
 import com.fot.core.p23.qx.QxFrozenPlanStore
 import com.fot.core.p23.qx.QxPlanResult
@@ -31,7 +32,7 @@ import java.io.File
 import java.util.Random
 
 /** One installation. [open] again reads the same files, as after a restart. */
-internal class TestPhone(val dir: File, private val now: () -> Long = { NOW }) {
+internal class TestPhone(val dir: File, private val stored: () -> Long = { 0L }, private val now: () -> Long = { NOW }) {
     val catalog = FileDatasetCatalog(File(dir, "catalog"))
     val missions = MissionStore(File(dir, "missions"))
     val bridge = QxResearchBridge(DatasetSourceResolver(CatalogSeriesProvider(catalog)))
@@ -46,9 +47,9 @@ internal class TestPhone(val dir: File, private val now: () -> Long = { NOW }) {
     val artifacts = ArtifactFactory(File(dir, "artifacts.json"), { AgentToolCatalog.all }) { now() }
     val runner = MissionRunner(missions, catalog, bridge, plans, experiments, memory, trials, { KnowledgeSearchResult(emptyList(), 0, emptyMap()) },
         runPlan = { id, token -> plansRun++; bridge.run((plans.restore(id) as QxPlanResult.Ready).prepared, protocol, ProtocolRunOptions(cancellation = token)) },
-        propose = { _, _, goal -> asked += goal; answer() }, nowMs = now, artifacts = artifacts)
+        propose = { _, _, goal -> asked += goal; answer() }, nowMs = now, artifacts = artifacts, searches = SearchStore(File(dir, "searches")), storedBytes = stored)
 
-    fun open() = TestPhone(dir, now)
+    fun open() = TestPhone(dir, stored, now)
 
     /**
      * Test prices that return to 1000 by the share [pull] of the distance. After [calmFrom] they do not return

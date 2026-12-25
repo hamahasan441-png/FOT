@@ -10,6 +10,7 @@ import com.fot.core.marketdata.PipelineUpdate
 import com.fot.core.marketdata.ProviderResult
 import com.fot.core.marketdata.SeriesKey
 import com.fot.core.marketdata.SeriesSnapshot
+import com.fot.core.model.Candle
 import com.fot.core.model.Instrument
 import com.fot.core.model.Timeframe
 import com.fot.core.p23.marketdata.fetch.FeedRateLimiter
@@ -37,6 +38,8 @@ data class LiveSeriesState(
     /** The newest offer, when the source has one. Only the display uses it. */
     val bid: Double? = null,
     val ask: Double? = null,
+    /** The running bar while the connection works. It can still change, so it never becomes one of the bars of [snapshot]. */
+    val forming: Candle? = null,
 )
 
 /**
@@ -58,6 +61,8 @@ class LiveMarketFeed(
     private val limiter: FeedRateLimiter = FeedRateLimiter(maxRequests = 5, windowMs = 1_000L),
     private val historyBars: Int = 500,
     private val maxBars: Int = 5_000,
+    /** Bars that a series on the chart gets, in further requests after the first one. The tested chances need 1,400. */
+    private val deepBars: Int = 2_000,
 ) {
     /** [nextAtMs] is the phone time of the next request, or null when there is none to make. */
     data class Step(val updates: List<LiveSeriesState>, val nextAtMs: Long?)
@@ -69,6 +74,14 @@ class LiveMarketFeed(
 
     /** Exchange clock minus phone clock, once known. */
     val clockOffsetMs: Long? get() = provider.clockOffsetMs
+
+    /** The series that the owner looks at now. Their running bar is asked for every [NEAR_MS]; for the others once a minute is enough. */
+    var near: Set<LiveSeriesId> = emptySet()
+        set(value) {
+            val before = field
+            field = value
+            (value - before).forEach { id -> series[id]?.soon() }
+        }
 
     /** Makes every request that is due for [wanted] and forgets the series that are not in it. */
     fun step(wanted: Collection<LiveSeriesId>, stopped: () -> Boolean = { false }): Step {
@@ -127,16 +140,51 @@ class LiveMarketFeed(
         )
         private var lastPrice: Double? = null
         private var offer: Pair<Double?, Double?> = null to null
+        private var forming: Candle? = null
         private var late = 0
         var nextAtMs = Long.MIN_VALUE
         var problem: String? = null
             private set
+        /** False after a failure. Then the pause of the failure counts, whoever looks. */
+        private var well = false
+
+        /** The owner looks at it from now on. */
+        fun soon() { if (well) nextAtMs = minOf(nextAtMs, localNowMs() + if (wantsOlder) 0L else NEAR_MS) }
+
+        /** Requests for older bars that may still be made. None is left when the source has no older ones, or after failures. */
+        private var olderTries = OLDER_TRIES
+        private var olderFromMs = Long.MIN_VALUE
+        private val wantsOlder get() = well && id in near && olderTries > 0 && localNowMs() >= olderFromMs && repository.query(key).size in 1 until deepBars
+
+        /** One page before the bars that are there. Without it the chart is shorter, but the newest price must not wait for it. */
+        private fun older(): LiveSeriesState {
+            val first = repository.query(key).first().openTimeEpochMs
+            return when (val got = provider.bars(HistoryRequest(id.instrument, id.timeframe, limit = LiveSources.MAX_LIMIT, asOfEpochMs = first))) {
+                is ProviderResult.Failure -> {
+                    olderTries = if (got.isTransient) olderTries - 1 else 0
+                    olderFromMs = localNowMs() + HEARTBEAT_MS
+                    // A source that asks for a pause gets it.
+                    if (got.code == BinanceSpotProvider.RATE_LIMITED) return fail(got)
+                    nextAtMs = localNowMs()
+                    stored()
+                }
+                is ProviderResult.Success -> {
+                    val received = provider.exchangeNowMs()
+                    val update = pipeline.ingestHistory(id.instrument.id, id.timeframe, got.value.closed.filter { it.openTimeEpochMs < first }, received)
+                    olderTries = if (update.accepted == 0) 0 else OLDER_TRIES
+                    schedule(received)
+                    state(update)
+                }
+            }
+        }
 
         fun refresh(): LiveSeriesState {
+            if (wantsOlder) return older()
             val now = provider.exchangeNowMs()
             var last = repository.latest(key)?.openTimeEpochMs
             if (last != null && now - (last + barMs) >= LiveSources.MAX_LIMIT * barMs) {
                 repository.clear(key)
+                olderTries = OLDER_TRIES
                 last = null
             }
             val request = HistoryRequest(
@@ -153,7 +201,9 @@ class LiveMarketFeed(
                     val update = pipeline.ingestHistory(id.instrument.id, id.timeframe, got.value.closed, received)
                     lastPrice = got.value.open?.close ?: update.snapshot.lastOrNull()?.close
                     offer = got.value.bid to got.value.ask
+                    forming = got.value.open
                     problem = null
+                    well = true
                     schedule(received)
                     state(update)
                 }
@@ -168,9 +218,9 @@ class LiveMarketFeed(
                 // The exchange has not written the bar yet. A pair without trades can stay like this.
                 missing && late <= LATE_TRIES -> LATE_RETRY_MS
                 missing -> HEARTBEAT_MS
-                else -> minOf(runningOpen + barMs + BinanceSpotProvider.SETTLE_MS + AFTER_BAR_MS - exchangeNow, provider.everyMs)
+                else -> minOf(runningOpen + barMs + BinanceSpotProvider.SETTLE_MS + AFTER_BAR_MS - exchangeNow, if (id in near) minOf(provider.everyMs, NEAR_MS) else provider.everyMs)
             }
-            nextAtMs = localNowMs() + wait
+            nextAtMs = localNowMs() + if (!missing && wantsOlder) 0L else wait
         }
 
         fun fail(failure: ProviderResult.Failure): LiveSeriesState {
@@ -186,15 +236,19 @@ class LiveMarketFeed(
                 if (failure.code == BinanceSpotProvider.NOT_OFFERED) halt = failure
             }
             problem = failure.message
+            well = false
             offer = null to null
+            forming = null
             return stored()
         }
 
         fun disconnect(): LiveSeriesState {
             pipeline.connectionManager.disconnect()
             offer = null to null
+            forming = null
             nextAtMs = Long.MIN_VALUE
             problem = null
+            well = false
             return stored()
         }
 
@@ -215,15 +269,17 @@ class LiveMarketFeed(
         )
 
         private fun state(update: PipelineUpdate) =
-            LiveSeriesState(id, SeriesSnapshot.of(update, update.connectionState.label), lastPrice, problem, offer.first, offer.second)
+            LiveSeriesState(id, SeriesSnapshot.of(update, update.connectionState.label), lastPrice, problem, offer.first, offer.second, forming)
     }
 
     companion object {
         const val HEARTBEAT_MS = 60_000L
+        const val NEAR_MS = 5_000L
         private const val CLOCK_VALID_MS = 60L * 60_000L
         private const val AFTER_BAR_MS = 1_000L
         private const val LATE_RETRY_MS = 5_000L
         private const val LATE_TRIES = 3
+        private const val OLDER_TRIES = 3
     }
 }
 
@@ -236,13 +292,15 @@ class LiveFeedRunner(
     private val lock = ReentrantLock()
     private val changed = lock.newCondition()
     private var wanted: Set<LiveSeriesId> = emptySet()
+    private var near: Set<LiveSeriesId> = emptySet()
     private var running = false
     private var worker: Thread? = null
 
-    /** The series to follow from now on. Never waits for a request. */
-    fun watch(ids: Set<LiveSeriesId>) = lock.withLock {
-        if (wanted != ids) {
+    /** The series to follow from now on, and [looked] at among them. Never waits for a request. */
+    fun watch(ids: Set<LiveSeriesId>, looked: Set<LiveSeriesId> = emptySet()) = lock.withLock {
+        if (wanted != ids || near != looked) {
             wanted = ids
+            near = looked
             changed.signalAll()
         }
     }
@@ -260,20 +318,21 @@ class LiveFeedRunner(
 
     private fun loop() {
         while (true) {
-            val ids = lock.withLock { if (running) wanted else null }
+            val (ids, looked) = lock.withLock { (if (running) wanted else null) to near }
             if (ids == null) {
                 publish(feed.disconnect())
                 // Switched on again meanwhile: this thread goes on, so there is never a second one.
                 if (lock.withLock { if (!running) worker = null; worker == null }) return
                 continue
             }
+            feed.near = looked
             val step = runCatching { feed.step(ids) { !lock.withLock { running } } }
                 .getOrElse { LiveMarketFeed.Step(emptyList(), localNowMs() + LiveMarketFeed.HEARTBEAT_MS) }
             if (step.updates.isNotEmpty()) publish(step.updates)
             lock.withLock {
                 // At most a minute, so a changed phone clock cannot stop the feed.
                 val waitMs = step.nextAtMs?.let { (it - localNowMs()).coerceIn(0L, LiveMarketFeed.HEARTBEAT_MS) }
-                if (running && wanted == ids && waitMs != 0L) {
+                if (running && wanted == ids && near == looked && waitMs != 0L) {
                     if (waitMs == null) changed.await() else changed.await(waitMs, TimeUnit.MILLISECONDS)
                 }
             }

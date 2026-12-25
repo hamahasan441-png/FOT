@@ -7,8 +7,11 @@ import com.fot.core.strategy.dsl.RuleShape
 import com.fot.core.strategy.dsl.Rules
 import com.fot.core.strategy.model.RegimeFilter
 import com.fot.core.strategy.model.StopRule
+import com.fot.core.strategy.dsl.RuleText
+import com.fot.core.strategy.model.StrategyDefinition
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RuleShapeTest {
@@ -61,5 +64,15 @@ class RuleShapeTest {
     @Test fun noStrategyOfTheCatalogIsThereTwice() {
         val all = StrategyCatalog.examples()
         assertEquals(all.size, all.map(RuleShape::of).distinct().size)
+    }
+
+    @Test fun aSideOrAnExitThatIsMissingIsNotShownAsARule() {
+        val s = StrategyCatalog.byId("trend.ma_adx_pullback")!!.copy(invalidationRules = null)
+        fun names(x: StrategyDefinition) = RuleText.parts(x).associate { it }
+        assertTrue(names(s).getValue("Exit").isNotEmpty() && "Exit a short trade" !in names(s))
+        assertEquals("stop, target or time only", names(s.copy(exitRules = Rules.NEVER)).getValue("Exit"))
+        val short = names(s.copy(entryRules = Rules.NEVER, exitRules = Rules.NEVER, shortEntryRules = up, shortExitRules = strong))
+        assertTrue("$short", "Buy" !in short && "Exit" !in short && "Sell short" in short && "Exit a short trade" in short)
+        assertEquals("stop, target or time only", names(s.copy(entryRules = Rules.NEVER, exitRules = Rules.NEVER, shortEntryRules = up, shortExitRules = Rules.NEVER)).getValue("Exit"))
     }
 }

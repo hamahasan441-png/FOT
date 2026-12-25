@@ -68,8 +68,10 @@ class DukascopyTest {
                 val bar = query.getValue("minutes").toLong() * 60_000L
                 val running = now / bar * bar
                 val first = query["since"]?.toLong() ?: (running - (query.getValue("limit").toLong() - 1) * bar)
-                val rows = (first..running step bar).map { "[$it,1.1,1.2,1.0,1.15,20.5]" }
-                """{"serverTime":$now,"closed":${rows.dropLast(1)},"open":${rows.last()},"bid":1.15001,"ask":1.15004,"quoteTime":$now}"""
+                val until = query["until"]?.toLong() ?: Long.MAX_VALUE
+                val from = if (until == Long.MAX_VALUE) first else until / bar * bar - query.getValue("limit").toLong() * bar
+                val rows = (from until running step bar).filter { it + bar <= until }.map { "[$it,1.1,1.2,1.0,1.15,20.5]" }
+                """{"serverTime":$now,"closed":$rows,"open":${if (until == Long.MAX_VALUE) "[$running,1.1,1.2,1.0,1.15,20.5]" else "null"},"bid":1.15001,"ask":1.15004,"quoteTime":$now}"""
             }
             else -> """{"version":1,"state":"CONNECTED","account":"DEMO","serverTime":$now}"""
         }
@@ -129,8 +131,9 @@ class DukascopyTest {
         override fun bars(symbol: String, minutes: Int, limit: Int, since: Long?, until: Long?): BankMarket.Bars {
             val step = minutes * 60_000L
             val running = serverTime() / step * step
-            val first = since?.let { (it + step - 1) / step * step } ?: (running - limit * step)
-            val closed = generateSequence(first) { it + step }.takeWhile { it < running }.take(limit).map { BankMarket.Bar(it, 1.1, 1.2, 1.0, 1.15, 2.0) }.toList()
+            val end = minOf(running, (until ?: Long.MAX_VALUE) / step * step)
+            val first = since?.let { (it + step - 1) / step * step } ?: (end - limit * step)
+            val closed = generateSequence(first) { it + step }.takeWhile { it < end }.take(limit).map { BankMarket.Bar(it, 1.1, 1.2, 1.0, 1.15, 2.0) }.toList()
             return BankMarket.Bars(closed, null, BankMarket.Quote(2400.5, 2400.9, serverTime()), serverTime())
         }
     }

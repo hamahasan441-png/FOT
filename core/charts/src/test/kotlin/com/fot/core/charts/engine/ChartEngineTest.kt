@@ -147,6 +147,48 @@ class ChartEngineTest {
     }
 
     @Test
+    fun theChartMovesByPartsOfABarAndLosesNone() {
+        val start = ChartViewport(200, 50)
+        // Many small moves are the same as one large one.
+        var view = start
+        var shift = 0f
+        repeat(37) { ChartInteraction.slide(view, 500, shift, 0.3f, ahead = 4).let { assertFalse(it.stopped); view = it.viewport; shift = it.shift } }
+        assertEquals(200 - 11, view.firstVisibleIndex)
+        assertEquals(0.1f, shift, 1e-3f)
+        repeat(37) { ChartInteraction.slide(view, 500, shift, -0.3f, ahead = 4).let { view = it.viewport; shift = it.shift } }
+        assertEquals(200f, view.firstVisibleIndex - shift, 1e-3f)
+        // At both ends it stands still, on a whole bar.
+        assertEquals(ChartSlide(ChartViewport(0, 50), 0f, true), ChartInteraction.slide(ChartViewport(0, 50), 500, 0f, 0.4f, ahead = 4))
+        assertEquals(ChartSlide(ChartViewport(0, 50), 0f, true), ChartInteraction.slide(ChartViewport(3, 50), 500, 0.5f, 20f, ahead = 4))
+        val end = ChartInteraction.initialViewport(500, 50, ahead = 4)
+        assertEquals(ChartSlide(end, 0f, true), ChartInteraction.slide(end, 500, 0f, -0.4f, ahead = 4))
+        assertEquals("away from the end it moves at once", 0.4f, ChartInteraction.slide(end, 500, 0f, 0.4f, ahead = 4).shift, 0f)
+        assertTrue(ChartInteraction.slide(ChartViewport(0, 0), 0, 0f, 3f).stopped)
+    }
+
+    @Test
+    fun aPartOfABarMovesEverythingByTheSameWay() {
+        val series = candles(120)
+        val plot = ChartPlot(10f, 0f, 810f, 400f)
+        val view = ChartViewport(40, 40)
+        val still = ChartGeometry.build(series, view, plot)!!
+        val time = series[60].openTimeEpochMs
+        for (shift in listOf(0.25f, -0.75f)) {
+            val g = ChartGeometry.build(series, view, plot, shift = shift)!!
+            val m = ChartTimePriceMapper(g, 3_600_000L)
+            assertEquals(still.xForAbsoluteIndex(60)!! + shift * still.barWidth, g.xForAbsoluteIndex(60)!!, 0.01f)
+            assertEquals(g.xForAbsoluteIndex(60)!!, m.xForAnchor(time), 0.01f)
+            assertEquals("a finger finds the bar that it sees", 60, g.absoluteIndexAtX(g.xForAbsoluteIndex(60)!!))
+            assertEquals(time, m.barTimeForX(g.xForAbsoluteIndex(60)!!))
+            assertEquals("one bar more comes into view", 41, g.candles.size)
+            assertEquals(if (shift > 0) 39 else 40, g.firstIndex)
+            assertTrue("no empty strip on the left", g.leftOf(0) <= plot.left)
+            assertTrue("and none on the right", g.leftOf(g.candles.size) >= plot.right)
+        }
+        assertEquals("the first bar has none before it", 40, ChartGeometry.build(series, ChartViewport(0, 40), plot, shift = 0.5f)!!.candles.size)
+    }
+
+    @Test
     fun aLineKeepsItsSlopeOutsideTheView() {
         val bar = 3_600_000L
         // Two days without bars between the 30th and the 31st bar, and prices that rise by one with every bar.

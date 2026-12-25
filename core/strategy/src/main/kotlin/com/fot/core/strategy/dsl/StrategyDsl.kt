@@ -110,6 +110,9 @@ object Rules {
     fun isTrue(left: Operand): RuleExpr.Condition = RuleExpr.Condition(left, RuleOperator.IS_TRUE, null)
 
     fun constant(value: Double): Operand = Operand.Constant(value)
+
+    /** Stands for a side or an exit that a strategy does not have. No price is that low, so it is false on every bar. */
+    val NEVER: RuleExpr = below(Operand.Close, constant(-1.0))
 }
 
 /**

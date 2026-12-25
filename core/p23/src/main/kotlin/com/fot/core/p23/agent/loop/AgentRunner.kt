@@ -2,6 +2,7 @@ package com.fot.core.p23.agent.loop
 
 import com.fot.core.autonomous.live.ResearchEventKind
 import com.fot.core.autonomous.live.ResearchProbe
+import com.fot.core.p23.agent.ResearchTools
 import com.fot.core.p23.agent.ToolCancellation
 import com.fot.core.p23.agent.factory.ArtifactResult
 import com.fot.core.p23.agent.factory.ArtifactStep
@@ -146,7 +147,8 @@ class AgentRunner(
         val number = task.requests.size + 1
         val request = AgentRequest(number, "${task.id}-$number", purpose, RequestState.SENT)
         keep(task.copy(requests = task.requests + request))
-        fun done(state: RequestState, reply: AgentReply, detail: String) = keep(task.copy(requests = task.requests.dropLast(1) + request.copy(state = state, reservedUsd = reply.reservedUsd.toPlainString(), detail = detail.take(300))))
+        fun done(state: RequestState, reply: AgentReply, detail: String) = keep(task.copy(requests = task.requests.dropLast(1) + request.copy(state = state, reservedUsd = reply.reservedUsd.toPlainString(), detail = detail.take(300),
+            inputTokens = reply.usage?.input ?: 0, outputTokens = reply.usage?.output ?: 0, costUsd = reply.usage?.costUsd?.toPlainString().orEmpty())))
         ResearchProbe.current()?.emit(ResearchEventKind.RESEARCH_WAITING, task.id, text = "Waits for the model.")
         return when (val reply = model.ask(request.id, prompt)) {
             is AgentReply.Calls -> { done(RequestState.ANSWERED, reply, ""); reply.calls }
@@ -156,9 +158,21 @@ class AgentRunner(
                 if (!needed && !cancelled.get()) return null
                 val busy = task.requests.reversed().takeWhile { it.state == RequestState.FAILED }.size
                 if (!reply.again || busy > MAX_BUSY) throw Stop(if (cancelled.get()) AgentTaskState.CANCELLED else AgentTaskState.PAUSED, reply.reason)
-                sleep(BUSY_MS * busy)
+                val wait = maxOf(BUSY_MS * busy, reply.waitMs)
+                if (wait > MAX_WAIT_MS) throw Stop(AgentTaskState.PAUSED, reply.reason)
+                rest(wait)
                 null
             }
+        }
+    }
+
+    /** Waits in small steps, so a pause or a cancellation ends it. */
+    private fun rest(ms: Long) {
+        var left = ms
+        while (left > 0) {
+            checkpoint()
+            sleep(minOf(left, REST_MS))
+            left -= REST_MS
         }
     }
 
@@ -172,7 +186,7 @@ class AgentRunner(
         if (task.callsLeft <= 0) { note(NoteKind.REFUSED, "$tool: no tool call is left."); return false }
         val key = AgentEvidence.key(tool, args)
         // A scan names the markets that it read, and the one on the chart is only one of them.
-        fun read(market: AgentMarket) = if (tool == FotAgentTools.SCAN) "" else market.name
+        fun read(market: AgentMarket) = if (tool in FotAgentTools.AWAY) "" else market.name
         val chart = read(task.market)
         val same = task.evidence.filter { it.key == key && it.state != EvidenceState.INTERRUPTED && (it.chart.isEmpty() || it.chart == chart) }
         // A live reading can change; everything else gives the same result on the same bars.
@@ -184,7 +198,7 @@ class AgentRunner(
         running = cancellation
         if (cancelled.get()) cancellation.cancel()
         val (run, places) = try { ResearchProbe.places { tools.run(tool, args, cancellation) } } finally { running = null }
-        val opened = run.market?.takeIf { run.ok && tool == FotAgentTools.OPEN }
+        val opened = run.market?.takeIf { run.ok && tool in FotAgentTools.OPENS }
         // Somebody else changed the chart between the check and the call. The next check stops the task.
         val mixed = opened == null && run.market != null && run.market != task.market
         val ok = run.ok && !mixed
@@ -260,8 +274,11 @@ class AgentRunner(
         private const val MAX_LIVE = 3
         private const val MAX_BUSY = 2
         private const val BUSY_MS = 5_000L
+        /** A longer wait pauses the task, so the owner decides when it goes on. */
+        private const val MAX_WAIT_MS = 60_000L
+        private const val REST_MS = 500L
         /** Tools whose result can change while a task runs. */
-        val LIVE = setOf("InspectSpread", "GetOrderBook", "InspectOrderFlow", "GetMarketSnapshot", FotAgentTools.SCAN) + FotAgentTools.VIEW
+        val LIVE = setOf("InspectSpread", "GetOrderBook", "InspectOrderFlow", "GetMarketSnapshot", FotAgentTools.SCAN, ResearchTools.LIST, ResearchTools.READ) + FotAgentTools.VIEW
 
         /** The owner answered the question of [task]; it can go on. */
         fun answered(task: AgentTask, text: String): AgentTask {

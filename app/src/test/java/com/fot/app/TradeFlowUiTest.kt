@@ -89,6 +89,8 @@ class TradeFlowUiTest {
     private fun show(a: App) { rule.setContent { FotTheme { InstitutionalTerminalScreen(a.institutional, onBack = {}, autonomousController = a.autonomous) } }; rule.waitForIdle() }
     private fun click(tag: String) { rule.onNodeWithTag(tag).performSemanticsAction(SemanticsActions.OnClick); rule.waitForIdle() }
     private fun waitUntil(condition: () -> Boolean) { rule.waitUntil(timeoutMillis = 60_000) { ShadowLooper.idleMainLooper(); condition() }; rule.waitForIdle() }
+    /** Changes what the screen shows, and lets the rule tell Compose of it. */
+    private fun change(block: () -> Unit) { rule.runOnIdle(block); rule.waitForIdle() }
     private fun count(tag: String) = rule.onAllNodesWithTag(tag).fetchSemanticsNodes().size
 
     @Test
@@ -127,8 +129,10 @@ class TradeFlowUiTest {
         show(a)
         click("trade_flow_switch")
         waitUntil { a.autonomous.trades.flow != null }
-        a.terminal.updateActivePane(instrumentId = "ETHUSDT")
-        assertNull("trades of bitcoin on a chart of ether", a.autonomous.trades.flow)
+        change {
+            a.terminal.updateActivePane(instrumentId = "ETHUSDT")
+            assertNull("trades of bitcoin on a chart of ether", a.autonomous.trades.flow)
+        }
         waitUntil { a.autonomous.trades.flow?.instrument?.symbol == "ETHUSDT" }
         a.terminal.updateActivePane(instrumentId = "BTCUSDT")
         a.terminal.toggleReplay()

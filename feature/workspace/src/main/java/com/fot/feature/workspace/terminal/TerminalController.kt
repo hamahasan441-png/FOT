@@ -7,6 +7,8 @@ import com.fot.core.autonomous.evolution.OwnStrategies
 import com.fot.core.autonomous.evolution.StrategyFile
 import com.fot.core.autonomous.data.DatasetFingerprint
 import com.fot.core.autonomous.execution.ExecutionCosts
+import com.fot.core.autonomous.execution.MarketSeries
+import com.fot.core.autonomous.execution.toMarketSeries
 import com.fot.core.charts.drawing.EvidenceKind
 import com.fot.core.charts.drawing.EvidenceRef
 import com.fot.core.charts.drawing.EvidenceResolution
@@ -25,6 +27,7 @@ import com.fot.core.charts.drawing.DrawingStyle
 import com.fot.core.charts.drawing.DrawingTool
 import com.fot.core.charts.drawing.FileDrawingStore
 import com.fot.core.charts.engine.ChartInteraction
+import com.fot.core.charts.engine.ChartSlide
 import com.fot.core.charts.engine.ChartMode
 import com.fot.core.charts.engine.ChartPaneLayout
 import com.fot.core.charts.engine.ChartPaneState
@@ -43,10 +46,12 @@ import com.fot.core.charts.template.ChartTemplateDefaults
 import com.fot.core.charts.template.ChartTemplateRepository
 import com.fot.core.charts.template.ChartVisualSettings
 import com.fot.core.charts.template.LayerSettings
+import com.fot.core.charts.template.ReadingMode
 import com.fot.core.charts.template.TemplateOutcome
 import com.fot.core.charts.template.TerminalSession
 import com.fot.core.charts.template.TerminalSessionStore
 import com.fot.core.charts.template.WorkspaceLayoutSettings
+import com.fot.core.common.noted
 import com.fot.core.fixtures.SyntheticFixtures
 import com.fot.core.marketdata.MarketConnectionState
 import com.fot.core.p23.marketdata.catalog.ChartDataset
@@ -56,6 +61,10 @@ import com.fot.core.p23.marketdata.live.LiveFeedStore
 import com.fot.core.p23.marketdata.live.LiveSeriesId
 import com.fot.core.p23.marketdata.live.LiveSeriesState
 import com.fot.core.p23.marketdata.live.LiveSources
+import com.fot.core.p23.omega.chart.ChartReading
+import com.fot.core.p23.omega.chart.ReadingContext
+import com.fot.core.p23.omega.chart.ReadingRequest
+import com.fot.core.p23.omega.engine.ScenarioEngine
 import com.fot.core.indicators.IndicatorInput
 import com.fot.core.indicators.IndicatorMetadata
 import com.fot.core.indicators.IndicatorRegistry
@@ -69,6 +78,7 @@ import com.fot.core.intelligence.MarketAnalysis
 import com.fot.core.marketdata.MarketDataService
 import com.fot.core.marketdata.SeriesSnapshot
 import com.fot.core.marketdata.VolumeSemantics
+import com.fot.core.model.Candle
 import com.fot.core.model.Instrument
 import com.fot.core.model.Timeframe
 import com.fot.core.strategy.backtest.BacktestReport
@@ -200,6 +210,9 @@ class TerminalController(
         private set
     var visual: ChartVisualSettings by mutableStateOf(loadedSession?.visual ?: startTemplate.visual)
         private set
+    /** The reading of the engines, and the mode that shows it. */
+    val readings = ChartReadings(if (persist) File(filesDir, "signals.json") else null, loadedSession?.reading ?: ReadingMode.SMART, ::realNowMs) { persistSession() }
+
     var templatesRevision: Int by mutableStateOf(0)
         private set
     var drawingsRevision: Int by mutableStateOf(0)
@@ -328,6 +341,8 @@ class TerminalController(
     private fun show(session: TerminalSession) {
         state = session.state
         session.layers?.let { layers = it }
+        readings.restore(session.reading)
+        compared = session.compared.take(MAX_COMPARED)
         session.workspace?.let { workspace = clampWorkspace(it) }
         session.visual?.let { visual = it }
         clearViewState()
@@ -350,7 +365,7 @@ class TerminalController(
         }
     }
 
-    private fun currentSession() = TerminalSession(state = state, layers = layers, workspace = workspace, visual = visual, savedAtEpochMs = nowMs())
+    private fun currentSession() = TerminalSession(state = state, layers = layers, workspace = workspace, visual = visual, savedAtEpochMs = nowMs(), reading = readings.mode, compared = compared)
 
     // ------------------------------------------------------------------ session / state
 
@@ -445,6 +460,68 @@ class TerminalController(
     /** The places on the chart that the newest answer of Master AI rests on. */
     val marks = AnswerMarks()
 
+    /** What the active pane shows, for the engines. Null when nothing is to be read: the mode is off, there are no bars, or a run plays. */
+    internal fun readingRequest(): ReadingRequest? {
+        val pane = state.activePane()
+        if (readings.mode == ReadingMode.OFF || tableMode || !readable(pane)) return null
+        val bars = candlesFor(state.activePaneIndex, pane)
+        if (bars.isEmpty()) return null
+        val snapshot = snapshotFor(pane)
+        val dataset = datasetFor(pane)
+        val series = dataset?.series?.copy(timeframe = pane.timeframe(), candles = bars, regimeByIndex = null) ?: snapshot.toMarketSeries(bars)
+        val present = state.replayAsOfMs == null && isLive(pane)
+        val end = bars.last().openTimeEpochMs + barMs(pane)
+        // The past is read as it was at the end of its last bar. Nothing from today belongs to it.
+        val others = otherMarkets(pane)
+        if (!present) return ReadingRequest(series, state.replayAsOfMs ?: (end + series.publicationLagMs), context = ReadingContext(others = others))
+        val now = liveStateFor(pane)
+        val context = readings.context().beside(others)
+        val middle = if (now?.bid != null && now.ask != null) (now.bid!! + now.ask!!) / 2 else null
+        val spread = if (middle != null && middle > 0) (now!!.ask!! - now.bid!!) / middle * 100 else null
+        return ReadingRequest(series, maxOf(marketNowMs(), end), now?.forming, if (spread == null) context else context.with(spread), live = true)
+    }
+
+    /** Live markets that the owner lets the engines compare with the one on the chart. Each one is one more small stream of bars. */
+    var compared: List<String> by mutableStateOf(loadedSession?.compared.orEmpty().take(MAX_COMPARED))
+        private set
+
+    /** The live markets that can stand next to the one on the chart. */
+    fun comparable(): List<Instrument> = liveSettings.instruments.filter { liveSettings.activeFor(it) && it.id.value != state.activePane().instrumentId }
+
+    /** False when there are [MAX_COMPARED] already. */
+    fun compare(id: String, wanted: Boolean): Boolean {
+        val next = if (wanted) (compared + id).distinct() else compared - id
+        if (next.size > MAX_COMPARED) return false
+        compared = next
+        persistSession()
+        return true
+    }
+
+    /** Bars of the other charts on the screen and of the chosen markets that have the bar size of [pane]. The engines cut them at the time of the reading. */
+    fun otherMarkets(pane: ChartPaneState = state.activePane()): List<MarketSeries> {
+        val shown = state.panes.filter { it.instrumentId != pane.instrumentId && it.timeframeLabel == pane.timeframeLabel }.mapNotNull { other ->
+            datasetFor(other)?.series ?: snapshotFor(other).takeIf { it.candles.isNotEmpty() }?.toMarketSeries()
+        }
+        val chosen = if (!isLive(pane)) emptyList() else compared.filter { it != pane.instrumentId }.mapNotNull { liveStates["$it|${pane.timeframeLabel}"]?.snapshot?.takeIf { s -> s.candles.isNotEmpty() }?.toMarketSeries() }
+        return (shown + chosen).distinctBy { it.symbol to it.feedId }
+    }
+
+    /** True while the chart shows a live market as it is now, and not a past time. */
+    internal fun readingIsLive() = state.replayAsOfMs == null && isLive(state.activePane())
+
+    private fun readable(pane: ChartPaneState) = pane.chartType != ChartType.RENKO && playerOn(pane) == null && researchRunOn(pane) == null
+
+    /** The reading of the bars that [pane] shows now, or null. A reading that knows a later bar is never shown in a replay. */
+    fun readingOf(pane: ChartPaneState = state.activePane()): ChartReading? {
+        val r = readings.newest?.takeIf { readings.mode != ReadingMode.OFF && readable(pane) } ?: return null
+        val end = shownUntil(pane)
+        val feed = datasetFor(pane)?.series?.feedId ?: snapshotFor(pane).feedIdentity.feedId
+        return r.takeIf { it.market.symbol == (datasetFor(pane)?.series?.symbol ?: pane.instrumentId) && it.market.timeframe == pane.timeframe().label && it.market.feedId == feed && it.world.closedMs in end - 2 * barMs(pane)..end }
+    }
+
+    /** The running bar of a live pane that shows the present, or null. */
+    fun formingOn(pane: ChartPaneState): Candle? = if (state.replayAsOfMs != null || !isLive(pane)) null else liveStateFor(pane)?.forming?.takeIf { it.openTimeEpochMs >= shownUntil(pane) }
+
     /** The marks that belong to a pane. While a run plays, the chart is its own. */
     fun marksOn(paneIndex: Int = state.activePaneIndex): List<AnswerMark> {
         if (marks.answer == 0L) return emptyList()
@@ -493,7 +570,9 @@ class TerminalController(
         val end = shownUntil(pane)
         val reach = if (end == 0L || pane.chartType == ChartType.RENKO || !isLayerVisible(ChartLayers.DRAWINGS)) 0L
         else drawingObjects(paneIndex).filter { !it.hidden }.maxOfOrNull { d -> (d.anchors.maxOf { it.timeMs } - end) / barMs(pane) + 1 } ?: 0L
-        val least = if (playerOn(pane) != null) PLAY_AHEAD else state.rightOffsetBars.coerceAtLeast(0)
+        // The scenarios stand after the last bar, so they need their places.
+        val fan = if (readings.mode == ReadingMode.X && paneIndex == state.activePaneIndex) readingOf(pane)?.readings?.of(ScenarioEngine)?.points?.size ?: 0 else 0
+        val least = if (playerOn(pane) != null) PLAY_AHEAD else maxOf(state.rightOffsetBars.coerceAtLeast(0), fan)
         return (least + reach.coerceIn(0L, ChartInteraction.MAX_AHEAD.toLong()).toInt()).coerceAtMost(ChartInteraction.MAX_AHEAD)
     }
 
@@ -536,12 +615,27 @@ class TerminalController(
         movesByHand++
     }
 
-    fun zoomViewport(paneIndex: Int, pane: ChartPaneState, total: Int, factor: Double) {
+    /** Moves the bars of a pane by [bars] to the right, also by a part of a bar. [shift] is what the last move left, and the pane keeps the new one. */
+    fun slideViewport(paneIndex: Int, pane: ChartPaneState, total: Int, shift: Float, bars: Float): ChartSlide {
+        val ahead = placesAhead(paneIndex, pane)
+        val before = viewportFor(paneIndex, pane, total)
+        val slide = ChartInteraction.slide(before, total, shift, bars, ahead)
+        if (slide.viewport != before) {
+            hold(paneIndex, pane, slide.viewport, total, ahead)
+            viewportRevision++
+            movesByHand++
+        }
+        return slide
+    }
+
+    /** With [anchor] this bar stays where it is, unless the last bar is in view: then that one stays. */
+    fun zoomViewport(paneIndex: Int, pane: ChartPaneState, total: Int, factor: Double, anchor: Int? = null) {
         val ahead = placesAhead(paneIndex, pane)
         val current = viewportFor(paneIndex, pane, total)
         // V5 C03: beyond the exact-bar cap only when the dataset has a level-of-detail pyramid.
         val maxVisible = if (total > ChartInteraction.MAX_VISIBLE_BARS && factor > 1.0) mostBars(paneIndex, pane) else ChartInteraction.MAX_VISIBLE_BARS.coerceAtLeast(current.places)
-        hold(paneIndex, pane, ChartInteraction.zoom(current, total, factor, maxVisibleBars = maxVisible, ahead = ahead), total, ahead)
+        val kept = anchor?.takeIf { current.firstVisibleIndex + current.visibleCount < total }
+        hold(paneIndex, pane, ChartInteraction.zoom(current, total, factor, kept, maxVisibleBars = maxVisible, ahead = ahead), total, ahead)
         viewportRevision++
         movesByHand++
     }
@@ -709,6 +803,7 @@ class TerminalController(
     fun liveWanted(): Set<LiveSeriesId> = if (!liveSettings.anyActive) emptySet() else buildSet {
         state.panes.filter(::isLive).forEach { add(LiveSeriesId(instrumentFor(it), it.timeframe())) }
         if (watchlistShown) liveSettings.instruments.forEach { add(LiveSeriesId(it, Timeframe.H1)) }
+        if (readings.mode != ReadingMode.OFF) liveOnChart()?.let { chart -> comparable().filter { it.id.value in compared }.forEach { add(LiveSeriesId(it, chart.timeframe)) } }
     }.filterTo(LinkedHashSet()) { liveSettings.activeFor(it.instrument) }
 
     /** A live symbol in the watchlist. [price] is the newest one, [dayChangePct] compares it with 24 hours before the last finished hour. */
@@ -874,7 +969,7 @@ class TerminalController(
             ?.report?.trades.orEmpty().map { TradeOverlayAdapters.fromBacktest(it) }
 
     fun paperOverlay(pane: ChartPaneState): PaperChartOverlay? =
-        runCatching { paperOverlaySource(pane.instrumentId, pane.timeframeLabel) }.getOrNull()
+        runCatching { paperOverlaySource(pane.instrumentId, pane.timeframeLabel) }.noted("Paper trades on the chart").getOrNull()
 
     /** Every trade overlay shown on [pane]: a research run, backtest trades, then paper trades. A replay hides what comes later. */
     fun tradeOverlays(pane: ChartPaneState): List<TradeOverlay> {
@@ -1119,13 +1214,13 @@ class TerminalController(
         val candles = allCandles(pane)
         val key = "${pane.instrumentId}|${pane.timeframeLabel}|${candles.size}|${candles.lastOrNull()?.openTimeEpochMs}|${config.indicatorId}|${config.params}"
         return indicatorCache.getOrPut(key) {
-            runCatching { config.indicator(hasTradedVolume(pane))?.calculate(IndicatorInput(candles, config.params)) }.getOrNull()
+            runCatching { config.indicator(hasTradedVolume(pane))?.calculate(IndicatorInput(candles, config.params)) }.noted("Indicator ${config.indicatorId}").getOrNull()
         }
     }
 
     /** The values of an indicator that is not on the chart, with its usual settings. */
     internal fun tryIndicator(id: String, candles: List<com.fot.core.model.Candle>): IndicatorResult? =
-        runCatching { IndicatorRegistry.get(id)?.calculate(IndicatorInput(candles, indicatorMetadata(id)!!.params.associate { it.key to it.defaultValue })) }.getOrNull()
+        runCatching { IndicatorRegistry.get(id)?.calculate(IndicatorInput(candles, indicatorMetadata(id)!!.params.associate { it.key to it.defaultValue })) }.noted("Indicator $id").getOrNull()
 
     private fun activeIndicators(candles: List<com.fot.core.model.Candle>): List<IndicatorDisplayConfig> = state.activePane().indicators
 
@@ -1226,7 +1321,7 @@ class TerminalController(
     fun smcEvidenceFor(pane: ChartPaneState = state.activePane(), limit: Int = 14): List<SmcEvidence> {
         val candles = candlesFor(state.panes.indexOf(pane).coerceAtLeast(0), pane)
         val key = "${pane.instrumentId}|${pane.timeframeLabel}|${candles.size}|${candles.lastOrNull()?.openTimeEpochMs ?: 0L}"
-        val all = smcCache.getOrPut(key) { runCatching { SmcDetector.detectAll(candles) }.getOrDefault(emptyList()) }
+        val all = smcCache.getOrPut(key) { runCatching { SmcDetector.detectAll(candles) }.noted("Market structure on the chart").getOrDefault(emptyList()) }
         return all.sortedByDescending { it.toIndex }.take(limit)
     }
 
@@ -1234,7 +1329,7 @@ class TerminalController(
         val candles = candlesFor(state.panes.indexOf(pane).coerceAtLeast(0), pane)
         if (candles.isEmpty()) return null
         val key = "${pane.instrumentId}|${pane.timeframeLabel}|${candles.size}|${candles.lastOrNull()?.openTimeEpochMs ?: 0L}"
-        return orderFlowCache[key] ?: runCatching { OrderFlowAnalytics.analyze(candles) }.getOrNull()?.also { orderFlowCache[key] = it }
+        return orderFlowCache[key] ?: runCatching { OrderFlowAnalytics.analyze(candles) }.noted("Order flow on the chart").getOrNull()?.also { orderFlowCache[key] = it }
     }
 
     fun volumeSemanticsLabel(pane: ChartPaneState = state.activePane()): String = when (snapshotFor(pane).volumeSemantics) {

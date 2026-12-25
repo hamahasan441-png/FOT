@@ -6,6 +6,8 @@ import com.fot.core.model.Candle
 import com.fot.core.model.Timeframe
 import com.fot.core.strategy.builder.StrategyValidator
 import com.fot.core.strategy.model.StrategyDefinition
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -81,8 +83,18 @@ data class BacktestLabRequest(
     val signalModel: SignalModel? = null,
     /** Shared work for many runs on the same [series]. It never changes a result, so it is not part of the config hash. */
     val workspace: SeriesWorkspace? = null,
+    /** The account that trades, and what it must know about hours and exchange rates. */
+    val account: AccountTerms? = null,
+    val conditions: MarketConditions? = null,
 ) {
     init { require(workspace == null || workspace.series === series) { "The workspace belongs to another series." } }
+
+    /** What the simulator needs of this request. */
+    internal fun kernel(regimes: List<String>? = null) = ExecutionConfig(
+        initialEquity = initialEquity, costs = series.withPublicationLag(costs), startIndex = startIndex, endIndex = endIndex, warmUpBars = warmUpBars,
+        riskPerTradePct = riskPerTradePct, positionManagement = positionManagement, strategyId = strategy.id, strategyVersion = strategy.version,
+        entryRegimeByIndex = regimes, account = account,
+    )
 
     companion object {
         /** A request on a dataset resolved through [DatasetSourceResolver]. */
@@ -145,6 +157,10 @@ data class BacktestLabReport(
     val regimeTransitions: RegimeTransitionMatrix? = null,
     /** V5 R05: trades entered just after a regime change versus in a stable regime (minimum-sample rule applied). */
     val transitionConditioned: TransitionConditionedEvaluation? = null,
+    /** What the account did to the orders of the rule, or null for a run without one. */
+    @OptIn(ExperimentalSerializationApi::class)
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val account: AccountUse? = null,
 )
 
 @Serializable
@@ -216,18 +232,7 @@ object BacktestLabEngine {
         val regimes = suppliedRegimes ?: work?.regimes ?: AdxEmaRegimeModel.classifyNative(series.candles)
         val regimeModelTag = if (suppliedRegimes != null) series.regimeModel ?: UNRECORDED_REGIME_MODEL else AdxEmaRegimeModel.tag
         val regimeLabels = work?.regimeLabels ?: regimes.map(RegimeLabel::fromId)
-        val config = ExecutionConfig(
-            initialEquity = request.initialEquity,
-            costs = series.withPublicationLag(request.costs),
-            startIndex = request.startIndex,
-            endIndex = request.endIndex,
-            warmUpBars = request.warmUpBars,
-            riskPerTradePct = request.riskPerTradePct,
-            positionManagement = request.positionManagement,
-            strategyId = strategy.id,
-            strategyVersion = strategy.version,
-            entryRegimeByIndex = regimes,
-        )
+        val config = request.kernel(regimes)
         val signals = work?.signals(request)
         signals?.second?.let { return failure(request, baseRecord, ExecutionStatus.LOOK_AHEAD_DETECTED.name, listOf(it.message)) }
         val engine = SharedExecutionEngine(
@@ -240,6 +245,7 @@ object BacktestLabEngine {
             signals = signals?.first,
             signalModel = if (signals == null) request.signalModel else null,
             atrOf = work?.let { it::atr },
+            conditions = request.conditions,
         )
         val result = ResearchProbe.market(series.live) { engine.run() }
         if (result.status != ExecutionStatus.OK) {
@@ -287,6 +293,7 @@ object BacktestLabEngine {
             regimeModel = regimeModelTag,
             regimeTransitions = work?.regimeTransitions ?: RegimeTransitions.matrix(regimeLabels, regimeModelTag, series.datasetId),
             transitionConditioned = RegimeTransitions.evaluate(result.trades, regimeLabels, regimeModelTag),
+            account = result.account,
         )
     }
 
@@ -377,6 +384,8 @@ object BacktestLabEngine {
             // Present only when the series is published late, so hashes of every other run are unchanged.
             request.series.publicationLagBars.takeIf { it > 0 }?.let { "publicationLagBars=$it" },
             costs.commissionPct.takeIf { it > 0.0 }?.let { "commissionPct=$it" },
+            request.account?.let { "account=" + json.encodeToString(AccountTerms.serializer(), it) },
+            request.conditions?.let { "conditions=" + it.id },
         ).filterNotNull().joinToString("|")
         return sha256(canonical)
     }
