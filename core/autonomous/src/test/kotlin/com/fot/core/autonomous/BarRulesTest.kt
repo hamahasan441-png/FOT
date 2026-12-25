@@ -50,6 +50,26 @@ class BarRulesTest {
         assertTrue("$both bars touched both prices and $gaps opened beyond one", both > 500 && gaps > 500)
     }
 
+    /** The stop knows the bars up to the signal and no later one, and it is never inside the noise. */
+    @Test fun aStopBehindTheStructureReadsOnlyClosedBars() {
+        val r = Random(5)
+        val bars = List(40) { i -> val p = 1_000 + r.nextInt(60); Candle(i * 60_000L, p.toDouble(), p + 6.0, p - 6.0, p + 1.0, 1.0) }
+        val rule = StopRule.Structure(bars = 5, padding = 0.25)
+        val strategy = P22TestFixtures.simpleStrategy(minRiskReward = 0.01).copy(stopRule = rule)
+        fun at(i: Int, seen: List<Candle>, entry: Double, d: Direction) = BarRules(strategy, ExecutionCosts(), management, { seen }) { List(40) { 8.0 } }.stop(d, entry, i)
+        for (i in 4 until 39) {
+            val low = bars.subList(i - 4, i + 1).minOf { it.low }
+            val high = bars.subList(i - 4, i + 1).maxOf { it.high }
+            assertEquals(low - 2.0, at(i, bars, low + 50, Direction.LONG)!!, 1e-9)
+            assertEquals(high + 2.0, at(i, bars, high - 50, Direction.SHORT)!!, 1e-9)
+            assertEquals("later bars change nothing", at(i, bars.subList(0, i + 1), low + 50, Direction.LONG)!!, at(i, bars, low + 50, Direction.LONG)!!, 0.0)
+            assertEquals("half of the range at least", low + 1 - 4.0, at(i, bars, low + 1, Direction.LONG)!!, 1e-9)
+            assertEquals("the price is already beyond the bars", low - 3 - 4.0, at(i, bars, low - 3, Direction.LONG)!!, 1e-9)
+            assertEquals("the entry does not move the stop", at(i, bars, low + 50, Direction.LONG)!!, at(i, bars, low + 9, Direction.LONG)!!, 0.0)
+        }
+        assertNull("too few bars", at(3, bars, 2_000.0, Direction.LONG))
+    }
+
     /** With the shorter bars inside of it a bar says what really happened, except when a shorter one touched both prices too. */
     @Test fun shorterBarsSayWhatCameFirst() {
         val r = Random(8)

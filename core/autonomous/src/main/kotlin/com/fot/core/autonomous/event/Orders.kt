@@ -9,21 +9,25 @@ enum class TimeInForce { GTC, IOC, FOK, GTD }
  * Exits that the exchange places when the entry fills. The stop is a distance in ticks or in percent of the
  * entry price; the target is one of these too, or a multiple of the stop distance.
  */
-data class Bracket(val stopTicks: Double? = null, val stopPct: Double? = null, val targetTicks: Double? = null, val targetPct: Double? = null, val targetR: Double? = null) {
+data class Bracket(val stopTicks: Double? = null, val stopPct: Double? = null, val targetTicks: Double? = null, val targetPct: Double? = null, val targetR: Double? = null,
+                   /** A stop at a fixed price, but at least [leastTicks] away from the entry. */
+                   val stopAt: Long? = null, val leastTicks: Double? = null) {
     init {
-        require((stopTicks == null) != (stopPct == null)) { "A bracket needs one stop distance." }
+        require(listOfNotNull(stopTicks, stopPct, stopAt).size == 1) { "A bracket needs one stop." }
+        require(stopAt == null || stopAt > 0) { "The price of the stop must be positive." }
+        require((stopAt == null) == (leastTicks == null)) { "A stop at a price needs its shortest distance, and no other stop has one." }
         require(listOfNotNull(targetTicks, targetPct, targetR).size <= 1) { "A bracket has one target at most." }
-        require(listOfNotNull(stopTicks, stopPct, targetTicks, targetPct, targetR).all { it.isFinite() && it > 0.0 }) { "Distances must be positive." }
+        require(listOfNotNull(stopTicks, stopPct, targetTicks, targetPct, targetR, leastTicks).all { it.isFinite() && it > 0.0 }) { "Distances must be positive." }
     }
 
-    internal fun stop(side: Side, entry: Long): Long = Math.round(entry - side.sign * distance(entry))
+    internal fun stop(side: Side, entry: Long): Long = Math.round(entry - side.sign * distance(side, entry))
 
     internal fun target(side: Side, entry: Long): Long? {
-        val d = targetTicks ?: targetPct?.let { entry * it / 100.0 } ?: targetR?.let { it * distance(entry) } ?: return null
+        val d = targetTicks ?: targetPct?.let { entry * it / 100.0 } ?: targetR?.let { it * distance(side, entry) } ?: return null
         return Math.round(entry + side.sign * d)
     }
 
-    private fun distance(entry: Long): Double = stopTicks ?: (entry * stopPct!! / 100.0)
+    private fun distance(side: Side, entry: Long): Double = stopAt?.let { maxOf(side.sign * (entry - it).toDouble(), leastTicks!!) } ?: stopTicks ?: (entry * stopPct!! / 100.0)
 }
 
 data class OrderRequest(

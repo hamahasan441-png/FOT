@@ -2,10 +2,9 @@ package com.fot.core.autonomous.execution
 
 import com.fot.core.autonomous.stats.BlockBootstrap
 import com.fot.core.autonomous.stats.StatPolicy
-import com.fot.core.strategy.dsl.Operand
 import com.fot.core.strategy.dsl.RuleExpr
-import com.fot.core.strategy.dsl.RuleOperator
 import com.fot.core.strategy.dsl.RuleText
+import com.fot.core.strategy.dsl.Rules
 import com.fot.core.strategy.model.StrategyDefinition
 import com.fot.core.strategy.model.TargetRule
 import kotlinx.serialization.Serializable
@@ -42,7 +41,6 @@ object RuleParts {
     private const val RUNS = 2_000
     /** So far away that no price reaches it. The target of a short trade must stay above zero. */
     private fun noTarget(rule: StrategyDefinition) = if (rule.shortEntryRules == null) TargetRule.RiskReward(1_000_000.0) else TargetRule.Percent(99.9999)
-    private val NEVER: RuleExpr = RuleExpr.Condition(Operand.Close, RuleOperator.LT, Operand.Constant(-1.0))
 
     /** The rule of [request] without each of its parts. The stop stays, because it sets the size of a trade. */
     fun without(request: BacktestLabRequest): List<Pair<String, BacktestLabRequest>> = buildList {
@@ -60,7 +58,8 @@ object RuleParts {
             conditions("Entry", rule.entryRules) { rule.copy(entryRules = it) }
             conditions("Short entry", rule.shortEntryRules) { rule.copy(shortEntryRules = it) }
             rule.regimeFilters.forEach { f -> add("Filter: ${f.description}", rule.copy(regimeFilters = rule.regimeFilters - f)) }
-            add("Exit: ${RuleText.of(rule.exitRules)}", rule.copy(exitRules = NEVER, shortExitRules = rule.shortExitRules?.let { NEVER }))
+            // A strategy without a rule of its own for the exit has nothing to take away here.
+            listOfNotNull(rule.exitRules, rule.shortExitRules).firstOrNull { it != Rules.NEVER }?.let { add("Exit: ${RuleText.of(it)}", rule.copy(exitRules = Rules.NEVER, shortExitRules = rule.shortExitRules?.let { Rules.NEVER })) }
             if (rule.invalidationRules != null) add("Invalidation", rule.copy(invalidationRules = null, shortInvalidationRules = null))
         }
         add("Target", rule.copy(targetRule = noTarget(rule)))

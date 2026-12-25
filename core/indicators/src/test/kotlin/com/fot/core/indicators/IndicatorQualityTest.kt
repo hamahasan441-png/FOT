@@ -23,7 +23,7 @@ class IndicatorQualityTest {
         "fixed_range_volume_profile", "session_volume_profile",
         "zscore", "rolling_stddev", "rolling_correlation", "rolling_beta",
         "regression_channel", "linreg_slope", "percentile_rank", "atr_normalized_movement",
-        "volatility_adjusted_momentum", "return_distribution", "drawdown", "regime_statistics",
+        "volatility_adjusted_momentum", "return_distribution", "drawdown", "regime_statistics", "session_clock",
     )
 
     private fun synth(n: Int = 300, seed: Long = 42L, startMs: Long = 1_797_240_000_000L): List<Candle> {
@@ -113,6 +113,15 @@ class IndicatorQualityTest {
             }
         }
         assertEquals(IndicatorRegistry.special, same)
+    }
+
+    @Test
+    fun theClockTellsTheHourAndTheWeekdayInUtc() {
+        fun bar(ms: Long) = Candle(ms, 1.0, 1.0, 1.0, 1.0, 1.0)
+        // Thursday 1 January 1970 00:00, Sunday 4 January 1970 23:59 and Friday 25 December 2026 13:30.
+        val r = IndicatorRegistry.compute("session_clock", IndicatorInput(listOf(bar(0L), bar(3 * 86_400_000L + 86_340_000L), bar(1_798_205_400_000L))))!!
+        assertEquals(listOf(0.0, 23.0, 13.0), r.output("hour"))
+        assertEquals(listOf(4.0, 7.0, 5.0), r.output("weekday"))
     }
 
     @Test

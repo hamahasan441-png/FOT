@@ -1694,7 +1694,7 @@ class PaperTradingEngine(
         IndicatorRegistry.compute("atr", IndicatorInput(candles, mapOf("period" to period.toDouble())))?.output("atr") ?: List(candles.size) { null }
     }
 
-    private val rules = BarRules(strategy, costs, positionManagement, ::atrSeries)
+    private val rules = BarRules(strategy, costs, positionManagement, { candles }, ::atrSeries)
 
     private fun ratioOrNull(entry: Double, stop: Double, target: Double): Double? {
         val r = abs(entry - stop)

@@ -1,8 +1,10 @@
 package com.fot.core.autonomous.event
 
+import com.fot.core.autonomous.execution.BarRules
 import com.fot.core.autonomous.execution.PositionManagement
 import com.fot.core.autonomous.execution.StrategySignal
 import com.fot.core.model.Candle
+import com.fot.core.model.Direction
 import com.fot.core.model.Timeframe
 import com.fot.core.strategy.model.StopRule
 import com.fot.core.strategy.model.StrategyDefinition
@@ -50,6 +52,8 @@ class SignalStrategy(
     private val from: Int = 0,
     private val until: Int = signals.lastIndex,
     private val management: PositionManagement = PositionManagement(),
+    /** The candles of the signals, which a stop behind the structure reads. */
+    private val candles: List<Candle> = emptyList(),
 ) : EventStrategy {
     private var entry: Order? = null
     private var exit: Order? = null
@@ -95,6 +99,9 @@ class SignalStrategy(
         val stop = when (stopRule) {
             is StopRule.AtrMultiple -> distance(stopRule.multiplier, stopRule.atrPeriod)
             is StopRule.Percent -> desk.spec.price(e.close) * stopRule.percent / 100.0
+            is StopRule.Structure -> distance(1.0, stopRule.atrPeriod)?.let { range ->
+                BarRules.structure(stopRule, if (side == Side.BUY) Direction.LONG else Direction.SHORT, i, candles, range)?.let { Math.abs(candles[i].close - it) }
+            }
         } ?: return
         val targetRule = strategy.targetRule
         val targetTicks = if (targetRule is TargetRule.AtrMultiple) (distance(targetRule.multiplier, targetRule.atrPeriod) ?: return) / tick else null
@@ -107,6 +114,8 @@ class SignalStrategy(
             targetTicks = targetTicks,
             targetPct = (targetRule as? TargetRule.Percent)?.percent,
             targetR = (targetRule as? TargetRule.RiskReward)?.multiple,
+            stopAt = if (stopRule is StopRule.Structure) Math.round(e.close - side.sign * stop / tick) else null,
+            leastTicks = if (stopRule is StopRule.Structure) (distance(stopRule.nearest, stopRule.atrPeriod) ?: return) / tick else null,
         )))
     }
 

@@ -9,15 +9,20 @@ import com.fot.core.strategy.model.TargetRule
 object RuleText {
     /** The parts of a strategy, each with its name. */
     fun parts(strategy: StrategyDefinition): List<Pair<String, String>> = buildList {
-        add("Buy" to of(strategy.entryRules))
+        if (strategy.entryRules != Rules.NEVER) add("Buy" to of(strategy.entryRules))
         strategy.shortEntryRules?.let { add("Sell short" to of(it)) }
         strategy.regimeFilters.forEach { add("Only when" to it.description) }
-        add("Exit" to of(strategy.exitRules))
-        strategy.shortExitRules?.let { add("Exit a short trade" to of(it)) }
+        val short = strategy.shortExitRules
+        if (strategy.exitRules == Rules.NEVER && (short == null || short == Rules.NEVER)) add("Exit" to "stop, target or time only")
+        else {
+            if (strategy.exitRules != Rules.NEVER) add("Exit" to of(strategy.exitRules))
+            if (short != null && short != Rules.NEVER) add("Exit a short trade" to of(short))
+        }
         strategy.invalidationRules?.let { add("Give up" to of(it)) }
         add("Stop" to when (val s = strategy.stopRule) {
             is StopRule.AtrMultiple -> "${number(s.multiplier)} x ATR(${s.atrPeriod})"
             is StopRule.Percent -> "${number(s.percent)} %"
+            is StopRule.Structure -> "behind the extreme of the last ${s.bars} bars, plus ${number(s.padding)} x ATR(${s.atrPeriod})" + if (s.scale == 1.0) "" else ", distance x ${number(s.scale)}"
         })
         add("Target" to when (val t = strategy.targetRule) {
             is TargetRule.RiskReward -> "${number(t.multiple)} x the risk"

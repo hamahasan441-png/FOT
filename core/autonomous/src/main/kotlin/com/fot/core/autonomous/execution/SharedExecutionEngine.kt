@@ -133,7 +133,7 @@ class SharedExecutionEngine(
                 ?: List(candles.size) { null }
         }
 
-        val rules = BarRules(strategy, costs, management, ::atrSeries)
+        val rules = BarRules(strategy, costs, management, { candles }, ::atrSeries)
 
         val trades = ArrayList<SimulatedTrade>()
         val annotations = ArrayList<BarAnnotation>()
@@ -362,6 +362,7 @@ class SharedExecutionEngine(
                                 "entryRule" to "Strategy entry rules matched at bar ${entryOrder.signalIndex} close; filled at bar $i open.",
                                 "atrAtSignal" to (when (val sr = strategy.stopRule) {
                                     is StopRule.AtrMultiple -> atrSeries(sr.atrPeriod).getOrNull(entryOrder.signalIndex)?.toString()
+                                    is StopRule.Structure -> atrSeries(sr.atrPeriod).getOrNull(entryOrder.signalIndex)?.toString()
                                     else -> null
                                 } ?: "n/a"),
                                 "latencyBars" to costs.latencyBars.toString(),
@@ -493,7 +494,7 @@ class SharedExecutionEngine(
                             pendingEntry = PendingEntryOrder(Direction.LONG, i, i + 1 + costs.latencyBars, bar.openTimeEpochMs)
                             annotate(AnnotationType.STRATEGY_EVENT, i, bar.close, "LONG ENTRY SIGNAL", Direction.LONG, detail = "Strategy rules matched at close; order eligible at bar ${i + 1 + costs.latencyBars} open.")
                         }
-                    } else if (sig.shortEntry && StrategyValidator.validate(strategy).isEmpty()) {
+                    } else if (sig.shortEntry) {
                         if (i + 1 + costs.latencyBars <= end) {
                             pendingEntry = PendingEntryOrder(Direction.SHORT, i, i + 1 + costs.latencyBars, bar.openTimeEpochMs)
                             annotate(AnnotationType.STRATEGY_EVENT, i, bar.close, "SHORT ENTRY SIGNAL", Direction.SHORT, detail = "Strategy rules matched at close; order eligible at bar ${i + 1 + costs.latencyBars} open.")
