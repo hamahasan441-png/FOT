@@ -406,8 +406,8 @@ internal fun binanceAnswers(clock: () -> Long) = DownloadTransport { r ->
     val body = when (r.url.substringBefore('?').substringAfterLast('/')) {
         "time" -> """{"serverTime":${clock()}}"""
         "exchangeInfo" -> """{"symbols":[{"symbol":"${query["symbol"]}","status":"TRADING","baseAsset":"BTC","quoteAsset":"USDT","filters":[{"filterType":"PRICE_FILTER","tickSize":"0.01000000"},{"filterType":"LOT_SIZE","minQty":"0.00001000","maxQty":"9000.00000000","stepSize":"0.00001000"}]}]}"""
-        // A wide book, so that nobody mistakes the measured spread for the assumed one.
-        "depth" -> """{"lastUpdateId":7,"bids":[["49950.00","5.0"]],"asks":[["50050.00","5.0"]]}"""
+        // Wider than one price step, so that nobody mistakes the measured spread for the assumed one.
+        "depth" -> """{"lastUpdateId":7,"bids":[["49995.00","5.0"]],"asks":[["50005.00","5.0"]]}"""
         else -> {
             fun price(h: Long) = 50_000 + 900 * sin(h / 9.0) + 400 * sin(h / 31.0)
             // The minutes of an hour: it reaches its high in minute 10 and its low in minute 40.

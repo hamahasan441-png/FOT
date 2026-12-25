@@ -140,7 +140,7 @@ class PaperDeskUiTest {
         assertTrue(desk.board().scores.any { "Too early to say" in it.text })
         rule.onNodeWithTag("desk_board").assertTextContains("No strategy is proven yet.", substring = true)
         // The book was read before the bars, and orders of the time without the phone paid what is known since.
-        assertEquals(0.2, desk.spreads.of("BTCUSDT").last().pct, 1e-9)
+        assertEquals(0.02, desk.spreads.of("BTCUSDT").last().pct, 1e-9)
         shows("desk_section", "next look")
 
         offline = true
@@ -177,18 +177,22 @@ class PaperDeskUiTest {
             selectDestination(QuantDestination.PAPER_TRADING)
         }
         show(c)
-        // The stop and the target are so close that one hour reaches both.
-        val tight = StrategyCatalog.byId("breakout.donchian_breakout")!!.copy(id = "tight", name = "Tight", stopRule = com.fot.core.strategy.model.StopRule.Percent(0.12), targetRule = com.fot.core.strategy.model.TargetRule.RiskReward(1.0), supportedTimeframes = setOf(Timeframe.H1))
+        // The stop and the target are so close that one hour reaches both. Without a fee, because FOT refuses a trade that costs more than it can earn.
+        val tight = StrategyCatalog.byId("breakout.donchian_breakout")!!.copy(id = "tight", name = "Tight", stopRule = com.fot.core.strategy.model.StopRule.Percent(0.11), targetRule = com.fot.core.strategy.model.TargetRule.RiskReward(1.5), supportedTimeframes = setOf(Timeframe.H1))
         val btc = Instrument(InstrumentId("BTCUSDT"), "BTCUSDT", "BTC/USDT", AssetClass.CRYPTO, "USDT", 2, 0.01, demoOnly = false)
         val bars = (0 until 400).map { Candle(now / hour * hour - (400 - it) * hour, 50_000.0, 50_100.0, 49_900.0, 50_000.0, 1.0) }
         val desk = c.desk.desk!!
-        assertNull(desk.add(SlotPlan(SlotKind.OBSERVER, "Tight", tight, DeskSeries(btc, Timeframe.H1), LiveSources.assumedCosts(btc)), bars, now))
+        assertNull(desk.add(SlotPlan(SlotKind.OBSERVER, "Tight", tight, DeskSeries(btc, Timeframe.H1), LiveSources.assumedCosts(btc).copy(commissionPct = 0.0, slippagePct = 0.0)), bars, now))
+        // After 20 looks the usual spread is known for the times without a look too.
+        repeat(20) { now += hour; c.desk.look() }
         repeat(10) { now += 24 * hour; c.desk.look() }
         val told = desk.trades().filter { it.insideBar != null }
         assertTrue("${desk.trades().size} trades, ${desk.problems}", told.isNotEmpty())
         assertTrue("$told", told.all { it.insideBar == InsideBar.MINUTES })
+        // The high comes in minute 10 and the low in minute 40.
+        assertTrue("$told", told.all { it.exitReason == "TAKE_PROFIT" && it.spreadPct!! > 0.019 })
         assertTrue(asked.any { "interval=1m" in it } && asked.any { "/depth?symbol=BTCUSDT" in it })
-        assertEquals("the book is read once for each look", 10, asked.count { "/depth?" in it })
+        assertEquals("the book is read once for each look", 30, asked.count { "/depth?" in it })
     }
 
     @Test
