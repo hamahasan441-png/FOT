@@ -345,6 +345,8 @@ class AutonomousController(
     /** P2.3 integration facade: canonical router, AI gateway client/budget/audit, tools, run cards and research memory. */
     /** The screens around the chart. Set by the app; without them Master AI can open only the plain chart. */
     var institutional: InstitutionalTerminalController? = null
+    /** The backup of everything the app stored. Set by the app. */
+    var backups: BackupController? = null
     internal val chartControl = TerminalChartControl(this)
 
     val p23Facade: P23Facade = P23Facade(
@@ -675,6 +677,7 @@ class AutonomousController(
     /** The research that has the history in memory now, or null. */
     internal fun researchRunning(): String? = when {
         missionRunning -> "A research mission is running."
+        backups?.working != null -> "A backup is being saved or restored."
         replays.working != null -> "The trades of a rule are being computed."
         rules.working != null -> "A rule is being tested."
         models.working != null -> "A level model is being tested."
@@ -1015,6 +1018,7 @@ class AutonomousController(
     /** Saves and starts a mission. Returns why it cannot start, or null. */
     internal fun createMission(text: String, budget: MissionBudget, model: String, datasetId: String, ask: MissionModel): String? {
         val runner = missionRunner ?: return "Research needs storage, which this session does not have."
+        if (backups?.working != null) return "A backup is being saved or restored. Start the research when it is done."
         return when (val made = runner.create(text, budget, model, datasetId)) {
             is MissionRunner.Created.Refused -> made.reason
             is MissionRunner.Created.Saved -> { mission = made.mission; continueMission(made.mission.id, ask); null }
@@ -1023,6 +1027,7 @@ class AutonomousController(
 
     internal fun continueMission(id: String, ask: MissionModel, acceptShorter: Boolean = false, datasetId: String = "", byOwner: Boolean = true) {
         val runner = missionRunner ?: return
+        if (backups?.working != null) return publish { message = "A backup is being saved or restored. The research can go on when it is done." }
         val token = com.fot.core.p23.v4.OptimizationCancellation()
         if (!missionToken.compareAndSet(null, token)) return
         missionWaits.set(null)

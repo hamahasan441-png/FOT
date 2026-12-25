@@ -485,6 +485,9 @@ fun FotApp(
                         layoutStore.dismissNotice()
                     }
                 }
+                autonomousController.backups?.let { backups ->
+                    backups.notice?.let { notice -> LaunchedEffect(notice) { toasts.show(notice, FotTone.INFO); backups.noticeShown() } }
+                }
                 if (!fullChart) ShellStatusBar(source = shellStatus, compact = !showRail, onRisk = { openRoute("risk") })
                 if (!showRail && !fullChart) {
                     FotGroupBottomBar(items = FotNavGroups.items, selected = shownGroup, onSelect = navigateGroup)

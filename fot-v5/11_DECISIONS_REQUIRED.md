@@ -156,6 +156,19 @@ The 20 D13 decisions from Phase 1 (`fot-p1/registers/decision_register.json`) re
   - The chip "Master AI marks" below the chart takes them away and brings them back. They stay until a newer answer has its own. After a restart the chart starts clean, and the source of a stored answer can show them again.
 - **Not done yet from the prototype:** the simple and the full view of the chart, and the rounder look.
 
+### V5-DEC-17 — A backup in one file, and an app signed with the owner's key
+
+- **Status:** **DECIDED** — 2026-12-25, by the owner, who approved the plan "V7 OMEGA" and its first step O0: protect the data before the app researches for weeks.
+- **Why:** Android backup is switched off for every kind of data, and each debug build of CI has another key. An update therefore meant removing the app and losing all research.
+- **Effect, backup:** Settings > Storage and integrity > Backup writes everything under `files/fot` and the preferences to one ZIP file that the owner places, with or without price history. FOT reads the file back and compares it before it says that it is saved. `AppBackup` holds the rules.
+  - The AI key, the identity of the installation and the record of AI spending are kept outside of these folders and are never in the file. A file with a text like an AI key, for example one typed into the chat, is left out and named.
+  - The file is not encrypted, and the screen says so. Unfinished downloads and the JForex SDK are left out.
+  - While research runs, a backup waits for its end or its pause.
+- **Effect, restore:** the file is checked byte by byte and unpacked beside the data. After the owner agrees, the app starts again and exchanges the folders before it opens a stored file. Every step is a rename that a later start can finish. The replaced data stays until the owner deletes it, and the owner can go back to it.
+- **Effect, signing:** the release build takes a key from the environment or from `keystore.properties`. The workflow "Signed app" runs by hand only. The owner makes the key with `tools/signing/make_key.sh`; it is never in the repository, and nobody else needs it. See `tools/signing/README.md`.
+- **What does not change:** no cloud and no server. D13-09 (cloud sync) stays UNDECIDED, and the exclusion rules of the Android backup stay as they are.
+- **Limits:** the data of an app that is older than this step cannot be taken along to the signed app, because Android refuses to install a build with another key over it. Nothing was tried on a real phone yet.
+
 ## 2. Phase 1 D13 decisions touched by V5 (all remain UNDECIDED)
 
 | D13 | Title | V5 packages that touch it | How the package stays neutral |

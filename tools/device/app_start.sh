@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Opens the app on the connected device: a first start, a new activity after the text size changed and a
-# start after the app was ended. Each time the three screens and Master AI must be there and nothing may have crashed.
+# start after the app was ended, and one that takes a restored backup. Each time the three screens and Master AI must be there and nothing may have crashed.
 # Usage: app_start.sh app-debug.apk
 set -euo pipefail
 package=com.fot.app
@@ -38,5 +38,15 @@ main_screens "New activity"; no_crash "New activity"
 adb shell settings put system font_scale 1.0
 adb shell am force-stop "$package"
 start; main_screens "After a restart"; no_crash "After a restart"
+
+# A restore exchanges the folders of the app when it starts. The unpacked backup is put there by hand.
+inside() { adb shell run-as "$package" "$@"; }
+adb shell am force-stop "$package"
+inside mkdir -p files/fot-restore/new/fot
+inside touch files/fot-restore/new/fot/from-the-backup
+inside sh -c "'printf take > files/fot-restore/agreed'"
+start; main_screens "After a restore"; no_crash "After a restore"
+inside ls -d files/fot/from-the-backup files/fot-restore/earlier/fot
+if inside ls files/fot-restore/agreed 2>/dev/null; then echo "The restore did not end"; exit 1; fi
 adb shell dumpsys meminfo "$package" | grep -E 'TOTAL PSS|TOTAL:' | head -1
 echo "APP START OK"

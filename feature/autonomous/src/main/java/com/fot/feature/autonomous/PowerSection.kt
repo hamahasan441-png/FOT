@@ -49,7 +49,7 @@ internal fun PowerSection(controller: AutonomousController) {
     FotPanelSection(title = "Power and storage", style = FotPanelStyle.CARD, testTag = "power_settings",
         subtitle = "A long research mission waits when the phone is hot, its battery is low or its storage is full. It goes on by itself.") {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(tokens.space.space2)) {
-            FotKeyValueRow("This phone", listOfNotNull(phone.batteryPercent?.let { "$it %" }, if (phone.charging) "charging" else null, phone.heat.label, phone.freeBytes?.let { "${size(it)} free" }).joinToString(" · "), mono = false)
+            FotKeyValueRow("This phone", listOfNotNull(phone.batteryPercent?.let { "$it %" }, if (phone.charging) "charging" else null, phone.heat.label, phone.freeBytes?.let { "${storageSize(it)} free" }).joinToString(" · "), mono = false)
             rules.hold(phone)?.let { FotNotice(it, tone = tokens.colors.warning, testTag = "power_hold") }
             Text("Wait for the charger below", style = tokens.type.label, color = tokens.colors.textSecondary)
             QuantActionRow {
@@ -62,16 +62,16 @@ internal fun PowerSection(controller: AutonomousController) {
             Text("Storage for market data", style = tokens.type.label, color = tokens.colors.textSecondary)
             sizes?.let { (all, _) ->
                 FotMeter((all.toDouble() / rules.maxDatasetBytes).coerceIn(0.0, 1.0).toFloat())
-                FotKeyValueRow("Used / allowed", "${size(all)} / ${size(rules.maxDatasetBytes)}")
+                FotKeyValueRow("Used / allowed", "${storageSize(all)} / ${storageSize(rules.maxDatasetBytes)}")
             }
             QuantActionRow {
-                PowerRules.DATASET_CHOICES.forEach { n -> FotFilterChip(size(n), rules.maxDatasetBytes == n, { change(rules.copy(maxDatasetBytes = n)) }, testTag = "power_storage_${n / PowerRules.GB}") }
+                PowerRules.DATASET_CHOICES.forEach { n -> FotFilterChip(storageSize(n), rules.maxDatasetBytes == n, { change(rules.copy(maxDatasetBytes = n)) }, testTag = "power_storage_${n / PowerRules.GB}") }
             }
             val removed = sizes?.second ?: 0L
             if (removed > 0L) {
                 var sure by remember(removed) { mutableStateOf(false) }
                 if (sure) FotNotice("Datasets that you removed earlier are deleted for good. This cannot be undone.", tone = tokens.colors.warning)
-                FotButton(if (sure) "Yes, delete ${size(removed)}" else "Delete removed datasets (${size(removed)})", onClick = { if (sure) deleting = true else sure = true }, enabled = !deleting,
+                FotButton(if (sure) "Yes, delete ${storageSize(removed)}" else "Delete removed datasets (${storageSize(removed)})", onClick = { if (sure) deleting = true else sure = true }, enabled = !deleting,
                     variant = if (sure) FotButtonVariant.DESTRUCTIVE else FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "power_delete_removed")
             }
             if (!saved) FotNotice("This choice could not be saved. It counts until the app ends.", tone = tokens.colors.warning)
@@ -86,4 +86,8 @@ internal fun PowerSection(controller: AutonomousController) {
 }
 
 private const val LOOK_MS = 10_000L
-private fun size(bytes: Long): String = if (bytes >= PowerRules.GB) "${Math.round(bytes / 1e8) / 10.0} GB".replace(".0 ", " ") else "${Math.round(bytes / 1e6)} MB"
+internal fun storageSize(bytes: Long): String = when {
+    bytes >= PowerRules.GB -> "${Math.round(bytes / 1e8) / 10.0} GB".replace(".0 ", " ")
+    bytes in 1 until 1_000_000 -> "${(bytes + 999) / 1_000} KB"
+    else -> "${Math.round(bytes / 1e6)} MB"
+}

@@ -1,10 +1,19 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import java.util.Properties
 
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
 }
+
+// The owner's signing key, which is never in this repository: its place and password come from the environment
+// or from keystore.properties, which Git ignores. Without them the release APK is unsigned. See tools/signing/README.md.
+val signingFile = Properties().apply { rootProject.file("keystore.properties").takeIf { it.isFile }?.inputStream()?.use(::load) }
+fun signingValue(name: String): String? = (providers.environmentVariable(name).orNull ?: signingFile.getProperty(name))?.takeIf { it.isNotBlank() }
+val ownerKey = signingValue("FOT_KEYSTORE_FILE")
+val ownerPassword = signingValue("FOT_KEYSTORE_PASSWORD")
+require((ownerKey == null) == (ownerPassword == null)) { "Signing needs both FOT_KEYSTORE_FILE and FOT_KEYSTORE_PASSWORD." }
 
 android {
     namespace = "com.fot.app"
@@ -14,9 +23,20 @@ android {
         applicationId = "com.fot.app"
         minSdk = 24
         targetSdk = 36
-        versionCode = 5
-        versionName = "0.3.0"
+        versionCode = signingValue("FOT_VERSION_CODE")?.toInt() ?: 6
+        versionName = "0.4.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    signingConfigs {
+        if (ownerKey != null) create("owner") {
+            storeFile = file(ownerKey)
+            storeType = "PKCS12"
+            storePassword = ownerPassword
+            keyAlias = "fot"
+            // A PKCS12 file has one password for itself and for its key.
+            keyPassword = ownerPassword
+        }
     }
 
     buildTypes {
@@ -25,6 +45,7 @@ android {
         }
         release {
             isMinifyEnabled = false
+            signingConfig = signingConfigs.findByName("owner")
             buildConfigField("boolean", "FOT_PERF_TRACING", "false")
         }
         // V5 G02: profileable benchmark variant. Release stays untouched; tracing is enabled here

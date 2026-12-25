@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "updated_on": "2026-12-24",
+ "updated_on": "2026-12-25",
  "states": {
   "VERIFIED": "It can be reached from the app and tests of the whole path pass.",
   "PARTIAL": "It works for a part of its purpose, or only outside of the app.",
@@ -16,11 +16,11 @@
   "android_device": "EMULATOR when a test of the CI ran on an Android 15 emulator. Nothing ran on a real phone."
  },
  "counts": {
-  "VERIFIED": 57,
+  "VERIFIED": 58,
   "PARTIAL": 3,
   "UNCONNECTED": 1,
   "MISSING": 4,
-  "BLOCKED": 3
+  "BLOCKED": 4
  },
  "tools": {
   "registered": 43,
@@ -1238,6 +1238,41 @@
    "real_data": "NO",
    "android_device": "NO",
    "limits": "Not supported: the bank publishes no interface for applications."
+  },
+  {
+   "id": "CAP-073",
+   "area": "Safety",
+   "capability": "Backup of the stored data to one file, and its restore",
+   "state": "VERIFIED",
+   "entry_point": "Settings, Storage and integrity, Backup",
+   "code": [
+    "core/p23/src/main/kotlin/com/fot/core/p23/backup/AppBackup.kt",
+    "feature/autonomous/src/main/java/com/fot/feature/autonomous/BackupSection.kt"
+   ],
+   "tests": [
+    "AppBackupTest",
+    "BackupUiTest",
+    "tools/device/app_start.sh"
+   ],
+   "real_data": "NO",
+   "android_device": "NO",
+   "limits": "The file is not encrypted. The AI key is never in it and has to be entered again."
+  },
+  {
+   "id": "CAP-074",
+   "area": "Safety",
+   "capability": "App signed with the owner's key, so that an update keeps the data",
+   "state": "BLOCKED",
+   "entry_point": "GitHub Actions, Signed app",
+   "code": [
+    "app/build.gradle.kts",
+    ".github/workflows/signed-app.yml",
+    "tools/signing/make_key.sh"
+   ],
+   "tests": [],
+   "real_data": "NO",
+   "android_device": "NO",
+   "limits": "The owner has to make the key and save two secrets on GitHub."
   }
  ],
  "unconnected_types": [

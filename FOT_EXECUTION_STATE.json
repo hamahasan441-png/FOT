@@ -1,8 +1,8 @@
 {
  "schema": 1,
- "updated_on": "2026-12-24",
- "branch": "ccr-21327d9d-lsgusq",
- "base_commit": "d1005d60",
+ "updated_on": "2026-12-25",
+ "branch": "claude/awesome-allen-4hsel4",
+ "base_commit": "d0c9f2f",
  "pull_request": "https://github.com/hamahasan441-png/FOT/pull/48",
  "earlier_pull_request": "https://github.com/hamahasan441-png/FOT/pull/47",
  "status_words": {
@@ -749,6 +749,49 @@
    "limitations": "Not tested on a phone. Live accounts need the Termux bridge.",
    "remaining_risks": "",
    "next_action": "The owner installs the new app, logs in with the demo account and says what happens."
+  },
+  {
+   "id": "O0-1",
+   "phase": "V7 OMEGA",
+   "title": "Backup of the stored data to one file, and its restore",
+   "status": "DONE",
+   "depends_on": [],
+   "commits": [],
+   "files": [
+    "core/p23/src/main/kotlin/com/fot/core/p23/backup/AppBackup.kt",
+    "feature/autonomous/src/main/java/com/fot/feature/autonomous/BackupSection.kt",
+    "app/src/main/java/com/fot/app/FotApplication.kt",
+    "app/src/main/java/com/fot/app/FotControllers.kt"
+   ],
+   "upstream": [],
+   "tests": [
+    "AppBackupTest",
+    "BackupUiTest"
+   ],
+   "result": "Settings, Storage and integrity, Backup. The file is read back after it is written, a restore keeps the data that it replaces. See V5-DEC-17.",
+   "limitations": "Not tried on a real phone. The file is not encrypted.",
+   "remaining_risks": "",
+   "next_action": "The owner saves a backup on the phone and restores it."
+  },
+  {
+   "id": "O0-2",
+   "phase": "V7 OMEGA",
+   "title": "App signed with a key of the owner",
+   "status": "BLOCKED",
+   "depends_on": [],
+   "commits": [],
+   "files": [
+    "app/build.gradle.kts",
+    ".github/workflows/signed-app.yml",
+    "tools/signing/make_key.sh",
+    "tools/signing/README.md"
+   ],
+   "upstream": [],
+   "tests": [],
+   "result": "Prepared. The release build takes the key from the environment, and a workflow that runs by hand builds and checks the signed APK.",
+   "limitations": "The workflow did not run yet, because it needs the key.",
+   "remaining_risks": "A lost key ends the updates.",
+   "next_action": "The owner runs tools/signing/make_key.sh and saves the two secrets on GitHub."
   }
  ]
 }
