@@ -5,6 +5,7 @@ import com.fot.core.model.AssetClass
 import com.fot.core.model.Candle
 import com.fot.core.model.Instrument
 import com.fot.core.model.InstrumentId
+import com.fot.core.model.LotSize
 import com.fot.core.model.Timeframe
 import com.fot.core.p23.P23Facade
 import com.fot.core.p23.P23ToolBackend
@@ -274,5 +275,105 @@ class TradeTapeTest {
         assertFalse(kurdish, Regex("\\b(the|is|bar|buyers)\\b").containsMatchIn(kurdish))
         val off = ChatAnswers(ChatLanguage.ENGLISH).chart(study, ChartTopic.FLOW, flow = ProviderResult.Failure("X", "The chart shows a past.")).text
         assertTrue(off, "cannot tell delta" in off && "The chart shows a past." in off)
+    }
+
+    /** The stream of [Exchange]: the messages have the form that the exchange documents. */
+    private inner class Stream(val e: Exchange) : SocketOpener {
+        var events: SocketEvents? = null
+        var sent = 0L
+        var updates = 0L
+        override fun open(url: String, events: SocketEvents): java.io.Closeable { this.events = events; events.opened(); sent = e.newest(); updates = e.newest(); return java.io.Closeable { } }
+        fun trade(n: Long) = events!!.text("""{"stream":"btcusdt@aggTrade","data":{"e":"aggTrade","E":${e.time(n)},"s":"BTCUSDT","a":$n,"p":"${e.price(n)}000000","q":"${e.size(n)}.00000000","f":$n,"l":$n,"T":${e.time(n)},"m":${!e.buyer(n)},"M":true}}""")
+        fun book(from: Long, to: Long, bid: Double, at: Long = e.now) = events!!.text("""{"stream":"btcusdt@depth@100ms","data":{"e":"depthUpdate","E":$at,"s":"BTCUSDT","U":$from,"u":$to,"b":[["100.10000000","$bid"]],"a":[]}}""")
+        /** Everything that happened since the last call. */
+        fun send(except: Set<Long> = emptySet(), bid: Double = 7.0) {
+            for (n in sent + 1..e.newest()) if (n !in except) trade(n)
+            sent = e.newest()
+            if (e.newest() > updates) { book(updates + 1, e.newest(), bid); updates = e.newest() }
+        }
+    }
+    private val withLots = btc.copy(lot = LotSize(0.00001, 0.00001, 9_000.0, 1))
+    private fun streamed(e: Exchange, s: Stream) = TradeTape(BinanceSpotProvider(e, { e.now }), withLots, Timeframe.M5, { e.now }) { BinanceStream(it, s, { e.now }) }
+    private fun TradeTape.hear(): TradeFlow = (step(listening = true) as ProviderResult.Success).value
+    private fun asked(e: Exchange) = e.urls.map { it.substringBefore('?').substringAfterLast('/') }.also { e.urls.clear() }
+
+    @Test
+    fun `the stream gives the same trades and bars as asking, without a request`() {
+        val e = Exchange(everyMs = 250); val s = Stream(e)
+        val tape = streamed(e, s)
+        assertFalse(tape.hear().streamed)
+        asked(e)
+        e.now += 2_000; s.send()
+        var flow = tape.hear()
+        assertTrue(flow.streamed)
+        assertEquals("one snapshot of the book, and no trades", listOf("depth"), asked(e))
+        repeat(100) {
+            e.now += 2_000; s.send()
+            flow = tape.hear()
+            assertTrue(flow.streamed)
+            assertEquals(emptyList<String>(), asked(e))
+        }
+        val control = tape(e).flow()
+        assertEquals(control.footprint.bars.last().let { listOf(it.startMs, it.tradeCount, it.delta) }, flow.footprint.bars.last().let { listOf(it.startMs, it.tradeCount, it.delta) })
+        assertEquals(0, flow.footprint.sequenceGapCount)
+        assertEquals(e.newest(), flow.timeSales.rows.last().sequence)
+        assertEquals(0, BigDecimal(7).compareTo(flow.dom.bids.first().size))
+    }
+
+    @Test
+    fun `a missing trade, a lost line and a silent line are asked for`() {
+        val e = Exchange(everyMs = 250); val s = Stream(e)
+        val tape = streamed(e, s)
+        fun next(send: Boolean = true, except: Set<Long> = emptySet()): TradeFlow { e.now += 2_000; if (send) s.send(except); return tape.hear() }
+        tape.hear(); next(); assertTrue(next().streamed); asked(e)
+
+        next(except = setOf(e.newest() + 3)).let { assertFalse(it.streamed); assertEquals(listOf("aggTrades"), asked(e)); assertEquals(0, it.footprint.sequenceGapCount); assertEquals(e.newest(), it.timeSales.rows.last().sequence) }
+        assertTrue("and then the stream goes on", next().streamed)
+
+        s.events!!.ended("lost"); asked(e)
+        assertFalse(next(send = false).streamed)
+        assertEquals("the line is open again and the answer covers what was missed", listOf("aggTrades"), asked(e).filter { it == "aggTrades" })
+        assertTrue(next().streamed); asked(e)
+
+        e.now += 15_000
+        assertFalse(tape.hear().streamed)
+        assertTrue("aggTrades" in asked(e))
+        tape.pause()
+        e.now += 2_000
+        assertFalse((tape.step() as ProviderResult.Success).value.streamed)
+        assertTrue("without the stream it asks as before", asked(e) == listOf("aggTrades", "depth"))
+    }
+
+    @Test
+    fun `a book with a missing change is loaded again and never shown wrong`() {
+        val e = Exchange(everyMs = 250); val s = Stream(e)
+        val tape = streamed(e, s)
+        fun bid(f: TradeFlow) = f.dom.bids.first().size.stripTrailingZeros().toPlainString()
+        tape.hear(); e.now += 2_000; s.send(); tape.hear(); e.now += 2_000; s.send(bid = 8.0)
+        assertEquals("8", bid(tape.hear())); asked(e)
+        // The numbers of the changes jump.
+        e.now += 2_000; s.updates += 5; e.bookSize = 4.0; s.send(bid = 9.0)
+        val after = tape.hear()
+        assertEquals(listOf("depth"), asked(e))
+        assertEquals("the snapshot already holds these changes", "4", bid(after))
+    }
+
+    @Test
+    fun `a bar is whole only when the stream is past its end`() {
+        val e = Exchange(everyMs = 250); val s = Stream(e)
+        val tape = streamed(e, s)
+        tape.hear(); e.now += 2_000; s.send(); tape.hear(); e.now += 2_000; s.send()
+        val before = tape.hear().footprint.bars.last().startMs
+        // The clock is past the end of the bar, but the line is some seconds behind.
+        val end = (e.now / (5 * minute) + 1) * 5 * minute
+        while (e.now < end - 1_000) { e.now += minOf(8_000L, end - e.now); s.send(); tape.hear() }
+        e.now = end + 4_000
+        for (n in s.sent + 1..(end - 2_000 - e.zero) / e.everyMs) { s.trade(n); s.sent = n }
+        s.book(s.updates + 1, s.updates + 1, 7.0, at = end - 2_000); s.updates += 1
+        assertEquals(before, tape.hear().footprint.bars.last().startMs)
+        s.send()
+        val whole = tape.hear().footprint.bars.last()
+        assertEquals(end - 5 * minute, whole.startMs)
+        assertEquals(1_200, whole.tradeCount)
     }
 }

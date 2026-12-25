@@ -5,10 +5,10 @@ import com.fot.core.autonomous.event.EventEngine
 import com.fot.core.autonomous.event.EventRunResult
 import com.fot.core.autonomous.event.Fidelity
 import com.fot.core.autonomous.event.InstrumentSpec
+import com.fot.core.autonomous.event.MarketEvent
 import com.fot.core.autonomous.event.RiskLimits
 import com.fot.core.autonomous.event.RoundTrip
 import com.fot.core.autonomous.event.SignalStrategy
-import com.fot.core.autonomous.event.TradeTick
 import com.fot.core.autonomous.event.asBarTicks
 import com.fot.core.autonomous.event.asFundingTicks
 import com.fot.core.autonomous.event.merged
@@ -18,6 +18,7 @@ import com.fot.core.autonomous.execution.ExecutionConfig
 import com.fot.core.autonomous.execution.ExecutionCosts
 import com.fot.core.autonomous.execution.ExecutionStatus
 import com.fot.core.autonomous.execution.MarketSeries
+import com.fot.core.autonomous.execution.PositionManagement
 import com.fot.core.autonomous.execution.SharedExecutionEngine
 import com.fot.core.autonomous.execution.SimulatedTrade
 import com.fot.core.autonomous.execution.StrategySignal
@@ -47,14 +48,16 @@ class TradeExecutionStudy(
         const val EQUITY = 100_000.0
 
         /**
-         * [trades] is null for a run on bars only. The strategy decides from bar [from] on; [trades] must start before
-         * that bar ends. Costs that the trades themselves show must not be assumed again in [assumptions].
+         * [trades] holds the trades or the quotes that decide the fills, and is null for a run on bars only. The strategy
+         * decides from bar [from] on; [trades] must start before that bar ends. Costs that they show themselves must not
+         * be assumed again in [assumptions].
          */
-        fun run(strategy: StrategyDefinition, series: MarketSeries, spec: InstrumentSpec, assumptions: Assumptions, costs: ExecutionCosts, trades: Iterator<TradeTick>? = null,
-                from: Int = 50, signals: List<StrategySignal> = DslSignalModel(strategy).signals(series.candles), cancelled: () -> Boolean = { false }): TradeExecutionStudy {
+        fun run(strategy: StrategyDefinition, series: MarketSeries, spec: InstrumentSpec, assumptions: Assumptions, costs: ExecutionCosts, trades: Iterator<MarketEvent>? = null,
+                from: Int = 50, signals: List<StrategySignal> = DslSignalModel(strategy).signals(series.candles),
+                management: PositionManagement = PositionManagement(), cancelled: () -> Boolean = { false }): TradeExecutionStudy {
             require((trades == null) == (assumptions.fidelity == Fidelity.BARS)) { "Trades and the chosen fidelity do not fit." }
             val bars = series.candles
-            val old = SharedExecutionEngine(strategy, bars, series.symbol, series.timeframe.label, ExecutionConfig(initialEquity = EQUITY, costs = costs, startIndex = from, warmUpBars = from,
+            val old = SharedExecutionEngine(strategy, bars, series.symbol, series.timeframe.label, ExecutionConfig(initialEquity = EQUITY, costs = costs, positionManagement = management, startIndex = from, warmUpBars = from,
                 forceCloseAtEnd = false, strategyId = strategy.id, strategyVersion = strategy.version), series.timeframe, signals).run()
             check(old.status == ExecutionStatus.OK) { old.errors.joinToString("; ") }
             val atr = HashMap<Int, List<Double?>>()
@@ -63,7 +66,7 @@ class TradeExecutionStudy(
             val funding = bars.asFundingTicks(series.timeframe, spec).iterator()
             val lots = Long.MAX_VALUE / 4
             val new = EventEngine(spec, assumptions, RiskLimits(lots, lots)).run(if (trades == null) merged(barTicks, funding) else merged(trades, barTicks, funding),
-                SignalStrategy(strategy, signals, ::atr, EQUITY, strategy.riskRequirements.maxRiskPerTradePercent, from = from), cancelled)
+                SignalStrategy(strategy, signals, ::atr, EQUITY, strategy.riskRequirements.maxRiskPerTradePercent, from = from, management = management, candles = bars), cancelled)
             new.problem?.let { error(it) }
             val trips = roundTrips(new.fills, spec, new.funding)
             // An entry belongs to the bar in which it was filled.

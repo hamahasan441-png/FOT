@@ -183,6 +183,8 @@ class AutonomousController(
     liveTransport: () -> com.fot.core.p23.marketdata.fetch.DownloadTransport = { com.fot.core.p23.marketdata.fetch.OkHttpDownloadTransport() },
     bridgeTransport: () -> com.fot.core.p23.marketdata.fetch.DownloadTransport = { com.fot.core.p23.marketdata.live.LoopbackTransport() },
     jforexHooks: JForexInApp.Hooks = JForexInApp.Hooks(),
+    /** The stream of trades and book changes, or null to ask the exchange for them. */
+    marketStream: ((com.fot.core.model.Instrument) -> com.fot.core.p23.marketdata.live.BinanceStream)? = null,
 ) {
     private val dir: File = File(filesDir, "p2.2").apply { if (persist) mkdirs() }
 
@@ -234,6 +236,13 @@ class AutonomousController(
             null
         }
 
+    /** Bid and ask of imported tick files, unchanged. Null when persistence is disabled. */
+    val quoteArchive: com.fot.core.p23.marketdata.quotes.QuoteArchive? = if (persist) com.fot.core.p23.marketdata.quotes.QuoteArchive(File(filesDir, "quotes")) else null
+
+    /** What the last file import did with bid and ask; null when the file held none. */
+    var lastQuotes: com.fot.core.p23.marketdata.quotes.QuoteSave? by mutableStateOf(null)
+        private set
+
     /** Latest file-import outcome shown by the Research & Data import entry (V5 H01). */
     var lastDatasetImport: com.fot.core.p23.marketdata.catalog.ImportResult? by mutableStateOf(null)
         private set
@@ -248,7 +257,7 @@ class AutonomousController(
     val positions: PositionsController = PositionsController(if (persist) File(dir, com.fot.core.p23.marketdata.positions.CftcPositions.FILE_NAME) else null, liveTransport, ::publish)
 
     /** Single trades and the order book of the live market on the chart. */
-    val trades: TradeFlowController = TradeFlowController({ terminal.liveOnChart()?.takeUnless { LiveSources.isJForex(it.instrument) } }, { live.provider }, ::publish)
+    val trades: TradeFlowController = TradeFlowController({ terminal.liveOnChart()?.takeUnless { LiveSources.isJForex(it.instrument) } }, { live.provider }, ::publish, openStream = marketStream)
 
     /** What the open paper positions, or the live markets, risk together. */
     val portfolio: PortfolioController = PortfolioController({ live.settings.instruments }, ::openLivePositions, ::shownPastMs, { market, days, asOf -> live.lastBars(market, Timeframe.D1, days, asOf) }, ::publish)
@@ -329,6 +338,7 @@ class AutonomousController(
         request: com.fot.core.p23.marketdata.catalog.CsvImportRequest,
     ): com.fot.core.p23.marketdata.catalog.ImportResult {
         val catalog = datasetCatalog
+        var quotes: com.fot.core.p23.marketdata.quotes.QuoteSave? = null
         val result = if (catalog == null) {
             com.fot.core.p23.marketdata.catalog.ImportResult.Rejected("STORAGE_DISABLED", "Dataset storage is disabled in this build.")
         } else {
@@ -336,11 +346,13 @@ class AutonomousController(
             if (stream == null) {
                 com.fot.core.p23.marketdata.catalog.ImportResult.Rejected("NOT_READABLE", "The selected file could not be opened.")
             } else {
-                stream.use { com.fot.core.p23.marketdata.catalog.DatasetFileImporter(catalog, importDir).import(it, request, sizeBytes) }
+                val importer = com.fot.core.p23.marketdata.catalog.DatasetFileImporter(catalog, importDir, quotes = quoteArchive)
+                stream.use { importer.import(it, request, sizeBytes) }.also { quotes = importer.savedQuotes }
             }
         }
         publish {
             lastDatasetImport = result
+            lastQuotes = quotes
             revision++
         }
         return result
@@ -384,6 +396,7 @@ class AutonomousController(
         facade.toolBackend.realClock = terminal::realNowMs
         facade.toolBackend.history = { series, count -> scenarios.history(series, count) }
         facade.toolBackend.positions = positions::read
+        facade.toolBackend.quotes = quoteArchive?.let { com.fot.core.p23.quant.replay.QuoteFills(it) }
         facade.toolBackend.portfolio = portfolio::read
         facade.toolBackend.tradeFlow = trades::read
         facade.toolBackend.orderBook = trades::book

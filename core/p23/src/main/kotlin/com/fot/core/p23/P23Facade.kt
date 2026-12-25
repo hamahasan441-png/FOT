@@ -129,6 +129,8 @@ class P23ToolBackend {
     var positions: (String, Long?) -> com.fot.core.p23.marketdata.positions.PositionAnswer = { _, _ -> com.fot.core.p23.marketdata.positions.PositionAnswer.None("No positions report is connected.") }
     /** What the open paper positions risk together, or the live markets of the owner when fewer than two are open. */
     var portfolio: () -> com.fot.core.p23.risk.PortfolioAnswer = { com.fot.core.p23.risk.PortfolioAnswer.None("No live markets are connected.") }
+    /** Fills trades at the bid and ask that were saved with an import. */
+    var quotes: com.fot.core.p23.quant.replay.QuoteFills? = null
     /** The single trades of the live market on the chart. Null when no exchange is connected. */
     var tradeFlow: (() -> com.fot.core.marketdata.ProviderResult<com.fot.core.p23.marketdata.live.TradeFlow>)? = null
     /** The order book of the live market on the chart now. Null when no exchange is connected. */
@@ -401,7 +403,7 @@ class P23Facade(
 
     private fun readTools() = MarketReadTools(chartSeries() ?: error("No active chart series is available."), nowMs(),
         toolBackend.developmentLimit, toolBackend.levelForecast, toolBackend.positions, toolBackend.trials(), artifacts::formula,
-        { report, series -> com.fot.core.p23.qx.EvolutionMemory.remember(report, series, com.fot.core.p23.agent.knowledge.KnowledgeLedger(memoryStore, nowMs), memoryStore) }, scenarios, toolBackend.history)
+        { report, series -> com.fot.core.p23.qx.EvolutionMemory.remember(report, series, com.fot.core.p23.agent.knowledge.KnowledgeLedger(memoryStore, nowMs), memoryStore) }, scenarios, toolBackend.history, toolBackend.quotes)
 
     /** Without an ID it lists the stored hypotheses. A run that cannot be counted as a trial does not start. */
     private fun evaluateHypothesis(id: String?): Map<String, String> {

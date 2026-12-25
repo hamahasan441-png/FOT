@@ -40,6 +40,7 @@ import com.fot.core.p23.marketdata.catalog.DatasetLicence
 import com.fot.core.p23.marketdata.catalog.DatasetVolumeSemantics
 import com.fot.core.p23.marketdata.catalog.ImportResult
 import com.fot.core.p23.marketdata.catalog.InstrumentType
+import com.fot.core.p23.marketdata.quotes.QuoteSave
 
 /**
  * Builds the import request from the screen fields. Instrument is trimmed and uppercased, a blank
@@ -215,6 +216,16 @@ internal fun DatasetImportSection(controller: AutonomousController, runAction: (
                 style = FotTheme.tokens.type.caption,
             )
             if (importing) FotInlineLoading("Importing and checking quality…")
+            controller.lastQuotes?.let { q ->
+                FotNoticeStrip(
+                    text = when (q) {
+                        is QuoteSave.Saved -> "Bid and ask are kept: ${q.manifest.quotes} quotes of ${q.manifest.chunks.size} days for ${q.manifest.instrument}. New days: ${q.newDays}."
+                        is QuoteSave.Refused -> "Bid and ask were not kept: ${q.message}"
+                    },
+                    tone = if (q is QuoteSave.Saved) FotTone.INFO else FotTone.WARNING,
+                    modifier = Modifier.testTag("dataset_import_quotes"),
+                )
+            }
             when (result) {
                 null -> Unit
                 is ImportResult.Rejected -> FotNoticeStrip(

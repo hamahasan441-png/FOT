@@ -271,6 +271,19 @@ class ExchangeTest {
         assertEquals(listOf(100L to 5L), fills("r"))
     }
 
+    @Test fun aDealerCanQuoteOnePriceForBothSidesButNotABidAboveTheAsk() {
+        val x = exchange(Fidelity.QUOTES)
+        x.on(QuoteTick(1, 1, 100, 0, 100, 0))
+        x.submit(2, buy("t", 5))
+        assertEquals(listOf(100L to 5L), fills("t"))
+        x.on(QuoteTick(3, 3, 101, 0, 100, 0))
+        x.submit(4, buy("u", 5))
+        assertEquals(emptyList<Any>(), fills("u"))
+        // Orders of one exchange at the same price would have traded with each other.
+        val book = OrderBook().apply { apply(DepthSnapshot(1, 1, listOf(100L to 1L), listOf(100L to 1L))) }
+        assertEquals(BookState.HOLE, book.state)
+    }
+
     @Test fun moneyIsCountedOnce() {
         val p = PositionBook(spec)
         p.fill(Side.BUY, 1000, 10, 1.0)

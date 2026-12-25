@@ -21,6 +21,7 @@ import com.fot.core.designsystem.theme.FotTheme
 import com.fot.core.marketdata.ProviderResult
 import com.fot.core.model.Instrument
 import com.fot.core.p23.marketdata.live.BinanceSpotProvider
+import com.fot.core.p23.marketdata.live.BinanceStream
 import com.fot.core.p23.marketdata.live.LiveSeriesId
 import com.fot.core.p23.marketdata.live.TradeFlow
 import com.fot.core.p23.marketdata.live.TradeTape
@@ -41,6 +42,8 @@ class TradeFlowController internal constructor(
     private val provider: () -> BinanceSpotProvider,
     private val publish: (() -> Unit) -> Unit,
     private val everyMs: Long = 5_000L,
+    /** The stream of the exchange, or null to ask for everything. */
+    private val openStream: ((Instrument) -> BinanceStream)? = null,
 ) {
     var on: Boolean by mutableStateOf(false)
         private set
@@ -79,8 +82,12 @@ class TradeFlowController internal constructor(
     }
 
     private fun run(t: Turn) {
+        try { follow(t) } finally { synchronized(lock) { tape?.pause() } }
+    }
+
+    private fun follow(t: Turn) {
         do {
-            val got = runCatching { read(t.id) }.getOrElse { ProviderResult.Failure("TRADES_FAILED", "The trades could not be read: ${it.javaClass.simpleName}.") }
+            val got = runCatching { read(t.id, listening = true) }.getOrElse { ProviderResult.Failure("TRADES_FAILED", "The trades could not be read: ${it.javaClass.simpleName}.") }
             publish {
                 if (turn === t) {
                     loading = false
@@ -90,7 +97,10 @@ class TradeFlowController internal constructor(
                     }
                 }
             }
-            val wait = if (got !is ProviderResult.Failure) everyMs else if (!got.isTransient) return else maxOf(got.retryAfterMs ?: 0L, RETRY_MS)
+            val wait = when (got) {
+                is ProviderResult.Success -> if (got.value.streamed) minOf(everyMs, STREAM_MS) else everyMs
+                is ProviderResult.Failure -> if (got.isTransient) maxOf(got.retryAfterMs ?: 0L, RETRY_MS) else return
+            }
         } while (!t.over.await(wait, TimeUnit.MILLISECONDS))
     }
 
@@ -98,12 +108,12 @@ class TradeFlowController internal constructor(
     private fun dropOld() { if (System.nanoTime() - newestAt > OLD_NS) newest = null }
 
     /** The trades of the market on the chart. It can wait for the network, so never call it on the main thread. */
-    fun read(): ProviderResult<TradeFlow> = market()?.let(::read) ?: NO_MARKET
+    fun read(): ProviderResult<TradeFlow> = market()?.let { read(it, listening = false) } ?: NO_MARKET
 
-    private fun read(id: LiveSeriesId): ProviderResult<TradeFlow> = synchronized(lock) {
-        val t = tape?.takeIf { it.instrument == id.instrument && it.wanted == id.timeframe } ?: TradeTape(provider(), id.instrument, id.timeframe).also { tape = it; last = null }
+    private fun read(id: LiveSeriesId, listening: Boolean): ProviderResult<TradeFlow> = synchronized(lock) {
+        val t = tape?.takeIf { it.instrument == id.instrument && it.wanted == id.timeframe } ?: TradeTape(provider(), id.instrument, id.timeframe, openStream = openStream).also { tape?.pause(); tape = it; last = null }
         last?.takeIf { System.nanoTime() - it.second < FRESH_NS }?.let { return ProviderResult.Success(it.first) }
-        t.step().also { if (it is ProviderResult.Success) last = it.value to System.nanoTime() }
+        t.step(listening).also { if (it is ProviderResult.Success) last = it.value to System.nanoTime() }
     }
 
     @Volatile private var book: Triple<Instrument, DomAnalytics, Long>? = null
@@ -117,7 +127,9 @@ class TradeFlowController internal constructor(
 
     private companion object {
         const val RETRY_MS = 15_000L
-        const val FRESH_NS = 2_000_000_000L
+        /** The stream needs no request, so its trades are shown more often. */
+        const val STREAM_MS = 2_000L
+        const val FRESH_NS = 1_500_000_000L
         const val OLD_NS = 60_000_000_000L
         val NO_MARKET = ProviderResult.Failure("NO_LIVE_MARKET", "Single trades and the order book come only from a live crypto market on the chart, in the present.")
     }
@@ -147,7 +159,7 @@ internal fun TradeFlowStrip(trades: TradeFlowController) {
         trades.message?.let { FotNoticeStrip(text = it, tone = FotTone.WARNING, modifier = Modifier.testTag("trade_flow_message")) }
         trades.flow?.let { f ->
             val bars = if (f.timeframe == market.timeframe) "" else " A ${market.timeframe.label} bar holds too many trades, so these are bars of ${f.timeframe.label}."
-            Text("${f.trades} trades since ${fmtTime(f.sinceMs)}.$bars ${TradeFlow.PREDICTION_TEST}", Modifier.testTag("trade_flow_state"), style = tokens.type.caption, color = tokens.colors.textSecondary)
+            Text("${f.trades} trades since ${fmtTime(f.sinceMs)}${if (f.streamed) ", by the live stream" else ""}.$bars ${TradeFlow.PREDICTION_TEST}", Modifier.testTag("trade_flow_state"), style = tokens.type.caption, color = tokens.colors.textSecondary)
         }
     }
 }

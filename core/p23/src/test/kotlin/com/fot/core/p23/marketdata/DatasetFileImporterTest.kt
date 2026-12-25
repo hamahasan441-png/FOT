@@ -12,6 +12,8 @@ import com.fot.core.p23.marketdata.catalog.DatasetManifest
 import com.fot.core.p23.marketdata.catalog.DatasetVolumeSemantics
 import com.fot.core.p23.marketdata.catalog.FileDatasetCatalog
 import com.fot.core.p23.marketdata.catalog.ImportResult
+import com.fot.core.p23.marketdata.quotes.QuoteArchive
+import com.fot.core.p23.marketdata.quotes.QuoteSave
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -71,6 +73,28 @@ class DatasetFileImporterTest {
         val costs = ChartDatasets.assumedCosts(m)
         assertEquals("a test on these bars pays the spread that was quoted", 0.2275, costs.halfSpread * 2, 1e-12)
         assertFalse("nothing stays behind", work.exists())
+    }
+
+    @Test fun ticksKeepTheirBidAndAsk() {
+        val archive = QuoteArchive(File(temp.root, "quotes"))
+        val withQuotes = DatasetFileImporter(catalog, work, quotes = archive)
+        val bytes = zip("XAUUSD/2024/00/31/13h_ticks.bi5" to ticks(Triple(500, 2_063_455, 2_063_145), Triple(500, 2_063_460, 2_063_150), Triple(30_000, 2_064_100, 2_063_900)),
+            "XAUUSD/2024/00/31/14h_ticks.bi5" to ByteArray(0))
+        withQuotes.import(bytes.inputStream(), request(), bytes.size.toLong()) as ImportResult.Success
+        val saved = withQuotes.savedQuotes as QuoteSave.Saved
+        assertEquals(3L, saved.manifest.quotes)
+        assertEquals("an hour without a quote is still covered", setOf(13, 14), saved.manifest.chunks.single().hours)
+        val read = ArrayList<List<Number>>()
+        archive.read(saved.manifest, 0, Long.MAX_VALUE) { q -> read += listOf(q.atMs, q.bid, q.ask, q.bidSize, q.askSize); true }
+        val hour = at("2024-01-31T13:00:00Z")
+        assertEquals(listOf(listOf<Number>(hour + 500, 2_063_145L, 2_063_455L, 0.2f, 0.1f), listOf<Number>(hour + 500, 2_063_150L, 2_063_460L, 0.2f, 0.1f), listOf<Number>(hour + 30_000, 2_063_900L, 2_064_100L, 0.2f, 0.1f)), read)
+        assertEquals(setOf(Hashing.hex(MessageDigest.getInstance("SHA-256").digest(bytes))), saved.manifest.sourceSha256)
+        // The same file again changes nothing, and a file without ticks saves none.
+        withQuotes.import(bytes.inputStream(), request(), bytes.size.toLong())
+        assertEquals(0, (withQuotes.savedQuotes as QuoteSave.Saved).newDays)
+        val csv = "timestamp,open,high,low,close\n${at("2024-01-03T00:00:00Z")},1,2,1,1.5".toByteArray()
+        withQuotes.import(csv.inputStream(), request("EURUSD", Timeframe.H1), csv.size.toLong())
+        assertEquals(null, withQuotes.savedQuotes)
     }
 
     @Test fun quotesBesideTheBarsOfACsvGiveTheSpread() {

@@ -2,6 +2,8 @@ package com.fot.core.p23.marketdata.catalog
 
 import com.fot.core.model.Timeframe
 import com.fot.core.p23.marketdata.ExpectedClosureRule
+import com.fot.core.p23.marketdata.quotes.QuoteArchive
+import com.fot.core.p23.marketdata.quotes.RawQuote
 import org.tukaani.xz.LZMAInputStream
 import java.io.File
 import java.io.IOException
@@ -53,8 +55,11 @@ internal object Bi5Bars {
         class Refused(val code: String, val message: String) : Outcome
     }
 
-    /** [closed] says when the market does not trade; a file that is missing then is not missed. */
-    fun write(all: List<Bi5File>, instrument: String, timeframe: Timeframe, closed: ExpectedClosureRule?, out: Writer): Outcome {
+    /**
+     * [closed] says when the market does not trade; a file that is missing then is not missed. Files with ticks also give
+     * their bid and ask, unchanged, to the archive that [quotes] opens for the price scale of the symbol.
+     */
+    fun write(all: List<Bi5File>, instrument: String, timeframe: Timeframe, closed: ExpectedClosureRule?, out: Writer, quotes: ((Int) -> QuoteArchive.Writer)? = null): Outcome {
         val symbol = all.map { it.symbol }.distinct().singleOrNull() ?: return Outcome.Refused("BI5_MIXED", "The ZIP holds files of more than one symbol: ${all.map { it.symbol }.distinct().take(5).joinToString()}. Import each symbol on its own.")
         val wanted = instrument.uppercase().filter { it.isLetterOrDigit() }
         if (symbol != wanted && CLASS_MARKS.none { symbol.startsWith(wanted + it) }) return Outcome.Refused("BI5_SYMBOL", "The files are for $symbol, not for $instrument.")
@@ -67,13 +72,16 @@ internal object Bi5Bars {
 
         val bars = BarWriter(files, timeframe.minutes * 60_000L, scale.toDouble(), closed, out)
         val unitMs = kind.minutes * 60_000L
-        var quotes = 0L
+        val archive = if (kind == Bi5Kind.TICK) quotes?.invoke(scale) else null
+        val quote = RawQuote()
+        var counted = 0L
         var spreads = 0L
         var invalid = 0L
         var still = 0L
         var empty = 0
         out.write("timestamp,open,high,low,close,volume\n")
         for (f in files) {
+            archive?.covers(f.startMs)
             if (f.file.length() == 0L) { empty++; continue }
             var last = -1L
             val problem = records(f) { r ->
@@ -86,12 +94,13 @@ internal object Bi5Bars {
                     if (b <= 0L || a < b) invalid++
                     else {
                         bars.add(f.startMs + at, b, b, b, b, 1.0)
-                        quotes++
+                        archive?.add(quote.set(f.startMs + at, b, a, r.float(12), r.float(16)))
+                        counted++
                         spreads += a - b
                     }
                 } else {
                     val o = r.int(4); val c = r.int(8); val l = r.int(12); val h = r.int(16)
-                    val v = Float.fromBits(r.int(20).toInt()).toDouble()
+                    val v = r.float(20).toDouble()
                     if (l <= 0L || h < maxOf(o, c) || l > minOf(o, c) || !v.isFinite() || v < 0.0) invalid++
                     else if (v == 0.0) still++
                     else bars.add(f.startMs + at, o, h, l, c, v)
@@ -102,13 +111,13 @@ internal object Bi5Bars {
         }
         bars.finish()
         if (bars.written == 0L) return Outcome.Refused("BI5_EMPTY", "The files hold no price for a whole ${timeframe.label} bar.")
-        val spread = if (quotes > 0) BigDecimal(spreads / scale.toDouble() / quotes).round(MathContext(4)) else null
+        val spread = if (counted > 0) BigDecimal(spreads / scale.toDouble() / counted).round(MathContext(4)) else null
         return Outcome.Written(
             if (kind == Bi5Kind.TICK) DatasetVolumeSemantics.TICK_COUNT else DatasetVolumeSemantics.QUOTED,
             spread?.toDouble(),
             buildList {
                 add("Built from ${files.size} BI5 file(s) with ${kind.label}, ${if (ask) "ask" else "bid"} prices.")
-                if (spread != null) add("The spread was ${spread.stripTrailingZeros().toPlainString()} on average over $quotes quotes.")
+                if (spread != null) add("The spread was ${spread.stripTrailingZeros().toPlainString()} on average over $counted quotes.")
                 if (all.size > files.size) add("${all.size - files.size} file(s) with ask prices were not used.")
                 if (invalid > 0) add("$invalid record(s) with an impossible price were left out.")
                 if (still > 0) add("$still candle(s) without a quote were left out: the source fills them with the last price.")
@@ -162,6 +171,7 @@ internal object Bi5Bars {
             val p = at + offset
             return ((bytes[p].toLong() and 0xff) shl 24) or ((bytes[p + 1].toLong() and 0xff) shl 16) or ((bytes[p + 2].toLong() and 0xff) shl 8) or (bytes[p + 3].toLong() and 0xff)
         }
+        fun float(offset: Int): Float = Float.fromBits(int(offset).toInt())
     }
 
     /** Hands every record to [read]. True when the file cannot be read to its end or [read] refuses a record. */
