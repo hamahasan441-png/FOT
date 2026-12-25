@@ -61,6 +61,12 @@ Each line is a test that passes. The model is a script that behaves well or badl
 | Reads the state of the market | The running bar is no fact yet | `theRunningBarIsNoFactYet`, `everyObservationNamesItsSourceItsTimeAndItsLimit` |
 | The chart shows the work | Only recorded calls appear, and a failed one looks and reads different | `theChartNamesEveryStepAndLeadsToMasterAi`, `aFailedStepAndAnotherChartAreNamed` |
 
+## Exam with known answers
+
+Since step O2 a model can take an exam in the app (Master AI, "Exam of the AI model"): twelve questions on markets that FOT made, a third
+each with the answer yes, no and unknown. `fot-qx/integration/PHASE16_PRECISION.md` says how it is marked and why a model cannot reach the
+key. `AgentExamTest` and `MasterAiExamUiTest` run it with scripts. No real model took it yet.
+
 ## What the checks cannot do
 
 - The check without a model finds invented numbers and tools that did not run. It cannot tell whether a sentence gives a number its
@@ -70,5 +76,5 @@ Each line is a test that passes. The model is a script that behaves well or badl
 
 ## Next test
 
-With a key of the owner: ten goals in Kurdish and English, on two models, with a small money limit. For each goal write down the tools
+With a key of the owner: first the exam on two models. Then ten goals in Kurdish and English, on two models, with a small money limit. For each goal write down the tools
 chosen, refused calls, corrections, price, and whether a person agrees with the answer.

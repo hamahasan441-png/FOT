@@ -189,6 +189,16 @@ The 20 D13 decisions from Phase 1 (`fot-p1/registers/decision_register.json`) re
 - **What does not change:** it is off until the owner switches it on. No server, no account of the owner, no order. The switch for live data and its terms in Settings still decide whether prices are requested at all. AI is not used by the desk and costs nothing.
 - **Limits:** the special-use type needs a review by Google if the app is ever published in Google Play. Not tried on a real phone, and the use of battery is not measured.
 
+### V5-DEC-19 — What FOT may call a result, and when it says "I don't know"
+
+- **Status:** **DECIDED** — 2026-12-25, by the owner, who approved step O2 of the plan "V7 OMEGA".
+- **Why:** who tries many rules finds a good one by luck. A number without its luck misleads the owner.
+- **Effect:** all rules together share one budget of errors of 5 %. A slot of the desk is judged as one of all that were tried. A chance is shown only when such chances came as often as they said, within 5 points in at least 100 cases. Otherwise the answer is "I don't know", without a signal. `fot-qx/integration/PHASE16_PRECISION.md` holds the rules and what they cost.
+- **Effect, desk:** the candles of one minute decide whether the stop or the target came first, and the measured spread is paid. This is version 2 of the engine.
+- **Effect, AI:** a model can take an exam on made markets. It starts only after the owner saw its price. The model never sees the key.
+- **What does not change:** no rule is approved without the owner. AI costs nothing until the owner sets a key and a limit.
+- **Limits:** a rule with a weak effect is found later or not at all. No real model took the exam yet.
+
 ## 2. Phase 1 D13 decisions touched by V5 (all remain UNDECIDED)
 
 | D13 | Title | V5 packages that touch it | How the package stays neutral |

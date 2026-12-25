@@ -20,6 +20,7 @@ research and paper trading only, and asks the AI provider of the owner directly.
 | [The 67 roles](fot-qx/integration/PHASE07_CAPABILITIES.md) | What stands behind each role |
 | [Scenarios, weekly limit, strategy files](fot-qx/integration/PHASE14_SCENARIOS_AND_SAFETY.md) | The newest work, what it brought on real prices, and its limits |
 | [The paper desk](fot-qx/integration/PHASE15_PAPER_DESK.md) | Ten strategies on one simulated account, also with the app closed |
+| [Precision](fot-qx/integration/PHASE16_PRECISION.md) | What a result proves, when FOT says "I don't know", and the exam for Master AI |
 | [Signing with the owner's key](tools/signing/README.md) | How an update keeps the data, and how a backup carries it to a new installation |
 | [Verification and release build](fot-qx/integration/PHASE13_VERIFICATION.md) | What is tested, and what is not |
 | [Final acceptance](FOT_FINAL_ACCEPTANCE.md) | Which build was checked, how, and what is still open |

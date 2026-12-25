@@ -16,7 +16,7 @@
   "android_device": "EMULATOR when a test of the CI ran on an Android 15 emulator. Nothing ran on a real phone."
  },
  "counts": {
-  "VERIFIED": 66,
+  "VERIFIED": 72,
   "PARTIAL": 3,
   "UNCONNECTED": 1,
   "MISSING": 4,
@@ -1260,7 +1260,7 @@
    ],
    "real_data": "YES",
    "android_device": "NO",
-   "limits": "It tells how likely a large move is and not which way: the direction was no better than luck in 84 tests. A market is followed only while the app is open and shows it. No real model filed a forecast yet."
+   "limits": "It tells how likely a large move is and not which way: the direction was no better than luck in 84 tests. A market is followed only while the app is open and shows it. No real model filed a forecast yet. Chances are shown only when such chances held here before."
   },
   {
    "id": "CAP-070",
@@ -1369,7 +1369,7 @@
    ],
    "real_data": "YES",
    "android_device": "NO",
-   "limits": "Markets of Binance and 15 minutes or more. Costs are assumptions, and fills come from candles."
+   "limits": "Markets of Binance and 15 minutes or more. The fee and the slippage are assumptions."
   },
   {
    "id": "CAP-076",
@@ -1422,6 +1422,125 @@
    "real_data": "NO",
    "android_device": "NO",
    "limits": "The session of the chart does not record the version yet."
+  },
+  {
+   "id": "CAP-079",
+   "area": "Execution",
+   "capability": "Candles of one minute decide whether the stop or the target of a paper trade came first",
+   "state": "VERIFIED",
+   "entry_point": "Research, Paper Trading, Paper desk",
+   "code": [
+    "core/autonomous/src/main/kotlin/com/fot/core/autonomous/execution/BarRules.kt",
+    "core/autonomous/src/main/kotlin/com/fot/core/autonomous/paper/PaperTradingEngine.kt",
+    "core/p23/src/main/kotlin/com/fot/core/p23/desk/PaperDesk.kt"
+   ],
+   "tests": [
+    "BarRulesTest",
+    "PaperDeskTest",
+    "PaperDeskUiTest"
+   ],
+   "real_data": "YES",
+   "android_device": "NO",
+   "limits": "The desk only. Backtests and the session of the chart count the stop. On 60 real days none of 257 trades needed it."
+  },
+  {
+   "id": "CAP-080",
+   "area": "Execution",
+   "capability": "The measured spread of the order book is paid by the paper trades of the desk",
+   "state": "VERIFIED",
+   "entry_point": "Research, Paper Trading, Paper desk",
+   "code": [
+    "core/p23/src/main/kotlin/com/fot/core/p23/desk/DeskSpreads.kt",
+    "feature/autonomous/src/main/java/com/fot/feature/autonomous/DeskController.kt"
+   ],
+   "tests": [
+    "PaperDeskTest",
+    "PaperDeskUiTest"
+   ],
+   "real_data": "YES",
+   "android_device": "NO",
+   "limits": "Measured at the look. For times without the app the typical value counts, once there are 20."
+  },
+  {
+   "id": "CAP-081",
+   "area": "Validation",
+   "capability": "One budget of errors for all tests on new bars together",
+   "state": "VERIFIED",
+   "entry_point": "Research, Rule versions",
+   "code": [
+    "core/autonomous/src/main/kotlin/com/fot/core/autonomous/stats/ErrorBudget.kt",
+    "core/p23/src/main/kotlin/com/fot/core/p23/qx/evolution/ErrorLedger.kt",
+    "core/p23/src/main/kotlin/com/fot/core/p23/qx/evolution/StrategyEvolution.kt",
+    "core/p23/src/main/kotlin/com/fot/core/p23/qx/evolution/LevelModels.kt"
+   ],
+   "tests": [
+    "ErrorBudgetTest",
+    "StrategyEvolutionTest",
+    "RuleVersionsUiTest"
+   ],
+   "real_data": "NO",
+   "android_device": "NO",
+   "limits": "A rule with a weak effect is missed more often."
+  },
+  {
+   "id": "CAP-082",
+   "area": "Validation",
+   "capability": "A slot of the desk is judged as one of all that were tried, and the answer can be \"I don't know\"",
+   "state": "VERIFIED",
+   "entry_point": "Research, Paper Trading, Paper desk",
+   "code": [
+    "core/autonomous/src/main/kotlin/com/fot/core/autonomous/stats/AnytimeEvidence.kt",
+    "core/p23/src/main/kotlin/com/fot/core/p23/desk/DeskBoard.kt",
+    "feature/autonomous/src/main/java/com/fot/feature/autonomous/DeskSection.kt"
+   ],
+   "tests": [
+    "AnytimeEvidenceTest",
+    "PaperDeskTest",
+    "PaperDeskUiTest"
+   ],
+   "real_data": "YES",
+   "android_device": "NO",
+   "limits": "An edge of 0.2 R needs about 320 trades or more."
+  },
+  {
+   "id": "CAP-083",
+   "area": "Validation",
+   "capability": "Chances are shown only when such chances came as often as they said",
+   "state": "VERIFIED",
+   "entry_point": "Research, Discovery, What may come next",
+   "code": [
+    "core/p23/src/main/kotlin/com/fot/core/p23/quant/scenario/ScenarioModel.kt",
+    "core/p23/src/main/kotlin/com/fot/core/p23/quant/scenario/ScenarioWords.kt",
+    "core/p23/src/main/kotlin/com/fot/core/p23/quant/scenario/ForecastLedger.kt"
+   ],
+   "tests": [
+    "ScenarioModelTest",
+    "ForecastLedgerTest",
+    "ForecastToolTest",
+    "ScenarioUiTest"
+   ],
+   "real_data": "YES",
+   "android_device": "NO",
+   "limits": "Within 5 points in at least 100 cases. On real prices FOT spoke in 24 of 40 cases."
+  },
+  {
+   "id": "CAP-084",
+   "area": "Agent",
+   "capability": "An exam on made markets with known answers for the model behind Master AI",
+   "state": "VERIFIED",
+   "entry_point": "Master AI, Exam of the AI model",
+   "code": [
+    "core/p23/src/main/kotlin/com/fot/core/p23/agent/exam/ExamPaper.kt",
+    "core/p23/src/main/kotlin/com/fot/core/p23/agent/exam/AgentExam.kt",
+    "feature/autonomous/src/main/java/com/fot/feature/autonomous/MasterAiExam.kt"
+   ],
+   "tests": [
+    "AgentExamTest",
+    "MasterAiExamUiTest"
+   ],
+   "real_data": "NO",
+   "android_device": "NO",
+   "limits": "Tested with scripts. No real model took it yet, because there is no key."
   }
  ],
  "unconnected_types": [

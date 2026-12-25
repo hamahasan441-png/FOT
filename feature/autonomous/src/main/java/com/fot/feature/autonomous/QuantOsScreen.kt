@@ -193,6 +193,7 @@ private fun SectionList(current: QuantDestination, modifier: Modifier, onSelect:
 @Composable
 fun MasterAiContent(controller: AutonomousController, onOpenChart: () -> Unit = {}, onShowPlace: () -> Unit = onOpenChart, onSection: (QuantDestination) -> Unit = {}) {
     MasterAiPanel(controller, onOpenChart, onShowPlace, onSection)
+    ExamPanel(controller.chat)
 }
 
 /** What the shared chart shows, because every section works on it. */

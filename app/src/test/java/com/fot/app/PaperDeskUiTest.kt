@@ -14,6 +14,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -36,6 +37,7 @@ import com.fot.core.model.InstrumentId
 import com.fot.core.model.Timeframe
 import com.fot.core.model.layout.LayoutStore
 import com.fot.core.p23.desk.DeskSeries
+import com.fot.core.p23.desk.InsideBar
 import com.fot.core.p23.desk.PaperDesk
 import com.fot.core.p23.desk.SlotKind
 import com.fot.core.p23.desk.SlotPlan
@@ -78,6 +80,7 @@ class PaperDeskUiTest {
     /** Time of the exchange. */
     @Volatile private var now = 1_797_292_800_000L + 30 * 24 * hour + 60_000
     @Volatile private var offline = false
+    private lateinit var dir: File
 
     @After fun end() = LayoutStore.dropSharedInstances()
 
@@ -133,7 +136,11 @@ class PaperDeskUiTest {
         val desk = c.desk.desk!!
         assertTrue(desk.trades().isNotEmpty() && desk.trades().all { it.kind == SlotKind.OBSERVER })
         val traded = desk.state.slots.first { s -> desk.trades().any { it.slotId == s.id } }.number
-        shows("desk_slot_$traded", "say nothing yet")
+        for (score in desk.board().scores) shows("desk_slot_${score.slot.number}", score.text)
+        assertTrue(desk.board().scores.any { "Too early to say" in it.text })
+        rule.onNodeWithTag("desk_board").assertTextContains("No strategy is proven yet.", substring = true)
+        // The book was read before the bars, and orders of the time without the phone paid what is known since.
+        assertEquals(0.2, desk.spreads.of("BTCUSDT").last().pct, 1e-9)
         shows("desk_section", "next look")
 
         offline = true
@@ -158,6 +165,30 @@ class PaperDeskUiTest {
         click("desk_end_1")
         until { again.desk.working == null && again.desk.message != null }
         rule.onNodeWithTag("desk_fill").assertExists().let { if (again.desk.desk!!.state.slots.size == 10) shows("desk_slot_1", "ends when its open trade is closed") }
+    }
+
+    /** The minutes of the exchange say what came first, and the book says what an order pays. */
+    @Test
+    fun theDeskAsksForTheMinutesAndTheBook() {
+        val asked = java.util.Collections.synchronizedList(ArrayList<String>())
+        val c = AutonomousController(filesDir = temp.newFolder().also { dir = it }, terminal = TerminalController(filesDir = dir, wallClockMs = { now }), persist = true,
+            liveTransport = { binanceAnswers { now }.let { served -> DownloadTransport { asked += it.url; served.execute(it) } } }).apply {
+            terminal.updateLiveSettings(LiveFeedSettings(termsAccepted = true, enabled = true))
+            selectDestination(QuantDestination.PAPER_TRADING)
+        }
+        show(c)
+        // The stop and the target are so close that one hour reaches both.
+        val tight = StrategyCatalog.byId("breakout.donchian_breakout")!!.copy(id = "tight", name = "Tight", stopRule = com.fot.core.strategy.model.StopRule.Percent(0.12), targetRule = com.fot.core.strategy.model.TargetRule.RiskReward(1.0), supportedTimeframes = setOf(Timeframe.H1))
+        val btc = Instrument(InstrumentId("BTCUSDT"), "BTCUSDT", "BTC/USDT", AssetClass.CRYPTO, "USDT", 2, 0.01, demoOnly = false)
+        val bars = (0 until 400).map { Candle(now / hour * hour - (400 - it) * hour, 50_000.0, 50_100.0, 49_900.0, 50_000.0, 1.0) }
+        val desk = c.desk.desk!!
+        assertNull(desk.add(SlotPlan(SlotKind.OBSERVER, "Tight", tight, DeskSeries(btc, Timeframe.H1), LiveSources.assumedCosts(btc)), bars, now))
+        repeat(10) { now += 24 * hour; c.desk.look() }
+        val told = desk.trades().filter { it.insideBar != null }
+        assertTrue("${desk.trades().size} trades, ${desk.problems}", told.isNotEmpty())
+        assertTrue("$told", told.all { it.insideBar == InsideBar.MINUTES })
+        assertTrue(asked.any { "interval=1m" in it } && asked.any { "/depth?symbol=BTCUSDT" in it })
+        assertEquals("the book is read once for each look", 10, asked.count { "/depth?" in it })
     }
 
     @Test

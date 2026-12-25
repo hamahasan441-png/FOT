@@ -34,7 +34,7 @@ A slot is one strategy on one market and one timeframe.
   the chart too (`PaperSessionRoll`).
 - Every trade carries `PaperTradingEngine.ENGINE_VERSION`. After an update that trades differently, older trades are shown but not
   counted together with new ones. A test with a fixed result fails when somebody changes the engine and forgets the version.
-- Below 30 trades the screen says that the number says nothing yet. The correction for ten rules that compete is a later step (O2).
+- Each slot is judged as one of all that the desk ever tried, and below 30 trades it is too early. See `PHASE16_PRECISION.md`.
 
 ## With the app closed
 
@@ -71,8 +71,8 @@ the same time and at the same costs.
 
 - Only markets of Binance. JForex needs its own app beside FOT, so the desk does not offer it. Nothing below 15 minutes.
 - On 15 minutes the assumed fee is often larger than the gain of a simple rule. Such slots are expected to lose; they show it.
-- Costs are assumptions, not a measured spread, and fills come from candles: the stop is assumed before the target. Checking with
-  one-minute candles is part of O2.
+- The fee and the slippage are assumptions. The spread is measured, and candles of one minute say whether the stop or the target
+  came first (`PHASE16_PRECISION.md`).
 - The desk and the session of the chart are separate. They do not share an account.
 - The session of the chart still opens no trade when a rule puts its stop between about 1 % and 1.25 % away, because
   its older limit calls a position of 80 to 100 % of the allowed size a warning. The desk does not have this gap.

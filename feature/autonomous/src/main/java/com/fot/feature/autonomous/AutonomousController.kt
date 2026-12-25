@@ -647,7 +647,8 @@ class AutonomousController(
         return mission?.takeIf { missionRunning || AiSteps.missionId(it.id) == latest }?.let { AiSteps.activity(it, missionRunning, shownMarket()) } ?: found
     }
 
-    val chat: MasterAiChat by lazy { MasterAiChat(this, com.fot.core.p23.qx.chat.ConversationStore(if (persist) dir else null, nowMs), com.fot.core.p23.agent.loop.AgentTaskStore(if (persist) File(dir, "agent") else null, nowMs), nowMs) }
+    val chat: MasterAiChat by lazy { MasterAiChat(this, com.fot.core.p23.qx.chat.ConversationStore(if (persist) dir else null, nowMs), com.fot.core.p23.agent.loop.AgentTaskStore(if (persist) File(dir, "agent") else null, nowMs), nowMs) {
+        com.fot.core.p23.agent.exam.ExamStore(if (persist) File(dir, "ai_exams.json") else null) } }
 
     /** The research run whose trades are open. */
     val replays: RunReplays by lazy { RunReplays(this) }
