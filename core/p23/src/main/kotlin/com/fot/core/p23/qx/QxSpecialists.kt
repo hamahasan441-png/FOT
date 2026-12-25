@@ -82,7 +82,7 @@ object QxSpecialists {
         works("B34", SEARCH, CORE + "indicators.factor.FactorExpression", tools = listOf("SearchFormulas", "FindFactors", "CalculateFactor")),
         works("B35", AUTO + "template.TemplateIntelligenceEngine", tools = listOf("CompareTemplates", "ProposeTemplateDraft")),
         works("B36", EXEC + "WalkForwardOptimizer", tools = listOf("RunWalkForward")),
-        works("B37", QX + "evolution.StrategyEvolution", AUTO + "research.EvolvingWalkForward", MISSION, tools = listOf("RunEvolvingWalkForward")),
+        works("B37", QX + "evolution.StrategyEvolution", CORE + "p23.omega.dna.DnaSearch", AUTO + "research.EvolvingWalkForward", MISSION, tools = listOf("RunEvolvingWalkForward")),
         works("B38", QX + "QxLevelResearch", SEARCH, limit = "Joins a level rule with a filter, and formulas with each other."),
         works("B39", QX + "mission.EarlierResearch"),
         works("B40", MISSION, QX + "QxDiscoveryLoop"),
@@ -102,7 +102,7 @@ object QxSpecialists {
         works("B54", RISK, EXEC + "MonteCarloEngine", tools = listOf("InspectRiskPolicy")),
         works("B55", P23 + "risk.PortfolioRisk", tools = listOf("InspectPortfolio"), limit = "Live markets only. It describes the common risk and limits nothing."),
         works("B56", RISK, tools = listOf("InspectRiskPolicy")),
-        works("B57", CORE + "strategy.dsl.RuleText", AUTO + "evolution.StrategyVersionStore"),
+        works("B57", CORE + "p23.omega.dna.StrategyDna", CORE + "strategy.dsl.RuleText", AUTO + "evolution.StrategyVersionStore"),
         works("B58", P23 + "agent.knowledge.KnowledgeLedger", tools = listOf("SearchKnowledge")),
         works("B59", P23 + "quant.MarketChanges", P23 + "quant.pattern.PatternStudy", P23 + "quant.pattern.KnownPatternStudy", P23 + "agent.ResearchMemoryStore", tools = listOf("SearchKnowledge", "StudyPatterns")),
         works("B60", AUTO + "research.ImmutableExperimentStore", P23 + "agent.ResearchMemoryStore", tools = listOf("InspectLearningHistory", "SearchKnowledge")),
@@ -136,6 +136,7 @@ object QxSpecialists {
             MissionTopic.FACTORS -> listOf("B12", "B25", "B30", "B34")
             MissionTopic.TREND, MissionTopic.REVERSION -> listOf("B33")
             MissionTopic.PATTERNS -> listOf("B29", "B59")
+            MissionTopic.STRATEGIES -> listOf("B33", "B37", "B57")
         })
         if (aiProposals) addAll(listOf("B32", "B33"))
         addAll(listOf("B26", "B31", "B39", "B42", "B43", "B44", "B45", "B46", "B47", "B48", "B50", "B52", "B53"))

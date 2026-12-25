@@ -10,7 +10,9 @@ import kotlinx.serialization.Serializable
 /** What a mission looks at. Every topic has its own studies and rules. */
 @Serializable
 enum class MissionTopic(val label: String) {
-    LEVELS("Support and resistance"), TREND("Trend"), REVERSION("Return to the mean"), FACTORS("Factors"), PATTERNS("Patterns");
+    LEVELS("Support and resistance"), TREND("Trend"), REVERSION("Return to the mean"), FACTORS("Factors"), PATTERNS("Patterns"),
+    /** Strategies that a search builds from parts. */
+    STRATEGIES("Search for strategies");
 
     companion object {
         fun of(family: QxRecipeFamily): MissionTopic = when (family) {
@@ -18,6 +20,7 @@ enum class MissionTopic(val label: String) {
             QxRecipeFamily.RSI_REVERSION -> REVERSION
             QxRecipeFamily.FACTOR_SCORE -> FACTORS
             QxRecipeFamily.LEVEL_BOUNCE -> LEVELS
+            QxRecipeFamily.DNA -> STRATEGIES
         }
     }
 }
@@ -59,6 +62,8 @@ data class ResearchGoal(
             MissionTopic.FACTORS to listOf("factor", "formula", "alpha", "indicator", "فاکتەر", "فۆرمول", "ئیندیکەیتەر", "ئیندیکاتۆر", "نیشاندەر"),
             MissionTopic.PATTERNS to listOf("pattern", "shape", "harmonic", "double top", "double bottom", "head and shoulders", "triangle", "engulfing", "order block", "fair value gap",
                 "نموونە", "پاتێرن", "پاترن", "پاتەرن", "هارمۆنیک"),
+            // "Strategy" alone says nothing about the topic: every goal is about one.
+            MissionTopic.STRATEGIES to listOf("strategy search", "search for strategies", "strategy dna", "evolve", "evolution", "گەشەپێدانی ستراتیژ"),
         )
         private val chartWords = listOf("on my chart", "on the chart", "to my chart", "to the chart", "in my chart", "سەر چارت", "چارتەکەم")
         /** "For example" in Sorani holds the word for a pattern. */

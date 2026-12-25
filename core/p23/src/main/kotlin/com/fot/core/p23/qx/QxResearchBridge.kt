@@ -72,12 +72,16 @@ class QxResearchBridge(private val resolver: DatasetSourceResolver) {
 
         /** Stop and target around those of [strategy]. */
         private fun stabilityGrid(strategy: StrategyDefinition): List<WalkForwardVariant> {
-            val stop = strategy.stopRule as? StopRule.AtrMultiple ?: return emptyList()
             val target = strategy.targetRule as? TargetRule.RiskReward ?: return emptyList()
-            return GRID.flatMap { s -> GRID.map { t ->
-                WalkForwardVariant("stop x$s target x$t", strategy.copy(stopRule = stop.copy(multiplier = stop.multiplier * s), targetRule = target.copy(multiple = target.multiple * t)),
-                    mapOf("stop" to stop.multiplier * s, "target" to target.multiple * t))
-            } }
+            fun stop(by: Double): Pair<StopRule, Double>? = when (val s = strategy.stopRule) {
+                is StopRule.AtrMultiple -> s.copy(multiplier = s.multiplier * by) to s.multiplier * by
+                is StopRule.Structure -> s.copy(scale = s.scale * by) to s.scale * by
+                is StopRule.Percent -> null
+            }
+            return GRID.flatMap { s -> GRID.mapNotNull { t -> stop(s)?.let { (rule, size) ->
+                WalkForwardVariant("stop x$s target x$t", strategy.copy(stopRule = rule, targetRule = target.copy(multiple = target.multiple * t)),
+                    mapOf("stop" to size, "target" to target.multiple * t))
+            } } }
         }
 
         /** Together with the strategy ID this names the family whose trials are counted. */
@@ -158,6 +162,9 @@ class QxResearchBridge(private val resolver: DatasetSourceResolver) {
                 draft.timeframe != series.timeframe)) return blocked("AI draft belongs to another dataset, instrument or timeframe.")
         if (draft != null && draft.recipe.errors().isEmpty() && draft.recipe.formula.isNotEmpty())
             draft.recipe.expression().missing(series.formulaFields)?.let { return blocked("The formula needs $it, which this dataset does not have.") }
+        val dna = draft?.recipe?.dna
+        dna?.reads?.firstOrNull { it !in series.formulaFields }?.let { return blocked("The strategy needs ${it.need}, which this dataset does not have.") }
+        if (dna != null && request.maxHoldingBars != null && request.maxHoldingBars != dna.maxBars) return blocked("The strategy states another longest time in a trade.")
         val candidate = if (draft == null) seedCandidate else {
             if (request.assetClass !in base.supportedAssetClasses || series.timeframe !in base.supportedTimeframes)
                 return blocked("Baseline does not support this instrument class or timeframe.")
@@ -181,7 +188,7 @@ class QxResearchBridge(private val resolver: DatasetSourceResolver) {
                 if (draft.comparedSignals > 0) "The formula was chosen from ${draft.comparedSignals} compared signals on data that can include this range, so this test is not independent evidence."
                 else "AI hypothesis is untested; no historical candles were sent to the model.",
                 "Alternative explanation: " + draft.recipe.alternative,
-                "Bounded long-only recipe; final holdout and cross-run novelty not certified.",
+                (if (dna == null) "Bounded long-only recipe" else "Built from fixed parts") + "; final holdout and cross-run novelty not certified.",
             ),
         )
         val test = maxOf(100, bars.size / 50)
@@ -196,7 +203,7 @@ class QxResearchBridge(private val resolver: DatasetSourceResolver) {
             strategy = candidate, variants = listOf(WalkForwardVariant("baseline", base),
                 WalkForwardVariant("candidate", candidate)),
             splitPlan = config, costs = costs, seed = request.seed, assetClass = request.assetClass,
-            maxHoldingBars = request.maxHoldingBars ?: DEFAULT_HOLDING_BARS.takeIf { request.design >= 2 }, generatedAtMs = request.frozenAtMs, minBars = MIN_BARS, expectedDatasetFingerprint = fingerprint,
+            maxHoldingBars = request.maxHoldingBars ?: dna?.maxBars ?: DEFAULT_HOLDING_BARS.takeIf { request.design >= 2 }, generatedAtMs = request.frozenAtMs, minBars = MIN_BARS, expectedDatasetFingerprint = fingerprint,
             design = request.design, stabilityGrid = if (request.design == 1) emptyList() else stabilityGrid(candidate))
         return QxResearchPreparation.Ready(spec, fingerprint, bars.size, request.reservedFromMs)
     }
