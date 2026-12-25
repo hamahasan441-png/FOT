@@ -4,6 +4,7 @@ import com.fot.core.autonomous.execution.RegimeClassifier
 import com.fot.core.autonomous.regime.RegimeLabel
 import com.fot.core.autonomous.regime.RegimeModel
 import com.fot.core.autonomous.regime.RegimeModels
+import com.fot.core.common.noted
 import com.fot.core.indicators.IndicatorInput
 import com.fot.core.indicators.IndicatorRegistry
 import com.fot.core.model.Candle
@@ -45,8 +46,8 @@ object RegimeIntelligenceV4Model : RegimeModel {
     override fun classifyAll(candles: List<Candle>): List<RegimeLabel> {
         val n = candles.size
         if (n == 0) return emptyList()
-        val trend = runCatching { RegimeClassifier.classifySeries(candles) }.getOrNull()
-        val atrSeries = runCatching { IndicatorRegistry.compute("atr", IndicatorInput(candles, mapOf("period" to 14.0)))?.output("atr") }.getOrNull()
+        val trend = runCatching { RegimeClassifier.classifySeries(candles) }.noted("Market state").getOrNull()
+        val atrSeries = runCatching { IndicatorRegistry.compute("atr", IndicatorInput(candles, mapOf("period" to 14.0)))?.output("atr") }.noted("Average range").getOrNull()
         val window = SortedWindow()
         val out = ArrayList<RegimeLabel>(n)
         for (i in 0 until n) {

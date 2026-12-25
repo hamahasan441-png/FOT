@@ -109,6 +109,21 @@ class PhoneLoadTest {
         assertEquals(0, done.restarts)
     }
 
+    @Test fun aFullPhoneTakesNoMoreDataAndKeepsWhatItHas() {
+        val dir = tmp.newFolder()
+        fun import(catalog: FileDatasetCatalog, first: Int) = CsvDatasetImporter(catalog).import(("timestamp,open,high,low,close,volume\n" +
+            (first until first + 500).joinToString("\n") { "${TestPhone.start + it * TestPhone.step},1,2,1,2,100" }).byteInputStream(),
+            CsvImportRequest(instrument = "XAUUSD", assetClass = AssetClass.METAL, venue = "T", source = "test", licence = DatasetLicence.PUBLIC_TERMS, timeframe = Timeframe.M5,
+                volumeSemantics = DatasetVolumeSemantics.TICK_COUNT, isSynthetic = false, instrumentType = InstrumentType.CFD))
+        val before = import(FileDatasetCatalog(dir), 0) as ImportResult.Success
+        val full = FileDatasetCatalog(dir, keepFreeBytes = dir.usableSpace * 2)
+        val refused = import(full, 1_000) as ImportResult.Rejected
+        assertEquals("STORAGE_LOW", refused.code)
+        assertTrue(refused.toString(), "free storage" in refused.toString())
+        assertEquals(listOf(before.manifest.datasetId), full.list().map { it.datasetId })
+        assertTrue(full.baseDir.listFiles().orEmpty().none { it.name.startsWith(".staging") })
+    }
+
     @Test fun marketDataKeepsToItsLimit() {
         val dir = tmp.newFolder()
         var limit = Long.MAX_VALUE

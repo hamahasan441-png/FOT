@@ -58,6 +58,9 @@ class LevelModelsTest {
         assertEquals(one.knownToMs, test.fromMs)
         assertTrue("$test", test.lossModel < test.lossAverage && test.lossModel < test.lossChance && test.low > 0 && test.lossOpponent == null)
         assertNotNull(phone.memory.all().single { it.strategyVersion == "level:model-1" && it.category == ResearchMemoryCategory.VERIFIED_FINDING })
+        assertEquals("every visit is in one group", test.visits, test.calibration.sumOf { it.visits })
+        assertEquals("from low to high", test.calibration.map { it.predicted }.sorted(), test.calibration.map { it.predicted })
+        assertTrue("${test.calibration}", test.calibrationError!! < 0.15)
         assertNull("nothing is used without the owner", models.state()!!.inUse("XAUUSD", Timeframe.M5))
         models.use(one.id).text()
 
@@ -104,6 +107,37 @@ class LevelModelsTest {
         assertNull(open().state())
         assertTrue(open().use(one.id).reason().contains("cannot be read"))
         assertNotNull(series(little))
+    }
+
+    @Test fun theOwnerGoesBackToTheModelBeforeAndNoOther() {
+        val models = open()
+        val one = models.learn(study(phone.import(20_000, pull = 0.008, seed = 3)))!!
+        val longer = phone.import(40_000, pull = 0.008, seed = 3)
+        models.test(one.id).text()
+        assertTrue(models.back("XAUUSD", Timeframe.M5).reason().startsWith("No earlier model"))
+        models.use(one.id).text()
+        assertTrue("there is none before the first", models.back("XAUUSD", Timeframe.M5).reason().startsWith("No earlier model"))
+        val two = models.learn(study(longer))!!
+        phone.import(60_000, pull = 0.008, seed = 3)
+        models.test(two.id).text()
+        // The test of the second one may stay undecided, so its passing is written here.
+        val state = models.state()!!
+        val passed = levelModelTests(File(phone.dir, "models")).add(state.test(two.id)!!.copy(id = "", outcome = ForwardOutcome.BETTER, atMs = clock + 1_000_000))!!
+        assertEquals(two.id, passed.modelId)
+        models.use(two.id).text()
+        assertEquals(one.id, models.state()!!.before("XAUUSD", Timeframe.M5)!!.id)
+        assertTrue(models.back("XAU/USD", Timeframe.M5).text().startsWith("Model 1 is used"))
+        assertEquals(one.id, open().state()!!.inUse("XAUUSD", Timeframe.M5)!!.id)
+        assertEquals("both records stay", 2, models.state()!!.versions.size)
+        assertEquals("and the way forward again", two.id, models.state()!!.before("XAUUSD", Timeframe.M5)!!.id)
+    }
+
+    @Test fun groupsOfPredictionsNeedEnoughVisits() {
+        assertEquals(emptyList<CalibrationGroup>(), LevelModels.calibration(List(39) { 0.5 to true }))
+        val two = LevelModels.calibration(List(40) { (if (it < 20) 0.2 else 0.8) to (it >= 20) }.shuffled(java.util.Random(1)))
+        assertEquals(listOf(CalibrationGroup(20, 0.2, 0.0), CalibrationGroup(20, 0.8, 1.0)), two.map { it.copy(predicted = Math.round(it.predicted * 1e6) / 1e6) })
+        assertEquals(5, LevelModels.calibration(List(1_003) { it / 1_003.0 to (it % 2 == 0) }).size)
+        assertEquals(1_003, LevelModels.calibration(List(1_003) { it / 1_003.0 to (it % 2 == 0) }).sumOf { it.visits })
     }
 
     @Test fun aModelThatFailsOnNewBarsIsKeptAsNegativeKnowledge() {

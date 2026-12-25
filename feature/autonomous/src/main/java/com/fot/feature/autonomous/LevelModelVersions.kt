@@ -3,6 +3,7 @@ package com.fot.feature.autonomous
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.fot.core.common.noted
 import com.fot.core.model.Timeframe
 import com.fot.core.p23.qx.evolution.LevelModels
 import kotlin.concurrent.thread
@@ -24,12 +25,13 @@ class LevelModelVersions internal constructor(private val controller: Autonomous
     }
 
     private fun read() {
-        val now = runCatching { models?.state() }.getOrNull()
+        val now = runCatching { models?.state() }.noted("Reading the prediction models").getOrNull()
         controller.publish { state = now; damaged = now == null }
     }
 
     fun test(modelId: String) = work(modelId) { it.test(modelId) }
     fun use(modelId: String) = work(modelId, readsHistory = false) { it.use(modelId) }
+    fun goBack(modelId: String, symbol: String, timeframe: Timeframe) = work(modelId, readsHistory = false) { it.back(symbol, timeframe) }
     fun stopUsing(modelId: String, symbol: String, timeframe: Timeframe) = work(modelId, readsHistory = false) { it.stop(symbol, timeframe) }
 
     private fun work(id: String, readsHistory: Boolean = true, step: (LevelModels) -> LevelModels.Result) {

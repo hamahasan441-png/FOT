@@ -17,6 +17,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import com.fot.core.common.HandledErrors
 import com.fot.core.designsystem.components.FotButton
 import com.fot.core.designsystem.components.FotButtonSize
 import com.fot.core.designsystem.components.FotButtonVariant
@@ -65,7 +67,12 @@ internal object Measured {
         phone?.let { p -> appendLine("State: ${p.heat.label}${p.batteryPercent?.let { ", battery $it %" }.orEmpty()}${if (p.charging) ", charging" else ""}") }
         (screen(meter) + memory()).forEach { (k, v) -> appendLine("$k: $v") }
         FrameWork.entries.forEach { w -> appendLine().appendLine(w.label); meter.times(w)?.let { t -> frames(t).forEach { (k, v) -> appendLine("$k: $v") } } ?: appendLine("Not measured") }
+        appendLine().appendLine("Errors that FOT handled")
+        errors().ifEmpty { listOf("None" to "") }.forEach { (k, v) -> appendLine(if (v.isEmpty()) k else "$k: $v") }
     }
+
+    /** What did not work since FOT was opened, the newest first. */
+    fun errors(): List<Pair<String, String>> = HandledErrors.all().map { e -> e.place to "${e.kind}${if (e.text.isEmpty()) "" else ", ${e.text}"}${if (e.times > 1) " (${e.times} times)" else ""}" }
 }
 
 /** Frame times, start and memory of this phone. */
@@ -88,8 +95,12 @@ internal fun DiagnosticsSection(controller: AutonomousController) {
                 if (measured == null) FotText("Not measured yet", style = t.type.caption, color = t.colors.textSecondary)
                 else Measured.frames(measured).forEach { (k, v) -> FotKeyValueRow(k, v) }
             }
+            FotText("Errors that FOT handled", style = t.type.label)
+            val errors = remember(look, cleared) { Measured.errors() }
+            if (errors.isEmpty()) FotText("None since FOT was opened", Modifier.testTag("diagnostics_no_errors"), style = t.type.caption, color = t.colors.textSecondary)
+            errors.forEach { (place, what) -> FotKeyValueRow(place, what, mono = false) }
             QuantActionRow {
-                FotButton("Measure again", { meter.clear(); cleared++; copied = false }, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "diagnostics_clear")
+                FotButton("Measure again", { meter.clear(); HandledErrors.clear(); cleared++; copied = false }, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "diagnostics_clear")
                 FotButton(if (copied) "Copied" else "Copy as text", {
                     val text = Measured.report(meter, controller.power.look(), controller.power.rules.profile.label)
                     (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("FOT measurements", text))

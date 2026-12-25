@@ -17,6 +17,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -52,6 +53,7 @@ import com.fot.core.p23.qx.mission.MissionEnding
 import com.fot.core.p23.qx.mission.MissionState
 import com.fot.core.p23.qx.mission.MissionStep
 import com.fot.core.p23.qx.mission.ResearchMission
+import com.fot.feature.workspace.terminal.LocalSpeakToMasterAi
 import com.fot.feature.workspace.terminal.ResearchChart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -120,6 +122,7 @@ private fun LabBar(m: ResearchMission?, running: Boolean, onClose: () -> Unit, o
         }
         m?.badge(running)?.let { (text, tone) -> FotBadge(text, tone, Modifier.testTag("lab_state")) }
         if (onOpenMasterAi != null) FotButton("Master AI", onOpenMasterAi, variant = FotButtonVariant.GHOST, size = FotButtonSize.COMPACT, testTag = "lab_master_ai")
+        LocalSpeakToMasterAi.current?.let { FotIconButton(Icons.Filled.Mic, "Speak to Master AI", it, testTag = "lab_speak") }
     }
 }
 

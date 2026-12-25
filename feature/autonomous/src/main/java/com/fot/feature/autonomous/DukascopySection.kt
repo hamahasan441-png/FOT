@@ -11,6 +11,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -132,8 +133,8 @@ private fun TermuxSetup(live: LiveFeedController) {
 private fun Connected(controller: AutonomousController) {
     val live = controller.live
     val settings = live.settings
-    var symbol by remember { mutableStateOf("") }
-    var filter by remember { mutableStateOf("") }
+    var symbol by rememberSaveable { mutableStateOf("") }
+    var filter by rememberSaveable { mutableStateOf("") }
     LaunchedEffect(live, settings.inApp) {
         if (live.bridgeStatus == null) live.checkBridge()
         if (live.bankInstruments.isEmpty()) live.loadBankInstruments()

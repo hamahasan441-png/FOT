@@ -1,5 +1,6 @@
 package com.fot.core.autonomous.live
 
+import com.fot.core.common.noted
 import kotlinx.serialization.Serializable
 
 /** The logical part of the one Master AI that did a piece of work. A role is a label of real work, not a separate model. */
@@ -117,7 +118,7 @@ class ResearchEvents(
             e
         }
         // A view must never stop research, so a journal that cannot be written loses its line and nothing else.
-        if (!event.kind.flow) runCatching { keep?.invoke(event) }
+        if (!event.kind.flow) runCatching { keep?.invoke(event) }.noted("Journal of the research")
         return event
     }
 

@@ -50,6 +50,7 @@ import com.fot.core.charts.template.TemplateOutcome
 import com.fot.core.charts.template.TerminalSession
 import com.fot.core.charts.template.TerminalSessionStore
 import com.fot.core.charts.template.WorkspaceLayoutSettings
+import com.fot.core.common.noted
 import com.fot.core.fixtures.SyntheticFixtures
 import com.fot.core.marketdata.MarketConnectionState
 import com.fot.core.p23.marketdata.catalog.ChartDataset
@@ -938,7 +939,7 @@ class TerminalController(
             ?.report?.trades.orEmpty().map { TradeOverlayAdapters.fromBacktest(it) }
 
     fun paperOverlay(pane: ChartPaneState): PaperChartOverlay? =
-        runCatching { paperOverlaySource(pane.instrumentId, pane.timeframeLabel) }.getOrNull()
+        runCatching { paperOverlaySource(pane.instrumentId, pane.timeframeLabel) }.noted("Paper trades on the chart").getOrNull()
 
     /** Every trade overlay shown on [pane]: a research run, backtest trades, then paper trades. A replay hides what comes later. */
     fun tradeOverlays(pane: ChartPaneState): List<TradeOverlay> {
@@ -1183,13 +1184,13 @@ class TerminalController(
         val candles = allCandles(pane)
         val key = "${pane.instrumentId}|${pane.timeframeLabel}|${candles.size}|${candles.lastOrNull()?.openTimeEpochMs}|${config.indicatorId}|${config.params}"
         return indicatorCache.getOrPut(key) {
-            runCatching { config.indicator(hasTradedVolume(pane))?.calculate(IndicatorInput(candles, config.params)) }.getOrNull()
+            runCatching { config.indicator(hasTradedVolume(pane))?.calculate(IndicatorInput(candles, config.params)) }.noted("Indicator ${config.indicatorId}").getOrNull()
         }
     }
 
     /** The values of an indicator that is not on the chart, with its usual settings. */
     internal fun tryIndicator(id: String, candles: List<com.fot.core.model.Candle>): IndicatorResult? =
-        runCatching { IndicatorRegistry.get(id)?.calculate(IndicatorInput(candles, indicatorMetadata(id)!!.params.associate { it.key to it.defaultValue })) }.getOrNull()
+        runCatching { IndicatorRegistry.get(id)?.calculate(IndicatorInput(candles, indicatorMetadata(id)!!.params.associate { it.key to it.defaultValue })) }.noted("Indicator $id").getOrNull()
 
     private fun activeIndicators(candles: List<com.fot.core.model.Candle>): List<IndicatorDisplayConfig> = state.activePane().indicators
 
@@ -1290,7 +1291,7 @@ class TerminalController(
     fun smcEvidenceFor(pane: ChartPaneState = state.activePane(), limit: Int = 14): List<SmcEvidence> {
         val candles = candlesFor(state.panes.indexOf(pane).coerceAtLeast(0), pane)
         val key = "${pane.instrumentId}|${pane.timeframeLabel}|${candles.size}|${candles.lastOrNull()?.openTimeEpochMs ?: 0L}"
-        val all = smcCache.getOrPut(key) { runCatching { SmcDetector.detectAll(candles) }.getOrDefault(emptyList()) }
+        val all = smcCache.getOrPut(key) { runCatching { SmcDetector.detectAll(candles) }.noted("Market structure on the chart").getOrDefault(emptyList()) }
         return all.sortedByDescending { it.toIndex }.take(limit)
     }
 
@@ -1298,7 +1299,7 @@ class TerminalController(
         val candles = candlesFor(state.panes.indexOf(pane).coerceAtLeast(0), pane)
         if (candles.isEmpty()) return null
         val key = "${pane.instrumentId}|${pane.timeframeLabel}|${candles.size}|${candles.lastOrNull()?.openTimeEpochMs ?: 0L}"
-        return orderFlowCache[key] ?: runCatching { OrderFlowAnalytics.analyze(candles) }.getOrNull()?.also { orderFlowCache[key] = it }
+        return orderFlowCache[key] ?: runCatching { OrderFlowAnalytics.analyze(candles) }.noted("Order flow on the chart").getOrNull()?.also { orderFlowCache[key] = it }
     }
 
     fun volumeSemanticsLabel(pane: ChartPaneState = state.activePane()): String = when (snapshotFor(pane).volumeSemantics) {

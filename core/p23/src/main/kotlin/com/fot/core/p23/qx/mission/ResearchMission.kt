@@ -170,7 +170,10 @@ data class HoldoutUse(
     val reason: String = "",
 )
 
-private const val MAX_RESTARTS = 3
+/** The place of a mission that waits for its turn. The owner gives it. */
+@Serializable
+enum class MissionTurn(val label: String) { FIRST("Before the others"), NORMAL("In its order"), LAST("After the others") }
+
 /** Part of every question about a shorter history. */
 internal const val GO_ON = "or go on with"
 
@@ -213,9 +216,12 @@ data class ResearchMission(
     val blocked: Boolean = false,
     /** Who wrote the mission down, when it was not the owner. The owner started it, else it never ran. */
     @OptIn(ExperimentalSerializationApi::class) @EncodeDefault(EncodeDefault.Mode.NEVER) val proposedBy: String = "",
+    /** The owner wants it to start by itself when no other mission works. Null when it has no place in the queue. */
+    @OptIn(ExperimentalSerializationApi::class) @EncodeDefault(EncodeDefault.Mode.NEVER) val turn: MissionTurn? = null,
 ) {
     /** Somebody else wrote it down, and the owner did not start it yet. */
-    val waitsForOwner: Boolean get() = proposedBy.isNotEmpty() && state == MissionState.READY && data == null && log.isEmpty()
+    val waitsForOwner: Boolean get() = proposedBy.isNotEmpty() && state == MissionState.READY && data == null && log.isEmpty() && turn == null
+    val queued: Boolean get() = turn != null && (state == MissionState.READY || state == MissionState.PAUSED)
     /** The owner did not stop this mission. Work that ended the app again and again is not started without the owner. */
     val goesOn: Boolean get() = state == MissionState.WAITS || state == MissionState.RUNNING && restarts < MAX_RESTARTS
     /** Nothing more comes unless the owner asks for it. */
@@ -240,6 +246,11 @@ data class ResearchMission(
         accepted.isNotEmpty() -> false
         candidates.none { it.state == CandidateState.TESTED } -> question != null && candidates.isEmpty()
         else -> candidates.filter { it.state == CandidateState.TESTED }.all { it.verdict == "REJECTED" }
+    }
+
+    companion object {
+        /** So often work goes on by itself after the app was ended during the same step. */
+        const val MAX_RESTARTS = 3
     }
 }
 

@@ -1,5 +1,6 @@
 package com.fot.feature.workspace.terminal
 
+import androidx.compose.runtime.saveable.rememberSaveable
 import com.fot.core.common.format.PriceFormatter
 import com.fot.core.designsystem.components.FotText
 import androidx.compose.foundation.horizontalScroll
@@ -218,7 +219,7 @@ private fun IndicatorsPanel(controller: TerminalController) {
         )
     }
     if (showLibrary) {
-        var formula by remember { mutableStateOf("") }
+        var formula by rememberSaveable { mutableStateOf("") }
         var problem by remember { mutableStateOf<String?>(null) }
         FotTextField(formula, { formula = it.take(FORMULA_CHARS); problem = null }, "Your own formula, such as close / mean(close, 20), or lines: upper = ...; lower = ...",
             errorText = problem, testTag = "indicator_formula")

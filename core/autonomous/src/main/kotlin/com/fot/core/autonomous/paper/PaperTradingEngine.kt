@@ -18,6 +18,7 @@ import com.fot.core.autonomous.execution.SimulatedTrade
 import com.fot.core.autonomous.execution.StrategySignal
 import com.fot.core.autonomous.storage.JsonFileStore
 import com.fot.core.common.format.PriceFormatter
+import com.fot.core.common.noted
 import com.fot.core.indicators.IndicatorInput
 import com.fot.core.indicators.IndicatorRegistry
 import com.fot.core.model.Candle
@@ -1744,7 +1745,7 @@ class PaperTradingEngine(
 
     private fun persist() {
         val callback = onSnapshot ?: return
-        val ok = runCatching { callback(snapshot()) }.getOrDefault(false)
+        val ok = runCatching { callback(snapshot()) }.noted("Saving paper trading").getOrDefault(false)
         if (ok) {
             lastPersistWarning = null
             warnings = warnings.filterNot { it == PERSIST_WARNING }

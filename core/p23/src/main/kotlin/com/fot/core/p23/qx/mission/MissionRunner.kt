@@ -173,11 +173,17 @@ class MissionRunner(
         return if (m.state == MissionState.WAITS || m.state == MissionState.RUNNING) m.copy(state = MissionState.PAUSED, message = PAUSED).also(store::save) else m
     }
 
+    /** Gives a mission that did not begin, or that the owner paused, a place in the queue. Null takes it out. */
+    fun queue(id: String, turn: MissionTurn?): ResearchMission? {
+        val m = store.load(id) ?: return null
+        return if (m.turn == turn || turn != null && m.state != MissionState.READY && m.state != MissionState.PAUSED) m else m.copy(turn = turn).also(store::save)
+    }
+
     /** Stops a mission for good. What it learned stays. */
     fun cancel(id: String, why: String = "Cancelled by the owner."): ResearchMission? {
         val m = store.load(id) ?: return null
         if (m.state.finished) return m
-        return m.copy(state = MissionState.CANCELLED, message = why).also(store::save)
+        return m.copy(state = MissionState.CANCELLED, message = why, turn = null).also(store::save)
     }
 
     /** The owner accepts a shorter history than the instruction names, or chooses a dataset. */
@@ -219,7 +225,7 @@ class MissionRunner(
 
         fun run(): ResearchMission {
             try {
-                save(m.copy(state = MissionState.RUNNING, message = "", blocked = false, storedAtStart = if (m.storedAtStart < 0) storedBytes() else m.storedAtStart))
+                save(m.copy(state = MissionState.RUNNING, message = "", blocked = false, turn = null, storedAtStart = if (m.storedAtStart < 0) storedBytes() else m.storedAtStart))
                 say(ResearchEventKind.RESEARCH_STARTED, m.goal.text)
                 while (true) {
                     val step = m.nextStep ?: break

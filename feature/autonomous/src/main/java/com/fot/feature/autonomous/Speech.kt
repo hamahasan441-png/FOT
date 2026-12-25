@@ -32,7 +32,7 @@ internal fun speechIntent(language: String): Intent = Intent(RecognizerIntent.AC
  * so FOT needs no permission for it and gets no sound.
  */
 @Composable
-internal fun rememberSpeechInput(language: String, onText: (String) -> Unit, onProblem: (String) -> Unit): () -> Unit {
+internal fun rememberSpeechInput(language: () -> String, onText: (String) -> Unit, onProblem: (String) -> Unit): () -> Unit {
     val text by rememberUpdatedState(onText)
     val problem by rememberUpdatedState(onProblem)
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -40,9 +40,20 @@ internal fun rememberSpeechInput(language: String, onText: (String) -> Unit, onP
         if (heard.isNotEmpty()) text(heard) else if (result.resultCode == Activity.RESULT_OK) problem("Nothing was understood.")
     }
     return {
-        try { launcher.launch(speechIntent(language)) } catch (_: ActivityNotFoundException) { problem("This phone has no app that understands speech. Install one, or write the question.") }
+        try { launcher.launch(speechIntent(language())) } catch (_: ActivityNotFoundException) { problem("This phone has no app that understands speech. Install one, or write the question.") }
     }
 }
+
+/**
+ * Lets the owner speak from any screen. What the speech app understood opens Master AI ([onOpen]) as a text to check, and
+ * nothing is sent before the owner sends it. Without such an app Master AI opens as well, says so and takes text.
+ */
+@Composable
+fun rememberVoiceCommand(controller: AutonomousController, onOpen: () -> Unit): () -> Unit = rememberSpeechInput(
+    { controller.chat.settings.speechLanguage },
+    onText = { controller.chat.heard = MasterAiChat.Heard(it, understood = true); onOpen() },
+    onProblem = { controller.chat.heard = MasterAiChat.Heard(it, understood = false); onOpen() },
+)
 
 /** Reads text aloud with the speech service of the phone. */
 internal class Speaker(private val context: Context) {

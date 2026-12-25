@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.fot.core.autonomous.evolution.StrategyVersionRecord
+import com.fot.core.common.noted
 import com.fot.core.marketdata.ProviderResult
 import com.fot.core.model.Candle
 import com.fot.core.model.Instrument
@@ -90,7 +91,7 @@ class DeskController internal constructor(private val folder: File?, private val
     private fun changed(again: Boolean = false) = controller.publish {
         revision++
         val want = wantsBackground
-        if (again || want != asked) asked = want.takeIf { runCatching { keepRunning(want) }.getOrDefault(false) }
+        if (again || want != asked) asked = want.takeIf { runCatching { keepRunning(want) }.noted("Paper trading in the background").getOrDefault(false) }
     }
 
     /** True when the owner wants the desk to go on without the app and there is something to follow. */

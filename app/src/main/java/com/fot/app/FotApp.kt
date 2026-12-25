@@ -72,6 +72,7 @@ import com.fot.feature.autonomous.UnifiedTerminalScreen
 import com.fot.feature.autonomous.UnifiedTerminalWorkspace
 import com.fot.feature.autonomous.QuantOsScreen
 import com.fot.feature.autonomous.QuantSettingsSections
+import com.fot.feature.autonomous.rememberVoiceCommand
 import com.fot.feature.settings.PreferencesSections
 import com.fot.feature.workspace.terminal.ChartTemplatesScreen
 import com.fot.feature.workspace.terminal.ChartTerminalScreen
@@ -94,6 +95,7 @@ import com.fot.feature.autonomous.FirstMarketScreen
 import com.fot.feature.workspace.terminal.LiveResearchPulse
 import com.fot.feature.workspace.terminal.LocalLiveResearch
 import com.fot.feature.workspace.terminal.LocalOpenMasterAi
+import com.fot.feature.workspace.terminal.LocalSpeakToMasterAi
 
 private const val TERMINAL_ROUTE = "terminal"
 private const val SETTINGS_ROUTE = "settings"
@@ -217,6 +219,7 @@ fun FotApp(
                 var aiOpen by rememberSaveable { mutableStateOf(false) }
                 var aiTall by rememberSaveable { mutableStateOf(false) }
                 val openMasterAi: () -> Unit = { settingsOpen = false; aiOpen = true }
+                val speak = rememberVoiceCommand(autonomousController, openMasterAi)
                 val goTerminal: () -> Unit = {
                     if (navController.currentDestination?.route != TERMINAL_ROUTE && !navController.popBackStack(TERMINAL_ROUTE, inclusive = false)) {
                         navController.navigate(TERMINAL_ROUTE) { launchSingleTop = true }
@@ -357,6 +360,7 @@ fun FotApp(
                     onRisk = { openRoute("risk") },
                     onSearch = commandCenter::openPalette,
                     onMasterAi = { if (aiOpen) aiOpen = false else openMasterAi() },
+                    onSpeak = speak,
                     mood = {
                         when {
                             terminalController.activity().let { it != null && it.end == null } || autonomousController.missionRunning -> AiMood.WORKS
@@ -383,7 +387,7 @@ fun FotApp(
                             val ms = if (fotReducedMotion()) 0 else FotTheme.tokens.fx.time.screenMs
                             val come = fadeIn(tween(ms, delayMillis = ms / 3)) + slideInVertically(tween(ms, delayMillis = ms / 3, easing = FotSoftLanding)) { it / 40 }
                             val go = fadeOut(tween(ms / 3))
-                            CompositionLocalProvider(LocalOpenMasterAi provides openMasterAi, LocalLiveResearch provides autonomousController.research) {
+                            CompositionLocalProvider(LocalOpenMasterAi provides openMasterAi, LocalSpeakToMasterAi provides speak, LocalLiveResearch provides autonomousController.research) {
                             NavHost(navController = navController, startDestination = TERMINAL_ROUTE, modifier = Modifier.fillMaxSize(),
                                 enterTransition = { come }, exitTransition = { go }, popEnterTransition = { come }, popExitTransition = { go },
                             ) {
@@ -512,7 +516,7 @@ fun FotApp(
                 }
                 if (!fullChart) ShellStatusBar(source = shellStatus, compact = !showRail, onRisk = { openRoute("risk") })
                 if (!showRail && !fullChart) {
-                    FotGroupBottomBar(items = FotNavGroups.items, selected = shownGroup, onSelect = navigateGroup)
+                    FotGroupBottomBar(items = FotNavGroups.items, selected = shownGroup, onSelect = navigateGroup, onSpeak = speak)
                 }
                 }
                 CommandPaletteHost(
@@ -558,6 +562,7 @@ private fun ShellTopBar(
     onRisk: () -> Unit,
     onSearch: () -> Unit,
     onMasterAi: () -> Unit,
+    onSpeak: () -> Unit,
     mood: () -> AiMood,
     layoutMenu: (@Composable () -> Unit)? = null,
 ) {
@@ -573,6 +578,7 @@ private fun ShellTopBar(
         onMasterAi = onMasterAi,
         layoutMenu = layoutMenu,
         mood = mood(),
+        onSpeak = onSpeak.takeUnless { compact },
     )
 }
 

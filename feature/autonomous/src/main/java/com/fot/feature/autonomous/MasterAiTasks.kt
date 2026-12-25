@@ -3,6 +3,7 @@ package com.fot.feature.autonomous
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.fot.core.common.noted
 import com.fot.core.p23.agent.AgentChart
 import com.fot.core.p23.agent.ToolCancellation
 import com.fot.core.p23.agent.factory.Artifact
@@ -99,7 +100,7 @@ class MasterAiTasks internal constructor(private val controller: AutonomousContr
         }
     }
 
-    private fun quote(requests: Int): AgentPrice = runCatching { chat.connection?.agent?.invoke(chat.settings.model, requests, chat.settings.limitUsd) }.getOrNull() ?: AgentPrice.None("The AI provider cannot be reached.")
+    private fun quote(requests: Int): AgentPrice = runCatching { chat.connection?.agent?.invoke(chat.settings.model, requests, chat.settings.limitUsd) }.noted("Cost of an AI task").getOrNull() ?: AgentPrice.None("The AI provider cannot be reached.")
 
     private fun ask(id: String, make: () -> Pair<AgentPrice, AgentTask?>) {
         working = id

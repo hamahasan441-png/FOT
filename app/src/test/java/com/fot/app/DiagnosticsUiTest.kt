@@ -11,6 +11,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performSemanticsAction
+import com.fot.core.common.HandledErrors
 import com.fot.core.designsystem.perf.FotFrames
 import com.fot.core.designsystem.theme.FotTheme
 import com.fot.core.p23.qx.mission.PhoneHeat
@@ -42,7 +43,7 @@ class DiagnosticsUiTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
     @get:Rule val temp = TemporaryFolder()
 
-    @After fun forget() = FotFrames.meter.clear()
+    @After fun forget() { FotFrames.meter.clear(); HandledErrors.clear() }
 
     private fun controller(dir: File) = AutonomousController(filesDir = dir, terminal = TerminalController(filesDir = dir, persist = false), persist = true)
     private fun click(tag: String) { rule.onNodeWithTag(tag).performSemanticsAction(SemanticsActions.OnClick); rule.waitForIdle() }
@@ -65,6 +66,21 @@ class DiagnosticsUiTest {
         assertTrue(text, "95 % were ready in: 5.0 ms" in text && "Slowest: 40.0 ms" in text && "While the chart moves\nNot measured" in text)
         click("diagnostics_clear")
         rule.onAllNodes(hasText("Not measured yet", substring = true)).fetchSemanticsNodes().let { assertEquals("${it.size}", 2, it.size) }
+    }
+
+    @Test
+    fun anErrorThatTheAppSurvivedIsShownAndCopied() {
+        HandledErrors.clear()
+        show(controller(temp.newFolder()), SettingsCategory.ABOUT)
+        rule.onNodeWithTag("diagnostics_no_errors").assertExists()
+        repeat(2) { HandledErrors.note("Journal of the research", java.io.IOException("disk is full")) }
+        rule.waitUntil(10_000) { rule.onAllNodes(hasText("disk is full", substring = true)).fetchSemanticsNodes().isNotEmpty() }
+        rule.onNode(hasText("IOException, disk is full (2 times)", substring = true)).assertExists()
+        click("diagnostics_copy")
+        val text = (rule.activity.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).primaryClip!!.getItemAt(0).text.toString()
+        assertTrue(text, "Journal of the research: IOException, disk is full (2 times)" in text)
+        click("diagnostics_clear")
+        rule.onNodeWithTag("diagnostics_no_errors").assertExists()
     }
 
     @Test

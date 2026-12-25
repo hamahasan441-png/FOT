@@ -30,6 +30,7 @@ import com.fot.core.p23.agent.knowledge.KnowledgePack
 import com.fot.core.p23.quant.MarketChange
 import com.fot.core.p23.quant.level.LevelFeature
 import com.fot.core.p23.qx.evolution.ForwardOutcome
+import com.fot.core.p23.qx.evolution.LevelModelTest
 import com.fot.core.p23.qx.evolution.LevelModelVersion
 import com.fot.core.p23.qx.evolution.LevelModels
 import java.util.Locale
@@ -92,6 +93,7 @@ private fun Version(models: LevelModelVersions, state: LevelModels.State, v: Lev
             Losses(test.lossModel, test.lossChance, test.lossAverage, test.lossOpponent)
             Text("Improvement over the strongest of them. Right of the line is better.", style = tokens.type.caption, color = colors.textMuted)
             RangeBar(test.gain, test.low, test.high, maxOf(abs(test.low), abs(test.high), 1e-9), "Improvement ${loss(test.gain)}, range ${loss(test.low)} to ${loss(test.high)}")
+            Calibration(test)
             MarketChangeRows(test.market)
         }
         if (open) {
@@ -106,6 +108,7 @@ private fun Version(models: LevelModelVersions, state: LevelModels.State, v: Lev
         if (v.better) QuantActionRow {
             FotButton("Test on new bars", onClick = { models.test(v.id) }, enabled = models.working == null, size = FotButtonSize.SMALL, testTag = "model_test_${v.number}")
             if (inUse) FotButton("Stop using it", onClick = { models.stopUsing(v.id, v.symbol, v.timeframe) }, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "model_stop_${v.number}")
+            if (inUse) state.before(v.symbol, v.timeframe)?.let { FotButton("Go back to model ${it.number}", onClick = { models.goBack(v.id, v.symbol, v.timeframe) }, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "model_back_${v.number}") }
             else if (state.usable(v.id)) FotButton("Use this model", onClick = { models.use(v.id) }, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "model_use_${v.number}")
         }
     }
@@ -120,6 +123,17 @@ private fun Losses(model: Double, chance: Double, average: Double, inUse: Double
     FotKeyValueRow("Error of the chance alone", loss(chance))
     FotKeyValueRow("Error of the average", loss(average))
     if (inUse != null) FotKeyValueRow("Error of the model in use", loss(inUse))
+}
+
+/** What the model said against what came. A model can be better than chance and still say too much or too little. */
+@Composable
+private fun Calibration(test: LevelModelTest) {
+    val error = test.calibrationError ?: return
+    val tokens = FotTheme.tokens
+    fun percent(x: Double) = String.format(Locale.ROOT, "%.0f %%", x * 100)
+    Text("When it said how often a level turns the price, and how often it did", Modifier.testTag("model_calibration"), style = tokens.type.caption, color = tokens.colors.textMuted)
+    test.calibration.forEach { g -> FotKeyValueRow("Said ${percent(g.predicted)}", "came true ${percent(g.happened)} of ${g.visits}") }
+    FotKeyValueRow("Mean distance", percent(error))
 }
 
 /** What the model learned: right of the line a high value goes with more reversals. */

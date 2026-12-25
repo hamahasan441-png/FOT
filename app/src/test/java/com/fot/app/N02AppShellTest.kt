@@ -232,6 +232,7 @@ class N02AppShellPhoneTest {
         assertEquals(0, count("fot_bottom_bar") + count("fot_top_bar") + count("terminal_toolbox"))
         rule.onNodeWithTag("terminal_full_chart_line").assertExists()
         rule.onNode(androidx.compose.ui.test.hasText("SYNTHETIC DEMO", substring = true) and androidx.compose.ui.test.hasAnyAncestor(androidx.compose.ui.test.hasTestTag("terminal_full_chart_line"))).assertExists()
+        rule.onNodeWithTag("terminal_full_speak").assertExists()
         rule.onNodeWithTag("terminal_full_master_ai").performClick()
         rule.waitForIdle()
         rule.onNodeWithTag("chat_input").assertExists()

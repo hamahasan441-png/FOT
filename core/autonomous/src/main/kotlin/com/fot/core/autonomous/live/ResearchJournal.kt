@@ -1,5 +1,6 @@
 package com.fot.core.autonomous.live
 
+import com.fot.core.common.noted
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.io.File
@@ -17,7 +18,7 @@ class ResearchJournal(private val folder: File, private val maxRuns: Int = 40, p
     private val lines = HashMap<String, Int>()
     private val writer = ThreadPoolExecutor(1, 1, 5, TimeUnit.SECONDS, LinkedBlockingQueue()) { Thread(it, "fot-journal").apply { isDaemon = true } }.apply { allowCoreThreadTimeOut(true) }
 
-    fun append(e: ResearchEvent) { writer.execute { runCatching { write(e) } } }
+    fun append(e: ResearchEvent) { writer.execute { runCatching { write(e) }.noted("Journal of the research") } }
 
     private fun file(runId: String) = File(folder, runId.replace(Regex("[^A-Za-z0-9_-]"), "_").take(100) + ".jsonl")
 

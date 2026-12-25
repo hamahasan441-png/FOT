@@ -9,6 +9,7 @@ import android.os.PowerManager
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.fot.core.common.noted
 import com.fot.core.p23.qx.mission.PhoneHeat
 import com.fot.core.p23.qx.mission.PhoneState
 import com.fot.core.p23.qx.mission.PowerRules
@@ -45,10 +46,17 @@ class ResearchPower internal constructor(file: File?) {
         return store?.save(next) ?: true
     }
 
+    /** Keeps the queue of missions waiting, or lets it go on. It counts after a restart as well. */
+    internal fun holdQueue(held: Boolean) {
+        if (rules.queueHeld == held) return
+        rules = rules.copy(queueHeld = held)
+        store?.save(rules)
+    }
+
     fun hold(waiting: Boolean = false): String? = look()?.let { rules.hold(it, waiting) }
 
     /** Reads the phone and slows FOT down while it is warm. Null when the phone cannot be read. */
-    fun look(): PhoneState? = runCatching { phone() }.getOrNull()?.also { pace = rules.pace(it) }
+    fun look(): PhoneState? = runCatching { phone() }.noted("State of the phone").getOrNull()?.also { pace = rules.pace(it) }
 
     /** Runs [work] and stops it at its next safe point when the phone needs a rest, or for a reason of [more]. */
     internal fun <T> guard(token: OptimizationCancellation, more: () -> String? = { null }, work: () -> T): T {

@@ -60,6 +60,7 @@ class LevelModelsUiTest {
         click("model_test_1")
         waitUntil { done(c) && c.models.state!!.tests.isNotEmpty() }
         rule.onNode(hasText("Passed on new bars")).assertExists()
+        rule.onNodeWithTag("model_calibration").assertExists()
         rule.onNodeWithTag("market_change").assertExists()
         click("market_change_open")
         rule.onNode(hasText("Size of a move in %")).assertExists()

@@ -29,7 +29,7 @@ Class names in the columns are unique file names without `.kt`.
 | 2.2 | One Master AI, one chosen provider and model at a time | IMPLEMENTED | AiSession, AiProviders, AiModelSection | AiSessionTest, AiModelUiTest | OpenRouter, Anthropic, OpenAI or Gemini. An answer of another model is refused. No real provider was asked: no key here |
 | 2.3 | Exactly three main screens | IMPLEMENTED | FotApp | N02AppShellTest |  |
 | 2.4 | Fullscreen OMEGA Lab, opened by Start Backtest | IMPLEMENTED | OmegaLabScreen, FotApp | OmegaLabUiTest, N02AppShellTest |  |
-| 2.5 | Voice and text everywhere | PARTIAL | Speech | - | Only in the Master AI sheet |
+| 2.5 | Voice and text everywhere | IMPLEMENTED | Speech, FotApp, OmegaLabScreen, ChartTerminalScreen | VoiceUiTest, MasterAiChatTest | A microphone in the bar of all three screens, in the full chart and in the Lab. What was understood stands in the text field and is sent only by the owner. No phone with a speech app was used |
 | 2.6 | No dependency cycles | IMPLEMENTED | - | - | Gradle refuses cycles |
 
 ## 3 Data
@@ -105,7 +105,7 @@ Class names in the columns are unique file names without `.kt`.
 
 | ID | Requirement | State | Code | Tests | Evidence or gap |
 |---|---|---|---|---|---|
-| 6.1 | Seven layers in one AI, Mission Director | PARTIAL | MissionRunner | MissionRunnerTest |  |
+| 6.1 | Seven layers in one AI, Mission Director | IMPLEMENTED | MissionDirector, MissionRunner, WorkSection | MissionDirectorTest, MissionQueueTest, MissionRunnerTest | One list of all work with state, turn, limits, tries and the last saved step. A queued mission starts by itself, also after a restart |
 | 6.2 | Typed tools with time limits, permissions, errors | IMPLEMENTED | ToolRegistry | AgentRunnerTest |  |
 | 6.3 | Mission, compare, inventory and compute tools | IMPLEMENTED | ResearchTools, EngineReadTool, RuleSheet, MarketReadTools, ChartControlTools, TerminalChartControl | ResearchToolsTest, ChartControlTest, MasterAiChartTest, AiProposalsUiTest | 52 typed tools. A mission and a download are written down only: the owner starts them, accepts the terms and pays for AI requests. Rules come from fixed parts and every test counts. Undo never touches a change of the owner |
 | 6.4 | Provider adapters with streaming, limits, cost, usage | IMPLEMENTED | AiWire, AiHttp, AiSession, QxOpenRouterHttp, AgentRunner | AiSessionTest, AgentRunnerTest, QxOpenRouterHttpTest, AiModelUiTest | docs/OMEGA_AI_PROVIDERS.md. OpenRouter shows no progress while it answers. Tested with texts in the documented formats, not with a real provider |
@@ -137,7 +137,7 @@ Class names in the columns are unique file names without `.kt`.
 | 8.2 | Multiplier, margin, currency, sessions | IMPLEMENTED | AccountTerms, SharedExecutionEngine, AccountCheck, RunAccountSection | AccountTermsTest, AccountCheckTest, RunReplayUiTest | Units of a lot, smallest order and step, deposit and stop out, exchange rate of each bar, trading hours. The owner applies it to a tested rule; the tests themselves count in multiples of the risk. Trading hours are known for FX, metals and datasets with a calendar |
 | 8.3 | Careful rule when a bar touches stop and target | IMPLEMENTED | BarRules | BarRulesTest |  |
 | 8.4 | One alert for each confirmed signal, none from history | IMPLEMENTED | SignalLedger, ChartReader, OwnerAlerts, AlertWork | WorldModelTest, ChartReaderTest, OwnerAlertsTest | Chart and closed app share one record. Android decides when a closed app may look, at best every 15 minutes |
-| 8.5 | Results do not change when later bars come | PARTIAL | SharedExecutionEngine, EngineRuntime, StrategyDna | ExecutionPropertiesTest, EngineTest, StrategyDnaTest | Tested for the 24 engines, the parts of a strategy and the simulator |
+| 8.5 | Results do not change when later bars come | IMPLEMENTED | SharedExecutionEngine, EngineRuntime, StrategyDna, FactorEngine, KnownPatterns, LevelStudy | LaterBarsTest, ExecutionPropertiesTest, EngineTest, StrategyDnaTest, IndicatorQualityTest | The simulator, all indicators, the 24 engines, all 443 formulas, zones, breaks, named patterns, visits to levels and the parts of a strategy. Parts of volatility describe the past and are read by no rule |
 | 8.6 | Purged walk-forward, single-use holdout | IMPLEMENTED | WalkForwardOptimizer | WalkForwardTest |  |
 | 8.7 | Deflated Sharpe, count of all trials | IMPLEMENTED | DeflatedSharpe | StatisticalValidationTest |  |
 | 8.8 | Stress tests, all nine kinds | IMPLEMENTED | CostStress, MarketStress, CandidateChecks, BlockBootstrap, RuleParts | StatisticalValidationTest, MarketStressTest, QxValidationDesignTest, RunReplayUiTest | Spread and slippage: COST_STRESS. Latency, missing data: new gates. Regime shift: recorded, no gate. Parameters: PARAMETER_STABILITY. Bootstrap, placebo: BLOCK_BOOTSTRAP, RANDOM_ENTRY. Ablation: on the page of a rule, on demand |
@@ -151,7 +151,7 @@ Class names in the columns are unique file names without `.kt`.
 | 9.2 | No experiment twice, lineage | IMPLEMENTED | TrialRegistry | MissionRunnerTest |  |
 | 9.3 | Quotas, export, deletion by the owner | IMPLEMENTED | AppBackup, MissionExport, StoredBytes, StorageSection, SearchStore | AppBackupTest, MissionExportTest, SearchStoreTest, OwnerAlertsTest | Lists of finished missions can be deleted; the missions stay, because they say which bars were already used. Everything can be deleted after the word DELETE |
 | 9.4 | Drift stops trust in a rule | IMPLEMENTED | DegradationMonitor | R07GovernanceTest |  |
-| 9.5 | Model registry with range, version, calibration, rollback | PARTIAL | LevelModel | LevelModelsTest |  |
+| 9.5 | Model registry with range, version, calibration, rollback | IMPLEMENTED | LevelModels, LevelModel, LevelModelPanel | LevelModelsTest, LevelModelsUiTest | Versions, training range, features, calibration on new bars, and one button back to the model before |
 
 ## 10 Safety
 
@@ -164,7 +164,7 @@ Class names in the columns are unique file names without `.kt`.
 | 10.5 | Order IDs without duplicates, reconcile, no blind retry | VERIFIED | OrderDesk | OrderDeskTest | Against a made broker; no real broker was asked |
 | 10.6 | Demo orders, separate consent | BLOCKED | JForexDemoBroker | JForexDemoBrokerTest | Written and locked. Needs a demo account: docs/DEMO_ORDER_TRIAL.md |
 | 10.7 | Orders with real money | BLOCKED | - | - | Owner decisions V5-DEC-11 and V5-DEC-21, no verified account |
-| 10.8 | Keystore, TLS, redacted logs, scans | PARTIAL | QxCredentialVault | QxDevicePersistenceTest | No dependency scan |
+| 10.8 | Keystore, TLS, redacted logs, scans | IMPLEMENTED | QxCredentialVault, LogRedactor | QxDevicePersistenceTest, LogRedactorTest, ManifestAndConfigTest | `check_secrets.py` ran here. `check_dependencies.py` asks osv.dev in CI; that address is closed here, so no result of it was seen yet |
 
 ## 11 Resources
 
@@ -172,7 +172,7 @@ Class names in the columns are unique file names without `.kt`.
 |---|---|---|---|---|---|
 | 11.1 | Eco, Balanced, OMEGA profiles | IMPLEMENTED | PhoneLoad, ResearchPower, ScreenRateEffect | PhoneLoadTest, MissionPowerTest, DiagnosticsUiTest | Screen rate, pause between readings, thread priority and budgets. A warm phone gets Eco. The effect on heat and battery is not measured |
 | 11.2 | Limits, cancel, waits for heat, battery, storage | IMPLEMENTED | ResearchPower | - |  |
-| 11.3 | Process death, rotation, permission denial tests | PARTIAL | - | - | Some restart tests exist, no complete set |
+| 11.3 | Process death, rotation, permission denial tests | IMPLEMENTED | FotControllers, MissionForm, HandledErrors | MissionPowerTest, MissionUiTest, MainActivityTest, PaperDeskUiTest, PhoneLoadTest, LiveMarketFeedTest | Restart, turned phone, new activity, refused notifications, full storage and a lost connection, all on the computer and not on a phone |
 
 ## 12 Release
 

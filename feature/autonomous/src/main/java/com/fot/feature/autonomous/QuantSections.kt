@@ -32,6 +32,7 @@ import com.fot.core.p23.qx.QxFactorTest
 internal fun DiscoveryDestination(controller: AutonomousController, runAction: (() -> Unit) -> Unit, onOpenChart: () -> Unit, onOpenLab: () -> Unit) {
     var factorTest by remember { mutableStateOf<QxFactorTest?>(null) }
     MissionPanel(controller, onOpenChart, onOpenLab)
+    WorkSection(controller, onOpenLab)
     ResearcherSection(controller)
     ScanPanel(controller, onOpenChart)
     ScenarioPanel(controller, onOpenChart)

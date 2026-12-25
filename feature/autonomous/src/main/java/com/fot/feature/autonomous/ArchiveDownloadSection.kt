@@ -9,6 +9,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
@@ -39,9 +40,9 @@ internal fun ArchiveDownloadSection(controller: AutonomousController) {
     val links = LocalUriHandler.current
     var market by remember { mutableStateOf(BinanceMarket.SPOT) }
     var timeframe by remember { mutableStateOf(Timeframe.H1) }
-    var symbol by remember { mutableStateOf("BTCUSDT") }
-    var from by remember { mutableStateOf("") }
-    var to by remember { mutableStateOf("") }
+    var symbol by rememberSaveable { mutableStateOf("BTCUSDT") }
+    var from by rememberSaveable { mutableStateOf("") }
+    var to by rememberSaveable { mutableStateOf("") }
     var positions by remember { mutableStateOf(false) }
     var accepted by remember { mutableStateOf(false) }
     val suggested = controller.suggestedDownload

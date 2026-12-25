@@ -97,11 +97,12 @@ jobs:
           python3 tools/v5/contrast_check.py
           python3 tools/v5/scan_shell.py
 
-      - name: OMEGA traceability and orders (every named class and test exists; only the owner's button can send an order)
+      - name: OMEGA traceability, orders and secrets (every named class and test exists; only the owner's button can send an order; no key in a file)
         run: |
           python3 -m unittest discover -s tools/omega -p 'test_check*.py' -v
           python3 tools/omega/check_traceability.py
           python3 tools/omega/check_orders.py
+          python3 tools/omega/check_secrets.py
 
       - name: P2.3 Python service tests (Dukascopy BI5 ingestor, VectorBT worker mock mode)
         run: |
@@ -127,6 +128,12 @@ jobs:
           # CI-only override; retain all APK targets and fail if any target fails.
           ./gradlew --stop
           ./gradlew -Dorg.gradle.jvmargs="-Xmx4096m -XX:MaxMetaspaceSize=1024m -Dfile.encoding=UTF-8" --max-workers=1 :app:assembleDebug :app:assembleBenchmark :benchmark:assembleBenchmark :spike:chartbench:assembleDebug --continue --stacktrace --console=plain
+      - name: Known problems of the libraries in the app (osv.dev)
+        if: ${{ !cancelled() }}
+        run: |
+          ./gradlew :app:dependencies --configuration releaseRuntimeClasspath --console=plain > "$RUNNER_TEMP/deps.txt"
+          python3 tools/omega/check_dependencies.py "$RUNNER_TEMP/deps.txt"
+
       - name: Release packaging daemon memory
         if: ${{ !cancelled() && (steps.build_apks.outcome == 'success' || steps.build_apks.outcome == 'failure') }}
         run: ./gradlew --stop

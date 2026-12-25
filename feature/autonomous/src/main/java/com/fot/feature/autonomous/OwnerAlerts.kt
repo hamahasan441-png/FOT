@@ -3,6 +3,7 @@ package com.fot.feature.autonomous
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.fot.core.common.noted
 import com.fot.core.marketdata.ProviderResult
 import com.fot.core.marketdata.VolumeSemantics
 import com.fot.core.model.Direction
@@ -88,7 +89,7 @@ class OwnerAlerts internal constructor(file: File?, private val controller: Auto
     private fun read(w: WatchedMarket, times: MutableMap<String, Long?>) {
         val s = w.series
         // The clock of the phone can be wrong or changed, and nothing else asks for the time while the app is closed.
-        val now = times.getOrPut(LiveSources.identity(s.instrument).feedId) { runCatching { controller.live.askedNow(s.instrument) }.getOrNull() }
+        val now = times.getOrPut(LiveSources.identity(s.instrument).feedId) { runCatching { controller.live.askedNow(s.instrument) }.noted("Time of the market").getOrNull() }
             ?: return note(s, w.readUntilMs, "The market is switched off or did not answer.")
         if (now < w.readUntilMs + s.stepMs + SETTLE_MS) return
         val bars = when (val got = runCatching { controller.live.barsSince(LiveSeriesId(s.instrument, s.timeframe), (now / s.stepMs - BARS + 1) * s.stepMs, BARS) }

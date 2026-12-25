@@ -75,8 +75,12 @@ internal fun MasterAiPanel(controller: AutonomousController, onOpenChart: () -> 
         onDispose { chat.speak = null }
     }
     LaunchedEffect(Unit) { controller.loadMissions(); chat.tasks.load() }
-    val listen = rememberSpeechInput(chat.settings.speechLanguage, onText = { text = it.take(ResearchGoal.MAX_TEXT); problem = null }, onProblem = { problem = it })
-    fun ask(question: String) { problem = null; speaker.stop(); chat.send(question); text = "" }
+    // True while the text is a transcript that the owner did not send yet.
+    var spoken by rememberSaveable { mutableStateOf(false) }
+    fun take(heard: String) { text = heard.take(ResearchGoal.MAX_TEXT); spoken = true; problem = null }
+    val listen = rememberSpeechInput({ chat.settings.speechLanguage }, onText = ::take, onProblem = { problem = it })
+    LaunchedEffect(chat.heard) { chat.heard?.let { if (it.understood) take(it.text) else problem = it.text; chat.heard = null } }
+    fun ask(question: String) { problem = null; speaker.stop(); chat.send(question); text = ""; spoken = false }
 
     FotPanelSection(title = "Ask Master AI", style = FotPanelStyle.CARD, testTag = "master_ai_chat",
         subtitle = "Ask in English or Kurdish about the chart, the knowledge or a research. Answers show the evidence they rest on.") {
@@ -84,9 +88,11 @@ internal fun MasterAiPanel(controller: AutonomousController, onOpenChart: () -> 
             AiHero(controller, chat)
             FotTextField(text, { text = it.take(ResearchGoal.MAX_TEXT) }, "Question or instruction", singleLine = false, testTag = "chat_input",
                 placeholder = "Where are support and resistance?")
+            if (spoken) Text("The speech app understood this. Check it before you send it.", Modifier.testTag("chat_transcript"), style = FotTheme.tokens.type.caption, color = colors.info)
             QuantActionRow {
                 FotButton("Send", onClick = { ask(text) }, enabled = text.isNotBlank() && !chat.busy, size = FotButtonSize.SMALL, testTag = "chat_send")
                 FotButton("Speak", onClick = listen, enabled = !chat.busy, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "chat_speak")
+                if (spoken) FotButton("Discard", onClick = { text = ""; spoken = false }, variant = FotButtonVariant.GHOST, size = FotButtonSize.SMALL, testTag = "chat_discard")
                 if (speaker.speaking) FotButton("Stop reading", onClick = speaker::stop, variant = FotButtonVariant.GHOST, size = FotButtonSize.SMALL, testTag = "chat_stop_reading")
                 if (chat.messages.isNotEmpty()) FotButton("Clear", onClick = chat::clear, enabled = !chat.busy, variant = FotButtonVariant.GHOST, size = FotButtonSize.SMALL, testTag = "chat_clear")
             }

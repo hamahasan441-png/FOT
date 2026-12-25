@@ -54,6 +54,8 @@ data class PowerRules(
     /** Most storage that market data may take. */
     val maxDatasetBytes: Long = 2 * GB,
     @EncodeDefault(EncodeDefault.Mode.NEVER) val profile: ResourceProfile = ResourceProfile.BALANCED,
+    /** The owner paused a mission, so none of the queue begins by itself until the owner starts one. */
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val queueHeld: Boolean = false,
 ) {
     /** What FOT may use now. A warm phone gets the smallest profile until it has cooled down. */
     fun pace(now: PhoneState): ResourceProfile = if (now.heat == PhoneHeat.NORMAL) profile else ResourceProfile.ECO

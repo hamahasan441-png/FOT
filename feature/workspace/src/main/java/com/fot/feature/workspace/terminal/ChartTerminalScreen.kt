@@ -156,6 +156,7 @@ private fun FullChartLine(controller: TerminalController, onOpenMasterAi: (() ->
     Row(Modifier.fillMaxWidth().padding(horizontal = t.space.space2).testTag("terminal_full_chart_line"), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(t.space.space2)) {
         PriceSource(controller, pane, Modifier.weight(1f))
         if (onOpenMasterAi != null) FotButton("Master AI", onOpenMasterAi, variant = FotButtonVariant.GHOST, size = FotButtonSize.COMPACT, testTag = "terminal_full_master_ai")
+        LocalSpeakToMasterAi.current?.let { FotButton("Speak", it, variant = FotButtonVariant.GHOST, size = FotButtonSize.COMPACT, testTag = "terminal_full_speak") }
         FotButton("Show controls", { controller.immersive = false }, variant = FotButtonVariant.GHOST, size = FotButtonSize.COMPACT, testTag = "terminal_exit_immersive")
     }
 }

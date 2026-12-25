@@ -59,7 +59,7 @@ internal fun MissionPanel(controller: AutonomousController, onOpenChart: () -> U
         subtitle = "Choose the bars or write what to find out. FOT studies them, tests rules and keeps the last part of the data for one final test.") {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(space.space3)) {
             val shown = controller.mission
-            if (shown == null) NewMission(controller, ask, onOpenLab) else MissionView(controller, shown, ask, onOpenChart, onOpenLab)
+            if (shown == null) NewMission(controller, ask) { if (controller.mission?.id == controller.newestMission?.id) onOpenLab() } else MissionView(controller, shown, ask, onOpenChart, onOpenLab)
             val (proposed, others) = controller.missions.filter { it.id != shown?.id }.partition { it.waitsForOwner }
             if (proposed.isNotEmpty()) Text("Proposed, not started", style = FotTheme.tokens.type.label, color = FotTheme.tokens.colors.textSecondary)
             proposed.forEach { m -> FotButton(m.goal.text.take(80), onClick = { controller.showMission(m.id) }, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "mission_open_${m.id}") }
@@ -123,7 +123,7 @@ private fun MissionView(controller: AutonomousController, m: ResearchMission, as
 
 /** What somebody else wrote down, so that the owner knows it before the start. */
 @Composable
-private fun Proposal(m: ResearchMission) {
+internal fun Proposal(m: ResearchMission) {
     fun day(ms: Long?) = ms?.let { java.time.Instant.ofEpochMilli(it).atZone(java.time.ZoneOffset.UTC).toLocalDate().toString() } ?: "all"
     FotNotice("${m.proposedBy} wrote this mission down. Nothing has run, and nothing runs before you start it.", tone = FotTheme.tokens.colors.info, testTag = "mission_proposal")
     FotKeyValueRow("Market", "${m.goal.market.orEmpty()} ${m.goal.timeframe?.label.orEmpty()}", mono = false)
@@ -138,13 +138,14 @@ internal fun MissionActions(controller: AutonomousController, m: ResearchMission
     val running = controller.missionRunning
     var asked by remember(m.id) { mutableStateOf(false) }
     if (m.message.isNotEmpty()) FotNotice(m.message, tone = if (m.state == MissionState.PAUSED || m.state == MissionState.WAITS) colors.info else colors.warning, testTag = "${tag}_message")
+    if (m.queued) FotNotice("It has a place in the queue and starts when its turn comes.", tone = colors.info, testTag = "${tag}_queued")
     if (m.state == MissionState.RUNNING && !running) FotNotice("The app was closed during this mission. Continue goes on where it was.", tone = colors.info)
     if (!running && m.state.finished) return
     QuantActionRow {
         if (running) FotButton("Pause", onClick = controller::pauseMission, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "${tag}_pause")
         else {
             if (m.state == MissionState.WAITS) FotButton("Do not go on by itself", onClick = controller::pauseMission, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "${tag}_pause")
-            else FotButton(if (m.waitsForOwner) "Start" else "Continue", onClick = { controller.continueMission(m.id, ask) }, size = FotButtonSize.SMALL, testTag = "${tag}_continue")
+            else FotButton(if (m.queued) "Start now" else if (m.waitsForOwner) "Start" else "Continue", onClick = { controller.continueMission(m.id, ask) }, size = FotButtonSize.SMALL, testTag = "${tag}_continue")
             if (m.asksForShorter) FotButton("Go on with the shorter history", onClick = { controller.continueMission(m.id, ask, acceptShorter = true) }, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "${tag}_shorter")
             if (m.state == MissionState.NEEDS_ANSWER || m.state == MissionState.NEEDS_DATA) (controller.selectedDataset as? DatasetSource.Catalog)?.let { d ->
                 FotButton("Use the selected dataset", onClick = { controller.continueMission(m.id, ask, datasetId = d.datasetId) }, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "${tag}_use_selected")

@@ -3,6 +3,7 @@ package com.fot.app.shell
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import com.fot.core.autonomous.ai.RiskState
+import com.fot.core.common.noted
 import com.fot.core.designsystem.components.FotProvenance
 import com.fot.core.designsystem.components.FotRiskState
 import com.fot.core.designsystem.components.FotTone
@@ -28,7 +29,7 @@ class ShellStatusSource(
     private val terminal: TerminalController,
     private val autonomous: AutonomousController,
 ) {
-    val status: State<ShellStatus> = derivedStateOf { runCatching { compute() }.getOrDefault(ShellStatus.UNKNOWN) }
+    val status: State<ShellStatus> = derivedStateOf { runCatching { compute() }.noted("Status line").getOrDefault(ShellStatus.UNKNOWN) }
 
     /** Where the orders of the owner go, and whether something is open. */
     val mode: String get() = autonomous.orders.badge

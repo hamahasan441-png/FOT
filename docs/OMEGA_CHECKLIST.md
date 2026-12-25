@@ -12,8 +12,9 @@ The order of the work. `docs/OMEGA_TRACEABILITY.md` says for each requirement wh
 ## B. Build, crashes, security
 - [ ] Failures of the baseline fixed at the root
 - [x] Look ahead in the invalidation price of a structure break (OA-07)
-- [ ] Errors that `runCatching` drops are kept where they matter
-- [ ] Scan for secrets and for the versions of the libraries in CI
+- [x] Errors that `runCatching` drops are kept where they matter
+- [x] Scan for keys in every file
+- [ ] Known problems of the libraries, asked in CI (written; its first result is still to be seen)
 - [ ] Old saved data still loads (missions, plans, settings, database)
 - [x] DEF-048 looked at again
 
@@ -47,7 +48,7 @@ The order of the work. `docs/OMEGA_TRACEABILITY.md` says for each requirement wh
 ## F. Master AI
 - [x] Provider adapters with streaming, limits, cost and usage
 - [x] Mission, inventory, compute and compare tools
-- [ ] Voice on every screen
+- [x] Voice on every screen
 - [x] Hostile texts give no permission
 
 ## G. Mission, simulator, validation
@@ -64,7 +65,7 @@ The order of the work. `docs/OMEGA_TRACEABILITY.md` says for each requirement wh
 - [ ] Trial of the demo adapter on a demo account (BLOCKED: needs the owner's account)
 
 ## I. Release
-- [ ] Profiles, process death, low storage, lost network, refused permissions
+- [x] Profiles, process death, low storage, lost network, refused permissions, on the computer
 - [ ] Clean build, lint, all tests, release APK with checksum
 - [ ] Second pass over the contract and the final report
 

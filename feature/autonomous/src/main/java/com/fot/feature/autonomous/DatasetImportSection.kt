@@ -1,5 +1,6 @@
 package com.fot.feature.autonomous
 
+import androidx.compose.runtime.saveable.rememberSaveable
 import com.fot.core.designsystem.components.FotBulletList
 import com.fot.core.designsystem.components.FotKeyValueRow
 import com.fot.core.designsystem.components.FotPanelStyle
@@ -101,10 +102,10 @@ internal fun DatasetImportSection(controller: AutonomousController, runAction: (
     var eventLevel by remember { mutableStateOf(false) }
     var timeframe by remember { mutableStateOf(controller.activeSeries().timeframe) }
     var instrument by remember { mutableStateOf(controller.activeSeries().symbol) }
-    var venue by remember { mutableStateOf("file") }
+    var venue by rememberSaveable { mutableStateOf("file") }
     var instrumentType by remember { mutableStateOf(InstrumentType.UNKNOWN) }
     var corporateActionAdjustment by remember { mutableStateOf(CorporateActionAdjustment.UNKNOWN) }
-    var sourceRevision by remember { mutableStateOf("") }
+    var sourceRevision by rememberSaveable { mutableStateOf("") }
     var chosenAssetClass by remember { mutableStateOf<AssetClass?>(null) }
     var volumeSemantics by remember { mutableStateOf(DatasetVolumeSemantics.UNKNOWN) }
     val assetClass = chosenAssetClass ?: detectAssetClass(instrument, instrumentType)

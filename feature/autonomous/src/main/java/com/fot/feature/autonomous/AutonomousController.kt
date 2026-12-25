@@ -45,6 +45,7 @@ import com.fot.core.autonomous.research.ImmutableExperimentStore
 import com.fot.core.autonomous.research.ResearchStrategyFactory
 import com.fot.core.autonomous.template.TemplateOsService
 import com.fot.core.charts.template.TemplateOutcome
+import com.fot.core.common.noted
 import com.fot.core.marketdata.ProviderResult
 import com.fot.core.marketdata.SeriesKey
 import com.fot.core.model.Candle
@@ -76,7 +77,9 @@ import com.fot.core.p23.qx.mission.MissionForm
 import com.fot.core.p23.qx.mission.MissionRunner
 import com.fot.core.p23.qx.mission.MissionState
 import com.fot.core.p23.qx.mission.MissionStore
+import com.fot.core.p23.qx.mission.MissionTurn
 import com.fot.core.p23.qx.mission.ResearchMission
+import com.fot.core.p23.omega.director.MissionDirector
 import com.fot.core.p23.marketdata.catalog.ChartDataset
 import com.fot.core.p23.marketdata.catalog.ChartDatasets
 import com.fot.core.p23.marketdata.live.LiveSources
@@ -1080,6 +1083,11 @@ class AutonomousController(
     /** The mission that runs now, or empty. */
     @Volatile private var missionNow = ""
     @Volatile private var missionModel: MissionModel? = null
+    /** How missions of the owner ask the AI model. The researcher asks none, so a mission after one of its own must not take over that rule. */
+    @Volatile private var ownerModel: MissionModel? = null
+    /** The mission that was written down last in this session. */
+    internal var newestMission: ResearchMission? = null
+        private set
     private val missionRunner by lazy {
         val catalog = datasetCatalog
         val plans = qxPlanStore
@@ -1151,7 +1159,35 @@ class AutonomousController(
 
     private fun begin(made: MissionRunner.Created, ask: MissionModel): String? = when (made) {
         is MissionRunner.Created.Refused -> made.reason
-        is MissionRunner.Created.Saved -> { mission = made.mission; continueMission(made.mission.id, ask); null }
+        is MissionRunner.Created.Saved -> {
+            newestMission = made.mission
+            if (missionActive) queueMission(made.mission.id, MissionTurn.NORMAL, ask)
+            else { mission = made.mission; if (!continueMission(made.mission.id, ask)) queueMission(made.mission.id, MissionTurn.NORMAL, ask) }
+            null
+        }
+    }
+
+    /**
+     * Gives a mission a place in the queue, or takes it out with null. It starts when no other mission works. Only the owner
+     * calls this: a mission that Master AI wrote down gets no place by itself.
+     */
+    internal fun queueMission(id: String, turn: MissionTurn?, ask: MissionModel) {
+        val runner = missionRunner ?: return
+        ownerModel = ask
+        if (turn != null) power.holdQueue(false)
+        worker.execute {
+            if (missionNow == id) return@execute
+            val m = runCatching { runner.queue(id, turn) }.getOrElse { e -> publish { message = "The queue could not be saved: ${e.message ?: e.javaClass.simpleName}" }; null }
+            val all = missionStore.all()
+            publish { if (m != null && mission?.id == id) mission = m; missions = all.orEmpty(); revision++ }
+            if (m?.queued == true) goOn(ask)
+        }
+    }
+
+    /** The queue goes on after the owner had paused a mission. */
+    internal fun goOnWithQueue(ask: MissionModel) {
+        power.holdQueue(false)
+        resumeMissionLater(ask)
     }
 
     /** The datasets that a mission can use. */
@@ -1161,11 +1197,12 @@ class AutonomousController(
     internal fun missionSearches(id: String): List<SavedSearch> = missionRunner?.searched(id).orEmpty()
     internal fun missionSavedAtMs(id: String): Long? = missionStore.savedAtMs(id)
 
-    internal fun continueMission(id: String, ask: MissionModel, acceptShorter: Boolean = false, datasetId: String = "", byOwner: Boolean = true) {
-        val runner = missionRunner ?: return
-        if (backups?.working != null) return publish { message = "A backup is being saved or restored. The research can go on when it is done." }
+    internal fun continueMission(id: String, ask: MissionModel, acceptShorter: Boolean = false, datasetId: String = "", byOwner: Boolean = true): Boolean {
+        val runner = missionRunner ?: return false
+        if (backups?.working != null) { publish { message = "A backup is being saved or restored. The research can go on when it is done." }; return false }
         val token = com.fot.core.p23.v4.OptimizationCancellation()
-        if (!missionToken.compareAndSet(null, token)) return
+        if (!missionToken.compareAndSet(null, token)) return false
+        if (byOwner) { ownerModel = ask; power.holdQueue(false) }
         missionWaits.set(null)
         missionNow = id
         missionModel = ask
@@ -1174,7 +1211,7 @@ class AutonomousController(
             val end = runCatching {
                 if (acceptShorter || datasetId.isNotEmpty()) runner.answer(id, acceptShorter, datasetId)
                 val saved = missionStore.load(id)
-                saved?.let { if (power.rules.inBackground) runCatching { power.finishLater(it.budget.aiProposals > 0) } }
+                saved?.let { if (power.rules.inBackground) runCatching { power.finishLater(it.budget.aiProposals > 0) }.noted("Asking Android to finish the mission later") }
                 research.run(id, byOwner = byOwner, active = { !token.isCancelled }) { power.guard(token, { charger(saved) }) { runner.run(id, token) { now -> publish { mission = now } } } }
             }
             val waits = end.getOrNull()?.state == MissionState.WAITS
@@ -1194,10 +1231,12 @@ class AutonomousController(
             refreshChartDatasets()
             // The owner asked for it in the instruction. A replay or a task of Master AI that uses the chart goes first; then the buttons of the mission show it.
             val done = end.getOrNull()?.takeIf { it.state == MissionState.COMPLETE && it.goal.onChart && it.evidence.isNotEmpty() && it.viewBefore.isEmpty() }
-            if (done != null) runCatching { if (onMain { terminal.state.replayAsOfMs == null && chat.tasks.working == null }) putEvidence(done.id, null) }
+            if (done != null) runCatching { if (onMain { terminal.state.replayAsOfMs == null && chat.tasks.working == null }) putEvidence(done.id, null) }.noted("Evidence of the mission on the chart")
             // Another mission may still wait for its turn.
-            if (waits) goOnWhenThePhoneIsReady(id) else if (end.getOrNull()?.state?.finished == true) resumeMission(ask)
+            val state = end.getOrNull()?.state
+            if (waits) goOnWhenThePhoneIsReady(id) else if (state != null && !(state == MissionState.PAUSED && power.rules.queueHeld)) goOn(ownerModel ?: ask)
         }
+        return true
     }
 
     /** Shows findings of a mission on the chart: the one at [only], or all. The view of the owner is kept and [hideEvidence] brings it back. Reads files on another thread. */
@@ -1232,7 +1271,7 @@ class AutonomousController(
         if (mission?.id == m.id) mission = m
         missions = missions.map { if (it.id == m.id) m else it }
         revision++
-        worker.execute { if (missionNow != m.id) runCatching { missionStore.save(m) } }
+        worker.execute { if (missionNow != m.id) runCatching { missionStore.save(m) }.noted("Saving the mission") }
     }
 
     /** True while a mission that FOT chose itself works or waits. */
@@ -1250,14 +1289,17 @@ class AutonomousController(
     }
 
     /**
-     * Goes on with a mission that the owner did not stop: the phone needed a rest or the app was ended.
-     * Reads files. False when there is no such mission.
+     * Goes on with a mission that the owner did not stop: the phone needed a rest or the app was ended. After those comes the
+     * queue of the owner. Reads files. False when there is no such mission.
      */
-    fun resumeMission(ask: MissionModel): Boolean {
+    fun resumeMission(ask: MissionModel): Boolean { ownerModel = ask; return goOn(ask) }
+
+    private fun goOn(ask: MissionModel): Boolean {
         if (missionActive) return true
         if (missionRunner == null) return false
-        val id = missionStore.all()?.firstOrNull { it.goesOn && charger(it) == null }?.id ?: return false
-        continueMission(id, ask, byOwner = false)
+        val all = missionStore.all() ?: return false
+        val m = all.firstOrNull { it.goesOn && charger(it) == null } ?: (if (power.rules.queueHeld) null else MissionDirector.next(all)) ?: return false
+        continueMission(m.id, ask, byOwner = false)
         return true
     }
 
@@ -1267,12 +1309,18 @@ class AutonomousController(
 
     fun resumeMissionLater(ask: MissionModel) = worker.execute { resumeMission(ask) }
 
-    /** The mission stops at the next safe point and goes on only when the owner says so. */
+    /** The mission stops at the next safe point and goes on only when the owner says so. Until then the queue rests as well. */
     fun pauseMission() {
+        power.holdQueue(true)
+        stopMission()
+    }
+
+    /** The researcher stops its own mission. The queue of the owner is not a part of that. */
+    internal fun stopMission() {
         missionToken.get()?.let { return it.cancel() }
         val id = missionWaits.getAndSet(null) ?: mission?.takeIf { it.goesOn }?.id ?: return
         worker.execute {
-            val m = runCatching { missionRunner?.pause(id) }.getOrNull()
+            val m = runCatching { missionRunner?.pause(id) }.noted("Pausing the mission").getOrNull()
             val all = missionStore.all()
             publish { if (m != null && mission?.id == id) mission = m; missions = all.orEmpty(); revision++ }
         }
@@ -1280,12 +1328,13 @@ class AutonomousController(
 
     fun cancelMission(id: String) {
         val runner = missionRunner ?: return
-        if (missionRunning) return
+        if (missionNow == id) return
         missionWaits.compareAndSet(id, null)
         worker.execute {
-            val m = runCatching { runner.cancel(id) }.getOrNull()
+            if (missionNow == id) return@execute
+            val m = runCatching { runner.cancel(id) }.noted("Ending the mission").getOrNull()
             val all = missionStore.all()
-            publish { if (m != null) mission = m; missions = all.orEmpty(); revision++ }
+            publish { if (m != null && (mission?.id == id || !missionRunning)) mission = m; missions = all.orEmpty(); revision++ }
         }
     }
 
@@ -1351,7 +1400,7 @@ class AutonomousController(
         if (result is com.fot.core.p23.qx.QxFactorComparison.Result.Done) runCatching {
             comparison.remember(result, com.fot.core.p23.agent.knowledge.KnowledgeLedger(p23Facade.memoryStore), p23Facade.memoryStore)
             memoryChanged()
-        }
+        }.noted("Keeping the comparison of factors")
         return result
     }
 
@@ -1363,7 +1412,7 @@ class AutonomousController(
             research.remember(result, com.fot.core.p23.agent.knowledge.KnowledgeLedger(p23Facade.memoryStore), p23Facade.memoryStore)
             levelModels?.learn(result)
             memoryChanged()
-        }
+        }.noted("Keeping the study of levels")
         return result
     }
 
@@ -2103,7 +2152,7 @@ class AutonomousController(
             .getOrElse { "Paper trading could not use the new candles: ${it.message ?: it.javaClass.simpleName}" }
         val processed = engine.nextBarIndex != before
         val store = activePaperStore
-        val shorter = if (store == null) engine else runCatching { withoutOldBars(engine, state.id, store) }.getOrDefault(engine)
+        val shorter = if (store == null) engine else runCatching { withoutOldBars(engine, state.id, store) }.noted("Shortening the paper history").getOrDefault(engine)
         if (shorter !== engine) {
             paperSession = shorter
             publish { if (paperEngine === engine) paperEngine = shorter }

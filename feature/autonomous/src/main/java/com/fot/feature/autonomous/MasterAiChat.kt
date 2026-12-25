@@ -9,6 +9,7 @@ import com.fot.core.charts.activity.ActivityKind
 import com.fot.core.charts.activity.ActivityStep
 import com.fot.core.charts.activity.ChartActivity
 import com.fot.core.charts.activity.StepState
+import com.fot.core.common.noted
 import com.fot.core.marketdata.MarketDataService
 import com.fot.core.p23.agent.exam.ExamStore
 import com.fot.core.p23.agent.knowledge.KnowledgeQuery
@@ -143,6 +144,12 @@ class MasterAiChat internal constructor(private val controller: AutonomousContro
     /** An AI answer that waits for the consent of the owner. */
     class Offer(val questionId: Long, val evidenceLines: Int, val price: AiPrice.Offer)
 
+    /** What the owner said on another screen, or why it was not understood. */
+    class Heard(val text: String, val understood: Boolean)
+
+    /** Set until the panel of the conversation has taken it over. */
+    internal var heard: Heard? by mutableStateOf(null)
+
     var messages: List<ChatMessage> by mutableStateOf(store.messages())
         private set
     var settings: MasterAiSettings by mutableStateOf(store.settings())
@@ -263,7 +270,7 @@ class MasterAiChat internal constructor(private val controller: AutonomousContro
                 val vault = controller.p23Facade.knowledge
                 words.chart(QxSnapshotStudy.inspect(request), intent.topic, vault.search(query), if (intent.topic == ChartTopic.LEVELS) controller.levelForecast(series) else null,
                     if (intent.topic == ChartTopic.POSITIONS) controller.positions.read(series) else null, if (intent.topic == ChartTopic.FLOW) controller.trades.read() else null, market) { vault.shareable(it).orEmpty() }
-            }.getOrElse { words.chartFailed() }
+            }.noted("Reading the chart for Master AI").getOrElse { words.chartFailed() }
         }
     }
 
@@ -329,15 +336,18 @@ class MasterAiChat internal constructor(private val controller: AutonomousContro
 
     private fun startResearch(asked: ChatMessage, instruction: String) {
         val words = ChatAnswers(ChatLanguage.of(asked.text))
-        val running = controller.mission?.takeIf { controller.missionRunning }
-        if (running != null) return reply(asked, words.missionBusy(running))
         val s = settings
         // Without the standing consent of the owner no request is paid.
         val proposals = if (s.mayAnswerAtOnce) s.proposals else 0
         val budget = MissionBudget(s.rules, s.minutes, proposals, if (proposals > 0) s.limitUsd else "")
+        val waits = controller.missionActive
         val refused = controller.createMission(instruction, budget, if (proposals > 0) s.model else "", "", model())
-        val started = controller.mission
-        reply(asked, if (refused != null || started == null) words.researchRefused(refused.orEmpty()) else words.researchStarted(started.goal, budget, started.id))
+        val made = controller.newestMission
+        reply(asked, when {
+            refused != null || made == null -> words.researchRefused(refused.orEmpty())
+            waits -> words.researchQueued(made.goal, budget, made.id)
+            else -> words.researchStarted(made.goal, budget, made.id)
+        })
     }
 
     // ------------------------------------------------------------------ the AI model of the owner

@@ -10,6 +10,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -42,7 +43,7 @@ import kotlin.math.sqrt
 @Composable
 internal fun FormulaPanel(formulas: FormulaResearch, datasetId: String?, onTest: (QxFactorTest) -> Unit, onChart: (String) -> Unit) {
     val colors = FotTheme.tokens.colors
-    var written by remember { mutableStateOf("") }
+    var written by rememberSaveable { mutableStateOf("") }
     val busy = formulas.working != null
     QuantActionRow {
         FotButton(if (busy) "Stop the search" else "Search for formulas that time this market", onClick = { if (busy) formulas.stop() else datasetId?.let(formulas::search) },

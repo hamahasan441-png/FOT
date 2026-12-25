@@ -258,7 +258,39 @@ Found on the way: the comparison of missions gave at most 2 records, so a third 
 Not run for this slice: the checks of artifacts, the release build, the benchmarks, the Python and Go tests of the services. No phone was used and
 no request went to a real AI provider.
 
+### Slice: all work in one list, and the microphone on every screen
+
+- **Work** shows in one order what waits for the owner, what runs, what is planned and what ended: missions, tasks of Master AI, studies and
+  downloads. Each line says what it needs next. Planned missions run one after the other. A hot phone, a low battery or little free storage
+  holds the queue, and the list says so.
+- The microphone is on the chart, in Research and in the Lab. The words are shown before they are sent, can be cancelled, and typing always works.
+
+| Command | Exit code | Result |
+|---|---|---|
+| Unit tests of all modules with `lintDebug --continue`, together with the next slice, in the background | 1 | 2,293 tests, **1 failed**, 10 skipped. 14 minutes |
+| `AiProposalsUiTest`, `MissionQueueTest`, `MissionUiTest`, `MissionPowerTest`, `VoiceUiTest`, `VoiceWideTest` after the repair | 0 | 0 failed |
+| `lintDebug --continue` of all modules after the repair | 0 | |
+
+The failure: the proposal of a mission stood twice on the screen, in its own panel and in the new list. The list leaves out the mission that the
+panel shows. Only `WorkSection.kt` changed after the full run. The full run is repeated with the next slice.
+
+### Slice: way back to an older model, handled errors, later bars, restart
+
+- The registry of level models shows the calibration of every version and can go back to an older one.
+- Errors that the app survives are kept (the newest ones, without prices, keys or texts of the owner) and are shown in Diagnostics.
+- `LaterBarsTest` calculates all engines, formulas and indicators again with later bars added. Nothing that was known before changes.
+- `check_secrets.py` looks for keys in every file, `check_dependencies.py` asks the open database of known problems about every library. Both run
+  in CI.
+- Forms, the mission and the chart survive a turned phone and a killed process. A full phone and a refused permission are said in words.
+
+The checks are those of the table above. All scans in `tools/`, the checks of artifacts, orders, keys and the matrix ended with exit code 0, and
+so did the 21 tests of these checks.
+
+**Not proved:** `check_dependencies.py` was never run against the real database, because `api.osv.dev` is refused by the network of this session.
+Its tests use made answers. Not run: the release build, the benchmarks, the Python and Go tests of the services. No phone was used, so the
+microphone was tested only with a made recognizer.
+
 ### Next step
 
-The view of all work in one order (Mission Director) and voice on every screen. After that: calibration and the way back in the registry of models,
-checks of the libraries and of keys in CI, and tests for a restart, a turned phone, refused permissions and a full phone.
+Old saved files of the version before OMEGA are opened with the new code (`OldFilesTest`). Then other markets beside the chart with SMT divergence,
+and the owner's list of news for the news filter. After that the network question (library check, Myfxbook) and the release phase.

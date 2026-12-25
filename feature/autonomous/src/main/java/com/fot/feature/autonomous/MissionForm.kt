@@ -11,6 +11,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -108,6 +111,17 @@ internal class MissionDraft(sources: List<MissionSource>) {
 
     companion object {
         private const val DATE = "Write a day like 2025-01-31."
+
+        /** Keeps the choices when Android ends the app in the background. A dataset that is gone by then is not chosen again. */
+        fun saver(sources: List<MissionSource>): Saver<MissionDraft, Any> = listSaver(
+            save = { listOf(it.source?.id.orEmpty(), it.firstDay, it.lastDay, it.idea) },
+            restore = { (id, first, last, idea) ->
+                MissionDraft(sources).apply {
+                    this.idea = idea
+                    sources.firstOrNull { it.id == id }?.let { choose(it); firstDay = first; lastDay = last }
+                }
+            },
+        )
         private fun sorted(all: List<MissionSource>) = all.sortedWith(compareBy({ it.market }, { it.minutes }, { it.name }))
         private fun read(text: String): LocalDate? = try { LocalDate.parse(text.trim()) } catch (_: DateTimeParseException) { null }
     }
@@ -122,16 +136,17 @@ internal fun NewMission(controller: AutonomousController, ask: MissionModel, onS
     val colors = FotTheme.tokens.colors
     val context = LocalContext.current.applicationContext
     val sources = remember(controller.revision) { controller.missionSources() }
-    val draft = remember { MissionDraft(sources) }
+    val draft = rememberSaveable(saver = MissionDraft.saver(sources)) { MissionDraft(sources) }
     LaunchedEffect(sources) { draft.offer(sources) }
-    var rules by remember { mutableIntStateOf(6) }
+    var rules by rememberSaveable { mutableIntStateOf(6) }
     // The profile of the owner is only where the form starts.
-    var minutes by remember { mutableIntStateOf(controller.power.rules.profile.minutes) }
-    var trials by remember { mutableIntStateOf(controller.power.rules.profile.tries) }
-    var storage by remember { mutableIntStateOf(MissionBudget().maxStorageMb) }
-    var proposals by remember { mutableIntStateOf(0) }
-    var model by remember { mutableStateOf(controller.chat.settings.model) }
-    var usd by remember { mutableStateOf("") }
+    var minutes by rememberSaveable { mutableIntStateOf(controller.power.rules.profile.minutes) }
+    var trials by rememberSaveable { mutableIntStateOf(controller.power.rules.profile.tries) }
+    var storage by rememberSaveable { mutableIntStateOf(MissionBudget().maxStorageMb) }
+    var proposals by rememberSaveable { mutableIntStateOf(0) }
+    var model by rememberSaveable { mutableStateOf(controller.chat.settings.model) }
+    var usd by rememberSaveable { mutableStateOf("") }
+    // Not saved: after a restart the owner agrees to the cost again.
     var consent by remember { mutableStateOf(false) }
     var problem by remember { mutableStateOf<String?>(null) }
 
@@ -151,7 +166,7 @@ internal fun NewMission(controller: AutonomousController, ask: MissionModel, onS
         FotNotice("FOT sends up to $proposals prompts to ${receivers(model)}, with the key from Settings. A prompt holds your instruction, results of the studies and matching knowledge. It holds no prices.", tone = colors.warning)
         QuantActionRow { FotFilterChip("I agree to these requests and their cost", consent, { consent = !consent }, testTag = "mission_consent") }
     }
-    FotButton(if (draft.source == null) "Start the mission" else "Start Backtest", onClick = {
+    FotButton(if (controller.missionBusy) "Start after the running one" else if (draft.source == null) "Start the mission" else "Start Backtest", onClick = {
         // The ledger counts every reservation of this phone, so the limit of a mission starts at the present total.
         val spent = if (proposals > 0) qxBudgetLedger(context).total() else BigDecimal.ZERO
         val limit = usd.trim().toBigDecimalOrNull()
@@ -167,7 +182,7 @@ internal fun NewMission(controller: AutonomousController, ask: MissionModel, onS
             }
         }
         if (problem == null) onStarted()
-    }, enabled = draft.ready && !controller.missionRunning, testTag = "mission_start")
+    }, enabled = draft.ready, testTag = "mission_start")
     problem?.let { FotNotice(it, tone = colors.warning, testTag = "mission_problem") }
 }
 
