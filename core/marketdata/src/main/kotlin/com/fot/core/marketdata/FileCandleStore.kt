@@ -246,6 +246,15 @@ class FileCandleStore(private val directory: File) : TimeSeriesRepository {
         series.values.take(index + 1)
     }
 
+    /** Exchanges all bars of a series. A crash leaves either the old file or the new one. */
+    fun replace(key: SeriesKey, candles: List<Candle>) {
+        if (candles.isEmpty()) return clear(key)
+        synchronized(lock) {
+            data[key] = candles.associateByTo(TreeMap()) { it.openTimeEpochMs }
+            persist(key)
+        }
+    }
+
     override fun clear(key: SeriesKey) {
         synchronized(lock) {
             data.remove(key)

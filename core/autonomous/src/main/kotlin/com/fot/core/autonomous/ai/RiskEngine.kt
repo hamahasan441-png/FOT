@@ -1,6 +1,8 @@
 package com.fot.core.autonomous.ai
 
 import com.fot.core.model.Direction
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 import java.util.Locale
 import kotlin.math.abs
@@ -34,6 +36,10 @@ data class RiskInput(
     val slippageCostEstimate: Double = 0.0,
     val feedStatus: String = "SYNTHETIC",
     val dataFresh: Boolean = true,
+    /** Why the owner allows no entry now. Left out of saved text while there is no reason, so older hashes stay the same. */
+    @OptIn(ExperimentalSerializationApi::class)
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val entriesStopped: String? = null,
 )
 
 @Serializable
@@ -111,6 +117,7 @@ object RiskEngine {
 
         // --- Unknown / incomplete critical data ---
         if (input.symbol.isBlank()) check("SYMBOL", RiskState.UNKNOWN, "Symbol is missing.")
+        input.entriesStopped?.let { check("ENTRIES_STOPPED", RiskState.BLOCKED, it) }
         if (input.direction == Direction.NEUTRAL) check("DIRECTION", RiskState.UNKNOWN, "Direction is NEUTRAL/unknown.")
         val entry = input.entry
         val stop = input.stopLoss

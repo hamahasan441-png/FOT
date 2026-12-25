@@ -16,10 +16,12 @@ class PaperBarStore(directory: File?) {
 
     fun bars(key: SeriesKey): List<Candle> = store.query(key)
 
-    /** Starts a new session: the bars of the old one are forgotten. False when they could not be written. */
+    /** Keeps only [bars]. False when they could not be written. */
     fun replace(key: SeriesKey, bars: List<Candle>): Boolean {
-        store.clear(key)
-        return add(key, bars)
+        val file = store as? FileCandleStore ?: run { store.clear(key); return add(key, bars) }
+        val failuresBefore = failures()
+        file.replace(key, bars)
+        return failures() == failuresBefore
     }
 
     fun add(key: SeriesKey, bars: List<Candle>): Boolean {
@@ -31,7 +33,10 @@ class PaperBarStore(directory: File?) {
     private fun failures(): Int = (store as? FileCandleStore)?.writeFailures ?: 0
 
     companion object {
-        /** A session ends here, so that its files stay small enough to write after every bar. */
+        /** Above this a session gives its oldest bars away ([PaperSessionRoll]), so that its files stay small enough to write after every bar. */
         const val MAX_BARS = 5_000
+
+        /** Most bars that a session takes in at once or keeps while it is paused. */
+        const val MAX_WAITING = 20_000
     }
 }

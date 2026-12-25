@@ -295,6 +295,14 @@ class StrategyEvolution(
 
         /** All rules for one market and bar length are versions of one strategy, so one of them can be the approved one. */
         fun strategyId(symbol: String, timeframe: Timeframe) = "rule.${ResearchGoal.plain(symbol).lowercase()}.${timeframe.label.lowercase()}"
+
+        /** The market and bar length of a rule version, read back from [strategyId], or null for any other strategy. */
+        fun market(version: StrategyVersionRecord): Pair<String, Timeframe>? {
+            val (rule, symbol, label) = version.strategyId.split('.').takeIf { it.size == 3 } ?: return null
+            val timeframe = Timeframe.entries.find { it.label.lowercase() == label }
+            return if (rule == "rule" && timeframe != null) symbol.uppercase() to timeframe else null
+        }
+
         private fun signed(x: Double) = String.format(Locale.ROOT, "%+.1f %%", x)
     }
 }
