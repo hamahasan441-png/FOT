@@ -59,8 +59,9 @@ The order of the work. `docs/OMEGA_TRACEABILITY.md` says for each requirement wh
 - [ ] All stress tests, export, same result on a rerun
 
 ## H. Paper, demo, risk
-- [ ] Full gate, kill switch, order IDs, reconciliation
-- [ ] Locked demo adapter; no code for orders with real money
+- [x] Full gate, kill switch, order IDs, reconciliation
+- [x] Locked demo adapter; no code for orders with real money
+- [ ] Trial of the demo adapter on a demo account (BLOCKED: needs the owner's account)
 
 ## I. Release
 - [ ] Profiles, process death, low storage, lost network, refused permissions

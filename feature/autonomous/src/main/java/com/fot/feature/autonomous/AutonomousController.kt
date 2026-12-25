@@ -262,6 +262,9 @@ class AutonomousController(
     /** Messages of the phone while the app is closed. Off until the owner switches them on. */
     val alerts: OwnerAlerts = OwnerAlerts(if (persist) File(dir, "alerts.json") else null, this)
 
+    /** The paper orders of the owner, with their limits and the stop button. */
+    val orders: OrdersController = OrdersController(if (persist) File(dir, "orders") else null, this).also { o -> live.held = o::holds }
+
     /** Positions of large traders. Off until the owner switches it on. */
     val positions: PositionsController = PositionsController(if (persist) File(dir, com.fot.core.p23.marketdata.positions.CftcPositions.FILE_NAME) else null, liveTransport, ::publish)
 

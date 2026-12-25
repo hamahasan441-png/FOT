@@ -195,6 +195,18 @@ class BinanceSpotProvider(
         }
     }
 
+    /** The exchange answers with the book of this moment, so the age is what the way here can have taken. */
+    override fun offer(instrument: Instrument): ProviderResult<LiveOffer> {
+        val asked = System.nanoTime()
+        return when (val got = book(instrument, OFFER_LEVELS)) {
+            is ProviderResult.Failure -> got
+            is ProviderResult.Success -> got.value.let { b ->
+                if (!b.hasBothSides) ProviderResult.Failure("NO_OFFER", "The book of ${instrument.symbol} is empty.")
+                else ProviderResult.Success(LiveOffer(b.bids.first().price.toDouble(), b.asks.first().price.toDouble(), (System.nanoTime() - asked) / 1_000_000))
+            }
+        }
+    }
+
     internal fun bookSource() = provenance(SourceKind.EXCHANGE_BOOK_STREAM, QuantVolume.UNKNOWN)
 
     /** A trade of the stream in the form that [trades] gives. */
@@ -295,6 +307,7 @@ class BinanceSpotProvider(
         const val NOT_OFFERED = "NOT_OFFERED"
         const val MAX_LIMIT = LiveSources.MAX_LIMIT
         const val BOOK_LEVELS = 100
+        private const val OFFER_LEVELS = 5
         internal const val VENUE = "Binance spot"
         const val SYMBOL_HELP = "Use the exchange symbol in capital letters without separators, for example BTCUSDT."
 

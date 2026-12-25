@@ -178,7 +178,8 @@ object OrderGate {
         val valueOfOne = entry * c.multiplier * money
         if (listOf(lossOfOne, valueOfOne, equity).any { !it.isFinite() || it <= 0 }) return null
         val most = minOf(equity * limits.riskPct / 100 / lossOfOne, (equity * limits.leverage - open) / valueOfOne, (equity * limits.oneMarket - here) / valueOfOne, c.maxLots ?: Double.MAX_VALUE)
-        val step = c.lotStep ?: return most.coerceAtLeast(0.0)
+        // Without steps the size is cut to four digits, which is never more than allowed.
+        val step = c.lotStep ?: return if (most <= 0) 0.0 else java.math.BigDecimal(most).round(java.math.MathContext(4, java.math.RoundingMode.DOWN)).toDouble()
         // Counted in whole steps and written with the digits of the step, so 0.1 + 0.2 stays 0.3.
         val lots = java.math.BigDecimal(step.toString()).multiply(java.math.BigDecimal(kotlin.math.floor(most / step + 1e-9).coerceAtLeast(0.0))).toDouble()
         return if (lots < (c.minLots ?: step) * (1 - 1e-9)) 0.0 else lots

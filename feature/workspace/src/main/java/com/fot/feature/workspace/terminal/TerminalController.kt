@@ -476,6 +476,9 @@ class TerminalController(
         return ReadingRequest(series, maxOf(marketNowMs(), end), now?.forming, if (spread == null) context else context.with(spread), live = true)
     }
 
+    /** True while the chart shows a live market as it is now, and not a past time. */
+    internal fun readingIsLive() = state.replayAsOfMs == null && isLive(state.activePane())
+
     private fun readable(pane: ChartPaneState) = pane.chartType != ChartType.RENKO && playerOn(pane) == null && researchRunOn(pane) == null
 
     /** The reading of the bars that [pane] shows now, or null. A reading that knows a later bar is never shown in a replay. */

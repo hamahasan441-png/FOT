@@ -149,6 +149,8 @@ fun FotGlobalStatusBar(
     onRisk: () -> Unit,
     modifier: Modifier = Modifier,
     compact: Boolean = false,
+    /** Where orders of the owner go. It is always visible, on every size of the screen. */
+    modeText: String? = null,
 ) {
     val t = FotTheme.tokens
     Row(
@@ -164,6 +166,7 @@ fun FotGlobalStatusBar(
             modifier = Modifier.clickable(role = Role.Button, onClickLabel = "Open Risk Management") { onRisk() }.testTag("fot_global_status_risk"))
         FotText(dataText, color = dataTone.color(), style = t.type.numericDense, maxLines = 1,
             modifier = Modifier.weight(1f).testTag("fot_global_status_data"))
+        modeText?.let { FotText(it, color = t.colors.accent, style = t.type.numericDense, maxLines = 1, modifier = Modifier.testTag("fot_global_status_mode")) }
         if (!compact) {
             FotText(paperText, color = t.colors.textSecondary, style = t.type.numericDense, maxLines = 1, modifier = Modifier.testTag("fot_global_status_paper"))
             FotText(jobsText, color = t.colors.textSecondary, style = t.type.numericDense, maxLines = 1, modifier = Modifier.testTag("fot_global_status_jobs"))

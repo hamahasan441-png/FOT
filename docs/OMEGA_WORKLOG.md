@@ -144,6 +144,39 @@ and the exchange. It asks for the time at each look now. The filter engine calle
 
 Not run for this slice: the release build, the benchmarks, the Python and Go tests of the services. A notification was not seen on a phone.
 
+### Slice: the check before every order, the stop button, paper orders and the locked demo adapter
+
+What a person sees:
+
+- The page Paper trading begins with "Your paper orders": the account, what it lost today, this week and from its highest value, a stop
+  button, a form, waiting orders, open positions, finished trades and a record. `docs/OMEGA_ORDERS.md` holds the rules.
+- "Largest allowed size" counts the size from the limits. "Check" shows every check. Only an order that passed can be sent, for 30 seconds.
+- Settings, Paper trading and risk: the limits, a new paper account, and where orders can go. Demo is locked, real money is not there.
+- A reading of the live market with an idea has a button that takes its levels into the form. The size stays empty.
+- The line at the bottom of every screen says PAPER, how much is open, and whether orders are stopped.
+
+Found on the way by the new tests, all repaired:
+
+| What was wrong | What it would have done |
+|---|---|
+| The clock of the phone was used while the exchange had not been asked | With a wrong clock a stop that was reached while FOT was closed would not have been seen |
+| Without a network the page showed no open position | The owner would have thought that nothing was open |
+| The bars up to now counted as looked at, also when the exchange had not finished the last one | One minute could have been skipped |
+
+The names of the order interface were read from the SDK of the bank (version 2.13.99, SHA-256 as in `sdk.lock`): the amounts are told in
+units and taken in millions, and the SDK itself says whether an account is a demo. No login was made and no order was sent.
+
+| Command | Exit code | Result |
+|---|---|---|
+| All module tests with `lintDebug --continue` in one foreground run | 124 | Stopped after 10 minutes by the time limit. No result; run again in the background |
+| The same again, to its end | 0 | 2,204 tests, 0 failed, 10 skipped. Lint passed |
+| `OwnerOrdersTest`, `PaperDeskUiTest`, `P22UiTest` after the last change of `OrdersController` | 0 | 0 failed |
+| `JForexDemoBrokerTest` with the API file of the bank in `FOT_JFOREX_SDK` | 0 | 8 tests, 0 failed, 0 skipped. Without the file one of them is skipped |
+| Scans in `tools/`, `check_orders.py`, `check_traceability.py`, 12 tests of `tools/omega` | 0 | |
+
+Not run for this slice: the release build, the benchmarks, the Python and Go tests of the services. No phone was used.
+
 ### Next step
 
-Phase H: the check before every order, the desk for orders with the stop button and the comparison with the broker, and the paper broker.
+The rest of phase G: margin, currency, sessions and the contract multiplier in the simulator, the stress tests, fills at quotes as a second
+check, and the fourth loop, which chooses the method. Then phase F, the providers of the Master AI.

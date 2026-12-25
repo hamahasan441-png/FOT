@@ -22,6 +22,7 @@ import com.fot.core.p23.marketdata.live.BinanceSpotProvider
 import com.fot.core.p23.marketdata.live.LiveFeedSettings
 import com.fot.core.p23.marketdata.live.LiveMarketFeed
 import com.fot.core.p23.omega.engine.ScenarioEngine
+import com.fot.core.p23.omega.engine.Verdict
 import com.fot.feature.workspace.terminal.ChartRenderProbe
 import com.fot.feature.workspace.terminal.ChartTerminalScreen
 import com.fot.feature.workspace.terminal.ResearchChart
@@ -136,6 +137,33 @@ class ReadingUiTest {
         t.readings.close()
         rule.waitForIdle()
         assertEquals(0, count("reading_sheet"))
+    }
+
+    @Test
+    fun theLevelsOfALiveIdeaGoToTheOrderFormAndThoseOfThePastDoNot() {
+        val asked = ArrayList<List<Any?>>()
+        live()
+        show()
+        waitUntil { t.readingOf() != null }
+        // The made market turns every few hours, so one of the next bars has an idea.
+        for (k in 1..80) {
+            if (t.readingOf()!!.world.verdict in setOf(Verdict.BUY, Verdict.SELL)) break
+            now += hour
+            rule.runOnIdle { receive() }
+            val end = t.candlesFor(0).last().openTimeEpochMs + hour
+            waitUntil { t.readingOf()?.world?.closedMs == end }
+        }
+        val w = t.readingOf()!!.world
+        assertTrue("${w.verdict}", w.verdict in setOf(Verdict.BUY, Verdict.SELL))
+        click("reading_pill")
+        assertEquals("nobody takes orders here", 0, count("reading_order"))
+        t.readings.close()
+        t.readings.toOrder = { symbol, up, stop, target -> asked += listOf(symbol, up, stop, target) }
+        rule.waitForIdle()
+        click("reading_pill")
+        click("reading_order")
+        assertEquals(listOf(listOf("BTCUSDT", w.verdict == Verdict.BUY, w.idea!!.stop, w.idea!!.target)), asked)
+        assertEquals("the page closes for the form", 0, count("reading_sheet"))
     }
 
     @Test

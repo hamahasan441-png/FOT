@@ -157,13 +157,13 @@ Class names in the columns are unique file names without `.kt`.
 
 | ID | Requirement | State | Code | Tests | Evidence or gap |
 |---|---|---|---|---|---|
-| 10.1 | Paper by default, visible mode | IMPLEMENTED | UnifiedTerminalScreen | - |  |
-| 10.2 | Gate: position, daily loss, drawdown, exposure | IMPLEMENTED | RiskEngine | HardeningRiskTest |  |
-| 10.3 | Gate: leverage, spread, quote age, order rate, instrument | NOT STARTED | - | - |  |
-| 10.4 | Kill switch, cancel is not close | PARTIAL | PaperDesk | PaperDeskTest |  |
-| 10.5 | Order IDs without duplicates, reconcile, no blind retry | PARTIAL | Orders | EventEngineTest | Only inside the simulator |
-| 10.6 | Demo orders, separate consent | NOT STARTED | - | - |  |
-| 10.7 | Orders with real money | BLOCKED | - | - | Owner decision V5-DEC-11, no verified account |
+| 10.1 | Paper by default, visible mode | VERIFIED | OrdersController, OrdersSection, Shell | OwnerOrdersTest, N02AppShellTest | The mode stands on every screen |
+| 10.2 | Gate: position, daily loss, drawdown, exposure | VERIFIED | OrderGate, RiskEngine | OrderGateTest, HardeningRiskTest |  |
+| 10.3 | Gate: leverage, spread, quote age, order rate, instrument | VERIFIED | OrderGate, OrderMarkets | OrderGateTest, OwnerOrdersTest | What is not known stops the order |
+| 10.4 | Kill switch, cancel is not close | VERIFIED | OrderDesk, PaperBroker | OrderDeskTest, OwnerOrdersTest | On paper and against a made broker |
+| 10.5 | Order IDs without duplicates, reconcile, no blind retry | VERIFIED | OrderDesk | OrderDeskTest | Against a made broker; no real broker was asked |
+| 10.6 | Demo orders, separate consent | BLOCKED | JForexDemoBroker | JForexDemoBrokerTest | Written and locked. Needs a demo account: docs/DEMO_ORDER_TRIAL.md |
+| 10.7 | Orders with real money | BLOCKED | - | - | Owner decisions V5-DEC-11 and V5-DEC-21, no verified account |
 | 10.8 | Keystore, TLS, redacted logs, scans | PARTIAL | QxCredentialVault | QxDevicePersistenceTest | No dependency scan |
 
 ## 11 Resources

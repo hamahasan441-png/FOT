@@ -51,6 +51,8 @@ class ChartReadings internal constructor(signals: File?, start: ReadingMode, clo
 
     /** What is known apart from the bars. Whoever holds the other sources sets it. Main thread. */
     var context: () -> ReadingContext = { ReadingContext() }
+    /** Takes the levels of an idea into the form for paper orders. The owner checks and sends there. Null when there is no such form. */
+    var toOrder: ((symbol: String, up: Boolean, stop: Double, target: Double?) -> Unit)? = null
     /** The single trades of the market on the chart, or null when nobody offers them. */
     var trades: TradesOnChart? = null
     /** Told once for each new confirmed signal, on the thread of the reader. */

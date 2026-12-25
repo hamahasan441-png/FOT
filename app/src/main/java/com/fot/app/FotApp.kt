@@ -342,6 +342,7 @@ fun FotApp(
 
                 // A tapped message of the phone leads to the chart with its signal.
                 AlertsEffect(autonomousController.alerts) { settingsOpen = false; aiTall = false; goTerminal() }
+                OrdersEffect(autonomousController.orders, terminalController) { openSection(QuantDestination.PAPER_TRADING) }
 
                 // A full chart needs the whole screen. The line above it still names the source of the prices.
                 val wholeChart = terminalController.immersive && currentRoute == TERMINAL_ROUTE && institutionalController.unifiedWorkspace.institutional == null
@@ -587,5 +588,6 @@ private fun ShellStatusBar(source: ShellStatusSource, compact: Boolean, onRisk: 
         jobsText = ShellStatusText.jobs(status),
         onRisk = onRisk,
         compact = compact,
+        modeText = source.mode,
     )
 }

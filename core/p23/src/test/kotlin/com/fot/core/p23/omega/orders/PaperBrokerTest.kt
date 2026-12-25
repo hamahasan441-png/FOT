@@ -153,7 +153,12 @@ class PaperBrokerTest {
         assertNull(b.account()!!.equity)
         assertTrue(b.close("p-a") is BrokerAnswer.Refused)
         assertEquals(1, b.state.positions.size)
-        at(101.0)
+        // After a longer time a price is not enough. What happened in between comes first.
+        at(101.0, after = 60_000)
+        assertTrue(b.behind(BTC))
+        assertFalse(b.look(BTC))
+        assertTrue((b.close("p-a") as BrokerAnswer.Refused).reason.contains("while it was closed"))
+        b.bars(BTC, emptyList(), 60_000, now - 30_000)
         b.close("p-a")
         assertEquals("Closed by the owner", b.state.closed.single().why)
     }

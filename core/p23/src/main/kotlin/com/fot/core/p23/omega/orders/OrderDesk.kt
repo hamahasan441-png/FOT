@@ -1,5 +1,6 @@
 package com.fot.core.p23.omega.orders
 
+import com.fot.core.autonomous.paper.SharedPaperRisk
 import com.fot.core.p23.desk.AccountPoint
 import com.fot.core.p23.marketdata.events.AccountSnapshot
 import com.fot.core.p23.marketdata.events.BrokerOrderState
@@ -48,6 +49,10 @@ class OrderDesk(folder: File?, val broker: OrderBroker, private val nowMs: () ->
     private val name = "orders-${broker.mode.name.lowercase()}"
     private val store = folder?.let { P23JsonStore(File(it, "$name.json"), OrderBookState.serializer()) }
     private val log = LineFile(folder?.let { File(it, "$name.jsonl") })
+
+    /** The last lines of the record, oldest first. */
+    @Volatile var recent: List<OrderLogLine> = history().takeLast(RECENT)
+        private set
 
     /** Why the saved orders could not be used or saved, or null. */
     @Volatile var warning: String? = null
@@ -108,7 +113,7 @@ class OrderDesk(folder: File?, val broker: OrderBroker, private val nowMs: () ->
     private fun gate(ask: OrderAsk): GateResult {
         val now = nowMs()
         return OrderGate.check(GateInput(
-            ask, broker.mode, state.limits, now, stopped, compared, account, account?.let { state.worth[it.accountId] }?.riskAt(now), quiet { broker.quote(ask.symbol) }, quiet { broker.contract(ask.symbol) },
+            ask, broker.mode, state.limits, now, stopped, compared, account, losses(), quiet { broker.quote(ask.symbol) }, quiet { broker.contract(ask.symbol) },
             { s -> quiet { broker.contract(s) } }, { a, b -> quiet { broker.rate(a, b) } }, quiet { broker.feePct(ask.symbol) }, positions, closed, orders(),
         ))
     }
@@ -293,8 +298,11 @@ class OrderDesk(folder: File?, val broker: OrderBroker, private val nowMs: () ->
         } else state = all
     }
 
-    /** The record of everything, oldest first. */
+    /** The record of everything, oldest first, read from the storage. */
     fun history(): List<OrderLogLine> = log.lines().mapNotNull { runCatching { JSON.decodeFromString(OrderLogLine.serializer(), it) }.getOrNull() }
+
+    /** What the account lost today, this week and from its highest value, or null while it is not known. */
+    fun losses(): SharedPaperRisk? = account?.let { state.worth[it.accountId] }?.riskAt(nowMs())
 
     // ---- Helpers
 
@@ -312,7 +320,9 @@ class OrderDesk(folder: File?, val broker: OrderBroker, private val nowMs: () ->
     }
 
     private fun write(what: String, id: String, text: String) {
-        if (!log.add(listOf(JSON.encodeToString(OrderLogLine.serializer(), OrderLogLine(nowMs(), what, id, text))))) warning = "The record of the orders could not be written."
+        val line = OrderLogLine(nowMs(), what, id, text)
+        if (!log.add(listOf(JSON.encodeToString(OrderLogLine.serializer(), line)))) warning = "The record of the orders could not be written."
+        recent = (recent + line).takeLast(RECENT)
     }
 
     /** Room for one more. An order that is not over is never dropped. */
@@ -329,6 +339,7 @@ class OrderDesk(folder: File?, val broker: OrderBroker, private val nowMs: () ->
         const val ON_ITS_WAY_MS = 60_000L
         private const val WORTH_STEP = 0.0005
         private const val KEEP = 500
+        private const val RECENT = 100
         private val JSON = Json { ignoreUnknownKeys = true }
 
         fun text(a: OrderAsk) = "${a.kind.label} ${a.side.label.lowercase()} ${a.lots} ${a.symbol}${a.price?.let { " at $it" }.orEmpty()}, stop ${a.stop}, target ${a.target}"

@@ -30,6 +30,9 @@ class ShellStatusSource(
 ) {
     val status: State<ShellStatus> = derivedStateOf { runCatching { compute() }.getOrDefault(ShellStatus.UNKNOWN) }
 
+    /** Where the orders of the owner go, and whether something is open. */
+    val mode: String get() = autonomous.orders.badge
+
     fun compute(): ShellStatus {
         autonomous.revision // dependency: paper session and risk change through controller actions
         val state = terminal.state

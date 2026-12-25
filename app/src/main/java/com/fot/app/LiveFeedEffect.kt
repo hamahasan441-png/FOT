@@ -1,13 +1,16 @@
 package com.fot.app
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.lifecycle.compose.LifecycleStartEffect
 import com.fot.feature.autonomous.DeskController
 import com.fot.feature.autonomous.LiveFeedController
+import com.fot.feature.autonomous.OrdersController
 import com.fot.feature.autonomous.OwnerAlerts
 import com.fot.feature.workspace.terminal.TerminalController
 
@@ -32,6 +35,20 @@ internal fun AlertsEffect(alerts: OwnerAlerts, showChart: () -> Unit) {
         onStopOrDispose { alerts.appVisible(false) }
     }
     LaunchedEffect(alerts, alerts.tapped) { if (alerts.tapped) { showChart(); alerts.opened() } }
+}
+
+/** Watches open paper orders while the app is open, and takes the levels of a reading into their form. */
+@Composable
+internal fun OrdersEffect(orders: OrdersController, terminal: TerminalController, showOrders: () -> Unit) {
+    LifecycleStartEffect(orders) {
+        orders.appVisible(true)
+        onStopOrDispose { orders.appVisible(false) }
+    }
+    val show by rememberUpdatedState(showOrders)
+    DisposableEffect(orders, terminal) {
+        terminal.readings.toOrder = { symbol, up, stop, target -> orders.propose(symbol, up, stop, target); show() }
+        onDispose { terminal.readings.toOrder = null }
+    }
 }
 
 /** Tells the paper desk that the app is open. Then it looks for new candles without a notification. */

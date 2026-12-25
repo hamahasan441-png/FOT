@@ -98,6 +98,12 @@ private fun Answer(controller: TerminalController, r: ChartReading, price: (Doub
         FotText("${w.symbol}, ${w.timeframe}, after the bar that ended ${time(w.closedMs)}. ${controller.feedBadge(controller.state.activePane())}", color = t.colors.textSecondary, style = t.type.caption)
         w.idea?.let { idea ->
             FotKeyValueRow("Entry", price(idea.entry)); FotKeyValueRow("Stop", price(idea.stop)); idea.target?.let { FotKeyValueRow("Target", price(it)) }
+            // Only the live market can be ordered, never a past one.
+            val order = controller.readings.toOrder
+            if (order != null && w.verdict in setOf(Verdict.BUY, Verdict.SELL) && !w.synthetic && controller.readingIsLive()) {
+                FotButton("Paper order with these levels", onClick = { controller.readings.close(); order(w.symbol, w.verdict == Verdict.BUY, idea.stop, idea.target) },
+                    variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "reading_order")
+            }
         }
         FotBulletList(w.reasons)
         FotKeyValueRow("Wrong when", w.invalidation, mono = false)

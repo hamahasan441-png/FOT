@@ -2,6 +2,7 @@ package com.fot.core.p23.omega.orders
 
 import com.fot.core.model.Candle
 import com.fot.core.p23.marketdata.DataProvenance
+import com.fot.core.p23.marketdata.MarketSessions
 import com.fot.core.p23.marketdata.events.AccountSnapshot
 import com.fot.core.p23.marketdata.events.BrokerOrderState
 import com.fot.core.p23.marketdata.events.ContractSpec
@@ -94,9 +95,15 @@ class PaperBroker(
         return AccountSnapshot(head(""), accountId, true, currency, BigDecimal(state.money), equity?.let(::BigDecimal))
     }
 
-    /** What closing [p] now would add to the money, or null without a recent price. */
+    /** A price that can be used now: a recent one, or the last one of a market that is closed. */
+    private fun priceOf(symbol: String): Quote? = quote(symbol)?.takeIf { nowMs() - it.head.eventMs <= OLD_MS || contract(symbol)?.sessionId?.let(MarketSessions::byId)?.isClosed(nowMs()) == true }
+
+    /** True while the time since the last look is too long for one price. Then [bars] has to tell first what happened in it. */
+    fun behind(symbol: String): Boolean = missedSince(symbol)?.let { nowMs() - it > GAP_MS } == true
+
+    /** What closing [p] now would add to the money. Null without a price, and while nobody knows whether its stop was reached. */
     fun worth(p: BrokerPosition): Double? {
-        val q = quote(p.symbol)?.takeIf { nowMs() - it.head.eventMs <= OLD_MS } ?: return null
+        val q = priceOf(p.symbol)?.takeIf { !behind(p.symbol) } ?: return null
         return gain(p, if (p.side == OrderSide.BUY) q.bid.toDouble() else q.ask.toDouble())
     }
 
@@ -155,7 +162,9 @@ class PaperBroker(
     @Synchronized override fun close(positionId: String): BrokerAnswer {
         problem?.let { return BrokerAnswer.NoAnswer(it) }
         val p = state.positions.firstOrNull { it.id == positionId } ?: return BrokerAnswer.NotThere
-        val q = quote(p.symbol)?.takeIf { nowMs() - it.head.eventMs <= OLD_MS } ?: return BrokerAnswer.Refused("There is no price of ${p.symbol} now.")
+        if (behind(p.symbol)) return BrokerAnswer.Refused("First FOT looks at the prices of ${p.symbol} from the time while it was closed.")
+        if (contract(p.symbol)?.sessionId?.let(MarketSessions::byId)?.isClosed(nowMs()) == true) return BrokerAnswer.Refused("The market of ${p.symbol} is closed now.")
+        val q = priceOf(p.symbol) ?: return BrokerAnswer.Refused("There is no price of ${p.symbol} now.")
         val long = p.side == OrderSide.BUY
         val next = end(state, p, slip(if (long) q.bid.toDouble() else q.ask.toDouble(), !long), nowMs(), "Closed by the owner") ?: return BrokerAnswer.Refused("The contract or the currency of ${p.symbol} is not known.")
         if (!saved(next)) return BrokerAnswer.NoAnswer("The paper account could not be saved.")
@@ -164,6 +173,7 @@ class PaperBroker(
 
     /** Fills what the newest price of [symbol] reaches. True when something changed. */
     @Synchronized fun look(symbol: String): Boolean {
+        if (behind(symbol)) return false
         val q = quote(symbol) ?: return false
         if (problem != null || state.positions.none { it.symbol == symbol } && state.orders.none { it.ask.symbol == symbol && !it.state.final }) return false
         val bid = q.bid.toDouble(); val ask = q.ask.toDouble(); val at = q.head.eventMs
@@ -197,7 +207,7 @@ class PaperBroker(
      * The finished [bars] of [symbol], each [stepMs] long, from the time in which nobody looked. When one bar reached the stop and the
      * target, the stop counts. In the bar in which a position began it can lose but not win, because the order of the prices is not known.
      */
-    @Synchronized fun bars(symbol: String, bars: List<Candle>, stepMs: Long) {
+    @Synchronized fun bars(symbol: String, bars: List<Candle>, stepMs: Long, /** Up to here [bars] holds everything there was, also when it is empty. */ untilMs: Long = 0L) {
         var b = state
         val since = state.seenMs[symbol] ?: return
         for (m in bars.sortedBy { it.openTimeEpochMs }) {
@@ -222,6 +232,7 @@ class PaperBroker(
             }
             b = b.seen(symbol, end)
         }
+        if (untilMs > since) b = b.seen(symbol, untilMs)
         if (b != state) saved(b)
     }
 
@@ -232,6 +243,8 @@ class PaperBroker(
         const val SLIP_PCT = 0.01
         private const val OLD_MS = 60_000L
         private const val SAVE_MS = 60_000L
+        /** Longer than a minute, because the last finished bar can be that old. */
+        const val GAP_MS = 150_000L
         private const val KEEP = 200
         const val RULES = "Market orders are filled at the price of the other side, 0.01 % worse. Limit orders are filled at their own price and never better. " +
             "Stops are filled at the price that was seen when they were reached, 0.01 % worse, so a jump costs more. The size of the market is not looked at. " +

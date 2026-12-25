@@ -17,6 +17,7 @@ import com.fot.core.p23.marketdata.live.LiveFeedRunner
 import com.fot.core.p23.marketdata.live.LiveFeedSettings
 import com.fot.core.p23.marketdata.live.LiveFeedStore
 import com.fot.core.p23.marketdata.live.LiveMarketFeed
+import com.fot.core.p23.marketdata.live.LiveOffer
 import com.fot.core.p23.marketdata.live.LiveSeriesId
 import com.fot.core.p23.marketdata.live.LiveSeriesState
 import com.fot.core.p23.marketdata.live.LiveSources
@@ -95,7 +96,13 @@ class LiveFeedController internal constructor(
 
     fun setEnabled(enabled: Boolean) = change(settings.copy(enabled = enabled))
 
-    fun remove(symbol: String) = change(settings.copy(instruments = settings.instruments.filter { it.symbol != symbol }))
+    /** Says whether a paper order or position still needs the prices of a market. */
+    internal var held: (String) -> Boolean = { false }
+
+    fun remove(symbol: String) {
+        if (held(symbol)) message = "$symbol has an open paper order or position. Close it first."
+        else change(settings.copy(instruments = settings.instruments.filter { it.symbol != symbol }))
+    }
 
     /** What the bridge said last, or null when nobody asked since the last change. */
     var bridgeStatus: ProviderResult<BridgeStatus>? by mutableStateOf(null)
@@ -196,6 +203,10 @@ class LiveFeedController internal constructor(
     internal fun askedNow(instrument: Instrument): Long? = if (!settings.activeFor(instrument)) null else sourceOf(instrument).let { s ->
         if (s.syncClock() is ProviderResult.Success) s.exchangeNowMs() else null
     }
+
+    /** The best prices of [instrument] now. Not for the main thread. */
+    internal fun offer(instrument: Instrument): ProviderResult<LiveOffer> =
+        if (settings.activeFor(instrument)) sourceOf(instrument).offer(instrument) else ProviderResult.Failure("LIVE_DATA_OFF", "Live data is switched off.")
 
     /** The finished bars of [id] from [sinceMs] on. Waits for the exchange, so never call it on the main thread. */
     internal fun barsSince(id: LiveSeriesId, sinceMs: Long, maxBars: Int): ProviderResult<List<Candle>> =

@@ -4,6 +4,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -385,6 +386,7 @@ class N02AppShellLandscapePhoneTest {
     fun landscapePhoneKeepsBadgeRiskSearchAndContent() {
         rule.setContent { FotApp(uiState = FotUiState()) }
         rule.waitForIdle()
+        rule.onNodeWithTag("fot_global_status_mode").assertIsDisplayed()
         rule.onNodeWithTag("fot_shell_provenance").assertIsDisplayed()
         rule.onNodeWithTag("fot_shell_risk").assertIsDisplayed()
         rule.onNodeWithTag("fot_top_bar_search").assertIsDisplayed()
@@ -402,6 +404,13 @@ class N02AppShellLandscapePhoneTest {
 class N02AppShellLargeFontTest {
     @get:Rule
     val rule = createComposeRule()
+
+    @Test
+    fun whereOrdersGoIsAlwaysVisible() {
+        rule.setContent { FotApp(uiState = FotUiState()) }
+        rule.waitForIdle()
+        rule.onNodeWithTag("fot_global_status_mode").assertIsDisplayed().assertTextContains("PAPER")
+    }
 
     @Test
     fun twoTimesFontWrapsTheTopBarInsteadOfClippingIt() {

@@ -29,3 +29,10 @@ interface BankMarket {
     fun all(): List<Listing>
     fun bars(symbol: String, minutes: Int, limit: Int, since: Long?, until: Long?): Bars
 }
+
+/** The running SDK of the bank, for a part of FOT that needs more than prices. */
+interface SdkReader {
+    fun type(name: String): Class<*>
+    /** Runs [work] with the `IContext` of the SDK, on the only thread where the SDK allows it. */
+    fun <T> onReader(work: (context: Any) -> T): T
+}

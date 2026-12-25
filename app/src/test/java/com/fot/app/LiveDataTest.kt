@@ -413,7 +413,7 @@ internal fun binanceAnswers(clock: () -> Long) = DownloadTransport { r ->
             fun price(h: Long) = 50_000 + 900 * sin(h / 9.0) + 400 * sin(h / 31.0)
             // The minutes of an hour: it reaches its high in minute 10 and its low in minute 40.
             if (query["interval"] == "1m") return@DownloadTransport FetchResponse(200, null, null, null, generateSequence(query.getValue("startTime").toLong()) { it + hour / 60 }
-                .takeWhile { it <= minOf(clock(), query.getValue("endTime").toLong()) }.take(query.getValue("limit").toInt()).joinToString(",", "[", "]") { t ->
+                .takeWhile { it <= minOf(clock(), query["endTime"]?.toLong() ?: Long.MAX_VALUE) }.take(query.getValue("limit").toInt()).joinToString(",", "[", "]") { t ->
                     val (p, q) = price(t / hour) to price(t / hour + 1)
                     val m = t % hour / (hour / 60)
                     fun at(k: Long) = p + (q - p) * k / 60
