@@ -234,7 +234,31 @@ The 10 skipped tests are the same as before: 8 benchmarks on demand and 2 that n
 
 Not run for this slice: the release build, the benchmarks, the Python and Go tests of the services. No phone was used.
 
+### Slice: Master AI reads and plans with typed tools
+
+What a person can ask for now, in the chat or in a task:
+
+- which data is on the phone, what a mission found, and how several missions compare;
+- all 24 engines in one call, with the engines that had no data and what they lack;
+- a mission written down as a suggestion. Nothing starts before the owner presses the button;
+- rules put together from fixed parts and tested with the same simulator as everything else;
+- the last change that a task made to the chart, taken back.
+
+There are 52 tools. No tool changes a risk limit, a rule of the tests or the untouched bars, and none reaches an order. Tests put hostile text
+into file names, data, notes and answers: it stays text, and no permission grows from it.
+
+Found on the way: the comparison of missions gave at most 2 records, so a third mission was refused. It takes 20 now.
+
+| Command | Exit code | Result |
+|---|---|---|
+| Unit tests of all modules with `lintDebug --continue`, in the background | 0 | 2,265 tests, 0 failed, 10 skipped. Lint passed. 14 minutes |
+| `ResearchToolsTest`, `ChartControlTest`, `AgentRunnerTest`, `AgentToolRegistryTest`, `MasterAiChartTest`, `AiProposalsUiTest` and 8 more before that | 0 | 0 failed after 4 repairs |
+| All scans in `tools/`, the checks of orders and the matrix | 0 | |
+
+Not run for this slice: the checks of artifacts, the release build, the benchmarks, the Python and Go tests of the services. No phone was used and
+no request went to a real AI provider.
+
 ### Next step
 
-The new tools of Master AI (list of the data, missions to write down, read and compare, all 24 engines in one call, rules from fixed parts, a
-download to suggest, undo on the chart), with tests that use hostile text. Then the view of all work in one order and voice on every screen.
+The view of all work in one order (Mission Director) and voice on every screen. After that: calibration and the way back in the registry of models,
+checks of the libraries and of keys in CI, and tests for a restart, a turned phone, refused permissions and a full phone.
