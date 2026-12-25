@@ -164,6 +164,7 @@ fun FotApp(
         val commandCenter = remember { CommandCenter(File(appContext.filesDir, "fot/command_recents.txt")) }
         val toasts = remember { FotToastQueue() }
         LiveFeedEffect(autonomousController.live, terminalController)
+        DeskEffect(autonomousController.desk)
         val symbols = terminalController.instruments.map { it.symbol }
         val commands = remember(symbols) {
             FotCommandCatalog.build(

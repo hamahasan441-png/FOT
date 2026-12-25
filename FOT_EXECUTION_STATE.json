@@ -910,6 +910,79 @@
    "limitations": "The workflow did not run yet, because it needs the key.",
    "remaining_risks": "A lost key ends the updates.",
    "next_action": "The owner runs tools/signing/make_key.sh and saves the two secrets on GitHub."
+  },
+  {
+   "id": "O1-1",
+   "phase": "V7 OMEGA",
+   "title": "Paper sessions without an end, and the version of the engine on every trade",
+   "status": "DONE",
+   "depends_on": [],
+   "commits": [],
+   "files": [
+    "core/autonomous/src/main/kotlin/com/fot/core/autonomous/paper/PaperSessionRoll.kt",
+    "core/autonomous/src/main/kotlin/com/fot/core/autonomous/paper/PaperTradingEngine.kt",
+    "core/marketdata/src/main/kotlin/com/fot/core/marketdata/FileCandleStore.kt"
+   ],
+   "upstream": [],
+   "tests": [
+    "PaperSessionRollTest"
+   ],
+   "result": "A session drops its oldest candles and gives the same trades as one that keeps all of them.",
+   "limitations": "",
+   "remaining_risks": "",
+   "next_action": "None."
+  },
+  {
+   "id": "O1-2",
+   "phase": "V7 OMEGA",
+   "title": "Paper desk: ten slots, contender and observer, one account",
+   "status": "DONE",
+   "depends_on": [
+    "O1-1"
+   ],
+   "commits": [],
+   "files": [
+    "core/p23/src/main/kotlin/com/fot/core/p23/desk/PaperDesk.kt",
+    "core/p23/src/main/kotlin/com/fot/core/p23/desk/DeskAccount.kt",
+    "core/p23/src/main/kotlin/com/fot/core/p23/desk/DeskModels.kt",
+    "core/p23/src/main/kotlin/com/fot/core/p23/desk/DeskTradeLog.kt",
+    "core/p23/src/main/kotlin/com/fot/core/p23/desk/DeskObservers.kt",
+    "feature/autonomous/src/main/java/com/fot/feature/autonomous/DeskController.kt",
+    "feature/autonomous/src/main/java/com/fot/feature/autonomous/DeskSection.kt"
+   ],
+   "upstream": [],
+   "tests": [
+    "PaperDeskTest",
+    "PaperDeskUiTest"
+   ],
+   "result": "Limits of 2 % in a day, 5 % in a week and 10 % from the highest value count for all slots. A desk that was off gives the same trades as one that never stopped.",
+   "limitations": "No correction for ten rules that compete, no one-minute candles and no measured spread; these are O2.",
+   "remaining_risks": "",
+   "next_action": "O2."
+  },
+  {
+   "id": "O1-3",
+   "phase": "V7 OMEGA",
+   "title": "The desk goes on with the app closed",
+   "status": "DONE",
+   "depends_on": [
+    "O1-2"
+   ],
+   "commits": [],
+   "files": [
+    "app/src/main/java/com/fot/app/DeskService.kt",
+    "app/src/main/java/com/fot/app/DeskWork.kt",
+    "app/src/main/AndroidManifest.xml"
+   ],
+   "upstream": [],
+   "tests": [
+    "PaperDeskUiTest",
+    "ManifestAndConfigTest"
+   ],
+   "result": "A notification with a stop button, a start after the phone was off or the app was updated, and a choice to run only while it charges. Off until the owner switches it on. See V5-DEC-18.",
+   "limitations": "Not tried on a real phone. The use of battery is not measured.",
+   "remaining_risks": "The maker of a phone can end background apps.",
+   "next_action": "The owner lets it run for a night on the phone."
   }
  ]
 }

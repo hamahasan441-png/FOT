@@ -16,7 +16,7 @@
   "android_device": "EMULATOR when a test of the CI ran on an Android 15 emulator. Nothing ran on a real phone."
  },
  "counts": {
-  "VERIFIED": 62,
+  "VERIFIED": 66,
   "PARTIAL": 3,
   "UNCONNECTED": 1,
   "MISSING": 4,
@@ -1350,6 +1350,78 @@
    "real_data": "NO",
    "android_device": "NO",
    "limits": "The owner has to make the key and save two secrets on GitHub."
+  },
+  {
+   "id": "CAP-075",
+   "area": "Execution",
+   "capability": "Ten strategies on paper at the same time, on one account with one set of limits",
+   "state": "VERIFIED",
+   "entry_point": "Research, Paper Trading, Paper desk",
+   "code": [
+    "core/p23/src/main/kotlin/com/fot/core/p23/desk/PaperDesk.kt",
+    "core/p23/src/main/kotlin/com/fot/core/p23/desk/DeskAccount.kt",
+    "feature/autonomous/src/main/java/com/fot/feature/autonomous/DeskController.kt",
+    "feature/autonomous/src/main/java/com/fot/feature/autonomous/DeskSection.kt"
+   ],
+   "tests": [
+    "PaperDeskTest",
+    "PaperDeskUiTest"
+   ],
+   "real_data": "YES",
+   "android_device": "NO",
+   "limits": "Markets of Binance and 15 minutes or more. Costs are assumptions, and fills come from candles."
+  },
+  {
+   "id": "CAP-076",
+   "area": "Execution",
+   "capability": "The paper desk goes on with the app closed, after a restart of the phone and after an update",
+   "state": "VERIFIED",
+   "entry_point": "Research, Paper Trading, Paper desk",
+   "code": [
+    "app/src/main/java/com/fot/app/DeskService.kt",
+    "app/src/main/java/com/fot/app/DeskWork.kt"
+   ],
+   "tests": [
+    "PaperDeskUiTest"
+   ],
+   "real_data": "NO",
+   "android_device": "NO",
+   "limits": "Tested without a device. Some phones end background apps; then the missed candles are taken in later. The use of battery is not measured."
+  },
+  {
+   "id": "CAP-077",
+   "area": "Execution",
+   "capability": "A paper session longer than 5,000 candles without a gap",
+   "state": "VERIFIED",
+   "entry_point": "Research, Paper Trading, Paper desk",
+   "code": [
+    "core/autonomous/src/main/kotlin/com/fot/core/autonomous/paper/PaperSessionRoll.kt"
+   ],
+   "tests": [
+    "PaperSessionRollTest",
+    "PaperDeskTest"
+   ],
+   "real_data": "YES",
+   "android_device": "NO",
+   "limits": "The oldest candles are dropped. The trades of the desk are kept in full."
+  },
+  {
+   "id": "CAP-078",
+   "area": "Execution",
+   "capability": "Paper trades of two versions of the engine are never counted together",
+   "state": "VERIFIED",
+   "entry_point": "Research, Paper Trading, Paper desk",
+   "code": [
+    "core/p23/src/main/kotlin/com/fot/core/p23/desk/DeskModels.kt",
+    "core/p23/src/main/kotlin/com/fot/core/p23/desk/DeskTradeLog.kt"
+   ],
+   "tests": [
+    "PaperDeskTest",
+    "PaperSessionRollTest"
+   ],
+   "real_data": "NO",
+   "android_device": "NO",
+   "limits": "The session of the chart does not record the version yet."
   }
  ],
  "unconnected_types": [

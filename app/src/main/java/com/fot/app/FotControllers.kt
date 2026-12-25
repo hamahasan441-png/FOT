@@ -29,6 +29,10 @@ class FotControllers private constructor(context: Context, val layoutStore: Layo
     val autonomous = AutonomousController(filesDir = dir, terminal = terminal).also {
         it.power.phone = { readPhone(context) }
         it.power.finishLater = { needsNetwork -> MissionWork.schedule(context, needsNetwork) }
+        it.desk.keepRunning = { on ->
+            DeskWork.schedule(context, on)
+            DeskService.run(context, on)
+        }
     }
 
     /** Preferences of the institutional terminal persist in their own p2_3_1 file. */

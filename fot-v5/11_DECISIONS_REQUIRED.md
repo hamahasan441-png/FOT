@@ -176,6 +176,19 @@ The 20 D13 decisions from Phase 1 (`fot-p1/registers/decision_register.json`) re
 - **What does not change:** no cloud and no server. D13-09 (cloud sync) stays UNDECIDED, and the exclusion rules of the Android backup stay as they are.
 - **Limits:** the data of an app that is older than this step cannot be taken along to the signed app, because Android refuses to install a build with another key over it. Nothing was tried on a real phone yet.
 
+### V5-DEC-18 — A paper desk that also runs with the app closed
+
+- **Status:** **DECIDED** — 2026-12-25, by the owner, who approved step O1 of the plan "V7 OMEGA".
+- **Why:** a rule needs months of forward trades before anyone can judge it. One session that runs only while the app is on the screen never collects them.
+- **Effect:** up to ten strategies trade on paper on one simulated account with shared limits of 2 % in a day, 5 % in a week and 10 % from the highest value. `fot-qx/integration/PHASE15_PAPER_DESK.md` holds the rules.
+- **Effect, permissions:** the app asked for internet only. It now also declares these, and no others:
+  - `FOREGROUND_SERVICE` and `FOREGROUND_SERVICE_SPECIAL_USE`: the desk with its notification. The other types have a time limit or are for other purposes.
+  - `POST_NOTIFICATIONS`: Android 13 and later asks the owner. The desk runs without it too.
+  - `RECEIVE_BOOT_COMPLETED`: to go on after the phone was switched off.
+  - `WAKE_LOCK`: the phone stays awake while candles are taken in, three minutes at most.
+- **What does not change:** it is off until the owner switches it on. No server, no account of the owner, no order. The switch for live data and its terms in Settings still decide whether prices are requested at all. AI is not used by the desk and costs nothing.
+- **Limits:** the special-use type needs a review by Google if the app is ever published in Google Play. Not tried on a real phone, and the use of battery is not measured.
+
 ## 2. Phase 1 D13 decisions touched by V5 (all remain UNDECIDED)
 
 | D13 | Title | V5 packages that touch it | How the package stays neutral |

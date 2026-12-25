@@ -73,7 +73,7 @@ class BackupController(private val backup: AppBackup, val versionCode: Int, priv
     /** One job at a time, and none while research writes its records. [work] gives the text for the owner. */
     private fun run(what: String, work: () -> String?) {
         if (working != null) return
-        controller.researchRunning()?.let { message = "$it Try again when it is finished or paused."; return }
+        (controller.researchRunning() ?: "The paper desk is taking in new candles.".takeIf { controller.desk.busy })?.let { message = "$it Try again when it is finished or paused."; return }
         working = what
         message = null
         thread(name = "fot-backup", isDaemon = true) {

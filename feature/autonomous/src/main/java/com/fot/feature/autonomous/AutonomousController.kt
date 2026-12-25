@@ -37,6 +37,7 @@ import com.fot.core.autonomous.orchestration.CommandCenterSnapshot
 import com.fot.core.autonomous.paper.PaperBarStore
 import com.fot.core.autonomous.paper.PaperEngineSnapshot
 import com.fot.core.autonomous.paper.PaperRiskPolicy
+import com.fot.core.autonomous.paper.PaperSessionRoll
 import com.fot.core.autonomous.paper.PaperTradingEngine
 import com.fot.core.autonomous.paper.PaperTradingStore
 import com.fot.core.autonomous.research.HypothesisEngine
@@ -239,6 +240,9 @@ class AutonomousController(
 
     /** Live candles for the chart and the research roles. Off until the owner switches it on. */
     val live: LiveFeedController = LiveFeedController(terminal, liveTransport, ::publish, ::followLive, bridgeTransport, if (persist) File(dir, "jforex") else null, liveTransport, jforexHooks)
+
+    /** Up to ten strategies on paper at the same time. */
+    val desk: DeskController = DeskController(if (persist) File(dir, "desk") else null, this)
 
     /** Positions of large traders. Off until the owner switches it on. */
     val positions: PositionsController = PositionsController(if (persist) File(dir, com.fot.core.p23.marketdata.positions.CftcPositions.FILE_NAME) else null, liveTransport, ::publish)
@@ -1639,8 +1643,11 @@ class AutonomousController(
     /** The R-multiples of [version] on bars after its approval, and the latest regime label: from the paper session that trades it, or from its last test on new bars. */
     private fun forwardOf(version: StrategyVersionRecord): Pair<List<Double>, String?> {
         val snap = paperEngine?.snapshot()?.takeIf { it.strategyId == version.strategyId && it.strategyVersion == version.strategyVersion }
+        // The desk follows a version for longer than a chart is open. The same trades must not count twice, so the longer record counts.
+        val slot = desk.evidence(version.versionId).trades
         // A trade that the owner closed says nothing about the rule.
         val own = snap?.closedTrades.orEmpty().filter { it.trade.exitReason != PaperTradingEngine.OWNER_EXIT }
+        if (slot.isNotEmpty() && slot.size >= own.size) return slot.map { it.rMultiple } to slot.last().regime
         if (snap != null && own.isNotEmpty()) return own.map { it.trade.rMultiple } to snap.decisions.lastOrNull()?.marketRegime
         val test = rules.tests.lastOrNull { it.versionId == version.versionId }
         return test?.rMultiples.orEmpty() to snap?.decisions?.lastOrNull()?.marketRegime
@@ -1820,7 +1827,7 @@ class AutonomousController(
             it.symbol == series.symbol && it.timeframeLabel == series.timeframe.label
         }
         val mismatch = loaded.snapshot != null && restored == null
-        val ownBars = if (live != null && restored != null) paperBars.bars(paperBarKey(live)) else emptyList()
+        val ownBars = if (live != null && restored != null) paperBars.bars(paperBarKey(live)).filter { it.openTimeEpochMs >= (restored.firstBarTimeMs ?: 0) } else emptyList()
         var engine = newPaperEngine(if (ownBars.isEmpty()) series else series.copy(candles = ownBars), live, archiveStore, restored)
         val restoreWarning = engine.warnings.lastOrNull()
         var follow = ""
@@ -1832,6 +1839,7 @@ class AutonomousController(
                 else " It follows the live candles, but it could not be saved and will not survive a restart."
             } else {
                 follow = feedPaper(engine, live, series.candles)?.let { " $it" }.orEmpty()
+                engine = withoutOldBars(engine, live, archiveStore)
             }
         }
         val warning = loaded.warning
@@ -1857,8 +1865,8 @@ class AutonomousController(
         val next = engine.lastBarTimeMs + live.timeframe.minutes * 60_000L
         var fresh = shown.filter { it.openTimeEpochMs >= next }
         if (fresh.isEmpty()) return null
-        val room = PaperBarStore.MAX_BARS - engine.barCount
-        val full = "The session has reached its limit of ${PaperBarStore.MAX_BARS} candles and takes no new ones. Reset it to start a new session."
+        val room = PaperBarStore.MAX_BARS + PaperBarStore.MAX_WAITING - engine.barCount
+        val full = "More than ${PaperBarStore.MAX_WAITING} candles wait for this session, and it takes no new ones. Reset it to start a new session."
         if (fresh.first().openTimeEpochMs != next) {
             fresh = when (val got = this.live.barsSince(live, next, maxOf(room, 0))) {
                 is ProviderResult.Success -> got.value
@@ -1873,6 +1881,22 @@ class AutonomousController(
             engine.paused -> null
             else -> "Processed $processed new candle(s)."
         }
+    }
+
+    /** A session that holds many bars goes on without the oldest ones. Its account and its trades stay. */
+    private fun withoutOldBars(engine: PaperTradingEngine, live: LiveSeriesId, store: PaperTradingStore): PaperTradingEngine {
+        if (engine.barCount <= PaperBarStore.MAX_BARS) return engine
+        val session = engine.snapshot()
+        val own = paperBars.bars(paperBarKey(live)).filter { it.openTimeEpochMs >= (session.firstBarTimeMs ?: 0) }
+        if (own.size != engine.barCount) return engine
+        val rolled = PaperSessionRoll.roll(session, own)
+        if (rolled.bars.size == own.size) return engine
+        val series = MarketSeries(session.symbol, live.timeframe, rolled.bars, LiveSources.identity(live.instrument).feedId, session.feedLabel, isSynthetic = false)
+        val next = newPaperEngine(series, live, store, rolled.snapshot)
+        // The session is saved first. More bars than it needs do no harm after a crash, fewer would.
+        if (next.restoreRejected || !store.save(next.snapshot())) return engine
+        paperBars.replace(paperBarKey(live), rolled.bars)
+        return next
     }
 
     /** New live candles: open forecasts get their answers, and the session on this series goes on, also one that was saved before a restart. */
@@ -1897,6 +1921,12 @@ class AutonomousController(
         val text = runCatching { feedPaper(engine, state.id, state.snapshot.candles) }
             .getOrElse { "Paper trading could not use the new candles: ${it.message ?: it.javaClass.simpleName}" }
         val processed = engine.nextBarIndex != before
+        val store = activePaperStore
+        val shorter = if (store == null) engine else runCatching { withoutOldBars(engine, state.id, store) }.getOrDefault(engine)
+        if (shorter !== engine) {
+            paperSession = shorter
+            publish { if (paperEngine === engine) paperEngine = shorter }
+        }
         if (processed) orchestrator.recordPaperSummary(engine.summary())
         val said = text == paperNote && !processed
         paperNote = text
