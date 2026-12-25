@@ -61,6 +61,8 @@ data class SimulationAccount(
     val accountId: String?,
     val equity: Double?,
     val dailyPnlPct: Double?,
+    /** Result since Monday, UTC. */
+    val weeklyPnlPct: Double?,
     val currentDrawdownPct: Double?,
     val openExposure: Double?,
     val source: String?,
@@ -137,6 +139,7 @@ data class RiskContext(
 data class RiskPolicyConfig(
     val maxRiskPerTradePct: Double = 1.0,
     val maxDailyLossPct: Double = 2.0,
+    val maxWeeklyLossPct: Double = RiskEngine.DEFAULT_MAX_WEEKLY_LOSS_PCT,
     val maxDrawdownPct: Double = 10.0,
     val maxExposurePct: Double = 100.0,
     val minRiskReward: Double = 1.5,
@@ -191,6 +194,7 @@ object RiskContextEvaluator {
                 if (account.equity == null) missing.add("account.equity")
                 else if (!account.equity.isFinite() || account.equity <= 0.0) missing.add("account.equity")
                 if (account.dailyPnlPct == null || !account.dailyPnlPct.isFinite()) missing.add("account.dailyPnlPct")
+                if (account.weeklyPnlPct == null || !account.weeklyPnlPct.isFinite()) missing.add("account.weeklyPnlPct")
                 if (account.currentDrawdownPct == null || !account.currentDrawdownPct.isFinite() || account.currentDrawdownPct < 0.0) missing.add("account.currentDrawdownPct")
                 if (account.openExposure == null || !account.openExposure.isFinite() || account.openExposure < 0.0) missing.add("account.openExposure")
                 if (account.source.isNullOrBlank()) missing.add("account.source")
@@ -359,9 +363,11 @@ object RiskContextEvaluator {
             requestedQuantity = request.requestedQuantity,
             openExposure = account?.openExposure ?: Double.NaN,
             dailyPnlPct = account?.dailyPnlPct ?: Double.NaN,
+            weeklyPnlPct = account?.weeklyPnlPct ?: Double.NaN,
             currentDrawdownPct = account?.currentDrawdownPct ?: Double.NaN,
             maxRiskPerTradePct = policy.maxRiskPerTradePct,
             maxDailyLossPct = policy.maxDailyLossPct,
+            maxWeeklyLossPct = policy.maxWeeklyLossPct,
             maxDrawdownPct = policy.maxDrawdownPct,
             maxExposurePct = policy.maxExposurePct,
             minRiskReward = policy.minRiskReward,
@@ -485,6 +491,7 @@ object SimulationRiskContextModel {
             accountId = "paper-simulation-default",
             equity = 100_000.0,
             dailyPnlPct = 0.0,
+            weeklyPnlPct = 0.0,
             currentDrawdownPct = 0.0,
             openExposure = 0.0,
             source = "$SOURCE:paper-default-account",

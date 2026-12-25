@@ -237,6 +237,43 @@ class PaperTradingTest {
         assertTrue(unknown.decisionsSnapshot().all { it.riskStatus == RiskState.UNKNOWN && it.action == PaperDecisionAction.WAIT })
     }
 
+    @Test fun a_lost_week_stops_new_entries_until_monday_also_after_a_restart() {
+        // The price falls through the stop every eight hours for three weeks, so every trade loses.
+        val candles = List(24 * 21) { i -> if (i % 8 == 7) P22TestFixtures.candle(i, 110.0, 111.0, 100.0, 110.0) else P22TestFixtures.candle(i, 110.0, 111.0, 109.0, 110.0) }
+        val policy = PaperRiskPolicy(maxDailyLossPct = 100.0, maxWeeklyLossPct = 3.0, maxDrawdownPct = 100.0, allowWarningEntries = true)
+        // A decision is dated by the end of its bar, and the last bar of a week ends on Monday.
+        fun week(ms: Long) = Math.floorDiv((ms - 1) / 86_400_000L + 3, 7L)
+        val e = engine(candles = candles, riskPolicy = policy)
+        e.runToEnd()
+        val decisions = e.decisionsSnapshot()
+        val entered = decisions.filter { it.action == PaperDecisionAction.ENTER }.groupBy { week(it.timestampMs) }
+        val stopped = decisions.filter { d -> d.riskReasons.any { "MAX_WEEKLY_LOSS" in it } }.groupBy { week(it.timestampMs) }
+        assertTrue("three whole weeks touch at least three calendar weeks", entered.size >= 3)
+        assertTrue(stopped.size >= 2)
+        for ((w, blocked) in stopped) {
+            assertTrue("nothing is entered after the limit in the same week", entered.getValue(w).all { it.timestampMs < blocked.first().timestampMs })
+            assertTrue(blocked.all { it.action == PaperDecisionAction.AVOID })
+        }
+        // Without the weekly limit it would have gone on losing.
+        val free = engine(candles = candles, riskPolicy = policy.copy(maxWeeklyLossPct = 100.0)).also { it.runToEnd() }
+        assertTrue(free.closedTradesSnapshot().size > e.closedTradesSnapshot().size)
+
+        val first = engine(candles = candles, riskPolicy = policy)
+        repeat(200) { first.stepNext() }
+        val again = engine(candles = candles, riskPolicy = policy, restored = first.snapshot())
+        assertTrue(again.warnings.toString(), again.warnings.isEmpty())
+        again.runToEnd()
+        assertEquals(decisions.map { it.action to it.timestampMs }, again.decisionsSnapshot().map { it.action to it.timestampMs })
+        assertEquals(e.summary().equity, again.summary().equity, 1e-9)
+        assertEquals(e.summary().weeklyPnlPct, again.summary().weeklyPnlPct, 1e-9)
+        // A session from before the limit has no week. It loads and starts one at its next bar.
+        val old = first.snapshot().let { it.copy(account = it.account.copy(weeklyWeekKey = null, weeklyStartEquity = null), riskPolicy = policy.copy(version = PaperRiskPolicy.DAILY_ONLY_VERSION)) }
+        val opened = engine(candles = candles, riskPolicy = PaperRiskPolicy.migrate(old.riskPolicy).policy, restored = old)
+        assertFalse(opened.restoreRejected)
+        opened.stepNext()
+        assertEquals(opened.snapshot().account.equity, opened.snapshot().account.weeklyStartEquity!!, 5_000.0)
+    }
+
     @Test fun warning_risk_state_allows_or_waits_according_to_policy() {
         // 20% notional exposure is above 80% of a 22% limit -> WARNING (not BLOCKED).
         val permissive = engine(riskPolicy = PaperRiskPolicy(maxExposurePct = 22.0, allowWarningEntries = true))

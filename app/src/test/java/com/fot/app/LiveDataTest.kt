@@ -408,7 +408,7 @@ internal fun binanceAnswers(clock: () -> Long) = DownloadTransport { r ->
         "exchangeInfo" -> """{"symbols":[{"symbol":"${query["symbol"]}","status":"TRADING","baseAsset":"BTC","quoteAsset":"USDT","filters":[{"filterType":"PRICE_FILTER","tickSize":"0.01000000"},{"filterType":"LOT_SIZE","minQty":"0.00001000","maxQty":"9000.00000000","stepSize":"0.00001000"}]}]}"""
         else -> {
             val bar = if (query["interval"] == "1h") hour else 4 * hour
-            val running = clock() / bar * bar
+            val running = minOf(clock(), query["endTime"]?.toLong() ?: Long.MAX_VALUE) / bar * bar
             val first = query["startTime"]?.toLong() ?: (running - (query.getValue("limit").toInt() - 1) * bar)
             generateSequence(first) { it + bar }.takeWhile { it <= running }.joinToString(",", "[", "]") { t ->
                 val p = 50_000 + 900 * sin(t / hour / 9.0) + 400 * sin(t / hour / 31.0)

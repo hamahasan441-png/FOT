@@ -3,8 +3,8 @@
  "updated_on": "2026-12-25",
  "branch": "claude/awesome-allen-4hsel4",
  "base_commit": "d0c9f2f",
- "pull_request": "https://github.com/hamahasan441-png/FOT/pull/48",
- "earlier_pull_request": "https://github.com/hamahasan441-png/FOT/pull/47",
+ "pull_request": "https://github.com/hamahasan441-png/FOT/pull/56",
+ "earlier_pull_request": "https://github.com/hamahasan441-png/FOT/pull/53",
  "status_words": {
   "DONE": "The planned part runs and its tests pass.",
   "PARTLY_DONE": "A named part is missing.",
@@ -749,6 +749,124 @@
    "limitations": "Not tested on a phone. Live accounts need the Termux bridge.",
    "remaining_risks": "",
    "next_action": "The owner installs the new app, logs in with the demo account and says what happens."
+  },
+  {
+   "id": "INF-1",
+   "phase": "OWNER REQUEST",
+   "title": "Chances of three scenarios and a record of forecasts",
+   "status": "DONE",
+   "depends_on": [],
+   "commits": [
+    "7f8550e"
+   ],
+   "files": [
+    "core/p23/src/main/kotlin/com/fot/core/p23/quant/scenario",
+    "feature/autonomous/src/main/java/com/fot/feature/autonomous/ScenarioPanel.kt"
+   ],
+   "upstream": [],
+   "tests": [
+    "ScenarioModelTest",
+    "ForecastLedgerTest",
+    "ForecastToolTest",
+    "ScenarioUiTest"
+   ],
+   "result": "Better than the usual chances in 84 of 84 tests on seven other markets, clearly in 69. No edge in the direction.",
+   "limitations": "The gain is small. The record grows only while the app is open.",
+   "remaining_risks": "",
+   "next_action": "Read the record after 30 separate stretches of time."
+  },
+  {
+   "id": "INF-2",
+   "phase": "OWNER REQUEST",
+   "title": "Weekly loss limit",
+   "status": "DONE",
+   "depends_on": [],
+   "commits": [
+    "e0c9ac6"
+   ],
+   "files": [
+    "core/autonomous/src/main/kotlin/com/fot/core/autonomous/ai/RiskEngine.kt",
+    "core/autonomous/src/main/kotlin/com/fot/core/autonomous/paper/PaperTradingEngine.kt"
+   ],
+   "upstream": [],
+   "tests": [
+    "HardeningRiskTest",
+    "PaperTradingTest",
+    "PaperHardeningTest"
+   ],
+   "result": "New paper entries stop after 5 percent loss since Monday.",
+   "limitations": "",
+   "remaining_risks": "",
+   "next_action": "The owner confirms or changes the number (V5-DEC-16)."
+  },
+  {
+   "id": "INF-3",
+   "phase": "OWNER REQUEST",
+   "title": "Bars that shoot away and come straight back",
+   "status": "DONE",
+   "depends_on": [],
+   "commits": [
+    "f69e737"
+   ],
+   "files": [
+    "core/p23/src/main/kotlin/com/fot/core/p23/marketdata/DataQualityEngine.kt"
+   ],
+   "upstream": [],
+   "tests": [
+    "PriceSpikeTest"
+   ],
+   "result": "They are counted and named.",
+   "limitations": "Not checked on live bars.",
+   "remaining_risks": "",
+   "next_action": ""
+  },
+  {
+   "id": "INF-4",
+   "phase": "OWNER REQUEST",
+   "title": "Speed measured before and after",
+   "status": "PARTLY_DONE",
+   "depends_on": [],
+   "commits": [
+    "d1c2d5a",
+    "8dbd03a"
+   ],
+   "files": [
+    "core/p23/src/main/kotlin/com/fot/core/p23/agent/knowledge/Applicability.kt",
+    "benchmark"
+   ],
+   "upstream": [],
+   "tests": [
+    "KnowledgeApplicabilityTest",
+    "JourneyTagsTest"
+   ],
+   "result": "One calculation takes 6 instead of about 250 ms for 1,000 trades. A whole mission is not measurably faster. The device journeys fit the app again.",
+   "limitations": "Nothing was measured on a phone.",
+   "remaining_risks": "",
+   "next_action": "Run the module benchmark on a phone."
+  },
+  {
+   "id": "INF-5",
+   "phase": "OWNER REQUEST",
+   "title": "Built strategies stay, and files for them",
+   "status": "DONE",
+   "depends_on": [],
+   "commits": [
+    "d0e149c",
+    "50d14ff"
+   ],
+   "files": [
+    "core/autonomous/src/main/kotlin/com/fot/core/autonomous/evolution/OwnStrategies.kt",
+    "feature/workspace/src/main/java/com/fot/feature/workspace/terminal/StrategyBuilderScreen.kt"
+   ],
+   "upstream": [],
+   "tests": [
+    "OwnStrategiesTest",
+    "StrategyFilesUiTest"
+   ],
+   "result": "Strategies survive a restart and go to a file and back.",
+   "limitations": "Strategies of missions have no file.",
+   "remaining_risks": "One crash of an emulator test inside Compose is not explained (DEF-048).",
+   "next_action": "Backup and restore of all data of the app, encrypted, without the key of the provider."
   },
   {
    "id": "O0-1",

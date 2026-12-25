@@ -33,6 +33,7 @@ internal fun DiscoveryDestination(controller: AutonomousController, runAction: (
     var factorTest by remember { mutableStateOf<QxFactorTest?>(null) }
     MissionPanel(controller, onOpenChart)
     ScanPanel(controller, onOpenChart)
+    ScenarioPanel(controller, onOpenChart)
     QxAnalysisPreviewPanel(controller, { factorTest = it }, onOpenChart)
     QxFrozenResearchPanel(controller, factorTest, onOpenChart)
     HypothesisQueueSection(controller, runAction)

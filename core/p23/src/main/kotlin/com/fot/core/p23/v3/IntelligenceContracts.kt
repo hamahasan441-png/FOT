@@ -1,5 +1,6 @@
 package com.fot.core.p23.v3
 
+import com.fot.core.autonomous.ai.RiskEngine
 import com.fot.core.marketdata.SeriesSnapshot
 import com.fot.core.p23.common.IntegrationStatus
 import com.fot.core.p23.marketdata.CanonicalDataset
@@ -98,7 +99,7 @@ object EngineVersions {
     const val ORDER_FLOW = "FOT-P2.3.1-order-flow/2"
     const val STRUCTURE = "FOT-SMC-detector/1+P2.3.1-adapter/1"
     const val STRATEGY = "AdaptiveDualHvnBigTradeStrategy/2.3.1"
-    const val RISK = "fot-risk-engine-2.2.2"
+    const val RISK = RiskEngine.POLICY_VERSION
     const val TEMPLATE_REGISTRY = "FOT-V3-unified-template-registry/1"
     const val TEMPLATE_RESOLVER = "FOT-V3-template-resolver/1"
     const val RESEARCH = "FOT-P2.3.1-institutional-backtest/2+FOT-V3-research-evolution/1"

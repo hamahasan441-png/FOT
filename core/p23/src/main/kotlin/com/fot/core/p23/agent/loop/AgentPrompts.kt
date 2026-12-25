@@ -33,7 +33,7 @@ object AgentPrompts {
     private val verdict = AgentToolSpec(VERDICT, "Say whether every statement of the answer holds. problems: one short sentence for each fault, or empty.", listOf(ToolInputField("holds", ToolInputType.BOOLEAN, true), list("problems", false)))
 
     /** Tools that need no search. */
-    private val START = listOf("OpenChart", "GetMarketStructure", "InspectVolatility", "CompareTimeframes", "SearchKnowledge", "StudyPriceLevels", "RunBacktest")
+    private val START = listOf("OpenChart", "GetMarketStructure", "InspectVolatility", "CompareTimeframes", "SearchKnowledge", "StudyPriceLevels", "ForecastScenarios", "RunBacktest")
 
     private const val RULES = "You are Master AI of FOT, a research app on the phone of its owner. Reach the goal of the owner by calling tools. FOT checks every call, runs it and shows you the result in the next request. A call that you only describe is not run.\n" +
         "- For a goal with several parts call UpdatePlan first. Change the plan when a result speaks against it.\n" +

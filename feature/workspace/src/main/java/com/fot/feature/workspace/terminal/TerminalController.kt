@@ -3,6 +3,8 @@ package com.fot.feature.workspace.terminal
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.fot.core.autonomous.evolution.OwnStrategies
+import com.fot.core.autonomous.evolution.StrategyFile
 import com.fot.core.autonomous.data.DatasetFingerprint
 import com.fot.core.autonomous.execution.ExecutionCosts
 import com.fot.core.charts.drawing.EvidenceKind
@@ -158,7 +160,7 @@ class TerminalController(
     /** Newest state of each live series by instrument and timeframe. Bars in it are finished. */
     private var liveStates: Map<String, LiveSeriesState> by mutableStateOf(emptyMap())
     /** Clock of each source minus the clock of the phone, by feed. */
-    private val liveClockOffsetMs = HashMap<String, Long>()
+    private val liveClockOffsetMs = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
     /** Imported datasets that are ready for a pane, by the instrument ID the pane uses for them. */
     private var datasets: Map<String, ChartDataset> by mutableStateOf(emptyMap())
@@ -251,10 +253,12 @@ class TerminalController(
     val walkForward: WalkForwardReport? get() = walkForwardRun?.report
     var strategyError: String? by mutableStateOf(null)
         private set
-    var customStrategies: List<StrategyDefinition> by mutableStateOf(emptyList())
+    private val ownStrategies = OwnStrategies(if (persist) File(filesDir, OwnStrategies.FILE_NAME) else null)
+    /** What the owner built or read from a file. It is kept on the phone. */
+    var customStrategies: List<StrategyDefinition> by mutableStateOf(ownStrategies.all())
         private set
     var builderDraft: BuilderDraft by mutableStateOf(BuilderDraft())
-    var builderMessage: String? by mutableStateOf(null)
+    var builderMessage: String? by mutableStateOf(ownStrategies.problem)
         private set
     private var builderCounter = 0
 
@@ -794,6 +798,9 @@ class TerminalController(
         }
         liveStates = next
     }
+
+    /** The time of the exchanges, whatever the chart shows. */
+    fun realNowMs(): Long = wallClockMs() + (liveClockOffsetMs.values.firstOrNull() ?: 0L)
 
     /** Exchange time while the active pane is live, the clock of the phone for a dataset, else the fixed time of the demo. */
     fun marketNowMs(): Long = when {
@@ -1717,8 +1724,9 @@ class TerminalController(
             }
         }
         val slug = draft.name.lowercase().filter { it.isLetterOrDigit() }.take(24).ifBlank { "strategy" }
-        val versionNumber = customStrategies.count { it.name == draft.name.trim() } + 1
-        val id = "user.builder.$slug.v$versionNumber.${++builderCounter}"
+        val versionNumber = (customStrategies.filter { it.name == draft.name.trim() }.maxOfOrNull { it.version.substringAfterLast('.').toIntOrNull() ?: 0 } ?: 0) + 1
+        // The counter starts again with the app, and the strategies stay.
+        val id = generateSequence { "user.builder.$slug.v$versionNumber.${++builderCounter}" }.first { strategyById(it) == null }
         val previous = customStrategies.lastOrNull { it.name == draft.name.trim() }
         val lastSelectedPane = state.activePane()
         val builder = StrategyBuilder
@@ -1748,13 +1756,47 @@ class TerminalController(
         when (val result = builder.build(nowMs())) {
             is BuildResult.Invalid -> builderMessage = "Invalid strategy: ${result.errors.joinToString("; ")}"
             is BuildResult.Success -> {
-                customStrategies = customStrategies + result.strategy
+                val refused = ownStrategies.add(result.strategy)
+                if (refused != null) { builderMessage = "Not saved. $refused"; return }
+                customStrategies = ownStrategies.all()
                 selectedStrategyId = result.strategy.id
-                builderMessage = "Saved ${result.strategy.name} v${result.strategy.version} as DRAFT and ran a synthetic backtest on ${lastSelectedPane.instrumentId} ${lastSelectedPane.timeframeLabel}."
+                builderMessage = "Saved ${result.strategy.name} v${result.strategy.version} as DRAFT and ran a backtest on ${lastSelectedPane.instrumentId} ${lastSelectedPane.timeframeLabel}."
                 runBacktest(result.strategy.id)
             }
         }
     }
+
+    fun isOwnStrategy(id: String): Boolean = customStrategies.any { it.id == id }
+
+    fun deleteOwnStrategy(id: String) {
+        val name = customStrategies.firstOrNull { it.id == id }?.name ?: return
+        val refused = ownStrategies.delete(id)
+        customStrategies = ownStrategies.all()
+        if (strategyById(selectedStrategyId) == null) selectedStrategyId = catalogStrategies.first().id
+        builderMessage = if (refused == null) "Deleted $name." else "Not deleted. $refused"
+    }
+
+    /** Adds the strategy of a file as a draft. It never replaces one that is there. */
+    fun importStrategy(text: String) {
+        val read = when (val r = StrategyFile.read(text)) {
+            is StrategyFile.Read.Refused -> { builderMessage = r.reason; return }
+            is StrategyFile.Read.Ok -> r.strategy
+        }
+        val written = StrategyFile.write(read)
+        val same = strategies().firstOrNull { StrategyFile.write(it.copy(id = read.id)) == written }
+        if (same != null) {
+            selectedStrategyId = same.id
+            builderMessage = "${same.name} is here already."
+            return
+        }
+        val new = read.copy(id = (sequenceOf(read.id) + generateSequence(2) { it + 1 }.map { "${read.id}.$it" }).first { strategyById(it) == null })
+        val refused = ownStrategies.add(new)
+        if (refused == null) { customStrategies = ownStrategies.all(); selectedStrategyId = new.id }
+        builderMessage = if (refused != null) "Not saved. $refused" else "Read ${new.name} v${new.version} as DRAFT. A file brings rules and no proof, so test it here."
+    }
+
+    /** For the screen, when a file could not be opened. */
+    fun strategyFileMessage(text: String) { builderMessage = text }
 }
 
 /** Maps an AI overlay layer to the chart layer toggle that controls it. */

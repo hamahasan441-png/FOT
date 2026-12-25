@@ -58,7 +58,7 @@ class P23ControllerTest {
         assertTrue(facade.statuses().none { it.status == IntegrationStatus.CONNECTED || it.status == IntegrationStatus.VERIFIED })
         assertEquals("NOT CONFIGURED", facade.statusLabel("ai.openrouter"))
         assertEquals("BLOCKED", facade.statusLabel("market.data.dukascopy"))
-        assertEquals(43, facade.toolRegistry.tools().size)
+        assertEquals(44, facade.toolRegistry.tools().size)
     }
 
     @Test
@@ -202,7 +202,7 @@ class P23ControllerTest {
             session.copy(
                 initialEquity = 100_000.0, balance = 100_000.0, equity = 100_000.0,
                 realizedPnl = 0.0, unrealizedPnl = 0.0, equityReturnPct = 0.0,
-                highWaterMark = 100_000.0, maxDrawdownPct = 0.0, dailyPnlPct = 0.0, openExposure = 0.0,
+                highWaterMark = 100_000.0, maxDrawdownPct = 0.0, dailyPnlPct = 0.0, weeklyPnlPct = 0.0, openExposure = 0.0,
             )
         }
         val denied = facade.invokeTool(

@@ -348,4 +348,19 @@ class KnowledgeApplicabilityTest {
         println("R06 applicable(limit = 10) over 10,000 claims (JVM): median ${"%.2f".format(Locale.ROOT, times[10])} ms, max ${"%.2f".format(Locale.ROOT, times.last())} ms")
         assertTrue("median ${times[10]} ms exceeds the 20 ms JVM budget", times[10] <= 20.0)
     }
+
+    /** The strength of the moves is asked for every trade, so it reads only the bars that it compares. */
+    @Test
+    fun theStrengthOfTheMovesReadsNoBarBeforeItsHistory() {
+        val candles = P23TestFixtures.syntheticSeries(count = 1_500).candles
+        val reach = MarketContextFingerprints.VOLATILITY_LOOKBACK + MarketContextFingerprints.VOLATILITY_WINDOW
+        for (i in reach + 1 until candles.size step 37) {
+            val all = MarketContextFingerprints.volatilityPercentile(candles, i)
+            assertNotNull(all)
+            assertEquals(all, MarketContextFingerprints.volatilityPercentile(candles.subList(i - reach, i + 1), reach))
+        }
+        val early = 2 * MarketContextFingerprints.VOLATILITY_WINDOW
+        assertNull(MarketContextFingerprints.volatilityPercentile(candles, early - 1))
+        assertNotNull(MarketContextFingerprints.volatilityPercentile(candles, early))
+    }
 }

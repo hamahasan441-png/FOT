@@ -16,21 +16,21 @@
   "android_device": "EMULATOR when a test of the CI ran on an Android 15 emulator. Nothing ran on a real phone."
  },
  "counts": {
-  "VERIFIED": 58,
+  "VERIFIED": 62,
   "PARTIAL": 3,
   "UNCONNECTED": 1,
   "MISSING": 4,
   "BLOCKED": 4
  },
  "tools": {
-  "registered": 43,
-  "with_a_result_on_the_phone": 42,
+  "registered": 44,
+  "with_a_result_on_the_phone": 43,
   "act_on_nothing": [],
   "need_a_computer": [
    "RunVectorBTResearch"
   ],
-  "offered_to_a_model": 36,
-  "offered_after_the_owner_allows_the_account": 39,
+  "offered_to_a_model": 37,
+  "offered_after_the_owner_allows_the_account": 40,
   "note": "Tools of a source that is not connected are left out of a task."
  },
  "capabilities": [
@@ -1238,6 +1238,83 @@
    "real_data": "NO",
    "android_device": "NO",
    "limits": "Not supported: the bank publishes no interface for applications."
+  },
+  {
+   "id": "CAP-069",
+   "area": "Research",
+   "capability": "Chances of three scenarios for the next bars with confirmation, invalidation and a test, and a record of forecasts that later bars judge",
+   "state": "VERIFIED",
+   "entry_point": "Research, Discovery, What may come next; ForecastScenarios",
+   "code": [
+    "core/p23/src/main/kotlin/com/fot/core/p23/quant/scenario/ScenarioModel.kt",
+    "core/p23/src/main/kotlin/com/fot/core/p23/quant/scenario/ForecastLedger.kt",
+    "core/p23/src/main/kotlin/com/fot/core/p23/quant/scenario/ScenarioDesk.kt",
+    "feature/autonomous/src/main/java/com/fot/feature/autonomous/ScenarioResearch.kt",
+    "feature/autonomous/src/main/java/com/fot/feature/autonomous/ScenarioPanel.kt"
+   ],
+   "tests": [
+    "ScenarioModelTest",
+    "ForecastLedgerTest",
+    "ForecastToolTest",
+    "ScenarioUiTest"
+   ],
+   "real_data": "YES",
+   "android_device": "NO",
+   "limits": "It tells how likely a large move is and not which way: the direction was no better than luck in 84 tests. A market is followed only while the app is open and shows it. No real model filed a forecast yet."
+  },
+  {
+   "id": "CAP-070",
+   "area": "Risk",
+   "capability": "Weekly loss limit for new paper entries, from Monday 00:00 UTC",
+   "state": "VERIFIED",
+   "entry_point": "Every paper entry; InspectRiskPolicy; Research, Paper Trading",
+   "code": [
+    "core/autonomous/src/main/kotlin/com/fot/core/autonomous/ai/RiskEngine.kt",
+    "core/autonomous/src/main/kotlin/com/fot/core/autonomous/paper/PaperTradingEngine.kt",
+    "core/p23/src/main/kotlin/com/fot/core/p23/risk/RiskContext.kt"
+   ],
+   "tests": [
+    "HardeningRiskTest",
+    "PaperTradingTest",
+    "PaperHardeningTest"
+   ],
+   "real_data": "NO",
+   "android_device": "NO",
+   "limits": "The number of 5 percent is a default until the owner decides (V5-DEC-16)."
+  },
+  {
+   "id": "CAP-071",
+   "area": "Data",
+   "capability": "Bars that shoot away and come straight back are named in the quality of a dataset",
+   "state": "VERIFIED",
+   "entry_point": "Import and download of datasets",
+   "code": [
+    "core/p23/src/main/kotlin/com/fot/core/p23/marketdata/DataQualityEngine.kt"
+   ],
+   "tests": [
+    "PriceSpikeTest"
+   ],
+   "real_data": "NO",
+   "android_device": "NO",
+   "limits": "They are named and not removed. Real flash moves look the same. The rule itself was tried on real bars with a script."
+  },
+  {
+   "id": "CAP-072",
+   "area": "Research",
+   "capability": "Built strategies stay on the phone, and one strategy can be written to a file and read from one",
+   "state": "VERIFIED",
+   "entry_point": "Strategy builder",
+   "code": [
+    "core/autonomous/src/main/kotlin/com/fot/core/autonomous/evolution/OwnStrategies.kt",
+    "feature/workspace/src/main/java/com/fot/feature/workspace/terminal/StrategyBuilderScreen.kt"
+   ],
+   "tests": [
+    "OwnStrategiesTest",
+    "StrategyFilesUiTest"
+   ],
+   "real_data": "NO",
+   "android_device": "NO",
+   "limits": "Strategies of missions have no file yet. There is no backup of the whole app."
   },
   {
    "id": "CAP-073",

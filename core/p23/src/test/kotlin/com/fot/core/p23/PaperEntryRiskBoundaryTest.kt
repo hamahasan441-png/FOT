@@ -138,7 +138,7 @@ class PaperEntryRiskBoundaryTest {
         assertEquals("true", out["riskAuditSnapshotBound"])
         assertNotNull(out["riskAuditId"])
         assertFalse(out["riskAuditFingerprint"].isNullOrBlank())
-        assertEquals("fot-risk-engine-2.2.2", out["riskAuditPolicyVersion"])
+        assertEquals("fot-risk-engine-2.3.0", out["riskAuditPolicyVersion"])
         assertEquals(baseNow.toString(), out["riskAuditEvaluatedAtMs"])
         assertTrue(out["note"]!!.contains("No real-money or broker order"))
         val success = result as ToolResult.Success

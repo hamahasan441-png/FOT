@@ -2,7 +2,6 @@ package com.fot.benchmark
 
 import androidx.benchmark.macro.junit4.BaselineProfileRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import androidx.test.uiautomator.By
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -32,8 +31,7 @@ class BaselineProfileGenerator {
             openBacktestLab()
             runBacktestLabToResult()
             // Return to the terminal so the next profile iteration starts from the same state.
-            device.findObject(By.text("← Chart"))?.click()
-            device.waitForIdle()
+            openChart()
         }
     }
 }

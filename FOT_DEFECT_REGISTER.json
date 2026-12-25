@@ -3,7 +3,7 @@
  "updated_on": "2026-12-24",
  "note": "Only findings that were checked in the code. Older repairs are in fot-qx/integration/PHASE03_POINT_IN_TIME_REPAIRS.md and PHASE13_VERIFICATION.md.",
  "counts": {
-  "FIXED": 41,
+  "FIXED": 43,
   "KEPT": 2,
   "OPEN": 2,
   "BLOCKED": 1
@@ -844,14 +844,53 @@
    "area": "Performance",
    "title": "The speed measurements for a device look for pages of an earlier app",
    "effect": "The journeys of the module benchmark tap on \"Quant OS\" and \"Dashboard tab\". Neither exists since #46, so the macrobenchmark and the baseline profile cannot run through the app.",
+   "status": "FIXED",
+   "repair": "The journeys lead through Chart and Research by the test tags of the app. JourneyTagsTest walks the same way in every build.",
+   "tests": [
+    "JourneyTagsTest"
+   ],
+   "commit": "8dbd03a",
+   "files": [
+    "benchmark/src/main/java/com/fot/benchmark/FotJourneys.kt",
+    "app/src/main/java/com/fot/app/FotApp.kt"
+   ],
+   "remaining": "Compiled and not run: this work has no device. No speed of a phone is known."
+  },
+  {
+   "id": "DEF-047",
+   "severity": "HIGH",
+   "area": "Persistence",
+   "title": "A built strategy was gone after a restart",
+   "effect": "The strategy builder said \"Saved\", and the strategy was held in memory only.",
+   "status": "FIXED",
+   "repair": "Built strategies are kept in own_strategies.json with a copy of the state before. A strategy that cannot be kept is not called saved.",
+   "tests": [
+    "OwnStrategiesTest",
+    "StrategyFilesUiTest"
+   ],
+   "commit": "d0e149c",
+   "files": [
+    "core/autonomous/src/main/kotlin/com/fot/core/autonomous/evolution/OwnStrategies.kt",
+    "feature/workspace/src/main/java/com/fot/feature/workspace/terminal/TerminalController.kt"
+   ],
+   "remaining": ""
+  },
+  {
+   "id": "DEF-048",
+   "severity": "MEDIUM",
+   "area": "Interface",
+   "title": "A test on the emulator crashed inside Compose while its screen closed",
+   "effect": "QxFactorLibraryDeviceTest ended with ArrayIndexOutOfBoundsException in SlotWriter.moveSlotGapTo, at 50d14ff. The next commit changed only documents and passed. It is the first such crash in 66 runs of this workflow. Whether the app can crash the same way is not known.",
    "status": "OPEN",
    "repair": "",
-   "tests": [],
+   "tests": [
+    "QxFactorLibraryDeviceTest"
+   ],
    "commit": "",
    "files": [
-    "benchmark/src/main/java/com/fot/benchmark/FotJourneys.kt"
+    "feature/autonomous/src/main/java/com/fot/feature/autonomous/QxStudyPanels.kt"
    ],
-   "remaining": "Write the journeys for the three screens and run them on a device or an emulator."
+   "remaining": "The cause is not known. A possible one: the result of the study arrives from another thread while the test closes the screen. Repeat the test many times on an emulator."
   }
  ]
 }

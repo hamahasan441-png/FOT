@@ -121,6 +121,10 @@ class P23ToolBackend {
     var trials: () -> com.fot.core.autonomous.stats.TrialRegistry? = { null }
     /** What the level model in use says about a chart. */
     var levelForecast: (MarketSeries) -> com.fot.core.p23.qx.evolution.LevelAnswer = { com.fot.core.p23.qx.evolution.LevelAnswer.None("No level model is connected.") }
+    /** The real time. The clock of the app follows the demo prices while those are on the chart, and no forecast may be dated by it. */
+    var realClock: (() -> Long)? = null
+    /** Closed bars of the same market up to the end of a series, at least so many when there are more than the chart holds. */
+    var history: (MarketSeries, Int) -> List<Candle> = { series, _ -> series.candles }
     /** Positions of large traders that were public at a time, or now when the time is null. */
     var positions: (String, Long?) -> com.fot.core.p23.marketdata.positions.PositionAnswer = { _, _ -> com.fot.core.p23.marketdata.positions.PositionAnswer.None("No positions report is connected.") }
     /** What the open paper positions risk together, or the live markets of the owner when fewer than two are open. */
@@ -184,6 +188,10 @@ class P23Facade(
     )
     /** Formulas and lists of steps that Master AI or the owner stored. */
     val artifacts: com.fot.core.p23.agent.factory.ArtifactFactory by lazy { com.fot.core.p23.agent.factory.ArtifactFactory(if (persist && filesDir != null) File(dir, "artifacts.json") else null, { toolRegistry.tools() }, nowMs) }
+
+    /** Forecasts that wait for their bars, and those that got an answer. */
+    val scenarios = com.fot.core.p23.quant.scenario.ScenarioDesk(com.fot.core.p23.quant.scenario.ForecastLedger(if (persist && filesDir != null) File(dir, "forecasts.json") else null, ::realNowMs), ::realNowMs)
+    private fun realNowMs(): Long = toolBackend.realClock?.invoke() ?: nowMs()
 
     /** Knowledge packs of the owner, next to the one of the app. */
     val knowledgePacks = KnowledgePackStore(if (persist && filesDir != null) File(dir, "knowledge_packs") else null)
@@ -289,14 +297,15 @@ class P23Facade(
             "InspectSpread" -> orderBook(call.input.getValue("symbol"), levels = 0)
             "GetOrderBook" -> orderBook(call.input.getValue("symbol"), levels = call.input["depth"]?.toDoubleOrNull()?.toInt() ?: 10)
             "InspectOrderFlow" -> orderFlow(call.input.getValue("symbol"))
-            "InspectRiskPolicy" -> mapOf(
+            "InspectRiskPolicy" -> RiskPolicyConfig().let { limits -> mapOf(
                 "policyVersion" to RiskEngine.POLICY_VERSION,
-                "maxRiskPerTradePct" to "1.0 (paper policy default)",
-                "maxDailyLossPct" to "2.0",
-                "maxDrawdownPct" to "10.0",
-                "minRiskReward" to "1.5",
+                "maxRiskPerTradePct" to "${limits.maxRiskPerTradePct} (paper policy default)",
+                "maxDailyLossPct" to limits.maxDailyLossPct.toString(),
+                "maxWeeklyLossPct" to "${limits.maxWeeklyLossPct} (since Monday, UTC)",
+                "maxDrawdownPct" to limits.maxDrawdownPct.toString(),
+                "minRiskReward" to limits.minRiskReward.toString(),
                 "veto" to "Deterministic Risk Engine has final veto; AI cannot modify or bypass it.",
-            )
+            ) }
             "InspectPaperPosition" -> mapOf("summary" to toolBackend.paperPositionSummary(), "simulatedOnly" to "true")
             "InspectPortfolio" -> portfolio()
             "InspectLearningHistory" -> mapOf("summary" to toolBackend.learningSummary())
@@ -392,7 +401,7 @@ class P23Facade(
 
     private fun readTools() = MarketReadTools(chartSeries() ?: error("No active chart series is available."), nowMs(),
         toolBackend.developmentLimit, toolBackend.levelForecast, toolBackend.positions, toolBackend.trials(), artifacts::formula,
-        { report, series -> com.fot.core.p23.qx.EvolutionMemory.remember(report, series, com.fot.core.p23.agent.knowledge.KnowledgeLedger(memoryStore, nowMs), memoryStore) })
+        { report, series -> com.fot.core.p23.qx.EvolutionMemory.remember(report, series, com.fot.core.p23.agent.knowledge.KnowledgeLedger(memoryStore, nowMs), memoryStore) }, scenarios, toolBackend.history)
 
     /** Without an ID it lists the stored hypotheses. A run that cannot be counted as a trial does not start. */
     private fun evaluateHypothesis(id: String?): Map<String, String> {
