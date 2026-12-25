@@ -321,8 +321,8 @@ The unchanged tests of commit `460320a5` ran once more and kept the 1,321 folder
 | Command | Exit code | Result |
 |---|---|---|
 | Tests of the old version (`:app:testDebugUnitTest :core:p23:test :core:autonomous:test`), folders kept | 0 | 19 minutes |
-| `OldFilesTest` over all its app folders: 1,547 records of 26 kinds, among them 9 missions, 10 frozen plans and 1,316 tries | 0 | Every value of the old text is in the new one. All 10 plans were prepared again from their data and gave the hash that they were saved with. No file was put aside |
-| A wider look, also over the files of the core tests: 5,763 records, 81 plans | 0 lost | Used once, not kept as a test |
+| `OldFilesTest` over all its app folders: 1,540 records of 26 kinds, among them 9 missions, 10 frozen plans and 1,316 tries | 0 | Every value of the old text is in the new one. All 10 plans were prepared again from their data and gave the hash that they were saved with. No file was put aside |
+| A wider look, also over the files of the core tests: 5,804 records, among them 81 plans | - | No value was lost. Used once, not kept as a test |
 | `OldFilesTest` with `app/src/test/resources/old_files.zip`, six small folders of the same run | 0 | Runs with every test run |
 
 Left out: the folders of `AppBackupTest`, which hold letters instead of records, and one in which a test damages a file on purpose. The files are
