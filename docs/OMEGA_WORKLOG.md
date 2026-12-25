@@ -314,7 +314,20 @@ The owner allowed two more hosts for this environment, so two checks ran for the
 The full run of all modules comes with the next slice. **No sign-in at Myfxbook was made.** The form of its answers comes from two published
 clients, so the first real one is still to be seen.
 
+### Slice: files of the version before OMEGA
+
+The unchanged tests of commit `460320a5` ran once more and kept the 1,321 folders and names that they wrote. The new code then read them.
+
+| Command | Exit code | Result |
+|---|---|---|
+| Tests of the old version (`:app:testDebugUnitTest :core:p23:test :core:autonomous:test`), folders kept | 0 | 19 minutes |
+| `OldFilesTest` over all its app folders: 1,547 records of 26 kinds, among them 9 missions, 10 frozen plans and 1,316 tries | 0 | Every value of the old text is in the new one. All 10 plans were prepared again from their data and gave the hash that they were saved with. No file was put aside |
+| A wider look, also over the files of the core tests: 5,763 records, 81 plans | 0 lost | Used once, not kept as a test |
+| `OldFilesTest` with `app/src/test/resources/old_files.zip`, six small folders of the same run | 0 | Runs with every test run |
+
+Left out: the folders of `AppBackupTest`, which hold letters instead of records, and one in which a test damages a file on purpose. The files are
+those of tests, so their content is made up. No file of a real phone was read.
+
 ### Next step
 
-Old saved files of the version before OMEGA are opened with the new code (`OldFilesTest`; the old tests are running to make the files). Then two
-datasets side by side, so that a mission can test SMT divergence. Then the full run and the release phase.
+Two datasets side by side, so that a mission can test SMT divergence. Then the full run and the release phase.
