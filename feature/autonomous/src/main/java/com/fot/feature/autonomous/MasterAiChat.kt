@@ -15,6 +15,11 @@ import com.fot.core.p23.agent.knowledge.KnowledgeQuery
 import com.fot.core.p23.agent.loop.AgentTask
 import com.fot.core.p23.agent.loop.AgentTaskStore
 import com.fot.core.p23.agent.loop.EvidenceState
+import com.fot.core.p23.omega.ai.AiModelRef
+import com.fot.core.p23.omega.ai.AiOffer
+import com.fot.core.p23.omega.ai.AiProgress
+import com.fot.core.p23.omega.ai.AiProvider
+import com.fot.core.p23.omega.ai.AiSession
 import com.fot.core.p23.qx.QxAgentPreview
 import com.fot.core.p23.qx.QxAgentSession
 import com.fot.core.p23.qx.QxDirectSession
@@ -38,6 +43,7 @@ import com.fot.core.p23.qx.mission.MissionBudget
 import com.fot.core.p23.qx.mission.MissionState
 import com.fot.core.p23.qx.mission.ResearchGoal
 import com.fot.core.p23.qx.mission.ResearchMission
+import com.fot.core.security.CredentialSlot
 import com.fot.core.security.QxCredentialVault
 import com.fot.feature.workspace.terminal.AnswerMark
 import com.fot.feature.workspace.terminal.AnswerMarks
@@ -46,8 +52,8 @@ import java.util.concurrent.Executors
 
 /** The price of one AI answer. */
 sealed interface AiPrice {
-    /** [send] sends [exactText] once, after the consent of the owner. */
-    class Offer(val model: String, val provider: String, val atMostUsd: BigDecimal, val exactText: String, val send: () -> ChatPrompt.Result) : AiPrice
+    /** [send] sends [exactText] once, after the consent of the owner, and tells what the model does. */
+    class Offer(val model: String, val provider: String, val atMostUsd: BigDecimal, val exactText: String, val send: ((AiProgress) -> Unit) -> ChatPrompt.Result) : AiPrice
     class None(val reason: String) : AiPrice
 }
 
@@ -59,9 +65,49 @@ class AiConnection(
     val agent: (String, Int, String) -> AgentPrice = { _, _, _ -> AgentPrice.None("This connection has no tools.") },
 )
 
-/** The direct connection with the key and the record of costs of this phone. The cheapest endpoint that keeps no data is taken. */
-fun directConnection(context: Context): AiConnection {
+/** Where the key of a provider is kept. */
+internal fun AiProvider.vault(context: Context) = QxCredentialVault(context, when (this) {
+    AiProvider.OPENROUTER -> CredentialSlot.OPENROUTER
+    AiProvider.ANTHROPIC -> CredentialSlot.ANTHROPIC
+    AiProvider.OPENAI -> CredentialSlot.OPENAI
+    AiProvider.GEMINI -> CredentialSlot.GEMINI
+})
+
+/** Who gets the text of a request to [model], for the notice before the consent. */
+internal fun receivers(model: String): String = AiModelRef.provider(model).let { if (it == AiProvider.OPENROUTER) "OpenRouter and this provider" else it.label }
+
+/**
+ * The connection with the keys and the record of costs of this phone. The name of the model decides which provider is asked, and
+ * nothing goes to another one. At OpenRouter the cheapest endpoint that keeps no data is taken.
+ */
+fun directConnection(context: Context, controller: AutonomousController): AiConnection {
     val app = context.applicationContext
+    val chat = controller.chat
+    fun direct() = AiSession(qxBudgetLedger(app), prices = { chat.settings.price(it) }, readKey = { it.vault(app).read() })
+    val router = routerConnection(app)
+    fun routed(model: String) = AiModelRef.provider(model) == AiProvider.OPENROUTER
+    return AiConnection(
+        price = { question, limit ->
+            if (routed(question.model)) router.price(question, limit) else direct().let { session ->
+                when (val o = session.priceAnswer(question, limit)) {
+                    is AiOffer.Blocked -> AiPrice.None(o.reason)
+                    is AiOffer.Ready -> AiPrice.Offer(question.model, o.ref.provider.label, o.atMostUsd, question.text()) { session.send(o, question, it) }
+                }
+            }
+        },
+        mission = { idea, limit -> if (routed(idea.model)) router.mission(idea, limit) else direct().propose(idea, limit) },
+        agent = { model, requests, limit ->
+            if (routed(model)) router.agent(model, requests, limit) else direct().let { session ->
+                when (val o = session.priceTask(model, requests, limit)) {
+                    is AiOffer.Blocked -> AgentPrice.None(o.reason)
+                    is AiOffer.Ready -> AgentPrice.Offer(model, o.ref.provider.label, o.requests, o.atMostUsd, nativeCalls = true) { session.open(o, progress = it) }
+                }
+            }
+        },
+    )
+}
+
+private fun routerConnection(app: Context): AiConnection {
     fun session() = QxDirectSession(qxBudgetLedger(app)) { QxCredentialVault(app).read() }
     return AiConnection(
         price = { question, limit ->
@@ -104,6 +150,9 @@ class MasterAiChat internal constructor(private val controller: AutonomousContro
     var busy: Boolean by mutableStateOf(false)
         private set
     var offer: Offer? by mutableStateOf(null)
+        private set
+    /** What the model does while an answer is written, or null. */
+    var progress: AiProgress? by mutableStateOf(null)
         private set
     /** A message about the conversation itself, such as a model that did not answer. */
     var notice: String? by mutableStateOf(store.problem)
@@ -330,8 +379,9 @@ class MasterAiChat internal constructor(private val controller: AutonomousContro
     fun dropOffer() { offer = null }
 
     private fun deliver(o: Offer) {
-        val result = runCatching(o.price.send).getOrElse { ChatPrompt.Result.Blocked("The request stopped. Check the record of costs.") }
+        val result = runCatching { o.price.send { p -> controller.publish { if (busy) progress = p } } }.getOrElse { ChatPrompt.Result.Blocked("The request stopped. Check the record of costs.") }
         controller.publish {
+            progress = null
             end(result is ChatPrompt.Result.Answered, if (result is ChatPrompt.Result.Answered) ANSWERED else "The model gave no answer")
             when (result) {
                 is ChatPrompt.Result.Blocked -> notice = result.reason

@@ -22,14 +22,20 @@ class ChatPrompt private constructor(val model: String, private val question: St
         class Blocked(val reason: String) : Result
     }
 
+    /** Everything that leaves the phone. */
+    internal fun messages() = listOf(AiMessage("system", RULES), AiMessage("user", buildString {
+        append("Question: ").append(question)
+        if (source.isNotEmpty()) append("\nBars or entries used: ").append(source)
+        append("\nEvidence:")
+        evidence.forEach { append('\n').append(it.id).append(": ").append(it.share) }
+    }))
+
+    /** The same as text, to show it before the consent. */
+    fun text(): String = messages().joinToString("\n") { it.content }
+
     internal fun request(id: String) = AiExecutionRequest(
         requestId = id, taskKind = AiTaskKind.SECONDARY_VERIFICATION,
-        messages = listOf(AiMessage("system", RULES), AiMessage("user", buildString {
-            append("Question: ").append(question)
-            if (source.isNotEmpty()) append("\nBars or entries used: ").append(source)
-            append("\nEvidence:")
-            evidence.forEach { append('\n').append(it.id).append(": ").append(it.share) }
-        })),
+        messages = messages(),
         maxOutputTokens = 800, temperature = 0.2, privacy = PrivacyPolicy(dataCollectionDeny = true, zeroDataRetention = true, allowFallbacks = false), modelOverride = model,
     )
 

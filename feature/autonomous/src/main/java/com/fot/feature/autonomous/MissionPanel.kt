@@ -53,7 +53,7 @@ typealias MissionModel = (idea: QxDirectIdea, cap: String) -> QxDiscoveryResult
 internal fun MissionPanel(controller: AutonomousController, onOpenChart: () -> Unit, onOpenLab: () -> Unit = {}) {
     val space = FotTheme.tokens.space
     val context = LocalContext.current.applicationContext
-    val ask = remember(context) { directConnection(context).mission }
+    val ask = remember(context) { directConnection(context, controller).mission }
     LaunchedEffect(Unit) { controller.loadMissions() }
     FotPanelSection(title = "Research mission", style = FotPanelStyle.CARD, testTag = "mission_panel",
         subtitle = "Choose the bars or write what to find out. FOT studies them, tests rules and keeps the last part of the data for one final test.") {

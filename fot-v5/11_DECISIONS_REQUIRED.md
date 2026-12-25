@@ -219,6 +219,16 @@ The 20 D13 decisions from Phase 1 (`fot-p1/registers/decision_register.json`) re
 - **Effect, scans:** the scans of phase 2.1 to 2.4 look for a call with a bracket behind it, so they do not see a call by reflection. `tools/omega/check_orders.py` looks for the names, also in strings, with this one file as its exception.
 - **Limits:** the names in the SDK were checked, its behaviour was not. Real orders stay BLOCKED until the owner has a verified account and decides again.
 
+### V5-DEC-22 — The owner can choose another AI provider than OpenRouter
+
+- **Status:** **DECIDED** — 2026-12-25, by the owner, who approved the plan "FOT OMEGA: implementation plan", phase F.
+- **Why:** the OMEGA contract asks for one Master AI that works with OpenRouter, Anthropic, OpenAI or Gemini.
+- **Effect:** the owner chooses one provider and one exact model in Settings and enters a key and, except for OpenRouter, the price. Everything stays off without them. Rules and formats: `docs/OMEGA_AI_PROVIDERS.md`.
+- **Effect, scans:** `tools/phase2/scan_phase2.py` allows five exact addresses in the file `AiWire.kt`, and no other.
+- **What does not change:** an AI cannot send an order, change a limit or run code. The question, the results that the AI asked for and facts about the chart leave the phone only after the owner agreed to the price and the receiver.
+- **A choice of this work, open to change:** the app speaks the four formats itself and does not use the libraries of the vendors.
+- **Limits:** no key was available, so no real provider was asked.
+
 ## 2. Phase 1 D13 decisions touched by V5 (all remain UNDECIDED)
 
 | D13 | Title | V5 packages that touch it | How the package stays neutral |

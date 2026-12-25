@@ -22,14 +22,15 @@ import com.fot.core.p23.agent.loop.EvidenceState
 import com.fot.core.p23.agent.loop.FotAgentTools
 import com.fot.core.p23.agent.loop.ToolRun
 import com.fot.core.p23.agent.loop.WorldFact
+import com.fot.core.p23.omega.ai.AiProgress
 import java.math.BigDecimal
 import java.util.UUID
 import java.util.concurrent.Executors
 
 /** The price of a task with tools. */
 sealed interface AgentPrice {
-    /** [open] connects the model after the consent of the owner; it sends nothing yet. */
-    class Offer(val model: String, val provider: String, val requests: Int, val atMostUsd: BigDecimal, val nativeCalls: Boolean, val open: () -> AgentModel) : AgentPrice
+    /** [open] connects the model after the consent of the owner; it sends nothing yet. It tells what the model does during a request. */
+    class Offer(val model: String, val provider: String, val requests: Int, val atMostUsd: BigDecimal, val nativeCalls: Boolean, val open: ((AiProgress) -> Unit) -> AgentModel) : AgentPrice
     class None(val reason: String) : AgentPrice
 }
 
@@ -49,6 +50,9 @@ class MasterAiTasks internal constructor(private val controller: AutonomousContr
     var working: String? by mutableStateOf(null)
         private set
     var notice: String? by mutableStateOf(null)
+        private set
+    /** What the model does during the request that runs, or null. */
+    var progress: AiProgress? by mutableStateOf(null)
         private set
 
     private val worker by lazy { Executors.newSingleThreadExecutor { job -> Thread(job, "fot-agent").apply { isDaemon = true } } }
@@ -118,7 +122,7 @@ class MasterAiTasks internal constructor(private val controller: AutonomousContr
         val o = offer ?: return
         if (working != null) return
         offer = null
-        val model = runCatching(o.price.open).getOrElse { notice = "The AI provider cannot be reached."; return }
+        val model = runCatching { o.price.open { p -> controller.publish { if (working == o.task.id) progress = p } } }.getOrElse { notice = "The AI provider cannot be reached."; return }
         agreed = o.task.id to model
         run(o.task, model)
     }
@@ -221,13 +225,14 @@ class MasterAiTasks internal constructor(private val controller: AutonomousContr
         working = task.id
         controller.latestWork = task.id
         put(task)
-        val next = AgentRunner(model, tools, store::save, nowMs, show = { t -> controller.publish { put(t) } })
+        val next = AgentRunner(model, tools, store::save, nowMs, show = { t -> controller.publish { put(t); progress = null } })
         runner = next
         worker.execute {
             val end = runCatching { controller.research.run(task.id, holdLimitMs = HOLD_LIMIT_MS, active = { task.id == working }) { next.run(withChart(task)) } }
             controller.publish {
                 runner = null
                 working = null
+                progress = null
                 artifactsRevision++
                 end.onSuccess { t -> put(t); if (t.state == AgentTaskState.DONE) chat.taskDone(t) }
                     .onFailure { notice = "The task stopped: ${it.javaClass.simpleName}" }

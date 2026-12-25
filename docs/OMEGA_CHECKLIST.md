@@ -45,7 +45,7 @@ The order of the work. `docs/OMEGA_TRACEABILITY.md` says for each requirement wh
 - [x] The engines, the World Model and the saved signals on the screens
 
 ## F. Master AI
-- [ ] Provider adapters with streaming, limits, cost and usage
+- [x] Provider adapters with streaming, limits, cost and usage
 - [ ] Mission, inventory, compute and compare tools
 - [ ] Voice on every screen
 - [ ] Hostile texts give no permission

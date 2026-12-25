@@ -149,7 +149,7 @@ private fun LabPhases(m: ResearchMission) {
 private fun LabPanel(controller: AutonomousController, m: ResearchMission, section: LabSection, choose: (LabSection) -> Unit, open: Boolean, onFold: (() -> Unit)?, modifier: Modifier) {
     val t = FotTheme.tokens
     val context = LocalContext.current.applicationContext
-    val ask = remember(context) { directConnection(context).mission }
+    val ask = remember(context) { directConnection(context, controller).mission }
     val running = controller.missionRunning
     val searches by missionSearches(controller, m, running)
     Column(modifier.background(t.colors.surface).testTag("lab_panel")) {

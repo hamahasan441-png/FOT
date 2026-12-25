@@ -21,6 +21,7 @@ import com.fot.core.designsystem.components.FotNotice
 import com.fot.core.designsystem.components.FotTextField
 import com.fot.core.designsystem.theme.FotTheme
 import com.fot.core.p23.marketdata.catalog.DatasetManifest
+import com.fot.core.p23.omega.ai.AiModelRef
 import com.fot.core.p23.qx.mission.MissionBudget
 import com.fot.core.p23.qx.mission.MissionForm
 import com.fot.core.p23.qx.mission.ResearchGoal
@@ -145,9 +146,9 @@ internal fun NewMission(controller: AutonomousController, ask: MissionModel, onS
     Choice("Storage at most, in MB", listOf(50, 200, 1_000), storage, "mission_storage") { storage = it }
     Choice("AI proposals", listOf(0, 1, 2, 3), proposals, "mission_ai") { proposals = it; consent = false }
     if (proposals > 0) {
-        FotTextField(model, { model = it.take(200); consent = false }, "Exact OpenRouter model", testTag = "mission_model")
+        FotTextField(model, { model = it.take(200); consent = false }, "Exact model, as in Settings", testTag = "mission_model")
         FotTextField(usd, { usd = it.take(12); consent = false }, "At most, in USD, for all proposals", testTag = "mission_usd")
-        FotNotice("FOT sends up to $proposals prompts to OpenRouter and the provider of the model, with the key from Settings. A prompt holds your instruction, results of the studies and matching knowledge. It holds no prices.", tone = colors.warning)
+        FotNotice("FOT sends up to $proposals prompts to ${receivers(model)}, with the key from Settings. A prompt holds your instruction, results of the studies and matching knowledge. It holds no prices.", tone = colors.warning)
         QuantActionRow { FotFilterChip("I agree to these requests and their cost", consent, { consent = !consent }, testTag = "mission_consent") }
     }
     FotButton(if (draft.source == null) "Start the mission" else "Start Backtest", onClick = {
@@ -156,6 +157,7 @@ internal fun NewMission(controller: AutonomousController, ask: MissionModel, onS
         val limit = usd.trim().toBigDecimalOrNull()
         problem = when {
             proposals > 0 && !consent -> "Agree to the AI requests or set them to 0."
+            proposals > 0 && AiModelRef.parse(model).let { it == null || !it.provider.checked && controller.chat.settings.price(it)?.valid != true } -> "Choose the AI model and its price in Settings first, or set the proposals to 0."
             proposals > 0 && (limit == null || limit.signum() <= 0) -> "Enter the highest cost in USD, for example 0.50."
             spent == null -> "The record of AI costs cannot be read, so no request can be sent. Set the AI proposals to 0."
             else -> {

@@ -26,7 +26,7 @@ Class names in the columns are unique file names without `.kt`.
 | ID | Requirement | State | Code | Tests | Evidence or gap |
 |---|---|---|---|---|---|
 | 2.1 | Android standalone, no server needed | IMPLEMENTED | AppContainer | NavigationAndShellTest | Services in `services/` are optional tools |
-| 2.2 | One Master AI, one chosen provider and model at a time | PARTIAL | QxAgentSession | QxAgentSessionTest | OpenRouter only |
+| 2.2 | One Master AI, one chosen provider and model at a time | IMPLEMENTED | AiSession, AiProviders, AiModelSection | AiSessionTest, AiModelUiTest | OpenRouter, Anthropic, OpenAI or Gemini. An answer of another model is refused. No real provider was asked: no key here |
 | 2.3 | Exactly three main screens | IMPLEMENTED | FotApp | N02AppShellTest |  |
 | 2.4 | Fullscreen OMEGA Lab, opened by Start Backtest | IMPLEMENTED | OmegaLabScreen, FotApp | OmegaLabUiTest, N02AppShellTest |  |
 | 2.5 | Voice and text everywhere | PARTIAL | Speech | - | Only in the Master AI sheet |
@@ -108,7 +108,7 @@ Class names in the columns are unique file names without `.kt`.
 | 6.1 | Seven layers in one AI, Mission Director | PARTIAL | MissionRunner | MissionRunnerTest |  |
 | 6.2 | Typed tools with time limits, permissions, errors | IMPLEMENTED | ToolRegistry | AgentRunnerTest |  |
 | 6.3 | Mission, compare, inventory and compute tools | PARTIAL | AgentTools | AgentRunnerTest |  |
-| 6.4 | Provider adapters with streaming, limits, cost, usage | PARTIAL | QxOpenRouterHttp | QxOpenRouterHttpTest | One provider, no streaming |
+| 6.4 | Provider adapters with streaming, limits, cost, usage | IMPLEMENTED | AiWire, AiHttp, AiSession, QxOpenRouterHttp, AgentRunner | AiSessionTest, AgentRunnerTest, QxOpenRouterHttpTest, AiModelUiTest | docs/OMEGA_AI_PROVIDERS.md. OpenRouter shows no progress while it answers. Tested with texts in the documented formats, not with a real provider |
 | 6.5 | Outside text gives no permission | IMPLEMENTED | AgentTools | AgentRunnerTest |  |
 | 6.6 | AI cannot change risk limits, checks or holdout | IMPLEMENTED | AgentTools | AgentRunnerTest |  |
 

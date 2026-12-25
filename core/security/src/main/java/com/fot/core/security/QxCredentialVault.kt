@@ -6,13 +6,21 @@ import com.fot.core.common.FotResult
 import kotlinx.serialization.json.Json
 import java.io.File
 
-/** User-entered OpenRouter credential only. Never included in backup or export.
+/** The place of one key. Each has its own Keystore key and file, so removing one leaves the others. */
+enum class CredentialSlot(internal val alias: String, internal val file: String, internal val aad: String) {
+    OPENROUTER("fot.qx.openrouter.v1", "qx-openrouter.sealed", "FOT/QX02/OpenRouter/v1"),
+    ANTHROPIC("fot.ai.anthropic.v1", "ai-anthropic.sealed", "FOT/AI/Anthropic/v1"),
+    OPENAI("fot.ai.openai.v1", "ai-openai.sealed", "FOT/AI/OpenAI/v1"),
+    GEMINI("fot.ai.gemini.v1", "ai-gemini.sealed", "FOT/AI/Gemini/v1"),
+}
+
+/** The key that the owner entered for one AI provider. Never included in backup or export.
  * No network calls; callers must separately enforce explicit consent and budget.
  */
-class QxCredentialVault(context: Context) {
-    private val cipher = CredentialCipher(AndroidKeystoreAesKeyProvider(), "fot.qx.openrouter.v1")
-    private val file = AtomicFile(File(context.applicationContext.noBackupFilesDir, "qx-openrouter.sealed"))
-    private val aad = "FOT/QX02/OpenRouter/v1".toByteArray(Charsets.UTF_8)
+class QxCredentialVault(context: Context, slot: CredentialSlot = CredentialSlot.OPENROUTER) {
+    private val cipher = CredentialCipher(AndroidKeystoreAesKeyProvider(), slot.alias)
+    private val file = AtomicFile(File(context.applicationContext.noBackupFilesDir, slot.file))
+    private val aad = slot.aad.toByteArray(Charsets.UTF_8)
     private val json = Json
 
     private companion object { val lock = Any() }
@@ -21,6 +29,8 @@ class QxCredentialVault(context: Context) {
     fun save(secret: ByteArray): Boolean = synchronized(lock) { saveLocked(secret) }
     fun read(): ByteArray? = synchronized(lock) { readLocked() }
     fun clear(): Boolean = synchronized(lock) { clearLocked() }
+    /** True when something is stored. Only [read] tells whether it can be opened. */
+    fun holds(): Boolean = synchronized(lock) { file.baseFile.exists() }
 
     private fun saveLocked(secret: ByteArray): Boolean {
         try {

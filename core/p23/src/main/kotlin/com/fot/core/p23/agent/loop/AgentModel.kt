@@ -2,6 +2,7 @@ package com.fot.core.p23.agent.loop
 
 import com.fot.core.p23.agent.ToolInputField
 import com.fot.core.p23.agent.ToolInputType
+import com.fot.core.p23.omega.ai.AiUsage
 import java.math.BigDecimal
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -24,12 +25,14 @@ class ModelCall(val tool: String, val args: JsonObject)
 sealed interface AgentReply {
     /** What was set aside for the request before it was sent. It is never paid back. */
     val reservedUsd: BigDecimal
+    /** What the request really used, or null when the provider did not say it. */
+    val usage: AiUsage?
 
-    class Calls(val calls: List<ModelCall>, override val reservedUsd: BigDecimal) : AgentReply
+    class Calls(val calls: List<ModelCall>, override val reservedUsd: BigDecimal, override val usage: AiUsage? = null) : AgentReply
     /** The model answered, but not with calls that can be read. */
-    class Unreadable(val reason: String, override val reservedUsd: BigDecimal) : AgentReply
-    /** No answer. [again] is true when the provider refused the work for the moment, so another request makes sense. */
-    class Failed(val reason: String, override val reservedUsd: BigDecimal, val again: Boolean = false) : AgentReply
+    class Unreadable(val reason: String, override val reservedUsd: BigDecimal, override val usage: AiUsage? = null) : AgentReply
+    /** No answer. [again] is true when the provider refused the work for the moment, so another request makes sense after [waitMs], if it named a time. */
+    class Failed(val reason: String, override val reservedUsd: BigDecimal, val again: Boolean = false, val waitMs: Long = 0, override val usage: AiUsage? = null) : AgentReply
 }
 
 /** The AI model of the owner behind one consent. Every request reserves its highest price first. */

@@ -252,6 +252,19 @@ object QxAiDiscovery {
             timeoutMs = 30_000L, modelOverride = model,
         )
 
+    /** True when the question has a size that FOT may send. */
+    internal fun bounded(idea: QxDirectIdea) = idea.datasetId.isNotBlank() && idea.symbol.isNotBlank() && idea.symbol.length <= 80 &&
+        idea.goal.length <= 1000 && idea.goal.trim().length >= 8 && idea.knowledge.text.length <= MAX_KNOWLEDGE
+
+    /** The question for a provider that has a format of its own. */
+    internal fun messages(idea: QxDirectIdea): List<AiMessage> = buildRequest(idea.symbol, idea.timeframe, idea.model, idea.goal, "messages", idea.knowledge.text).messages
+
+    /** The draft in [raw], with the knowledge that the model had. */
+    internal fun read(idea: QxDirectIdea, auditId: String, raw: String): QxDiscoveryResult = when (val parsed = parseDraft(idea.datasetId, idea.symbol, idea.timeframe, idea.model, auditId, raw)) {
+        is QxDiscoveryResult.Blocked -> QxDiscoveryResult.Blocked(parsed.reason + " Reservation retained.")
+        is QxDiscoveryResult.Proposed -> parsed.copy(draft = parsed.draft.copy(knowledgeRefs = idea.knowledge.refs))
+    }
+
     internal fun parseDraft(datasetId: String, symbol: String, timeframe: Timeframe,
                             model: String, auditId: String, raw: String): QxDiscoveryResult {
         fun blocked(reason: String) = QxDiscoveryResult.Blocked(reason)

@@ -162,7 +162,7 @@ fun FotApp(
         val autonomousController = controllers.autonomous
         val institutionalController = controllers.institutional
         // A mission that the owner did not stop goes on when the app opens again.
-        LaunchedEffect(autonomousController) { autonomousController.resumeMissionLater(directConnection(appContext).mission) }
+        LaunchedEffect(autonomousController) { autonomousController.resumeMissionLater(directConnection(appContext, autonomousController).mission) }
         LaunchedEffect(autonomousController) { autonomousController.researcher.appStarted(); autonomousController.alerts.appStarted() }
 
         // V5 N04: command palette, shortcuts sheet and recents (bounded to 20, files/fot/command_recents.txt).

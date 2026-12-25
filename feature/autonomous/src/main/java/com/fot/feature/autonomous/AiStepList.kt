@@ -29,6 +29,7 @@ import com.fot.core.designsystem.theme.FotTheme
 import com.fot.core.p23.agent.loop.AgentTask
 import com.fot.core.p23.agent.loop.AgentTaskState
 import com.fot.core.p23.agent.loop.EvidenceState
+import com.fot.core.p23.omega.ai.AiProgress
 import com.fot.feature.workspace.terminal.color
 import com.fot.feature.workspace.terminal.sigil
 
@@ -64,14 +65,14 @@ internal fun AiHero(controller: AutonomousController, chat: MasterAiChat) {
 
 /** The calls of a task under each other, joined by a line. Every row is a call that FOT ran, not one that the model talks about. */
 @Composable
-internal fun TaskSteps(task: AgentTask, running: Boolean) {
+internal fun TaskSteps(task: AgentTask, running: Boolean, progress: AiProgress? = null) {
     val now = if (running) AiSteps.of(task).lastOrNull()?.takeIf { it.state == StepState.RUNS && it.id.startsWith("R") } else null
     Column(Modifier.fillMaxWidth()) {
         task.evidence.forEachIndexed { i, e ->
             val state = when (e.state) { EvidenceState.OK -> "ran"; EvidenceState.STARTED -> "runs"; EvidenceState.FAILED -> "failed"; EvidenceState.INTERRUPTED -> "interrupted" }
             StepRow(AiSteps.step(e), "${e.id} · ${MasterAiTasks.line(e)} · $state", i == 0, i == task.evidence.lastIndex && now == null, running, "chat_task_call_${e.id}")
         }
-        if (now != null) StepRow(now, "The model works on request ${task.requests.size} of ${task.limits.requests}", task.evidence.isEmpty(), true, true, "chat_task_now")
+        if (now != null) StepRow(now, "${progress?.words ?: "The model works"} (request ${task.requests.size} of ${task.limits.requests})", task.evidence.isEmpty(), true, true, "chat_task_now")
     }
 }
 

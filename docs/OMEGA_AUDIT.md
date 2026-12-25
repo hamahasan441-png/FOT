@@ -88,6 +88,7 @@ Older open defects stay in `FOT_DEFECT_REGISTER.json`: DEF-015 (book only as sna
 - V5-DEC-08: no screenshot tests.
 - V5-DEC-10: calm look, movement only from real events.
 - V5-DEC-11: no path for orders with real money. V5-DEC-21 refines it for demo orders.
+- V5-DEC-22: Anthropic, OpenAI and Gemini beside OpenRouter, one at a time (`docs/OMEGA_AI_PROVIDERS.md`).
 - V5-DEC-13 and 14: the bot check of the bank is not worked around.
 - V5-DEC-15: the chart fills at least 70 % of a phone screen.
 

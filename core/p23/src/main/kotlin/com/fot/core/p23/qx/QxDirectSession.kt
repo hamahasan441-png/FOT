@@ -68,9 +68,7 @@ class QxDirectSession internal constructor(
     @Synchronized fun preview(idea: QxDirectIdea, capText: String): QxPreview {
         if (started || cancelled.get()) return QxPreview.Blocked("Start a fresh preview.")
         started = true
-        if (!QxDirectRequestContract.exact(idea.model) || idea.datasetId.isBlank() || idea.symbol.length !in 1..80 ||
-            idea.symbol.isBlank() || idea.goal.trim().length !in 8..1000 || idea.goal.length > 1000 ||
-            idea.knowledge.text.length > QxAiDiscovery.MAX_KNOWLEDGE)
+        if (!QxDirectRequestContract.exact(idea.model) || !QxAiDiscovery.bounded(idea))
             return QxPreview.Blocked("Choose an exact text model and a bounded research question.")
         input = idea
         return offer(idea.model, capText) { QxAiDiscovery.buildRequest(idea.symbol, idea.timeframe, idea.model, idea.goal, id, idea.knowledge.text) }
@@ -124,10 +122,7 @@ class QxDirectSession internal constructor(
     @Synchronized fun send(quote: QxDirectQuote, consent: Boolean): QxDiscoveryResult = if (!::input.isInitialized) QxDiscoveryResult.Blocked("Review a fresh quote and confirm one request.")
         else when (val reply = transmit(quote, consent)) {
         is Reply.Blocked -> QxDiscoveryResult.Blocked(reply.reason)
-        is Reply.Content -> when (val parsed = QxAiDiscovery.parseDraft(input.datasetId, input.symbol, input.timeframe, input.model, id, reply.raw)) {
-            is QxDiscoveryResult.Blocked -> QxDiscoveryResult.Blocked(parsed.reason + " Reservation retained.")
-            is QxDiscoveryResult.Proposed -> parsed.copy(draft = parsed.draft.copy(knowledgeRefs = input.knowledge.refs))
-        }
+        is Reply.Content -> QxAiDiscovery.read(input, id, reply.raw)
     }
 
     /** Sends [question], which must be the one of the preview, and checks the answer against its evidence. */
