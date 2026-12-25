@@ -2,9 +2,9 @@
  "schema": 1,
  "updated_on": "2026-12-25",
  "branch": "claude/awesome-allen-4hsel4",
- "base_commit": "d0c9f2f",
- "pull_request": "https://github.com/hamahasan441-png/FOT/pull/56",
- "earlier_pull_request": "https://github.com/hamahasan441-png/FOT/pull/53",
+ "base_commit": "06d9f61",
+ "pull_request": "https://github.com/hamahasan441-png/FOT/pull/PENDING",
+ "earlier_pull_request": "https://github.com/hamahasan441-png/FOT/pull/56",
  "status_words": {
   "DONE": "The planned part runs and its tests pass.",
   "PARTLY_DONE": "A named part is missing.",
@@ -1087,6 +1087,85 @@
    "limitations": "No real model took it. It costs nothing until the owner sets a key and a limit.",
    "remaining_risks": "Twelve questions do not rank two good models.",
    "next_action": "The owner lets a model take it."
+  },
+  {
+   "id": "O3-1",
+   "phase": "V7 OMEGA",
+   "title": "Questions with reasons, and the choice of the next one",
+   "status": "DONE",
+   "depends_on": [
+    "O2-2"
+   ],
+   "commits": [],
+   "files": [
+    "core/p23/src/main/kotlin/com/fot/core/p23/qx/researcher/IdeaBank.kt",
+    "core/p23/src/main/kotlin/com/fot/core/p23/qx/researcher/QuestionBook.kt",
+    "core/p23/src/main/kotlin/com/fot/core/p23/qx/mission/MissionQuestion.kt",
+    "core/p23/src/main/kotlin/com/fot/core/p23/qx/mission/MissionRunner.kt",
+    "core/p23/src/main/kotlin/com/fot/core/p23/qx/QxFormulaDiscovery.kt"
+   ],
+   "upstream": [],
+   "tests": [
+    "QuestionBookTest",
+    "ResearcherTest"
+   ],
+   "result": "Ten reasons, four conditions and 45 pairs, each a rule with its own reason. The next question is the kind whose results leave the most room. In a simulation a good kind gets more than a fifth of the effort instead of a twelfth.",
+   "limitations": "No new kind of reason is invented.",
+   "remaining_risks": "The reasons can all be wrong for these markets.",
+   "next_action": "None."
+  },
+  {
+   "id": "O3-2",
+   "phase": "V7 OMEGA",
+   "title": "The researcher: limits, prices, tests on new prices, places on the desk and self check",
+   "status": "DONE",
+   "depends_on": [
+    "O3-1",
+    "O1-2"
+   ],
+   "commits": [],
+   "files": [
+    "core/p23/src/main/kotlin/com/fot/core/p23/qx/researcher/Researcher.kt",
+    "core/p23/src/main/kotlin/com/fot/core/p23/qx/researcher/ResearcherLimits.kt",
+    "core/p23/src/main/kotlin/com/fot/core/p23/qx/evolution/StrategyEvolution.kt",
+    "core/p23/src/main/kotlin/com/fot/core/p23/desk/DeskObservers.kt"
+   ],
+   "upstream": [],
+   "tests": [
+    "ResearcherTest",
+    "StrategyEvolutionTest"
+   ],
+   "result": "Forty simulated nights with restarts stayed inside 2 questions a night and 100 rules a month. Seven nights on real prices: 14 questions, 18 rules, all counted, none passed.",
+   "limitations": "A rule needs 30 trades on new prices before it can be confirmed.",
+   "remaining_risks": "None known.",
+   "next_action": "Step O4 adapts the size of a position to the evidence."
+  },
+  {
+   "id": "O3-3",
+   "phase": "V7 OMEGA",
+   "title": "The researcher in the app: night work, stop button and screen",
+   "status": "DONE",
+   "depends_on": [
+    "O3-2"
+   ],
+   "commits": [],
+   "files": [
+    "feature/autonomous/src/main/java/com/fot/feature/autonomous/ResearcherController.kt",
+    "feature/autonomous/src/main/java/com/fot/feature/autonomous/ResearcherSection.kt",
+    "feature/autonomous/src/main/java/com/fot/feature/autonomous/DeskController.kt",
+    "feature/autonomous/src/main/java/com/fot/feature/autonomous/AutonomousController.kt",
+    "app/src/main/java/com/fot/app/ResearcherWork.kt"
+   ],
+   "upstream": [],
+   "tests": [
+    "ResearcherUiTest",
+    "MissionPowerTest",
+    "PaperDeskUiTest"
+   ],
+   "result": "The owner accepts the terms once and switches it on. The screen shows the next question with its reason, the limits, the results, the self check and a diary. Stop everything stops it.",
+   "limitations": "Not tried on a real phone. Android decides when a closed app gets time.",
+   "remaining_risks": "The maker of a phone can end background apps.",
+   "next_action": "The owner lets it run for seven nights on the phone."
   }
  ]
 }
