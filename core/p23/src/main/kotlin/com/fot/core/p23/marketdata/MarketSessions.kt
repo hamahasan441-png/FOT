@@ -63,6 +63,11 @@ object MarketSessions {
         }
     }
 
+    const val FX_WEEKEND_ID = "FX_WEEKEND"
+
+    /** The trading hours that a contract names, or null when they are not known here. */
+    fun byId(id: String): ExpectedClosureRule? = if (id == FX_WEEKEND_ID) FX_WEEKEND else null
+
     const val FX_WEEKEND_CLOSURE_LABEL = "FX weekend closure (Fri 17:00 to Sun 17:00 America/New_York)"
 
     private val NEW_YORK: ZoneId = ZoneId.of("America/New_York")
