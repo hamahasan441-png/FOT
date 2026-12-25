@@ -207,8 +207,34 @@ ran with the file in the slice before.
 
 Not run for this slice: the release build, the benchmarks, the Python and Go tests of the services. No phone was used.
 
+### Slice: the AI provider is the choice of the owner
+
+What a person sees in Settings, Master AI:
+
+- One provider and one model at a time: OpenRouter as before, and now Anthropic, OpenAI and Gemini directly. Each has its own key, encrypted
+  on the phone. A key is never shown again and can be deleted.
+- OpenRouter tells its prices. The three others do not, so the owner writes down the price of the model and nothing is sent without it. Before
+  each request the highest possible cost is reserved from the limit, and the tokens that the provider counted are shown afterwards.
+- While an answer comes, the screen says how much of it has arrived. When a provider asks to wait, FOT waits that long or says that it did not.
+
+The wire formats were written from the documentation of Anthropic and from the published schemas of OpenAI and Google, because the documentation
+pages of these two cannot be reached from here. Every format is tested against recorded forms of answers on a local test server. **No request
+went to a real provider**, so the first real answer of each one is still to be seen.
+
+Found on the way: Gemini arguments that are no object were taken as an empty call. They are a broken answer now. The scan for network addresses
+knows the new hosts by file and full address (V5-DEC-22).
+
+| Command | Exit code | Result |
+|---|---|---|
+| Unit tests of all modules with `lintDebug --continue`, in the background | 0 | 2,250 tests, 0 failed, 10 skipped. Lint passed. 13 minutes |
+| `AiSessionTest`, `AiModelUiTest`, `SavedFilesTest`, the tests of `:core:security` before that | 0 | 0 failed |
+| All scans in `tools/`, the checks of artifacts, orders and the matrix | 0 | |
+
+The 10 skipped tests are the same as before: 8 benchmarks on demand and 2 that need the SDK file of the bank.
+
+Not run for this slice: the release build, the benchmarks, the Python and Go tests of the services. No phone was used.
+
 ### Next step
 
-Phase F. First the providers of the Master AI: Anthropic, OpenAI and Gemini beside OpenRouter, one at a time, with one key each, progress
-while an answer comes, waiting times, prices and the tokens that the provider counted. Then the missing tools, voice on every screen and the
-tests with hostile text.
+The new tools of Master AI (list of the data, missions to write down, read and compare, all 24 engines in one call, rules from fixed parts, a
+download to suggest, undo on the chart), with tests that use hostile text. Then the view of all work in one order and voice on every screen.
