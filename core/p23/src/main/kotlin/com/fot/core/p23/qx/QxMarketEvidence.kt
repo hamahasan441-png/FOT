@@ -12,6 +12,7 @@ import com.fot.core.autonomous.observer.MarketObserver
 import com.fot.core.autonomous.observer.ObservationPolarity
 import com.fot.core.autonomous.observer.ObserverRequest
 import com.fot.core.autonomous.observer.StructureAnalysis
+import com.fot.core.autonomous.observer.SwingPoint
 import com.fot.core.autonomous.regime.AdxEmaRegimeModel
 import com.fot.core.autonomous.regime.RegimeLabel
 import com.fot.core.model.Candle
@@ -35,6 +36,10 @@ internal object QxMarketEvidence {
         return listOf(HigherTimeframeSeries(target.label, target, bars))
     }
 
+    /** The nearest confirmed swing low at or below [close] and the nearest swing high at or above it. */
+    internal fun nearest(known: List<SwingPoint>, close: Double): Pair<SwingPoint?, SwingPoint?> =
+        known.filter { !it.isHigh && it.price <= close }.maxByOrNull { it.price } to known.filter { it.isHigh && it.price >= close }.minByOrNull { it.price }
+
     fun analyze(request: QxAnalysisRequest, closed: List<Candle>, structure: StructureAnalysis,
                 fingerprint: String?): List<QxRoleResult> {
         fun result(id: String, status: QxRoleStatus, method: String, evidence: List<String>,
@@ -42,8 +47,7 @@ internal object QxMarketEvidence {
             QxRoleResult(id, status, method, request.asOfMs, fingerprint, evidence, direction, limits)
         val last = closed.last()
         val known = structure.swings.filter { it.confirmedAtIndex <= closed.lastIndex }
-        val support = known.filter { !it.isHigh && it.price <= last.close }.maxByOrNull { it.price }
-        val resistance = known.filter { it.isHigh && it.price >= last.close }.minByOrNull { it.price }
+        val (support, resistance) = nearest(known, last.close)
         val step = request.timeframe.minutes * 60_000L
         val levels = listOfNotNull(
             support?.let { "support=${it.price}; confirmedAtMs=${closed[it.confirmedAtIndex].openTimeEpochMs + step}" },

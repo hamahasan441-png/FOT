@@ -53,6 +53,7 @@ class ChartDrawingTools(
         val scope = ToolExecutionScope.current() ?: error("Drawing needs an active tool execution scope.")
         if (!scope.mutate { drawings.add(drawing) }) error("The chart did not take the drawing.")
         ResearchProbe.current()?.emit(ResearchEventKind.DRAWING_CREATED, id, shape.anchors.minOf { it.timeMs }, shape.anchors.maxOf { it.timeMs }, shape.anchors.maxOf { it.price }, shape.anchors.minOf { it.price }, words)
+        shape.anchors.first().let { ResearchProbe.current()?.place(words, it.timeMs, it.price, closed.last().openTimeEpochMs + step, id) }
         return mapOf("status" to "DRAWN", "id" to id, "kind" to kind, "from" to shape.anchors.minOf { it.timeMs }.toString(), "to" to shape.anchors.maxOf { it.timeMs }.toString(), "label" to drawing.label) +
             shape.facts + ("note" to shape.note)
     }

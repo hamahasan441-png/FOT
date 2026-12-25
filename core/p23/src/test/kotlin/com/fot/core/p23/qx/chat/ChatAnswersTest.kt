@@ -1,5 +1,6 @@
 package com.fot.core.p23.qx.chat
 
+import com.fot.core.autonomous.live.LiveMarket
 import com.fot.core.model.Candle
 import com.fot.core.model.Timeframe
 import com.fot.core.p23.agent.knowledge.KnowledgeSearchResult
@@ -54,6 +55,26 @@ class ChatAnswersTest {
         assertTrue(a.text, resistance == null || resistance > price)
         val line = a.evidence.first { it.ref == "B03" }.text
         listOfNotNull(support, resistance).forEach { v -> assertTrue(line, ChatPrompt.numbers(line).any { it.toDouble() == v }) }
+    }
+
+    @Test fun aSourceKnowsTheBarsThatItRestsOn() {
+        val market = LiveMarket("XAUUSD", "5m")
+        fun of(topic: ChartTopic) = ChatAnswers(ChatLanguage.ENGLISH).chart(study(QxSourceKind.EXCHANGE_CLOSED_BARS), topic, market = market).evidence
+        val byTime = bars.associateBy { it.openTimeEpochMs }
+        val all = of(ChartTopic.LEVELS) + of(ChartTopic.SWEEPS)
+        val levels = all.first { it.ref == "B03" }
+        assertTrue(levels.places.isNotEmpty())
+        // The place has the number that the line says, on the bar that made it.
+        levels.places.forEach { p ->
+            assertTrue(levels.text, ChatPrompt.numbers(levels.text).any { it.toDouble() == p.price })
+            assertEquals(p.price, byTime.getValue(p.timeMs).let { if (p.text == "Support") it.low else it.high }, 0.0)
+        }
+        val swings = all.first { it.ref == "B02" }.places
+        assertEquals(4, swings.size)
+        swings.forEach { p -> assertEquals(p.price, byTime.getValue(p.timeMs).let { if (p.text == "Swing low") it.low else it.high }, 0.0) }
+        all.filter { it.ref == "support-sweeps" }.flatMap { it.places }.forEach { p -> byTime.getValue(p.timeMs).let { assertTrue(it.low < p.price && it.close > p.price) } }
+        assertTrue("nothing before the last bar that was read may show them", all.flatMap { it.places }.all { it.seenUntilMs == bars.last().openTimeEpochMs + step && it.market == market })
+        assertTrue("a place needs a chart", answer(ChartTopic.LEVELS).evidence.all { it.places.isEmpty() })
     }
 
     @Test fun aResearchSaysBeforeItStartsThatItWillChangeTheChart() {

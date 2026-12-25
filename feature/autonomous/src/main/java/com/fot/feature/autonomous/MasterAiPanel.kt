@@ -4,6 +4,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -15,12 +18,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import com.fot.core.designsystem.components.FotBadge
 import com.fot.core.designsystem.components.FotButton
@@ -36,6 +41,7 @@ import com.fot.core.designsystem.components.FotTextField
 import com.fot.core.designsystem.components.FotTone
 import com.fot.core.designsystem.fx.FotAiMark
 import com.fot.core.designsystem.fx.AiMood
+import com.fot.core.designsystem.fx.fotSurface
 import com.fot.core.designsystem.theme.FotTheme
 import com.fot.core.p23.agent.loop.AgentTask
 import com.fot.core.p23.agent.loop.AgentTaskState
@@ -53,7 +59,7 @@ private const val SHOWN_TURNS = 4
 
 /** Ask Master AI by text or voice. The newest question stands first, with its answers below it. */
 @Composable
-internal fun MasterAiPanel(controller: AutonomousController, onOpenChart: () -> Unit, onSection: (QuantDestination) -> Unit) {
+internal fun MasterAiPanel(controller: AutonomousController, onOpenChart: () -> Unit, onShowPlace: () -> Unit, onSection: (QuantDestination) -> Unit) {
     val space = FotTheme.tokens.space
     val colors = FotTheme.tokens.colors
     val context = LocalContext.current.applicationContext
@@ -93,8 +99,14 @@ internal fun MasterAiPanel(controller: AutonomousController, onOpenChart: () -> 
             chat.offer?.let { AiOffer(chat, it) }
             chat.tasks.offer?.let { TaskOffer(chat, it) }
             val questions = chat.messages.filter { it.fromOwner }.asReversed()
+            // A mark of the chart can belong to an earlier question.
+            LaunchedEffect(chat.source) {
+                val s = chat.source ?: return@LaunchedEffect
+                val at = chat.messages.firstOrNull { it.id == s.answer }?.let { a -> questions.indexOfFirst { it.id == a.answers } } ?: -1
+                if (at < 0) chat.sourceSeen(s) else if (at >= turns) turns = at + 1
+            }
             questions.take(turns).forEach { q ->
-                Turn(controller, chat, q, chat.messages.filter { it.answers == q.id }, onOpenChart, onSection) { speaker.speak(it, speechLanguageOf(it, chat.settings.speechLanguage)) }
+                Turn(controller, chat, q, chat.messages.filter { it.answers == q.id }, onOpenChart, onShowPlace, onSection) { speaker.speak(it, speechLanguageOf(it, chat.settings.speechLanguage)) }
             }
             if (questions.size > turns) FotButton("Show earlier questions (${questions.size - turns})", onClick = { turns += SHOWN_TURNS }, variant = FotButtonVariant.GHOST, size = FotButtonSize.SMALL, testTag = "chat_earlier")
         }
@@ -102,7 +114,7 @@ internal fun MasterAiPanel(controller: AutonomousController, onOpenChart: () -> 
 }
 
 @Composable
-private fun Turn(controller: AutonomousController, chat: MasterAiChat, question: ChatMessage, answers: List<ChatMessage>, onOpenChart: () -> Unit, onSection: (QuantDestination) -> Unit, read: (String) -> Unit) {
+private fun Turn(controller: AutonomousController, chat: MasterAiChat, question: ChatMessage, answers: List<ChatMessage>, onOpenChart: () -> Unit, onShowPlace: () -> Unit, onSection: (QuantDestination) -> Unit, read: (String) -> Unit) {
     val space = FotTheme.tokens.space
     val type = FotTheme.tokens.type
     val colors = FotTheme.tokens.colors
@@ -119,6 +131,8 @@ private fun Turn(controller: AutonomousController, chat: MasterAiChat, question:
             a.warnings.forEach { FotNotice(it, tone = colors.warning) }
             if (a.missionId.isNotEmpty()) MissionProgress(controller, a.missionId, onOpenChart, onSection)
             var open by remember(a.id) { mutableStateOf(false) }
+            val wanted = chat.source?.takeIf { it.answer == a.id }
+            LaunchedEffect(wanted) { if (wanted != null) open = true }
             QuantActionRow {
                 a.actions.forEach { action -> FotButton(action.label, onClick = { chat.act(a, action) }, enabled = !chat.busy, size = FotButtonSize.SMALL, testTag = "chat_action_${action.kind.name.lowercase()}") }
                 if (a.evidence.isNotEmpty()) FotFilterChip("Evidence (${a.evidence.size})", open, { open = !open }, testTag = "chat_evidence_${a.id}")
@@ -127,9 +141,16 @@ private fun Turn(controller: AutonomousController, chat: MasterAiChat, question:
                 if (a.source.isNotEmpty() && a.evidence.any { it.ref.startsWith("B") }) FotButton("Show the chart", onClick = onOpenChart, variant = FotButtonVariant.GHOST, size = FotButtonSize.SMALL)
             }
             if (open) a.evidence.forEach { e ->
-                Column(Modifier.fillMaxWidth().testTag("chat_evidence_line_${e.id}")) {
+                val marks = controller.terminal.marks
+                val chosen = e.places.isNotEmpty() && marks.answer == a.id && "E${marks.chosen}" == e.id
+                val here = remember(a.id, e.id) { BringIntoViewRequester() }
+                LaunchedEffect(wanted) { if (wanted?.id == e.id) { withFrameNanos { }; here.bringIntoView(); chat.sourceSeen(wanted) } }
+                Column(Modifier.fillMaxWidth().bringIntoViewRequester(here).then(if (chosen) Modifier.fotSurface(FotTheme.tokens.radius.tight, raised = true, edge = colors.accent).padding(space.space2) else Modifier)
+                    .testTag("chat_evidence_line_${e.id}").semantics { selected = chosen }) {
                     Text("${e.id} · ${e.text}", style = type.caption, color = colors.textPrimary)
                     Text(e.ref + if (e.share.isEmpty()) " · stays on this phone" else if (a.taskId.isNotEmpty()) " · the model read it" else "", style = type.caption, color = colors.textMuted)
+                    if (e.places.isNotEmpty()) FotButton("Show mark ${e.id.removePrefix("E")} on the chart" + if (e.places.size > 1) " (${e.places.size} places)" else "", onClick = { if (chat.showOnChart(a, e)) onShowPlace() },
+                        variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "chat_evidence_show_${e.id}")
                 }
             }
         }

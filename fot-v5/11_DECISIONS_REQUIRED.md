@@ -140,7 +140,23 @@ The 20 D13 decisions from Phase 1 (`fot-p1/registers/decision_register.json`) re
 - **Rejected again:** the hidden token of the bot check of the bank, as in V5-DEC-13.
 - **Not tested:** the SDK on Android itself. The build environment has no phone and no account. On a Java without the desktop parts the reflection reaches the login.
 
-### V5-DEC-15 — A weekly loss limit for paper trading
+### V5-DEC-15 — A finished test is played on the chart, and quick actions below it
+
+- **Status:** **DECIDED** — 2026-12-24, by the owner, who approved a prototype with this playback and asked to build it into the app, the chart first.
+- **Effect:**
+  - A backtest or a walk-forward that the owner starts plays on the chart: play and pause, three speeds, one bar on or back, the trade before and the next trade, and a line of the whole run that can be dragged. The later bars are not on the chart. The place after the last known bar says "Not known yet".
+  - Each bar names the step of the engine (Watch, Signal, Fill, Manage, Exit) and says in one sentence what happened. The cursor of the engine stands at the bar and the price of that step. In a walk-forward it is called Learner on the learning bars and Tester on the unseen bars.
+  - The walk-forward of the chart now has something to learn: nine settings of stop and target in each window. The best one on the learning bars is tested on the bars after them. All nine count as tried (`ShownTrials`), so a later test on the same prices corrects for them. A long series gets longer windows and at most eight of them; the 240 demo bars keep their windows of 90 and 45 bars.
+  - One row of quick actions stands below the chart: Backtest, Walk forward, Plan trade, Structure, Practice and the strategy. It is not there on a low window, in the full chart or while a run plays.
+- **What it changes in V5-DEC-10:** on a phone of 412 × 915 dp the chart takes 72 % of the screen with the bars (79 % before) and still 94 % without them. The least that `N02AppShellPhoneTest` allows stays 70 %.
+- **What does not change:** every number is the one of the engine, and no value moves between two states. `RunPlaybackTest` runs the same test on a series that ends earlier and compares every place: later bars change nothing that is shown before them. A run plays only after the owner started it, and with Reduce Motion it waits for the owner. Below 30 windows the text says that they are too few for a proof (V5-DEC-12).
+- **Numbered marks (second part):** an answer of Master AI puts a numbered mark on each place that it rests on: support and resistance, the last four swings, swept lows, named patterns and its own drawings. The number is the number of the source (mark 1 is source E1). A tap on a mark opens the conversation at that source; the source has a button that brings the chart back to its bars. The bar and the price come from the engine, never from the text of a model, and they are not sent to an AI provider.
+  - Each place keeps the end of the last bar that was read for it. A chart that stands before that time, as in Practice, shows no mark, also when the bar itself is in view. Other prices, another bar size and a run that plays show none either.
+  - New marks are set one after the other by the cursor of the part that found them, once and in at most 2.4 seconds. With Reduce Motion they are there at once. A screen reader gets the names and one action for each source.
+  - The chip "Master AI marks" below the chart takes them away and brings them back. They stay until a newer answer has its own. After a restart the chart starts clean, and the source of a stored answer can show them again.
+- **Not done yet from the prototype:** the simple and the full view of the chart, and the rounder look.
+
+### V5-DEC-16 — A weekly loss limit for paper trading
 
 - **Status:** **PROVISIONAL** — 2026-12-24. The owner asked for a weekly loss limit in the instruction of that day and named no number.
 - **Default:** no new entry once the account lost 5 % since Monday 00:00 UTC. The daily limit of 2 % and the drawdown limit of 10 % stay.

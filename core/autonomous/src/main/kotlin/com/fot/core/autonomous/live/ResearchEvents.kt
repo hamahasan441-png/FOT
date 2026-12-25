@@ -15,6 +15,23 @@ enum class ResearchRole(val label: String) {
     VALIDATION("Validation"),
 }
 
+/**
+ * A place on a chart that a line of evidence rests on: the bar and the price that an engine calculated. The answer that
+ * uses it can lead there, also after a restart. Nothing of it goes to an AI provider.
+ */
+@Serializable
+data class FoundPlace(
+    val market: LiveMarket,
+    val role: ResearchRole,
+    val text: String,
+    val timeMs: Long,
+    val price: Double,
+    /** The end of the last bar that was read for it. A chart that stands before this time must not show it. */
+    val seenUntilMs: Long,
+    /** The drawing that it belongs to, or empty. */
+    val drawing: String = "",
+)
+
 /** What an engine did. A [flow] event comes in large numbers and may be left out of the view; every other one is kept. */
 @Serializable
 enum class ResearchEventKind(val flow: Boolean = false) {

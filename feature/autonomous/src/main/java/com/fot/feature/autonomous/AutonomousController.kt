@@ -402,7 +402,7 @@ class AutonomousController(
             override fun cancel(orderId: String, reason: String) = paperCancel(reason, orderId)
         }
         orchestrator.onTried = { series, strategies, hypotheses -> countShown(series, strategies, hypotheses) }
-        terminal.onStrategyTried = { strategy -> ShownTrials.count(qxTrials, activeSeries(), listOf(strategy)) }
+        terminal.onStrategiesTried = { strategies -> ShownTrials.count(qxTrials, activeSeries(), strategies) }
         facade.toolBackend.templateEvaluations = { orchestrator.latestTemplateEvaluations }
         facade.toolBackend.learningSummary = {
             "${learningStore.allRecords().size} learning record(s), ${learningStore.allResults().size} stored experiment result(s)."
@@ -854,6 +854,11 @@ class AutonomousController(
         val held = terminal.datasetFor()?.takeIf { market.sameAs(terminal.liveMarket()) }
         if (held != null && (untilMs == null || held.series.candles.last().openTimeEpochMs >= untilMs) && held.series.candles.size >= ChartDatasets.MAX_BARS) return
         worker.execute { loadChartDataset(market.datasetId, open = true, most = ChartDatasets.MAX_RESEARCH_BARS) { terminal.updateActivePane(timeframeLabel = timeframe.label) } }
+    }
+
+    /** Opens a dataset and brings the bars from [fromMs] to [toMs] into view. Reads the file on another thread. */
+    internal fun showPlacesOnChart(datasetId: String, timeframe: String, fromMs: Long, toMs: Long) {
+        worker.execute { loadChartDataset(datasetId, open = true) { terminal.updateActivePane(timeframeLabel = timeframe); terminal.bringIntoView(fromMs, toMs) } }
     }
 
     /** Shows a dataset with [formula] as a line under it. Reads the file on another thread. */

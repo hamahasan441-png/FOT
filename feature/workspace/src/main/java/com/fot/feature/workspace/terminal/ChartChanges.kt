@@ -46,6 +46,8 @@ internal class ChartFrame {
     var mapper: ChartTimePriceMapper? = null
     var subPlots: List<ChartPlot> = emptyList()
     var volumePlot: ChartPlot? = null
+    /** The marks of Master AI that are in view. */
+    var marks: List<MarkBox> = emptyList()
 }
 
 /**

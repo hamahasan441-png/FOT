@@ -53,7 +53,7 @@ name "Master AI". No real model used the tool yet, because that needs a key of t
 ## Weekly loss limit
 
 Paper trading stopped new entries after a lost day and after a drawdown, and not after a lost week. `RiskEngine` 2.3.0 checks the result
-since Monday 00:00 UTC. The limit is 5 %. See V5-DEC-15. Open positions keep their stops. A saved session that does not know
+since Monday 00:00 UTC. The limit is 5 %. See V5-DEC-16. Open positions keep their stops. A saved session that does not know
 its week starts to count at its next bar. The risk tool of
 Master AI answers UNKNOWN and not PASS when the week of an account is not given.
 

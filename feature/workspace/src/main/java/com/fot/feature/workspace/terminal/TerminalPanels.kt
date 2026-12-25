@@ -38,6 +38,7 @@ import com.fot.core.designsystem.components.FotSectionHeader
 import com.fot.core.designsystem.components.FotTextField
 import com.fot.core.designsystem.components.FotTone
 import com.fot.core.designsystem.fx.fotSurface
+import com.fot.core.designsystem.fx.fxMoves
 import com.fot.core.designsystem.theme.FotTheme
 import com.fot.core.indicators.IndicatorCategory
 import java.util.Locale
@@ -266,6 +267,7 @@ private fun IndicatorsPanel(controller: TerminalController) {
 @Composable
 private fun StrategiesPanel(controller: TerminalController, onOpenStrategyBuilder: () -> Unit) {
     val colors = FotTheme.tokens.colors
+    val moves = fxMoves()
     val strategies = controller.strategies()
     val selected = controller.selectedStrategy()
     FotText("15 research examples + builder drafts. Backtests run on synthetic demo candles with costs; synthetic research only — no claim of real performance.", color = FotTheme.tokens.colors.textMuted, style = FotTheme.tokens.type.caption)
@@ -290,7 +292,7 @@ private fun StrategiesPanel(controller: TerminalController, onOpenStrategyBuilde
     }
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
         FotButton(
-            text = "Run synthetic backtest",
+            text = "Run backtest",
             onClick = { controller.runBacktest(selected.id) },
             size = FotButtonSize.SMALL,
             testTag = "terminal_run_backtest",
@@ -329,6 +331,7 @@ private fun StrategiesPanel(controller: TerminalController, onOpenStrategyBuilde
                 )
             }
             Text(report.note, color = colors.textMuted, style = FotTheme.tokens.type.caption, modifier = Modifier.padding(top = 2.dp))
+            result.playback?.let { run -> FotButton("Watch on the chart", { controller.play(run, playing = moves) }, size = FotButtonSize.SMALL, testTag = "terminal_backtest_watch") }
             // V5 C03: trade list linked to the chart brackets (selection highlights both).
             val pane = controller.state.activePane()
             val overlays = controller.tradeOverlays(pane)
@@ -343,7 +346,9 @@ private fun StrategiesPanel(controller: TerminalController, onOpenStrategyBuilde
                 color = colors.textSecondary,
                 style = FotTheme.tokens.type.caption,
             )
+            Text("Each window compares ${PlaySetting.ALL.size} settings of stop and target on its learning bars and tests the best one on the bars after them.", color = colors.textSecondary, style = FotTheme.tokens.type.caption)
             Text(wf.aggregate.note, color = colors.textMuted, style = FotTheme.tokens.type.caption)
+            controller.walkForwardRun?.playback?.let { run -> FotButton("Watch on the chart", { controller.play(run, playing = moves) }, size = FotButtonSize.SMALL, testTag = "terminal_walkforward_watch") }
         }
     }
     if (controller.backtestHistory.isNotEmpty()) {

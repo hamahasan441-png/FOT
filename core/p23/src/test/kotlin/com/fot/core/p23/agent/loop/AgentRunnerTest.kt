@@ -60,7 +60,8 @@ class AgentRunnerTest {
     @Test fun aWatchedTaskSaysWhichToolWorksAndWhenItWaitsForTheModel() {
         fun model() = Script({ listOf(call("GetMarketStructure"), call("InspectVolatility")) }, { p -> listOf(finish("The ATR is ${p.value("atrPctOfPrice")} percent of the price.", "E2")) }, { listOf(ACCEPT) })
         val heard = ArrayList<ResearchEvent>()
-        val done = ResearchProbe.within(ResearchEvents { heard += it }, "agent-test-1") { f.runner(model()).run(f.task()) }
+        val script = model()
+        val done = ResearchProbe.within(ResearchEvents { heard += it }, "agent-test-1") { f.runner(script).run(f.task()) }
         assertEquals(AgentTaskState.DONE, done.state)
         assertEquals(ResearchEventKind.RESEARCH_STARTED, heard.first().kind)
         assertEquals(ResearchEventKind.RESEARCH_COMPLETED, heard.last().kind)
@@ -73,6 +74,15 @@ class AgentRunnerTest {
         // The words of the model are no event.
         assertTrue(heard.none { "percent of the price" in it.text })
         assertTrue(heard.mapNotNull { it.market }.all { it.symbol == "COIN" })
+        // The call keeps the bars that it found, for the marks on the chart. The model reads its result only.
+        val (structure, volatility) = done.evidence
+        val swings = heard.filter { it.kind == ResearchEventKind.PATTERN_DETECTED }
+        assertTrue(swings.isNotEmpty())
+        assertEquals(swings.map { Triple(it.text, it.fromMs, it.price) }, structure.places.map { Triple(it.text, it.timeMs, it.price) })
+        assertTrue(structure.places.all { it.role == ResearchRole.STRUCTURE && it.market.symbol == "COIN" && "${it.seenUntilMs}" == "${structure.places[0].seenUntilMs}" && it.timeMs < it.seenUntilMs })
+        assertEquals(emptyList<Any>(), volatility.places)
+        assertEquals("they are kept", done, f.store.load().single { it.id == done.id })
+        assertTrue(script.prompts.isNotEmpty() && script.prompts.none { "seenUntil" in it.user || "FoundPlace" in it.user })
     }
 
     @Test fun aNumberThatNoToolReturnedMustBeCorrected() {

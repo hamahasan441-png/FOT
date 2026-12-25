@@ -198,14 +198,19 @@ internal class MarketReadTools(
         }
     }
 
-    private fun found(text: String, timeMs: Long, price: Double) = ResearchProbe.current()?.emit(ResearchEventKind.PATTERN_DETECTED, fromMs = timeMs, toMs = timeMs, price = price, text = text)
+    /** Says where something is on the chart, and keeps the place for the evidence. [bars] are the bars that were read. */
+    private fun found(text: String, timeMs: Long, price: Double, bars: List<Candle>) {
+        val probe = ResearchProbe.current() ?: return
+        probe.emit(ResearchEventKind.PATTERN_DETECTED, fromMs = timeMs, toMs = timeMs, price = price, text = text)
+        probe.place(text, timeMs, price, bars.last().openTimeEpochMs + step)
+    }
 
     private fun structure(): Map<String, String> {
         val bars = window(2_000)
         val a = StructureAnalyzer.analyze(bars)
         fun at(index: Int) = bars[index].openTimeEpochMs + step
         // The swings that the answer is about, at their own bars.
-        a.swings.takeLast(MAX_SAID).forEach { s -> found(if (s.isHigh) "Swing high" else "Swing low", bars[s.index].openTimeEpochMs, s.price) }
+        a.swings.takeLast(MAX_SAID).forEach { s -> found(if (s.isHigh) "Swing high" else "Swing low", bars[s.index].openTimeEpochMs, s.price, bars) }
         fun swing(high: Boolean) = a.swings.lastOrNull { it.isHigh == high }?.let { "${it.price}; confirmedAtMs=${at(it.confirmedAtIndex)}" } ?: "none"
         return span(bars) + mapOf("bias" to a.bias, "confirmedSwings" to a.swings.size.toString(),
             "lastSwingHigh" to swing(true), "lastSwingLow" to swing(false),
@@ -222,8 +227,8 @@ internal class MarketReadTools(
         val found = report.observations.filter { it.category == ObservationCategory.LIQUIDITY && it.confirmationState == ConfirmationState.CONFIRMED }
         val last = bars.last().close
         val swings = StructureAnalyzer.detectSwings(bars)
-        swings.filter { it.isHigh && it.price > last }.minByOrNull { it.price }?.let { found("Nearest high above", bars[it.index].openTimeEpochMs, it.price) }
-        swings.filter { !it.isHigh && it.price < last }.maxByOrNull { it.price }?.let { found("Nearest low below", bars[it.index].openTimeEpochMs, it.price) }
+        swings.filter { it.isHigh && it.price > last }.minByOrNull { it.price }?.let { found("Nearest high above", bars[it.index].openTimeEpochMs, it.price, bars) }
+        swings.filter { !it.isHigh && it.price < last }.maxByOrNull { it.price }?.let { found("Nearest low below", bars[it.index].openTimeEpochMs, it.price, bars) }
         return span(bars) + mapOf(
             "highAbove" to (swings.filter { it.isHigh && it.price > last }.minOfOrNull { it.price }?.toString() ?: "none"),
             "lowBelow" to (swings.filter { !it.isHigh && it.price < last }.maxOfOrNull { it.price }?.toString() ?: "none"),
@@ -408,6 +413,8 @@ internal class MarketReadTools(
         fun at(bar: Int) = data.candles[bar].openTimeEpochMs + step
         val held = r.held.toSet()
         val now = r.now.takeLast(MAX_NOW).map { it.event }
+        // A pattern stands at its last corner.
+        now.forEach { e -> e.points.lastOrNull()?.let { found(e.kind.label, data.candles[it.bar].openTimeEpochMs, it.price, data.candles) } }
         return span(data.candles) + counted(TrialRegistry.ANY, QxPatternResearch.HYPOTHESIS, QxPatternResearch.hashes(r), data) + mapOf("status" to "OK", "answer" to QxPatternResearch.answer(r),
             "patterns" to r.tested.joinToString("\n") { (if (it in held) "HELD: " else "NOT HELD: ") + QxPatternResearch.line(it) + " Chance ${number(it.shiftedP)}, known ${it.delay} bars after the last corner." }.ifBlank { "none" },
             "tooRare" to r.results.filterNot { it.enough }.joinToString { it.kind.label }.ifBlank { "none" },

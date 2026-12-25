@@ -222,7 +222,11 @@ class MasterAiTaskTest {
         val pane = c.terminal.state.activePaneIndex
         assertEquals(listOf("AI: Last close"), c.terminal.drawingObjects(pane).map { it.label })
         assertEquals("another market does not show it", c.terminal.symbolOf(c.terminal.state.activePane()), c.terminal.drawingObjects(pane).single().symbol)
+        // The swings of the first call and the drawing of the second one are marks with the numbers of their sources.
+        fun marks() = c.terminal.marksOn(pane).map { it.name }
+        assertTrue("${marks()}", marks().any { it.startsWith("1 Swing") } && "2 Last close" in marks())
         assertTrue(c.terminal.undoDrawing(pane) && c.terminal.drawingObjects(pane).isEmpty())
+        assertTrue("the mark goes with the drawing", marks().isNotEmpty() && marks().all { it.startsWith("1 Swing") })
 
         rule.onNodeWithTag("chat_task_keep_name").performTextInput("trend_look")
         click("chat_task_keep")

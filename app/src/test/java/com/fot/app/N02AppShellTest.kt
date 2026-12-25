@@ -10,7 +10,10 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.rememberNavController
@@ -26,6 +29,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowLooper
 import org.robolectric.annotation.GraphicsMode
 
 /** Shared helpers for the V5 N02 shell tests. */
@@ -221,6 +225,26 @@ class N02AppShellPhoneTest {
         rule.onNodeWithTag("terminal_exit_immersive").performClick()
         rule.waitForIdle()
         assertEquals(1, count("fot_bottom_bar"))
+    }
+
+    @Test
+    fun onAPhoneTheSheetMakesRoomForTheMarkOfASource() {
+        launch()
+        rule.onNodeWithTag("fot_top_bar_master_ai").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithTag("chat_input").performTextInput("Where are support and resistance?")
+        rule.onNodeWithTag("chat_send").performScrollTo().performClick()
+        rule.waitUntil(60_000) { ShadowLooper.idleMainLooper(); count("chart_answer_marks") == 1 }
+        rule.waitForIdle()
+        val evidence = androidx.compose.ui.test.hasText("Evidence (", substring = true)
+        // The chip stands in a row that scrolls sideways, and a test scrolls only that one.
+        rule.onNode(evidence).performSemanticsAction(SemanticsActions.OnClick)
+        rule.waitForIdle()
+        rule.onNodeWithTag("chat_evidence_show_E1").performScrollTo().performClick()
+        rule.waitForIdle()
+        assertEquals("the sheet lay on the lower part of the chart", 0, count("master_ai_sheet"))
+        assertEquals(1, count("chart_answer_marks"))
+        rule.onNodeWithTag("chart_quick_marks").assertExists()
     }
 
     @Test
