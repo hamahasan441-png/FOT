@@ -3,7 +3,7 @@
  "updated_on": "2026-12-25",
  "note": "Only findings that were checked in the code. Older repairs are in fot-qx/integration/PHASE03_POINT_IN_TIME_REPAIRS.md and PHASE13_VERIFICATION.md.",
  "counts": {
-  "FIXED": 44,
+  "FIXED": 45,
   "KEPT": 2,
   "OPEN": 2,
   "BLOCKED": 1
@@ -916,6 +916,24 @@
     "core/p23/src/main/kotlin/com/fot/core/p23/qx/QxResearchBridge.kt"
    ],
    "remaining": ""
+  },
+  {
+   "id": "DEF-050",
+   "severity": "HIGH",
+   "area": "Storage",
+   "title": "On Android 7 the app could not read or write its files",
+   "effect": "Ten classes of the core use java.nio.file.Files, for example the stores of the chart session, the layouts, the datasets and the missions. Android has these classes only since version 8, and FOT may be installed from version 7 on. There the first use ends with NoClassDefFoundError. It was found by reading the code; it was not seen on a phone.",
+   "status": "FIXED",
+   "repair": "The library for older Android versions is now desugar_jdk_libs_nio. It brings java.nio.file as well as java.time.",
+   "tests": [
+    "The debug APK was read: all file classes that the app uses are either replaced or part of the APK"
+   ],
+   "commit": "",
+   "files": [
+    "gradle/libs.versions.toml",
+    "app/build.gradle.kts"
+   ],
+   "remaining": "A start on a phone with Android 7 was not possible here."
   }
  ]
 }
