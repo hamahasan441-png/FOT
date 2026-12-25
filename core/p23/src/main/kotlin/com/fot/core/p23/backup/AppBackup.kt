@@ -280,7 +280,7 @@ class AppBackup(
         private val ROOTS = listOf(DATA, PREFERENCES)
         private val KEPT = listOf("fot/datasets", "fot/p2.2/jforex")
         /** Downloads that can be made again, and folders that are in use only while something runs. */
-        private val NOT_SAVED = listOf("fot/p2.2/jforex/", "fot/archive-download/", "fot/dataset-import/")
+        private val NOT_SAVED = listOf("fot/p2.2/jforex/", "fot/archive-download/", "fot/researcher-download/", "fot/dataset-import/")
         /** The usual form of a key of an AI provider. */
         private val KEY = Regex("\\bsk-[A-Za-z0-9_-]{16,}")
         private const val TRIES = 5

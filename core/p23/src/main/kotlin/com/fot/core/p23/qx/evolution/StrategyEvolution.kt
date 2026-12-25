@@ -92,7 +92,9 @@ class StrategyEvolution(
         val versionId = "$id@${planId.take(12)}"
         var v = versions.find(versionId)
         if (v == null) {
-            val known = SeenData(catalog, memory, plans, missions).until(draft.symbol, plan.request.selection.datasetId) ?: return Result.Refused("Earlier research cannot be read, so it is not known which data it used.")
+            val read = SeenData(catalog, memory, plans, missions).until(draft.symbol, plan.request.selection.datasetId) ?: return Result.Refused("Earlier research cannot be read, so it is not known which data it used.")
+            // A rule that FOT found by itself is confirmed only by prices that did not exist then.
+            val known = if (tried.any { m -> m.question != null && m.candidates.any { it.planId == planId } }) maxOf(read, nowMs()) else read
             val definition = when (val p = plans.restore(planId)) {
                 is QxPlanResult.Ready -> p.prepared.spec.strategy
                 is QxPlanResult.Blocked -> return Result.Refused(p.reason)

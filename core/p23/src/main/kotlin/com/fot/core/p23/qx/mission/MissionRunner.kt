@@ -107,6 +107,15 @@ class MissionRunner(
         return runCatching { store.save(mission); Created.Saved(mission) }.getOrElse { Created.Refused(it.message ?: "The mission could not be saved.") }
     }
 
+    /** A mission for a question that FOT chose. It never costs AI requests and never opens the reserved bars. */
+    fun create(question: MissionQuestion, datasetId: String, budget: MissionBudget): Created {
+        budget.copy(aiProposals = 0).problem()?.let { return Created.Refused(it) }
+        if (store.all() == null) return Created.Refused("An earlier mission cannot be read. It may reserve data, so no new mission starts.")
+        val goal = ResearchGoal(question.text.take(ResearchGoal.MAX_TEXT), question.symbol, listOf(ResearchGoal.plain(question.symbol)), question.timeframe, null, question.topics)
+        val mission = ResearchMission(java.util.UUID.randomUUID().toString(), nowMs(), goal, budget.copy(aiProposals = 0, aiCapUsd = ""), datasetId = datasetId, question = question)
+        return runCatching { store.save(mission); Created.Saved(mission) }.getOrElse { Created.Refused(it.message ?: "The mission could not be saved.") }
+    }
+
     /** The owner stops a mission that waits for the phone or was interrupted. It no longer goes on by itself. */
     fun pause(id: String): ResearchMission? {
         val m = store.load(id) ?: return null
@@ -114,10 +123,10 @@ class MissionRunner(
     }
 
     /** Stops a mission for good. What it learned stays. */
-    fun cancel(id: String): ResearchMission? {
+    fun cancel(id: String, why: String = "Cancelled by the owner."): ResearchMission? {
         val m = store.load(id) ?: return null
         if (m.state.finished) return m
-        return m.copy(state = MissionState.CANCELLED, message = "Cancelled by the owner.").also(store::save)
+        return m.copy(state = MissionState.CANCELLED, message = why).also(store::save)
     }
 
     /** The owner accepts a shorter history than the instruction names, or chooses a dataset. */
@@ -241,6 +250,7 @@ class MissionRunner(
         private fun goal(): Result {
             val g = m.goal
             if (g.symbols.isEmpty() && m.datasetId.isEmpty()) throw Halt(MissionState.NEEDS_ANSWER, "The instruction names no instrument that FOT knows. Choose a dataset for this mission.")
+            m.question?.let { q -> return Result("FOT chose this question by itself. ${q.why}", listOf("Kind of question: ${q.kind.label}") + q.rules.map { "${it.name}: ${it.recipe.hypothesis}" }) }
             return Result("Research ${g.topics.joinToString { it.label.lowercase() }}" + (if (g.market.isEmpty()) "" else " of ${g.market}") + ".", listOfNotNull(
                 g.timeframe?.let { "Timeframe: ${it.label}" } ?: "The instruction names no timeframe.",
                 g.days?.let { "History: $it days" } ?: "The instruction names no length of history, so all of it is used.",
@@ -382,7 +392,41 @@ class MissionRunner(
         /** A stopped study gives nothing and counts nothing. It begins again when the mission goes on. */
         private fun <T> stoppable(study: (() -> Boolean) -> T): T = try { study { token.isCancelled } } catch (e: InterruptedException) { pausePoint(); throw e }
 
+        /**
+         * The rules of a question, before their long test: does the price move the way the reason says at all? That takes
+         * seconds. A rule whose formula goes with the opposite move is not turned around, because its reason is refuted then.
+         */
+        private fun lookFirst(rules: List<QuestionRule>): Result {
+            if (m.question!!.kind == QuestionKind.ELSEWHERE) {
+                for (r in rules) add(r.name, draft(r.recipe), fromPlan = r.fromPlan)
+                return Result("No study is needed. The rule is tested here exactly as it is.")
+            }
+            say(ResearchEventKind.SCAN_STARTED, "A first look at ${rules.size} formulas", "formulas", ResearchRole.MATH)
+            val discovery = QxFormulaDiscovery(catalog, trials, ::limit)
+            val expressions = rules.associateWith { it.recipe.expression() }
+            return when (val r = discovery.compare(data.datasetId, expressions.values.toList()) { token.isCancelled }) {
+                is QxFormulaDiscovery.Result.Unavailable -> {
+                    rules.take(MAX_FROM_STUDY).forEach { add(it.name, draft(it.recipe)) }
+                    Result("A first look was not possible, so ${rules(m.candidates.size)} go straight to the test.", listOf(r.reason))
+                }
+                is QxFormulaDiscovery.Result.Done -> {
+                    if (r.search.cancelled) pausePoint()
+                    discovery.remember(r, KnowledgeLedger(memory, nowMs), memory)
+                    val seen = expressions.mapNotNull { (rule, e) -> r.search.found.find { it.result.expression.signalFingerprint == e.signalFingerprint }?.let { rule to it.result } }
+                    val agree = seen.filter { (_, x) -> x.first.mean > 0 && x.later.mean > 0 }.sortedByDescending { (_, x) -> minOf(x.first.tStat, x.later.tStat) }
+                    agree.take(MAX_FROM_STUDY).forEach { (rule, _) -> add(rule.name, draft(rule.recipe, compared = r.search.tried.size)) }
+                    save(m.copy(evidence = agree.filter { (_, x) -> x.holds(r.search.found.size) && x.explainedBy == null }.map { (rule, x) -> MissionEvidence(rule.name, QxFormulaDiscovery.line(x), formula = x.expression.text) }))
+                    Result(if (agree.isEmpty()) "The price never moved the way the reason says, so no rule needs the long test." else "${agree.size} of ${rules.size} rules agree with the price so far. ${rules(m.candidates.size)} go to the long test.",
+                        seen.map { (rule, x) -> "${rule.name}: rank correlation with the next move ${number(x.first.mean)} in the first part, ${number(x.later.mean)} in the later part" } +
+                            (expressions.keys - seen.map { it.first }.toSet()).map { "${it.name}: nothing could be measured with this data" })
+                }
+            }
+        }
+
+        private fun draft(recipe: QxStrategyRecipe, compared: Int = 0) = QxAiDraft(data.datasetId, data.instrument, data.timeframe, SOURCE, "mission:${m.id}", recipe, comparedSignals = compared)
+
         private fun study(): Result {
+            m.question?.rules?.takeIf { it.isNotEmpty() }?.let { return lookFirst(it) }
             val facts = ArrayList<String>()
             val evidence = ArrayList<MissionEvidence>()
             var studies = 0
@@ -493,7 +537,9 @@ class MissionRunner(
             if (MissionTopic.REVERSION in m.goal.topics)
                 add("Known rule", plain(QxRecipeFamily.RSI_REVERSION, 30, "After a fast fall more sellers are done than usual, and the price returns part of the way.", "A fast fall goes on as often as it returns."))
             val tests = EarlierResearch(plans, experiments, store).tests()
-            if (tests == null) facts += "Earlier tests cannot be read, so nothing was taken from them." else transfer(tests, facts)
+            if (tests == null) facts += "Earlier tests cannot be read, so nothing was taken from them."
+            // A question brings its rules with it, and other markets are questions of their own.
+            else if (m.question == null) transfer(tests, facts)
             while (m.aiRequests < m.budget.aiProposals) {
                 pausePoint()
                 if (overTime) { facts += "No time is left for more AI proposals."; break }
@@ -515,20 +561,13 @@ class MissionRunner(
 
         /** A rule that passed on another market is tested here as it is. That asks whether it is more than a fit to one market. */
         private fun transfer(tests: List<TestedRule>, facts: MutableList<String>) {
-            val found = EarlierResearch(plans, experiments, store).transfers(tests, data.instrument) { draft.timeframe == data.timeframe && topic(draft.recipe.family) in m.goal.topics }
+            val found = EarlierResearch(plans, experiments, store).transfers(tests, data.instrument) { draft.timeframe == data.timeframe && MissionTopic.of(draft.recipe.family) in m.goal.topics }
             for (t in found.take(MAX_TRANSFERS)) {
                 val from = "${t.draft.symbol} ${t.draft.timeframe.label}"
                 val draft = QxAiDraft(data.datasetId, data.instrument, data.timeframe, SOURCE, "mission:${m.id}", t.draft.recipe.copy(
                     hypothesis = "This rule passed every test on $from. It uses something that is also true for ${data.instrument}.", alternative = "The rule fits only the market where it was found."))
                 if (add("Passed on $from", draft, fromPlan = t.planId)) facts += "A rule that passed on $from is tested here without a change."
             }
-        }
-
-        private fun topic(family: QxRecipeFamily) = when (family) {
-            QxRecipeFamily.EMA_CROSS, QxRecipeFamily.EMA_RSI_CONFIRM -> MissionTopic.TREND
-            QxRecipeFamily.RSI_REVERSION -> MissionTopic.REVERSION
-            QxRecipeFamily.FACTOR_SCORE -> MissionTopic.FACTORS
-            QxRecipeFamily.LEVEL_BOUNCE -> MissionTopic.LEVELS
         }
 
         /** Saved with the rules, so the results of this mission do not change the order after a restart. */
@@ -605,7 +644,8 @@ class MissionRunner(
         }
 
         private fun refine(): Result {
-            if (m.candidates.none { it.refines != null }) {
+            // On another market only the rule as it is tells something.
+            if (m.question?.kind != QuestionKind.ELSEWHERE && m.candidates.none { it.refines != null }) {
                 // Only an entry that beats random entries is worth a second try. Changing the others would fit noise.
                 for (c in m.candidates.filter { it.verdict in setOf("REJECTED", "INCONCLUSIVE") && it.passed(RandomEntryTest.METHOD) }) {
                     if (tested + waiting().count { it.refines != null } >= m.budget.maxCandidates) break
@@ -643,6 +683,7 @@ class MissionRunner(
             val parts = parts(best, prepared)
             pausePoint()
             if (opened == null) {
+                if (m.question != null) return Result("Rule ${best.number} passed every test on the development data. $ONLY_NEW", parts)
                 if (data.holdoutProblem.isNotEmpty()) return Result("Rule ${best.number} passed every test on the development data, but it cannot be confirmed.", listOf(data.holdoutProblem) + parts)
                 val from = holdoutBarsFrom()
                 save(m.copy(holdout = HoldoutUse(best.number, data.instrument, from, data.lastMs)))
@@ -764,12 +805,14 @@ class MissionRunner(
 
     companion object {
         const val SOURCE = "local/research-mission"
+        /** Why a mission of FOT itself does not open the reserved bars. */
+        const val ONLY_NEW = "FOT found it by itself, so only prices that did not exist yet can confirm it. The reserved bars stay untouched for research of the owner."
         private const val PAUSED = "Paused. Everything until here is saved."
         const val HOLDOUT_SHARE = 0.2
         const val MIN_DEVELOPMENT_BARS = 2_000
         const val MIN_HOLDOUT_BARS = 400
         private const val HOLDOUT_WINDOWS = 40
-        private const val MAX_FROM_STUDY = 3
+        const val MAX_FROM_STUDY = 3
         private const val MAX_SHAPES = 2
         /** Places of one finding that the chart is led to. */
         private const val MAX_SAID = 6

@@ -14,6 +14,9 @@ object MissionReport {
             used?.outcome == HoldoutOutcome.CONFIRMED -> "Rule ${used.candidate} passed every test and was confirmed on untouched bars. This is evidence from the past and no promise."
             used?.outcome == HoldoutOutcome.NOT_CONFIRMED -> "Rule ${used.candidate} passed every test on the development data and failed on untouched bars. Do not use it."
             used != null -> "Rule ${used.candidate} passed every test on the development data. The untouched bars do not decide."
+            m.accepted.isNotEmpty() && m.question != null -> "Rule ${m.accepted.first().number} passed every test on the development data. Now it must prove itself on new prices."
+            // The first look already said no.
+            m.question != null && m.candidates.isEmpty() -> (if (m.question.rules.isEmpty()) "The study found nothing that holds" else "The price did not move the way the reason says") + ", so no rule was tested."
             m.accepted.isNotEmpty() -> "Rule ${m.accepted.first().number} passed every test on the development data. It is not confirmed on untouched bars."
             m.candidates.none { it.state == CandidateState.TESTED } -> "No rule was tested, so there is no conclusion."
             else -> "No rule passed every test. On this data none of them is worth trading."
@@ -28,7 +31,8 @@ object MissionReport {
             appendLine()
             appendLine(conclusion(m))
             appendLine()
-            appendLine("- Instruction: ${m.goal.text.replace('\n', ' ')}")
+            if (m.question == null) appendLine("- Instruction: ${m.goal.text.replace('\n', ' ')}")
+            else appendLine("- Question that FOT chose: ${m.question.text} ${m.question.why}")
             appendLine("- Data: ${d.instrument} ${d.timeframe.label}, dataset `${d.datasetId}`, fingerprint `${d.fingerprint}`")
             appendLine("- Development: ${day(d.fromMs)} to ${day(d.developmentToMs)}, ${d.developmentBars} bars")
             appendLine("- Reserved: ${day(d.holdoutFromMs)} to ${day(d.lastMs)}" + if (d.holdoutProblem.isEmpty()) ", ${d.holdoutBars} untouched bars" else ". ${d.holdoutProblem}")

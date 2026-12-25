@@ -118,6 +118,7 @@ class AppBackupTest {
             put("other/qx-openrouter.sealed", "sealed")
             put("fot/p2.2/jforex/home/login", "bank")
             put("fot/archive-download/BTCUSDT.zip.part", "part")
+            put("fot/researcher-download/BTCUSDT-4h-2026-11.zip", "zip")
             put("fot/dataset-import/x.csv", "half")
             put("fot/datasets/v1/.staging-7/records.csv", "half")
             put("fot/p2.2/power.json.tmp-12", "half")

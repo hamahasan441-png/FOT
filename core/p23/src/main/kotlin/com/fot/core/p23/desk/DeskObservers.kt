@@ -24,6 +24,10 @@ object DeskObservers {
         Observer(reversion, "XRPUSDT", Timeframe.M15), Observer(breakout, "PAXGUSDT", Timeframe.H4),
     )
 
+    /** The observer that makes room for a contender on [symbol]: the trend rule stays longest, because every rule is compared with it, and that of the same market goes last. */
+    fun leaves(slots: List<DeskSlot>, symbol: String): DeskSlot? =
+        slots.filter { it.kind == SlotKind.OBSERVER }.minByOrNull { if (it.strategy.id != trend.id) 0 else if (it.series.instrument.symbol != symbol) 1 else 2 }
+
     /** The observers that are not on the desk yet. */
     fun missing(slots: List<DeskSlot>): List<Observer> =
         ALL.filter { o -> slots.none { it.series.instrument.symbol == o.symbol && it.series.timeframe == o.timeframe && it.strategy.id == o.rule.id } }

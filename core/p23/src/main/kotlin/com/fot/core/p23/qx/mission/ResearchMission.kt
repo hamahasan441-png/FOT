@@ -155,9 +155,13 @@ data class ResearchMission(
     val evidence: List<MissionEvidence> = emptyList(),
     /** What the owner saw before the evidence went on the chart, or empty. */
     val viewBefore: String = "",
+    /** Set when FOT started this mission by itself. */
+    val question: MissionQuestion? = null,
 ) {
     /** The owner did not stop this mission. Work that ended the app again and again is not started without the owner. */
     val goesOn: Boolean get() = state == MissionState.WAITS || state == MissionState.RUNNING && restarts < MAX_RESTARTS
+    /** Nothing more comes unless the owner asks for it. */
+    val over: Boolean get() = state.finished || state == MissionState.FAILED
     fun done(step: MissionStep) = log.any { it.step == step }
     val nextStep: MissionStep? get() = MissionStep.entries.firstOrNull { !done(it) }
     val accepted: List<MissionCandidate> get() = candidates.filter { it.verdict == "ACCEPTED" }

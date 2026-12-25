@@ -135,6 +135,20 @@ class PaperDeskTest {
         assertTrue("the account is the sum of its trades", kotlin.math.abs(PaperDesk.START + always.trades().sumOf { it.netPnl } + always.state.slots.sumOf { it.session.position?.realizedNet() ?: 0.0 } - always.equity()) < 500)
     }
 
+    @Test fun `extra observers make room first, and the trend rule of the same market last`() {
+        val ex = Exchange(days = 12).apply { now = monday + 6 * day }
+        val desk = PaperDesk(null)
+        for (o in DeskObservers.ALL) assertNull(desk.put(ex, SlotKind.OBSERVER, o.rule, series(o.symbol, o.timeframe)))
+        val gone = ArrayList<DeskSlot>()
+        while (true) { val next = DeskObservers.leaves(desk.state.slots, "SOLUSDT") ?: break; gone += next; repeat(2) { desk.remove(next.id) } }
+        assertEquals(PaperDesk.SLOTS, gone.size)
+        val trend = DeskObservers.ALL.first().rule.id
+        assertEquals(List(5) { false } + List(5) { true }, gone.map { it.strategy.id == trend })
+        assertEquals("SOLUSDT", gone.last().series.instrument.symbol)
+        assertNull(desk.put(ex, SlotKind.CONTENDER, buyer("c"), series("BTCUSDT", Timeframe.H1)))
+        assertNull("a contender never makes room", DeskObservers.leaves(desk.state.slots, "SOLUSDT"))
+    }
+
     @Test fun `shorter candles say whether the stop or the target came first`() {
         val ex = Exchange(days = 20) { _, _, dice -> dice.nextGaussian() * 0.008 }
         val on = series("BTCUSDT", Timeframe.H4)

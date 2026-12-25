@@ -66,6 +66,9 @@ import com.fot.core.p23.quant.scenario.ScenarioModel
 import com.fot.core.p23.qx.QxFormulaDiscovery
 import com.fot.core.p23.qx.mission.MissionBudget
 import com.fot.core.p23.qx.mission.TestPhone
+import com.fot.core.p23.qx.researcher.Lab
+import com.fot.core.p23.qx.researcher.QuestionBook
+import com.fot.core.p23.qx.researcher.ResearchSeries
 import com.fot.core.p23.risk.Holding
 import com.fot.core.p23.risk.PortfolioAnswer
 import com.fot.core.p23.risk.PortfolioRisk
@@ -102,6 +105,7 @@ fun main(args: Array<String>) {
     if ("states" in steps) return states(value("symbols", "BTCUSDT,ETHUSDT,XRPUSDT,SOLUSDT,PAXGUSDT").split(','), listOf(Timeframe.H1, Timeframe.H4))
     if ("evolve" in steps) return evolve(value("symbols", "BTCUSDT,ETHUSDT,XRPUSDT,SOLUSDT,PAXGUSDT").split(','), listOf(Timeframe.H1, Timeframe.H4))
     if ("futures" in steps) return futures(phone, dir, transport, value("symbols", "BTCUSDT").split(','), value("from", "2024-12"), value("to", "2026-11"))
+    if ("researcher" in steps) return researcher(dir, transport, java.time.LocalDate.parse(value("from", "2026-12-08")), value("days", "7").toInt())
     if ("desk" in steps) return desk(dir, value("days", "60").toInt())
     if ("live" in steps) return live(value("symbols", "BTCUSDT").split(','), value("seconds", "150").toLong())
 
@@ -642,4 +646,27 @@ private fun ticks(dir: File, transport: DownloadTransport, symbols: List<String>
             println("  ${s.id.padEnd(34)} ${latency / 1000} ms: candle ${r.candle.size} trades ${f(r.candleNet)}, on trades ${r.event.size} trades ${f(r.eventNet)}; entry ${f(r.entryGapPct.average())}% exit ${f(r.exitGapPct.average())}% worse, ${r.otherExits} other exits; differences ${r.run.differences.size}, imbalance ${f(r.run.position.imbalance(r.run.lastPrice!!))} (${seconds(t)})")
         }
     }
+}
+
+/** [nights] nights of the researcher on real prices, with a clock that jumps from night to night. The desk only notes who came. */
+private fun researcher(dir: File, transport: DownloadTransport, first: java.time.LocalDate, nights: Int) {
+    val lab = Lab(dir, first.atTime(23, 0).toInstant(java.time.ZoneOffset.UTC).toEpochMilli(), ResearchSeries.ALL) { lab, r -> BinanceArchive(File(dir, "work"), lab.phone.catalog, transport).run(r) }
+    lab.researcher.acceptTerms(true)
+    lab.researcher.switch(true)
+    repeat(nights) { night ->
+        val clock = System.nanoTime()
+        lab.clock = first.plusDays(night.toLong()).atTime(23, 0).toInstant(java.time.ZoneOffset.UTC).toEpochMilli()
+        val before = lab.researcher.state.notes.size
+        val said = lab.researcher.work(false, lab)
+        println("\n## Night ${night + 1} (${seconds(clock)}): $said")
+        lab.researcher.state.notes.drop(before).forEach { println("- ${it.kind}: ${it.text}") }
+    }
+    for (m in lab.mine()) {
+        println("\n${m.question!!.text} ${m.usedMs / 1000} s")
+        m.candidates.forEach { c -> println("  ${c.origin}: ${c.verdict}, passed ${c.checks.count { it.outcome == "PASS" }} of ${c.checks.size}; ${c.checks.filter { it.outcome != "PASS" }.joinToString { it.name }}") }
+    }
+    println("\nUse: ${lab.researcher.use()}")
+    lab.researcher.checks().forEach { println("${if (it.ok) "ok" else "!!"} ${it.name}: ${it.text}") }
+    lab.researcher.book()!!.results.forEach { (g, t) -> println("${QuestionBook.name(g)}: ${t.timed} of ${t.tested}") }
+    println("On the desk: ${lab.desk}")
 }

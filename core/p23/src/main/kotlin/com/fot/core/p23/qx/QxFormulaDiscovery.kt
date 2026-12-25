@@ -66,6 +66,12 @@ class QxFormulaDiscovery(
         }
     }
 
+    /** Looks once at each of a few formulas that came with a reason. Every one counts as a trial. One that needs more than the data has is left out. */
+    fun compare(datasetId: String, formulas: List<FactorExpression>, cancelled: () -> Boolean = { false }): Result = with(datasetId) { _, study ->
+        val usable = formulas.filter { it.missing(study.fields) == null }.distinctBy { it.signalFingerprint }
+        FormulaSearchResult(usable.mapNotNull { e -> if (cancelled()) null else study.examine(e)?.let { FoundFormula(it, FormulaOrigin.WRITTEN, emptyList()) } }, usable.map { it.signalFingerprint }, 0, cancelled())
+    }
+
     private fun with(datasetId: String, search: (StudyBars.Ready, TimingStudy) -> FormulaSearchResult): Result {
         val bars = when (val b = StudyBars.load(catalog, datasetId, QxResearchBridge.MAX_BARS, developmentLimit)) {
             is StudyBars.Unavailable -> return Result.Unavailable(b.reason)
