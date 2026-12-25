@@ -124,8 +124,9 @@ internal fun NewMission(controller: AutonomousController, ask: MissionModel, onS
     val draft = remember { MissionDraft(sources) }
     LaunchedEffect(sources) { draft.offer(sources) }
     var rules by remember { mutableIntStateOf(6) }
-    var minutes by remember { mutableIntStateOf(60) }
-    var trials by remember { mutableIntStateOf(MissionBudget().searchTrials) }
+    // The profile of the owner is only where the form starts.
+    var minutes by remember { mutableIntStateOf(controller.power.rules.profile.minutes) }
+    var trials by remember { mutableIntStateOf(controller.power.rules.profile.tries) }
     var storage by remember { mutableIntStateOf(MissionBudget().maxStorageMb) }
     var proposals by remember { mutableIntStateOf(0) }
     var model by remember { mutableStateOf(controller.chat.settings.model) }

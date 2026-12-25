@@ -22,9 +22,11 @@ import com.fot.core.designsystem.components.FotMeter
 import com.fot.core.designsystem.components.FotNotice
 import com.fot.core.designsystem.components.FotPanelSection
 import com.fot.core.designsystem.components.FotPanelStyle
+import com.fot.core.designsystem.components.FotText
 import com.fot.core.designsystem.theme.FotTheme
 import com.fot.core.p23.qx.mission.PhoneState
 import com.fot.core.p23.qx.mission.PowerRules
+import com.fot.core.p23.qx.mission.ResourceProfile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -39,7 +41,7 @@ internal fun PowerSection(controller: AutonomousController) {
     var freed by remember { mutableIntStateOf(0) }
     var deleting by remember { mutableStateOf(false) }
     val phone by produceState(PhoneState(), power) {
-        while (true) { value = withContext(Dispatchers.IO) { runCatching { power.phone() }.getOrDefault(PhoneState()) }; delay(LOOK_MS) }
+        while (true) { value = withContext(Dispatchers.IO) { power.look() ?: PhoneState() }; delay(LOOK_MS) }
     }
     val sizes by produceState<Pair<Long, Long>?>(null, controller.revision, freed) {
         value = withContext(Dispatchers.IO) { controller.datasetCatalog?.let { it.sizeBytes() to it.removedBytes() } }
@@ -50,6 +52,12 @@ internal fun PowerSection(controller: AutonomousController) {
         subtitle = "A long research mission waits when the phone is hot, its battery is low or its storage is full. It goes on by itself.") {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(tokens.space.space2)) {
             FotKeyValueRow("This phone", listOfNotNull(phone.batteryPercent?.let { "$it %" }, if (phone.charging) "charging" else null, phone.heat.label, phone.freeBytes?.let { "${storageSize(it)} free" }).joinToString(" · "), mono = false)
+            Text("How much of the phone FOT uses", style = tokens.type.label, color = tokens.colors.textSecondary)
+            QuantActionRow {
+                ResourceProfile.entries.forEach { p -> FotFilterChip(p.label, rules.profile == p, { change(rules.copy(profile = p)) }, testTag = "power_profile_${p.name.lowercase()}") }
+            }
+            FotText(rules.profile.about, style = tokens.type.caption, color = tokens.colors.textSecondary)
+            if (power.pace != rules.profile) FotNotice("The phone is ${phone.heat.label}, so FOT works as in ${power.pace.label} until it has cooled down.", tone = tokens.colors.warning, testTag = "power_slowed")
             rules.hold(phone)?.let { FotNotice(it, tone = tokens.colors.warning, testTag = "power_hold") }
             Text("Wait for the charger below", style = tokens.type.label, color = tokens.colors.textSecondary)
             QuantActionRow {

@@ -39,10 +39,11 @@ enum class SettingsCategory(val label: String, val tag: String, val about: Strin
     MARKET_DATA("Market data", "market_data", "Sources, live prices, positioning reports"),
     CHART("Chart and appearance", "chart", "Contrast, motion, layout, first market"),
     AI_VISUAL("AI visual intelligence", "ai_visual", "What the chart shows while research runs"),
-    RESEARCH("Research and power", "research", "When long research waits, storage for data"),
+    ALERTS("Notifications", "alerts", "New signals and finished research while FOT is closed"),
+    RESEARCH("Research and power", "research", "How much of the phone FOT uses, when long research waits, storage for data"),
     PAPER("Paper trading and risk", "paper", "Permission, pause and stop of simulated trading"),
-    STORAGE("Storage and integrity", "storage", "Backup, what is stored on this phone and whether it is intact"),
-    ABOUT("System status", "about", "What works, what does not and why"),
+    STORAGE("Storage and integrity", "storage", "Backup, what is stored on this phone, whether it is intact, deletion"),
+    ABOUT("System status", "about", "Measured frame times, what works, what does not and why"),
 }
 
 /** Every setting of the app by category. [chart] holds the preferences that belong to the app. */
@@ -66,10 +67,11 @@ fun QuantSettingsSections(
                 SettingsCategory.MARKET_DATA -> { SourcesSection(controller); LiveDataSection(controller); DukascopySection(controller); PositionsSection(controller) }
                 SettingsCategory.CHART -> chart?.invoke()
                 SettingsCategory.AI_VISUAL -> AiVisualSection(controller.research, reduceMotion, onReduceMotionChange)
+                SettingsCategory.ALERTS -> AlertsSection(controller)
                 SettingsCategory.RESEARCH -> PowerSection(controller)
                 SettingsCategory.PAPER -> { PaperEnablementSection(controller, run); PaperSafetySection(controller, run) }
-                SettingsCategory.STORAGE -> { controller.backups?.let { BackupSection(it) }; QuotesSection(controller); StoresSection(controller); IntegritySection(controller) }
-                SettingsCategory.ABOUT -> StatusSection(controller)
+                SettingsCategory.STORAGE -> { controller.backups?.let { BackupSection(it) }; StorageSection(controller); QuotesSection(controller); StoresSection(controller); IntegritySection(controller) }
+                SettingsCategory.ABOUT -> { DiagnosticsSection(controller); StatusSection(controller) }
             }
         }
     }

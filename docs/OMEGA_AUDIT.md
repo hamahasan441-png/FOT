@@ -56,10 +56,10 @@ Checked with a search over all main code:
 
 | ID | Finding | Place | Effect |
 |---|---|---|---|
-| OA-01 | Layout and price scale are built again on every draw | `ChartPaneView` `buildPaneLayout` | Work in each frame |
-| OA-02 | The text for screen readers is built on every recomposition | `ChartPaneView` `description` | Garbage while panning |
-| OA-03 | The tap detector starts again on every move of the view, because `renderViewport` is a key | `ChartPaneView` `pointerInput` | A tap during a move can be lost |
-| OA-04 | Panning moves by whole bars | `TerminalController.panViewport` | Steps instead of a smooth move |
+| OA-01 | **Fixed.** Layout and price scale are built again on every draw | `ChartPaneView` `buildPaneLayout` | Work in each frame |
+| OA-02 | **Fixed.** The text for screen readers is built on every recomposition | `ChartPaneView` `description` | Garbage while panning |
+| OA-03 | **Fixed.** The tap detector starts again on every move of the view, because `renderViewport` is a key | `ChartPaneView` `pointerInput` | A tap during a move can be lost |
+| OA-04 | **Fixed.** Panning moves by whole bars | `TerminalController.panViewport` | Steps instead of a smooth move |
 | OA-05 | Many engine calls drop the error and return null | `V4IntelligenceCoordinator`, `MasterTrader` | A failed engine looks like missing data |
 | OA-06 | `AdxEmaRegimeModel` turns every exception into UNKNOWN | `RegimeModel.kt` | A defect cannot be told from warm-up |
 | OA-07 | The price that would refute a structure break came from the last opposite swing before the break, also when that swing was confirmed only by later bars | `SmcDetector.detectStructure` | Look ahead: the same break got another invalidation price once later bars came. Fixed, see `EngineTest` |

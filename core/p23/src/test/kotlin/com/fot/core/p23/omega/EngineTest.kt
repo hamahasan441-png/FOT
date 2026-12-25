@@ -3,6 +3,7 @@ package com.fot.core.p23.omega
 import com.fot.core.model.Candle
 import com.fot.core.model.Direction
 import com.fot.core.model.Timeframe
+import com.fot.core.p23.marketdata.MarketSessions
 import com.fot.core.p23.marketdata.events.SentimentSnapshot
 import com.fot.core.p23.omega.engine.*
 import com.fot.core.p23.testHead
@@ -252,5 +253,15 @@ class EngineTest {
         assertEquals(listOf("Holes"), blocked(bars.filterIndexed { i, _ -> i != 180 }))
         assertEquals(listOf("Spread"), blocked(spread = 0.0021))
         assertEquals(listOf("News"), blocked(news = listOf(ScheduledNews(ms + 60_000, "Test news", "test"))))
+    }
+
+    @Test fun `only a market that rests on weekends is called closed`() {
+        val all = MadeMarkets.walk(940) // From a Wednesday to the Friday of the week after.
+        val saturday = MadeMarkets.START + 10 * 24 * 3_600_000L + 12 * 3_600_000L
+        fun text(b: List<Candle>) = FilterEngine.ready(EngineInput.at(MadeMarkets.series(b), saturday)).output.blocked.first { it.name == "Fresh bars" }.text
+        assertTrue(text(all), "minutes old" in text(all))
+        val rests = all.filterNot { MarketSessions.isFxWeekendClosure(it.openTimeEpochMs) }
+        assertTrue(rests.size < all.size)
+        assertTrue(text(rests), "closed now" in text(rests))
     }
 }

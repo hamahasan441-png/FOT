@@ -1,7 +1,9 @@
 package com.fot.app
 
+import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
+import android.os.Process
 import com.fot.core.p23.marketdata.live.BinanceStream
 import com.fot.core.fixtures.SyntheticFixtures
 import com.fot.core.model.Instrument
@@ -33,11 +35,16 @@ class FotControllers private constructor(context: Context, val layoutStore: Layo
     /** Autonomous stores persist under files/fot/p2.2/. */
     val autonomous = AutonomousController(filesDir = dir, terminal = terminal, marketStream = { BinanceStream(it) }).also {
         it.power.phone = { readPhone(context) }
+        it.power.threadPriority = { Process.myTid().let { tid -> { nice -> Process.setThreadPriority(tid, nice) } } }
+        terminal.readings.reader.rest = { it.power.pace.readingRest }
         it.power.finishLater = { needsNetwork -> MissionWork.schedule(context, needsNetwork) }
         it.desk.keepRunning = { on ->
             DeskWork.schedule(context, on)
             DeskService.run(context, on)
         }
+        it.eraseEverything = { context.getSystemService(ActivityManager::class.java).clearApplicationUserData() }
+        it.alerts.post = { alert -> AlertPoster.post(context, alert) }
+        it.alerts.schedule = { on -> AlertWork.schedule(context, on) }
         it.researcher.schedule = { on, onlyCharging -> ResearcherWork.schedule(context, on, onlyCharging) }
     }
 

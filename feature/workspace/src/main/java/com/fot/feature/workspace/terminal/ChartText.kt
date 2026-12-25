@@ -140,6 +140,14 @@ object ChartRenderProbe {
     var lastReadings: List<Pair<String, androidx.compose.ui.geometry.Offset>> = emptyList()
         internal set
 
+    /** The first bar that was drawn last, with the part of a bar that it stood right of its place. */
+    @Volatile
+    var lastFirstBar: Float = 0f
+        internal set
+
+    /** How often the places of a pane were worked out. */
+    val placesMade: Int get() = ChartFrame.made
+
     val lastTimeAxisLabels: List<String> get() = lastTimeAxis?.ticks?.map { it.label }.orEmpty()
     val lastTimeZoneLabel: String? get() = lastTimeAxis?.zoneLabel
     val lastPriceAxisLabels: List<String> get() = lastPriceAxis?.ticks?.map { it.label }.orEmpty()

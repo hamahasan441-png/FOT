@@ -12,6 +12,7 @@ import androidx.compose.runtime.setValue
 import com.fot.core.p23.qx.mission.PhoneHeat
 import com.fot.core.p23.qx.mission.PhoneState
 import com.fot.core.p23.qx.mission.PowerRules
+import com.fot.core.p23.qx.mission.ResourceProfile
 import com.fot.core.p23.storage.P23JsonStore
 import com.fot.core.p23.storage.StoreLoadResult
 import com.fot.core.p23.v4.OptimizationCancellation
@@ -28,25 +29,37 @@ class ResearchPower internal constructor(file: File?) {
     @Volatile var phone: () -> PhoneState = { PhoneState() }
     /** Asks Android to finish a mission after the app is gone. The app sets it. */
     @Volatile var finishLater: (needsNetwork: Boolean) -> Unit = {}
+    /** What FOT may use now: the profile of the owner, or less while the phone is warm. */
+    var pace: ResourceProfile by mutableStateOf(rules.profile)
+        private set
+    /** Called on the thread of long research. Gives back what changes the priority of that thread. The app sets it. */
+    @Volatile var threadPriority: () -> (Int) -> Unit = { {} }
+
     /** Time between two looks at the phone. */
     @Volatile var checkEveryMs = 15_000L
 
     /** Returns false when the choice could not be saved. It counts until the app ends. */
     fun change(next: PowerRules): Boolean {
         rules = next
+        pace = next.profile
         return store?.save(next) ?: true
     }
 
-    fun hold(waiting: Boolean = false): String? = runCatching { phone() }.getOrNull()?.let { rules.hold(it, waiting) }
+    fun hold(waiting: Boolean = false): String? = look()?.let { rules.hold(it, waiting) }
+
+    /** Reads the phone and slows FOT down while it is warm. Null when the phone cannot be read. */
+    fun look(): PhoneState? = runCatching { phone() }.getOrNull()?.also { pace = rules.pace(it) }
 
     /** Runs [work] and stops it at its next safe point when the phone needs a rest, or for a reason of [more]. */
     internal fun <T> guard(token: OptimizationCancellation, more: () -> String? = { null }, work: () -> T): T {
         fun hold() = this.hold() ?: more()
         hold()?.let(token::hold)
+        val priority = threadPriority()
+        priority(pace.researchNice)
         val watch = thread(name = "fot-power", isDaemon = true) {
-            try { while (!token.isCancelled) { Thread.sleep(checkEveryMs); hold()?.let(token::hold) } } catch (_: InterruptedException) { }
+            try { while (!token.isCancelled) { Thread.sleep(checkEveryMs); hold()?.let(token::hold); priority(pace.researchNice) } } catch (_: InterruptedException) { }
         }
-        return try { work() } finally { watch.interrupt() }
+        return try { work() } finally { watch.interrupt(); watch.join(); priority(0) }
     }
 }
 

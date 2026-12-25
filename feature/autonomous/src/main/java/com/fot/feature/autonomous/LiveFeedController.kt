@@ -192,6 +192,11 @@ class LiveFeedController internal constructor(
 
     private fun sourceOf(instrument: Instrument): LiveBarSource = if (LiveSources.isJForex(instrument)) bridge else provider
 
+    /** Asks the source of [instrument] for its time. Null while live data is off and without an answer. Not for the main thread. */
+    internal fun askedNow(instrument: Instrument): Long? = if (!settings.activeFor(instrument)) null else sourceOf(instrument).let { s ->
+        if (s.syncClock() is ProviderResult.Success) s.exchangeNowMs() else null
+    }
+
     /** The finished bars of [id] from [sinceMs] on. Waits for the exchange, so never call it on the main thread. */
     internal fun barsSince(id: LiveSeriesId, sinceMs: Long, maxBars: Int): ProviderResult<List<Candle>> =
         if (settings.activeFor(id.instrument)) sourceOf(id.instrument).barsSince(id.instrument, id.timeframe, sinceMs, maxBars)

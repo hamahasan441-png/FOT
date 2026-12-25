@@ -35,6 +35,29 @@ class PhoneLoadTest {
         assertNotNull(PowerRules(onlyCharging = true).hold(PhoneState(batteryPercent = 100)))
     }
 
+    @Test fun theProfileOfTheOwnerCountsUntilThePhoneIsWarm() {
+        val rules = PowerRules(profile = ResourceProfile.OMEGA)
+        assertEquals(ResourceProfile.OMEGA, rules.pace(PhoneState()))
+        assertEquals(ResourceProfile.ECO, rules.pace(PhoneState(heat = PhoneHeat.WARM)))
+        assertEquals(ResourceProfile.ECO, rules.pace(PhoneState(heat = PhoneHeat.HOT, charging = true)))
+        // Rules that were saved before there were profiles still load, and the usual profile is not written.
+        val json = kotlinx.serialization.json.Json { encodeDefaults = true }
+        assertEquals(PowerRules(minBattery = 40), json.decodeFromString(PowerRules.serializer(), """{"minBattery":40}"""))
+        assertFalse("profile" in json.encodeToString(PowerRules.serializer(), PowerRules()))
+        assertEquals(rules, json.decodeFromString(PowerRules.serializer(), json.encodeToString(PowerRules.serializer(), rules)))
+        // What a mission starts with is something that a mission may have.
+        ResourceProfile.entries.forEach { assertNull(it.label, MissionBudget(maxMinutes = it.minutes, searchTrials = it.tries).problem()) }
+    }
+
+    @Test fun theScreenIsAskedForARateThatItHas() {
+        val fast = listOf(60.000004f, 90f, 120.00001f)
+        assertEquals(0f, ScreenRate.SYSTEM.of(fast), 0f)
+        assertEquals(60.000004f, ScreenRate.SAVING.of(fast), 0f)
+        assertEquals(120.00001f, ScreenRate.FASTEST.of(fast), 0f)
+        assertEquals("a screen without 60 stays with Android", 0f, ScreenRate.SAVING.of(listOf(90f)), 0f)
+        assertEquals(0f, ScreenRate.FASTEST.of(emptyList()), 0f)
+    }
+
     @Test fun heatAndStorageHoldAlsoWhileThePhoneCharges() {
         val rules = PowerRules()
         assertNotNull(rules.hold(PhoneState(charging = true, heat = PhoneHeat.HOT)))

@@ -26,6 +26,7 @@ import com.fot.core.charts.drawing.DrawingStyle
 import com.fot.core.charts.drawing.DrawingTool
 import com.fot.core.charts.drawing.FileDrawingStore
 import com.fot.core.charts.engine.ChartInteraction
+import com.fot.core.charts.engine.ChartSlide
 import com.fot.core.charts.engine.ChartMode
 import com.fot.core.charts.engine.ChartPaneLayout
 import com.fot.core.charts.engine.ChartPaneState
@@ -207,7 +208,7 @@ class TerminalController(
     var visual: ChartVisualSettings by mutableStateOf(loadedSession?.visual ?: startTemplate.visual)
         private set
     /** The reading of the engines, and the mode that shows it. */
-    val readings = ChartReadings(if (persist) File(filesDir, "signals.json") else null, loadedSession?.reading ?: ReadingMode.SMART) { persistSession() }
+    val readings = ChartReadings(if (persist) File(filesDir, "signals.json") else null, loadedSession?.reading ?: ReadingMode.SMART, ::realNowMs) { persistSession() }
 
     var templatesRevision: Int by mutableStateOf(0)
         private set
@@ -581,12 +582,27 @@ class TerminalController(
         movesByHand++
     }
 
-    fun zoomViewport(paneIndex: Int, pane: ChartPaneState, total: Int, factor: Double) {
+    /** Moves the bars of a pane by [bars] to the right, also by a part of a bar. [shift] is what the last move left, and the pane keeps the new one. */
+    fun slideViewport(paneIndex: Int, pane: ChartPaneState, total: Int, shift: Float, bars: Float): ChartSlide {
+        val ahead = placesAhead(paneIndex, pane)
+        val before = viewportFor(paneIndex, pane, total)
+        val slide = ChartInteraction.slide(before, total, shift, bars, ahead)
+        if (slide.viewport != before) {
+            hold(paneIndex, pane, slide.viewport, total, ahead)
+            viewportRevision++
+            movesByHand++
+        }
+        return slide
+    }
+
+    /** With [anchor] this bar stays where it is, unless the last bar is in view: then that one stays. */
+    fun zoomViewport(paneIndex: Int, pane: ChartPaneState, total: Int, factor: Double, anchor: Int? = null) {
         val ahead = placesAhead(paneIndex, pane)
         val current = viewportFor(paneIndex, pane, total)
         // V5 C03: beyond the exact-bar cap only when the dataset has a level-of-detail pyramid.
         val maxVisible = if (total > ChartInteraction.MAX_VISIBLE_BARS && factor > 1.0) mostBars(paneIndex, pane) else ChartInteraction.MAX_VISIBLE_BARS.coerceAtLeast(current.places)
-        hold(paneIndex, pane, ChartInteraction.zoom(current, total, factor, maxVisibleBars = maxVisible, ahead = ahead), total, ahead)
+        val kept = anchor?.takeIf { current.firstVisibleIndex + current.visibleCount < total }
+        hold(paneIndex, pane, ChartInteraction.zoom(current, total, factor, kept, maxVisibleBars = maxVisible, ahead = ahead), total, ahead)
         viewportRevision++
         movesByHand++
     }

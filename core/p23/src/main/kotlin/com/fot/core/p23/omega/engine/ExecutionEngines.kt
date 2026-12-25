@@ -142,9 +142,11 @@ object FilterEngine : OmegaEngine<FilterReading>(EngineId.FILTERS, 1, setOf(Need
         val age = x.asOfMs - x.closeMs(x.bars.lastIndex)
         val late = age > 2 * x.barMs + 60_000L + x.series.publicationLagMs
         val spread = x.spreadPct ?: x.flow?.dom?.takeIf { it.available }?.let { it.spreadBps?.div(100) }
+        // A market with bars on weekends, such as a cryptocurrency, does not rest.
+        val restsNow = MarketSessions.isFxWeekendClosure(x.asOfMs) && x.bars.none { MarketSessions.isFxWeekendClosure(it.openTimeEpochMs) }
         val gaps = x.bars.takeLast(50).zipWithNext { a, b -> b.openTimeEpochMs - a.openTimeEpochMs }.count { it > x.barMs && it < 4 * 3_600_000L }
         val checks = listOf(
-            if (late) Check("Fresh bars", CheckState.BLOCK, if (MarketSessions.isFxWeekendClosure(x.asOfMs)) "The last bar is old. Currency markets are closed now." else "The last finished bar is ${age / 60_000} minutes old.") else Check("Fresh bars", CheckState.PASS, "The last finished bar is new."),
+            if (late) Check("Fresh bars", CheckState.BLOCK, if (restsNow) "The last bar is old. Currency markets are closed now." else "The last finished bar is ${age / 60_000} minutes old.") else Check("Fresh bars", CheckState.PASS, "The last finished bar is new."),
             when {
                 spread == null -> Check("Spread", CheckState.UNKNOWN, "The spread is not known.")
                 x.usualSpreadPct != null && x.usualSpreadPct > 0 && spread > WIDE * x.usualSpreadPct -> Check("Spread", CheckState.BLOCK, "The spread is more than twice the usual one.")

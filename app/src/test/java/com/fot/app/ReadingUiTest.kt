@@ -85,6 +85,7 @@ class ReadingUiTest {
         assertEquals("the app starts with the small one", ReadingMode.SMART, t.readings.mode)
         waitUntil { t.readingOf() != null }
         val smart = t.readingOf()!!
+        assertTrue("a level is not a price after the last bar", "not observed prices" !in spoken("terminal_chart_pane_0"))
         rule.onNodeWithTag("reading_verdict", useUnmergedTree = true).assertTextContains(smart.world.verdict.label)
         assertTrue(spoken("reading_pill"), spoken("reading_pill").startsWith("Smart mode. ${smart.world.verdict.label}"))
         val bars = t.candlesFor(0)
@@ -102,6 +103,7 @@ class ReadingUiTest {
         val fan = smart.readings.of(ScenarioEngine)!!.points.size
         assertTrue("the scenarios have their places after the last bar", t.viewportFor(0, t.state.activePane(), bars.size).space >= fan)
         assertTrue(spoken("chart_reading_layer"), "% of the paths" in spoken("chart_reading_layer"))
+        assertTrue(spoken("terminal_chart_pane_0"), "show what scenarios expect, not observed prices" in spoken("terminal_chart_pane_0"))
         assertTrue("the chart is the same one", bars === t.candlesFor(0) || bars == t.candlesFor(0))
         // The next start has the same mode.
         assertEquals(ReadingMode.X, TerminalController(filesDir = dir, wallClockMs = { now }).readings.mode)

@@ -105,6 +105,45 @@ DEF-050: `java.nio.file` does not exist on Android 7. The library for older vers
 Not run for this slice: the whole regression, the release build and the benchmarks. A notification of the phone for a new signal is not
 built yet.
 
+### Slice: smooth chart, frame times, profiles, notifications, storage and deletion
+
+What a person sees:
+
+- The chart follows the finger by parts of a bar and glides on after a flick. With "remove animations" on the phone it does not glide.
+- Settings has a page with frame times: how many frames were shown, the middle, the slow ones (p95, p99) and the late ones, with a copy
+  as text. The numbers are counted on the phone and go nowhere.
+- Three profiles for research: Eco, Balanced and OMEGA. They change how much of the phone a mission may use, never a rule of validation.
+- Notifications, off until the owner switches them on: a new confirmed signal of a chosen market, and the end of a mission. Android
+  decides when an app that is not open gets time, so a signal can be told later than it was made. The text says when it was made.
+- Storage: how much each part of the saved data needs, delete the lists of finished searches, or erase everything after writing DELETE.
+
+What moving the chart costs, measured on this computer with drawing in software (before is `ae8fe3c1`):
+
+| Step of the finger | Move, p50 before | Move, p50 after | Move, p95 before | Move, p95 after |
+|---|---|---|---|---|
+| 3 px | 0.67 to 0.90 ms | 1.02 to 1.25 ms | 2.08 to 2.88 ms | 2.35 to 2.66 ms |
+| 30 px | 1.36 to 2.08 ms | 1.54 to 2.02 ms | - | - |
+
+Drawing took 3.2 to 4.6 ms in both. So the chart is **not faster**. It is smoother, because it moves at every step, at about the same
+cost. No phone was measured, so nothing is said about 60, 90 or 120 frames per second.
+
+| Command | Exit code | Result |
+|---|---|---|
+| Unit tests of all modules with `lintDebug`, first time | 1 | 1,830 tests, 1 failed. Lint: 1 error in `DiagnosticsSection`, repaired |
+| The same again | 1 | 1,830 tests, the same one failed: `TradeFlowUiTest` waited 60 s. Lint passed |
+| `TradeFlowUiTest` after other classes in one process | - | With the new `MainActivityTest` before it 4 of 7 runs hung, without it 0 of 5, after the repair 0 of 8 (DEF-051) |
+| `:app:testDebugUnitTest lintDebug --continue` on the final code | 0 | 362 tests of the app, 0 failed. Lint: 0 errors |
+| `testDebugUnitTest` and the `test` tasks of the JVM modules on the final code | 0 | No result out of date, 0 failed |
+| All scans in `tools/`, 26 tests of `tools/v5`, 6 of `tools/omega` | 0 | |
+
+A run of the task `test` of all modules also started the tests of the benchmark build, and those of the screen failed at their start: the
+empty screen for Compose tests is only in the debug build. CI does not run them. It is no fault of the app.
+
+Found on the way: the watcher for signals believed that no bar had ended, because it used an old difference between the clocks of the phone
+and the exchange. It asks for the time at each look now. The filter engine called a market with bars on weekends "closed". Both are repaired.
+
+Not run for this slice: the release build, the benchmarks, the Python and Go tests of the services. A notification was not seen on a phone.
+
 ### Next step
 
-The speed of the chart: layout and texts once for each change, moving by less than a bar, frame times in Diagnostics.
+Phase H: the check before every order, the desk for orders with the stop button and the comparison with the broker, and the paper broker.

@@ -163,7 +163,7 @@ fun FotApp(
         val institutionalController = controllers.institutional
         // A mission that the owner did not stop goes on when the app opens again.
         LaunchedEffect(autonomousController) { autonomousController.resumeMissionLater(directConnection(appContext).mission) }
-        LaunchedEffect(autonomousController) { autonomousController.researcher.appStarted() }
+        LaunchedEffect(autonomousController) { autonomousController.researcher.appStarted(); autonomousController.alerts.appStarted() }
 
         // V5 N04: command palette, shortcuts sheet and recents (bounded to 20, files/fot/command_recents.txt).
         val commandCenter = remember { CommandCenter(File(appContext.filesDir, "fot/command_recents.txt")) }
@@ -339,6 +339,9 @@ fun FotApp(
                     // The Lab shows the same chart already.
                     if (navController.currentDestination?.route != FotDestinations.LAB_ROUTE) { settingsOpen = false; aiTall = false; goTerminal() }
                 } }
+
+                // A tapped message of the phone leads to the chart with its signal.
+                AlertsEffect(autonomousController.alerts) { settingsOpen = false; aiTall = false; goTerminal() }
 
                 // A full chart needs the whole screen. The line above it still names the source of the prices.
                 val wholeChart = terminalController.immersive && currentRoute == TERMINAL_ROUTE && institutionalController.unifiedWorkspace.institutional == null

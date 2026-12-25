@@ -94,9 +94,13 @@ class ChartReader(
     private val closed = EngineRuntime(bus)
     /** The running bar has its own memory, else it would push out the results of the finished ones. */
     private val open = EngineRuntime()
+    /** Markets that are not on the chart. */
+    private val away = EngineRuntime()
     private val next = AtomicReference<ReadingRequest?>()
     private val busy = AtomicBoolean()
     @Volatile private var off = false
+    /** After a reading of the running bar, the next one waits this many times as long as the last one took. */
+    @Volatile var rest: () -> Int = { 9 }
     /** The last reading that was published. Only the worker uses it. */
     private var shown: ChartReading? = null
 
@@ -115,6 +119,33 @@ class ChartReader(
         if (signals.clear()) shown?.let { r -> r.without(signals.track(r.market.symbol)).let { shown = it; publish(it) } } else onProblem(signals.warning ?: "The signals could not be deleted.")
     }
 
+    /**
+     * Looks only for a new confirmed signal, for a market that may not be on the chart. It shares the saved signals with the
+     * chart, so one bar gives one alert, whoever reads it first. [done] is always called, with the signal when its alert is due.
+     */
+    fun watch(request: ReadingRequest, done: (SignalRecord?) -> Unit) = worker.execute {
+        var due: SignalRecord? = null
+        try {
+            val input = inputOf(request)
+            due = save(request, input, WorldModel.read(input, away, request.context.cross) { false }.first)
+        } catch (e: RuntimeException) {
+            onProblem("The market could not be read: ${e.javaClass.simpleName}.")
+        } finally { done(due) }
+    }
+
+    private fun inputOf(r: ReadingRequest) = r.context.let { c ->
+        EngineInput.at(r.series, r.asOfMs, r.forming, c.flow, c.positions, c.crowd, c.spreadPct, c.usualSpreadPct, c.quoteAtMs, c.news, null, c.account, c.research)
+    }
+
+    /** Writes down what is new and how older signals ended. Gives back a new signal whose alert is due now. */
+    private fun save(r: ReadingRequest, input: EngineInput, world: WorldState): SignalRecord? {
+        signals.settle(r.series.symbol, r.series.timeframe.label, r.series.feedId, input.bars, input.barMs)
+        val new = signals.offer(world, input.barMs, r.asOfMs) as? SignalLedger.Offer.New ?: return null
+        bus.send(OmegaEvent.Signal(r.asOfMs, new.record, new.alert))
+        signals.warning?.let(onProblem)
+        return new.record.takeIf { new.alert }
+    }
+
     private fun work() {
         do {
             try {
@@ -131,19 +162,10 @@ class ChartReader(
     private fun read(r: ReadingRequest) {
         val start = System.nanoTime()
         fun left() = off || next.get()?.let { it.market != r.market } == true
-        val c = r.context
-        val input = EngineInput.at(r.series, r.asOfMs, r.forming, c.flow, c.positions, c.crowd, c.spreadPct, c.usualSpreadPct, c.quoteAtMs, c.news, null, c.account, c.research)
-        val (world, readings) = WorldModel.read(input, closed, c.cross, ::left)
+        val input = inputOf(r)
+        val (world, readings) = WorldModel.read(input, closed, r.context.cross, ::left)
         if (left()) return
-        val barMs = input.barMs
-        if (r.live) {
-            signals.settle(r.series.symbol, r.series.timeframe.label, r.series.feedId, input.bars, barMs)
-            (signals.offer(world, barMs) as? SignalLedger.Offer.New)?.let { new ->
-                bus.send(OmegaEvent.Signal(r.asOfMs, new.record, new.alert))
-                if (new.alert) onSignal(new.record)
-                signals.warning?.let(onProblem)
-            }
-        }
+        if (r.live) save(r, input, world)?.let(onSignal)
         val tentative = running(input, r.market, world.closedMs)
         if (left()) return
         val saved = if (r.series.isSynthetic) emptyList() else asOf(signals.all().filter { it.symbol == r.series.symbol && it.timeframe == r.series.timeframe.label && it.feedId == r.series.feedId }, r.asOfMs)
@@ -158,7 +180,7 @@ class ChartReader(
 
     /**
      * What the running bar would give. Its prices come every few seconds and each one needs all engines again, so this takes at
-     * most a tenth of the time of the thread. Between two answers the last one of the same bar stays.
+     * most one part of the time of the thread and leaves [rest] parts. Between two answers the last one of the same bar stays.
      */
     private fun running(input: EngineInput, market: ReadMarket, closedMs: Long): WorldState? {
         if (input.forming == null) { guess = null; guessOf = null; return null }
@@ -168,7 +190,7 @@ class ChartReader(
         guess = WorldModel.tentative(input, open)
         guessOf = market to closedMs
         val end = System.nanoTime()
-        guessAgainAt = end + (end - start) * 9
+        guessAgainAt = end + (end - start) * rest()
         return guess
     }
 

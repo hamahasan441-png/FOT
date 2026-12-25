@@ -62,11 +62,11 @@ Class names in the columns are unique file names without `.kt`.
 | 4.4 | Tentative and confirmed signals, immutable IDs | IMPLEMENTED | SignalLedger, WorldModel, ChartReader, ReadingSheet | WorldModelTest, ChartReaderTest, ReadingUiTest | Saved only while the chart of a live market is open |
 | 4.5 | AI drawings with undo, owner's drawings kept | IMPLEMENTED | AiStage | ChartControlTest, ChartDrawingToolsTest |  |
 | 4.6 | Transitions of 120 to 250 ms, reduced motion | IMPLEMENTED | FotWindowClass | FotWindowClassTest |  |
-| 4.7 | Frame times p50, p95, p99 and jank, measured in the app | PARTIAL | MainActivity | - | Debug log only |
-| 4.8 | No heavy work on the UI thread, stable state | PARTIAL | ChartPaneView | - | Costs listed in the audit |
+| 4.7 | Frame times p50, p95, p99 and jank, measured in the app | IMPLEMENTED | FotFrames, MainActivity, DiagnosticsSection | FrameMeterTest, DiagnosticsUiTest, MainActivityTest | Counted in every build, on the phone only, with a copy as text. No phone was measured here |
+| 4.8 | No heavy work on the UI thread, stable state | IMPLEMENTED | ChartPaneView, ChartChanges, ChartMotion | ChartMotionUiTest, ChartEngineTest | Layout once for each change, moving by parts of a bar. Measured on a computer: smoother at the same cost, not faster (`docs/OMEGA_WORKLOG.md`). 60, 90 or 120 FPS on a phone is not proven |
 | 4.9 | Research form with instrument, timeframe, dates, idea, budgets | IMPLEMENTED | MissionForm, MissionPanel, OmegaLabScreen | MissionFormTest, OmegaLabUiTest | Instrument, first and last day, idea, time, tries, storage and AI budget are chosen before the start |
 | 4.10 | Lab: replay, graph, queue, lineage, equity, folds, rejections, resources | IMPLEMENTED | OmegaLabScreen, LabSections, LabView | OmegaLabUiTest, LabViewTest, LiveResearchTest | Whole screen; it draws saved results and events of the mission only. Frame rate on a phone not measured |
-| 4.11 | Settings without dead controls | PARTIAL | SettingsCategories | - | No resource profile, quota or notification settings |
+| 4.11 | Settings without dead controls | IMPLEMENTED | SettingsCategories, PowerSection, AlertsSection, StorageSection | DiagnosticsUiTest, OwnerAlertsTest | Profiles, notifications, storage and deletion are there. Each control was followed to its effect in code |
 | 4.12 | Frame rate on a real device | BLOCKED | - | - | No phone or emulator here |
 
 ## 5 Engines
@@ -136,7 +136,7 @@ Class names in the columns are unique file names without `.kt`.
 | 8.1 | Event simulator with order types, latency, partial fills | IMPLEMENTED | EventEngine | EventEngineTest |  |
 | 8.2 | Multiplier, margin, currency, sessions | NOT STARTED | - | - |  |
 | 8.3 | Careful rule when a bar touches stop and target | IMPLEMENTED | BarRules | BarRulesTest |  |
-| 8.4 | One alert for each confirmed signal, none from history | PARTIAL | SignalLedger, ChartReader, ReadingLayer | WorldModelTest, ChartReaderTest | The chart marks a new one once. There is no notification of the phone yet |
+| 8.4 | One alert for each confirmed signal, none from history | IMPLEMENTED | SignalLedger, ChartReader, OwnerAlerts, AlertWork | WorldModelTest, ChartReaderTest, OwnerAlertsTest | Chart and closed app share one record. Android decides when a closed app may look, at best every 15 minutes |
 | 8.5 | Results do not change when later bars come | PARTIAL | SharedExecutionEngine, EngineRuntime, StrategyDna | ExecutionPropertiesTest, EngineTest, StrategyDnaTest | Tested for the 24 engines, the parts of a strategy and the simulator |
 | 8.6 | Purged walk-forward, single-use holdout | IMPLEMENTED | WalkForwardOptimizer | WalkForwardTest |  |
 | 8.7 | Deflated Sharpe, count of all trials | IMPLEMENTED | DeflatedSharpe | StatisticalValidationTest |  |
@@ -149,7 +149,7 @@ Class names in the columns are unique file names without `.kt`.
 |---|---|---|---|---|---|
 | 9.1 | Versioned stores, atomic writes, recovery | IMPLEMENTED | P23JsonStore | AppBackupTest |  |
 | 9.2 | No experiment twice, lineage | IMPLEMENTED | TrialRegistry | MissionRunnerTest |  |
-| 9.3 | Quotas, export, deletion by the owner | PARTIAL | AppBackup, MissionExport, StoredBytes | AppBackupTest, MissionExportTest | A mission has a storage budget and an export. Deletion by the owner is missing |
+| 9.3 | Quotas, export, deletion by the owner | IMPLEMENTED | AppBackup, MissionExport, StoredBytes, StorageSection, SearchStore | AppBackupTest, MissionExportTest, SearchStoreTest, OwnerAlertsTest | Lists of finished missions can be deleted; the missions stay, because they say which bars were already used. Everything can be deleted after the word DELETE |
 | 9.4 | Drift stops trust in a rule | IMPLEMENTED | DegradationMonitor | R07GovernanceTest |  |
 | 9.5 | Model registry with range, version, calibration, rollback | PARTIAL | LevelModel | LevelModelsTest |  |
 
@@ -170,7 +170,7 @@ Class names in the columns are unique file names without `.kt`.
 
 | ID | Requirement | State | Code | Tests | Evidence or gap |
 |---|---|---|---|---|---|
-| 11.1 | Eco, Balanced, OMEGA profiles | NOT STARTED | - | - |  |
+| 11.1 | Eco, Balanced, OMEGA profiles | IMPLEMENTED | PhoneLoad, ResearchPower, ScreenRateEffect | PhoneLoadTest, MissionPowerTest, DiagnosticsUiTest | Screen rate, pause between readings, thread priority and budgets. A warm phone gets Eco. The effect on heat and battery is not measured |
 | 11.2 | Limits, cancel, waits for heat, battery, storage | IMPLEMENTED | ResearchPower | - |  |
 | 11.3 | Process death, rotation, permission denial tests | PARTIAL | - | - | Some restart tests exist, no complete set |
 

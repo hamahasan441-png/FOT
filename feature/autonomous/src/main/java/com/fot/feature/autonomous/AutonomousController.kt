@@ -191,6 +191,7 @@ class AutonomousController(
     /** The stream of trades and book changes, or null to ask the exchange for them. */
     marketStream: ((com.fot.core.model.Instrument) -> com.fot.core.p23.marketdata.live.BinanceStream)? = null,
 ) {
+    private val home: File = filesDir
     private val dir: File = File(filesDir, "p2.2").apply { if (persist) mkdirs() }
 
     /** When long research waits for the phone, and how much storage market data may take. */
@@ -257,6 +258,9 @@ class AutonomousController(
 
     /** Up to ten strategies on paper at the same time. */
     val desk: DeskController = DeskController(if (persist) File(dir, "desk") else null, this)
+
+    /** Messages of the phone while the app is closed. Off until the owner switches them on. */
+    val alerts: OwnerAlerts = OwnerAlerts(if (persist) File(dir, "alerts.json") else null, this)
 
     /** Positions of large traders. Off until the owner switches it on. */
     val positions: PositionsController = PositionsController(if (persist) File(dir, com.fot.core.p23.marketdata.positions.CftcPositions.FILE_NAME) else null, liveTransport, ::publish)
@@ -1042,6 +1046,22 @@ class AutonomousController(
     // ------------------------------------------------------------------ research missions
 
     private val missionStore by lazy { MissionStore(File(dir, "qx-missions")) }
+    private val searchLists by lazy { SearchStore(File(dir, "qx-searches")) }
+
+    /** Everything that belongs to the app on this phone, by part. Reads the storage, so it is not for the main thread. */
+    internal fun storedParts(): List<StoredPart> = StoredPart.of(home)
+
+    /** Missions that are over: how many still have the list of what they tried, and what these lists take. Reads files. */
+    internal fun finishedLists(): Pair<Int, Long> = missionStore.all().orEmpty().filter { it.state.finished && it.id != missionNow }.map { searchLists.bytes(it.id) }.filter { it > 0 }.let { it.size to it.sum() }
+
+    /**
+     * Deletes the lists of tried strategies of all missions that are over. The missions stay: they say which bars were already
+     * used for a last test, and without them the same bars could be taken for unseen ones.
+     */
+    internal fun deleteFinishedLists(): Long = missionStore.all().orEmpty().filter { it.state.finished && it.id != missionNow }.sumOf { searchLists.delete(it.id) }
+
+    /** Deletes everything of the app on this phone and ends it. The app sets it. False when Android did not do it. */
+    @Volatile var eraseEverything: () -> Boolean = { false }
     /** Set while a mission runs. One mission runs at a time, and leaving the screen does not stop it. */
     private val missionToken = java.util.concurrent.atomic.AtomicReference<com.fot.core.p23.v4.OptimizationCancellation?>(null)
     /** The mission that waits for the phone, or null. */
@@ -1059,7 +1079,7 @@ class AutonomousController(
                 val direct = missionModel
                 if (m.budget.aiCapUsd.isEmpty() || direct == null) proposeQxDraft(range, m.model, goal, m.goal.text)
                 else directIdea(range, m.model, goal, m.goal.text)?.let { direct(it, m.budget.aiCapUsd) } ?: com.fot.core.p23.qx.QxDiscoveryResult.Blocked("The dataset cannot be used.")
-            }, learn = { levelModels?.learn(it) }, artifacts = p23Facade.artifacts, searches = SearchStore(File(dir, "qx-searches")), storedBytes = storedResearch::bytes)
+            }, learn = { levelModels?.learn(it) }, artifacts = p23Facade.artifacts, searches = searchLists, storedBytes = storedResearch::bytes)
     }
     /** What research keeps on this phone. The SDK of the broker and market data have limits of their own. */
     internal val storedResearch = StoredBytes(dir, setOf("jforex"))
@@ -1137,7 +1157,7 @@ class AutonomousController(
             val all = missionStore.all()
             publish {
                 missionRunning = false
-                end.getOrNull()?.let { mission = it }
+                end.getOrNull()?.let { mission = it; alerts.missionEnded(it) }
                 end.exceptionOrNull()?.let { message = "The mission stopped: ${it.message ?: it.javaClass.simpleName}" }
                 missions = all.orEmpty()
                 chat.tasks.artifactsChanged()

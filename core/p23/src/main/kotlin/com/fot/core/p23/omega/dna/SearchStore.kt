@@ -20,6 +20,14 @@ class SearchStore(private val directory: File) {
         return (store(id, round).load() as? StoreLoadResult.Loaded)?.value?.takeIf { it.missionId == id && it.round == round && it.version == DnaSearch.VERSION }
     }
 
+    private fun files(id: String): List<File> = if (!idPattern.matches(id)) emptyList() else directory.listFiles { f -> f.isFile && f.name.startsWith("$id-") }.orEmpty().toList()
+
+    /** What the lists of the mission [id] take, with their older copies. */
+    @Synchronized fun bytes(id: String): Long = files(id).sumOf(File::length)
+
+    /** Deletes the lists of the mission [id]. The mission itself keeps its counts and results. Gives back what was freed. */
+    @Synchronized fun delete(id: String): Long = files(id).sumOf { f -> f.length().let { n -> if (f.delete()) n else 0L } }
+
     @Synchronized fun save(search: SavedSearch) {
         val s = store(search.missionId, search.round)
         check(idPattern.matches(search.missionId) && s.save(search)) { s.lastSaveWarning ?: "The search could not be saved." }

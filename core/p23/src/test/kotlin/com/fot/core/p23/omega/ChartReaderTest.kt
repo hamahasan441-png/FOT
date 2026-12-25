@@ -93,6 +93,38 @@ class ChartReaderTest {
         assertEquals(emptyList<String>(), d.problems + again.problems)
     }
 
+    @Test fun `a market that is not on the chart gives the same signal, and only one of both tells it`() {
+        val at = firstSignal(bars)
+        val d = Desk(File(folder.root, "signals.json"))
+        d.now = live(bars, at).asOfMs
+        val answers = ArrayList<SignalRecord?>()
+        d.reader.watch(live(bars, at - 1)) { answers += it }
+        d.reader.watch(live(bars, at)) { answers += it }
+        d.hand.run()
+        assertTrue("it shows nothing", d.shown.isEmpty() && d.alerts.isEmpty())
+        val told = answers.last()!!
+        assertEquals(listOf(null, told.id), answers.map { it?.id })
+        assertEquals("the chart finds the saved one", told, d.read(live(bars, at)).signals.single())
+        assertTrue(d.alerts.isEmpty())
+        d.reader.watch(live(bars, at)) { answers += it }
+        d.hand.run()
+        assertNull(answers.last())
+        // Found more than one bar later it is history: saved, and nobody is told.
+        val late = Desk(File(folder.root, "late.json"))
+        live(bars, at).let { late.reader.watch(ReadingRequest(it.series, it.asOfMs + m15, null, it.context, live = true)) { new -> answers += new } }
+        late.hand.run()
+        assertNull(answers.last())
+        assertEquals(1, SignalLedger(File(folder.root, "late.json")).all().size)
+    }
+
+    @Test fun `whoever waits for a look at a market always gets an answer`() {
+        val hand = Hand(); val problems = ArrayList<String>(); var answers = 0
+        val reader = ChartReader({ throw IllegalStateException("disk") }, {}, {}, { problems += it }, worker = hand)
+        reader.watch(live(bars, 400)) { answers++ }
+        hand.run()
+        assertEquals(1, answers); assertEquals(1, problems.size)
+    }
+
     @Test fun `a replay saves nothing and does not know the future`() {
         val file = File(folder.root, "signals.json")
         val at = firstSignal(bars)

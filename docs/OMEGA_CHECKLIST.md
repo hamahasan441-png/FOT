@@ -30,19 +30,19 @@ The order of the work. `docs/OMEGA_TRACEABILITY.md` says for each requirement wh
 - [x] Real market or empty state at the first start
 
 ## D. Chart, UI, performance
-- [ ] Layout, texts and gestures of the chart without repeated work
-- [ ] Frame times p50, p95, p99 and jank in Diagnostics
+- [x] Layout, texts and gestures of the chart without repeated work
+- [x] Frame times p50, p95, p99 and jank in Diagnostics
 - [x] Smart, Pro and X on the same chart and state
-- [ ] Tentative and confirmed signals, saved once
+- [x] Tentative and confirmed signals, saved once
 - [x] Mission form and OMEGA Lab
-- [ ] Settings: profiles, storage, deletion, notifications
+- [x] Settings: profiles, storage, deletion, notifications
 
 ## E. Engines
 - [x] Contract, registry and bus of the 24 engines
 - [x] Engines 1 to 4, 5 to 8, 9 to 12, 13 to 16, 17 to 20, 21 to 24
 - [x] Evidence graph and World Model
 - [x] No result changes when later bars come, tested for each engine
-- [ ] The engines, the World Model and the saved signals on the screens
+- [x] The engines, the World Model and the saved signals on the screens
 
 ## F. Master AI
 - [ ] Provider adapters with streaming, limits, cost and usage
@@ -51,9 +51,10 @@ The order of the work. `docs/OMEGA_TRACEABILITY.md` says for each requirement wh
 - [ ] Hostile texts give no permission
 
 ## G. Mission, simulator, validation
-- [ ] Exact dates, frozen baseline, state machine
-- [ ] Strategy DNA, operators, archive, four loops
-- [ ] Hypothesis graph and conditions for a new test
+- [x] Exact dates, frozen baseline, state machine
+- [x] Strategy DNA, operators, archive, loops for parameters, structure and discovery
+- [ ] Fourth loop: the choice of the method
+- [x] Hypothesis graph and conditions for a new test
 - [ ] Multiplier, margin, currency, sessions in the simulator
 - [ ] All stress tests, export, same result on a rerun
 

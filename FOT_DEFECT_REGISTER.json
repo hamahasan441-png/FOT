@@ -3,7 +3,7 @@
  "updated_on": "2026-12-25",
  "note": "Only findings that were checked in the code. Older repairs are in fot-qx/integration/PHASE03_POINT_IN_TIME_REPAIRS.md and PHASE13_VERIFICATION.md.",
  "counts": {
-  "FIXED": 45,
+  "FIXED": 46,
   "KEPT": 2,
   "OPEN": 2,
   "BLOCKED": 1
@@ -934,6 +934,25 @@
     "app/build.gradle.kts"
    ],
    "remaining": "A start on a phone with Android 7 was not possible here."
+  },
+  {
+   "id": "DEF-051",
+   "severity": "LOW",
+   "area": "Tests",
+   "title": "A new test of the real activity could make later tests wait for ever",
+   "effect": "TradeFlowUiTest did not end in three full runs on 2026-12-25. Not the app was at fault: MainActivityTest left a message of Compose on the main thread, Robolectric threw it away at the end of the test, and Compose heard of no change in later tests of the same process. A phone never throws these messages away.",
+   "status": "FIXED",
+   "repair": "MainActivityTest lets the messages finish and checks that Compose still hears of changes. TradeFlowUiTest changes the market through its Compose rule.",
+   "tests": [
+    "MainActivityTest",
+    "TradeFlowUiTest"
+   ],
+   "commit": "",
+   "files": [
+    "app/src/test/java/com/fot/app/MainActivityTest.kt",
+    "app/src/test/java/com/fot/app/TradeFlowUiTest.kt"
+   ],
+   "remaining": "Seven tests in one process: 4 of 7 runs were stuck before the repair, 0 of 8 after it."
   }
  ]
 }

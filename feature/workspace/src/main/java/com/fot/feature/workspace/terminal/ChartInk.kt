@@ -118,7 +118,7 @@ internal class BarLook {
         paint.style = Paint.Style.FILL
         g.candles.forEachIndexed { i, c ->
             val height = ((c.volume / most) * plot.height).toFloat().coerceAtLeast(0.5f)
-            val left = plot.left + i * g.barWidth + g.barWidth * 0.2f
+            val left = g.leftOf(i) + g.barWidth * 0.2f
             paint.color = if (c.close >= c.open) rising else falling
             canvas.drawRect(left, plot.bottom - height, left + g.barWidth * 0.6f, plot.bottom, paint)
         }

@@ -181,10 +181,11 @@ class TerminalUiTest {
             c.resetViewport(0, pane, total)
             rule.waitForIdle()
             val before = first()
-            rule.onNodeWithTag("terminal_chart_pane_0").performTouchInput { down(center); repeat(steps) { moveBy(androidx.compose.ui.geometry.Offset(stepPx, 0f)) }; up() }
+            rule.onNodeWithTag("terminal_chart_pane_0").performTouchInput { down(center); repeat(steps) { moveBy(androidx.compose.ui.geometry.Offset(stepPx, 0f)) }; advanceEventTime(500); move(); up() }
             rule.waitForIdle()
             return before - first()
         }
+        // The finger rests before it leaves, so neither one lets the chart run on.
         val fast = drag(10, 30f)
         val slow = drag(150, 2f)
         assertTrue("$fast", fast >= 10)

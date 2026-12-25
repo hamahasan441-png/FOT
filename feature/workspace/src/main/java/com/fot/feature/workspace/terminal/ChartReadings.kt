@@ -27,7 +27,7 @@ import java.util.concurrent.Executor
  * the same bars, so a change of the mode calculates nothing.
  */
 @Stable
-class ChartReadings internal constructor(signals: File?, start: ReadingMode, worker: Executor = ChartReader.oneThread(), private val save: () -> Unit = {}) {
+class ChartReadings internal constructor(signals: File?, start: ReadingMode, clockMs: () -> Long, worker: Executor = ChartReader.oneThread(), private val save: () -> Unit = {}) {
     var mode: ReadingMode by mutableStateOf(start)
         private set
     /** The last mode that was not off, for the way back. */
@@ -57,7 +57,7 @@ class ChartReadings internal constructor(signals: File?, start: ReadingMode, wor
     var onSignal: (SignalRecord) -> Unit = {}
 
     val reader = ChartReader(
-        openSignals = { SignalLedger(signals) },
+        openSignals = { SignalLedger(signals, clockMs) },
         publish = { newest = it; problem = null },
         onSignal = { fresh = it; onSignal(it) },
         onProblem = { problem = it },
