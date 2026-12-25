@@ -9,6 +9,8 @@ import com.fot.core.p23.omega.dna.SearchEnd
 import com.fot.core.p23.qx.QxAiDraft
 import com.fot.core.p23.storage.P23JsonStore
 import com.fot.core.p23.storage.StoreLoadResult
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 import java.io.File
 
@@ -144,6 +146,8 @@ data class MissionCandidate(
     val fromPlan: String = "",
     /** Why it failed and what that allows. Null before the critique and for a rule that passed. */
     val critique: MissionCritique? = null,
+    /** What the test found besides its checks, for a rule that passed too. Nothing is decided with it. */
+    @OptIn(ExperimentalSerializationApi::class) @EncodeDefault(EncodeDefault.Mode.NEVER) val notes: List<String> = emptyList(),
 ) {
     fun passed(check: String) = checks.any { it.name == check && it.outcome == "PASS" }
 }

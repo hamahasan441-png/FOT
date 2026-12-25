@@ -109,6 +109,8 @@ private fun RunReplayView(controller: AutonomousController, run: QxRunReplay, on
         }
 
         run.parts?.let { Parts(it) }
+        RunAccountSection(controller, run)
+        RunQuotesSection(controller)
 
         QuantActionRow {
             FotFilterChip("All windows as a list", list, { list = !list }, testTag = "replay_list_toggle")

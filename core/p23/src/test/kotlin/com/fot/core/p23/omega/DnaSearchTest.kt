@@ -13,6 +13,7 @@ import com.fot.core.p23.omega.dna.DnaStart
 import com.fot.core.p23.omega.dna.DnaTrial
 import com.fot.core.p23.omega.dna.Gene
 import com.fot.core.p23.omega.dna.GeneKind
+import com.fot.core.p23.omega.dna.MethodRecord
 import com.fot.core.p23.omega.dna.SearchEnd
 import com.fot.core.p23.omega.dna.SearchMethod
 import com.fot.core.p23.omega.dna.Sides
@@ -93,6 +94,24 @@ class DnaSearchTest {
     private fun search(budget: Int, seed: Long = 1, later: (StrategyDna) -> DnaScore? = { score(20, 1.0) }, test: (StrategyDna) -> DnaScore?): DnaSearch {
         val r = Random(seed)
         return DnaSearch(test, later, DnaChanges(r, FactorField.entries.toSet(), listOf("delta(close, 5)")), r, budget)
+    }
+
+    @Test fun earlierSearchesChangeWhichMethodComesFirst() {
+        fun run(prior: List<MethodRecord>) = Random(3).let { r ->
+            DnaSearch({ d -> score(40, (Math.floorMod(d.key().hashCode(), 100)) / 50.0, mark = d.key().hashCode().toLong()) }, { score(20, 1.0) }, DnaChanges(r, FactorField.entries.toSet(), listOf("delta(close, 5)")), r, 150, prior).run(emptyList())
+        }
+        fun MethodRecord.good() = copy(gain = used * 0.9)
+        val told = SearchMethod.entries.map { MethodRecord(it, 4, 0.0) }
+        val plain = run(emptyList())
+        assertEquals("without earlier searches nothing changes", plain.trials, run(emptyList()).trials)
+        for (m in listOf(SearchMethod.TUNE, SearchMethod.COMBINE)) {
+            val r = run(told.map { if (it.method == m) it.good() else it })
+            val first = r.trials.filter { it.parents.isNotEmpty() }.take(3).map { it.method }
+            assertEquals("the method that gave most comes first", listOf(m, m), first.take(2))
+            assertTrue("every method still gets its chance: ${r.methods}", r.methods.all { it.used > 0 })
+            assertEquals("the result counts only its own uses", r.methods.sumOf { it.used }.toDouble(), plain.methods.sumOf { it.used }.toDouble(), 60.0)
+            assertTrue(r.trials.size <= 150)
+        }
     }
 
     @Test fun nothingIsTriedTwiceAndTheBudgetHolds() {

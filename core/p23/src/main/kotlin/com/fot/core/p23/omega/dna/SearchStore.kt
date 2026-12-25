@@ -2,12 +2,19 @@ package com.fot.core.p23.omega.dna
 
 import com.fot.core.p23.storage.P23JsonStore
 import com.fot.core.p23.storage.StoreLoadResult
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 import java.io.File
 
-/** Everything that one search has tried until now. [round] is 1 for the first search of a mission and 2 for the one after its tests. */
+/**
+ * Everything that one search has tried until now. [round] is 1 for the first search of a mission and 2 for the one after its tests.
+ * [prior] is what the search knew about its methods before the first try. It is saved, so that a stopped search goes on in the same way.
+ */
+@OptIn(ExperimentalSerializationApi::class)
 @Serializable
-data class SavedSearch(val missionId: String, val round: Int, val version: String, val trials: List<DnaTrial> = emptyList(), val end: SearchEnd? = null, val methods: List<MethodRecord> = emptyList(), val chosen: List<Int> = emptyList())
+data class SavedSearch(val missionId: String, val round: Int, val version: String, val trials: List<DnaTrial> = emptyList(), val end: SearchEnd? = null, val methods: List<MethodRecord> = emptyList(), val chosen: List<Int> = emptyList(),
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val prior: List<MethodRecord> = emptyList())
 
 /** The trials of the searches, one file for each round of each mission. The mission itself keeps only the result. */
 class SearchStore(private val directory: File) {
@@ -19,6 +26,9 @@ class SearchStore(private val directory: File) {
         if (!idPattern.matches(id) || round !in 1..2) return null
         return (store(id, round).load() as? StoreLoadResult.Loaded)?.value?.takeIf { it.missionId == id && it.round == round && it.version == DnaSearch.VERSION }
     }
+
+    /** The searches of the mission [id], the first round first. */
+    fun all(id: String): List<SavedSearch> = (1..2).mapNotNull { load(id, it) }
 
     private fun files(id: String): List<File> = if (!idPattern.matches(id)) emptyList() else directory.listFiles { f -> f.isFile && f.name.startsWith("$id-") }.orEmpty().toList()
 

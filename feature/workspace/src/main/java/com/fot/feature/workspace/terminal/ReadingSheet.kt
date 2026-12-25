@@ -86,6 +86,8 @@ internal fun ReadingContent(controller: TerminalController) {
     Voices(r, price, time)
     Unknown(r.world)
     Signals(readings, r, price, time)
+    val research = remember(r) { ReadingWords.research(r) }
+    if (research.isNotEmpty()) FotDisclosure("What research found here", testTag = "reading_research") { research.forEach { FotKeyValueRow(it.name, it.value, mono = false) } }
     Engines(r)
 }
 

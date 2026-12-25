@@ -1,5 +1,6 @@
 package com.fot.core.p23.qx.mission
 
+import com.fot.core.autonomous.execution.MarketStress
 import com.fot.core.autonomous.execution.MatchedReturns
 import com.fot.core.autonomous.execution.RandomEntryTest
 import com.fot.core.autonomous.stats.StatPolicy
@@ -13,6 +14,7 @@ enum class FailureCause(val label: String, val lesson: String, /** What must be 
     FEW_TRADES("Too few trades to say anything", "The idea is neither right nor wrong here.", "there are more bars, or a shorter timeframe of the same market", false),
     NO_EDGE("Its entries are not better than chance", "Another stop or target would only fit noise.", "the market behaves clearly differently, or on another market", false),
     COSTS("The effect is smaller than the costs", "The entry knows something, but each trade earns too little.", "costs are lower, or each trade can earn more", true),
+    LATE("It works only with an order at once", "Whoever is one bar late does not earn it.", "the move that it waits for lasts longer", true),
     UNSTABLE("Only these exact numbers work", "A small change breaks it, so the numbers were fitted.", "a simpler form of the idea does well over a range of numbers", true),
     ONE_PERIOD("It worked in one period only", "It belongs to a state of the market that did not last.", "new bars show the same state again", false),
     LUCK("It can be the best of many tries", "With this many tries a result this good comes by luck.", "bars exist that no search has read", false),
@@ -36,7 +38,8 @@ data class MissionCritique(val cause: FailureCause, val detail: String, val also
             if (c.trades < StatPolicy.DEFAULT.minTrades && c.verdict == "INCONCLUSIVE") found += FailureCause.FEW_TRADES to "The test windows hold ${c.trades} trades and ${StatPolicy.DEFAULT.minTrades} are needed."
             look(FailureCause.NO_EDGE, RandomEntryTest.METHOD)
             look(FailureCause.COSTS, "COST_STRESS")
-            look(FailureCause.UNSTABLE, "PARAMETER_STABILITY")
+            look(FailureCause.LATE, MarketStress.LATENCY)
+            look(FailureCause.UNSTABLE, "PARAMETER_STABILITY", MarketStress.MISSING)
             look(FailureCause.ONE_PERIOD, "WFO_CONSISTENCY", "WALK_FORWARD")
             look(FailureCause.LUCK, "DEFLATED_SHARPE", "PBO", "BLOCK_BOOTSTRAP")
             look(FailureCause.NOT_BETTER, MatchedReturns.METHOD)

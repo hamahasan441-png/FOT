@@ -176,7 +176,39 @@ units and taken in millions, and the SDK itself says whether an account is a dem
 
 Not run for this slice: the release build, the benchmarks, the Python and Go tests of the services. No phone was used.
 
+### Slice: the account in the simulator, the stress tests, fills at quotes and the choice of the method
+
+What a person sees:
+
+- The page of a tested rule has the section "With your account". It asks for the size of the account, its currency, the
+  deposit and the risk of a trade, and counts the same trades again with units of a lot, the smallest order, the deposit, the stop out
+  and the exchange rate of each bar. A trade that the account cannot hold is left out and named. The verdict of the rule does not change.
+- "At the real bid and ask" on the same page fills the trades at saved quotes when tick files of these days were imported, and says what
+  that costs.
+- A mission has more tests before a rule is accepted: later fills, and bars that are missing. How a rule did in other states of the
+  market is written down and decides nothing.
+- A search begins with the methods that finished searches of this phone found useful. The return of a rule is never used for that choice.
+- The panel of a reading has a part "What research found here": what was tried on this market, which formulas held, what did not work and why.
+
+A mission that began before this version keeps its old set of tests. The design is part of the hash of the plan, and a test holds the hashes
+of both designs fixed.
+
+Known limits: trading hours are known only for currencies, metals and datasets with a calendar. The part "What research found here" was seen in tests of
+its text and not on a phone.
+
+| Command | Exit code | Result |
+|---|---|---|
+| Unit tests of all modules with `lintDebug --continue`, in the background | 0 | 2,230 tests, 0 failed, 10 skipped. Lint passed. 16 minutes |
+| `RunReplayUiTest`, `MissionUiTest`, `ReadingUiTest`, `OwnerOrdersTest` before that | 0 | 0 failed |
+| All scans in `tools/`, the five checks of artifacts, 26 tests of `tools/v5`, 12 of `tools/omega` | 0 | |
+
+Of the 10 skipped tests 8 are benchmarks that run only on demand, and 2 need the SDK file of the bank (`FOT_JFOREX_SDK`). One of these two
+ran with the file in the slice before.
+
+Not run for this slice: the release build, the benchmarks, the Python and Go tests of the services. No phone was used.
+
 ### Next step
 
-The rest of phase G: margin, currency, sessions and the contract multiplier in the simulator, the stress tests, fills at quotes as a second
-check, and the fourth loop, which chooses the method. Then phase F, the providers of the Master AI.
+Phase F. First the providers of the Master AI: Anthropic, OpenAI and Gemini beside OpenRouter, one at a time, with one key each, progress
+while an answer comes, waiting times, prices and the tokens that the provider counted. Then the missing tools, voice on every screen and the
+tests with hostile text.

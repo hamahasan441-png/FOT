@@ -80,6 +80,7 @@ object MissionReport {
                 if (c.state == CandidateState.TESTED) {
                     appendLine("- Test windows: ${c.trades} trades" + (c.expectancyR?.let { ", " + String.format(Locale.ROOT, "%.3f R", it) + " for each" } ?: if (c.trades == 0) ". A rule reaches them only after it passes training and validation." else ""))
                     c.why.forEach { appendLine("- $it") }
+                    c.notes.forEach { appendLine("- $it") }
                     appendLine("- Plan `${c.planId}`, dossier `${c.dossierHash}`")
                     appendLine()
                     appendLine("| Check | Result | Reason |")

@@ -3,6 +3,7 @@ package com.fot.core.p23.qx
 import com.fot.core.autonomous.execution.DatasetSource
 import com.fot.core.autonomous.execution.DatasetSourceResolver
 import com.fot.core.autonomous.execution.ExecutionCosts
+import com.fot.core.autonomous.execution.MarketStress
 import com.fot.core.autonomous.research.ImmutableExperimentStore
 import com.fot.core.autonomous.stats.TrialRegistry
 import com.fot.core.model.AssetClass
@@ -59,7 +60,8 @@ class QxValidationDesignTest {
             id = (CsvDatasetImporter(catalog).import(text.toString().byteInputStream(), request) as ImportResult.Success).manifest.datasetId
         }
 
-        val prepared get() = ready(bridge, request(id, bars))
+        val prepared get() = prepared(2)
+        fun prepared(design: Int) = ready(bridge, request(id, bars, design))
         fun protocol() = ResearchProtocol(ImmutableExperimentStore(null), ResearchMemoryStore(null) { start }, ProtocolRunStore(), catalog)
     }
 
@@ -75,13 +77,17 @@ class QxValidationDesignTest {
     @Test fun aStrongEffectPassesEveryGate() {
         val lab = Lab(60_000, pull = 0.003, seed = 1)
         val experiments = ImmutableExperimentStore(null)
-        val d = lab.bridge.run(lab.prepared, ResearchProtocol(experiments, ResearchMemoryStore(null) { start }, ProtocolRunStore(), lab.catalog))
+        val prepared = lab.prepared(QxResearchBridge.CURRENT_DESIGN)
+        val d = lab.bridge.run(prepared, ResearchProtocol(experiments, ResearchMemoryStore(null) { start }, ProtocolRunStore(), lab.catalog))
         assertEquals(ProtocolRunStatus.COMPLETE, d.status)
+        assertEquals("PASS", d.outcome(MarketStress.LATENCY))
+        assertEquals("PASS", d.outcome(MarketStress.MISSING))
+        assertEquals("it is no gate", "RECORDED", d.outcome(MarketStress.SHIFT))
         assertTrue(d.verdicts.joinToString("\n") { "${it.name} ${it.outcome} ${it.reason}" }, d.result().contains("(ACCEPTED)"))
         assertEquals(47, d.verdicts.last { it.name == "CANDIDATE_BASELINE_COMPARISON" }.sampleSize)
         assertTrue(d.simulatedOnly && d.noPromotion)
         assertTrue("not a claim about synthetic data", d.verdicts.none { it.reason.contains("synthetic", ignoreCase = true) })
-        val checks = ResearchProtocol.experiment(experiments, lab.prepared.spec.hash())!!.acceptanceChecks
+        val checks = ResearchProtocol.experiment(experiments, prepared.spec.hash())!!.acceptanceChecks
         assertTrue("an accepted rule failed no check\n" + checks.joinToString("\n") { "${it.passed} ${it.criterion}" }, checks.size > 8 && checks.all { it.passed })
         assertTrue(d.summary, "${checks.size} of ${checks.size} checks passed" in d.summary)
     }
@@ -141,6 +147,9 @@ class QxValidationDesignTest {
         val lab = Lab(12_000, pull = 0.003, seed = 1)
         val d = lab.bridge.run(lab.prepared, lab.protocol())
         assertEquals("5:aff072697597d1d3", "${ResearchProtocol.ENGINE}:" + com.fot.core.p23.common.Hashing.sha256(d.steps.joinToString { it.recordHash }).take(16))
+        assertTrue("an old plan gets no new checks", d.verdicts.none { it.name in setOf(MarketStress.LATENCY, MarketStress.MISSING, MarketStress.SHIFT) })
+        val now = lab.bridge.run(lab.prepared(3), lab.protocol())
+        assertEquals("5:38bc8812a5e81891", "${ResearchProtocol.ENGINE}:" + com.fot.core.p23.common.Hashing.sha256(now.steps.joinToString { it.recordHash }).take(16))
     }
 
     @Test fun aReplayShowsTheTradesOfTheStoredTest() {
@@ -184,6 +193,9 @@ class QxValidationDesignTest {
         assertEquals(9, second.stabilityGrid.size)
         assertNotEquals(first.hash(), second.hash())
         assertNotEquals(second.hash(), second.copy(stabilityGrid = emptyList()).hash())
-        assertTrue(b.prepare(request(3)) is QxResearchPreparation.Blocked)
+        val third = ready(b, request(3)).spec
+        assertNotEquals(second.hash(), third.hash())
+        assertEquals(second.splitPlan to second.stabilityGrid, third.splitPlan to third.stabilityGrid)
+        assertTrue(b.prepare(request(QxResearchBridge.CURRENT_DESIGN + 1)) is QxResearchPreparation.Blocked)
     }
 }

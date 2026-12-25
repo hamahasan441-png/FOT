@@ -104,4 +104,13 @@ data class ExchangeCalendar(
         },
         holidaySource = holidaySource,
     )
+
+    companion object {
+        /** The calendar that a dataset was imported with, or null when its record cannot be read. */
+        fun of(info: SessionCalendarInfo): ExchangeCalendar? = runCatching {
+            fun sessions(list: List<SessionWindowInfo>) = list.map { TradingSession(it.openMinute, it.closeMinute) }
+            ExchangeCalendar(info.id, ZoneId.of(info.timeZone), sessions(info.sessions), info.tradingDays.map(DayOfWeek::valueOf).toSet(), info.holidays.map(LocalDate::parse).toSet(),
+                info.earlyCloses.associate { LocalDate.parse(it.date) to sessions(it.sessions) }, info.holidaySource)
+        }.getOrNull()
+    }
 }

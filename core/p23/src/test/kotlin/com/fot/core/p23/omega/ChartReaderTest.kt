@@ -223,6 +223,20 @@ class ChartReaderTest {
         assertTrue(ReadingMarks.spoken(ReadingMarks.of(ReadingMode.PRO, r, m15)) { "%.2f".format(it) }.contains("POC"))
     }
 
+    @Test fun `the page says what research knows, and nothing when it knows nothing`() {
+        assertEquals(emptyList<Any>(), ReadingWords.research(Desk().read(live(bars, 500))))
+        val plain = live(bars, 500)
+        fun known(at: Long) = ResearchState(at, plain.market.symbol, plain.market.timeframe, 412, listOf(IdeaView("a", "A small idea", IdeaStatus.OPEN, 0.2), IdeaView("b", "A better idea", IdeaStatus.OPEN, 0.7), IdeaView("c", "An old idea", IdeaStatus.REFUTED, 0.9)),
+            listOf(FormulaView("delta(close, 5)", 2, 0.05, 0.04, true)), emptyList(), listOf(LessonView("A cross of averages", "here", "It is not better than chance.", "the market is another one")), formulasTried = 240)
+        fun read(at: Long) = Desk().read(ReadingRequest(plain.series, plain.asOfMs, null, ReadingContext(spreadPct = 0.0005, news = emptyList(), research = known(at)), live = true))
+        val r = read(plain.asOfMs)
+        val facts = ReadingWords.research(r).associate { it.name to it.value }
+        assertTrue("$facts", facts.getValue("Tried here").startsWith("412 ") && facts["Most worth a test"] == "A better idea" && "+0.040" in facts.getValue("Formula that held") && "Again when the market is another one." in facts.getValue("Did not work"))
+        assertEquals("the ones that failed are counted", "1 of 240 formulas held", ReadingWords.engines(r).first { it.first == EngineId.FORMULAS }.second)
+        assertEquals("what was found out later is not known yet", emptyList<Any>(), ReadingWords.research(read(plain.asOfMs + 1)))
+        assertEquals("research is no evidence for a side", r.world.verdict, Desk().read(plain).world.verdict)
+    }
+
     @Test fun `the direction of the running bar is asked, not claimed`() {
         val r = Desk().read(live(bars, 500, forming = bars[500]))
         val w = r.world

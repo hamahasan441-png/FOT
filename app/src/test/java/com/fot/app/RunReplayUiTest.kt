@@ -6,12 +6,14 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.dp
 import com.fot.core.autonomous.execution.DatasetSource
 import com.fot.core.autonomous.execution.ExecutionCosts
@@ -197,6 +199,38 @@ class RunReplayUiTest {
         assertTrue(rule.onNodeWithTag("replay_chart").fetchSemanticsNode().config[SemanticsProperties.ContentDescription].joinToString().contains("${run.windows.size} test windows"))
         assertEquals(run.parts!!.size, rule.onAllNodesWithTag("replay_part").fetchSemanticsNodes().size)
         rule.onNode(hasText("needs its own test", substring = true)).assertExists()
+        // The same test windows with an account. The form knows the currency of gold and that it closes at the weekend.
+        click("account_open")
+        rule.waitForIdle()
+        rule.onNodeWithTag("account_flat").assertExists()
+        rule.onNodeWithTag("account_no_rate").assertDoesNotExist()
+        rule.onNodeWithTag("account_capital").performTextReplacement("much")
+        rule.waitForIdle()
+        rule.onNode(hasText("The capital is not a number.")).assertExists()
+        rule.onNodeWithTag("account_run").assertIsNotEnabled()
+        rule.onNodeWithTag("account_capital").performTextReplacement("2500")
+        rule.onNodeWithTag("account_currency").performTextReplacement("eur")
+        rule.waitForIdle()
+        rule.onNodeWithTag("account_no_rate").assertExists()
+        click("account_run")
+        waitUntil { !c.replays.account.working }
+        rule.waitForIdle()
+        rule.onNode(hasText("exchange rate from USD to EUR", substring = true)).assertExists()
+        rule.onNodeWithTag("account_currency").performTextReplacement("usd")
+        rule.waitForIdle()
+        click("account_run")
+        waitUntil { !c.replays.account.working }
+        rule.waitForIdle()
+        assertEquals(null, c.replays.account.problem)
+        rule.onNodeWithTag("account_answer").assertExists()
+        rule.onNode(hasText("2,500 USD would have become", substring = true)).assertExists()
+        click("quotes_open")
+        rule.waitForIdle()
+        click("quotes_run")
+        waitUntil { !c.replays.quotes.working }
+        rule.waitForIdle()
+        rule.onNode(hasText("No bid and ask are saved for XAUUSD", substring = true)).assertExists()
+        assertTrue("the rule says how it did in another market state", rule.onAllNodesWithTag("mission_rule_note").fetchSemanticsNodes().isNotEmpty())
         val before = text("replay_window_text")
         click("replay_window_next")
         rule.waitForIdle()

@@ -7,6 +7,7 @@ import com.fot.core.autonomous.execution.DatasetProvenance
 import com.fot.core.autonomous.execution.DatasetSource
 import com.fot.core.autonomous.execution.ExecutionCosts
 import com.fot.core.autonomous.execution.MarketSeries
+import com.fot.core.autonomous.execution.MarketStress
 import com.fot.core.autonomous.execution.MatchedReturns
 import com.fot.core.autonomous.execution.PositionManagement
 import com.fot.core.autonomous.execution.RandomEntryTest
@@ -49,6 +50,7 @@ import com.fot.core.p23.omega.dna.SearchEnd
 import com.fot.core.p23.omega.dna.SearchStore
 import com.fot.core.p23.omega.dna.Sides
 import com.fot.core.p23.omega.dna.StrategyDna
+import com.fot.core.p23.omega.research.ResearchDirector
 import com.fot.core.p23.quant.factor.FactorMarket
 import com.fot.core.p23.quant.level.LevelFeature
 import com.fot.core.p23.qx.QxAiDraft
@@ -153,7 +155,7 @@ class MissionRunner(
     }
 
     /** Everything that the searches of a mission have tried, oldest first. */
-    fun searched(id: String): List<SavedSearch> = listOfNotNull(searches?.load(id, 1), searches?.load(id, 2))
+    fun searched(id: String): List<SavedSearch> = searches?.all(id).orEmpty()
 
     /** A mission for a question that FOT chose. It never costs AI requests and never opens the reserved bars. */
     fun create(question: MissionQuestion, datasetId: String, budget: MissionBudget): Created {
@@ -490,7 +492,7 @@ class MissionRunner(
                     val seen = expressions.mapNotNull { (rule, e) -> r.search.found.find { it.result.expression.signalFingerprint == e.signalFingerprint }?.let { rule to it.result } }
                     val agree = seen.filter { (_, x) -> x.first.mean > 0 && x.later.mean > 0 }.sortedByDescending { (_, x) -> minOf(x.first.tStat, x.later.tStat) }
                     agree.take(MAX_FROM_STUDY).forEach { (rule, _) -> add(rule.name, draft(rule.recipe, compared = r.search.tried.size)) }
-                    save(m.copy(evidence = agree.filter { (_, x) -> x.holds(r.search.found.size) && x.explainedBy == null }.map { (rule, x) -> MissionEvidence(rule.name, QxFormulaDiscovery.line(x), formula = x.expression.text) }))
+                    save(m.copy(evidence = agree.filter { (_, x) -> x.holds(r.search.found.size) && x.explainedBy == null }.map { (rule, x) -> MissionEvidence(rule.name, QxFormulaDiscovery.line(x), formula = x.expression.text, first = x.first.mean, later = x.later.mean) }))
                     Result(if (agree.isEmpty()) "The price never moved the way the reason says, so no rule needs the long test." else "${agree.size} of ${rules.size} rules agree with the price so far. ${rules(m.candidates.size)} go to the long test.",
                         seen.map { (rule, x) -> "${rule.name}: rank correlation with the next move ${number(x.first.mean)} in the first part, ${number(x.later.mean)} in the later part" } +
                             (expressions.keys - seen.map { it.first }.toSet()).map { "${it.name}: nothing could be measured with this data" })
@@ -554,7 +556,7 @@ class MissionRunner(
                         facts += held.map { QxFormulaDiscovery.line(it.result) }
                         held.forEach { f -> QxFormulaDiscovery.test(r, f)?.let { add("Formula search: ${f.origin.label.lowercase()}", it.draft) } }
                         held.filter { it.result.explainedBy == null }.forEach { f ->
-                            evidence += MissionEvidence("${if (f.result.low) "Low" else "High"} values came before higher prices", QxFormulaDiscovery.line(f.result), formula = f.result.expression.text).also { sayEvidence(ResearchRole.MATH, ResearchEventKind.FORMULA_CREATED, it) }
+                            evidence += MissionEvidence("${if (f.result.low) "Low" else "High"} values came before higher prices", QxFormulaDiscovery.line(f.result), formula = f.result.expression.text, first = f.result.first.mean, later = f.result.later.mean).also { sayEvidence(ResearchRole.MATH, ResearchEventKind.FORMULA_CREATED, it) }
                         }
                     }
                 }
@@ -607,7 +609,9 @@ class MissionRunner(
             val r = searched(1, starts(), m.budget.searchTrials, SEARCH_TIME)
             val found = varied(r.chosen, MAX_FROM_STUDY)
             add(found.map { MissionCandidate(0, "Strategy search", built(it.dna, r.trials.size)) })
-            return Result(r.answer(), found.map { "Goes to the long test: ${it.dna.summary()}" } + r.methods.filter { it.used > 0 }.map { "${it.method.label}: used ${it.used} times, worth ${number(it.gain / it.used)} each" })
+            val before = searches?.load(m.id, 1)?.prior.orEmpty()
+            val learned = if (before.isEmpty()) emptyList() else listOf("Earlier searches gave the first order of the methods: " + before.sortedByDescending { it.gain / it.used }.joinToString { "${it.method.label.replaceFirstChar(Char::lowercase)} ${number(it.gain / it.used)}" } + ".")
+            return Result(r.answer(), learned + found.map { "Goes to the long test: ${it.dna.summary()}" } + r.methods.filter { it.used > 0 }.map { "${it.method.label}: used ${it.used} times, worth ${number(it.gain / it.used)} each" })
         }
 
         /** Known rules of the topics with their usual numbers, and the formulas that a study found. */
@@ -635,18 +639,21 @@ class MissionRunner(
             say(ResearchEventKind.SCAN_STARTED, "Strategies built from parts", "strategies", ResearchRole.MATH)
             val saved = searches?.load(m.id, round)
             val series = development()
+            val prior = if (saved != null) saved.prior else ResearchDirector.methods(store.all().orEmpty().filter { it.id != m.id })
             val tried = LinkedHashMap<Int, DnaTrial>()
             saved?.trials?.forEach { tried[it.number] = it }
             fun keep(end: DnaResult?) {
                 val all = tried.values.sortedBy { it.number }
                 trials?.recordAll(QxRecipeCompiler.strategyId(QxRecipeFamily.DNA), QxResearchBridge.hypothesisId(data.datasetId, QxRecipeFamily.DNA), all.filter { it.score != null }.map { "dna:" + Hashing.sha256(it.dna.key()).take(40) }, QxResearchBridge.market(series))
-                searches?.save(SavedSearch(m.id, round, DnaSearch.VERSION, all, end?.end?.takeIf { it != SearchEnd.CANCELLED }, end?.methods.orEmpty(), end?.chosen.orEmpty().map { it.number }))
+                searches?.save(SavedSearch(m.id, round, DnaSearch.VERSION, all, end?.end?.takeIf { it != SearchEnd.CANCELLED }, end?.methods.orEmpty(), end?.chosen.orEmpty().map { it.number }, prior))
             }
             val result = if (saved?.end != null) DnaResult(saved.trials, saved.end, saved.chosen.map { n -> saved.trials.first { it.number == n } }, saved.methods) else {
                 val bench = DnaBench(series, data.costs, data.assetClass)
                 val limit = m.budget.maxMinutes * 60_000L * share
                 var fresh = 0
-                DnaSearch.on(bench, formulas(), budget, "${MissionBaseline.SEED}|$round").run(starts, saved?.trials.orEmpty(), { token.isCancelled }, { spent >= limit || overStorage }) { t ->
+                // Saved before the first try, because another mission can end before this search goes on.
+                if (saved == null && prior.isNotEmpty()) keep(null)
+                DnaSearch.on(bench, formulas(), budget, "${MissionBaseline.SEED}|$round", prior).run(starts, saved?.trials.orEmpty(), { token.isCancelled }, { spent >= limit || overStorage }) { t ->
                     tried[t.number] = t
                     tell(round, budget, t)
                     if (++fresh % SAVE_EVERY == 0) keep(null)
@@ -727,12 +734,14 @@ class MissionRunner(
             reservedFromMs = data.holdoutFromMs, frozenAtMs = nowMs(), aiDraft = draft, design = QxResearchBridge.CURRENT_DESIGN)
 
         /**
-         * The proposals that were paid for, then the first rule of every source, then the second one of every source, and so on.
-         * When earlier tests can tell which rules do better, those come first.
+         * The proposals that were paid for, then the rule whose test teaches most: earlier tests can tell which rules do better, and
+         * a kind of rule that this mission tested already teaches less. Between equal ones every source has its turn.
          */
         private fun waiting(): List<MissionCandidate> {
             val place = m.candidates.groupBy { it.origin.substringBefore(':') }.flatMap { (origin, rules) -> rules.mapIndexed { i, c -> c.number to if (origin == "AI proposal") -1 else i } }.toMap()
-            return m.candidates.filter { it.state == CandidateState.WAITING }.sortedWith(compareBy({ if (place.getValue(it.number) < 0) 0 else 1 }, { -(it.chance ?: 0.0) }, { place.getValue(it.number) }, { it.number }))
+            val alike = m.candidates.filter { it.state == CandidateState.TESTED }.groupingBy(ResearchDirector::kind).eachCount()
+            return m.candidates.filter { it.state == CandidateState.WAITING }
+                .sortedWith(compareBy({ if (place.getValue(it.number) < 0) 0 else 1 }, { -ResearchDirector.value(it.chance ?: 0.5, alike[ResearchDirector.kind(it)] ?: 0) }, { place.getValue(it.number) }, { it.number }))
         }
         private val tested get() = m.candidates.count { it.state == CandidateState.TESTED || it.state == CandidateState.NOT_VALID }
 
@@ -782,7 +791,8 @@ class MissionRunner(
                 listOfNotNull(state?.reason)
             put(current.copy(state = CandidateState.TESTED, verdict = experiment.verdict, trades = experiment.metrics["oos.trades"]?.toInt() ?: 0, expectancyR = experiment.metrics["oos.expectancyR"],
                 netReturnPct = experiment.metrics["fullPeriod.netReturnPct"], checks = checks, why = if (experiment.verdict == "ACCEPTED") emptyList() else why,
-                experimentId = experiment.experimentId, claimId = dossier.claimId, dossierHash = dossier.dossierHash))
+                experimentId = experiment.experimentId, claimId = dossier.claimId, dossierHash = dossier.dossierHash,
+                notes = dossier.verdicts.filter { it.name == MarketStress.SHIFT }.map { it.reason.take(300) }))
         }
 
         /** The first reason why each rule failed. The next step changes only what can become better with a change. */
@@ -1014,6 +1024,8 @@ class MissionRunner(
             "WALK_FORWARD" to "The walk-forward test does not support it.",
             "WFO_CONSISTENCY" to "Too many test windows lost, or results fell after the training part.",
             "COST_STRESS" to "Higher costs remove the profit.",
+            MarketStress.LATENCY to "With orders one bar later the profit is gone.",
+            MarketStress.MISSING to "Without a few bars the profit is gone.",
             "BLOCK_BOOTSTRAP" to "The trades in another order could end with a loss.",
             "DEFLATED_SHARPE" to "The result can be luck after so many tried rules.",
             "PBO" to "What was better in one part of the data was often worse in the other.",

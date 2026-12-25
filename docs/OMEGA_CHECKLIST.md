@@ -53,10 +53,10 @@ The order of the work. `docs/OMEGA_TRACEABILITY.md` says for each requirement wh
 ## G. Mission, simulator, validation
 - [x] Exact dates, frozen baseline, state machine
 - [x] Strategy DNA, operators, archive, loops for parameters, structure and discovery
-- [ ] Fourth loop: the choice of the method
+- [x] Fourth loop: the choice of the method
 - [x] Hypothesis graph and conditions for a new test
-- [ ] Multiplier, margin, currency, sessions in the simulator
-- [ ] All stress tests, export, same result on a rerun
+- [x] Multiplier, margin, currency, sessions in the simulator
+- [x] All stress tests, export, same result on a rerun
 
 ## H. Paper, demo, risk
 - [x] Full gate, kill switch, order IDs, reconciliation

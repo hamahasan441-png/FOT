@@ -117,7 +117,7 @@ class EngineInput private constructor(
             return EngineInput(cut, asOfMs, forming?.takeIf { it.openTimeEpochMs <= asOfMs && it.openTimeEpochMs + barMs > known },
                 flow?.takeIf { it.asOfMs <= asOfMs && asOfMs - it.asOfMs <= FLOW_FRESH_MS && it.instrument.symbol == series.symbol },
                 positions?.takeIf { it.report.publishedAtMs <= asOfMs }, crowd.filter { it.knownMs <= asOfMs && it.head.usable }.sortedBy { it.knownMs },
-                spreadPct, usualSpreadPct, quoteAtMs?.takeIf { it <= asOfMs }, news, idea, account?.takeIf { it.asOfMs <= asOfMs }, research)
+                spreadPct, usualSpreadPct, quoteAtMs?.takeIf { it <= asOfMs }, news, idea, account?.takeIf { it.asOfMs <= asOfMs }, research?.takeIf { it.asOfMs <= asOfMs })
         }
     }
 }

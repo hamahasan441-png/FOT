@@ -14,6 +14,7 @@ import com.fot.core.autonomous.execution.DatasetSource
 import com.fot.core.autonomous.execution.DatasetSourceResolver
 import com.fot.core.autonomous.execution.ExecutionCosts
 import com.fot.core.autonomous.execution.PositionManagement
+import com.fot.core.autonomous.execution.MarketStress
 import com.fot.core.autonomous.execution.MatchedReturns
 import com.fot.core.autonomous.execution.PointInTimeGuard
 import com.fot.core.autonomous.execution.RandomEntryTest
@@ -120,13 +121,14 @@ data class ResearchProtocolSpec(
     /**
      * How a candidate is judged. In design 1 the walk-forward chooses between candidate and baseline, which
      * cannot say whether the candidate is better. In design 2 the candidate is fixed: it is tested on every
-     * window, compared with the baseline on the same bars, and with random entries.
+     * window, compared with the baseline on the same bars, and with random entries. In design 3 it must also earn
+     * with orders that come later and with bars that are missing.
      */
     val design: Int = 1,
     /** Design 2: neighbours of [strategy] for the stability surface. They are never selected, so they are no trials. */
     val stabilityGrid: List<WalkForwardVariant> = emptyList(),
 ) {
-    init { require(maxHoldingBars == null || maxHoldingBars > 0); require(design in 1..2) }
+    init { require(maxHoldingBars == null || maxHoldingBars > 0); require(design in 1..3) }
 
     val allVariants: List<WalkForwardVariant>
         get() = if (variants.any { it.definition.id == strategy.id && it.definition.version == strategy.version }) variants
@@ -659,6 +661,12 @@ class ResearchProtocol(
             val stress = CostStress.run(c.spec.costs, c.spec.statPolicy, report.trades.size) { costs -> BacktestLabEngine.run(request(c, costs = costs)).metrics?.netReturnPct }
             c.verdict(11, stress.verdict, "COST_STRESS", "Cost stress not computed.")
             if (c.spec.design >= 2) c.verdict(11, RandomEntryTest.run(request(c), report, c.spec.seed, c.spec.statPolicy, c.interrupted), RandomEntryTest.METHOD, "Interrupted.")
+            if (c.spec.design >= 3) {
+                c.verdict(11, MarketStress.latency(request(c), report, c.spec.statPolicy, c.interrupted), MarketStress.LATENCY, "Interrupted.")
+                c.verdict(11, MarketStress.missing(request(c), report, c.spec.seed, c.spec.statPolicy, c.interrupted), MarketStress.MISSING, "Interrupted.")
+                val shift = MarketStress.shift(report.trades.map { it.copy(entryRegime = (c.labels.getOrNull(it.entrySignalIndex) ?: RegimeLabel.UNKNOWN).name) }, c.spec.statPolicy)
+                c.verdicts += DossierVerdict(11, MarketStress.SHIFT, RECORDED, shift.value, shift.policyVersion, shift.sampleSize, shift.reason)
+            }
         }
         val step = c.verdicts.filter { it.step == 11 }
         val hash = Hashing.sha256(JSON.encodeToString(ListSerializer(DossierVerdict.serializer()), step))
@@ -683,7 +691,7 @@ class ResearchProtocol(
         return points to chosen
     }
 
-    private fun gates(c: Ctx): List<String> = GATES + if (c.spec.design >= 2) DESIGN_2_GATES else emptyList()
+    private fun gates(c: Ctx): List<String> = GATES + (if (c.spec.design >= 2) DESIGN_2_GATES else emptyList()) + (if (c.spec.design >= 3) DESIGN_3_GATES else emptyList())
 
     // ---- 12 Record ----------------------------------------------------------------------------
     private fun stepRecord(c: Ctx): StepResult {
@@ -900,6 +908,7 @@ class ResearchProtocol(
         const val ACTOR = "research-protocol"
         val GATES = listOf("LOOK_AHEAD", "PBO", "DEFLATED_SHARPE", "PURGE_EMBARGO", "WFO_CONSISTENCY", "BLOCK_BOOTSTRAP", "COST_STRESS")
         val DESIGN_2_GATES = listOf(MatchedReturns.METHOD, RandomEntryTest.METHOD, "PARAMETER_STABILITY")
+        val DESIGN_3_GATES = listOf(MarketStress.LATENCY, MarketStress.MISSING)
         const val LOOK_AHEAD_POLICY = "fot-point-in-time-guard"
         val STEPS = listOf(
             "Hypothesis", "Dataset selection", "Experiment definition", "Execute", "Trade analysis", "Conditions", "Regime comparison",

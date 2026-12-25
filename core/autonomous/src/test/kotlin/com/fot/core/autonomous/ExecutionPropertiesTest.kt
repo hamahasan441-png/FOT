@@ -1,8 +1,10 @@
 package com.fot.core.autonomous
 
+import com.fot.core.autonomous.execution.AccountTerms
 import com.fot.core.autonomous.execution.ExecutionConfig
 import com.fot.core.autonomous.execution.ExecutionCosts
 import com.fot.core.autonomous.execution.ExecutionStatus
+import com.fot.core.autonomous.execution.MarketConditions
 import com.fot.core.autonomous.execution.PositionManagement
 import com.fot.core.autonomous.execution.SharedExecutionEngine
 import com.fot.core.autonomous.execution.SharedExecutionResult
@@ -31,7 +33,7 @@ import kotlin.math.min
  * and position management. A failure names its case, and [Case] builds the same one again from that number.
  */
 class ExecutionPropertiesTest {
-    private class Case(val seed: Long) {
+    internal class Case(val seed: Long) {
         private val r = Random(seed * 7_919 + 13)
         private fun chance(p: Double) = r.nextDouble() < p
         val candles: List<Candle> = ArrayList<Candle>().also { out ->
@@ -73,9 +75,10 @@ class ExecutionPropertiesTest {
             candles.mapIndexed { i, c -> c.copy(futures = FuturesState(if (own.nextInt(6) == 0) 0.002 * own.nextGaussian() else 0.0, if (i % 8 == 7) 0.002 * own.nextGaussian() else 0.0)) }
         }
 
-        fun run(bars: Int = BARS, close: Boolean = true, costs: ExecutionCosts = this.costs, candles: List<Candle> = this.candles, signals: List<StrategySignal> = this.signals): SharedExecutionResult =
-            SharedExecutionEngine(strategy, candles.take(bars), "TEST", "1H", ExecutionConfig(100_000.0, costs, startIndex = 0, warmUpBars = 0, riskPerTradePct = 1.0, positionManagement = management, forceCloseAtEnd = close),
-                Timeframe.H1, signals.take(bars)).run().also { assertEquals("case $seed: ${it.errors}", ExecutionStatus.OK, it.status) }
+        fun run(bars: Int = BARS, close: Boolean = true, costs: ExecutionCosts = this.costs, candles: List<Candle> = this.candles, signals: List<StrategySignal> = this.signals,
+                equity: Double = 100_000.0, risk: Double = 1.0, account: AccountTerms? = null, conditions: MarketConditions? = null): SharedExecutionResult =
+            SharedExecutionEngine(strategy, candles.take(bars), "TEST", "1H", ExecutionConfig(equity, costs, startIndex = 0, warmUpBars = 0, riskPerTradePct = risk, positionManagement = management, forceCloseAtEnd = close, account = account),
+                Timeframe.H1, signals.take(bars), conditions = conditions).run().also { assertEquals("case $seed: ${it.errors}", ExecutionStatus.OK, it.status) }
     }
 
     private fun near(message: String, expected: Double, actual: Double, scale: Double = 1.0) = assertEquals(message, expected, actual, 1e-6 * maxOf(1.0, abs(expected), scale))
@@ -261,7 +264,7 @@ class ExecutionPropertiesTest {
         assertTrue("only $trades trades", trades > CASES)
     }
 
-    private companion object {
+    internal companion object {
         const val CASES = 400L
         const val BARS = 240
         /** Both engines need the average range of the bar of the signal. */

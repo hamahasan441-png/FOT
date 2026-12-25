@@ -52,6 +52,10 @@ import com.fot.core.model.InstrumentId
 import com.fot.core.model.Direction
 import com.fot.core.model.Timeframe
 import com.fot.core.autonomous.execution.RegimeClassifier
+import com.fot.core.p23.omega.account.AccountQuestion
+import com.fot.core.p23.omega.account.AccountResult
+import com.fot.core.p23.omega.research.MarketResearch
+import com.fot.core.p23.quant.replay.QuoteFills
 import com.fot.core.p23.P23Facade
 import com.fot.core.p23.agent.MasterTraderCycleReport
 import com.fot.core.p23.agent.MasterTraderOrchestrator
@@ -1164,6 +1168,7 @@ class AutonomousController(
                 end.exceptionOrNull()?.let { message = "The mission stopped: ${it.message ?: it.javaClass.simpleName}" }
                 missions = all.orEmpty()
                 chat.tasks.artifactsChanged()
+                chartResearch.changed()
                 revision++
             }
             refreshChartDatasets()
@@ -1369,6 +1374,26 @@ class AutonomousController(
             is com.fot.core.p23.qx.QxPlanResult.Blocked -> com.fot.core.p23.qx.QxReplayResult.Unavailable(restored.reason)
             else -> com.fot.core.p23.qx.QxReplayResult.Unavailable("The plan is not available.")
         }
+
+    /** The tested rule of the plan [id] with an account of the owner. */
+    internal fun accountOf(id: String, question: AccountQuestion, rateId: String?): AccountResult {
+        val catalog = datasetCatalog ?: return AccountResult.Unavailable("There is no list of datasets.")
+        return when (val restored = qxPlanStore?.restore(id)) {
+            is com.fot.core.p23.qx.QxPlanResult.Ready -> qxBridge.account(restored.prepared, question, catalog, rateId)
+            is com.fot.core.p23.qx.QxPlanResult.Blocked -> AccountResult.Unavailable(restored.reason)
+            else -> AccountResult.Unavailable("The plan is not available.")
+        }
+    }
+
+    /** The trades of the plan [id] at the bid and ask that are saved for its days. */
+    internal fun quotesOf(id: String, cancelled: () -> Boolean): QuoteFills.Answer {
+        val archive = quoteArchive ?: return QuoteFills.Answer.Unavailable("No bid and ask are saved.")
+        return when (val restored = qxPlanStore?.restore(id)) {
+            is com.fot.core.p23.qx.QxPlanResult.Ready -> qxBridge.quotes(restored.prepared, QuoteFills(archive), cancelled)
+            is com.fot.core.p23.qx.QxPlanResult.Blocked -> QuoteFills.Answer.Unavailable(restored.reason)
+            else -> QuoteFills.Answer.Unavailable("The plan is not available.")
+        }
+    }
 
     private fun datasetResolver(): DatasetSourceResolver =
         DatasetSourceResolver(datasetCatalog?.let { com.fot.core.p23.marketdata.catalog.CatalogSeriesProvider(it) })
@@ -2013,6 +2038,8 @@ class AutonomousController(
         return next
     }
 
+    private val chartResearch = ChartResearch({ symbol, timeframe -> MarketResearch.of(missionStore.all().orEmpty(), searchLists::all, qxTrials, symbol, timeframe) }, { worker.execute(it) }, ::publish)
+
     /** What the engines of the chart may know apart from its bars. Only what is there already; nothing is requested for it. */
     private fun readingContext(): ReadingContext {
         val market = terminal.liveOnChart() ?: return ReadingContext()
@@ -2025,7 +2052,8 @@ class AutonomousController(
                 engine.riskPct, policy.maxExposurePct, policy.maxDailyLossPct, policy.maxDrawdownPct, policy.minRiskReward,
             )
         }
-        return ReadingContext(flow = trades.flow, positions = if (positions.enabled) positions.stored(market.instrument.symbol) else null, account = account)
+        return ReadingContext(flow = trades.flow, positions = if (positions.enabled) positions.stored(market.instrument.symbol) else null, account = account,
+            research = if (persist) chartResearch.of(market.instrument.symbol, market.timeframe.label) else null)
     }
 
     /** New live candles: open forecasts get their answers, and the session on this series goes on, also one that was saved before a restart. */

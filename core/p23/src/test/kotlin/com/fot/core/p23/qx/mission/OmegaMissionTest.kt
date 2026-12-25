@@ -1,6 +1,10 @@
 package com.fot.core.p23.qx.mission
 
 import com.fot.core.autonomous.stats.TrialMarket
+import com.fot.core.model.Timeframe
+import com.fot.core.p23.omega.engine.IdeaStatus
+import com.fot.core.p23.omega.research.MarketResearch
+import com.fot.core.p23.omega.research.ResearchDirector
 import com.fot.core.p23.agent.ResearchMemoryCategory
 import com.fot.core.p23.omega.dna.SearchEnd
 import com.fot.core.p23.qx.QxRecipeCompiler
@@ -168,6 +172,30 @@ class OmegaMissionTest {
         assertTrue(graph.all { it.falsification.isNotEmpty() && it.claim.isNotEmpty() && it.rationale.isNotEmpty() && it.split.isNotEmpty() })
         assertTrue(graph.filter { it.id.startsWith("rule-") && it.status == HypothesisStatus.REFUTED }.all { it.failures.isNotEmpty() })
         assertFalse(graph.any { it.status == HypothesisStatus.CONFIRMED })
+
+        // The four research engines of the chart read the same records.
+        val known = MarketResearch.of(phone.missions.all()!!, phone.runner::searched, phone.trials, "XAUUSD", Timeframe.M5.label)!!
+        assertNull("another bar size is another question", MarketResearch.of(phone.missions.all()!!, phone.runner::searched, phone.trials, "XAUUSD", Timeframe.H1.label))
+        assertNull(MarketResearch.of(phone.missions.all()!!, phone.runner::searched, phone.trials, "BTCUSDT", Timeframe.M5.label))
+        assertTrue("${known.trials} tries", known.trials >= m.searches.sumOf { it.trials } * 9 / 10)
+        assertEquals("a formula that failed is counted too", true, known.formulasTried > known.formulas.size)
+        assertEquals(failed.map { it.draft.recipe.summary() }.toSet(), known.lessons.map { it.claim }.toSet())
+        assertTrue(known.lessons.all { it.reason.isNotEmpty() && it.again.isNotEmpty() && "XAUUSD ${Timeframe.M5.label}" in it.context })
+        assertTrue(known.variants.isNotEmpty() && known.variants.any { it.onFront })
+        assertTrue(known.ideas.all { it.value in 0.0..1.0 } && known.ideas.count { it.status == IdeaStatus.REFUTED } >= failed.count { it.verdict == "REJECTED" })
+        assertTrue("what is known now was not known before", known.asOfMs <= m.log.last().atMs)
+    }
+
+    @Test fun aSecondSearchBeginsWithWhatTheFirstOneLearned() {
+        val phone = phone()
+        phone.import(9_000, 0.004, 5)
+        val budget = MissionBudget(maxCandidates = 1, searchTrials = 60)
+        val first = phone.run(phone.create(SEARCH, budget).id)
+        assertEquals("nothing was known before the first one", emptyList<Any>(), phone.runner.searched(first.id).first().prior)
+        val second = phone.run(phone.create(SEARCH, budget).id)
+        assertEquals(describe(second), MissionState.COMPLETE, second.state)
+        assertEquals(ResearchDirector.methods(listOf(first)), phone.runner.searched(second.id).first().prior)
+        assertTrue(second.log.first { it.step == MissionStep.SEARCH }.facts.first(), second.log.first { it.step == MissionStep.SEARCH }.facts.first().startsWith("Earlier searches gave the first order of the methods"))
     }
 
     @Test fun theLimitsOfTimeAndStorageEndTheWorkAndNotTheReport() {
@@ -192,6 +220,9 @@ class OmegaMissionTest {
         assertEquals(FailureCause.NO_EDGE, of("COST_STRESS", "RANDOM_ENTRY", "PARAMETER_STABILITY").cause)
         assertEquals(listOf(FailureCause.UNSTABLE, FailureCause.LUCK), of("COST_STRESS", "PARAMETER_STABILITY", "DEFLATED_SHARPE", "PBO").also { assertEquals(FailureCause.COSTS, it.cause) }.also)
         assertEquals(FailureCause.FEW_TRADES, of("RANDOM_ENTRY", verdict = "INCONCLUSIVE", trades = 9).cause)
+        assertEquals("costs count before a late order", FailureCause.COSTS, of("LATENCY_STRESS", "COST_STRESS").cause)
+        assertEquals(FailureCause.LATE, of("LATENCY_STRESS", "MISSING_DATA").cause)
+        assertEquals("bars that are missing show the same as other numbers", listOf(FailureCause.UNSTABLE), of("LATENCY_STRESS", "MISSING_DATA", "PARAMETER_STABILITY").also)
         assertEquals("reason of PBO", of("PBO").detail)
         assertNull(MissionCritique.of(base.copy(verdict = "ACCEPTED")))
         assertNull(MissionCritique.of(base.copy(state = CandidateState.WAITING, verdict = "")))

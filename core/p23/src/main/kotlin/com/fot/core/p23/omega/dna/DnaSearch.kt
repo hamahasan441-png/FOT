@@ -76,7 +76,9 @@ class DnaResult(val trials: List<DnaTrial>, val end: SearchEnd, val chosen: List
  *
  * The same bars and settings give the same trials. A search that was stopped goes on from [known], the trials made so far.
  */
-class DnaSearch(private val test: (StrategyDna) -> DnaScore?, private val later: (StrategyDna) -> DnaScore?, private val changes: DnaChanges, private val random: Random, private val budget: Int) {
+class DnaSearch(private val test: (StrategyDna) -> DnaScore?, private val later: (StrategyDna) -> DnaScore?, private val changes: DnaChanges, private val random: Random, private val budget: Int,
+    /** What earlier searches say about the methods. It counts for the choice of the next one and not in the result. */
+    private val prior: List<MethodRecord> = emptyList()) {
     private val trials = ArrayList<DnaTrial>()
     private val seen = HashSet<String>()
     private val best = LinkedHashMap<String, DnaTrial>()
@@ -172,9 +174,11 @@ class DnaSearch(private val test: (StrategyDna) -> DnaScore?, private val later:
 
     /** The method with the most hope: what it gave so far, and more for one that was seldom tried. */
     private fun method(): SearchMethod {
-        val all = used.sum()
+        fun uses(m: SearchMethod) = used[m.ordinal] + (prior.firstOrNull { it.method == m }?.used ?: 0)
+        fun gave(m: SearchMethod) = gain[m.ordinal] + (prior.firstOrNull { it.method == m }?.gain ?: 0.0)
+        val all = SearchMethod.entries.sumOf(::uses)
         val open = SearchMethod.entries.filter { it == SearchMethod.DISCOVER || best.isNotEmpty() }
-        return open.firstOrNull { used[it.ordinal] == 0 } ?: open.maxBy { gain[it.ordinal] / used[it.ordinal] + CURIOSITY * sqrt(ln(all.toDouble()) / used[it.ordinal]) }
+        return open.firstOrNull { uses(it) == 0 } ?: open.maxBy { gave(it) / uses(it) + CURIOSITY * sqrt(ln(all.toDouble()) / uses(it)) }
     }
 
     /** The better one of three from the map, where a strategy that no other one beats in every respect comes first. */
@@ -209,10 +213,10 @@ class DnaSearch(private val test: (StrategyDna) -> DnaScore?, private val later:
         }
 
         /** A search on [bench] whose random numbers follow from the bars, the costs and [name]. */
-        fun on(bench: DnaBench, formulas: List<String>, budget: Int, name: String): DnaSearch {
+        fun on(bench: DnaBench, formulas: List<String>, budget: Int, name: String, prior: List<MethodRecord> = emptyList()): DnaSearch {
             val c = bench.series.candles
             fun random(part: String) = Random(Hashing.sha256("$name|$part|${bench.series.symbol}|${bench.series.timeframe}|${c.first().openTimeEpochMs}|${c.last().openTimeEpochMs}|${c.size}").take(15).toLong(16))
-            return DnaSearch(bench::search, bench::later, DnaChanges(random("changes"), bench.fields, formulas), random("choice"), budget)
+            return DnaSearch(bench::search, bench::later, DnaChanges(random("changes"), bench.fields, formulas), random("choice"), budget, prior)
         }
 
         internal fun text(x: Double) = String.format(Locale.ROOT, "%.2f", x)

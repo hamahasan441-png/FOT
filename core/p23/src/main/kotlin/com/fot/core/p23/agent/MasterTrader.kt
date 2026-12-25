@@ -11,6 +11,8 @@ import com.fot.core.autonomous.execution.BacktestLabEngine
 import com.fot.core.autonomous.execution.BacktestLabRequest
 import com.fot.core.autonomous.execution.ExecutionCosts
 import com.fot.core.autonomous.execution.MarketSeries
+import com.fot.core.autonomous.execution.PositionManagement
+import com.fot.core.autonomous.execution.BarRules
 import com.fot.core.autonomous.execution.RegimeClassifier
 import com.fot.core.model.AssetClass
 import com.fot.core.p23.agent.knowledge.ContextSimilarity
@@ -52,7 +54,6 @@ import com.fot.core.p23.v4.V4CycleRequest
 import com.fot.core.p23.v4.V4IntelligenceCoordinator
 import com.fot.core.p23.v4.V4ResearchLoopReport
 import kotlinx.serialization.Serializable
-import kotlin.math.abs
 
 /**
  * Separate confidence dimensions. They are intentionally never merged into one number: there is
@@ -333,9 +334,6 @@ class MasterTraderOrchestrator(
         // Candidate setup from the shared causal strategy evaluator on the last closed bar.
         val signals = runCatching { SharedStrategyEvaluator.evaluateSeries(baseStrategy, series.candles) }.getOrNull().orEmpty()
         val lastSignal = signals.lastOrNull()
-        val atr = runCatching {
-            IndicatorRegistry.compute("atr", IndicatorInput(series.candles, mapOf("period" to 14.0)))?.output("atr")?.lastOrNull()
-        }.getOrNull()
         val rawEntryPrice = series.candles.lastOrNull()?.close
         val tickStep = riskContext?.instrument?.tickSize?.takeIf { it.isFinite() && it > 0.0 }
         fun align(price: Double): Double = if (tickStep != null) RiskContextEvaluator.alignToStep(price, tickStep) else price
@@ -345,21 +343,12 @@ class MasterTraderOrchestrator(
             lastSignal?.shortEntry == true -> Direction.SHORT
             else -> null
         }
-        val riskMultiplier = when (val sr = baseStrategy.stopRule) {
-            is com.fot.core.strategy.model.StopRule.AtrMultiple -> sr.multiplier
-            else -> 1.8
+        // The same rules as in every test, so that the levels here are the ones that were tested.
+        val levels = BarRules(baseStrategy, ExecutionCosts(), PositionManagement(), { series.candles }) { period ->
+            runCatching { IndicatorRegistry.compute("atr", IndicatorInput(series.candles, mapOf("period" to period.toDouble())))?.output("atr") }.getOrNull().orEmpty()
         }
-        val targetMultiple = when (val tr = baseStrategy.targetRule) {
-            is com.fot.core.strategy.model.TargetRule.RiskReward -> tr.multiple
-            else -> 2.0
-        }
-        val stop = if (direction != null && entryPrice != null && atr != null && atr.isFinite() && atr > 0.0) {
-            align(if (direction == Direction.LONG) entryPrice - riskMultiplier * atr else entryPrice + riskMultiplier * atr)
-        } else null
-        val riskPerUnit = if (entryPrice != null && stop != null) abs(entryPrice - stop) else null
-        val target = if (direction != null && entryPrice != null && riskPerUnit != null) {
-            align(if (direction == Direction.LONG) entryPrice + targetMultiple * riskPerUnit else entryPrice - targetMultiple * riskPerUnit)
-        } else null
+        val stop = if (direction != null && entryPrice != null) levels.stop(direction, entryPrice, series.candles.lastIndex)?.let(::align) else null
+        val target = if (direction != null && entryPrice != null && stop != null) levels.target(direction, entryPrice, stop, series.candles.lastIndex)?.let(::align) else null
 
         val policy = RiskPolicyConfig().let { base ->
             base.copy(maxRiskPerTradePct = minOf(baseStrategy.riskRequirements.maxRiskPerTradePercent, base.maxRiskPerTradePct))

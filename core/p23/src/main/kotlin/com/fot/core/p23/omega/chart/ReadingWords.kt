@@ -4,6 +4,13 @@ import com.fot.core.charts.template.ReadingMode
 import com.fot.core.model.Direction
 import com.fot.core.p23.omega.engine.AuctionEngine
 import com.fot.core.p23.omega.engine.DeltaEngine
+import com.fot.core.p23.omega.engine.DiscoveryEngine
+import com.fot.core.p23.omega.engine.DiscoveryReading
+import com.fot.core.p23.omega.engine.EvolutionReading
+import com.fot.core.p23.omega.engine.FormulaEngine
+import com.fot.core.p23.omega.engine.FormulaReading
+import com.fot.core.p23.omega.engine.LearningEngine
+import com.fot.core.p23.omega.engine.LearningReading
 import com.fot.core.p23.omega.engine.EngineRegistry
 import com.fot.core.p23.omega.engine.EngineResult
 import com.fot.core.p23.omega.engine.LevelEngine
@@ -114,11 +121,32 @@ object ReadingWords {
     /** What each of the 24 engines said, in one line. */
     fun engines(r: ChartReading): List<Pair<EngineId, String>> = EngineRegistry.all.map { e ->
         e.id to when (val got = r.readings.results[e.id]) {
-            is EngineResult.Ready<*> -> if (got.evidence.isEmpty()) "Ready" else "Ready, ${got.evidence.size} piece${if (got.evidence.size == 1) "" else "s"} of evidence"
+            is EngineResult.Ready<*> -> researched(got.output) ?: if (got.evidence.isEmpty()) "Ready" else "Ready, ${got.evidence.size} piece${if (got.evidence.size == 1) "" else "s"} of evidence"
             is EngineResult.WarmingUp -> "${got.have} of ${got.need} bars"
             is EngineResult.Unavailable -> got.reason
             is EngineResult.Failed -> "Failed: ${got.error}"
             null -> if (e.id == EngineId.ENTRY || e.id == EngineId.SIZING) "Runs when there is a side" else "Did not run"
         }
     }
+
+    private fun researched(output: Any?): String? = when (output) {
+        is DiscoveryReading -> "${output.trials} tries counted, ${output.decided} questions decided, ${output.next.size} open"
+        is FormulaReading -> if (output.tried == 0) "No formula was tried here" else "${output.held.size} of ${output.tried} formulas held"
+        is EvolutionReading -> if (output.cells == 0) "No variant was made here" else "${output.front.size} variants that no other one beats"
+        is LearningReading -> if (output.lessons.isEmpty()) "No rule failed here yet" else "${output.lessons.size} lesson${if (output.lessons.size == 1) "" else "s"} from rules that failed"
+        else -> null
+    }
+
+    /** What the research of this phone knows about this market, or empty when no mission looked at it. Nothing in it is a forecast. */
+    fun research(r: ChartReading): List<Fact> = buildList {
+        r.readings.of(DiscoveryEngine)?.let { d ->
+            add(Fact(EngineId.DISCOVERY, "Tried here", "${d.trials} rules and formulas. The more there are, the better the best one looks by luck alone."))
+            d.next.firstOrNull()?.let { add(Fact(EngineId.DISCOVERY, "Most worth a test", it.claim)) }
+        }
+        r.readings.of(FormulaEngine)?.held?.take(SHOWN)?.forEach { add(Fact(EngineId.FORMULAS, "Formula that held", "${it.text}. Correlation with the next move ${number(it.first)}, later ${number(it.later)}")) }
+        r.readings.of(LearningEngine)?.lessons?.take(SHOWN)?.forEach { add(Fact(EngineId.LEARNING, "Did not work", "${it.claim}: ${it.reason} Again when ${it.again}.")) }
+    }
+
+    private fun number(v: Double) = String.format(Locale.ROOT, "%+.3f", v)
+    private const val SHOWN = 3
 }

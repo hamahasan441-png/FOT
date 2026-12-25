@@ -202,6 +202,10 @@ data class ExecutionConfig(
     val strategyId: String = "unknown",
     val strategyVersion: String = "0.0.0",
     val entryRegimeByIndex: List<String>? = null,
+    /** The account that trades, or null for any amount with money that never runs out. */
+    @OptIn(ExperimentalSerializationApi::class)
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val account: AccountTerms? = null,
 )
 
 /** Snapshot of a simulated position still open at the end of a replay prefix (no future bars used). */
@@ -251,6 +255,10 @@ data class SharedExecutionResult(
     val engineVersion: String = ENGINE_VERSION,
     val intrabarNote: String = INTRABAR_NOTE,
     val warnings: List<String> = emptyList(),
+    /** What the account did to the orders, or null for a run without one. */
+    @OptIn(ExperimentalSerializationApi::class)
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val account: AccountUse? = null,
 ) {
     companion object {
         const val ENGINE_VERSION = "fot-shared-execution-2.3.2"

@@ -109,6 +109,12 @@ class TrialRegistry(private val file: File, private val nowMs: () -> Long = { Sy
             counted.filter { it.market == null }.mapTo(HashSet()) { it.configurationHash }.count { it !in known }
     }
 
+    /** How many different configurations of each strategy family were tried on the instruments that [on] names, or null when the registry cannot be read. */
+    fun tried(on: (String) -> Boolean): Map<String, Int>? = synchronized(lock) {
+        readEntries()?.filter { e -> e.market?.let { on(it.instrument) } == true }?.groupBy { it.family.substringBefore('#') }
+            ?.mapValues { (_, own) -> own.mapTo(HashSet()) { it.market!!.timeframe to it.configurationHash }.size }
+    }
+
     /** All entries, or null when the file exists but is not a schema-1 registry. */
     fun readEntries(): List<TrialEntry>? {
         if (!file.exists()) return emptyList()

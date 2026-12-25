@@ -6,6 +6,8 @@ data class ResearchState(
     /** Every rule or formula that was ever tried here, also the rejected ones. */
     val trials: Int,
     val ideas: List<IdeaView>, val formulas: List<FormulaView>, val variants: List<VariantView>, val lessons: List<LessonView>,
+    /** Every formula that was tried here. [formulas] names only the ones that a mission kept. */
+    val formulasTried: Int = formulas.size,
 )
 
 enum class IdeaStatus(val label: String) { OPEN("Open"), RUNNING("Running"), SUPPORTED("Supported"), REFUTED("Refuted"), INCONCLUSIVE("Not decided") }
@@ -28,10 +30,11 @@ object DiscoveryEngine : OmegaEngine<DiscoveryReading>(EngineId.DISCOVERY, 1, se
 
 data class FormulaReading(val held: List<FormulaView>, val tried: Int)
 /** Formulas that also held on data that did not choose them. */
-object FormulaEngine : OmegaEngine<FormulaReading>(EngineId.FORMULAS, 1, setOf(Need.RESEARCH), 0) {
+object FormulaEngine : OmegaEngine<FormulaReading>(EngineId.FORMULAS, 2, setOf(Need.RESEARCH), 0) {
     override fun compute(x: EngineInput): Computed<FormulaReading> {
         val f = x.research!!.formulas
-        return Computed(FormulaReading(f.filter { it.held }.sortedWith(compareBy({ it.size }, { -kotlin.math.abs(it.later) })), f.size), emptyList(), if (f.isEmpty()) "No formula was tried here." else "${f.count { it.held }} of ${f.size} formulas held on the later part of the training data. The holdout has not seen them.")
+        val tried = maxOf(x.research.formulasTried, f.size)
+        return Computed(FormulaReading(f.filter { it.held }.sortedWith(compareBy({ it.size }, { -kotlin.math.abs(it.later) })), tried), emptyList(), if (tried == 0) "No formula was tried here." else "${f.count { it.held }} of $tried formulas held on the later part of the training data. The holdout has not seen them.")
     }
 }
 
