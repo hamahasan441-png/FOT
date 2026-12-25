@@ -32,10 +32,9 @@ import com.fot.core.designsystem.components.FotTone
 import com.fot.core.designsystem.theme.FotTheme
 import com.fot.core.p23.desk.AccountPoint
 import com.fot.core.p23.desk.DeskEvidence
-import com.fot.core.p23.desk.DeskSlot
-import com.fot.core.p23.desk.DeskTrade
 import com.fot.core.p23.desk.PaperDesk
 import com.fot.core.p23.desk.SlotKind
+import com.fot.core.p23.desk.SlotScore
 import java.text.DateFormat
 import java.util.Date
 import java.util.Locale
@@ -52,7 +51,7 @@ internal fun DeskSection(controller: AutonomousController) {
         subtitle = "Up to ${PaperDesk.SLOTS} strategies at the same time on one simulated account. No order leaves the phone.") {
         if (desk == null) { FotEmptyState(null, "The desk is being read.", compact = true); return@FotPanelSection }
         val state = desk.state
-        val trades = remember(desk, revision) { desk.trades().groupBy { it.slotId } }
+        val board = remember(desk, revision) { desk.board() }
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(tokens.space.space2)) {
             FotKeyValueRow("Status", status(control, desk), mono = false, valueColor = if (state.stopped || control.waiting != null) colors.warning else colors.textPrimary)
             if (state.account.isNotEmpty()) Account(control, state.account.last())
@@ -69,7 +68,8 @@ internal fun DeskSection(controller: AutonomousController) {
 
             Text("Slots", style = tokens.type.label, color = colors.textSecondary)
             if (state.slots.isEmpty()) Text("No slot is used yet. Observers are simple known rules to compare with; they trade small. A contender is a rule of yours that passed its tests.", style = tokens.type.caption, color = colors.textMuted)
-            state.slots.forEach { slot -> FotHairline(); Slot(control, desk, slot, trades[slot.id].orEmpty()) }
+            board.summary?.let { Text(it, Modifier.testTag("desk_board"), style = tokens.type.caption, color = colors.textSecondary) }
+            board.scores.forEach { FotHairline(); Slot(control, desk, it) }
             Contenders(controller, control, desk)
         }
     }
@@ -126,10 +126,11 @@ private fun Background(control: DeskController, continuous: Boolean, onlyChargin
 }
 
 @Composable
-private fun Slot(control: DeskController, desk: PaperDesk, slot: DeskSlot, all: List<DeskTrade>) {
+private fun Slot(control: DeskController, desk: PaperDesk, score: SlotScore) {
     val tokens = FotTheme.tokens
     val colors = tokens.colors
-    val evidence = remember(all) { DeskEvidence(all) }
+    val slot = score.slot
+    val evidence = score.evidence
     Column(Modifier.fillMaxWidth().testTag("desk_slot_${slot.number}"), verticalArrangement = Arrangement.spacedBy(tokens.space.space1)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(tokens.space.space2)) {
             Text("${slot.number}. ${slot.name}", Modifier.weight(1f), style = tokens.type.body, color = colors.textPrimary)
@@ -139,6 +140,7 @@ private fun Slot(control: DeskController, desk: PaperDesk, slot: DeskSlot, all: 
         FotKeyValueRow("Now", slot.session.position?.let { "${it.direction.name.lowercase().replaceFirstChar(Char::uppercase)} from ${fmt(it.entryPrice)}, stop ${fmt(it.currentStop)}, target ${fmt(it.target)}" }
             ?: if (slot.session.pendingEntry != null) "Enters at the next open" else "No open trade", mono = false)
         FotKeyValueRow("Finished trades", result(evidence), mono = false)
+        Text(score.text, Modifier.testTag("desk_verdict_${slot.number}"), style = tokens.type.caption, color = colors.textSecondary)
         if (evidence.leftOut > 0) Text("${evidence.leftOut} more do not count: you closed them, or the app traded differently then.", style = tokens.type.caption, color = colors.textMuted)
         (slot.ending?.let { "It ends when its open trade is closed. $it." } ?: desk.broken[slot.id] ?: desk.problems[slot.series])
             ?.let { Text(it, style = tokens.type.caption, color = colors.warning) }
@@ -149,7 +151,7 @@ private fun Slot(control: DeskController, desk: PaperDesk, slot: DeskSlot, all: 
 /** In R, the amount that a trade puts at risk, so that small and large trades compare. */
 private fun result(e: DeskEvidence): String = when (val mean = e.meanR) {
     null -> "None yet"
-    else -> "${e.trades.size}, on average ${String.format(Locale.ROOT, "%+.2f", mean)} R" + if (e.enough) "" else ". Fewer than ${DeskEvidence.ENOUGH} say nothing yet"
+    else -> "${e.trades.size}, on average ${String.format(Locale.ROOT, "%+.2f", mean)} R"
 }
 
 @Composable

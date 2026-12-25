@@ -62,7 +62,12 @@ class TrackRecord(
     val againstModel: Double,
     val againstModelT: Double,
     val misfit: Double,
+    /** Whether what was said at 70 % came in 65 to 75 % of the cases, or null while there are too few cases. */
+    val kept: Boolean?,
 ) {
+    /** Later bars showed that these chances are worse than the usual ones or do not mean what they say. */
+    val refuted: Boolean get() = kept == false || stretches >= ScenarioCheck.MIN_CASES && t < -1.645
+
     val verdict: String get() = when {
         stretches < ScenarioCheck.MIN_CASES -> "too few to judge: $stretches of ${ScenarioCheck.MIN_CASES} separate stretches of time"
         t > 1.645 -> "better than the usual chances"
@@ -162,9 +167,9 @@ class ForecastLedger(file: File?, private val nowMs: () -> Long) {
         fun saved(against: (FiledForecast) -> ScenarioChances) = stretches.map { s -> s.map { against(it).loss(it.outcome!!) - it.said.loss(it.outcome) }.average() }
         val gains = saved { it.usual }
         val model = saved { it.model }
-        val misfit = ScenarioModel.check(done.map { ScenarioModel.Case(it.said, it.usual, it.outcome!!) }, 0).misfit
+        val check = ScenarioModel.check(done.map { ScenarioModel.Case(it.said, it.usual, it.outcome!!) }, 0)
         return TrackRecord(author, list.count { it.open }, list.count { !it.open }, list.count { !it.open && it.outcome == null }, stretches.size,
-            if (gains.isEmpty()) 0.0 else gains.average(), ScenarioModel.tValue(gains), if (model.isEmpty()) 0.0 else model.average(), ScenarioModel.tValue(model), misfit)
+            if (gains.isEmpty()) 0.0 else gains.average(), ScenarioModel.tValue(gains), if (model.isEmpty()) 0.0 else model.average(), ScenarioModel.tValue(model), check.misfit, if (stretches.size < ReliabilityBin.ENOUGH) null else check.kept)
     }
 
     companion object {

@@ -70,6 +70,9 @@ class PaperDesk(
     // ------------------------------------------------------------------------------------------------ the owner
 
     /** The number of a free place, or null. */
+    /** What the trades of each slot prove. */
+    @Synchronized fun board(): DeskBoard = DeskBoard(state.slots, trades(), state.nextId - 1)
+
     fun freeSlot(): Int? = (1..SLOTS).firstOrNull { n -> state.slots.none { it.number == n } }
 
     /** Why [plan] cannot start now, or null. */

@@ -73,7 +73,7 @@ class ScenarioResearch internal constructor(private val controller: AutonomousCo
         val end = r.lastBarMs + r.question.ahead * shown.timeframe.minutes * 60_000L
         fun line(name: String, price: Double, chance: Double, usual: Double) = controller.terminal.addDrawing(pane, DrawingObject(
             id = "$PREFIX${name}_${shown.symbol}_${shown.timeframe.label}", tool = DrawingTool.PATH, anchors = listOf(DrawingAnchor(r.lastBarMs, price), DrawingAnchor(end, price)),
-            label = "$name first ${ScenarioWords.percent(chance)}, usual ${ScenarioWords.percent(usual)}. Not observed",
+            label = "$name first ${if (shown.answer.knows) "${ScenarioWords.percent(chance)}, " else ""}usual ${ScenarioWords.percent(usual)}. Not observed",
             style = DrawingStyle(colorToken = "unknown", lineWidth = 1.5f, dashed = true), createdAtEpochMs = nowMs(), updatedAtEpochMs = nowMs(), symbol = shown.symbol))
         val drawn = line("Up", r.question.up, r.chances.up, r.usual.up) and line("Down", r.question.down, r.chances.down, r.usual.down)
         return if (drawn) null else "The chart did not take the drawing."

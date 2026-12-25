@@ -205,6 +205,56 @@ class PaperDeskTest {
         assertNull(DeskSpreads.measure(book(emptyList(), listOf("101" to "1")), 10.0))
     }
 
+    @Test fun `the best of many useless strategies is not called good`() {
+        val ex = Exchange(days = 1)
+        val desk = PaperDesk(null)
+        for (n in 1..10) desk.put(ex, SlotKind.OBSERVER, buyer("rule $n", 1.0), series(MARKETS[n % MARKETS.size], Timeframe.H1))
+        val slots = desk.state.slots
+        assertEquals("No strategy is proven yet.", desk.board().summary)
+        assertTrue(desk.board().scores.all { it.verdict == DeskVerdict.TOO_EARLY && it.luck == null })
+        assertNull(DeskBoard(emptyList(), emptyList(), 0).summary)
+
+        fun trades(slot: DeskSlot, count: Int, r: (Int) -> Double) = List(count) { i ->
+            DeskTrade("${slot.id}-$i", slot.id, slot.kind, null, "x", "1", slot.name, "BTCUSDT", Timeframe.H1, com.fot.core.model.Direction.LONG, i * day, i * day + 1, 100.0, 101.0, 1.0, r(i), 0.0, r(i), "TAKE_PROFIT", "", com.fot.core.autonomous.paper.PaperTradingEngine.ENGINE_VERSION)
+        }
+        // 300 desks of ten rules that win 1 R or lose 1 R by a coin, looked at after every 20 trades.
+        val dice = Random(11)
+        var good = 0
+        var bad = 0
+        var naive = 0
+        val lead = ArrayList<Double>()
+        repeat(300) {
+            val all = slots.map { s -> trades(s, 400) { if (dice.nextBoolean()) 1.0 else -1.0 } }
+            val looks = (40..400 step 20).map { n -> DeskBoard(slots, all.flatMap { it.take(n) }, 10).scores }
+            if (looks.any { l -> l.any { it.verdict == DeskVerdict.EARNS } }) good++
+            if (looks.any { l -> l.any { it.verdict == DeskVerdict.LOSES } }) bad++
+            if (looks.any { l -> l.any { s -> s.evidence.rMultiples.let { it.average() * kotlin.math.sqrt(it.size.toDouble()) > 1.645 } } }) naive++
+            val first = DeskBoard(slots, all.flatMap { it.take(30) }, 10).scores
+            lead += first.maxOf { it.evidence.meanR!! }
+            assertTrue(first.all { it.verdict != DeskVerdict.TOO_EARLY })
+        }
+        assertTrue("$good and $bad of 300 desks were wrong, with the usual test $naive", good <= 15 && bad <= 15 && naive > 200)
+        val told = DeskBoard(slots, slots.flatMap { s -> trades(s, 30) { if (it % 2 == 0) 1.0 else -1.0 } }, 10).scores.first()
+        assertEquals("the luck that is named is the luck there is", lead.average(), told.luck!!, 0.02)
+        assertTrue(told.text, told.text.startsWith("I don't know. This can be luck: the best of 10 useless strategies shows about +0.2") && told.verdict == DeskVerdict.UNKNOWN)
+
+        // A real edge is found, and sooner when fewer were tried.
+        fun edge(count: Int) = trades(slots[0], count) { if (it % 20 < 13) 1.0 else -1.0 }
+        fun score(count: Int, tried: Int = 10) = DeskBoard(slots.take(1), edge(count), tried).scores.single()
+        val needed = (30..1_000).first { score(it).verdict == DeskVerdict.EARNS }
+        assertTrue("$needed", needed in 100..220)
+        assertEquals("the forecast of it was about right", needed.toDouble(), score(60).needed!!.toDouble(), 0.4 * needed)
+        assertEquals("Proven to earn on paper: 1. Always in.", DeskBoard(slots.take(1), edge(400), 10).summary)
+        assertTrue(DeskBoard(slots.take(1), edge(400).map { it.copy(rMultiple = -it.rMultiple) }, 10).scores.single().verdict == DeskVerdict.LOSES)
+        // Slots that are gone count as tries, so the thirtieth strategy needs more.
+        val late = slots[0].copy(id = "s30")
+        assertTrue((30..1_000).first { n -> DeskBoard(listOf(late), edge(n).map { it.copy(slotId = "s30") }, 30).scores.single().verdict == DeskVerdict.EARNS } > needed)
+        assertEquals(0.05, (1..100_000).sumOf { DeskBoard.level(it) }, 1e-5)
+
+        val ahead = DeskBoard(slots, slots.flatMap { s -> trades(s, 40) { if (it % 20 < 11) 1.0 else -1.0 } }, 10).summary!!
+        assertEquals("No strategy is proven yet. 10 slots are above zero, but markets move together, so that is not 10 proofs.", ahead)
+    }
+
     private fun com.fot.core.autonomous.paper.PaperOpenPosition.realizedNet() = realizedGross - commission
 
     @Test fun `the losses of all slots stop every slot until the next day and week`() {

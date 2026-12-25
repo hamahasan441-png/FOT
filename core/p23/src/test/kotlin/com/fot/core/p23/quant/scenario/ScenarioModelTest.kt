@@ -113,4 +113,23 @@ class ScenarioModelTest {
         assertTrue(wrong.gain < 0 && !wrong.helps && abs(wrong.misfit) > 0.5)
         assertFalse("ten cases prove nothing", ScenarioModel.check(List(10) { ScenarioModel.Case(sure, even, ScenarioOutcome.UP) }, 0).helps)
     }
+
+    /** What was said at 70 % has to come in 65 to 75 % of at least 100 cases. Before that nobody knows. */
+    @Test
+    fun chancesCountOnlyWhenTheyMeanWhatTheySay() {
+        val said = ScenarioChances(0.7, 0.2, 0.1)
+        val even = ScenarioChances(0.34, 0.33, 0.33)
+        fun check(cases: Int, ups: Int, downs: Int) = ScenarioModel.check(List(cases) { ScenarioModel.Case(said, even, if (it * 100 / cases < ups) ScenarioOutcome.UP else if (it * 100 / cases < ups + downs) ScenarioOutcome.DOWN else ScenarioOutcome.NEITHER) }, 0)
+        assertTrue(check(100, 70, 20).knows)
+        assertTrue(check(100, 66, 24).knows)
+        assertNull("99 cases are too few", check(99, 70, 20).kept)
+        assertFalse(check(99, 70, 20).knows)
+        // Better than the usual chances and still not true.
+        val proud = check(200, 60, 25)
+        assertTrue(proud.helps && proud.kept == false && !proud.knows)
+        val modest = check(200, 85, 10)
+        assertTrue(modest.helps && modest.kept == false && !modest.knows)
+        // True, but no news.
+        assertFalse(ScenarioModel.check(List(200) { ScenarioModel.Case(said, said, if (it % 10 < 7) ScenarioOutcome.UP else if (it % 10 < 9) ScenarioOutcome.DOWN else ScenarioOutcome.NEITHER) }, 0).knows)
+    }
 }

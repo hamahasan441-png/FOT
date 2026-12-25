@@ -49,10 +49,11 @@ internal fun ScenarioPanel(controller: AutonomousController, onOpenChart: () -> 
                 val r = shown.answer.reading
                 val q = r.question
                 Text("${shown.symbol} ${shown.timeframe.label}, ${q.ahead} bars after ${MarketDataService.formatUtc(r.lastBarMs + shown.timeframe.minutes * 60_000L)}, from ${ScenarioWords.price(q.from)}", style = t.type.caption, color = t.colors.textMuted)
-                Chance("Up to ${ScenarioWords.price(q.up)} first", r.chances.up, r.usual.up, "Wrong as soon as ${ScenarioWords.price(q.down)} comes first.", "scenario_up")
-                Chance("Down to ${ScenarioWords.price(q.down)} first", r.chances.down, r.usual.down, "Wrong as soon as ${ScenarioWords.price(q.up)} comes first.", "scenario_down")
-                Chance("Neither", r.chances.neither, r.usual.neither, "Both prices stay untouched.", "scenario_neither")
-                Text(ScenarioWords.move(r), style = t.type.body, color = t.colors.textPrimary)
+                Text(ScenarioWords.answer(shown.answer), Modifier.testTag("scenario_answer"), style = t.type.body, color = t.colors.textPrimary)
+                val now = r.chances.takeIf { shown.answer.knows }
+                Chance("Up to ${ScenarioWords.price(q.up)} first", now?.up, r.usual.up, "Wrong as soon as ${ScenarioWords.price(q.down)} comes first.", "scenario_up")
+                Chance("Down to ${ScenarioWords.price(q.down)} first", now?.down, r.usual.down, "Wrong as soon as ${ScenarioWords.price(q.up)} comes first.", "scenario_down")
+                Chance("Neither", now?.neither, r.usual.neither, "Both prices stay untouched.", "scenario_neither")
                 Text("${ScenarioWords.held(r.check)} ${ScenarioWords.side(r.check)}", style = t.type.caption, color = t.colors.textSecondary, modifier = Modifier.testTag("scenario_test"))
                 FotNotice(ScenarioWords.NO_SIDE, tone = t.colors.warning)
                 FotButton("Show on chart", onClick = { refused = s.showOnChart(); if (refused == null) onOpenChart() }, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "scenario_show")
@@ -76,10 +77,10 @@ internal fun ScenarioPanel(controller: AutonomousController, onOpenChart: () -> 
 }
 
 @Composable
-private fun Chance(name: String, now: Double, usual: Double, limit: String, tag: String) {
+private fun Chance(name: String, now: Double?, usual: Double, limit: String, tag: String) {
     val t = FotTheme.tokens
     Column(Modifier.fillMaxWidth().testTag(tag)) {
-        FotKeyValueRow(name, "${ScenarioWords.percent(now)}, usual ${ScenarioWords.percent(usual)}")
+        FotKeyValueRow(name, (now?.let { "${ScenarioWords.percent(it)}, " } ?: "") + "usual ${ScenarioWords.percent(usual)}")
         Text(limit, style = t.type.caption, color = t.colors.textMuted)
     }
 }

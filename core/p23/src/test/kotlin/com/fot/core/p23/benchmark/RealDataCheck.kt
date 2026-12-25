@@ -24,7 +24,6 @@ import com.fot.core.marketdata.HistoryRequest
 import com.fot.core.marketdata.ProviderResult
 import com.fot.core.model.Candle
 import com.fot.core.model.Timeframe
-import com.fot.core.p23.desk.DeskEvidence
 import com.fot.core.p23.desk.DeskObservers
 import com.fot.core.p23.desk.DeskSeries
 import com.fot.core.p23.desk.DeskSpreads
@@ -386,7 +385,7 @@ private fun live(symbols: List<String>, seconds: Long) {
     println("${requests - before} requests for the feed, $requests in all")
 }
 
-/** The ten observers of the paper desk on the candles of the last [days] days: looked at each hour and opened again on the way, and in one go after a pause. */
+/** The ten observers of the paper desk on the candles of the last [days] days: looked at every four hours and opened again on the way, and in one go after a pause. */
 private fun desk(dir: File, days: Int) {
     val provider = BinanceSpotProvider(OkHttpDownloadTransport())
     provider.syncClock()
@@ -415,11 +414,13 @@ private fun desk(dir: File, days: Int) {
         println("\n## $name: $rounds rounds in ${seconds(t)}, ${folder.walk().filter { it.isFile }.sumOf { it.length() } / 1024} kB, warning ${desk.warning}")
         return desk
     }
-    val often = run("each hour", 3_600_000L)
+    val often = run("each four hours", 4 * 3_600_000L)
     val once = run("after a pause", now - start)
-    for (slot in often.state.slots) {
-        val e = DeskEvidence(often.trades().filter { it.slotId == slot.id })
-        println("  ${slot.number}. ${slot.name}, ${slot.series.label}: ${e.trades.size} trades, mean ${e.meanR?.let { f(it) }} R, costs ${f(e.trades.sumOf { it.costs })}, net ${f(e.trades.sumOf { it.netPnl })}")
+    println("  ${often.board().summary}")
+    for (score in often.board().scores) {
+        val slot = score.slot
+        val e = score.evidence
+        println("  ${slot.number}. ${slot.name}, ${slot.series.label}: ${e.trades.size} trades, mean ${e.meanR?.let { f(it) }} R, costs ${f(e.trades.sumOf { it.costs })}, net ${f(e.trades.sumOf { it.netPnl })}. ${score.text}")
     }
     val last = often.state.account.last()
     println("  account ${f(last.equity)}, largest loss from the highest value ${f(last.drawdownPct)} %")
@@ -539,7 +540,7 @@ private fun scenarios(symbols: List<String>, timeframes: List<Timeframe>) {
             val clock = System.nanoTime()
             val all = markets.mapNotNull { (symbol, bars) -> ScenarioModel.read(bars, ahead, step)?.let { symbol to it } }
             val c = all.map { it.second.check }
-            println("  $ahead bars ahead (${seconds(clock)}): cases ${c.sumOf { it.cases }}, unclear ${c.sumOf { it.unclear }}, misfit ${c.map { f(it.misfit) }}")
+            println("  $ahead bars ahead (${seconds(clock)}): cases ${c.sumOf { it.cases }}, unclear ${c.sumOf { it.unclear }}, misfit ${c.map { f(it.misfit) }}, better than usual ${c.count { it.helps }}, means what it says ${c.map { it.kept }}, knows ${c.count { it.knows }} of ${c.size}")
             all.forEach { (symbol, r) ->
                 println("    ${symbol.padEnd(9)} gain ${f(r.check.gain)} t ${f(r.check.t)}, side ${f(r.check.sideGain)} t ${f(r.check.sideT)}; now up ${f(r.chances.up)} down ${f(r.chances.down)} usual ${f(r.usual.up)} ${f(r.usual.down)}; trust ${r.trust.entries.joinToString(" ") { "${it.key} ${f(it.value)}" }}")
             }
