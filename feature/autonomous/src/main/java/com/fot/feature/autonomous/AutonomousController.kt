@@ -62,7 +62,10 @@ import com.fot.core.p23.ai.RemoteCallResult
 import com.fot.core.p23.marketdata.CrossProviderComparison
 import com.fot.core.p23.marketdata.LegacyMarketDataBridge
 import com.fot.core.p23.marketdata.RoutedResult
+import com.fot.core.p23.omega.dna.SavedSearch
+import com.fot.core.p23.omega.dna.SearchStore
 import com.fot.core.p23.qx.mission.MissionBudget
+import com.fot.core.p23.qx.mission.MissionForm
 import com.fot.core.p23.qx.mission.MissionRunner
 import com.fot.core.p23.qx.mission.MissionState
 import com.fot.core.p23.qx.mission.MissionStore
@@ -665,6 +668,11 @@ class AutonomousController(
 
     /** The research run whose trades are open. */
     val replays: RunReplays by lazy { RunReplays(this) }
+    val missionExports: MissionExports by lazy {
+        MissionExports(this) {
+            com.fot.core.p23.qx.mission.MissionExport(missionStore, ::missionSearches, { datasetCatalog?.get(it) }, { com.fot.core.p23.v4.protocol.ResearchProtocol.experiment(experimentStore, it) }, terminal::realNowMs) { id, interrupted -> replayQxPlan(id, forFile = true, interrupted) }
+        }
+    }
     val rules: RuleVersions by lazy { RuleVersions(this, forwardTests, errorBudget, evolution) }
 
     /** Makes candidates and compares them with new prices. It follows the clock of the exchange, whatever the chart shows. */
@@ -724,6 +732,7 @@ class AutonomousController(
         missionActive -> if (missionWaiting) "A research mission waits for the phone." else "A research mission is running."
         backups?.working != null -> "A backup is being saved or restored."
         replays.working != null -> "The trades of a rule are being computed."
+        missionExports.working != null -> "The results of a mission are being saved."
         rules.working != null -> "A rule is being tested."
         models.working != null -> "A level model is being tested."
         formulas.working != null -> "A formula search is running."
@@ -892,12 +901,25 @@ class AutonomousController(
     }
 
     /** Shows the bars that running research tests. A replay and the chart of another task of Master AI are left alone. */
-    private fun showResearchMarket(market: com.fot.core.autonomous.live.LiveMarket, untilMs: Long?) {
+    private fun showResearchMarket(market: com.fot.core.autonomous.live.LiveMarket, untilMs: Long?, shown: () -> Unit = {}) {
         if (terminal.state.replayAsOfMs != null || chat.tasks.working?.let { it != research.scene?.runId } == true) return
         val timeframe = Timeframe.entries.firstOrNull { it.label == market.timeframe } ?: return
         val held = terminal.datasetFor()?.takeIf { market.sameAs(terminal.liveMarket()) }
-        if (held != null && (untilMs == null || held.series.candles.last().openTimeEpochMs >= untilMs) && held.series.candles.size >= ChartDatasets.MAX_BARS) return
-        worker.execute { loadChartDataset(market.datasetId, open = true, most = ChartDatasets.MAX_RESEARCH_BARS) { terminal.updateActivePane(timeframeLabel = timeframe.label) } }
+        val bars = held?.series?.candles
+        if (bars != null && (untilMs == null || untilMs in bars.first().openTimeEpochMs..bars.last().openTimeEpochMs) && bars.size >= ChartDatasets.MAX_BARS) return shown()
+        // Research on an older period needs the part of the file around it, not the newest one.
+        worker.execute { loadChartDataset(market.datasetId, open = true, untilMs = untilMs?.let { chartPartEnd(market.datasetId, it) }, most = ChartDatasets.MAX_RESEARCH_BARS) { terminal.updateActivePane(timeframeLabel = timeframe.label); shown() } }
+    }
+
+    /** Shows the bars that [m] researches, so that the Lab never stands on another market. */
+    internal fun showMissionMarket(m: ResearchMission) {
+        val d = m.data ?: return
+        val end = if (d.developmentToMs > 0L) d.developmentToMs else d.lastMs
+        val step = d.timeframe.minutes * 60_000L
+        showResearchMarket(com.fot.core.autonomous.live.LiveMarket(d.instrument, d.timeframe.label, d.datasetId, false), end) {
+            // A mission that works moves the chart itself.
+            if (!missionRunning) terminal.bringIntoView(maxOf(d.fromMs, end - EVIDENCE_BARS * step), end)
+        }
     }
 
     /** Opens a dataset and brings the bars from [fromMs] to [toMs] into view. Reads the file on another thread. */
@@ -1033,8 +1055,10 @@ class AutonomousController(
                 val direct = missionModel
                 if (m.budget.aiCapUsd.isEmpty() || direct == null) proposeQxDraft(range, m.model, goal, m.goal.text)
                 else directIdea(range, m.model, goal, m.goal.text)?.let { direct(it, m.budget.aiCapUsd) } ?: com.fot.core.p23.qx.QxDiscoveryResult.Blocked("The dataset cannot be used.")
-            }, learn = { levelModels?.learn(it) }, artifacts = p23Facade.artifacts)
+            }, learn = { levelModels?.learn(it) }, artifacts = p23Facade.artifacts, searches = SearchStore(File(dir, "qx-searches")), storedBytes = storedResearch::bytes)
     }
+    /** What research keeps on this phone. The SDK of the broker and market data have limits of their own. */
+    internal val storedResearch = StoredBytes(dir, setOf("jforex"))
 
     var mission: ResearchMission? by mutableStateOf(null)
         private set
@@ -1064,11 +1088,27 @@ class AutonomousController(
     internal fun createMission(text: String, budget: MissionBudget, model: String, datasetId: String, ask: MissionModel): String? {
         val runner = missionRunner ?: return "Research needs storage, which this session does not have."
         if (backups?.working != null) return "A backup is being saved or restored. Start the research when it is done."
-        return when (val made = runner.create(text, budget, model, datasetId)) {
-            is MissionRunner.Created.Refused -> made.reason
-            is MissionRunner.Created.Saved -> { mission = made.mission; continueMission(made.mission.id, ask); null }
-        }
+        return begin(runner.create(text, budget, model, datasetId), ask)
     }
+
+    /** The same from the form with exact days. */
+    internal fun createMission(form: MissionForm, ask: MissionModel): String? {
+        val runner = missionRunner ?: return "Research needs storage, which this session does not have."
+        if (backups?.working != null) return "A backup is being saved or restored. Start the research when it is done."
+        return begin(runner.create(form), ask)
+    }
+
+    private fun begin(made: MissionRunner.Created, ask: MissionModel): String? = when (made) {
+        is MissionRunner.Created.Refused -> made.reason
+        is MissionRunner.Created.Saved -> { mission = made.mission; continueMission(made.mission.id, ask); null }
+    }
+
+    /** The datasets that a mission can use. */
+    internal fun missionSources(): List<MissionSource> = datasetCatalog?.list().orEmpty().filter { MissionRunner.refuses(it) == null }.mapNotNull(MissionSource::of)
+
+    /** Every strategy that the searches of a mission have tried. Reads files, so it is not for the main thread. */
+    internal fun missionSearches(id: String): List<SavedSearch> = missionRunner?.searched(id).orEmpty()
+    internal fun missionSavedAtMs(id: String): Long? = missionStore.savedAtMs(id)
 
     internal fun continueMission(id: String, ask: MissionModel, acceptShorter: Boolean = false, datasetId: String = "", byOwner: Boolean = true) {
         val runner = missionRunner ?: return
@@ -1293,10 +1333,12 @@ class AutonomousController(
     }
 
     /** Tests a frozen plan again to show its trades. Nothing is written. Takes seconds for a year of bars. */
-    internal fun replayQxPlan(id: String, interrupted: () -> Boolean): com.fot.core.p23.qx.QxReplayResult =
+    internal fun replayQxPlan(id: String, interrupted: () -> Boolean): com.fot.core.p23.qx.QxReplayResult = replayQxPlan(id, false, interrupted)
+
+    internal fun replayQxPlan(id: String, forFile: Boolean, interrupted: () -> Boolean): com.fot.core.p23.qx.QxReplayResult =
         when (val restored = qxPlanStore?.restore(id)) {
             is com.fot.core.p23.qx.QxPlanResult.Ready ->
-                qxBridge.replay(restored.prepared, com.fot.core.p23.v4.protocol.ResearchProtocol.experiment(experimentStore, id), interrupted)
+                qxBridge.replay(restored.prepared, com.fot.core.p23.v4.protocol.ResearchProtocol.experiment(experimentStore, id), forFile, interrupted)
             is com.fot.core.p23.qx.QxPlanResult.Blocked -> com.fot.core.p23.qx.QxReplayResult.Unavailable(restored.reason)
             else -> com.fot.core.p23.qx.QxReplayResult.Unavailable("The plan is not available.")
         }

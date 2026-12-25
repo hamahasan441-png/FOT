@@ -6,7 +6,7 @@ import java.util.Locale
 
 /** The result as Markdown. The same mission gives the same text and hash. */
 object MissionReport {
-    const val VERSION = "mission-report-2"
+    const val VERSION = "mission-report-3"
 
     fun conclusion(m: ResearchMission): String {
         val used = m.holdout
@@ -38,6 +38,26 @@ object MissionReport {
             appendLine("- Reserved: ${day(d.holdoutFromMs)} to ${day(d.lastMs)}" + if (d.holdoutProblem.isEmpty()) ", ${d.holdoutBars} untouched bars" else ". ${d.holdoutProblem}")
             appendLine("- Costs: ${MissionRunner.costText(d.costs)} (assumed)")
             appendLine("- Budget: ${m.budget.maxCandidates} rules, ${m.budget.maxMinutes} minutes, ${m.budget.aiProposals} AI proposals" + if (m.budget.aiProposals > 0) " by ${m.model}" else "")
+            // The report is the last step, so the mission still runs when it is written. It names the end that this step leads to.
+            appendLine("- End: ${m.copy(state = MissionState.COMPLETE).ending!!.label.lowercase()}")
+            m.baseline?.let { b ->
+                appendLine()
+                appendLine("## Baseline")
+                appendLine()
+                appendLine("Frozen before the first study, hash `${b.hash}`. ${b.objective}")
+                appendLine()
+                appendLine("| On the development bars | Result after costs | Largest fall | Trades |")
+                appendLine("|---|---|---|---|")
+                for (x in b.benchmarks) appendLine("| ${x.name} | ${MissionRunner.signed(x.netReturnPct)} | ${x.maxDrawdownPct?.let { String.format(Locale.ROOT, "%.1f %%", it) } ?: "no result"} | ${x.trades} |")
+                appendLine()
+                appendLine("- Seed `${b.seed}`, code ${b.code.joinToString { "`$it`" }}")
+            }
+            if (m.searches.isNotEmpty()) {
+                appendLine()
+                appendLine("## Searches")
+                appendLine()
+                for (x in m.searches) appendLine("- Search ${x.round}: ${x.trials} strategies of ${x.kinds} kinds, ${x.checked} checked on the later part, ${x.held} did well there too. ${x.end.label} Every one of them counts in the test for luck.")
+            }
             appendLine()
             appendLine("## Steps")
             for (e in m.log) {
@@ -56,6 +76,7 @@ object MissionReport {
                 appendLine("- Idea: ${c.draft.recipe.hypothesis}")
                 appendLine("- Other explanation: ${c.draft.recipe.alternative}")
                 if (c.note.isNotEmpty()) appendLine("- Note: ${c.note}")
+                c.critique?.let { appendLine("- Why it failed: ${it.text()}") }
                 if (c.state == CandidateState.TESTED) {
                     appendLine("- Test windows: ${c.trades} trades" + (c.expectancyR?.let { ", " + String.format(Locale.ROOT, "%.3f R", it) + " for each" } ?: if (c.trades == 0) ". A rule reaches them only after it passes training and validation." else ""))
                     c.why.forEach { appendLine("- $it") }
@@ -65,6 +86,13 @@ object MissionReport {
                     appendLine("|---|---|---|")
                     c.checks.forEach { appendLine("| ${it.name} | ${it.outcome} | ${it.reason.replace('|', '/').replace('\n', ' ')} |") }
                 }
+            }
+            appendLine()
+            appendLine("## Claims")
+            for (h in HypothesisGraph.of(m)) {
+                appendLine()
+                appendLine("- `${h.id}`" + (if (h.parents.isEmpty()) "" else " from ${h.parents.joinToString { "`$it`" }}") + ": ${h.claim.replace('\n', ' ')}")
+                appendLine("  - ${h.status.label}. False when: ${h.falsification}")
             }
             if (m.evidence.isNotEmpty()) {
                 appendLine()

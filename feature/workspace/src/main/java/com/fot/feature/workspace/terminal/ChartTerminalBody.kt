@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -25,6 +26,20 @@ import com.fot.core.designsystem.theme.FotTheme
 @Composable
 internal fun PaneGrid(controller: TerminalController, modifier: Modifier = Modifier) {
     EvidenceHost(controller, modifier) { inner -> PaneGridCharts(controller, inner) }
+}
+
+/**
+ * The active chart for a screen with controls of its own. It is the same chart as everywhere, with everything that is on it,
+ * and a run that the owner walks through keeps its steps. The line above it says what the prices are,
+ * in the place of the header of the pane.
+ */
+@Composable
+fun ResearchChart(controller: TerminalController, modifier: Modifier = Modifier) {
+    Column(modifier) {
+        PriceSource(controller, controller.state.activePane(), Modifier.fillMaxWidth().padding(horizontal = FotTheme.tokens.space.space3))
+        controller.researchRunOn(controller.state.activePane())?.let { ResearchRunStrip(controller, it) }
+        EvidenceHost(controller, Modifier.weight(1f).fillMaxWidth()) { inner -> FotChartPane(controller, controller.state.activePaneIndex, modifier = inner, showHeader = false) }
+    }
 }
 
 @Composable

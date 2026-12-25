@@ -107,6 +107,20 @@ class QxResearchBridgeTest {
         } finally { dir.deleteRecursively() }
     }
 
+    @Test fun everyTargetThatARuleMayHaveCanBeTested() {
+        for (target in listOf(1.5, 1.7, 2.0, 3.0)) {
+            val recipe = QxStrategyRecipe(QxRecipeFamily.EMA_CROSS, 12, 40, 14, 50, 1.5, target,
+                "An EMA crossover may improve cost-adjusted expectancy over the baseline.",
+                "Trend conditions may explain the apparent effect.")
+            val spec = (bridge().prepare(request().copy(aiDraft = QxAiDraft("fixture", "XAUUSD", Timeframe.M5, "user/model", "fixture-audit", recipe), design = 2)) as QxResearchPreparation.Ready).spec
+            assertEquals(9, spec.stabilityGrid.size)
+            for (v in spec.allVariants + spec.stabilityGrid) assertEquals("target $target, ${v.label}", emptyList<String>(), com.fot.core.strategy.builder.StrategyValidator.validate(v.definition))
+            // Only a neighbour may have a smaller target. The rule itself keeps its limits, and it is the middle of its neighbours.
+            assertEquals(1.5, spec.strategy.riskRequirements.minRiskReward, 0.0)
+            assertEquals(1, spec.stabilityGrid.count { it.definition == spec.strategy })
+        }
+    }
+
     @Test fun aFormulaIsFrozenAndVolumeNeedsExchangeData() {
         val recipe = QxStrategyRecipe(QxRecipeFamily.FACTOR_SCORE, 20, 50, 14, 50, 1.5, 2.0,
             "A close far above its recent mean may continue in the same direction.",

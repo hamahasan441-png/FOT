@@ -188,6 +188,9 @@ class DnaSearch(private val test: (StrategyDna) -> DnaScore?, private val later:
     private fun finalists(): List<DnaTrial> = front(best.values.filter { it.score!!.robust > 0 && it.score.trades >= DnaTrial.MIN_TRADES }).sortedByDescending { it.fitness }.take(MAX_LATER)
 
     companion object {
+        const val VERSION = "dna-search-1"
+        /** Fewer trials cannot even look at every kind of strategy. */
+        const val MIN_TRIALS = 40
         private const val ATTEMPTS = 12
         private const val CLEARLY = 0.1
         private const val CURIOSITY = 0.35

@@ -66,6 +66,7 @@ import com.fot.core.model.Instrument
 import com.fot.core.model.Timeframe
 import com.fot.feature.autonomous.directConnection
 import com.fot.feature.autonomous.MasterAiContent
+import com.fot.feature.autonomous.OmegaLabScreen
 import com.fot.feature.autonomous.QuantDestination
 import com.fot.feature.autonomous.UnifiedTerminalScreen
 import com.fot.feature.autonomous.UnifiedTerminalWorkspace
@@ -111,12 +112,12 @@ internal fun concreteRoute(template: String?, args: android.os.Bundle?): String?
 
 /**
  * The saved route to open at the next start, or null for the chart. An old route opens the screen that
- * shows it now. The settings are a panel, so they are never restored.
+ * shows it now. The settings are a panel and the Lab needs an open mission, so neither is restored.
  */
 internal fun restorableRoute(route: String?): String? {
     if (route == null || '{' in route) return null
     val now = FotDestinations.currentRoute(route) ?: return null
-    return now.takeIf { it != TERMINAL_ROUTE && it != SETTINGS_ROUTE && !it.startsWith(FotDestinations.TERMINAL_WORKSPACE_PREFIX) }
+    return now.takeIf { it != TERMINAL_ROUTE && it != SETTINGS_ROUTE && it != FotDestinations.LAB_ROUTE && !it.startsWith(FotDestinations.TERMINAL_WORKSPACE_PREFIX) }
 }
 
 /**
@@ -334,11 +335,16 @@ fun FotApp(
                 val research = autonomousController.research
                 LiveResearchPulse(research)
                 var answered by remember { mutableIntStateOf(research.chartCalls) }
-                LaunchedEffect(research.chartCalls) { if (research.chartCalls != answered) { answered = research.chartCalls; settingsOpen = false; aiTall = false; goTerminal() } }
+                LaunchedEffect(research.chartCalls) { if (research.chartCalls != answered) { answered = research.chartCalls
+                    // The Lab shows the same chart already.
+                    if (navController.currentDestination?.route != FotDestinations.LAB_ROUTE) { settingsOpen = false; aiTall = false; goTerminal() }
+                } }
 
                 // A full chart needs the whole screen. The line above it still names the source of the prices.
-                val fullChart = terminalController.immersive && currentRoute == TERMINAL_ROUTE && institutionalController.unifiedWorkspace.institutional == null
-                BackHandler(enabled = fullChart) { terminalController.immersive = false }
+                val wholeChart = terminalController.immersive && currentRoute == TERMINAL_ROUTE && institutionalController.unifiedWorkspace.institutional == null
+                BackHandler(enabled = wholeChart) { terminalController.immersive = false }
+                // The Lab has a bar of its own.
+                val fullChart = wholeChart || currentRoute == FotDestinations.LAB_ROUTE
                 val shellModifier = if (fullChart) Modifier.fillMaxSize().systemBarsPadding() else Modifier.fillMaxSize()
                 Column(modifier = shellModifier) {
                 if (!fullChart) ShellTopBar(
@@ -363,7 +369,7 @@ fun FotApp(
                         FotGroupNavRail(items = FotNavGroups.items, selected = shownGroup, onSelect = navigateGroup, onSearch = commandCenter::openPalette)
                     }
                     Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                        FotBreadcrumbs(FotNavGroups.breadcrumbs(concreteRoute), onNavigate = openRoute)
+                        if (!fullChart) FotBreadcrumbs(FotNavGroups.breadcrumbs(concreteRoute), onNavigate = openRoute)
                         Box(modifier = Modifier.weight(1f).fillMaxWidth().testTag("fot_shell_content")) {
                             // V5 N05: Compact anchors the palette-opened layout menu at the content's top end.
                             if (!showRail && layoutContext != null) {
@@ -433,10 +439,12 @@ fun FotApp(
                                                 onOpenChart = goTerminal,
                                                 onOpenTemplates = { openRoute("chart-templates") },
                                                 onOpenTerminalWorkspaces = { openRoute("institutional-terminal") },
+                                                onOpenLab = { openRoute(FotDestinations.LAB_ROUTE) },
                                             )
                                         }
                                     }
                                 }
+                                composable(FotDestinations.LAB_ROUTE) { OmegaLabScreen(autonomousController, onClose = { if (!navController.popBackStack()) goTerminal() }, onOpenMasterAi = openMasterAi) }
                                 composable(SETTINGS_ROUTE) { redirect { settingsOpen = true } }
                                 // Routes of earlier versions (N03 and before).
                                 composable("quant-os") { redirect { openRoute("quant-os") } }

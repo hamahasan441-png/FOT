@@ -3,7 +3,7 @@
  "updated_on": "2026-12-25",
  "note": "Only findings that were checked in the code. Older repairs are in fot-qx/integration/PHASE03_POINT_IN_TIME_REPAIRS.md and PHASE13_VERIFICATION.md.",
  "counts": {
-  "FIXED": 43,
+  "FIXED": 44,
   "KEPT": 2,
   "OPEN": 2,
   "BLOCKED": 1
@@ -899,6 +899,23 @@
     "app/src/test/java/com/fot/app/MainThreadRule.kt"
    ],
    "remaining": "The likely cause is in the tests, not in the app: with the usual Compose test rule an effect goes on, and draws, on a worker thread after withContext(Dispatchers.IO). A test on the JVM showed this. The device test itself still uses the usual rule, and the crash was not repeated on an emulator."
+  },
+  {
+   "id": "DEF-049",
+   "severity": "HIGH",
+   "area": "Research",
+   "title": "A rule with a target of 1.5 to 1.87 times its risk could never be tested",
+   "effect": "The stability check of a rule also tests neighbours with a target up to a fifth lower. Such a neighbour of a rule near the smallest allowed target fell below that limit, so the whole test ended with SPEC_INVALID. Every rule of a mission or of an AI model with such a target was thrown away without a test, and the record said that it was not valid.",
+   "status": "FIXED",
+   "repair": "QxResearchBridge.stabilityGrid lowers the smallest allowed target of such a neighbour only. The rule itself keeps the limit of 1.5.",
+   "tests": [
+    "QxResearchBridgeTest.everyTargetThatARuleMayHaveCanBeTested"
+   ],
+   "commit": "",
+   "files": [
+    "core/p23/src/main/kotlin/com/fot/core/p23/qx/QxResearchBridge.kt"
+   ],
+   "remaining": ""
   }
  ]
 }

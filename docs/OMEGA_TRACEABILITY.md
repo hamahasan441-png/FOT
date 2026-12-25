@@ -64,8 +64,8 @@ Class names in the columns are unique file names without `.kt`.
 | 4.6 | Transitions of 120 to 250 ms, reduced motion | IMPLEMENTED | FotWindowClass | FotWindowClassTest |  |
 | 4.7 | Frame times p50, p95, p99 and jank, measured in the app | PARTIAL | MainActivity | - | Debug log only |
 | 4.8 | No heavy work on the UI thread, stable state | PARTIAL | ChartPaneView | - | Costs listed in the audit |
-| 4.9 | Research form with instrument, timeframe, dates, idea, budgets | PARTIAL | MissionPanel | - | Free text, no dates |
-| 4.10 | Lab: replay, graph, queue, lineage, equity, folds, rejections, resources | NOT STARTED | - | - |  |
+| 4.9 | Research form with instrument, timeframe, dates, idea, budgets | IMPLEMENTED | MissionForm, MissionPanel, OmegaLabScreen | MissionFormTest, OmegaLabUiTest | Instrument, first and last day, idea, time, tries, storage and AI budget are chosen before the start |
+| 4.10 | Lab: replay, graph, queue, lineage, equity, folds, rejections, resources | IMPLEMENTED | OmegaLabScreen, LabSections, LabView | OmegaLabUiTest, LabViewTest, LiveResearchTest | Whole screen; it draws saved results and events of the mission only. Frame rate on a phone not measured |
 | 4.11 | Settings without dead controls | PARTIAL | SettingsCategories | - | No resource profile, quota or notification settings |
 | 4.12 | Frame rate on a real device | BLOCKED | - | - | No phone or emulator here |
 
@@ -96,7 +96,7 @@ Class names in the columns are unique file names without `.kt`.
 | 5.20 | Spread, news, staleness, uncertainty filters | PARTIAL | ExecutionEngines | EngineTest | Tested. No screen shows it yet |
 | 5.21 | Strategy and feature discovery | PARTIAL | ResearchEngines, QxLevelResearch | EngineTest, QxLevelResearchTest | The missions do not fill the engine yet |
 | 5.22 | Symbolic formulas | PARTIAL | ResearchEngines, FormulaSearch | EngineTest, FormulaSearchTest | The missions do not fill the engine yet |
-| 5.23 | Mutation, crossover, simplification, diversity | PARTIAL | DnaSearch, DnaChanges, ResearchEngines | DnaSearchTest | The search is tested. No mission starts it yet |
+| 5.23 | Mutation, crossover, simplification, diversity | IMPLEMENTED | DnaSearch, DnaChanges, ResearchEngines, MissionRunner | DnaSearchTest, OmegaMissionTest | A mission runs the search and stores every try. The engine on the chart does not read it yet |
 | 5.24 | Learning and negative knowledge | PARTIAL | ResearchEngines, KnowledgeLedger | EngineTest, KnowledgeLedgerTest | The missions do not fill the engine yet |
 | 5.25 | Evidence graph without double counting | PARTIAL | EvidenceGraph | EngineTest | Tested. No screen shows it yet |
 | 5.26 | World Model | PARTIAL | WorldModel | WorldModelTest | Tested. No screen shows it yet |
@@ -116,16 +116,16 @@ Class names in the columns are unique file names without `.kt`.
 
 | ID | Requirement | State | Code | Tests | Evidence or gap |
 |---|---|---|---|---|---|
-| 7.1 | Exact dates, one instrument, coverage check | PARTIAL | MissionRunner | MissionRunnerTest | No dates |
-| 7.2 | Frozen baseline with hashes, seed, costs, code, objective | NOT STARTED | - | - |  |
-| 7.3 | Contract state machine and five end states | PARTIAL | ResearchMission | MissionRunnerTest | No INCONCLUSIVE, no BLOCKED |
-| 7.4 | Four loops | PARTIAL | DnaSearch | DnaSearchTest | No mission starts it yet |
-| 7.5 | Hypothesis graph | NOT STARTED | - | - |  |
-| 7.6 | Strategy DNA compiled by a closed language | PARTIAL | StrategyDna, QxAiDiscovery | StrategyDnaTest | 21 parts, both sides, structural stop, time of day. No mission builds them yet |
-| 7.7 | Mutation, crossover, simplification, ablation, Pareto | PARTIAL | DnaChanges, DnaSearch | DnaSearchTest | No mission starts it yet |
+| 7.1 | Exact dates, one instrument, coverage check | IMPLEMENTED | MissionRunner, ResearchMission, MissionForm | OmegaMissionTest, MissionFormTest | Only bars between the chosen days are read; gaps and coverage stand in the mission |
+| 7.2 | Frozen baseline with hashes, seed, costs, code, objective | IMPLEMENTED | MissionBaseline, MissionRunner | OmegaMissionTest, MissionExportTest | Fixed before the first result: data hash, seed, costs, code version, objective, no trade, holding, simple trend rule |
+| 7.3 | Contract state machine and five end states | IMPLEMENTED | ResearchMission, ResearchGoal, MissionRunner | MissionRunnerTest, OmegaMissionTest | 16 steps in 9 phases; endings COMPLETE, INCONCLUSIVE, FAILED, CANCELLED, BLOCKED |
+| 7.4 | Four loops | PARTIAL | DnaSearch, MissionRunner | DnaSearchTest, OmegaMissionTest | Parameters, structure and discovery run in a mission. The choice of the method learns from past missions only through the ledger |
+| 7.5 | Hypothesis graph | IMPLEMENTED | HypothesisGraph, LabSections | OmegaMissionTest, LabViewTest | Claim, falsification rule, parent, evidence, failure; drawn in the Lab |
+| 7.6 | Strategy DNA compiled by a closed language | IMPLEMENTED | StrategyDna, SearchStore, QxAiDiscovery | StrategyDnaTest, OmegaMissionTest | Closed language, 21 parts, both sides, structural stop, time of day; built by missions |
+| 7.7 | Mutation, crossover, simplification, ablation, Pareto | IMPLEMENTED | DnaChanges, DnaSearch, MissionRunner | DnaSearchTest, OmegaMissionTest | Run by missions; every try counts in the corrected result |
 | 7.8 | Director chooses by information, novelty, cost | PARTIAL | MissionRunner | MissionRunnerTest |  |
 | 7.9 | Exact resume from a checkpoint | IMPLEMENTED | MissionRunner | MissionRunnerTest |  |
-| 7.10 | Negative knowledge with conditions for a new test | PARTIAL | KnowledgeLedger | KnowledgeLedgerTest |  |
+| 7.10 | Negative knowledge with conditions for a new test | IMPLEMENTED | KnowledgeLedger, MissionCritique | KnowledgeLedgerTest, OmegaMissionTest | Every failed rule has a cause, a lesson and the condition for a new test |
 | 7.11 | Champion and challenger, no silent change | IMPLEMENTED | StrategyEvolution | StrategyEvolutionTest |  |
 | 7.12 | Portfolio check of validated rules | IMPLEMENTED | PortfolioRisk | PortfolioRiskTest |  |
 
@@ -141,7 +141,7 @@ Class names in the columns are unique file names without `.kt`.
 | 8.6 | Purged walk-forward, single-use holdout | IMPLEMENTED | WalkForwardOptimizer | WalkForwardTest |  |
 | 8.7 | Deflated Sharpe, count of all trials | IMPLEMENTED | DeflatedSharpe | StatisticalValidationTest |  |
 | 8.8 | Stress tests, all nine kinds | PARTIAL | CostStress | StatisticalValidationTest |  |
-| 8.9 | CSV and JSON export, report, same result on a rerun | PARTIAL | BacktestLab | - |  |
+| 8.9 | CSV and JSON export, report, same result on a rerun | IMPLEMENTED | MissionExport, MissionExports, QxRunReplay | MissionExportTest | ZIP with trades, equity, settings, tries and SHA-256 of every file; the rules are computed again and compared. Prices are not exported |
 
 ## 9 Memory
 
@@ -149,7 +149,7 @@ Class names in the columns are unique file names without `.kt`.
 |---|---|---|---|---|---|
 | 9.1 | Versioned stores, atomic writes, recovery | IMPLEMENTED | P23JsonStore | AppBackupTest |  |
 | 9.2 | No experiment twice, lineage | IMPLEMENTED | TrialRegistry | MissionRunnerTest |  |
-| 9.3 | Quotas, export, deletion by the owner | PARTIAL | AppBackup | AppBackupTest |  |
+| 9.3 | Quotas, export, deletion by the owner | PARTIAL | AppBackup, MissionExport, StoredBytes | AppBackupTest, MissionExportTest | A mission has a storage budget and an export. Deletion by the owner is missing |
 | 9.4 | Drift stops trust in a rule | IMPLEMENTED | DegradationMonitor | R07GovernanceTest |  |
 | 9.5 | Model registry with range, version, calibration, rollback | PARTIAL | LevelModel | LevelModelsTest |  |
 

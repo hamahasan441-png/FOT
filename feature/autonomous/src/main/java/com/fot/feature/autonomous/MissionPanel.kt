@@ -8,7 +8,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -21,13 +20,13 @@ import com.fot.core.designsystem.components.FotBadge
 import com.fot.core.designsystem.components.FotButton
 import com.fot.core.designsystem.components.FotButtonSize
 import com.fot.core.designsystem.components.FotButtonVariant
+import com.fot.core.designsystem.components.FotConfirmDialog
 import com.fot.core.designsystem.components.FotFilterChip
 import com.fot.core.designsystem.components.FotKeyValueRow
 import com.fot.core.designsystem.components.FotMeter
 import com.fot.core.designsystem.components.FotNotice
 import com.fot.core.designsystem.components.FotPanelSection
 import com.fot.core.designsystem.components.FotPanelStyle
-import com.fot.core.designsystem.components.FotTextField
 import com.fot.core.designsystem.components.FotTone
 import com.fot.core.designsystem.components.color
 import com.fot.core.designsystem.fx.fotArrive
@@ -36,14 +35,11 @@ import com.fot.core.p23.qx.QxDirectIdea
 import com.fot.core.p23.qx.QxDiscoveryResult
 import com.fot.core.p23.qx.mission.CandidateState
 import com.fot.core.p23.qx.mission.HoldoutOutcome
-import com.fot.core.p23.qx.mission.MissionBudget
 import com.fot.core.p23.qx.mission.MissionCandidate
 import com.fot.core.p23.qx.mission.MissionReport
 import com.fot.core.p23.qx.mission.MissionState
 import com.fot.core.p23.qx.mission.MissionStep
-import com.fot.core.p23.qx.mission.ResearchGoal
 import com.fot.core.p23.qx.mission.ResearchMission
-import java.math.BigDecimal
 import java.util.Locale
 
 /** One AI proposal over the direct connection. [cap] is the limit that the owner accepted for the mission. */
@@ -54,20 +50,20 @@ typealias MissionModel = (idea: QxDirectIdea, cap: String) -> QxDiscoveryResult
  * mission that the system stopped can be continued. Research only: nothing is traded or approved.
  */
 @Composable
-internal fun MissionPanel(controller: AutonomousController, onOpenChart: () -> Unit) {
+internal fun MissionPanel(controller: AutonomousController, onOpenChart: () -> Unit, onOpenLab: () -> Unit = {}) {
     val space = FotTheme.tokens.space
     val context = LocalContext.current.applicationContext
     val ask = remember(context) { directConnection(context).mission }
     LaunchedEffect(Unit) { controller.loadMissions() }
     FotPanelSection(title = "Research mission", style = FotPanelStyle.CARD, testTag = "mission_panel",
-        subtitle = "Write what to find out. FOT looks for the data, studies it, tests rules and keeps the last part of the data for one final test.") {
+        subtitle = "Choose the bars or write what to find out. FOT studies them, tests rules and keeps the last part of the data for one final test.") {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(space.space3)) {
             val shown = controller.mission
-            if (shown == null) NewMission(controller, ask) else MissionView(controller, shown, ask, onOpenChart)
+            if (shown == null) NewMission(controller, ask, onOpenLab) else MissionView(controller, shown, ask, onOpenChart, onOpenLab)
             val others = controller.missions.filter { it.id != shown?.id }
             if (others.isNotEmpty()) Text("Earlier missions", style = FotTheme.tokens.type.label, color = FotTheme.tokens.colors.textSecondary)
             others.take(MAX_LISTED).forEach { m ->
-                FotButton("${m.state.label}: ${m.goal.text.take(60)}", onClick = { controller.showMission(m.id) }, variant = FotButtonVariant.GHOST, size = FotButtonSize.SMALL, testTag = "mission_open_${m.id}")
+                FotButton("${m.badge(false).first}: ${m.goal.text.take(60)}", onClick = { controller.showMission(m.id) }, variant = FotButtonVariant.GHOST, size = FotButtonSize.SMALL, testTag = "mission_open_${m.id}")
             }
         }
     }
@@ -76,87 +72,23 @@ internal fun MissionPanel(controller: AutonomousController, onOpenChart: () -> U
 private const val MAX_LISTED = 8
 
 @Composable
-private fun NewMission(controller: AutonomousController, ask: MissionModel) {
-    val colors = FotTheme.tokens.colors
-    val context = LocalContext.current.applicationContext
-    var text by remember { mutableStateOf("") }
-    var rules by remember { mutableIntStateOf(6) }
-    var minutes by remember { mutableIntStateOf(60) }
-    var proposals by remember { mutableIntStateOf(0) }
-    var model by remember { mutableStateOf(controller.chat.settings.model) }
-    var usd by remember { mutableStateOf("") }
-    var consent by remember { mutableStateOf(false) }
-    var chosenData by remember { mutableStateOf(false) }
-    var problem by remember { mutableStateOf<String?>(null) }
-    val selected = controller.selectedDataset as? DatasetSource.Catalog
-    FotTextField(text, { text = it.take(ResearchGoal.MAX_TEXT); problem = null }, "What should FOT find out?", singleLine = false,
-        placeholder = "Research one year of Gold M5 data, discover why support levels break or reverse, and develop a robust strategy.", testTag = "mission_text")
-    Choice("Rules to test at most", listOf(1, 3, 6, 12), rules, "mission_rules") { rules = it }
-    Choice("Minutes at most", listOf(15, 60, 240), minutes, "mission_minutes") { minutes = it }
-    Choice("AI proposals", listOf(0, 1, 2, 3), proposals, "mission_ai") { proposals = it; consent = false }
-    if (selected != null) QuantActionRow {
-        FotFilterChip("Use the dataset that is selected for research", chosenData, { chosenData = !chosenData }, testTag = "mission_dataset")
-    }
-    if (proposals > 0) {
-        FotTextField(model, { model = it.take(200); consent = false }, "Exact OpenRouter model", testTag = "mission_model")
-        FotTextField(usd, { usd = it.take(12); consent = false }, "At most, in USD, for all proposals", testTag = "mission_usd")
-        FotNotice("FOT sends up to $proposals prompts to OpenRouter and the provider of the model, with the key from Settings. A prompt holds your instruction, results of the studies and matching knowledge. It holds no prices.", tone = colors.warning)
-        QuantActionRow { FotFilterChip("I agree to these requests and their cost", consent, { consent = !consent }, testTag = "mission_consent") }
-    }
-    FotButton("Start the mission", onClick = {
-        // The ledger counts every reservation of this phone, so the limit of a mission starts at the present total.
-        val spent = if (proposals > 0) qxBudgetLedger(context).total() else BigDecimal.ZERO
-        val limit = usd.trim().toBigDecimalOrNull()
-        problem = when {
-            proposals > 0 && !consent -> "Agree to the AI requests or set them to 0."
-            proposals > 0 && (limit == null || limit.signum() <= 0) -> "Enter the highest cost in USD, for example 0.50."
-            spent == null -> "The record of AI costs cannot be read, so no request can be sent. Set the AI proposals to 0."
-            else -> controller.createMission(text, MissionBudget(rules, minutes, proposals, if (proposals > 0) (spent + limit!!).toPlainString() else ""), model,
-                if (chosenData) selected?.datasetId.orEmpty() else "", ask)
-        }
-    }, enabled = text.isNotBlank() && !controller.missionRunning, size = FotButtonSize.SMALL, testTag = "mission_start")
-    problem?.let { FotNotice(it, tone = colors.warning, testTag = "mission_problem") }
-}
-
-@Composable
-private fun Choice(label: String, options: List<Int>, chosen: Int, tag: String, choose: (Int) -> Unit) {
-    Text(label, style = FotTheme.tokens.type.label, color = FotTheme.tokens.colors.textSecondary)
-    QuantActionRow { options.forEach { n -> FotFilterChip(n.toString(), n == chosen, { choose(n) }, testTag = "${tag}_$n") } }
-}
-
-@Composable
-private fun MissionView(controller: AutonomousController, m: ResearchMission, ask: MissionModel, onOpenChart: () -> Unit) {
+private fun MissionView(controller: AutonomousController, m: ResearchMission, ask: MissionModel, onOpenChart: () -> Unit, onOpenLab: () -> Unit) {
     val colors = FotTheme.tokens.colors
     val type = FotTheme.tokens.type
     val running = controller.missionRunning
-    // A mission that was running when the system stopped the app.
-    val interrupted = m.state == MissionState.RUNNING && !running
     Text(m.goal.text, style = type.body, color = colors.textPrimary)
-    val tone = when (m.state) { MissionState.COMPLETE -> FotTone.BULL; MissionState.FAILED -> FotTone.DANGER; MissionState.NEEDS_DATA, MissionState.NEEDS_ANSWER -> FotTone.WARNING; else -> FotTone.INFO }
-    FotBadge(if (interrupted) "Interrupted" else m.state.label, tone, Modifier.testTag("mission_state"))
-    if (m.message.isNotEmpty()) FotNotice(m.message, tone = if (m.state == MissionState.PAUSED || m.state == MissionState.WAITS) colors.info else colors.warning, testTag = "mission_message")
-    if (interrupted) FotNotice("The app was closed during this mission. Continue goes on where it was.", tone = colors.info)
+    val (label, tone) = m.badge(running)
+    FotBadge(label, tone, Modifier.testTag("mission_state"))
     FotMeter(m.log.size / MissionStep.entries.size.toFloat())
     if (!m.state.finished) m.nextStep?.let { step ->
         val tested = m.candidates.count { it.state == CandidateState.TESTED || it.state == CandidateState.NOT_VALID }
         FotKeyValueRow(if (running) "Now" else "Next", step.label + if (step == MissionStep.TEST || step == MissionStep.REFINE) " ($tested of at most ${m.budget.maxCandidates})" else "", mono = false)
     }
     QuantActionRow {
-        if (running) FotButton("Pause", onClick = controller::pauseMission, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "mission_pause")
-        else if (!m.state.finished) {
-            if (m.state == MissionState.WAITS) FotButton("Do not go on by itself", onClick = controller::pauseMission, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "mission_pause")
-            else FotButton("Continue", onClick = { controller.continueMission(m.id, ask) }, size = FotButtonSize.SMALL, testTag = "mission_continue")
-            if (m.state == MissionState.NEEDS_ANSWER || m.state == MissionState.NEEDS_DATA) {
-                if (m.message.contains(" of ${m.goal.days} days")) FotButton("Go on with the shorter history", onClick = { controller.continueMission(m.id, ask, acceptShorter = true) },
-                    variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "mission_shorter")
-                (controller.selectedDataset as? DatasetSource.Catalog)?.let { d ->
-                    FotButton("Use the selected dataset", onClick = { controller.continueMission(m.id, ask, datasetId = d.datasetId) }, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "mission_use_selected")
-                }
-            }
-            FotButton("Cancel for good", onClick = { controller.cancelMission(m.id) }, variant = FotButtonVariant.DESTRUCTIVE, size = FotButtonSize.SMALL, testTag = "mission_cancel")
-        }
+        FotButton("Open the Lab", onClick = onOpenLab, size = FotButtonSize.SMALL, testTag = "mission_lab")
         if (!running) FotButton("New mission", onClick = { controller.showMission(null) }, variant = FotButtonVariant.GHOST, size = FotButtonSize.SMALL, testTag = "mission_new")
     }
+    MissionActions(controller, m, ask, "mission")
     if (m.state == MissionState.COMPLETE) FotNotice(MissionReport.conclusion(m), tone = if (m.holdout?.outcome == HoldoutOutcome.CONFIRMED) FotTone.BULL.color() else colors.info, testTag = "mission_conclusion")
     m.data?.takeIf { it.developmentBars > 0 }?.let { d ->
         FotKeyValueRow("Data", "${d.instrument} ${d.timeframe.label}", mono = false)
@@ -174,6 +106,7 @@ private fun MissionView(controller: AutonomousController, m: ResearchMission, as
         FotFilterChip("Steps (${m.log.size})", steps, { steps = !steps }, testTag = "mission_steps")
         if (m.report.isNotEmpty()) FotFilterChip("Report", report, { report = !report }, testTag = "mission_report")
     }
+    if (m.log.isNotEmpty()) SaveMission(controller, m, "mission")
     if (steps) m.log.forEach { e ->
         Text(e.step.label, style = type.label, color = colors.textSecondary, modifier = Modifier.testTag("mission_step_${e.step.name.lowercase()}"))
         Text(e.summary, style = type.body, color = colors.textPrimary)
@@ -185,9 +118,33 @@ private fun MissionView(controller: AutonomousController, m: ResearchMission, as
     }
 }
 
+/** What a mission needs from the owner, and how to stop it and let it go on. Each saved step stays, so a stop loses no result. */
+@Composable
+internal fun MissionActions(controller: AutonomousController, m: ResearchMission, ask: MissionModel, tag: String) {
+    val colors = FotTheme.tokens.colors
+    val running = controller.missionRunning
+    var asked by remember(m.id) { mutableStateOf(false) }
+    if (m.message.isNotEmpty()) FotNotice(m.message, tone = if (m.state == MissionState.PAUSED || m.state == MissionState.WAITS) colors.info else colors.warning, testTag = "${tag}_message")
+    if (m.state == MissionState.RUNNING && !running) FotNotice("The app was closed during this mission. Continue goes on where it was.", tone = colors.info)
+    if (!running && m.state.finished) return
+    QuantActionRow {
+        if (running) FotButton("Pause", onClick = controller::pauseMission, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "${tag}_pause")
+        else {
+            if (m.state == MissionState.WAITS) FotButton("Do not go on by itself", onClick = controller::pauseMission, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "${tag}_pause")
+            else FotButton("Continue", onClick = { controller.continueMission(m.id, ask) }, size = FotButtonSize.SMALL, testTag = "${tag}_continue")
+            if (m.asksForShorter) FotButton("Go on with the shorter history", onClick = { controller.continueMission(m.id, ask, acceptShorter = true) }, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "${tag}_shorter")
+            if (m.state == MissionState.NEEDS_ANSWER || m.state == MissionState.NEEDS_DATA) (controller.selectedDataset as? DatasetSource.Catalog)?.let { d ->
+                FotButton("Use the selected dataset", onClick = { controller.continueMission(m.id, ask, datasetId = d.datasetId) }, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "${tag}_use_selected")
+            }
+            FotButton("Cancel for good", onClick = { asked = true }, variant = FotButtonVariant.DESTRUCTIVE, size = FotButtonSize.SMALL, testTag = "${tag}_cancel")
+        }
+    }
+    if (asked) FotConfirmDialog("Cancel this mission?", "It cannot go on afterwards. Its results, its rejected rules and what it learned stay.", "Cancel the mission", onConfirm = { asked = false; controller.cancelMission(m.id) }, onDismiss = { asked = false }, destructive = true, testTag = "${tag}_cancel_dialog")
+}
+
 /** What the studies found in the development data, and where on the chart it is. */
 @Composable
-private fun Findings(controller: AutonomousController, m: ResearchMission, onOpenChart: () -> Unit) {
+internal fun Findings(controller: AutonomousController, m: ResearchMission, onOpenChart: () -> Unit) {
     if (m.evidence.isEmpty()) return
     val colors = FotTheme.tokens.colors
     val type = FotTheme.tokens.type

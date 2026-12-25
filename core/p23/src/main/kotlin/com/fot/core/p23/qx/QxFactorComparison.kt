@@ -31,8 +31,12 @@ class QxFactorTest(val draft: QxAiDraft, val fromMs: Long, val toMs: Long, val r
 class QxFactorComparison(
     private val catalog: FileDatasetCatalog,
     private val trials: TrialRegistry?,
+    /** The first time that the study may read, or null for the oldest bar. */
+    private val fromMs: Long?,
     private val developmentLimit: (String) -> Long?,
 ) {
+    constructor(catalog: FileDatasetCatalog, trials: TrialRegistry?, developmentLimit: (String) -> Long?) : this(catalog, trials, null, developmentLimit)
+
     sealed interface Result {
         data class Unavailable(val reason: String) : Result
         /** [trials] is null when nothing is stored, as in a session without persistence. */
@@ -40,7 +44,7 @@ class QxFactorComparison(
     }
 
     fun run(datasetId: String, cancelled: () -> Boolean = { false }, progress: (Int, Int) -> Unit = { _, _ -> }): Result {
-        val market = when (val loaded = FactorMarket.load(catalog, datasetId, developmentLimit = developmentLimit)) {
+        val market = when (val loaded = FactorMarket.load(catalog, datasetId, fromMs = fromMs, developmentLimit = developmentLimit)) {
             is FactorMarket.Unavailable -> return Result.Unavailable(loaded.reason)
             is FactorMarket.Ready -> loaded
         }

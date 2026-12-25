@@ -40,6 +40,8 @@ enum class GeneKind(val role: GeneRole, val label: String, val family: String, v
     AVERAGE_CROSS(GeneRole.TRIGGER, "Two averages cross", "trend", GeneRange("fast", 5.0, 40.0, 1.0, 20.0), GeneRange("slow", 20.0, 200.0, 5.0, 50.0)),
     CHANNEL_BREAK(GeneRole.TRIGGER, "Close beyond the range of earlier bars", "breakout", GeneRange("bars", 10.0, 120.0, 5.0, 20.0)),
     STRUCTURE_BREAK(GeneRole.TRIGGER, "Close beyond a confirmed swing", "structure", GeneRange("side", 3.0, 10.0, 1.0, 5.0)),
+    STRUCTURE_TURN(GeneRole.TRIGGER, "Close beyond a swing against the last break", "structure", GeneRange("side", 3.0, 10.0, 1.0, 5.0)),
+    ORDER_BLOCK(GeneRole.TRIGGER, "First return to the last candle against a break", "structure", GeneRange("side", 3.0, 10.0, 1.0, 5.0)),
     LEVEL_TOUCH(GeneRole.TRIGGER, "Visit to a level that holds", "levels", GeneRange("side", 3.0, 10.0, 1.0, 5.0)),
     SWEEP(GeneRole.TRIGGER, "Bar beyond an earlier extreme that closes back inside", "liquidity", GeneRange("bars", 10.0, 120.0, 5.0, 20.0)),
     PRICE_GAP(GeneRole.TRIGGER, "Gap between the bars around a strong one", "imbalance", GeneRange("size", 0.0, 1.0, 0.1, 0.2)),
@@ -56,6 +58,8 @@ enum class GeneKind(val role: GeneRole, val label: String, val family: String, v
     VOLATILITY_LOW(GeneRole.STATE, "Volatility in the lower part of its range", "regime", GeneRange("percent", 10.0, 60.0, 5.0, 40.0)),
     VOLUME_HIGH(GeneRole.STATE, "Volume above its mean", "volume", GeneRange("times", 1.0, 3.0, 0.1, 1.3), GeneRange("bars", 10.0, 60.0, 5.0, 20.0), reads = setOf(FactorField.VOLUME)),
     DELTA_SIDE(GeneRole.STATE, "Buyers or sellers took more", "order flow", GeneRange("bars", 1.0, 20.0, 1.0, 3.0), reads = setOf(FactorField.VOLUME, FactorField.BOUGHT)),
+    /** Accounts of small traders, as the exchange states them. A long trade needs an unusual number of them on the short side. */
+    CROWD_AGAINST(GeneRole.STATE, "More accounts than usual hold the other side", "positions", GeneRange("score", 0.5, 2.5, 0.1, 1.0), GeneRange("bars", 20.0, 120.0, 5.0, 60.0), reads = setOf(FactorField.LONG_SHORT)),
     HOURS(GeneRole.STATE, "Hours of the day, UTC", "session", GeneRange("from", 0.0, 23.0, 1.0, 7.0), GeneRange("hours", 2.0, 16.0, 1.0, 9.0)),
 
     AVERAGE_LOST(GeneRole.EXIT, "Close on the other side of an average", "trend", GeneRange("period", 10.0, 100.0, 5.0, 50.0)),
@@ -105,6 +109,8 @@ data class Gene(val kind: GeneKind, val values: List<Double> = kind.start, @Enco
             GeneKind.AVERAGE_CROSS -> cond(ind("ema", "ema", "period" to v[0]), RuleOperator.CROSSES_ABOVE, RuleOperator.CROSSES_BELOW, ind("ema", "ema", "period" to v[1]))
             GeneKind.CHANNEL_BREAK -> cond(close, RuleOperator.GT, RuleOperator.LT, ind("donchian", "upper", "period" to v[0], offset = 1), ind("donchian", "lower", "period" to v[0], offset = 1))
             GeneKind.STRUCTURE_BREAK -> cond(close, RuleOperator.GT, RuleOperator.LT, ind("swing_levels", "resistance", "side" to v[0], offset = 1), ind("swing_levels", "support", "side" to v[0], offset = 1))
+            GeneKind.STRUCTURE_TURN -> RuleExpr.Condition(ind("structure_shift", if (long) "turned_up" else "turned_down", "side" to v[0]), RuleOperator.GT, num(0.5))
+            GeneKind.ORDER_BLOCK -> RuleExpr.Condition(ind("order_block", if (long) "rising" else "falling", "side" to v[0]), RuleOperator.GT, num(0.5))
             GeneKind.LEVEL_TOUCH -> RuleExpr.Condition(ind("level_visit", if (long) "support" else "resistance", "side" to v[0]), RuleOperator.GT, num(0.5))
             GeneKind.SWEEP -> {
                 val edge = ind("donchian", if (long) "lower" else "upper", "period" to v[0], offset = 1)
@@ -123,6 +129,7 @@ data class Gene(val kind: GeneKind, val values: List<Double> = kind.start, @Enco
             GeneKind.VOLATILITY_LOW -> RuleExpr.Condition(ind("volatility_percentile", "percentile"), RuleOperator.LT, num(v[0]))
             GeneKind.VOLUME_HIGH -> RuleExpr.Condition(Operand.Formula("volume / mean(volume, ${v[1].toInt()})"), RuleOperator.GT, num(v[0]))
             GeneKind.DELTA_SIDE -> cond(Operand.Formula("mean(2 * bought - volume, ${v[0].toInt()})"), RuleOperator.GT, RuleOperator.LT, num(0.0))
+            GeneKind.CROWD_AGAINST -> cond(Operand.Formula(FormulaIndicator.scoreText("log(long_short)", v[1].toInt())), RuleOperator.LT, RuleOperator.GT, num(-v[0]), num(v[0]))
             GeneKind.HOURS -> {
                 val hour = ind("session_clock", "hour")
                 val end = v[0] + v[1]

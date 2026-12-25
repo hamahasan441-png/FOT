@@ -56,3 +56,31 @@ Not run on the changed code yet: lint, the APK builds, the scans of `tools/`, th
 ### Next step
 
 Phase G: put the search, the frozen baseline, the critique and the exact dates into `MissionRunner`, then the form and the Lab.
+
+### Slice: missions with exact dates, search, baseline, form, Lab and export
+
+What a person sees: Research has a form with market, first and last day, an optional idea and limits for time, tries, storage and AI
+cost. "Start Backtest" opens the OMEGA Lab on the whole screen. It shows the chart, the queue, the claims with their false-when rule, the
+strategies and their line of descent, the windows, the comparison with the frozen baseline, the rejected rules, the evidence and the use
+of resources. A mission can be paused, continued, cancelled after a question, and saved as a ZIP that says whether a rerun gave the same.
+
+| Command | Exit code | Result |
+|---|---|---|
+| `:core:model:test`, `LiveResearchTest`, `MissionExportTest`, `MissionRunnerTest`, `OmegaMissionTest`, `QxResearchBridgeTest`, `:feature:autonomous:testDebugUnitTest`, 62 tests of `:app` | 1 | 226 tests, 3 failed. Two did not know that the Lab has no bars, one clicked before the data was imported |
+| The three repaired tests with the rest of their suites, and lint of the two feature modules | 1 | 1 failed: the Lab showed the demo market until the first event of the mission. That was a fault of the app and is repaired |
+| `OmegaLabUiTest`, `MissionUiTest`, `LiveResearchUiTest`, `:feature:autonomous:lintDebug` | 0 | 0 failed, lint 0 errors |
+| All scans in `tools/` and their 26 tests | 0 | |
+
+CI on `50a065e4`: tests, scans and APK builds passed, lint failed with 4 `NewApi` errors in `:feature:autonomous`. `java.time` needs
+library desugaring below Android 8, which only `:app` had. The module has it now.
+
+DEF-049: a rule whose target was 1.5 to 1.87 times its risk could never be tested. Fixed.
+
+Search on made prices: a weak effect that was built in is found. On pure chance 42 finalists earned +0.194 R on the searched part and
+-0.044 R on the later part, so the later part is the one that counts.
+
+Not run for this slice: the whole regression, the release build and the benchmarks. CI runs the first two after the push.
+
+### Next step
+
+Phase D: Smart, Pro and X as modes of the one chart, with the saved signals. Then the speed of the chart.

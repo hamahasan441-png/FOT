@@ -13,6 +13,7 @@ import com.fot.core.p23.agent.loop.AgentTask
 import com.fot.core.p23.agent.loop.AgentTaskState
 import com.fot.core.p23.agent.loop.EvidenceState
 import com.fot.core.p23.agent.loop.RequestState
+import com.fot.core.p23.qx.mission.MissionEnding
 import com.fot.core.p23.qx.mission.MissionState
 import com.fot.core.p23.qx.mission.MissionStep
 import com.fot.core.p23.qx.mission.ResearchMission
@@ -132,7 +133,7 @@ internal object AiSteps {
         val next = mission.nextStep?.takeIf { running }?.let { ActivityStep("M${done.size + 1}", kind(it), it.label, StepState.RUNS) }
         val (end, words) = when {
             running -> null to ""
-            mission.state == MissionState.COMPLETE -> ActivityEnd.DONE to "The research is complete"
+            mission.state == MissionState.COMPLETE -> ActivityEnd.DONE to if (mission.ending == MissionEnding.INCONCLUSIVE) "The research is done and leaves the question open" else "The research is complete"
             mission.state == MissionState.NEEDS_ANSWER || mission.state == MissionState.NEEDS_DATA -> ActivityEnd.ASKS to "The research needs you"
             else -> ActivityEnd.STOPPED to "The research waits"
         }
@@ -141,11 +142,11 @@ internal object AiSteps {
     }
 
     private fun kind(step: MissionStep): ActivityKind = when (step) {
-        MissionStep.GOAL, MissionStep.CANDIDATES, MissionStep.REPORT -> ActivityKind.THINK
+        MissionStep.GOAL, MissionStep.CANDIDATES, MissionStep.CRITIQUE, MissionStep.REPORT -> ActivityKind.THINK
         MissionStep.DATA, MissionStep.QUALITY, MissionStep.BEHAVIOUR -> ActivityKind.READ
         MissionStep.KNOWLEDGE -> ActivityKind.KNOWLEDGE
-        MissionStep.STUDY, MissionStep.TEST, MissionStep.REFINE, MissionStep.HOLDOUT -> ActivityKind.RESEARCH
-        MissionStep.RESERVE, MissionStep.LEARN -> ActivityKind.SAVE
+        MissionStep.STUDY, MissionStep.SEARCH, MissionStep.TEST, MissionStep.REFINE, MissionStep.HOLDOUT -> ActivityKind.RESEARCH
+        MissionStep.RESERVE, MissionStep.BASELINE, MissionStep.LEARN -> ActivityKind.SAVE
     }
 
     /** A feed can have another name after a restart, and the time of a replay moves. The bars stay the same ones. */

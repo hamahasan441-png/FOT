@@ -55,6 +55,15 @@ internal object ShellTestSupport {
     }
 
     /** Every route the catalog knows, with sample values for parameterised ones. */
+    /**
+     * The Lab takes the whole screen. It has no bar of the shell, and without a mission no chart either, so there are no prices
+     * without a source. With a mission the line above its chart names the source ([OmegaLabUiTest]).
+     */
+    fun assertLabHasNoBars(rule: androidx.compose.ui.test.junit4.ComposeTestRule) {
+        rule.onNodeWithTag("lab_empty").assertExists()
+        listOf("fot_shell_provenance", "fot_global_status", "fot_bottom_bar", "lab_chart").forEach { assertEquals(it, 0, rule.onAllNodesWithTag(it, useUnmergedTree = true).fetchSemanticsNodes().size) }
+    }
+
     fun concreteRoutes(): List<String> = FotDestinations.knownRoutes.map { r ->
         when (r) {
             "signals/{signalId}" -> "signals/SIG-DEMO-001"
@@ -120,6 +129,10 @@ class N02AppShellPhoneTest {
             } else {
                 val expected = if (now!!.startsWith(FotDestinations.TERMINAL_WORKSPACE_PREFIX)) "terminal" else now
                 assertEquals("$route opens $now", expected, rule.runOnIdle { ShellTestSupport.shown(nav) })
+            }
+            if (now == FotDestinations.LAB_ROUTE) {
+                ShellTestSupport.assertLabHasNoBars(rule)
+                continue
             }
             assertEquals("$route: provenance badges in the shell", 1, count("fot_shell_provenance"))
             assertEquals("$route: global status bars", 1, count("fot_global_status"))
@@ -350,6 +363,10 @@ class N02AppShellExpandedTest {
         for (route in ShellTestSupport.concreteRoutes()) {
             rule.runOnIdle { nav.navigate(route) { launchSingleTop = true } }
             rule.waitForIdle()
+            if (route == FotDestinations.LAB_ROUTE) {
+                ShellTestSupport.assertLabHasNoBars(rule)
+                continue
+            }
             assertEquals("$route: badges", 1, rule.onAllNodesWithTag("fot_shell_provenance", useUnmergedTree = true).fetchSemanticsNodes().size)
             assertEquals("$route: status bars", 1, rule.onAllNodesWithTag("fot_global_status", useUnmergedTree = true).fetchSemanticsNodes().size)
         }

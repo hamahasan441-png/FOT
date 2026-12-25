@@ -78,9 +78,12 @@ class QxResearchBridge(private val resolver: DatasetSourceResolver) {
                 is StopRule.Structure -> s.copy(scale = s.scale * by) to s.scale * by
                 is StopRule.Percent -> null
             }
+            // A neighbour is measured and never traded, so its target may lie below the smallest one that a strategy may have.
+            fun limits(multiple: Double) = strategy.riskRequirements.let { if (multiple < it.minRiskReward) it.copy(minRiskReward = multiple) else it }
             return GRID.flatMap { s -> GRID.mapNotNull { t -> stop(s)?.let { (rule, size) ->
-                WalkForwardVariant("stop x$s target x$t", strategy.copy(stopRule = rule, targetRule = target.copy(multiple = target.multiple * t)),
-                    mapOf("stop" to size, "target" to target.multiple * t))
+                val multiple = target.multiple * t
+                WalkForwardVariant("stop x$s target x$t", strategy.copy(stopRule = rule, targetRule = target.copy(multiple = multiple), riskRequirements = limits(multiple)),
+                    mapOf("stop" to size, "target" to multiple))
             } } }
         }
 
@@ -215,9 +218,12 @@ class QxResearchBridge(private val resolver: DatasetSourceResolver) {
             maxRuntimeMs = if (prepared.spec.design == 1) 120_000L else MAX_RUNTIME_MS), options)
 
     /** Tests the plan again to show its trades. It writes nothing, and it reads no reserved bar. */
-    fun replay(prepared: QxResearchPreparation.Ready, stored: com.fot.core.autonomous.research.ExperimentRecord?, interrupted: () -> Boolean = { false }): QxReplayResult =
+    fun replay(prepared: QxResearchPreparation.Ready, stored: com.fot.core.autonomous.research.ExperimentRecord?, interrupted: () -> Boolean = { false }): QxReplayResult = replay(prepared, stored, false, interrupted)
+
+    /** [forFile] also gives the capital of every bar, and leaves out the slow comparison of the parts of the rule. */
+    fun replay(prepared: QxResearchPreparation.Ready, stored: com.fot.core.autonomous.research.ExperimentRecord?, forFile: Boolean, interrupted: () -> Boolean): QxReplayResult =
         when (val found = resolver.resolve(prepared.spec.dataset)) {
             is DatasetResolveResult.Unavailable -> QxReplayResult.Unavailable(found.message)
-            is DatasetResolveResult.Resolved -> QxRunReplay.of(prepared, found.dataset, stored, interrupted)
+            is DatasetResolveResult.Resolved -> QxRunReplay.of(prepared, found.dataset, stored, forFile, interrupted)
         }
 }

@@ -165,7 +165,7 @@ private fun MissionProgress(controller: AutonomousController, id: String, onOpen
     Column(Modifier.fillMaxWidth().testTag("chat_mission_$id"), verticalArrangement = Arrangement.spacedBy(FotTheme.tokens.space.space1)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(FotTheme.tokens.space.space3)) {
             FotAiMark(if (running) AiMood.WORKS else if (m.state == MissionState.COMPLETE) AiMood.DONE else AiMood.REST)
-            FotBadge(if (m.state == MissionState.RUNNING && !running) "Interrupted" else m.state.label, if (m.state == MissionState.COMPLETE) FotTone.BULL else FotTone.INFO)
+            m.badge(running).let { (text, tone) -> FotBadge(text, tone) }
         }
         FotMeter(m.log.size / MissionStep.entries.size.toFloat())
         if (!m.state.finished) m.nextStep?.let { FotKeyValueRow(if (running) "Now" else "Next", it.label, mono = false) }

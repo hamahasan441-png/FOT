@@ -97,18 +97,23 @@ class AppBackupTest {
 
     @Test
     fun `without price history the prices and the downloaded SDK of the phone stay`() {
-        val file = backup(filled("old", "A")).bytes(prices = false)
-        assertFalse(names(file).any { "datasets" in it })
-        val next = filled("next", "B").apply { put("fot/p2.2/jforex/sdk/x.jar", "sdk") }
+        fun withQuotes(name: String, mark: String) = filled(name, mark).apply { put("fot/quotes/XAUUSD/day.bin", "quotes $mark") }
+        val old = backup(withQuotes("old", "A"))
+        assertTrue("with price history the quotes are in the file", "fot/quotes/XAUUSD/day.bin" in names(old.bytes()))
+        val file = old.bytes(prices = false)
+        assertFalse(names(file).any { "datasets" in it || "quotes" in it })
+        val next = withQuotes("next", "B").apply { put("fot/p2.2/jforex/sdk/x.jar", "sdk") }
         backup(next).run { prepare(ByteArrayInputStream(file)); agree() }
         assertEquals(RestoreOutcome.RESTORED, backup(next).finish())
         assertEquals("drawings A", next.text("fot/drawings.json"))
         assertEquals("prices B", next.text("fot/datasets/v1/btc/records.csv"))
+        assertEquals("quotes B", next.text("fot/quotes/XAUUSD/day.bin"))
         assertEquals("sdk", next.text("fot/p2.2/jforex/sdk/x.jar"))
         backup(next).goBack()
         backup(next).finish()
         assertEquals("drawings B", next.text("fot/drawings.json"))
         assertEquals("prices B", next.text("fot/datasets/v1/btc/records.csv"))
+        assertEquals("quotes B", next.text("fot/quotes/XAUUSD/day.bin"))
         assertEquals("sdk", next.text("fot/p2.2/jforex/sdk/x.jar"))
     }
 

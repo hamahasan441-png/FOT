@@ -29,10 +29,10 @@ import com.fot.core.p23.qx.QxFactorTest
 
 /** Research › Discovery: missions, studies of the data, frozen plans and the questions that wait. */
 @Composable
-internal fun DiscoveryDestination(controller: AutonomousController, runAction: (() -> Unit) -> Unit, onOpenChart: () -> Unit) {
+internal fun DiscoveryDestination(controller: AutonomousController, runAction: (() -> Unit) -> Unit, onOpenChart: () -> Unit, onOpenLab: () -> Unit) {
     var factorTest by remember { mutableStateOf<QxFactorTest?>(null) }
+    MissionPanel(controller, onOpenChart, onOpenLab)
     ResearcherSection(controller)
-    MissionPanel(controller, onOpenChart)
     ScanPanel(controller, onOpenChart)
     ScenarioPanel(controller, onOpenChart)
     QxAnalysisPreviewPanel(controller, { factorTest = it }, onOpenChart)

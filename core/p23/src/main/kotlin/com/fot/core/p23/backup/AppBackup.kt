@@ -70,13 +70,13 @@ class AppBackup(
 
     /** Bytes of the stored data, and of the price history apart from it. */
     fun sizes(): Pair<Long, Long> {
-        val (prices, data) = list(true).partition { it.startsWith(PRICES) }
+        val (prices, data) = list(true).partition { isPrice(it) }
         fun bytes(paths: List<String>) = paths.sumOf { File(root, it).length() }
         return bytes(data) to bytes(prices)
     }
 
     private fun list(priceHistory: Boolean): List<String> = ROOTS.flatMap { top ->
-        File(root, top).walkTopDown().filter { it.isFile }.map { it.relativeTo(root).invariantSeparatorsPath }.filter { belongs(it) && (priceHistory || !it.startsWith(PRICES)) }
+        File(root, top).walkTopDown().filter { it.isFile }.map { it.relativeTo(root).invariantSeparatorsPath }.filter { belongs(it) && (priceHistory || !isPrice(it)) }
     }.sorted()
 
     /** Writes the backup to [out] and closes it. */
@@ -273,12 +273,14 @@ class AppBackup(
         const val MANIFEST = "fot-backup.json"
         private const val DATA = "fot"
         private const val PREFERENCES = "datastore"
-        private const val PRICES = "fot/datasets/"
+        /** Bars of the datasets, and bid and ask of imported ticks. */
+        private val PRICES = listOf("fot/datasets/", "fot/quotes/")
+        private fun isPrice(path: String) = PRICES.any { path.startsWith(it) }
         private const val WORK = "fot-restore"
         private const val TAKE = "take"
         private const val BACK = "back"
         private val ROOTS = listOf(DATA, PREFERENCES)
-        private val KEPT = listOf("fot/datasets", "fot/p2.2/jforex")
+        private val KEPT = listOf("fot/datasets", "fot/quotes", "fot/p2.2/jforex")
         /** Downloads that can be made again, and folders that are in use only while something runs. */
         private val NOT_SAVED = listOf("fot/p2.2/jforex/", "fot/archive-download/", "fot/researcher-download/", "fot/dataset-import/")
         /** The usual form of a key of an AI provider. */

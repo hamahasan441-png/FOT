@@ -23,7 +23,7 @@ object IndicatorRegistry {
         ZScoreIndicator, RollingStdDevIndicator, RollingCorrelationIndicator,
         RollingBetaIndicator, RegressionChannelIndicator, LinRegSlopeIndicator, PercentileRankIndicator,
         AtrNormalizedMovementIndicator, VolatilityAdjustedMomentumIndicator, ReturnDistributionIndicator,
-        DrawdownIndicator, RegimeStatisticsIndicator, SessionClockIndicator,
+        DrawdownIndicator, RegimeStatisticsIndicator, SessionClockIndicator, StructureShiftIndicator, OrderBlockIndicator,
     )
 
     /** Names of earlier versions for a calculation that has another one. Saved charts and rules go on using them, but no list shows them. */

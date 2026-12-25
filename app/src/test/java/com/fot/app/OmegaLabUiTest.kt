@@ -1,0 +1,152 @@
+package com.fot.app
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTextReplacement
+import com.fot.core.p23.marketdata.catalog.ChartDatasets
+import com.fot.core.p23.qx.mission.MissionEnding
+import com.fot.core.p23.qx.mission.MissionState
+import com.fot.feature.autonomous.AutonomousController
+import com.fot.feature.autonomous.OmegaLabScreen
+import com.fot.feature.autonomous.QuantDestination
+import com.fot.feature.autonomous.QuantOsScreen
+import com.fot.feature.workspace.terminal.TerminalController
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowLooper
+import java.io.File
+import java.time.LocalDate
+import java.time.ZoneOffset
+
+/** The exact form of a mission and the Lab that Start Backtest opens. The prices are made for the test. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [36], qualifiers = "w411dp-h914dp-xhdpi")
+class OmegaLabUiTest {
+    @get:Rule val rule = createComposeRule()
+    @get:Rule val temp = TemporaryFolder()
+    private var lab by mutableStateOf(false)
+
+    private fun controller(dir: File) = AutonomousController(filesDir = dir, terminal = TerminalController(filesDir = dir, persist = false), persist = true)
+    private fun click(tag: String) { rule.onNodeWithTag(tag).performSemanticsAction(SemanticsActions.OnClick); rule.waitForIdle() }
+    private fun waitUntil(condition: () -> Boolean) = rule.waitUntil(timeoutMillis = 90_000) { ShadowLooper.idleMainLooper(); condition() }
+    private fun show(c: AutonomousController) {
+        c.selectDestination(QuantDestination.DISCOVERY)
+        rule.setContent { if (lab) OmegaLabScreen(c, onClose = { lab = false }) else QuantOsScreen(controller = c, onOpenLab = { lab = true }) }
+        rule.waitForIdle()
+    }
+
+    private fun utc(day: String) = LocalDate.parse(day).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+
+    @Test
+    fun startBacktestResearchesExactlyTheChosenDaysInTheLab() {
+        val c = controller(temp.newFolder())
+        val dataset = c.importTestGold(9_000, seed = 4)
+        show(c)
+        rule.onNodeWithTag("mission_start").assertIsNotEnabled()
+        click("mission_market_XAUUSD")
+        rule.onNodeWithTag("mission_start").assertIsEnabled()
+        rule.onNodeWithTag("mission_first_day").performTextReplacement("2020-09-31")
+        rule.waitForIdle()
+        rule.onNodeWithTag("mission_start").assertIsNotEnabled()
+        rule.onNodeWithTag("mission_first_day").performTextReplacement("2020-09-15")
+        rule.onNodeWithTag("mission_last_day").performTextReplacement("2020-10-12")
+        click("mission_trials_80")
+        click("mission_rules_1")
+        click("mission_start")
+        assertTrue("Start Backtest opens the Lab", lab)
+        rule.onNodeWithTag("omega_lab").assertExists()
+        rule.onNodeWithTag("lab_chart").assertExists()
+        waitUntil { c.terminal.datasetFor()?.datasetId == dataset }
+        rule.waitForIdle()
+        rule.onNodeWithTag("price_source").assert(hasText("XAUUSD", substring = true) and !hasText("SYNTHETIC", substring = true))
+        waitUntil { !c.missionRunning && c.mission?.state?.finished == true }
+        rule.waitForIdle()
+
+        val m = c.mission!!
+        assertEquals("${m.state} ${m.message}", MissionState.COMPLETE, m.state)
+        assertEquals(dataset, m.data!!.datasetId)
+        assertEquals("the first bar of the chosen day", utc("2020-09-15"), m.data!!.fromMs)
+        assertTrue("no bar after the last day", m.data!!.lastMs < utc("2020-10-13"))
+        assertTrue("random prices have no confirmed rule", m.ending == MissionEnding.COMPLETE || m.ending == MissionEnding.INCONCLUSIVE)
+
+        // Every section shows what the mission stored.
+        assertTrue("the search ran", m.searches.isNotEmpty() && m.searches.sumOf { it.trials } in 1..200)
+        click("lab_tab_1"); rule.onNodeWithTag("lab_section_queue").assertExists()
+        click("lab_tab_2"); waitUntil { rule.onAllNodes(hasText("claims. Each one names", substring = true)).fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithTag("lab_claim_goal").assertExists()
+        click("lab_claim_goal")
+        rule.onNode(hasText("False when:", substring = true)).assertExists()
+        click("lab_tab_3"); waitUntil { rule.onAllNodes(hasText("Best of each kind")).fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithTag("lab_trial").assertExists()
+        click("lab_tab_5"); rule.onNode(hasText("Frozen before the first study", substring = true)).assertExists()
+        click("lab_tab_6"); rule.onNodeWithTag("lab_section_rejected").assertExists()
+        m.candidates.filter { it.verdict == "REJECTED" }.forEach { rule.onNodeWithTag("lab_rejected_rule-${it.number}").assertExists() }
+        click("lab_tab_8"); waitUntil { rule.onAllNodes(hasText("Last checkpoint")).fetchSemanticsNodes().isNotEmpty() }
+        rule.onNode(hasText("Strategies tried")).assertExists()
+
+        // The panel can leave the whole height to the chart, and leaving the Lab keeps the mission.
+        click("lab_fold")
+        rule.onNodeWithTag("lab_section_resources").assertDoesNotExist()
+        click("lab_close")
+        assertTrue(!lab)
+        rule.onNodeWithTag("mission_conclusion").assertExists()
+        click("mission_lab")
+        assertTrue(lab)
+        assertEquals("the chart of the owner is not one of the mission", null, ChartDatasets.datasetId(c.terminal.state.activePane().instrumentId).takeIf { m.viewBefore.isNotEmpty() })
+    }
+
+    @Test
+    fun theLabPausesAndContinuesAndCancelsOnlyAfterAQuestion() {
+        val c = controller(temp.newFolder())
+        c.importTestGold(9_000, seed = 4)
+        show(c)
+        lab = true
+        rule.waitForIdle()
+        rule.onNodeWithTag("lab_empty").assertExists()
+        click("lab_new")
+        assertTrue("without a mission the Lab leads back to the form", !lab)
+
+        click("mission_market_XAUUSD")
+        click("mission_rules_1")
+        click("mission_start")
+        waitUntil { c.missionRunning }
+        rule.waitForIdle()
+        click("lab_pause")
+        waitUntil { !c.missionRunning }
+        rule.waitForIdle()
+        assertEquals(MissionState.PAUSED, c.mission!!.state)
+        val done = c.mission!!.log
+        click("lab_continue")
+        waitUntil { c.missionRunning }
+        rule.waitForIdle()
+        click("lab_pause")
+        waitUntil { !c.missionRunning }
+        rule.waitForIdle()
+        assertEquals("what was saved stays as it was", done, c.mission!!.log.take(done.size))
+        click("lab_cancel")
+        assertEquals("a question comes first", MissionState.PAUSED, c.mission!!.state)
+        rule.onNodeWithTag("lab_cancel_dialog").assertExists()
+        rule.onNodeWithTag("lab_cancel_dialog_confirm").performSemanticsAction(SemanticsActions.OnClick)
+        waitUntil { c.mission?.state == MissionState.CANCELLED }
+        rule.waitForIdle()
+        rule.onNodeWithTag("lab_continue").assertDoesNotExist()
+        rule.onNodeWithTag("lab_state").assertExists()
+    }
+}

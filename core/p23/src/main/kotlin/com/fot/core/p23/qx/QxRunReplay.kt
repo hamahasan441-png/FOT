@@ -27,6 +27,9 @@ data class QxReplayWindow(
     val returnPct: Double,
     val baselinePct: Double,
     val holdPct: Double,
+    /** Capital at the close of each bar of the window, from its first bar on. */
+    val equity: List<Double> = emptyList(),
+    val barTimesMs: LongArray = LongArray(0),
 )
 
 sealed interface QxReplayResult {
@@ -52,7 +55,8 @@ class QxRunReplay internal constructor(
     val trades: Int get() = windows.sumOf { it.trades.size }
 
     companion object {
-        internal fun of(prepared: QxResearchPreparation.Ready, dataset: ResolvedDataset, stored: ExperimentRecord?, interrupted: () -> Boolean): QxReplayResult {
+        /** [forFile] keeps the capital of every bar and leaves out the slow comparison of the parts of the rule. */
+        internal fun of(prepared: QxResearchPreparation.Ready, dataset: ResolvedDataset, stored: ExperimentRecord?, forFile: Boolean, interrupted: () -> Boolean): QxReplayResult {
             fun no(reason: String) = QxReplayResult.Unavailable(reason)
             val spec = prepared.spec
             val bars = dataset.series.candles
@@ -74,9 +78,9 @@ class QxRunReplay internal constructor(
                 val other = BacktestLabEngine.run(request.copy(strategy = baseline, startIndex = from, endIndex = to))
                 QxReplayWindow(fold.plan.index + 1, bars[fold.plan.trainStart].openTimeEpochMs, bars[from].openTimeEpochMs, bars[to].openTimeEpochMs, fold.validationPassed, fold.validationReason,
                     own.trades, net(own) ?: return no("Test window ${fold.plan.index + 1} has no result."), net(other) ?: return no("Test window ${fold.plan.index + 1} has no result."),
-                    (bars[to].close / bars[from].open - 1) * 100)
+                    (bars[to].close / bars[from].open - 1) * 100, if (forFile) own.equityCurve else emptyList(), if (forFile) LongArray(to - from + 1) { bars[from + it].openTimeEpochMs } else LongArray(0))
             }
-            val parts = RuleParts.measure(request, folds.plans.first().testStart, folds.plans.last().testEnd, windows.size, spec.seed, spec.statPolicy, interrupted)
+            val parts = if (forFile) null else RuleParts.measure(request, folds.plans.first().testStart, folds.plans.last().testEnd, windows.size, spec.seed, spec.statPolicy, interrupted)
             if (interrupted()) return no("Stopped.")
             val series = dataset.series
             return QxReplayResult.Ready(QxRunReplay(spec.hash(), dataset.provenance.datasetId, series.symbol, series.timeframe, spec.strategy.name,

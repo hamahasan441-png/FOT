@@ -31,10 +31,11 @@ sealed interface FactorMarket {
         /**
          * The dataset [primaryId] and one dataset for every other instrument of the same kind and
          * timeframe. [developmentLimit] gives the first time that research on a dataset must not
-         * read, or null when that cannot be checked. The panel ends before all of these times.
+         * read, or null when that cannot be checked. The panel ends before all of these times and
+         * begins at [fromMs] at the earliest.
          * A bar that a source does not have stays missing; no price is carried forward.
          */
-        fun load(catalog: FileDatasetCatalog, primaryId: String, maxBars: Int = MAX_BARS, developmentLimit: (String) -> Long?): FactorMarket {
+        fun load(catalog: FileDatasetCatalog, primaryId: String, maxBars: Int = MAX_BARS, fromMs: Long? = null, developmentLimit: (String) -> Long?): FactorMarket {
             val primary = catalog.get(primaryId) ?: return Unavailable("The selected dataset is not in the catalog.")
             val timeframe = primary.resolution.timeframe ?: return Unavailable("The selected dataset has no bars.")
             blocked(primary)?.let { return Unavailable(it) }
@@ -45,7 +46,7 @@ sealed interface FactorMarket {
             var end = primary.timeRangeUtc.lastEventMs + barMs
             for (m in chosen) end = minOf(end, developmentLimit(m.datasetId) ?: return Unavailable("Cannot verify frozen research history."))
             val lastOpen = end - barMs
-            val firstOpen = lastOpen - (maxBars - 1) * barMs
+            val firstOpen = maxOf(lastOpen - (maxBars - 1) * barMs, fromMs ?: Long.MIN_VALUE)
             val tables = chosen.map { m ->
                 val table = catalog.records(m.datasetId, firstOpen, lastOpen) ?: return Unavailable("The records of ${m.instrument} cannot be read.")
                 for (i in 1 until table.size) if (table.timestamp(i) <= table.timestamp(i - 1)) return Unavailable("The bars of ${m.instrument} are not in time order.")

@@ -3,6 +3,9 @@ package com.fot.core.p23.qx.mission
 import com.fot.core.autonomous.execution.ExecutionCosts
 import com.fot.core.model.AssetClass
 import com.fot.core.model.Timeframe
+import com.fot.core.p23.omega.dna.DnaSearch
+import com.fot.core.p23.omega.dna.MethodRecord
+import com.fot.core.p23.omega.dna.SearchEnd
 import com.fot.core.p23.qx.QxAiDraft
 import com.fot.core.p23.storage.P23JsonStore
 import com.fot.core.p23.storage.StoreLoadResult
@@ -11,20 +14,41 @@ import java.io.File
 
 /** The order of the work. A mission that stops goes on with the first step that is not in its log. */
 @Serializable
-enum class MissionStep(val label: String) {
-    GOAL("Understand the instruction"),
-    DATA("Find the data"),
-    QUALITY("Check the data"),
-    RESERVE("Keep the last part for the end"),
-    BEHAVIOUR("Measure how the market behaves"),
-    KNOWLEDGE("Read what is already known"),
-    STUDY("Study the topics"),
-    CANDIDATES("Write rules to test"),
-    TEST("Test the rules"),
-    REFINE("Find why rules failed and try again"),
-    HOLDOUT("Use the untouched data once"),
-    LEARN("Save what was learned"),
-    REPORT("Write the report"),
+enum class MissionStep(val label: String, val phase: MissionPhase) {
+    GOAL("Understand the instruction", MissionPhase.CREATED),
+    DATA("Find the data", MissionPhase.DATA_VALIDATION),
+    QUALITY("Check the data", MissionPhase.DATA_VALIDATION),
+    RESERVE("Keep the last part for the end", MissionPhase.DATA_VALIDATION),
+    BASELINE("Freeze what every rule is compared with", MissionPhase.BASELINE),
+    BEHAVIOUR("Measure how the market behaves", MissionPhase.DISCOVERY),
+    KNOWLEDGE("Read what is already known", MissionPhase.DISCOVERY),
+    STUDY("Study the topics", MissionPhase.DISCOVERY),
+    SEARCH("Search for strategies", MissionPhase.DISCOVERY),
+    CANDIDATES("Write rules to test", MissionPhase.DISCOVERY),
+    TEST("Test the rules", MissionPhase.EXPERIMENT),
+    CRITIQUE("Find why rules failed", MissionPhase.CRITIQUE),
+    REFINE("Change what can be better and try again", MissionPhase.EVOLUTION),
+    HOLDOUT("Use the untouched data once", MissionPhase.VALIDATION),
+    LEARN("Save what was learned", MissionPhase.FINAL_REPORT),
+    REPORT("Write the report", MissionPhase.FINAL_REPORT),
+}
+
+/** The steps in larger parts, for a view that has no room for all of them. */
+@Serializable
+enum class MissionPhase(val label: String) {
+    CREATED("Created"), DATA_VALIDATION("Data"), BASELINE("Baseline"), DISCOVERY("Discovery"), EXPERIMENT("Tests"), CRITIQUE("Critique"), EVOLUTION("Evolution"),
+    VALIDATION("Validation"), FINAL_REPORT("Report"),
+}
+
+/** How a mission ended. Work that was done in full can still leave the question open. */
+@Serializable
+enum class MissionEnding(val label: String) {
+    COMPLETE("Complete"),
+    /** Every step was done, but the data does not decide. */
+    INCONCLUSIVE("Inconclusive"),
+    FAILED("Stopped by a problem"), CANCELLED("Cancelled"),
+    /** Something outside of the mission is missing or not good enough. */
+    BLOCKED("Blocked"),
 }
 
 @Serializable
@@ -43,14 +67,26 @@ data class MissionBudget(
     val aiProposals: Int = 0,
     /** Highest total of all reservations of this phone that the owner accepted, or empty for the gateway. */
     val aiCapUsd: String = "",
+    /** Strategies that a search may try on the development bars. A quarter as many can follow after the tests. */
+    val searchTrials: Int = 160,
+    /** What the mission may add to the storage of the app. */
+    val maxStorageMb: Int = 200,
 ) {
     fun problem(): String? = when {
         maxCandidates !in 1..12 -> "Choose 1 to 12 rules."
         maxMinutes !in 1..600 -> "Choose 1 to 600 minutes."
         aiProposals !in 0..3 -> "Choose 0 to 3 AI proposals."
+        searchTrials != 0 && searchTrials !in DnaSearch.MIN_TRIALS..MAX_SEARCH -> "Choose 0 or ${DnaSearch.MIN_TRIALS} to $MAX_SEARCH strategies for the search."
+        maxStorageMb !in 10..2_000 -> "Choose 10 to 2000 MB of storage."
         else -> null
     }
+
+    companion object { const val MAX_SEARCH = 2_000 }
 }
+
+/** What one search of the mission did. The trials themselves are in the [com.fot.core.p23.omega.dna.SearchStore]. */
+@Serializable
+data class SearchSummary(val round: Int, val trials: Int, val kinds: Int, val checked: Int, val held: Int, val end: SearchEnd, val methods: List<MethodRecord>)
 
 @Serializable
 data class MissionLogEntry(val step: MissionStep, val summary: String, val facts: List<String> = emptyList(), val atMs: Long)
@@ -76,6 +112,9 @@ data class MissionData(
 
 @Serializable
 enum class CandidateState { WAITING, TESTED, NOT_VALID, NOT_TESTED }
+
+/** What the owner chose in the form of a mission. The dates are the first and the last moment that may be read. */
+data class MissionForm(val datasetId: String, val fromMs: Long, val toMs: Long, val idea: String = "", val budget: MissionBudget = MissionBudget(), val model: String = "")
 
 @Serializable
 data class MissionCheck(val name: String, val outcome: String, val value: Double?, val reason: String)
@@ -103,6 +142,8 @@ data class MissionCandidate(
     val chance: Double? = null,
     /** The plan on another market that this rule was taken from without a change, or empty. */
     val fromPlan: String = "",
+    /** Why it failed and what that allows. Null before the critique and for a rule that passed. */
+    val critique: MissionCritique? = null,
 ) {
     fun passed(check: String) = checks.any { it.name == check && it.outcome == "PASS" }
 }
@@ -126,6 +167,8 @@ data class HoldoutUse(
 )
 
 private const val MAX_RESTARTS = 3
+/** Part of every question about a shorter history. */
+internal const val GO_ON = "or go on with"
 
 @Serializable
 data class ResearchMission(
@@ -157,6 +200,13 @@ data class ResearchMission(
     val viewBefore: String = "",
     /** Set when FOT started this mission by itself. */
     val question: MissionQuestion? = null,
+    /** Frozen before the first study. Null in missions of earlier versions. */
+    val baseline: MissionBaseline? = null,
+    val searches: List<SearchSummary> = emptyList(),
+    /** Storage of all research when the mission began, for its own limit. */
+    val storedAtStart: Long = -1L,
+    /** The mission stopped because something outside of it is missing or not good enough, not because of an error. */
+    val blocked: Boolean = false,
 ) {
     /** The owner did not stop this mission. Work that ended the app again and again is not started without the owner. */
     val goesOn: Boolean get() = state == MissionState.WAITS || state == MissionState.RUNNING && restarts < MAX_RESTARTS
@@ -164,7 +214,25 @@ data class ResearchMission(
     val over: Boolean get() = state.finished || state == MissionState.FAILED
     fun done(step: MissionStep) = log.any { it.step == step }
     val nextStep: MissionStep? get() = MissionStep.entries.firstOrNull { !done(it) }
+    /** The data covers a part of the chosen time only, and the owner can say that this is enough. */
+    val asksForShorter: Boolean get() = state == MissionState.NEEDS_ANSWER && data == null && GO_ON in message
     val accepted: List<MissionCandidate> get() = candidates.filter { it.verdict == "ACCEPTED" }
+
+    /** Null while the mission can still go on. */
+    val ending: MissionEnding? get() = when (state) {
+        MissionState.COMPLETE -> if (decided) MissionEnding.COMPLETE else MissionEnding.INCONCLUSIVE
+        MissionState.CANCELLED -> MissionEnding.CANCELLED
+        MissionState.FAILED -> if (blocked) MissionEnding.BLOCKED else MissionEnding.FAILED
+        else -> null
+    }
+
+    /** The untouched bars gave an answer, or there was something to test and every rule was refuted. */
+    private val decided: Boolean get() = when {
+        holdout != null -> holdout.outcome == HoldoutOutcome.CONFIRMED || holdout.outcome == HoldoutOutcome.NOT_CONFIRMED
+        accepted.isNotEmpty() -> false
+        candidates.none { it.state == CandidateState.TESTED } -> question != null && candidates.isEmpty()
+        else -> candidates.filter { it.state == CandidateState.TESTED }.all { it.verdict == "REJECTED" }
+    }
 }
 
 /** One file for each mission. A damaged file blocks new missions, because it may reserve data. */
@@ -187,6 +255,9 @@ class MissionStore(private val directory: File) {
         check(idPattern.matches(mission.id) && s.save(mission)) { s.lastSaveWarning ?: "The mission could not be saved." }
     }
 
+    /** When [id] was saved the last time, or null. */
+    fun savedAtMs(id: String): Long? = if (idPattern.matches(id)) store(id).file.lastModified().takeIf { it > 0L } else null
+
     /** All missions, newest first, or null when one cannot be read. */
     @Synchronized fun all(): List<ResearchMission>? {
         if (!directory.exists()) return emptyList()
@@ -198,7 +269,8 @@ class MissionStore(private val directory: File) {
     fun developmentLimit(datasetId: String): Long? {
         val missions = all() ?: return null
         // A cancelled mission that never opened its data gives them back.
-        return missions.filter { it.data?.datasetId == datasetId && it.data.holdoutFromMs > 0L && (it.state != MissionState.CANCELLED || it.holdout != null) }
+        // A mission about a part of the history gives the bars after its part back when it is over. What it read counts as seen.
+        return missions.filter { it.data?.datasetId == datasetId && it.data.holdoutFromMs > 0L && (it.state != MissionState.CANCELLED || it.holdout != null) && !(it.goal.toMs != null && it.state.finished) }
             .minOfOrNull { it.data!!.holdoutFromMs } ?: Long.MAX_VALUE
     }
 }

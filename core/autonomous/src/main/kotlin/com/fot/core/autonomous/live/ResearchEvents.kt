@@ -41,6 +41,8 @@ enum class ResearchEventKind(val flow: Boolean = false) {
     CHART_OPENED, INSTRUMENT_CHANGED, TIMEFRAME_CHANGED,
     SCAN_STARTED, PATTERN_DETECTED, FORMULA_CREATED, HYPOTHESIS_CREATED,
     INDICATOR_ADDED, DRAWING_CREATED, DRAWING_UPDATED,
+    /** One strategy of a search. There are hundreds of them, and the search keeps them all. */
+    STRATEGY_TRIED(true),
     STRATEGY_GENERATED,
     BACKTEST_STARTED, BARS_TESTED(true), TRADE_OPENED(true), TRADE_CLOSED(true), BACKTEST_COMPLETED,
     FAILURE_DETECTED,

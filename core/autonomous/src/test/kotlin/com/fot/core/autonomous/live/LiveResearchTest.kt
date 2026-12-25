@@ -91,6 +91,21 @@ class LiveResearchTest {
         }
     }
 
+    @Test fun a_search_shows_what_was_tried_and_goes_on_after_a_stop() {
+        val events = ResearchEvents(nowMs = { 1L })
+        fun tried(round: Int, number: Int, t: Double?, kept: Boolean = false) = events.publish { seq, at ->
+            ResearchEvent(seq, "run", STRATEGY_TRIED, ResearchRole.MATH, at, text = "strategy $number",
+                values = mapOf("round" to round.toDouble(), "number" to number.toDouble(), "planned" to 40.0) + (t?.let { mapOf("t" to it, "kept" to if (kept) 1.0 else 0.0) } ?: emptyMap()))
+        }
+        tried(1, 1, 0.5, kept = true); tried(1, 2, null); tried(1, 3, -1.0)
+        val first = LiveScene.after(null, events.since(0))!!
+        assertEquals(LiveSearch(1, 3, 40, 1, 0.5, "strategy 3", listOf(0.5, -1.0)), first.search)
+        assertTrue("hundreds of tries are no notes", first.notes.isEmpty())
+        // The app was closed and the search went on with its eleventh strategy. The second search begins anew.
+        assertEquals(11, LiveScene.after(null, listOf(tried(1, 11, 2.0)))!!.search!!.tried)
+        assertEquals(LiveSearch(2, 1, 40, 1, 0.1, "strategy 1", listOf(0.1)), LiveScene.after(first, listOf(tried(2, 1, 0.1, kept = true)))!!.search)
+    }
+
     @Test fun a_full_list_drops_the_oldest_flow_and_counts_it() {
         val kept = ArrayList<ResearchEvent>()
         val events = ResearchEvents(flowCapacity = 10, milestoneCapacity = 5, keep = kept::add)

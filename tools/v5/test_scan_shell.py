@@ -15,7 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import scan_shell  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[2]
-FILES = (scan_shell.SHELL, scan_shell.APP, scan_shell.POLICY, scan_shell.MAPPING, scan_shell.CHART)
+FILES = (scan_shell.SHELL, scan_shell.APP, scan_shell.POLICY, scan_shell.MAPPING, scan_shell.CHART, scan_shell.LAB_CHART, scan_shell.LAB)
 
 
 class ScanShellProofTest(unittest.TestCase):
@@ -85,7 +85,19 @@ class ScanShellProofTest(unittest.TestCase):
 
     def test_hiding_the_bars_on_every_route_fails(self) -> None:
         self.mutate(scan_shell.APP, " && currentRoute == TERMINAL_ROUTE", "")
-        self.assert_fails("only the full chart of the terminal route may hide the bars")
+        self.assert_fails("only the full chart of the terminal route and the Lab may hide the bars")
+
+    def test_a_third_screen_without_the_bars_fails(self) -> None:
+        self.mutate(scan_shell.APP, "currentRoute == FotDestinations.LAB_ROUTE\n", "currentRoute == FotDestinations.LAB_ROUTE || currentRoute == \"settings\"\n")
+        self.assert_fails("only the full chart of the terminal route and the Lab may hide the bars")
+
+    def test_a_lab_without_the_source_of_the_prices_fails(self) -> None:
+        self.mutate(scan_shell.LAB_CHART, "        PriceSource(", "        if (controller.immersive) PriceSource(")
+        self.assert_fails("the chart of the Lab must name the source of the prices")
+
+    def test_a_lab_with_a_chart_of_its_own_fails(self) -> None:
+        self.mutate(scan_shell.LAB, "ResearchChart(controller.terminal", "FotChartPane(controller.terminal")
+        self.assert_fails("the chart of the Lab must name the source of the prices")
 
     def test_a_second_nav_host_fails(self) -> None:
         self.mutate(scan_shell.APP, "NavHost(navController = navController", "NavHost(navController = navController, x = NavHost(y)", 1)

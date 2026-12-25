@@ -50,6 +50,8 @@ class MissionRunnerTest {
         assertTrue(describe(m), parts.any { " Exit: " in it } && parts.any { " Target: " in it } && parts.all { " trades with it, " in it })
         assertTrue(phone.memory.all().any { it.runId == "mission:${m.id}" && it.category == ResearchMemoryCategory.VERIFIED_FINDING })
         assertEquals(m.reportHash, MissionReport.of(m.copy(log = m.log.dropLast(1))).second)
+        assertEquals(MissionEnding.COMPLETE, m.ending)
+        assertTrue(m.report.contains("- End: ${MissionEnding.COMPLETE.label.lowercase()}"))
 
         // The bars are used up: a second mission on the same data must not confirm anything with them.
         val second = phone.run(phone.create(LEVELS).id)

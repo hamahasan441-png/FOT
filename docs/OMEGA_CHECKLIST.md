@@ -34,7 +34,7 @@ The order of the work. `docs/OMEGA_TRACEABILITY.md` says for each requirement wh
 - [ ] Frame times p50, p95, p99 and jank in Diagnostics
 - [ ] Smart, Pro and X on the same chart and state
 - [ ] Tentative and confirmed signals, saved once
-- [ ] Mission form and OMEGA Lab
+- [x] Mission form and OMEGA Lab
 - [ ] Settings: profiles, storage, deletion, notifications
 
 ## E. Engines

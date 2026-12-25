@@ -28,13 +28,27 @@ import com.fot.core.p23.agent.factory.ArtifactResult
 import com.fot.core.p23.agent.factory.ArtifactState
 import com.fot.core.p23.agent.knowledge.ClaimEvidenceContext
 import com.fot.core.p23.agent.knowledge.KnowledgeLedger
+import com.fot.core.p23.agent.knowledge.KnowledgePack
 import com.fot.core.p23.agent.knowledge.KnowledgeQuery
 import com.fot.core.p23.agent.knowledge.KnowledgeSearchResult
 import com.fot.core.p23.agent.knowledge.KnowledgeSubject
+import com.fot.core.p23.common.Hashing
 import com.fot.core.p23.marketdata.catalog.CatalogSeriesProvider
 import com.fot.core.p23.marketdata.catalog.ChartDatasets
 import com.fot.core.p23.marketdata.catalog.DatasetManifest
 import com.fot.core.p23.marketdata.catalog.FileDatasetCatalog
+import com.fot.core.p23.omega.dna.DnaBench
+import com.fot.core.p23.omega.dna.DnaResult
+import com.fot.core.p23.omega.dna.DnaSearch
+import com.fot.core.p23.omega.dna.DnaStart
+import com.fot.core.p23.omega.dna.DnaTrial
+import com.fot.core.p23.omega.dna.Gene
+import com.fot.core.p23.omega.dna.GeneKind
+import com.fot.core.p23.omega.dna.SavedSearch
+import com.fot.core.p23.omega.dna.SearchEnd
+import com.fot.core.p23.omega.dna.SearchStore
+import com.fot.core.p23.omega.dna.Sides
+import com.fot.core.p23.omega.dna.StrategyDna
 import com.fot.core.p23.quant.factor.FactorMarket
 import com.fot.core.p23.quant.level.LevelFeature
 import com.fot.core.p23.qx.QxAiDraft
@@ -47,6 +61,7 @@ import com.fot.core.p23.qx.QxLevelResearch
 import com.fot.core.p23.qx.QxPatternResearch
 import com.fot.core.p23.qx.QxPlanResult
 import com.fot.core.p23.qx.QxRecipeFamily
+import com.fot.core.p23.qx.QxRecipeCompiler
 import com.fot.core.p23.qx.QxReplayResult
 import com.fot.core.p23.qx.QxResearchBridge
 import com.fot.core.p23.qx.QxResearchIdea
@@ -90,6 +105,10 @@ class MissionRunner(
     private val learn: (QxLevelResearch.Result.Done) -> Unit = {},
     /** Keeps the formulas that held, or null when nothing can be kept. */
     private val artifacts: ArtifactFactory? = null,
+    /** Keeps every strategy that a search tries, or null when a stopped search may begin again. */
+    private val searches: SearchStore? = null,
+    /** What all research of this phone stores now, for the limit of a mission. */
+    private val storedBytes: () -> Long = { 0L },
 ) {
     sealed interface Created {
         data class Saved(val mission: ResearchMission) : Created
@@ -106,6 +125,35 @@ class MissionRunner(
         val mission = ResearchMission(java.util.UUID.randomUUID().toString(), nowMs(), goal, budget, model.trim(), datasetId)
         return runCatching { store.save(mission); Created.Saved(mission) }.getOrElse { Created.Refused(it.message ?: "The mission could not be saved.") }
     }
+
+    /**
+     * A mission from the form: one dataset, exact dates and an idea that may be empty. An instruction that names another
+     * market or timeframe than the dataset is refused here, before anything runs.
+     */
+    fun create(form: MissionForm): Created {
+        val d = catalog.get(form.datasetId) ?: return Created.Refused("Choose the data of the mission.")
+        refuses(d)?.let { return Created.Refused(it) }
+        val step = d.resolution.timeframe!!
+        if (form.fromMs >= form.toMs) return Created.Refused("The first day must be before the last one.")
+        if (form.toMs < d.timeRangeUtc.firstEventMs || form.fromMs > d.timeRangeUtc.lastEventMs)
+            return Created.Refused("The dataset holds ${KnowledgePack.day(d.timeRangeUtc.firstEventMs)} to ${KnowledgePack.day(d.timeRangeUtc.lastEventMs)}, and none of the chosen days.")
+        val idea = form.idea.trim()
+        if (idea.length > ResearchGoal.MAX_TEXT) return Created.Refused("Write the idea in at most ${ResearchGoal.MAX_TEXT} characters.")
+        form.budget.problem()?.let { return Created.Refused(it) }
+        if (form.budget.aiProposals > 0 && form.model.isBlank()) return Created.Refused("AI proposals need a model. Choose one or set the number of proposals to 0.")
+        if (store.all() == null) return Created.Refused("An earlier mission cannot be read. It may reserve data, so no new mission starts.")
+        val said = ResearchGoal.parse(idea, catalog.list().map { it.instrument })
+        if (said.symbols.isNotEmpty() && !said.matches(d.instrument)) return Created.Refused("The idea is about ${said.market} and the chosen dataset holds ${d.instrument}.")
+        if (said.timeframe != null && said.timeframe != step) return Created.Refused("The idea names ${said.timeframe.label} bars and the chosen dataset has ${step.label}.")
+        val text = idea.ifEmpty { "Find a strategy for ${d.instrument} ${step.label} that holds after costs." }
+        // The dates of the form count, whatever length the idea names.
+        val goal = said.copy(text = text, market = d.instrument, symbols = listOf(ResearchGoal.plain(d.instrument)), timeframe = step, days = null, fromMs = form.fromMs, toMs = form.toMs)
+        val mission = ResearchMission(java.util.UUID.randomUUID().toString(), nowMs(), goal, form.budget, form.model.trim(), d.datasetId)
+        return runCatching { store.save(mission); Created.Saved(mission) }.getOrElse { Created.Refused(it.message ?: "The mission could not be saved.") }
+    }
+
+    /** Everything that the searches of a mission have tried, oldest first. */
+    fun searched(id: String): List<SavedSearch> = listOfNotNull(searches?.load(id, 1), searches?.load(id, 2))
 
     /** A mission for a question that FOT chose. It never costs AI requests and never opens the reserved bars. */
     fun create(question: MissionQuestion, datasetId: String, budget: MissionBudget): Created {
@@ -154,6 +202,8 @@ class MissionRunner(
         /** Time without the pauses that only let the owner follow a test. A slower view must not leave fewer tests in the budget. */
         private fun working() = nowMs() - ResearchProbe.heldMs()
         private val overTime get() = spent >= m.budget.maxMinutes * 60_000L
+        private val overStorage get() = m.storedAtStart >= 0 && storedBytes() - m.storedAtStart > m.budget.maxStorageMb * 1_048_576L
+        private val usedUp get() = overTime || overStorage
         private val data get() = m.data!!
         private var loaded: MarketSeries? = null
 
@@ -166,7 +216,7 @@ class MissionRunner(
 
         fun run(): ResearchMission {
             try {
-                save(m.copy(state = MissionState.RUNNING, message = ""))
+                save(m.copy(state = MissionState.RUNNING, message = "", blocked = false, storedAtStart = if (m.storedAtStart < 0) storedBytes() else m.storedAtStart))
                 say(ResearchEventKind.RESEARCH_STARTED, m.goal.text)
                 while (true) {
                     val step = m.nextStep ?: break
@@ -176,11 +226,14 @@ class MissionRunner(
                         MissionStep.DATA -> findData()
                         MissionStep.QUALITY -> quality()
                         MissionStep.RESERVE -> reserve()
+                        MissionStep.BASELINE -> baseline()
                         MissionStep.BEHAVIOUR -> behaviour()
                         MissionStep.KNOWLEDGE -> known()
                         MissionStep.STUDY -> study()
+                        MissionStep.SEARCH -> search()
                         MissionStep.CANDIDATES -> candidates()
                         MissionStep.TEST -> test()
+                        MissionStep.CRITIQUE -> critique()
                         MissionStep.REFINE -> refine()
                         MissionStep.HOLDOUT -> holdout()
                         MissionStep.LEARN -> learn()
@@ -192,7 +245,7 @@ class MissionRunner(
                 say(ResearchEventKind.RESEARCH_COMPLETED, MissionReport.conclusion(m))
             } catch (e: Halt) {
                 say(if (e.state == MissionState.FAILED) ResearchEventKind.RESEARCH_COMPLETED else ResearchEventKind.RESEARCH_WAITING, "${e.state.label}. ${e.message}")
-                save(m.copy(state = e.state, message = e.message.orEmpty()))
+                save(m.copy(state = e.state, message = e.message.orEmpty(), blocked = e.state == MissionState.FAILED))
             } catch (e: Exception) {
                 val text = "${m.nextStep?.label ?: "End"}: ${e.message ?: e.javaClass.simpleName}"
                 say(ResearchEventKind.RESEARCH_COMPLETED, text)
@@ -218,7 +271,8 @@ class MissionRunner(
             val role = when (step) {
                 MissionStep.BEHAVIOUR -> ResearchRole.STRUCTURE
                 MissionStep.QUALITY, MissionStep.RESERVE, MissionStep.TEST, MissionStep.HOLDOUT -> ResearchRole.VALIDATION
-                MissionStep.REFINE -> ResearchRole.RISK
+                MissionStep.CRITIQUE, MissionStep.REFINE -> ResearchRole.RISK
+                MissionStep.SEARCH -> ResearchRole.MATH
                 else -> ResearchRole.MASTER_AI
             }
             say(ResearchEventKind.STAGE_STARTED, step.label, step.name, role)
@@ -253,7 +307,7 @@ class MissionRunner(
             m.question?.let { q -> return Result("FOT chose this question by itself. ${q.why}", listOf("Kind of question: ${q.kind.label}") + q.rules.map { "${it.name}: ${it.recipe.hypothesis}" }) }
             return Result("Research ${g.topics.joinToString { it.label.lowercase() }}" + (if (g.market.isEmpty()) "" else " of ${g.market}") + ".", listOfNotNull(
                 g.timeframe?.let { "Timeframe: ${it.label}" } ?: "The instruction names no timeframe.",
-                g.days?.let { "History: $it days" } ?: "The instruction names no length of history, so all of it is used.",
+                if (g.fromMs != null && g.toMs != null) "History: ${KnowledgePack.day(g.fromMs)} to ${KnowledgePack.day(g.toMs)}, chosen by the owner" else g.days?.let { "History: $it days" } ?: "The instruction names no length of history, so all of it is used.",
                 "Specialists: " + QxSpecialists.forMission(g.topics, m.budget.aiProposals > 0).let { ids -> "${ids.size} of ${QxSpecialists.all.size}. " + ids.joinToString { id -> QxBrainRegistry.get(id)!!.name } } + ".",
             ))
         }
@@ -279,9 +333,13 @@ class MissionRunner(
             val d = usable.sortedWith(compareByDescending<DatasetManifest> { covered(it, g.days) }.thenByDescending { it.timeRangeUtc.lastEventMs }.thenBy { it.datasetId }).first()
             val days = covered(d, null)
             if (g.days != null && days < g.days * 0.9 && !m.acceptShorter)
-                throw Halt(MissionState.NEEDS_ANSWER, "${d.instrument} ${d.resolution.label} covers $days of ${g.days} days. Import a longer history, or go on with the shorter one.")
-            val last = d.timeRangeUtc.lastEventMs
-            val from = maxOf(d.timeRangeUtc.firstEventMs, g.days?.let { last - it * DAY } ?: 0L)
+                throw Halt(MissionState.NEEDS_ANSWER, "${d.instrument} ${d.resolution.label} covers $days of ${g.days} days. Import a longer history, $GO_ON the shorter one.")
+            val has = d.timeRangeUtc
+            // A weekend or a holiday at either end is no missing data.
+            if (!m.acceptShorter && (g.fromMs != null && has.firstEventMs > g.fromMs + MAX_EDGE || g.toMs != null && has.lastEventMs < g.toMs - MAX_EDGE))
+                throw Halt(MissionState.NEEDS_ANSWER, "${d.instrument} ${d.resolution.label} holds ${KnowledgePack.day(has.firstEventMs)} to ${KnowledgePack.day(has.lastEventMs)}, which is not all of the chosen days. Import the rest, $GO_ON this part.")
+            val last = minOf(has.lastEventMs, g.toMs ?: Long.MAX_VALUE)
+            val from = maxOf(has.firstEventMs, g.fromMs ?: 0L, g.days?.let { last - it * DAY } ?: 0L)
             say(ResearchEventKind.DATASET_REQUESTED, "${d.instrument} ${d.resolution.label}", d.datasetId)
             save(m.copy(data = MissionData(d.datasetId, d.fingerprint, d.instrument, d.assetClass, d.resolution.timeframe!!, ChartDatasets.assumedCosts(d), from, last)))
             return Result("${d.instrument} ${d.resolution.label} from ${d.source}, $days days.", listOfNotNull(
@@ -350,6 +408,17 @@ class MissionRunner(
         /** The studies read a dataset only before this time. */
         private fun limit(datasetId: String): Long? = if (datasetId == data.datasetId) data.holdoutFromMs else plans.developmentLimit(datasetId)
 
+        /** Frozen before anything is studied, so no result can change what it is compared with. */
+        private fun baseline(): Result {
+            if (m.baseline == null) save(m.copy(baseline = MissionBaseline.of(m, development(), nowMs())))
+            val b = m.baseline!!
+            return Result(b.benchmarks.joinToString(", ", postfix = " on the development bars.") { "${it.name} ${signed(it.netReturnPct)}" },
+                listOf("Objective: ${b.objective}") + b.benchmarks.map { x -> if (x.problem.isEmpty()) "${x.name}: ${signed(x.netReturnPct)} after costs, largest fall ${number(x.maxDrawdownPct ?: 0.0)} %, ${x.trades} trades" else "${x.name}: ${x.problem}" } +
+                    listOf("Seed ${b.seed}", "Code: ${b.code.joinToString()}", "Hash ${b.hash}"))
+        }
+
+        private fun baselineHolds() { if (m.baseline?.intact == false) throw Halt(MissionState.FAILED, "The saved baseline is not the one that was frozen, so nothing can be compared with it.") }
+
         // ---- What is there to find
 
         private fun behaviour(): Result {
@@ -380,13 +449,19 @@ class MissionRunner(
                 found.hits.map { "${it.origin.label}: ${it.title.ifBlank { it.text }.take(160)} (${it.evidence})" })
         }
 
-        private fun add(origin: String, draft: QxAiDraft, refines: Int? = null, note: String = "", fromPlan: String = ""): Boolean {
-            val key = draft.recipe.configurationKey()
-            if (draft.recipe.errors().isNotEmpty() || m.candidates.any { it.draft.recipe.configurationKey() == key }) return false
-            save(m.copy(candidates = m.candidates + MissionCandidate(m.candidates.size + 1, origin, draft, refines, note = note, fromPlan = fromPlan)))
-            say(ResearchEventKind.HYPOTHESIS_CREATED, draft.recipe.hypothesis, "rule-${m.candidates.size}")
-            say(ResearchEventKind.STRATEGY_GENERATED, "Rule ${m.candidates.size}, $origin: ${draft.recipe.summary()}", "rule-${m.candidates.size}")
-            return true
+        private fun add(origin: String, draft: QxAiDraft, refines: Int? = null, note: String = "", fromPlan: String = ""): Boolean =
+            add(listOf(MissionCandidate(0, origin, draft, refines, note = note, fromPlan = fromPlan))) == 1
+
+        /** Saves all of [found] at once, so an interruption never leaves a part of them. Returns how many are new. */
+        private fun add(found: List<MissionCandidate>): Int {
+            val known = m.candidates.mapTo(HashSet()) { it.draft.recipe.configurationKey() }
+            val new = found.filter { it.draft.recipe.errors().isEmpty() && known.add(it.draft.recipe.configurationKey()) }.mapIndexed { i, c -> c.copy(number = m.candidates.size + 1 + i) }
+            if (new.isNotEmpty()) save(m.copy(candidates = m.candidates + new))
+            for (c in new) {
+                say(ResearchEventKind.HYPOTHESIS_CREATED, c.draft.recipe.hypothesis, "rule-${c.number}")
+                say(ResearchEventKind.STRATEGY_GENERATED, "Rule ${c.number}, ${c.origin}: ${c.draft.recipe.summary()}", "rule-${c.number}")
+            }
+            return new.size
         }
 
         /** A stopped study gives nothing and counts nothing. It begins again when the mission goes on. */
@@ -402,7 +477,7 @@ class MissionRunner(
                 return Result("No study is needed. The rule is tested here exactly as it is.")
             }
             say(ResearchEventKind.SCAN_STARTED, "A first look at ${rules.size} formulas", "formulas", ResearchRole.MATH)
-            val discovery = QxFormulaDiscovery(catalog, trials, ::limit)
+            val discovery = QxFormulaDiscovery(catalog, trials, m.goal.fromMs, ::limit)
             val expressions = rules.associateWith { it.recipe.expression() }
             return when (val r = discovery.compare(data.datasetId, expressions.values.toList()) { token.isCancelled }) {
                 is QxFormulaDiscovery.Result.Unavailable -> {
@@ -432,7 +507,7 @@ class MissionRunner(
             var studies = 0
             if (MissionTopic.LEVELS in m.goal.topics) {
                 say(ResearchEventKind.SCAN_STARTED, "Visits to price levels", "levels", ResearchRole.LEVELS)
-                val research = QxLevelResearch(catalog, trials, ::limit)
+                val research = QxLevelResearch(catalog, trials, m.goal.fromMs, ::limit)
                 when (val r = research.run(data.datasetId)) {
                     is QxLevelResearch.Result.Unavailable -> facts += "Levels: ${r.reason}"
                     is QxLevelResearch.Result.Done -> {
@@ -453,7 +528,7 @@ class MissionRunner(
             pausePoint()
             if (MissionTopic.FACTORS in m.goal.topics) {
                 say(ResearchEventKind.SCAN_STARTED, "Known factors and new formulas", "formulas", ResearchRole.MATH)
-                val comparison = QxFactorComparison(catalog, trials, ::limit)
+                val comparison = QxFactorComparison(catalog, trials, m.goal.fromMs, ::limit)
                 when (val r = comparison.run(data.datasetId, cancelled = { token.isCancelled })) {
                     is QxFactorComparison.Result.Unavailable -> facts += "Factors: ${r.reason}"
                     is QxFactorComparison.Result.Done -> {
@@ -466,7 +541,7 @@ class MissionRunner(
                     }
                 }
                 pausePoint()
-                val discovery = QxFormulaDiscovery(catalog, trials, ::limit)
+                val discovery = QxFormulaDiscovery(catalog, trials, m.goal.fromMs, ::limit)
                 when (val r = discovery.run(data.datasetId, cancelled = { token.isCancelled })) {
                     is QxFormulaDiscovery.Result.Unavailable -> facts += "Formulas: ${r.reason}"
                     is QxFormulaDiscovery.Result.Done -> {
@@ -497,7 +572,7 @@ class MissionRunner(
             var studies = 0
             val ledger = KnowledgeLedger(memory, nowMs)
             say(ResearchEventKind.SCAN_STARTED, "Patterns with and without a name", "patterns", ResearchRole.PATTERNS)
-            val named = QxPatternResearch(catalog, trials, ::limit)
+            val named = QxPatternResearch(catalog, trials, m.goal.fromMs, ::limit)
             when (val r = stoppable { stop -> named.run(data.datasetId, PATTERN_BARS, stop = stop) }) {
                 is QxPatternResearch.Result.Unavailable -> facts += "Patterns with a name: ${r.reason}"
                 is QxPatternResearch.Result.Done -> {
@@ -508,7 +583,7 @@ class MissionRunner(
                     r.study.held.take(MAX_FROM_STUDY).forEach { evidence += MissionEvidence(it.kind.label, QxPatternResearch.line(it), listOf(QxPatternResearch.drawing(r.study.markets.single(), it.last.event, nowMs()))).also { e -> sayEvidence(ResearchRole.PATTERNS, ResearchEventKind.PATTERN_DETECTED, e) } }
                 }
             }
-            val unnamed = QxShapeResearch(catalog, trials, ::limit)
+            val unnamed = QxShapeResearch(catalog, trials, m.goal.fromMs, ::limit)
             when (val r = stoppable { stop -> unnamed.run(data.datasetId, PATTERN_BARS, stop) }) {
                 is QxShapeResearch.Result.Unavailable -> facts += "Patterns without a name: ${r.reason}"
                 is QxShapeResearch.Result.Done -> {
@@ -521,6 +596,73 @@ class MissionRunner(
                 }
             }
             return studies
+        }
+
+        // ---- Strategies built from parts
+
+        private val searching get() = MissionTopic.STRATEGIES in m.goal.topics && m.budget.searchTrials > 0
+
+        private fun search(): Result {
+            if (!searching) return Result("This mission does not search for new strategies.")
+            val r = searched(1, starts(), m.budget.searchTrials, SEARCH_TIME)
+            val found = varied(r.chosen, MAX_FROM_STUDY)
+            add(found.map { MissionCandidate(0, "Strategy search", built(it.dna, r.trials.size)) })
+            return Result(r.answer(), found.map { "Goes to the long test: ${it.dna.summary()}" } + r.methods.filter { it.used > 0 }.map { "${it.method.label}: used ${it.used} times, worth ${number(it.gain / it.used)} each" })
+        }
+
+        /** Known rules of the topics with their usual numbers, and the formulas that a study found. */
+        private fun starts(): List<DnaStart> = m.goal.topics.flatMap { topic -> when (topic) {
+            MissionTopic.TREND -> listOf(GeneKind.AVERAGE_CROSS, GeneKind.CHANNEL_BREAK)
+            MissionTopic.REVERSION -> listOf(GeneKind.RSI_TURN, GeneKind.BAND_RETURN)
+            MissionTopic.LEVELS -> listOf(GeneKind.LEVEL_TOUCH, GeneKind.STRUCTURE_BREAK)
+            MissionTopic.PATTERNS -> listOf(GeneKind.PRICE_GAP, GeneKind.SWEEP)
+            MissionTopic.FACTORS, MissionTopic.STRATEGIES -> emptyList()
+        } }.map { DnaStart(StrategyDna(Sides.BOTH, Gene(it)), "Known rule: ${it.label.lowercase()}") } + formulas().map { DnaStart(StrategyDna(Sides.BOTH, Gene(GeneKind.FORMULA_EXTREME, formula = it)), "Formula of a study") }
+
+        private fun formulas(): List<String> = m.evidence.map { it.formula }.filter { it.isNotEmpty() && Gene(GeneKind.FORMULA_EXTREME, formula = it).errors().isEmpty() }.distinct().take(MAX_FORMULAS)
+
+        /** Rules of different kinds first, the best of each kind before its others. */
+        private fun varied(found: List<DnaTrial>, most: Int): List<DnaTrial> = found.groupBy { it.place }.values.flatMap { same -> same.mapIndexed { i, t -> i to t } }.sortedBy { it.first }.map { it.second }.take(most)
+
+        private fun built(dna: StrategyDna, tried: Int) = draft(QxStrategyRecipe.of(dna, "After this happens the price moves far enough in the direction of the trade to pay for the costs: ${dna.trigger.text()}.",
+            "It is the best of $tried tried strategies by luck."), compared = tried)
+
+        /**
+         * One search on the first part of the development bars. Every trial is counted before anything is chosen from it. A
+         * search that was stopped goes on with the trials that are saved, and one that is complete is only read again.
+         */
+        private fun searched(round: Int, starts: List<DnaStart>, budget: Int, share: Double): DnaResult {
+            say(ResearchEventKind.SCAN_STARTED, "Strategies built from parts", "strategies", ResearchRole.MATH)
+            val saved = searches?.load(m.id, round)
+            val series = development()
+            val tried = LinkedHashMap<Int, DnaTrial>()
+            saved?.trials?.forEach { tried[it.number] = it }
+            fun keep(end: DnaResult?) {
+                val all = tried.values.sortedBy { it.number }
+                trials?.recordAll(QxRecipeCompiler.strategyId(QxRecipeFamily.DNA), QxResearchBridge.hypothesisId(data.datasetId, QxRecipeFamily.DNA), all.filter { it.score != null }.map { "dna:" + Hashing.sha256(it.dna.key()).take(40) }, QxResearchBridge.market(series))
+                searches?.save(SavedSearch(m.id, round, DnaSearch.VERSION, all, end?.end?.takeIf { it != SearchEnd.CANCELLED }, end?.methods.orEmpty(), end?.chosen.orEmpty().map { it.number }))
+            }
+            val result = if (saved?.end != null) DnaResult(saved.trials, saved.end, saved.chosen.map { n -> saved.trials.first { it.number == n } }, saved.methods) else {
+                val bench = DnaBench(series, data.costs, data.assetClass)
+                val limit = m.budget.maxMinutes * 60_000L * share
+                var fresh = 0
+                DnaSearch.on(bench, formulas(), budget, "${MissionBaseline.SEED}|$round").run(starts, saved?.trials.orEmpty(), { token.isCancelled }, { spent >= limit || overStorage }) { t ->
+                    tried[t.number] = t
+                    tell(round, budget, t)
+                    if (++fresh % SAVE_EVERY == 0) keep(null)
+                }.also(::keep)
+            }
+            if (result.end == SearchEnd.CANCELLED) { pausePoint(); error("The search was stopped.") }
+            if (m.searches.none { it.round == round }) save(m.copy(searches = m.searches + SearchSummary(round, result.trials.size, result.places, result.trials.count { it.later != null }, result.chosen.size, result.end, result.methods)))
+            return result
+        }
+
+        private fun tell(round: Int, planned: Int, t: DnaTrial) {
+            val probe = ResearchProbe.current() ?: return
+            val s = t.score
+            val place = mapOf("round" to round.toDouble(), "number" to t.number.toDouble(), "planned" to planned.toDouble())
+            val values = if (s == null) place else place + mapOf("trades" to s.trades.toDouble(), "meanR" to s.meanR, "t" to s.t, "kept" to if (t.kept) 1.0 else 0.0)
+            ResearchProbe.role(ResearchRole.MATH) { probe.emit(ResearchEventKind.STRATEGY_TRIED, "search-$round-${t.number}", text = t.dna.summary(), values = values, source = "mission:${m.id}") }
         }
 
         // ---- Rules
@@ -607,7 +749,7 @@ class MissionRunner(
         }
 
         private fun testUntil(count: Int) {
-            while (tested < count && !overTime) {
+            while (tested < count && !usedUp) {
                 pausePoint()
                 test(waiting().firstOrNull() ?: return)
             }
@@ -643,7 +785,31 @@ class MissionRunner(
                 experimentId = experiment.experimentId, claimId = dossier.claimId, dossierHash = dossier.dossierHash))
         }
 
+        /** The first reason why each rule failed. The next step changes only what can become better with a change. */
+        private fun critique(): Result {
+            val new = m.candidates.filter { it.critique == null }.mapNotNull { c -> MissionCritique.of(c)?.let { c.number to it } }.toMap()
+            if (new.isNotEmpty()) save(m.copy(candidates = m.candidates.map { c -> new[c.number]?.let { c.copy(critique = it) } ?: c }))
+            for ((n, k) in new) say(ResearchEventKind.FAILURE_DETECTED, "Rule $n. ${k.text()}", "rule-$n", ResearchRole.RISK)
+            val failed = m.candidates.filter { it.critique != null }
+            if (failed.isEmpty()) return Result("No rule failed.")
+            return Result("${rules(failed.size)} failed. " + failed.groupingBy { it.critique!!.cause }.eachCount().entries.sortedByDescending { it.value }.joinToString(", ", postfix = ".") { "${it.key.label.replaceFirstChar(Char::lowercase)}: ${it.value}" }.replaceFirstChar(Char::uppercase),
+                failed.map { "${it.number}. ${it.critique!!.text()}" })
+        }
+
+        /** A smaller search that begins with the failed rules whose entries beat chance. Null when there is none or no place for its result. */
+        private fun evolve(room: Int): DnaResult? {
+            if (!searching || room <= 0) return null
+            val from = m.candidates.filter { it.state == CandidateState.TESTED && it.verdict != "ACCEPTED" && it.passed(RandomEntryTest.METHOD) }.mapNotNull { c -> c.draft.recipe.dna?.let { DnaStart(it, "rule-${c.number}") } }
+            if (from.isEmpty()) return null
+            val r = searched(2, from, maxOf(DnaSearch.MIN_TRIALS, m.budget.searchTrials / 4), 1.0)
+            val byNumber = r.trials.associateBy { it.number }
+            fun rule(t: DnaTrial, depth: Int = 0): Int? = if (t.origin.startsWith("rule-")) t.origin.removePrefix("rule-").toInt() else if (depth > 50) null else t.parents.firstNotNullOfOrNull { n -> byNumber[n]?.let { rule(it, depth + 1) } }
+            add(varied(r.chosen, minOf(room, MAX_FROM_STUDY)).map { MissionCandidate(0, "Evolution", built(it.dna, r.trials.size), rule(it), note = "Made from a rule whose entry was better than chance.") })
+            return r
+        }
+
         private fun refine(): Result {
+            var evolved: DnaResult? = null
             // On another market only the rule as it is tells something.
             if (m.question?.kind != QuestionKind.ELSEWHERE && m.candidates.none { it.refines != null }) {
                 // Only an entry that beats random entries is worth a second try. Changing the others would fit noise.
@@ -651,18 +817,20 @@ class MissionRunner(
                     if (tested + waiting().count { it.refines != null } >= m.budget.maxCandidates) break
                     val r = c.draft.recipe
                     val stop = minOf(3.0, Math.round(r.atrMultiple * 16) / 10.0)
-                    if (stop > r.atrMultiple) add("Second try of rule ${c.number}", c.draft.copy(recipe = r.copy(atrMultiple = stop)), c.number,
-                        "The entry was better than chance. A wider stop and target make the costs a smaller part of a trade.")
+                    if (stop > r.atrMultiple) r.withStop(stop)?.let { add("Second try of rule ${c.number}", c.draft.copy(recipe = it), c.number,
+                        "The entry was better than chance. A wider stop and target make the costs a smaller part of a trade.") }
                 }
             }
-            while (tested < m.budget.maxCandidates && !overTime) {
+            if (m.candidates.none { it.origin == "Evolution" }) evolved = evolve(m.budget.maxCandidates - tested - waiting().count { it.refines != null })
+            while (tested < m.budget.maxCandidates && !usedUp) {
                 pausePoint()
                 test(waiting().let { w -> w.firstOrNull { it.refines != null } ?: w.firstOrNull() } ?: break)
             }
-            val reason = if (overTime) "The time of the budget was used." else "The number of rules of the budget was reached."
+            val reason = if (overTime) "The time of the budget was used." else if (overStorage) "The storage of the budget was used." else "The number of rules of the budget was reached."
             waiting().forEach { put(it.copy(state = CandidateState.NOT_TESTED, note = reason)) }
+            critique()
             val tries = m.candidates.filter { it.refines != null }
-            val all = verdicts("tested in total")
+            val all = verdicts("tested in total").let { v -> if (evolved == null) v else Result(v.summary, listOf("Search from rules that nearly passed: ${evolved.answer()}") + v.facts) }
             val none = if (m.candidates.any { it.state == CandidateState.TESTED && it.verdict != "ACCEPTED" && it.passed(RandomEntryTest.METHOD) }) "No second try was made, because the budget was used or the stop is wide already."
                 else "No failed rule had an entry better than chance, so none was changed."
             return Result(if (tries.isEmpty()) "$none ${all.summary}" else "${rules(tries.size)} got a second try. ${all.summary}", all.facts)
@@ -671,6 +839,7 @@ class MissionRunner(
         // ---- The last test
 
         private fun holdout(): Result {
+            baselineHolds()
             val opened = m.holdout
             val best = if (opened != null) m.candidates.first { it.number == opened.candidate }
             else m.accepted.sortedWith(compareByDescending<MissionCandidate> { c -> c.checks.firstOrNull { it.name == "BLOCK_BOOTSTRAP" }?.value ?: Double.NEGATIVE_INFINITY }.thenBy { it.number }).firstOrNull()
@@ -793,10 +962,15 @@ class MissionRunner(
                 "${c.draft.recipe.summary()}: ${c.origin.replaceFirstChar(Char::lowercase)}, and without a change on $where the result is ${c.verdict.lowercase()}.",
                 when (c.verdict) { "ACCEPTED" -> ResearchMemoryCategory.UNTESTED_ASSUMPTION; "REJECTED" -> ResearchMemoryCategory.REJECTED_HYPOTHESIS; else -> ResearchMemoryCategory.INCONCLUSIVE_EXPERIMENT },
                 if (c.verdict == "REJECTED") KnowledgeSubject.NEGATIVE else KnowledgeSubject.STRATEGY, "transfer:${c.fromPlan.take(12)}")
+            // What failed, where, why, and what must change before the same idea is worth another test.
+            for (c in m.candidates.filter { it.state == CandidateState.TESTED }) c.critique?.let { k -> stored += claims.add(
+                "${c.draft.recipe.summary()} on $where: ${k.text()} The test windows held ${c.trades} trades.",
+                if (c.verdict == "REJECTED") ResearchMemoryCategory.REJECTED_HYPOTHESIS else ResearchMemoryCategory.INCONCLUSIVE_EXPERIMENT, KnowledgeSubject.NEGATIVE, "failure:${c.planId!!.take(12)}") }
             return Result(if (stored == 0) "There was no result to save." else "The result is saved, also when it is negative.", facts + "Tests with a saved result of their own: ${m.candidates.count { it.claimId != null }}")
         }
 
         private fun report(): Result {
+            baselineHolds()
             val (text, hash) = MissionReport.of(m)
             save(m.copy(report = text, reportHash = hash))
             return Result(MissionReport.conclusion(m))
@@ -805,6 +979,9 @@ class MissionRunner(
 
     companion object {
         const val SOURCE = "local/research-mission"
+        /** Why a mission cannot use a dataset, or null. */
+        fun refuses(d: DatasetManifest): String? = if (d.resolution.timeframe == null) "The chosen dataset holds no bars." else FactorMarket.blocked(d)
+
         /** Why a mission of FOT itself does not open the reserved bars. */
         const val ONLY_NEW = "FOT found it by itself, so only prices that did not exist yet can confirm it. The reserved bars stay untouched for research of the owner."
         private const val PAUSED = "Paused. Everything until here is saved."
@@ -813,6 +990,11 @@ class MissionRunner(
         const val MIN_HOLDOUT_BARS = 400
         private const val HOLDOUT_WINDOWS = 40
         const val MAX_FROM_STUDY = 3
+        /** The search ends when this share of the time is used, so that the tests have the rest. */
+        private const val SEARCH_TIME = 0.5
+        private const val SAVE_EVERY = 20
+        private const val MAX_FORMULAS = 6
+        private const val MAX_EDGE = 4 * 86_400_000L
         private const val MAX_SHAPES = 2
         /** Places of one finding that the chart is led to. */
         private const val MAX_SAID = 6

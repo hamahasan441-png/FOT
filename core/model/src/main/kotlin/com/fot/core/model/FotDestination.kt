@@ -103,6 +103,9 @@ object FotDestinations {
     const val TERMINAL_WORKSPACE_PREFIX = "terminal/"
     private const val TERMINAL = TERMINAL_WORKSPACE_PREFIX
 
+    /** The open mission on the whole screen. */
+    const val LAB_ROUTE = "omega-lab"
+
     /** V5 N03: `quant-os/<QuantDestination.tag>` opens that Quant OS section and resolves to its destination. */
     const val QUANT_SECTION_PREFIX = "quant-os/"
 
@@ -138,6 +141,7 @@ object FotDestinations {
         d(22, "risk-management-center", DestinationGroup.MASTER_AI, "Risk Management Center", "master-ai/risk", DestinationStatus.LIVE_ENGINE, legacyIds = listOf("SCR-17"), legacyRoutes = listOf("risk"), legacySurfaces = listOf("${QUANT}risk"), note = "The last verdicts of the Risk Engine and what it did not know."),
         d(23, "decision-replay", DestinationGroup.CHART, "Decision Replay", "${TERMINAL}replay", DestinationStatus.LIVE_ENGINE, legacyIds = listOf("SCR-22"), legacyRoutes = listOf("replay"), legacySurfaces = listOf("${INST}replay"), note = "A workspace of the terminal."),
         d(12, "quant-research-center", DestinationGroup.RESEARCH, "Quantitative Research Center", "research/discovery", DestinationStatus.LIVE_ENGINE, legacyIds = listOf("SCR-10"), legacyRoutes = listOf("research"), legacySurfaces = listOf("${QUANT}discovery"), note = "Research missions, studies and frozen plans."),
+        d(32, "omega-lab", DestinationGroup.RESEARCH, "OMEGA Lab", LAB_ROUTE, DestinationStatus.LIVE_ENGINE, note = "The open research mission on the whole screen: its chart, queue, claims and results."),
         d(13, "historical-intelligence-center", DestinationGroup.RESEARCH, "Historical Intelligence Center", null, DestinationStatus.PLANNED, note = "Genuine gap (W01)."),
         d(
             14, "backtesting-lab", DestinationGroup.RESEARCH, "Backtesting Laboratory", "research/backtest_lab", DestinationStatus.LIVE_ENGINE,

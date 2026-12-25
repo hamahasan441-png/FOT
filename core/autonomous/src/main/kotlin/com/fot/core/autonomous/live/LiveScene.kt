@@ -15,6 +15,9 @@ data class LiveTest(val id: String, val name: String, val fromMs: Long, val toMs
     val returnPct: Double get() = (equity.last() / startEquity - 1) * 100
 }
 
+/** A running search for strategies. [scores] holds the t value of the newest tries, in their order. */
+data class LiveSearch(val round: Int, val tried: Int, val planned: Int, val kept: Int, val best: Double?, val last: String, val scores: List<Double> = emptyList())
+
 /** Something that was found at a place of the chart. */
 data class LiveMark(val seq: Long, val kind: ResearchEventKind, val role: ResearchRole, val fromMs: Long, val toMs: Long, val price: Double?, val toPrice: Double?, val text: String)
 
@@ -44,6 +47,8 @@ data class LiveScene(
     val notes: List<LiveNote> = emptyList(),
     /** All tests that ran, also the ones that are not drawn. */
     val tests: Long = 0,
+    /** Null until this run searches for strategies. */
+    val search: LiveSearch? = null,
 ) {
     operator fun plus(e: ResearchEvent): LiveScene {
         if (e.kind == RESEARCH_STARTED) return LiveScene(e.runId, e.text, market = e.market, fromMs = e.fromMs, toMs = e.toMs).noted(e)
@@ -75,6 +80,13 @@ data class LiveScene(
             }
             BACKTEST_COMPLETED -> at.copy(// A trade that was still open closes with the last bar, so the end of the curve is known only now.
                 test = test?.takeIf { it.id == e.subject }?.let { it.copy(done = true, equity = it.equity.dropLast(1) + (e.values["equity"] ?: it.equity.last())) } ?: test, tests = e.values["tests"]?.toLong() ?: tests)
+            STRATEGY_TRIED -> {
+                val round = e.values["round"]?.toInt() ?: 1
+                val before = search?.takeIf { it.round == round }
+                val t = e.values["t"]
+                at.copy(search = LiveSearch(round, e.values["number"]?.toInt() ?: ((before?.tried ?: 0) + 1), e.values["planned"]?.toInt() ?: 0, (before?.kept ?: 0) + if (e.values["kept"] == 1.0) 1 else 0,
+                    listOfNotNull(before?.best, t).maxOrNull(), e.text, (before?.scores.orEmpty() + listOfNotNull(t)).takeLast(MAX_SCORES)))
+            }
             PATTERN_DETECTED, FAILURE_DETECTED, FORMULA_CREATED, DRAWING_CREATED, DRAWING_UPDATED ->
                 if (e.fromMs == null || e.price == null) at else at.copy(marks = (marks.filterNot { it.kind == e.kind && it.fromMs == e.fromMs && it.text == e.text } +
                     LiveMark(e.seq, e.kind, e.role, e.fromMs, e.toMs ?: e.fromMs, e.price, e.toPrice, e.text)).takeLast(MAX_MARKS))
@@ -96,6 +108,7 @@ data class LiveScene(
         const val MAX_NOTES = 60
         const val MAX_WINDOWS = 60
         const val MAX_EQUITY = 240
+        const val MAX_SCORES = 200
 
         /** Halves the points when there are too many, so the whole curve stays in view. The first and the last one stay. */
         internal fun thin(points: List<Double>): List<Double> = if (points.size <= MAX_EQUITY) points else points.filterIndexed { i, _ -> i % 2 == 0 || i == points.lastIndex }

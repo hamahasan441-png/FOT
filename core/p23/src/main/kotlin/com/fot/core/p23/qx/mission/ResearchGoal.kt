@@ -39,6 +39,9 @@ data class ResearchGoal(
     val topics: List<MissionTopic> = MissionTopic.entries,
     /** The owner wants to see the evidence on the chart when the research is complete. */
     val onChart: Boolean = false,
+    /** The first and the last time that the owner chose in the form, or null for all of the history. */
+    val fromMs: Long? = null,
+    val toMs: Long? = null,
 ) {
     fun matches(instrument: String): Boolean {
         val name = plain(instrument.substringAfterLast(':'))

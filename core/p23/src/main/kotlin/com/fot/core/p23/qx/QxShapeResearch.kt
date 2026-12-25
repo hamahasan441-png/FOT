@@ -32,8 +32,12 @@ import java.util.Locale
 class QxShapeResearch(
     private val catalog: FileDatasetCatalog,
     private val trials: TrialRegistry?,
+    /** The first time that the study may read, or null for the oldest bar. */
+    private val fromMs: Long?,
     private val developmentLimit: (String) -> Long?,
 ) {
+    constructor(catalog: FileDatasetCatalog, trials: TrialRegistry?, developmentLimit: (String) -> Long?) : this(catalog, trials, null, developmentLimit)
+
     sealed interface Result {
         data class Unavailable(val reason: String) : Result
         /** [trials] is null when nothing is stored, as in a session without persistence. */
@@ -52,7 +56,7 @@ class QxShapeResearch(
     }
 
     fun run(datasetId: String, size: Int, stop: () -> Boolean = { false }): Result {
-        val bars = when (val b = StudyBars.load(catalog, datasetId, PatternStudy.MAX_BARS, developmentLimit)) {
+        val bars = when (val b = StudyBars.load(catalog, datasetId, PatternStudy.MAX_BARS, fromMs, developmentLimit)) {
             is StudyBars.Unavailable -> return Result.Unavailable(b.reason)
             is StudyBars.Ready -> b
         }

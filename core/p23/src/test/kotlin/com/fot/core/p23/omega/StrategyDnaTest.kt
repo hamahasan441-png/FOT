@@ -9,6 +9,7 @@ import com.fot.core.indicators.factor.FactorField
 import com.fot.core.model.AssetClass
 import com.fot.core.model.Candle
 import com.fot.core.model.Direction
+import com.fot.core.model.FuturesState
 import com.fot.core.model.Timeframe
 import com.fot.core.p23.omega.dna.DnaBench
 import com.fot.core.p23.omega.dna.DnaChanges
@@ -31,10 +32,15 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.Random
+import kotlin.math.exp
 
 class StrategyDnaTest {
     private val formulas = listOf("delta(close, 5)", "mean(close, 5) - mean(close, 20)")
     private val all = FactorField.entries.toSet()
+    /** A walk with the accounts of small traders, who sell what rose and buy what fell. */
+    private fun walk(count: Int, seed: Int, start: Double = 100.0) = MadeMarkets.walk(count, seed, start = start).let { bars ->
+        bars.mapIndexed { i, c -> c.copy(futures = FuturesState(longShort = exp(-(c.close - bars[maxOf(0, i - 20)].close) / start * 20))) }
+    }
     private val costs = ExecutionCosts(slippagePct = 0.01, commissionPct = 0.02)
     private fun gene(k: GeneKind) = Gene(k, formula = if (k == GeneKind.FORMULA_EXTREME) formulas[0] else "")
     private fun dna(k: GeneKind) = when (k.role) {
@@ -104,9 +110,9 @@ class StrategyDnaTest {
 
     /** On prices that are turned upside down a long trade starts where a short one started before. */
     @Test fun theShortSideIsTheMirrorOfTheLongSide() {
-        val bars = MadeMarkets.walk(1_200, seed = 4, start = 1_000.0)
+        val bars = walk(1_200, seed = 4, start = 1_000.0)
         val top = 2_000.0
-        val mirror = bars.map { it.copy(open = top - it.open, high = top - it.low, low = top - it.high, close = top - it.close, boughtVolume = it.volume - it.boughtVolume!!) }
+        val mirror = bars.map { it.copy(open = top - it.open, high = top - it.low, low = top - it.high, close = top - it.close, boughtVolume = it.volume - it.boughtVolume!!, futures = FuturesState(longShort = 1 / it.futures!!.longShort!!)) }
         // These look at the size of moves in percent, which is another number upside down, and are the same for both sides.
         val same = setOf(GeneKind.VOLATILITY_HIGH, GeneKind.VOLATILITY_LOW)
         for (k in GeneKind.entries - same) for (gene in listOf(gene(k)) + many(300, k.ordinal + 7L).flatMap { it.genes }.filter { it.kind == k }.take(3)) {
@@ -120,7 +126,7 @@ class StrategyDnaTest {
     }
 
     @Test fun laterBarsChangeNoSignal() {
-        val bars = MadeMarkets.walk(700, seed = 9)
+        val bars = walk(700, seed = 9)
         for (d in GeneKind.entries.map(::dna) + many(60, 5)) {
             val s = compile(d)
             val whole = SharedStrategyEvaluator.evaluateSeries(s, bars)
@@ -130,7 +136,7 @@ class StrategyDnaTest {
 
     /** The search uses the engine of every other backtest and must not see other trades than the final test. */
     @Test fun theBenchGivesTheTradesOfTheBacktest() {
-        val series = MadeMarkets.series(MadeMarkets.walk(3_000, seed = 2))
+        val series = MadeMarkets.series(walk(3_000, seed = 2))
         val bench = DnaBench(series, costs, AssetClass.CRYPTO)
         var trades = 0
         for (d in GeneKind.entries.map(::dna) + many(40, 11)) {
@@ -149,10 +155,10 @@ class StrategyDnaTest {
     }
 
     @Test fun theSearchCannotSeeTheLaterPart() {
-        val bars = MadeMarkets.walk(3_000, seed = 6)
+        val bars = walk(3_000, seed = 6)
         val cut = DnaBench(MadeMarkets.series(bars), costs, AssetClass.CRYPTO).searchTo
         // Everything after the first part is replaced by another market.
-        val other = MadeMarkets.walk(3_000, seed = 60)
+        val other = walk(3_000, seed = 60)
         val scale = bars[cut].close / other[cut].close
         val changed = bars.subList(0, cut + 1) + other.drop(cut + 1).map { it.copy(open = it.open * scale, high = it.high * scale, low = it.low * scale, close = it.close * scale) }
         val a = DnaBench(MadeMarkets.series(bars), costs, AssetClass.CRYPTO)
