@@ -29,7 +29,8 @@ import com.fot.core.p23.marketdata.fetch.BinanceMarket
 
 /**
  * Downloads real crypto candles from the public Binance archive to this phone (Phase 04). The owner
- * starts every download and accepts the publisher's terms first; nothing is fetched on its own.
+ * starts every download here and accepts the publisher's terms first. The researcher fetches by itself only what its
+ * questions need, and only after the owner accepted the same terms there.
  */
 @Composable
 internal fun ArchiveDownloadSection(controller: AutonomousController) {
@@ -88,7 +89,7 @@ internal fun ArchiveDownloadSection(controller: AutonomousController) {
             FotTextField(value = from, onValueChange = { from = it.take(7) }, label = "First month, for example 2024-01", singleLine = true, modifier = Modifier.fillMaxWidth().testTag("archive_from"))
             FotTextField(value = to, onValueChange = { to = it.take(7) }, label = "Last month, for example 2024-12", singleLine = true, modifier = Modifier.fillMaxWidth().testTag("archive_to"))
             Text(
-                "The data is licensed for non-commercial use and your own personal trading. Do not share or sell it. Attribution: Binance Vision.",
+                ARCHIVE_LICENCE,
                 color = colors.textSecondary, style = FotTheme.tokens.type.caption,
             )
             QuantActionRow {
@@ -116,3 +117,5 @@ internal fun ArchiveDownloadSection(controller: AutonomousController) {
         }
     }
 }
+
+internal const val ARCHIVE_LICENCE = "The data is licensed for non-commercial use and your own personal trading. Do not share or sell it. Attribution: Binance Vision."

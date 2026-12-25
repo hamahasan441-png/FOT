@@ -227,6 +227,7 @@ Rules:
 
 **As built (V5 R07, `delivery/R07_EVIDENCE.md`):**
 - Monitor: lower CUSUM, k = 0.5 σ and h = 4.0 σ of the OOS baseline, at least 30 baseline and 5 paper trades (policy `fot-degradation-policy-0.1-PROVISIONAL`). INACTIVE with a reason otherwise. O(1), 7.9 ns per update on JVM. Since step O2 the policy is `fot-degradation-policy-0.2-PROVISIONAL`: k is half of the edge of the baseline (0.05 to 0.5 σ), and h follows from one false alarm in about 338 trades.
+- Since step O3 FOT can start missions by itself (`fot-qx/integration/PHASE17_RESEARCHER.md`). Their rules can be confirmed only by prices that did not exist when they were found.
 - Flags: DEGRADATION_SUSPECTED, REGIME_UNFAMILIAR (fewer than 10 OOS trades in the current regime), FRAGILE_PARAMETERS. "Start review" creates a DRAFT child version; the steps are recorded in the version history (a KnowledgeLedger entry per step is not written yet).
 - `HumanConfirmation`: private constructor, factory behind a `@RequiresOptIn(ERROR)` marker that only the confirmation panel opts into; not serializable; single use; bound to purpose and target. Version store schema 2 records `ConfirmationRecord`s.
 - Optimizer policy: `policy/optimizer_allowlist.json`, schema 1, `valueAreaPct` only.

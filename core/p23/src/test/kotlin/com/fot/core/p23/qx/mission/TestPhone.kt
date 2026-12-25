@@ -31,24 +31,24 @@ import java.io.File
 import java.util.Random
 
 /** One installation. [open] again reads the same files, as after a restart. */
-internal class TestPhone(val dir: File) {
+internal class TestPhone(val dir: File, private val now: () -> Long = { NOW }) {
     val catalog = FileDatasetCatalog(File(dir, "catalog"))
     val missions = MissionStore(File(dir, "missions"))
     val bridge = QxResearchBridge(DatasetSourceResolver(CatalogSeriesProvider(catalog)))
     val plans = QxFrozenPlanStore(File(dir, "plans"), bridge, missions::developmentLimit)
-    val memory = ResearchMemoryStore(File(dir, "memory.json")) { NOW }
+    val memory = ResearchMemoryStore(File(dir, "memory.json")) { now() }
     val experiments = ImmutableExperimentStore(File(dir, "experiments.json"))
     val trials = TrialRegistry(File(dir, "trials.jsonl")) { 1L }
-    val protocol = ResearchProtocol(experiments, memory, ProtocolRunStore(File(dir, "runs.json")), catalog, KnowledgeLedger(memory) { NOW }, trials = trials)
+    val protocol = ResearchProtocol(experiments, memory, ProtocolRunStore(File(dir, "runs.json")), catalog, KnowledgeLedger(memory) { now() }, trials = trials)
     var plansRun = 0
     var asked = ArrayList<String>()
     var answer: () -> QxDiscoveryResult = { QxDiscoveryResult.Blocked("no model") }
-    val artifacts = ArtifactFactory(File(dir, "artifacts.json"), { AgentToolCatalog.all }) { NOW }
+    val artifacts = ArtifactFactory(File(dir, "artifacts.json"), { AgentToolCatalog.all }) { now() }
     val runner = MissionRunner(missions, catalog, bridge, plans, experiments, memory, trials, { KnowledgeSearchResult(emptyList(), 0, emptyMap()) },
         runPlan = { id, token -> plansRun++; bridge.run((plans.restore(id) as QxPlanResult.Ready).prepared, protocol, ProtocolRunOptions(cancellation = token)) },
-        propose = { _, _, goal -> asked += goal; answer() }, nowMs = { NOW }, artifacts = artifacts)
+        propose = { _, _, goal -> asked += goal; answer() }, nowMs = now, artifacts = artifacts)
 
-    fun open() = TestPhone(dir)
+    fun open() = TestPhone(dir, now)
 
     /**
      * Test prices that return to 1000 by the share [pull] of the distance. After [calmFrom] they do not return

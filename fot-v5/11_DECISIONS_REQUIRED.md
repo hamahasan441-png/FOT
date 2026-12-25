@@ -199,6 +199,16 @@ The 20 D13 decisions from Phase 1 (`fot-p1/registers/decision_register.json`) re
 - **What does not change:** no rule is approved without the owner. AI costs nothing until the owner sets a key and a limit.
 - **Limits:** a rule with a weak effect is found later or not at all. No real model took the exam yet.
 
+### V5-DEC-20 — FOT researches by itself at night
+
+- **Status:** **DECIDED** — 2026-12-25, by the owner, who approved step O3 of the plan "V7 OMEGA".
+- **Why:** the owner wants to set the goal and the limits only. FOT chooses the questions, tests them and learns from the answers.
+- **Effect:** when the owner switched it on, FOT asks at most 2 questions in a night and tests at most 100 rules in a month, on BTC, ETH, SOL, XRP and PAXG. Every question is shown with its reason. A rule that passed becomes a candidate, gets a slot of the paper desk and is asked on the other markets. `fot-qx/integration/PHASE17_RESEARCHER.md` holds the rules.
+- **Effect, downloads:** this changes the rule that nothing is fetched on its own. After the owner accepted the terms of the Binance archive once, for the researcher, it downloads the months that its questions need. The download screen for the owner still asks each time.
+- **Effect, desk:** FOT may give a slot to a rule that it found, end an observer for it, and end a rule that it placed when it loses more than luck explains. It does not touch what the owner placed as a contender.
+- **What does not change:** no strategy is approved, no limit is raised, no AI is asked and no order is sent. Only prices that did not exist when a rule was found can confirm it. "Stop everything" stops the researcher too.
+- **Limits:** Android decides when an app that is not open gets time. The seven nights were simulated on real prices and not on a phone.
+
 ## 2. Phase 1 D13 decisions touched by V5 (all remain UNDECIDED)
 
 | D13 | Title | V5 packages that touch it | How the package stays neutral |

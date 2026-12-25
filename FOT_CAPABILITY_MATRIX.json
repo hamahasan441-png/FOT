@@ -16,7 +16,7 @@
   "android_device": "EMULATOR when a test of the CI ran on an Android 15 emulator. Nothing ran on a real phone."
  },
  "counts": {
-  "VERIFIED": 72,
+  "VERIFIED": 77,
   "PARTIAL": 3,
   "UNCONNECTED": 1,
   "MISSING": 4,
@@ -1541,6 +1541,103 @@
    "real_data": "NO",
    "android_device": "NO",
    "limits": "Tested with scripts. No real model took it yet, because there is no key."
+  },
+  {
+   "id": "CAP-085",
+   "area": "Research",
+   "capability": "A list of questions that FOT can ask by itself, and the choice of the next one with its reason",
+   "state": "VERIFIED",
+   "entry_point": "Research, Discovery, Researcher",
+   "code": [
+    "core/p23/src/main/kotlin/com/fot/core/p23/qx/researcher/IdeaBank.kt",
+    "core/p23/src/main/kotlin/com/fot/core/p23/qx/researcher/QuestionBook.kt",
+    "core/p23/src/main/kotlin/com/fot/core/p23/qx/mission/MissionQuestion.kt"
+   ],
+   "tests": [
+    "QuestionBookTest",
+    "ResearcherTest",
+    "ResearcherUiTest"
+   ],
+   "real_data": "YES",
+   "android_device": "NO",
+   "limits": "Ten written reasons, four conditions and their pairs. No new kind of reason is invented. It only buys."
+  },
+  {
+   "id": "CAP-086",
+   "area": "Research",
+   "capability": "Research at night without being asked, within 2 questions a night and 100 rules a month",
+   "state": "VERIFIED",
+   "entry_point": "Research, Discovery, Researcher",
+   "code": [
+    "core/p23/src/main/kotlin/com/fot/core/p23/qx/researcher/Researcher.kt",
+    "core/p23/src/main/kotlin/com/fot/core/p23/qx/researcher/ResearcherLimits.kt",
+    "feature/autonomous/src/main/java/com/fot/feature/autonomous/ResearcherController.kt",
+    "app/src/main/java/com/fot/app/ResearcherWork.kt"
+   ],
+   "tests": [
+    "ResearcherTest",
+    "ResearcherUiTest"
+   ],
+   "real_data": "YES",
+   "android_device": "NO",
+   "limits": "Seven nights were simulated on real prices: 14 questions, 18 rules, none passed. Not tried on a phone. Android decides when a closed app gets time."
+  },
+  {
+   "id": "CAP-087",
+   "area": "Validation",
+   "capability": "A rule that FOT found itself is confirmed only by prices that did not exist then, and is asked on the other markets",
+   "state": "VERIFIED",
+   "entry_point": "Research, Rule versions",
+   "code": [
+    "core/p23/src/main/kotlin/com/fot/core/p23/qx/evolution/StrategyEvolution.kt",
+    "core/p23/src/main/kotlin/com/fot/core/p23/qx/mission/MissionRunner.kt",
+    "core/p23/src/main/kotlin/com/fot/core/p23/qx/researcher/Researcher.kt"
+   ],
+   "tests": [
+    "ResearcherTest",
+    "StrategyEvolutionTest"
+   ],
+   "real_data": "NO",
+   "android_device": "NO",
+   "limits": "A rule needs 30 trades on new prices, which takes months. No rule on real prices came that far."
+  },
+  {
+   "id": "CAP-088",
+   "area": "Execution",
+   "capability": "A rule that passed takes a slot of the paper desk by itself, and leaves it when it loses more than luck explains",
+   "state": "VERIFIED",
+   "entry_point": "Research, Paper Trading, Paper desk",
+   "code": [
+    "core/p23/src/main/kotlin/com/fot/core/p23/qx/researcher/Researcher.kt",
+    "core/p23/src/main/kotlin/com/fot/core/p23/desk/DeskObservers.kt",
+    "feature/autonomous/src/main/java/com/fot/feature/autonomous/DeskController.kt"
+   ],
+   "tests": [
+    "ResearcherTest",
+    "ResearcherUiTest",
+    "PaperDeskTest"
+   ],
+   "real_data": "NO",
+   "android_device": "NO",
+   "limits": "Only what FOT placed itself is taken off. It needs the live prices to be on."
+  },
+  {
+   "id": "CAP-089",
+   "area": "Governance",
+   "capability": "FOT checks its own work: limits, count of all tests, prices, problems and its rules on the desk, and stops itself after three problems",
+   "state": "VERIFIED",
+   "entry_point": "Research, Discovery, Researcher",
+   "code": [
+    "core/p23/src/main/kotlin/com/fot/core/p23/qx/researcher/Researcher.kt",
+    "feature/autonomous/src/main/java/com/fot/feature/autonomous/ResearcherSection.kt"
+   ],
+   "tests": [
+    "ResearcherTest",
+    "ResearcherUiTest"
+   ],
+   "real_data": "YES",
+   "android_device": "NO",
+   "limits": "It says what is wrong and repairs nothing."
   }
  ],
  "unconnected_types": [

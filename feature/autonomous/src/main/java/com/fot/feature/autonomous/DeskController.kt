@@ -14,6 +14,7 @@ import com.fot.core.p23.desk.DeskObservers
 import com.fot.core.p23.desk.DeskSeries
 import com.fot.core.p23.desk.DeskSlot
 import com.fot.core.p23.desk.DeskSpreads
+import com.fot.core.p23.desk.DeskVerdict
 import com.fot.core.p23.desk.MeasuredSpread
 import com.fot.core.p23.desk.PaperDesk
 import com.fot.core.p23.desk.SlotKind
@@ -118,7 +119,7 @@ class DeskController internal constructor(private val folder: File?, private val
     /** Why the desk must not look now, or null. Also says when to look again, if time alone can change it. */
     private fun hold(d: PaperDesk): Pair<String?, Long?>? = when {
         d.state.slots.isEmpty() || d.state.stopped -> null to null
-        !controller.live.settings.active -> "Live prices of Binance are off. Switch them on in Settings." to null
+        !controller.live.settings.active -> LIVE_OFF to null
         controller.backups?.working != null -> "A backup is being saved or restored." to now() + RETRY_MS / 5
         !visible && d.state.onlyCharging && !controller.power.phone().charging -> "It goes on when the phone charges. This is your setting." to null
         now() < pausedUntilMs -> "The exchange asked for a pause." to pausedUntilMs
@@ -227,7 +228,7 @@ class DeskController internal constructor(private val folder: File?, private val
 
     /** Network. */
     private fun put(d: PaperDesk, kind: SlotKind, rule: com.fot.core.strategy.model.StrategyDefinition, name: String, symbol: String, timeframe: Timeframe, versionId: String?, maxBars: Int?): String? {
-        if (!controller.live.settings.active) return "Live prices of Binance are off. Switch them on in Settings."
+        if (!controller.live.settings.active) return LIVE_OFF
         val instrument: Instrument = when (val got = provider.lookup(symbol)) {
             is ProviderResult.Success -> got.value
             is ProviderResult.Failure -> return "$symbol: ${got.message}"
@@ -241,20 +242,52 @@ class DeskController internal constructor(private val folder: File?, private val
         }
     }
 
+    /** Waits for what the owner asked for before. Not for the main thread. */
+    private fun <T> after(work: (PaperDesk) -> T): T = orders.submit(java.util.concurrent.Callable { work(open()) }).get()
+
+    /** The researcher gives [version] a slot, and an observer makes room when none is free. Returns why it must wait, or null. Network. */
+    fun place(version: StrategyVersionRecord): String? = after { d ->
+        val market = StrategyEvolution.market(version)
+        when {
+            d.state.slots.any { it.versionId == version.versionId } -> null
+            d.state.stopped -> "The paper desk is stopped."
+            !controller.live.settings.active -> LIVE_OFF
+            market == null -> "The market of this rule is not known."
+            else -> room(d, market.first) ?: put(d, SlotKind.CONTENDER, version.definition, version.name, market.first, market.second, version.versionId, StrategyEvolution.management(version).maxBarsInTrade)
+        }
+    }.also { changed(); wake() }
+
+    private fun room(d: PaperDesk, symbol: String): String? {
+        if (d.freeSlot() != null) return null
+        d.state.slots.firstOrNull { it.ending != null }?.let { return "Slot ${it.number} is free when its open trade is closed." }
+        val goes = DeskObservers.leaves(d.state.slots, symbol) ?: return "All ${PaperDesk.SLOTS} slots hold contenders."
+        d.remove(goes.id, "It makes room for a contender")
+        return if (d.freeSlot() != null) null else "Slot ${goes.number} is free when its open trade is closed."
+    }
+
+    /** Contenders that lose more than luck explains. */
+    fun losing(): Set<String> = after { d -> d.board().scores.filter { it.slot.ending == null && it.verdict == DeskVerdict.LOSES }.mapNotNullTo(HashSet()) { it.slot.versionId } }
+
+    fun endVersion(versionId: String, why: String) {
+        after { d -> d.state.slots.filter { it.versionId == versionId && it.ending == null }.forEach { d.remove(it.id, why) } }
+        changed()
+    }
+
     fun remove(slot: DeskSlot) = order("${slot.name} is being ended.") { d ->
         d.remove(slot.id)
         if (d.state.slots.any { it.id == slot.id }) "Its open trade is closed at the next open. Then the slot is free." else "Slot ${slot.number} is free."
     }
 
-    /** One press for everything that runs by itself: the desk, its background work, a research mission and the session of the chart. */
+    /** One press for everything that runs by itself: the desk, its background work, the researcher, a research mission and the session of the chart. */
     fun stopEverything() {
+        controller.researcher.switch(false)
         controller.pauseMission()
         message = null
         orders.execute {
             val d = open()
             d.stop(now())
             if (controller.paperEngine?.paused == false) controller.paperPause()
-            controller.publish { message = "Everything is stopped. When you start the desk again, it checks the stop and target of its open trades for the time between."; waiting = null; nextLookMs = null }
+            controller.publish { message = "Everything is stopped, also the researcher. When you start the desk again, it checks the stop and target of its open trades for the time between."; waiting = null; nextLookMs = null }
             changed()
             wake()
         }
@@ -279,5 +312,6 @@ class DeskController internal constructor(private val folder: File?, private val
         /** The exchange needs a moment to finish a candle. */
         const val SETTLE_MS = 3_000L
         const val RETRY_MS = 5 * 60_000L
+        private const val LIVE_OFF = "Live prices of Binance are off. Switch them on in Settings."
     }
 }

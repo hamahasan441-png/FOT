@@ -39,8 +39,9 @@ class ResearchPower internal constructor(file: File?) {
 
     fun hold(waiting: Boolean = false): String? = runCatching { phone() }.getOrNull()?.let { rules.hold(it, waiting) }
 
-    /** Runs [work] and stops it at its next safe point when the phone needs a rest. */
-    internal fun <T> guard(token: OptimizationCancellation, work: () -> T): T {
+    /** Runs [work] and stops it at its next safe point when the phone needs a rest, or for a reason of [more]. */
+    internal fun <T> guard(token: OptimizationCancellation, more: () -> String? = { null }, work: () -> T): T {
+        fun hold() = this.hold() ?: more()
         hold()?.let(token::hold)
         val watch = thread(name = "fot-power", isDaemon = true) {
             try { while (!token.isCancelled) { Thread.sleep(checkEveryMs); hold()?.let(token::hold) } } catch (_: InterruptedException) { }

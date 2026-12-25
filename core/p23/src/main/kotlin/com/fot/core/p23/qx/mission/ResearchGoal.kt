@@ -4,12 +4,22 @@ import com.fot.core.common.format.plainDigits
 import com.fot.core.model.AssetClass
 import com.fot.core.model.InstrumentClassifier
 import com.fot.core.model.Timeframe
+import com.fot.core.p23.qx.QxRecipeFamily
 import kotlinx.serialization.Serializable
 
 /** What a mission looks at. Every topic has its own studies and rules. */
 @Serializable
 enum class MissionTopic(val label: String) {
-    LEVELS("Support and resistance"), TREND("Trend"), REVERSION("Return to the mean"), FACTORS("Factors"), PATTERNS("Patterns")
+    LEVELS("Support and resistance"), TREND("Trend"), REVERSION("Return to the mean"), FACTORS("Factors"), PATTERNS("Patterns");
+
+    companion object {
+        fun of(family: QxRecipeFamily): MissionTopic = when (family) {
+            QxRecipeFamily.EMA_CROSS, QxRecipeFamily.EMA_RSI_CONFIRM -> TREND
+            QxRecipeFamily.RSI_REVERSION -> REVERSION
+            QxRecipeFamily.FACTOR_SCORE -> FACTORS
+            QxRecipeFamily.LEVEL_BOUNCE -> LEVELS
+        }
+    }
 }
 
 /** The instruction of the owner, as far as FOT can read it without a model. Nothing is guessed. */

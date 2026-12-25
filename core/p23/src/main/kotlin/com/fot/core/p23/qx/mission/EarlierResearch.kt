@@ -70,13 +70,14 @@ class EarlierResearch(private val plans: QxFrozenPlanStore, private val experime
         TestedRule(p.specHash, draft, p.request.assetClass, p.request.frozenAtMs, e.verdict, e.acceptanceChecks.any { it.passed && it.criterion.startsWith(RandomEntryTest.METHOD) })
     }?.sortedWith(compareBy({ it.atMs }, { it.planId }))
 
-    /**
-     * Rules that passed every test on another market with the same bars, newest first. A rule that failed on
-     * untouched bars there is left out.
-     */
-    fun transfers(tests: List<TestedRule>, instrument: String, like: TestedRule.() -> Boolean): List<TestedRule> {
+    /** The rules of [tests] that passed every test. One that failed on untouched bars later is left out. None when the missions cannot be read. */
+    fun passed(tests: List<TestedRule>): List<TestedRule> {
         val refuted = missions.all()?.flatMap { m -> m.holdout?.takeIf { it.outcome == HoldoutOutcome.NOT_CONFIRMED }?.let { h -> m.candidates.filter { it.number == h.candidate } }.orEmpty() }
             ?.mapNotNullTo(HashSet()) { it.planId } ?: return emptyList()
-        return tests.filter { it.verdict == "ACCEPTED" && !it.draft.symbol.equals(instrument, true) && it.planId !in refuted && it.like() }.reversed().distinctBy { it.draft.recipe.configurationKey() }
+        return tests.filter { it.verdict == "ACCEPTED" && it.planId !in refuted }
     }
+
+    /** Rules that passed every test on another market with the same bars, newest first. */
+    fun transfers(tests: List<TestedRule>, instrument: String, like: TestedRule.() -> Boolean): List<TestedRule> =
+        passed(tests).filter { !it.draft.symbol.equals(instrument, true) && it.like() }.reversed().distinctBy { it.draft.recipe.configurationKey() }
 }
