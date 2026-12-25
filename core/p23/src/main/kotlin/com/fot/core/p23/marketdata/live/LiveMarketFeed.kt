@@ -1,6 +1,7 @@
 package com.fot.core.p23.marketdata.live
 
 import com.fot.core.common.FotClock
+import com.fot.core.marketdata.FreshnessEvaluator
 import com.fot.core.marketdata.GapDetector
 import com.fot.core.marketdata.HistoryRequest
 import com.fot.core.marketdata.InMemoryTimeSeriesRepository
@@ -119,7 +120,11 @@ class LiveMarketFeed(
         private val barMs = id.timeframe.minutes * 60_000L
         private val key = SeriesKey(provider.identity.feedId, id.instrument.id, id.timeframe)
         private val repository = InMemoryTimeSeriesRepository(maxBars)
-        private val pipeline = MarketDataPipeline(provider, repository, clock = FotClock { provider.exchangeNowMs() }, gapDetector = GapDetector { provider.closedAt(id.instrument, it) })
+        private val pipeline = MarketDataPipeline(
+            provider, repository, clock = FotClock { provider.exchangeNowMs() },
+            gapDetector = GapDetector { provider.closedAt(id.instrument, it) },
+            freshnessEvaluator = FreshnessEvaluator(settleMs = BinanceSpotProvider.SETTLE_MS + AFTER_BAR_MS),
+        )
         private var lastPrice: Double? = null
         private var offer: Pair<Double?, Double?> = null to null
         private var late = 0

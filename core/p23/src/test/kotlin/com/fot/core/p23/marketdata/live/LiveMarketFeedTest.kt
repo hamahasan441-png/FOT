@@ -143,6 +143,30 @@ class LiveMarketFeedTest {
     }
 
     @Test
+    fun `a feed stays live while the bar that just ended settles`() {
+        val end = (exchange.now / minute + 1) * minute
+        exchange.now = end + 500
+        val settling = step().updates.single()
+        assertEquals("the bar that just ended is not handed on yet", end - 2 * minute, settling.snapshot.candles.last().openTimeEpochMs)
+        assertEquals("LIVE", settling.snapshot.statusBadge)
+        assertTrue(settling.snapshot.isLive)
+        exchange.now = end + 2_000L
+        val settled = step().updates.single()
+        assertEquals(end - minute, settled.snapshot.candles.last().openTimeEpochMs)
+        assertEquals("LIVE", settled.snapshot.statusBadge)
+    }
+
+    @Test
+    fun `a bar that is still missing after it settled makes the feed delayed`() {
+        val end = (exchange.now / minute + 1) * minute
+        exchange.absent += end - minute
+        exchange.now = end + 2_001L
+        val state = step().updates.single()
+        assertEquals(end - 2 * minute, state.snapshot.candles.last().openTimeEpochMs)
+        assertEquals("LICENSED FEED · DELAYED", state.snapshot.statusBadge)
+    }
+
+    @Test
     fun `between long bars the feed still checks once a minute that the exchange answers`() {
         val first = step(h1)
         assertEquals(exchange.now + LiveMarketFeed.HEARTBEAT_MS, first.nextAtMs)
