@@ -97,6 +97,11 @@ jobs:
           python3 tools/v5/contrast_check.py
           python3 tools/v5/scan_shell.py
 
+      - name: OMEGA traceability (every named class and test exists)
+        run: |
+          python3 -m unittest discover -s tools/omega -p 'test_check*.py' -v
+          python3 tools/omega/check_traceability.py
+
       - name: P2.3 Python service tests (Dukascopy BI5 ingestor, VectorBT worker mock mode)
         run: |
           (cd services/dukascopy_ingestor && python3 -m unittest discover -s tests -v)

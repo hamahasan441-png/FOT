@@ -1,0 +1,84 @@
+# OMEGA: checklist
+
+The order of the work. `docs/OMEGA_TRACEABILITY.md` says for each requirement which code and tests prove it, and
+`docs/OMEGA_WORKLOG.md` says what was run and what comes next. A box is ticked only when its tests ran and passed.
+
+## A. Audit and baseline
+- [x] Read the contract, the code, the open defects and the owner's decisions (`docs/OMEGA_AUDIT.md`)
+- [x] One row for each requirement, checked by `tools/omega/check_traceability.py`
+- [x] All unit tests, lint, APK builds, scans and service tests once before the first change
+- [x] The checker runs in CI
+
+## B. Build, crashes, security
+- [ ] Failures of the baseline fixed at the root
+- [x] Look ahead in the invalidation price of a structure break (OA-07)
+- [ ] Errors that `runCatching` drops are kept where they matter
+- [ ] Scan for secrets and for the versions of the libraries in CI
+- [ ] Old saved data still loads (missions, plans, settings, database)
+- [x] DEF-048 looked at again
+
+## C. Data and providers
+- [x] The ten kinds of events, checks and flags
+- [x] Order, duplicates, holes and restart of numbered streams
+- [x] Order book from a snapshot and its changes (DEF-015)
+- [x] Stream of trades, best prices and book of the exchange, with the old way as the fallback
+- [x] Bid and ask ticks saved in checked daily files, and given to the event simulator
+- [x] Contracts with tick, multiplier, currency, sessions, expiry
+- [x] Futures joined without a look ahead
+- [x] Trades of one market are never the order flow of another
+- [x] Screen with the true state of each source
+- [x] Real market or empty state at the first start
+
+## D. Chart, UI, performance
+- [ ] Layout, texts and gestures of the chart without repeated work
+- [ ] Frame times p50, p95, p99 and jank in Diagnostics
+- [ ] Smart, Pro and X on the same chart and state
+- [ ] Tentative and confirmed signals, saved once
+- [ ] Mission form and OMEGA Lab
+- [ ] Settings: profiles, storage, deletion, notifications
+
+## E. Engines
+- [x] Contract, registry and bus of the 24 engines
+- [x] Engines 1 to 4, 5 to 8, 9 to 12, 13 to 16, 17 to 20, 21 to 24
+- [x] Evidence graph and World Model
+- [x] No result changes when later bars come, tested for each engine
+- [ ] The engines, the World Model and the saved signals on the screens
+
+## F. Master AI
+- [ ] Provider adapters with streaming, limits, cost and usage
+- [ ] Mission, inventory, compute and compare tools
+- [ ] Voice on every screen
+- [ ] Hostile texts give no permission
+
+## G. Mission, simulator, validation
+- [ ] Exact dates, frozen baseline, state machine
+- [ ] Strategy DNA, operators, archive, four loops
+- [ ] Hypothesis graph and conditions for a new test
+- [ ] Multiplier, margin, currency, sessions in the simulator
+- [ ] All stress tests, export, same result on a rerun
+
+## H. Paper, demo, risk
+- [ ] Full gate, kill switch, order IDs, reconciliation
+- [ ] Locked demo adapter; no code for orders with real money
+
+## I. Release
+- [ ] Profiles, process death, low storage, lost network, refused permissions
+- [ ] Clean build, lint, all tests, release APK with checksum
+- [ ] Second pass over the contract and the final report
+
+## Acceptance list of the contract (section 13)
+Each line is ticked in the last pass only.
+- [ ] Existing features inventoried and preserved or migrated
+- [ ] Three screens, one chart, Smart/Pro/X, fullscreen Lab, voice and text
+- [ ] 24 engines wired, tested, aware of what data they have
+- [ ] One Master AI, seven layers, four loops, chosen provider and model
+- [ ] Real provenance, authorised adapters, no server of our own
+- [ ] Exact dates, one instrument, optional idea, ZIP import, budgets
+- [ ] Live view of the research, pause, resume, cancel, checkpoints
+- [ ] Frozen baseline, hypothesis graph, DNA, formulas, negative knowledge, meta learning, champion and challenger
+- [ ] No repaint, saved signals, no second alert, no leak
+- [ ] Costs, walk-forward, untouched holdout, stress, same result again
+- [ ] Paper, demo and real apart, fixed risk gate, safe keys
+- [ ] Smooth UI measured under load, accessible, adapts to the device
+- [ ] No made data or results, no dead controls, no silent failures
+- [ ] Regression tests, release build, evidence, known limits

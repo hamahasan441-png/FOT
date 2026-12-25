@@ -1,0 +1,184 @@
+# OMEGA traceability
+
+One row for each requirement of the OMEGA contract (2026-12-25). `python3 tools/omega/check_traceability.py` checks that every named file and test exists.
+
+**States**
+
+- **VERIFIED**: built, wired to the app, and its tests passed in a recorded run (`OMEGA_WORKLOG.md`).
+- **IMPLEMENTED**: built and wired, but a part of the check is still open. The last column says which.
+- **PARTIAL**: a part of the requirement exists. The last column names what is missing.
+- **BLOCKED**: needs something from outside. The last column gives the evidence.
+- **NOT STARTED**: nothing exists yet.
+
+Class names in the columns are unique file names without `.kt`.
+
+## 1 Audit
+
+| ID | Requirement | State | Code | Tests | Evidence or gap |
+|---|---|---|---|---|---|
+| 1.1 | Audit of repository, routes, adapters, engines, call paths | IMPLEMENTED | - | - | `docs/OMEGA_AUDIT.md` |
+| 1.2 | Baseline of builds and tests with exit codes | IMPLEMENTED | - | - | `docs/OMEGA_WORKLOG.md`: the unchanged code and each later run |
+| 1.3 | Matrix from requirement to code and tests | IMPLEMENTED | - | - | This file and its checker |
+| 1.4 | Work log that a new session can go on from | IMPLEMENTED | - | - | `docs/OMEGA_WORKLOG.md` |
+
+## 2 Architecture
+
+| ID | Requirement | State | Code | Tests | Evidence or gap |
+|---|---|---|---|---|---|
+| 2.1 | Android standalone, no server needed | IMPLEMENTED | AppContainer | NavigationAndShellTest | Services in `services/` are optional tools |
+| 2.2 | One Master AI, one chosen provider and model at a time | PARTIAL | QxAgentSession | QxAgentSessionTest | OpenRouter only |
+| 2.3 | Exactly three main screens | IMPLEMENTED | FotApp | N02AppShellTest |  |
+| 2.4 | Fullscreen OMEGA Lab, opened by Start Backtest | NOT STARTED | - | - |  |
+| 2.5 | Voice and text everywhere | PARTIAL | Speech | - | Only in the Master AI sheet |
+| 2.6 | No dependency cycles | IMPLEMENTED | - | - | Gradle refuses cycles |
+
+## 3 Data
+
+| ID | Requirement | State | Code | Tests | Evidence or gap |
+|---|---|---|---|---|---|
+| 3.1 | Dukascopy tick history | PARTIAL | Bi5Bars, QuoteArchive | DatasetFileImporterTest, QuoteArchiveTest | Files can be imported as bars and as bid and ask ticks. Direct download: see the audit, section 6 |
+| 3.2 | JForex live and demo prices | BLOCKED | JForexSdk, JForexBridgeSource | JForexAdapterTest | Built. Needs the owner's account to verify |
+| 3.3 | Rithmic trades and depth | BLOCKED | - | - | Protocol files and access come only from Rithmic |
+| 3.4 | Myfxbook retail sentiment | NOT STARTED | - | - |  |
+| 3.5 | XM sentiment | BLOCKED | - | - | No public interface found |
+| 3.6 | ZIP and CSV import with protection and quotas | IMPLEMENTED | BoundedZipExtractor, CsvDatasetImporter | BoundedZipExtractorTest |  |
+| 3.7 | Canonical events, all ten kinds | IMPLEMENTED | FeedEvents, MarketDataContracts | FeedGateTest, MarketDataContractTest | All ten kinds. Account and order events come from the simulated broker only |
+| 3.8 | Order, duplicates, gaps, reconnect, clock drift, backpressure | IMPLEMENTED | FeedGate, LiveBook, MarketStream | FeedGateTest, LiveBookTest, MarketStreamTest | Tested against made streams. The real exchange cannot be reached from here (DEF-015) |
+| 3.9 | Instrument metadata: tick, multiplier, currency, sessions, expiry | IMPLEMENTED | Contracts | ContractsTest | One record with tick, multiplier, currency, sessions and expiry |
+| 3.10 | Futures rolls without a look ahead | IMPLEMENTED | Contracts | ContractsTest | A roll uses the volume of finished days only; the original contracts stay. No source delivers futures yet |
+| 3.11 | GC order flow is never shown as XAUUSD order flow | IMPLEMENTED | Contracts, FeedGate | ContractsTest, FeedGateTest | Trades carry their market and venue, and an engine refuses those of another one |
+| 3.12 | Downloads that resume, with checksums, coverage, cancel | IMPLEMENTED | ResumableDownloader | ResumableDownloaderTest, BinanceArchiveTest |  |
+| 3.13 | Exact bid and ask for execution | PARTIAL | EventEngine, QuoteArchive, QuoteFills | EventEngineTest, QuoteFillsTest | Saved bid and ask reach the simulator. The check of accepted rules with them comes with phase G |
+| 3.14 | Screen with real capabilities and freshness | IMPLEMENTED | ProviderMatrix, SourcesSection | SourcesUiTest |  |
+| 3.15 | Real market or empty state at the first start | IMPLEMENTED | FirstMarket, FotApp | FirstMarketTest |  |
+
+## 4 Interface and speed
+
+| ID | Requirement | State | Code | Tests | Evidence or gap |
+|---|---|---|---|---|---|
+| 4.1 | One dominant chart, portrait and landscape | IMPLEMENTED | ChartPaneView | N02AppShellTest |  |
+| 4.2 | Smart, Pro and X modes on the same state | NOT STARTED | - | - |  |
+| 4.3 | Smart: BUY, SELL, WAIT, NO TRADE with levels and invalidation | NOT STARTED | - | - |  |
+| 4.4 | Tentative and confirmed signals, immutable IDs | PARTIAL | SignalLedger, WorldModel | WorldModelTest | Tested. No screen shows it yet |
+| 4.5 | AI drawings with undo, owner's drawings kept | IMPLEMENTED | AiStage | ChartControlTest, ChartDrawingToolsTest |  |
+| 4.6 | Transitions of 120 to 250 ms, reduced motion | IMPLEMENTED | FotWindowClass | FotWindowClassTest |  |
+| 4.7 | Frame times p50, p95, p99 and jank, measured in the app | PARTIAL | MainActivity | - | Debug log only |
+| 4.8 | No heavy work on the UI thread, stable state | PARTIAL | ChartPaneView | - | Costs listed in the audit |
+| 4.9 | Research form with instrument, timeframe, dates, idea, budgets | PARTIAL | MissionPanel | - | Free text, no dates |
+| 4.10 | Lab: replay, graph, queue, lineage, equity, folds, rejections, resources | NOT STARTED | - | - |  |
+| 4.11 | Settings without dead controls | PARTIAL | SettingsCategories | - | No resource profile, quota or notification settings |
+| 4.12 | Frame rate on a real device | BLOCKED | - | - | No phone or emulator here |
+
+## 5 Engines
+
+| ID | Requirement | State | Code | Tests | Evidence or gap |
+|---|---|---|---|---|---|
+| 5.0 | Common typed contract, registry, event bus | PARTIAL | EngineContract, EngineRuntime | EngineTest | Tested. No screen shows it yet |
+| 5.1 | Market structure | PARTIAL | MarketEngines, SmcDetector | EngineTest, SmcDetectorTest | Tested. No screen shows it yet |
+| 5.2 | Regime | PARTIAL | MarketEngines, HiddenStates | EngineTest | The hidden states are used only where they were better on later bars. No screen shows it yet |
+| 5.3 | Levels | PARTIAL | MarketEngines, LevelStudy | EngineTest, LevelStudyTest | Tested. No screen shows it yet |
+| 5.4 | Several timeframes, closed bars only | PARTIAL | MarketEngines | EngineTest | Tested. No screen shows it yet |
+| 5.5 | Volume profile | PARTIAL | OrderFlowEngines | EngineTest | Tested. No screen shows it yet |
+| 5.6 | Delta, CVD, imbalance | PARTIAL | OrderFlowEngines, OrderFlowAnalytics | EngineTest, OrderFlowTest | Tested. No screen shows it yet |
+| 5.7 | Big trades | PARTIAL | OrderFlowEngines | EngineTest | Tested. No screen shows it yet |
+| 5.8 | Absorption, exhaustion, iceberg candidates | PARTIAL | OrderFlowEngines, HiddenOrders | EngineTest, LiveBookTest | Tested. No screen shows it yet |
+| 5.9 | Visible depth and inferred liquidity, apart | PARTIAL | LiquidityEngines | EngineTest | Tested. No screen shows it yet |
+| 5.10 | Sweeps, failed breakouts, reclaim | PARTIAL | LiquidityEngines | EngineTest | Tested. No screen shows it yet |
+| 5.11 | Auction acceptance, rejection, value migration | PARTIAL | LiquidityEngines | EngineTest | Tested. No screen shows it yet |
+| 5.12 | Trap candidates | PARTIAL | LiquidityEngines | EngineTest | Tested. No screen shows it yet |
+| 5.13 | Calibrated probabilities and abstention | PARTIAL | PredictiveEngines | EngineTest | Tested. No screen shows it yet |
+| 5.14 | Scenarios with bands | PARTIAL | PredictiveEngines, ScenarioModel | EngineTest, ScenarioModelTest | Tested. No screen shows it yet |
+| 5.15 | Sentiment, as known at the time | PARTIAL | PredictiveEngines, CftcPositions | EngineTest, CftcPositionsTest | No source for retail accounts. No screen shows it yet |
+| 5.16 | Anomaly and distribution shift | PARTIAL | PredictiveEngines | EngineTest | Tested. No screen shows it yet |
+| 5.17 | Entry check | PARTIAL | ExecutionEngines | EngineTest | Tested. No screen shows it yet |
+| 5.18 | Size, exposure, drawdown, tail risk | PARTIAL | ExecutionEngines, RiskEngine | EngineTest, HardeningRiskTest | Tested. No screen shows it yet |
+| 5.19 | Structural, volatility and time exits | PARTIAL | ExecutionEngines, BarRules | EngineTest, BarRulesTest, EventEngineTest | The stop behind the structure is the same in both simulators. The engine is on no screen yet |
+| 5.20 | Spread, news, staleness, uncertainty filters | PARTIAL | ExecutionEngines | EngineTest | Tested. No screen shows it yet |
+| 5.21 | Strategy and feature discovery | PARTIAL | ResearchEngines, QxLevelResearch | EngineTest, QxLevelResearchTest | The missions do not fill the engine yet |
+| 5.22 | Symbolic formulas | PARTIAL | ResearchEngines, FormulaSearch | EngineTest, FormulaSearchTest | The missions do not fill the engine yet |
+| 5.23 | Mutation, crossover, simplification, diversity | PARTIAL | DnaSearch, DnaChanges, ResearchEngines | DnaSearchTest | The search is tested. No mission starts it yet |
+| 5.24 | Learning and negative knowledge | PARTIAL | ResearchEngines, KnowledgeLedger | EngineTest, KnowledgeLedgerTest | The missions do not fill the engine yet |
+| 5.25 | Evidence graph without double counting | PARTIAL | EvidenceGraph | EngineTest | Tested. No screen shows it yet |
+| 5.26 | World Model | PARTIAL | WorldModel | WorldModelTest | Tested. No screen shows it yet |
+
+## 6 Master AI
+
+| ID | Requirement | State | Code | Tests | Evidence or gap |
+|---|---|---|---|---|---|
+| 6.1 | Seven layers in one AI, Mission Director | PARTIAL | MissionRunner | MissionRunnerTest |  |
+| 6.2 | Typed tools with time limits, permissions, errors | IMPLEMENTED | ToolRegistry | AgentRunnerTest |  |
+| 6.3 | Mission, compare, inventory and compute tools | PARTIAL | AgentTools | AgentRunnerTest |  |
+| 6.4 | Provider adapters with streaming, limits, cost, usage | PARTIAL | QxOpenRouterHttp | QxOpenRouterHttpTest | One provider, no streaming |
+| 6.5 | Outside text gives no permission | IMPLEMENTED | AgentTools | AgentRunnerTest |  |
+| 6.6 | AI cannot change risk limits, checks or holdout | IMPLEMENTED | AgentTools | AgentRunnerTest |  |
+
+## 7 Mission
+
+| ID | Requirement | State | Code | Tests | Evidence or gap |
+|---|---|---|---|---|---|
+| 7.1 | Exact dates, one instrument, coverage check | PARTIAL | MissionRunner | MissionRunnerTest | No dates |
+| 7.2 | Frozen baseline with hashes, seed, costs, code, objective | NOT STARTED | - | - |  |
+| 7.3 | Contract state machine and five end states | PARTIAL | ResearchMission | MissionRunnerTest | No INCONCLUSIVE, no BLOCKED |
+| 7.4 | Four loops | PARTIAL | DnaSearch | DnaSearchTest | No mission starts it yet |
+| 7.5 | Hypothesis graph | NOT STARTED | - | - |  |
+| 7.6 | Strategy DNA compiled by a closed language | PARTIAL | StrategyDna, QxAiDiscovery | StrategyDnaTest | 21 parts, both sides, structural stop, time of day. No mission builds them yet |
+| 7.7 | Mutation, crossover, simplification, ablation, Pareto | PARTIAL | DnaChanges, DnaSearch | DnaSearchTest | No mission starts it yet |
+| 7.8 | Director chooses by information, novelty, cost | PARTIAL | MissionRunner | MissionRunnerTest |  |
+| 7.9 | Exact resume from a checkpoint | IMPLEMENTED | MissionRunner | MissionRunnerTest |  |
+| 7.10 | Negative knowledge with conditions for a new test | PARTIAL | KnowledgeLedger | KnowledgeLedgerTest |  |
+| 7.11 | Champion and challenger, no silent change | IMPLEMENTED | StrategyEvolution | StrategyEvolutionTest |  |
+| 7.12 | Portfolio check of validated rules | IMPLEMENTED | PortfolioRisk | PortfolioRiskTest |  |
+
+## 8 Verification
+
+| ID | Requirement | State | Code | Tests | Evidence or gap |
+|---|---|---|---|---|---|
+| 8.1 | Event simulator with order types, latency, partial fills | IMPLEMENTED | EventEngine | EventEngineTest |  |
+| 8.2 | Multiplier, margin, currency, sessions | NOT STARTED | - | - |  |
+| 8.3 | Careful rule when a bar touches stop and target | IMPLEMENTED | BarRules | BarRulesTest |  |
+| 8.4 | One alert for each confirmed signal, none from history | PARTIAL | SignalLedger | WorldModelTest | Tested. No screen shows it yet |
+| 8.5 | Results do not change when later bars come | PARTIAL | SharedExecutionEngine, EngineRuntime, StrategyDna | ExecutionPropertiesTest, EngineTest, StrategyDnaTest | Tested for the 24 engines, the parts of a strategy and the simulator |
+| 8.6 | Purged walk-forward, single-use holdout | IMPLEMENTED | WalkForwardOptimizer | WalkForwardTest |  |
+| 8.7 | Deflated Sharpe, count of all trials | IMPLEMENTED | DeflatedSharpe | StatisticalValidationTest |  |
+| 8.8 | Stress tests, all nine kinds | PARTIAL | CostStress | StatisticalValidationTest |  |
+| 8.9 | CSV and JSON export, report, same result on a rerun | PARTIAL | BacktestLab | - |  |
+
+## 9 Memory
+
+| ID | Requirement | State | Code | Tests | Evidence or gap |
+|---|---|---|---|---|---|
+| 9.1 | Versioned stores, atomic writes, recovery | IMPLEMENTED | P23JsonStore | AppBackupTest |  |
+| 9.2 | No experiment twice, lineage | IMPLEMENTED | TrialRegistry | MissionRunnerTest |  |
+| 9.3 | Quotas, export, deletion by the owner | PARTIAL | AppBackup | AppBackupTest |  |
+| 9.4 | Drift stops trust in a rule | IMPLEMENTED | DegradationMonitor | R07GovernanceTest |  |
+| 9.5 | Model registry with range, version, calibration, rollback | PARTIAL | LevelModel | LevelModelsTest |  |
+
+## 10 Safety
+
+| ID | Requirement | State | Code | Tests | Evidence or gap |
+|---|---|---|---|---|---|
+| 10.1 | Paper by default, visible mode | IMPLEMENTED | UnifiedTerminalScreen | - |  |
+| 10.2 | Gate: position, daily loss, drawdown, exposure | IMPLEMENTED | RiskEngine | HardeningRiskTest |  |
+| 10.3 | Gate: leverage, spread, quote age, order rate, instrument | NOT STARTED | - | - |  |
+| 10.4 | Kill switch, cancel is not close | PARTIAL | PaperDesk | PaperDeskTest |  |
+| 10.5 | Order IDs without duplicates, reconcile, no blind retry | PARTIAL | Orders | EventEngineTest | Only inside the simulator |
+| 10.6 | Demo orders, separate consent | NOT STARTED | - | - |  |
+| 10.7 | Orders with real money | BLOCKED | - | - | Owner decision V5-DEC-11, no verified account |
+| 10.8 | Keystore, TLS, redacted logs, scans | PARTIAL | QxCredentialVault | QxDevicePersistenceTest | No dependency scan |
+
+## 11 Resources
+
+| ID | Requirement | State | Code | Tests | Evidence or gap |
+|---|---|---|---|---|---|
+| 11.1 | Eco, Balanced, OMEGA profiles | NOT STARTED | - | - |  |
+| 11.2 | Limits, cancel, waits for heat, battery, storage | IMPLEMENTED | ResearchPower | - |  |
+| 11.3 | Process death, rotation, permission denial tests | PARTIAL | - | - | Some restart tests exist, no complete set |
+
+## 12 Release
+
+| ID | Requirement | State | Code | Tests | Evidence or gap |
+|---|---|---|---|---|---|
+| 12.1 | Clean build, lint, tests, release APK with checksum | NOT STARTED | - | - |  |
+| 12.2 | Signed release | BLOCKED | - | - | The key belongs to the owner |
+| 12.3 | Install and start on a device | BLOCKED | - | - | No device here |
+| 12.4 | Final report, second pass over the contract | NOT STARTED | - | - |  |
