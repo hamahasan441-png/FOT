@@ -1,0 +1,208 @@
+package com.fot.app
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTouchInput
+import com.fot.core.charts.template.ReadingMode
+import com.fot.core.designsystem.theme.FotTheme
+import com.fot.core.model.AssetClass
+import com.fot.core.model.Instrument
+import com.fot.core.model.InstrumentId
+import com.fot.core.p23.marketdata.live.BinanceSpotProvider
+import com.fot.core.p23.marketdata.live.LiveFeedSettings
+import com.fot.core.p23.marketdata.live.LiveMarketFeed
+import com.fot.core.p23.omega.engine.ScenarioEngine
+import com.fot.feature.workspace.terminal.ChartRenderProbe
+import com.fot.feature.workspace.terminal.ChartTerminalScreen
+import com.fot.feature.workspace.terminal.ResearchChart
+import com.fot.feature.workspace.terminal.TerminalController
+import com.fot.feature.workspace.terminal.TradesOnChart
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowLooper
+import java.io.File
+
+/** Smart, Pro and X on the one chart. The exchange is made for the test. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [36], qualifiers = "w412dp-h915dp-xhdpi")
+class ReadingUiTest {
+    @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+    @get:Rule val temp = TemporaryFolder()
+
+    private val btc = Instrument(InstrumentId("BTCUSDT"), "BTCUSDT", "BTC/USDT, Binance spot", AssetClass.CRYPTO, "USDT", 2, 0.01, demoOnly = false)
+    private val hour = 3_600_000L
+    private var now = 1_797_292_800_000L + 30 * 24 * hour + hour / 2
+    private lateinit var t: TerminalController
+
+    private fun live(dir: File = temp.newFolder()): File {
+        t = TerminalController(filesDir = dir, wallClockMs = { now })
+        assertTrue(t.updateLiveSettings(LiveFeedSettings(termsAccepted = true, enabled = true, instruments = listOf(btc))))
+        t.updateActivePane(instrumentId = "BTCUSDT", timeframeLabel = "1H")
+        receive()
+        return dir
+    }
+
+    private fun receive() {
+        val feed = LiveMarketFeed(BinanceSpotProvider(binanceAnswers { now }) { now }, { now }, historyBars = 500)
+        t.publishLive(feed.step(t.liveWanted()).updates, feed.clockOffsetMs)
+    }
+
+    private fun show() { rule.setContent { FotTheme { ChartTerminalScreen(controller = t) } }; rule.waitForIdle() }
+    private fun waitUntil(condition: () -> Boolean) { rule.waitUntil(60_000) { ShadowLooper.idleMainLooper(); condition() }; rule.waitForIdle() }
+    private fun click(tag: String) { rule.onNodeWithTag(tag).performSemanticsAction(SemanticsActions.OnClick); rule.waitForIdle() }
+    private fun count(tag: String) = rule.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().size
+    private fun spoken(tag: String) = rule.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode().config[SemanticsProperties.ContentDescription].joinToString(" ")
+    private fun drawn(): List<Pair<String, Offset>> {
+        rule.runOnIdle { rule.activity.window.decorView.run { draw(Canvas(Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888))) } }
+        return ChartRenderProbe.lastReadings
+    }
+
+    @Test
+    fun theThreeModesShowPartsOfTheSameReadingOnTheSameChart() {
+        val dir = live()
+        show()
+        assertEquals("the app starts with the small one", ReadingMode.SMART, t.readings.mode)
+        waitUntil { t.readingOf() != null }
+        val smart = t.readingOf()!!
+        rule.onNodeWithTag("reading_verdict", useUnmergedTree = true).assertTextContains(smart.world.verdict.label)
+        assertTrue(spoken("reading_pill"), spoken("reading_pill").startsWith("Smart mode. ${smart.world.verdict.label}"))
+        val bars = t.candlesFor(0)
+        assertEquals("the reading is about the last finished bar", bars.last().openTimeEpochMs + hour, smart.world.closedMs)
+
+        click("reading_pill")
+        assertEquals(1, count("reading_sheet"))
+        assertEquals(1, count("reading_answer"))
+        assertEquals("Smart shows no list of numbers", 0, count("reading_facts"))
+        click("reading_mode_PRO")
+        assertEquals(1, count("reading_facts"))
+        assertTrue(t.readingOf()!!.world === smart.world)
+        click("reading_mode_X")
+        assertTrue("a change of the mode calculates nothing", t.readingOf()!!.world === smart.world)
+        val fan = smart.readings.of(ScenarioEngine)!!.points.size
+        assertTrue("the scenarios have their places after the last bar", t.viewportFor(0, t.state.activePane(), bars.size).space >= fan)
+        assertTrue(spoken("chart_reading_layer"), "% of the paths" in spoken("chart_reading_layer"))
+        assertTrue("the chart is the same one", bars === t.candlesFor(0) || bars == t.candlesFor(0))
+        // The next start has the same mode.
+        assertEquals(ReadingMode.X, TerminalController(filesDir = dir, wallClockMs = { now }).readings.mode)
+
+        click("reading_mode_OFF")
+        assertNull(t.readingOf())
+        assertEquals(0, count("reading_pill") + count("chart_reading_layer"))
+        t.readings.toggle()
+        waitUntil { t.readingOf() != null }
+        assertEquals("back to the last mode", ReadingMode.X, t.readings.mode)
+    }
+
+    @Test
+    fun aMarkOpensItsEvidenceWithSourceAndTimes() {
+        live()
+        t.readings.choose(ReadingMode.PRO)
+        show()
+        waitUntil { t.readingOf() != null }
+        rule.waitForIdle()
+        val marks = drawn()
+        val r = t.readingOf()!!
+        assertTrue("$marks", marks.isNotEmpty() && marks.all { it.first in r.evidence || r.signals.any { s -> s.id == it.first } })
+        val (id, at) = marks.last()
+        rule.onNodeWithTag("terminal_chart_pane_0").performTouchInput { click(at) }
+        waitUntil { t.readings.open }
+        val chosen = t.readings.chosen!!
+        assertTrue("$id or one next to it", marks.any { it.first == chosen })
+        assertEquals(1, count("reading_evidence_$chosen") + count("reading_signal_$chosen"))
+        assertNull("the tap is not a tap on a bar", t.crosshairForPane(0))
+        t.readings.close()
+        rule.waitForIdle()
+        assertEquals(0, count("reading_sheet"))
+    }
+
+    @Test
+    fun theRunningBarIsDrawnApartAndNeverJoinsTheFinishedOnes() {
+        live()
+        show()
+        assertEquals(1, count("chart_forming_bar"))
+        assertTrue(spoken("chart_forming_bar").startsWith("Running bar, not finished"))
+        val running = t.formingOn(t.state.activePane())!!
+        assertTrue(t.candlesFor(0).none { it.openTimeEpochMs == running.openTimeEpochMs })
+        waitUntil { t.readingOf()?.tentative != null }
+        // The bar ends, and the reading follows.
+        val before = t.readingOf()!!.world.closedMs
+        now += hour
+        rule.runOnIdle { receive() }
+        waitUntil { t.readingOf()?.world?.closedMs == before + hour }
+        // A replay shows the past: no running bar, and a reading that ends where the replay is.
+        rule.runOnIdle { t.toggleReplay(); t.stepReplay(-20) }
+        assertEquals(0, count("chart_forming_bar"))
+        val past = t.state.replayAsOfMs!!
+        waitUntil { t.readingOf() != null }
+        assertTrue(t.readingOf()!!.world.closedMs <= past)
+        assertNull(t.readingOf()!!.tentative)
+        assertTrue(t.readingOf()!!.signals.all { it.closedMs <= past })
+    }
+
+    @Test
+    fun demoBarsAreReadAndNamedButNothingIsSaved() {
+        val dir = temp.newFolder()
+        t = TerminalController(filesDir = dir)
+        show()
+        waitUntil { t.readingOf() != null }
+        assertTrue(t.readingOf()!!.world.synthetic)
+        click("reading_pill")
+        assertTrue(t.readingOf()!!.signals.isEmpty())
+        assertFalse(File(dir, "signals.json").exists())
+        assertEquals("without a live market there is nothing to load", 0, count("reading_trades"))
+    }
+
+    @Test
+    fun singleTradesRunOnlyWhileTheOwnerWantsThemAndSeesPro() {
+        live()
+        val said = ArrayList<String>()
+        var on = false
+        t.readings.trades = object : TradesOnChart {
+            override val on get() = on
+            override val message: String? = null
+            override val offered = true
+            override fun switch(wanted: Boolean) { on = wanted; said += "switch $wanted" }
+            override fun shown(isVisible: Boolean) { said += "shown $isVisible" }
+            override fun follow() { }
+        }
+        show()
+        waitUntil { t.readingOf() != null }
+        assertEquals("Smart needs none", emptyList<String>(), said)
+        click("reading_pill"); click("reading_mode_PRO")
+        assertEquals(listOf("shown true"), said)
+        click("reading_trades")
+        assertEquals("switch true", said.last())
+        click("reading_mode_SMART")
+        assertEquals("shown false", said.last())
+    }
+
+    @Test
+    fun theChartOfTheResearchHasNoReading() {
+        live()
+        rule.setContent { FotTheme { ResearchChart(t) } }
+        rule.waitForIdle()
+        assertEquals(0, count("reading_pill") + count("chart_reading_layer"))
+        assertNotNull(t.formingOn(t.state.activePane()))
+    }
+}

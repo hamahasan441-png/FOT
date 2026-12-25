@@ -48,6 +48,8 @@ internal class ChartFrame {
     var volumePlot: ChartPlot? = null
     /** The marks of Master AI that are in view. */
     var marks: List<MarkBox> = emptyList()
+    /** The marks of the engines that are in view. */
+    var readings: List<ReadingBox> = emptyList()
 }
 
 /**

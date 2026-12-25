@@ -62,7 +62,7 @@ class LiveFeedController internal constructor(
         fun follow(wanted: Set<LiveSeriesId>) {
             val run = visible && on()
             if (run) {
-                runner.watch(wanted.filterTo(LinkedHashSet()) { mine(it.instrument) })
+                runner.watch(wanted.filterTo(LinkedHashSet()) { mine(it.instrument) }, setOfNotNull(terminal.liveOnChart()?.takeIf { mine(it.instrument) }))
                 runner.start()
             } else if (started) {
                 runner.stop()

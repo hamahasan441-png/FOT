@@ -527,7 +527,8 @@ class PaperTradingEngine(
         PaperRiskPolicy.migrate(riskPolicy)
     } else null
     val riskPolicy: PaperRiskPolicy = initialPolicyMigration?.policy ?: riskPolicy
-    private val riskPct: Double = minOf(this.riskPolicy.maxRiskPerTradePctCap, strategy.riskRequirements.maxRiskPerTradePercent)
+    /** The part of the account that one new position may lose at its stop, in percent. */
+    val riskPct: Double = minOf(this.riskPolicy.maxRiskPerTradePctCap, strategy.riskRequirements.maxRiskPerTradePercent)
 
     var nextBarIndex: Int = startIndex.coerceIn(0, lastCandleIndex + 1)
         private set

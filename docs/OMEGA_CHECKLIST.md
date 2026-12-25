@@ -32,7 +32,7 @@ The order of the work. `docs/OMEGA_TRACEABILITY.md` says for each requirement wh
 ## D. Chart, UI, performance
 - [ ] Layout, texts and gestures of the chart without repeated work
 - [ ] Frame times p50, p95, p99 and jank in Diagnostics
-- [ ] Smart, Pro and X on the same chart and state
+- [x] Smart, Pro and X on the same chart and state
 - [ ] Tentative and confirmed signals, saved once
 - [x] Mission form and OMEGA Lab
 - [ ] Settings: profiles, storage, deletion, notifications

@@ -62,8 +62,10 @@ import com.fot.core.p23.ai.RemoteCallResult
 import com.fot.core.p23.marketdata.CrossProviderComparison
 import com.fot.core.p23.marketdata.LegacyMarketDataBridge
 import com.fot.core.p23.marketdata.RoutedResult
+import com.fot.core.p23.omega.chart.ReadingContext
 import com.fot.core.p23.omega.dna.SavedSearch
 import com.fot.core.p23.omega.dna.SearchStore
+import com.fot.core.p23.omega.engine.AccountState
 import com.fot.core.p23.qx.mission.MissionBudget
 import com.fot.core.p23.qx.mission.MissionForm
 import com.fot.core.p23.qx.mission.MissionRunner
@@ -394,6 +396,8 @@ class AutonomousController(
             override fun own() = onMain { terminal.drawingObjects(terminal.state.activePaneIndex).filter { it.id.startsWith(com.fot.core.p23.agent.ChartDrawingTools.PREFIX) } }
         }
         facade.toolBackend.chart = chartControl
+        terminal.readings.context = ::readingContext
+        terminal.readings.trades = trades
         // Tools run on their own thread; this must not take the lock of the controller.
         facade.toolBackend.levelForecast = ::levelForecast
         facade.toolBackend.realClock = terminal::realNowMs
@@ -1984,6 +1988,21 @@ class AutonomousController(
         if (next.restoreRejected || !store.save(next.snapshot())) return engine
         paperBars.replace(paperBarKey(live), rolled.bars)
         return next
+    }
+
+    /** What the engines of the chart may know apart from its bars. Only what is there already; nothing is requested for it. */
+    private fun readingContext(): ReadingContext {
+        val market = terminal.liveOnChart() ?: return ReadingContext()
+        val account = paperEngine?.let { engine ->
+            val s = engine.summary()
+            val policy = engine.riskPolicy
+            AccountState(
+                terminal.marketNowMs(), s.equity, s.openExposure, s.dailyPnlPct, s.weeklyPnlPct,
+                if (s.highWaterMark > 0) 100 * (s.highWaterMark - s.equity) / s.highWaterMark else null,
+                engine.riskPct, policy.maxExposurePct, policy.maxDailyLossPct, policy.maxDrawdownPct, policy.minRiskReward,
+            )
+        }
+        return ReadingContext(flow = trades.flow, positions = if (positions.enabled) positions.stored(market.instrument.symbol) else null, account = account)
     }
 
     /** New live candles: open forecasts get their answers, and the session on this series goes on, also one that was saved before a restart. */

@@ -27,6 +27,7 @@ import com.fot.core.charts.engine.ChartMode
 import com.fot.core.charts.engine.ChartPaneLayout
 import com.fot.core.charts.engine.ChartType
 import com.fot.core.charts.template.ChartLayers
+import com.fot.core.charts.template.ReadingMode
 import com.fot.core.common.format.PriceFormatter
 import com.fot.core.designsystem.components.FotButton
 import com.fot.core.designsystem.components.FotButtonSize
@@ -154,6 +155,9 @@ private fun ViewTools(controller: TerminalController) {
 /** What the chart shows, from top to bottom. */
 @Composable
 private fun LayerTools(controller: TerminalController) {
+    Tools("Reading of the engines") {
+        ReadingMode.entries.forEach { m -> FotFilterChip(m.label, controller.readings.mode == m, { controller.readings.choose(m) }, testTag = "terminal_reading_${m.name}") }
+    }
     Column(Modifier.fillMaxWidth().testTag("terminal_layers_panel")) {
         controller.shownLayers.forEachIndexed { index, layerId ->
             Row(verticalAlignment = Alignment.CenterVertically) {

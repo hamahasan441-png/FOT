@@ -14,7 +14,9 @@ import com.fot.feature.workspace.terminal.TerminalController
 @Composable
 internal fun LiveFeedEffect(live: LiveFeedController, terminal: TerminalController) {
     val wanted by remember(live, terminal) { derivedStateOf { terminal.liveWanted() } }
-    LaunchedEffect(live, wanted) { live.follow(wanted) }
+    // The series on the active pane is asked for more often, so a change of the pane counts too.
+    val looked by remember(live, terminal) { derivedStateOf { terminal.liveOnChart() } }
+    LaunchedEffect(live, wanted, looked) { live.follow(wanted) }
     LifecycleStartEffect(live) {
         live.appVisible(true)
         onStopOrDispose { live.appVisible(false) }

@@ -43,6 +43,8 @@ class LiveMarketFeedTest {
         @Volatile var answer: ((FetchRequest) -> FetchResponse?) = { null }
         /** Minutes the exchange has no bar for. */
         val absent = HashSet<Long>()
+        /** The exchange has no bar before this time. */
+        var listedMs = Long.MIN_VALUE
         /** Bars whose trade details contradict them. */
         val contradicting = HashSet<Long>()
         val urls = ArrayList<String>()
@@ -67,7 +69,8 @@ class LiveMarketFeedTest {
             val limit = query.getValue("limit").toInt()
             val running = now / bar * bar
             val since = query["startTime"]?.toLong()
-            val opens = if (since == null) (limit - 1 downTo 0).map { running - it * bar } else generateSequence((since + bar - 1) / bar * bar) { it + bar }.takeWhile { it <= running }.take(limit).toList()
+            val end = query["endTime"]?.toLong()?.let { Math.floorDiv(it, bar) * bar } ?: running
+            val opens = if (since == null) (limit - 1 downTo 0).map { end - it * bar }.filter { it >= listedMs } else generateSequence((since + bar - 1) / bar * bar) { it + bar }.takeWhile { it <= running }.take(limit).toList()
             return opens.filter { it !in absent }.joinToString(",", "[", "]") { t ->
                 // The running bar has another close than the finished one will have.
                 val close = if (t == running) price(t) + 0.5 else price(t)
@@ -174,6 +177,71 @@ class LiveMarketFeedTest {
         val again = step(h1).updates.single()
         assertEquals(first.updates.single().snapshot.candles, again.snapshot.candles)
         assertEquals("LIVE", again.snapshot.statusBadge)
+    }
+
+    @Test
+    fun `the series that the owner looks at is asked for more often and has its running bar`() {
+        exchange.listedMs = exchange.now - 30 * 60 * minute
+        step(h1)
+        feed.near = setOf(h1)
+        step(h1) // there are no older bars
+        exchange.now += LiveMarketFeed.NEAR_MS
+        val got = step(h1)
+        val state = got.updates.single()
+        assertEquals(exchange.now + LiveMarketFeed.NEAR_MS, got.nextAtMs)
+        assertEquals("the running bar follows the finished ones", state.snapshot.candles.last().openTimeEpochMs + 60 * minute, state.forming!!.openTimeEpochMs)
+        assertTrue(state.snapshot.candles.none { it.openTimeEpochMs == state.forming!!.openTimeEpochMs })
+        feed.near = emptySet()
+        exchange.now += LiveMarketFeed.NEAR_MS
+        assertEquals(exchange.now + LiveMarketFeed.HEARTBEAT_MS, step(h1).nextAtMs)
+        // A failure takes the running bar away, and looking at the chart does not shorten the pause after it.
+        exchange.answer = { throw IOException("offline") }
+        exchange.now += LiveMarketFeed.HEARTBEAT_MS
+        val lost = step(h1)
+        assertNull(lost.updates.single().forming)
+        exchange.answer = { null }
+        feed.near = setOf(h1)
+        assertTrue(step(h1).updates.isEmpty())
+    }
+
+    @Test
+    fun `the chart gets older bars after the newest ones, and never the same twice`() {
+        val deep = LiveMarketFeed(provider, exchange::phone, FeedRateLimiter(100, 1_000L), historyBars = 50, deepBars = 1_200)
+        fun next() = deep.step(listOf(m1))
+        deep.near = setOf(m1)
+        val first = next()
+        val newest = first.updates.single().snapshot.candles
+        assertEquals(49, newest.size)
+        assertEquals("the older ones follow at once", exchange.now, first.nextAtMs)
+        next()
+        val whole = next().updates.single()
+        assertEquals("LIVE", whole.snapshot.statusBadge)
+        val bars = whole.snapshot.candles
+        assertTrue("${bars.size}", bars.size >= 1_200)
+        assertEquals(newest, bars.takeLast(49))
+        assertTrue("no hole and no bar twice", bars.zipWithNext().all { (a, b) -> b.openTimeEpochMs - a.openTimeEpochMs == minute })
+        assertEquals(0, whole.snapshot.quality!!.duplicatesIgnored)
+        val asked = requests("klines").size
+        exchange.now += LiveMarketFeed.NEAR_MS
+        next()
+        assertEquals("it has enough and asks for the newest bar only", asked + 1, requests("klines").size)
+        assertTrue("startTime=" in requests("klines").last())
+        // Nobody looks at the other one, so it keeps what it needs for its price.
+        step(h1); step(h1)
+        assertTrue(requests("klines").takeLast(1).none { "endTime" in it })
+    }
+
+    @Test
+    fun `older bars that cannot be loaded do not stop the newest ones`() {
+        val deep = LiveMarketFeed(provider, exchange::phone, FeedRateLimiter(100, 1_000L), historyBars = 50)
+        deep.near = setOf(m1)
+        deep.step(listOf(m1))
+        exchange.answer = { if ("endTime" in it.url) throw IOException("offline") else null }
+        repeat(12) { exchange.now += minute; deep.step(listOf(m1)) }
+        val state = deep.step(listOf(m1)).updates.lastOrNull() ?: run { exchange.now += minute; deep.step(listOf(m1)).updates.single() }
+        assertEquals("LIVE", state.snapshot.statusBadge)
+        assertTrue(state.snapshot.candles.size < 100)
+        assertNull(state.problem)
     }
 
     @Test

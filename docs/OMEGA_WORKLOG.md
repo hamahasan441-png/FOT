@@ -81,6 +81,30 @@ Search on made prices: a weak effect that was built in is found. On pure chance 
 
 Not run for this slice: the whole regression, the release build and the benchmarks. CI runs the first two after the push.
 
+### Slice: Smart, Pro and X on the one chart
+
+What a person sees: a small line above the chart says BUY, SELL, WAIT or NO TRADE, with the reason. A tap opens the whole reading: the
+levels, what makes it wrong, the evidence for and against, what is not known, the saved signals and how they ended, and one line for each
+of the 24 engines. Smart shows entry, stop and target. Pro adds levels and order flow. X adds the scenarios after the last bar. All three
+show the same reading. A guess from the running bar carries a question mark and is never saved. A saved signal never changes.
+
+The work runs on one background thread. On this computer, not on a phone, a first reading of 5,000 bars took 579 ms and the next bar 526 ms.
+
+The series on the active chart is now asked for every 5 seconds and gets 2,000 bars, because the tested chances need 1,400.
+
+| Command | Exit code | Result |
+|---|---|---|
+| `ChartReaderTest` and all tests of the live feed | 0 | 71 tests, 0 failed |
+| 14 test classes of `:app` that touch the chart | 1 | 89 tests, 1 failed: it expected 499 bars, and the feed loads more now. The test was changed |
+| Live data, readings, Lab, missions, lint of both feature modules, `:app:assembleDebug` | 0 | 109 tests, 0 failed, lint 0 errors |
+| Live data, readings, replay, order flow, paper desk, `:core:autonomous:test`, `:core:charts:test` | 0 | 398 tests, 0 failed |
+| All scans in `tools/` and their 26 tests | 0 | |
+
+DEF-050: `java.nio.file` does not exist on Android 7. The library for older versions now brings it. The debug APK was read to check it.
+
+Not run for this slice: the whole regression, the release build and the benchmarks. A notification of the phone for a new signal is not
+built yet.
+
 ### Next step
 
-Phase D: Smart, Pro and X as modes of the one chart, with the saved signals. Then the speed of the chart.
+The speed of the chart: layout and texts once for each change, moving by less than a bar, frame times in Diagnostics.

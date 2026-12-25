@@ -1,0 +1,124 @@
+package com.fot.core.p23.omega.chart
+
+import com.fot.core.charts.template.ReadingMode
+import com.fot.core.model.Direction
+import com.fot.core.p23.omega.engine.AuctionEngine
+import com.fot.core.p23.omega.engine.DeltaEngine
+import com.fot.core.p23.omega.engine.EngineRegistry
+import com.fot.core.p23.omega.engine.EngineResult
+import com.fot.core.p23.omega.engine.LevelEngine
+import com.fot.core.p23.omega.engine.RegimeEngine
+import com.fot.core.p23.omega.engine.ScenarioEngine
+import com.fot.core.p23.omega.engine.SentimentEngine
+import com.fot.core.p23.omega.engine.ShiftEngine
+import com.fot.core.p23.omega.engine.StructureEngine
+import com.fot.core.p23.omega.engine.TimeframeEngine
+import com.fot.core.p23.omega.engine.BigTradeWatch
+import com.fot.core.p23.omega.engine.AbsorptionEngine
+import com.fot.core.p23.omega.engine.LiquidityEngine
+import com.fot.core.p23.omega.engine.ProbabilityReading
+import com.fot.core.p23.omega.engine.ProfileEngine
+import com.fot.core.p23.omega.engine.SweepEngine
+import com.fot.core.p23.omega.engine.TrapEngine
+import com.fot.core.p23.omega.engine.EngineId
+import com.fot.core.p23.omega.engine.ValueView
+import com.fot.core.p23.omega.engine.Verdict
+import java.util.Locale
+
+/** The reading in short words. Every number in them comes from an engine. */
+object ReadingWords {
+    fun way(d: Direction) = when (d) { Direction.LONG -> "up"; Direction.SHORT -> "down"; else -> "sideways" }
+    private fun pct(v: Double, digits: Int = 0) = String.format(Locale.ROOT, "%+.${digits}f %%", v * 100)
+    private fun share(v: Double) = String.format(Locale.ROOT, "%.0f %%", v * 100)
+
+    /** What the running bar would change, or null when it changes nothing. */
+    fun change(r: ChartReading): String? = r.tentative?.verdict?.takeIf { it != r.world.verdict }?.let { if (it == Verdict.BUY || it == Verdict.SELL) "${it.label}?" else null }
+
+    /** One line under the answer: the most telling fact of the mode. */
+    fun line(mode: ReadingMode, r: ChartReading): String? = when (mode) {
+        ReadingMode.OFF, ReadingMode.SMART -> null
+        ReadingMode.PRO -> listOfNotNull(r.readings.of(AuctionEngine)?.state?.label, r.readings.of(DeltaEngine)?.let { "delta ${pct(it.share)}" }).joinToString(", ").ifEmpty { null }
+        ReadingMode.X -> listOfNotNull(r.readings.of(RegimeEngine)?.label?.name?.lowercase()?.replace('_', ' '), r.readings.of(TimeframeEngine)?.let { t ->
+            val up = t.views.count { it.side == Direction.LONG }; val down = t.views.count { it.side == Direction.SHORT }
+            if (t.views.isEmpty()) null else if (up >= down) "$up of ${t.views.size} up" else "$down of ${t.views.size} down"
+        }).joinToString(", ").ifEmpty { null }
+    }
+
+    /** One fact of the reading: its name, its value and the engine that it comes from. */
+    data class Fact(val engine: EngineId, val name: String, val value: String)
+
+    /** The facts of a mode, or the reason why there are none. [price] writes a price, [time] a time in UTC. */
+    fun facts(mode: ReadingMode, r: ChartReading, price: (Double) -> String, time: (Long) -> String): List<Fact> = when (mode) {
+        ReadingMode.OFF, ReadingMode.SMART -> emptyList()
+        ReadingMode.PRO -> pro(r, price, time)
+        ReadingMode.X -> x(r, price, time)
+    }
+
+    private fun MutableList<Fact>.missing(r: ChartReading, id: EngineId) {
+        val why = when (val got = r.readings.results[id]) {
+            is EngineResult.Unavailable -> got.reason
+            is EngineResult.WarmingUp -> "It needs ${got.need} bars and has ${got.have}."
+            is EngineResult.Failed -> "It failed: ${got.error}"
+            null -> "It did not run."
+            is EngineResult.Ready<*> -> return
+        }
+        add(Fact(id, id.label, why))
+    }
+
+    private fun pro(r: ChartReading, price: (Double) -> String, time: (Long) -> String): List<Fact> = buildList {
+        r.readings.of(ProfileEngine)?.let { p ->
+            fun day(name: String, v: ValueView) = add(Fact(EngineId.PROFILE, name, "POC ${price(v.poc)}, value ${price(v.low)} to ${price(v.high)}"))
+            p.developing?.let { day("Today so far", it) }
+            p.previous?.let { day("Last day", it) }
+        } ?: missing(r, EngineId.PROFILE)
+        r.readings.of(AuctionEngine)?.let { add(Fact(EngineId.AUCTION, "Auction", it.state.label)) } ?: missing(r, EngineId.AUCTION)
+        r.readings.of(DeltaEngine)?.let { d -> add(Fact(EngineId.DELTA, "Delta, 20 bars", pct(d.share) + if (d.divergence != Direction.NEUTRAL) ", against a new extreme" else "")) } ?: missing(r, EngineId.DELTA)
+        r.readings.of(BigTradeWatch)?.let { b -> add(Fact(EngineId.BIG_TRADES, "Big trades", if (b.bought + b.sold > 0) "${b.trades.size}, ${share(b.bought / (b.bought + b.sold))} of them bought" else "None yet")) } ?: missing(r, EngineId.BIG_TRADES)
+        r.readings.of(AbsorptionEngine)?.let { a -> add(Fact(EngineId.ABSORPTION, "Absorption", a.candidates.lastOrNull()?.let { "${it.kind.label} candidate at ${it.price?.let(price) ?: "no price"}, ${time(it.knownMs)}" } ?: "No candidate")) } ?: missing(r, EngineId.ABSORPTION)
+        r.readings.of(SweepEngine)?.let { s -> add(Fact(EngineId.SWEEPS, "Last sweep", s.events.maxByOrNull { it.knownMs }?.let { "${it.kind.label} at ${price(it.level)}, ${time(it.knownMs)}" } ?: "None")) } ?: missing(r, EngineId.SWEEPS)
+        r.readings.of(TrapEngine)?.candidates?.maxByOrNull { it.knownMs }?.let { add(Fact(EngineId.TRAPS, "Trap candidate", "${if (it.side == Direction.LONG) "Sellers" else "Buyers"} at ${price(it.level)}, ${it.signs.size} signs")) }
+        r.readings.of(LiquidityEngine)?.let { l ->
+            l.visible?.let { v -> add(Fact(EngineId.LIQUIDITY, "Orders in the book", "${share((1 + v.imbalance) / 2)} on the buy side")) }
+            listOfNotNull(l.inferred.filter { it.above }.minByOrNull { it.price }?.let { "above ${price(it.price)}" }, l.inferred.filter { !it.above }.maxByOrNull { it.price }?.let { "below ${price(it.price)}" })
+                .takeIf { it.isNotEmpty() }?.let { add(Fact(EngineId.LIQUIDITY, "Likely stops", it.joinToString(", "))) }
+        } ?: missing(r, EngineId.LIQUIDITY)
+        r.readings.of(LevelEngine)?.let { l ->
+            l.supports.firstOrNull()?.let { add(Fact(EngineId.LEVELS, "Support", "${price(it.low)} to ${price(it.high)}, ${it.touches} visits")) }
+            l.resistances.firstOrNull()?.let { add(Fact(EngineId.LEVELS, "Resistance", "${price(it.low)} to ${price(it.high)}, ${it.touches} visits")) }
+            add(Fact(EngineId.LEVELS, "Levels here", l.turned?.let { t -> "${share(t)} of ${l.visits} visits turned; ${l.byLuck?.let(::share) ?: "an unknown part"} would by luck" } ?: "Too few visits to count"))
+        } ?: missing(r, EngineId.LEVELS)
+    }
+
+    private fun x(r: ChartReading, price: (Double) -> String, time: (Long) -> String): List<Fact> = buildList {
+        r.readings.of(RegimeEngine)?.let { g ->
+            add(Fact(EngineId.REGIME, "Regime", g.label.name.lowercase().replace('_', ' ').replaceFirstChar(Char::uppercase) + String.format(Locale.ROOT, ", volatility %.1f times the usual one", g.volatility)))
+            g.changedAtMs?.let { add(Fact(EngineId.REGIME, "Volatility changed", "${if (g.changedUp == true) "Up" else "Down"} at ${time(it)}")) }
+        } ?: missing(r, EngineId.REGIME)
+        r.readings.of(TimeframeEngine)?.let { t -> add(Fact(EngineId.TIMEFRAMES, "Timeframes", t.views.joinToString(", ") { "${it.timeframe.label} ${way(it.side)}" }.ifEmpty { "Too few bars" })) } ?: missing(r, EngineId.TIMEFRAMES)
+        r.readings.of(StructureEngine)?.let { s -> add(Fact(EngineId.STRUCTURE, "Structure", "Large swings ${way(s.external.side)}, small swings ${way(s.internal.side)}")) } ?: missing(r, EngineId.STRUCTURE)
+        r.world.chances?.let { c -> add(Fact(EngineId.PROBABILITY, "Tested chances", listOfNotNull(c.up?.let { "${price(c.upPrice)} first ${share(it)}" }, c.down?.let { "${price(c.downPrice)} first ${share(it)}" }, c.neither?.let { "neither ${share(it)}" }).joinToString(", "))) }
+            ?: add(Fact(EngineId.PROBABILITY, "Tested chances", (r.readings.ready(EngineId.PROBABILITY)?.output as? ProbabilityReading)?.why ?: "Not known"))
+        r.readings.of(ScenarioEngine)?.let { f ->
+            f.points.lastOrNull()?.let { add(Fact(EngineId.SCENARIO, "In ${it.bars} bars", "90 % of ${f.paths} paths end between ${price(it.low)} and ${price(it.high)}")) }
+            add(Fact(EngineId.SCENARIO, "Was the band right?", f.covered?.let { "It held ${share(it)} of ${f.checks} earlier stretches, and should hold 90 %" } ?: "Too few stretches to check"))
+        } ?: missing(r, EngineId.SCENARIO)
+        r.readings.of(ShiftEngine)?.let { s -> add(Fact(EngineId.SHIFT, "Usual or not", if (s.anomaly) "The last bar is far outside of what is usual" else if (s.shifted) "The market moves in another way than before" else "Nothing unusual")) } ?: missing(r, EngineId.SHIFT)
+        r.readings.of(SentimentEngine)?.let { s -> add(Fact(EngineId.SENTIMENT, "Positions of others", listOfNotNull(s.funds?.let { "funds ${pct(it)} net" }, s.crowdLong?.let { "${share(it)} of small traders long" }).joinToString(", ").ifEmpty { "Nothing known" })) } ?: missing(r, EngineId.SENTIMENT)
+        if (r.world.cross.isEmpty()) add(Fact(EngineId.TIMEFRAMES, "Other markets", "None is compared here"))
+        r.world.cross.forEach { c ->
+            val near = c.basis.correlation?.let { String.format(Locale.ROOT, "moves alike by %.2f (1 is the same) over %d bars", it, c.basis.bars) } ?: "too few bars in common to compare"
+            add(Fact(EngineId.TIMEFRAMES, c.symbol, "${c.feed}, ${time(c.asOfMs)}, $near"))
+        }
+    }
+
+    /** What each of the 24 engines said, in one line. */
+    fun engines(r: ChartReading): List<Pair<EngineId, String>> = EngineRegistry.all.map { e ->
+        e.id to when (val got = r.readings.results[e.id]) {
+            is EngineResult.Ready<*> -> if (got.evidence.isEmpty()) "Ready" else "Ready, ${got.evidence.size} piece${if (got.evidence.size == 1) "" else "s"} of evidence"
+            is EngineResult.WarmingUp -> "${got.have} of ${got.need} bars"
+            is EngineResult.Unavailable -> got.reason
+            is EngineResult.Failed -> "Failed: ${got.error}"
+            null -> if (e.id == EngineId.ENTRY || e.id == EngineId.SIZING) "Runs when there is a side" else "Did not run"
+        }
+    }
+}

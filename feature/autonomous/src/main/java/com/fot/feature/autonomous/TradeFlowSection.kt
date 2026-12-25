@@ -28,6 +28,7 @@ import com.fot.core.p23.marketdata.live.TradeTape
 import com.fot.core.p23.marketdata.live.depth
 import com.fot.core.p23.quant.DomAnalytics
 import com.fot.core.p23.quant.ReplayStepReport
+import com.fot.feature.workspace.terminal.TradesOnChart
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
@@ -44,13 +45,14 @@ class TradeFlowController internal constructor(
     private val everyMs: Long = 5_000L,
     /** The stream of the exchange, or null to ask for everything. */
     private val openStream: ((Instrument) -> BinanceStream)? = null,
-) {
-    var on: Boolean by mutableStateOf(false)
+) : TradesOnChart {
+    override var on: Boolean by mutableStateOf(false)
         private set
     var loading: Boolean by mutableStateOf(false)
         private set
-    var message: String? by mutableStateOf(null)
+    override var message: String? by mutableStateOf(null)
         private set
+    override val offered: Boolean get() = market() != null
     private var newest: TradeFlow? by mutableStateOf(null)
     private var newestAt = 0L
 
@@ -60,19 +62,20 @@ class TradeFlowController internal constructor(
     /** One market that is followed. Its thread ends when [over] opens. */
     private class Turn(val id: LiveSeriesId) { val over = CountDownLatch(1) }
     private var turn: Turn? = null
-    private var visible = false
+    /** How many screens show the trades now. */
+    private var viewers = 0
 
     private val lock = Any()
     private var tape: TradeTape? = null
     private var last: Pair<TradeFlow, Long>? = null
 
-    fun switch(wanted: Boolean) { on = wanted; follow() }
+    override fun switch(wanted: Boolean) { on = wanted; follow() }
 
-    fun shown(isVisible: Boolean) { visible = isVisible; follow() }
+    override fun shown(isVisible: Boolean) { viewers = maxOf(0, viewers + if (isVisible) 1 else -1); follow() }
 
     /** Called on the main thread when the market, the switch or the visibility changed. */
-    fun follow() {
-        val id = if (on && visible) market() else null
+    override fun follow() {
+        val id = if (on && viewers > 0) market() else null
         if (turn?.id == id) return
         turn?.over?.countDown()
         message = null

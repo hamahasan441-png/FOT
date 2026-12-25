@@ -28,7 +28,7 @@ Class names in the columns are unique file names without `.kt`.
 | 2.1 | Android standalone, no server needed | IMPLEMENTED | AppContainer | NavigationAndShellTest | Services in `services/` are optional tools |
 | 2.2 | One Master AI, one chosen provider and model at a time | PARTIAL | QxAgentSession | QxAgentSessionTest | OpenRouter only |
 | 2.3 | Exactly three main screens | IMPLEMENTED | FotApp | N02AppShellTest |  |
-| 2.4 | Fullscreen OMEGA Lab, opened by Start Backtest | NOT STARTED | - | - |  |
+| 2.4 | Fullscreen OMEGA Lab, opened by Start Backtest | IMPLEMENTED | OmegaLabScreen, FotApp | OmegaLabUiTest, N02AppShellTest |  |
 | 2.5 | Voice and text everywhere | PARTIAL | Speech | - | Only in the Master AI sheet |
 | 2.6 | No dependency cycles | IMPLEMENTED | - | - | Gradle refuses cycles |
 
@@ -57,9 +57,9 @@ Class names in the columns are unique file names without `.kt`.
 | ID | Requirement | State | Code | Tests | Evidence or gap |
 |---|---|---|---|---|---|
 | 4.1 | One dominant chart, portrait and landscape | IMPLEMENTED | ChartPaneView | N02AppShellTest |  |
-| 4.2 | Smart, Pro and X modes on the same state | NOT STARTED | - | - |  |
-| 4.3 | Smart: BUY, SELL, WAIT, NO TRADE with levels and invalidation | NOT STARTED | - | - |  |
-| 4.4 | Tentative and confirmed signals, immutable IDs | PARTIAL | SignalLedger, WorldModel | WorldModelTest | Tested. No screen shows it yet |
+| 4.2 | Smart, Pro and X modes on the same state | IMPLEMENTED | ChartReader, ReadingMarks, ChartReadings, ReadingLayer | ChartReaderTest, ReadingUiTest | One reading, three views of it. X compares no other market yet |
+| 4.3 | Smart: BUY, SELL, WAIT, NO TRADE with levels and invalidation | IMPLEMENTED | WorldModel, ReadingLayer, ReadingSheet | WorldModelTest, ReadingUiTest | A reading by fixed rules, not a forecast |
+| 4.4 | Tentative and confirmed signals, immutable IDs | IMPLEMENTED | SignalLedger, WorldModel, ChartReader, ReadingSheet | WorldModelTest, ChartReaderTest, ReadingUiTest | Saved only while the chart of a live market is open |
 | 4.5 | AI drawings with undo, owner's drawings kept | IMPLEMENTED | AiStage | ChartControlTest, ChartDrawingToolsTest |  |
 | 4.6 | Transitions of 120 to 250 ms, reduced motion | IMPLEMENTED | FotWindowClass | FotWindowClassTest |  |
 | 4.7 | Frame times p50, p95, p99 and jank, measured in the app | PARTIAL | MainActivity | - | Debug log only |
@@ -73,33 +73,33 @@ Class names in the columns are unique file names without `.kt`.
 
 | ID | Requirement | State | Code | Tests | Evidence or gap |
 |---|---|---|---|---|---|
-| 5.0 | Common typed contract, registry, event bus | PARTIAL | EngineContract, EngineRuntime | EngineTest | Tested. No screen shows it yet |
-| 5.1 | Market structure | PARTIAL | MarketEngines, SmcDetector | EngineTest, SmcDetectorTest | Tested. No screen shows it yet |
-| 5.2 | Regime | PARTIAL | MarketEngines, HiddenStates | EngineTest | The hidden states are used only where they were better on later bars. No screen shows it yet |
-| 5.3 | Levels | PARTIAL | MarketEngines, LevelStudy | EngineTest, LevelStudyTest | Tested. No screen shows it yet |
-| 5.4 | Several timeframes, closed bars only | PARTIAL | MarketEngines | EngineTest | Tested. No screen shows it yet |
-| 5.5 | Volume profile | PARTIAL | OrderFlowEngines | EngineTest | Tested. No screen shows it yet |
-| 5.6 | Delta, CVD, imbalance | PARTIAL | OrderFlowEngines, OrderFlowAnalytics | EngineTest, OrderFlowTest | Tested. No screen shows it yet |
-| 5.7 | Big trades | PARTIAL | OrderFlowEngines | EngineTest | Tested. No screen shows it yet |
-| 5.8 | Absorption, exhaustion, iceberg candidates | PARTIAL | OrderFlowEngines, HiddenOrders | EngineTest, LiveBookTest | Tested. No screen shows it yet |
-| 5.9 | Visible depth and inferred liquidity, apart | PARTIAL | LiquidityEngines | EngineTest | Tested. No screen shows it yet |
-| 5.10 | Sweeps, failed breakouts, reclaim | PARTIAL | LiquidityEngines | EngineTest | Tested. No screen shows it yet |
-| 5.11 | Auction acceptance, rejection, value migration | PARTIAL | LiquidityEngines | EngineTest | Tested. No screen shows it yet |
-| 5.12 | Trap candidates | PARTIAL | LiquidityEngines | EngineTest | Tested. No screen shows it yet |
-| 5.13 | Calibrated probabilities and abstention | PARTIAL | PredictiveEngines | EngineTest | Tested. No screen shows it yet |
-| 5.14 | Scenarios with bands | PARTIAL | PredictiveEngines, ScenarioModel | EngineTest, ScenarioModelTest | Tested. No screen shows it yet |
-| 5.15 | Sentiment, as known at the time | PARTIAL | PredictiveEngines, CftcPositions | EngineTest, CftcPositionsTest | No source for retail accounts. No screen shows it yet |
-| 5.16 | Anomaly and distribution shift | PARTIAL | PredictiveEngines | EngineTest | Tested. No screen shows it yet |
-| 5.17 | Entry check | PARTIAL | ExecutionEngines | EngineTest | Tested. No screen shows it yet |
-| 5.18 | Size, exposure, drawdown, tail risk | PARTIAL | ExecutionEngines, RiskEngine | EngineTest, HardeningRiskTest | Tested. No screen shows it yet |
-| 5.19 | Structural, volatility and time exits | PARTIAL | ExecutionEngines, BarRules | EngineTest, BarRulesTest, EventEngineTest | The stop behind the structure is the same in both simulators. The engine is on no screen yet |
-| 5.20 | Spread, news, staleness, uncertainty filters | PARTIAL | ExecutionEngines | EngineTest | Tested. No screen shows it yet |
+| 5.0 | Common typed contract, registry, event bus | IMPLEMENTED | EngineContract, EngineRuntime, ReadingSheet | EngineTest, ReadingUiTest |  |
+| 5.1 | Market structure | IMPLEMENTED | MarketEngines, SmcDetector, ReadingSheet | EngineTest, SmcDetectorTest, ChartReaderTest |  |
+| 5.2 | Regime | IMPLEMENTED | MarketEngines, HiddenStates, ReadingSheet | EngineTest, ChartReaderTest | The hidden states are used only where they were better on later bars. |
+| 5.3 | Levels | IMPLEMENTED | MarketEngines, LevelStudy, ReadingSheet | EngineTest, LevelStudyTest, ChartReaderTest |  |
+| 5.4 | Several timeframes, closed bars only | IMPLEMENTED | MarketEngines, ReadingSheet | EngineTest, ChartReaderTest |  |
+| 5.5 | Volume profile | IMPLEMENTED | OrderFlowEngines, ReadingSheet | EngineTest, ChartReaderTest |  |
+| 5.6 | Delta, CVD, imbalance | IMPLEMENTED | OrderFlowEngines, OrderFlowAnalytics, ReadingSheet | EngineTest, OrderFlowTest, ChartReaderTest |  |
+| 5.7 | Big trades | IMPLEMENTED | OrderFlowEngines, ReadingSheet | EngineTest, ChartReaderTest |  |
+| 5.8 | Absorption, exhaustion, iceberg candidates | IMPLEMENTED | OrderFlowEngines, HiddenOrders, ReadingSheet | EngineTest, LiveBookTest, ChartReaderTest |  |
+| 5.9 | Visible depth and inferred liquidity, apart | IMPLEMENTED | LiquidityEngines, ReadingSheet | EngineTest, ChartReaderTest |  |
+| 5.10 | Sweeps, failed breakouts, reclaim | IMPLEMENTED | LiquidityEngines, ReadingSheet | EngineTest, ChartReaderTest |  |
+| 5.11 | Auction acceptance, rejection, value migration | IMPLEMENTED | LiquidityEngines, ReadingSheet | EngineTest, ChartReaderTest |  |
+| 5.12 | Trap candidates | IMPLEMENTED | LiquidityEngines, ReadingSheet | EngineTest, ChartReaderTest |  |
+| 5.13 | Calibrated probabilities and abstention | IMPLEMENTED | PredictiveEngines, ReadingSheet | EngineTest, ChartReaderTest |  |
+| 5.14 | Scenarios with bands | IMPLEMENTED | PredictiveEngines, ScenarioModel, ReadingSheet | EngineTest, ScenarioModelTest, ReadingUiTest |  |
+| 5.15 | Sentiment, as known at the time | PARTIAL | PredictiveEngines, CftcPositions | EngineTest, CftcPositionsTest | No source for retail accounts. |
+| 5.16 | Anomaly and distribution shift | IMPLEMENTED | PredictiveEngines, ReadingSheet | EngineTest, ChartReaderTest |  |
+| 5.17 | Entry check | IMPLEMENTED | ExecutionEngines, ReadingSheet | EngineTest, ChartReaderTest |  |
+| 5.18 | Size, exposure, drawdown, tail risk | IMPLEMENTED | ExecutionEngines, RiskEngine, ReadingSheet | EngineTest, HardeningRiskTest, ChartReaderTest |  |
+| 5.19 | Structural, volatility and time exits | IMPLEMENTED | ExecutionEngines, BarRules, ReadingSheet | EngineTest, BarRulesTest, EventEngineTest, ChartReaderTest | The stop behind the structure is the same in both simulators. |
+| 5.20 | Spread, news, staleness, uncertainty filters | IMPLEMENTED | ExecutionEngines, ReadingSheet | EngineTest, ChartReaderTest |  |
 | 5.21 | Strategy and feature discovery | PARTIAL | ResearchEngines, QxLevelResearch | EngineTest, QxLevelResearchTest | The missions do not fill the engine yet |
 | 5.22 | Symbolic formulas | PARTIAL | ResearchEngines, FormulaSearch | EngineTest, FormulaSearchTest | The missions do not fill the engine yet |
 | 5.23 | Mutation, crossover, simplification, diversity | IMPLEMENTED | DnaSearch, DnaChanges, ResearchEngines, MissionRunner | DnaSearchTest, OmegaMissionTest | A mission runs the search and stores every try. The engine on the chart does not read it yet |
 | 5.24 | Learning and negative knowledge | PARTIAL | ResearchEngines, KnowledgeLedger | EngineTest, KnowledgeLedgerTest | The missions do not fill the engine yet |
-| 5.25 | Evidence graph without double counting | PARTIAL | EvidenceGraph | EngineTest | Tested. No screen shows it yet |
-| 5.26 | World Model | PARTIAL | WorldModel | WorldModelTest | Tested. No screen shows it yet |
+| 5.25 | Evidence graph without double counting | IMPLEMENTED | EvidenceGraph, ReadingSheet | EngineTest, ChartReaderTest |  |
+| 5.26 | World Model | IMPLEMENTED | WorldModel, ReadingSheet | WorldModelTest, ReadingUiTest |  |
 
 ## 6 Master AI
 
@@ -136,7 +136,7 @@ Class names in the columns are unique file names without `.kt`.
 | 8.1 | Event simulator with order types, latency, partial fills | IMPLEMENTED | EventEngine | EventEngineTest |  |
 | 8.2 | Multiplier, margin, currency, sessions | NOT STARTED | - | - |  |
 | 8.3 | Careful rule when a bar touches stop and target | IMPLEMENTED | BarRules | BarRulesTest |  |
-| 8.4 | One alert for each confirmed signal, none from history | PARTIAL | SignalLedger | WorldModelTest | Tested. No screen shows it yet |
+| 8.4 | One alert for each confirmed signal, none from history | PARTIAL | SignalLedger, ChartReader, ReadingLayer | WorldModelTest, ChartReaderTest | The chart marks a new one once. There is no notification of the phone yet |
 | 8.5 | Results do not change when later bars come | PARTIAL | SharedExecutionEngine, EngineRuntime, StrategyDna | ExecutionPropertiesTest, EngineTest, StrategyDnaTest | Tested for the 24 engines, the parts of a strategy and the simulator |
 | 8.6 | Purged walk-forward, single-use holdout | IMPLEMENTED | WalkForwardOptimizer | WalkForwardTest |  |
 | 8.7 | Deflated Sharpe, count of all trials | IMPLEMENTED | DeflatedSharpe | StatisticalValidationTest |  |

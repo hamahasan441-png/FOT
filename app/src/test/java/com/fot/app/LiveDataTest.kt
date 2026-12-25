@@ -369,9 +369,10 @@ class LiveDataTest {
         rule.waitUntil(timeoutMillis = 20_000) { ShadowLooper.idleMainLooper(); t.liveSettings.instruments.isNotEmpty() }
         rule.waitForIdle()
         click("live_open_BTCUSDT")
-        rule.waitUntil(timeoutMillis = 20_000) { ShadowLooper.idleMainLooper(); t.candlesFor(0).isNotEmpty() }
+        // The newest candles come first, and then the older ones for the chart that is open.
+        rule.waitUntil(timeoutMillis = 20_000) { ShadowLooper.idleMainLooper(); t.candlesFor(0).size >= 2_000 }
         rule.waitForIdle()
-        assertTrue(rule.onAllNodesWithText("Connected, 499 finished candles", substring = true).fetchSemanticsNodes().isNotEmpty())
+        assertTrue(rule.onAllNodesWithText("Connected, ${t.candlesFor(0).size} finished candles", substring = true).fetchSemanticsNodes().isNotEmpty())
         click("live_enabled")
         rule.waitUntil(timeoutMillis = 20_000) { ShadowLooper.idleMainLooper(); t.snapshotFor(t.state.activePane()).connectionState == MarketConnectionState.DISCONNECTED }
         assertFalse(t.feedBadge(t.state.activePane()) == "LIVE")

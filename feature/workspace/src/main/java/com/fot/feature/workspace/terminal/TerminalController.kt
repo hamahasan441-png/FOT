@@ -7,6 +7,7 @@ import com.fot.core.autonomous.evolution.OwnStrategies
 import com.fot.core.autonomous.evolution.StrategyFile
 import com.fot.core.autonomous.data.DatasetFingerprint
 import com.fot.core.autonomous.execution.ExecutionCosts
+import com.fot.core.autonomous.execution.toMarketSeries
 import com.fot.core.charts.drawing.EvidenceKind
 import com.fot.core.charts.drawing.EvidenceRef
 import com.fot.core.charts.drawing.EvidenceResolution
@@ -43,6 +44,7 @@ import com.fot.core.charts.template.ChartTemplateDefaults
 import com.fot.core.charts.template.ChartTemplateRepository
 import com.fot.core.charts.template.ChartVisualSettings
 import com.fot.core.charts.template.LayerSettings
+import com.fot.core.charts.template.ReadingMode
 import com.fot.core.charts.template.TemplateOutcome
 import com.fot.core.charts.template.TerminalSession
 import com.fot.core.charts.template.TerminalSessionStore
@@ -56,6 +58,9 @@ import com.fot.core.p23.marketdata.live.LiveFeedStore
 import com.fot.core.p23.marketdata.live.LiveSeriesId
 import com.fot.core.p23.marketdata.live.LiveSeriesState
 import com.fot.core.p23.marketdata.live.LiveSources
+import com.fot.core.p23.omega.chart.ChartReading
+import com.fot.core.p23.omega.chart.ReadingRequest
+import com.fot.core.p23.omega.engine.ScenarioEngine
 import com.fot.core.indicators.IndicatorInput
 import com.fot.core.indicators.IndicatorMetadata
 import com.fot.core.indicators.IndicatorRegistry
@@ -69,6 +74,7 @@ import com.fot.core.intelligence.MarketAnalysis
 import com.fot.core.marketdata.MarketDataService
 import com.fot.core.marketdata.SeriesSnapshot
 import com.fot.core.marketdata.VolumeSemantics
+import com.fot.core.model.Candle
 import com.fot.core.model.Instrument
 import com.fot.core.model.Timeframe
 import com.fot.core.strategy.backtest.BacktestReport
@@ -200,6 +206,9 @@ class TerminalController(
         private set
     var visual: ChartVisualSettings by mutableStateOf(loadedSession?.visual ?: startTemplate.visual)
         private set
+    /** The reading of the engines, and the mode that shows it. */
+    val readings = ChartReadings(if (persist) File(filesDir, "signals.json") else null, loadedSession?.reading ?: ReadingMode.SMART) { persistSession() }
+
     var templatesRevision: Int by mutableStateOf(0)
         private set
     var drawingsRevision: Int by mutableStateOf(0)
@@ -328,6 +337,7 @@ class TerminalController(
     private fun show(session: TerminalSession) {
         state = session.state
         session.layers?.let { layers = it }
+        readings.restore(session.reading)
         session.workspace?.let { workspace = clampWorkspace(it) }
         session.visual?.let { visual = it }
         clearViewState()
@@ -350,7 +360,7 @@ class TerminalController(
         }
     }
 
-    private fun currentSession() = TerminalSession(state = state, layers = layers, workspace = workspace, visual = visual, savedAtEpochMs = nowMs())
+    private fun currentSession() = TerminalSession(state = state, layers = layers, workspace = workspace, visual = visual, savedAtEpochMs = nowMs(), reading = readings.mode)
 
     // ------------------------------------------------------------------ session / state
 
@@ -445,6 +455,39 @@ class TerminalController(
     /** The places on the chart that the newest answer of Master AI rests on. */
     val marks = AnswerMarks()
 
+    /** What the active pane shows, for the engines. Null when nothing is to be read: the mode is off, there are no bars, or a run plays. */
+    internal fun readingRequest(): ReadingRequest? {
+        val pane = state.activePane()
+        if (readings.mode == ReadingMode.OFF || tableMode || !readable(pane)) return null
+        val bars = candlesFor(state.activePaneIndex, pane)
+        if (bars.isEmpty()) return null
+        val snapshot = snapshotFor(pane)
+        val dataset = datasetFor(pane)
+        val series = dataset?.series?.copy(timeframe = pane.timeframe(), candles = bars, regimeByIndex = null) ?: snapshot.toMarketSeries(bars)
+        val present = state.replayAsOfMs == null && isLive(pane)
+        val end = bars.last().openTimeEpochMs + barMs(pane)
+        // The past is read as it was at the end of its last bar. Nothing from today belongs to it.
+        if (!present) return ReadingRequest(series, state.replayAsOfMs ?: (end + series.publicationLagMs))
+        val now = liveStateFor(pane)
+        val context = readings.context()
+        val middle = if (now?.bid != null && now.ask != null) (now.bid!! + now.ask!!) / 2 else null
+        val spread = if (middle != null && middle > 0) (now!!.ask!! - now.bid!!) / middle * 100 else null
+        return ReadingRequest(series, maxOf(marketNowMs(), end), now?.forming, if (spread == null) context else context.with(spread), live = true)
+    }
+
+    private fun readable(pane: ChartPaneState) = pane.chartType != ChartType.RENKO && playerOn(pane) == null && researchRunOn(pane) == null
+
+    /** The reading of the bars that [pane] shows now, or null. A reading that knows a later bar is never shown in a replay. */
+    fun readingOf(pane: ChartPaneState = state.activePane()): ChartReading? {
+        val r = readings.newest?.takeIf { readings.mode != ReadingMode.OFF && readable(pane) } ?: return null
+        val end = shownUntil(pane)
+        val feed = datasetFor(pane)?.series?.feedId ?: snapshotFor(pane).feedIdentity.feedId
+        return r.takeIf { it.market.symbol == (datasetFor(pane)?.series?.symbol ?: pane.instrumentId) && it.market.timeframe == pane.timeframe().label && it.market.feedId == feed && it.world.closedMs in end - 2 * barMs(pane)..end }
+    }
+
+    /** The running bar of a live pane that shows the present, or null. */
+    fun formingOn(pane: ChartPaneState): Candle? = if (state.replayAsOfMs != null || !isLive(pane)) null else liveStateFor(pane)?.forming?.takeIf { it.openTimeEpochMs >= shownUntil(pane) }
+
     /** The marks that belong to a pane. While a run plays, the chart is its own. */
     fun marksOn(paneIndex: Int = state.activePaneIndex): List<AnswerMark> {
         if (marks.answer == 0L) return emptyList()
@@ -493,7 +536,9 @@ class TerminalController(
         val end = shownUntil(pane)
         val reach = if (end == 0L || pane.chartType == ChartType.RENKO || !isLayerVisible(ChartLayers.DRAWINGS)) 0L
         else drawingObjects(paneIndex).filter { !it.hidden }.maxOfOrNull { d -> (d.anchors.maxOf { it.timeMs } - end) / barMs(pane) + 1 } ?: 0L
-        val least = if (playerOn(pane) != null) PLAY_AHEAD else state.rightOffsetBars.coerceAtLeast(0)
+        // The scenarios stand after the last bar, so they need their places.
+        val fan = if (readings.mode == ReadingMode.X && paneIndex == state.activePaneIndex) readingOf(pane)?.readings?.of(ScenarioEngine)?.points?.size ?: 0 else 0
+        val least = if (playerOn(pane) != null) PLAY_AHEAD else maxOf(state.rightOffsetBars.coerceAtLeast(0), fan)
         return (least + reach.coerceIn(0L, ChartInteraction.MAX_AHEAD.toLong()).toInt()).coerceAtMost(ChartInteraction.MAX_AHEAD)
     }
 
