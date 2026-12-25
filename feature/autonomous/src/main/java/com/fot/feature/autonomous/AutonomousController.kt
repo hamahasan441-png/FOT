@@ -652,12 +652,23 @@ class AutonomousController(
 
     /** The research run whose trades are open. */
     val replays: RunReplays by lazy { RunReplays(this) }
-    val rules: RuleVersions by lazy {
+    val rules: RuleVersions by lazy { RuleVersions(this, forwardTests, errorBudget, evolution) }
+
+    /** Makes candidates and compares them with new prices. It follows the clock of the exchange, whatever the chart shows. */
+    private val evolution by lazy {
         val catalog = datasetCatalog
         val plans = qxPlanStore
-        val tests = forwardTests
-        RuleVersions(this, tests, errorBudget, if (catalog == null || plans == null) null else com.fot.core.p23.qx.evolution.StrategyEvolution(
-            versionStore, plans, qxBridge, experimentStore, missionStore, p23Facade.memoryStore, catalog, tests, errorBudget, nowMs))
+        if (catalog == null || plans == null) null else com.fot.core.p23.qx.evolution.StrategyEvolution(
+            versionStore, plans, qxBridge, experimentStore, missionStore, p23Facade.memoryStore, catalog, forwardTests, errorBudget, terminal::realNowMs)
+    }
+
+    /** Researches at night without being asked. Off until the owner switches it on. */
+    val researcher: ResearcherController by lazy {
+        val runner = missionRunner
+        val made = evolution
+        ResearcherController(this, if (runner == null || made == null) null else com.fot.core.p23.qx.researcher.Researcher(
+            File(dir, "researcher.json"), missionStore, runner, datasetCatalog!!, com.fot.core.p23.qx.mission.EarlierResearch(qxPlanStore!!, experimentStore, missionStore), versionStore, made, forwardTests::all, qxTrials),
+            File(dir.parentFile, "researcher-download"), archiveTransport)
     }
     private val forwardTests by lazy { com.fot.core.p23.qx.evolution.forwardTests(File(dir, "forward-tests")) }
     private val levelModelTests by lazy { com.fot.core.p23.qx.evolution.levelModelTests(File(dir, "level-models")) }
@@ -691,6 +702,13 @@ class AutonomousController(
     /** The research that has the history in memory now, or null. */
     internal fun researchRunning(): String? = when {
         missionRunning -> "A research mission is running."
+        researcher.busy -> "FOT is researching by itself."
+        else -> otherResearch()
+    }
+
+    /** The same without the own work of the researcher, which asks this between two steps. */
+    internal fun otherResearch(): String? = when {
+        missionActive -> if (missionWaiting) "A research mission waits for the phone." else "A research mission is running."
         backups?.working != null -> "A backup is being saved or restored."
         replays.working != null -> "The trades of a rule are being computed."
         rules.working != null -> "A rule is being tested."
@@ -1051,8 +1069,9 @@ class AutonomousController(
         kotlin.concurrent.thread(name = "fot-mission", isDaemon = true) {
             val end = runCatching {
                 if (acceptShorter || datasetId.isNotEmpty()) runner.answer(id, acceptShorter, datasetId)
-                missionStore.load(id)?.let { if (power.rules.inBackground) runCatching { power.finishLater(it.budget.aiProposals > 0) } }
-                research.run(id, byOwner = byOwner, active = { !token.isCancelled }) { power.guard(token) { runner.run(id, token) { now -> publish { mission = now } } } }
+                val saved = missionStore.load(id)
+                saved?.let { if (power.rules.inBackground) runCatching { power.finishLater(it.budget.aiProposals > 0) } }
+                research.run(id, byOwner = byOwner, active = { !token.isCancelled }) { power.guard(token, { charger(saved) }) { runner.run(id, token) { now -> publish { mission = now } } } }
             }
             val waits = end.getOrNull()?.state == MissionState.WAITS
             if (waits) missionWaits.set(id)
@@ -1111,10 +1130,17 @@ class AutonomousController(
         worker.execute { if (missionNow != m.id) runCatching { missionStore.save(m) } }
     }
 
+    /** True while a mission that FOT chose itself works or waits. */
+    internal val researcherMission: Boolean get() = (missionNow.ifEmpty { null } ?: missionWaits.get())?.let(missionStore::load)?.question != null
+
+    /** A mission that FOT chose follows the switch of the researcher for the charger as well. */
+    private fun charger(m: ResearchMission?): String? = if (m?.question != null) researcher.needsCharger() else null
+
     private fun goOnWhenThePhoneIsReady(id: String) {
+        val m = missionStore.load(id)
         while (missionWaits.get() == id) {
             Thread.sleep(power.checkEveryMs)
-            if (missionWaits.get() == id && missionToken.get() == null && power.hold(waiting = true) == null) continueMission(id, missionModel ?: return, byOwner = false)
+            if (missionWaits.get() == id && missionToken.get() == null && power.hold(waiting = true) == null && charger(m) == null) continueMission(id, missionModel ?: return, byOwner = false)
         }
     }
 
@@ -1125,7 +1151,7 @@ class AutonomousController(
     fun resumeMission(ask: MissionModel): Boolean {
         if (missionActive) return true
         if (missionRunner == null) return false
-        val id = missionStore.all()?.firstOrNull { it.goesOn }?.id ?: return false
+        val id = missionStore.all()?.firstOrNull { it.goesOn && charger(it) == null }?.id ?: return false
         continueMission(id, ask, byOwner = false)
         return true
     }

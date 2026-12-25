@@ -33,6 +33,7 @@ class FotControllers private constructor(context: Context, val layoutStore: Layo
             DeskWork.schedule(context, on)
             DeskService.run(context, on)
         }
+        it.researcher.schedule = { on, onlyCharging -> ResearcherWork.schedule(context, on, onlyCharging) }
     }
 
     /** Preferences of the institutional terminal persist in their own p2_3_1 file. */

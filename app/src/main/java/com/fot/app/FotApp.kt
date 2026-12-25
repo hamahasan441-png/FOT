@@ -159,6 +159,7 @@ fun FotApp(
         val institutionalController = controllers.institutional
         // A mission that the owner did not stop goes on when the app opens again.
         LaunchedEffect(autonomousController) { autonomousController.resumeMissionLater(directConnection(appContext).mission) }
+        LaunchedEffect(autonomousController) { autonomousController.researcher.appStarted() }
 
         // V5 N04: command palette, shortcuts sheet and recents (bounded to 20, files/fot/command_recents.txt).
         val commandCenter = remember { CommandCenter(File(appContext.filesDir, "fot/command_recents.txt")) }
