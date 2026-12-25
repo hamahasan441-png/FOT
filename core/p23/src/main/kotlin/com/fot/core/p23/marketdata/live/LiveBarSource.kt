@@ -52,6 +52,23 @@ interface LiveBarSource : MarketDataProvider {
         }
     }
 
+    /** The finished bars of one minute inside of [bar], a finished bar of [timeframe], oldest first. */
+    fun inside(instrument: Instrument, timeframe: Timeframe, bar: Candle): ProviderResult<List<Candle>> {
+        val end = bar.openTimeEpochMs + timeframe.minutes * 60_000L
+        val out = ArrayList<Candle>()
+        var from = bar.openTimeEpochMs
+        while (from < end) {
+            val page = when (val got = bars(HistoryRequest(instrument, Timeframe.M1, limit = LiveSources.MAX_LIMIT, sinceEpochMs = from, asOfEpochMs = end))) {
+                is ProviderResult.Failure -> return got
+                is ProviderResult.Success -> got.value.closed
+            }
+            if (page.isEmpty()) break
+            out += page
+            from = page.last().openTimeEpochMs + 60_000L
+        }
+        return ProviderResult.Success(out)
+    }
+
     /** The last [count] finished bars at [asOfMs], or now, oldest first. */
     fun lastBars(instrument: Instrument, timeframe: Timeframe, count: Int, asOfMs: Long? = null): ProviderResult<List<Candle>> {
         if (clockOffsetMs == null) (syncClock() as? ProviderResult.Failure)?.let { return it }

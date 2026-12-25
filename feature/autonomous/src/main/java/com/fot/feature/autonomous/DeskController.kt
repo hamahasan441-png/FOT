@@ -13,6 +13,8 @@ import com.fot.core.p23.desk.DeskEvidence
 import com.fot.core.p23.desk.DeskObservers
 import com.fot.core.p23.desk.DeskSeries
 import com.fot.core.p23.desk.DeskSlot
+import com.fot.core.p23.desk.DeskSpreads
+import com.fot.core.p23.desk.MeasuredSpread
 import com.fot.core.p23.desk.PaperDesk
 import com.fot.core.p23.desk.SlotKind
 import com.fot.core.p23.desk.SlotPlan
@@ -150,7 +152,9 @@ class DeskController internal constructor(private val folder: File?, private val
         busy = true
         try {
             d.endContenders(::usable)
-            d.round(now(), ::fetch)
+            // Now, because the orders of this moment pay what the book asks now.
+            measure(d)
+            d.round(now(), ::fetch, ::minutes)
             val at = phoneTime(now())
             controller.publish { lastLookMs = at }
         } catch (e: Exception) {
@@ -161,12 +165,23 @@ class DeskController internal constructor(private val folder: File?, private val
 
     private fun usable(versionId: String) = controller.versionStore.find(versionId)?.let(StrategyEvolution::testable) == true
 
-    private fun fetch(series: DeskSeries, sinceMs: Long): ProviderResult<List<Candle>> {
+    /** Asks the exchange, but not while it wants a pause. */
+    private fun <T> ask(work: () -> ProviderResult<T>): ProviderResult<T> {
         if (now() < pausedUntilMs) return ProviderResult.Failure(BinanceSpotProvider.RATE_LIMITED, "The exchange asked for a pause.")
-        val got = controller.live.barsSince(LiveSeriesId(series.instrument, series.timeframe), sinceMs, PaperDesk.MAX_CATCH_UP)
+        val got = work()
         if (got is ProviderResult.Failure && got.code == BinanceSpotProvider.RATE_LIMITED) pausedUntilMs = now() + (got.retryAfterMs ?: RETRY_MS)
         return got
     }
+
+    private fun fetch(series: DeskSeries, sinceMs: Long) = ask { controller.live.barsSince(LiveSeriesId(series.instrument, series.timeframe), sinceMs, PaperDesk.MAX_CATCH_UP) }
+
+    private fun minutes(series: DeskSeries, bar: Candle): List<Candle>? = (ask { provider.inside(series.instrument, series.timeframe, bar) } as? ProviderResult.Success)?.value
+
+    /** What an order as large as a slot pays now in every market of the desk. A market that does not answer is left out. */
+    private fun measure(d: PaperDesk) = d.spreads.add(d.state.slots.map { it.series.instrument }.distinctBy { it.symbol }.mapNotNull { market ->
+        val book = (ask { provider.book(market) } as? ProviderResult.Success)?.value ?: return@mapNotNull null
+        DeskSpreads.measure(book, PaperDesk.SHARE)?.let { market.symbol to MeasuredSpread(book.timestampMs, it) }
+    }.toMap())
 
     // ------------------------------------------------------------------------------------------------ the owner
 

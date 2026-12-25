@@ -162,6 +162,42 @@ object StatMath {
         }
     }
 
+    /** How likely Student's t with [freedom] degrees is above [t]: half of the regularised incomplete beta function, by its continued fraction (Lentz). */
+    fun studentTail(t: Double, freedom: Double): Double {
+        if (t.isNaN() || !freedom.isFinite() || freedom <= 0.0) return Double.NaN
+        val half = 0.5 * beta(freedom / 2, 0.5, if (t.isInfinite()) 0.0 else freedom / (freedom + t * t))
+        return if (t >= 0) half else 1 - half
+    }
+
+    private fun beta(a: Double, b: Double, x: Double): Double {
+        if (x <= 0.0) return 0.0
+        if (x >= 1.0) return 1.0
+        if (x > (a + 1) / (a + b + 2)) return 1 - beta(b, a, 1 - x)
+        fun away(v: Double) = if (abs(v) < 1e-300) 1e-300 else v
+        var c = 1.0
+        var d = 1 / away(1 - (a + b) * x / (a + 1))
+        var h = d
+        for (m in 1..300) {
+            for (term in doubleArrayOf(m * (b - m) * x / ((a + 2 * m - 1) * (a + 2 * m)), -(a + m) * (a + b + m) * x / ((a + 2 * m) * (a + 2 * m + 1)))) {
+                d = 1 / away(1 + term * d)
+                c = away(1 + term / c)
+                h *= d * c
+            }
+            if (abs(d * c - 1) < 1e-14) break
+        }
+        return h * exp(logGamma(a + b) - logGamma(a) - logGamma(b) + a * ln(x) + b * ln(1 - x)) / a
+    }
+
+    /** Logarithm of the gamma function for x > 0 (Lanczos approximation with g = 7). */
+    private fun logGamma(x: Double): Double {
+        if (x < 0.5) return ln(Math.PI / kotlin.math.sin(Math.PI * x)) - logGamma(1 - x)
+        val t = x + 6.5
+        val sum = LANCZOS.foldIndexed(0.0) { i, s, v -> s + if (i == 0) v else v / (x - 1 + i) }
+        return 0.5 * ln(2 * Math.PI) + (x - 0.5) * ln(t) - t + ln(sum)
+    }
+
+    private val LANCZOS = doubleArrayOf(0.99999999999980993, 676.5203681218851, -1259.1392167224028, 771.32342877765313, -176.61502916214059, 12.507343278686905, -0.13857109526572012, 9.9843695780195716e-6, 1.5056327351493116e-7)
+
     /** Lag-k sample autocorrelation (biased normalisation). NaN when variance is zero. */
     fun autocorrelation(x: DoubleArray, lag: Int): Double {
         val n = x.size

@@ -59,6 +59,17 @@ class BarRules(
         }
     }
 
+    /**
+     * The same with the shorter bars [inside] of this one, which know what came first. They are asked only when the bar
+     * touched both prices, and they count only when they hold the whole way of the bar. When one of them touched both
+     * prices as well, it is a guess again.
+     */
+    fun forced(direction: Direction, stop: Double, target: Double, bar: Candle, inside: List<Candle>?): Forced? {
+        val whole = forced(direction, stop, target, bar)
+        if (whole?.both != true || inside == null || !holds(bar, inside)) return whole
+        return inside.firstNotNullOfOrNull { forced(direction, stop, target, it) } ?: whole
+    }
+
     private fun gained(direction: Direction, average: Double, riskPerUnit: Double, times: Double) = if (direction == Direction.LONG) average + times * riskPerUnit else average - times * riskPerUnit
     private fun touched(direction: Direction, level: Double, bar: Candle) = if (direction == Direction.LONG) bar.high >= level else bar.low <= level
 
@@ -84,6 +95,13 @@ class BarRules(
     }
 
     companion object {
+        /** True when [inside] are bars of this [bar], oldest first, that reach its high and its low. */
+        fun holds(bar: Candle, inside: List<Candle>): Boolean {
+            fun same(a: Double, b: Double) = abs(a - b) <= 1e-9 * abs(b)
+            return inside.isNotEmpty() && inside.first().openTimeEpochMs == bar.openTimeEpochMs && inside.zipWithNext().all { (a, b) -> a.openTimeEpochMs < b.openTimeEpochMs } &&
+                same(inside.maxOf { it.high }, bar.high) && same(inside.minOf { it.low }, bar.low) && same(inside.first().open, bar.open) && same(inside.last().close, bar.close)
+        }
+
         /** The result of [quantity] between two prices, before costs that are paid in cash. */
         fun gain(direction: Direction, entry: Double, exit: Double, quantity: Double): Double = if (direction == Direction.LONG) (exit - entry) * quantity else (entry - exit) * quantity
 

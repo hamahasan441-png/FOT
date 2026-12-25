@@ -10,15 +10,18 @@ import kotlin.math.sqrt
 
 /** One property of the latest bars against every earlier period of the same length. */
 @Serializable
-data class MarketChange(val measure: String, val now: Double, val low: Double, val middle: Double, val high: Double, val periods: Int) {
-    /** Outside of everything that happened in the earlier periods. */
-    val unusual: Boolean get() = now < low || now > high
+data class MarketChange(val measure: String, val now: Double, val low: Double, val middle: Double, val high: Double, val periods: Int,
+    /** The answer of the test for all measures together, or null in a record from before there was one. */
+    val changed: Boolean? = null) {
+    val unusual: Boolean get() = changed ?: (now < low || now > high)
 }
 
 /**
- * Has the market changed? The history is cut into periods as long as the recent one. No fixed threshold
- * says what is much: a value counts as unusual only when none of the earlier periods had it. When nothing
- * changed, that still happens once in (periods + 1) / 2 comparisons.
+ * Has the market changed? The history is cut into periods as long as the recent one. No fixed threshold says what is
+ * much. Several measures are looked at, and one of many is soon outside of everything before. So each period, the
+ * recent one like all others, is described by the measure in which it is furthest from the middle, and a measure
+ * counts as unusual only when it is further out than any earlier period was in any measure. When nothing changed,
+ * that happens in one of (periods + 1) comparisons, however many measures there are.
  */
 object MarketChanges {
     const val MIN_PERIODS = 20
@@ -33,11 +36,22 @@ object MarketChanges {
         val count = history.size / length
         val start = history.size - count * length
         val earlier = List(count) { p -> measures(history.subList(start + p * length, start + (p + 1) * length)) }
-        return now.map { (name, value) ->
+        val names = now.keys.filter { name -> now.getValue(name).isFinite() && earlier.all { it.getValue(name).isFinite() } }
+        // The recent period takes part in the middle and in the usual distance, so that it is one of many when nothing changed.
+        val far = names.map { name ->
+            val all = earlier.map { it.getValue(name) } + now.getValue(name)
+            val middle = median(all)
+            val usual = median(all.map { abs(it - middle) })
+            all.map { val d = abs(it - middle); if (d == 0.0) 0.0 else d / usual }
+        }
+        val most = (0 until count).maxOf { p -> far.maxOfOrNull { it[p] } ?: 0.0 }
+        return names.mapIndexed { m, name ->
             val all = earlier.map { it.getValue(name) }.sorted()
-            MarketChange(name, value, all.first(), all[all.size / 2], all.last(), count)
-        }.filter { listOf(it.now, it.low, it.middle, it.high).all(Double::isFinite) }
+            MarketChange(name, now.getValue(name), all.first(), all[all.size / 2], all.last(), count, changed = far[m].last() > most)
+        }
     }
+
+    private fun median(values: List<Double>): Double = values.sorted().let { if (it.size % 2 == 1) it[it.size / 2] else (it[it.size / 2 - 1] + it[it.size / 2]) / 2 }
 
     private fun measures(bars: List<Candle>): Map<String, Double> {
         val moves = DoubleArray(bars.size - 1) { ln(bars[it + 1].close / bars[it].close) }

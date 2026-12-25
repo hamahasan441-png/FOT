@@ -27,7 +27,9 @@ import com.fot.core.model.Timeframe
 import com.fot.core.p23.desk.DeskEvidence
 import com.fot.core.p23.desk.DeskObservers
 import com.fot.core.p23.desk.DeskSeries
+import com.fot.core.p23.desk.DeskSpreads
 import com.fot.core.p23.desk.DeskTrade
+import com.fot.core.p23.desk.InsideBar
 import com.fot.core.p23.desk.PaperDesk
 import com.fot.core.p23.desk.SlotKind
 import com.fot.core.p23.desk.SlotPlan
@@ -395,7 +397,8 @@ private fun desk(dir: File, days: Int) {
     val all = plans.map { it.series }.distinct().associateWith { s ->
         (provider.barsSince(s.instrument, s.timeframe, start - PaperDesk.WARM_UP * s.stepMs, 100_000) as ProviderResult.Success).value.filter { it.openTimeEpochMs + s.stepMs <= now }
     }
-    fun run(name: String, everyMs: Long): PaperDesk {
+    val minutes = HashMap<Pair<String, Long>, List<Candle>>()
+    fun run(name: String, everyMs: Long, withMinutes: Boolean = true): PaperDesk {
         val folder = File(dir, "desk-$name").apply { deleteRecursively() }
         var desk = PaperDesk(folder)
         for (p in plans) check(desk.add(p, all.getValue(p.series).filter { it.openTimeEpochMs + p.series.stepMs <= start }, start) == null)
@@ -404,7 +407,8 @@ private fun desk(dir: File, days: Int) {
         var rounds = 0
         while (at < now) {
             at = minOf(at + everyMs, now)
-            desk.round(at) { s, since -> ProviderResult.Success(all.getValue(s).filter { it.openTimeEpochMs >= since && it.openTimeEpochMs + s.stepMs <= at }) }
+            desk.round(at, { s, since -> ProviderResult.Success(all.getValue(s).filter { it.openTimeEpochMs >= since && it.openTimeEpochMs + s.stepMs <= at }) },
+                { s, bar -> if (withMinutes) minutes.getOrPut(s.label to bar.openTimeEpochMs) { (provider.inside(s.instrument, s.timeframe, bar) as ProviderResult.Success).value } else null })
             check(desk.problems.isEmpty() && desk.broken.isEmpty()) { "${desk.problems} ${desk.broken}" }
             if (++rounds % 200 == 0) desk = PaperDesk(folder)
         }
@@ -420,6 +424,11 @@ private fun desk(dir: File, days: Int) {
     val last = often.state.account.last()
     println("  account ${f(last.equity)}, largest loss from the highest value ${f(last.drawdownPct)} %")
     fun DeskTrade.timeless() = copy(entryDelayMs = 0)
+    val known = often.trades().filter { it.insideBar == InsideBar.MINUTES }
+    println("  ${known.size + often.trades().count { it.insideBar == InsideBar.WORST_CASE }} of ${often.trades().size} trades ended in a bar that touched the stop and the target. The minutes said target in ${known.count { it.exitReason == "TAKE_PROFIT" }} and stop in ${known.count { it.exitReason == "STOP_LOSS" }}.")
+    val blind = run("without minutes", now - start, withMinutes = false)
+    println("  mean of a trade with the minutes ${f(often.trades().map { it.rMultiple }.average())} R, when the stop always counts ${f(blind.trades().map { it.rMultiple }.average())} R")
+    for (m in instruments.values) println("  ${m.symbol}: buying and selling for ${PaperDesk.SHARE.toInt()} costs ${f((provider.book(m) as ProviderResult.Success).value.let { DeskSpreads.measure(it, PaperDesk.SHARE) } ?: Double.NaN)} %, one price step is ${f(m.tickSize / all.entries.first { it.key.instrument.symbol == m.symbol }.value.last().close * 100)} %")
     println("  the same trades both ways: ${often.trades().map { it.timeless() } == once.trades().map { it.timeless() }}, the same account: ${often.equity() == once.equity()}")
 }
 

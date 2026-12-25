@@ -124,7 +124,8 @@ class PaperSessionRollTest {
 
     /**
      * The same bars must give the same trades for as long as [PaperTradingEngine.ENGINE_VERSION] is the same. When this
-     * fails after a change that was meant, raise the version and put the new number here.
+     * fails after a change that was meant, raise the version and put the new number here. Version 2 trades like version 1
+     * for a session that is given neither shorter bars nor a measured spread, as here.
      */
     @Test fun anEngineThatTradesDifferentlyHasAnotherVersion() {
         val digest = MessageDigest.getInstance("SHA-256")
@@ -136,6 +137,6 @@ class PaperSessionRollTest {
             run.closedTradesSnapshot().forEach { digest.update(result(it).toByteArray()) }
         }
         val hash = digest.digest().joinToString("") { "%02x".format(it) }.take(16)
-        assertEquals("version ${PaperTradingEngine.ENGINE_VERSION}", mapOf(1 to "889ec4f6220e6c87")[PaperTradingEngine.ENGINE_VERSION], hash)
+        assertEquals("version ${PaperTradingEngine.ENGINE_VERSION}", mapOf(1 to "889ec4f6220e6c87", 2 to "889ec4f6220e6c87")[PaperTradingEngine.ENGINE_VERSION], hash)
     }
 }

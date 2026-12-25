@@ -103,14 +103,29 @@ object BlockBootstrap {
         return out
     }
 
+    /** The [low] and [high] end of the range of a mean, and how likely the mean is this far above zero by [chance] alone. */
+    class MeanTest(val low: Double, val high: Double, val chance: Double)
+
     /** The range of the mean that leaves out the share [tail] of the resamples at each end, or null when there are too few values. */
-    fun meanRange(values: DoubleArray, tail: Double, runs: Int, seed: Long, policy: StatPolicy = StatPolicy.DEFAULT): Pair<Double, Double>? {
+    fun meanRange(values: DoubleArray, tail: Double, runs: Int, seed: Long, policy: StatPolicy = StatPolicy.DEFAULT): Pair<Double, Double>? =
+        meanTest(values, tail, runs, seed, policy)?.let { it.low to it.high }
+
+    /**
+     * [meanRange] with the chance of the result. The resamples cannot show a chance below one in [runs], and in the far
+     * tail they are too hopeful. So Student's t is asked as well, with the error of the mean from the resamples and one
+     * independent value for each block, and the larger of both chances counts.
+     */
+    fun meanTest(values: DoubleArray, tail: Double, runs: Int, seed: Long, policy: StatPolicy = StatPolicy.DEFAULT): MeanTest? {
         require(tail > 0.0 && tail < 0.5 && runs > 0)
         if (values.size < policy.minTrades || !StatMath.allFinite(values)) return null
         val block = optimalMeanBlockLength(values)
         val random = Random(seed)
         val means = DoubleArray(runs) { resample(values, block, random).average() }.also { it.sort() }
-        return StatMath.quantileSorted(means, tail) to StatMath.quantileSorted(means, 1 - tail)
+        val independent = values.size / block
+        val error = sqrt(StatMath.variance(means).takeIf { it.isFinite() } ?: 0.0) * sqrt(independent / (independent - 1))
+        val mean = values.average()
+        val far = if (error > 0) StatMath.studentTail(mean / error, independent - 1) else if (mean > 0) 0.0 else 1.0
+        return MeanTest(StatMath.quantileSorted(means, tail), StatMath.quantileSorted(means, 1 - tail), max(means.count { it <= 0 }.toDouble() / runs, far))
     }
 
     fun run(

@@ -93,6 +93,7 @@ internal fun RuleMarketsSection(controller: AutonomousController, runAction: (()
         subtitle = "One version is approved for a market and bar length. A candidate takes its place only when it does better on bars that no research has read, and when you confirm it.") {
         rules.problem?.let { FotNotice(it, tone = FotTheme.tokens.colors.warning, testTag = "rules_problem") }
         if (markets.isEmpty()) FotEmptyState(null, "No candidate yet. A rule that passes every test of a research mission can become one.", compact = true)
+        rules.budget?.let { Text(it.text(), Modifier.testTag("error_budget"), style = FotTheme.tokens.type.caption, color = FotTheme.tokens.colors.textMuted) }
         markets.forEach { (market, versions) -> Market(controller, market, versions, runAction) }
     }
 }
@@ -162,6 +163,7 @@ private fun Forward(t: ForwardTest) {
         RangeBar(t.difference, t.differenceLow, t.differenceHigh, maxOf(abs(t.differenceLow), abs(t.differenceHigh), 1e-9), "Difference ${percent(t.difference)}, $range")
         Text("Paper engine on the same bars: ${percent(t.paper.returnPct)}, ${t.paper.trades} trades, ${t.paper.refused} refused by the risk limits. Test ${t.look} on these bars" +
             if (t.look > 1) ", so the range is wider than in the first one." else ".", style = tokens.type.caption, color = colors.textMuted)
+        t.luck?.let { Text(it, Modifier.testTag("forward_luck"), style = tokens.type.caption, color = colors.textMuted) }
         MarketChangeRows(t.market)
     }
 }

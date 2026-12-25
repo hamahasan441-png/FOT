@@ -67,6 +67,7 @@ class StrategyEvolution(
     private val memory: ResearchMemoryStore,
     private val catalog: DatasetCatalog,
     private val tests: ForwardTestStore,
+    private val budget: ErrorLedger = ErrorLedger(tests::all),
     private val nowMs: () -> Long = System::currentTimeMillis,
 ) {
     sealed interface Result {
@@ -176,7 +177,8 @@ class StrategyEvolution(
         val other = MatchedReturns.returns(if (rival != null) request(rivalPlan!!, rival) else candidate.copy(strategy = ResearchStrategyFactory.baseTrend()), first, end, ForwardVerdict.WINDOWS)
             ?: return no("The rule to compare with could not be tested.")
         val name = if (rival == null) "simple trend rule" else "approved version"
-        val judged = ForwardVerdict.judge(own.returns, other.returns, mine.size + 1, plan.request.seed, name) ?: return no("The new bars could not be tested.")
+        val level = budget.level(versionId) ?: return no("An earlier test cannot be read, so it is not known how much luck this one may have.")
+        val judged = ForwardVerdict.judge(own.returns, other.returns, mine.size + 1, plan.request.seed, name, level) ?: return no("The new bars could not be tested.")
         if (interrupted()) return no("Stopped.")
         val run = PaperForwardEvaluator.run(v.definition, s, first, costs = plan.request.costs, positionManagement = management(v), maxBars = end - first + 1)
         val paper = PaperRun(run.tradeCount, (run.equity / candidate.initialEquity - 1) * 100, run.maxDrawdownPct, run.returnedByRiskBlock, run.passed, run.reason)
@@ -184,7 +186,7 @@ class StrategyEvolution(
             fromMs = s.candles[first].openTimeEpochMs, toMs = s.candles[end].openTimeEpochMs, bars = end - first + 1, rMultiples = own.trades.map { it.rMultiple }, regimes = own.trades.groupingBy { it.entryRegime }.eachCount(),
             returnPct = own.netReturnPct, opponentPct = other.netReturnPct, holdPct = (s.candles[end].close / s.candles[first].open - 1) * 100, mean = judged.mean, low = judged.own.first, high = judged.own.second,
             difference = judged.difference, differenceLow = judged.differenceRange.first, differenceHigh = judged.differenceRange.second, outcome = judged.outcome, reason = judged.reason, paper = paper, atMs = nowMs(),
-            market = MarketChanges.compare(tested(plan), s.candles.subList(first, end + 1))).let(tests::add) ?: return no("The test could not be saved, so its result does not count.")
+            market = MarketChanges.compare(tested(plan), s.candles.subList(first, end + 1)), level = level, chance = judged.chance).let(tests::add) ?: return no("The test could not be saved, so its result does not count.")
         remember(test, draft.symbol, draft.timeframe, plan)
         return decide(v, plan, test, own.trades)
     }

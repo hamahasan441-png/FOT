@@ -146,7 +146,7 @@ internal fun MarketChangeRows(changes: List<MarketChange>) {
     var open by remember(changes) { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().testTag("market_change"), verticalArrangement = Arrangement.spacedBy(tokens.space.space1)) {
         val periods = changes.first().periods
-        Text(if (unusual.isEmpty()) "The market looks like one of the $periods earlier periods." else "The market is different from all $periods earlier periods: ${unusual.joinToString { it.measure.lowercase() }}.",
+        Text(if (unusual.isEmpty()) "The market looks like one of the $periods earlier periods." else "The market changed. No one of $periods earlier periods was so far from the usual: ${unusual.joinToString { it.measure.lowercase() }}.",
             style = tokens.type.caption, color = if (unusual.isEmpty()) colors.textMuted else colors.warning)
         FotButton(if (open) "Hide the comparison" else "Compare the market", onClick = { open = !open }, variant = FotButtonVariant.GHOST, size = FotButtonSize.SMALL, testTag = "market_change_open")
         if (open) changes.forEach { c ->

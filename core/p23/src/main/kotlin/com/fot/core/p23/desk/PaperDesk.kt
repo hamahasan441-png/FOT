@@ -38,6 +38,8 @@ class PaperDesk(
     private val store = folder?.let { P23JsonStore(File(it, "desk.json"), DeskState.serializer()) }
     private val bars = PaperBarStore(folder?.let { File(it, "bars") })
     private val log = DeskTradeLog(folder?.let { File(it, "trades.jsonl") })
+    /** What the exchange really asked for an order. Costs that were never measured stay assumed. */
+    val spreads = DeskSpreads(folder?.let { File(it, "spreads.json") })
     private val engines = HashMap<String, PaperTradingEngine>()
 
     /** Why the saved desk could not be used or saved, or null. */
@@ -155,12 +157,17 @@ class PaperDesk(
 
     class Round(val bars: Int, val trades: List<DeskTrade>)
 
+    /** A bar that touched the stop and the target of a trade. */
+    private data class Ask(val series: DeskSeries, val bar: Candle)
+    private class Part(val bars: Int, val trades: List<DeskTrade>, val ask: Ask? = null)
+
     /**
      * Gets the bars that ended since the last round and processes them. [nowMs] is the time of the exchange. [fetch]
-     * gives every finished bar of a series from a time on. It waits for the network, so the owner can stop the desk
-     * or end a slot meanwhile.
+     * gives every finished bar of a series from a time on. [minutes] gives the bars of one minute inside of a bar, or
+     * null when they are not to be had: then the stop counts, which is the worse case. Both wait for the network, so
+     * the owner can stop the desk or end a slot meanwhile.
      */
-    fun round(nowMs: Long, fetch: (DeskSeries, sinceMs: Long) -> ProviderResult<List<Candle>>): Round {
+    fun round(nowMs: Long, fetch: (DeskSeries, sinceMs: Long) -> ProviderResult<List<Candle>>, minutes: (DeskSeries, Candle) -> List<Candle>? = { _, _ -> null }): Round {
         val failed = LinkedHashMap<DeskSeries, String>()
         if (!state.stopped) for (series in followed().keys) {
             val next = missingSince(series)
@@ -174,13 +181,23 @@ class PaperDesk(
             }
         }
         problems = failed
-        return process(nowMs)
+        val inside = HashMap<Ask, List<Candle>>()
+        val trades = ArrayList<DeskTrade>()
+        var processed = 0
+        while (true) {
+            val part = process(nowMs, inside)
+            processed += part.bars
+            trades += part.trades
+            val ask = part.ask ?: return Round(processed, trades)
+            inside[ask] = runCatching { minutes(ask.series, ask.bar) }.getOrNull().orEmpty()
+        }
     }
 
     private fun usable(bar: Candle) = listOf(bar.open, bar.high, bar.low, bar.close).all { it.isFinite() && it > 0 } && bar.high >= bar.low
 
-    @Synchronized private fun process(nowMs: Long): Round {
-        if (state.stopped) return Round(0, emptyList())
+    /** Goes on until all bars are processed, or until a bar is reached whose minutes are not in [inside] yet. */
+    @Synchronized private fun process(nowMs: Long, inside: Map<Ask, List<Candle>>): Part {
+        if (state.stopped) return Part(0, emptyList())
         val running = LinkedHashMap<String, DeskSlot>()
         for (slot in state.slots) {
             val engine = engineOf(slot) ?: continue
@@ -193,17 +210,20 @@ class PaperDesk(
         val closed = ArrayList<DeskTrade>()
         var ended = state.endedPnl
         var processed = 0
+        var ask: Ask? = null
         history = account
         while (true) {
             val slot = running.values.filter { engines.getValue(it.id).nextBarCloseMs != null }
                 .minWithOrNull(compareBy({ engines.getValue(it.id).nextBarCloseMs }, { it.number })) ?: break
             val engine = engines.getValue(slot.id)
             val closeMs = engine.nextBarCloseMs!!
-            val step = engine.stepNext() ?: break
+            val undecided = engine.undecidedBar()?.let { Ask(slot.series, it) }
+            if (undecided != null && undecided !in inside) { ask = undecided; break }
+            val step = engine.stepNext(undecided?.let(inside::getValue)) ?: break
             processed++
             var now = slot
             step.closedTrade?.let { done ->
-                closed += record(slot, done)
+                closed += record(slot, done, if (done.trade.ambiguousIntrabar) InsideBar.WORST_CASE else if (undecided != null) InsideBar.MINUTES else null)
                 now = now.copy(mixed = false)
             }
             if (step.newOrder?.signalBarIndex == step.barIndex) now = now.copy(entryDelayMs = (nowMs - closeMs).coerceAtLeast(0), mixed = false)
@@ -218,7 +238,7 @@ class PaperDesk(
             if (account.lastOrNull()?.timeMs == point.timeMs) account[account.lastIndex] = point else account += point
         }
         history = null
-        if (processed == 0) return Round(0, emptyList())
+        if (processed == 0) return Part(0, emptyList(), ask)
         // The trades go first: after a crash in between the same bars give them again, with the same IDs.
         val recorded = log.add(closed)
         val before = followed().keys
@@ -237,7 +257,7 @@ class PaperDesk(
             if (!recorded) warning = "The finished trades could not be saved."
             forgetOldBars(before)
         }
-        return Round(processed, closed)
+        return Part(processed, closed, ask)
     }
 
     /** The account while bars are processed, or null outside of it. */
@@ -249,11 +269,11 @@ class PaperDesk(
         return if (state.stops.any { it.covers(atMs) }) risk.copy(entriesStopped = "The owner had stopped the desk at this time.") else risk
     }
 
-    private fun record(slot: DeskSlot, done: PaperClosedTrade) = done.trade.let { t ->
+    private fun record(slot: DeskSlot, done: PaperClosedTrade, insideBar: InsideBar?) = done.trade.let { t ->
         DeskTrade(
             "${slot.id}/${t.id}", slot.id, slot.kind, slot.versionId, t.strategyId, t.strategyVersion, slot.name, slot.series.instrument.symbol, slot.series.timeframe,
             t.direction, t.entryTimeMs, t.exitTimeMs, t.entryPrice, t.exitPrice, t.quantity, t.netPnl, t.totalCosts, t.rMultiple, t.exitReason, t.entryRegime,
-            engineVersion, slot.mixed, slot.entryDelayMs,
+            engineVersion, slot.mixed, slot.entryDelayMs, insideBar, spreads.at(slot.series.instrument.symbol, t.entryTimeMs),
         )
     }
 
@@ -268,6 +288,7 @@ class PaperDesk(
         templateId = TEMPLATE, templateVersion = "1", initialEquity = SHARE, costs = costs, positionManagement = PositionManagement(maxBarsInTrade = maxBarsInTrade),
         riskPolicy = LIMITS.copy(maxRiskPerTradePctCap = kind.riskPct), startIndex = startIndex, feedLabel = LiveSources.identity(series.instrument).displayName,
         dataIsSynthetic = false, accountId = "desk/$id", restored = restored, openEnded = true, sharedRisk = ::riskAt,
+        spreadPctAt = { spreads.at(series.instrument.symbol, it) },
     )
 
     /** The running engine of [slot], or null when it cannot go on. After a start it goes on from the saved session. */

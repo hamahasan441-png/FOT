@@ -654,16 +654,21 @@ class AutonomousController(
     val rules: RuleVersions by lazy {
         val catalog = datasetCatalog
         val plans = qxPlanStore
-        val tests = com.fot.core.p23.qx.evolution.forwardTests(File(dir, "forward-tests"))
-        RuleVersions(this, tests, if (catalog == null || plans == null) null else com.fot.core.p23.qx.evolution.StrategyEvolution(
-            versionStore, plans, qxBridge, experimentStore, missionStore, p23Facade.memoryStore, catalog, tests, nowMs))
+        val tests = forwardTests
+        RuleVersions(this, tests, errorBudget, if (catalog == null || plans == null) null else com.fot.core.p23.qx.evolution.StrategyEvolution(
+            versionStore, plans, qxBridge, experimentStore, missionStore, p23Facade.memoryStore, catalog, tests, errorBudget, nowMs))
     }
+    private val forwardTests by lazy { com.fot.core.p23.qx.evolution.forwardTests(File(dir, "forward-tests")) }
+    private val levelModelTests by lazy { com.fot.core.p23.qx.evolution.levelModelTests(File(dir, "level-models")) }
+
+    /** What all tests on new bars together may still get wrong. */
+    private val errorBudget by lazy { com.fot.core.p23.qx.evolution.ErrorLedger(forwardTests::all, levelModelTests::all) }
 
     private val levelModels: com.fot.core.p23.qx.evolution.LevelModels? by lazy {
         val catalog = datasetCatalog
         val plans = qxPlanStore
         if (catalog == null || plans == null) null else com.fot.core.p23.qx.evolution.LevelModels(File(dir, "level-models"), catalog, ::qxDevelopmentLimit,
-            com.fot.core.p23.qx.mission.SeenData(catalog, p23Facade.memoryStore, plans, missionStore)::until, p23Facade.memoryStore, nowMs)
+            com.fot.core.p23.qx.mission.SeenData(catalog, p23Facade.memoryStore, plans, missionStore)::until, p23Facade.memoryStore, levelModelTests, errorBudget, nowMs)
     }
     val models: LevelModelVersions by lazy { LevelModelVersions(this, levelModels) }
 

@@ -9,6 +9,13 @@ import com.fot.core.model.Instrument
 import com.fot.core.model.InstrumentId
 import com.fot.core.model.Timeframe
 import com.fot.core.p23.marketdata.live.LiveSources
+import com.fot.core.p23.quant.BookLevel
+import com.fot.core.p23.quant.BookSnapshot
+import com.fot.core.p23.quant.BookSyncState
+import com.fot.core.p23.quant.QuantDataQuality
+import com.fot.core.p23.quant.QuantProvenance
+import com.fot.core.p23.quant.SourceKind
+import com.fot.core.p23.quant.VolumeSemantics
 import com.fot.core.strategy.builder.BuildResult
 import com.fot.core.strategy.builder.StrategyBuilder
 import com.fot.core.strategy.dsl.Operand
@@ -126,6 +133,76 @@ class PaperDeskTest {
         assertTrue("some trades met a limit", always.state.account.size > 1 && always.trades().any { it.kind == SlotKind.OBSERVER })
         assertTrue("late orders are known", sometimes.trades().any { it.entryDelayMs > day / 2 } && always.trades().all { it.entryDelayMs < 4 * m15 })
         assertTrue("the account is the sum of its trades", kotlin.math.abs(PaperDesk.START + always.trades().sumOf { it.netPnl } + always.state.slots.sumOf { it.session.position?.realizedNet() ?: 0.0 } - always.equity()) < 500)
+    }
+
+    @Test fun `shorter candles say whether the stop or the target came first`() {
+        val ex = Exchange(days = 20) { _, _, dice -> dice.nextGaussian() * 0.008 }
+        val on = series("BTCUSDT", Timeframe.H4)
+        val quarters = series("BTCUSDT", Timeframe.M15)
+        fun inside(bar: Candle) = ex.bars(quarters).filter { it.openTimeEpochMs in bar.openTimeEpochMs until bar.openTimeEpochMs + on.stepMs }
+        fun desk(minutes: (Candle) -> List<Candle>?, everyBars: Int): PaperDesk {
+            ex.now = monday
+            val desk = PaperDesk(null).apply { put(ex, SlotKind.CONTENDER, buyer("a", 1.0), on); put(ex, SlotKind.OBSERVER, buyer("b", 1.0), on) }
+            while (ex.now < monday + 20 * day) { ex.now = minOf(ex.now + everyBars * on.stepMs, monday + 20 * day); desk.round(ex.now, ex::fetch) { s, bar -> assertEquals(on, s); minutes(bar) } }
+            return desk
+        }
+        val asked = ArrayList<Long>()
+        val desk = desk({ asked += it.openTimeEpochMs; inside(it) }, 1)
+        val told = desk.trades().filter { it.insideBar == InsideBar.MINUTES }
+        assertTrue("$told", told.count { it.exitReason == "TAKE_PROFIT" } > 2 && told.count { it.exitReason == "STOP_LOSS" } > 2)
+        assertEquals("both slots of a market share one question", asked.size, asked.toSet().size)
+        // The first quarter of an hour that touched a price of the trade is the end of it.
+        for (t in told) {
+            val stop = t.entryPrice * 0.99
+            val target = t.entryPrice * 1.02
+            val first = ex.bars(quarters).first { it.openTimeEpochMs >= t.entryTimeMs && (it.low <= stop || it.high >= target) }
+            assertEquals(t.toString(), if (first.low <= stop) "STOP_LOSS" else "TAKE_PROFIT", t.exitReason)
+        }
+        assertEquals("a pause changes nothing", desk.trades().map { it.result() }, desk(::inside, 1_000).trades().map { it.result() })
+
+        // Without them the stop counts, and the trade says so.
+        val blind = desk({ null }, 1).trades().filter { it.insideBar != null }
+        assertTrue(blind.isNotEmpty() && blind.all { it.insideBar == InsideBar.WORST_CASE && it.exitReason == "STOP_LOSS" })
+        val broken = desk({ error("no network") }, 1).trades().filter { it.insideBar != null }
+        assertEquals(blind, broken)
+    }
+
+    @Test fun `an order pays the spread that was measured when it was filled`() {
+        val ex = Exchange(days = 4)
+        val folder = tmp.newFolder()
+        val on = series("PAXGUSDT", Timeframe.M15)
+        val desk = PaperDesk(folder).apply { put(ex, SlotKind.CONTENDER, buyer("a", 1.0), on) }
+        ex.now = monday + day
+        desk.round(ex)
+        assertTrue("never measured", desk.trades().isNotEmpty() && desk.trades().all { it.spreadPct == null })
+        while (desk.state.slots.single().session.pendingEntry == null) { ex.now += m15; desk.round(ex) }
+        desk.spreads.add(mapOf("PAXGUSDT" to MeasuredSpread(ex.now + 3_000, 0.4)))
+        ex.now += m15
+        desk.round(ex)
+        val open = desk.state.slots.single().session.position!!
+        val raw = ex.bars(on).single { it.openTimeEpochMs == open.entryTimeMs }.open
+        assertEquals("half of the spread and the slippage", raw * 1.002 * 1.0001, open.entryPrice, 1e-9)
+
+        // One value says nothing about other times. Many give a typical one.
+        assertNull(desk.spreads.at("PAXGUSDT", monday))
+        desk.spreads.add(mapOf("XRPUSDT" to MeasuredSpread(1, Double.NaN)))
+        for (i in 1..30) desk.spreads.add(mapOf("PAXGUSDT" to MeasuredSpread(monday - i * day, i / 100.0)))
+        assertEquals(0.16, PaperDesk(folder).spreads.at("PAXGUSDT", monday + 10 * day)!!, 1e-9)
+        assertEquals(0.4, desk.spreads.at("PAXGUSDT", open.entryTimeMs)!!, 0.0)
+        assertNull(desk.spreads.at("XRPUSDT", 1))
+        while (desk.trades().none { it.entryTimeMs == open.entryTimeMs }) { ex.now += m15; desk.round(ex) }
+        assertEquals(0.4, desk.trades().single { it.entryTimeMs == open.entryTimeMs }.spreadPct!!, 0.0)
+        assertEquals("a restart goes on with the open trade", emptyMap<String, String>(), PaperDesk(folder).apply { round(ex) }.broken)
+    }
+
+    @Test fun `the spread of a book counts for the whole order`() {
+        fun book(bids: List<Pair<String, String>>, asks: List<Pair<String, String>>) = BookSnapshot("X", "v", "f", 1, bids.map { BookLevel(it.first.toBigDecimal(), it.second.toBigDecimal()) }, asks.map { BookLevel(it.first.toBigDecimal(), it.second.toBigDecimal()) },
+            1, BookSyncState.SYNCHRONIZED, isCompleteSnapshot = true, provenance = QuantProvenance("f", "v", "f", SourceKind.EXCHANGE_BOOK_STREAM, isSynthetic = false, volumeSemantics = VolumeSemantics.UNKNOWN, capturedAtMs = 1, quality = QuantDataQuality.GOOD, licenseLabel = "test"))
+        val b = book(listOf("99" to "1", "98" to "100"), listOf("101" to "1", "102" to "100"))
+        assertEquals("the best price is enough", 2.0, DeskSpreads.measure(b, 90.0)!!, 1e-9)
+        assertTrue("it is not", DeskSpreads.measure(b, 5_000.0)!! > 3.9)
+        assertNull("too thin", DeskSpreads.measure(b, 50_000.0))
+        assertNull(DeskSpreads.measure(book(emptyList(), listOf("101" to "1")), 10.0))
     }
 
     private fun com.fot.core.autonomous.paper.PaperOpenPosition.realizedNet() = realizedGross - commission
@@ -291,7 +368,7 @@ class PaperDeskTest {
         assertEquals(desk.equity(), again.equity(), 1e-6)
 
         ex.now += 1
-        val tooLong = again.round(ex.now + day) { _, _ -> ProviderResult.Failure(LiveSources.TOO_MANY_BARS, "") }
+        val tooLong = again.round(ex.now + day, { _, _ -> ProviderResult.Failure(LiveSources.TOO_MANY_BARS, "") })
         assertEquals(0, tooLong.bars)
         assertTrue(again.problems.values.all { "too long" in it })
         assertFalse(again.state.stopped)

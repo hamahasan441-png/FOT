@@ -62,6 +62,10 @@ data class DeskSlot(
     val entryDelayMs: Long = 0,
 )
 
+/** How it is known what came first in a bar that touched the stop and the target. */
+@Serializable
+enum class InsideBar { /** The candles of one minute said it. */ MINUTES, /** They did not, so the stop counts. */ WORST_CASE }
+
 /** One finished trade of the desk. [mixed] trades and those that the owner closed say nothing about the rule. */
 @Serializable
 data class DeskTrade(
@@ -89,6 +93,10 @@ data class DeskTrade(
     val engineVersion: Int,
     val mixed: Boolean = false,
     val entryDelayMs: Long = 0,
+    /** Null when the bar of the exit touched one of both prices only. */
+    val insideBar: InsideBar? = null,
+    /** The measured spread that the entry paid, in percent, or null when it is the assumed one. */
+    val spreadPct: Double? = null,
 )
 
 @Serializable

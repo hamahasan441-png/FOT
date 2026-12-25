@@ -60,8 +60,9 @@ class R07GovernanceTest {
         // Baseline: 15×(+1R), 15×(−0.5R) → μ = 0.25, σ = sqrt(Σ(x−μ)²/29) = sqrt(30·0.5625/29) = 0.762770...
         val base = baseline(List(15) { 1.0 } + List(15) { -0.5 })
         val sigma = kotlin.math.sqrt(30 * 0.5625 / 29)
-        val k = 0.5 * sigma
-        val h = 4.0 * sigma
+        // The slack is half of the edge. The threshold is the one that gives a false alarm in 338 trades.
+        val k = 0.25 / 2
+        val h = DegradationPolicy.DEFAULT.thresholdSigma(k / sigma) * sigma
         val m = DegradationMonitor("v1", base)
         // Each −1R loss adds (μ − k) − x = 0.25 − k + 1 to S.
         val step = 0.25 - k + 1.0
@@ -79,6 +80,24 @@ class R07GovernanceTest {
         assertEquals(MonitorStatus.MONITORING, DegradationMonitor.evaluate("v1", base, List(firstAlarm - 1) { -1.0 }).status)
         // Results at the baseline mean never accumulate.
         assertEquals(0.0, DegradationMonitor.evaluate("v1", base, List(200) { 0.25 }).cusum, 0.0)
+    }
+
+    /** A rule that wins twice its risk and had an edge of 0.2 R, which is a usual one. */
+    @Test
+    fun aLostEdgeIsNoticedInTimeWithoutMoreFalseAlarms() {
+        assertEquals("the old threshold belongs to the old slack", 4.0, DegradationPolicy.DEFAULT.thresholdSigma(0.5), 0.01)
+        val base = baseline(List(40) { 2.0 } + List(60) { -1.0 })
+        assertEquals(0.2, base.mean!!, 1e-9)
+        val random = java.util.Random(4)
+        fun alarmAfter(wins: Double): Int = DegradationMonitor("v", base).let { m ->
+            var n = 1
+            while (n < 5_000 && m.update(if (random.nextDouble() < wins) 2.0 else -1.0) != MonitorStatus.DEGRADATION_SUSPECTED) n++
+            n
+        }
+        val gone = List(400) { alarmAfter(1.0 / 3) }.sorted()
+        assertTrue("half of the losses are noticed after ${gone[200]} trades", gone[200] in 60..100)
+        val same = List(400) { alarmAfter(0.4) }.average()
+        assertTrue("a false alarm in $same trades", same in 280.0..420.0)
     }
 
     @Test
@@ -122,7 +141,7 @@ class R07GovernanceTest {
     /** §11: per-trade update is O(1) and <= 1 ms on JVM (printed for the evidence report). */
     @Test
     fun monitorUpdateBenchmarkJvm() {
-        val m = DegradationMonitor("v", baseline(List(15) { 1.0 } + List(15) { -0.5 }), DegradationPolicy(thresholdSigma = 1e12))
+        val m = DegradationMonitor("v", baseline(List(15) { 1.0 } + List(15) { -0.5 }), DegradationPolicy(falseAlarmTrades = 1e12))
         repeat(50_000) { m.update(if (it % 2 == 0) 0.4 else -0.3) }
         val n = 1_000_000
         val t0 = System.nanoTime()
