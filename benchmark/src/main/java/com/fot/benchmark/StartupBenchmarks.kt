@@ -23,7 +23,7 @@ class StartupBenchmarks {
             compilationMode = CompilationMode.DEFAULT,
             startupMode = StartupMode.COLD,
             iterations = 10,
-            setupBlock = { pressHome() },
+            setupBlock = { answerFirstStart(iteration) },
             measureBlock = {
                 startActivityAndWait()
                 waitForDescContains("Interactive chart")
@@ -39,7 +39,7 @@ class StartupBenchmarks {
             compilationMode = CompilationMode.DEFAULT,
             startupMode = StartupMode.WARM,
             iterations = 10,
-            setupBlock = { pressHome() },
+            setupBlock = { answerFirstStart(iteration) },
             measureBlock = {
                 startActivityAndWait()
                 waitForDescContains("Interactive chart")

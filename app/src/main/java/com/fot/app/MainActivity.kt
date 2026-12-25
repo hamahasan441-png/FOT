@@ -11,8 +11,8 @@ import androidx.metrics.performance.JankStats
 import java.util.Locale
 
 /**
- * Single-activity Compose host. No login screen: the app opens directly into the synthetic
- * Dashboard shell while the Android Keystore installation identity is provisioned locally.
+ * Single-activity Compose host. No login screen: the app opens on the chart, or asks for a market on a new phone,
+ * while the Android Keystore installation identity is provisioned locally.
  */
 class MainActivity : ComponentActivity() {
     private val viewModel: FotAppViewModel by viewModels {
@@ -32,6 +32,7 @@ class MainActivity : ComponentActivity() {
                 onWorkspaceLayoutChange = viewModel::setWorkspaceLayout,
                 onDefaultInstrumentChange = viewModel::setDefaultInstrument,
                 onDefaultTimeframeChange = viewModel::setDefaultTimeframe,
+                askForMarket = true,
             )
         }
     }

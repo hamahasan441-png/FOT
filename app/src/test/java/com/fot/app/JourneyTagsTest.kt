@@ -12,6 +12,7 @@ import androidx.navigation.compose.rememberNavController
 import com.fot.core.model.layout.LayoutStore
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -39,10 +40,13 @@ class JourneyTagsTest {
 
     @Test
     fun everyNameOfTheJourneysLeadsThroughTheApp() {
-        assertEquals(setOf("CHART", "RESEARCH", "SECTIONS", "BACKTEST_LAB", "BACKTEST_CONTENT", "RUN_BACKTEST", "MESSAGE"), tags.keys)
+        assertEquals(setOf("DEMO", "CHART", "RESEARCH", "SECTIONS", "BACKTEST_LAB", "BACKTEST_CONTENT", "RUN_BACKTEST", "MESSAGE"), tags.keys)
         fun node(name: String) = rule.onNodeWithTag(tags.getValue(name))
         fun chart() = rule.onAllNodes(hasContentDescription("Interactive chart", substring = true)).fetchSemanticsNodes().isNotEmpty()
-        rule.setContent { FotApp(uiState = FotUiState(), navController = rememberNavController()) }
+        rule.setContent { FotApp(uiState = FotUiState(), navController = rememberNavController(), askForMarket = true) }
+        rule.waitForIdle()
+        assertFalse("a new phone shows no made-up prices by itself", chart())
+        node("DEMO").performScrollTo().performClick()
         rule.waitForIdle()
         assertTrue(chart())
         node("RESEARCH").performClick()

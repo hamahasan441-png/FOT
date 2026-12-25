@@ -11,6 +11,7 @@ import androidx.test.uiautomator.Until
 const val FOT_PACKAGE = "com.fot.app"
 private const val UI_TIMEOUT_MS = 15_000L
 private const val RUN_TIMEOUT_MS = 60_000L
+private const val FIRST_START_MS = 3_000L
 
 fun MacrobenchmarkScope.waitForDescContains(desc: String, timeoutMs: Long = UI_TIMEOUT_MS): UiObject2 =
     device.wait(Until.findObject(By.descContains(desc)), timeoutMs)
@@ -21,7 +22,23 @@ fun MacrobenchmarkScope.launchTerminal() {
     pressHome()
     startActivityAndWait()
     device.waitForIdle()
+    chooseDemo()
     waitForDescContains("Interactive chart")
+}
+
+/** A new phone asks for a market first. The measurements need no network, so they take the made-up prices. */
+fun MacrobenchmarkScope.chooseDemo() {
+    device.wait(Until.findObject(By.res(Tags.DEMO)), FIRST_START_MS)?.click()
+}
+
+/** For measurements of the start itself: the question for a market is answered before the first one. */
+fun MacrobenchmarkScope.answerFirstStart(iteration: Int?) {
+    pressHome()
+    if ((iteration ?: 0) > 0) return
+    startActivityAndWait()
+    chooseDemo()
+    waitForDescContains("Interactive chart")
+    pressHome()
 }
 
 /**
@@ -29,6 +46,7 @@ fun MacrobenchmarkScope.launchTerminal() {
  * fails when one of them is gone, because no build runs these journeys without a device.
  */
 object Tags {
+    const val DEMO = "first_market_demo"
     const val CHART = "bottom_nav_chart"
     const val RESEARCH = "bottom_nav_research"
     const val SECTIONS = "quant_section_menu"

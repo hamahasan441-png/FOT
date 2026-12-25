@@ -89,6 +89,7 @@ import com.fot.core.designsystem.fx.AiMood
 import com.fot.core.designsystem.fx.fotCanvas
 import com.fot.core.designsystem.theme.FotSoftLanding
 import com.fot.core.designsystem.theme.fotReducedMotion
+import com.fot.feature.autonomous.FirstMarketScreen
 import com.fot.feature.workspace.terminal.LiveResearchPulse
 import com.fot.feature.workspace.terminal.LocalLiveResearch
 import com.fot.feature.workspace.terminal.LocalOpenMasterAi
@@ -131,6 +132,8 @@ fun FotApp(
     onDefaultInstrumentChange: (Instrument) -> Unit = {},
     onDefaultTimeframeChange: (Timeframe) -> Unit = {},
     navController: NavHostController = rememberNavController(),
+    /** A new phone asks which market the chart opens, instead of showing made-up prices. */
+    askForMarket: Boolean = false,
 ) {
     val appearance = if (uiState.preferences.appearance == FotAppearance.HIGH_CONTRAST.name) {
         FotAppearance.HIGH_CONTRAST
@@ -376,7 +379,8 @@ fun FotApp(
                             ) {
                                 // V5 N03: the one Unified Terminal route. Advanced Chart is the shell B chart terminal.
                                 composable(TERMINAL_ROUTE) {
-                                    UnifiedTerminalScreen(
+                                    if (askForMarket && controllers.firstMarket.needed) FirstMarketScreen(controllers.firstMarket, autonomousController.live) { openSection(QuantDestination.RESEARCH_DATA) }
+                                    else UnifiedTerminalScreen(
                                         controller = institutionalController,
                                         autonomousController = autonomousController,
                                         advancedChart = { selector ->

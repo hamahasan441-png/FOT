@@ -36,7 +36,7 @@ import com.fot.core.designsystem.theme.FotTheme
 /** The categories of the Settings panel. A category exists only when every control in it has an effect. */
 enum class SettingsCategory(val label: String, val tag: String, val about: String) {
     MASTER_AI("Master AI", "master_ai", "Model, key, permissions, cost limit, voice"),
-    MARKET_DATA("Market data", "market_data", "Live prices, positioning reports"),
+    MARKET_DATA("Market data", "market_data", "Sources, live prices, positioning reports"),
     CHART("Chart and appearance", "chart", "Contrast, motion, layout, first market"),
     AI_VISUAL("AI visual intelligence", "ai_visual", "What the chart shows while research runs"),
     RESEARCH("Research and power", "research", "When long research waits, storage for data"),
@@ -63,12 +63,12 @@ fun QuantSettingsSections(
         Category(category, category in startOpen) {
             when (category) {
                 SettingsCategory.MASTER_AI -> { MasterAiSettingsSection(controller.chat); QxDirectSettings(); GatewaySection(controller, run) }
-                SettingsCategory.MARKET_DATA -> { LiveDataSection(controller); DukascopySection(controller); PositionsSection(controller) }
+                SettingsCategory.MARKET_DATA -> { SourcesSection(controller); LiveDataSection(controller); DukascopySection(controller); PositionsSection(controller) }
                 SettingsCategory.CHART -> chart?.invoke()
                 SettingsCategory.AI_VISUAL -> AiVisualSection(controller.research, reduceMotion, onReduceMotionChange)
                 SettingsCategory.RESEARCH -> PowerSection(controller)
                 SettingsCategory.PAPER -> { PaperEnablementSection(controller, run); PaperSafetySection(controller, run) }
-                SettingsCategory.STORAGE -> { controller.backups?.let { BackupSection(it) }; StoresSection(controller); IntegritySection(controller) }
+                SettingsCategory.STORAGE -> { controller.backups?.let { BackupSection(it) }; QuotesSection(controller); StoresSection(controller); IntegritySection(controller) }
                 SettingsCategory.ABOUT -> StatusSection(controller)
             }
         }

@@ -2,14 +2,17 @@ package com.fot.app
 
 import android.content.Context
 import android.content.Intent
+import com.fot.core.p23.marketdata.live.BinanceStream
 import com.fot.core.fixtures.SyntheticFixtures
 import com.fot.core.model.Instrument
 import com.fot.core.model.Timeframe
 import com.fot.core.model.layout.LayoutStore
+import com.fot.core.model.layout.LayoutStoreStatus
 import com.fot.core.p23.backup.AppBackup
 import com.fot.core.p23.backup.RestoreOutcome
 import com.fot.feature.autonomous.AutonomousController
 import com.fot.feature.autonomous.BackupController
+import com.fot.feature.autonomous.FirstMarket
 import com.fot.feature.autonomous.InstitutionalTerminalController
 import com.fot.feature.autonomous.readPhone
 import com.fot.feature.workspace.terminal.TerminalController
@@ -21,12 +24,14 @@ import java.io.File
  */
 class FotControllers private constructor(context: Context, val layoutStore: LayoutStore, instrument: Instrument, timeframe: Timeframe) {
     private val dir = File(context.filesDir, "fot")
+    /** Nothing of an earlier version or an earlier start is here. */
+    private val newInstall = layoutStore.status == LayoutStoreStatus.CREATED && !File(dir, "p2.2").exists()
 
     /** Templates and drawings persist under files/fot/; the session in the layout store. */
     val terminal = TerminalController(filesDir = dir, layoutStore = layoutStore, initialInstrument = instrument, initialTimeframe = timeframe)
 
     /** Autonomous stores persist under files/fot/p2.2/. */
-    val autonomous = AutonomousController(filesDir = dir, terminal = terminal).also {
+    val autonomous = AutonomousController(filesDir = dir, terminal = terminal, marketStream = { BinanceStream(it) }).also {
         it.power.phone = { readPhone(context) }
         it.power.finishLater = { needsNetwork -> MissionWork.schedule(context, needsNetwork) }
         it.desk.keepRunning = { on ->
@@ -38,6 +43,9 @@ class FotControllers private constructor(context: Context, val layoutStore: Layo
 
     /** Preferences of the institutional terminal persist in their own p2_3_1 file. */
     val institutional = InstitutionalTerminalController(filesDir = dir, terminal = terminal, layoutStore = layoutStore).also { autonomous.institutional = it }
+
+    /** What the chart opens with on a new phone. */
+    val firstMarket = FirstMarket(layoutStore, terminal, autonomous.live, newInstall)
 
     init {
         val outcome = (context.applicationContext as? FotApplication)?.restoreOutcome ?: RestoreOutcome.NONE
