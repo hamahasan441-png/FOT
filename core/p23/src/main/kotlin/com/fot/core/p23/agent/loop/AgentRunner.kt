@@ -2,6 +2,7 @@ package com.fot.core.p23.agent.loop
 
 import com.fot.core.autonomous.live.ResearchEventKind
 import com.fot.core.autonomous.live.ResearchProbe
+import com.fot.core.p23.agent.ResearchTools
 import com.fot.core.p23.agent.ToolCancellation
 import com.fot.core.p23.agent.factory.ArtifactResult
 import com.fot.core.p23.agent.factory.ArtifactStep
@@ -185,7 +186,7 @@ class AgentRunner(
         if (task.callsLeft <= 0) { note(NoteKind.REFUSED, "$tool: no tool call is left."); return false }
         val key = AgentEvidence.key(tool, args)
         // A scan names the markets that it read, and the one on the chart is only one of them.
-        fun read(market: AgentMarket) = if (tool == FotAgentTools.SCAN) "" else market.name
+        fun read(market: AgentMarket) = if (tool in FotAgentTools.AWAY) "" else market.name
         val chart = read(task.market)
         val same = task.evidence.filter { it.key == key && it.state != EvidenceState.INTERRUPTED && (it.chart.isEmpty() || it.chart == chart) }
         // A live reading can change; everything else gives the same result on the same bars.
@@ -197,7 +198,7 @@ class AgentRunner(
         running = cancellation
         if (cancelled.get()) cancellation.cancel()
         val (run, places) = try { ResearchProbe.places { tools.run(tool, args, cancellation) } } finally { running = null }
-        val opened = run.market?.takeIf { run.ok && tool == FotAgentTools.OPEN }
+        val opened = run.market?.takeIf { run.ok && tool in FotAgentTools.OPENS }
         // Somebody else changed the chart between the check and the call. The next check stops the task.
         val mixed = opened == null && run.market != null && run.market != task.market
         val ok = run.ok && !mixed
@@ -277,7 +278,7 @@ class AgentRunner(
         private const val MAX_WAIT_MS = 60_000L
         private const val REST_MS = 500L
         /** Tools whose result can change while a task runs. */
-        val LIVE = setOf("InspectSpread", "GetOrderBook", "InspectOrderFlow", "GetMarketSnapshot", FotAgentTools.SCAN) + FotAgentTools.VIEW
+        val LIVE = setOf("InspectSpread", "GetOrderBook", "InspectOrderFlow", "GetMarketSnapshot", FotAgentTools.SCAN, ResearchTools.LIST, ResearchTools.READ) + FotAgentTools.VIEW
 
         /** The owner answered the question of [task]; it can go on. */
         fun answered(task: AgentTask, text: String): AgentTask {

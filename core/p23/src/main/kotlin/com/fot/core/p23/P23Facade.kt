@@ -155,6 +155,10 @@ class P23ToolBackend {
     var chart: com.fot.core.p23.agent.ChartControl? = null
     /** Where drafts of chart templates wait for the owner. Null when none are kept. */
     var templateDrafts: com.fot.core.p23.agent.TemplateDrafts? = null
+    /** The stored data and missions. Null when nothing is stored. */
+    var research: com.fot.core.p23.agent.ResearchDesk? = null
+    /** What is known about the market on the chart besides its bars. The account of the owner is never in it. */
+    var reading: () -> com.fot.core.p23.omega.chart.ReadingContext = { com.fot.core.p23.omega.chart.ReadingContext() }
     /** The simulated orders of the owner. Null when no session can be reached. */
     var paperOrders: com.fot.core.p23.agent.PaperOrders? = null
 }
@@ -381,6 +385,10 @@ class P23Facade(
             }
             "OpenChart", "ShowOnChart" -> com.fot.core.p23.agent.ChartControlTools(toolBackend.chart ?: error("No chart can be changed here."), artifacts::drawing).run { if (call.toolName == "OpenChart") open(call.input) else show(call.input) }
             "ScanMarkets" -> com.fot.core.p23.agent.ChartControlTools(toolBackend.chart ?: error("No other market can be read here.")).scan(call.input, artifacts.names, nowMs())
+            "UndoChart" -> com.fot.core.p23.agent.ChartControlTools(toolBackend.chart ?: error("No chart can be changed here.")).undo()
+            com.fot.core.p23.agent.EngineReadTool.NAME -> com.fot.core.p23.agent.EngineReadTool.read(chartSeries() ?: error("No active chart series is available."), nowMs(),
+                call.input[com.fot.core.p23.agent.ChartControlTools.AS_OF]?.toLong() ?: 0L, toolBackend.reading())
+            in com.fot.core.p23.agent.ResearchTools.names -> com.fot.core.p23.agent.ResearchTools(toolBackend.research ?: error("No data and no missions are stored here."), nowMs(), chartSeries()?.datasetId).run(call)
             "RemoveDrawing" -> com.fot.core.p23.agent.ChartDrawingTools.remove(toolBackend.drawings ?: error("No chart takes drawings here."), call.input.getValue("id"))
             "SaveFormula" -> when (val r = (ToolExecutionScope.current() ?: error("Storing needs an active tool execution scope.")).mutate { artifacts.saveFormula(call.input.getValue("name"), call.input.getValue("formula"), call.input.getValue("purpose"), call.requestedBy.ifEmpty { "owner" }) }) {
                 is com.fot.core.p23.agent.factory.ArtifactResult.Refused -> error(r.reason)
@@ -656,8 +664,9 @@ class P23Facade(
     val executorConnectedTools: Set<String> = setOf(
         "GetMarketSnapshot", "GetHistoricalCandles", "InspectSpread", "GetOrderBook", "InspectRiskPolicy",
         "InspectPaperPosition", "InspectLearningHistory", "EvaluateHypothesis", "GetAvailableIndicators", "FindFactors", "SearchKnowledge", "InspectPortfolio", "InspectOrderFlow",
-        "RequestPaperEntry", "RequestPaperExit", "RequestPaperCancellation", "DrawOnChart", "RemoveDrawing", "OpenChart", "ShowOnChart", "ScanMarkets", "SaveFormula", "ProposeTemplateDraft", "CompareTemplates",
-    ) + MarketReadTools.names
+        "RequestPaperEntry", "RequestPaperExit", "RequestPaperCancellation", "DrawOnChart", "RemoveDrawing", "OpenChart", "ShowOnChart", "UndoChart", "ScanMarkets", "SaveFormula", "ProposeTemplateDraft", "CompareTemplates",
+        com.fot.core.p23.agent.EngineReadTool.NAME,
+    ) + MarketReadTools.names + com.fot.core.p23.agent.ResearchTools.names
 
     /** Truthful V4 tool capability report. Tools whose data source is unconfigured are not labelled AVAILABLE. */
     fun toolCapabilities(): List<com.fot.core.p23.agent.ToolCapabilityReport> = toolRegistry.capabilityReport(
@@ -665,7 +674,8 @@ class P23Facade(
         overrides = (if (toolBackend.orderBook == null) listOf("InspectSpread", "GetOrderBook") else emptyList())
             .plus(if (toolBackend.tradeFlow == null) listOf("InspectOrderFlow") else emptyList())
             .plus(if (toolBackend.drawings == null) listOf("DrawOnChart", "RemoveDrawing") else emptyList())
-            .plus(if (toolBackend.chart == null) listOf("OpenChart", "ShowOnChart", "ScanMarkets") else emptyList())
+            .plus(if (toolBackend.chart == null) listOf("OpenChart", "ShowOnChart", "UndoChart", "ScanMarkets") else emptyList())
+            .plus(if (toolBackend.research == null) com.fot.core.p23.agent.ResearchTools.names else emptyList())
             .plus(if (toolBackend.hypotheses == null) listOf("EvaluateHypothesis") else emptyList())
             .plus(if (toolBackend.templateDrafts == null) listOf("ProposeTemplateDraft") else emptyList())
             .plus(if (toolBackend.paperOrders == null) listOf("RequestPaperExit", "RequestPaperCancellation") else emptyList())

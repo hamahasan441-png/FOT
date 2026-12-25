@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -43,6 +44,13 @@ internal fun ArchiveDownloadSection(controller: AutonomousController) {
     var to by remember { mutableStateOf("") }
     var positions by remember { mutableStateOf(false) }
     var accepted by remember { mutableStateOf(false) }
+    val suggested = controller.suggestedDownload
+    LaunchedEffect(suggested) {
+        val s = suggested ?: return@LaunchedEffect
+        market = s.market; timeframe = s.timeframe; symbol = s.symbol; from = s.fromMonth; to = s.toMonth; positions = s.positions
+        // The terms are for the owner to accept, each time that somebody else filled the form.
+        accepted = false
+    }
     val progress = controller.archiveProgress
     val unfinished = controller.unfinishedArchive
 
@@ -68,6 +76,7 @@ internal fun ArchiveDownloadSection(controller: AutonomousController) {
                     QuantActionButton("Delete kept files", "archive_discard", { it() }) { controller.discardArchiveDownload() }
                 }
             }
+            if (suggested != null) FotNoticeStrip(text = "Master AI filled this form. Look at it, read the terms and start the download, or change it. Nothing was loaded.", tone = FotTone.INFO, modifier = Modifier.testTag("archive_suggested"))
             QuantActionRow {
                 BinanceMarket.entries.forEach { m -> FotFilterChip(text = m.label, selected = market == m, onClick = { market = m }, testTag = "archive_market_${m.name}") }
             }

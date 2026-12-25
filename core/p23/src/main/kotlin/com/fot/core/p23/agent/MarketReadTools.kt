@@ -8,6 +8,7 @@ import com.fot.core.autonomous.execution.BacktestLabRequest
 import com.fot.core.autonomous.execution.ExecutionConfig
 import com.fot.core.autonomous.execution.ExecutionCosts
 import com.fot.core.autonomous.execution.MarketSeries
+import com.fot.core.autonomous.execution.PositionManagement
 import com.fot.core.autonomous.execution.ReplayStrategySession
 import com.fot.core.autonomous.execution.WalkForwardConfig
 import com.fot.core.autonomous.execution.WalkForwardOptimizationRequest
@@ -51,6 +52,8 @@ import com.fot.core.p23.common.Hashing
 import com.fot.core.p23.marketdata.catalog.DatasetVolumeSemantics
 import com.fot.core.p23.marketdata.live.LiveSources
 import com.fot.core.p23.marketdata.positions.PositionAnswer
+import com.fot.core.p23.omega.dna.DnaBench
+import com.fot.core.p23.omega.dna.RuleSheet
 import com.fot.core.p23.quant.factor.FormulaOrigin
 import com.fot.core.p23.quant.factor.FormulaSearch
 import com.fot.core.p23.quant.factor.FormulaSearchResult
@@ -116,8 +119,9 @@ internal class MarketReadTools(
             "GetMarketStructure", "InspectLiquidity", "InspectVolatility", "CompareTimeframes", "CalculateIndicator",
             "CalculateFactor", "RunBacktest", "RunWalkForward", "RunReplay", "StudyPriceLevels", "ForecastLevel", "ForecastScenarios",
             "StudyFormula", "SearchFormulas", "InspectPositioning", "StudyPatterns", "SimulateExecution",
-            "RunEvolvingWalkForward", "StudyBinaryContract",
+            "RunEvolvingWalkForward", "StudyBinaryContract", TEST_RULES,
         )
+        const val TEST_RULES = "TestRules"
         const val SCORE_BARS = 60
         private const val DAY_MS = 86_400_000L
         private const val MAX_NOW = 12
@@ -178,6 +182,7 @@ internal class MarketReadTools(
             "CalculateIndicator" -> indicator(input.getValue("indicator").lowercase(), input["params"])
             "CalculateFactor" -> factor(input.getValue("formula").trim())
             "RunBacktest" -> backtest(strategy(input), costs(input), input["maxBars"]?.toInt() ?: 5_000)
+            TEST_RULES -> rules(input)
             "RunWalkForward" -> walkForward(strategy(input), costs(input))
             "RunEvolvingWalkForward" -> evolving(strategy(input), costs(input), input["window"] ?: WindowMode.ROLLING.name)
             "StudyBinaryContract" -> binary(strategy(input), BinaryTerms(input.getValue("expiryBars").toInt(), input.getValue("payoutPct").toDouble(), input["refundPct"]?.toDouble() ?: 0.0))
@@ -359,9 +364,21 @@ internal class MarketReadTools(
         return series.copy(candles = from, regimeByIndex = series.regimeByIndex?.subList(offset, offset + from.size))
     }
 
-    private fun backtest(strategy: StrategyDefinition, costs: ExecutionCosts, maxBars: Int): Map<String, String> {
+    /** A strategy that the caller wrote from the fixed parts. Everything that is wrong with it is said before a bar is read. */
+    private fun rules(input: Map<String, String>): Map<String, String> {
+        val dna = RuleSheet.read(input.getValue("sides"), input.getValue("trigger"), input["states"], input["exit"], input["formula"]?.let { readable(it.trim()).text },
+            input["stopAtr"]?.toDouble(), input["structureBars"]?.toInt(), input["targetR"]?.toDouble(), input["holdBars"]?.toInt())
+        dna.reads.firstOrNull { it !in series.formulaFields }?.let { error("The strategy needs ${it.need}, which this series does not have.") }
+        val sheet = mapOf("rules" to dna.sheet().joinToString("\n") { "${it.first}: ${it.second}" })
+        if (input["checkOnly"].toBoolean()) return sheet + mapOf("status" to "VALID", "note" to "The strategy can be tested. Nothing was run and nothing was counted.")
+        val strategy = dna.rules(ResearchStrategyFactory.baseTrend().copy(id = "tool.dna." + Hashing.sha256(dna.key()).take(12), name = "Rules of Master AI", supportedTimeframes = setOf(series.timeframe)))
+        return backtest(strategy, costs(input), input["maxBars"]?.toInt() ?: 5_000, PositionManagement(maxBarsInTrade = dna.maxBars), DnaBench.WARM_UP) + sheet
+    }
+
+    private fun backtest(strategy: StrategyDefinition, costs: ExecutionCosts, maxBars: Int, management: PositionManagement = PositionManagement(), warmUp: Int = 50): Map<String, String> {
         val data = researchSeries(maxBars)
-        val report = BacktestLabEngine.run(BacktestLabRequest(strategy, data, costs = costs, generatedAtEpochMs = nowMs))
+        if (data.candles.size <= warmUp) error("The test needs more than $warmUp closed bars, and ${data.candles.size} may be read.")
+        val report = BacktestLabEngine.run(BacktestLabRequest(strategy, data, costs = costs, warmUpBars = warmUp, positionManagement = management, generatedAtEpochMs = nowMs))
         val m = report.metrics ?: error("The backtest did not finish: ${report.errors.joinToString("; ").ifBlank { report.status }}")
         return span(data.candles) + countedStrategies(listOf(strategy), data) + mapOf("strategy" to "${strategy.id}@${strategy.version}", "status" to report.status, "runId" to report.runId,
             "dataFingerprint" to report.reproducibility?.dataFingerprint.orEmpty(), "trades" to report.trades.size.toString(),

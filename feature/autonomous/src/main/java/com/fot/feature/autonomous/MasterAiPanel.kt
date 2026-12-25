@@ -121,7 +121,7 @@ private fun Turn(controller: AutonomousController, chat: MasterAiChat, question:
     val colors = FotTheme.tokens.colors
     Column(Modifier.fillMaxWidth().testTag("chat_turn_${question.id}"), verticalArrangement = Arrangement.spacedBy(space.space2)) {
         Text(question.text, style = type.label, color = colors.textSecondary)
-        chat.tasks.of(question.id)?.let { TaskProgress(chat.tasks, it, onOpenChart) }
+        chat.tasks.of(question.id)?.let { TaskProgress(chat.tasks, it, onOpenChart); TaskProposals(controller, it, onSection) }
         if (chat.tasks.canStart(question.id)) QuantActionRow {
             FotButton("Let ${AiModelRef.name(chat.settings.model)} work on it with tools", onClick = { chat.tasks.price(question.id, question.text) }, enabled = !chat.busy, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "chat_task_${question.id}")
         }
@@ -215,7 +215,7 @@ private fun TaskOffer(chat: MasterAiChat, offer: MasterAiTasks.Offer) {
         FotNotice("The model chooses tools of FOT and reads their results. Your question, the results and facts about the chart go to ${receivers(offer.price.model)}, " +
             (if (chat.settings.taskReadsAccount) "also your simulated account and research notes, as you allowed in Settings. " else "not your simulated account, your notes or knowledge that you imported. ") +
             (if (chat.settings.taskReadsChart) "Your drawings and the names of your markets go there too, as you allowed in Settings. " else "Of your drawings only their number goes there. ") +
-            "It may open another market, bar size or earlier moment on your chart, draw there, and store formulas and steps. You can bring your chart back, undo a drawing and retire what was stored. It cannot ask for orders, change risk limits or run code. ${priceNote(offer.price.model)}", tone = colors.warning)
+            "It may open another market, bar size or earlier moment on your chart, draw there, store formulas and steps, and write down missions and downloads that wait for you. You can bring your chart back, undo a drawing and retire what was stored. It cannot start a mission or a download, ask for orders, change risk limits or run code. ${priceNote(offer.price.model)}", tone = colors.warning)
         if (!offer.price.nativeCalls) FotNotice("This model has no tool calls of its own and writes them as text. It may need more requests.", tone = colors.info)
         QuantActionRow {
             FotButton("Start", onClick = chat.tasks::start, enabled = chat.tasks.working == null, size = FotButtonSize.SMALL, testTag = "chat_task_start")
@@ -264,6 +264,18 @@ private fun TaskProgress(tasks: MasterAiTasks, t: AgentTask, onOpenChart: () -> 
             else FotButton("Go on", onClick = { tasks.goOn(t) }, enabled = tasks.working == null, size = FotButtonSize.SMALL, testTag = "chat_task_go_on")
             FotButton("End the task", onClick = { tasks.cancel(t) }, variant = FotButtonVariant.GHOST, size = FotButtonSize.SMALL, testTag = "chat_task_cancel")
         }
+    }
+}
+
+/** What a task wrote down for the owner. Nothing of it runs before the owner starts it on its own page. */
+@Composable
+private fun TaskProposals(controller: AutonomousController, t: AgentTask, onSection: (QuantDestination) -> Unit) {
+    val waiting = MasterAiTasks.proposed(t).filter { id -> controller.missions.any { it.id == id && it.waitsForOwner } }
+    val download = MasterAiTasks.suggested(t) && controller.suggestedDownload != null
+    if (waiting.isEmpty() && !download) return
+    QuantActionRow {
+        waiting.forEach { id -> FotButton("Look at the proposed mission", onClick = { controller.showMission(id); onSection(QuantDestination.DISCOVERY) }, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "chat_task_mission_$id") }
+        if (download) FotButton("Look at the proposed download", onClick = { onSection(QuantDestination.RESEARCH_DATA) }, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "chat_task_download")
     }
 }
 

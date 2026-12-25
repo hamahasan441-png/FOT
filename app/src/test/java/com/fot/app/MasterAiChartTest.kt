@@ -261,6 +261,42 @@ class MasterAiChartTest {
         assertEquals(before, Triple(t.viewText(), t.port(), a.stage.unifiedWorkspace))
     }
 
+    @Test fun undoTakesBackItsOwnLastChangeAndNeverOneOfTheOwner() {
+        val a = app()
+        val t = a.terminal
+        t.updateActivePane(instrumentId = "EURUSD", timeframeLabel = "1H")
+        a.stage.selectUnifiedWorkspace(UnifiedTerminalWorkspace.TRADING_FOCUS)
+        val mine = t.viewText()
+        assertTrue(a.tool("UndoChart").refused().contains("no change of Master AI"))
+        a.tool("OpenChart", "market" to "XAUUSD", "barSize" to "4H").ok()
+        val gold = t.viewText()
+        val look = t.isLayerVisible("volume") to a.stage.unifiedWorkspace
+        a.tool("ShowOnChart", (if (look.first) "hide" else "show") to "volume", "view" to "LIQUIDITY", "add" to "rsi(9)").ok()
+        assertNotEquals(gold, t.viewText())
+
+        val once = a.tool("UndoChart").ok()
+        assertEquals(gold, t.viewText())
+        assertEquals(look, t.isLayerVisible("volume") to a.stage.unifiedWorkspace)
+        assertEquals(listOf("what the chart shows", "1", "XAUUSD"), listOf(once["tookBack"], once["earlierChanges"], once["symbol"]))
+        val twice = a.tool("UndoChart").ok()
+        assertEquals(mine, t.viewText())
+        assertEquals("EURUSD" to "0", twice["symbol"] to twice["earlierChanges"])
+
+        // The owner chose something after the call: nothing of it is lost.
+        a.tool("OpenChart", "market" to "XAUUSD").ok()
+        t.updateActivePane(instrumentId = "BTCUSD")
+        val chosen = t.viewText()
+        assertTrue(a.tool("UndoChart").refused().contains("The owner changed the chart since then"))
+        assertEquals(chosen, t.viewText())
+        assertTrue("an older change is not found later either", a.tool("UndoChart").refused().contains("no change of Master AI"))
+
+        // A replay that a call opened ends with it.
+        val bars = t.candlesFor(0)
+        a.tool("OpenChart", "asOf" to utc(bars[bars.size - 30].openTimeEpochMs)).ok()
+        assertEquals("0", a.tool("UndoChart").ok()["asOfMs"])
+        assertNull(t.state.replayAsOfMs)
+    }
+
     private val script = ArrayDeque<(AgentPrompt) -> ModelCall>()
     private val prompts = java.util.Collections.synchronizedList(ArrayList<AgentPrompt>())
     private fun call(tool: String, args: String = "{}") = ModelCall(tool, Json.parseToJsonElement(args) as JsonObject)

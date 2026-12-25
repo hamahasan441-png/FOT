@@ -187,21 +187,7 @@ class BinanceArchive(
         data class Bad(val code: String, val message: String) : Plan
     }
 
-    private fun plan(request: BinanceArchiveRequest): Plan {
-        if (!request.termsAccepted) return Plan.Bad("TERMS_NOT_ACCEPTED", "Accept the Binance Vision dataset terms first.")
-        if (!SYMBOL.matches(request.symbol)) return Plan.Bad("INVALID_SYMBOL", "Use the exchange symbol in capital letters without separators, for example BTCUSDT.")
-        if (request.positions && request.market != BinanceMarket.USDM_PERPETUAL) return Plan.Bad("NO_POSITIONS", "Only a perpetual has open interest and ratios of long to short.")
-        val from = month(request.fromMonth)
-        val to = month(request.toMonth)
-        if (from == null || to == null) return Plan.Bad("INVALID_MONTH", "Write months as YYYY-MM, for example 2024-01.")
-        if (from > to) return Plan.Bad("INVALID_RANGE", "The first month is after the last month.")
-        if (from < FIRST_MONTH) return Plan.Bad("INVALID_RANGE", "The archive starts in $FIRST_MONTH.")
-        // A monthly file exists only after the month is over, so it never holds an unfinished candle.
-        if (to.plusMonths(1).atDay(1).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli() > nowMs()) return Plan.Bad("MONTH_NOT_COMPLETE", "$to is not over yet. Choose an earlier last month.")
-        val months = generateSequence(from) { it.plusMonths(1) }.takeWhile { it <= to }.take(MAX_MONTHS + 1).toList()
-        if (months.size > MAX_MONTHS) return Plan.Bad("INVALID_RANGE", "One download covers at most $MAX_MONTHS months.")
-        return Plan.Ok(months)
-    }
+    private fun plan(request: BinanceArchiveRequest): Plan = if (request.termsAccepted) months(request, nowMs()) else Plan.Bad("TERMS_NOT_ACCEPTED", "Accept the Binance Vision dataset terms first.")
 
     /** Gets one file of the archive. Returns what went wrong, or null. */
     private fun fetch(folder: String, request: BinanceArchiveRequest, name: String, cancelled: () -> Boolean, checksums: MutableList<String>): Fetched.Bad? =
@@ -286,6 +272,25 @@ class BinanceArchive(
         private val json = Json { ignoreUnknownKeys = true }
 
         private fun month(text: String): YearMonth? = text.takeIf { MONTH.matches(it) }?.let { runCatching { YearMonth.parse(it) }.getOrNull() }
+
+        /** Why the archive cannot have [request], or null. The terms are not looked at. */
+        fun problem(request: BinanceArchiveRequest, nowMs: Long): String? = (months(request, nowMs) as? Plan.Bad)?.message
+
+        private fun months(request: BinanceArchiveRequest, nowMs: Long): Plan {
+            if (!SYMBOL.matches(request.symbol)) return Plan.Bad("INVALID_SYMBOL", "Use the exchange symbol in capital letters without separators, for example BTCUSDT.")
+            if (request.positions && request.market != BinanceMarket.USDM_PERPETUAL) return Plan.Bad("NO_POSITIONS", "Only a perpetual has open interest and ratios of long to short.")
+            val from = month(request.fromMonth)
+            val to = month(request.toMonth)
+            if (from == null || to == null) return Plan.Bad("INVALID_MONTH", "Write months as YYYY-MM, for example 2024-01.")
+            if (from > to) return Plan.Bad("INVALID_RANGE", "The first month is after the last month.")
+            if (from < FIRST_MONTH) return Plan.Bad("INVALID_RANGE", "The archive starts in $FIRST_MONTH.")
+            // A monthly file exists only after the month is over, so it never holds an unfinished candle.
+            if (to.plusMonths(1).atDay(1).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli() > nowMs) return Plan.Bad("MONTH_NOT_COMPLETE", "$to is not over yet. Choose an earlier last month.")
+            val months = generateSequence(from) { it.plusMonths(1) }.takeWhile { it <= to }.take(MAX_MONTHS + 1).toList()
+            if (months.size > MAX_MONTHS) return Plan.Bad("INVALID_RANGE", "One download covers at most $MAX_MONTHS months.")
+            return Plan.Ok(months)
+        }
+
         private fun fileName(r: BinanceArchiveRequest, month: YearMonth) = "${r.symbol}-${interval(r.timeframe)}-$month"
         private fun fundingName(r: BinanceArchiveRequest, month: YearMonth) = "${r.symbol}-fundingRate-$month"
         private fun positionsName(r: BinanceArchiveRequest, day: LocalDate) = "${r.symbol}-metrics-$day"

@@ -60,7 +60,9 @@ internal fun MissionPanel(controller: AutonomousController, onOpenChart: () -> U
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(space.space3)) {
             val shown = controller.mission
             if (shown == null) NewMission(controller, ask, onOpenLab) else MissionView(controller, shown, ask, onOpenChart, onOpenLab)
-            val others = controller.missions.filter { it.id != shown?.id }
+            val (proposed, others) = controller.missions.filter { it.id != shown?.id }.partition { it.waitsForOwner }
+            if (proposed.isNotEmpty()) Text("Proposed, not started", style = FotTheme.tokens.type.label, color = FotTheme.tokens.colors.textSecondary)
+            proposed.forEach { m -> FotButton(m.goal.text.take(80), onClick = { controller.showMission(m.id) }, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "mission_open_${m.id}") }
             if (others.isNotEmpty()) Text("Earlier missions", style = FotTheme.tokens.type.label, color = FotTheme.tokens.colors.textSecondary)
             others.take(MAX_LISTED).forEach { m ->
                 FotButton("${m.badge(false).first}: ${m.goal.text.take(60)}", onClick = { controller.showMission(m.id) }, variant = FotButtonVariant.GHOST, size = FotButtonSize.SMALL, testTag = "mission_open_${m.id}")
@@ -79,6 +81,7 @@ private fun MissionView(controller: AutonomousController, m: ResearchMission, as
     Text(m.goal.text, style = type.body, color = colors.textPrimary)
     val (label, tone) = m.badge(running)
     FotBadge(label, tone, Modifier.testTag("mission_state"))
+    if (m.waitsForOwner) Proposal(m)
     FotMeter(m.log.size / MissionStep.entries.size.toFloat())
     if (!m.state.finished) m.nextStep?.let { step ->
         val tested = m.candidates.count { it.state == CandidateState.TESTED || it.state == CandidateState.NOT_VALID }
@@ -118,6 +121,16 @@ private fun MissionView(controller: AutonomousController, m: ResearchMission, as
     }
 }
 
+/** What somebody else wrote down, so that the owner knows it before the start. */
+@Composable
+private fun Proposal(m: ResearchMission) {
+    fun day(ms: Long?) = ms?.let { java.time.Instant.ofEpochMilli(it).atZone(java.time.ZoneOffset.UTC).toLocalDate().toString() } ?: "all"
+    FotNotice("${m.proposedBy} wrote this mission down. Nothing has run, and nothing runs before you start it.", tone = FotTheme.tokens.colors.info, testTag = "mission_proposal")
+    FotKeyValueRow("Market", "${m.goal.market.orEmpty()} ${m.goal.timeframe?.label.orEmpty()}", mono = false)
+    FotKeyValueRow("Days", "${day(m.goal.fromMs)} to ${day(m.goal.toMs)}")
+    FotKeyValueRow("Limits", "${m.budget.maxCandidates} rules, ${m.budget.maxMinutes} minutes, ${m.budget.searchTrials} strategies in the search", mono = false)
+}
+
 /** What a mission needs from the owner, and how to stop it and let it go on. Each saved step stays, so a stop loses no result. */
 @Composable
 internal fun MissionActions(controller: AutonomousController, m: ResearchMission, ask: MissionModel, tag: String) {
@@ -131,7 +144,7 @@ internal fun MissionActions(controller: AutonomousController, m: ResearchMission
         if (running) FotButton("Pause", onClick = controller::pauseMission, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "${tag}_pause")
         else {
             if (m.state == MissionState.WAITS) FotButton("Do not go on by itself", onClick = controller::pauseMission, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "${tag}_pause")
-            else FotButton("Continue", onClick = { controller.continueMission(m.id, ask) }, size = FotButtonSize.SMALL, testTag = "${tag}_continue")
+            else FotButton(if (m.waitsForOwner) "Start" else "Continue", onClick = { controller.continueMission(m.id, ask) }, size = FotButtonSize.SMALL, testTag = "${tag}_continue")
             if (m.asksForShorter) FotButton("Go on with the shorter history", onClick = { controller.continueMission(m.id, ask, acceptShorter = true) }, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "${tag}_shorter")
             if (m.state == MissionState.NEEDS_ANSWER || m.state == MissionState.NEEDS_DATA) (controller.selectedDataset as? DatasetSource.Catalog)?.let { d ->
                 FotButton("Use the selected dataset", onClick = { controller.continueMission(m.id, ask, datasetId = d.datasetId) }, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "${tag}_use_selected")

@@ -243,7 +243,7 @@ class MasterAiTasks internal constructor(private val controller: AutonomousContr
     /** A task that goes on needs the chart that it had opened. When that fails, the runner pauses it and says why. */
     private fun withChart(task: AgentTask): AgentTask {
         val m = task.market
-        if (task.evidence.none { it.tool == FotAgentTools.OPEN && it.state == EvidenceState.OK } || tools.market() == m) return task
+        if (task.evidence.none { it.tool in FotAgentTools.OPENS && it.state == EvidenceState.OK } || tools.market() == m) return task
         val before = task.viewBefore.ifEmpty { tools.view() }
         tools.run(FotAgentTools.OPEN, mapOf("market" to m.datasetId.ifEmpty { m.symbol }, "barSize" to m.timeframe, "asOf" to if (m.asOfMs == 0L) "latest" else m.asOfMs.toString()), ToolCancellation())
         return task.copy(viewBefore = before)
@@ -261,7 +261,13 @@ class MasterAiTasks internal constructor(private val controller: AutonomousContr
     companion object {
         /** The longest time that the pace of the owner may add to one task. */
         private const val HOLD_LIMIT_MS = 60_000L
-        private val NO_STEP = setOf("DrawOnChart", "RemoveDrawing", "SaveFormula") + FotAgentTools.VIEW + FotAgentTools.PRIVATE
+        private val NO_STEP = setOf("DrawOnChart", "RemoveDrawing", "SaveFormula", CREATE, DOWNLOAD) + FotAgentTools.VIEW + FotAgentTools.PRIVATE
+        private const val CREATE = "CreateMission"
+        private const val DOWNLOAD = "SuggestDownload"
+        private val MISSION = Regex("(?m)^mission: ([a-f0-9-]{36})$")
+        /** The missions that a task wrote down for the owner. */
+        internal fun proposed(t: AgentTask): List<String> = t.evidence.filter { it.tool == CREATE && it.state == EvidenceState.OK }.mapNotNull { MISSION.find(it.output)?.groupValues?.get(1) }
+        internal fun suggested(t: AgentTask): Boolean = t.evidence.any { it.tool == DOWNLOAD && it.state == EvidenceState.OK }
         /** Calls that the owner can see on the chart. */
         internal val ON_CHART = FotAgentTools.VIEW + "DrawOnChart"
         /** What the owner sees of one call. */

@@ -167,7 +167,7 @@ class AgentRunnerTest {
     @Test fun theAccountStaysOnThePhoneUntilTheOwnerAllowsIt() {
         val offered = f.tools().specs().map { it.name }
         assertTrue(FotAgentTools.PRIVATE.none { it in offered })
-        assertTrue(f.tools(privateAllowed = true).specs().map { it.name }.containsAll(FotAgentTools.PRIVATE - "InspectPortfolio"))
+        assertTrue(f.tools(privateAllowed = true).specs().map { it.name }.containsAll(FotAgentTools.PRIVATE - "InspectPortfolio" - setOf("ReadMission", "CompareMissions")))
         assertFalse(f.tools().run("InspectPaperPosition", emptyMap(), ToolCancellation()).ok)
         // The model picks neither market nor costs.
         for (spec in f.tools().specs()) assertTrue(spec.name, spec.fields.none { it.name in AgentToolCatalog.FILLED })

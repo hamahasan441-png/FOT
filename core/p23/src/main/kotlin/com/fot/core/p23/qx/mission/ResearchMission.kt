@@ -211,7 +211,11 @@ data class ResearchMission(
     val storedAtStart: Long = -1L,
     /** The mission stopped because something outside of it is missing or not good enough, not because of an error. */
     val blocked: Boolean = false,
+    /** Who wrote the mission down, when it was not the owner. The owner started it, else it never ran. */
+    @OptIn(ExperimentalSerializationApi::class) @EncodeDefault(EncodeDefault.Mode.NEVER) val proposedBy: String = "",
 ) {
+    /** Somebody else wrote it down, and the owner did not start it yet. */
+    val waitsForOwner: Boolean get() = proposedBy.isNotEmpty() && state == MissionState.READY && data == null && log.isEmpty()
     /** The owner did not stop this mission. Work that ended the app again and again is not started without the owner. */
     val goesOn: Boolean get() = state == MissionState.WAITS || state == MissionState.RUNNING && restarts < MAX_RESTARTS
     /** Nothing more comes unless the owner asks for it. */

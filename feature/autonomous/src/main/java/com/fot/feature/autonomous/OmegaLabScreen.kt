@@ -63,6 +63,7 @@ internal enum class LabSection(val label: String) {
 
 /** The badge of a mission. A mission that ended says how, and one that the system stopped says that too. */
 internal fun ResearchMission.badge(running: Boolean): Pair<String, FotTone> = when {
+    waitsForOwner -> "Proposed" to FotTone.WARNING
     state == MissionState.RUNNING && !running -> "Interrupted" to FotTone.INFO
     ending != null -> ending!!.label to when (ending!!) {
         MissionEnding.COMPLETE -> FotTone.BULL

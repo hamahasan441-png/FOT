@@ -107,10 +107,10 @@ Class names in the columns are unique file names without `.kt`.
 |---|---|---|---|---|---|
 | 6.1 | Seven layers in one AI, Mission Director | PARTIAL | MissionRunner | MissionRunnerTest |  |
 | 6.2 | Typed tools with time limits, permissions, errors | IMPLEMENTED | ToolRegistry | AgentRunnerTest |  |
-| 6.3 | Mission, compare, inventory and compute tools | PARTIAL | AgentTools | AgentRunnerTest |  |
+| 6.3 | Mission, compare, inventory and compute tools | IMPLEMENTED | ResearchTools, EngineReadTool, RuleSheet, MarketReadTools, ChartControlTools, TerminalChartControl | ResearchToolsTest, ChartControlTest, MasterAiChartTest, AiProposalsUiTest | 52 typed tools. A mission and a download are written down only: the owner starts them, accepts the terms and pays for AI requests. Rules come from fixed parts and every test counts. Undo never touches a change of the owner |
 | 6.4 | Provider adapters with streaming, limits, cost, usage | IMPLEMENTED | AiWire, AiHttp, AiSession, QxOpenRouterHttp, AgentRunner | AiSessionTest, AgentRunnerTest, QxOpenRouterHttpTest, AiModelUiTest | docs/OMEGA_AI_PROVIDERS.md. OpenRouter shows no progress while it answers. Tested with texts in the documented formats, not with a real provider |
-| 6.5 | Outside text gives no permission | IMPLEMENTED | AgentTools | AgentRunnerTest |  |
-| 6.6 | AI cannot change risk limits, checks or holdout | IMPLEMENTED | AgentTools | AgentRunnerTest |  |
+| 6.5 | Outside text gives no permission | IMPLEMENTED | AgentTools, ResearchTools, AgentPrompts | AgentRunnerTest, ResearchToolsTest | A model that obeys hostile text in a result or in a stored mission reaches no order, no risk limit, no cost and no terms. Such text stays on one line, so it cannot look like a result |
+| 6.6 | AI cannot change risk limits, checks or holdout | IMPLEMENTED | AgentTools, ResearchTools | AgentRunnerTest, ResearchToolsTest | There is no field for tests, costs, AI requests or the reserved part, and rules read no reserved bar |
 
 ## 7 Mission
 

@@ -130,9 +130,10 @@ class MissionRunner(
 
     /**
      * A mission from the form: one dataset, exact dates and an idea that may be empty. An instruction that names another
-     * market or timeframe than the dataset is refused here, before anything runs.
+     * market or timeframe than the dataset is refused here, before anything runs. [proposedBy] names who wrote it down when it was
+     * not the owner. It never starts here.
      */
-    fun create(form: MissionForm): Created {
+    fun create(form: MissionForm, proposedBy: String = ""): Created {
         val d = catalog.get(form.datasetId) ?: return Created.Refused("Choose the data of the mission.")
         refuses(d)?.let { return Created.Refused(it) }
         val step = d.resolution.timeframe!!
@@ -150,7 +151,7 @@ class MissionRunner(
         val text = idea.ifEmpty { "Find a strategy for ${d.instrument} ${step.label} that holds after costs." }
         // The dates of the form count, whatever length the idea names.
         val goal = said.copy(text = text, market = d.instrument, symbols = listOf(ResearchGoal.plain(d.instrument)), timeframe = step, days = null, fromMs = form.fromMs, toMs = form.toMs)
-        val mission = ResearchMission(java.util.UUID.randomUUID().toString(), nowMs(), goal, form.budget, form.model.trim(), d.datasetId)
+        val mission = ResearchMission(java.util.UUID.randomUUID().toString(), nowMs(), goal, form.budget, form.model.trim(), d.datasetId, proposedBy = proposedBy)
         return runCatching { store.save(mission); Created.Saved(mission) }.getOrElse { Created.Refused(it.message ?: "The mission could not be saved.") }
     }
 

@@ -33,6 +33,7 @@ object MissionReport {
             appendLine()
             if (m.question == null) appendLine("- Instruction: ${m.goal.text.replace('\n', ' ')}")
             else appendLine("- Question that FOT chose: ${m.question.text} ${m.question.why}")
+            if (m.proposedBy.isNotEmpty()) appendLine("- Written down by ${m.proposedBy}, started by the owner")
             appendLine("- Data: ${d.instrument} ${d.timeframe.label}, dataset `${d.datasetId}`, fingerprint `${d.fingerprint}`")
             appendLine("- Development: ${day(d.fromMs)} to ${day(d.developmentToMs)}, ${d.developmentBars} bars")
             appendLine("- Reserved: ${day(d.holdoutFromMs)} to ${day(d.lastMs)}" + if (d.holdoutProblem.isEmpty()) ", ${d.holdoutBars} untouched bars" else ". ${d.holdoutProblem}")

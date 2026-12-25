@@ -11,13 +11,13 @@ internal object LiveTools {
     const val MAX_HOLD_MS = 12_000L
 
     fun role(tool: String): ResearchRole = when (tool) {
-        "GetMarketStructure", "CompareTimeframes", "GetMarketSnapshot" -> ResearchRole.STRUCTURE
+        "GetMarketStructure", "CompareTimeframes", "GetMarketSnapshot", EngineReadTool.NAME -> ResearchRole.STRUCTURE
         "StudyPriceLevels", "ForecastLevel" -> ResearchRole.LEVELS
         "InspectLiquidity", "InspectSpread", "GetOrderBook", "InspectOrderFlow", "InspectPositioning" -> ResearchRole.LIQUIDITY
         "StudyPatterns", "ScanMarkets" -> ResearchRole.PATTERNS
         "CalculateIndicator", "CalculateFactor", "FindFactors", "StudyFormula", "SearchFormulas", "SaveFormula" -> ResearchRole.MATH
         "InspectVolatility", "ForecastScenarios", "SimulateExecution", "InspectRiskPolicy", "InspectPortfolio", "InspectPaperPosition" -> ResearchRole.RISK
-        "RunBacktest", "RunWalkForward", "RunEvolvingWalkForward", "StudyBinaryContract", "RunReplay", "EvaluateHypothesis" -> ResearchRole.VALIDATION
+        "RunBacktest", MarketReadTools.TEST_RULES, "RunWalkForward", "RunEvolvingWalkForward", "StudyBinaryContract", "RunReplay", "EvaluateHypothesis" -> ResearchRole.VALIDATION
         else -> ResearchRole.MASTER_AI
     }
 

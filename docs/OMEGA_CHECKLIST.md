@@ -46,9 +46,9 @@ The order of the work. `docs/OMEGA_TRACEABILITY.md` says for each requirement wh
 
 ## F. Master AI
 - [x] Provider adapters with streaming, limits, cost and usage
-- [ ] Mission, inventory, compute and compare tools
+- [x] Mission, inventory, compute and compare tools
 - [ ] Voice on every screen
-- [ ] Hostile texts give no permission
+- [x] Hostile texts give no permission
 
 ## G. Mission, simulator, validation
 - [x] Exact dates, frozen baseline, state machine

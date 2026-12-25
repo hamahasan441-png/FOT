@@ -12,6 +12,7 @@ import com.fot.core.p23.agent.ChartDrawingTools
 import com.fot.core.p23.agent.ChartLook
 import com.fot.core.p23.agent.ChartMarket
 import com.fot.core.p23.agent.ToolExecutionScope
+import com.fot.core.p23.agent.UndoneLook
 import com.fot.core.p23.agent.loop.WorldFact
 import com.fot.core.p23.marketdata.catalog.ChartDataset
 import com.fot.core.p23.marketdata.catalog.ChartDatasets
@@ -23,6 +24,36 @@ import com.fot.core.p23.marketdata.live.LiveSources
  */
 internal class TerminalChartControl(private val controller: AutonomousController) : ChartControl {
     private val terminal get() = controller.terminal
+
+    /** One change by Master AI: how to go back, and what the chart showed right after it. */
+    private class Change(val what: String, val back: () -> Unit, val screen: UnifiedTerminalWorkspace?, val after: List<Any?>)
+    /** The newest is the last. Only the main thread uses it. It holds loaded bars, so it is short. */
+    private val changes = ArrayDeque<Change>()
+
+    /** Everything that a call can change, apart from the zoom. When it differs, the owner made another choice. */
+    private fun look(): List<Any?> = terminal.state.activePane().let { p -> listOf(p.instrumentId, p.timeframeLabel, p.indicators, terminal.layers, terminal.state.templateId, terminal.state.replayAsOfMs, controller.institutional?.unifiedWorkspace) }
+
+    private fun changed(what: String, back: () -> Unit, screen: UnifiedTerminalWorkspace?) {
+        changes.addLast(Change(what, back, screen, look()))
+        if (changes.size > MAX_CHANGES) changes.removeFirst()
+    }
+
+    override fun undo(): UndoneLook {
+        val scope = scope()
+        val (done, now) = scope.mutate {
+            controller.onMain {
+                val last = changes.lastOrNull() ?: error("There is no change of Master AI that can be taken back.")
+                if (look() != last.after) { changes.clear(); error("The owner changed the chart since then, so nothing was taken back.") }
+                changes.removeLast()
+                last.back()
+                last.screen?.let { controller.institutional?.selectUnifiedWorkspace(it) }
+                controller.viewChanged()
+                last to terminal.state.let { it.activePane().instrumentId to (it.replayAsOfMs ?: 0L) }
+            }
+        }
+        awaitBars(scope, now.first)
+        return scope.mutate { controller.onMain { UndoneLook(done.what, settle(now.first, now.second), changes.size) } }
+    }
 
     /** The owner opened another chart during a call. That choice stays. */
     private class Overtaken : IllegalStateException("The owner changed the chart during the call.")
@@ -45,7 +76,7 @@ internal class TerminalChartControl(private val controller: AutonomousController
         val id = market?.let { it.datasetId?.let(ChartDatasets::instrumentId) ?: it.key } ?: pane.instrumentId
         // The bar size stays when the market has it. A dataset has no bars below its own size.
         val frame = timeframe ?: pane.timeframe().takeIf { dataset == null || dataset.at(it).candles.isNotEmpty() } ?: dataset!!.series.timeframe
-        val back = controller.onMain(terminal::keepView)
+        val (back, screen) = controller.onMain { terminal.keepView() to controller.institutional?.unifiedWorkspace }
         try {
             scope.mutate {
                 controller.onMain {
@@ -58,7 +89,7 @@ internal class TerminalChartControl(private val controller: AutonomousController
                 }
             }
             awaitBars(scope, id)
-            return scope.mutate { controller.onMain { settle(id, replay) } }
+            return scope.mutate { controller.onMain { settle(id, replay).also { changed("the opening of ${it.series.symbol} ${it.series.timeframe.label}", back, screen) } } }
         } catch (e: Exception) {
             if (e !is Overtaken) controller.publish { back(); controller.viewChanged() }
             throw e
@@ -150,7 +181,7 @@ internal class TerminalChartControl(private val controller: AutonomousController
                     "indicators" to pane.indicators.filter { it.visible }.joinToString { it.label.ifEmpty { it.indicatorId } }.ifEmpty { "none" },
                     "view" to (controller.institutional?.unifiedWorkspace?.name ?: ChartControl.VIEWS.first()),
                     "template" to terminal.state.templateId,
-                )
+                ).also { changed("what the chart shows", back, screen) }
             } catch (e: IllegalStateException) {
                 back()
                 screen?.let { controller.institutional?.selectUnifiedWorkspace(it) }
@@ -203,5 +234,6 @@ internal class TerminalChartControl(private val controller: AutonomousController
     private companion object {
         const val WAIT_MS = 20_000L
         const val MAX_LINES = 8
+        const val MAX_CHANGES = 3
     }
 }

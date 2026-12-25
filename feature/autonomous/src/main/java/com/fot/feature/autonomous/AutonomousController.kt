@@ -52,6 +52,7 @@ import com.fot.core.model.InstrumentId
 import com.fot.core.model.Direction
 import com.fot.core.model.Timeframe
 import com.fot.core.autonomous.execution.RegimeClassifier
+import com.fot.core.p23.agent.ResearchDesk
 import com.fot.core.p23.omega.account.AccountQuestion
 import com.fot.core.p23.omega.account.AccountResult
 import com.fot.core.p23.omega.research.MarketResearch
@@ -306,6 +307,7 @@ class AutonomousController(
     fun startArchiveDownload(request: com.fot.core.p23.marketdata.fetch.BinanceArchiveRequest): Boolean {
         if (!archiveRunning.compareAndSet(false, true)) return false
         archiveCancelled.set(false)
+        suggestedDownload = null
         archiveProgress = com.fot.core.p23.marketdata.fetch.BinanceArchiveProgress(0, 0, "Starting")
         lastArchiveOutcome = null
         kotlin.concurrent.thread(name = "fot-archive", isDaemon = true) {
@@ -407,6 +409,8 @@ class AutonomousController(
             override fun own() = onMain { terminal.drawingObjects(terminal.state.activePaneIndex).filter { it.id.startsWith(com.fot.core.p23.agent.ChartDrawingTools.PREFIX) } }
         }
         facade.toolBackend.chart = chartControl
+        facade.toolBackend.research = if (persist) researchDesk() else null
+        facade.toolBackend.reading = { onMain(::marketContext) }
         terminal.readings.context = ::readingContext
         terminal.readings.trades = trades
         // Tools run on their own thread; this must not take the lock of the controller.
@@ -1106,13 +1110,29 @@ class AutonomousController(
             publish {
                 missions = all.orEmpty()
                 if (all == null) message = "A saved research mission cannot be read. It may reserve data, so no new mission starts."
-                if (mission == null) mission = missions.firstOrNull { !it.state.finished }
+                if (mission == null) mission = missions.firstOrNull { !it.state.finished && !it.waitsForOwner }
             }
         }
     }
 
     fun showMission(id: String?) {
         if (!missionRunning) mission = missions.firstOrNull { it.id == id }
+    }
+
+    /** A download that Master AI proposed. It only fills the form of the owner. */
+    var suggestedDownload: com.fot.core.p23.marketdata.fetch.BinanceArchiveRequest? by mutableStateOf(null)
+        private set
+
+    /** What Master AI can read and write down about data and missions. Its calls run on a thread of the tools. */
+    private fun researchDesk() = object : ResearchDesk {
+        override fun missions() = missionStore.all()
+        override fun datasets() = datasetCatalog?.list().orEmpty()
+        override fun propose(form: MissionForm, by: String): MissionRunner.Created {
+            val runner = missionRunner ?: return MissionRunner.Created.Refused("Research needs storage, which this session does not have.")
+            if (backups?.working != null) return MissionRunner.Created.Refused("A backup is being saved or restored.")
+            return runner.create(form, by).also { made -> if (made is MissionRunner.Created.Saved) { val all = missionStore.all().orEmpty(); publish { missions = all; revision++ } } }
+        }
+        override fun suggest(request: com.fot.core.p23.marketdata.fetch.BinanceArchiveRequest, by: String) = publish { suggestedDownload = request.copy(termsAccepted = false) }
     }
 
     /** Saves and starts a mission. Returns why it cannot start, or null. */
@@ -2043,6 +2063,7 @@ class AutonomousController(
     /** What the engines of the chart may know apart from its bars. Only what is there already; nothing is requested for it. */
     private fun readingContext(): ReadingContext {
         val market = terminal.liveOnChart() ?: return ReadingContext()
+        val known = marketContext()
         val account = paperEngine?.let { engine ->
             val s = engine.summary()
             val policy = engine.riskPolicy
@@ -2052,9 +2073,12 @@ class AutonomousController(
                 engine.riskPct, policy.maxExposurePct, policy.maxDailyLossPct, policy.maxDrawdownPct, policy.minRiskReward,
             )
         }
-        return ReadingContext(flow = trades.flow, positions = if (positions.enabled) positions.stored(market.instrument.symbol) else null, account = account,
+        return ReadingContext(flow = known.flow, positions = known.positions, account = account,
             research = if (persist) chartResearch.of(market.instrument.symbol, market.timeframe.label) else null)
     }
+
+    /** The same without the account and the research of the owner. */
+    private fun marketContext(): ReadingContext = terminal.liveOnChart()?.let { ReadingContext(flow = trades.flow, positions = if (positions.enabled) positions.stored(it.instrument.symbol) else null) } ?: ReadingContext()
 
     /** New live candles: open forecasts get their answers, and the session on this series goes on, also one that was saved before a restart. */
     private fun followLive(states: List<LiveSeriesState>) {

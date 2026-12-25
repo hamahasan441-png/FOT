@@ -1,5 +1,6 @@
 package com.fot.core.p23.agent.loop
 
+import com.fot.core.autonomous.execution.MarketSeries
 import com.fot.core.model.Timeframe
 import com.fot.core.p23.agent.AgentChart
 import com.fot.core.p23.agent.AgentToolCall
@@ -11,6 +12,7 @@ import com.fot.core.p23.agent.ToolCapabilityState
 import com.fot.core.p23.agent.ToolExecutionContext
 import com.fot.core.p23.agent.ToolPermission
 import com.fot.core.p23.agent.ToolResult
+import com.fot.core.p23.agent.UndoneLook
 import com.fot.core.p23.agent.loop.AgentFixtures.Companion.ACCEPT
 import com.fot.core.p23.agent.loop.AgentFixtures.Companion.call
 import com.fot.core.p23.agent.loop.AgentFixtures.Companion.finish
@@ -41,6 +43,7 @@ class ChartControlTest {
         override fun open(market: ChartMarket?, timeframe: Timeframe?, asOfMs: Long?): AgentChart {
             if (market?.key == "GOLDUSD") error("Live data is switched off.")
             opened++
+            before.addLast(f.series to asOf)
             val name = market?.key ?: f.series.symbol
             val bars = f.random(1_200, name)
             asOf = asOfMs ?: asOf
@@ -51,6 +54,13 @@ class ChartControlTest {
         override val views = ChartControl.VIEWS
         override fun templates() = listOf("builtin.one", "user.custom_1")
         override fun show(look: ChartLook): Map<String, String> { looks += look; return mapOf("inView" to "10 bars") }
+        val before = ArrayDeque<Pair<MarketSeries, Long>>()
+        override fun undo(): UndoneLook {
+            val (bars, time) = before.removeLastOrNull() ?: error("There is no change of Master AI that can be taken back.")
+            f.series = bars
+            asOf = time
+            return UndoneLook("the opening of a chart", AgentChart(bars, time), before.size)
+        }
     }
     private val chart by lazy { Chart().also { f.facade.toolBackend.chart = it } }
     private fun tools(names: Boolean = false) = FotAgentTools(f.facade, { f.now }, { false }, chart = { AgentChart(f.series, chart.asOf) }, view = { "view of ${f.series.symbol}" }, namesAllowed = { names })
@@ -162,6 +172,22 @@ class ChartControlTest {
         assertTrue(done.market.asOfMs > 0 && done.evidence[4].output != done.evidence[0].output)
         assertEquals("the first view is the one of the owner", "view of COIN", done.viewBefore)
         assertEquals(done, f.store.load().single())
+    }
+
+    @Test fun aTaskGoesBackToTheChartFromBefore() {
+        chart
+        val model = Script(
+            { p -> assertTrue("nothing to take back yet", p.tools.none { it.name == "UndoChart" }); listOf(call("OpenChart", """{"market":"OTHER"}"""), call("GetMarketStructure")) },
+            { listOf(call("UndoChart"), call("GetMarketStructure")) },
+            { p -> assertTrue(p.user, "E2 GetMarketStructure() OK on OTHER 1H" in p.user && "E4 GetMarketStructure() OK on COIN 1H" in p.user); listOf(finish("Both structures were read.", "E2", "E4")) },
+            { listOf(ACCEPT) },
+        )
+        val done = f.runner(model, tools()).run(f.task())
+        assertEquals("${done.message} ${done.notes}", AgentTaskState.DONE, done.state)
+        assertEquals("the task ends on the chart from before", "COIN" to "set-1", done.market.symbol to done.market.datasetId)
+        val undone = done.evidence.single { it.tool == "UndoChart" }.output
+        assertTrue(undone, "tookBack: the opening of a chart" in undone && "earlierChanges: 0" in undone)
+        assertTrue(run("UndoChart").refused().contains("no change of Master AI"))
     }
 
     @Test fun aChartThatSomebodyElseChangesStopsTheTask() {
