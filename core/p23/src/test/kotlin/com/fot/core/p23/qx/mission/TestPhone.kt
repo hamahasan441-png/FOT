@@ -32,7 +32,7 @@ import java.io.File
 import java.util.Random
 
 /** One installation. [open] again reads the same files, as after a restart. */
-internal class TestPhone(val dir: File, private val now: () -> Long = { NOW }, private val stored: () -> Long = { 0L }) {
+internal class TestPhone(val dir: File, private val stored: () -> Long = { 0L }, private val now: () -> Long = { NOW }) {
     val catalog = FileDatasetCatalog(File(dir, "catalog"))
     val missions = MissionStore(File(dir, "missions"))
     val bridge = QxResearchBridge(DatasetSourceResolver(CatalogSeriesProvider(catalog)))
@@ -49,7 +49,7 @@ internal class TestPhone(val dir: File, private val now: () -> Long = { NOW }, p
         runPlan = { id, token -> plansRun++; bridge.run((plans.restore(id) as QxPlanResult.Ready).prepared, protocol, ProtocolRunOptions(cancellation = token)) },
         propose = { _, _, goal -> asked += goal; answer() }, nowMs = now, artifacts = artifacts, searches = SearchStore(File(dir, "searches")), storedBytes = stored)
 
-    fun open() = TestPhone(dir, now, stored)
+    fun open() = TestPhone(dir, stored, now)
 
     /**
      * Test prices that return to 1000 by the share [pull] of the distance. After [calmFrom] they do not return

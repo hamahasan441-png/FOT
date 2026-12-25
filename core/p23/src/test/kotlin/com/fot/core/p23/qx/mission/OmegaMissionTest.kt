@@ -173,7 +173,7 @@ class OmegaMissionTest {
     @Test fun theLimitsOfTimeAndStorageEndTheWorkAndNotTheReport() {
         var now = TestPhone.NOW
         var stored = 0L
-        val phone = TestPhone(tmp.newFolder(), { now }, { stored })
+        val phone = TestPhone(tmp.newFolder(), { stored }, { now })
         phone.import(9_000, 0.003, 5)
         val m = phone.run(phone.create(SEARCH, MissionBudget(maxCandidates = 4, searchTrials = 200, maxMinutes = 10)).id) { if (it.nextStep == MissionStep.SEARCH) now += 6 * 60_000L }
         assertEquals(describe(m), MissionState.COMPLETE, m.state)

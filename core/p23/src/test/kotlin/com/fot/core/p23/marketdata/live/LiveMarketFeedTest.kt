@@ -237,11 +237,15 @@ class LiveMarketFeedTest {
         deep.near = setOf(m1)
         deep.step(listOf(m1))
         exchange.answer = { if ("endTime" in it.url) throw IOException("offline") else null }
-        repeat(12) { exchange.now += minute; deep.step(listOf(m1)) }
-        val state = deep.step(listOf(m1)).updates.lastOrNull() ?: run { exchange.now += minute; deep.step(listOf(m1)).updates.single() }
-        assertEquals("LIVE", state.snapshot.statusBadge)
-        assertTrue(state.snapshot.candles.size < 100)
-        assertNull(state.problem)
+        repeat(30) {
+            val state = deep.step(listOf(m1)).updates.single()
+            assertEquals("LIVE", state.snapshot.statusBadge)
+            assertNull(state.problem)
+            assertTrue(state.snapshot.candles.size < 100)
+            exchange.now += LiveMarketFeed.NEAR_MS
+        }
+        assertEquals("it does not ask forever", 3, requests("klines").count { "endTime" in it })
+        assertTrue("the price came in between", requests("klines").count { "startTime" in it } > 20)
     }
 
     @Test

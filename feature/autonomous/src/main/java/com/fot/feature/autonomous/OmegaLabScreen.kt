@@ -166,21 +166,21 @@ private fun LabPanel(controller: AutonomousController, m: ResearchMission, secti
             when (section) {
                 LabSection.NOW -> LabNow(controller, m)
                 LabSection.QUEUE -> LabQueue(controller, m)
-                LabSection.CLAIMS -> LabClaims(m, searches)
-                LabSection.STRATEGIES -> LabStrategies(m, searches, LabView.searching(m, controller.research.scene, running))
+                LabSection.CLAIMS -> searches?.let { LabClaims(m, it) } ?: LabReading()
+                LabSection.STRATEGIES -> searches?.let { LabStrategies(m, it, LabView.searching(m, controller.research.scene, running)) } ?: LabReading()
                 LabSection.WINDOWS -> LabWindows(controller, m)
                 LabSection.COMPARE -> LabCompare(controller, m)
-                LabSection.REJECTED -> LabRejected(m, searches)
+                LabSection.REJECTED -> searches?.let { LabRejected(m, it) } ?: LabReading()
                 LabSection.EVIDENCE -> LabEvidence(controller, m)
-                LabSection.RESOURCES -> LabResources(controller, m, searches)
+                LabSection.RESOURCES -> searches?.let { LabResources(controller, m, it) } ?: LabReading()
             }
         }
     }
 }
 
-/** The stored tries of the searches. They are read again while a search runs and once after each step. */
+/** The stored tries of the searches, or null before they were read. They are read again while a search runs and once after each step. */
 @Composable
-private fun missionSearches(controller: AutonomousController, m: ResearchMission, running: Boolean) = produceState(emptyList<SavedSearch>(), m.id, m.log.size, m.searches.size, running) {
+private fun missionSearches(controller: AutonomousController, m: ResearchMission, running: Boolean) = produceState<List<SavedSearch>?>(null, m.id, m.log.size, m.searches.size, running) {
     do {
         value = withContext(Dispatchers.IO) { controller.missionSearches(m.id) }
         delay(READ_EVERY_MS)

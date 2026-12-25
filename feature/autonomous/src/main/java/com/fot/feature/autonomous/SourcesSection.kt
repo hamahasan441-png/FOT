@@ -43,7 +43,7 @@ import kotlinx.coroutines.withContext
 /** What every source of market data can give, how far that was tried, and what arrives from it now. */
 @Composable
 internal fun SourcesSection(controller: AutonomousController) {
-    val saved = savedQuotes(controller, 0)
+    val saved = savedQuotes(controller, 0).orEmpty()
     FotPanelSection(style = FotPanelStyle.CARD, title = "Data sources", subtitle = "What each source can give this app, and what is missing.", testTag = "data_sources") {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(FotTheme.tokens.space.space1)) {
             ProviderMatrix.entries.forEach { SourceRow(it, now(controller, it.id, saved)) }
@@ -102,8 +102,9 @@ internal fun QuotesSection(controller: AutonomousController) {
     var checked by remember { mutableStateOf<Pair<QuoteManifest, List<Long>?>?>(null) }
     FotPanelSection(style = FotPanelStyle.CARD, title = "Saved bid and ask", subtitle = "Kept from imported tick files. Trades of a test can be filled at them.", testTag = "saved_quotes") {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(t.space.space2)) {
-            if (all.isEmpty()) FotText("Nothing is saved. Import a ZIP with BI5 tick files under Research, Data.", style = t.type.caption, color = t.colors.textSecondary)
-            all.forEach { m ->
+            if (all == null) FotText("Reading what is stored.", style = t.type.caption, color = t.colors.textSecondary)
+            else if (all.isEmpty()) FotText("Nothing is saved. Import a ZIP with BI5 tick files under Research, Data.", style = t.type.caption, color = t.colors.textSecondary)
+            all?.forEach { m ->
                 val tag = "${m.instrument}_${m.source}".filter { it.isLetterOrDigit() }.take(40)
                 FotKeyValueRow(m.instrument + if (m.synthetic) " (test data)" else "", "${m.quotes} quotes, ${storageSize(m.bytes)}")
                 m.chunks.firstOrNull()?.let { FotText("${m.chunks.size} days, ${day(it.firstMs)} to ${day(m.chunks.last().lastMs)}", style = t.type.caption, color = t.colors.textSecondary) }
@@ -132,9 +133,10 @@ internal fun QuotesSection(controller: AutonomousController) {
     }
 }
 
+/** Null until the list was read. */
 @Composable
-private fun savedQuotes(controller: AutonomousController, changes: Int): List<QuoteManifest> {
-    val list by produceState(emptyList<QuoteManifest>(), controller.lastQuotes, changes) { value = withContext(Dispatchers.IO) { controller.quoteArchive?.all().orEmpty() } }
+private fun savedQuotes(controller: AutonomousController, changes: Int): List<QuoteManifest>? {
+    val list by produceState<List<QuoteManifest>?>(null, controller.lastQuotes, changes) { value = withContext(Dispatchers.IO) { controller.quoteArchive?.all().orEmpty() } }
     return list
 }
 

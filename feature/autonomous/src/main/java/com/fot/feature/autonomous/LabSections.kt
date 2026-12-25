@@ -65,6 +65,10 @@ import kotlin.math.abs
 @Composable
 private fun Small(text: String, color: Color = FotTheme.tokens.colors.textMuted, modifier: Modifier = Modifier, lines: Int = Int.MAX_VALUE) = FotText(text, modifier, color, FotTheme.tokens.type.caption, lines)
 
+/** A section says that it reads, not that there is nothing, until its data is there. */
+@Composable
+internal fun LabReading() = Small("Reading what is stored.")
+
 @Composable
 private fun Empty(title: String, text: String) = FotEmptyState(title, text, compact = true)
 
@@ -148,9 +152,10 @@ internal fun LabQueue(controller: AutonomousController, m: ResearchMission) {
 /** The claims under each other as they came from each other. A tap opens what decides about one. */
 @Composable
 internal fun LabClaims(m: ResearchMission, searches: List<SavedSearch>) {
-    val claims by produceState(emptyList<LabClaim>(), m, searches) { value = withContext(Dispatchers.Default) { LabView.claims(HypothesisGraph.of(m, searches)) } }
+    val read by produceState<List<LabClaim>?>(null, m, searches) { value = withContext(Dispatchers.Default) { LabView.claims(HypothesisGraph.of(m, searches)) } }
     var open by remember(m.id) { mutableStateOf<String?>(null) }
     val t = FotTheme.tokens
+    val claims = read ?: return LabReading()
     Small("${claims.size} claims. Each one names what would make it false before it is tested, and a refuted one stays.")
     claims.forEach { (h, depth) ->
         val color = h.status.color()

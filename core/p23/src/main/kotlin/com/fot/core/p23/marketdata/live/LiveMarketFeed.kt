@@ -153,13 +153,21 @@ class LiveMarketFeed(
 
         /** Requests for older bars that may still be made. None is left when the source has no older ones, or after failures. */
         private var olderTries = OLDER_TRIES
-        private val wantsOlder get() = well && id in near && olderTries > 0 && repository.query(key).size in 1 until deepBars
+        private var olderFromMs = Long.MIN_VALUE
+        private val wantsOlder get() = well && id in near && olderTries > 0 && localNowMs() >= olderFromMs && repository.query(key).size in 1 until deepBars
 
-        /** One page before the bars that are there. */
+        /** One page before the bars that are there. Without it the chart is shorter, but the newest price must not wait for it. */
         private fun older(): LiveSeriesState {
             val first = repository.query(key).first().openTimeEpochMs
             return when (val got = provider.bars(HistoryRequest(id.instrument, id.timeframe, limit = LiveSources.MAX_LIMIT, asOfEpochMs = first))) {
-                is ProviderResult.Failure -> { olderTries--; fail(got) }
+                is ProviderResult.Failure -> {
+                    olderTries = if (got.isTransient) olderTries - 1 else 0
+                    olderFromMs = localNowMs() + HEARTBEAT_MS
+                    // A source that asks for a pause gets it.
+                    if (got.code == BinanceSpotProvider.RATE_LIMITED) return fail(got)
+                    nextAtMs = localNowMs()
+                    stored()
+                }
                 is ProviderResult.Success -> {
                     val received = provider.exchangeNowMs()
                     val update = pipeline.ingestHistory(id.instrument.id, id.timeframe, got.value.closed.filter { it.openTimeEpochMs < first }, received)
