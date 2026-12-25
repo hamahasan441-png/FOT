@@ -51,7 +51,7 @@ data class ScenarioQuestion(val from: Double, val up: Double, val down: Double, 
 }
 
 /** How often something happened when its chance was said to be in one range. */
-class ReliabilityBin(val said: Double, val happened: Double, val cases: Int) {
+data class ReliabilityBin(val said: Double, val happened: Double, val cases: Int) {
     /** What was said at 70 % came in 65 to 75 % of the cases. */
     val kept: Boolean get() = kotlin.math.abs(said - happened) <= 0.05
 
@@ -64,7 +64,7 @@ class ReliabilityBin(val said: Double, val happened: Double, val cases: Int) {
     }
 }
 
-class ScenarioReading(
+data class ScenarioReading(
     val question: ScenarioQuestion,
     /** Open time of the last bar that was read. */
     val lastBarMs: Long,
@@ -79,7 +79,7 @@ class ScenarioReading(
 )
 
 /** The forecasts that the same method would have made on the later half, from earlier bars only. The cases do not overlap. */
-class ScenarioCheck(
+data class ScenarioCheck(
     val cases: Int,
     /** Cases in which one bar reached both prices. They are left out. */
     val unclear: Int,
