@@ -160,11 +160,8 @@ object SmcDetector {
             val kind = if (againstTrend) SmcKind.CHOCH else SmcKind.BOS
             val direction = if (candidate.isBullish) Direction.LONG else Direction.SHORT
             val breakClose = candles[candidate.breakIndex].close
-            val oppositeSwing = if (candidate.isBullish) {
-                swings.lastOrNull { !it.isHigh && it.index < candidate.breakIndex }
-            } else {
-                swings.lastOrNull { it.isHigh && it.index < candidate.breakIndex }
-            }
+            // Only a swing that was confirmed when the bar closed. A newer one could not be known then.
+            val oppositeSwing = swings.lastOrNull { it.isHigh != candidate.isBullish && it.index + swingLookback <= candidate.breakIndex }
             val invalidation = oppositeSwing?.price
             val zone = PriceZone(min(candidate.swing.price, breakClose), max(candidate.swing.price, breakClose))
             out.add(
