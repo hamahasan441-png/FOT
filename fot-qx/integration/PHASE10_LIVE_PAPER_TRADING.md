@@ -28,14 +28,15 @@ next one that ends, so its result is a forward test and not a backtest.
 - A saved session is used only with its own bars. The first bar and the last processed bar must match,
   because positions and orders are stored by bar number.
 - A session cannot start in a replay.
-- A session holds at most 5000 bars. Then it takes no new ones and says so.
+- A session drops its oldest bars when it holds more than 5000, and goes on. See `PHASE15_PAPER_DESK.md`.
 - Costs are the ones in `PHASE09_TRADING_COSTS.md`.
 
 ## Limits
 
-- The app must be on the screen to receive bars. Bars that ended meanwhile are processed later, at their
+- The app must be on the screen to receive bars for this session. Bars that ended meanwhile are processed later, at their
   own prices, but nothing is decided or shown in the meantime.
-- Only one session is active at a time, and it uses the base trend strategy, as before.
+- Only one session of the chart is active at a time. Up to ten strategies run on the paper desk
+  (`PHASE15_PAPER_DESK.md`), also with the app closed.
 - Fills come from bars. The order of prices inside a bar is unknown, and the engine assumes the stop
   before the target.
 - Promotion of a strategy still needs the existing gates. A paper result alone promotes nothing.

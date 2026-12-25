@@ -1,28 +1,49 @@
 package com.fot.core.autonomous.evolution
 
 import kotlinx.serialization.Serializable
+import kotlin.math.exp
 import kotlin.math.max
 
 /**
  * V5 R07 thresholds, versioned. Values are PROVISIONAL with the R02 statistics policy (V5-DEC-06).
  *
- * CUSUM (lower, one-sided) on paper-forward R-multiples x_t against the version's OOS baseline mean μ and
- * standard deviation σ: `S_t = max(0, S_{t-1} + (μ - k) - x_t)` with slack `k = slackSigma·σ`; the alarm
- * fires when `S_t > h` with `h = thresholdSigma·σ`.
+ * CUSUM (lower, one-sided) on paper-forward R-multiples x_t against the version's OOS baseline mean μ and standard
+ * deviation σ: `S_t = max(0, S_{t-1} + (μ - k) - x_t)`; the alarm fires when `S_t > h`.
+ *
+ * The slack k is half of what the monitor looks for (Page 1954), and that is the loss of the whole edge: k = μ/2. The
+ * threshold h follows from [falseAlarmTrades]. Version 0.1 had k = 0.5 σ and h = 4 σ, which look for a loss of one σ. An
+ * edge is much smaller than that: a rule that wins twice its risk and lost an edge of 0.2 R was noticed after 350 trades.
  */
 @Serializable
 data class DegradationPolicy(
     val version: String = VERSION,
     val minBaselineTrades: Int = 30,
     val minPaperTrades: Int = 5,
-    val slackSigma: Double = 0.5,
-    val thresholdSigma: Double = 4.0,
+    /** Limits of the slack in σ. Below the first one the monitor would wait for hundreds of trades. */
+    val minSlackSigma: Double = 0.05,
+    val maxSlackSigma: Double = 0.5,
+    /** Trades between two alarms while nothing has changed, on average. The value that version 0.1 had for normal results. */
+    val falseAlarmTrades: Double = 338.0,
     /** A regime with fewer OOS trades than this in the baseline is unfamiliar for the strategy. */
     val minRegimeOosTrades: Int = 10,
 ) {
     companion object {
-        const val VERSION = "fot-degradation-policy-0.1-PROVISIONAL"
+        /** How far a sum of normal steps goes beyond a line that it crosses, in σ. */
+        private const val OVERSHOOT = 1.166
+        const val VERSION = "fot-degradation-policy-0.2-PROVISIONAL"
         val DEFAULT = DegradationPolicy()
+    }
+
+    fun slackSigma(mean: Double, stdDev: Double): Double = (mean / stdDev / 2).coerceIn(minSlackSigma, maxSlackSigma)
+
+    /** The threshold in σ for a slack of [slack] σ: Siegmund's approximation (1985) of the time to a false alarm, solved for the threshold. */
+    fun thresholdSigma(slack: Double): Double {
+        fun trades(h: Double) = (2 * slack * (h + OVERSHOOT)).let { exp(it) - it - 1 } / (2 * slack * slack)
+        var low = 0.0
+        var high = 1.0
+        while (trades(high) < falseAlarmTrades) high *= 2
+        repeat(60) { val middle = (low + high) / 2; if (trades(middle) < falseAlarmTrades) low = middle else high = middle }
+        return high
     }
 }
 
@@ -84,8 +105,9 @@ class DegradationMonitor(
         }
         mean = m?.takeIf { inactiveReason == null }
         sd = d?.takeIf { inactiveReason == null }
-        k = (sd ?: 0.0) * policy.slackSigma
-        h = sd?.let { it * policy.thresholdSigma }
+        val slack = if (sd == null) null else policy.slackSigma(mean!!, sd)
+        k = if (slack == null) 0.0 else slack * sd!!
+        h = slack?.let { policy.thresholdSigma(it) * sd!! }
     }
 
     val state: DegradationState get() = snapshot()

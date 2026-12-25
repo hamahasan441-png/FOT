@@ -17,12 +17,15 @@ class ManifestAndConfigTest {
     private val networkConfig = File("src/main/res/xml/network_security_config.xml").readText()
 
     @Test
-    fun manifestRequestsOnlyInternetPermission() {
+    fun manifestRequestsOnlyTheDocumentedPermissions() {
         val permissions = Regex("""<uses-permission[^>]*android:name="([^"]+)"[^>]*/>""")
             .findAll(manifest)
             .map { it.groupValues[1] }
             .toList()
-        assertEquals(listOf("android.permission.INTERNET"), permissions)
+        // The ones after INTERNET belong to the paper desk in the background (V5-DEC-18).
+        val documented = listOf("INTERNET", "FOREGROUND_SERVICE", "FOREGROUND_SERVICE_SPECIAL_USE", "POST_NOTIFICATIONS", "RECEIVE_BOOT_COMPLETED", "WAKE_LOCK")
+        assertEquals(documented.map { "android.permission.$it" }, permissions)
+        assertEquals("only the start screen can be opened by other apps", 1, Regex("android:exported=\"true\"").findAll(manifest).count())
     }
 
     @Test

@@ -1,10 +1,10 @@
 {
  "schema": 1,
- "updated_on": "2026-12-24",
- "branch": "claude/loving-faraday-5kwiy3",
- "base_commit": "8d23748",
- "pull_request": "https://github.com/hamahasan441-png/FOT/pull/53",
- "earlier_pull_request": "https://github.com/hamahasan441-png/FOT/pull/48",
+ "updated_on": "2026-12-25",
+ "branch": "claude/awesome-allen-4hsel4",
+ "base_commit": "d0c9f2f",
+ "pull_request": "https://github.com/hamahasan441-png/FOT/pull/56",
+ "earlier_pull_request": "https://github.com/hamahasan441-png/FOT/pull/53",
  "status_words": {
   "DONE": "The planned part runs and its tests pass.",
   "PARTLY_DONE": "A named part is missing.",
@@ -73,7 +73,7 @@
     "R07GovernanceTest",
     "RuleVersionsUiTest"
    ],
-   "note": "Watches an approved rule. MarketChanges compares the market of the test with the new bars."
+   "note": "Watches an approved rule for the loss of the edge that it had. MarketChanges compares the market of the test with the new bars, all measures together."
   },
   {
    "item": "Champion and challenger",
@@ -867,6 +867,226 @@
    "limitations": "Strategies of missions have no file.",
    "remaining_risks": "One crash of an emulator test inside Compose is not explained (DEF-048).",
    "next_action": "Backup and restore of all data of the app, encrypted, without the key of the provider."
+  },
+  {
+   "id": "O0-1",
+   "phase": "V7 OMEGA",
+   "title": "Backup of the stored data to one file, and its restore",
+   "status": "DONE",
+   "depends_on": [],
+   "commits": [],
+   "files": [
+    "core/p23/src/main/kotlin/com/fot/core/p23/backup/AppBackup.kt",
+    "feature/autonomous/src/main/java/com/fot/feature/autonomous/BackupSection.kt",
+    "app/src/main/java/com/fot/app/FotApplication.kt",
+    "app/src/main/java/com/fot/app/FotControllers.kt"
+   ],
+   "upstream": [],
+   "tests": [
+    "AppBackupTest",
+    "BackupUiTest"
+   ],
+   "result": "Settings, Storage and integrity, Backup. The file is read back after it is written, a restore keeps the data that it replaces. See V5-DEC-17.",
+   "limitations": "Not tried on a real phone. The file is not encrypted.",
+   "remaining_risks": "",
+   "next_action": "The owner saves a backup on the phone and restores it."
+  },
+  {
+   "id": "O0-2",
+   "phase": "V7 OMEGA",
+   "title": "App signed with a key of the owner",
+   "status": "BLOCKED",
+   "depends_on": [],
+   "commits": [],
+   "files": [
+    "app/build.gradle.kts",
+    ".github/workflows/signed-app.yml",
+    "tools/signing/make_key.sh",
+    "tools/signing/README.md"
+   ],
+   "upstream": [],
+   "tests": [],
+   "result": "Prepared. The release build takes the key from the environment, and a workflow that runs by hand builds and checks the signed APK.",
+   "limitations": "The workflow did not run yet, because it needs the key.",
+   "remaining_risks": "A lost key ends the updates.",
+   "next_action": "The owner runs tools/signing/make_key.sh and saves the two secrets on GitHub."
+  },
+  {
+   "id": "O1-1",
+   "phase": "V7 OMEGA",
+   "title": "Paper sessions without an end, and the version of the engine on every trade",
+   "status": "DONE",
+   "depends_on": [],
+   "commits": [],
+   "files": [
+    "core/autonomous/src/main/kotlin/com/fot/core/autonomous/paper/PaperSessionRoll.kt",
+    "core/autonomous/src/main/kotlin/com/fot/core/autonomous/paper/PaperTradingEngine.kt",
+    "core/marketdata/src/main/kotlin/com/fot/core/marketdata/FileCandleStore.kt"
+   ],
+   "upstream": [],
+   "tests": [
+    "PaperSessionRollTest"
+   ],
+   "result": "A session drops its oldest candles and gives the same trades as one that keeps all of them.",
+   "limitations": "",
+   "remaining_risks": "",
+   "next_action": "None."
+  },
+  {
+   "id": "O1-2",
+   "phase": "V7 OMEGA",
+   "title": "Paper desk: ten slots, contender and observer, one account",
+   "status": "DONE",
+   "depends_on": [
+    "O1-1"
+   ],
+   "commits": [],
+   "files": [
+    "core/p23/src/main/kotlin/com/fot/core/p23/desk/PaperDesk.kt",
+    "core/p23/src/main/kotlin/com/fot/core/p23/desk/DeskAccount.kt",
+    "core/p23/src/main/kotlin/com/fot/core/p23/desk/DeskModels.kt",
+    "core/p23/src/main/kotlin/com/fot/core/p23/desk/DeskTradeLog.kt",
+    "core/p23/src/main/kotlin/com/fot/core/p23/desk/DeskObservers.kt",
+    "feature/autonomous/src/main/java/com/fot/feature/autonomous/DeskController.kt",
+    "feature/autonomous/src/main/java/com/fot/feature/autonomous/DeskSection.kt"
+   ],
+   "upstream": [],
+   "tests": [
+    "PaperDeskTest",
+    "PaperDeskUiTest"
+   ],
+   "result": "Limits of 2 % in a day, 5 % in a week and 10 % from the highest value count for all slots. A desk that was off gives the same trades as one that never stopped.",
+   "limitations": "No correction for ten rules that compete, no one-minute candles and no measured spread; these are O2.",
+   "remaining_risks": "",
+   "next_action": "O2."
+  },
+  {
+   "id": "O1-3",
+   "phase": "V7 OMEGA",
+   "title": "The desk goes on with the app closed",
+   "status": "DONE",
+   "depends_on": [
+    "O1-2"
+   ],
+   "commits": [],
+   "files": [
+    "app/src/main/java/com/fot/app/DeskService.kt",
+    "app/src/main/java/com/fot/app/DeskWork.kt",
+    "app/src/main/AndroidManifest.xml"
+   ],
+   "upstream": [],
+   "tests": [
+    "PaperDeskUiTest",
+    "ManifestAndConfigTest"
+   ],
+   "result": "A notification with a stop button, a start after the phone was off or the app was updated, and a choice to run only while it charges. Off until the owner switches it on. See V5-DEC-18.",
+   "limitations": "Not tried on a real phone. The use of battery is not measured.",
+   "remaining_risks": "The maker of a phone can end background apps.",
+   "next_action": "The owner lets it run for a night on the phone."
+  },
+  {
+   "id": "O2-1",
+   "phase": "V7 OMEGA",
+   "title": "Candles of one minute and the measured spread for the desk",
+   "status": "DONE",
+   "depends_on": [
+    "O1-2"
+   ],
+   "commits": [],
+   "files": [
+    "core/autonomous/src/main/kotlin/com/fot/core/autonomous/execution/BarRules.kt",
+    "core/autonomous/src/main/kotlin/com/fot/core/autonomous/paper/PaperTradingEngine.kt",
+    "core/p23/src/main/kotlin/com/fot/core/p23/desk/PaperDesk.kt",
+    "core/p23/src/main/kotlin/com/fot/core/p23/desk/DeskSpreads.kt",
+    "feature/autonomous/src/main/java/com/fot/feature/autonomous/DeskController.kt"
+   ],
+   "upstream": [],
+   "tests": [
+    "BarRulesTest",
+    "PaperSessionRollTest",
+    "PaperDeskTest",
+    "PaperDeskUiTest"
+   ],
+   "result": "Engine version 2. The minutes decide what came first, and an order pays the spread of the book. On 60 real days no trade needed the minutes, and the spread was as small as assumed.",
+   "limitations": "Fee and slippage stay assumptions. Backtests count the stop.",
+   "remaining_risks": "The spread of a wild hour was not seen yet.",
+   "next_action": "None."
+  },
+  {
+   "id": "O2-2",
+   "phase": "V7 OMEGA",
+   "title": "One budget of errors, a corrected board and \"I don't know\"",
+   "status": "DONE",
+   "depends_on": [
+    "O1-2"
+   ],
+   "commits": [],
+   "files": [
+    "core/autonomous/src/main/kotlin/com/fot/core/autonomous/stats/ErrorBudget.kt",
+    "core/autonomous/src/main/kotlin/com/fot/core/autonomous/stats/AnytimeEvidence.kt",
+    "core/p23/src/main/kotlin/com/fot/core/p23/qx/evolution/ErrorLedger.kt",
+    "core/p23/src/main/kotlin/com/fot/core/p23/desk/DeskBoard.kt",
+    "core/p23/src/main/kotlin/com/fot/core/p23/quant/scenario/ScenarioWords.kt"
+   ],
+   "upstream": [],
+   "tests": [
+    "ErrorBudgetTest",
+    "AnytimeEvidenceTest",
+    "StrategyEvolutionTest",
+    "LevelModelsTest",
+    "PaperDeskTest",
+    "ScenarioModelTest",
+    "ScenarioUiTest"
+   ],
+   "result": "200 useless rules give almost no false discovery instead of ten. A slot is judged as one of all that were tried. Chances that did not hold are not shown.",
+   "limitations": "A weak effect is found later or not at all.",
+   "remaining_risks": "The assumption that trades of one slot follow each other without memory of a sign.",
+   "next_action": "None."
+  },
+  {
+   "id": "O2-3",
+   "phase": "V7 OMEGA",
+   "title": "A better alarm for a rule that gets weaker, and a fair check of a changed market",
+   "status": "DONE",
+   "depends_on": [
+    "O2-2"
+   ],
+   "commits": [],
+   "files": [
+    "core/autonomous/src/main/kotlin/com/fot/core/autonomous/evolution/DegradationMonitor.kt",
+    "core/p23/src/main/kotlin/com/fot/core/p23/quant/MarketChange.kt"
+   ],
+   "upstream": [],
+   "tests": [
+    "R07GovernanceTest",
+    "MarketChangesTest"
+   ],
+   "result": "A rule that wins 2 R and lost its edge is noticed after about 80 instead of 350 trades. Five measures are judged together.",
+   "limitations": "About one false alarm in 300 trades for each rule. It only asks for a review.",
+   "remaining_risks": "None known.",
+   "next_action": "None."
+  },
+  {
+   "id": "O2-4",
+   "phase": "V7 OMEGA",
+   "title": "An exam for the model behind Master AI",
+   "status": "DONE",
+   "depends_on": [],
+   "commits": [],
+   "files": [
+    "core/p23/src/main/kotlin/com/fot/core/p23/agent/exam/ExamPaper.kt",
+    "core/p23/src/main/kotlin/com/fot/core/p23/agent/exam/AgentExam.kt",
+    "feature/autonomous/src/main/java/com/fot/feature/autonomous/MasterAiExam.kt"
+   ],
+   "upstream": [],
+   "tests": [
+    "AgentExamTest",
+    "MasterAiExamUiTest"
+   ],
+   "result": "Twelve questions on made markets with a key that no request and no tool holds. A script that measures passes; scripts that guess, please or lie do not.",
+   "limitations": "No real model took it. It costs nothing until the owner sets a key and a limit.",
+   "remaining_risks": "Twelve questions do not rank two good models.",
+   "next_action": "The owner lets a model take it."
   }
  ]
 }

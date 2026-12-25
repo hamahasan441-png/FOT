@@ -197,11 +197,22 @@ def check_decisions_undecided() -> None:
         ok("d13-decisions-undecided", "20/20 decisions remain UNDECIDED in fot-p1/registers/decision_register.json")
 
 
+# Every permission needs a decision in fot-v5/11_DECISIONS_REQUIRED.md. All but the first belong to V5-DEC-18.
+PERMISSIONS = ["INTERNET", "FOREGROUND_SERVICE", "FOREGROUND_SERVICE_SPECIAL_USE", "POST_NOTIFICATIONS", "RECEIVE_BOOT_COMPLETED", "WAKE_LOCK"]
+
+
 def check_manifest_and_backup() -> None:
     manifest = (ROOT / "app/src/main/AndroidManifest.xml").read_text()
     perms = re.findall(r'<uses-permission[^>]*android:name="([^"]+)"', manifest)
-    if perms != ["android.permission.INTERNET"]:
+    if perms != [f"android.permission.{p}" for p in PERMISSIONS]:
         fail("manifest-permissions", f"unexpected permissions: {perms}")
+    # What runs without the app must not be started by another app, and says to Android what it is for.
+    for name in ("DeskService", "DeskStart"):
+        part = re.search(rf'<(service|receiver)\s[^>]*android:name="\.{name}"[^>]*>', manifest)
+        if not part or 'android:exported="false"' not in part.group(0):
+            fail("manifest-background", f"{name} must be declared with exported=false")
+    if manifest.count("foregroundServiceType=") != 1 or 'android:foregroundServiceType="specialUse"' not in manifest or "PROPERTY_SPECIAL_USE_FGS_SUBTYPE" not in manifest:
+        fail("manifest-background", "one foreground service of type specialUse with its reason is allowed")
     if 'android:usesCleartextTraffic="false"' not in manifest:
         fail("manifest-cleartext", "usesCleartextTraffic=false missing")
     if 'android:allowBackup="true"' not in manifest:
@@ -233,7 +244,7 @@ def check_manifest_and_backup() -> None:
             re.findall(r"<domain[^>]*>([^<]*)</domain>", block) != ["127.0.0.1"] for block in cleartext):
         fail("network-security-config", "cleartext is allowed for the loopback address only")
     if not missing and 'android:usesCleartextTraffic="false"' in manifest:
-        ok("manifest-backup-network", "INTERNET-only permission, cleartext off except for loopback, all backup/transfer domains excluded, system trust anchors only")
+        ok("manifest-backup-network", "only the documented permissions (internet; the paper desk in the background, V5-DEC-18), cleartext off except for loopback, all backup/transfer domains excluded, system trust anchors only")
 
 
 def check_spike_offline() -> None:

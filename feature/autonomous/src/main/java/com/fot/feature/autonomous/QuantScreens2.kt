@@ -289,6 +289,7 @@ internal fun PaperTradingDestination(controller: AutonomousController, runAction
     val colors = FotTheme.tokens.colors
     val engine = controller.paperEngine
 
+    DeskSection(controller)
     FotPanelSection( style = FotPanelStyle.CARD,
         title = "Autonomous Paper Trading (Simulated Only)",
         subtitle = "No real-money execution and no brokerage order submission. The user can pause autonomous paper trading at any time.",) {

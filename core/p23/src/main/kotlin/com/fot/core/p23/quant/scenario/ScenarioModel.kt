@@ -51,7 +51,18 @@ data class ScenarioQuestion(val from: Double, val up: Double, val down: Double, 
 }
 
 /** How often something happened when its chance was said to be in one range. */
-class ReliabilityBin(val said: Double, val happened: Double, val cases: Int)
+class ReliabilityBin(val said: Double, val happened: Double, val cases: Int) {
+    /** What was said at 70 % came in 65 to 75 % of the cases. */
+    val kept: Boolean get() = kotlin.math.abs(said - happened) <= 0.05
+
+    companion object {
+        /** With fewer cases a share is off by more than that through luck alone. */
+        const val ENOUGH = 100
+
+        /** Whether chances mean what they say: null when no range has enough cases, false as soon as one that has was off. */
+        fun kept(bins: List<ReliabilityBin>): Boolean? = bins.filter { it.cases >= ENOUGH }.takeIf { it.isNotEmpty() }?.all { it.kept }
+    }
+}
 
 class ScenarioReading(
     val question: ScenarioQuestion,
@@ -84,6 +95,11 @@ class ScenarioCheck(
     /** It said more than the usual chances, beyond what luck does in 1 of 20 cases. */
     val helps: Boolean get() = cases >= MIN_CASES && t > 1.645
     val sideHelps: Boolean get() = sideCases >= MIN_CASES && sideT > 1.645
+
+    val kept: Boolean? get() = ReliabilityBin.kept(reliability)
+
+    /** Only then are the chances worth more than the usual ones. Otherwise the answer is that nobody knows. */
+    val knows: Boolean get() = helps && kept == true
 
     /** Mean distance between what was said and what happened, weighted by the cases. */
     val misfit: Double get() = reliability.sumOf { it.cases * kotlin.math.abs(it.said - it.happened) } / max(1, reliability.sumOf { it.cases })

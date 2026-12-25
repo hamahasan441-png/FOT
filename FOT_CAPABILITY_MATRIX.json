@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "updated_on": "2026-12-24",
+ "updated_on": "2026-12-25",
  "states": {
   "VERIFIED": "It can be reached from the app and tests of the whole path pass.",
   "PARTIAL": "It works for a part of its purpose, or only outside of the app.",
@@ -16,11 +16,11 @@
   "android_device": "EMULATOR when a test of the CI ran on an Android 15 emulator. Nothing ran on a real phone."
  },
  "counts": {
-  "VERIFIED": 61,
+  "VERIFIED": 72,
   "PARTIAL": 3,
   "UNCONNECTED": 1,
   "MISSING": 4,
-  "BLOCKED": 3
+  "BLOCKED": 4
  },
  "tools": {
   "registered": 44,
@@ -1260,7 +1260,7 @@
    ],
    "real_data": "YES",
    "android_device": "NO",
-   "limits": "It tells how likely a large move is and not which way: the direction was no better than luck in 84 tests. A market is followed only while the app is open and shows it. No real model filed a forecast yet."
+   "limits": "It tells how likely a large move is and not which way: the direction was no better than luck in 84 tests. A market is followed only while the app is open and shows it. No real model filed a forecast yet. Chances are shown only when such chances held here before."
   },
   {
    "id": "CAP-070",
@@ -1315,6 +1315,232 @@
    "real_data": "NO",
    "android_device": "NO",
    "limits": "Strategies of missions have no file yet. There is no backup of the whole app."
+  },
+  {
+   "id": "CAP-073",
+   "area": "Safety",
+   "capability": "Backup of the stored data to one file, and its restore",
+   "state": "VERIFIED",
+   "entry_point": "Settings, Storage and integrity, Backup",
+   "code": [
+    "core/p23/src/main/kotlin/com/fot/core/p23/backup/AppBackup.kt",
+    "feature/autonomous/src/main/java/com/fot/feature/autonomous/BackupSection.kt"
+   ],
+   "tests": [
+    "AppBackupTest",
+    "BackupUiTest",
+    "tools/device/app_start.sh"
+   ],
+   "real_data": "NO",
+   "android_device": "NO",
+   "limits": "The file is not encrypted. The AI key is never in it and has to be entered again."
+  },
+  {
+   "id": "CAP-074",
+   "area": "Safety",
+   "capability": "App signed with the owner's key, so that an update keeps the data",
+   "state": "BLOCKED",
+   "entry_point": "GitHub Actions, Signed app",
+   "code": [
+    "app/build.gradle.kts",
+    ".github/workflows/signed-app.yml",
+    "tools/signing/make_key.sh"
+   ],
+   "tests": [],
+   "real_data": "NO",
+   "android_device": "NO",
+   "limits": "The owner has to make the key and save two secrets on GitHub."
+  },
+  {
+   "id": "CAP-075",
+   "area": "Execution",
+   "capability": "Ten strategies on paper at the same time, on one account with one set of limits",
+   "state": "VERIFIED",
+   "entry_point": "Research, Paper Trading, Paper desk",
+   "code": [
+    "core/p23/src/main/kotlin/com/fot/core/p23/desk/PaperDesk.kt",
+    "core/p23/src/main/kotlin/com/fot/core/p23/desk/DeskAccount.kt",
+    "feature/autonomous/src/main/java/com/fot/feature/autonomous/DeskController.kt",
+    "feature/autonomous/src/main/java/com/fot/feature/autonomous/DeskSection.kt"
+   ],
+   "tests": [
+    "PaperDeskTest",
+    "PaperDeskUiTest"
+   ],
+   "real_data": "YES",
+   "android_device": "NO",
+   "limits": "Markets of Binance and 15 minutes or more. The fee and the slippage are assumptions."
+  },
+  {
+   "id": "CAP-076",
+   "area": "Execution",
+   "capability": "The paper desk goes on with the app closed, after a restart of the phone and after an update",
+   "state": "VERIFIED",
+   "entry_point": "Research, Paper Trading, Paper desk",
+   "code": [
+    "app/src/main/java/com/fot/app/DeskService.kt",
+    "app/src/main/java/com/fot/app/DeskWork.kt"
+   ],
+   "tests": [
+    "PaperDeskUiTest"
+   ],
+   "real_data": "NO",
+   "android_device": "NO",
+   "limits": "Tested without a device. Some phones end background apps; then the missed candles are taken in later. The use of battery is not measured."
+  },
+  {
+   "id": "CAP-077",
+   "area": "Execution",
+   "capability": "A paper session longer than 5,000 candles without a gap",
+   "state": "VERIFIED",
+   "entry_point": "Research, Paper Trading, Paper desk",
+   "code": [
+    "core/autonomous/src/main/kotlin/com/fot/core/autonomous/paper/PaperSessionRoll.kt"
+   ],
+   "tests": [
+    "PaperSessionRollTest",
+    "PaperDeskTest"
+   ],
+   "real_data": "YES",
+   "android_device": "NO",
+   "limits": "The oldest candles are dropped. The trades of the desk are kept in full."
+  },
+  {
+   "id": "CAP-078",
+   "area": "Execution",
+   "capability": "Paper trades of two versions of the engine are never counted together",
+   "state": "VERIFIED",
+   "entry_point": "Research, Paper Trading, Paper desk",
+   "code": [
+    "core/p23/src/main/kotlin/com/fot/core/p23/desk/DeskModels.kt",
+    "core/p23/src/main/kotlin/com/fot/core/p23/desk/DeskTradeLog.kt"
+   ],
+   "tests": [
+    "PaperDeskTest",
+    "PaperSessionRollTest"
+   ],
+   "real_data": "NO",
+   "android_device": "NO",
+   "limits": "The session of the chart does not record the version yet."
+  },
+  {
+   "id": "CAP-079",
+   "area": "Execution",
+   "capability": "Candles of one minute decide whether the stop or the target of a paper trade came first",
+   "state": "VERIFIED",
+   "entry_point": "Research, Paper Trading, Paper desk",
+   "code": [
+    "core/autonomous/src/main/kotlin/com/fot/core/autonomous/execution/BarRules.kt",
+    "core/autonomous/src/main/kotlin/com/fot/core/autonomous/paper/PaperTradingEngine.kt",
+    "core/p23/src/main/kotlin/com/fot/core/p23/desk/PaperDesk.kt"
+   ],
+   "tests": [
+    "BarRulesTest",
+    "PaperDeskTest",
+    "PaperDeskUiTest"
+   ],
+   "real_data": "YES",
+   "android_device": "NO",
+   "limits": "The desk only. Backtests and the session of the chart count the stop. On 60 real days none of 257 trades needed it."
+  },
+  {
+   "id": "CAP-080",
+   "area": "Execution",
+   "capability": "The measured spread of the order book is paid by the paper trades of the desk",
+   "state": "VERIFIED",
+   "entry_point": "Research, Paper Trading, Paper desk",
+   "code": [
+    "core/p23/src/main/kotlin/com/fot/core/p23/desk/DeskSpreads.kt",
+    "feature/autonomous/src/main/java/com/fot/feature/autonomous/DeskController.kt"
+   ],
+   "tests": [
+    "PaperDeskTest",
+    "PaperDeskUiTest"
+   ],
+   "real_data": "YES",
+   "android_device": "NO",
+   "limits": "Measured at the look. For times without the app the typical value counts, once there are 20."
+  },
+  {
+   "id": "CAP-081",
+   "area": "Validation",
+   "capability": "One budget of errors for all tests on new bars together",
+   "state": "VERIFIED",
+   "entry_point": "Research, Rule versions",
+   "code": [
+    "core/autonomous/src/main/kotlin/com/fot/core/autonomous/stats/ErrorBudget.kt",
+    "core/p23/src/main/kotlin/com/fot/core/p23/qx/evolution/ErrorLedger.kt",
+    "core/p23/src/main/kotlin/com/fot/core/p23/qx/evolution/StrategyEvolution.kt",
+    "core/p23/src/main/kotlin/com/fot/core/p23/qx/evolution/LevelModels.kt"
+   ],
+   "tests": [
+    "ErrorBudgetTest",
+    "StrategyEvolutionTest",
+    "RuleVersionsUiTest"
+   ],
+   "real_data": "NO",
+   "android_device": "NO",
+   "limits": "A rule with a weak effect is missed more often."
+  },
+  {
+   "id": "CAP-082",
+   "area": "Validation",
+   "capability": "A slot of the desk is judged as one of all that were tried, and the answer can be \"I don't know\"",
+   "state": "VERIFIED",
+   "entry_point": "Research, Paper Trading, Paper desk",
+   "code": [
+    "core/autonomous/src/main/kotlin/com/fot/core/autonomous/stats/AnytimeEvidence.kt",
+    "core/p23/src/main/kotlin/com/fot/core/p23/desk/DeskBoard.kt",
+    "feature/autonomous/src/main/java/com/fot/feature/autonomous/DeskSection.kt"
+   ],
+   "tests": [
+    "AnytimeEvidenceTest",
+    "PaperDeskTest",
+    "PaperDeskUiTest"
+   ],
+   "real_data": "YES",
+   "android_device": "NO",
+   "limits": "An edge of 0.2 R needs about 320 trades or more."
+  },
+  {
+   "id": "CAP-083",
+   "area": "Validation",
+   "capability": "Chances are shown only when such chances came as often as they said",
+   "state": "VERIFIED",
+   "entry_point": "Research, Discovery, What may come next",
+   "code": [
+    "core/p23/src/main/kotlin/com/fot/core/p23/quant/scenario/ScenarioModel.kt",
+    "core/p23/src/main/kotlin/com/fot/core/p23/quant/scenario/ScenarioWords.kt",
+    "core/p23/src/main/kotlin/com/fot/core/p23/quant/scenario/ForecastLedger.kt"
+   ],
+   "tests": [
+    "ScenarioModelTest",
+    "ForecastLedgerTest",
+    "ForecastToolTest",
+    "ScenarioUiTest"
+   ],
+   "real_data": "YES",
+   "android_device": "NO",
+   "limits": "Within 5 points in at least 100 cases. On real prices FOT spoke in 24 of 40 cases."
+  },
+  {
+   "id": "CAP-084",
+   "area": "Agent",
+   "capability": "An exam on made markets with known answers for the model behind Master AI",
+   "state": "VERIFIED",
+   "entry_point": "Master AI, Exam of the AI model",
+   "code": [
+    "core/p23/src/main/kotlin/com/fot/core/p23/agent/exam/ExamPaper.kt",
+    "core/p23/src/main/kotlin/com/fot/core/p23/agent/exam/AgentExam.kt",
+    "feature/autonomous/src/main/java/com/fot/feature/autonomous/MasterAiExam.kt"
+   ],
+   "tests": [
+    "AgentExamTest",
+    "MasterAiExamUiTest"
+   ],
+   "real_data": "NO",
+   "android_device": "NO",
+   "limits": "Tested with scripts. No real model took it yet, because there is no key."
   }
  ],
  "unconnected_types": [

@@ -163,6 +163,42 @@ The 20 D13 decisions from Phase 1 (`fot-p1/registers/decision_register.json`) re
 - **Saved sessions:** they keep their own numbers. Their weekly limit is 5 %, or their daily limit when that is higher.
 - **To change it:** `RiskEngine.DEFAULT_MAX_WEEKLY_LOSS_PCT`. It applies to simulated money only.
 
+### V5-DEC-17 — A backup in one file, and an app signed with the owner's key
+
+- **Status:** **DECIDED** — 2026-12-25, by the owner, who approved the plan "V7 OMEGA" and its first step O0: protect the data before the app researches for weeks.
+- **Why:** Android backup is switched off for every kind of data, and each debug build of CI has another key. An update therefore meant removing the app and losing all research.
+- **Effect, backup:** Settings > Storage and integrity > Backup writes everything under `files/fot` and the preferences to one ZIP file that the owner places, with or without price history. FOT reads the file back and compares it before it says that it is saved. `AppBackup` holds the rules.
+  - The AI key, the identity of the installation and the record of AI spending are kept outside of these folders and are never in the file. A file with a text like an AI key, for example one typed into the chat, is left out and named.
+  - The file is not encrypted, and the screen says so. Unfinished downloads and the JForex SDK are left out.
+  - While research runs, a backup waits for its end or its pause.
+- **Effect, restore:** the file is checked byte by byte and unpacked beside the data. After the owner agrees, the app starts again and exchanges the folders before it opens a stored file. Every step is a rename that a later start can finish. The replaced data stays until the owner deletes it, and the owner can go back to it.
+- **Effect, signing:** the release build takes a key from the environment or from `keystore.properties`. The workflow "Signed app" runs by hand only. The owner makes the key with `tools/signing/make_key.sh`; it is never in the repository, and nobody else needs it. See `tools/signing/README.md`.
+- **What does not change:** no cloud and no server. D13-09 (cloud sync) stays UNDECIDED, and the exclusion rules of the Android backup stay as they are.
+- **Limits:** the data of an app that is older than this step cannot be taken along to the signed app, because Android refuses to install a build with another key over it. Nothing was tried on a real phone yet.
+
+### V5-DEC-18 — A paper desk that also runs with the app closed
+
+- **Status:** **DECIDED** — 2026-12-25, by the owner, who approved step O1 of the plan "V7 OMEGA".
+- **Why:** a rule needs months of forward trades before anyone can judge it. One session that runs only while the app is on the screen never collects them.
+- **Effect:** up to ten strategies trade on paper on one simulated account with shared limits of 2 % in a day, 5 % in a week and 10 % from the highest value. `fot-qx/integration/PHASE15_PAPER_DESK.md` holds the rules.
+- **Effect, permissions:** the app asked for internet only. It now also declares these, and no others:
+  - `FOREGROUND_SERVICE` and `FOREGROUND_SERVICE_SPECIAL_USE`: the desk with its notification. The other types have a time limit or are for other purposes.
+  - `POST_NOTIFICATIONS`: Android 13 and later asks the owner. The desk runs without it too.
+  - `RECEIVE_BOOT_COMPLETED`: to go on after the phone was switched off.
+  - `WAKE_LOCK`: the phone stays awake while candles are taken in, three minutes at most.
+- **What does not change:** it is off until the owner switches it on. No server, no account of the owner, no order. The switch for live data and its terms in Settings still decide whether prices are requested at all. AI is not used by the desk and costs nothing.
+- **Limits:** the special-use type needs a review by Google if the app is ever published in Google Play. Not tried on a real phone, and the use of battery is not measured.
+
+### V5-DEC-19 — What FOT may call a result, and when it says "I don't know"
+
+- **Status:** **DECIDED** — 2026-12-25, by the owner, who approved step O2 of the plan "V7 OMEGA".
+- **Why:** who tries many rules finds a good one by luck. A number without its luck misleads the owner.
+- **Effect:** all rules together share one budget of errors of 5 %. A slot of the desk is judged as one of all that were tried. A chance is shown only when such chances came as often as they said, within 5 points in at least 100 cases. Otherwise the answer is "I don't know", without a signal. `fot-qx/integration/PHASE16_PRECISION.md` holds the rules and what they cost.
+- **Effect, desk:** the candles of one minute decide whether the stop or the target came first, and the measured spread is paid. This is version 2 of the engine.
+- **Effect, AI:** a model can take an exam on made markets. It starts only after the owner saw its price. The model never sees the key.
+- **What does not change:** no rule is approved without the owner. AI costs nothing until the owner sets a key and a limit.
+- **Limits:** a rule with a weak effect is found later or not at all. No real model took the exam yet.
+
 ## 2. Phase 1 D13 decisions touched by V5 (all remain UNDECIDED)
 
 | D13 | Title | V5 packages that touch it | How the package stays neutral |

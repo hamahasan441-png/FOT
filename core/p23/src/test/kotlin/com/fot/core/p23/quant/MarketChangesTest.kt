@@ -26,9 +26,13 @@ class MarketChangesTest {
         val all = (1L..40L).flatMap { MarketChanges.compare(bars(it, 10_000), bars(1_000 + it, 500)) }
         assertEquals("five properties each time", 200, all.size)
         assertTrue(all.all { it.periods == 20 && it.low <= it.middle && it.middle <= it.high })
-        // Without a change one comparison in 10.5 lies outside of 20 periods.
-        val share = all.count { it.unusual } / 200.0
-        assertTrue("$share", share in 0.03..0.17)
+        // Each measure alone is outside of 20 periods in one of 10.5 comparisons, all five together only in one of 21.
+        val alone = all.chunked(5).count { five -> five.any { it.now < it.low || it.now > it.high } } / 40.0
+        val together = all.chunked(5).count { five -> five.any { it.unusual } } / 40.0
+        assertTrue("$alone", alone > 0.2)
+        assertTrue("$together", together <= 0.13)
+        val old = MarketChange("x", 3.0, 1.0, 1.5, 2.0, 20)
+        assertTrue("a record from before is read as it was", old.unusual && !old.copy(changed = false).unusual)
     }
 
     @Test fun aRealChangeIsNamed() {

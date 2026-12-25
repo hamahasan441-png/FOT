@@ -37,6 +37,7 @@ import com.fot.core.autonomous.orchestration.CommandCenterSnapshot
 import com.fot.core.autonomous.paper.PaperBarStore
 import com.fot.core.autonomous.paper.PaperEngineSnapshot
 import com.fot.core.autonomous.paper.PaperRiskPolicy
+import com.fot.core.autonomous.paper.PaperSessionRoll
 import com.fot.core.autonomous.paper.PaperTradingEngine
 import com.fot.core.autonomous.paper.PaperTradingStore
 import com.fot.core.autonomous.research.HypothesisEngine
@@ -240,6 +241,9 @@ class AutonomousController(
     /** Live candles for the chart and the research roles. Off until the owner switches it on. */
     val live: LiveFeedController = LiveFeedController(terminal, liveTransport, ::publish, ::followLive, bridgeTransport, if (persist) File(dir, "jforex") else null, liveTransport, jforexHooks)
 
+    /** Up to ten strategies on paper at the same time. */
+    val desk: DeskController = DeskController(if (persist) File(dir, "desk") else null, this)
+
     /** Positions of large traders. Off until the owner switches it on. */
     val positions: PositionsController = PositionsController(if (persist) File(dir, com.fot.core.p23.marketdata.positions.CftcPositions.FILE_NAME) else null, liveTransport, ::publish)
 
@@ -345,6 +349,8 @@ class AutonomousController(
     /** P2.3 integration facade: canonical router, AI gateway client/budget/audit, tools, run cards and research memory. */
     /** The screens around the chart. Set by the app; without them Master AI can open only the plain chart. */
     var institutional: InstitutionalTerminalController? = null
+    /** The backup of everything the app stored. Set by the app. */
+    var backups: BackupController? = null
     internal val chartControl = TerminalChartControl(this)
 
     val p23Facade: P23Facade = P23Facade(
@@ -641,23 +647,29 @@ class AutonomousController(
         return mission?.takeIf { missionRunning || AiSteps.missionId(it.id) == latest }?.let { AiSteps.activity(it, missionRunning, shownMarket()) } ?: found
     }
 
-    val chat: MasterAiChat by lazy { MasterAiChat(this, com.fot.core.p23.qx.chat.ConversationStore(if (persist) dir else null, nowMs), com.fot.core.p23.agent.loop.AgentTaskStore(if (persist) File(dir, "agent") else null, nowMs), nowMs) }
+    val chat: MasterAiChat by lazy { MasterAiChat(this, com.fot.core.p23.qx.chat.ConversationStore(if (persist) dir else null, nowMs), com.fot.core.p23.agent.loop.AgentTaskStore(if (persist) File(dir, "agent") else null, nowMs), nowMs) {
+        com.fot.core.p23.agent.exam.ExamStore(if (persist) File(dir, "ai_exams.json") else null) } }
 
     /** The research run whose trades are open. */
     val replays: RunReplays by lazy { RunReplays(this) }
     val rules: RuleVersions by lazy {
         val catalog = datasetCatalog
         val plans = qxPlanStore
-        val tests = com.fot.core.p23.qx.evolution.forwardTests(File(dir, "forward-tests"))
-        RuleVersions(this, tests, if (catalog == null || plans == null) null else com.fot.core.p23.qx.evolution.StrategyEvolution(
-            versionStore, plans, qxBridge, experimentStore, missionStore, p23Facade.memoryStore, catalog, tests, nowMs))
+        val tests = forwardTests
+        RuleVersions(this, tests, errorBudget, if (catalog == null || plans == null) null else com.fot.core.p23.qx.evolution.StrategyEvolution(
+            versionStore, plans, qxBridge, experimentStore, missionStore, p23Facade.memoryStore, catalog, tests, errorBudget, nowMs))
     }
+    private val forwardTests by lazy { com.fot.core.p23.qx.evolution.forwardTests(File(dir, "forward-tests")) }
+    private val levelModelTests by lazy { com.fot.core.p23.qx.evolution.levelModelTests(File(dir, "level-models")) }
+
+    /** What all tests on new bars together may still get wrong. */
+    private val errorBudget by lazy { com.fot.core.p23.qx.evolution.ErrorLedger(forwardTests::all, levelModelTests::all) }
 
     private val levelModels: com.fot.core.p23.qx.evolution.LevelModels? by lazy {
         val catalog = datasetCatalog
         val plans = qxPlanStore
         if (catalog == null || plans == null) null else com.fot.core.p23.qx.evolution.LevelModels(File(dir, "level-models"), catalog, ::qxDevelopmentLimit,
-            com.fot.core.p23.qx.mission.SeenData(catalog, p23Facade.memoryStore, plans, missionStore)::until, p23Facade.memoryStore, nowMs)
+            com.fot.core.p23.qx.mission.SeenData(catalog, p23Facade.memoryStore, plans, missionStore)::until, p23Facade.memoryStore, levelModelTests, errorBudget, nowMs)
     }
     val models: LevelModelVersions by lazy { LevelModelVersions(this, levelModels) }
 
@@ -679,6 +691,7 @@ class AutonomousController(
     /** The research that has the history in memory now, or null. */
     internal fun researchRunning(): String? = when {
         missionRunning -> "A research mission is running."
+        backups?.working != null -> "A backup is being saved or restored."
         replays.working != null -> "The trades of a rule are being computed."
         rules.working != null -> "A rule is being tested."
         models.working != null -> "A level model is being tested."
@@ -1019,6 +1032,7 @@ class AutonomousController(
     /** Saves and starts a mission. Returns why it cannot start, or null. */
     internal fun createMission(text: String, budget: MissionBudget, model: String, datasetId: String, ask: MissionModel): String? {
         val runner = missionRunner ?: return "Research needs storage, which this session does not have."
+        if (backups?.working != null) return "A backup is being saved or restored. Start the research when it is done."
         return when (val made = runner.create(text, budget, model, datasetId)) {
             is MissionRunner.Created.Refused -> made.reason
             is MissionRunner.Created.Saved -> { mission = made.mission; continueMission(made.mission.id, ask); null }
@@ -1027,6 +1041,7 @@ class AutonomousController(
 
     internal fun continueMission(id: String, ask: MissionModel, acceptShorter: Boolean = false, datasetId: String = "", byOwner: Boolean = true) {
         val runner = missionRunner ?: return
+        if (backups?.working != null) return publish { message = "A backup is being saved or restored. The research can go on when it is done." }
         val token = com.fot.core.p23.v4.OptimizationCancellation()
         if (!missionToken.compareAndSet(null, token)) return
         missionWaits.set(null)
@@ -1634,8 +1649,11 @@ class AutonomousController(
     /** The R-multiples of [version] on bars after its approval, and the latest regime label: from the paper session that trades it, or from its last test on new bars. */
     private fun forwardOf(version: StrategyVersionRecord): Pair<List<Double>, String?> {
         val snap = paperEngine?.snapshot()?.takeIf { it.strategyId == version.strategyId && it.strategyVersion == version.strategyVersion }
+        // The desk follows a version for longer than a chart is open. The same trades must not count twice, so the longer record counts.
+        val slot = desk.evidence(version.versionId).trades
         // A trade that the owner closed says nothing about the rule.
         val own = snap?.closedTrades.orEmpty().filter { it.trade.exitReason != PaperTradingEngine.OWNER_EXIT }
+        if (slot.isNotEmpty() && slot.size >= own.size) return slot.map { it.rMultiple } to slot.last().regime
         if (snap != null && own.isNotEmpty()) return own.map { it.trade.rMultiple } to snap.decisions.lastOrNull()?.marketRegime
         val test = rules.tests.lastOrNull { it.versionId == version.versionId }
         return test?.rMultiples.orEmpty() to snap?.decisions?.lastOrNull()?.marketRegime
@@ -1815,7 +1833,7 @@ class AutonomousController(
             it.symbol == series.symbol && it.timeframeLabel == series.timeframe.label
         }
         val mismatch = loaded.snapshot != null && restored == null
-        val ownBars = if (live != null && restored != null) paperBars.bars(paperBarKey(live)) else emptyList()
+        val ownBars = if (live != null && restored != null) paperBars.bars(paperBarKey(live)).filter { it.openTimeEpochMs >= (restored.firstBarTimeMs ?: 0) } else emptyList()
         var engine = newPaperEngine(if (ownBars.isEmpty()) series else series.copy(candles = ownBars), live, archiveStore, restored)
         val restoreWarning = engine.warnings.lastOrNull()
         var follow = ""
@@ -1827,6 +1845,7 @@ class AutonomousController(
                 else " It follows the live candles, but it could not be saved and will not survive a restart."
             } else {
                 follow = feedPaper(engine, live, series.candles)?.let { " $it" }.orEmpty()
+                engine = withoutOldBars(engine, live, archiveStore)
             }
         }
         val warning = loaded.warning
@@ -1852,8 +1871,8 @@ class AutonomousController(
         val next = engine.lastBarTimeMs + live.timeframe.minutes * 60_000L
         var fresh = shown.filter { it.openTimeEpochMs >= next }
         if (fresh.isEmpty()) return null
-        val room = PaperBarStore.MAX_BARS - engine.barCount
-        val full = "The session has reached its limit of ${PaperBarStore.MAX_BARS} candles and takes no new ones. Reset it to start a new session."
+        val room = PaperBarStore.MAX_BARS + PaperBarStore.MAX_WAITING - engine.barCount
+        val full = "More than ${PaperBarStore.MAX_WAITING} candles wait for this session, and it takes no new ones. Reset it to start a new session."
         if (fresh.first().openTimeEpochMs != next) {
             fresh = when (val got = this.live.barsSince(live, next, maxOf(room, 0))) {
                 is ProviderResult.Success -> got.value
@@ -1868,6 +1887,22 @@ class AutonomousController(
             engine.paused -> null
             else -> "Processed $processed new candle(s)."
         }
+    }
+
+    /** A session that holds many bars goes on without the oldest ones. Its account and its trades stay. */
+    private fun withoutOldBars(engine: PaperTradingEngine, live: LiveSeriesId, store: PaperTradingStore): PaperTradingEngine {
+        if (engine.barCount <= PaperBarStore.MAX_BARS) return engine
+        val session = engine.snapshot()
+        val own = paperBars.bars(paperBarKey(live)).filter { it.openTimeEpochMs >= (session.firstBarTimeMs ?: 0) }
+        if (own.size != engine.barCount) return engine
+        val rolled = PaperSessionRoll.roll(session, own)
+        if (rolled.bars.size == own.size) return engine
+        val series = MarketSeries(session.symbol, live.timeframe, rolled.bars, LiveSources.identity(live.instrument).feedId, session.feedLabel, isSynthetic = false)
+        val next = newPaperEngine(series, live, store, rolled.snapshot)
+        // The session is saved first. More bars than it needs do no harm after a crash, fewer would.
+        if (next.restoreRejected || !store.save(next.snapshot())) return engine
+        paperBars.replace(paperBarKey(live), rolled.bars)
+        return next
     }
 
     /** New live candles: open forecasts get their answers, and the session on this series goes on, also one that was saved before a restart. */
@@ -1892,6 +1927,12 @@ class AutonomousController(
         val text = runCatching { feedPaper(engine, state.id, state.snapshot.candles) }
             .getOrElse { "Paper trading could not use the new candles: ${it.message ?: it.javaClass.simpleName}" }
         val processed = engine.nextBarIndex != before
+        val store = activePaperStore
+        val shorter = if (store == null) engine else runCatching { withoutOldBars(engine, state.id, store) }.getOrDefault(engine)
+        if (shorter !== engine) {
+            paperSession = shorter
+            publish { if (paperEngine === engine) paperEngine = shorter }
+        }
         if (processed) orchestrator.recordPaperSummary(engine.summary())
         val said = text == paperNote && !processed
         paperNote = text

@@ -404,6 +404,15 @@ data class PaperSessionSummary(
     val asOfMs: Long? = null,
 )
 
+/** What an account that several sessions share has lost, in percent. [drawdownPct] is counted from its highest value. */
+data class SharedPaperRisk(
+    val dailyPnlPct: Double,
+    val weeklyPnlPct: Double,
+    val drawdownPct: Double,
+    /** Why no entry is allowed at this time, whatever the numbers say. */
+    val entriesStopped: String? = null,
+)
+
 data class PaperStepResult(
     val barIndex: Int,
     val timeMs: Long,
@@ -491,6 +500,10 @@ class PaperTradingEngine(
     private val onSnapshot: ((PaperEngineSnapshot) -> Boolean)? = null,
     /** More bars will come through [append], so an order may wait for a bar that does not exist yet. */
     private val openEnded: Boolean = false,
+    /** Set when the session trades a share of an account that others use too. The loss limits then count for that account, as it was at the given time. */
+    private val sharedRisk: ((atMs: Long) -> SharedPaperRisk)? = null,
+    /** The measured spread in percent of the price for a fill in the bar that begins at the given time, or null when only the one of [costs] is known. */
+    private val spreadPctAt: ((barOpenMs: Long) -> Double?)? = null,
 ) {
     private var candles: List<Candle> = candles
 
@@ -726,6 +739,13 @@ class PaperTradingEngine(
 
     val lastBarTimeMs: Long get() = candles.last().openTimeEpochMs
 
+    /** When the next bar to process ended, or null when there is none. */
+    val nextBarCloseMs: Long? get() = candles.getOrNull(nextBarIndex)?.let { it.openTimeEpochMs + tfMs }
+
+    val equity: Double get() = account.equity
+
+    val openPosition: PaperOpenPosition? get() = position
+
     val barCount: Int get() = candles.size
 
     /**
@@ -766,12 +786,39 @@ class PaperTradingEngine(
         return processed
     }
 
+    /** What a fill in bar [index] at about [price] costs. */
+    private fun costsAt(index: Int, price: Double): ExecutionCosts =
+        spreadPctAt?.invoke(candles[index].openTimeEpochMs)?.takeIf { it.isFinite() && it >= 0.0 }?.let { costs.copy(spreadTicks = it / 100.0 * price / costs.tickSize) } ?: costs
+
+    /** Entry, stop and target of an order that is filled at the open of [bar], bar [index], or null when they do not fit. */
+    private fun bracket(order: PaperOrder, index: Int, bar: Candle): Triple<Double, Double, Double>? {
+        val entry = costsAt(index, bar.open).fillPrice(bar.open, order.direction, isEntry = true)
+        val stop = rules.stop(order.direction, entry, order.signalBarIndex) ?: return null
+        val target = rules.target(order.direction, entry, stop, order.signalBarIndex) ?: return null
+        return Triple(entry, stop, target).takeIf { rules.around(order.direction, entry, stop, target) }
+    }
+
     /**
-     * Processes one closed bar. Returns null when paused or at the end. Causal by construction:
-     * only data up to and including the processed bar is used in decisions and fills.
+     * The next bar when it touches the stop and the target of a trade, so that the bar alone does not say how the trade
+     * ends. [stepNext] can be given the shorter bars inside of it. Without them the stop counts.
      */
     @Synchronized
-    fun stepNext(): PaperStepResult? {
+    fun undecidedBar(): Candle? {
+        if (paused || nextBarIndex > lastCandleIndex) return null
+        val i = nextBarIndex
+        val bar = candles[i]
+        val order = pendingEntry
+        val both = position?.takeUnless { pendingExit?.let { i >= it.dueIndex } == true }?.let { rules.forced(it.direction, it.currentStop, it.target, bar)?.both }
+            ?: order?.takeIf { position == null && i >= it.dueBarIndex && bar.open.isFinite() && bar.open > 0.0 }?.let { o -> bracket(o, i, bar)?.let { (_, stop, target) -> rules.forced(o.direction, stop, target, bar)?.both } }
+        return bar.takeIf { both == true }
+    }
+
+    /**
+     * Processes one closed bar. Returns null when paused or at the end. Causal by construction:
+     * only data up to and including the processed bar is used in decisions and fills. [inside]: see [undecidedBar].
+     */
+    @Synchronized
+    fun stepNext(inside: List<Candle>? = null): PaperStepResult? {
         if (paused) return null
         if (nextBarIndex > lastCandleIndex) return null
         val i = nextBarIndex
@@ -838,7 +885,7 @@ class PaperTradingEngine(
         } else if (pos != null && order != null && order.state == PaperOrderState.PARTIALLY_FILLED && pos.remainingUnfilled > pos.intendedQty * 1e-9 && i >= order.dueBarIndex) {
             // Partial fill remainder: re-check total risk and exposure at the bar open using only point-in-time data.
             // Treat the existing position + add-on as one total position; do not count existing exposure twice.
-            val baseEval = RiskEngine.evaluate(baseRiskInput(pos.direction, bar.open, pos.currentStop, pos.target, requestedQuantity = pos.quantity, markPrice = bar.open, existingExposure = 0.0))
+            val baseEval = RiskEngine.evaluate(baseRiskInput(pos.direction, bar.open, pos.currentStop, pos.target, requestedQuantity = pos.quantity, markPrice = bar.open, existingExposure = 0.0, atMs = bar.openTimeEpochMs))
             if (baseEval.unknownTreatedAsPass || baseEval.state == RiskState.BLOCKED || baseEval.state == RiskState.UNKNOWN || (baseEval.state == RiskState.WARNING && !riskPolicy.allowWarningEntries)) {
                 cancelOrderInternal(order, "Partial-fill remainder cancelled at bar $i by risk state ${baseEval.state}", order.direction, order.referencePrice, order.stopLoss, order.takeProfit, order.quantity, baseEval, bar)
                 stepDecision = decisions.lastOrNull()
@@ -848,7 +895,7 @@ class PaperTradingEngine(
                 val remainingBudgetQty = (budgetQty - pos.quantity).coerceAtLeast(0.0)
                 val addQty = minOf(pos.remainingUnfilled, remainingBudgetQty, pos.remainingUnfilled * frac)
                 val eval = if (addQty > 0.0) {
-                    RiskEngine.evaluate(baseRiskInput(pos.direction, bar.open, pos.currentStop, pos.target, requestedQuantity = pos.quantity + addQty, markPrice = bar.open, existingExposure = 0.0))
+                    RiskEngine.evaluate(baseRiskInput(pos.direction, bar.open, pos.currentStop, pos.target, requestedQuantity = pos.quantity + addQty, markPrice = bar.open, existingExposure = 0.0, atMs = bar.openTimeEpochMs))
                 } else baseEval
                 if (addQty > 0.0 && !eval.unknownTreatedAsPass && eval.state != RiskState.BLOCKED && eval.state != RiskState.UNKNOWN && !(eval.state == RiskState.WARNING && !riskPolicy.allowWarningEntries)) {
                     val fill = addEntryFill(pos, i, bar.open, addQty, frac, "ENTRY_ADD_${pos.direction.name}", order)
@@ -888,14 +935,14 @@ class PaperTradingEngine(
                 swapCost = pos.swapCost + (costs.swapPerBar + BarRules.fundingInside(pos.direction, bar)) * pos.quantity,
             )
             if (updated.quantity > 0.0) {
-                val forced = rules.forced(updated.direction, updated.currentStop, updated.target, bar)
+                val forced = rules.forced(updated.direction, updated.currentStop, updated.target, bar, inside)
                 if (forced?.both == true) updated = updated.copy(ambiguousIntrabar = true)
                 position = updated
                 var closed = false
                 var pendingAfterBar: PaperPendingExit? = null
                 if (forced != null) {
                     val stopped = forced.reason == "STOP_LOSS"
-                    val detail = if (stopped) "Stop ${fmt(updated.currentStop)} hit at bar $i; OHLC bar ordering is ambiguous when stop and target are both touched." else "Target ${fmt(updated.target)} reached at bar $i."
+                    val detail = if (stopped) "Stop ${fmt(updated.currentStop)} hit at bar $i" + (if (forced.both) "; the bar touched the target as well and does not say what came first." else ".") else "Target ${fmt(updated.target)} reached at bar $i."
                     closed = closeQuantity(updated, i, forced.price, forced.reason, 1.0, limitedByVolume = costs.allowPartialFills, detail = detail)
                     stepFill = fills.lastOrNull() ?: stepFill
                     if (closed) {
@@ -1006,7 +1053,7 @@ class PaperTradingEngine(
                         )
                         stepDecision = dec
                     } else {
-                        val riskInput = baseRiskInput(dir, bar.close, stopProp, targetProp, requestedQuantity = null, markPrice = bar.close)
+                        val riskInput = baseRiskInput(dir, bar.close, stopProp, targetProp, requestedQuantity = null, markPrice = bar.close, atMs = closeTimeMs)
                         val eval = RiskEngine.evaluate(riskInput)
                         val action = when {
                             eval.state == RiskState.BLOCKED -> PaperDecisionAction.AVOID
@@ -1131,13 +1178,9 @@ class PaperTradingEngine(
         if (!rawOpen.isFinite() || rawOpen <= 0.0) {
             return cancelOrderInternal(order, "Invalid open price at fill bar $i", dir, order.referencePrice, order.stopLoss, order.takeProfit, order.quantity, null, bar)
         }
-        val fillPrice = costs.fillPrice(rawOpen, dir, isEntry = true)
-        val stop = rules.stop(dir, fillPrice, order.signalBarIndex)
-        val target = if (stop != null) rules.target(dir, fillPrice, stop, order.signalBarIndex) else null
-        if (stop == null || target == null || !rules.around(dir, fillPrice, stop, target)) {
-            return cancelOrderInternal(order, "Bracket invalid at fill bar $i open", dir, order.referencePrice, order.stopLoss, order.takeProfit, order.quantity, null, bar)
-        }
-        val eval = RiskEngine.evaluate(baseRiskInput(dir, fillPrice, stop, target, requestedQuantity = null, markPrice = rawOpen))
+        val (fillPrice, stop, target) = bracket(order, i, bar)
+            ?: return cancelOrderInternal(order, "Bracket invalid at fill bar $i open", dir, order.referencePrice, order.stopLoss, order.takeProfit, order.quantity, null, bar)
+        val eval = RiskEngine.evaluate(baseRiskInput(dir, fillPrice, stop, target, requestedQuantity = null, markPrice = rawOpen, atMs = bar.openTimeEpochMs))
         if (eval.unknownTreatedAsPass || eval.state == RiskState.BLOCKED || eval.state == RiskState.UNKNOWN || (eval.state == RiskState.WARNING && !riskPolicy.allowWarningEntries) || eval.recommendedQuantity == null || eval.recommendedQuantity <= 0.0) {
             return cancelOrderInternal(order, "Risk re-check at fill bar $i returned ${eval.state.name}; order cancelled", dir, fillPrice, stop, target, order.quantity, eval, bar)
         }
@@ -1248,7 +1291,7 @@ class PaperTradingEngine(
     private fun addEntryFill(pos: PaperOpenPosition, index: Int, rawPrice: Double, requestedQty: Double, fraction: Double, reason: String, order: PaperOrder): PaperFill? {
         val qty = requestedQty.coerceAtMost(pos.remainingUnfilled.coerceAtLeast(0.0)).coerceAtLeast(0.0)
         if (qty <= 0.0) return null
-        val bd = costs.priceBreakdown(rawPrice, pos.direction, isEntry = true, quantity = qty)
+        val bd = costsAt(index, rawPrice).priceBreakdown(rawPrice, pos.direction, isEntry = true, quantity = qty)
         val commission = costs.commission(qty, bd.price)
         val newQty = pos.quantity + qty
         val avg = if (newQty > 0.0) (pos.entryPrice * pos.quantity + bd.price * qty) / newQty else bd.price
@@ -1291,7 +1334,7 @@ class PaperTradingEngine(
         val fraction = if (limitedByVolume) minOf(requestedFraction, rules.share(candles[index])) else requestedFraction
         val qtyToClose = (live.quantity * fraction.coerceIn(1e-9, 1.0)).coerceAtMost(live.quantity)
         if (qtyToClose <= 0.0) return false
-        val bd = costs.priceBreakdown(rawPrice, live.direction, isEntry = false, quantity = qtyToClose)
+        val bd = costsAt(index, rawPrice).priceBreakdown(rawPrice, live.direction, isEntry = false, quantity = qtyToClose)
         val commission = costs.commission(qtyToClose, bd.price)
         val fill = PaperFill(
             id = nextFillId(),
@@ -1565,8 +1608,11 @@ class PaperTradingEngine(
         requestedQuantity: Double?,
         markPrice: Double,
         existingExposure: Double = 0.0,
+        /** When the order would be made. What the shared account lost later must not decide it. */
+        atMs: Long,
     ): RiskInput {
         val equityNow = markEquity(markPrice)
+        val shared = sharedRisk?.invoke(atMs)
         val dailyPctNow = if (account.dailyStartEquity > 0.0) (equityNow - account.dailyStartEquity) / account.dailyStartEquity * 100.0 else 0.0
         val drawdownNow = if (account.highWaterMark > 0.0) ((account.highWaterMark - equityNow) / account.highWaterMark * 100.0).coerceAtLeast(0.0) else 0.0
         val riskPerUnitNow = abs(entry - stop)
@@ -1598,9 +1644,10 @@ class PaperTradingEngine(
             accountEquity = equityNow,
             requestedQuantity = requestedQuantity,
             openExposure = existingExposure,
-            dailyPnlPct = dailyPctNow,
-            weeklyPnlPct = account.weeklyPnlPct(equityNow),
-            currentDrawdownPct = drawdownNow,
+            dailyPnlPct = shared?.dailyPnlPct ?: dailyPctNow,
+            weeklyPnlPct = shared?.weeklyPnlPct ?: account.weeklyPnlPct(equityNow),
+            currentDrawdownPct = shared?.drawdownPct ?: drawdownNow,
+            entriesStopped = shared?.entriesStopped,
             maxRiskPerTradePct = riskPct,
             maxDailyLossPct = riskPolicy.maxDailyLossPct,
             maxWeeklyLossPct = riskPolicy.maxWeeklyLossPct,
@@ -1767,6 +1814,12 @@ class PaperTradingEngine(
 
     companion object {
         const val LOCAL_ACCOUNT_ID = "local-paper"
+        /**
+         * Raise it when the same bars would give other trades than before. Results of two versions are never added
+         * together, and `PaperSessionRollTest` fails when the trades change without it. Version 2 asks the candles of one
+         * minute what came first and uses the measured spread.
+         */
+        const val ENGINE_VERSION = 2
         /** The reason of an exit that the owner asked for. Such a trade says nothing about the rule. */
         const val OWNER_EXIT = "OWNER_EXIT"
         const val PERSIST_WARNING = "Paper session snapshot could not be saved; in-memory changes may not survive restart."

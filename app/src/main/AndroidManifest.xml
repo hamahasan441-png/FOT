@@ -2,8 +2,14 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- Only permission required by the Phase 2 foundation. No location, SMS, contacts or notifications. -->
+    <!-- No location, SMS, contacts, files, camera or microphone. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- The paper desk in the background (V5-DEC-18): only after the owner switched it on, always with a notification. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
 
     <!-- Android 11 hides the speech service of the phone unless the app names it. Reading aloud needs no permission. -->
     <queries>
@@ -36,6 +42,25 @@
                 android:value="androidx.startup"
                 tools:node="remove" />
         </provider>
+
+        <service
+            android:name=".DeskService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Follows finished market candles for simulated paper trades that the user switched on. No real order is sent." />
+        </service>
+
+        <!-- Only Android itself sends these two. -->
+        <receiver
+            android:name=".DeskStart"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
 
         <activity
             android:name=".MainActivity"

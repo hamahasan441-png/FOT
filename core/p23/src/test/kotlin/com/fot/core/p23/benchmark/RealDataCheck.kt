@@ -24,6 +24,14 @@ import com.fot.core.marketdata.HistoryRequest
 import com.fot.core.marketdata.ProviderResult
 import com.fot.core.model.Candle
 import com.fot.core.model.Timeframe
+import com.fot.core.p23.desk.DeskObservers
+import com.fot.core.p23.desk.DeskSeries
+import com.fot.core.p23.desk.DeskSpreads
+import com.fot.core.p23.desk.DeskTrade
+import com.fot.core.p23.desk.InsideBar
+import com.fot.core.p23.desk.PaperDesk
+import com.fot.core.p23.desk.SlotKind
+import com.fot.core.p23.desk.SlotPlan
 import com.fot.core.p23.marketdata.catalog.ChartDatasets
 import com.fot.core.p23.marketdata.catalog.ImportResult
 import com.fot.core.p23.marketdata.fetch.BinanceArchive
@@ -37,6 +45,7 @@ import com.fot.core.p23.marketdata.live.BinanceSpotProvider
 import com.fot.core.p23.marketdata.live.LiveFeedRunner
 import com.fot.core.p23.marketdata.live.LiveMarketFeed
 import com.fot.core.p23.marketdata.live.LiveSeriesId
+import com.fot.core.p23.marketdata.live.LiveSources
 import com.fot.core.p23.marketdata.live.TradeTape
 import com.fot.core.p23.marketdata.positions.CftcPositions
 import com.fot.core.p23.marketdata.positions.PositionAnswer
@@ -93,6 +102,7 @@ fun main(args: Array<String>) {
     if ("states" in steps) return states(value("symbols", "BTCUSDT,ETHUSDT,XRPUSDT,SOLUSDT,PAXGUSDT").split(','), listOf(Timeframe.H1, Timeframe.H4))
     if ("evolve" in steps) return evolve(value("symbols", "BTCUSDT,ETHUSDT,XRPUSDT,SOLUSDT,PAXGUSDT").split(','), listOf(Timeframe.H1, Timeframe.H4))
     if ("futures" in steps) return futures(phone, dir, transport, value("symbols", "BTCUSDT").split(','), value("from", "2024-12"), value("to", "2026-11"))
+    if ("desk" in steps) return desk(dir, value("days", "60").toInt())
     if ("live" in steps) return live(value("symbols", "BTCUSDT").split(','), value("seconds", "150").toLong())
 
     val pooled = LinkedHashMap<String, ArrayList<LevelModelFamilies.Scores>>()
@@ -375,6 +385,54 @@ private fun live(symbols: List<String>, seconds: Long) {
     println("${requests - before} requests for the feed, $requests in all")
 }
 
+/** The ten observers of the paper desk on the candles of the last [days] days: looked at every four hours and opened again on the way, and in one go after a pause. */
+private fun desk(dir: File, days: Int) {
+    val provider = BinanceSpotProvider(OkHttpDownloadTransport())
+    provider.syncClock()
+    val now = provider.exchangeNowMs()
+    val start = now - days * 86_400_000L
+    val instruments = DeskObservers.MARKETS.associateWith { (provider.lookup(it) as ProviderResult.Success).value }
+    val plans = DeskObservers.ALL.map { o -> SlotPlan(SlotKind.OBSERVER, o.rule.name, o.rule, DeskSeries(instruments.getValue(o.symbol), o.timeframe), LiveSources.assumedCosts(instruments.getValue(o.symbol))) }
+    val all = plans.map { it.series }.distinct().associateWith { s ->
+        (provider.barsSince(s.instrument, s.timeframe, start - PaperDesk.WARM_UP * s.stepMs, 100_000) as ProviderResult.Success).value.filter { it.openTimeEpochMs + s.stepMs <= now }
+    }
+    val minutes = HashMap<Pair<String, Long>, List<Candle>>()
+    fun run(name: String, everyMs: Long, withMinutes: Boolean = true): PaperDesk {
+        val folder = File(dir, "desk-$name").apply { deleteRecursively() }
+        var desk = PaperDesk(folder)
+        for (p in plans) check(desk.add(p, all.getValue(p.series).filter { it.openTimeEpochMs + p.series.stepMs <= start }, start) == null)
+        val t = System.nanoTime()
+        var at = start
+        var rounds = 0
+        while (at < now) {
+            at = minOf(at + everyMs, now)
+            desk.round(at, { s, since -> ProviderResult.Success(all.getValue(s).filter { it.openTimeEpochMs >= since && it.openTimeEpochMs + s.stepMs <= at }) },
+                { s, bar -> if (withMinutes) minutes.getOrPut(s.label to bar.openTimeEpochMs) { (provider.inside(s.instrument, s.timeframe, bar) as ProviderResult.Success).value } else null })
+            check(desk.problems.isEmpty() && desk.broken.isEmpty()) { "${desk.problems} ${desk.broken}" }
+            if (++rounds % 200 == 0) desk = PaperDesk(folder)
+        }
+        println("\n## $name: $rounds rounds in ${seconds(t)}, ${folder.walk().filter { it.isFile }.sumOf { it.length() } / 1024} kB, warning ${desk.warning}")
+        return desk
+    }
+    val often = run("each four hours", 4 * 3_600_000L)
+    val once = run("after a pause", now - start)
+    println("  ${often.board().summary}")
+    for (score in often.board().scores) {
+        val slot = score.slot
+        val e = score.evidence
+        println("  ${slot.number}. ${slot.name}, ${slot.series.label}: ${e.trades.size} trades, mean ${e.meanR?.let { f(it) }} R, costs ${f(e.trades.sumOf { it.costs })}, net ${f(e.trades.sumOf { it.netPnl })}. ${score.text}")
+    }
+    val last = often.state.account.last()
+    println("  account ${f(last.equity)}, largest loss from the highest value ${f(last.drawdownPct)} %")
+    fun DeskTrade.timeless() = copy(entryDelayMs = 0)
+    val known = often.trades().filter { it.insideBar == InsideBar.MINUTES }
+    println("  ${known.size + often.trades().count { it.insideBar == InsideBar.WORST_CASE }} of ${often.trades().size} trades ended in a bar that touched the stop and the target. The minutes said target in ${known.count { it.exitReason == "TAKE_PROFIT" }} and stop in ${known.count { it.exitReason == "STOP_LOSS" }}.")
+    val blind = run("without minutes", now - start, withMinutes = false)
+    println("  mean of a trade with the minutes ${f(often.trades().map { it.rMultiple }.average())} R, when the stop always counts ${f(blind.trades().map { it.rMultiple }.average())} R")
+    for (m in instruments.values) println("  ${m.symbol}: buying and selling for ${PaperDesk.SHARE.toInt()} costs ${f((provider.book(m) as ProviderResult.Success).value.let { DeskSpreads.measure(it, PaperDesk.SHARE) } ?: Double.NaN)} %, one price step is ${f(m.tickSize / all.entries.first { it.key.instrument.symbol == m.symbol }.value.last().close * 100)} %")
+    println("  the same trades both ways: ${often.trades().map { it.timeless() } == once.trades().map { it.timeless() }}, the same account: ${often.equity() == once.equity()}")
+}
+
 /** Whether shapes without a name, or times that look alike, told the next move of real prices. */
 private fun patterns(symbols: List<String>, timeframes: List<Timeframe>) {
     val provider = BinanceSpotProvider(OkHttpDownloadTransport())
@@ -482,7 +540,7 @@ private fun scenarios(symbols: List<String>, timeframes: List<Timeframe>) {
             val clock = System.nanoTime()
             val all = markets.mapNotNull { (symbol, bars) -> ScenarioModel.read(bars, ahead, step)?.let { symbol to it } }
             val c = all.map { it.second.check }
-            println("  $ahead bars ahead (${seconds(clock)}): cases ${c.sumOf { it.cases }}, unclear ${c.sumOf { it.unclear }}, misfit ${c.map { f(it.misfit) }}")
+            println("  $ahead bars ahead (${seconds(clock)}): cases ${c.sumOf { it.cases }}, unclear ${c.sumOf { it.unclear }}, misfit ${c.map { f(it.misfit) }}, better than usual ${c.count { it.helps }}, means what it says ${c.map { it.kept }}, knows ${c.count { it.knows }} of ${c.size}")
             all.forEach { (symbol, r) ->
                 println("    ${symbol.padEnd(9)} gain ${f(r.check.gain)} t ${f(r.check.t)}, side ${f(r.check.sideGain)} t ${f(r.check.sideT)}; now up ${f(r.chances.up)} down ${f(r.chances.down)} usual ${f(r.usual.up)} ${f(r.usual.down)}; trust ${r.trust.entries.joinToString(" ") { "${it.key} ${f(it.value)}" }}")
             }

@@ -1,11 +1,15 @@
 package com.fot.app
 
 import android.content.Context
+import android.content.Intent
 import com.fot.core.fixtures.SyntheticFixtures
 import com.fot.core.model.Instrument
 import com.fot.core.model.Timeframe
 import com.fot.core.model.layout.LayoutStore
+import com.fot.core.p23.backup.AppBackup
+import com.fot.core.p23.backup.RestoreOutcome
 import com.fot.feature.autonomous.AutonomousController
+import com.fot.feature.autonomous.BackupController
 import com.fot.feature.autonomous.InstitutionalTerminalController
 import com.fot.feature.autonomous.readPhone
 import com.fot.feature.workspace.terminal.TerminalController
@@ -25,10 +29,19 @@ class FotControllers private constructor(context: Context, val layoutStore: Layo
     val autonomous = AutonomousController(filesDir = dir, terminal = terminal).also {
         it.power.phone = { readPhone(context) }
         it.power.finishLater = { needsNetwork -> MissionWork.schedule(context, needsNetwork) }
+        it.desk.keepRunning = { on ->
+            DeskWork.schedule(context, on)
+            DeskService.run(context, on)
+        }
     }
 
     /** Preferences of the institutional terminal persist in their own p2_3_1 file. */
     val institutional = InstitutionalTerminalController(filesDir = dir, terminal = terminal, layoutStore = layoutStore).also { autonomous.institutional = it }
+
+    init {
+        val outcome = (context.applicationContext as? FotApplication)?.restoreOutcome ?: RestoreOutcome.NONE
+        autonomous.backups = BackupController(appBackup(context), BuildConfig.VERSION_CODE, autonomous, outcome) { restartApp(context) }
+    }
 
     companion object {
         private var held: FotControllers? = null
@@ -41,4 +54,13 @@ class FotControllers private constructor(context: Context, val layoutStore: Layo
             return held?.takeIf { it.layoutStore === store } ?: FotControllers(app, store, instrument, timeframe).also { held = it }
         }
     }
+}
+
+internal fun appBackup(context: Context) = AppBackup(context.filesDir, BuildConfig.VERSION_CODE, BuildConfig.VERSION_NAME)
+
+/** Ends the process and opens the app again. A restore needs it, because stored files are exchanged only at the start. */
+private fun restartApp(context: Context) {
+    val main = context.packageManager.getLaunchIntentForPackage(context.packageName)?.component
+    if (main != null) context.startActivity(Intent.makeRestartActivityTask(main))
+    Runtime.getRuntime().exit(0)
 }

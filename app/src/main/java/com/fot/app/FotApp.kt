@@ -164,6 +164,7 @@ fun FotApp(
         val commandCenter = remember { CommandCenter(File(appContext.filesDir, "fot/command_recents.txt")) }
         val toasts = remember { FotToastQueue() }
         LiveFeedEffect(autonomousController.live, terminalController)
+        DeskEffect(autonomousController.desk)
         val symbols = terminalController.instruments.map { it.symbol }
         val commands = remember(symbols) {
             FotCommandCatalog.build(
@@ -488,6 +489,9 @@ fun FotApp(
                         toasts.show(notice, FotTone.WARNING)
                         layoutStore.dismissNotice()
                     }
+                }
+                autonomousController.backups?.let { backups ->
+                    backups.notice?.let { notice -> LaunchedEffect(notice) { toasts.show(notice, FotTone.INFO); backups.noticeShown() } }
                 }
                 if (!fullChart) ShellStatusBar(source = shellStatus, compact = !showRail, onRisk = { openRoute("risk") })
                 if (!showRail && !fullChart) {

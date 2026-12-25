@@ -85,13 +85,19 @@ data class LevelModelTest(
     val gain: Double,
     val low: Double,
     val high: Double,
-    val outcome: ForwardOutcome,
+    override val outcome: ForwardOutcome,
     val market: List<MarketChange> = emptyList(),
     override val atMs: Long,
-) : Sealed<LevelModelTest> {
+    override val level: Double? = null,
+    /** How likely chance alone gives such an improvement over the strongest baseline. */
+    val chance: Double? = null,
+) : Sealed<LevelModelTest>, NewBarsTest {
+    override val subject: String get() = "level-model:$modelId"
     override val order: Long get() = toMs
     override fun withId(id: String) = copy(id = id)
 }
+
+fun levelModelTests(directory: File) = SealedRecords(File(directory, "tests"), LevelModelTest.serializer())
 
 /** The owner chose a model for a market, or none with an empty [modelId]. The last choice counts. */
 @Serializable
@@ -112,9 +118,9 @@ sealed interface LevelAnswer {
  * use, and lets the owner choose or go back. A model only informs. It opens no trade and changes no rule.
  */
 class LevelModels(directory: File, private val catalog: DatasetCatalog, private val developmentLimit: (String) -> Long?, private val seenUntil: (symbol: String, datasetId: String) -> Long?,
-    private val memory: ResearchMemoryStore, private val nowMs: () -> Long = System::currentTimeMillis) {
+    private val memory: ResearchMemoryStore, private val tests: SealedRecords<LevelModelTest> = levelModelTests(directory), private val budget: ErrorLedger = ErrorLedger(tests::all),
+    private val nowMs: () -> Long = System::currentTimeMillis) {
     private val versions = SealedRecords(File(directory, "versions"), LevelModelVersion.serializer())
-    private val tests = SealedRecords(File(directory, "tests"), LevelModelTest.serializer())
     private val choices = SealedRecords(File(directory, "choices"), LevelModelChoice.serializer())
 
     /** Everything that is stored. */
@@ -179,14 +185,16 @@ class LevelModels(directory: File, private val catalog: DatasetCatalog, private 
         val model = losses { own.probability(it) }
         val baselines = listOfNotNull(losses { it.chance }, losses { average.probability(it) }, other?.let { o -> losses { o.probability(it) } })
         val look = mine.size + 1
+        val level = budget.level("level-model:$modelId") ?: return no("An earlier test cannot be read, so it is not known how much luck this one may have.")
         val ranges = baselines.map { base ->
-            BlockBootstrap.meanRange(DoubleArray(visits.size) { base[it] - model[it] }, ForwardVerdict.tail(look), RUNS, SEED, StatPolicy.DEFAULT) ?: return no("There are too few visits.")
+            BlockBootstrap.meanTest(DoubleArray(visits.size) { base[it] - model[it] }, ForwardVerdict.tail(look), RUNS, SEED, StatPolicy.DEFAULT) ?: return no("There are too few visits.")
         }
         // The strongest baseline is the one it improves on least.
-        val hardest = ranges.indices.minBy { ranges[it].first }
+        val hardest = ranges.indices.minBy { ranges[it].low }
+        val chance = ranges.maxOf { it.chance }
         val outcome = when {
-            ranges.all { it.first > 0 } -> ForwardOutcome.BETTER
-            ranges.any { it.second < 0 } -> ForwardOutcome.WORSE
+            chance <= ForwardVerdict.tail(look, level) -> ForwardOutcome.BETTER
+            ranges.any { it.high < 0 } -> ForwardOutcome.WORSE
             else -> ForwardOutcome.UNDECIDED
         }
         val candles = data.series.candles
@@ -194,8 +202,8 @@ class LevelModels(directory: File, private val catalog: DatasetCatalog, private 
         val history = (CatalogSeriesProvider(catalog).loadRange(v.datasetId, v.trainedFromMs, v.trainedToMs) as? CatalogLoad.Found)?.series?.candles.orEmpty()
         val t = tests.add(LevelModelTest(modelId = modelId, opponentId = rival?.id.orEmpty(), look = look, datasetId = data.datasetId, fingerprint = data.fingerprint, fromMs = recent.first().openTimeEpochMs,
             toMs = recent.last().openTimeEpochMs, visits = visits.size, lossModel = model.average(), lossChance = baselines[0].average(), lossAverage = baselines[1].average(),
-            lossOpponent = if (other != null) baselines[2].average() else null, gain = baselines[hardest].average() - model.average(), low = ranges[hardest].first, high = ranges[hardest].second, outcome = outcome,
-            market = MarketChanges.compare(history, recent), atMs = nowMs())) ?: return no("The test could not be saved, so its result does not count.")
+            lossOpponent = if (other != null) baselines[2].average() else null, gain = baselines[hardest].average() - model.average(), low = ranges[hardest].low, high = ranges[hardest].high, outcome = outcome,
+            market = MarketChanges.compare(history, recent), atMs = nowMs(), level = level, chance = chance)) ?: return no("The test could not be saved, so its result does not count.")
         val text = describe(t, rival)
         StudyClaims(KnowledgeLedger(memory, nowMs), "level-model:${t.id}", "level-models", listOf(t.datasetId), v.symbol,
             ClaimEvidenceContext(v.symbol, v.assetClass, v.timeframe.label, sampleUnit = "level visits", dataToMs = t.toMs + v.timeframe.minutes * 60_000L), look, listOf("No costs are deducted."))
@@ -262,7 +270,8 @@ class LevelModels(directory: File, private val catalog: DatasetCatalog, private 
                 ForwardOutcome.UNDECIDED -> "The new bars do not show whether it predicts better."
             }
             return word + String.format(Locale.ROOT, " Log loss on %d visits: model %.4f, chance %.4f, average %.4f", t.visits, t.lossModel, t.lossChance, t.lossAverage) +
-                (if (rival != null) String.format(Locale.ROOT, ", model %d in use %.4f", rival.number, t.lossOpponent) else "") + "."
+                (if (rival != null) String.format(Locale.ROOT, ", model %d in use %.4f", rival.number, t.lossOpponent) else "") + "." +
+                if (t.chance != null && t.level != null) " " + ForwardVerdict.luck(t.chance, ForwardVerdict.tail(t.look, t.level)) else ""
         }
     }
 }

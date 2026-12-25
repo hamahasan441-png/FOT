@@ -50,6 +50,34 @@ class BarRulesTest {
         assertTrue("$both bars touched both prices and $gaps opened beyond one", both > 500 && gaps > 500)
     }
 
+    /** With the shorter bars inside of it a bar says what really happened, except when a shorter one touched both prices too. */
+    @Test fun shorterBarsSayWhatCameFirst() {
+        val r = Random(8)
+        var target = 0
+        var stop = 0
+        var unknown = 0
+        repeat(20_000) { case ->
+            val long = r.nextBoolean()
+            val direction = if (long) Direction.LONG else Direction.SHORT
+            val low = 1_000 - 1 - r.nextInt(6)
+            val high = 1_000 + 1 + r.nextInt(6)
+            val (bar, steps) = path(r, 1_000)
+            val inside = steps.windowed(7, 6).mapIndexed { i, part -> Candle(i * 60_000L, part.first().toDouble(), part.max().toDouble(), part.min().toDouble(), part.last().toDouble(), 1.0) }
+            val (s, t) = (if (long) low to high else high to low).let { it.first.toDouble() to it.second.toDouble() }
+            val alone = rules().forced(direction, s, t, bar)
+            val said = rules().forced(direction, s, t, bar, inside)
+            if (alone?.both != true) { assertEquals("case $case", alone?.price, said?.price); return@repeat }
+            val first = steps.first { it <= low || it >= high }.toDouble()
+            when {
+                said!!.both -> { unknown++; assertEquals("STOP_LOSS", said.reason) }
+                else -> { assertEquals("case $case", first, said.price, 0.0); if (said.reason == "TAKE_PROFIT") target++ else stop++ }
+            }
+            assertTrue("bars that do not reach the high or the low say nothing", rules().forced(direction, s, t, bar, inside.drop(1))!!.both || inside.drop(1).isEmpty())
+            assertTrue(rules().forced(direction, s, t, bar, emptyList())!!.both && rules().forced(direction, s, t, bar, null)!!.both)
+        }
+        assertTrue("target $target, stop $stop, unknown $unknown", target > 500 && stop > 500 && unknown in 1 until target)
+    }
+
     /** Long and short are one rule: a market that is turned around gives the same answers. */
     @Test fun aMarketTurnedAroundGivesTheSameAnswers() {
         val r = Random(5)

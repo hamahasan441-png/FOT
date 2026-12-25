@@ -6,6 +6,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.lifecycle.compose.LifecycleStartEffect
+import com.fot.feature.autonomous.DeskController
 import com.fot.feature.autonomous.LiveFeedController
 import com.fot.feature.workspace.terminal.TerminalController
 
@@ -17,5 +18,14 @@ internal fun LiveFeedEffect(live: LiveFeedController, terminal: TerminalControll
     LifecycleStartEffect(live) {
         live.appVisible(true)
         onStopOrDispose { live.appVisible(false) }
+    }
+}
+
+/** Tells the paper desk that the app is open. Then it looks for new candles without a notification. */
+@Composable
+internal fun DeskEffect(desk: DeskController) {
+    LifecycleStartEffect(desk) {
+        desk.appVisible(true)
+        onStopOrDispose { desk.appVisible(false) }
     }
 }

@@ -10,6 +10,7 @@ import com.fot.core.charts.activity.ActivityStep
 import com.fot.core.charts.activity.ChartActivity
 import com.fot.core.charts.activity.StepState
 import com.fot.core.marketdata.MarketDataService
+import com.fot.core.p23.agent.exam.ExamStore
 import com.fot.core.p23.agent.knowledge.KnowledgeQuery
 import com.fot.core.p23.agent.loop.AgentTask
 import com.fot.core.p23.agent.loop.AgentTaskStore
@@ -92,7 +93,7 @@ fun directConnection(context: Context): AiConnection {
  * state of the research. The AI model of the owner can explain the same evidence; it gets nothing else.
  * Calls come from the main thread; the work runs on one background thread.
  */
-class MasterAiChat internal constructor(private val controller: AutonomousController, private val store: ConversationStore, taskStore: AgentTaskStore, private val nowMs: () -> Long) {
+class MasterAiChat internal constructor(private val controller: AutonomousController, private val store: ConversationStore, taskStore: AgentTaskStore, private val nowMs: () -> Long, examStore: () -> ExamStore = { ExamStore(null) }) {
     /** An AI answer that waits for the consent of the owner. */
     class Offer(val questionId: Long, val evidenceLines: Int, val price: AiPrice.Offer)
 
@@ -124,6 +125,8 @@ class MasterAiChat internal constructor(private val controller: AutonomousContro
 
     /** Work of the model with the tools of FOT. */
     val tasks: MasterAiTasks = MasterAiTasks(controller, this, taskStore, nowMs)
+    /** Shows whether the model measures and admits what it does not know. */
+    val exam: MasterAiExam = MasterAiExam(controller, this, examStore, nowMs)
 
     private val worker by lazy { Executors.newSingleThreadExecutor { task -> Thread(task, "fot-chat").apply { isDaemon = true } } }
 

@@ -41,7 +41,7 @@ enum class SettingsCategory(val label: String, val tag: String, val about: Strin
     AI_VISUAL("AI visual intelligence", "ai_visual", "What the chart shows while research runs"),
     RESEARCH("Research and power", "research", "When long research waits, storage for data"),
     PAPER("Paper trading and risk", "paper", "Permission, pause and stop of simulated trading"),
-    STORAGE("Storage and integrity", "storage", "What is stored on this phone and whether it is intact"),
+    STORAGE("Storage and integrity", "storage", "Backup, what is stored on this phone and whether it is intact"),
     ABOUT("System status", "about", "What works, what does not and why"),
 }
 
@@ -68,7 +68,7 @@ fun QuantSettingsSections(
                 SettingsCategory.AI_VISUAL -> AiVisualSection(controller.research, reduceMotion, onReduceMotionChange)
                 SettingsCategory.RESEARCH -> PowerSection(controller)
                 SettingsCategory.PAPER -> { PaperEnablementSection(controller, run); PaperSafetySection(controller, run) }
-                SettingsCategory.STORAGE -> { StoresSection(controller); IntegritySection(controller) }
+                SettingsCategory.STORAGE -> { controller.backups?.let { BackupSection(it) }; StoresSection(controller); IntegritySection(controller) }
                 SettingsCategory.ABOUT -> StatusSection(controller)
             }
         }

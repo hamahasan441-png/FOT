@@ -406,13 +406,25 @@ internal fun binanceAnswers(clock: () -> Long) = DownloadTransport { r ->
     val body = when (r.url.substringBefore('?').substringAfterLast('/')) {
         "time" -> """{"serverTime":${clock()}}"""
         "exchangeInfo" -> """{"symbols":[{"symbol":"${query["symbol"]}","status":"TRADING","baseAsset":"BTC","quoteAsset":"USDT","filters":[{"filterType":"PRICE_FILTER","tickSize":"0.01000000"},{"filterType":"LOT_SIZE","minQty":"0.00001000","maxQty":"9000.00000000","stepSize":"0.00001000"}]}]}"""
+        // Wider than one price step, so that nobody mistakes the measured spread for the assumed one.
+        "depth" -> """{"lastUpdateId":7,"bids":[["49995.00","5.0"]],"asks":[["50005.00","5.0"]]}"""
         else -> {
-            val bar = if (query["interval"] == "1h") hour else 4 * hour
+            fun price(h: Long) = 50_000 + 900 * sin(h / 9.0) + 400 * sin(h / 31.0)
+            // The minutes of an hour: it reaches its high in minute 10 and its low in minute 40.
+            if (query["interval"] == "1m") return@DownloadTransport FetchResponse(200, null, null, null, generateSequence(query.getValue("startTime").toLong()) { it + hour / 60 }
+                .takeWhile { it <= minOf(clock(), query.getValue("endTime").toLong()) }.take(query.getValue("limit").toInt()).joinToString(",", "[", "]") { t ->
+                    val (p, q) = price(t / hour) to price(t / hour + 1)
+                    val m = t % hour / (hour / 60)
+                    fun at(k: Long) = p + (q - p) * k / 60
+                    val (a, b) = at(m) to if (m == 59L) q else at(m + 1)
+                    """[$t,"$a","${if (m == 10L) maxOf(p, q) + 60 else maxOf(a, b)}","${if (m == 40L) minOf(p, q) - 60 else minOf(a, b)}","$b","1",${t + hour / 60 - 1},"1",10,"1","1","0"]"""
+                }.byteInputStream())
+            val bar = when (query["interval"]) { "15m" -> hour / 4; "1h" -> hour; else -> 4 * hour }
             val running = minOf(clock(), query["endTime"]?.toLong() ?: Long.MAX_VALUE) / bar * bar
             val first = query["startTime"]?.toLong() ?: (running - (query.getValue("limit").toInt() - 1) * bar)
             generateSequence(first) { it + bar }.takeWhile { it <= running }.joinToString(",", "[", "]") { t ->
-                val p = 50_000 + 900 * sin(t / hour / 9.0) + 400 * sin(t / hour / 31.0)
-                val q = 50_000 + 900 * sin((t / hour + 1) / 9.0) + 400 * sin((t / hour + 1) / 31.0)
+                val p = price(t / hour)
+                val q = price(t / hour + 1)
                 """[$t,"$p","${maxOf(p, q) + 60}","${minOf(p, q) - 60}","$q","${20 + t / hour % 7}",${t + bar - 1},"1",10,"1","1","0"]"""
             }
         }

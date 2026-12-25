@@ -77,6 +77,9 @@ class ScenarioUiTest {
         assertTrue(r.answer.notFiled, r.answer.filed)
         assertTrue(shown("Written into the record."))
         assertTrue(shown("close to a coin toss"))
+        // Made prices repeat themselves, so the check decides here whether anything is claimed.
+        assertTrue(shown(com.fot.core.p23.quant.scenario.ScenarioWords.answer(r.answer)))
+        assertEquals("without evidence there is no signal", !r.answer.knows, shown("I don't know."))
         assertNull(c.p23Facade.scenarios.ledger.problem)
 
         click("scenario_show")

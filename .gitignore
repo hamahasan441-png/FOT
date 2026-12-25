@@ -23,6 +23,8 @@ captures/
 *.class
 *.jks
 *.keystore
+*.p12
+fot-release.base64.txt
 keystore.properties
 google-services.json
 

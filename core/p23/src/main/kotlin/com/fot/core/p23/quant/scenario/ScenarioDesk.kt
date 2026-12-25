@@ -14,7 +14,12 @@ class ScenarioAnswer(
     val notFiled: String,
     /** What became of the own estimate of the caller, or null when there was none. */
     val estimate: String?,
-)
+    /** The chances are worth more than the usual ones: they were on earlier bars here, and the record of FOT does not speak against it. */
+    val knows: Boolean,
+) {
+    /** What may be shown: the usual chances when nobody knows more. */
+    val chances: ScenarioChances get() = if (knows) reading.chances else reading.usual
+}
 
 /** The estimate of somebody other than the model, in chances from 0 to 1. */
 class ScenarioEstimate(val author: String, val up: Double, val down: Double, val reason: String)
@@ -52,7 +57,8 @@ class ScenarioDesk(val ledger: ForecastLedger, private val nowMs: () -> Long) {
             if (estimate != null) said = lateBy(now - end, step, ahead)?.let { "NOT_RECORDED: $it" }
                 ?: chances(estimate).let { if (file(estimate.author, it, estimate.reason) != null) "RECORDED" else if (known(estimate.author)) "NOT_RECORDED: there is one for this bar already. The first one counts." else "NOT_RECORDED: ${ledger.problem}" }
         }
-        return ScenarioAnswer(reading, bars.size, filed, if (filed) "" else problem, said ?: estimate?.let { "NOT_RECORDED: $notNow" })
+        return ScenarioAnswer(reading, bars.size, filed, if (filed) "" else problem, said ?: estimate?.let { "NOT_RECORDED: $notNow" },
+            reading.check.knows && ledger.tracks().none { it.author == ForecastLedger.FOT && it.refuted })
     }
 
     /** Somebody who sees the running bar knows a part of the answer. The model of FOT reads closed bars only and has no such limit. */

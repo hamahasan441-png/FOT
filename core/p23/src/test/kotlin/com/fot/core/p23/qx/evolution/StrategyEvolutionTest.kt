@@ -7,6 +7,7 @@ import com.fot.core.autonomous.evolution.HumanConfirmation
 import com.fot.core.autonomous.evolution.PromotionState
 import com.fot.core.autonomous.evolution.StrategyVersionStore
 import com.fot.core.autonomous.evolution.VersionStoreResult
+import com.fot.core.autonomous.stats.ErrorBudget
 import com.fot.core.p23.agent.ResearchMemoryCategory
 import com.fot.core.p23.qx.mission.HoldoutOutcome
 import com.fot.core.p23.qx.mission.MissionBudget
@@ -127,17 +128,42 @@ class StrategyEvolutionTest {
     }
 
     @Test fun repeatedLooksAtNoiseRarelyFindAnything() {
-        assertTrue((1..1_000).sumOf(ForwardVerdict::tail) < ForwardVerdict.ERROR)
+        assertTrue((1..1_000).sumOf { ForwardVerdict.tail(it) } < ForwardVerdict.ERROR)
         val random = Random(7)
         val none = DoubleArray(ForwardVerdict.WINDOWS)
-        val wrong = (1..150).count { run ->
-            (1..4).any { look -> ForwardVerdict.judge(DoubleArray(ForwardVerdict.WINDOWS) { random.nextGaussian() }, none, look, run.toLong(), "nothing", runs = 1_000)!!.outcome == ForwardOutcome.BETTER }
-        }
+        fun judge(x: DoubleArray, look: Int, seed: Long, level: Double) = ForwardVerdict.judge(x, none, look, seed, "nothing", level, runs = 1_000)!!
+        val wrong = (1..150).count { run -> (1..4).any { look -> judge(DoubleArray(ForwardVerdict.WINDOWS) { random.nextGaussian() }, look, run.toLong(), 0.05).outcome == ForwardOutcome.BETTER } }
         // 5 % of 150 are 7.5, with some room for a small sample.
         assertTrue("$wrong of 150", wrong <= 16)
-        val strong = ForwardVerdict.judge(DoubleArray(ForwardVerdict.WINDOWS) { 1 + random.nextGaussian() }, none, 1, 1, "nothing", runs = 1_000)!!
-        assertEquals(ForwardOutcome.BETTER, strong.outcome)
-        assertNull(ForwardVerdict.judge(DoubleArray(10) { 1.0 }, DoubleArray(10), 1, 1, "nothing"))
+        val strong = DoubleArray(ForwardVerdict.WINDOWS) { 1 + random.nextGaussian() }
+        assertEquals(ForwardOutcome.BETTER, judge(strong, 1, 1, 0.01).outcome)
+        val spent = judge(strong, 1, 1, 1e-12)
+        assertEquals("nothing is left in the budget", ForwardOutcome.UNDECIDED, spent.outcome)
+        assertTrue(spent.reason, spent.own.first > 0 && spent.reason.endsWith("less than 0.0001 % is the most that counts as better."))
+        assertNull(ForwardVerdict.judge(DoubleArray(10) { 1.0 }, DoubleArray(10), 1, 1, "nothing", 0.05))
+    }
+
+    private class Tested(override val subject: String, override val outcome: ForwardOutcome, override val level: Double?, override val atMs: Long) : NewBarsTest
+
+    @Test fun allRulesShareOneBudget() {
+        val done = ArrayList<NewBarsTest>()
+        val models = ArrayList<NewBarsTest>()
+        val ledger = ErrorLedger({ done }, { models })
+        val first = ledger.level("a")!!
+        assertEquals(ErrorBudget.level(1), first, 0.0)
+        done += Tested("a", ForwardOutcome.UNDECIDED, first, 1)
+        assertEquals("a second look keeps the limit of the first", first, ledger.level("a")!!, 0.0)
+        assertEquals("another rule gets less", ErrorBudget.level(2), ledger.level("b")!!, 0.0)
+        models += Tested("m", ForwardOutcome.WORSE, ledger.level("m")!!, 2)
+        assertEquals("level models pay from the same budget", ErrorBudget.level(3), ledger.level("b")!!, 0.0)
+        done += Tested("a", ForwardOutcome.BETTER, first, 3)
+        assertEquals("a success earns, counted from when it was known", ErrorBudget.level(3, listOf(2)), ledger.level("b")!!, 0.0)
+        assertEquals("and the next test of the same rule is a new one", ErrorBudget.level(3, listOf(2)), ledger.level("a")!!, 0.0)
+        assertEquals(listOf(2, 1), ledger.state()!!.let { listOf(it.tests, it.found) })
+        // Tests from before the budget were many tries as well, but what they found was not paid for.
+        done.add(0, Tested("old", ForwardOutcome.BETTER, null, 0))
+        assertEquals(ErrorBudget.level(4, listOf(3)), ledger.level("b")!!, 0.0)
+        assertNull("nothing is tested when a record cannot be read", ErrorLedger({ done }, { null }).level("b"))
     }
 
     @Test fun aSavedTestCannotBeChangedOrLostUnnoticed() {
