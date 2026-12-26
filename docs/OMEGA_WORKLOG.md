@@ -400,6 +400,19 @@ Keys of Google (`AIza…`) are now also taken out of logs and left out of backup
 | Six test classes of `:app` | 1 | 28 tests, 1 failed: the test looked for a button that is hidden while an offer waits |
 | `MasterAiTaskTest` after the repair of the test | 0 | 0 failed |
 
+## Release phase, 26 December 2026
+
+The code is the commit `6a359f94`. The owner merged pull request 59, so `main` holds the same files (`286072d7`).
+
+| Command | Exit code | Result |
+|---|---|---|
+| Clean build with all tests, `lintDebug` and five app files (`final.sh` of the session; the command stands in the final report) | 0 | 2,333 tests, 0 failed, 10 skipped, 23 min 15 s. Lint: 0 errors, 42 warnings, 19 hints |
+| `./gradlew :core:network:test` | 0 | 14 tests, 0 failed. The list of the clean build had left this module out; together 2,347, as many as stand in the source files |
+| `./gradlew :core:p23:chartLayerBenchmark` | 0 | 600 bars: p50 0.50 ms, p95 3.1 ms. A computer, not a phone |
+| 23 scans and service tests | 0 | 0 failed |
+
+Sizes, SHA-256 and signing state of the files: `OMEGA_FINAL_REPORT.md`, section 10. The checks on GitHub were not waited for.
+
 ### Next step
 
-The release phase: clean build, all tests, lint, APK files with checksums, every scan once more, and the final report.
+The next level that the owner chose: judge the engines on real prices, then forecasts of volatility, then trust in a signal.

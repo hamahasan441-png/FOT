@@ -66,22 +66,22 @@ The order of the work. `docs/OMEGA_TRACEABILITY.md` says for each requirement wh
 
 ## I. Release
 - [x] Profiles, process death, low storage, lost network, refused permissions, on the computer
-- [ ] Clean build, lint, all tests, release APK with checksum
-- [ ] Second pass over the contract and the final report
+- [x] Clean build, lint, all tests, release APK with checksum (the release file is unsigned: the key belongs to the owner)
+- [x] Second pass over the contract and the final report (`docs/OMEGA_FINAL_REPORT.md`)
 
 ## Acceptance list of the contract (section 13)
-Each line is ticked in the last pass only.
-- [ ] Existing features inventoried and preserved or migrated
-- [ ] Three screens, one chart, Smart/Pro/X, fullscreen Lab, voice and text
-- [ ] 24 engines wired, tested, aware of what data they have
-- [ ] One Master AI, seven layers, four loops, chosen provider and model
-- [ ] Real provenance, authorised adapters, no server of our own
-- [ ] Exact dates, one instrument, optional idea, ZIP import, budgets
-- [ ] Live view of the research, pause, resume, cancel, checkpoints
-- [ ] Frozen baseline, hypothesis graph, DNA, formulas, negative knowledge, meta learning, champion and challenger
-- [ ] No repaint, saved signals, no second alert, no leak
-- [ ] Costs, walk-forward, untouched holdout, stress, same result again
-- [ ] Paper, demo and real apart, fixed risk gate, safe keys
-- [ ] Smooth UI measured under load, accessible, adapts to the device
-- [ ] No made data or results, no dead controls, no silent failures
-- [ ] Regression tests, release build, evidence, known limits
+Each line was looked at in the last pass. A tick means: in the code, and tested on this computer. A line that needs a phone or an account stays open and says so.
+- [x] Existing features inventoried and preserved or migrated
+- [x] Three screens, one chart, Smart/Pro/X, fullscreen Lab, voice and text
+- [x] 24 engines wired, tested, aware of what data they have
+- [x] One Master AI, seven layers, four loops, chosen provider and model
+- [x] Real provenance, authorised adapters, no server of our own
+- [x] Exact dates, one instrument, optional idea, ZIP import, budgets
+- [x] Live view of the research, pause, resume, cancel, checkpoints
+- [x] Frozen baseline, hypothesis graph, DNA, formulas, negative knowledge, meta learning, champion and challenger
+- [x] No repaint, saved signals, no second alert, no leak
+- [x] Costs, walk-forward, untouched holdout, stress, same result again
+- [x] Paper, demo and real apart, fixed risk gate, safe keys. Demo orders stay locked until their trial, and there is no code for real ones
+- [ ] Smooth UI measured under load, accessible, adapts to the device. OPEN: accessible and adaptive are tested; the frame rate needs a phone
+- [x] No made data or results, no dead controls, no silent failures
+- [x] Regression tests, release build, evidence, known limits. A signed file and a start on a phone are open
