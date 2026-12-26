@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "updated_on": "2026-12-25",
+ "updated_on": "2026-12-26",
  "states": {
   "VERIFIED": "It can be reached from the app and tests of the whole path pass.",
   "PARTIAL": "It works for a part of its purpose, or only outside of the app.",
@@ -16,7 +16,7 @@
   "android_device": "EMULATOR when a test of the CI ran on an Android 15 emulator. Nothing ran on a real phone."
  },
  "counts": {
-  "VERIFIED": 77,
+  "VERIFIED": 80,
   "PARTIAL": 3,
   "UNCONNECTED": 1,
   "MISSING": 4,
@@ -1638,6 +1638,63 @@
    "real_data": "YES",
    "android_device": "NO",
    "limits": "It says what is wrong and repairs nothing."
+  },
+  {
+   "id": "CAP-090",
+   "area": "Data",
+   "capability": "Import of flat Parquet files, alone or as the one Parquet file in a ZIP",
+   "state": "VERIFIED",
+   "entry_point": "Research, import of a dataset (the same picker as CSV and ZIP)",
+   "code": [
+    "core/p23/src/main/kotlin/com/fot/core/p23/marketdata/catalog/ParquetFile.kt",
+    "core/p23/src/main/kotlin/com/fot/core/p23/marketdata/catalog/DatasetFileImporter.kt",
+    "feature/autonomous/src/main/java/com/fot/feature/autonomous/DatasetImportSection.kt"
+   ],
+   "tests": [
+    "ParquetFileTest",
+    "DatasetFileImporterTest"
+   ],
+   "real_data": "NO",
+   "android_device": "NO",
+   "limits": "No compression, Snappy or Gzip; Zstandard, LZ4, Brotli, decimals and nested columns are refused by name. Checked against five files written by pyarrow 27 with made-up prices; no file of a data vendor was read."
+  },
+  {
+   "id": "CAP-091",
+   "area": "Research",
+   "capability": "Conditions before large moves, against controls of the same hour, found on earlier bars and confirmed on later ones",
+   "state": "VERIFIED",
+   "entry_point": "A mission whose idea asks what precedes large moves; Master AI tool StudyMoves",
+   "code": [
+    "core/p23/src/main/kotlin/com/fot/core/p23/quant/moves/MoveStudy.kt",
+    "core/p23/src/main/kotlin/com/fot/core/p23/qx/QxMoveResearch.kt",
+    "core/autonomous/src/main/kotlin/com/fot/core/autonomous/stats/MultipleTesting.kt"
+   ],
+   "tests": [
+    "MoveStudyTest",
+    "MoveResearchTest",
+    "MultipleTestingTest",
+    "MarketReadToolsTest"
+   ],
+   "real_data": "NO",
+   "android_device": "NO",
+   "limits": "An association, never a cause. Planted conditions are found and 20 random walks gave no held condition; no real market was studied in this work."
+  },
+  {
+   "id": "CAP-092",
+   "area": "Research",
+   "capability": "The opposite of a rule as a hypothesis and a trial of its own",
+   "state": "VERIFIED",
+   "entry_point": "Master AI tool TestRules with against=true",
+   "code": [
+    "core/p23/src/main/kotlin/com/fot/core/p23/omega/dna/StrategyDna.kt",
+    "core/p23/src/main/kotlin/com/fot/core/p23/omega/dna/RuleSheet.kt"
+   ],
+   "tests": [
+    "StrategyDnaTest"
+   ],
+   "real_data": "NO",
+   "android_device": "NO",
+   "limits": "Tested on made-up prices; the fast screen and the backtest give the same trades."
   }
  ],
  "unconnected_types": [

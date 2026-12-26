@@ -18,8 +18,8 @@ import java.security.DigestInputStream
 import java.security.MessageDigest
 
 /**
- * Imports a file that the owner picked. Its first bytes say what it is: a CSV, or a ZIP with CSV
- * files or with Dukascopy BI5 files. [workDir] belongs to this class and is empty between imports.
+ * Imports a file that the owner picked. Its first bytes say what it is: a CSV, a Parquet file, or a ZIP with CSV
+ * files, Parquet files or Dukascopy BI5 files. [workDir] belongs to this class and is empty between imports.
  * The bid and ask of tick files also go to [quotes], and [savedQuotes] says how that ended.
  */
 class DatasetFileImporter(
@@ -49,6 +49,15 @@ class DatasetFileImporter(
             } finally {
                 workDir.deleteRecursively()
             }
+            n == HEAD && ParquetFile.isParquet(head) -> try {
+                workDir.deleteRecursively()
+                workDir.mkdirs()
+                importParquet(copy(stream, request, sizeHintBytes) ?: return ImportResult.Rejected("FILE_TOO_LARGE", "File exceeds the ${request.maxFileBytes}-byte limit."), request)
+            } catch (_: IOException) {
+                ImportResult.Rejected("STORAGE_ERROR", "The phone could not store the file. Free some space and try again.")
+            } finally {
+                workDir.deleteRecursively()
+            }
             n >= 3 && head[0] == LZMA && head[1] == ZERO && head[2] == ZERO -> ImportResult.Rejected("BI5_WITHOUT_DATE",
                 "A BI5 file does not state its symbol or its date. Put it into a ZIP with its folders, for example XAUUSD/2024/00/31/00h_ticks.bi5.")
             else -> CsvDatasetImporter(catalog, nowMs).import(stream, request, sizeHintBytes)
@@ -73,10 +82,13 @@ class DatasetFileImporter(
         val known = request.copy(sourceChecksumSha256 = Hashing.hex(digest.digest()))
         val bi5 = names.filter { it.endsWith(".bi5", ignoreCase = true) }
         val csv = names.filter { it.endsWith(".csv", ignoreCase = true) || it.endsWith(".txt", ignoreCase = true) }
+        val parquet = names.filter { it.endsWith(".parquet", ignoreCase = true) }
         return when {
             bi5.isNotEmpty() -> importBi5(bi5, known)
             csv.isNotEmpty() -> importCsv(csv, known)
-            else -> ImportResult.Rejected("ZIP_WITHOUT_DATA", "The ZIP holds no CSV and no BI5 file.")
+            parquet.size == 1 -> importParquet(File(workDir, parquet.single()), known)
+            parquet.size > 1 -> ImportResult.Rejected("ZIP_MANY_PARQUET", "The ZIP holds ${parquet.size} Parquet files. Import them one by one.")
+            else -> ImportResult.Rejected("ZIP_WITHOUT_DATA", "The ZIP holds no CSV, no Parquet and no BI5 file.")
         }
     }
 
@@ -95,6 +107,45 @@ class DatasetFileImporter(
             }
         }
         return importer.importFile(joined, request.copy(notes = request.notes + "Joined from ${names.size} files in the order of their names."))
+    }
+
+    /** Parquet needs its end first, so the file is stored once. Null when it is larger than the limit. */
+    private fun copy(input: InputStream, request: CsvImportRequest, sizeHintBytes: Long?): File? {
+        if (sizeHintBytes != null && sizeHintBytes > request.maxFileBytes) return null
+        val file = File(workDir, PARQUET)
+        var total = 0L
+        file.outputStream().use { out ->
+            val buffer = ByteArray(1 shl 16)
+            while (true) {
+                val n = input.read(buffer)
+                if (n < 0) break
+                total += n
+                if (total > request.maxFileBytes) return null
+                out.write(buffer, 0, n)
+            }
+        }
+        return file
+    }
+
+    /** The rows become CSV and go through the same checks as every CSV. The checksum is that of the Parquet file. */
+    private fun importParquet(file: File, request: CsvImportRequest): ImportResult {
+        val csv = File(workDir, JOINED)
+        val converted = try {
+            csv.bufferedWriter().use { ParquetFile.toCsv(file, it) }
+        } catch (e: ParquetFile.Refused) {
+            return ImportResult.Rejected("PARQUET_NOT_READABLE", e.message ?: "The Parquet file cannot be read.")
+        }
+        val checksum = request.sourceChecksumSha256 ?: file.inputStream().use { input ->
+            val digest = MessageDigest.getInstance("SHA-256")
+            val buffer = ByteArray(1 shl 16)
+            while (true) { val n = input.read(buffer); if (n < 0) break; digest.update(buffer, 0, n) }
+            Hashing.hex(digest.digest())
+        }
+        val notes = listOfNotNull(
+            "Converted from Parquet: ${converted.rows} rows in ${converted.rowGroups} row groups, compression ${converted.codecs.joinToString().ifEmpty { "none" }}.",
+            if (converted.subMillisecondCut) "Parts of a millisecond in the times were cut off." else null,
+        )
+        return CsvDatasetImporter(catalog, nowMs).importFile(csv, request.copy(sourceChecksumSha256 = checksum, notes = request.notes + notes))
     }
 
     private fun importBi5(names: List<String>, request: CsvImportRequest): ImportResult {
@@ -127,6 +178,7 @@ class DatasetFileImporter(
     private companion object {
         const val HEAD = 4
         const val JOINED = ".joined.csv"
+        const val PARQUET = ".import.parquet"
         /** Ten years of hourly tick files. */
         const val MAX_FILES = 100_000
         const val ZERO: Byte = 0

@@ -185,12 +185,17 @@ data class StrategyDna(
     val stopAtr: Double = STOP.start,
     val targetR: Double = TARGET.start,
     val maxBars: Int = HOLD.start.toInt(),
+    /**
+     * The opposite claim: sell where the rule buys and buy where it sells, with the same stop, target and exit. It is a
+     * separate strategy and a separate trial, so its test is corrected like every other.
+     */
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val against: Boolean = false,
 ) {
     val genes: List<Gene> get() = listOf(trigger) + states + listOfNotNull(exit)
     val reads: Set<FactorField> get() = genes.flatMapTo(LinkedHashSet()) { it.reads }
 
     /** Numbers and conditions that were chosen. More of them fit chance better, so of two equal strategies the simpler one is kept. */
-    val complexity: Int get() = genes.size + genes.sumOf { it.values.size } + (if (trigger.formula.isEmpty()) 0 else nodes(FactorExpression.parse(trigger.formula).root) / 3) + (if (structureBars > 0) 1 else 0) + (if (sides == Sides.BOTH) 0 else 1)
+    val complexity: Int get() = genes.size + genes.sumOf { it.values.size } + (if (trigger.formula.isEmpty()) 0 else nodes(FactorExpression.parse(trigger.formula).root) / 3) + (if (structureBars > 0) 1 else 0) + (if (sides == Sides.BOTH) 0 else 1) + (if (against) 1 else 0)
 
     fun errors(): List<String> = buildList {
         if (trigger.kind.role != GeneRole.TRIGGER) add("${trigger.kind.label} cannot start a trade.")
@@ -212,7 +217,7 @@ data class StrategyDna(
     }
 
     /** The same text for the same strategy, whatever the order of its states. */
-    fun key(): String = listOf(sides.name, trigger.key(), states.map { it.key() }.sorted().joinToString("+"), exit?.key() ?: "-", structureBars, Gene.plain(stopAtr), Gene.plain(targetR), maxBars).joinToString("|")
+    fun key(): String = listOf(sides.name, trigger.key(), states.map { it.key() }.sorted().joinToString("+"), exit?.key() ?: "-", structureBars, Gene.plain(stopAtr), Gene.plain(targetR), maxBars).joinToString("|") + if (against) "|against" else ""
     private fun Gene.key() = kind.name + values.joinToString(",", "(", ")") { Gene.plain(it) } + if (formula.isEmpty()) "" else FactorExpression.parse(formula).orderFingerprint
 
     fun entry(long: Boolean): RuleExpr = if (states.isEmpty()) trigger.rule(long) else Rules.all(listOf(trigger.rule(long)) + states.map { it.rule(long) })
@@ -227,23 +232,25 @@ data class StrategyDna(
 
     /** [base] with these rules. A search and the final test use the same definition. */
     fun rules(base: StrategyDefinition): StrategyDefinition {
-        val long = sides != Sides.SHORT
-        val short = sides != Sides.LONG
+        // The opposite claim trades the signals of one side with the position of the other.
+        val long = if (against) sides != Sides.LONG else sides != Sides.SHORT
+        val short = if (against) sides != Sides.SHORT else sides != Sides.LONG
+        val buys = !against
         return base.copy(
             category = when (trigger.kind.family) {
                 "trend" -> StrategyCategory.TREND_FOLLOWING; "breakout" -> StrategyCategory.BREAKOUT_RANGE; "reversion" -> StrategyCategory.MEAN_REVERSION
                 "formula" -> StrategyCategory.STATISTICAL; else -> StrategyCategory.MARKET_STRUCTURE
             },
             requiredMarketData = setOf(MarketDataNeed.OHLC) + MarketDataNeed.of(reads), indicatorDependencies = dependencies(),
-            entryRules = if (long) entry(true) else Rules.NEVER, exitRules = if (long) exit(true) else Rules.NEVER, invalidationRules = null,
-            shortEntryRules = if (short) entry(false) else null, shortExitRules = if (short) exit(false) else null, shortInvalidationRules = null,
+            entryRules = if (long) entry(buys) else Rules.NEVER, exitRules = if (long) exit(buys) else Rules.NEVER, invalidationRules = null,
+            shortEntryRules = if (short) entry(!buys) else null, shortExitRules = if (short) exit(!buys) else null, shortInvalidationRules = null,
             stopRule = stop, targetRule = TargetRule.RiskReward(targetR), parameters = emptyList(), regimeFilters = emptyList(),
         )
     }
 
     /** The parts of the strategy in plain words, for the owner. */
     fun sheet(): List<Pair<String, String>> = buildList {
-        add("Direction" to sides.label)
+        add("Direction" to if (against) "${sides.label}, the opposite of the trigger: a buy signal sells and a sell signal buys" else sides.label)
         add("Trigger" to trigger.text())
         add("Entry" to "Market order at the open of the next bar")
         fun part(name: String, which: (Gene) -> Boolean) { states.filter(which).takeIf { it.isNotEmpty() }?.let { add(name to it.joinToString("; ") { g -> g.text() }) } }
@@ -259,7 +266,7 @@ data class StrategyDna(
         add("Complexity" to "$complexity")
     }
 
-    fun summary(): String = "${sides.label}: ${trigger.text()}" + states.joinToString("") { ", ${it.text()}" } + (exit?.let { ". Exit: ${it.text()}" } ?: "") +
+    fun summary(): String = (if (against) "Opposite of " else "") + "${sides.label}: ${trigger.text()}" + states.joinToString("") { ", ${it.text()}" } + (exit?.let { ". Exit: ${it.text()}" } ?: "") +
         ". Stop " + (if (structureBars > 0) "behind the last $structureBars bars" else "${Gene.plain(stopAtr)} ATR") + ", target ${Gene.plain(targetR)} R, at most $maxBars bars"
 
     companion object {

@@ -367,7 +367,7 @@ class AutonomousController(
     }
 
     /**
-     * Imports a CSV, or a ZIP with CSV or BI5 files, through the V5 H01 pipeline. Runs on the caller's (background) thread; the
+     * Imports a CSV, a Parquet file, or a ZIP with CSV, BI5 or one Parquet file, through the V5 H01 pipeline. Runs on the caller's (background) thread; the
      * result is published to [lastDatasetImport]. Nothing is registered unless the import succeeds.
      */
     fun importDataset(

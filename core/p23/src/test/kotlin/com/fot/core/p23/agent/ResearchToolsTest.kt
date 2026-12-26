@@ -175,6 +175,20 @@ class ResearchToolsTest {
         assertEquals("a refused strategy is no trial", counted, tried())
     }
 
+    @Test fun theOppositeOfARuleIsATrialOfItsOwn() {
+        fun rules(vararg more: Pair<String, String>) = run("TestRules", "symbol" to "COIN", "timeframe" to "1H", "slippagePct" to "0.02", "sides" to "BOTH", "trigger" to "CHANNEL_BREAK", *more).ok()
+        val claim = rules()
+        val counted = tried()
+        val opposite = rules("against" to "true")
+        assertTrue("$opposite", "opposite of the trigger" in opposite.getValue("rules"))
+        assertTrue("$opposite", opposite.getValue("trades").toInt() > 0)
+        assertTrue("another rule, another strategy", claim.getValue("strategy") != opposite.getValue("strategy"))
+        assertTrue("the opposite claim is counted", tried() > counted)
+        val both = tried()
+        assertEquals("against=false is the claim itself", claim.getValue("strategy"), rules("against" to "false").getValue("strategy"))
+        assertEquals(both, tried())
+    }
+
     @Test fun theBarsOfAReservedTestStayUnreadByRules() {
         val limit = f.series.candles[3_000].openTimeEpochMs
         f.facade.toolBackend.developmentLimit = { limit }

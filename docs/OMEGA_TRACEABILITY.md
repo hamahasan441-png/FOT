@@ -28,7 +28,7 @@ Class names in the columns are unique file names without `.kt`.
 | 2.1 | Android standalone, no server needed | IMPLEMENTED | AppContainer | NavigationAndShellTest | Services in `services/` are optional tools |
 | 2.2 | One Master AI, one chosen provider and model at a time | IMPLEMENTED | AiSession, AiProviders, AiModelSection | AiSessionTest, AiModelUiTest | OpenRouter, Anthropic, OpenAI or Gemini. An answer of another model is refused. No real provider was asked: no key here |
 | 2.3 | Exactly three main screens | IMPLEMENTED | FotApp | N02AppShellTest |  |
-| 2.4 | Fullscreen OMEGA Lab, opened by Start Backtest | IMPLEMENTED | OmegaLabScreen, FotApp | OmegaLabUiTest, N02AppShellTest |  |
+| 2.4 | Fullscreen OMEGA Lab, opened by Start Research (named Start Backtest until 2026-12-26) | IMPLEMENTED | OmegaLabScreen, FotApp | OmegaLabUiTest, N02AppShellTest |  |
 | 2.5 | Voice and text everywhere | IMPLEMENTED | Speech, FotApp, OmegaLabScreen, ChartTerminalScreen | VoiceUiTest, MasterAiChatTest | A microphone in the bar of all three screens, in the full chart and in the Lab. What was understood stands in the text field and is sent only by the owner. No phone with a speech app was used |
 | 2.6 | No dependency cycles | IMPLEMENTED | - | - | Gradle refuses cycles |
 
@@ -52,6 +52,7 @@ Class names in the columns are unique file names without `.kt`.
 | 3.14 | Screen with real capabilities and freshness | IMPLEMENTED | ProviderMatrix, SourcesSection | SourcesUiTest |  |
 | 3.15 | Real market or empty state at the first start | IMPLEMENTED | FirstMarket, FotApp | FirstMarketTest |  |
 | 3.16 | Markets come from the list of the provider, with search and favorites | IMPLEMENTED | BinanceSpotProvider, LiveFeedController, LiveDataSection, WatchlistPanel | LiveMarketFeedTest, LiveDataTest, ReplayTimeTest | The exchange answered this computer with 1,389 pairs. JForex and imported files bring their own names |
+| 3.17 | Parquet import, alone or in a ZIP | IMPLEMENTED | ParquetFile, DatasetFileImporter | ParquetFileTest | Flat tables; no compression, Snappy or Gzip; pages of version 1 and 2; dictionaries; INT96 times. Zstandard, LZ4, Brotli and nested columns are refused by name. The rows then pass the checks of every CSV. Compared value by value with what pyarrow 27 reads from five made files; no real file of a data vendor was read |
 
 ## 4 Interface and speed
 
@@ -132,6 +133,8 @@ Class names in the columns are unique file names without `.kt`.
 | 7.11 | Champion and challenger, no silent change | IMPLEMENTED | StrategyEvolution | StrategyEvolutionTest |  |
 | 7.12 | Portfolio check of validated rules | IMPLEMENTED | PortfolioRisk | PortfolioRiskTest |  |
 | 7.13 | Formulas keep their units apart | IMPLEMENTED | FactorUnits, FactorExpression, FormulaSearch, QxAiDiscovery, Artifacts | FactorUnitsTest, FormulaSearchTest, QxAiDiscoveryTest, QxFormulaDiscoveryTest, ArtifactFactoryTest | A price plus a volume is not searched, proposed or stored. 12 of the 443 published formulas do that; they stay readable and say so |
+| 7.14 | Conditions before large moves, against controls of the same hour | IMPLEMENTED | MoveStudy, QxMoveResearch, MissionRunner, MarketReadTools, MultipleTesting | MoveStudyTest, MoveResearchTest, MultipleTestingTest, MarketReadToolsTest | Earlier half finds with Benjamini-Hochberg, later half confirms with Holm. A planted condition is found; on 20 random walks, 400 tests, none held. An association, never a cause. No real market was studied here |
+| 7.15 | The opposite of a claim is a hypothesis of its own | IMPLEMENTED | StrategyDna, RuleSheet, MarketReadTools | StrategyDnaTest | `against`: sells where the rule buys. Counted as its own trial; the fast screen and the backtest give the same trades |
 
 ## 8 Verification
 
@@ -156,7 +159,7 @@ Class names in the columns are unique file names without `.kt`.
 | 9.1 | Versioned stores, atomic writes, recovery | IMPLEMENTED | P23JsonStore | AppBackupTest |  |
 | 9.2 | No experiment twice, lineage | IMPLEMENTED | TrialRegistry | MissionRunnerTest |  |
 | 9.3 | Quotas, export, deletion by the owner | IMPLEMENTED | AppBackup, MissionExport, StoredBytes, StorageSection, SearchStore | AppBackupTest, MissionExportTest, SearchStoreTest, OwnerAlertsTest | Lists of finished missions can be deleted; the missions stay, because they say which bars were already used. Everything can be deleted after the word DELETE |
-| 9.4 | Drift stops trust in a rule | IMPLEMENTED | DegradationMonitor | R07GovernanceTest |  |
+| 9.4 | Drift stops trust in a rule | IMPLEMENTED | DegradationMonitor, StrategyEvolution, Researcher | R07GovernanceTest, StrategyEvolutionTest, ResearcherTest | A CUSUM alarm on the paper trades of an approved version is shown under it in Strategy Lab. Every approved version is also tested again on prices that came after it, and is rejected when it does worse than its opponent or loses |
 | 9.5 | Model registry with range, version, calibration, rollback | IMPLEMENTED | LevelModels, LevelModel, LevelModelPanel | LevelModelsTest, LevelModelsUiTest | Versions, training range, features, calibration on new bars, and one button back to the model before |
 | 9.6 | Ten kinds of memory | IMPLEMENTED | AgentTask, ChatMessages, KnowledgePack, Artifacts, SearchStore, KnowledgeLedger, TrialRegistry, RunCards, QuestionBook, ResearchDirector | ConversationStoreTest, ArtifactFactoryTest, KnowledgeLedgerTest, QuestionBookTest, SearchStoreTest, AiModelUiTest | Section 11 of `docs/OMEGA_FINAL_REPORT.md` says where each kind stands. The owner can write a note that goes with every task of Master AI |
 

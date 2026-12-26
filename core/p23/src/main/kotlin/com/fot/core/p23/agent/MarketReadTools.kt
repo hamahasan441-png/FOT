@@ -373,7 +373,7 @@ internal class MarketReadTools(
     /** A strategy that the caller wrote from the fixed parts. Everything that is wrong with it is said before a bar is read. */
     private fun rules(input: Map<String, String>): Map<String, String> {
         val dna = RuleSheet.read(input.getValue("sides"), input.getValue("trigger"), input["states"], input["exit"], input["formula"]?.let { readable(it.trim()).text },
-            input["stopAtr"]?.toDouble(), input["structureBars"]?.toInt(), input["targetR"]?.toDouble(), input["holdBars"]?.toInt())
+            input["stopAtr"]?.toDouble(), input["structureBars"]?.toInt(), input["targetR"]?.toDouble(), input["holdBars"]?.toInt(), input["against"].toBoolean())
         dna.reads.firstOrNull { it !in series.formulaFields }?.let { error("The strategy needs ${it.need}, which this series does not have.") }
         val sheet = mapOf("rules" to dna.sheet().joinToString("\n") { "${it.first}: ${it.second}" })
         if (input["checkOnly"].toBoolean()) return sheet + mapOf("status" to "VALID", "note" to "The strategy can be tested. Nothing was run and nothing was counted.")
