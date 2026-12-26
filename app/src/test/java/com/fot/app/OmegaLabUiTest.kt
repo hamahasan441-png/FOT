@@ -34,7 +34,7 @@ import java.io.File
 import java.time.LocalDate
 import java.time.ZoneOffset
 
-/** The exact form of a mission and the Lab that Start Backtest opens. The prices are made for the test. */
+/** The exact form of a mission and the Lab that Start Research opens. The prices are made for the test. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [36], qualifiers = "w411dp-h914dp-xhdpi")
@@ -70,7 +70,7 @@ class OmegaLabUiTest {
         click("mission_trials_80")
         click("mission_rules_1")
         click("mission_start")
-        assertTrue("Start Backtest opens the Lab", lab)
+        assertTrue("Start Research opens the Lab", lab)
         rule.onNodeWithTag("omega_lab").assertExists()
         rule.onNodeWithTag("lab_chart").assertExists()
         waitUntil { c.terminal.datasetFor()?.datasetId == dataset }

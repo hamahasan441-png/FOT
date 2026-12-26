@@ -58,7 +58,7 @@ class P23ControllerTest {
         assertTrue(facade.statuses().none { it.status == IntegrationStatus.CONNECTED || it.status == IntegrationStatus.VERIFIED })
         assertEquals("NOT CONFIGURED", facade.statusLabel("ai.openrouter"))
         assertEquals("BLOCKED", facade.statusLabel("market.data.dukascopy"))
-        assertEquals(52, facade.toolRegistry.tools().size)
+        assertEquals(53, facade.toolRegistry.tools().size)
     }
 
     @Test

@@ -247,6 +247,24 @@ class MarketReadToolsTest {
         assertEquals("the strategy itself is the same trial", 1, registry.readEntries()!!.filter { it.family.startsWith("*#") }.map { it.configurationHash }.distinct().size)
     }
 
+    @Test fun largeMovesAreStudiedOnTheVisibleSeriesAndEveryConditionCounts() {
+        val s = series(7_000)
+        val registry = TrialRegistry(java.io.File.createTempFile("trials", ".jsonl").also { it.delete() }) { 1L }
+        val f = facade(s).also { it.toolBackend.trials = { registry } }
+        val r = f.ok("quant_researcher", "StudyMoves", market)
+        assertEquals("OK", r["status"])
+        assertTrue(r.getValue("answer"), r.getValue("answer").startsWith("Large moves within 12 bars"))
+        assertTrue(r.getValue("note").contains("does not show a cause"))
+        val counted = registry.readEntries()!!.filter { it.family == "*#moves" }
+        assertTrue("${counted.size}", counted.size >= 10)
+        fun distinct() = registry.readEntries()!!.filter { it.family == "*#moves" }.map { it.configurationHash }.distinct().size
+        val before = distinct()
+        f.ok("quant_researcher", "StudyMoves", market)
+        assertEquals("the same study again adds no trial", before, distinct())
+        assertTrue(f.refused("quant_researcher", "StudyMoves", market + mapOf("largestPct" to "40")).isNotBlank())
+        assertEquals("INSUFFICIENT_DATA", facade(series()).ok("quant_researcher", "StudyMoves")["status"])
+    }
+
     @Test fun patternsAreCountedForEveryFamilyAndNeverDatedBeforeTheyWereKnown() {
         val s = series(7_000)
         val registry = TrialRegistry(java.io.File.createTempFile("trials", ".jsonl").also { it.delete() }) { 1L }

@@ -166,7 +166,7 @@ internal fun NewMission(controller: AutonomousController, ask: MissionModel, onS
         FotNotice("FOT sends up to $proposals prompts to ${receivers(model)}, with the key from Settings. A prompt holds your instruction, results of the studies and matching knowledge. It holds no prices.", tone = colors.warning)
         QuantActionRow { FotFilterChip("I agree to these requests and their cost", consent, { consent = !consent }, testTag = "mission_consent") }
     }
-    FotButton(if (controller.missionBusy) "Start after the running one" else if (draft.source == null) "Start the mission" else "Start Backtest", onClick = {
+    FotButton(if (controller.missionBusy) "Start after the running one" else if (draft.source == null) "Start the mission" else "Start Research", onClick = {
         // The ledger counts every reservation of this phone, so the limit of a mission starts at the present total.
         val spent = if (proposals > 0) qxBudgetLedger(context).total() else BigDecimal.ZERO
         val limit = usd.trim().toBigDecimalOrNull()

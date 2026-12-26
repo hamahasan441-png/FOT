@@ -15,6 +15,7 @@ internal object LiveTools {
         "StudyPriceLevels", "ForecastLevel" -> ResearchRole.LEVELS
         "InspectLiquidity", "InspectSpread", "GetOrderBook", "InspectOrderFlow", "InspectPositioning" -> ResearchRole.LIQUIDITY
         "StudyPatterns", "ScanMarkets" -> ResearchRole.PATTERNS
+        "StudyMoves" -> ResearchRole.STRUCTURE
         "CalculateIndicator", "CalculateFactor", "FindFactors", "StudyFormula", "SearchFormulas", "SaveFormula" -> ResearchRole.MATH
         "InspectVolatility", "ForecastScenarios", "SimulateExecution", "InspectRiskPolicy", "InspectPortfolio", "InspectPaperPosition" -> ResearchRole.RISK
         "RunBacktest", MarketReadTools.TEST_RULES, "RunWalkForward", "RunEvolvingWalkForward", "StudyBinaryContract", "RunReplay", "EvaluateHypothesis" -> ResearchRole.VALIDATION

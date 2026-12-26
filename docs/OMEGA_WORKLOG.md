@@ -403,3 +403,49 @@ Keys of Google (`AIza…`) are now also taken out of logs and left out of backup
 ### Next step
 
 The release phase: clean build, all tests, lint, APK files with checksums, every scan once more, and the final report.
+
+## 2026-12-26, session 2: the directive "Autonomous Scientific Market Intelligence"
+
+The directive was compared with the code section by section. Most of it was already built by the OMEGA sessions before.
+The matrix of its 27 sections and 18 scenarios is `docs/OMEGA_SCIENCE_MATRIX.md`. This session built what was missing
+and could be built without a phone, an account or a key.
+
+### Slice S1: what comes before large moves
+
+| Requirement | Now |
+|---|---|
+| §10 "Conditions before major price movements", "negative examples and control groups" | `MoveStudy`: one sample in every horizon, so no two samples share a future. A sample whose next horizon holds one of the largest moves is a case; ordinary samples of the same hour are its controls. Up against down is a second contrast |
+| §13 "Multiple-testing correction" | `MultipleTesting`: the earlier half finds with Benjamini-Hochberg, the later half confirms with Holm. Checked against statsmodels and scipy |
+| §6 B, the example "conditions that precede major Gold M5 movements" | A mission with this text gets the topic "Conditions before large moves"; Master AI gets the tool `StudyMoves`. Both stop before the reserved bars, count every condition as a trial and store the answer, also when nothing held |
+
+- **A defect of the first design, found by its own test:** it took the first bar of each large move as the case. On a random walk the body of that bar then "predicted" the side, because the bar was chosen by its neighbour. The sampling on a fixed grid replaced it.
+- Null check on made prices: 20 random walks of 30,000 bars, 20 tests each, 400 tests. Found on the earlier half: 0. Held: 0. A planted condition (quiet bars before a burst) is found and held.
+
+### Slice S2: the opposite claim, Parquet, the name of the button
+
+| Requirement | Now |
+|---|---|
+| §6 B "opposite hypotheses", §6 C "Test the opposite hypothesis" | `against` in the rule language: it sells where the rule buys. It is a trial of its own; the fast screen and the backtest give the same trades for it |
+| §7 "Parquet" | `ParquetFile` reads flat files: no compression, Snappy or Gzip; pages of version 1 and 2; dictionaries; INT96 times. One page of each column is held at a time. Zstandard, LZ4, Brotli, decimals and nested columns are refused by name. The rows then pass the checks of every CSV. The picker of the import offers Parquet files |
+| §8 "START RESEARCH" | The button that was named Start Backtest is named Start Research |
+
+- The test files of Parquet were written by pyarrow 27 (`tools/omega/make_parquet_fixtures.py`), and so was the CSV that each must give. Their prices are made up. pyarrow was removed from this machine afterwards, because a test of `services/dukascopy_ingestor` passes only without it (its check of the notes matches the note of the missing pyarrow).
+- A damaged byte at 900 random places ends with a refusal or a read, never with a crash.
+- A finding of this session that was wrong and was taken back: the drift alarm `DegradationMonitor` seemed to be called by no production code. It is called through `StrategyReviewSignals` in the same file. Row 9.4 names it again, now together with the test of a rule on new prices.
+
+| Command | Exit code | Result |
+|---|---|---|
+| `MultipleTestingTest`, `MoveStudyTest`, `MoveResearchTest`, `ResearchGoalTest` | 1, then 0 | The first design failed the random walk with seed 2; after the redesign 8 + 8 + 3 + 5 tests, 0 failed |
+| `CatalogsTest`, `V4AgentIntelligenceTest` and the other tests that count tools | 1, then 0 | They expected 52 tools and 84 algorithms; now 53 and 85 |
+| `ParquetFileTest`, `StrategyDnaTest`, `DatasetFileImporterTest` | 0 | 13 + 12 + 9 tests, 0 failed |
+| `./gradlew testDebugUnitTest test --continue` | 1 | Every task that CI runs: 2,382 tests, 0 failed, 10 skipped, 23 min 3 s. Failed: `:app:testReleaseUnitTest` and `:app:testBenchmarkUnitTest`, which CI does not run: 318 of 542 and of 397 tests, all because Robolectric finds no `ComponentActivity` in the manifest of those variants. Not caused by this work |
+| Every scan of `tools/`, the Python tests and both services, as in CI | 1, then 0 | `scan_phase2.py` took a link in a comment of `ParquetFile` for an endpoint; the comment names the file without the link now |
+| `ResearchToolsTest`, `ParquetFileTest`, then `:feature:autonomous` and `:app` (`testDebugUnitTest`) and `lintDebug`, after the last changes to the import screen | 0 | 13 + 13 tests of `:core:p23`, 30 of `:feature:autonomous`, 397 of `:app`, 0 failed. Lint: 0 errors, 43 warnings; those of `:app` all name newer versions of libraries |
+
+Not run here: `go test ./...` (no Go code changed), the benchmarks on an emulator, anything on a phone.
+
+### Next step
+
+From `docs/OMEGA_SCIENCE_MATRIX.md`: an approved rule draws its signals on the live chart as a layer of its own, with its
+version, and stops when the version is rejected (§18). Then a message of the owner during a mission becomes a new branch
+of its graph (§6 C).

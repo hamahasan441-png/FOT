@@ -14,7 +14,7 @@ object RuleSheet {
     /** Null [states] and [exit] leave them out. [structureBars] puts the stop behind so many bars and replaces [stopAtr]. */
     fun read(
         sides: String, trigger: String, states: String? = null, exit: String? = null, formula: String? = null,
-        stopAtr: Double? = null, structureBars: Int? = null, targetR: Double? = null, holdBars: Int? = null,
+        stopAtr: Double? = null, structureBars: Int? = null, targetR: Double? = null, holdBars: Int? = null, against: Boolean = false,
     ): StrategyDna {
         if (stopAtr != null && structureBars != null) throw Refused("Give stopAtr or structureBars, not both.")
         val start = part(trigger, GeneRole.TRIGGER, formula.orEmpty().trim())
@@ -23,7 +23,7 @@ object RuleSheet {
             Sides.entries.firstOrNull { it.name == sides } ?: throw Refused("sides must be ${Sides.entries.joinToString { it.name }}."), start,
             states?.split(BETWEEN).orEmpty().map { it.trim() }.filter { it.isNotEmpty() }.map { part(it, GeneRole.STATE) },
             exit?.trim()?.takeIf { it.isNotEmpty() }?.let { part(it, GeneRole.EXIT) },
-            structureBars ?: 0, stopAtr ?: StrategyDna.STOP.start, targetR ?: StrategyDna.TARGET.start, holdBars ?: StrategyDna.HOLD.start.toInt(),
+            structureBars ?: 0, stopAtr ?: StrategyDna.STOP.start, targetR ?: StrategyDna.TARGET.start, holdBars ?: StrategyDna.HOLD.start.toInt(), against,
         )
         dna.errors().let { if (it.isNotEmpty()) throw Refused(it.joinToString(" ")) }
         return dna
