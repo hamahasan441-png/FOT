@@ -1,9 +1,9 @@
 {
  "schema": 1,
- "updated_on": "2026-12-25",
+ "updated_on": "2026-12-26",
  "note": "Only findings that were checked in the code. Older repairs are in fot-qx/integration/PHASE03_POINT_IN_TIME_REPAIRS.md and PHASE13_VERIFICATION.md.",
  "counts": {
-  "FIXED": 46,
+  "FIXED": 47,
   "KEPT": 2,
   "OPEN": 2,
   "BLOCKED": 1
@@ -953,6 +953,24 @@
     "app/src/test/java/com/fot/app/TradeFlowUiTest.kt"
    ],
    "remaining": "Seven tests in one process: 4 of 7 runs were stuck before the repair, 0 of 8 after it."
+  },
+  {
+   "id": "DEF-052",
+   "severity": "LOW",
+   "area": "Research",
+   "title": "The mean of the worst trades counted one trade too many",
+   "effect": "1.0 - 0.95 is a little more than 0.05 in the arithmetic of a computer, so 6 of 100 results were taken instead of 5. The tail loss of a rule looked better than it was.",
+   "status": "FIXED",
+   "repair": "TailMetrics.cvar takes the rounding error away before it rounds up.",
+   "tests": [
+    "StatisticalValidationTest",
+    "RunNumbersTest"
+   ],
+   "commit": "796cc843",
+   "files": [
+    "core/autonomous/src/main/kotlin/com/fot/core/autonomous/stats/TailMetrics.kt"
+   ],
+   "remaining": ""
   }
  ]
 }
