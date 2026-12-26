@@ -1030,6 +1030,22 @@ class TerminalController(
     fun paperOverlay(pane: ChartPaneState): PaperChartOverlay? =
         runCatching { paperOverlaySource(pane.instrumentId, pane.timeframeLabel) }.noted("Paper trades on the chart").getOrNull()
 
+    /**
+     * The approved rule of the market of a pane, on its finished bars. Wired by the Quant OS controller, which answers
+     * with what it has and works out a new answer away from the main thread.
+     */
+    var ruleLayerSource: (pane: ChartPaneState, bars: List<Candle>) -> RuleLayerView? = { _, _ -> null }
+
+    /** False after the owner hid the signals of the approved rule. The chip stays. */
+    var ruleSignalsShown: Boolean by mutableStateOf(true)
+
+    /** The approved rule of the market of [pane], or null. Only live bars go on, so a dataset or demo chart has none. */
+    fun ruleLayer(pane: ChartPaneState): RuleLayerView? {
+        if (!isLive(pane)) return null
+        val index = state.panes.indexOf(pane).coerceAtLeast(0)
+        return runCatching { ruleLayerSource(pane, candlesFor(index, pane)) }.noted("The approved rule on the chart").getOrNull()
+    }
+
     /** Every trade overlay shown on [pane]: a research run, backtest trades, then paper trades. A replay hides what comes later. */
     fun tradeOverlays(pane: ChartPaneState): List<TradeOverlay> {
         playerOn(pane)?.let { return it.run.overlays(it.at) }

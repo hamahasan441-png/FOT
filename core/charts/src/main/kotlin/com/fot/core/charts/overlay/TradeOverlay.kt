@@ -7,7 +7,7 @@ enum class TradeSide { LONG, SHORT }
 enum class TradeOutcome(val label: String) { WIN("Win"), LOSS("Loss"), BREAKEVEN("Breakeven"), OPEN("Open") }
 
 /** Where a trade came from. The overlay looks the same for every source. */
-enum class TradeSource(val label: String) { BACKTEST("Backtest"), REPLAY("Replay"), PAPER("Paper") }
+enum class TradeSource(val label: String) { BACKTEST("Backtest"), REPLAY("Replay"), PAPER("Paper"), RULE("Approved rule") }
 
 data class TradePoint(val timeMs: Long, val price: Double)
 

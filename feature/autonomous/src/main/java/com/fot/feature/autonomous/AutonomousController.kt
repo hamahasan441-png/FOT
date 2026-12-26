@@ -579,6 +579,7 @@ class AutonomousController(
                 )
             }
         }
+        terminal.ruleLayerSource = ::ruleLayerFor
         terminal.datasetPart = { id, asOfMs ->
             worker.execute { loadChartDataset(id, open = false, untilMs = asOfMs?.let { chartPartEnd(id, it) }) { asOfMs?.let(terminal::replayUntil) } }
         }
@@ -1957,6 +1958,84 @@ class AutonomousController(
             is VersionStoreResult.Error -> "Review not started: ${r.code} — ${r.message}"
         }
         publish { message = msg; revision++ }
+    }
+
+    // ------------------------------------------------------------------ the approved rule on the live chart (§18)
+
+    private class RuleAnswer(val stamp: String, val view: com.fot.feature.workspace.terminal.RuleLayerView?)
+
+    /** The last answer for each market of a chart. The chart draws again when one comes. */
+    private var ruleAnswers: Map<String, RuleAnswer> by mutableStateOf(emptyMap())
+    private val ruleAsked: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+    private val ruleWorker by lazy {
+        java.util.concurrent.Executors.newSingleThreadExecutor { task -> Thread(task, "fot-rule-layer").apply { isDaemon = true; priority = Thread.MIN_PRIORITY } }
+    }
+
+    /**
+     * The approved rule of the market of [pane] on [bars]. Called while the chart draws: it answers with what it has, and
+     * when the rule, its tests, its alarm or the bars changed, it works out a new answer on its own thread.
+     */
+    private fun ruleLayerFor(pane: com.fot.core.charts.engine.ChartPaneState, bars: List<Candle>): com.fot.feature.workspace.terminal.RuleLayerView? {
+        val instrument = terminal.instruments.firstOrNull { it.id.value == pane.instrumentId } ?: return null
+        val timeframe = pane.timeframe()
+        val strategyId = com.fot.core.p23.qx.evolution.StrategyEvolution.strategyId(com.fot.core.p23.marketdata.live.Brokers.symbolAt(instrument), timeframe)
+        val versions = versionStore.versionsForStrategy(strategyId)
+        if (versions.isEmpty()) return null
+        val active = versionStore.activeVersionId(strategyId)
+        val version = com.fot.core.p23.qx.evolution.ApprovedRuleLayer.choose(versions, active) ?: return null
+        val seen = rules.tests.filter { it.versionId == version.versionId }
+        // Paper trades close on a new bar, so the bars stand for the alarm too.
+        val stamp = listOf(version.versionId, version.state, version.archived, active, seen.size, seen.lastOrNull()?.id, bars.size, bars.lastOrNull()?.openTimeEpochMs).joinToString("|")
+        val key = "${pane.instrumentId}|${pane.timeframeLabel}"
+        val have = ruleAnswers[key]
+        if (have?.stamp != stamp && ruleAsked.add("$key#$stamp")) {
+            val alarm = reviewSignals(version.versionId)?.second?.firstOrNull { it.flag == com.fot.core.autonomous.evolution.StrategyFlag.DEGRADATION_SUSPECTED }?.evidence
+            val series = orchestrator.buildMarketSeries(terminal.snapshotFor(pane)).copy(candles = bars)
+            ruleWorker.execute {
+                val view = runCatching { ruleView(instrument, version, active, series, alarm) }.getOrElse {
+                    com.fot.feature.workspace.terminal.RuleLayerView(version.name, "Not on these bars", "The rule could not run on these bars: ${it.javaClass.simpleName}.", drawn = false, fromMs = null, trades = emptyList())
+                }
+                publish { ruleAnswers = ruleAnswers + (key to RuleAnswer(stamp, view)) }
+                ruleAsked.remove("$key#$stamp")
+            }
+        }
+        return have?.view
+    }
+
+    /** Runs [version] on [series]. Reads files, so never on the main thread. */
+    private fun ruleView(
+        instrument: com.fot.core.model.Instrument, version: StrategyVersionRecord, active: String?, series: MarketSeries, alarm: String?,
+    ): com.fot.feature.workspace.terminal.RuleLayerView {
+        val planId = version.parametersNew[com.fot.core.p23.qx.evolution.StrategyEvolution.PLAN]
+        // The costs of its tests, so that the chart shows what was tested.
+        val costs = runCatching { qxPlanStore?.all()?.firstOrNull { it.specHash == planId }?.request?.costs }.getOrNull() ?: LiveSources.assumedCosts(instrument)
+        val tests = runCatching { forwardTests.all() }.getOrNull().orEmpty().filter { it.versionId == version.versionId }
+        val title = "${version.name}, version ${version.strategyVersion}"
+        fun price(p: Double) = String.format(java.util.Locale.ROOT, "%.${instrument.pricePrecision.coerceIn(0, 8)}f", p)
+        return when (val got = com.fot.core.p23.qx.evolution.ApprovedRuleLayer.layer(version, active, series, costs, tests, alarm)) {
+            is com.fot.core.p23.qx.evolution.ApprovedRuleLayer.Outcome.Stopped ->
+                com.fot.feature.workspace.terminal.RuleLayerView(title, "Stopped", "Its signals are not drawn. ${got.reason}", drawn = false, fromMs = null, trades = emptyList())
+            is com.fot.core.p23.qx.evolution.ApprovedRuleLayer.Outcome.Unavailable ->
+                com.fot.feature.workspace.terminal.RuleLayerView(title, "Not on these bars", got.reason, drawn = false, fromMs = null, trades = emptyList())
+            is com.fot.core.p23.qx.evolution.ApprovedRuleLayer.Outcome.Drawn -> {
+                val open = got.open
+                val trades = got.trades.map { t ->
+                    val drawn = TradeOverlayAdapters.fromSimulated(t, TradeSource.RULE)
+                    if (t === open) drawn.copy(exit = null, outcome = com.fot.core.charts.overlay.TradeOutcome.OPEN, rMultiple = null) else drawn
+                }
+                val side = open?.let { if (it.direction == com.fot.core.model.Direction.SHORT) "Short" else "Long" }
+                val count = got.trades.size
+                val now = if (open == null) "Now it is out of the market." else
+                    "Now ${side!!.lowercase()} from ${price(open.entryPrice)}, stop ${price(open.initialStopPrice)}" + (open.targetPrice.takeIf { it.isFinite() && it > 0.0 }?.let { ", target ${price(it)}" } ?: "") + "."
+                val signals = when (count) { 0 -> "No signal yet"; 1 -> "1 signal"; else -> "$count signals" }
+                com.fot.feature.workspace.terminal.RuleLayerView(
+                    title, state = side?.let { "$it now" } ?: if (count == 0) "No signal yet" else "Out of the market",
+                    text = "$signals on bars that its research never read, since ${com.fot.core.p23.agent.knowledge.KnowledgePack.day(got.fromMs)}. $now " +
+                        "Same engine and costs as its tests. Nothing here is an order, and no order leaves the phone.",
+                    drawn = true, fromMs = got.fromMs, trades = trades,
+                )
+            }
+        }
     }
 
     fun rejectVersion(versionId: String) {

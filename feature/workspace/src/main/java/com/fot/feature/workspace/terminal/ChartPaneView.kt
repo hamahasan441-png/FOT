@@ -358,6 +358,8 @@ fun FotChartPane(
     // V5 C03: strategy trades (backtest and paper) through one overlay spec, the paper position and HTF bars.
     val tradeOverlays = controller.tradeOverlays(pane)
     val paperChart = controller.paperOverlay(pane)
+    // The approved rule of this market: its own layer and chip, apart from the trades of a test or of paper.
+    val rule = controller.ruleLayer(pane)
     val selectedTradeId = controller.selectedTradeId
     val selectedTrade = selectedTradeId?.let { id -> tradeOverlays.firstOrNull { it.tradeId == id } }
     val htfBars = if (exactBars && controller.isLayerVisible(ChartLayers.HTF_OVERLAY) && pane.chartType.name != "RENKO") controller.htfBars(pane, allCandles) else emptyList()
@@ -925,6 +927,9 @@ fun FotChartPane(
                     }
                 }
                 controller.playerOn(pane)?.let { PlaybackLayer(it, frame, viewport, CHART_TEXT_SP * densityInfo.density * textScale) }
+                if (rule != null && rule.drawn && controller.ruleSignalsShown && controller.playerOn(pane) == null && pane.chartType.name != "RENKO") {
+                    RuleLayer(rule, frame, viewport, allCandles.lastOrNull()?.openTimeEpochMs ?: 0L, CHART_TEXT_SP * densityInfo.density * textScale)
+                }
                 val marks = if (controller.marks.shown) controller.marksOn(paneIndex) else emptyList()
                 if (live != null && isActive) LiveLayer(live, frame, viewport, controller.liveMarket(paneIndex), CHART_TEXT_SP * densityInfo.density * textScale, marks)
                 if (marks.isNotEmpty()) AnswerMarksLayer(controller.marks, marks, frame, viewport, CHART_TEXT_SP * densityInfo.density * textScale) { controller.marks.open(it); openMasterAi?.invoke() }
@@ -1001,6 +1006,7 @@ fun FotChartPane(
                     Icons.AutoMirrored.Filled.LastPage, "Show the newest bar", { controller.showNewest(paneIndex, pane) }, modifier = Modifier.align(Alignment.End).fotSurface(FotTheme.tokens.radius.tight), testTag = "terminal_newest_$paneIndex",
                 )
                 AiCapsule(stage, live?.scene?.takeIf { isActive && live.settings.liveView }, openMasterAi, Modifier.align(Alignment.CenterHorizontally)) { if (live != null && isActive) LiveControls(live, controller) }
+                if (rule != null && !controller.tableMode && controller.playerOn(pane) == null) RuleChip(rule, controller.ruleSignalsShown, { controller.ruleSignalsShown = it })
                 if (crosshairCandle != null && !controller.tableMode) Column(
                     modifier = Modifier
                         .fotSurface(FotTheme.tokens.radius.tight)
@@ -1627,7 +1633,7 @@ private fun tradeColor(colors: FotColors, role: TradeColorRole): Color = when (r
 }
 
 /** V5 C03: one trade, drawn only from [TradeOverlaySpec] so every source looks the same. */
-private fun DrawScope.drawTradeOverlay(
+internal fun DrawScope.drawTradeOverlay(
     mapper: ChartTimePriceMapper,
     plot: ChartPlot,
     trade: TradeOverlay,

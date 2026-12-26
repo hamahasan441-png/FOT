@@ -563,3 +563,31 @@ and backtests work.
 | `JForexMarket.java` compiled against JForex-API 2.13.99 and DDS2-jClient-JForex 3.6.51, checksums of `sdk.lock` | 0 | Compiled; nothing ran against the bank |
 
 Not run here: the whole `testDebugUnitTest` of all modules, lint and the app files. Nothing was tried with a real account of Dukascopy or on a phone.
+
+## 2026-12-26, session 3, part 2: the approved rule on the live chart
+
+The owner asked for the first step of the next work: an approved rule that draws its signals on the live chart (§18 of
+`docs/OMEGA_SCIENCE_MATRIX.md`).
+
+- `ApprovedRuleLayer` (core/p23) runs the approved version of a market on the finished bars of its live chart, in `BacktestLabEngine`, with
+  the costs of its plan and the warm-up of its tests. Only signals on bars after `knownToMs`, the last bar its research read, are kept: older
+  ones helped make the rule and prove nothing. A trade that the bars end in is shown as open.
+- It stops, and its chip says why, when the version is not the approved one any more (after a rollback), when its last decided test on new
+  bars was worse, or while the CUSUM alarm on its paper trades stands. A promoted version cannot be rejected or changed (`PROMOTED_IMMUTABLE`),
+  so these are the ways it stops. An undecided test after a worse one does not bring it back; a better one does.
+- The chart draws it as its own layer (`RuleLayer`): a dashed line where the new bars begin, and its trades through the same
+  `TradeOverlaySpec` as backtest and paper trades, with the new source *Approved rule*. A chip under the chart names the rule and its version
+  and what it does now (*Long now*, *Out of the market*, *Stopped*). A tap shows the whole sentence and a switch that hides its signals. Only a
+  live chart shows it: a dataset, the made-up prices or a replay do not.
+- The rule runs on its own background thread, and only when the version, its tests or the bars change. Until then the chart draws the last
+  answer.
+- No order is sent, and the chip says so.
+
+| Command | Exit code | Result |
+|---|---|---|
+| `:app:testDebugUnitTest` of 16 classes (the new `RuleLayerUiTest`, governance, rule versions, terminal, live data, trade overlays, replay, paper desk), `:feature:autonomous`, `:feature:workspace`, `:core:p23`, `:core:charts`, `:core:autonomous` tests, with `--continue` | 0 | 1,774 tests, 0 failed, 10 skipped, 14 min 10 s |
+| `RuleLayerUiTest`, `TerminalUiTest`, `LiveDataTest` again after the chip took design tokens | 0 | 24 tests, 0 failed |
+| The guard scans, V5 and OMEGA checks with their unit tests, as in CI | 0 | 0 failed. `scan_tokens` first failed on three `dp` values in `RuleLayer.kt`; they are tokens now |
+
+Not run here: the whole `testDebugUnitTest` of all modules, lint and the app files. Nothing was seen on a phone. No real approved rule exists on
+this machine: the tests make one, on the prices of a test exchange.
