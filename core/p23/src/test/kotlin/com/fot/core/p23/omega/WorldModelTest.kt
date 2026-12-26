@@ -2,6 +2,7 @@ package com.fot.core.p23.omega
 
 import com.fot.core.model.Candle
 import com.fot.core.model.Direction
+import com.fot.core.p23.omega.chart.ReadingWords
 import com.fot.core.p23.omega.engine.*
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -99,6 +100,12 @@ class WorldModelTest {
         events.clear()
         runtime.read(input(bars + MadeMarkets.walk(401).last()))
         assertTrue(events.filter { it.result is EngineResult.Ready }.none { it.reused })
+        // The clock of this runtime goes on by one millisecond with every look, and what is reused keeps the time of its calculation.
+        var clock = 0L
+        val timed = EngineRuntime(nanos = { clock += 1_000_000; clock })
+        assertEquals(EngineId.entries.toSet(), timed.read(input(bars)).nanos.filterValues { it == 1_000_000L }.keys)
+        assertEquals(timed.read(input(bars)).nanos.keys, EngineId.entries.toSet())
+        assertTrue(ReadingWords.slowest(WorldModel.read(input(bars), timed).second), " 1.0 ms" in ReadingWords.slowest(WorldModel.read(input(bars), timed).second))
         val broken = object : OmegaEngine<String>(EngineId.STRUCTURE, 1, setOf(Need.BARS), 0) { override fun compute(x: EngineInput): Computed<String> = error("broken for a test") }
         assertEquals("IllegalStateException: broken for a test", (broken.read(input(bars)) as EngineResult.Failed).error)
     }

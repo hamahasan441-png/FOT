@@ -102,6 +102,7 @@ Class names in the columns are unique file names without `.kt`.
 | 5.24 | Learning and negative knowledge | IMPLEMENTED | ResearchEngines, KnowledgeLedger, MissionCritique, MarketResearch | EngineTest, KnowledgeLedgerTest, OmegaMissionTest, ChartReaderTest | Every failed rule of this market with its reason and what must change before a new test |
 | 5.25 | Evidence graph without double counting | IMPLEMENTED | EvidenceGraph, ReadingSheet | EngineTest, ChartReaderTest |  |
 | 5.26 | World Model | IMPLEMENTED | WorldModel, CrossMarkets, SwingSplits, ReadingSheet, SideBySide, SideBySideSection | WorldModelTest, CrossMarketsTest, SwingSplitsTest, ReadingUiTest, SideBySideTest, SideBySideUiTest | Other markets are compared at the same bars, with their time, shared hours, correlation and SMT divergence. On the chart they are context and give no vote. Two datasets put side by side let a mission test such rules |
+| 5.27 | Time that each engine needs | IMPLEMENTED | EngineRuntime, ReadingWords, ReadingSheet | WorldModelTest, ReadingUiTest | The page of a reading names the three slowest. Times of a phone are not known here |
 
 ## 6 Master AI
 
@@ -146,6 +147,7 @@ Class names in the columns are unique file names without `.kt`.
 | 8.8 | Stress tests, all nine kinds | IMPLEMENTED | CostStress, MarketStress, CandidateChecks, BlockBootstrap, RuleParts | StatisticalValidationTest, MarketStressTest, QxValidationDesignTest, RunReplayUiTest | Spread and slippage: COST_STRESS. Latency, missing data: new gates. Regime shift: recorded, no gate. Parameters: PARAMETER_STABILITY. Bootstrap, placebo: BLOCK_BOOTSTRAP, RANDOM_ENTRY. Ablation: on the page of a rule, on demand |
 | 8.9 | CSV and JSON export, report, same result on a rerun | IMPLEMENTED | MissionExport, MissionExports, QxRunReplay | MissionExportTest | ZIP with trades, equity, settings, tries and SHA-256 of every file; the rules are computed again and compared. Prices are not exported |
 | 8.10 | Sharpe, Sortino, turnover, exposure, tail loss, intervals, spread of windows | IMPLEMENTED | RunNumbers, QxRunReplay, MissionReport, RunReplayPanel | RunNumbersTest, StatisticalValidationTest, MissionExportTest, RunReplayUiTest | Each number says how it is counted. Too few trades give no number |
+| 8.11 | Own times for signal, confirmation, order, fill and exit | IMPLEMENTED | SharedExecutionEngine, MissionExport, EventEngine | MissionExportTest, EventEngineTest | A test on bars sends the order when the signal bar closes, so confirmation and order have the same time there. The event simulator adds the delay |
 
 ## 9 Memory
 
@@ -156,6 +158,7 @@ Class names in the columns are unique file names without `.kt`.
 | 9.3 | Quotas, export, deletion by the owner | IMPLEMENTED | AppBackup, MissionExport, StoredBytes, StorageSection, SearchStore | AppBackupTest, MissionExportTest, SearchStoreTest, OwnerAlertsTest | Lists of finished missions can be deleted; the missions stay, because they say which bars were already used. Everything can be deleted after the word DELETE |
 | 9.4 | Drift stops trust in a rule | IMPLEMENTED | DegradationMonitor | R07GovernanceTest |  |
 | 9.5 | Model registry with range, version, calibration, rollback | IMPLEMENTED | LevelModels, LevelModel, LevelModelPanel | LevelModelsTest, LevelModelsUiTest | Versions, training range, features, calibration on new bars, and one button back to the model before |
+| 9.6 | Ten kinds of memory | IMPLEMENTED | AgentTask, ChatMessages, KnowledgePack, Artifacts, SearchStore, KnowledgeLedger, TrialRegistry, RunCards, QuestionBook, ResearchDirector | ConversationStoreTest, ArtifactFactoryTest, KnowledgeLedgerTest, QuestionBookTest, SearchStoreTest, AiModelUiTest | Section 11 of `docs/OMEGA_FINAL_REPORT.md` says where each kind stands. The owner can write a note that goes with every task of Master AI |
 
 ## 10 Safety
 
@@ -169,6 +172,7 @@ Class names in the columns are unique file names without `.kt`.
 | 10.6 | Demo orders, separate consent | BLOCKED | JForexDemoBroker | JForexDemoBrokerTest | Written and locked. Needs a demo account: docs/DEMO_ORDER_TRIAL.md |
 | 10.7 | Orders with real money | BLOCKED | - | - | Owner decisions V5-DEC-11 and V5-DEC-21, no verified account |
 | 10.8 | Keystore, TLS, redacted logs, scans | IMPLEMENTED | QxCredentialVault, LogRedactor | QxDevicePersistenceTest, LogRedactorTest, ManifestAndConfigTest | `check_secrets.py` ran here. `check_dependencies.py` asked osv.dev about 158 libraries: 0 known problems. CI asks again on every push |
+| 10.9 | Secure backup, deletion by the owner | IMPLEMENTED | AppBackup, BackupLock, BackupSection, StorageSection | BackupLockTest, AppBackupTest, BackupUiTest, OwnerAlertsTest | A password can lock the file (PBKDF2 with 600,000 rounds, AES-256-GCM). Keys are never in it. FOT cannot open it without the password |
 
 ## 11 Resources
 

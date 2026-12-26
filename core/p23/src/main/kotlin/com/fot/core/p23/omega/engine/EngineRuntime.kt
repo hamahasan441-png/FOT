@@ -28,7 +28,7 @@ object EngineRegistry {
 }
 
 /** The results of all engines at one time. */
-class Readings(val asOfMs: Long, val results: Map<EngineId, EngineResult<*>>) {
+class Readings(val asOfMs: Long, val results: Map<EngineId, EngineResult<*>>, /** How long the last calculation of each engine took. */ val nanos: Map<EngineId, Long> = emptyMap()) {
     fun ready(id: EngineId): EngineResult.Ready<*>? = results[id] as? EngineResult.Ready<*>
     /** The output of [engine], or null when it has none now. */
     @Suppress("UNCHECKED_CAST")
@@ -42,6 +42,7 @@ class Readings(val asOfMs: Long, val results: Map<EngineId, EngineResult<*>>) {
  */
 class EngineRuntime(val bus: OmegaBus = OmegaBus(), private val engines: List<OmegaEngine<*>> = EngineRegistry.all, private val nanos: () -> Long = System::nanoTime) {
     private val kept = HashMap<EngineId, Pair<Any, EngineResult<*>>>()
+    private val took = HashMap<EngineId, Long>()
 
     /** All that decides the result of an engine. */
     private fun key(e: OmegaEngine<*>, x: EngineInput): Any {
@@ -72,8 +73,10 @@ class EngineRuntime(val bus: OmegaBus = OmegaBus(), private val engines: List<Om
             // A defect or a running bar must not stick.
             if (old == null && r !is EngineResult.Failed) kept[e.id] = k to r
             out[e.id] = r
-            bus.send(OmegaEvent.Computed(x.asOfMs, r, nanos() - start, old != null))
+            val time = nanos() - start
+            if (old == null) took[e.id] = time
+            bus.send(OmegaEvent.Computed(x.asOfMs, r, time, old != null))
         }
-        return Readings(x.asOfMs, out)
+        return Readings(x.asOfMs, out, took.filterKeys { it in out })
     }
 }

@@ -91,7 +91,7 @@ object WorldModel {
             voices, graph.conflicts.map { (a, b) -> "${a.family.label} points up, ${b.family.label.lowercase()} down." }, unknown,
             Certainty.CONFIRMED, first.of(ProbabilityEngine)?.takeIf { !it.abstains }, cross)
         runtime.bus.send(OmegaEvent.World(x.asOfMs, state))
-        return state to Readings(x.asOfMs, results)
+        return state to Readings(x.asOfMs, results, first.nanos + planning?.nanos.orEmpty())
     }
 
     /**

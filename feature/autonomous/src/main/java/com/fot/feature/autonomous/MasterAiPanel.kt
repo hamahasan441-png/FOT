@@ -27,6 +27,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import com.fot.core.common.LogRedactor
 import com.fot.core.designsystem.components.FotBadge
 import com.fot.core.designsystem.components.FotButton
 import com.fot.core.designsystem.components.FotButtonSize
@@ -221,6 +222,7 @@ private fun TaskOffer(chat: MasterAiChat, offer: MasterAiTasks.Offer) {
         FotNotice("The model chooses tools of FOT and reads their results. Your question, the results and facts about the chart go to ${receivers(offer.price.model)}, " +
             (if (chat.settings.taskReadsAccount) "also your simulated account and research notes, as you allowed in Settings. " else "not your simulated account, your notes or knowledge that you imported. ") +
             (if (chat.settings.taskReadsChart) "Your drawings and the names of your markets go there too, as you allowed in Settings. " else "Of your drawings only their number goes there. ") +
+            (if (chat.settings.about.isNotBlank()) "Your note about yourself goes there too. " else "") +
             "It may open another market, bar size or earlier moment on your chart, draw there, store formulas and steps, and write down missions and downloads that wait for you. You can bring your chart back, undo a drawing and retire what was stored. It cannot start a mission or a download, ask for orders, change risk limits or run code. ${priceNote(offer.price.model)}", tone = colors.warning)
         if (!offer.price.nativeCalls) FotNotice("This model has no tool calls of its own and writes them as text. It may need more requests.", tone = colors.info)
         QuantActionRow {
@@ -300,6 +302,13 @@ internal fun MasterAiSettingsSection(chat: MasterAiChat) {
             Numbers("Requests of a task with tools at most", listOf(4, 10, 20), s.taskRequests, "master_ai_task_requests") { chat.changeSettings(s.copy(taskRequests = it)) }
             QuantActionRow { FotFilterChip("A task may read my simulated account and research notes", s.taskReadsAccount, { chat.changeSettings(s.copy(taskReadsAccount = !s.taskReadsAccount)) }, testTag = "master_ai_task_account") }
             QuantActionRow { FotFilterChip("A task may read my drawings and the names of my markets and datasets", s.taskReadsChart, { chat.changeSettings(s.copy(taskReadsChart = !s.taskReadsChart)) }, testTag = "master_ai_task_chart") }
+            var about by rememberSaveable(s.about) { mutableStateOf(s.about) }
+            FotTextField(about, { about = it.take(MasterAiSettings.MAX_ABOUT) }, "What every task should know about you", singleLine = false, testTag = "master_ai_about",
+                placeholder = "I trade gold on H1 in the London session and want short answers.",
+                supportingText = "It goes to your AI model with each task and no other time. Write no keys and no account numbers. An empty field sends nothing.")
+            // A key that was pasted by mistake is taken out before it is stored.
+            val note = LogRedactor.redact(about.trim())
+            FotButton("Save the note", onClick = { chat.changeSettings(s.copy(about = note)) }, enabled = note != s.about, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "master_ai_about_save")
             Numbers("Rules to test at most", listOf(1, 3, 6, 12), s.rules, "master_ai_rules") { chat.changeSettings(s.copy(rules = it)) }
             Numbers("Minutes at most", listOf(15, 60, 240), s.minutes, "master_ai_minutes") { chat.changeSettings(s.copy(minutes = it)) }
             Text("Voice and language", style = FotTheme.tokens.type.label, color = colors.textSecondary)

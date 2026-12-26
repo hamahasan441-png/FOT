@@ -44,6 +44,25 @@ class AiModelUiTest {
     private fun click(tag: String) { rule.onNodeWithTag(tag).performSemanticsAction(SemanticsActions.OnClick); rule.waitForIdle() }
     private fun waitUntil(condition: () -> Boolean) { rule.waitUntil(timeoutMillis = 60_000) { ShadowLooper.idleMainLooper(); condition() }; rule.waitForIdle() }
 
+    @Test fun theOwnerWritesWhatEveryTaskShouldKnow() {
+        val dir = temp.newFolder()
+        val c = controller(dir)
+        rule.setContent { QuantSettingsSections(c) }
+        rule.waitForIdle()
+        rule.onNodeWithTag("master_ai_about_save").assertIsNotEnabled()
+        rule.onNodeWithTag("master_ai_about").performTextInput("I want short answers. My key is sk-abcdefghijkl123.")
+        click("master_ai_about_save")
+        val stored = "I want short answers. My key is [REDACTED_KEY]."
+        assertEquals("a key is never stored here", stored, c.chat.settings.about)
+        rule.onNodeWithTag("master_ai_about").assertTextContains(stored)
+        rule.onNodeWithTag("master_ai_about_save").assertIsNotEnabled()
+        waitUntil { File(dir, "p23").walk().plus(dir.walk()).any { it.name == "master_ai_settings.json" && "short answers" in it.readText() } }
+        assertEquals(stored, controller(dir).chat.settings.about)
+        rule.onNodeWithTag("master_ai_about").performTextReplacement("")
+        click("master_ai_about_save")
+        assertEquals("", c.chat.settings.about)
+    }
+
     @Test fun anotherProviderNeedsItsPricesAndANewConsent() {
         val dir = temp.newFolder()
         val c = controller(dir)

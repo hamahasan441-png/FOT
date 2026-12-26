@@ -365,6 +365,26 @@ In the made market with a built-in lead the mission found it. The report still s
 | All modules (`testDebugUnitTest`, the `test` tasks, `lintDebug`) | 0 | 2,338 tests, 0 failed, 10 skipped, 24 min 24 s. Lint: 0 errors; 28 warnings in `:app` |
 | Every scan of `tools/`, as in CI | 0 | 19 commands, no finding |
 
+### Slice I3: the second pass over the contract
+
+Every sentence of sections 3 to 11 was compared with the code once more. Four things were missing:
+
+| Sentence of the contract | Now |
+|---|---|
+| §10 "Secure backups" | A password can lock the backup file: PBKDF2-HMAC-SHA-256 with 600,000 rounds, then AES-256-GCM in pieces of 64 KB. A cut, moved or changed piece is noticed. The password is never stored |
+| §5 "performance measurements" of each engine | The runtime keeps the time of the last calculation of each engine, and the page of a reading names the three slowest |
+| §9 "user memory" | The owner can write up to 400 letters that go with every task of Master AI. The offer of a task says so. A key that is pasted there is taken out before it is stored |
+| §8 "Separate signal time, confirmation time, order submission, fill and exit" | The engine kept them apart; the exported trades now have one column for each |
+
+Keys of Google (`AIza…`) are now also taken out of logs and left out of backups.
+
+| Command | Exit code | Result |
+|---|---|---|
+| `LogRedactorTest`, `BackupLockTest`, `AppBackupTest`, `WorldModelTest`, `ChartReaderTest`, `MissionExportTest`, `ConversationStoreTest`, `AgentRunnerTest` | 1 | 65 tests of `:core:p23`, 1 failed: a small file has one piece only, so a cut looks like a wrong password. The test now uses a longer file, and the text on the screen names both causes |
+| `AppBackupTest`, `BackupLockTest` after that | 0 | 0 failed |
+| Six test classes of `:app` | 1 | 28 tests, 1 failed: the test looked for a button that is hidden while an offer waits |
+| `MasterAiTaskTest` after the repair of the test | 0 | 0 failed |
+
 ### Next step
 
-The second pass over the contract (task I3): a password for the backup, the time of each engine, a note of the owner for Master AI, and the times of each step of a trade. Then the release phase.
+The release phase: clean build, all tests, lint, APK files with checksums, every scan once more, and the final report.

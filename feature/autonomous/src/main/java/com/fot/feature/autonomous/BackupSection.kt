@@ -5,6 +5,9 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -14,6 +17,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import com.fot.core.designsystem.components.FotButton
 import com.fot.core.designsystem.components.FotButtonSize
 import com.fot.core.designsystem.components.FotButtonVariant
@@ -50,6 +56,11 @@ class BackupController(private val backup: AppBackup, val versionCode: Int, priv
     /** Bytes of the data from before the last restore, or null. */
     var earlier: Long? by mutableStateOf(null)
         private set
+    /** Opens the chosen file again, which waits for its password, or null. */
+    var locked: (() -> InputStream?)? by mutableStateOf(null)
+        private set
+    /** The password of the backup that is saved next. It stays only in the memory of the process. */
+    private var password: CharArray? = null
     /** Said once after the start that finished a restore. */
     var notice: String? by mutableStateOf(
         when (outcome) {
@@ -82,26 +93,36 @@ class BackupController(private val backup: AppBackup, val versionCode: Int, priv
         }
     }
 
-    /** Writes the backup and reads it again from the file, because only that shows that it arrived whole. */
-    fun save(write: () -> OutputStream?, read: () -> InputStream?, priceHistory: Boolean) = run("Saving the backup") {
+    /** Keeps the password while the owner chooses a place for the file. */
+    fun keep(password: String?) { this.password = password?.toCharArray() }
+
+    /** Writes the backup and reads it again from the file, because only that shows that it arrived whole. [lock]ed it is never written without its password. */
+    fun save(write: () -> OutputStream?, read: () -> InputStream?, priceHistory: Boolean, lock: Boolean = false) = run("Saving the backup") {
+        val secret = if (lock) password ?: return@run "Android closed FOT while you chose a place, and the password was not kept. Nothing was written. Write the password again." else null
+        password = null
         val out = write() ?: return@run "The file could not be opened."
-        when (val made = backup.write(out, priceHistory)) {
+        val made = backup.write(out, priceHistory, secret)
+        when (made) {
             is BackupResult.Refused -> made.message
+            is BackupResult.Locked -> null
             is BackupResult.Done -> {
-                val found = read()?.let(backup::check)
+                val found = read()?.let { backup.check(it, secret) }
                 val left = if (made.leftOut.isEmpty()) "" else " Left out, because a text like an AI key is in it: ${made.leftOut.joinToString { it.substringAfterLast('/') }}."
-                if ((found as? BackupResult.Done)?.manifest == made.manifest) "The backup is saved and was read back: ${about(made.manifest)}.$left"
+                if ((found as? BackupResult.Done)?.manifest == made.manifest) "The backup is saved${if (secret == null) "" else ", locked with your password,"} and was read back: ${about(made.manifest)}.$left"
                 else "The file was written but could not be read back whole. ${(found as? BackupResult.Refused)?.message.orEmpty()} Do not rely on it; save the backup again to another place.".replace("  ", " ")
             }
         }
     }
 
     /** Checks a file and unpacks it next to the data. Nothing is replaced yet. */
-    fun open(read: () -> InputStream?) {
-        if (working == null) prepared = null
+    fun open(read: () -> InputStream?) = open(read, null)
+
+    fun open(read: () -> InputStream?, password: String?) {
+        if (working == null) { prepared = null; locked = null }
         run("Checking the file") {
-            when (val r = read()?.let(backup::prepare)) {
+            when (val r = read()?.let { backup.prepare(it, password?.toCharArray()) }) {
                 null -> "The file could not be opened."
+                is BackupResult.Locked -> { controller.publish { locked = read }; if (r.wrong) "This password does not open the file, or the start of the file is damaged. Nothing was changed." else null }
                 is BackupResult.Refused -> r.message + " Nothing was changed."
                 is BackupResult.Done -> { controller.publish { prepared = r.manifest }; null }
             }
@@ -111,6 +132,7 @@ class BackupController(private val backup: AppBackup, val versionCode: Int, priv
     fun cancel() {
         if (working != null) return
         prepared = null
+        locked = null
         run("Removing the unpacked file") { backup.cancel(); null }
     }
 
@@ -136,8 +158,16 @@ internal fun BackupSection(backups: BackupController) {
     val resolver = LocalContext.current.contentResolver
     // Kept, because Android can make the screen again while the file picker is open.
     var prices by rememberSaveable { mutableStateOf(true) }
+    var lock by rememberSaveable { mutableStateOf(false) }
+    // Never in the saved state of the screen, which Android writes to a file.
+    var password by remember { mutableStateOf("") }
+    var again by remember { mutableStateOf("") }
     val create = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
         if (uri != null) backups.save({ resolver.openOutputStream(uri, "wt") }, { resolver.openInputStream(uri) }, prices)
+    }
+    // Other bytes than a ZIP file, so another kind of file.
+    val createLocked = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+        if (uri != null) backups.save({ resolver.openOutputStream(uri, "wt") }, { resolver.openInputStream(uri) }, prices, lock = true)
     }
     val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) backups.open { resolver.openInputStream(uri) }
@@ -149,15 +179,36 @@ internal fun BackupSection(backups: BackupController) {
         subtitle = "One file with your research, paper trades, drawings, chats and settings. Without it they are lost when FOT is removed from this phone.") {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(t.space.space2)) {
             backups.sizes?.let { (data, history) -> FotKeyValueRow("Stored now", "${storageSize(data)} and ${storageSize(history)} of price history") }
-            QuantActionRow { FotFilterChip("With price history", prices, { prices = !prices }, testTag = "backup_prices") }
-            FotNotice("The AI key is never in the file. The file is not encrypted: whoever has it can read your research and chats.", tone = t.colors.textSecondary)
             QuantActionRow {
-                FotButton("Save a backup", { create.launch("fot-backup-${fmtTime(System.currentTimeMillis()).take(10)}.zip") }, enabled = idle, size = FotButtonSize.SMALL, testTag = "backup_save")
+                FotFilterChip("With price history", prices, { prices = !prices }, testTag = "backup_prices")
+                FotFilterChip("Lock with a password", lock, { lock = !lock }, testTag = "backup_lock")
+            }
+            if (lock) {
+                PasswordField("Password, at least $MIN_PASSWORD characters", password, "backup_password") { password = it }
+                PasswordField("The same password again", again, "backup_password_again") { again = it }
+            }
+            FotNotice(
+                "AI keys are never in the file. " + if (lock) "Write the password down: without it nobody can open the file, not even FOT." else "Without a password, whoever has the file can read your research and chats.",
+                tone = t.colors.textSecondary,
+            )
+            QuantActionRow {
+                FotButton("Save a backup", {
+                    val name = "fot-backup-${fmtTime(System.currentTimeMillis()).take(10)}"
+                    if (lock) { backups.keep(password); password = ""; again = ""; createLocked.launch("$name.fotlock") } else create.launch("$name.zip")
+                }, enabled = idle && (!lock || password.length >= MIN_PASSWORD && password == again), size = FotButtonSize.SMALL, testTag = "backup_save")
                 FotButton("Restore from a file", { open.launch(arrayOf("application/zip", "application/octet-stream", "application/x-zip-compressed")) }, enabled = idle,
                     variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "backup_open")
             }
             backups.working?.let { FotNotice("$it…", tone = t.colors.textSecondary, testTag = "backup_working") }
             backups.message?.let { FotNotice(it, tone = t.colors.textPrimary, testTag = "backup_message") }
+            backups.locked?.let { read ->
+                var word by remember(read) { mutableStateOf("") }
+                PasswordField("The password of this file", word, "backup_open_password") { word = it }
+                QuantActionRow {
+                    FotButton("Open it", { backups.open(read, word) }, enabled = idle && word.isNotEmpty(), size = FotButtonSize.SMALL, testTag = "backup_unlock")
+                    FotButton("Cancel", backups::cancel, enabled = idle, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "backup_unlock_cancel")
+                }
+            }
             backups.prepared?.let { m ->
                 FotNotice(
                     "The file is whole: ${BackupController.about(m)}. It replaces what FOT holds now" + (if (m.priceHistory) "" else ", except the price history") + ", and FOT starts again. " +
@@ -179,6 +230,14 @@ internal fun BackupSection(backups: BackupController) {
         }
     }
 }
+
+private const val MIN_PASSWORD = 10
+
+@Composable
+private fun PasswordField(label: String, value: String, tag: String, onChange: (String) -> Unit) = OutlinedTextField(
+    value, onChange, modifier = Modifier.fillMaxWidth().testTag(tag), singleLine = true, label = { Text(label) },
+    visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+)
 
 /** The first tap only asks. */
 @Composable
