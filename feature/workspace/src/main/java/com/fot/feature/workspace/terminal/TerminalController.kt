@@ -56,6 +56,9 @@ import com.fot.core.fixtures.SyntheticFixtures
 import com.fot.core.marketdata.MarketConnectionState
 import com.fot.core.p23.marketdata.catalog.ChartDataset
 import com.fot.core.p23.marketdata.catalog.ChartDatasets
+import com.fot.core.p23.marketdata.live.Broker
+import com.fot.core.p23.marketdata.live.BrokerPair
+import com.fot.core.p23.marketdata.live.Brokers
 import com.fot.core.p23.marketdata.live.LiveFeedSettings
 import com.fot.core.p23.marketdata.live.LiveFeedStore
 import com.fot.core.p23.marketdata.live.LiveSeriesId
@@ -808,6 +811,46 @@ class TerminalController(
     fun isLive(pane: ChartPaneState = state.activePane()): Boolean = !isDataset(pane) && !instrumentFor(pane).demoOnly
 
     fun liveStateFor(pane: ChartPaneState): LiveSeriesState? = liveStates["${pane.instrumentId}|${pane.timeframeLabel}"]
+
+    /** Every pair of each connected broker, as the broker gave it. The live feed fills it after a connection. */
+    var brokerPairs: Map<Broker, List<BrokerPair>> by mutableStateOf(emptyMap())
+        private set
+
+    fun publishBrokerPairs(broker: Broker, pairs: List<BrokerPair>) {
+        brokerPairs = if (pairs.isEmpty()) brokerPairs - broker else brokerPairs + (broker to pairs)
+    }
+
+    /** Adds a pair of a broker that is not followed yet and shows it. The live feed sets it; null without one. */
+    var openPair: ((Broker, String) -> Unit)? = null
+
+    /** Reads the full lists of the connected brokers when they are not known yet. The live feed sets it. */
+    var askPairs: (() -> Unit)? = null
+
+    /** The newest word of the live feed to the owner, or null. */
+    var liveMessage: String? by mutableStateOf(null)
+
+    /** The brokers that give prices now. */
+    fun connectedBrokers(): List<Broker> = buildList {
+        if (liveSettings.bridgeActive) add(Broker.DUKASCOPY)
+        if (liveSettings.active) add(Broker.BINANCE)
+    }
+
+    /**
+     * What the market chooser offers: the pairs of the connected brokers and the opened datasets. The made-up demo
+     * markets are there only while no broker gives prices, and the market of the active pane always.
+     */
+    fun pickable(): List<Instrument> {
+        val live = liveSettings.instruments.filter { liveSettings.activeFor(it) }
+        val shown = instrumentFor(state.activePane())
+        val demo = if (live.isEmpty()) SyntheticFixtures.instruments else SyntheticFixtures.instruments.filter { it.id == shown.id }
+        return demo + live + datasets.values.map { it.instrument }
+    }
+
+    /** The pairs of [broker] that the owner does not follow yet. */
+    fun unfollowedPairs(broker: Broker): List<BrokerPair> {
+        val mine = liveSettings.instruments.filter { Brokers.of(it) == broker }.map(Brokers::symbolAt).toSet()
+        return brokerPairs[broker].orEmpty().filter { it.symbol !in mine }
+    }
 
     /** True while the watchlist is on the screen. The feed then also follows one hour candles of every live symbol. */
     var watchlistShown: Boolean by mutableStateOf(false)

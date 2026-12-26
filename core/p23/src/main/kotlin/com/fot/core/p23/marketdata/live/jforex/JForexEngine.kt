@@ -120,15 +120,17 @@ class JForexEngine(private val loader: ClassLoader, home: File, override val dem
 
     private fun isConnected() = call(iClient, client, "isConnected", arrayOf()) as Boolean
 
-    /** Prices arrive only for instruments that were asked for. */
+    /**
+     * Prices arrive only for instruments that were asked for. The set is kept in the order of the last question, so when
+     * it is full the market that was asked for longest ago is let go. The feed asks again for every market it shows.
+     */
     private fun follow(instrument: Any) {
         val next = synchronized(followed) {
-            if (instrument in followed) return
-            if (followed.size >= MAX_INSTRUMENTS) throw BankMarket.Refused(400, "TOO_MANY", "FOT follows at most $MAX_INSTRUMENTS markets of Dukascopy at a time. Log in again to begin a new list.")
-            LinkedHashSet(followed).apply { add(instrument) }
+            if (instrument in followed) { followed.remove(instrument); followed.add(instrument); return }
+            nextFollowed(followed, instrument, MAX_INSTRUMENTS)
         }
         ask { subscribe(next) }
-        synchronized(followed) { followed.add(instrument) }
+        synchronized(followed) { followed.clear(); followed.addAll(next) }
     }
 
     private fun subscribe(instruments: Set<Any>) {
@@ -269,8 +271,12 @@ class JForexEngine(private val loader: ClassLoader, home: File, override val dem
     companion object {
         const val DEMO_ADDRESS = "https://platform.dukascopy.com/demo/jforex.jnlp"
         const val LIVE_ADDRESS = "https://platform.dukascopy.com/live/jforex.jnlp"
-        private const val MAX_INSTRUMENTS = 20
+        internal const val MAX_INSTRUMENTS = 20
         private const val ANSWER_SECONDS = 40L
+
+        /** [followed] with [added] as the newest, and without the oldest ones beyond [max]. */
+        internal fun <T> nextFollowed(followed: Collection<T>, added: T, max: Int): LinkedHashSet<T> =
+            LinkedHashSet(followed.filter { it != added }.takeLast(max - 1)).apply { add(added) }
 
         private fun call(type: Class<*>, target: Any, name: String, params: Array<Class<*>>, vararg args: Any?): Any? = try {
             type.getMethod(name, *params).invoke(target, *args)

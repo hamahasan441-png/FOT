@@ -209,7 +209,7 @@ class P23Facade(
     val integrityGuardian: IntegrityGuardian = IntegrityGuardian(quarantineDir = if (persist && filesDir != null) File(dir, "quarantine") else null, nowMs = nowMs)
 
     /** The brokers that the app knows, connected or not. */
-    val brokers: List<com.fot.core.p23.marketdata.BrokerAdapter> = listOf(com.fot.core.p23.marketdata.JForexAdapter, com.fot.core.p23.marketdata.DukascopyBinaryAdapter)
+    val brokers: List<com.fot.core.p23.marketdata.BrokerAdapter> = listOf(com.fot.core.p23.marketdata.JForexAdapter, com.fot.core.p23.marketdata.DukascopyBinaryAdapter, com.fot.core.p23.marketdata.RithmicAdapter)
 
     val statusRegistry: StatusRegistry = StatusRegistry()
     val providerHealthMonitor = ProviderHealthMonitor()

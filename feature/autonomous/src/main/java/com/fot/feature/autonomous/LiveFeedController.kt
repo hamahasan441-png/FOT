@@ -9,6 +9,9 @@ import com.fot.core.model.Instrument
 import com.fot.core.model.Timeframe
 import com.fot.core.p23.marketdata.fetch.DownloadTransport
 import com.fot.core.p23.marketdata.live.BinanceSpotProvider
+import com.fot.core.p23.marketdata.live.Broker
+import com.fot.core.p23.marketdata.live.BrokerPair
+import com.fot.core.p23.marketdata.live.Brokers
 import com.fot.core.p23.marketdata.live.BridgeListing
 import com.fot.core.p23.marketdata.live.BridgeStatus
 import com.fot.core.p23.marketdata.live.ExchangeListing
@@ -90,12 +93,38 @@ class LiveFeedController internal constructor(
     /** True while a new symbol is checked with the exchange. */
     var checking: Boolean by mutableStateOf(false)
         private set
-    var message: String? by mutableStateOf(null)
-        private set
+    /** The newest word to the owner. The terminal holds it, so the watchlist shows it as well. */
+    var message: String?
+        get() = terminal.liveMessage
+        private set(value) { terminal.liveMessage = value }
 
-    fun setTermsAccepted(accepted: Boolean) = change(settings.copy(termsAccepted = accepted))
+    init {
+        terminal.openPair = { broker, symbol -> openPair(broker, symbol) }
+        terminal.askPairs = { askPairs() }
+    }
 
-    fun setEnabled(enabled: Boolean) = change(settings.copy(enabled = enabled))
+    private var pairsAfterMs = 0L
+
+    /** Reads the lists of the connected brokers that are not known yet, at most every few minutes. Started by a screen that shows them. */
+    private fun askPairs() {
+        val now = System.currentTimeMillis()
+        if (now < pairsAfterMs) return
+        pairsAfterMs = now + PAIRS_PAUSE_MS
+        if (settings.active && exchangeMarkets.isEmpty()) loadExchangeMarkets()
+        if (settings.bridgeActive && bankInstruments.isEmpty() && (!settings.inApp || inApp.phase == JForexInApp.Phase.LoggedIn)) loadBankInstruments()
+    }
+
+    fun setTermsAccepted(accepted: Boolean) = switchExchange(settings.copy(termsAccepted = accepted))
+
+    fun setEnabled(enabled: Boolean) = switchExchange(settings.copy(enabled = enabled))
+
+    /** Right after the exchange was switched on, its pairs are read, and its main ones open when the owner has none. */
+    private fun switchExchange(next: LiveFeedSettings) {
+        val was = settings.active
+        change(next)
+        if (!was && settings.active) loadExchangeMarkets(start = true)
+        if (!settings.active) { exchangeMarkets = emptyList(); terminal.publishBrokerPairs(Broker.BINANCE, emptyList()) }
+    }
 
     /** Says whether a paper order or position still needs the prices of a market. */
     internal var held: (String) -> Boolean = { false }
@@ -117,12 +146,12 @@ class LiveFeedController internal constructor(
         checkBridge()
     }
 
-    /** Logs in to Dukascopy inside FOT and switches its prices on. */
+    /** Logs in to Dukascopy inside FOT, switches its prices on, reads its instruments and opens the main ones. */
     fun loginInApp(user: String, password: String) = inApp.login(user, password) {
         bridgeStatus = null
         change(settings.copy(bridge = true, inApp = true))
         checkBridge()
-        loadBankInstruments()
+        loadBankInstruments(start = true)
     }
 
     fun logoutInApp() {
@@ -134,16 +163,104 @@ class LiveFeedController internal constructor(
     /** Every instrument the bank offers to the account, read once after the login. */
     var bankInstruments: List<BridgeListing> by mutableStateOf(emptyList())
         private set
+    private var loadingBank = false
 
-    fun loadBankInstruments() {
-        if (!settings.bridgeActive) return
+    /** Reads every instrument of the bank. With [start], the main pairs are added and shown when the owner has none of the bank. */
+    fun loadBankInstruments(start: Boolean = false) {
+        if (!settings.bridgeActive || loadingBank) return
+        loadingBank = true
         thread(name = "fot-bank-instruments", isDaemon = true) {
-            val got = runCatching { bridge.instruments() }.getOrNull()
+            fun read() = runCatching { bridge.instruments() }.getOrElse { ProviderResult.Failure("LIST_FAILED", "The instruments of Dukascopy could not be read: ${it.javaClass.simpleName}.") }
+            var got = read()
+            // Right after the login the bank can still be sending its list. An empty one is asked for again.
+            var tries = 1
+            while (got is ProviderResult.Success && got.value.isEmpty() && tries < EMPTY_LIST_TRIES) { Thread.sleep(EMPTY_LIST_PAUSE_MS); got = read(); tries++ }
+            if (got is ProviderResult.Success && got.value.isEmpty()) got = ProviderResult.Failure("NO_INSTRUMENTS", "Dukascopy gave no instrument for this account yet. Tap Check again in a minute.")
             publish {
+                loadingBank = false
                 when (got) {
-                    is ProviderResult.Success -> bankInstruments = got.value
+                    is ProviderResult.Success -> {
+                        bankInstruments = got.value
+                        terminal.publishBrokerPairs(Broker.DUKASCOPY, got.value.map { BrokerPair(it.symbol, it.name, it.type) })
+                        if (start) startPairs(Broker.DUKASCOPY, got.value.map { it.symbol })
+                    }
+                    is ProviderResult.Failure -> message = "The instruments of Dukascopy could not be read: ${got.message}"
+                }
+            }
+        }
+    }
+
+    /**
+     * Right after a connection. When the owner follows no market of [broker] yet, its main pairs among [offered] are added;
+     * the first one goes on the chart when the chart shows made-up prices. So live prices are on the screen without a step.
+     */
+    private fun startPairs(broker: Broker, offered: Collection<String>) {
+        if (!connected(broker)) return
+        val mine = settings.instruments.filter { Brokers.of(it) == broker }
+        if (mine.isNotEmpty()) { showIfDemo(mine.first()); return }
+        val wanted = Brokers.starters(broker, offered)
+        if (wanted.isEmpty()) return
+        val source: LiveBarSource = if (broker == Broker.DUKASCOPY) bridge else provider
+        thread(name = "fot-start-pairs", isDaemon = true) {
+            val got = wanted.map { runCatching { source.lookup(it) }.getOrElse { e -> ProviderResult.Failure("LOOKUP_FAILED", "$it could not be checked: ${e.javaClass.simpleName}.") } }
+            publish {
+                if (!connected(broker)) return@publish
+                val found = got.mapNotNull { (it as? ProviderResult.Success)?.value }
+                val room = (LiveFeedStore.MAX_INSTRUMENTS - settings.instruments.size).coerceAtLeast(0)
+                val added = found.filter { i -> settings.instruments.none { it.id == i.id } }.take(room)
+                if (added.isEmpty()) {
+                    message = (got.firstOrNull { it is ProviderResult.Failure } as? ProviderResult.Failure)?.let { "The main pairs of ${broker.label} could not be added: ${it.message}" }
+                        ?: if (room == 0) "The list is full (${LiveFeedStore.MAX_INSTRUMENTS} symbols), so no pair of ${broker.label} was added." else null
+                    return@publish
+                }
+                change(settings.copy(instruments = settings.instruments + added))
+                message = "Added ${added.joinToString { Brokers.symbolAt(it) }} of ${broker.label}. Every other pair is in the watchlist of the chart."
+                showIfDemo(added.first())
+            }
+        }
+    }
+
+    private fun connected(broker: Broker): Boolean = when (broker) {
+        Broker.DUKASCOPY -> settings.bridgeActive
+        Broker.BINANCE -> settings.active
+        Broker.RITHMIC -> false
+    }
+
+    /** Shows [instrument] when the active pane shows made-up prices. A market, a dataset or a replay that the owner chose stays. */
+    private fun showIfDemo(instrument: Instrument) {
+        val pane = terminal.state.activePane()
+        if (terminal.state.replayAsOfMs == null && !terminal.isDataset(pane) && terminal.instrumentFor(pane).demoOnly) openOnChart(instrument.symbol)
+    }
+
+    /**
+     * Shows [symbol] of [broker] on the chart, from the full list of the broker. A pair that is not followed yet is checked
+     * with the broker and added first; when the list is full, the oldest one that no pane shows and no paper order holds
+     * makes room, and the owner is told which one.
+     */
+    fun openPair(broker: Broker, symbol: String) {
+        val id = Brokers.idOf(broker, symbol)
+        if (settings.instruments.any { it.id.value == id }) { openOnChart(id); return }
+        if (!connected(broker)) { message = "${broker.label} is not connected. Connect it under Settings, Market data."; return }
+        if (checking) { message = "FOT is still asking ${broker.label}. Tap $symbol again in a moment."; return }
+        val spare = if (settings.instruments.size < LiveFeedStore.MAX_INSTRUMENTS) null else {
+            val shown = terminal.state.panes.map { it.instrumentId }.toSet()
+            settings.instruments.firstOrNull { it.id.value !in shown && !held(it.symbol) }
+                ?: run { message = "The list is full (${LiveFeedStore.MAX_INSTRUMENTS} symbols), and each one is on a chart or held by a paper order. Remove one first."; return }
+        }
+        val source: LiveBarSource = if (broker == Broker.DUKASCOPY) bridge else provider
+        checking = true
+        message = null
+        thread(name = "fot-open-pair", isDaemon = true) {
+            val got = runCatching { source.lookup(symbol) }.getOrElse { ProviderResult.Failure("LOOKUP_FAILED", "$symbol could not be checked: ${it.javaClass.simpleName}.") }
+            publish {
+                checking = false
+                when (got) {
                     is ProviderResult.Failure -> message = got.message
-                    null -> {}
+                    is ProviderResult.Success -> if (connected(broker)) {
+                        change(settings.copy(instruments = settings.instruments.filter { it.id != spare?.id && it.id != got.value.id } + got.value))
+                        openOnChart(got.value.symbol)
+                        message = spare?.let { "${Brokers.symbolAt(it)} left the list to make room for $symbol." }
+                    }
                 }
             }
         }
@@ -153,7 +270,8 @@ class LiveFeedController internal constructor(
     var exchangeMarkets: List<ExchangeListing> by mutableStateOf(emptyList())
         private set
 
-    fun loadExchangeMarkets() {
+    /** Reads every pair of the exchange. With [start], the main pairs are added and shown when the owner has none of the exchange. */
+    fun loadExchangeMarkets(start: Boolean = false) {
         if (checking || !settings.active) return
         checking = true
         message = null
@@ -162,8 +280,12 @@ class LiveFeedController internal constructor(
             publish {
                 checking = false
                 when (got) {
-                    is ProviderResult.Success -> exchangeMarkets = got.value
-                    is ProviderResult.Failure -> message = got.message
+                    is ProviderResult.Success -> {
+                        exchangeMarkets = got.value
+                        terminal.publishBrokerPairs(Broker.BINANCE, got.value.map { BrokerPair(it.symbol, it.symbol, "Spot") })
+                        if (start) startPairs(Broker.BINANCE, got.value.map { it.symbol })
+                    }
+                    is ProviderResult.Failure -> message = "The pairs of Binance could not be read: ${got.message}"
                 }
             }
         }
@@ -171,17 +293,23 @@ class LiveFeedController internal constructor(
 
     fun disconnectBridge(forget: Boolean) {
         bridgeStatus = null
+        bankInstruments = emptyList()
+        terminal.publishBrokerPairs(Broker.DUKASCOPY, emptyList())
         change(settings.copy(bridge = false, pairingCode = settings.pairingCode.takeUnless { forget }))
     }
 
-    /** Asks the bridge how it is. */
+    /** Asks the bridge how it is. Once it is connected, its instruments are read, and the main ones open when the owner has none. */
     fun checkBridge() {
         if (checking || !settings.bridgeActive) return
         checking = true
         bridgeStatus = null
         thread(name = "fot-bridge-status", isDaemon = true) {
             val got = runCatching { bridge.status() }.getOrElse { ProviderResult.Failure("STATUS_FAILED", "The bridge could not be asked: ${it.javaClass.simpleName}.") }
-            publish { checking = false; if (settings.bridgeActive) bridgeStatus = got }
+            publish {
+                checking = false
+                if (settings.bridgeActive) bridgeStatus = got
+                if ((got as? ProviderResult.Success)?.value?.connected == true && bankInstruments.isEmpty()) loadBankInstruments(start = true)
+            }
         }
     }
 
@@ -281,5 +409,8 @@ class LiveFeedController internal constructor(
     private companion object {
         const val CONTRACT_AGE_MS = 30L * 24 * 60 * 60_000
         const val CONTRACT_PAUSE_MS = 10L * 60_000
+        const val PAIRS_PAUSE_MS = 5L * 60_000
+        const val EMPTY_LIST_TRIES = 5
+        const val EMPTY_LIST_PAUSE_MS = 3_000L
     }
 }

@@ -10,6 +10,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
 import com.fot.core.designsystem.theme.FotTheme
 import com.fot.core.p23.marketdata.ProviderMatrix
 import com.fot.core.p23.marketdata.quotes.QuoteManifest
@@ -47,6 +48,18 @@ class SourcesUiTest {
         rule.waitForIdle()
         assertTrue(shown("source_open_rithmic"))
         assertTrue(rule.onAllNodesWithText(blocked.functions.first().reason).fetchSemanticsNodes().isNotEmpty())
+    }
+
+    @Test fun `rithmic lists its futures, says what a connection needs and asks for no login`() {
+        val c = controller()
+        rule.setContent { FotTheme { Column(Modifier.verticalScroll(rememberScrollState())) { QuantSettingsSections(c, startOpen = setOf(SettingsCategory.MARKET_DATA)) } } }
+        rule.onNodeWithTag("rithmic").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithTag("rithmic_state").performScrollTo().assertIsDisplayed()
+        com.fot.core.p23.marketdata.live.Brokers.RITHMIC_FUTURES.forEach { assertTrue(it.symbol, shown("rithmic_pair_${it.symbol}")) }
+        rule.onNodeWithTag("rithmic_filter").performScrollTo().performTextInput("gold")
+        rule.waitForIdle()
+        assertTrue(shown("rithmic_pair_GC") && shown("rithmic_pair_MGC"))
+        assertTrue(!shown("rithmic_pair_ES"))
     }
 
     @Test fun `saved bid and ask are shown, checked and deleted after a second tap`() {

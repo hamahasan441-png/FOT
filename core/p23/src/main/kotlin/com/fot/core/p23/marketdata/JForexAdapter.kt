@@ -5,25 +5,49 @@ import com.fot.core.marketdata.ProviderResult
 private const val NO_REAL_MONEY = "FOT has no path for orders with real money."
 
 /**
- * Dukascopy JForex. The official SDK 3.6.51 was examined on 2026-12-24 (fot-qx/integration/PHASE08_BROKER_COMPATIBILITY.md):
- * it is the desktop client, it states no licence for use inside another app, and what follows the answer of the login
- * server was not seen. So the app holds no part of it and opens no connection to the bank.
- *
- * Live prices take another way: the owner runs the SDK in Termux on the same phone, and the app reads candles from that
- * bridge (`live/JForexBridgeSource`). It is a source of prices and no broker connection.
+ * Dukascopy JForex. The owner downloads the official SDK into FOT, or runs it in Termux on the same phone (V5-DEC-14),
+ * and logs in with an own account. Through it FOT reads prices, bars and the list of instruments. It sends no order:
+ * the adapter for demo orders stays locked until somebody tried it on a demo account (`omega/orders/JForexDemoBroker`).
  */
 object JForexAdapter : BrokerAdapter {
-    private const val WHY = "The official SDK may not be put into the app without a permission of Dukascopy, and nobody has tested it on a phone with an account."
+    private const val PRICES = "With your account, through the SDK that you download into FOT or the Termux bridge. Nobody has tried it on a phone with an account yet."
+    private const val NOT_READ = "FOT reads prices only. It never asks the SDK for the account."
     override val id = "jforex"
     override val label = "Dukascopy JForex"
+    override val functions = BrokerFunction.entries.map { f ->
+        when (f) {
+            BrokerFunction.LOGIN, BrokerFunction.LIVE_QUOTES, BrokerFunction.HISTORICAL_BARS, BrokerFunction.INSTRUMENTS -> FunctionStatus(f, FunctionState.AVAILABLE, PRICES)
+            BrokerFunction.HISTORICAL_TICKS -> FunctionStatus(f, FunctionState.OFF, "FOT asks the SDK for bars only. Ticks that you have can be imported under Research, Data.")
+            BrokerFunction.MARKET_DEPTH -> FunctionStatus(f, FunctionState.OFF, "FOT does not read the depth of the bank.")
+            BrokerFunction.ACCOUNT, BrokerFunction.POSITIONS, BrokerFunction.TRADE_HISTORY -> FunctionStatus(f, FunctionState.OFF, NOT_READ)
+            BrokerFunction.REAL_ORDERS -> FunctionStatus(f, FunctionState.OFF, NO_REAL_MONEY)
+        }
+    }
+    override val needs = listOf(
+        "A demo account with Dukascopy. Log in under Settings, Market data, Dukascopy: inside FOT, or with the Termux bridge.",
+        "A live account asks for a PIN picture that Android cannot show inside FOT. Use the Termux bridge for it.",
+        "Login and password stay in memory while FOT runs and are never stored, so FOT asks for them after every start.",
+    )
+    override fun connect(): ProviderResult<BrokerSession> =
+        ProviderResult.Failure("NEEDS_LOGIN", "Log in under Settings, Market data, Dukascopy. No connection was tried from here.")
+}
+
+/**
+ * Rithmic. It lets an app log in only after the app passed the conformance test of Rithmic, and gives its protocol and a
+ * test login only to developers it accepted. FOT has neither, so it opens no connection and claims none.
+ */
+object RithmicAdapter : BrokerAdapter {
+    private const val WHY = "Rithmic lets an app log in only after the app passed its conformance test. FOT has not taken it."
+    override val id = "rithmic"
+    override val label = "Rithmic"
     override val functions = BrokerFunction.entries.map { f ->
         if (f == BrokerFunction.REAL_ORDERS) FunctionStatus(f, FunctionState.OFF, NO_REAL_MONEY) else FunctionStatus(f, FunctionState.BLOCKED, WHY)
     }
     override val needs = listOf(
-        "Live prices do not need this: the SDK that the owner downloads into the app, or the JForex bridge, gives them. See Settings > Market data > Dukascopy.",
-        "A written permission of Dukascopy to ship its SDK, or parts of it, in an Android app.",
-        "A demo account of the owner, for a test of the login and the prices on a phone.",
-        "Until then: files with past ticks or bars that the owner has can be imported under Research > Data.",
+        "An account with a futures broker or a funded-account firm that clears through Rithmic, with access for apps switched on by that firm.",
+        "The protocol files and a test login from Rithmic, then its conformance test of FOT. Only after it Rithmic names the servers for real accounts.",
+        "Paid market data of the exchanges, for example CME Group, on that account.",
+        "Until then: past futures bars that you have can be imported under Research, Data.",
     )
     override fun connect(): ProviderResult<BrokerSession> = ProviderResult.Failure("BLOCKED", "$WHY No connection was tried.")
 }
