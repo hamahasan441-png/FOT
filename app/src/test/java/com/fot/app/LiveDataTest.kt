@@ -364,18 +364,21 @@ class LiveDataTest {
         click("live_terms")
         assertEquals("nothing is requested before live data is on", 0, requests.get())
         click("live_enabled")
-        // The list of the exchange can be searched, and its most traded pairs come first.
-        click("live_markets")
-        rule.waitUntil(timeoutMillis = 20_000) { mainTurn(); c.live.exchangeMarkets.isNotEmpty() }
+        // Without a step of the owner: the pairs of the exchange are read, its main ones are added, and the first one replaces the made-up prices.
+        rule.waitUntil(timeoutMillis = 20_000) { mainTurn(); t.liveSettings.instruments.map { it.symbol } == listOf("BTCUSDT", "ETHUSDT") }
         rule.waitForIdle()
-        rule.onNodeWithTag("live_add_ETHUSDT").assertExists()
+        assertEquals("BTCUSDT", t.state.activePane().instrumentId)
+        assertEquals(22, t.brokerPairs[com.fot.core.p23.marketdata.live.Broker.BINANCE]!!.size)
+        rule.onNodeWithTag("live_markets").assertDoesNotExist()
+        // The list of the exchange can be searched, its most traded pairs come first, and a followed pair is not offered again.
+        rule.onNodeWithTag("live_add_ETHUSDT").assertDoesNotExist()
+        rule.onNodeWithTag("live_add_PAIR1USDT").assertExists()
         rule.onNodeWithTag("live_add_PAIR19USDT").assertDoesNotExist()
         rule.onNodeWithTag("live_symbol").performScrollTo().performTextInput("pair19")
         rule.onNodeWithTag("live_add_PAIR19USDT").assertExists()
-        rule.onNodeWithTag("live_add_ETHUSDT").assertDoesNotExist()
-        rule.onNodeWithTag("live_symbol").performTextReplacement("btcu")
-        click("live_add_BTCUSDT")
-        rule.waitUntil(timeoutMillis = 20_000) { mainTurn(); t.liveSettings.instruments.isNotEmpty() }
+        rule.onNodeWithTag("live_add_PAIR1USDT").assertDoesNotExist()
+        click("live_add_PAIR19USDT")
+        rule.waitUntil(timeoutMillis = 20_000) { mainTurn(); t.liveSettings.instruments.size == 3 }
         rule.waitForIdle()
         click("live_open_BTCUSDT")
         // The newest candles come first, and then the older ones for the chart that is open.

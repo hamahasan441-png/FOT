@@ -17,6 +17,7 @@ import com.dukascopy.api.system.ISystemListener;
 import java.awt.image.BufferedImage;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -42,7 +43,7 @@ public final class JForexMarket implements Market {
     private final boolean demo;
     private final String jnlp;
     private final Map<Instrument, Quote> quotes = new ConcurrentHashMap<>();
-    private final Set<Instrument> followed = new HashSet<>();
+    private final Set<Instrument> followed = new LinkedHashSet<>();
     private volatile IContext context;
     private volatile boolean connected;
     private volatile boolean loggedIn;
@@ -166,17 +167,20 @@ public final class JForexMarket implements Market {
         return ask(() -> read(i, period, limit, since, until));
     }
 
-    /** Prices arrive only for instruments that were asked for. */
+    /**
+     * Prices arrive only for instruments that were asked for. The set is kept in the order of the last question, so when
+     * it is full the market that was asked for longest ago is let go. FOT asks again for every market it shows.
+     */
     private void follow(Instrument i) throws Refused {
         Set<Instrument> next;
         synchronized (followed) {
-            if (followed.contains(i)) return;
-            if (followed.size() >= MAX_INSTRUMENTS) throw new Refused(400, "TOO_MANY", "The bridge follows at most " + MAX_INSTRUMENTS + " markets. Start it again to begin a new list.");
-            next = new HashSet<>(followed);
+            if (followed.remove(i)) { followed.add(i); return; }
+            List<Instrument> kept = new ArrayList<>(followed);
+            next = new LinkedHashSet<>(kept.subList(Math.max(0, kept.size() - (MAX_INSTRUMENTS - 1)), kept.size()));
             next.add(i);
         }
-        ask(() -> { context.setSubscribedInstruments(next, false); return null; });
-        synchronized (followed) { followed.add(i); }
+        ask(() -> { context.setSubscribedInstruments(new HashSet<>(next), false); return null; });
+        synchronized (followed) { followed.clear(); followed.addAll(next); }
     }
 
     private Bars read(Instrument i, Period period, int limit, Long since, Long until) throws Exception {

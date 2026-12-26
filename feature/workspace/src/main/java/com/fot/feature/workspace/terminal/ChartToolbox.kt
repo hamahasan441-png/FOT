@@ -94,7 +94,7 @@ private fun MarketTools(controller: TerminalController) {
         Timeframe.entries.forEach { tf -> FotFilterChip(tf.label, pane.timeframeLabel == tf.label, { controller.updateActivePane(timeframeLabel = tf.label) }, testTag = "terminal_tf_${tf.label}") }
     }
     Tools("Market") {
-        controller.instruments.forEach { inst ->
+        controller.pickable().forEach { inst ->
             FotFilterChip(
                 text = if (ChartDatasets.datasetId(inst.id.value) != null) inst.displayName else inst.symbol,
                 selected = pane.instrumentId == inst.id.value,

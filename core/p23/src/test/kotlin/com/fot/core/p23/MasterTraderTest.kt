@@ -130,7 +130,7 @@ class MasterTraderTest {
         val facade = facade()
         assertEquals("BLOCKED", facade.statusLabel("market.data.dukascopy"))
         assertEquals("NOT CONFIGURED", facade.statusLabel("market.data.bitfinex"))
-        assertEquals("BLOCKED", facade.statusLabel("jforex.live"))
+        assertEquals("NOT TESTED", facade.statusLabel("jforex.live"))
         assertEquals("NOT CONFIGURED", facade.statusLabel("ai.openrouter"))
         assertEquals("IMPLEMENTED", facade.statusLabel("core.p23"))
         val synthetic = facade.fetchHistorical("EURUSD", com.fot.core.model.Timeframe.H1, 30, providerId = "synthetic-demo-fixture", explicitUserSelection = true)

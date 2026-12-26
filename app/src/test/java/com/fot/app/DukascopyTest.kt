@@ -27,6 +27,8 @@ import com.fot.feature.autonomous.BankPage
 import com.fot.feature.autonomous.DukascopyWebActivity
 import com.fot.feature.autonomous.JForexInApp
 import com.fot.core.p23.marketdata.live.jforex.BankMarket
+import com.fot.core.p23.marketdata.live.Broker
+import com.fot.feature.workspace.terminal.WatchlistPanel
 import java.io.File
 import com.fot.feature.autonomous.QuantSettingsSections
 import com.fot.feature.autonomous.SettingsCategory
@@ -121,12 +123,12 @@ class DukascopyTest {
     }
 
     /** A made-up bank behind the SDK steps, because the SDK is not part of FOT. */
-    private class MadeBank : BankMarket {
+    private class MadeBank(private val more: List<BankMarket.Listing> = emptyList()) : BankMarket {
         override val state = BankMarket.State.CONNECTED
         override val demo = true
         override fun serverTime() = System.currentTimeMillis()
         override fun find(symbol: String) = all().firstOrNull { it.symbol == symbol } ?: throw BankMarket.Refused.unknown(symbol)
-        override fun all() = listOf(BankMarket.Listing("EURUSD", "EUR/USD", "FOREX", "EUR", "USD", 5), BankMarket.Listing("XAUUSD", "XAU/USD", "METAL", "XAU", "USD", 3))
+        override fun all() = listOf(BankMarket.Listing("EURUSD", "EUR/USD", "FOREX", "EUR", "USD", 5), BankMarket.Listing("XAUUSD", "XAU/USD", "METAL", "XAU", "USD", 3)) + more
         override fun bars(symbol: String, minutes: Int, limit: Int, since: Long?, until: Long?): BankMarket.Bars {
             val step = minutes * 60_000L
             val running = serverTime() / step * step
@@ -175,16 +177,105 @@ class DukascopyTest {
         assertTrue(t.liveSettings.inApp)
         assertFalse("the password is not stored", File(dir, "p2.2").walk().filter { it.isFile }.any { "secret" in it.readText(Charsets.ISO_8859_1) })
         until { rule.onAllNodesWithText("Connected, demo account", substring = true).fetchSemanticsNodes().isNotEmpty() }
-        click("bridge_add_XAUUSD")
-        until { t.liveSettings.instruments.isNotEmpty() }
-        click("bridge_open_XAUUSD")
+        // Without a step of the owner: the main pairs of the bank are added, and the first one replaces the made-up prices on the chart.
+        until { t.liveSettings.instruments.map { it.symbol } == listOf("DUKASCOPY:EURUSD", "DUKASCOPY:XAUUSD") }
+        assertEquals("DUKASCOPY:EURUSD", t.state.activePane().instrumentId)
         until { t.candlesFor(0).isNotEmpty() }
+        assertEquals("LIVE", t.feedBadge(t.state.activePane()))
+        assertEquals("only the pairs of the bank can be chosen", listOf("DUKASCOPY:EURUSD", "DUKASCOPY:XAUUSD"), t.pickable().map { it.id.value })
+        assertEquals(listOf("EURUSD", "XAUUSD"), t.brokerPairs[Broker.DUKASCOPY]!!.map { it.symbol })
+        click("bridge_open_XAUUSD")
+        until { t.state.activePane().instrumentId == "DUKASCOPY:XAUUSD" && t.candlesFor(0).isNotEmpty() }
         assertEquals("LIVE", t.feedBadge(t.state.activePane()))
         assertTrue(rule.onAllNodesWithText("Bid 2400.5, ask 2400.9", substring = true).fetchSemanticsNodes().isNotEmpty())
 
         click("bank_logout")
         until { t.feedBadge(t.state.activePane()) != "LIVE" }
         assertFalse(t.liveSettings.bridgeActive)
+    }
+
+    private fun loggedIn(dir: File, bank: BankMarket): Pair<TerminalController, AutonomousController> {
+        val hooks = JForexInApp.Hooks(supported = true, load = { _, _, _ -> javaClass.classLoader!! }, start = { _, _ -> object : JForexInApp.BankMarketLogin {
+            override val market: BankMarket = bank
+            override fun login(user: String, password: String) {}
+            override fun close() {}
+        } })
+        val sdkDir = File(dir, "p2.2/jforex/sdk").apply { mkdirs() }
+        com.fot.core.p23.marketdata.live.jforex.JForexSdk.LOCKED.forEach { File(sdkDir, it.name).writeText("") }
+        val t = TerminalController(filesDir = dir)
+        return t to AutonomousController(filesDir = dir, terminal = t, liveTransport = { DownloadTransport { error("No network in this test.") } }, jforexHooks = hooks)
+    }
+
+    @Test
+    fun theWatchlistListsEveryPairOfTheBankAndATapOpensOne() {
+        val more = listOf(BankMarket.Listing("USA500.IDXUSD", "USA500.IDX/USD", "CFD", "USA500.IDX", "USD", 3), BankMarket.Listing("EURCHF", "EUR/CHF", "FOREX", "EUR", "CHF", 5))
+        val (t, c) = loggedIn(temp.newFolder(), MadeBank(more))
+        rule.setContent {
+            FotTheme { Column(Modifier.verticalScroll(rememberScrollState())) { WatchlistPanel(t) } }
+            LiveFeedEffect(c.live, t)
+        }
+        fun until(done: () -> Boolean) { rule.waitUntil(timeoutMillis = 20_000) { mainTurn(); done() }; rule.waitForIdle() }
+        rule.onNodeWithTag("terminal_watchlist_row_EURUSD").assertExists()
+        rule.runOnIdle { c.live.loginInApp("demo-user", "secret") }
+        until { t.liveSettings.instruments.size == 2 }
+        // The made-up markets leave the list once a broker gives prices.
+        until { rule.onAllNodesWithTag("terminal_watchlist_row_EURUSD").fetchSemanticsNodes().isEmpty() }
+        rule.onNodeWithTag("terminal_watchlist_row_DUKASCOPY:EURUSD").assertExists()
+        rule.onNodeWithTag("watchlist_pair_DUKASCOPY_EURUSD").assertDoesNotExist()
+        rule.onNodeWithTag("watchlist_pair_DUKASCOPY_USA500.IDXUSD").performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+        until { t.state.activePane().instrumentId == "DUKASCOPY:USA500.IDXUSD" }
+        assertEquals(3, t.liveSettings.instruments.size)
+        until { t.candlesFor(0).isNotEmpty() }
+        rule.onNodeWithTag("watchlist_pair_DUKASCOPY_USA500.IDXUSD").assertDoesNotExist()
+        rule.onNodeWithTag("terminal_watchlist_row_DUKASCOPY:USA500.IDXUSD").assertExists()
+    }
+
+    @Test
+    fun aFullListMakesRoomWithTheOldestPairThatNoChartShows() {
+        val more = (1..20).map { BankMarket.Listing("ZZZ%03d".format(it), "Z$it", "FOREX", "ZZZ", "USD", 5) }
+        val (t, c) = loggedIn(temp.newFolder(), MadeBank(more))
+        rule.setContent { LiveFeedEffect(c.live, t) }
+        fun until(done: () -> Boolean) { rule.waitUntil(timeoutMillis = 20_000) { mainTurn(); done() }; rule.waitForIdle() }
+        rule.runOnIdle { c.live.loginInApp("demo-user", "secret") }
+        until { t.liveSettings.instruments.size == 2 }
+        more.take(18).forEach { pair ->
+            rule.runOnIdle { t.openPair!!(Broker.DUKASCOPY, pair.symbol) }
+            until { t.state.activePane().instrumentId == "DUKASCOPY:${pair.symbol}" }
+        }
+        assertEquals(20, t.liveSettings.instruments.size)
+        rule.runOnIdle { t.openPair!!(Broker.DUKASCOPY, "ZZZ020") }
+        until { t.state.activePane().instrumentId == "DUKASCOPY:ZZZ020" }
+        assertEquals(20, t.liveSettings.instruments.size)
+        assertFalse("the oldest pair made room", t.liveSettings.instruments.any { it.symbol == "DUKASCOPY:EURUSD" })
+        assertEquals("EURUSD left the list to make room for ZZZ020.", c.live.message)
+    }
+
+    @Test
+    fun pastBarsOfTheBankAreKeptAsADatasetForResearch() {
+        val dir = temp.newFolder()
+        val (t, c) = loggedIn(dir, MadeBank())
+        rule.setContent {
+            FotTheme { Column(Modifier.verticalScroll(rememberScrollState())) { QuantSettingsSections(c, startOpen = setOf(SettingsCategory.MARKET_DATA)) } }
+            LiveFeedEffect(c.live, t)
+        }
+        fun click(tag: String) { rule.onNodeWithTag(tag).performScrollTo().performSemanticsAction(SemanticsActions.OnClick); rule.waitForIdle() }
+        fun until(done: () -> Boolean) { rule.waitUntil(timeoutMillis = 20_000) { mainTurn(); done() }; rule.waitForIdle() }
+        rule.runOnIdle { c.live.loginInApp("demo-user", "secret") }
+        until { t.liveSettings.instruments.size == 2 }
+        until { rule.onAllNodesWithTag("keep_start").fetchSemanticsNodes().isNotEmpty() }
+        click("keep_market_XAUUSD")
+        click("keep_frame_H4")
+        click("keep_days_30")
+        click("keep_start")
+        until { c.lastBrokerHistory != null }
+        val saved = c.lastBrokerHistory as com.fot.core.p23.marketdata.live.BrokerHistory.Outcome.Saved
+        val manifest = (saved.result as com.fot.core.p23.marketdata.catalog.ImportResult.Success).manifest
+        assertTrue("six bars a day for 30 days", saved.bars in 170..180)
+        assertEquals("XAUUSD", manifest.instrument)
+        assertEquals(com.fot.core.model.Timeframe.H4, manifest.resolution.timeframe)
+        assertEquals(listOf(manifest.datasetId), c.datasetCatalog!!.list().map { it.datasetId })
+        until { rule.onAllNodesWithTag("keep_result").fetchSemanticsNodes().isNotEmpty() }
+        assertTrue(rule.onAllNodesWithText("Saved ${saved.bars} bars of XAUUSD 4H", substring = true).fetchSemanticsNodes().isNotEmpty())
     }
 
     @Test

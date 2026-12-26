@@ -40,6 +40,7 @@ data class ProviderEntry(
 /** Every source with the true state of each function. The texts name what is missing; nothing here is a plan. */
 object ProviderMatrix {
     private const val NO_REAL_MONEY = "FOT has no path for orders with real money."
+    private const val RITHMIC = "Rithmic lets an app log in only after the app passed its conformance test, and gives its protocol only to developers it accepted. FOT has neither. The list of its futures is under Settings, Market data, Rithmic."
     private const val DEMO_ACCOUNT = "Built. It needs your demo account, and nobody has tried it on a phone with one."
 
     val entries: List<ProviderEntry> = listOf(
@@ -71,9 +72,13 @@ object ProviderMatrix {
         ProviderEntry("myfxbook", "Myfxbook", "Forex, metals", "Positions of the site's members, not of the market.", "Your account with the site. The free plan allows 100 requests a day.", listOf(
             ProviderFunction(DataFunction.SENTIMENT, Access.NEEDS_OWNER, Proof.RECORDED_ONLY, "Sign in with your account under Market data. Nobody has tried it with a real account yet. There is no history, so a mission cannot test it."),
         )),
-        ProviderEntry("rithmic", "Rithmic", "Futures", "Trades and depth of the exchange.", "A licence and test access from Rithmic.", listOf(
-            ProviderFunction(DataFunction.LIVE_TRADES, Access.BLOCKED, Proof.NEVER, "Rithmic gives its message files and access only to approved developers."),
-            ProviderFunction(DataFunction.DEPTH, Access.BLOCKED, Proof.NEVER, "Rithmic gives its message files and access only to approved developers."),
+        ProviderEntry("rithmic", "Rithmic", "Futures of CME Group and other exchanges", "Trades and depth of the exchange.", "An account at a firm that clears through Rithmic, paid exchange data, and the conformance test of Rithmic for FOT.", listOf(
+            ProviderFunction(DataFunction.LIVE_TRADES, Access.BLOCKED, Proof.NEVER, RITHMIC),
+            ProviderFunction(DataFunction.LIVE_QUOTES, Access.BLOCKED, Proof.NEVER, RITHMIC),
+            ProviderFunction(DataFunction.LIVE_BARS, Access.BLOCKED, Proof.NEVER, RITHMIC),
+            ProviderFunction(DataFunction.HISTORY_BARS, Access.BLOCKED, Proof.NEVER, RITHMIC),
+            ProviderFunction(DataFunction.DEPTH, Access.BLOCKED, Proof.NEVER, RITHMIC),
+            ProviderFunction(DataFunction.ORDERS, Access.OFF, Proof.NEVER, NO_REAL_MONEY),
         )),
         ProviderEntry("xm", "XM", "Forex", "Positions of the broker's clients.", "No public terms for an app were found.", listOf(
             ProviderFunction(DataFunction.SENTIMENT, Access.UNAVAILABLE, Proof.NEVER, "No official interface for apps was found."),

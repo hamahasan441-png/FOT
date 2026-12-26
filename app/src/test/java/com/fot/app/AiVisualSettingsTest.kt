@@ -74,9 +74,11 @@ class AiVisualSettingsTest {
         val c = controller(temp.newFolder())
         rule.setContent { FotTheme { Column(Modifier.verticalScroll(rememberScrollState())) { QuantSettingsSections(c, startOpen = setOf(SettingsCategory.ABOUT)) } } }
         rule.waitForIdle()
-        rule.onNodeWithTag("broker_jforex").assert(hasAnyDescendant(hasText("Blocked: login", substring = true))).assert(hasAnyDescendant(hasText("written permission", substring = true)))
+        rule.onNodeWithTag("broker_jforex").assert(hasAnyDescendant(hasText("Available: login, live bid and ask, past bars, list of instruments", substring = true)))
+            .assert(hasAnyDescendant(hasText("Off in this app: balance, equity and margin", substring = true)))
         rule.onNodeWithTag("broker_dukascopy.binary").assert(hasAnyDescendant(hasText("Not supported: login", substring = true)))
-        listOf("broker_jforex", "broker_dukascopy.binary").forEach {
+        rule.onNodeWithTag("broker_rithmic").assert(hasAnyDescendant(hasText("Blocked: login", substring = true))).assert(hasAnyDescendant(hasText("conformance test", substring = true)))
+        listOf("broker_jforex", "broker_dukascopy.binary", "broker_rithmic").forEach {
             rule.onNodeWithTag(it).assert(hasAnyDescendant(hasText("Off in this app: orders with real money")))
             rule.onNodeWithTag(it).assert(hasAnyDescendant(hasClickAction()).not())
         }

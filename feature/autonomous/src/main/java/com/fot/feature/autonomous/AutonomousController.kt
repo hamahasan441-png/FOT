@@ -353,6 +353,47 @@ class AutonomousController(
     /** Stops the running download at the next block. The files already received are kept. */
     fun cancelArchiveDownload() = archiveCancelled.set(true)
 
+    private val brokerHistoryCancelled = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val brokerHistoryRunning = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    /** Progress of past bars of a broker that are being kept for research, or null. */
+    var brokerHistoryProgress: com.fot.core.p23.marketdata.live.BrokerHistory.Progress? by mutableStateOf(null)
+        private set
+    var lastBrokerHistory: com.fot.core.p23.marketdata.live.BrokerHistory.Outcome? by mutableStateOf(null)
+        private set
+
+    /**
+     * Keeps the bars of the last [days] of a live market of a connected broker as a dataset, so that missions, scans and
+     * backtests can use them. One at a time; false when one is running or the market has no connected source.
+     */
+    fun startBrokerHistory(instrument: com.fot.core.model.Instrument, timeframe: Timeframe, days: Int): Boolean {
+        val catalog = datasetCatalog ?: run { lastBrokerHistory = com.fot.core.p23.marketdata.live.BrokerHistory.Outcome.Failed("STORAGE_DISABLED", "Dataset storage is disabled in this build."); return false }
+        if (!live.settings.activeFor(instrument)) { lastBrokerHistory = com.fot.core.p23.marketdata.live.BrokerHistory.Outcome.Failed("NOT_CONNECTED", "${instrument.displayName} has no connected source. Connect it first."); return false }
+        if (!brokerHistoryRunning.compareAndSet(false, true)) return false
+        brokerHistoryCancelled.set(false)
+        lastBrokerHistory = null
+        brokerHistoryProgress = com.fot.core.p23.marketdata.live.BrokerHistory.Progress(0, 0)
+        kotlin.concurrent.thread(name = "fot-broker-history", isDaemon = true) {
+            val outcome = runCatching {
+                val source = live.sourceFor(instrument)
+                val now = live.askedNow(instrument) ?: System.currentTimeMillis()
+                com.fot.core.p23.marketdata.live.BrokerHistory(catalog, importDir).save(source, instrument, timeframe, now - days * 86_400_000L, now, brokerHistoryCancelled::get) { p ->
+                    publish { if (brokerHistoryRunning.get()) brokerHistoryProgress = p }
+                }
+            }.getOrElse { com.fot.core.p23.marketdata.live.BrokerHistory.Outcome.Failed("DOWNLOAD_FAILED", "The bars could not be kept: ${it.javaClass.simpleName}.") }
+            brokerHistoryRunning.set(false)
+            publish {
+                brokerHistoryProgress = null
+                lastBrokerHistory = outcome
+                if (outcome is com.fot.core.p23.marketdata.live.BrokerHistory.Outcome.Saved) lastDatasetImport = outcome.result
+                revision++
+            }
+        }
+        return true
+    }
+
+    fun cancelBrokerHistory() = brokerHistoryCancelled.set(true)
+
     /** Deletes the kept files of an unfinished download. Ignored while one is running. */
     fun discardArchiveDownload() {
         if (archiveRunning.get()) return
