@@ -27,7 +27,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import org.robolectric.shadows.ShadowLooper
 
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -82,7 +81,7 @@ class FactorMarketUiTest {
     private fun runAndWaitFor(text: String) {
         rule.onNodeWithTag("factor_market_run").performSemanticsAction(SemanticsActions.OnClick)
         rule.waitUntil(timeoutMillis = 30_000) {
-            ShadowLooper.idleMainLooper()
+            mainTurn()
             rule.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty()
         }
     }

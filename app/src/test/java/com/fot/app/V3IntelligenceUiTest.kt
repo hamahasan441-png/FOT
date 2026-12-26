@@ -32,7 +32,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import org.robolectric.shadows.ShadowLooper
 
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -97,9 +96,9 @@ class V3IntelligenceUiTest {
 
         fun settle() {
             rule.waitForIdle()
-            ShadowLooper.idleMainLooper()
+            mainTurn()
             Thread.sleep(200)
-            ShadowLooper.idleMainLooper()
+            mainTurn()
             rule.waitForIdle()
         }
 
@@ -111,7 +110,7 @@ class V3IntelligenceUiTest {
         val paperBefore = c.paperEngine?.snapshot()
         rule.onNodeWithTag("v3_activate_confirm").performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
         rule.waitUntil(timeoutMillis = 8_000) {
-            ShadowLooper.idleMainLooper()
+            mainTurn()
             terminal.state.templateId == "builtin.ict_pro"
         }
         settle()
@@ -123,7 +122,7 @@ class V3IntelligenceUiTest {
         // Resolver requires confirmation and stays UNKNOWN with no OOS evidence.
         rule.onNodeWithTag("v3_resolve").performScrollTo().performClick()
         rule.waitUntil(timeoutMillis = 10_000) {
-            ShadowLooper.idleMainLooper()
+            mainTurn()
             c.v3Resolution != null
         }
         settle()
@@ -143,7 +142,7 @@ class V3IntelligenceUiTest {
         // Export works; invalid import fails closed without creating or overwriting templates.
         rule.onNodeWithTag("v3_export").performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
         rule.waitUntil(timeoutMillis = 5_000) {
-            ShadowLooper.idleMainLooper()
+            mainTurn()
             rule.onAllNodesWithText("Exported native ChartTemplate JSON", substring = true).fetchSemanticsNodes().isNotEmpty()
         }
         settle()

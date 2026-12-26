@@ -24,7 +24,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import org.robolectric.shadows.ShadowLooper
 import java.io.File
 
 @RunWith(RobolectricTestRunner::class)
@@ -67,7 +66,7 @@ class StrategyFilesUiTest {
         val made = c.customStrategies.single()
         rule.setContent { CompositionLocalProvider(LocalActivityResultRegistryOwner provides owner) { FotTheme { StrategyBuilderScreen(controller = c, onBack = {}) } } }
         fun tap(tag: String) = rule.onNodeWithTag(tag).performScrollTo().performClick()
-        fun said(text: String) = rule.waitUntil(10_000) { ShadowLooper.idleMainLooper(); c.builderMessage.orEmpty().contains(text) }
+        fun said(text: String) = rule.waitUntil(10_000) { mainTurn(); c.builderMessage.orEmpty().contains(text) }
 
         tap("builder_export")
         said("Wrote ${made.name}")
@@ -87,7 +86,7 @@ class StrategyFilesUiTest {
         file.writeText(file.readText().replace("\"minRiskReward\": 1.2", "\"minRiskReward\": 1.3"))
         tap("builder_import")
         said("no proof")
-        rule.waitUntil(10_000) { ShadowLooper.idleMainLooper(); c.customStrategies.size == 2 }
+        rule.waitUntil(10_000) { mainTurn(); c.customStrategies.size == 2 }
         assertEquals(listOf(made.id, "${made.id}.2"), c.customStrategies.map { it.id })
         file.writeText("nothing")
         tap("builder_import")

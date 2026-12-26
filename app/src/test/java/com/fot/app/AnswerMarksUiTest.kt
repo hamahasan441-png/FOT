@@ -49,7 +49,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import org.robolectric.shadows.ShadowLooper
 
 /** The numbered marks of an answer: from the chart to the source and from the source to the chart (V5-DEC-15). */
 @RunWith(RobolectricTestRunner::class)
@@ -77,7 +76,7 @@ class AnswerMarksUiTest {
         rule.waitForIdle()
     }
 
-    private fun waitUntil(condition: () -> Boolean) { rule.waitUntil(60_000) { ShadowLooper.idleMainLooper(); condition() }; rule.waitForIdle() }
+    private fun waitUntil(condition: () -> Boolean) { rule.waitUntil(60_000) { mainTurn(); condition() }; rule.waitForIdle() }
     private fun ask(text: String = "Where are support and resistance?"): ChatMessage {
         rule.onNodeWithTag("chat_input").performScrollTo().performTextInput(text)
         tap("chat_send")
@@ -177,7 +176,7 @@ class AnswerMarksUiTest {
         val first = AutonomousController(filesDir = dir, terminal = TerminalController(filesDir = dir, persist = false), persist = true)
         first.chat.send("What is the trend?")
         val end = System.nanoTime() + 40_000_000_000L
-        while (first.chat.busy || first.chat.messages.size < 2) { assertTrue(System.nanoTime() < end); ShadowLooper.idleMainLooper(); Thread.sleep(5) }
+        while (first.chat.busy || first.chat.messages.size < 2) { assertTrue(System.nanoTime() < end); mainTurn(); Thread.sleep(5) }
         val file = File(dir, "").walkTopDown().first { it.name == "master_ai_chat.json" }
         while ("seenUntilMs" !in file.readText()) { assertTrue(System.nanoTime() < end); Thread.sleep(5) }
         start(dir)
@@ -195,7 +194,7 @@ class AnswerMarksUiTest {
         rule.onNodeWithTag("chat_input").performTextInput("Where are support and resistance?")
         rule.onNodeWithTag("chat_send").performScrollTo().performClick()
         val end = System.currentTimeMillis() + 40_000
-        while (count("chart_answer_marks") == 0) { ShadowLooper.idleMainLooper(); rule.mainClock.advanceTimeByFrame(); assertTrue(System.currentTimeMillis() < end); Thread.sleep(5) }
+        while (count("chart_answer_marks") == 0) { mainTurn(); rule.mainClock.advanceTimeByFrame(); assertTrue(System.currentTimeMillis() < end); Thread.sleep(5) }
         val all = names().size
         val early = draw().size
         assertTrue("$early of $all", early < all)

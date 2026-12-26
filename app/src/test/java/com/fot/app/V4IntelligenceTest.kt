@@ -32,7 +32,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import org.robolectric.shadows.ShadowLooper
 
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -204,10 +203,10 @@ class V4IntelligenceTest {
         rule.onNodeWithTag("v4_command_center").performScrollTo()
         rule.onNodeWithTag("v4_run_cycle").assertIsDisplayed().performClick()
         rule.waitUntil(timeoutMillis = 20_000) {
-            ShadowLooper.idleMainLooper()
+            mainTurn()
             c.latestV4Report != null
         }
-        runCatching { ShadowLooper.idleMainLooper() }
+        runCatching { mainTurn() }
         rule.waitForIdle()
         assertNotNull(c.latestV4Report)
 

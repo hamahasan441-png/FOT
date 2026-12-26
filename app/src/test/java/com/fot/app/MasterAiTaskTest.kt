@@ -41,7 +41,6 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.robolectric.shadows.ShadowLooper
 
 /** A task of Master AI from the question to the answer, with the real tools of the app and a model that follows a script. */
 @RunWith(RobolectricTestRunner::class)
@@ -77,7 +76,7 @@ class MasterAiTaskTest {
     private fun controller(dir: File) = AutonomousController(filesDir = dir, terminal = TerminalController(filesDir = dir, persist = false), persist = true).also { it.chat.connection = connection }
     private fun show(c: AutonomousController) { rule.setContent { if (c.destination == QuantDestination.KNOWLEDGE) QuantOsScreen(controller = c) else MasterAiContent(c) }; rule.waitForIdle() }
     private fun click(tag: String) { rule.onNodeWithTag(tag).performSemanticsAction(SemanticsActions.OnClick); rule.waitForIdle() }
-    private fun waitUntil(condition: () -> Boolean) { rule.waitUntil(timeoutMillis = 60_000) { ShadowLooper.idleMainLooper(); condition() }; rule.waitForIdle() }
+    private fun waitUntil(condition: () -> Boolean) { rule.waitUntil(timeoutMillis = 60_000) { mainTurn(); condition() }; rule.waitForIdle() }
 
     private fun question(c: AutonomousController): Long {
         rule.onNodeWithTag("chat_input").performTextInput("What is the trend?")

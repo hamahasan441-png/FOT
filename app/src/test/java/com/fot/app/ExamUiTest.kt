@@ -34,7 +34,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import org.robolectric.shadows.ShadowLooper
 import java.io.File
 
 /** The owner tests the engines on the past of a market and chooses who may speak. The exchange is made for the test. */
@@ -63,7 +62,7 @@ class ExamUiTest {
     }
 
     private fun click(tag: String) { rule.onNodeWithTag(tag).performSemanticsAction(SemanticsActions.OnClick); rule.waitForIdle() }
-    private fun waitFor(what: () -> Boolean) { rule.waitUntil(timeoutMillis = 240_000) { ShadowLooper.idleMainLooper(); what() }; rule.waitForIdle() }
+    private fun waitFor(what: () -> Boolean) { rule.waitUntil(timeoutMillis = 240_000) { mainTurn(); what() }; rule.waitForIdle() }
     private fun shown(text: String) = rule.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty()
     private fun count(tag: String) = rule.onAllNodesWithTag(tag).fetchSemanticsNodes().size
 

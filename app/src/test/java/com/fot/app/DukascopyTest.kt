@@ -45,7 +45,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import org.robolectric.shadows.ShadowLooper
 import java.util.concurrent.atomic.AtomicInteger
 
 @RunWith(RobolectricTestRunner::class)
@@ -93,7 +92,7 @@ class DukascopyTest {
         }
         rule.waitForIdle()
         fun click(tag: String) { rule.onNodeWithTag(tag).performSemanticsAction(SemanticsActions.OnClick); rule.waitForIdle() }
-        fun until(done: () -> Boolean) { rule.waitUntil(timeoutMillis = 20_000) { ShadowLooper.idleMainLooper(); done() }; rule.waitForIdle() }
+        fun until(done: () -> Boolean) { rule.waitUntil(timeoutMillis = 20_000) { mainTurn(); done() }; rule.waitForIdle() }
         fun shown(text: String) = rule.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty()
 
         click("bank_mode_termux")
@@ -160,7 +159,7 @@ class DukascopyTest {
         }
         rule.waitForIdle()
         fun click(tag: String) { rule.onNodeWithTag(tag).performScrollTo().performSemanticsAction(SemanticsActions.OnClick); rule.waitForIdle() }
-        fun until(done: () -> Boolean) { rule.waitUntil(timeoutMillis = 20_000) { ShadowLooper.idleMainLooper(); done() }; rule.waitForIdle() }
+        fun until(done: () -> Boolean) { rule.waitUntil(timeoutMillis = 20_000) { mainTurn(); done() }; rule.waitForIdle() }
 
         rule.onNodeWithTag("bank_download").assertExists()
         rule.onNodeWithTag("bank_user").assertDoesNotExist()

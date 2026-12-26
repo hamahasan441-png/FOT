@@ -30,7 +30,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import org.robolectric.shadows.ShadowLooper
 
 /** The owner weighs what may come next, sees it on the chart and lets later bars judge it. */
 @RunWith(RobolectricTestRunner::class)
@@ -62,7 +61,7 @@ class ScenarioUiTest {
 
     private fun poll(c: AutonomousController) = c.live.received(feed.step(listOf(id)).updates, feed.clockOffsetMs)
     private fun click(tag: String) { rule.onNodeWithTag(tag).performSemanticsAction(SemanticsActions.OnClick); rule.waitForIdle() }
-    private fun waitFor(what: () -> Boolean) { rule.waitUntil(timeoutMillis = 30_000) { ShadowLooper.idleMainLooper(); what() }; rule.waitForIdle() }
+    private fun waitFor(what: () -> Boolean) { rule.waitUntil(timeoutMillis = 30_000) { mainTurn(); what() }; rule.waitForIdle() }
     private fun shown(text: String) = rule.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty()
 
     @Test

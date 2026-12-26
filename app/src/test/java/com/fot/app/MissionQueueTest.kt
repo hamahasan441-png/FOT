@@ -29,7 +29,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import org.robolectric.shadows.ShadowLooper
 import java.io.File
 
 /** The owner lines up missions. The next one starts when the running one ends, and a pause of the owner holds all of them. */
@@ -49,7 +48,7 @@ class MissionQueueTest {
     }
     private fun click(tag: String) = rule.onNodeWithTag(tag).performSemanticsAction(SemanticsActions.OnClick)
     private fun count(tag: String) = rule.onAllNodesWithTag(tag).fetchSemanticsNodes().size
-    private fun waitUntil(condition: () -> Boolean) = rule.waitUntil(timeoutMillis = 90_000) { ShadowLooper.idleMainLooper(); condition() }
+    private fun waitUntil(condition: () -> Boolean) = rule.waitUntil(timeoutMillis = 90_000) { mainTurn(); condition() }
     private fun another(text: String) { click("work_another"); rule.waitForIdle(); write(text); rule.waitForIdle() }
     private fun write(text: String) { rule.onNodeWithTag("mission_text").performTextInput(text); click("mission_rules_1"); click("mission_start") }
 

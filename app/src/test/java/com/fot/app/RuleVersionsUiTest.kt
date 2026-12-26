@@ -24,7 +24,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import org.robolectric.shadows.ShadowLooper
 
 /** From a rule that passed its tests to the approved version of its market, on the screens. */
 @RunWith(RobolectricTestRunner::class)
@@ -35,7 +34,7 @@ class RuleVersionsUiTest {
     @get:Rule val temp = TemporaryFolder()
 
     private fun click(tag: String) = rule.onNodeWithTag(tag).performSemanticsAction(SemanticsActions.OnClick)
-    private fun waitUntil(condition: () -> Boolean) = rule.waitUntil(timeoutMillis = 120_000) { ShadowLooper.idleMainLooper(); condition() }
+    private fun waitUntil(condition: () -> Boolean) = rule.waitUntil(timeoutMillis = 120_000) { mainTurn(); condition() }
 
     @Test
     fun aRuleBecomesTheApprovedVersionOnlyThroughNewBarsAndTheOwner() {

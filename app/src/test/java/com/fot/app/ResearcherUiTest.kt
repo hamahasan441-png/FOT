@@ -54,7 +54,6 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.robolectric.shadows.ShadowLooper
 
 /** The researcher on its screen: it starts only when the owner wants it, asks one question and stops at once. */
 @RunWith(RobolectricTestRunner::class)
@@ -97,7 +96,7 @@ class ResearcherUiTest {
     }
 
     private fun click(tag: String) { rule.onNodeWithTag(tag).performSemanticsAction(SemanticsActions.OnClick); rule.waitForIdle() }
-    private fun until(what: () -> Boolean) { rule.waitUntil(60_000) { ShadowLooper.idleMainLooper(); what() }; rule.waitForIdle() }
+    private fun until(what: () -> Boolean) { rule.waitUntil(60_000) { mainTurn(); what() }; rule.waitForIdle() }
     private fun shows(tag: String, text: String) { rule.onNode(hasText(text, substring = true) and hasAnyAncestor(hasTestTag(tag)), useUnmergedTree = true).assertExists() }
 
     @Test

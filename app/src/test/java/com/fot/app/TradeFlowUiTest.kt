@@ -33,7 +33,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import org.robolectric.shadows.ShadowLooper
 import java.io.File
 import java.util.Collections
 
@@ -88,7 +87,7 @@ class TradeFlowUiTest {
 
     private fun show(a: App) { rule.setContent { FotTheme { InstitutionalTerminalScreen(a.institutional, onBack = {}, autonomousController = a.autonomous) } }; rule.waitForIdle() }
     private fun click(tag: String) { rule.onNodeWithTag(tag).performSemanticsAction(SemanticsActions.OnClick); rule.waitForIdle() }
-    private fun waitUntil(condition: () -> Boolean) { rule.waitUntil(timeoutMillis = 60_000) { ShadowLooper.idleMainLooper(); condition() }; rule.waitForIdle() }
+    private fun waitUntil(condition: () -> Boolean) { rule.waitUntil(timeoutMillis = 60_000) { mainTurn(); condition() }; rule.waitForIdle() }
     /** Changes what the screen shows, and lets the rule tell Compose of it. */
     private fun change(block: () -> Unit) { rule.runOnIdle(block); rule.waitForIdle() }
     private fun count(tag: String) = rule.onAllNodesWithTag(tag).fetchSemanticsNodes().size
@@ -170,7 +169,7 @@ class TradeFlowUiTest {
         val a = app()
         a.autonomous.chat.send("What is the order flow?")
         val end = System.currentTimeMillis() + 60_000
-        while ((a.autonomous.chat.busy || a.autonomous.chat.messages.last().fromOwner) && System.currentTimeMillis() < end) { ShadowLooper.idleMainLooper(); Thread.sleep(20) }
+        while ((a.autonomous.chat.busy || a.autonomous.chat.messages.last().fromOwner) && System.currentTimeMillis() < end) { mainTurn(); Thread.sleep(20) }
         val said = a.autonomous.chat.messages.last()
         assertTrue(said.text, "buyers took" in said.text && "The spread is 0.2" in said.text && "no more often than chance" in said.text)
         assertTrue(said.evidence.toString(), said.evidence.any { it.ref.startsWith("trades-BTCUSDT") })

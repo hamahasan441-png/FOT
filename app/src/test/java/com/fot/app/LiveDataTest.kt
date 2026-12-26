@@ -45,7 +45,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import org.robolectric.shadows.ShadowLooper
 import java.io.File
 import kotlin.math.sin
 
@@ -207,7 +206,7 @@ class LiveDataTest {
         val end = System.nanoTime() + 20_000_000_000L
         while (!done()) {
             assertTrue("timed out: $what", System.nanoTime() < end)
-            ShadowLooper.idleMainLooper()
+            mainTurn()
             Thread.sleep(10)
         }
     }
@@ -367,7 +366,7 @@ class LiveDataTest {
         click("live_enabled")
         // The list of the exchange can be searched, and its most traded pairs come first.
         click("live_markets")
-        rule.waitUntil(timeoutMillis = 20_000) { ShadowLooper.idleMainLooper(); c.live.exchangeMarkets.isNotEmpty() }
+        rule.waitUntil(timeoutMillis = 20_000) { mainTurn(); c.live.exchangeMarkets.isNotEmpty() }
         rule.waitForIdle()
         rule.onNodeWithTag("live_add_ETHUSDT").assertExists()
         rule.onNodeWithTag("live_add_PAIR19USDT").assertDoesNotExist()
@@ -376,15 +375,15 @@ class LiveDataTest {
         rule.onNodeWithTag("live_add_ETHUSDT").assertDoesNotExist()
         rule.onNodeWithTag("live_symbol").performTextReplacement("btcu")
         click("live_add_BTCUSDT")
-        rule.waitUntil(timeoutMillis = 20_000) { ShadowLooper.idleMainLooper(); t.liveSettings.instruments.isNotEmpty() }
+        rule.waitUntil(timeoutMillis = 20_000) { mainTurn(); t.liveSettings.instruments.isNotEmpty() }
         rule.waitForIdle()
         click("live_open_BTCUSDT")
         // The newest candles come first, and then the older ones for the chart that is open.
-        rule.waitUntil(timeoutMillis = 20_000) { ShadowLooper.idleMainLooper(); t.candlesFor(0).size >= 2_000 }
+        rule.waitUntil(timeoutMillis = 20_000) { mainTurn(); t.candlesFor(0).size >= 2_000 }
         rule.waitForIdle()
         assertTrue(rule.onAllNodesWithText("Connected, ${t.candlesFor(0).size} finished candles", substring = true).fetchSemanticsNodes().isNotEmpty())
         click("live_enabled")
-        rule.waitUntil(timeoutMillis = 20_000) { ShadowLooper.idleMainLooper(); t.snapshotFor(t.state.activePane()).connectionState == MarketConnectionState.DISCONNECTED }
+        rule.waitUntil(timeoutMillis = 20_000) { mainTurn(); t.snapshotFor(t.state.activePane()).connectionState == MarketConnectionState.DISCONNECTED }
         assertFalse(t.feedBadge(t.state.activePane()) == "LIVE")
         assertTrue(rule.onAllNodesWithTag("live_problem").fetchSemanticsNodes().isEmpty())
     }

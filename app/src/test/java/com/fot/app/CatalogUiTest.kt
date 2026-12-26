@@ -25,7 +25,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import org.robolectric.shadows.ShadowLooper
 
 /** The owner sees what FOT has, every thing once, and finds a thing by any of its names. */
 @RunWith(RobolectricTestRunner::class)
@@ -37,7 +36,7 @@ class CatalogUiTest {
 
     private fun click(tag: String) { rule.onNodeWithTag(tag).performSemanticsAction(SemanticsActions.OnClick); rule.waitForIdle() }
     private fun there(tag: String) = rule.onAllNodes(hasTestTag(tag)).fetchSemanticsNodes().isNotEmpty()
-    private fun waitFor(what: () -> Boolean) { rule.waitUntil(timeoutMillis = 30_000) { ShadowLooper.idleMainLooper(); what() }; rule.waitForIdle() }
+    private fun waitFor(what: () -> Boolean) { rule.waitUntil(timeoutMillis = 30_000) { mainTurn(); what() }; rule.waitForIdle() }
     private fun text(tag: String) = rule.onNodeWithTag(tag).fetchSemanticsNode().config.getOrNull(SemanticsProperties.Text).orEmpty().joinToString()
     private fun says(row: Int, words: String) = rule.onAllNodes(hasText(words, substring = true) and hasAnyAncestor(hasTestTag("catalog_entry_$row"))).fetchSemanticsNodes().isNotEmpty()
 

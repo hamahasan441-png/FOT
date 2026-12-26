@@ -27,7 +27,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import org.robolectric.shadows.ShadowLooper
 import java.util.Random
 
 @RunWith(RobolectricTestRunner::class)
@@ -67,7 +66,7 @@ class LevelStudyUiTest {
     private fun runAndWaitFor(text: String) {
         rule.onNodeWithTag("level_study_run").performSemanticsAction(SemanticsActions.OnClick)
         rule.waitUntil(timeoutMillis = 30_000) {
-            ShadowLooper.idleMainLooper()
+            mainTurn()
             rule.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty()
         }
     }

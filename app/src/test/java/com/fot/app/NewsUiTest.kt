@@ -24,7 +24,6 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.robolectric.shadows.ShadowLooper
 import java.io.File
 
 /** The announcements are made for the test. */
@@ -37,7 +36,7 @@ class NewsUiTest {
     private fun controller(dir: File) = AutonomousController(filesDir = dir, terminal = TerminalController(filesDir = dir, persist = false), persist = true)
     private fun click(tag: String) { rule.onNodeWithTag(tag).performSemanticsAction(SemanticsActions.OnClick); rule.waitForIdle() }
     private fun write(tag: String, text: String) { rule.onNodeWithTag(tag).performTextInput(text); rule.waitForIdle() }
-    private fun waitUntil(condition: () -> Boolean) { rule.waitUntil(60_000) { ShadowLooper.idleMainLooper(); condition() }; rule.waitForIdle() }
+    private fun waitUntil(condition: () -> Boolean) { rule.waitUntil(60_000) { mainTurn(); condition() }; rule.waitForIdle() }
 
     @Test
     fun theOwnerWritesDownReadsAndDeletesAnnouncements() {

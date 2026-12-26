@@ -23,7 +23,6 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.robolectric.shadows.ShadowLooper
 import java.io.File
 import java.io.IOException
 
@@ -47,7 +46,7 @@ class FirstMarketTest {
 
     @After fun dropStores() = LayoutStore.dropSharedInstances()
 
-    private fun settle(until: () -> Boolean) = rule.waitUntil(20_000) { ShadowLooper.idleMainLooper(); until() }
+    private fun settle(until: () -> Boolean) = rule.waitUntil(20_000) { mainTurn(); until() }
 
     @Test fun `a new phone opens a real market after the terms are accepted`() {
         val p = Phone(temp.root, newInstall = true)

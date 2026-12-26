@@ -23,7 +23,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import org.robolectric.shadows.ShadowLooper
 
 /** From a formula search to a rule in the test form, and the overview of the 67 roles. */
 @RunWith(RobolectricTestRunner::class)
@@ -45,7 +44,7 @@ class FormulaUiTest {
     }
 
     private fun click(tag: String) = rule.onNodeWithTag(tag).performSemanticsAction(SemanticsActions.OnClick)
-    private fun waitUntil(condition: () -> Boolean) { rule.waitUntil(timeoutMillis = 60_000) { ShadowLooper.idleMainLooper(); condition() }; rule.waitForIdle() }
+    private fun waitUntil(condition: () -> Boolean) { rule.waitUntil(timeoutMillis = 60_000) { mainTurn(); condition() }; rule.waitForIdle() }
     private fun texts(text: String) = rule.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().size
 
     @Test

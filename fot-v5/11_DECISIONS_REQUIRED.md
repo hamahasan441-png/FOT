@@ -238,9 +238,9 @@ The 20 D13 decisions from Phase 1 (`fot-p1/registers/decision_register.json`) re
 
 ### V5-DEC-24 — Engines without proof keep their voice, and every Buy and Sell says so
 
-- **Status:** the exam of the engines is **DECIDED** — 2026-12-26, by the owner, who asked to start the next level: judge the engines on real prices, then volatility, then trust in a signal. Who may speak by default is **PROVISIONAL** and open for the owner.
-- **Why it is open:** the plan said that an engine without use loses its voice. On ten markets no engine has proof (`docs/ENGINE_EXAM.md`), so this rule alone would take every Buy and Sell off the chart.
-- **Provisional default:** all engines speak, except one that was proven to point the wrong way on that market. Buy and Sell carry "not tested", "unproven" or "held in the past" on the chart, in alerts and for Master AI.
+- **Status:** **DECIDED** — 2026-12-26, by the owner. They asked to start the next level (judge the engines on real prices, then volatility, then trust in a signal), saw its results and chose that all engines keep their voice.
+- **Why it was a question:** the plan said that an engine without use loses its voice. On ten markets no engine has proof (`docs/ENGINE_EXAM.md`), so this rule alone would take every Buy and Sell off the chart.
+- **Effect:** all engines speak, except one that was proven to point the wrong way on that market. Buy and Sell carry "not tested", "unproven" or "held in the past" on the chart, in alerts and for Master AI.
 - **The other choice:** "Only proven engines" in Research, under "Do the engines help?". One tap, and it can be taken back.
 - **What does not change:** no order is sent, no limit is changed and no strategy is approved by an exam.
 

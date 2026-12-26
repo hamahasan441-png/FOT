@@ -73,7 +73,7 @@ The order of the work. `docs/OMEGA_TRACEABILITY.md` says for each requirement wh
 - [x] N1: exam of every engine and of the signals on real prices, with a correction for the number of questions
 - [x] N2: volatility forecast, kept because it was better on later bars of ten markets
 - [x] N3: trust in a signal, measured and **not** kept: it failed on five new markets
-- [ ] The owner decides whether engines without proof may speak (V5-DEC-24)
+- [x] The owner decided that engines without proof keep their voice, with the label "unproven" (V5-DEC-24)
 
 ## Acceptance list of the contract (section 13)
 Each line was looked at in the last pass. A tick means: in the code, and tested on this computer. A line that needs a phone or an account stays open and says so.
