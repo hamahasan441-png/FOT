@@ -135,8 +135,8 @@ Class names in the columns are unique file names without `.kt`.
 | 7.11 | Champion and challenger, no silent change | VERIFIED | StrategyEvolution | StrategyEvolutionTest |  |
 | 7.12 | Portfolio check of validated rules | VERIFIED | PortfolioRisk | PortfolioRiskTest |  |
 | 7.13 | Formulas keep their units apart | VERIFIED | FactorUnits, FactorExpression, FormulaSearch, QxAiDiscovery, Artifacts | FactorUnitsTest, FormulaSearchTest, QxAiDiscoveryTest, QxFormulaDiscoveryTest, ArtifactFactoryTest | A price plus a volume is not searched, proposed or stored. 12 of the 443 published formulas do that; they stay readable and say so |
-| 7.14 | Conditions before large moves, against controls of the same hour | IMPLEMENTED | MoveStudy, QxMoveResearch, MissionRunner, MarketReadTools, MultipleTesting | MoveStudyTest, MoveResearchTest, MultipleTestingTest, MarketReadToolsTest | Earlier half finds with Benjamini-Hochberg, later half confirms with Holm. A planted condition is found; on 20 random walks, 400 tests, none held. An association, never a cause. No real market was studied here |
-| 7.15 | The opposite of a claim is a hypothesis of its own | IMPLEMENTED | StrategyDna, RuleSheet, MarketReadTools | StrategyDnaTest | `against`: sells where the rule buys. Counted as its own trial; the fast screen and the backtest give the same trades |
+| 7.14 | Conditions before large moves, against controls of the same hour | VERIFIED | MoveStudy, QxMoveResearch, MissionRunner, MarketReadTools, MultipleTesting | MoveStudyTest, MoveResearchTest, MultipleTestingTest, MarketReadToolsTest | Earlier half finds with Benjamini-Hochberg, later half confirms with Holm. A planted condition is found; on 20 random walks, 400 tests, none held. An association, never a cause. No real market was studied here |
+| 7.15 | The opposite of a claim is a hypothesis of its own | VERIFIED | StrategyDna, RuleSheet, MarketReadTools | StrategyDnaTest | `against`: sells where the rule buys. Counted as its own trial; the fast screen and the backtest give the same trades |
 
 ## 8 Verification
 

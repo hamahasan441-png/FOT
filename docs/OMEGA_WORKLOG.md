@@ -522,7 +522,15 @@ stop 60 ms after the search began, and on that machine the search was over by th
 number of trials, and the test demands three stops inside the search. `MissionRunnerTest` stops a study by the clock, too. Its first stop comes after 40 ms
 and the study takes more than a second here, so it stays as it is.
 
-Not run yet on the merged tree when this was committed: the full regression of all modules, lint and the five app files.
+Over the merged code with all repairs, commit `d41f41fa`:
+
+| Command | Exit code | Result |
+|---|---|---|
+| Clean build with all tests, `lintDebug` and five app files | 1 | 2,409 tests, 0 failed, 10 skipped, 31 min 13 s. Lint: 0 errors, 42 warnings, 20 hints. One step failed: `:app:packageDebug`, which puts the debug app into its file |
+| `:app:assembleDebug` again, then all five app files from a clean state | 0 | Both passed, 11 s and 2 min 8 s |
+| 23 scans and service tests, as in CI | 0 | 0 failed |
+
+Why the packaging step failed once is not known: Gradle printed no cause, and it did not come back. If it does, run it with `--stacktrace`.
 
 ### Next step
 
