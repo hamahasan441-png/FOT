@@ -30,7 +30,6 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.robolectric.shadows.ShadowLooper
 import org.robolectric.annotation.GraphicsMode
 
 /** Shared helpers for the V5 N02 shell tests. */
@@ -48,7 +47,7 @@ internal object ShellTestSupport {
      * price scale. A test that measures the chart, or taps twice at one place, must not meet that moment.
      */
     fun reading(rule: androidx.compose.ui.test.junit4.ComposeTestRule, c: com.fot.feature.workspace.terminal.TerminalController) {
-        rule.waitUntil(60_000) { ShadowLooper.idleMainLooper(); c.readingOf() != null }
+        rule.waitUntil(60_000) { mainTurn(); c.readingOf() != null }
         rule.waitForIdle()
     }
 
@@ -258,7 +257,7 @@ class N02AppShellPhoneTest {
         rule.waitForIdle()
         rule.onNodeWithTag("chat_input").performTextInput("Where are support and resistance?")
         rule.onNodeWithTag("chat_send").performScrollTo().performClick()
-        rule.waitUntil(60_000) { ShadowLooper.idleMainLooper(); count("chart_answer_marks") == 1 }
+        rule.waitUntil(60_000) { mainTurn(); count("chart_answer_marks") == 1 }
         rule.waitForIdle()
         val evidence = androidx.compose.ui.test.hasText("Evidence (", substring = true)
         // The chip stands in a row that scrolls sideways, and a test scrolls only that one.

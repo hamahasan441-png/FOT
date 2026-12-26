@@ -25,7 +25,6 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.robolectric.shadows.ShadowLooper
 
 /** The site is made for the test. */
 @RunWith(RobolectricTestRunner::class)
@@ -46,7 +45,7 @@ class CrowdUiTest {
 
     private fun click(tag: String) { rule.onNodeWithTag(tag).performSemanticsAction(SemanticsActions.OnClick); rule.waitForIdle() }
     private fun write(tag: String, text: String) { rule.onNodeWithTag(tag).performTextInput(text); rule.waitForIdle() }
-    private fun waitUntil(condition: () -> Boolean) { rule.waitUntil(60_000) { ShadowLooper.idleMainLooper(); condition() }; rule.waitForIdle() }
+    private fun waitUntil(condition: () -> Boolean) { rule.waitUntil(60_000) { mainTurn(); condition() }; rule.waitForIdle() }
 
     @Test
     fun theOwnerSignsInSeesTheNumbersAndSignsOut() {

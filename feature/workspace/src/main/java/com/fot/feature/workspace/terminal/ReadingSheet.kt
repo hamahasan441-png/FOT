@@ -38,6 +38,7 @@ import com.fot.core.p23.omega.engine.Evidence
 import com.fot.core.p23.omega.engine.SignalRecord
 import com.fot.core.p23.omega.engine.Verdict
 import com.fot.core.p23.omega.engine.WorldState
+import com.fot.core.p23.omega.exam.ExamWords
 
 /** The page behind the answer on the chart. The answer comes first, and everything else is closed until the owner opens it. */
 @Composable
@@ -101,6 +102,7 @@ private fun Answer(controller: TerminalController, r: ChartReading, price: (Doub
         FotText("${w.symbol}, ${w.timeframe}, after the bar that ended ${time(w.closedMs)}. ${controller.feedBadge(controller.state.activePane())}", color = t.colors.textSecondary, style = t.type.caption)
         w.idea?.let { idea ->
             FotKeyValueRow("Entry", price(idea.entry)); FotKeyValueRow("Stop", price(idea.stop)); idea.target?.let { FotKeyValueRow("Target", price(it)) }
+            controller.readings.costsPct(idea.entry)?.let { ReadingWords.costs(idea, it) }?.let { FotKeyValueRow("Costs, in and out", it, mono = false, modifier = Modifier.testTag("reading_costs")) }
             // Only the live market can be ordered, never a past one.
             val order = controller.readings.toOrder
             if (order != null && w.verdict in setOf(Verdict.BUY, Verdict.SELL) && !w.synthetic && controller.readingIsLive()) {
@@ -108,6 +110,7 @@ private fun Answer(controller: TerminalController, r: ChartReading, price: (Doub
                     variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "reading_order")
             }
         }
+        remember(r) { ExamWords.standing(r.judgement, w) }?.let { FotNotice(it.text, tone = if (it.proven) t.colors.info else t.colors.warning, testTag = "reading_standing_text") }
         FotBulletList(w.reasons)
         FotKeyValueRow("Wrong when", w.invalidation, mono = false)
         r.tentative?.takeIf { it.verdict != w.verdict }?.let {
@@ -218,6 +221,7 @@ private fun Engines(r: ChartReading) {
     val t = FotTheme.tokens
     FotDisclosure("The 24 engines", testTag = "reading_engines") {
         val lines = remember(r) { ReadingWords.engines(r).groupBy { it.first.group } }
+        r.judgement?.takeIf { it.muted.isNotEmpty() }?.let { FotText("${it.muted.size} engines show what they found, but may not speak for a side. ${it.voters.about}", color = t.colors.textSecondary, style = t.type.caption, modifier = Modifier.testTag("reading_silent")) }
         EngineGroup.entries.forEach { g ->
             FotText(g.label, color = t.colors.accent, style = t.type.label)
             lines[g].orEmpty().forEach { (id, words) -> FotKeyValueRow("${id.number} ${id.label}", words, mono = false) }

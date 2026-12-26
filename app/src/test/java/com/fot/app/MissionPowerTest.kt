@@ -41,7 +41,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import org.robolectric.shadows.ShadowLooper
 import java.io.File
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
@@ -63,7 +62,7 @@ class MissionPowerTest {
         selectDestination(QuantDestination.DISCOVERY)
     }
     private fun click(tag: String) = rule.onNodeWithTag(tag).performSemanticsAction(SemanticsActions.OnClick)
-    private fun waitUntil(condition: () -> Boolean) = rule.waitUntil(timeoutMillis = 60_000) { ShadowLooper.idleMainLooper(); condition() }
+    private fun waitUntil(condition: () -> Boolean) = rule.waitUntil(timeoutMillis = 60_000) { mainTurn(); condition() }
 
     /** Android runs a worker beside the main thread, which the worker needs. */
     private fun work(): ListenableWorker.Result {

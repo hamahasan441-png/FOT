@@ -42,7 +42,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import org.robolectric.shadows.ShadowLooper
 
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -92,7 +91,7 @@ class P23UiTest {
         rule.onNodeWithTag("p23_configure_gateway").performScrollTo().performClick()
         rule.waitForIdle()
         rule.waitUntil(timeoutMillis = 10_000) {
-            ShadowLooper.idleMainLooper()
+            mainTurn()
             c.message != null && rule.onAllNodesWithTag("quant_busy").fetchSemanticsNodes().isEmpty()
         }
         assertEquals("", c.p23Facade.config.gatewayBaseUrl)
@@ -107,7 +106,7 @@ class P23UiTest {
         // bring-into-view, so the button's own click action is invoked; a touch swipe scrolls fine.
         rule.onNodeWithTag("p23_configure_gateway").assertIsEnabled().performSemanticsAction(SemanticsActions.OnClick)
         rule.waitUntil(timeoutMillis = 10_000) {
-            ShadowLooper.idleMainLooper()
+            mainTurn()
             c.p23Facade.gatewayConfigured && rule.onAllNodesWithTag("quant_busy").fetchSemanticsNodes().isEmpty()
         }
         rule.waitForIdle()
@@ -137,7 +136,7 @@ class P23UiTest {
             FetchResponse(200, null, null, null, served.getValue(r.url.substringAfterLast('.')).inputStream())
         }
         val c = AutonomousController(filesDir = dir, terminal = TerminalController(filesDir = dir, persist = false), archiveTransport = { transport })
-        fun settle() = rule.waitUntil(timeoutMillis = 20_000) { ShadowLooper.idleMainLooper(); c.archiveProgress == null }
+        fun settle() = rule.waitUntil(timeoutMillis = 20_000) { mainTurn(); c.archiveProgress == null }
         c.selectDestination(QuantDestination.RESEARCH_DATA)
         rule.setContent { QuantOsScreen(controller = c) }
         rule.waitForIdle()
@@ -182,7 +181,7 @@ class P23UiTest {
         fun start(): com.fot.core.p23.marketdata.fetch.BinanceArchiveRequest {
             asked.clear()
             click("archive_start")
-            rule.waitUntil(timeoutMillis = 20_000) { ShadowLooper.idleMainLooper(); c.archiveProgress == null && c.lastArchiveOutcome != null }
+            rule.waitUntil(timeoutMillis = 20_000) { mainTurn(); c.archiveProgress == null && c.lastArchiveOutcome != null }
             return c.unfinishedArchive!!
         }
         assertTrue(start().positions)

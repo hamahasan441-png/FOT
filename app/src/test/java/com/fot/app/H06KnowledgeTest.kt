@@ -22,7 +22,6 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.robolectric.shadows.ShadowLooper
 import java.io.File
 import java.io.IOException
 
@@ -84,7 +83,7 @@ class H06KnowledgeTest {
 
         rule.onNodeWithTag("knowledge_search_input").performScrollTo().performTextInput("support resistance")
         rule.onNodeWithTag("knowledge_search").performScrollTo().performClick()
-        rule.waitUntil(timeoutMillis = 10_000) { ShadowLooper.idleMainLooper(); c.knowledgeResult != null }
+        rule.waitUntil(timeoutMillis = 10_000) { mainTurn(); c.knowledgeResult != null }
         rule.waitForIdle()
         rule.onNodeWithTag("knowledge_count").assertTextContains("found", substring = true)
         rule.onNodeWithTag("knowledge_hit_0").assertExists()
@@ -94,6 +93,6 @@ class H06KnowledgeTest {
         rule.waitForIdle()
         assertEquals("one tap removes nothing", 2, c.p23Facade.knowledgePacks.active().size)
         rule.onNodeWithTag("knowledge_remove_confirm_mine").performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
-        rule.waitUntil(timeoutMillis = 10_000) { ShadowLooper.idleMainLooper(); c.p23Facade.knowledgePacks.active().size == 1 }
+        rule.waitUntil(timeoutMillis = 10_000) { mainTurn(); c.p23Facade.knowledgePacks.active().size == 1 }
     }
 }

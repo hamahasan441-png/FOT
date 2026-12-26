@@ -13,6 +13,7 @@ import com.fot.core.p23.omega.engine.LearningEngine
 import com.fot.core.p23.omega.engine.LearningReading
 import com.fot.core.p23.omega.engine.EngineRegistry
 import com.fot.core.p23.omega.engine.EngineResult
+import com.fot.core.p23.omega.engine.ExpectedSize
 import com.fot.core.p23.omega.engine.LevelEngine
 import com.fot.core.p23.omega.engine.RegimeEngine
 import com.fot.core.p23.omega.engine.ScenarioEngine
@@ -30,7 +31,9 @@ import com.fot.core.p23.omega.engine.SweepEngine
 import com.fot.core.p23.omega.engine.TrapEngine
 import com.fot.core.p23.omega.engine.EngineId
 import com.fot.core.p23.omega.engine.ValueView
+import com.fot.core.p23.omega.engine.TradeIdea
 import com.fot.core.p23.omega.engine.Verdict
+import com.fot.core.p23.quant.VolatilityModel
 import java.util.Locale
 
 /** The reading in short words. Every number in them comes from an engine. */
@@ -50,6 +53,13 @@ object ReadingWords {
             val up = t.views.count { it.side == Direction.LONG }; val down = t.views.count { it.side == Direction.SHORT }
             if (t.views.isEmpty()) null else if (up >= down) "$up of ${t.views.size} up" else "$down of ${t.views.size} down"
         }).joinToString(", ").ifEmpty { null }
+    }
+
+    /** What it costs to go in and out, against the way to the stop. [roundTripPct] is in percent of the price. */
+    fun costs(idea: TradeIdea, roundTripPct: Double): String? {
+        val risk = 100 * kotlin.math.abs(idea.entry - idea.stop) / idea.entry
+        if (!(risk > 0) || !(roundTripPct > 0)) return null
+        return String.format(Locale.ROOT, "%.2f %% of the price, %.2f times the risk", roundTripPct, roundTripPct / risk)
     }
 
     /** One fact of the reading: its name, its value and the engine that it comes from. */
@@ -108,6 +118,7 @@ object ReadingWords {
             ?: add(Fact(EngineId.PROBABILITY, "Tested chances", (r.readings.ready(EngineId.PROBABILITY)?.output as? ProbabilityReading)?.why ?: "Not known"))
         r.readings.of(ScenarioEngine)?.let { f ->
             f.points.lastOrNull()?.let { add(Fact(EngineId.SCENARIO, "In ${it.bars} bars", "90 % of ${f.paths} paths end between ${price(it.low)} and ${price(it.high)}")) }
+            f.expected?.let { v -> add(Fact(EngineId.SCENARIO, "Expected size", expected(v))) }
             add(Fact(EngineId.SCENARIO, "Was the band right?", f.covered?.let { "It held ${share(it)} of ${f.checks} earlier stretches, and should hold 90 %" } ?: "Too few stretches to check"))
         } ?: missing(r, EngineId.SCENARIO)
         r.readings.of(ShiftEngine)?.let { s -> add(Fact(EngineId.SHIFT, "Usual or not", if (s.anomaly) "The last bar is far outside of what is usual" else if (s.shifted) "The market moves in another way than before" else "Nothing unusual")) } ?: missing(r, EngineId.SHIFT)
@@ -151,6 +162,13 @@ object ReadingWords {
         }
         r.readings.of(FormulaEngine)?.held?.take(SHOWN)?.forEach { add(Fact(EngineId.FORMULAS, "Formula that held", "${it.text}. Correlation with the next move ${number(it.first)}, later ${number(it.later)}")) }
         r.readings.of(LearningEngine)?.lessons?.take(SHOWN)?.forEach { add(Fact(EngineId.LEARNING, "Did not work", "${it.claim}: ${it.reason} Again when ${it.again}.")) }
+    }
+
+    /** The forecast of the size, and how it did before. It never says a direction. */
+    private fun expected(v: ExpectedSize): String {
+        val size = String.format(Locale.ROOT, "A usual move of %.2f %% in %d bars, up or down. ", 100 * v.share, v.bars)
+        return size + if (v.model == VolatilityModel.FADING) "The plain average of the last moves, because the better models failed here"
+        else "${v.model.label}, ${share(kotlin.math.abs(v.better))} ${if (v.better >= 0) "nearer to" else "further from"} what came than the plain average in ${v.cases} later cases"
     }
 
     private fun number(v: Double) = String.format(Locale.ROOT, "%+.3f", v)

@@ -29,7 +29,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import org.robolectric.shadows.ShadowLooper
 
 /** The owner asks every market of the app one question, opens an answer and keeps the question. */
 @RunWith(RobolectricTestRunner::class)
@@ -57,7 +56,7 @@ class ScanUiTest {
 
     private fun click(tag: String) { rule.onNodeWithTag(tag).performSemanticsAction(SemanticsActions.OnClick); rule.waitForIdle() }
     private fun write(tag: String, text: String) { rule.onNodeWithTag(tag).performTextReplacement(text); rule.waitForIdle() }
-    private fun waitFor(what: () -> Boolean) { rule.waitUntil(timeoutMillis = 30_000) { ShadowLooper.idleMainLooper(); what() }; rule.waitForIdle() }
+    private fun waitFor(what: () -> Boolean) { rule.waitUntil(timeoutMillis = 30_000) { mainTurn(); what() }; rule.waitForIdle() }
     private fun shown(text: String) = rule.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty()
     private fun written(tag: String) = rule.onNodeWithTag(tag).fetchSemanticsNode().config.getOrNull(SemanticsProperties.EditableText)?.text
 

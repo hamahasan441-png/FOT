@@ -20,7 +20,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import org.robolectric.shadows.ShadowLooper
 import java.io.File
 
 /**
@@ -55,7 +54,7 @@ class JourneyTagsTest {
         node("BACKTEST_CONTENT").assertExists()
         node("RUN_BACKTEST").performScrollTo().performClick()
         // The result is published on the main thread, which stands still here until it is asked to go on.
-        fun wait(until: () -> Boolean) = rule.waitUntil(30_000) { ShadowLooper.idleMainLooper(); until() }
+        fun wait(until: () -> Boolean) = rule.waitUntil(30_000) { mainTurn(); until() }
         wait(::chart)
         node("RESEARCH").performClick()
         wait {

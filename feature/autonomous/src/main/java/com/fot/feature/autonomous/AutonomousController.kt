@@ -446,6 +446,8 @@ class AutonomousController(
         facade.toolBackend.reading = { onMain(::marketContext) }
         terminal.readings.context = ::readingContext
         terminal.readings.trades = trades
+        terminal.readings.reader.judge = facade.exams::judge
+        terminal.readings.costsPct = { price -> com.fot.core.p23.omega.exam.ExamDesk.roundTripPct(chartCosts(), price) }
         // Tools run on their own thread; this must not take the lock of the controller.
         facade.toolBackend.levelForecast = ::levelForecast
         facade.toolBackend.realClock = terminal::realNowMs
@@ -612,6 +614,9 @@ class AutonomousController(
         return try { task.get(20, java.util.concurrent.TimeUnit.SECONDS) } catch (e: java.util.concurrent.ExecutionException) { throw e.cause ?: e } finally { task.cancel(false) }
     }
 
+    /** Short work with files, one after the other. */
+    internal fun inBackground(work: () -> Unit) = worker.execute { runCatching(work).noted("Work in the background") }
+
     internal fun publish(block: () -> Unit) {
         val isMain = runCatching { Looper.myLooper() == Looper.getMainLooper() }.getOrDefault(true)
         val handler = mainHandler
@@ -766,6 +771,8 @@ class AutonomousController(
     val scans: MarketScans by lazy { MarketScans(this, nowMs) }
     /** What may come next on the chart, and the record of what was said before. */
     val scenarios: ScenarioResearch by lazy { ScenarioResearch(this, terminal::realNowMs) }
+    /** Whether the engines of the chart help on its market. */
+    val exams: ExamResearch by lazy { ExamResearch(this, terminal::realNowMs) }
     val formulas: FormulaResearch by lazy { FormulaResearch(this) { datasetCatalog?.let { com.fot.core.p23.qx.QxFormulaDiscovery(it, qxTrials, ::qxDevelopmentLimit) } } }
 
     /** What the level model in use says about [series], whose bars must be closed. */
@@ -789,6 +796,7 @@ class AutonomousController(
         models.working != null -> "A level model is being tested."
         formulas.working != null -> "A formula search is running."
         patterns.working != null -> "Patterns are being tested."
+        exams.working -> "The engines are being tested."
         else -> null
     }
 
@@ -845,7 +853,7 @@ class AutonomousController(
     // ------------------------------------------------------------------ backtest lab / WFO
 
     /** What a simulated trade on the chart costs. A live instrument pays the assumed costs of its source. */
-    private fun chartCosts(): ExecutionCosts = terminal.datasetFor()?.costs
+    internal fun chartCosts(): ExecutionCosts = terminal.datasetFor()?.costs
         ?: activeLiveSeries()?.let { LiveSources.assumedCosts(it.instrument) } ?: AutonomousOrchestrator.DEMO_COSTS
 
     /** The contract behind [series]. A dataset has a price step and costs, but no amounts that an exchange accepts. */

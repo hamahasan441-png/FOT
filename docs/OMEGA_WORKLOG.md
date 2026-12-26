@@ -400,9 +400,18 @@ Keys of Google (`AIza…`) are now also taken out of logs and left out of backup
 | Six test classes of `:app` | 1 | 28 tests, 1 failed: the test looked for a button that is hidden while an offer waits |
 | `MasterAiTaskTest` after the repair of the test | 0 | 0 failed |
 
-### Next step
+## Release phase, 26 December 2026
 
-The release phase: clean build, all tests, lint, APK files with checksums, every scan once more, and the final report.
+The code is the commit `6a359f94`. The owner merged pull request 59, so `main` holds the same files (`286072d7`).
+
+| Command | Exit code | Result |
+|---|---|---|
+| Clean build with all tests, `lintDebug` and five app files (`final.sh` of the session; the command stands in the final report) | 0 | 2,333 tests, 0 failed, 10 skipped, 23 min 15 s. Lint: 0 errors, 42 warnings, 19 hints |
+| `./gradlew :core:network:test` | 0 | 14 tests, 0 failed. The list of the clean build had left this module out; together 2,347, as many as stand in the source files |
+| `./gradlew :core:p23:chartLayerBenchmark` | 0 | 600 bars: p50 0.50 ms, p95 3.1 ms. A computer, not a phone |
+| 23 scans and service tests | 0 | 0 failed |
+
+Sizes, SHA-256 and signing state of the files: `OMEGA_FINAL_REPORT.md`, section 10. The checks on GitHub were not waited for.
 
 ## 2026-12-26, session 2: the directive "Autonomous Scientific Market Intelligence"
 
@@ -449,3 +458,80 @@ Not run here: `go test ./...` (no Go code changed), the benchmarks on an emulato
 From `docs/OMEGA_SCIENCE_MATRIX.md`: an approved rule draws its signals on the live chart as a layer of its own, with its
 version, and stops when the version is rejected (§18). Then a message of the owner during a mission becomes a new branch
 of its graph (§6 C).
+
+## Next level, 26 December 2026
+
+The owner asked for it after the release: judge the engines on real prices, then volatility, then trust in a signal. A part stays only when it helps on
+data that it has not seen. Numbers and methods: `ENGINE_EXAM.md`.
+
+| Part | Result | In the app |
+|---|---|---|
+| N1, exam of the engines | No engine and no signal rule has proof on ten markets. On 1H the signals of all five markets lose after costs | "Do the engines help?" in Research. Buy and Sell say "not tested", "unproven" or "held in the past", also in alerts and for Master AI. Proven wrong-way engines are silent. The owner can let only proven engines speak (V5-DEC-24, open) |
+| N2, volatility forecast | GARCH and HAR together were better than the old rule in 20 of 20 measurements | Width of the scenarios, and the usual move of the next 20 bars in X mode |
+| N3, trust in a signal | Looked clear on ten markets, failed on five new ones | Nothing. The measurement stays in the test code |
+
+The page of a reading also says what the costs of its plan take from the risk.
+
+- **Found by a measurement:** one trade at a wild price (LINK, 12 March 2020) spoiled a forecast for years. A bar counts as ten usual moves at most.
+- **Found by a new test:** the lower limit of a bar's size used later bars. Repaired before anything was shipped, and measured again.
+- V5-DEC-23 was missing in the decision register. It stands there now.
+
+| Command | Exit code | Result |
+|---|---|---|
+| `realDataCheck`, steps `exam`, `window`, `fan`, `trust` | 0 | Tables in `ENGINE_EXAM.md` |
+| `VolatilityForecastTest` with two stricter tests | 1 | The leak above: 0.76335 against 0.76327 |
+| `VolatilityForecastTest`, `EngineTest` after the repair | 0 | 0 failed |
+| `ExamUiTest`, `ReadingUiTest`, `ScenarioUiTest`, `OwnerAlertsTest`, `OldFilesTest`, `ExamDeskTest`, `SignalTrustTest` | 0 | 0 failed |
+| Clean build with all tests (now with `:core:network:test`), `lintDebug` and five app files | 0 | 2,374 tests, 0 failed, 10 skipped, 33 min 32 s. Lint: 0 errors, 41 warnings, 20 hints |
+| 23 scans and service tests | 0 | 0 failed |
+
+### The merge with main and the failed check of pull request 60
+
+Pull request 61 (session 2 above) went into `main` first. `main` was merged into this branch; only `OMEGA_TRACEABILITY.md` and this file had conflicts,
+and the rows and sections of both sides are kept.
+
+One of the two check runs over commit `9a12cb43` failed, and the other one passed. Two tests of the chart waited 60 s for a reading of the engines and got none.
+
+- **Cause (DEF-054):** Compose tells the screen about a changed state with a message on the main thread. All app tests run in one process, and between
+  two of them Robolectric throws waiting messages away. When this message is among them, Compose takes it for sent and never sends another one. A test
+  that switches the engines on and then only waits sees no new picture, and nobody asks for a reading. An app on a phone keeps its main thread, so the
+  app itself does not have this defect.
+- **Proof:** with the message of Compose switched off for the whole run (`GlobalSnapshotManager` replaced on the class path, outside the project), the
+  same two tests of 19 failed, and no other one of these two classes. The log of the failed run does not show the lost message itself, so this is
+  the best explanation and not an observation of that run.
+- **Repair:** `mainTurn` in the app tests gives the notice at each turn of the wait. No test was left out.
+- **Found by running all app tests with the message switched off:** 4 of 399 failed after this first repair, and both causes are repaired.
+  - `MainActivityTest` (3 tests) proves that it leaves the message of Compose alive. It would have blamed itself for a loss in an earlier test. It
+    now asks before it opens the screen, too. The first try asked while the screen was open and was wrong: an open screen gives the notice itself.
+  - `ResearcherUiTest.theOwnerAsksForOneQuestionAndSwitchesItOnAndOff` runs a whole mission over six years of prices. The work takes 42 to 45 s alone on
+    this machine, and the wait ended at 60 s. This one wait may now take 240 s, like the one of `ExamUiTest`. All other waits are as long as before.
+- **Looked at and not the cause:** the reader of the chart (5,512 readings in a loop, none lost), memory, class loading, shared state of the engines.
+
+| Command | Exit code | Result |
+|---|---|---|
+| `:app:testDebugUnitTest` of the merged tree in one process, as in CI, before the repair | 0 | 0 failed, 18 min 22 s. The failure comes only now and then |
+| `ReadingUiTest`, `TerminalUiTest` with the message switched off, before the repair | 1 | 19 tests, 2 failed: the two of the check |
+| 19 quick scans of `tools/`, with orders, keys and traceability | 0 | 0 failed |
+| All app tests with the message switched off, after the first repair | 1 | 399 tests, 4 failed: the two causes above |
+| The same after the second repair | 1 | 399 tests, 3 failed: only `MainActivityTest`, whose question came too late. The mission of `ResearcherUiTest` took 42 s |
+| `MainActivityTest` after the third repair, as usual and with the message switched off | 0 | 3 tests each, 0 failed. Compose was heard before in the first run and not in the second, as it must be |
+| `OmegaMissionTest`, `MissionRunnerTest` after the repair of DEF-055 | 0 | 0 failed, 4 min 57 s with the build |
+
+**A second test failed on GitHub over the first repair, `47e32980` (DEF-055).** `OmegaMissionTest.aSearchThatIsStoppedGoesOnWithItsTrials` sent its first
+stop 60 ms after the search began, and on that machine the search was over by then. It had failed once before, over `418005a0`. The stop now comes after a
+number of trials, and the test demands three stops inside the search. `MissionRunnerTest` stops a study by the clock, too. Its first stop comes after 40 ms
+and the study takes more than a second here, so it stays as it is.
+
+Over the merged code with all repairs, commit `d41f41fa`:
+
+| Command | Exit code | Result |
+|---|---|---|
+| Clean build with all tests, `lintDebug` and five app files | 1 | 2,409 tests, 0 failed, 10 skipped, 31 min 13 s. Lint: 0 errors, 42 warnings, 20 hints. One step failed: `:app:packageDebug`, which puts the debug app into its file |
+| `:app:assembleDebug` again, then all five app files from a clean state | 0 | Both passed, 11 s and 2 min 8 s |
+| 23 scans and service tests, as in CI | 0 | 0 failed |
+
+Why the packaging step failed once is not known: Gradle printed no cause, and it did not come back. If it does, run it with `--stacktrace`.
+
+### Next step
+
+The owner chose that all engines keep their voice (V5-DEC-24). Open: the two steps named in session 2 above, and the candidates of the next level: funding, open interest and long/short ratio of futures, and lead and lag between markets.

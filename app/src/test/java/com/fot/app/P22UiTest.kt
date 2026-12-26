@@ -30,7 +30,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import org.robolectric.shadows.ShadowLooper
 
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -134,7 +133,7 @@ class P22UiTest {
         // waitUntil on a plain field does not pump the Robolectric paused main looper, where the
         // controller publishes background results. Real Android main looper runs these tasks.
         rule.waitUntil(timeoutMillis = 5_000) {
-            ShadowLooper.idleMainLooper()
+            mainTurn()
             c.latestBacktest != null
         }
     }
@@ -159,7 +158,7 @@ class P22UiTest {
         assertFalse(c.paperEngine!!.summary().paused)
         rule.waitForIdle()
         rule.onNodeWithTag("quant_paper_close").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
-        rule.waitUntil(timeoutMillis = 5_000) { org.robolectric.shadows.ShadowLooper.idleMainLooper(); c.message.orEmpty().let { "position" in it || "later bar" in it } }
+        rule.waitUntil(timeoutMillis = 5_000) { mainTurn(); c.message.orEmpty().let { "position" in it || "later bar" in it } }
     }
 
     @Test

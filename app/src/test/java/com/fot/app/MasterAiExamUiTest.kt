@@ -32,7 +32,6 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.robolectric.shadows.ShadowLooper
 
 /** The exam of the AI model on its screen, with a pupil that never knows anything. */
 @RunWith(RobolectricTestRunner::class)
@@ -68,7 +67,7 @@ class MasterAiExamUiTest {
 
     private fun controller(dir: File) = AutonomousController(filesDir = dir, terminal = TerminalController(filesDir = dir, persist = false), persist = true).also { it.chat.connection = connection }
     private fun click(tag: String) { rule.onNodeWithTag(tag).performSemanticsAction(SemanticsActions.OnClick); rule.waitForIdle() }
-    private fun until(what: () -> Boolean) { rule.waitUntil(60_000) { ShadowLooper.idleMainLooper(); what() }; rule.waitForIdle() }
+    private fun until(what: () -> Boolean) { rule.waitUntil(60_000) { mainTurn(); what() }; rule.waitForIdle() }
     private fun shown(text: String) = rule.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty()
 
     @Test

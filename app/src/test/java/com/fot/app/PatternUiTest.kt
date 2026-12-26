@@ -33,7 +33,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import org.robolectric.shadows.ShadowLooper
 import java.util.Random
 
 @RunWith(RobolectricTestRunner::class)
@@ -72,7 +71,7 @@ class PatternUiTest {
     }
 
     private fun click(tag: String) = rule.onNodeWithTag(tag).performSemanticsAction(SemanticsActions.OnClick)
-    private fun waitFor(what: () -> Boolean) = rule.waitUntil(timeoutMillis = 30_000) { ShadowLooper.idleMainLooper(); what() }
+    private fun waitFor(what: () -> Boolean) = rule.waitUntil(timeoutMillis = 30_000) { mainTurn(); what() }
     private fun shown(text: String) = rule.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty()
 
     @Test
@@ -133,7 +132,7 @@ class PatternUiTest {
         assertTrue(series.candles[last].openTimeEpochMs in bars.subList(view.firstVisibleIndex, view.firstVisibleIndex + view.visibleCount).map { it.openTimeEpochMs })
         // Pressed again, it draws nothing twice.
         click("shape_show_0")
-        ShadowLooper.idleMainLooper()
+        mainTurn()
         rule.waitForIdle()
         assertEquals(drawn.size, c.terminal.drawingObjects(0).size)
     }

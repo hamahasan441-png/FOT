@@ -34,7 +34,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import org.robolectric.shadows.ShadowLooper
 
 /** V5 R07: promotion by typed phrase, rollback by reason + two-step confirm, and review flags in the Strategy Lab. */
 @RunWith(RobolectricTestRunner::class)
@@ -92,7 +91,7 @@ class R07GovernanceUiTest {
 
     private fun exists(tag: String): Boolean {
         // Background results are published through the paused Robolectric main looper (see P22UiTest).
-        ShadowLooper.idleMainLooper()
+        mainTurn()
         return rule.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
     }
 

@@ -65,7 +65,6 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
-import org.robolectric.shadows.ShadowLooper
 import java.io.File
 import java.io.IOException
 
@@ -111,7 +110,7 @@ class PaperDeskUiTest {
         until { c.desk.desk != null }
     }
     private fun click(tag: String) { rule.onNodeWithTag(tag).performSemanticsAction(SemanticsActions.OnClick); rule.waitForIdle() }
-    private fun until(what: () -> Boolean) { rule.waitUntil(20_000) { ShadowLooper.idleMainLooper(); what() }; rule.waitForIdle() }
+    private fun until(what: () -> Boolean) { rule.waitUntil(20_000) { mainTurn(); what() }; rule.waitForIdle() }
     private fun shows(tag: String, text: String) { rule.onNode(hasText(text, substring = true) and hasAnyAncestor(hasTestTag(tag)), useUnmergedTree = true).assertExists() }
     private fun DeskController.look() { var done = false; wake { done = true }; until { done && working == null } }
 
@@ -314,7 +313,7 @@ class PaperDeskUiTest {
         ContextCompat.registerReceiver(context, DeskStart(), filter, ContextCompat.RECEIVER_EXPORTED)
         android(Intent.ACTION_BOOT_COMPLETED)
         until { FotControllers.shared(context).autonomous.desk.desk != null }
-        ShadowLooper.idleMainLooper()
+        mainTurn()
         assertNull(app.nextStartedService)
 
         LayoutStore.dropSharedInstances()
@@ -324,7 +323,7 @@ class PaperDeskUiTest {
         until { started = started ?: app.nextStartedService; started != null }
         assertEquals(DeskService::class.java.name, started!!.component!!.className)
         android("another.app.says.so")
-        ShadowLooper.idleMainLooper()
+        mainTurn()
         assertNull(app.nextStartedService)
         val work = DeskWork.request().workSpec
         assertEquals(NetworkType.CONNECTED, work.constraints.requiredNetworkType)

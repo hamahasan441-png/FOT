@@ -29,7 +29,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import org.robolectric.shadows.ShadowLooper
 import java.io.File
 import java.time.LocalDate
 import java.time.ZoneOffset
@@ -45,7 +44,7 @@ class OmegaLabUiTest {
 
     private fun controller(dir: File) = AutonomousController(filesDir = dir, terminal = TerminalController(filesDir = dir, persist = false), persist = true)
     private fun click(tag: String) { rule.onNodeWithTag(tag).performSemanticsAction(SemanticsActions.OnClick); rule.waitForIdle() }
-    private fun waitUntil(condition: () -> Boolean) = rule.waitUntil(timeoutMillis = 90_000) { ShadowLooper.idleMainLooper(); condition() }
+    private fun waitUntil(condition: () -> Boolean) = rule.waitUntil(timeoutMillis = 90_000) { mainTurn(); condition() }
     private fun show(c: AutonomousController) {
         c.selectDestination(QuantDestination.DISCOVERY)
         rule.setContent { if (lab) OmegaLabScreen(c, onClose = { lab = false }) else QuantOsScreen(controller = c, onOpenLab = { lab = true }) }

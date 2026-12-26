@@ -19,6 +19,7 @@ import com.fot.core.autonomous.research.EvolutionRequest
 import com.fot.core.autonomous.research.EvolutionVerdict
 import com.fot.core.autonomous.research.EvolvingWalkForward
 import com.fot.core.autonomous.research.ResearchStrategyFactory
+import com.fot.core.autonomous.stats.FalseDiscovery
 import com.fot.core.indicators.factor.FactorLibrary
 import com.fot.core.marketdata.HistoryRequest
 import com.fot.core.marketdata.ProviderResult
@@ -50,7 +51,15 @@ import com.fot.core.p23.marketdata.live.TradeTape
 import com.fot.core.p23.marketdata.positions.CftcPositions
 import com.fot.core.p23.marketdata.positions.PositionAnswer
 import com.fot.core.p23.marketdata.positions.PositionMarket
+import com.fot.core.p23.omega.engine.EngineRegistry
+import com.fot.core.p23.omega.engine.ScenarioEngine
+import com.fot.core.p23.omega.engine.ScenarioFan
+import com.fot.core.p23.omega.exam.EngineExam
+import com.fot.core.p23.omega.exam.ExamOutcome
+import com.fot.core.p23.omega.exam.SignalScore
 import com.fot.core.p23.quant.PriceRange
+import com.fot.core.p23.quant.VolatilityForecast
+import com.fot.core.p23.quant.VolatilityModel
 import com.fot.core.p23.quant.factor.TimingStudy
 import com.fot.core.p23.quant.level.LevelStudy
 import com.fot.core.p23.quant.level.LevelStudyOutcome
@@ -103,6 +112,11 @@ fun main(args: Array<String>) {
     if ("range" in steps) return range(value("symbols", "BTCUSDT,ETHUSDT,XRPUSDT,SOLUSDT,PAXGUSDT").split(','), listOf(Timeframe.H1, Timeframe.H4))
     if ("scenarios" in steps) return scenarios(value("symbols", "BTCUSDT,ETHUSDT,XRPUSDT,SOLUSDT,PAXGUSDT").split(','), value("timeframes", "H1,H4").split(',').map(Timeframe::valueOf))
     if ("states" in steps) return states(value("symbols", "BTCUSDT,ETHUSDT,XRPUSDT,SOLUSDT,PAXGUSDT").split(','), listOf(Timeframe.H1, Timeframe.H4))
+    if ("fan" in steps) return fan(value("symbols", "BTCUSDT,ETHUSDT,XRPUSDT,SOLUSDT,PAXGUSDT").split(','), value("timeframes", "H1,H4").split(',').map(Timeframe::valueOf), value("bars", "17500").toInt())
+    if ("window" in steps) return window(value("symbols", "BTCUSDT,ETHUSDT,XRPUSDT,SOLUSDT,PAXGUSDT").split(','), value("timeframes", "H1,H4").split(',').map(Timeframe::valueOf), value("bars", "17500").toInt(), value("ahead", "20").toInt())
+    if ("volatility" in steps) return volatility(value("symbols", "BTCUSDT,ETHUSDT,XRPUSDT,SOLUSDT,PAXGUSDT").split(','), value("timeframes", "H1,H4").split(',').map(Timeframe::valueOf), value("bars", "9990").toInt(), value("skip", "0").toInt())
+    if ("trust" in steps) return trust(value("symbols", "BTCUSDT,ETHUSDT,XRPUSDT,SOLUSDT,PAXGUSDT").split(','), value("timeframes", "H1,H4").split(',').map(Timeframe::valueOf), value("bars", "17500").toInt(), value("every", "4").toInt(), dir, value("learn", "").ifEmpty { null })
+    if ("exam" in steps) return exam(value("symbols", "BTCUSDT,ETHUSDT,XRPUSDT,SOLUSDT,PAXGUSDT").split(','), value("timeframes", "H1,H4").split(',').map(Timeframe::valueOf), value("bars", "9990").toInt())
     if ("evolve" in steps) return evolve(value("symbols", "BTCUSDT,ETHUSDT,XRPUSDT,SOLUSDT,PAXGUSDT").split(','), listOf(Timeframe.H1, Timeframe.H4))
     if ("futures" in steps) return futures(phone, dir, transport, value("symbols", "BTCUSDT").split(','), value("from", "2024-12"), value("to", "2026-11"))
     if ("researcher" in steps) return researcher(dir, transport, java.time.LocalDate.parse(value("from", "2026-12-08")), value("days", "7").toInt())
@@ -549,6 +563,153 @@ private fun scenarios(symbols: List<String>, timeframes: List<Timeframe>) {
                 println("    ${symbol.padEnd(9)} gain ${f(r.check.gain)} t ${f(r.check.t)}, side ${f(r.check.sideGain)} t ${f(r.check.sideT)}; now up ${f(r.chances.up)} down ${f(r.chances.down)} usual ${f(r.usual.up)} ${f(r.usual.down)}; trust ${r.trust.entries.joinToString(" ") { "${it.key} ${f(it.value)}" }}")
             }
         }
+    }
+}
+
+/** Which model says best how much the price will move? Each one is judged on bars that it did not see. [skip] leaves out the newest bars. */
+private fun volatility(symbols: List<String>, timeframes: List<Timeframe>, bars: Int, skip: Int) {
+    val provider = BinanceSpotProvider(OkHttpDownloadTransport())
+    for (frame in timeframes) {
+        val markets = symbols.map { symbol ->
+            val instrument = (provider.lookup(symbol) as ProviderResult.Success).value
+            symbol to (provider.barsSince(instrument, frame, System.currentTimeMillis() - (bars + skip) * frame.minutes * 60_000L, bars + skip + 10) as ProviderResult.Success).value.dropLast(1 + skip)
+        }
+        for (ahead in listOf(1, 6, 12, 24)) {
+            val clock = System.nanoTime()
+            val all = markets.parallelStream().map { (symbol, list) -> symbol to VolatilityForecast.of(list, ahead, frame.minutes * 60_000L) }.toList().mapNotNull { (s, v) -> v?.let { s to it } }
+            println("\n## ${frame.label}, $ahead bars ahead (${seconds(clock)})")
+            for (m in VolatilityModel.entries) println("  ${m.name.padEnd(7)} " + all.joinToString("; ") { (s, v) -> v.scores.first { it.model == m }.let { "$s loss ${f(it.loss)} better ${f(100 * it.better)} % t ${f(it.t)} close t ${f(it.tByClose)}" } })
+            println("  chosen " + all.joinToString { (s, v) -> "$s ${v.model} (${v.scores.first().cases} cases)" })
+        }
+    }
+}
+
+/** The same with only the bars that a chart holds, again and again through the past. Is the choice of the model worth anything there? */
+private fun window(symbols: List<String>, timeframes: List<Timeframe>, bars: Int, ahead: Int) {
+    val provider = BinanceSpotProvider(OkHttpDownloadTransport())
+    for (frame in timeframes) {
+        val markets = symbols.map { symbol ->
+            val instrument = (provider.lookup(symbol) as ProviderResult.Success).value
+            symbol to (provider.barsSince(instrument, frame, System.currentTimeMillis() - bars * frame.minutes * 60_000L, bars + 10) as ProviderResult.Success).value.dropLast(1)
+        }
+        val clock = System.nanoTime()
+        println("\n## ${frame.label}, $ahead bars ahead, 2,000 bars known")
+        markets.parallelStream().map { (symbol, list) ->
+            val loss = LinkedHashMap<String, ArrayList<Double>>()
+            var chosen = 0
+            for (end in 2_000 until list.size - ahead step maxOf(ahead, 40)) {
+                val v = VolatilityForecast.of(list.subList(end - 2_000, end), ahead, frame.minutes * 60_000L) ?: continue
+                val came = VolatilityForecast.sizes(list.subList(end - 300, end + ahead)).takeLast(ahead).sum()
+                if (!(came > 0)) continue
+                if (v.model != VolatilityModel.FADING) chosen++
+                // The usual size of the bars against the moves between closes is the same for all, so the best common factor is taken out later.
+                fun add(name: String, sigma: Double) { loss.getOrPut(name) { ArrayList() } += came / (sigma * sigma) }
+                add("chosen", v.sigma); v.by.forEach { (m, s) -> add(m.name, s) }
+            }
+            val scored = loss.mapValues { (_, x) -> val k = x.average(); x.map { (it / k).let { r -> r - kotlin.math.ln(r) - 1 } } }
+            val old = scored.getValue("FADING")
+            "  $symbol ${old.size} cases, a new model in $chosen: " + scored.entries.joinToString("; ") { (n, l) -> "$n ${f(l.average())} better ${f(100 * (1 - l.average() / old.average()))} % t ${f(VolatilityForecast.sure(DoubleArray(l.size) { old[it] - l[it] }))}" }
+        }.toList().forEach(::println)
+        println("  ${seconds(clock)}")
+    }
+}
+
+/** The band of the scenarios with the forecast of volatility and without it. A band is good when it is narrow and still holds (Gneiting and Raftery 2007). */
+private fun fan(symbols: List<String>, timeframes: List<Timeframe>, bars: Int) {
+    val provider = BinanceSpotProvider(OkHttpDownloadTransport())
+    for (frame in timeframes) {
+        val markets = symbols.map { symbol ->
+            val instrument = (provider.lookup(symbol) as ProviderResult.Success).value
+            symbol to (provider.barsSince(instrument, frame, System.currentTimeMillis() - bars * frame.minutes * 60_000L, bars + 10) as ProviderResult.Success).value.dropLast(1)
+        }
+        val clock = System.nanoTime()
+        println("\n## ${frame.label}, the band of 90 % after ${ScenarioEngine.HORIZON} bars, 2,000 bars known")
+        markets.parallelStream().map { (symbol, list) ->
+            class Told(var inside: Int = 0, val penalty: ArrayList<Double> = ArrayList())
+            val old = Told(); val new = Told()
+            for (end in 2_000 until list.size - ScenarioEngine.HORIZON step ScenarioEngine.HORIZON) {
+                val known = list.subList(end - 2_000, end)
+                val came = kotlin.math.ln(list[end + ScenarioEngine.HORIZON - 1].close)
+                fun note(t: Told, f: ScenarioFan) {
+                    val low = kotlin.math.ln(f.points.last().low); val high = kotlin.math.ln(f.points.last().high)
+                    if (came in low..high) t.inside++
+                    t.penalty += high - low + 20 * (maxOf(0.0, low - came) + maxOf(0.0, came - high))
+                }
+                note(old, ScenarioEngine.fan(known, null)); note(new, ScenarioEngine.fan(known, VolatilityForecast.of(known, ScenarioEngine.HORIZON, frame.minutes * 60_000L)))
+            }
+            val n = old.penalty.size
+            "  $symbol $n cases: inside ${f(100.0 * old.inside / n)} % before and ${f(100.0 * new.inside / n)} % now, penalty ${f(100 * (1 - new.penalty.average() / old.penalty.average()))} % smaller, t ${f(VolatilityForecast.sure(DoubleArray(n) { old.penalty[it] - new.penalty[it] }))}"
+        }.toList().forEach(::println)
+        println("  ${seconds(clock)}")
+    }
+}
+
+/** Can a second model say which signals of the World Model to trust? It learns from the finished signals of all markets together. */
+private fun trust(symbols: List<String>, timeframes: List<Timeframe>, bars: Int, every: Int, dir: java.io.File, learnIn: String?) {
+    val provider = BinanceSpotProvider(OkHttpDownloadTransport())
+    for (frame in timeframes) {
+        val clock = System.nanoTime()
+        // To find the signals takes minutes, so they are kept for the next question about them.
+        val kept = java.io.File(dir, "signals-${frame.name}-$bars-$every-${symbols.joinToString("-")}.csv")
+        val cases = if (kept.exists()) kept.readLines().filter(String::isNotBlank).map(SignalTrust.Case::of) else symbols.map { symbol ->
+            val instrument = (provider.lookup(symbol) as ProviderResult.Success).value
+            val got = (provider.barsSince(instrument, frame, System.currentTimeMillis() - bars * frame.minutes * 60_000L, bars + 10) as ProviderResult.Success).value.dropLast(1)
+            MarketSeries(symbol, frame, got, "binance-spot", "Binance spot", isSynthetic = false, volumeSemantics = "Traded volume of the exchange", volumeAvailable = true)
+        }.parallelStream().map { SignalTrust.signals(it, 2 * (BinanceSpotProvider.ASSUMED_FEE_PCT + 0.02), every) }.toList().flatten().also { all -> kept.writeText(all.joinToString("\n") { it.line() }) }
+        println("\n## ${frame.label}, ${symbols.size} markets, every $every bars: ${cases.size} signals (${seconds(clock)})")
+        val a = SignalTrust.judge(cases)
+        if (a == null) { println("  Too few signals."); continue }
+        println("  judged ${a.judged} later signals in ${a.folds.size} stretches, learned from ${a.folds.joinToString { it.learned.toString() }}")
+        fun tell(name: String, a: SignalTrust.Answer) = println("  ${name.padEnd(26)} rank ${f(a.rank)} (0.5 is luck), mean: all ${f(a.meanAll)}, trusted ${f(a.meanTrusted)}, others ${f(a.meanOther)}; trusted before costs ${f(a.meanTrustedBeforeCosts)}; chance ${f(a.chance)}, beyond the costs ${f(a.chanceBeyondCosts)}; by months: apart t ${f(a.tApart)}, trusted above zero t ${f(a.tTrusted)}")
+        tell("Learned, after costs", a)
+        tell("Learned, before costs", SignalTrust.judge(cases, worth = { it.result })!!)
+        tell("Small costs alone, after", SignalTrust.judge(cases, SignalTrust.CHEAP)!!)
+        tell("Small costs alone, before", SignalTrust.judge(cases, SignalTrust.CHEAP) { it.result }!!)
+        if (learnIn == null) continue
+        // One model for good, from signals that ended before the day of the cut. Nothing after that day went into it.
+        val cut = java.time.LocalDate.of(2024, 12, 1).toEpochDay() * 86_400_000L
+        val model = SignalTrust.learn(java.io.File(dir, learnIn).readLines().filter(String::isNotBlank).map(SignalTrust.Case::of).filter { it.untilMs < cut }.also { println("  Frozen model from ${it.size} signals") }) { it.afterCosts }
+        println("  mean ${model.mean.joinToString { f(it) }}\n  size ${model.size.joinToString { f(it) }}\n  weights ${SignalTrust.FACTS.plus("alone").zip(model.weights.toList()).joinToString { (n, w) -> "$n ${f(w)}" }}\n  middle ${f(model.middle)}")
+        for ((name, part) in listOf("all" to cases, "after the cut" to cases.filter { it.fromMs >= cut })) if (part.size >= 100) {
+            println("  $name: ${part.size}")
+            tell("Frozen, after costs", SignalTrust.judge(model, part) { it.afterCosts })
+            tell("Frozen, before costs", SignalTrust.judge(model, part) { it.result })
+        }
+    }
+}
+
+/** Do the engines of the chart say anything about the next bars? One exam for each market, and all of them together. */
+private fun exam(symbols: List<String>, timeframes: List<Timeframe>, bars: Int) {
+    val provider = BinanceSpotProvider(OkHttpDownloadTransport())
+    val clock = System.nanoTime()
+    val reports = timeframes.flatMap { frame -> symbols.map { it to frame } }.map { (symbol, frame) ->
+        val instrument = (provider.lookup(symbol) as ProviderResult.Success).value
+        val got = (provider.barsSince(instrument, frame, System.currentTimeMillis() - bars * frame.minutes * 60_000L, bars + 10) as ProviderResult.Success).value.dropLast(1)
+        MarketSeries(symbol, frame, got, "binance-spot", "Binance spot", isSynthetic = false, volumeSemantics = "Traded volume of the exchange", volumeAvailable = true)
+    }.also { println("Loaded in ${seconds(clock)}") }.parallelStream().map { s ->
+        when (val r = EngineExam.run(s, true, 2 * (BinanceSpotProvider.ASSUMED_FEE_PCT + 0.02), EngineRegistry.all, { _, _ -> }, { false })) {
+            is ExamOutcome.Done -> r.report
+            is ExamOutcome.Unavailable -> null.also { println("${s.symbol} ${s.timeframe.label}: ${r.reason}") }
+            ExamOutcome.Stopped -> null
+        }
+    }.toList().filterNotNull()
+    fun day(ms: Long) = java.time.Instant.ofEpochMilli(ms).toString().take(10)
+    for (r in reports) {
+        println("\n## ${r.symbol} ${r.timeframe}: ${r.bars} bars, ${day(r.fromMs)} to ${day(r.toMs)}, later part from ${day(r.laterMs)}, ${r.cases} cases")
+        for (l in (listOfNotNull(r.together) + r.lines).filter { it.question != null }) {
+            println("  ${(l.engine?.name ?: "TOGETHER").padEnd(12)} ${l.verdict.name.padEnd(9)} spoke ${l.spoke}/${l.cases}, first ${l.first?.let(::f)}, later ${l.later?.let(::f)}, chance ${l.chance?.let(::f)}, corrected ${l.corrected?.let(::f)}, gain ${l.gainPct?.let(::f)} %, missed ${l.missed?.let(::f)}. ${l.why}")
+        }
+    }
+    fun line(name: String, x: SignalScore) = println("  SIGNALS ${name.padEnd(12)} ${x.signals} (${x.long} long), target ${x.reachedTarget}, stop ${x.reachedStop}, mean ${x.mean?.let(::f)}, after costs ${x.meanAfterCosts?.let(::f)}, at random ${x.atRandom?.let(::f)}, chance ${x.chance?.let(::f)}, helps ${x.helps}")
+    println()
+    reports.forEach { line("${it.symbol} ${it.timeframe}", it.signals) }
+    println("\n## All ${reports.size} exams together (${seconds(clock)})")
+    val all = reports.flatMap { r -> (listOfNotNull(r.together) + r.lines).filter { it.chance != null }.map { r to it } }
+    val corrected = FalseDiscovery.adjusted(all.map { it.second.chance!! })
+    for ((engine, lines) in all.zip(corrected).groupBy { it.first.second.engine }) {
+        val l = lines.map { it.first.second }
+        println("  ${(engine?.name ?: "TOGETHER").padEnd(12)} later ${f(l.sumOf { it.later!! * it.cases } / l.sumOf { it.cases })}, same sign as first in ${l.count { it.first!! * it.later!! > 0 }} of ${l.size}, above zero in ${l.count { it.later!! > 0 }}, " +
+            "findings after the correction for all ${all.size} ${lines.count { it.second < FalseDiscovery.LIMIT }}, gain ${l.mapNotNull { it.gainPct }.takeIf { it.isNotEmpty() }?.average()?.let(::f)} %, missed ${l.mapNotNull { it.missed }.takeIf { it.isNotEmpty() }?.average()?.let(::f)}")
     }
 }
 

@@ -229,6 +229,21 @@ The 20 D13 decisions from Phase 1 (`fot-p1/registers/decision_register.json`) re
 - **A choice of this work, open to change:** the app speaks the four formats itself and does not use the libraries of the vendors.
 - **Limits:** no key was available, so no real provider was asked.
 
+### V5-DEC-23 — Myfxbook as a source for the positions of small traders
+
+- **Status:** **DECIDED** — 2026-12-25, by the owner, who approved the plan "FOT OMEGA: implementation plan", phase C. It was named in `docs/OMEGA_AUDIT.md` and was missing here until 2026-12-26.
+- **Why:** the OMEGA contract asks for this source. It changes the row "Not built" of `PHASE04_SOURCE_DECISIONS.md`.
+- **Effect:** the app reads the documented interface with the owner's own account, only when the owner signed in.
+- **Limits:** no account was available, so the real service was not asked.
+
+### V5-DEC-24 — Engines without proof keep their voice, and every Buy and Sell says so
+
+- **Status:** **DECIDED** — 2026-12-26, by the owner. They asked to start the next level (judge the engines on real prices, then volatility, then trust in a signal), saw its results and chose that all engines keep their voice.
+- **Why it was a question:** the plan said that an engine without use loses its voice. On ten markets no engine has proof (`docs/ENGINE_EXAM.md`), so this rule alone would take every Buy and Sell off the chart.
+- **Effect:** all engines speak, except one that was proven to point the wrong way on that market. Buy and Sell carry "not tested", "unproven" or "held in the past" on the chart, in alerts and for Master AI.
+- **The other choice:** "Only proven engines" in Research, under "Do the engines help?". One tap, and it can be taken back.
+- **What does not change:** no order is sent, no limit is changed and no strategy is approved by an exam.
+
 ## 2. Phase 1 D13 decisions touched by V5 (all remain UNDECIDED)
 
 | D13 | Title | V5 packages that touch it | How the package stays neutral |

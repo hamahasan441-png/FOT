@@ -1,8 +1,11 @@
 package com.fot.core.p23.omega.engine
 
+import com.fot.core.model.Candle
 import com.fot.core.model.Direction
 import com.fot.core.p23.quant.MarketChange
 import com.fot.core.p23.quant.MarketChanges
+import com.fot.core.p23.quant.VolatilityForecast
+import com.fot.core.p23.quant.VolatilityModel
 import com.fot.core.p23.quant.scenario.ScenarioModel
 import com.fot.core.p23.quant.scenario.ScenarioReading
 import java.util.Locale
@@ -42,10 +45,14 @@ private const val AHEAD = 20
 
 /** Prices that a share of the simulated paths stayed below, [bars] bars ahead. */
 data class FanPoint(val bars: Int, val low: Double, val lower: Double, val middle: Double, val upper: Double, val high: Double)
+/** The usual size of the move after [bars] bars as a share of the price, what says so, and how much nearer to the truth that was than the fading average. */
+data class ExpectedSize(val share: Double, val bars: Int, val model: VolatilityModel, val better: Double, val cases: Int)
 data class ScenarioFan(
     val points: List<FanPoint>, val paths: Int,
     /** How often the price ended inside the outer band in earlier stretches. The band says 90 %. Null with too few stretches. */
     val covered: Double?, val checks: Int,
+    /** Null with too few bars. */
+    val expected: ExpectedSize? = null,
 ) {
     /** The bands meant what they said, within the luck of so many checks. */
     val honest: Boolean? get() = covered?.let { abs(it - 0.9) <= 2 * sqrt(0.09 / checks) }
@@ -53,9 +60,10 @@ data class ScenarioFan(
 
 /**
  * Paths made of the moves of this market, scaled to the volatility of now (filtered historical simulation). The moves
- * are drawn in blocks, so calm and wild stretches stay together. The middle is not a forecast: the paths have no drift.
+ * are drawn in blocks, so calm and wild stretches stay together. How wide they go follows the volatility forecast of this
+ * market when there are enough bars for one. The middle is not a forecast: the paths have no drift.
  */
-object ScenarioEngine : OmegaEngine<ScenarioFan>(EngineId.SCENARIO, 1, setOf(Need.BARS), 400) {
+object ScenarioEngine : OmegaEngine<ScenarioFan>(EngineId.SCENARIO, 2, setOf(Need.BARS), 400) {
     const val HORIZON = 20
     private const val PATHS = 400
     private const val BLOCK = 5
@@ -73,8 +81,8 @@ object ScenarioEngine : OmegaEngine<ScenarioFan>(EngineId.SCENARIO, 1, setOf(Nee
         return Moves(DoubleArray(r.size) { r[it] / sigma[it] }, sigma)
     }
 
-    /** Ends of the paths after each bar, sorted; from the returns before [n] only. */
-    private fun paths(m: Moves, n: Int, seed: Long, count: Int): Array<DoubleArray> {
+    /** Ends of the paths after each bar, sorted; from the returns before [n] only. [size] makes all of them wider or narrower. */
+    private fun paths(m: Moves, n: Int, seed: Long, count: Int, size: Double): Array<DoubleArray> {
         val random = Random(seed)
         val ends = Array(HORIZON) { DoubleArray(count) }
         val from = 50
@@ -90,7 +98,7 @@ object ScenarioEngine : OmegaEngine<ScenarioFan>(EngineId.SCENARIO, 1, setOf(Nee
                 val r = (m.shocks[at + h % BLOCK] - mean) * sqrt(v)
                 sum += r
                 v = FADE * v + (1 - FADE) * r * r
-                ends[h][p] = sum
+                ends[h][p] = sum * size
             }
         }
         ends.forEach { it.sort() }
@@ -99,29 +107,37 @@ object ScenarioEngine : OmegaEngine<ScenarioFan>(EngineId.SCENARIO, 1, setOf(Nee
     private fun share(sorted: DoubleArray, q: Double) = sorted[(q * (sorted.size - 1)).toInt()]
 
     override fun compute(x: EngineInput): Computed<ScenarioFan> {
-        val r = logReturns(x.bars)
-        if (r.all { it == 0.0 }) throw NotNow("The price does not move.")
-        val m = moves(r)
-        val close = x.bars.last().close
-        // The seed comes from the last bar, so the same bars always give the same picture.
-        val ends = paths(m, r.size, x.bars.last().openTimeEpochMs, PATHS)
-        val points = ends.mapIndexed { h, e -> FanPoint(h + 1, close * exp(share(e, 0.05)), close * exp(share(e, 0.25)), close * exp(share(e, 0.5)), close * exp(share(e, 0.75)), close * exp(share(e, 0.95))) }
-        var inside = 0
-        var checks = 0
-        var n = r.size - HORIZON
-        while (n >= 300 && checks < MAX_CHECKS) {
-            val e = paths(m, n, n.toLong(), 200)[HORIZON - 1]
-            val came = (n until n + HORIZON).sumOf { r[it] }
-            if (came in share(e, 0.05)..share(e, 0.95)) inside++
-            checks++
-            n -= HORIZON
-        }
-        val fan = ScenarioFan(points, PATHS, if (checks >= 20) inside.toDouble() / checks else null, checks)
+        val fan = fan(x.bars, VolatilityForecast.of(x.bars, HORIZON, x.barMs))
+        val checks = fan.checks
         return Computed(fan, emptyList(), when (fan.honest) {
             null -> "Too few bars to check the bands."
             true -> "The price ended inside the outer band in ${"%.0f".format(Locale.ROOT, 100 * fan.covered!!)} % of $checks earlier stretches; the band says 90 %."
             false -> "The outer band says 90 %, but the price ended inside it in ${"%.0f".format(Locale.ROOT, 100 * fan.covered!!)} % of $checks earlier stretches. Do not trust its width."
         })
+    }
+
+    /** The fan after the last of [bars], as wide as [v] says, or as the fading average alone when it is null. */
+    internal fun fan(bars: List<Candle>, v: VolatilityForecast?): ScenarioFan {
+        val r = logReturns(bars)
+        if (r.all { it == 0.0 }) throw NotNow("The price does not move.")
+        val m = moves(r)
+        val close = bars.last().close
+        // The seed comes from the last bar, so the same bars always give the same picture.
+        val ends = paths(m, r.size, bars.last().openTimeEpochMs, PATHS, v?.ratio ?: 1.0)
+        val points = ends.mapIndexed { h, e -> FanPoint(h + 1, close * exp(share(e, 0.05)), close * exp(share(e, 0.25)), close * exp(share(e, 0.5)), close * exp(share(e, 0.75)), close * exp(share(e, 0.95))) }
+        var inside = 0
+        var checks = 0
+        var n = r.size - HORIZON
+        while (n >= 300 && checks < MAX_CHECKS) {
+            // An earlier band is checked as it was then. Where no forecast was made there is nothing to check.
+            val e = paths(m, n, n.toLong(), 200, if (v == null) 1.0 else v.ratios[n] ?: break)[HORIZON - 1]
+            val came = (n until n + HORIZON).sumOf { r[it] }
+            if (came in share(e, 0.05)..share(e, 0.95)) inside++
+            checks++
+            n -= HORIZON
+        }
+        return ScenarioFan(points, PATHS, if (checks >= 20) inside.toDouble() / checks else null, checks,
+            v?.let { f -> f.scores.first { it.model == f.model }.let { ExpectedSize(f.sigma, f.ahead, f.model, it.better, it.cases) } })
     }
 }
 
