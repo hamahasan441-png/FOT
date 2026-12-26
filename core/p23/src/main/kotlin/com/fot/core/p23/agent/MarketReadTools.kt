@@ -77,6 +77,10 @@ import com.fot.core.p23.qx.EvolutionMemory
 import com.fot.core.p23.qx.QxFormulaDiscovery
 import com.fot.core.p23.qx.QxLevelResearch
 import com.fot.core.p23.qx.QxPatternResearch
+import com.fot.core.p23.qx.QxMoveResearch
+import com.fot.core.p23.quant.moves.MoveSettings
+import com.fot.core.p23.quant.moves.MoveStudy
+import com.fot.core.p23.quant.moves.MoveVerdict
 import com.fot.core.p23.qx.QxRecipeCompiler
 import com.fot.core.p23.qx.QxRecipeFamily
 import com.fot.core.p23.qx.QxResearchBridge
@@ -119,9 +123,10 @@ internal class MarketReadTools(
             "GetMarketStructure", "InspectLiquidity", "InspectVolatility", "CompareTimeframes", "CalculateIndicator",
             "CalculateFactor", "RunBacktest", "RunWalkForward", "RunReplay", "StudyPriceLevels", "ForecastLevel", "ForecastScenarios",
             "StudyFormula", "SearchFormulas", "InspectPositioning", "StudyPatterns", "SimulateExecution",
-            "RunEvolvingWalkForward", "StudyBinaryContract", TEST_RULES,
+            "RunEvolvingWalkForward", "StudyBinaryContract", TEST_RULES, STUDY_MOVES,
         )
         const val TEST_RULES = "TestRules"
+        const val STUDY_MOVES = "StudyMoves"
         const val SCORE_BARS = 60
         private const val DAY_MS = 86_400_000L
         private const val MAX_NOW = 12
@@ -193,6 +198,7 @@ internal class MarketReadTools(
                 else patterns(size, Likeness.valueOf(input["compare"] ?: Likeness.SHAPE.name), input["find"] ?: "REPEATING")
             }
             "SimulateExecution" -> execution(strategy(input), costs(input), input["delayMs"]?.toLong() ?: 250)
+            STUDY_MOVES -> moves(input)
             "ForecastLevel" -> forecast()
             "ForecastScenarios" -> scenarios(input, call.requestedBy)
             "InspectPositioning" -> positioning()
@@ -367,7 +373,7 @@ internal class MarketReadTools(
     /** A strategy that the caller wrote from the fixed parts. Everything that is wrong with it is said before a bar is read. */
     private fun rules(input: Map<String, String>): Map<String, String> {
         val dna = RuleSheet.read(input.getValue("sides"), input.getValue("trigger"), input["states"], input["exit"], input["formula"]?.let { readable(it.trim()).text },
-            input["stopAtr"]?.toDouble(), input["structureBars"]?.toInt(), input["targetR"]?.toDouble(), input["holdBars"]?.toInt())
+            input["stopAtr"]?.toDouble(), input["structureBars"]?.toInt(), input["targetR"]?.toDouble(), input["holdBars"]?.toInt(), input["against"].toBoolean())
         dna.reads.firstOrNull { it !in series.formulaFields }?.let { error("The strategy needs ${it.need}, which this series does not have.") }
         val sheet = mapOf("rules" to dna.sheet().joinToString("\n") { "${it.first}: ${it.second}" })
         if (input["checkOnly"].toBoolean()) return sheet + mapOf("status" to "VALID", "note" to "The strategy can be tested. Nothing was run and nothing was counted.")
@@ -442,6 +448,23 @@ internal class MarketReadTools(
             "now" to now.joinToString("\n") { e -> "${e.kind.label}, claims that the price ${if (e.up) "rises" else "falls"}, knownAtMs=${at(e.knownAt)}, corners " + e.points.joinToString { "${data.candles[it.bar].openTimeEpochMs} at ${it.price}" } }.ifBlank { "none" },
             "rules" to now.map { it.kind }.distinct().joinToString("\n") { "${it.label}: ${it.rule}" }.ifBlank { "none" },
             "note" to "Right means that the price went ${KnownPatternStudy.TARGET.toInt()} average ranges in the direction of the pattern before it went as far against it, from the open after the close that completed the pattern. A pattern that did not hold is no reason for a trade.")
+    }
+
+    /** What came before large moves of the visible series, against ordinary ones at the same hour. Stops before a reserved holdout. */
+    private fun moves(input: Map<String, String>): Map<String, String> {
+        val data = researchSeries(QxMoveResearch.MAX_BARS)
+        val base = MoveSettings.forTimeframe(data.timeframe)
+        val settings = base.copy(horizon = input["horizonBars"]?.toInt() ?: base.horizon, eventShare = input["largestPct"]?.toDouble()?.div(100) ?: base.eventShare)
+        settings.problem()?.let { error(it) }
+        val scope = ToolExecutionScope.current()
+        val r = MoveStudy.run(data.candles, data.timeframe, FactorField.VOLUME in data.formulaFields, settings) { scope?.requireActive(); false }
+            ?: return span(data.candles) + mapOf("status" to "INSUFFICIENT_DATA", "answer" to "The study needs ${MoveStudy.MIN_BARS} closed bars before a reserved holdout, and ${data.candles.size} may be read.")
+        // The newest large moves are shown where they happened, once their move is over.
+        r.events(later = true).takeLast(MAX_SAID).forEach { e -> found("Large move ${if (e.up) "up" else "down"} within ${settings.horizon} bars", e.timeMs, data.candles[e.index].close, data.candles.subList(0, minOf(data.candles.size, e.index + settings.horizon + 1))) }
+        return span(data.candles) + counted(TrialRegistry.ANY, QxMoveResearch.HYPOTHESIS, QxMoveResearch.hashes(r), data) + mapOf("status" to "OK", "answer" to QxMoveResearch.answer(r),
+            "conditions" to r.conditions.filter { it.verdict != MoveVerdict.TOO_FEW }.joinToString("\n") { "${it.verdict.name}: " + QxMoveResearch.line(it) }.ifBlank { "none" },
+            "tooFew" to r.conditions.filter { it.verdict == MoveVerdict.TOO_FEW }.joinToString { "${it.feature.label} (${it.family.label.lowercase()})" }.ifBlank { "none" },
+            "note" to (QxMoveResearch.LIMITS + "The earlier half finds and the later half confirms. A condition that held is no rule to trade: test one with TestRules or a mission.").joinToString(" "))
     }
 
     private fun number(x: Double) = String.format(java.util.Locale.ROOT, "%+.3f", x)

@@ -74,7 +74,7 @@ object QxSpecialists {
         works("B26", EXEC + "RuleParts", EXEC + "RandomEntryTest"),
         works("B27", QX + "evolution.LevelModels", tools = listOf("ForecastLevel"), limit = "Predicts visited levels only."),
         works("B28", LEVEL, EXEC + "RuleParts", tools = listOf("StudyPriceLevels")),
-        works("B29", QX + "QxReturnEvidence", P23 + "quant.MarketChanges", P23 + "quant.pattern.PatternStudy", P23 + "quant.pattern.KnownPatternStudy", tools = listOf("StudyPatterns"), limit = "No pattern with a name told the next move in 13 real markets together. It names a change only at the bar that first showed it."),
+        works("B29", QX + "QxReturnEvidence", P23 + "quant.MarketChanges", P23 + "quant.pattern.PatternStudy", P23 + "quant.pattern.KnownPatternStudy", P23 + "quant.moves.MoveStudy", tools = listOf("StudyPatterns", "StudyMoves"), limit = "No pattern with a name told the next move in 13 real markets together. It names a change only at the bar that first showed it."),
         works("B30", SEARCH, tools = listOf("SearchFormulas")),
         works("B31", QX + "mission.ResearchRecord", limit = "Chooses the order of the tests, not single bars."),
         works("B32", QX + "QxAiDiscovery", LEVEL, SEARCH, tools = listOf("EvaluateHypothesis")),
@@ -137,6 +137,7 @@ object QxSpecialists {
             MissionTopic.TREND, MissionTopic.REVERSION -> listOf("B33")
             MissionTopic.PATTERNS -> listOf("B29", "B59")
             MissionTopic.STRATEGIES -> listOf("B33", "B37", "B57")
+            MissionTopic.MOVES -> listOf("B08", "B09", "B23", "B29")
         })
         if (aiProposals) addAll(listOf("B32", "B33"))
         addAll(listOf("B26", "B31", "B39", "B42", "B43", "B44", "B45", "B46", "B47", "B48", "B50", "B52", "B53"))

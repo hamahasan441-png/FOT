@@ -60,6 +60,7 @@ import com.fot.core.p23.qx.QxFactorComparison
 import com.fot.core.p23.qx.QxFormulaDiscovery
 import com.fot.core.p23.qx.QxFrozenPlanStore
 import com.fot.core.p23.qx.QxLevelResearch
+import com.fot.core.p23.qx.QxMoveResearch
 import com.fot.core.p23.qx.QxPatternResearch
 import com.fot.core.p23.qx.QxPlanResult
 import com.fot.core.p23.qx.QxRecipeFamily
@@ -572,6 +573,10 @@ class MissionRunner(
                 pausePoint()
                 studies += patterns(facts, evidence)
             }
+            if (MissionTopic.MOVES in m.goal.topics) {
+                pausePoint()
+                studies += moves(facts, evidence)
+            }
             save(m.copy(evidence = evidence))
             return Result(if (studies == 0) "No study could run for these topics." else if (studies == 1) "One study is done." else "$studies studies are done.", facts)
         }
@@ -607,6 +612,26 @@ class MissionRunner(
             return studies
         }
 
+        /**
+         * What came before large moves, against ordinary ones at the same hour. A condition that held stays a finding: it tells
+         * when a move is likely or which way, and no rule of FOT trades it yet. Returns how many studies ran.
+         */
+        private fun moves(facts: MutableList<String>, evidence: MutableList<MissionEvidence>): Int {
+            say(ResearchEventKind.SCAN_STARTED, "What comes before large moves", "moves", ResearchRole.STRUCTURE)
+            val research = QxMoveResearch(catalog, trials, m.goal.fromMs, ::limit)
+            return when (val r = stoppable { stop -> research.run(data.datasetId, stop = stop) }) {
+                is QxMoveResearch.Result.Unavailable -> { facts += "Large moves: ${r.reason}"; 0 }
+                is QxMoveResearch.Result.Done -> {
+                    research.remember(r, KnowledgeLedger(memory, nowMs), memory)
+                    facts += QxMoveResearch.answer(r.report)
+                    facts += r.report.held.map(QxMoveResearch::line)
+                    evidence += MissionEvidence("Large moves", QxMoveResearch.answer(r.report), QxMoveResearch.drawings(r, nowMs())).also { sayEvidence(ResearchRole.STRUCTURE, ResearchEventKind.PATTERN_DETECTED, it) }
+                    r.report.held.take(MAX_FROM_STUDY).forEach { evidence += MissionEvidence(it.feature.label, QxMoveResearch.line(it)) }
+                    1
+                }
+            }
+        }
+
         // ---- Strategies built from parts
 
         private val searching get() = MissionTopic.STRATEGIES in m.goal.topics && m.budget.searchTrials > 0
@@ -627,7 +652,7 @@ class MissionRunner(
             MissionTopic.REVERSION -> listOf(GeneKind.RSI_TURN, GeneKind.BAND_RETURN)
             MissionTopic.LEVELS -> listOf(GeneKind.LEVEL_TOUCH, GeneKind.STRUCTURE_BREAK)
             MissionTopic.PATTERNS -> listOf(GeneKind.PRICE_GAP, GeneKind.SWEEP)
-            MissionTopic.FACTORS, MissionTopic.STRATEGIES -> emptyList()
+            MissionTopic.FACTORS, MissionTopic.STRATEGIES, MissionTopic.MOVES -> emptyList()
         } }.map { DnaStart(StrategyDna(Sides.BOTH, Gene(it)), "Known rule: ${it.label.lowercase()}") } + formulas().map { DnaStart(StrategyDna(Sides.BOTH, Gene(GeneKind.FORMULA_EXTREME, formula = it)), "Formula of a study") }
 
         private fun formulas(): List<String> = m.evidence.map { it.formula }.filter { it.isNotEmpty() && Gene(GeneKind.FORMULA_EXTREME, formula = it).errors().isEmpty() }.distinct().take(MAX_FORMULAS)

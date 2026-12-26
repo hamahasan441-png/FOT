@@ -89,7 +89,7 @@ internal fun detectAssetClass(symbol: String, instrumentType: InstrumentType): A
 }
 
 /**
- * V5 H01 import entry: pick a CSV or a ZIP with the system file picker, state its licence and
+ * V5 H01 import entry: pick a CSV, a Parquet file or a ZIP with the system file picker, state its licence and
  * whether it is synthetic (both required, no default), then import into the dataset catalog. The
  * full catalog workspace is W01.
  */
@@ -141,7 +141,7 @@ internal fun DatasetImportSection(controller: AutonomousController, runAction: (
 
     FotPanelSection( style = FotPanelStyle.CARD,
         title = "Historical datasets (file import)",
-        subtitle = "CSV, a ZIP with CSV files, or a ZIP with Dukascopy BI5 files in their folders (XAUUSD/2024/00/31/00h_ticks.bi5). Every row that is refused is counted and listed.",) {
+        subtitle = "CSV, Parquet, a ZIP with CSV files or one Parquet file, or a ZIP with Dukascopy BI5 files in their folders (XAUUSD/2024/00/31/00h_ticks.bi5). Every row that is refused is counted and listed.",) {
         Column(modifier = Modifier.fillMaxWidth().testTag("dataset_import"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("Licence (required)", color = colors.textSecondary, style = FotTheme.tokens.type.caption)
             QuantActionRow {
@@ -201,7 +201,7 @@ internal fun DatasetImportSection(controller: AutonomousController, runAction: (
             val ready = licence != null && synthetic != null && instrument.isNotBlank() && venue.isNotBlank() && assetClass != AssetClass.UNKNOWN && adjustmentOk && !importing
             FotButton(
                 text = "Choose file",
-                onClick = { launcher.launch(arrayOf("text/csv", "text/comma-separated-values", "text/plain", "application/zip", "application/x-zip-compressed", "application/octet-stream")) },
+                onClick = { launcher.launch(arrayOf("text/csv", "text/comma-separated-values", "text/plain", "application/zip", "application/x-zip-compressed", "application/vnd.apache.parquet", "application/x-parquet", "application/octet-stream")) },
                 enabled = ready,
                 size = FotButtonSize.SMALL,
                 testTag = "dataset_choose_file",

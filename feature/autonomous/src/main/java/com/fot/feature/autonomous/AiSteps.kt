@@ -52,6 +52,7 @@ internal object AiSteps {
         "ScanMarkets" to Words(ActivityKind.READ, "Looks in several markets for", "condition"),
         "SearchFormulas" to Words(ActivityKind.RESEARCH, "Searches for new formulas"),
         "StudyFormula" to Words(ActivityKind.RESEARCH, "Tests a formula", "formula"),
+        "StudyMoves" to Words(ActivityKind.RESEARCH, "Studies what comes before large moves"),
         "EvaluateHypothesis" to Words(ActivityKind.RESEARCH, "Tests a stored idea"),
         "RunBacktest" to Words(ActivityKind.RESEARCH, "Tests a strategy on the history", "strategyId"),
         "TestRules" to Words(ActivityKind.RESEARCH, "Tests rules on the history", "trigger"),

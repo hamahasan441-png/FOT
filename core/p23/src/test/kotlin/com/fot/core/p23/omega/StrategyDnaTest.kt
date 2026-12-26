@@ -157,6 +157,37 @@ class StrategyDnaTest {
         assertTrue("$trades", trades > 1_000)
     }
 
+    /** The opposite claim: the signals of one side open the position of the other, in the bench and in the backtest alike. */
+    @Test fun theOppositeClaimTradesTheOtherSideAndIsATrialOfItsOwn() {
+        val series = MadeMarkets.series(walk(3_000, seed = 4))
+        val bench = DnaBench(series, costs, AssetClass.CRYPTO)
+        val base = com.fot.core.autonomous.research.ResearchStrategyFactory.baseTrend()
+        var trades = 0
+        for (d in many(30, 21) + Sides.entries.map { StrategyDna(it, gene(GeneKind.CHANNEL_BREAK)) }) {
+            val o = d.copy(against = true)
+            assertNotEquals(d.key(), o.key())
+            assertFalse(d.key().contains("against"))
+            val a = d.rules(base)
+            val b = o.rules(base)
+            assertEquals(d.summary(), a.shortEntryRules ?: com.fot.core.strategy.dsl.Rules.NEVER, b.entryRules)
+            assertEquals(d.summary(), if (d.sides == Sides.SHORT) null else a.entryRules, b.shortEntryRules)
+            assertEquals(a.indicatorDependencies, b.indicatorDependencies)
+            val lab = BacktestLabEngine.run(BacktestLabRequest(compile(o), series, costs = costs, warmUpBars = DnaBench.WARM_UP, generatedAtEpochMs = 1L,
+                positionManagement = PositionManagement(maxBarsInTrade = o.maxBars), startIndex = DnaBench.WARM_UP, endIndex = bench.searchTo))
+            val own = bench.trades(o, DnaBench.WARM_UP, bench.searchTo)!!
+            assertEquals(o.summary(), lab.trades.map { listOf(it.direction, it.entryIndex, it.exitIndex, it.rMultiple) }, own.map { listOf(it.direction, it.entryIndex, it.exitIndex, it.rMultiple) })
+            if (d.sides == Sides.LONG) assertTrue(own.all { it.direction == Direction.SHORT })
+            if (d.sides == Sides.SHORT) assertTrue(own.all { it.direction == Direction.LONG })
+            trades += own.size
+        }
+        assertTrue("$trades", trades > 300)
+        val plain = StrategyDna(Sides.BOTH, gene(GeneKind.CHANNEL_BREAK))
+        assertFalse("saved strategies keep their text", Json.encodeToString(StrategyDna.serializer(), plain).contains("against"))
+        assertEquals(plain.copy(against = true), Json.decodeFromString(StrategyDna.serializer(), Json.encodeToString(StrategyDna.serializer(), plain.copy(against = true))))
+        assertTrue(plain.copy(against = true).summary().startsWith("Opposite of "))
+        assertTrue(com.fot.core.p23.omega.dna.RuleSheet.read("BOTH", "CHANNEL_BREAK", against = true).against)
+    }
+
     @Test fun theSearchCannotSeeTheLaterPart() {
         val bars = walk(3_000, seed = 6)
         val cut = DnaBench(MadeMarkets.series(bars), costs, AssetClass.CRYPTO).searchTo

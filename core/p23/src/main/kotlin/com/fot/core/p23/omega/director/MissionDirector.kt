@@ -109,7 +109,7 @@ object MissionDirector {
             "CalculateFactor", "InspectPositioning", "InspectOrderFlow", "ScanMarkets", "ReadEngines", "ListData", "OpenChart", "ShowOnChart", "UndoChart"),
         MasterLayer.REASONING to setOf("CompareTimeframes", "ForecastLevel", "ForecastScenarios", "CompareTemplates", "FindFactors"),
         MasterLayer.CREATION to setOf("DrawOnChart", "RemoveDrawing", "SaveFormula", "ProposeTemplateDraft", "CreateMission", "SuggestDownload", "SearchFormulas"),
-        MasterLayer.EXPERIMENT to setOf("RunBacktest", "RunVectorBTResearch", "RunWalkForward", "RunEvolvingWalkForward", "StudyBinaryContract", "RunReplay", "EvaluateHypothesis", "StudyPriceLevels", "StudyFormula", "StudyPatterns",
+        MasterLayer.EXPERIMENT to setOf("RunBacktest", "RunVectorBTResearch", "RunWalkForward", "RunEvolvingWalkForward", "StudyBinaryContract", "RunReplay", "EvaluateHypothesis", "StudyPriceLevels", "StudyFormula", "StudyPatterns", "StudyMoves",
             "SimulateExecution", "TestRules"),
         MasterLayer.CRITICISM to setOf("CompareMissions"),
         MasterLayer.LEARNING to setOf("SearchKnowledge", "InspectLearningHistory", "ReadMission"),
