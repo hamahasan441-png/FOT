@@ -41,7 +41,7 @@ class ChartMotionUiTest {
     private fun show(reduceMotion: Boolean = false, back: Int = 60) {
         c = TerminalController(filesDir = temp.newFolder())
         rule.setContent { FotTheme { FotWindowClassProvider(reduceMotionPreference = reduceMotion) { ChartTerminalScreen(controller = c) } } }
-        rule.waitForIdle()
+        ShellTestSupport.reading(rule, c)
         rule.runOnIdle { c.panViewport(0, c.state.activePane(), total, -back) }
         rule.waitForIdle()
     }

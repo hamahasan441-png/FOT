@@ -109,6 +109,7 @@ class AnswerMarksUiTest {
         val bars = terminal.candlesFor(0).associateBy { it.openTimeEpochMs }
         a.evidence.flatMap { it.places }.forEach { p -> assertTrue("${p.text} ${p.price}", bars.getValue(p.timeMs).let { it.low == p.price || it.high == p.price }) }
 
+        ShellTestSupport.reading(rule, terminal)
         val drawn = draw()
         assertTrue("$drawn", drawn.isNotEmpty())
         val (first, at) = drawn.first()

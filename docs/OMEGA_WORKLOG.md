@@ -53,6 +53,21 @@ indicator that are new. The other was a defect: a strategy without a rule of its
 
 Not run on the changed code yet: lint, the APK builds, the scans of `tools/`, the benchmarks. CI runs them after the push.
 
+### A failed check on the main branch after the merge of pull request 58
+
+`TerminalUiTest.aPathTakesCornersUntilTheLastOneIsTappedAgain` failed in CI on `d08d0596`. The same files had passed twice on
+`d92f9178`, so it was a matter of time. `C01ChartInstrumentTest.panningCreatesNoPaint` failed in the clean run here (10 paints before, 13 after).
+
+- **Cause, proved:** a test that lets the first reading of the engines arrive between the third and the fourth tap gave 0 drawings and 3 new paints. With the reading there before the first tap it gave 1 drawing and 0 paints.
+- **Repair in the app (DEF-053):** a reading that arrives while a drawing tool is chosen does not widen the price scale.
+- **Repair in the tests:** tests that count paints or places wait for the first reading.
+- The clean run was stopped for this and starts again from the repaired files.
+
+| Command | Exit code | Result |
+|---|---|---|
+| Clean run over `3b85856b`, stopped by hand before lint and the APK files | - | `:app` tests: 1 failed (`panningCreatesNoPaint`) |
+| Eight chart test classes of `:app` after the repair, with the new test `aReadingThatArrivesWhileTheOwnerDrawsDoesNotMoveTheChart` | 0 | 60 tests, 0 failed, 2 min 8 s |
+
 ### Next step
 
 Phase G: put the search, the frozen baseline, the critique and the exact dates into `MissionRunner`, then the form and the Lab.

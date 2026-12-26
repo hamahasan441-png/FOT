@@ -297,8 +297,12 @@ fun FotChartPane(
         if (lastOpenMs == null || !drawingsShown || pane.chartType == ChartType.RENKO) return@remember emptyList()
         objects.filter { !it.hidden }.flatMap { d -> d.anchors.filter { it.timeMs > lastOpenMs }.map { it.price } }
     }
-    val aheadPrices = remember(drawnAhead, pane.chartType, forming, readingMarks) {
-        if (pane.chartType == ChartType.RENKO) emptyList() else drawnAhead + listOfNotNull(forming?.high, forming?.low) + ReadingMarks.reach(readingMarks)
+    // A reading arrives on its own. While the owner draws it does not widen the scale, or the next tap would miss the last corner.
+    val reachNow = remember(readingMarks) { ReadingMarks.reach(readingMarks) }
+    val reachBefore = remember(state.activeDrawingTool, pane.instrumentId, pane.timeframeLabel) { reachNow }
+    val reach = if (state.activeDrawingTool == null) reachNow else reachBefore
+    val aheadPrices = remember(drawnAhead, pane.chartType, forming, reach) {
+        if (pane.chartType == ChartType.RENKO) emptyList() else drawnAhead + listOfNotNull(forming?.high, forming?.low) + reach
     }
     // A level is a price now. Only a drawing or a scenario stands in the places after the last bar.
     val expects = drawnAhead.isNotEmpty() || readingMarks.any { it is ReadingMark.Fan }
