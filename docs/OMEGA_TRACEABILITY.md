@@ -103,6 +103,8 @@ Class names in the columns are unique file names without `.kt`.
 | 5.25 | Evidence graph without double counting | VERIFIED | EvidenceGraph, ReadingSheet | EngineTest, ChartReaderTest |  |
 | 5.26 | World Model | VERIFIED | WorldModel, CrossMarkets, SwingSplits, ReadingSheet, SideBySide, SideBySideSection | WorldModelTest, CrossMarketsTest, SwingSplitsTest, ReadingUiTest, SideBySideTest, SideBySideUiTest | Other markets are compared at the same bars, with their time, shared hours, correlation and SMT divergence. On the chart they are context and give no vote. Two datasets put side by side let a mission test such rules |
 | 5.27 | Time that each engine needs | IMPLEMENTED | EngineRuntime, ReadingWords, ReadingSheet | WorldModelTest, ReadingUiTest | The page of a reading names the three slowest. Times of a phone are not known here |
+| 5.28 | Engines and signals judged on later real bars, corrected for the number of questions | VERIFIED | EngineExam, SignalExam, ExamDesk, ExamPanel, FalseDiscovery | EngineExamTest, ExamDeskTest, ExamUiTest, FalseDiscoveryTest, ReadingUiTest | Added after the contract by the owner. No engine has proof on ten markets: `docs/ENGINE_EXAM.md` |
+| 5.29 | Volatility forecast for the width of the scenarios | VERIFIED | VolatilityForecast, PredictiveEngines, ReadingWords | VolatilityForecastTest, EngineTest | Added after the contract by the owner. Better than the old rule in 20 of 20 measurements: `docs/ENGINE_EXAM.md` |
 
 ## 6 Master AI
 

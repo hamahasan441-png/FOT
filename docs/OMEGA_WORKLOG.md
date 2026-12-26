@@ -413,6 +413,32 @@ The code is the commit `6a359f94`. The owner merged pull request 59, so `main` h
 
 Sizes, SHA-256 and signing state of the files: `OMEGA_FINAL_REPORT.md`, section 10. The checks on GitHub were not waited for.
 
+## Next level, 26 December 2026
+
+The owner asked for it after the release: judge the engines on real prices, then volatility, then trust in a signal. A part stays only when it helps on
+data that it has not seen. Numbers and methods: `ENGINE_EXAM.md`.
+
+| Part | Result | In the app |
+|---|---|---|
+| N1, exam of the engines | No engine and no signal rule has proof on ten markets. On 1H the signals of all five markets lose after costs | "Do the engines help?" in Research. Buy and Sell say "not tested", "unproven" or "held in the past", also in alerts and for Master AI. Proven wrong-way engines are silent. The owner can let only proven engines speak (V5-DEC-24, open) |
+| N2, volatility forecast | GARCH and HAR together were better than the old rule in 20 of 20 measurements | Width of the scenarios, and the usual move of the next 20 bars in X mode |
+| N3, trust in a signal | Looked clear on ten markets, failed on five new ones | Nothing. The measurement stays in the test code |
+
+The page of a reading also says what the costs of its plan take from the risk.
+
+- **Found by a measurement:** one trade at a wild price (LINK, 12 March 2020) spoiled a forecast for years. A bar counts as ten usual moves at most.
+- **Found by a new test:** the lower limit of a bar's size used later bars. Repaired before anything was shipped, and measured again.
+- V5-DEC-23 was missing in the decision register. It stands there now.
+
+| Command | Exit code | Result |
+|---|---|---|
+| `realDataCheck`, steps `exam`, `window`, `fan`, `trust` | 0 | Tables in `ENGINE_EXAM.md` |
+| `VolatilityForecastTest` with two stricter tests | 1 | The leak above: 0.76335 against 0.76327 |
+| `VolatilityForecastTest`, `EngineTest` after the repair | 0 | 0 failed |
+| `ExamUiTest`, `ReadingUiTest`, `ScenarioUiTest`, `OwnerAlertsTest`, `OldFilesTest`, `ExamDeskTest`, `SignalTrustTest` | 0 | 0 failed |
+| Clean build with all tests (now with `:core:network:test`), `lintDebug` and five app files | 0 | 2,374 tests, 0 failed, 10 skipped, 33 min 32 s. Lint: 0 errors, 41 warnings, 20 hints |
+| 23 scans and service tests | 0 | 0 failed |
+
 ### Next step
 
-The next level that the owner chose: judge the engines on real prices, then forecasts of volatility, then trust in a signal.
+The owner decides who may speak by default (V5-DEC-24). After that, the candidates of the next level: funding, open interest and long/short ratio of futures, and lead and lag between markets.

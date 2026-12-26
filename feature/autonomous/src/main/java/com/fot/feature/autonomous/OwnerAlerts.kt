@@ -13,10 +13,12 @@ import com.fot.core.p23.desk.DeskSeries
 import com.fot.core.p23.marketdata.live.LiveSeriesId
 import com.fot.core.p23.marketdata.live.LiveSources
 import com.fot.core.p23.omega.chart.AlertRules
+import com.fot.core.p23.omega.chart.ReadMarket
 import com.fot.core.charts.template.ReadingMode
 import com.fot.core.p23.omega.chart.ReadingRequest
 import com.fot.core.p23.omega.chart.WatchedMarket
 import com.fot.core.p23.omega.engine.SignalRecord
+import com.fot.core.p23.omega.exam.ExamWords
 import com.fot.core.p23.qx.mission.MissionState
 import com.fot.core.p23.qx.mission.ResearchMission
 import com.fot.core.p23.storage.P23JsonStore
@@ -104,7 +106,7 @@ class OwnerAlerts internal constructor(file: File?, private val controller: Auto
             volumeSemantics = (if (LiveSources.isJForex(s.instrument)) VolumeSemantics.QUOTED else VolumeSemantics.CENTRALIZED_EXCHANGE).label)
         val answered = CountDownLatch(1)
         controller.terminal.readings.reader.watch(ReadingRequest(series, maxOf(now, until), live = true)) { new ->
-            new?.let { post(signal(it, s)) }
+            new?.let { post(signal(it, s, ExamWords.standing(controller.p23Facade.exams.judge(ReadMarket(it.symbol, it.timeframe, it.feedId)), it.rules))) }
             answered.countDown()
         }
         // Without an answer the bar is read again at the next look.
@@ -147,10 +149,10 @@ class OwnerAlerts internal constructor(file: File?, private val controller: Auto
 
         private fun DeskSeries.same(o: DeskSeries) = instrument.id == o.instrument.id && timeframe == o.timeframe
 
-        internal fun signal(r: SignalRecord, s: DeskSeries): OwnerAlert {
+        internal fun signal(r: SignalRecord, s: DeskSeries, standing: ExamWords.Standing): OwnerAlert {
             fun price(v: Double) = String.format(java.util.Locale.ROOT, "%.${s.instrument.pricePrecision}f", v)
             return OwnerAlert(AlertKind.SIGNAL, r.id, "${if (r.side == Direction.LONG) "BUY" else "SELL"} reading: ${s.label}",
-                "Price ${price(r.price)}, stop ${price(r.stop)}, target ${price(r.target)}. Made by fixed rules, not a forecast and not advice.", r.symbol, r.timeframe)
+                "Price ${price(r.price)}, stop ${price(r.stop)}, target ${price(r.target)}. Made by fixed rules, ${standing.short} on the past of this market. Not a forecast and not advice.", r.symbol, r.timeframe)
         }
     }
 }

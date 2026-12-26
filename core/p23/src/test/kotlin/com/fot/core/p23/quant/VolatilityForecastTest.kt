@@ -54,6 +54,20 @@ class VolatilityForecastTest {
         val b = VolatilityForecast.of(bars.toMutableList().also { for (i in 3_000 until 4_000) it[i] = it[i].copy(high = it[i].high * 1.5) }.take(3_000), 6, step)!!
         assertEquals(a.sigma, b.sigma, 0.0)
         assertEquals(a.scores.map { it.loss }, b.scores.map { it.loss })
+        // The same inside of one call: what was said at a bar stays when only later bars are others.
+        val whole = VolatilityForecast.of(bars, 6, step)!!
+        val other = VolatilityForecast.of(bars.mapIndexed { i, c -> if (i < 3_500) c else c.copy(high = c.high * 1.001, low = c.low / 1.001) }, 6, step)!!
+        val early = whole.ratios.keys.filter { it < 3_500 }
+        assertTrue("${early.size}", whole.model == other.model && early.size > 200)
+        for (s in early) assertEquals(whole.ratios.getValue(s), other.ratios.getValue(s), 1e-12)
+    }
+
+    @Test fun oneTradeAtAWildPriceDoesNotSpoilTheYearsAfterIt() {
+        val bars = waves(4_000, 9).first
+        val wild = bars.toMutableList().also { it[1_500] = it[1_500].copy(low = it[1_500].low / 10_000) }
+        val a = VolatilityForecast.of(bars, 12, step)!!; val b = VolatilityForecast.of(wild, 12, step)!!
+        assertEquals("${a.sigma} and ${b.sigma}", 1.0, b.sigma / a.sigma, 0.15)
+        assertEquals(a.model, b.model)
     }
 
     @Test fun tooFewBarsOrADeadPriceGiveNoForecast() {

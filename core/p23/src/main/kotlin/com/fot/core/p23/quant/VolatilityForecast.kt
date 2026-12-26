@@ -148,7 +148,8 @@ class VolatilityForecast private constructor(
         private val size = sizes(bars)
         private val sum = DoubleArray(n + 1).also { for (i in 0 until n) it[i + 1] = it[i] + size[i] }
         val usual = sum[n] / n
-        private val floor = usual * 1e-4
+        /** No size is smaller, so its logarithm exists. It comes from the bars that were learned, never from later ones. */
+        private var floor = 0.0
         private val move = DoubleArray(n) { if (it == 0) 0.0 else ln(bars[it].close / bars[it - 1].close).let { r -> r * r } }
         private fun fade(x: DoubleArray) = DoubleArray(n).also { v -> var y = x.take(50).average(); for (i in 0 until n) { y = FADE * y + (1 - FADE) * x[i]; v[i] = y } }
         private val fading = fade(move)
@@ -200,6 +201,7 @@ class VolatilityForecast private constructor(
         fun learn(end: Int) {
             val from = max(0, end + 1 - MEMORY)
             level = (sum[end + 1] - sum[from]) / (end + 1 - from)
+            floor = max(1e-16, level * 1e-4)
             var moved = 0.0
             for (i in max(1, from)..end) moved += move[i]
             closes = moved / (sum[end + 1] - sum[max(1, from)])

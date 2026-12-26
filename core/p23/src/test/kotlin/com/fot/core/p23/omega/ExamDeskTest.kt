@@ -2,11 +2,14 @@ package com.fot.core.p23.omega
 
 import com.fot.core.autonomous.execution.ExecutionCosts
 import com.fot.core.autonomous.stats.FalseDiscovery
+import com.fot.core.model.Direction
 import com.fot.core.p23.omega.chart.ReadMarket
+import com.fot.core.p23.omega.chart.ReadingWords
 import com.fot.core.p23.omega.engine.EngineId
 import com.fot.core.p23.omega.engine.EngineInput
 import com.fot.core.p23.omega.engine.EngineRuntime
 import com.fot.core.p23.omega.engine.SignalLedger
+import com.fot.core.p23.omega.engine.TradeIdea
 import com.fot.core.p23.omega.engine.Verdict
 import com.fot.core.p23.omega.engine.WorldModel
 import com.fot.core.p23.omega.exam.EngineExam
@@ -140,5 +143,12 @@ class ExamDeskTest {
 
     @Test fun aRoundTripPaysBothFeesTheSlippageAndTheSpread() {
         assertEquals(2 * (0.1 + 0.02) + 100 * 0.01 / 200, ExamDesk.roundTripPct(ExecutionCosts(spreadTicks = 1.0, tickSize = 0.01, slippagePct = 0.02, commissionPct = 0.1), 200.0), 1e-12)
+    }
+
+    @Test fun theCostsAreCountedAgainstTheWayToTheStop() {
+        val idea = TradeIdea(Direction.SHORT, 200.0, 201.0, 196.0, 0)
+        assertEquals("0.24 % of the price, 0.48 times the risk", ReadingWords.costs(idea, 0.24))
+        assertNull("nothing is known", ReadingWords.costs(idea, 0.0))
+        assertNull("no way to the stop", ReadingWords.costs(idea.copy(stop = 200.0), 0.24))
     }
 }

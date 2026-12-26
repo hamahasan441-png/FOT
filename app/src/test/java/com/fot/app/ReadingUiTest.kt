@@ -146,9 +146,10 @@ class ReadingUiTest {
         t.readings.reader.judge = { Judgement(report, Voters.ALL, emptySet()) }
         rule.runOnIdle { t.readings.reread() }
         waitUntil { count("reading_standing") == 1 && "Unproven" in spoken("reading_pill") }
+        t.readings.costsPct = { 0.24 }
         click("reading_pill")
         assertEquals(1, count("reading_standing_text"))
-        assertEquals("nobody told what a trade costs", 0, count("reading_costs"))
+        assertEquals("what the costs take from this plan", 1, count("reading_costs"))
         assertTrue(rule.onAllNodes(hasText("No proof that the signals are better than random ones.", substring = true), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
 
         t.readings.reader.judge = { Judgement(report, Voters.PROVEN, EngineId.entries.toSet()) }

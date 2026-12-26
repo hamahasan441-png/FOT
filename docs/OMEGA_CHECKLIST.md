@@ -69,6 +69,12 @@ The order of the work. `docs/OMEGA_TRACEABILITY.md` says for each requirement wh
 - [x] Clean build, lint, all tests, release APK with checksum (the release file is unsigned: the key belongs to the owner)
 - [x] Second pass over the contract and the final report (`docs/OMEGA_FINAL_REPORT.md`)
 
+## Next level (asked by the owner on 26 December 2026)
+- [x] N1: exam of every engine and of the signals on real prices, with a correction for the number of questions
+- [x] N2: volatility forecast, kept because it was better on later bars of ten markets
+- [x] N3: trust in a signal, measured and **not** kept: it failed on five new markets
+- [ ] The owner decides whether engines without proof may speak (V5-DEC-24)
+
 ## Acceptance list of the contract (section 13)
 Each line was looked at in the last pass. A tick means: in the code, and tested on this computer. A line that needs a phone or an account stays open and says so.
 - [x] Existing features inventoried and preserved or migrated

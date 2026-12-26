@@ -101,6 +101,7 @@ class OwnerAlertsTest {
         assertEquals(AlertKind.SIGNAL, alert.kind)
         assertTrue(alert.title, alert.title.startsWith("BUY reading: BTCUSDT") || alert.title.startsWith("SELL reading: BTCUSDT"))
         assertTrue(alert.text, "not advice" in alert.text)
+        assertTrue(alert.text, "not tested on the past of this market" in alert.text)
         // A new start of the app reads the same bar again and tells nothing.
         val again = app(dir)
         val more = ArrayList<OwnerAlert>()

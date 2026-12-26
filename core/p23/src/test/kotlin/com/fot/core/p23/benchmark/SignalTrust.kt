@@ -26,7 +26,7 @@ import kotlin.random.Random
  * its fixed rules. Each of its signals ends at one of three barriers: target, stop or time. The second one learns from
  * finished signals alone what the good ones had in common, and is judged on later signals that it has not seen.
  *
- * It is a measurement, not a part of the app: it moves there only when it helps.
+ * It is a measurement and no part of the app: on markets that it had never seen it did not help (docs/ENGINE_EXAM.md).
  */
 internal object SignalTrust {
     class Case(val market: String, val fromMs: Long, val untilMs: Long, val result: Double, val afterCosts: Double, val facts: DoubleArray) {
