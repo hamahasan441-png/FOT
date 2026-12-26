@@ -74,7 +74,9 @@ class TimingStudy private constructor(private val series: MarketSeries, private 
     }
 
     /** Correlation of a score with the later move in the samples [from] until [to]. */
-    fun ic(score: DoubleArray, from: Int, to: Int): RankIc? {
+    fun ic(score: DoubleArray, from: Int, to: Int): RankIc? = ic(score, move, from, to)
+
+    private fun ic(score: DoubleArray, move: DoubleArray, from: Int, to: Int): RankIc? {
         val use = (from until to).filter { score[it].isFinite() }
         if (use.size < MIN_SAMPLES || use.size < (to - from) * MIN_SHARE) return null
         return ic(DoubleArray(use.size) { score[use[it]] }, DoubleArray(use.size) { move[use[it]] })
@@ -94,11 +96,19 @@ class TimingStudy private constructor(private val series: MarketSeries, private 
     /** Number of the bar at whose close sample [s] is known. */
     fun bar(s: Int): Int = at[s]
 
+    /** The move after sample [s] in percent. */
+    fun percent(s: Int): Double = percent[s]
+
     /** Any score with one value for every sample. It must rest on bars up to [bar] only. */
-    fun examine(score: DoubleArray): ScoreResult? {
+    fun examine(score: DoubleArray): ScoreResult? = examine(score, move, percent)
+
+    /** The same for the size of the next move, whatever its side. */
+    fun examineSize(score: DoubleArray): ScoreResult? = examine(score, DoubleArray(at.size) { abs(move[it]) }, DoubleArray(at.size) { abs(percent[it]) })
+
+    private fun examine(score: DoubleArray, move: DoubleArray, percent: DoubleArray): ScoreResult? {
         require(score.size == at.size) { "A score needs one value for every sample." }
-        val first = ic(score, 0, cut) ?: return null
-        val later = ic(score, cut, at.size) ?: return null
+        val first = ic(score, move, 0, cut) ?: return null
+        val later = ic(score, move, cut, at.size) ?: return null
         val use = (cut until at.size).filter { score[it].isFinite() }
         val x = DoubleArray(use.size) { score[use[it]] }
         val y = DoubleArray(use.size) { move[use[it]] }
@@ -110,11 +120,11 @@ class TimingStudy private constructor(private val series: MarketSeries, private 
             listOf(RegimeClassifier.TRENDING_UP, RegimeClassifier.TRENDING_DOWN, RegimeClassifier.RANGE, RegimeClassifier.TRANSITION).mapNotNull { name ->
                 val own = names.indices.filter { names[it] == name }
                 if (own.size < MIN_SAMPLES) null else ic(DoubleArray(own.size) { x[own[it]] }, DoubleArray(own.size) { y[own[it]] })?.let { TimingRegime(name, it) }
-            }, decay(score))
+            }, decay(score, move))
     }
 
     /** The move that begins k samples later is the move of that sample. No pair reaches into the later part. */
-    private fun decay(score: DoubleArray): List<RankIc> = (0 until LAGS).mapNotNull { k ->
+    private fun decay(score: DoubleArray, move: DoubleArray): List<RankIc> = (0 until LAGS).mapNotNull { k ->
         val use = (0 until cut - k).filter { score[it].isFinite() && at[it + k] == at[it] + k * HORIZON }
         if (use.size < MIN_SAMPLES) null else ic(DoubleArray(use.size) { score[use[it]] }, DoubleArray(use.size) { move[use[it] + k] })
     }

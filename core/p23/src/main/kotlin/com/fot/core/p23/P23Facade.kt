@@ -197,6 +197,9 @@ class P23Facade(
 
     /** Forecasts that wait for their bars, and those that got an answer. */
     val scenarios = com.fot.core.p23.quant.scenario.ScenarioDesk(com.fot.core.p23.quant.scenario.ForecastLedger(if (persist && filesDir != null) File(dir, "forecasts.json") else null, ::realNowMs), ::realNowMs)
+
+    /** What the past says about the engines of the chart, market by market. */
+    val exams = com.fot.core.p23.omega.exam.ExamDesk(if (persist && filesDir != null) File(dir, "engine_exams.json") else null)
     private fun realNowMs(): Long = toolBackend.realClock?.invoke() ?: nowMs()
 
     /** Knowledge packs of the owner, next to the one of the app. */
@@ -387,7 +390,7 @@ class P23Facade(
             "ScanMarkets" -> com.fot.core.p23.agent.ChartControlTools(toolBackend.chart ?: error("No other market can be read here.")).scan(call.input, artifacts.names, nowMs())
             "UndoChart" -> com.fot.core.p23.agent.ChartControlTools(toolBackend.chart ?: error("No chart can be changed here.")).undo()
             com.fot.core.p23.agent.EngineReadTool.NAME -> com.fot.core.p23.agent.EngineReadTool.read(chartSeries() ?: error("No active chart series is available."), nowMs(),
-                call.input[com.fot.core.p23.agent.ChartControlTools.AS_OF]?.toLong() ?: 0L, toolBackend.reading())
+                call.input[com.fot.core.p23.agent.ChartControlTools.AS_OF]?.toLong() ?: 0L, toolBackend.reading(), exams::judge)
             in com.fot.core.p23.agent.ResearchTools.names -> com.fot.core.p23.agent.ResearchTools(toolBackend.research ?: error("No data and no missions are stored here."), nowMs(), chartSeries()?.datasetId).run(call)
             "RemoveDrawing" -> com.fot.core.p23.agent.ChartDrawingTools.remove(toolBackend.drawings ?: error("No chart takes drawings here."), call.input.getValue("id"))
             "SaveFormula" -> when (val r = (ToolExecutionScope.current() ?: error("Storing needs an active tool execution scope.")).mutate { artifacts.saveFormula(call.input.getValue("name"), call.input.getValue("formula"), call.input.getValue("purpose"), call.requestedBy.ifEmpty { "owner" }) }) {

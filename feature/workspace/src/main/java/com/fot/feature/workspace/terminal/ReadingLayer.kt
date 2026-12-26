@@ -49,6 +49,7 @@ import com.fot.core.p23.omega.chart.ReadingMarks
 import com.fot.core.p23.omega.chart.ReadingWords
 import com.fot.core.p23.omega.engine.Certainty
 import com.fot.core.p23.omega.engine.Verdict
+import com.fot.core.p23.omega.exam.ExamWords
 import kotlin.math.abs
 import kotlin.math.max
 
@@ -272,8 +273,10 @@ internal fun ReadingPill(readings: ChartReadings, reading: ChartReading?, modifi
     val answer = verdict?.label ?: if (readings.problem != null) "No reading" else "Reads the chart"
     val change = reading?.let(ReadingWords::change)
     val line = reading?.let { ReadingWords.line(mode, it) } ?: mode.label
+    // A side without a proof is an idea, and it says so where it is read first.
+    val standing = reading?.let { ExamWords.standing(it.judgement, it.world) }
     val tint = when (verdict) { Verdict.BUY -> t.colors.positive; Verdict.SELL -> t.colors.negative; Verdict.NO_TRADE -> t.colors.warning; else -> t.colors.textPrimary }
-    val spoken = listOfNotNull("${mode.label} mode", answer, change?.let { "The running bar may change it to ${it.dropLast(1)}" }, line.takeIf { it != mode.label }, readings.fresh?.let { "New confirmed signal" }).joinToString(". ")
+    val spoken = listOfNotNull("${mode.label} mode", answer, standing?.short?.replaceFirstChar(Char::uppercase), change?.let { "The running bar may change it to ${it.dropLast(1)}" }, line.takeIf { it != mode.label }, readings.fresh?.let { "New confirmed signal" }).joinToString(". ")
     Box(
         modifier.heightIn(min = t.space.touchTarget).clickable(role = Role.Button, onClickLabel = "Open the reading") { readings.show(readings.fresh?.id) }
             .semantics(mergeDescendants = true) { contentDescription = spoken; if (readings.fresh != null) liveRegion = LiveRegionMode.Polite }.testTag("reading_pill"),
@@ -281,6 +284,7 @@ internal fun ReadingPill(readings: ChartReadings, reading: ChartReading?, modifi
     ) {
         Row(Modifier.fotSurface(t.radius.tight).padding(horizontal = t.space.space3, vertical = t.space.space1), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(t.space.space2)) {
             FotText(answer, color = tint, style = t.type.label, maxLines = 1, modifier = Modifier.testTag("reading_verdict"))
+            if (standing != null) FotText(standing.short, color = t.colors.textSecondary, style = t.type.caption, maxLines = 1, modifier = Modifier.testTag("reading_standing"))
             if (change != null) FotText(change, color = t.colors.textMuted, style = t.type.caption, maxLines = 1, modifier = Modifier.testTag("reading_change"))
             if (readings.fresh != null) FotText("New", color = t.colors.accent, style = t.type.caption, maxLines = 1, modifier = Modifier.testTag("reading_new"))
             FotText(line, color = t.colors.textSecondary, style = t.type.caption, maxLines = 1, modifier = Modifier.testTag("reading_line"))

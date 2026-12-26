@@ -22,6 +22,8 @@ data class WorldState(
     /** Tested chances, or null when the engine abstains. */
     val chances: ProbabilityReading?,
     val cross: List<CrossMarket>,
+    /** The rules that made it, with the engines that could not speak. */
+    val rules: String = WorldModel.VERSION,
 ) {
     companion object { const val WHAT_IT_IS = "A reading by fixed rules, not a forecast. How such readings ended is counted below." }
 }
@@ -39,10 +41,13 @@ object WorldModel {
     const val AGREE = 2
     private const val HEARD = 0.3
 
-    fun read(x: EngineInput, runtime: EngineRuntime, cross: List<CrossMarket> = emptyList(), cancelled: () -> Boolean = { false }): Pair<WorldState, Readings> {
+    fun read(x: EngineInput, runtime: EngineRuntime, cross: List<CrossMarket> = emptyList(), cancelled: () -> Boolean = { false }): Pair<WorldState, Readings> = read(x, runtime, emptySet(), cross, cancelled)
+
+    /** [muted] engines still calculate and show what they found, but they do not speak for a side. */
+    fun read(x: EngineInput, runtime: EngineRuntime, muted: Set<EngineId>, cross: List<CrossMarket>, cancelled: () -> Boolean): Pair<WorldState, Readings> {
         val planned = setOf(EngineId.ENTRY, EngineId.SIZING)
         val first = runtime.read(x.with(null), EngineId.entries.toSet() - planned, cancelled)
-        val graph = EvidenceGraph(first.evidence, x.asOfMs)
+        val graph = EvidenceGraph(if (muted.isEmpty()) first.evidence else first.evidence.filter { it.engine !in muted }, x.asOfMs)
         val exits = first.of(ExitEngine)
         val filters = first.of(FilterEngine)
         val shift = first.of(ShiftEngine)
@@ -71,7 +76,8 @@ object WorldModel {
         val why = (if (side == Direction.SHORT) short else long).mapNotNull { v -> (if (side == Direction.SHORT) v.short else v.long)?.text }
         val (verdict, reasons) = when {
             blocked.isNotEmpty() -> Verdict.NO_TRADE to blocked
-            side == Direction.NEUTRAL -> Verdict.WAIT to listOf(if (long.isNotEmpty() && short.isNotEmpty()) "The evidence points to both sides." else if (long.size + short.size == 1) "Only one kind of evidence has a side." else "No evidence has a clear side.")
+            side == Direction.NEUTRAL -> Verdict.WAIT to listOf(if (long.isNotEmpty() && short.isNotEmpty()) "The evidence points to both sides." else if (long.size + short.size == 1) "Only one kind of evidence has a side."
+                else if (muted.isEmpty()) "No evidence has a clear side." else "No evidence that may speak here has a clear side. ${muted.size} engines are silent.")
             against -> Verdict.WAIT to listOf("The direction of the price is against it.") + why
             entry?.valid != true -> Verdict.WAIT to (entry?.checks?.filter { it.state != CheckState.PASS }?.map { it.text } ?: listOf("The entry could not be checked.")) + why
             else -> (if (side == Direction.LONG) Verdict.BUY else Verdict.SELL) to why
@@ -89,19 +95,22 @@ object WorldModel {
         val state = WorldState(x.series.symbol, x.series.timeframe.label, x.series.feedId, x.series.isSynthetic, now, x.asOfMs, verdict, reasons, used,
             used?.let { "A close ${if (it.side == Direction.LONG) "below" else "above"} ${priceText(it.stop)}." } ?: "The next finished bar can change it.",
             voices, graph.conflicts.map { (a, b) -> "${a.family.label} points up, ${b.family.label.lowercase()} down." }, unknown,
-            Certainty.CONFIRMED, first.of(ProbabilityEngine)?.takeIf { !it.abstains }, cross)
+            Certainty.CONFIRMED, first.of(ProbabilityEngine)?.takeIf { !it.abstains }, cross, rules(muted))
         runtime.bus.send(OmegaEvent.World(x.asOfMs, state))
         return state to Readings(x.asOfMs, results, first.nanos + planning?.nanos.orEmpty())
     }
+
+    /** The name of the rules when [muted] engines are silent. Signals of different rules are never counted as the same. */
+    fun rules(muted: Set<EngineId>): String = if (muted.isEmpty()) VERSION else "$VERSION without ${muted.map { it.number }.sorted().joinToString(",")}"
 
     /**
      * The reading if the running bar ended now. It can change with every trade, so it is tentative: it is never saved, never
      * counted and gives no alert. Null without a running bar.
      */
-    fun tentative(x: EngineInput, runtime: EngineRuntime): WorldState? {
+    fun tentative(x: EngineInput, runtime: EngineRuntime, muted: Set<EngineId> = emptySet()): WorldState? {
         val bar = x.forming ?: return null
         val until = bar.openTimeEpochMs + x.barMs + x.series.publicationLagMs
         val then = EngineInput.at(x.series.copy(candles = x.bars + bar, regimeByIndex = null), until, spreadPct = x.spreadPct, usualSpreadPct = x.usualSpreadPct, news = x.news)
-        return read(then, runtime).first.copy(certainty = Certainty.TENTATIVE, asOfMs = x.asOfMs)
+        return read(then, runtime, muted, emptyList()) { false }.first.copy(certainty = Certainty.TENTATIVE, asOfMs = x.asOfMs)
     }
 }

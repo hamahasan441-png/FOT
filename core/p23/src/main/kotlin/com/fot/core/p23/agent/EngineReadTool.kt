@@ -13,6 +13,9 @@ import com.fot.core.p23.omega.engine.EngineRuntime
 import com.fot.core.p23.omega.engine.SignalTrack
 import com.fot.core.p23.omega.engine.WorldModel
 import com.fot.core.p23.omega.engine.priceText
+import com.fot.core.p23.omega.exam.ExamWords
+import com.fot.core.p23.omega.exam.Judgement
+import com.fot.core.p23.omega.exam.Voters
 import java.util.Locale
 
 /** The answer of the 24 engines for a chart in words. It is the reading that the owner sees, and nothing of it is saved. */
@@ -20,7 +23,7 @@ internal object EngineReadTool {
     const val NAME = "ReadEngines"
 
     /** [asOfMs] is the time of a replay, or 0. Only finished bars are read. */
-    fun read(series: MarketSeries, nowMs: Long, asOfMs: Long, context: ReadingContext): Map<String, String> {
+    fun read(series: MarketSeries, nowMs: Long, asOfMs: Long, context: ReadingContext, judge: (ReadMarket) -> Judgement?): Map<String, String> {
         val step = series.timeframe.minutes * 60_000L
         val last = series.candles.lastOrNull() ?: error("The visible series has no bar.")
         // Made prices do not follow the clock.
@@ -28,8 +31,10 @@ internal object EngineReadTool {
         val input = EngineInput.at(series, at, null, context.flow, context.positions, context.crowd, context.spreadPct, context.usualSpreadPct, context.quoteAtMs, context.news)
         if (input.bars.isEmpty()) error("The visible series has no closed bar.")
         val scope = ToolExecutionScope.current()
-        val (world, readings) = WorldModel.read(input, EngineRuntime(), CrossMarkets.read(input, context.others)) { scope?.requireActive(); false }
-        val r = ChartReading(ReadMarket(series.symbol, series.timeframe.label, series.feedId), at, world, readings, null, emptyList(), input.last?.close, SignalTrack(0, 0, 0, null, null), 0)
+        val market = ReadMarket(series.symbol, series.timeframe.label, series.feedId)
+        val judgement = judge(market)
+        val (world, readings) = WorldModel.read(input, EngineRuntime(), judgement?.muted.orEmpty(), CrossMarkets.read(input, context.others)) { scope?.requireActive(); false }
+        val r = ChartReading(market, at, world, readings, null, emptyList(), input.last?.close, SignalTrack(0, 0, 0, null, null), 0)
         fun facts(mode: ReadingMode) = ReadingWords.facts(mode, r, ::priceText) { it.toString() }
         return mapOf(
             "symbol" to series.symbol, "timeframe" to series.timeframe.label, "synthetic" to series.isSynthetic.toString(), "bars" to input.bars.size.toString(), "lastBarEnded" to world.closedMs.toString(),
@@ -41,6 +46,8 @@ internal object EngineReadTool {
             "facts" to (facts(ReadingMode.X) + facts(ReadingMode.PRO)).joinToString("\n") { "${it.name}: ${it.value}" },
             "engines" to ReadingWords.engines(r).joinToString("; ") { (id, text) -> "${id.label}: $text" },
             "unknown" to world.unknown.joinToString(" ").ifEmpty { "nothing" },
-            "note" to "A reading by fixed rules, not a forecast and no advice. How often such readings were right is unknown here. Your account was not read.")
+            "exam" to (judgement?.report?.let(ExamWords::line) ?: "These engines were not tested on the past of this market. The owner can start the exam in Research."),
+            "voters" to (judgement?.voters ?: Voters.ALL).about,
+            "note" to "A reading by fixed rules, not a forecast and no advice. ${ExamWords.standing(judgement, world)?.text.orEmpty()} Your account was not read.")
     }
 }

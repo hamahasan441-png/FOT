@@ -35,6 +35,7 @@ internal fun DiscoveryDestination(controller: AutonomousController, runAction: (
     WorkSection(controller, onOpenLab)
     ResearcherSection(controller)
     ScanPanel(controller, onOpenChart)
+    ExamPanel(controller)
     ScenarioPanel(controller, onOpenChart)
     QxAnalysisPreviewPanel(controller, { factorTest = it }, onOpenChart)
     QxFrozenResearchPanel(controller, factorTest, onOpenChart)

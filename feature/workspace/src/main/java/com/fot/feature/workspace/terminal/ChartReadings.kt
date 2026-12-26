@@ -51,6 +51,8 @@ class ChartReadings internal constructor(signals: File?, start: ReadingMode, clo
 
     /** What is known apart from the bars. Whoever holds the other sources sets it. Main thread. */
     var context: () -> ReadingContext = { ReadingContext() }
+    /** What a trade at a price costs, in and out, in percent of the price. Whoever knows the costs of the market sets it. Main thread. */
+    var costsPct: (price: Double) -> Double? = { null }
     /** Takes the levels of an idea into the form for paper orders. The owner checks and sends there. Null when there is no such form. */
     var toOrder: ((symbol: String, up: Boolean, stop: Double, target: Double?) -> Unit)? = null
     /** The single trades of the market on the chart, or null when nobody offers them. */
@@ -73,6 +75,13 @@ class ChartReadings internal constructor(signals: File?, start: ReadingMode, clo
         if (next == ReadingMode.OFF) { reader.stop(); newest = null; close() }
         save()
     }
+
+    /** Counts up when the same bars have to be read again, because other engines may speak now. */
+    internal var turn: Int by mutableStateOf(0)
+        private set
+
+    /** Reads the chart again although no price changed. Main thread. */
+    fun reread() { turn++ }
 
     fun toggle() = choose(if (mode == ReadingMode.OFF) last else ReadingMode.OFF)
 
@@ -110,7 +119,7 @@ internal fun ReadingPulse(controller: TerminalController) {
     val request = controller.readingRequest()
     val newest = rememberUpdatedState(request)
     val owner = LocalLifecycleOwner.current
-    LaunchedEffect(readings, request?.key(controller.feedBadge(controller.state.activePane()))) { request?.let(readings.reader::ask) }
+    LaunchedEffect(readings, readings.turn, request?.key(controller.feedBadge(controller.state.activePane()))) { request?.let(readings.reader::ask) }
     // A feed that went silent sends nothing, but its last bar gets old. Then the reading has to say so.
     LaunchedEffect(readings, request?.live, owner) {
         if (request?.live == true) owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {

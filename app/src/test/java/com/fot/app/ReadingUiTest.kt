@@ -23,6 +23,11 @@ import com.fot.core.p23.marketdata.live.BinanceSpotProvider
 import com.fot.core.p23.marketdata.live.LiveFeedSettings
 import com.fot.core.p23.marketdata.live.LiveMarketFeed
 import com.fot.core.p23.omega.engine.ScenarioEngine
+import com.fot.core.p23.omega.exam.Voters
+import com.fot.core.p23.omega.exam.SignalScore
+import com.fot.core.p23.omega.exam.Judgement
+import com.fot.core.p23.omega.exam.ExamReport
+import com.fot.core.p23.omega.engine.EngineId
 import com.fot.core.p23.omega.engine.Verdict
 import com.fot.feature.workspace.terminal.ChartRenderProbe
 import com.fot.feature.workspace.terminal.ChartTerminalScreen
@@ -116,6 +121,40 @@ class ReadingUiTest {
         t.readings.toggle()
         waitUntil { t.readingOf() != null }
         assertEquals("back to the last mode", ReadingMode.X, t.readings.mode)
+    }
+
+    @Test
+    fun aSideSaysWhetherItWasTested() {
+        live()
+        t.readings.reader.judge = { Judgement(null, Voters.ALL, emptySet()) }
+        show()
+        waitUntil { t.readingOf() != null }
+        // The made prices repeat themselves after some hours, so a side comes soon.
+        var tries = 0
+        while (t.readingOf()!!.world.idea == null) {
+            assertTrue("no side in $tries hours", tries++ < 80)
+            now += hour
+            rule.runOnIdle { receive() }
+            waitUntil { t.readingOf()?.world?.closedMs == t.candlesFor(0).last().openTimeEpochMs + hour }
+        }
+        val w = t.readingOf()!!.world
+        assertTrue(spoken("reading_pill"), "${w.verdict.label}. Not tested" in spoken("reading_pill"))
+        rule.onNodeWithTag("reading_standing", useUnmergedTree = true).assertTextContains("not tested")
+
+        val score = SignalScore(200, 100, 60, 140, -0.02, -0.25, 0.01, 0.6)
+        val report = ExamReport(w.symbol, w.timeframe, w.feedId, false, 0, 1, 2, 10_000, 800, 12, null, emptyList(), score)
+        t.readings.reader.judge = { Judgement(report, Voters.ALL, emptySet()) }
+        rule.runOnIdle { t.readings.reread() }
+        waitUntil { count("reading_standing") == 1 && "Unproven" in spoken("reading_pill") }
+        click("reading_pill")
+        assertEquals(1, count("reading_standing_text"))
+        assertEquals("nobody told what a trade costs", 0, count("reading_costs"))
+        assertTrue(rule.onAllNodes(hasText("No proof that the signals are better than random ones.", substring = true), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
+
+        t.readings.reader.judge = { Judgement(report, Voters.PROVEN, EngineId.entries.toSet()) }
+        rule.runOnIdle { t.readings.reread() }
+        waitUntil { t.readingOf()?.world?.verdict == Verdict.WAIT || t.readingOf()?.world?.verdict == Verdict.NO_TRADE }
+        assertEquals("nobody may speak, so there is no side to judge", 0, count("reading_standing"))
     }
 
     @Test
