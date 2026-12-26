@@ -515,6 +515,12 @@ One of the two check runs over commit `9a12cb43` failed, and the other one passe
 | All app tests with the message switched off, after the first repair | 1 | 399 tests, 4 failed: the two causes above |
 | The same after the second repair | 1 | 399 tests, 3 failed: only `MainActivityTest`, whose question came too late. The mission of `ResearcherUiTest` took 42 s |
 | `MainActivityTest` after the third repair, as usual and with the message switched off | 0 | 3 tests each, 0 failed. Compose was heard before in the first run and not in the second, as it must be |
+| `OmegaMissionTest`, `MissionRunnerTest` after the repair of DEF-055 | 0 | 0 failed, 4 min 57 s with the build |
+
+**A second test failed on GitHub over the first repair, `47e32980` (DEF-055).** `OmegaMissionTest.aSearchThatIsStoppedGoesOnWithItsTrials` sent its first
+stop 60 ms after the search began, and on that machine the search was over by then. It had failed once before, over `418005a0`. The stop now comes after a
+number of trials, and the test demands three stops inside the search. `MissionRunnerTest` stops a study by the clock, too. Its first stop comes after 40 ms
+and the study takes more than a second here, so it stays as it is.
 
 Not run yet on the merged tree when this was committed: the full regression of all modules, lint and the five app files.
 

@@ -3,7 +3,7 @@
  "updated_on": "2026-12-26",
  "note": "Only findings that were checked in the code. Older repairs are in fot-qx/integration/PHASE03_POINT_IN_TIME_REPAIRS.md and PHASE13_VERIFICATION.md.",
  "counts": {
-  "FIXED": 49,
+  "FIXED": 50,
   "KEPT": 2,
   "OPEN": 2,
   "BLOCKED": 1
@@ -1007,6 +1007,23 @@
     "app/src/test/java/com/fot/app/MainTurn.kt",
     "app/src/test/java/com/fot/app/MainActivityTest.kt",
     "app/src/test/java/com/fot/app/ResearcherUiTest.kt"
+   ],
+   "remaining": ""
+  },
+  {
+   "id": "DEF-055",
+   "severity": "LOW",
+   "area": "Tests",
+   "title": "A test stopped a search by the clock and failed on a fast machine",
+   "effect": "The check of pull request 60 failed over commit 47e32980, and once before over 418005a0. The test of a stopped search sent its first stop 60 ms after the search began. On a fast machine the search was over by then, so it was never stopped and the test had nothing to prove. The search itself is right.",
+   "status": "FIXED",
+   "repair": "The stop comes after 1, 2, 4, 8 and more trials. The search looks for a stop only between two trials, so this reaches every possible place. The test now demands at least three stops inside the search; before, one stop anywhere was enough.",
+   "tests": [
+    "OmegaMissionTest.aSearchThatIsStoppedGoesOnWithItsTrials"
+   ],
+   "commit": "",
+   "files": [
+    "core/p23/src/test/kotlin/com/fot/core/p23/qx/mission/OmegaMissionTest.kt"
    ],
    "remaining": ""
   }

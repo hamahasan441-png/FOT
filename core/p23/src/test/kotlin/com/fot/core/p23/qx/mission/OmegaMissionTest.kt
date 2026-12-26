@@ -1,5 +1,7 @@
 package com.fot.core.p23.qx.mission
 
+import com.fot.core.autonomous.live.ResearchEvents
+import com.fot.core.autonomous.live.ResearchProbe
 import com.fot.core.autonomous.stats.TrialMarket
 import com.fot.core.model.Timeframe
 import com.fot.core.p23.omega.engine.IdeaStatus
@@ -91,15 +93,21 @@ class OmegaMissionTest {
         phone.import(9_000, 0.004, 5)
         val id = phone.create(SEARCH, budget).id
         var stops = 0
+        var inSearch = 0
         var m: ResearchMission
         do {
+            // The search looks for a stop between two trials. Every trial is an event, and an event asks for the time. So the
+            // stop comes after 1, 2, 4, 8 and more trials, and not after some milliseconds, in which a fast machine is done.
             val token = OptimizationCancellation()
-            val stop = Thread { Thread.sleep(60L * (stops + 1)); token.cancel() }
-            m = phone.open().run(id, token) { if (it.nextStep == MissionStep.SEARCH && stop.state == Thread.State.NEW) stop.start() }
+            var left = 1 + (1 shl stops)
+            var searching = false
+            val events = ResearchEvents(nowMs = { if (searching && --left == 0) token.cancel(); 1L })
+            m = ResearchProbe.within(events, id) { phone.open().run(id, token) { if (it.nextStep == MissionStep.SEARCH) searching = true } }
+            if (m.state == MissionState.PAUSED && m.nextStep == MissionStep.SEARCH) inSearch++
             stops++
-        } while (m.state == MissionState.PAUSED && stops < 200)
+        } while (m.state == MissionState.PAUSED && stops < 30)
         assertEquals(describe(m), MissionState.COMPLETE, m.state)
-        assertTrue("$stops", stops > 1)
+        assertTrue("stopped $inSearch times inside the search", inSearch >= 3)
         assertEquals(whole.second.runner.searched(whole.first.id).map { it.trials to it.end }, phone.runner.searched(id).map { it.trials to it.end })
         assertEquals(whole.first.candidates.map { listOf(it.draft.recipe, it.verdict, it.trades) }, m.candidates.map { listOf(it.draft.recipe, it.verdict, it.trades) })
     }
