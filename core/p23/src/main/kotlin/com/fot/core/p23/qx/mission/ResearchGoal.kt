@@ -12,7 +12,9 @@ import kotlinx.serialization.Serializable
 enum class MissionTopic(val label: String) {
     LEVELS("Support and resistance"), TREND("Trend"), REVERSION("Return to the mean"), FACTORS("Factors"), PATTERNS("Patterns"),
     /** Strategies that a search builds from parts. */
-    STRATEGIES("Search for strategies");
+    STRATEGIES("Search for strategies"),
+    /** What comes before large moves, against ordinary ones. */
+    MOVES("Conditions before large moves");
 
     companion object {
         fun of(family: QxRecipeFamily): MissionTopic = when (family) {
@@ -66,6 +68,8 @@ data class ResearchGoal(
             MissionTopic.PATTERNS to listOf("pattern", "shape", "harmonic", "double top", "double bottom", "head and shoulders", "triangle", "engulfing", "order block", "fair value gap",
                 "نموونە", "پاتێرن", "پاترن", "پاتەرن", "هارمۆنیک"),
             // "Strategy" alone says nothing about the topic: every goal is about one.
+            MissionTopic.MOVES to listOf("large move", "big move", "major move", "large movement", "big movement", "major movement", "precede", "before a move", "before moves",
+                "volatility expansion", "expansion", "breakout", "spike", "explosive", "جووڵەی گەورە"),
             MissionTopic.STRATEGIES to listOf("strategy search", "search for strategies", "strategy dna", "evolve", "evolution", "گەشەپێدانی ستراتیژ"),
         )
         private val chartWords = listOf("on my chart", "on the chart", "to my chart", "to the chart", "in my chart", "سەر چارت", "چارتەکەم")
