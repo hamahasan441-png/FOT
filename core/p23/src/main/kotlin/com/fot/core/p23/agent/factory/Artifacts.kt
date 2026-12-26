@@ -7,6 +7,7 @@ import com.fot.core.indicators.factor.FactorLibrary
 import com.fot.core.indicators.factor.FactorPanel
 import com.fot.core.indicators.factor.FormulaValues
 import com.fot.core.indicators.factor.MadeFutures
+import com.fot.core.indicators.factor.MadeOther
 import com.fot.core.indicators.factor.FormulaIndicator
 import com.fot.core.model.Candle
 import com.fot.core.p23.agent.AgentToolCatalog
@@ -237,13 +238,14 @@ class ArtifactFactory(file: File?, private val tools: () -> List<ToolDescriptor>
         private val TEST_BARS: List<Candle> by lazy {
             val r = Random(20_261_223L)
             val futures = MadeFutures(7L)
+            val other = MadeOther(7L)
             var p = 100.0
             List(400) { i ->
                 val open = p
                 p *= Math.exp(0.01 * r.nextGaussian())
                 val volume = 100.0 + r.nextInt(100)
                 Candle(1_600_000_000_000L / 3_600_000 * 3_600_000 + i * 3_600_000L, open, maxOf(open, p) * (1 + 0.004 * r.nextDouble()), minOf(open, p) * (1 - 0.004 * r.nextDouble()), p, volume,
-                    tradedValue = volume * (open + p) / 2, boughtVolume = volume * (0.3 + 0.4 * r.nextDouble()), futures = futures.next())
+                    tradedValue = volume * (open + p) / 2, boughtVolume = volume * (0.3 + 0.4 * r.nextDouble()), futures = futures.next(), other = other.next())
             }
         }
     }

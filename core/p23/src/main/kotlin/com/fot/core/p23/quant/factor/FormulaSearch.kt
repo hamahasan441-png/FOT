@@ -11,7 +11,7 @@ import java.util.Random
 import kotlin.math.abs
 
 /** How a formula was made from the ones before it. */
-enum class FormulaOrigin(val label: String) { LIBRARY("Library"), CHANGED("Changed"), CROSSED("Crossed"), FUSED("Fused"), WRITTEN("Written"), ORDER_FLOW("Order flow") }
+enum class FormulaOrigin(val label: String) { LIBRARY("Library"), CHANGED("Changed"), CROSSED("Crossed"), FUSED("Fused"), WRITTEN("Written"), ORDER_FLOW("Order flow"), OTHER_MARKET("Other market") }
 
 /** One formula that passed the search part, with what it was made from. */
 class FoundFormula(val result: TimingResult, val origin: FormulaOrigin, val parents: List<String>)
@@ -45,6 +45,7 @@ class FormulaSearch(private val study: TimingStudy, private val maxText: Int = 3
         val start = budget * 2 / 3
         // The library has no formula about buyers and sellers, so these few start that direction.
         for (text in ORDER_FLOW) { if (stopped()) break; attempt(FactorExpression.parse(text), FormulaOrigin.ORDER_FLOW, emptyList()) }
+        for (text in OTHER) { if (stopped()) break; attempt(FactorExpression.parse(text), FormulaOrigin.OTHER_MARKET, emptyList()) }
         // Only a few formulas read what an exchange states about a perpetual. They do not depend on the size of the budget.
         for (e in library) if (e.fields.any { it.ofFutures }) { if (stopped()) break; attempt(e, FormulaOrigin.LIBRARY, emptyList()) }
         // Spread over the families of the library when it is larger than its share.
@@ -182,6 +183,10 @@ class FormulaSearch(private val study: TimingStudy, private val maxText: Int = 3
         private const val SIZE_COST = 0.03
         /** Share of buyers in one bar, over 5 and 60 bars, and how the price follows it. */
         private val ORDER_FLOW = listOf("bought / volume", "sum(bought, 5) / sum(volume, 5)", "sum(bought, 60) / sum(volume, 60)", "corr(close - open, bought / volume, 20)")
+        /** Who moved further in 10 and 60 bars, how alike both move, and a new low or high that the other market does not make. */
+        internal val OTHER = listOf("delta(other_close, 10) / other_close - delta(close, 10) / close", "delta(other_close, 60) / other_close - delta(close, 60) / close",
+            "corr(delta(close, 1) / close, delta(other_close, 1) / other_close, 60)",
+            "and(low < delay(ts_min(low, 20), 1), delay(ts_min(other_low, 20), 1) <= other_low) - and(delay(ts_max(high, 20), 1) < high, other_high <= delay(ts_max(other_high, 20), 1))")
         private val WINDOWS = listOf(3, 5, 8, 12, 20, 30, 40, 60, 90)
         private val WRAPS = listOf(FactorOperator.MEAN, FactorOperator.DELTA, FactorOperator.TS_RANK, FactorOperator.STD, FactorOperator.SLOPE, FactorOperator.DECAY)
     }

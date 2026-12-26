@@ -19,6 +19,7 @@ import com.fot.core.p23.quant.VolumeSemantics
 import com.fot.core.strategy.builder.BuildResult
 import com.fot.core.strategy.builder.StrategyBuilder
 import com.fot.core.strategy.dsl.Operand
+import com.fot.core.strategy.model.MarketDataNeed
 import com.fot.core.strategy.model.RiskRequirements
 import com.fot.core.strategy.dsl.RuleExpr
 import com.fot.core.strategy.dsl.RuleOperator
@@ -444,6 +445,18 @@ class PaperDeskTest {
         assertEquals(0, tooLong.bars)
         assertTrue(again.problems.values.all { "too long" in it })
         assertFalse(again.state.stopped)
+    }
+
+    /** Live bars come from one market, so such a rule would hold a slot and never trade. */
+    @Test fun `a rule that needs what live bars do not have gets no slot`() {
+        val ex = Exchange(1)
+        val desk = PaperDesk(null)
+        val on = series("BTCUSDT", Timeframe.M15)
+        fun rule(need: MarketDataNeed) = buyer("needs").copy(requiredMarketData = setOf(MarketDataNeed.OHLC, need))
+        val why = desk.put(ex, SlotKind.CONTENDER, rule(MarketDataNeed.OTHER_MARKET), on)
+        assertTrue("$why", why!!.contains("needs another market beside this one") && desk.state.slots.isEmpty())
+        assertTrue(desk.put(ex, SlotKind.CONTENDER, rule(MarketDataNeed.FUNDING), on)!!.contains("funding"))
+        assertNull("volume of the exchange is there", desk.put(ex, SlotKind.CONTENDER, rule(MarketDataNeed.VOLUME), on))
     }
 
     private companion object { val MARKETS = listOf("BTCUSDT", "ETHUSDT", "SOLUSDT", "XRPUSDT", "PAXGUSDT") }

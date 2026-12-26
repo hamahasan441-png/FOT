@@ -339,7 +339,7 @@ class MissionRunner(
             }
             if (step == null && usable.map { it.resolution.timeframe }.distinct().size > 1)
                 throw Halt(MissionState.NEEDS_ANSWER, "There are ${usable.joinToString { it.resolution.label }} bars of ${usable.first().instrument}. Choose a dataset for this mission.")
-            val d = usable.sortedWith(compareByDescending<DatasetManifest> { covered(it, g.days) }.thenByDescending { it.timeRangeUtc.lastEventMs }.thenBy { it.datasetId }).first()
+            val d = usable.sortedWith(compareByDescending<DatasetManifest> { covered(it, g.days) }.thenByDescending { it.timeRangeUtc.lastEventMs }.thenBy { it.other != null }.thenBy { it.datasetId }).first()
             val days = covered(d, null)
             if (g.days != null && days < g.days * 0.9 && !m.acceptShorter)
                 throw Halt(MissionState.NEEDS_ANSWER, "${d.instrument} ${d.resolution.label} covers $days of ${g.days} days. Import a longer history, $GO_ON the shorter one.")
@@ -350,8 +350,8 @@ class MissionRunner(
             val last = minOf(has.lastEventMs, g.toMs ?: Long.MAX_VALUE)
             val from = maxOf(has.firstEventMs, g.fromMs ?: 0L, g.days?.let { last - it * DAY } ?: 0L)
             say(ResearchEventKind.DATASET_REQUESTED, "${d.instrument} ${d.resolution.label}", d.datasetId)
-            save(m.copy(data = MissionData(d.datasetId, d.fingerprint, d.instrument, d.assetClass, d.resolution.timeframe!!, ChartDatasets.assumedCosts(d), from, last)))
-            return Result("${d.instrument} ${d.resolution.label} from ${d.source}, $days days.", listOfNotNull(
+            save(m.copy(data = MissionData(d.datasetId, d.fingerprint, d.instrument, d.assetClass, d.resolution.timeframe!!, ChartDatasets.assumedCosts(d), from, last, other = d.other?.instrument.orEmpty())))
+            return Result("${d.instrument} ${d.resolution.label} from ${d.from}, $days days.", listOfNotNull(
                 "Dataset ${d.datasetId}", "Licence: ${d.licenceText.ifBlank { d.licence.name }}",
                 "Assumed costs: ${costText(data.costs)}. They are not the prices of a broker.",
                 if (g.days != null && days < g.days * 0.9) "Shorter than the ${g.days} days of the instruction. The owner accepted this." else null))

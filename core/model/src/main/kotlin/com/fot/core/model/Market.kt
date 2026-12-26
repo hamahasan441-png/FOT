@@ -114,6 +114,10 @@ data class FuturesState(
     val funded: Boolean get() = (fundingInside ?: 0.0) != 0.0 || (fundingAtClose ?: 0.0) != 0.0
 }
 
+/** The bar of another market over the same time. It closed at the same moment, so it was known as early as the bar that it stands beside. */
+@Serializable
+data class OtherBar(val high: Double, val low: Double, val close: Double)
+
 @Serializable
 data class Candle(
     val openTimeEpochMs: Long,
@@ -128,6 +132,8 @@ data class Candle(
     val boughtVolume: Double? = null,
     /** Funding and positions, as they were known at the close. Null for everything that is no perpetual. */
     val futures: FuturesState? = null,
+    /** The market that the owner put beside this one, or null. */
+    val other: OtherBar? = null,
 ) {
     /** Volume that buyers took minus volume that sellers took, or null when the source does not state it. */
     val volumeDelta: Double? get() = boughtVolume?.let { 2 * it - volume }
@@ -144,7 +150,8 @@ fun List<Candle>.asOneBar(openTimeEpochMs: Long = first().openTimeEpochMs): Cand
     // What was paid at the close of an earlier bar was paid inside the whole.
     val between = if (inside == null) null else total(dropLast(1)) { it.futures?.fundingAtClose }
     return Candle(openTimeEpochMs, first().open, maxOf { it.high }, minOf { it.low }, last().close, sumOf { it.volume },
-        total { it.tradedValue }, total { it.boughtVolume }, last().futures?.copy(fundingInside = between?.plus(inside!!)))
+        total { it.tradedValue }, total { it.boughtVolume }, last().futures?.copy(fundingInside = between?.plus(inside!!)),
+        last().other?.let { end -> if (any { it.other == null }) null else OtherBar(maxOf { it.other!!.high }, minOf { it.other!!.low }, end.close) })
 }
 
 @Serializable

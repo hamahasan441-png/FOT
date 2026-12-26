@@ -2,6 +2,7 @@ package com.fot.core.indicators.factor
 
 import com.fot.core.model.Candle
 import com.fot.core.model.FuturesState
+import com.fot.core.model.OtherBar
 import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.ln
@@ -30,6 +31,7 @@ class FactorPanel(val instruments: List<String>, val size: Int, private val colu
             if (bars.any { it.futures != null }) FUTURES.forEach { (field, read) ->
                 if (enough(bars.count { it.futures?.let(read) != null }.toLong(), bars.size.toLong())) add(field)
             }
+            if (enough(bars.count { it.other != null }.toLong(), bars.size.toLong())) addAll(OTHERS.keys)
             if (!tradedVolume) return@buildSet
             add(FactorField.VOLUME)
             if (enough(bars.count { it.tradedValue != null }.toLong(), bars.size.toLong())) add(FactorField.VWAP)
@@ -53,10 +55,12 @@ class FactorPanel(val instruments: List<String>, val size: Int, private val colu
                 if (FactorField.VWAP in given) put(FactorField.VWAP) { c -> c.tradedValue?.takeIf { c.volume > 0 }?.let { it / c.volume } ?: Double.NaN }
                 if (FactorField.BOUGHT in given) put(FactorField.BOUGHT) { it.boughtVolume ?: Double.NaN }
                 FUTURES.forEach { (field, read) -> if (field in given) put(field) { it.futures?.let(read) ?: Double.NaN } }
+                OTHERS.forEach { (field, read) -> if (field in given) put(field) { it.other?.let(read) ?: Double.NaN } }
             })
 
         private val FUTURES: Map<FactorField, (FuturesState) -> Double?> = mapOf(FactorField.FUNDING to { f -> f.fundingRate }, FactorField.OPEN_INTEREST to { f -> f.openInterest },
             FactorField.LONG_SHORT to { f -> f.longShort }, FactorField.TOP_LONG_SHORT to { f -> f.topLongShort })
+        private val OTHERS: Map<FactorField, (OtherBar) -> Double> = mapOf(FactorField.OTHER_HIGH to { o -> o.high }, FactorField.OTHER_LOW to { o -> o.low }, FactorField.OTHER_CLOSE to { o -> o.close })
     }
 }
 

@@ -125,6 +125,7 @@ internal fun ResearchDataDestination(controller: AutonomousController, runAction
         PositionsSection(controller)
         ArchiveDownloadSection(controller)
         DatasetImportSection(controller, runAction)
+        SideBySideSection(controller, runAction)
     }
 }
 

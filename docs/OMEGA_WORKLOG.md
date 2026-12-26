@@ -328,6 +328,24 @@ The unchanged tests of commit `460320a5` ran once more and kept the 1,321 folder
 Left out: the folders of `AppBackupTest`, which hold letters instead of records, and one in which a test damages a file on purpose. The files are
 those of tests, so their content is made up. No file of a real phone was read.
 
+### Slice: two markets side by side
+
+A bar can carry the high, low and close of a second market with the same open time. `SideBySide` makes such a dataset from two saved ones, and
+only when their times are exactly the same, at least 95 % of the bars have a partner, and neither is made up while the other is real.
+
+- Four starting formulas and two parts of a strategy read the second market: a new extreme that it does not make (SMT), and which market moved further.
+- The reserved bars stay reserved: a pair and its two parts share bars, so the smallest limit of them counts for all (`sameBars`).
+- A rule that needs the second market gets no paper slot, because live bars do not have it. It says so.
+- Fingerprints of data without a second market did not change.
+
+| Command | Exit code | Result |
+|---|---|---|
+| All modules (`testDebugUnitTest`, the `test` tasks, `lintDebug`) | 1 | 2,329 tests, 1 failed, 10 skipped, 15 min 37 s. The failed one, `LaterBarsTest`, made markets without a second one |
+| `LaterBarsTest` after the repair, now also with the formulas that compare two markets | 0 | 0 failed |
+| Every scan of `tools/`, the Python tests, `go test ./...`, the JForex bridge test, as in CI | 0 | No finding |
+
+In the made market with a built-in lead the mission found it. The report still says that no rule passed every test.
+
 ### Next step
 
-Two datasets side by side, so that a mission can test SMT divergence. Then the full run and the release phase.
+The gaps that the second reading of the contract found (task I2), then the release phase.

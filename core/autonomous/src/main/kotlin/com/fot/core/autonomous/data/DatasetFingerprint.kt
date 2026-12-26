@@ -2,6 +2,7 @@ package com.fot.core.autonomous.data
 
 import com.fot.core.model.Candle
 import com.fot.core.model.FuturesState
+import com.fot.core.model.OtherBar
 import java.security.MessageDigest
 
 /**
@@ -16,7 +17,7 @@ import java.security.MessageDigest
  * ```
  * A bar of a perpetual carries six more values at the end of its line, each `NA` when it is not known: the funding paid
  * inside it and at its close, the newest rate, the open interest and the two ratios of long to short. They change what
- * a backtest gives.
+ * a backtest gives. A bar with another market beside it goes on with `,other` and the high, low and close of that market.
  *
  * Each price and volume is written as the 16-digit lowercase hex of
  * `java.lang.Double.doubleToLongBits(x)` after normalising `-0.0` to `0.0`. The fingerprint
@@ -37,7 +38,7 @@ object DatasetFingerprint {
         for (c in candles) {
             row[0] = c.open; row[1] = c.high; row[2] = c.low; row[3] = c.close
             row[4] = if (volumeAvailable) c.volume else null
-            h.add(c.openTimeEpochMs, row, c.futures)
+            h.add(c.openTimeEpochMs, row, c.futures, c.other)
         }
         return h.finish()
     }
@@ -61,12 +62,13 @@ object DatasetFingerprint {
             md.update(sb.toString().toByteArray(Charsets.UTF_8))
         }
 
-        fun add(timestampMs: Long, values: Array<Double?>, futures: FuturesState? = null) {
+        fun add(timestampMs: Long, values: Array<Double?>, futures: FuturesState? = null, other: OtherBar? = null) {
             check(!finished) { "hasher already finished" }
             sb.setLength(0)
             sb.append(timestampMs)
             for (v in values) put(v)
             futures?.run { put(fundingInside); put(fundingAtClose); put(fundingRate); put(openInterest); put(longShort); put(topLongShort) }
+            other?.run { sb.append(",other"); put(high); put(low); put(close) }
             sb.append('\n')
             md.update(sb.toString().toByteArray(Charsets.UTF_8))
         }

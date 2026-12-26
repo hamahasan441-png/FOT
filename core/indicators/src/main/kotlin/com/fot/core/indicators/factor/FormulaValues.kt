@@ -2,6 +2,7 @@ package com.fot.core.indicators.factor
 
 import com.fot.core.model.Candle
 import com.fot.core.model.FuturesState
+import com.fot.core.model.OtherBar
 import java.util.Random
 import kotlin.math.abs
 import kotlin.math.max
@@ -74,13 +75,15 @@ object FormulaValues {
             FactorField.OPEN to column { it.open }, FactorField.HIGH to column { it.high }, FactorField.LOW to column { it.low }, FactorField.CLOSE to column { it.close },
             FactorField.VOLUME to column { it.volume }, FactorField.VWAP to column { it.tradedValue!! / it.volume }, FactorField.BOUGHT to column { it.boughtVolume!! },
             FactorField.FUNDING to column { it.futures!!.fundingRate!! }, FactorField.OPEN_INTEREST to column { it.futures!!.openInterest!! },
-            FactorField.LONG_SHORT to column { it.futures!!.longShort!! }, FactorField.TOP_LONG_SHORT to column { it.futures!!.topLongShort!! }))
+            FactorField.LONG_SHORT to column { it.futures!!.longShort!! }, FactorField.TOP_LONG_SHORT to column { it.futures!!.topLongShort!! },
+            FactorField.OTHER_HIGH to column { it.other!!.high }, FactorField.OTHER_LOW to column { it.other!!.low }, FactorField.OTHER_CLOSE to column { it.other!!.close }))
     }
 
     /** One made market. With a [step] its prices are rounded to it. */
     fun market(seed: Long, bars: Int, step: Double): List<Candle> {
         val random = Random(seed)
         val futures = MadeFutures(seed + 1_000)
+        val other = MadeOther(seed + 2_000)
         fun price(x: Double) = if (step > 0) round(x / step) * step else x
         var last = 100.0
         return List(bars) { i ->
@@ -89,7 +92,7 @@ object FormulaValues {
             val high = max(open, last) * (1 + 0.003 * random.nextDouble())
             val low = min(open, last) * (1 - 0.003 * random.nextDouble())
             val volume = if (step > 0) 200.0 * (1 + random.nextInt(5)) else 100 + 900 * random.nextDouble()
-            Candle(START + i * 300_000L, price(open), price(high), price(low), price(last), volume, volume * (price(low) + random.nextDouble() * (price(high) - price(low))), volume * random.nextDouble(), futures.next())
+            Candle(START + i * 300_000L, price(open), price(high), price(low), price(last), volume, volume * (price(low) + random.nextDouble() * (price(high) - price(low))), volume * random.nextDouble(), futures.next(), other.next())
         }
     }
 
@@ -112,5 +115,17 @@ class MadeFutures(seed: Long) {
         crowd *= 1 + 0.01 * random.nextGaussian()
         large *= 1 + 0.01 * random.nextGaussian()
         return FuturesState(0.0, if (paid) rate else 0.0, rate, open, crowd, large)
+    }
+}
+
+/** An invented second market. Every call gives its next bar. */
+class MadeOther(seed: Long) {
+    private val random = Random(seed)
+    private var last = 40.0
+
+    fun next(): OtherBar {
+        val open = last
+        last *= 1 + 0.005 * random.nextGaussian()
+        return OtherBar(max(open, last) * (1 + 0.003 * random.nextDouble()), min(open, last) * (1 - 0.003 * random.nextDouble()), last)
     }
 }

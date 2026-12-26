@@ -32,6 +32,14 @@ class CandleTest {
         assertNull(listOf(a, b).asOneBar().futures)
     }
 
+    @Test fun aLongerBarHasTheOtherMarketOnlyWhenEveryPartHasIt() {
+        val x = a.copy(other = OtherBar(5.0, 3.0, 4.0))
+        val y = b.copy(other = OtherBar(7.0, 4.0, 6.0))
+        assertEquals(OtherBar(7.0, 3.0, 6.0), listOf(x, y).asOneBar().other)
+        assertNull(listOf(a, y).asOneBar().other)
+        assertNull(listOf(x, b).asOneBar().other)
+    }
+
     @Test fun theDeltaIsWhatBuyersTookMinusWhatSellersTook() {
         assertEquals(40.0, a.volumeDelta!!, 0.0)
         assertEquals(-40.0, b.volumeDelta!!, 0.0)

@@ -10,7 +10,7 @@ The order of the work. `docs/OMEGA_TRACEABILITY.md` says for each requirement wh
 - [x] The checker runs in CI
 
 ## B. Build, crashes, security
-- [ ] Failures of the baseline fixed at the root
+- [x] Failures of the baseline: there were none (1,950 tests, 0 failed, 0 lint errors, see the worklog). The defects that the audit found are lines of their own
 - [x] Look ahead in the invalidation price of a structure break (OA-07)
 - [x] Errors that `runCatching` drops are kept where they matter
 - [x] Scan for keys in every file

@@ -21,6 +21,8 @@ class QxFrozenPlanStore(
     private val bridge: QxResearchBridge,
     /** First time that something else reserves in a dataset, or null when that cannot be checked. */
     private val otherLimit: (String) -> Long? = { Long.MAX_VALUE },
+    /** All datasets that hold bars of this one, with itself. What one reserves, all reserve. */
+    private val sameBars: (String) -> Set<String> = ::setOf,
 ) {
     private val idPattern = Regex("^[a-f0-9]{64}$")
     private fun store(id: String) = P23JsonStore(File(directory, "$id.json"), QxFrozenPlan.serializer())
@@ -32,13 +34,14 @@ class QxFrozenPlanStore(
      * Missing or recovered history must not silently expand the development window.
      */
     fun developmentLimit(datasetId: String): Long? {
-        val other = otherLimit(datasetId) ?: return null
-        return ownLimit(datasetId)?.let { minOf(it, other) }
+        val same = sameBars(datasetId) + datasetId
+        val other = same.minOf { otherLimit(it) ?: return null }
+        return ownLimit(same)?.let { minOf(it, other) }
     }
 
-    @Synchronized private fun ownLimit(datasetId: String): Long? {
+    @Synchronized private fun ownLimit(datasetIds: Set<String>): Long? {
         val records = all() ?: return null
-        return records.filter { it.request.selection.datasetId == datasetId }.minOfOrNull { it.request.reservedFromMs } ?: Long.MAX_VALUE
+        return records.filter { it.request.selection.datasetId in datasetIds }.minOfOrNull { it.request.reservedFromMs } ?: Long.MAX_VALUE
     }
 
     /** Every plan, or null when one is missing, damaged or only an older copy. */

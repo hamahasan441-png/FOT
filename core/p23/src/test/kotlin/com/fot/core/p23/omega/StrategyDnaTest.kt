@@ -10,6 +10,7 @@ import com.fot.core.model.AssetClass
 import com.fot.core.model.Candle
 import com.fot.core.model.Direction
 import com.fot.core.model.FuturesState
+import com.fot.core.model.OtherBar
 import com.fot.core.model.Timeframe
 import com.fot.core.p23.omega.dna.DnaBench
 import com.fot.core.p23.omega.dna.DnaChanges
@@ -24,6 +25,7 @@ import com.fot.core.p23.qx.QxRecipeCompiler
 import com.fot.core.p23.qx.QxRecipeFamily
 import com.fot.core.p23.qx.QxStrategyRecipe
 import com.fot.core.strategy.dsl.RuleEvaluator
+import com.fot.core.strategy.model.MarketDataNeed
 import com.fot.core.strategy.model.StopRule
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
@@ -37,9 +39,10 @@ import kotlin.math.exp
 class StrategyDnaTest {
     private val formulas = listOf("delta(close, 5)", "mean(close, 5) - mean(close, 20)")
     private val all = FactorField.entries.toSet()
-    /** A walk with the accounts of small traders, who sell what rose and buy what fell. */
+    /** A walk with the accounts of small traders, who sell what rose and buy what fell, and with a market beside it that moves half as it does. */
     private fun walk(count: Int, seed: Int, start: Double = 100.0) = MadeMarkets.walk(count, seed, start = start).let { bars ->
-        bars.mapIndexed { i, c -> c.copy(futures = FuturesState(longShort = exp(-(c.close - bars[maxOf(0, i - 20)].close) / start * 20))) }
+        val own = MadeMarkets.walk(count, seed + 500, start = start)
+        bars.mapIndexed { i, c -> c.copy(futures = FuturesState(longShort = exp(-(c.close - bars[maxOf(0, i - 20)].close) / start * 20)), other = own[i].let { o -> OtherBar((c.high + o.high) / 2, (c.low + o.low) / 2, (c.close + o.close) / 2) }) }
     }
     private val costs = ExecutionCosts(slippagePct = 0.01, commissionPct = 0.02)
     private fun gene(k: GeneKind) = Gene(k, formula = if (k == GeneKind.FORMULA_EXTREME) formulas[0] else "")
@@ -112,7 +115,7 @@ class StrategyDnaTest {
     @Test fun theShortSideIsTheMirrorOfTheLongSide() {
         val bars = walk(1_200, seed = 4, start = 1_000.0)
         val top = 2_000.0
-        val mirror = bars.map { it.copy(open = top - it.open, high = top - it.low, low = top - it.high, close = top - it.close, boughtVolume = it.volume - it.boughtVolume!!, futures = FuturesState(longShort = 1 / it.futures!!.longShort!!)) }
+        val mirror = bars.map { it.copy(open = top - it.open, high = top - it.low, low = top - it.high, close = top - it.close, boughtVolume = it.volume - it.boughtVolume!!, futures = FuturesState(longShort = 1 / it.futures!!.longShort!!), other = it.other!!.let { o -> OtherBar(top - o.low, top - o.high, top - o.close) }) }
         // These look at the size of moves in percent, which is another number upside down, and are the same for both sides.
         val same = setOf(GeneKind.VOLATILITY_HIGH, GeneKind.VOLATILITY_LOW)
         for (k in GeneKind.entries - same) for (gene in listOf(gene(k)) + many(300, k.ordinal + 7L).flatMap { it.genes }.filter { it.kind == k }.take(3)) {
@@ -187,11 +190,25 @@ class StrategyDnaTest {
             QxStrategyRecipe(QxRecipeFamily.EMA_CROSS, 20, 50, 14, 50, 1.5, 2.0, "x", "y")).contains("dna"))
     }
 
+    /** One new low that the other market makes too, and one that it does not. */
+    @Test fun smtIsANewLowThatTheOtherMarketDoesNotMake() {
+        val closes = DoubleArray(40) { 100.0 + it % 3 }.also { it[30] = 90.0; it[35] = 80.0 }
+        val bars = MadeMarkets.closes(*closes).mapIndexed { i, c -> c.copy(other = if (i == 30) OtherBar(50.0, 30.0, 40.0) else OtherBar(50.0, 45.0, 48.0)) }
+        val rule = Gene(GeneKind.SMT_SPLIT, listOf(20.0))
+        fun held(long: Boolean, of: List<Candle>) = RuleEvaluator.evaluate(rule.rule(long), of).withIndex().filter { it.value }.map { it.index }
+        assertEquals("both fell at bar 30", listOf(35), held(true, bars))
+        assertEquals("nothing is known without the other market", emptyList<Int>(), held(true, bars.map { it.copy(other = null) }))
+        val hole = bars.mapIndexed { i, c -> if (i == 28) c.copy(other = null) else c }
+        assertEquals("nor with a hole in it", emptyList<Int>(), held(true, hole))
+        assertEquals(setOf(MarketDataNeed.OHLC, MarketDataNeed.OTHER_MARKET), compile(StrategyDna(Sides.LONG, rule)).requiredMarketData)
+    }
+
     @Test fun aGeneTellsWhatTheMarketMustGive() {
+        assertEquals(setOf(FactorField.OTHER_HIGH, FactorField.OTHER_LOW), dna(GeneKind.SMT_SPLIT).reads)
         assertEquals(setOf(FactorField.VOLUME, FactorField.BOUGHT), dna(GeneKind.DELTA_SIDE).reads)
         assertEquals(setOf(FactorField.VOLUME), StrategyDna(Sides.LONG, Gene(GeneKind.FORMULA_EXTREME, formula = "corr(close, volume, 10)")).reads - FactorField.CLOSE)
         val plain = DnaChanges(Random(1), setOf(FactorField.OPEN, FactorField.HIGH, FactorField.LOW, FactorField.CLOSE), emptyList())
-        repeat(300) { assertFalse(plain.fresh(null).genes.any { it.kind in setOf(GeneKind.DELTA_SIDE, GeneKind.VOLUME_HIGH, GeneKind.FORMULA_EXTREME) }) }
+        repeat(300) { assertFalse(plain.fresh(null).genes.any { it.kind in setOf(GeneKind.DELTA_SIDE, GeneKind.VOLUME_HIGH, GeneKind.FORMULA_EXTREME, GeneKind.SMT_SPLIT, GeneKind.OTHER_AHEAD) }) }
     }
 
     @Test fun theHoursOfTheDayCanPassMidnight() {

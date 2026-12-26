@@ -76,7 +76,7 @@ sealed interface FactorMarket {
                     if (volume == null || turnover == null || volume <= 0.0) null else turnover / volume
                 })
                 if (FactorField.BOUGHT in given) put(FactorField.BOUGHT, column { t, i -> t.value(i, RecordTable.TAKER_BUY_VOLUME) })
-                for ((field, at) in FUTURES) if (field in given) put(field, column { t, i -> t.value(i, at) })
+                for ((field, at) in FUTURES + OTHERS) if (field in given) put(field, column { t, i -> t.value(i, at) })
             }
             return Ready(FactorPanel(chosen.map { it.instrument }, times.size, columns), chosen.map { it.datasetId }, times, barMs)
         }
@@ -86,7 +86,7 @@ sealed interface FactorMarket {
             it.resolution.timeframe == primary.resolution.timeframe && it.assetClass == primary.assetClass && it.instrumentType == primary.instrumentType &&
                 !it.instrument.equals(primary.instrument, true) && blocked(it) == null && overlap(it, primary) > 0
         }.groupBy { it.instrument.uppercase() }.toSortedMap().values
-            .map { same -> same.sortedWith(compareByDescending<DatasetManifest> { overlap(it, primary) }.thenBy { it.datasetId }).first() }
+            .map { same -> same.sortedWith(compareByDescending<DatasetManifest> { overlap(it, primary) }.thenBy { it.other != null }.thenBy { it.datasetId }).first() }
             .sortedWith(compareByDescending<DatasetManifest> { overlap(it, primary) }.thenBy { it.instrument })
 
         /** What a formula can read from the bars of [m]. */
@@ -98,6 +98,7 @@ sealed interface FactorMarket {
                 if (FactorPanel.enough(f.rowsWithLongShort, m.recordCount)) add(FactorField.LONG_SHORT)
                 if (FactorPanel.enough(f.rowsWithTopLongShort, m.recordCount)) add(FactorField.TOP_LONG_SHORT)
             }
+            m.other?.let { if (FactorPanel.enough(it.bars, m.recordCount)) addAll(OTHERS.keys) }
             if (!m.capabilities.hasVolume || m.volumeSemantics != DatasetVolumeSemantics.EXCHANGE) return@buildSet
             add(FactorField.VOLUME)
             val detail = m.tradeDetail ?: return@buildSet
@@ -107,6 +108,7 @@ sealed interface FactorMarket {
 
         private val FUTURES = mapOf(FactorField.FUNDING to RecordTable.FUNDING_RATE, FactorField.OPEN_INTEREST to RecordTable.OPEN_INTEREST,
             FactorField.LONG_SHORT to RecordTable.LONG_SHORT, FactorField.TOP_LONG_SHORT to RecordTable.TOP_LONG_SHORT)
+        private val OTHERS = mapOf(FactorField.OTHER_HIGH to RecordTable.OTHER_HIGH, FactorField.OTHER_LOW to RecordTable.OTHER_LOW, FactorField.OTHER_CLOSE to RecordTable.OTHER_CLOSE)
 
         /** Why a dataset is not evidence about a market, or null. */
         internal fun blocked(m: DatasetManifest): String? = when {

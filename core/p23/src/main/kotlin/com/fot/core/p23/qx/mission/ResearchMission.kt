@@ -110,6 +110,8 @@ data class MissionData(
     val holdoutBars: Int = 0,
     /** Why the bars at the end are no independent test, or empty. */
     val holdoutProblem: String = "",
+    /** The market that stands beside [instrument] in every bar, or empty. */
+    @OptIn(ExperimentalSerializationApi::class) @EncodeDefault(EncodeDefault.Mode.NEVER) val other: String = "",
 )
 
 @Serializable

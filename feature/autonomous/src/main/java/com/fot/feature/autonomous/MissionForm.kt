@@ -44,7 +44,7 @@ internal data class MissionSource(val id: String, val market: String, val timefr
 
         /** Null for a dataset without bars. */
         fun of(m: DatasetManifest): MissionSource? = m.resolution.timeframe?.let {
-            MissionSource(m.datasetId, m.instrument, it.label, it.minutes, "${m.source} · ${m.venue}", m.recordCount, m.timeRangeUtc.firstEventMs, m.timeRangeUtc.lastEventMs)
+            MissionSource(m.datasetId, m.instrument, it.label, it.minutes, "${m.from} · ${m.venue}", m.recordCount, m.timeRangeUtc.firstEventMs, m.timeRangeUtc.lastEventMs)
         }
     }
 }

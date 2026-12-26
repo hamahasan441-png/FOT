@@ -6,11 +6,13 @@ import com.fot.core.p23.omega.engine.IdeaStatus
 import com.fot.core.p23.omega.research.MarketResearch
 import com.fot.core.p23.omega.research.ResearchDirector
 import com.fot.core.p23.agent.ResearchMemoryCategory
+import com.fot.core.p23.omega.dna.GeneKind
 import com.fot.core.p23.omega.dna.SearchEnd
 import com.fot.core.p23.qx.QxRecipeCompiler
 import com.fot.core.p23.qx.QxRecipeFamily
 import com.fot.core.p23.qx.QxResearchBridge
 import com.fot.core.p23.v4.OptimizationCancellation
+import com.fot.core.strategy.model.MarketDataNeed
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -50,6 +52,36 @@ class OmegaMissionTest {
         assertTrue(tried.trials.count { it.later != null } in 1..12)
         assertEquals("the same mission is the same research", m.candidates.map { listOf(it.draft.recipe, it.verdict, it.trades, it.expectancyR) },
             phone().let { p -> p.import(24_000, pull = 0.01, seed = 1); p.run(p.create(SEARCH, MissionBudget(maxCandidates = 4, searchTrials = 80)).id) }.candidates.map { listOf(it.draft.recipe, it.verdict, it.trades, it.expectancyR) })
+    }
+
+    /** Gold alone says little here. Only the market beside it shows when its price will come back. */
+    @Test fun aMissionTestsRulesThatCompareTwoMarkets() {
+        val phone = phone()
+        val (gold, silver, both) = phone.importPair(24_000, pull = 0.004, seed = 3)
+        val m = phone.run(phone.form(both, 0, 24_000, budget = MissionBudget(maxCandidates = 4, searchTrials = 80)).id)
+        println(m.report.take(5_000))
+        assertEquals(describe(m), MissionState.COMPLETE, m.state)
+        assertEquals("XAGUSD", m.data!!.other)
+        assertTrue(describe(m), m.log.any { "with XAGUSD beside it" in it.summary })
+        val tried = phone.runner.searched(m.id).first().trials
+        assertTrue(tried.any { t -> t.dna.trigger.kind == GeneKind.SMT_SPLIT })
+        val comparing = m.candidates.filter { c -> c.draft.recipe.reads.any { it.ofOther } }
+        assertTrue("a rule that compares both is chosen: ${describe(m)}", comparing.any { it.state == CandidateState.TESTED })
+        assertTrue("and does better than entries by chance: ${describe(m)}", comparing.any { it.passed("RANDOM_ENTRY") || it.verdict == "ACCEPTED" })
+        assertTrue(comparing.all { MarketDataNeed.OTHER_MARKET in QxRecipeCompiler.compile(it.draft, m.data.assetClass, 1L).requiredMarketData })
+
+        // Every dataset with these bars keeps back what the mission kept back, and both markets count as read.
+        assertEquals(1, listOf(both, gold, silver).map { phone.plans.developmentLimit(it) }.distinct().size)
+        assertTrue(phone.plans.developmentLimit(silver)!! <= at(24_000))
+        val seen = SeenData(phone.catalog, phone.memory, phone.plans, phone.missions)
+        assertTrue(seen.until("XAUUSD")!! > m.data.developmentToMs)
+        assertEquals(seen.until("XAUUSD"), seen.until("XAGUSD"))
+        val alone = phone.run(phone.form(silver, 0, 24_000).id)
+        assertTrue(alone.data!!.holdoutProblem, alone.data.holdoutProblem.contains("already used") || alone.data.developmentToMs < phone.plans.developmentLimit(both)!!)
+
+        // A dataset that is not chosen by its ID is the plain one.
+        val plain = phone().also { it.importPair(9_000, pull = 0.004, seed = 3) }
+        assertEquals("", plain.run(plain.create("Research Gold M5 trends", MissionBudget(maxCandidates = 1, searchTrials = 0)).id).data!!.other)
     }
 
     @Test fun aSearchThatIsStoppedGoesOnWithItsTrials() {

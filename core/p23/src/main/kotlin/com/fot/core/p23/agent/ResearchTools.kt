@@ -51,7 +51,7 @@ internal class ResearchTools(private val desk: ResearchDesk, private val nowMs: 
     /** Names come from files of the owner, so they are cut and stay on one line. */
     private fun row(d: DatasetManifest): String {
         val q = d.qualityReport
-        return "${d.datasetId}: ${plain(d.instrument, 40)} ${d.resolution.timeframe?.label ?: "no bars"}, ${day(d.timeRangeUtc.firstEventMs)} to ${day(d.timeRangeUtc.lastEventMs)}, ${d.recordCount} records, from ${plain(d.source, 60)}" +
+        return "${d.datasetId}: ${plain(d.instrument, 40)} ${d.resolution.timeframe?.label ?: "no bars"}, ${day(d.timeRangeUtc.firstEventMs)} to ${day(d.timeRangeUtc.lastEventMs)}, ${d.recordCount} records, from ${plain(d.from, 90)}" +
             ". Quality ${q.quality.label.lowercase()}, ${q.gapCount} gaps, ${q.spikeCount} spikes. ${d.volumeSemantics.label}. " +
             (if (d.isSynthetic) "Made prices, no market. " else "") + (MissionRunner.refuses(d)?.let { "No mission: $it" } ?: "A mission can use it.")
     }
