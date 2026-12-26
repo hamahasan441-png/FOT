@@ -997,14 +997,16 @@
    "title": "Two tests of the chart waited for a reading that was never asked for",
    "effect": "The check of pull request 60 failed once, while the same commit passed in another run. Compose tells the screen about a changed state with a message on the main thread. All app tests share one process, and between two tests Robolectric throws waiting messages away. When that message was among them, Compose never sent another one. A test that switched the engines on and then only waited did not see a new picture, so nobody asked for a reading. The app itself is not affected: its main thread is never thrown away.",
    "status": "FIXED",
-   "repair": "Every test that waits gives the notice itself at each turn (mainTurn). With the message of Compose switched off for the whole run, the same two tests of 19 failed before the repair.",
+   "repair": "Every test that waits gives the notice itself at each turn (mainTurn). With the message of Compose switched off for the whole run, the same two tests of 19 failed before the repair. MainActivityTest no longer blames itself for a message that an earlier test lost, and the one wait for a whole mission in ResearcherUiTest is longer, because the work needs 45 of its 60 seconds.",
    "tests": [
     "ReadingUiTest.theThreeModesShowPartsOfTheSameReadingOnTheSameChart",
     "TerminalUiTest.aReadingThatArrivesWhileTheOwnerDrawsDoesNotMoveTheChart"
    ],
    "commit": "",
    "files": [
-    "app/src/test/java/com/fot/app/MainTurn.kt"
+    "app/src/test/java/com/fot/app/MainTurn.kt",
+    "app/src/test/java/com/fot/app/MainActivityTest.kt",
+    "app/src/test/java/com/fot/app/ResearcherUiTest.kt"
    ],
    "remaining": ""
   }

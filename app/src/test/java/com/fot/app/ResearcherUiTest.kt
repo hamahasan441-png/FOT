@@ -96,7 +96,7 @@ class ResearcherUiTest {
     }
 
     private fun click(tag: String) { rule.onNodeWithTag(tag).performSemanticsAction(SemanticsActions.OnClick); rule.waitForIdle() }
-    private fun until(what: () -> Boolean) { rule.waitUntil(60_000) { mainTurn(); what() }; rule.waitForIdle() }
+    private fun until(limitMs: Long = 60_000, what: () -> Boolean) { rule.waitUntil(limitMs) { mainTurn(); what() }; rule.waitForIdle() }
     private fun shows(tag: String, text: String) { rule.onNode(hasText(text, substring = true) and hasAnyAncestor(hasTestTag(tag)), useUnmergedTree = true).assertExists() }
 
     @Test
@@ -120,8 +120,9 @@ class ResearcherUiTest {
         assertEquals(0, asked.size)
 
         // The phone does not charge, but the owner asked for it now.
+        // A whole mission over six years of prices: it needs about 40 s alone on four cores, and more beside other tests.
         click("researcher_ask")
-        until { c.researcher.working == null && c.researcher.waiting != null && !c.missionActive && c.researcher.view!!.state.notes.any { it.missionId.isNotEmpty() && it.atMs > 0 } && c.researcher.view!!.use!!.missionsTonight == 1 }
+        until(240_000) { c.researcher.working == null && c.researcher.waiting != null && !c.missionActive && c.researcher.view!!.state.notes.any { it.missionId.isNotEmpty() && it.atMs > 0 } && c.researcher.view!!.use!!.missionsTonight == 1 }
         val mission = MissionStore(File(dir, "p2.2/qx-missions")).all()!!.single()
         assertEquals("${c.researcher.waiting} ${mission.message}", MissionState.COMPLETE, mission.state)
         assertEquals(first.key, mission.question!!.key)

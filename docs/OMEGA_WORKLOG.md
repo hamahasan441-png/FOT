@@ -497,8 +497,14 @@ One of the two check runs over commit `9a12cb43` failed, and the other one passe
   that switches the engines on and then only waits sees no new picture, and nobody asks for a reading. An app on a phone keeps its main thread, so the
   app itself does not have this defect.
 - **Proof:** with the message of Compose switched off for the whole run (`GlobalSnapshotManager` replaced on the class path, outside the project), the
-  same two tests of 19 failed, and no other one.
-- **Repair:** `mainTurn` in the app tests gives the notice at each turn of the wait. No test waits longer, and none was left out.
+  same two tests of 19 failed, and no other one of these two classes. The log of the failed run does not show the lost message itself, so this is
+  the best explanation and not an observation of that run.
+- **Repair:** `mainTurn` in the app tests gives the notice at each turn of the wait. No test was left out.
+- **Found by running all app tests with the message switched off:** 4 of 399 failed after this first repair, and both causes are repaired.
+  - `MainActivityTest` (3 tests) proves that it leaves the message of Compose alive. It would have blamed itself for a loss in an earlier test. It
+    now asks before it opens the screen, too. The first try asked while the screen was open and was wrong: an open screen gives the notice itself.
+  - `ResearcherUiTest.theOwnerAsksForOneQuestionAndSwitchesItOnAndOff` runs a whole mission over six years of prices. The work takes 42 to 45 s alone on
+    this machine, and the wait ended at 60 s. This one wait may now take 240 s, like the one of `ExamUiTest`. All other waits are as long as before.
 - **Looked at and not the cause:** the reader of the chart (5,512 readings in a loop, none lost), memory, class loading, shared state of the engines.
 
 | Command | Exit code | Result |
@@ -506,9 +512,11 @@ One of the two check runs over commit `9a12cb43` failed, and the other one passe
 | `:app:testDebugUnitTest` of the merged tree in one process, as in CI, before the repair | 0 | 0 failed, 18 min 22 s. The failure comes only now and then |
 | `ReadingUiTest`, `TerminalUiTest` with the message switched off, before the repair | 1 | 19 tests, 2 failed: the two of the check |
 | 19 quick scans of `tools/`, with orders, keys and traceability | 0 | 0 failed |
+| All app tests with the message switched off, after the first repair | 1 | 399 tests, 4 failed: the two causes above |
+| The same after the second repair | 1 | 399 tests, 3 failed: only `MainActivityTest`, whose question came too late. The mission of `ResearcherUiTest` took 42 s |
+| `MainActivityTest` after the third repair, as usual and with the message switched off | 0 | 3 tests each, 0 failed. Compose was heard before in the first run and not in the second, as it must be |
 
-Not ended when this was committed: all app tests with the message switched off, after the repair. Not run yet on the merged tree: the full regression of
-all modules, lint and the five app files. Their results follow in the next entry.
+Not run yet on the merged tree when this was committed: the full regression of all modules, lint and the five app files.
 
 ### Next step
 
