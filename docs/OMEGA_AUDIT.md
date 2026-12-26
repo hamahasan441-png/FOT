@@ -62,7 +62,7 @@ Checked with a search over all main code:
 | OA-04 | **Fixed.** Panning moves by whole bars | `TerminalController.panViewport` | Steps instead of a smooth move |
 | OA-05 | **Fixed.** Many engine calls drop the error and return null | `V4IntelligenceCoordinator`, `MasterTrader` | A failed engine looks like missing data |
 | OA-06 | **Fixed.** `AdxEmaRegimeModel` turns every exception into UNKNOWN | `RegimeModel.kt` | A defect cannot be told from warm-up |
-| OA-07 | The price that would refute a structure break came from the last opposite swing before the break, also when that swing was confirmed only by later bars | `SmcDetector.detectStructure` | Look ahead: the same break got another invalidation price once later bars came. Fixed, see `EngineTest` |
+| OA-07 | **Fixed.** The price that would refute a structure break came from the last opposite swing before the break, also when that swing was confirmed only by later bars | `SmcDetector.detectStructure` | Look ahead: the same break got another invalidation price once later bars came. Fixed, see `EngineTest` |
 
 A search for TODO, FIXME, HACK and `NotImplementedError` in main Kotlin code found nothing. There is no `GlobalScope` and no `runBlocking`.
 

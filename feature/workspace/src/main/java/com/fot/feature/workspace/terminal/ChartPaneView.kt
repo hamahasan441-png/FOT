@@ -1,6 +1,10 @@
 package com.fot.feature.workspace.terminal
 
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.LastPage
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import com.fot.core.common.format.EnumLabels
 import com.fot.core.common.format.PriceFormatter
 import com.fot.core.common.format.TimeFormatter
@@ -101,6 +105,7 @@ import com.fot.core.charts.orderflow.FlowPaneLayout
 import com.fot.core.charts.orderflow.FlowPaneSpec
 import com.fot.core.charts.orderflow.PaneAxis
 import com.fot.core.designsystem.components.FotBadge
+import com.fot.core.designsystem.components.FotIconButton
 import com.fot.core.designsystem.components.FotTone
 import com.fot.core.designsystem.fx.fotSurface
 import com.fot.core.designsystem.fx.fxMoves
@@ -304,6 +309,7 @@ fun FotChartPane(
     val textScale = visual.textScale.coerceIn(1f, 1.6f)
     val chartTokens = FotTheme.tokens.chart
     val densityInfo = LocalDensity.current
+    val touch = LocalHapticFeedback.current
     val widestPrice = remember(displayCandles, precision, tickSize) {
         formatPrice(displayCandles.maxOfOrNull { it.high } ?: 0.0, precision, tickSize)
     }
@@ -457,6 +463,7 @@ fun FotChartPane(
             }
             if (absIndex != null && exactBars) {
                 controller.setCrosshair(paneIndex, absIndex)
+                touch.performHapticFeedback(HapticFeedbackType.SegmentTick)
                 crosshairY = tap.y
             }
     })
@@ -986,6 +993,9 @@ fun FotChartPane(
                     .padding(start = 6.dp, end = with(densityInfo) { gutters.axisWidth.toDp() }, bottom = with(densityInfo) { (gutters.axisHeight + gutters.bottomInset).toDp() } + 4.dp),
                 verticalArrangement = Arrangement.spacedBy(FotTheme.tokens.space.space1),
             ) {
+                if (!controller.tableMode && controller.playerOn(pane) == null && !controller.followsNewest(paneIndex, pane)) FotIconButton(
+                    Icons.AutoMirrored.Filled.LastPage, "Show the newest bar", { controller.showNewest(paneIndex, pane) }, modifier = Modifier.align(Alignment.End).fotSurface(FotTheme.tokens.radius.tight), testTag = "terminal_newest_$paneIndex",
+                )
                 AiCapsule(stage, live?.scene?.takeIf { isActive && live.settings.liveView }, openMasterAi, Modifier.align(Alignment.CenterHorizontally)) { if (live != null && isActive) LiveControls(live, controller) }
                 if (crosshairCandle != null && !controller.tableMode) Column(
                     modifier = Modifier

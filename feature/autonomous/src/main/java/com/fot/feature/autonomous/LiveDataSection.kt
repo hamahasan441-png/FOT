@@ -7,6 +7,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -18,6 +19,7 @@ import com.fot.core.designsystem.components.FotKeyValueRow
 import com.fot.core.designsystem.components.FotNoticeStrip
 import com.fot.core.designsystem.components.FotPanelSection
 import com.fot.core.designsystem.components.FotPanelStyle
+import com.fot.core.designsystem.components.FotText
 import com.fot.core.designsystem.components.FotTextField
 import com.fot.core.designsystem.components.FotTone
 import com.fot.core.designsystem.theme.FotTheme
@@ -47,7 +49,11 @@ internal fun LiveDataSection(controller: AutonomousController) {
             if (settings.active) {
                 FotTextField(value = symbol, onValueChange = { symbol = it.uppercase().take(20) }, label = "Symbol, for example BTCUSDT", singleLine = true, modifier = Modifier.fillMaxWidth().testTag("live_symbol"))
                 if (live.checking) FotInlineLoading(label = "Asking the exchange", modifier = Modifier.testTag("live_checking"))
-                else QuantActionButton("Add symbol", "live_add", { it() }) { live.add(symbol) }
+                else QuantActionRow {
+                    QuantActionButton("Add symbol", "live_add", { it() }) { live.add(symbol) }
+                    if (live.exchangeMarkets.isEmpty()) QuantActionButton("Show all pairs", "live_markets", { it() }) { live.loadExchangeMarkets() }
+                }
+                if (live.exchangeMarkets.isNotEmpty()) Pairs(live, symbol)
             }
             live.message?.let { FotNoticeStrip(text = it, tone = FotTone.INFO, modifier = Modifier.testTag("live_message")) }
             settings.instruments.filterNot(LiveSources::isJForex).forEach { instrument ->
@@ -61,6 +67,20 @@ internal fun LiveDataSection(controller: AutonomousController) {
         }
     }
 }
+
+/** The pairs of the exchange that have [wanted] in their name, the most traded first. */
+@Composable
+private fun Pairs(live: LiveFeedController, wanted: String) {
+    val mine = live.settings.instruments.map { it.symbol }.toSet()
+    val found = remember(live.exchangeMarkets, wanted, mine) { live.exchangeMarkets.filter { it.symbol !in mine && wanted.trim() in it.symbol } }
+    FotText(
+        if (found.isEmpty()) "No pair of the exchange has this name." else "${found.size} pairs" + (if (found.size > SHOWN) ", the $SHOWN most traded are here. Write a part of the name to find another." else "."),
+        style = FotTheme.tokens.type.caption, color = FotTheme.tokens.colors.textSecondary, modifier = Modifier.testTag("live_pairs"),
+    )
+    QuantActionRow { found.take(SHOWN).forEach { pair -> QuantActionButton("Add ${pair.symbol}", "live_add_${pair.symbol}", { it() }) { live.add(pair.symbol) } } }
+}
+
+private const val SHOWN = 12
 
 /** What the feed does for each pane that shows one of its markets. */
 @Composable

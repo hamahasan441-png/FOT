@@ -175,6 +175,8 @@ class QxValidationDesignTest {
         }
         assertEquals(listOf("Exit: close below Support and resistance levels support", "Target", "Exit after 60 bars").size, r.parts!!.size)
         assertEquals(r.parts, replay(null).parts)
+        assertEquals("the numbers are those of the stored test", String.format(java.util.Locale.ROOT, "%+.3f R", stored.metrics.getValue("oos.expectancyR")), r.numbers.single { it.name == "Result of one trade" }.value.substringBefore(","))
+        assertEquals("${stored.metrics.getValue("oos.trades").toInt()} in ${r.windows.count { it.counted }} of ${r.windows.size} test windows", r.numbers.first().value)
         assertTrue(r.rule.joinToString(), r.rule.any { it.first == "Stop" && it.second == "1.5 x ATR(14)" })
         assertTrue(lab.bridge.replay(prepared, null) { true } is QxReplayResult.Unavailable)
     }

@@ -51,6 +51,8 @@ class QxRunReplay internal constructor(
     val parts: List<RulePartEffect>?,
     /** Whether the stored test has the same trades, or null when there is no stored test to compare with. */
     val sameAsStored: Boolean?,
+    /** The counted test windows together. */
+    val numbers: List<RunNumber>,
 ) {
     val trades: Int get() = windows.sumOf { it.trades.size }
 
@@ -70,22 +72,26 @@ class QxRunReplay internal constructor(
             walk.lookAheadViolation?.let { return no(it) }
             val folds = walk.ratioReports.firstOrNull()
             if (folds == null || folds.folds.isEmpty()) return no("The plan has no test window.")
+            val tested = ArrayList<TestedWindow>()
             val windows = folds.folds.map { fold ->
                 if (interrupted()) return no("Stopped.")
                 val from = fold.plan.testStart
                 val to = fold.plan.testEnd
                 val own = fold.testReport ?: BacktestLabEngine.run(request.copy(startIndex = from, endIndex = to))
                 val other = BacktestLabEngine.run(request.copy(strategy = baseline, startIndex = from, endIndex = to))
+                val made = net(own) ?: return no("Test window ${fold.plan.index + 1} has no result.")
+                val simple = net(other) ?: return no("Test window ${fold.plan.index + 1} has no result.")
+                val held = (bars[to].close / bars[from].open - 1) * 100
+                if (fold.validationPassed) tested += TestedWindow(own, bars[to].openTimeEpochMs - bars[from].openTimeEpochMs + dataset.series.timeframe.minutes * 60_000L, request.initialEquity, simple, held)
                 QxReplayWindow(fold.plan.index + 1, bars[fold.plan.trainStart].openTimeEpochMs, bars[from].openTimeEpochMs, bars[to].openTimeEpochMs, fold.validationPassed, fold.validationReason,
-                    own.trades, net(own) ?: return no("Test window ${fold.plan.index + 1} has no result."), net(other) ?: return no("Test window ${fold.plan.index + 1} has no result."),
-                    (bars[to].close / bars[from].open - 1) * 100, if (forFile) own.equityCurve else emptyList(), if (forFile) LongArray(to - from + 1) { bars[from + it].openTimeEpochMs } else LongArray(0))
+                    own.trades, made, simple, held, if (forFile) own.equityCurve else emptyList(), if (forFile) LongArray(to - from + 1) { bars[from + it].openTimeEpochMs } else LongArray(0))
             }
             val parts = if (forFile) null else RuleParts.measure(request, folds.plans.first().testStart, folds.plans.last().testEnd, windows.size, spec.seed, spec.statPolicy, interrupted)
             if (interrupted()) return no("Stopped.")
             val series = dataset.series
             return QxReplayResult.Ready(QxRunReplay(spec.hash(), dataset.provenance.datasetId, series.symbol, series.timeframe, spec.strategy.name,
                 RuleText.parts(spec.strategy) + listOfNotNull(spec.maxHoldingBars?.let { "Latest exit" to "after $it bars" }), windows, parts,
-                if (spec.design < 2) null else same(stored, folds.totalTestTrades, folds.aggregateTestMetrics?.expectancyR)))
+                if (spec.design < 2) null else same(stored, folds.totalTestTrades, folds.aggregateTestMetrics?.expectancyR), RunNumbers.of(tested, windows.size, spec.seed, spec.statPolicy)))
         }
 
         private fun net(report: BacktestLabReport) = report.metrics?.netReturnPct?.takeIf { report.status == "OK" && it.isFinite() }

@@ -8,6 +8,7 @@ import com.fot.core.p23.qx.mission.MissionState
 import com.fot.core.p23.qx.mission.MissionStep
 import com.fot.core.p23.qx.mission.TestPhone
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -48,6 +49,10 @@ class QxFormulaDiscoveryTest {
         assertEquals(1, done.trials!!.trials)
         val r = done.search.found.single().result
         assertTrue(QxFormulaDiscovery.line(r), r.low && r.heldEqual.size == 4 && r.groups.size == 5)
+        assertFalse("currency" in QxFormulaDiscovery.line(r))
+        val other = TestPhone(tmp.newFolder())
+        val mixed = discovery(other).examine(other.import(12_000, pull = 0.01, seed = 1), "close - mean(close, 40) + ts_rank(close, 5)") as QxFormulaDiscovery.Result.Done
+        assertTrue(QxFormulaDiscovery.line(mixed.search.found.single().result).endsWith("mixes price with a plain number."))
         fun reason(formula: String) = (discovery(phone).examine(id, formula) as QxFormulaDiscovery.Result.Unavailable).reason
         assertTrue(reason("close +").contains("Invalid formula"))
         assertTrue(reason("rank(close)").contains("several instruments"))

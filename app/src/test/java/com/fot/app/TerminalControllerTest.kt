@@ -372,6 +372,22 @@ class TerminalControllerTest {
         c.resetViewport(1, pane, total)
         assertEquals(initial.visibleCount, c.viewportFor(1, pane, total).visibleCount)
 
+        // The way back to the newest bar keeps the zoom. The first look brings the height of the prices back too.
+        assertTrue(c.followsNewest(1, pane))
+        c.zoomViewport(1, pane, total, 0.5)
+        val zoomed = c.viewportFor(1, pane, total)
+        c.panViewport(1, pane, total, -20)
+        assertFalse(c.followsNewest(1, pane))
+        val moves = c.movesByHand
+        c.showNewest(1, pane)
+        assertTrue(c.followsNewest(1, pane))
+        assertEquals(zoomed.places, c.viewportFor(1, pane, total).places)
+        assertEquals(total, c.viewportFor(1, pane, total).let { it.firstVisibleIndex + it.visibleCount })
+        assertEquals("research that moves the chart by itself has to stop", moves + 1, c.movesByHand)
+        c.adjustPriceStretch(1f)
+        c.resetViewport(1, pane, total)
+        assertEquals(1f, c.priceStretch)
+
         // Layout reduction keeps active index valid.
         c.setActivePane(3)
         c.setLayout(ChartPaneLayout.TWO_HORIZONTAL)

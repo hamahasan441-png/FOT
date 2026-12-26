@@ -51,6 +51,7 @@ Class names in the columns are unique file names without `.kt`.
 | 3.13 | Exact bid and ask for execution | IMPLEMENTED | EventEngine, QuoteArchive, QuoteFills, QuoteCheck, RunAccountSection | EventEngineTest, QuoteFillsTest, AccountCheckTest, RunReplayUiTest | The page of a tested rule fills its trades at the saved bid and ask. It needs imported tick files of these days |
 | 3.14 | Screen with real capabilities and freshness | IMPLEMENTED | ProviderMatrix, SourcesSection | SourcesUiTest |  |
 | 3.15 | Real market or empty state at the first start | IMPLEMENTED | FirstMarket, FotApp | FirstMarketTest |  |
+| 3.16 | Markets come from the list of the provider, with search and favorites | IMPLEMENTED | BinanceSpotProvider, LiveFeedController, LiveDataSection, WatchlistPanel | LiveMarketFeedTest, LiveDataTest, ReplayTimeTest | The exchange answered this computer with 1,389 pairs. JForex and imported files bring their own names |
 
 ## 4 Interface and speed
 
@@ -68,6 +69,7 @@ Class names in the columns are unique file names without `.kt`.
 | 4.10 | Lab: replay, graph, queue, lineage, equity, folds, rejections, resources | IMPLEMENTED | OmegaLabScreen, LabSections, LabView | OmegaLabUiTest, LabViewTest, LiveResearchTest | Whole screen; it draws saved results and events of the mission only. Frame rate on a phone not measured |
 | 4.11 | Settings without dead controls | IMPLEMENTED | SettingsCategories, PowerSection, AlertsSection, StorageSection | DiagnosticsUiTest, OwnerAlertsTest | Profiles, notifications, storage and deletion are there. Each control was followed to its effect in code |
 | 4.12 | Frame rate on a real device | BLOCKED | - | - | No phone or emulator here |
+| 4.13 | Follow the newest bar, automatic price scale, reset, light touch | IMPLEMENTED | TerminalController, ChartPaneView | TerminalControllerTest, TerminalUiTest | A button leads back to the newest bar. The light touch cannot be felt here |
 
 ## 5 Engines
 
@@ -128,6 +130,7 @@ Class names in the columns are unique file names without `.kt`.
 | 7.10 | Negative knowledge with conditions for a new test | IMPLEMENTED | KnowledgeLedger, MissionCritique | KnowledgeLedgerTest, OmegaMissionTest | Every failed rule has a cause, a lesson and the condition for a new test |
 | 7.11 | Champion and challenger, no silent change | IMPLEMENTED | StrategyEvolution | StrategyEvolutionTest |  |
 | 7.12 | Portfolio check of validated rules | IMPLEMENTED | PortfolioRisk | PortfolioRiskTest |  |
+| 7.13 | Formulas keep their units apart | IMPLEMENTED | FactorUnits, FactorExpression, FormulaSearch, QxAiDiscovery, Artifacts | FactorUnitsTest, FormulaSearchTest, QxAiDiscoveryTest, QxFormulaDiscoveryTest, ArtifactFactoryTest | A price plus a volume is not searched, proposed or stored. 12 of the 443 published formulas do that; they stay readable and say so |
 
 ## 8 Verification
 
@@ -142,6 +145,7 @@ Class names in the columns are unique file names without `.kt`.
 | 8.7 | Deflated Sharpe, count of all trials | IMPLEMENTED | DeflatedSharpe | StatisticalValidationTest |  |
 | 8.8 | Stress tests, all nine kinds | IMPLEMENTED | CostStress, MarketStress, CandidateChecks, BlockBootstrap, RuleParts | StatisticalValidationTest, MarketStressTest, QxValidationDesignTest, RunReplayUiTest | Spread and slippage: COST_STRESS. Latency, missing data: new gates. Regime shift: recorded, no gate. Parameters: PARAMETER_STABILITY. Bootstrap, placebo: BLOCK_BOOTSTRAP, RANDOM_ENTRY. Ablation: on the page of a rule, on demand |
 | 8.9 | CSV and JSON export, report, same result on a rerun | IMPLEMENTED | MissionExport, MissionExports, QxRunReplay | MissionExportTest | ZIP with trades, equity, settings, tries and SHA-256 of every file; the rules are computed again and compared. Prices are not exported |
+| 8.10 | Sharpe, Sortino, turnover, exposure, tail loss, intervals, spread of windows | IMPLEMENTED | RunNumbers, QxRunReplay, MissionReport, RunReplayPanel | RunNumbersTest, StatisticalValidationTest, MissionExportTest, RunReplayUiTest | Each number says how it is counted. Too few trades give no number |
 
 ## 9 Memory
 

@@ -907,7 +907,7 @@ class MissionRunner(
                 true -> "The test of rule ${c.number} was repeated and gave the same trades."
                 false -> "The test of rule ${c.number} was repeated and gave other trades than the stored one."
                 null -> null
-            }) + r.replay.parts.orEmpty().map { "What a part of rule ${c.number} adds. ${it.text()}" }
+            }) + r.replay.numbers.map { "Rule ${c.number}, ${it.name.replaceFirstChar(Char::lowercase)}: ${it.value}. ${it.how}" } + r.replay.parts.orEmpty().map { "What a part of rule ${c.number} adds. ${it.text()}" }
         }
 
         private fun holdoutBarsFrom(): Long {

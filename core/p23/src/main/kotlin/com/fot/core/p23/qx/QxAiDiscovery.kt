@@ -283,6 +283,8 @@ object QxAiDiscovery {
         }.getOrElse { return blocked("Invalid structured strategy recipe.") }
         val errors = recipe.errors()
         if (errors.isNotEmpty()) return blocked(errors.joinToString("; "))
+        // Only for new proposals, so that a stored rule can always be opened.
+        if (recipe.formula.isNotEmpty()) recipe.expression().unitConflict?.let { return blocked("The formula adds or compares two units: $it") }
         // New proposals only: a near-identical decimal (1.5 vs 1.50001) must not count as a novel recipe.
         if (listOf(recipe.atrMultiple, recipe.targetR, recipe.entryScore)
                 .any { !onGrid(it) || it != kotlin.math.round(it * 10) / 10 })

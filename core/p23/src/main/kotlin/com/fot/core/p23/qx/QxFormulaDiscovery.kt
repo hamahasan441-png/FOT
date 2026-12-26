@@ -150,6 +150,7 @@ class QxFormulaDiscovery(
 
         fun line(r: TimingResult): String =
             "${if (r.low) "Low" else "High"} values of ${r.expression.text} came before higher prices: rank correlation ${ic(r.first)} in the first part, ${ic(r.later)} in the later part. " +
-                (r.explainedBy?.let { "Little is left when '${it.lowercase()}' is held equal." } ?: "It is still there when the last move, the trend, the size of the moves and the time of the day are held equal.")
+                (r.explainedBy?.let { "Little is left when '${it.lowercase()}' is held equal." } ?: "It is still there when the last move, the trend, the size of the moves and the time of the day are held equal.") +
+                (r.expression.unitConflict?.let { " Its answer depends on the currency or the size of a lot, because $it" } ?: "")
     }
 }

@@ -103,6 +103,7 @@ class MissionExport(
                         val run = got.replay
                         reruns += RuleRerun(c.number, plan, when (run.sameAsStored) { true -> Rerun.SAME; false -> Rerun.DIFFERENT; null -> Rerun.NOT_COMPARED }, run.trades)
                         entry("$folder/rule.csv") { o -> o.row("part", "text"); run.rule.forEach { (a, b) -> o.row(a, b) } }
+                        entry("$folder/numbers.csv") { o -> o.row("number", "value", "how"); run.numbers.forEach { o.row(it.name, it.value, it.how) } }
                         entry("$folder/windows.csv") { o -> writeWindows(o, run.windows) }
                         entry("$folder/trades.csv") { o -> writeTrades(o, run.windows) }
                         entry("$folder/equity.csv") { o -> writeEquity(o, run.windows) }
@@ -177,6 +178,7 @@ class MissionExport(
             - `steps.csv`, `rules.csv`: the steps and the rules
             - `tries.csv`, `searches.json`: every strategy that a search tried, also the bad ones
             - `rule-N/trades.csv`, `equity.csv`, `windows.csv`, `rule.csv`: the test windows of rule N, computed again for this file
+            - `rule-N/numbers.csv`: these windows together, with how each number was measured
             - `rule-N/experiment.json`: the stored test with its hash
             - `manifest.json`: the SHA-256 of every file and whether the test gave the same trades again
 

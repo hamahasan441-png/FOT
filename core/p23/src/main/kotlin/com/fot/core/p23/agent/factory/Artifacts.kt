@@ -118,6 +118,8 @@ class ArtifactFactory(file: File?, private val tools: () -> List<ToolDescriptor>
     /** [text] is one formula, or two to four named ones that make an indicator. */
     fun saveFormula(name: String, text: String, purpose: String, madeBy: String, taskId: String = ""): ArtifactResult {
         val lines = try { FormulaIndicator.lines(names.written(text)) } catch (e: IllegalArgumentException) { return ArtifactResult.Refused("The formula cannot be read: ${e.message}") }
+        // Not a fault of what is stored already, so that nothing disappears from the owner's list.
+        lines.firstNotNullOfOrNull { it.expression.unitConflict }?.let { return ArtifactResult.Refused("The formula adds or compares two units: $it") }
         if (lines.size > 1) return saveIndicator(name, lines, purpose, madeBy, taskId)
         val expression = lines.single().expression
         fault(ArtifactKind.FORMULA, expression.text, emptyList())?.let { return ArtifactResult.Refused(it) }

@@ -12,6 +12,7 @@ import com.fot.core.model.AssetClass
 import com.fot.core.model.Direction
 import com.fot.core.p23.common.Hashing
 import com.fot.core.p23.omega.dna.DnaSearch
+import com.fot.core.p23.quant.factor.FormulaSearch
 import com.fot.core.p23.qx.QxResearchBridge
 import com.fot.core.p23.v4.protocol.ResearchProtocolSpec
 import kotlinx.serialization.Serializable
@@ -50,7 +51,7 @@ data class MissionBaseline(
     companion object {
         const val SEED = "fot-omega-1"
         const val OBJECTIVE = "Find a rule whose result after costs is better than doing nothing, holding and a simple trend rule, on bars that were not used to find it."
-        val CODE = listOf(SharedExecutionResult.ENGINE_VERSION, ResearchProtocolSpec.PROTOCOL_VERSION, "design-${QxResearchBridge.CURRENT_DESIGN}", DnaSearch.VERSION)
+        val CODE = listOf(SharedExecutionResult.ENGINE_VERSION, ResearchProtocolSpec.PROTOCOL_VERSION, "design-${QxResearchBridge.CURRENT_DESIGN}", DnaSearch.VERSION, FormulaSearch.VERSION)
 
         private val json = Json { encodeDefaults = true }
         private fun hashOf(b: MissionBaseline) = Hashing.sha256(json.encodeToString(serializer(), b.copy(hash = "")))

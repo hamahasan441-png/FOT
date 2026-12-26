@@ -63,6 +63,7 @@ class MissionExportTest {
             assertEquals("rule ${c.number}", c.trades, counted.size)
             if (counted.isNotEmpty()) assertEquals(c.expectancyR!!, counted.map { of(it, "r").toDouble() }.average(), 1e-9)
             for (t in trades.drop(1)) assertEquals("each cost is counted once", of(t, "net").toDouble(), of(t, "gross").toDouble() - listOf("commission", "spread", "slippage", "swap").sumOf { of(t, it).toDouble() }, 1e-6)
+            assertEquals("${counted.size} in", rows(files["rule-${c.number}/numbers.csv"])[1][1].substringBefore(" of").substringBeforeLast(" "))
             // The capital of a window ends where its result says.
             val capital = rows(files["rule-${c.number}/equity.csv"]).drop(1).groupBy { it[0] }
             for (w in rows(files["rule-${c.number}/windows.csv"]).drop(1)) {

@@ -45,6 +45,9 @@ import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.math.BigDecimal
 
+/** One pair of the exchange. [trades] counts those of the last 24 hours. */
+data class ExchangeListing(val symbol: String, val trades: Long)
+
 /**
  * Spot candles, trades and the order book from the public market-data address of Binance (Phase 04). The phone asks the
  * exchange directly: no server of ours, no account and no API key.
@@ -103,6 +106,16 @@ class BinanceSpotProvider(
             is ProviderResult.Failure -> got
             is ProviderResult.Success -> runCatching { instrument(symbol, got.value) }.getOrElse { unreadable() }
         }
+    }
+
+    /** Every pair that trades now, the ones with the most trades of the last 24 hours first. */
+    fun markets(): ProviderResult<List<ExchangeListing>> = when (val got = get("$HOST/api/v3/ticker/24hr?type=MINI&symbolStatus=TRADING")) {
+        is ProviderResult.Failure -> got
+        is ProviderResult.Success -> runCatching {
+            val rows = got.value.jsonArray.map { it.jsonObject }.map { ExchangeListing(it.text("symbol"), it.text("count").toLong()) }
+            // A new listing without one trade has no price to look at.
+            ProviderResult.Success(rows.filter { SYMBOL.matches(it.symbol) && it.trades > 0 }.sortedWith(compareByDescending(ExchangeListing::trades).thenBy(ExchangeListing::symbol)))
+        }.getOrElse { unreadable() }
     }
 
     private fun instrument(symbol: String, root: JsonElement): ProviderResult<Instrument> {

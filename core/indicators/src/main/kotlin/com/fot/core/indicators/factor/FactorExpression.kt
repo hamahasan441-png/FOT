@@ -144,6 +144,9 @@ class FactorExpression private constructor(val text: String, val root: FactorNod
         else -> fields.first { it !in given }.need
     }
 
+    /** Two units that this formula adds or compares, such as a price and a volume, or null when its units fit. */
+    val unitConflict: String? by lazy { FactorUnits.conflict(root) }
+
     /** Normal form: equal for formulas that differ only in order, scaling or notation. */
     val canonical: String by lazy { FactorCanonicalForm.of(root).text() }
 

@@ -346,6 +346,25 @@ only when their times are exactly the same, at least 95 % of the bars have a par
 
 In the made market with a built-in lead the mission found it. The report still says that no rule passed every test.
 
+### Slice I2: gaps found by the second reading of the contract
+
+| Sentence of the contract | What was missing | Now |
+|---|---|---|
+| §8 report: Sharpe, Sortino, turnover, exposure, tail losses, intervals | The numbers of a tested rule named only a part of them | `RunNumbers`: on the page of the rule, in the report (`mission-report-4`) and as `numbers.csv` in the export |
+| §3 instruments from the provider, search, favorites | A pair had to be typed | "Show all pairs" reads the list of the exchange; the watchlist can be searched |
+| §4 follow live, autoscale, reset, haptics | No way back to the newest bar, and a reset kept the stretched prices | A button, a full reset, a light touch when the crosshair is set |
+| §7 "validate dimensions" | A formula could add a price to a volume | `FactorUnits`: such a formula is not searched, proposed or stored |
+
+- **A defect found by a new test:** the mean of the worst 5 % (`TailMetrics.cvar`) counted 6 of 100 results because of rounding. Repaired, with its own test.
+- 12 of the 443 published formulas mix units (alpha101_001, 018, 028, 084; gtja191_010, 017, 026, 054, 154, 173, 180, 191). They stay readable and say so.
+- The list of the exchange was read once for real: 1,389 pairs, 388 KB.
+
+| Command | Exit code | Result |
+|---|---|---|
+| Nine test classes of this slice | 0 | 0 failed, 5 min 43 s |
+| All modules (`testDebugUnitTest`, the `test` tasks, `lintDebug`) | 0 | 2,338 tests, 0 failed, 10 skipped, 24 min 24 s. Lint: 0 errors; 28 warnings in `:app` |
+| Every scan of `tools/`, as in CI | 0 | 19 commands, no finding |
+
 ### Next step
 
-The gaps that the second reading of the contract found (task I2), then the release phase.
+The second pass over the contract (task I3): a password for the backup, the time of each engine, a note of the owner for Master AI, and the times of each step of a trade. Then the release phase.

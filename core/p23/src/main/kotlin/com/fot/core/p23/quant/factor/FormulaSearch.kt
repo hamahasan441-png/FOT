@@ -25,6 +25,7 @@ class FormulaSearchResult(val found: List<FoundFormula>, val tried: List<String>
  * Looks for formulas that go with the next move of one instrument. It starts with the library, then changes,
  * crosses and fuses the best ones of every kind in the typed formula language, and never runs two formulas that give the
  * same order. The kinds are a small MAP-Elites grid (Mouret and Clune, 2015).
+ * A formula that adds or compares two units, such as a price and a volume, is never tried.
  * Only the earlier part of the history guides it. The later part is read once, for a few formulas that differ.
  */
 class FormulaSearch(private val study: TimingStudy, private val maxText: Int = 300, private val maxLookback: Int = TimingStudy.MAX_LOOKBACK, seed: Long = 1) {
@@ -77,7 +78,7 @@ class FormulaSearch(private val study: TimingStudy, private val maxText: Int = 3
     }
 
     private fun usable(e: FactorExpression) = !e.crossSectional && !e.recursive && e.lookback <= maxLookback && e.text.length <= maxText - "-1 * ()".length &&
-        e.missing(study.fields) == null
+        e.missing(study.fields) == null && e.unitConflict == null
 
     /** The weaker half of the earlier part decides, so an effect of one period only does not lead the search. */
     private fun measure(e: FactorExpression, origin: FormulaOrigin, parents: List<String>): Tried? {
@@ -174,6 +175,8 @@ class FormulaSearch(private val study: TimingStudy, private val maxText: Int = 3
     }
 
     companion object {
+        /** Changes when the same bars and seed can give other formulas. */
+        const val VERSION = "formula-search-2"
         /** Formulas that are looked at in the later part. */
         const val CHECKED = 8
         private const val GENERATION = 20

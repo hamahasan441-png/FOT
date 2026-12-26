@@ -175,4 +175,20 @@ class ReplayTimeTest {
         rule.onNodeWithTag("terminal_watchlist_row_ETHUSDT").performSemanticsAction(SemanticsActions.OnClick)
         assertEquals("ETHUSDT", t.state.activePane().instrumentId)
     }
+
+    @Test fun aLongWatchlistCanBeSearched() {
+        val coins = (1..8).map { "COIN${it}USDT" }.map { Instrument(InstrumentId(it), it, "$it, Binance spot", AssetClass.CRYPTO, "USDT", 2, 0.01, demoOnly = false) }
+        val t = TerminalController(filesDir = File(temp.root, "long"))
+        t.updateLiveSettings(LiveFeedSettings(termsAccepted = true, enabled = true, instruments = coins.take(2)))
+        rule.setContent { FotTheme { WatchlistPanel(t) } }
+        rule.waitForIdle()
+        rule.onNodeWithTag("watchlist_filter").assertDoesNotExist()
+        rule.runOnIdle { t.updateLiveSettings(t.liveSettings.copy(instruments = coins)) }
+        rule.waitForIdle()
+        rule.onNodeWithTag("watchlist_filter").performTextReplacement("coin7")
+        rule.waitForIdle()
+        rule.onNodeWithTag("terminal_watchlist_row_COIN7USDT").assertExists()
+        rule.onNodeWithTag("terminal_watchlist_row_COIN1USDT").assertDoesNotExist()
+        assertEquals("a search changes nothing in the list", 8, t.liveSettings.instruments.size)
+    }
 }
