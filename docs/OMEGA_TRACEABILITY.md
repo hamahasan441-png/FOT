@@ -37,8 +37,8 @@ Class names in the columns are unique file names without `.kt`.
 | ID | Requirement | State | Code | Tests | Evidence or gap |
 |---|---|---|---|---|---|
 | 3.1 | Dukascopy tick history | PARTIAL | Bi5Bars, QuoteArchive | DatasetFileImporterTest, QuoteArchiveTest | Files can be imported as bars and as bid and ask ticks. Direct download: see the audit, section 6 |
-| 3.2 | JForex live and demo prices | BLOCKED | JForexSdk, JForexBridgeSource | JForexAdapterTest | Built. Needs the owner's account to verify |
-| 3.3 | Rithmic trades and depth | BLOCKED | - | - | Protocol files and access come only from Rithmic |
+| 3.2 | JForex live and demo prices | BLOCKED | JForexSdk, JForexBridgeSource, JForexEngine, Brokers, BrokerHistory, LiveFeedController | JForexAdapterTest, BrokersTest, BrokerHistoryTest, DukascopyTest | Built. After the login the main pairs of the bank are added and the first one replaces the made-up prices on the chart; past bars can be kept as a dataset for research. Tested against a made bank only. Needs the owner's account to verify |
+| 3.3 | Rithmic trades and depth | BLOCKED | JForexAdapter, ProviderMatrix, RithmicSection, Brokers | JForexAdapterTest, SourcesUiTest | Protocol files, a test login and the conformance test come only from Rithmic. The settings list its 34 CME Group futures and say what is missing; nothing connects |
 | 3.4 | Myfxbook retail sentiment | IMPLEMENTED | MyfxbookOutlook, CrowdSection | MyfxbookOutlookTest, CrowdUiTest | The owner signs in with a free account. Tested against a made site only; the first real sign-in is still to be seen |
 | 3.5 | XM sentiment | BLOCKED | - | - | No public interface found |
 | 3.6 | ZIP and CSV import with protection and quotas | VERIFIED | BoundedZipExtractor, CsvDatasetImporter | BoundedZipExtractorTest |  |
@@ -51,7 +51,7 @@ Class names in the columns are unique file names without `.kt`.
 | 3.13 | Exact bid and ask for execution | IMPLEMENTED | EventEngine, QuoteArchive, QuoteFills, QuoteCheck, RunAccountSection | EventEngineTest, QuoteFillsTest, AccountCheckTest, RunReplayUiTest | The page of a tested rule fills its trades at the saved bid and ask. It needs imported tick files of these days |
 | 3.14 | Screen with real capabilities and freshness | VERIFIED | ProviderMatrix, SourcesSection | SourcesUiTest |  |
 | 3.15 | Real market or empty state at the first start | VERIFIED | FirstMarket, FotApp | FirstMarketTest |  |
-| 3.16 | Markets come from the list of the provider, with search and favorites | VERIFIED | BinanceSpotProvider, LiveFeedController, LiveDataSection, WatchlistPanel | LiveMarketFeedTest, LiveDataTest, ReplayTimeTest | The exchange answered this computer with 1,389 pairs. JForex and imported files bring their own names |
+| 3.16 | Markets come from the list of the provider, with search and favorites | VERIFIED | BinanceSpotProvider, LiveFeedController, LiveDataSection, WatchlistPanel, Brokers | LiveMarketFeedTest, LiveDataTest, ReplayTimeTest, DukascopyTest | The exchange answered this computer with 1,389 pairs. JForex and imported files bring their own names. The watchlist lists every pair of each connected broker, and only those can be chosen while one is connected |
 | 3.17 | Parquet import, alone or in a ZIP | IMPLEMENTED | ParquetFile, DatasetFileImporter | ParquetFileTest | Flat tables; no compression, Snappy or Gzip; pages of version 1 and 2; dictionaries; INT96 times. Zstandard, LZ4, Brotli and nested columns are refused by name. The rows then pass the checks of every CSV. Compared value by value with what pyarrow 27 reads from five made files; no real file of a data vendor was read |
 
 ## 4 Interface and speed

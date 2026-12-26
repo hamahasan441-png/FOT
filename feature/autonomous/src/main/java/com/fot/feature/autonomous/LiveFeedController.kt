@@ -348,6 +348,9 @@ class LiveFeedController internal constructor(
 
     private fun sourceOf(instrument: Instrument): LiveBarSource = if (LiveSources.isJForex(instrument)) bridge else provider
 
+    /** The source that gives the bars of [instrument]. */
+    internal fun sourceFor(instrument: Instrument): LiveBarSource = sourceOf(instrument)
+
     /** Asks the source of [instrument] for its time. Null while live data is off and without an answer. Not for the main thread. */
     internal fun askedNow(instrument: Instrument): Long? = if (!settings.activeFor(instrument)) null else sourceOf(instrument).let { s ->
         if (s.syncClock() is ProviderResult.Success) s.exchangeNowMs() else null

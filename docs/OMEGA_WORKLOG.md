@@ -535,3 +535,31 @@ Why the packaging step failed once is not known: Gradle printed no cause, and it
 ### Next step
 
 The owner chose that all engines keep their voice (V5-DEC-24). Open: the two steps named in session 2 above, and the candidates of the next level: funding, open interest and long/short ratio of futures, and lead and lag between markets.
+
+## 2026-12-26, session 3: live data of the brokers, their pairs, Rithmic
+
+The owner asked why the demo of Dukascopy showed no live data after the login, for every pair of each broker in a list, for Rithmic, and that research
+and backtests work.
+
+- **DEF-056, no live data after the login of Dukascopy.** The login worked, but nothing was added and nothing opened by itself: the owner had to add a
+  market and tap *Show on chart*, so the chart kept the made-up prices. Now the main pairs of the broker (`Brokers.MAIN`, the ones the bank offers)
+  are added, and the first one replaces the made-up prices of the active chart. A chart that shows a dataset or a replay is left alone. The same for
+  Binance once it is switched on.
+- **DEF-057, the list of followed markets was full at 20.** `JForexEngine` and the Termux bridge refused a 21st market. Both now drop the market asked
+  for longest ago; the app first drops the oldest one that no chart shows, and says which one.
+- **DEF-058, research could not use the bars of the bank.** Missions and backtests read saved datasets only. `BrokerHistory` asks the connected
+  source for the past bars, page by page, and saves them through `CsvDatasetImporter`, with all its checks (*Keep past bars for research*).
+- An empty list of instruments right after the login is asked for again five times, three seconds apart, and then said instead of shown as nothing.
+- The watchlist lists every pair of each connected broker; while one is connected, only its pairs and saved datasets can be chosen.
+- Rithmic stays BLOCKED: R|Protocol needs protocol files, a test login and Rithmic's conformance test. The settings list its 34 CME Group futures
+  and say what is missing. `jforex.live` is NOT TESTED now: built, never tried with an account.
+- 61 declarations of the main code are named nowhere else in it (mostly parts of the design system and contracts with their own tests). None was
+  wired: none would change what the owner sees.
+
+| Command | Exit code | Result |
+|---|---|---|
+| `:app:testDebugUnitTest` of 31 classes of research, backtests, live data and the terminal, `:feature:autonomous`, `:feature:workspace`, `:core:p23`, `:core:autonomous`, `:core:strategy` tests, with `--continue` | 0 | 1,760 tests, 0 failed, 10 skipped, 14 min 14 s |
+| 23 scans and service tests, as in CI | 0 | 0 failed |
+| `JForexMarket.java` compiled against JForex-API 2.13.99 and DDS2-jClient-JForex 3.6.51, checksums of `sdk.lock` | 0 | Compiled; nothing ran against the bank |
+
+Not run here: the whole `testDebugUnitTest` of all modules, lint and the app files. Nothing was tried with a real account of Dukascopy or on a phone.

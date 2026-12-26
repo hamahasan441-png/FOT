@@ -20,6 +20,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import com.fot.core.designsystem.components.FotBulletList
 import com.fot.core.designsystem.components.FotButtonVariant
+import com.fot.core.designsystem.components.FotFilterChip
 import com.fot.core.designsystem.components.FotInlineLoading
 import com.fot.core.designsystem.components.FotKeyValueRow
 import com.fot.core.designsystem.components.FotNoticeStrip
@@ -30,6 +31,9 @@ import com.fot.core.designsystem.components.FotTextField
 import com.fot.core.designsystem.components.FotTone
 import com.fot.core.designsystem.theme.FotTheme
 import com.fot.core.marketdata.ProviderResult
+import com.fot.core.model.Timeframe
+import com.fot.core.p23.marketdata.catalog.ImportResult
+import com.fot.core.p23.marketdata.live.BrokerHistory
 import com.fot.core.p23.marketdata.live.JForexBridgeSource
 import com.fot.core.p23.marketdata.live.LiveSources
 
@@ -181,4 +185,42 @@ private fun Connected(controller: AutonomousController) {
         }
     }
     LivePanes(controller, bridge = true)
+    KeepBarsForResearch(controller)
+}
+
+private val KEEP_FRAMES = listOf(Timeframe.M5, Timeframe.M15, Timeframe.H1, Timeframe.H4)
+private val KEEP_DAYS = listOf(30, 90, 365)
+
+/** Keeps past bars of a pair of the bank as a dataset, so that research missions, scans and backtests can use them. */
+@Composable
+private fun KeepBarsForResearch(controller: AutonomousController) {
+    val t = FotTheme.tokens
+    val mine = controller.live.settings.instruments.filter(LiveSources::isJForex)
+    if (mine.isEmpty()) return
+    var market by rememberSaveable { mutableStateOf(mine.first().id.value) }
+    var frame by rememberSaveable { mutableStateOf(Timeframe.H1.label) }
+    var days by rememberSaveable { mutableStateOf(90) }
+    val chosen = mine.firstOrNull { it.id.value == market } ?: mine.first()
+    FotText("Keep past bars for research", style = t.type.label)
+    FotText("Research and backtests use saved bars. FOT asks the bank for them and saves them like an imported file.", style = t.type.caption, color = t.colors.textSecondary)
+    QuantActionRow { mine.forEach { i -> FotFilterChip(i.symbol.removePrefix(JForexBridgeSource.PREFIX), i.id == chosen.id, { market = i.id.value }, testTag = "keep_market_${i.symbol.removePrefix(JForexBridgeSource.PREFIX)}") } }
+    QuantActionRow { KEEP_FRAMES.forEach { f -> FotFilterChip(f.label, f.label == frame, { frame = f.label }, testTag = "keep_frame_${f.name}") } }
+    QuantActionRow { KEEP_DAYS.forEach { d -> FotFilterChip("$d days", d == days, { days = d }, testTag = "keep_days_$d") } }
+    val progress = controller.brokerHistoryProgress
+    if (progress != null) {
+        FotInlineLoading(label = "Asking Dukascopy: ${progress.bars} of about ${progress.expected} bars")
+        QuantActionButton("Cancel", "keep_cancel", { it() }) { controller.cancelBrokerHistory() }
+    } else {
+        QuantActionButton("Keep ${chosen.symbol.removePrefix(JForexBridgeSource.PREFIX)} $frame of $days days", "keep_start", { it() }, FotButtonVariant.PRIMARY) {
+            controller.startBrokerHistory(chosen, Timeframe.entries.first { it.label == frame }, days)
+        }
+    }
+    when (val last = controller.lastBrokerHistory) {
+        is BrokerHistory.Outcome.Saved -> when (val r = last.result) {
+            is ImportResult.Success -> FotNoticeStrip(text = "Saved ${last.bars} bars of ${r.manifest.instrument} ${r.manifest.resolution.timeframe?.label.orEmpty()}" + (if (r.deduplicated) ", the same as an earlier save" else "") + ". Research can use them now.", tone = FotTone.INFO, modifier = Modifier.testTag("keep_result"))
+            is ImportResult.Rejected -> FotNoticeStrip(text = "The bars were not saved: ${r.message}", tone = FotTone.WARNING, modifier = Modifier.testTag("keep_result"))
+        }
+        is BrokerHistory.Outcome.Failed -> FotNoticeStrip(text = last.message, tone = FotTone.WARNING, modifier = Modifier.testTag("keep_result"))
+        null -> {}
+    }
 }

@@ -520,10 +520,15 @@ class P23Facade(
         statusRegistry.report(StatusEvidence("core.p23", IntegrationStatus.IMPLEMENTED, "Canonical market-data contracts, router, AI gateway contracts, research adapter, tool registry, Run Cards, research memory and integrity controls are implemented and unit tested with mocks/fixtures.", "core/p23", nowMs()))
         statusRegistry.report(StatusEvidence("market.data.router", IntegrationStatus.IMPLEMENTED, "Provider priority, explicit selection, recorded switches, cross-provider alignment and quality validation implemented.", "core/p23/MarketDataRouter", nowMs()))
         statusRegistry.report(StatusEvidence("market.data.synthetic", IntegrationStatus.IMPLEMENTED, "Built-in synthetic demo fixture only. Never labelled live. Volume is synthetic fixture volume.", "synthetic-demo-fixture", nowMs()))
-        statusRegistry.report(StatusEvidence("market.data.dukascopy", IntegrationStatus.BLOCKED, "Network historical/live access requires written license confirmation; no scraping. BI5 files that the owner has are imported in the app.", "fot-p2.3/06_DUKASCOPY_INTEGRATION.md", nowMs()))
+        statusRegistry.report(StatusEvidence("market.data.dukascopy", IntegrationStatus.BLOCKED, "The direct download of the history files of the bank is refused (HTTP 429), and the bank names its own export; FOT does not go around it. BI5 files that the owner has are imported in the app. Live and past bars with the owner's account come through JForex (jforex.live).", "fot-p2.3/06_DUKASCOPY_INTEGRATION.md", nowMs()))
         statusRegistry.report(StatusEvidence("market.data.bitfinex", IntegrationStatus.NOT_CONFIGURED, "Public REST/WS Go adapter implemented in services/bitfinex_adapter with tests; no live connection configured or verified.", "services/bitfinex_adapter", nowMs()))
         statusRegistry.report(StatusEvidence("market.data.binance", IntegrationStatus.IMPLEMENTED, "Public spot candles, single trades and the order book, requested by the phone without a key. Off until the owner accepts the terms and switches it on. Finished candles only.", "fot-qx/integration/PHASE04_LIVE_DATA.md", nowMs()))
-        for (b in brokers) statusRegistry.report(StatusEvidence("${b.id}.live", if (b.state(com.fot.core.p23.marketdata.BrokerFunction.LOGIN).state == com.fot.core.p23.marketdata.FunctionState.BLOCKED) IntegrationStatus.BLOCKED else IntegrationStatus.UNAVAILABLE,
+        // A login that is built but was never tried with an account is NOT TESTED, never CONNECTED.
+        for (b in brokers) statusRegistry.report(StatusEvidence("${b.id}.live", when (b.state(com.fot.core.p23.marketdata.BrokerFunction.LOGIN).state) {
+                com.fot.core.p23.marketdata.FunctionState.BLOCKED -> IntegrationStatus.BLOCKED
+                com.fot.core.p23.marketdata.FunctionState.AVAILABLE -> IntegrationStatus.NOT_TESTED
+                else -> IntegrationStatus.UNAVAILABLE
+            },
             b.state(com.fot.core.p23.marketdata.BrokerFunction.LOGIN).reason, "fot-qx/integration/PHASE08_BROKER_COMPATIBILITY.md", nowMs()))
         statusRegistry.report(StatusEvidence("ai.openrouter", IntegrationStatus.NOT_CONFIGURED, "OpenRouter API key is server-side only. Gateway not configured in this runtime; no model call was made.", "fot-p2.3/05_OPENROUTER_GATEWAY.md", nowMs()))
         statusRegistry.report(StatusEvidence("ai.gateway", IntegrationStatus.NOT_CONFIGURED, "FOT AI gateway service implemented in services/gateway; no gateway URL is configured in the app.", "services/gateway", nowMs()))

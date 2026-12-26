@@ -251,6 +251,34 @@ class DukascopyTest {
     }
 
     @Test
+    fun pastBarsOfTheBankAreKeptAsADatasetForResearch() {
+        val dir = temp.newFolder()
+        val (t, c) = loggedIn(dir, MadeBank())
+        rule.setContent {
+            FotTheme { Column(Modifier.verticalScroll(rememberScrollState())) { QuantSettingsSections(c, startOpen = setOf(SettingsCategory.MARKET_DATA)) } }
+            LiveFeedEffect(c.live, t)
+        }
+        fun click(tag: String) { rule.onNodeWithTag(tag).performScrollTo().performSemanticsAction(SemanticsActions.OnClick); rule.waitForIdle() }
+        fun until(done: () -> Boolean) { rule.waitUntil(timeoutMillis = 20_000) { mainTurn(); done() }; rule.waitForIdle() }
+        rule.runOnIdle { c.live.loginInApp("demo-user", "secret") }
+        until { t.liveSettings.instruments.size == 2 }
+        until { rule.onAllNodesWithTag("keep_start").fetchSemanticsNodes().isNotEmpty() }
+        click("keep_market_XAUUSD")
+        click("keep_frame_H4")
+        click("keep_days_30")
+        click("keep_start")
+        until { c.lastBrokerHistory != null }
+        val saved = c.lastBrokerHistory as com.fot.core.p23.marketdata.live.BrokerHistory.Outcome.Saved
+        val manifest = (saved.result as com.fot.core.p23.marketdata.catalog.ImportResult.Success).manifest
+        assertTrue("six bars a day for 30 days", saved.bars in 170..180)
+        assertEquals("XAUUSD", manifest.instrument)
+        assertEquals(com.fot.core.model.Timeframe.H4, manifest.resolution.timeframe)
+        assertEquals(listOf(manifest.datasetId), c.datasetCatalog!!.list().map { it.datasetId })
+        until { rule.onAllNodesWithTag("keep_result").fetchSemanticsNodes().isNotEmpty() }
+        assertTrue(rule.onAllNodesWithText("Saved ${saved.bars} bars of XAUUSD 4H", substring = true).fetchSemanticsNodes().isNotEmpty())
+    }
+
+    @Test
     fun onlyPagesOfTheBankOpenInTheApp() {
         BankPage.entries.forEach { assertTrue(DukascopyWebActivity.isBank(Uri.parse(it.url))) }
         listOf("http://demo-login.dukascopy.com/", "https://dukascopy.com.example.org/", "https://notdukascopy.com/", "https://dukascopy.com@example.org/", "file:///sdcard/x", "javascript:alert(1)")
