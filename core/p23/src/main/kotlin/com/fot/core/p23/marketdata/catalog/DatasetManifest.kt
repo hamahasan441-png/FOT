@@ -2,6 +2,7 @@ package com.fot.core.p23.marketdata.catalog
 
 import com.fot.core.model.AssetClass
 import com.fot.core.model.FuturesState
+import com.fot.core.model.OtherBar
 import com.fot.core.model.Timeframe
 import com.fot.core.p23.marketdata.CanonicalEventKind
 import com.fot.core.p23.marketdata.SeriesQualityReport
@@ -151,10 +152,15 @@ data class DatasetManifest(
     val averageSpread: Double? = null,
     /** Funding and positions of a perpetual future; null when the source states neither. */
     val futuresDetail: DatasetFuturesDetail? = null,
+    /** The market that stands beside this one in every bar; null for a dataset of one market. */
+    val other: DatasetOther? = null,
 ) {
     /** Visible flag for datasets whose licence is unknown (findings are capped at tier 4 by R03). */
     val licenceWarning: String?
         get() = if (licence == DatasetLicence.UNKNOWN) LICENCE_UNKNOWN_FLAG else null
+
+    /** Where the prices come from, with the market beside them. */
+    val from: String get() = source + other?.let { ", with ${it.instrument} beside it" }.orEmpty()
 
     /** [averageSpread] when it can be charged. */
     val spreadStep: Double? get() = averageSpread?.takeIf { it.isFinite() && it > 0.0 }
@@ -207,6 +213,8 @@ data class DatasetRecord(
     val takerBuyVolume: Double? = null,
     /** Funding and positions of a perpetual future, as they were known at the close of the bar. */
     val futures: FuturesState? = null,
+    /** The bar of the market beside this one, over the same time. */
+    val other: OtherBar? = null,
 ) {
     val hasOhlc: Boolean get() = open != null && high != null && low != null && close != null
 }

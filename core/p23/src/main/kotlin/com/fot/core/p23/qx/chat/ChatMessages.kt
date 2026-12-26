@@ -66,6 +66,8 @@ data class MasterAiSettings(
     val taskReadsChart: Boolean = false,
     /** Prices of models whose provider does not tell them, as the owner entered them. */
     val prices: List<AiModelPrice> = emptyList(),
+    /** What the owner wants every task to know about them, in their own words. It goes to [model] with each task. */
+    val about: String = "",
 ) {
     val limit: BigDecimal? get() = limitUsd.takeIf { Regex("[0-9]{1,6}([.][0-9]{1,8})?").matches(it) }?.toBigDecimal()?.takeIf { it.signum() > 0 }
     /** The consent holds for this model and this limit only. */
@@ -79,7 +81,10 @@ data class MasterAiSettings(
         return copy(model = model.trim(), limitUsd = limitUsd.trim(), prices = all, answerAtOnce = answerAtOnce && model.trim() == this.model && limitUsd.trim() == this.limitUsd && all == prices)
     }
 
-    companion object { private const val MAX_PRICES = 20 }
+    companion object {
+        private const val MAX_PRICES = 20
+        const val MAX_ABOUT = 400
+    }
 }
 
 @Serializable

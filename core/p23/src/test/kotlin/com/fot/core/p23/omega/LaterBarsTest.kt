@@ -5,10 +5,13 @@ import com.fot.core.autonomous.observer.FvgAnalyzer
 import com.fot.core.autonomous.observer.StructureAnalyzer
 import com.fot.core.indicators.SwingLevels
 import com.fot.core.indicators.factor.FactorEngine
+import com.fot.core.indicators.factor.FactorExpression
 import com.fot.core.indicators.factor.FactorField
 import com.fot.core.indicators.factor.FactorLibrary
 import com.fot.core.indicators.factor.FactorPanel
 import com.fot.core.model.FuturesState
+import com.fot.core.model.OtherBar
+import com.fot.core.p23.quant.factor.FormulaSearch
 import com.fot.core.p23.quant.level.LevelStudy
 import com.fot.core.p23.quant.pattern.KnownPatterns
 import com.fot.core.strategy.smc.SmcDetector
@@ -37,8 +40,9 @@ class LaterBarsTest {
 
     /** Sixteen markets with every value that a formula can read, because some formulas rank markets against each other. */
     private val markets = List(16) { m ->
+        val beside = MadeMarkets.walk(700, seed = 200 + m)
         MadeMarkets.walk(700, seed = 100 + m).mapIndexed { i, c ->
-            c.copy(tradedValue = c.volume * (c.high + c.low + c.close) / 3, futures = FuturesState(
+            c.copy(other = beside[i].let { OtherBar(it.high, it.low, it.close) }, tradedValue = c.volume * (c.high + c.low + c.close) / 3, futures = FuturesState(
                 fundingRate = 0.0001 * sin(i / 9.0 + m), openInterest = 1_000 + 50 * sin(i / 31.0 + m), longShort = 1 + 0.3 * sin(i / 17.0 + m), topLongShort = 1 + 0.2 * sin(i / 23.0 + m)))
         }
     }
@@ -52,8 +56,8 @@ class LaterBarsTest {
         val whole = panel(700)
         val short = listOf(61, 300, 699).associateWith(::panel)
         val silent = ArrayList<String>()
-        for (id in FactorLibrary.ids) {
-            val expression = FactorLibrary.find(id)!!.expression
+        val formulas = FactorLibrary.ids.associateWith { FactorLibrary.find(it)!!.expression } + FormulaSearch.OTHER.associateWith(FactorExpression::parse)
+        for ((id, expression) in formulas) {
             val all = FactorEngine.evaluate(expression, whole)
             if (all.none { row -> row.take(699).any { it.isFinite() } }) silent += "$id: ${expression.text}"
             for ((t, part) in short) FactorEngine.evaluate(expression, part).forEachIndexed { m, row ->

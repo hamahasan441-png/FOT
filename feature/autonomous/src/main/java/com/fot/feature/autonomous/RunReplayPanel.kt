@@ -37,10 +37,12 @@ import com.fot.core.autonomous.execution.RulePartEffect
 import com.fot.core.designsystem.components.FotButton
 import com.fot.core.designsystem.components.FotButtonSize
 import com.fot.core.designsystem.components.FotButtonVariant
+import com.fot.core.designsystem.components.FotDisclosure
 import com.fot.core.designsystem.components.FotFilterChip
 import com.fot.core.designsystem.components.FotKeyValueRow
 import com.fot.core.designsystem.components.FotMeter
 import com.fot.core.designsystem.components.FotNotice
+import com.fot.core.designsystem.components.FotText
 import com.fot.core.designsystem.components.FotTone
 import com.fot.core.designsystem.theme.FotTheme
 import com.fot.core.p23.agent.knowledge.KnowledgePack
@@ -108,6 +110,12 @@ private fun RunReplayView(controller: AutonomousController, run: QxRunReplay, on
             FotButton("Walk through it on the chart", onClick = { controller.openRunWindow(run, number); onOpenChart() }, size = FotButtonSize.SMALL, testTag = "replay_on_chart")
         }
 
+        FotDisclosure("The numbers of these windows together", testTag = "replay_numbers") {
+            run.numbers.forEach { n ->
+                FotKeyValueRow(n.name, n.value, mono = false)
+                FotText(n.how, style = tokens.type.caption, color = colors.textMuted)
+            }
+        }
         run.parts?.let { Parts(it) }
         RunAccountSection(controller, run)
         RunQuotesSection(controller)

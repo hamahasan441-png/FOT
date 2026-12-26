@@ -5,7 +5,7 @@ import java.util.Locale
 import java.util.TreeMap
 import kotlin.math.abs
 
-/** Bar columns a formula can read. [VOLUME] and [VWAP] need volume traded on an exchange, the last four a perpetual future. */
+/** Bar columns a formula can read. [VOLUME] and [VWAP] need volume traded on an exchange, some a perpetual future, and the last three another market. */
 enum class FactorField(
     /** What the source must give for this value, or null for a value that every bar has. */
     val need: String? = null,
@@ -22,13 +22,19 @@ enum class FactorField(
     /** Accounts that are long, divided by the accounts that are short. */
     LONG_SHORT("the ratio of long to short accounts"),
     /** The same for the positions of the largest traders. */
-    TOP_LONG_SHORT("the ratio of long to short positions of large traders");
+    TOP_LONG_SHORT("the ratio of long to short positions of large traders"),
+    /** The bar of the market that stands beside this one, over the same time. */
+    OTHER_HIGH(OTHER), OTHER_LOW(OTHER), OTHER_CLOSE(OTHER);
 
     val text = name.lowercase(Locale.ROOT)
 
     /** Only the exchange of a perpetual future states it. */
     val ofFutures: Boolean get() = this == FUNDING || this == OPEN_INTEREST || this == LONG_SHORT || this == TOP_LONG_SHORT
+    /** Only a dataset with two markets side by side has it. */
+    val ofOther: Boolean get() = this == OTHER_HIGH || this == OTHER_LOW || this == OTHER_CLOSE
 }
+
+private const val OTHER = "another market beside this one"
 
 /** Whether an operator looks at one bar, back in time, or across the instruments of a panel. */
 enum class OperatorKind { ELEMENT, WINDOW, RECURSIVE, CROSS_SECTION }
@@ -137,6 +143,9 @@ class FactorExpression private constructor(val text: String, val root: FactorNod
         FactorField.VOLUME !in given && fields.any { it in OF_VOLUME } -> FactorField.VOLUME.need
         else -> fields.first { it !in given }.need
     }
+
+    /** Two units that this formula adds or compares, such as a price and a volume, or null when its units fit. */
+    val unitConflict: String? by lazy { FactorUnits.conflict(root) }
 
     /** Normal form: equal for formulas that differ only in order, scaling or notation. */
     val canonical: String by lazy { FactorCanonicalForm.of(root).text() }

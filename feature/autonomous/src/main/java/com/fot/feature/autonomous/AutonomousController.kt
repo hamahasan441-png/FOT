@@ -266,6 +266,12 @@ class AutonomousController(
     var lastDatasetImport: com.fot.core.p23.marketdata.catalog.ImportResult? by mutableStateOf(null)
         private set
 
+    /** What became of the last dataset with two markets. */
+    var lastSideBySide: com.fot.core.p23.marketdata.catalog.ImportResult? by mutableStateOf(null)
+        private set
+    var sideBySideRunning: Boolean by mutableStateOf(false)
+        private set
+
     /** Live candles for the chart and the research roles. Off until the owner switches it on. */
     val live: LiveFeedController = LiveFeedController(terminal, liveTransport, ::publish, ::followLive, bridgeTransport, if (persist) File(dir, "jforex") else null, liveTransport, jforexHooks)
 
@@ -386,6 +392,19 @@ class AutonomousController(
             lastDatasetImport = result
             lastQuotes = quotes
             revision++
+        }
+        return result
+    }
+
+    /** Makes a dataset of [firstId] with the bars of [otherId] beside it. Not for the main thread. */
+    fun putSideBySide(firstId: String, otherId: String): com.fot.core.p23.marketdata.catalog.ImportResult {
+        val catalog = datasetCatalog ?: return com.fot.core.p23.marketdata.catalog.ImportResult.Rejected("STORAGE_DISABLED", "Dataset storage is disabled in this build.")
+        publish { sideBySideRunning = true; lastSideBySide = null }
+        var result: com.fot.core.p23.marketdata.catalog.ImportResult = com.fot.core.p23.marketdata.catalog.ImportResult.Rejected("FAILED", "The dataset could not be made.")
+        try {
+            result = com.fot.core.p23.marketdata.catalog.SideBySide(catalog).make(firstId, otherId)
+        } finally {
+            publish { sideBySideRunning = false; lastSideBySide = result; revision++ }
         }
         return result
     }
@@ -1052,7 +1071,7 @@ class AutonomousController(
     // QX uses the existing experiment, memory, strategy version and catalog stores.
     private val qxBridge by lazy { com.fot.core.p23.qx.QxResearchBridge(datasetResolver()) }
     private val qxPlanStore by lazy {
-        if (persist) com.fot.core.p23.qx.QxFrozenPlanStore(File(dir, "qx-frozen-plans"), qxBridge, missionStore::developmentLimit) else null
+        if (persist) com.fot.core.p23.qx.QxFrozenPlanStore(File(dir, "qx-frozen-plans"), qxBridge, missionStore::developmentLimit, { datasetCatalog?.sameBars(it) ?: setOf(it) }) else null
     }
     private val qxTrials by lazy {
         if (persist) com.fot.core.autonomous.stats.TrialRegistry(File(dir, "qx-trials/registry.jsonl")) else null

@@ -104,6 +104,11 @@ class MasterAiTaskTest {
         click("chat_task_$q")
         waitUntil { c.chat.tasks.offer != null }
         rule.onNodeWithTag("chat_task_offer").assertExists()
+        rule.onNode(hasText("Your note about yourself goes there too.", substring = true)).assertDoesNotExist()
+        // The offer says at once what a change of the settings adds to it.
+        rule.runOnIdle { c.chat.changeSettings(c.chat.settings.copy(about = "I trade in the London session.")) }
+        rule.waitForIdle()
+        rule.onNode(hasText("Your note about yourself goes there too.", substring = true)).assertExists()
         rule.onNode(hasText("10 requests, USD 0.30 together", substring = true)).assertExists()
         assertEquals("nothing is connected before the consent", 0, opened)
 
@@ -127,6 +132,7 @@ class MasterAiTaskTest {
         c.terminal.updateActivePane(timeframeLabel = "4H")
         assertFalse("another bar size is another chart", c.terminal.activity()!!.onThisChart)
         assertTrue("demo prices are named to the model", prompts.first().user.contains("Demo prices"))
+        assertTrue(prompts.first().user, "Note of the owner: I trade in the London session. [the owner]" in prompts.first().user && "changes no rule" in prompts.first().user)
         assertTrue(prompts.none { p -> p.tools.any { it.name.startsWith("RequestPaper") || it.name == "InspectPaperPosition" } })
         rule.onNodeWithTag("chat_task_$q").assertDoesNotExist()
 

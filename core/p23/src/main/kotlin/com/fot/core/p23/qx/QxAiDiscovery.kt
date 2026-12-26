@@ -233,6 +233,7 @@ object QxAiDiscovery {
                 bought is the part of volume that buyers took from the order book, so 2 * bought - volume is the volume delta.
                 Only a perpetual has funding (newest rate for 8 hours, a long pays a positive one), open_interest (open contracts),
                 long_short (long accounts per short account) and top_long_short (the same for positions of large traders).
+                Only a dataset with a second market beside the first has other_high, other_low and other_close, the bar of that market over the same time.
                 A dataset without a value refuses a formula that reads it.
                 Operators: + - * / < <= abs(x) sign(x) log(x) max(x,y) min(x,y) pow(x,y) if(c,x,y); with a fixed whole number n:
                 delay(x,n) delta(x,n) mean(x,n) sum(x,n) decay(x,n) slope(x,n) rsqr(x,n) std(x,n) skew(x,n)
@@ -282,6 +283,8 @@ object QxAiDiscovery {
         }.getOrElse { return blocked("Invalid structured strategy recipe.") }
         val errors = recipe.errors()
         if (errors.isNotEmpty()) return blocked(errors.joinToString("; "))
+        // Only for new proposals, so that a stored rule can always be opened.
+        if (recipe.formula.isNotEmpty()) recipe.expression().unitConflict?.let { return blocked("The formula adds or compares two units: $it") }
         // New proposals only: a near-identical decimal (1.5 vs 1.50001) must not count as a novel recipe.
         if (listOf(recipe.atrMultiple, recipe.targetR, recipe.entryScore)
                 .any { !onGrid(it) || it != kotlin.math.round(it * 10) / 10 })

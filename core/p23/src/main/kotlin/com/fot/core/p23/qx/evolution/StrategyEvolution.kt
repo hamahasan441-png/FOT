@@ -160,8 +160,15 @@ class StrategyEvolution(
             maxOf(read, before.lastOrNull { it.versionId == version.versionId && it.outcome == ForwardOutcome.BETTER }?.let { it.toMs + draft.timeframe.minutes * 60_000L } ?: 0L)
         }
         val from = maxOf(known(v) ?: return no("It is not known which data this version has seen."), rival?.let { known(it) ?: return no("It is not known which data the approved version has seen.") } ?: 0L)
-        val data = NewBars(catalog, plans::developmentLimit).after(draft.symbol, draft.timeframe, from, WARM_UP, ForwardVerdict.WINDOWS, MarketDataNeed.fields(v.definition.requiredMarketData + rival?.definition?.requiredMarketData.orEmpty()))
-            ?: return no("There are no new bars of ${draft.symbol} ${draft.timeframe.label} after ${MarketDataService.formatUtc(from)}. Import a newer history of this market. Bars that a plan or a mission keeps for its last test are not used.")
+        /** The market that this rule compares with its own, or null. */
+        fun other(p: QxFrozenPlan, version: StrategyVersionRecord) =
+            if (MarketDataNeed.OTHER_MARKET in version.definition.requiredMarketData) catalog.get(p.request.selection.datasetId)?.other?.instrument.orEmpty() else null
+        val others = listOfNotNull(other(plan, v), rival?.let { other(rivalPlan!!, it) }).distinctBy(ResearchGoal::plain)
+        if ("" in others) return no("It is not known any more which other market the rule compares, because its dataset is gone.")
+        if (others.size > 1) return no("This version compares ${others[0]} and the approved one ${others[1]}, so no bars can test both.")
+        val beside = others.firstOrNull()
+        val data = NewBars(catalog, plans::developmentLimit).after(draft.symbol, draft.timeframe, from, WARM_UP, ForwardVerdict.WINDOWS, MarketDataNeed.fields(v.definition.requiredMarketData + rival?.definition?.requiredMarketData.orEmpty()), beside)
+            ?: return no("There are no new bars of ${draft.symbol} ${draft.timeframe.label}${beside?.let { " with $it beside it" }.orEmpty()} after ${MarketDataService.formatUtc(from)}. Import a newer history of this market. Bars that a plan or a mission keeps for its last test are not used.")
         val s = data.series
         val first = data.first
         val end = s.candles.lastIndex

@@ -35,6 +35,19 @@ class LiveMarketFeedTest {
     private val m1 = LiveSeriesId(btc, Timeframe.M1)
     private val h1 = LiveSeriesId(btc, Timeframe.H1)
 
+    @Test
+    fun theListOfTheExchangeBeginsWithTheMostTradedPairs() {
+        fun ask(status: Int, body: String) = BinanceSpotProvider({ r ->
+            assertEquals("https://data-api.binance.vision/api/v3/ticker/24hr?type=MINI&symbolStatus=TRADING", r.url)
+            FetchResponse(status, null, null, null, ByteArrayInputStream(body.toByteArray()))
+        }).markets()
+        fun row(symbol: String, count: Int) = """{"symbol":"$symbol","openPrice":"1","quoteVolume":"5","count":$count}"""
+        val got = ask(200, "[${row("AUSDT", 5)},${row("NEWUSDT", 0)},${row("BTCUSDT", 90)},${row("币安", 80)},${row("AAUSDT", 5)}]") as ProviderResult.Success
+        assertEquals("a pair without a trade and a name that no later request can use are left out", listOf("BTCUSDT", "AAUSDT", "AUSDT"), got.value.map { it.symbol })
+        assertTrue(ask(200, """[{"symbol":"BTCUSDT"}]""") is ProviderResult.Failure)
+        assertEquals(BinanceSpotProvider.RATE_LIMITED, (ask(429, "") as ProviderResult.Failure).code)
+    }
+
     /** Answers like the documented API. The price of a bar follows from its time, so every bar can be checked. */
     private inner class Exchange : DownloadTransport {
         /** Exchange time; the phone clock is [phoneAheadMs] ahead of it. */

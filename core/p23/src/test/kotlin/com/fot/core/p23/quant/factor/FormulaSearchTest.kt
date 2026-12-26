@@ -48,6 +48,7 @@ class FormulaSearchTest {
         val means = best.groups.map { it.mean }
         assertEquals("the groups follow the direction of the formula", best.low, means.first() > means.last())
         assertTrue("new formulas were made", r.generations > 0)
+        assertEquals("no sum of a price and a plain number", emptyList<String>(), r.found.mapNotNull { it.result.expression.unitConflict })
         assertEquals("the same search gives the same answer", r.found.map { it.result.expression.text }, FormulaSearch(study(series(1, 20_000, pull = 0.01)), seed = 1).run(budget = 200).found.map { it.result.expression.text })
     }
 

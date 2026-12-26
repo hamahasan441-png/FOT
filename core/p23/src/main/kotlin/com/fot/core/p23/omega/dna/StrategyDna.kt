@@ -50,6 +50,8 @@ enum class GeneKind(val role: GeneRole, val label: String, val family: String, v
     MOMENTUM_CROSS(GeneRole.TRIGGER, "MACD crosses its signal", "trend", GeneRange("fast", 6.0, 20.0, 1.0, 12.0), GeneRange("slow", 21.0, 60.0, 1.0, 26.0)),
     /** The text of the gene is the formula. A long trade starts when it is far above its own mean, a short one far below. */
     FORMULA_EXTREME(GeneRole.TRIGGER, "A formula far from its mean", "formula", GeneRange("bars", 20.0, 120.0, 5.0, 60.0), GeneRange("score", 0.5, 3.0, 0.1, 1.5)),
+    /** SMT divergence: one of two markets that usually move together makes a new low or high alone. */
+    SMT_SPLIT(GeneRole.TRIGGER, "New extreme that the other market does not make", "other market", GeneRange("bars", 10.0, 120.0, 5.0, 20.0), reads = setOf(FactorField.OTHER_HIGH, FactorField.OTHER_LOW)),
 
     TREND_SIDE(GeneRole.STATE, "Close on the side of an average", "trend", GeneRange("period", 20.0, 200.0, 5.0, 100.0)),
     TREND_STRONG(GeneRole.STATE, "ADX above a value", "regime", GeneRange("level", 15.0, 40.0, 1.0, 22.0)),
@@ -60,6 +62,8 @@ enum class GeneKind(val role: GeneRole, val label: String, val family: String, v
     DELTA_SIDE(GeneRole.STATE, "Buyers or sellers took more", "order flow", GeneRange("bars", 1.0, 20.0, 1.0, 3.0), reads = setOf(FactorField.VOLUME, FactorField.BOUGHT)),
     /** Accounts of small traders, as the exchange states them. A long trade needs an unusual number of them on the short side. */
     CROWD_AGAINST(GeneRole.STATE, "More accounts than usual hold the other side", "positions", GeneRange("score", 0.5, 2.5, 0.1, 1.0), GeneRange("bars", 20.0, 120.0, 5.0, 60.0), reads = setOf(FactorField.LONG_SHORT)),
+    /** Both moves are measured in the usual range of a bar. */
+    OTHER_AHEAD(GeneRole.STATE, "The other market moved further", "other market", GeneRange("bars", 5.0, 60.0, 5.0, 20.0), reads = setOf(FactorField.OTHER_HIGH, FactorField.OTHER_LOW, FactorField.OTHER_CLOSE)),
     HOURS(GeneRole.STATE, "Hours of the day, UTC", "session", GeneRange("from", 0.0, 23.0, 1.0, 7.0), GeneRange("hours", 2.0, 16.0, 1.0, 9.0)),
 
     AVERAGE_LOST(GeneRole.EXIT, "Close on the other side of an average", "trend", GeneRange("period", 10.0, 100.0, 5.0, 50.0)),
@@ -122,6 +126,11 @@ data class Gene(val kind: GeneKind, val values: List<Double> = kind.start, @Enco
             GeneKind.BAND_RETURN -> cond(close, RuleOperator.CROSSES_ABOVE, RuleOperator.CROSSES_BELOW, ind("bollinger", "lower", "period" to v[0], "multiplier" to v[1]), ind("bollinger", "upper", "period" to v[0], "multiplier" to v[1]))
             GeneKind.MOMENTUM_CROSS -> cond(ind("macd", "macd", "fast" to v[0], "slow" to v[1]), RuleOperator.CROSSES_ABOVE, RuleOperator.CROSSES_BELOW, ind("macd", "signal", "fast" to v[0], "slow" to v[1]))
             GeneKind.FORMULA_EXTREME -> cond(Operand.Formula(score()), RuleOperator.CROSSES_ABOVE, RuleOperator.CROSSES_BELOW, num(v[1]), num(-v[1]))
+            GeneKind.SMT_SPLIT -> {
+                val n = v[0].toInt()
+                Rules.all(RuleExpr.Condition(if (long) Operand.Low else Operand.High, if (long) RuleOperator.LT else RuleOperator.GT, ind("donchian", if (long) "lower" else "upper", "period" to v[0], offset = 1)),
+                    RuleExpr.Condition(Operand.Formula(if (long) "other_low - delay(ts_min(other_low, $n), 1)" else "delay(ts_max(other_high, $n), 1) - other_high"), RuleOperator.GTE, num(0.0)))
+            }
             GeneKind.TREND_SIDE -> cond(close, RuleOperator.GT, RuleOperator.LT, ind("ema", "ema", "period" to v[0]))
             GeneKind.TREND_STRONG -> RuleExpr.Condition(ind("adx", "adx", "period" to 14.0), RuleOperator.GT, num(v[0]))
             GeneKind.TREND_WEAK -> RuleExpr.Condition(ind("adx", "adx", "period" to 14.0), RuleOperator.LT, num(v[0]))
@@ -130,6 +139,9 @@ data class Gene(val kind: GeneKind, val values: List<Double> = kind.start, @Enco
             GeneKind.VOLUME_HIGH -> RuleExpr.Condition(Operand.Formula("volume / mean(volume, ${v[1].toInt()})"), RuleOperator.GT, num(v[0]))
             GeneKind.DELTA_SIDE -> cond(Operand.Formula("mean(2 * bought - volume, ${v[0].toInt()})"), RuleOperator.GT, RuleOperator.LT, num(0.0))
             GeneKind.CROWD_AGAINST -> cond(Operand.Formula(FormulaIndicator.scoreText("log(long_short)", v[1].toInt())), RuleOperator.LT, RuleOperator.GT, num(-v[0]), num(v[0]))
+            GeneKind.OTHER_AHEAD -> v[0].toInt().let { n ->
+                cond(Operand.Formula("delta(other_close, $n) / mean(other_high - other_low, $n) - delta(close, $n) / mean(high - low, $n)"), RuleOperator.GT, RuleOperator.LT, num(0.0))
+            }
             GeneKind.HOURS -> {
                 val hour = ind("session_clock", "hour")
                 val end = v[0] + v[1]

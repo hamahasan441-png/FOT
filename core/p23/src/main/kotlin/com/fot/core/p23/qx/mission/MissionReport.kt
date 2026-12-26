@@ -6,7 +6,7 @@ import java.util.Locale
 
 /** The result as Markdown. The same mission gives the same text and hash. */
 object MissionReport {
-    const val VERSION = "mission-report-3"
+    const val VERSION = "mission-report-4"
 
     fun conclusion(m: ResearchMission): String {
         val used = m.holdout
@@ -106,6 +106,7 @@ object MissionReport {
             appendLine()
             appendLine("## Limits")
             appendLine()
+            if (m.candidates.any { it.state == CandidateState.TESTED }) appendLine("- Sharpe ratio, turnover, worst trades and the other numbers of each rule are computed when its trades are shown, and stand in the exported file.")
             appendLine("- Costs are assumed, and one instrument in one period is no proof for another.")
             appendLine("- FOT cannot know whether the owner has seen the reserved bars somewhere else.")
             appendLine("- Nothing was traded and no strategy was approved.")

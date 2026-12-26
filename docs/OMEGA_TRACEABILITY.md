@@ -51,13 +51,14 @@ Class names in the columns are unique file names without `.kt`.
 | 3.13 | Exact bid and ask for execution | IMPLEMENTED | EventEngine, QuoteArchive, QuoteFills, QuoteCheck, RunAccountSection | EventEngineTest, QuoteFillsTest, AccountCheckTest, RunReplayUiTest | The page of a tested rule fills its trades at the saved bid and ask. It needs imported tick files of these days |
 | 3.14 | Screen with real capabilities and freshness | IMPLEMENTED | ProviderMatrix, SourcesSection | SourcesUiTest |  |
 | 3.15 | Real market or empty state at the first start | IMPLEMENTED | FirstMarket, FotApp | FirstMarketTest |  |
+| 3.16 | Markets come from the list of the provider, with search and favorites | IMPLEMENTED | BinanceSpotProvider, LiveFeedController, LiveDataSection, WatchlistPanel | LiveMarketFeedTest, LiveDataTest, ReplayTimeTest | The exchange answered this computer with 1,389 pairs. JForex and imported files bring their own names |
 
 ## 4 Interface and speed
 
 | ID | Requirement | State | Code | Tests | Evidence or gap |
 |---|---|---|---|---|---|
 | 4.1 | One dominant chart, portrait and landscape | IMPLEMENTED | ChartPaneView | N02AppShellTest |  |
-| 4.2 | Smart, Pro and X modes on the same state | IMPLEMENTED | ChartReader, ReadingMarks, ChartReadings, ReadingLayer | ChartReaderTest, ReadingUiTest | One reading, three views of it. X compares no other market yet |
+| 4.2 | Smart, Pro and X modes on the same state | IMPLEMENTED | ChartReader, ReadingMarks, ChartReadings, ReadingLayer | ChartReaderTest, ReadingUiTest | One reading, three views of it. X also compares other markets |
 | 4.3 | Smart: BUY, SELL, WAIT, NO TRADE with levels and invalidation | IMPLEMENTED | WorldModel, ReadingLayer, ReadingSheet | WorldModelTest, ReadingUiTest | A reading by fixed rules, not a forecast |
 | 4.4 | Tentative and confirmed signals, immutable IDs | IMPLEMENTED | SignalLedger, WorldModel, ChartReader, ReadingSheet | WorldModelTest, ChartReaderTest, ReadingUiTest | Saved only while the chart of a live market is open |
 | 4.5 | AI drawings with undo, owner's drawings kept | IMPLEMENTED | AiStage | ChartControlTest, ChartDrawingToolsTest |  |
@@ -68,6 +69,7 @@ Class names in the columns are unique file names without `.kt`.
 | 4.10 | Lab: replay, graph, queue, lineage, equity, folds, rejections, resources | IMPLEMENTED | OmegaLabScreen, LabSections, LabView | OmegaLabUiTest, LabViewTest, LiveResearchTest | Whole screen; it draws saved results and events of the mission only. Frame rate on a phone not measured |
 | 4.11 | Settings without dead controls | IMPLEMENTED | SettingsCategories, PowerSection, AlertsSection, StorageSection | DiagnosticsUiTest, OwnerAlertsTest | Profiles, notifications, storage and deletion are there. Each control was followed to its effect in code |
 | 4.12 | Frame rate on a real device | BLOCKED | - | - | No phone or emulator here |
+| 4.13 | Follow the newest bar, automatic price scale, reset, light touch | IMPLEMENTED | TerminalController, ChartPaneView | TerminalControllerTest, TerminalUiTest | A button leads back to the newest bar. The light touch cannot be felt here |
 
 ## 5 Engines
 
@@ -99,7 +101,8 @@ Class names in the columns are unique file names without `.kt`.
 | 5.23 | Mutation, crossover, simplification, diversity | IMPLEMENTED | DnaSearch, DnaChanges, ResearchEngines, MissionRunner, MarketResearch | DnaSearchTest, OmegaMissionTest | A mission runs the search and stores every try; the engine on the chart reads the saved ones |
 | 5.24 | Learning and negative knowledge | IMPLEMENTED | ResearchEngines, KnowledgeLedger, MissionCritique, MarketResearch | EngineTest, KnowledgeLedgerTest, OmegaMissionTest, ChartReaderTest | Every failed rule of this market with its reason and what must change before a new test |
 | 5.25 | Evidence graph without double counting | IMPLEMENTED | EvidenceGraph, ReadingSheet | EngineTest, ChartReaderTest |  |
-| 5.26 | World Model | IMPLEMENTED | WorldModel, CrossMarkets, SwingSplits, ReadingSheet | WorldModelTest, CrossMarketsTest, SwingSplitsTest, ReadingUiTest | Other markets are compared at the same bars, with their time, shared hours, correlation and SMT divergence. They are context and give no vote |
+| 5.26 | World Model | IMPLEMENTED | WorldModel, CrossMarkets, SwingSplits, ReadingSheet, SideBySide, SideBySideSection | WorldModelTest, CrossMarketsTest, SwingSplitsTest, ReadingUiTest, SideBySideTest, SideBySideUiTest | Other markets are compared at the same bars, with their time, shared hours, correlation and SMT divergence. On the chart they are context and give no vote. Two datasets put side by side let a mission test such rules |
+| 5.27 | Time that each engine needs | IMPLEMENTED | EngineRuntime, ReadingWords, ReadingSheet | WorldModelTest, ReadingUiTest | The page of a reading names the three slowest. Times of a phone are not known here |
 
 ## 6 Master AI
 
@@ -121,13 +124,14 @@ Class names in the columns are unique file names without `.kt`.
 | 7.3 | Contract state machine and five end states | IMPLEMENTED | ResearchMission, ResearchGoal, MissionRunner | MissionRunnerTest, OmegaMissionTest | 16 steps in 9 phases; endings COMPLETE, INCONCLUSIVE, FAILED, CANCELLED, BLOCKED |
 | 7.4 | Four loops | IMPLEMENTED | DnaSearch, MissionRunner, ResearchDirector, SearchStore | DnaSearchTest, OmegaMissionTest, ResearchDirectorTest | Numbers, structure, discovery, and the choice of the method: a search begins with what finished searches of this phone learned, at most four uses for each method, and learns on. That start is saved, so a stopped search goes on in the same way |
 | 7.5 | Hypothesis graph | IMPLEMENTED | HypothesisGraph, LabSections | OmegaMissionTest, LabViewTest | Claim, falsification rule, parent, evidence, failure; drawn in the Lab |
-| 7.6 | Strategy DNA compiled by a closed language | IMPLEMENTED | StrategyDna, SearchStore, QxAiDiscovery | StrategyDnaTest, OmegaMissionTest | Closed language, 21 parts, both sides, structural stop, time of day; built by missions |
+| 7.6 | Strategy DNA compiled by a closed language | IMPLEMENTED | StrategyDna, SearchStore, QxAiDiscovery | StrategyDnaTest, OmegaMissionTest | Closed language, 26 parts, both sides, two that compare another market, structural stop, time of day; built by missions |
 | 7.7 | Mutation, crossover, simplification, ablation, Pareto | IMPLEMENTED | DnaChanges, DnaSearch, MissionRunner | DnaSearchTest, OmegaMissionTest | Run by missions; every try counts in the corrected result |
 | 7.8 | Director chooses by information, novelty, cost | IMPLEMENTED | ResearchDirector, MissionRunner, QuestionBook | ResearchDirectorTest, QuestionBookTest, MissionRunnerTest | In a mission: what a test may teach, less for a kind that was tested. Between questions: room for a good result, least asked, then the least work. The return of a rule is never used |
 | 7.9 | Exact resume from a checkpoint | IMPLEMENTED | MissionRunner | MissionRunnerTest |  |
 | 7.10 | Negative knowledge with conditions for a new test | IMPLEMENTED | KnowledgeLedger, MissionCritique | KnowledgeLedgerTest, OmegaMissionTest | Every failed rule has a cause, a lesson and the condition for a new test |
 | 7.11 | Champion and challenger, no silent change | IMPLEMENTED | StrategyEvolution | StrategyEvolutionTest |  |
 | 7.12 | Portfolio check of validated rules | IMPLEMENTED | PortfolioRisk | PortfolioRiskTest |  |
+| 7.13 | Formulas keep their units apart | IMPLEMENTED | FactorUnits, FactorExpression, FormulaSearch, QxAiDiscovery, Artifacts | FactorUnitsTest, FormulaSearchTest, QxAiDiscoveryTest, QxFormulaDiscoveryTest, ArtifactFactoryTest | A price plus a volume is not searched, proposed or stored. 12 of the 443 published formulas do that; they stay readable and say so |
 
 ## 8 Verification
 
@@ -137,11 +141,13 @@ Class names in the columns are unique file names without `.kt`.
 | 8.2 | Multiplier, margin, currency, sessions | IMPLEMENTED | AccountTerms, SharedExecutionEngine, AccountCheck, RunAccountSection | AccountTermsTest, AccountCheckTest, RunReplayUiTest | Units of a lot, smallest order and step, deposit and stop out, exchange rate of each bar, trading hours. The owner applies it to a tested rule; the tests themselves count in multiples of the risk. Trading hours are known for FX, metals and datasets with a calendar |
 | 8.3 | Careful rule when a bar touches stop and target | IMPLEMENTED | BarRules | BarRulesTest |  |
 | 8.4 | One alert for each confirmed signal, none from history | IMPLEMENTED | SignalLedger, ChartReader, OwnerAlerts, AlertWork | WorldModelTest, ChartReaderTest, OwnerAlertsTest | Chart and closed app share one record. Android decides when a closed app may look, at best every 15 minutes |
-| 8.5 | Results do not change when later bars come | IMPLEMENTED | SharedExecutionEngine, EngineRuntime, StrategyDna, FactorEngine, KnownPatterns, LevelStudy | LaterBarsTest, ExecutionPropertiesTest, EngineTest, StrategyDnaTest, IndicatorQualityTest | The simulator, all indicators, the 24 engines, all 443 formulas, zones, breaks, named patterns, visits to levels and the parts of a strategy. Parts of volatility describe the past and are read by no rule |
+| 8.5 | Results do not change when later bars come | IMPLEMENTED | SharedExecutionEngine, EngineRuntime, StrategyDna, FactorEngine, KnownPatterns, LevelStudy | LaterBarsTest, ExecutionPropertiesTest, EngineTest, StrategyDnaTest, IndicatorQualityTest | The simulator, all indicators, the 24 engines, all formulas of the library and those that compare two markets, zones, breaks, named patterns, visits to levels and the parts of a strategy. Parts of volatility describe the past and are read by no rule |
 | 8.6 | Purged walk-forward, single-use holdout | IMPLEMENTED | WalkForwardOptimizer | WalkForwardTest |  |
 | 8.7 | Deflated Sharpe, count of all trials | IMPLEMENTED | DeflatedSharpe | StatisticalValidationTest |  |
 | 8.8 | Stress tests, all nine kinds | IMPLEMENTED | CostStress, MarketStress, CandidateChecks, BlockBootstrap, RuleParts | StatisticalValidationTest, MarketStressTest, QxValidationDesignTest, RunReplayUiTest | Spread and slippage: COST_STRESS. Latency, missing data: new gates. Regime shift: recorded, no gate. Parameters: PARAMETER_STABILITY. Bootstrap, placebo: BLOCK_BOOTSTRAP, RANDOM_ENTRY. Ablation: on the page of a rule, on demand |
 | 8.9 | CSV and JSON export, report, same result on a rerun | IMPLEMENTED | MissionExport, MissionExports, QxRunReplay | MissionExportTest | ZIP with trades, equity, settings, tries and SHA-256 of every file; the rules are computed again and compared. Prices are not exported |
+| 8.10 | Sharpe, Sortino, turnover, exposure, tail loss, intervals, spread of windows | IMPLEMENTED | RunNumbers, QxRunReplay, MissionReport, RunReplayPanel | RunNumbersTest, StatisticalValidationTest, MissionExportTest, RunReplayUiTest | Each number says how it is counted. Too few trades give no number |
+| 8.11 | Own times for signal, confirmation, order, fill and exit | IMPLEMENTED | SharedExecutionEngine, MissionExport, EventEngine | MissionExportTest, EventEngineTest | A test on bars sends the order when the signal bar closes, so confirmation and order have the same time there. The event simulator adds the delay |
 
 ## 9 Memory
 
@@ -152,6 +158,7 @@ Class names in the columns are unique file names without `.kt`.
 | 9.3 | Quotas, export, deletion by the owner | IMPLEMENTED | AppBackup, MissionExport, StoredBytes, StorageSection, SearchStore | AppBackupTest, MissionExportTest, SearchStoreTest, OwnerAlertsTest | Lists of finished missions can be deleted; the missions stay, because they say which bars were already used. Everything can be deleted after the word DELETE |
 | 9.4 | Drift stops trust in a rule | IMPLEMENTED | DegradationMonitor | R07GovernanceTest |  |
 | 9.5 | Model registry with range, version, calibration, rollback | IMPLEMENTED | LevelModels, LevelModel, LevelModelPanel | LevelModelsTest, LevelModelsUiTest | Versions, training range, features, calibration on new bars, and one button back to the model before |
+| 9.6 | Ten kinds of memory | IMPLEMENTED | AgentTask, ChatMessages, KnowledgePack, Artifacts, SearchStore, KnowledgeLedger, TrialRegistry, RunCards, QuestionBook, ResearchDirector | ConversationStoreTest, ArtifactFactoryTest, KnowledgeLedgerTest, QuestionBookTest, SearchStoreTest, AiModelUiTest | Section 11 of `docs/OMEGA_FINAL_REPORT.md` says where each kind stands. The owner can write a note that goes with every task of Master AI |
 
 ## 10 Safety
 
@@ -164,7 +171,8 @@ Class names in the columns are unique file names without `.kt`.
 | 10.5 | Order IDs without duplicates, reconcile, no blind retry | VERIFIED | OrderDesk | OrderDeskTest | Against a made broker; no real broker was asked |
 | 10.6 | Demo orders, separate consent | BLOCKED | JForexDemoBroker | JForexDemoBrokerTest | Written and locked. Needs a demo account: docs/DEMO_ORDER_TRIAL.md |
 | 10.7 | Orders with real money | BLOCKED | - | - | Owner decisions V5-DEC-11 and V5-DEC-21, no verified account |
-| 10.8 | Keystore, TLS, redacted logs, scans | IMPLEMENTED | QxCredentialVault, LogRedactor | QxDevicePersistenceTest, LogRedactorTest, ManifestAndConfigTest | `check_secrets.py` ran here. `check_dependencies.py` asks osv.dev in CI; that address is closed here, so no result of it was seen yet |
+| 10.8 | Keystore, TLS, redacted logs, scans | IMPLEMENTED | QxCredentialVault, LogRedactor | QxDevicePersistenceTest, LogRedactorTest, ManifestAndConfigTest | `check_secrets.py` ran here. `check_dependencies.py` asked osv.dev about 158 libraries: 0 known problems. CI asks again on every push |
+| 10.9 | Secure backup, deletion by the owner | IMPLEMENTED | AppBackup, BackupLock, BackupSection, StorageSection | BackupLockTest, AppBackupTest, BackupUiTest, OwnerAlertsTest | A password can lock the file (PBKDF2 with 600,000 rounds, AES-256-GCM). Keys are never in it. FOT cannot open it without the password |
 
 ## 11 Resources
 

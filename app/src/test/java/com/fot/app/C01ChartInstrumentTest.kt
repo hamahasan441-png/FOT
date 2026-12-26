@@ -135,6 +135,7 @@ class C01ChartInstrumentTest {
     fun panningCreatesNoPaint() {
         val c = controller()
         setPane(c, 411, 520)
+        ShellTestSupport.reading(rule, c)
         drawDecorView()
         val before = ChartRenderProbe.paintsCreated
         val pane = c.state.activePane()

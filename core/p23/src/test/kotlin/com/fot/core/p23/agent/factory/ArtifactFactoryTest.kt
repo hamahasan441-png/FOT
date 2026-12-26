@@ -82,7 +82,7 @@ class ArtifactFactoryTest {
         val f = factory()
         val library = com.fot.core.indicators.factor.FactorLibrary.all().first { !it.expression.crossSectional }
         assertTrue(f.saveFormula("copy_of", library.expression.text, "x", "owner").reason().contains(library.id))
-        for ((text, why) in listOf("exec(close)" to "read", "close - close" to "same value", "delay(close, 200)" to "120 bars", "rank(close)" to "", "1 / 0" to "")) assertTrue("$text: ${f.saveFormula("bad_one", text, "x", "owner").reason()}", why in f.saveFormula("bad_one", text, "x", "owner").reason())
+        for ((text, why) in listOf("exec(close)" to "read", "close - close" to "same value", "delay(close, 200)" to "120 bars", "rank(close)" to "", "1 / 0" to "", "close + volume" to "price with volume")) assertTrue("$text: ${f.saveFormula("bad_one", text, "x", "owner").reason()}", why in f.saveFormula("bad_one", text, "x", "owner").reason())
         assertTrue(f.saveFormula("a b", formula, "x", "owner").reason().contains("name"))
         assertTrue(f.saveFormula("no_purpose", formula, " ", "owner").reason().contains("sentence"))
 

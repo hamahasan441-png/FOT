@@ -25,6 +25,7 @@ import com.fot.core.p23.omega.engine.AbsorptionEngine
 import com.fot.core.p23.omega.engine.LiquidityEngine
 import com.fot.core.p23.omega.engine.ProbabilityReading
 import com.fot.core.p23.omega.engine.ProfileEngine
+import com.fot.core.p23.omega.engine.Readings
 import com.fot.core.p23.omega.engine.SweepEngine
 import com.fot.core.p23.omega.engine.TrapEngine
 import com.fot.core.p23.omega.engine.EngineId
@@ -118,6 +119,10 @@ object ReadingWords {
             add(Fact(EngineId.TIMEFRAMES, c.symbol, "${c.feed}, until ${time(c.asOfMs)}${if (c.lateMs > 0) ", older than this chart" else ""}, ${share(c.shared)} of the bars in common, $near$apart"))
         }
     }
+
+    /** The three engines that needed the longest, or nothing when no time is known. */
+    fun slowest(r: Readings): String = r.nanos.entries.sortedByDescending { it.value }.take(3)
+        .joinToString(", ") { (id, ns) -> "${id.label} ${String.format(Locale.ROOT, "%.1f", ns / 1e6)} ms" }.let { if (it.isEmpty()) "" else " The longest took: $it." }
 
     /** What each of the 24 engines said, in one line. */
     fun engines(r: ChartReading): List<Pair<EngineId, String>> = EngineRegistry.all.map { e ->

@@ -199,6 +199,10 @@ class RunReplayUiTest {
         assertTrue(rule.onNodeWithTag("replay_chart").fetchSemanticsNode().config[SemanticsProperties.ContentDescription].joinToString().contains("${run.windows.size} test windows"))
         assertEquals(run.parts!!.size, rule.onAllNodesWithTag("replay_part").fetchSemanticsNodes().size)
         rule.onNode(hasText("needs its own test", substring = true)).assertExists()
+        rule.onNode(hasText("Largest fall")).assertDoesNotExist()
+        click("replay_numbers")
+        rule.waitForIdle()
+        rule.onNode(hasText(run.numbers.first().value)).assertExists()
         // The same test windows with an account. The form knows the currency of gold and that it closes at the weekend.
         click("account_open")
         rule.waitForIdle()

@@ -139,6 +139,13 @@ class FileDatasetCatalog(
             .sortedBy { it.name }
             .mapNotNull { get(it.name) }
 
+    /** Every dataset that holds bars of [datasetId], with itself. Two markets that [SideBySide] put together share their bars with both datasets. */
+    fun sameBars(datasetId: String): Set<String> {
+        fun parts(m: DatasetManifest) = m.other?.let { listOf(it.firstDatasetId, it.datasetId) } ?: listOf(m.datasetId)
+        val own = get(datasetId)?.let(::parts) ?: listOf(datasetId)
+        return list().filter { m -> parts(m).any { it in own } }.mapTo(HashSet(own + datasetId)) { it.datasetId }
+    }
+
     override fun find(query: DatasetQuery): List<DatasetManifest> = list().filter { m ->
         (query.instrument == null || m.instrument.equals(query.instrument, ignoreCase = true)) &&
             (query.timeframe == null || m.resolution.timeframe == query.timeframe) &&
@@ -212,7 +219,7 @@ class FileDatasetCatalog(
                     Candle(
                         ts, field(1).toDouble(), field(2).toDouble(), field(3).toDouble(), field(4).toDouble(),
                         value(5) ?: com.fot.core.p23.marketdata.CandleProjection.VOLUME_ABSENT_PLACEHOLDER,
-                        value(TRADE_DETAIL_AT), value(TRADE_DETAIL_AT + 1), state,
+                        value(TRADE_DETAIL_AT), value(TRADE_DETAIL_AT + 1), state, if (columns > OTHER_AT) DatasetOther.bar { value(OTHER_AT + it) } else null,
                     ),
                 )
             }
@@ -274,9 +281,12 @@ class FileDatasetCatalog(
         FileOutputStream(file).use { fos ->
             val w = BufferedWriter(OutputStreamWriter(fos, Charsets.UTF_8), 1 shl 16)
             w.write(RECORDS_HEADER)
-            val detailed = records.hasTradeDetail || records.hasFutures
+            // A row holds all columns up to the last kind that the dataset has.
+            val futures = records.hasFutures || records.hasOther
+            val detailed = records.hasTradeDetail || futures
             if (detailed) w.write(TRADE_DETAIL_HEADER)
-            if (records.hasFutures) w.write(DatasetFuturesDetail.COLUMNS.joinToString("") { ",$it" })
+            if (futures) w.write(DatasetFuturesDetail.COLUMNS.joinToString("") { ",$it" })
+            if (records.hasOther) w.write(DatasetOther.COLUMNS.joinToString("") { ",$it" })
             w.write("\n")
             val sb = StringBuilder(128)
             for (i in 0 until records.size) {
@@ -292,7 +302,8 @@ class FileDatasetCatalog(
                 records.availableAt(i)?.let { sb.append(it) }
                 fun more(column: Int) { sb.append(','); records.value(i, column)?.let { sb.append(it.toString()) } }
                 if (detailed) { more(RecordTable.TURNOVER); more(RecordTable.TAKER_BUY_VOLUME) }
-                if (records.hasFutures) RecordTable.FUTURES.forEach(::more)
+                if (futures) RecordTable.FUTURES.forEach(::more)
+                if (records.hasOther) RecordTable.OTHERS.forEach(::more)
                 sb.append('\n')
                 w.write(sb.toString())
             }
@@ -310,6 +321,7 @@ class FileDatasetCatalog(
             availableAtMs = p.getOrNull(11)?.takeIf { it.isNotEmpty() }?.toLongOrNull(),
             turnover = d(TRADE_DETAIL_AT), takerBuyVolume = d(TRADE_DETAIL_AT + 1),
             futures = if (p.size > FUTURES_AT) DatasetFuturesDetail.state { d(FUTURES_AT + it) } else null,
+            other = if (p.size > OTHER_AT) DatasetOther.bar { d(OTHER_AT + it) } else null,
         )
     }
 
@@ -321,6 +333,7 @@ class FileDatasetCatalog(
         const val TRADE_DETAIL_HEADER = ",turnover,taker_buy_volume"
         private const val TRADE_DETAIL_AT = 12
         private const val FUTURES_AT = 14
+        private const val OTHER_AT = 20
         private const val STAGING_PREFIX = ".staging-"
         /** About the length of one saved row. */
         private const val ROW_BYTES = 80L

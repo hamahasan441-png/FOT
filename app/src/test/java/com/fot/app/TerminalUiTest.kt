@@ -22,6 +22,7 @@ import com.fot.feature.workspace.terminal.ChartTemplatesScreen
 import com.fot.feature.workspace.terminal.ChartTerminalScreen
 import com.fot.feature.workspace.terminal.StrategyBuilderScreen
 import com.fot.feature.workspace.terminal.TerminalController
+import com.fot.core.charts.template.ReadingMode
 import com.fot.feature.workspace.terminal.ChartToolboxTab
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -313,6 +314,24 @@ class TerminalUiTest {
         val path = c.drawingObjects(0).single()
         assertEquals(3, path.anchors.size)
         assertTrue(path.anchors.zipWithNext().all { (a, b) -> a.timeMs < b.timeMs } && path.anchors[1].price > path.anchors[0].price)
+        assertNull(c.state.activeDrawingTool)
+    }
+
+    @Test
+    fun aReadingThatArrivesWhileTheOwnerDrawsDoesNotMoveTheChart() {
+        val c = controller()
+        c.readings.choose(ReadingMode.OFF)
+        setTerminal(c)
+        scrollClick("terminal_draw_toggle")
+        scrollClick("terminal_drawing_tool_PATH")
+        fun tap(x: Float, y: Float) { rule.onNodeWithTag("terminal_chart_pane_0").performTouchInput { click(center + androidx.compose.ui.geometry.Offset(x, y)) }; rule.waitForIdle() }
+        tap(-120f, 30f)
+        tap(-40f, -40f)
+        tap(40f, 30f)
+        rule.runOnIdle { c.readings.choose(ReadingMode.SMART) }
+        ShellTestSupport.reading(rule, c)
+        tap(40f, 30f)
+        assertEquals("the second tap on the last corner ends the path", 3, c.drawingObjects(0).single().anchors.size)
         assertNull(c.state.activeDrawingTool)
     }
 

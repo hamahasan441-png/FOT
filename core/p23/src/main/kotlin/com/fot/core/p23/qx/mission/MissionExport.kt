@@ -103,8 +103,9 @@ class MissionExport(
                         val run = got.replay
                         reruns += RuleRerun(c.number, plan, when (run.sameAsStored) { true -> Rerun.SAME; false -> Rerun.DIFFERENT; null -> Rerun.NOT_COMPARED }, run.trades)
                         entry("$folder/rule.csv") { o -> o.row("part", "text"); run.rule.forEach { (a, b) -> o.row(a, b) } }
+                        entry("$folder/numbers.csv") { o -> o.row("number", "value", "how"); run.numbers.forEach { o.row(it.name, it.value, it.how) } }
                         entry("$folder/windows.csv") { o -> writeWindows(o, run.windows) }
-                        entry("$folder/trades.csv") { o -> writeTrades(o, run.windows) }
+                        entry("$folder/trades.csv") { o -> writeTrades(o, run.windows, run.timeframe.minutes * 60_000L) }
                         entry("$folder/equity.csv") { o -> writeEquity(o, run.windows) }
                     }
                 }
@@ -130,11 +131,16 @@ class MissionExport(
         for (w in windows) o.row(w.number, time(w.trainFromMs), time(w.fromMs), time(w.toMs), w.counted, w.reason, w.trades.size, w.returnPct, w.baselinePct, w.holdPct)
     }
 
-    private fun writeTrades(o: Appendable, windows: List<QxReplayWindow>) {
-        o.row("window", "counted", "trade", "direction", "entry_utc", "exit_utc", "entry_price", "exit_price", "first_stop", "last_stop", "target", "quantity", "risk", "gross", "commission", "spread", "slippage", "swap", "net", "r", "exit_reason",
+    /** The signal bar opens at `signal_bar_utc` and confirms the signal when it closes. A test on bars sends the order at that moment, and `entry_utc` opens the bar that filled it. */
+    private fun writeTrades(o: Appendable, windows: List<QxReplayWindow>, barMs: Long) {
+        o.row("window", "counted", "trade", "direction", "signal_bar_utc", "confirmed_utc", "order_utc", "entry_utc", "exit_utc", "entry_price", "exit_price", "first_stop", "last_stop", "target", "quantity", "risk", "gross", "commission", "spread", "slippage", "swap", "net", "r", "exit_reason",
             "stop_and_target_in_one_bar", "worst_r", "best_r", "bars", "regime")
-        for (w in windows) for (t: SimulatedTrade in w.trades) o.row(w.number, w.counted, t.id, t.direction.name, time(t.entryTimeMs), time(t.exitTimeMs), t.entryPrice, t.exitPrice, t.initialStopPrice, t.finalStopPrice, t.targetPrice, t.quantity, t.initialRiskAmount,
-            t.grossPnl, t.commission, t.spreadCost, t.slippageCost, t.swapCost, t.netPnl, t.rMultiple, t.exitReason, t.ambiguousIntrabar, t.maeR, t.mfeR, t.durationBars, t.entryRegime)
+        for (w in windows) for (t: SimulatedTrade in w.trades) {
+            val signal = t.entryContext["signalTimeMs"]?.toLongOrNull()
+            val confirmed = signal?.let { time(it + barMs) }
+            o.row(w.number, w.counted, t.id, t.direction.name, signal?.let(::time), confirmed, confirmed, time(t.entryTimeMs), time(t.exitTimeMs), t.entryPrice, t.exitPrice, t.initialStopPrice, t.finalStopPrice, t.targetPrice, t.quantity, t.initialRiskAmount,
+                t.grossPnl, t.commission, t.spreadCost, t.slippageCost, t.swapCost, t.netPnl, t.rMultiple, t.exitReason, t.ambiguousIntrabar, t.maeR, t.mfeR, t.durationBars, t.entryRegime)
+        }
     }
 
     private fun writeEquity(o: Appendable, windows: List<QxReplayWindow>) {
@@ -177,6 +183,7 @@ class MissionExport(
             - `steps.csv`, `rules.csv`: the steps and the rules
             - `tries.csv`, `searches.json`: every strategy that a search tried, also the bad ones
             - `rule-N/trades.csv`, `equity.csv`, `windows.csv`, `rule.csv`: the test windows of rule N, computed again for this file
+            - `rule-N/numbers.csv`: these windows together, with how each number was measured
             - `rule-N/experiment.json`: the stored test with its hash
             - `manifest.json`: the SHA-256 of every file and whether the test gave the same trades again
 

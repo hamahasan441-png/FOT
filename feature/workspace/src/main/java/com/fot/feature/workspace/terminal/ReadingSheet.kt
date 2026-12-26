@@ -222,7 +222,7 @@ private fun Engines(r: ChartReading) {
             FotText(g.label, color = t.colors.accent, style = t.type.label)
             lines[g].orEmpty().forEach { (id, words) -> FotKeyValueRow("${id.number} ${id.label}", words, mono = false) }
         }
-        FotText("They calculated for ${r.tookMs} ms on this phone.", color = t.colors.textMuted, style = t.type.caption)
+        FotText("They calculated for ${r.tookMs} ms on this phone.${ReadingWords.slowest(r.readings)}", color = t.colors.textMuted, style = t.type.caption, modifier = Modifier.testTag("reading_engine_time"))
     }
 }
 

@@ -51,25 +51,28 @@ enum class MarketDataNeed {
     FUNDING,
     OPEN_INTEREST,
     LONG_SHORT,
-    TOP_LONG_SHORT;
+    TOP_LONG_SHORT,
+    /** The bars of another market over the same time. */
+    OTHER_MARKET;
 
-    private val field: FactorField? get() = when (this) {
-        VOLUME -> FactorField.VOLUME
-        TRADED_VALUE -> FactorField.VWAP
-        BUY_VOLUME -> FactorField.BOUGHT
-        FUNDING -> FactorField.FUNDING
-        OPEN_INTEREST -> FactorField.OPEN_INTEREST
-        LONG_SHORT -> FactorField.LONG_SHORT
-        TOP_LONG_SHORT -> FactorField.TOP_LONG_SHORT
-        else -> null
+    private val fields: Set<FactorField> get() = when (this) {
+        VOLUME -> setOf(FactorField.VOLUME)
+        TRADED_VALUE -> setOf(FactorField.VWAP)
+        BUY_VOLUME -> setOf(FactorField.BOUGHT)
+        FUNDING -> setOf(FactorField.FUNDING)
+        OPEN_INTEREST -> setOf(FactorField.OPEN_INTEREST)
+        LONG_SHORT -> setOf(FactorField.LONG_SHORT)
+        TOP_LONG_SHORT -> setOf(FactorField.TOP_LONG_SHORT)
+        OTHER_MARKET -> FactorField.entries.filterTo(LinkedHashSet()) { it.ofOther }
+        else -> emptySet()
     }
 
     companion object {
         /** What a strategy must declare when its formulas read [fields]. */
-        fun of(fields: Set<FactorField>): Set<MarketDataNeed> = entries.filterTo(LinkedHashSet()) { need -> need.field?.let { it in fields } == true }
+        fun of(fields: Set<FactorField>): Set<MarketDataNeed> = entries.filterTo(LinkedHashSet()) { need -> need.fields.any { it in fields } }
 
         /** What a formula must be able to read when a strategy declares [needs]. */
-        fun fields(needs: Set<MarketDataNeed>): Set<FactorField> = needs.mapNotNullTo(LinkedHashSet()) { it.field }
+        fun fields(needs: Set<MarketDataNeed>): Set<FactorField> = needs.flatMapTo(LinkedHashSet()) { it.fields }
     }
 }
 

@@ -91,6 +91,13 @@ class QxAiDiscoveryTest {
     private fun parse(recipe: QxStrategyRecipe) = QxAiDiscovery.parseDraft("fixture", "BTCUSDT", Timeframe.H1, "user/model", "audit",
         Json.encodeToString(QxStrategyRecipe.serializer(), recipe))
 
+    @Test fun aProposalThatMixesUnitsIsRefusedAndAStoredOneStaysOpen() {
+        val mixed = factor.copy(formula = "mean(close, 5) + ts_rank(volume, 5)")
+        assertTrue((parse(mixed) as QxDiscoveryResult.Blocked).reason.contains("mixes price with a plain number"))
+        assertTrue(parse(factor.copy(formula = "alpha101_018")) is QxDiscoveryResult.Blocked)
+        assertTrue(mixed.errors().isEmpty())
+    }
+
     @Test fun aFactorFormulaBecomesAValidatedStrategy() {
         val draft = (parse(factor) as QxDiscoveryResult.Proposed).draft
         val strategy = QxRecipeCompiler.compile(draft, AssetClass.CRYPTO, 1800000000000L)

@@ -16,12 +16,15 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.core.app.ActivityOptionsCompat
 import androidx.test.core.app.ApplicationProvider
 import com.fot.core.designsystem.theme.FotTheme
@@ -152,6 +155,44 @@ class BackupUiTest {
         said(new, "is deleted")
         waitUntil { new.backups.earlier == null }
         assertEquals(RestoreOutcome.NONE, new.start())
+    }
+
+    @Test
+    fun aPasswordLocksTheFile() {
+        val old = Phone("old").apply { start() }
+        old.controller.terminal.toggleLinkSymbol()
+        show(old)
+        click("backup_lock")
+        fun enabled(tag: String) = SemanticsProperties.Disabled !in rule.onNodeWithTag(tag).fetchSemanticsNode().config
+        rule.onNodeWithTag("backup_password").performTextInput("ten letters")
+        assertFalse("written once only", enabled("backup_save"))
+        rule.onNodeWithTag("backup_password_again").performTextInput("ten letters")
+        assertTrue(enabled("backup_save"))
+        click("backup_save")
+        said(old, "locked with your password")
+        assertEquals("FOTLOCK1", String(file.readBytes().copyOf(8)))
+
+        // Without the password in memory nothing is written, above all no open file.
+        file.writeText("other")
+        rule.runOnIdle { old.backups.save({ file.outputStream() }, { file.inputStream() }, priceHistory = true, lock = true) }
+        said(old, "the password was not kept")
+        assertEquals("other", file.readText())
+
+        rule.runOnIdle { old.backups.keep("ten letters"); old.backups.save({ file.outputStream() }, { file.inputStream() }, priceHistory = true, lock = true) }
+        said(old, "locked with your password")
+        val new = Phone("new").apply { start() }
+        show(new)
+        click("backup_open")
+        waitUntil { new.backups.locked != null && new.backups.working == null }
+        rule.onNodeWithTag("backup_open_password").performTextInput("ten letterz")
+        click("backup_unlock")
+        said(new, "does not open the file")
+        waitUntil { new.backups.locked != null }
+        rule.onNodeWithTag("backup_open_password").performTextReplacement("ten letters")
+        click("backup_unlock")
+        waitUntil { new.backups.prepared != null && new.backups.working == null }
+        rule.onNodeWithTag("backup_open_password").assertDoesNotExist()
+        shows("backup_prepared", "The file is whole")
     }
 
     @Test

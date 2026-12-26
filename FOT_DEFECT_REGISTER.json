@@ -1,9 +1,9 @@
 {
  "schema": 1,
- "updated_on": "2026-12-25",
+ "updated_on": "2026-12-26",
  "note": "Only findings that were checked in the code. Older repairs are in fot-qx/integration/PHASE03_POINT_IN_TIME_REPAIRS.md and PHASE13_VERIFICATION.md.",
  "counts": {
-  "FIXED": 46,
+  "FIXED": 48,
   "KEPT": 2,
   "OPEN": 2,
   "BLOCKED": 1
@@ -953,6 +953,42 @@
     "app/src/test/java/com/fot/app/TradeFlowUiTest.kt"
    ],
    "remaining": "Seven tests in one process: 4 of 7 runs were stuck before the repair, 0 of 8 after it."
+  },
+  {
+   "id": "DEF-052",
+   "severity": "LOW",
+   "area": "Research",
+   "title": "The mean of the worst trades counted one trade too many",
+   "effect": "1.0 - 0.95 is a little more than 0.05 in the arithmetic of a computer, so 6 of 100 results were taken instead of 5. The tail loss of a rule looked better than it was.",
+   "status": "FIXED",
+   "repair": "TailMetrics.cvar takes the rounding error away before it rounds up.",
+   "tests": [
+    "StatisticalValidationTest",
+    "RunNumbersTest"
+   ],
+   "commit": "796cc843",
+   "files": [
+    "core/autonomous/src/main/kotlin/com/fot/core/autonomous/stats/TailMetrics.kt"
+   ],
+   "remaining": ""
+  },
+  {
+   "id": "DEF-053",
+   "severity": "MEDIUM",
+   "area": "Chart",
+   "title": "The price scale jumped while the owner was drawing",
+   "effect": "The engines read the chart on a thread of their own, and their marks can widen the price scale. When a reading arrived between two taps, the second tap on the last corner missed it, so a path did not end. A test found it by chance on the main branch after the merge of pull request 58. The same moment made a second test count three new paints.",
+   "status": "FIXED",
+   "repair": "While a drawing tool is chosen, a new reading does not change the scale. Tests that measure the chart wait for the first reading.",
+   "tests": [
+    "TerminalUiTest.aReadingThatArrivesWhileTheOwnerDrawsDoesNotMoveTheChart",
+    "C01ChartInstrumentTest"
+   ],
+   "commit": "",
+   "files": [
+    "feature/workspace/src/main/java/com/fot/feature/workspace/terminal/ChartPaneView.kt"
+   ],
+   "remaining": "In X the scenarios also add places after the last bar, and a new bar moves the chart as before."
   }
  ]
 }

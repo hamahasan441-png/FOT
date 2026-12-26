@@ -10,6 +10,7 @@ object LogRedactor {
     private val jwt = Regex("\\beyJ[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]{8,}\\b")
     private val pem = Regex("-----BEGIN [A-Z ]*PRIVATE KEY-----[\\s\\S]*?-----END [A-Z ]*PRIVATE KEY-----")
     private val skToken = Regex("\\bsk-[A-Za-z0-9_-]{8,}\\b")
+    private val googleKey = Regex("\\bAIza[A-Za-z0-9_-]{35}")
     private val email = Regex("\\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}\\b")
 
     fun redact(input: String): String {
@@ -18,6 +19,7 @@ object LogRedactor {
         out = assignment.replace(out) { m -> "${m.groupValues[1]}=[REDACTED]" }
         out = jwt.replace(out, "[REDACTED_JWT]")
         out = skToken.replace(out, "[REDACTED_KEY]")
+        out = googleKey.replace(out, "[REDACTED_KEY]")
         out = email.replace(out, "[REDACTED_EMAIL]")
         return out
     }

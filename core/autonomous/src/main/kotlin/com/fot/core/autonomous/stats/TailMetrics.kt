@@ -31,7 +31,8 @@ object TailMetrics {
     fun cvar(values: DoubleArray, confidence: Double): Double? {
         if (values.isEmpty() || !StatMath.allFinite(values) || confidence <= 0.0 || confidence >= 1.0) return null
         val sorted = values.sortedArray()
-        val k = kotlin.math.ceil((1.0 - confidence) * sorted.size).toInt().coerceIn(1, sorted.size)
+        // 1.0 - 0.95 is a little more than 0.05, which would count one outcome too many for 100 trades.
+        val k = kotlin.math.ceil((1.0 - confidence) * sorted.size - 1e-9).toInt().coerceIn(1, sorted.size)
         var s = 0.0
         for (i in 0 until k) s += sorted[i]
         return s / k

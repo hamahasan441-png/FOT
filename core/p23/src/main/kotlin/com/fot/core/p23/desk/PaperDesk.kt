@@ -9,6 +9,7 @@ import com.fot.core.autonomous.paper.PaperRiskPolicy
 import com.fot.core.autonomous.paper.PaperSessionRoll
 import com.fot.core.autonomous.paper.PaperTradingEngine
 import com.fot.core.autonomous.paper.SharedPaperRisk
+import com.fot.core.indicators.factor.FactorPanel
 import com.fot.core.marketdata.ProviderResult
 import com.fot.core.marketdata.SeriesKey
 import com.fot.core.model.Candle
@@ -16,6 +17,7 @@ import com.fot.core.model.Timeframe
 import com.fot.core.p23.marketdata.live.LiveSources
 import com.fot.core.p23.storage.P23JsonStore
 import com.fot.core.p23.storage.StoreLoadResult
+import com.fot.core.strategy.model.MarketDataNeed
 import com.fot.core.strategy.model.StrategyDefinition
 import java.io.File
 
@@ -91,6 +93,8 @@ class PaperDesk(
     @Synchronized fun add(plan: SlotPlan, history: List<Candle>, nowMs: Long): String? {
         obstacle(plan)?.let { return it }
         if (history.size < MIN_HISTORY) return "${plan.series.label} has only ${history.size} finished bars. A strategy needs $MIN_HISTORY to begin."
+        val given = FactorPanel.fields(history, tradedVolume = true)
+        MarketDataNeed.fields(plan.strategy.requiredMarketData).firstOrNull { it !in given }?.let { return "${plan.name} needs ${it.need}. Live bars of ${plan.series.label} do not have it, so the rule could never trade." }
         val known = bars.bars(key(plan.series))
         val shared = state.slots.any { it.series == plan.series }
         if (shared && known.isEmpty() || shared && history.none { it.openTimeEpochMs <= known.last().openTimeEpochMs + plan.series.stepMs }) return "Bars of ${plan.series.label} are missing. Let the desk catch up first."

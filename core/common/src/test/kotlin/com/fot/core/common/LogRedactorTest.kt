@@ -29,6 +29,14 @@ class LogRedactorTest {
     }
 
     @Test
+    fun `redacts a key of google`() {
+        val key = "AIza" + "Sy0123456789abcdefghijklmnopqrstuvw"
+        val out = LogRedactor.redact("asked with $key today")
+        assertFalse(out, out.contains(key))
+        assertTrue(out.startsWith("asked with [REDACTED") && out.endsWith("today"))
+    }
+
+    @Test
     fun `keeps ordinary diagnostic text unchanged`() {
         val input = "Sync finished: 3 items, correlation=abc123"
         assertEquals(input, LogRedactor.redact(input))

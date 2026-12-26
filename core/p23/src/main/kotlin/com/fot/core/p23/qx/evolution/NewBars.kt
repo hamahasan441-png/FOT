@@ -15,11 +15,13 @@ internal class NewBars(private val catalog: DatasetCatalog, private val developm
     /** The bars from [first] on are new; the ones before them only warm the indicators up. */
     class Found(val series: MarketSeries, val first: Int, val datasetId: String, val fingerprint: String)
 
-    /** From the dataset that goes on longest. Null when it has fewer than [atLeast] new bars. [needs]: only datasets that give these values. */
-    fun after(symbol: String, timeframe: Timeframe, from: Long, warmUp: Int, atLeast: Int, needs: Set<FactorField>): Found? {
+    /** From the dataset that goes on longest. Null when it has fewer than [atLeast] new bars. [needs]: only datasets that give these values. A rule that compares two markets needs the same [other] one again. */
+    fun after(symbol: String, timeframe: Timeframe, from: Long, warmUp: Int, atLeast: Int, needs: Set<FactorField>, other: String? = null): Found? {
         val step = timeframe.minutes * 60_000L
         val name = ResearchGoal.plain(symbol)
-        val (d, end) = catalog.list().filter { ResearchGoal.plain(it.instrument) == name && it.resolution.timeframe == timeframe && FactorMarket.blocked(it) == null && FactorMarket.fields(it).containsAll(needs) }
+        if (other == null && needs.any { it.ofOther }) return null
+        val beside = other?.takeIf { needs.any { it.ofOther } }?.let(ResearchGoal::plain)
+        val (d, end) = catalog.list().filter { beside == null || ResearchGoal.plain(it.other?.instrument.orEmpty()) == beside }.filter { ResearchGoal.plain(it.instrument) == name && it.resolution.timeframe == timeframe && FactorMarket.blocked(it) == null && FactorMarket.fields(it).containsAll(needs) }
             .mapNotNull { d -> developmentLimit(d.datasetId)?.let { limit -> d to minOf(d.timeRangeUtc.lastEventMs, if (limit == Long.MAX_VALUE) limit else limit - step) } }
             .filter { (_, end) -> end >= from }.sortedWith(compareByDescending<Pair<DatasetManifest, Long>> { it.second }.thenBy { it.first.datasetId }).firstOrNull() ?: return null
         // A closed market has far fewer bars than its clock time.

@@ -43,6 +43,15 @@ internal object ShellTestSupport {
         rule.waitForIdle()
     }
 
+    /**
+     * Waits for the first reading of the engines. It is worked out on a thread of its own, and its marks can widen the
+     * price scale. A test that measures the chart, or taps twice at one place, must not meet that moment.
+     */
+    fun reading(rule: androidx.compose.ui.test.junit4.ComposeTestRule, c: com.fot.feature.workspace.terminal.TerminalController) {
+        rule.waitUntil(60_000) { ShadowLooper.idleMainLooper(); c.readingOf() != null }
+        rule.waitForIdle()
+    }
+
     /** Opens a section of Research from its list. */
     fun section(rule: ComposeContentTestRule, tag: String) {
         rule.onNodeWithTag("quant_section_menu").performClick()

@@ -7,6 +7,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -14,6 +18,7 @@ import com.fot.core.designsystem.components.FotBadge
 import com.fot.core.designsystem.components.FotCard
 import com.fot.core.designsystem.components.FotSectionHeader
 import com.fot.core.designsystem.components.FotText
+import com.fot.core.designsystem.components.FotTextField
 import com.fot.core.designsystem.components.FotTone
 import com.fot.core.designsystem.theme.FotTheme
 import com.fot.core.fixtures.SyntheticFixtures
@@ -30,31 +35,39 @@ fun WatchlistPanel(controller: TerminalController) {
         onDispose { controller.watchlistShown = false }
     }
     val settings = controller.liveSettings
-    val (bank, exchange) = settings.instruments.partition(LiveSources::isJForex)
+    val datasets = controller.openedDatasets()
+    var filter by rememberSaveable { mutableStateOf("") }
+    val long = settings.instruments.size + datasets.size > MANY
+    if (long) FotTextField(value = filter, onValueChange = { filter = it.take(24) }, label = "Find in this list", testTag = "watchlist_filter")
+    val wanted = if (long) filter.trim() else ""
+    fun shown(i: Instrument) = i.symbol.contains(wanted, true) || i.displayName.contains(wanted, true)
+    val (bank, exchange) = settings.instruments.filter(::shown).partition(LiveSources::isJForex)
     FotSectionHeader(title = "Live crypto", eyebrow = "BINANCE SPOT")
     if (exchange.isEmpty() || !settings.active) Note(
-        if (exchange.isEmpty()) "No live symbol yet. Add one in Research, under \"Live crypto candles\"." else "Live data is switched off. Switch it on in Research, under \"Live crypto candles\".")
+        if (wanted.isNotEmpty() && settings.active) "No live symbol with this name." else if (exchange.isEmpty()) "No live symbol yet. Add one in Research, under \"Live crypto candles\"." else "Live data is switched off. Switch it on in Research, under \"Live crypto candles\".")
     LiveRows(controller, exchange)
     if (bank.isNotEmpty()) {
         FotSectionHeader(title = "Live currencies and metals", eyebrow = "DUKASCOPY")
         if (!settings.bridgeActive) Note("The JForex bridge is switched off. Switch it on in Settings, under \"Dukascopy\".")
         LiveRows(controller, bank)
     }
-    val datasets = controller.openedDatasets()
-    if (datasets.isNotEmpty()) {
+    if (datasets.any { shown(it.instrument) }) {
         FotSectionHeader(title = "Imported datasets", eyebrow = "HISTORY")
-        datasets.forEach { set ->
+        datasets.filter { shown(it.instrument) }.forEach { set ->
             val last = set.series.candles.lastOrNull()?.takeIf { controller.state.replayAsOfMs == null }
             PriceRow(controller, set.instrument, last?.close, null, "HISTORY", FotTone.INFO, set.instrument.displayName)
         }
     }
     FotSectionHeader(title = "Demo", eyebrow = "MADE-UP PRICES")
     Note("These prices are made up and never change. They are for trying the app without data.")
-    SyntheticFixtures.watchlist().forEach { row ->
+    SyntheticFixtures.watchlist().filter { shown(it.instrument) }.forEach { row ->
         PriceRow(controller, row.instrument, row.quote.last, row.quote.changePercent, if (row.quote.freshness == DataFreshness.FRESH) "DEMO" else "DEMO ${row.quote.freshness.name}",
             FotTone.NEUTRAL, "${row.instrument.assetClass.label} · ${row.instrument.displayName}")
     }
 }
+
+/** A longer list than this gets a search. */
+private const val MANY = 6
 
 @Composable
 private fun LiveRows(controller: TerminalController, instruments: List<Instrument>) = instruments.forEach { instrument ->

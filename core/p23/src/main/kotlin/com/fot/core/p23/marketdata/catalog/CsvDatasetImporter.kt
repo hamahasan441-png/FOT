@@ -73,6 +73,8 @@ data class CsvImportRequest(
      * the publication times of the source can say so. In every other file such a column is left out.
      */
     val statesFutures: Boolean = false,
+    /** The file has [DatasetOther.COLUMNS]. Only [SideBySide] writes such a file. */
+    val other: DatasetOther? = null,
 ) {
     companion object {
         const val DEFAULT_MAX_FILE_BYTES: Long = 2L * 1024 * 1024 * 1024
@@ -132,7 +134,7 @@ class CsvDatasetImporter(
         val index = HashMap<String, Int>()
         val ignored = ArrayList<String>()
         names.forEachIndexed { i, n ->
-            val key = ALIASES[n] ?: n.takeIf { request.statesFutures && it in DatasetFuturesDetail.COLUMNS }
+            val key = ALIASES[n] ?: n.takeIf { request.statesFutures && it in DatasetFuturesDetail.COLUMNS || request.other != null && it in DatasetOther.COLUMNS }
             if (key == null || index.containsKey(key)) ignored.add(n.ifBlank { "<blank $i>" }) else index[key] = i
         }
         // An export that writes no offset beside each time can state UTC in the name of the column.
@@ -156,6 +158,7 @@ class CsvDatasetImporter(
         val takerBuyCol = index["taker_buy_volume"]
         val futuresCols = DatasetFuturesDetail.COLUMNS.map { index[it] }
         val hasFutures = hasOhlc && futuresCols.any { it != null }
+        val otherCols = DatasetOther.COLUMNS.map { index[it] }
         var droppedDetail = 0L
         var droppedFutures = 0L
         var still = 0L
@@ -301,7 +304,8 @@ class CsvDatasetImporter(
             if (table.bytesForNextRow() > request.maxTableBytes) {
                 return ImportResult.Rejected("TOO_LARGE_FOR_MEMORY", "The file needs more than ${request.maxTableBytes / (1024 * 1024)} MB of memory after ${table.size} rows. Split it into shorter date ranges and import each one.", rowErrors.toList())
             }
-            table.add(DatasetRecord(epochMs, o, h, l, c, vol, bid, ask, price, size, side, availableAt, turnover, takerBuy, futures))
+            table.add(DatasetRecord(epochMs, o, h, l, c, vol, bid, ask, price, size, side, availableAt, turnover, takerBuy, futures,
+                if (request.other == null) null else DatasetOther.bar { k -> (num(otherCols[k]) as? NumParse.Ok)?.value }))
         }
         if (dataRows == 0L) return ImportResult.Rejected("NO_DATA_ROWS", "The file has a header but no data rows.")
         if (table.size == 0) return ImportResult.Rejected("NO_VALID_ROWS", "No row passed validation ($rejected rejected).", rowErrors.toList())
@@ -373,7 +377,7 @@ class CsvDatasetImporter(
         val identity = "${idPart(request.instrument)}|${request.assetClass.name}|${idPart(request.venue)}|${request.instrumentType.name}|${resolution.label}"
         // The same prices known at other times are other point-in-time data. Only datasets that state
         // availability or trade detail get an extra part, so every earlier dataset ID stays the same.
-        val extras = listOfNotNull(availability?.fingerprint, tradeDetail?.fingerprint).joinToString("") { "|$it" }
+        val extras = listOfNotNull(availability?.fingerprint, tradeDetail?.fingerprint, request.other?.let { "other|${idPart(it.instrument)}|${idPart(it.venue)}" }).joinToString("") { "|$it" }
         val datasetId = "ds-" + Hashing.sha256("$fingerprint|$identity$extras").take(32)
 
         var first = Long.MAX_VALUE
@@ -411,6 +415,7 @@ class CsvDatasetImporter(
             tradeDetail = tradeDetail,
             averageSpread = if (quotes > 0) spreads / quotes else request.averageSpread,
             futuresDetail = futuresDetail,
+            other = request.other,
         )
         return when (val outcome = catalog.get(datasetId)?.let { RegisterOutcome.AlreadyPresent(it) } ?: catalog.register(manifest, table)) {
             is RegisterOutcome.Registered -> ImportResult.Success(outcome.manifest, deduplicated = false)
@@ -462,7 +467,7 @@ class CsvDatasetImporter(
                 row[0] = table.value(i, RecordTable.OPEN); row[1] = table.value(i, RecordTable.HIGH)
                 row[2] = table.value(i, RecordTable.LOW); row[3] = table.value(i, RecordTable.CLOSE)
                 row[4] = if (hasVolume) table.value(i, RecordTable.VOLUME) else null
-                h.add(table.timestamp(i), row, table.futuresAt(i))
+                h.add(table.timestamp(i), row, table.futuresAt(i), table.otherAt(i))
             }
             return h.finish()
         }

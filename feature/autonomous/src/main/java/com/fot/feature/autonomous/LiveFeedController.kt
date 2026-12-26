@@ -11,6 +11,7 @@ import com.fot.core.p23.marketdata.fetch.DownloadTransport
 import com.fot.core.p23.marketdata.live.BinanceSpotProvider
 import com.fot.core.p23.marketdata.live.BridgeListing
 import com.fot.core.p23.marketdata.live.BridgeStatus
+import com.fot.core.p23.marketdata.live.ExchangeListing
 import com.fot.core.p23.marketdata.live.JForexBridgeSource
 import com.fot.core.p23.marketdata.live.LiveBarSource
 import com.fot.core.p23.marketdata.live.LiveFeedRunner
@@ -143,6 +144,26 @@ class LiveFeedController internal constructor(
                     is ProviderResult.Success -> bankInstruments = got.value
                     is ProviderResult.Failure -> message = got.message
                     null -> {}
+                }
+            }
+        }
+    }
+
+    /** Every pair that the exchange trades, or empty before the owner asked for them. */
+    var exchangeMarkets: List<ExchangeListing> by mutableStateOf(emptyList())
+        private set
+
+    fun loadExchangeMarkets() {
+        if (checking || !settings.active) return
+        checking = true
+        message = null
+        thread(name = "fot-exchange-markets", isDaemon = true) {
+            val got = runCatching { provider.markets() }.getOrElse { ProviderResult.Failure("LIST_FAILED", "The list could not be read: ${it.javaClass.simpleName}.") }
+            publish {
+                checking = false
+                when (got) {
+                    is ProviderResult.Success -> exchangeMarkets = got.value
+                    is ProviderResult.Failure -> message = got.message
                 }
             }
         }

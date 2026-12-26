@@ -38,6 +38,8 @@ sealed interface BackupResult {
     /** [leftOut] names files that hold a text like an AI key and were not written. */
     data class Done(val manifest: BackupManifest, val leftOut: List<String> = emptyList()) : BackupResult
     data class Refused(val message: String) : BackupResult
+    /** The file needs its password. [wrong] when one was given that does not open it. */
+    data class Locked(val wrong: Boolean) : BackupResult
 }
 
 /** What happened to a restore when the app started. */
@@ -48,7 +50,7 @@ enum class RestoreOutcome { NONE, RESTORED, FAILED }
  *
  * The AI key, the identity of this installation and the record of AI spending are kept outside [root], so a
  * backup never holds them. A file with a text like an AI key, for example one that was typed into the chat,
- * is left out as well.
+ * is left out as well. With a password the whole file is locked ([BackupLock]).
  *
  * A restore never writes into data that is in use. The file is checked and unpacked next to it ([prepare]),
  * the owner agrees ([agree]), and the app exchanges the folders when it starts again, before anything reads
@@ -79,11 +81,11 @@ class AppBackup(
         File(root, top).walkTopDown().filter { it.isFile }.map { it.relativeTo(root).invariantSeparatorsPath }.filter { belongs(it) && (priceHistory || !isPrice(it)) }
     }.sorted()
 
-    /** Writes the backup to [out] and closes it. */
-    fun write(out: OutputStream, priceHistory: Boolean): BackupResult = try {
+    /** Writes the backup to [out] and closes it. Only [password] opens it again, when there is one. */
+    fun write(out: OutputStream, priceHistory: Boolean, password: CharArray? = null): BackupResult = try {
         val written = ArrayList<BackupFile>()
         val leftOut = ArrayList<String>()
-        ZipOutputStream(out.buffered()).use { zip ->
+        ZipOutputStream((if (password == null) out else BackupLock.lock(out, password)).buffered()).use { zip ->
             for (path in list(priceHistory)) {
                 val file = File(root, path)
                 if (file.length() > WHOLE_BYTES) {
@@ -131,14 +133,26 @@ class AppBackup(
     }
 
     /** Reads a backup to its end and compares every byte with the list in it. Nothing is stored. */
-    fun check(input: InputStream): BackupResult = read(input, null)
+    fun check(input: InputStream, password: CharArray? = null): BackupResult = read(input, null, password)
 
     /** Checks a backup and unpacks it next to the data of the app, which stays as it is. */
-    fun prepare(input: InputStream): BackupResult {
+    fun prepare(input: InputStream, password: CharArray? = null): BackupResult {
         cancel()
-        val result = read(input, fresh)
+        val result = read(input, fresh, password)
         if (result !is BackupResult.Done) cancel()
         return result
+    }
+
+    private fun read(input: InputStream, into: File?, password: CharArray?): BackupResult = input.buffered().use { file ->
+        try {
+            if (!BackupLock.isLocked(file)) read(file, into)
+            else if (password == null) BackupResult.Locked(wrong = false)
+            else read(BackupLock.open(file, password), into)
+        } catch (_: BackupLock.WrongPassword) {
+            BackupResult.Locked(wrong = true)
+        } catch (_: IOException) {
+            DAMAGED
+        }
     }
 
     private fun read(input: InputStream, into: File?): BackupResult {
@@ -147,7 +161,7 @@ class AppBackup(
         // With a target the storage of the phone sets the limit, so a made-up file cannot fill it.
         var left = if (into == null) MAX_BYTES else minOf(MAX_BYTES, freeBytes() - KEEP_FREE_BYTES)
         try {
-            ZipInputStream(input.buffered()).use { zip ->
+            ZipInputStream(input).use { zip ->
                 while (true) {
                     val entry = zip.nextEntry ?: break
                     val name = entry.name
@@ -164,11 +178,15 @@ class AppBackup(
                     left -= size
                     found[name] = BackupFile(name, size, hash)
                 }
+                // The archive ends before its file does, and only the last piece of a locked file proves that nothing is missing.
+                copy(input, null, MAX_BYTES)
             }
         } catch (_: TooLarge) {
             return BackupResult.Refused(if (into == null) "The file is larger than a backup can be." else "This phone has not enough free storage for the backup.")
-        } catch (e: IOException) {
-            return BackupResult.Refused("The file is damaged or could not be read to its end.")
+        } catch (e: BackupLock.WrongPassword) {
+            throw e
+        } catch (_: IOException) {
+            return DAMAGED
         } catch (_: IllegalArgumentException) {
             return NOT_OURS
         }
@@ -283,8 +301,8 @@ class AppBackup(
         private val KEPT = listOf("fot/datasets", "fot/quotes", "fot/p2.2/jforex")
         /** Downloads that can be made again, and folders that are in use only while something runs. */
         private val NOT_SAVED = listOf("fot/p2.2/jforex/", "fot/archive-download/", "fot/researcher-download/", "fot/dataset-import/")
-        /** The usual form of a key of an AI provider. */
-        private val KEY = Regex("\\bsk-[A-Za-z0-9_-]{16,}")
+        /** The usual forms of a key of an AI provider. */
+        private val KEY = Regex("\\b(sk-[A-Za-z0-9_-]{16,}|AIza[A-Za-z0-9_-]{35})")
         private const val TRIES = 5
         private const val PAUSE_MS = 50L
         private const val WHOLE_BYTES = 16L * 1024 * 1024
@@ -294,6 +312,7 @@ class AppBackup(
         private const val KEEP_FREE_BYTES = 200L * 1024 * 1024
         private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
         private val NOT_OURS = BackupResult.Refused("This is no backup of FOT.")
+        private val DAMAGED = BackupResult.Refused("The file is damaged or could not be read to its end.")
 
         /** Whether a path is part of a backup, both when it is written and when it is read. */
         internal fun belongs(path: String): Boolean =

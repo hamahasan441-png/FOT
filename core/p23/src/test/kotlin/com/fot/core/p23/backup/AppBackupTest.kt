@@ -267,4 +267,32 @@ class AppBackupTest {
         val full = object : OutputStream() { override fun write(b: Int) { throw IOException("No space left on device") } }
         assertTrue("No space left" in refused(backup(phone).write(full, true)))
     }
+
+    @Test
+    fun `a locked backup opens with its password only`() {
+        val word = "correct horse battery".toCharArray()
+        // Longer than one piece of a locked file, and too mixed to be made smaller.
+        val long = ByteArray(200_000).also { java.util.Random(1).nextBytes(it) }
+        val old = filled("old", "A").also { File(it, "fot/datasets/v1/btc/more.bin").writeBytes(long) }
+        val file = ByteArrayOutputStream().also { assertTrue(backup(old).write(it, true, word) is BackupResult.Done) }.toByteArray()
+        assertFalse("drawings" in String(file, Charsets.ISO_8859_1))
+        val next = filled("next", "B")
+        val b = backup(next)
+        assertEquals(BackupResult.Locked(false), b.prepare(ByteArrayInputStream(file)))
+        assertEquals(BackupResult.Locked(true), b.prepare(ByteArrayInputStream(file), "correct horse".toCharArray()))
+        assertTrue("damaged" in refused(b.prepare(ByteArrayInputStream(file.copyOf(file.size - 1)), word)))
+        assertFalse("nothing was unpacked", b.agree())
+        assertEquals(6, (b.prepare(ByteArrayInputStream(file), word) as BackupResult.Done).manifest.files.size)
+        assertTrue(b.agree())
+        assertEquals(RestoreOutcome.RESTORED, backup(next).finish())
+        assertEquals("drawings A", next.text("fot/drawings.json"))
+        assertArrayEquals(long, File(next, "fot/datasets/v1/btc/more.bin").readBytes())
+    }
+
+    @Test
+    fun `a text like a key of Google is left out too`() {
+        val root = filled("phone", "A").apply { put("fot/p2.2/chat.json", "my key is AIza" + "b".repeat(35)) }
+        val done = backup(root).write(ByteArrayOutputStream(), true) as BackupResult.Done
+        assertEquals(listOf("fot/p2.2/chat.json"), done.leftOut)
+    }
 }

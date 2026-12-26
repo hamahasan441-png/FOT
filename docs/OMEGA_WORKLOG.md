@@ -53,6 +53,21 @@ indicator that are new. The other was a defect: a strategy without a rule of its
 
 Not run on the changed code yet: lint, the APK builds, the scans of `tools/`, the benchmarks. CI runs them after the push.
 
+### A failed check on the main branch after the merge of pull request 58
+
+`TerminalUiTest.aPathTakesCornersUntilTheLastOneIsTappedAgain` failed in CI on `d08d0596`. The same files had passed twice on
+`d92f9178`, so it was a matter of time. `C01ChartInstrumentTest.panningCreatesNoPaint` failed in the clean run here (10 paints before, 13 after).
+
+- **Cause, proved:** a test that lets the first reading of the engines arrive between the third and the fourth tap gave 0 drawings and 3 new paints. With the reading there before the first tap it gave 1 drawing and 0 paints.
+- **Repair in the app (DEF-053):** a reading that arrives while a drawing tool is chosen does not widen the price scale.
+- **Repair in the tests:** tests that count paints or places wait for the first reading.
+- The clean run was stopped for this and starts again from the repaired files.
+
+| Command | Exit code | Result |
+|---|---|---|
+| Clean run over `3b85856b`, stopped by hand before lint and the APK files | - | `:app` tests: 1 failed (`panningCreatesNoPaint`) |
+| Eight chart test classes of `:app` after the repair, with the new test `aReadingThatArrivesWhileTheOwnerDrawsDoesNotMoveTheChart` | 0 | 60 tests, 0 failed, 2 min 8 s |
+
 ### Next step
 
 Phase G: put the search, the frozen baseline, the critique and the exact dates into `MissionRunner`, then the form and the Lab.
@@ -314,7 +329,77 @@ The owner allowed two more hosts for this environment, so two checks ran for the
 The full run of all modules comes with the next slice. **No sign-in at Myfxbook was made.** The form of its answers comes from two published
 clients, so the first real one is still to be seen.
 
+### Slice: files of the version before OMEGA
+
+The unchanged tests of commit `460320a5` ran once more and kept the 1,321 folders and names that they wrote. The new code then read them.
+
+| Command | Exit code | Result |
+|---|---|---|
+| Tests of the old version (`:app:testDebugUnitTest :core:p23:test :core:autonomous:test`), folders kept | 0 | 19 minutes |
+| `OldFilesTest` over all its app folders: 1,540 records of 26 kinds, among them 9 missions, 10 frozen plans and 1,316 tries | 0 | Every value of the old text is in the new one. All 10 plans were prepared again from their data and gave the hash that they were saved with. No file was put aside |
+| A wider look, also over the files of the core tests: 5,804 records, among them 81 plans | - | No value was lost. Used once, not kept as a test |
+| `OldFilesTest` with `app/src/test/resources/old_files.zip`, six small folders of the same run | 0 | Runs with every test run |
+
+Left out: the folders of `AppBackupTest`, which hold letters instead of records, and one in which a test damages a file on purpose. The files are
+those of tests, so their content is made up. No file of a real phone was read.
+
+### Slice: two markets side by side
+
+A bar can carry the high, low and close of a second market with the same open time. `SideBySide` makes such a dataset from two saved ones, and
+only when their times are exactly the same, at least 95 % of the bars have a partner, and neither is made up while the other is real.
+
+- Four starting formulas and two parts of a strategy read the second market: a new extreme that it does not make (SMT), and which market moved further.
+- The reserved bars stay reserved: a pair and its two parts share bars, so the smallest limit of them counts for all (`sameBars`).
+- A rule that needs the second market gets no paper slot, because live bars do not have it. It says so.
+- Fingerprints of data without a second market did not change.
+
+| Command | Exit code | Result |
+|---|---|---|
+| All modules (`testDebugUnitTest`, the `test` tasks, `lintDebug`) | 1 | 2,329 tests, 1 failed, 10 skipped, 15 min 37 s. The failed one, `LaterBarsTest`, made markets without a second one |
+| `LaterBarsTest` after the repair, now also with the formulas that compare two markets | 0 | 0 failed |
+| Every scan of `tools/`, the Python tests, `go test ./...`, the JForex bridge test, as in CI | 0 | No finding |
+
+In the made market with a built-in lead the mission found it. The report still says that no rule passed every test.
+
+### Slice I2: gaps found by the second reading of the contract
+
+| Sentence of the contract | What was missing | Now |
+|---|---|---|
+| §8 report: Sharpe, Sortino, turnover, exposure, tail losses, intervals | The numbers of a tested rule named only a part of them | `RunNumbers`: on the page of the rule, in the report (`mission-report-4`) and as `numbers.csv` in the export |
+| §3 instruments from the provider, search, favorites | A pair had to be typed | "Show all pairs" reads the list of the exchange; the watchlist can be searched |
+| §4 follow live, autoscale, reset, haptics | No way back to the newest bar, and a reset kept the stretched prices | A button, a full reset, a light touch when the crosshair is set |
+| §7 "validate dimensions" | A formula could add a price to a volume | `FactorUnits`: such a formula is not searched, proposed or stored |
+
+- **A defect found by a new test:** the mean of the worst 5 % (`TailMetrics.cvar`) counted 6 of 100 results because of rounding. Repaired, with its own test.
+- 12 of the 443 published formulas mix units (alpha101_001, 018, 028, 084; gtja191_010, 017, 026, 054, 154, 173, 180, 191). They stay readable and say so.
+- The list of the exchange was read once for real: 1,389 pairs, 388 KB.
+
+| Command | Exit code | Result |
+|---|---|---|
+| Nine test classes of this slice | 0 | 0 failed, 5 min 43 s |
+| All modules (`testDebugUnitTest`, the `test` tasks, `lintDebug`) | 0 | 2,338 tests, 0 failed, 10 skipped, 24 min 24 s. Lint: 0 errors; 28 warnings in `:app` |
+| Every scan of `tools/`, as in CI | 0 | 19 commands, no finding |
+
+### Slice I3: the second pass over the contract
+
+Every sentence of sections 3 to 11 was compared with the code once more. Four things were missing:
+
+| Sentence of the contract | Now |
+|---|---|
+| §10 "Secure backups" | A password can lock the backup file: PBKDF2-HMAC-SHA-256 with 600,000 rounds, then AES-256-GCM in pieces of 64 KB. A cut, moved or changed piece is noticed. The password is never stored |
+| §5 "performance measurements" of each engine | The runtime keeps the time of the last calculation of each engine, and the page of a reading names the three slowest |
+| §9 "user memory" | The owner can write up to 400 letters that go with every task of Master AI. The offer of a task says so. A key that is pasted there is taken out before it is stored |
+| §8 "Separate signal time, confirmation time, order submission, fill and exit" | The engine kept them apart; the exported trades now have one column for each |
+
+Keys of Google (`AIza…`) are now also taken out of logs and left out of backups.
+
+| Command | Exit code | Result |
+|---|---|---|
+| `LogRedactorTest`, `BackupLockTest`, `AppBackupTest`, `WorldModelTest`, `ChartReaderTest`, `MissionExportTest`, `ConversationStoreTest`, `AgentRunnerTest` | 1 | 65 tests of `:core:p23`, 1 failed: a small file has one piece only, so a cut looks like a wrong password. The test now uses a longer file, and the text on the screen names both causes |
+| `AppBackupTest`, `BackupLockTest` after that | 0 | 0 failed |
+| Six test classes of `:app` | 1 | 28 tests, 1 failed: the test looked for a button that is hidden while an offer waits |
+| `MasterAiTaskTest` after the repair of the test | 0 | 0 failed |
+
 ### Next step
 
-Old saved files of the version before OMEGA are opened with the new code (`OldFilesTest`; the old tests are running to make the files). Then two
-datasets side by side, so that a mission can test SMT divergence. Then the full run and the release phase.
+The release phase: clean build, all tests, lint, APK files with checksums, every scan once more, and the final report.

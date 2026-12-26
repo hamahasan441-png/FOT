@@ -25,7 +25,7 @@ object DatasetAdapters {
     /** Engine provenance for a catalog dataset (V5 H02). Licence is the enum name, so UNKNOWN is detectable. */
     fun provenance(manifest: DatasetManifest): DatasetProvenance = DatasetProvenance(
         datasetId = manifest.datasetId,
-        name = "${manifest.instrument} ${manifest.resolution.timeframe?.label ?: "events"} · ${manifest.source}",
+        name = "${manifest.instrument} ${manifest.resolution.timeframe?.label ?: "events"} · ${manifest.from}",
         fingerprintVersion = if (manifest.fingerprint.startsWith(DatasetFingerprint.V2_PREFIX)) 2 else 1,
         fingerprint = manifest.fingerprint,
         licence = manifest.licence.name,

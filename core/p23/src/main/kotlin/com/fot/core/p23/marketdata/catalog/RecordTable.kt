@@ -2,6 +2,7 @@ package com.fot.core.p23.marketdata.catalog
 
 import com.fot.core.model.Candle
 import com.fot.core.model.FuturesState
+import com.fot.core.model.OtherBar
 import com.fot.core.p23.marketdata.CandleProjection
 import com.fot.core.p23.marketdata.CandleReader
 
@@ -29,6 +30,9 @@ class RecordTable(initialCapacity: Int = 1024) {
     /** True when at least one row states something about a perpetual future. */
     val hasFutures: Boolean get() = FUTURES.any { cols[it] != null }
 
+    /** True when at least one row has a bar of another market beside it. */
+    val hasOther: Boolean get() = cols[OTHER_CLOSE] != null
+
     /** Heap bytes held by the allocated columns. */
     val allocatedBytes: Long get() =
         t.size * (8L + cols.count { it != null } * 8L + (if (side != null) 1L else 0L) + (if (avail != null) 8L else 0L))
@@ -46,6 +50,7 @@ class RecordTable(initialCapacity: Int = 1024) {
             put(FUNDING_INSIDE, f.fundingInside); put(FUNDING_AT_CLOSE, f.fundingAtClose); put(FUNDING_RATE, f.fundingRate)
             put(OPEN_INTEREST, f.openInterest); put(LONG_SHORT, f.longShort); put(TOP_LONG_SHORT, f.topLongShort)
         }
+        r.other?.let { o -> put(OTHER_HIGH, o.high); put(OTHER_LOW, o.low); put(OTHER_CLOSE, o.close) }
         if (r.open == null) missingOpen = true
         val s: Byte = when (r.side) { "BUY" -> 1; "SELL" -> 2; "UNKNOWN" -> 3; else -> 0 }
         if (s != NO_SIDE) (side ?: ByteArray(t.size).also { side = it })[size] = s
@@ -86,11 +91,14 @@ class RecordTable(initialCapacity: Int = 1024) {
     /** What row [i] states about a perpetual future, or null when it states nothing. */
     fun futuresAt(i: Int): FuturesState? = if (hasFutures) DatasetFuturesDetail.state { value(i, FUTURES.first + it) } else null
 
+    /** The bar of the other market beside row [i], or null. */
+    fun otherAt(i: Int): OtherBar? = if (hasOther) DatasetOther.bar { value(i, OTHERS.first + it) } else null
+
     operator fun get(i: Int): DatasetRecord = DatasetRecord(
         timestampMs = t[i], open = value(i, OPEN), high = value(i, HIGH), low = value(i, LOW), close = value(i, CLOSE),
         volume = value(i, VOLUME), bid = value(i, BID), ask = value(i, ASK), price = value(i, PRICE), size = value(i, SIZE),
         side = sideAt(i), availableAtMs = availableAt(i),
-        turnover = value(i, TURNOVER), takerBuyVolume = value(i, TAKER_BUY_VOLUME), futures = futuresAt(i),
+        turnover = value(i, TURNOVER), takerBuyVolume = value(i, TAKER_BUY_VOLUME), futures = futuresAt(i), other = otherAt(i),
     )
 
     fun toRecords(): List<DatasetRecord> = List(size) { get(it) }
@@ -150,7 +158,7 @@ class RecordTable(initialCapacity: Int = 1024) {
             futuresAt(i).let { if (it != state) state = it }
             val v = raw(i, VOLUME)
             out.add(Candle(t[i], o, raw(i, HIGH), raw(i, LOW), raw(i, CLOSE), if (v.isNaN()) com.fot.core.p23.marketdata.CandleProjection.VOLUME_ABSENT_PLACEHOLDER else v,
-                value(i, TURNOVER), value(i, TAKER_BUY_VOLUME), state))
+                value(i, TURNOVER), value(i, TAKER_BUY_VOLUME), state, otherAt(i)))
         }
         return out
     }
@@ -190,7 +198,12 @@ class RecordTable(initialCapacity: Int = 1024) {
         const val TOP_LONG_SHORT = 16
         /** The columns of a perpetual future. */
         val FUTURES = FUNDING_INSIDE..TOP_LONG_SHORT
-        private const val STORED_COLUMNS = 17
+        const val OTHER_HIGH = 17
+        const val OTHER_LOW = 18
+        const val OTHER_CLOSE = 19
+        /** The columns of the market beside this one. */
+        val OTHERS = OTHER_HIGH..OTHER_CLOSE
+        private const val STORED_COLUMNS = 20
         private const val NO_AVAILABILITY = Long.MIN_VALUE
         private const val NO_SIDE: Byte = 0
 

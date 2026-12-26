@@ -119,6 +119,7 @@ class FormulaIndicator private constructor(val lines: List<Line>, private val tr
         private fun bars(raised: Double): List<Candle> {
             val r = Random(20_261_223L)
             val futures = MadeFutures(7L)
+            val other = MadeOther(7L)
             var price = 100.0
             return List(FactorExpression.MAX_WINDOW + 200) { i ->
                 val open = price
@@ -126,7 +127,7 @@ class FormulaIndicator private constructor(val lines: List<Line>, private val tr
                 val volume = 50.0 + r.nextInt(100)
                 val top = maxOf(open, price) + 0.2 * r.nextDouble()
                 val bottom = minOf(open, price) - 0.2 * r.nextDouble()
-                Candle(i * 3_600_000L, open + raised, top + raised, bottom + raised, price + raised, volume, tradedValue = volume * ((open + price) / 2 + raised), boughtVolume = volume * (0.3 + 0.4 * r.nextDouble()), futures = futures.next())
+                Candle(i * 3_600_000L, open + raised, top + raised, bottom + raised, price + raised, volume, tradedValue = volume * ((open + price) / 2 + raised), boughtVolume = volume * (0.3 + 0.4 * r.nextDouble()), futures = futures.next(), other = other.next())
             }
         }
     }

@@ -245,6 +245,7 @@ class TerminalController(
     private class View(val port: ChartViewport, val total: Int, val ahead: Int, val zoom: Int, val fromMs: Long?) {
         val atEnd: Boolean get() = port.firstVisibleIndex + port.visibleCount >= total
         val wanted: ChartViewport get() = port.copy(visibleCount = zoom - port.space)
+        fun ended() = View(ChartInteraction.keepEnd(wanted, total, 0, maxOf(ahead, 1)), total, ahead, zoom, null)
     }
     private val views = HashMap<String, View>()
     private var viewportRevision by mutableStateOf(0)
@@ -604,7 +605,7 @@ class TerminalController(
 
     /** A replay went to another time: every pane shows its last bar again, with the zoom that it had. */
     private fun showEnds() {
-        views.replaceAll { _, v -> View(ChartInteraction.keepEnd(v.wanted, v.total, 0, maxOf(v.ahead, 1)), v.total, v.ahead, v.zoom, null) }
+        views.replaceAll { _, v -> v.ended() }
         viewportRevision++
     }
 
@@ -646,8 +647,23 @@ class TerminalController(
         is LodBuildResult.Failed -> { lodNotice = lod.notice; ChartInteraction.MAX_VISIBLE_BARS }
     }
 
+    /** True while the pane shows its newest bar. Then it follows new bars; elsewhere it keeps the time that the owner looks at. */
+    fun followsNewest(paneIndex: Int, pane: ChartPaneState): Boolean {
+        viewportRevision
+        return views[viewKey(paneIndex, pane)]?.atEnd ?: true
+    }
+
+    /** Shows the newest bar with the same zoom and follows new ones again. */
+    fun showNewest(paneIndex: Int, pane: ChartPaneState) {
+        views.computeIfPresent(viewKey(paneIndex, pane)) { _, v -> v.ended() }
+        viewportRevision++
+        movesByHand++
+    }
+
+    /** The first look of the pane: the newest bars, the usual number of them, and prices that fill the height. */
     fun resetViewport(paneIndex: Int, pane: ChartPaneState, total: Int) {
         views.remove(viewKey(paneIndex, pane))
+        priceStretch = 1f
         viewportFor(paneIndex, pane, total)
         viewportRevision++
     }

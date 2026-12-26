@@ -80,6 +80,7 @@ class MasterAiTasks internal constructor(private val controller: AutonomousContr
         buildList {
             if (controller.terminal.state.replayAsOfMs != null) add(WorldFact("Replay", controller.terminal.replayLabel(), "FOT", "Later bars exist and are hidden. Nothing after this time is known."))
             addAll(controller.chartControl.facts(chat.settings.taskReadsChart))
+            chat.settings.about.takeIf { it.isNotBlank() }?.let { add(WorldFact("Note of the owner", it, "the owner", "It tells how the owner works and wants answers. It proves nothing about a market and changes no rule.")) }
             controller.p23Facade.toolBackend.drawings?.own()?.takeIf { it.isNotEmpty() }?.let { own -> add(WorldFact("Drawings of Master AI", own.joinToString { "${it.id} ${it.label}" }.take(600), "FOT", "Earlier drawings, no evidence.")) }
             controller.mission?.takeIf { controller.missionRunning }?.let { add(WorldFact("Research that runs", it.goal.text.take(120), "FOT", "Its result is not known yet.")) }
         }

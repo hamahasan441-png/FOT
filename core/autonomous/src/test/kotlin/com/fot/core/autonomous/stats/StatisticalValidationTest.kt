@@ -125,6 +125,8 @@ class StatisticalValidationTest {
         // ES_α of N(0,1) lower tail = −φ(Φ⁻¹(α)) / (1 − α): −2.0627 at 95 %, −2.6652 at 99 %.
         assertEquals(-2.0627, TailMetrics.cvar(sample, 0.95)!!, 0.02)
         assertEquals(-2.6652, TailMetrics.cvar(sample, 0.99)!!, 0.03)
+        // The worst five of a hundred, and not six because of a rounded share.
+        assertEquals(-98.0, TailMetrics.cvar(DoubleArray(100) { -1.0 - it }, 0.95)!!, 1e-12)
     }
 
     @Test
