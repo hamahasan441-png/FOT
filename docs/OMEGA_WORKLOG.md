@@ -591,3 +591,32 @@ The owner asked for the first step of the next work: an approved rule that draws
 
 Not run here: the whole `testDebugUnitTest` of all modules, lint and the app files. Nothing was seen on a phone. No real approved rule exists on
 this machine: the tests make one, on the prices of a test exchange.
+
+## 2026-12-26, session 4: the Dukascopy SDK on the phone
+
+The owner sent a picture of Settings after the demo login inside FOT: *This phone lacks a part of Java that the SDK needs
+(NoClassDefFoundError: Failed resolution of: Ljava/lang/management/ManagementFactory;)*.
+
+- Cause: once the login server answers, the SDK builds its transport client, and `TransportClient.init` registers statistics of itself with
+  `java.lang.management`. Android has no such package. The catch block there catches `Exception`, not the `Error` of a missing class, so
+  the login ended. A Java image made here with `jlink` without `java.management`, `java.naming` and `java.rmi` gives the same error at
+  the same line.
+- `SdkRewriter` (core/p23) now changes, before D8, the names of five desktop packages in the class files of the SDK to stand-ins of FOT:
+  `java.lang.management`, `javax.management`, `javax.naming`, `java.rmi`, `sun.security.action`. Only names in the constant pool change, so
+  every other byte stays. 26 class files in 8 of the 49 files of the SDK change. The stand-ins (`jforex/shim`) have exactly the members
+  that the SDK calls; a scan of every call into them found each one with its exact signature. Statistics are kept in memory and read by
+  nobody, a lookup of a naming service finds nothing, and the heap is the one of Android.
+- `JForexDexer` rewrites each file before D8, and its stamp holds the version of the rewriting, so a phone that turned the SDK into Android
+  code before does it again once.
+
+| Command | Exit code | Result |
+|---|---|---|
+| `SdkRewriterTest`: a class that calls the desktop parts, unchanged and rewritten, loaded where those parts are missing | 0 | 6 tests, 0 failed. The unchanged class fails as on the phone; the rewritten one runs on the stand-ins |
+| `SdkRewriterSdkCheck` with the real SDK (`FOT_JFOREX_SDK`, 46 of its 49 files; three libraries of Maven Central answered 429) | 0 | The unchanged SDK fails to build its transport client with the error of the phone; the rewritten SDK builds it |
+| `JForexDexer` over the real SDK, then a scan of the Android code | 0 | 46 files in 50 s here; no name of the five packages is left; a second call takes 3 ms |
+| The login of `JForexEngine` with the rewritten SDK on a Java without those modules | — | It reaches the first network call, as before; the login server is not reachable from this machine |
+| `:core:p23:test`, `:feature:autonomous:testDebugUnitTest`, `DukascopyTest` | 0 | 1,234 tests, 0 failed, 10 skipped |
+| The guard scans, V5 and OMEGA checks, as in CI | 0 | 0 failed |
+
+Not tested: the login on a phone, and every step of the SDK after the answer of the login server. A desktop part that only such a step
+needs would show the same kind of message, with its name.

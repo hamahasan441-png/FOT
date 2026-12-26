@@ -32,7 +32,7 @@ Source: the public Maven repository of Dukascopy, last update 17 October 2025. T
 | Size | 49 files, 41 MB. As Android code 28 MB, more than the whole release file of FOT (19.6 MB) |
 | Can it be turned into Android code? | Yes. D8 for Android 8 and later finished without an error |
 | Does it need classes that Android does not have? | Yes. From the class that connects, 332 such classes can be reached: Swing, AWT, `java.beans`, `javax.management`. The public interface `IClient` itself returns a `java.awt.image.BufferedImage` for the captcha |
-| Does it start without them? | In part. On a Java without the desktop module the client is created and `connect()` gets as far as the first network call. Its log library fails, because `java.beans` is missing |
+| Does it start without them? | In part. On a Java without the desktop module the client is created and `connect()` gets as far as the first network call. Its log library fails, because `java.beans` is missing. Later, on a phone (2026-12-26), the login ended when the client built its transport and asked for `java.lang.management`. FOT now points such names at stand-ins of its own before D8 (`SdkRewriter`, V5-DEC-14) |
 | What happens after the login server answers? | **Not known.** That needs an account |
 | Native code | Only in JNA 3.5.0, for Windows, macOS and Linux. None for Android |
 | Licence | None in the package, in the files or in the project description. The page of the API describes a connection of "customer systems" |
