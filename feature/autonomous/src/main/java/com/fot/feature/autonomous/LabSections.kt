@@ -304,12 +304,13 @@ private fun LineageChart(trials: List<DnaTrial>, chosen: Int, line: Set<Int>, on
     val t = FotTheme.tokens
     val points = remember(trials) { trials.filter { it.score != null } }
     if (points.isEmpty()) return
-    val high = maxOf(points.maxOf { it.score!!.t }, 1.0)
+    val best = remember(points) { points.maxOf { it.score!!.t } }
+    val high = maxOf(best, 1.0)
     val low = minOf(points.minOf { it.score!!.t }, -1.0)
     val last = maxOf(trials.maxOf { it.number }, 2)
     fun x(n: Int, wide: Float) = wide * (0.02f + 0.96f * (n - 1) / (last - 1))
     fun y(v: Double, tall: Float) = tall * (0.06f + 0.88f * ((high - v) / (high - low)).toFloat())
-    Canvas(Modifier.fillMaxWidth().height(t.space.touchTarget * CHART_ROWS).semantics { contentDescription = "${points.size} tested strategies, the best ${LabView.signed(high, 1)} standard errors above zero. Strategy $chosen is chosen." }
+    Canvas(Modifier.fillMaxWidth().height(t.space.touchTarget * CHART_ROWS).semantics { contentDescription = "${points.size} tested strategies, highest t score ${LabView.signed(best, 1)}. Selected strategy $chosen." }
         .testTag("lab_lineage").pointerInput(points) {
             detectTapGestures { at -> points.minByOrNull { p -> val dx = x(p.number, size.width.toFloat()) - at.x; val dy = y(p.score!!.t, size.height.toFloat()) - at.y; dx * dx + dy * dy }?.let { onChoose(it.number) } }
         }) {
@@ -319,6 +320,7 @@ private fun LineageChart(trials: List<DnaTrial>, chosen: Int, line: Set<Int>, on
         fun at(p: DnaTrial) = Offset(x(p.number, size.width), y(p.score!!.t, size.height))
         for (n in line) by[n]?.let { child -> child.parents.mapNotNull(by::get).forEach { drawLine(t.colors.accent, at(it), at(child), t.fx.size.beam.toPx()) } }
         for (p in points) {
+            if (p.number == chosen) drawCircle(t.colors.info, dot * 3.5f, at(p), style = Stroke(t.fx.size.beam.toPx()))
             drawCircle(if (p.number in line) t.colors.accent else if (p.kept) t.colors.textPrimary else t.colors.textMuted.copy(alpha = 0.5f), if (p.number == chosen) dot * 2 else dot, at(p))
             p.later?.let { drawCircle(if (it.meanR > 0) t.colors.positive else t.colors.negative, dot * 2.5f, at(p), style = Stroke(t.fx.size.beam.toPx())) }
         }

@@ -3,7 +3,11 @@ package com.fot.feature.autonomous
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.rememberTransformableState
+import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -27,6 +31,9 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.onSizeChanged
+import kotlin.math.roundToInt
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import com.fot.core.designsystem.components.FotButton
@@ -66,98 +73,118 @@ internal fun LabReplay(controller: AutonomousController, m: ResearchMission, pla
             }
         }
     }
-    Column(Modifier.fillMaxSize().padding(t.space.space3).testTag("lab_replay"),
-        verticalArrangement = Arrangement.spacedBy(t.space.space2)) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(t.space.space2)) {
-            FotButton("Back to Lab", leave, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.COMPACT, testTag = "lab_replay_close")
-            val number = m.candidates.firstOrNull { it.planId == plan }?.number
-            FotText("Rule $number · Walk-forward", style = t.type.label)
-        }
-        val replay = (result as? QxReplayResult.Ready)?.replay
-        val data = m.data
-        if (replay == null) {
-            FotText((result as? QxReplayResult.Unavailable)?.reason ?: "Rebuilding the test from frozen bars…", style = t.type.body)
-            return@Column
-        }
-        if (data == null || replay.planId != plan || replay.datasetId != data.datasetId || replay.sameAsStored != true) {
-            FotText("The test could not be matched to the saved run.", style = t.type.body)
-            return@Column
-        }
-        val windows = remember(replay) {
-            replay.windows.filter { it.counted && it.replayBars.isNotEmpty() &&
-                it.fromMs >= data.fromMs && it.toMs <= data.developmentToMs && it.toMs < data.holdoutFromMs }
-        }
-        if (windows.isEmpty()) {
-            FotText("This rule has no counted walk-forward window.", style = t.type.body)
-            return@Column
-        }
-        var index by rememberSaveable(plan) { mutableIntStateOf(0) }
-        val w = windows[index.coerceIn(windows.indices)]
-        val bars = w.replayBars
-        var position by rememberSaveable(plan, w.number) { mutableIntStateOf(0) }
-        var playing by remember(plan, w.number) { mutableStateOf(false) }
-        var speed by rememberSaveable(plan) { mutableIntStateOf(1) }
-        val at = position.coerceIn(bars.indices)
-        val bar = bars[at]
-        val stamp = bar.openTimeEpochMs
-        val events = remember(w) { w.trades.flatMap { listOf(it.entryTimeMs, it.exitTimeMs) }.distinct().sorted() }
-        LifecycleResumeEffect(plan) { onPauseOrDispose { playing = false } }
-        LaunchedEffect(w, playing, speed) {
-            if (playing) {
-                while (position < bars.lastIndex) {
-                    delay(400L / speed)
-                    if (!playing) break
-                    position++
-                }
-                playing = false
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val short = maxHeight < t.space.touchTarget * (8f * LocalDensity.current.fontScale)
+        val frame = if (short) Modifier.fillMaxWidth().verticalScroll(rememberScrollState()) else Modifier.fillMaxSize()
+        Column(frame.padding(t.space.space3).testTag("lab_replay"),
+            verticalArrangement = Arrangement.spacedBy(t.space.space2)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(t.space.space2)) {
+                FotButton("Back to Lab", leave, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.COMPACT, testTag = "lab_replay_close")
+                val number = m.candidates.firstOrNull { it.planId == plan }?.number
+                FotText("Rule $number · Walk-forward", style = t.type.label)
             }
-        }
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(t.space.space1)) {
-            windows.forEachIndexed { i, fold ->
-                FotButton("W${fold.number}", { playing = false; index = i }, size = FotButtonSize.COMPACT,
-                    variant = if (fold == w) FotButtonVariant.SECONDARY else FotButtonVariant.GHOST)
+            val replay = (result as? QxReplayResult.Ready)?.replay
+            val data = m.data
+            if (replay == null) {
+                FotText((result as? QxReplayResult.Unavailable)?.reason ?: "Rebuilding the test from frozen bars…", style = t.type.body)
+                return@Column
             }
-        }
-        val label = "${replay.instrument} · ${replay.timeframe.label} · ${utc.format(Instant.ofEpochMilli(stamp))} UTC"
-        FotText(label, style = t.type.caption, color = t.colors.textSecondary)
-        ReplayPlot(w, at, Modifier.weight(1f).fillMaxWidth())
-        if (w.equity.size == bars.size && at > 0) {
-            val curve = remember(w, at) { equitySlice(w.equity, at) }
-            if (curve.size > 1) {
-                val low = curve.minOrNull()!!
-                val span = (curve.maxOrNull()!! - low).coerceAtLeast(1e-10)
-                Canvas(Modifier.fillMaxWidth().height(t.space.touchTarget).semantics {
-                    contentDescription = "Capital through this bar: ${curve.last()}"
-                }.testTag("replay_equity")) {
-                    fun point(i: Int) = Offset(size.width * i / curve.lastIndex,
-                        size.height * (0.95f - 0.9f * ((curve[i] - low) / span).toFloat()))
-                    for (i in 1 until curve.size) drawLine(t.colors.accent, point(i - 1), point(i), t.fx.size.beam.toPx())
+            if (data == null || replay.planId != plan || replay.datasetId != data.datasetId || replay.sameAsStored != true) {
+                FotText("The test could not be matched to the saved run.", style = t.type.body)
+                return@Column
+            }
+            val windows = remember(replay) {
+                replay.windows.filter { it.counted && it.replayBars.isNotEmpty() &&
+                    it.fromMs >= data.fromMs && it.toMs <= data.developmentToMs && it.toMs < data.holdoutFromMs }
+            }
+            if (windows.isEmpty()) {
+                FotText("This rule has no counted walk-forward window.", style = t.type.body)
+                return@Column
+            }
+            var index by rememberSaveable(plan) { mutableIntStateOf(0) }
+            val w = windows[index.coerceIn(windows.indices)]
+            val bars = w.replayBars
+            var position by rememberSaveable(plan, w.number) { mutableIntStateOf(0) }
+            var playing by remember(plan, w.number) { mutableStateOf(false) }
+            var speed by rememberSaveable(plan) { mutableIntStateOf(1) }
+            val at = position.coerceIn(bars.indices)
+            val bar = bars[at]
+            val stamp = bar.openTimeEpochMs
+            val events = remember(w) { w.trades.flatMap { listOf(it.entryTimeMs, it.exitTimeMs) }.distinct().sorted() }
+            LifecycleResumeEffect(plan) { onPauseOrDispose { playing = false } }
+            LaunchedEffect(w, playing, speed) {
+                if (playing) {
+                    while (position < bars.lastIndex) {
+                        delay(400L / speed)
+                        if (!playing) break
+                        position++
+                    }
+                    playing = false
                 }
             }
-        }
-        val latest = w.trades.lastOrNull { it.entryTimeMs <= stamp }
-        val status = when {
-            latest == null -> "No entry yet"
-            latest.exitTimeMs <= stamp -> "Exit ${latest.exitPrice} · ${latest.exitReason}"
-            else -> "${latest.direction} at ${latest.entryPrice}"
-        }
-        FotText("Close ${bar.close} · $status", style = t.type.label, modifier = Modifier.testTag("replay_status"))
-        FotMeter((at + 1f) / bars.size)
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(t.space.space1)) {
-            FotButton(if (playing) "Pause" else if (at == bars.lastIndex) "Restart" else "Play", {
-                if (at == bars.lastIndex) position = 0
-                playing = !playing
-            }, size = FotButtonSize.SMALL, testTag = "replay_play")
-            FotButton("${speed}×", { speed = if (speed >= 16) 1 else speed * 4 }, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL)
-            FotButton("Back", { playing = false; position = at - 1 }, enabled = at > 0, variant = FotButtonVariant.GHOST, size = FotButtonSize.SMALL)
-            FotButton("Step", { playing = false; position = at + 1 }, enabled = at < bars.lastIndex, variant = FotButtonVariant.GHOST, size = FotButtonSize.SMALL, testTag = "replay_step")
-            FotButton("Next event", {
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(t.space.space1)) {
+                windows.forEachIndexed { i, fold ->
+                    FotButton("W${fold.number}", { playing = false; index = i }, size = FotButtonSize.COMPACT,
+                        variant = if (fold == w) FotButtonVariant.SECONDARY else FotButtonVariant.GHOST)
+                }
+            }
+            val label = "${replay.instrument} · ${replay.timeframe.label} · ${utc.format(Instant.ofEpochMilli(stamp))} UTC"
+            FotText(label, style = t.type.caption, color = t.colors.textSecondary)
+            var zoom by rememberSaveable(plan, w.number) { mutableStateOf(56f) }
+            var back by remember(plan, w.number, at) { mutableStateOf(0f) }
+            var plotWidth by remember { mutableIntStateOf(1) }
+            val gestures = rememberTransformableState { scale, pan, _ ->
                 playing = false
-                val next = events.firstOrNull { it > stamp }
-                position = if (next == null) bars.lastIndex else bars.indexOfFirst { it.openTimeEpochMs >= next }.takeIf { it >= 0 } ?: bars.lastIndex
-            }, enabled = at < bars.lastIndex, variant = FotButtonVariant.GHOST, size = FotButtonSize.SMALL)
+                zoom = (zoom / scale.coerceAtLeast(0.01f)).coerceIn(12f, 160f)
+                back = (back + pan.x * zoom / plotWidth).coerceIn(0f, at.toFloat())
+            }
+            val plot = if (short) Modifier.height(t.space.touchTarget * 4) else Modifier.weight(1f)
+            val edge = at - back.roundToInt().coerceIn(0, at)
+            ReplayPlot(w, edge, zoom.roundToInt(), plot.fillMaxWidth()
+                .onSizeChanged { plotWidth = it.width.coerceAtLeast(1) }
+                .transformable(gestures))
+            if (edge < at || zoom != 56f) {
+                FotButton("Reset view · bar ${edge + 1} of ${at + 1}", { back = 0f; zoom = 56f },
+                    size = FotButtonSize.COMPACT, variant = FotButtonVariant.GHOST, testTag = "replay_reset")
+            }
+            if (w.equity.size == bars.size && at > 0) {
+                val curve = remember(w, at) { equitySlice(w.equity, at) }
+                if (curve.size > 1) {
+                    val low = curve.minOrNull()!!
+                    val span = (curve.maxOrNull()!! - low).coerceAtLeast(1e-10)
+                    Canvas(Modifier.fillMaxWidth().height(t.space.touchTarget).semantics {
+                        contentDescription = "Capital through this bar: ${curve.last()}"
+                    }.testTag("replay_equity")) {
+                        fun point(i: Int) = Offset(size.width * i / curve.lastIndex,
+                            size.height * (0.95f - 0.9f * ((curve[i] - low) / span).toFloat()))
+                        for (i in 1 until curve.size) drawLine(t.colors.accent, point(i - 1), point(i), t.fx.size.beam.toPx())
+                    }
+                }
+            }
+            val latest = w.trades.lastOrNull { it.entryTimeMs <= stamp }
+            val status = when {
+                latest == null -> "No entry yet"
+                latest.exitTimeMs <= stamp -> "Exit ${latest.exitPrice} · ${latest.exitReason}"
+                else -> "${latest.direction} at ${latest.entryPrice}"
+            }
+            FotText("Close ${bar.close} · $status", style = t.type.label, modifier = Modifier.testTag("replay_status"))
+            FotMeter((at + 1f) / bars.size)
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(t.space.space1)) {
+                FotButton(if (playing) "Pause" else if (at == bars.lastIndex) "Restart" else "Play", {
+                    if (at == bars.lastIndex) position = 0
+                    playing = !playing
+                }, size = FotButtonSize.SMALL, testTag = "replay_play")
+                FotButton("${speed}×", { speed = if (speed >= 16) 1 else speed * 4 }, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL)
+                FotButton("Back", { playing = false; position = at - 1 }, enabled = at > 0, variant = FotButtonVariant.GHOST, size = FotButtonSize.SMALL)
+                FotButton("Step", { playing = false; position = at + 1 }, enabled = at < bars.lastIndex, variant = FotButtonVariant.GHOST, size = FotButtonSize.SMALL, testTag = "replay_step")
+                FotButton("Next event", {
+                    playing = false
+                    val next = events.firstOrNull { it > stamp }
+                    position = if (next == null) bars.lastIndex else bars.indexOfFirst { it.openTimeEpochMs >= next }.takeIf { it >= 0 } ?: bars.lastIndex
+                }, enabled = at < bars.lastIndex, variant = FotButtonVariant.GHOST, size = FotButtonSize.SMALL)
+            }
+            FotText("Bar ${at + 1} of ${bars.size} · Entry dot · Exit ring", style = t.type.caption, color = t.colors.textSecondary)
         }
-        FotText("Bar ${at + 1} of ${bars.size} · Entry dot · Exit ring", style = t.type.caption, color = t.colors.textSecondary)
     }
 }
 
@@ -172,10 +199,10 @@ internal fun equitySlice(curve: List<Double>, at: Int): List<Double> {
 internal fun replayIndices(at: Int, visible: Int = 56): IntRange = maxOf(0, at - visible + 1)..at
 
 @Composable
-private fun ReplayPlot(w: QxReplayWindow, at: Int, modifier: Modifier) {
+private fun ReplayPlot(w: QxReplayWindow, at: Int, count: Int, modifier: Modifier) {
     val t = FotTheme.tokens
     val bars = w.replayBars
-    val visible = replayIndices(at)
+    val visible = replayIndices(at, count)
     val low = visible.minOf { bars[it].low }
     val high = visible.maxOf { bars[it].high }
     val pad = maxOf((high - low) * 0.1, abs(high) * 0.00001, 1e-10)
