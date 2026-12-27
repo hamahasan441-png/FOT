@@ -76,8 +76,8 @@ object AutoHistory {
     fun plan(need: Need, stored: List<DatasetManifest>, connected: (Broker) -> Boolean, nowMs: Long, offered: Map<Broker, Collection<String>> = emptyMap()): Plan {
         val name = plain(need.symbol)
         val step = need.timeframe.minutes * 60_000L
-        val best = best(name, need.timeframe, stored)
-        if (best != null && days(best) >= need.days * ENOUGH && !stale(best, nowMs)) return Plan.Stored(best.datasetId, days(best))
+        val best = best(name, need.timeframe, stored.filterNot { stale(it, nowMs) || it.timeRangeUtc.lastEventMs > nowMs })
+        if (best != null && days(best) >= need.days * ENOUGH) return Plan.Stored(best.datasetId, days(best))
         val broker = brokerFor(name, offered) ?: return Plan.Blocked(null, "FOT knows no source for ${shown(name)}. Import a CSV file in Research data.")
         if (!connected(broker)) return Plan.Blocked(broker, when (broker) {
             Broker.DUKASCOPY -> "Log in to the Dukascopy demo under Settings, Market data. Then FOT downloads the bars of ${shown(name)} by itself."

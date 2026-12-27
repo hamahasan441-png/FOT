@@ -467,7 +467,13 @@ class AutonomousController(
         if (!live.settings.autoHistory || !starved(m) || m.id in autoFetched) return false
         val need = missionNeed(m) ?: return false
         return when (val plan = historyPlan(need)) {
-            is com.fot.core.p23.marketdata.live.AutoHistory.Plan.Fetch -> { autoFetched += m.id; fetchHistory(plan).savedId() != null }
+            is com.fot.core.p23.marketdata.live.AutoHistory.Plan.Fetch -> {
+                if (!autoFetched.add(m.id)) return false
+                val saved = fetchHistory(plan).savedId() != null
+                // A failed attempt must not disable explicit retries or a later reconnect.
+                if (!saved) autoFetched.remove(m.id)
+                saved
+            }
             is com.fot.core.p23.marketdata.live.AutoHistory.Plan.Blocked -> { publish { autoHistoryNote = plan.reason }; false }
             // Stored bars that the mission did not take are refused by its own checks; another download would not change that.
             is com.fot.core.p23.marketdata.live.AutoHistory.Plan.Stored -> false

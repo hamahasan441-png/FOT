@@ -159,13 +159,14 @@ class LiveFeedController internal constructor(
     fun connectBridge(code: String) {
         val given = code.trim().lowercase().ifEmpty { settings.pairingCode.orEmpty() }
         if (!JForexBridgeSource.CODE.matches(given)) { message = "The pairing code has 32 letters and digits. The bridge shows it when it starts."; return }
+        resetBankSession()
         change(settings.copy(bridge = true, pairingCode = given, inApp = false))
         checkBridge()
     }
 
     /** Logs in to Dukascopy inside FOT, switches its prices on, reads its instruments and opens the main ones. */
     fun loginInApp(user: String, password: String) = inApp.login(user, password) {
-        bridgeStatus = null
+        resetBankSession()
         change(settings.copy(bridge = true, inApp = true))
         checkBridge()
         loadBankInstruments(start = true)
@@ -182,19 +183,34 @@ class LiveFeedController internal constructor(
     var bankInstruments: List<BridgeListing> by mutableStateOf(emptyList())
         private set
     private var loadingBank = false
+    @Volatile private var bankSession = 0L
+    private var checkingBank = false
+
+    /** Late results must not populate a different account, even after a rapid reconnect. */
+    private fun resetBankSession() {
+        bankSession++
+        loadingBank = false
+        if (checkingBank) checking = false
+        checkingBank = false
+        bridgeStatus = null
+        bankInstruments = emptyList()
+        terminal.publishBrokerPairs(Broker.DUKASCOPY, emptyList())
+    }
 
     /** Reads every instrument of the bank. With [start], the main pairs are added and shown when the owner has none of the bank. */
     fun loadBankInstruments(start: Boolean = false) {
         if (!settings.bridgeActive || loadingBank) return
+        val session = bankSession
         loadingBank = true
         thread(name = "fot-bank-instruments", isDaemon = true) {
             fun read() = runCatching { bridge.instruments() }.getOrElse { ProviderResult.Failure("LIST_FAILED", "The instruments of Dukascopy could not be read: ${it.javaClass.simpleName}.") }
             var got = read()
             // Right after the login the bank can still be sending its list. An empty one is asked for again.
             var tries = 1
-            while (got is ProviderResult.Success && got.value.isEmpty() && tries < EMPTY_LIST_TRIES) { Thread.sleep(EMPTY_LIST_PAUSE_MS); got = read(); tries++ }
+            while (got is ProviderResult.Success && got.value.isEmpty() && tries < EMPTY_LIST_TRIES) { Thread.sleep(EMPTY_LIST_PAUSE_MS); if (session != bankSession) return@thread; got = read(); tries++ }
             if (got is ProviderResult.Success && got.value.isEmpty()) got = ProviderResult.Failure("NO_INSTRUMENTS", "Dukascopy gave no instrument for this account yet. Tap Check again in a minute.")
             publish {
+                if (session != bankSession) return@publish
                 loadingBank = false
                 when (got) {
                     is ProviderResult.Success -> {
@@ -219,10 +235,11 @@ class LiveFeedController internal constructor(
         val wanted = Brokers.starters(broker, offered)
         if (wanted.isEmpty()) return
         val source: LiveBarSource = if (broker == Broker.DUKASCOPY) bridge else provider
+        val session = bankSession
         thread(name = "fot-start-pairs", isDaemon = true) {
             val got = wanted.map { runCatching { source.lookup(it) }.getOrElse { e -> ProviderResult.Failure("LOOKUP_FAILED", "$it could not be checked: ${e.javaClass.simpleName}.") } }
             publish {
-                if (!connected(broker)) return@publish
+                if (!connected(broker) || (broker == Broker.DUKASCOPY && session != bankSession)) return@publish
                 val found = got.mapNotNull { (it as? ProviderResult.Success)?.value }
                 val room = (LiveFeedStore.MAX_INSTRUMENTS - settings.instruments.size).coerceAtLeast(0)
                 val added = found.filter { i -> settings.instruments.none { it.id == i.id } }.take(room)
@@ -268,9 +285,13 @@ class LiveFeedController internal constructor(
         val source: LiveBarSource = if (broker == Broker.DUKASCOPY) bridge else provider
         checking = true
         message = null
+        val session = bankSession
+        checkingBank = broker == Broker.DUKASCOPY
         thread(name = "fot-open-pair", isDaemon = true) {
             val got = runCatching { source.lookup(symbol) }.getOrElse { ProviderResult.Failure("LOOKUP_FAILED", "$symbol could not be checked: ${it.javaClass.simpleName}.") }
             publish {
+                if (broker == Broker.DUKASCOPY && session != bankSession) return@publish
+                checkingBank = false
                 checking = false
                 when (got) {
                     is ProviderResult.Failure -> message = got.message
@@ -297,6 +318,7 @@ class LiveFeedController internal constructor(
             val got = runCatching { provider.markets() }.getOrElse { ProviderResult.Failure("LIST_FAILED", "The list could not be read: ${it.javaClass.simpleName}.") }
             publish {
                 checking = false
+                if (!settings.active) return@publish
                 when (got) {
                     is ProviderResult.Success -> {
                         exchangeMarkets = got.value
@@ -310,9 +332,7 @@ class LiveFeedController internal constructor(
     }
 
     fun disconnectBridge(forget: Boolean) {
-        bridgeStatus = null
-        bankInstruments = emptyList()
-        terminal.publishBrokerPairs(Broker.DUKASCOPY, emptyList())
+        resetBankSession()
         change(settings.copy(bridge = false, pairingCode = settings.pairingCode.takeUnless { forget }))
     }
 
@@ -321,11 +341,16 @@ class LiveFeedController internal constructor(
         if (checking || !settings.bridgeActive) return
         checking = true
         bridgeStatus = null
+        val session = bankSession
+        checkingBank = true
         thread(name = "fot-bridge-status", isDaemon = true) {
             val got = runCatching { bridge.status() }.getOrElse { ProviderResult.Failure("STATUS_FAILED", "The bridge could not be asked: ${it.javaClass.simpleName}.") }
             publish {
+                if (session != bankSession) return@publish
+                checkingBank = false
                 checking = false
-                if (settings.bridgeActive) bridgeStatus = got
+                if (!settings.bridgeActive) return@publish
+                bridgeStatus = got
                 val connected = (got as? ProviderResult.Success)?.value?.connected == true
                 if (connected && bankInstruments.isEmpty()) loadBankInstruments(start = true)
                 // The login inside FOT says so itself; the Termux bridge is ready once it answers that it is connected.
@@ -349,14 +374,20 @@ class LiveFeedController internal constructor(
             else -> {
                 checking = true
                 message = null
+                val session = bankSession
+                checkingBank = fromBridge
                 thread(name = "fot-live-symbol", isDaemon = true) {
                     val got = runCatching { source.lookup(name) }
                         .getOrElse { ProviderResult.Failure("LOOKUP_FAILED", "The symbol could not be checked: ${it.javaClass.simpleName}.") }
                     publish {
+                        if (fromBridge && session != bankSession) return@publish
+                        checkingBank = false
                         checking = false
+                        if (if (fromBridge) !settings.bridgeActive else !settings.active) return@publish
                         when (got) {
                             is ProviderResult.Failure -> message = got.message
                             is ProviderResult.Success -> {
+                                if (settings.instruments.any { it.id == got.value.id } || settings.instruments.size >= LiveFeedStore.MAX_INSTRUMENTS) return@publish
                                 change(settings.copy(instruments = settings.instruments + got.value))
                                 if (message == null) message = "Added ${got.value.displayName}."
                             }
