@@ -90,8 +90,8 @@ fun OmegaLabScreen(controller: AutonomousController, onClose: () -> Unit, onOpen
     val m = controller.mission
     LaunchedEffect(m?.id, m?.data?.datasetId) { m?.let(controller::showMissionMarket) }
     Column(Modifier.fillMaxSize().testTag("omega_lab")) {
-        LabBar(m, m != null && controller.missionRunning, onClose, onOpenMasterAi)
         if (m == null) {
+            LabBar(null, false, onClose, onOpenMasterAi)
             FotEmptyState("No mission is open", "Start one in Research. This page then shows its chart, its rules and its results while it works.", Modifier.testTag("lab_empty"))
             FotButton("Set up a mission", onClick = onClose, modifier = Modifier.padding(t.space.space4), testTag = "lab_new")
             return@Column
@@ -99,9 +99,10 @@ fun OmegaLabScreen(controller: AutonomousController, onClose: () -> Unit, onOpen
         var replay by rememberSaveable(m.id) { mutableStateOf<String?>(null) }
         val plan = replay
         if (plan != null && m.state == MissionState.COMPLETE && !controller.missionRunning) {
-            LabReplay(controller, m, plan) { replay = null }
+            androidx.compose.runtime.key(m.id, plan) { LabReplay(controller, m, plan) { replay = null } }
             return@Column
         }
+        LabBar(m, controller.missionRunning, onClose, onOpenMasterAi)
         LabPhases(m)
         var section by rememberSaveable(m.id) { mutableStateOf(LabSection.NOW) }
         var open by rememberSaveable { mutableStateOf(true) }
@@ -191,7 +192,7 @@ private fun LabPanel(controller: AutonomousController, m: ResearchMission, repla
         ) {
             when (section) {
                 LabSection.LEARNING -> LabLearning(m)
-                LabSection.NOW -> LabNow(controller, m)
+                LabSection.NOW -> LabNow(controller, m, choose)
                 LabSection.QUEUE -> LabQueue(controller, m)
                 LabSection.CLAIMS -> searches?.let { LabClaims(m, it) } ?: LabReading()
                 LabSection.STRATEGIES -> searches?.let { LabStrategies(m, it, LabView.searching(m, controller.research.scene, running)) } ?: LabReading()
