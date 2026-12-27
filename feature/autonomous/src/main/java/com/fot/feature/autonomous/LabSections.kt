@@ -84,6 +84,24 @@ private fun Empty(title: String, text: String) = FotEmptyState(title, text, comp
 @Composable
 internal fun LabNow(controller: AutonomousController, m: ResearchMission, choose: (LabSection) -> Unit = {}) {
     val t = FotTheme.tokens
+    val scene = LabView.sceneOf(m, controller.research.scene)
+    val search = LabView.searching(m, scene, controller.missionRunning)
+    val tried = m.searches.sumOf { it.trials } + (search?.tried ?: 0)
+    val tested = m.candidates.count { it.state == CandidateState.TESTED }
+    Row(Modifier.fillMaxWidth().testTag("lab_dashboard"), horizontalArrangement = Arrangement.spacedBy(t.space.space2)) {
+        listOf(
+            LabSection.STRATEGIES to ("Trials" to tried),
+            LabSection.COMPARE to ("Tested rules" to tested),
+            LabSection.EVIDENCE to ("Steps done" to m.log.size),
+        ).forEach { (target, metric) ->
+            Column(Modifier.weight(1f).heightIn(min = t.space.touchTarget)
+                .clickable(role = Role.Button, onClickLabel = "Open ${target.label}") { choose(target) }
+                .testTag("lab_metric_${target.name.lowercase()}")) {
+                FotText(metric.second.toString(), style = t.type.section, color = t.colors.accent)
+                Small(metric.first, t.colors.textSecondary)
+            }
+        }
+    }
     if (m.goal.deepResearch) {
         FotText("Deep research", style = t.type.label, modifier = Modifier.testTag("lab_deep_plan"))
         FotKeyValueRow("Requested history", m.goal.days?.let { "$it days" } ?: "All available")
@@ -101,14 +119,13 @@ internal fun LabNow(controller: AutonomousController, m: ResearchMission, choose
             }
         }
     }
-    val scene = LabView.sceneOf(m, controller.research.scene)
-    if (m.state == com.fot.core.p23.qx.mission.MissionState.COMPLETE) {
+    if (m.state == MissionState.COMPLETE) {
         LabOutcome(m, choose)
         return
     }
     if (m.canSuggest) FotButton("Add an idea", { choose(LabSection.QUEUE) }, variant = FotButtonVariant.GHOST,
         size = FotButtonSize.COMPACT, testTag = "lab_add_idea")
-    LabView.searching(m, controller.research.scene, controller.missionRunning)?.let { SearchNow(it) }
+    search?.let { SearchNow(it) }
     if (scene == null) {
         val last = m.log.lastOrNull()
         if (last == null) Empty("Nothing ran yet", "The first step shows here as soon as it starts.")
@@ -118,10 +135,14 @@ internal fun LabNow(controller: AutonomousController, m: ResearchMission, choose
     val test = scene.test
     if (test != null) {
         FotKeyValueRow(test.name.ifEmpty { "Test" }, if (test.done) "Done, ${test.bars} bars" else "Bar ${test.bar} of ${test.bars}", mono = false)
+        if (test.bars > 0) FotMeter(if (test.done) 1f else (test.bar.toFloat() / test.bars).coerceIn(0f, 1f))
         if (test.equity.size > 1) CapitalChart(test.equity)
         FotKeyValueRow("Result until now", "${LabView.signed(test.returnPct)} %, largest fall ${LabView.signed(-abs(test.drawdownPct))} %")
     }
-    if (scene.closed > 0) FotKeyValueRow("Trades until now", "${scene.closed}, ${scene.wins} with a gain, ${LabView.signed(scene.totalR, 1)} R")
+    if (scene.closed > 0) {
+        FotKeyValueRow("Trades until now", "${scene.closed}, ${scene.wins} with a gain, ${LabView.signed(scene.totalR, 1)} R")
+        FotKeyValueRow("Win rate · average R", "${capital(100.0 * scene.wins / scene.closed)}% · ${LabView.signed(scene.totalR / scene.closed, 3)} R")
+    }
     val trades = scene.trades.filter { it.r != null }.takeLast(TRADES).reversed()
     trades.forEach { TradeRow(controller, it) }
     FotText("Steps of the engines", style = t.type.label, color = t.colors.textSecondary)
@@ -357,11 +378,34 @@ private fun LineageChart(trials: List<DnaTrial>, chosen: Int, line: Set<Int>, on
 
 /** The walk-forward windows of the rule that is tested. The bars of a rule that is done are in the comparison. */
 @Composable
-internal fun LabWindows(controller: AutonomousController, m: ResearchMission) {
+internal fun LabWindows(controller: AutonomousController, m: ResearchMission, choose: (LabSection) -> Unit) {
     val t = FotTheme.tokens
     val scene = LabView.sceneOf(m, controller.research.scene)
     val windows = scene?.let { it.windows + listOfNotNull(it.window) }.orEmpty()
-    if (windows.isEmpty()) return Empty("No test window is open", "A rule learns on one part of the bars and is tested on the part after it, with a gap between. The windows show here while a rule is tested. Compare shows those of every tested rule.")
+    m.data?.takeIf { it.developmentBars > 0 }?.let { data ->
+        Column(Modifier.fillMaxWidth().testTag("lab_data_split"), verticalArrangement = Arrangement.spacedBy(t.space.space1)) {
+            val total = data.developmentBars.toLong() + data.holdoutBars
+            FotText("Development · ${data.developmentBars} bars", style = t.type.label)
+            Small("${day(data.fromMs)} – ${day(data.developmentToMs)}")
+            Canvas(Modifier.fillMaxWidth().height(t.space.space3)) {
+                drawRect(t.colors.borderControl)
+                drawRect(t.colors.accent, size = Size(size.width * data.developmentBars / total, size.height))
+            }
+            if (data.holdoutBars > 0) Small("Final holdout · ${data.holdoutBars} bars · ${day(data.holdoutFromMs)} – ${day(data.lastMs)}")
+            if (data.holdoutProblem.isNotBlank()) Small(data.holdoutProblem)
+        }
+    }
+    if (m.candidates.any { it.state == CandidateState.TESTED }) {
+        FotButton("Compare tested rules", { choose(LabSection.COMPARE) }, size = FotButtonSize.SMALL, testTag = "lab_window_compare")
+    }
+    if (windows.isEmpty()) {
+        if (m.state != MissionState.COMPLETE) Empty("No test window is open", "Training and test periods appear here as the rule runs.")
+        return
+    }
+    val tested = windows.filter { it.phase == WindowPhase.TESTED && it.returnPct != null }
+    if (tested.isNotEmpty()) {
+        FotText("${tested.count { it.returnPct!! > 0 }} of ${tested.size} tested windows gained", style = t.type.label)
+    }
     val from = windows.minOf { it.trainFromMs }
     val to = maxOf(windows.maxOf { it.testToMs }, from + 1)
     windows.forEach { WindowRow(it, from, to) }
@@ -377,6 +421,7 @@ private fun WindowRow(w: LiveWindow, from: Long, to: Long) {
             Small("Window ${w.number} of ${w.count} · ${w.phase.label}", t.colors.textSecondary, Modifier.weight(1f))
             result?.let { Small("${LabView.signed(it)} %", if (it > 0) t.colors.positive else t.colors.negative) }
         }
+        Small("Train ${day(w.trainFromMs)} – ${day(w.trainToMs)} · Test ${day(w.testFromMs)} – ${day(w.testToMs)}")
         Canvas(Modifier.fillMaxWidth().height(t.space.space3)) {
             fun x(ms: Long) = size.width * ((ms - from) / (to - from).toDouble()).toFloat()
             fun part(a: Long, b: Long, color: Color, hollow: Boolean) = if (hollow) drawRect(color, Offset(x(a), 1f), Size((x(b) - x(a)).coerceAtLeast(2f), size.height - 2f), style = Stroke(1f)) else drawRect(color, Offset(x(a), 0f), Size((x(b) - x(a)).coerceAtLeast(2f), size.height))

@@ -87,6 +87,16 @@ class OmegaLabUiTest {
         assertTrue("random prices have no confirmed rule", m.ending == MissionEnding.COMPLETE || m.ending == MissionEnding.INCONCLUSIVE)
 
         rule.onNodeWithTag("lab_result").assertExists()
+        rule.onNodeWithTag("lab_dashboard").assertExists()
+        val chartHeight = rule.onNodeWithTag("lab_chart").fetchSemanticsNode().size.height
+        rule.onNodeWithTag("lab_divider").performSemanticsAction(SemanticsActions.SetProgress) { it(0.35f) }
+        rule.waitForIdle()
+        assertTrue(rule.onNodeWithTag("lab_chart").fetchSemanticsNode().size.height < chartHeight)
+        click("lab_metric_compare")
+        rule.onNodeWithTag("lab_section_compare").assertExists()
+        click("lab_tab_4")
+        rule.onNodeWithTag("lab_data_split").assertExists()
+        click("lab_tab_0")
         click("lab_lessons")
         rule.onNodeWithTag("lab_section_learning").assertExists()
         // Every section shows what the mission stored.

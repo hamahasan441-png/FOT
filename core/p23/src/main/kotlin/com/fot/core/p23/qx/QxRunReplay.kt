@@ -32,6 +32,8 @@ data class QxReplayWindow(
     val barTimesMs: LongArray = LongArray(0),
     /** Only the development test window, for an explicitly requested detailed replay. */
     val replayBars: List<com.fot.core.model.Candle> = emptyList(),
+    /** Starting capital before the first bar, including when a trade opens on that bar. */
+    val initialEquity: Double? = null,
 )
 
 sealed interface QxReplayResult {
@@ -87,7 +89,8 @@ class QxRunReplay internal constructor(
                 if (fold.validationPassed) tested += TestedWindow(own, bars[to].openTimeEpochMs - bars[from].openTimeEpochMs + dataset.series.timeframe.minutes * 60_000L, request.initialEquity, simple, held)
                 QxReplayWindow(fold.plan.index + 1, bars[fold.plan.trainStart].openTimeEpochMs, bars[from].openTimeEpochMs, bars[to].openTimeEpochMs, fold.validationPassed, fold.validationReason,
                     own.trades, made, simple, held, if (forFile) own.equityCurve else emptyList(), if (forFile) LongArray(to - from + 1) { bars[from + it].openTimeEpochMs } else LongArray(0),
-                    if (forFile && fold.validationPassed) bars.subList(from, to + 1).toList() else emptyList())
+                    if (forFile && fold.validationPassed) bars.subList(from, to + 1).toList() else emptyList(),
+                    initialEquity = request.initialEquity)
             }
             val parts = if (forFile) null else RuleParts.measure(request, folds.plans.first().testStart, folds.plans.last().testEnd, windows.size, spec.seed, spec.statPolicy, interrupted)
             if (interrupted()) return no("Stopped.")
