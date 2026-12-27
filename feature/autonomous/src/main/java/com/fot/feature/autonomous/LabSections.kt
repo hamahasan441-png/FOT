@@ -339,7 +339,7 @@ private fun WindowRow(w: LiveWindow, from: Long, to: Long) {
 
 /** What every rule is compared with, and the tested rules window by window on the same bars. */
 @Composable
-internal fun LabCompare(controller: AutonomousController, m: ResearchMission) {
+internal fun LabCompare(controller: AutonomousController, m: ResearchMission, replay: (String) -> Unit) {
     val t = FotTheme.tokens
     m.baseline?.let { b ->
         FotText("Frozen before the first study, on all development bars", style = t.type.label, color = t.colors.textSecondary)
@@ -351,7 +351,11 @@ internal fun LabCompare(controller: AutonomousController, m: ResearchMission) {
     tested.forEach { c ->
         FotText("Rule ${c.number}: ${c.draft.recipe.summary()}", style = t.type.body)
         FotKeyValueRow("In its test windows", listOfNotNull("${c.trades} trades", c.expectancyR?.let { "${LabView.signed(it, 3)} R for each" }, c.netReturnPct?.let { "${LabView.signed(it, 1)} %" }).joinToString())
-        c.planId?.let { RunReplaySection(controller, it) { } }
+        c.planId?.let { id ->
+            if (m.state == com.fot.core.p23.qx.mission.MissionState.COMPLETE && !controller.missionRunning)
+                FotButton("Replay candles", onClick = { replay(id) }, size = FotButtonSize.SMALL, testTag = "lab_play_${c.number}")
+            RunReplaySection(controller, id) { }
+        }
     }
 }
 

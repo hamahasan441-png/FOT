@@ -96,6 +96,12 @@ fun OmegaLabScreen(controller: AutonomousController, onClose: () -> Unit, onOpen
             FotButton("Set up a mission", onClick = onClose, modifier = Modifier.padding(t.space.space4), testTag = "lab_new")
             return@Column
         }
+        var replay by rememberSaveable(m.id) { mutableStateOf<String?>(null) }
+        val plan = replay
+        if (plan != null && m.state == MissionState.COMPLETE && !controller.missionRunning) {
+            LabReplay(controller, m, plan) { replay = null }
+            return@Column
+        }
         LabPhases(m)
         var section by rememberSaveable(m.id) { mutableStateOf(LabSection.NOW) }
         var open by rememberSaveable { mutableStateOf(true) }
@@ -104,10 +110,10 @@ fun OmegaLabScreen(controller: AutonomousController, onClose: () -> Unit, onOpen
             val wide = FotWidthClass.forWidth(maxWidth) != FotWidthClass.COMPACT && maxWidth > maxHeight
             if (wide) Row(Modifier.fillMaxSize()) {
                 ResearchChart(controller.terminal, Modifier.weight(WIDE_CHART).fillMaxHeight().testTag("lab_chart"))
-                LabPanel(controller, m, section, { section = it }, true, null, Modifier.weight(1f - WIDE_CHART).fillMaxHeight())
+                LabPanel(controller, m, { replay = it }, section, { section = it }, true, null, Modifier.weight(1f - WIDE_CHART).fillMaxHeight())
             } else Column(Modifier.fillMaxSize()) {
                 ResearchChart(controller.terminal, Modifier.weight(1f).fillMaxWidth().testTag("lab_chart"))
-                LabPanel(controller, m, section, { section = it; open = true }, open, { open = !open }, if (open) Modifier.fillMaxWidth().height(tall * TALL_PANEL) else Modifier.fillMaxWidth())
+                LabPanel(controller, m, { replay = it }, section, { section = it; open = true }, open, { open = !open }, if (open) Modifier.fillMaxWidth().height(tall * TALL_PANEL) else Modifier.fillMaxWidth())
             }
         }
     }
@@ -152,7 +158,7 @@ private fun LabPhases(m: ResearchMission) {
 
 /** The controls of the mission, the sections and the one that is open. [onFold] is null where the panel has its own place. */
 @Composable
-private fun LabPanel(controller: AutonomousController, m: ResearchMission, section: LabSection, choose: (LabSection) -> Unit, open: Boolean, onFold: (() -> Unit)?, modifier: Modifier) {
+private fun LabPanel(controller: AutonomousController, m: ResearchMission, replay: (String) -> Unit, section: LabSection, choose: (LabSection) -> Unit, open: Boolean, onFold: (() -> Unit)?, modifier: Modifier) {
     val t = FotTheme.tokens
     val context = LocalContext.current.applicationContext
     val ask = remember(context) { directConnection(context, controller).mission }
@@ -190,7 +196,7 @@ private fun LabPanel(controller: AutonomousController, m: ResearchMission, secti
                 LabSection.CLAIMS -> searches?.let { LabClaims(m, it) } ?: LabReading()
                 LabSection.STRATEGIES -> searches?.let { LabStrategies(m, it, LabView.searching(m, controller.research.scene, running)) } ?: LabReading()
                 LabSection.WINDOWS -> LabWindows(controller, m)
-                LabSection.COMPARE -> LabCompare(controller, m)
+                LabSection.COMPARE -> LabCompare(controller, m, replay)
                 LabSection.REJECTED -> searches?.let { LabRejected(m, it) } ?: LabReading()
                 LabSection.EVIDENCE -> LabEvidence(controller, m)
                 LabSection.RESOURCES -> searches?.let { LabResources(controller, m, it) } ?: LabReading()

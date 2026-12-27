@@ -44,6 +44,18 @@ class MissionRunnerTest {
         assertEquals(describe(m), HoldoutOutcome.CONFIRMED, m.holdout!!.outcome)
         assertEquals("the development ends before the untouched bars", true, m.data!!.developmentToMs < m.holdout!!.fromMs)
         assertEquals(15_000.0, m.data!!.holdoutBars.toDouble(), 2.0)
+        val planId = m.candidates.first().planId!!
+        val frozen = phone.plans.restore(planId) as com.fot.core.p23.qx.QxPlanResult.Ready
+        val replay = phone.bridge.replay(frozen.prepared, m.candidates.first().experimentId?.let(phone.experiments::find), true) { false }
+        val run = (replay as com.fot.core.p23.qx.QxReplayResult.Ready).replay
+        assertTrue(run.windows.any { it.counted })
+        for (w in run.windows) {
+            if (!w.counted) assertTrue(w.replayBars.isEmpty())
+            else {
+                assertEquals(w.barTimesMs.toList(), w.replayBars.map { it.openTimeEpochMs })
+                assertTrue(w.replayBars.all { it.openTimeEpochMs < m.data!!.holdoutFromMs })
+            }
+        }
         val last = m.log.single { it.step == MissionStep.HOLDOUT }.facts
         assertTrue(describe(m), "The test of rule 1 was repeated and gave the same trades." in last)
         val parts = last.filter { it.startsWith("What a part of rule 1 adds. ") }
