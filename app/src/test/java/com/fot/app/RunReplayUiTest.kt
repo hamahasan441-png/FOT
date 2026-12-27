@@ -84,7 +84,8 @@ class RunReplayUiTest {
             var high = price
             var low = price
             if (cycles) {
-                price += if (i % 50 < 25) 1.0 else -1.0
+                // Several crosses per validation slice, even after purge and embargo.
+                price += if (i % 20 < 10) 1.0 else -1.0
                 high = maxOf(high, price)
                 low = minOf(low, price)
             } else repeat(12) { price += 0.5 * random.nextGaussian(); high = maxOf(high, price); low = minOf(low, price) }
@@ -100,11 +101,10 @@ class RunReplayUiTest {
             hypothesis = "A cross of the averages with strong momentum goes on.", alternative = "The rise is chance and the costs are larger."))
 
     /** Freezes and tests a rule on the first 5000 bars; the other bars stay reserved. */
-    private fun tested(c: AutonomousController, dataset: String): String {
+    private fun tested(c: AutonomousController, dataset: String, draft: QxAiDraft = draft(dataset), maxHoldingBars: Int? = null): String {
         val costs = ExecutionCosts(slippagePct = 0.002)
-        val draft = draft(dataset)
         val request = QxResearchRequest(DatasetSource.Catalog(dataset, start, start + 4_999 * bar), QxResearchIdea.ATR_STOP_COMPARISON, AssetClass.CRYPTO, costs,
-            start + 5_000 * bar, start + bars * bar, aiDraft = draft, design = QxResearchBridge.CURRENT_DESIGN)
+            start + 5_000 * bar, start + bars * bar, aiDraft = draft, design = QxResearchBridge.CURRENT_DESIGN, maxHoldingBars = maxHoldingBars)
         val id = (c.freezeQxPlan(request) as QxPlanResult.Saved).plan.specHash
         c.runQxFrozenPlan(id, ProtocolRunOptions())
         return id
@@ -119,13 +119,16 @@ class RunReplayUiTest {
         val dir = temp.newFolder()
         val c = controller(dir)
         val dataset = import(c, cycles = true)
-        val plan = tested(c, dataset)
+        val original = draft(dataset)
+        val ruleDraft = original.copy(recipe = original.recipe.copy(family = QxRecipeFamily.EMA_CROSS,
+            fastPeriod = 5, slowPeriod = 20, atrMultiple = 1.0, targetR = 1.5))
+        val plan = tested(c, dataset, ruleDraft, maxHoldingBars = 5)
         val mission = ResearchMission(
             id = java.util.UUID.randomUUID().toString(), createdAtMs = start,
             goal = ResearchGoal("Test the replay"), budget = MissionBudget(), state = MissionState.COMPLETE,
             data = MissionData(dataset, "test", "COIN", AssetClass.CRYPTO, Timeframe.M5, ExecutionCosts(slippagePct = 0.002),
                 start, start + (bars - 1) * bar, start + 4_999 * bar, 5_000, start + 5_000 * bar, 1_000),
-            candidates = listOf(MissionCandidate(1, "test", draft(dataset), state = CandidateState.TESTED, planId = plan)),
+            candidates = listOf(MissionCandidate(1, "test", ruleDraft, state = CandidateState.TESTED, planId = plan)),
         )
         MissionStore(File(dir, "p2.2/qx-missions")).save(mission)
         c.loadMissions()
@@ -134,7 +137,9 @@ class RunReplayUiTest {
         rule.setContent { OmegaLabScreen(c, onClose = {}) }
         click("lab_metric_compare")
         click("lab_play_1")
-        waitUntil { rule.onAllNodesWithTag("replay_candles").fetchSemanticsNodes().isNotEmpty() }
+        waitUntil { rule.onAllNodesWithTag("lab_replay").fetchSemanticsNodes().isNotEmpty() &&
+            rule.onAllNodes(hasText("Rebuilding the test", substring = true)).fetchSemanticsNodes().isEmpty() }
+        rule.onNodeWithTag("replay_candles").assertExists()
         rule.onNodeWithTag("replay_metrics").assertExists()
         assertTrue(text("replay_position").startsWith("Bar 1 of "))
         click("replay_step")
