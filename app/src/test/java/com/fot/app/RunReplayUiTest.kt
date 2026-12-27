@@ -33,7 +33,15 @@ import com.fot.core.p23.qx.QxResearchBridge
 import com.fot.core.p23.qx.QxResearchIdea
 import com.fot.core.p23.qx.QxResearchRequest
 import com.fot.core.p23.qx.QxStrategyRecipe
+import com.fot.core.p23.qx.mission.CandidateState
+import com.fot.core.p23.qx.mission.MissionBudget
+import com.fot.core.p23.qx.mission.MissionCandidate
+import com.fot.core.p23.qx.mission.MissionData
 import com.fot.core.p23.qx.mission.MissionState
+import com.fot.core.p23.qx.mission.MissionStore
+import com.fot.core.p23.qx.mission.ResearchGoal
+import com.fot.core.p23.qx.mission.ResearchMission
+import com.fot.feature.autonomous.OmegaLabScreen
 import com.fot.core.p23.v4.protocol.ProtocolRunOptions
 import com.fot.feature.autonomous.AutonomousController
 import com.fot.feature.autonomous.QuantDestination
@@ -68,14 +76,18 @@ class RunReplayUiTest {
 
     private fun controller(dir: File) = AutonomousController(filesDir = dir, terminal = TerminalController(filesDir = dir, persist = false), persist = true)
 
-    private fun import(c: AutonomousController, instrument: String = "COIN", asset: AssetClass = AssetClass.CRYPTO): String {
+    private fun import(c: AutonomousController, instrument: String = "COIN", asset: AssetClass = AssetClass.CRYPTO, cycles: Boolean = false): String {
         val random = Random(4)
         var price = 1_000.0
         val text = "timestamp,open,high,low,close,volume\n" + (0 until bars).joinToString("\n") { i ->
             val open = price
             var high = price
             var low = price
-            repeat(12) { price += 0.5 * random.nextGaussian(); high = maxOf(high, price); low = minOf(low, price) }
+            if (cycles) {
+                price += if (i % 50 < 25) 1.0 else -1.0
+                high = maxOf(high, price)
+                low = minOf(low, price)
+            } else repeat(12) { price += 0.5 * random.nextGaussian(); high = maxOf(high, price); low = minOf(low, price) }
             "${start + i * bar},$open,$high,$low,$price,100"
         }
         val request = CsvImportRequest(instrument = instrument, assetClass = asset, venue = "T", source = "test", licence = DatasetLicence.PUBLIC_TERMS, timeframe = Timeframe.M5,
@@ -84,11 +96,13 @@ class RunReplayUiTest {
         return (CsvDatasetImporter(c.datasetCatalog!!).import(text.byteInputStream(), request) as ImportResult.Success).manifest.datasetId
     }
 
+    private fun draft(dataset: String) = QxAiDraft(dataset, "COIN", Timeframe.M5, "test/model", "audit", QxStrategyRecipe(QxRecipeFamily.EMA_RSI_CONFIRM, 10, 30, 14, 50, atrMultiple = 1.5, targetR = 2.0,
+            hypothesis = "A cross of the averages with strong momentum goes on.", alternative = "The rise is chance and the costs are larger."))
+
     /** Freezes and tests a rule on the first 5000 bars; the other bars stay reserved. */
     private fun tested(c: AutonomousController, dataset: String): String {
         val costs = ExecutionCosts(slippagePct = 0.002)
-        val draft = QxAiDraft(dataset, "COIN", Timeframe.M5, "test/model", "audit", QxStrategyRecipe(QxRecipeFamily.EMA_RSI_CONFIRM, 10, 30, 14, 50, atrMultiple = 1.5, targetR = 2.0,
-            hypothesis = "A cross of the averages with strong momentum goes on.", alternative = "The rise is chance and the costs are larger."))
+        val draft = draft(dataset)
         val request = QxResearchRequest(DatasetSource.Catalog(dataset, start, start + 4_999 * bar), QxResearchIdea.ATR_STOP_COMPARISON, AssetClass.CRYPTO, costs,
             start + 5_000 * bar, start + bars * bar, aiDraft = draft, design = QxResearchBridge.CURRENT_DESIGN)
         val id = (c.freezeQxPlan(request) as QxPlanResult.Saved).plan.specHash
@@ -99,6 +113,47 @@ class RunReplayUiTest {
     private fun click(tag: String) = rule.onNodeWithTag(tag).performSemanticsAction(SemanticsActions.OnClick)
     private fun waitUntil(condition: () -> Boolean) = rule.waitUntil(timeoutMillis = 60_000) { mainTurn(); condition() }
     private fun text(tag: String) = rule.onNodeWithTag(tag).fetchSemanticsNode().config[SemanticsProperties.Text].joinToString { it.text }
+
+    @Test
+    fun labReplaysAStoredWindowAndReturnsToComparison() {
+        val dir = temp.newFolder()
+        val c = controller(dir)
+        val dataset = import(c, cycles = true)
+        val plan = tested(c, dataset)
+        val mission = ResearchMission(
+            id = java.util.UUID.randomUUID().toString(), createdAtMs = start,
+            goal = ResearchGoal("Test the replay"), budget = MissionBudget(), state = MissionState.COMPLETE,
+            data = MissionData(dataset, "test", "COIN", AssetClass.CRYPTO, Timeframe.M5, ExecutionCosts(slippagePct = 0.002),
+                start, start + (bars - 1) * bar, start + 4_999 * bar, 5_000, start + 5_000 * bar, 1_000),
+            candidates = listOf(MissionCandidate(1, "test", draft(dataset), state = CandidateState.TESTED, planId = plan)),
+        )
+        MissionStore(File(dir, "p2.2/qx-missions")).save(mission)
+        c.loadMissions()
+        waitUntil { c.missions.any { it.id == mission.id } }
+        c.showMission(mission.id)
+        rule.setContent { OmegaLabScreen(c, onClose = {}) }
+        click("lab_metric_compare")
+        click("lab_play_1")
+        waitUntil { rule.onAllNodesWithTag("replay_candles").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithTag("replay_metrics").assertExists()
+        assertTrue(text("replay_position").startsWith("Bar 1 of "))
+        click("replay_step")
+        assertTrue(text("replay_position").startsWith("Bar 2 of "))
+        click("replay_back")
+        click("replay_next")
+        click("replay_inspect")
+        rule.onNodeWithTag("replay_inspector").assertExists()
+        rule.onNode(hasText("Open")).assertExists()
+        rule.onNode(hasText("Net P&L")).assertDoesNotExist()
+        rule.onNode(hasText("CLOSE")).performSemanticsAction(SemanticsActions.OnClick)
+        click("replay_next")
+        click("replay_inspect")
+        rule.onNode(hasText("Net P&L")).assertExists()
+        rule.onNode(hasText("CLOSE")).performSemanticsAction(SemanticsActions.OnClick)
+        click("replay_previous")
+        click("lab_replay_close")
+        rule.onNodeWithTag("lab_section_compare").assertExists()
+    }
 
     @Test
     fun aTestedRuleIsWalkedThroughTradeByTradeWithoutLookingAhead() {

@@ -1,6 +1,13 @@
 package com.fot.feature.autonomous
 
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -97,6 +104,10 @@ fun OmegaLabScreen(controller: AutonomousController, onClose: () -> Unit, onOpen
             return@Column
         }
         var replay by rememberSaveable(m.id) { mutableStateOf<String?>(null) }
+        var section by rememberSaveable(m.id) { mutableStateOf(LabSection.NOW) }
+        var open by rememberSaveable(m.id) { mutableStateOf(true) }
+        var wideChart by rememberSaveable { mutableStateOf(WIDE_CHART) }
+        var tallChart by rememberSaveable { mutableStateOf(1f - TALL_PANEL) }
         val plan = replay
         if (plan != null && m.state == MissionState.COMPLETE && !controller.missionRunning) {
             androidx.compose.runtime.key(m.id, plan) { LabReplay(controller, m, plan) { replay = null } }
@@ -104,20 +115,53 @@ fun OmegaLabScreen(controller: AutonomousController, onClose: () -> Unit, onOpen
         }
         LabBar(m, controller.missionRunning, onClose, onOpenMasterAi)
         LabPhases(m)
-        var section by rememberSaveable(m.id) { mutableStateOf(LabSection.NOW) }
-        var open by rememberSaveable { mutableStateOf(true) }
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-            val tall = maxHeight
             val wide = FotWidthClass.forWidth(maxWidth) != FotWidthClass.COMPACT && maxWidth > maxHeight
-            if (wide) Row(Modifier.fillMaxSize()) {
-                ResearchChart(controller.terminal, Modifier.weight(WIDE_CHART).fillMaxHeight().testTag("lab_chart"))
-                LabPanel(controller, m, { replay = it }, section, { section = it }, true, null, Modifier.weight(1f - WIDE_CHART).fillMaxHeight())
-            } else Column(Modifier.fillMaxSize()) {
-                ResearchChart(controller.terminal, Modifier.weight(1f).fillMaxWidth().testTag("lab_chart"))
-                LabPanel(controller, m, { replay = it }, section, { section = it; open = true }, open, { open = !open }, if (open) Modifier.fillMaxWidth().height(tall * TALL_PANEL) else Modifier.fillMaxWidth())
+            val grip = with(androidx.compose.ui.platform.LocalDensity.current) { t.space.space5.roundToPx() }
+            if (wide) {
+                val span = (constraints.maxWidth - grip).coerceAtLeast(1)
+                Row(Modifier.fillMaxSize()) {
+                    ResearchChart(controller.terminal, Modifier.weight(wideChart).fillMaxHeight().testTag("lab_chart"))
+                    ChartDivider(true, span, wideChart, 0.35f..0.67f) { wideChart = it }
+                    LabPanel(controller, m, { replay = it }, section, { section = it }, true, null,
+                        Modifier.weight(1f - wideChart).fillMaxHeight())
+                }
+            } else {
+                val span = (constraints.maxHeight - grip).coerceAtLeast(1)
+                Column(Modifier.fillMaxSize()) {
+                    ResearchChart(controller.terminal, Modifier.weight(tallChart).fillMaxWidth().testTag("lab_chart"))
+                    if (open) ChartDivider(false, span, tallChart, 0.25f..0.65f) { tallChart = it }
+                    LabPanel(controller, m, { replay = it }, section, { section = it; open = true }, open, { open = !open },
+                        if (open) Modifier.fillMaxWidth().weight(1f - tallChart) else Modifier.fillMaxWidth())
+                }
             }
         }
     }
+}
+
+/** Expose the chart share as a slider for keyboard and assistive navigation. */
+@Composable
+private fun ChartDivider(wide: Boolean, span: Int, share: Float, bounds: ClosedFloatingPointRange<Float>, resize: (Float) -> Unit) {
+    val t = FotTheme.tokens
+    // Accumulate pointer deltas even when several arrive in one frame.
+    var current by remember(share) { mutableStateOf(share) }
+    val drag = rememberDraggableState { delta ->
+        current = (current + delta / span).coerceIn(bounds)
+        resize(current)
+    }
+    val size = if (wide) Modifier.fillMaxHeight().width(t.space.space5) else Modifier.fillMaxWidth().height(t.space.space5)
+    Spacer(size.background(t.colors.surface)
+        .draggable(drag, if (wide) Orientation.Horizontal else Orientation.Vertical)
+        .semantics {
+            contentDescription = "Chart size"
+            progressBarRangeInfo = ProgressBarRangeInfo(share, bounds)
+            setProgress { resize(it.coerceIn(bounds)); true }
+        }.testTag("lab_divider").drawBehind {
+            val radius = t.space.space1.toPx() / 2
+            val half = t.space.touchTarget.toPx() / 2
+            val length = if (wide) Offset(0f, half) else Offset(half, 0f)
+            drawLine(t.colors.textMuted, center - length, center + length, radius * 2, androidx.compose.ui.graphics.StrokeCap.Round)
+        })
 }
 
 @Composable
@@ -200,7 +244,7 @@ private fun LabPanel(controller: AutonomousController, m: ResearchMission, repla
                 LabSection.QUEUE -> LabQueue(controller, m)
                 LabSection.CLAIMS -> searches?.let { LabClaims(m, it) } ?: LabReading()
                 LabSection.STRATEGIES -> searches?.let { LabStrategies(m, it, LabView.searching(m, controller.research.scene, running)) } ?: LabReading()
-                LabSection.WINDOWS -> LabWindows(controller, m)
+                LabSection.WINDOWS -> LabWindows(controller, m, choose)
                 LabSection.COMPARE -> LabCompare(controller, m, replay)
                 LabSection.REJECTED -> searches?.let { LabRejected(m, it) } ?: LabReading()
                 LabSection.EVIDENCE -> LabEvidence(controller, m)
