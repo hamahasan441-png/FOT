@@ -40,3 +40,26 @@ The limit of 20 % is not fitted. It says that costs may take at most a fifth of 
 - The signals on the chart do not change in any case. V5-DEC-24 stands: the engines keep their voice, with the label that says what is proven.
 
 None of this can make a signal right about the direction. A trade without an edge loses its costs, with any stop and any size.
+
+## 2 What the first round said about the stop
+
+7,533 cases of the ten markets gave `k` = 0.6258 and the noise curve. 5,766 cases of the eight other markets judged them.
+
+| | Result | |
+|---|---|---|
+| S1 | **Failed** | The steady stop was nearer in 6 of 16 series, t -1.8. On ATOM it was much worse: a flash crash came when the forecast was low |
+| S2 | Passed | Touched in calm / middle / wild times: 41 / 47 / 51 % with two average ranges, 50 / 47 / 44 % with the steady stop on 1H; the same picture on 4H |
+| N | Passed | The largest error of the ten answers was 1.0 points |
+
+So the forecast alone is **not** a better stop than two average ranges. The "20 of 20" of `ENGINE_EXAM.md` compared it with the fading average of the last
+moves, which no stop of the app uses. S2 shows why neither is best: two average ranges are too near in wild times, and the forecast corrects too much.
+
+## 3 A second question, written before its markets were read
+
+Seen after the first round, so it is no evidence yet: the geometric mean of both distances was nearer than two average ranges in 18 of 20 series of the
+ten markets (t 4.7) and in 14 of 16 of the eight (t 1.5). It needs no new constant.
+
+- **The even stop** is the square root of (two average ranges × `k` × the forecast of the usual move), with the same `k`.
+- **Markets**, read by no measurement before: ZEC, IOTA, NEO, DASH, THETA, HBAR, SAND and INJ against USDT, on 1H and 4H, with the cases of section 1.
+- **It passes** when S1 and S2 hold for it with the same measures, but with t above 2.5, because it is the second try.
+- If it passes, the plan offers the even stop and counts the size with it. If it fails, two average ranges stay, and there is no third try on this question.
