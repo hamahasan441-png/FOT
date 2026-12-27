@@ -48,6 +48,8 @@ class LabViewTest {
         assertEquals(0..0, replayIndices(0))
         assertEquals(0..12, replayIndices(12))
         assertEquals(45..100, replayIndices(100))
+        assertEquals(89..100, replayIndices(100, 12))
+        assertEquals(0..100, replayIndices(100, 160))
         for (now in 0..300) {
             val indices = replayIndices(now)
             assertTrue(indices.first >= 0 && indices.last == now && indices.count() <= 56)
