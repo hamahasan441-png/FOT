@@ -224,6 +224,20 @@ class MissionRunnerTest {
         assertTrue(done.log.first { it.step == MissionStep.DATA }.facts.any { it.contains("The owner accepted this") })
     }
 
+    @Test fun finalProposalSeesDevelopmentChecksWithinTheOriginalBudget() {
+        val phone = phone()
+        phone.import(9_000, pull = 0.0, seed = 3)
+        val mission = phone.create("Gold M5: find any rule that works", MissionBudget(maxCandidates = 6, aiProposals = 2), "vendor/model")
+        val done = phone.run(mission.id)
+        assertEquals(describe(done), MissionState.COMPLETE, done.state)
+        assertEquals(2, done.aiRequests)
+        assertEquals(2, phone.asked.size)
+        assertTrue(phone.asked.last().startsWith("Development checks only."))
+        assertTrue(phone.asked.last().contains(" trades,"))
+        assertTrue(done.candidates.count { it.state == CandidateState.TESTED } <= 6)
+        assertNull(done.holdout)
+    }
+
     @Test fun aLostAnswerOfTheModelCountsAndIsNotAskedAgain() {
         val phone = phone()
         phone.import(6_000, 0.0, 7)
