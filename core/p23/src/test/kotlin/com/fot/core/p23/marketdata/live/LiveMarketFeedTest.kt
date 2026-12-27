@@ -95,6 +95,49 @@ class LiveMarketFeedTest {
 
     private val exchange = Exchange()
     private val provider = BinanceSpotProvider(exchange, exchange::phone)
+    @Test fun thrownQuoteErrorsInvalidateOnlyTheAffectedSeries() {
+        var fail = false
+        val source = object : LiveBarSource by provider {
+            override fun bars(request: HistoryRequest): ProviderResult<LiveBars> {
+                if (fail && request.timeframe == Timeframe.M1) error("private login detail")
+                return provider.bars(request)
+            }
+        }
+        val live = LiveMarketFeed(source, exchange::phone)
+        val ids = listOf(m1, h1)
+        live.step(ids)
+        exchange.now += minute
+        fail = true
+        val updates = live.step(ids).updates.associateBy { it.id }
+        val lost = updates.getValue(m1)
+        assertFalse(lost.problem!!.contains("private"))
+        assertNull(lost.forming)
+        assertNull(lost.lastPrice)
+        assertFalse(lost.snapshot.quality!!.liveLabelAllowed)
+        assertNull(updates.getValue(h1).problem)
+        fail = false
+        exchange.now += minute
+        assertNull(live.step(ids).updates.first { it.id == m1 }.problem)
+    }
+
+    @Test fun clockExceptionsWaitBeforeRetrying() {
+        var attempts = 0
+        val source = object : LiveBarSource by provider {
+            override fun syncClock(): ProviderResult<Long> {
+                if (++attempts == 1) error("offline")
+                return provider.syncClock()
+            }
+        }
+        val live = LiveMarketFeed(source, exchange::phone)
+        val lost = live.step(listOf(m1))
+        assertEquals(MarketConnectionState.RECONNECTING, lost.updates.single().snapshot.connectionState)
+        assertTrue(live.step(listOf(m1)).updates.isEmpty())
+        assertEquals(1, attempts)
+        exchange.now = lost.nextAtMs!!
+        assertNull(live.step(listOf(m1)).updates.single().problem)
+        assertEquals(2, attempts)
+    }
+
     private val feed = LiveMarketFeed(provider, exchange::phone, FeedRateLimiter(100, 1_000L), historyBars = 50)
 
     private fun respond(status: Int, body: String, retryAfter: String? = null) =
