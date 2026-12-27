@@ -380,3 +380,32 @@ private const val DEEPEST = 4
 private const val CHART_ROWS = 3
 private const val LOOK_EVERY_MS = 3_000L
 private const val NEARLY_ALL = 0.9f
+
+/** Summarize only the persisted development checks. Never open the reserved dataset here. */
+@Composable
+internal fun LabLearning(m: ResearchMission) {
+    val tested = m.candidates.filter { it.state == CandidateState.TESTED }
+    val parents = tested.associateBy { it.number }
+    val revisions = tested.filter { it.refines != null }
+    FotKeyValueRow("Development rules", tested.size.toString())
+    FotKeyValueRow("Retests with a parent", revisions.size.toString())
+    Small("These are development results. Only the separate final test can confirm a rule.")
+    val failures = tested.mapNotNull { it.critique }
+        .flatMap { (listOf(it.cause) + it.also).distinct() }
+        .groupingBy { it }.eachCount().entries.sortedByDescending { it.value }
+    if (failures.isEmpty()) Small("No failed checks recorded yet.")
+    for ((cause, count) in failures) {
+        FotKeyValueRow(cause.label, count.toString())
+        Small(cause.lesson + " Retest when " + cause.retestWhen + ".")
+    }
+    for (child in revisions) {
+        val parent = parents[child.refines ?: continue] ?: continue
+        FotKeyValueRow("Rule ${parent.number} → ${child.number}", "${parent.verdict} → ${child.verdict}")
+        val before = parent.expectancyR
+        val after = child.expectancyR
+        if (before != null && after != null) {
+            Small("R per trade: ${LabView.signed(before, 3)} → ${LabView.signed(after, 3)} (${parent.trades} → ${child.trades} trades).")
+        }
+        Small(child.draft.recipe.summary())
+    }
+}
