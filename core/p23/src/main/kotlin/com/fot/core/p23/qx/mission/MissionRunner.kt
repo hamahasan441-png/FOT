@@ -119,13 +119,15 @@ class MissionRunner(
     }
 
     /** [datasetId] is a dataset that the owner chose, or empty to look for one. */
-    fun create(text: String, budget: MissionBudget, model: String = "", datasetId: String = ""): Created {
+    fun create(text: String, budget: MissionBudget, model: String = "", datasetId: String = "", notBeforeMs: Long? = null): Created {
+        if (notBeforeMs != null && notBeforeMs <= nowMs()) return Created.Refused("Choose a start time in the future.")
         if (text.trim().length !in 8..ResearchGoal.MAX_TEXT) return Created.Refused("Write what to research in 8 to ${ResearchGoal.MAX_TEXT} characters.")
         budget.problem()?.let { return Created.Refused(it) }
         if (budget.aiProposals > 0 && model.isBlank()) return Created.Refused("AI proposals need a model. Choose one or set the number of proposals to 0.")
         if (store.all() == null) return Created.Refused("An earlier mission cannot be read. It may reserve data, so no new mission starts.")
         val goal = ResearchGoal.parse(text, catalog.list().map { it.instrument }).forMission()
-        val mission = ResearchMission(java.util.UUID.randomUUID().toString(), nowMs(), goal, budget, model.trim(), datasetId)
+        val mission = ResearchMission(java.util.UUID.randomUUID().toString(), nowMs(), goal, budget, model.trim(), datasetId,
+            turn = notBeforeMs?.let { MissionTurn.NORMAL }, notBeforeMs = notBeforeMs)
         return runCatching { store.save(mission); Created.Saved(mission) }.getOrElse { Created.Refused(it.message ?: "The mission could not be saved.") }
     }
 
@@ -134,7 +136,9 @@ class MissionRunner(
      * market or timeframe than the dataset is refused here, before anything runs. [proposedBy] names who wrote it down when it was
      * not the owner. It never starts here.
      */
-    fun create(form: MissionForm, proposedBy: String = ""): Created {
+    fun create(form: MissionForm, proposedBy: String = "", notBeforeMs: Long? = null): Created {
+        if (notBeforeMs != null && proposedBy.isNotEmpty()) return Created.Refused("Only the owner can schedule a mission.")
+        if (notBeforeMs != null && notBeforeMs <= nowMs()) return Created.Refused("Choose a start time in the future.")
         val d = catalog.get(form.datasetId) ?: return Created.Refused("Choose the data of the mission.")
         refuses(d)?.let { return Created.Refused(it) }
         val step = d.resolution.timeframe!!
@@ -152,7 +156,8 @@ class MissionRunner(
         val text = idea.ifEmpty { "Find a strategy for ${d.instrument} ${step.label} that holds after costs." }
         // The dates of the form count, whatever length the idea names.
         val goal = said.copy(text = text, market = d.instrument, symbols = listOf(ResearchGoal.plain(d.instrument)), timeframe = step, days = null, fromMs = form.fromMs, toMs = form.toMs)
-        val mission = ResearchMission(java.util.UUID.randomUUID().toString(), nowMs(), goal, form.budget, form.model.trim(), d.datasetId, proposedBy = proposedBy)
+        val mission = ResearchMission(java.util.UUID.randomUUID().toString(), nowMs(), goal, form.budget, form.model.trim(), d.datasetId, proposedBy = proposedBy,
+            turn = notBeforeMs?.let { MissionTurn.NORMAL }, notBeforeMs = notBeforeMs)
         return runCatching { store.save(mission); Created.Saved(mission) }.getOrElse { Created.Refused(it.message ?: "The mission could not be saved.") }
     }
 
@@ -177,14 +182,14 @@ class MissionRunner(
     /** Gives a mission that did not begin, or that the owner paused, a place in the queue. Null takes it out. */
     fun queue(id: String, turn: MissionTurn?): ResearchMission? {
         val m = store.load(id) ?: return null
-        return if (m.turn == turn || turn != null && m.state != MissionState.READY && m.state != MissionState.PAUSED) m else m.copy(turn = turn).also(store::save)
+        return if (m.turn == turn || turn != null && m.state != MissionState.READY && m.state != MissionState.PAUSED) m else m.copy(turn = turn, notBeforeMs = if (turn == null) null else m.notBeforeMs).also(store::save)
     }
 
     /** Stops a mission for good. What it learned stays. */
     fun cancel(id: String, why: String = "Cancelled by the owner."): ResearchMission? {
         val m = store.load(id) ?: return null
         if (m.state.finished) return m
-        return m.copy(state = MissionState.CANCELLED, message = why, turn = null).also(store::save)
+        return m.copy(state = MissionState.CANCELLED, message = why, turn = null, notBeforeMs = null).also(store::save)
     }
 
     /** The owner accepts a shorter history than the instruction names, or chooses a dataset. */
@@ -197,7 +202,7 @@ class MissionRunner(
     /** Works until the mission is complete, needs something or [token] is cancelled. [changed] sees every saved state. */
     fun run(id: String, token: OptimizationCancellation, changed: (ResearchMission) -> Unit = {}): ResearchMission? {
         val m = store.load(id) ?: return null
-        if (m.state.finished) return m
+        if (m.state.finished || (m.notBeforeMs ?: 0L) > nowMs()) return m
         // A saved mission that still runs is one whose app was ended.
         return Work(if (m.state == MissionState.RUNNING) m.copy(restarts = m.restarts + 1) else m, token, changed).run()
     }
@@ -226,7 +231,7 @@ class MissionRunner(
 
         fun run(): ResearchMission {
             try {
-                save(m.copy(state = MissionState.RUNNING, message = "", blocked = false, turn = null, storedAtStart = if (m.storedAtStart < 0) storedBytes() else m.storedAtStart))
+                save(m.copy(state = MissionState.RUNNING, message = "", blocked = false, turn = null, notBeforeMs = null, storedAtStart = if (m.storedAtStart < 0) storedBytes() else m.storedAtStart))
                 say(ResearchEventKind.RESEARCH_STARTED, m.goal.text)
                 while (true) {
                     val step = m.nextStep ?: break
@@ -400,6 +405,7 @@ class MissionRunner(
                 throw Halt(MissionState.FAILED, "The development period has ${times.size} bars. The limit is ${QxResearchBridge.MAX_BARS}. Start a new mission with longer candles or fewer days.")
             val kept = times.takeLast(QxResearchBridge.MAX_BARS)
             if (kept.size < MIN_DEVELOPMENT_BARS) throw Halt(MissionState.NEEDS_DATA, "Only ${kept.size} bars are left for development. The research needs $MIN_DEVELOPMENT_BARS. Import a longer history and start a new mission.")
+            m.budget.timing?.problem(kept.size)?.let { throw Halt(MissionState.FAILED, it) }
             // Bars that any earlier research has read are no independent test.
             val seen = seenUntil(d) ?: throw Halt(MissionState.FAILED, "Earlier research cannot be read, so it is not known which data it used.")
             val holdoutFrom = maxOf(boundary, seen)
@@ -746,13 +752,18 @@ class MissionRunner(
             else if (m.question == null) transfer(tests, facts)
             // Reserve one already authorized request for a challenger after the first tests.
             val initial = m.budget.aiProposals - if (feedbackEnabled) 1 else 0
+            val lessons = if (m.aiRequests < initial && m.question == null) {
+                DevelopmentLessons.summary(m, store.all().orEmpty())
+            } else ""
             while (m.aiRequests < initial) {
                 pausePoint()
                 if (overTime) { facts += "No time is left for more AI proposals."; break }
                 // Saved first: an answer that is lost has still been paid for.
                 save(m.copy(aiRequests = m.aiRequests + 1))
                 val n = m.aiRequests
-                val goal = (m.goal.text.take(300) + "\nResults on the development data:\n" + m.log.first { it.step == MissionStep.STUDY }.facts.joinToString("\n") { "- " + it.take(180) } +
+                if (lessons.isNotEmpty() && lessons !in facts) facts += lessons
+                val goal = (m.goal.text.take(300) + (if (lessons.isEmpty()) "" else "\n$lessons") +
+                    "\nResults on the development data:\n" + m.log.first { it.step == MissionStep.STUDY }.facts.joinToString("\n") { "- " + it.take(180) } +
                     "\nRules that exist already:\n" + m.candidates.joinToString("\n") { "- " + it.draft.recipe.summary().take(100) }).take(1_000)
                 val answer = try { propose(m, range(), goal) } catch (_: Exception) { QxDiscoveryResult.Blocked("the model gave no usable answer.") }
                 when (val r = answer) {
@@ -788,7 +799,7 @@ class MissionRunner(
         private fun range() = DatasetSource.Catalog(data.datasetId, data.fromMs, data.developmentToMs)
 
         private fun request(draft: QxAiDraft) = QxResearchRequest(range(), QxResearchIdea.ATR_STOP_COMPARISON, data.assetClass, data.costs,
-            reservedFromMs = data.holdoutFromMs, frozenAtMs = nowMs(), aiDraft = draft, design = QxResearchBridge.CURRENT_DESIGN)
+            reservedFromMs = data.holdoutFromMs, frozenAtMs = nowMs(), aiDraft = draft, design = QxResearchBridge.CURRENT_DESIGN, timing = m.budget.timing)
 
         /**
          * The proposals that were paid for, then the rule whose test teaches most: earlier tests can tell which rules do better, and

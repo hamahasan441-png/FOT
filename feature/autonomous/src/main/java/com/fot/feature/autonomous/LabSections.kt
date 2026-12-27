@@ -50,6 +50,7 @@ import com.fot.core.designsystem.theme.FotTheme
 import com.fot.core.p23.omega.dna.DnaTrial
 import com.fot.core.p23.omega.dna.SavedSearch
 import com.fot.core.p23.qx.mission.CandidateState
+import com.fot.core.p23.qx.mission.DevelopmentLessons
 import com.fot.core.p23.qx.mission.HoldoutOutcome
 import com.fot.core.p23.qx.mission.Hypothesis
 import com.fot.core.p23.qx.mission.MissionReport
@@ -382,6 +383,13 @@ internal fun LabWindows(controller: AutonomousController, m: ResearchMission, ch
     val t = FotTheme.tokens
     val scene = LabView.sceneOf(m, controller.research.scene)
     val windows = scene?.let { it.windows + listOfNotNull(it.window) }.orEmpty()
+    m.budget.timing?.let { timing ->
+        FotText(timing.description, style = t.type.label, modifier = Modifier.testTag("lab_custom_timing"))
+        m.data?.takeIf { it.developmentBars > 0 }?.let {
+            Small("${timing.windows(it.developmentBars)} planned windows · lengths before safety gaps")
+        }
+    }
+    m.goal.fromMs?.let { start -> m.goal.toMs?.let { end -> Small("${replayUtc(start)} – ${replayUtc(end)}") } }
     m.data?.takeIf { it.developmentBars > 0 }?.let { data ->
         Column(Modifier.fillMaxWidth().testTag("lab_data_split"), verticalArrangement = Arrangement.spacedBy(t.space.space1)) {
             val total = data.developmentBars.toLong() + data.holdoutBars
@@ -449,6 +457,7 @@ private fun LabOutcome(m: ResearchMission, choose: (LabSection) -> Unit) {
     }
     QuantActionRow {
         if (summary.tested > 0) FotButton("Compare & replay", { choose(LabSection.COMPARE) }, size = FotButtonSize.SMALL, testTag = "lab_compare_results")
+        FotButton("Library", { choose(LabSection.LIBRARY) }, size = FotButtonSize.SMALL, variant = FotButtonVariant.SECONDARY, testTag = "lab_open_library")
         FotButton("Lessons", { choose(LabSection.LEARNING) }, size = FotButtonSize.SMALL, variant = FotButtonVariant.SECONDARY, testTag = "lab_lessons")
     }
     FotText("Development · ${summary.tested} rules tested", style = t.type.label)
@@ -593,7 +602,13 @@ private const val NEARLY_ALL = 0.9f
 
 /** Summarize only the persisted development checks. Never open the reserved dataset here. */
 @Composable
-internal fun LabLearning(m: ResearchMission) {
+internal fun LabLearning(m: ResearchMission, choose: (LabSection) -> Unit) {
+    DevelopmentLessons.usedBy(m)?.let { summary ->
+        FotText("Earlier checks used in the AI proposal request", style = FotTheme.tokens.type.label)
+        Small(summary, modifier = Modifier.testTag("lab_prior_checks"))
+    }
+    FotButton("View strategy library", { choose(LabSection.LIBRARY) }, size = FotButtonSize.COMPACT,
+        variant = FotButtonVariant.SECONDARY, testTag = "lab_learning_library")
     val tested = m.candidates.filter { it.state == CandidateState.TESTED }
     val parents = tested.associateBy { it.number }
     val revisions = tested.filter { it.refines != null }

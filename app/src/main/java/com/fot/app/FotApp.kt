@@ -1,5 +1,10 @@
 package com.fot.app
 
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.delay
+
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -165,6 +170,20 @@ fun FotApp(
         val institutionalController = controllers.institutional
         // A mission that the owner did not stop goes on when the app opens again.
         LaunchedEffect(autonomousController) { autonomousController.resumeMissionLater(directConnection(appContext, autonomousController).mission) }
+        // WorkManager may be deferred. While visible, also wake on the owner's chosen wall clock.
+        val nextStart = autonomousController.missions.filter { it.queued }.mapNotNull { it.notBeforeMs }.minOrNull()
+        val lifecycle = LocalLifecycleOwner.current.lifecycle
+        LaunchedEffect(autonomousController, lifecycle, nextStart, autonomousController.power.rules.queueHeld) {
+            if (nextStart == null || autonomousController.power.rules.queueHeld) return@LaunchedEffect
+            lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                while (true) {
+                    val remaining = nextStart - System.currentTimeMillis()
+                    if (remaining <= 0L) break
+                    delay(minOf(remaining, 60_000L))
+                }
+                autonomousController.resumeMissionLater(directConnection(appContext, autonomousController).mission)
+            }
+        }
         LaunchedEffect(autonomousController) { autonomousController.researcher.appStarted(); autonomousController.alerts.appStarted() }
 
         // V5 N04: command palette, shortcuts sheet and recents (bounded to 20, files/fot/command_recents.txt).

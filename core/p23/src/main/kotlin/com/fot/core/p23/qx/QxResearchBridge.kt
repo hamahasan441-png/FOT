@@ -50,6 +50,9 @@ data class QxResearchRequest(
     val maxHoldingBars: Int? = null,
     /** See [ResearchProtocolSpec.design]. Plans saved before design 2 have no value and keep design 1. */
     val design: Int = 1,
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
+    val timing: WalkForwardTiming? = null,
 )
 
 sealed interface QxResearchPreparation {
@@ -203,14 +206,18 @@ class QxResearchBridge(private val resolver: DatasetSourceResolver) {
                 (if (dna == null) "Bounded long-only recipe" else "Built from fixed parts") + "; final holdout and cross-run novelty not certified.",
             ),
         )
+        request.timing?.let { timing ->
+            if (request.design < 2) return blocked("Custom windows require a current research plan.")
+            timing.problem(bars.size)?.let { return blocked(it) }
+        }
         val test = maxOf(100, bars.size / 50)
-        val config = if (request.design == 1) WalkForwardConfig(inSampleBars = 300, testBars = 100,
+        val config = request.timing?.config(request.seed) ?: if (request.design == 1) WalkForwardConfig(inSampleBars = 300, testBars = 100,
             trainValidationRatios = listOf(0.7), minEvaluatedWindows = 2,
             monteCarloRuns = 50, monteCarloSeed = request.seed)
         // Every bar after the first training block belongs to exactly one test window.
         else WalkForwardConfig(inSampleBars = 3 * test, testBars = test, stepBars = test, trainValidationRatios = listOf(0.7),
             minEvaluatedWindows = 3, monteCarloRuns = 1_000, monteCarloSeed = request.seed)
-        if (WalkForwardPlanner.plan(bars.size, config, 0.7).size < 2) return blocked("Insufficient planned walk-forward folds.")
+        if (WalkForwardPlanner.plan(bars.size, config, config.trainValidationRatios.first()).size < 2) return blocked("Insufficient planned walk-forward folds.")
         val spec = ResearchProtocolSpec(hypothesis = h, dataset = request.selection,
             strategy = candidate, variants = listOf(WalkForwardVariant("baseline", base),
                 WalkForwardVariant("candidate", candidate)),

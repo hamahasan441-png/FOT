@@ -30,12 +30,15 @@ import com.fot.core.designsystem.components.FotTextField
 import com.fot.core.designsystem.theme.FotTheme
 import com.fot.core.p23.marketdata.catalog.DatasetManifest
 import com.fot.core.p23.omega.ai.AiModelRef
+import com.fot.core.p23.qx.WalkForwardTiming
 import com.fot.core.p23.qx.mission.MissionBudget
 import com.fot.core.p23.qx.mission.MissionForm
+import com.fot.core.p23.qx.mission.MissionRunner
 import com.fot.core.p23.qx.mission.ResearchGoal
 import java.math.BigDecimal
 import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.ZoneOffset
 import java.time.format.DateTimeParseException
 
@@ -62,6 +65,8 @@ internal class MissionDraft(sources: List<MissionSource>) {
         private set
     var firstDay: String by mutableStateOf("")
     var lastDay: String by mutableStateOf("")
+    var firstTime by mutableStateOf("00:00")
+    var lastTime by mutableStateOf("23:59")
     var idea: String by mutableStateOf("")
 
     val markets: List<String> get() = sources.map { it.market }.distinct()
@@ -80,6 +85,8 @@ internal class MissionDraft(sources: List<MissionSource>) {
 
     fun choose(next: MissionSource?) {
         source = next
+        firstTime = "00:00"
+        lastTime = "23:59"
         firstDay = next?.firstDay?.toString().orEmpty()
         lastDay = next?.lastDay?.toString().orEmpty()
     }
@@ -87,11 +94,13 @@ internal class MissionDraft(sources: List<MissionSource>) {
     /** The last [days] days of the data, or all of them. */
     fun period(days: Long?) {
         val s = source ?: return
+        firstTime = "00:00"
+        lastTime = "23:59"
         lastDay = s.lastDay.toString()
         firstDay = (if (days == null) s.firstDay else maxOf(s.firstDay, s.lastDay.minusDays(days - 1))).toString()
     }
 
-    fun shows(days: Long?): Boolean = source?.let { s -> lastDay == s.lastDay.toString() && firstDay == (if (days == null) s.firstDay else maxOf(s.firstDay, s.lastDay.minusDays(days - 1))).toString() } == true
+    fun shows(days: Long?): Boolean = firstTime == "00:00" && lastTime == "23:59" && source?.let { s -> lastDay == s.lastDay.toString() && firstDay == (if (days == null) s.firstDay else maxOf(s.firstDay, s.lastDay.minusDays(days - 1))).toString() } == true
 
     val firstProblem: String? get() = source?.let { if (read(firstDay) == null) DATE else null }
     val lastProblem: String? get() = source?.let { s -> val to = read(lastDay); val from = read(firstDay); if (to == null) DATE else if (from != null && from > to) "This is before the first day." else null }
@@ -104,27 +113,63 @@ internal class MissionDraft(sources: List<MissionSource>) {
         return (to.toEpochDay() - from.toEpochDay() + 1).takeIf { it > 0 }
     }
 
-    val ready: Boolean get() = if (source == null) idea.isNotBlank() else days != null
+    val fromMs get() = utcMinute(firstDay, firstTime)
+    val toMs get() = utcMinute(lastDay, lastTime)?.plus(59_999L)
 
-    /** Null while a date cannot be read or no data is chosen. The last day counts until its end. */
+    val timeProblem: String? get() {
+        val s = source ?: return null
+        if (firstProblem != null || lastProblem != null) return null
+        val from = fromMs ?: return "Write a start time like 09:30."
+        val to = toMs ?: return "Write an end time like 17:00."
+        if (from > to) return "The end time is before the start."
+        if (to < s.fromMs || from > s.toMs) return "Choose a time range that overlaps this dataset."
+        return null
+    }
+
+    val ready: Boolean get() = if (source == null) idea.isNotBlank() else days != null && timeProblem == null
+
+    /** Gaps and existing reservations can reduce this upper bound. Only the engine knows the actual count. */
+    fun maximumDevelopmentBars(reserve: Int): Long? {
+        val s = source ?: return null
+        if (!ready || s.minutes <= 0) return null
+        val from = maxOf(fromMs ?: return null, s.fromMs)
+        val to = minOf(toMs ?: return null, s.toMs)
+        val span = (to - from) * (100 - reserve) / 100
+        return minOf(s.bars, span / (s.minutes * 60_000L) + 1)
+    }
+
+    /** The last selected minute is inclusive. */
     fun form(budget: MissionBudget, model: String): MissionForm? {
         val s = source ?: return null
         if (!ready) return null
-        val from = read(firstDay) ?: return null
-        val to = read(lastDay) ?: return null
-        return MissionForm(s.id, from.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(), to.plusDays(1).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli() - 1, idea, budget, model)
+        return MissionForm(s.id, fromMs ?: return null, toMs ?: return null, idea, budget, model)
     }
 
     companion object {
         private const val DATE = "Write a day like 2025-01-31."
 
+        fun utcMinute(day: String, time: String): Long? {
+            val date = read(day) ?: return null
+            val clock = time.trim()
+            if (clock.length != 5) return null
+            val minute = try { LocalTime.parse(clock) } catch (_: DateTimeParseException) { return null }
+            return date.atTime(minute).toInstant(ZoneOffset.UTC).toEpochMilli()
+        }
+
         /** Keeps the choices when Android ends the app in the background. A dataset that is gone by then is not chosen again. */
         fun saver(sources: List<MissionSource>): Saver<MissionDraft, Any> = listSaver(
-            save = { listOf(it.source?.id.orEmpty(), it.firstDay, it.lastDay, it.idea) },
-            restore = { (id, first, last, idea) ->
+            save = { listOf(it.source?.id.orEmpty(), it.firstDay, it.lastDay, it.idea, it.firstTime, it.lastTime) },
+            restore = { saved ->
+                val (id, first, last, idea) = saved
                 MissionDraft(sources).apply {
                     this.idea = idea
-                    sources.firstOrNull { it.id == id }?.let { choose(it); firstDay = first; lastDay = last }
+                    sources.firstOrNull { it.id == id }?.let {
+                        choose(it)
+                        firstDay = first
+                        lastDay = last
+                        firstTime = saved.getOrNull(4) ?: "00:00"
+                        lastTime = saved.getOrNull(5) ?: "23:59"
+                    }
                 }
             },
         )
@@ -157,6 +202,20 @@ internal fun NewMission(controller: AutonomousController, ask: MissionModel, onS
     var consent by remember { mutableStateOf(false) }
     var problem by remember { mutableStateOf<String?>(null) }
 
+    var custom by rememberSaveable { mutableStateOf(false) }
+    var train by rememberSaveable { mutableStateOf("1000") }
+    var validation by rememberSaveable { mutableStateOf("400") }
+    var test by rememberSaveable { mutableStateOf("200") }
+    var later by rememberSaveable { mutableStateOf(false) }
+    var startDay by rememberSaveable { mutableStateOf(LocalDate.now(ZoneOffset.UTC).toString()) }
+    var startClock by rememberSaveable { mutableStateOf("") }
+    val startAt = if (later) MissionDraft.utcMinute(startDay, startClock) else null
+    val timing = if (custom) WalkForwardTiming(train.toIntOrNull() ?: 0, validation.toIntOrNull() ?: 0, test.toIntOrNull() ?: 0) else null
+    val required = timing?.let { maxOf(it.minimumBars, MissionRunner.MIN_DEVELOPMENT_BARS.toLong()) }
+    val capacity = if (custom) draft.maximumDevelopmentBars(reserve) else null
+    val windowProblem = timing?.problem() ?: if (required != null && capacity != null && required > capacity)
+        "This range has at most $capacity development bars. These settings require $required. Extend the range or shorten the windows." else null
+
     MissionDataChoice(draft)
     FotTextField(draft.idea, { draft.idea = it.take(ResearchGoal.MAX_TEXT); problem = null }, if (draft.source == null) "What should FOT find out?" else "Your idea (optional)", singleLine = false,
         placeholder = if (draft.source == null) "Research one year of Gold M5 data, discover why support levels break or reverse, and develop a robust strategy." else "Without an idea FOT searches for different kinds of strategies.",
@@ -164,6 +223,25 @@ internal fun NewMission(controller: AutonomousController, ask: MissionModel, onS
 
     Choice("Final holdout (%)", listOf(10, 15, 20, 25, 30, 40, 50), reserve, "mission_holdout") { reserve = it }
     HoldoutPreview(reserve)
+    Label("Walk-forward")
+    QuantActionRow {
+        FotFilterChip("Automatic", !custom, { custom = false }, testTag = "mission_auto_windows")
+        FotFilterChip("Custom windows", custom, { custom = true }, testTag = "mission_custom_windows")
+    }
+    if (timing != null) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(FotTheme.tokens.space.space2)) {
+            FotTextField(train, { train = it.take(6) }, "Train", Modifier.weight(1f), testTag = "mission_train")
+            FotTextField(validation, { validation = it.take(6) }, "Validate", Modifier.weight(1f), testTag = "mission_validation")
+            FotTextField(test, { test = it.take(6) }, "Test", Modifier.weight(1f), testTag = "mission_test_bars")
+        }
+        if (windowProblem != null) FotNotice(windowProblem, tone = colors.warning, testTag = "mission_window_error")
+        else {
+            val unit = draft.source?.timeframe?.let { "$it bars" } ?: "bars"
+            Text("Lengths in $unit before safety gaps. Each window advances by ${timing.test} bars. At least $required development bars are needed for research with three tests.",
+                style = FotTheme.tokens.type.caption, color = colors.textSecondary, modifier = Modifier.testTag("mission_window_preview"))
+            WindowPreview(timing)
+        }
+    }
     Choice("Search budget · strategies", listOf(0, 80, 160, 400, 1_000), trials, "mission_trials") { trials = it }
     Choice("Full tests · maximum rules", listOf(1, 3, 6, 12), rules, "mission_rules") { rules = it }
     Choice("Time limit · minutes", listOf(15, 60, 240), minutes, "mission_minutes") { minutes = it }
@@ -176,24 +254,65 @@ internal fun NewMission(controller: AutonomousController, ask: MissionModel, onS
         if (proposals >= 2 && rules >= 3) FotNotice("After the first tests, FOT can use one of these requests to propose a different rule. The model receives rule families, verdicts, trade counts and failed checks. The final holdout stays separate.", tone = colors.warning)
         QuantActionRow { FotFilterChip("I agree to these requests and their cost", consent, { consent = !consent }, testTag = "mission_consent") }
     }
-    FotButton(if (controller.missionBusy) "Start after the running one" else if (draft.source == null) "Start the mission" else "Start Backtest", onClick = {
+    Label("Start testing and learning")
+    QuantActionRow {
+        FotFilterChip("Now", !later, { later = false; problem = null }, testTag = "mission_now")
+        FotFilterChip("Schedule", later, { later = true; problem = null }, testTag = "mission_later")
+    }
+    if (later) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(FotTheme.tokens.space.space2)) {
+            FotTextField(startDay, { startDay = it.take(10); problem = null }, "Date · UTC", Modifier.weight(1f), testTag = "mission_start_day")
+            FotTextField(startClock, { startClock = it.take(5); problem = null }, "Time · HH:mm", Modifier.weight(1f), testTag = "mission_start_time")
+        }
+        val background = if (controller.power.rules.inBackground) "Android may delay background work for power, storage or connectivity."
+            else "Background work is off. Keep the app open or reopen it when due."
+        Text("One run at or after this UTC time, when the queue is free. $background", style = FotTheme.tokens.type.caption, color = colors.textSecondary)
+        if (startAt == null && startClock.isNotBlank()) FotNotice("Use YYYY-MM-DD and HH:mm in UTC.", tone = colors.warning)
+    }
+    FotButton(if (later) "Schedule research" else if (controller.missionBusy) "Start after the running one" else if (draft.source == null) "Start the mission" else "Start Backtest", onClick = {
         // The ledger counts every reservation of this phone, so the limit of a mission starts at the present total.
         val spent = if (proposals > 0) qxBudgetLedger(context).total() else BigDecimal.ZERO
         val limit = usd.trim().toBigDecimalOrNull()
         problem = when {
+            later && (startAt == null || startAt <= System.currentTimeMillis()) -> "Choose a future start date and time in UTC."
             proposals > 0 && !consent -> "Agree to the AI requests or set them to 0."
             proposals > 0 && AiModelRef.parse(model).let { it == null || !it.provider.checked && controller.chat.settings.price(it)?.valid != true } -> "Choose the AI model and its price in Settings first, or set the proposals to 0."
             proposals > 0 && (limit == null || limit.signum() <= 0) -> "Enter the highest cost in USD, for example 0.50."
             spent == null -> "The record of AI costs cannot be read, so no request can be sent. Set the AI proposals to 0."
             else -> {
-                val budget = MissionBudget(rules, minutes, proposals, if (proposals > 0) (spent + limit!!).toPlainString() else "", trials, storage, holdoutPercent = reserve)
+                val budget = MissionBudget(rules, minutes, proposals, if (proposals > 0) (spent + limit!!).toPlainString() else "", trials, storage, holdoutPercent = reserve, timing = timing)
                 val form = draft.form(budget, model)
-                if (form == null) controller.createMission(draft.idea, budget, model, "", ask) else controller.createMission(form, ask)
+                if (form == null) controller.createMission(draft.idea, budget, model, "", ask, startAt) else controller.createMission(form, ask, startAt)
             }
         }
         if (problem == null) onStarted()
-    }, modifier = Modifier.fillMaxWidth(), enabled = draft.ready, testTag = "mission_start")
+    }, modifier = Modifier.fillMaxWidth(), enabled = draft.ready && windowProblem == null && (!later || startAt != null), testTag = "mission_start")
     problem?.let { FotNotice(it, tone = colors.warning, testTag = "mission_problem") }
+}
+
+@Composable
+private fun WindowPreview(timing: WalkForwardTiming) {
+    val t = FotTheme.tokens
+    Canvas(Modifier.fillMaxWidth().height(t.space.touchTarget)) {
+        val unit = size.width / timing.minimumBars.toFloat()
+        val row = size.height / 3
+        repeat(3) { i ->
+            var left = i * timing.test * unit
+            fun segment(bars: Int, color: androidx.compose.ui.graphics.Color) {
+                val width = bars * unit
+                drawRect(color, Offset(left, row * i), Size(width, row * 0.75f))
+                left += width
+            }
+            segment(timing.training, t.colors.info)
+            segment(timing.validation, t.colors.warning)
+            segment(timing.test, t.colors.accent)
+        }
+    }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Text("Training", color = t.colors.info, style = t.type.caption)
+        Text("Validation", color = t.colors.warning, style = t.type.caption)
+        Text("Test", color = t.colors.accent, style = t.type.caption)
+    }
 }
 
 /** Show the requested time split. The engine may reserve more to respect earlier tests. */
@@ -241,6 +360,11 @@ private fun MissionDataChoice(draft: MissionDraft) {
         FotTextField(draft.firstDay, { draft.firstDay = it.take(10) }, "First day", Modifier.weight(1f), errorText = draft.firstProblem, testTag = "mission_first_day")
         FotTextField(draft.lastDay, { draft.lastDay = it.take(10) }, "Last day", Modifier.weight(1f), errorText = draft.lastProblem, testTag = "mission_last_day")
     }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(t.space.space3)) {
+        FotTextField(draft.firstTime, { draft.firstTime = it.take(5) }, "From · UTC", Modifier.weight(1f), testTag = "mission_first_time")
+        FotTextField(draft.lastTime, { draft.lastTime = it.take(5) }, "Through · UTC", Modifier.weight(1f), testTag = "mission_last_time")
+    }
+    if (draft.days != null) draft.timeProblem?.let { FotNotice(it, tone = t.colors.warning, testTag = "mission_time_problem") }
     QuantActionRow { PERIODS.forEach { (name, days) -> FotFilterChip(name, draft.shows(days), { draft.period(days) }, testTag = "mission_period_${days ?: "all"}") } }
     draft.days?.let {
         Text("$it calendar days in range · UTC", style = t.type.caption, color = t.colors.textMuted)

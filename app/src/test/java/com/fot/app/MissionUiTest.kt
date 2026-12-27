@@ -8,11 +8,15 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import com.fot.core.p23.marketdata.catalog.ChartDatasets
+import com.fot.core.autonomous.execution.ExecutionCosts
+import com.fot.core.model.AssetClass
 import com.fot.core.model.Timeframe
+import com.fot.core.p23.qx.mission.MissionData
 import com.fot.core.p23.qx.QxAiDraft
 import com.fot.core.p23.qx.QxRecipeFamily
 import com.fot.core.p23.qx.QxStrategyRecipe
@@ -60,6 +64,43 @@ class MissionUiTest {
     private fun click(tag: String) = rule.onNodeWithTag(tag).performSemanticsAction(SemanticsActions.OnClick)
 
     private fun waitUntil(condition: () -> Boolean) = rule.waitUntil(timeoutMillis = 60_000) { mainTurn(); condition() }
+
+    @Test
+    fun librarySearchOpensTheSavedMissionWithoutStartingResearch() {
+        val dir = temp.newFolder()
+        val store = MissionStore(File(dir, "p2.2/qx-missions"))
+        fun saved(symbol: String, created: Long, result: HoldoutOutcome?): ResearchMission {
+            val recipe = QxStrategyRecipe(QxRecipeFamily.EMA_CROSS, 20, 50, 14, 50, 1.5, 2.0,
+                "The moving average cross marks the beginning of a sustained move.", "The market may have already moved.")
+            val draft = QxAiDraft("dataset", symbol, Timeframe.H1, "local", "test", recipe)
+            val candidate = MissionCandidate(1, "Local", draft, state = CandidateState.TESTED, planId = "plan-$created", verdict = "ACCEPTED")
+            return ResearchMission(java.util.UUID.randomUUID().toString(), created, ResearchGoal("Research $symbol"),
+                MissionBudget(), state = MissionState.COMPLETE, candidates = listOf(candidate),
+                data = MissionData("dataset", "test", symbol, AssetClass.CRYPTO, Timeframe.H1, ExecutionCosts(),
+                    1L, 2000L, 999L, 100, 1000L, 25),
+                holdout = result?.let { HoldoutUse(1, symbol, 1000L, 2000L, it, 42, 3.25) })
+        }
+        val bitcoin = saved("BTCUSD", 1, HoldoutOutcome.CONFIRMED)
+        store.save(bitcoin)
+        store.save(saved("ETHUSD", 2, null))
+        val c = controller(dir)
+        show(c)
+        waitUntil { c.missions.size == 2 }
+        click("mission_library")
+        waitUntil { rule.onAllNodesWithTag("library_card_1").fetchSemanticsNodes().isNotEmpty() }
+        click("library_CONFIRMED")
+        rule.onNodeWithTag("library_card_1").assertDoesNotExist()
+        rule.onNodeWithTag("lab_library_search").performTextReplacement("ETH")
+        rule.onNodeWithTag("library_empty").assertExists()
+        rule.onNodeWithTag("lab_library_search").performTextReplacement("btc ema")
+        click("library_history_0")
+        rule.onNode(hasText("+3.25 %")).assertExists()
+        click("library_open_0_0")
+        rule.onNodeWithTag("mission_conclusion").assertExists()
+        assertEquals(bitcoin.id, c.mission?.id)
+        assertTrue(!c.missionRunning)
+        assertEquals(bitcoin, store.load(bitcoin.id))
+    }
 
     @Test
     fun confirmedRulesCanBeFoundBeyondTheFirstPageAfterOpeningTheApp() {

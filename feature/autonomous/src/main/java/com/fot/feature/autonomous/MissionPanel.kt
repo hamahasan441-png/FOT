@@ -64,6 +64,12 @@ internal fun MissionPanel(controller: AutonomousController, onOpenChart: () -> U
             val (proposed, others) = controller.missions.filter { it.id != shown?.id }.partition { it.waitsForOwner }
             if (proposed.isNotEmpty()) Text("Proposed, not started", style = FotTheme.tokens.type.label, color = FotTheme.tokens.colors.textSecondary)
             proposed.forEach { m -> FotButton(m.goal.text.take(80), onClick = { controller.showMission(m.id) }, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "mission_open_${m.id}") }
+            if (controller.missions.any { it.state == MissionState.COMPLETE }) {
+                var library by rememberSaveable(shown?.id) { mutableStateOf(false) }
+                FotButton(if (library) "Hide library" else "Strategy library", { library = !library },
+                    variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "mission_library")
+                if (library) LabLibrary(controller, shown)
+            }
             if (others.isNotEmpty()) EarlierMissions(others, controller)
         }
     }
@@ -107,6 +113,7 @@ private fun MissionView(controller: AutonomousController, m: ResearchMission, as
     Text(m.goal.text, style = type.body, color = colors.textPrimary)
     val (label, tone) = m.badge(running)
     FotBadge(label, tone, Modifier.testTag("mission_state"))
+    m.budget.timing?.let { Text("Walk-forward · ${it.description}", style = type.caption, color = colors.textSecondary) }
     if (m.waitsForOwner) Proposal(m)
     FotMeter(m.log.size / MissionStep.entries.size.toFloat())
     if (!m.state.finished) m.nextStep?.let { step ->
@@ -165,7 +172,11 @@ internal fun MissionActions(controller: AutonomousController, m: ResearchMission
     var asked by remember(m.id) { mutableStateOf(false) }
     if (m.message.isNotEmpty()) FotNotice(m.message, tone = if (m.state == MissionState.PAUSED || m.state == MissionState.WAITS) colors.info else colors.warning, testTag = "${tag}_message")
     if (m.state == MissionState.NEEDS_DATA) AutoHistoryStatus(controller, "${tag}_history")
-    if (m.queued) FotNotice("It has a place in the queue and starts when its turn comes.", tone = colors.info, testTag = "${tag}_queued")
+    if (m.queued) {
+        val time = m.notBeforeMs?.let { "Scheduled for ${replayUtc(it)} or later." }
+        val held = if (controller.power.rules.queueHeld) " The queue is paused." else ""
+        FotNotice((time ?: "It has a place in the queue and starts when its turn comes.") + held, tone = colors.info, testTag = "${tag}_queued")
+    }
     if (m.state == MissionState.RUNNING && !running) FotNotice("The app was closed during this mission. Continue goes on where it was.", tone = colors.info)
     if (!running && m.state.finished) return
     QuantActionRow {

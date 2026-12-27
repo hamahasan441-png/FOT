@@ -1436,24 +1436,31 @@ class AutonomousController(
     }
 
     /** Saves and starts a mission. Returns why it cannot start, or null. */
-    internal fun createMission(text: String, budget: MissionBudget, model: String, datasetId: String, ask: MissionModel): String? {
+    internal fun createMission(text: String, budget: MissionBudget, model: String, datasetId: String, ask: MissionModel, notBeforeMs: Long? = null): String? {
         val runner = missionRunner ?: return "Research needs storage, which this session does not have."
         if (backups?.working != null) return "A backup is being saved or restored. Start the research when it is done."
-        return begin(runner.create(text, budget, model, datasetId), ask)
+        return begin(runner.create(text, budget, model, datasetId, notBeforeMs), ask)
     }
 
     /** The same from the form with exact days. */
-    internal fun createMission(form: MissionForm, ask: MissionModel): String? {
+    internal fun createMission(form: MissionForm, ask: MissionModel, notBeforeMs: Long? = null): String? {
         val runner = missionRunner ?: return "Research needs storage, which this session does not have."
         if (backups?.working != null) return "A backup is being saved or restored. Start the research when it is done."
-        return begin(runner.create(form), ask)
+        return begin(runner.create(form, notBeforeMs = notBeforeMs), ask)
     }
 
     private fun begin(made: MissionRunner.Created, ask: MissionModel): String? = when (made) {
         is MissionRunner.Created.Refused -> made.reason
         is MissionRunner.Created.Saved -> {
             newestMission = made.mission
-            if (missionActive) queueMission(made.mission.id, MissionTurn.NORMAL, ask)
+            val time = made.mission.notBeforeMs
+            if (time != null) {
+                ownerModel = ask
+                if (!missionActive) mission = made.mission
+                missions = listOf(made.mission) + missions.filterNot { it.id == made.mission.id }
+                runCatching { power.scheduleStart(made.mission.id, time, made.mission.budget.aiProposals > 0) }
+                    .onFailure { message = "Mission saved. Open the app at the scheduled time because Android could not schedule background work." }
+            } else if (missionActive) queueMission(made.mission.id, MissionTurn.NORMAL, ask)
             else { mission = made.mission; if (!continueMission(made.mission.id, ask)) queueMission(made.mission.id, MissionTurn.NORMAL, ask) }
             null
         }
@@ -1512,6 +1519,8 @@ class AutonomousController(
         publish { missionRunning = true; latestWork = AiSteps.missionId(id) }
         kotlin.concurrent.thread(name = "fot-mission", isDaemon = true) {
             val end = runCatching {
+                // Only an explicit Start now may remove the time gate early.
+                if (byOwner && missionStore.load(id)?.notBeforeMs != null) runner.queue(id, null)
                 if (acceptShorter || datasetId.isNotEmpty()) runner.answer(id, acceptShorter, datasetId)
                 val saved = missionStore.load(id)
                 saved?.let { if (power.rules.inBackground) runCatching { power.finishLater(it.budget.aiProposals > 0) }.noted("Asking Android to finish the mission later") }
@@ -1600,10 +1609,14 @@ class AutonomousController(
      */
     fun resumeMission(ask: MissionModel): Boolean { ownerModel = ask; return goOn(ask) }
 
+    /** Called off the main thread by a delayed worker. Cancelled or already started missions have no wake-up. */
+    fun scheduledStart(id: String): Long? = missionStore.load(id)?.takeIf { it.queued }?.notBeforeMs
+
     private fun goOn(ask: MissionModel): Boolean {
         if (missionActive) return true
         if (missionRunner == null) return false
         val all = missionStore.all() ?: return false
+        if (all.any { it.queued && it.notBeforeMs != null }) publish { missions = all }
         val m = all.firstOrNull { it.goesOn && charger(it) == null } ?: (if (power.rules.queueHeld) null else MissionDirector.next(all)) ?: return false
         continueMission(m.id, ask, byOwner = false)
         return true

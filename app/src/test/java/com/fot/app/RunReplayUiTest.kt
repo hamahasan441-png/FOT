@@ -135,7 +135,10 @@ class RunReplayUiTest {
         waitUntil { c.missions.any { it.id == mission.id } }
         c.showMission(mission.id)
         rule.setContent { OmegaLabScreen(c, onClose = {}) }
-        click("lab_metric_compare")
+        click("lab_open_library")
+        waitUntil { rule.onAllNodesWithTag("library_history_0").fetchSemanticsNodes().isNotEmpty() }
+        click("library_history_0")
+        click("library_compare_0_0")
         click("lab_play_1")
         waitUntil { rule.onAllNodesWithTag("lab_replay").fetchSemanticsNodes().isNotEmpty() &&
             rule.onAllNodes(hasText("Rebuilding the test", substring = true)).fetchSemanticsNodes().isEmpty() }
