@@ -66,6 +66,15 @@ class AutoHistoryTest {
         assertTrue(AutoHistory.plan(AutoHistory.Need("EURUSD", Timeframe.H1, 110), catalog.list(), all, now) is AutoHistory.Plan.Stored)
     }
 
+    @Test fun aLongStaleOrFutureSeriesDoesNotHideFreshCoverage() {
+        val catalog = FileDatasetCatalog(tmp.newFolder())
+        val fresh = stored(catalog, 40)
+        stored(catalog, 60, endsAgo = 10 * day)
+        val need = AutoHistory.Need("EURUSD", Timeframe.H1, 30)
+        assertEquals(AutoHistory.Plan.Stored(fresh.datasetId, 39), AutoHistory.plan(need, catalog.list(), all, now))
+        assertTrue(AutoHistory.plan(need, listOf(fresh), all, now - day) is AutoHistory.Plan.Fetch)
+    }
+
     @Test fun `a short, an old or another kind of history is fetched again from the bank`() {
         val catalog = FileDatasetCatalog(tmp.newFolder("catalog"))
         stored(catalog, 30)
