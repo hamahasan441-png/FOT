@@ -46,11 +46,28 @@ data class ResearchGoal(
     val fromMs: Long? = null,
     val toMs: Long? = null,
 ) {
+    val deepResearch: Boolean get() = deepWords.containsMatchIn(text)
+
+    /** Text missions and chat previews share the same defaults. Dataset forms set their own timeframe. */
+    fun forMission(): ResearchGoal = if (deepResearch) copy(
+        timeframe = timeframe ?: Timeframe.H1,
+        topics = MissionTopic.entries,
+    ) else this
+
     fun matches(instrument: String): Boolean {
         val name = plain(instrument.substringAfterLast(':'))
         val bank = Brokers.dukascopy(name)
         // NAS100, US100 and USATECH.IDXUSD are one index of Dukascopy.
-        return symbols.any { s -> name == s || (name.startsWith(s) && InstrumentClassifier.classify(name) != AssetClass.UNKNOWN) || (bank != null && Brokers.dukascopy(s) == bank) }
+        return symbols.any { symbol ->
+            when {
+                name == symbol -> true
+                bank != null && Brokers.dukascopy(symbol) == bank -> true
+                !name.startsWith(symbol) -> false
+                // BTC/USD must never select BTC/USDT or BTC/USDC by prefix.
+                InstrumentClassifier.classify(name) == AssetClass.CRYPTO -> InstrumentClassifier.isCoin(symbol)
+                else -> InstrumentClassifier.classify(name) != AssetClass.UNKNOWN
+            }
+        }
     }
 
     companion object {
@@ -80,23 +97,26 @@ data class ResearchGoal(
         private val forExample = Regex("(بۆ|وەک|وەکو) نموونە")
         private const val MINUTE = "(?:m|min|minutes?|خولەکی?)"
         private const val HOUR = "(?:h|hours?|کاتژمێری?|سەعاتی?)"
-        private const val COUNT = "(\\d+|a|an|one|two|three|four|six|nine|twelve|last|past|یەک|دوو|سێ|چوار|شەش|نۆ|دوانزە)"
-        private val counts = mapOf("a" to 1, "an" to 1, "one" to 1, "last" to 1, "past" to 1, "two" to 2, "three" to 3, "four" to 4, "six" to 6, "nine" to 9, "twelve" to 12,
-            "یەک" to 1, "دوو" to 2, "سێ" to 3, "چوار" to 4, "شەش" to 6, "نۆ" to 9, "دوانزە" to 12)
+        private val counts = mapOf("a" to 1, "an" to 1, "one" to 1, "last" to 1, "past" to 1, "two" to 2, "three" to 3, "four" to 4, "five" to 5, "six" to 6, "nine" to 9, "twelve" to 12,
+            "یەک" to 1, "دوو" to 2, "سێ" to 3, "چوار" to 4, "پێنج" to 5, "شەش" to 6, "نۆ" to 9, "دوانزە" to 12)
+        private val count = "(\\d+|${counts.keys.joinToString("|")})"
         private val units = listOf("(?:years?|ساڵی?)" to 365, "(?:months?|مانگی?)" to 30, "(?:weeks?|هەفتەی?)" to 7, "(?:days?|ڕۆژی?)" to 1)
         private const val START = "(?<![\\p{L}\\p{N}])"
         private const val END = "(?![\\p{L}\\p{N}])"
+
+        private val deepWords = Regex("${START}(?:deep[ -]research|توێژینەوەی قووڵ|لێکۆڵینەوەی قووڵ)$END", RegexOption.IGNORE_CASE)
 
         internal fun plain(symbol: String) = symbol.uppercase().filter { it.isLetterOrDigit() }
 
         /** [known] are the instruments of the catalog: their exact names are understood too. */
         fun parse(text: String, known: Collection<String> = emptyList()): ResearchGoal {
             val clean = plainDigits(text.trim())
-            val lower = clean.lowercase()
+            val lower = clean.lowercase().replace('ي', 'ی').replace('ك', 'ک').replace(Regex("\\s+"), " ")
             val (market, symbols) = market(clean, lower, known)
             val said = lower.replace(forExample, "")
             val topics = topicWords.filterValues { words -> words.any { it in said } }.keys.toList()
-            return ResearchGoal(text.trim().take(MAX_TEXT), market, symbols, timeframe(lower), days(lower), topics.ifEmpty { MissionTopic.entries }, chartWords.any { it in lower })
+            val scope = topics.ifEmpty { MissionTopic.entries }
+            return ResearchGoal(text.trim().take(MAX_TEXT), market, symbols, timeframe(lower), days(lower), scope, chartWords.any { it in lower })
         }
 
         private fun market(text: String, lower: String, known: Collection<String>): Pair<String, List<String>> {
@@ -120,6 +140,7 @@ data class ResearchGoal(
             }
             Regex("$START(\\d{1,2})[ -]?$MINUTE$END").find(lower)?.let { m -> of(m.groupValues[1].toInt())?.let { return it } }
             Regex("$START(\\d{1,2})[ -]?$HOUR$END").find(lower)?.let { m -> of(m.groupValues[1].toInt() * 60)?.let { return it } }
+            if (Regex("${START}یەک[ -]?$HOUR$END").containsMatchIn(lower)) return Timeframe.H1
             return when {
                 Regex("$START(?:hourly|1d|daily|ڕۆژانە)$END").find(lower) == null -> null
                 "hourly" in lower -> Timeframe.H1
@@ -129,7 +150,7 @@ data class ResearchGoal(
 
         private fun days(lower: String): Int? {
             for ((unit, days) in units) {
-                Regex("$START$COUNT[ -]?$unit$END").find(lower)?.let { m ->
+                Regex("$START$count[ -]?$unit$END").find(lower)?.let { m ->
                     val n = m.groupValues[1].let { counts[it] ?: it.toIntOrNull() } ?: return null
                     return (n.toLong() * days).takeIf { it in 1..3_650 }?.toInt()
                 }

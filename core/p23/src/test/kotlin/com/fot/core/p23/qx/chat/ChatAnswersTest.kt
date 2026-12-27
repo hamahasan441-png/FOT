@@ -35,6 +35,33 @@ class ChatAnswersTest {
 
     private fun answer(topic: ChartTopic, kind: QxSourceKind = QxSourceKind.EXCHANGE_CLOSED_BARS, language: ChatLanguage = ChatLanguage.ENGLISH) = ChatAnswers(language).chart(study(kind), topic)
 
+    @Test fun deepResearchShowsTheActualWindowAndRefusesSilentTruncation() {
+        val chat = ChatAnswers(ChatLanguage.ENGLISH)
+        fun plan(request: String) = chat.deepResearchPlan(ResearchGoal.parse(request), MasterAiSettings())
+        assertTrue(plan("Deep research for five years").actions.isEmpty())
+        val minute = plan("Deep research BTC/USD M1 for five years")
+        assertTrue(minute.actions.isEmpty())
+        assertTrue(minute.text, "30m" in minute.text)
+        val hourly = plan("Deep research BTC/USD for five years")
+        assertTrue(hourly.text, "1H" in hourly.text)
+        assertEquals(1, hourly.actions.size)
+    }
+
+    @Test fun deepSearchOnlyIncreasesLocalTrialsAndShowsTheLimitsBeforeConfirmation() {
+        val settings = MasterAiSettings(model = "vendor/model", proposals = 2, limitUsd = "1.25", rules = 4, minutes = 30)
+        val goal = ResearchGoal.parse("Deep research BTC/USD five years H1")
+        val words = ChatAnswers(ChatLanguage.ENGLISH)
+        val preview = words.deepResearchPlan(goal, settings)
+        assertEquals(goal.text, preview.actions.single().argument)
+        assertEquals(ChatActionKind.START_RESEARCH, preview.actions.single().kind)
+        for (part in listOf("BTC/USD", "1825 days", "1000", "4 rules", "30 min", "Local only")) assertTrue(preview.text, part in preview.text)
+        assertEquals(0, settings.researchBudget(true).aiProposals)
+        val paid = settings.copy(answerAtOnce = true)
+        assertEquals(paid.researchBudget(false).copy(searchTrials = 1000), paid.researchBudget(true))
+        val updated = words.deepResearchPlan(goal, paid).text
+        assertTrue(updated, "vendor/model" in updated && "1.25" in updated && "2 requests" in updated)
+    }
+
     @Test fun everyTopicRestsOnNumberedEvidenceOfTheVisibleBars() {
         ChartTopic.entries.forEach { topic ->
             val a = answer(topic)

@@ -11,6 +11,16 @@ class ChatRouterTest {
     private fun topic(text: String) = (route(text) as ChatIntent.Chart).topic
     private fun command(text: String) = (route(text) as ChatIntent.Mission).command
 
+    @Test fun deepResearchIsReviewedEvenWithAnExplicitMarket() {
+        for (request in listOf("Deep Research BTC/USD five years", "پێنج ساڵ داتای BTC/USD توێژینەوەی قووڵ بکە")) {
+            val intent = route(request) as ChatIntent.Research
+            assertFalse(intent.clear)
+            assertTrue(intent.goal.deepResearch)
+            assertEquals(1825, intent.goal.days)
+        }
+        assertFalse(route("What is deep research?") is ChatIntent.Research)
+    }
+
     @Test fun questionsAboutTheChartFindTheirTopicInBothLanguages() {
         assertEquals(ChartTopic.TREND, topic("What is the trend?"))
         assertEquals(ChartTopic.TREND, topic("ڕەوتی بازاڕ چییە لە چارتەکە؟"))

@@ -127,6 +127,7 @@ class AutoHistoryTest {
         assertEquals("XAUUSD", symbol("support and resistance of gold on 1h bars"))
         assertEquals("XAGUSD", symbol("trend of silver"))
         assertEquals("BTCUSDT", symbol("bitcoin trend, 4h"))
+        assertEquals("BTCUSD", symbol("Deep research BTC/USD five years", mapOf(Broker.BINANCE to listOf("BTCUSDT", "BTCUSDC"))))
         assertEquals("ETHUSDT", symbol("ethereum levels"))
         assertEquals("EURUSD", symbol("EURUSD reversion"))
         assertEquals("NZDJPY", symbol("NZDJPY patterns over 2 years"))

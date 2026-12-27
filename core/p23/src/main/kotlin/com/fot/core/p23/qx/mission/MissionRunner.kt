@@ -124,7 +124,7 @@ class MissionRunner(
         budget.problem()?.let { return Created.Refused(it) }
         if (budget.aiProposals > 0 && model.isBlank()) return Created.Refused("AI proposals need a model. Choose one or set the number of proposals to 0.")
         if (store.all() == null) return Created.Refused("An earlier mission cannot be read. It may reserve data, so no new mission starts.")
-        val goal = ResearchGoal.parse(text, catalog.list().map { it.instrument })
+        val goal = ResearchGoal.parse(text, catalog.list().map { it.instrument }).forMission()
         val mission = ResearchMission(java.util.UUID.randomUUID().toString(), nowMs(), goal, budget, model.trim(), datasetId)
         return runCatching { store.save(mission); Created.Saved(mission) }.getOrElse { Created.Refused(it.message ?: "The mission could not be saved.") }
     }
@@ -342,24 +342,28 @@ class MissionRunner(
                 throw Halt(MissionState.NEEDS_ANSWER, "There are ${usable.joinToString { it.resolution.label }} bars of ${usable.first().instrument}. Choose a dataset for this mission.")
             val d = usable.sortedWith(compareByDescending<DatasetManifest> { covered(it, g.days) }.thenByDescending { it.timeRangeUtc.lastEventMs }.thenBy { it.other != null }.thenBy { it.datasetId }).first()
             val days = covered(d, null)
-            if (g.days != null && days < g.days * 0.9 && !m.acceptShorter)
+            val shorter = g.days != null && days < g.days * (if (g.deepResearch) 1.0 else 0.9)
+            if (shorter && !m.acceptShorter)
                 throw Halt(MissionState.NEEDS_ANSWER, "${d.instrument} ${d.resolution.label} covers $days of ${g.days} days. Import a longer history, $GO_ON the shorter one.")
             val has = d.timeRangeUtc
             // A weekend or a holiday at either end is no missing data.
             if (!m.acceptShorter && (g.fromMs != null && has.firstEventMs > g.fromMs + MAX_EDGE || g.toMs != null && has.lastEventMs < g.toMs - MAX_EDGE))
                 throw Halt(MissionState.NEEDS_ANSWER, "${d.instrument} ${d.resolution.label} holds ${KnowledgePack.day(has.firstEventMs)} to ${KnowledgePack.day(has.lastEventMs)}, which is not all of the chosen days. Import the rest, $GO_ON this part.")
             val last = minOf(has.lastEventMs, g.toMs ?: Long.MAX_VALUE)
-            val from = maxOf(has.firstEventMs, g.fromMs ?: 0L, g.days?.let { last - it * DAY } ?: 0L)
+            val from = maxOf(has.firstEventMs, g.fromMs ?: 0L, g.days?.let { last - it * DAY + finalBarMs(d) } ?: 0L)
             say(ResearchEventKind.DATASET_REQUESTED, "${d.instrument} ${d.resolution.label}", d.datasetId)
             save(m.copy(data = MissionData(d.datasetId, d.fingerprint, d.instrument, d.assetClass, d.resolution.timeframe!!, ChartDatasets.assumedCosts(d), from, last, other = d.other?.instrument.orEmpty())))
             return Result("${d.instrument} ${d.resolution.label} from ${d.from}, $days days.", listOfNotNull(
                 "Dataset ${d.datasetId}", "Licence: ${d.licenceText.ifBlank { d.licence.name }}",
                 "Assumed costs: ${costText(data.costs)}. They are not the prices of a broker.",
-                if (g.days != null && days < g.days * 0.9) "Shorter than the ${g.days} days of the instruction. The owner accepted this." else null))
+                if (shorter) "Shorter than the ${g.days} days of the instruction. The owner accepted this." else null))
         }
 
+        // Deep requests count the final completed candle. Preserve the windows of earlier missions.
+        private fun finalBarMs(d: DatasetManifest) = if (m.goal.deepResearch) d.resolution.timeframe!!.minutes * 60_000L else 0L
+
         private fun covered(d: DatasetManifest, atMost: Int?): Int {
-            val days = ((d.timeRangeUtc.lastEventMs - d.timeRangeUtc.firstEventMs) / DAY).toInt()
+            val days = ((d.timeRangeUtc.lastEventMs - d.timeRangeUtc.firstEventMs + finalBarMs(d)) / DAY).toInt()
             return if (atMost == null) days else minOf(days, atMost)
         }
 
@@ -392,6 +396,8 @@ class MissionRunner(
             if (boundary <= data.fromMs) throw Halt(MissionState.NEEDS_DATA, "Another reservation leaves no development bars in this range.")
             boundary -= Math.floorMod(boundary - data.fromMs, bar)
             val times = series(data.fromMs, boundary - bar).candles
+            if (m.goal.deepResearch && times.size > QxResearchBridge.MAX_BARS)
+                throw Halt(MissionState.FAILED, "The development period has ${times.size} bars. The limit is ${QxResearchBridge.MAX_BARS}. Start a new mission with longer candles or fewer days.")
             val kept = times.takeLast(QxResearchBridge.MAX_BARS)
             if (kept.size < MIN_DEVELOPMENT_BARS) throw Halt(MissionState.NEEDS_DATA, "Only ${kept.size} bars are left for development. The research needs $MIN_DEVELOPMENT_BARS. Import a longer history and start a new mission.")
             // Bars that any earlier research has read are no independent test.
@@ -422,6 +428,8 @@ class MissionRunner(
         private fun development(): MarketSeries = loaded ?: series(data.fromMs, data.developmentToMs).also { loaded = it }
 
         /** The studies read a dataset only before this time. */
+        private val studyFrom get() = if (m.goal.deepResearch) data.fromMs else m.goal.fromMs
+
         private fun limit(datasetId: String): Long? = if (datasetId == data.datasetId) data.holdoutFromMs else plans.developmentLimit(datasetId)
 
         /** Frozen before anything is studied, so no result can change what it is compared with. */
@@ -493,7 +501,7 @@ class MissionRunner(
                 return Result("No study is needed. The rule is tested here exactly as it is.")
             }
             say(ResearchEventKind.SCAN_STARTED, "A first look at ${rules.size} formulas", "formulas", ResearchRole.MATH)
-            val discovery = QxFormulaDiscovery(catalog, trials, m.goal.fromMs, ::limit)
+            val discovery = QxFormulaDiscovery(catalog, trials, studyFrom, ::limit)
             val expressions = rules.associateWith { it.recipe.expression() }
             return when (val r = discovery.compare(data.datasetId, expressions.values.toList()) { token.isCancelled }) {
                 is QxFormulaDiscovery.Result.Unavailable -> {
@@ -523,7 +531,7 @@ class MissionRunner(
             var studies = 0
             if (MissionTopic.LEVELS in m.goal.topics) {
                 say(ResearchEventKind.SCAN_STARTED, "Visits to price levels", "levels", ResearchRole.LEVELS)
-                val research = QxLevelResearch(catalog, trials, m.goal.fromMs, ::limit)
+                val research = QxLevelResearch(catalog, trials, studyFrom, ::limit)
                 when (val r = research.run(data.datasetId)) {
                     is QxLevelResearch.Result.Unavailable -> facts += "Levels: ${r.reason}"
                     is QxLevelResearch.Result.Done -> {
@@ -544,7 +552,7 @@ class MissionRunner(
             pausePoint()
             if (MissionTopic.FACTORS in m.goal.topics) {
                 say(ResearchEventKind.SCAN_STARTED, "Known factors and new formulas", "formulas", ResearchRole.MATH)
-                val comparison = QxFactorComparison(catalog, trials, m.goal.fromMs, ::limit)
+                val comparison = QxFactorComparison(catalog, trials, studyFrom, ::limit)
                 when (val r = comparison.run(data.datasetId, cancelled = { token.isCancelled })) {
                     is QxFactorComparison.Result.Unavailable -> facts += "Factors: ${r.reason}"
                     is QxFactorComparison.Result.Done -> {
@@ -557,7 +565,7 @@ class MissionRunner(
                     }
                 }
                 pausePoint()
-                val discovery = QxFormulaDiscovery(catalog, trials, m.goal.fromMs, ::limit)
+                val discovery = QxFormulaDiscovery(catalog, trials, studyFrom, ::limit)
                 when (val r = discovery.run(data.datasetId, cancelled = { token.isCancelled })) {
                     is QxFormulaDiscovery.Result.Unavailable -> facts += "Formulas: ${r.reason}"
                     is QxFormulaDiscovery.Result.Done -> {
@@ -592,7 +600,7 @@ class MissionRunner(
             var studies = 0
             val ledger = KnowledgeLedger(memory, nowMs)
             say(ResearchEventKind.SCAN_STARTED, "Patterns with and without a name", "patterns", ResearchRole.PATTERNS)
-            val named = QxPatternResearch(catalog, trials, m.goal.fromMs, ::limit)
+            val named = QxPatternResearch(catalog, trials, studyFrom, ::limit)
             when (val r = stoppable { stop -> named.run(data.datasetId, PATTERN_BARS, stop = stop) }) {
                 is QxPatternResearch.Result.Unavailable -> facts += "Patterns with a name: ${r.reason}"
                 is QxPatternResearch.Result.Done -> {
@@ -603,7 +611,7 @@ class MissionRunner(
                     r.study.held.take(MAX_FROM_STUDY).forEach { evidence += MissionEvidence(it.kind.label, QxPatternResearch.line(it), listOf(QxPatternResearch.drawing(r.study.markets.single(), it.last.event, nowMs()))).also { e -> sayEvidence(ResearchRole.PATTERNS, ResearchEventKind.PATTERN_DETECTED, e) } }
                 }
             }
-            val unnamed = QxShapeResearch(catalog, trials, m.goal.fromMs, ::limit)
+            val unnamed = QxShapeResearch(catalog, trials, studyFrom, ::limit)
             when (val r = stoppable { stop -> unnamed.run(data.datasetId, PATTERN_BARS, stop) }) {
                 is QxShapeResearch.Result.Unavailable -> facts += "Patterns without a name: ${r.reason}"
                 is QxShapeResearch.Result.Done -> {
@@ -624,7 +632,7 @@ class MissionRunner(
          */
         private fun moves(facts: MutableList<String>, evidence: MutableList<MissionEvidence>): Int {
             say(ResearchEventKind.SCAN_STARTED, "What comes before large moves", "moves", ResearchRole.STRUCTURE)
-            val research = QxMoveResearch(catalog, trials, m.goal.fromMs, ::limit)
+            val research = QxMoveResearch(catalog, trials, studyFrom, ::limit)
             return when (val r = stoppable { stop -> research.run(data.datasetId, stop = stop) }) {
                 is QxMoveResearch.Result.Unavailable -> { facts += "Large moves: ${r.reason}"; 0 }
                 is QxMoveResearch.Result.Done -> {
@@ -984,9 +992,10 @@ class MissionRunner(
                 return Result("Rule ${opened.candidate} on untouched bars: ${opened.outcome.label.lowercase()}.",
                     listOf(opened.reason, "Recovered the recorded result without opening the test again."))
             }
-            val best = if (opened != null) m.candidates.first { it.number == opened.candidate }
-            else m.accepted.sortedWith(compareByDescending<MissionCandidate> { c -> c.checks.firstOrNull { it.name == "BLOCK_BOOTSTRAP" }?.value ?: Double.NEGATIVE_INFINITY }.thenBy { it.number }).firstOrNull()
-                ?: return Result("No rule passed every test, so the untouched bars stay untouched.")
+            val best = m.selectedRule ?: run {
+                if (opened != null) throw Halt(MissionState.FAILED, "The rule saved for the final test is missing.")
+                return Result("No rule passed every test, so the untouched bars stay untouched.")
+            }
             val prepared = when (val p = plans.restore(best.planId!!)) {
                 is QxPlanResult.Ready -> p.prepared
                 is QxPlanResult.Blocked -> throw Halt(MissionState.FAILED, p.reason)

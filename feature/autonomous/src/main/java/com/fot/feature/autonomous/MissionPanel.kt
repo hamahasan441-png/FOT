@@ -10,6 +10,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -63,15 +64,40 @@ internal fun MissionPanel(controller: AutonomousController, onOpenChart: () -> U
             val (proposed, others) = controller.missions.filter { it.id != shown?.id }.partition { it.waitsForOwner }
             if (proposed.isNotEmpty()) Text("Proposed, not started", style = FotTheme.tokens.type.label, color = FotTheme.tokens.colors.textSecondary)
             proposed.forEach { m -> FotButton(m.goal.text.take(80), onClick = { controller.showMission(m.id) }, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "mission_open_${m.id}") }
-            if (others.isNotEmpty()) Text("Earlier missions", style = FotTheme.tokens.type.label, color = FotTheme.tokens.colors.textSecondary)
-            others.take(MAX_LISTED).forEach { m ->
-                FotButton("${m.badge(false).first}: ${m.goal.text.take(60)}", onClick = { controller.showMission(m.id) }, variant = FotButtonVariant.GHOST, size = FotButtonSize.SMALL, testTag = "mission_open_${m.id}")
-            }
+            if (others.isNotEmpty()) EarlierMissions(others, controller)
         }
     }
 }
 
 private const val MAX_LISTED = 8
+
+@Composable
+private fun EarlierMissions(others: List<ResearchMission>, controller: AutonomousController) {
+    val t = FotTheme.tokens
+    val confirmed = others.filter { it.confirmedRule != null }
+    var onlyConfirmed by rememberSaveable { mutableStateOf(false) }
+    val filtered = onlyConfirmed && confirmed.isNotEmpty()
+    val list = if (filtered) confirmed else others
+    var count by rememberSaveable(filtered) { mutableStateOf(MAX_LISTED) }
+    Text("Earlier missions", style = t.type.label, color = t.colors.textSecondary)
+    if (confirmed.isNotEmpty()) {
+        FotFilterChip("Confirmed on holdout (${confirmed.size})", filtered, { onlyConfirmed = !filtered }, testTag = "mission_confirmed_filter")
+    }
+    list.take(count).forEach { m ->
+        val rule = m.confirmedRule
+        val label = if (rule == null) "${m.badge(false).first}: ${m.goal.text.take(60)}" else
+            "${m.holdout!!.instrument} ${m.data?.timeframe?.label.orEmpty()} · Confirmed rule ${rule.number}"
+        FotButton(label, onClick = { controller.showMission(m.id) }, enabled = !controller.missionRunning,
+            variant = FotButtonVariant.GHOST, size = FotButtonSize.SMALL, testTag = "mission_open_${m.id}")
+        if (rule != null) {
+            val result = m.holdout!!
+            val returnText = result.netReturnPct?.let { " · ${percent(it)} after costs" }.orEmpty()
+            Text("${MissionSource.day(result.fromMs)} – ${MissionSource.day(result.toMs)}$returnText", style = t.type.caption, color = t.colors.textSecondary)
+        }
+    }
+    if (count < list.size) FotButton("Show more (${list.size - count} left)", onClick = { count += MAX_LISTED },
+        variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "mission_more")
+}
 
 @Composable
 private fun MissionView(controller: AutonomousController, m: ResearchMission, ask: MissionModel, onOpenChart: () -> Unit, onOpenLab: () -> Unit) {

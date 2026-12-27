@@ -97,6 +97,27 @@ class MasterAiChatTest {
         return (CsvDatasetImporter(c.datasetCatalog!!).import(text.byteInputStream(), request) as ImportResult.Success).manifest.datasetId
     }
 
+    @Test fun deepResearchRechecksThePlanAndConsumesEachApprovalOnlyOnce() {
+        val c = controller(temp.newFolder())
+        show(c)
+        val first = ask(c, "Deep research XAGUSD M5 five years")
+        assertNull(c.mission)
+        assertTrue(first.text, "1825 days" in first.text)
+        c.chat.changeSettings(c.chat.settings.copy(minutes = 15))
+        click("chat_action_start_research")
+        assertNull(c.mission)
+        val updated = c.chat.messages.last()
+        assertTrue(updated.text, "15 min" in updated.text)
+        click("chat_action_start_research")
+        waitUntil { !c.missionRunning && c.mission?.state == MissionState.NEEDS_DATA }
+        val id = c.mission!!.id
+        assertEquals(1000, c.mission!!.budget.searchTrials)
+        assertEquals(15, c.mission!!.budget.maxMinutes)
+        rule.runOnIdle { c.chat.act(updated, updated.actions.single()) }
+        assertEquals(id, c.missions.single().id)
+        assertEquals(0, researchAsked)
+    }
+
     @Test
     fun aQuestionIsAnsweredFromTheChartWithItsEvidenceAndSurvivesARestart() {
         val dir = temp.newFolder()

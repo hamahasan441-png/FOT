@@ -12,7 +12,19 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import com.fot.core.p23.marketdata.catalog.ChartDatasets
+import com.fot.core.model.Timeframe
+import com.fot.core.p23.qx.QxAiDraft
+import com.fot.core.p23.qx.QxRecipeFamily
+import com.fot.core.p23.qx.QxStrategyRecipe
+import com.fot.core.p23.qx.mission.CandidateState
+import com.fot.core.p23.qx.mission.HoldoutOutcome
+import com.fot.core.p23.qx.mission.HoldoutUse
+import com.fot.core.p23.qx.mission.MissionBudget
+import com.fot.core.p23.qx.mission.MissionCandidate
 import com.fot.core.p23.qx.mission.MissionState
+import com.fot.core.p23.qx.mission.MissionStore
+import com.fot.core.p23.qx.mission.ResearchGoal
+import com.fot.core.p23.qx.mission.ResearchMission
 import com.fot.feature.autonomous.AutonomousController
 import com.fot.feature.autonomous.QuantDestination
 import com.fot.feature.autonomous.QuantOsScreen
@@ -48,6 +60,33 @@ class MissionUiTest {
     private fun click(tag: String) = rule.onNodeWithTag(tag).performSemanticsAction(SemanticsActions.OnClick)
 
     private fun waitUntil(condition: () -> Boolean) = rule.waitUntil(timeoutMillis = 60_000) { mainTurn(); condition() }
+
+    @Test
+    fun confirmedRulesCanBeFoundBeyondTheFirstPageAfterOpeningTheApp() {
+        val dir = temp.newFolder()
+        val store = MissionStore(File(dir, "p2.2/qx-missions"))
+        val recipe = QxStrategyRecipe(QxRecipeFamily.EMA_CROSS, 20, 50, 14, 50, 1.5, 2.0, "Trend", "Late entry")
+        val draft = QxAiDraft("dataset", "BTCUSD", Timeframe.H1, "local", "test", recipe)
+        val candidate = MissionCandidate(1, "Test", draft, state = CandidateState.TESTED, verdict = "ACCEPTED")
+        val mission = ResearchMission(java.util.UUID.randomUUID().toString(), 1L, ResearchGoal.parse("Deep research BTC/USD"),
+            MissionBudget(), state = MissionState.COMPLETE, candidates = listOf(candidate),
+            holdout = HoldoutUse(1, "BTCUSD", 1000L, 2000L, HoldoutOutcome.CONFIRMED, 42, 3.25))
+        store.save(mission)
+        repeat(8) { store.save(mission.copy(id = java.util.UUID.randomUUID().toString(), createdAtMs = it + 2L, holdout = null)) }
+        val c = controller(dir)
+        show(c)
+        waitUntil { c.missions.size == 9 }
+        val tag = "mission_open_${mission.id}"
+        rule.onNodeWithTag(tag).assertDoesNotExist()
+        click("mission_more")
+        rule.onNodeWithTag(tag).assertExists()
+        click("mission_confirmed_filter")
+        rule.onNodeWithTag("mission_more").assertDoesNotExist()
+        rule.onNodeWithTag("mission_open_${c.missions.first().id}").assertDoesNotExist()
+        click(tag)
+        rule.onNodeWithTag("mission_conclusion").assertExists()
+        assertEquals(mission.id, c.mission?.id)
+    }
 
     @Test
     fun oneSentenceRunsToAReportAndAShorterHistoryNeedsAnAnswer() {

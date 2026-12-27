@@ -6,10 +6,17 @@ import com.fot.core.charts.drawing.DrawingValidator
 import com.fot.core.indicators.factor.FactorExpression
 import com.fot.core.indicators.factor.FactorLibrary
 import com.fot.core.indicators.factor.FormulaValues
+import com.fot.core.model.AssetClass
+import com.fot.core.model.Timeframe
 import com.fot.core.p23.agent.ResearchMemoryCategory
 import com.fot.core.p23.agent.factory.ArtifactState
 import com.fot.core.p23.common.Hashing
+import com.fot.core.p23.qx.QxAiDraft
 import com.fot.core.p23.qx.QxLevelResearch
+import com.fot.core.p23.qx.QxRecipeFamily
+import com.fot.core.p23.qx.QxStrategyRecipe
+import com.fot.core.p23.qx.chat.ChatAnswers
+import com.fot.core.p23.qx.chat.ChatLanguage
 import com.fot.core.p23.v4.OptimizationCancellation
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -33,6 +40,58 @@ class MissionRunnerTest {
 
     private fun phone() = TestPhone(tmp.newFolder())
     private fun describe(m: ResearchMission) = "${m.state} ${m.message}\n${m.report}"
+
+    @Test fun theReportAndFinalTestUseTheSameRuleAndAnOpenedTestCannotSwitchRules() {
+        val recipe = QxStrategyRecipe(QxRecipeFamily.EMA_CROSS, 20, 50, 14, 50, 1.5, 2.0, "Trend", "Late entry")
+        val draft = QxAiDraft("dataset", "BTCUSD", Timeframe.H1, "local", "test", recipe)
+        fun rule(n: Int, floor: Double?, verdict: String = "ACCEPTED") =
+            MissionCandidate(n, "Test", draft, state = CandidateState.TESTED, verdict = verdict,
+                checks = listOf(MissionCheck("BLOCK_BOOTSTRAP", "PASS", floor, "")))
+        val m = ResearchMission("test", 0L, ResearchGoal.parse("Deep research BTC/USD"), MissionBudget(),
+            state = MissionState.COMPLETE, candidates = listOf(rule(1, null), rule(3, 0.6), rule(2, 0.6), rule(4, 0.8, "REJECTED")))
+        assertEquals(2, m.selectedRule?.number)
+        assertTrue(MissionReport.conclusion(m).startsWith("Rule 2 "))
+        assertNull(m.confirmedRule)
+        val use = HoldoutUse(3, "BTCUSD", 1L, 2L)
+        assertEquals(3, m.copy(holdout = use).selectedRule?.number)
+        for (outcome in HoldoutOutcome.entries.filter { it != HoldoutOutcome.CONFIRMED })
+            assertNull(m.copy(holdout = use.copy(outcome = outcome)).confirmedRule)
+        val confirmed = m.copy(holdout = use.copy(outcome = HoldoutOutcome.CONFIRMED, trades = 42, netReturnPct = 3.25))
+        assertEquals(3, confirmed.confirmedRule?.number)
+        assertNull(confirmed.copy(state = MissionState.CANCELLED).confirmedRule)
+        assertNull(confirmed.copy(candidates = emptyList()).selectedRule)
+        val status = ChatAnswers(ChatLanguage.KURDISH).mission(confirmed, false).text
+        assertTrue(status, "یاسای 3" in status && "42" in status && "+3.25 %" in status)
+    }
+
+    @Test fun fiveYearsOfHourlyTestBarsRunFromSoraniInstructionThroughTheFinalReport() {
+        val phone = phone()
+        val bars = 5 * 365 * 24
+        val dataset = phone.import(bars + 24, 0.01, 1, name = "BTCUSD", timeframe = Timeframe.H1, asset = AssetClass.CRYPTO)
+        val mission = phone.create("توێژینەوەی قووڵ لەسەر BTC/USD بۆ پێنج ساڵ", MissionBudget(maxCandidates = 2, searchTrials = 80))
+        val done = phone.run(mission.id)
+        assertEquals(describe(done), MissionState.COMPLETE, done.state)
+        val data = requireNotNull(done.data)
+        assertEquals(dataset, data.datasetId)
+        assertEquals(bars, data.developmentBars + data.holdoutBars)
+        assertTrue(data.developmentToMs < data.holdoutFromMs)
+        assertEquals(MissionTopic.entries, done.goal.topics)
+        assertTrue(done.searches.any { it.trials > 0 })
+        assertEquals(MissionStep.entries, done.log.map { it.step })
+        assertTrue(done.report.isNotBlank())
+        assertTrue(phone.asked.isEmpty())
+    }
+
+    @Test fun deepResearchRequiresApprovalForEvenASmallShortfall() {
+        val phone = phone()
+        phone.import(19 * 288, 0.0, 3)
+        val id = phone.create("Deep research gold M5 for 20 days").id
+        val short = phone.run(id)
+        assertEquals(describe(short), MissionState.NEEDS_ANSWER, short.state)
+        assertTrue(short.message, "19 of 20 days" in short.message)
+        assertNull(short.data)
+        assertNull(short.holdout)
+    }
 
     @Test fun aRealEffectIsFoundTestedAndConfirmedOnUntouchedBars() {
         val phone = phone()

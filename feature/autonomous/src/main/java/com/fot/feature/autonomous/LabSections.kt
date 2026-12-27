@@ -50,7 +50,10 @@ import com.fot.core.designsystem.theme.FotTheme
 import com.fot.core.p23.omega.dna.DnaTrial
 import com.fot.core.p23.omega.dna.SavedSearch
 import com.fot.core.p23.qx.mission.CandidateState
+import com.fot.core.p23.qx.mission.HoldoutOutcome
 import com.fot.core.p23.qx.mission.Hypothesis
+import com.fot.core.p23.qx.mission.MissionReport
+import com.fot.core.p23.qx.mission.MissionState
 import com.fot.core.p23.qx.mission.HypothesisGraph
 import com.fot.core.p23.qx.mission.HypothesisStatus
 import com.fot.core.p23.qx.mission.PhoneState
@@ -81,6 +84,23 @@ private fun Empty(title: String, text: String) = FotEmptyState(title, text, comp
 @Composable
 internal fun LabNow(controller: AutonomousController, m: ResearchMission, choose: (LabSection) -> Unit = {}) {
     val t = FotTheme.tokens
+    if (m.goal.deepResearch) {
+        FotText("Deep research", style = t.type.label, modifier = Modifier.testTag("lab_deep_plan"))
+        FotKeyValueRow("Requested history", m.goal.days?.let { "$it days" } ?: "All available")
+        m.data?.let { data ->
+            FotKeyValueRow("Selected data", "${data.instrument} ${data.timeframe.label}", mono = false)
+            Small("${day(data.fromMs)} – ${day(data.lastMs)} · ${data.datasetId}")
+            if (data.holdoutFromMs > 0) {
+                val status = m.holdout?.outcome?.label ?: when {
+                    data.holdoutProblem.isNotEmpty() -> "Unavailable"
+                    m.state.finished -> "Unused"
+                    else -> "Reserved"
+                }
+                FotKeyValueRow("Final holdout", status, mono = false)
+                if (data.holdoutProblem.isNotEmpty()) Small(data.holdoutProblem)
+            }
+        }
+    }
     val scene = LabView.sceneOf(m, controller.research.scene)
     if (m.state == com.fot.core.p23.qx.mission.MissionState.COMPLETE) {
         LabOutcome(m, choose)
@@ -406,10 +426,40 @@ private fun LabOutcome(m: ResearchMission, choose: (LabSection) -> Unit) {
 
 // ------------------------------------------------------------------ comparison
 
+/** All figures come from the stored decision. Viewing this section never opens the holdout. */
+@Composable
+private fun FinalComparison(m: ResearchMission) {
+    val t = FotTheme.tokens
+    val result = m.holdout
+    val selected = m.selectedRule
+    Column(Modifier.fillMaxWidth().testTag("lab_final_comparison"), verticalArrangement = Arrangement.spacedBy(t.space.space1)) {
+        FotText("Final test", style = t.type.label)
+        if (m.state == MissionState.COMPLETE) FotText(MissionReport.conclusion(m), style = t.type.body)
+        else if (result == null) Small("Waiting for the development checks to finish.")
+        if (selected != null && (result != null || m.state == MissionState.COMPLETE)) {
+            Small("Rule ${selected.number} · ${selected.draft.recipe.summary()}", t.colors.textSecondary)
+            if (m.accepted.size > 1 && selected.bootstrapFloor != null)
+                Small("Of ${m.accepted.size} passing rules, the highest fifth percentile of resampled totals wins. Ties go to the lower rule number.")
+        }
+        if (result == null) {
+            m.data?.holdoutProblem?.takeIf { it.isNotBlank() }?.let { Small(it) }
+        } else {
+            FotKeyValueRow("Rule ${result.candidate}", result.outcome.label, mono = false)
+            Small("${result.instrument} · ${day(result.fromMs)} – ${day(result.toMs)}")
+            if (result.outcome != HoldoutOutcome.OPENED) {
+                FotKeyValueRow("Closed trades", result.trades.toString())
+                ReturnBars(listOf("Rule after costs" to result.netReturnPct, "Simple trend rule" to result.baselineReturnPct, "Holding" to result.holdReturnPct))
+                if (result.reason.isNotBlank()) Small(result.reason, t.colors.textSecondary)
+            }
+        }
+    }
+}
+
 /** What every rule is compared with, and the tested rules window by window on the same bars. */
 @Composable
 internal fun LabCompare(controller: AutonomousController, m: ResearchMission, replay: (String) -> Unit) {
     val t = FotTheme.tokens
+    FinalComparison(m)
     m.baseline?.let { b ->
         FotText("Frozen before the first study, on all development bars", style = t.type.label, color = t.colors.textSecondary)
         b.benchmarks.forEach { x -> FotKeyValueRow(x.name, x.netReturnPct?.let { "${LabView.signed(it, 1)} %" }.orEmpty().ifEmpty { x.problem.ifEmpty { "No result" } } + (x.maxDrawdownPct?.let { ", largest fall ${LabView.signed(-abs(it), 1)} %" } ?: "") + ", ${x.trades} trades") }
@@ -419,6 +469,9 @@ internal fun LabCompare(controller: AutonomousController, m: ResearchMission, re
     if (tested.isEmpty()) return Empty("No rule is tested yet", "A tested rule shows here next to the simple trend rule and to holding, in the same windows.")
     tested.forEach { c ->
         FotText("Rule ${c.number}: ${c.draft.recipe.summary()}", style = t.type.body)
+        FotKeyValueRow("Development verdict", c.verdict.ifBlank { "Pending" }, mono = false)
+        c.bootstrapFloor?.let { FotKeyValueRow("Bootstrap 5th percentile", LabView.signed(it, 4)) }
+        c.why.firstOrNull()?.let { Small(it) }
         FotKeyValueRow("In its test windows", listOfNotNull("${c.trades} trades", c.expectancyR?.let { "${LabView.signed(it, 3)} R per trade" }).joinToString())
         c.netReturnPct?.let { FotKeyValueRow("Full development period", "${LabView.signed(it, 1)} %") }
         c.planId?.let { id ->

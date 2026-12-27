@@ -3,7 +3,10 @@ package com.fot.core.p23.qx.chat
 import com.fot.core.autonomous.live.FoundPlace
 import com.fot.core.autonomous.live.LiveMarket
 import com.fot.core.marketdata.ProviderResult
+import com.fot.core.model.AssetClass
 import com.fot.core.model.Direction
+import com.fot.core.model.InstrumentClassifier
+import com.fot.core.model.Timeframe
 import com.fot.core.p23.agent.knowledge.KnowledgeHit
 import com.fot.core.p23.agent.knowledge.KnowledgeOrigin
 import com.fot.core.p23.agent.knowledge.KnowledgeSearchResult
@@ -12,13 +15,17 @@ import com.fot.core.p23.marketdata.positions.PositionAnswer
 import com.fot.core.p23.marketdata.positions.PositionReading
 import com.fot.core.p23.qx.QxBrainRegistry
 import com.fot.core.p23.qx.QxMasterAuditState
+import com.fot.core.p23.qx.QxResearchBridge
 import com.fot.core.p23.qx.QxRoleResult
 import com.fot.core.p23.qx.QxRoleStatus
 import com.fot.core.p23.qx.QxSnapshotStudy
 import com.fot.core.p23.qx.QxSourceKind
 import com.fot.core.p23.qx.evolution.LevelAnswer
+import com.fot.core.p23.qx.mission.CandidateState
+import com.fot.core.p23.qx.mission.HoldoutOutcome
 import com.fot.core.p23.qx.mission.MissionBudget
 import com.fot.core.p23.qx.mission.MissionReport
+import com.fot.core.p23.qx.mission.MissionRunner
 import com.fot.core.p23.qx.mission.MissionState
 import com.fot.core.p23.qx.mission.ResearchGoal
 import com.fot.core.p23.qx.mission.ResearchMission
@@ -279,6 +286,42 @@ class ChatAnswers(private val language: ChatLanguage) {
         actions = listOf(ChatAction(ChatActionKind.START_RESEARCH, say("Start the research", "توێژینەوە دەست پێ بکە"), goal.text)),
     )
 
+    fun deepResearchPlan(request: ResearchGoal, settings: MasterAiSettings): Draft {
+        val goal = request.forMission()
+        if (goal.symbols.isEmpty()) return Draft(say("Name a market for deep research, for example BTC/USD.",
+            "بۆ توێژینەوەی قووڵ ناوی بازاڕ بنووسە، بۆ نموونە BTC/USD."))
+        val days = goal.days
+        val frame = requireNotNull(goal.timeframe)
+        if (days != null && goal.symbols.any { InstrumentClassifier.classify(it) == AssetClass.CRYPTO }) {
+            fun developmentBars(tf: Timeframe) = (days * 1440L / tf.minutes * (1 - MissionRunner.HOLDOUT_SHARE)).toInt()
+            val bars = developmentBars(frame)
+            val limit = QxResearchBridge.MAX_BARS
+            if (bars > limit) {
+                val alternative = Timeframe.entries.first { developmentBars(it) <= limit }.label
+                return Draft(say("About $bars development bars exceed the $limit limit. Request $alternative or longer candles to keep $days days.",
+                    "نزیکەی $bars کندڵ بۆ پەرەپێدان لە سنووری $limit زیاترە. بۆ پاراستنی $days ڕۆژ، $alternative یان تایمفرەیمێکی درێژتر داوا بکە."))
+            }
+        }
+        val budget = settings.researchBudget(deep = true)
+        val model = if (budget.aiProposals == 0) say("Local only", "تەنها لەسەر ئامێر")
+            else "${settings.model} · ${budget.aiProposals} " + say("requests, phone cap", "داواکاری، سنووری مۆبایل") + " $${budget.aiCapUsd}"
+        val plan = buildString {
+            appendLine(say("Deep research plan", "پلانی توێژینەوەی قووڵ"))
+            appendLine(understood(goal))
+            if (request.timeframe == null) appendLine(say("Default interval: 1H. Send another interval to change it.",
+                "تایمفرەیمی بنەڕەتی 1H ـە. بۆ گۆڕینی، تایمفرەیمەکە لە داواکارییەکەت بنووسە."))
+            appendLine(say("Backtest and walk-forward on development data. Reserve the last part for one final test.",
+                "Backtest و Walk-Forward لەسەر داتای پەرەپێدان. بەشی کۆتایی بۆ یەک تاقیکردنەوە دەپارێزرێت."))
+            appendLine(say("Search up to ${budget.searchTrials} strategies, then up to ${budget.searchTrials / 4} refinements.",
+                "تا ${budget.searchTrials} ستراتیژی و دواتر تا ${budget.searchTrials / 4} هەوڵی چاکسازی."))
+            appendLine(say("Full tests: ${budget.maxCandidates} rules · ${budget.maxMinutes} min · ${budget.maxStorageMb} MB",
+                "تاقیکردنەوەی تەواو: ${budget.maxCandidates} یاسا · ${budget.maxMinutes} خولەک · ${budget.maxStorageMb} MB"))
+            append("AI · $model")
+        }
+        return Draft(plan, actions = listOf(ChatAction(ChatActionKind.START_RESEARCH,
+            say("Confirm and start", "پشتڕاستی بکەوە و دەست پێ بکە"), goal.text)))
+    }
+
     fun researchRefused(reason: String) = Draft(say("The research did not start. ", "توێژینەوەکە دەستی پێ نەکرد. ") + reason)
 
     /** Another mission works, so this one got a place in the queue. */
@@ -290,10 +333,25 @@ class ChatAnswers(private val language: ChatLanguage) {
 
     fun noMission() = Draft(say("No research is open. Write what to find out, for example: Research one year of Gold M5 data and find why support levels break.", "هیچ توێژینەوەیەک کراوە نییە. بنووسە چی بدۆزرێتەوە، بۆ نموونە: لە یەک ساڵی زێڕ M5 بکۆڵەرەوە بۆچی پشتگیرییەکان دەشکێن."))
 
+    private fun completedResearch(m: ResearchMission): String {
+        if (language == ChatLanguage.ENGLISH) return MissionReport.conclusion(m)
+        val rule = m.selectedRule ?: return if (m.candidates.any { it.state == CandidateState.TESTED })
+            "هیچ یاسایەک هەموو پشکنینەکانی تێنەپەڕاند." else "هیچ یاسایەک تاقی نەکرایەوە."
+        val final = m.holdout ?: return "یاسای ${rule.number} پشکنینەکانی پەرەپێدانی تێپەڕاند. بۆ پشتڕاستکردنەوە داتای نوێ پێویستە."
+        val decision = when (final.outcome) {
+            HoldoutOutcome.CONFIRMED -> "یاسای ${rule.number} لە تاقیکردنەوەی کۆتاییدا پشتڕاست کرایەوە."
+            HoldoutOutcome.NOT_CONFIRMED -> "یاسای ${rule.number} لە تاقیکردنەوەی کۆتاییدا سەرکەوتوو نەبوو."
+            HoldoutOutcome.UNCERTAIN -> "بەڵگەکان بۆ بڕیاردان لەسەر یاسای ${rule.number} بەس نین."
+            HoldoutOutcome.OPENED -> return "تاقیکردنەوەی کۆتایی یاسای ${rule.number} هێشتا تەواو نەبووە."
+        }
+        val net = final.netReturnPct?.let { " گەڕانەوە دوای خەرجی ${signed(it)}." }.orEmpty()
+        return "$decision ${final.trades} مامەڵە.$net"
+    }
+
     fun mission(m: ResearchMission, running: Boolean): Draft {
         val done = m.log.size
         val text = when {
-            m.state == MissionState.COMPLETE -> MissionReport.conclusion(m)
+            m.state == MissionState.COMPLETE -> completedResearch(m)
             running -> say("Step ${done + 1}: ${m.nextStep?.label.orEmpty()}.", "هەنگاوی ${done + 1}: ${m.nextStep?.label.orEmpty()}.")
             m.state == MissionState.CANCELLED -> say("This research was cancelled.", "ئەم توێژینەوەیە هەڵوەشێنراوەتەوە.")
             else -> say("The research is waiting after $done steps.", "توێژینەوەکە دوای $done هەنگاو وەستاوە.") + if (m.message.isEmpty()) "" else " ${m.message}"
