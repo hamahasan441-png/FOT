@@ -34,6 +34,16 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LabViewTest {
+    @Test fun replayUsesOnlyTheVisibleClosedPrefix() {
+        assertEquals(0..0, replayIndices(0))
+        assertEquals(0..12, replayIndices(12))
+        assertEquals(45..100, replayIndices(100))
+        for (now in 0..300) {
+            val indices = replayIndices(now)
+            assertTrue(indices.first >= 0 && indices.last == now && indices.count() <= 56)
+        }
+    }
+
     private val goal = ResearchGoal.parse("Gold M5: find a trend rule", listOf("XAUUSD"))
     private fun mission(done: Int, candidates: List<MissionCandidate> = emptyList(), state: MissionState = MissionState.RUNNING) =
         ResearchMission("m", 0L, goal, MissionBudget(maxCandidates = 4, searchTrials = 80), state = state, candidates = candidates, log = MissionStep.entries.take(done).map { MissionLogEntry(it, "did ${it.name}", atMs = 1L) })
