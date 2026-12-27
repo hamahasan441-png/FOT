@@ -17,3 +17,20 @@ Baseline for this pass is main at 067514e7, including #63 and #67. The earlier a
 | P10 | The app records frame times. There is no physical device measurement for this revision. | Run the same dataset on Eco, Balanced and OMEGA. Record frame times, peak memory, battery and thermal state on the same phone under the same load. |
 
 For hardware checks, keep the revision, device, elapsed time, dataset ID and redacted diagnostic output together. Never include a key, login or account number in a test log.
+
+## Changes ready for integrated verification
+
+| Review | What changed |
+|---|---|
+| #68 | Isolate quote failures and honor the feed clock retry delay. |
+| #69 | Ignore callbacks after a bank session changes and release failed automatic imports for retry. |
+| #70 | Stream broker pages to a temporary file. Validate overlaps, filter unfinished bars and honor cancellation. |
+| #71 | Persist the requested final reserve and reuse the original reservation on recovery. |
+| #72 | Add an idea from the queue before the full tests. Model requests stay inside the approved budget. |
+| #73 | Count search and refinement together, including guided seeds. |
+| #74 | Review counted development windows in Compare, with candle and trade playback. |
+| #75 | Show the verdict, learning and the equity history only up to the replay position. |
+| #76 | Preview the requested split, validate overlap and support zoom and compact replay. |
+| Integrated | Load search detail only on demand. Index replay trades once, reuse graph relationships and suspend visual polling when paused. |
+
+These changes do not authorize a live order, certify a strategy, establish a provider connection or replace the physical device measurements above.

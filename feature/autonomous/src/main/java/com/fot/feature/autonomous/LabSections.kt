@@ -270,14 +270,15 @@ internal fun LabStrategies(m: ResearchMission, searches: List<SavedSearch>, now:
     searches.forEach { search ->
         val trials = search.trials
         var chosen by remember(m.id, search.round) { mutableStateOf<Int?>(null) }
-        val shown = trials.firstOrNull { it.number == chosen } ?: LabView.kinds(trials).firstOrNull() ?: return@forEach
+        val kinds = remember(trials) { LabView.kinds(trials) }
+        val shown = trials.firstOrNull { it.number == chosen } ?: kinds.firstOrNull() ?: return@forEach
         val line = remember(trials, shown.number) { LabView.ancestors(trials, shown.number) }
         FotText("Search ${search.round}: ${trials.size} strategies", style = t.type.label, color = t.colors.textSecondary)
         LineageChart(trials, shown.number, line) { chosen = it }
         Small("Left to right is the order of the search. Higher is a steadier gain in the first part of the bars. A ring was tried on the later part too. Tap a point.")
         TrialDetails(shown, line, trials)
         FotText("Best of each kind", style = t.type.label, color = t.colors.textSecondary)
-        LabView.kinds(trials).take(KINDS).forEach { k ->
+        kinds.take(KINDS).forEach { k ->
             Row(Modifier.fillMaxWidth().heightIn(min = t.space.touchTarget).clickable(role = Role.Button, onClickLabel = "Show how it was made") { chosen = k.number }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(t.space.space3)) {
                 Small(k.dna.summary(), if (k.number == shown.number) t.colors.textPrimary else t.colors.textSecondary, Modifier.weight(1f), 2)
                 k.score?.let { s -> Small("${LabView.signed(s.meanR)} R · ${s.trades}", if (s.meanR > 0) t.colors.positive else t.colors.negative) }
@@ -306,8 +307,14 @@ private fun LineageChart(trials: List<DnaTrial>, chosen: Int, line: Set<Int>, on
     if (points.isEmpty()) return
     val best = remember(points) { points.maxOf { it.score!!.t } }
     val high = maxOf(best, 1.0)
-    val low = minOf(points.minOf { it.score!!.t }, -1.0)
-    val last = maxOf(trials.maxOf { it.number }, 2)
+    val low = remember(points) { minOf(points.minOf { it.score!!.t }, -1.0) }
+    val last = remember(trials) { maxOf(trials.maxOf { it.number }, 2) }
+    val byNumber = remember(points) { points.associateBy { it.number } }
+    val edges = remember(byNumber, line) {
+        line.mapNotNull(byNumber::get).flatMap { child ->
+            child.parents.mapNotNull(byNumber::get).map { parent -> parent to child }
+        }
+    }
     fun x(n: Int, wide: Float) = wide * (0.02f + 0.96f * (n - 1) / (last - 1))
     fun y(v: Double, tall: Float) = tall * (0.06f + 0.88f * ((high - v) / (high - low)).toFloat())
     Canvas(Modifier.fillMaxWidth().height(t.space.touchTarget * CHART_ROWS).semantics { contentDescription = "${points.size} tested strategies, highest t score ${LabView.signed(best, 1)}. Selected strategy $chosen." }
@@ -316,9 +323,8 @@ private fun LineageChart(trials: List<DnaTrial>, chosen: Int, line: Set<Int>, on
         }) {
         val dot = t.space.space1.toPx()
         drawLine(t.colors.borderControl, Offset(0f, y(0.0, size.height)), Offset(size.width, y(0.0, size.height)), 1f)
-        val by = points.associateBy { it.number }
         fun at(p: DnaTrial) = Offset(x(p.number, size.width), y(p.score!!.t, size.height))
-        for (n in line) by[n]?.let { child -> child.parents.mapNotNull(by::get).forEach { drawLine(t.colors.accent, at(it), at(child), t.fx.size.beam.toPx()) } }
+        for ((parent, child) in edges) drawLine(t.colors.accent, at(parent), at(child), t.fx.size.beam.toPx())
         for (p in points) {
             if (p.number == chosen) drawCircle(t.colors.info, dot * 3.5f, at(p), style = Stroke(t.fx.size.beam.toPx()))
             drawCircle(if (p.number in line) t.colors.accent else if (p.kept) t.colors.textPrimary else t.colors.textMuted.copy(alpha = 0.5f), if (p.number == chosen) dot * 2 else dot, at(p))

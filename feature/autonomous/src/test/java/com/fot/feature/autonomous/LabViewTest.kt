@@ -34,6 +34,18 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LabViewTest {
+    @Test fun indexIncludesActivePositionsAndExcludesFutureEntriesEvenWithTies() {
+        val times = ReplayTimes(longArrayOf(1, 3, 3, 12, 31), longArrayOf(10, 4, 6, 20, 32))
+        assertEquals(-1, times.latest(0))
+        assertEquals(2, times.latest(3))
+        assertTrue(times.candidates(0, 0).isEmpty())
+        assertEquals(0..2, times.candidates(8, 10))
+        assertEquals(0..2, times.candidates(10, 10))
+        assertEquals(3..3, times.candidates(11, 30))
+        assertTrue(times.candidates(33, 40).isEmpty())
+        assertTrue(ReplayTimes(longArrayOf(), longArrayOf()).candidates(0, 100).isEmpty())
+    }
+
     @Test fun replayCapitalNeverShowsAFutureResult() {
         val points = List(12_000) { it.toDouble() }
         for (now in listOf(0, 7, 180, 191, 8_741, points.lastIndex)) {

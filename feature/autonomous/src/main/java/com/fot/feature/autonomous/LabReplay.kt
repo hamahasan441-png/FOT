@@ -110,7 +110,11 @@ internal fun LabReplay(controller: AutonomousController, m: ResearchMission, pla
             val at = position.coerceIn(bars.indices)
             val bar = bars[at]
             val stamp = bar.openTimeEpochMs
-            val events = remember(w) { w.trades.flatMap { listOf(it.entryTimeMs, it.exitTimeMs) }.distinct().sorted() }
+            val trades = remember(w) { w.trades.sortedBy { it.entryTimeMs } }
+            val events = remember(trades) { trades.flatMap { listOf(it.entryTimeMs, it.exitTimeMs) }.distinct().sorted() }
+            val times = remember(trades) {
+                ReplayTimes(LongArray(trades.size) { trades[it].entryTimeMs }, LongArray(trades.size) { trades[it].exitTimeMs })
+            }
             LifecycleResumeEffect(plan) { onPauseOrDispose { playing = false } }
             LaunchedEffect(w, playing, speed) {
                 if (playing) {
@@ -140,7 +144,7 @@ internal fun LabReplay(controller: AutonomousController, m: ResearchMission, pla
             }
             val plot = if (short) Modifier.height(t.space.touchTarget * 4) else Modifier.weight(1f)
             val edge = at - back.roundToInt().coerceIn(0, at)
-            ReplayPlot(w, edge, zoom.roundToInt(), plot.fillMaxWidth()
+            ReplayPlot(w, trades, times, edge, zoom.roundToInt(), plot.fillMaxWidth()
                 .onSizeChanged { plotWidth = it.width.coerceAtLeast(1) }
                 .transformable(gestures))
             if (edge < at || zoom != 56f) {
@@ -161,7 +165,7 @@ internal fun LabReplay(controller: AutonomousController, m: ResearchMission, pla
                     }
                 }
             }
-            val latest = w.trades.lastOrNull { it.entryTimeMs <= stamp }
+            val latest = trades.getOrNull(times.latest(stamp))
             val status = when {
                 latest == null -> "No entry yet"
                 latest.exitTimeMs <= stamp -> "Exit ${latest.exitPrice} · ${latest.exitReason}"
@@ -179,8 +183,12 @@ internal fun LabReplay(controller: AutonomousController, m: ResearchMission, pla
                 FotButton("Step", { playing = false; position = at + 1 }, enabled = at < bars.lastIndex, variant = FotButtonVariant.GHOST, size = FotButtonSize.SMALL, testTag = "replay_step")
                 FotButton("Next event", {
                     playing = false
-                    val next = events.firstOrNull { it > stamp }
-                    position = if (next == null) bars.lastIndex else bars.indexOfFirst { it.openTimeEpochMs >= next }.takeIf { it >= 0 } ?: bars.lastIndex
+                    val hit = events.binarySearch(stamp)
+                    val next = events.getOrNull(if (hit < 0) hit.inv() else hit + 1)
+                    position = if (next == null) bars.lastIndex else {
+                        val indexInBars = w.barTimesMs.binarySearch(next)
+                        (if (indexInBars < 0) indexInBars.inv() else indexInBars).coerceIn(at, bars.lastIndex)
+                    }
                 }, enabled = at < bars.lastIndex, variant = FotButtonVariant.GHOST, size = FotButtonSize.SMALL)
             }
             FotText("Bar ${at + 1} of ${bars.size} · Entry dot · Exit ring", style = t.type.caption, color = t.colors.textSecondary)
@@ -195,11 +203,38 @@ internal fun equitySlice(curve: List<Double>, at: Int): List<Double> {
     return List(intervals + 1) { i -> curve[(i.toLong() * at / maxOf(1, intervals)).toInt()] }
 }
 
+/** Entries are sorted once per window. The running maximum also covers overlapping positions. */
+internal class ReplayTimes(private val entries: LongArray, exits: LongArray) {
+    private val lastExit = exits.copyOf().apply {
+        for (i in 1 until size) this[i] = maxOf(this[i - 1], this[i])
+    }
+
+    private fun bound(values: LongArray, stamp: Long, inclusive: Boolean): Int {
+        var lo = 0
+        var hi = values.size
+        while (lo < hi) {
+            val mid = (lo + hi) ushr 1
+            if (values[mid] < stamp || inclusive && values[mid] == stamp) lo = mid + 1 else hi = mid
+        }
+        return lo
+    }
+
+    fun latest(stamp: Long): Int = bound(entries, stamp, true) - 1
+    fun candidates(first: Long, last: Long): IntRange = bound(lastExit, first, false)..latest(last)
+}
+
 /** Window bounds do not depend on prices or trade outcomes after the visible candle. */
 internal fun replayIndices(at: Int, visible: Int = 56): IntRange = maxOf(0, at - visible + 1)..at
 
 @Composable
-private fun ReplayPlot(w: QxReplayWindow, at: Int, count: Int, modifier: Modifier) {
+private fun ReplayPlot(
+    w: QxReplayWindow,
+    trades: List<com.fot.core.autonomous.execution.SimulatedTrade>,
+    times: ReplayTimes,
+    at: Int,
+    count: Int,
+    modifier: Modifier,
+) {
     val t = FotTheme.tokens
     val bars = w.replayBars
     val visible = replayIndices(at, count)
@@ -226,8 +261,8 @@ private fun ReplayPlot(w: QxReplayWindow, at: Int, count: Int, modifier: Modifie
         }
         val close = y(bars[at].close)
         drawLine(t.colors.accent.copy(alpha = 0.55f), Offset(0f, close), Offset(size.width, close))
-        for (trade in w.trades) {
-            if (trade.entryTimeMs > last) break
+        for (i in times.candidates(bars[visible.first].openTimeEpochMs, last)) {
+            val trade = trades[i]
             if (trade.exitTimeMs < bars[visible.first].openTimeEpochMs) continue
             val start = w.barTimesMs.binarySearch(trade.entryTimeMs)
             if (start !in bars.indices) continue

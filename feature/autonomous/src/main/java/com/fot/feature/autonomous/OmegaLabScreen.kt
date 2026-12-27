@@ -164,13 +164,17 @@ private fun LabPanel(controller: AutonomousController, m: ResearchMission, repla
     val context = LocalContext.current.applicationContext
     val ask = remember(context) { directConnection(context, controller).mission }
     val running = controller.missionRunning
-    val searches by missionSearches(controller, m, running)
     Column(modifier.background(t.colors.surface).testTag("lab_panel")) {
         Row(Modifier.fillMaxWidth().padding(horizontal = t.space.space2), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) { MissionActions(controller, m, ask, "lab") }
             if (onFold != null) FotIconButton(if (open) Icons.Filled.ExpandMore else Icons.Filled.ExpandLess, if (open) "Give the chart the whole screen" else "Show the sections", onFold, testTag = "lab_fold")
         }
         if (!open) return@Column
+        val searches = when (section) {
+            LabSection.CLAIMS, LabSection.STRATEGIES, LabSection.REJECTED, LabSection.RESOURCES ->
+                androidx.compose.runtime.key(m.id) { missionSearches(controller, m, running).value }
+            else -> null
+        }
         FotTabs(LabSection.entries.map { it.label }, section.ordinal, { choose(LabSection.entries[it]) }, testTagPrefix = "lab_tab")
         val scroll = rememberScrollState()
         LaunchedEffect(section, m.id) { scroll.scrollTo(0) }
@@ -211,8 +215,9 @@ private fun LabPanel(controller: AutonomousController, m: ResearchMission, repla
 private fun missionSearches(controller: AutonomousController, m: ResearchMission, running: Boolean) = produceState<List<SavedSearch>?>(null, m.id, m.log.size, m.searches.size, running) {
     do {
         value = withContext(Dispatchers.IO) { controller.missionSearches(m.id) }
+        if (!running || (m.nextStep != MissionStep.SEARCH && m.nextStep != MissionStep.REFINE)) break
         delay(READ_EVERY_MS)
-    } while (running && (m.nextStep == MissionStep.SEARCH || m.nextStep == MissionStep.REFINE))
+    } while (true)
 }
 
 private const val READ_EVERY_MS = 2_000L

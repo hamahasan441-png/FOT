@@ -71,7 +71,8 @@ object HypothesisGraph {
         }
         val finalists = searches.flatMap { s -> s.trials.filter { it.later != null }.map { s to it } }
         val byKey = finalists.associate { (s, t) -> t.dna.key() to trialId(s, t) }
-        for ((s, t) in finalists) nodes += trial(s, t, finalists.mapTo(HashSet()) { (a, b) -> a.round to b.number }, development)
+        val tested = finalists.mapTo(HashSet()) { (a, b) -> a.round to b.number }
+        for ((s, t) in finalists) nodes += trial(s, t, tested, development)
 
         for (c in m.candidates) {
             val r = c.draft.recipe
