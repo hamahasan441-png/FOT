@@ -35,32 +35,58 @@ class BrokerHistory(private val catalog: DatasetCatalog, private val workDir: Fi
         cancelled: () -> Boolean = { false }, progress: (Progress) -> Unit = {},
     ): Outcome {
         val step = timeframe.minutes * 60_000L
-        if (toMs <= fromMs) return Outcome.Failed("INVALID_RANGE", "The end must be after the start.")
+        if (fromMs < 0 || toMs <= fromMs || step <= 0) return Outcome.Failed("INVALID_RANGE", "Choose a valid date range.")
         val expected = ((toMs - fromMs) / step).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
         if (expected > MAX_BARS) return Outcome.Failed("TOO_MANY_BARS", "That is about $expected bars of ${timeframe.label}, and at most $MAX_BARS are kept at once. Choose a longer bar or fewer days.")
-        val bars = ArrayList<Candle>()
+        fun stopped() = Outcome.Failed("CANCELLED", "Cancelled. Nothing was saved.")
+        if (cancelled()) return stopped()
+        if (expected == 0) return Outcome.Failed("NO_BARS", "That range is shorter than one bar.")
+        if (!workDir.isDirectory && !workDir.mkdirs() && !workDir.isDirectory) return storage()
+        val file = try { File.createTempFile("broker-bars-", ".csv", workDir) } catch (_: IOException) { return storage() }
         var from = Math.floorDiv(fromMs + step - 1, step) * step
-        while (from < toMs) {
-            if (cancelled()) return Outcome.Failed("CANCELLED", "Cancelled. Nothing was saved.")
-            val page = when (val got = source.bars(HistoryRequest(instrument, timeframe, limit = LiveSources.MAX_LIMIT, sinceEpochMs = from, asOfEpochMs = toMs))) {
-                is ProviderResult.Failure -> return Outcome.Failed(got.code, "${instrument.displayName}: ${got.message}")
-                is ProviderResult.Success -> got.value.closed.filter { it.openTimeEpochMs >= from && it.openTimeEpochMs + step <= toMs }
-            }
-            // No bar up to the end: the market was closed, or the source has nothing older.
-            if (page.isEmpty()) break
-            bars += page
-            progress(Progress(bars.size, expected))
-            from = page.last().openTimeEpochMs + step
-        }
-        if (bars.isEmpty()) return Outcome.Failed("NO_BARS", "${instrument.displayName} has no finished bar of ${timeframe.label} in this time.")
-        if (!workDir.isDirectory && !workDir.mkdirs()) return storage()
-        val file = File(workDir, "broker-bars-${nowMs()}.csv")
+        var firstMs = 0L
+        var last: Candle? = null
+        var count = 0
         return try {
+            // Keep just the current page and the seam with its predecessor in memory.
             file.bufferedWriter(Charsets.UTF_8).use { out ->
                 out.write("timestamp,open,high,low,close,volume\n")
-                bars.forEach { b -> out.write("${b.openTimeEpochMs},${b.open},${b.high},${b.low},${b.close},${b.volume}\n") }
+                while (from <= toMs - step) {
+                    if (cancelled()) return stopped()
+                    val response = source.bars(HistoryRequest(instrument, timeframe, limit = LiveSources.MAX_LIMIT, sinceEpochMs = from, asOfEpochMs = toMs))
+                    if (cancelled()) return stopped()
+                    val page = when (response) {
+                        is ProviderResult.Failure -> return Outcome.Failed(response.code, "${instrument.displayName}: ${response.message}")
+                        is ProviderResult.Success -> response.value.closed
+                    }
+                    if (page.isEmpty()) break
+                    val start = count
+                    for (bar in page.sortedBy { it.openTimeEpochMs }) {
+                        val at = bar.openTimeEpochMs
+                        val previous = last
+                        if (previous != null && previous.openTimeEpochMs == at) {
+                            if (previous != bar) return Outcome.Failed("CONFLICTING_BAR", "Two different bars have the same timestamp: $at.")
+                            continue
+                        }
+                        if (at < from || at > toMs - step) continue
+                        if (at % step != 0L) return Outcome.Failed("BAR_TIME", "A bar is outside the ${timeframe.label} time grid.")
+                        if (count == 0) firstMs = at
+                        out.write("$at,${bar.open},${bar.high},${bar.low},${bar.close},${bar.volume}\n")
+                        count++
+                        last = bar
+                        from = at + step
+                    }
+                    if (count == start) {
+                        if (page.all { it.openTimeEpochMs < from }) return Outcome.Failed("NO_PROGRESS", "The source repeated an earlier page. No partial history was saved.")
+                        break
+                    }
+                    progress(Progress(count, expected))
+                }
             }
-            Outcome.Saved(CsvDatasetImporter(catalog, nowMs).importFile(file, request(instrument, timeframe, bars)), bars.size)
+            if (cancelled()) return stopped()
+            val end = last ?: return Outcome.Failed("NO_BARS", "${instrument.displayName} has no finished bar of ${timeframe.label} in this time.")
+            val request = request(instrument, timeframe, firstMs, end.openTimeEpochMs)
+            Outcome.Saved(CsvDatasetImporter(catalog, nowMs).importFile(file, request), count)
         } catch (_: IOException) {
             storage()
         } finally {
@@ -68,7 +94,7 @@ class BrokerHistory(private val catalog: DatasetCatalog, private val workDir: Fi
         }
     }
 
-    private fun request(instrument: Instrument, timeframe: Timeframe, bars: List<Candle>): CsvImportRequest {
+    private fun request(instrument: Instrument, timeframe: Timeframe, firstMs: Long, lastMs: Long): CsvImportRequest {
         val bank = LiveSources.isJForex(instrument)
         val feed = LiveSources.identity(instrument)
         return CsvImportRequest(
@@ -82,7 +108,7 @@ class BrokerHistory(private val catalog: DatasetCatalog, private val workDir: Fi
             volumeSemantics = if (bank) DatasetVolumeSemantics.QUOTED else DatasetVolumeSemantics.EXCHANGE,
             isSynthetic = false,
             instrumentType = if (!bank || instrument.assetClass == com.fot.core.model.AssetClass.FX || instrument.assetClass == com.fot.core.model.AssetClass.METAL) InstrumentType.SPOT else InstrumentType.CFD,
-            sourceRevision = "bars:${bars.first().openTimeEpochMs}..${bars.last().openTimeEpochMs}",
+            sourceRevision = "bars:$firstMs..$lastMs",
             notes = listOf(if (bank) "Bid prices of Dukascopy, read with the login of the owner. Volume is what the bank quoted, not what was traded." else "Finished bars of ${feed.displayName}."),
         )
     }
