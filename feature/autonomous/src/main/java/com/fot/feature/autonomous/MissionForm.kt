@@ -163,7 +163,8 @@ internal fun NewMission(controller: AutonomousController, ask: MissionModel, onS
     if (proposals > 0) {
         FotTextField(model, { model = it.take(200); consent = false }, "Exact model, as in Settings", testTag = "mission_model")
         FotTextField(usd, { usd = it.take(12); consent = false }, "At most, in USD, for all proposals", testTag = "mission_usd")
-        FotNotice("FOT sends up to $proposals prompts to ${receivers(model)}, with the key from Settings. A prompt holds your instruction, results of the studies and matching knowledge. It holds no prices.", tone = colors.warning)
+        FotNotice("FOT sends up to $proposals prompts to ${receivers(model)}, with the key from Settings. Prompts include your idea, study results and matching knowledge. No price series is sent.", tone = colors.warning)
+        if (proposals >= 2 && rules >= 3) FotNotice("After the first tests, FOT can use one of these requests to propose a different rule. The model receives rule families, verdicts, trade counts and failed checks. The final holdout stays separate.", tone = colors.warning)
         QuantActionRow { FotFilterChip("I agree to these requests and their cost", consent, { consent = !consent }, testTag = "mission_consent") }
     }
     FotButton(if (controller.missionBusy) "Start after the running one" else if (draft.source == null) "Start the mission" else "Start Backtest", onClick = {
