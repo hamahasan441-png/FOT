@@ -32,7 +32,7 @@ class TemplateOsTest {
 
     @Test fun built_ins_are_preserved_and_user_templates_get_version_history_undo_and_rollback() {
         val (dir, repo, os) = setup()
-        assertEquals(5, repo.builtIns().size)
+        assertEquals(6, repo.builtIns().size)
         assertTrue(repo.userTemplates().isEmpty())
         val cleanBefore = repo.find("builtin.clean_price_action")!!
 
@@ -346,7 +346,7 @@ class TemplateOsTest {
         }
         // The built-in factory templates are not modified by draft generation.
         val fresh = ChartTemplateRepository(null) { now }
-        assertEquals(5, fresh.all().size)
+        assertEquals(6, fresh.all().size)
         assertEquals(0, fresh.userTemplates().size)
     }
 

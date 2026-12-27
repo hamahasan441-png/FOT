@@ -32,7 +32,9 @@ sealed interface ReadingMark {
 
     /** A price from [fromMs] on, or over the whole chart. [untilMs] is null when it still counts. */
     data class Line(val role: MarkRole, val price: Double, val fromMs: Long?, val untilMs: Long?, override val words: String, override val source: String?, override val certainty: Certainty = Certainty.CONFIRMED) : ReadingMark
-    data class Zone(val role: MarkRole, val low: Double, val high: Double, val fromMs: Long, override val words: String, override val source: String?, override val certainty: Certainty = Certainty.CONFIRMED) : ReadingMark
+    data class Zone(val role: MarkRole, val low: Double, val high: Double, val fromMs: Long, override val words: String, override val source: String?, override val certainty: Certainty = Certainty.CONFIRMED,
+        /** What stands beside it on the chart. */
+        val label: String = role.label) : ReadingMark
     /** One place. [weight] from 0 to 1 is how large it is among the ones of its kind. */
     data class Spot(val role: MarkRole, val atMs: Long, val price: Double, val side: Direction, val weight: Double, override val words: String, override val source: String?, override val certainty: Certainty = Certainty.CONFIRMED) : ReadingMark
     /** Bought minus sold for each bar, by its open time. */

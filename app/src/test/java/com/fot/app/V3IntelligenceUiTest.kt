@@ -62,7 +62,7 @@ class V3IntelligenceUiTest {
         val all = c.unifiedTemplates.all()
         assertTrue("Unified catalog must include legacy + institutional adapters", all.size >= 11)
         assertEquals(14, TemplateFamily.entries.size)
-        assertEquals(setOf("builtin.clean_price_action", "builtin.ict_pro", "builtin.quant_flow", "builtin.ai_intelligence", "builtin.multi_timeframe"), all.filter { it.source == com.fot.core.p23.v3.TemplateSource.LEGACY_CHART }.map { it.id }.toSet())
+        assertEquals(setOf("builtin.clean_price_action", "builtin.ict_pro", "builtin.quant_flow", "builtin.ai_intelligence", "builtin.multi_timeframe", "builtin.snrz"), all.filter { it.source == com.fot.core.p23.v3.TemplateSource.LEGACY_CHART }.map { it.id }.toSet())
         assertEquals(6, all.count { it.source == com.fot.core.p23.v3.TemplateSource.INSTITUTIONAL })
         assertEquals("builtin.clean_price_action", terminal.state.templateId)
 

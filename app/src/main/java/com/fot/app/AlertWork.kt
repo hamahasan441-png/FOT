@@ -64,7 +64,7 @@ internal object AlertPoster {
         val manager = NotificationManagerCompat.from(context)
         if (!manager.areNotificationsEnabled()) return false
         if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return false
-        val signal = alert.kind == AlertKind.SIGNAL
+        val signal = alert.kind != AlertKind.MISSION
         val channel = if (signal) SIGNALS else MISSIONS
         if (Build.VERSION.SDK_INT >= 26) context.getSystemService(NotificationManager::class.java).createNotificationChannel(
             NotificationChannel(channel, if (signal) "New signals" else "Finished research", NotificationManager.IMPORTANCE_DEFAULT).apply {

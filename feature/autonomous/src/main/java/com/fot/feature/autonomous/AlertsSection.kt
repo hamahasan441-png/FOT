@@ -33,6 +33,7 @@ import com.fot.core.designsystem.components.FotPanelSection
 import com.fot.core.designsystem.components.FotPanelStyle
 import com.fot.core.designsystem.components.FotText
 import com.fot.core.designsystem.theme.FotTheme
+import com.fot.core.p23.omega.snrz.SnrzWords
 
 /** What the phone tells the owner while FOT is closed. Everything is off at first. */
 @Composable
@@ -66,8 +67,23 @@ internal fun AlertsSection(controller: AutonomousController) {
             val offered = alerts.offered()
             if (offered != null) FotButton("Watch ${offered.label}", { permission(); alerts.watch(offered) }, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "alerts_watch")
             else if (rules.watched.isEmpty()) FotText("Show a live market with bars of 15 minutes or longer on the chart. Then it can be watched from here.", style = t.type.caption, color = t.colors.textSecondary, modifier = Modifier.testTag("alerts_none"))
-            if (rules.watched.isNotEmpty()) FotText("Android lets FOT look about every 15 minutes, and less often while the phone sleeps. A signal that is found later than one bar is saved without a message.", style = t.type.caption, color = t.colors.textSecondary)
-            if (!allowed && (rules.missions || rules.watched.isNotEmpty())) {
+            FotText("SNRZ signals", style = t.type.label, color = t.colors.textSecondary)
+            rules.snrz.forEach { w ->
+                val tag = "${w.instrument.id.value}_${w.route.name}"
+                Row(Modifier.fillMaxWidth().testTag("alerts_snrz_$tag"), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(t.space.space2)) {
+                    Column(Modifier.weight(1f)) {
+                        FotText("${w.instrument.symbol} ${w.route.label}", style = t.type.body)
+                        if (w.problem.isNotEmpty()) FotText("Last look: ${w.problem}", style = t.type.caption, color = t.colors.warning)
+                    }
+                    FotButton("Stop", { alerts.forgetSnrz(w) }, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "alerts_snrz_stop_$tag")
+                }
+            }
+            val zones = alerts.offeredSnrz()
+            if (zones != null) FotButton("Watch SNRZ ${zones.instrument.symbol} ${zones.route.label}", { permission(); alerts.watchSnrz(zones) }, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "alerts_snrz_watch")
+            else if (rules.snrz.isEmpty()) FotText("Show a live market with the SNRZ template or layer on the chart. Then its signals can be watched from here.", style = t.type.caption, color = t.colors.textSecondary, modifier = Modifier.testTag("alerts_snrz_none"))
+            if (rules.snrz.isNotEmpty()) FotText("${SnrzWords.STANDING} FOT reads several bar sizes for each market, so each look needs six small requests.", style = t.type.caption, color = t.colors.textSecondary)
+            if (rules.looks) FotText("Android lets FOT look about every 15 minutes, and less often while the phone sleeps. A signal that is found later than one bar is saved without a message.", style = t.type.caption, color = t.colors.textSecondary)
+            if (!allowed && (rules.missions || rules.looks)) {
                 FotNotice("Android does not show messages of FOT now.", tone = t.colors.warning, testTag = "alerts_blocked")
                 FotButton("Open the settings of the phone", { openNotificationSettings(context) }, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "alerts_open_settings")
             }

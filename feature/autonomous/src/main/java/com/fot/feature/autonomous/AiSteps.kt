@@ -35,6 +35,7 @@ internal object AiSteps {
         "InspectVolatility" to Words(ActivityKind.READ, "Measures how much the price moves"),
         "GetMarketStructure" to Words(ActivityKind.LEVELS, "Looks for highs, lows and breaks"),
         "ReadEngines" to Words(ActivityKind.LEVELS, "Reads all 24 engines"),
+        "ReadSnrz" to Words(ActivityKind.LEVELS, "Reads the zones and signals of SNRZ"),
         "InspectLiquidity" to Words(ActivityKind.LEVELS, "Looks for liquidity"),
         "ForecastLevel" to Words(ActivityKind.LEVELS, "Reads what the level model says"),
         "ForecastScenarios" to Words(ActivityKind.LEVELS, "Weighs what may come next"),

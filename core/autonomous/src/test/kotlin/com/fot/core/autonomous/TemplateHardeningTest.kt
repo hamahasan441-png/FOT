@@ -27,7 +27,7 @@ class TemplateHardeningTest {
     @Test fun imported_template_cannot_become_builtin_or_use_reserved_namespaces() {
         val repo = repo()
         val builtInCount = repo.builtIns().size
-        assertEquals(5, builtInCount)
+        assertEquals(6, builtInCount)
 
         // Crafted JSON with a non-conflicting builtin-looking id and isBuiltIn=true.
         val fakeBuiltIn = repo.importTemplate(craftedJson(repo, "builtin.fake", isBuiltIn = true))
@@ -108,7 +108,7 @@ class TemplateHardeningTest {
         os.restoreDefaults()
         assertNotNull(os.find(imported.id))
         assertEquals(userCountBefore, os.userTemplates().size)
-        assertEquals(5, os.builtIns().size)
+        assertEquals(6, os.builtIns().size)
         assertTrue(os.delete(imported.id, confirmed = true) is TemplateOutcome.Ok)
         assertTrue(os.undoLastChange(imported.id) is TemplateOutcome.Ok)
         assertNotNull(os.find(imported.id))
@@ -139,7 +139,7 @@ class TemplateHardeningTest {
         assertTrue(osReloaded.lastLoadWarning!!.contains("Recovered user template"))
         assertEquals(expected, repoReloaded.find(created.id))
         assertEquals(200, repoReloaded.find(created.id)!!.chart.visibleHistoryBars)
-        assertEquals(5, repoReloaded.builtIns().size)
+        assertEquals(6, repoReloaded.builtIns().size)
         assertEquals(builtInsBefore.keys, repoReloaded.builtIns().map { it.id }.toSet())
         builtInsBefore.forEach { (id, builtin) -> assertEquals(builtin, repoReloaded.find(id)) }
         assertTrue(osReloaded.versions(created.id).isNotEmpty())

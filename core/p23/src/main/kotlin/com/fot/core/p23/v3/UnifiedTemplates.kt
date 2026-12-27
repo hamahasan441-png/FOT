@@ -118,6 +118,7 @@ class LegacyChartTemplateAdapter(private val repository: ChartTemplateRepository
                     add("SmcDetector (core:strategy)")
                     add("HigherTimeframeSeries")
                 }
+                "builtin.snrz" -> add("SnrzEngine (core:p23, zones and signals on several bar sizes)")
                 else -> Unit
             }
         }
@@ -186,6 +187,7 @@ class LegacyChartTemplateAdapter(private val repository: ChartTemplateRepository
             "builtin.quant_flow" -> TemplateFamily.ORDER_FLOW
             "builtin.ai_intelligence" -> TemplateFamily.AI_INTELLIGENCE
             "builtin.multi_timeframe" -> TemplateFamily.MULTI_TIMEFRAME
+            "builtin.snrz" -> TemplateFamily.STRATEGY
             else -> TemplateFamily.CHART
         }
     }

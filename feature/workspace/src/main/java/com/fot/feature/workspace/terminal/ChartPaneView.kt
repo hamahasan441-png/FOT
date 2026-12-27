@@ -130,6 +130,8 @@ import com.fot.core.model.Direction
 import com.fot.core.model.Timeframe
 import com.fot.core.p23.omega.chart.ReadingMark
 import com.fot.core.p23.omega.chart.ReadingMarks
+import com.fot.core.p23.omega.snrz.SnrzFrame
+import com.fot.core.p23.omega.snrz.SnrzMarks
 import com.fot.core.p23.quant.AggressorSide
 import com.fot.core.p23.quant.ChartCurvePoint
 import com.fot.core.p23.quant.ChartFootprintCell
@@ -292,13 +294,17 @@ fun FotChartPane(
     if (reads) ReadingPulse(controller)
     val reading = if (reads) controller.readingOf(pane) else null
     val readingMarks = remember(reading, controller.readings.mode, barMs) { reading?.let { ReadingMarks.of(controller.readings.mode, it, barMs) }.orEmpty() }
+    if (reads) SnrzPulse(controller)
+    // The zones of the large bars belong to every chart of the market, so each pane shows them.
+    val snrz = if (showHeader && !controller.tableMode) controller.snrzOf(pane) else null
+    val snrzMarks = remember(snrz, controller.snrzRoute(), pane.timeframeLabel) { snrz?.let { SnrzMarks.of(it.report, it.saved, controller.snrzRoute(), SnrzFrame.of(pane.timeframe())) }.orEmpty() }
     val forming = if (pane.chartType == ChartType.RENKO || controller.playerOn(pane) != null) null else controller.formingOn(pane)
     val drawnAhead = remember(objects, lastOpenMs, drawingsShown, pane.chartType) {
         if (lastOpenMs == null || !drawingsShown || pane.chartType == ChartType.RENKO) return@remember emptyList()
         objects.filter { !it.hidden }.flatMap { d -> d.anchors.filter { it.timeMs > lastOpenMs }.map { it.price } }
     }
     // A reading arrives on its own. While the owner draws it does not widen the scale, or the next tap would miss the last corner.
-    val reachNow = remember(readingMarks) { ReadingMarks.reach(readingMarks) }
+    val reachNow = remember(readingMarks, snrzMarks) { ReadingMarks.reach(readingMarks) + SnrzMarks.reach(snrzMarks) }
     val reachBefore = remember(state.activeDrawingTool, pane.instrumentId, pane.timeframeLabel) { reachNow }
     val reach = if (state.activeDrawingTool == null) reachNow else reachBefore
     val aheadPrices = remember(drawnAhead, pane.chartType, forming, reach) {
@@ -433,6 +439,7 @@ fun FotChartPane(
             // A mark lies above everything else on the chart. While the owner draws, a tap belongs to the drawing.
             if (activeTool == null) frame.marks.at(tap, touchPx)?.let { controller.marks.open(it); openMasterAi?.invoke(); return@tap }
             if (activeTool == null) frame.readings.sourceAt(tap, touchPx * READING_TOUCH)?.let { controller.readings.show(it); return@tap }
+            if (activeTool == null) frame.snrz.sourceAt(tap, touchPx * READING_TOUCH)?.let { controller.snrz.show(it); return@tap }
             val geometry = frame.geometry ?: return@tap
             val absIndex = geometry.absoluteIndexAtX(tap.x)
             val tool = activeTool
@@ -938,8 +945,10 @@ fun FotChartPane(
                 val scale = listOf(aheadPrices, displayCandles.lastOrNull(), total, gutters, controller.priceStretch, flowSpecs, indicatorComputations.size, controller.isLayerVisible(ChartLayers.VOLUME), pane.showVolume)
                 val pricePx = CHART_TEXT_SP * densityInfo.density * textScale
                 forming?.let { FormingLayer(it, frame, viewport, scale) { p -> formatPrice(p, precision, tickSize) } }
-                if (readingMarks.isNotEmpty()) ReadingLayer(readingMarks, controller.readings.chosen, frame, viewport, scale, pricePx, { p -> formatPrice(p, precision, tickSize) }, controller.readings::show)
+                if (readingMarks.isNotEmpty()) ReadingLayer(readingMarks, controller.readings.chosen, frame, viewport, scale, pricePx, { p -> formatPrice(p, precision, tickSize) }, onOpen = controller.readings::show)
                 else frame.readings = emptyList()
+                if (snrzMarks.isNotEmpty()) ReadingLayer(snrzMarks, controller.snrz.chosen, frame, viewport, scale, pricePx, { p -> formatPrice(p, precision, tickSize) }, "SNRZ, ${controller.snrzRoute().label}", "chart_snrz_layer_$paneIndex", { frame.snrz = it }, controller.snrz::show)
+                else frame.snrz = emptyList()
             }
 
             if (showHeader && !controller.tableMode) {
@@ -993,6 +1002,7 @@ fun FotChartPane(
             if (reads && controller.playerOn(pane) == null) {
                 ReadingPill(controller.readings, reading, Modifier.align(Alignment.TopStart).padding(start = FotTheme.tokens.space.space2, top = with(densityInfo) { gutters.topInset.toDp() }))
                 ReadingSheet(controller)
+                SnrzSheet(controller)
             }
 
             Column(
@@ -1006,6 +1016,7 @@ fun FotChartPane(
                     Icons.AutoMirrored.Filled.LastPage, "Show the newest bar", { controller.showNewest(paneIndex, pane) }, modifier = Modifier.align(Alignment.End).fotSurface(FotTheme.tokens.radius.tight), testTag = "terminal_newest_$paneIndex",
                 )
                 AiCapsule(stage, live?.scene?.takeIf { isActive && live.settings.liveView }, openMasterAi, Modifier.align(Alignment.CenterHorizontally)) { if (live != null && isActive) LiveControls(live, controller) }
+                if (reads && controller.playerOn(pane) == null) SnrzPill(controller, snrz) { p -> formatPrice(p, precision, tickSize) }
                 if (rule != null && !controller.tableMode && controller.playerOn(pane) == null) RuleChip(rule, controller.ruleSignalsShown, { controller.ruleSignalsShown = it })
                 controller.olderBars(pane)?.takeIf { !controller.tableMode && controller.playerOn(pane) == null }?.let { OlderBarsNote(it, paneIndex) { controller.loadOlder(pane) } }
                 if (crosshairCandle != null && !controller.tableMode) Column(

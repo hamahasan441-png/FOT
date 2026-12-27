@@ -47,6 +47,9 @@ import com.fot.core.charts.template.ChartTemplateRepository
 import com.fot.core.charts.template.ChartVisualSettings
 import com.fot.core.charts.template.LayerSettings
 import com.fot.core.charts.template.ReadingMode
+import com.fot.core.p23.omega.snrz.SnrzFrame
+import com.fot.core.p23.omega.snrz.SnrzRequest
+import com.fot.core.p23.omega.snrz.SnrzRoute
 import com.fot.core.charts.template.TemplateOutcome
 import com.fot.core.charts.template.TerminalSession
 import com.fot.core.charts.template.TerminalSessionStore
@@ -219,6 +222,8 @@ class TerminalController(
         private set
     /** The reading of the engines, and the mode that shows it. */
     val readings = ChartReadings(if (persist) File(filesDir, "signals.json") else null, loadedSession?.reading ?: ReadingMode.SMART, ::realNowMs) { persistSession() }
+    /** SNRZ on several bar sizes. It reads only while its layer is shown. */
+    val snrz = ChartSnrz(if (persist) File(filesDir, "snrz_signals.json") else null, routeOf(loadedSession), ::realNowMs) { persistSession() }
 
     var templatesRevision: Int by mutableStateOf(0)
         private set
@@ -351,6 +356,8 @@ class TerminalController(
         session.layers?.let { layers = it }
         readings.restore(session.reading)
         compared = session.compared.take(MAX_COMPARED)
+        snrz.restore(routeOf(session))
+        if (!isLayerVisible(ChartLayers.SNRZ)) snrz.rest()
         session.workspace?.let { workspace = clampWorkspace(it) }
         session.visual?.let { visual = it }
         clearViewState()
@@ -373,7 +380,9 @@ class TerminalController(
         }
     }
 
-    private fun currentSession() = TerminalSession(state = state, layers = layers, workspace = workspace, visual = visual, savedAtEpochMs = nowMs(), reading = readings.mode, compared = compared)
+    private fun currentSession() = TerminalSession(state = state, layers = layers, workspace = workspace, visual = visual, savedAtEpochMs = nowMs(), reading = readings.mode, compared = compared, snrz = snrz.route?.name)
+
+    private fun routeOf(session: TerminalSession?): SnrzRoute? = SnrzRoute.entries.firstOrNull { it.name == session?.snrz }
 
     // ------------------------------------------------------------------ session / state
 
@@ -487,6 +496,56 @@ class TerminalController(
         val middle = if (now?.bid != null && now.ask != null) (now.bid!! + now.ask!!) / 2 else null
         val spread = if (middle != null && middle > 0) (now!!.ask!! - now.bid!!) / middle * 100 else null
         return ReadingRequest(series, maxOf(marketNowMs(), end), now?.forming, if (spread == null) context else context.with(spread), live = true)
+    }
+
+    // ------------------------------------------------------------------ SNRZ
+
+    /** The pair of bar sizes that the chart shows: the one the owner chose, else the one that two panes of the market show together, else the one of the active pane. */
+    fun snrzRoute(): SnrzRoute = snrz.route ?: state.activePane().let { pane ->
+        val shown = state.panes.filter { it.instrumentId == pane.instrumentId }.mapNotNull { SnrzFrame.of(it.timeframe()) }
+        val own = SnrzFrame.of(pane.timeframe())
+        SnrzRoute.entries.firstOrNull { (it.analysis == own || it.confirm == own) && it.analysis in shown && it.confirm in shown } ?: SnrzRoute.forChart(pane.timeframe())
+    }
+
+    /** The bars of the market on the active pane in every size that is known, or null when nothing is to be read. [hidden] also reads while the layer is hidden; a live market then has only the sizes that something else loaded. */
+    fun snrzRequest(hidden: Boolean = false): SnrzRequest? {
+        val pane = state.activePane()
+        if (!hidden && (!isLayerVisible(ChartLayers.SNRZ) || tableMode) || !readable(pane)) return null
+        val dataset = datasetFor(pane)
+        val sizes = SnrzRoute.wanted()
+        val series = when {
+            dataset != null -> sizes.map { dataset.series.copy(timeframe = it, candles = dataset.at(it).candles, regimeByIndex = null) }
+            isLive(pane) -> sizes.mapNotNull { liveStates["${pane.instrumentId}|${it.label}"]?.snapshot?.toMarketSeries() }
+            // Each size of the demo is a market of its own, so only the bars of the chart are read, and the larger ones are built from them.
+            else -> listOf(snapshotFor(pane).toMarketSeries())
+        }.filter { it.candles.isNotEmpty() }
+        if (series.isEmpty()) return null
+        val end = series.maxOf { it.candles.last().openTimeEpochMs + it.timeframe.minutes * 60_000L + it.publicationLagMs }
+        val live = state.replayAsOfMs == null && isLive(pane)
+        val now = state.replayAsOfMs ?: if (live) maxOf(marketNowMs(), end) else end
+        return SnrzRequest(marketOf(pane), feedOf(pane), snapshotFor(pane).isSynthetic, series, now, live)
+    }
+
+    /** Shows SNRZ on the active pane with one signal opened, from a message of the phone. */
+    fun showSnrz(route: SnrzRoute, id: String?) {
+        updateActivePane(timeframeLabel = route.confirm.label)
+        showLayer(ChartLayers.SNRZ)
+        snrz.choose(route.takeIf { it != SnrzRoute.forChart(state.activePane().timeframe()) })
+        snrz.show(id)
+    }
+
+    private fun marketOf(pane: ChartPaneState) = datasetFor(pane)?.series?.symbol ?: pane.instrumentId
+    private fun feedOf(pane: ChartPaneState) = datasetFor(pane)?.series?.feedId ?: snapshotFor(pane).feedIdentity.feedId
+
+    /** What SNRZ says about the market of [pane], or null. A report that knows a later bar is never shown in a replay, and a saved signal stands as it was then. */
+    fun snrzOf(pane: ChartPaneState = state.activePane()): SnrzShown? {
+        if (!isLayerVisible(ChartLayers.SNRZ) || !readable(pane)) return null
+        val (report, saved) = snrz.newest ?: return null
+        if (report.symbol != marketOf(pane) || report.feedId != feedOf(pane)) return null
+        val asOf = state.replayAsOfMs
+        if (asOf != null && report.asOfMs > asOf) return null
+        val mine = saved.filter { it.symbol == report.symbol && it.feedId == report.feedId }
+        return SnrzShown(report, if (asOf == null) mine else mine.filter { it.closedMs <= asOf }.map { it.asOf(asOf) })
     }
 
     /** Live markets that the owner lets the engines compare with the one on the chart. Each one is one more small stream of bars. */
@@ -781,6 +840,7 @@ class TerminalController(
 
     private fun setLayerVisibility(next: Map<String, Boolean>) {
         layers = layers.copy(visibility = next)
+        if (next[ChartLayers.SNRZ] != true) snrz.rest()
         state = state.copy(panes = state.panes.map { it.copy(overlayVisibility = next, showVolume = next[ChartLayers.VOLUME] ?: it.showVolume) })
         persistSession()
     }
@@ -951,6 +1011,7 @@ class TerminalController(
     fun liveWanted(): Set<LiveSeriesId> = if (!liveSettings.anyActive) emptySet() else buildSet {
         state.panes.filter(::isLive).forEach { add(LiveSeriesId(instrumentFor(it), it.timeframe())) }
         if (watchlistShown) liveSettings.instruments.forEach { add(LiveSeriesId(it, Timeframe.H1)) }
+        if (isLayerVisible(ChartLayers.SNRZ)) liveOnChart()?.let { chart -> SnrzRoute.wanted().forEach { add(LiveSeriesId(chart.instrument, it)) } }
         if (readings.mode != ReadingMode.OFF) liveOnChart()?.let { chart -> comparable().filter { it.id.value in compared }.forEach { add(LiveSeriesId(it, chart.timeframe)) } }
     }.filterTo(LinkedHashSet()) { liveSettings.activeFor(it.instrument) }
 
@@ -1704,6 +1765,10 @@ class TerminalController(
     }
 
     fun applyTemplate(template: ChartTemplate) {
+        val leaves = templateRepo.find(state.templateId)?.reading
+        val mode = template.reading
+        // A look with its own mode gives the owner's mode back when it goes.
+        if (mode != null) readings.choose(mode) else if (leaves == ReadingMode.OFF && readings.mode == ReadingMode.OFF) readings.toggle()
         val applied = ChartTemplateDefaults.apply(template, state)
         applied.panes.forEachIndexed { i, pane ->
             val shown = state.panes.getOrNull(i)?.indicators.orEmpty().filter { it.visible }.map { it.indicatorId }
@@ -1711,7 +1776,8 @@ class TerminalController(
         }
         state = applied
         workspace = template.workspace
-        layers = template.layers
+        layers = template.layers.complete()
+        if (!isLayerVisible(ChartLayers.SNRZ)) snrz.rest()
         visual = template.visual
         clearViewState()
         persistSession()

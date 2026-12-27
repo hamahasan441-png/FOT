@@ -659,6 +659,7 @@ class AutonomousController(
         facade.toolBackend.chart = chartControl
         facade.toolBackend.research = if (persist) researchDesk() else null
         facade.toolBackend.reading = { onMain(::marketContext) }
+        facade.toolBackend.snrz = { onMain { terminal.snrzRequest(hidden = true) } }
         terminal.readings.context = ::readingContext
         terminal.readings.trades = trades
         terminal.readings.reader.judge = facade.exams::judge

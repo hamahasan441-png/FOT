@@ -343,7 +343,7 @@ class TerminalUiTest {
         rule.waitForIdle()
         rule.onNodeWithTag("chart_templates_screen").assertExists()
         rule.onNodeWithTag("template_card_builtin.clean_price_action").assertExists()
-        assertEquals(5, c.templates().count { it.isBuiltIn })
+        assertEquals(6, c.templates().count { it.isBuiltIn })
 
         templatesScrollClick("template_apply_builtin.ict_pro", "template_card_builtin.ict_pro")
         assertEquals("builtin.ict_pro", c.state.templateId)

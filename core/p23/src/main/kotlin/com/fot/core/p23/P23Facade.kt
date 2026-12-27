@@ -159,6 +159,8 @@ class P23ToolBackend {
     var research: com.fot.core.p23.agent.ResearchDesk? = null
     /** What is known about the market on the chart besides its bars. The account of the owner is never in it. */
     var reading: () -> com.fot.core.p23.omega.chart.ReadingContext = { com.fot.core.p23.omega.chart.ReadingContext() }
+    /** The bars of the market on the chart in every size that SNRZ reads, at the time that the chart shows. Null when only the bars of the chart are known. */
+    var snrz: () -> com.fot.core.p23.omega.snrz.SnrzRequest? = { null }
     /** The simulated orders of the owner. Null when no session can be reached. */
     var paperOrders: com.fot.core.p23.agent.PaperOrders? = null
 }
@@ -391,6 +393,13 @@ class P23Facade(
             "UndoChart" -> com.fot.core.p23.agent.ChartControlTools(toolBackend.chart ?: error("No chart can be changed here.")).undo()
             com.fot.core.p23.agent.EngineReadTool.NAME -> com.fot.core.p23.agent.EngineReadTool.read(chartSeries() ?: error("No active chart series is available."), nowMs(),
                 call.input[com.fot.core.p23.agent.ChartControlTools.AS_OF]?.toLong() ?: 0L, toolBackend.reading(), exams::judge)
+            com.fot.core.p23.agent.SnrzReadTool.NAME -> {
+                val series = chartSeries() ?: error("No active chart series is available.")
+                val asOf = call.input[com.fot.core.p23.agent.ChartControlTools.AS_OF]?.toLong()?.takeIf { it > 0 }
+                val end = series.candles.lastOrNull()?.let { it.openTimeEpochMs + series.timeframe.minutes * 60_000L + series.publicationLagMs } ?: error("The visible series has no bar.")
+                val request = toolBackend.snrz()?.takeIf { it.symbol == series.symbol && it.feedId == series.feedId && (asOf == null || it.asOfMs <= asOf) }
+                com.fot.core.p23.agent.SnrzReadTool.read(request ?: com.fot.core.p23.omega.snrz.SnrzRequest(series.symbol, series.feedId, series.isSynthetic, listOf(series), asOf ?: if (series.isSynthetic) end else maxOf(end, nowMs()), live = false))
+            }
             in com.fot.core.p23.agent.ResearchTools.names -> com.fot.core.p23.agent.ResearchTools(toolBackend.research ?: error("No data and no missions are stored here."), nowMs(), chartSeries()?.datasetId).run(call)
             "RemoveDrawing" -> com.fot.core.p23.agent.ChartDrawingTools.remove(toolBackend.drawings ?: error("No chart takes drawings here."), call.input.getValue("id"))
             "SaveFormula" -> when (val r = (ToolExecutionScope.current() ?: error("Storing needs an active tool execution scope.")).mutate { artifacts.saveFormula(call.input.getValue("name"), call.input.getValue("formula"), call.input.getValue("purpose"), call.requestedBy.ifEmpty { "owner" }) }) {
@@ -673,7 +682,7 @@ class P23Facade(
         "GetMarketSnapshot", "GetHistoricalCandles", "InspectSpread", "GetOrderBook", "InspectRiskPolicy",
         "InspectPaperPosition", "InspectLearningHistory", "EvaluateHypothesis", "GetAvailableIndicators", "FindFactors", "SearchKnowledge", "InspectPortfolio", "InspectOrderFlow",
         "RequestPaperEntry", "RequestPaperExit", "RequestPaperCancellation", "DrawOnChart", "RemoveDrawing", "OpenChart", "ShowOnChart", "UndoChart", "ScanMarkets", "SaveFormula", "ProposeTemplateDraft", "CompareTemplates",
-        com.fot.core.p23.agent.EngineReadTool.NAME,
+        com.fot.core.p23.agent.EngineReadTool.NAME, com.fot.core.p23.agent.SnrzReadTool.NAME,
     ) + MarketReadTools.names + com.fot.core.p23.agent.ResearchTools.names
 
     /** Truthful V4 tool capability report. Tools whose data source is unconfigured are not labelled AVAILABLE. */

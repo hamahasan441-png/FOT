@@ -48,7 +48,7 @@ object QxSpecialists {
         works("B00", QX + "QxMasterCoordinator", QX + "chat.ChatRouter", P23 + "agent.loop.AgentRunner", MISSION),
         works("B01", QX + "QxAnalysisEngine", tools = listOf("ReadEngines", "GetMarketSnapshot", "GetHistoricalCandles")),
         works("B02", STRUCTURE, tools = listOf("GetMarketStructure")),
-        works("B03", CORE + "indicators.SwingLevels", LEVEL, tools = listOf("StudyPriceLevels", "ForecastLevel")),
+        works("B03", CORE + "indicators.SwingLevels", LEVEL, tools = listOf("StudyPriceLevels", "ForecastLevel", "ReadSnrz")),
         works("B04", EVIDENCE),
         works("B05", EVIDENCE, AUTO + "observer.MarketObserver", tools = listOf("InspectLiquidity")),
         works("B06", AUTO + "observer.TimeframeAggregator", tools = listOf("CompareTimeframes")),
