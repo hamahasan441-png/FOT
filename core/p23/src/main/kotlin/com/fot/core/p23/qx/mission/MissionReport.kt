@@ -10,14 +10,15 @@ object MissionReport {
 
     fun conclusion(m: ResearchMission): String {
         val used = m.holdout
+        val selected = m.selectedRule
         return when {
             used?.outcome == HoldoutOutcome.CONFIRMED -> "Rule ${used.candidate} passed every test and was confirmed on untouched bars. This is evidence from the past and no promise."
             used?.outcome == HoldoutOutcome.NOT_CONFIRMED -> "Rule ${used.candidate} passed every test on the development data and failed on untouched bars. Do not use it."
             used != null -> "Rule ${used.candidate} passed every test on the development data. The untouched bars do not decide."
-            m.accepted.isNotEmpty() && m.question != null -> "Rule ${m.accepted.first().number} passed every test on the development data. Now it must prove itself on new prices."
+            selected != null && m.question != null -> "Rule ${selected.number} passed every test on the development data. Now it must prove itself on new prices."
             // The first look already said no.
             m.question != null && m.candidates.isEmpty() -> (if (m.question.rules.isEmpty()) "The study found nothing that holds" else "The price did not move the way the reason says") + ", so no rule was tested."
-            m.accepted.isNotEmpty() -> "Rule ${m.accepted.first().number} passed every test on the development data. It is not confirmed on untouched bars."
+            selected != null -> "Rule ${selected.number} passed every test on the development data. It is not confirmed on untouched bars."
             m.candidates.none { it.state == CandidateState.TESTED } -> "No rule was tested, so there is no conclusion."
             else -> "No rule passed every test. On this data none of them is worth trading."
         }

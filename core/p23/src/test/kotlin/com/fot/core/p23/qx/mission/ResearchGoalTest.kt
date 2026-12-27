@@ -10,6 +10,22 @@ import org.junit.Test
 class ResearchGoalTest {
     private fun parse(text: String, vararg known: String) = ResearchGoal.parse(text, known.toList())
 
+    @Test fun fiveYearResearchPreservesTheQuotedCurrency() {
+        for (text in listOf("توێژینەوەی قووڵ لەسەر BTC/USD پێنج ساڵ یەک کاتژمێری", "Deep research BTC/USD five years 1H", "Deep research BTC/USD ٥ ساڵ ١H")) {
+            val goal = parse(text, "BTCUSDT")
+            assertTrue(text, goal.deepResearch)
+            assertEquals(1825, goal.days)
+            assertEquals(Timeframe.H1, goal.timeframe)
+            assertTrue(goal.matches("venue:BTCUSD"))
+            assertFalse(goal.matches("BTCUSDT"))
+            assertFalse(goal.matches("BTC/USDC"))
+            assertFalse(goal.matches("BTCUSD-PERP"))
+        }
+        assertTrue(parse("Research Bitcoin").matches("BTCUSDT"))
+        assertTrue(parse("Research BTC").matches("BTCUSD"))
+        assertFalse(parse("Study ETHUSD").matches("ETHUSDT"))
+    }
+
     @Test fun readsTheExampleOfTheSpecification() {
         val g = parse("Research one year of Gold M5 data, discover why support levels break or reverse, and develop a robust strategy.")
         assertEquals("gold", g.market)

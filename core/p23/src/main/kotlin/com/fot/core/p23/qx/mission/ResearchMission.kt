@@ -161,6 +161,9 @@ data class MissionCandidate(
     /** What the test found besides its checks, for a rule that passed too. Nothing is decided with it. */
     @OptIn(ExperimentalSerializationApi::class) @EncodeDefault(EncodeDefault.Mode.NEVER) val notes: List<String> = emptyList(),
 ) {
+    /** Fifth percentile of totals in the development block bootstrap. */
+    val bootstrapFloor: Double? get() = checks.firstOrNull { it.name == "BLOCK_BOOTSTRAP" }?.value
+
     fun passed(check: String) = checks.any { it.name == check && it.outcome == "PASS" }
 }
 
@@ -249,6 +252,20 @@ data class ResearchMission(
     /** The data covers a part of the chosen time only, and the owner can say that this is enough. */
     val asksForShorter: Boolean get() = state == MissionState.NEEDS_ANSWER && data == null && GO_ON in message
     val accepted: List<MissionCandidate> get() = candidates.filter { it.verdict == "ACCEPTED" }
+
+    /** The development ranking is frozen as soon as the final test opens. */
+    val selectedRule: MissionCandidate? get() {
+        val opened = holdout
+        if (opened != null) return candidates.firstOrNull { it.number == opened.candidate }
+        return accepted.maxWithOrNull(compareBy<MissionCandidate> { it.bootstrapFloor ?: Double.NEGATIVE_INFINITY }
+            .thenByDescending { it.number })
+    }
+
+    /** Only completed missions with matching saved evidence belong in the confirmed list. */
+    val confirmedRule: MissionCandidate? get() {
+        if (state != MissionState.COMPLETE || holdout?.outcome != HoldoutOutcome.CONFIRMED) return null
+        return selectedRule?.takeIf { it.state == CandidateState.TESTED && it.verdict == "ACCEPTED" }
+    }
 
     /** Null while the mission can still go on. */
     val ending: MissionEnding? get() = when (state) {

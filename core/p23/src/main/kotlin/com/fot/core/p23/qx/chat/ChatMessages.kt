@@ -3,6 +3,7 @@ package com.fot.core.p23.qx.chat
 import com.fot.core.autonomous.live.FoundPlace
 import com.fot.core.p23.omega.ai.AiModelPrice
 import com.fot.core.p23.omega.ai.AiModelRef
+import com.fot.core.p23.qx.mission.MissionBudget
 import com.fot.core.p23.storage.P23JsonStore
 import com.fot.core.p23.storage.StoreLoadResult
 import java.io.File
@@ -72,6 +73,13 @@ data class MasterAiSettings(
     val limit: BigDecimal? get() = limitUsd.takeIf { Regex("[0-9]{1,6}([.][0-9]{1,8})?").matches(it) }?.toBigDecimal()?.takeIf { it.signum() > 0 }
     /** The consent holds for this model and this limit only. */
     val mayAnswerAtOnce: Boolean get() = answerAtOnce && model.isNotBlank() && limit != null
+
+    /** A deeper local search never increases the owner's allowance for model calls. */
+    fun researchBudget(deep: Boolean): MissionBudget {
+        val calls = if (mayAnswerAtOnce) proposals else 0
+        val budget = MissionBudget(rules, minutes, calls, if (calls > 0) limitUsd else "")
+        return if (deep) budget.copy(searchTrials = 1_000) else budget
+    }
 
     fun price(ref: AiModelRef): AiModelPrice? = prices.firstOrNull { it.model == ref.text }
 

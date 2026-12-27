@@ -71,6 +71,7 @@ object ChatRouter {
 
         val goal = ResearchGoal.parse(text, known)
         val named = goal.symbols.isNotEmpty()
+        if (!question && goal.deepResearch) return ChatIntent.Research(goal, clear = false)
         if (first in researchVerbs || researchPhrases.any { s.startsWith(it) }) return ChatIntent.Research(goal, clear = named)
         if (!question && researchKurdish.any { it in s }) return ChatIntent.Research(goal, clear = named)
         if (words.any { it in show } && !question && (named || goal.timeframe != null)) return ChatIntent.OpenChart(goal)

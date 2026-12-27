@@ -40,7 +40,6 @@ import com.fot.core.p23.qx.chat.ChatRouter
 import com.fot.core.p23.qx.chat.ConversationStore
 import com.fot.core.p23.qx.chat.MasterAiSettings
 import com.fot.core.p23.qx.chat.MissionCommand
-import com.fot.core.p23.qx.mission.MissionBudget
 import com.fot.core.p23.qx.mission.MissionState
 import com.fot.core.p23.qx.mission.ResearchGoal
 import com.fot.core.p23.qx.mission.ResearchMission
@@ -233,7 +232,11 @@ class MasterAiChat internal constructor(private val controller: AutonomousContro
         val known = controller.terminal.instruments.map { it.symbol }
         when (val intent = ChatRouter.route(asked.text, known)) {
             is ChatIntent.Help -> reply(asked, words.help())
-            is ChatIntent.Research -> if (intent.clear) startResearch(asked, asked.text) else reply(asked, words.researchQuestion(intent.goal))
+            is ChatIntent.Research -> when {
+                intent.goal.deepResearch -> reply(asked, words.deepResearchPlan(intent.goal, settings))
+                intent.clear -> startResearch(asked, asked.text)
+                else -> reply(asked, words.researchQuestion(intent.goal))
+            }
             is ChatIntent.Mission -> command(asked, words, intent.command)
             is ChatIntent.OpenChart -> openChart(asked, words, intent.market)
             is ChatIntent.Chart -> {
@@ -305,12 +308,12 @@ class MasterAiChat internal constructor(private val controller: AutonomousContro
     private fun shownChart(): String = controller.terminal.state.activePane().let { "${controller.terminal.symbolOf(it)} ${it.timeframeLabel}" }
 
     fun act(message: ChatMessage, action: ChatAction) {
-        if (busy) return
+        if (busy || messages.none { it.id == message.id && action in it.actions }) return
         val question = messages.firstOrNull { it.id == message.answers } ?: message
         // An action is used once.
         messages = messages.map { if (it.id == message.id) it.copy(actions = emptyList()) else it }
         when (action.kind) {
-            ChatActionKind.START_RESEARCH -> startResearch(question, action.argument)
+            ChatActionKind.START_RESEARCH -> startResearch(question, action.argument, message.text)
             ChatActionKind.CANCEL_MISSION -> { controller.cancelMission(action.argument); save() }
             ChatActionKind.OPEN_CHART -> { show(action.argument.substringBefore('|'), action.argument.substringAfter('|')); answer(question) }
         }
@@ -334,14 +337,18 @@ class MasterAiChat internal constructor(private val controller: AutonomousContro
 
     private fun model(): MissionModel = connection?.mission ?: { _, _ -> QxDiscoveryResult.Blocked("The AI provider is not available.") }
 
-    private fun startResearch(asked: ChatMessage, instruction: String) {
+    private fun startResearch(asked: ChatMessage, instruction: String, approvedPlan: String? = null) {
         val words = ChatAnswers(ChatLanguage.of(asked.text))
         val s = settings
-        // Without the standing consent of the owner no request is paid.
-        val proposals = if (s.mayAnswerAtOnce) s.proposals else 0
-        val budget = MissionBudget(s.rules, s.minutes, proposals, if (proposals > 0) s.limitUsd else "")
+        val goal = ResearchGoal.parse(instruction, controller.datasetCatalog?.list().orEmpty().map { it.instrument })
+        if (goal.deepResearch) {
+            // A saved action can outlive a change of model, budget or available instruments.
+            val current = words.deepResearchPlan(goal, s)
+            if (approvedPlan != current.text) return reply(asked, current)
+        }
+        val budget = s.researchBudget(goal.deepResearch)
         val waits = controller.missionActive
-        val refused = controller.createMission(instruction, budget, if (proposals > 0) s.model else "", "", model())
+        val refused = controller.createMission(instruction, budget, if (budget.aiProposals > 0) s.model else "", "", model())
         val made = controller.newestMission
         reply(asked, when {
             refused != null || made == null -> words.researchRefused(refused.orEmpty())

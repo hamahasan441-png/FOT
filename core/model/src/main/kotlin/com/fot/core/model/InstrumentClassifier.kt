@@ -58,6 +58,9 @@ object InstrumentClassifier {
         s.length in 6..7 && s.take(3) in base && s.substring(3, 6) in quote && s.take(3) != s.substring(3, 6) && s.drop(6).all { it.isLetter() }
 
     /** A coin, a coin against money, a stablecoin or another coin, or money against a stablecoin (an exchange pair, open 24x7). */
+    /** A bare coin can match more than one quote currency. */
+    fun isCoin(symbol: String): Boolean = symbol.uppercase() in coins
+
     private fun isCrypto(s: String): Boolean {
         val pair = s.removeSuffix("PERP")
         if (pair in coins) return true

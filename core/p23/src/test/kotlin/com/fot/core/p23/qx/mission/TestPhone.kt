@@ -56,7 +56,11 @@ internal class TestPhone(val dir: File, private val stored: () -> Long = { 0L },
      * Test prices that return to 1000 by the share [pull] of the distance. After [calmFrom] they do not return
      * any more. With [falls] they lose about half of their value from there on, so supports break.
      */
-    fun import(bars: Int, pull: Double, seed: Long, calmFrom: Int = bars, synthetic: Boolean = false, name: String = "XAUUSD", falls: Boolean = false): String {
+    fun import(bars: Int, pull: Double, seed: Long, calmFrom: Int = bars, synthetic: Boolean = false, name: String = "XAUUSD", falls: Boolean = false,
+        timeframe: Timeframe = Timeframe.M5, asset: AssetClass = AssetClass.METAL,
+    ): String {
+        val interval = timeframe.minutes * 60_000L
+        val first = start - start % interval
         val random = Random(seed)
         var price = 1_000.0
         val text = StringBuilder("timestamp,open,high,low,close,volume\n")
@@ -74,10 +78,14 @@ internal class TestPhone(val dir: File, private val stored: () -> Long = { 0L },
                 high = maxOf(high, price)
                 low = minOf(low, price)
             }
-            text.append("${start + i * step},$open,$high,$low,$price,100\n")
+            text.append("${first + i * interval},$open,$high,$low,$price,100\n")
         }
-        val request = CsvImportRequest(instrument = name, assetClass = AssetClass.METAL, venue = "T", source = "test", licence = DatasetLicence.PUBLIC_TERMS, timeframe = Timeframe.M5,
-            volumeSemantics = if (synthetic) DatasetVolumeSemantics.SYNTHETIC else DatasetVolumeSemantics.TICK_COUNT, isSynthetic = synthetic, instrumentType = InstrumentType.CFD)
+        val request = CsvImportRequest(instrument = name, assetClass = asset, venue = "T", source = "test", licence = DatasetLicence.PUBLIC_TERMS, timeframe = timeframe,
+            volumeSemantics = when {
+                synthetic -> DatasetVolumeSemantics.SYNTHETIC
+                asset == AssetClass.CRYPTO -> DatasetVolumeSemantics.EXCHANGE
+                else -> DatasetVolumeSemantics.TICK_COUNT
+            }, isSynthetic = synthetic, instrumentType = if (asset == AssetClass.CRYPTO) InstrumentType.SPOT else InstrumentType.CFD)
         return CsvDatasetImporter(catalog).import(text.toString().byteInputStream(), request).let { it as? ImportResult.Success ?: throw AssertionError("$it") }.manifest.datasetId
     }
 

@@ -98,6 +98,7 @@ class OmegaLabUiTest {
         click("lab_tab_3"); waitUntil { rule.onAllNodes(hasText("Best of each kind")).fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithTag("lab_trial").assertExists()
         click("lab_tab_5"); rule.onNode(hasText("Frozen before the first study", substring = true)).assertExists()
+        rule.onNodeWithTag("lab_final_comparison").assertExists()
         click("lab_tab_6"); rule.onNodeWithTag("lab_section_rejected").assertExists()
         m.candidates.filter { it.verdict == "REJECTED" }.forEach { rule.onNodeWithTag("lab_rejected_rule-${it.number}").assertExists() }
         click("lab_tab_9")
