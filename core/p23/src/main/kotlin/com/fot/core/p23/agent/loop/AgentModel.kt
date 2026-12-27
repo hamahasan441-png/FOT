@@ -37,6 +37,8 @@ sealed interface AgentReply {
 
 /** The AI model of the owner behind one consent. Every request reserves its highest price first. */
 interface AgentModel {
+    /** What one request to this model may hold. It is read before every request, because it can shrink. */
+    val room: PromptRoom get() = PromptRoom.FULL
     fun ask(requestId: String, prompt: AgentPrompt): AgentReply
     fun cancel()
 }

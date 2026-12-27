@@ -1,6 +1,7 @@
 package com.fot.app
 
 import android.app.Application
+import android.os.Build
 import android.util.Log
 import androidx.work.Configuration
 import com.fot.core.autonomous.execution.PointInTimeGuard
@@ -10,6 +11,7 @@ import com.fot.core.database.work.FotWorkManagerConfig
 import com.fot.core.database.work.OutboxWorkerDependencies
 import com.fot.core.designsystem.perf.FotPerfTrace
 import com.fot.core.p23.backup.RestoreOutcome
+import java.io.File
 
 /**
  * FOT application entry point. Owns the manual DI container and supplies WorkManager
@@ -28,6 +30,8 @@ class FotApplication : Application(), Configuration.Provider {
 
     override fun onCreate() {
         super.onCreate()
+        // The model of the phone runs in a process of its own. It needs nothing of this app, and two processes must not write the same files.
+        if (isModelProcess()) return
         // Before anything opens a stored file. A restore that fails must not keep the app from starting.
         restoreOutcome = runCatching { appBackup(this).finish() }.noted("Finishing the restore of a backup").getOrDefault(RestoreOutcome.FAILED)
         FotPerfTrace.enabled = BuildConfig.FOT_PERF_TRACING
@@ -39,4 +43,7 @@ class FotApplication : Application(), Configuration.Provider {
         OutboxWorkerDependencies.processorProvider = { container.outboxProcessor }
         container.bootstrap()
     }
+
+    private fun isModelProcess(): Boolean =
+        (if (Build.VERSION.SDK_INT >= 28) getProcessName() else runCatching { File("/proc/self/cmdline").readText().trimEnd('\u0000') }.getOrDefault("")).endsWith(":phonemodel")
 }

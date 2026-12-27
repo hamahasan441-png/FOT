@@ -276,6 +276,7 @@ internal fun NewMission(controller: AutonomousController, ask: MissionModel, onS
         problem = when {
             later && (startAt == null || startAt <= System.currentTimeMillis()) -> "Choose a future start date and time in UTC."
             proposals > 0 && !consent -> "Agree to the AI requests or set them to 0."
+            proposals > 0 && AiModelRef.provider(model).local -> NO_PROPOSALS
             proposals > 0 && AiModelRef.parse(model).let { it == null || !it.provider.checked && controller.chat.settings.price(it)?.valid != true } -> "Choose the AI model and its price in Settings first, or set the proposals to 0."
             proposals > 0 && (limit == null || limit.signum() <= 0) -> "Enter the highest cost in USD, for example 0.50."
             spent == null -> "The record of AI costs cannot be read, so no request can be sent. Set the AI proposals to 0."

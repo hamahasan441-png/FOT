@@ -751,3 +751,28 @@ asked that it reads the live market, tells nothing that is not true, and that ol
 One earlier run of the app tests did not start, because the live check rebuilt `p23.jar` while the compiler read it. Do not run two Gradle builds of this project at once.
 
 Not run here: lint, the app files, and anything on a phone. No gold account of a broker was read; gold came from the public markets of Binance.
+
+## 2026-12-27, session 7: a model on the phone behind Master AI
+
+The owner wants a model of their own behind Master AI. It must not be in the repository: they import the file after the app is installed, and FOT runs it. They also asked to
+read the repositories that this needs and to work with them (V5-DEC-28, rules in `docs/OMEGA_AI_PROVIDERS.md`).
+
+- **`:core:phonemodel`** (Java) runs a `.litertlm` file with Google's LiteRT-LM 0.19.1 in the process `:phonemodel`: one engine for each question, the next one made while tools run,
+  a stop, an end after three minutes without a sign of life, and words for a process that died.
+- **`core/p23`:** the fifth provider `PHONE`; `PromptRoom`, which fits a request into 4,096 tokens; a reader for the calls of LFM3; and the store that copies and checks the file.
+- **The app:** Settings, AI model, "This phone": import, facts of the file, test, graphics chip or processor, delete. Answers, tasks and the exam of Master AI go to it without a price.
+- **Found on the way and repaired for every provider:** a request that failed, for example at a busy server, counted as "the model brought nothing new" and could end a task early.
+- **Library version:** 0.20 and later are built for Java 25, and the JDK 21 of this build cannot read them. The wrapper is Java because the Kotlin 2.2 of this build cannot read the
+  Kotlin 2.4 of the library. Its own Kotlin and coroutines are left out, so the versions of the app stay as they were.
+
+| Command | Exit code | Result |
+|---|---|---|
+| `testDebugUnitTest :core:p23:test --continue` | 1 | app 423 tests, core/p23 1,246 (10 skipped), phonemodel 5, the other modules 156: 0 failed. The exit code comes from `:spike:chartbench`, whose library MPAndroidChart could not be fetched here. After this run only the import changed: it refuses files made for the AI chip of another phone |
+| The tests of `:app`, `:core:p23`, `:core:phonemodel`, `:feature:autonomous` and `:feature:workspace` on the final code, together with SNRZ of the main branch | 0 | app 428, core/p23 1,264 (10 skipped), the others 77: 0 failed |
+| `lintDebug` of `:app`, `:core:phonemodel` and `:feature:autonomous` | 0 | 0 errors |
+| `:app:assembleDebug`, `:app:assembleBenchmark` | 0 | the debug APK has 62.8 MB, 22.7 MB of it are the library for 64-bit ARM |
+| The guard scans, V5 and OMEGA checks with their tests, and `validate_p1`, as in CI; the check of known library problems | 0 | all passed, 161 libraries without a known problem |
+
+**Not run:** the model itself, on a phone or here. `huggingface.co` cannot be reached from this machine. So speed, memory, marks in the exam and the count of tokens are open.
+
+**Next step:** the owner loads the file, imports it, presses "Test it" and starts the exam.

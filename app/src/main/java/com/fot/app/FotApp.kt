@@ -69,6 +69,7 @@ import com.fot.core.designsystem.theme.FotTheme
 import com.fot.core.fixtures.SyntheticFixtures
 import com.fot.core.model.Instrument
 import com.fot.core.model.Timeframe
+import com.fot.feature.autonomous.PhoneModelKeepsScreenOn
 import com.fot.feature.autonomous.directConnection
 import com.fot.feature.autonomous.MasterAiContent
 import com.fot.feature.autonomous.OmegaLabScreen
@@ -191,6 +192,7 @@ fun FotApp(
         val toasts = remember { FotToastQueue() }
         LiveFeedEffect(autonomousController.live, terminalController)
         DeskEffect(autonomousController.desk)
+        PhoneModelKeepsScreenOn()
         val symbols = terminalController.instruments.map { it.symbol }
         val commands = remember(symbols) {
             FotCommandCatalog.build(

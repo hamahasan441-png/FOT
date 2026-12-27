@@ -71,7 +71,7 @@ class AiModelUiTest {
         rule.onNodeWithTag("ai_price_input").assertDoesNotExist()
         rule.onNodeWithTag("master_ai_save").assertIsNotEnabled()
 
-        for (p in AiProvider.entries.drop(1)) {
+        for (p in AiProvider.entries.drop(1).filterNot { it.local }) {
             click("ai_provider_${p.name}")
             rule.onNode(hasText(p.host, substring = true)).assertExists()
             rule.onNodeWithTag("ai_key_state").assertTextContains("No key of ${p.label} is stored.")

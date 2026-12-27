@@ -324,7 +324,7 @@ class AgentRunnerTest {
                 val size = QxAgentContract.encode("vendor/model", QxAgentRoute(QxRoute("vendor/model", "vendor", "Vendor", BigDecimal.ONE, BigDecimal.ONE), native, native), prompt).toByteArray().size
                 assertTrue("$size", size <= QxAgentContract.MAX_PAYLOAD)
             }
-            for (p in AiProvider.entries.filterNot { it.checked }) {
+            for (p in AiProvider.entries.filterNot { it.checked || it.local }) {
                 val size = AiWire.of(p).encode("m".repeat(100), AiPrompt(prompt.system, prompt.user, prompt.tools)).toString().toByteArray().size
                 assertTrue("$p $size", size <= AiSession.MAX_PAYLOAD)
             }

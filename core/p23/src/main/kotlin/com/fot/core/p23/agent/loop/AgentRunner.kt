@@ -89,12 +89,13 @@ class AgentRunner(
     private fun step() {
         checkpoint()
         if (task.requestsLeft <= 0) throw Stop(AgentTaskState.STOPPED, "All ${task.limits.requests} requests are used, and the model gave no answer that holds.")
-        val idle = task.requests.reversed().takeWhile { !it.gained }.size
+        // A request that failed says nothing about the model. It still counts among all requests.
+        val idle = task.requests.reversed().filter { it.state != RequestState.FAILED }.takeWhile { !it.gained }.size
         if (idle >= MAX_IDLE) throw Stop(AgentTaskState.STOPPED, "The model brought nothing new in $MAX_IDLE requests.")
         val offered = tools.specs()
         // One request is kept for the independent check of the answer.
         val mustFinish = task.requestsLeft <= 2 || task.callsLeft <= 0 || idle == MAX_IDLE - 1
-        val prompt = AgentPrompts.next(task, tools.world(), offered, mustFinish, tools.workflows())
+        val prompt = AgentPrompts.next(task, tools.world(), offered, mustFinish, tools.workflows(), model.room)
         val calls = ask(NEXT_STEP, prompt) ?: return
         val allowed = prompt.tools.associateBy { it.name }
         var gained = false
@@ -241,7 +242,7 @@ class AgentRunner(
             if (task.requestsLeft < 1) warnings += "No request was left for the independent check."
             else {
                 mark(true, emptyList())
-                val verdict = ask(REVIEW, AgentPrompts.review(task, world, answer, cites, missing), needed = false)?.firstOrNull { it.tool == AgentPrompts.VERDICT }
+                val verdict = ask(REVIEW, AgentPrompts.review(task, world, answer, cites, missing, model.room), needed = false)?.firstOrNull { it.tool == AgentPrompts.VERDICT }
                 val holds = (verdict?.args?.get("holds") as? JsonPrimitive)?.booleanOrNull
                 val problems = verdict?.args?.list("problems").orEmpty().map { it.take(200) }.take(4)
                 when {

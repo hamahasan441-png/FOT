@@ -272,6 +272,15 @@ The 20 D13 decisions from Phase 1 (`fot-p1/registers/decision_register.json`) re
 - **Effect:** the gate stops such a paper order and says why, and the page of a reading names it before. With the fee of 0.1 % that FOT assumes for Binance a stop has to be about 1 % away or more. The owner changes the number in Settings, Paper trading and risk.
 - **What does not change:** Buy and Sell on the chart (V5-DEC-24), every other limit, and no real order exists.
 
+### V5-DEC-28 — Master AI can work with a model on the phone, from a file that the owner imports
+
+- **Status:** **DECIDED** — 2026-12-27, by the owner: the model must not be in the repository, it is imported after the app is installed, and FOT needs its own way to run it, wired to Master AI. The owner also asked to read the repositories that this needs and to work with them.
+- **Effect:** "This phone" is the fifth provider. Google's LiteRT-LM 0.19.1 runs the file in a process of its own. It has no key, price or limit, and nothing leaves the phone. Rules: `docs/OMEGA_AI_PROVIDERS.md`.
+- **Effect, size:** the app grows by about 23 MB for the library, for 64-bit ARM only. Other phones still install FOT and are told that they cannot run a model.
+- **What does not change:** a model cannot send an order, change a limit or run code, and the exam and the check of every answer are the same.
+- **Choices of this work, open to change:** the model LFM3-1.7B; LiteRT-LM 0.19.1 and not a newer one, because those are built for Java 25 and this build uses JDK 21; answers to every question are off until the owner switches them on.
+- **Limits:** the model has run on no phone yet. LFM3 knows English and Arabic but not Kurdish, and its makers do not recommend it for reasoning in many steps.
+
 ## 2. Phase 1 D13 decisions touched by V5 (all remain UNDECIDED)
 
 | D13 | Title | V5 packages that touch it | How the package stays neutral |

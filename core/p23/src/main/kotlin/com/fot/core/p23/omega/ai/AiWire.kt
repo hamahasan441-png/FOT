@@ -71,6 +71,7 @@ internal interface AiWire {
             AiProvider.OPENAI -> OpenAiWire
             AiProvider.GEMINI -> GeminiWire
             AiProvider.OPENROUTER -> error("OpenRouter has its own connection.")
+            AiProvider.PHONE -> error("The model of this phone has no address.")
         }
 
         fun call(name: String, arguments: String): ModelCall =

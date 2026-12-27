@@ -33,6 +33,9 @@ turbine = "1.2.1"
 vico = "3.2.3"
 mpandroidchart = "v3.1.0"
 lightweightCharts = "5.4.0"
+# The last version whose classes are Java 21. From 0.20 on they are Java 25, which the JDK 21 of this build cannot read.
+litertlm = "0.19.1"
+gson = "2.14.0"
 
 [libraries]
 # D8 of Google: turns the JForex SDK that the owner downloads into Android code on the phone.
@@ -90,6 +93,9 @@ androidx-test-uiautomator = { module = "androidx.test.uiautomator:uiautomator", 
 turbine = { module = "app.cash.turbine:turbine", version.ref = "turbine" }
 
 vico-compose-m3 = { module = "com.patrykandpatrick.vico:compose-m3", version.ref = "vico" }
+# Google's LiteRT-LM runs the model file that the owner imports into the app.
+litertlm-android = { module = "com.google.ai.edge.litertlm:litertlm-android", version.ref = "litertlm" }
+gson = { module = "com.google.code.gson:gson", version.ref = "gson" }
 mpandroidchart = { module = "com.github.PhilJay:MPAndroidChart", version.ref = "mpandroidchart" }
 
 [plugins]
