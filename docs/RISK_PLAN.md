@@ -1,0 +1,42 @@
+# The risk plan: how far, how large, and is it worth its costs?
+
+Asked by the owner on 27 December 2026, as step 3 of the upgrade plan. The exam of the engines (`ENGINE_EXAM.md`) found no engine that foretells the
+direction, but the size of the next moves can be foretold, and costs alone turned small gains into losses. So this part uses the forecast of the size for the
+stop and the size of an order, and refuses an order whose costs take too much of its risk.
+
+## 1 The rules, written before any number was seen
+
+This section was committed before the measurement ran. It is not changed afterwards.
+
+**Markets.** The ten markets that the volatility forecast was built and checked on set the constants: BTC, ETH, XRP, SOL, PAXG, BNB, ADA, DOGE, LTC and LINK against
+USDT. Eight markets that no measurement of this repository has read judge them: ATOM, XLM, UNI, NEAR, FIL, AAVE, ALGO and VET. Both on 1H and on 4H, up to
+17,500 bars each, public candles of Binance spot. A market whose past is too short for 100 cases on a timeframe is left out there and named.
+
+**Cases.** Every 40 bars, with the 2,000 bars before it known, as on a chart. The question is about the next 20 bars, so no two cases overlap.
+
+**Two constants**, taken from the ten markets and then frozen:
+
+1. The *steady stop* is `k` times the forecast of the usual move of the next 20 bars. `k` makes it as wide on average (geometric mean) as the stop of
+   today, two average ranges of 14 bars. So the two are compared at the same width.
+2. The *noise curve*: how often the price touches a distance of `z` usual moves on one side within 20 bars, whatever the reason.
+
+**Questions to the eight markets**, all of them asked once:
+
+| | Question | It passes when |
+|---|---|---|
+| S1 | Is the steady stop nearer to the size that came than two average ranges? QLIKE, the best common factor of each rule taken out in each series | Its loss is smaller in at least three quarters of the series, and t is above 2 over all, with the cases of one month counted as one group |
+| S2 | Is the steady stop touched equally often in calm and in wild times? The cases are cut in three by forecast against average range | The gap between the wildest and the calmest third is smaller than the one of two average ranges, on 1H and on 4H |
+| N | Is the noise curve true? At 0.5, 0.75, 1, 1.5 and 2 usual moves | What is said and what came differ by at most 5 points at each distance, on 1H and on 4H |
+| C1 | Were the refused signals bad? The signals of the World Model, looked for at every fourth bar. Refused: costs of 0.24 % in and out take more than 20 % of the risk | The refused ones lose after costs on average, with t below -2 by months |
+| C2 | Were the refused signals worse than the kept ones, after costs? | The difference has t above 2 by months |
+
+The limit of 20 % is not fitted. It says that costs may take at most a fifth of what the trade risks, twice the limit that already stands for the spread alone.
+
+**What follows from the answers.**
+
+- S1 and S2 pass: the plan offers the steady stop and counts the size with it. If one fails, two average ranges stay and only the size of the move is shown.
+- N passes: the app says how often ordinary movement alone touches a stop. If it fails, the app does not say it.
+- C1 and C2 pass: the gate of paper orders gets the limit, and the owner can change it. If one fails, the costs are only shown.
+- The signals on the chart do not change in any case. V5-DEC-24 stands: the engines keep their voice, with the label that says what is proven.
+
+None of this can make a signal right about the direction. A trade without an edge loses its costs, with any stop and any size.
