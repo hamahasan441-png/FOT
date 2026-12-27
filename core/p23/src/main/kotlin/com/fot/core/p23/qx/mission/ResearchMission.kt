@@ -69,7 +69,7 @@ data class MissionBudget(
     val aiProposals: Int = 0,
     /** Highest total of all reservations of this phone that the owner accepted, or empty for the gateway. */
     val aiCapUsd: String = "",
-    /** Strategies that a search may try on the development bars. A quarter as many can follow after the tests. */
+    /** Combined strategy search limit across discovery and refinement on development bars. */
     val searchTrials: Int = 160,
     /** What the mission may add to the storage of the app. */
     val maxStorageMb: Int = 200,
@@ -85,6 +85,13 @@ data class MissionBudget(
         maxStorageMb !in 10..2_000 -> "Choose 10 to 2000 MB of storage."
         else -> null
     }
+
+    /** Only reserve a second round when it can meet the search engine's minimum. */
+    internal val discoveryTrials: Int get() =
+        if (maxCandidates >= 3 && searchTrials / 4 >= DnaSearch.MIN_TRIALS) searchTrials - searchTrials / 4 else searchTrials
+
+    internal fun refinementTrials(alreadyTried: Int): Int =
+        (searchTrials - alreadyTried.coerceAtLeast(0)).takeIf { it >= DnaSearch.MIN_TRIALS } ?: 0
 
     companion object { const val MAX_SEARCH = 2_000 }
 }

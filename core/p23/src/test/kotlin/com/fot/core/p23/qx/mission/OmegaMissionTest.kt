@@ -43,6 +43,21 @@ class OmegaMissionTest {
         }
     }
 
+    @Test fun theSecondSearchCannotExceedTheCombinedLimit() {
+        for (limit in listOf(0, 40, 60, 80, 160, 400, 1000, 2000)) {
+            val budget = MissionBudget(searchTrials = limit)
+            for (spent in 0..limit) {
+                val left = budget.refinementTrials(spent)
+                assertTrue(left == 0 || left >= 40)
+                assertTrue(spent + left <= limit)
+            }
+            assertEquals(0, budget.refinementTrials(limit + 1))
+            assertTrue(budget.discoveryTrials <= limit)
+        }
+        assertEquals(120, MissionBudget(searchTrials = 160).discoveryTrials)
+        assertEquals(160, MissionBudget(searchTrials = 160, maxCandidates = 1).discoveryTrials)
+    }
+
     @Test fun theSearchOfAMissionFindsARealEffectAndEveryTrialCounts() {
         val phone = phone()
         val id = phone.import(24_000, pull = 0.01, seed = 1)
@@ -51,6 +66,7 @@ class OmegaMissionTest {
         assertEquals(describe(m), MissionState.COMPLETE, m.state)
         assertEquals(MissionStep.entries, m.log.map { it.step })
         assertEquals(listOf(MissionTopic.STRATEGIES), m.goal.topics)
+        assertTrue(m.searches.sumOf { it.trials } <= m.budget.searchTrials)
         val s = m.searches.first()
         val tried = phone.runner.searched(m.id).first()
         assertEquals(s.trials, tried.trials.size)
