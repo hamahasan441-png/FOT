@@ -123,6 +123,7 @@ fun main(args: Array<String>) {
     if ("futures" in steps) return futures(phone, dir, transport, value("symbols", "BTCUSDT").split(','), value("from", "2024-12"), value("to", "2026-11"))
     if ("researcher" in steps) return researcher(dir, transport, java.time.LocalDate.parse(value("from", "2026-12-08")), value("days", "7").toInt())
     if ("desk" in steps) return desk(dir, value("days", "60").toInt())
+    if ("snrz" in steps) return SnrzCheck.run(dir, transport, value("symbols", "XAUUSDT.P,XAGUSDT.P,EURUSDT,BTCUSDT.P,ETHUSDT.P,SOLUSDT.P").split(','), value("from", "2026-01"), value("to", "2026-11"))
     if ("live" in steps) return live(value("symbols", "BTCUSDT").split(','), value("seconds", "150").toLong())
 
     val pooled = LinkedHashMap<String, ArrayList<LevelModelFamilies.Scores>>()
