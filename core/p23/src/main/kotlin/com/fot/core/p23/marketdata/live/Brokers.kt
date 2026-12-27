@@ -38,11 +38,52 @@ object Brokers {
     /** The main pairs of [broker], most traded first. */
     fun main(broker: Broker): List<String> = MAIN.getValue(broker)
 
-    /** What FOT knows of a broker without asking it. */
+    /**
+     * What FOT knows of a broker without asking it. A broker that sends its own list gets none made up here: the pairs of
+     * Dukascopy come from the account after the login, and [DUKASCOPY_DIRECTORY] only names and finds them.
+     */
     fun known(broker: Broker): List<BrokerPair> = when (broker) {
         Broker.RITHMIC -> RITHMIC_FUTURES
         else -> emptyList()
     }
+
+    /**
+     * The instruments of Dukascopy that FOT knows without a login: the directory of FoxTrader, the owner's other app. All 28
+     * crosses of the eight main currencies, gold and silver, and eight indices. [symbol] is the name of the bank without its
+     * slash, as the SDK gives it; [short] is the name that traders use. The account may offer more after the login.
+     */
+    data class DukascopyInstrument(val symbol: String, val short: String, val name: String, val group: String, val aliases: Set<String> = emptySet()) {
+        /** How a list shows it: "EUR/USD", "Gold / US Dollar", "US30, US 30 Index". */
+        val label: String get() = if (short == symbol) name else "$short, $name"
+    }
+
+    val DUKASCOPY_DIRECTORY: List<DukascopyInstrument> = buildList {
+        listOf(
+            "AUDCAD", "AUDCHF", "AUDJPY", "AUDNZD", "AUDUSD", "CADCHF", "CADJPY", "CHFJPY",
+            "EURAUD", "EURCAD", "EURCHF", "EURGBP", "EURJPY", "EURNZD", "EURUSD",
+            "GBPAUD", "GBPCAD", "GBPCHF", "GBPJPY", "GBPNZD", "GBPUSD",
+            "NZDCAD", "NZDCHF", "NZDJPY", "NZDUSD", "USDCAD", "USDCHF", "USDJPY",
+        ).forEach { add(DukascopyInstrument(it, it, "${it.take(3)}/${it.drop(3)}", "Forex")) }
+        add(DukascopyInstrument("XAUUSD", "XAUUSD", "Gold / US Dollar", "Metals", setOf("GOLD")))
+        add(DukascopyInstrument("XAGUSD", "XAGUSD", "Silver / US Dollar", "Metals", setOf("SILVER")))
+        add(DukascopyInstrument("USA30.IDXUSD", "US30", "US 30 Index", "Indices", setOf("DJ30", "DOW30", "USA30", "WS30")))
+        add(DukascopyInstrument("USATECH.IDXUSD", "NAS100", "US 100 Tech Index", "Indices", setOf("US100", "USTEC", "USATECH", "NDX")))
+        add(DukascopyInstrument("USA500.IDXUSD", "SP500", "US 500 Index", "Indices", setOf("US500", "SPX500", "USA500", "SPX")))
+        add(DukascopyInstrument("DEU.IDXEUR", "GER40", "Germany 40 Index", "Indices", setOf("DE40", "DAX40", "DAX", "GER30", "DE30")))
+        add(DukascopyInstrument("GBR.IDXGBP", "UK100", "FTSE 100 Index", "Indices", setOf("FTSE100", "FTSE")))
+        add(DukascopyInstrument("JPN.IDXJPY", "JP225", "Japan 225 Index", "Indices", setOf("JPN225", "NIKKEI225", "N225")))
+        add(DukascopyInstrument("AUS.IDXAUD", "AUS200", "Australia 200 Index", "Indices"))
+        add(DukascopyInstrument("HKG.IDXHKD", "HK50", "Hong Kong 50 Index", "Indices", setOf("HKG50", "HSI")))
+    }
+
+    private val dukascopyByName: Map<String, DukascopyInstrument> = buildMap {
+        DUKASCOPY_DIRECTORY.forEach { i -> (i.aliases + i.short + i.symbol).forEach { put(plainName(it), i) } }
+    }
+
+    /** The instrument of the Dukascopy directory that [symbol] names, in any spelling: USA30.IDX/USD, US30, DOW30, EUR/USD. */
+    fun dukascopy(symbol: String): DukascopyInstrument? = dukascopyByName[plainName(symbol.substringAfterLast(':'))]
+
+    private fun plainName(symbol: String) = symbol.uppercase().filter { it.isLetterOrDigit() }
 
     private val MAIN: Map<Broker, List<String>> = mapOf(
         Broker.DUKASCOPY to listOf("EURUSD", "GBPUSD", "USDJPY", "XAUUSD", "AUDUSD", "USDCHF", "USDCAD", "XAGUSD"),

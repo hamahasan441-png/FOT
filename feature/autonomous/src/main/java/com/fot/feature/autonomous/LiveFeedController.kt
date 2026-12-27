@@ -391,6 +391,23 @@ class LiveFeedController internal constructor(
         if (settings.activeFor(instrument)) sourceOf(instrument).lastBars(instrument, timeframe, count, asOfMs)
         else ProviderResult.Failure("LIVE_DATA_OFF", "Live data is switched off.")
 
+    /**
+     * One page of the bars before [beforeMs], for a live chart that the owner scrolled back, as FoxTrader does: from the bank
+     * after the login, or from Binance. The answer goes to the chart on the main thread.
+     */
+    internal fun loadOlder(instrument: Instrument, timeframe: Timeframe, beforeMs: Long) {
+        thread(name = "fot-older-bars", isDaemon = true) {
+            val got = runCatching { lastBars(instrument, timeframe, LiveSources.MAX_LIMIT - 1, beforeMs) }
+                .getOrElse { ProviderResult.Failure("OLDER_BARS_FAILED", "Older bars could not be read: ${it.javaClass.simpleName}.") }
+            publish {
+                when (got) {
+                    is ProviderResult.Success -> terminal.receiveOlder(instrument.id.value, timeframe, beforeMs, got.value)
+                    is ProviderResult.Failure -> terminal.receiveOlder(instrument.id.value, timeframe, beforeMs, null, got.message)
+                }
+            }
+        }
+    }
+
     /** Shows [symbol] in the active chart pane. */
     fun openOnChart(symbol: String) {
         terminal.exitReplay()

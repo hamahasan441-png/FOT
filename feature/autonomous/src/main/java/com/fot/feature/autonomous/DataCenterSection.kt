@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -14,6 +15,7 @@ import com.fot.core.designsystem.components.FotButtonVariant
 import com.fot.core.designsystem.components.FotFilterChip
 import com.fot.core.designsystem.components.FotInlineLoading
 import com.fot.core.designsystem.components.FotKeyValueRow
+import com.fot.core.designsystem.components.FotListRow
 import com.fot.core.designsystem.components.FotNoticeStrip
 import com.fot.core.designsystem.components.FotPanelSection
 import com.fot.core.designsystem.components.FotPanelStyle
@@ -24,6 +26,7 @@ import com.fot.core.designsystem.theme.FotTheme
 import com.fot.core.model.Timeframe
 import com.fot.core.p23.marketdata.live.AutoHistory
 import com.fot.core.p23.marketdata.live.Broker
+import com.fot.core.p23.marketdata.live.Brokers
 import java.time.Instant
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
@@ -37,7 +40,7 @@ private val DAY = DateTimeFormatter.ofPattern("d MMM yyyy").withZone(ZoneOffset.
  */
 @Composable
 internal fun DataCenterSection(controller: AutonomousController) {
-    controller.revision
+    val revision = controller.revision
     val t = FotTheme.tokens
     val live = controller.live
     val settings = live.settings
@@ -45,6 +48,9 @@ internal fun DataCenterSection(controller: AutonomousController) {
     var search by rememberSaveable { mutableStateOf("") }
     val frame = Timeframe.valueOf(frameName)
     val busy = controller.historyBatch != null || controller.brokerHistoryProgress != null
+    // The catalog is on the storage of the phone: read once per change, not once per row.
+    val datasets = remember(revision) { controller.storedDatasets() }
+    val pairs = remember(datasets, search, live.settings, live.offered()) { controller.dataCenterPairs(search, datasets) }
     FotPanelSection(
         style = FotPanelStyle.CARD,
         title = "Data center",
@@ -59,30 +65,34 @@ internal fun DataCenterSection(controller: AutonomousController) {
                 "A test takes ${AutoHistory.defaultDays(frame)} days of ${frame.label} bars. A stored history that covers most of them and ends within three days is used as it is.",
                 style = t.type.caption, color = t.colors.textSecondary,
             )
-            FotTextField(value = search, onValueChange = { search = it.take(24) }, label = "Find a pair of a broker, for example JPY or SOL", testTag = "data_center_search")
+            FotTextField(
+                value = search, onValueChange = { search = it.take(24) }, label = "Search pairs: a symbol or a name, for example JPY, gold or NAS100",
+                supportingText = "${pairs.shown} / ${pairs.total} pairs" + if (pairs.matching > pairs.shown) ". The first ${pairs.shown} of ${pairs.matching} are here; write more of the name." else "",
+                testTag = "data_center_search",
+            )
             AutoHistoryStatus(controller, "data_center")
-            val groups = controller.dataCenterPairs(search)
             val now = controller.terminal.realNowMs()
-            groups.forEach { (group, pairs) ->
-                FotText("$group (${pairs.size})", style = t.type.label, color = t.colors.textSecondary, modifier = Modifier.testTag("data_center_group_$group"))
-                pairs.forEach { symbol ->
-                    val kept = controller.storedHistory(symbol, frame)
+            if (pairs.shown == 0) FotText("No pair that FOT knows has this name.", style = t.type.caption, color = t.colors.textSecondary, modifier = Modifier.testTag("data_center_none"))
+            pairs.groups.forEach { (group, symbols) ->
+                FotText("$group (${symbols.size})", style = t.type.label, color = t.colors.textSecondary, modifier = Modifier.testTag("data_center_group_$group"))
+                symbols.forEach { symbol ->
+                    val kept = AutoHistory.best(symbol, frame, datasets)
                     val text = if (kept == null) "Nothing stored" else
                         "${AutoHistory.days(kept)} days to ${DAY.format(Instant.ofEpochMilli(kept.timeRangeUtc.lastEventMs))}" + if (AutoHistory.stale(kept, now)) ", old" else ""
-                    FotKeyValueRow(symbol, text, mono = false, modifier = Modifier.testTag("data_center_row_$symbol"))
-                }
-                QuantActionRow {
-                    pairs.forEach { symbol ->
-                        QuantActionButton(if (controller.storedHistory(symbol, frame) == null) "Get $symbol" else "Update $symbol", "data_center_get_$symbol", { if (!busy) it() }) {
-                            controller.updateHistory(listOf(symbol), frame)
-                        }
-                    }
+                    FotListRow(
+                        title = Brokers.dukascopy(symbol)?.label ?: symbol,
+                        subtitle = (if (Brokers.dukascopy(symbol)?.let { it.short != symbol } == true) "$symbol · " else "") + text,
+                        trailingText = if (kept == null) "Get" else "Update",
+                        onClick = { controller.updateHistory(listOf(symbol), frame) },
+                        enabled = !busy,
+                        modifier = Modifier.testTag("data_center_row_$symbol"),
+                    )
                 }
             }
             QuantActionRow {
                 if (busy) QuantActionButton("Stop", "data_center_stop", { it() }) { controller.cancelBrokerHistory() }
                 else QuantActionButton("Update every pair here", "data_center_update_all", { it() }, FotButtonVariant.PRIMARY) {
-                    controller.updateHistory(groups.flatMap { it.second }, frame)
+                    controller.updateHistory(pairs.groups.flatMap { it.second }, frame)
                 }
             }
         }

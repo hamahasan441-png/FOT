@@ -1007,6 +1007,7 @@ fun FotChartPane(
                 )
                 AiCapsule(stage, live?.scene?.takeIf { isActive && live.settings.liveView }, openMasterAi, Modifier.align(Alignment.CenterHorizontally)) { if (live != null && isActive) LiveControls(live, controller) }
                 if (rule != null && !controller.tableMode && controller.playerOn(pane) == null) RuleChip(rule, controller.ruleSignalsShown, { controller.ruleSignalsShown = it })
+                controller.olderBars(pane)?.takeIf { !controller.tableMode && controller.playerOn(pane) == null }?.let { OlderBarsNote(it, paneIndex) { controller.loadOlder(pane) } }
                 if (crosshairCandle != null && !controller.tableMode) Column(
                     modifier = Modifier
                         .fotSurface(FotTheme.tokens.radius.tight)

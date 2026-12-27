@@ -123,5 +123,40 @@ class AutoHistoryTest {
         assertEquals("NZDJPY", symbol("NZDJPY patterns over 2 years"))
         assertEquals("SOLUSDT", symbol("SOLUSDT trend"))
         assertNull(symbol("find a good strategy"))
+        // An index keeps the spelling of the bank, which the SDK needs.
+        assertEquals("USATECH.IDXUSD", symbol("NAS100 1H: find a trend rule"))
+        assertEquals("DEU.IDXEUR", symbol("DAX levels over a year"))
+        assertEquals("USA30.IDXUSD", symbol("US30 breakouts"))
+    }
+
+    @Test fun `the directory of FoxTrader names every instrument of Dukascopy in every spelling`() {
+        val known = Brokers.DUKASCOPY_DIRECTORY
+        assertEquals(38, known.size)
+        assertEquals(mapOf("Forex" to 28, "Metals" to 2, "Indices" to 8), known.groupingBy { it.group }.eachCount())
+        assertEquals(known.size, known.map { it.symbol }.toSet().size)
+        for ((name, bank) in listOf("US30" to "USA30.IDXUSD", "DOW30" to "USA30.IDXUSD", "USA30.IDX/USD" to "USA30.IDXUSD", "NAS100" to "USATECH.IDXUSD", "US100" to "USATECH.IDXUSD",
+                "SP500" to "USA500.IDXUSD", "GER40" to "DEU.IDXEUR", "DAX" to "DEU.IDXEUR", "UK100" to "GBR.IDXGBP", "JP225" to "JPN.IDXJPY", "AUS200" to "AUS.IDXAUD", "HK50" to "HKG.IDXHKD",
+                "EUR/USD" to "EURUSD", "eur-usd" to "EURUSD", "gold" to "XAUUSD", "DUKA:XAGUSD" to "XAGUSD"))
+            assertEquals(name, bank, Brokers.dukascopy(name)?.symbol)
+        assertNull(Brokers.dukascopy("BTCUSDT"))
+        assertNull(Brokers.dukascopy("EURSEK"))
+        assertEquals("EUR/USD", Brokers.dukascopy("EURUSD")!!.label)
+        assertEquals("Gold / US Dollar", Brokers.dukascopy("XAUUSD")!!.label)
+        assertEquals("NAS100, US 100 Tech Index", Brokers.dukascopy("USATECH.IDXUSD")!!.label)
+
+        // Every index goes to the bank, even before a login, and the bank is asked with its own name.
+        assertEquals(Broker.DUKASCOPY, AutoHistory.brokerFor("GER40"))
+        assertEquals(Broker.DUKASCOPY, AutoHistory.brokerFor("JPN.IDXJPY"))
+        val fetch = AutoHistory.plan(AutoHistory.Need("NAS100", Timeframe.H1, 30), emptyList(), all, now) as AutoHistory.Plan.Fetch
+        assertEquals("USATECH.IDXUSD", fetch.symbol)
+        val waits = AutoHistory.plan(AutoHistory.Need("USATECH.IDXUSD", Timeframe.H1, 30), emptyList(), { false }, now) as AutoHistory.Plan.Blocked
+        assertTrue(waits.reason, waits.reason.contains("the bars of NAS100 by itself"))
+
+        // A mission about NAS100 takes the bars of USATECH.IDXUSD, and not those of another index.
+        val goal = ResearchGoal.parse("NAS100 1H: find a trend rule")
+        assertTrue(goal.matches("USATECH.IDXUSD"))
+        assertTrue(goal.matches("DUKA:USATECH.IDXUSD"))
+        assertTrue(!goal.matches("USA500.IDXUSD"))
+        assertTrue(ResearchGoal.parse("GER40 levels").matches("DEU.IDXEUR"))
     }
 }

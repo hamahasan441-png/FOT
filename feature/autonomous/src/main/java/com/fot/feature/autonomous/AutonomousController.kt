@@ -479,19 +479,34 @@ class AutonomousController(
         private set
     private val batchRunning = java.util.concurrent.atomic.AtomicBoolean(false)
 
-    /**
-     * The groups of the data center with their pairs: what is followed, the main pairs of each broker, what is stored, and
-     * the pairs of the lists of the brokers that have [search] in their name.
-     */
-    internal fun dataCenterPairs(search: String = ""): List<Pair<String, List<String>>> {
-        val brokers = com.fot.core.p23.marketdata.live.Broker.entries.filter { it.canConnect }
-        val wanted = search.trim().uppercase().filter { it.isLetterOrDigit() }
-        val found = if (wanted.length < 2) emptyList() else live.offered().values.flatten().filter { wanted in it.uppercase() }.distinct().take(MAX_FOUND_PAIRS)
-        val stored = datasetCatalog?.list().orEmpty().filter { !it.isSynthetic && it.resolution.timeframe != null }.map { it.instrument.substringAfterLast(':') }
-        val all = (live.settings.instruments.map(com.fot.core.p23.marketdata.live.Brokers::symbolAt) + brokers.flatMap(com.fot.core.p23.marketdata.live.Brokers::main) + stored + found)
-            .map { it.uppercase() }.distinct()
-        return all.groupBy(::pairGroup).toList().sortedBy { PAIR_GROUPS.indexOf(it.first) }
+    /** The pairs that the data center shows, by group, how many match its search, and how many FOT knows in all. */
+    internal data class CenterPairs(val groups: List<Pair<String, List<String>>>, val matching: Int, val total: Int) {
+        val shown: Int get() = groups.sumOf { it.second.size }
     }
+
+    /**
+     * The pairs of the data center, as in the directory of FoxTrader: without [search], what is followed, the directory of
+     * Dukascopy, the main pairs of Binance and what is stored; with it, every pair that FOT knows, the lists of the brokers
+     * included, whose symbol, name or other name holds it ("gold", "nas", "jpy", "dax").
+     */
+    internal fun dataCenterPairs(search: String = "", datasets: List<com.fot.core.p23.marketdata.catalog.DatasetManifest> = storedDatasets()): CenterPairs {
+        val plain = { s: String -> s.uppercase().filter { it.isLetterOrDigit() } }
+        val stored = datasets.filter { !it.isSynthetic && it.resolution.timeframe != null }.map { it.instrument.substringAfterLast(':') }
+        val base = (live.settings.instruments.map(com.fot.core.p23.marketdata.live.Brokers::symbolAt) + com.fot.core.p23.marketdata.live.Brokers.DUKASCOPY_DIRECTORY.map { it.symbol } +
+            com.fot.core.p23.marketdata.live.Brokers.main(com.fot.core.p23.marketdata.live.Broker.BINANCE) + stored).map { it.uppercase() }.distinctBy(plain)
+        val all = (base + live.offered().values.flatten().map { it.uppercase() }).distinctBy(plain)
+        val wanted = search.trim().uppercase()
+        val found = if (wanted.isEmpty()) base else all.filter { symbol ->
+            val known = com.fot.core.p23.marketdata.live.Brokers.dukascopy(symbol)
+            plain(wanted).let { q -> q.isNotEmpty() && (q in plain(symbol) || known != null && (q in plain(known.short) || known.aliases.any { q in plain(it) })) } ||
+                known != null && wanted in known.name.uppercase()
+        }
+        val shown = found.take(MAX_FOUND_PAIRS)
+        return CenterPairs(shown.groupBy(::pairGroup).toList().sortedBy { PAIR_GROUPS.indexOf(it.first) }, found.size, all.size)
+    }
+
+    /** Every dataset of the catalog. Reads the storage of the phone, so a screen reads it once per [revision]. */
+    internal fun storedDatasets(): List<com.fot.core.p23.marketdata.catalog.DatasetManifest> = datasetCatalog?.list().orEmpty()
 
     /** The longest stored history of [symbol] with [timeframe] bars that tests use, or null. Reads the catalog. */
     fun storedHistory(symbol: String, timeframe: Timeframe): com.fot.core.p23.marketdata.catalog.DatasetManifest? =
@@ -518,7 +533,7 @@ class AutonomousController(
                         is com.fot.core.p23.marketdata.live.AutoHistory.Plan.Stored -> current++
                         is com.fot.core.p23.marketdata.live.AutoHistory.Plan.Fetch -> fetchHistory(plan).let { o -> if (o.savedId() != null) saved += symbol else missed.getOrPut((o as? com.fot.core.p23.marketdata.live.BrokerHistory.Outcome.Failed)?.message ?: "The bars were not saved.") { ArrayList() } += symbol }
                         // The pairs of one reason share one sentence, so the reason loses its pair.
-                        is com.fot.core.p23.marketdata.live.AutoHistory.Plan.Blocked -> symbol.uppercase().filter(Char::isLetterOrDigit).let { name ->
+                        is com.fot.core.p23.marketdata.live.AutoHistory.Plan.Blocked -> com.fot.core.p23.marketdata.live.AutoHistory.shown(symbol).let { name ->
                             missed.getOrPut(plan.reason.replace(" of $name", "").replace(" for $name", "")) { ArrayList() } += symbol
                         }
                     }
@@ -734,6 +749,7 @@ class AutonomousController(
             }
         }
         terminal.ruleLayerSource = ::ruleLayerFor
+        terminal.olderBarsSource = live::loadOlder
         terminal.datasetPart = { id, asOfMs ->
             worker.execute { loadChartDataset(id, open = false, untilMs = asOfMs?.let { chartPartEnd(id, it) }) { asOfMs?.let(terminal::replayUntil) } }
         }
@@ -1834,7 +1850,7 @@ class AutonomousController(
     }
 
     /** The group of the data center that [symbol] belongs to. */
-    private fun pairGroup(symbol: String): String = when (com.fot.core.model.InstrumentClassifier.classify(symbol)) {
+    private fun pairGroup(symbol: String): String = com.fot.core.p23.marketdata.live.Brokers.dukascopy(symbol)?.group ?: when (com.fot.core.model.InstrumentClassifier.classify(symbol)) {
         com.fot.core.model.AssetClass.FX -> "Forex"
         com.fot.core.model.AssetClass.METAL -> "Metals"
         com.fot.core.model.AssetClass.INDEX -> "Indices"
@@ -3283,8 +3299,8 @@ class AutonomousController(
         private const val MAX_EVIDENCE_LINES = 3
         /** Bars that the chart shows of one finding. */
         private const val EVIDENCE_BARS = 240L
-        /** Pairs of the lists of the brokers that one search of the data center adds. */
-        private const val MAX_FOUND_PAIRS = 24
+        /** At most this many pairs on the list of the data center at once. */
+        private const val MAX_FOUND_PAIRS = 60
         /** The groups of the data center, in this order. */
         private val PAIR_GROUPS = listOf("Forex", "Metals", "Indices", "Crypto", "Other")
     }

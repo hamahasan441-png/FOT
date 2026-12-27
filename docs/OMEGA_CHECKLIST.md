@@ -75,6 +75,8 @@ The order of the work. `docs/OMEGA_TRACEABILITY.md` says for each requirement wh
 - [x] N3: trust in a signal, measured and **not** kept: it failed on five new markets
 - [x] The owner decided that engines without proof keep their voice, with the label "unproven" (V5-DEC-24)
 - [x] Backtest, walk-forward and missions download the past bars they lack from the login of the owner or from Binance; a data center shows every pair (V5-DEC-25)
+- [x] The 38 instruments of Dukascopy with names and traders' names as in FoxTrader; the data center finds a pair by any of them and counts what it shows (V5-DEC-26)
+- [x] A live chart scrolled back to its first bar loads the bars before it, page by page, until the start of the history (V5-DEC-26)
 - [ ] The automatic download of Dukascopy bars on a phone (BLOCKED: needs the owner's demo login on a phone)
 
 ## Acceptance list of the contract (section 13)

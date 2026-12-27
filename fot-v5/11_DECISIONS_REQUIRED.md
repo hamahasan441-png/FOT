@@ -254,6 +254,16 @@ The 20 D13 decisions from Phase 1 (`fot-p1/registers/decision_register.json`) re
 - **Rejected again:** the free data feed of Dukascopy (`datafeed.dukascopy.com`). Its terms forbid automated download without a written agreement, so FOT does not use it, as decided in Phase 04.
 - **Limits:** at most 250,000 bars at once, so a longer request is shortened and says so. Without the login of the source, the test runs on the bars of the chart and the note says what to do.
 
+### V5-DEC-26 — Pairs and older bars as in FoxTrader, through FOT's own sources
+
+- **Status:** **DECIDED** — 2026-12-27, by the owner: "the foxtrader app is in my own GitHub; look at it and bring data for me like that" (repository `hamahasan441-png/Foxtrader`, read at `ada632b`).
+- **Taken from FoxTrader:**
+  - **The directory of Dukascopy instruments** (`DukascopyInstrumentCatalog`): 28 crosses, gold, silver and eight indices, with their names and the names traders use (US30, NAS100, SP500, GER40, UK100, JP225, AUS200, HK50). It lives in `Brokers.DUKASCOPY_DIRECTORY`. Any spelling (`NAS100`, `US100`, `USATECH.IDX/USD`, `nas100`) leads to the symbol of the bank (`USATECH.IDXUSD`), so a mission about NAS100 or a test of GER40 downloads the right bars.
+  - **Search with a count** (`SymbolPickerDialog`): the data center finds a pair by symbol, name or trader's name and says "N / M pairs". One row per pair: its name, what is stored of it, and a tap to download or update.
+  - **Older bars when the chart is scrolled back** (`ChartDataController.loadOlderHistory`): at the first bar a live chart asks its source for the 999 bars before it, keeps the bar in view where it was, takes no bar twice, and stops at the start of the history. At most 50,000 older bars per chart. A failed page says why and has a button to try again.
+- **Not taken:** the way FoxTrader reads Dukascopy prices. It asks `jetta.dukascopy.com` with an `aws-waf-token` cookie that a hidden WebView collects by solving the bot check of the bank, and with a browser `Origin`, `Referer` and `User-Agent`. That goes around a block that the bank puts against apps, and its terms forbid automated tools on its pages: the same route that V5-DEC-13 rejected. Its fallback, the `.bi5` files of `datafeed.dukascopy.com`, is the free data feed that Phase 04 and V5-DEC-25 rejected. FoxTrader's own comments say that jetta has answered plain clients with the bot check since October 2026 and that the `.bi5` host now hangs after the handshake.
+- **Effect:** FOT's data still comes from the owner's own Dukascopy login (V5-DEC-14) and the public market data of Binance; only the way pairs are named, found and paged follows FoxTrader.
+
 ## 2. Phase 1 D13 decisions touched by V5 (all remain UNDECIDED)
 
 | D13 | Title | V5 packages that touch it | How the package stays neutral |

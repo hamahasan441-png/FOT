@@ -4,6 +4,7 @@ import com.fot.core.common.format.plainDigits
 import com.fot.core.model.AssetClass
 import com.fot.core.model.InstrumentClassifier
 import com.fot.core.model.Timeframe
+import com.fot.core.p23.marketdata.live.Brokers
 import com.fot.core.p23.qx.QxRecipeFamily
 import kotlinx.serialization.Serializable
 
@@ -47,7 +48,9 @@ data class ResearchGoal(
 ) {
     fun matches(instrument: String): Boolean {
         val name = plain(instrument.substringAfterLast(':'))
-        return symbols.any { s -> name == s || (name.startsWith(s) && InstrumentClassifier.classify(name) != AssetClass.UNKNOWN) }
+        val bank = Brokers.dukascopy(name)
+        // NAS100, US100 and USATECH.IDXUSD are one index of Dukascopy.
+        return symbols.any { s -> name == s || (name.startsWith(s) && InstrumentClassifier.classify(name) != AssetClass.UNKNOWN) || (bank != null && Brokers.dukascopy(s) == bank) }
     }
 
     companion object {

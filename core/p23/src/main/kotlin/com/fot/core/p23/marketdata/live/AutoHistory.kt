@@ -48,6 +48,7 @@ object AutoHistory {
     fun brokerFor(symbol: String, offered: Map<Broker, Collection<String>> = emptyMap()): Broker? {
         val name = plain(symbol)
         offered.entries.firstOrNull { (broker, list) -> broker.canConnect && list.any { plain(it) == name } }?.let { return it.key }
+        if (Brokers.dukascopy(name) != null) return Broker.DUKASCOPY
         return when (InstrumentClassifier.classify(name)) {
             AssetClass.CRYPTO -> Broker.BINANCE
             AssetClass.FX, AssetClass.METAL, AssetClass.INDEX -> Broker.DUKASCOPY
@@ -56,13 +57,16 @@ object AutoHistory {
     }
 
     /**
-     * The symbol of a broker for a market that [matches] accepts, such as XAUUSD for gold. The lists of [offered] come first,
-     * then each of [wanted] with the quote currency of its broker, so that XAU gives XAUUSD and BTC gives BTCUSDT.
+     * The symbol of a broker for a market that [matches] accepts, such as XAUUSD for gold. The main pairs and the lists of
+     * [offered] come first, then the directory of Dukascopy with the names that traders use (NAS100 is USATECH.IDXUSD), then
+     * each of [wanted] with the quote currency of its broker, so that XAU gives XAUUSD and BTC gives BTCUSDT. The symbol keeps
+     * the spelling of its broker, because the bank knows USATECH.IDXUSD and not USATECHIDXUSD.
      */
     fun symbolFor(wanted: List<String>, matches: (String) -> Boolean, offered: Map<Broker, Collection<String>> = emptyMap()): String? {
         val lists = Broker.entries.filter { it.canConnect }.flatMap { Brokers.main(it) + offered[it].orEmpty() }
+        val named = wanted.mapNotNull { Brokers.dukascopy(it)?.symbol } + Brokers.DUKASCOPY_DIRECTORY.map { it.symbol }
         val guesses = wanted.map(::plain).flatMap { w -> listOf(w, w + "USD", w + "USDT") }
-        return (lists + guesses).map(::plain).distinct().firstOrNull { matches(it) && brokerFor(it, offered) != null }
+        return (lists + named + guesses).distinctBy(::plain).firstOrNull { matches(it) && brokerFor(it, offered) != null }
     }
 
     /**
@@ -74,24 +78,31 @@ object AutoHistory {
         val step = need.timeframe.minutes * 60_000L
         val best = best(name, need.timeframe, stored)
         if (best != null && days(best) >= need.days * ENOUGH && !stale(best, nowMs)) return Plan.Stored(best.datasetId, days(best))
-        val broker = brokerFor(name, offered) ?: return Plan.Blocked(null, "FOT knows no source for $name. Import a CSV file in Research data.")
+        val broker = brokerFor(name, offered) ?: return Plan.Blocked(null, "FOT knows no source for ${shown(name)}. Import a CSV file in Research data.")
         if (!connected(broker)) return Plan.Blocked(broker, when (broker) {
-            Broker.DUKASCOPY -> "Log in to the Dukascopy demo under Settings, Market data. Then FOT downloads the bars of $name by itself."
-            Broker.BINANCE -> "Switch on the prices of Binance under Settings, Market data. Then FOT downloads the bars of $name by itself."
+            Broker.DUKASCOPY -> "Log in to the Dukascopy demo under Settings, Market data. Then FOT downloads the bars of ${shown(name)} by itself."
+            Broker.BINANCE -> "Switch on the prices of Binance under Settings, Market data. Then FOT downloads the bars of ${shown(name)} by itself."
             Broker.RITHMIC -> "FOT cannot connect to Rithmic."
         })
         val most = (BrokerHistory.MAX_BARS.toLong() * need.timeframe.minutes / 1_440L).toInt().coerceAtLeast(1)
         val days = minOf(need.days, most)
         val toMs = Math.floorDiv(nowMs, step) * step
-        return Plan.Fetch(broker, name, need.timeframe, toMs - days * DAY_MS, toMs, days, shortened = days < need.days)
+        // The broker is asked with its own spelling: from its list, else from the directory of the bank.
+        val exact = offered[broker]?.firstOrNull { plain(it) == name } ?: Brokers.dukascopy(name)?.symbol?.takeIf { broker == Broker.DUKASCOPY } ?: name
+        return Plan.Fetch(broker, exact, need.timeframe, toMs - days * DAY_MS, toMs, days, shortened = days < need.days)
     }
 
     /** The longest stored history of [symbol] with [timeframe] bars that a test may use, or null. */
     fun best(symbol: String, timeframe: Timeframe, stored: List<DatasetManifest>): DatasetManifest? {
         val name = plain(symbol)
-        return stored.filter { usable(it) && plain(it.instrument.substringAfterLast(':')) == name && it.resolution.timeframe == timeframe }
+        val bank = Brokers.dukascopy(name)
+        fun same(instrument: String) = plain(instrument.substringAfterLast(':')).let { it == name || (bank != null && Brokers.dukascopy(it) == bank) }
+        return stored.filter { usable(it) && same(it.instrument) && it.resolution.timeframe == timeframe }
             .maxWithOrNull(compareBy<DatasetManifest> { days(it) }.thenBy { it.timeRangeUtc.lastEventMs })
     }
+
+    /** The name of [symbol] in a sentence: the name that traders use for an index of the bank (NAS100), else the symbol. */
+    fun shown(symbol: String): String = Brokers.dukascopy(symbol)?.short ?: plain(symbol)
 
     /** The days that [m] covers. */
     fun days(m: DatasetManifest): Int = ((m.timeRangeUtc.lastEventMs - m.timeRangeUtc.firstEventMs) / DAY_MS).toInt()

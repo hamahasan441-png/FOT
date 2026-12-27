@@ -660,3 +660,45 @@ runs in a test, and no login of the bank is reachable from this machine.
 
 Not done: the free data feed of Dukascopy is still not used (its terms). The app named by the owner as the model for the look of the pairs
 and of the data ("foxtrader") could not be identified; the owner was asked which one it is.
+
+## 2026-12-27, session 4, part 3: pairs and older bars as in FoxTrader
+
+The owner pointed to their own app, `hamahasan441-png/Foxtrader`, as the model for Dukascopy data, pairs and how data comes in
+(V5-DEC-26). It was read at `ada632b`; nothing was changed there.
+
+- What FoxTrader does for Dukascopy prices: it asks `jetta.dukascopy.com/v1/candles/...` with an `aws-waf-token` cookie that a hidden
+  WebView collects by solving the bot check of the bank, with a browser `Origin`, `Referer` and `User-Agent`, and falls back on the
+  `.bi5` files of `datafeed.dukascopy.com`. FOT does not copy that: it goes around a block that the bank puts against apps, which
+  V5-DEC-13 already rejected, and the free feed is the one that Phase 04 and V5-DEC-25 rejected. FoxTrader's own comments say that jetta
+  has answered plain clients with the bot check since October 2026 and that the `.bi5` host now hangs after the handshake.
+- What FOT takes from it:
+  - `Brokers.DUKASCOPY_DIRECTORY`: the 38 instruments of `DukascopyInstrumentCatalog` (28 crosses, gold, silver, 8 indices) with their
+    names and the names traders use. `Brokers.dukascopy()` reads any spelling. `AutoHistory` sends every index to the bank, asks it with
+    the spelling of the SDK (`USATECH.IDXUSD`), finds a stored history under any name of the same index, and names it as traders do
+    in its sentences (NAS100). `ResearchGoal.matches` takes NAS100, US100 and USATECH.IDXUSD as one index, so a mission about NAS100
+    downloads the right bars.
+  - The data center: a search by symbol, name or trader's name with "N / M pairs", as in FoxTrader's symbol picker; one row per pair with
+    its name and what is stored, and a tap to download or update; at most 60 rows at once. The catalog is read once per change, not once
+    per row.
+  - Older bars on a live chart, as FoxTrader's `loadOlderHistory`: at the first bar the chart asks its source (the bank after the login,
+    else Binance) for the 999 bars before it on a thread of its own; the bar in view stays where it was, no bar comes twice, an empty
+    page ends the history, at most 50,000 older bars per chart. The bars that the live window lets go stay on the chart; a window that no
+    longer meets the one before takes the older bars away, so no hole opens. A failed page says why, and only its button asks again.
+
+| Command | Exit code | Result |
+|---|---|---|
+| `AutoHistoryTest` (core/p23) | 0 | 6 tests; new: the 38 instruments of the directory by group, every spelling of an index, the bank asked with its own name, a sentence with NAS100, and a mission about NAS100 that takes USATECH.IDXUSD and no other index |
+| `AutoHistoryUiTest` (Robolectric, semantics only) | 0 | 4 tests; the data center shows Forex (28) and Indices (8), rows with their names, a tap downloads, and the search for "nas", "gold" and a name that no pair has, with its count |
+| `OlderBarsUiTest` (Robolectric, semantics only) | 0 | 2 tests: pages of older bars before a live BTCUSDT 1H chart down to the listing of the pair, the bar in view stays, no gap and no bar twice, nothing asked after the start of the history, and the bar that the live window lets go stays; a failed page says why, more drags ask nothing, and the button loads it |
+| All tests of `:app`, `:core:p23`, `:feature:autonomous`, `:feature:workspace`, `:core:database`, `:core:designsystem`, `:core:security` and `:services:gateway`, with `--continue` | 1 | app 411 tests in 94 classes, 0 failed; the others 159 tests, 0 failed; core/p23 1,203 tests, 1 failed: `BrokersTest` holds that FOT invents no pair list for a broker that sends its own, and `Brokers.known(DUKASCOPY)` had begun to return the directory. It returns nothing again; the directory only names and finds pairs. Then the button and the full-chart note were changed (below) |
+| `:core:p23:test` on the final code | 0 | 1,203 tests, 0 failed, 10 skipped |
+| On the final code: `OlderBarsUiTest`, `AutoHistoryUiTest`, `RuleLayerUiTest`, `ReplayTimeTest`, `LiveDataTest`, `:feature:workspace`, `:feature:autonomous` | 0 | 87 tests, 0 failed |
+| The guard scans, V5 and OMEGA checks and `validate_p1`, as in CI, on the final code | 0 | 17 of 17 passed |
+
+After the first full run, a failed page no longer asks again with each drag at the start (only its button does), and a chart that holds
+50,000 older bars says so without a button that could do nothing.
+
+Not run: the whole `:app:testDebugUnitTest` again on the final code (its affected classes were), the tests of the JVM modules that do
+not depend on core/p23, lint, the app files, and anything on a phone. No page of older bank bars is asked in a test, and no login of
+the bank is reachable from this machine; the older bars of the bank go through the same `lastBars` of the bridge source as the live
+bars.

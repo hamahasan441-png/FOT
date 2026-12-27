@@ -2,6 +2,7 @@ package com.fot.feature.workspace.terminal
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -12,6 +13,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
@@ -86,6 +88,31 @@ internal fun RuleChip(view: RuleLayerView, shown: Boolean, onShown: (Boolean) ->
             Text(view.text, color = t.colors.textSecondary, style = t.type.caption, modifier = Modifier.testTag("chart_rule_text"))
             if (view.drawn) FotButton(if (shown) "Hide its signals" else "Show its signals", onClick = { onShown(!shown) }, variant = FotButtonVariant.GHOST, size = FotButtonSize.SMALL, testTag = "chart_rule_toggle")
         }
+    }
+}
+
+/**
+ * What there is of the older bars of a live chart: loading, how many came, the start of the history, or why the last page
+ * failed, with a button to try again. Shown once the owner scrolled back to the first bar.
+ */
+@Composable
+internal fun OlderBarsNote(older: TerminalController.OlderBars, paneIndex: Int, retry: () -> Unit) {
+    val t = FotTheme.tokens
+    val text = when {
+        older.loading -> "Loading older bars…"
+        older.problem != null -> older.problem
+        older.capped -> "${older.bars.size} older bars: as many as one chart keeps. The data center keeps longer history for tests."
+        older.ended -> "Start of the history" + if (older.bars.isNotEmpty()) " · ${older.bars.size} older bars loaded" else ""
+        older.bars.isNotEmpty() -> "${older.bars.size} older bars loaded"
+        else -> return
+    }
+    Row(
+        Modifier.widthIn(max = t.fx.size.stageMaxWidth).fotSurface(t.radius.tight).padding(horizontal = t.space.space3, vertical = t.space.space1)
+            .testTag("chart_older_$paneIndex").semantics { contentDescription = text },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(text, color = if (older.problem != null) t.colors.warning else t.colors.textSecondary, style = t.type.caption, maxLines = 2, modifier = Modifier.weight(1f, fill = false))
+        if (older.problem != null && !older.loading) FotButton("Try again", onClick = retry, variant = FotButtonVariant.GHOST, size = FotButtonSize.SMALL, testTag = "chart_older_retry_$paneIndex")
     }
 }
 

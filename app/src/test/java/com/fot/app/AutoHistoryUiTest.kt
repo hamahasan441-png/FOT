@@ -9,6 +9,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import com.fot.core.designsystem.theme.FotTheme
 import com.fot.core.model.AssetClass
 import com.fot.core.model.Instrument
@@ -154,25 +155,48 @@ class AutoHistoryUiTest {
         rule.setContent { FotTheme { QuantOsScreen(controller = c) } }
         rule.waitForIdle()
         rule.onNodeWithTag("data_center").performScrollTo()
-        for (group in listOf("Forex", "Metals", "Crypto")) assertTrue(group, rule.onAllNodesWithTag("data_center_group_$group", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
+        for (group in listOf("Forex", "Metals", "Indices", "Crypto")) assertTrue(group, rule.onAllNodesWithTag("data_center_group_$group", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
+        // The directory of Dukascopy, as in FoxTrader: 28 crosses, gold and silver, eight indices with the names of traders.
+        assertTrue(said("data_center_group_Forex"), said("data_center_group_Forex").contains("Forex (28)"))
+        assertTrue(said("data_center_group_Indices"), said("data_center_group_Indices").contains("Indices (8)"))
+        assertTrue(said("data_center_row_USA30.IDXUSD"), said("data_center_row_USA30.IDXUSD").startsWith("US30, US 30 Index USA30.IDXUSD · Nothing stored"))
+        assertTrue(said("data_center_row_EURUSD"), said("data_center_row_EURUSD").startsWith("EUR/USD Nothing stored Get"))
         assertTrue(said("data_center_source_binance"), said("data_center_source_binance").contains("ready"))
         assertTrue(said("data_center_source_dukascopy"), said("data_center_source_dukascopy").contains("Not logged in"))
         assertTrue(said("data_center_row_EURUSD"), said("data_center_row_EURUSD").contains("Nothing stored"))
 
         rule.onNodeWithTag("data_center_frame_H4", useUnmergedTree = true).performSemanticsAction(SemanticsActions.OnClick)
-        rule.onNodeWithTag("data_center_get_BTCUSDT", useUnmergedTree = true).performSemanticsAction(SemanticsActions.OnClick)
+        rule.onNodeWithTag("data_center_row_BTCUSDT", useUnmergedTree = true).performSemanticsAction(SemanticsActions.OnClick)
         waitUntil("BTCUSDT 4H is stored", c) { c.historyBatch == null && stored(c, Timeframe.H4) != null }
         rule.waitForIdle()
         assertTrue(said("data_center_row_BTCUSDT"), said("data_center_row_BTCUSDT").contains("${AutoHistory.days(stored(c, Timeframe.H4)!!)} days to 13 Jan 2027"))
         assertTrue(said("data_center_note"), said("data_center_note").startsWith("4H: 1 downloaded, 0 up to date already."))
 
         // A pair of the bank says why it is not downloaded; the stored one is up to date.
-        rule.onNodeWithTag("data_center_get_EURUSD", useUnmergedTree = true).performSemanticsAction(SemanticsActions.OnClick)
+        rule.onNodeWithTag("data_center_row_EURUSD", useUnmergedTree = true).performSemanticsAction(SemanticsActions.OnClick)
         waitUntil("the bank is not logged in", c) { c.historyBatch == null && c.autoHistoryNote.orEmpty().contains("EURUSD") }
         assertTrue(c.autoHistoryNote, c.autoHistoryNote!!.contains("Log in to the Dukascopy demo"))
         val asked = downloads.get()
-        rule.onNodeWithTag("data_center_get_BTCUSDT", useUnmergedTree = true).performSemanticsAction(SemanticsActions.OnClick)
+        rule.onNodeWithTag("data_center_row_BTCUSDT", useUnmergedTree = true).performSemanticsAction(SemanticsActions.OnClick)
         waitUntil("nothing new", c) { c.historyBatch == null && c.autoHistoryNote.orEmpty().contains("1 up to date already") }
         assertEquals(asked, downloads.get())
+
+        // The search finds a pair by its symbol, its name or the name of traders, and counts what it shows.
+        rule.onNodeWithTag("data_center_search", useUnmergedTree = true).performTextInput("nas")
+        rule.waitForIdle()
+        assertTrue(exists("data_center_row_USATECH.IDXUSD"))
+        assertTrue(!exists("data_center_row_EURUSD"))
+        assertTrue(said("data_center_search"), Regex("1 / \\d+ pairs").containsMatchIn(said("data_center_search")))
+        rule.onNodeWithTag("data_center_search", useUnmergedTree = true).performTextReplacement("gold")
+        rule.waitForIdle()
+        assertTrue(exists("data_center_row_XAUUSD") && !exists("data_center_row_XAGUSD"))
+        rule.onNodeWithTag("data_center_search", useUnmergedTree = true).performTextReplacement("qqqzzz")
+        rule.waitForIdle()
+        assertTrue(exists("data_center_none"))
+    }
+
+    private fun exists(tag: String): Boolean {
+        mainTurn()
+        return rule.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
     }
 }
