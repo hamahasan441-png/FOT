@@ -383,6 +383,13 @@ internal fun LabWindows(controller: AutonomousController, m: ResearchMission, ch
     val t = FotTheme.tokens
     val scene = LabView.sceneOf(m, controller.research.scene)
     val windows = scene?.let { it.windows + listOfNotNull(it.window) }.orEmpty()
+    m.budget.timing?.let { timing ->
+        FotText(timing.description, style = t.type.label, modifier = Modifier.testTag("lab_custom_timing"))
+        m.data?.takeIf { it.developmentBars > 0 }?.let {
+            Small("${timing.windows(it.developmentBars)} planned windows · lengths before safety gaps")
+        }
+    }
+    m.goal.fromMs?.let { start -> m.goal.toMs?.let { end -> Small("${replayUtc(start)} – ${replayUtc(end)}") } }
     m.data?.takeIf { it.developmentBars > 0 }?.let { data ->
         Column(Modifier.fillMaxWidth().testTag("lab_data_split"), verticalArrangement = Arrangement.spacedBy(t.space.space1)) {
             val total = data.developmentBars.toLong() + data.holdoutBars

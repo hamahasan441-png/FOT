@@ -37,6 +37,7 @@ object MissionReport {
             if (m.proposedBy.isNotEmpty()) appendLine("- Written down by ${m.proposedBy}, started by the owner")
             appendLine("- Data: ${d.instrument} ${d.timeframe.label}, dataset `${d.datasetId}`, fingerprint `${d.fingerprint}`")
             appendLine("- Development: ${day(d.fromMs)} to ${day(d.developmentToMs)}, ${d.developmentBars} bars")
+            m.budget.timing?.let { appendLine("- Walk-forward before safety gaps · ${it.description} · ${it.windows(d.developmentBars)} planned windows") }
             if (m.budget.holdoutPercent != 20) appendLine("- Requested final holdout: ${m.budget.holdoutPercent}% of the time span")
             appendLine("- Reserved: ${day(d.holdoutFromMs)} to ${day(d.lastMs)}" + if (d.holdoutProblem.isEmpty()) ", ${d.holdoutBars} untouched bars" else ". ${d.holdoutProblem}")
             m.suggestion?.let { appendLine("- Additional hypothesis: ${it.title.replace('\n', ' ')}") }

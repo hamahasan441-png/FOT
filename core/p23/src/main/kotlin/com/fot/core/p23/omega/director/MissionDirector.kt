@@ -68,7 +68,7 @@ object MissionDirector {
     }
 
     /** The mission whose turn it is when nothing else works, or null. The first one asked for goes first among equals. */
-    fun next(all: List<ResearchMission>): ResearchMission? = all.filter { it.queued }.minWithOrNull(compareBy({ it.turn }, { it.createdAtMs }, { it.id }))
+    fun next(all: List<ResearchMission>, nowMs: Long = System.currentTimeMillis()): ResearchMission? = all.filter { it.queued && (it.notBeforeMs ?: 0L) <= nowMs }.minWithOrNull(compareBy({ it.turn }, { it.createdAtMs }, { it.id }))
 
     fun of(m: ResearchMission, running: Boolean): WorkItem {
         val step = m.nextStep
