@@ -122,6 +122,25 @@ class OmegaMissionTest {
         assertEquals(whole.first.candidates.map { listOf(it.draft.recipe, it.verdict, it.trades) }, m.candidates.map { listOf(it.draft.recipe, it.verdict, it.trades) })
     }
 
+    @Test fun theChosenHoldoutSurvivesAProcessRestartAndPrecedesEveryStudy() {
+        val phone = phone()
+        val dataset = phone.import(12_000, 0.003, 7)
+        val f = MissionForm(dataset, at(0), at(10_000), budget = MissionBudget(holdoutPercent = 30))
+        val id = (phone.runner.create(f) as MissionRunner.Created.Saved).mission.id
+        val stop = OptimizationCancellation()
+        val m = phone.run(id, stop) { if (it.nextStep == MissionStep.BEHAVIOUR) stop.cancel() }
+        assertEquals(MissionState.PAUSED, m.state)
+        val next = phone.open().missions.load(id)!!
+        assertEquals(30, next.budget.holdoutPercent)
+        val d = next.data!!
+        assertTrue(d.holdoutFromMs in at(6_998)..at(7_001))
+        assertTrue(d.developmentToMs < d.holdoutFromMs)
+        assertEquals(d.holdoutFromMs, phone.missions.developmentLimit(dataset))
+        assertEquals(20, MissionBudget().holdoutPercent)
+        assertNotNull(MissionBudget(holdoutPercent = 0).problem())
+        assertNotNull(MissionBudget(holdoutPercent = 51).problem())
+    }
+
     @Test fun onlyTheChosenDaysAreRead() {
         val phone = phone()
         val id = phone.import(20_000, 0.003, 7)

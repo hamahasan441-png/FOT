@@ -53,6 +53,13 @@ class MissionRunnerTest {
         assertEquals(MissionEnding.COMPLETE, m.ending)
         assertTrue(m.report.contains("- End: ${MissionEnding.COMPLETE.label.lowercase()}"))
 
+        // Simulate process death after the verdict was saved and before the log entry.
+        val beforeLog = m.copy(state = MissionState.RUNNING, log = m.log.takeWhile { it.step != MissionStep.HOLDOUT })
+        phone.missions.save(beforeLog)
+        val recovered = phone.open().run(m.id)
+        assertEquals(m.holdout, recovered.holdout)
+        assertTrue(recovered.log.single { it.step == MissionStep.HOLDOUT }.facts.any { it.contains("without opening") })
+
         // The bars are used up: a second mission on the same data must not confirm anything with them.
         val second = phone.run(phone.create(LEVELS).id)
         assertEquals(MissionState.COMPLETE, second.state)

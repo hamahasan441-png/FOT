@@ -383,7 +383,13 @@ class MissionRunner(
             val d = manifest()
             val bar = data.timeframe.minutes * 60_000L
             val others = plans.developmentLimit(d.datasetId) ?: throw Halt(MissionState.FAILED, "The saved plans cannot be read, so it is not known which data they reserve.")
-            var boundary = minOf(data.fromMs + ((data.lastMs - data.fromMs) * (1 - HOLDOUT_SHARE)).toLong(), others)
+            val percentage = m.budget.holdoutPercent
+            if (percentage !in 10..50) throw Halt(MissionState.FAILED, "Invalid final test percentage.")
+            val span = data.lastMs - data.fromMs
+            val fraction = 100 - percentage
+            val offset = span / 100 * fraction + (span % 100) * fraction / 100
+            var boundary = minOf(data.fromMs + offset, others)
+            if (boundary <= data.fromMs) throw Halt(MissionState.NEEDS_DATA, "Another reservation leaves no development bars in this range.")
             boundary -= Math.floorMod(boundary - data.fromMs, bar)
             val times = series(data.fromMs, boundary - bar).candles
             val kept = times.takeLast(QxResearchBridge.MAX_BARS)
@@ -928,6 +934,11 @@ class MissionRunner(
         private fun holdout(): Result {
             baselineHolds()
             val opened = m.holdout
+            // A process may have stopped after saving the result but before saving the step log.
+            if (opened != null && opened.outcome != HoldoutOutcome.OPENED) {
+                return Result("Rule ${opened.candidate} on untouched bars: ${opened.outcome.label.lowercase()}.",
+                    listOf(opened.reason, "Recovered the recorded result without opening the test again."))
+            }
             val best = if (opened != null) m.candidates.first { it.number == opened.candidate }
             else m.accepted.sortedWith(compareByDescending<MissionCandidate> { c -> c.checks.firstOrNull { it.name == "BLOCK_BOOTSTRAP" }?.value ?: Double.NEGATIVE_INFINITY }.thenBy { it.number }).firstOrNull()
                 ?: return Result("No rule passed every test, so the untouched bars stay untouched.")
@@ -945,10 +956,18 @@ class MissionRunner(
                 save(m.copy(holdout = HoldoutUse(best.number, data.instrument, from, data.lastMs)))
             }
             val use = m.holdout!!
+            if (use.instrument != data.instrument || use.fromMs <= data.developmentToMs ||
+                use.fromMs < data.holdoutFromMs || use.toMs != data.lastMs || use.fromMs > use.toMs) {
+                throw Halt(MissionState.FAILED, "The final test window does not match the saved reservation.")
+            }
+            manifest()
             val spec = prepared.spec
             val all = CatalogSeriesProvider(catalog).loadRange(data.datasetId, data.fromMs, use.toMs) as? CatalogLoad.Found ?: throw Halt(MissionState.FAILED, "The bars of the dataset cannot be read.")
             val s = all.series
             val first = s.candles.indexOfFirst { it.openTimeEpochMs >= use.fromMs }
+            if (first < 0 || s.candles.size - first < MIN_HOLDOUT_BARS) {
+                throw Halt(MissionState.FAILED, "The saved final window no longer has enough bars.")
+            }
             val candidate = BacktestLabRequest(spec.strategy, s, costs = spec.costs, warmUpBars = spec.splitPlan.warmUpBars, generatedAtEpochMs = spec.generatedAtMs,
                 positionManagement = PositionManagement(maxBarsInTrade = spec.maxHoldingBars), workspace = SeriesWorkspace(s), startIndex = first, endIndex = s.candles.lastIndex)
             val baseline = candidate.copy(strategy = spec.allVariants.first { it.definition != spec.strategy }.definition)
@@ -975,7 +994,7 @@ class MissionRunner(
             is QxReplayResult.Unavailable -> listOf("The parts of rule ${c.number} were not measured: ${r.reason}")
             is QxReplayResult.Ready -> listOfNotNull(when (r.replay.sameAsStored) {
                 true -> "The test of rule ${c.number} was repeated and gave the same trades."
-                false -> "The test of rule ${c.number} was repeated and gave other trades than the stored one."
+                false -> throw Halt(MissionState.FAILED, "Replay of rule ${c.number} differed from its saved trades. The final test stays closed.")
                 null -> null
             }) + r.replay.numbers.map { "Rule ${c.number}, ${it.name.replaceFirstChar(Char::lowercase)}: ${it.value}. ${it.how}" } + r.replay.parts.orEmpty().map { "What a part of rule ${c.number} adds. ${it.text()}" }
         }

@@ -73,8 +73,11 @@ data class MissionBudget(
     val searchTrials: Int = 160,
     /** What the mission may add to the storage of the app. */
     val maxStorageMb: Int = 200,
+    /** Share of the selected time span reserved before discovering any rules. */
+    @OptIn(ExperimentalSerializationApi::class) @EncodeDefault(EncodeDefault.Mode.NEVER) val holdoutPercent: Int = 20,
 ) {
     fun problem(): String? = when {
+        holdoutPercent !in 10..50 -> "Choose 10 to 50 percent for the final test."
         maxCandidates !in 1..12 -> "Choose 1 to 12 rules."
         maxMinutes !in 1..600 -> "Choose 1 to 600 minutes."
         aiProposals !in 0..3 -> "Choose 0 to 3 AI proposals."
