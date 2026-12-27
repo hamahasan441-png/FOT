@@ -36,6 +36,7 @@ object MissionReport {
             if (m.proposedBy.isNotEmpty()) appendLine("- Written down by ${m.proposedBy}, started by the owner")
             appendLine("- Data: ${d.instrument} ${d.timeframe.label}, dataset `${d.datasetId}`, fingerprint `${d.fingerprint}`")
             appendLine("- Development: ${day(d.fromMs)} to ${day(d.developmentToMs)}, ${d.developmentBars} bars")
+            if (m.budget.holdoutPercent != 20) appendLine("- Requested final holdout: ${m.budget.holdoutPercent}% of the time span")
             appendLine("- Reserved: ${day(d.holdoutFromMs)} to ${day(d.lastMs)}" + if (d.holdoutProblem.isEmpty()) ", ${d.holdoutBars} untouched bars" else ". ${d.holdoutProblem}")
             appendLine("- Costs: ${MissionRunner.costText(d.costs)} (assumed)")
             appendLine("- Budget: ${m.budget.maxCandidates} rules, ${m.budget.maxMinutes} minutes, ${m.budget.aiProposals} AI proposals" + if (m.budget.aiProposals > 0) " by ${m.model}" else "")

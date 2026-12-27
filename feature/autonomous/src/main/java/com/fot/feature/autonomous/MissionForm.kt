@@ -142,6 +142,7 @@ internal fun NewMission(controller: AutonomousController, ask: MissionModel, onS
     // The profile of the owner is only where the form starts.
     var minutes by rememberSaveable { mutableIntStateOf(controller.power.rules.profile.minutes) }
     var trials by rememberSaveable { mutableIntStateOf(controller.power.rules.profile.tries) }
+    var reserve by rememberSaveable { mutableIntStateOf(MissionBudget().holdoutPercent) }
     var storage by rememberSaveable { mutableIntStateOf(MissionBudget().maxStorageMb) }
     var proposals by rememberSaveable { mutableIntStateOf(0) }
     var model by rememberSaveable { mutableStateOf(controller.chat.settings.model) }
@@ -155,6 +156,8 @@ internal fun NewMission(controller: AutonomousController, ask: MissionModel, onS
         placeholder = if (draft.source == null) "Research one year of Gold M5 data, discover why support levels break or reverse, and develop a robust strategy." else "Without an idea FOT searches for different kinds of strategies.",
         testTag = "mission_text")
 
+    Choice("Final holdout (%)", listOf(10, 15, 20, 25, 30, 40, 50), reserve, "mission_holdout") { reserve = it }
+    Text("Keep the last $reserve% of the time span separate. Earlier reservations may reduce the available data.", style = FotTheme.tokens.type.caption, color = colors.textMuted)
     Choice("Strategies to try in the search", listOf(0, 80, 160, 400, 1_000), trials, "mission_trials") { trials = it }
     Choice("Rules for the full test at most", listOf(1, 3, 6, 12), rules, "mission_rules") { rules = it }
     Choice("Minutes at most", listOf(15, 60, 240), minutes, "mission_minutes") { minutes = it }
@@ -177,7 +180,7 @@ internal fun NewMission(controller: AutonomousController, ask: MissionModel, onS
             proposals > 0 && (limit == null || limit.signum() <= 0) -> "Enter the highest cost in USD, for example 0.50."
             spent == null -> "The record of AI costs cannot be read, so no request can be sent. Set the AI proposals to 0."
             else -> {
-                val budget = MissionBudget(rules, minutes, proposals, if (proposals > 0) (spent + limit!!).toPlainString() else "", trials, storage)
+                val budget = MissionBudget(rules, minutes, proposals, if (proposals > 0) (spent + limit!!).toPlainString() else "", trials, storage, holdoutPercent = reserve)
                 val form = draft.form(budget, model)
                 if (form == null) controller.createMission(draft.idea, budget, model, "", ask) else controller.createMission(form, ask)
             }
@@ -214,7 +217,7 @@ private fun MissionDataChoice(draft: MissionDraft) {
         FotTextField(draft.lastDay, { draft.lastDay = it.take(10) }, "Last day", Modifier.weight(1f), errorText = draft.lastProblem, testTag = "mission_last_day")
     }
     QuantActionRow { PERIODS.forEach { (name, days) -> FotFilterChip(name, draft.shows(days), { draft.period(days) }, testTag = "mission_period_${days ?: "all"}") } }
-    draft.days?.let { Text("$it days with data. The last fifth of them stays untouched for one final test.", style = t.type.caption, color = t.colors.textMuted) }
+    draft.days?.let { Text("$it days with data. Dates use UTC.", style = t.type.caption, color = t.colors.textMuted) }
 }
 
 private val PERIODS = listOf("All days" to null, "Two years" to 730L, "One year" to 365L, "90 days" to 90L)
