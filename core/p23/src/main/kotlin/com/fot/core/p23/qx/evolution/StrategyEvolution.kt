@@ -290,7 +290,8 @@ class StrategyEvolution(
         const val PLAN = "plan"
         const val KNOWN_TO = "knownToMs"
         private const val HOLDING = "maxBarsInTrade"
-        private val WARM_UP = WalkForwardConfig().warmUpBars.coerceAtLeast(200)
+        /** Bars that warm the indicators up before the first trade of a test or of a live chart. */
+        internal val WARM_UP = WalkForwardConfig().warmUpBars.coerceAtLeast(200)
         private val TESTABLE = setOf(PromotionState.WALK_FORWARD_VALIDATED, PromotionState.OUT_OF_SAMPLE_VALIDATED, PromotionState.PAPER_FORWARD_TESTED, PromotionState.HUMAN_APPROVAL, PromotionState.PROMOTED)
 
         /** How a version ends its trades. It is part of the test, but the definition of a rule has no place for it. */

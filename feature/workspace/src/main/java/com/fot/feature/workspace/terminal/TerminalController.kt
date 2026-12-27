@@ -144,6 +144,10 @@ private const val LEAST_UNSEEN_BARS = 45
 private const val WINDOW_PART = 10
 /** Empty places after the last bar while a run plays: what is not known yet. */
 private const val PLAY_AHEAD = 12
+/** A pane whose first bar in view is this close to its start asks for older bars. */
+private const val OLDER_EDGE_BARS = 3
+/** At most this many older bars on one live chart; the data center keeps longer history for tests. */
+private const val MAX_OLDER_BARS = 50_000
 
 /**
  * Shared state holder for the chart-first terminal (Focus + Workspace modes).
@@ -614,7 +618,7 @@ class TerminalController(
 
     fun panViewport(paneIndex: Int, pane: ChartPaneState, total: Int, deltaBars: Int) {
         val ahead = placesAhead(paneIndex, pane)
-        hold(paneIndex, pane, ChartInteraction.pan(viewportFor(paneIndex, pane, total), total, deltaBars, ahead), total, ahead)
+        atStart(pane, hold(paneIndex, pane, ChartInteraction.pan(viewportFor(paneIndex, pane, total), total, deltaBars, ahead), total, ahead))
         viewportRevision++
         movesByHand++
     }
@@ -625,7 +629,7 @@ class TerminalController(
         val before = viewportFor(paneIndex, pane, total)
         val slide = ChartInteraction.slide(before, total, shift, bars, ahead)
         if (slide.viewport != before) {
-            hold(paneIndex, pane, slide.viewport, total, ahead)
+            atStart(pane, hold(paneIndex, pane, slide.viewport, total, ahead))
             viewportRevision++
             movesByHand++
         }
@@ -639,7 +643,7 @@ class TerminalController(
         // V5 C03: beyond the exact-bar cap only when the dataset has a level-of-detail pyramid.
         val maxVisible = if (total > ChartInteraction.MAX_VISIBLE_BARS && factor > 1.0) mostBars(paneIndex, pane) else ChartInteraction.MAX_VISIBLE_BARS.coerceAtLeast(current.places)
         val kept = anchor?.takeIf { current.firstVisibleIndex + current.visibleCount < total }
-        hold(paneIndex, pane, ChartInteraction.zoom(current, total, factor, kept, maxVisibleBars = maxVisible, ahead = ahead), total, ahead)
+        atStart(pane, hold(paneIndex, pane, ChartInteraction.zoom(current, total, factor, kept, maxVisibleBars = maxVisible, ahead = ahead), total, ahead))
         viewportRevision++
         movesByHand++
     }
@@ -648,6 +652,91 @@ class TerminalController(
     private fun mostBars(paneIndex: Int, pane: ChartPaneState): Int = when (val lod = lodFor(pane, candlesFor(paneIndex, pane))) {
         is LodBuildResult.Ok -> { lodNotice = null; ChartInteraction.MAX_LOD_VISIBLE_BARS }
         is LodBuildResult.Failed -> { lodNotice = lod.notice; ChartInteraction.MAX_VISIBLE_BARS }
+    }
+
+    // ---- Older bars of a live chart ----
+    /**
+     * The older bars of one live series, loaded page by page when the owner scrolls back, as FoxTrader does. [ended] says that
+     * the source has nothing older, [capped] that the chart holds as many as it keeps, [problem] why the last page failed.
+     */
+    data class OlderBars(val bars: List<Candle> = emptyList(), val loading: Boolean = false, val ended: Boolean = false, val capped: Boolean = false, val problem: String? = null)
+
+    /**
+     * Asks the source of a live market for the bars before [beforeMs]. Wired by the Quant OS controller, which asks away from
+     * the main thread and answers with [receiveOlder].
+     */
+    var olderBarsSource: (instrument: Instrument, timeframe: Timeframe, beforeMs: Long) -> Unit = { _, _, _ -> }
+
+    private var older: Map<String, OlderBars> by mutableStateOf(emptyMap())
+    private val mergedOlder = boundedCache<Triple<SeriesSnapshot, List<Candle>, SeriesSnapshot>>(32)
+
+    private fun seriesKey(pane: ChartPaneState) = "${pane.instrumentId}|${pane.timeframeLabel}"
+
+    /** What there is of the older bars of the live [pane], or null before the owner scrolled back. */
+    fun olderBars(pane: ChartPaneState): OlderBars? = older[seriesKey(pane)]
+
+    /** After a failure only the button of the note asks again, so that a drag at the start does not ask with every move. */
+    private fun atStart(pane: ChartPaneState, port: ChartViewport) {
+        if (port.firstVisibleIndex <= OLDER_EDGE_BARS && older[seriesKey(pane)]?.problem == null) loadOlder(pane)
+    }
+
+    /**
+     * Asks for the page before the first bar of the live [pane]. False when it is no live pane, a replay runs, a page is on its
+     * way, the source has nothing older, or the chart holds [MAX_OLDER_BARS] older bars already.
+     */
+    fun loadOlder(pane: ChartPaneState): Boolean {
+        if (!isLive(pane) || state.replayAsOfMs != null) return false
+        val key = seriesKey(pane)
+        val have = older[key] ?: OlderBars()
+        if (have.loading || have.ended) return false
+        if (have.bars.size >= MAX_OLDER_BARS) {
+            older = older + (key to have.copy(ended = true, capped = true))
+            return false
+        }
+        val first = snapshotFor(pane).candles.firstOrNull()?.openTimeEpochMs ?: return false
+        older = older + (key to have.copy(loading = true, problem = null))
+        runCatching { olderBarsSource(instrumentFor(pane), pane.timeframe(), first) }.onFailure {
+            older = older + (key to have.copy(loading = false, problem = "Older bars could not be asked for: ${it.javaClass.simpleName}."))
+        }
+        return true
+    }
+
+    /** The answer to [loadOlder]: [bars] before [beforeMs], or [problem] when the source failed. No bar means that the source has nothing older. */
+    fun receiveOlder(instrumentId: String, timeframe: Timeframe, beforeMs: Long, bars: List<Candle>?, problem: String? = null) {
+        val key = "$instrumentId|${timeframe.label}"
+        val have = older[key] ?: return
+        val first = (have.bars.firstOrNull() ?: liveStates[key]?.snapshot?.candles?.firstOrNull())?.openTimeEpochMs
+        older = older + (key to when {
+            // The series started again meanwhile; the page belongs to its old start.
+            first != beforeMs -> have.copy(loading = false)
+            bars == null -> have.copy(loading = false, problem = problem ?: "The source gave no answer.")
+            else -> bars.filter { it.openTimeEpochMs < beforeMs }.distinctBy { it.openTimeEpochMs }.sortedBy { it.openTimeEpochMs }.let { page ->
+                if (page.isEmpty()) have.copy(loading = false, ended = true) else have.copy(bars = page + have.bars, loading = false)
+            }
+        })
+    }
+
+    /**
+     * The live window of a series moves on with each bar. The bars it lets go stay with the older bars, so no gap opens. A
+     * window that no longer meets the one before, after a long break, takes the older bars away: they would leave a hole.
+     */
+    private fun keepDropped(key: String, before: List<Candle>, now: List<Candle>) {
+        val have = older[key] ?: return
+        val first = now.firstOrNull()?.openTimeEpochMs
+        if (before.isEmpty() || first == null || first > before.last().openTimeEpochMs) { older = older - key; return }
+        if (have.bars.isEmpty()) return
+        val last = have.bars.last().openTimeEpochMs
+        val dropped = before.filter { it.openTimeEpochMs in (last + 1) until first }
+        if (dropped.isNotEmpty()) older = older + (key to have.copy(bars = have.bars + dropped))
+    }
+
+    /** [live] with the older bars of its series in front. The result is kept, because every frame of the chart asks for it. */
+    private fun withOlder(key: String, live: SeriesSnapshot): SeriesSnapshot {
+        val before = older[key]?.bars.orEmpty()
+        val first = live.candles.firstOrNull()?.openTimeEpochMs ?: return live
+        if (before.isEmpty()) return live
+        mergedOlder[key]?.let { (l, b, merged) -> if (l === live && b === before) return merged }
+        return live.copy(candles = before.filter { it.openTimeEpochMs < first } + live.candles).also { mergedOlder[key] = Triple(live, before, it) }
     }
 
     /** True while the pane shows its newest bar. Then it follows new bars; elsewhere it keeps the time that the owner looks at. */
@@ -802,7 +891,7 @@ class TerminalController(
         if (isDataset(pane)) return datasets[pane.instrumentId]?.at(pane.timeframe()) ?: ChartDatasets.emptySnapshot(pane.instrumentId, pane.timeframe())
         val instrument = instrumentFor(pane)
         // A live pane without data stays empty. It never shows demo bars instead.
-        if (!instrument.demoOnly) return liveStates[key]?.snapshot ?: emptyLiveSnapshot(instrument, pane)
+        if (!instrument.demoOnly) return liveStates[key]?.snapshot?.let { withOlder(key, it) } ?: emptyLiveSnapshot(instrument, pane)
         return snapshotCache.getOrPut(key) { marketData.loadDemoSeries(instrument, pane.timeframe(), count = 240) }
     }
 
@@ -888,6 +977,7 @@ class TerminalController(
         val known = next.instruments.map { it.id.value }.toSet()
         leavePanes { !canShow(it.instrumentId) }
         liveStates = liveStates.filterKeys { it.substringBefore('|') in known }
+        older = older.filterKeys { it.substringBefore('|') in known }
         return true
     }
 
@@ -948,10 +1038,17 @@ class TerminalController(
             val held = next[key]?.snapshot?.candles?.firstOrNull()?.openTimeEpochMs
             // A series that started again begins later. During a replay the pane keeps the candles it has.
             if (state.replayAsOfMs != null && held != null && s.snapshot.candles.firstOrNull()?.openTimeEpochMs != held) continue
+            keepDropped(key, next[key]?.snapshot?.candles.orEmpty(), s.snapshot.candles)
             next[key] = s
         }
         liveStates = next
     }
+
+    /**
+     * The clock of the phone, without the offset of an exchange. Every source that measures its own offset to an exchange starts
+     * from it, so the whole app has one clock, and a test that sets it sets the time of everything.
+     */
+    fun phoneNowMs(): Long = wallClockMs()
 
     /** The time of the exchanges, whatever the chart shows. */
     fun realNowMs(): Long = wallClockMs() + (liveClockOffsetMs.values.firstOrNull() ?: 0L)
@@ -1029,6 +1126,22 @@ class TerminalController(
 
     fun paperOverlay(pane: ChartPaneState): PaperChartOverlay? =
         runCatching { paperOverlaySource(pane.instrumentId, pane.timeframeLabel) }.noted("Paper trades on the chart").getOrNull()
+
+    /**
+     * The approved rule of the market of a pane, on its finished bars. Wired by the Quant OS controller, which answers
+     * with what it has and works out a new answer away from the main thread.
+     */
+    var ruleLayerSource: (pane: ChartPaneState, bars: List<Candle>) -> RuleLayerView? = { _, _ -> null }
+
+    /** False after the owner hid the signals of the approved rule. The chip stays. */
+    var ruleSignalsShown: Boolean by mutableStateOf(true)
+
+    /** The approved rule of the market of [pane], or null. Only live bars go on, so a dataset or demo chart has none. */
+    fun ruleLayer(pane: ChartPaneState): RuleLayerView? {
+        if (!isLive(pane)) return null
+        val index = state.panes.indexOf(pane).coerceAtLeast(0)
+        return runCatching { ruleLayerSource(pane, candlesFor(index, pane)) }.noted("The approved rule on the chart").getOrNull()
+    }
 
     /** Every trade overlay shown on [pane]: a research run, backtest trades, then paper trades. A replay hides what comes later. */
     fun tradeOverlays(pane: ChartPaneState): List<TradeOverlay> {

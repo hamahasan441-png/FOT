@@ -436,7 +436,8 @@ internal fun binanceAnswers(clock: () -> Long) = DownloadTransport { r ->
             val bar = when (query["interval"]) { "15m" -> hour / 4; "1h" -> hour; else -> 4 * hour }
             val running = minOf(clock(), query["endTime"]?.toLong() ?: Long.MAX_VALUE) / bar * bar
             val first = query["startTime"]?.toLong() ?: (running - (query.getValue("limit").toInt() - 1) * bar)
-            generateSequence(first) { it + bar }.takeWhile { it <= running }.joinToString(",", "[", "]") { t ->
+            // As the exchange, at most `limit` bars from the start: a longer time takes several requests.
+            generateSequence(first) { it + bar }.takeWhile { it <= running }.take(query["limit"]?.toInt() ?: 500).joinToString(",", "[", "]") { t ->
                 val p = price(t / hour)
                 val q = price(t / hour + 1)
                 """[$t,"$p","${maxOf(p, q) + 60}","${minOf(p, q) - 60}","$q","${20 + t / hour % 7}",${t + bar - 1},"1",10,"1","1","0"]"""

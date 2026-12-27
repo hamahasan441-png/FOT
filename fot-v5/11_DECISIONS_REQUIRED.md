@@ -138,7 +138,8 @@ The 20 D13 decisions from Phase 1 (`fot-p1/registers/decision_register.json`) re
 - **Limits:** Android 8 or later. A live account needs a PIN picture, which the SDK makes with desktop Java that Android lacks, so live accounts use the Termux bridge. The chart window of the SDK is refused on purpose. The app is larger by the size of D8.
 - **Guard:** `tools/phase2/scan_phase2.py` allows the two download sources in `JForexSdk.kt` and the two login files in `JForexEngine.kt`.
 - **Rejected again:** the hidden token of the bot check of the bank, as in V5-DEC-13.
-- **Not tested:** the SDK on Android itself. The build environment has no phone and no account. On a Java without the desktop parts the reflection reaches the login.
+- **Desktop parts of Java (2026-12-26):** on the phone of the owner the demo login ended with `NoClassDefFoundError: java/lang/management/ManagementFactory`. Once the login server answers, the SDK builds its transport client, which registers statistics of itself with `java.lang.management`, and Android has no such package. Before D8 runs, `SdkRewriter` now changes in the class files of the SDK the names of five desktop packages that Android lacks (`java.lang.management`, `javax.management`, `javax.naming`, `java.rmi`, `sun.security.action`) to stand-ins of FOT under `com.fot.core.p23.marketdata.live.jforex.shim`, which the class loader of the SDK takes from the app. The stand-ins answer as a desktop Java on which no monitoring tool runs: statistics are kept in memory and read by nobody, and a lookup finds nothing. Only names in the constant pool change; no code of prices, login or orders is touched. A phone that turned the SDK into Android code before turns it again once, because the stamp of `JForexDexer` holds the version of the rewriting.
+- **Not tested:** the SDK on Android itself. The build environment has no phone and no account, and the login server of the bank is not reachable from it. On a Java without `java.management`, `java.naming` and `java.rmi`, the unchanged SDK fails with the error of the phone when it builds its transport client, and the rewritten SDK builds it (`SdkRewriterSdkCheck`). The login itself reaches the first network call. Steps after the answer of the login server can still need a desktop part that no test here reaches.
 
 ### V5-DEC-15 — A finished test is played on the chart, and quick actions below it
 
@@ -243,6 +244,25 @@ The 20 D13 decisions from Phase 1 (`fot-p1/registers/decision_register.json`) re
 - **Effect:** all engines speak, except one that was proven to point the wrong way on that market. Buy and Sell carry "not tested", "unproven" or "held in the past" on the chart, in alerts and for Master AI.
 - **The other choice:** "Only proven engines" in Research, under "Do the engines help?". One tap, and it can be taken back.
 - **What does not change:** no order is sent, no limit is changed and no strategy is approved by an exam.
+
+### V5-DEC-25 — Tests and missions download the past bars they lack
+
+- **Status:** **DECIDED** — 2026-12-26, by the owner: "make the download of forex data automatic, with its sources set up before, so that a backtest or walk-forward of any pair downloads its data directly".
+- **Sources, set up once:** forex, metals, indices and commodities come from Dukascopy through the owner's own login (V5-DEC-14); crypto comes from the public market data of Binance once its terms are accepted. `AutoHistory` (core/p23) picks the source from the lists the brokers sent, else from the kind of market.
+- **Effect:** Backtest Lab and walk-forward test a live chart on the long history of its market, not only on the bars of the chart: 30 days of 1m, 120 of 5m, 365 of 15m, 730 of 30m, 3 years of 1H, 5 of 4H, 10 of 1D. A stored history that covers 90 % of those days and ends at most three days before now is used as it is; otherwise FOT downloads it first and stores it in the catalog. A research mission that stops for want of data downloads it and goes on by itself, once per mission, also right after the login of its source. A replay keeps the bars of the chart, and a dataset that the owner picked is used as it is.
+- **Data center** (Research data): every pair by group (Forex, Metals, Indices, Crypto, Other) with what is stored of it, one button per pair and one for the whole list. One switch turns the automatic download off.
+- **Rejected again:** the free data feed of Dukascopy (`datafeed.dukascopy.com`). Its terms forbid automated download without a written agreement, so FOT does not use it, as decided in Phase 04.
+- **Limits:** at most 250,000 bars at once, so a longer request is shortened and says so. Without the login of the source, the test runs on the bars of the chart and the note says what to do.
+
+### V5-DEC-26 — Pairs and older bars as in FoxTrader, through FOT's own sources
+
+- **Status:** **DECIDED** — 2026-12-27, by the owner: "the foxtrader app is in my own GitHub; look at it and bring data for me like that" (repository `hamahasan441-png/Foxtrader`, read at `ada632b`).
+- **Taken from FoxTrader:**
+  - **The directory of Dukascopy instruments** (`DukascopyInstrumentCatalog`): 28 crosses, gold, silver and eight indices, with their names and the names traders use (US30, NAS100, SP500, GER40, UK100, JP225, AUS200, HK50). It lives in `Brokers.DUKASCOPY_DIRECTORY`. Any spelling (`NAS100`, `US100`, `USATECH.IDX/USD`, `nas100`) leads to the symbol of the bank (`USATECH.IDXUSD`), so a mission about NAS100 or a test of GER40 downloads the right bars.
+  - **Search with a count** (`SymbolPickerDialog`): the data center finds a pair by symbol, name or trader's name and says "N / M pairs". One row per pair: its name, what is stored of it, and a tap to download or update.
+  - **Older bars when the chart is scrolled back** (`ChartDataController.loadOlderHistory`): at the first bar a live chart asks its source for the 999 bars before it, keeps the bar in view where it was, takes no bar twice, and stops at the start of the history. At most 50,000 older bars per chart. A failed page says why and has a button to try again.
+- **Not taken:** the way FoxTrader reads Dukascopy prices. It asks `jetta.dukascopy.com` with an `aws-waf-token` cookie that a hidden WebView collects by solving the bot check of the bank, and with a browser `Origin`, `Referer` and `User-Agent`. That goes around a block that the bank puts against apps, and its terms forbid automated tools on its pages: the same route that V5-DEC-13 rejected. Its fallback, the `.bi5` files of `datafeed.dukascopy.com`, is the free data feed that Phase 04 and V5-DEC-25 rejected. FoxTrader's own comments say that jetta has answered plain clients with the bot check since October 2026 and that the `.bi5` host now hangs after the handshake.
+- **Effect:** FOT's data still comes from the owner's own Dukascopy login (V5-DEC-14) and the public market data of Binance; only the way pairs are named, found and paged follows FoxTrader.
 
 ## 2. Phase 1 D13 decisions touched by V5 (all remain UNDECIDED)
 

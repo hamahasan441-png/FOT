@@ -208,7 +208,7 @@ private fun KeepBarsForResearch(controller: AutonomousController) {
     QuantActionRow { KEEP_DAYS.forEach { d -> FotFilterChip("$d days", d == days, { days = d }, testTag = "keep_days_$d") } }
     val progress = controller.brokerHistoryProgress
     if (progress != null) {
-        FotInlineLoading(label = "Asking Dukascopy: ${progress.bars} of about ${progress.expected} bars")
+        FotInlineLoading(label = "Downloading past bars: ${progress.bars} of about ${progress.expected} bars")
         QuantActionButton("Cancel", "keep_cancel", { it() }) { controller.cancelBrokerHistory() }
     } else {
         QuantActionButton("Keep ${chosen.symbol.removePrefix(JForexBridgeSource.PREFIX)} $frame of $days days", "keep_start", { it() }, FotButtonVariant.PRIMARY) {

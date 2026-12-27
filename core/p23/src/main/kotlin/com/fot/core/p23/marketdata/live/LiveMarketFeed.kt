@@ -353,6 +353,8 @@ data class LiveFeedSettings(
     val pairingCode: String? = null,
     /** The prices come from the SDK inside FOT instead of the Termux bridge. */
     val inApp: Boolean = false,
+    /** FOT downloads the past bars that a test or a research mission needs by itself, from the source of each market ([AutoHistory]). */
+    val autoHistory: Boolean = true,
 ) {
     /** The switch of the exchange. */
     val active: Boolean get() = termsAccepted && enabled

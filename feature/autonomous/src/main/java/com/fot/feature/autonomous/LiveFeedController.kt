@@ -49,7 +49,7 @@ class LiveFeedController internal constructor(
     val inApp = JForexInApp(jforexDir, sdkTransport, publish, jforexHooks)
     private val loopback by lazy(bridgeTransport)
 
-    internal val provider by lazy { BinanceSpotProvider(transport()) }
+    internal val provider by lazy { BinanceSpotProvider(transport(), terminal::phoneNowMs) }
     internal val bridge by lazy {
         JForexBridgeSource(DownloadTransport { (if (settings.inApp) inApp.transport else loopback).execute(it) }) {
             if (settings.inApp) JForexBridgeSource.IN_APP_CODE else settings.pairingCode
@@ -114,6 +114,23 @@ class LiveFeedController internal constructor(
         if (settings.bridgeActive && bankInstruments.isEmpty() && (!settings.inApp || inApp.phase == JForexInApp.Phase.LoggedIn)) loadBankInstruments()
     }
 
+    fun setAutoHistory(on: Boolean) = change(settings.copy(autoHistory = on))
+
+    /** Called on the main thread when [Broker] can give past bars: after the login to Dukascopy and after Binance was switched on. */
+    internal var onSourceReady: (Broker) -> Unit = {}
+
+    /** True when [broker] can give past bars now. The in-app login is not kept over a restart of the app, so its state counts, not the switch. */
+    internal fun historyReady(broker: Broker): Boolean = when (broker) {
+        Broker.DUKASCOPY -> settings.bridgeActive && (if (settings.inApp) inApp.phase == JForexInApp.Phase.LoggedIn else (bridgeStatus as? ProviderResult.Success)?.value?.connected == true)
+        Broker.BINANCE -> settings.active
+        Broker.RITHMIC -> false
+    }
+
+    internal fun historySource(broker: Broker): LiveBarSource = if (broker == Broker.DUKASCOPY) bridge else provider
+
+    /** The pairs that each broker said it offers, for [AutoHistory]. Empty before a connection. */
+    internal fun offered(): Map<Broker, Collection<String>> = mapOf(Broker.DUKASCOPY to bankInstruments.map { it.symbol }, Broker.BINANCE to exchangeMarkets.map { it.symbol })
+
     fun setTermsAccepted(accepted: Boolean) = switchExchange(settings.copy(termsAccepted = accepted))
 
     fun setEnabled(enabled: Boolean) = switchExchange(settings.copy(enabled = enabled))
@@ -122,7 +139,7 @@ class LiveFeedController internal constructor(
     private fun switchExchange(next: LiveFeedSettings) {
         val was = settings.active
         change(next)
-        if (!was && settings.active) loadExchangeMarkets(start = true)
+        if (!was && settings.active) { loadExchangeMarkets(start = true); onSourceReady(Broker.BINANCE) }
         if (!settings.active) { exchangeMarkets = emptyList(); terminal.publishBrokerPairs(Broker.BINANCE, emptyList()) }
     }
 
@@ -152,6 +169,7 @@ class LiveFeedController internal constructor(
         change(settings.copy(bridge = true, inApp = true))
         checkBridge()
         loadBankInstruments(start = true)
+        onSourceReady(Broker.DUKASCOPY)
     }
 
     fun logoutInApp() {
@@ -308,7 +326,10 @@ class LiveFeedController internal constructor(
             publish {
                 checking = false
                 if (settings.bridgeActive) bridgeStatus = got
-                if ((got as? ProviderResult.Success)?.value?.connected == true && bankInstruments.isEmpty()) loadBankInstruments(start = true)
+                val connected = (got as? ProviderResult.Success)?.value?.connected == true
+                if (connected && bankInstruments.isEmpty()) loadBankInstruments(start = true)
+                // The login inside FOT says so itself; the Termux bridge is ready once it answers that it is connected.
+                if (connected && !settings.inApp) onSourceReady(Broker.DUKASCOPY)
             }
         }
     }
@@ -369,6 +390,23 @@ class LiveFeedController internal constructor(
     internal fun lastBars(instrument: Instrument, timeframe: Timeframe, count: Int, asOfMs: Long?): ProviderResult<List<Candle>> =
         if (settings.activeFor(instrument)) sourceOf(instrument).lastBars(instrument, timeframe, count, asOfMs)
         else ProviderResult.Failure("LIVE_DATA_OFF", "Live data is switched off.")
+
+    /**
+     * One page of the bars before [beforeMs], for a live chart that the owner scrolled back, as FoxTrader does: from the bank
+     * after the login, or from Binance. The answer goes to the chart on the main thread.
+     */
+    internal fun loadOlder(instrument: Instrument, timeframe: Timeframe, beforeMs: Long) {
+        thread(name = "fot-older-bars", isDaemon = true) {
+            val got = runCatching { lastBars(instrument, timeframe, LiveSources.MAX_LIMIT - 1, beforeMs) }
+                .getOrElse { ProviderResult.Failure("OLDER_BARS_FAILED", "Older bars could not be read: ${it.javaClass.simpleName}.") }
+            publish {
+                when (got) {
+                    is ProviderResult.Success -> terminal.receiveOlder(instrument.id.value, timeframe, beforeMs, got.value)
+                    is ProviderResult.Failure -> terminal.receiveOlder(instrument.id.value, timeframe, beforeMs, null, got.message)
+                }
+            }
+        }
+    }
 
     /** Shows [symbol] in the active chart pane. */
     fun openOnChart(symbol: String) {

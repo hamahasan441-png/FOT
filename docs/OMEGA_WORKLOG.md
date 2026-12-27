@@ -563,3 +563,142 @@ and backtests work.
 | `JForexMarket.java` compiled against JForex-API 2.13.99 and DDS2-jClient-JForex 3.6.51, checksums of `sdk.lock` | 0 | Compiled; nothing ran against the bank |
 
 Not run here: the whole `testDebugUnitTest` of all modules, lint and the app files. Nothing was tried with a real account of Dukascopy or on a phone.
+
+## 2026-12-26, session 3, part 2: the approved rule on the live chart
+
+The owner asked for the first step of the next work: an approved rule that draws its signals on the live chart (§18 of
+`docs/OMEGA_SCIENCE_MATRIX.md`).
+
+- `ApprovedRuleLayer` (core/p23) runs the approved version of a market on the finished bars of its live chart, in `BacktestLabEngine`, with
+  the costs of its plan and the warm-up of its tests. Only signals on bars after `knownToMs`, the last bar its research read, are kept: older
+  ones helped make the rule and prove nothing. A trade that the bars end in is shown as open.
+- It stops, and its chip says why, when the version is not the approved one any more (after a rollback), when its last decided test on new
+  bars was worse, or while the CUSUM alarm on its paper trades stands. A promoted version cannot be rejected or changed (`PROMOTED_IMMUTABLE`),
+  so these are the ways it stops. An undecided test after a worse one does not bring it back; a better one does.
+- The chart draws it as its own layer (`RuleLayer`): a dashed line where the new bars begin, and its trades through the same
+  `TradeOverlaySpec` as backtest and paper trades, with the new source *Approved rule*. A chip under the chart names the rule and its version
+  and what it does now (*Long now*, *Out of the market*, *Stopped*). A tap shows the whole sentence and a switch that hides its signals. Only a
+  live chart shows it: a dataset, the made-up prices or a replay do not.
+- The rule runs on its own background thread, and only when the version, its tests or the bars change. Until then the chart draws the last
+  answer.
+- No order is sent, and the chip says so.
+
+| Command | Exit code | Result |
+|---|---|---|
+| `:app:testDebugUnitTest` of 16 classes (the new `RuleLayerUiTest`, governance, rule versions, terminal, live data, trade overlays, replay, paper desk), `:feature:autonomous`, `:feature:workspace`, `:core:p23`, `:core:charts`, `:core:autonomous` tests, with `--continue` | 0 | 1,774 tests, 0 failed, 10 skipped, 14 min 10 s |
+| `RuleLayerUiTest`, `TerminalUiTest`, `LiveDataTest` again after the chip took design tokens | 0 | 24 tests, 0 failed |
+| The guard scans, V5 and OMEGA checks with their unit tests, as in CI | 0 | 0 failed. `scan_tokens` first failed on three `dp` values in `RuleLayer.kt`; they are tokens now |
+
+Not run here: the whole `testDebugUnitTest` of all modules, lint and the app files. Nothing was seen on a phone. No real approved rule exists on
+this machine: the tests make one, on the prices of a test exchange.
+
+## 2026-12-26, session 4: the Dukascopy SDK on the phone
+
+The owner sent a picture of Settings after the demo login inside FOT: *This phone lacks a part of Java that the SDK needs
+(NoClassDefFoundError: Failed resolution of: Ljava/lang/management/ManagementFactory;)*.
+
+- Cause: once the login server answers, the SDK builds its transport client, and `TransportClient.init` registers statistics of itself with
+  `java.lang.management`. Android has no such package. The catch block there catches `Exception`, not the `Error` of a missing class, so
+  the login ended. A Java image made here with `jlink` without `java.management`, `java.naming` and `java.rmi` gives the same error at
+  the same line.
+- `SdkRewriter` (core/p23) now changes, before D8, the names of five desktop packages in the class files of the SDK to stand-ins of FOT:
+  `java.lang.management`, `javax.management`, `javax.naming`, `java.rmi`, `sun.security.action`. Only names in the constant pool change, so
+  every other byte stays. 26 class files in 8 of the 49 files of the SDK change. The stand-ins (`jforex/shim`) have exactly the members
+  that the SDK calls; a scan of every call into them found each one with its exact signature. Statistics are kept in memory and read by
+  nobody, a lookup of a naming service finds nothing, and the heap is the one of Android.
+- `JForexDexer` rewrites each file before D8, and its stamp holds the version of the rewriting, so a phone that turned the SDK into Android
+  code before does it again once.
+
+| Command | Exit code | Result |
+|---|---|---|
+| `SdkRewriterTest`: a class that calls the desktop parts, unchanged and rewritten, loaded where those parts are missing | 0 | 6 tests, 0 failed. The unchanged class fails as on the phone; the rewritten one runs on the stand-ins |
+| `SdkRewriterSdkCheck` with the real SDK (`FOT_JFOREX_SDK`, 46 of its 49 files; three libraries of Maven Central answered 429) | 0 | The unchanged SDK fails to build its transport client with the error of the phone; the rewritten SDK builds it |
+| `JForexDexer` over the real SDK, then a scan of the Android code | 0 | 46 files in 50 s here; no name of the five packages is left; a second call takes 3 ms |
+| The login of `JForexEngine` with the rewritten SDK on a Java without those modules | — | It reaches the first network call, as before; the login server is not reachable from this machine |
+| `:core:p23:test`, `:feature:autonomous:testDebugUnitTest`, `DukascopyTest` | 0 | 1,234 tests, 0 failed, 10 skipped |
+| The guard scans, V5 and OMEGA checks, as in CI | 0 | 0 failed |
+
+Not tested: the login on a phone, and every step of the SDK after the answer of the login server. A desktop part that only such a step
+needs would show the same kind of message, with its name.
+
+## 2026-12-26, session 4, part 2: past bars that tests download by themselves
+
+The owner asked that the download of forex data be automatic, with its sources set up before, so that a backtest or walk-forward of any
+pair gets its data directly (V5-DEC-25).
+
+- `AutoHistory` (core/p23) plans what a test needs: stored bars when they cover 90 % of the days and end at most three days ago, else a
+  download from the source of the market (Dukascopy with the owner's login for forex, metals, indices and commodities; Binance for crypto),
+  or a sentence that says which login is missing. The days follow the bar: 30 of 1m up to 10 years of 1D, at most 250,000 bars.
+- Backtest Lab and walk-forward on a live chart run on that long history and say so in their message ("On the stored history of BTCUSDT
+  1H: <bars> bars, <from> to <to>."). A picked dataset and a replay keep their bars. When the source is not logged in, the test runs on
+  the chart and the note says what to do.
+- A research mission that stops with "No dataset" downloads its market and goes on, once per mission; when the source logs in later, the
+  first waiting mission of that source goes on by itself.
+- Research data has a data center: every pair by group, what is stored of it at 15m, 1H, 4H or 1D, a button per pair and one for the
+  list, and the switch for the automatic download.
+- One clock: the Binance source of the controller read the clock of the computer, while the terminal reads its own clock, which a test
+  sets. The source measured an offset of 18 days to the test exchange and handed it to the terminal, and the import of downloaded bars,
+  which refuses rows more than one day after its clock, cut the end of each download. The source now starts from
+  `TerminalController.phoneNowMs()` and the import takes `realNowMs()`, the time of the exchange, like the plan of a download. On a phone
+  both clocks were already the same. `PaperDeskUiTest` read the wake-up alarm against the clock of the computer; it now reads it against
+  the clock of the test, which is the clock of the phone there.
+- The fake exchange of the tests sent every bar from the start time at once. Binance sends at most `limit`, and the provider refuses an
+  answer above its size limit, so the fake now sends at most `limit` bars, as the exchange does.
+
+| Command | Exit code | Result |
+|---|---|---|
+| `AutoHistoryTest` (core/p23) | 0 | 5 tests: stored or downloaded, the 90 % rule, old and short history, the limit of 250,000 bars, sources and the reasons of a refusal, the market of an instruction |
+| `AutoHistoryUiTest` (Robolectric, semantics only) | 0 | 4 tests: a backtest of a live BTCUSDT 1H chart downloads three years of hours once and a walk-forward reuses them; switched off, the chart keeps its bars; a mission without bars downloads six months and goes on; a forex mission without the login says what to do and downloads nothing; the data center lists the groups, downloads BTCUSDT 4H and says why EURUSD waits |
+| `:app:testDebugUnitTest` | 0 | 409 tests in 93 classes, 0 failed |
+| `:core:p23:test` | 0 | 1,202 tests, 0 failed, 10 skipped |
+| `:feature:autonomous`, `:feature:workspace`, `:core:database`, `:core:designsystem`, `:core:security` (`testDebugUnitTest`), `:services:gateway:test` | 0 | 159 tests, 0 failed |
+| The guard scans, V5 and OMEGA checks and `validate_p1`, as in CI | 0 | 17 of 17 passed |
+
+Not run: the tests of the JVM modules that do not depend on core/p23, lint, the app files, and anything on a phone. For Dukascopy, only
+the plan (`AutoHistoryTest`) and the shared download with the fake bridge (`DukascopyTest`) are tested; no automatic download of bank bars
+runs in a test, and no login of the bank is reachable from this machine.
+
+Not done: the free data feed of Dukascopy is still not used (its terms). The app named by the owner as the model for the look of the pairs
+and of the data ("foxtrader") could not be identified; the owner was asked which one it is.
+
+## 2026-12-27, session 4, part 3: pairs and older bars as in FoxTrader
+
+The owner pointed to their own app, `hamahasan441-png/Foxtrader`, as the model for Dukascopy data, pairs and how data comes in
+(V5-DEC-26). It was read at `ada632b`; nothing was changed there.
+
+- What FoxTrader does for Dukascopy prices: it asks `jetta.dukascopy.com/v1/candles/...` with an `aws-waf-token` cookie that a hidden
+  WebView collects by solving the bot check of the bank, with a browser `Origin`, `Referer` and `User-Agent`, and falls back on the
+  `.bi5` files of `datafeed.dukascopy.com`. FOT does not copy that: it goes around a block that the bank puts against apps, which
+  V5-DEC-13 already rejected, and the free feed is the one that Phase 04 and V5-DEC-25 rejected. FoxTrader's own comments say that jetta
+  has answered plain clients with the bot check since October 2026 and that the `.bi5` host now hangs after the handshake.
+- What FOT takes from it:
+  - `Brokers.DUKASCOPY_DIRECTORY`: the 38 instruments of `DukascopyInstrumentCatalog` (28 crosses, gold, silver, 8 indices) with their
+    names and the names traders use. `Brokers.dukascopy()` reads any spelling. `AutoHistory` sends every index to the bank, asks it with
+    the spelling of the SDK (`USATECH.IDXUSD`), finds a stored history under any name of the same index, and names it as traders do
+    in its sentences (NAS100). `ResearchGoal.matches` takes NAS100, US100 and USATECH.IDXUSD as one index, so a mission about NAS100
+    downloads the right bars.
+  - The data center: a search by symbol, name or trader's name with "N / M pairs", as in FoxTrader's symbol picker; one row per pair with
+    its name and what is stored, and a tap to download or update; at most 60 rows at once. The catalog is read once per change, not once
+    per row.
+  - Older bars on a live chart, as FoxTrader's `loadOlderHistory`: at the first bar the chart asks its source (the bank after the login,
+    else Binance) for the 999 bars before it on a thread of its own; the bar in view stays where it was, no bar comes twice, an empty
+    page ends the history, at most 50,000 older bars per chart. The bars that the live window lets go stay on the chart; a window that no
+    longer meets the one before takes the older bars away, so no hole opens. A failed page says why, and only its button asks again.
+
+| Command | Exit code | Result |
+|---|---|---|
+| `AutoHistoryTest` (core/p23) | 0 | 6 tests; new: the 38 instruments of the directory by group, every spelling of an index, the bank asked with its own name, a sentence with NAS100, and a mission about NAS100 that takes USATECH.IDXUSD and no other index |
+| `AutoHistoryUiTest` (Robolectric, semantics only) | 0 | 4 tests; the data center shows Forex (28) and Indices (8), rows with their names, a tap downloads, and the search for "nas", "gold" and a name that no pair has, with its count |
+| `OlderBarsUiTest` (Robolectric, semantics only) | 0 | 2 tests: pages of older bars before a live BTCUSDT 1H chart down to the listing of the pair, the bar in view stays, no gap and no bar twice, nothing asked after the start of the history, and the bar that the live window lets go stays; a failed page says why, more drags ask nothing, and the button loads it |
+| All tests of `:app`, `:core:p23`, `:feature:autonomous`, `:feature:workspace`, `:core:database`, `:core:designsystem`, `:core:security` and `:services:gateway`, with `--continue` | 1 | app 411 tests in 94 classes, 0 failed; the others 159 tests, 0 failed; core/p23 1,203 tests, 1 failed: `BrokersTest` holds that FOT invents no pair list for a broker that sends its own, and `Brokers.known(DUKASCOPY)` had begun to return the directory. It returns nothing again; the directory only names and finds pairs. Then the button and the full-chart note were changed (below) |
+| `:core:p23:test` on the final code | 0 | 1,203 tests, 0 failed, 10 skipped |
+| On the final code: `OlderBarsUiTest`, `AutoHistoryUiTest`, `RuleLayerUiTest`, `ReplayTimeTest`, `LiveDataTest`, `:feature:workspace`, `:feature:autonomous` | 0 | 87 tests, 0 failed |
+| The guard scans, V5 and OMEGA checks and `validate_p1`, as in CI, on the final code | 0 | 17 of 17 passed |
+
+After the first full run, a failed page no longer asks again with each drag at the start (only its button does), and a chart that holds
+50,000 older bars says so without a button that could do nothing.
+
+Not run: the whole `:app:testDebugUnitTest` again on the final code (its affected classes were), the tests of the JVM modules that do
+not depend on core/p23, lint, the app files, and anything on a phone. No page of older bank bars is asked in a test, and no login of
+the bank is reachable from this machine; the older bars of the bank go through the same `lastBars` of the bridge source as the live
+bars.

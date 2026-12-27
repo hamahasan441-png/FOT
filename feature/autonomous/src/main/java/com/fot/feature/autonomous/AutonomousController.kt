@@ -376,8 +376,8 @@ class AutonomousController(
         kotlin.concurrent.thread(name = "fot-broker-history", isDaemon = true) {
             val outcome = runCatching {
                 val source = live.sourceFor(instrument)
-                val now = live.askedNow(instrument) ?: System.currentTimeMillis()
-                com.fot.core.p23.marketdata.live.BrokerHistory(catalog, importDir).save(source, instrument, timeframe, now - days * 86_400_000L, now, brokerHistoryCancelled::get) { p ->
+                val now = live.askedNow(instrument) ?: terminal.realNowMs()
+                com.fot.core.p23.marketdata.live.BrokerHistory(catalog, importDir, terminal::realNowMs).save(source, instrument, timeframe, now - days * 86_400_000L, now, brokerHistoryCancelled::get) { p ->
                     publish { if (brokerHistoryRunning.get()) brokerHistoryProgress = p }
                 }
             }.getOrElse { com.fot.core.p23.marketdata.live.BrokerHistory.Outcome.Failed("DOWNLOAD_FAILED", "The bars could not be kept: ${it.javaClass.simpleName}.") }
@@ -393,6 +393,174 @@ class AutonomousController(
     }
 
     fun cancelBrokerHistory() = brokerHistoryCancelled.set(true)
+
+    // ------------------------------------------------------------------ past bars that FOT downloads by itself
+
+    /** What the automatic download of past bars does now or did last, in one sentence. */
+    var autoHistoryNote: String? by mutableStateOf(null)
+        private set
+
+    /** Missions that FOT downloaded bars for in this session. A mission that still finds none is not downloaded for again. */
+    private val autoFetched: MutableSet<String> = java.util.Collections.synchronizedSet(HashSet())
+
+    /** What FOT does for [need]: use stored bars, download them, or say why it cannot. Reads the catalog. */
+    internal fun historyPlan(need: com.fot.core.p23.marketdata.live.AutoHistory.Need): com.fot.core.p23.marketdata.live.AutoHistory.Plan =
+        com.fot.core.p23.marketdata.live.AutoHistory.plan(need, datasetCatalog?.list().orEmpty(), live::historyReady, terminal.realNowMs(), live.offered())
+
+    /**
+     * Downloads [plan] and waits for it, so never on the main thread. It shares the one download of past bars with the form
+     * of Research data. [instrument] is the market of the chart when it is known; otherwise the broker is asked for it.
+     */
+    internal fun fetchHistory(plan: com.fot.core.p23.marketdata.live.AutoHistory.Plan.Fetch, instrument: com.fot.core.model.Instrument? = null): com.fot.core.p23.marketdata.live.BrokerHistory.Outcome {
+        val catalog = datasetCatalog ?: return com.fot.core.p23.marketdata.live.BrokerHistory.Outcome.Failed("STORAGE_DISABLED", "Dataset storage is disabled in this build.")
+        if (!brokerHistoryRunning.compareAndSet(false, true)) return com.fot.core.p23.marketdata.live.BrokerHistory.Outcome.Failed("BUSY", "Another download of past bars is running. Try again when it is done.")
+        brokerHistoryCancelled.set(false)
+        val what = "${plan.symbol} ${plan.timeframe.label}, ${plan.days} days, from ${plan.broker.label}" + if (plan.shortened) " (the most that one dataset holds)" else ""
+        publish { lastBrokerHistory = null; brokerHistoryProgress = com.fot.core.p23.marketdata.live.BrokerHistory.Progress(0, 0); autoHistoryNote = "Downloading $what." }
+        val outcome = runCatching {
+            val source = live.historySource(plan.broker)
+            val market = instrument ?: when (val got = source.lookup(plan.symbol)) {
+                is ProviderResult.Success -> got.value
+                is ProviderResult.Failure -> return@runCatching com.fot.core.p23.marketdata.live.BrokerHistory.Outcome.Failed(got.code, "${plan.symbol}: ${got.message}")
+            }
+            com.fot.core.p23.marketdata.live.BrokerHistory(catalog, importDir, terminal::realNowMs).save(source, market, plan.timeframe, plan.fromMs, plan.toMs, brokerHistoryCancelled::get) { p ->
+                publish { if (brokerHistoryRunning.get()) brokerHistoryProgress = p }
+            }
+        }.getOrElse { com.fot.core.p23.marketdata.live.BrokerHistory.Outcome.Failed("DOWNLOAD_FAILED", "The bars could not be kept: ${it.javaClass.simpleName}.") }
+        brokerHistoryRunning.set(false)
+        publish {
+            brokerHistoryProgress = null
+            lastBrokerHistory = outcome
+            autoHistoryNote = when (outcome) {
+                is com.fot.core.p23.marketdata.live.BrokerHistory.Outcome.Saved -> when (val r = outcome.result) {
+                    is com.fot.core.p23.marketdata.catalog.ImportResult.Success -> "Saved ${outcome.bars} bars of $what."
+                    is com.fot.core.p23.marketdata.catalog.ImportResult.Rejected -> "The bars of $what were not saved: ${r.message}"
+                }
+                is com.fot.core.p23.marketdata.live.BrokerHistory.Outcome.Failed -> "$what: ${outcome.message}"
+            }
+            if (outcome is com.fot.core.p23.marketdata.live.BrokerHistory.Outcome.Saved) lastDatasetImport = outcome.result
+            revision++
+        }
+        return outcome
+    }
+
+    /** The dataset that a download saved, or null. */
+    private fun com.fot.core.p23.marketdata.live.BrokerHistory.Outcome.savedId(): String? =
+        ((this as? com.fot.core.p23.marketdata.live.BrokerHistory.Outcome.Saved)?.result as? com.fot.core.p23.marketdata.catalog.ImportResult.Success)?.manifest?.datasetId
+
+    /** What a mission that found no bars needs, from its instruction: its market at its broker, its bars and its days. */
+    private fun missionNeed(m: ResearchMission): com.fot.core.p23.marketdata.live.AutoHistory.Need? {
+        val g = m.goal
+        val symbol = com.fot.core.p23.marketdata.live.AutoHistory.symbolFor(g.symbols, g::matches, live.offered()) ?: return null
+        val timeframe = g.timeframe ?: Timeframe.H1
+        return com.fot.core.p23.marketdata.live.AutoHistory.Need(symbol, timeframe, g.days ?: com.fot.core.p23.marketdata.live.AutoHistory.defaultDays(timeframe))
+    }
+
+    /** True when a mission stopped only because no dataset of its market exists, and the owner chose none. */
+    private fun starved(m: ResearchMission) = m.state == MissionState.NEEDS_DATA && m.data == null && m.datasetId.isEmpty()
+
+    /**
+     * Downloads the bars that mission [m] lacks, once in this session, and waits. True when a dataset was saved, so the mission
+     * can go on. When the source is not connected, the note says what to do, and the mission goes on by itself after the login.
+     */
+    private fun fetchForMission(m: ResearchMission): Boolean {
+        if (!live.settings.autoHistory || !starved(m) || m.id in autoFetched) return false
+        val need = missionNeed(m) ?: return false
+        return when (val plan = historyPlan(need)) {
+            is com.fot.core.p23.marketdata.live.AutoHistory.Plan.Fetch -> { autoFetched += m.id; fetchHistory(plan).savedId() != null }
+            is com.fot.core.p23.marketdata.live.AutoHistory.Plan.Blocked -> { publish { autoHistoryNote = plan.reason }; false }
+            // Stored bars that the mission did not take are refused by its own checks; another download would not change that.
+            is com.fot.core.p23.marketdata.live.AutoHistory.Plan.Stored -> false
+        }
+    }
+
+    /** What the data center brings up to date now, such as "2 of 8: EURUSD", or null. */
+    var historyBatch: String? by mutableStateOf(null)
+        private set
+    private val batchRunning = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    /** The pairs that the data center shows, by group, how many match its search, and how many FOT knows in all. */
+    internal data class CenterPairs(val groups: List<Pair<String, List<String>>>, val matching: Int, val total: Int) {
+        val shown: Int get() = groups.sumOf { it.second.size }
+    }
+
+    /**
+     * The pairs of the data center, as in the directory of FoxTrader: without [search], what is followed, the directory of
+     * Dukascopy, the main pairs of Binance and what is stored; with it, every pair that FOT knows, the lists of the brokers
+     * included, whose symbol, name or other name holds it ("gold", "nas", "jpy", "dax").
+     */
+    internal fun dataCenterPairs(search: String = "", datasets: List<com.fot.core.p23.marketdata.catalog.DatasetManifest> = storedDatasets()): CenterPairs {
+        val plain = { s: String -> s.uppercase().filter { it.isLetterOrDigit() } }
+        val stored = datasets.filter { !it.isSynthetic && it.resolution.timeframe != null }.map { it.instrument.substringAfterLast(':') }
+        val base = (live.settings.instruments.map(com.fot.core.p23.marketdata.live.Brokers::symbolAt) + com.fot.core.p23.marketdata.live.Brokers.DUKASCOPY_DIRECTORY.map { it.symbol } +
+            com.fot.core.p23.marketdata.live.Brokers.main(com.fot.core.p23.marketdata.live.Broker.BINANCE) + stored).map { it.uppercase() }.distinctBy(plain)
+        val all = (base + live.offered().values.flatten().map { it.uppercase() }).distinctBy(plain)
+        val wanted = search.trim().uppercase()
+        val found = if (wanted.isEmpty()) base else all.filter { symbol ->
+            val known = com.fot.core.p23.marketdata.live.Brokers.dukascopy(symbol)
+            plain(wanted).let { q -> q.isNotEmpty() && (q in plain(symbol) || known != null && (q in plain(known.short) || known.aliases.any { q in plain(it) })) } ||
+                known != null && wanted in known.name.uppercase()
+        }
+        val shown = found.take(MAX_FOUND_PAIRS)
+        return CenterPairs(shown.groupBy(::pairGroup).toList().sortedBy { PAIR_GROUPS.indexOf(it.first) }, found.size, all.size)
+    }
+
+    /** Every dataset of the catalog. Reads the storage of the phone, so a screen reads it once per [revision]. */
+    internal fun storedDatasets(): List<com.fot.core.p23.marketdata.catalog.DatasetManifest> = datasetCatalog?.list().orEmpty()
+
+    /** The longest stored history of [symbol] with [timeframe] bars that tests use, or null. Reads the catalog. */
+    fun storedHistory(symbol: String, timeframe: Timeframe): com.fot.core.p23.marketdata.catalog.DatasetManifest? =
+        com.fot.core.p23.marketdata.live.AutoHistory.best(symbol, timeframe, datasetCatalog?.list().orEmpty())
+
+    /**
+     * Brings the history of [symbols] with [timeframe] bars up to date, one pair after another, on its own thread. A stored
+     * history that is long and fresh enough is kept. False when it is running already.
+     */
+    fun updateHistory(symbols: List<String>, timeframe: Timeframe): Boolean {
+        if (symbols.isEmpty() || !batchRunning.compareAndSet(false, true)) return false
+        brokerHistoryCancelled.set(false)
+        historyBatch = "1 of ${symbols.size}: ${symbols.first()}"
+        kotlin.concurrent.thread(name = "fot-data-center", isDaemon = true) {
+            var current = 0
+            val saved = ArrayList<String>()
+            val missed = LinkedHashMap<String, MutableList<String>>()
+            try {
+                for ((i, symbol) in symbols.withIndex()) {
+                    if (brokerHistoryCancelled.get()) break
+                    publish { historyBatch = "${i + 1} of ${symbols.size}: $symbol" }
+                    val need = com.fot.core.p23.marketdata.live.AutoHistory.Need(symbol, timeframe, com.fot.core.p23.marketdata.live.AutoHistory.defaultDays(timeframe))
+                    when (val plan = historyPlan(need)) {
+                        is com.fot.core.p23.marketdata.live.AutoHistory.Plan.Stored -> current++
+                        is com.fot.core.p23.marketdata.live.AutoHistory.Plan.Fetch -> fetchHistory(plan).let { o -> if (o.savedId() != null) saved += symbol else missed.getOrPut((o as? com.fot.core.p23.marketdata.live.BrokerHistory.Outcome.Failed)?.message ?: "The bars were not saved.") { ArrayList() } += symbol }
+                        // The pairs of one reason share one sentence, so the reason loses its pair.
+                        is com.fot.core.p23.marketdata.live.AutoHistory.Plan.Blocked -> com.fot.core.p23.marketdata.live.AutoHistory.shown(symbol).let { name ->
+                            missed.getOrPut(plan.reason.replace(" of $name", "").replace(" for $name", "")) { ArrayList() } += symbol
+                        }
+                    }
+                }
+            } finally {
+                batchRunning.set(false)
+                val text = listOfNotNull(
+                    "${timeframe.label}: ${saved.size} downloaded, $current up to date already.",
+                    saved.takeIf { it.isNotEmpty() }?.joinToString(prefix = "Downloaded: ", postfix = "."),
+                    *missed.map { (why, which) -> "${which.joinToString()}: $why" }.toTypedArray(),
+                    "Stopped.".takeIf { brokerHistoryCancelled.get() },
+                ).joinToString(" ")
+                publish { historyBatch = null; autoHistoryNote = text; revision++ }
+            }
+        }
+        return true
+    }
+
+    /** After a login: the first mission that waits for bars of [broker] gets them and goes on. */
+    private fun sourceReady(broker: com.fot.core.p23.marketdata.live.Broker) {
+        if (!live.settings.autoHistory) return
+        val ask = missionModel ?: ownerModel ?: return
+        val waiting = missions.firstOrNull { starved(it) && it.id !in autoFetched && missionNeed(it)?.let { n -> com.fot.core.p23.marketdata.live.AutoHistory.brokerFor(n.symbol, live.offered()) } == broker } ?: return
+        kotlin.concurrent.thread(name = "fot-auto-history", isDaemon = true) {
+            if (missionToken.get() == null && fetchForMission(waiting)) continueMission(waiting.id, ask, byOwner = false)
+        }
+    }
 
     /** Deletes the kept files of an unfinished download. Ignored while one is running. */
     fun discardArchiveDownload() {
@@ -570,6 +738,7 @@ class AutonomousController(
             ledgerClaim = { id -> p23Facade.memoryStore.findById(id) },
         )
         terminal.activity = ::activity
+        live.onSourceReady = ::sourceReady
         terminal.paperOverlaySource = { symbol, timeframeLabel ->
             paperEngine?.snapshot()?.takeIf { it.symbol == symbol && it.timeframeLabel == timeframeLabel }?.let { snap ->
                 PaperChartOverlay(
@@ -579,6 +748,8 @@ class AutonomousController(
                 )
             }
         }
+        terminal.ruleLayerSource = ::ruleLayerFor
+        terminal.olderBarsSource = live::loadOlder
         terminal.datasetPart = { id, asOfMs ->
             worker.execute { loadChartDataset(id, open = false, untilMs = asOfMs?.let { chartPartEnd(id, it) }) { asOfMs?.let(terminal::replayUntil) } }
         }
@@ -916,9 +1087,44 @@ class AutonomousController(
         else -> ExecutionCosts()
     }
 
+    /**
+     * The bars of Backtest Lab and walk-forward, and their source. On a live chart with automatic history, that is the long
+     * history of its market: the stored bars when they are long and fresh enough, otherwise downloaded first. A chart that
+     * cannot get it keeps its own bars, and the note says why. Waits for a download, so never on the main thread.
+     */
+    private fun labDataset(): Pair<ResolvedDataset, DatasetSource?>? {
+        val chosen = selectedDataset
+        if (chosen == null) chartHistory()?.let { return it }
+        return resolveResearchDataset()?.let { it to chosen }
+    }
+
+    private fun chartHistory(): Pair<ResolvedDataset, DatasetSource>? {
+        val pane = terminal.state.activePane()
+        // A replay tests what was known at its time, so it keeps the bars of the chart.
+        if (!live.settings.autoHistory || !terminal.isLive(pane) || terminal.state.replayAsOfMs != null) return null
+        val instrument = terminal.instrumentFor(pane)
+        val timeframe = pane.timeframe()
+        val need = com.fot.core.p23.marketdata.live.AutoHistory.Need(com.fot.core.p23.marketdata.live.Brokers.symbolAt(instrument), timeframe, com.fot.core.p23.marketdata.live.AutoHistory.defaultDays(timeframe))
+        val id = when (val plan = historyPlan(need)) {
+            is com.fot.core.p23.marketdata.live.AutoHistory.Plan.Stored -> plan.datasetId
+            is com.fot.core.p23.marketdata.live.AutoHistory.Plan.Fetch -> fetchHistory(plan, instrument).savedId() ?: return null
+            is com.fot.core.p23.marketdata.live.AutoHistory.Plan.Blocked -> { publish { autoHistoryNote = plan.reason + " Until then the test uses the bars of the chart." }; return null }
+        }
+        val source = DatasetSource.Catalog(id)
+        return when (val got = datasetResolver().resolve(source)) {
+            is DatasetResolveResult.Resolved -> got.dataset to source
+            is DatasetResolveResult.Unavailable -> { publish { autoHistoryNote = "The stored history cannot be read (${got.code}): ${got.message} The test uses the bars of the chart." }; null }
+        }
+    }
+
+    /** Says which bars a test of the lab used, when they are not the bars of the chart. */
+    private fun labBars(dataset: ResolvedDataset, source: DatasetSource?, chosen: DatasetSource?): String =
+        if (source == null || source == chosen) "" else " On the stored history of ${dataset.series.symbol} ${dataset.series.timeframe.label}: ${dataset.series.candles.size} bars" +
+            rangeLabel(dataset.series.candles.firstOrNull()?.openTimeEpochMs, dataset.series.candles.lastOrNull()?.openTimeEpochMs) + "."
+
     fun runBacktest() {
-        val source = selectedDataset
-        val dataset = resolveResearchDataset() ?: return
+        val chosen = selectedDataset
+        val (dataset, source) = labDataset() ?: return
         val now = nowMs()
         val base = ResearchStrategyFactory.baseTrend()
         val alt = ResearchStrategyFactory.structureMomentumCandidate()
@@ -938,7 +1144,7 @@ class AutonomousController(
                 ),
             )
         }
-        val msg = "Backtest Lab run ${report.runId}: status=${report.status}, trades=${report.metrics?.tradeCount ?: 0}."
+        val msg = "Backtest Lab run ${report.runId}: status=${report.status}, trades=${report.metrics?.tradeCount ?: 0}." + labBars(dataset, source, chosen)
         publish {
             latestBacktest = report
             latestComparison = comparison
@@ -948,8 +1154,8 @@ class AutonomousController(
     }
 
     fun runWalkForward() {
-        val source = selectedDataset
-        val dataset = resolveResearchDataset() ?: return
+        val chosen = selectedDataset
+        val (dataset, source) = labDataset() ?: return
         countShown(dataset.series, listOf(ResearchStrategyFactory.baseTrend(), ResearchStrategyFactory.structureMomentumCandidate(), ResearchStrategyFactory.ictTemplateCandidate()))
         val report = research.run("walk-forward-${nowMs()}-${labRuns.incrementAndGet()}", "Walk-forward of three rules on ${dataset.series.symbol}", ending = { "Walk-forward: ${it.overallVerdict}" }) { WalkForwardOptimizer.run(
             WalkForwardOptimizationRequest(
@@ -965,7 +1171,7 @@ class AutonomousController(
                 provenance = if (source == null && !terminal.isDataset()) null else dataset.provenance,
             ),
         ) }
-        val msg = "Walk-forward verdict: ${report.overallVerdict}. ${report.verdictReasons?.firstOrNull().orEmpty()}"
+        val msg = "Walk-forward verdict: ${report.overallVerdict}. ${report.verdictReasons?.firstOrNull().orEmpty()}" + labBars(dataset, source, chosen)
         publish { latestWalkForward = report; message = withCount(msg); revision++ }
     }
 
@@ -1308,6 +1514,9 @@ class AutonomousController(
                 revision++
             }
             refreshChartDatasets()
+            // A mission that found no bars gets them from the source of its market and goes on by itself.
+            val starving = end.getOrNull()?.takeIf(::starved)
+            if (starving != null && fetchForMission(starving) && continueMission(starving.id, ask, byOwner = false)) return@thread
             // The owner asked for it in the instruction. A replay or a task of Master AI that uses the chart goes first; then the buttons of the mission show it.
             val done = end.getOrNull()?.takeIf { it.state == MissionState.COMPLETE && it.goal.onChart && it.evidence.isNotEmpty() && it.viewBefore.isEmpty() }
             if (done != null) runCatching { if (onMain { terminal.state.replayAsOfMs == null && chat.tasks.working == null }) putEvidence(done.id, null) }.noted("Evidence of the mission on the chart")
@@ -1640,6 +1849,15 @@ class AutonomousController(
             ?: DatasetChoice.missing(selectedDataset)
     }
 
+    /** The group of the data center that [symbol] belongs to. */
+    private fun pairGroup(symbol: String): String = com.fot.core.p23.marketdata.live.Brokers.dukascopy(symbol)?.group ?: when (com.fot.core.model.InstrumentClassifier.classify(symbol)) {
+        com.fot.core.model.AssetClass.FX -> "Forex"
+        com.fot.core.model.AssetClass.METAL -> "Metals"
+        com.fot.core.model.AssetClass.INDEX -> "Indices"
+        com.fot.core.model.AssetClass.CRYPTO -> "Crypto"
+        else -> "Other"
+    }
+
     private fun rangeLabel(fromMs: Long?, toMs: Long?): String {
         if (fromMs == null || toMs == null) return ""
         val fmt = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }
@@ -1957,6 +2175,84 @@ class AutonomousController(
             is VersionStoreResult.Error -> "Review not started: ${r.code} — ${r.message}"
         }
         publish { message = msg; revision++ }
+    }
+
+    // ------------------------------------------------------------------ the approved rule on the live chart (§18)
+
+    private class RuleAnswer(val stamp: String, val view: com.fot.feature.workspace.terminal.RuleLayerView?)
+
+    /** The last answer for each market of a chart. The chart draws again when one comes. */
+    private var ruleAnswers: Map<String, RuleAnswer> by mutableStateOf(emptyMap())
+    private val ruleAsked: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+    private val ruleWorker by lazy {
+        java.util.concurrent.Executors.newSingleThreadExecutor { task -> Thread(task, "fot-rule-layer").apply { isDaemon = true; priority = Thread.MIN_PRIORITY } }
+    }
+
+    /**
+     * The approved rule of the market of [pane] on [bars]. Called while the chart draws: it answers with what it has, and
+     * when the rule, its tests, its alarm or the bars changed, it works out a new answer on its own thread.
+     */
+    private fun ruleLayerFor(pane: com.fot.core.charts.engine.ChartPaneState, bars: List<Candle>): com.fot.feature.workspace.terminal.RuleLayerView? {
+        val instrument = terminal.instruments.firstOrNull { it.id.value == pane.instrumentId } ?: return null
+        val timeframe = pane.timeframe()
+        val strategyId = com.fot.core.p23.qx.evolution.StrategyEvolution.strategyId(com.fot.core.p23.marketdata.live.Brokers.symbolAt(instrument), timeframe)
+        val versions = versionStore.versionsForStrategy(strategyId)
+        if (versions.isEmpty()) return null
+        val active = versionStore.activeVersionId(strategyId)
+        val version = com.fot.core.p23.qx.evolution.ApprovedRuleLayer.choose(versions, active) ?: return null
+        val seen = rules.tests.filter { it.versionId == version.versionId }
+        // Paper trades close on a new bar, so the bars stand for the alarm too.
+        val stamp = listOf(version.versionId, version.state, version.archived, active, seen.size, seen.lastOrNull()?.id, bars.size, bars.lastOrNull()?.openTimeEpochMs).joinToString("|")
+        val key = "${pane.instrumentId}|${pane.timeframeLabel}"
+        val have = ruleAnswers[key]
+        if (have?.stamp != stamp && ruleAsked.add("$key#$stamp")) {
+            val alarm = reviewSignals(version.versionId)?.second?.firstOrNull { it.flag == com.fot.core.autonomous.evolution.StrategyFlag.DEGRADATION_SUSPECTED }?.evidence
+            val series = orchestrator.buildMarketSeries(terminal.snapshotFor(pane)).copy(candles = bars)
+            ruleWorker.execute {
+                val view = runCatching { ruleView(instrument, version, active, series, alarm) }.getOrElse {
+                    com.fot.feature.workspace.terminal.RuleLayerView(version.name, "Not on these bars", "The rule could not run on these bars: ${it.javaClass.simpleName}.", drawn = false, fromMs = null, trades = emptyList())
+                }
+                publish { ruleAnswers = ruleAnswers + (key to RuleAnswer(stamp, view)) }
+                ruleAsked.remove("$key#$stamp")
+            }
+        }
+        return have?.view
+    }
+
+    /** Runs [version] on [series]. Reads files, so never on the main thread. */
+    private fun ruleView(
+        instrument: com.fot.core.model.Instrument, version: StrategyVersionRecord, active: String?, series: MarketSeries, alarm: String?,
+    ): com.fot.feature.workspace.terminal.RuleLayerView {
+        val planId = version.parametersNew[com.fot.core.p23.qx.evolution.StrategyEvolution.PLAN]
+        // The costs of its tests, so that the chart shows what was tested.
+        val costs = runCatching { qxPlanStore?.all()?.firstOrNull { it.specHash == planId }?.request?.costs }.getOrNull() ?: LiveSources.assumedCosts(instrument)
+        val tests = runCatching { forwardTests.all() }.getOrNull().orEmpty().filter { it.versionId == version.versionId }
+        val title = "${version.name}, version ${version.strategyVersion}"
+        fun price(p: Double) = String.format(java.util.Locale.ROOT, "%.${instrument.pricePrecision.coerceIn(0, 8)}f", p)
+        return when (val got = com.fot.core.p23.qx.evolution.ApprovedRuleLayer.layer(version, active, series, costs, tests, alarm)) {
+            is com.fot.core.p23.qx.evolution.ApprovedRuleLayer.Outcome.Stopped ->
+                com.fot.feature.workspace.terminal.RuleLayerView(title, "Stopped", "Its signals are not drawn. ${got.reason}", drawn = false, fromMs = null, trades = emptyList())
+            is com.fot.core.p23.qx.evolution.ApprovedRuleLayer.Outcome.Unavailable ->
+                com.fot.feature.workspace.terminal.RuleLayerView(title, "Not on these bars", got.reason, drawn = false, fromMs = null, trades = emptyList())
+            is com.fot.core.p23.qx.evolution.ApprovedRuleLayer.Outcome.Drawn -> {
+                val open = got.open
+                val trades = got.trades.map { t ->
+                    val drawn = TradeOverlayAdapters.fromSimulated(t, TradeSource.RULE)
+                    if (t === open) drawn.copy(exit = null, outcome = com.fot.core.charts.overlay.TradeOutcome.OPEN, rMultiple = null) else drawn
+                }
+                val side = open?.let { if (it.direction == com.fot.core.model.Direction.SHORT) "Short" else "Long" }
+                val count = got.trades.size
+                val now = if (open == null) "Now it is out of the market." else
+                    "Now ${side!!.lowercase()} from ${price(open.entryPrice)}, stop ${price(open.initialStopPrice)}" + (open.targetPrice.takeIf { it.isFinite() && it > 0.0 }?.let { ", target ${price(it)}" } ?: "") + "."
+                val signals = when (count) { 0 -> "No signal yet"; 1 -> "1 signal"; else -> "$count signals" }
+                com.fot.feature.workspace.terminal.RuleLayerView(
+                    title, state = side?.let { "$it now" } ?: if (count == 0) "No signal yet" else "Out of the market",
+                    text = "$signals on bars that its research never read, since ${com.fot.core.p23.agent.knowledge.KnowledgePack.day(got.fromMs)}. $now " +
+                        "Same engine and costs as its tests. Nothing here is an order, and no order leaves the phone.",
+                    drawn = true, fromMs = got.fromMs, trades = trades,
+                )
+            }
+        }
     }
 
     fun rejectVersion(versionId: String) {
@@ -3003,6 +3299,10 @@ class AutonomousController(
         private const val MAX_EVIDENCE_LINES = 3
         /** Bars that the chart shows of one finding. */
         private const val EVIDENCE_BARS = 240L
+        /** At most this many pairs on the list of the data center at once. */
+        private const val MAX_FOUND_PAIRS = 60
+        /** The groups of the data center, in this order. */
+        private val PAIR_GROUPS = listOf("Forex", "Metals", "Indices", "Crypto", "Other")
     }
 
 }
