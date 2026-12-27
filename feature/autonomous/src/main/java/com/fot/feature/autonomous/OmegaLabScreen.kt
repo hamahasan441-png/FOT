@@ -1,5 +1,7 @@
 package com.fot.feature.autonomous
 
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -60,7 +62,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 internal enum class LabSection(val label: String) {
-    NOW("Now"), QUEUE("Queue"), CLAIMS("Hypotheses"), STRATEGIES("Strategies"), WINDOWS("Windows"), COMPARE("Compare"), REJECTED("Rejected"), EVIDENCE("Evidence"), RESOURCES("Resources"),
+    NOW("Now"), QUEUE("Queue"), CLAIMS("Hypotheses"), STRATEGIES("Strategies"), WINDOWS("Windows"), COMPARE("Compare"), REJECTED("Rejected"), EVIDENCE("Evidence"), RESOURCES("Resources"), LEARNING("Learning"),
 }
 
 /** The badge of a mission. A mission that ended says how, and one that the system stopped says that too. */
@@ -95,7 +97,7 @@ fun OmegaLabScreen(controller: AutonomousController, onClose: () -> Unit, onOpen
             return@Column
         }
         LabPhases(m)
-        var section by rememberSaveable { mutableStateOf(LabSection.NOW) }
+        var section by rememberSaveable(m.id) { mutableStateOf(LabSection.NOW) }
         var open by rememberSaveable { mutableStateOf(true) }
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
             val tall = maxHeight
@@ -163,11 +165,26 @@ private fun LabPanel(controller: AutonomousController, m: ResearchMission, secti
         }
         if (!open) return@Column
         FotTabs(LabSection.entries.map { it.label }, section.ordinal, { choose(LabSection.entries[it]) }, testTagPrefix = "lab_tab")
+        val scroll = rememberScrollState()
+        LaunchedEffect(section, m.id) { scroll.scrollTo(0) }
         Column(
-            Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = t.space.space3, vertical = t.space.space2).testTag("lab_section_${section.name.lowercase()}"),
+            Modifier.weight(1f).fillMaxWidth().pointerInput(m.id, section) {
+                var distance = 0f
+                detectHorizontalDragGestures(
+                    onDragStart = { distance = 0f },
+                    onDragEnd = {
+                        if (kotlin.math.abs(distance) >= 56f * density) {
+                            val next = section.ordinal + if (distance < 0f) 1 else -1
+                            LabSection.entries.getOrNull(next)?.let(choose)
+                        }
+                    },
+                    onHorizontalDrag = { _, dx -> distance += dx },
+                )
+            }.verticalScroll(scroll).padding(horizontal = t.space.space3, vertical = t.space.space2).testTag("lab_section_${section.name.lowercase()}"),
             verticalArrangement = Arrangement.spacedBy(t.space.space3),
         ) {
             when (section) {
+                LabSection.LEARNING -> LabLearning(m)
                 LabSection.NOW -> LabNow(controller, m)
                 LabSection.QUEUE -> LabQueue(controller, m)
                 LabSection.CLAIMS -> searches?.let { LabClaims(m, it) } ?: LabReading()

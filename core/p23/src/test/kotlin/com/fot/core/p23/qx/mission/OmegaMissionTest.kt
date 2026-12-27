@@ -33,6 +33,16 @@ class OmegaMissionTest {
     private fun TestPhone.form(id: String, from: Int, to: Int, idea: String = "", budget: MissionBudget = MissionBudget(maxCandidates = 2, searchTrials = 0)) =
         runner.create(MissionForm(id, at(from), at(to), idea, budget)).let { it as? MissionRunner.Created.Saved ?: throw AssertionError("$it") }.mission
 
+    @Test fun secondaryFailuresBlockRetriesOnTheSameBars() {
+        val cost = MissionCritique(FailureCause.COSTS, "")
+        assertTrue(cost.permitsRefinement)
+        assertTrue(cost.copy(also = listOf(FailureCause.LATE)).permitsRefinement)
+        for (cause in FailureCause.entries.filterNot { it.canChange }) {
+            assertFalse(cost.copy(cause = cause).permitsRefinement)
+            assertFalse(cost.copy(also = listOf(cause)).permitsRefinement)
+        }
+    }
+
     @Test fun theSearchOfAMissionFindsARealEffectAndEveryTrialCounts() {
         val phone = phone()
         val id = phone.import(24_000, pull = 0.01, seed = 1)

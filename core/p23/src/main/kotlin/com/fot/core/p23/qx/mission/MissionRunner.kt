@@ -721,7 +721,9 @@ class MissionRunner(
             if (tests == null) facts += "Earlier tests cannot be read, so nothing was taken from them."
             // A question brings its rules with it, and other markets are questions of their own.
             else if (m.question == null) transfer(tests, facts)
-            while (m.aiRequests < m.budget.aiProposals) {
+            // Reserve one already authorized request for a challenger after the first tests.
+            val initial = m.budget.aiProposals - if (feedbackEnabled) 1 else 0
+            while (m.aiRequests < initial) {
                 pausePoint()
                 if (overTime) { facts += "No time is left for more AI proposals."; break }
                 // Saved first: an answer that is lost has still been paid for.
@@ -777,10 +779,47 @@ class MissionRunner(
         }
         private val tested get() = m.candidates.count { it.state == CandidateState.TESTED || it.state == CandidateState.NOT_VALID }
 
+        private val feedbackEnabled get() = m.budget.aiProposals >= 2 &&
+            m.budget.maxCandidates >= 3 && m.question == null
+
+        private fun feedback(): String? {
+            if (!feedbackEnabled || m.aiRequests != m.budget.aiProposals - 1 ||
+                tested >= m.budget.maxCandidates || usedUp || m.holdout != null) return null
+            val checked = m.candidates.filter { it.state == CandidateState.TESTED }
+            if (checked.isEmpty()) return null
+            pausePoint()
+            // Only controlled labels and counts leave the device alongside the original idea.
+            val evidence = checked.joinToString("\n") { c ->
+                val why = MissionCritique.of(c)
+                val checks = why?.let { (listOf(it.cause) + it.also).joinToString { cause -> cause.name } }.orEmpty()
+                "${c.draft.recipe.family.name}: ${c.verdict}, ${c.trades} trades, $checks"
+            }
+            val goal = ("Development checks only. Propose a distinct, falsifiable mechanism. " +
+                "Avoid parameter tuning and explain what would disprove it.\n" +
+                m.goal.text.take(300) + "\n" + evidence).take(1_000)
+            save(m.copy(aiRequests = m.aiRequests + 1))
+            val answer = try { propose(m, range(), goal) } catch (_: Exception) {
+                QxDiscoveryResult.Blocked("No usable answer.")
+            }
+            return when (answer) {
+                is QxDiscoveryResult.Blocked -> "AI challenger unavailable: ${answer.reason.take(160)}"
+                is QxDiscoveryResult.Proposed -> if (add("AI proposal: challenger", answer.draft))
+                    "AI challenger added after ${checked.size} development tests." else "AI challenger duplicated a rule or was invalid."
+            }
+        }
+
         private fun test(): Result {
             // A third of the budget is kept for a second try of the rules that nearly passed.
             testUntil(maxOf(1, m.budget.maxCandidates - m.budget.maxCandidates / 3))
-            return verdicts("tested")
+            val note = feedback()
+            // A saved challenger is also picked up after a pause or process restart.
+            val challenger = waiting().firstOrNull { it.origin == "AI proposal: challenger" }
+            if (challenger != null && tested < m.budget.maxCandidates && !usedUp) {
+                pausePoint()
+                test(challenger)
+            }
+            val result = verdicts("tested")
+            return if (note == null) result else Result(result.summary, listOf(note) + result.facts)
         }
 
         private fun verdicts(what: String): Result {
@@ -839,9 +878,15 @@ class MissionRunner(
         }
 
         /** A smaller search that begins with the failed rules whose entries beat chance. Null when there is none or no place for its result. */
+        private fun retrySeeds() = m.candidates.filter { c ->
+            c.state == CandidateState.TESTED && c.refines == null && c.origin != "Evolution" &&
+                c.verdict in setOf("REJECTED", "INCONCLUSIVE") && c.passed(RandomEntryTest.METHOD) &&
+                (c.critique ?: MissionCritique.of(c))?.permitsRefinement == true
+        }.sortedBy { if (it.critique?.cause == FailureCause.COSTS) 0 else 1 }
+
         private fun evolve(room: Int): DnaResult? {
-            if (!searching || room <= 0) return null
-            val from = m.candidates.filter { it.state == CandidateState.TESTED && it.verdict != "ACCEPTED" && it.passed(RandomEntryTest.METHOD) }.mapNotNull { c -> c.draft.recipe.dna?.let { DnaStart(it, "rule-${c.number}") } }
+            if (!searching || room <= 0 || m.question?.kind == QuestionKind.ELSEWHERE) return null
+            val from = retrySeeds().mapNotNull { c -> c.draft.recipe.dna?.let { DnaStart(it, "rule-${c.number}") } }
             if (from.isEmpty()) return null
             val r = searched(2, from, maxOf(DnaSearch.MIN_TRIALS, m.budget.searchTrials / 4), 1.0)
             val byNumber = r.trials.associateBy { it.number }
@@ -855,7 +900,7 @@ class MissionRunner(
             // On another market only the rule as it is tells something.
             if (m.question?.kind != QuestionKind.ELSEWHERE && m.candidates.none { it.refines != null }) {
                 // Only an entry that beats random entries is worth a second try. Changing the others would fit noise.
-                for (c in m.candidates.filter { it.verdict in setOf("REJECTED", "INCONCLUSIVE") && it.passed(RandomEntryTest.METHOD) }) {
+                for (c in retrySeeds().filter { it.critique?.cause == FailureCause.COSTS }) {
                     if (tested + waiting().count { it.refines != null } >= m.budget.maxCandidates) break
                     val r = c.draft.recipe
                     val stop = minOf(3.0, Math.round(r.atrMultiple * 16) / 10.0)
@@ -873,8 +918,8 @@ class MissionRunner(
             critique()
             val tries = m.candidates.filter { it.refines != null }
             val all = verdicts("tested in total").let { v -> if (evolved == null) v else Result(v.summary, listOf("Search from rules that nearly passed: ${evolved.answer()}") + v.facts) }
-            val none = if (m.candidates.any { it.state == CandidateState.TESTED && it.verdict != "ACCEPTED" && it.passed(RandomEntryTest.METHOD) }) "No second try was made, because the budget was used or the stop is wide already."
-                else "No failed rule had an entry better than chance, so none was changed."
+            val none = if (retrySeeds().isNotEmpty()) "No new candidate fit the available search and stop limits."
+                else "No failed rule qualified for a retry on these bars. See the failure checks."
             return Result(if (tries.isEmpty()) "$none ${all.summary}" else "${rules(tries.size)} got a second try. ${all.summary}", all.facts)
         }
 
