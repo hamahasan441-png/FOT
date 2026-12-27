@@ -127,7 +127,7 @@ data class SnrzSignal(
     val end: SnrzEnd? = null, val endedMs: Long? = null,
     /** In units of the risk, before costs. */
     val result: Double? = null,
-    /** When this phone alerted, or null. */
+    /** When this phone found it in time and told it, or null for one that was found afterwards. */
     val alertedMs: Long? = null,
 ) {
     val long: Boolean get() = side == Direction.LONG

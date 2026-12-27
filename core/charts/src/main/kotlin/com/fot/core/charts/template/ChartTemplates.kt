@@ -48,6 +48,8 @@ object ChartLayers {
     const val MARKET_EVENTS = "market_events"
     /** V5 C03: higher-timeframe candles aggregated from the same dataset, point-in-time correct. */
     const val HTF_OVERLAY = "htf_overlay"
+    /** The zones and signals of SNRZ, read on several bar sizes. While it is hidden, nothing is read. */
+    const val SNRZ = "snrz"
 
     val all: List<ChartLayerSpec> = listOf(
         ChartLayerSpec(CANDLES, "Price series", "Chart"),
@@ -71,6 +73,7 @@ object ChartLayers {
         ChartLayerSpec(ORDERS_POSITIONS, "Virtual orders / positions", "Virtual"),
         ChartLayerSpec(MARKET_EVENTS, "Market events", "Events", drawn = false),
         ChartLayerSpec(HTF_OVERLAY, "Higher-timeframe overlay", "Analysis"),
+        ChartLayerSpec(SNRZ, "SNRZ zones and signals", "Strategy"),
     )
 
     val ids: List<String> = all.map { it.id }
@@ -90,7 +93,7 @@ object ChartLayers {
     )
 
     fun defaultVisibility(): Map<String, Boolean> = ids.associateWith { id ->
-        id !in setOf(VOLUME, SESSIONS, SMC_EVIDENCE, STRATEGY_SIGNALS, RISK_OVERLAYS, ORDERS_POSITIONS, MARKET_EVENTS, HTF_OVERLAY) &&
+        id !in setOf(VOLUME, SESSIONS, SMC_EVIDENCE, STRATEGY_SIGNALS, RISK_OVERLAYS, ORDERS_POSITIONS, MARKET_EVENTS, HTF_OVERLAY, SNRZ) &&
             !id.startsWith("ai_")
     }
 }
@@ -108,7 +111,10 @@ enum class ReadingMode(val label: String, val about: String) {
 data class LayerSettings(
     val visibility: Map<String, Boolean> = ChartLayers.defaultVisibility(),
     val order: List<String> = ChartLayers.ids,
-)
+) {
+    /** What was saved before a layer existed does not name it. The layer then stands at the end and is hidden. */
+    fun complete(): LayerSettings = (ChartLayers.ids - order.toSet()).let { if (it.isEmpty()) this else copy(order = order + it) }
+}
 
 @Serializable
 data class ChartVisualSettings(
@@ -130,6 +136,7 @@ data class ChartVisualSettings(
 @Serializable
 data class ChartConfigSettings(
     val chartType: ChartType = ChartType.CANDLESTICK,
+    /** Empty when the template keeps the market that the chart shows. */
     val defaultSymbol: String = "EURUSD",
     val defaultTimeframe: String = "1H",
     val priceScale: PriceScale = PriceScale.LINEAR,
@@ -161,6 +168,7 @@ data class WorkspaceLayoutSettings(
     ),
 )
 
+@OptIn(ExperimentalSerializationApi::class)
 @Serializable
 data class ChartTemplate(
     val id: String,
@@ -175,6 +183,8 @@ data class ChartTemplate(
     val indicators: List<IndicatorDisplayConfig> = emptyList(),
     val layers: LayerSettings = LayerSettings(),
     val workspace: WorkspaceLayoutSettings = WorkspaceLayoutSettings(),
+    /** The mode of the engines that belongs to this look, or null when the owner's own one stays. */
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val reading: ReadingMode? = null,
 )
 
 object ChartTemplateDefaults {
@@ -186,6 +196,7 @@ object ChartTemplateDefaults {
         quantFlow(nowMs),
         aiIntelligence(nowMs),
         multiTimeframe(nowMs),
+        snrz(nowMs),
     )
 
     private fun cleanPriceAction(nowMs: Long): ChartTemplate {
@@ -321,6 +332,36 @@ object ChartTemplateDefaults {
         )
     }
 
+    /** The pair of the worked example of the course: zones on one hour above, confirmations on five minutes below. */
+    private fun snrz(nowMs: Long): ChartTemplate = ChartTemplate(
+        id = "builtin.snrz",
+        name = "SNRZ Multi-Timeframe",
+        description = "SNRZ zones of 1H above and their confirmation on 5m below, for the market that the chart shows. Signals with entry, stop, two targets and a stop that moves to the entry. All six pairs of bar sizes are read at once.",
+        isBuiltIn = true,
+        createdAtEpochMs = nowMs,
+        updatedAtEpochMs = nowMs,
+        visual = ChartVisualSettings(bullColorToken = "info", bearColorToken = "textPrimary", wickBullColorToken = "info", wickBearColorToken = "textPrimary", showGrid = false),
+        chart = ChartConfigSettings(
+            chartType = ChartType.CANDLESTICK,
+            defaultSymbol = "",
+            defaultTimeframe = "5m",
+            visibleHistoryBars = 100,
+            layout = ChartPaneLayout.TWO_VERTICAL,
+            linkSymbol = true,
+            linkTimeframe = false,
+            linkCrosshair = true,
+            multiChartTimeframes = listOf("1H", "5m"),
+        ),
+        // The cloud of the course is context for the eye. No signal needs it.
+        indicators = listOf(
+            IndicatorDisplayConfig(indicatorId = "ichimoku", label = "Ichimoku 9 / 26 / 52", params = mapOf("tenkan" to 9.0, "kijun" to 26.0, "senkouB" to 52.0), pane = "OVERLAY"),
+        ),
+        layers = LayerSettings(visibility = ChartLayers.defaultVisibility() + mapOf(ChartLayers.SNRZ to true, ChartLayers.GRID to false)),
+        workspace = WorkspaceLayoutSettings(mode = ChartMode.FOCUS, rightPanel = "INDICATORS", rightCollapsed = true, leftCollapsed = true, bottomCollapsed = true),
+        // Two answers with two plans on one chart would only confuse.
+        reading = ReadingMode.OFF,
+    )
+
     /** Captures the current chart state + surrounding layout as a new template draft. */
     fun captureFromState(
         id: String,
@@ -366,11 +407,12 @@ object ChartTemplateDefaults {
         val count = template.chart.layout.count
         val tfs = template.chart.multiChartTimeframes.ifEmpty { listOf(template.chart.defaultTimeframe) }
         val visibility = template.layers.visibility
+        val market = template.chart.defaultSymbol.ifEmpty { base?.activePane()?.instrumentId ?: ChartConfigSettings().defaultSymbol }
         val panes = (0 until count).map { i ->
             val existing = base?.panes?.getOrNull(i)
             ChartPaneState(
                 paneId = existing?.paneId ?: if (i == 0) "main" else "pane_${i + 1}",
-                instrumentId = template.chart.defaultSymbol,
+                instrumentId = market,
                 timeframeLabel = tfs.getOrElse(i) { tfs.last() },
                 chartType = template.chart.chartType,
                 showVolume = visibility[ChartLayers.VOLUME] ?: true,
@@ -505,7 +547,7 @@ class ChartTemplateRepository(
             }.getOrNull()
             if (legacy != null) {
                 val safeId = if (legacy.id.startsWith("builtin.") || legacy.id.startsWith("ai.draft.")) "user.migrated_template" else legacy.id
-                val migrated = legacy.copy(id = safeId, isBuiltIn = false, schemaVersion = ChartTemplateDefaults.CURRENT_SCHEMA_VERSION)
+                val migrated = legacy.copy(layers = legacy.layers.complete(), id = safeId, isBuiltIn = false, schemaVersion = ChartTemplateDefaults.CURRENT_SCHEMA_VERSION)
                 if (validate(migrated).isEmpty()) {
                     templates[migrated.id] = migrated
                     lastLoadWarning = "Legacy single-template store migrated to schema v${ChartTemplateDefaults.CURRENT_SCHEMA_VERSION}."
@@ -527,7 +569,7 @@ class ChartTemplateRepository(
         }
         var skipped = 0
         var futureSkipped = 0
-        decoded.templates.forEach { stored ->
+        decoded.templates.map { it.copy(layers = it.layers.complete()) }.forEach { stored ->
             val candidate = when {
                 stored.schemaVersion == ChartTemplateDefaults.CURRENT_SCHEMA_VERSION -> stored
                 isUnknownFuture(stored) -> {
@@ -655,7 +697,7 @@ class ChartTemplateRepository(
         if (v.gridLineStyle !in setOf("solid", "dashed", "dotted", "none")) errors += "Unknown gridLineStyle '${v.gridLineStyle}'"
         if (v.crosshairStyle !in setOf("solid", "dashed", "dotted")) errors += "Unknown crosshairStyle '${v.crosshairStyle}'"
         val c = template.chart
-        if (c.defaultSymbol.isBlank() || c.defaultSymbol.length > 16) errors += "defaultSymbol must be 1..16 characters"
+        if (c.defaultSymbol != c.defaultSymbol.trim() || c.defaultSymbol.length > 16) errors += "defaultSymbol must have at most 16 characters, or be empty to keep the market of the chart"
         if (Timeframe.entries.none { it.label == c.defaultTimeframe }) errors += "Unknown defaultTimeframe '${c.defaultTimeframe}'"
         if (c.timeScale !in setOf("UTC", "LOCAL")) errors += "timeScale must be UTC or LOCAL"
         if (c.visibleHistoryBars !in 20..600) errors += "visibleHistoryBars must be within 20..600"
@@ -858,7 +900,7 @@ class ChartTemplateRepository(
         }
         val migrated = runCatching { ChartTemplateMigrations.migrate(jsonText) }
             .getOrElse { return TemplateOutcome.Error("INVALID_JSON", it.message ?: "Invalid template JSON") }
-        val decoded = runCatching { json.decodeFromString(ChartTemplate.serializer(), migrated) }
+        val decoded = runCatching { json.decodeFromString(ChartTemplate.serializer(), migrated).let { it.copy(layers = it.layers.complete()) } }
             .getOrElse { return TemplateOutcome.Error("INVALID_TEMPLATE", "Template JSON does not match schema v${ChartTemplateDefaults.CURRENT_SCHEMA_VERSION}: ${it.message?.take(140)}") }
         val errors = validate(decoded)
         if (errors.isNotEmpty()) return TemplateOutcome.Error("INVALID_TEMPLATE", errors.joinToString("; "))
@@ -916,6 +958,8 @@ data class TerminalSession(
     @EncodeDefault(EncodeDefault.Mode.NEVER) val reading: ReadingMode? = null,
     /** IDs of the markets that the engines compare with the one on the chart. */
     @EncodeDefault(EncodeDefault.Mode.NEVER) val compared: List<String> = emptyList(),
+    /** The pair of bar sizes that the owner chose for SNRZ, or null when it follows the chart. */
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val snrz: String? = null,
 )
 
 /**
@@ -953,7 +997,7 @@ class TerminalSessionStore(private val read: () -> String?, private val write: (
                 lastLoadWarning = "Terminal session schema ${decoded.schemaVersion} unsupported; defaults used."
                 null
             } else {
-                decoded
+                decoded.copy(layers = decoded.layers?.complete())
             }
         }.getOrElse { error ->
             lastLoadWarning = "Terminal session unreadable (${error.javaClass.simpleName}); defaults used."

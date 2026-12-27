@@ -725,3 +725,17 @@ The owner asked for the strongest next step and accepted this one: repair CI, th
 Not run here: the other tests of `:app` and of the other modules, lint, the app files, and anything on a phone. CI runs the first three after the push.
 
 **Next step:** the owner still has to say whether the Dukascopy login works on the phone, and has to make the key of the signed app (`tools/signing/make_key.sh`).
+
+## 2026-12-27, session 6: SNRZ on several bar sizes
+
+The owner gave a course book about supports and resistances (SNRZ) and asked for the whole system on several bar sizes, with signals, as a template. Later they
+asked that it reads the live market, tells nothing that is not true, and that old signals stay.
+
+- **The rules** are in `docs/SNRZ.md` in our own words, with what the book leaves open and how FOT decided it. The book is not in the repository.
+- **The measurement was written down first** (`4c5eaf72`), then run: 6,464 signals on six markets, January to November 2026. **It does not show a gain.** Before costs
+  +0.024 times the risk (t 1.62, which can be luck), after 0.02 % -0.209, after 0.10 % -1.143. The order of strength of the book did not separate good from bad trades.
+  No constant was changed because of this. The page of SNRZ, the messages of the phone and the tool of Master AI say it.
+- **Built:** `SnrzEngine` (zones, topics, six pairs, signals), `SnrzReader`, `SnrzLedger` (a written signal never changes and stays), the layer "SNRZ", its pill and page, the
+  template "SNRZ Multi-Timeframe", messages of the phone for chosen pairs, and the tool `ReadSnrz`. The buttons lead to the paper order form that was there before.
+- **A trap on the way:** a new chart layer made every older saved template and session invalid, because their order of layers lacked it. They would have been dropped at the
+  next start. `LayerSettings.complete()` adds what is missing, with a test that reads such an old file.

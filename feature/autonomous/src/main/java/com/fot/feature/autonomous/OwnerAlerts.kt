@@ -14,7 +14,13 @@ import com.fot.core.p23.marketdata.live.LiveSeriesId
 import com.fot.core.p23.marketdata.live.LiveSources
 import com.fot.core.p23.omega.chart.AlertRules
 import com.fot.core.p23.omega.chart.ReadMarket
+import com.fot.core.charts.template.ChartLayers
 import com.fot.core.charts.template.ReadingMode
+import com.fot.core.model.Instrument
+import com.fot.core.p23.omega.chart.WatchedSnrz
+import com.fot.core.p23.omega.snrz.SnrzRequest
+import com.fot.core.p23.omega.snrz.SnrzRoute
+import com.fot.core.p23.omega.snrz.SnrzSignal
 import com.fot.core.p23.omega.chart.ReadingRequest
 import com.fot.core.p23.omega.chart.WatchedMarket
 import com.fot.core.p23.omega.engine.SignalRecord
@@ -28,7 +34,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
-enum class AlertKind { SIGNAL, MISSION }
+enum class AlertKind { SIGNAL, MISSION, SNRZ }
 
 /** One message of the phone. The same [id] never makes a second one. */
 class OwnerAlert(val kind: AlertKind, val id: String, val title: String, val text: String, val symbol: String = "", val timeframe: String = "")
@@ -60,16 +66,16 @@ class OwnerAlerts internal constructor(file: File?, private val controller: Auto
     fun appVisible(on: Boolean) { visible = on }
 
     private fun change(next: AlertRules): Boolean {
-        val before = rules.watched.isNotEmpty()
+        val before = rules.looks
         rules = next
         val saved = store?.save(next) ?: true
         message = if (saved) null else "This choice could not be saved. It counts until the app ends."
-        if (next.watched.isNotEmpty() != before) schedule(next.watched.isNotEmpty())
+        if (next.looks != before) schedule(next.looks)
         return saved
     }
 
     /** A new start of the app, also after a restore on another phone. */
-    fun appStarted() { if (rules.watched.isNotEmpty()) schedule(true) }
+    fun appStarted() { if (rules.looks) schedule(true) }
 
     fun tellMissions(on: Boolean) = change(rules.copy(missions = on))
 
@@ -80,10 +86,21 @@ class OwnerAlerts internal constructor(file: File?, private val controller: Auto
     fun watch(series: DeskSeries) { if (rules.watched.size < MAX_WATCHED && rules.watched.none { it.series.same(series) }) change(rules.copy(watched = rules.watched + WatchedMarket(series))) }
     fun forget(series: DeskSeries) { change(rules.copy(watched = rules.watched.filterNot { it.series.same(series) })) }
 
+    /** The live market on the chart with its pair of SNRZ when it can be watched, or null. */
+    fun offeredSnrz(): WatchedSnrz? = controller.terminal.run { liveOnChart()?.takeIf { isLayerVisible(ChartLayers.SNRZ) }?.let { WatchedSnrz(it.instrument, snrzRoute()) } }
+        ?.takeIf { s -> rules.snrz.size < MAX_WATCHED && rules.snrz.none { it.same(s) } }
+
+    fun watchSnrz(w: WatchedSnrz) { if (rules.snrz.size < MAX_WATCHED && rules.snrz.none { it.same(w) }) change(rules.copy(snrz = rules.snrz + w)) }
+    fun forgetSnrz(w: WatchedSnrz) { change(rules.copy(snrz = rules.snrz.filterNot { it.same(w) })) }
+
     /** Reads every watched market that has a new finished bar. [done] is called in any case. Any thread. */
     fun look(done: () -> Unit = {}) = looks.execute {
         try {
-            if (controller.backups?.working == null) HashMap<String, Long?>().let { times -> controller.onMain { rules.watched }.forEach { read(it, times) } }
+            if (controller.backups?.working == null) HashMap<String, Long?>().let { times ->
+                val now = controller.onMain { rules }
+                now.watched.forEach { read(it, times) }
+                now.snrz.groupBy { it.instrument.id }.values.forEach { readSnrz(it, times) }
+            }
         } finally { done() }
     }
 
@@ -113,6 +130,32 @@ class OwnerAlerts internal constructor(file: File?, private val controller: Auto
         if (answered.await(READ_MS, TimeUnit.MILLISECONDS)) note(s, until, "")
     }
 
+    /** Reads one market in every size, as the chart does, when a small bar of one of [pairs] has ended. All pairs are saved, and the watched ones are told. */
+    private fun readSnrz(pairs: List<WatchedSnrz>, times: MutableMap<String, Long?>) {
+        val market = pairs.first().instrument
+        fun note(problem: String, until: Long?) = controller.onMain {
+            val next = rules.copy(snrz = rules.snrz.map { if (it.instrument.id == market.id) it.copy(problem = problem, readUntilMs = until ?: it.readUntilMs) else it })
+            if (next != rules) change(next)
+        }
+        val from = LiveSources.identity(market)
+        val now = times.getOrPut(from.feedId) { runCatching { controller.live.askedNow(market) }.noted("Time of the market").getOrNull() } ?: return note("The market is switched off or did not answer.", null)
+        if (pairs.none { now >= it.readUntilMs + it.route.confirm.ms + SETTLE_MS }) return
+        val series = SnrzRoute.wanted().map { size ->
+            val step = size.minutes * 60_000L
+            val got = runCatching { controller.live.barsSince(LiveSeriesId(market, size), (now / step - SNRZ_BARS + 1) * step, SNRZ_BARS) }.getOrElse { ProviderResult.Failure("NO_ANSWER", "The market did not answer: ${it.javaClass.simpleName}.") }
+            // With one size missing the others would be read in another way than on the chart.
+            val bars = when (got) { is ProviderResult.Failure -> return note(got.message, null); is ProviderResult.Success -> got.value }
+            MarketSeries(market.id.value, size, bars, from.feedId, from.displayName, isSynthetic = false)
+        }
+        val request = SnrzRequest(market.id.value, from.feedId, false, series, now, live = true)
+        val answered = CountDownLatch(1)
+        controller.terminal.snrz.reader.watch(request) { new ->
+            new.filter { s -> pairs.any { it.route == s.route } }.forEach { post(snrz(it, market, now)) }
+            answered.countDown()
+        }
+        if (answered.await(READ_MS, TimeUnit.MILLISECONDS)) note("", pairs.minOf { it.route.confirm.ms }.let { request.asOfMs / it * it })
+    }
+
     private fun note(series: DeskSeries, until: Long, problem: String) = controller.onMain {
         val next = rules.copy(watched = rules.watched.map { if (it.series.same(series)) it.copy(readUntilMs = until, problem = problem) else it })
         if (next != rules) change(next)
@@ -126,6 +169,14 @@ class OwnerAlerts internal constructor(file: File?, private val controller: Auto
 
     /** The owner tapped a message. Opens the market of a signal with the signal chosen. Main thread. */
     fun open(kind: AlertKind, id: String, symbol: String, timeframe: String) {
+        if (kind == AlertKind.SNRZ) {
+            val route = SnrzRoute.entries.firstOrNull { it.name == timeframe } ?: return
+            val market = controller.terminal.liveSettings.instruments.firstOrNull { it.id.value == symbol } ?: return
+            controller.live.openOnChart(market.id.value)
+            controller.terminal.showSnrz(route, id)
+            tapped = true
+            return
+        }
         if (kind != AlertKind.SIGNAL) return
         val bar = Timeframe.entries.firstOrNull { it.label == timeframe } ?: return
         // The message can be older than the settings, and any app can send one that looks the same.
@@ -144,10 +195,21 @@ class OwnerAlerts internal constructor(file: File?, private val controller: Auto
         const val MAX_WATCHED = 5
         /** As many as the engines use on the chart, so both read the same. */
         internal const val BARS = 2_000
+        /** As many as the live feed gives the chart for each size. */
+        internal const val SNRZ_BARS = 500
         private const val SETTLE_MS = 3_000L
         private const val READ_MS = 60_000L
 
         private fun DeskSeries.same(o: DeskSeries) = instrument.id == o.instrument.id && timeframe == o.timeframe
+
+        private fun WatchedSnrz.same(o: WatchedSnrz) = instrument.id == o.instrument.id && route == o.route
+
+        internal fun snrz(s: SnrzSignal, market: Instrument, nowMs: Long): OwnerAlert {
+            fun price(v: Double) = String.format(java.util.Locale.ROOT, "%.${market.pricePrecision}f", v)
+            val age = ((nowMs - s.closedMs) / 60_000).coerceAtLeast(0)
+            return OwnerAlert(AlertKind.SNRZ, s.id, "SNRZ ${if (s.long) "BUY" else "SELL"}: ${market.symbol} ${s.route.label}",
+                "Confirmed ${if (age == 0L) "just now" else "$age min ago"}. Entry ${price(s.entry)}, stop ${price(s.stop)}, targets ${price(s.first)} and ${price(s.second)}. Fixed rules, not proven on the past. Not a forecast and not advice.", s.symbol, s.route.name)
+        }
 
         internal fun signal(r: SignalRecord, s: DeskSeries, standing: ExamWords.Standing): OwnerAlert {
             fun price(v: Double) = String.format(java.util.Locale.ROOT, "%.${s.instrument.pricePrecision}f", v)

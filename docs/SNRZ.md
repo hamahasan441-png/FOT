@@ -79,3 +79,67 @@ BTC, ETH and SOL perpetual. Public 5-minute candles of Binance, January to Novem
 **What follows.** The signals are built in any case, because the owner asked for them. If B fails, the page of SNRZ and every alert say that they are not
 proven. If C fails, the page says that the strength is the order of the book and did not separate good from bad trades. No constant is changed because of
 the result. A change would need markets that this measurement has not read.
+
+## 3 What came out
+
+Measured on 27 December 2026 with `./gradlew :core:p23:realDataCheck --args="--dir=<folder> --accept-terms --steps=snrz"`, right after section 2 was committed.
+6,464 signals. Results are in units of the risk, so +1.00 is one full stop distance.
+
+| Market | Bars of 5m | Signals | First target | Second target | Before costs | After 0.02 % | After 0.10 % | After 0.24 % |
+|---|---|---|---|---|---|---|---|---|
+| XAUUSDT perpetual | 96,192 | 1,035 | 42 % | 22 % | +0.005 | -0.302 | -1.532 | -3.683 |
+| XAGUSDT perpetual | 94,344 | 903 | 41 % | 20 % | -0.017 | -0.147 | -0.671 | -1.587 |
+| EURUSDT spot | 96,192 | 858 | 44 % | 20 % | +0.024 | -0.774 | -3.965 | -9.550 |
+| BTCUSDT perpetual | 96,192 | 1,297 | 46 % | 21 % | +0.043 | -0.093 | -0.634 | -1.582 |
+| ETHUSDT perpetual | 96,192 | 1,102 | 45 % | 23 % | +0.065 | -0.035 | -0.432 | -1.128 |
+| SOLUSDT perpetual | 96,192 | 1,269 | 44 % | 22 % | +0.014 | -0.067 | -0.393 | -0.964 |
+| All | | 6,464 | 44 % | 21 % | +0.024 | -0.209 | -1.143 | -2.778 |
+
+| | Question | Answer |
+|---|---|---|
+| A | Do the signals gain before costs? | **Not shown.** +0.024 with t 1.62. That can be luck |
+| B | Do they gain after 0.10 %? | **No.** -1.143 with t -22.84. Even 0.02 % is too much for them: -0.209 with t -13.01 |
+| C | Does the order of strength help? | **No.** Strong minus weak is -0.003 with t -0.06 |
+
+**The costs decide.** The stop lies behind a zone of the small bars, so the risk is small and the same costs are a large part of it.
+
+| Pair | Signals | First target | Second target | Before costs | t | After 0.02 % | After 0.10 % |
+|---|---|---|---|---|---|---|---|
+| 15m, then 5m | 1,840 | 44 % | 22 % | +0.001 | 0.04 | -0.311 | -1.560 |
+| 1H, then 5m | 3,296 | 42 % | 20 % | -0.002 | -0.09 | -0.239 | -1.186 |
+| 1H, then 15m | 636 | 47 % | 24 % | +0.076 | 1.22 | -0.065 | -0.630 |
+| 4H, then 30m | 488 | 47 % | 24 % | +0.132 | 2.60 | +0.028 | -0.387 |
+| 1D, then 1H | 204 | 45 % | 23 % | +0.232 | 1.85 | +0.164 | -0.106 |
+
+The larger pairs look better, and only they stay above zero with the lowest costs. That is a lead and no proof: five pairs were looked at, and the best of five
+is often lucky. 1W with 4H gave no signal, because eleven months hold too few weeks. The trend, the topics and the kinds of confirmation showed no order that
+would hold after so many looks either. PO2, which the book puts near the top, had 49 signals, too few to say anything.
+
+**What this means in the app**, as section 2 said before: the signals are there, the page of SNRZ and every message say that they are not proven, the page says that
+the strength did not separate good trades from bad ones, and each signal shows its costs as a part of its risk. No constant was changed.
+
+## 4 In the app
+
+**The template.** Templates, "SNRZ Multi-Timeframe": 1H above, 5m below, on the market that is already on the chart. The layer "SNRZ" can also be switched on by itself
+on any chart. While it is on, the general reading is off with this template, so that one chart gives one answer; the owner's mode comes back with the next template.
+
+| Where | What |
+|---|---|
+| Chart | The zones of the larger bars and the confirmation, entry, stop and both targets of the signal, on each pane of the market |
+| Pill under the chart | The answer of the chosen pair: buy, sell, wait at a zone, wait, or too few bars |
+| Page of SNRZ | All six pairs, the open signals, the signals of the past, how they went, the costs of this trade as a part of its risk, and what section 3 found |
+| Live market | While the layer is on, FOT loads 5m, 15m, 30m, 1H, 4H and 1D of the live market on the chart, 500 bars each. Weeks are built from the days |
+| Saved signals | `snrz_signals.json`. See below |
+| Messages of the phone | Settings, Notifications, "SNRZ signals": up to five pairs, off until the owner chooses them. Each message has entry, stop, both targets, its age, and that the rules are not proven |
+| Master AI | The tool `ReadSnrz` says the same as the page. It makes no order |
+| Replay | Only what was known at that time |
+
+**A signal that was written stays.** Live signals are saved with their entry, stop and targets, and these numbers are never changed afterwards. Later bars only add how the
+signal went: first target, second target, stop, or out at the entry. Signals remain when the app starts again, and when their bars are no longer loaded. Only the owner can
+delete them, on the page. When FOT was closed so long that the bars after a signal are no longer among the loaded ones, the page says that its end is not known,
+and it is not counted. The limit is 3,000 signals; then the oldest finished ones go first.
+
+A saved list has two kinds. A signal that FOT saw when it happened may give a message. One that was already past when FOT first read the bars is saved without a message.
+
+**What a closed app can do.** Android decides when FOT may look, at best every 15 minutes. A message says how old its signal is.
+A signal that is older than 20 minutes, or than one of its small bars if that is longer, is saved without a message, because its entry is over by then.

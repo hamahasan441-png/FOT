@@ -251,7 +251,7 @@ fun ChartTemplatesScreen(
                 }
                 Text(template.description.ifBlank { "No description" }, color = colors.textSecondary, style = FotTheme.tokens.type.caption, modifier = Modifier.padding(top = 2.dp))
                 Text(
-                    "${template.chart.defaultSymbol} ${template.chart.defaultTimeframe} · ${template.chart.chartType.label} · ${template.chart.layout.label} · ${template.workspace.mode.label} · ${template.indicators.size} indicators · ${template.layers.visibility.count { it.value }} layers on · visible ${template.chart.visibleHistoryBars} bars",
+                    "${template.chart.defaultSymbol.ifBlank { "Market of the chart" }} ${template.chart.defaultTimeframe} · ${template.chart.chartType.label} · ${template.chart.layout.label} · ${template.workspace.mode.label} · ${template.indicators.size} indicators · ${template.layers.visibility.count { it.value }} layers on · visible ${template.chart.visibleHistoryBars} bars",
                     color = colors.textMuted,
                     style = FotTheme.tokens.type.caption,
                 )
@@ -434,6 +434,7 @@ private fun TemplateEditor(
             }
         }
         ChipRow("Default symbol") {
+            FotFilterChip(text = "Market of the chart", selected = edit.chart.defaultSymbol.isBlank(), onClick = { update { t -> t.copy(chart = t.chart.copy(defaultSymbol = "")) } }, testTag = "template_editor_symbol_chart")
             SyntheticFixtures.instruments.forEach { inst ->
                 FotFilterChip(text = inst.symbol, selected = edit.chart.defaultSymbol == inst.id.value, onClick = { update { t -> t.copy(chart = t.chart.copy(defaultSymbol = inst.id.value)) } }, testTag = "template_editor_symbol_${inst.id.value}")
             }

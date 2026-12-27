@@ -106,7 +106,7 @@ object MissionDirector {
     /** Governance is not a tool: limits, reserved bars and permissions hold for every call, and no call can change them. */
     private val TOOLS: Map<MasterLayer, Set<String>> = mapOf(
         MasterLayer.PERCEPTION to setOf("GetMarketSnapshot", "GetHistoricalCandles", "GetMarketStructure", "GetAvailableIndicators", "CalculateIndicator", "InspectLiquidity", "InspectVolatility", "InspectSpread", "GetOrderBook",
-            "CalculateFactor", "InspectPositioning", "InspectOrderFlow", "ScanMarkets", "ReadEngines", "ListData", "OpenChart", "ShowOnChart", "UndoChart"),
+            "CalculateFactor", "InspectPositioning", "InspectOrderFlow", "ScanMarkets", "ReadEngines", "ReadSnrz", "ListData", "OpenChart", "ShowOnChart", "UndoChart"),
         MasterLayer.REASONING to setOf("CompareTimeframes", "ForecastLevel", "ForecastScenarios", "CompareTemplates", "FindFactors"),
         MasterLayer.CREATION to setOf("DrawOnChart", "RemoveDrawing", "SaveFormula", "ProposeTemplateDraft", "CreateMission", "SuggestDownload", "SearchFormulas"),
         MasterLayer.EXPERIMENT to setOf("RunBacktest", "RunVectorBTResearch", "RunWalkForward", "RunEvolvingWalkForward", "StudyBinaryContract", "RunReplay", "EvaluateHypothesis", "StudyPriceLevels", "StudyFormula", "StudyPatterns", "StudyMoves",

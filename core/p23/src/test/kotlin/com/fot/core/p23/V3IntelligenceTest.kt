@@ -87,7 +87,7 @@ class V3IntelligenceTest {
         val ids = all.map { it.id }.toSet()
         listOf(
             "builtin.clean_price_action", "builtin.ict_pro", "builtin.quant_flow",
-            "builtin.ai_intelligence", "builtin.multi_timeframe",
+            "builtin.ai_intelligence", "builtin.multi_timeframe", "builtin.snrz",
         ).forEach { assertTrue("legacy id preserved: $it", it in ids) }
         listOf(
             "adaptive-dual-hvn-big-trade-pro-crypto-full",
@@ -106,6 +106,7 @@ class V3IntelligenceTest {
         assertEquals("builtin.ict_pro", reg.byFamily(TemplateFamily.MARKET_STRUCTURE).single().id)
         assertEquals("builtin.quant_flow", reg.byFamily(TemplateFamily.ORDER_FLOW).single().id)
         assertEquals("builtin.multi_timeframe", reg.byFamily(TemplateFamily.MULTI_TIMEFRAME).single().id)
+        assertEquals("builtin.snrz", reg.byFamily(TemplateFamily.STRATEGY).single().id)
         // Every template validates, has dependencies, market compatibility and provenance.
         all.forEach { t ->
             val validation = reg.validate(t)

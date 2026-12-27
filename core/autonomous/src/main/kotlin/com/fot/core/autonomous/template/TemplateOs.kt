@@ -103,8 +103,8 @@ class TemplateOsService(
     init {
         val decoded = store?.load { TemplateOsFile() } ?: TemplateOsFile()
         lastLoadWarning = store?.lastLoadWarning
-        aiDrafts = ArrayList(decoded.aiDrafts)
-        history = ArrayList(decoded.history)
+        aiDrafts = decoded.aiDrafts.mapTo(ArrayList()) { it.copy(template = it.template.copy(layers = it.template.layers.complete())) }
+        history = decoded.history.mapTo(ArrayList()) { it.copy(template = it.template.copy(layers = it.template.layers.complete())) }
         recoverUserTemplatesFromHistory()
         // Baseline history for existing user templates (idempotent).
         repository.userTemplates().forEach { t ->

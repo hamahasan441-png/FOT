@@ -508,7 +508,7 @@ class TerminalControllerTest {
         val c = controller(dir)
         assertEquals("Clean Price Action", c.templateName())
         val examples = c.templates()
-        assertEquals(5, examples.count { it.isBuiltIn })
+        assertEquals(6, examples.count { it.isBuiltIn })
         assertEquals(setOf("Clean Price Action", "ICT Pro", "Quant Flow", "AI Intelligence", "Multi-Timeframe Analysis"), examples.filter { it.isBuiltIn }.map { it.name }.toSet())
 
         assertTrue(c.applyTemplateById("builtin.ict_pro"))

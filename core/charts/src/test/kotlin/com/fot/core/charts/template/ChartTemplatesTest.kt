@@ -19,12 +19,12 @@ class ChartTemplatesTest {
     private fun tempFile(): File = File(Files.createTempDirectory("fot-templates").toFile(), "templates.json")
 
     @Test
-    fun fiveBuiltInExamplesExistAndAreValid() {
+    fun sixBuiltInExamplesExistAndAreValid() {
         val repo = ChartTemplateRepository(clock = { 100L })
         val builtIns = repo.builtIns()
-        assertEquals(5, builtIns.size)
+        assertEquals(6, builtIns.size)
         assertEquals(
-            listOf("Clean Price Action", "ICT Pro", "Quant Flow", "AI Intelligence", "Multi-Timeframe Analysis"),
+            listOf("Clean Price Action", "ICT Pro", "Quant Flow", "AI Intelligence", "Multi-Timeframe Analysis", "SNRZ Multi-Timeframe"),
             builtIns.map { it.name },
         )
         builtIns.forEach { template ->
@@ -46,6 +46,38 @@ class ChartTemplatesTest {
         val ai = repo.find("builtin.ai_intelligence")!!
         assertEquals(ChartMode.WORKSPACE, ai.workspace.mode)
         assertTrue(ai.layers.visibility[ChartLayers.AI_SCENARIO_REGIONS] == true)
+    }
+
+    @Test
+    fun snrzKeepsTheMarketOfTheChartAndShowsItsPairOfBarSizes() {
+        val template = ChartTemplateDefaults.builtIns().first { it.id == "builtin.snrz" }
+        val base = ChartState().let { s -> s.copy(panes = listOf(s.panes.first().copy(instrumentId = "BTCUSDT"))) }
+        val applied = ChartTemplateDefaults.apply(template, base)
+        assertEquals(listOf("BTCUSDT" to "1H", "BTCUSDT" to "5m"), applied.panes.map { it.instrumentId to it.timeframeLabel })
+        assertTrue(applied.panes.all { it.overlayVisibility[ChartLayers.SNRZ] == true })
+        assertEquals("without a chart there is still a market", "EURUSD", ChartTemplateDefaults.apply(template).panes.first().instrumentId)
+        assertEquals("the page of SNRZ is the only answer on this look", ReadingMode.OFF, template.reading)
+        assertEquals("other looks do not show it", emptyList<String>(), ChartTemplateDefaults.builtIns().filter { it.id != template.id && it.layers.visibility[ChartLayers.SNRZ] == true }.map { it.id })
+    }
+
+    @Test
+    fun whatWasSavedBeforeALayerExistedIsKept() {
+        val file = File(Files.createTempDirectory("fot").toFile(), "old_templates.json")
+        val repo = ChartTemplateRepository(file, clock = { 1L })
+        val mine = (repo.createFrom("My own look") as TemplateOutcome.Ok).value
+        // The same file as an app without the layer wrote it.
+        val old = file.readText().replace(",\"${ChartLayers.SNRZ}\":false", "").replace(",\"${ChartLayers.SNRZ}\":true", "").replace(",\"${ChartLayers.SNRZ}\"", "")
+        assertFalse("\"${ChartLayers.SNRZ}\"" in old)
+        file.writeText(old)
+        val next = ChartTemplateRepository(file, clock = { 2L })
+        assertEquals("My own look", next.find(mine.id)?.name)
+        assertEquals(null, next.lastLoadWarning)
+        assertEquals(ChartLayers.ids, next.find(mine.id)!!.layers.order)
+        assertFalse(next.find(mine.id)!!.layers.visibility[ChartLayers.SNRZ] ?: false)
+        assertTrue(next.importTemplate((repo.exportTemplate(mine.id) as TemplateOutcome.Ok).value.replace(Regex(",\\s*\"${ChartLayers.SNRZ}\"(: false)?"), "")) is TemplateOutcome.Ok)
+        val session = TerminalSession(state = ChartState(), layers = LayerSettings(order = ChartLayers.ids - ChartLayers.SNRZ))
+        val text = TerminalSessionStore({ null }, { true }).encode(session)
+        assertEquals("the switch of the layer is there after an update", ChartLayers.ids, TerminalSessionStore({ text }, { true }).loadSession()!!.layers!!.order)
     }
 
     @Test
@@ -158,7 +190,7 @@ class ChartTemplatesTest {
 
         // Restoring defaults resets built-ins and keeps user templates (upgrade-safe).
         val restored = reopened.restoreDefaults()
-        assertEquals(5, restored)
+        assertEquals(6, restored)
         assertFalse(reopened.find("builtin.clean_price_action")!!.description.contains("Edited built-in"))
         assertEquals(ChartTemplateDefaults.builtIns().first().description, reopened.find("builtin.clean_price_action")!!.description)
         assertNotNull(reopened.find(a.id))
@@ -167,7 +199,7 @@ class ChartTemplatesTest {
         // Corrupt store falls back to built-ins with a warning.
         file.writeText("not-json")
         val corrupt = ChartTemplateRepository(file, clock = { 1L })
-        assertEquals(5, corrupt.builtIns().size)
+        assertEquals(6, corrupt.builtIns().size)
         assertNotNull(corrupt.lastLoadWarning)
 
         file.parentFile?.deleteRecursively()
@@ -240,7 +272,7 @@ class ChartTemplatesTest {
         assertEquals("Legacy Flat", migrated.name)
         assertEquals("XAUUSD", migrated.chart.defaultSymbol)
         assertEquals("4H", migrated.chart.defaultTimeframe)
-        assertEquals(5, repo.builtIns().size)
+        assertEquals(6, repo.builtIns().size)
         assertTrue(repo.createFrom("Second User") is TemplateOutcome.Ok)
         val reloaded = ChartTemplateRepository(file) { 200L }
         assertNotNull(reloaded.find("legacy.flat"))
@@ -260,7 +292,7 @@ class ChartTemplatesTest {
         val corruptText = "{ this is not valid template json"
         file.writeText(corruptText)
         val reloaded = ChartTemplateRepository(file) { 200L }
-        assertEquals(5, reloaded.builtIns().size)
+        assertEquals(6, reloaded.builtIns().size)
         assertTrue(reloaded.userTemplates().isEmpty())
         assertNotNull(reloaded.lastLoadWarning)
         val backupPath = reloaded.lastBackupPath

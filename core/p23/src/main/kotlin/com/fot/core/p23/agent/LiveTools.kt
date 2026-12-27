@@ -11,7 +11,7 @@ internal object LiveTools {
     const val MAX_HOLD_MS = 12_000L
 
     fun role(tool: String): ResearchRole = when (tool) {
-        "GetMarketStructure", "CompareTimeframes", "GetMarketSnapshot", EngineReadTool.NAME -> ResearchRole.STRUCTURE
+        "GetMarketStructure", "CompareTimeframes", "GetMarketSnapshot", EngineReadTool.NAME, SnrzReadTool.NAME -> ResearchRole.STRUCTURE
         "StudyPriceLevels", "ForecastLevel" -> ResearchRole.LEVELS
         "InspectLiquidity", "InspectSpread", "GetOrderBook", "InspectOrderFlow", "InspectPositioning" -> ResearchRole.LIQUIDITY
         "StudyPatterns", "ScanMarkets" -> ResearchRole.PATTERNS

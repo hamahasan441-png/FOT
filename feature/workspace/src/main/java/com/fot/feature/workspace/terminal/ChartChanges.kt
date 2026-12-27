@@ -91,6 +91,8 @@ internal class ChartFrame {
     var marks: List<MarkBox> = emptyList()
     /** The marks of the engines that are in view. */
     var readings: List<ReadingBox> = emptyList()
+    /** The marks of SNRZ that are in view. */
+    var snrz: List<ReadingBox> = emptyList()
 }
 
 /**

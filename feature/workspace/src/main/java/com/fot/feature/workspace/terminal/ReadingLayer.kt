@@ -90,18 +90,25 @@ private class ReadingBrush {
  * changes the scale without changing [view]. A dashed line may still change, a solid one does not.
  */
 @Composable
-internal fun ReadingLayer(marks: List<ReadingMark>, chosen: String?, frame: ChartFrame, view: ChartViewport, stamp: Any?, textPx: Float, price: (Double) -> String, onOpen: (String) -> Unit) {
+internal fun ReadingLayer(
+    marks: List<ReadingMark>, chosen: String?, frame: ChartFrame, view: ChartViewport, stamp: Any?, textPx: Float, price: (Double) -> String,
+    /** Who made the marks, for a screen reader, and the name of the layer. */
+    title: String = "Reading of the engines", tag: String = "chart_reading_layer",
+    /** Takes the places of the marks for a tap. */
+    keep: (List<ReadingBox>) -> Unit = { frame.readings = it },
+    onOpen: (String) -> Unit,
+) {
     val t = FotTheme.tokens
     val brush = remember { ReadingBrush() }
-    val about = remember(marks) { "Reading of the engines. " + ReadingMarks.spoken(marks, price) }
+    val about = remember(marks, title) { "$title. " + ReadingMarks.spoken(marks, price) }
     val named = remember(marks) { marks.filter { it.source != null }.distinctBy { it.source }.take(ACTIONS) }
-    Spacer(Modifier.fillMaxSize().graphicsLayer().testTag("chart_reading_layer").semantics {
+    Spacer(Modifier.fillMaxSize().graphicsLayer().testTag(tag).semantics {
         contentDescription = about
         customActions = named.map { m -> CustomAccessibilityAction("Open ${m.words}") { onOpen(m.source!!); true } }
     }.drawBehind {
         stamp.hashCode()
         brush.boxes.clear(); brush.taken.clear()
-        frame.readings = brush.boxes
+        keep(brush.boxes)
         val g = frame.geometry ?: return@drawBehind
         val mapper = frame.mapper ?: return@drawBehind
         if (g.candles.isEmpty() || view.visibleCount <= 0) return@drawBehind
@@ -164,8 +171,8 @@ private fun DrawScope.drawZone(m: ReadingMark.Zone, mapper: ChartTimePriceMapper
     drawLine(color.copy(alpha = 0.55f), Offset(left, if (m.role == MarkRole.SUPPORT) top else top + high), Offset(plot.right, if (m.role == MarkRole.SUPPORT) top else top + high), density)
     val at = brush.place(if (m.role == MarkRole.SUPPORT) top + high + textPx else top - 3 * density, textPx, plot.top, plot.bottom) ?: return
     val x = left + 4 * density
-    drawLabel(m.role.label, x, at, color, textPx)
-    m.source?.let { brush.boxes += ReadingBox(it, Rect(x, at - textPx, x + ChartText.width(m.role.label, color.toArgb(), textPx), at + textPx * 0.25f)) }
+    drawLabel(m.label, x, at, color, textPx)
+    m.source?.let { brush.boxes += ReadingBox(it, Rect(x, at - textPx, x + ChartText.width(m.label, color.toArgb(), textPx), at + textPx * 0.25f)) }
 }
 
 private fun DrawScope.drawSpot(m: ReadingMark.Spot, mapper: ChartTimePriceMapper, g: ChartGeometry, t: FotTokens, textPx: Float, chosen: String?, brush: ReadingBrush) {

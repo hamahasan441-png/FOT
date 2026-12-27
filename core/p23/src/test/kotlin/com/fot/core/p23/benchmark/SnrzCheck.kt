@@ -1,7 +1,11 @@
 package com.fot.core.p23.benchmark
 
 import com.fot.core.autonomous.execution.MarketSeries
+import com.fot.core.autonomous.execution.toMarketSeries
+import com.fot.core.model.AssetClass
 import com.fot.core.model.Candle
+import com.fot.core.model.Instrument
+import com.fot.core.model.InstrumentId
 import com.fot.core.model.Timeframe
 import com.fot.core.p23.marketdata.catalog.ImportResult
 import com.fot.core.p23.marketdata.fetch.BinanceArchive
@@ -9,13 +13,21 @@ import com.fot.core.p23.marketdata.fetch.BinanceArchiveOutcome
 import com.fot.core.p23.marketdata.fetch.BinanceArchiveRequest
 import com.fot.core.p23.marketdata.fetch.BinanceMarket
 import com.fot.core.p23.marketdata.fetch.DownloadTransport
+import com.fot.core.p23.marketdata.live.BinanceSpotProvider
+import com.fot.core.p23.marketdata.live.LiveMarketFeed
+import com.fot.core.p23.marketdata.live.LiveSeriesId
+import com.fot.core.p23.marketdata.live.LiveSeriesState
 import com.fot.core.p23.omega.snrz.SnrzEngine
 import com.fot.core.p23.omega.snrz.SnrzFrame
 import com.fot.core.p23.omega.snrz.SnrzGrade
 import com.fot.core.p23.omega.snrz.SnrzInput
+import com.fot.core.p23.omega.snrz.SnrzLedger
+import com.fot.core.p23.omega.snrz.SnrzMarks
+import com.fot.core.p23.omega.snrz.SnrzRequest
 import com.fot.core.p23.omega.snrz.SnrzRoute
 import com.fot.core.p23.omega.snrz.SnrzSignal
 import com.fot.core.p23.omega.snrz.SnrzWalk
+import com.fot.core.p23.omega.snrz.SnrzWords
 import com.fot.core.p23.qx.mission.TestPhone
 import java.io.File
 import java.time.Instant
@@ -87,6 +99,43 @@ internal object SnrzCheck {
             val end = SnrzWalk.follow(s.copy(entry = open, firstMs = null, end = null, endedMs = null, result = null), list, s.route.confirm.ms, 0)
             Trade(market, end, end.result ?: return@mapNotNull null, open / risk)
         }
+    }
+
+    /** The live feed of the app with real prices of this moment, read as the phone reads them. The saved signals stay in [dir] for the next run. */
+    fun live(dir: File, transport: DownloadTransport, symbols: List<String>, seconds: Long) {
+        val feed = LiveMarketFeed(BinanceSpotProvider(transport), historyBars = 500)
+        val markets = symbols.map { Instrument(InstrumentId(it), it, it, AssetClass.CRYPTO, "USDT", 2, 0.01, demoOnly = false) }
+        val wanted = markets.flatMapTo(LinkedHashSet()) { m -> SnrzRoute.wanted().map { LiveSeriesId(m, it) } }
+        val states = HashMap<LiveSeriesId, LiveSeriesState>()
+        val book = SnrzLedger(File(dir, "snrz-live.json"))
+        val end = System.currentTimeMillis() + seconds * 1000
+        val read = HashMap<Instrument, Any>()
+        fun time(ms: Long) = Instant.ofEpochMilli(ms).toString().take(16)
+        do {
+            val step = feed.step(wanted)
+            step.updates.forEach { states[it.id] = it }
+            for (m in markets) {
+                val series = SnrzRoute.wanted().mapNotNull { states[LiveSeriesId(m, it)]?.snapshot?.toMarketSeries() }.filter { it.candles.isNotEmpty() }
+                if (series.isEmpty()) { println("${m.symbol}: ${states.values.firstOrNull { it.id.instrument == m }?.problem ?: "no bars yet"}"); continue }
+                val now = System.currentTimeMillis() + (feed.clockOffsetMs ?: 0)
+                val request = SnrzRequest(m.id.value, series.first().feedId, false, series, now, live = true)
+                val key = series.map { it.candles.last().openTimeEpochMs } to (request.asOfMs < now)
+                if (read.put(m, key) == key) continue
+                val clock = System.nanoTime()
+                val input = request.input()
+                book.settle(input)
+                val report = SnrzEngine.read(input)!!
+                val new = book.offer(report)
+                println("\n${m.symbol} at ${time(now)} UTC, ${series.joinToString(" ") { "${it.timeframe.label} ${it.candles.size} until ${time(it.candles.last().openTimeEpochMs + it.timeframe.minutes * 60_000L)}" }}, read in ${(System.nanoTime() - clock) / 1_000_000} ms")
+                for ((route, view) in report.routes) {
+                    val saved = book.all().filter { it.symbol == m.id.value }
+                    val run = SnrzMarks.signals(view, saved).lastOrNull { it.end == null }
+                    println("  ${route.label.replace("\u2192", "with")}: ${SnrzWords.answer(view, run)}, ${SnrzWords.line(view, run) { "%.2f".format(Locale.ROOT, it) }}; ${saved.count { it.route == route }} saved")
+                }
+                new.forEach { println("  NEW ${if (it.long) "BUY" else "SELL"} ${it.route.name} at ${time(it.closedMs)}: entry ${it.entry}, stop ${it.stop}, targets ${it.first} and ${it.second}, strength ${it.strength}. ${it.reasons.first()}") }
+            }
+            Thread.sleep(((step.nextAtMs ?: 0L) - System.currentTimeMillis()).coerceIn(500, 5_000))
+        } while (System.currentTimeMillis() < end)
     }
 
     private fun load(phone: TestPhone, dir: File, transport: DownloadTransport, market: String, from: String, to: String): List<Candle> {

@@ -16,18 +16,20 @@ class SnrzInput(val symbol: String, val feedId: String, val synthetic: Boolean, 
     companion object {
         /**
          * Takes every size that is there and builds the missing larger ones from the largest smaller one. A week begins on Monday
-         * at 00:00 UTC. A bar that is not over at [asOfMs] is left out, also a built one.
+         * at 00:00 UTC. A bar that is not over at [asOfMs] is left out, also a built one. Of each size the newest [most] bars are read.
          */
-        fun of(symbol: String, feedId: String, synthetic: Boolean, series: Collection<MarketSeries>, asOfMs: Long): SnrzInput {
+        fun of(symbol: String, feedId: String, synthetic: Boolean, series: Collection<MarketSeries>, asOfMs: Long, most: Int = Int.MAX_VALUE): SnrzInput {
             val bars = EnumMap<SnrzFrame, List<Candle>>(SnrzFrame::class.java)
             for (s in series) {
                 val frame = SnrzFrame.of(s.timeframe) ?: continue
-                val known = s.candles.size.let { n -> var k = n; while (k > 0 && s.candles[k - 1].openTimeEpochMs + frame.ms + s.publicationLagMs > asOfMs) k--; s.candles.subList(0, k) }
+                val until = asOfMs - frame.ms - s.publicationLagMs
+                val over = s.candles.binarySearch { if (it.openTimeEpochMs <= until) -1 else 1 }.let { -it - 1 }
+                val known = s.candles.subList(maxOf(0, over - most), over)
                 if (known.isNotEmpty()) bars[frame] = known
             }
             for (frame in SnrzFrame.entries) if (frame !in bars) {
                 val from = bars.keys.lastOrNull { it.minutes < frame.minutes } ?: continue
-                build(bars.getValue(from), from, frame).takeIf { it.isNotEmpty() }?.let { bars[frame] = it }
+                build(bars.getValue(from), from, frame).takeLast(most).takeIf { it.isNotEmpty() }?.let { bars[frame] = it }
             }
             return SnrzInput(symbol, feedId, synthetic, bars, asOfMs)
         }

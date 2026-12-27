@@ -8,8 +8,12 @@ import java.io.File
 @Serializable data class SnrzBook(val signals: List<SnrzSignal> = emptyList())
 
 /**
- * The signals that this phone found in time, saved once. The same bar gives the same ID, so a restart or a second look sends
- * nothing again. A signal that is older than [lateMs] is only drawn: nobody could have traded it.
+ * Every signal of the live markets, saved once and kept. Only its way to the end is added later. The bars that are loaded move
+ * on with the time, and a reading that begins at another bar can see the past a little differently, so what was once written is
+ * never replaced and nothing is put in before it. The same bar gives the same ID, so nothing is told twice.
+ *
+ * A signal that was found within [lateMs] carries the time of its alert. An older one is kept without it: nobody could have
+ * traded it, and it is not counted among the signals of this phone.
  */
 class SnrzLedger(file: File?, private val nowMs: () -> Long = System::currentTimeMillis) {
     private val store = file?.let { P23JsonStore(it, SnrzBook.serializer()) }
@@ -21,9 +25,15 @@ class SnrzLedger(file: File?, private val nowMs: () -> Long = System::currentTim
     /** Saves the new signals of a live market and gives back those whose alert is due. Each one is given back at most once, after it was saved. */
     @Synchronized fun offer(report: SnrzReport): List<SnrzSignal> {
         if (report.synthetic) return emptyList()
-        val known = book.signals.mapTo(HashSet()) { it.id }
-        val new = report.signals.filter { it.id !in known && it.end == null && report.asOfMs - it.closedMs in 0..lateMs(it.route) }.map { it.copy(alertedMs = nowMs()) }
-        return if (new.isNotEmpty() && keep(book.signals + new)) new else emptyList()
+        val mine = book.signals.filter { it.symbol == report.symbol && it.feedId == report.feedId }
+        val new = report.routes.values.flatMap { view ->
+            var last = mine.filter { it.route == view.route }.maxByOrNull { it.closedMs }
+            view.signals.filter { s ->
+                // One plan at a time for each pair, also when the one before was found by another reading.
+                (last?.let { s.closedMs > it.closedMs && s.closedMs >= (it.endedMs ?: Long.MAX_VALUE) } ?: true).also { if (it) last = s }
+            }
+        }.map { s -> if (s.end == null && report.asOfMs - s.closedMs in 0..lateMs(s.route)) s.copy(alertedMs = nowMs()) else s }.sortedBy { it.closedMs }
+        return if (new.isNotEmpty() && keep(book.signals + new)) new.filter { it.alertedMs != null } else emptyList()
     }
 
     /** Follows the open signals of a market with its finished bars. */
@@ -33,8 +43,6 @@ class SnrzLedger(file: File?, private val nowMs: () -> Long = System::currentTim
         val next = book.signals.map { s -> if (!open(s)) s else input.bars[s.route.confirm]?.let { SnrzWalk.follow(s, it, s.route.confirm.ms, nowMs()) } ?: s }
         if (next != book.signals) keep(next)
     }
-
-    @Synchronized fun track(costPct: Double? = null): SnrzTrack = SnrzTrack.of(book.signals.filter { !it.synthetic }, costPct)
 
     @Synchronized fun clear(): Boolean = keep(emptyList())
 
