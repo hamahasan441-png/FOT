@@ -93,7 +93,7 @@ class ResearchToolsTest {
         assertTrue("- Written down by Master AI, started by the owner" in done.report)
         val read = run("ReadMission", "mission" to m.id.take(8)).ok()
         assertEquals(m.id, read["mission"])
-        assertTrue("$read", listOf("conclusion", "baseline", "rules", "reserved", "steps").all { read.getValue(it).isNotBlank() })
+        assertTrue("$read", listOf("conclusion", "baseline", "rules", "reserved", "steps", "developmentLessons").all { read.getValue(it).isNotBlank() })
         assertTrue(run("ReadMission").ok().getValue("newest").startsWith(m.id))
     }
 

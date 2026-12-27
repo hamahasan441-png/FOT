@@ -98,6 +98,12 @@ internal class ResearchTools(private val desk: ResearchDesk, private val nowMs: 
         if (m.ending != null) put("conclusion", MissionReport.conclusion(m)) else put("nextStep", m.nextStep?.label ?: "none")
         m.baseline?.let { b -> put("baseline", b.benchmarks.joinToString("; ") { "${it.name} ${MissionRunner.signed(it.netReturnPct)}, ${it.trades} trades" }) }
         if (m.searches.isNotEmpty()) put("searched", "${m.searches.sumOf { it.trials }} strategies in ${m.searches.size} searches. All of them count in the test for luck.")
+        val causes = m.candidates.filter { it.state == CandidateState.TESTED }
+            .mapNotNull { it.critique }.flatMap { (listOf(it.cause) + it.also).distinct() }
+            .groupingBy { it }.eachCount()
+        put("developmentLessons", causes.entries.sortedByDescending { it.value }.joinToString("\n") { (cause, count) ->
+            "${cause.name} ($count): ${cause.lesson} Retest when ${cause.retestWhen}."
+        }.ifEmpty { "No recorded development failures yet." })
         put("rules", m.candidates.joinToString("\n", transform = ::rule).ifEmpty { "none yet" })
         m.holdout?.let { h -> put("untouchedBars", "Rule ${h.candidate}: ${h.outcome.label.lowercase()}, ${h.trades} trades, ${MissionRunner.signed(h.netReturnPct)}; the baseline ${MissionRunner.signed(h.baselineReturnPct)}. ${plain(h.reason, 200)}") }
         put("steps", m.log.joinToString("\n") { "${it.step.label}: ${plain(it.summary, 240)}" }.ifEmpty { "none yet" })

@@ -721,7 +721,9 @@ class MissionRunner(
             if (tests == null) facts += "Earlier tests cannot be read, so nothing was taken from them."
             // A question brings its rules with it, and other markets are questions of their own.
             else if (m.question == null) transfer(tests, facts)
-            while (m.aiRequests < m.budget.aiProposals) {
+            // Reserve one already authorized request for a challenger after the first tests.
+            val initial = m.budget.aiProposals - if (feedbackEnabled) 1 else 0
+            while (m.aiRequests < initial) {
                 pausePoint()
                 if (overTime) { facts += "No time is left for more AI proposals."; break }
                 // Saved first: an answer that is lost has still been paid for.
@@ -777,10 +779,47 @@ class MissionRunner(
         }
         private val tested get() = m.candidates.count { it.state == CandidateState.TESTED || it.state == CandidateState.NOT_VALID }
 
+        private val feedbackEnabled get() = m.budget.aiProposals >= 2 &&
+            m.budget.maxCandidates >= 3 && m.question == null
+
+        private fun feedback(): String? {
+            if (!feedbackEnabled || m.aiRequests != m.budget.aiProposals - 1 ||
+                tested >= m.budget.maxCandidates || usedUp || m.holdout != null) return null
+            val checked = m.candidates.filter { it.state == CandidateState.TESTED }
+            if (checked.isEmpty()) return null
+            pausePoint()
+            // Only controlled labels and counts leave the device alongside the original idea.
+            val evidence = checked.joinToString("\n") { c ->
+                val why = MissionCritique.of(c)
+                val checks = why?.let { (listOf(it.cause) + it.also).joinToString { cause -> cause.name } }.orEmpty()
+                "${c.draft.recipe.family.name}: ${c.verdict}, ${c.trades} trades, $checks"
+            }
+            val goal = ("Development checks only. Propose a distinct, falsifiable mechanism. " +
+                "Avoid parameter tuning and explain what would disprove it.\n" +
+                m.goal.text.take(300) + "\n" + evidence).take(1_000)
+            save(m.copy(aiRequests = m.aiRequests + 1))
+            val answer = try { propose(m, range(), goal) } catch (_: Exception) {
+                QxDiscoveryResult.Blocked("No usable answer.")
+            }
+            return when (answer) {
+                is QxDiscoveryResult.Blocked -> "AI challenger unavailable: ${answer.reason.take(160)}"
+                is QxDiscoveryResult.Proposed -> if (add("AI proposal: challenger", answer.draft))
+                    "AI challenger added after ${checked.size} development tests." else "AI challenger duplicated a rule or was invalid."
+            }
+        }
+
         private fun test(): Result {
             // A third of the budget is kept for a second try of the rules that nearly passed.
             testUntil(maxOf(1, m.budget.maxCandidates - m.budget.maxCandidates / 3))
-            return verdicts("tested")
+            val note = feedback()
+            // A saved challenger is also picked up after a pause or process restart.
+            val challenger = waiting().firstOrNull { it.origin == "AI proposal: challenger" }
+            if (challenger != null && tested < m.budget.maxCandidates && !usedUp) {
+                pausePoint()
+                test(challenger)
+            }
+            val result = verdicts("tested")
+            return if (note == null) result else Result(result.summary, listOf(note) + result.facts)
         }
 
         private fun verdicts(what: String): Result {
