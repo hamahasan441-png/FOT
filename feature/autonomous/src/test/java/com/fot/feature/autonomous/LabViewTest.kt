@@ -34,6 +34,16 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LabViewTest {
+    @Test fun replayCapitalNeverShowsAFutureResult() {
+        val points = List(12_000) { it.toDouble() }
+        for (now in listOf(0, 7, 180, 191, 8_741, points.lastIndex)) {
+            val slice = equitySlice(points, now)
+            assertEquals(now.toDouble(), slice.last(), 0.0)
+            assertTrue(slice.size <= 181 && slice.all { it <= now.toDouble() })
+        }
+        assertTrue(equitySlice(points, -1).isEmpty())
+    }
+
     @Test fun replayUsesOnlyTheVisibleClosedPrefix() {
         assertEquals(0..0, replayIndices(0))
         assertEquals(0..12, replayIndices(12))
@@ -54,6 +64,15 @@ class LabViewTest {
     private fun score(mean: Double, t: Double = 1.0) = DnaScore(40, mean, t, mean, listOf(mean), 1.0, 1.2, 0.1, 5.0, 1L)
     private fun trial(n: Int, parents: List<Int> = emptyList(), mean: Double = 0.1, later: Double? = null, kind: GeneKind = GeneKind.AVERAGE_CROSS) =
         DnaTrial(n, StrategyDna(Sides.BOTH, Gene(kind)), if (parents.isEmpty()) SearchMethod.DISCOVER else SearchMethod.CHANGE, parents, score = score(mean, mean * 10), later = later?.let { score(it) })
+
+    @Test fun theLabDistinguishesUnfinishedTestsAndTracksTheActualPlan() {
+        val rules = listOf(rule(1, CandidateState.WAITING), rule(2, CandidateState.TESTED, "INCONCLUSIVE"),
+            rule(3, CandidateState.WAITING).copy(planId = "active"), rule(4, CandidateState.NOT_VALID),
+            rule(5, CandidateState.TESTED, "ACCEPTED"), rule(6, CandidateState.TESTED, "REJECTED"))
+        val m = mission(MissionStep.TEST.ordinal, rules)
+        assertEquals(LabView.Tally(3, 1, 1, 1, 3), LabView.tally(m))
+        assertEquals("Rule 3", LabView.queue(m, true, null).single { it.inside && it.state == LabTaskState.NOW }.name)
+    }
 
     @Test fun theQueueSaysOnlyWhatIsKnown() {
         val at = MissionStep.entries.indexOf(MissionStep.SEARCH)

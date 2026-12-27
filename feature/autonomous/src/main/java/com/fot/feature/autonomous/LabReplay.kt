@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
@@ -120,6 +121,20 @@ internal fun LabReplay(controller: AutonomousController, m: ResearchMission, pla
         val label = "${replay.instrument} · ${replay.timeframe.label} · ${utc.format(Instant.ofEpochMilli(stamp))} UTC"
         FotText(label, style = t.type.caption, color = t.colors.textSecondary)
         ReplayPlot(w, at, Modifier.weight(1f).fillMaxWidth())
+        if (w.equity.size == bars.size && at > 0) {
+            val curve = remember(w, at) { equitySlice(w.equity, at) }
+            if (curve.size > 1) {
+                val low = curve.minOrNull()!!
+                val span = (curve.maxOrNull()!! - low).coerceAtLeast(1e-10)
+                Canvas(Modifier.fillMaxWidth().height(t.space.touchTarget).semantics {
+                    contentDescription = "Capital through this bar: ${curve.last()}"
+                }.testTag("replay_equity")) {
+                    fun point(i: Int) = Offset(size.width * i / curve.lastIndex,
+                        size.height * (0.95f - 0.9f * ((curve[i] - low) / span).toFloat()))
+                    for (i in 1 until curve.size) drawLine(t.colors.accent, point(i - 1), point(i), t.fx.size.beam.toPx())
+                }
+            }
+        }
         val latest = w.trades.lastOrNull { it.entryTimeMs <= stamp }
         val status = when {
             latest == null -> "No entry yet"
@@ -144,6 +159,13 @@ internal fun LabReplay(controller: AutonomousController, m: ResearchMission, pla
         }
         FotText("Bar ${at + 1} of ${bars.size} · Entry dot · Exit ring", style = t.type.caption, color = t.colors.textSecondary)
     }
+}
+
+/** Draw at most 181 samples. The right edge is the current bar, including on long windows. */
+internal fun equitySlice(curve: List<Double>, at: Int): List<Double> {
+    if (at !in curve.indices) return emptyList()
+    val intervals = minOf(180, at)
+    return List(intervals + 1) { i -> curve[(i.toLong() * at / maxOf(1, intervals)).toInt()] }
 }
 
 /** Window bounds do not depend on prices or trade outcomes after the visible candle. */

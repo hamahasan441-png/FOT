@@ -85,6 +85,9 @@ class OmegaLabUiTest {
         assertTrue("no bar after the last day", m.data!!.lastMs < utc("2020-10-13"))
         assertTrue("random prices have no confirmed rule", m.ending == MissionEnding.COMPLETE || m.ending == MissionEnding.INCONCLUSIVE)
 
+        rule.onNodeWithTag("lab_result").assertExists()
+        click("lab_lessons")
+        rule.onNodeWithTag("lab_section_learning").assertExists()
         // Every section shows what the mission stored.
         assertTrue("the search ran", m.searches.isNotEmpty() && m.searches.sumOf { it.trials } in 1..200)
         click("lab_tab_1"); rule.onNodeWithTag("lab_section_queue").assertExists()

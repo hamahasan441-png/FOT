@@ -191,7 +191,7 @@ private fun LabPanel(controller: AutonomousController, m: ResearchMission, repla
         ) {
             when (section) {
                 LabSection.LEARNING -> LabLearning(m)
-                LabSection.NOW -> LabNow(controller, m)
+                LabSection.NOW -> LabNow(controller, m, choose)
                 LabSection.QUEUE -> LabQueue(controller, m)
                 LabSection.CLAIMS -> searches?.let { LabClaims(m, it) } ?: LabReading()
                 LabSection.STRATEGIES -> searches?.let { LabStrategies(m, it, LabView.searching(m, controller.research.scene, running)) } ?: LabReading()
