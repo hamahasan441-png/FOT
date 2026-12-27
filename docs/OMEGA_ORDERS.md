@@ -35,6 +35,7 @@ An order passes only when every check is known and passes. What is not known sto
 | Fresh price | There is no price, or it is older than the limit (5 s) |
 | Side of the price | A waiting order would be filled at once |
 | Spread | It is more than 10 % of the way to the stop |
+| Costs against the risk | Spread and fees, in and out, are more than 20 % of what is risked (`RISK_PLAN.md`) |
 | Currency | The rate to the currency of the account is not known |
 | Risk engine | Loss of the day (2 %), of the week (5 %), from the highest value (10 %), everything open (2 times the account), reward to risk (1) |
 | Loss at the stop with fees | More than 0.5 % of the account |

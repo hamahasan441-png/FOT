@@ -33,6 +33,8 @@ import com.fot.core.p23.omega.engine.EngineId
 import com.fot.core.p23.omega.engine.ValueView
 import com.fot.core.p23.omega.engine.TradeIdea
 import com.fot.core.p23.omega.engine.Verdict
+import com.fot.core.p23.omega.risk.MoveReach
+import com.fot.core.p23.omega.risk.RiskPlan
 import com.fot.core.p23.quant.VolatilityModel
 import java.util.Locale
 
@@ -61,6 +63,30 @@ object ReadingWords {
         if (!(risk > 0) || !(roundTripPct > 0)) return null
         return String.format(Locale.ROOT, "%.2f %% of the price, %.2f times the risk", roundTripPct, roundTripPct / risk)
     }
+
+    /** Why the order form would stop [idea], or null when its costs are within [limitPct] of the risk, the limit of the owner. */
+    fun expensive(idea: TradeIdea, roundTripPct: Double, limitPct: Double): String? {
+        val share = roundTripPct * idea.entry / kotlin.math.abs(idea.entry - idea.stop)
+        if (!share.isFinite() || share <= limitPct) return null
+        return String.format(Locale.ROOT, "Too expensive: the costs take %.0f %% of the risk and you allow %.0f %%. An order with this stop would be stopped.", share, limitPct)
+    }
+
+    /** How far this market moves without any opinion, and what that means for the stop of the plan. [price] writes a price. */
+    fun risk(plan: RiskPlan, price: (Double) -> String): List<Pair<String, String>> {
+        fun often(share: Double) = String.format(Locale.ROOT, "%.0f of 100 times", 100 * share)
+        val bars = MoveReach.AHEAD
+        return listOfNotNull(
+            "Usual move in $bars bars" to "${price(plan.reach.usual)}, ${String.format(Locale.ROOT, "%.2f %%", 100 * plan.reach.usual / plan.idea.entry)} of the price",
+            "Reached by ordinary movement" to "The stop ${often(plan.touched)} in $bars bars, whatever the signal says",
+            "Even stop" to "${price(plan.evenStop)}, reached ${often(plan.touchedEven)}",
+            plan.rewardOfEven?.let { "Target against the even stop" to String.format(Locale.ROOT, "%.2f times the risk", it) },
+            plan.costOfEvenRisk?.let { "Costs with the even stop" to String.format(Locale.ROOT, "%.2f times the risk", it) },
+        )
+    }
+
+    /** What the even stop is, and where its numbers come from. */
+    fun riskSource(reach: MoveReach): String = "Ordinary movement reaches the even stop about as often in calm as in wild times. It says nothing about the side and makes no signal better. " +
+        if (reach.measured) "Counted on pairs of Binance spot with 1H and 4H bars." else "It was counted on pairs of Binance spot with 1H and 4H bars, so for this chart it is a guess."
 
     /** One fact of the reading: its name, its value and the engine that it comes from. */
     data class Fact(val engine: EngineId, val name: String, val value: String)

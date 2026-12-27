@@ -63,3 +63,47 @@ ten markets (t 4.7) and in 14 of 16 of the eight (t 1.5). It needs no new consta
 - **Markets**, read by no measurement before: ZEC, IOTA, NEO, DASH, THETA, HBAR, SAND and INJ against USDT, on 1H and 4H, with the cases of section 1.
 - **It passes** when S1 and S2 hold for it with the same measures, but with t above 2.5, because it is the second try.
 - If it passes, the plan offers the even stop and counts the size with it. If it fails, two average ranges stay, and there is no third try on this question.
+
+## 4 What came out
+
+**The even stop passed.** 5,929 cases of the eight markets of section 3, read once:
+
+| | Result |
+|---|---|
+| S1 | Nearer to the moves that came in 15 of 16 series, from 2.5 % worse (DASH 1H) to 11.7 % better (SAND 1H), t 3.2 by months |
+| S2, 1H | Touched in calm / middle / wild times: 42 / 47 / 52 % with two average ranges, 46 / 47 / 47 % with the even stop |
+| S2, 4H | 40 / 45 / 51 % with two average ranges, 46 / 46 / 47 % with the even stop |
+| N | The noise curve held there too, with an error of at most 1.6 points |
+
+**The cost limit passed.** 5,338 signals of the eight markets of section 1:
+
+| Signals | Count | Before costs | Costs | After costs |
+|---|---|---|---|---|
+| Costs above 20 % of the risk | 872 | +0.04 R | 0.36 R | **-0.33 R** (t -4.4) |
+| The others | 4,466 | -0.015 R | 0.08 R | **-0.10 R** |
+
+The difference after costs has t 2.9 (C2). Before costs there is none (t -0.7).
+
+## 5 What this does not say
+
+- **It earns nothing by itself.** The signals that stay lose 0.10 times their risk on average. The limit leaves out the most expensive sixth of them, and
+  the even stop makes the risk alike in calm and wild times. Neither knows the side.
+- The limit works because costs are certain, not because expensive signals are worse. A cheaper market or a farther stop does the same.
+- Even stops were judged on the moves of the price, not on finished trades. That trades end better with them was not tested and is not said.
+- All 26 markets are crypto on one exchange and move together. On other markets and bar lengths the app calls the numbers a guess.
+- The noise curve is an average. On PAXG 4H it was wrong by 7 points at half a usual move; the other 35 series of the first 18 markets were within 5.
+
+## 6 What the app does with it
+
+| Where | What |
+|---|---|
+| The page of the reading | The usual move in 20 bars, how often ordinary movement reaches the stop, the even stop with its target and costs, and where the numbers come from |
+| Paper order | A second button takes the even stop into the form. The largest allowed size follows from it |
+| Order gate | "Costs against the risk": spread and fees, in and out, at most 20 % of the risk. The owner changes it in Settings, Paper trading and risk |
+| Master AI | `ReadEngines` tells the same plan under "risk" |
+
+Unchanged: Buy and Sell on the chart, the stop of the saved signals, the exams and every other limit. The forecast needs 1,800 bars; with fewer the plan is not shown.
+
+Code: `core/p23/.../omega/risk/RiskPlan.kt`. Run it again:
+`./gradlew :core:p23:realDataCheck --args="--dir=/tmp/real --accept-terms --steps=risk --part=stops"`, with `--part=costs` for the signals (19 minutes on 4 cores),
+and `--part=even --symbols=ZECUSDT,IOTAUSDT,NEOUSDT,DASHUSDT,THETAUSDT,HBARUSDT,SANDUSDT,INJUSDT` for section 3.

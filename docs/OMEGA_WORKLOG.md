@@ -702,3 +702,26 @@ Not run: the whole `:app:testDebugUnitTest` again on the final code (its affecte
 not depend on core/p23, lint, the app files, and anything on a phone. No page of older bank bars is asked in a test, and no login of
 the bank is reachable from this machine; the older bars of the bank go through the same `lastBars` of the bridge source as the live
 bars.
+
+## 2026-12-27, session 5: the red check of main, and a risk plan
+
+The owner asked for the strongest next step and accepted this one: repair CI, then turn the forecast of the move into something that a trade uses.
+
+- **DEF-056.** `OmegaLabUiTest` failed on main because it looked at the rejected rules before they were read. The test waits now.
+- **The rules came first.** `docs/RISK_PLAN.md` was committed (`733d079a`) before the first number, and its second question (`8f14f781`) before the markets of
+  that question were read.
+- **What failed:** the volatility forecast alone as a stop. It was nearer in only 6 of 16 series (t -1.8), so it is not offered.
+- **What passed:** the even stop, the geometric mean of the forecast and of two average ranges (15 of 16 series, t 3.2, the second and last try); the curve that says
+  how often ordinary movement reaches a stop; and a limit of 20 % for costs against the risk (V5-DEC-27, a provisional number).
+- **What it does not do:** earn. The signals within the limit still lose 0.10 times their risk after costs.
+
+| Command | Exit code | Result |
+|---|---|---|
+| `realDataCheck --steps=risk`, parts `stops`, `even`, `costs` (its main class run directly) | 0 | 26 markets of Binance spot, 1H and 4H; 2 min 19 s, 74 s, 18 min 34 s. Tables in `docs/RISK_PLAN.md` |
+| `:core:p23:test`, the whole module | 0 | 1,227 tests, 0 failed, 10 skipped |
+| `OmegaLabUiTest`, `OwnerOrdersTest`, `ReadingUiTest`, `P22*`, `P23*`, `LiveDataTest`, `V4IntelligenceTest` | 0 | 0 failed, after two fixtures of `OwnerOrdersTest` were changed: their stops were so near that the new limit rightly stopped them |
+| The guard scans, V5 and OMEGA checks with their tests, and `validate_p1`, as in CI | 0 | 19 of 19 passed |
+
+Not run here: the other tests of `:app` and of the other modules, lint, the app files, and anything on a phone. CI runs the first three after the push.
+
+**Next step:** the owner still has to say whether the Dukascopy login works on the phone, and has to make the key of the signed app (`tools/signing/make_key.sh`).

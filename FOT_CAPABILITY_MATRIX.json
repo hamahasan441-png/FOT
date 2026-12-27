@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "updated_on": "2026-12-26",
+ "updated_on": "2026-12-27",
  "states": {
   "VERIFIED": "It can be reached from the app and tests of the whole path pass.",
   "PARTIAL": "It works for a part of its purpose, or only outside of the app.",
@@ -16,7 +16,7 @@
   "android_device": "EMULATOR when a test of the CI ran on an Android 15 emulator. Nothing ran on a real phone."
  },
  "counts": {
-  "VERIFIED": 80,
+  "VERIFIED": 81,
   "PARTIAL": 3,
   "UNCONNECTED": 1,
   "MISSING": 4,
@@ -1695,6 +1695,26 @@
    "real_data": "NO",
    "android_device": "NO",
    "limits": "Tested on made-up prices; the fast screen and the backtest give the same trades."
+  },
+  {
+   "id": "CAP-093",
+   "area": "Risk",
+   "capability": "Risk plan of an idea: usual move, how often ordinary movement reaches the stop, an even stop, and a limit for costs against the risk",
+   "state": "VERIFIED",
+   "entry_point": "The page of the reading, the paper order form, Settings (Paper trading and risk), Master AI tool ReadEngines",
+   "code": [
+    "core/p23/src/main/kotlin/com/fot/core/p23/omega/risk/RiskPlan.kt",
+    "core/p23/src/main/kotlin/com/fot/core/p23/omega/orders/OrderGate.kt"
+   ],
+   "tests": [
+    "RiskPlanTest",
+    "OrderGateTest",
+    "ReadingUiTest",
+    "OwnerOrdersTest"
+   ],
+   "real_data": "YES",
+   "android_device": "NO",
+   "limits": "Judged on 1H and 4H bars of Binance spot pairs. It does not know the side and earns nothing by itself (docs/RISK_PLAN.md)."
   }
  ],
  "unconnected_types": [

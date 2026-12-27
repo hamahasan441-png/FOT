@@ -138,6 +138,8 @@ data class OrderLimits(
     val openOrders: Int = 5,
     /** Off: no larger order after a loss in the same market, and nothing is added to a position that loses. */
     val moreAfterLoss: Boolean = false,
+    /** Spread and fees, in and out, in percent of what is risked. Signals above 20 lost clearly more on markets that were never read before (docs/RISK_PLAN.md). */
+    val costOfRiskPct: Double = 20.0,
 ) {
     /** What cannot be right. Such limits are not saved, and nothing is sent with them. */
     fun problems(): List<String> = buildList {
@@ -150,6 +152,7 @@ data class OrderLimits(
         within("The part of one market", oneMarket, 30.0)
         within("The spread", spreadOfStopPct, 50.0)
         within("The target against the risk", rewardToRisk, 20.0)
+        within("The costs against the risk", costOfRiskPct, 100.0)
         if (quoteAgeMs !in 500..60_000) add("The age of a price must be between half a second and one minute.")
         if (ordersPerMinute !in 1..10 || ordersPerDay !in 1..200 || openOrders !in 1..50) add("The number of orders is out of its range.")
     }

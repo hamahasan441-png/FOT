@@ -61,6 +61,9 @@ class OrderGateTest {
         one("Leverage", input(buy(2.5, stop = 99.99, target = 101.0), limits = OrderLimits(oneMarket = 30.0, spreadOfStopPct = 50.0)))
         one("One market", input(buy(1.5, stop = 99.9, target = 101.0)))
         one("Spread", input(quote = quote(BTC, 100.0, 100.2, T0)))
+        // One hundredth of spread and a fifth of fees on a way of about one.
+        one("Costs against the risk", input(buy(0.2), fee = 0.1))
+        one("Costs against the risk", input(limits = OrderLimits(costOfRiskPct = 0.5)))
         one("Fresh price", input(now = T0 + 5_001, quote = quote(BTC, 100.0, 100.01, T0)))
         one("Fresh price", input(quote = quote(BTC, 100.0, 100.01, T0 + 2_000)))
         one("Target against risk", input(buy(target = 100.5)))

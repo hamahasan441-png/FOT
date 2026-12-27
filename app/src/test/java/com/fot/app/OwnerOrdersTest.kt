@@ -164,7 +164,7 @@ class OwnerOrdersTest {
         val dir = temp.newFolder()
         val c = app(dir)
         page(c)
-        rule.runOnIdle { c.orders.draft.symbol = "BTCUSDT"; c.orders.draft.stop = "49000"; c.orders.draft.target = "52000"; c.orders.draft.kind = OrderKind.LIMIT; c.orders.draft.price = "49500"; c.orders.draft.lots = "0.01"; c.orders.check() }
+        rule.runOnIdle { c.orders.draft.symbol = "BTCUSDT"; c.orders.draft.stop = "48500"; c.orders.draft.target = "52000"; c.orders.draft.kind = OrderKind.LIMIT; c.orders.draft.price = "49500"; c.orders.draft.lots = "0.01"; c.orders.check() }
         c.idle("the check")
         assertTrue(c.orders.ticket!!.result.stops.toString(), c.orders.ticket!!.result.allowed)
         rule.runOnIdle { c.orders.send() }
@@ -195,6 +195,12 @@ class OwnerOrdersTest {
         val dir = temp.newFolder()
         val c = app(dir)
         page(c)
+        // So near a stop costs more than a fifth of the risk. It is stopped until the owner allows it.
+        rule.runOnIdle { c.orders.draft.symbol = "BTCUSDT"; c.orders.draft.stop = "49850"; c.orders.draft.target = "50700"; c.orders.draft.lots = "0.1"; c.orders.check() }
+        c.idle("the check")
+        assertEquals(listOf("Costs against the risk"), c.orders.ticket!!.result.stops.map { it.name })
+        rule.runOnIdle { c.orders.change(c.orders.view!!.limits.copy(costOfRiskPct = 100.0)) }
+        c.idle("the limits")
         c.buy(stop = "49850", target = "50700")
         now += 6 * hour
         val again = app(dir)
@@ -248,11 +254,15 @@ class OwnerOrdersTest {
         type("limit_risk", "0")
         assertTrue(shown("limits_problem"))
         type("limit_risk", "0.25")
+        type("limit_costs", "150")
+        assertTrue("costs above the whole risk are no limit", shown("limits_problem"))
+        type("limit_costs", "15")
         click("limits_save")
         c.idle("the limits")
         assertEquals(0.25, c.orders.view!!.limits.riskPct, 0.0)
         val again = app(dir)
         again.lookNow()
         assertEquals(0.25, again.orders.view!!.limits.riskPct, 0.0)
+        assertEquals(15.0, again.orders.view!!.limits.costOfRiskPct, 0.0)
     }
 }

@@ -264,6 +264,14 @@ The 20 D13 decisions from Phase 1 (`fot-p1/registers/decision_register.json`) re
 - **Not taken:** the way FoxTrader reads Dukascopy prices. It asks `jetta.dukascopy.com` with an `aws-waf-token` cookie that a hidden WebView collects by solving the bot check of the bank, and with a browser `Origin`, `Referer` and `User-Agent`. That goes around a block that the bank puts against apps, and its terms forbid automated tools on its pages: the same route that V5-DEC-13 rejected. Its fallback, the `.bi5` files of `datafeed.dukascopy.com`, is the free data feed that Phase 04 and V5-DEC-25 rejected. FoxTrader's own comments say that jetta has answered plain clients with the bot check since October 2026 and that the `.bi5` host now hangs after the handshake.
 - **Effect:** FOT's data still comes from the owner's own Dukascopy login (V5-DEC-14) and the public market data of Binance; only the way pairs are named, found and paged follows FoxTrader.
 
+### V5-DEC-27 — An order whose costs take more than a fifth of its risk is stopped
+
+- **Status:** **PROVISIONAL** — 2026-12-27. The owner accepted the plan to build the risk engine and to refuse expensive trades. They named no number.
+- **Default:** spread and fees, in and out, at most 20 % of what is risked. The number was fixed before it was measured (`docs/RISK_PLAN.md`).
+- **Why:** on eight markets that no measurement had read, signals above it lost 0.33 times their risk after costs, the others 0.10.
+- **Effect:** the gate stops such a paper order and says why, and the page of a reading names it before. With the fee of 0.1 % that FOT assumes for Binance a stop has to be about 1 % away or more. The owner changes the number in Settings, Paper trading and risk.
+- **What does not change:** Buy and Sell on the chart (V5-DEC-24), every other limit, and no real order exists.
+
 ## 2. Phase 1 D13 decisions touched by V5 (all remain UNDECIDED)
 
 | D13 | Title | V5 packages that touch it | How the package stays neutral |

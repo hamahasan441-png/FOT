@@ -39,6 +39,7 @@ import com.fot.core.p23.omega.engine.SignalRecord
 import com.fot.core.p23.omega.engine.Verdict
 import com.fot.core.p23.omega.engine.WorldState
 import com.fot.core.p23.omega.exam.ExamWords
+import com.fot.core.p23.omega.risk.RiskPlan
 
 /** The page behind the answer on the chart. The answer comes first, and everything else is closed until the owner opens it. */
 @Composable
@@ -102,12 +103,21 @@ private fun Answer(controller: TerminalController, r: ChartReading, price: (Doub
         FotText("${w.symbol}, ${w.timeframe}, after the bar that ended ${time(w.closedMs)}. ${controller.feedBadge(controller.state.activePane())}", color = t.colors.textSecondary, style = t.type.caption)
         w.idea?.let { idea ->
             FotKeyValueRow("Entry", price(idea.entry)); FotKeyValueRow("Stop", price(idea.stop)); idea.target?.let { FotKeyValueRow("Target", price(it)) }
-            controller.readings.costsPct(idea.entry)?.let { ReadingWords.costs(idea, it) }?.let { FotKeyValueRow("Costs, in and out", it, mono = false, modifier = Modifier.testTag("reading_costs")) }
+            val costs = controller.readings.costsPct(idea.entry)
+            costs?.let { ReadingWords.costs(idea, it) }?.let { FotKeyValueRow("Costs, in and out", it, mono = false, modifier = Modifier.testTag("reading_costs")) }
+            val most = controller.readings.costLimitPct()
+            if (costs != null && most != null) ReadingWords.expensive(idea, costs, most)?.let { FotNotice(it, testTag = "reading_expensive") }
+            val plan = remember(r, costs) { RiskPlan.of(r, costs) }
+            plan?.let { p ->
+                Column(Modifier.fillMaxWidth().testTag("reading_risk")) { ReadingWords.risk(p, price).forEach { (name, value) -> FotKeyValueRow(name, value, mono = false) } }
+                FotText(ReadingWords.riskSource(p.reach), color = t.colors.textMuted, style = t.type.caption)
+            }
             // Only the live market can be ordered, never a past one.
             val order = controller.readings.toOrder
             if (order != null && w.verdict in setOf(Verdict.BUY, Verdict.SELL) && !w.synthetic && controller.readingIsLive()) {
-                FotButton("Paper order with these levels", onClick = { controller.readings.close(); order(w.symbol, w.verdict == Verdict.BUY, idea.stop, idea.target) },
-                    variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "reading_order")
+                fun take(stop: Double) { controller.readings.close(); order(w.symbol, w.verdict == Verdict.BUY, stop, idea.target) }
+                FotButton("Paper order with these levels", onClick = { take(idea.stop) }, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "reading_order")
+                if (plan != null) FotButton("Paper order with the even stop", onClick = { take(plan.evenStop) }, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "reading_order_even")
             }
         }
         remember(r) { ExamWords.standing(r.judgement, w) }?.let { FotNotice(it.text, tone = if (it.proven) t.colors.info else t.colors.warning, testTag = "reading_standing_text") }

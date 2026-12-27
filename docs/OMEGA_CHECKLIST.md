@@ -73,6 +73,7 @@ The order of the work. `docs/OMEGA_TRACEABILITY.md` says for each requirement wh
 - [x] N1: exam of every engine and of the signals on real prices, with a correction for the number of questions
 - [x] N2: volatility forecast, kept because it was better on later bars of ten markets
 - [x] N3: trust in a signal, measured and **not** kept: it failed on five new markets
+- [x] Risk plan: how often ordinary movement reaches a stop, an even stop, and a limit for costs, by rules fixed before measuring (`docs/RISK_PLAN.md`)
 - [x] The owner decided that engines without proof keep their voice, with the label "unproven" (V5-DEC-24)
 - [x] Backtest, walk-forward and missions download the past bars they lack from the login of the owner or from Binance; a data center shows every pair (V5-DEC-25)
 - [x] The 38 instruments of Dukascopy with names and traders' names as in FoxTrader; the data center finds a pair by any of them and counts what it shows (V5-DEC-26)

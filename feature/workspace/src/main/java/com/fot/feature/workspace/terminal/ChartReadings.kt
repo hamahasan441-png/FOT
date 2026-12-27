@@ -53,6 +53,8 @@ class ChartReadings internal constructor(signals: File?, start: ReadingMode, clo
     var context: () -> ReadingContext = { ReadingContext() }
     /** What a trade at a price costs, in and out, in percent of the price. Whoever knows the costs of the market sets it. Main thread. */
     var costsPct: (price: Double) -> Double? = { null }
+    /** The most that costs may take of the risk, in percent, as the owner set it for orders. Null while it is not known. Main thread. */
+    var costLimitPct: () -> Double? = { null }
     /** Takes the levels of an idea into the form for paper orders. The owner checks and sends there. Null when there is no such form. */
     var toOrder: ((symbol: String, up: Boolean, stop: Double, target: Double?) -> Unit)? = null
     /** The single trades of the market on the chart, or null when nobody offers them. */

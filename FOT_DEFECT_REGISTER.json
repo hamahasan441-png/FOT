@@ -1,9 +1,9 @@
 {
  "schema": 1,
- "updated_on": "2026-12-26",
+ "updated_on": "2026-12-27",
  "note": "Only findings that were checked in the code. Older repairs are in fot-qx/integration/PHASE03_POINT_IN_TIME_REPAIRS.md and PHASE13_VERIFICATION.md.",
  "counts": {
-  "FIXED": 50,
+  "FIXED": 51,
   "KEPT": 2,
   "OPEN": 2,
   "BLOCKED": 1
@@ -1024,6 +1024,23 @@
    "commit": "",
    "files": [
     "core/p23/src/test/kotlin/com/fot/core/p23/qx/mission/OmegaMissionTest.kt"
+   ],
+   "remaining": ""
+  },
+  {
+   "id": "DEF-056",
+   "severity": "LOW",
+   "area": "Tests",
+   "title": "A test of the Lab looked at a list before it was read",
+   "effect": "Android CI failed on main over 218e05cd. Since 3ff18356 the saved tries are read only when a section that shows them opens, so the list of rejected rules comes a moment later. The app was right.",
+   "status": "FIXED",
+   "repair": "The test waits for the rows of the list.",
+   "tests": [
+    "OmegaLabUiTest.startBacktestResearchesExactlyTheChosenDaysInTheLab"
+   ],
+   "commit": "",
+   "files": [
+    "app/src/test/java/com/fot/app/OmegaLabUiTest.kt"
    ],
    "remaining": ""
   }
