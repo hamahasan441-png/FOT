@@ -24,6 +24,10 @@ enum class FailureCause(val label: String, val lesson: String, /** What must be 
 /** The first reason counts, because the later ones mean little when an earlier one holds. */
 @Serializable
 data class MissionCritique(val cause: FailureCause, val detail: String, val also: List<FailureCause> = emptyList()) {
+    /** Secondary failures also veto a retry on the same development sample. */
+    val permitsRefinement: Boolean
+        get() = cause.canChange && also.all { it.canChange }
+
     fun text() = "${cause.label}. ${cause.lesson}" + (if (detail.isEmpty()) "" else " $detail") + (if (also.isEmpty()) "" else " Also: ${also.joinToString { it.label.replaceFirstChar(Char::lowercase) }}.") + " Test it again only when ${cause.retestWhen}."
 
     companion object {
