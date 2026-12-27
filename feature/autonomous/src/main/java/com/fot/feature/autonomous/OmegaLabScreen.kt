@@ -69,7 +69,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 internal enum class LabSection(val label: String) {
-    NOW("Now"), QUEUE("Queue"), CLAIMS("Hypotheses"), STRATEGIES("Strategies"), WINDOWS("Windows"), COMPARE("Compare"), REJECTED("Rejected"), EVIDENCE("Evidence"), RESOURCES("Resources"), LEARNING("Learning"),
+    NOW("Now"), QUEUE("Queue"), CLAIMS("Hypotheses"), STRATEGIES("Strategies"), WINDOWS("Windows"), COMPARE("Compare"), REJECTED("Rejected"), EVIDENCE("Evidence"), RESOURCES("Resources"), LEARNING("Learning"), LIBRARY("Library"),
 }
 
 /** The badge of a mission. A mission that ended says how, and one that the system stopped says that too. */
@@ -239,7 +239,8 @@ private fun LabPanel(controller: AutonomousController, m: ResearchMission, repla
             verticalArrangement = Arrangement.spacedBy(t.space.space3),
         ) {
             when (section) {
-                LabSection.LEARNING -> LabLearning(m)
+                LabSection.LEARNING -> LabLearning(m, choose)
+                LabSection.LIBRARY -> LabLibrary(controller, m) { choose(LabSection.COMPARE) }
                 LabSection.NOW -> LabNow(controller, m, choose)
                 LabSection.QUEUE -> LabQueue(controller, m)
                 LabSection.CLAIMS -> searches?.let { LabClaims(m, it) } ?: LabReading()

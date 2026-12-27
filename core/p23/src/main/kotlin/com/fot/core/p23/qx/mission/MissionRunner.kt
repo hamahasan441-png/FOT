@@ -746,13 +746,18 @@ class MissionRunner(
             else if (m.question == null) transfer(tests, facts)
             // Reserve one already authorized request for a challenger after the first tests.
             val initial = m.budget.aiProposals - if (feedbackEnabled) 1 else 0
+            val lessons = if (m.aiRequests < initial && m.question == null) {
+                DevelopmentLessons.summary(m, store.all().orEmpty())
+            } else ""
             while (m.aiRequests < initial) {
                 pausePoint()
                 if (overTime) { facts += "No time is left for more AI proposals."; break }
                 // Saved first: an answer that is lost has still been paid for.
                 save(m.copy(aiRequests = m.aiRequests + 1))
                 val n = m.aiRequests
-                val goal = (m.goal.text.take(300) + "\nResults on the development data:\n" + m.log.first { it.step == MissionStep.STUDY }.facts.joinToString("\n") { "- " + it.take(180) } +
+                if (lessons.isNotEmpty() && lessons !in facts) facts += lessons
+                val goal = (m.goal.text.take(300) + (if (lessons.isEmpty()) "" else "\n$lessons") +
+                    "\nResults on the development data:\n" + m.log.first { it.step == MissionStep.STUDY }.facts.joinToString("\n") { "- " + it.take(180) } +
                     "\nRules that exist already:\n" + m.candidates.joinToString("\n") { "- " + it.draft.recipe.summary().take(100) }).take(1_000)
                 val answer = try { propose(m, range(), goal) } catch (_: Exception) { QxDiscoveryResult.Blocked("the model gave no usable answer.") }
                 when (val r = answer) {

@@ -64,6 +64,12 @@ internal fun MissionPanel(controller: AutonomousController, onOpenChart: () -> U
             val (proposed, others) = controller.missions.filter { it.id != shown?.id }.partition { it.waitsForOwner }
             if (proposed.isNotEmpty()) Text("Proposed, not started", style = FotTheme.tokens.type.label, color = FotTheme.tokens.colors.textSecondary)
             proposed.forEach { m -> FotButton(m.goal.text.take(80), onClick = { controller.showMission(m.id) }, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "mission_open_${m.id}") }
+            if (controller.missions.any { it.state == MissionState.COMPLETE }) {
+                var library by rememberSaveable(shown?.id) { mutableStateOf(false) }
+                FotButton(if (library) "Hide library" else "Strategy library", { library = !library },
+                    variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "mission_library")
+                if (library) LabLibrary(controller, shown)
+            }
             if (others.isNotEmpty()) EarlierMissions(others, controller)
         }
     }
