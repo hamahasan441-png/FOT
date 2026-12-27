@@ -642,9 +642,11 @@ class MissionRunner(
 
         private val searching get() = MissionTopic.STRATEGIES in m.goal.topics && m.budget.searchTrials > 0
 
+        private val boundedDiscovery get() = MissionBaseline.SEARCH_POLICY in m.baseline?.code.orEmpty()
+
         private fun search(): Result {
             if (!searching) return Result("This mission does not search for new strategies.")
-            val r = searched(1, starts(), m.budget.searchTrials, SEARCH_TIME)
+            val r = searched(1, starts(), if (boundedDiscovery) m.budget.discoveryTrials else m.budget.searchTrials, SEARCH_TIME)
             val found = varied(r.chosen, MAX_FROM_STUDY)
             add(found.map { MissionCandidate(0, "Strategy search", built(it.dna, r.trials.size)) })
             val before = searches?.load(m.id, 1)?.prior.orEmpty()
@@ -659,7 +661,14 @@ class MissionRunner(
             MissionTopic.LEVELS -> listOf(GeneKind.LEVEL_TOUCH, GeneKind.STRUCTURE_BREAK)
             MissionTopic.PATTERNS -> listOf(GeneKind.PRICE_GAP, GeneKind.SWEEP)
             MissionTopic.FACTORS, MissionTopic.STRATEGIES, MissionTopic.MOVES -> emptyList()
-        } }.map { DnaStart(StrategyDna(Sides.BOTH, Gene(it)), "Known rule: ${it.label.lowercase()}") } + formulas().map { DnaStart(StrategyDna(Sides.BOTH, Gene(GeneKind.FORMULA_EXTREME, formula = it)), "Formula of a study") }
+        } }.map { DnaStart(StrategyDna(Sides.BOTH, Gene(it)), "Known rule: ${it.label.lowercase()}") } + formulas().flatMap { formula ->
+            val rule = StrategyDna(Sides.BOTH, Gene(GeneKind.FORMULA_EXTREME, formula = formula))
+            val direct = DnaStart(rule, "Formula of a study")
+            // Momentum and reversal are distinct trials, never a post-hoc sign flip.
+            if (boundedDiscovery && m.budget.searchTrials >= 160)
+                listOf(direct, DnaStart(rule.copy(against = true), "Opposite of the formula"))
+            else listOf(direct)
+        }
 
         private fun formulas(): List<String> = m.evidence.map { it.formula }.filter { it.isNotEmpty() && Gene(GeneKind.FORMULA_EXTREME, formula = it).errors().isEmpty() }.distinct().take(MAX_FORMULAS)
 
@@ -886,7 +895,7 @@ class MissionRunner(
                 return put(current.copy(state = CandidateState.NOT_VALID, note = dossier.stopReasons.firstOrNull() ?: dossier.steps.lastOrNull()?.reason ?: "The test did not finish."))
             val checks = dossier.verdicts.filter { it.name in CHECKS }.map { MissionCheck(it.name, it.outcome, it.value?.takeIf(Double::isFinite), it.reason.take(300)) }
             // Another rule without the worst state would be chosen from the same prices, and on real prices the difference did not last.
-            val state = dossier.verdicts.firstOrNull { it.name == ResearchProtocol.MARKET_STATE && it.value!! <= 0.05 }
+            val state = dossier.verdicts.firstOrNull { it.name == ResearchProtocol.MARKET_STATE && (it.value ?: Double.POSITIVE_INFINITY) <= 0.05 }
             val why = checks.filter { it.outcome != "PASS" && it.outcome != "RESEARCH_SUPPORTED" }.map { CHECKS.getValue(it.name) } +
                 listOfNotNull(state?.reason)
             put(current.copy(state = CandidateState.TESTED, verdict = experiment.verdict, trades = experiment.metrics["oos.trades"]?.toInt() ?: 0, expectancyR = experiment.metrics["oos.expectancyR"],
@@ -915,9 +924,22 @@ class MissionRunner(
 
         private fun evolve(room: Int): DnaResult? {
             if (!searching || room <= 0 || m.question?.kind == QuestionKind.ELSEWHERE) return null
-            val from = retrySeeds().mapNotNull { c -> c.draft.recipe.dna?.let { DnaStart(it, "rule-${c.number}") } }
+            val spentTrials = m.searches.filter { it.round == 1 }.sumOf { it.trials }
+            val remaining = m.budget.refinementTrials(spentTrials)
+            if (remaining == 0 || usedUp) return null
+            val from = retrySeeds().flatMap { c ->
+                val dna = c.draft.recipe.dna ?: return@flatMap emptyList<DnaStart>()
+                val origin = "rule-${c.number}"
+                val alternatives = if (boundedDiscovery) when (c.critique?.cause) {
+                    FailureCause.UNSTABLE -> com.fot.core.p23.omega.dna.DnaChanges.simpler(dna)
+                    FailureCause.LATE -> listOf(dna.copy(maxBars = minOf(60, dna.maxBars + 8)))
+                    FailureCause.COSTS -> listOf(dna.copy(targetR = minOf(3.0, dna.targetR + 0.5)))
+                    else -> emptyList()
+                } else emptyList()
+                (listOf(dna) + alternatives).map { DnaStart(it, origin) }
+            }
             if (from.isEmpty()) return null
-            val r = searched(2, from, maxOf(DnaSearch.MIN_TRIALS, m.budget.searchTrials / 4), 1.0)
+            val r = searched(2, from, remaining, 1.0)
             val byNumber = r.trials.associateBy { it.number }
             fun rule(t: DnaTrial, depth: Int = 0): Int? = if (t.origin.startsWith("rule-")) t.origin.removePrefix("rule-").toInt() else if (depth > 50) null else t.parents.firstNotNullOfOrNull { n -> byNumber[n]?.let { rule(it, depth + 1) } }
             add(varied(r.chosen, minOf(room, MAX_FROM_STUDY)).map { MissionCandidate(0, "Evolution", built(it.dna, r.trials.size), rule(it), note = "Made from a rule whose entry was better than chance.") })
