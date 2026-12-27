@@ -336,7 +336,7 @@ class MissionRunner(
             if (usable.isEmpty()) {
                 val refused = chosen.firstOrNull()?.let { " ${it.instrument} ${it.resolution.label} is there, but: ${FactorMarket.blocked(it) ?: "it has no bars."}" }.orEmpty()
                 val length = g.days?.let { d -> " with $d days" + (step?.let { " (up to ${d * 1_440L / it.minutes} bars)" } ?: "") }.orEmpty()
-                throw Halt(MissionState.NEEDS_DATA, "No dataset for $what$length.$refused Import a CSV file in Research data. Crypto history can also be downloaded there. Then continue the mission.")
+                throw Halt(MissionState.NEEDS_DATA, "No dataset for $what$length.$refused FOT downloads it by itself from the source of this market once that is connected under Settings, Market data, and the mission goes on. A CSV file can also be imported in Research data.")
             }
             if (step == null && usable.map { it.resolution.timeframe }.distinct().size > 1)
                 throw Halt(MissionState.NEEDS_ANSWER, "There are ${usable.joinToString { it.resolution.label }} bars of ${usable.first().instrument}. Choose a dataset for this mission.")

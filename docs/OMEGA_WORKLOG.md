@@ -620,3 +620,43 @@ The owner sent a picture of Settings after the demo login inside FOT: *This phon
 
 Not tested: the login on a phone, and every step of the SDK after the answer of the login server. A desktop part that only such a step
 needs would show the same kind of message, with its name.
+
+## 2026-12-26, session 4, part 2: past bars that tests download by themselves
+
+The owner asked that the download of forex data be automatic, with its sources set up before, so that a backtest or walk-forward of any
+pair gets its data directly (V5-DEC-25).
+
+- `AutoHistory` (core/p23) plans what a test needs: stored bars when they cover 90 % of the days and end at most three days ago, else a
+  download from the source of the market (Dukascopy with the owner's login for forex, metals, indices and commodities; Binance for crypto),
+  or a sentence that says which login is missing. The days follow the bar: 30 of 1m up to 10 years of 1D, at most 250,000 bars.
+- Backtest Lab and walk-forward on a live chart run on that long history and say so in their message ("On the stored history of BTCUSDT
+  1H: <bars> bars, <from> to <to>."). A picked dataset and a replay keep their bars. When the source is not logged in, the test runs on
+  the chart and the note says what to do.
+- A research mission that stops with "No dataset" downloads its market and goes on, once per mission; when the source logs in later, the
+  first waiting mission of that source goes on by itself.
+- Research data has a data center: every pair by group, what is stored of it at 15m, 1H, 4H or 1D, a button per pair and one for the
+  list, and the switch for the automatic download.
+- One clock: the Binance source of the controller read the clock of the computer, while the terminal reads its own clock, which a test
+  sets. The source measured an offset of 18 days to the test exchange and handed it to the terminal, and the import of downloaded bars,
+  which refuses rows more than one day after its clock, cut the end of each download. The source now starts from
+  `TerminalController.phoneNowMs()` and the import takes `realNowMs()`, the time of the exchange, like the plan of a download. On a phone
+  both clocks were already the same. `PaperDeskUiTest` read the wake-up alarm against the clock of the computer; it now reads it against
+  the clock of the test, which is the clock of the phone there.
+- The fake exchange of the tests sent every bar from the start time at once. Binance sends at most `limit`, and the provider refuses an
+  answer above its size limit, so the fake now sends at most `limit` bars, as the exchange does.
+
+| Command | Exit code | Result |
+|---|---|---|
+| `AutoHistoryTest` (core/p23) | 0 | 5 tests: stored or downloaded, the 90 % rule, old and short history, the limit of 250,000 bars, sources and the reasons of a refusal, the market of an instruction |
+| `AutoHistoryUiTest` (Robolectric, semantics only) | 0 | 4 tests: a backtest of a live BTCUSDT 1H chart downloads three years of hours once and a walk-forward reuses them; switched off, the chart keeps its bars; a mission without bars downloads six months and goes on; a forex mission without the login says what to do and downloads nothing; the data center lists the groups, downloads BTCUSDT 4H and says why EURUSD waits |
+| `:app:testDebugUnitTest` | 0 | 409 tests in 93 classes, 0 failed |
+| `:core:p23:test` | 0 | 1,202 tests, 0 failed, 10 skipped |
+| `:feature:autonomous`, `:feature:workspace`, `:core:database`, `:core:designsystem`, `:core:security` (`testDebugUnitTest`), `:services:gateway:test` | 0 | 159 tests, 0 failed |
+| The guard scans, V5 and OMEGA checks and `validate_p1`, as in CI | 0 | 17 of 17 passed |
+
+Not run: the tests of the JVM modules that do not depend on core/p23, lint, the app files, and anything on a phone. For Dukascopy, only
+the plan (`AutoHistoryTest`) and the shared download with the fake bridge (`DukascopyTest`) are tested; no automatic download of bank bars
+runs in a test, and no login of the bank is reachable from this machine.
+
+Not done: the free data feed of Dukascopy is still not used (its terms). The app named by the owner as the model for the look of the pairs
+and of the data ("foxtrader") could not be identified; the owner was asked which one it is.

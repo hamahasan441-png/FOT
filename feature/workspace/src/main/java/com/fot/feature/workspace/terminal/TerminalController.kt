@@ -953,6 +953,12 @@ class TerminalController(
         liveStates = next
     }
 
+    /**
+     * The clock of the phone, without the offset of an exchange. Every source that measures its own offset to an exchange starts
+     * from it, so the whole app has one clock, and a test that sets it sets the time of everything.
+     */
+    fun phoneNowMs(): Long = wallClockMs()
+
     /** The time of the exchanges, whatever the chart shows. */
     fun realNowMs(): Long = wallClockMs() + (liveClockOffsetMs.values.firstOrNull() ?: 0L)
 

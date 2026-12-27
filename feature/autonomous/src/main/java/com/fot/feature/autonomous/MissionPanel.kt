@@ -138,6 +138,7 @@ internal fun MissionActions(controller: AutonomousController, m: ResearchMission
     val running = controller.missionRunning
     var asked by remember(m.id) { mutableStateOf(false) }
     if (m.message.isNotEmpty()) FotNotice(m.message, tone = if (m.state == MissionState.PAUSED || m.state == MissionState.WAITS) colors.info else colors.warning, testTag = "${tag}_message")
+    if (m.state == MissionState.NEEDS_DATA) AutoHistoryStatus(controller, "${tag}_history")
     if (m.queued) FotNotice("It has a place in the queue and starts when its turn comes.", tone = colors.info, testTag = "${tag}_queued")
     if (m.state == MissionState.RUNNING && !running) FotNotice("The app was closed during this mission. Continue goes on where it was.", tone = colors.info)
     if (!running && m.state.finished) return

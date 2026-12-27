@@ -245,6 +245,15 @@ The 20 D13 decisions from Phase 1 (`fot-p1/registers/decision_register.json`) re
 - **The other choice:** "Only proven engines" in Research, under "Do the engines help?". One tap, and it can be taken back.
 - **What does not change:** no order is sent, no limit is changed and no strategy is approved by an exam.
 
+### V5-DEC-25 — Tests and missions download the past bars they lack
+
+- **Status:** **DECIDED** — 2026-12-26, by the owner: "make the download of forex data automatic, with its sources set up before, so that a backtest or walk-forward of any pair downloads its data directly".
+- **Sources, set up once:** forex, metals, indices and commodities come from Dukascopy through the owner's own login (V5-DEC-14); crypto comes from the public market data of Binance once its terms are accepted. `AutoHistory` (core/p23) picks the source from the lists the brokers sent, else from the kind of market.
+- **Effect:** Backtest Lab and walk-forward test a live chart on the long history of its market, not only on the bars of the chart: 30 days of 1m, 120 of 5m, 365 of 15m, 730 of 30m, 3 years of 1H, 5 of 4H, 10 of 1D. A stored history that covers 90 % of those days and ends at most three days before now is used as it is; otherwise FOT downloads it first and stores it in the catalog. A research mission that stops for want of data downloads it and goes on by itself, once per mission, also right after the login of its source. A replay keeps the bars of the chart, and a dataset that the owner picked is used as it is.
+- **Data center** (Research data): every pair by group (Forex, Metals, Indices, Crypto, Other) with what is stored of it, one button per pair and one for the whole list. One switch turns the automatic download off.
+- **Rejected again:** the free data feed of Dukascopy (`datafeed.dukascopy.com`). Its terms forbid automated download without a written agreement, so FOT does not use it, as decided in Phase 04.
+- **Limits:** at most 250,000 bars at once, so a longer request is shortened and says so. Without the login of the source, the test runs on the bars of the chart and the note says what to do.
+
 ## 2. Phase 1 D13 decisions touched by V5 (all remain UNDECIDED)
 
 | D13 | Title | V5 packages that touch it | How the package stays neutral |

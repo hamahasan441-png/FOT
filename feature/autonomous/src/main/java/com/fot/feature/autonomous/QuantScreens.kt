@@ -310,6 +310,9 @@ internal fun BacktestLabDestination(controller: AutonomousController, runAction:
         title = "Backtest Lab",
         subtitle = "Shared execution kernel with the Live Chart and Replay. Point-in-time data only; no future candles or labels.",) {
         DatasetPicker(controller, runAction)
+        if (controller.selectedDataset == null && controller.live.settings.autoHistory && controller.terminal.isLive())
+            Text("A live chart is tested on the long history of its market. FOT downloads what is missing first.", style = FotTheme.tokens.type.caption, color = colors.textSecondary, modifier = Modifier.testTag("backtest_lab_auto_history"))
+        AutoHistoryStatus(controller, "backtest_lab")
         QuantActionRow {
             QuantActionButton("Run Backtest Lab", "quant_action_run_backtest", runAction, FotButtonVariant.PRIMARY) { controller.runBacktest() }
             QuantActionButton("Run Walk-Forward", "quant_action_run_walk_forward", runAction) { controller.runWalkForward() }

@@ -35,6 +35,9 @@ object Brokers {
         return MAIN.getValue(broker).filter { it in have }.take(STARTERS)
     }
 
+    /** The main pairs of [broker], most traded first. */
+    fun main(broker: Broker): List<String> = MAIN.getValue(broker)
+
     /** What FOT knows of a broker without asking it. */
     fun known(broker: Broker): List<BrokerPair> = when (broker) {
         Broker.RITHMIC -> RITHMIC_FUTURES

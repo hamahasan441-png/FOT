@@ -74,6 +74,8 @@ The order of the work. `docs/OMEGA_TRACEABILITY.md` says for each requirement wh
 - [x] N2: volatility forecast, kept because it was better on later bars of ten markets
 - [x] N3: trust in a signal, measured and **not** kept: it failed on five new markets
 - [x] The owner decided that engines without proof keep their voice, with the label "unproven" (V5-DEC-24)
+- [x] Backtest, walk-forward and missions download the past bars they lack from the login of the owner or from Binance; a data center shows every pair (V5-DEC-25)
+- [ ] The automatic download of Dukascopy bars on a phone (BLOCKED: needs the owner's demo login on a phone)
 
 ## Acceptance list of the contract (section 13)
 Each line was looked at in the last pass. A tick means: in the code, and tested on this computer. A line that needs a phone or an account stays open and says so.

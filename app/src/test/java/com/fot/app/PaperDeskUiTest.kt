@@ -246,7 +246,8 @@ class PaperDeskUiTest {
         rule.runOnUiThread { c.desk.appVisible(false); c.desk.follow { alarms += it } }
         until { alarms.isNotEmpty() }
         val quarter = hour / 4
-        val exchange = alarms.last()!! - System.currentTimeMillis() + now
+        // The alarm is in the time of the phone, which is the clock of this test; the test exchange has no offset to it.
+        val exchange = alarms.last()!!
         assertEquals("${exchange - now}", ((now / quarter + 1) * quarter + DeskController.SETTLE_MS).toDouble(), exchange.toDouble(), 20_000.0)
         assertTrue(c.desk.followed)
 
