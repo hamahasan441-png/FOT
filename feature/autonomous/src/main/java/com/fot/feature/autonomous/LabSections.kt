@@ -41,6 +41,9 @@ import com.fot.core.designsystem.components.FotEmptyState
 import com.fot.core.designsystem.components.FotKeyValueRow
 import com.fot.core.designsystem.components.FotMeter
 import com.fot.core.designsystem.components.FotText
+import com.fot.core.designsystem.components.FotTextField
+import com.fot.core.p23.qx.mission.LabBranch
+import com.fot.core.p23.qx.mission.LabSuggestion
 import com.fot.core.designsystem.components.FotTone
 import com.fot.core.designsystem.components.color
 import com.fot.core.designsystem.theme.FotTheme
@@ -134,6 +137,7 @@ private fun TradeRow(controller: AutonomousController, trade: LiveTrade) {
 @Composable
 internal fun LabQueue(controller: AutonomousController, m: ResearchMission) {
     val t = FotTheme.tokens
+    LabIdea(controller, m)
     LabView.queue(m, controller.missionRunning, controller.research.scene).forEach { task ->
         val tone = when (task.state) { LabTaskState.DONE -> FotTone.BULL; LabTaskState.NOW -> FotTone.PRIMARY; else -> FotTone.NEUTRAL }
         Column(Modifier.fillMaxWidth().padding(start = if (task.inside) t.space.space5 else t.space.space0).semantics(mergeDescendants = true) { }, verticalArrangement = Arrangement.spacedBy(t.space.space1)) {
@@ -144,6 +148,40 @@ internal fun LabQueue(controller: AutonomousController, m: ResearchMission) {
             if (task.detail.isNotEmpty()) Small(task.detail, t.colors.textSecondary)
             if (task.state == LabTaskState.NOW) task.part?.let { FotMeter(it) }
         }
+    }
+}
+
+/** A single extra idea can enter the current mission until the first full tests start. */
+@Composable
+private fun LabIdea(controller: AutonomousController, m: ResearchMission) {
+    var sending by remember(m.id) { mutableStateOf(false) }
+    var problem by remember(m.id) { mutableStateOf(false) }
+    var text by remember(m.id) { mutableStateOf("") }
+    val idea = m.suggestion
+    if (idea != null) {
+        FotKeyValueRow("Added idea", idea.title, mono = false)
+        return
+    }
+    if (problem) Small("The idea could not be saved. Check the mission and storage.")
+    if (!m.canSuggest) return
+    fun send(branch: LabSuggestion) {
+        if (sending) return
+        sending = true
+        controller.suggestBranch(m.id, branch) { ok -> sending = false; problem = !ok }
+    }
+    FotText("Add a hypothesis", style = FotTheme.tokens.type.label)
+    Small("One extra idea before testing. The original idea, limits and final reserve stay fixed.")
+    QuantActionRow {
+        LabBranch.entries.filter { it != LabBranch.AI_TEXT }.forEach { kind ->
+            FotButton(kind.label, onClick = { send(LabSuggestion(kind)) }, enabled = !sending,
+                variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "lab_branch_${kind.name}")
+        }
+    }
+    if (m.hasFeedbackSlot) {
+        FotTextField(text, { text = it.take(240) }, "Another idea for this market", singleLine = false, testTag = "lab_idea")
+        Small("This text goes to the selected model with the reserved feedback request. No extra call.")
+        FotButton("Send with feedback", onClick = { send(LabSuggestion(LabBranch.AI_TEXT, text.trim())) },
+            enabled = text.isNotBlank() && !sending, size = FotButtonSize.SMALL, testTag = "lab_idea_send")
     }
 }
 

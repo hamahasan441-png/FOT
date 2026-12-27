@@ -220,7 +220,7 @@ class MissionRunner(
         fun save(next: ResearchMission) {
             m = next.copy(usedMs = spent)
             clock = working()
-            store.save(m)
+            m = store.checkpoint(m)
             changed(m)
         }
 
@@ -785,14 +785,14 @@ class MissionRunner(
         }
         private val tested get() = m.candidates.count { it.state == CandidateState.TESTED || it.state == CandidateState.NOT_VALID }
 
-        private val feedbackEnabled get() = m.budget.aiProposals >= 2 &&
-            m.budget.maxCandidates >= 3 && m.question == null
+        private val feedbackEnabled get() = m.hasFeedbackSlot
 
         private fun feedback(): String? {
             if (!feedbackEnabled || m.aiRequests != m.budget.aiProposals - 1 ||
                 tested >= m.budget.maxCandidates || usedUp || m.holdout != null) return null
             val checked = m.candidates.filter { it.state == CandidateState.TESTED }
-            if (checked.isEmpty()) return null
+            val idea = m.suggestion?.takeIf { it.kind == LabBranch.AI_TEXT }?.text
+            if (checked.isEmpty() && idea == null) return null
             pausePoint()
             // Only controlled labels and counts leave the device alongside the original idea.
             val evidence = checked.joinToString("\n") { c ->
@@ -802,7 +802,9 @@ class MissionRunner(
             }
             val goal = ("Development checks only. Propose a distinct, falsifiable mechanism. " +
                 "Avoid parameter tuning and explain what would disprove it.\n" +
-                m.goal.text.take(300) + "\n" + evidence).take(1_000)
+                m.goal.text.take(240) + "\n" +
+                (idea?.let { "Owner's additional hypothesis for the same market and interval: $it\n" } ?: "") +
+                evidence).take(1_000)
             save(m.copy(aiRequests = m.aiRequests + 1))
             val answer = try { propose(m, range(), goal) } catch (_: Exception) {
                 QxDiscoveryResult.Blocked("No usable answer.")
@@ -815,8 +817,28 @@ class MissionRunner(
         }
 
         private fun test(): Result {
-            // A third of the budget is kept for a second try of the rules that nearly passed.
-            testUntil(maxOf(1, m.budget.maxCandidates - m.budget.maxCandidates / 3))
+            // A local branch uses one of the owner's test slots. It never calls a model.
+            val branch = m.suggestion?.takeUnless { it.kind == LabBranch.AI_TEXT }
+            val slots = if (branch != null && feedbackEnabled) 2 else if (branch != null) 1 else 0
+            val initial = m.budget.maxCandidates - maxOf(slots, m.budget.maxCandidates / 3)
+            testUntil(maxOf(1, initial))
+            if (branch != null && tested < m.budget.maxCandidates && !usedUp) {
+                val trigger = when (branch.kind) {
+                    LabBranch.SWEEP -> GeneKind.SWEEP
+                    LabBranch.BREAKOUT -> GeneKind.CHANNEL_BREAK
+                    LabBranch.REVERSION -> GeneKind.BAND_RETURN
+                    LabBranch.AI_TEXT -> error("Expected a local rule")
+                }
+                val recipe = built(StrategyDna(Sides.BOTH, Gene(trigger)), 1)
+                val key = recipe.recipe.configurationKey()
+                val existing = m.candidates.firstOrNull { it.draft.recipe.configurationKey() == key }
+                if (existing == null) add(branch.origin, recipe)
+                val chosen = m.candidates.firstOrNull { it.draft.recipe.configurationKey() == key }
+                if (chosen != null && chosen.state == CandidateState.WAITING) {
+                    pausePoint()
+                    test(chosen)
+                }
+            }
             val note = feedback()
             // A saved challenger is also picked up after a pause or process restart.
             val challenger = waiting().firstOrNull { it.origin == "AI proposal: challenger" }
@@ -825,7 +847,8 @@ class MissionRunner(
                 test(challenger)
             }
             val result = verdicts("tested")
-            return if (note == null) result else Result(result.summary, listOf(note) + result.facts)
+            val branchNote = branch?.let { "Owner's branch: ${it.title}. Identical rules use the existing test." }
+            return Result(result.summary, listOfNotNull(branchNote, note) + result.facts)
         }
 
         private fun verdicts(what: String): Result {

@@ -223,7 +223,13 @@ data class ResearchMission(
     @OptIn(ExperimentalSerializationApi::class) @EncodeDefault(EncodeDefault.Mode.NEVER) val proposedBy: String = "",
     /** The owner wants it to start by itself when no other mission works. Null when it has no place in the queue. */
     @OptIn(ExperimentalSerializationApi::class) @EncodeDefault(EncodeDefault.Mode.NEVER) val turn: MissionTurn? = null,
+    @OptIn(ExperimentalSerializationApi::class) @EncodeDefault(EncodeDefault.Mode.NEVER) val suggestion: LabSuggestion? = null,
 ) {
+    val canSuggest: Boolean get() = suggestion == null && question == null && !queued &&
+        (state == MissionState.RUNNING || state == MissionState.PAUSED) && !done(MissionStep.CANDIDATES) &&
+        holdout == null && budget.maxCandidates >= 3
+    val hasFeedbackSlot: Boolean get() = budget.aiProposals >= 2 && budget.maxCandidates >= 3 && question == null
+
     /** Somebody else wrote it down, and the owner did not start it yet. */
     val waitsForOwner: Boolean get() = proposedBy.isNotEmpty() && state == MissionState.READY && data == null && log.isEmpty() && turn == null
     val queued: Boolean get() = turn != null && (state == MissionState.READY || state == MissionState.PAUSED)
@@ -259,6 +265,18 @@ data class ResearchMission(
     }
 }
 
+/** Optional branch requested during discovery. Only AI_TEXT may enter the model prompt. */
+@Serializable
+enum class LabBranch(val label: String) {
+    SWEEP("Sweep"), BREAKOUT("Breakout"), REVERSION("Reversion"), AI_TEXT("Ask Master AI")
+}
+
+@Serializable
+data class LabSuggestion(val kind: LabBranch, val text: String = "") {
+    val title: String get() = if (kind == LabBranch.AI_TEXT) text else kind.label
+    val origin: String get() = if (kind == LabBranch.AI_TEXT) "AI proposal: challenger" else "Lab branch"
+}
+
 /** One file for each mission. A damaged file blocks new missions, because it may reserve data. */
 class MissionStore(private val directory: File) {
     private val idPattern = Regex("^[a-f0-9-]{36}$")
@@ -277,6 +295,28 @@ class MissionStore(private val directory: File) {
     @Synchronized fun save(mission: ResearchMission) {
         val s = store(mission.id)
         check(idPattern.matches(mission.id) && s.save(mission)) { s.lastSaveWarning ?: "The mission could not be saved." }
+    }
+
+    // The disk copy is authoritative on restart. The map only bridges an in-flight
+    // worker's older snapshot until its next checkpoint, without rereading a file on every trial.
+    private val pending = mutableMapOf<String, LabSuggestion>()
+
+    @Synchronized fun suggest(id: String, suggestion: LabSuggestion): Boolean {
+        val current = load(id) ?: return false
+        if (!current.canSuggest) return false
+        if (suggestion.kind == LabBranch.AI_TEXT) {
+            if (!current.hasFeedbackSlot || suggestion.text.isBlank() || suggestion.text.length > 240) return false
+        } else if (suggestion.text.isNotEmpty()) return false
+        save(current.copy(suggestion = suggestion))
+        pending[id] = suggestion
+        return true
+    }
+
+    @Synchronized internal fun checkpoint(next: ResearchMission): ResearchMission {
+        val joined = pending[next.id]?.let { next.copy(suggestion = it) } ?: next
+        save(joined)
+        pending.remove(next.id)
+        return joined
     }
 
     /** When [id] was saved the last time, or null. */

@@ -1485,6 +1485,17 @@ class AutonomousController(
     internal fun missionSources(): List<MissionSource> = datasetCatalog?.list().orEmpty().filter { MissionRunner.refuses(it) == null }.mapNotNull(MissionSource::of)
 
     /** Every strategy that the searches of a mission have tried. Reads files, so it is not for the main thread. */
+    internal fun suggestBranch(id: String, idea: com.fot.core.p23.qx.mission.LabSuggestion, finished: (Boolean) -> Unit) {
+        worker.execute {
+            val accepted = runCatching { missionStore.suggest(id, idea) }.getOrDefault(false)
+            publish {
+                // A completion or another mission may have arrived in the meantime.
+                if (accepted) mission?.takeIf { it.id == id && it.suggestion == null }?.let { mission = it.copy(suggestion = idea) }
+                finished(accepted)
+            }
+        }
+    }
+
     internal fun missionSearches(id: String): List<SavedSearch> = missionRunner?.searched(id).orEmpty()
     internal fun missionSavedAtMs(id: String): Long? = missionStore.savedAtMs(id)
 

@@ -231,12 +231,40 @@ class MissionRunnerTest {
         assertTrue(done.log.first { it.step == MissionStep.DATA }.facts.any { it.contains("The owner accepted this") })
     }
 
+    @Test fun anOwnerBranchSurvivesTheNextCheckpointWithoutASecondBaseline() {
+        val phone = phone()
+        phone.import(9_000, pull = 0.0, seed = 3)
+        val start = phone.create("Gold M5 trends", MissionBudget(maxCandidates = 3, searchTrials = 0))
+        var sent = false
+        val done = phone.run(start.id) {
+            if (!sent && it.nextStep == MissionStep.STUDY) {
+                sent = true
+                assertFalse(phone.missions.suggest(it.id, LabSuggestion(LabBranch.AI_TEXT, "not authorized")))
+                assertTrue(phone.missions.suggest(it.id, LabSuggestion(LabBranch.SWEEP)))
+                assertFalse(phone.missions.suggest(it.id, LabSuggestion(LabBranch.BREAKOUT)))
+            }
+        }
+        assertEquals(describe(done), MissionState.COMPLETE, done.state)
+        assertTrue(sent)
+        assertEquals(start.goal.text, done.baseline!!.idea)
+        assertEquals(LabBranch.SWEEP, phone.open().missions.load(done.id)!!.suggestion!!.kind)
+        assertTrue(done.candidates.any { it.origin == "Lab branch" && it.state == CandidateState.TESTED })
+        assertTrue(HypothesisGraph.of(done).any { "owner-idea" in it.parents })
+        assertEquals(0, done.aiRequests)
+        assertFalse(phone.missions.suggest(done.id, LabSuggestion(LabBranch.REVERSION)))
+    }
+
     @Test fun finalProposalSeesDevelopmentChecksWithinTheOriginalBudget() {
         val phone = phone()
         phone.import(9_000, pull = 0.0, seed = 3)
         val mission = phone.create("Gold M5: find any rule that works", MissionBudget(maxCandidates = 6, aiProposals = 2), "vendor/model")
-        val done = phone.run(mission.id)
+        val done = phone.run(mission.id) {
+            if (it.nextStep == MissionStep.STUDY && it.suggestion == null)
+                assertTrue(phone.missions.suggest(it.id, LabSuggestion(LabBranch.AI_TEXT, "Wait for a second close")))
+        }
         assertEquals(describe(done), MissionState.COMPLETE, done.state)
+        assertTrue(phone.asked.last().contains("Wait for a second close"))
+        assertFalse(phone.asked.first().contains("Wait for a second close"))
         assertEquals(2, done.aiRequests)
         assertEquals(2, phone.asked.size)
         assertTrue(phone.asked.last().startsWith("Development checks only."))

@@ -38,6 +38,7 @@ object MissionReport {
             appendLine("- Development: ${day(d.fromMs)} to ${day(d.developmentToMs)}, ${d.developmentBars} bars")
             if (m.budget.holdoutPercent != 20) appendLine("- Requested final holdout: ${m.budget.holdoutPercent}% of the time span")
             appendLine("- Reserved: ${day(d.holdoutFromMs)} to ${day(d.lastMs)}" + if (d.holdoutProblem.isEmpty()) ", ${d.holdoutBars} untouched bars" else ". ${d.holdoutProblem}")
+            m.suggestion?.let { appendLine("- Additional hypothesis: ${it.title.replace('\n', ' ')}") }
             appendLine("- Costs: ${MissionRunner.costText(d.costs)} (assumed)")
             appendLine("- Budget: ${m.budget.maxCandidates} rules, ${m.budget.maxMinutes} minutes, ${m.budget.aiProposals} AI proposals" + if (m.budget.aiProposals > 0) " by ${m.model}" else "")
             // The report is the last step, so the mission still runs when it is written. It names the end that this step leads to.
