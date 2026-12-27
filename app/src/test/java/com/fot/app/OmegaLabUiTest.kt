@@ -131,6 +131,43 @@ class OmegaLabUiTest {
     }
 
     @Test
+    fun schedulingValidatesWindowsAndPreservesTheChosenMinutesWithoutRunningEarly() {
+        val c = controller(temp.newFolder())
+        c.importTestGold(9_000, seed = 4)
+        var wake: Pair<String, Long>? = null
+        c.power.scheduleStart = { id, time, _ -> wake = id to time }
+        show(c)
+        click("mission_market_XAUUSD")
+        rule.onNodeWithTag("mission_first_day").performTextReplacement("2020-09-15")
+        rule.onNodeWithTag("mission_first_time").performTextReplacement("12:30")
+        click("mission_custom_windows")
+        rule.onNodeWithTag("mission_validation").performTextReplacement("1")
+        rule.onNodeWithTag("mission_window_error").assertExists()
+        rule.onNodeWithTag("mission_start").assertIsNotEnabled()
+        rule.onNodeWithTag("mission_validation").performTextReplacement("500")
+        rule.onNodeWithTag("mission_test_bars").performTextReplacement("300")
+        click("mission_later")
+        rule.onNodeWithTag("mission_start").assertIsNotEnabled()
+        rule.onNodeWithTag("mission_start_day").performTextReplacement("2099-01-01")
+        rule.onNodeWithTag("mission_start_time").performTextReplacement("08:15")
+        click("mission_start")
+        val m = c.mission!!
+        assertTrue(lab && m.queued && !c.missionRunning && m.log.isEmpty())
+        assertEquals(m.id to (utc("2099-01-01") + 495 * 60_000L), wake)
+        assertEquals(wake!!.second, m.notBeforeMs)
+        assertEquals(utc("2020-09-15") + 750 * 60_000L, m.goal.fromMs)
+        assertEquals(500, m.budget.timing!!.validation)
+        assertEquals(300, m.budget.timing!!.test)
+        rule.onNodeWithTag("lab_queued").assertExists()
+        click("lab_tab_4")
+        rule.onNodeWithTag("lab_custom_timing").assertExists()
+        click("lab_cancel")
+        rule.onNodeWithTag("lab_cancel_dialog_confirm").performSemanticsAction(SemanticsActions.OnClick)
+        waitUntil { c.mission?.state == MissionState.CANCELLED }
+        assertEquals(null, c.scheduledStart(m.id))
+    }
+
+    @Test
     fun theLabPausesAndContinuesAndCancelsOnlyAfterAQuestion() {
         val c = controller(temp.newFolder())
         c.importTestGold(9_000, seed = 4)

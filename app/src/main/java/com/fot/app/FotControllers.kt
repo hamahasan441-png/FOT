@@ -39,6 +39,7 @@ class FotControllers private constructor(context: Context, val layoutStore: Layo
         it.power.threadPriority = { Process.myTid().let { tid -> { nice -> Process.setThreadPriority(tid, nice) } } }
         terminal.readings.reader.rest = { it.power.pace.readingRest }
         it.power.finishLater = { needsNetwork -> MissionWork.schedule(context, needsNetwork) }
+        it.power.scheduleStart = { id, time, network -> MissionWork.scheduleStart(context, id, time, network) }
         it.desk.keepRunning = { on ->
             DeskWork.schedule(context, on)
             DeskService.run(context, on)

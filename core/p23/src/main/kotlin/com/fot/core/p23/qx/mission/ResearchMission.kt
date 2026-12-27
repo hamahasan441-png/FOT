@@ -7,6 +7,7 @@ import com.fot.core.p23.omega.dna.DnaSearch
 import com.fot.core.p23.omega.dna.MethodRecord
 import com.fot.core.p23.omega.dna.SearchEnd
 import com.fot.core.p23.qx.QxAiDraft
+import com.fot.core.p23.qx.WalkForwardTiming
 import com.fot.core.p23.storage.P23JsonStore
 import com.fot.core.p23.storage.StoreLoadResult
 import kotlinx.serialization.EncodeDefault
@@ -75,8 +76,10 @@ data class MissionBudget(
     val maxStorageMb: Int = 200,
     /** Share of the selected time span reserved before discovering any rules. */
     @OptIn(ExperimentalSerializationApi::class) @EncodeDefault(EncodeDefault.Mode.NEVER) val holdoutPercent: Int = 20,
+    @OptIn(ExperimentalSerializationApi::class) @EncodeDefault(EncodeDefault.Mode.NEVER) val timing: WalkForwardTiming? = null,
 ) {
     fun problem(): String? = when {
+        timing?.problem() != null -> timing.problem()
         holdoutPercent !in 10..50 -> "Choose 10 to 50 percent for the final test."
         maxCandidates !in 1..12 -> "Choose 1 to 12 rules."
         maxMinutes !in 1..600 -> "Choose 1 to 600 minutes."
@@ -234,6 +237,8 @@ data class ResearchMission(
     /** The owner wants it to start by itself when no other mission works. Null when it has no place in the queue. */
     @OptIn(ExperimentalSerializationApi::class) @EncodeDefault(EncodeDefault.Mode.NEVER) val turn: MissionTurn? = null,
     @OptIn(ExperimentalSerializationApi::class) @EncodeDefault(EncodeDefault.Mode.NEVER) val suggestion: LabSuggestion? = null,
+    /** Earliest automatic start requested by the owner, in UTC milliseconds. */
+    @OptIn(ExperimentalSerializationApi::class) @EncodeDefault(EncodeDefault.Mode.NEVER) val notBeforeMs: Long? = null,
 ) {
     val canSuggest: Boolean get() = suggestion == null && question == null && !queued &&
         (state == MissionState.RUNNING || state == MissionState.PAUSED) && !done(MissionStep.CANDIDATES) &&

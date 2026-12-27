@@ -37,6 +37,27 @@ class MissionFormTest {
         assertTrue("an idea is optional", d.ready && form.idea.isEmpty())
     }
 
+    @Test fun customMinutesUseUtcAndIncludeTheEndMinute() {
+        val d = draft()
+        d.choose(gold5)
+        d.lastDay = d.firstDay
+        d.firstTime = "09:30"
+        d.lastTime = "12:05"
+        val form = d.form(MissionBudget(), "")!!
+        assertEquals(start + 570 * 60_000L, form.fromMs)
+        assertEquals(start + 726 * 60_000L - 1, form.toMs)
+        d.lastTime = "09:29"
+        assertFalse(d.ready)
+        d.lastTime = "24:00"
+        assertFalse(d.ready)
+        assertNull(MissionDraft.utcMinute("2024-02-30", "08:00"))
+        assertNull(MissionDraft.utcMinute("2024-02-29", "08:7"))
+        d.period(90)
+        assertTrue(d.ready && d.shows(90))
+        assertEquals("00:00", d.firstTime)
+        assertEquals("23:59", d.lastTime)
+    }
+
     @Test fun aDayThatCannotBeReadIsSaidAndStartsNothing() {
         val d = draft()
         assertFalse("without data the text says what to look for", d.ready)

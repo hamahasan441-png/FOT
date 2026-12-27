@@ -30,6 +30,8 @@ class ResearchPower internal constructor(file: File?) {
     @Volatile var phone: () -> PhoneState = { PhoneState() }
     /** Asks Android to finish a mission after the app is gone. The app sets it. */
     @Volatile var finishLater: (needsNetwork: Boolean) -> Unit = {}
+    /** One persistent wake-up per owner-scheduled mission. The saved queue remains authoritative. */
+    @Volatile var scheduleStart: (id: String, atMs: Long, needsNetwork: Boolean) -> Unit = { _, _, _ -> }
     /** What FOT may use now: the profile of the owner, or less while the phone is warm. */
     var pace: ResourceProfile by mutableStateOf(rules.profile)
         private set

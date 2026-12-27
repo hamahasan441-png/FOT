@@ -150,6 +150,10 @@ class MissionPowerTest {
 
     @Test
     fun theWorkWaitsForBatteryAndStorage() {
+        val scheduled = MissionWork.request(true, "future", 120_000L).workSpec
+        assertEquals(120_000L, scheduled.initialDelay)
+        assertEquals("future", scheduled.input.getString(MissionWorker.SCHEDULED_ID))
+        assertEquals(NetworkType.CONNECTED, scheduled.constraints.requiredNetworkType)
         val constraints = MissionWork.request(needsNetwork = false).workSpec.constraints
         assertTrue(constraints.requiresBatteryNotLow() && constraints.requiresStorageNotLow())
         assertEquals(NetworkType.NOT_REQUIRED, constraints.requiredNetworkType)
