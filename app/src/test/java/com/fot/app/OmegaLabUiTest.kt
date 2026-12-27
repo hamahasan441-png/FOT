@@ -9,6 +9,7 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
@@ -100,7 +101,8 @@ class OmegaLabUiTest {
         click("lab_tab_5"); rule.onNode(hasText("Frozen before the first study", substring = true)).assertExists()
         rule.onNodeWithTag("lab_final_comparison").assertExists()
         click("lab_tab_6"); rule.onNodeWithTag("lab_section_rejected").assertExists()
-        m.candidates.filter { it.verdict == "REJECTED" }.forEach { rule.onNodeWithTag("lab_rejected_rule-${it.number}").assertExists() }
+        // The section reads the saved tries again when it opens, so its list comes a moment later.
+        m.candidates.filter { it.verdict == "REJECTED" }.forEach { waitUntil { rule.onAllNodesWithTag("lab_rejected_rule-${it.number}").fetchSemanticsNodes().isNotEmpty() } }
         click("lab_tab_9")
         rule.onNodeWithTag("lab_section_learning").assertExists()
         rule.onNode(hasText("Development rules")).assertExists()
