@@ -143,3 +143,20 @@ A saved list has two kinds. A signal that FOT saw when it happened may give a me
 
 **What a closed app can do.** Android decides when FOT may look, at best every 15 minutes. A message says how old its signal is.
 A signal that is older than 20 minutes, or than one of its small bars if that is longer, is saved without a message, because its entry is over by then.
+
+## 5 One look at the live market
+
+On 27 December 2026 the live feed of the app read real bars of Binance twice: three markets for 12 minutes, then ten markets for 25 minutes with the same file of saved
+signals. This shows that it works. It says nothing about gain.
+
+| Market | Pair | Bar ended | Found | Entry | Stop | Targets | At 23:20 UTC |
+|---|---|---|---|---|---|---|---|
+| BTCUSDT, sell | 1H, then 5m | 23:05 | 23:05:04 | 49,542.85 | 49,728.23 | 49,357.47 and 49,239.95 | Second target |
+| XRPUSDT, sell | 1H, then 5m | 23:05 | 23:05:05 | 0.7960 | 0.7989 | 0.7931 and 0.7905 | Second target |
+| DOGEUSDT, sell | 15m, then 5m | 23:05 | 23:05:05 | 0.04833 | 0.04865 | 0.04801 and 0.04738 | First target, the rest runs |
+
+- The entries and the prices after them agree with the bars that the exchange gives on another request.
+- The three came in the same minute from one fall of the whole market, so they are one event and not three. Section 3, with 6,464 signals, is what counts.
+- The 30 signals of the first look were all there after the restart, with the same numbers.
+
+Run it again: `./gradlew :core:p23:realDataCheck --args="--dir=<folder> --accept-terms --steps=snrzlive --symbols=BTCUSDT,PAXGUSDT --seconds=600"`.

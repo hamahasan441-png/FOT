@@ -739,3 +739,15 @@ asked that it reads the live market, tells nothing that is not true, and that ol
   template "SNRZ Multi-Timeframe", messages of the phone for chosen pairs, and the tool `ReadSnrz`. The buttons lead to the paper order form that was there before.
 - **A trap on the way:** a new chart layer made every older saved template and session invalid, because their order of layers lacked it. They would have been dropped at the
   next start. `LayerSettings.complete()` adds what is missing, with a test that reads such an old file.
+
+| Command | Exit code | Result |
+|---|---|---|
+| `realDataCheck --steps=snrz` | 0 | Tables in `docs/SNRZ.md`. Gold and BTC were run again on the final engine and gave the same numbers |
+| `realDataCheck --steps=snrzlive`, 12 and 25 minutes | 0 | Real bars of up to ten markets. Three new signals, 4 to 5 seconds after their bar ended. No older signal changed or went |
+| `:core:p23:test`, `:core:charts:test`, `:core:autonomous:test`, `:feature:workspace` and `:feature:autonomous` | 0 | 1,253, 101, 318 and 72 tests, 0 failed |
+| `:app:testDebugUnitTest`, the whole module | 1, then 0 | 422 tests, 1 failed: it listed the names of five templates, now six. That class passed after the change; the whole module was not run again |
+| The guard scans and OMEGA checks | 0 | All passed |
+
+One earlier run of the app tests did not start, because the live check rebuilt `p23.jar` while the compiler read it. Do not run two Gradle builds of this project at once.
+
+Not run here: lint, the app files, and anything on a phone. No gold account of a broker was read; gold came from the public markets of Binance.
