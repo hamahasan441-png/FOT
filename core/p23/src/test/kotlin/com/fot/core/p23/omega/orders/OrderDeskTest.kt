@@ -271,6 +271,11 @@ class OrderDeskTest {
         assertTrue(file.readText().contains("\"schemaVersion\":9"))
     }
 
+    @Test fun limitsSavedBeforeTheCostLimitGetItsUsualValue() {
+        val old = kotlinx.serialization.json.Json.decodeFromString(OrderLimits.serializer(), """{"riskPct":0.25,"moreAfterLoss":true}""")
+        assertEquals(OrderLimits(riskPct = 0.25, moreAfterLoss = true, costOfRiskPct = 20.0), old)
+    }
+
     @Test fun wrongLimitsAreNotUsed() {
         val d = desk()
         assertNotNull(d.change(OrderLimits(riskPct = 50.0)))
@@ -296,7 +301,10 @@ class OrderDeskTest {
     }
 
     @Test fun theLargestSizeFitsAndOneStepMoreDoesNot() {
+        // Twice 0.1 percent would take more than a fifth of a risk of one percent, and then no size is allowed.
         broker.fee = 0.1
+        assertEquals(listOf("Costs against the risk"), desk().let { d -> d.ticket(buy(d.size(buy())!!)).result.stops.map { it.name } })
+        broker.fee = 0.05
         val d = desk()
         val size = d.size(buy())!!
         assertTrue(size > 0)

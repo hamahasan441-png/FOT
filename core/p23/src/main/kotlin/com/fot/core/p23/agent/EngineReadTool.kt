@@ -16,6 +16,7 @@ import com.fot.core.p23.omega.engine.priceText
 import com.fot.core.p23.omega.exam.ExamWords
 import com.fot.core.p23.omega.exam.Judgement
 import com.fot.core.p23.omega.exam.Voters
+import com.fot.core.p23.omega.risk.RiskPlan
 import java.util.Locale
 
 /** The answer of the 24 engines for a chart in words. It is the reading that the owner sees, and nothing of it is saved. */
@@ -41,6 +42,7 @@ internal object EngineReadTool {
             "answer" to world.verdict.label, "why" to world.reasons.joinToString(" "),
             "idea" to (world.idea?.let { i -> "${if (i.side == Direction.LONG) "buy" else "sell"} at ${priceText(i.entry)}, stop ${priceText(i.stop)}, target ${i.target?.let(::priceText) ?: "none"}. No order was made." } ?: "none"),
             "wrongWhen" to world.invalidation,
+            "risk" to (RiskPlan.of(r, null)?.let { p -> ReadingWords.risk(p, ::priceText).joinToString(". ") { "${it.first}: ${it.second}" } + ". " + ReadingWords.riskSource(p.reach) } ?: "Not known: there is no idea, or there are too few bars for a forecast of the move."),
             "voices" to world.voices.joinToString("; ") { v -> "${v.family.label.lowercase()} ${ReadingWords.way(v.side)} ${String.format(Locale.ROOT, "%+.2f", v.lean)}" }.ifEmpty { "none" },
             "conflicts" to world.conflicts.joinToString(" ").ifEmpty { "none" },
             "facts" to (facts(ReadingMode.X) + facts(ReadingMode.PRO)).joinToString("\n") { "${it.name}: ${it.value}" },

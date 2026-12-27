@@ -663,6 +663,7 @@ class AutonomousController(
         terminal.readings.trades = trades
         terminal.readings.reader.judge = facade.exams::judge
         terminal.readings.costsPct = { price -> com.fot.core.p23.omega.exam.ExamDesk.roundTripPct(chartCosts(), price) }
+        terminal.readings.costLimitPct = { orders.view?.limits?.costOfRiskPct }
         // Tools run on their own thread; this must not take the lock of the controller.
         facade.toolBackend.levelForecast = ::levelForecast
         facade.toolBackend.realClock = terminal::realNowMs

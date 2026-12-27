@@ -27,6 +27,7 @@ import com.fot.core.p23.omega.exam.Voters
 import com.fot.core.p23.omega.exam.SignalScore
 import com.fot.core.p23.omega.exam.Judgement
 import com.fot.core.p23.omega.exam.ExamReport
+import com.fot.core.p23.omega.risk.RiskPlan
 import com.fot.core.p23.omega.engine.EngineId
 import com.fot.core.p23.omega.engine.Verdict
 import com.fot.feature.workspace.terminal.ChartRenderProbe
@@ -60,6 +61,8 @@ class ReadingUiTest {
     private val hour = 3_600_000L
     private var now = 1_797_292_800_000L + 30 * 24 * hour + hour / 2
     private lateinit var t: TerminalController
+    /** The chart that the owner looks at gets 2,000 bars, and the forecast of the move needs 1,800. Most tests are faster without them. */
+    private var deep = false
 
     private fun live(dir: File = temp.newFolder()): File {
         t = TerminalController(filesDir = dir, wallClockMs = { now })
@@ -71,7 +74,8 @@ class ReadingUiTest {
 
     private fun receive() {
         val feed = LiveMarketFeed(BinanceSpotProvider(binanceAnswers { now }) { now }, { now }, historyBars = 500)
-        t.publishLive(feed.step(t.liveWanted()).updates, feed.clockOffsetMs)
+        if (deep) feed.near = t.liveWanted().toSet()
+        repeat(if (deep) 3 else 1) { t.publishLive(feed.step(t.liveWanted()).updates, feed.clockOffsetMs) }
     }
 
     private fun show() { rule.setContent { FotTheme { ChartTerminalScreen(controller = t) } }; rule.waitForIdle() }
@@ -146,9 +150,12 @@ class ReadingUiTest {
         rule.runOnIdle { t.readings.reread() }
         waitUntil { count("reading_standing") == 1 && "Unproven" in spoken("reading_pill") }
         t.readings.costsPct = { 0.24 }
+        t.readings.costLimitPct = { 0.001 }
         click("reading_pill")
+        assertEquals("costs above the limit of the owner are named", 1, count("reading_expensive"))
         assertEquals(1, count("reading_standing_text"))
         assertEquals("what the costs take from this plan", 1, count("reading_costs"))
+        assertEquals("too few bars for a forecast of the move, so nothing is said about the stop", 0, count("reading_risk"))
         assertTrue(rule.onAllNodes(hasText("No proof that the signals are better than random ones.", substring = true), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
 
         t.readings.reader.judge = { Judgement(report, Voters.PROVEN, EngineId.entries.toSet()) }
@@ -182,6 +189,7 @@ class ReadingUiTest {
     @Test
     fun theLevelsOfALiveIdeaGoToTheOrderFormAndThoseOfThePastDoNot() {
         val asked = ArrayList<List<Any?>>()
+        deep = true
         live()
         show()
         waitUntil { t.readingOf() != null }
@@ -204,6 +212,14 @@ class ReadingUiTest {
         click("reading_order")
         assertEquals(listOf(listOf("BTCUSDT", w.verdict == Verdict.BUY, w.idea!!.stop, w.idea!!.target)), asked)
         assertEquals("the page closes for the form", 0, count("reading_sheet"))
+
+        // The same idea with the stop that follows how far the market moves.
+        click("reading_pill")
+        assertEquals(1, count("reading_risk"))
+        click("reading_order_even")
+        val even = RiskPlan.of(t.readingOf()!!, null)!!.evenStop
+        assertEquals(listOf("BTCUSDT", w.verdict == Verdict.BUY, even, w.idea!!.target), asked.last())
+        assertTrue("it is on the side of the loss", if (w.verdict == Verdict.BUY) even < w.idea!!.entry else even > w.idea!!.entry)
     }
 
     @Test

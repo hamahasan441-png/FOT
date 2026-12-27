@@ -101,6 +101,9 @@ object OrderGate {
         if (entry != null && bid != null && offer != null && sizes) {
             val part = (offer - bid) / max(abs(entry - a.stop), 1e-12) * 100
             add("Spread", part <= x.limits.spreadOfStopPct, "The spread is ${pct(part)} of the way to the stop.", "The spread is ${pct(part)} of the way to the stop. At most ${pct(x.limits.spreadOfStopPct)} are allowed.")
+            // What the way in and out takes for sure, against what may be lost. A near stop makes it large.
+            val cost = ((offer - bid) + (entry + a.stop) * (x.feePct ?: 0.0) / 100) / max(abs(entry - a.stop), 1e-12) * 100
+            add("Costs against the risk", cost <= x.limits.costOfRiskPct, "Spread and fees take ${pct(cost)} of the risk.", "Spread and fees take ${pct(cost)} of the risk. At most ${pct(x.limits.costOfRiskPct)} are allowed. A farther stop makes this part smaller.")
         }
 
         // ---- Size, losses and exposure, by the risk engine that every other part of the app uses

@@ -246,6 +246,7 @@ private val LIMITS = listOf(
     LimitRow("leverage", "Everything open, times the account", { it.leverage }, { l, v -> l.copy(leverage = v) }),
     LimitRow("market", "One market, times the account", { it.oneMarket }, { l, v -> l.copy(oneMarket = v) }),
     LimitRow("spread", "Spread, % of the way to the stop", { it.spreadOfStopPct }, { l, v -> l.copy(spreadOfStopPct = v) }),
+    LimitRow("costs", "Spread and fees, in and out, % of the risk", { it.costOfRiskPct }, { l, v -> l.copy(costOfRiskPct = v) }),
     LimitRow("reward", "Target, at least so many times the risk", { it.rewardToRisk }, { l, v -> l.copy(rewardToRisk = v) }),
     LimitRow("age", "Age of the price, seconds", { it.quoteAgeMs / 1000.0 }, { l, v -> l.copy(quoteAgeMs = (v * 1000).coerceIn(0.0, 1e9).toLong()) }),
     LimitRow("minute", "Orders in one minute", { it.ordersPerMinute.toDouble() }, { l, v -> l.copy(ordersPerMinute = whole(v)) }),

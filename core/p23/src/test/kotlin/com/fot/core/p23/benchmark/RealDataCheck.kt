@@ -116,6 +116,8 @@ fun main(args: Array<String>) {
     if ("window" in steps) return window(value("symbols", "BTCUSDT,ETHUSDT,XRPUSDT,SOLUSDT,PAXGUSDT").split(','), value("timeframes", "H1,H4").split(',').map(Timeframe::valueOf), value("bars", "17500").toInt(), value("ahead", "20").toInt())
     if ("volatility" in steps) return volatility(value("symbols", "BTCUSDT,ETHUSDT,XRPUSDT,SOLUSDT,PAXGUSDT").split(','), value("timeframes", "H1,H4").split(',').map(Timeframe::valueOf), value("bars", "9990").toInt(), value("skip", "0").toInt())
     if ("trust" in steps) return trust(value("symbols", "BTCUSDT,ETHUSDT,XRPUSDT,SOLUSDT,PAXGUSDT").split(','), value("timeframes", "H1,H4").split(',').map(Timeframe::valueOf), value("bars", "17500").toInt(), value("every", "4").toInt(), dir, value("learn", "").ifEmpty { null })
+    if ("risk" in steps) return risk(value("learn", "BTCUSDT,ETHUSDT,XRPUSDT,SOLUSDT,PAXGUSDT,BNBUSDT,ADAUSDT,DOGEUSDT,LTCUSDT,LINKUSDT").split(','), value("symbols", "ATOMUSDT,XLMUSDT,UNIUSDT,NEARUSDT,FILUSDT,AAVEUSDT,ALGOUSDT,VETUSDT").split(','),
+        value("timeframes", "H1,H4").split(',').map(Timeframe::valueOf), value("bars", "17500").toInt(), dir, value("part", "stops"))
     if ("exam" in steps) return exam(value("symbols", "BTCUSDT,ETHUSDT,XRPUSDT,SOLUSDT,PAXGUSDT").split(','), value("timeframes", "H1,H4").split(',').map(Timeframe::valueOf), value("bars", "9990").toInt())
     if ("evolve" in steps) return evolve(value("symbols", "BTCUSDT,ETHUSDT,XRPUSDT,SOLUSDT,PAXGUSDT").split(','), listOf(Timeframe.H1, Timeframe.H4))
     if ("futures" in steps) return futures(phone, dir, transport, value("symbols", "BTCUSDT").split(','), value("from", "2024-12"), value("to", "2026-11"))
@@ -676,6 +678,45 @@ private fun trust(symbols: List<String>, timeframes: List<Timeframe>, bars: Int,
             tell("Frozen, before costs", SignalTrust.judge(model, part) { it.result })
         }
     }
+}
+
+/**
+ * The rules of docs/RISK_PLAN.md. [part] "learn" shows the constants of the known markets alone, "stops" judges them on the others,
+ * "even" judges the even stop of its section 3 on the markets given with --symbols, and "costs" judges the refusal of expensive signals there. What was read is kept in [dir], so a repeated look costs no time.
+ */
+private fun risk(learn: List<String>, judge: List<String>, timeframes: List<Timeframe>, bars: Int, dir: File, part: String) {
+    val clock = System.nanoTime()
+    dir.mkdirs()
+    fun load(symbols: List<String>): List<MarketSeries> {
+        val provider = BinanceSpotProvider(OkHttpDownloadTransport())
+        return timeframes.flatMap { frame -> symbols.map { it to frame } }.map { (symbol, frame) ->
+            val instrument = (provider.lookup(symbol) as ProviderResult.Success).value
+            val got = (provider.barsSince(instrument, frame, System.currentTimeMillis() - bars * frame.minutes * 60_000L, bars + 10) as ProviderResult.Success).value.dropLast(1)
+            MarketSeries(symbol, frame, got, "binance-spot", "Binance spot", isSynthetic = false, volumeSemantics = "Traded volume of the exchange", volumeAvailable = true)
+        }
+    }
+    fun cases(name: String, symbols: List<String>): List<RiskPlanCheck.Case> {
+        val file = File(dir, "risk-$name-$bars.csv")
+        if (file.exists()) return RiskPlanCheck.kept(file)
+        return load(symbols).parallelStream().map { s -> RiskPlanCheck.cases(s).also { println("  ${s.symbol} ${s.timeframe.label}: ${s.candles.size} bars, ${it.size} cases${if (it.size < RiskPlanCheck.MIN_CASES) ", left out" else ""}") } }
+            .toList().filter { it.size >= RiskPlanCheck.MIN_CASES }.flatten().also { RiskPlanCheck.keep(file, it) }
+    }
+    if (part == "costs") {
+        val file = File(dir, "risk-signals-$bars.csv")
+        val found = if (file.exists()) file.readLines().filter(String::isNotBlank).map(SignalTrust.Case::of)
+        else load(judge).parallelStream().map { s -> SignalTrust.signals(s, 2 * (BinanceSpotProvider.ASSUMED_FEE_PCT + 0.02), 4) }.toList().flatten().also { all -> file.writeText(all.joinToString("\n") { it.line() }) }
+        println("\n## Signals of ${judge.size} markets (${seconds(clock)})")
+        return RiskPlanCheck.refuse(found, 0.20)
+    }
+    val known = cases("learn", learn)
+    val learned = RiskPlanCheck.learn(known)
+    println("\n## Learned from ${known.size} cases (${seconds(clock)})")
+    RiskPlanCheck.tell(learned)
+    if (part == "learn") return
+    val even = part == "even"
+    val other = cases(if (even) "even" else "judge", judge)
+    println("\n## Judged on ${other.size} cases (${seconds(clock)})")
+    RiskPlanCheck.judge(other, learned, even)
 }
 
 /** Do the engines of the chart say anything about the next bars? One exam for each market, and all of them together. */
