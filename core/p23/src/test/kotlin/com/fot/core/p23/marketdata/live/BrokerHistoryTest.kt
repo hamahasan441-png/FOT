@@ -55,6 +55,39 @@ class BrokerHistoryTest {
         }
     }
 
+    private fun pages(vararg chunks: List<Candle>) = object : LiveBarSource by Bank(now) {
+        private var page = 0
+        override fun bars(request: HistoryRequest): ProviderResult<LiveBars> =
+            ProviderResult.Success(LiveBars(chunks.getOrNull(page++).orEmpty(), null))
+    }
+
+    @Test fun unorderedOverlappingPagesAreWrittenOnceAndPartialBarsStayOut() {
+        val catalog = FileDatasetCatalog(tmp.newFolder())
+        val data = List(25) { Candle(now + it * hour, 1.1, 1.2, 1.0, 1.15, 3.0) }
+        val source = pages(data.take(12).reversed(), data.drop(11) + data[14])
+        val got = BrokerHistory(catalog, tmp.newFolder(), { now + 25 * hour })
+            .save(source, eur, Timeframe.H1, now, now + 24 * hour + 1) as BrokerHistory.Outcome.Saved
+        assertEquals(24, got.bars)
+        assertEquals(24L, (got.result as ImportResult.Success).manifest.recordCount.toLong())
+    }
+
+    @Test fun conflictsStalledPagesAndFinalCancellationNeverCommit() {
+        val catalog = FileDatasetCatalog(tmp.newFolder())
+        val dir = tmp.newFolder()
+        val history = BrokerHistory(catalog, dir, { now + 24 * hour })
+        val data = List(24) { Candle(now + it * hour, 1.1, 1.2, 1.0, 1.15, 3.0) }
+        val first = data.take(12)
+        val conflict = pages(first, listOf(Candle(now + 11 * hour, 1.1, 1.3, 1.0, 1.15, 3.0)) + data.drop(12))
+        fun failure(bank: LiveBarSource) = (history.save(bank, eur, Timeframe.H1, now, now + 24 * hour) as BrokerHistory.Outcome.Failed).code
+        assertEquals("CONFLICTING_BAR", failure(conflict))
+        assertEquals("NO_PROGRESS", failure(pages(first, first)))
+        var stop = false
+        val stopped = history.save(pages(data), eur, Timeframe.H1, now, now + 24 * hour, { stop }) { stop = true }
+        assertEquals("CANCELLED", (stopped as BrokerHistory.Outcome.Failed).code)
+        assertTrue(catalog.list().isEmpty())
+        assertTrue(dir.listFiles().orEmpty().isEmpty())
+    }
+
     @Test fun `the bars of ninety days are asked for page by page and saved as a dataset of the bank`() {
         val catalog = FileDatasetCatalog(tmp.newFolder("catalog"))
         val bank = Bank(now)

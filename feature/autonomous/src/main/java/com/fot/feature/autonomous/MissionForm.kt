@@ -1,6 +1,8 @@
 package com.fot.feature.autonomous
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.Text
@@ -16,6 +18,9 @@ import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import com.fot.core.designsystem.components.FotButton
@@ -99,11 +104,12 @@ internal class MissionDraft(sources: List<MissionSource>) {
         return (to.toEpochDay() - from.toEpochDay() + 1).takeIf { it > 0 }
     }
 
-    val ready: Boolean get() = if (source == null) idea.isNotBlank() else firstProblem == null && lastProblem == null
+    val ready: Boolean get() = if (source == null) idea.isNotBlank() else days != null
 
     /** Null while a date cannot be read or no data is chosen. The last day counts until its end. */
     fun form(budget: MissionBudget, model: String): MissionForm? {
         val s = source ?: return null
+        if (!ready) return null
         val from = read(firstDay) ?: return null
         val to = read(lastDay) ?: return null
         return MissionForm(s.id, from.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(), to.plusDays(1).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli() - 1, idea, budget, model)
@@ -123,7 +129,7 @@ internal class MissionDraft(sources: List<MissionSource>) {
             },
         )
         private fun sorted(all: List<MissionSource>) = all.sortedWith(compareBy({ it.market }, { it.minutes }, { it.name }))
-        private fun read(text: String): LocalDate? = try { LocalDate.parse(text.trim()) } catch (_: DateTimeParseException) { null }
+        private fun read(text: String): LocalDate? = try { LocalDate.parse(text.trim()).takeIf { it.year in 1..9999 } } catch (_: DateTimeParseException) { null }
     }
 }
 
@@ -142,6 +148,7 @@ internal fun NewMission(controller: AutonomousController, ask: MissionModel, onS
     // The profile of the owner is only where the form starts.
     var minutes by rememberSaveable { mutableIntStateOf(controller.power.rules.profile.minutes) }
     var trials by rememberSaveable { mutableIntStateOf(controller.power.rules.profile.tries) }
+    var reserve by rememberSaveable { mutableIntStateOf(MissionBudget().holdoutPercent) }
     var storage by rememberSaveable { mutableIntStateOf(MissionBudget().maxStorageMb) }
     var proposals by rememberSaveable { mutableIntStateOf(0) }
     var model by rememberSaveable { mutableStateOf(controller.chat.settings.model) }
@@ -155,10 +162,12 @@ internal fun NewMission(controller: AutonomousController, ask: MissionModel, onS
         placeholder = if (draft.source == null) "Research one year of Gold M5 data, discover why support levels break or reverse, and develop a robust strategy." else "Without an idea FOT searches for different kinds of strategies.",
         testTag = "mission_text")
 
-    Choice("Strategies to try in the search", listOf(0, 80, 160, 400, 1_000), trials, "mission_trials") { trials = it }
-    Choice("Rules for the full test at most", listOf(1, 3, 6, 12), rules, "mission_rules") { rules = it }
-    Choice("Minutes at most", listOf(15, 60, 240), minutes, "mission_minutes") { minutes = it }
-    Choice("Storage at most, in MB", listOf(50, 200, 1_000), storage, "mission_storage") { storage = it }
+    Choice("Final holdout (%)", listOf(10, 15, 20, 25, 30, 40, 50), reserve, "mission_holdout") { reserve = it }
+    HoldoutPreview(reserve)
+    Choice("Search budget · strategies", listOf(0, 80, 160, 400, 1_000), trials, "mission_trials") { trials = it }
+    Choice("Full tests · maximum rules", listOf(1, 3, 6, 12), rules, "mission_rules") { rules = it }
+    Choice("Time limit · minutes", listOf(15, 60, 240), minutes, "mission_minutes") { minutes = it }
+    Choice("Storage limit · MB", listOf(50, 200, 1_000), storage, "mission_storage") { storage = it }
     Choice("AI proposals", listOf(0, 1, 2, 3), proposals, "mission_ai") { proposals = it; consent = false }
     if (proposals > 0) {
         FotTextField(model, { model = it.take(200); consent = false }, "Exact model, as in Settings", testTag = "mission_model")
@@ -177,14 +186,33 @@ internal fun NewMission(controller: AutonomousController, ask: MissionModel, onS
             proposals > 0 && (limit == null || limit.signum() <= 0) -> "Enter the highest cost in USD, for example 0.50."
             spent == null -> "The record of AI costs cannot be read, so no request can be sent. Set the AI proposals to 0."
             else -> {
-                val budget = MissionBudget(rules, minutes, proposals, if (proposals > 0) (spent + limit!!).toPlainString() else "", trials, storage)
+                val budget = MissionBudget(rules, minutes, proposals, if (proposals > 0) (spent + limit!!).toPlainString() else "", trials, storage, holdoutPercent = reserve)
                 val form = draft.form(budget, model)
                 if (form == null) controller.createMission(draft.idea, budget, model, "", ask) else controller.createMission(form, ask)
             }
         }
         if (problem == null) onStarted()
-    }, enabled = draft.ready, testTag = "mission_start")
+    }, modifier = Modifier.fillMaxWidth(), enabled = draft.ready, testTag = "mission_start")
     problem?.let { FotNotice(it, tone = colors.warning, testTag = "mission_problem") }
+}
+
+/** Show the requested time split. The engine may reserve more to respect earlier tests. */
+@Composable
+private fun HoldoutPreview(reserve: Int) {
+    val t = FotTheme.tokens
+    Canvas(Modifier.fillMaxWidth().height(t.space.space2).testTag("mission_split")) {
+        val gap = minOf(t.space.space1.toPx(), size.width)
+        val width = size.width - gap
+        val training = width * (100 - reserve) / 100f
+        val round = CornerRadius(size.height / 2)
+        drawRoundRect(t.colors.info, Offset.Zero, Size(training, size.height), round)
+        drawRoundRect(t.colors.accent, Offset(training + gap, 0f), Size(width - training, size.height), round)
+    }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(t.space.space2)) {
+        Text("Research + walk-forward ${100 - reserve}%", style = t.type.caption, color = t.colors.info, modifier = Modifier.weight(1f))
+        Text("Final test $reserve%", style = t.type.caption, color = t.colors.accent)
+    }
+    Text("Previous tests can leave less time for research.", style = t.type.caption, color = t.colors.textMuted)
 }
 
 /** Market, timeframe, source and days. */
@@ -214,7 +242,13 @@ private fun MissionDataChoice(draft: MissionDraft) {
         FotTextField(draft.lastDay, { draft.lastDay = it.take(10) }, "Last day", Modifier.weight(1f), errorText = draft.lastProblem, testTag = "mission_last_day")
     }
     QuantActionRow { PERIODS.forEach { (name, days) -> FotFilterChip(name, draft.shows(days), { draft.period(days) }, testTag = "mission_period_${days ?: "all"}") } }
-    draft.days?.let { Text("$it days with data. The last fifth of them stays untouched for one final test.", style = t.type.caption, color = t.colors.textMuted) }
+    draft.days?.let {
+        Text("$it calendar days in range · UTC", style = t.type.caption, color = t.colors.textMuted)
+    } ?: run {
+        if (draft.firstProblem == null && draft.lastProblem == null) {
+            FotNotice("Choose days that overlap the selected data.", tone = t.colors.warning, testTag = "mission_no_overlap")
+        }
+    }
 }
 
 private val PERIODS = listOf("All days" to null, "Two years" to 730L, "One year" to 365L, "90 days" to 90L)

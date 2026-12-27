@@ -80,6 +80,23 @@ class DukascopyTest {
     }
 
     @Test
+    fun disconnectReleasesAnOutstandingBankCheckImmediately() {
+        val dir = temp.newFolder()
+        val terminal = TerminalController(filesDir = dir)
+        val c = AutonomousController(filesDir = dir, terminal = terminal,
+            liveTransport = { DownloadTransport { error("No exchange") } },
+            bridgeTransport = { DownloadTransport(::bridgeAnswer) })
+        rule.runOnIdle {
+            c.live.connectBridge(code)
+            assertTrue(c.live.checking)
+            c.live.disconnectBridge(forget = true)
+            assertFalse(c.live.checking)
+            assertTrue(c.live.bankInstruments.isEmpty())
+            assertFalse(terminal.liveSettings.bridgeActive)
+        }
+    }
+
+    @Test
     fun theOwnerPairsTheBridgeAndSeesEurUsdLiveWhileTheExchangeStaysOff() {
         val dir = temp.newFolder()
         val exchange = AtomicInteger()

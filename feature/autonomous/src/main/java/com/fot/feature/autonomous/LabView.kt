@@ -69,7 +69,9 @@ internal object LabView {
                 else -> null
             }
             out += LabTask(step.label, state, detail, part)
-            if (rules.isNotEmpty()) for (c in rules) out += rule(c, state == LabTaskState.NOW && c.number == rules.first { it.state == CandidateState.WAITING || it === rules.last() }.number, now)
+            val pending = rules.filter { it.state == CandidateState.WAITING }
+            val active = pending.firstOrNull { it.planId != null } ?: pending.firstOrNull()
+            for (c in rules) out += rule(c, state == LabTaskState.NOW && c.number == active?.number, now)
         }
         return out
     }
@@ -82,6 +84,15 @@ internal object LabView {
             c.state == CandidateState.NOT_TESTED -> LabTask("Rule ${c.number}", LabTaskState.LEFT_OUT, c.note, inside = true)
             else -> LabTask("Rule ${c.number}", LabTaskState.DONE, c.verdict.ifEmpty { "Not valid" }.lowercase().replaceFirstChar(Char::uppercase) + if (c.trades > 0) ", ${c.trades} trades" else "", 1f, inside = true)
         }
+    }
+
+    /** Holdout results never contribute to these development counters. */
+    data class Tally(val tested: Int, val passed: Int, val rejected: Int, val undecided: Int, val left: Int)
+    fun tally(m: ResearchMission): Tally {
+        val tested = m.candidates.filter { it.state == CandidateState.TESTED }
+        val passed = tested.count { it.verdict == "ACCEPTED" }
+        val rejected = tested.count { it.verdict == "REJECTED" }
+        return Tally(tested.size, passed, rejected, tested.size - passed - rejected, m.candidates.size - tested.size)
     }
 
     /** The phases with what is done of each. The steps count, not a guess about time. */

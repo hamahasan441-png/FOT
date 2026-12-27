@@ -59,13 +59,24 @@ object HypothesisGraph {
         for ((i, e) in m.evidence.withIndex()) nodes += Hypothesis("finding-${i + 1}", listOf(ROOT), e.title, "A study of the development bars.", "The effect is not there in both parts of the development bars, or a simpler cause explains it.",
             emptyList(), listOfNotNull(e.formula.ifEmpty { null }), development, if (e.formula.isNotEmpty()) HypothesisStatus.SUPPORTED else HypothesisStatus.OPEN, listOf(e.text), "Measured on the bars that suggested it.")
 
+        val idea = m.suggestion
+        if (idea != null) {
+            val child = m.candidates.firstOrNull { it.origin == idea.origin }
+            nodes += Hypothesis("owner-idea", listOf(ROOT), idea.title, "Added during discovery without changing the baseline.",
+                FALSE_WHEN, emptyList(), emptyList(), development, when (child?.verdict) {
+                    "ACCEPTED" -> HypothesisStatus.SUPPORTED
+                    "REJECTED" -> HypothesisStatus.REFUTED
+                    else -> if (m.done(MissionStep.TEST)) HypothesisStatus.UNDECIDED else HypothesisStatus.OPEN
+                }, listOfNotNull(child?.let { "Rule ${it.number}" } ?: if (m.done(MissionStep.TEST)) "No separate rule was added." else null))
+        }
         val finalists = searches.flatMap { s -> s.trials.filter { it.later != null }.map { s to it } }
         val byKey = finalists.associate { (s, t) -> t.dna.key() to trialId(s, t) }
-        for ((s, t) in finalists) nodes += trial(s, t, finalists.mapTo(HashSet()) { (a, b) -> a.round to b.number }, development)
+        val tested = finalists.mapTo(HashSet()) { (a, b) -> a.round to b.number }
+        for ((s, t) in finalists) nodes += trial(s, t, tested, development)
 
         for (c in m.candidates) {
             val r = c.draft.recipe
-            val from = listOfNotNull(c.refines?.let { "rule-$it" }, r.dna?.let { byKey[it.key()] }).ifEmpty { listOf(m.evidence.indexOfFirst { it.formula.isNotEmpty() && it.formula == r.formula }.takeIf { it >= 0 }?.let { "finding-${it + 1}" } ?: ROOT) }
+            val from = listOfNotNull(if (idea?.origin == c.origin) "owner-idea" else null, c.refines?.let { "rule-$it" }, r.dna?.let { byKey[it.key()] }).ifEmpty { listOf(m.evidence.indexOfFirst { it.formula.isNotEmpty() && it.formula == r.formula }.takeIf { it >= 0 }?.let { "finding-${it + 1}" } ?: ROOT) }
             val used = m.holdout?.takeIf { it.candidate == c.number }
             nodes += Hypothesis("rule-${c.number}", from, r.summary(), r.hypothesis, FALSE_WHEN, listOf("${StatPolicy.DEFAULT.minTrades} trades in the test windows") + r.reads.mapNotNull { it.need },
                 r.dna?.genes?.map { it.text() } ?: listOf(if (r.family == QxRecipeFamily.FACTOR_SCORE || r.family == QxRecipeFamily.LEVEL_BOUNCE) r.formula else r.family.name.lowercase().replace('_', ' ')).filter { it.isNotEmpty() },

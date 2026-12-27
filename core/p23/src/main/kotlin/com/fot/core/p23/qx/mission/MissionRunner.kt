@@ -220,7 +220,7 @@ class MissionRunner(
         fun save(next: ResearchMission) {
             m = next.copy(usedMs = spent)
             clock = working()
-            store.save(m)
+            m = store.checkpoint(m)
             changed(m)
         }
 
@@ -383,7 +383,13 @@ class MissionRunner(
             val d = manifest()
             val bar = data.timeframe.minutes * 60_000L
             val others = plans.developmentLimit(d.datasetId) ?: throw Halt(MissionState.FAILED, "The saved plans cannot be read, so it is not known which data they reserve.")
-            var boundary = minOf(data.fromMs + ((data.lastMs - data.fromMs) * (1 - HOLDOUT_SHARE)).toLong(), others)
+            val percentage = m.budget.holdoutPercent
+            if (percentage !in 10..50) throw Halt(MissionState.FAILED, "Invalid final test percentage.")
+            val span = data.lastMs - data.fromMs
+            val fraction = 100 - percentage
+            val offset = span / 100 * fraction + (span % 100) * fraction / 100
+            var boundary = minOf(data.fromMs + offset, others)
+            if (boundary <= data.fromMs) throw Halt(MissionState.NEEDS_DATA, "Another reservation leaves no development bars in this range.")
             boundary -= Math.floorMod(boundary - data.fromMs, bar)
             val times = series(data.fromMs, boundary - bar).candles
             val kept = times.takeLast(QxResearchBridge.MAX_BARS)
@@ -636,9 +642,11 @@ class MissionRunner(
 
         private val searching get() = MissionTopic.STRATEGIES in m.goal.topics && m.budget.searchTrials > 0
 
+        private val boundedDiscovery get() = MissionBaseline.SEARCH_POLICY in m.baseline?.code.orEmpty()
+
         private fun search(): Result {
             if (!searching) return Result("This mission does not search for new strategies.")
-            val r = searched(1, starts(), m.budget.searchTrials, SEARCH_TIME)
+            val r = searched(1, starts(), if (boundedDiscovery) m.budget.discoveryTrials else m.budget.searchTrials, SEARCH_TIME)
             val found = varied(r.chosen, MAX_FROM_STUDY)
             add(found.map { MissionCandidate(0, "Strategy search", built(it.dna, r.trials.size)) })
             val before = searches?.load(m.id, 1)?.prior.orEmpty()
@@ -653,7 +661,14 @@ class MissionRunner(
             MissionTopic.LEVELS -> listOf(GeneKind.LEVEL_TOUCH, GeneKind.STRUCTURE_BREAK)
             MissionTopic.PATTERNS -> listOf(GeneKind.PRICE_GAP, GeneKind.SWEEP)
             MissionTopic.FACTORS, MissionTopic.STRATEGIES, MissionTopic.MOVES -> emptyList()
-        } }.map { DnaStart(StrategyDna(Sides.BOTH, Gene(it)), "Known rule: ${it.label.lowercase()}") } + formulas().map { DnaStart(StrategyDna(Sides.BOTH, Gene(GeneKind.FORMULA_EXTREME, formula = it)), "Formula of a study") }
+        } }.map { DnaStart(StrategyDna(Sides.BOTH, Gene(it)), "Known rule: ${it.label.lowercase()}") } + formulas().flatMap { formula ->
+            val rule = StrategyDna(Sides.BOTH, Gene(GeneKind.FORMULA_EXTREME, formula = formula))
+            val direct = DnaStart(rule, "Formula of a study")
+            // Momentum and reversal are distinct trials, never a post-hoc sign flip.
+            if (boundedDiscovery && m.budget.searchTrials >= 160)
+                listOf(direct, DnaStart(rule.copy(against = true), "Opposite of the formula"))
+            else listOf(direct)
+        }
 
         private fun formulas(): List<String> = m.evidence.map { it.formula }.filter { it.isNotEmpty() && Gene(GeneKind.FORMULA_EXTREME, formula = it).errors().isEmpty() }.distinct().take(MAX_FORMULAS)
 
@@ -779,14 +794,14 @@ class MissionRunner(
         }
         private val tested get() = m.candidates.count { it.state == CandidateState.TESTED || it.state == CandidateState.NOT_VALID }
 
-        private val feedbackEnabled get() = m.budget.aiProposals >= 2 &&
-            m.budget.maxCandidates >= 3 && m.question == null
+        private val feedbackEnabled get() = m.hasFeedbackSlot
 
         private fun feedback(): String? {
             if (!feedbackEnabled || m.aiRequests != m.budget.aiProposals - 1 ||
                 tested >= m.budget.maxCandidates || usedUp || m.holdout != null) return null
             val checked = m.candidates.filter { it.state == CandidateState.TESTED }
-            if (checked.isEmpty()) return null
+            val idea = m.suggestion?.takeIf { it.kind == LabBranch.AI_TEXT }?.text
+            if (checked.isEmpty() && idea == null) return null
             pausePoint()
             // Only controlled labels and counts leave the device alongside the original idea.
             val evidence = checked.joinToString("\n") { c ->
@@ -796,7 +811,9 @@ class MissionRunner(
             }
             val goal = ("Development checks only. Propose a distinct, falsifiable mechanism. " +
                 "Avoid parameter tuning and explain what would disprove it.\n" +
-                m.goal.text.take(300) + "\n" + evidence).take(1_000)
+                m.goal.text.take(240) + "\n" +
+                (idea?.let { "Owner's additional hypothesis for the same market and interval: $it\n" } ?: "") +
+                evidence).take(1_000)
             save(m.copy(aiRequests = m.aiRequests + 1))
             val answer = try { propose(m, range(), goal) } catch (_: Exception) {
                 QxDiscoveryResult.Blocked("No usable answer.")
@@ -809,8 +826,28 @@ class MissionRunner(
         }
 
         private fun test(): Result {
-            // A third of the budget is kept for a second try of the rules that nearly passed.
-            testUntil(maxOf(1, m.budget.maxCandidates - m.budget.maxCandidates / 3))
+            // A local branch uses one of the owner's test slots. It never calls a model.
+            val branch = m.suggestion?.takeUnless { it.kind == LabBranch.AI_TEXT }
+            val slots = if (branch != null && feedbackEnabled) 2 else if (branch != null) 1 else 0
+            val initial = m.budget.maxCandidates - maxOf(slots, m.budget.maxCandidates / 3)
+            testUntil(maxOf(1, initial))
+            if (branch != null && tested < m.budget.maxCandidates && !usedUp) {
+                val trigger = when (branch.kind) {
+                    LabBranch.SWEEP -> GeneKind.SWEEP
+                    LabBranch.BREAKOUT -> GeneKind.CHANNEL_BREAK
+                    LabBranch.REVERSION -> GeneKind.BAND_RETURN
+                    LabBranch.AI_TEXT -> error("Expected a local rule")
+                }
+                val recipe = built(StrategyDna(Sides.BOTH, Gene(trigger)), 1)
+                val key = recipe.recipe.configurationKey()
+                val existing = m.candidates.firstOrNull { it.draft.recipe.configurationKey() == key }
+                if (existing == null) add(branch.origin, recipe)
+                val chosen = m.candidates.firstOrNull { it.draft.recipe.configurationKey() == key }
+                if (chosen != null && chosen.state == CandidateState.WAITING) {
+                    pausePoint()
+                    test(chosen)
+                }
+            }
             val note = feedback()
             // A saved challenger is also picked up after a pause or process restart.
             val challenger = waiting().firstOrNull { it.origin == "AI proposal: challenger" }
@@ -819,7 +856,8 @@ class MissionRunner(
                 test(challenger)
             }
             val result = verdicts("tested")
-            return if (note == null) result else Result(result.summary, listOf(note) + result.facts)
+            val branchNote = branch?.let { "Owner's branch: ${it.title}. Identical rules use the existing test." }
+            return Result(result.summary, listOfNotNull(branchNote, note) + result.facts)
         }
 
         private fun verdicts(what: String): Result {
@@ -857,7 +895,7 @@ class MissionRunner(
                 return put(current.copy(state = CandidateState.NOT_VALID, note = dossier.stopReasons.firstOrNull() ?: dossier.steps.lastOrNull()?.reason ?: "The test did not finish."))
             val checks = dossier.verdicts.filter { it.name in CHECKS }.map { MissionCheck(it.name, it.outcome, it.value?.takeIf(Double::isFinite), it.reason.take(300)) }
             // Another rule without the worst state would be chosen from the same prices, and on real prices the difference did not last.
-            val state = dossier.verdicts.firstOrNull { it.name == ResearchProtocol.MARKET_STATE && it.value!! <= 0.05 }
+            val state = dossier.verdicts.firstOrNull { it.name == ResearchProtocol.MARKET_STATE && (it.value ?: Double.POSITIVE_INFINITY) <= 0.05 }
             val why = checks.filter { it.outcome != "PASS" && it.outcome != "RESEARCH_SUPPORTED" }.map { CHECKS.getValue(it.name) } +
                 listOfNotNull(state?.reason)
             put(current.copy(state = CandidateState.TESTED, verdict = experiment.verdict, trades = experiment.metrics["oos.trades"]?.toInt() ?: 0, expectancyR = experiment.metrics["oos.expectancyR"],
@@ -886,9 +924,22 @@ class MissionRunner(
 
         private fun evolve(room: Int): DnaResult? {
             if (!searching || room <= 0 || m.question?.kind == QuestionKind.ELSEWHERE) return null
-            val from = retrySeeds().mapNotNull { c -> c.draft.recipe.dna?.let { DnaStart(it, "rule-${c.number}") } }
+            val spentTrials = m.searches.filter { it.round == 1 }.sumOf { it.trials }
+            val remaining = m.budget.refinementTrials(spentTrials)
+            if (remaining == 0 || usedUp) return null
+            val from = retrySeeds().flatMap { c ->
+                val dna = c.draft.recipe.dna ?: return@flatMap emptyList<DnaStart>()
+                val origin = "rule-${c.number}"
+                val alternatives = if (boundedDiscovery) when (c.critique?.cause) {
+                    FailureCause.UNSTABLE -> com.fot.core.p23.omega.dna.DnaChanges.simpler(dna)
+                    FailureCause.LATE -> listOf(dna.copy(maxBars = minOf(60, dna.maxBars + 8)))
+                    FailureCause.COSTS -> listOf(dna.copy(targetR = minOf(3.0, dna.targetR + 0.5)))
+                    else -> emptyList()
+                } else emptyList()
+                (listOf(dna) + alternatives).map { DnaStart(it, origin) }
+            }
             if (from.isEmpty()) return null
-            val r = searched(2, from, maxOf(DnaSearch.MIN_TRIALS, m.budget.searchTrials / 4), 1.0)
+            val r = searched(2, from, remaining, 1.0)
             val byNumber = r.trials.associateBy { it.number }
             fun rule(t: DnaTrial, depth: Int = 0): Int? = if (t.origin.startsWith("rule-")) t.origin.removePrefix("rule-").toInt() else if (depth > 50) null else t.parents.firstNotNullOfOrNull { n -> byNumber[n]?.let { rule(it, depth + 1) } }
             add(varied(r.chosen, minOf(room, MAX_FROM_STUDY)).map { MissionCandidate(0, "Evolution", built(it.dna, r.trials.size), rule(it), note = "Made from a rule whose entry was better than chance.") })
@@ -928,6 +979,11 @@ class MissionRunner(
         private fun holdout(): Result {
             baselineHolds()
             val opened = m.holdout
+            // A process may have stopped after saving the result but before saving the step log.
+            if (opened != null && opened.outcome != HoldoutOutcome.OPENED) {
+                return Result("Rule ${opened.candidate} on untouched bars: ${opened.outcome.label.lowercase()}.",
+                    listOf(opened.reason, "Recovered the recorded result without opening the test again."))
+            }
             val best = if (opened != null) m.candidates.first { it.number == opened.candidate }
             else m.accepted.sortedWith(compareByDescending<MissionCandidate> { c -> c.checks.firstOrNull { it.name == "BLOCK_BOOTSTRAP" }?.value ?: Double.NEGATIVE_INFINITY }.thenBy { it.number }).firstOrNull()
                 ?: return Result("No rule passed every test, so the untouched bars stay untouched.")
@@ -945,10 +1001,18 @@ class MissionRunner(
                 save(m.copy(holdout = HoldoutUse(best.number, data.instrument, from, data.lastMs)))
             }
             val use = m.holdout!!
+            if (use.instrument != data.instrument || use.fromMs <= data.developmentToMs ||
+                use.fromMs < data.holdoutFromMs || use.toMs != data.lastMs || use.fromMs > use.toMs) {
+                throw Halt(MissionState.FAILED, "The final test window does not match the saved reservation.")
+            }
+            manifest()
             val spec = prepared.spec
             val all = CatalogSeriesProvider(catalog).loadRange(data.datasetId, data.fromMs, use.toMs) as? CatalogLoad.Found ?: throw Halt(MissionState.FAILED, "The bars of the dataset cannot be read.")
             val s = all.series
             val first = s.candles.indexOfFirst { it.openTimeEpochMs >= use.fromMs }
+            if (first < 0 || s.candles.size - first < MIN_HOLDOUT_BARS) {
+                throw Halt(MissionState.FAILED, "The saved final window no longer has enough bars.")
+            }
             val candidate = BacktestLabRequest(spec.strategy, s, costs = spec.costs, warmUpBars = spec.splitPlan.warmUpBars, generatedAtEpochMs = spec.generatedAtMs,
                 positionManagement = PositionManagement(maxBarsInTrade = spec.maxHoldingBars), workspace = SeriesWorkspace(s), startIndex = first, endIndex = s.candles.lastIndex)
             val baseline = candidate.copy(strategy = spec.allVariants.first { it.definition != spec.strategy }.definition)
@@ -975,7 +1039,7 @@ class MissionRunner(
             is QxReplayResult.Unavailable -> listOf("The parts of rule ${c.number} were not measured: ${r.reason}")
             is QxReplayResult.Ready -> listOfNotNull(when (r.replay.sameAsStored) {
                 true -> "The test of rule ${c.number} was repeated and gave the same trades."
-                false -> "The test of rule ${c.number} was repeated and gave other trades than the stored one."
+                false -> throw Halt(MissionState.FAILED, "Replay of rule ${c.number} differed from its saved trades. The final test stays closed.")
                 null -> null
             }) + r.replay.numbers.map { "Rule ${c.number}, ${it.name.replaceFirstChar(Char::lowercase)}: ${it.value}. ${it.how}" } + r.replay.parts.orEmpty().map { "What a part of rule ${c.number} adds. ${it.text()}" }
         }

@@ -93,7 +93,11 @@ class LiveMarketFeed(
         halt?.let { h -> return Step(updates + series.values.filter { it.problem != h.message }.map { it.fail(h) }, null) }
         if (localNowMs() < blockedUntilMs) return Step(updates, blockedUntilMs)
 
-        val failure = readClock()
+        // A shared clock failure backs off every series. A UI refresh must not bypass it.
+        if (series.values.none { it.nextAtMs <= localNowMs() }) {
+            return Step(updates, series.values.minOf { it.nextAtMs }.takeIf { it != Long.MAX_VALUE })
+        }
+        val failure = try { readClock() } catch (_: Exception) { unavailable("clock") }
         if (failure != null) {
             series.values.forEach { updates += it.fail(failure) }
         } else {
@@ -103,7 +107,12 @@ class LiveMarketFeed(
                 if (s.nextAtMs > now) continue
                 when (val slot = limiter.tryAcquire(now)) {
                     is RateLimitDecision.Wait -> s.nextAtMs = now + slot.retryAfterMs
-                    RateLimitDecision.Allowed -> updates += s.refresh()
+                    RateLimitDecision.Allowed -> updates += try {
+                        s.refresh()
+                    } catch (_: Exception) {
+                        // Never expose provider exception text (it may include login parameters).
+                        s.fail(unavailable("prices"))
+                    }
                 }
                 if (halt != null || localNowMs() < blockedUntilMs) break
             }
@@ -117,6 +126,10 @@ class LiveMarketFeed(
         halt = null
         return series.values.map { it.disconnect() }
     }
+
+    private fun unavailable(part: String) = ProviderResult.Failure(
+        "SOURCE_UNAVAILABLE", "The source could not read $part. Retrying.", isTransient = true,
+    )
 
     /** Which bar is finished is decided with the clock of the exchange. It is read again every hour. */
     private fun readClock(): ProviderResult.Failure? {
@@ -235,6 +248,7 @@ class LiveMarketFeed(
                 nextAtMs = Long.MAX_VALUE
                 if (failure.code == BinanceSpotProvider.NOT_OFFERED) halt = failure
             }
+            lastPrice = null
             problem = failure.message
             well = false
             offer = null to null
@@ -244,6 +258,7 @@ class LiveMarketFeed(
 
         fun disconnect(): LiveSeriesState {
             pipeline.connectionManager.disconnect()
+            lastPrice = null
             offer = null to null
             forming = null
             nextAtMs = Long.MIN_VALUE

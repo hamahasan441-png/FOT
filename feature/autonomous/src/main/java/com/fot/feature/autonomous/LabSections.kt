@@ -41,6 +41,9 @@ import com.fot.core.designsystem.components.FotEmptyState
 import com.fot.core.designsystem.components.FotKeyValueRow
 import com.fot.core.designsystem.components.FotMeter
 import com.fot.core.designsystem.components.FotText
+import com.fot.core.designsystem.components.FotTextField
+import com.fot.core.p23.qx.mission.LabBranch
+import com.fot.core.p23.qx.mission.LabSuggestion
 import com.fot.core.designsystem.components.FotTone
 import com.fot.core.designsystem.components.color
 import com.fot.core.designsystem.theme.FotTheme
@@ -76,9 +79,15 @@ private fun Empty(title: String, text: String) = FotEmptyState(title, text, comp
 
 /** The test that runs: its capital, its trades and the last notes of the engines. */
 @Composable
-internal fun LabNow(controller: AutonomousController, m: ResearchMission) {
+internal fun LabNow(controller: AutonomousController, m: ResearchMission, choose: (LabSection) -> Unit = {}) {
     val t = FotTheme.tokens
     val scene = LabView.sceneOf(m, controller.research.scene)
+    if (m.state == com.fot.core.p23.qx.mission.MissionState.COMPLETE) {
+        LabOutcome(m, choose)
+        return
+    }
+    if (m.canSuggest) FotButton("Add an idea", { choose(LabSection.QUEUE) }, variant = FotButtonVariant.GHOST,
+        size = FotButtonSize.COMPACT, testTag = "lab_add_idea")
     LabView.searching(m, controller.research.scene, controller.missionRunning)?.let { SearchNow(it) }
     if (scene == null) {
         val last = m.log.lastOrNull()
@@ -105,6 +114,23 @@ private fun SearchNow(s: LiveSearch) {
     Column(Modifier.fillMaxWidth().testTag("lab_search"), verticalArrangement = Arrangement.spacedBy(t.space.space1)) {
         FotKeyValueRow("Search for strategies", "${s.tried} of at most ${s.planned}", mono = false)
         FotMeter(if (s.planned > 0) s.tried / s.planned.toFloat() else null)
+        val recent = s.scores.filter { it.isFinite() }
+        if (recent.size > 1) {
+            Small("Recent development scores · t statistic")
+            val span = recent.maxOf { abs(it) }.coerceAtLeast(1.0)
+            Canvas(Modifier.fillMaxWidth().height(t.space.touchTarget).testTag("lab_scores").semantics {
+                contentDescription = "Last ${recent.size} scores, newest ${LabView.signed(recent.last())}"
+            }) {
+                val width = size.width / recent.size
+                val middle = size.height / 2f
+                drawLine(t.colors.borderControl, Offset(0f, middle), Offset(size.width, middle))
+                recent.forEachIndexed { index, score ->
+                    val x = width * (index + 0.5f)
+                    drawLine(if (score >= 0) t.colors.accent else t.colors.negative,
+                        Offset(x, middle), Offset(x, middle * (1f - (score / span).toFloat())), (width * 0.8f).coerceAtLeast(1f))
+                }
+            }
+        }
         Small("${s.kept} were the best of their kind when they came." + (s.best?.let { " The best result is ${LabView.signed(it, 1)} standard errors above zero, before luck is counted." } ?: ""))
         Small("Last one: ${s.last}", t.colors.textSecondary)
     }
@@ -134,6 +160,7 @@ private fun TradeRow(controller: AutonomousController, trade: LiveTrade) {
 @Composable
 internal fun LabQueue(controller: AutonomousController, m: ResearchMission) {
     val t = FotTheme.tokens
+    LabIdea(controller, m)
     LabView.queue(m, controller.missionRunning, controller.research.scene).forEach { task ->
         val tone = when (task.state) { LabTaskState.DONE -> FotTone.BULL; LabTaskState.NOW -> FotTone.PRIMARY; else -> FotTone.NEUTRAL }
         Column(Modifier.fillMaxWidth().padding(start = if (task.inside) t.space.space5 else t.space.space0).semantics(mergeDescendants = true) { }, verticalArrangement = Arrangement.spacedBy(t.space.space1)) {
@@ -144,6 +171,40 @@ internal fun LabQueue(controller: AutonomousController, m: ResearchMission) {
             if (task.detail.isNotEmpty()) Small(task.detail, t.colors.textSecondary)
             if (task.state == LabTaskState.NOW) task.part?.let { FotMeter(it) }
         }
+    }
+}
+
+/** A single extra idea can enter the current mission until the first full tests start. */
+@Composable
+private fun LabIdea(controller: AutonomousController, m: ResearchMission) {
+    var sending by remember(m.id) { mutableStateOf(false) }
+    var problem by remember(m.id) { mutableStateOf(false) }
+    var text by remember(m.id) { mutableStateOf("") }
+    val idea = m.suggestion
+    if (idea != null) {
+        FotKeyValueRow("Added idea", idea.title, mono = false)
+        return
+    }
+    if (problem) Small("The idea could not be saved. Check the mission and storage.")
+    if (!m.canSuggest) return
+    fun send(branch: LabSuggestion) {
+        if (sending) return
+        sending = true
+        controller.suggestBranch(m.id, branch) { ok -> sending = false; problem = !ok }
+    }
+    FotText("Add a hypothesis", style = FotTheme.tokens.type.label)
+    Small("One extra idea before testing. The original idea, limits and final reserve stay fixed.")
+    QuantActionRow {
+        LabBranch.entries.filter { it != LabBranch.AI_TEXT }.forEach { kind ->
+            FotButton(kind.label, onClick = { send(LabSuggestion(kind)) }, enabled = !sending,
+                variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "lab_branch_${kind.name}")
+        }
+    }
+    if (m.hasFeedbackSlot) {
+        FotTextField(text, { text = it.take(240) }, "Another idea for this market", singleLine = false, testTag = "lab_idea")
+        Small("This text goes to the selected model with the reserved feedback request. No extra call.")
+        FotButton("Send with feedback", onClick = { send(LabSuggestion(LabBranch.AI_TEXT, text.trim())) },
+            enabled = text.isNotBlank() && !sending, size = FotButtonSize.SMALL, testTag = "lab_idea_send")
     }
 }
 
@@ -209,14 +270,15 @@ internal fun LabStrategies(m: ResearchMission, searches: List<SavedSearch>, now:
     searches.forEach { search ->
         val trials = search.trials
         var chosen by remember(m.id, search.round) { mutableStateOf<Int?>(null) }
-        val shown = trials.firstOrNull { it.number == chosen } ?: LabView.kinds(trials).firstOrNull() ?: return@forEach
+        val kinds = remember(trials) { LabView.kinds(trials) }
+        val shown = trials.firstOrNull { it.number == chosen } ?: kinds.firstOrNull() ?: return@forEach
         val line = remember(trials, shown.number) { LabView.ancestors(trials, shown.number) }
         FotText("Search ${search.round}: ${trials.size} strategies", style = t.type.label, color = t.colors.textSecondary)
         LineageChart(trials, shown.number, line) { chosen = it }
         Small("Left to right is the order of the search. Higher is a steadier gain in the first part of the bars. A ring was tried on the later part too. Tap a point.")
         TrialDetails(shown, line, trials)
         FotText("Best of each kind", style = t.type.label, color = t.colors.textSecondary)
-        LabView.kinds(trials).take(KINDS).forEach { k ->
+        kinds.take(KINDS).forEach { k ->
             Row(Modifier.fillMaxWidth().heightIn(min = t.space.touchTarget).clickable(role = Role.Button, onClickLabel = "Show how it was made") { chosen = k.number }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(t.space.space3)) {
                 Small(k.dna.summary(), if (k.number == shown.number) t.colors.textPrimary else t.colors.textSecondary, Modifier.weight(1f), 2)
                 k.score?.let { s -> Small("${LabView.signed(s.meanR)} R · ${s.trades}", if (s.meanR > 0) t.colors.positive else t.colors.negative) }
@@ -243,21 +305,28 @@ private fun LineageChart(trials: List<DnaTrial>, chosen: Int, line: Set<Int>, on
     val t = FotTheme.tokens
     val points = remember(trials) { trials.filter { it.score != null } }
     if (points.isEmpty()) return
-    val high = maxOf(points.maxOf { it.score!!.t }, 1.0)
-    val low = minOf(points.minOf { it.score!!.t }, -1.0)
-    val last = maxOf(trials.maxOf { it.number }, 2)
+    val best = remember(points) { points.maxOf { it.score!!.t } }
+    val high = maxOf(best, 1.0)
+    val low = remember(points) { minOf(points.minOf { it.score!!.t }, -1.0) }
+    val last = remember(trials) { maxOf(trials.maxOf { it.number }, 2) }
+    val byNumber = remember(points) { points.associateBy { it.number } }
+    val edges = remember(byNumber, line) {
+        line.mapNotNull(byNumber::get).flatMap { child ->
+            child.parents.mapNotNull(byNumber::get).map { parent -> parent to child }
+        }
+    }
     fun x(n: Int, wide: Float) = wide * (0.02f + 0.96f * (n - 1) / (last - 1))
     fun y(v: Double, tall: Float) = tall * (0.06f + 0.88f * ((high - v) / (high - low)).toFloat())
-    Canvas(Modifier.fillMaxWidth().height(t.space.touchTarget * CHART_ROWS).semantics { contentDescription = "${points.size} tested strategies, the best ${LabView.signed(high, 1)} standard errors above zero. Strategy $chosen is chosen." }
+    Canvas(Modifier.fillMaxWidth().height(t.space.touchTarget * CHART_ROWS).semantics { contentDescription = "${points.size} tested strategies, highest t score ${LabView.signed(best, 1)}. Selected strategy $chosen." }
         .testTag("lab_lineage").pointerInput(points) {
             detectTapGestures { at -> points.minByOrNull { p -> val dx = x(p.number, size.width.toFloat()) - at.x; val dy = y(p.score!!.t, size.height.toFloat()) - at.y; dx * dx + dy * dy }?.let { onChoose(it.number) } }
         }) {
         val dot = t.space.space1.toPx()
         drawLine(t.colors.borderControl, Offset(0f, y(0.0, size.height)), Offset(size.width, y(0.0, size.height)), 1f)
-        val by = points.associateBy { it.number }
         fun at(p: DnaTrial) = Offset(x(p.number, size.width), y(p.score!!.t, size.height))
-        for (n in line) by[n]?.let { child -> child.parents.mapNotNull(by::get).forEach { drawLine(t.colors.accent, at(it), at(child), t.fx.size.beam.toPx()) } }
+        for ((parent, child) in edges) drawLine(t.colors.accent, at(parent), at(child), t.fx.size.beam.toPx())
         for (p in points) {
+            if (p.number == chosen) drawCircle(t.colors.info, dot * 3.5f, at(p), style = Stroke(t.fx.size.beam.toPx()))
             drawCircle(if (p.number in line) t.colors.accent else if (p.kept) t.colors.textPrimary else t.colors.textMuted.copy(alpha = 0.5f), if (p.number == chosen) dot * 2 else dot, at(p))
             p.later?.let { drawCircle(if (it.meanR > 0) t.colors.positive else t.colors.negative, dot * 2.5f, at(p), style = Stroke(t.fx.size.beam.toPx())) }
         }
@@ -297,11 +366,49 @@ private fun WindowRow(w: LiveWindow, from: Long, to: Long) {
     }
 }
 
+/** Kept on the Now tab after the live scene has disappeared, including after process death. */
+@Composable
+private fun LabOutcome(m: ResearchMission, choose: (LabSection) -> Unit) {
+    val t = FotTheme.tokens
+    val summary = remember(m) { LabView.tally(m) }
+    val holdout = m.holdout
+    val result = com.fot.core.p23.qx.mission.MissionReport.conclusion(m)
+    FotText(result, style = t.type.body, modifier = Modifier.testTag("lab_result"))
+    if (holdout != null) {
+        FotKeyValueRow("Final test · rule ${holdout.candidate}", holdout.outcome.label)
+        holdout.netReturnPct?.let { FotKeyValueRow("After assumed costs", "${LabView.signed(it)} %") }
+        holdout.baselineReturnPct?.let { FotKeyValueRow("Baseline", "${LabView.signed(it)} %") }
+        Small(holdout.reason)
+    } else {
+        Small(m.data?.holdoutProblem?.takeIf { it.isNotBlank() } ?: "No final test was run.")
+    }
+    QuantActionRow {
+        if (summary.tested > 0) FotButton("Compare & replay", { choose(LabSection.COMPARE) }, size = FotButtonSize.SMALL, testTag = "lab_compare_results")
+        FotButton("Lessons", { choose(LabSection.LEARNING) }, size = FotButtonSize.SMALL, variant = FotButtonVariant.SECONDARY, testTag = "lab_lessons")
+    }
+    FotText("Development · ${summary.tested} rules tested", style = t.type.label)
+    if (summary.tested > 0) {
+        val description = "${summary.passed} passed · ${summary.rejected} failed · ${summary.undecided} undecided"
+        Canvas(Modifier.fillMaxWidth().height(t.space.space3).semantics { contentDescription = description }) {
+            val scale = size.width / summary.tested
+            val pass = scale * summary.passed
+            val fail = scale * summary.rejected
+            drawRect(t.colors.borderControl)
+            drawRect(t.colors.positive, size = Size(pass, size.height))
+            drawRect(t.colors.negative, topLeft = Offset(pass, 0f), size = Size(fail, size.height))
+        }
+        Small(description)
+    }
+    if (summary.left > 0) Small("${summary.left} rules without a completed test.")
+    FotKeyValueRow("Search trials", "${m.searches.sumOf { it.trials }} / ${m.budget.searchTrials}")
+    FotKeyValueRow("Model requests", "${m.aiRequests} / ${m.budget.aiProposals}")
+}
+
 // ------------------------------------------------------------------ comparison
 
 /** What every rule is compared with, and the tested rules window by window on the same bars. */
 @Composable
-internal fun LabCompare(controller: AutonomousController, m: ResearchMission) {
+internal fun LabCompare(controller: AutonomousController, m: ResearchMission, replay: (String) -> Unit) {
     val t = FotTheme.tokens
     m.baseline?.let { b ->
         FotText("Frozen before the first study, on all development bars", style = t.type.label, color = t.colors.textSecondary)
@@ -312,8 +419,13 @@ internal fun LabCompare(controller: AutonomousController, m: ResearchMission) {
     if (tested.isEmpty()) return Empty("No rule is tested yet", "A tested rule shows here next to the simple trend rule and to holding, in the same windows.")
     tested.forEach { c ->
         FotText("Rule ${c.number}: ${c.draft.recipe.summary()}", style = t.type.body)
-        FotKeyValueRow("In its test windows", listOfNotNull("${c.trades} trades", c.expectancyR?.let { "${LabView.signed(it, 3)} R for each" }, c.netReturnPct?.let { "${LabView.signed(it, 1)} %" }).joinToString())
-        c.planId?.let { RunReplaySection(controller, it) { } }
+        FotKeyValueRow("In its test windows", listOfNotNull("${c.trades} trades", c.expectancyR?.let { "${LabView.signed(it, 3)} R per trade" }).joinToString())
+        c.netReturnPct?.let { FotKeyValueRow("Full development period", "${LabView.signed(it, 1)} %") }
+        c.planId?.let { id ->
+            if (m.state == com.fot.core.p23.qx.mission.MissionState.COMPLETE && !controller.missionRunning)
+                FotButton("Replay candles", onClick = { replay(id) }, size = FotButtonSize.SMALL, testTag = "lab_play_${c.number}")
+            RunReplaySection(controller, id) { }
+        }
     }
 }
 

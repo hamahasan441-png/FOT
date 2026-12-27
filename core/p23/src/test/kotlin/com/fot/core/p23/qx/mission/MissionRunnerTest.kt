@@ -44,6 +44,18 @@ class MissionRunnerTest {
         assertEquals(describe(m), HoldoutOutcome.CONFIRMED, m.holdout!!.outcome)
         assertEquals("the development ends before the untouched bars", true, m.data!!.developmentToMs < m.holdout!!.fromMs)
         assertEquals(15_000.0, m.data!!.holdoutBars.toDouble(), 2.0)
+        val planId = m.candidates.first().planId!!
+        val frozen = phone.plans.restore(planId) as com.fot.core.p23.qx.QxPlanResult.Ready
+        val replay = phone.bridge.replay(frozen.prepared, m.candidates.first().experimentId?.let(phone.experiments::find), true) { false }
+        val run = (replay as com.fot.core.p23.qx.QxReplayResult.Ready).replay
+        assertTrue(run.windows.any { it.counted })
+        for (w in run.windows) {
+            if (!w.counted) assertTrue(w.replayBars.isEmpty())
+            else {
+                assertEquals(w.barTimesMs.toList(), w.replayBars.map { it.openTimeEpochMs })
+                assertTrue(w.replayBars.all { it.openTimeEpochMs < m.data!!.holdoutFromMs })
+            }
+        }
         val last = m.log.single { it.step == MissionStep.HOLDOUT }.facts
         assertTrue(describe(m), "The test of rule 1 was repeated and gave the same trades." in last)
         val parts = last.filter { it.startsWith("What a part of rule 1 adds. ") }
@@ -52,6 +64,13 @@ class MissionRunnerTest {
         assertEquals(m.reportHash, MissionReport.of(m.copy(log = m.log.dropLast(1))).second)
         assertEquals(MissionEnding.COMPLETE, m.ending)
         assertTrue(m.report.contains("- End: ${MissionEnding.COMPLETE.label.lowercase()}"))
+
+        // Simulate process death after the verdict was saved and before the log entry.
+        val beforeLog = m.copy(state = MissionState.RUNNING, log = m.log.takeWhile { it.step != MissionStep.HOLDOUT })
+        phone.missions.save(beforeLog)
+        val recovered = phone.open().run(m.id)
+        assertEquals(m.holdout, recovered.holdout)
+        assertTrue(recovered.log.single { it.step == MissionStep.HOLDOUT }.facts.any { it.contains("without opening") })
 
         // The bars are used up: a second mission on the same data must not confirm anything with them.
         val second = phone.run(phone.create(LEVELS).id)
@@ -224,12 +243,40 @@ class MissionRunnerTest {
         assertTrue(done.log.first { it.step == MissionStep.DATA }.facts.any { it.contains("The owner accepted this") })
     }
 
+    @Test fun anOwnerBranchSurvivesTheNextCheckpointWithoutASecondBaseline() {
+        val phone = phone()
+        phone.import(9_000, pull = 0.0, seed = 3)
+        val start = phone.create("Gold M5 trends", MissionBudget(maxCandidates = 3, searchTrials = 0))
+        var sent = false
+        val done = phone.run(start.id) {
+            if (!sent && it.nextStep == MissionStep.STUDY) {
+                sent = true
+                assertFalse(phone.missions.suggest(it.id, LabSuggestion(LabBranch.AI_TEXT, "not authorized")))
+                assertTrue(phone.missions.suggest(it.id, LabSuggestion(LabBranch.SWEEP)))
+                assertFalse(phone.missions.suggest(it.id, LabSuggestion(LabBranch.BREAKOUT)))
+            }
+        }
+        assertEquals(describe(done), MissionState.COMPLETE, done.state)
+        assertTrue(sent)
+        assertEquals(start.goal.text, done.baseline!!.idea)
+        assertEquals(LabBranch.SWEEP, phone.open().missions.load(done.id)!!.suggestion!!.kind)
+        assertTrue(done.candidates.any { it.origin == "Lab branch" && it.state == CandidateState.TESTED })
+        assertTrue(HypothesisGraph.of(done).any { "owner-idea" in it.parents })
+        assertEquals(0, done.aiRequests)
+        assertFalse(phone.missions.suggest(done.id, LabSuggestion(LabBranch.REVERSION)))
+    }
+
     @Test fun finalProposalSeesDevelopmentChecksWithinTheOriginalBudget() {
         val phone = phone()
         phone.import(9_000, pull = 0.0, seed = 3)
         val mission = phone.create("Gold M5: find any rule that works", MissionBudget(maxCandidates = 6, aiProposals = 2), "vendor/model")
-        val done = phone.run(mission.id)
+        val done = phone.run(mission.id) {
+            if (it.nextStep == MissionStep.STUDY && it.suggestion == null)
+                assertTrue(phone.missions.suggest(it.id, LabSuggestion(LabBranch.AI_TEXT, "Wait for a second close")))
+        }
         assertEquals(describe(done), MissionState.COMPLETE, done.state)
+        assertTrue(phone.asked.last().contains("Wait for a second close"))
+        assertFalse(phone.asked.first().contains("Wait for a second close"))
         assertEquals(2, done.aiRequests)
         assertEquals(2, phone.asked.size)
         assertTrue(phone.asked.last().startsWith("Development checks only."))

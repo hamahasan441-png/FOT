@@ -56,6 +56,21 @@ class MissionFormTest {
         assertFalse(d.ready)
     }
 
+    @Test fun noLaunchOutsideTheDatasetAndOneDayCountsAtTheBoundary() {
+        val d = draft()
+        d.choose(gold5)
+        d.firstDay = "2023-12-01"
+        d.lastDay = "2023-12-31"
+        assertFalse(d.ready)
+        assertNull(d.form(MissionBudget(), ""))
+        d.lastDay = "2024-01-01"
+        assertTrue(d.ready)
+        assertEquals(1L, d.days)
+        d.lastDay = "+999999999-01-01"
+        assertFalse(d.ready)
+        assertNull(d.form(MissionBudget(), ""))
+    }
+
     @Test fun theChoicesFitEachOther() {
         val d = draft()
         assertEquals(listOf("BTCUSDT", "XAUUSD"), d.markets)

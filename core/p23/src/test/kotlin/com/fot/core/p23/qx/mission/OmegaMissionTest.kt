@@ -43,6 +43,21 @@ class OmegaMissionTest {
         }
     }
 
+    @Test fun theSecondSearchCannotExceedTheCombinedLimit() {
+        for (limit in listOf(0, 40, 60, 80, 160, 400, 1000, 2000)) {
+            val budget = MissionBudget(searchTrials = limit)
+            for (spent in 0..limit) {
+                val left = budget.refinementTrials(spent)
+                assertTrue(left == 0 || left >= 40)
+                assertTrue(spent + left <= limit)
+            }
+            assertEquals(0, budget.refinementTrials(limit + 1))
+            assertTrue(budget.discoveryTrials <= limit)
+        }
+        assertEquals(120, MissionBudget(searchTrials = 160).discoveryTrials)
+        assertEquals(160, MissionBudget(searchTrials = 160, maxCandidates = 1).discoveryTrials)
+    }
+
     @Test fun theSearchOfAMissionFindsARealEffectAndEveryTrialCounts() {
         val phone = phone()
         val id = phone.import(24_000, pull = 0.01, seed = 1)
@@ -51,6 +66,7 @@ class OmegaMissionTest {
         assertEquals(describe(m), MissionState.COMPLETE, m.state)
         assertEquals(MissionStep.entries, m.log.map { it.step })
         assertEquals(listOf(MissionTopic.STRATEGIES), m.goal.topics)
+        assertTrue(m.searches.sumOf { it.trials } <= m.budget.searchTrials)
         val s = m.searches.first()
         val tried = phone.runner.searched(m.id).first()
         assertEquals(s.trials, tried.trials.size)
@@ -120,6 +136,25 @@ class OmegaMissionTest {
         assertTrue("stopped $inSearch times inside the search", inSearch >= 3)
         assertEquals(whole.second.runner.searched(whole.first.id).map { it.trials to it.end }, phone.runner.searched(id).map { it.trials to it.end })
         assertEquals(whole.first.candidates.map { listOf(it.draft.recipe, it.verdict, it.trades) }, m.candidates.map { listOf(it.draft.recipe, it.verdict, it.trades) })
+    }
+
+    @Test fun theChosenHoldoutSurvivesAProcessRestartAndPrecedesEveryStudy() {
+        val phone = phone()
+        val dataset = phone.import(12_000, 0.003, 7)
+        val f = MissionForm(dataset, at(0), at(10_000), budget = MissionBudget(holdoutPercent = 30))
+        val id = (phone.runner.create(f) as MissionRunner.Created.Saved).mission.id
+        val stop = OptimizationCancellation()
+        val m = phone.run(id, stop) { if (it.nextStep == MissionStep.BEHAVIOUR) stop.cancel() }
+        assertEquals(MissionState.PAUSED, m.state)
+        val next = phone.open().missions.load(id)!!
+        assertEquals(30, next.budget.holdoutPercent)
+        val d = next.data!!
+        assertTrue(d.holdoutFromMs in at(6_998)..at(7_001))
+        assertTrue(d.developmentToMs < d.holdoutFromMs)
+        assertEquals(d.holdoutFromMs, phone.missions.developmentLimit(dataset))
+        assertEquals(20, MissionBudget().holdoutPercent)
+        assertNotNull(MissionBudget(holdoutPercent = 0).problem())
+        assertNotNull(MissionBudget(holdoutPercent = 51).problem())
     }
 
     @Test fun onlyTheChosenDaysAreRead() {

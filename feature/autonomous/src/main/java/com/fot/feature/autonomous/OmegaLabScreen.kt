@@ -90,12 +90,19 @@ fun OmegaLabScreen(controller: AutonomousController, onClose: () -> Unit, onOpen
     val m = controller.mission
     LaunchedEffect(m?.id, m?.data?.datasetId) { m?.let(controller::showMissionMarket) }
     Column(Modifier.fillMaxSize().testTag("omega_lab")) {
-        LabBar(m, m != null && controller.missionRunning, onClose, onOpenMasterAi)
         if (m == null) {
+            LabBar(null, false, onClose, onOpenMasterAi)
             FotEmptyState("No mission is open", "Start one in Research. This page then shows its chart, its rules and its results while it works.", Modifier.testTag("lab_empty"))
             FotButton("Set up a mission", onClick = onClose, modifier = Modifier.padding(t.space.space4), testTag = "lab_new")
             return@Column
         }
+        var replay by rememberSaveable(m.id) { mutableStateOf<String?>(null) }
+        val plan = replay
+        if (plan != null && m.state == MissionState.COMPLETE && !controller.missionRunning) {
+            androidx.compose.runtime.key(m.id, plan) { LabReplay(controller, m, plan) { replay = null } }
+            return@Column
+        }
+        LabBar(m, controller.missionRunning, onClose, onOpenMasterAi)
         LabPhases(m)
         var section by rememberSaveable(m.id) { mutableStateOf(LabSection.NOW) }
         var open by rememberSaveable { mutableStateOf(true) }
@@ -104,10 +111,10 @@ fun OmegaLabScreen(controller: AutonomousController, onClose: () -> Unit, onOpen
             val wide = FotWidthClass.forWidth(maxWidth) != FotWidthClass.COMPACT && maxWidth > maxHeight
             if (wide) Row(Modifier.fillMaxSize()) {
                 ResearchChart(controller.terminal, Modifier.weight(WIDE_CHART).fillMaxHeight().testTag("lab_chart"))
-                LabPanel(controller, m, section, { section = it }, true, null, Modifier.weight(1f - WIDE_CHART).fillMaxHeight())
+                LabPanel(controller, m, { replay = it }, section, { section = it }, true, null, Modifier.weight(1f - WIDE_CHART).fillMaxHeight())
             } else Column(Modifier.fillMaxSize()) {
                 ResearchChart(controller.terminal, Modifier.weight(1f).fillMaxWidth().testTag("lab_chart"))
-                LabPanel(controller, m, section, { section = it; open = true }, open, { open = !open }, if (open) Modifier.fillMaxWidth().height(tall * TALL_PANEL) else Modifier.fillMaxWidth())
+                LabPanel(controller, m, { replay = it }, section, { section = it; open = true }, open, { open = !open }, if (open) Modifier.fillMaxWidth().height(tall * TALL_PANEL) else Modifier.fillMaxWidth())
             }
         }
     }
@@ -152,18 +159,22 @@ private fun LabPhases(m: ResearchMission) {
 
 /** The controls of the mission, the sections and the one that is open. [onFold] is null where the panel has its own place. */
 @Composable
-private fun LabPanel(controller: AutonomousController, m: ResearchMission, section: LabSection, choose: (LabSection) -> Unit, open: Boolean, onFold: (() -> Unit)?, modifier: Modifier) {
+private fun LabPanel(controller: AutonomousController, m: ResearchMission, replay: (String) -> Unit, section: LabSection, choose: (LabSection) -> Unit, open: Boolean, onFold: (() -> Unit)?, modifier: Modifier) {
     val t = FotTheme.tokens
     val context = LocalContext.current.applicationContext
     val ask = remember(context) { directConnection(context, controller).mission }
     val running = controller.missionRunning
-    val searches by missionSearches(controller, m, running)
     Column(modifier.background(t.colors.surface).testTag("lab_panel")) {
         Row(Modifier.fillMaxWidth().padding(horizontal = t.space.space2), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) { MissionActions(controller, m, ask, "lab") }
             if (onFold != null) FotIconButton(if (open) Icons.Filled.ExpandMore else Icons.Filled.ExpandLess, if (open) "Give the chart the whole screen" else "Show the sections", onFold, testTag = "lab_fold")
         }
         if (!open) return@Column
+        val searches = when (section) {
+            LabSection.CLAIMS, LabSection.STRATEGIES, LabSection.REJECTED, LabSection.RESOURCES ->
+                androidx.compose.runtime.key(m.id) { missionSearches(controller, m, running).value }
+            else -> null
+        }
         FotTabs(LabSection.entries.map { it.label }, section.ordinal, { choose(LabSection.entries[it]) }, testTagPrefix = "lab_tab")
         val scroll = rememberScrollState()
         LaunchedEffect(section, m.id) { scroll.scrollTo(0) }
@@ -185,12 +196,12 @@ private fun LabPanel(controller: AutonomousController, m: ResearchMission, secti
         ) {
             when (section) {
                 LabSection.LEARNING -> LabLearning(m)
-                LabSection.NOW -> LabNow(controller, m)
+                LabSection.NOW -> LabNow(controller, m, choose)
                 LabSection.QUEUE -> LabQueue(controller, m)
                 LabSection.CLAIMS -> searches?.let { LabClaims(m, it) } ?: LabReading()
                 LabSection.STRATEGIES -> searches?.let { LabStrategies(m, it, LabView.searching(m, controller.research.scene, running)) } ?: LabReading()
                 LabSection.WINDOWS -> LabWindows(controller, m)
-                LabSection.COMPARE -> LabCompare(controller, m)
+                LabSection.COMPARE -> LabCompare(controller, m, replay)
                 LabSection.REJECTED -> searches?.let { LabRejected(m, it) } ?: LabReading()
                 LabSection.EVIDENCE -> LabEvidence(controller, m)
                 LabSection.RESOURCES -> searches?.let { LabResources(controller, m, it) } ?: LabReading()
@@ -204,8 +215,9 @@ private fun LabPanel(controller: AutonomousController, m: ResearchMission, secti
 private fun missionSearches(controller: AutonomousController, m: ResearchMission, running: Boolean) = produceState<List<SavedSearch>?>(null, m.id, m.log.size, m.searches.size, running) {
     do {
         value = withContext(Dispatchers.IO) { controller.missionSearches(m.id) }
+        if (!running || (m.nextStep != MissionStep.SEARCH && m.nextStep != MissionStep.REFINE)) break
         delay(READ_EVERY_MS)
-    } while (running && (m.nextStep == MissionStep.SEARCH || m.nextStep == MissionStep.REFINE))
+    } while (true)
 }
 
 private const val READ_EVERY_MS = 2_000L

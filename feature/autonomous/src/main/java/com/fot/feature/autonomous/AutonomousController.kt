@@ -467,7 +467,13 @@ class AutonomousController(
         if (!live.settings.autoHistory || !starved(m) || m.id in autoFetched) return false
         val need = missionNeed(m) ?: return false
         return when (val plan = historyPlan(need)) {
-            is com.fot.core.p23.marketdata.live.AutoHistory.Plan.Fetch -> { autoFetched += m.id; fetchHistory(plan).savedId() != null }
+            is com.fot.core.p23.marketdata.live.AutoHistory.Plan.Fetch -> {
+                if (!autoFetched.add(m.id)) return false
+                val saved = fetchHistory(plan).savedId() != null
+                // A failed attempt must not disable explicit retries or a later reconnect.
+                if (!saved) autoFetched.remove(m.id)
+                saved
+            }
             is com.fot.core.p23.marketdata.live.AutoHistory.Plan.Blocked -> { publish { autoHistoryNote = plan.reason }; false }
             // Stored bars that the mission did not take are refused by its own checks; another download would not change that.
             is com.fot.core.p23.marketdata.live.AutoHistory.Plan.Stored -> false
@@ -1479,6 +1485,17 @@ class AutonomousController(
     internal fun missionSources(): List<MissionSource> = datasetCatalog?.list().orEmpty().filter { MissionRunner.refuses(it) == null }.mapNotNull(MissionSource::of)
 
     /** Every strategy that the searches of a mission have tried. Reads files, so it is not for the main thread. */
+    internal fun suggestBranch(id: String, idea: com.fot.core.p23.qx.mission.LabSuggestion, finished: (Boolean) -> Unit) {
+        worker.execute {
+            val accepted = runCatching { missionStore.suggest(id, idea) }.getOrDefault(false)
+            publish {
+                // A completion or another mission may have arrived in the meantime.
+                if (accepted) mission?.takeIf { it.id == id && it.suggestion == null }?.let { mission = it.copy(suggestion = idea) }
+                finished(accepted)
+            }
+        }
+    }
+
     internal fun missionSearches(id: String): List<SavedSearch> = missionRunner?.searched(id).orEmpty()
     internal fun missionSavedAtMs(id: String): Long? = missionStore.savedAtMs(id)
 

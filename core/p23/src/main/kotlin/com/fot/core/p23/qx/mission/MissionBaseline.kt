@@ -51,7 +51,8 @@ data class MissionBaseline(
     companion object {
         const val SEED = "fot-omega-1"
         const val OBJECTIVE = "Find a rule whose result after costs is better than doing nothing, holding and a simple trend rule, on bars that were not used to find it."
-        val CODE = listOf(SharedExecutionResult.ENGINE_VERSION, ResearchProtocolSpec.PROTOCOL_VERSION, "design-${QxResearchBridge.CURRENT_DESIGN}", DnaSearch.VERSION, FormulaSearch.VERSION)
+        const val SEARCH_POLICY = "bounded-discovery-2"
+        val CODE = listOf(SEARCH_POLICY, SharedExecutionResult.ENGINE_VERSION, ResearchProtocolSpec.PROTOCOL_VERSION, "design-${QxResearchBridge.CURRENT_DESIGN}", DnaSearch.VERSION, FormulaSearch.VERSION)
 
         private val json = Json { encodeDefaults = true }
         private fun hashOf(b: MissionBaseline) = Hashing.sha256(json.encodeToString(serializer(), b.copy(hash = "")))

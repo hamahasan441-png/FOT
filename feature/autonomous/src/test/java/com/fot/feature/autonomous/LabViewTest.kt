@@ -34,6 +34,40 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LabViewTest {
+    @Test fun indexIncludesActivePositionsAndExcludesFutureEntriesEvenWithTies() {
+        val times = ReplayTimes(longArrayOf(1, 3, 3, 12, 31), longArrayOf(10, 4, 6, 20, 32))
+        assertEquals(-1, times.latest(0))
+        assertEquals(2, times.latest(3))
+        assertTrue(times.candidates(0, 0).isEmpty())
+        assertEquals(0..2, times.candidates(8, 10))
+        assertEquals(0..2, times.candidates(10, 10))
+        assertEquals(3..3, times.candidates(11, 30))
+        assertTrue(times.candidates(33, 40).isEmpty())
+        assertTrue(ReplayTimes(longArrayOf(), longArrayOf()).candidates(0, 100).isEmpty())
+    }
+
+    @Test fun replayCapitalNeverShowsAFutureResult() {
+        val points = List(12_000) { it.toDouble() }
+        for (now in listOf(0, 7, 180, 191, 8_741, points.lastIndex)) {
+            val slice = equitySlice(points, now)
+            assertEquals(now.toDouble(), slice.last(), 0.0)
+            assertTrue(slice.size <= 181 && slice.all { it <= now.toDouble() })
+        }
+        assertTrue(equitySlice(points, -1).isEmpty())
+    }
+
+    @Test fun replayUsesOnlyTheVisibleClosedPrefix() {
+        assertEquals(0..0, replayIndices(0))
+        assertEquals(0..12, replayIndices(12))
+        assertEquals(45..100, replayIndices(100))
+        assertEquals(89..100, replayIndices(100, 12))
+        assertEquals(0..100, replayIndices(100, 160))
+        for (now in 0..300) {
+            val indices = replayIndices(now)
+            assertTrue(indices.first >= 0 && indices.last == now && indices.count() <= 56)
+        }
+    }
+
     private val goal = ResearchGoal.parse("Gold M5: find a trend rule", listOf("XAUUSD"))
     private fun mission(done: Int, candidates: List<MissionCandidate> = emptyList(), state: MissionState = MissionState.RUNNING) =
         ResearchMission("m", 0L, goal, MissionBudget(maxCandidates = 4, searchTrials = 80), state = state, candidates = candidates, log = MissionStep.entries.take(done).map { MissionLogEntry(it, "did ${it.name}", atMs = 1L) })
@@ -44,6 +78,15 @@ class LabViewTest {
     private fun score(mean: Double, t: Double = 1.0) = DnaScore(40, mean, t, mean, listOf(mean), 1.0, 1.2, 0.1, 5.0, 1L)
     private fun trial(n: Int, parents: List<Int> = emptyList(), mean: Double = 0.1, later: Double? = null, kind: GeneKind = GeneKind.AVERAGE_CROSS) =
         DnaTrial(n, StrategyDna(Sides.BOTH, Gene(kind)), if (parents.isEmpty()) SearchMethod.DISCOVER else SearchMethod.CHANGE, parents, score = score(mean, mean * 10), later = later?.let { score(it) })
+
+    @Test fun theLabDistinguishesUnfinishedTestsAndTracksTheActualPlan() {
+        val rules = listOf(rule(1, CandidateState.WAITING), rule(2, CandidateState.TESTED, "INCONCLUSIVE"),
+            rule(3, CandidateState.WAITING).copy(planId = "active"), rule(4, CandidateState.NOT_VALID),
+            rule(5, CandidateState.TESTED, "ACCEPTED"), rule(6, CandidateState.TESTED, "REJECTED"))
+        val m = mission(MissionStep.TEST.ordinal, rules)
+        assertEquals(LabView.Tally(3, 1, 1, 1, 3), LabView.tally(m))
+        assertEquals("Rule 3", LabView.queue(m, true, null).single { it.inside && it.state == LabTaskState.NOW }.name)
+    }
 
     @Test fun theQueueSaysOnlyWhatIsKnown() {
         val at = MissionStep.entries.indexOf(MissionStep.SEARCH)

@@ -1,7 +1,8 @@
 package com.fot.feature.workspace.terminal
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.remember
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -128,12 +129,12 @@ class LiveResearch(settingsFile: File? = null, journalFolder: File? = null) {
             read = new.lastOrNull()?.seq ?: read
             new.forEach { take(it, nowMs) }
             while (runs.size > MOST_RUNS) runs.remove(runs.keys.first())
+            scenes = runs.values.mapNotNull { it.scene }.reversed()
         }
         for (r in runs.values) if (r.scene?.state == RunState.DONE && !working.containsKey(r.id)) { if (r.overSince == 0L) r.overSince = nowMs } else r.overSince = 0L
         val now = runs.values.lastOrNull { working.containsKey(it.id) } ?: runs.values.lastOrNull { it.overSince == 0L || !settings.cleanUp || nowMs - it.overSince < FAREWELL_MS }
         shown = now
         scene = now?.scene
-        scenes = runs.values.mapNotNull { it.scene }.reversed()
         if (now != null) call(now)
     }
 
@@ -209,22 +210,34 @@ class LiveResearch(settingsFile: File? = null, journalFolder: File? = null) {
 /** Reads the events while the caller is on the screen. [terminal] is given by the chart only: then the camera and the pace follow. */
 @Composable
 fun LiveResearchPulse(live: LiveResearch, terminal: TerminalController? = null, wide: Boolean = false) {
+    var resumed by remember(live, terminal) { mutableStateOf(false) }
+    LifecycleResumeEffect(live, terminal) {
+        live.viewers.incrementAndGet()
+        resumed = true
+        onPauseOrDispose {
+            resumed = false
+            live.viewers.decrementAndGet()
+            if (terminal != null) live.unseen()
+        }
+    }
+    if (!resumed) return
     val busy = live.running > 0 || live.scene != null
     LaunchedEffect(live, terminal, wide, busy, live.running) {
         do {
             val now = withFrameMillis { it }
             live.poll(now)
             if (terminal != null) { live.look(now, terminal.liveMarket(), wide); live.follow(terminal, now) }
-            // Smooth while a test runs, and rare when only the farewell is left.
-            delay(if (live.running > 0) PULSE_MS else REST_MS)
+            // Only the active chart needs the cursor cadence. Other surfaces show event summaries.
+            delay(when {
+                live.running == 0 -> REST_MS
+                terminal == null || !live.settings.liveView -> SUMMARY_MS
+                else -> PULSE_MS
+            })
         } while (live.running > 0 || live.scene != null && live.settings.cleanUp)
         live.poll(withFrameMillis { it })
-    }
-    DisposableEffect(live, terminal) {
-        live.viewers.incrementAndGet()
-        onDispose { live.viewers.decrementAndGet(); if (terminal != null) live.unseen() }
     }
 }
 
 private const val PULSE_MS = 30L
+private const val SUMMARY_MS = 150L
 private const val REST_MS = 500L
