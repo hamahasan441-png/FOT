@@ -279,7 +279,7 @@ The 20 D13 decisions from Phase 1 (`fot-p1/registers/decision_register.json`) re
 - **Effect, size:** the app grows by about 23 MB for the library, for 64-bit ARM only. Other phones still install FOT and are told that they cannot run a model.
 - **What does not change:** a model cannot send an order, change a limit or run code, and the exam and the check of every answer are the same.
 - **Choices of this work, open to change:** the model LFM3-1.7B; LiteRT-LM 0.19.1 and not a newer one, because those are built for Java 25 and this build uses JDK 21; answers to every question are off until the owner switches them on.
-- **Limits:** the model has run on no phone yet. LFM3 knows English and Arabic but not Kurdish, and its makers do not recommend it for reasoning in many steps.
+- **Limits:** the model has run on no phone yet. On a computer it got 32 of 36 exam questions right and passed one exam of three, so its answers need a look at their reason. LFM3 knows English and Arabic but not Kurdish, and its makers do not recommend it for reasoning in many steps.
 
 ## 2. Phase 1 D13 decisions touched by V5 (all remain UNDECIDED)
 

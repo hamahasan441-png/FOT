@@ -2,7 +2,10 @@ package com.fot.core.p23.omega.ai.phone
 
 import com.fot.core.p23.agent.ToolInputField
 import com.fot.core.p23.agent.ToolInputType
+import com.fot.core.p23.agent.loop.AgentPrompt
+import com.fot.core.p23.agent.loop.AgentPrompts
 import com.fot.core.p23.agent.loop.AgentToolSpec
+import com.fot.core.p23.agent.loop.AgentTurn
 import com.fot.core.p23.agent.loop.AgentWire
 import com.fot.core.p23.agent.loop.ModelCall
 import com.fot.core.p23.agent.loop.PromptRoom
@@ -22,6 +25,9 @@ import kotlinx.serialization.json.putJsonObject
 object PhonePrompt {
     /** Tokens that the model may write. A final answer with its evidence fits. */
     const val OUTPUT = 640
+    /** A check of an answer is one short call. More would only be thinking that takes the owner's time. */
+    private const val VERDICT = 300
+    fun output(prompt: AgentPrompt): Int = if (prompt.tools.any { it.name == AgentPrompts.FINISH }) OUTPUT else VERDICT
     /** The marks of the chat template and its words around the tools. */
     private const val AROUND = 250
     private const val TOOLS = 5
@@ -39,8 +45,11 @@ object PhonePrompt {
 
     private const val MIN_STATE = 200
 
-    /** The tools in the JSON that chat templates know. FOT checks every value again, so the schema says only what helps to choose it. */
-    fun tools(tools: List<AgentToolSpec>): String = if (tools.isEmpty()) "" else buildJsonArray {
+    /**
+     * The tools in the JSON that chat templates know. FOT checks every value again, so the schema says only what helps to
+     * choose it. Finish is left out: small models give their last answer as plain text, and [calls] reads it so.
+     */
+    fun tools(all: List<AgentToolSpec>): String = all.filter { it.name != AgentPrompts.FINISH }.let { tools -> if (tools.isEmpty()) "" else buildJsonArray {
         for (t in tools) addJsonObject {
             put("type", "function")
             putJsonObject("function") {
@@ -48,6 +57,15 @@ object PhonePrompt {
                 put("description", t.description)
                 put("parameters", JsonObject(AgentWire.schema(t.fields) - "additionalProperties"))
             }
+        }
+    }.toString() }
+
+    /** The calls that ran, in order, for the program that writes them into the template of the model. */
+    fun turns(turns: List<AgentTurn>): String = if (turns.isEmpty()) "" else buildJsonArray {
+        for (t in turns) addJsonObject {
+            put("tool", t.tool)
+            putJsonObject("args") { t.args.forEach { (k, v) -> put(k, v) } }
+            put("result", t.result)
         }
     }.toString()
 
@@ -61,15 +79,35 @@ object PhonePrompt {
 
     /** The answer without what the model wrote to itself. */
     fun plain(text: String): String {
-        val rest = THOUGHT.replace(text, "")
-        // A thought that never ended has no answer behind it, and a lone end mark belongs to an empty thought.
-        return (if ("<think>" in rest) rest.substringBefore("<think>") else rest).replace("</think>", "").trim()
+        // The template can open the thought itself, so what stands before a lone end mark is a thought too.
+        val rest = THOUGHT.replace(text, "").substringAfterLast("</think>")
+        // A thought that never ended has no answer behind it.
+        return rest.substringBefore("<think>").trim()
     }
 
     /**
      * The calls in [text]: in the form of LFM (`<function=…>`), as JSON between the marks of a call, or as the JSON that FOT
      * asks other models for. Throws with words for the model when there is none or one cannot be read.
      */
+    fun calls(text: String, prompt: AgentPrompt): List<ModelCall> {
+        val clean = plain(text)
+        val answers = clean.isNotEmpty() && prompt.tools.any { it.name == AgentPrompts.FINISH } && listOf("<tool_call>", "<function=", "\"calls\"").none { it in clean }
+        if (!answers) return calls(text, prompt.tools)
+        // What stops in the middle of a sentence was thinking until the room was used up, and its end is missing.
+        require(clean.length < LONG || clean.last() in ENDS) { "The answer was too long and has no end. Write it in at most three sentences." }
+        // An answer that names no result was written from those that stood in the request, and it is checked against them.
+        val named = ID.findAll(clean).map { it.value }.distinct().toList().ifEmpty { prompt.turns.filter { it.ok }.map { it.id } }
+        return listOf(ModelCall(AgentPrompts.FINISH, buildJsonObject {
+            put("answer", clean)
+            put("cites", JsonArray(named.map(::JsonPrimitive)))
+        }))
+    }
+
+    private val ID = Regex("\\bE[1-9][0-9]?\\b")
+    /** Half of what [OUTPUT] can hold in letters, so a short answer without a full stop stays an answer. */
+    private const val LONG = 2 * OUTPUT
+    private const val ENDS = ".!?)*\"'`”»…؟。:"
+
     fun calls(text: String, tools: List<AgentToolSpec>): List<ModelCall> {
         val clean = plain(text)
         val byName = tools.associateBy { it.name }

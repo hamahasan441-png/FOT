@@ -173,7 +173,7 @@ class PhoneModels(private val store: PhoneModelStore, private val cache: File, p
                 main { working = true }
                 val f = store.file() ?: return PhoneReply.Failed("There is no model file on this phone. Import it in Settings.")
                 if (f.id != id) return PhoneReply.Failed("The model file of this phone is another one now. Choose it in Settings.")
-                return answer(f, ModelQuestion(request.system, request.user, request.tools, request.output, request.more), characters)
+                return answer(f, ModelQuestion(request.system, request.user, request.tools, request.turns, request.then, request.output, request.more), characters)
             } finally {
                 active = null
                 main { working = false }

@@ -10,7 +10,8 @@ import com.fot.core.p23.qx.chat.ChatPrompt
 import java.math.BigDecimal
 
 /** One question to the model on the phone. Every request stands alone: the model remembers nothing of an earlier one. */
-class PhoneRequest(val system: String, val user: String, /** The tools as JSON, or empty. */ val tools: String = "", val output: Int = PhonePrompt.OUTPUT, /** Another request follows soon. */ val more: Boolean = false)
+class PhoneRequest(val system: String, val user: String, /** The tools as JSON, or empty. */ val tools: String = "", val output: Int = PhonePrompt.OUTPUT, /** Another request follows soon. */ val more: Boolean = false,
+    /** Earlier calls and their results as JSON, or empty. */ val turns: String = "", /** What the model reads after them. */ val then: String = "")
 
 sealed interface PhoneReply {
     /** [tokens] counts the question and the answer together. */
@@ -35,9 +36,9 @@ class PhoneAgentModel(private val engine: PhoneEngine, private val progress: (Ai
 
     override fun ask(requestId: String, prompt: AgentPrompt): AgentReply {
         progress(AiProgress("", 0))
-        return when (val r = engine.run(PhoneRequest(prompt.system, prompt.user, PhonePrompt.tools(prompt.tools), more = true)) { progress(AiProgress("", it)) }) {
+        return when (val r = engine.run(PhoneRequest(prompt.system, prompt.user, PhonePrompt.tools(prompt.tools), PhonePrompt.output(prompt), more = true, turns = PhonePrompt.turns(prompt.turns), then = prompt.then)) { progress(AiProgress("", it)) }) {
             is PhoneReply.Failed -> if (r.tooLong && scale > LEAST) { scale *= SHRINK; AgentReply.Failed("The question was too long for the model. FOT makes it shorter.", BigDecimal.ZERO, again = true) } else AgentReply.Failed(r.reason, BigDecimal.ZERO)
-            is PhoneReply.Text -> try { AgentReply.Calls(PhonePrompt.calls(r.text, prompt.tools), BigDecimal.ZERO) } catch (e: IllegalArgumentException) { AgentReply.Unreadable(e.message.orEmpty(), BigDecimal.ZERO) }
+            is PhoneReply.Text -> try { AgentReply.Calls(PhonePrompt.calls(r.text, prompt), BigDecimal.ZERO) } catch (e: IllegalArgumentException) { AgentReply.Unreadable(e.message.orEmpty(), BigDecimal.ZERO) }
         }
     }
 

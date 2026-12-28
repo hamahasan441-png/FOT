@@ -322,8 +322,9 @@ internal class MarketReadTools(
         return span(data.candles) + count + mapOf("status" to "OK", "answer" to QxFormulaDiscovery.answer(result), "formulasTried" to result.tried.size.toString(),
             "found" to result.found.joinToString("\n") { f ->
                 val r = f.result
-                (if (r.holds(result.found.size)) "HELD: " else "NOT HELD: ") + QxFormulaDiscovery.line(r) + " Left when held equal: " + r.heldEqual.joinToString { "${it.name.lowercase()} ${number(it.left.mean)}" } +
-                    ". In regimes: " + r.regimes.joinToString { "${it.name.lowercase().replace('_', ' ')} ${number(it.ic.mean)}" }.ifBlank { "too few periods" } +
+                (if (r.holds(result.found.size)) "HELD in both parts of the data: " else "NOT HELD in both parts of the data: ") + QxFormulaDiscovery.line(r) + " With one simpler cause taken out: " + r.heldEqual.joinToString { "${it.name.lowercase()} ${number(it.left.mean)}" } +
+                    // Said in full, because "too few periods" alone reads as if the whole study had failed.
+                    ". In regimes: " + r.regimes.joinToString { "${it.name.lowercase().replace('_', ' ')} ${number(it.ic.mean)}" }.ifBlank { "not measured one by one" } +
                     ". Decay in the first part: " + r.decay.withIndex().joinToString { (k, x) -> "bars ${k * TimingStudy.HORIZON + 1}-${(k + 1) * TimingStudy.HORIZON} ${number(x.mean)}" } + "."
             }.ifBlank { "none" },
             "note" to "Rank correlation of the 60-bar score with the move of the next ${TimingStudy.HORIZON} bars. No costs and no backtest.")

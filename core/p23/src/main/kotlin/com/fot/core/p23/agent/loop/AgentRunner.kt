@@ -66,6 +66,7 @@ class AgentRunner(
         task = start.recovered().copy(state = AgentTaskState.RUNNING, message = "")
         val stop = try {
             keep(task)
+            studyFirst()
             while (task.state == AgentTaskState.RUNNING) step()
             null
         } catch (s: Stop) { s } catch (e: Exception) { Stop(AgentTaskState.PAUSED, "The task stopped at an unexpected error: ${e.javaClass.simpleName}.") }
@@ -76,6 +77,12 @@ class AgentRunner(
         }
         ResearchProbe.current()?.emit(if (task.state.finished) ResearchEventKind.RESEARCH_COMPLETED else ResearchEventKind.RESEARCH_WAITING, task.id, text = "${task.state.label}. ${task.message}".trim())
         return task
+    }
+
+    /** What the goal asks to be measured in words that FOT can read, for a model that is too small to be trusted with the choice. */
+    private fun studyFirst() {
+        if (!model.room.small || task.requests.isNotEmpty() || task.evidence.isNotEmpty()) return
+        for (formula in GoalFormulas.toStudy(task.goal, tools.specs())) { checkpoint(); runTool(GoalFormulas.TOOL, mapOf("formula" to formula)) }
     }
 
     private fun checkpoint() {
@@ -228,8 +235,10 @@ class AgentRunner(
         val world = tools.world()
         val faults = AgentVerifier.check(task, answer, cites, missing, world, offered.map { it.name })
         // The request that carries this answer is spent; one more is needed for a corrected answer.
-        val again = task.corrections < MAX_CORRECTIONS && task.requestsLeft >= 1
-        if (faults.any { it.hard } || (faults.isNotEmpty() && again)) {
+        // A small model seldom repairs what is only a warning, and every try costs the owner a wait.
+        val hard = faults.any { it.hard }
+        val again = task.corrections < (if (hard || !model.room.small) MAX_CORRECTIONS else MAX_SMALL_CORRECTIONS) && task.requestsLeft >= 1
+        if (hard || (faults.isNotEmpty() && again)) {
             val text = faults.joinToString(" ") { it.text }
             if (!again) throw Stop(AgentTaskState.STOPPED, "The answer did not hold and is not shown: $text")
             note(NoteKind.CHECK, text)
@@ -267,6 +276,7 @@ class AgentRunner(
 
     companion object {
         const val MAX_CORRECTIONS = 2
+        const val MAX_SMALL_CORRECTIONS = 1
         const val MAX_IDLE = 3
         const val MAX_OUTPUT = 8_000
         /** Purposes of a request, as [AgentRequest.purpose] stores them. */

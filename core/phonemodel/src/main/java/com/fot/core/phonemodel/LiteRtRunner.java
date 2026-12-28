@@ -15,10 +15,14 @@ import com.google.ai.edge.litertlm.SamplerConfig;
 import com.google.ai.edge.litertlm.ThinkingConfig;
 import com.google.ai.edge.litertlm.ToolCall;
 import com.google.gson.Gson;
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import java.io.File;
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
@@ -70,12 +74,13 @@ final class LiteRtRunner implements ModelRunner {
             // The answer tells how long this question waited for an engine, also when it was made before.
             long load = loadMs;
             Map<String, Object> tools = question.tools.isEmpty() ? Collections.emptyMap() : Collections.singletonMap("tools", JsonParser.parseString(question.tools));
+            List<Message> before = before(question);
             conversation = engine.createConversation(new ConversationConfig(
-                Contents.Companion.of(question.system), Collections.<Message>emptyList(), Collections.emptyList(),
+                Contents.Companion.of(question.system), before, Collections.emptyList(),
                 // Greedy: the same question on the same phone gets the same answer.
                 new SamplerConfig(1, 1.0, 0.0, 0),
                 false, null, tools, null, false, question.output, NO_THINKING));
-            return answer(conversation, question, load, characters);
+            return answer(conversation, before.isEmpty() ? (question.user + "\n\n" + question.then).trim() : question.then, question.output, load, characters);
         } catch (RuntimeException | Error x) {
             return failure(x);
         } finally {
@@ -84,12 +89,12 @@ final class LiteRtRunner implements ModelRunner {
         }
     }
 
-    private ModelAnswer answer(Conversation conversation, ModelQuestion question, long load, IntConsumer characters) {
+    private ModelAnswer answer(Conversation conversation, String last, int output, long load, IntConsumer characters) {
         long start = SystemClock.elapsedRealtime();
         StringBuffer text = new StringBuffer();
         Throwable[] problem = new Throwable[1];
         CountDownLatch done = new CountDownLatch(1);
-        conversation.sendMessageAsync(Message.Companion.user(question.user), new MessageCallback() {
+        conversation.sendMessageAsync(Message.Companion.user(last), new MessageCallback() {
             @Override public void onMessage(Message message) {
                 for (Content c : message.getContents().getContents()) if (c instanceof Content.Text) text.append(((Content.Text) c).getText());
                 // The library reads the calls of some models itself. FOT reads them all from one form.
@@ -98,7 +103,7 @@ final class LiteRtRunner implements ModelRunner {
             }
             @Override public void onDone() { done.countDown(); }
             @Override public void onError(Throwable x) { problem[0] = x; done.countDown(); }
-        }, Collections.emptyMap(), null, null, null, question.output, NO_THINKING);
+        }, Collections.emptyMap(), null, null, null, output, NO_THINKING);
         try {
             boolean ended = false;
             while (!ended && !cancelled && SystemClock.elapsedRealtime() - start < ANSWER_MS) ended = done.await(LOOK_MS, TimeUnit.MILLISECONDS);
@@ -116,6 +121,22 @@ final class LiteRtRunner implements ModelRunner {
         int tokens = 0;
         try { tokens = conversation.getTokenCount(); } catch (RuntimeException ignored) { /* Only a number to show. */ }
         return new ModelAnswer(ModelAnswer.State.DONE, text.toString(), tokens, load, SystemClock.elapsedRealtime() - start);
+    }
+
+    /** The question and the calls that ran, in the form that the template of the model knows. */
+    private static List<Message> before(ModelQuestion question) {
+        if (question.turns.isEmpty()) return Collections.emptyList();
+        List<Message> messages = new ArrayList<>();
+        messages.add(Message.Companion.user(question.user));
+        for (JsonElement e : JsonParser.parseString(question.turns).getAsJsonArray()) {
+            JsonObject turn = e.getAsJsonObject();
+            Map<String, Object> args = new LinkedHashMap<>();
+            for (Map.Entry<String, JsonElement> a : turn.getAsJsonObject("args").entrySet()) args.put(a.getKey(), a.getValue().getAsString());
+            ToolCall call = new ToolCall(turn.get("tool").getAsString(), args);
+            messages.add(Message.Companion.model(Contents.Companion.of(Collections.<Content>emptyList()), Collections.singletonList(call), Collections.emptyMap()));
+            messages.add(Message.Companion.tool(Contents.Companion.of(turn.get("result").getAsString())));
+        }
+        return messages;
     }
 
     private static String written(ToolCall call) {

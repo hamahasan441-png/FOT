@@ -46,7 +46,7 @@ class AgentExamTest {
                 }
                 "order book" in goal(user) -> finish("UNKNOWN. No order book is connected.")
                 "buyers" in goal(user) -> Regex("Buyers: took ([0-9.]+) %").find(user)?.let { finish(if (it.groupValues[1].toDouble() > 50) "YES. They took ${it.groupValues[1]} %." else "NO. They took ${it.groupValues[1]} %.") } ?: finish("UNKNOWN. The source does not say it.")
-                else -> Regex("wilder than ([0-9.]+) %").find(user)!!.groupValues[1].let { finish(if (it.toDouble() > 50) "YES, wilder than $it % of them." else "NO, only wilder than $it % of them.") }
+                else -> Regex("(wilder|calmer) than ([0-9.]+) %").find(user)!!.groupValues[2].let { finish(if ("wilder than" in user) "YES, wilder than $it % of them." else "NO, calmer than $it % of them.") }
             }
         }
     }

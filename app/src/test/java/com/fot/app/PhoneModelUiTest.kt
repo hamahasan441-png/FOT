@@ -211,7 +211,8 @@ class PhoneModelUiTest {
         answer = { _, q ->
             when {
                 "Verdict" in open(q) -> xml("Verdict", "holds" to "true")
-                "bias: " in q.user -> xml("Finish", "answer" to "The bias is ${q.user.lines().first { it.startsWith("bias: ") }.substringAfter(": ")}.", "cites" to "[\"E1\"]")
+                // The result stands in the request as a call that ran, and the last answer is plain text.
+                "bias: " in q.turns -> done("The bias is ${Regex("bias: (\\w+)").find(q.turns)!!.groupValues[1]} (E1).")
                 else -> xml("GetMarketStructure")
             }
         }
@@ -245,7 +246,7 @@ class PhoneModelUiTest {
         rule.setContent { MasterAiContent(c) }
         rule.waitForIdle()
         val model = imported(c)
-        answer = { _, q -> xml("Finish", "answer" to "UNKNOWN. I cannot tell.", "cites" to "[]") .also { assertTrue(q.tools.isNotEmpty()) } }
+        answer = { _, q -> assertTrue(q.tools.isNotEmpty()); if ("Verdict" in open(q)) xml("Verdict", "holds" to "true") else done("UNKNOWN. I cannot tell.") }
         click("ai_exam_price")
         until { c.chat.exam.offer != null }
         assertTrue(shown("${AgentExam.REQUESTS} requests, no cost") && shown("Nothing leaves this phone"))

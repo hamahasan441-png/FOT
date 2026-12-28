@@ -47,7 +47,7 @@ public class PhoneModelProcessTest {
             if (breaks != null) throw breaks;
             if (waits) try { cancelled.await(20, TimeUnit.SECONDS); } catch (InterruptedException x) { throw new IllegalStateException(x); }
             characters.accept(12);
-            return new ModelAnswer(ModelAnswer.State.DONE, (s.gpu ? "gpu " : "cpu ") + q.system + "|" + q.user + "|" + q.tools + "|" + q.output, 321, 4_000, 7_000);
+            return new ModelAnswer(ModelAnswer.State.DONE, (s.gpu ? "gpu " : "cpu ") + q.system + "|" + q.user + "|" + q.tools + q.turns + q.then + "|" + q.output, 321, 4_000, 7_000);
         }
         @Override public void cancel() { did.add("cancel"); cancelled.countDown(); }
         @Override public void close() { did.add("close"); }
@@ -71,7 +71,7 @@ public class PhoneModelProcessTest {
         background.shutdownNow();
     }
 
-    private static ModelQuestion question(String user, boolean more) { return new ModelQuestion("rules", user, "[]", 640, more); }
+    private static ModelQuestion question(String user, boolean more) { return new ModelQuestion("rules", user, "[]", "[turn]", "now", 640, more); }
 
     private <T> T wait(Callable<T> work) throws Exception { return wait(background.submit(work)); }
     private <T> T wait(Future<T> f) throws Exception {
@@ -93,13 +93,13 @@ public class PhoneModelProcessTest {
         List<Integer> written = Collections.synchronizedList(new ArrayList<>());
         ModelAnswer a = wait(() -> client.ask(SETUP, question("سڵاو", true), written::add));
         assertEquals(ModelAnswer.State.DONE, a.state);
-        assertEquals("gpu rules|سڵاو|[]|640", a.text);
+        assertEquals("gpu rules|سڵاو|[][turn]now|640", a.text);
         assertEquals(321, a.tokens);
         assertEquals(4_000, a.loadMs);
         assertEquals(Collections.singletonList(12), written);
         until(() -> runner.did.contains("prepare"));
         // The next question goes the same way, and one that is alone prepares nothing.
-        assertEquals("cpu rules|b|[]|640", wait(() -> client.ask(new ModelSetup("/m", "/c", false), question("b", false), n -> { })).text);
+        assertEquals("cpu rules|b|[][turn]now|640", wait(() -> client.ask(new ModelSetup("/m", "/c", false), question("b", false), n -> { })).text);
         assertEquals(List.of("ask سڵاو", "prepare", "ask b"), runner.did);
         assertTrue("it stays bound for the next question", shadowOf(app).getUnboundServiceConnections().isEmpty());
         shadowOf(Looper.getMainLooper()).idleFor(91, TimeUnit.SECONDS);
@@ -119,7 +119,7 @@ public class PhoneModelProcessTest {
         until(() -> runner.did.contains("cancel"));
         runner.waits = false;
         // The late answer of the stopped question is not the answer of the next one.
-        assertEquals("gpu rules|next|[]|640", wait(() -> client.ask(SETUP, question("next", false), n -> { })).text);
+        assertEquals("gpu rules|next|[][turn]now|640", wait(() -> client.ask(SETUP, question("next", false), n -> { })).text);
         assertFalse(runner.did.contains("prepare"));
     }
 

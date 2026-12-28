@@ -26,6 +26,7 @@ class QxFormulaDiscoveryTest {
         val id = phone.import(20_000, pull = 0.01, seed = 1)
         val done = discovery(phone).run(id) as QxFormulaDiscovery.Result.Done
         assertTrue(QxFormulaDiscovery.answer(done.search), done.search.held.isNotEmpty())
+        assertTrue(QxFormulaDiscovery.answer(done.search), Regex("^[0-9]+ formulas? went with the next move in both parts of the data, ").containsMatchIn(QxFormulaDiscovery.answer(done.search)))
         assertEquals("every formula counts", done.search.tried.size, done.trials!!.trials)
         assertEquals("the same search tries nothing new", done.search.tried.size, (discovery(phone).run(id) as QxFormulaDiscovery.Result.Done).trials!!.trials)
 

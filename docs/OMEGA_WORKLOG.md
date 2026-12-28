@@ -773,6 +773,22 @@ read the repositories that this needs and to work with them (V5-DEC-28, rules in
 | `:app:assembleDebug`, `:app:assembleBenchmark` | 0 | the debug APK has 62.8 MB, 22.7 MB of it are the library for 64-bit ARM |
 | The guard scans, V5 and OMEGA checks with their tests, and `validate_p1`, as in CI; the check of known library problems | 0 | all passed, 161 libraries without a known problem |
 
-**Not run:** the model itself, on a phone or here. `huggingface.co` cannot be reached from this machine. So speed, memory, marks in the exam and the count of tokens are open.
+**The real model, on 2026-12-28.** The owner opened `huggingface.co`, and the file ran here on the processor through the runner of the app. With the first form of the
+requests the model did not finish even the first question of the exam. What was found and repaired:
 
-**Next step:** the owner loads the file, imports it, presses "Test it" and starts the exam.
+- **For every provider:** the digits behind the point of a price could be read as a time ("205.2031-08-14 04:47 UTC"). A formula that held was reported as "1 held", which left open what held. "Too few
+  periods" for the split by regimes read as if the study had failed. A calm market was "wilder than 2 %" and is now "calmer than 98 %". "50 %" counted as an invented number when the goal said "half". An
+  answer that begins with yes and ends with no goes back.
+- **For the phone:** calls that ran stand in the request as calls with results; a repeated look had shown only 60 tokens of a result. Notes of FOT never arrived before the first call. Plain text is an answer.
+  FOT runs `StudyFormula` itself when the goal asks whether a named formula predicts. The estimate of tokens was far too high and is now 1.1 to 1.7 times the real count.
+- **Marks:** 12, 10 and 10 of 12 on three seeds that were never used before, so one of three exams passed. The table and the limits are in `docs/OMEGA_AI_PROVIDERS.md`.
+
+| Command on the final code | Exit code | Result |
+|---|---|---|
+| The tests of `:app`, `:core:p23`, `:core:phonemodel`, `:feature:autonomous` and `:feature:workspace` | 0 | app 428, core/p23 1,273 (10 skipped), the others 77: 0 failed |
+| `lintDebug` of `:app`, `:core:phonemodel` and `:feature:autonomous`, and `:app:assembleDebug` | 0 | 0 errors, the debug APK is built |
+| The guard scans, V5 and OMEGA checks with their tests, and `validate_p1`, as in CI | 0 | all passed |
+
+**Not run:** the model on a phone. Speed, memory and the marks on the graphics chip are open. The model file is not in the repository.
+
+**Next step:** the owner imports the file, presses "Test it" and starts the exam.

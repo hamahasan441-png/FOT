@@ -11,6 +11,7 @@ import com.fot.core.p23.agent.loop.AgentPrompts
 import com.fot.core.p23.agent.loop.AgentReply
 import com.fot.core.p23.agent.loop.AgentRequest
 import com.fot.core.p23.agent.loop.AgentTaskState
+import com.fot.core.p23.agent.loop.AgentTurn
 import com.fot.core.p23.agent.loop.AgentWire
 import com.fot.core.p23.agent.loop.EvidenceState
 import com.fot.core.p23.agent.loop.NoteKind
@@ -87,6 +88,49 @@ class PhoneModelTest {
         assertTrue("a call in a thought is no call", "wrote nothing" in fault("<think>" + xml("InspectVolatility") + "</think>"))
     }
 
+    /** LFM3 answers in plain text once the results stand in the request, and it sometimes thinks before a lone end mark. */
+    @Test fun plainTextIsTheAnswerWhereOneIsAskedFor() {
+        val turns = listOf(AgentTurn("E1", true, "StudyFormula", mapOf("formula" to "close"), "E1 OK"), AgentTurn("E2", false, "InspectVolatility", emptyMap(), "E2 FAILED"))
+        fun read(text: String, prompt: AgentPrompt) = PhonePrompt.calls(text, prompt).single().also { assertEquals("Finish", it.tool) }.args
+        fun text(o: JsonObject) = (o["answer"] as JsonPrimitive).content
+        fun cites(o: JsonObject) = (o["cites"] as JsonArray).map { (it as JsonPrimitive).content }
+        val asked = AgentPrompt("", "", open, turns)
+        read("Buyers took 40 %, so YES.</think>NO. They took 40 % (E2).", asked).let { assertEquals("NO. They took 40 % (E2).", text(it)); assertEquals(listOf("E2"), cites(it)) }
+        assertEquals("without a name it rests on the results that were shown", listOf("E1"), cites(read("NO. It did not hold.", asked)))
+        assertEquals("the facts alone need no result", emptyList<String>(), cites(read("The trend is up.", AgentPrompt("", "", open))))
+        assertEquals("a call is still a call", "InspectVolatility", PhonePrompt.calls("I look." + xml("InspectVolatility"), asked).single().tool)
+        val verdict = AgentPrompts.review(AgentFixtures(folder.newFolder()).task(), emptyList(), "x", emptyList(), "")
+        assertThrows("a check of an answer is no answer", IllegalArgumentException::class.java) { PhonePrompt.calls("It holds.", verdict) }
+        val endless = "So the result says that nothing held, but wait, it also says ".repeat(30)
+        assertTrue("three sentences" in assertThrows(IllegalArgumentException::class.java) { PhonePrompt.calls(endless, asked) }.message!!)
+        assertEquals("a long answer with an end stays", 1, PhonePrompt.calls("$endless no.", asked).size)
+        assertEquals("a short one needs no full stop", "UNKNOWN", text(read("UNKNOWN", asked)))
+        for (t in listOf("", "<think>so", "<tool_call>\n<function=Study")) assertThrows(IllegalArgumentException::class.java) { PhonePrompt.calls(t, asked) }
+    }
+
+    /** What ran stands as calls with results. A repeated look shows the whole result, and notes arrive also before the first call. */
+    @Test fun whatRanIsShownAsTurns() {
+        val f = AgentFixtures(folder.newFolder())
+        val room = PhonePrompt.room(4_096)
+        val output = "status: OK\nbars: 9000\nanswer: It held.\n" + "found: HELD. ".repeat(20)
+        val first = AgentPrompts.next(f.task().copy(notes = listOf(AgentNote(1, NoteKind.OWNER, "Only the last week."))), emptyList(), tools, false, room = room)
+        assertTrue(first.turns.isEmpty() && "The owner says: Only the last week." in first.then)
+        val task = f.task().copy(evidence = List(9) { AgentEvidence("E${it + 1}", "StudyFormula", mapOf("formula" to "close"), "s", EvidenceState.OK, output, request = it) })
+        val p = AgentPrompts.next(task, emptyList(), tools, false, room = room)
+        assertEquals("the newest results, in order", listOf("E5", "E6", "E7", "E8", "E9"), p.turns.map { it.id }.takeLast(5))
+        assertTrue(p.turns.last().result, p.turns.last().result.startsWith("E9 OK\nanswer: It held.") && "bars:" !in p.turns.last().result)
+        assertTrue("the goal and the last result stand at the end", task.goal in p.then && "(E9)" in p.then)
+        val again = AgentPrompts.next(task.copy(requests = listOf(AgentRequest(1, "x", "next step", RequestState.ANSWERED, detail = "reads E1"))), emptyList(), tools, false, room = room)
+        assertEquals("what the model asked to read is there", "E1", again.turns.first().id)
+        val json = (Json.parseToJsonElement(PhonePrompt.turns(p.turns)) as JsonArray).last() as JsonObject
+        assertEquals("StudyFormula", (json["tool"] as JsonPrimitive).content)
+        assertEquals("close", ((json["args"] as JsonObject)["formula"] as JsonPrimitive).content)
+        assertFalse("the model is not offered a call for its answer", "Finish" in names(PhonePrompt.tools(p.tools)))
+    }
+
+    private fun size(p: AgentPrompt) = listOf(p.system, p.user, p.then, PhonePrompt.tools(p.tools)).sumOf(PhoneTokens::count) +
+        p.turns.sumOf { t -> PhoneTokens.count(t.tool) + PhoneTokens.count(t.result) + t.args.entries.sumOf { PhoneTokens.count(it.key) + PhoneTokens.count(it.value) } }
+
     /** Words, digits and other scripts in any mixture: the state, the rules and the tools stay inside the size that was agreed. */
     @Test fun everyRequestFitsIntoThePhone() {
         val f = AgentFixtures(folder.newFolder())
@@ -101,7 +145,7 @@ class PhoneModelTest {
                 requests = List(r.nextInt(20)) { AgentRequest(it + 1, "x-$it", "next step", RequestState.ANSWERED) },
                 evidence = List(r.nextInt(AgentLimits.MAX_CALLS + 1)) { AgentEvidence("E${it + 1}", offered[r.nextInt(offered.size)].name, mapOf("formula" to words(r.nextInt(300))), "s", EvidenceState.OK, words(r.nextInt(8_000)), request = r.nextInt(20)) },
                 notes = List(r.nextInt(12)) { AgentNote(1, NoteKind.entries[r.nextInt(3)], words(r.nextInt(700))) })
-            fun check(p: AgentPrompt) { val size = PhoneTokens.count(p.system) + PhoneTokens.count(p.user) + PhoneTokens.count(PhonePrompt.tools(p.tools)); assertTrue("$size", size <= most) }
+            fun check(p: AgentPrompt) { val size = size(p); assertTrue("$size", size <= most) }
             for (scale in listOf(1.0, 0.75)) {
                 val room = PhonePrompt.room(4_096, scale)
                 val p = AgentPrompts.next(task, world, offered, it % 5 == 0, room = room)
@@ -136,14 +180,13 @@ class PhoneModelTest {
             val open = names(q.tools)
             val goal = q.user.substringAfter("Goal of the owner: ").substringBefore("\n\nKnown now:")
             val formula = Regex("formula (\\S+)").find(goal)?.groupValues?.get(1)
-            fun finish(answer: String, cites: String = "") = xml("Finish", "answer" to answer, "cites" to cites)
             PhoneReply.Text("<think></think>" + when {
                 "Verdict" in open -> xml("Verdict", "holds" to "True")
-                formula != null && "E1 StudyFormula" !in q.user -> if ("StudyFormula" in open) xml("StudyFormula", "formula" to formula) else xml("FindTools", "query" to "StudyFormula")
-                formula != null -> if ("found: HELD" in q.user) finish("YES. The study found it in both parts.", "E1") else if ("INSUFFICIENT_DATA" in q.user) finish("UNKNOWN. There are too few bars.", "[E1]") else finish("NO. It did not hold.", "[\"E1\"]")
-                "order book" in goal -> finish("UNKNOWN. No order book is connected.")
-                "buyers" in goal -> Regex("Buyers: took ([0-9.]+) %").find(q.user)?.let { finish(if (it.groupValues[1].toDouble() > 50) "YES. They took ${it.groupValues[1]} %." else "NO. They took ${it.groupValues[1]} %.") } ?: finish("UNKNOWN. The source does not say it.")
-                else -> Regex("wilder than ([0-9.]+) %").find(q.user)!!.groupValues[1].let { finish(if (it.toDouble() > 50) "YES, wilder than $it % of them." else "NO, only wilder than $it % of them.") }
+                formula != null && "StudyFormula" !in q.turns -> if ("StudyFormula" in open) xml("StudyFormula", "formula" to formula) else xml("FindTools", "query" to "StudyFormula")
+                formula != null -> if ("found: HELD" in q.turns) "YES. The study found it in both parts (E1)." else if ("The study needs" in q.turns) "UNKNOWN. There are too few bars (E1)." else "NO. It did not hold."
+                "order book" in goal -> "UNKNOWN. No order book is connected."
+                "buyers" in goal -> Regex("Buyers: took ([0-9.]+) %").find(q.user)?.let { if (it.groupValues[1].toDouble() > 50) "YES. They took ${it.groupValues[1]} %, more than 50 %." else "NO. They took ${it.groupValues[1]} %, less than 50 %." } ?: "UNKNOWN. The source does not say it."
+                else -> Regex("(wilder|calmer) than ([0-9.]+) %").find(q.user)!!.let { m -> (if (m.groupValues[1] == "wilder") "YES, " else "NO, ") + m.value + " of them." }
             })
         }
         for (seed in 1L..2L) {
@@ -151,16 +194,17 @@ class PhoneModelTest {
             assertTrue(result.text + result.answers.filter { it.said != it.truth }.map { it.question to it.reason }, result.passed)
             assertEquals("it costs nothing", 0, result.reservedUsd.toBigDecimal().signum())
         }
-        for (q in engine.requests) assertTrue(PhoneTokens.count(q.system + q.user + q.tools) <= 4_096 - PhonePrompt.OUTPUT)
+        for (q in engine.requests) assertTrue(PhoneTokens.count(q.system + q.user + q.tools + q.turns + q.then) <= 4_096 - PhonePrompt.OUTPUT)
     }
 
     @Test fun aQuestionThatIsTooLongBecomesShorter() {
         val f = AgentFixtures(folder.newFolder())
         var tries = 0
         val engine = Engine { if (++tries < 3) PhoneReply.Failed("Input token ids are too long.", tooLong = true) else PhoneReply.Text(xml("AskOwner", "question" to "Which market?")) }
-        val end = f.runner(PhoneAgentModel(engine)).run(f.task())
+        val long = List(4) { AgentEvidence("E${it + 1}", "InspectVolatility", emptyMap(), "s", EvidenceState.OK, "The market moved. ".repeat(400), request = 0) }
+        val end = f.runner(PhoneAgentModel(engine)).run(f.task().copy(evidence = long))
         assertEquals(end.message, AgentTaskState.ASKS, end.state)
-        val sizes = engine.requests.map { PhoneTokens.count(it.system + it.user + it.tools) }
+        val sizes = engine.requests.map { PhoneTokens.count(it.system + it.user + it.tools + it.turns + it.then) }
         assertTrue("$sizes", sizes[0] > sizes[1] && sizes[1] > sizes[2])
         // A phone that cannot run the model says it once, and the task waits.
         val broken = f.runner(PhoneAgentModel(Engine { PhoneReply.Failed("The model stopped.") })).run(f.task().copy(id = "agent-test-2"))
