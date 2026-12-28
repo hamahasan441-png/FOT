@@ -22,6 +22,7 @@ import com.fot.core.p23.qx.mission.EarlierResearch
 import com.fot.core.p23.qx.mission.MissionReport
 import com.fot.core.p23.qx.mission.MissionRunner
 import com.fot.core.p23.qx.mission.MissionState
+import com.fot.core.p23.qx.mission.QuestionKind
 import com.fot.core.p23.qx.mission.MissionStore
 import com.fot.core.p23.qx.mission.ResearchGoal
 import com.fot.core.p23.qx.mission.ResearchMission
@@ -73,6 +74,8 @@ data class ResearcherState(
     /** Why FOT switched the researcher off by itself, or empty. */
     val stoppedWhy: String = "",
     val notes: List<ResearcherNote> = emptyList(),
+    /** Empty preserves the questions of earlier installations. */
+    val school: String = "",
 )
 
 /** One thing that FOT looks at in its own work. */
@@ -134,6 +137,10 @@ class Researcher(
 
     fun switch(on: Boolean) = change { if (on) copy(on = true, sinceMs = nowMs(), goOn = true, stoppedWhy = "") else copy(on = false, goOn = false) }
     fun setOnlyCharging(on: Boolean) = change { copy(onlyCharging = on) }
+    fun setSchool(name: String) = change {
+        require(name.isEmpty() || name == SchoolLibrary.ALL || name in SchoolLibrary.schools)
+        copy(school = name)
+    }
     fun acceptTerms(yes: Boolean) = change { copy(termsAcceptedAtMs = if (yes) nowMs() else 0L) }
 
     // ---- What there is to see
@@ -146,11 +153,16 @@ class Researcher(
     private fun book(all: List<ResearchMission>): QuestionBook? {
         val tests = earlier.tests() ?: return null
         val refused = versions.all().filter { !StrategyEvolution.testable(it) }.mapNotNullTo(HashSet()) { it.parametersNew[StrategyEvolution.PLAN] }
-        return QuestionBook(all, earlier.passed(tests).filter { it.planId !in refused }, tests, nowMs(), markets.filter { usable(it) })
+        val selected = state.school
+        val datasets = markets.associateWith(::dataset)
+        val available = markets.filter { usable(it, datasets[it]) }
+        val fields = available.mapNotNull { s -> datasets[s]?.let { s to FactorMarket.fields(it) } }.toMap()
+        return QuestionBook(all, earlier.passed(tests).filter { it.planId !in refused }, tests, nowMs(), available, selected, fields)
     }
 
     /** A market can be asked about when its prices are here or can be had, and when the costs leave something. */
-    private fun usable(s: ResearchSeries): Boolean = dataset(s).let { d -> if (d == null) canDownload(s) else (state.costs[d.datasetId] ?: 0.0) <= MAX_COST }
+    private fun usable(s: ResearchSeries, d: DatasetManifest? = dataset(s)): Boolean =
+        if (d == null) canDownload(s) else (state.costs[d.datasetId] ?: 0.0) <= MAX_COST
 
     // ---- The work
 
@@ -205,6 +217,11 @@ class Researcher(
             if (costs(d) > MAX_COST) {
                 note(NoteKind.DATA, "The costs take ${percent(costs(d))} of a usual target on ${s.label}, so this market is not asked.")
                 continue
+            }
+            // The refresh may replace a paired or detailed file with a different set of columns.
+            if (q.kind == QuestionKind.SCHOOL || q.kind == QuestionKind.ELSEWHERE) {
+                val fields = FactorMarket.fields(d)
+                if (q.rules.any { !fields.containsAll(it.recipe.reads) }) continue
             }
             when (val made = runner.create(q, d.datasetId, budget)) {
                 is MissionRunner.Created.Refused -> return made.reason

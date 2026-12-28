@@ -110,6 +110,13 @@ class ResearcherUiTest {
         shows("researcher_check_prices", "Accept the terms of the archive")
         assertEquals("nothing is fetched before the terms are accepted", 0, asked.size)
 
+        click("researcher_schools")
+        click("dropdown_item_1")
+        until { c.researcher.view?.state?.school == "All schools" }
+        click("researcher_schools")
+        click("dropdown_item_0")
+        until { c.researcher.view?.state?.school == "" }
+        assertEquals("a preference never downloads prices", 0, asked.size)
         click("researcher_terms")
         until { c.researcher.view!!.next.isNotEmpty() }
         val first = c.researcher.view!!.next.first()

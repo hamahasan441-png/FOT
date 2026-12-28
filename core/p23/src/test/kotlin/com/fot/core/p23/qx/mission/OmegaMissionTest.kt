@@ -33,6 +33,20 @@ class OmegaMissionTest {
     private fun TestPhone.form(id: String, from: Int, to: Int, idea: String = "", budget: MissionBudget = MissionBudget(maxCandidates = 2, searchTrials = 0)) =
         runner.create(MissionForm(id, at(from), at(to), idea, budget)).let { it as? MissionRunner.Created.Saved ?: throw AssertionError("$it") }.mission
 
+    @Test fun aRequestedStudySeedsTheExistingSearchOnceAndStaysInsideItsBudget() {
+        val phone = phone()
+        val id = phone.import(12_000, pull = 0.01, seed = 1)
+        val mission = phone.form(id, 0, 12_000, "Strategy search school1_path school1_path school1_tail", MissionBudget(maxCandidates = 1, searchTrials = 40))
+        val m = phone.run(mission.id)
+        assertEquals(describe(m), MissionState.COMPLETE, m.state)
+        assertTrue("school.v1.path" in m.baseline!!.code)
+        val trials = phone.runner.searched(m.id).first().trials
+        assertTrue(trials.size <= 40)
+        assertEquals("tick counts are not traded volume", 2, trials.count { it.origin == "school.v1.path" })
+        assertEquals(4, trials.count { it.origin == "school.v1.tail" })
+        assertEquals(trials.size, trials.distinctBy { it.dna.key() }.size)
+    }
+
     @Test fun secondaryFailuresBlockRetriesOnTheSameBars() {
         val cost = MissionCritique(FailureCause.COSTS, "")
         assertTrue(cost.permitsRefinement)

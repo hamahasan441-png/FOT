@@ -54,6 +54,28 @@ class ResearcherTest {
         candidates = List(minOf(rules, m.budget.maxCandidates)) { i -> MissionCandidate(i + 1, "test", QxAiDraft("d", m.question!!.symbol, m.question!!.timeframe, "m", "a", Idea(listOf(IdeaBank.causes[0])).recipe()), state = CandidateState.TESTED,
             planId = "${m.id}-$i", verdict = "REJECTED", checks = listOf(MissionCheck(RandomEntryTest.METHOD, "FAIL", 0.5, ""))) }, log = m.log + MissionLogEntry(MissionStep.TEST, "", atMs = clock)))
 
+    @Test fun schoolPreferenceSurvivesRestartAndRunsBothDirectionsThroughTheMission() {
+        val lab = lab("2026-12-05T23:00:00", listOf(ResearchSeries("BTCUSDT", Timeframe.H4)))
+        import(lab.phone, "BTCUSDT", Timeframe.H4, YearMonth.of(2020, 12), YearMonth.of(2026, 12), 0.0)
+        lab.researcher.setSchool("Price Action")
+        val reopened = lab.open()
+        assertEquals("Price Action", reopened.researcher.state.school)
+        val next = reopened.researcher.book()!!.open.first()
+        assertEquals(QuestionKind.SCHOOL, next.kind)
+        val result = reopened.researcher.work(true, reopened)
+        val mission = reopened.mine().single()
+        val message = "$result ${mission.message} ${mission.candidates.map { it.why }}"
+        assertEquals(message, MissionState.COMPLETE, mission.state)
+        assertEquals(next.key, mission.question!!.key)
+        assertEquals(0, mission.budget.searchTrials)
+        assertEquals(0, mission.aiRequests)
+        assertNull(mission.holdout)
+        assertEquals(message, 4, mission.candidates.count { it.refines == null && it.state == CandidateState.TESTED })
+        assertEquals(2, SchoolReadings.controls(mission).size)
+        assertTrue(mission.log.any { it.facts.containsAll(SchoolReadings.controls(mission)) })
+        assertFalse(reopened.researcher.book()!!.open.any { it.key == next.key })
+    }
+
     @Test fun fortyNightsWithRestartsStayInsideTheLimits() {
         var lab = lab("2026-11-20T12:00:00", ResearchSeries.ALL)
         val random = Random(4)

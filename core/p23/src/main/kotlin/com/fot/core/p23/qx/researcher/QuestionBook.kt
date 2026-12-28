@@ -2,6 +2,7 @@ package com.fot.core.p23.qx.researcher
 
 import com.fot.core.autonomous.execution.RandomEntryTest
 import com.fot.core.model.Timeframe
+import com.fot.core.indicators.factor.FactorField
 import com.fot.core.p23.common.Hashing
 import com.fot.core.p23.desk.DeskObservers
 import com.fot.core.p23.qx.mission.CandidateState
@@ -73,6 +74,8 @@ class QuestionBook(
     private val nowMs: Long,
     /** The markets that can be asked about now. */
     private val series: List<ResearchSeries> = ResearchSeries.ALL,
+    private val school: String = "",
+    private val fields: Map<ResearchSeries, Set<FactorField>> = emptyMap(),
 ) {
     private val own = missions.filter { it.question != null }
     private val latest: Map<String, ResearchMission> = own.groupBy { it.question!!.key }.mapValues { (_, all) -> all.maxBy { it.createdAtMs } }
@@ -103,7 +106,31 @@ class QuestionBook(
         val work = 1_440 / question.timeframe.minutes * maxOf(1, question.rules.size)
     }
 
-    val open: List<MissionQuestion> = elsewhere() + rest()
+    val open: List<MissionQuestion> = run {
+        val transfers = elsewhere()
+        val regular = rest()
+        if (school.isEmpty()) transfers + regular else {
+            // A transfer can already be the very same rule. Never queue it a second time.
+            val reserved = transfers.map { Triple(it.symbol, it.timeframe, it.rules.single().recipe.configurationKey()) }.toHashSet()
+            tests.forEach { reserved.add(Triple(it.draft.symbol.uppercase(), it.draft.timeframe, it.draft.recipe.configurationKey())) }
+            val studies = if (school == SchoolLibrary.ALL) SchoolLibrary.studies else SchoolLibrary.schools[school].orEmpty()
+            val choices = series.flatMap { s ->
+                val available = fields[s] ?: return@flatMap emptyList()
+                studies.mapNotNull { study ->
+                    val rules = study.eligible(available).filterKeys { key ->
+                        Triple(s.symbol, s.timeframe, key) !in reserved
+                    }.values.toList()
+                    if (rules.isEmpty()) return@mapNotNull null
+                    ranked(QuestionKind.SCHOOL, study.group, s, "${study.title} on ${s.label} — which direction holds after costs?", tally(study.group)) { rules }
+                }
+            }.filterNot { answered(it.question.key) }
+            val ranked = ordered(choices)
+            transfers + if (school == SchoolLibrary.ALL) {
+                // Keep both research paths open. Never displace a transfer.
+                if (own.maxByOrNull { it.createdAtMs }?.question?.kind == QuestionKind.SCHOOL) regular + ranked else ranked + regular
+            } else ranked + regular
+        }
+    }
 
     // ---- What passed somewhere
 
@@ -112,7 +139,11 @@ class QuestionBook(
         return passed.sortedByDescending { it.atMs }.distinctBy { it.draft.timeframe to it.draft.recipe.configurationKey() }.flatMap { t ->
             val key = t.draft.recipe.configurationKey()
             val home = ResearchSeries(t.draft.symbol.uppercase(), t.draft.timeframe)
-            series.filter { it.timeframe == home.timeframe && it.symbol != home.symbol && Triple(it.symbol, it.timeframe, key) !in known }.map { s ->
+            series.filter { target ->
+                target.timeframe == home.timeframe && target.symbol != home.symbol &&
+                    Triple(target.symbol, target.timeframe, key) !in known &&
+                    fields[target]?.containsAll(t.draft.recipe.reads) != false
+            }.map { s ->
                 MissionQuestion(QuestionKind.ELSEWHERE, key.take(12), s.symbol, s.timeframe, "Does the rule from ${home.label} also work on ${s.label}?",
                     "It passed every test on ${home.label}. If it only fits that market, another one shows it.", listOf(QuestionRule("Passed on ${home.label}", t.draft.recipe, t.planId)))
             }
@@ -136,6 +167,10 @@ class QuestionBook(
                     add(ranked(QuestionKind.FACTORS, "factors", s, "Is there a formula that goes with the next move of ${s.label}?", tally("factors")))
             }
         }.filterNot { answered(it.question.key) }
+        return ordered(all)
+    }
+
+    private fun ordered(all: List<Ranked>): List<MissionQuestion> {
         val order = if (stuck) compareBy<Ranked> { it.tested }.thenByDescending { it.value } else compareByDescending<Ranked> { it.value }.thenBy { it.tested }
         // Between equal ones the market with the most room decides, then the one that was asked least, then the work, then a fixed mixture.
         return all.sortedWith(order.thenByDescending { it.place.ceiling }.thenBy { it.place.tested }.thenBy { it.work }.thenBy { it.mixed }).map { it.question }
@@ -165,7 +200,7 @@ class QuestionBook(
             "levels" -> "supports that hold"
             "known" -> "simple known rules"
             "factors" -> "formulas without a reason"
-            else -> group.split('+').joinToString(" with ") { IdeaBank.cause(it)?.label ?: it }
+            else -> SchoolLibrary.byGroup[group]?.title ?: group.split('+').joinToString(" with ") { IdeaBank.cause(it)?.label ?: it }
         }
         private fun rules(group: String, ideas: () -> List<Idea>) = written.getOrPut(group) { ideas().map { QuestionRule(it.label, it.recipe()) } }
     }

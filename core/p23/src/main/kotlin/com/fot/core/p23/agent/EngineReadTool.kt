@@ -17,6 +17,7 @@ import com.fot.core.p23.omega.exam.ExamWords
 import com.fot.core.p23.omega.exam.Judgement
 import com.fot.core.p23.omega.exam.Voters
 import com.fot.core.p23.omega.risk.RiskPlan
+import com.fot.core.p23.qx.researcher.SchoolReadings
 import java.util.Locale
 
 /** The answer of the 24 engines for a chart in words. It is the reading that the owner sees, and nothing of it is saved. */
@@ -47,6 +48,7 @@ internal object EngineReadTool {
             "conflicts" to world.conflicts.joinToString(" ").ifEmpty { "none" },
             "facts" to (facts(ReadingMode.X) + facts(ReadingMode.PRO)).joinToString("\n") { "${it.name}: ${it.value}" },
             "engines" to ReadingWords.engines(r).joinToString("; ") { (id, text) -> "${id.label}: $text" },
+            "schoolStudies" to SchoolReadings.snapshot(input) { scope?.requireActive() },
             "unknown" to world.unknown.joinToString(" ").ifEmpty { "nothing" },
             "exam" to (judgement?.report?.let(ExamWords::line) ?: "These engines were not tested on the past of this market. The owner can start the exam in Research."),
             "voters" to (judgement?.voters ?: Voters.ALL).about,
