@@ -3,6 +3,9 @@ package com.fot.core.p23.omega.engine
 import com.fot.core.model.Candle
 import com.fot.core.model.Direction
 import com.fot.core.strategy.smc.SmcDetector
+import com.fot.core.p23.quant.AggressorSide
+import com.fot.core.p23.quant.LiquidityHeatmapResult
+import java.math.BigDecimal
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -13,11 +16,33 @@ data class LiquidityReading(
     /** Swings whose far side was not traded yet. Orders there are a guess. */
     val inferred: List<InferredLiquidity>,
     val bookNote: String,
+    val depthHistory: String? = null,
 )
 data class VisibleLiquidity(val atMs: Long, val bestBid: Double, val bestAsk: Double, val spreadPct: Double, val bidDepth: Double, val askDepth: Double, /** -1 to 1. */ val imbalance: Double, val walls: List<Pair<Double, Direction>>)
 data class InferredLiquidity(val price: Double, val above: Boolean, val swings: Int, val sinceMs: Long)
 
-object LiquidityEngine : OmegaEngine<LiquidityReading>(EngineId.LIQUIDITY, 1, setOf(Need.BARS), 60) {
+object LiquidityEngine : OmegaEngine<LiquidityReading>(EngineId.LIQUIDITY, 2, setOf(Need.BARS), 60) {
+    /** Visible size recovered at the same price and side. This cannot identify the trader or the cause. */
+    internal fun depthHistory(book: LiquidityHeatmapResult, at: Long): String? {
+        if (!book.historyAvailable || !book.observedBookEventsOnly || book.frames.size < 2 ||
+            book.frames.any { !it.isObservedBookEvent || it.timestampMs > at } || book.frames.last().timestampMs != at) return null
+        val migration = book.migration ?: return null
+        val depleted = mutableMapOf<Pair<AggressorSide, BigDecimal>, Long>()
+        var restored = 0
+        for (c in book.changes) {
+            if (!c.observed || c.toTimestampMs > at) continue
+            val key = c.side to c.price.stripTrailingZeros()
+            // Do not infer replenishment from prices that left and re-entered the depth window.
+            if (c.previousSize.signum() == 0 || c.newSize.signum() == 0) depleted.remove(key)
+            else if (c.newSize < c.previousSize) depleted[key] = c.toTimestampMs
+            else if (c.newSize > c.previousSize && depleted.remove(key) == c.fromTimestampMs) restored++
+        }
+        fun shift(a: BigDecimal?, b: BigDecimal?) =
+            if (a == null || b == null) "unknown" else priceText((b - a).toDouble())
+        return "Depth centre change, bid ${shift(migration.fromBidCenter, migration.toBidCenter)}, ask ${shift(migration.fromAskCenter, migration.toAskCenter)}. " +
+            "Visible refills: $restored over ${book.frames.size} snapshots. Intent unknown."
+    }
+
     private const val SIDE = 5
     override val watches get() = setOf(Need.BARS, Need.BOOK)
 
@@ -35,7 +60,7 @@ object LiquidityEngine : OmegaEngine<LiquidityReading>(EngineId.LIQUIDITY, 1, se
             list.forEachIndexed { k, s -> if (k > 0 && s.price - list[k - 1].price <= 0.15 * unit) groups.last() += k else groups += mutableListOf(k) }
             groups.map { g -> val s = g.map { list[it] }; InferredLiquidity(if (above) s.maxOf { it.price } else s.minOf { it.price }, above, s.size, bars[s.minOf { it.index }].openTimeEpochMs) }
         }.sortedBy { abs(it.price - bars.last().close) }.take(12)
-        val dom = x.flow?.dom?.takeIf { it.available }
+        val dom = x.flow?.dom?.takeIf { it.available && it.timestampMs <= x.asOfMs }
         val visible = dom?.let { d ->
             val mid = d.midPrice!!.toDouble()
             VisibleLiquidity(d.timestampMs, d.bestBid!!.toDouble(), d.bestAsk!!.toDouble(), 100 * d.spread!!.toDouble() / mid, d.totalBidDepth.toDouble(), d.totalAskDepth.toDouble(), d.depthImbalance ?: 0.0,
@@ -50,7 +75,9 @@ object LiquidityEngine : OmegaEngine<LiquidityReading>(EngineId.LIQUIDITY, 1, se
         pools.filter { it.swings >= 2 }.take(2).forEach { p ->
             out += evidence(x, "EQUAL_SWINGS", Direction.NEUTRAL, 0.3, Family.LEVEL, p.sinceMs, x.closeMs(bars.lastIndex), "${p.swings} swings end near ${priceText(p.price)}. Orders may lie beyond it; nobody has seen them.", p.price)
         }
-        return Computed(LiquidityReading(visible, pools, if (visible != null) "The book of one exchange, not of the whole market." else x.flow?.dom?.reason ?: "No order book for this market."), out,
+        val note = if (visible != null) "The book of one exchange, not of the whole market." else x.flow?.dom?.reason ?: "No order book for this market."
+        val history = visible?.let { depthHistory(x.flow!!.heatmap, it.atMs) }
+        return Computed(LiquidityReading(visible, pools, note, history), out,
             "Orders beyond a swing are a guess. Only the book shows real ones, and only some of them.")
     }
 }

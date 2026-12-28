@@ -17,6 +17,7 @@ enum class QuestionKind(val label: String) {
     KNOWN("Known rules"),
     /** A search over many formulas. It has no reason of its own. */
     FACTORS("Search over formulas"),
+    SCHOOL("School study with directional controls"),
 }
 
 /** A rule that a question brings with it, and the plan on another market that it came from, or empty. */
@@ -42,7 +43,7 @@ data class MissionQuestion(
 ) {
     val key: String get() = "${kind.name}|$group|$symbol|${timeframe.name}"
     val topics: List<MissionTopic> get() = when (kind) {
-        QuestionKind.ELSEWHERE -> rules.map { MissionTopic.of(it.recipe.family) }.distinct()
+        QuestionKind.ELSEWHERE, QuestionKind.SCHOOL -> rules.map { MissionTopic.of(it.recipe.family) }.distinct()
         QuestionKind.CAUSE, QuestionKind.PAIR, QuestionKind.FACTORS -> listOf(MissionTopic.FACTORS)
         QuestionKind.LEVELS -> listOf(MissionTopic.LEVELS)
         QuestionKind.KNOWN -> listOf(MissionTopic.TREND, MissionTopic.REVERSION)

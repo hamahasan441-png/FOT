@@ -17,6 +17,7 @@ import com.fot.core.designsystem.components.FotButton
 import com.fot.core.designsystem.components.FotButtonSize
 import com.fot.core.designsystem.components.FotButtonVariant
 import com.fot.core.designsystem.components.FotEmptyState
+import com.fot.core.designsystem.components.FotDropdown
 import com.fot.core.designsystem.components.FotFilterChip
 import com.fot.core.designsystem.components.FotHairline
 import com.fot.core.designsystem.components.FotKeyValueRow
@@ -26,6 +27,7 @@ import com.fot.core.designsystem.components.FotPanelStyle
 import com.fot.core.designsystem.theme.FotTheme
 import com.fot.core.p23.marketdata.fetch.BinanceArchive
 import com.fot.core.p23.qx.researcher.QuestionBook
+import com.fot.core.p23.qx.researcher.SchoolLibrary
 import com.fot.core.p23.qx.researcher.ResearcherLimits
 import com.fot.core.p23.qx.researcher.ResearcherNote
 import java.text.DateFormat
@@ -61,6 +63,7 @@ internal fun ResearcherSection(controller: AutonomousController) {
                 FotKeyValueRow("Rules tested this month", "${u.rulesThisMonth} of ${ResearcherLimits.RULES_PER_MONTH}")
             }
             FotHairline()
+            SchoolOptions(view, control)
             Questions(view)
             if (view.results.isNotEmpty()) { FotHairline(); Results(view) }
             FotHairline()
@@ -85,6 +88,32 @@ private fun Terms(control: ResearcherController) {
 }
 
 @Composable
+private fun SchoolOptions(view: ResearcherView, control: ResearcherController) {
+    val selected = view.state.school
+    val tokens = FotTheme.tokens
+    val schools = SchoolLibrary.schools
+    val options = listOf("Standard questions", SchoolLibrary.ALL) + schools.keys
+    FotDropdown("School studies", selected.ifEmpty { options.first() }, options,
+        onSelect = { control.setSchool(if (it == 0) "" else options[it]) }, testTag = "researcher_schools")
+    if (selected.isEmpty()) return
+    val status = when {
+        view.schoolQuestions == 0 -> "No eligible school questions right now. Studies need local data and skip previously tested rules."
+        selected == SchoolLibrary.ALL -> "${view.schoolQuestions} school questions available. They alternate with standard questions."
+        else -> "${view.schoolQuestions} available for $selected. Transfers to other markets come first."
+    }
+    Text("$status Compare long and simulated short entries with and without a filter.",
+        style = tokens.type.caption, color = tokens.colors.textSecondary)
+    val choices = schools[selected].orEmpty()
+    if (selected == SchoolLibrary.ALL) Text("${schools.size} schools · ${SchoolLibrary.studies.size} measurements · four variants each",
+        style = tokens.type.caption, color = tokens.colors.textSecondary)
+    choices.forEach { study ->
+        Text(study.measure.replaceFirstChar(Char::uppercase), style = tokens.type.label, color = tokens.colors.textPrimary)
+        Text("${study.trigger.text()} · Optional filter: ${study.filter.label}\nUse ${study.factorId} in a strategy search to explore variations.",
+            style = tokens.type.caption, color = tokens.colors.textSecondary)
+    }
+}
+
+@Composable
 private fun Questions(view: ResearcherView) {
     val tokens = FotTheme.tokens
     val first = view.next.firstOrNull()
@@ -92,6 +121,9 @@ private fun Questions(view: ResearcherView) {
     if (first == null) return Text("None can be asked now. It needs prices, or every question is answered with the prices so far.", style = tokens.type.caption, color = tokens.colors.textMuted)
     Text(first.text, Modifier.testTag("researcher_next"), style = tokens.type.body, color = tokens.colors.textPrimary)
     Text("Why: ${first.why}", Modifier.testTag("researcher_why"), style = tokens.type.caption, color = tokens.colors.textSecondary)
+    if (first.group in SchoolLibrary.byGroup) {
+        first.rules.forEach { rule -> Text(rule.name, style = tokens.type.caption, color = tokens.colors.textSecondary) }
+    }
     var all by remember { mutableStateOf(false) }
     val rest = view.next.drop(1)
     if (rest.isNotEmpty()) FotButton(if (all) "Hide the list" else "Show what comes after it", onClick = { all = !all }, variant = FotButtonVariant.GHOST, size = FotButtonSize.SMALL, testTag = "researcher_more")

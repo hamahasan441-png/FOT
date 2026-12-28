@@ -4,6 +4,7 @@ import com.fot.core.common.format.plainDigits
 import com.fot.core.model.AssetClass
 import com.fot.core.model.InstrumentClassifier
 import com.fot.core.model.Timeframe
+import com.fot.core.p23.qx.researcher.SchoolLibrary
 import com.fot.core.p23.marketdata.live.Brokers
 import com.fot.core.p23.qx.QxRecipeFamily
 import kotlinx.serialization.Serializable
@@ -115,7 +116,8 @@ data class ResearchGoal(
             val (market, symbols) = market(clean, lower, known)
             val said = lower.replace(forExample, "")
             val topics = topicWords.filterValues { words -> words.any { it in said } }.keys.toList()
-            val scope = topics.ifEmpty { MissionTopic.entries }
+            val scope = if (SchoolLibrary.requested(lower).isNotEmpty())
+                (topics + MissionTopic.STRATEGIES).distinct() else topics.ifEmpty { MissionTopic.entries }
             return ResearchGoal(text.trim().take(MAX_TEXT), market, symbols, timeframe(lower), days(lower), scope, chartWords.any { it in lower })
         }
 

@@ -52,6 +52,8 @@ import com.fot.core.p23.omega.dna.Sides
 import com.fot.core.p23.omega.dna.StrategyDna
 import com.fot.core.p23.omega.research.ResearchDirector
 import com.fot.core.p23.quant.factor.FactorMarket
+import com.fot.core.p23.qx.researcher.SchoolLibrary
+import com.fot.core.p23.qx.researcher.SchoolReadings
 import com.fot.core.p23.quant.level.LevelFeature
 import com.fot.core.p23.qx.QxAiDraft
 import com.fot.core.p23.qx.QxBrainRegistry
@@ -169,7 +171,10 @@ class MissionRunner(
         budget.copy(aiProposals = 0).problem()?.let { return Created.Refused(it) }
         if (store.all() == null) return Created.Refused("An earlier mission cannot be read. It may reserve data, so no new mission starts.")
         val goal = ResearchGoal(question.text.take(ResearchGoal.MAX_TEXT), question.symbol, listOf(ResearchGoal.plain(question.symbol)), question.timeframe, null, question.topics)
-        val mission = ResearchMission(java.util.UUID.randomUUID().toString(), nowMs(), goal, budget.copy(aiProposals = 0, aiCapUsd = ""), datasetId = datasetId, question = question)
+        // The question already froze its candidates. Do not silently run an extra DNA search on transfers.
+        val fixed = question.kind == QuestionKind.SCHOOL || question.kind == QuestionKind.ELSEWHERE
+        val limits = budget.copy(aiProposals = 0, aiCapUsd = "", searchTrials = if (fixed) 0 else budget.searchTrials)
+        val mission = ResearchMission(java.util.UUID.randomUUID().toString(), nowMs(), goal, limits, datasetId = datasetId, question = question)
         return runCatching { store.save(mission); Created.Saved(mission) }.getOrElse { Created.Refused(it.message ?: "The mission could not be saved.") }
     }
 
@@ -502,6 +507,15 @@ class MissionRunner(
          * seconds. A rule whose formula goes with the opposite move is not turned around, because its reason is refuted then.
          */
         private fun lookFirst(rules: List<QuestionRule>): Result {
+            if (m.question!!.kind == QuestionKind.SCHOOL) {
+                val fields = FactorMarket.fields(manifest())
+                val eligible = rules.filter { fields.containsAll(it.recipe.reads) }
+                if (eligible.isEmpty()) throw Halt(MissionState.NEEDS_DATA, "The school study needs fields absent from this dataset.")
+                val batch = eligible.take(m.budget.maxCandidates).map { MissionCandidate(0, it.name, draft(it.recipe)) }
+                add(batch)
+                return Result("Testing ${batch.size} predeclared directional rules. Short sales are simulated only.",
+                    batch.map { it.draft.recipe.summary() } + (rules - eligible.toSet()).map { "${it.name} needs ${it.recipe.reads - fields}." })
+            }
             if (m.question!!.kind == QuestionKind.ELSEWHERE) {
                 for (r in rules) add(r.name, draft(r.recipe), fromPlan = r.fromPlan)
                 return Result("No study is needed. The rule is tested here exactly as it is.")
@@ -660,7 +674,13 @@ class MissionRunner(
 
         private fun search(): Result {
             if (!searching) return Result("This mission does not search for new strategies.")
-            val r = searched(1, starts(), if (boundedDiscovery) m.budget.discoveryTrials else m.budget.searchTrials, SEARCH_TIME)
+            val starts = starts()
+            val missing = SchoolLibrary.requested(m.goal.text).filter { s -> starts.none { it.origin == s.group } }
+            if (missing.isNotEmpty()) throw Halt(MissionState.NEEDS_DATA,
+                "Missing inputs for " + missing.joinToString { s ->
+                    "${s.title} (${(s.trigger.reads - FactorMarket.fields(manifest())).mapNotNull { it.need }.distinct().joinToString()})"
+                })
+            val r = searched(1, starts, if (boundedDiscovery) m.budget.discoveryTrials else m.budget.searchTrials, SEARCH_TIME)
             val found = varied(r.chosen, MAX_FROM_STUDY)
             add(found.map { MissionCandidate(0, "Strategy search", built(it.dna, r.trials.size)) })
             val before = searches?.load(m.id, 1)?.prior.orEmpty()
@@ -668,8 +688,17 @@ class MissionRunner(
             return Result(r.answer(), learned + found.map { "Goes to the long test: ${it.dna.summary()}" } + r.methods.filter { it.used > 0 }.map { "${it.method.label}: used ${it.used} times, worth ${number(it.gain / it.used)} each" })
         }
 
-        /** Known rules of the topics with their usual numbers, and the formulas that a study found. */
-        private fun starts(): List<DnaStart> = m.goal.topics.flatMap { topic -> when (topic) {
+        /** Seed a requested study before other trials, under the same search budget. */
+        private fun schoolStarts(): List<DnaStart> {
+            val studies = SchoolLibrary.requested(m.goal.text)
+            if (studies.isEmpty()) return emptyList()
+            val fields = FactorMarket.fields(manifest())
+            return studies.flatMap { study ->
+                study.eligible(fields).values.map { DnaStart(it.recipe.dna!!, study.group) }
+            }
+        }
+
+        private fun starts(): List<DnaStart> = schoolStarts() + m.goal.topics.flatMap { topic -> when (topic) {
             MissionTopic.TREND -> listOf(GeneKind.AVERAGE_CROSS, GeneKind.CHANNEL_BREAK)
             MissionTopic.REVERSION -> listOf(GeneKind.RSI_TURN, GeneKind.BAND_RETURN)
             MissionTopic.LEVELS -> listOf(GeneKind.LEVEL_TOUCH, GeneKind.STRUCTURE_BREAK)
@@ -990,7 +1019,7 @@ class MissionRunner(
             val all = verdicts("tested in total").let { v -> if (evolved == null) v else Result(v.summary, listOf("Search from rules that nearly passed: ${evolved.answer()}") + v.facts) }
             val none = if (retrySeeds().isNotEmpty()) "No new candidate fit the available search and stop limits."
                 else "No failed rule qualified for a retry on these bars. See the failure checks."
-            return Result(if (tries.isEmpty()) "$none ${all.summary}" else "${rules(tries.size)} got a second try. ${all.summary}", all.facts)
+            return Result(if (tries.isEmpty()) "$none ${all.summary}" else "${rules(tries.size)} got a second try. ${all.summary}", all.facts + SchoolReadings.controls(m))
         }
 
         // ---- The last test

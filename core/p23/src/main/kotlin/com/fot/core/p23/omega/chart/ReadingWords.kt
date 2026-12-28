@@ -122,6 +122,7 @@ object ReadingWords {
         r.readings.of(SweepEngine)?.let { s -> add(Fact(EngineId.SWEEPS, "Last sweep", s.events.maxByOrNull { it.knownMs }?.let { "${it.kind.label} at ${price(it.level)}, ${time(it.knownMs)}" } ?: "None")) } ?: missing(r, EngineId.SWEEPS)
         r.readings.of(TrapEngine)?.candidates?.maxByOrNull { it.knownMs }?.let { add(Fact(EngineId.TRAPS, "Trap candidate", "${if (it.side == Direction.LONG) "Sellers" else "Buyers"} at ${price(it.level)}, ${it.signs.size} signs")) }
         r.readings.of(LiquidityEngine)?.let { l ->
+            l.depthHistory?.let { add(Fact(EngineId.LIQUIDITY, "Book history", it)) }
             l.visible?.let { v -> add(Fact(EngineId.LIQUIDITY, "Orders in the book", "${share((1 + v.imbalance) / 2)} on the buy side")) }
             listOfNotNull(l.inferred.filter { it.above }.minByOrNull { it.price }?.let { "above ${price(it.price)}" }, l.inferred.filter { !it.above }.maxByOrNull { it.price }?.let { "below ${price(it.price)}" })
                 .takeIf { it.isNotEmpty() }?.let { add(Fact(EngineId.LIQUIDITY, "Likely stops", it.joinToString(", "))) }

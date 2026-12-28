@@ -9,6 +9,7 @@ import com.fot.core.p23.marketdata.fetch.BinanceArchiveRequest
 import com.fot.core.p23.marketdata.fetch.DownloadTransport
 import com.fot.core.p23.qx.QxDiscoveryResult
 import com.fot.core.p23.qx.mission.MissionQuestion
+import com.fot.core.p23.qx.mission.QuestionKind
 import com.fot.core.p23.qx.researcher.Researcher
 import com.fot.core.p23.qx.researcher.ResearcherState
 import com.fot.core.p23.qx.researcher.ResearcherUse
@@ -20,7 +21,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
 /** What the screen shows of the researcher, read at one moment. */
-class ResearcherView(val state: ResearcherState, val use: ResearcherUse?, val next: List<MissionQuestion>, val open: Int, val results: List<Pair<String, Tally>>, val checks: List<SelfCheck>, val warning: String?)
+class ResearcherView(val state: ResearcherState, val use: ResearcherUse?, val next: List<MissionQuestion>, val open: Int, val results: List<Pair<String, Tally>>, val checks: List<SelfCheck>, val warning: String?, val schoolQuestions: Int = 0)
 
 /**
  * Lets the [Researcher] work on its own thread while the app is open or Android gives it time, and stops it when the
@@ -57,6 +58,7 @@ class ResearcherController internal constructor(private val controller: Autonomo
         change { it.switch(on); if (on) wake() else pause() }
     }
 
+    fun setSchool(name: String) = change { it.setSchool(name) }
     fun setOnlyCharging(on: Boolean) = change { it.setOnlyCharging(on) }
     fun acceptTerms(yes: Boolean) = change { it.acceptTerms(yes) }
 
@@ -96,7 +98,8 @@ class ResearcherController internal constructor(private val controller: Autonomo
     private fun read(r: Researcher) {
         val seen = runCatching {
             val book = r.book()
-            ResearcherView(r.state, r.use(), book?.open.orEmpty().take(SHOWN), book?.open?.size ?: 0, book?.results.orEmpty(), r.checks(), r.warning)
+            ResearcherView(r.state, r.use(), book?.open.orEmpty().take(SHOWN), book?.open?.size ?: 0, book?.results.orEmpty(), r.checks(), r.warning,
+                book?.open.orEmpty().count { it.kind == QuestionKind.SCHOOL })
         }
         controller.publish { seen.onSuccess { view = it }.onFailure { waiting = "Its records could not be read: ${it.message ?: it.javaClass.simpleName}" } }
     }

@@ -138,6 +138,11 @@ class MarketReadToolsTest {
         val found = f.ok("quant_researcher", "FindFactors", mapOf("query" to "qlib158 kmid", "limit" to "5"))
         assertTrue(found.getValue("factors").startsWith("qlib158_kmid = "))
         assertEquals("0", f.ok("quant_researcher", "FindFactors", mapOf("query" to "nothing-like-this"))["matches"])
+        val school = f.ok("quant_researcher", "FindFactors", mapOf("query" to "price action"))
+        assertTrue("school1_path" in school.getValue("schoolStudies"))
+        val path = f.ok("chart_intelligence_analyst", "CalculateFactor", market + ("formula" to "school1_path"))
+        assertEquals("school1_path", path["factor"])
+        assertTrue(path.getValue("lastValue").toDouble() in -1.0..1.0)
         val change = f.ok("chart_intelligence_analyst", "CalculateFactor", market + ("formula" to "close - delay(close, 5)"))
         val closes = s.candles.map { it.close }
         assertEquals(closes.last() - closes[closes.size - 6], change.getValue("lastValue").toDouble(), 1e-9)
