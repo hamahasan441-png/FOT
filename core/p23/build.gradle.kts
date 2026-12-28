@@ -30,6 +30,11 @@ dependencies {
     testImplementation(libs.junit)
 }
 
+// VectorBtWorkerParityTest runs the Python worker, so a change there must run the tests again and not use the build cache.
+tasks.test {
+    inputs.files(rootProject.fileTree("services/vectorbt_worker/vectorbt_worker") { include("*.py") }).withPropertyName("vectorbtWorker").withPathSensitivity(PathSensitivity.RELATIVE)
+}
+
 // V5 G02: JVM chart-layer micro-benchmark at 600 bars (report-only, JVM — NOT ACCEPTANCE).
 // `testClasses` compiles the benchmark main class in the test source set; the task prints
 // allocations and timings and writes schema-v1 JSON + Markdown to build/reports/perf.

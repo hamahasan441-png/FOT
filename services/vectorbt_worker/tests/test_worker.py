@@ -132,6 +132,40 @@ class WorkerTest(unittest.TestCase):
         self.assertLess(t["netPnl"], 2000.0)
         self.assertEqual("OK", resp["status"])
 
+    def test_each_cost_is_counted_once(self):
+        for direction in ("long", "short"):
+            with self.subTest(direction=direction):
+                n = 6
+                req = base_request(n=n)
+                entry, exit_ = (100.0, 110.0) if direction == "long" else (110.0, 100.0)
+                req["open"] = [entry] * 3 + [exit_] * 3
+                req["high"] = [p + 0.5 for p in req["open"]]
+                req["low"] = [p - 0.5 for p in req["open"]]
+                req["close"] = list(req["open"])
+                for side in ("long", "short"):
+                    req[f"{side}EntrySignals"] = [side == direction and i == 0 for i in range(n)]
+                    req[f"{side}ExitSignals"] = [side == direction and i == 3 for i in range(n)]
+                req["stopFractionByBar"] = [0.05] * n
+                req["targetFractionByBar"] = [0.5] * n
+                req["slippagePct"] = 0.5
+                req["halfSpread"] = 0.1
+                req["feesPerTradePct"] = 0.05
+                req["fixedFees"] = 1.0
+                req["commissionPerUnit"] = 0.01
+                _, resp, _ = worker.process(json.dumps(req), "mock")
+                self.assertEqual(1, len(resp["trades"]))
+                t = resp["trades"][0]
+                self.assertEqual("exit_signal", t["exitReason"])
+                self.assertGreater(t["slippageCost"], 0.0)
+                self.assertGreater(t["spreadCost"], 0.0)
+                sign = 1 if direction == "long" else -1
+                # The money that changes hands: the way between the two fills, less the cash fees.
+                self.assertAlmostEqual(sign * (t["exitPrice"] - t["entryPrice"]) * t["quantity"] - t["fees"], t["netPnl"], places=4)
+                # The same from the prices of the bars, less every cost once.
+                before_costs = sign * (exit_ - entry) * t["quantity"]
+                self.assertAlmostEqual(before_costs - t["fees"] - t["slippageCost"] - t["spreadCost"], t["netPnl"], places=4)
+                self.assertAlmostEqual(req["initialEquity"] + t["netPnl"], resp["metrics"]["finalEquity"], places=4)
+
     def test_real_vectorbt_mode_if_installed_runs_or_reports_failure_honestly(self):
         req = base_request()
         code, resp, text = worker.process(json.dumps(req), "real")

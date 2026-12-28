@@ -169,7 +169,8 @@ def run_mock(req: dict[str, Any]) -> dict[str, Any]:
         total_fee = pos["entry_fee"] + exit_fee
         total_slip = pos["entry_slippage"] + exit_slip
         total_spread = pos["entry_spread"] + exit_spread
-        net = gross - total_fee - total_slip - total_spread
+        # The fill prices already contain spread and slippage, so only the cash costs come off here.
+        net = gross - total_fee
         equity += net
         risk_amount = pos["risk_per_unit"] * pos["qty"]
         trades.append({
@@ -256,7 +257,7 @@ def run_mock(req: dict[str, Any]) -> dict[str, Any]:
         # 5. mark-to-market
         if position is not None:
             unreal = (c[i] - position["entry_price"]) * position["qty"] if position["direction"] == "long" else (position["entry_price"] - c[i]) * position["qty"]
-            equity_curve.append(equity + unreal)
+            equity_curve.append(equity + unreal - position["entry_fee"])  # The fee of the entry is paid already.
         else:
             equity_curve.append(equity)
     if position is not None:

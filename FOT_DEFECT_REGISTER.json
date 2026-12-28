@@ -1,9 +1,9 @@
 {
  "schema": 1,
- "updated_on": "2026-12-27",
+ "updated_on": "2026-12-28",
  "note": "Only findings that were checked in the code. Older repairs are in fot-qx/integration/PHASE03_POINT_IN_TIME_REPAIRS.md and PHASE13_VERIFICATION.md.",
  "counts": {
-  "FIXED": 51,
+  "FIXED": 52,
   "KEPT": 2,
   "OPEN": 2,
   "BLOCKED": 1
@@ -1043,6 +1043,23 @@
     "app/src/test/java/com/fot/app/OmegaLabUiTest.kt"
    ],
    "remaining": ""
+  },
+  {
+   "id": "DEF-057",
+   "severity": "MEDIUM",
+   "area": "Execution",
+   "title": "The VectorBT reference on a computer took spread and slippage twice",
+   "effect": "The prices of its fills held both costs, and it took them off the result again. Every result with such costs was too low and could not equal the backtest. The backtest of the app has counted them once since 97e1852c. An open trade also left the fee of its entry out of the running account, so the drawdown was wrong.",
+   "status": "FIXED",
+   "repair": "Only fees come off the result between the fills, and an open trade shows the fee of its entry. A test runs the worker and compares every trade and measure with the backtest, with four sets of costs.",
+   "tests": [
+    "VectorBtWorkerParityTest"
+   ],
+   "commit": "",
+   "files": [
+    "services/vectorbt_worker/vectorbt_worker/worker.py"
+   ],
+   "remaining": "Results that the worker wrote before keep their numbers. The real VectorBT package was not run."
   }
  ]
 }
