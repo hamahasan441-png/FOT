@@ -61,7 +61,8 @@ data class MissionBaseline(
         fun of(m: ResearchMission, series: MarketSeries, nowMs: Long): MissionBaseline {
             val d = m.data!!
             val c = series.candles
-            val schoolIds = if (m.question != null) listOfNotNull(m.question.group.takeIf { it in SchoolLibrary.byGroup })
+            val schoolIds = if (m.tournament) listOf(StrategyTournament.fingerprint(StrategyTournament.roster(series)), TournamentReview.VERSION)
+                else if (m.question != null) listOfNotNull(m.question.group.takeIf { it in SchoolLibrary.byGroup })
                 else SchoolLibrary.requested(m.goal.text).map { it.group }
             return MissionBaseline(m.goal.text, OBJECTIVE, d.datasetId, d.fingerprint, d.fromMs, d.developmentToMs, c.size, d.costs, SEED, CODE + schoolIds,
                 listOf(Benchmark("No trade", 0.0, 0.0, 0), holding(series, d.costs), simple(series, d.assetClass, d.costs)), nowMs).let { it.copy(hash = hashOf(it)) }

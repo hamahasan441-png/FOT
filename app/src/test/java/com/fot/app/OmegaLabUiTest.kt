@@ -55,6 +55,36 @@ class OmegaLabUiTest {
     private fun utc(day: String) = LocalDate.parse(day).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
 
     @Test
+    fun tournamentUsesTheSelectedMarketAndShowsSavedRanksAndExclusions() {
+        val c = controller(temp.newFolder())
+        c.importTestGold(9_000, seed = 4)
+        show(c)
+        rule.onNodeWithTag("mission_tournament").assertDoesNotExist()
+        click("mission_market_XAUUSD")
+        click("mission_tournament")
+        rule.onNodeWithTag("mission_tournament_info").assertExists()
+        rule.onNodeWithTag("mission_ai_1").assertDoesNotExist()
+        rule.onNodeWithTag("mission_trials_160").assertDoesNotExist()
+        click("mission_rules_1")
+        click("mission_start")
+        waitUntil { !c.missionRunning && c.mission?.state?.finished == true }
+        val m = c.mission!!
+        assertEquals(m.message, MissionState.COMPLETE, m.state)
+        assertTrue(m.tournament)
+        assertEquals(200, m.budget.searchTrials)
+        assertEquals(0, m.budget.aiProposals)
+        click("lab_tab_3")
+        waitUntil { rule.onAllNodesWithTag("lab_tournament").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithTag("tournament_review").assertExists()
+        rule.onNodeWithTag("tournament_memory").assertExists()
+        click("tournament_London 08–17")
+        rule.onNodeWithTag("tournament_review").assertDoesNotExist()
+        click("tournament_excluded")
+        rule.onNodeWithTag("tournament_ranked").assertExists()
+        click("tournament_Overall")
+    }
+
+    @Test
     fun startBacktestResearchesExactlyTheChosenDaysInTheLab() {
         val c = controller(temp.newFolder())
         val dataset = c.importTestGold(9_000, seed = 4)

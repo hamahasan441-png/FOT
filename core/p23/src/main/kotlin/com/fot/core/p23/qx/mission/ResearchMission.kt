@@ -131,7 +131,7 @@ data class MissionData(
 enum class CandidateState { WAITING, TESTED, NOT_VALID, NOT_TESTED }
 
 /** What the owner chose in the form of a mission. The dates are the first and the last moment that may be read. */
-data class MissionForm(val datasetId: String, val fromMs: Long, val toMs: Long, val idea: String = "", val budget: MissionBudget = MissionBudget(), val model: String = "")
+data class MissionForm(val datasetId: String, val fromMs: Long, val toMs: Long, val idea: String = "", val budget: MissionBudget = MissionBudget(), val model: String = "", val tournament: Boolean = false)
 
 @Serializable
 data class MissionCheck(val name: String, val outcome: String, val value: Double?, val reason: String)
@@ -239,8 +239,9 @@ data class ResearchMission(
     @OptIn(ExperimentalSerializationApi::class) @EncodeDefault(EncodeDefault.Mode.NEVER) val suggestion: LabSuggestion? = null,
     /** Earliest automatic start requested by the owner, in UTC milliseconds. */
     @OptIn(ExperimentalSerializationApi::class) @EncodeDefault(EncodeDefault.Mode.NEVER) val notBeforeMs: Long? = null,
+    @OptIn(ExperimentalSerializationApi::class) @EncodeDefault(EncodeDefault.Mode.NEVER) val tournament: Boolean = false,
 ) {
-    val canSuggest: Boolean get() = suggestion == null && question == null && !queued &&
+    val canSuggest: Boolean get() = !tournament && suggestion == null && question == null && !queued &&
         (state == MissionState.RUNNING || state == MissionState.PAUSED) && !done(MissionStep.CANDIDATES) &&
         holdout == null && budget.maxCandidates >= 3
     val hasFeedbackSlot: Boolean get() = budget.aiProposals >= 2 && budget.maxCandidates >= 3 && question == null

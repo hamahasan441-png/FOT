@@ -35,6 +35,7 @@ import com.fot.core.p23.qx.mission.MissionBudget
 import com.fot.core.p23.qx.mission.MissionForm
 import com.fot.core.p23.qx.mission.MissionRunner
 import com.fot.core.p23.qx.mission.ResearchGoal
+import com.fot.core.p23.qx.mission.StrategyTournament
 import java.math.BigDecimal
 import java.time.Instant
 import java.time.LocalDate
@@ -195,7 +196,10 @@ internal fun NewMission(controller: AutonomousController, ask: MissionModel, onS
     var trials by rememberSaveable { mutableIntStateOf(controller.power.rules.profile.tries) }
     var reserve by rememberSaveable { mutableIntStateOf(MissionBudget().holdoutPercent) }
     var storage by rememberSaveable { mutableIntStateOf(MissionBudget().maxStorageMb) }
-    var proposals by rememberSaveable { mutableIntStateOf(0) }
+    var requests by rememberSaveable { mutableIntStateOf(0) }
+    var fixed by rememberSaveable { mutableStateOf(false) }
+    val tournament = fixed && draft.source != null
+    val proposals = if (tournament) 0 else requests
     var model by rememberSaveable { mutableStateOf(controller.chat.settings.model) }
     var usd by rememberSaveable { mutableStateOf("") }
     // Not saved: after a restart the owner agrees to the cost again.
@@ -217,7 +221,12 @@ internal fun NewMission(controller: AutonomousController, ask: MissionModel, onS
         "This range has at most $capacity development bars. These settings require $required. Extend the range or shorten the windows." else null
 
     MissionDataChoice(draft)
-    FotTextField(draft.idea, { draft.idea = it.take(ResearchGoal.MAX_TEXT); problem = null }, if (draft.source == null) "What should FOT find out?" else "Your idea (optional)", singleLine = false,
+    if (draft.source != null) QuantActionRow {
+        FotFilterChip("Strategy tournament", tournament, { fixed = !fixed; consent = false; problem = null }, testTag = "mission_tournament")
+    }
+    if (tournament) {
+        FotNotice("Compare up to ${StrategyTournament.LIMIT} fixed school configurations on these dates after costs. Missing inputs are skipped. No AI requests or rule changes. See Strategies in the Lab for rankings.", testTag = "mission_tournament_info")
+    } else FotTextField(draft.idea, { draft.idea = it.take(ResearchGoal.MAX_TEXT); problem = null }, if (draft.source == null) "What should FOT find out?" else "Your idea (optional)", singleLine = false,
         placeholder = if (draft.source == null) "Research one year of Gold M5 data, discover why support levels break or reverse, and develop a robust strategy." else "Without an idea FOT searches for different kinds of strategies.",
         testTag = "mission_text")
 
@@ -242,11 +251,11 @@ internal fun NewMission(controller: AutonomousController, ask: MissionModel, onS
             WindowPreview(timing)
         }
     }
-    Choice("Search budget · strategies", listOf(0, 80, 160, 400, 1_000), trials, "mission_trials") { trials = it }
+    if (!tournament) Choice("Search budget · strategies", listOf(0, 80, 160, 400, 1_000), trials, "mission_trials") { trials = it }
     Choice("Full tests · maximum rules", listOf(1, 3, 6, 12), rules, "mission_rules") { rules = it }
     Choice("Time limit · minutes", listOf(15, 60, 240), minutes, "mission_minutes") { minutes = it }
     Choice("Storage limit · MB", listOf(50, 200, 1_000), storage, "mission_storage") { storage = it }
-    Choice("AI proposals", listOf(0, 1, 2, 3), proposals, "mission_ai") { proposals = it; consent = false }
+    if (!tournament) Choice("AI proposals", listOf(0, 1, 2, 3), proposals, "mission_ai") { requests = it; consent = false }
     if (proposals > 0) {
         FotTextField(model, { model = it.take(200); consent = false }, "Exact model, as in Settings", testTag = "mission_model")
         FotTextField(usd, { usd = it.take(12); consent = false }, "At most, in USD, for all proposals", testTag = "mission_usd")
@@ -280,8 +289,8 @@ internal fun NewMission(controller: AutonomousController, ask: MissionModel, onS
             proposals > 0 && (limit == null || limit.signum() <= 0) -> "Enter the highest cost in USD, for example 0.50."
             spent == null -> "The record of AI costs cannot be read, so no request can be sent. Set the AI proposals to 0."
             else -> {
-                val budget = MissionBudget(rules, minutes, proposals, if (proposals > 0) (spent + limit!!).toPlainString() else "", trials, storage, holdoutPercent = reserve, timing = timing)
-                val form = draft.form(budget, model)
+                val budget = MissionBudget(rules, minutes, proposals, if (proposals > 0) (spent + limit!!).toPlainString() else "", if (tournament) StrategyTournament.LIMIT else trials, storage, holdoutPercent = reserve, timing = timing)
+                val form = draft.form(budget, model)?.let { if (tournament) it.copy(idea = "", model = "", tournament = true) else it }
                 if (form == null) controller.createMission(draft.idea, budget, model, "", ask, startAt) else controller.createMission(form, ask, startAt)
             }
         }

@@ -24,8 +24,10 @@ data class DnaTrial(
     val score: DnaScore? = null,
     /** The best one of its kind at that moment. */
     val kept: Boolean = false,
-    /** On the later part, for the few that the search ended with. */
+    /** On the later part of the development bars. */
     @EncodeDefault(EncodeDefault.Mode.NEVER) val later: DnaScore? = null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val firstContexts: Map<String, DnaScore> = emptyMap(),
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val laterContexts: Map<String, DnaScore> = emptyMap(),
 ) {
     val fitness: Double get() = fitness(dna, score)
 

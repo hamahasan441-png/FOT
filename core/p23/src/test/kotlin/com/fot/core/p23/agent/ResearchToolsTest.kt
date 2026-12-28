@@ -55,6 +55,22 @@ class ResearchToolsTest {
     /** The first line says what the file is. */
     private fun tried() = dir.resolve("trials").let { if (it.exists()) it.readLines().count(String::isNotBlank) - 1 else 0 }
 
+    @Test fun masterReadsTheSavedTournamentWithoutRunningItAgain() {
+        val id = phone.import(7_500, 0.01, 4)
+        val form = MissionForm(id, TestPhone.start, TestPhone.start + 7_500 * TestPhone.step,
+            budget = MissionBudget(maxCandidates = 1, searchTrials = 200), tournament = true)
+        val m = (phone.runner.create(form) as MissionRunner.Created.Saved).mission
+        phone.run(m.id)
+        val prior = phone.runner.searched(m.id)
+        val output = run("ReadMission", "mission" to m.id).ok()
+        assertTrue("Market memory" in output.getValue("marketMemory"))
+        val info = output.getValue("tournament")
+        assertTrue("Holm" in info)
+        assertTrue(info, "Development only" in info && "London" in info)
+        assertEquals(prior, phone.runner.searched(m.id))
+        assertTrue(phone.asked.isEmpty())
+    }
+
     @Test fun storedDataIsNamedOnlyWhenTheOwnerAllowsIt() {
         assertEquals("none", run("ListData").ok()["stored"])
         val id = phone.import(9_000, 0.0, 1)
