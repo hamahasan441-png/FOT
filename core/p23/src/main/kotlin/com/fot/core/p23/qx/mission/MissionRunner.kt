@@ -694,6 +694,8 @@ class MissionRunner(
             return Result(r.answer(), learned + found.map { "Goes to the long test: ${it.dna.summary()}" } + r.methods.filter { it.used > 0 }.map { "${it.method.label}: used ${it.used} times, worth ${number(it.gain / it.used)} each" })
         }
 
+        private val review get() = m.tournament && TournamentReview.VERSION in m.baseline?.code.orEmpty()
+
         private fun tournament(): Result {
             baselineHolds()
             val starts = StrategyTournament.roster(development())
@@ -702,14 +704,32 @@ class MissionRunner(
             val run = searched(1, starts, starts.size, SEARCH_TIME)
             if (run.end != SearchEnd.BUDGET)
                 return Result("Tournament incomplete. ${run.trials.size}/${starts.size} tried. No ranking or nominations.")
-            val table = StrategyTournament.table(run.trials)
+            val table = StrategyTournament.table(run.trials, review = review)
+            val memory = searches?.load(m.id, 1)?.memory
             add(run.chosen.map { MissionCandidate(0, "Tournament #${it.number}", built(it.dna, run.trials.size)) })
             val facts = buildList {
                 add(StrategyTournament.POLICY)
-                table.ranked.take(3).forEachIndexed { index, row -> add("Overall ${index + 1}. #${row.trial.number} ${row.summary()}") }
+                if (review) {
+                    add(TournamentReview.POLICY)
+                    val skipped = TournamentReview.select(table, m.budget.maxCandidates, memory).skipped
+                    add("${skipped.size} rules skipped during nomination. ${table.adjusted.values.count { it <= 0.05 }} passed the approximate Holm screen.")
+                    skipped.entries.take(5).forEach { (n, why) ->
+                        add("Skipped #$n · $why")
+                    }
+                }
+                table.ranked.take(3).forEachIndexed { index, row -> add("Overall ${index + 1}. #${row.trial.number} ${table.summary(row)}") }
+                if (memory != null) {
+                    add(memory.overview())
+                    memory.comparison(table)?.let { add(it) }
+                    for (candidate in run.chosen) memory.views[StrategyTournament.OVERALL]?.get(candidate.number)?.let {
+                        add("Memory #${candidate.number} · ${it.text()}")
+                    }
+                }
                 for (context in StrategyTournament.contexts(run.trials)) {
                     val top = StrategyTournament.table(run.trials, context).ranked.firstOrNull()
-                    add("$context (descriptive only) · " + (top?.summary() ?: "no qualifier"))
+                    val history = top?.let { memory?.views?.get(context)?.get(it.trial.number) }
+                    add("$context (descriptive only) · " + (top?.summary() ?: "no qualifier") +
+                        (history?.let { " · earlier ${it.text()}" } ?: ""))
                 }
                 add("${StrategyTournament.LIMIT - starts.size} configurations lacked inputs. " +
                     table.excluded.groupingBy { it.second }.eachCount().entries.joinToString { "${it.key} ${it.value}" })
@@ -759,33 +779,39 @@ class MissionRunner(
             val saved = searches?.load(m.id, round)
             val series = development()
             val prior = if (m.tournament) emptyList() else if (saved != null) saved.prior else ResearchDirector.methods(store.all().orEmpty().filter { it.id != m.id })
+            val limit = m.budget.maxMinutes * 60_000L * share
+            fun expired() = spent >= limit || overStorage
+            val snapshot = if (review && saved == null && searches != null)
+                TournamentMemory.collect(m, starts, store.all().orEmpty(), { searches.load(it, 1) }) { token.isCancelled || expired() }
+            else null
+            if (snapshot != null) pausePoint()
+            val memory = saved?.memory ?: snapshot?.memory
+            val known = saved?.trials ?: snapshot?.replay.orEmpty()
             val tried = LinkedHashMap<Int, DnaTrial>()
-            saved?.trials?.forEach { tried[it.number] = it }
+            known.forEach { tried[it.number] = it }
             fun keep(end: DnaResult?) {
                 val all = tried.values.sortedBy { it.number }
                 trials?.recordAll(QxRecipeCompiler.strategyId(QxRecipeFamily.DNA), QxResearchBridge.hypothesisId(data.datasetId, QxRecipeFamily.DNA), all.filter { it.score != null }.map { "dna:" + Hashing.sha256(it.dna.key()).take(40) }, QxResearchBridge.market(series))
-                searches?.save(SavedSearch(m.id, round, DnaSearch.VERSION, all, end?.end?.takeIf { it != SearchEnd.CANCELLED }, end?.methods.orEmpty(), end?.chosen.orEmpty().map { it.number }, prior))
+                searches?.save(SavedSearch(m.id, round, DnaSearch.VERSION, all, end?.end?.takeIf { it != SearchEnd.CANCELLED }, end?.methods.orEmpty(), end?.chosen.orEmpty().map { it.number }, prior, memory))
             }
             val result = if (saved?.end != null) DnaResult(saved.trials, saved.end, saved.chosen.map { n -> saved.trials.first { it.number == n } }, saved.methods) else {
                 val bench = DnaBench(series, data.costs, data.assetClass)
-                val limit = m.budget.maxMinutes * 60_000L * share
                 var fresh = 0
                 // Saved before the first try, because another mission can end before this search goes on.
-                if (saved == null && prior.isNotEmpty()) keep(null)
+                if (saved == null && (prior.isNotEmpty() || memory != null)) keep(null)
                 fun made(t: DnaTrial) {
                     tried[t.number] = t
                     tell(round, budget, t)
                     if (++fresh % SAVE_EVERY == 0) keep(null)
                 }
-                fun expired() = spent >= limit || overStorage
-                val known = saved?.trials.orEmpty()
+
                 val run = if (m.tournament) StrategyTournament.run(bench, starts, known, m.budget.maxCandidates, {
                     when {
                         token.isCancelled -> SearchEnd.CANCELLED
                         expired() -> SearchEnd.TIME
                         else -> null
                     }
-                }, ::made) else DnaSearch.on(bench, formulas(), budget, "${MissionBaseline.SEED}|$round", prior)
+                }, review, memory, ::made) else DnaSearch.on(bench, formulas(), budget, "${MissionBaseline.SEED}|$round", prior)
                     .run(starts, known, { token.isCancelled }, ::expired, ::made)
                 run.also(::keep)
             }
@@ -1061,7 +1087,8 @@ class MissionRunner(
             val reason = if (overTime) "The time of the budget was used." else if (overStorage) "The storage of the budget was used." else "The number of rules of the budget was reached."
             waiting().forEach { put(it.copy(state = CandidateState.NOT_TESTED, note = reason)) }
             critique()
-            if (m.tournament) return Result("Fixed roster. No retries.", verdicts("tested in total").facts)
+            if (m.tournament) return Result("Fixed roster. No retries.", verdicts("tested in total").facts +
+                if (review) m.candidates.map(TournamentReview::checks) else emptyList())
             val tries = m.candidates.filter { it.refines != null }
             val all = verdicts("tested in total").let { v -> if (evolved == null) v else Result(v.summary, listOf("Search from rules that nearly passed: ${evolved.answer()}") + v.facts) }
             val none = if (retrySeeds().isNotEmpty()) "No new candidate fit the available search and stop limits."

@@ -75,7 +75,10 @@ class OmegaLabUiTest {
         assertEquals(0, m.budget.aiProposals)
         click("lab_tab_3")
         waitUntil { rule.onAllNodesWithTag("lab_tournament").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithTag("tournament_review").assertExists()
+        rule.onNodeWithTag("tournament_memory").assertExists()
         click("tournament_London 08–17")
+        rule.onNodeWithTag("tournament_review").assertDoesNotExist()
         click("tournament_excluded")
         rule.onNodeWithTag("tournament_ranked").assertExists()
         click("tournament_Overall")

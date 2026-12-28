@@ -1,5 +1,6 @@
 package com.fot.core.p23.omega.dna
 
+import com.fot.core.p23.qx.mission.TournamentMemory
 import com.fot.core.p23.storage.P23JsonStore
 import com.fot.core.p23.storage.StoreLoadResult
 import kotlinx.serialization.EncodeDefault
@@ -14,7 +15,8 @@ import java.io.File
 @OptIn(ExperimentalSerializationApi::class)
 @Serializable
 data class SavedSearch(val missionId: String, val round: Int, val version: String, val trials: List<DnaTrial> = emptyList(), val end: SearchEnd? = null, val methods: List<MethodRecord> = emptyList(), val chosen: List<Int> = emptyList(),
-    @EncodeDefault(EncodeDefault.Mode.NEVER) val prior: List<MethodRecord> = emptyList())
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val prior: List<MethodRecord> = emptyList(),
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val memory: TournamentMemory? = null)
 
 /** The trials of the searches, one file for each round of each mission. The mission itself keeps only the result. */
 class SearchStore(private val directory: File) {

@@ -14,6 +14,7 @@ import com.fot.core.p23.qx.mission.MissionReport
 import com.fot.core.p23.qx.mission.MissionRunner
 import com.fot.core.p23.qx.mission.ResearchGoal
 import com.fot.core.p23.qx.mission.ResearchMission
+import com.fot.core.p23.qx.mission.TournamentReview
 
 /**
  * The data and the missions of this phone, as Master AI sees them. It can write down a mission or a download for the owner.
@@ -107,7 +108,10 @@ internal class ResearchTools(private val desk: ResearchDesk, private val nowMs: 
         put("rules", m.candidates.joinToString("\n", transform = ::rule).ifEmpty { "none yet" })
         m.holdout?.let { h -> put("untouchedBars", "Rule ${h.candidate}: ${h.outcome.label.lowercase()}, ${h.trades} trades, ${MissionRunner.signed(h.netReturnPct)}; the baseline ${MissionRunner.signed(h.baselineReturnPct)}. ${plain(h.reason, 200)}") }
         if (m.tournament) m.log.firstOrNull { it.step == com.fot.core.p23.qx.mission.MissionStep.SEARCH }?.let {
-            put("tournament", plain((listOf(it.summary) + it.facts).joinToString(" "), 2_000))
+            val memory = it.facts.filter { line -> line.startsWith("Market memory") || line.startsWith("Fresh development") || line.startsWith("Memory #") }
+            put("tournament", plain((listOf(it.summary) + (it.facts - memory.toSet())).joinToString(" "), 2_000))
+            if (memory.isNotEmpty()) put("marketMemory", plain(memory.joinToString(" "), 1_200))
+            if (m.candidates.isNotEmpty()) put("robustness", plain(m.candidates.joinToString(" ", transform = TournamentReview::checks), 1_200))
         }
         put("steps", m.log.joinToString("\n") { "${it.step.label}: ${plain(it.summary, 240)}" }.ifEmpty { "none yet" })
         put("note", "Results of the past after assumed costs. A rule is confirmed only when the untouched bars agree.")

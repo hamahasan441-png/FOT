@@ -62,7 +62,10 @@ class ResearchToolsTest {
         val m = (phone.runner.create(form) as MissionRunner.Created.Saved).mission
         phone.run(m.id)
         val prior = phone.runner.searched(m.id)
-        val info = run("ReadMission", "mission" to m.id).ok().getValue("tournament")
+        val output = run("ReadMission", "mission" to m.id).ok()
+        assertTrue("Market memory" in output.getValue("marketMemory"))
+        val info = output.getValue("tournament")
+        assertTrue("Holm" in info)
         assertTrue(info, "Development only" in info && "London" in info)
         assertEquals(prior, phone.runner.searched(m.id))
         assertTrue(phone.asked.isEmpty())

@@ -51,6 +51,7 @@ import com.fot.core.p23.omega.dna.DnaTrial
 import com.fot.core.p23.omega.dna.SavedSearch
 import com.fot.core.p23.omega.dna.SearchEnd
 import com.fot.core.p23.qx.mission.StrategyTournament
+import com.fot.core.p23.qx.mission.TournamentReview
 import com.fot.core.designsystem.components.FotFilterChip
 import com.fot.core.p23.qx.mission.CandidateState
 import com.fot.core.p23.qx.mission.DevelopmentLessons
@@ -314,7 +315,7 @@ internal fun LabStrategies(m: ResearchMission, searches: List<SavedSearch>, now:
     }
     searches.forEach { search ->
         if (m.tournament) {
-            TournamentBoard(search)
+            TournamentBoard(m, search)
             return@forEach
         }
         val trials = search.trials
@@ -337,7 +338,7 @@ internal fun LabStrategies(m: ResearchMission, searches: List<SavedSearch>, now:
 }
 
 @Composable
-private fun TournamentBoard(search: SavedSearch) {
+private fun TournamentBoard(m: ResearchMission, search: SavedSearch) {
     val t = FotTheme.tokens
     val trials = search.trials
     FotText("Strategy tournament · ${trials.size} tried", style = t.type.label, modifier = Modifier.testTag("lab_tournament"))
@@ -347,11 +348,25 @@ private fun TournamentBoard(search: SavedSearch) {
     }
     val contexts = remember(trials) { listOf(StrategyTournament.OVERALL) + StrategyTournament.contexts(trials) }
     var context by remember(search.missionId) { mutableStateOf(StrategyTournament.OVERALL) }
-    val table = remember(trials, context) { StrategyTournament.table(trials, context) }
+    val review = TournamentReview.VERSION in m.baseline?.code.orEmpty()
+    val table = remember(trials, context, review) { StrategyTournament.table(trials, context, review) }
+    val overall = context == StrategyTournament.OVERALL
+    val skipped = remember(table, m.budget.maxCandidates) {
+        if (overall && review) TournamentReview.select(table, m.budget.maxCandidates, search.memory).skipped else emptyMap()
+    }
     var excluded by remember(context, search.missionId) { mutableStateOf(false) }
     var page by remember(context, excluded, search.missionId) { mutableStateOf(0) }
     var selected by remember(context, excluded, page, search.missionId) { mutableStateOf<Int?>(null) }
     Small(StrategyTournament.POLICY)
+    if (review && overall) {
+        Small(TournamentReview.POLICY, modifier = Modifier.testTag("tournament_review"))
+        Small("${table.adjusted.values.count { it <= 0.05 }} passed the approximate Holm screen · ${skipped.size} rules skipped during nomination.")
+        search.memory?.let { memory ->
+            Small(memory.overview(), modifier = Modifier.testTag("tournament_memory"))
+            memory.comparison(table)?.let { Small(it, t.colors.textPrimary) }
+        }
+        m.candidates.forEach { Small(TournamentReview.checks(it)) }
+    }
     QuantActionRow {
         contexts.forEach { name ->
             FotFilterChip(name, context == name, { context = name }, testTag = "tournament_$name")
@@ -370,13 +385,15 @@ private fun TournamentBoard(search: SavedSearch) {
     for (i in start until minOf(start + 8, size)) {
         val row = if (excluded) table.excluded[i].first else table.ranked[i]
         val trial = row.trial
-        val title = if (excluded) "${table.excluded[i].second} · ${StrategyTournament.label(trial)}" else "${i + 1}. ${row.summary()}"
+        val title = if (excluded) "${table.excluded[i].second} · ${StrategyTournament.label(trial)}" else "${i + 1}. ${table.summary(row)}"
         Column(Modifier.fillMaxWidth().heightIn(min = t.space.touchTarget).clickable(role = Role.Button, onClickLabel = "Show rule and scores") {
             selected = if (selected == trial.number) null else trial.number
         }) {
             Small(title, t.colors.textPrimary)
             if (context == StrategyTournament.OVERALL && trial.number in search.chosen) Small("Nominated for full tests · #${trial.number}", t.colors.info)
+            skipped[trial.number]?.let { Small(it) }
             if (selected == trial.number) {
+                search.memory?.views?.get(context)?.get(trial.number)?.let { Small("Earlier windows · ${it.text()}") }
                 Small("Trial #${trial.number} · ${trial.dna.summary()}")
                 for ((name, score) in listOf("First" to row.first, "Later" to row.later)) {
                     Small("$name · " + if (score == null) "no result" else
