@@ -28,6 +28,7 @@ class JForexInApp internal constructor(
     class Hooks(
         val supported: Boolean = Build.VERSION.SDK_INT >= JForexDexer.MIN_API,
         val load: (jars: List<File>, dexDir: File, progress: (Int, Int) -> Unit) -> ClassLoader = { jars, dexDir, progress ->
+            JForexSdk.verify(jars)
             val dexed = JForexDexer.dex(jars, dexDir, progress)
             SdkClassLoader(dexed.joinToString(File.pathSeparator) { it.absolutePath }, JForexInApp::class.java.classLoader!!)
         },
@@ -71,10 +72,15 @@ class JForexInApp internal constructor(
     /** Downloads the SDK from the bank and checks every file. */
     fun download() {
         val sdk = sdk ?: return
-        if (busy || !available) return
-        phase = Phase.Working("Downloading the SDK from Dukascopy")
+        if (busy || !available || engine != null) return
+        loader = null
+        phase = Phase.Working("Checking the Dukascopy SDK")
         thread(name = "fot-jforex-download", isDaemon = true) {
-            val failure = runCatching { sdk.install { done, of -> publish { phase = Phase.Working("Downloading the SDK from Dukascopy: $done of $of files") } } }.exceptionOrNull()
+            val failure = runCatching {
+                sdk.install { done, of -> publish { phase = Phase.Working("Checking the Dukascopy SDK: $done of $of files") } }
+                val stamp = File(dir, "dex/stamp")
+                check(!stamp.exists() || stamp.delete()) { "Could not reset the Android SDK cache. Check free space and retry." }
+            }.exceptionOrNull()
             publish { phase = if (failure == null) Phase.Ready else Phase.Failed(failure.message ?: "The download failed: ${failure.javaClass.simpleName}.") }
         }
     }
@@ -116,10 +122,18 @@ class JForexInApp internal constructor(
     }
 
     private fun describe(e: Throwable): String {
-        val text = e.message?.take(300)
-        return when (e) {
-            is LinkageError -> "This phone lacks a part of Java that the SDK needs (${e.javaClass.simpleName}: $text). Please send this text."
-            else -> "The login failed: ${e.javaClass.simpleName}${text?.let { ": $it" } ?: ""}"
+        // A provider exception may echo the account name or password.
+        val causes = generateSequence(e) { it.cause }.take(8).toList()
+        return when {
+            causes.any { it is LinkageError || it is ReflectiveOperationException } ->
+                "This phone could not start JForex. Try Repair SDK or use the Termux bridge."
+            causes.any { it is java.util.concurrent.TimeoutException || it is java.net.SocketTimeoutException } ->
+                "Dukascopy did not respond in time. Check your connection and try again."
+            causes.any { it is java.net.UnknownHostException || it is java.net.SocketException } ->
+                "Could not reach Dukascopy. Check your network and try again."
+            causes.any { it.message?.contains("Use Repair SDK.") == true } ->
+                "The saved SDK is incomplete or damaged. Use Repair SDK."
+            else -> "Login failed (${e.javaClass.simpleName}). Check your Dukascopy demo login and password, then try again."
         }
     }
 }

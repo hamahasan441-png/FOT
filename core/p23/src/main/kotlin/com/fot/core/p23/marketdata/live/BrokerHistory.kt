@@ -47,14 +47,22 @@ class BrokerHistory(private val catalog: DatasetCatalog, private val workDir: Fi
         var firstMs = 0L
         var last: Candle? = null
         var count = 0
+        var pageSize = LiveSources.MAX_LIMIT
         return try {
             // Keep just the current page and the seam with its predecessor in memory.
             file.bufferedWriter(Charsets.UTF_8).use { out ->
                 out.write("timestamp,open,high,low,close,volume\n")
                 while (from <= toMs - step) {
                     if (cancelled()) return stopped()
-                    val response = source.bars(HistoryRequest(instrument, timeframe, limit = LiveSources.MAX_LIMIT, sinceEpochMs = from, asOfEpochMs = toMs))
+                    val response = source.bars(HistoryRequest(instrument, timeframe, limit = pageSize, sinceEpochMs = from, asOfEpochMs = toMs))
                     if (cancelled()) return stopped()
+                    // JForex times out a slow page after 40 s. Keep the cursor and retry with
+                    // less work twice. Never retry a login error or write a partial download.
+                    if (response is ProviderResult.Failure && response.code == "SLOW_ANSWER" &&
+                        LiveSources.isJForex(instrument) && pageSize > LiveSources.MAX_LIMIT / 4) {
+                        pageSize /= 2
+                        continue
+                    }
                     val page = when (response) {
                         is ProviderResult.Failure -> return Outcome.Failed(response.code, "${instrument.displayName}: ${response.message}")
                         is ProviderResult.Success -> response.value.closed

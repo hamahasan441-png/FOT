@@ -1,6 +1,8 @@
 package com.fot.core.p23.marketdata.live.jforex
 
 import java.io.File
+import java.lang.invoke.MethodHandles
+import java.lang.invoke.MethodType
 import java.lang.reflect.InvocationHandler
 import java.lang.reflect.InvocationTargetException
 import java.lang.reflect.Method
@@ -42,6 +44,21 @@ class JForexEngine(private val loader: ClassLoader, home: File, override val dem
         .mapValues { periodType.getField(it.value).get(null) }
     private val client: Any
 
+    // Class.getMethod can resolve every return type on IClient, including a desktop-only
+    // image on an unrelated overload. Resolve only the public methods the demo reader uses.
+    // The in-app reader already requires API 26 for D8 and java.lang.invoke.
+    private fun method(name: String, result: Class<*>, vararg parameters: Class<*>) =
+        MethodHandles.publicLookup().findVirtual(iClient, name, MethodType.methodType(result, parameters.toList()))
+
+    private val listen = method("setSystemListener", Void.TYPE, type("com.dukascopy.api.system.ISystemListener"))
+    private val connect = method("connect", Void.TYPE, String::class.java, String::class.java, String::class.java)
+    private val disconnect = method("disconnect", Void.TYPE)
+    private val instruments = method("getAvailableInstruments", Set::class.java)
+    private val online = method("isConnected", java.lang.Boolean.TYPE)
+    private val start = method("startStrategy", java.lang.Long.TYPE, type("com.dukascopy.api.IStrategy"))
+    private val canReconnect = method("isReconnectAllowed", java.lang.Boolean.TYPE)
+    private val reconnectClient = method("reconnect", Void.TYPE)
+
     init {
         // The SDK keeps its files below the home folder, and the app has none of its own.
         File(home, "JForex").mkdirs()
@@ -50,7 +67,7 @@ class JForexEngine(private val loader: ClassLoader, home: File, override val dem
         System.setProperty("log4j.defaultInitOverride", "true")
         client = inSdk { type("com.dukascopy.api.system.ClientFactory").getMethod("getDefaultInstance").invoke(null)!! }
         val listener = type("com.dukascopy.api.system.ISystemListener")
-        call(iClient, client, "setSystemListener", arrayOf(listener), proxy(listener) { name, _ ->
+        listen.invokeWithArguments(client, proxy(listener) { name, _ ->
             when (name) {
                 "onStop" -> context = null
                 "onConnect" -> connected = true
@@ -68,7 +85,7 @@ class JForexEngine(private val loader: ClassLoader, home: File, override val dem
         this.user = user
         this.password = password
         inSdk {
-            call(iClient, client, "connect", arrayOf(String::class.java, String::class.java, String::class.java), jnlp, user, password)
+            connect.invokeWithArguments(client, jnlp, user, password)
             if (!waitFor(120) { isConnected() }) throw TimeoutException("The price server of Dukascopy did not answer within 2 minutes. Try another network, for example Wi-Fi instead of mobile data.")
             connected = true
             openContext()
@@ -78,7 +95,13 @@ class JForexEngine(private val loader: ClassLoader, home: File, override val dem
 
     fun close() {
         closing = true
-        runCatching { call(iClient, client, "disconnect", arrayOf()) }
+        loggedIn = false
+        connected = false
+        context = null
+        user = ""
+        password = ""
+        recovery?.interrupt()
+        runCatching { disconnect.invokeWithArguments(client) }
     }
 
     override val state: BankMarket.State
@@ -114,11 +137,11 @@ class JForexEngine(private val loader: ClassLoader, home: File, override val dem
             currency("getPrimaryJFCurrency"), currency("getSecondaryJFCurrency"), get(i, "getTickScale") as Int)
     }
 
-    private fun available(): Collection<Any> = (call(iClient, client, "getAvailableInstruments", arrayOf()) as Collection<*>).filterNotNull()
+    private fun available(): Collection<Any> = (instruments.invokeWithArguments(client) as Collection<*>).filterNotNull()
 
     private fun instrument(symbol: String): Any = available().firstOrNull { it.toString().replace("/", "") == symbol } ?: throw BankMarket.Refused.unknown(symbol)
 
-    private fun isConnected() = call(iClient, client, "isConnected", arrayOf()) as Boolean
+    private fun isConnected() = online.invokeWithArguments(client) as Boolean
 
     /**
      * Prices arrive only for instruments that were asked for. The set is kept in the order of the last question, so when
@@ -140,7 +163,7 @@ class JForexEngine(private val loader: ClassLoader, home: File, override val dem
     private fun openContext() {
         if (context != null) return
         val strategy = type("com.dukascopy.api.IStrategy")
-        call(iClient, client, "startStrategy", arrayOf(strategy), proxy(strategy) { name, args ->
+        start.invokeWithArguments(client, proxy(strategy) { name, args ->
             when (name) {
                 "onStart" -> context = args!![0]
                 "onStop" -> context = null
@@ -171,8 +194,8 @@ class JForexEngine(private val loader: ClassLoader, home: File, override val dem
             try {
                 TimeUnit.SECONDS.sleep(pause)
                 if (!isConnected()) {
-                    if (turn <= 5 && call(iClient, client, "isReconnectAllowed", arrayOf()) as Boolean) call(iClient, client, "reconnect", arrayOf())
-                    else call(iClient, client, "connect", arrayOf(String::class.java, String::class.java, String::class.java), jnlp, user, password)
+                    if (turn <= 5 && canReconnect.invokeWithArguments(client) as Boolean) reconnectClient.invokeWithArguments(client)
+                    else connect.invokeWithArguments(client, jnlp, user, password)
                 }
                 if (waitFor(20) { isConnected() }) { connected = true; openContext(); return }
             } catch (_: InterruptedException) {
@@ -207,12 +230,14 @@ class JForexEngine(private val loader: ClassLoader, home: File, override val dem
             }
             if (closed.size == limit && closed.last().time < newest) return BankMarket.Bars(closed, null, null, now)
         }
-        val open = if (until == null) call(iHistory, history, "getBar", arrayOf(instrumentType, periodType, sideType, Int::class.javaPrimitiveType!!), instrument, period, bid, 0) else null
+        // A historical request must not depend on a live tick being available.
+        if (until != null) return BankMarket.Bars(closed, null, null, now)
+        val open = call(iHistory, history, "getBar", arrayOf(instrumentType, periodType, sideType, Int::class.javaPrimitiveType!!), instrument, period, bid, 0)
         val quote = quotes[instrument] ?: call(iHistory, history, "getLastTick", arrayOf(instrumentType), instrument)?.let {
             BankMarket.Quote(get(it, "getBid") as Double, get(it, "getAsk") as Double, get(it, "getTime") as Long)
         }
         val running0 = open?.let(::bar)?.takeIf { it.time == running }
-        return BankMarket.Bars(closed, running0, if (until == null) quote else null, now)
+        return BankMarket.Bars(closed, running0, quote, now)
     }
 
     private fun bars(history: Any, instrument: Any, period: Any, count: Int, newest: Long): List<Any> =

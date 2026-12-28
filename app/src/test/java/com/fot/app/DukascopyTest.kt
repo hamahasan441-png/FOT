@@ -17,6 +17,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.test.core.app.ApplicationProvider
 import com.fot.core.designsystem.theme.FotTheme
 import com.fot.core.p23.marketdata.fetch.DownloadTransport
@@ -165,7 +166,10 @@ class DukascopyTest {
             load = { _, _, progress -> progress(1, 1); javaClass.classLoader!! },
             start = { _, _ -> object : JForexInApp.BankMarketLogin {
                 override val market: BankMarket = MadeBank()
-                override fun login(user: String, password: String) { logins += user to password }
+                override fun login(user: String, password: String) {
+                    if (user == "rejected") error("Provider echoed $password")
+                    logins += user to password
+                }
                 override fun close() {}
             } },
         )
@@ -182,11 +186,22 @@ class DukascopyTest {
 
         rule.onNodeWithTag("bank_download").assertExists()
         rule.onNodeWithTag("bank_user").assertDoesNotExist()
+        click("bank_import")
+        rule.onNodeWithTag("dataset_import").assertExists()
+        click("bank_import")
+        rule.onNodeWithTag("dataset_import").assertDoesNotExist()
         // The files are there as if the owner had downloaded them.
         com.fot.core.p23.marketdata.live.jforex.JForexSdk.LOCKED.forEach { File(sdkDir, it.name).writeText("") }
         c.live.inApp.logout()
         rule.waitForIdle()
-        rule.onNodeWithTag("bank_user").performScrollTo().performTextInput("demo-user")
+        rule.onNodeWithTag("bank_user").performScrollTo().performTextInput("rejected")
+        rule.onNodeWithTag("bank_password").performScrollTo().performTextInput("private-value")
+        click("bank_login")
+        until { c.live.inApp.phase is JForexInApp.Phase.Failed }
+        assertFalse((c.live.inApp.phase as JForexInApp.Phase.Failed).text.contains("private-value"))
+        rule.onNodeWithTag("bank_repair").assertExists()
+        assertFalse(t.liveSettings.bridgeActive)
+        rule.onNodeWithTag("bank_user").performScrollTo().performTextReplacement("demo-user")
         rule.onNodeWithTag("bank_password").performScrollTo().performTextInput("secret")
         click("bank_login")
         until { t.liveSettings.bridgeActive && c.live.bankInstruments.isNotEmpty() }
@@ -281,6 +296,12 @@ class DukascopyTest {
         until { t.liveSettings.instruments.size == 2 }
         until { rule.onAllNodesWithTag("keep_start").fetchSemanticsNodes().isNotEmpty() }
         click("keep_market_XAUUSD")
+        click("keep_days_365")
+        click("keep_frame_M1")
+        rule.onNodeWithTag("keep_days_365").assertDoesNotExist()
+        click("keep_days_7")
+        click("keep_frame_M30")
+        rule.onNodeWithTag("keep_days_365").assertExists()
         click("keep_frame_H4")
         click("keep_days_30")
         click("keep_start")

@@ -21,10 +21,17 @@ internal enum class Bi5Kind(val minutes: Int, val label: String, val recordBytes
 /** A BI5 file states no date and no symbol. Both come from its folders: `XAUUSD/2024/00/31/BID_candles_min_1.bi5`. */
 internal class Bi5File(val file: File, val name: String, val symbol: String, val kind: Bi5Kind, val ask: Boolean, val startMs: Long, val endMs: Long) {
     companion object {
+        // Dukascopy's current daily export uses a zero-based month and a day in the filename.
+        private val DAILY_TICKS = Regex("""(?:.*/)?([^/]+)/(\d{4})/(\d{2})/(\d{2})_ticks\.bi5""", RegexOption.IGNORE_CASE)
         private val PATH = Regex("(?:.*/)?([^/]+)/(\\d{4})/(?:(\\d{2})/)?(?:(\\d{2})/)?(?:(\\d{2})h_ticks|(BID|ASK)_candles_(min|hour|day)_1)\\.bi5", RegexOption.IGNORE_CASE)
 
         /** Null when the folders do not state one symbol and one real date. The first month is 00. */
         fun of(root: File, name: String): Bi5File? {
+            DAILY_TICKS.matchEntire(name)?.let { daily ->
+                val (symbol, year, month, day) = daily.destructured
+                val date = runCatching { LocalDate.of(year.toInt(), month.toInt() + 1, day.toInt()) }.getOrNull() ?: return null
+                return Bi5File(File(root, name), name, symbol.uppercase(), Bi5Kind.TICK, false, millis(date), millis(date.plusDays(1)))
+            }
             val (symbol, year, month, day, hour, side, unit) = PATH.matchEntire(name)?.destructured ?: return null
             val kind = when (unit.lowercase()) { "" -> Bi5Kind.TICK; "min" -> Bi5Kind.MINUTE; "hour" -> Bi5Kind.HOUR; else -> Bi5Kind.DAY }
             if (month.isEmpty() != (kind == Bi5Kind.DAY) || day.isEmpty() != (kind == Bi5Kind.DAY || kind == Bi5Kind.HOUR)) return null
@@ -66,6 +73,8 @@ internal object Bi5Bars {
         val scale = PRICE_SCALE[symbol] ?: return Outcome.Refused("BI5_PRICE_SCALE", "BI5 files hold whole numbers, and FOT does not know the price scale of $symbol. Export this symbol as CSV.")
         val kind = all.map { it.kind }.distinct().singleOrNull() ?: return Outcome.Refused("BI5_MIXED", "The ZIP holds ${all.map { it.kind.label }.distinct().joinToString(" and ")}. Import each kind on its own.")
         if (kind.minutes > timeframe.minutes) return Outcome.Refused("BI5_TIMEFRAME", "The files hold ${kind.label}. ${timeframe.label} bars cannot be built from them.")
+        if (kind == Bi5Kind.TICK && all.any { it.endMs - it.startMs != all.first().endMs - all.first().startMs })
+            return Outcome.Refused("BI5_MIXED", "Import daily and hourly tick archives separately. Their timestamps start at different boundaries.")
         val ask = all.all { it.ask }
         val files = all.filter { it.ask == ask }.sortedBy { it.startMs }
         files.zipWithNext().firstOrNull { (a, b) -> b.startMs < a.endMs }?.let { (a, b) -> return Outcome.Refused("BI5_MIXED", "${a.name} and ${b.name} cover the same time.") }
@@ -81,7 +90,9 @@ internal object Bi5Bars {
         var empty = 0
         out.write("timestamp,open,high,low,close,volume\n")
         for (f in files) {
-            archive?.covers(f.startMs)
+            if (archive != null) {
+                for (hour in f.startMs until f.endMs step HOUR_MS) archive.covers(hour)
+            }
             if (f.file.length() == 0L) { empty++; continue }
             var last = -1L
             val problem = records(f) { r ->

@@ -205,9 +205,18 @@ class LiveFeedController internal constructor(
         thread(name = "fot-bank-instruments", isDaemon = true) {
             fun read() = runCatching { bridge.instruments() }.getOrElse { ProviderResult.Failure("LIST_FAILED", "The instruments of Dukascopy could not be read: ${it.javaClass.simpleName}.") }
             var got = read()
-            // Right after the login the bank can still be sending its list. An empty one is asked for again.
+            // The account can come online before its price service. Respect any server backoff.
+            fun waiting(result: ProviderResult<List<BridgeListing>>) = when (result) {
+                is ProviderResult.Success -> result.value.isEmpty()
+                is ProviderResult.Failure -> result.isTransient && result.retryAfterMs == null && result.code in setOf("NOT_CONNECTED", "NO_ANSWER", "SLOW_ANSWER")
+            }
             var tries = 1
-            while (got is ProviderResult.Success && got.value.isEmpty() && tries < EMPTY_LIST_TRIES) { Thread.sleep(EMPTY_LIST_PAUSE_MS); if (session != bankSession) return@thread; got = read(); tries++ }
+            while (tries < EMPTY_LIST_TRIES && waiting(got)) {
+                Thread.sleep(EMPTY_LIST_PAUSE_MS)
+                if (session != bankSession) return@thread
+                got = read()
+                tries++
+            }
             if (got is ProviderResult.Success && got.value.isEmpty()) got = ProviderResult.Failure("NO_INSTRUMENTS", "Dukascopy gave no instrument for this account yet. Tap Check again in a minute.")
             publish {
                 if (session != bankSession) return@publish

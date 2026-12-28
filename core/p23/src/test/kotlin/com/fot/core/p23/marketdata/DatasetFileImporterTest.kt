@@ -75,6 +75,25 @@ class DatasetFileImporterTest {
         assertFalse("nothing stays behind", work.exists())
     }
 
+    @Test fun dailyDukascopyExportsUseMidnightUtcAndPreserveQuoteCoverage() {
+        val archive = QuoteArchive(File(temp.root, "daily"))
+        val reader = DatasetFileImporter(catalog, work, quotes = archive)
+        val day = "XAUUSD/2024/01/29_ticks.bi5"
+        val bytes = zip(day to ticks(Triple(0, 2_000_100, 2_000_000), Triple(86_399_999, 2_010_200, 2_010_000)))
+        val saved = reader.import(bytes.inputStream(), request(timeframe = Timeframe.H1)) as ImportResult.Success
+        val candles = bars(saved.manifest)
+        assertEquals(listOf(at("2024-02-29T00:00:00Z"), at("2024-02-29T23:00:00Z")), candles.map { it.openTimeEpochMs })
+        assertEquals(listOf(2000.0, 2010.0), candles.map { it.close })
+        val quotes = (reader.savedQuotes as QuoteSave.Saved).manifest
+        assertEquals((0..23).toSet(), quotes.chunks.single().hours)
+        assertEquals(2L, quotes.quotes)
+        assertEquals(DatasetVolumeSemantics.TICK_COUNT, saved.manifest.volumeSemantics)
+        val tick = ticks(Triple(10, 2_000_100, 2_000_000))
+        assertEquals("BI5_WITHOUT_DATE", refused(zip("XAUUSD/2023/01/29_ticks.bi5" to tick)))
+        assertEquals("BI5_DAMAGED", refused(zip(day to ticks(Triple(86_400_000, 2_000_100, 2_000_000)))))
+        assertEquals("BI5_MIXED", refused(zip(day to tick, "XAUUSD/2024/02/01/00h_ticks.bi5" to tick)))
+    }
+
     @Test fun ticksKeepTheirBidAndAsk() {
         val archive = QuoteArchive(File(temp.root, "quotes"))
         val withQuotes = DatasetFileImporter(catalog, work, quotes = archive)
