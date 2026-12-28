@@ -49,6 +49,9 @@ import com.fot.core.designsystem.components.color
 import com.fot.core.designsystem.theme.FotTheme
 import com.fot.core.p23.omega.dna.DnaTrial
 import com.fot.core.p23.omega.dna.SavedSearch
+import com.fot.core.p23.omega.dna.SearchEnd
+import com.fot.core.p23.qx.mission.StrategyTournament
+import com.fot.core.designsystem.components.FotFilterChip
 import com.fot.core.p23.qx.mission.CandidateState
 import com.fot.core.p23.qx.mission.DevelopmentLessons
 import com.fot.core.p23.qx.mission.HoldoutOutcome
@@ -310,6 +313,10 @@ internal fun LabStrategies(m: ResearchMission, searches: List<SavedSearch>, now:
         return
     }
     searches.forEach { search ->
+        if (m.tournament) {
+            TournamentBoard(search)
+            return@forEach
+        }
         val trials = search.trials
         var chosen by remember(m.id, search.round) { mutableStateOf<Int?>(null) }
         val kinds = remember(trials) { LabView.kinds(trials) }
@@ -326,6 +333,61 @@ internal fun LabStrategies(m: ResearchMission, searches: List<SavedSearch>, now:
                 k.score?.let { s -> Small("${LabView.signed(s.meanR)} R · ${s.trades}", if (s.meanR > 0) t.colors.positive else t.colors.negative) }
             }
         }
+    }
+}
+
+@Composable
+private fun TournamentBoard(search: SavedSearch) {
+    val t = FotTheme.tokens
+    val trials = search.trials
+    FotText("Strategy tournament · ${trials.size} tried", style = t.type.label, modifier = Modifier.testTag("lab_tournament"))
+    if (search.end != SearchEnd.BUDGET) {
+        Small("Incomplete tournament. No ranking or nominations.")
+        return
+    }
+    val contexts = remember(trials) { listOf(StrategyTournament.OVERALL) + StrategyTournament.contexts(trials) }
+    var context by remember(search.missionId) { mutableStateOf(StrategyTournament.OVERALL) }
+    val table = remember(trials, context) { StrategyTournament.table(trials, context) }
+    var excluded by remember(context, search.missionId) { mutableStateOf(false) }
+    var page by remember(context, excluded, search.missionId) { mutableStateOf(0) }
+    var selected by remember(context, excluded, page, search.missionId) { mutableStateOf<Int?>(null) }
+    Small(StrategyTournament.POLICY)
+    QuantActionRow {
+        contexts.forEach { name ->
+            FotFilterChip(name, context == name, { context = name }, testTag = "tournament_$name")
+        }
+    }
+    if (context != StrategyTournament.OVERALL)
+        Small("Existing trades only. Sessions use local entry hours and may overlap. Regimes use the previous bar. Only the overall table nominates rules.")
+    Small("First / later · ${StrategyTournament.LIMIT - trials.size} skipped for missing inputs.")
+    QuantActionRow {
+        FotFilterChip("Ranked · ${table.ranked.size}", !excluded, { excluded = false }, testTag = "tournament_ranked")
+        FotFilterChip("Excluded · ${table.excluded.size}", excluded, { excluded = true }, testTag = "tournament_excluded")
+    }
+    val size = if (excluded) table.excluded.size else table.ranked.size
+    if (size == 0) Small(if (excluded) "No exclusions." else "No qualifying rule in this group.")
+    val start = page * 8
+    for (i in start until minOf(start + 8, size)) {
+        val row = if (excluded) table.excluded[i].first else table.ranked[i]
+        val trial = row.trial
+        val title = if (excluded) "${table.excluded[i].second} · ${StrategyTournament.label(trial)}" else "${i + 1}. ${row.summary()}"
+        Column(Modifier.fillMaxWidth().heightIn(min = t.space.touchTarget).clickable(role = Role.Button, onClickLabel = "Show rule and scores") {
+            selected = if (selected == trial.number) null else trial.number
+        }) {
+            Small(title, t.colors.textPrimary)
+            if (context == StrategyTournament.OVERALL && trial.number in search.chosen) Small("Nominated for full tests · #${trial.number}", t.colors.info)
+            if (selected == trial.number) {
+                Small("Trial #${trial.number} · ${trial.dna.summary()}")
+                for ((name, score) in listOf("First" to row.first, "Later" to row.later)) {
+                    Small("$name · " + if (score == null) "no result" else
+                        "${score.trades} trades · mean ${LabView.signed(score.meanR, 3)} R · robust t ${LabView.signed(score.robust, 3)} · drawdown ${LabView.signed(score.drawdownR, 2)} R")
+                }
+            }
+        }
+    }
+    if (size > 8) QuantActionRow {
+        if (page > 0) FotButton("Previous", { page-- }, variant = FotButtonVariant.GHOST)
+        if (start + 8 < size) FotButton("Next", { page++ }, variant = FotButtonVariant.GHOST)
     }
 }
 

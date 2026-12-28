@@ -106,6 +106,9 @@ internal class ResearchTools(private val desk: ResearchDesk, private val nowMs: 
         }.ifEmpty { "No recorded development failures yet." })
         put("rules", m.candidates.joinToString("\n", transform = ::rule).ifEmpty { "none yet" })
         m.holdout?.let { h -> put("untouchedBars", "Rule ${h.candidate}: ${h.outcome.label.lowercase()}, ${h.trades} trades, ${MissionRunner.signed(h.netReturnPct)}; the baseline ${MissionRunner.signed(h.baselineReturnPct)}. ${plain(h.reason, 200)}") }
+        if (m.tournament) m.log.firstOrNull { it.step == com.fot.core.p23.qx.mission.MissionStep.SEARCH }?.let {
+            put("tournament", plain((listOf(it.summary) + it.facts).joinToString(" "), 2_000))
+        }
         put("steps", m.log.joinToString("\n") { "${it.step.label}: ${plain(it.summary, 240)}" }.ifEmpty { "none yet" })
         put("note", "Results of the past after assumed costs. A rule is confirmed only when the untouched bars agree.")
     }

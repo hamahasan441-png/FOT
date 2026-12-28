@@ -61,7 +61,8 @@ object MissionReport {
                 appendLine()
                 appendLine("## Searches")
                 appendLine()
-                for (x in m.searches) appendLine("- Search ${x.round}: ${x.trials} strategies of ${x.kinds} kinds, ${x.checked} checked on the later part, ${x.held} did well there too. ${x.end.label} Every one of them counts in the test for luck.")
+                if (m.tournament) appendLine("Fixed school tournament. Only overall nominations can enter full tests. Session and regime results describe existing trades and may overlap.")
+                else for (x in m.searches) appendLine("- Search ${x.round}: ${x.trials} strategies of ${x.kinds} kinds, ${x.checked} checked on the later part, ${x.held} did well there too. ${x.end.label} Every one of them counts in the test for luck.")
             }
             appendLine()
             appendLine("## Steps")
