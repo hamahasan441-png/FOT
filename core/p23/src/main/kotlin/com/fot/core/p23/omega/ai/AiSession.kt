@@ -62,7 +62,7 @@ class AiSession internal constructor(
         return offer(model, 1, AiWire.of(ref.provider).encode(ref.id, prompt(messages)).toString().toByteArray().size, capText)
     }
 
-    private fun direct(model: String): AiModelRef? = AiModelRef.parse(model)?.takeIf { it.provider != AiProvider.OPENROUTER }
+    private fun direct(model: String): AiModelRef? = AiModelRef.parse(model)?.takeIf { it.provider != AiProvider.OPENROUTER && !it.provider.local }
 
     private fun offer(model: String, requests: Int, bytes: Int, capText: String): AiOffer {
         val ref = direct(model) ?: return AiOffer.Blocked(NO_MODEL)

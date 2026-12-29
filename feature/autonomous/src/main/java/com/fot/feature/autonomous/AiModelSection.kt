@@ -42,7 +42,9 @@ internal fun AiModelSection(chat: MasterAiChat) {
     val context = LocalContext.current.applicationContext
     val scope = rememberCoroutineScope()
     val s = chat.settings
-    var provider by remember(s.model) { mutableStateOf(AiModelRef.provider(s.model)) }
+    var provider by remember { mutableStateOf(AiModelRef.provider(s.model)) }
+    // A model that the owner takes back leaves the page at its provider.
+    LaunchedEffect(s.model) { if (s.model.isNotBlank()) provider = AiModelRef.provider(s.model) }
     var id by remember(s.model) { mutableStateOf(AiModelRef.parse(s.model)?.id ?: s.model) }
     val ref = AiModelRef.of(provider, id)
     val known = ref?.let(s::price)
@@ -55,7 +57,7 @@ internal fun AiModelSection(chat: MasterAiChat) {
     var message by remember(provider) { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var reserved by remember { mutableStateOf("…") }
-    LaunchedEffect(provider) { stored = withContext(Dispatchers.IO) { provider.vault(context).holds() } }
+    LaunchedEffect(provider) { if (!provider.local) stored = withContext(Dispatchers.IO) { provider.vault(context).holds() } }
     LaunchedEffect(context) { reserved = withContext(Dispatchers.IO) { qxBudgetLedger(context).total()?.toPlainString() ?: "cannot be read" } }
 
     /** Runs [job] off the main thread and shows what it says. A change of another provider in the meantime leaves the page as it is. */
@@ -75,7 +77,8 @@ internal fun AiModelSection(chat: MasterAiChat) {
         subtitle = "One provider and one model work at a time. FOT never changes to another one by itself.") {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(t.space.space3)) {
             QuantActionRow { AiProvider.entries.forEach { p -> FotFilterChip(p.label, p == provider, { if (p != provider) { provider = p; id = AiModelRef.parse(s.model)?.takeIf { it.provider == p }?.id.orEmpty() } }, testTag = "ai_provider_${p.name}") } }
-            FotNotice("${provider.privacy} FOT sends the key only to ${provider.host}.", tone = t.colors.info, testTag = "ai_provider_privacy")
+            FotNotice(provider.privacy + if (provider.local) "" else " FOT sends the key only to ${provider.host}.", tone = t.colors.info, testTag = "ai_provider_privacy")
+            if (provider.local) { PhoneModelPart(chat); return@Column }
 
             Text(when (stored) { null -> "Looks for a key"; true -> "A key of ${provider.label} is stored on this phone, encrypted with the Android Keystore."; false -> "No key of ${provider.label} is stored." },
                 Modifier.testTag("ai_key_state"), style = t.type.caption, color = t.colors.textMuted)

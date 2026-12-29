@@ -71,14 +71,16 @@ internal fun AiProvider.vault(context: Context) = QxCredentialVault(context, whe
     AiProvider.ANTHROPIC -> CredentialSlot.ANTHROPIC
     AiProvider.OPENAI -> CredentialSlot.OPENAI
     AiProvider.GEMINI -> CredentialSlot.GEMINI
+    AiProvider.PHONE -> error("The model of this phone has no key.")
 })
 
 /** Who gets the text of a request to [model], for the notice before the consent. */
-internal fun receivers(model: String): String = AiModelRef.provider(model).let { if (it == AiProvider.OPENROUTER) "OpenRouter and this provider" else it.label }
+internal fun receivers(model: String): String = AiModelRef.provider(model).let { if (it == AiProvider.OPENROUTER) "OpenRouter and this provider" else if (it.local) "the model on this phone" else it.label }
 
 /**
  * The connection with the keys and the record of costs of this phone. The name of the model decides which provider is asked, and
- * nothing goes to another one. At OpenRouter the cheapest endpoint that keeps no data is taken.
+ * nothing goes to another one. At OpenRouter the cheapest endpoint that keeps no data is taken. The model of this phone needs
+ * neither a key nor a price.
  */
 fun directConnection(context: Context, controller: AutonomousController): AiConnection {
     val app = context.applicationContext
@@ -86,18 +88,20 @@ fun directConnection(context: Context, controller: AutonomousController): AiConn
     fun direct() = AiSession(qxBudgetLedger(app), prices = { chat.settings.price(it) }, readKey = { it.vault(app).read() })
     val router = routerConnection(app)
     fun routed(model: String) = AiModelRef.provider(model) == AiProvider.OPENROUTER
+    /** The file that [model] names, when it works on this phone. */
+    fun local(model: String) = AiModelRef.parse(model)?.takeIf { it.provider.local }?.id
     return AiConnection(
         price = { question, limit ->
-            if (routed(question.model)) router.price(question, limit) else direct().let { session ->
+            local(question.model)?.let { PhoneModels.of(app).answerOffer(question, it) } ?: if (routed(question.model)) router.price(question, limit) else direct().let { session ->
                 when (val o = session.priceAnswer(question, limit)) {
                     is AiOffer.Blocked -> AiPrice.None(o.reason)
                     is AiOffer.Ready -> AiPrice.Offer(question.model, o.ref.provider.label, o.atMostUsd, question.text()) { session.send(o, question, it) }
                 }
             }
         },
-        mission = { idea, limit -> if (routed(idea.model)) router.mission(idea, limit) else direct().propose(idea, limit) },
+        mission = { idea, limit -> if (local(idea.model) != null) QxDiscoveryResult.Blocked(NO_PROPOSALS) else if (routed(idea.model)) router.mission(idea, limit) else direct().propose(idea, limit) },
         agent = { model, requests, limit ->
-            if (routed(model)) router.agent(model, requests, limit) else direct().let { session ->
+            local(model)?.let { PhoneModels.of(app).agentOffer(model, it, requests) } ?: if (routed(model)) router.agent(model, requests, limit) else direct().let { session ->
                 when (val o = session.priceTask(model, requests, limit)) {
                     is AiOffer.Blocked -> AgentPrice.None(o.reason)
                     is AiOffer.Ready -> AgentPrice.Offer(model, o.ref.provider.label, o.requests, o.atMostUsd, nativeCalls = true) { session.open(o, progress = it) }
@@ -106,6 +110,9 @@ fun directConnection(context: Context, controller: AutonomousController): AiConn
         },
     )
 }
+
+/** A strategy of the search is a long form with exact names and limits, too much for the room of a model on the phone. */
+internal const val NO_PROPOSALS = "The model on this phone cannot propose strategies for a mission. Choose a model of a provider, or set the AI proposals to 0."
 
 private fun routerConnection(app: Context): AiConnection {
     fun session() = QxDirectSession(qxBudgetLedger(app)) { QxCredentialVault(app).read() }
@@ -372,13 +379,13 @@ class MasterAiChat internal constructor(private val controller: AutonomousContro
         val prompt = ChatPrompt.of(s.model, question.text, message) ?: return
         offer = null
         notice = null
-        begin(question.id, ActivityKind.THINK, "Asks for the price of an answer")
+        begin(question.id, ActivityKind.THINK, if (s.local) WRITES else "Asks for the price of an answer")
         worker.execute {
             when (val price = runCatching { connection.price(prompt, s.limitUsd) }.getOrElse { AiPrice.None("The AI provider cannot be reached.") }) {
                 is AiPrice.None -> controller.publish { end(false, "Master AI cannot ask the model"); notice = price.reason }
                 is AiPrice.Offer -> {
                     val waiting = Offer(question.id, prompt.evidence.size, price)
-                    if (s.mayAnswerAtOnce) { controller.publish { begin(question.id, ActivityKind.THINK, WRITES) }; deliver(waiting) } else controller.publish { end(true, "The price of the answer is known"); offer = waiting }
+                    if (s.mayAnswerAtOnce || s.local) { controller.publish { begin(question.id, ActivityKind.THINK, WRITES) }; deliver(waiting) } else controller.publish { end(true, "The price of the answer is known"); offer = waiting }
                 }
             }
         }
@@ -396,7 +403,7 @@ class MasterAiChat internal constructor(private val controller: AutonomousContro
     fun dropOffer() { offer = null }
 
     private fun deliver(o: Offer) {
-        val result = runCatching { o.price.send { p -> controller.publish { if (busy) progress = p } } }.getOrElse { ChatPrompt.Result.Blocked("The request stopped. Check the record of costs.") }
+        val result = runCatching { o.price.send { p -> controller.publish { if (busy) progress = p } } }.getOrElse { ChatPrompt.Result.Blocked(if (AiModelRef.provider(o.price.model).local) "The model stopped at an unexpected error." else "The request stopped. Check the record of costs.") }
         controller.publish {
             progress = null
             end(result is ChatPrompt.Result.Answered, if (result is ChatPrompt.Result.Answered) ANSWERED else "The model gave no answer")

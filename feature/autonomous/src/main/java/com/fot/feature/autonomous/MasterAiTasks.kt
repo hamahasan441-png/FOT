@@ -23,6 +23,7 @@ import com.fot.core.p23.agent.loop.EvidenceState
 import com.fot.core.p23.agent.loop.FotAgentTools
 import com.fot.core.p23.agent.loop.ToolRun
 import com.fot.core.p23.agent.loop.WorldFact
+import com.fot.core.p23.omega.ai.AiModelRef
 import com.fot.core.p23.omega.ai.AiProgress
 import java.math.BigDecimal
 import java.util.UUID
@@ -31,7 +32,10 @@ import java.util.concurrent.Executors
 /** The price of a task with tools. */
 sealed interface AgentPrice {
     /** [open] connects the model after the consent of the owner; it sends nothing yet. It tells what the model does during a request. */
-    class Offer(val model: String, val provider: String, val requests: Int, val atMostUsd: BigDecimal, val nativeCalls: Boolean, val open: ((AiProgress) -> Unit) -> AgentModel) : AgentPrice
+    class Offer(val model: String, val provider: String, val requests: Int, val atMostUsd: BigDecimal, val nativeCalls: Boolean, val open: ((AiProgress) -> Unit) -> AgentModel) : AgentPrice {
+        /** What it can take at most, in one line. */
+        internal val most: String get() = "$requests requests, " + if (AiModelRef.provider(model).local) "no cost" else "USD ${atMostUsd.toPlainString()} together"
+    }
     class None(val reason: String) : AgentPrice
 }
 
@@ -86,7 +90,7 @@ class MasterAiTasks internal constructor(private val controller: AutonomousContr
         }
     }
 
-    fun canStart(questionId: Long): Boolean = working == null && chat.settings.model.isNotBlank() && chat.settings.limit != null && of(questionId) == null && offer?.task?.questionId != questionId
+    fun canStart(questionId: Long): Boolean = working == null && chat.settings.ready && of(questionId) == null && offer?.task?.questionId != questionId
 
     /** Asks for the price of a task that works on [goal]. */
     fun price(questionId: Long, goal: String) {

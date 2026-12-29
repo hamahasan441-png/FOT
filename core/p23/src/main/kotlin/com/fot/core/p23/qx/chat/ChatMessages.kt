@@ -71,12 +71,16 @@ data class MasterAiSettings(
     val about: String = "",
 ) {
     val limit: BigDecimal? get() = limitUsd.takeIf { Regex("[0-9]{1,6}([.][0-9]{1,8})?").matches(it) }?.toBigDecimal()?.takeIf { it.signum() > 0 }
-    /** The consent holds for this model and this limit only. */
-    val mayAnswerAtOnce: Boolean get() = answerAtOnce && model.isNotBlank() && limit != null
+    /** The model is a file on this phone: nothing is sent and nothing costs money. */
+    val local: Boolean get() = model.isNotBlank() && AiModelRef.provider(model).local
+    /** A model of a provider also needs a limit of its costs. */
+    val ready: Boolean get() = model.isNotBlank() && (local || limit != null)
+    /** The consent holds for this model and this limit only. For a model on the phone it is a choice: nothing leaves the phone, but every answer takes time and power. */
+    val mayAnswerAtOnce: Boolean get() = answerAtOnce && ready
 
     /** A deeper local search never increases the owner's allowance for model calls. */
     fun researchBudget(deep: Boolean): MissionBudget {
-        val calls = if (mayAnswerAtOnce) proposals else 0
+        val calls = if (mayAnswerAtOnce && !local) proposals else 0
         val budget = MissionBudget(rules, minutes, calls, if (calls > 0) limitUsd else "")
         return if (deep) budget.copy(searchTrials = 1_000) else budget
     }

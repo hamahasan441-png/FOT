@@ -72,6 +72,11 @@ android {
         buildConfig = true
     }
 
+    packaging {
+        // The library that runs a model file on the phone is for 64-bit ARM. Its copy for emulators would add 27 MB.
+        jniLibs.excludes += "lib/x86_64/liblitertlm_jni.so"
+    }
+
     testOptions {
         unitTests {
             isIncludeAndroidResources = true
@@ -137,6 +142,7 @@ dependencies {
     implementation(project(":core:p23"))
 
     testImplementation(project(":core:autonomous"))
+    testImplementation(project(":core:phonemodel"))
     testImplementation(platform(libs.compose.bom))
     testImplementation(libs.kotlinx.serialization.json)
     testImplementation(libs.junit)

@@ -39,8 +39,9 @@ class ChatPrompt private constructor(val model: String, private val question: St
         maxOutputTokens = 800, temperature = 0.2, privacy = PrivacyPolicy(dataCollectionDeny = true, zeroDataRetention = true, allowFallbacks = false), modelOverride = model,
     )
 
-    internal fun read(raw: String): Result {
-        fun blocked(reason: String) = Result.Blocked("$reason The answer is not shown. Reservation retained.")
+    /** [reserved]: money was set aside for this answer, and it stays so. */
+    internal fun read(raw: String, reserved: Boolean = true): Result {
+        fun blocked(reason: String) = Result.Blocked("$reason The answer is not shown." + if (reserved) " Reservation retained." else "")
         val (answer, cites, missing) = try {
             val o = Json.parseToJsonElement(raw) as JsonObject
             require(o.keys == setOf("answer", "cites", "missing"))

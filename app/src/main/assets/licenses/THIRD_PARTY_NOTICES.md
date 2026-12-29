@@ -13,6 +13,8 @@ commercial-only dependency is included in the app module. Dependency versions ar
 | Room, DataStore, WorkManager | 2.8.5, 1.2.1, 2.11.2 | Apache-2.0 | Persistence, preferences, outbox worker |
 | OkHttp, Retrofit, okhttp-tls (tests) | 4.12.0, 2.12.0 | Apache-2.0 | TLS-only API client, contract tests |
 | XZ for Java (`org.tukaani:xz`) | 1.13 | 0BSD | Unpacks LZMA data of BI5 files that the owner imports |
+| LiteRT-LM (`litertlm-android`) | 0.19.1 | Apache-2.0 | Runs the model file that the owner imports, on the phone. The notices of the code inside it are in `licenses/LITERT-LM-NOTICES.txt` |
+| Gson | 2.14.0 | Apache-2.0 | JSON for LiteRT-LM |
 | Space Grotesk | variable TTF | SIL Open Font License 1.1 | Display / numeric headings |
 | Inter | variable TTF | SIL Open Font License 1.1 | UI body text |
 | JetBrains Mono | variable TTF | SIL Open Font License 1.1 | Tabular numerics |
@@ -27,6 +29,9 @@ commercial-only dependency is included in the app module. Dependency versions ar
 Font licence texts are bundled in the design-system assets (`core/designsystem/src/main/assets/licenses/`).
 
 Not used: SciChart (commercial licence not purchased, NOT TESTED), any paid market-data SDK,
-any broker SDK, any AI provider SDK, any analytics/crash SDK. All are UNDECIDED or out of scope.
+any broker SDK, any SDK of an AI provider, any analytics/crash SDK. All are UNDECIDED or out of scope.
+
+FOT ships no AI model. A model file that the owner imports has its own licence; LFM3-1.7B comes under the
+LFM Open License v1.0 of Liquid AI.
 
 No dependency grants live trading, broker connectivity or market-data ingestion in Phase 2.

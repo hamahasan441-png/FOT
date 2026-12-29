@@ -138,11 +138,14 @@ class QxFormulaDiscovery(
 
         fun answer(search: FormulaSearchResult): String {
             val held = search.held
-            val tried = "${search.tried.size} formulas were tried and ${search.found.size} of them checked on later data."
+            val tried = if (search.tried.size == 1 && search.found.size == 1) "It is the only one that was tried, and it was checked on later data." else "${search.tried.size} formulas were tried and ${search.found.size} of them checked on later data."
+            // Said as fully as the opposite: "1 held" left open what held.
+            val went = "${if (held.size == 1) "1 formula" else "${held.size} formulas"} went with the next move in both parts of the data"
+            val beyond = held.count { it.result.explainedBy == null }
             return when {
                 held.isEmpty() -> "No formula went with the next move in both parts of the data. $tried"
-                held.all { it.result.explainedBy != null } -> "${held.size} held, but a simpler cause explains each of them. $tried"
-                else -> "${held.size} held, ${held.count { it.result.explainedBy == null }} of them beyond the simpler causes. $tried"
+                beyond == 0 -> "$went, but a simpler cause explains ${if (held.size == 1) "it" else "each of them"}. $tried"
+                else -> "$went, ${if (held.size == 1) "" else "$beyond of them "}also beyond the simpler causes. $tried"
             }
         }
 

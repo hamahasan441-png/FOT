@@ -16,8 +16,14 @@ import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
 
-/** A request to the model: the rules, the state of the task, and the tools it may call now. */
-class AgentPrompt(val system: String, val user: String, val tools: List<AgentToolSpec>)
+/** A call that ran and what FOT answered. [id] is that of its evidence, and [ok] is false when it failed. */
+class AgentTurn(val id: String, val ok: Boolean, val tool: String, val args: Map<String, String>, val result: String)
+
+/**
+ * A request to the model: the rules, the state of the task, and the tools it may call now. A small request holds the calls
+ * that ran as [turns] between [user] and [then], because small models learned to work in that form. The others have them in [user].
+ */
+class AgentPrompt(val system: String, val user: String, val tools: List<AgentToolSpec>, val turns: List<AgentTurn> = emptyList(), val then: String = "")
 
 /** A call that the model asks for. It has no effect until FOT checked and ran it. */
 class ModelCall(val tool: String, val args: JsonObject)
@@ -37,6 +43,8 @@ sealed interface AgentReply {
 
 /** The AI model of the owner behind one consent. Every request reserves its highest price first. */
 interface AgentModel {
+    /** What one request to this model may hold. It is read before every request, because it can shrink. */
+    val room: PromptRoom get() = PromptRoom.FULL
     fun ask(requestId: String, prompt: AgentPrompt): AgentReply
     fun cancel()
 }

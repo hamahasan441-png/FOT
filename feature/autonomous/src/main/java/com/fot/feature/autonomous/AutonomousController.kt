@@ -3303,7 +3303,7 @@ class AutonomousController(
         s.copy(systemStatus = s.systemStatus + mapOf(
             "Live market data" to (listOfNotNull("Binance Spot".takeIf { live.active }, "Dukascopy".takeIf { live.bridgeActive }).joinToString(" and ").ifEmpty { null }
                 ?.let { "Finished candles of $it, ${live.instruments.count(live::activeFor)} instruments" } ?: "Off"),
-            "AI model of Master AI" to chat.settings.model.ifEmpty { "None chosen" }.let { if (chat.settings.mayAnswerAtOnce) "$it, up to USD ${chat.settings.limitUsd}" else it },
+            "AI model of Master AI" to chat.settings.model.ifEmpty { "None chosen" }.let { if (chat.settings.local) "$it on this phone" else if (chat.settings.mayAnswerAtOnce) "$it, up to USD ${chat.settings.limitUsd}" else it },
         ))
     }
 

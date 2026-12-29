@@ -13,10 +13,14 @@ enum class AiProvider(val label: String, val host: String, internal val prefix: 
     OPENROUTER("OpenRouter", "openrouter.ai", ""),
     ANTHROPIC("Anthropic", "api.anthropic.com", "anthropic"),
     OPENAI("OpenAI", "api.openai.com", "openai"),
-    GEMINI("Google Gemini", "generativelanguage.googleapis.com", "gemini");
+    GEMINI("Google Gemini", "generativelanguage.googleapis.com", "gemini"),
+    /** A model file that the owner imported. It works on the phone itself: no host, no key and no price. */
+    PHONE("This phone", "", "phone");
 
     /** True when FOT reads the price and the privacy of an endpoint from a public list before every task. */
     val checked: Boolean get() = this == OPENROUTER
+    /** True when nothing leaves the phone and no request costs money. */
+    val local: Boolean get() = this == PHONE
 
     /** What the owner must know before something leaves the phone. */
     val privacy: String get() = when (this) {
@@ -24,12 +28,13 @@ enum class AiProvider(val label: String, val host: String, internal val prefix: 
         OPENAI -> "FOT asks OpenAI not to store the answer. How long it keeps the text otherwise depends on your account; FOT cannot check that."
         GEMINI -> "FOT asks Google not to log the request. How long it keeps the text otherwise, and whether it learns from it, depends on your account; FOT cannot check that."
         ANTHROPIC -> "How long Anthropic keeps the text depends on your account; FOT cannot check that."
+        PHONE -> "The model works on this phone. Nothing is sent, and no request costs money."
     }
 }
 
 /**
  * One exact model of one provider. [text] is the form in settings, tasks and missions: `vendor/model` for OpenRouter, as in
- * earlier versions, and `anthropic:model`, `openai:model` or `gemini:model` for the others.
+ * earlier versions, and `anthropic:model`, `openai:model`, `gemini:model` or `phone:file` for the others.
  */
 data class AiModelRef(val provider: AiProvider, val id: String) {
     val text: String get() = if (provider == AiProvider.OPENROUTER) id else "${provider.prefix}:$id"
@@ -41,6 +46,7 @@ data class AiModelRef(val provider: AiProvider, val id: String) {
 
     /** The price in the public list of OpenRouter, only as a help to fill the form: what the owner pays at the provider can differ. */
     fun listed(models: List<RemoteModelRecord>): AiModelPrice? {
+        if (provider.local) return null
         fun plain(t: String) = t.lowercase().replace('.', '-')
         val vendor = if (provider == AiProvider.GEMINI) "google" else provider.prefix
         val m = models.firstOrNull { plain(it.id) == plain("$vendor/$id") } ?: return null

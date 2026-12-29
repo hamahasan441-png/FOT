@@ -26,6 +26,7 @@ import com.fot.core.p23.agent.exam.AgentExam
 import com.fot.core.p23.agent.exam.ExamPaper
 import com.fot.core.p23.agent.exam.ExamResult
 import com.fot.core.p23.agent.exam.ExamStore
+import com.fot.core.p23.omega.ai.AiModelRef
 import java.security.SecureRandom
 import java.util.UUID
 import java.util.concurrent.Executors
@@ -61,7 +62,7 @@ class MasterAiExam internal constructor(private val controller: AutonomousContro
     }
 
     /** Why there can be no exam now, or null. */
-    val problem: String? get() = if (chat.settings.model.isBlank() || chat.settings.limit == null) "Choose a model and a limit of all AI costs in Settings first." else null
+    val problem: String? get() = if (chat.settings.ready) null else "Choose a model and a limit of all AI costs in Settings first."
 
     fun price() {
         if (problem != null || pricing || running != null) return
@@ -125,14 +126,15 @@ internal fun ExamPanel(chat: MasterAiChat) {
                 offer != null -> {
                     FotKeyValueRow("Model", offer.model, mono = false)
                     FotKeyValueRow("Provider", offer.provider, mono = false)
-                    FotKeyValueRow("At most", "${offer.requests} requests, USD ${offer.atMostUsd.toPlainString()} together")
-                    FotNotice("Only the questions, the made prices and what the tools say about them go to ${receivers(offer.model)}. Nothing of your charts, notes or account does.", tone = t.colors.warning)
+                    FotKeyValueRow("At most", offer.most)
+                    if (AiModelRef.provider(offer.model).local) FotNotice("Nothing leaves this phone and it costs nothing. It takes about 10 to 30 minutes, needs power and makes the phone warm. Keep FOT open until the end.", tone = t.colors.info)
+                    else FotNotice("Only the questions, the made prices and what the tools say about them go to ${receivers(offer.model)}. Nothing of your charts, notes or account does.", tone = t.colors.warning)
                     QuantActionRow {
                         FotButton("Start the exam", onClick = exam::start, size = FotButtonSize.SMALL, testTag = "ai_exam_start")
                         FotButton("Do not start", onClick = exam::drop, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "ai_exam_drop")
                     }
                 }
-                exam.problem == null -> FotButton(if (exam.pricing) "Reading the price" else "Show the price of an exam", onClick = exam::price, enabled = !exam.pricing, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "ai_exam_price")
+                exam.problem == null -> FotButton(if (chat.settings.local) "Prepare an exam" else if (exam.pricing) "Reading the price" else "Show the price of an exam", onClick = exam::price, enabled = !exam.pricing, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "ai_exam_price")
             }
             if (last != null && last.answers.isNotEmpty() && now == null) {
                 var shown by remember(last) { mutableStateOf(false) }

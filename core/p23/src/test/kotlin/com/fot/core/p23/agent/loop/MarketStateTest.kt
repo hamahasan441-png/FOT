@@ -57,7 +57,7 @@ class MarketStateTest {
     @Test fun volumeIsReadOnlyAsWhatItIs() {
         f.series = f.series.copy(candles = f.series.candles.map { it.copy(boughtVolume = it.volume * 0.75, tradedValue = it.volume * 42.0) })
         val world = world()
-        assertEquals("took 75.00 % of the volume in the last 24 bars and 75.00 % in the last bar", world.of("Buyers").value)
+        assertEquals("took 75.00 % of the volume in the last 24 bars, sellers 25.00 %; in the last bar buyers took 75.00 %", world.of("Buyers").value)
         assertTrue("what was paid gives the exact average", "average price 42.0000 (VWAP)" in world.of("Volume by price").value)
         // Ticks are no traded volume, so nothing is concluded from them.
         f.series = f.series.copy(volumeSemantics = "Ticks")

@@ -26,7 +26,7 @@ Class names in the columns are unique file names without `.kt`.
 | ID | Requirement | State | Code | Tests | Evidence or gap |
 |---|---|---|---|---|---|
 | 2.1 | Android standalone, no server needed | VERIFIED | AppContainer | NavigationAndShellTest | Services in `services/` are optional tools |
-| 2.2 | One Master AI, one chosen provider and model at a time | IMPLEMENTED | AiSession, AiProviders, AiModelSection | AiSessionTest, AiModelUiTest | OpenRouter, Anthropic, OpenAI or Gemini. An answer of another model is refused. No real provider was asked: no key here |
+| 2.2 | One Master AI, one chosen provider and model at a time | IMPLEMENTED | AiSession, AiProviders, AiModelSection, PhoneModels, PhoneModel, PhoneModelStore | AiSessionTest, AiModelUiTest, PhoneModelTest, PhoneModelStoreTest, PhoneModelUiTest | OpenRouter, Anthropic, OpenAI, Gemini, or a model file on the phone (V5-DEC-28, run on a computer, on no phone yet). An answer of another model is refused. No real provider was asked: no key here |
 | 2.3 | Exactly three main screens | VERIFIED | FotApp | N02AppShellTest |  |
 | 2.4 | Fullscreen OMEGA Lab, opened by Start Research (named Start Backtest until 2026-12-26) | VERIFIED | OmegaLabScreen, FotApp | OmegaLabUiTest, N02AppShellTest |  |
 | 2.5 | Voice and text everywhere | IMPLEMENTED | Speech, FotApp, OmegaLabScreen, ChartTerminalScreen | VoiceUiTest, MasterAiChatTest | A microphone in the bar of all three screens, in the full chart and in the Lab. What was understood stands in the text field and is sent only by the owner. No phone with a speech app was used |

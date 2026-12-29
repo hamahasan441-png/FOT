@@ -189,7 +189,7 @@ private fun MissionProgress(controller: AutonomousController, id: String, onOpen
 
 /** Where the price comes from, and what is known about the text that leaves the phone. */
 private fun priceNote(model: String): String = AiModelRef.provider(model).let { p ->
-    (if (p.checked) "The price is an estimate from the public price list. " else "The price is the highest one at the price that you entered in Settings. ") + p.privacy
+    (if (p.local) "" else if (p.checked) "The price is an estimate from the public price list. " else "The price is the highest one at the price that you entered in Settings. ") + p.privacy
 }
 
 @Composable
@@ -218,7 +218,7 @@ private fun TaskOffer(chat: MasterAiChat, offer: MasterAiTasks.Offer) {
         FotKeyValueRow("Market", offer.task.market.label, mono = false)
         FotKeyValueRow("Model", offer.price.model, mono = false)
         FotKeyValueRow("Provider", offer.price.provider, mono = false)
-        FotKeyValueRow("At most", "${offer.price.requests} requests, USD ${offer.price.atMostUsd.toPlainString()} together")
+        FotKeyValueRow("At most", offer.price.most)
         FotNotice("The model chooses tools of FOT and reads their results. Your question, the results and facts about the chart go to ${receivers(offer.price.model)}, " +
             (if (chat.settings.taskReadsAccount) "also your simulated account and research notes, as you allowed in Settings. " else "not your simulated account, your notes or knowledge that you imported. ") +
             (if (chat.settings.taskReadsChart) "Your drawings and the names of your markets go there too, as you allowed in Settings. " else "Of your drawings only their number goes there. ") +
@@ -250,7 +250,7 @@ private fun TaskProgress(tasks: MasterAiTasks, t: AgentTask, onOpenChart: () -> 
             FotBadge(t.state.label, when (t.state) { AgentTaskState.DONE -> FotTone.BULL; AgentTaskState.STOPPED, AgentTaskState.CANCELLED -> FotTone.WARNING; else -> FotTone.INFO })
         }
         if (!t.state.finished) FotMeter(t.requests.size / t.limits.requests.toFloat())
-        FotKeyValueRow("Used", "${t.requests.size} of ${t.limits.requests} requests, ${t.evidence.size} tool calls, USD ${t.reservedUsd.stripTrailingZeros().toPlainString()} reserved")
+        FotKeyValueRow("Used", "${t.requests.size} of ${t.limits.requests} requests, ${t.evidence.size} tool calls" + if (AiModelRef.provider(t.model).local) "" else ", USD ${t.reservedUsd.stripTrailingZeros().toPlainString()} reserved")
         if (!t.state.finished) t.plan.forEach { Text(it, style = type.caption, color = colors.textSecondary) }
         spent(t)?.let { FotKeyValueRow("Counted by the provider", it) }
         TaskSteps(t, running, tasks.progress.takeIf { running })
@@ -294,11 +294,12 @@ internal fun MasterAiSettingsSection(chat: MasterAiChat) {
     val s = chat.settings
     FotPanelSection(title = "Master AI", style = FotPanelStyle.CARD, testTag = "master_ai_settings", subtitle = "Answers from FOT need no model and no network. A model can explain the same evidence in its own words.") {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(FotTheme.tokens.space.space3)) {
-            if (s.model.isNotBlank() && s.limit != null) QuantActionRow {
-                FotFilterChip("Send without asking each time", s.mayAnswerAtOnce, { chat.changeSettings(s.copy(answerAtOnce = !s.mayAnswerAtOnce)) }, testTag = "master_ai_at_once")
+            if (s.ready) QuantActionRow {
+                FotFilterChip(if (s.local) "Let the model answer every question too" else "Send without asking each time", s.mayAnswerAtOnce, { chat.changeSettings(s.copy(answerAtOnce = !s.mayAnswerAtOnce)) }, testTag = "master_ai_at_once")
             }
-            FotNotice(if (s.mayAnswerAtOnce) "You agreed: every question goes to ${s.model} with its evidence, until USD ${s.limitUsd} are reserved. A new model, price or limit ends this consent." else "Every AI answer waits for your consent and shows its price.", tone = if (s.mayAnswerAtOnce) colors.warning else colors.info)
-            if (s.mayAnswerAtOnce) Numbers("AI proposals of a research that you start in the conversation", listOf(0, 1, 2, 3), s.proposals, "master_ai_proposals") { chat.changeSettings(s.copy(proposals = it)) }
+            if (s.local) FotNotice("Your model works on this phone. Nothing is sent and no answer costs money, but each one takes time and power.", tone = colors.info)
+            else FotNotice(if (s.mayAnswerAtOnce) "You agreed: every question goes to ${s.model} with its evidence, until USD ${s.limitUsd} are reserved. A new model, price or limit ends this consent." else "Every AI answer waits for your consent and shows its price.", tone = if (s.mayAnswerAtOnce) colors.warning else colors.info)
+            if (s.mayAnswerAtOnce && !s.local) Numbers("AI proposals of a research that you start in the conversation", listOf(0, 1, 2, 3), s.proposals, "master_ai_proposals") { chat.changeSettings(s.copy(proposals = it)) }
             Numbers("Requests of a task with tools at most", listOf(4, 10, 20), s.taskRequests, "master_ai_task_requests") { chat.changeSettings(s.copy(taskRequests = it)) }
             QuantActionRow { FotFilterChip("A task may read my simulated account and research notes", s.taskReadsAccount, { chat.changeSettings(s.copy(taskReadsAccount = !s.taskReadsAccount)) }, testTag = "master_ai_task_account") }
             QuantActionRow { FotFilterChip("A task may read my drawings and the names of my markets and datasets", s.taskReadsChart, { chat.changeSettings(s.copy(taskReadsChart = !s.taskReadsChart)) }, testTag = "master_ai_task_chart") }

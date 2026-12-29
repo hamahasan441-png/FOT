@@ -12,6 +12,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import com.fot.core.designsystem.components.FotButton
 import com.fot.core.designsystem.components.FotButtonSize
@@ -49,7 +50,8 @@ internal class StoredPart(val label: String, val bytes: Long) {
 internal fun StorageSection(controller: AutonomousController) {
     val t = FotTheme.tokens
     var changes by remember { mutableIntStateOf(0) }
-    val parts by produceState<List<StoredPart>?>(null, controller.revision, changes) { value = withContext(Dispatchers.IO) { controller.storedParts() } }
+    val phone = PhoneModels.of(LocalContext.current)
+    val parts by produceState<List<StoredPart>?>(null, controller.revision, changes, phone.file) { value = withContext(Dispatchers.IO) { controller.storedParts() + listOfNotNull(phone.bytes().takeIf { it > 0 }?.let { StoredPart("AI model of this phone", it) }) } }
     val lists by produceState(0 to 0L, controller.revision, changes) { value = withContext(Dispatchers.IO) { controller.finishedLists() } }
     var sure by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }

@@ -8,6 +8,7 @@ import com.fot.core.autonomous.live.ResearchRole
 import com.fot.core.p23.agent.AgentToolCatalog
 import com.fot.core.p23.agent.ToolCancellation
 import com.fot.core.p23.agent.ToolPermission
+import com.fot.core.p23.agent.exam.ExamPaper
 import com.fot.core.p23.agent.loop.AgentFixtures.Companion.ACCEPT
 import com.fot.core.p23.agent.loop.AgentFixtures.Companion.call
 import com.fot.core.p23.agent.loop.AgentFixtures.Companion.finish
@@ -17,6 +18,7 @@ import com.fot.core.p23.omega.ai.AiProvider
 import com.fot.core.p23.omega.ai.AiSession
 import com.fot.core.p23.omega.ai.AiUsage
 import com.fot.core.p23.omega.ai.AiWire
+import com.fot.core.p23.omega.ai.phone.PhonePrompt
 import com.fot.core.p23.qx.QxAgentContract
 import com.fot.core.p23.qx.QxAgentRoute
 import com.fot.core.p23.qx.QxRoute
@@ -107,6 +109,77 @@ class AgentRunnerTest {
         val warned = f.runner(Script(*stubborn)).run(f.task().copy(id = "agent-test-2"))
         assertEquals(AgentTaskState.DONE, warned.state)
         assertTrue("${warned.warnings}", warned.warnings.single().contains("98765.4"))
+    }
+
+    /** The goal gave the number itself: more than half means more than 50 %. */
+    @Test fun halfIsFiftyPercent() {
+        fun faults(goal: String) = AgentVerifier.check(f.task(goal), "NO. They took less than 50 %.", emptyList(), "", emptyList(), emptyList()).map { it.text }
+        assertEquals(emptyList<String>(), faults("Did buyers take more than half of the volume?"))
+        assertTrue("${faults("Did buyers take most of the volume?")}", "50" in faults("Did buyers take most of the volume?").single())
+    }
+
+    /** Small models often write the first word before they compared the numbers. */
+    @Test fun anAnswerThatContradictsItselfGoesBack() {
+        fun faults(answer: String) = AgentVerifier.check(f.task("Is the market calm?"), answer, emptyList(), "", emptyList(), emptyList()).map { it.text }
+        assertTrue("begins with YES and later says NO" in faults("YES. Few bars moved less. Therefore the answer is NO.").single())
+        assertTrue("later says NO" in faults("Yes, it is calm. Wait, the answer is no.").single())
+        assertTrue("later says UNKNOWN" in faults("YES - nothing here shows it, so UNKNOWN.").single())
+        assertTrue("cannot be determined" in faults("Yes. There is no order book here, so we cannot determine the amounts.").single())
+        for (fine in listOf("UNKNOWN. It cannot be determined.", "NO. It moves more than most bars. The answer is no.", "YES (E1). No other study was needed.", "The market is calm. NO trade follows from it.", "UNKNOWN")) assertEquals(fine, emptyList<String>(), faults(fine))
+    }
+
+    /** A named formula is measured before a small model is asked. The larger models choose for themselves. */
+    @Test fun aNamedFormulaIsStudiedBeforeASmallModelIsAsked() {
+        val goal = "Does the formula std(close,24)/close go with the next move of this market?"
+        fun run(room: PromptRoom, id: String, text: String = goal): Pair<AgentTask, Script> {
+            val script = Script({ listOf(call("AskOwner", """{"question":"Which one?"}""")) })
+            return f.runner(object : AgentModel by script { override val room = room }).run(f.task(text).copy(id = id)) to script
+        }
+        val (small, script) = run(PhonePrompt.room(4_096), "agent-small")
+        assertEquals(listOf("StudyFormula" to mapOf("formula" to "std(close,24)/close")), small.evidence.map { it.tool to it.args })
+        assertEquals("the model sees it in its first request", listOf("E1"), script.prompts.single().turns.map { it.id })
+        assertEquals(emptyList<AgentEvidence>(), run(PromptRoom.FULL, "agent-large").first.evidence)
+        // A study counts as a trial, so a goal that asks for something else starts none.
+        for ((i, other) in listOf("Draw std(close,24) on the chart.", "What is std(close,24) now?", "Show me std(close,24)/close.", "Test the rules: buy when close < mean(close,24).", "Is the close above the mean?", "How wild is the volatility now?").withIndex())
+            assertEquals(other, emptyList<AgentEvidence>(), run(PhonePrompt.room(4_096), "agent-other-$i", other).first.evidence)
+    }
+
+    @Test fun everyFormulaOfTheExamIsStudiedAsItIsWritten() {
+        val paper = ExamPaper(3)
+        var formulas = 0
+        for (n in 0 until paper.size) {
+            val goal = paper.question(n).text
+            val named = Regex("formula (\\S+)").find(goal)?.groupValues?.get(1)
+            assertEquals(goal, listOfNotNull(named), GoalFormulas.toStudy(goal, f.tools().specs()))
+            if (named != null) formulas++
+        }
+        assertTrue("$formulas", formulas >= 5)
+    }
+
+    @Test fun formulasAreFoundInASentence() {
+        assertEquals(listOf("mean(volume,6) < mean(volume,48)"), GoalFormulas.find("Does \"mean(volume,6) < mean(volume,48)\" hold, or not?"))
+        assertEquals(setOf("delta(close,12)/close", "std(close,10)"), GoalFormulas.find("Which one is better: delta(close,12)/close or std(close,10)?").toSet())
+        for (none in listOf("", "Is the close (of today) high?", "Study my idea(s), and open/close too.", "std(close")) assertEquals(none, emptyList<String>(), GoalFormulas.find(none))
+    }
+
+    /** Every request on a phone takes the owner's time, so a warning is sent back once. */
+    @Test fun aSmallModelCorrectsAWarningOnce() {
+        fun insist(room: PromptRoom, id: String): AgentTask {
+            val script = Script(*Array(6) { i -> { p -> listOf(if (i == 0) call("InspectVolatility") else if (p.tools.any { it.name == "Verdict" }) ACCEPT else finish("The ATR is 98765.4 points.", "E1")) } })
+            return f.runner(object : AgentModel by script { override val room = room }).run(f.task().copy(id = id))
+        }
+        val small = insist(PhonePrompt.room(4_096), "agent-small")
+        assertEquals(small.message, AgentTaskState.DONE, small.state)
+        assertEquals(1, small.corrections)
+        assertTrue("the owner still sees the warning", "98765.4" in small.warnings.single())
+        assertEquals(2, insist(PromptRoom.FULL, "agent-large").corrections)
+    }
+
+    /** "205.2031556400000" once became "205.2019-04-27 …", because the digits behind the point looked like a time. */
+    @Test fun aPriceNeverBecomesADate() {
+        assertEquals("close 205.203, at 2018-10-17 19:00 UTC.", FotAgentTools.tidy("close 205.2031556400000, at 1539802800000."))
+        assertEquals("close 205.153", FotAgentTools.tidy("close 205.1531556400000"))
+        assertEquals("1539802800000.5 is no time", FotAgentTools.tidy("1539802800000.5 is no time"))
     }
 
     @Test fun workThatNobodyDidIsNeverShownAsDone() {
@@ -324,7 +397,7 @@ class AgentRunnerTest {
                 val size = QxAgentContract.encode("vendor/model", QxAgentRoute(QxRoute("vendor/model", "vendor", "Vendor", BigDecimal.ONE, BigDecimal.ONE), native, native), prompt).toByteArray().size
                 assertTrue("$size", size <= QxAgentContract.MAX_PAYLOAD)
             }
-            for (p in AiProvider.entries.filterNot { it.checked }) {
+            for (p in AiProvider.entries.filterNot { it.checked || it.local }) {
                 val size = AiWire.of(p).encode("m".repeat(100), AiPrompt(prompt.system, prompt.user, prompt.tools)).toString().toByteArray().size
                 assertTrue("$p $size", size <= AiSession.MAX_PAYLOAD)
             }

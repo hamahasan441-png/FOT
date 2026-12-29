@@ -48,7 +48,7 @@ internal object MarketState {
             add(WorldFact("Structure", "${s.bias}" + (s.events.lastOrNull()?.let { ", last event ${it.type} ${it.direction.name} at ${it.level} on ${at(it.index)}" } ?: ", no break"), "$source, swings of the last 120", "A reading of the past, no forecast.", end))
             val atr = number("atr")
             val rank = number("volatility_percentile")
-            add(WorldFact("Trend and volatility", AdxEmaRegimeModel.classify(bars, bars.lastIndex).name + (if (atr == null) "" else ", a usual bar moves ${percent(100 * atr / last)} of the price") + (if (rank == null) "" else ", wilder than ${percent(rank)} of the last 100 bars"), "$source, ADX, EMA and ATR", "", end))
+            add(WorldFact("Trend and volatility", AdxEmaRegimeModel.classify(bars, bars.lastIndex).name + (if (atr == null) "" else ", a usual bar moves ${percent(100 * atr / last)} of the price") + (if (rank == null) "" else ", ${if (rank < 50) "calmer than ${percent(100 - rank)}" else "wilder than ${percent(rank)}"} of the last 100 bars"), "$source, ADX, EMA and ATR", "", end))
             val swings = StructureAnalyzer.detectSwings(bars)
             fun swing(p: SwingPoint?) = p?.let { "${it.price} (seen ${at(it.confirmedAtIndex)})" } ?: "none"
             val sweep = SmcDetector.detect(bars.takeLast(PROFILE_BARS), setOf(SmcKind.LIQUIDITY_SWEEP)).lastOrNull { it.status == ConfirmationStatus.CONFIRMED }
@@ -64,8 +64,8 @@ internal object MarketState {
             }
             val taken = bars.takeLast(DELTA_BARS)
             if (series.hasTradedVolume && taken.all { it.boughtVolume != null } && taken.last().volume > 0) {
-                fun share(x: List<Candle>) = percent(100 * x.sumOf { it.boughtVolume!! } / x.sumOf { it.volume })
-                add(WorldFact("Buyers", "took ${share(taken)} of the volume in the last ${taken.size} bars and ${share(taken.takeLast(1))} in the last bar", "taker volume of the exchange", "One exchange only.", end))
+                fun bought(x: List<Candle>) = 100 * x.sumOf { it.boughtVolume!! } / x.sumOf { it.volume }
+                add(WorldFact("Buyers", "took ${percent(bought(taken))} of the volume in the last ${taken.size} bars, sellers ${percent(100 - bought(taken))}; in the last bar buyers took ${percent(bought(taken.takeLast(1)))}", "taker volume of the exchange", "One exchange only.", end))
             } else add(WorldFact("Buyers and sellers", "unknown", "FOT", "This source does not say who took the price, so there is no delta."))
             bars.last().futures?.let { now ->
                 val exchange = "what the exchange of this perpetual published"

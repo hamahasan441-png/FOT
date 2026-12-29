@@ -47,6 +47,9 @@ The order of the work. `docs/OMEGA_TRACEABILITY.md` says for each requirement wh
 
 ## F. Master AI
 - [x] Provider adapters with streaming, limits, cost and usage
+- [x] A model file that the owner imports works for Master AI on the phone, in a process of its own (V5-DEC-28)
+- [x] That model on a computer, through the runner of the app: 32 of 36 exam questions right, one exam of three passed (`docs/OMEGA_AI_PROVIDERS.md`)
+- [ ] That model on a real phone: speed, memory and its marks in the exam (OPEN: needs the owner's phone and the file)
 - [x] Mission, inventory, compute and compare tools
 - [x] Voice on every screen
 - [x] Hostile texts give no permission
