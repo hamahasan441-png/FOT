@@ -34,7 +34,7 @@ interface ResearchDesk {
 internal class ResearchTools(private val desk: ResearchDesk, private val nowMs: Long, /** The dataset on the chart, or null. */ private val shown: String?) {
     fun run(call: AgentToolCall): Map<String, String> = when (call.toolName) {
         LIST -> list(call.input[ChartControlTools.OWN_NAMES].toBoolean())
-        CREATE -> create(call.input, call.requestedBy)
+        CREATE -> create(call.input, call.requestedBy, call.taskId)
         READ -> call.input["mission"]?.let { read(mission(it)) } ?: missions()
         COMPARE -> compare(mission(call.input.getValue("first")), mission(call.input.getValue("second")))
         DOWNLOAD -> download(call.input, call.requestedBy)
@@ -57,9 +57,9 @@ internal class ResearchTools(private val desk: ResearchDesk, private val nowMs: 
             (if (d.isSynthetic) "Made prices, no market. " else "") + (MissionRunner.refuses(d)?.let { "No mission: $it" } ?: "A mission can use it.")
     }
 
-    private fun create(input: Map<String, String>, by: String): Map<String, String> {
-        val waiting = (desk.missions() ?: error(UNREADABLE)).count { it.waitsForOwner }
-        if (waiting >= MAX_WAITING) error("$waiting proposed missions wait for the owner already. The owner starts or cancels them first.")
+    private fun create(input: Map<String, String>, by: String, taskId: String): Map<String, String> {
+        val all = desk.missions() ?: error(UNREADABLE)
+        val waiting = all.count { it.waitsForOwner }
         val id = input["dataset"]?.trim() ?: shown ?: error("The chart shows no dataset. Name one with dataset, or ask the owner to import data.")
         val d = desk.datasets().firstOrNull { it.datasetId == id } ?: error("There is no dataset with this ID.")
         val from = input["from"]?.let(::chartTime) ?: d.timeRangeUtc.firstEventMs
@@ -67,13 +67,18 @@ internal class ResearchTools(private val desk: ResearchDesk, private val nowMs: 
         val usual = MissionBudget()
         // Requests to a model cost money, so only the owner can allow them.
         val budget = MissionBudget(input["rules"]?.toInt() ?: usual.maxCandidates, input["minutes"]?.toInt() ?: usual.maxMinutes, aiProposals = 0, searchTrials = input["tries"]?.toInt() ?: usual.searchTrials)
+        val base = MissionForm(id, from, to, plain(input["idea"].orEmpty(), ResearchGoal.MAX_TEXT), budget, taskId = taskId)
+        val key = if (taskId.isBlank()) "" else "proposal-" + com.fot.core.p23.common.Hashing.sha256(
+            kotlinx.serialization.json.Json.encodeToString(MissionForm.serializer(), base))
+        if (waiting >= MAX_WAITING && (key.isEmpty() || all.none { it.mandate?.form?.requestId == key }))
+            error("$waiting proposed missions wait for the owner already. The owner starts or cancels them first.")
         val scope = ToolExecutionScope.current() ?: error("Storing needs an active tool execution scope.")
-        return when (val made = scope.mutate { desk.propose(MissionForm(id, from, to, plain(input["idea"].orEmpty(), ResearchGoal.MAX_TEXT), budget), by) }) {
+        return when (val made = scope.mutate { desk.propose(base.copy(requestId = key), by) }) {
             is MissionRunner.Created.Refused -> error(made.reason)
             is MissionRunner.Created.Saved -> made.mission.let { m ->
-                mapOf("status" to "WAITS_FOR_OWNER", "mission" to m.id, "market" to "${plain(d.instrument, 40)} ${d.resolution.timeframe?.label}", "period" to "${day(from)} to ${day(to)}",
+                mapOf("status" to (if (m.waitsForOwner) "WAITS_FOR_OWNER" else m.state.name), "mission" to m.id, "market" to "${plain(d.instrument, 40)} ${d.resolution.timeframe?.label}", "period" to "${day(from)} to ${day(to)}",
                     "budget" to "${budget.maxCandidates} rules, ${budget.maxMinutes} minutes, ${budget.searchTrials} strategies in the search, no AI request",
-                    "note" to "Nothing runs yet. The owner sees the mission in Research and starts it with one tap, or does not. FOT chooses the rules and the tests; you cannot change them.")
+                    "note" to if (made.reused) "This task already proposed this exact mission. No second mission was saved." else "Nothing runs yet. The owner sees the mission in Research and starts it with one tap, or does not. FOT chooses the rules and the tests; you cannot change them.")
             }
         }
     }
@@ -95,6 +100,14 @@ internal class ResearchTools(private val desk: ResearchDesk, private val nowMs: 
             put("development", "${day(d.fromMs)} to ${day(d.developmentToMs)}, ${d.developmentBars} bars")
             put("reserved", d.holdoutProblem.ifEmpty { "${day(d.holdoutFromMs)} to ${day(d.lastMs)}, ${d.holdoutBars} bars" })
             put("costs", MissionRunner.costText(d.costs) + " (assumed)")
+        }
+        if (m.levelRequest != null) {
+            put("snapshot", plain(com.fot.core.p23.qx.mission.levels.LevelReport.snapshot(m), 1200))
+            put("rules", m.levelRun?.plan?.rules?.joinToString { it.title } ?: "awaiting plan")
+            put("developmentLessons", plain(m.levelRun?.validation?.failures?.joinToString(" ").orEmpty(), 900))
+            put("steps", m.log.joinToString("\n") { "${it.step.label} · ${plain(it.summary, 180)}" })
+            put("note", "Historical research only. No raw prices or trades from the reserve.")
+            return@buildMap
         }
         if (m.ending != null) put("conclusion", MissionReport.conclusion(m)) else put("nextStep", m.nextStep?.label ?: "none")
         m.baseline?.let { b -> put("baseline", b.benchmarks.joinToString("; ") { "${it.name} ${MissionRunner.signed(it.netReturnPct)}, ${it.trades} trades" }) }

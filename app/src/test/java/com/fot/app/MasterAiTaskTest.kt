@@ -60,7 +60,7 @@ class MasterAiTaskTest {
         price = { _, _ -> AiPrice.None("not used") }, mission = { _, _ -> QxDiscoveryResult.Blocked("not used") },
         agent = { model, requests, _ ->
             priced += requests
-            AgentPrice.Offer(model, "Test provider", requests, BigDecimal("0.30"), nativeCalls = true) {
+            AgentPrice.Offer(model, "Test provider", requests, BigDecimal("0.03") * requests.toBigDecimal(), nativeCalls = true) {
                 opened++
                 object : AgentModel {
                     override fun ask(requestId: String, prompt: AgentPrompt): AgentReply {
@@ -139,6 +139,34 @@ class MasterAiTaskTest {
         after.chat.tasks.load()
         waitUntil { after.chat.tasks.tasks.isNotEmpty() }
         assertEquals(c.chat.tasks.tasks.single(), after.chat.tasks.tasks.single())
+    }
+
+    @Test fun modelOrPrivacyChangesCannotReuseAnOlderConsent() {
+        val c = controller(temp.newFolder())
+        show(c)
+        val approved = c.chat.settings.with("vendor/model", "2.50")
+        c.chat.changeSettings(approved)
+        val q = question(c)
+        click("chat_task_$q")
+        waitUntil { c.chat.tasks.offer != null }
+        c.chat.changeSettings(approved.with("different/model", "2.50"))
+        c.chat.tasks.start()
+        assertEquals(0, opened)
+        assertTrue(prompts.isEmpty())
+        c.chat.changeSettings(approved)
+        c.chat.tasks.price(q, "Study the trend")
+        waitUntil { c.chat.tasks.offer != null }
+        script = ArrayDeque(listOf({ _ -> call("AskOwner", """{"question":"Which time frame?"}""") }))
+        c.chat.tasks.start()
+        waitUntil { c.chat.tasks.of(q)?.state == AgentTaskState.ASKS && c.chat.tasks.working == null }
+        c.chat.changeSettings(approved.copy(taskReadsAccount = true))
+        c.chat.tasks.answer(c.chat.tasks.of(q)!!, "M5")
+        rule.waitForIdle()
+        assertEquals(1, prompts.size)
+        assertNull(c.chat.tasks.working)
+        assertTrue(c.chat.tasks.notice.orEmpty().contains("permissions"))
+        assertEquals("vendor/model", c.chat.tasks.of(q)!!.model)
+        assertFalse(c.chat.tasks.of(q)!!.mandate!!.access.account)
     }
 
     @Test

@@ -115,10 +115,19 @@ private fun MissionView(controller: AutonomousController, m: ResearchMission, as
     FotBadge(label, tone, Modifier.testTag("mission_state"))
     m.budget.timing?.let { Text("Walk-forward · ${it.description}", style = type.caption, color = colors.textSecondary) }
     if (m.waitsForOwner) Proposal(m)
+    if (m.levelRequest != null) {
+        Text(com.fot.core.p23.qx.mission.levels.LevelReport.snapshot(m), style = type.caption,
+            color = colors.textSecondary, modifier = Modifier.testTag("mission_level_summary"))
+        m.levelRun?.validation?.let { v ->
+            v.failures.take(3).forEach { FotNotice(it, tone = colors.warning) }
+            FotKeyValueRow("Forecasts / touched", "${v.forecast.count} / ${v.forecast.touched}")
+            FotKeyValueRow("Trades / positive windows", "${v.selected.metrics.trades} / ${v.positiveWindows}")
+        }
+    }
     FotMeter(m.log.size / MissionStep.entries.size.toFloat())
     if (!m.state.finished) m.nextStep?.let { step ->
         val tested = m.candidates.count { it.state == CandidateState.TESTED || it.state == CandidateState.NOT_VALID }
-        FotKeyValueRow(if (running) "Now" else "Next", step.label + if (step == MissionStep.TEST || step == MissionStep.REFINE) " ($tested of at most ${m.budget.maxCandidates})" else "", mono = false)
+        FotKeyValueRow(if (running) "Now" else "Next", step.label + if (m.levelRequest == null && (step == MissionStep.TEST || step == MissionStep.REFINE)) " ($tested of at most ${m.budget.maxCandidates})" else "", mono = false)
     }
     QuantActionRow {
         FotButton("Open the Lab", onClick = onOpenLab, size = FotButtonSize.SMALL, testTag = "mission_lab")
@@ -128,9 +137,9 @@ private fun MissionView(controller: AutonomousController, m: ResearchMission, as
     if (m.state == MissionState.COMPLETE) FotNotice(MissionReport.conclusion(m), tone = if (m.holdout?.outcome == HoldoutOutcome.CONFIRMED) FotTone.BULL.color() else colors.info, testTag = "mission_conclusion")
     m.data?.takeIf { it.developmentBars > 0 }?.let { d ->
         FotKeyValueRow("Data", "${d.instrument} ${d.timeframe.label}", mono = false)
-        FotKeyValueRow("Development / untouched", "${d.developmentBars} / ${d.holdoutBars} bars")
+        FotKeyValueRow("Development / reserved", "${d.developmentBars} / ${d.holdoutBars} bars")
     }
-    m.holdout?.takeIf { it.outcome != HoldoutOutcome.OPENED }?.let { h ->
+    m.holdout?.takeIf { it.outcome != HoldoutOutcome.OPENED && m.levelRequest == null }?.let { h ->
         Text("Rule ${h.candidate} on untouched bars", style = type.label, color = colors.textSecondary)
         ReturnBars(listOf("Rule" to h.netReturnPct, "Simple trend rule" to h.baselineReturnPct, "Holding" to h.holdReturnPct))
     }

@@ -14,6 +14,7 @@ import com.fot.core.p23.agent.AgentToolCatalog
 import com.fot.core.p23.agent.ResearchTools
 import com.fot.core.p23.agent.ToolDescriptor
 import com.fot.core.p23.agent.ToolPermission
+import com.fot.core.p23.agent.ToolSchema
 import com.fot.core.p23.common.Hashing
 import com.fot.core.p23.quant.factor.TimingStudy
 import com.fot.core.p23.storage.P23JsonStore
@@ -139,8 +140,10 @@ class ArtifactFactory(file: File?, private val tools: () -> List<ToolDescriptor>
     }
 
     fun saveWorkflow(name: String, steps: List<ArtifactStep>, purpose: String, madeBy: String, taskId: String = ""): ArtifactResult {
-        fault(ArtifactKind.WORKFLOW, "", steps)?.let { return ArtifactResult.Refused(it) }
-        return add(name, ArtifactKind.WORKFLOW, purpose, "", steps, steps.map { it.tool }.distinct(), madeBy, taskId, listOf("every step is an existing tool with allowed values", "no step asks for an order"))
+        val fixed = steps.map { it.copy(args = it.args.toSortedMap()) }
+        fault(ArtifactKind.WORKFLOW, "", fixed)?.let { return ArtifactResult.Refused(it) }
+        return add(name, ArtifactKind.WORKFLOW, purpose, "", fixed, fixed.map { it.tool }.distinct(), madeBy, taskId,
+            listOf("every step is an existing tool with allowed values", "same typed schema at storage and execution", "no step asks for an order"))
     }
 
     private fun named(name: String) = PREFIX + name.trim().lowercase().removePrefix(PREFIX)
@@ -152,7 +155,7 @@ class ArtifactFactory(file: File?, private val tools: () -> List<ToolDescriptor>
         val versions = items.filter { it.name == full }
         if (versions.any { it.kind != kind }) return ArtifactResult.Refused("$full is already the name of something else.")
         val hash = Artifact.hash(kind, formula, steps)
-        versions.firstOrNull { it.hash == hash }?.let { return ArtifactResult.Stored(it, known = true) }
+        versions.firstOrNull { it.hash == hash && it.formula == formula && it.steps == steps }?.let { return ArtifactResult.Stored(it, known = true) }
         if (items.count { it.state == ArtifactState.READY } >= MAX_READY || items.size >= MAX_ITEMS) return ArtifactResult.Refused("There is no room for more than $MAX_READY items. Retire one first.")
         val made = Artifact(full, (versions.maxOfOrNull { it.version } ?: 0) + 1, kind, purpose.trim().take(200), formula, steps, needs, madeBy, taskId, nowMs(), checks, hash = hash)
         return if (write(items + made)) ArtifactResult.Stored(made, known = false) else ArtifactResult.Refused("It cannot be stored on this phone.")
@@ -201,7 +204,8 @@ class ArtifactFactory(file: File?, private val tools: () -> List<ToolDescriptor>
     }
 
     private fun step(s: ArtifactStep, tool: ToolDescriptor?): String? {
-        if (tool == null || tool.requiredPermission in FORBIDDEN || tool.name in ResearchTools.MAKES) return "${s.tool} cannot be a step."
+        if (tool == null || !tool.simulationOnly || tool.sideEffect != "NONE" || !tool.idempotent ||
+            tool.requiredPermission in FORBIDDEN || tool.name in ResearchTools.MAKES) return "${s.tool} cannot be a step."
         val fields = tool.inputFields.associateBy { it.name }
         for ((name, value) in s.args) {
             val f = fields[name]?.takeIf { name !in AgentToolCatalog.FILLED } ?: return "${s.tool}: '$name' cannot be set in a step."
@@ -209,7 +213,9 @@ class ArtifactFactory(file: File?, private val tools: () -> List<ToolDescriptor>
             if (f.allowedValues.isNotEmpty() && value !in f.allowedValues) return "${s.tool}: '$name' has a value that is not allowed."
             if (f.minNumber != null || f.maxNumber != null) value.toDoubleOrNull()?.takeIf { it.isFinite() && it >= (f.minNumber ?: it) && it <= (f.maxNumber ?: it) } ?: return "${s.tool}: '$name' is out of range."
         }
-        return tool.inputFields.firstOrNull { it.required && it.name !in AgentToolCatalog.FILLED && it.name !in s.args }?.let { "${s.tool} needs '${it.name}'." }
+        val external = tool.inputFields.filter { it.name !in AgentToolCatalog.FILLED }
+        external.firstOrNull { it.required && it.name !in s.args }?.let { return "${s.tool} needs '${it.name}'." }
+        return ToolSchema.problem(tool.copy(inputFields = external), s.args)?.let { "${s.tool}: $it" }
     }
 
     /** Calculates the formula on invented bars, once whole and once cut off: later bars must not change a value. */

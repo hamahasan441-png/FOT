@@ -813,3 +813,16 @@ The JDK 21 wrapper run resumed after interruption. XMLs show 2,565 tests, 2,554 
 * Prior evidence in Foxtrader disqualifies a shared gold reserve starting 2025-12-01.
   The first full candidate interval after that exposure is [2026-01-01, 2027-01-01) UTC.
   No claim of unseen prices or positive performance is made.
+
+### Master AI consent, privacy and interruption recovery
+
+* The existing chat action opens the exact Study form. A Sorani or English question alone
+  does not start a search. The conversation turn, tool task and approved mission keep their
+  identifiers across retries and restart. Turning off level studies leaves the original
+  research, language, chart and model controls available.
+* Added auditable capability ranking, host-bound proposals, declarative workflow validation,
+  bounded tool output, conservative recovery and current permission checks on task resume.
+* Wrapper check on 2026-12-29 used the five app classes MasterAiChatTest, MasterAiTaskTest,
+  MissionUiTest, MissionQueueTest and OmegaLabUiTest (28), the autonomous feature (41)
+  and the focused core set (113). All 182 passed with zero skips. Earlier mixed-source
+  compilation was repeated from a consistent checkout. The Android evidence is Robolectric.

@@ -123,8 +123,10 @@ object AgentWire {
                 ToolInputType.STRING_LIST -> (v as? JsonArray)?.map { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content?.trim() ?: wrong() }?.joinToString(",") ?: wrong()
                 ToolInputType.STRING -> (v as? JsonPrimitive)?.takeIf { it.isString }?.content ?: wrong()
                 ToolInputType.BOOLEAN -> (v as? JsonPrimitive)?.booleanOrNull?.toString() ?: wrong()
-                ToolInputType.INTEGER -> (v as? JsonPrimitive)?.content?.toBigDecimalOrNull()?.let { runCatching { it.toBigIntegerExact().toString() }.getOrNull() } ?: wrong()
-                ToolInputType.NUMBER -> (v as? JsonPrimitive)?.content?.toBigDecimalOrNull()?.takeIf { it.precision() - it.scale() < 16 && it.scale() < 16 }?.toPlainString() ?: wrong()
+                ToolInputType.INTEGER -> (v as? JsonPrimitive)?.content?.takeIf { it.length <= 64 }?.toBigDecimalOrNull()
+                    ?.takeIf { it.scale() in -18..64 && it.precision() - it.scale() <= 19 }
+                    ?.let { runCatching { it.longValueExact().toString() }.getOrNull() } ?: wrong()
+                ToolInputType.NUMBER -> (v as? JsonPrimitive)?.content?.toBigDecimalOrNull()?.takeIf { it.scale() in -15..15 && it.precision() - it.scale() < 16 }?.toPlainString() ?: wrong()
             }
             if (f.allowedValues.isNotEmpty() && text !in f.allowedValues) throw IllegalArgumentException("'$name' must be one of ${f.allowedValues.joinToString()}.")
             if (text.length > f.maxLength) throw IllegalArgumentException("'$name' has more than ${f.maxLength} characters.")

@@ -4,6 +4,7 @@ import com.fot.core.p23.agent.loop.AgentModel
 import com.fot.core.p23.agent.loop.AgentPrompt
 import com.fot.core.p23.agent.loop.AgentReply
 import com.fot.core.p23.agent.loop.AgentWire
+import com.fot.core.p23.agent.loop.sanitized
 import com.fot.core.p23.agent.loop.ModelCall
 import com.fot.core.p23.omega.ai.AiUsage
 import java.math.BigDecimal
@@ -173,12 +174,13 @@ class QxAgentSession internal constructor(
                     if (quote.route !in http.agentRoutes(quote.model)) return failed("The endpoint or its price changed. Start the task again with a new price.")
                     checked = now
                 }
-                val payload = QxAgentContract.encode(quote.model, quote.route, prompt)
+                val payload = QxAgentContract.encode(quote.model, quote.route, prompt.sanitized())
                 if (payload.toByteArray().size > QxAgentContract.MAX_PAYLOAD) return failed("The request is larger than agreed.")
                 val price = QxAgentContract.price(quote.route, payload)
                 if (spent + price > quote.atMostUsd) return failed("The agreed sum of this task is used up.")
                 val secret = readKey() ?: return failed("OpenRouter key unavailable. Check Settings.")
                 key = secret
+                if (secret.isNotEmpty() && String(secret, Charsets.US_ASCII) in payload) return failed("The request contains protected credentials.")
                 if (secret.size !in 16..512 || secret.any { it.toInt() !in 33..126 }) return failed("The saved key is not valid.")
                 if (cancelled.get()) return failed("Cancelled.")
                 val booking = ledger.reserve(requestId, price, quote.capUsd)

@@ -56,12 +56,17 @@ data class AgentEvidence(
     val chart: String = "",
     /** Where on the chart the call found something. It stays on this phone. */
     val places: List<FoundPlace> = emptyList(),
+    val failure: TaskFailure? = null,
+    /** Host classified the call before dispatch so a process death cannot turn an effect into a read. */
+    val readOnly: Boolean? = null,
 ) {
     /** Equal for calls that ask for the same thing. */
     val key: String get() = key(tool, args)
 
     companion object {
-        fun key(tool: String, args: Map<String, String>): String = tool + args.toSortedMap().entries.joinToString(",", "(", ")") { "${it.key}=${it.value}" }
+        private fun escaped(s: String) = s.replace("\\", "\\\\").replace(",", "\\,").replace("=", "\\=")
+        fun key(tool: String, args: Map<String, String>): String =
+            tool + args.toSortedMap().entries.joinToString(",", "(", ")") { "${escaped(it.key)}=${escaped(it.value)}" }
     }
 }
 
@@ -137,6 +142,10 @@ data class AgentTask(
     val questionId: Long = 0,
     /** What the owner saw before the task changed the chart for the first time, or empty. */
     val viewBefore: String = "",
+    val mandate: TaskMandate? = null,
+    val revisions: List<TaskRevision> = emptyList(),
+    /** Public capability choices only. Never include a prompt, an argument value or a model trace. */
+    val choices: List<String> = emptyList(),
 ) {
     val requestsLeft: Int get() = limits.requests - requests.size
     val callsLeft: Int get() = limits.toolCalls - evidence.size
@@ -146,27 +155,41 @@ data class AgentTask(
     fun recovered(): AgentTask = if (state != AgentTaskState.RUNNING) this else copy(
         state = AgentTaskState.PAUSED, message = "FOT was closed while this task worked. Everything that was finished is kept.",
         requests = requests.map { if (it.state == RequestState.SENT) it.copy(state = RequestState.LOST, detail = "FOT was closed before the answer came.") else it },
-        evidence = evidence.map { if (it.state == EvidenceState.STARTED) it.copy(state = EvidenceState.INTERRUPTED, output = "FOT was closed before the result came.") else it },
+        evidence = evidence.map { if (it.state == EvidenceState.STARTED) it.copy(state = EvidenceState.INTERRUPTED, failure = TaskFailure.INTERRUPTED, output = "FOT was closed before the result came.") else it },
     )
 }
 
 /** A tool as the model sees it. */
-class AgentToolSpec(val name: String, val description: String, val fields: List<ToolInputField> = emptyList())
+class AgentToolSpec(
+    val name: String, val description: String, val fields: List<ToolInputField> = emptyList(),
+    val state: com.fot.core.p23.agent.ToolCapabilityState = com.fot.core.p23.agent.ToolCapabilityState.AVAILABLE,
+    val quality: Int = 0, val cost: Int = 0, val readOnly: Boolean = false,
+)
 
 /** One file for every task. The newest [KEEP] tasks stay. */
 class AgentTaskStore(private val directory: File?, private val nowMs: () -> Long) {
-    private fun store(id: String) = directory?.let { P23JsonStore(File(it, "$id.json"), AgentTask.serializer(), nowMs = nowMs) }
+    private fun store(id: String) = directory?.let { P23JsonStore(File(it, "$id.json"), AgentTask.serializer(), maxSupportedSchemaVersion = 2, nowMs = nowMs) }
 
     /** True when the task is on the disk, or when nothing is kept in this session. */
     @Synchronized fun save(task: AgentTask): Boolean {
         require(ID.matches(task.id))
-        return store(task.id)?.save(task) ?: true
+        if (task.mandate?.matches(task) == false) return false
+        return store(task.id)?.saveAs(task, if (task.mandate == null) 1 else 2) ?: true
     }
 
     /** All stored tasks, newest first. A task that cannot be read is left out and stays on the disk. */
     @Synchronized fun load(): List<AgentTask> {
-        val files = directory?.listFiles { f -> f.name.endsWith(".json") && ID.matches(f.name.removeSuffix(".json")) }.orEmpty()
-        val tasks = files.mapNotNull { (store(it.name.removeSuffix(".json"))?.load() as? StoreLoadResult.Loaded)?.value?.recovered() }.sortedByDescending { it.createdMs }
+        val ids = directory?.listFiles().orEmpty().map { it.name.removeSuffix(".bak1").removeSuffix(".bak2") }
+            .filter { it.endsWith(".json") }.map { it.removeSuffix(".json") }.filter(ID::matches).distinct()
+        val tasks = ids.mapNotNull { id ->
+            val loaded = store(id)?.load() as? StoreLoadResult.Loaded ?: return@mapNotNull null
+            val task = loaded.value.takeIf { it.id == id }?.recovered() ?: return@mapNotNull null
+            // A backup may predate a paid request or a mutation. Keep the evidence readable, never
+            // replay from that point automatically, even if the primary disappeared during a restore.
+            if (loaded.recoveredFromBackup || task.mandate?.matches(task) == false)
+                task.copy(state = AgentTaskState.STOPPED, message = "Recovered record. Check costs and any effects before starting a new task.")
+            else task
+        }.sortedByDescending { it.createdMs }
         tasks.drop(KEEP).filter { it.state.finished }.forEach { old -> listOf("", ".bak1", ".bak2").forEach { File(directory, "${old.id}.json$it").delete() } }
         return tasks.filterIndexed { i, t -> i < KEEP || !t.state.finished }
     }

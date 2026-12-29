@@ -91,7 +91,7 @@ object AgentPrompts {
     /** The next step for a model with little room: FOT chooses the first tools by the words of the goal. */
     private fun small(task: AgentTask, world: List<WorldFact>, offered: List<AgentToolSpec>, mustFinish: Boolean, room: PromptRoom): AgentPrompt {
         val byName = offered.associateBy { it.name }
-        val fitting = search(task.goal, offered, COMMON).map { it.name }
+        val fitting = CapabilityOrder.rank(task.goal, offered, COMMON, task.evidence).map { it.spec.name }
         // What fits best stands last, so that it stays when there is no more room.
         val start = BASE.filter { it !in fitting } + fitting.asReversed()
         var open = (start.filter { it !in task.found } + task.found).filter { it in byName }.takeLast(room.tools)
@@ -199,9 +199,7 @@ object AgentPrompts {
 
     /** Words of [query] in the name or the description of a tool. */
     fun search(query: String, offered: List<AgentToolSpec>, without: Set<String> = emptySet()): List<AgentToolSpec> {
-        val words = query.lowercase().split(Regex("[^a-z0-9]+")).filter { it.length > 2 && it !in without }
-        return offered.map { t -> t to words.sumOf { w -> (if (w in t.name.lowercase()) 3 else 0) + (if (w in t.description.lowercase()) 1 else 0) } }
-            .filter { it.second > 0 }.sortedByDescending { it.second }.take(4).map { it.first }
+        return CapabilityOrder.rank(query, offered, without, emptyList()).map { it.spec }
     }
 
     /** UTF-8 bytes of [text] inside a JSON string, where quotes, line ends and control characters need more room. */

@@ -34,7 +34,7 @@ class WorldFact(val name: String, val value: String, val source: String, val lim
 }
 
 /** What a tool returned. [ok] is false when the tool refused or failed. [market] is the chart that the call read, or the one that it opened. */
-class ToolRun(val ok: Boolean, val output: String, val specialist: String, val auditId: String, val market: AgentMarket? = null)
+class ToolRun(val ok: Boolean, val output: String, val specialist: String, val auditId: String, val market: AgentMarket? = null, val failure: TaskFailure? = null)
 
 /** The tools of FOT that a model may call. */
 interface AgentTools {
@@ -42,6 +42,8 @@ interface AgentTools {
     fun world(): List<WorldFact>
     fun specs(): List<AgentToolSpec>
     fun run(tool: String, args: Map<String, String>, cancellation: ToolCancellation): ToolRun
+    fun runForTask(taskId: String, tool: String, args: Map<String, String>, cancellation: ToolCancellation): ToolRun =
+        run(tool, args, cancellation)
     /** What the owner sees now, as a text that brings it back. Empty when nothing can be kept. */
     fun view(): String = ""
     /** Lists of steps that are stored on this phone. */
@@ -96,12 +98,23 @@ class FotAgentTools(
         }
     }
 
+    /** The permission ceiling includes tools of other charts. Current data availability is checked for each request. */
+    fun permitted(): List<String> = facade.toolRegistry.tools().filter {
+        it.name !in WITHHELD && it.requiredPermission != ToolPermission.PAPER_REQUEST &&
+            (it.name !in PRIVATE || privateAllowed()) && specialist(it.name) != null
+    }.map { it.name }.sorted()
+
     override fun specs(): List<AgentToolSpec> {
-        val ready = facade.toolCapabilities().filter { it.state == ToolCapabilityState.AVAILABLE || it.state == ToolCapabilityState.CONFIGURED }.map { it.name }.toSet()
-        return facade.toolRegistry.tools().filter { it.name in ready && it.name !in WITHHELD && it.requiredPermission != ToolPermission.PAPER_REQUEST && (it.name !in PRIVATE || privateAllowed()) && specialist(it.name) != null }
+        val ready = facade.toolCapabilities().filter { it.state == ToolCapabilityState.AVAILABLE || it.state == ToolCapabilityState.CONFIGURED }.associate { it.name to it.state }
+        val allowed = permitted().toSet()
+        return facade.toolRegistry.tools().filter { it.name in ready && it.name in allowed }
             .map { d ->
                 val fields = d.inputFields.filter { it.name !in AgentToolCatalog.FILLED }.mapNotNull(::known)
-                AgentToolSpec(d.name, d.description + (if (fields.any { it.name == "formula" || it.name == "condition" }) " $FORMULA" else "") + if (d.inputFields.any { it.name == "slippagePct" }) " FOT uses the costs of this market." else "", fields)
+                AgentToolSpec(d.name, d.description + (if (fields.any { it.name == "formula" || it.name == "condition" }) " $FORMULA" else "") + if (d.inputFields.any { it.name == "slippagePct" }) " FOT uses the costs of this market." else "",
+                    fields, state = ready.getValue(d.name),
+                    quality = when { !d.auditRequired -> 0; d.sideEffect != "NONE" -> 1; else -> 2 },
+                    cost = when { d.timeoutMs >= 10_000 -> 3; d.timeoutMs >= 2_000 -> 2; else -> 1 },
+                    readOnly = d.idempotent && d.sideEffect == "NONE")
             }
     }
 
@@ -118,10 +131,13 @@ class FotAgentTools(
         else -> field
     }
 
-    override fun run(tool: String, args: Map<String, String>, cancellation: ToolCancellation): ToolRun {
+    override fun run(tool: String, args: Map<String, String>, cancellation: ToolCancellation): ToolRun =
+        runForTask("", tool, args, cancellation)
+
+    override fun runForTask(taskId: String, tool: String, args: Map<String, String>, cancellation: ToolCancellation): ToolRun {
         val descriptor = facade.toolRegistry.tools().firstOrNull { it.name == tool }
         val skill = specialist(tool)
-        if (descriptor == null || skill == null || specs().none { it.name == tool }) return ToolRun(false, "FOT does not offer $tool.", "", "")
+        if (descriptor == null || skill == null || specs().none { it.name == tool }) return ToolRun(false, "FOT does not offer $tool.", "", "", failure = TaskFailure.POLICY)
         val chart = chart()
         val series = chart?.series
         val names = descriptor.inputFields.map { it.name }.toSet()
@@ -136,10 +152,10 @@ class FotAgentTools(
             // A scan reads other markets, and they must not know more than the replay on the chart.
             chart?.asOfMs?.takeIf { it > 0L }?.let { put(ChartControlTools.AS_OF, it.toString()) }
         }.filterKeys { it in names }
-        val result = facade.invokeTool(AgentToolCall(tool, skill.id, filled, requestedAtMs = nowMs(), requestedBy = "Master AI"), ToolExecutionContext(skill.permissions - ToolPermission.PAPER_REQUEST, nowMs = nowMs(), cancellation = cancellation, series = series))
+        val result = facade.invokeTool(AgentToolCall(tool, skill.id, filled, requestedAtMs = nowMs(), requestedBy = "Master AI", taskId = taskId), ToolExecutionContext(skill.permissions - ToolPermission.PAPER_REQUEST, nowMs = nowMs(), cancellation = cancellation, series = series))
         return when (result) {
             is ToolResult.Success -> ToolRun(true, text(tool, result.output), skill.id, result.auditId, if (tool in OPENS) opened(result.output) else chart?.let(AgentMarket::of))
-            is ToolResult.Failure -> ToolRun(false, "${result.code}: ${tidy(result.message)}", skill.id, result.auditId)
+            is ToolResult.Failure -> ToolRun(false, "${result.code}: ${tidy(result.message)}", skill.id, result.auditId, failure = TaskFailure.from(result.category))
         }
     }
 

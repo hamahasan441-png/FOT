@@ -31,6 +31,9 @@ import com.fot.core.designsystem.theme.FotTheme
 import com.fot.core.p23.marketdata.catalog.DatasetManifest
 import com.fot.core.p23.omega.ai.AiModelRef
 import com.fot.core.p23.qx.WalkForwardTiming
+import com.fot.core.p23.qx.chat.ChatMessage
+import com.fot.core.p23.qx.chat.ChatLanguage
+import com.fot.core.p23.qx.mission.levels.LevelRequest
 import com.fot.core.p23.qx.mission.MissionBudget
 import com.fot.core.p23.qx.mission.MissionForm
 import com.fot.core.p23.qx.mission.MissionRunner
@@ -44,7 +47,8 @@ import java.time.ZoneOffset
 import java.time.format.DateTimeParseException
 
 /** A dataset that a mission can use, as the form shows it. */
-internal data class MissionSource(val id: String, val market: String, val timeframe: String, val minutes: Int, val name: String, val bars: Long, val fromMs: Long, val toMs: Long) {
+internal data class MissionSource(val id: String, val market: String, val timeframe: String, val minutes: Int, val name: String, val bars: Long, val fromMs: Long, val toMs: Long,
+    val synthetic: Boolean = false, val provenance: String = "") {
     val firstDay: LocalDate get() = day(fromMs)
     val lastDay: LocalDate get() = day(toMs)
 
@@ -53,7 +57,8 @@ internal data class MissionSource(val id: String, val market: String, val timefr
 
         /** Null for a dataset without bars. */
         fun of(m: DatasetManifest): MissionSource? = m.resolution.timeframe?.let {
-            MissionSource(m.datasetId, m.instrument, it.label, it.minutes, "${m.from} · ${m.venue}", m.recordCount, m.timeRangeUtc.firstEventMs, m.timeRangeUtc.lastEventMs)
+            MissionSource(m.datasetId, m.instrument, it.label, it.minutes, "${m.from} · ${m.venue}", m.recordCount, m.timeRangeUtc.firstEventMs, m.timeRangeUtc.lastEventMs,
+                m.isSynthetic, "${m.instrumentType.label} · ${m.licence.label} · ${m.volumeSemantics.label} · ${m.qualityReport.gapCount} gaps · ${m.fingerprint}")
         }
     }
 }
@@ -184,22 +189,40 @@ internal class MissionDraft(sources: List<MissionSource>) {
  * what to look for and FOT looks for the data.
  */
 @Composable
-internal fun NewMission(controller: AutonomousController, ask: MissionModel, onStarted: () -> Unit) {
+internal fun NewMission(controller: AutonomousController, ask: MissionModel, proposal: ChatMessage? = null, onStarted: () -> Unit) {
     val colors = FotTheme.tokens.colors
     val context = LocalContext.current.applicationContext
-    val sources = remember(controller.revision) { controller.missionSources() }
-    val draft = rememberSaveable(saver = MissionDraft.saver(sources)) { MissionDraft(sources) }
+    val original = proposal?.actions?.firstOrNull()?.argument.orEmpty()
+    val goal = remember(original) { ResearchGoal.parse(original) }
+    val kurdish = ChatLanguage.of(original) == ChatLanguage.KURDISH
+    val enabled = controller.power.rules.levelStudies
+    var useLevels by rememberSaveable { mutableStateOf(enabled && LevelRequest.suggested(goal)) }
+    val levels = useLevels && enabled
+    val editor = rememberSaveable(saver = LevelDraft.saver) { LevelDraft() }
+    val requestId = rememberSaveable(proposal?.id) { proposal?.researchId() ?: java.util.UUID.randomUUID().toString() }
+    val all = remember(controller.revision, enabled) { controller.missionSources(includeLevelFixtures = enabled) }
+    val sources = remember(all, levels) { if (levels) all.filter { LevelRequest.isGold(it.market) && it.minutes == 5 } else all.filterNot { it.synthetic } }
+    val draft = rememberSaveable(saver = MissionDraft.saver(sources)) {
+        MissionDraft(sources).apply {
+            idea = original
+            if (levels) selectLevels(sources, System.currentTimeMillis())
+            else if (proposal != null && goal.symbols.isNotEmpty()) {
+                val match = sources.filter { goal.matches(it.market) && (goal.timeframe == null || goal.timeframe?.minutes == it.minutes) }
+                if (match.size == 1) { choose(match.single()); period(goal.days?.toLong()) }
+            }
+        }
+    }
     LaunchedEffect(sources) { draft.offer(sources) }
-    var rules by rememberSaveable { mutableIntStateOf(6) }
+    var rules by rememberSaveable { mutableIntStateOf(if (proposal == null) 6 else controller.chat.settings.rules) }
     // The profile of the owner is only where the form starts.
-    var minutes by rememberSaveable { mutableIntStateOf(controller.power.rules.profile.minutes) }
+    var minutes by rememberSaveable { mutableIntStateOf(if (proposal == null) controller.power.rules.profile.minutes else controller.chat.settings.minutes) }
     var trials by rememberSaveable { mutableIntStateOf(controller.power.rules.profile.tries) }
     var reserve by rememberSaveable { mutableIntStateOf(MissionBudget().holdoutPercent) }
     var storage by rememberSaveable { mutableIntStateOf(MissionBudget().maxStorageMb) }
     var requests by rememberSaveable { mutableIntStateOf(0) }
     var fixed by rememberSaveable { mutableStateOf(false) }
-    val tournament = fixed && draft.source != null
-    val proposals = if (tournament) 0 else requests
+    val tournament = !levels && fixed && draft.source != null
+    val proposals = if (tournament || levels) 0 else requests
     var model by rememberSaveable { mutableStateOf(controller.chat.settings.model) }
     var usd by rememberSaveable { mutableStateOf("") }
     // Not saved: after a restart the owner agrees to the cost again.
@@ -214,14 +237,23 @@ internal fun NewMission(controller: AutonomousController, ask: MissionModel, onS
     var startDay by rememberSaveable { mutableStateOf(LocalDate.now(ZoneOffset.UTC).toString()) }
     var startClock by rememberSaveable { mutableStateOf("") }
     val startAt = if (later) MissionDraft.utcMinute(startDay, startClock) else null
-    val timing = if (custom) WalkForwardTiming(train.toIntOrNull() ?: 0, validation.toIntOrNull() ?: 0, test.toIntOrNull() ?: 0) else null
+    val byCalendar = levels && editor.calendar
+    val timing = if (custom && !byCalendar) WalkForwardTiming(train.toIntOrNull() ?: 0, validation.toIntOrNull() ?: 0, test.toIntOrNull() ?: 0) else null
     val required = timing?.let { maxOf(it.minimumBars, MissionRunner.MIN_DEVELOPMENT_BARS.toLong()) }
     val capacity = if (custom) draft.maximumDevelopmentBars(reserve) else null
     val windowProblem = timing?.problem() ?: if (required != null && capacity != null && required > capacity)
         "This range has at most $capacity development bars. These settings require $required. Extend the range or shorten the windows." else null
 
+    if (enabled) QuantActionRow {
+        FotFilterChip(if (kurdish) "ئاستی ⁦XAUUSD M5⁩" else "XAUUSD M5 · first approach", levels, {
+            useLevels = !levels
+            consent = false
+            problem = null
+            if (useLevels) draft.selectLevels(all, System.currentTimeMillis()) else if (draft.source?.synthetic == true) draft.choose(null)
+        }, testTag = "mission_levels")
+    }
     MissionDataChoice(draft)
-    if (draft.source != null) QuantActionRow {
+    if (draft.source != null && !levels) QuantActionRow {
         FotFilterChip("Strategy tournament", tournament, { fixed = !fixed; consent = false; problem = null }, testTag = "mission_tournament")
     }
     if (tournament) {
@@ -230,6 +262,9 @@ internal fun NewMission(controller: AutonomousController, ask: MissionModel, onS
         placeholder = if (draft.source == null) "Research one year of Gold M5 data, discover why support levels break or reverse, and develop a robust strategy." else "Without an idea FOT searches for different kinds of strategies.",
         testTag = "mission_text")
 
+    val levelProblem = if (levels) LevelEditor(controller, draft, editor, MissionBudget(
+        rules, minutes, searchTrials = trials, maxStorageMb = storage, holdoutPercent = reserve, timing = timing), kurdish) else null
+    if (!byCalendar) {
     Choice("Final holdout (%)", listOf(10, 15, 20, 25, 30, 40, 50), reserve, "mission_holdout") { reserve = it }
     HoldoutPreview(reserve)
     Label("Walk-forward")
@@ -251,11 +286,12 @@ internal fun NewMission(controller: AutonomousController, ask: MissionModel, onS
             WindowPreview(timing)
         }
     }
+    }
     if (!tournament) Choice("Search budget · strategies", listOf(0, 80, 160, 400, 1_000), trials, "mission_trials") { trials = it }
     Choice("Full tests · maximum rules", listOf(1, 3, 6, 12), rules, "mission_rules") { rules = it }
     Choice("Time limit · minutes", listOf(15, 60, 240), minutes, "mission_minutes") { minutes = it }
     Choice("Storage limit · MB", listOf(50, 200, 1_000), storage, "mission_storage") { storage = it }
-    if (!tournament) Choice("AI proposals", listOf(0, 1, 2, 3), proposals, "mission_ai") { requests = it; consent = false }
+    if (!tournament && !levels) Choice("AI proposals", listOf(0, 1, 2, 3), proposals, "mission_ai") { requests = it; consent = false }
     if (proposals > 0) {
         FotTextField(model, { model = it.take(200); consent = false }, "Exact model, as in Settings", testTag = "mission_model")
         FotTextField(usd, { usd = it.take(12); consent = false }, "At most, in USD, for all proposals", testTag = "mission_usd")
@@ -263,6 +299,9 @@ internal fun NewMission(controller: AutonomousController, ask: MissionModel, onS
         if (proposals >= 2 && rules >= 3) FotNotice("After the first tests, FOT can use one of these requests to propose a different rule. The model receives rule families, verdicts, trade counts and failed checks. The final holdout stays separate.", tone = colors.warning)
         QuantActionRow { FotFilterChip("I agree to these requests and their cost", consent, { consent = !consent }, testTag = "mission_consent") }
     }
+    if (levels) Text(if (kurdish) "سنوور · $minutes خولەک · $storage MB · $trials تاقیکردنەوە · بێ خەرجیی مۆدێل" else
+        "Limits · $minutes min · $storage MB · $trials trials · no model cost. Bar memory estimate up to ${((draft.source?.bars ?: 0L).coerceAtMost(1_060_000) * 224 / 1_048_576) + 1} MB plus model and ledger storage.",
+        style = FotTheme.tokens.type.caption, color = colors.textSecondary, modifier = Modifier.testTag("level_resources"))
     Label("Start testing and learning")
     QuantActionRow {
         FotFilterChip("Now", !later, { later = false; problem = null }, testTag = "mission_now")
@@ -278,7 +317,7 @@ internal fun NewMission(controller: AutonomousController, ask: MissionModel, onS
         Text("One run at or after this UTC time, when the queue is free. $background", style = FotTheme.tokens.type.caption, color = colors.textSecondary)
         if (startAt == null && startClock.isNotBlank()) FotNotice("Use YYYY-MM-DD and HH:mm in UTC.", tone = colors.warning)
     }
-    FotButton(if (later) "Schedule research" else if (controller.missionBusy) "Start after the running one" else if (draft.source == null) "Start the mission" else "Start Backtest", onClick = {
+    FotButton(if (later) "Schedule research" else if (controller.missionBusy) "Start after the running one" else if (draft.source == null) "Start the mission" else if (kurdish) "تاقیکردنەوە دەست پێ بکە" else "Start Backtest", onClick = {
         // The ledger counts every reservation of this phone, so the limit of a mission starts at the present total.
         val spent = if (proposals > 0) qxBudgetLedger(context).total() else BigDecimal.ZERO
         val limit = usd.trim().toBigDecimalOrNull()
@@ -291,12 +330,19 @@ internal fun NewMission(controller: AutonomousController, ask: MissionModel, onS
             spent == null -> "The record of AI costs cannot be read, so no request can be sent. Set the AI proposals to 0."
             else -> {
                 val budget = MissionBudget(rules, minutes, proposals, if (proposals > 0) (spent + limit!!).toPlainString() else "", if (tournament) StrategyTournament.LIMIT else trials, storage, holdoutPercent = reserve, timing = timing)
-                val form = draft.form(budget, model)?.let { if (tournament) it.copy(idea = "", model = "", tournament = true) else it }
-                if (form == null) controller.createMission(draft.idea, budget, model, "", ask, startAt) else controller.createMission(form, ask, startAt)
+                val form = draft.form(budget, if (proposals > 0) model else "")?.copy(
+                    idea = if (tournament) "" else draft.idea, tournament = tournament,
+                    levels = if (levels) editor.request() else null, requestId = requestId, originalGoal = original)
+                when {
+                    levels && form?.levels == null -> "Choose a complete level study and a specific feed."
+                    form == null -> controller.createMission(draft.idea, budget, if (proposals > 0) model else "", "", ask, startAt,
+                        requestId = requestId, original = original)
+                    else -> controller.createMission(form, ask, startAt)
+                }
             }
         }
         if (problem == null) onStarted()
-    }, modifier = Modifier.fillMaxWidth(), enabled = draft.ready && windowProblem == null && (!later || startAt != null), testTag = "mission_start")
+    }, modifier = Modifier.fillMaxWidth(), enabled = draft.ready && levelProblem == null && (!levels || draft.source != null) && windowProblem == null && (!later || startAt != null), testTag = "mission_start")
     problem?.let { FotNotice(it, tone = colors.warning, testTag = "mission_problem") }
 }
 

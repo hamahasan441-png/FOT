@@ -1334,7 +1334,7 @@ class AutonomousController(
     // QX uses the existing experiment, memory, strategy version and catalog stores.
     private val qxBridge by lazy { com.fot.core.p23.qx.QxResearchBridge(datasetResolver()) }
     private val qxPlanStore by lazy {
-        if (persist) com.fot.core.p23.qx.QxFrozenPlanStore(File(dir, "qx-frozen-plans"), qxBridge, missionStore::developmentLimit, { datasetCatalog?.sameBars(it) ?: setOf(it) }) else null
+        if (persist) com.fot.core.p23.qx.QxFrozenPlanStore(File(dir, "qx-frozen-plans"), qxBridge, missionStore::developmentLimit, { datasetCatalog?.researchScope(it) ?: setOf(it) }) else null
     }
     private val qxTrials by lazy {
         if (persist) com.fot.core.autonomous.stats.TrialRegistry(File(dir, "qx-trials/registry.jsonl")) else null
@@ -1391,7 +1391,7 @@ class AutonomousController(
                 val direct = missionModel
                 if (m.budget.aiCapUsd.isEmpty() || direct == null) proposeQxDraft(range, m.model, goal, m.goal.text)
                 else directIdea(range, m.model, goal, m.goal.text)?.let { direct(it, m.budget.aiCapUsd) } ?: com.fot.core.p23.qx.QxDiscoveryResult.Blocked("The dataset cannot be used.")
-            }, learn = { levelModels?.learn(it) }, artifacts = p23Facade.artifacts, searches = searchLists, storedBytes = storedResearch::bytes)
+            }, learn = { levelModels?.learn(it) }, artifacts = p23Facade.artifacts, searches = searchLists, storedBytes = storedResearch::bytes, quotes = quoteArchive)
     }
     /** What research keeps on this phone. The SDK of the broker and market data have limits of their own. */
     internal val storedResearch = StoredBytes(dir, setOf("jforex"))
@@ -1437,10 +1437,11 @@ class AutonomousController(
     }
 
     /** Saves and starts a mission. Returns why it cannot start, or null. */
-    internal fun createMission(text: String, budget: MissionBudget, model: String, datasetId: String, ask: MissionModel, notBeforeMs: Long? = null): String? {
+    internal fun createMission(text: String, budget: MissionBudget, model: String, datasetId: String, ask: MissionModel,
+        notBeforeMs: Long? = null, requestId: String = "", original: String = ""): String? {
         val runner = missionRunner ?: return "Research needs storage, which this session does not have."
         if (backups?.working != null) return "A backup is being saved or restored. Start the research when it is done."
-        return begin(runner.create(text, budget, model, datasetId, notBeforeMs), ask)
+        return begin(runner.create(text, budget, model, datasetId, notBeforeMs, requestId, original), ask)
     }
 
     /** The same from the form with exact days. */
@@ -1455,7 +1456,9 @@ class AutonomousController(
         is MissionRunner.Created.Saved -> {
             newestMission = made.mission
             val time = made.mission.notBeforeMs
-            if (time != null) {
+            if (made.reused) {
+                if (!missionActive) mission = made.mission
+            } else if (time != null) {
                 ownerModel = ask
                 if (!missionActive) mission = made.mission
                 missions = listOf(made.mission) + missions.filterNot { it.id == made.mission.id }
@@ -1491,7 +1494,10 @@ class AutonomousController(
     }
 
     /** The datasets that a mission can use. */
-    internal fun missionSources(): List<MissionSource> = datasetCatalog?.list().orEmpty().filter { MissionRunner.refuses(it) == null }.mapNotNull(MissionSource::of)
+    internal fun missionSources(includeLevelFixtures: Boolean = false): List<MissionSource> =
+        datasetCatalog?.list().orEmpty().filter { MissionRunner.refuses(it) == null ||
+            includeLevelFixtures && it.isSynthetic && it.resolution.timeframe == com.fot.core.model.Timeframe.M5 &&
+            com.fot.core.p23.qx.mission.levels.LevelRequest.isGold(it.instrument) }.mapNotNull(MissionSource::of)
 
     /** Every strategy that the searches of a mission have tried. Reads files, so it is not for the main thread. */
     internal fun suggestBranch(id: String, idea: com.fot.core.p23.qx.mission.LabSuggestion, finished: (Boolean) -> Unit) {
@@ -1524,6 +1530,7 @@ class AutonomousController(
                 if (byOwner && missionStore.load(id)?.notBeforeMs != null) runner.queue(id, null)
                 if (acceptShorter || datasetId.isNotEmpty()) runner.answer(id, acceptShorter, datasetId)
                 val saved = missionStore.load(id)
+                if (!byOwner && saved?.waitsForOwner == true) return@runCatching saved
                 saved?.let { if (power.rules.inBackground) runCatching { power.finishLater(it.budget.aiProposals > 0) }.noted("Asking Android to finish the mission later") }
                 research.run(id, byOwner = byOwner, active = { !token.isCancelled }) { power.guard(token, { charger(saved) }) { runner.run(id, token) { now -> publish { mission = now } } } }
             }

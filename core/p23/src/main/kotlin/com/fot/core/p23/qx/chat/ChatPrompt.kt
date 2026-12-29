@@ -23,12 +23,12 @@ class ChatPrompt private constructor(val model: String, private val question: St
     }
 
     /** Everything that leaves the phone. */
-    internal fun messages() = listOf(AiMessage("system", RULES), AiMessage("user", buildString {
+    internal fun messages() = listOf(AiMessage("system", RULES), AiMessage("user", com.fot.core.p23.agent.loop.ProviderText.clean(buildString {
         append("Question: ").append(question)
         if (source.isNotEmpty()) append("\nBars or entries used: ").append(source)
         append("\nEvidence:")
         evidence.forEach { append('\n').append(it.id).append(": ").append(it.share) }
-    }))
+    })))
 
     /** The same as text, to show it before the consent. */
     fun text(): String = messages().joinToString("\n") { it.content }
