@@ -156,7 +156,7 @@ private fun Connected(controller: AutonomousController) {
         if (live.bankInstruments.isEmpty()) live.loadBankInstruments(start = true)
     }
     when (val s = live.bridgeStatus) {
-        is ProviderResult.Success -> FotKeyValueRow("Dukascopy", (if (s.value.connected) "Connected, " else "Waiting for the bank, ") + (if (s.value.demo) "demo account" else "live account"), modifier = Modifier.testTag("bridge_status"))
+        is ProviderResult.Success -> FotKeyValueRow("Last account check", (if (s.value.connected) "Connected, " else "Waiting for the bank, ") + (if (s.value.demo) "demo account" else "live account"), modifier = Modifier.testTag("bridge_status"))
         is ProviderResult.Failure -> FotNoticeStrip(text = s.message, tone = FotTone.WARNING, modifier = Modifier.testTag("bridge_status"))
         null -> if (live.checking) FotInlineLoading(label = "Asking Dukascopy")
     }

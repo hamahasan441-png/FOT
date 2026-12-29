@@ -29,7 +29,7 @@ class JForexEngine(private val loader: ClassLoader, home: File, override val dem
     @Volatile private var closing = false
     private var user = ""
     private var password = ""
-    private var recovery: Thread? = null
+    @Volatile private var recovery: Thread? = null
 
     private val iClient = type("com.dukascopy.api.system.IClient")
     private val iContext = type("com.dukascopy.api.IContext")
@@ -70,9 +70,10 @@ class JForexEngine(private val loader: ClassLoader, home: File, override val dem
         listen.invokeWithArguments(client, proxy(listener) { name, _ ->
             when (name) {
                 "onStop" -> context = null
-                "onConnect" -> connected = true
+                "onConnect" -> if (!closing) connected = true
                 "onDisconnect" -> {
                     connected = false
+                    quotes.clear()
                     if (!closing && loggedIn) recover()
                 }
             }
@@ -101,12 +102,13 @@ class JForexEngine(private val loader: ClassLoader, home: File, override val dem
         user = ""
         password = ""
         recovery?.interrupt()
+        quotes.clear()
         runCatching { disconnect.invokeWithArguments(client) }
     }
 
     override val state: BankMarket.State
         get() = when {
-            connected && context != null -> BankMarket.State.CONNECTED
+            !closing && connected && context != null -> BankMarket.State.CONNECTED
             loggedIn && !closing -> BankMarket.State.CONNECTING
             else -> BankMarket.State.DISCONNECTED
         }
@@ -161,13 +163,24 @@ class JForexEngine(private val loader: ClassLoader, home: File, override val dem
     }
 
     private fun openContext() {
-        if (context != null) return
+        if (closing) return
+        if (context == null) startReader()
+        // A light reconnect preserves the strategy but can drop its subscriptions.
+        val again = synchronized(followed) { LinkedHashSet(followed) }
+        if (!closing && again.isNotEmpty()) ask { subscribe(again) }
+    }
+
+    private fun startReader() {
         val strategy = type("com.dukascopy.api.IStrategy")
         start.invokeWithArguments(client, proxy(strategy) { name, args ->
             when (name) {
-                "onStart" -> context = args!![0]
-                "onStop" -> context = null
-                "onTick" -> {
+                "onStart" -> if (!closing) context = args!![0]
+                "onStop" -> {
+                    context = null
+                    quotes.clear()
+                    if (!closing && loggedIn) recover()
+                }
+                "onTick" -> if (!closing && connected) {
                     val tick = args!![1]!!
                     quotes[args[0]!!] = BankMarket.Quote(get(tick, "getBid") as Double, get(tick, "getAsk") as Double, get(tick, "getTime") as Long)
                 }
@@ -175,14 +188,20 @@ class JForexEngine(private val loader: ClassLoader, home: File, override val dem
             null
         })
         if (!waitFor(30) { context != null }) throw TimeoutException("The price reader did not start.")
-        val again = synchronized(followed) { LinkedHashSet(followed) }
-        if (again.isNotEmpty()) ask { subscribe(again) }
     }
 
     private fun recover() {
         synchronized(this) {
-            if (recovery?.isAlive == true) return
-            recovery = Thread({ reconnect() }, "fot-jforex-reconnect").apply { isDaemon = true; contextClassLoader = loader; start() }
+            if (closing || recovery?.isAlive == true) return
+            recovery = Thread({
+                try { reconnect() } finally {
+                    synchronized(this) {
+                        recovery = null
+                        // A second disconnect can arrive just as the first recovery finishes.
+                        if (loggedIn && !closing && (!connected || context == null)) recover()
+                    }
+                }
+            }, "fot-jforex-reconnect").apply { isDaemon = true; contextClassLoader = loader; start() }
         }
     }
 
@@ -193,11 +212,12 @@ class JForexEngine(private val loader: ClassLoader, home: File, override val dem
         while (!closing) {
             try {
                 TimeUnit.SECONDS.sleep(pause)
+                if (closing) return
                 if (!isConnected()) {
                     if (turn <= 5 && canReconnect.invokeWithArguments(client) as Boolean) reconnectClient.invokeWithArguments(client)
                     else connect.invokeWithArguments(client, jnlp, user, password)
                 }
-                if (waitFor(20) { isConnected() }) { connected = true; openContext(); return }
+                if (waitFor(20) { closing || isConnected() } && !closing) { connected = true; openContext(); return }
             } catch (_: InterruptedException) {
                 return
             } catch (_: Exception) {
@@ -265,7 +285,7 @@ class JForexEngine(private val loader: ClassLoader, home: File, override val dem
             throw BankMarket.Refused(503, "SLOW_ANSWER", "Dukascopy is still loading these bars. The next request asks again.")
         } catch (e: ExecutionException) {
             (e.cause as? BankMarket.Refused)?.let { throw it }
-            throw BankMarket.Refused(503, "NO_ANSWER", "Dukascopy did not give these bars: ${e.cause?.message}")
+            throw BankMarket.Refused(503, "NO_ANSWER", "Dukascopy did not return these bars. Try again.")
         }
     }
 

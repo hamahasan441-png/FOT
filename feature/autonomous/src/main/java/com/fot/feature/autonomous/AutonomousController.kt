@@ -889,6 +889,7 @@ class AutonomousController(
         terminal.datasetFor(pane)?.let { return it.series.copy(timeframe = pane.timeframe(), candles = terminal.candlesFor(terminal.state.activePaneIndex, pane)) }
         val snapshot = terminal.snapshotFor(pane)
         val base = orchestrator.buildMarketSeries(snapshot)
+        if (terminal.bankAnalysisPaused(pane)) return base.copy(candles = emptyList())
         val visible = terminal.candlesFor(terminal.state.activePaneIndex, pane)
         return if (visible.size == snapshot.candles.size) base else base.copy(candles = visible)
     }
@@ -905,6 +906,8 @@ class AutonomousController(
             series.isSynthetic -> Triple("demo", com.fot.core.p23.qx.QxSourceKind.SYNTHETIC_DEMO, "SYNTHETIC")
             terminal.isDataset(pane) -> Triple("imported dataset", com.fot.core.p23.qx.QxSourceKind.DECLARED_HISTORICAL, "DECLARED")
             // The feed of FOT keeps finished candles only.
+            terminal.isLive(pane) && LiveSources.isJForex(terminal.instrumentFor(pane)) ->
+                Triple("Dukascopy", com.fot.core.p23.qx.QxSourceKind.EXCHANGE_CLOSED_BARS, "ACCOUNT MARKET DATA")
             terminal.isLive(pane) -> Triple("Binance Spot", com.fot.core.p23.qx.QxSourceKind.EXCHANGE_CLOSED_BARS, "PUBLIC MARKET DATA")
             else -> Triple("unverified chart", com.fot.core.p23.qx.QxSourceKind.UNVERIFIED_LIVE, "UNKNOWN")
         }

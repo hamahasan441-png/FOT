@@ -8,6 +8,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -26,6 +27,8 @@ import com.fot.core.designsystem.theme.FotTheme
 import com.fot.core.p23.marketdata.live.BinanceSpotProvider
 import com.fot.core.p23.marketdata.live.LiveSources
 import java.math.BigDecimal
+import java.time.Instant
+import kotlinx.coroutines.delay
 
 /** Switches live crypto candles on, chooses the symbols and shows what the feed is doing (Phase 04). */
 @Composable
@@ -95,6 +98,38 @@ internal fun LivePanes(controller: AutonomousController, bridge: Boolean) {
                 (state?.bid?.let { " Bid ${plain(it)}, ask ${plain(state.ask ?: it)}." } ?: ""),
             color = FotTheme.tokens.colors.textSecondary, style = FotTheme.tokens.type.caption, modifier = Modifier.testTag("live_status_${pane.instrumentId}"),
         )
+        if (bridge && state != null) state.bankHealth?.let { health ->
+            val t = FotTheme.tokens
+            Column(Modifier.fillMaxWidth().testTag("bank_monitor_${pane.instrumentId}"), verticalArrangement = Arrangement.spacedBy(t.space.space1)) {
+                val paused = terminal.bankAnalysisPaused(pane)
+                FotText(when {
+                    terminal.state.replayAsOfMs != null -> "Replay · live readings off"
+                    paused -> "Live analysis paused"
+                    else -> "Live quote verified"
+                }, style = t.type.label, color = if (paused) t.colors.warning else t.colors.textPrimary)
+                val bid = state.bid
+                val ask = state.ask
+                if (bid != null && ask != null) {
+                    val spread = BigDecimal.valueOf(ask).subtract(BigDecimal.valueOf(bid)).stripTrailingZeros().toPlainString()
+                    FotKeyValueRow("Spread", spread, modifier = Modifier.testTag("bank_spread_${pane.instrumentId}"))
+                }
+                val tick = health.tickMs?.takeIf { it > 0 }?.let { Instant.ofEpochMilli(it).toString() } ?: "Unavailable"
+                FotKeyValueRow("Last tick (UTC)", tick)
+                val age by produceState(health.ageMs(), health) {
+                    value = health.ageMs()
+                    while (value != null) {
+                        delay(1_000)
+                        value = health.ageMs()
+                    }
+                }
+                FotKeyValueRow("Tick age", age?.let { "${it.coerceAtLeast(0) / 1000} s" } ?: "Unknown")
+                FotKeyValueRow("Price request", "${health.requestMs} ms")
+                if (health.pendingBars > 0) FotKeyValueRow("Checking intervals", health.pendingBars.toString())
+                if (health.repairedBars > 0) FotKeyValueRow("Candles restored", health.repairedBars.toString())
+                if (health.noBarSlots > 0) FotKeyValueRow("Intervals with no bank bar", health.noBarSlots.toString())
+                health.retryAtMs?.let { FotKeyValueRow("Next retry (UTC)", Instant.ofEpochMilli(it).toString()) }
+            }
+        }
         state?.problem?.let { FotNoticeStrip(text = it, tone = FotTone.WARNING, modifier = Modifier.testTag("live_problem")) }
     }
 }

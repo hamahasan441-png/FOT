@@ -24,6 +24,7 @@ import com.fot.core.p23.marketdata.live.LiveMarketFeed
 import com.fot.core.p23.marketdata.live.LiveOffer
 import com.fot.core.p23.marketdata.live.LiveSeriesId
 import com.fot.core.p23.marketdata.live.LiveSeriesState
+import com.fot.core.p23.marketdata.live.checkedBankState
 import com.fot.core.p23.marketdata.live.LiveSources
 import com.fot.core.p23.marketdata.live.LoopbackTransport
 import com.fot.feature.workspace.terminal.TerminalController
@@ -58,32 +59,41 @@ class LiveFeedController internal constructor(
 
     /** One source with its own thread. */
     private inner class Line(val source: () -> LiveBarSource, val on: () -> Boolean, val mine: (Instrument) -> Boolean) {
-        private val runner by lazy {
-            val feed = LiveMarketFeed(source())
-            LiveFeedRunner(feed) { states -> publish { received(states, feed.clockOffsetMs) } }
+        private var runner: LiveFeedRunner? = null
+        private var generation = 0
+
+        fun reset() {
+            generation++
+            runner?.stop()
+            runner = null
         }
-        private var started = false
+
+        private fun createRunner(): LiveFeedRunner {
+            val current = generation
+            val feed = LiveMarketFeed(source())
+            return LiveFeedRunner(feed) { states ->
+                publish { if (current == generation) received(states, feed.clockOffsetMs) }
+            }
+        }
 
         fun follow(wanted: Set<LiveSeriesId>) {
-            val run = visible && on()
-            if (run) {
-                runner.watch(wanted.filterTo(LinkedHashSet()) { mine(it.instrument) }, setOfNotNull(terminal.liveOnChart()?.takeIf { mine(it.instrument) }))
-                runner.start()
-            } else if (started) {
-                runner.stop()
-            }
-            started = run
+            if (visible && on()) {
+                val reader = runner ?: createRunner().also { runner = it }
+                reader.watch(wanted.filterTo(LinkedHashSet()) { mine(it.instrument) }, setOfNotNull(terminal.liveOnChart()?.takeIf { mine(it.instrument) }))
+                reader.start()
+            } else runner?.stop()
         }
     }
-    private val lines = listOf(
-        Line({ provider }, { settings.active }) { !LiveSources.isJForex(it) },
-        Line({ bridge }, { settings.bridgeActive }, LiveSources::isJForex),
-    )
+
+    private val bankLine = Line({ bridge }, {
+        settings.bridgeActive && (!settings.inApp || inApp.phase == JForexInApp.Phase.LoggedIn)
+    }, LiveSources::isJForex)
+    private val lines = listOf(Line({ provider }, { settings.active }) { !LiveSources.isJForex(it) }, bankLine)
 
     /** Hands new states to the charts first and then to everything that follows them. Main thread. */
     fun received(states: List<LiveSeriesState>, clockOffsetMs: Long?) {
         terminal.publishLive(states, clockOffsetMs)
-        onStates(states)
+        onStates(states.filter { !LiveSources.isJForex(it.id.instrument) || (it.bankHealth != null && it.checkedBankState().snapshot.isLive) })
     }
 
     private var visible = false
@@ -189,6 +199,8 @@ class LiveFeedController internal constructor(
     /** Late results must not populate a different account, even after a rapid reconnect. */
     private fun resetBankSession() {
         bankSession++
+        bankLine.reset()
+        terminal.clearBankFeed()
         loadingBank = false
         if (checkingBank) checking = false
         checkingBank = false

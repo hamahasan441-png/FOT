@@ -21,3 +21,13 @@ For a BI5 ZIP, keep the original folders. Use one symbol and one tick layout per
 - Hourly files such as `XAUUSD/2024/00/31/13h_ticks.bi5` measure milliseconds from the start of the UTC hour.
 
 Tick-derived bars use bid prices and quote counts. Out-of-range timestamps, invalid dates and mixed hourly and daily tick files are rejected. For CSV time zones, supported candle files and volume definitions, see [file import](PHASE04_BI5_ZIP_IMPORT.md).
+
+## Verify live gold on a phone
+
+Select **XAUUSD** while the market is open. The account check reports login status. The quote monitor in the same panel shows the bid, ask, spread in price units, UTC tick time, tick age and elapsed time of the last price request. Request time includes the bridge and SDK work. It does not measure one-way network latency.
+
+A live reading needs a valid bid and ask, a positive quote timestamp, a healthy series of finished candles and no pending gap check. FOT pauses live readings if the tick is older than 30 seconds or more than 5 seconds ahead of the synchronized bank clock. A stale price loses the LIVE badge and the chart keeps its closed bars. Replay remains available. A closed market can legitimately have no recent tick.
+
+The feed checks internal gaps among the latest 500 finished bars per followed series. FX and metals skip the usual weekend closure. Each check uses the same provider, one bounded page per price cycle, and shares the normal request limit. The monitor distinguishes restored bars from intervals where the bank returned no candle. An empty successful response leaves the gap empty for this session. This check does not rewrite saved research datasets or fill missing prices by interpolation.
+
+For a connection test, compare the tick time, bid and ask with the same account in JForex. Disconnect the phone from the network and verify that stale readings stop. Restore the network and check that the tick advances, the active symbol stays selected, and the monitor returns to a verified quote. A bank may require a new login. Keep credentials and session information out of diagnostic reports.
