@@ -1,0 +1,439 @@
+{
+  "passing": {
+    "app:testDebugUnitTest": 429,
+    "core/autonomous:test": 317,
+    "core/charts:test": 101,
+    "core/common:test": 23,
+    "core/database:testDebugUnitTest": 25,
+    "core/designsystem:testDebugUnitTest": 40,
+    "core/indicators:test": 44,
+    "core/intelligence:test": 38,
+    "core/marketdata:test": 35,
+    "core/model:test": 50,
+    "core/network:test": 14,
+    "core/p23:test": 1275,
+    "core/phonemodel:testDebugUnitTest": 5,
+    "core/security:testDebugUnitTest": 19,
+    "core/strategy:test": 53,
+    "feature/autonomous:testDebugUnitTest": 41,
+    "feature/workspace:testDebugUnitTest": 31,
+    "services/gateway:test": 14
+  },
+  "methods": {
+    "com.fot.app.AccessibilityAndStatesTest": [
+      "aScreenShowsDistinctLoadingEmptyErrorUnavailableAndOfflineStates",
+      "preferencesChangeToHighContrastAndNameTheInstrument"
+    ],
+    "com.fot.app.AiModelUiTest": [
+      "aNameThatCanChangeItsMeaningIsNotSaved",
+      "anotherProviderNeedsItsPricesAndANewConsent",
+      "theKeyLeavesTheScreenAtOnceAndNoOtherTextHoldsIt",
+      "theOwnerWritesWhatEveryTaskShouldKnow"
+    ],
+    "com.fot.app.AutoHistoryUiTest": [
+      "aMissionOfAMarketWhoseSourceIsOffSaysWhatToDo",
+      "aMissionWithoutBarsDownloadsThemAndGoesOn",
+      "theDataCenterListsThePairsByGroupAndBringsOneUpToDate",
+      "theLabTestsALiveChartOnItsLongHistoryAndDownloadsItOnce"
+    ],
+    "com.fot.app.BackupUiTest": [
+      "aPasswordLocksTheFile",
+      "aWrongFileAndACancelChangeNothing",
+      "everythingComesBackOnANewInstallation",
+      "theAppTakesAnAgreedBackupBeforeItOpensItsFiles"
+    ],
+    "com.fot.app.CatalogUiTest": [
+      "everyThingIsThereOnceAndIsFoundByEveryName"
+    ],
+    "com.fot.app.ExamUiTest": [
+      "theExamIsRunShownKeptAndDecidesWhoSpeaks"
+    ],
+    "com.fot.app.H02DatasetControllerTest": [
+      "aMissingDatasetLeavesTheChartWithAMessage",
+      "aZipWithBi5FilesOfGoldBecomesADatasetWithItsSpread",
+      "anImportedDatasetOnTheChartReachesResearchWithoutItsReservedBars",
+      "catalogDatasetFlowsIntoBacktestWalkForwardAndReplay",
+      "defaultIsTheSharedChartSeriesWithDerivedSyntheticProvenance",
+      "everyResultOfAPanelCountsForLaterTestsOnTheSamePrices",
+      "quarantinedDatasetStartsNoRunAndNeverFallsBackToSynthetic",
+      "reRunningTheSameCatalogDatasetIsReproducible",
+      "seededSyntheticDemoIsLabelledSyntheticAndReproducible"
+    ],
+    "com.fot.app.H06KnowledgeTest": [
+      "aFileThatCannotBeUsedInstallsNothingAndSaysWhy",
+      "anImportedPackIsSearchedSurvivesARestartAndCanBeRemoved",
+      "theScreenSearchesAndShowsSourceAndLimits"
+    ],
+    "com.fot.app.LiveDataTest": [
+      "aBacktestOnTheLiveChartPaysTheFeeOfTheExchange",
+      "aCandidateTradesTheLiveCandlesOnPaperAlsoAfterARestart",
+      "aLivePaneWithoutDataStaysEmptyAndNothingFallsBackToDemoBars",
+      "aPaperSessionOnRealCandlesDoesNotStartInAReplay",
+      "aReplayOfRealBarsIsNotCalledLiveAndDoesNotMoveIntoTheFuture",
+      "anOlderSymbolGetsItsContractAndTheRiskOfALiveMarketIsKnown",
+      "newBarsKeepTheZoomAndThePlaceOfTheOwner",
+      "paperTradingFollowsTheLiveCandlesAndGoesOnAfterARestart",
+      "realBarsReachTheChartAndTheResearchRolesWithTheClockOfTheExchange",
+      "theChartScreenDrawsAnEmptyLivePaneAndThenTheBars",
+      "theChoicesSurviveARestartAndARemovedSymbolLeavesThePane",
+      "theOwnerAcceptsTheTermsAddsASymbolAndSeesItLive"
+    ],
+    "com.fot.app.MainActivityTest": [
+      "aTurnedPhoneKeepsTheActivity",
+      "anActivityThatIsBuiltAgainFindsTheSameResearch",
+      "theAppOpensGoesAwayAndComesBack"
+    ],
+    "com.fot.app.MasterAiChartTest": [
+      "aDatasetOpensWithThePartThatItsTimeNeeds",
+      "aDemoMarketABarSizeAndAReplayOpenAndAFailureLeavesTheChart",
+      "aLiveMarketNeedsTheSwitchOfTheOwnerAndWaitsForItsBars",
+      "aPausedTaskGoesOnWithTheChartThatItHadOpened",
+      "aScanReadsEveryKindOfMarketAndTheChartStays",
+      "aTaskChangesTheChartAndTheOwnerGetsTheOwnBack",
+      "theLookChangesAsAskedAndNothingElseDoes",
+      "theModelSeesTheOwnersDrawingsAndMarketsOnlyWithPermission",
+      "undoTakesBackItsOwnLastChangeAndNeverOneOfTheOwner"
+    ],
+    "com.fot.app.MasterAiChatTest": [
+      "aModelAnswersOnlyAfterConsentAndItsLimitsAreShown",
+      "aQuestionIsAnsweredFromTheChartWithItsEvidenceAndSurvivesARestart",
+      "aResearchStartsFromTheConversationAndIsControlledThere",
+      "anotherMarketIsOpenedBeforeItIsAnswered",
+      "deepResearchRechecksThePlanAndConsumesEachApprovalOnlyOnce",
+      "speechFillsTheQuestionAndSendsNothing",
+      "theSettingsPanelKeepsModelLimitConsentAndLanguage"
+    ],
+    "com.fot.app.MasterAiExamUiTest": [
+      "theOwnerSeesThePriceTheMarksAndTheAnswers"
+    ],
+    "com.fot.app.MasterAiTaskTest": [
+      "aDrawingCanBeUndoneAndKeptStepsRunWithoutAModel",
+      "aTaskAsksPausesAndGoesOnAfterARestart",
+      "theModelWorksWithToolsAfterTheOwnerAgreed",
+      "theOwnerEndsATaskAndSeesWhyNoneCanStart"
+    ],
+    "com.fot.app.MissionPowerTest": [
+      "aHotPhoneHoldsTheMissionAndItGoesOnByItself",
+      "theOwnerCanEndTheWaiting",
+      "theSettingsAreSavedAndShowThePhone",
+      "theWorkWaitsForBatteryAndStorage",
+      "theWorkerGoesOnWithAMissionAfterTheAppEnded"
+    ],
+    "com.fot.app.MissionQueueTest": [
+      "aPauseOfTheOwnerHoldsTheQueueAlsoAfterARestart",
+      "aQueuedMissionStartsAfterARestartAndCanLeaveTheQueue",
+      "theNextMissionStartsWhenTheRunningOneEnds"
+    ],
+    "com.fot.app.MissionUiTest": [
+      "aMissionWaitsForDataSurvivesARestartAndCanBeCancelled",
+      "aPaidRequestNeedsConsentAndALimit",
+      "confirmedRulesCanBeFoundBeyondTheFirstPageAfterOpeningTheApp",
+      "librarySearchOpensTheSavedMissionWithoutStartingResearch",
+      "oneSentenceRunsToAReportAndAShorterHistoryNeedsAnAnswer",
+      "theEvidenceGoesOnTheChartByItselfAndTheChartOfTheOwnerComesBack",
+      "theWrittenMissionIsStillThereAfterAndroidEndedTheAppButNotTheConsentToCosts"
+    ],
+    "com.fot.app.N01DestinationRegistryTest": [
+      "all_25_legacy_screen_ids_resolve",
+      "every_screen_lands_on_its_first_section",
+      "sections_and_chart_workspaces_resolve_through_the_catalog"
+    ],
+    "com.fot.app.N04CommandPaletteTest": [
+      "ctrlKOpensPaletteEnterRunsTheHighlightedCommandAndEscCloses",
+      "everyNavigableCatalogDestinationIsReachableFromThePalette",
+      "plannedDestinationsAreListedDisabledWithTheirStatus",
+      "questionMarkOpensTheShortcutsSheetAndRecentCommandsLeadTheNextOpen",
+      "questionMarkTypedInATextFieldDoesNotOpenTheShortcutsSheet",
+      "railSearchOpensThePaletteForTouch",
+      "tabTraversesTheRailTopToBottomThenItsSearchButton",
+      "terminalBracketsSwitchWorkspaceAndRTogglesReplay",
+      "unknownRunCardFailsWithAToastAndThePaletteStaysOpen"
+    ],
+    "com.fot.app.N05WorkspaceRestorationTest": [
+      "aCorruptStoreIsQuarantinedAndTheAppStartsOnDefaults",
+      "aNewerStoreIsLeftUntouchedAndSavingIsDisabled",
+      "anOldSavedRouteOpensTheScreenOfToday",
+      "anUnknownSavedRouteOpensTheTerminal",
+      "everyScreenRestoresItsLastSectionAfterProcessDeath",
+      "theLayoutMenuSavesAsksBeforeOverwriteAppliesAndResets",
+      "theTerminalRestoresItsUnifiedWorkspaceAfterProcessDeath"
+    ],
+    "com.fot.app.OldFilesTest": [
+      "everyRecordOfTheOldVersionKeepsEverythingThatItSays",
+      "theAppOpensTheOldFilesAndPutsNoneAside"
+    ],
+    "com.fot.app.OmegaLabUiTest": [
+      "schedulingValidatesWindowsAndPreservesTheChosenMinutesWithoutRunningEarly",
+      "startBacktestResearchesExactlyTheChosenDaysInTheLab",
+      "theLabPausesAndContinuesAndCancelsOnlyAfterAQuestion",
+      "tournamentUsesTheSelectedMarketAndShowsSavedRanksAndExclusions"
+    ],
+    "com.fot.app.OwnerAlertsTest": [
+      "aMarketThatDoesNotAnswerIsNamedAndAskedAgain",
+      "aMessageOfThePhoneHidesItsContentOnALockedScreenAndIsShownOnce",
+      "aWatchedMarketTellsANewSignalOnceAlsoAfterARestart",
+      "deletingEverythingNeedsTheWord",
+      "finishedResearchIsToldOnlyWhenTheOwnerWantsItAndIsAway",
+      "theSettingsWatchTheMarketOnTheChartAndSayWhatAndroidHides"
+    ],
+    "com.fot.app.OwnerOrdersTest": [
+      "aChangeAfterTheCheckNeedsANewCheck",
+      "aMarketWithAnOpenPositionStaysInTheLiveList",
+      "aStopThatWasReachedWhileTheAppWasClosedIsFilledFromTheBars",
+      "anOrderAboveTheLimitsShowsWhyAndCannotBeSent",
+      "anOrderIsCheckedShownSentAndClosedByTheOwner",
+      "theLevelsOfAReadingOnlyFillTheForm",
+      "theOwnerChangesTheLimitsAndAWrongOneIsNotSaved",
+      "theStopButtonCancelsWaitingOrdersKeepsPositionsAndStaysAfterARestart"
+    ],
+    "com.fot.app.PaperDeskUiTest": [
+      "aTestedRuleTakesASlotAndLeavesItWhenItIsRejected",
+      "theDeskAsksAndroidOnlyForWhatItNeeds",
+      "theDeskAsksForTheMinutesAndTheBook",
+      "theDeskGoesOnAfterThePhoneWasSwitchedOnOnlyWhenTheOwnerWantsIt",
+      "theOwnerFillsTheDeskStopsItAndFindsItAgain",
+      "theServiceShowsItselfAndItsButtonStopsEverything"
+    ],
+    "com.fot.app.PhoneModelUiTest": [
+      "aGraphicsChipThatFailsIsNotAskedAgain",
+      "aPhoneWithoutTheRightProcessorSaysSo",
+      "masterAiAnswersAndWorksWithToolsOnThePhone",
+      "theModelTakesTheExamAndTheMarksAreHonest",
+      "theOwnerImportsTestsAndDeletesAModel"
+    ],
+    "com.fot.app.PlaybackUiTest": [
+      "aBacktestPlaysOnTheChartAndHidesWhatComesLater",
+      "aQuickActionOpensThePanelBesideTheChartOfAWideWorkspace",
+      "aResultThatCouldNotBeCountedSaysSoBesideTheRun",
+      "aWalkForwardShowsLearningThenUnseenBars",
+      "anotherMarketOrBarSizeEndsTheRunAndAPracticeAfterItIsAnOrdinaryReplay",
+      "everyTextFitsOnANarrowPhone",
+      "everyTextFitsOnATablet",
+      "everyTextFitsWithLargeType",
+      "itPlaysByItselfAndStopsWhenTheOwnerMovesTheChart",
+      "theQuickActionsOpenPanelsAndLayers"
+    ],
+    "com.fot.app.R07GovernanceUiTest": [
+      "promotionNeedsTheTypedPhraseAndCancelLeavesEverythingUnchanged",
+      "reviewFlagsShowEvidenceAndStartReviewCreatesOnlyADraft",
+      "rollbackNeedsAReasonAndTwoStepsThenChangesTheActiveVersion"
+    ],
+    "com.fot.app.ReplayTimeTest": [
+      "aLongWatchlistCanBeSearched",
+      "aTimeOutsideTheChartIsRefusedWithAReason",
+      "anEarlierPartOfALongDatasetIsReadForItsTime",
+      "noPaneShowsACandleThatEndedLater",
+      "theFormGoesToTheTimeOrSaysWhyNot",
+      "theWatchlistFollowsLiveSymbolsAndHidesTheirPriceInAReplay"
+    ],
+    "com.fot.app.ResearcherUiTest": [
+      "anObserverMakesRoomForAContender",
+      "androidWakesItOnlyWhenThePhoneCanSpareIt",
+      "theOwnerAsksForOneQuestionAndSwitchesItOnAndOff"
+    ],
+    "com.fot.app.RuleLayerUiTest": [
+      "aMarketWithoutAnApprovedRuleShowsNoChip",
+      "theApprovedRuleDrawsItsSignalsOnNewBarsAndStopsAfterAWorseTest"
+    ],
+    "com.fot.app.RuleVersionsUiTest": [
+      "aRuleBecomesTheApprovedVersionOnlyThroughNewBarsAndTheOwner"
+    ],
+    "com.fot.app.SnrzUiTest": [
+      "aHiddenLayerReadsNothingAndTheOwnersModeComesBack",
+      "aReplayShowsOnlyWhatWasKnownThen",
+      "aWatchedPairTellsANewSignalOnceAndOpensIt",
+      "theDemoSaysThatItHasTooFewBarsAndSavesNothing",
+      "theTemplateReadsEveryBarSizeOfTheLiveMarketAndKeepsItsSignals"
+    ],
+    "com.fot.app.VoiceUiTest": [
+      "aStoppedInputChangesNothingAndAPhoneWithoutASpeechAppTakesText",
+      "theOwnerSpeaksOnEveryScreenAndChecksTheWordsBeforeTheyAreSent"
+    ],
+    "com.fot.core.autonomous.WalkForwardTest": [
+      "a_candidate_that_loses_before_the_test_windows_is_not_told_to_find_more_data",
+      "anchored_planner_expands_training_history_only_with_past_bars",
+      "empty_variants_are_inconclusive_and_no_test_is_claimed",
+      "invalid_inputs_produce_no_folds",
+      "rolling_planner_builds_strictly_ordered_non_overlapping_folds",
+      "walk_forward_separates_training_validation_test_and_is_reproducible"
+    ],
+    "com.fot.core.autonomous.live.LiveResearchTest": [
+      "a_full_list_drops_the_oldest_flow_and_counts_it",
+      "a_journal_that_cannot_be_written_never_stops_research",
+      "a_search_shows_what_was_tried_and_goes_on_after_a_stop",
+      "a_walk_forward_shows_each_window_and_only_the_test_bars_as_trades",
+      "a_watched_and_slowed_test_gives_the_result_of_a_fast_one",
+      "another_market_takes_the_cursors_with_it",
+      "every_trade_of_the_engine_is_an_event_with_its_place",
+      "fast_events_are_led_through_and_never_pile_up",
+      "markets_are_the_same_only_with_the_same_data",
+      "names_never_cover_each_other_and_stay_on_the_chart",
+      "nothing_is_slowed_while_nobody_looks_or_after_a_stop",
+      "the_journal_survives_a_restart_and_a_cut_line",
+      "there_is_a_cursor_only_for_a_role_that_works",
+      "waiting_is_shown_as_waiting_and_the_end_removes_every_cursor"
+    ],
+    "com.fot.core.autonomous.research.EvolvingWalkForwardTest": [
+      "a_smaller_loss_from_fewer_trades_is_called_no_edge",
+      "every_change_gives_a_valid_strategy_with_its_parent",
+      "few_windows_give_no_answer_and_a_stop_is_said",
+      "it_gives_the_same_result_again_and_while_it_is_watched",
+      "later_bars_change_nothing_before_them",
+      "noise_gives_no_help",
+      "the_strategy_changes_only_between_tests_and_each_test_is_one_frozen_version",
+      "the_unchanged_strategy_runs_through_the_same_windows_and_every_trial_is_counted"
+    ],
+    "com.fot.core.autonomous.stats.StatisticalValidationTest": [
+      "aNewFileWithTheSamePricesDoesNotStartAtZero",
+      "bootstrapIsDeterministicAndInconclusiveOnSmallSamples",
+      "costStressFindsTheBreakEvenMultiple",
+      "cvarMatchesTheClosedFormNormalExpectedShortfall",
+      "deflatedSharpeIsInconclusiveOnDegenerateInput",
+      "deflatedSharpeReproducesThePapersWorkedExample",
+      "normalCdfAndQuantileMatchReferenceValues",
+      "parameterSurfaceFlagsIsolatedPeaksButNotPlateaus",
+      "pboIsInconclusiveWithoutEnoughConfigurationsOrObservations",
+      "pboOfADominantConfigurationIsAboutZero",
+      "pboOfPureNoiseIsAboutOneHalf",
+      "purgeAndEmbargoTrimInSampleSlicesAndNeverTouchTheTestSlice",
+      "stationaryBootstrapPreservesLagOneAutocorrelationOfAnAr1Series",
+      "tailMetricsAreNullWhenNotComputableAndOldSnapshotsStillDecode",
+      "theCountOfAPlanStaysAsItWasAtItsFirstTest",
+      "trialRegistryCountsDistinctConfigurationsAndFlagsWriteFailures",
+      "walkForwardAppliesPurgeAndReportsR02Evidence",
+      "walkForwardConsistencyKnownAnswers"
+    ],
+    "com.fot.core.p23.AgentToolRegistryTest": [
+      "catalog_has_54_typed_tools_nine_specialists_and_no_unrestricted_capability",
+      "registry_enforces_unknown_tool_permission_validation_limits_timeout_and_audit",
+      "run_cards_are_immutable_hashed_and_memory_separates_categories_with_fail_closed_verified_findings"
+    ],
+    "com.fot.core.p23.QuoteFillsTest": [
+      "a wider spread costs what the quotes say",
+      "fixed commissions are paid on every fill",
+      "only the days with quotes are used, and the last long piece wins",
+      "quotes of another market, of another price or made ones are refused"
+    ],
+    "com.fot.core.p23.agent.ResearchToolsTest": [
+      "aDownloadIsOnlySuggested",
+      "aProposedMissionWaitsAndUsesNoModel",
+      "everyPartCanBeWrittenAsItIsDescribed",
+      "hostileTextInFilesResultsAndKnowledgeOpensNothing",
+      "masterReadsTheSavedTournamentWithoutRunningItAgain",
+      "rulesAreCheckedForNothingAndCountedWhenTheyRun",
+      "snrzSaysTheSameWhenLaterBarsArePresentAndThatItIsNotProven",
+      "stepsThatLeaveSomethingToDecideAreNeverRepeated",
+      "storedDataIsNamedOnlyWhenTheOwnerAllowsIt",
+      "theBarsOfAReservedTestStayUnreadByRules",
+      "theEnginesSayTheSameWhenLaterBarsArePresent",
+      "theOppositeOfARuleIsATrialOfItsOwn",
+      "twoMissionsAreComparedOnlyForWhatTheyShare",
+      "whatCannotWorkIsRefusedAndNothingPilesUp",
+      "withoutADeskNothingIsOffered"
+    ],
+    "com.fot.core.p23.omega.StrategyDnaTest": [
+      "aGeneTellsWhatTheMarketMustGive",
+      "aStrategyThatBreaksTheGrammarIsRefused",
+      "everyPartWithItsUsualNumbersIsAValidStrategy",
+      "laterBarsChangeNoSignal",
+      "oneStrategyHasOneNameAndItsStopMovesWithIt",
+      "smtIsANewLowThatTheOtherMarketDoesNotMake",
+      "theBenchGivesTheTradesOfTheBacktest",
+      "theHoursOfTheDayCanPassMidnight",
+      "theOppositeClaimTradesTheOtherSideAndIsATrialOfItsOwn",
+      "theSearchCannotSeeTheLaterPart",
+      "theShortSideIsTheMirrorOfTheLongSide",
+      "whatIsMadeObeysTheGrammarAndComesBackFromItsText"
+    ],
+    "com.fot.core.p23.omega.ai.AiSessionTest": [
+      "aCancelledRequestStaysReservedAndGivesNoAnswer",
+      "aKeyIsCheckedWithTheListOfModels",
+      "aRefusedRequestSaysWhyWithoutTheKey",
+      "anAnswerThatIsCutOffOrDamagedIsNeverUsed",
+      "anAnswerToAQuestionIsCheckedLikeEveryOther",
+      "anotherModelLimitOrPriceEndsTheConsent",
+      "anotherModelThanTheChosenOneIsRefused",
+      "everyProviderGetsItsOwnFormatAndTheKeyOnlyInItsHeader",
+      "nothingLeavesThePhoneWithoutAPriceAndRoomInTheLimit",
+      "theAgreedSumEndsATask",
+      "theNameOfAModelDecidesTheProvider",
+      "theRequestsHoldWhatTheProvidersAskFor"
+    ],
+    "com.fot.core.p23.omega.snrz.SnrzEngineTest": [
+      "a close beyond a valid zone turns it and only the second return after a new turn is PO2",
+      "a plain support that breaks becomes resistance and a second break makes a false breakout",
+      "a rise that takes two resistances marks its support",
+      "a signal never changes when later bars come",
+      "every plan has its prices in order and enough room",
+      "half is taken at the first target and the rest is safe at the entry",
+      "on prices without memory the signals gain and lose nothing",
+      "the space above an old resistance is a gap",
+      "too few bars are said and a market without the small bars has no pair",
+      "two movements make a support valid and the mirror makes a valid resistance",
+      "up and down follow the same rules",
+      "weeks begin on Monday and an unfinished one is left out"
+    ],
+    "com.fot.core.p23.qx.evolution.LevelModelsTest": [
+      "aModelIsUsedOnlyAfterNewBarsAndTheOwnerCanGoBack",
+      "aModelThatFailsOnNewBarsIsKeptAsNegativeKnowledge",
+      "aModelWithoutAnEffectIsStoredButNotTested",
+      "groupsOfPredictionsNeedEnoughVisits",
+      "theOwnerGoesBackToTheModelBeforeAndNoOther"
+    ],
+    "com.fot.core.p23.qx.mission.MissionRunnerTest": [
+      "aLostAnswerOfTheModelCountsAndIsNotAskedAgain",
+      "aMissionOfAnEarlierVersionStaysReadable",
+      "aMissionThatIsStoppedInTheMiddleOfAStudyCountsItOnce",
+      "aRealEffectIsFoundTestedAndConfirmedOnUntouchedBars",
+      "aStoppedMissionGoesOnAfterARestartWithTheSameResult",
+      "anOwnerBranchSurvivesTheNextCheckpointWithoutASecondBaseline",
+      "deepResearchRequiresApprovalForEvenASmallShortfall",
+      "finalProposalSeesDevelopmentChecksWithinTheOriginalBudget",
+      "fiveYearsOfHourlyTestBarsRunFromSoraniInstructionThroughTheFinalReport",
+      "missingDataIsNamedAndTheMissionContinuesWhenItIsThere",
+      "pricesWithoutACauseGiveNoIndicatorAndSaySo",
+      "pricesWithoutMemoryLeaveTheLastBarsUntouched",
+      "refusesWhatItCannotKeep",
+      "theReportAndFinalTestUseTheSameRuleAndAnOpenedTestCannotSwitchRules",
+      "theWholeRequestEndsWithARuleAnIndicatorAndEvidenceForTheChart"
+    ],
+    "com.fot.core.p23.qx.mission.OmegaMissionTest": [
+      "aMissionTestsRulesThatCompareTwoMarkets",
+      "aRequestedStudySeedsTheExistingSearchOnceAndStaysInsideItsBudget",
+      "aSearchThatIsStoppedGoesOnWithItsTrials",
+      "aSecondSearchBeginsWithWhatTheFirstOneLearned",
+      "everyFailedRuleHasAReasonAndALesson",
+      "onlyTheChosenDaysAreRead",
+      "secondaryFailuresBlockRetriesOnTheSameBars",
+      "theBaselineIsFrozenBeforeTheFirstStudyAndCannotChange",
+      "theChosenHoldoutSurvivesAProcessRestartAndPrecedesEveryStudy",
+      "theFirstReasonOfAFailureIsTheMostBasicOne",
+      "theFormRefusesWhatCannotWork",
+      "theLimitsOfTimeAndStorageEndTheWorkAndNotTheReport",
+      "theSearchOfAMissionFindsARealEffectAndEveryTrialCounts",
+      "theSecondSearchCannotExceedTheCombinedLimit",
+      "whileItRunsTheEndOfTheChosenDaysIsReserved"
+    ],
+    "com.fot.core.security.SecurityFoundationTest": [
+      "android_keystore_provider_classes_are_present_and_named_for_documentation",
+      "credential_cipher_cannot_decrypt_after_key_is_destroyed",
+      "credential_cipher_round_trips_with_bound_associated_data",
+      "every_provider_has_a_key_and_a_file_of_its_own",
+      "file_state_store_round_trips_and_treats_corruption_as_missing",
+      "file_state_store_write_failure_preserves_existing_metadata",
+      "first_launch_provisions_identity_and_later_launches_reuse_it",
+      "hex_round_trips_and_rejects_invalid_input",
+      "identity_is_stable_from_public_key_and_creation_time",
+      "key_present_without_metadata_fails_closed",
+      "local_mock_registration_lifecycle_rotate_refresh_and_revoke",
+      "local_mock_rejects_invalid_commands_and_unknown_installations",
+      "metadata_mismatch_with_device_key_fails_closed",
+      "metadata_write_failure_removes_orphan_key",
+      "missing_key_with_leftover_metadata_reprovisions_new_identity",
+      "not_configured_adapter_returns_typed_failure_and_never_claims_success",
+      "proof_of_possession_is_verifiable_and_requires_the_key",
+      "reset_identity_rotates_key_and_install_id",
+      "wire_mapping_keeps_tokens_secret_and_maps_states"
+    ]
+  }
+}

@@ -158,6 +158,9 @@ jobs:
         if: ${{ !cancelled() && (steps.build_apks.outcome == 'success' || steps.build_apks.outcome == 'failure') }}
         run: ./gradlew testDebugUnitTest :core:autonomous:test :core:p23:test :services:gateway:test :core:common:test :core:model:test :core:charts:test :core:indicators:test :core:strategy:test :core:marketdata:test :core:intelligence:test :core:fixtures:test :core:network:test --continue --stacktrace --console=plain
 
+      - name: Verify pinned Master AI contracts and executed preservation tests
+        run: python3 tools/omega/verify_preservation.py
+
       - name: JVM chart-layer micro-benchmark (report-only, JVM — NOT ACCEPTANCE)
         run: ./gradlew :core:p23:chartLayerBenchmark --console=plain
 
