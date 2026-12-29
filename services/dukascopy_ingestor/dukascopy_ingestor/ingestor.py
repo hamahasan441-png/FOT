@@ -97,6 +97,8 @@ class IngestManifest:
     checksum_sha256: str | None = None
     notes: list[str] = field(default_factory=list)
     resume: dict = field(default_factory=dict)
+    # Optional since older manifests only recorded human-readable notes.
+    outputs: dict[str, str] = field(default_factory=dict)
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -423,20 +425,25 @@ def run_ingest(
     quality = analyze_quality(records, kind_timeframe_ms if any("open_time_ms" in r for r in records) else None)
     rows_checksum = _stable_checksum(sorted_records)
     output_notes: list[str] = []
+    outputs: dict[str, str] = {}
     if normalized_output_path is not None:
         atomic_write_json(normalized_output_path, {"instrument": instrument, "timeframe": timeframe, "provider": PROVIDER, "rows": sorted_records, "checksum_sha256": rows_checksum})
+        outputs["json"] = "WRITTEN"
         output_notes.append("Normalized JSON output written atomically with deterministic checksum.")
     if normalized_csv_path is not None:
         atomic_write_csv(normalized_csv_path, sorted_records)
+        outputs["csv"] = "WRITTEN"
         output_notes.append("Normalized CSV output written atomically.")
     if normalized_parquet_path is not None:
         parquet_status, parquet_note = write_parquet_if_available(normalized_parquet_path, sorted_records)
+        outputs["parquet"] = parquet_status
         output_notes.append(parquet_note)
     manifest = IngestManifest(
         provider=PROVIDER, instrument=instrument, timeframe=timeframe, price_scale=price_scale,
         source_mode="documented-network" if has_network else "offline-local", license_status=license_status,
         generated_at_ms=now_ms, status="COMPLETED" if quality.status in ("VALID", "GAP_DETECTED", "DUPLICATE") else "FAILED",
         chunks=results, quality=quality, rows=len(sorted_records), checksum_sha256=rows_checksum,
+        outputs=outputs,
         notes=notes + [
             "UTC timestamps normalized from epoch values.",
             "Dukascopy tick volume is broker tick volume, not exchange volume.",

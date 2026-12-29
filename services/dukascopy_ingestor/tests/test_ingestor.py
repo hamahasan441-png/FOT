@@ -1,3 +1,4 @@
+import csv
 import hashlib
 import json
 import lzma
@@ -5,6 +6,7 @@ import struct
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from dukascopy_ingestor import ingestor
 from dukascopy_ingestor.ingestor import ChunkSpec, analyze_quality, run_ingest
@@ -81,18 +83,47 @@ class IngestTest(unittest.TestCase):
             self.assertIn("open_time_ms", lines[0])
             self.assertIn("provider", lines[0])
             self.assertIn("dukascopy", lines[1])
-            self.assertTrue(any("CSV normalized output" in n for n in m.notes))
+            self.assertIn("Normalized CSV output written atomically.", m.notes)
+            self.assertEqual("WRITTEN", m.outputs["csv"])
+            self.assertEqual(m.outputs, json.loads(manifest_path.read_text())["outputs"])
+            rows = json.loads(json_path.read_text())["rows"]
+            with csv_path.open(encoding="utf-8", newline="") as stream:
+                csv_rows = list(csv.DictReader(stream))
+            self.assertEqual([1699999200000, 1700002800000], [int(row["open_time_ms"]) for row in csv_rows])
+            self.assertEqual([1.1, 1.1001], [float(row["open"]) for row in csv_rows])
+            self.assertEqual([{k: str(v) if v is not None else "" for k, v in row.items()} for row in rows], csv_rows)
             try:
-                import pyarrow  # noqa: F401
-                has_pyarrow = True
+                import pyarrow.parquet as pq
             except ImportError:
-                has_pyarrow = False
-            if has_pyarrow:
-                self.assertTrue(parquet_path.exists())
-                self.assertTrue(any("Parquet output written" in n for n in m.notes))
-            else:
+                self.assertEqual("NOT_CONFIGURED", m.outputs["parquet"])
                 self.assertFalse(parquet_path.exists())
                 self.assertTrue(any("Parquet normalization NOT_CONFIGURED" in n for n in m.notes))
+            else:
+                self.assertEqual("WRITTEN", m.outputs["parquet"])
+                self.assertTrue(parquet_path.exists())
+                self.assertTrue(any("Parquet output written" in n for n in m.notes))
+                self.assertEqual(rows, pq.read_table(parquet_path).to_pylist())
+
+    def test_missing_parquet_adapter_cannot_claim_a_csv_write(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.dict("sys.modules", {"pyarrow": None, "pyarrow.parquet": None}):
+            root = Path(tmp)
+            (root / "h1.bi5").write_bytes(candle_bi5(hour_rows(0, 2)))
+            for csv_requested in (False, True):
+                with self.subTest(csv=csv_requested):
+                    csv_path = root / "bars.csv"
+                    parquet_path = root / "bars.parquet"
+                    manifest = run_ingest(
+                        "EURUSD", "1H", [ChunkSpec("h1", "local://h1.bi5")], 100000.0,
+                        root / "manifest.json", source_dir=root, normalized_parquet_path=parquet_path,
+                        normalized_csv_path=csv_path if csv_requested else None,
+                    )
+                    self.assertEqual("COMPLETED", manifest.status)
+                    self.assertEqual("NOT_CONFIGURED", manifest.outputs["parquet"])
+                    self.assertTrue(any(n.startswith("Parquet normalization NOT_CONFIGURED") for n in manifest.notes))
+                    self.assertFalse(parquet_path.exists())
+                    self.assertEqual(csv_requested, csv_path.exists())
+                    self.assertEqual(csv_requested, "Normalized CSV output written atomically." in manifest.notes)
+                    self.assertEqual("WRITTEN" if csv_requested else None, manifest.outputs.get("csv"))
 
     def test_resume_skips_completed_chunks_keeps_failed_chunks_for_retry(self):
         with tempfile.TemporaryDirectory() as tmp:

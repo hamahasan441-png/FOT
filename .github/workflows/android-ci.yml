@@ -109,6 +109,15 @@ jobs:
           (cd services/dukascopy_ingestor && python3 -m unittest discover -s tests -v)
           (cd services/vectorbt_worker && python3 -m unittest discover -s tests -v)
 
+      - name: Check optional Parquet adapter against real rows
+        working-directory: services/dukascopy_ingestor
+        run: |
+          python3 -m venv "$RUNNER_TEMP/fot-arrow"
+          source "$RUNNER_TEMP/fot-arrow/bin/activate"
+          python -m pip install --only-binary=:all: pyarrow==27.0.0
+          python -c "import pyarrow.parquet"
+          python -m unittest discover -s tests -v
+
       - name: Set up Go for P2.3 Bitfinex adapter
         uses: actions/setup-go@v6
         with:
